@@ -53,24 +53,27 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 height={44}
                 alignSelf="center"
                 justifyContent="center"
+                touchAreaExtensionTop={8}
+                touchAreaExtensionBottom={8}
+                touchAreaExtensionLeft={12}
+                touchAreaExtensionRight={12}
                 onTouchStart={app.onLoupeTouchStart}
-                onTouch={app.onLoupeTouchMove}
+                onTap={app.onLoupeTap}
+                onDrag={app.onLoupeDrag}
                 onTouchEnd={app.onLoupeTouchEnd}
               >
-                {/* Track + Tick Marks */}
+                {/* Track + Subpixel Fill */}
                 <view width={296} height={8} borderRadius={4} backgroundColor={isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.22)'}>
                   <custom-view
                     iosClass="ValdiGlassView"
                     androidClass="ValdiGlassView"
                     macosClass="ValdiGlassView"
-                    width={Math.max(8, Math.round(296 * s.loupePos))}
+                    width={Math.max(8, 296 * s.loupePos)}
                     height={8}
                     borderRadius={4}
                     backgroundColor="#0A84FF"
                     backgroundColorEnd="#5AC8FA"
                     gradAngle={0}
-                    springDuration={s.loupeDragging ? 0.12 : 0.34}
-                    springBounce={0.15}
                   />
                 </view>
                 {/* 5 Detent Ticks */}
@@ -85,14 +88,15 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                     backgroundColor="rgba(255,255,255,0.55)"
                   />;
                 })}
-                {/* iOS 26 Magnifying Liquid Glass Loupe Thumb! */}
+                {/* iOS 26 Magnifying Liquid Glass Loupe Thumb: translationX for 0ms zero-layout subpixel finger lock, decoupled from droplet inflation! */}
                 <custom-view
                   iosClass="LiquidGlassView"
                   androidClass="LiquidGlassView"
                   macosClass="LiquidGlassView"
                   position="absolute"
-                  left={Math.max(0, Math.min(296 - (s.loupeDragging ? 52 : 34), Math.round(296 * s.loupePos - (s.loupeDragging ? 26 : 17))))}
+                  left={0}
                   top={s.loupeDragging ? 3 : 8}
+                  translationX={Math.max(0, Math.min(296 - (s.loupeDragging ? 52 : 34), 296 * s.loupePos - (s.loupeDragging ? 26 : 17)))}
                   width={s.loupeDragging ? 52 : 34}
                   height={s.loupeDragging ? 38 : 28}
                   borderRadius={s.loupeDragging ? 19 : 14}
@@ -102,8 +106,6 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   refractStrength={s.loupeDragging ? 28 : 10}
                   rimIntensity={s.loupeDragging ? 1.55 : 1.0}
                   edrSpecularGain={s.loupeDragging ? 2.75 : 1.45}
-                  springDuration={s.loupeDragging ? 0.15 : 0.38}
-                  springBounce={0.26}
                 />
               </view>
             </custom-view>
@@ -148,11 +150,11 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   flexDirection="row"
                   alignItems="center"
                 >
-                  <view width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.setState({ stepperVal: Math.max(0, s.stepperVal - 1) })}>
+                  <view width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ stepperVal: Math.max(0, s.stepperVal - 1) }, 380, 26)}>
                     <label value="−" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
                   </view>
                   <view width={1} height={20} backgroundColor="rgba(255,255,255,0.28)" />
-                  <view width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.setState({ stepperVal: Math.min(10, s.stepperVal + 1) })}>
+                  <view width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ stepperVal: Math.min(10, s.stepperVal + 1) }, 380, 26)}>
                     <label value="+" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
                   </view>
                 </custom-view>
@@ -207,8 +209,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 justifyContent="center"
                 alignItems="center"
                 onTouchStart={app.onPickerTouchStart}
-                onTouch={app.onPickerTouchMove}
-                onTouchEnd={app.onPickerTouchEnd}
+                onDrag={app.onPickerDrag}
               >
                 {/* Center Magnifying Glass Selection Band */}
                 <custom-view
@@ -314,7 +315,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 flexDirection="column"
                 justifyContent="center"
                 padding={12}
-                onTap={() => app.setState({ bannerOpen: !s.bannerOpen })}
+                onTap={() => app.animateSpring({ bannerOpen: !s.bannerOpen }, 360, 26)}
               >
                 <label value="顶部灵动横幅" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={s.bannerOpen ? '点击收起通知' : 'Dynamic Banner'} font={systemFont(10)} color={subText} height={14} />
@@ -380,7 +381,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 flexDirection="column"
                 justifyContent="center"
                 padding={10}
-                onTap={() => app.setState({ navDetailOpen: true })}
+                onTap={() => app.animateSpring({ navDetailOpen: true }, 360, 28)}
               >
                 <label value="导航推入" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
                 <label value="NavStack ›" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />

@@ -61,8 +61,8 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               springBounce={0.15}
               flexDirection="column"
               padding={10}
-              onTouchStart={() => app.setState({ wifiBloom: 1.0 })}
-              onTouchEnd={() => app.setState({ wifiBloom: 0.0 })}
+              onTouchStart={() => app.animateSpring({ wifiBloom: 1.0 }, 420, 26)}
+              onTouchEnd={() => app.animateSpring({ wifiBloom: 0.0 }, 340, 24)}
               onTap={app.onToggleWifi}
             >
               <view
@@ -95,8 +95,8 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               springBounce={0.15}
               flexDirection="column"
               padding={10}
-              onTouchStart={() => app.setState({ airdropBloom: 1.0 })}
-              onTouchEnd={() => app.setState({ airdropBloom: 0.0 })}
+              onTouchStart={() => app.animateSpring({ airdropBloom: 1.0 }, 420, 26)}
+              onTouchEnd={() => app.animateSpring({ airdropBloom: 0.0 }, 340, 24)}
               onTap={app.onToggleAirdrop}
             >
               <view
@@ -143,8 +143,13 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               borderRadius={14}
               backgroundColor={isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.18)'}
               marginRight={10}
+              touchAreaExtensionTop={10}
+              touchAreaExtensionBottom={10}
+              touchAreaExtensionLeft={6}
+              touchAreaExtensionRight={6}
               onTouchStart={app.onSliderTouchStart}
-              onTouch={app.onSliderTouchMove}
+              onTap={app.onTapSlider}
+              onDrag={app.onSliderDrag}
               onTouchEnd={app.onSliderTouchEnd}
             >
             <custom-view
@@ -155,8 +160,6 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               height={28}
               borderRadius={14}
               backgroundColor="#FFFFFF"
-              springDuration={app.sliderDragging ? 0.15 : 0.38}
-              springBounce={0.15}
             />
             </view>
 
@@ -240,8 +243,10 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
             justifyContent="center"
             alignItems="center"
             marginRight={activeMergeGap}
+            touchAreaExtensionTop={8}
+            touchAreaExtensionBottom={8}
             onTouchStart={app.onMergeTouchStart}
-            onTouch={app.onMergeTouchMove}
+            onDrag={app.onMergeDrag}
             onTouchEnd={app.onMergeTouchEnd}
             onTap={app.onToggleMerge}
           >
@@ -261,13 +266,13 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
             edrSpecularGain={1.45 + s.mergeBloom * 1.3}
             mergeGroup={1}
             materialFlags={activeMatFlags}
-            springDuration={s.mergeDragging ? 0.15 : 0.44}
-            springBounce={s.mergeDragging ? 0.15 : 0.30}
             justifyContent="center"
             alignItems="center"
             marginRight={14}
+            touchAreaExtensionTop={8}
+            touchAreaExtensionBottom={8}
             onTouchStart={app.onMergeTouchStart}
-            onTouch={app.onMergeTouchMove}
+            onDrag={app.onMergeDrag}
             onTouchEnd={app.onMergeTouchEnd}
             onTap={app.onToggleMerge}
           >

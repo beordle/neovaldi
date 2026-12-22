@@ -4,8 +4,10 @@ load("//bzl:valdi_library.bzl", "COMMON_COMPILE_FLAGS")
 
 COMPILER_FLAGS = COMMON_COMPILE_FLAGS + [
     "-Wno-gcc-compat",
-    "-fno-exceptions",
-]
+] + select({
+    "//bzl/conditions:wasm": ["-fexceptions", "-Wno-deprecated-builtins"],
+    "//conditions:default": ["-fno-exceptions"],
+})
 
 cc_library(
     name = "valdi_protobuf",

@@ -10,8 +10,8 @@ namespace snap::drawing {
 
 class MassState {
 public:
-    float value;
-    float velocity;
+    double value = 0.0;
+    double velocity = 0.0;
 };
 
 class SpringForce {
@@ -25,7 +25,7 @@ public:
 
     double getFinalPosition() const;
 
-    MassState updateValues(double lastDisplacement, double lastVelocity, long timeElapsed);
+    MassState updateValues(double lastDisplacement, double lastVelocity, double timeElapsedMs);
 
     double getAcceleration(double lastDisplacement, double lastVelocity) const;
 

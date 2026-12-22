@@ -22,6 +22,7 @@ export interface TahoeGlassState {
   switchStretch: number;// 0..10pt horizontal pill stretch during toggle
   sliderPos: number;    // 0..1
   sliderOver: number;   // rubber-band over-stretch at ends
+  sliderDragging: boolean;
   mergeGap: number;     // 6pt (fused) .. 46pt (snapped apart)
   mergeVel: number;     // real pt/s for liquid squish
   mergeBloom: number;   // 0..1 tactile press light-field pulse
@@ -84,6 +85,7 @@ export interface TahoeGlassState {
   reactionIdx: number;   // 0..5 selected/hovered emoji
   reactionHover: boolean;
   carouselPage: number;  // 0..2
+  carouselDragX: number; // live 1:1 finger drag offset on carousel card
   // Tab 4 Extended: TextField/SecureField + Dual-Thumb Range Slider + Undo Toast Snackbar
   inputFocused: boolean;
   inputSecure: boolean;
@@ -169,60 +171,65 @@ export const CALC_ROWS: string[][] = [
 export interface TouchPointEvent {
   x: number;
   y: number;
+  state?: number;
+  deltaX?: number;
+  deltaY?: number;
+  velocityX?: number;
+  velocityY?: number;
 }
 
 export interface TahoeGlassController {
   state: TahoeGlassState;
-  segDragging: boolean;
-  sliderDragging: boolean;
   setState(partial: Partial<TahoeGlassState>): void;
+  animateSpring(partial: Partial<TahoeGlassState>, stiffness?: number, damping?: number): void;
   onTapNav(idx: number): void;
   onToggleSwitch(): void;
   onToggleWifi(): void;
   onToggleAirdrop(): void;
   onStepSlider(delta: number): void;
+  onTapSlider(e: TouchPointEvent): void;
   onTapCalcKey(key: string): void;
   onToggleMerge(): void;
   onTapStar(): void;
   onToggleSheet(): void;
   triggerRefreshDemo(): void;
   onSegTouchStart(e: TouchPointEvent): void;
-  onSegTouchMove(e: TouchPointEvent): void;
+  onSegDrag(e: TouchPointEvent): void;
   onSegTouchEnd(e: TouchPointEvent): void;
   onSliderTouchStart(e: TouchPointEvent): void;
-  onSliderTouchMove(e: TouchPointEvent): void;
-  onSliderTouchEnd(e: TouchPointEvent): void;
+  onSliderDrag(e: TouchPointEvent): void;
+  onSliderTouchEnd(): void;
   onMergeTouchStart(e: TouchPointEvent): void;
-  onMergeTouchMove(e: TouchPointEvent): void;
-  onMergeTouchEnd(e: TouchPointEvent): void;
+  onMergeDrag(e: TouchPointEvent): void;
+  onMergeTouchEnd(): void;
   onSheetTouchStart(e: TouchPointEvent): void;
-  onSheetTouchMove(e: TouchPointEvent): void;
-  onSheetTouchEnd(e: TouchPointEvent): void;
+  onSheetDrag(e: TouchPointEvent): void;
+  onSheetTouchEnd(): void;
   onLoupeTouchStart(e: TouchPointEvent): void;
-  onLoupeTouchMove(e: TouchPointEvent): void;
-  onLoupeTouchEnd(e: TouchPointEvent): void;
+  onLoupeDrag(e: TouchPointEvent): void;
+  onLoupeTap(e: TouchPointEvent): void;
+  onLoupeTouchEnd(): void;
   onPickerTouchStart(e: TouchPointEvent): void;
-  onPickerTouchMove(e: TouchPointEvent): void;
-  onPickerTouchEnd(e: TouchPointEvent): void;
+  onPickerDrag(e: TouchPointEvent): void;
   onSwipeTouchStart(e: TouchPointEvent): void;
-  onSwipeTouchMove(e: TouchPointEvent): void;
-  onSwipeTouchEnd(e: TouchPointEvent): void;
+  onSwipeDrag(e: TouchPointEvent): void;
+  onSwipeTouchEnd(): void;
   onBrightTouchStart(e: TouchPointEvent): void;
-  onBrightTouchMove(e: TouchPointEvent): void;
-  onBrightTouchEnd(e: TouchPointEvent): void;
+  onBrightDrag(e: TouchPointEvent): void;
+  onBrightTouchEnd(): void;
   onVolTouchStart(e: TouchPointEvent): void;
-  onVolTouchMove(e: TouchPointEvent): void;
-  onVolTouchEnd(e: TouchPointEvent): void;
+  onVolDrag(e: TouchPointEvent): void;
+  onVolTouchEnd(): void;
   onPtrTouchStart(e: TouchPointEvent): void;
-  onPtrTouchMove(e: TouchPointEvent): void;
-  onPtrTouchEnd(e: TouchPointEvent): void;
+  onPtrDrag(e: TouchPointEvent): void;
+  onPtrTouchEnd(): void;
   onReactionTouch(e: TouchPointEvent): void;
-  onReactionTouchEnd(e: TouchPointEvent): void;
-  onCarouselTouchStart(e: TouchPointEvent): void;
-  onCarouselTouchEnd(e: TouchPointEvent): void;
+  onReactionDrag(e: TouchPointEvent): void;
+  onReactionTouchEnd(): void;
+  onCarouselDrag(e: TouchPointEvent): void;
   onRangeTouchStart(e: TouchPointEvent): void;
-  onRangeTouchMove(e: TouchPointEvent): void;
-  onRangeTouchEnd(e: TouchPointEvent): void;
+  onRangeDrag(e: TouchPointEvent): void;
+  onRangeTouchEnd(): void;
 }
 
 export interface ThemeTokens {
@@ -266,13 +273,14 @@ export function computeThemeTokens(s: TahoeGlassState): ThemeTokens {
   const segIndicatorX = 6 + s.segPos * segItemW - s.segLift * 3;
   const segIndicatorY = 3 - segLiftH * 0.5;
   const sliderTrackW = 224;
-  const sliderFillW = Math.max(24, Math.min(sliderTrackW, Math.round(sliderTrackW * s.sliderPos + s.sliderOver)));
+  // Subpixel floating-point width (ZERO Math.round stair-stepping on 3.5x displays, full 0..100% range!)
+  const sliderFillW = Math.max(14, Math.min(sliderTrackW + 10, sliderTrackW * s.sliderPos + s.sliderOver));
   const liveRefract = 6 + s.sliderPos * 10;
   const matPreset = GLASS_MATERIALS[s.glassMaterial] ?? GLASS_MATERIALS[0];
   const activeMatFlags = matPreset.flags;
   const cardBlur = s.toggleOn ? matPreset.blur : Math.min(0.7, matPreset.blur);
-  const starSize = Math.max(58, Math.min(86, Math.round(70 + s.starPulse * 14)));
-  const starPad = Math.round((70 - starSize) * 0.5);
+  const starSize = Math.max(58, Math.min(86, 70 + s.starPulse * 14));
+  const starPad = (70 - starSize) * 0.5;
   const activeMergeGap = s.mergeDragging && s.mergeDragGap >= 0 ? s.mergeDragGap : (s.merged ? 6 : 44);
   const sheetH = 236;
   const sheetBottom = s.sheetOpen ? (-s.sheetDragY) : (-sheetH - 32);

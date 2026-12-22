@@ -1,4 +1,5 @@
 # Official Snapchat Valdi IViewManager rendering backend powered by Valdi-Glass.
+load("@emsdk//emscripten_toolchain:wasm_rules.bzl", "wasm_cc_binary")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "objc_library")
 
 cc_library(
@@ -73,4 +74,46 @@ cc_binary(
         "//valdi_glass/skip_drawing:valdi_skip_drawing",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
     ],
+)
+
+cc_binary(
+    name = "neovaldi_wasm_bin",
+    srcs = ["wasm/neovaldi_wasm_host.cpp"],
+    copts = ["-std=c++20", "-O2", "-fexceptions"],
+    linkopts = [
+        "-fexceptions",
+        "-sUSE_PTHREADS=0",
+        "-Wno-pthreads-mem-growth",
+        "-sMODULARIZE=1",
+        "-sEXPORT_ES6=1",
+        "-sEXPORT_NAME=createNeoValdiModule",
+        "-sENVIRONMENT=web,worker",
+        "-sALLOW_MEMORY_GROWTH=1",
+        "-sINITIAL_MEMORY=67108864",
+        "-sNO_EXIT_RUNTIME=1",
+        "-sEXPORTED_FUNCTIONS=['_malloc','_free','_neovaldi_register_font','_neovaldi_init','_neovaldi_set_viewport','_neovaldi_pointer_event','_neovaldi_wheel_event','_neovaldi_step_frame','_neovaldi_get_header_ptr','_neovaldi_clear_atlas_dirty']",
+        "-sEXPORTED_RUNTIME_METHODS=['HEAPU8','HEAPU32','HEAPF32','stringToUTF8','lengthBytesUTF8']",
+    ],
+    tags = ["manual"],
+    deps = [
+        ":valdi_glass_backend",
+        "//valdi:valdi_runtime_with_vm",
+        "//valdi_core:valdi_core_cc",
+        "//valdi_glass:valdi_glass_core",
+        "//valdi_glass:valdi_glass_wasm",
+        "//valdi_glass/skip_drawing:skip_drawing",
+        "//valdi_glass/skip_drawing:valdi_skip_drawing",
+        "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
+    ],
+)
+
+wasm_cc_binary(
+    name = "neovaldi_wasm",
+    cc_target = ":neovaldi_wasm_bin",
+    outputs = [
+        "neovaldi_wasm_bin.js",
+        "neovaldi_wasm_bin.wasm",
+    ],
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
 )

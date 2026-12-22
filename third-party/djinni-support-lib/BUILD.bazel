@@ -51,7 +51,10 @@ cc_library(
     name = "djinni_support_lib_cc",
     srcs = glob(["src/djinni/cpp/*.cpp"]),
     hdrs = glob(["src/djinni/**/*.h*"]),
-    copts = COMMON_COMPILE_FLAGS + ["-fvisibility=default"],
+    copts = COMMON_COMPILE_FLAGS + ["-fvisibility=default"] + select({
+        "@valdi//bzl/conditions:wasm": ["-fexceptions"],
+        "//conditions:default": [],
+    }),
     defines = JNI_DEFINES,
     strip_include_prefix = "src",
     tags = [

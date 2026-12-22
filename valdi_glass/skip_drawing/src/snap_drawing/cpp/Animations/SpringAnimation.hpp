@@ -22,14 +22,24 @@ public:
 
     void addCompletion(AnimationCompletion&& completion) override;
 
+    void setSpan(double span) { _span = span; }
+    double getSpan() const { return _span; }
+    double getPhysicalVelocity() const { return _velocity * _span; }
+    void inheritPhysicalVelocity(double physVel) {
+        if (std::abs(_span) > 1e-4) {
+            _velocity = physVel / _span;
+        }
+    }
+
 private:
     AnimationApplier _applier;
     std::vector<snap::drawing::AnimationCompletion> _completions;
     bool _started = false;
     SpringForce _spring;
-    double _value = 0;
-    double _velocity = 0;
-    double _pendingPosition = 1;
+    double _value = 0.0;
+    double _velocity = 0.0;
+    double _span = 1.0;
+    double _pendingPosition = 1.0;
     bool _endRequested = false;
 
     void finish(Layer& layer, bool didComplete);

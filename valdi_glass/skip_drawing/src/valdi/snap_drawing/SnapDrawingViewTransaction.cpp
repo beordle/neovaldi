@@ -123,17 +123,28 @@ void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
 
     auto typedAnimator =
         Valdi::castOrNull<ValdiAnimator>(animator != nullptr ? animator->getNativeAnimator() : nullptr);
-    if (typedAnimator != nullptr) {
+    if (typedAnimator != nullptr && layer->optical().has_layout_frame && layer->getFrame() != frame) {
         auto fromFrame = layer->getFrame();
+        double dx = static_cast<double>(frame.x() - fromFrame.x());
+        double dy = static_cast<double>(frame.y() - fromFrame.y());
+        double dw = static_cast<double>(frame.width() - fromFrame.width());
+        double dh = static_cast<double>(frame.height() - fromFrame.height());
+        double dominantSpan = dx;
+        if (std::abs(dy) > std::abs(dominantSpan)) dominantSpan = dy;
+        if (std::abs(dw) > std::abs(dominantSpan)) dominantSpan = dw;
+        if (std::abs(dh) > std::abs(dominantSpan)) dominantSpan = dh;
 
         Ref<IAnimation> animation;
         if (typedAnimator->isSpringAnimation()) {
-            animation = Valdi::makeShared<SpringAnimation>(typedAnimator->getStiffness(),
-                                                           typedAnimator->getDamping(),
-                                                           MIN_VISIBLE_CHANGE_PIXEL,
-                                                           [frame, fromFrame](Layer& view, double ratio) {
-                                                               view.setFrame(interpolateValue(fromFrame, frame, ratio));
-                                                           });
+            auto springAnim = Valdi::makeShared<SpringAnimation>(
+                typedAnimator->getStiffness(),
+                typedAnimator->getDamping(),
+                MIN_VISIBLE_CHANGE_PIXEL,
+                [frame, fromFrame](Layer& view, double ratio) {
+                    view.setFrame(interpolateValue(fromFrame, frame, ratio));
+                });
+            springAnim->setSpan(std::abs(dominantSpan) > 1e-4 ? dominantSpan : 1.0);
+            animation = springAnim;
         } else {
             animation = Valdi::makeShared<Animation>(typedAnimator->getDuration(),
                                                      typedAnimator->getInterpolationFunction(),
@@ -143,20 +154,6 @@ void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
         }
 
         typedAnimator->appendAnimation(layer, animation, STRING_LITERAL("frame"));
-    } else if (layer->optical().has_layout_frame && layer->optical().spring_duration > 0.001f &&
-               layer->getFrame() != frame) {
-        auto fromFrame = layer->getFrame();
-        double stiffness = 300.0, damping = 28.0;
-        computeAppleSpringStiffnessDamping(
-            layer->optical().spring_duration, layer->optical().spring_bounce, stiffness, damping);
-        auto animation = Valdi::makeShared<SpringAnimation>(
-            stiffness,
-            damping,
-            MIN_VISIBLE_CHANGE_PIXEL,
-            [frame, fromFrame](Layer& view, double ratio) {
-                view.setFrame(interpolateValue(fromFrame, frame, ratio));
-            });
-        layer->addAnimation(STRING_LITERAL("frame"), animation);
     } else {
         layer->removeAnimation(STRING_LITERAL("frame"));
         layer->setFrame(frame);

@@ -46,15 +46,18 @@ public:
                                 double minVisibleChange,
                                 V value,
                                 Interpolator interpolator) const {
-        view.removeAnimation(attributeName);
-
         if (animator == nullptr) {
+            view.removeAnimation(attributeName);
             (view.*setter)(value);
             return;
         }
 
         auto from = (view.*getter)();
         auto to = value;
+        if (from == to) {
+            view.removeAnimation(attributeName);
+            return;
+        }
 
         animator->createAndAppendAnimation(
             view, attributeName, minVisibleChange, [setter, from, to, interpolator](auto& view, double ratio) {

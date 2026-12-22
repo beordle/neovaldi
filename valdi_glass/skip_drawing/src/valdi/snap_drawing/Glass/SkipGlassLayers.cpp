@@ -84,22 +84,66 @@ void applyMaterialTierName(SkipOpticalState& opt, std::string_view tier) {
 void animateOrSetFloat(Layer& layer,
                        const char* keyLiteral,
                        float SkipOpticalState::*member,
-                       float target) {
+                       float target,
+                       const AttributeContext& ctx) {
     auto& opt = layer.optical();
     float from = opt.*member;
     auto key = Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral);
-    if (opt.has_layout_frame && opt.spring_duration > 0.001f && std::fabs(from - target) > 1e-4f) {
-        double stiffness = 300.0, damping = 28.0;
-        computeAppleSpringStiffnessDamping(opt.spring_duration, opt.spring_bounce, stiffness, damping);
-        auto anim = Valdi::makeShared<SpringAnimation>(
-            stiffness,
-            damping,
+    if (ctx.animator != nullptr && std::fabs(from - target) > 1e-4f) {
+        double span = static_cast<double>(target - from);
+        if (ctx.animator->isSpringAnimation()) {
+            auto anim = Valdi::makeShared<SpringAnimation>(
+                ctx.animator->getStiffness(),
+                ctx.animator->getDamping(),
+                0.002,
+                [member, from, target](Layer& v, double ratio) {
+                    v.optical().*member = static_cast<float>(from + (target - from) * ratio);
+                    v.setNeedsDisplay();
+                });
+            anim->setSpan(span);
+            ctx.animator->appendAnimation(Valdi::strongSmallRef(&layer), anim, key);
+        } else {
+            ctx.animator->createAndAppendAnimation(
+                layer,
+                key,
+                0.002,
+                [member, from, target](Layer& v, double ratio) {
+                    v.optical().*member = static_cast<float>(from + (target - from) * ratio);
+                    v.setNeedsDisplay();
+                });
+        }
+    } else {
+        layer.removeAnimation(key);
+        opt.*member = target;
+        layer.setNeedsDisplay();
+    }
+}
+
+void animateOrSetVec4(Layer& layer,
+                      const char* keyLiteral,
+                      valdi_glass::Vec4 SkipOpticalState::*member,
+                      valdi_glass::Vec4 target,
+                      const AttributeContext& ctx) {
+    auto& opt = layer.optical();
+    valdi_glass::Vec4 from = opt.*member;
+    float diff = std::fabs(from.r - target.r) + std::fabs(from.g - target.g) +
+                 std::fabs(from.b - target.b) + std::fabs(from.a - target.a);
+    auto key = Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral);
+    if (ctx.animator != nullptr && diff > 1e-4f) {
+        ctx.animator->createAndAppendAnimation(
+            layer,
+            key,
             0.002,
             [member, from, target](Layer& v, double ratio) {
-                v.optical().*member = static_cast<float>(from + (target - from) * ratio);
+                float r = static_cast<float>(ratio);
+                v.optical().*member = {
+                    from.r + (target.r - from.r) * r,
+                    from.g + (target.g - from.g) * r,
+                    from.b + (target.b - from.b) * r,
+                    from.a + (target.a - from.a) * r,
+                };
                 v.setNeedsDisplay();
             });
-        layer.addAnimation(key, anim);
     } else {
         layer.removeAnimation(key);
         opt.*member = target;
@@ -190,15 +234,15 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder,
             Valdi::StringCache::getGlobal().makeStringFromLiteral(name),
             false,
             makeDoubleAttribute(
-                [name, member, canPromote](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                [name, member, canPromote](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
                     if (canPromote && view->optical().kind == SkipOpticalKind::Standard) {
                         view->optical().kind = SkipOpticalKind::LiquidGlass;
                     }
-                    animateOrSetFloat(*view, name, member, static_cast<float>(v));
+                    animateOrSetFloat(*view, name, member, static_cast<float>(v), ctx);
                     return Valdi::Void();
                 },
-                [name, member, defVal](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                    animateOrSetFloat(*view, name, member, defVal);
+                [name, member, defVal](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
+                    animateOrSetFloat(*view, name, member, defVal, ctx);
                 }));
     };
 
@@ -212,14 +256,12 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder,
         STRING_LITERAL("glassTint"),
         false,
         makeColorAttribute(
-            [](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().glass_tint = valdiPackedColorToLinear(v);
-                view->setNeedsDisplay();
+            [](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                animateOrSetVec4(*view, "glassTint", &SkipOpticalState::glass_tint, valdiPackedColorToLinear(v), ctx);
                 return Valdi::Void();
             },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().glass_tint = {1.0f, 1.0f, 1.0f, 0.12f};
-                view->setNeedsDisplay();
+            [](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
+                animateOrSetVec4(*view, "glassTint", &SkipOpticalState::glass_tint, {1.0f, 1.0f, 1.0f, 0.12f}, ctx);
             }));
 
     binder.bindDoubleAttribute(

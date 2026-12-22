@@ -43,8 +43,8 @@ double SpringForce::getFinalPosition() const {
     return _finalPosition;
 }
 
-MassState SpringForce::updateValues(double lastDisplacement, double lastVelocity, long timeElapsed) {
-    double deltaT = timeElapsed / 1000.0;
+MassState SpringForce::updateValues(double lastDisplacement, double lastVelocity, double timeElapsedMs) {
+    double deltaT = timeElapsedMs / 1000.0;
     lastDisplacement -= _finalPosition;
     double displacement;
     double currentVelocity;

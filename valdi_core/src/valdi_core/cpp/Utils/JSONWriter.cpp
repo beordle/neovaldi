@@ -96,7 +96,7 @@ void JSONWriter::writeNewLine() {
 }
 
 void JSONWriter::write(std::string_view str) {
-    _output.append(str.begin(), str.end());
+    _output.append(str.data(), str.data() + str.size());
 }
 
 void JSONWriter::writeStringArray(const char* const* begin, const char* const* end) {

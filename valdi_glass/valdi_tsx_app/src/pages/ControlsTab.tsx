@@ -88,8 +88,8 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                   springBounce={0.25}
                   justifyContent="center"
                   alignItems="center"
-                  onTouchStart={() => app.setState({ glassBtnPress: true })}
-                  onTouchEnd={() => app.setState({ glassBtnPress: false })}
+                  onTouchStart={() => app.animateSpring({ glassBtnPress: true }, 440, 26)}
+                  onTouchEnd={() => app.animateSpring({ glassBtnPress: false }, 360, 22)}
                   onTap={() => app.setState({ actionToast: '已触发 .glass 轻盈液态按钮！' })}
                 >
                   <label value=".glass 按钮" font={systemBoldFont(14)} textAlign="center" color={primaryText} width={120} height={20} />
@@ -112,8 +112,8 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                   springBounce={0.25}
                   justifyContent="center"
                   alignItems="center"
-                  onTouchStart={() => app.setState({ prominentPress: true })}
-                  onTouchEnd={() => app.setState({ prominentPress: false })}
+                  onTouchStart={() => app.animateSpring({ prominentPress: true }, 440, 26)}
+                  onTouchEnd={() => app.animateSpring({ prominentPress: false }, 360, 22)}
                   onTap={() => app.setState({ actionToast: '已触发 .glassProminent 高亮主按钮！' })}
                 >
                   <label value=".glassProminent" font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={140} height={20} />
@@ -163,7 +163,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                   alignItems="center"
                   paddingLeft={14}
                   paddingRight={14}
-                  onTap={() => app.setState({ toolbarExpanded: !s.toolbarExpanded, actionToast: !s.toolbarExpanded ? '灵动胶囊已展开 (matchedGeometry)' : '灵动胶囊已收起' })}
+                  onTap={() => app.animateSpring({ toolbarExpanded: !s.toolbarExpanded, actionToast: !s.toolbarExpanded ? '灵动胶囊已展开 (matchedGeometry)' : '灵动胶囊已收起' }, 360, 24)}
                 >
                   <label value={s.toolbarExpanded ? '×' : '+'} font={systemBoldFont(22)} textAlign="center" color={primaryText} width={26} height={26} />
                   {s.toolbarExpanded ? (
@@ -201,7 +201,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 flexDirection="column"
                 justifyContent="center"
                 padding={14}
-                onTap={() => app.setState({ tabMinimized: !s.tabMinimized, searchExpanded: false })}
+                onTap={() => app.animateSpring({ tabMinimized: !s.tabMinimized, searchExpanded: false }, 380, 28)}
               >
                 <label value="Dock 收缩" font={systemBoldFont(14)} color={primaryText} height={20} />
                 <label value={s.tabMinimized ? '已最小化 · 点击展开' : 'tabBarMinimize'} font={systemFont(11)} color={subText} height={16} />
@@ -224,7 +224,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 flexDirection="column"
                 justifyContent="center"
                 padding={14}
-                onTap={() => app.setState({ menuOpen: !s.menuOpen })}
+                onTap={() => app.animateSpring({ menuOpen: !s.menuOpen }, 400, 26)}
               >
                 <label value="液态菜单 ▾" font={systemBoldFont(14)} color={primaryText} height={20} />
                 <label value="Glass Popover" font={systemFont(11)} color={subText} height={16} />

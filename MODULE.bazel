@@ -22,6 +22,7 @@ single_version_override(
 bazel_dep(name = "rules_proto", version = "7.1.0")
 bazel_dep(name = "rules_python", version = "1.9.0")
 bazel_dep(name = "rules_cc", version = "0.2.20")
+bazel_dep(name = "emsdk", version = "5.0.7")
 bazel_dep(name = "google_benchmark", version = "1.9.5", repo_name = "com_github_google_benchmark")
 bazel_dep(name = "googletest", version = "1.17.0", repo_name = "gtest")
 
@@ -179,6 +180,7 @@ http_archive(
         "@valdi//third-party/boost/patches:global_asio_initializers.patch",
         "@valdi//third-party/boost/patches:interprocess_emscripten.patch",
         "@valdi//third-party/boost/patches:remove_invalid_file_1_78.patch",
+        "@valdi//third-party/boost/patches:suffix_source_location.patch",
     ],
     strip_prefix = "boost_1_78_0",
     url = "https://archives.boost.io/release/1.78.0/source/boost_1_78_0.tar.bz2",

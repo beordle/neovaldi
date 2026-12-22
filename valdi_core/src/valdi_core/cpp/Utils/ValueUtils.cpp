@@ -57,9 +57,9 @@ Ref<ByteBuffer> serializeValue(const Value& value) {
             auto keyStrView = key.toStringView();
             auto valueStrView = value.toStringView();
 
-            out->append(keyStrView.begin(), keyStrView.end());
+            out->append(keyStrView.data(), keyStrView.data() + keyStrView.size());
             out->append('=');
-            out->append(valueStrView.begin(), valueStrView.end());
+            out->append(valueStrView.data(), valueStrView.data() + valueStrView.size());
             out->append('\n');
         }
     }

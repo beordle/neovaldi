@@ -8,10 +8,13 @@
 #include "snap_drawing/cpp/Layers/Layer.hpp"
 #include "valdi_core/cpp/Utils/ConsoleLogger.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <float.h>
+#include <limits>
 
 static constexpr double kMax = std::numeric_limits<double>::max();
-static constexpr double kMin = std::numeric_limits<double>::min();
+static constexpr double kMin = std::numeric_limits<double>::lowest();
 
 namespace snap::drawing {
 
@@ -21,10 +24,15 @@ SpringAnimation::SpringAnimation(double stiffness, double damping, double minVis
 SpringAnimation::~SpringAnimation() = default;
 
 bool SpringAnimation::run(Layer& layer, Duration delta) {
+    // Advance immediately on the very first VSync tick (zero 1-frame dead stall!):
+    double dtMs = delta.milliseconds();
     if (!_started) {
-        _applier(layer, 0.0);
         _started = true;
-        return false;
+        if (dtMs <= 0.05 || dtMs > 50.0) {
+            dtMs = 8.333333;
+        }
+    } else {
+        dtMs = std::clamp(dtMs, 0.2, 50.0);
     }
 
     if (_endRequested) {
@@ -33,29 +41,22 @@ bool SpringAnimation::run(Layer& layer, Duration delta) {
             _pendingPosition = kMax;
         }
         _value = _spring.getFinalPosition();
-        _velocity = 0;
+        _velocity = 0.0;
         _endRequested = false;
         return true;
     }
     if (_pendingPosition != kMax) {
-        // Approximate by considering half of the time spring position stayed at the old
-        // position, half of the time it's at the new position.
-        MassState massState = _spring.updateValues(_value, _velocity, delta.milliseconds() / 2);
         _spring.setFinalPosition(_pendingPosition);
         _pendingPosition = kMax;
-        massState = _spring.updateValues(massState.value, massState.velocity, delta.milliseconds() / 2);
-        _value = massState.value;
-        _velocity = massState.velocity;
-    } else {
-        MassState massState = _spring.updateValues(_value, _velocity, delta.milliseconds());
-        _value = massState.value;
-        _velocity = massState.velocity;
     }
-    _value = fmax(_value, kMin);
-    _value = fmin(_value, kMax);
+
+    MassState massState = _spring.updateValues(_value, _velocity, dtMs);
+    _value = std::clamp(massState.value, kMin, kMax);
+    _velocity = massState.velocity;
+
     if (_spring.isAtEquilibrium(_value, _velocity)) {
         _value = _spring.getFinalPosition();
-        _velocity = 0;
+        _velocity = 0.0;
         _applier(layer, _value);
         return true;
     }
@@ -75,7 +76,10 @@ void SpringAnimation::complete(Layer& layer) {
 void SpringAnimation::finish(Layer& layer, bool didComplete) {
     auto applier = std::move(_applier);
     _applier = nullptr;
-    if (applier) {
+    // CRITICAL: Only snap to final target (1.0) on natural completion!
+    // On interruption/cancel(), leave `layer` at its exact in-flight value so retargeted animations
+    // (`beginFromCurrentState`) never teleport forward and backward!
+    if (didComplete && applier) {
         applier(layer, 1.0);
     }
 

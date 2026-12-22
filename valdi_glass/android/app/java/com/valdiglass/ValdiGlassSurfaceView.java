@@ -10,6 +10,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.os.Trace;
 import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -123,6 +124,11 @@ public class ValdiGlassSurfaceView extends SurfaceView
             String spvDir = ensureSpvAssetsExtracted();
             String jsBundle = loadJsBundleAsset();
             float density = getResources().getDisplayMetrics().density;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                try {
+                    holder.getSurface().setFrameRate(120.0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+                } catch (Throwable ignored) {}
+            }
             nativeHandle = nativeCreate(
                 holder.getSurface(), spvDir, jsBundle,
                 Math.max(1, getWidth()), Math.max(1, getHeight()), density
@@ -146,6 +152,11 @@ public class ValdiGlassSurfaceView extends SurfaceView
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        if (android.os.Build.VERSION.SDK_INT >= 30 && holder != null && holder.getSurface() != null) {
+            try {
+                holder.getSurface().setFrameRate(120.0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            } catch (Throwable ignored) {}
+        }
         if (nativeHandle != 0L) {
             nativeResize(nativeHandle, Math.max(1, width), Math.max(1, height),
                          getResources().getDisplayMetrics().density);
@@ -168,12 +179,14 @@ public class ValdiGlassSurfaceView extends SurfaceView
     @Override
     public void doFrame(long frameTimeNanos) {
         if (nativeHandle == 0L) return;
+        Trace.beginSection("VG.JavaDoFrame");
         float dt = (lastFrameNanos == 0L)
-            ? (1.0f / 60.0f)
+            ? (1.0f / 120.0f)
             : Math.max(0.001f, Math.min(0.05f, (frameTimeNanos - lastFrameNanos) * 1e-9f));
         lastFrameNanos = frameTimeNanos;
         nativeRenderFrame(nativeHandle, dt);
         Choreographer.getInstance().postFrameCallback(this);
+        Trace.endSection();
     }
 
     @Override
@@ -204,6 +217,8 @@ public class ValdiGlassSurfaceView extends SurfaceView
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (nativeHandle != 0L) {
+            Trace.beginSection("VG.OnTouchEvent");
+            try {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 activePointerId = event.getPointerId(0);
@@ -211,12 +226,8 @@ public class ValdiGlassSurfaceView extends SurfaceView
             } else if (action == MotionEvent.ACTION_MOVE) {
                 int idx = event.findPointerIndex(activePointerId);
                 if (idx < 0) idx = 0;
-                int hist = event.getHistorySize();
-                for (int h = 0; h < hist; h++) {
-                    nativeTouch(nativeHandle, MotionEvent.ACTION_MOVE,
-                                event.getHistoricalX(idx, h), event.getHistoricalY(idx, h),
-                                event.getHistoricalEventTime(h));
-                }
+                // Coalesce high-rate (240Hz~360Hz) touch move bursts to latest hardware-timestamped sample:
+                // prevents 6-10x per-frame Yoga/JS queue flooding while preserving exact kernel getEventTime()!
                 nativeTouch(nativeHandle, MotionEvent.ACTION_MOVE,
                             event.getX(idx), event.getY(idx), event.getEventTime());
             } else if (action == MotionEvent.ACTION_POINTER_UP) {
@@ -240,6 +251,9 @@ public class ValdiGlassSurfaceView extends SurfaceView
                 lastTouchReleaseMs = android.os.SystemClock.uptimeMillis();
             }
             return true;
+            } finally {
+                Trace.endSection();
+            }
         }
         return super.onTouchEvent(event);
     }

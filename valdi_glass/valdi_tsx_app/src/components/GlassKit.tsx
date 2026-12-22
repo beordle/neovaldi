@@ -83,8 +83,10 @@ export function renderHeaderAndSegmented(app: TahoeGlassController, t: ThemeToke
           flexDirection="row"
           alignItems="center"
           marginBottom={10}
+          touchAreaExtensionTop={6}
+          touchAreaExtensionBottom={6}
           onTouchStart={app.onSegTouchStart}
-          onTouch={app.onSegTouchMove}
+          onDrag={app.onSegDrag}
           onTouchEnd={app.onSegTouchEnd}
         >
           <custom-view
@@ -103,8 +105,6 @@ export function renderHeaderAndSegmented(app: TahoeGlassController, t: ThemeToke
             refractStrength={7 + s.segLift * 14}
             rimIntensity={0.82 + s.segLift * 0.45}
             edrSpecularGain={1.35 + s.segLift * 1.20}
-            springDuration={app.segDragging ? 0.14 : 0.38}
-            springBounce={app.segDragging ? 0.12 : 0.16}
           />
           {NAV_ITEMS.forEach((item, idx) => {
             <view
@@ -182,7 +182,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                     justifyContent="center"
                     alignItems="center"
                     marginRight={6}
-                    onTap={() => app.setState({ searchFilter: tag, glassMaterial: ti === 0 ? 0 : (ti === 1 ? 0 : ti - 1), actionToast: `搜索筛选：${tag}` })}
+                    onTap={() => app.animateSpring({ searchFilter: tag, glassMaterial: ti === 0 ? 0 : (ti === 1 ? 0 : ti - 1), actionToast: `搜索筛选：${tag}` })}
                   >
                     <label value={tag} font={systemBoldFont(12)} textAlign="center" color={s.searchFilter === tag ? '#FFFFFF' : primaryText} width={48} height={16} />
       </view>;
@@ -195,7 +195,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                 backgroundColor={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.20)'}
                 justifyContent="center"
                 alignItems="center"
-                onTap={() => app.setState({ searchExpanded: false })}
+                onTap={() => app.animateSpring({ searchExpanded: false }, 380, 28)}
               >
                 <label value="×" font={systemBoldFont(16)} textAlign="center" color={primaryText} width={20} height={18} />
               </view>
@@ -239,7 +239,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                     rimIntensity={0.92}
                     justifyContent="center"
                     alignItems="center"
-                    onTap={() => app.setState({ tabMinimized: false })}
+                    onTap={() => app.animateSpring({ tabMinimized: false }, 380, 28)}
                   >
                     <label value={s.activeTab === 0 ? '✦ 控制' : (s.activeTab === 1 ? '◈ 控件' : (s.activeTab === 2 ? '⚡ 弹窗' : (s.activeTab === 3 ? '◎ 列表' : '◉ 互动')))} font={systemBoldFont(12)} textAlign="center" color={primaryText} width={104} height={18} />
                   </custom-view>
@@ -280,7 +280,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                         justifyContent="center"
                         alignItems="center"
                         marginRight={ti < 4 ? 1 : 0}
-                        onTap={() => app.setState({ activeTab: tb.idx, menuOpen: false })}
+                        onTap={() => app.animateSpring({ activeTab: tb.idx, menuOpen: false }, 420, 30)}
                       >
                         <label
                           value={tb.label}
@@ -317,7 +317,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                 justifyContent="center"
                 alignItems="center"
                 marginRight={6}
-                onTap={() => app.setState({ searchExpanded: true, menuOpen: false })}
+                onTap={() => app.animateSpring({ searchExpanded: true, menuOpen: false }, 380, 28)}
               >
                 <label value="⌕" font={systemBoldFont(17)} textAlign="center" color={primaryText} width={24} height={22} />
               </custom-view>
@@ -439,7 +439,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           flexDirection="column"
           padding={18}
           onTouchStart={app.onSheetTouchStart}
-          onTouch={app.onSheetTouchMove}
+          onDrag={app.onSheetDrag}
           onTouchEnd={app.onSheetTouchEnd}
         >
           {/* Apple home_affordance_base_lph style Grabber Pill */}
@@ -486,7 +486,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 }
                 justifyContent="center"
                 alignItems="center"
-                onTap={() => app.setState({ glassMaterial: mi })}
+                onTap={() => app.animateSpring({ glassMaterial: mi }, 360, 28)}
               >
                 <label
                   value={m.label}
@@ -531,7 +531,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           alignItems="center"
           paddingLeft={14}
           paddingRight={16}
-          onTap={() => app.setState({ bannerOpen: false })}
+          onTap={() => app.animateSpring({ bannerOpen: false }, 360, 26)}
         >
           <view width={36} height={36} borderRadius={18} backgroundColor="#30D158" justifyContent="center" alignItems="center" marginRight={12}>
             <label value="✓" font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={24} height={22} />
@@ -623,7 +623,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   refractStrength={16}
                   justifyContent="center"
                   alignItems="center"
-                  onTap={() => app.setState({ alertOpen: false, bannerOpen: true })}
+                  onTap={() => app.animateSpring({ alertOpen: false, bannerOpen: true }, 360, 26)}
                 >
                   <label value="确认启用" font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={100} height={18} />
                 </custom-view>
@@ -823,7 +823,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               justifyContent="center"
               alignItems="center"
               marginRight={12}
-              onTap={() => app.setState({ navDetailOpen: false })}
+              onTap={() => app.animateSpring({ navDetailOpen: false }, 360, 28)}
             >
               <label value="‹ 返回" font={systemBoldFont(14)} textAlign="center" color="#0A84FF" width={68} height={20} />
             </custom-view>
@@ -1046,7 +1046,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             backgroundColor="#0A84FF"
             justifyContent="center"
             alignItems="center"
-            onTap={() => app.setState({ undoToastOpen: false, inputText: 'Valdi Glass 26' })}
+            onTap={() => app.animateSpring({ undoToastOpen: false, inputText: 'Valdi Glass 26' }, 380, 28)}
           >
             <label value="撤销" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={16} />
           </view>

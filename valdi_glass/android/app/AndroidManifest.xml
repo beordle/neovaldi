@@ -9,7 +9,9 @@
 
     <application
         android:label="Valdi-Glass"
+        android:debuggable="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <profileable android:shell="true" />
         <activity
             android:name="com.valdiglass.MainActivity"
             android:exported="true"

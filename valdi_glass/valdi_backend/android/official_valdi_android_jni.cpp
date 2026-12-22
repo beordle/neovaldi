@@ -41,8 +41,12 @@
 #include "valdi_glass/text_atlas.hpp"
 
 #include <android/log.h>
+#include <android/looper.h>
 #include <android/native_window_jni.h>
+#include <android/trace.h>
 #include <jni.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -54,7 +58,13 @@
 #include <thread>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "ValdiGlassOfficial", __VA_ARGS__)
+#define LOGT(...) __android_log_print(ANDROID_LOG_INFO, "ValdiGlassTrace", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "ValdiGlassOfficial", __VA_ARGS__)
+
+struct ScopedATrace {
+    explicit ScopedATrace(const char* name) { ATrace_beginSection(name); }
+    ~ScopedATrace() { ATrace_endSection(); }
+};
 
 namespace valdi_glass {
 void android_text_atlas_init_jni(JNIEnv* env, jclass view_class);
@@ -108,49 +118,104 @@ private:
 
 class AndroidMainQueue final : public Valdi::TaskQueue {
 public:
-    explicit AndroidMainQueue(std::recursive_mutex& treeMutex) : tree_mutex_(treeMutex) {}
+    explicit AndroidMainQueue(std::recursive_mutex& treeMutex)
+        : tree_mutex_(treeMutex), ui_thread_id_(std::this_thread::get_id()) {
+        wake_fd_ = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+        ui_looper_ = ALooper_forThread();
+        if (ui_looper_ != nullptr && wake_fd_ >= 0) {
+            ALooper_acquire(ui_looper_);
+            ALooper_addFd(ui_looper_, wake_fd_, ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, &AndroidMainQueue::onLooperWake, this);
+        }
+    }
+
+    ~AndroidMainQueue() override {
+        detachLooper();
+    }
+
+    void detachLooper() {
+        tearing_down_.store(true, std::memory_order_release);
+        if (ui_looper_ != nullptr && wake_fd_ >= 0) {
+            ALooper_removeFd(ui_looper_, wake_fd_);
+            ALooper_release(ui_looper_);
+            ui_looper_ = nullptr;
+        }
+        if (wake_fd_ >= 0) {
+            ::close(wake_fd_);
+            wake_fd_ = -1;
+        }
+    }
 
     Valdi::Ref<Valdi::IMainThreadDispatcher> createDispatcher() {
         return Valdi::makeShared<AndroidMainThreadDispatcher>(Valdi::weakRef(this));
     }
 
-    bool isCurrentThread() const {
-        return owner_thread_id_.load(std::memory_order_acquire) == std::this_thread::get_id();
+    bool isUiThread() const {
+        return std::this_thread::get_id() == ui_thread_id_;
     }
 
-    void enqueueGuarded(Valdi::DispatchFunction fn) {
-        enqueue([this, f = std::move(fn)]() mutable {
-            std::lock_guard<std::recursive_mutex> lk(tree_mutex_);
-            f();
-        });
+    bool isTearingDown() const {
+        return tearing_down_.load(std::memory_order_acquire);
     }
 
-    void runLoop() {
-        owner_thread_id_.store(std::this_thread::get_id(), std::memory_order_release);
-        while (!isDisposed()) {
-            runNextTask(std::chrono::steady_clock::now() + std::chrono::seconds(60));
+    void enqueueOnUiLooper(Valdi::DispatchFunction fn) {
+        enqueue(std::move(fn));
+        signalWake();
+    }
+
+    size_t drainOnUiThreadLocked() {
+        if (isDisposed()) return 0;
+        if (wake_fd_ >= 0) {
+            uint64_t val = 0;
+            while (::read(wake_fd_, &val, sizeof(val)) > 0) {}
         }
+        return flushUpToNow();
     }
-    void stop() { dispose(); }
+
+    void stop() {
+        detachLooper();
+        dispose();
+    }
 
     std::recursive_mutex& treeMutex() { return tree_mutex_; }
 
 private:
+    static int onLooperWake(int fd, int /*events*/, void* data) {
+        uint64_t val = 0;
+        while (::read(fd, &val, sizeof(val)) > 0) {}
+        auto* self = static_cast<AndroidMainQueue*>(data);
+        if (self != nullptr && !self->isDisposed()) {
+            ScopedATrace tr("VG.MainLooperFlush");
+            std::lock_guard<std::recursive_mutex> lk(self->tree_mutex_);
+            self->flushUpToNow();
+        }
+        return 1; // keep registered
+    }
+
+    void signalWake() {
+        if (wake_fd_ >= 0) {
+            uint64_t one = 1;
+            (void)::write(wake_fd_, &one, sizeof(one));
+        }
+    }
+
     std::recursive_mutex& tree_mutex_;
-    std::atomic<std::thread::id> owner_thread_id_{};
+    std::thread::id ui_thread_id_;
+    ALooper* ui_looper_ = nullptr;
+    int wake_fd_ = -1;
+    std::atomic<bool> tearing_down_{false};
 };
 
 void AndroidMainThreadDispatcher::dispatch(Valdi::DispatchFunction* fn, bool sync) {
     auto q = q_.lock();
     if (q != nullptr && !q->isDisposed()) {
         if (sync) {
-            if (q->isCurrentThread()) {
+            if (q->isUiThread() || q->isTearingDown()) {
                 std::lock_guard<std::recursive_mutex> lk(q->treeMutex());
                 (*fn)();
             } else {
                 std::promise<void> p;
                 auto f = p.get_future();
-                q->enqueueGuarded([&]() {
+                q->enqueueOnUiLooper([&]() {
                     (*fn)();
                     p.set_value();
                 });
@@ -158,7 +223,7 @@ void AndroidMainThreadDispatcher::dispatch(Valdi::DispatchFunction* fn, bool syn
             }
         } else {
             Valdi::DispatchFunction moved = std::move(*fn);
-            q->enqueueGuarded(std::move(moved));
+            q->enqueueOnUiLooper(std::move(moved));
         }
     }
     delete fn;
@@ -223,6 +288,14 @@ struct OfficialAndroidValdiSession final : public snap::drawing::LayerRootListen
     std::atomic<bool> tree_dirty{true};
     std::atomic<bool> frame_dirty{true};
     std::atomic<bool> root_attached{false};
+    std::atomic<bool> layout_task_queued{false};
+    std::atomic<bool> move_task_queued{false};
+    std::atomic<float> pending_move_pt_x{0.0f};
+    std::atomic<float> pending_move_pt_y{0.0f};
+    std::atomic<int64_t> pending_move_time_ms{0};
+    std::atomic<bool> pending_move_valid{false};
+    std::atomic<uint32_t> coalesced_move_count{0};
+    std::chrono::steady_clock::time_point last_vsync_tp{};
 
     float width_pts = 392.0f;
     float height_pts = 800.0f;
@@ -260,18 +333,18 @@ struct OfficialAndroidValdiSession final : public snap::drawing::LayerRootListen
 
     ~OfficialAndroidValdiSession() override {
         if (main_queue != nullptr) {
-            main_queue->enqueueGuarded([this]() {
+            main_queue->detachLooper();
+            {
+                std::lock_guard<std::recursive_mutex> lk(tree_mutex);
+                main_queue->drainOnUiThreadLocked();
                 if (layer_root != nullptr) {
                     layer_root->destroy();
                 }
-                if (runtime_manager != nullptr) {
-                    runtime_manager->fullTeardown();
-                }
-                main_queue->stop();
-            });
-            if (main_queue_thread.joinable()) {
-                main_queue_thread.join();
             }
+            if (runtime_manager != nullptr) {
+                runtime_manager->fullTeardown();
+            }
+            main_queue->stop();
         }
         renderer.reset();
         if (window) {
@@ -357,12 +430,20 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeCreate(
             s->frame_dirty.store(true, std::memory_order_release);
         }
         void onContextLayoutBecameDirty(Valdi::Runtime&, const Valdi::SharedContext&) override {
-            if (s->main_queue != nullptr) {
-                s->main_queue->enqueueGuarded([s = this->s]() {
+            if (s->main_queue != nullptr && !s->layout_task_queued.exchange(true, std::memory_order_acq_rel)) {
+                s->main_queue->enqueueOnUiLooper([s = this->s]() {
+                    ScopedATrace tr("VG.YogaLayout");
+                    auto tl0 = std::chrono::steady_clock::now();
+                    s->layout_task_queued.store(false, std::memory_order_release);
                     if (s->view_node_tree != nullptr) {
                         s->view_node_tree->setLayoutSpecs(
                             Valdi::Size(s->width_pts, s->height_pts), Valdi::LayoutDirectionLTR);
                         s->ensureRootLayerAttachedLocked();
+                    }
+                    double layout_ms = std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - tl0).count();
+                    if (layout_ms >= 0.35) {
+                        LOGT("VG_TRACE [YogaLayout] %.2f ms", layout_ms);
                     }
                 });
             }
@@ -396,7 +477,8 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeCreate(
     float init_w = s->width_pts;
     float init_h = s->height_pts;
     bool is_compact = (init_w < 600.0f);
-    s->main_queue->enqueueGuarded([s, init_w, init_h, is_compact]() {
+    {
+        std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
         struct SimpleValueConvertible : public Valdi::ValueConvertible {
             Valdi::Value val;
             explicit SimpleValueConvertible(Valdi::Value v) : val(std::move(v)) {}
@@ -413,13 +495,10 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeCreate(
         s->view_node_tree->setRootViewWithDefaultViewClass();
         s->view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, init_w, init_h));
         s->view_node_tree->setLayoutSpecs(Valdi::Size(init_w, init_h), Valdi::LayoutDirectionLTR);
+        s->main_queue->drainOnUiThreadLocked();
         s->ensureRootLayerAttachedLocked();
-        LOGI("Mounted TahoeGlassApp via skip_drawing (compact=%d)", is_compact ? 1 : 0);
-    });
-
-    s->main_queue_thread = std::thread([mq = s->main_queue]() {
-        mq->runLoop();
-    });
+        LOGI("Mounted TahoeGlassApp via Official 2-Thread UI-MainLooper (compact=%d)", is_compact ? 1 : 0);
+    }
 
     return reinterpret_cast<jlong>(s);
 }
@@ -435,22 +514,22 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeResize(
     float w = s->width_pts;
     float h = s->height_pts;
     float d = s->density;
-    if (s->main_queue != nullptr) {
-        s->main_queue->enqueueGuarded([s, w, h, d]() {
-            if (s->skip_resources != nullptr) {
-                s->skip_resources->setDisplayScale(d);
-            }
-            if (s->layer_root != nullptr) {
-                s->layer_root->setSize(snap::drawing::Size::make(w, h), d);
-            }
-            if (s->view_node_tree != nullptr) {
-                s->view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, w, h));
-                s->view_node_tree->setLayoutSpecs(Valdi::Size(w, h), Valdi::LayoutDirectionLTR);
-                s->ensureRootLayerAttachedLocked();
-                s->tree_dirty.store(true, std::memory_order_release);
-                s->frame_dirty.store(true, std::memory_order_release);
-            }
-        });
+    std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
+    if (s->skip_resources != nullptr) {
+        s->skip_resources->setDisplayScale(d);
+    }
+    if (s->layer_root != nullptr) {
+        s->layer_root->setSize(snap::drawing::Size::make(w, h), d);
+    }
+    if (s->view_node_tree != nullptr) {
+        s->view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, w, h));
+        s->view_node_tree->setLayoutSpecs(Valdi::Size(w, h), Valdi::LayoutDirectionLTR);
+        if (s->main_queue != nullptr) {
+            s->main_queue->drainOnUiThreadLocked();
+        }
+        s->ensureRootLayerAttachedLocked();
+        s->tree_dirty.store(true, std::memory_order_release);
+        s->frame_dirty.store(true, std::memory_order_release);
     }
 }
 
@@ -478,74 +557,114 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeTouch(
         return;
     }
 
-    // Real-time pointer specular tracking (Red Line #4: live dual-light Fresnel rim sweep!)
-    s->pointer_x.store(uv_x, std::memory_order_release);
-    s->pointer_y.store(uv_y, std::memory_order_release);
+    // Single-Ownership Pointer Capture Specular Isolation:
+    // Global ambient Fresnel light (`pointer_x/y`) is owned exclusively by gyroscope (`action == 99`).
+    // Local widget touch/drag NEVER mutates global `pointer_x/y`, so dragging any slider/sheet/list
+    // hits 100% `rp_dirty` (~1.3ms) incremental TBDR tiles without ever invalidating all 16 glass cards!
     s->frame_dirty.store(true, std::memory_order_release);
 
-    auto wallNow = snap::drawing::TimePoint::now();
-    if (s->main_queue != nullptr) {
-        // Strict single-queue FIFO ordering across ALL touch phases (DOWN, MOVE, UP, CANCEL) into TouchDispatcher!
-        s->main_queue->enqueueGuarded([s, action, pt_x, pt_y, event_time_ms, wallNow]() {
-            if (s->layer_root == nullptr) return;
-            s->ensureRootLayerAttachedLocked();
+    auto dispatchSingleTouchLocked = [](OfficialAndroidValdiSession* sess,
+                                        int act,
+                                        float tx,
+                                        float ty,
+                                        int64_t ev_ms,
+                                        snap::drawing::TimePoint wall_tp) {
+        if (sess->layer_root == nullptr) return;
+        sess->ensureRootLayerAttachedLocked();
 
-            // Anchor hardware MotionEvent.getEventTime() (ms) to LayerRoot's steady_clock epoch once on ACTION_DOWN
-            // so batched touch samples preserve exact kernel sampling intervals without UI-thread Looper burst collapse!
-            snap::drawing::TimePoint touchNow = wallNow;
-            if (event_time_ms > 0) {
-                double evSec = static_cast<double>(event_time_ms) * 0.001;
-                if (!s->has_touch_clock_offset || action == 0) {
-                    s->touch_clock_offset_sec = wallNow.getTime() - evSec;
-                    s->has_touch_clock_offset = true;
-                }
-                touchNow = snap::drawing::TimePoint::fromSeconds(evSec + s->touch_clock_offset_sec);
+        snap::drawing::TimePoint touchNow = wall_tp;
+        if (ev_ms > 0) {
+            double evSec = static_cast<double>(ev_ms) * 0.001;
+            if (!sess->has_touch_clock_offset || act == 0) {
+                sess->touch_clock_offset_sec = wall_tp.getTime() - evSec;
+                sess->has_touch_clock_offset = true;
             }
+            touchNow = snap::drawing::TimePoint::fromSeconds(evSec + sess->touch_clock_offset_sec);
+        }
 
-            if (action == 3) { // ACTION_CANCEL
-                s->layer_root->getTouchDispatcher().cancelAllGestures();
-                s->frame_dirty.store(true, std::memory_order_release);
-                return;
+        if (act == 3) {
+            sess->layer_root->getTouchDispatcher().cancelAllGestures();
+            sess->frame_dirty.store(true, std::memory_order_release);
+            return;
+        }
+
+        snap::drawing::TouchEventType evType = snap::drawing::TouchEventTypeMoved;
+        if (act == 0) {
+            evType = snap::drawing::TouchEventTypeDown;
+            sess->prev_touch_x = tx;
+            sess->prev_touch_y = ty;
+        } else if (act == 2) {
+            evType = snap::drawing::TouchEventTypeMoved;
+        } else if (act == 1 || act == 6) {
+            evType = snap::drawing::TouchEventTypeUp;
+        } else {
+            return;
+        }
+
+        float dx = tx - sess->prev_touch_x;
+        float dy = ty - sess->prev_touch_y;
+        sess->prev_touch_x = tx;
+        sess->prev_touch_y = ty;
+
+        auto loc = snap::drawing::Point::make(tx, ty);
+        snap::drawing::TouchEvent::PointerLocations pointers;
+        pointers.emplace_back(loc);
+        auto relTime = sess->layer_root->resolveTouchTime(touchNow);
+
+        snap::drawing::TouchEvent event(
+            evType,
+            loc,
+            loc,
+            snap::drawing::Vector::make(dx, dy),
+            1,
+            0,
+            pointers,
+            relTime,
+            snap::drawing::Duration(0.0),
+            nullptr);
+
+        ScopedATrace trTouch(act == 2 ? "VG.TouchMove" : "VG.TouchDownUp");
+        sess->layer_root->dispatchTouchEvent(event);
+        sess->frame_dirty.store(true, std::memory_order_release);
+    };
+
+    // Official Valdi SnapDrawingLayerRootHost MainThread Contract:
+    // Both `onTouchEvent` and `Choreographer.doFrame` run sequentially on the Android UI Looper Thread!
+    // Coalesce intra-frame 240~360Hz `ACTION_MOVE` bursts while flushing immediately before `DOWN`/`UP`/`CANCEL`
+    // so event ordering (`DOWN -> MOVE -> UP`) is 100% strictly FIFO by construction!
+    if (action == 2) {
+        s->pending_move_pt_x.store(pt_x, std::memory_order_relaxed);
+        s->pending_move_pt_y.store(pt_y, std::memory_order_relaxed);
+        s->pending_move_time_ms.store(static_cast<int64_t>(event_time_ms), std::memory_order_relaxed);
+        uint32_t prevCnt = s->coalesced_move_count.fetch_add(1, std::memory_order_relaxed);
+        s->pending_move_valid.store(true, std::memory_order_release);
+        // Dispatch the FIRST move of each VSync interval immediately on UI thread so Hermes JS thread starts
+        // computing `setState` ~6ms BEFORE VSync `doFrame` arrives (same-VSync zero-frame-lag response!),
+        // while coalescing trailing 240~360Hz micro-moves until VSync!
+        if (prevCnt == 0) {
+            std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
+            if (s->main_queue != nullptr) {
+                s->main_queue->drainOnUiThreadLocked();
             }
-
-            snap::drawing::TouchEventType evType = snap::drawing::TouchEventTypeMoved;
-            if (action == 0) {
-                evType = snap::drawing::TouchEventTypeDown;
-                s->prev_touch_x = pt_x;
-                s->prev_touch_y = pt_y;
-            } else if (action == 2) {
-                evType = snap::drawing::TouchEventTypeMoved;
-            } else if (action == 1 || action == 6) {
-                evType = snap::drawing::TouchEventTypeUp;
-            } else {
-                return;
+            if (s->pending_move_valid.exchange(false, std::memory_order_acq_rel)) {
+                dispatchSingleTouchLocked(s, 2, pt_x, pt_y, static_cast<int64_t>(event_time_ms), snap::drawing::TimePoint::now());
             }
-
-            float dx = pt_x - s->prev_touch_x;
-            float dy = pt_y - s->prev_touch_y;
-            s->prev_touch_x = pt_x;
-            s->prev_touch_y = pt_y;
-
-            auto loc = snap::drawing::Point::make(pt_x, pt_y);
-            snap::drawing::TouchEvent::PointerLocations pointers;
-            pointers.emplace_back(loc);
-            auto relTime = s->layer_root->resolveTouchTime(touchNow);
-
-            snap::drawing::TouchEvent event(
-                evType,
-                loc,
-                loc,
-                snap::drawing::Vector::make(dx, dy),
-                1,
-                0,
-                pointers,
-                relTime,
-                snap::drawing::Duration(0.0),
-                nullptr);
-
-            s->layer_root->dispatchTouchEvent(event);
-            s->frame_dirty.store(true, std::memory_order_release);
-        });
+        }
+    } else {
+        std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
+        if (s->main_queue != nullptr) {
+            s->main_queue->drainOnUiThreadLocked();
+        }
+        auto wallNow = snap::drawing::TimePoint::now();
+        if ((action == 1 || action == 6) && s->pending_move_valid.exchange(false, std::memory_order_acq_rel)) {
+            float mx = s->pending_move_pt_x.load(std::memory_order_relaxed);
+            float my = s->pending_move_pt_y.load(std::memory_order_relaxed);
+            int64_t mt = s->pending_move_time_ms.load(std::memory_order_relaxed);
+            dispatchSingleTouchLocked(s, 2, mx, my, mt, wallNow);
+        }
+        s->pending_move_valid.store(false, std::memory_order_release);
+        s->coalesced_move_count.store(0, std::memory_order_relaxed);
+        dispatchSingleTouchLocked(s, action, pt_x, pt_y, static_cast<int64_t>(event_time_ms), wallNow);
     }
 }
 
@@ -566,69 +685,130 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeRenderFrame(
     JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat dt_sec) {
     auto* s = reinterpret_cast<OfficialAndroidValdiSession*>(handle);
     if (!s || !s->renderer || s->layer_root == nullptr) return;
+    ScopedATrace trFrame("VG.NativeRenderFrame");
+
+    auto t_enter = std::chrono::steady_clock::now();
+    double vsync_dt_ms = 0.0;
+    if (s->last_vsync_tp.time_since_epoch().count() > 0) {
+        vsync_dt_ms = std::chrono::duration<double, std::milli>(t_enter - s->last_vsync_tp).count();
+    }
+    s->last_vsync_tp = t_enter;
 
     float clamped_dt = std::clamp(static_cast<float>(dt_sec), 0.001f, 0.05f);
     s->time_sec += clamped_dt;
 
-    if (!s->root_attached.load(std::memory_order_acquire) && s->main_queue != nullptr) {
-        float w = s->width_pts;
-        float h = s->height_pts;
-        s->main_queue->enqueueGuarded([s, w, h]() {
-            if (s->view_node_tree != nullptr) {
-                s->view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, w, h));
-                s->view_node_tree->setLayoutSpecs(Valdi::Size(w, h), Valdi::LayoutDirectionLTR);
-                s->ensureRootLayerAttachedLocked();
-            }
-        });
-        return;
-    }
-
-    auto t0 = std::chrono::steady_clock::now();
+    double lock_ms = 0.0, touch_ms = 0.0, step_ms = 0.0, build_ms = 0.0;
+    uint32_t moves_consumed = 0;
     bool has_work = false;
     {
-        std::unique_lock<std::recursive_mutex> lk(s->tree_mutex, std::try_to_lock);
-        if (!lk.owns_lock()) {
-            // JS/Yoga is currently laying out a heavy batch on main_queue_thread: never stall VSync!
-            s->frame_dirty.store(true, std::memory_order_release);
+        std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
+        auto t_locked = std::chrono::steady_clock::now();
+        lock_ms = std::chrono::duration<double, std::milli>(t_locked - t_enter).count();
+
+        if (s->main_queue != nullptr) {
+            s->main_queue->drainOnUiThreadLocked();
+        }
+        if (!s->root_attached.load(std::memory_order_acquire) && s->view_node_tree != nullptr) {
+            s->view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, s->width_pts, s->height_pts));
+            s->view_node_tree->setLayoutSpecs(Valdi::Size(s->width_pts, s->height_pts), Valdi::LayoutDirectionLTR);
+            s->ensureRootLayerAttachedLocked();
+        }
+        if (!s->root_attached.load(std::memory_order_acquire)) {
             return;
         }
-        s->ensureRootLayerAttachedLocked();
+
+        // Phase 1 (CALLBACK_INPUT): Reset per-VSync coalescing counter and consume any trailing sub-frame touch move!
+        moves_consumed = s->coalesced_move_count.exchange(0, std::memory_order_relaxed);
+        if (s->pending_move_valid.exchange(false, std::memory_order_acq_rel)) {
+            ScopedATrace trMove("VG.VSyncTouchMove");
+            float mx = s->pending_move_pt_x.load(std::memory_order_relaxed);
+            float my = s->pending_move_pt_y.load(std::memory_order_relaxed);
+            int64_t mt = s->pending_move_time_ms.load(std::memory_order_relaxed);
+
+            auto wallNow = snap::drawing::TimePoint::now();
+            snap::drawing::TimePoint touchNow = wallNow;
+            if (mt > 0) {
+                double evSec = static_cast<double>(mt) * 0.001;
+                if (!s->has_touch_clock_offset) {
+                    s->touch_clock_offset_sec = wallNow.getTime() - evSec;
+                    s->has_touch_clock_offset = true;
+                }
+                touchNow = snap::drawing::TimePoint::fromSeconds(evSec + s->touch_clock_offset_sec);
+            }
+            float dx = mx - s->prev_touch_x;
+            float dy = my - s->prev_touch_y;
+            s->prev_touch_x = mx;
+            s->prev_touch_y = my;
+            auto loc = snap::drawing::Point::make(mx, my);
+            snap::drawing::TouchEvent::PointerLocations pointers;
+            pointers.emplace_back(loc);
+            auto relTime = s->layer_root->resolveTouchTime(touchNow);
+            snap::drawing::TouchEvent ev(
+                snap::drawing::TouchEventTypeMoved,
+                loc, loc, snap::drawing::Vector::make(dx, dy),
+                1, 0, pointers, relTime, snap::drawing::Duration(0.0), nullptr);
+            s->layer_root->dispatchTouchEvent(ev);
+            if (s->main_queue != nullptr) {
+                s->main_queue->drainOnUiThreadLocked();
+            }
+            s->frame_dirty.store(true, std::memory_order_release);
+        }
+        auto t_after_touch = std::chrono::steady_clock::now();
+        touch_ms = std::chrono::duration<double, std::milli>(t_after_touch - t_locked).count();
+
         const bool f_dirty = s->frame_dirty.exchange(false, std::memory_order_acq_rel);
         const bool t_dirty = s->tree_dirty.exchange(false, std::memory_order_acq_rel);
         const bool anim_pending = s->layer_root->needsProcessFrame();
         if (!f_dirty && !t_dirty && !anim_pending) {
             return;
         }
-        bool stepped_dirty = s->layer_root->stepFrameDirect(snap::drawing::TimePoint::now());
-        if (s->layer_root->needsProcessFrame()) {
-            s->frame_dirty.store(true, std::memory_order_release);
+
+        // Phase 2 (CALLBACK_ANIMATION): Step springs, scroll physics, and layer animations
+        bool stepped_dirty = false;
+        {
+            ScopedATrace trStep("VG.StepAnimations");
+            stepped_dirty = s->layer_root->stepFrameDirect(snap::drawing::TimePoint::now());
+            if (s->layer_root->needsProcessFrame()) {
+                s->frame_dirty.store(true, std::memory_order_release);
+            }
         }
+        auto t_after_step = std::chrono::steady_clock::now();
+        step_ms = std::chrono::duration<double, std::milli>(t_after_step - t_after_touch).count();
+
         has_work = f_dirty || t_dirty || stepped_dirty || anim_pending;
         if (!has_work) {
             return;
         }
 
-        s->atlas.begin_frame();
-        s->scene_builder.setPointerNormalized(
-            s->pointer_x.load(std::memory_order_acquire),
-            s->pointer_y.load(std::memory_order_acquire));
-        s->scene_builder.buildScene(
-            *s->layer_root, s->scene, s->atlas, s->width_pts, s->height_pts, s->density, clamped_dt);
+        // Phase 3 (SCENE_BUILD): Emit GlassScene + hardware-instanced spatial batches
+        {
+            ScopedATrace trBuild("VG.BuildScene");
+            s->atlas.begin_frame();
+            s->scene_builder.setPointerNormalized(
+                s->pointer_x.load(std::memory_order_acquire),
+                s->pointer_y.load(std::memory_order_acquire));
+            s->scene_builder.buildScene(
+                *s->layer_root, s->scene, s->atlas, s->width_pts, s->height_pts, s->density, clamped_dt);
+        }
+        auto t_after_build = std::chrono::steady_clock::now();
+        build_ms = std::chrono::duration<double, std::milli>(t_after_build - t_after_step).count();
     }
-    auto t_build = std::chrono::steady_clock::now();
 
-    // Keep mesh time steady at 0 so Layer 0 Backdrop Pyramid Caching hits 100% during UI animations & scrolling.
+    auto t_gpu0 = std::chrono::steady_clock::now();
     for (auto& mg : s->scene.mesh_grads) {
         mg.time_sec = 0.0f;
     }
 
-    s->renderer->render_to_surface(s->scene, s->atlas);
-    auto t1 = std::chrono::steady_clock::now();
-    double build_ms = std::chrono::duration<double, std::milli>(t_build - t0).count();
-    double gpu_ms = std::chrono::duration<double, std::milli>(t1 - t_build).count();
-    LOGI("SkipDrawing Frame: build=%.2f ms, gpu=%.2f ms (quads=%zu glasses=%zu jfa=%zu glyphs=%zu)",
-         build_ms, gpu_ms, s->scene.quads.size(), s->scene.glasses.size(),
-         s->scene.jfa_glasses.size(), s->scene.mono_sprites.size());
+    {
+        ScopedATrace trGpu("VG.VulkanSubmitPresent");
+        s->renderer->render_to_surface(s->scene, s->atlas);
+    }
+    auto t_gpu1 = std::chrono::steady_clock::now();
+    double gpu_ms = std::chrono::duration<double, std::milli>(t_gpu1 - t_gpu0).count();
+    double fps_inst = (vsync_dt_ms > 0.5) ? (1000.0 / vsync_dt_ms) : 0.0;
+    LOGT("VG_TRACE vsync=%.2fms(%.0fHz) | lock=%.2f touch=%.2f(n=%u) anim=%.2f build=%.2f gpu=%.2fms | batches=%zu glass=%zu glyphs=%zu",
+         vsync_dt_ms, fps_inst, lock_ms, touch_ms, moves_consumed, step_ms, build_ms, gpu_ms,
+         s->scene.batches.size(), s->scene.glasses.size(), s->scene.mono_sprites.size());
 }
 
 JNIEXPORT void JNICALL

@@ -30,7 +30,7 @@ bool DataEncryptor::encrypt(const Byte* data, size_t length, ByteBuffer& out) co
     }
 
     // Insert the IV at the front
-    out.append(iv.begin(), iv.end());
+    out.append(iv.data(), iv.data() + iv.size());
 
     // Append the data after
     out.append(encryptResult.value().data(), encryptResult.value().data() + encryptResult.value().size());

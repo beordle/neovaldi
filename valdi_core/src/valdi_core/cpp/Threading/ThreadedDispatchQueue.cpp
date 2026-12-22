@@ -13,6 +13,10 @@
 #include <fmt/format.h>
 #include <future>
 #include <mutex>
+#ifdef __EMSCRIPTEN__
+#include <algorithm>
+#include <vector>
+#endif
 
 #if __APPLE__
 #include "TargetConditionals.h"
@@ -41,15 +45,60 @@ void objc_autoreleasePoolPop(void* pool);
 namespace Valdi {
 
 static thread_local ThreadedDispatchQueue* current = nullptr;
+#ifdef __EMSCRIPTEN__
+static std::vector<ThreadedDispatchQueue*>& getWasmQueues() {
+    static std::vector<ThreadedDispatchQueue*> s_queues;
+    return s_queues;
+}
+
+size_t ThreadedDispatchQueue::wasmFlushUpToNow() {
+    if (_taskQueue == nullptr || _taskQueue->isDisposed()) return 0;
+    auto* prev = current;
+    current = this;
+    size_t ran = _taskQueue->flushUpToNow();
+    current = prev;
+    return ran;
+}
+
+size_t ThreadedDispatchQueue::wasmFlushAllQueues() {
+    size_t total = 0;
+    for (int round = 0; round < 32; ++round) {
+        auto snapshot = getWasmQueues();
+        size_t roundRan = 0;
+        for (auto* q : snapshot) {
+            if (q != nullptr && !q->isDisposed()) {
+                roundRan += q->wasmFlushUpToNow();
+            }
+        }
+        total += roundRan;
+        if (roundRan == 0) break;
+    }
+    return total;
+}
+#endif
 
 ThreadedDispatchQueue::ThreadedDispatchQueue(const StringBox& name, ThreadQoSClass qosClass)
-    : _taskQueue(makeShared<TaskQueue>()), _name(name), _qosClass(qosClass), _disableSyncCallsInCallingThread(false) {}
+    : _taskQueue(makeShared<TaskQueue>()), _name(name), _qosClass(qosClass), _disableSyncCallsInCallingThread(false) {
+#ifdef __EMSCRIPTEN__
+    getWasmQueues().push_back(this);
+#endif
+}
 
 ThreadedDispatchQueue::~ThreadedDispatchQueue() {
     teardown();
 }
 
 void ThreadedDispatchQueue::sync(const Valdi::DispatchFunction& function) {
+#ifdef __EMSCRIPTEN__
+    auto* previousCurrent = current;
+    current = this;
+    _runningSync = true;
+    _taskQueue->flushUpToNow();
+    function();
+    current = previousCurrent;
+    _runningSync = false;
+    return;
+#else
     if (_disableSyncCallsInCallingThread) {
         std::promise<void> promise;
         auto future = promise.get_future();
@@ -74,6 +123,7 @@ void ThreadedDispatchQueue::sync(const Valdi::DispatchFunction& function) {
         current = previousCurrent;
         _runningSync = false;
     });
+#endif
 }
 
 void ThreadedDispatchQueue::async(Valdi::DispatchFunction function) {
@@ -109,6 +159,9 @@ void ThreadedDispatchQueue::teardown() {
 }
 
 void ThreadedDispatchQueue::startThread() {
+#ifdef __EMSCRIPTEN__
+    return;
+#else
     std::lock_guard<Mutex> guard(_mutex);
     SC_ASSERT(_thread == nullptr);
 
@@ -117,9 +170,14 @@ void ThreadedDispatchQueue::startThread() {
     SC_ASSERT(threadResult.success(), threadResult.description());
 
     _thread = threadResult.moveValue();
+#endif
 }
 
 void ThreadedDispatchQueue::teardownThread() {
+#ifdef __EMSCRIPTEN__
+    auto& qs = getWasmQueues();
+    qs.erase(std::remove(qs.begin(), qs.end(), this), qs.end());
+#endif
     std::lock_guard<Mutex> guard(_mutex);
 
     if (_thread != nullptr) {
@@ -181,8 +239,12 @@ bool ThreadedDispatchQueue::isDisposed() const {
 }
 
 bool ThreadedDispatchQueue::hasThreadRunning() const {
+#ifdef __EMSCRIPTEN__
+    return !isDisposed();
+#else
     std::lock_guard<Mutex> guard(_mutex);
     return _thread != nullptr;
+#endif
 }
 
 void ThreadedDispatchQueue::setListener(const Shared<IQueueListener>& listener) {

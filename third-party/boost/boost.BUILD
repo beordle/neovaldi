@@ -28,6 +28,7 @@ cc_library(
     ] + select({
         # Required for iOS 12
         "@platforms//os:ios": ["BOOST_ASIO_DISABLE_STD_ALIGNED_ALLOC"],
+        "@valdi//bzl/conditions:wasm": ["BOOST_ASIO_DISABLE_THREADS"],
         "//conditions:default": [],
     }),
     includes = ["."],

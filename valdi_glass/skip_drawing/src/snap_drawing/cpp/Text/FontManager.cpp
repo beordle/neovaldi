@@ -92,7 +92,7 @@ static Valdi::StringBox getFamilyNameAtIndex(SkFontMgr* mgr, size_t index) {
     SkString familyName;
     mgr->getFamilyName(static_cast<int>(index), &familyName);
 
-    return Valdi::StringCache::makeStringFromCLiteral(familyName.c_str());
+    return Valdi::StringCache::getGlobal().makeString(std::string_view(familyName.c_str(), familyName.size()));
 }
 
 FontManager::FontManager(Valdi::ILogger& logger, bool enableTextShaperCache)
@@ -126,7 +126,8 @@ bool FontManager::doLoad(std::unique_lock<Valdi::Mutex>& /*lock*/) {
     } else {
         SkString familyName;
         skTypeface->getFamilyName(&familyName);
-        _defaultFontFamilyName = Valdi::StringCache::makeStringFromCLiteral(familyName.c_str());
+        _defaultFontFamilyName =
+            Valdi::StringCache::getGlobal().makeString(std::string_view(familyName.c_str(), familyName.size()));
     }
     // This will create a FontFamily object for the default font and cache it
     _typefaceRegistry.getFontFamilyByFamilyName(_defaultFontFamilyName);

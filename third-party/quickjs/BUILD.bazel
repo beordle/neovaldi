@@ -33,7 +33,10 @@ cc_library(
         "src/quickjs/*.h",
     ]),
     copts = COMPILER_FLAGS,
-    local_defines = ["CONFIG_VERSION='\"2021-03-27\"'"],
+    local_defines = ["CONFIG_VERSION='\"2021-03-27\"'"] + select({
+        "//bzl/conditions:wasm": ["EMSCRIPTEN"],
+        "//conditions:default": [],
+    }),
     strip_include_prefix = "src/quickjs",
     deps = ["quickjs_includes"],
 )

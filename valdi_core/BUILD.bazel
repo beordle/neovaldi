@@ -35,9 +35,13 @@ COMPILER_FLAGS_CC = [
 ] + select({
     "//conditions:default": [],
     "//bzl/conditions:android_with_jni": ["-DANDROID"],
+    "//bzl/conditions:wasm": ["-fexceptions"],
 })
 
-COMPILER_FLAGS = COMPILER_FLAGS_CC + ["-fno-exceptions"]
+COMPILER_FLAGS = COMPILER_FLAGS_CC + select({
+    "//bzl/conditions:wasm": ["-fexceptions"],
+    "//conditions:default": ["-fno-exceptions"],
+})
 
 # Main rule building the valdi framework with the modules
 # matching the current platform being build.

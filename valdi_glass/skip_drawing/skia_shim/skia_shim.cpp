@@ -669,9 +669,24 @@ private:
     std::vector<sk_sp<SkTypeface>> _faces;
 };
 
+struct PreloadedFontBlob {
+    sk_sp<SkData> data;
+    int ttcIndex;
+    std::string canonicalName;
+    std::vector<std::string> aliases;
+};
+
+std::vector<PreloadedFontBlob>& preloadedFontBlobs() {
+    static std::vector<PreloadedFontBlob> s_blobs;
+    return s_blobs;
+}
+
 class SkipSystemFontMgr final : public SkFontMgr {
 public:
     SkipSystemFontMgr() {
+        for (const auto& b : preloadedFontBlobs()) {
+            addMemoryFontData(b.data, b.ttcIndex, b.canonicalName.c_str(), b.aliases);
+        }
         // 1. Primary Latin / Variable UI System Font
 #if defined(__ANDROID__)
         addSystemFontFile("/system/fonts/Roboto-Regular.ttf", 0, "Roboto",
@@ -764,6 +779,26 @@ private:
         sk_sp<SkipFontStyleSet> styleSet;
     };
 
+    void addMemoryFontData(sk_sp<SkData> data,
+                           int ttcIndex,
+                           const char* canonicalName,
+                           const std::vector<std::string>& aliases) {
+        if (!data) return;
+        auto tf = SkTypeface::MakeFromData(data, ttcIndex, canonicalName);
+        if (!tf) return;
+        std::string key = lowerAscii(canonicalName);
+        if (_aliasToIndex.find(key) != _aliasToIndex.end()) {
+            return;
+        }
+        size_t idx = _families.size();
+        auto set = sk_make_sp<SkipFontStyleSet>(canonicalName, data, ttcIndex, std::vector<sk_sp<SkTypeface>>{tf});
+        _families.push_back({canonicalName, set});
+        _aliasToIndex[key] = idx;
+        for (const auto& a : aliases) {
+            _aliasToIndex[lowerAscii(a.c_str())] = idx;
+        }
+    }
+
     void addSystemFontFile(const char* path,
                            int ttcIndex,
                            const char* canonicalName,
@@ -796,4 +831,25 @@ private:
 
 sk_sp<SkFontMgr> SkFontMgr::MakeSkipSystemFontMgr() {
     return sk_make_sp<SkipSystemFontMgr>();
+}
+
+extern "C" void skip_register_memory_font(const uint8_t* bytes,
+                                          size_t length,
+                                          int ttcIndex,
+                                          const char* canonicalName) {
+    if (!bytes || length == 0 || !canonicalName) return;
+    auto copy = SkData::MakeWithCopy(bytes, length);
+    std::vector<std::string> aliases;
+    if (preloadedFontBlobs().empty()) {
+        // First registered font becomes the default system UI Latin family
+        aliases = {"helvetica", "Helvetica", "system", "sans-serif", "SF Pro", "Arial", ".AppleSystemUIFont"};
+    } else if (std::strstr(canonicalName, "CJK") != nullptr || std::strstr(canonicalName, "SC") != nullptr) {
+        aliases = {"PingFang SC", "Noto Sans CJK"};
+    }
+    preloadedFontBlobs().push_back({
+        std::move(copy),
+        ttcIndex,
+        canonicalName,
+        std::move(aliases),
+    });
 }

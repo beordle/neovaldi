@@ -80,12 +80,12 @@ if [ -z "$TARGET_SERIAL" ] && "$ADB" -s emulator-5554 get-state >/dev/null 2>&1;
     TARGET_SERIAL="emulator-5554"
 fi
 if [ -n "$TARGET_SERIAL" ] && "$ADB" -s "$TARGET_SERIAL" get-state >/dev/null 2>&1; then
-    "$ADB" -s "$TARGET_SERIAL" install -r "$OUT_DIR/valdi-glass-official-android.apk"
+    "$ADB" -s "$TARGET_SERIAL" install --no-incremental -r "$OUT_DIR/valdi-glass-official-android.apk"
     "$ADB" -s "$TARGET_SERIAL" shell am force-stop com.valdiglass.gallery
     "$ADB" -s "$TARGET_SERIAL" shell am start -n com.valdiglass.gallery/com.valdiglass.MainActivity
     echo "[DONE] Official Snapchat Valdi + TSX + Vulkan 1.1 APK launched on $TARGET_SERIAL!"
 elif [ -z "$TARGET_SERIAL" ] && [ "$("$ADB" devices | awk 'NR>1 && $2=="device"{c++} END{print c+0}')" -eq 1 ]; then
-    "$ADB" install -r "$OUT_DIR/valdi-glass-official-android.apk"
+    "$ADB" install --no-incremental -r "$OUT_DIR/valdi-glass-official-android.apk"
     "$ADB" shell am force-stop com.valdiglass.gallery
     "$ADB" shell am start -n com.valdiglass.gallery/com.valdiglass.MainActivity
     echo "[DONE] Official Snapchat Valdi + TSX + Vulkan 1.1 APK launched on Android!"

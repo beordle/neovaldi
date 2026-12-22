@@ -32,8 +32,8 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   iosClass="LiquidGlassView"
                   androidClass="LiquidGlassView"
                   macosClass="LiquidGlassView"
-                  width={Math.round(66 - Math.abs(s.brightOver) * 6)}
-                  height={Math.round(166 + Math.abs(s.brightOver) * 10)}
+                  width={66 - Math.abs(s.brightOver) * 6}
+                  height={166 + Math.abs(s.brightOver) * 10}
                   borderRadius={26}
                   glassBlurRadius={cardBlur}
                   glassTint={isLight ? 'rgba(255,255,255,0.44)' : 'rgba(24,28,44,0.46)'}
@@ -41,18 +41,18 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   refractStrength={16}
                   rimIntensity={1.1}
                   materialFlags={activeMatFlags}
-                  springDuration={0.28}
-                  springBounce={0.24}
                   clipToBounds={true}
                   justifyContent="flex-end"
                   alignItems="center"
+                  touchAreaExtensionLeft={4}
+                  touchAreaExtensionRight={4}
                   onTouchStart={app.onBrightTouchStart}
-                  onTouch={app.onBrightTouchMove}
+                  onDrag={app.onBrightDrag}
                   onTouchEnd={app.onBrightTouchEnd}
                 >
                   <view
                     width="100%"
-                    height={Math.max(18, Math.round(166 * s.brightVal))}
+                    height={Math.max(14, 166 * s.brightVal)}
                     backgroundColor="rgba(255,255,255,0.88)"
                   />
                   <label
@@ -71,8 +71,8 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   iosClass="LiquidGlassView"
                   androidClass="LiquidGlassView"
                   macosClass="LiquidGlassView"
-                  width={Math.round(66 - Math.abs(s.volOver) * 6)}
-                  height={Math.round(166 + Math.abs(s.volOver) * 10)}
+                  width={66 - Math.abs(s.volOver) * 6}
+                  height={166 + Math.abs(s.volOver) * 10}
                   borderRadius={26}
                   glassBlurRadius={cardBlur}
                   glassTint={isLight ? 'rgba(255,255,255,0.44)' : 'rgba(24,28,44,0.46)'}
@@ -80,18 +80,18 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   refractStrength={16}
                   rimIntensity={1.1}
                   materialFlags={activeMatFlags}
-                  springDuration={0.28}
-                  springBounce={0.24}
                   clipToBounds={true}
                   justifyContent="flex-end"
                   alignItems="center"
+                  touchAreaExtensionLeft={4}
+                  touchAreaExtensionRight={4}
                   onTouchStart={app.onVolTouchStart}
-                  onTouch={app.onVolTouchMove}
+                  onDrag={app.onVolDrag}
                   onTouchEnd={app.onVolTouchEnd}
                 >
                   <view
                     width="100%"
-                    height={Math.max(18, Math.round(166 * s.volVal))}
+                    height={Math.max(14, 166 * s.volVal)}
                     backgroundColor="rgba(10,132,255,0.82)"
                   />
                   <label
@@ -114,7 +114,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                 flexDirection="column"
                 alignItems="center"
                 onTouchStart={app.onPtrTouchStart}
-                onTouch={app.onPtrTouchMove}
+                onDrag={app.onPtrDrag}
                 onTouchEnd={app.onPtrTouchEnd}
               >
                 {/* Top Anchor Bar (mergeGroup=3) */}
@@ -142,7 +142,8 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   androidClass="LiquidGlassView"
                   macosClass="LiquidGlassView"
                   position="absolute"
-                  top={Math.round(28 + s.ptrPullY * 0.72)}
+                  top={28}
+                  translationY={s.ptrPullY * 0.72}
                   width={s.ptrRefreshing ? 36 : 30}
                   height={s.ptrRefreshing ? 36 : 30}
                   borderRadius={18}
@@ -151,8 +152,6 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   bevelWidth={12}
                   refractStrength={20}
                   mergeGroup={3}
-                  springDuration={0.36}
-                  springBounce={0.28}
                   justifyContent="center"
                   alignItems="center"
                 >
@@ -164,7 +163,8 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   androidClass="LiquidGlassView"
                   macosClass="LiquidGlassView"
                   position="absolute"
-                  top={Math.round(76 + s.ptrPullY * 0.45)}
+                  top={76}
+                  translationY={s.ptrPullY * 0.45}
                   width="100%"
                   height={98}
                   borderRadius={22}
@@ -173,8 +173,6 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   bevelWidth={16}
                   refractStrength={liveRefract}
                   materialFlags={activeMatFlags}
-                  springDuration={0.38}
-                  springBounce={0.22}
                   flexDirection="column"
                   justifyContent="center"
                   alignItems="center"
@@ -230,7 +228,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                 paddingLeft={10}
                 paddingRight={10}
                 onTouchStart={app.onReactionTouch}
-                onTouch={app.onReactionTouch}
+                onDrag={app.onReactionDrag}
                 onTouchEnd={app.onReactionTouchEnd}
               >
                 {REACTION_EMOJIS.forEach((em, ei) => {
@@ -250,7 +248,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                     springBounce={0.38}
                     justifyContent="center"
                     alignItems="center"
-                    onTap={() => app.setState({ reactionIdx: ei })}
+                    onTap={() => app.animateSpring({ reactionIdx: ei }, 440, 24)}
                   >
                     <label value={em.icon} font={systemBoldFont(sel ? 22 : 18)} textAlign="center" color="#FFFFFF" width={34} height={28} />
                   </custom-view>;
@@ -277,8 +275,8 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               flexDirection="column"
               justifyContent="space-between"
               padding={16}
-              onTouchStart={app.onCarouselTouchStart}
-              onTouchEnd={app.onCarouselTouchEnd}
+              translationX={s.carouselDragX}
+              onDrag={app.onCarouselDrag}
             >
               <view flexDirection="row" justifyContent="space-between" alignItems="center" height={24}>
                 <view width={66} height={22} borderRadius={11} backgroundColor="rgba(255,255,255,0.24)" justifyContent="center" alignItems="center">
@@ -292,7 +290,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               </view>
               {/* Liquid Morphing PageControl Dots + Prev/Next */}
               <view flexDirection="row" justifyContent="space-between" alignItems="center" height={26}>
-                <view width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" justifyContent="center" alignItems="center" onTap={() => app.setState({ carouselPage: (s.carouselPage + 2) % 3 })}>
+                <view width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ carouselPage: (s.carouselPage + 2) % 3, carouselDragX: 0 }, 380, 28)}>
                   <label value="‹ 上页" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={48} height={15} />
                 </view>
                 <view flexDirection="row" alignItems="center" height={16}>
@@ -306,13 +304,11 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                       borderRadius={4}
                       marginRight={pi < 2 ? 6 : 0}
                       backgroundColor={s.carouselPage === pi ? '#FFFFFF' : 'rgba(255,255,255,0.40)'}
-                      springDuration={0.34}
-                      springBounce={0.26}
-                      onTap={() => app.setState({ carouselPage: pi })}
+                      onTap={() => app.animateSpring({ carouselPage: pi, carouselDragX: 0 }, 380, 28)}
                     />;
                   })}
                 </view>
-                <view width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" justifyContent="center" alignItems="center" onTap={() => app.setState({ carouselPage: (s.carouselPage + 1) % 3 })}>
+                <view width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ carouselPage: (s.carouselPage + 1) % 3, carouselDragX: 0 }, 380, 28)}>
                   <label value="下页 ›" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={48} height={15} />
                 </view>
               </view>
@@ -367,7 +363,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                 backgroundColor="rgba(255,59,48,0.24)"
                 justifyContent="center"
                 alignItems="center"
-                onTap={() => app.setState({ inputText: '', inputFocused: false, undoToastOpen: true, undoToastMsg: '已清空输入框内容' })}
+                onTap={() => app.animateSpring({ inputText: '', inputFocused: false, undoToastOpen: true, undoToastMsg: '已清空输入框内容' }, 380, 26)}
               >
                 <label value="×" font={systemBoldFont(15)} textAlign="center" color="#FFFFFF" width={20} height={18} />
               </view>
@@ -403,11 +399,15 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               </view>
               <view
                 width={296}
-                height={32}
+                height={34}
                 alignSelf="center"
                 justifyContent="center"
+                touchAreaExtensionTop={10}
+                touchAreaExtensionBottom={10}
+                touchAreaExtensionLeft={12}
+                touchAreaExtensionRight={12}
                 onTouchStart={app.onRangeTouchStart}
-                onTouch={app.onRangeTouchMove}
+                onDrag={app.onRangeDrag}
                 onTouchEnd={app.onRangeTouchEnd}
               >
                 <view width={296} height={8} borderRadius={4} backgroundColor={isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.22)'} />
@@ -416,9 +416,9 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   androidClass="ValdiGlassView"
                   macosClass="ValdiGlassView"
                   position="absolute"
-                  left={Math.round(296 * s.rangeMin)}
-                  top={12}
-                  width={Math.max(12, Math.round(296 * (s.rangeMax - s.rangeMin)))}
+                  left={296 * s.rangeMin}
+                  top={13}
+                  width={Math.max(12, 296 * (s.rangeMax - s.rangeMin))}
                   height={8}
                   borderRadius={4}
                   backgroundColor="#0A84FF"
@@ -430,8 +430,9 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   androidClass="LiquidGlassView"
                   macosClass="LiquidGlassView"
                   position="absolute"
-                  left={Math.max(0, Math.min(268, Math.round(296 * s.rangeMin - 14)))}
-                  top={s.rangeActiveThumb === 1 ? 0 : 2}
+                  left={0}
+                  top={s.rangeActiveThumb === 1 ? 1 : 3}
+                  translationX={Math.max(0, Math.min(268, 296 * s.rangeMin - (s.rangeActiveThumb === 1 ? 17 : 14)))}
                   width={s.rangeActiveThumb === 1 ? 34 : 28}
                   height={s.rangeActiveThumb === 1 ? 32 : 28}
                   borderRadius={16}
@@ -445,8 +446,9 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   androidClass="LiquidGlassView"
                   macosClass="LiquidGlassView"
                   position="absolute"
-                  left={Math.max(0, Math.min(268, Math.round(296 * s.rangeMax - 14)))}
-                  top={s.rangeActiveThumb === 2 ? 0 : 2}
+                  left={0}
+                  top={s.rangeActiveThumb === 2 ? 1 : 3}
+                  translationX={Math.max(0, Math.min(268, 296 * s.rangeMax - (s.rangeActiveThumb === 2 ? 17 : 14)))}
                   width={s.rangeActiveThumb === 2 ? 34 : 28}
                   height={s.rangeActiveThumb === 2 ? 32 : 28}
                   borderRadius={16}

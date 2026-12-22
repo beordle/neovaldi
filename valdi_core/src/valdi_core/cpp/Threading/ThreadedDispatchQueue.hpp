@@ -43,6 +43,10 @@ public:
     void setQoSClass(ThreadQoSClass qosClass) final;
 
     static ThreadedDispatchQueue* getCurrent();
+#ifdef __EMSCRIPTEN__
+    static size_t wasmFlushAllQueues();
+    size_t wasmFlushUpToNow();
+#endif
 
     // For Testing Only
     Shared<IQueueListener> getListener() const override;

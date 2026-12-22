@@ -47,7 +47,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 height={36}
                 justifyContent="center"
                 alignItems="center"
-                onTap={() => app.setState({ listBenchMode: false })}
+                onTap={() => app.animateSpring({ listBenchMode: false }, 400, 30)}
               >
                 <label value="表单与菜单" font={!s.listBenchMode ? systemBoldFont(12) : systemFont(12)} textAlign="center" color={!s.listBenchMode ? primaryText : subText} width={160} height={16} />
               </view>
@@ -56,7 +56,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 height={36}
                 justifyContent="center"
                 alignItems="center"
-                onTap={() => app.setState({ listBenchMode: true })}
+                onTap={() => app.animateSpring({ listBenchMode: true }, 400, 30)}
               >
                 <label value="访达与监视器 (120)" font={s.listBenchMode ? systemBoldFont(12) : systemFont(12)} textAlign="center" color={s.listBenchMode ? primaryText : subText} width={166} height={16} />
               </view>
@@ -92,7 +92,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                     refractStrength={14}
                     justifyContent="center"
                     alignItems="center"
-                    onTap={() => app.setState({ swipePinned: !s.swipePinned, swipeOffset: 0 })}
+                    onTap={() => app.animateSpring({ swipePinned: !s.swipePinned, swipeOffset: 0 }, 380, 28)}
                   >
                     <label value={s.swipePinned ? '取消' : '置顶'} font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
                   </custom-view>
@@ -109,7 +109,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                     refractStrength={14}
                     justifyContent="center"
                     alignItems="center"
-                    onTap={() => app.setState({ swipeOffset: 0, undoToastOpen: true, undoToastMsg: '已归档 1 条消息' })}
+                    onTap={() => app.animateSpring({ swipeOffset: 0, undoToastOpen: true, undoToastMsg: '已归档 1 条消息' }, 380, 26)}
                   >
                     <label value="归档" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
                   </custom-view>
@@ -121,8 +121,9 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 androidClass="LiquidGlassView"
                 macosClass="LiquidGlassView"
                 position="absolute"
-                left={Math.round(s.swipeOffset)}
+                left={0}
                 top={0}
+                translationX={s.swipeOffset}
                 width="100%"
                 height={72}
                 borderRadius={22}
@@ -132,14 +133,12 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 refractStrength={liveRefract}
                 rimIntensity={1.0}
                 materialFlags={activeMatFlags}
-                springDuration={s.swipeDragging ? 0.14 : 0.40}
-                springBounce={s.swipeDragging ? 0.12 : 0.22}
                 flexDirection="row"
                 alignItems="center"
                 paddingLeft={16}
                 paddingRight={14}
                 onTouchStart={app.onSwipeTouchStart}
-                onTouch={app.onSwipeTouchMove}
+                onDrag={app.onSwipeDrag}
                 onTouchEnd={app.onSwipeTouchEnd}
               >
                 <view
@@ -169,7 +168,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                   backgroundColor={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)'}
                   justifyContent="center"
                   alignItems="center"
-                  onTap={() => app.setState({ swipeOffset: s.swipeOffset < -40 ? 0 : -128 })}
+                  onTap={() => app.animateSpring({ swipeOffset: s.swipeOffset < -40 ? 0 : -128 }, 380, 26)}
                 >
                   <label value={s.swipeOffset < -40 ? '收起' : '← 滑'} font={systemBoldFont(11)} textAlign="center" color={primaryText} width={48} height={16} />
                 </view>
@@ -202,7 +201,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 alignItems="center"
                 justifyContent="space-between"
                 height={32}
-                onTap={() => app.setState({ disclosureOpen: !s.disclosureOpen })}
+                onTap={() => app.animateSpring({ disclosureOpen: !s.disclosureOpen }, 360, 26)}
               >
                 <view flexDirection="column" width={240} height={32} justifyContent="center">
                   <label value="DisclosureGroup · 折叠面板" font={systemBoldFont(14)} color={primaryText} height={19} />
@@ -309,7 +308,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                     justifyContent="center"
                     alignItems="center"
                     marginRight={6}
-                    onTap={() => app.setState({ progressVal: Math.min(1, s.progressVal + 0.25) })}
+                    onTap={() => app.animateSpring({ progressVal: Math.min(1, s.progressVal + 0.25) }, 360, 26)}
                   >
                     <label value="+25%" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={46} height={16} />
                   </view>
@@ -320,7 +319,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                     backgroundColor="rgba(0,0,0,0.22)"
                     justifyContent="center"
                     alignItems="center"
-                    onTap={() => app.setState({ progressVal: 0.2 })}
+                    onTap={() => app.animateSpring({ progressVal: 0.2 }, 360, 26)}
                   >
                     <label value="重置" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={38} height={16} />
                   </view>

@@ -3,7 +3,7 @@ new file mode 100644
 index 00000000000..492dbbad8fd
 --- /dev/null
 +++ asio-ssl.cpp
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,26 @@
 +#include "boost/asio/detail/call_stack.hpp"
 +#include "boost/asio/execution_context.hpp"
 +#include "boost/asio/detail/deadline_timer_service.hpp"
@@ -15,8 +15,10 @@ index 00000000000..492dbbad8fd
 +tss_ptr<typename call_stack<Key, Value>::context>
 +call_stack<Key, Value>::top_;
 +
++#if defined(BOOST_ASIO_HAS_PTHREADS)
 +template<typename T>
 +posix_global_impl<T> posix_global_impl<T>::instance_;
++#endif
 +
 +using DeadlineServicePosix = deadline_timer_service<time_traits<boost::posix_time::ptime>>;
 +template<>
@@ -33,7 +35,7 @@ new file mode 100644
 index 00000000000..16ba98c94ea
 --- /dev/null
 +++ asio.cpp
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,103 @@
 +#include "boost/asio/local/datagram_protocol.hpp"
 +#include "boost/asio/detail/call_stack.hpp"
 +#include "boost/asio/detail/reactor.hpp"
@@ -75,11 +77,13 @@ index 00000000000..16ba98c94ea
 +template<typename Key, typename Value>
 +tss_ptr<typename call_stack<Key, Value>::context> call_stack<Key, Value>::top_{};
 +
++#if defined(BOOST_ASIO_HAS_PTHREADS)
 +template<>
 +posix_global_impl<system_context> posix_global_impl<system_context>::instance_{};
 +
 +template<typename T>
 +posix_global_impl<T> posix_global_impl<T>::instance_{};
++#endif
 +
 +template<typename Type>
 +service_id<Type> execution_context_service_base<Type>::id{};

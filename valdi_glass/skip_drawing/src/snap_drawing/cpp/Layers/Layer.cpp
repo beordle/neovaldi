@@ -15,6 +15,7 @@
 #include "valdi_core/cpp/Utils/StringCache.hpp"
 
 #include "snap_drawing/cpp/Animations/Animation.hpp"
+#include "snap_drawing/cpp/Animations/SpringAnimation.hpp"
 
 #include "snap_drawing/cpp/Drawing/BoxShadow.hpp"
 #include "snap_drawing/cpp/Drawing/DisplayList/DisplayList.hpp"
@@ -708,6 +709,13 @@ void Layer::layoutIfNeeded() {
 }
 
 void Layer::addAnimation(const String& key, const Ref<IAnimation>& animation) {
+    // Preserve C^1 physical velocity across interrupted/retargeted SpringAnimations on the same property key!
+    if (auto* newSpring = dynamic_cast<SpringAnimation*>(animation.get())) {
+        auto existing = getAnimation(key);
+        if (auto* oldSpring = dynamic_cast<SpringAnimation*>(existing.get())) {
+            newSpring->inheritPhysicalVelocity(oldSpring->getPhysicalVelocity());
+        }
+    }
     removeAnimation(key);
     {
         (*_animations.writeAccess())[key] = animation;
