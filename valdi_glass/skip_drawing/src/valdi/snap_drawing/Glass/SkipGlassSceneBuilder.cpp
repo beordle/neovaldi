@@ -56,6 +56,9 @@ constexpr float kVelocityFollowSeconds = 0.021f;
 constexpr float kVelocityDecaySeconds = 0.051f;
 constexpr float kMaxSquishVelocity = 450.0f;
 
+// Below this blur the shader treats a glass as a clear lens (valdi_glass.wgsl).
+constexpr float kLensBlurLod = 0.45f;
+
 valdi_glass::GlassInstance makeGlassInstanceFromLayer(Layer& layer,
                                                       float absX,
                                                       float absY,
@@ -360,12 +363,28 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     }
 
     // 2. Primary Surface / Optical Primitive (BEFORE children -> Red Line #1 Sandwich!)
-    const bool isLiquidGlass = (opt.kind == SkipOpticalKind::LiquidGlass);
-    const bool isBlurParent = (isLiquidGlass || opt.kind == SkipOpticalKind::VariableBlur);
+    // Glass does not sample other glass. A glass inside a glass would sample the wallpaper again
+    // and paint over its parent, so it is drawn subdued instead: its tint as a fill on the
+    // parent's surface, with no backdrop, bend or rim of its own. The exception is a clear lens
+    // (a selection droplet on a frosted track), which is meant to show the backdrop sharply.
+    const bool isGlassLayer = (opt.kind == SkipOpticalKind::LiquidGlass);
+    const bool isSubdued = isGlassLayer && glassDepth > 0 && opt.blur_lod >= kLensBlurLod;
+    const bool isLiquidGlass = isGlassLayer && !isSubdued;
+    const bool isBlurParent = (isGlassLayer || opt.kind == SkipOpticalKind::VariableBlur);
     const uint32_t nextGlassDepth = glassDepth + (isBlurParent ? 1u : 0u);
     uint32_t glassIdx = 0;
 
-    if (isLiquidGlass) {
+    if (isSubdued) {
+        valdi_glass::QuadInstance q{};
+        q.x = absX; q.y = absY; q.w = w; q.h = h;
+        q.r0 = uniformRadius; q.r1 = uniformRadius; q.r2 = uniformRadius; q.r3 = uniformRadius;
+        q.fill_r = opt.glass_tint.r; q.fill_g = opt.glass_tint.g; q.fill_b = opt.glass_tint.b;
+        q.fill_a = opt.glass_tint.a * effOpacity;
+        q.fill2_r = q.fill_r; q.fill2_g = q.fill_g; q.fill2_b = q.fill_b; q.fill2_a = q.fill_a;
+        q.squircle_n = opt.squircle_n;
+        q.clip_id = clipId;
+        outScene.push_quad(q);
+    } else if (isLiquidGlass) {
         glassIdx = outScene.push_glass_bg(
             makeGlassInstanceFromLayer(
                 layer, absX, absY, w, h, uniformRadius, glassDepth > 0, clipId, dtSec, effOpacity));
