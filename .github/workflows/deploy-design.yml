@@ -1,15 +1,9 @@
 name: Deploy NeoValdi Design Lab (design.wisp.me)
 
+# Automatic git-push CI/CD is wired directly via Cloudflare Workers Builds
+# (github:beordle/neovaldi -> neovaldi-design -> https://design.wisp.me).
+# Keep manual workflow_dispatch here as an optional GitHub Actions fallback.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "valdi_glass/web/**"
-      - "valdi_glass/shaders/valdi_glass.wgsl"
-      - "valdi_glass/deploy/**"
-      - "valdi_glass/tools/stage_web_dist.sh"
-      - ".github/workflows/deploy-design.yml"
   workflow_dispatch:
 
 concurrency:
