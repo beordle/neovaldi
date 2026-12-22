@@ -19,7 +19,7 @@ cc_library(
     deps = [
         "//valdi:valdi_runtime",
         "//valdi_core:valdi_core_cc",
-        "//valdi_glass:valdi_glass_core",
+        "//valdi_glass:valdi_glass_legacy_bridge",
     ],
 )
 
@@ -40,7 +40,7 @@ objc_library(
         "//valdi:valdi_standalone_runtime",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_apple",
-        "//valdi_glass:valdi_glass_core",
+        "//valdi_glass:valdi_glass_renderer",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_native",
     ],
 )
@@ -65,11 +65,10 @@ cc_binary(
     linkshared = True,
     visibility = ["//visibility:public"],
     deps = [
-        ":valdi_glass_backend",
         "//valdi:valdi_runtime_with_vm",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_android_vulkan",
-        "//valdi_glass:valdi_glass_core",
+        "//valdi_glass:valdi_glass_renderer",
         "//valdi_glass/skip_drawing:skip_drawing",
         "//valdi_glass/skip_drawing:valdi_skip_drawing",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
@@ -98,7 +97,7 @@ cc_binary(
     deps = [
         "//valdi:valdi_runtime_with_vm",
         "//valdi_core:valdi_core_cc",
-        "//valdi_glass:valdi_glass_core",
+        "//valdi_glass:valdi_glass_scene",
         "//valdi_glass:valdi_glass_wasm",
         "//valdi_glass/skip_drawing:skip_drawing",
         "//valdi_glass/skip_drawing:valdi_skip_drawing",

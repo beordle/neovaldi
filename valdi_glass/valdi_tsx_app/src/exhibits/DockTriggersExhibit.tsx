@@ -1,0 +1,62 @@
+import { LiquidGlass } from 'glass_kit/src/GlassSurface';
+import { Component } from 'valdi_core/src/Component';
+import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
+import { ThemeTokens } from '../theme/tokens';
+
+export interface DockTriggersViewModel {
+  t: ThemeTokens;
+  tabMinimized: boolean;
+  menuOpen: boolean;
+  onToggleDockMinimized: () => void;
+  onToggleMenu: () => void;
+}
+
+/** Two cards: one shrinks the dock to its minimized form, one opens the popover menu. */
+export class DockTriggersExhibit extends Component<DockTriggersViewModel> {
+  onRender(): void {
+    const { t, tabMinimized, menuOpen } = this.viewModel;
+    const { primaryText, subText, cardTint, activeMatFlags, cardBlur } = t;
+    <view flexDirection="row" height={78} marginBottom={12}>
+      <LiquidGlass
+        flexGrow={1}
+        flexShrink={1}
+        flexBasis={0}
+        height={78}
+        marginRight={10}
+        borderRadius={22}
+        glassBlurRadius={cardBlur}
+        glassTint={cardTint}
+        bevelWidth={16}
+        refractStrength={14}
+        materialFlags={activeMatFlags}
+        flexDirection="column"
+        justifyContent="center"
+        padding={14}
+        onTap={this.viewModel.onToggleDockMinimized}
+      >
+        <label value="Dock 收缩" font={systemBoldFont(14)} color={primaryText} height={20} />
+        <label value={tabMinimized ? '已最小化 · 点击展开' : 'tabBarMinimize'} font={systemFont(11)} color={subText} height={16} />
+      </LiquidGlass>
+      <LiquidGlass
+        flexGrow={1}
+        flexShrink={1}
+        flexBasis={0}
+        height={78}
+        borderRadius={22}
+        glassBlurRadius={cardBlur}
+        glassTint={menuOpen ? 'rgba(10,132,255,0.42)' : cardTint}
+        bevelWidth={16}
+        refractStrength={menuOpen ? 22 : 14}
+        edrSpecularGain={menuOpen ? 2.1 : 1.5}
+        materialFlags={activeMatFlags}
+        flexDirection="column"
+        justifyContent="center"
+        padding={14}
+        onTap={this.viewModel.onToggleMenu}
+      >
+        <label value="液态菜单 ▾" font={systemBoldFont(14)} color={primaryText} height={20} />
+        <label value="Glass Popover" font={systemFont(11)} color={subText} height={16} />
+      </LiquidGlass>
+    </view>;
+  }
+}

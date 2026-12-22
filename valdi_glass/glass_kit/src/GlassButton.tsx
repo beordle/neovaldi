@@ -1,5 +1,6 @@
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
+import { GlassMaterials } from './GlassMaterials';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
@@ -29,13 +30,10 @@ export class GlassButton extends Component<GlassButtonViewModel> {
     const height = this.viewModel.height ?? DEFAULT_HEIGHT;
 
     <LiquidGlass
+      {...GlassMaterials.control}
       height={height}
       borderRadius={height / 2}
-      glassBlurRadius={1.0}
       glassTint={role === 'prominent' ? 'rgba(10,132,255,0.62)' : role === 'destructive' ? 'rgba(255,69,58,0.58)' : theme.controlFill}
-      bevelWidth={14}
-      refractStrength={12}
-      edrSpecularGain={1.4}
       justifyContent="center"
       accessibilityCategory="button"
       accessibilityLabel={label}

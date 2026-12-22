@@ -64,7 +64,7 @@ NeoValdi 是建立在 [Valdi](./README_VALDI_UPSTREAM.md) 声明式 TypeScript/T
 | [`valdi_glass/skip_drawing/`](./valdi_glass/skip_drawing) | **Zero-Skia `skip_drawing` UI 引擎**：手势竞技场、临界阻尼弹簧 `ScrollLayer`、FreeType+HarfBuzz 文本排版、`SkipGlassSceneBuilder` |
 | [`valdi_glass/valdi_backend/`](./valdi_glass/valdi_backend) | **Valdi 运行时桥接层**：`IViewManager` 对接、Android Vulkan JNI 宿主、macOS Metal 宿主 |
 | [`valdi_glass/valdi_tsx_app/`](./valdi_glass/valdi_tsx_app) | **Apple Tahoe / iOS 26 全套 TSX 组件与画廊应用**：5 大分页、28+ 实证交互组件、120 行访达与活动监视器大表压测 (`MacListBench.tsx`) |
-| [`valdi_glass/web/`](./valdi_glass/web) | **WebGPU 浏览器运行端（可安装 PWA）**：`index.html` 以 1 点 = 1 CSS 像素铺满视口并禁止页面缩放，加载同构 `neovaldi.wasm`；`rhi_webgpu.mjs` 负责合成，`sw.js` 提供离线启动 |
+| [`valdi_glass/web/`](./valdi_glass/web) | **WebGPU 浏览器运行端（可安装 PWA）**：`index.html` 以 1 点 = 1 CSS 像素铺满视口并禁止页面缩放，加载同构 `wasm/neovaldi_wasm_bin.wasm`；`rhi_webgpu.mjs` 负责合成，`sw.js` 提供离线启动 |
 | [`valdi_glass/android/`](./valdi_glass/android) | **Android Vulkan 1.1 打包与真机部署流水线** (`build_official_valdi_apk.sh`) |
 | [`valdi_glass/tools/`](./valdi_glass/tools) | **WGSL 跨平台着色器编译管线** (`compile_shaders.mjs`：WGSL → SPIR-V + Metal MSL) |
 | [`valdi/`](./valdi) · [`valdi_core/`](./valdi_core) · [`compiler/`](./compiler) · [`bzl/`](./bzl) | **内置完整 Valdi 核心底座**（上游原始说明见 [`README_VALDI_UPSTREAM.md`](./README_VALDI_UPSTREAM.md)） |
@@ -94,7 +94,7 @@ bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
 
 ### 4. Web 端（WebGPU）
 ```bash
-bash valdi_glass/tools/build_wasm_webgpu.sh   # 构建 neovaldi.wasm 并放入 valdi_glass/web/wasm/
+bash valdi_glass/tools/build_wasm_webgpu.sh   # 构建 neovaldi_wasm_bin.{js,wasm} 并放入 valdi_glass/web/wasm/
 ```
 然后在 `valdi_glass/web/` 下启动任意本地静态 HTTP 服务（如 `npx serve valdi_glass/web`），使用支持 WebGPU 的浏览器打开 `index.html`。加上 `?debug` 可显示帧统计。
 

@@ -1,0 +1,116 @@
+import { GlassPressable } from 'glass_kit/src/GlassPressable';
+import { LiquidGlass } from 'glass_kit/src/GlassSurface';
+import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
+import { Exhibit, ExhibitViewModel } from './Exhibit';
+
+export const CALC_ROWS: string[][] = [
+  ['7', '8', '9', 'x'],
+  ['4', '5', '6', '-'],
+  ['1', '2', '3', '+'],
+];
+
+export const CALC_INITIAL_DISPLAY = '2,048';
+
+/** The display after `key` is pressed. Operators act on the shown number straight away. */
+export function nextCalcDisplay(display: string, key: string): string {
+  const cur = display.replace(/,/g, '');
+  let next = cur;
+  if (key === '+') {
+    next = String((parseInt(cur, 10) || 0) + 128);
+  } else if (key === '-') {
+    next = String(Math.max(0, (parseInt(cur, 10) || 0) - 128));
+  } else if (key === 'x') {
+    next = String((parseInt(cur, 10) || 1) * 2);
+  } else {
+    next = cur === '2048' || cur === '0' ? key : (cur + key).slice(0, 7);
+  }
+  return Number(next).toLocaleString('en-US');
+}
+
+interface CalculatorState {
+  calcDisplay: string;
+  pressedKey: string; // the key under the finger, highlighted
+}
+
+interface KeyHandlers {
+  onTouchStart: () => void;
+  onTouchEnd: () => void;
+  onTap: () => void;
+}
+
+/** Compact calculator card. */
+export class CalculatorExhibit extends Exhibit<ExhibitViewModel, CalculatorState> {
+  state: CalculatorState = { calcDisplay: CALC_INITIAL_DISPLAY, pressedKey: '' };
+
+  // One set of handlers per key, created once so the keys see the same functions on every render.
+  private readonly keyHandlers: { [key: string]: KeyHandlers } = {};
+
+  protected memoryKey(): string {
+    return 'calculator';
+  }
+
+  protected restingState(): Partial<CalculatorState> {
+    return { pressedKey: '' };
+  }
+
+  onCreate(): void {
+    super.onCreate();
+    CALC_ROWS.forEach(row => {
+      row.forEach(key => {
+        this.keyHandlers[key] = {
+          onTouchStart: () => this.setState({ pressedKey: key }),
+          onTouchEnd: () => this.setState({ pressedKey: '' }),
+          onTap: () => this.setState({ calcDisplay: nextCalcDisplay(this.state.calcDisplay, key), pressedKey: '' }),
+        };
+      });
+    });
+  }
+
+  onRender(): void {
+    const s = this.state;
+    const { primaryText, cardTint, blurOn } = this.viewModel.t;
+    <LiquidGlass
+      width="100%"
+      height={194}
+      marginBottom={10}
+      borderRadius={24}
+      glassBlurRadius={blurOn ? 1.55 : 0.75}
+      glassTint={cardTint}
+      bevelWidth={20}
+      refractStrength={16}
+      rimIntensity={0.95}
+      materialFlags={16}
+      flexDirection="column"
+      padding={12}
+    >
+      <label value={s.calcDisplay} font={systemFont(30)} textAlign="right" color={primaryText} height={36} marginBottom={6} />
+      {CALC_ROWS.forEach(row => {
+        <view flexDirection="row" height={36} marginBottom={6}>
+          {row.forEach((key, ci) => {
+            const handlers = this.keyHandlers[key];
+            <GlassPressable
+              flexGrow={1}
+              flexShrink={1}
+              flexBasis={0}
+              height={36}
+              marginRight={ci < 3 ? 8 : 0}
+              borderRadius={18}
+              backgroundColor={
+                s.pressedKey === key
+                  ? (ci === 3 ? '#FFD070' : 'rgba(130,136,168,0.88)')
+                  : (ci === 3 ? '#FF9F0A' : 'rgba(40,42,56,0.68)')
+              }
+              justifyContent="center"
+              alignItems="center"
+              onTouchStart={handlers.onTouchStart}
+              onTouchEnd={handlers.onTouchEnd}
+              onTap={handlers.onTap}
+            >
+              <label value={key === 'x' ? '×' : (key === '-' ? '−' : key)} font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={40} height={22} />
+            </GlassPressable>;
+          })}
+        </view>;
+      })}
+    </LiquidGlass>;
+  }
+}

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
-#include "valdi_glass/renderer.hpp"
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass/text_atlas.hpp"
 

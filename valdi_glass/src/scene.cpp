@@ -1,6 +1,7 @@
 #include "valdi_glass/scene.hpp"
 
 #include <cmath>
+#include <cstring>
 
 namespace valdi_glass {
 
@@ -285,6 +286,101 @@ void GlassScene::coalesce_disjoint_batches() {
         out_boxes.push_back(cb);
     }
     batches = std::move(out);
+}
+
+namespace {
+
+struct ContentHasher {
+    uint64_t state = 1469598103934665603ULL;
+
+    // FNV-1a over 8-byte words, then the tail.
+    void bytes(const void* data, size_t size) {
+        const auto* p = static_cast<const unsigned char*>(data);
+        size_t i = 0;
+        for (; i + 8 <= size; i += 8) {
+            uint64_t word;
+            std::memcpy(&word, p + i, 8);
+            state = (state ^ word) * 1099511628211ULL;
+        }
+        for (; i < size; ++i) state = (state ^ p[i]) * 1099511628211ULL;
+    }
+
+    template <typename T>
+    void value(const T& v) { bytes(&v, sizeof(T)); }
+
+    template <typename T>
+    void array(const std::vector<T>& v) {
+        value(static_cast<uint64_t>(v.size()));
+        if (!v.empty()) bytes(v.data(), v.size() * sizeof(T));
+    }
+};
+
+} // namespace
+
+uint64_t GlassScene::content_hash() const {
+    ContentHasher h;
+    h.value(viewport_w);
+    h.value(viewport_h);
+    h.value(scale_factor);
+    h.value(pointer_x);
+    h.value(pointer_y);
+    h.value(blur_scroll_y);
+    h.value(clear_color);
+    h.array(clips);
+    h.array(shadows);
+    h.array(quads);
+    h.array(mono_sprites);
+    h.array(poly_sprites);
+    h.array(glasses);
+    h.array(jfa_glasses);
+    h.array(var_blurs);
+    h.array(mesh_grads);
+    // Batches are hashed field by field: the struct has padding.
+    h.value(static_cast<uint64_t>(batches.size()));
+    for (const DrawBatch& b : batches) {
+        h.value(static_cast<uint32_t>(b.kind));
+        h.value(b.offset);
+        h.value(b.count);
+        h.value(b.texture_id);
+        h.value(static_cast<uint32_t>(b.layer));
+    }
+    return h.state;
+}
+
+uint64_t GlassScene::background_hash() const {
+    ContentHasher h;
+    h.value(viewport_w);
+    h.value(viewport_h);
+    h.value(scale_factor);
+    h.value(pointer_x);
+    h.value(pointer_y);
+    h.value(clear_color);
+    h.array(clips);
+
+    auto hash_range = [&h](const auto& instances, const DrawBatch& b) {
+        h.bytes(instances.data() + b.offset, static_cast<size_t>(b.count) * sizeof(instances[0]));
+    };
+
+    bool background_ended = false;
+    for (const DrawBatch& b : batches) {
+        if (b.layer != CompositorLayer::Background) {
+            background_ended = true;
+            continue;
+        }
+        if (background_ended || b.texture_id != 0) return 0;
+        h.value(static_cast<uint32_t>(b.kind));
+        h.value(b.count);
+        switch (b.kind) {
+            case BatchKind::Shadow: hash_range(shadows, b); break;
+            case BatchKind::Quad: hash_range(quads, b); break;
+            case BatchKind::MonoSprite: hash_range(mono_sprites, b); break;
+            case BatchKind::PolySprite: hash_range(poly_sprites, b); break;
+            case BatchKind::MeshGradient: hash_range(mesh_grads, b); break;
+            // Glass and blur never resolve to the Background layer.
+            default: return 0;
+        }
+    }
+    return h.state == 0 ? 1 : h.state;
 }
 
 } // namespace valdi_glass

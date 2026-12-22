@@ -1,5 +1,7 @@
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
+import { GlassMaterial } from './GlassAttributes';
+import { GlassMaterials } from './GlassMaterials';
 import { GlassMotion } from './GlassMotion';
 import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
@@ -8,6 +10,8 @@ import { GlassTheme } from './GlassTheme';
 const BAR_HEIGHT = 48;
 const BAR_PADDING = 4;
 const LENS_HEIGHT = 38;
+/** The touch area of a tab reaches this far above and below it, making it 44pt high. */
+const TOUCH_EXTENSION = (44 - LENS_HEIGHT) / 2;
 const BADGE_SIZE = 5;
 const BADGE_COLOR = '#FF453A';
 
@@ -30,6 +34,9 @@ export interface GlassTabBarViewModel {
   onExpand?: () => void;
   /** Glass surfaces sharing a merge group fuse into one liquid shape when close. */
   mergeGroup?: number;
+  /** Material tier of the bar's glass. Defaults to `liquid`. */
+  material?: GlassMaterial;
+  /** @deprecated Use `material`. Applied only when `material` is not given. */
   materialFlags?: number;
 }
 
@@ -40,7 +47,7 @@ export interface GlassTabBarViewModel {
  */
 export class GlassTabBar extends Component<GlassTabBarViewModel> {
   onRender(): void {
-    const { items, selectedIndex, theme, minimized, mergeGroup, materialFlags } = this.viewModel;
+    const { items, selectedIndex, theme, minimized, mergeGroup, material } = this.viewModel;
     const selected = items[selectedIndex];
     if (!selected) {
       // Nothing to show: no items, or a selection outside them.
@@ -48,28 +55,27 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
     }
 
     <LiquidGlass
+      {...GlassMaterials.chrome}
       height={BAR_HEIGHT}
       borderRadius={BAR_HEIGHT / 2}
-      glassBlurRadius={1.45}
       glassTint={theme.chromeTint}
-      bevelWidth={10}
-      refractStrength={10}
-      rimIntensity={0.85}
       mergeGroup={mergeGroup}
-      materialFlags={materialFlags}
+      glassMaterial={material}
+      materialFlags={material === undefined ? this.viewModel.materialFlags : undefined}
       padding={BAR_PADDING}
       justifyContent="center"
     >
       {minimized ? (
         <LiquidGlass
+          {...GlassMaterials.selection}
+          // Clear rather than frosted, so the bar's own glass shows through the pill.
+          glassBlurRadius={GlassMaterials.lens.glassBlurRadius}
           height={LENS_HEIGHT}
           borderRadius={LENS_HEIGHT / 2}
-          glassBlurRadius={0.28}
           glassTint={theme.selectionTint}
-          bevelWidth={6}
-          refractStrength={8}
-          rimIntensity={0.92}
           justifyContent="center"
+          touchAreaExtensionTop={TOUCH_EXTENSION}
+          touchAreaExtensionBottom={TOUCH_EXTENSION}
           accessibilityCategory="button"
           accessibilityLabel={selected.label}
           onTap={this.onExpand}
@@ -85,18 +91,15 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
       ) : (
         <layout flexDirection="row" height={LENS_HEIGHT}>
           <LiquidGlass
+            {...GlassMaterials.selection}
             position="absolute"
             left={`${(selectedIndex * 100) / items.length}%`}
             top={0}
             width={`${100 / items.length}%`}
             height={LENS_HEIGHT}
             borderRadius={LENS_HEIGHT / 2}
-            glassBlurRadius={0.75}
+            // Slightly denser than the theme's selection tint, to stand out against the bar's own glass.
             glassTint={theme.isLight ? 'rgba(255,255,255,0.86)' : 'rgba(255,255,255,0.24)'}
-            bevelWidth={6}
-            refractStrength={9}
-            rimIntensity={0.95}
-            edrSpecularGain={1.55}
           />
           {items.forEach((item, index) => {
             <GlassTab
@@ -146,6 +149,8 @@ class GlassTab extends Component<GlassTabViewModel> {
       flexBasis={0}
       height={LENS_HEIGHT}
       justifyContent="center"
+      touchAreaExtensionTop={TOUCH_EXTENSION}
+      touchAreaExtensionBottom={TOUCH_EXTENSION}
       accessibilityLabel={item.label}
       accessibilityStateSelected={selected}
       onTap={this.onTap}

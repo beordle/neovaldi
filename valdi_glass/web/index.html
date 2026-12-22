@@ -136,7 +136,9 @@
       return {
         w: Math.max(1, Math.round(size.w)),
         h: Math.max(1, Math.round(size.h)),
-        dpr: Math.min(2.5, Math.max(2.0, window.devicePixelRatio || 2.0)),
+        // Rendered at the screen's own density so text and glass rims land on whole pixels;
+        // screens below 2x are supersampled for edge quality.
+        dpr: Math.min(3.0, Math.max(2.0, window.devicePixelRatio || 2.0)),
       };
     }
     // The engine draws edge to edge; it is told which edges system UI covers so content avoids them.
@@ -238,40 +240,54 @@
         // Nothing should be able to scroll the page, but a stray scroll would misplace every touch.
         window.addEventListener('scroll', () => window.scrollTo(0, 0));
 
+        // Actions of neovaldi_pointer_event.
+        const POINTER_DOWN = 0, POINTER_UP = 1, POINTER_MOVE = 2, POINTER_CANCEL = 3, POINTER_HOVER = 99;
         let isPointerDown = false;
         let activePointerId = null;
         const toPt = (ev) => ({ x: ev.clientX, y: ev.clientY });
 
+        // One finger drives the engine: a second touch is ignored rather than taking over the
+        // gesture in progress.
         canvas.addEventListener('pointerdown', (ev) => {
+          if (isPointerDown || ev.isPrimary === false) return;
           canvas.setPointerCapture(ev.pointerId);
           isPointerDown = true;
           activePointerId = ev.pointerId;
           const p = toPt(ev);
-          mod._neovaldi_pointer_event(0, p.x, p.y, ev.timeStamp || performance.now());
+          mod._neovaldi_pointer_event(POINTER_DOWN, p.x, p.y, ev.timeStamp || performance.now());
         });
+
+        // A touch panel reports moves faster than the screen refreshes, and each one handed to
+        // the engine re-renders the app. Only the newest move matters for the next frame, so
+        // moves are held and the latest is delivered once per frame, before the engine steps.
+        let pendingMove = null;
+        const flushPendingMove = () => {
+          if (pendingMove === null) return;
+          const move = pendingMove;
+          pendingMove = null;
+          mod._neovaldi_pointer_event(move.action, move.x, move.y, move.time);
+        };
 
         canvas.addEventListener('pointermove', (ev) => {
           const p = toPt(ev);
           if (isPointerDown && ev.pointerId === activePointerId) {
-            const events = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
-            for (const ce of events) {
-              const cp = toPt(ce);
-              mod._neovaldi_pointer_event(2, cp.x, cp.y, ce.timeStamp || ev.timeStamp || performance.now());
-            }
-          } else {
-            mod._neovaldi_pointer_event(99, p.x, p.y, 0);
+            pendingMove = { action: POINTER_MOVE, x: p.x, y: p.y, time: ev.timeStamp || performance.now() };
+          } else if (!isPointerDown) {
+            pendingMove = { action: POINTER_HOVER, x: p.x, y: p.y, time: 0 };
           }
         });
 
         const endPointer = (ev, action) => {
           if (!isPointerDown || ev.pointerId !== activePointerId) return;
+          // The engine must see where the finger last was before it sees it lift.
+          flushPendingMove();
           isPointerDown = false;
           activePointerId = null;
           const p = toPt(ev);
           mod._neovaldi_pointer_event(action, p.x, p.y, ev.timeStamp || performance.now());
         };
-        canvas.addEventListener('pointerup', (ev) => endPointer(ev, 1));
-        canvas.addEventListener('pointercancel', (ev) => endPointer(ev, 3));
+        canvas.addEventListener('pointerup', (ev) => endPointer(ev, POINTER_UP));
+        canvas.addEventListener('pointercancel', (ev) => endPointer(ev, POINTER_CANCEL));
 
         canvas.addEventListener('wheel', (ev) => {
           ev.preventDefault();
@@ -300,11 +316,10 @@
         const themeColorMeta = document.querySelector('meta[name="theme-color"]');
         const topFade = document.getElementById('top-fade');
         topFade.hidden = navigator.standalone !== false;
-        let lastEdgeSampleTs = -Infinity;
+        let edgeSamplingWorks = true;
         let lastEdgeColors = '';
-        function matchPageToWallpaper(ts) {
-          if (ts - lastEdgeSampleTs < 500) return false;
-          lastEdgeSampleTs = ts;
+        function matchPageToWallpaper() {
+          if (!edgeSamplingWorks) return;
           try {
             const strip = Math.max(1, Math.round(4 * viewport.dpr));
             edgeCtx.drawImage(canvas, 0, 0, canvas.width, strip, 0, 0, 4, 1);
@@ -318,7 +333,7 @@
             const topRgb = average(0);
             const top = `rgb(${topRgb})`;
             const bottom = `rgb(${average(1)})`;
-            if (top + bottom === lastEdgeColors) return true;
+            if (top + bottom === lastEdgeColors) return;
             lastEdgeColors = top + bottom;
             const root = document.documentElement.style;
             root.backgroundColor = top;
@@ -326,11 +341,9 @@
             document.body.style.background = 'transparent';
             themeColorMeta.setAttribute('content', top);
             topFade.style.backgroundImage = `linear-gradient(rgb(${topRgb}), rgba(${topRgb}, 0))`;
-            return true;
           } catch (err) {
             // Sampling is cosmetic; a browser that cannot read the canvas keeps the default color.
-            lastEdgeSampleTs = Infinity;
-            return true;
+            edgeSamplingWorks = false;
           }
         }
 
@@ -340,6 +353,7 @@
         // a couple of frames afterwards.
         const REPRESENT_FRAMES = 2;
         let representFrames = 0;
+        let edgeColorsStale = false;
         const representSoon = () => { representFrames = REPRESENT_FRAMES; };
         document.addEventListener('visibilitychange', representSoon);
         window.addEventListener('pageshow', representSoon);
@@ -349,13 +363,14 @@
           lastTs = ts;
           frames++;
 
+          flushPendingMove();
           const changed = mod._neovaldi_step_frame(dt);
           if (changed) {
             const hPtr = mod._neovaldi_get_header_ptr();
             if (hPtr) {
               rhi.renderWasmScene(mod, hPtr);
               gpuDraws++;
-              if (matchPageToWallpaper(ts)) representFrames = REPRESENT_FRAMES;
+              edgeColorsStale = true;
               const hIdx = hPtr >>> 2;
               lastBuildMs = mod.HEAPF32[hIdx + 9];
               lastCounts = {
@@ -364,6 +379,13 @@
                 glyphs: mod.HEAPU32[hIdx + 17],
               };
             }
+          } else if (edgeColorsStale) {
+            // The frame has settled. The canvas can only be read in a task that presented to
+            // it, so the last frame is presented again and sampled here, off the animation path.
+            edgeColorsStale = false;
+            rhi.presentLastFrame();
+            matchPageToWallpaper();
+            representFrames = REPRESENT_FRAMES;
           } else if (representFrames > 0) {
             representFrames--;
             rhi.presentLastFrame();

@@ -100,8 +100,35 @@ struct alignas(16) GlassInstance {
     float inner_shadow_strength;       // subtle inner rim shadow for physical glass thickness
     float outer_stroke_alpha;          // Light-Mode subtle cool-grey hairline outer rim (e.g. 0.14 on white)
     float vel_x, vel_y;                // spring velocity for subtle liquid squish deformation
-    uint32_t is_nested;                // 1 = nested inside another Glass/VarBlur (reuses backdrop mip, no recursive blur!)
+    uint32_t is_nested;                // bit field, see pack_glass_flags (the name predates the other bits)
 };
+
+// Layout of GlassInstance::is_nested, as shaders/valdi_glass.wgsl decodes it:
+//   bit 0        nested inside another glass or variable blur
+//   bits 1..3    material profile
+//   bits 4..7    frost grain level, 0 (none) to 15
+//   bit 8        zero dispersion
+//   bits 16..31  clip id
+enum class GlassProfile : uint32_t { Liquid = 0, Crystal = 1, Opal = 2, Acrylic = 3, Vinyl = 4 };
+constexpr uint32_t kGlassNestedBit = 1u;
+constexpr uint32_t kGlassProfileShift = 1;
+constexpr uint32_t kGlassProfileMask = 7u;
+constexpr uint32_t kGlassFrostGrainShift = 4;
+constexpr uint32_t kGlassFrostGrainMask = 15u;
+constexpr uint32_t kGlassZeroDispersionShift = 8;
+constexpr uint32_t kGlassClipIdShift = 16;
+constexpr uint32_t kGlassMaterialMask = 0xFFFEu;
+
+// The material part of the flags: what a glass is made of, without where it sits.
+constexpr uint32_t make_glass_material_flags(GlassProfile profile, uint32_t frost_grain_level = 0, bool zero_dispersion = false) {
+    return (static_cast<uint32_t>(profile) << kGlassProfileShift) |
+           ((frost_grain_level & kGlassFrostGrainMask) << kGlassFrostGrainShift) |
+           ((zero_dispersion ? 1u : 0u) << kGlassZeroDispersionShift);
+}
+
+constexpr uint32_t pack_glass_flags(uint32_t material_flags, bool nested, uint32_t clip_id) {
+    return (nested ? kGlassNestedBit : 0u) | (material_flags & kGlassMaterialMask) | ((clip_id & 0xFFFFu) << kGlassClipIdShift);
+}
 
 // Arbitrary-shape Liquid Glass powered by Jump Flooding Algorithm (JFA):
 // Renders any alpha-masked glyph/icon into a seed mask -> log2(N) JFA jump passes -> exact RGBA16F SDF + normal!
@@ -244,6 +271,15 @@ struct GlassScene {
     void push_mesh_gradient(const MeshGradientInstance& mg);
     // Universal spatial batch coalescer: merges non-overlapping consecutive batches of identical kind & layer.
     void coalesce_disjoint_batches();
+
+    // A hash of everything a renderer draws this scene from. Two scenes with the same hash
+    // render the same image, so a host can skip presenting a frame whose hash did not change.
+    uint64_t content_hash() const;
+
+    // A hash of what the Background layer draws, or 0 when its picture cannot be reused: it
+    // shows an external texture, or it is not drawn wholly before the other layers. A renderer
+    // that kept the background and its blur pyramid for the same non-zero hash can reuse them.
+    uint64_t background_hash() const;
 };
 
 } // namespace valdi_glass

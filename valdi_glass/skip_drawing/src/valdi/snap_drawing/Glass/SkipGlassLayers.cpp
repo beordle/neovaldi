@@ -66,16 +66,16 @@ constexpr uint32_t kOpalFrostGrainLevel = 6;
 
 void applyMaterialTierName(SkipOpticalState& opt, std::string_view tier) {
     if (tier == "crystal") {
-        opt.material_flags = makeMaterialFlags(SkipGlassProfile::Crystal);
+        opt.material_flags = valdi_glass::make_glass_material_flags(valdi_glass::GlassProfile::Crystal);
     } else if (tier == "opal") {
-        opt.material_flags = makeMaterialFlags(SkipGlassProfile::Opal, kOpalFrostGrainLevel);
+        opt.material_flags = valdi_glass::make_glass_material_flags(valdi_glass::GlassProfile::Opal, kOpalFrostGrainLevel);
     } else if (tier == "acrylic" || tier == "clear") {
-        opt.material_flags = makeMaterialFlags(SkipGlassProfile::Acrylic);
+        opt.material_flags = valdi_glass::make_glass_material_flags(valdi_glass::GlassProfile::Acrylic);
     } else if (tier == "vinyl" || tier == "pbt") {
-        opt.material_flags = makeMaterialFlags(SkipGlassProfile::Vinyl, 0, true);
+        opt.material_flags = valdi_glass::make_glass_material_flags(valdi_glass::GlassProfile::Vinyl, 0, true);
         opt.squircle_n = 4.5f;
     } else {
-        opt.material_flags = makeMaterialFlags(SkipGlassProfile::Liquid);
+        opt.material_flags = valdi_glass::make_glass_material_flags(valdi_glass::GlassProfile::Liquid);
     }
 }
 

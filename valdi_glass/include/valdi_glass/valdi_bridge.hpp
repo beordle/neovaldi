@@ -67,7 +67,7 @@ struct GlassNode {
     float outer_stroke_alpha = 0.0f;     // Light-Mode subtle cool-grey hairline outer rim (e.g. 0.12)
     float vel_x = 0.0f;                  // spring velocity for liquid squish
     float vel_y = 0.0f;
-    uint32_t material_flags = 0;         // bit 0: nested (auto), bits 1..2: profile (0=Liquid,1=Crystal,2=Opal,3=Acrylic), bit 3: frost_grain, bit 4: zero_disp
+    uint32_t material_flags = 0;         // material bits of GlassInstance::is_nested, see make_glass_material_flags
 
     // Progressive Variable Blur attributes (<variable-blur-view>)
     float var_blur_grad_x0 = 0.0f;

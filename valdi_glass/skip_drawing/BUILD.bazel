@@ -31,7 +31,7 @@ cc_library(
         ":skia_shim",
         "//third-party/yoga",
         "//valdi_core:valdi_core_cc",
-        "//valdi_glass:valdi_glass_core",
+        "//valdi_glass:valdi_glass_scene",
         "@harfbuzz",
         "@icu",
     ],
@@ -50,7 +50,7 @@ cc_library(
     deps = [
         ":skip_drawing",
         "//valdi:valdi_runtime",
-        "//valdi_glass:valdi_glass_core",
+        "//valdi_glass:valdi_glass_scene",
         "@zlib_chromium",
     ],
 )

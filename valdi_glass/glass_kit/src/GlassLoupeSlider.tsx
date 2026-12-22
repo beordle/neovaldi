@@ -1,8 +1,6 @@
-import { StatefulComponent } from 'valdi_core/src/Component';
-import { ElementFrame } from 'valdi_tsx/src/Geometry';
-import { DragEvent, TouchEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
-import { clamp } from './GlassGeometry';
-import { GlassMotion } from './GlassMotion';
+import { DraggableComponent, DragSample, DragState } from './GlassDrag';
+import { clamp, Track } from './GlassGeometry';
+import { GlassMaterials } from './GlassMaterials';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
@@ -17,32 +15,35 @@ const THUMB_LIFTED = { width: 52, height: 38 };
 export interface GlassLoupeSliderViewModel {
   /** Current value, from 0 to 1. */
   value: number;
+  /** Called continuously while the value changes. */
   onChange: (value: number) => void;
+  /** Called once with the final value when the finger lifts. */
+  onCommit?: (value: number) => void;
   theme: GlassTheme;
   /** Number of evenly spaced tick marks, including both ends. Defaults to none. */
   tickCount?: number;
   accessibilityLabel?: string;
 }
 
-interface GlassLoupeSliderState {
-  /** Measured track width; 0 until the first layout pass. */
-  trackWidth: number;
-  /** Whether the thumb is held; a held thumb swells into a clear magnifying droplet. */
-  lifted: boolean;
+interface GlassLoupeSliderState extends DragState {
+  /** The value under the finger, kept only while the owner's `value` does not follow it. */
+  heldValue?: number;
 }
 
 /**
- * A thin-track slider whose thumb turns into a magnifying glass droplet while held.
+ * A thin-track slider whose thumb goes to the finger when it lands and turns into a magnifying
+ * glass droplet while held.
  *
  * Fills the width of its parent.
  */
-export class GlassLoupeSlider extends StatefulComponent<GlassLoupeSliderViewModel, GlassLoupeSliderState> {
-  state: GlassLoupeSliderState = { trackWidth: 0, lifted: false };
+export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewModel, GlassLoupeSliderState> {
+  state: GlassLoupeSliderState = { dragging: false, track: new Track() };
 
   onRender(): void {
-    const { value, theme, accessibilityLabel } = this.viewModel;
-    const { trackWidth, lifted } = this.state;
-    const thumb = lifted ? THUMB_LIFTED : THUMB_REST;
+    const { theme, accessibilityLabel } = this.viewModel;
+    const { track, dragging } = this.state;
+    const value = this.liveValue();
+    const thumb = dragging ? THUMB_LIFTED : THUMB_REST;
 
     <view
       height={HEIGHT}
@@ -54,15 +55,12 @@ export class GlassLoupeSlider extends StatefulComponent<GlassLoupeSliderViewMode
       accessibilityCategory="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={`${Math.round(value * 100)}%`}
-      onLayout={this.onLayout}
-      onTouchStart={this.onTouchStart}
-      onTap={this.onTap}
-      onDrag={this.onDrag}
-      onTouchEnd={this.onTouchEnd}
+      onLayout={this.onTrackLayout}
+      onTouch={this.onDragTouch}
     >
       <view height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor={theme.isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.22)'}>
         <OpticalView
-          width={Math.max(TRACK_HEIGHT, trackWidth * value)}
+          width={Math.max(TRACK_HEIGHT, track.positionOf(value))}
           height={TRACK_HEIGHT}
           borderRadius={TRACK_HEIGHT / 2}
           backgroundColor={theme.accent}
@@ -71,38 +69,33 @@ export class GlassLoupeSlider extends StatefulComponent<GlassLoupeSliderViewMode
         />
       </view>
       {this.renderTicks()}
-      {trackWidth > 0 ? (
+      {track.measured ? (
         <LiquidGlass
+          {...(dragging ? GlassMaterials.lens : GlassMaterials.thumb)}
           position="absolute"
           left={0}
           top={(HEIGHT - thumb.height) / 2}
           // Moved by translation so following the finger never triggers a layout pass.
-          translationX={clamp(trackWidth * value - thumb.width / 2, 0, trackWidth - thumb.width)}
+          translationX={clamp(track.positionOf(value) - thumb.width / 2, 0, track.length - thumb.width)}
           width={thumb.width}
           height={thumb.height}
           borderRadius={thumb.height / 2}
-          glassBlurRadius={lifted ? 0.06 : 0.45}
-          glassTint={lifted ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.82)'}
-          bevelWidth={lifted ? 16 : 8}
-          refractStrength={lifted ? 28 : 10}
-          rimIntensity={lifted ? 1.55 : 1.0}
-          edrSpecularGain={lifted ? 2.75 : 1.45}
         />
       ) : undefined}
     </view>;
   }
 
   private renderTicks(): void {
-    const { trackWidth } = this.state;
+    const { track } = this.state;
     const tickCount = this.viewModel.tickCount ?? 0;
-    if (trackWidth <= 0 || tickCount < 2) {
+    if (!track.measured || tickCount < 2) {
       return;
     }
     for (let tick = 0; tick < tickCount; tick++) {
       <view
         key={`tick-${tick}`}
         position="absolute"
-        left={(tick * (trackWidth - TICK_WIDTH)) / (tickCount - 1)}
+        left={(tick * (track.length - TICK_WIDTH)) / (tickCount - 1)}
         top={(HEIGHT - TRACK_HEIGHT) / 2}
         width={TICK_WIDTH}
         height={TRACK_HEIGHT}
@@ -110,6 +103,11 @@ export class GlassLoupeSlider extends StatefulComponent<GlassLoupeSliderViewMode
         backgroundColor="rgba(255,255,255,0.55)"
       />;
     }
+  }
+
+  /** The value on display: the finger's while the owner lags behind it, the owner's otherwise. */
+  private liveValue(): number {
+    return this.state.heldValue ?? this.viewModel.value;
   }
 
   /** The value itself, or the tick next to it when it lies within snapping distance of one. */
@@ -122,62 +120,35 @@ export class GlassLoupeSlider extends StatefulComponent<GlassLoupeSliderViewMode
     return Math.abs(nearest - value) < TICK_SNAP_DISTANCE ? nearest : value;
   }
 
-  private valueAt(x: number): number {
-    return this.state.trackWidth > 0 ? clamp(x / this.state.trackWidth, 0, 1) : this.viewModel.value;
+  /**
+   * Reports `value` to the owner and returns the state showing it. An owner that feeds the value
+   * straight back has already re-rendered the slider, which then holds nothing.
+   */
+  private show(value: number): Partial<GlassLoupeSliderState> {
+    if (value !== this.liveValue()) {
+      this.viewModel.onChange(value);
+    }
+    return { heldValue: this.viewModel.value === value ? undefined : value };
   }
 
-  private lift(): void {
-    if (!this.state.lifted) {
-      this.animate(GlassMotion.press, () => {
-        this.setState({ lifted: true });
-      });
-    }
+  private follow(x: number): Partial<GlassLoupeSliderState> {
+    const { track } = this.state;
+    return track.measured ? this.show(track.valueAt(x)) : {};
+  }
+
+  protected onDragBegin(sample: DragSample): Partial<GlassLoupeSliderState> {
+    return this.follow(sample.x);
+  }
+
+  protected onDragMove(sample: DragSample): void {
+    this.setState(this.follow(sample.x));
   }
 
   /** Drops the thumb, pulling it onto a tick when it was released close to one. */
-  private release(): void {
-    if (!this.state.lifted) {
-      return;
-    }
-    const { value } = this.viewModel;
-    const nearest = this.snapped(value);
-    this.animate(GlassMotion.settle, () => {
-      this.setState({ lifted: false });
-      if (nearest !== value) {
-        this.viewModel.onChange(nearest);
-      }
-    });
+  protected onDragEnd(): Partial<GlassLoupeSliderState> {
+    const value = this.snapped(this.liveValue());
+    this.show(value);
+    this.viewModel.onCommit?.(value);
+    return { heldValue: undefined };
   }
-
-  private onLayout = (frame: ElementFrame): void => {
-    if (frame.width !== this.state.trackWidth) {
-      this.setState({ trackWidth: frame.width });
-    }
-  };
-
-  private onTouchStart = (): void => {
-    this.lift();
-  };
-
-  private onTap = (event: TouchEvent): void => {
-    const value = this.snapped(this.valueAt(event.x));
-    this.animate(GlassMotion.select, () => {
-      this.setState({ lifted: false });
-      this.viewModel.onChange(value);
-    });
-  };
-
-  private onDrag = (event: DragEvent): void => {
-    if (event.state === TouchEventState.Ended) {
-      this.release();
-      return;
-    }
-    this.lift();
-    // Not animated: the thumb tracks the finger one to one.
-    this.viewModel.onChange(this.valueAt(event.x));
-  };
-
-  private onTouchEnd = (): void => {
-    this.release();
-  };
 }

@@ -1,7 +1,9 @@
 # Valdi-Glass 架构规格说明书（SPEC）
 
 > **定位**：基于 `Snapchat/Valdi`（TSX + C++ Yoga 布局 + 增量 Diff），打造一套**去 Skia 化**、融合 **Zed GPUI 极简实例化合批架构** 与 **Apple QuartzCore/RenderBox 物理级 Liquid Glass 管线** 的跨平台纯 GPU 自绘引擎。  
-> **目标平台**：macOS（Metal 首发验证）→ Android 10+（Vulkan 1.1 / GLES 3.2）→ 浏览器（WebGPU / WebGL2）。
+> **目标平台**：macOS（Metal）、Android 10+（Vulkan 1.1）、浏览器（WebGPU）。
+>
+> 第 2 节描述当前实现；第 3 节起是最初的设计意图，其中的 `<glass-view>`、`ValdiGlassTree`、GLES / WebGL2 回退和包体目标与现状不符，以代码为准。
 
 ---
 
@@ -24,21 +26,31 @@
 
 ```mermaid
 flowchart TD
-    TSX["Valdi TypeScript / TSX 层<br/>(组件、状态、&lt;glass-view&gt; 材质声明)"] --> Core["Valdi C++ Runtime<br/>(Yoga Flexbox 布局 + O(1) 增量 Diff)"]
-    Core --> Bridge["ValdiGlassViewManager<br/>(实现 IViewManager / ViewTransaction)"]
-    Bridge --> Scene["扁平只读 Scene<br/>(ContentMask 裁剪 + Z-Order 排序原语数组 + 弹簧物理插值)"]
-    Scene --> TextAtlas["OS 文本光栅化 + Glyph Atlas<br/>(macOS CoreText / Android StaticLayout / FreeType)"]
-    Scene --> GlassPass["Liquid Glass 物理管线<br/>(RGBA16F SDF 法线场 + 1/4 降采样 Mipmap 模糊)"]
-    TextAtlas --> GPU["统一极简 GPU 抽象层 (RHI)"]
-    GlassPass --> GPU
-    GPU --> Metal["macOS / iOS<br/>Metal (首发)"]
-    GPU --> Vulkan["Android 10+ / Linux<br/>Vulkan 1.1 (+ SubpassInput) / GLES 3.2"]
-    GPU --> WebGPU["Web<br/>WebGPU (WGSL) / WebGL2"]
+    TSX["TSX 层<br/>展馆应用 valdi_tsx_app + 组件库 glass_kit"] --> Core["Valdi C++ Runtime<br/>(QuickJS + Yoga 布局 + 增量 Diff)"]
+    Core --> Layers["skip_drawing 图层树<br/>(上游 snap_drawing 的分支：布局结果、手势、动画)"]
+    Layers --> Builder["SkipGlassSceneBuilder<br/>(每帧把图层树拍扁)"]
+    Builder --> Scene["GlassScene<br/>(实例数组 + 按绘制顺序的批次 + 三个合成层)"]
+    Scene --> Native["glass_renderer.cpp + RHI<br/>Metal / Vulkan"]
+    Scene --> Web["Wasm 宿主导出共享头<br/>web/rhi_webgpu.mjs 合成 (WebGPU)"]
 ```
 
-### 与 Valdi 的接缝（零侵入核心）
-- 保留 Valdi 的 TSX 编译器、JS 运行时、C++ `Yoga` 布局引擎与 `ViewTransaction` 事务批处理；
-- 新增独立的 `valdi_glass` 渲染后端实现 `IViewManager`，**不创建一堆平台原生 View**，而是把整棵 Element Tree 拍扁为每帧一份的 `GlassScene`，提交到单一全屏 GPU Surface（macOS `CAMetalLayer` / Android `SurfaceView`）。
+各层的归属：
+
+| 层 | 位置 | 依赖 |
+|---|---|---|
+| 场景（实例、批次、内容哈希） | `include/valdi_glass/scene.hpp`、`src/scene.cpp`，目标 `:valdi_glass_scene` | 无；有单元测试 `:scene_test` |
+| 渲染器与 RHI | `src/glass_renderer.cpp`、`src/rhi_*.{cpp,mm}` | 场景 |
+| 图层树与场景构建 | `skip_drawing/` | 场景、文字图集 |
+| 宿主 | `valdi_backend/wasm`、`valdi_backend/android`、`macos/` | 图层树、渲染器 |
+| 组件库 / 展馆 | `glass_kit/`、`valdi_tsx_app/` | Valdi TSX |
+| 着色器（唯一来源） | `shaders/valdi_glass.wgsl` | — |
+
+### 与 Valdi 的接缝
+- 保留 Valdi 的 TSX 编译器、JS 运行时与 Yoga 布局；玻璃组件是 `<custom-view>`，属性名定义在 `glass_kit/src/GlassAttributes.ts`，由 `skip_drawing/.../Glass/SkipGlassLayers.cpp` 绑定。
+- 不创建平台原生 View：整棵图层树每帧拍扁为一份 `GlassScene`，提交到单一全屏 GPU Surface。
+- Web 端只有 WebGPU 一条路径，没有 WebGL2 回退。
+- macOS 宿主仍走较早的 `ValdiGlassViewManager` 桥（`src/valdi_bridge.cpp`、`valdi_backend/src`），待迁移到与 Android / Wasm 相同的图层树路径。
+- `skip_drawing` 计划以构建开关的形式并回上游 `snap_drawing/`。
 
 ---
 

@@ -1,17 +1,21 @@
-import { StatefulComponent } from 'valdi_core/src/Component';
+import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { ElementFrame } from 'valdi_tsx/src/Geometry';
-import { DragEvent, TouchEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
-import { clamp } from './GlassGeometry';
-import { GlassMotion } from './GlassMotion';
+import { DraggableComponent, DragRelease, DragSample, DragState } from './GlassDrag';
+import { clamp, rubberBand, Track } from './GlassGeometry';
+import { GlassMaterials } from './GlassMaterials';
+import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
 const DEFAULT_HEIGHT = 40;
 /** Gap between the track edge and the selection pill. */
 const INSET = 3;
-/** How far past the first and last segment the pill may be dragged, in segments. */
+/** How far the track's touch area reaches above and below it, which brings a 36pt track past 44pt. */
+const TOUCH_EXTENSION = 6;
+/** How far past the first and last segment the pill stretches when dragged, in segments. */
 const DRAG_OVERSHOOT = 0.06;
+/** How far ahead a flick carries the pill when it is released, in seconds of its velocity. */
+const FLICK_PROJECTION = 0.12;
 
 export interface GlassSegmentedControlViewModel {
   labels: string[];
@@ -22,39 +26,37 @@ export interface GlassSegmentedControlViewModel {
   height?: number;
 }
 
-interface GlassSegmentedControlState {
-  /** Measured track width; 0 until the first layout pass. */
-  trackWidth: number;
-  /** Pill position in segments while a drag is in progress. */
+interface GlassSegmentedControlState extends DragState {
+  /** Pill position in segments while a finger holds the pill. */
   dragPosition?: number;
-  /** 0 at rest, 1 while the pill is lifted off the track by a drag. */
-  lift: number;
 }
 
 /**
- * A row of mutually exclusive segments with a glass selection pill. The pill follows the finger
- * while dragged and swells into a droplet; it springs to the nearest segment on release.
+ * A row of mutually exclusive segments with a glass selection pill. A touch on the pill lifts it
+ * into a droplet that follows the finger and springs to the nearest segment on release; a tap on
+ * another segment selects it.
  *
  * Fills the width of its parent.
  */
-export class GlassSegmentedControl extends StatefulComponent<
+export class GlassSegmentedControl extends DraggableComponent<
   GlassSegmentedControlViewModel,
   GlassSegmentedControlState
 > {
-  state: GlassSegmentedControlState = { trackWidth: 0, lift: 0 };
+  state: GlassSegmentedControlState = { dragging: false, track: new Track(0, INSET) };
 
-  /** Distance from the finger to the pill's center when the drag began, in segments. */
+  /** Distance from the finger to the pill's center when the finger landed, in segments. */
   private grabOffset = 0;
 
   onRender(): void {
     const { labels, selectedIndex, theme } = this.viewModel;
-    const { lift } = this.state;
+    const { dragPosition } = this.state;
     const height = this.viewModel.height ?? DEFAULT_HEIGHT;
-    const position = this.state.dragPosition ?? selectedIndex;
+    const lifted = dragPosition !== undefined;
+    const position = dragPosition ?? selectedIndex;
     const highlighted = clamp(Math.round(position), 0, labels.length - 1);
     const segmentWidth = this.segmentWidth();
-    const pillHeight = height - INSET * 2 + lift * 5;
-    const fontSize = height >= DEFAULT_HEIGHT ? 13 : 12;
+    const pillHeight = height - INSET * 2 + (lifted ? 5 : 0);
+    const pillWidth = segmentWidth + (lifted ? 6 : 0);
 
     <view
       height={height}
@@ -63,100 +65,155 @@ export class GlassSegmentedControl extends StatefulComponent<
       flexDirection="row"
       paddingLeft={INSET}
       paddingRight={INSET}
-      touchAreaExtensionTop={6}
-      touchAreaExtensionBottom={6}
-      accessibilityCategory="button"
-      accessibilityLabel={labels[highlighted]}
-      onLayout={this.onLayout}
-      onTap={this.onTap}
-      onDrag={this.onDrag}
+      touchAreaExtensionTop={TOUCH_EXTENSION}
+      touchAreaExtensionBottom={TOUCH_EXTENSION}
+      onLayout={this.onTrackLayout}
+      onTouch={this.onDragTouch}
     >
       {segmentWidth > 0 ? (
         <LiquidGlass
+          {...(lifted ? GlassMaterials.lens : GlassMaterials.selection)}
+          // On a light theme the lifted pill keeps its white fill, so the label under it stays readable.
+          glassTint={lifted && !theme.isLight ? GlassMaterials.lens.glassTint : theme.selectionTint}
           position="absolute"
-          left={INSET + position * segmentWidth - lift * 3}
+          left={INSET + (position + 0.5) * segmentWidth - pillWidth / 2}
           top={(height - pillHeight) / 2}
-          width={segmentWidth + lift * 6}
+          width={pillWidth}
           height={pillHeight}
           borderRadius={pillHeight / 2}
-          glassBlurRadius={Math.max(0.08, 0.55 * (1 - lift * 0.88))}
-          glassTint={theme.isLight ? theme.selectionTint : `rgba(255,255,255,${(0.2 - lift * 0.08).toFixed(2)})`}
-          bevelWidth={6 + lift * 8}
-          refractStrength={7 + lift * 14}
-          rimIntensity={0.82 + lift * 0.45}
-          edrSpecularGain={1.35 + lift * 1.2}
         />
       ) : undefined}
       {labels.forEach((label, index) => {
-        <layout key={`segment-${index}`} flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center">
-          <label
-            value={label}
-            font={index === highlighted ? systemBoldFont(fontSize) : systemFont(fontSize)}
-            textAlign="center"
-            color={index === highlighted ? theme.primaryText : theme.secondaryText}
-            height={fontSize + 5}
-          />
-        </layout>;
+        <GlassSegment
+          key={`segment-${index}`}
+          index={index}
+          label={label}
+          selected={index === selectedIndex}
+          highlighted={index === highlighted}
+          fontSize={height >= DEFAULT_HEIGHT ? 13 : 12}
+          theme={theme}
+          onSelect={this.onSelect}
+        />;
       })}
     </view>;
   }
 
   private segmentWidth(): number {
     const count = this.viewModel.labels.length;
-    return count > 0 ? Math.max(0, this.state.trackWidth - INSET * 2) / count : 0;
+    return count > 0 ? this.state.track.span / count : 0;
   }
 
   private lastIndex(): number {
     return Math.max(0, this.viewModel.labels.length - 1);
   }
 
-  private select(index: number): void {
-    this.animate(GlassMotion.select, () => {
-      this.setState({ dragPosition: undefined, lift: 0 });
-      if (index !== this.viewModel.selectedIndex) {
-        this.viewModel.onChange(index);
-      }
-    });
+  /** Where the pill sits when the finger holding it is at `x`, in segments. */
+  private pillPosition(x: number): number {
+    const lastIndex = this.lastIndex();
+    const position = (x - INSET) / this.segmentWidth() - 0.5 + this.grabOffset;
+    if (position < 0) {
+      return rubberBand(position, DRAG_OVERSHOOT);
+    }
+    return position > lastIndex ? lastIndex + rubberBand(position - lastIndex, DRAG_OVERSHOOT) : position;
   }
 
-  private onLayout = (frame: ElementFrame): void => {
-    if (frame.width !== this.state.trackWidth) {
-      this.setState({ trackWidth: frame.width });
+  /** Runs inside the tap animation of the segment, so the pill springs to it. */
+  private onSelect = (index: number): void => {
+    if (index !== this.viewModel.selectedIndex) {
+      this.viewModel.onChange(index);
     }
   };
 
-  private onTap = (event: TouchEvent): void => {
+  /** Grabs the pill when the finger lands on it; a touch elsewhere is left to the segments. */
+  protected onDragBegin(sample: DragSample): Partial<GlassSegmentedControlState> {
     const segmentWidth = this.segmentWidth();
-    if (segmentWidth <= 0) {
-      return;
+    const { selectedIndex } = this.viewModel;
+    if (segmentWidth <= 0 || Math.floor((sample.x - INSET) / segmentWidth) !== selectedIndex) {
+      return {};
     }
-    this.select(clamp(Math.floor((event.x - INSET) / segmentWidth), 0, this.lastIndex()));
-  };
+    // Keep the pill where it is under the finger instead of centering it on the touch.
+    this.grabOffset = selectedIndex - ((sample.x - INSET) / segmentWidth - 0.5);
+    return { dragPosition: selectedIndex };
+  }
 
-  private onDrag = (event: DragEvent): void => {
-    const segmentWidth = this.segmentWidth();
-    if (segmentWidth <= 0) {
-      return;
+  protected onDragMove(sample: DragSample): void {
+    if (this.state.dragPosition !== undefined) {
+      // The selection is committed on release.
+      this.setState({ dragPosition: this.pillPosition(sample.x) });
     }
-    const lastIndex = this.lastIndex();
-    const fingerPosition = (event.x - INSET) / segmentWidth - 0.5;
-    if (this.state.dragPosition === undefined) {
-      // Keep the pill where it is under the finger instead of centering it on the touch.
-      this.grabOffset = this.viewModel.selectedIndex - fingerPosition;
-    }
-    const position = clamp(fingerPosition + this.grabOffset, -DRAG_OVERSHOOT, lastIndex + DRAG_OVERSHOOT);
-    const nearest = clamp(Math.round(position), 0, lastIndex);
+  }
 
-    if (event.state === TouchEventState.Ended) {
-      this.select(nearest);
+  /** Drops the pill on the segment it is nearest to, or the next one along a flick. */
+  protected onDragEnd(release: DragRelease): Partial<GlassSegmentedControlState> {
+    const { dragPosition } = this.state;
+    if (dragPosition !== undefined) {
+      const flick = clamp((release.velocityX * FLICK_PROJECTION) / this.segmentWidth(), -0.5, 0.5);
+      this.onSelect(clamp(Math.round(dragPosition + flick), 0, this.lastIndex()));
+    }
+    return { dragPosition: undefined };
+  }
+}
+
+interface GlassSegmentViewModel {
+  index: number;
+  label: string;
+  /** Whether this is the owner's selected segment, which the pill rests on. */
+  selected: boolean;
+  /** Whether the pill is over this segment right now. */
+  highlighted: boolean;
+  fontSize: number;
+  theme: GlassTheme;
+  onSelect: (index: number) => void;
+}
+
+/**
+ * One segment. An unselected segment dims under the finger and selects itself when tapped; the
+ * selected one leaves its touches to the pill.
+ */
+class GlassSegment extends Component<GlassSegmentViewModel> {
+  onRender(): void {
+    const { label, selected } = this.viewModel;
+    if (selected) {
+      <view
+        flexGrow={1}
+        flexShrink={1}
+        flexBasis={0}
+        justifyContent="center"
+        accessibilityCategory="button"
+        accessibilityLabel={label}
+        accessibilityStateSelected={true}
+      >
+        {this.renderLabel()}
+      </view>;
       return;
     }
-    if (this.state.dragPosition === undefined) {
-      this.animate(GlassMotion.press, () => {
-        this.setState({ lift: 1 });
-      });
-    }
-    // Not animated: the pill tracks the finger one to one. The selection is committed on release.
-    this.setState({ dragPosition: position });
+    <GlassPressable
+      flexGrow={1}
+      flexShrink={1}
+      flexBasis={0}
+      justifyContent="center"
+      touchAreaExtensionTop={TOUCH_EXTENSION}
+      touchAreaExtensionBottom={TOUCH_EXTENSION}
+      accessibilityLabel={label}
+      accessibilityStateSelected={false}
+      onTap={this.onTap}
+    >
+      {this.renderLabel()}
+    </GlassPressable>;
+  }
+
+  private renderLabel(): void {
+    const { label, highlighted, fontSize, theme } = this.viewModel;
+    <label
+      value={label}
+      font={highlighted ? systemBoldFont(fontSize) : systemFont(fontSize)}
+      textAlign="center"
+      color={highlighted ? theme.primaryText : theme.secondaryText}
+      height={fontSize + 5}
+    />;
+  }
+
+  private onTap = (): void => {
+    this.viewModel.onSelect(this.viewModel.index);
   };
 }

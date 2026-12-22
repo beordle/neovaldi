@@ -1,13 +1,17 @@
 import { Component } from 'valdi_core/src/Component';
-import { GlassMotion } from './GlassMotion';
+import { PressableComponent } from './GlassPress';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
 const TRACK_WIDTH = 52;
 const TRACK_HEIGHT = 30;
 const KNOB_SIZE = 26;
+/** Width of the knob while a finger is on the switch: it stretches toward the other side. */
+const PRESSED_KNOB_WIDTH = 32;
 const KNOB_INSET = 2;
 const ON_COLOR = '#34C759';
+/** The touch area reaches this far above and below the track, making it 44pt high. */
+const TOUCH_EXTENSION = (44 - TRACK_HEIGHT) / 2;
 
 export interface GlassToggleViewModel {
   value: boolean;
@@ -16,35 +20,53 @@ export interface GlassToggleViewModel {
   accessibilityLabel?: string;
 }
 
-/** A capsule switch. The knob springs between its two positions. */
+/** A capsule switch. The knob stretches under the finger and springs between its two positions. */
 export class GlassToggle extends Component<GlassToggleViewModel> {
   onRender(): void {
     const { value, theme, accessibilityLabel } = this.viewModel;
+    <GlassToggleSwitch value={value} theme={theme} accessibilityLabel={accessibilityLabel} onTap={this.onTap} />;
+  }
+
+  /** Runs inside the tap animation of the switch, so the knob springs across. */
+  private onTap = (): void => {
+    this.viewModel.onChange(!this.viewModel.value);
+  };
+}
+
+interface GlassToggleSwitchViewModel {
+  value: boolean;
+  theme: GlassTheme;
+  accessibilityLabel?: string;
+  onTap: () => void;
+}
+
+class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
+  onRender(): void {
+    const { value, theme, accessibilityLabel } = this.viewModel;
+    const knobWidth = this.state.pressed ? PRESSED_KNOB_WIDTH : KNOB_SIZE;
     <view
       width={TRACK_WIDTH}
       height={TRACK_HEIGHT}
       borderRadius={TRACK_HEIGHT / 2}
       backgroundColor={value ? ON_COLOR : theme.controlFill}
+      touchAreaExtensionTop={TOUCH_EXTENSION}
+      touchAreaExtensionBottom={TOUCH_EXTENSION}
       accessibilityCategory="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityStateSelected={value}
-      onTap={this.onTap}
+      onTouchStart={this.onPressStart}
+      onTouchEnd={this.onPressEnd}
+      onTap={this.onPressTap}
     >
       <OpticalView
         position="absolute"
-        left={value ? TRACK_WIDTH - KNOB_SIZE - KNOB_INSET : KNOB_INSET}
+        left={value ? TRACK_WIDTH - knobWidth - KNOB_INSET : KNOB_INSET}
         top={KNOB_INSET}
-        width={KNOB_SIZE}
+        width={knobWidth}
         height={KNOB_SIZE}
         borderRadius={KNOB_SIZE / 2}
         backgroundColor="#FFFFFF"
       />
     </view>;
   }
-
-  private onTap = (): void => {
-    this.animate(GlassMotion.select, () => {
-      this.viewModel.onChange(!this.viewModel.value);
-    });
-  };
 }

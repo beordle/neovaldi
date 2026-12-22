@@ -733,7 +733,7 @@ static GlassInstance make_glass_instance(const GlassNode& n, float abs_x, float 
     g.outer_stroke_alpha = n.outer_stroke_alpha;
     g.vel_x = n.vel_x;
     g.vel_y = n.vel_y;
-    g.is_nested = (is_nested ? 1u : 0u) | (n.material_flags & 0xFFFEu) | ((clip_id & 0xFFFFu) << 16u);
+    g.is_nested = pack_glass_flags(n.material_flags, is_nested, clip_id);
     return g;
 }
 

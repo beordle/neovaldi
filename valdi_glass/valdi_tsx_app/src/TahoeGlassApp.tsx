@@ -2,29 +2,25 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { ElementRef } from 'valdi_core/src/ElementRef';
-import {
-  CAROUSEL_SLIDES,
-  NAV_ITEMS,
-  PICKER_MODES,
-  REACTION_EMOJIS,
-  TahoeGlassController,
-  TahoeGlassState,
-  TouchPointEvent,
-  computeThemeTokens,
-} from './theme/tokens';
-import {
-  renderBackgroundLayer,
-  renderFloatingDock,
-  renderGlassOverlays,
-  renderHeaderAndSegmented,
-} from './components/GlassKit';
+import { ExhibitMemory } from './exhibits/Exhibit';
+import { renderBackgroundLayer, renderHeaderAndSegmented } from './gallery/Chrome';
+import { GalleryDock } from './gallery/Dock';
+import { renderGlassOverlays } from './gallery/Overlays';
 import { renderControlCenterTab } from './pages/ControlCenterTab';
 import { renderControlsTab } from './pages/ControlsTab';
-import { renderModalsTab } from './pages/ModalsTab';
-import { renderListTab } from './pages/ListTab';
+import { DesktopGallery } from './pages/DesktopGallery';
 import { renderInteractiveTab } from './pages/InteractiveTab';
-import { renderDesktopGallery } from './pages/DesktopGallery';
+import { renderListTab } from './pages/ListTab';
+import { renderModalsTab } from './pages/ModalsTab';
+import {
+  LayoutInsets,
+  NAV_ITEMS,
+  TahoeGlassController,
+  TahoeGlassState,
+  ThemeTokens,
+  computeLayoutInsets,
+  computeThemeTokens,
+} from './theme/tokens';
 
 /**
  * @ViewModel
@@ -50,98 +46,54 @@ export interface TahoeGlassContext {}
 const UNDO_TOAST_DURATION_MS = 4000;
 
 /**
- * The gallery page. Drags follow the finger through plain `setState`; taps and releases are
- * animated through `animate()` transactions.
+ * The gallery root. It owns the theme, the active tab, which overlay is open and the undo toast;
+ * each exhibit owns its own state, so a drag re-renders that exhibit alone.
  *
  * @Component
  * @ExportModel
  */
-export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeGlassState, TahoeGlassContext> {
+export class TahoeGlassApp
+  extends StatefulComponent<TahoeGlassViewModel, TahoeGlassState, TahoeGlassContext>
+  implements TahoeGlassController
+{
   state: TahoeGlassState = {
     activeNav: 0,
     meshPreset: 'aurora',
-    wifiOn: true,
-    airdropOn: true,
     toggleOn: true,
-    sliderLevel: 3,
-    merged: true,
-    calcDisplay: '2,048',
-    mergeClicks: 0,
-    sliderPos: 0.72,
-    mergeGap: 6,
-    mergeBloom: 0,
-    starPulse: 0,
-    pressedKey: '',
-    mergeDragGap: -1,
-    mergeDragging: false,
-    sheetOpen: false,
-    sheetDragY: 0,
-    sheetDragging: false,
+    refraction: 0.72,
     glassMaterial: 0,
     activeTab: 0,
     tabMinimized: false,
-    toolbarExpanded: false,
-    prominentPress: false,
-    glassBtnPress: false,
-    actionToast: '点击或拖拽体验 iOS 26 原生控件',
-    isPlaying: true,
     searchExpanded: false,
-    searchFilter: '全部',
+    listBenchMode: true,
+    sheetOpen: false,
     menuOpen: false,
-    loupePos: 0.62,
-    stepperVal: 7,
     alertOpen: false,
     bannerOpen: false,
-    pickerIdx: 2,
     actionSheetOpen: false,
     previewMenuOpen: false,
     navDetailOpen: false,
-    swipeOffset: 0,
-    swipeDragging: false,
-    swipePinned: false,
-    disclosureOpen: false,
-    colorIdx: 0,
-    progressVal: 0.45,
-    chipMask: 11,
-    selectedDay: 22,
     datePickerOpen: false,
-    menuChoice: '空间音频',
     pullMenuOpen: false,
-    badgeCount: 3,
-    brightVal: 0.74,
-    brightOver: 0,
-    volVal: 0.56,
-    volOver: 0,
-    ptrPullY: 0,
-    ptrRefreshing: false,
-    ptrCount: 0,
-    reactionIdx: 1,
-    reactionHover: false,
-    carouselPage: 0,
-    carouselDragX: 0,
-    inputFocused: false,
-    inputSecure: false,
-    inputText: 'Valdi Glass 26',
-    rangeMin: 0.22,
-    rangeMax: 0.78,
     undoToastOpen: false,
     undoToastMsg: '',
-    listBenchMode: true,
-    tableSortCol: 1,
-    tableSortAsc: true,
-    tableSelectedId: 3,
-    outlineOpenMask: 3,
-    sidebarCat: 0,
+    actionToast: '点击或拖拽体验 iOS 26 原生控件',
+    pickerIdx: 2,
+    stepperVal: 7,
+    colorIdx: 0,
+    selectedDay: 22,
+    menuChoice: '空间音频',
+    badgeCount: 3,
+    opticsResetCount: 0,
   };
 
-  readonly benchScrollRef = new ElementRef();
-  private benchScrollY = 0;
-  private starPulseTimer?: number;
+  private readonly exhibitMemory = new ExhibitMemory();
   private undoToastTimer?: number;
-  private undoRestore: Partial<TahoeGlassState> = {};
-  private mergeDragBaseGap = 6;
-  private pickerDragBaseIdx = 2;
-  private swipeDragBaseX = 0;
+  private undoAction?: () => void;
+  // The token objects handed to exhibits and overlays. Each is replaced only when a value in it
+  // changes, so a component whose other inputs are unchanged is not rendered again.
+  private themeTokens?: ThemeTokens;
+  private layoutInsets?: LayoutInsets;
 
   animateSpring = (partial: Partial<TahoeGlassState>, motion: SpringAnimationOptions = GlassMotion.settle): void => {
     this.animate(motion, () => {
@@ -149,59 +101,82 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     });
   };
 
-  // --- 1. Wallpaper theme ---
+  // --- Theme and global optics ---
   onSelectNav = (index: number): void => {
     const preset = NAV_ITEMS[index]?.preset ?? 'aurora';
     this.setState({ activeNav: index, meshPreset: preset });
-  };
-
-  // --- 2. Control Center refraction slider ---
-  onSliderChange = (value: number): void => {
-    this.setState({ sliderPos: value });
-  };
-
-  onSliderChangeEnd = (value: number): void => {
-    this.setState({ sliderLevel: Math.round(value * 4) });
-  };
-
-  onStepSlider = (delta: number): void => {
-    const nextLevel = Math.max(0, Math.min(4, this.state.sliderLevel + delta));
-    const ratios = [0.06, 0.28, 0.52, 0.76, 1.0];
-    this.animateSpring({ sliderLevel: nextLevel, sliderPos: ratios[nextLevel] }, GlassMotion.select);
-  };
-
-  // --- 3. Toggles & Calculator ---
-  onToggleWifi = (): void => {
-    this.animateSpring({ wifiOn: !this.state.wifiOn });
-  };
-
-  onToggleAirdrop = (): void => {
-    this.animateSpring({ airdropOn: !this.state.airdropOn });
   };
 
   onChangeSwitch = (value: boolean): void => {
     this.setState({ toggleOn: value });
   };
 
+  onRefractionChange = (value: number): void => {
+    this.setState({ refraction: value });
+  };
+
+  onResetOptics = (): void => {
+    this.animateSpring({
+      actionSheetOpen: false,
+      stepperVal: 7,
+      glassMaterial: 0,
+      opticsResetCount: this.state.opticsResetCount + 1,
+    }, GlassMotion.dismiss);
+  };
+
+  // --- Values an exhibit shares with an overlay or the dock ---
+  onPickerChange = (index: number): void => {
+    this.setState({ pickerIdx: index });
+  };
+
+  onStepperChange = (value: number): void => {
+    this.setState({ stepperVal: value });
+  };
+
+  onSelectColor = (index: number): void => {
+    this.setState({ colorIdx: index });
+  };
+
+  showActionToast = (message: string): void => {
+    this.setState({ actionToast: message });
+  };
+
   // --- Undo toast ---
-  showUndoToast = (message: string, restore: Partial<TahoeGlassState>): void => {
-    this.undoRestore = restore;
+  showUndoToast = (message: string, undo?: () => void): void => {
+    this.undoAction = undo;
     this.animateSpring({ undoToastOpen: true, undoToastMsg: message }, GlassMotion.open);
     clearTimeout(this.undoToastTimer);
-    this.undoToastTimer = this.setTimeoutDisposable(() => {
+    this.undoToastTimer = setTimeout(() => {
       this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
     }, UNDO_TOAST_DURATION_MS);
   };
 
   onUndo = (): void => {
     clearTimeout(this.undoToastTimer);
-    this.animateSpring({ ...this.undoRestore, undoToastOpen: false }, GlassMotion.dismiss);
-    this.undoRestore = {};
+    this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
+    this.undoAction?.();
+    this.undoAction = undefined;
   };
 
   // --- Overlays (each one animates its own arrival and departure) ---
+  onToggleSheet = (): void => {
+    this.animateSpring({ sheetOpen: !this.state.sheetOpen });
+  };
+
+  onToggleSheetBouncy = (): void => {
+    this.animateSpring({ sheetOpen: !this.state.sheetOpen }, GlassMotion.bouncy);
+  };
+
+  onToggleMenu = (): void => {
+    this.animateSpring({ menuOpen: !this.state.menuOpen }, GlassMotion.select);
+  };
+
   onDismissMenu = (): void => {
     this.setState({ menuOpen: false });
+  };
+
+  onOpenAlert = (): void => {
+    this.animateSpring({ alertOpen: true }, GlassMotion.open);
   };
 
   onDismissAlert = (): void => {
@@ -213,29 +188,57 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.animateSpring({ bannerOpen: true }, GlassMotion.open);
   };
 
+  onToggleBanner = (): void => {
+    this.animateSpring({ bannerOpen: !this.state.bannerOpen });
+  };
+
+  onOpenActionSheet = (): void => {
+    this.animateSpring({ actionSheetOpen: true }, GlassMotion.open);
+  };
+
   onDismissActionSheet = (): void => {
     this.setState({ actionSheetOpen: false });
+  };
+
+  onOpenPreviewMenu = (): void => {
+    this.animateSpring({ previewMenuOpen: true }, GlassMotion.open);
   };
 
   onDismissPreviewMenu = (): void => {
     this.setState({ previewMenuOpen: false });
   };
 
+  onOpenNavDetail = (): void => {
+    this.animateSpring({ navDetailOpen: true }, GlassMotion.open);
+  };
+
+  onOpenDatePicker = (): void => {
+    this.animateSpring({ datePickerOpen: true }, GlassMotion.open);
+  };
+
   onDismissDatePicker = (): void => {
     this.setState({ datePickerOpen: false });
+  };
+
+  onOpenPullMenu = (): void => {
+    this.animateSpring({ pullMenuOpen: true }, GlassMotion.open);
   };
 
   onDismissPullMenu = (): void => {
     this.setState({ pullMenuOpen: false });
   };
 
-  // --- Floating dock (the controls animate the change themselves) ---
+  // --- Navigation and dock (the controls animate the change themselves) ---
   onSelectTab = (index: number): void => {
     this.setState({ activeTab: index, menuOpen: false });
   };
 
   onExpandTabBar = (): void => {
     this.setState({ tabMinimized: false });
+  };
+
+  onToggleDockMinimized = (): void => {
+    this.animateSpring({ tabMinimized: !this.state.tabMinimized, searchExpanded: false }, GlassMotion.dismiss);
   };
 
   onOpenSearch = (): void => {
@@ -246,323 +249,94 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.setState({ listBenchMode: index === 1 });
   };
 
-  onTapCalcKey = (key: string): void => {
-    const cur = this.state.calcDisplay.replace(/,/g, '');
-    let next = cur;
-    if (key === '+') {
-      next = String((parseInt(cur, 10) || 0) + 128);
-    } else if (key === '-') {
-      next = String(Math.max(0, (parseInt(cur, 10) || 0) - 128));
-    } else if (key === 'x') {
-      next = String((parseInt(cur, 10) || 1) * 2);
-    } else {
-      next = cur === '2048' || cur === '0' ? key : (cur + key).slice(0, 7);
-    }
-    const formatted = Number(next).toLocaleString('en-US');
-    this.setState({ calcDisplay: formatted, pressedKey: '' });
-  };
-
-  // --- 4. Apple GlassEffectContainer Liquid Bridge (1:1 rubber-band drag + spring snap) ---
-  onMergeTouchStart = (): void => {
-    this.mergeDragBaseGap = this.state.merged ? 6 : 44;
-    this.animateSpring({ mergeBloom: 1.0 }, GlassMotion.select);
-  };
-
-  onMergeDrag = (e: TouchPointEvent): void => {
-    if (e.state === 2) {
-      this.onMergeTouchEnd();
-      return;
-    }
-    const dx = e.deltaX ?? 0;
-    let raw = this.mergeDragBaseGap + dx;
-    if (raw > 52) {
-      const over = raw - 52;
-      raw = 52 + (1 - 1 / ((over * 0.55) / 40 + 1)) * 40;
-    } else if (raw < 4) {
-      const over = 4 - raw;
-      raw = 4 - (1 - 1 / ((over * 0.55) / 12 + 1)) * 12;
-    }
-    this.setState({ mergeDragging: true, mergeDragGap: Math.max(1, raw) });
-  };
-
-  onMergeTouchEnd = (): void => {
-    const gap = this.state.mergeDragGap;
-    const nextMerged = gap >= 0 ? gap < 24 : this.state.merged;
-    this.animateSpring({
-      mergeDragging: false,
-      mergeDragGap: -1,
-      mergeBloom: 0,
-      merged: nextMerged,
-      mergeGap: nextMerged ? 6 : 44,
-    }, GlassMotion.bouncy);
-  };
-
-  onToggleMerge = (): void => {
-    const nextMerged = !this.state.merged;
-    this.animateSpring({
-      merged: nextMerged,
-      mergeGap: nextMerged ? 6 : 44,
-      mergeClicks: this.state.mergeClicks + 1,
-      mergeBloom: 0,
-      mergeDragging: false,
-      mergeDragGap: -1,
-    }, GlassMotion.bouncy);
-  };
-
-  onTapStar = (): void => {
-    const nextOpen = !this.state.sheetOpen;
-    this.animateSpring({ starPulse: 1.0, sheetOpen: nextOpen, sheetDragY: 0 }, GlassMotion.bouncy);
-    // A second tap restarts the pulse instead of letting the first timer cut it short.
-    clearTimeout(this.starPulseTimer);
-    this.starPulseTimer = this.setTimeoutDisposable(() => {
-      this.animateSpring({ starPulse: 0.0 }, GlassMotion.bouncy);
-    }, 140);
-  };
-
-  // --- 5. Interactive PresentationDetent Sheet (1:1 drag + spring dismiss/snap) ---
-  onSheetTouchStart = (): void => {
-    this.setState({ sheetDragging: true });
-  };
-
-  onSheetDrag = (e: TouchPointEvent): void => {
-    if (e.state === 2) {
-      this.onSheetTouchEnd();
-      return;
-    }
-    const dy = e.deltaY ?? 0;
-    const offset = dy < 0 ? -(1 - 1 / (((-dy) * 0.55) / 60 + 1)) * 60 : Math.min(280, dy);
-    this.setState({ sheetDragging: true, sheetDragY: offset });
-  };
-
-  onSheetTouchEnd = (): void => {
-    if (!this.state.sheetDragging && this.state.sheetDragY === 0) return;
-    const dismiss = this.state.sheetDragY > 75;
-    this.animateSpring({
-      sheetDragging: false,
-      sheetDragY: 0,
-      sheetOpen: dismiss ? false : this.state.sheetOpen,
-    });
-  };
-
-  onToggleSheet = (): void => {
-    this.animateSpring({ sheetOpen: !this.state.sheetOpen, sheetDragY: 0, sheetDragging: false });
-  };
-
-  // --- 6. Loupe slider ---
-  onLoupeChange = (value: number): void => {
-    this.setState({ loupePos: value });
-  };
-
-  // --- 7. Wheel Picker, Swipe Row, Vertical Brightness/Volume Capsules, Pull-to-Refresh, Reaction, Carousel, Range ---
-  onPickerTouchStart = (): void => {
-    this.pickerDragBaseIdx = this.state.pickerIdx;
-  };
-
-  onPickerDrag = (e: TouchPointEvent): void => {
-    const dy = e.deltaY ?? 0;
-    const step = Math.round(-dy / 22);
-    const nextIdx = Math.max(0, Math.min(PICKER_MODES.length - 1, this.pickerDragBaseIdx + step));
-    if (nextIdx !== this.state.pickerIdx) {
-      this.animateSpring({ pickerIdx: nextIdx }, GlassMotion.select);
-    }
-  };
-
-  onSwipeTouchStart = (): void => {
-    this.swipeDragBaseX = this.state.swipeOffset;
-    this.setState({ swipeDragging: true });
-  };
-
-  onSwipeDrag = (e: TouchPointEvent): void => {
-    if (e.state === 2) {
-      this.onSwipeTouchEnd();
-      return;
-    }
-    const dx = e.deltaX ?? 0;
-    let next = this.swipeDragBaseX + dx;
-    if (next > 0) next = next * 0.28;
-    if (next < -136) next = -136 + (next + 136) * 0.28;
-    this.setState({ swipeDragging: true, swipeOffset: next });
-  };
-
-  onSwipeTouchEnd = (): void => {
-    if (!this.state.swipeDragging) return;
-    const snap = this.state.swipeOffset < -52 ? -128 : 0;
-    this.animateSpring({ swipeOffset: snap, swipeDragging: false });
-  };
-
-  private updateVertSlider = (which: 'bright' | 'vol', e: TouchPointEvent) => {
-    const y = e.y ?? 84;
-    const raw = 1.0 - (y / 166.0);
-    const clamped = Math.max(0.0, Math.min(1.0, raw));
-    let over = 0;
-    if (raw > 1.0) over = Math.min(1.0, (raw - 1.0) * 1.4);
-    else if (raw < 0.0) over = Math.max(-1.0, raw * 1.4);
-    if (which === 'bright') this.setState({ brightVal: clamped, brightOver: over });
-    else this.setState({ volVal: clamped, volOver: over });
-  };
-
-  onBrightTouchStart = (e: TouchPointEvent) => this.updateVertSlider('bright', e);
-  onBrightDrag = (e: TouchPointEvent) => {
-    if (e.state === 2) this.onBrightTouchEnd();
-    else this.updateVertSlider('bright', e);
-  };
-  onBrightTouchEnd = () => {
-    if (this.state.brightOver !== 0) this.animateSpring({ brightOver: 0 });
-  };
-
-  onVolTouchStart = (e: TouchPointEvent) => this.updateVertSlider('vol', e);
-  onVolDrag = (e: TouchPointEvent) => {
-    if (e.state === 2) this.onVolTouchEnd();
-    else this.updateVertSlider('vol', e);
-  };
-  onVolTouchEnd = () => {
-    if (this.state.volOver !== 0) this.animateSpring({ volOver: 0 });
-  };
-
-  triggerRefreshDemo = (): void => {
-    if (this.state.ptrRefreshing) return;
-    this.animateSpring({ ptrPullY: 54, ptrRefreshing: true });
-    this.setTimeoutDisposable(() => {
-      this.animateSpring({ ptrPullY: 0, ptrRefreshing: false, ptrCount: this.state.ptrCount + 1 });
-    }, 900);
-  };
-
-  onPtrTouchStart = (): void => {};
-
-  onPtrDrag = (e: TouchPointEvent): void => {
-    if (e.state === 2) {
-      this.onPtrTouchEnd();
-      return;
-    }
-    if (this.state.ptrRefreshing) {
-      // The droplet is held open by the running refresh.
-      return;
-    }
-    const dy = Math.max(0, e.deltaY ?? 0);
-    const damped = Math.min(62, dy * 0.65);
-    this.setState({ ptrPullY: damped });
-  };
-
-  onPtrTouchEnd = (): void => {
-    if (this.state.ptrRefreshing) {
-      return;
-    }
-    if (this.state.ptrPullY >= 38) {
-      this.triggerRefreshDemo();
-    } else if (this.state.ptrPullY !== 0) {
-      this.animateSpring({ ptrPullY: 0 });
-    }
-  };
-
-  onReactionTouch = (e: TouchPointEvent): void => {
-    const x = e.x ?? 160;
-    const idx = Math.max(0, Math.min(REACTION_EMOJIS.length - 1, Math.floor(x / 52)));
-    if (idx !== this.state.reactionIdx || !this.state.reactionHover) {
-      this.animateSpring({ reactionIdx: idx, reactionHover: true }, GlassMotion.select);
-    }
-  };
-
-  onReactionDrag = (e: TouchPointEvent): void => {
-    if (e.state === 2) {
-      this.onReactionTouchEnd();
-      return;
-    }
-    this.onReactionTouch(e);
-  };
-
-  onReactionTouchEnd = (): void => {
-    if (this.state.reactionHover) {
-      this.animateSpring({ reactionHover: false });
-    }
-  };
-
-  onCarouselDrag = (e: TouchPointEvent): void => {
-    const dx = e.deltaX ?? 0;
-    if (e.state === 2) {
-      let nextPage = this.state.carouselPage;
-      const vx = e.velocityX ?? 0;
-      if ((dx < -36 || vx < -220) && nextPage < CAROUSEL_SLIDES.length - 1) {
-        nextPage += 1;
-      } else if ((dx > 36 || vx > 220) && nextPage > 0) {
-        nextPage -= 1;
-      }
-      this.animateSpring({ carouselPage: nextPage, carouselDragX: 0 });
-      return;
-    }
-    // 1:1 damped finger follow on Carousel card!
-    this.setState({ carouselDragX: Math.max(-48, Math.min(48, dx * 0.35)) });
-  };
-
-  onRangeChange = (lower: number, upper: number): void => {
-    this.setState({ rangeMin: lower, rangeMax: upper });
-  };
-
-  onBenchScroll = (e: { x: number; y: number }): void => {
-    this.benchScrollY = e.y;
-  };
-
-  scrollBenchBy = (dy: number): void => {
-    const el = this.benchScrollRef.single();
-    if (!el) return;
-    let nextY = Math.max(0, this.benchScrollY + dy);
-    if (el.getAttribute('contentOffsetY') === nextY) {
-      nextY += 0.01;
-    }
-    el.setAttributes({
-      contentOffsetX: 0,
-      contentOffsetY: nextY,
-      contentOffsetAnimated: true,
-    });
-  };
-
-  scrollBenchToTop = (): void => {
-    const el = this.benchScrollRef.single();
-    if (!el) return;
-    const topY = el.getAttribute('contentOffsetY') === 0 ? 0.001 : 0;
-    el.setAttributes({
-      contentOffsetX: 0,
-      contentOffsetY: topY,
-      contentOffsetAnimated: true,
-    });
-  };
-
   onCreate(): void {
     console.log('[TahoeGlassApp.tsx] Single-Ownership Valdi TSX Component mounted!');
   }
 
-  onRender(): void {
-    const title = this.viewModel?.title ?? 'Real TSX -> Official Valdi -> Metal';
-    const compact = Boolean(this.viewModel?.compact);
+  onDestroy(): void {
+    clearTimeout(this.undoToastTimer);
+  }
+
+  private currentThemeTokens(): ThemeTokens {
     const s = this.state;
-    const t = computeThemeTokens(s, this.viewModel?.safeAreaTop, this.viewModel?.safeAreaBottom);
-    const ctrl: TahoeGlassController = this;
+    const next = computeThemeTokens(s.meshPreset, s.toggleOn, s.refraction, s.glassMaterial);
+    const last = this.themeTokens;
+    if (
+      !last ||
+      last.theme !== next.theme ||
+      last.blurOn !== next.blurOn ||
+      last.liveRefract !== next.liveRefract ||
+      last.activeMatFlags !== next.activeMatFlags ||
+      last.cardBlur !== next.cardBlur
+    ) {
+      this.themeTokens = next;
+      return next;
+    }
+    return last;
+  }
 
-    if (compact) {
-      <view width="100%" height="100%" flexDirection="column" padding={16} paddingTop={t.contentTop}>
-        {/* Layer 0 (Background): Immutable 4-Mip Wallpaper */}
-        {renderBackgroundLayer(s.meshPreset)}
+  private currentLayoutInsets(): LayoutInsets {
+    const next = computeLayoutInsets(this.viewModel?.safeAreaTop, this.viewModel?.safeAreaBottom);
+    const last = this.layoutInsets;
+    if (
+      !last ||
+      last.contentTop !== next.contentTop ||
+      last.bannerTop !== next.bannerTop ||
+      last.dockBottom !== next.dockBottom ||
+      last.bottomInset !== next.bottomInset
+    ) {
+      this.layoutInsets = next;
+      return next;
+    }
+    return last;
+  }
 
-        {/* Layer 1 (Content): Cached Main Page Chrome & Active Tab Content */}
-        <OpticalView
-          compositorLayer="content"
-          width="100%"
-          flexDirection="column"
-        >
-          {renderHeaderAndSegmented(ctrl, t)}
-          {s.activeTab === 0 ? renderControlCenterTab(ctrl, t) : undefined}
-          {s.activeTab === 1 ? renderControlsTab(ctrl, t) : undefined}
-          {s.activeTab === 2 ? renderModalsTab(ctrl, t) : undefined}
-          {s.activeTab === 3 ? renderListTab(ctrl, t) : undefined}
-          {s.activeTab === 4 ? renderInteractiveTab(ctrl, t) : undefined}
-        </OpticalView>
+  onRender(): void {
+    const s = this.state;
+    const t = this.currentThemeTokens();
 
-        {/* Layer 2 (Overlay): Isolated Floating Dock, Sheet, Modals, Banners & Toasts */}
-        {renderFloatingDock(ctrl, t)}
-        {renderGlassOverlays(ctrl, t)}
-      </view>;
+    if (!this.viewModel?.compact) {
+      <DesktopGallery
+        t={t}
+        title={this.viewModel?.title ?? 'Real TSX -> Official Valdi -> Metal'}
+        meshPreset={s.meshPreset}
+        activeNav={s.activeNav}
+        onSelectNav={this.onSelectNav}
+      />;
       return;
     }
 
-    renderDesktopGallery(ctrl, t, title);
+    const insets = this.currentLayoutInsets();
+    const memory = this.exhibitMemory;
+    <view width="100%" height="100%" flexDirection="column" padding={16} paddingTop={insets.contentTop}>
+      {/* Background layer: the wallpaper */}
+      {renderBackgroundLayer(s.meshPreset)}
+
+      {/* Content layer: the header and the active page */}
+      <OpticalView
+        compositorLayer="content"
+        width="100%"
+        flexDirection="column"
+      >
+        {renderHeaderAndSegmented(s, this, t)}
+        {s.activeTab === 0 ? renderControlCenterTab(s, this, t, memory) : undefined}
+        {s.activeTab === 1 ? renderControlsTab(s, this, t, memory) : undefined}
+        {s.activeTab === 2 ? renderModalsTab(s, this, t, memory) : undefined}
+        {s.activeTab === 3 ? renderListTab(s, this, t, memory) : undefined}
+        {s.activeTab === 4 ? renderInteractiveTab(this, t, memory) : undefined}
+      </OpticalView>
+
+      {/* Overlay layer: the dock, then the sheets, menus, banner and toast */}
+      <GalleryDock
+        app={this}
+        t={t}
+        bottom={insets.dockBottom}
+        activeTab={s.activeTab}
+        tabMinimized={s.tabMinimized}
+        searchExpanded={s.searchExpanded}
+        badged={s.badgeCount > 0}
+      />
+      {renderGlassOverlays(s, this, t, insets)}
+    </view>;
   }
 }

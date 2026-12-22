@@ -34,6 +34,7 @@
 #include "valdi_glass/text_atlas.hpp"
 
 #ifdef __EMSCRIPTEN__
+#include <cstddef>
 #include <emscripten/emscripten.h>
 #else
 #define EMSCRIPTEN_KEEPALIVE
@@ -184,7 +185,16 @@ struct alignas(8) WasmSceneHeader {
     uint32_t color_atlas_size;  // [37]
     uint32_t color_atlas_dirty; // [38]
     uint32_t frame_seq;         // [39]
+
+    // GlassScene::background_hash(), split in two words; both zero when not reusable.
+    uint32_t background_hash_lo; // [40]
+    uint32_t background_hash_hi; // [41]
 };
+// web/rhi_webgpu.mjs reads this header by word index.
+static_assert(sizeof(WasmSceneHeader) == 42 * 4, "update the header indices in web/rhi_webgpu.mjs");
+static_assert(offsetof(WasmSceneHeader, clips_ptr) == 10 * 4 && offsetof(WasmSceneHeader, atlas_ptr) == 30 * 4 &&
+                  offsetof(WasmSceneHeader, background_hash_lo) == 40 * 4,
+              "update the header indices in web/rhi_webgpu.mjs");
 
 struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
     TextAtlas atlas;
@@ -224,6 +234,8 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
     bool tree_dirty = true;
     bool frame_dirty = true;
     bool root_attached = false;
+    // Hash of the scene the page last presented, to tell a frame that changed nothing.
+    uint64_t presented_scene_hash = 0;
     uint32_t frame_seq = 0;
 
     void onNeedsProcessFrame(snap::drawing::LayerRoot&) override {
@@ -326,6 +338,9 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
         header.scale_factor = scene.scale_factor;
         header.pointer_x = scene.pointer_x;
         header.pointer_y = scene.pointer_y;
+        const uint64_t background_hash = scene.background_hash();
+        header.background_hash_lo = static_cast<uint32_t>(background_hash);
+        header.background_hash_hi = static_cast<uint32_t>(background_hash >> 32);
         header.clear_r = scene.clear_color.r;
         header.clear_g = scene.clear_color.g;
         header.clear_b = scene.clear_color.b;
@@ -648,6 +663,16 @@ int neovaldi_step_frame(float dt_sec) {
     for (auto& mg : s->scene.mesh_grads) {
         mg.time_sec = 0.0f;
     }
+
+    // Many steps change nothing on screen: a finger resting on the glass, a gesture still being
+    // recognised, a state change that renders the same tree. The page presents only a scene
+    // that differs from the one it last presented, or whose glyphs still need uploading.
+    const uint64_t scene_hash = s->scene.content_hash();
+    const bool atlas_changed = s->atlas.is_dirty() || s->atlas.is_color_dirty();
+    if (scene_hash == s->presented_scene_hash && !atlas_changed) {
+        return 0;
+    }
+    s->presented_scene_hash = scene_hash;
 
     auto t1 = std::chrono::steady_clock::now();
     float build_ms = static_cast<float>(std::chrono::duration<double, std::milli>(t1 - t0).count());

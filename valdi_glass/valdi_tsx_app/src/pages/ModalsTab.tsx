@@ -1,296 +1,32 @@
-import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
-import { GlassMotion } from 'glass_kit/src/GlassMotion';
-import { GlassPressable } from 'glass_kit/src/GlassPressable';
-import { GlassLoupeSlider } from 'glass_kit/src/GlassLoupeSlider';
-import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import {
-  PICKER_MODES,
-  TahoeGlassController,
-  ThemeTokens,
-} from '../theme/tokens';
+import { AlertBannerTriggersExhibit } from '../exhibits/AlertBannerTriggersExhibit';
+import { ExhibitMemory } from '../exhibits/Exhibit';
+import { LoupeSliderExhibit } from '../exhibits/LoupeSliderExhibit';
+import { ModalTriggersExhibit } from '../exhibits/ModalTriggersExhibit';
+import { StepperGaugeExhibit } from '../exhibits/StepperGaugeExhibit';
+import { WheelPickerExhibit } from '../exhibits/WheelPickerExhibit';
+import { TahoeGlassController, TahoeGlassState, ThemeTokens } from '../theme/tokens';
 
-export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void {
-  const s = app.state;
-  const {
-    theme, isLight, primaryText, subText, cardTint,
-    liveRefract, activeMatFlags, cardBlur,
-  } = t;
-          <view flexDirection="column" width="100%">
-            {/* F. Apple SwiftUI.Slider with iOS 26 Magnifying Clear-Glass Loupe Thumb */}
-            <LiquidGlass
-              width="100%"
-              height={146}
-              marginBottom={14}
-              borderRadius={26}
-              glassBlurRadius={cardBlur}
-              glassTint={cardTint}
-              bevelWidth={20}
-              refractStrength={liveRefract}
-              rimIntensity={0.95}
-              materialFlags={activeMatFlags}
-              flexDirection="column"
-              padding={16}
-            >
-              <view flexDirection="row" alignItems="center" justifyContent="space-between" height={22} marginBottom={4}>
-                <label value="SwiftUI.Slider · 放大镜水滴滑块" font={systemBoldFont(14)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={20} />
-                <label value={`${Math.round(s.loupePos * 100)}%`} font={systemBoldFont(14)} textAlign="right" color="#0A84FF" width={60} height={20} />
-              </view>
-              <label value="按住滑块左右拖动，拇指瞬间膨胀为透明折射水滴" font={systemFont(11)} color={subText} height={16} marginBottom={18} />
-              <GlassLoupeSlider
-                value={s.loupePos}
-                onChange={app.onLoupeChange}
-                theme={theme}
-                tickCount={5}
-                accessibilityLabel="放大镜水滴滑块"
-              />
-            </LiquidGlass>
-
-            {/* G. Apple SwiftUI.Stepper + SwiftUI.Gauge */}
-            <LiquidGlass
-              width="100%"
-              height={118}
-              marginBottom={12}
-              borderRadius={24}
-              glassBlurRadius={cardBlur}
-              glassTint={cardTint}
-              bevelWidth={20}
-              refractStrength={liveRefract}
-              rimIntensity={0.95}
-              materialFlags={activeMatFlags}
-              flexDirection="column"
-              padding={14}
-            >
-              <view flexDirection="row" alignItems="center" justifyContent="space-between" height={40} marginBottom={12}>
-                <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={38}>
-                  <label value="Stepper + Gauge" font={systemBoldFont(15)} color={primaryText} height={20} />
-                  <label value={`玻璃折射等级：${s.stepperVal} / 10`} font={systemFont(11)} color={subText} height={16} />
-                </view>
-                {/* Connected Glass Stepper Pill */}
-                <GlassPlatter
-                  light={isLight}
-                  width={108}
-                  height={38}
-                  borderRadius={19}
-                  flexDirection="row"
-                  alignItems="center"
-                >
-                  <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ stepperVal: Math.max(0, s.stepperVal - 1) })}>
-                    <label value="−" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
-                  </GlassPressable>
-                  <view width={1} height={20} backgroundColor="rgba(255,255,255,0.28)" />
-                  <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ stepperVal: Math.min(10, s.stepperVal + 1) })}>
-                    <label value="+" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
-                  </GlassPressable>
-                </GlassPlatter>
-              </view>
-              {/* Linear Multi-Stop Gauge */}
-              <view width="100%" height={12} borderRadius={6} backgroundColor={isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.16)'}>
-                <OpticalView
-                  width={`${Math.max(4, s.stepperVal * 10)}%`}
-                  height={12}
-                  borderRadius={6}
-                  backgroundColor="#30D158"
-                  backgroundColorEnd="#0A84FF"
-                  gradAngle={0}
-                />
-              </view>
-            </LiquidGlass>
-
-            {/* H. Apple SwiftUI.Picker Liquid Glass Wheel Picker (L14540) */}
-            <LiquidGlass
-              width="100%"
-              height={122}
-              marginBottom={12}
-              borderRadius={24}
-              glassBlurRadius={cardBlur}
-              glassTint={cardTint}
-              bevelWidth={20}
-              refractStrength={liveRefract}
-              rimIntensity={0.95}
-              materialFlags={activeMatFlags}
-              flexDirection="row"
-              alignItems="center"
-              padding={14}
-            >
-              <view flexDirection="column" width={128} height={90} justifyContent="center" marginRight={10}>
-                <label value="Wheel Picker" font={systemBoldFont(15)} color={primaryText} height={20} marginBottom={4} />
-                <label value="SwiftUI.Picker 滚轮" font={systemFont(11)} color={subText} height={16} marginBottom={6} />
-                <label value="上下拖拽或点击切换" font={systemFont(10)} color="#0A84FF" height={14} />
-              </view>
-              <view
-                flexGrow={1}
-                flexShrink={1}
-                flexBasis={0}
-                height={96}
-                justifyContent="center"
-                alignItems="center"
-                onTouchStart={app.onPickerTouchStart}
-                onDrag={app.onPickerDrag}
-              >
-                {/* Center Magnifying Glass Selection Band */}
-                <GlassPlatter
-                  light={isLight}
-                  position="absolute"
-                  left={0}
-                  top={31}
-                  width="100%"
-                  height={34}
-                  borderRadius={17}
-                />
-                {/* Prev Row */}
-                <GlassPressable
-                  width="100%"
-                  height={28}
-                  justifyContent="center"
-                  alignItems="center"
-                  onTap={() => { if (s.pickerIdx > 0) app.setState({ pickerIdx: s.pickerIdx - 1 }); }}
-                >
-                  <label
-                    value={s.pickerIdx > 0 ? PICKER_MODES[s.pickerIdx - 1] : ''}
-                    font={systemFont(11)}
-                    textAlign="center"
-                    color={isLight ? 'rgba(0,0,0,0.34)' : 'rgba(255,255,255,0.42)'}
-                    width="100%"
-                    height={16}
-                  />
-                </GlassPressable>
-                {/* Selected Center Row */}
-                <view width="100%" height={34} justifyContent="center" alignItems="center">
-                  <label
-                    value={PICKER_MODES[s.pickerIdx]}
-                    font={systemBoldFont(13)}
-                    textAlign="center"
-                    color={primaryText}
-                    width="100%"
-                    height={18}
-                  />
-                </view>
-                {/* Next Row */}
-                <GlassPressable
-                  width="100%"
-                  height={28}
-                  justifyContent="center"
-                  alignItems="center"
-                  onTap={() => { if (s.pickerIdx < PICKER_MODES.length - 1) app.setState({ pickerIdx: s.pickerIdx + 1 }); }}
-                >
-                  <label
-                    value={s.pickerIdx < PICKER_MODES.length - 1 ? PICKER_MODES[s.pickerIdx + 1] : ''}
-                    font={systemFont(11)}
-                    textAlign="center"
-                    color={isLight ? 'rgba(0,0,0,0.34)' : 'rgba(255,255,255,0.42)'}
-                    width="100%"
-                    height={16}
-                  />
-                </GlassPressable>
-              </view>
-            </LiquidGlass>
-
-            {/* I. Triggers for Glass Alert Modal & Top Dynamic Notification Banner */}
-            <view flexDirection="row" height={68} marginBottom={10}>
-              <LiquidGlass
-                flexGrow={1}
-                flexShrink={1}
-                flexBasis={0}
-                height={68}
-                marginRight={10}
-                borderRadius={20}
-                glassBlurRadius={cardBlur}
-                glassTint="rgba(10,132,255,0.44)"
-                bevelWidth={16}
-                refractStrength={16}
-                materialFlags={activeMatFlags}
-                flexDirection="column"
-                justifyContent="center"
-                padding={12}
-                onTap={() => app.animateSpring({ alertOpen: true }, GlassMotion.open)}
-              >
-                <label value="液态弹窗 Alert" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
-                <label value="SwiftUI .alert 模态" font={systemFont(10)} color="rgba(255,255,255,0.85)" height={14} />
-              </LiquidGlass>
-              <LiquidGlass
-                flexGrow={1}
-                flexShrink={1}
-                flexBasis={0}
-                height={68}
-                borderRadius={20}
-                glassBlurRadius={cardBlur}
-                glassTint={s.bannerOpen ? 'rgba(48,209,88,0.44)' : cardTint}
-                bevelWidth={16}
-                refractStrength={16}
-                materialFlags={activeMatFlags}
-                flexDirection="column"
-                justifyContent="center"
-                padding={12}
-                onTap={() => app.animateSpring({ bannerOpen: !s.bannerOpen })}
-              >
-                <label value="顶部灵动横幅" font={systemBoldFont(13)} color={primaryText} height={18} />
-                <label value={s.bannerOpen ? '点击收起通知' : 'Dynamic Banner'} font={systemFont(10)} color={subText} height={14} />
-              </LiquidGlass>
-            </view>
-
-            {/* J. Triggers for confirmationDialog, contextMenu(preview:), and NavigationStack */}
-            <view flexDirection="row" height={68}>
-              <LiquidGlass
-                flexGrow={1}
-                flexShrink={1}
-                flexBasis={0}
-                height={68}
-                marginRight={8}
-                borderRadius={20}
-                glassBlurRadius={cardBlur}
-                glassTint={cardTint}
-                bevelWidth={14}
-                refractStrength={14}
-                materialFlags={activeMatFlags}
-                flexDirection="column"
-                justifyContent="center"
-                padding={10}
-                onTap={() => app.animateSpring({ actionSheetOpen: true }, GlassMotion.open)}
-              >
-                <label value="操作表" font={systemBoldFont(13)} color={primaryText} height={18} />
-                <label value="ActionSheet" font={systemFont(10)} color={subText} height={14} />
-              </LiquidGlass>
-              <LiquidGlass
-                flexGrow={1}
-                flexShrink={1}
-                flexBasis={0}
-                height={68}
-                marginRight={8}
-                borderRadius={20}
-                glassBlurRadius={cardBlur}
-                glassTint="rgba(175,82,222,0.42)"
-                bevelWidth={14}
-                refractStrength={16}
-                materialFlags={activeMatFlags}
-                flexDirection="column"
-                justifyContent="center"
-                padding={10}
-                onTap={() => app.animateSpring({ previewMenuOpen: true }, GlassMotion.open)}
-              >
-                <label value="聚焦菜单" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
-                <label value="ContextMenu" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />
-              </LiquidGlass>
-              <LiquidGlass
-                flexGrow={1}
-                flexShrink={1}
-                flexBasis={0}
-                height={68}
-                borderRadius={20}
-                glassBlurRadius={cardBlur}
-                glassTint="rgba(255,149,0,0.42)"
-                bevelWidth={14}
-                refractStrength={16}
-                materialFlags={activeMatFlags}
-                flexDirection="column"
-                justifyContent="center"
-                padding={10}
-                onTap={() => app.animateSpring({ navDetailOpen: true }, GlassMotion.open)}
-              >
-                <label value="导航推入" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
-                <label value="NavStack ›" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />
-              </LiquidGlass>
-            </view>
-          </view>
-
+export function renderModalsTab(
+  s: TahoeGlassState,
+  app: TahoeGlassController,
+  t: ThemeTokens,
+  memory: ExhibitMemory,
+): void {
+  <view flexDirection="column" width="100%">
+    <LoupeSliderExhibit t={t} memory={memory} resetCount={s.opticsResetCount} />
+    <StepperGaugeExhibit t={t} value={s.stepperVal} onChange={app.onStepperChange} />
+    <WheelPickerExhibit t={t} index={s.pickerIdx} onChange={app.onPickerChange} />
+    <AlertBannerTriggersExhibit
+      t={t}
+      bannerOpen={s.bannerOpen}
+      onOpenAlert={app.onOpenAlert}
+      onToggleBanner={app.onToggleBanner}
+    />
+    <ModalTriggersExhibit
+      t={t}
+      onOpenActionSheet={app.onOpenActionSheet}
+      onOpenPreviewMenu={app.onOpenPreviewMenu}
+      onOpenNavDetail={app.onOpenNavDetail}
+    />
+  </view>;
 }

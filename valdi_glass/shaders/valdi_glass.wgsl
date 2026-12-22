@@ -611,7 +611,9 @@ fn shadow_fs(in: ShadowOut) -> @location(0) vec4<f32> {
     if (cr.params.x > 0.5) {
         let ch = cl.zw * 0.5;
         let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
-        clip_cov = 1.0 - smoothstep(-0.5, 0.5, cd);
+        // One physical pixel of edge, as on quads and glass.
+        let clip_aa = 0.5 / max(u_frame.scale_factor, 1.0);
+        clip_cov = 1.0 - smoothstep(-clip_aa, clip_aa, cd);
         if (clip_cov <= 0.001) { discard; }
     }
     let d_caster = sd_squircle_grad(in.caster_pt, in.caster_hs, in.params.x, in.params.z).x;
@@ -669,7 +671,9 @@ fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
     if (cr.params.x > 0.5) {
         let ch = cl.zw * 0.5;
         let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
-        clip_cov = 1.0 - smoothstep(-0.5, 0.5, cd);
+        // One physical pixel of edge, as on quads and glass.
+        let clip_aa = 0.5 / max(u_frame.scale_factor, 1.0);
+        clip_cov = 1.0 - smoothstep(-clip_aa, clip_aa, cd);
         if (clip_cov <= 0.001) { discard; }
     }
     // Works identically for native R8Unorm (r=cov, a=1) AND WebGPU Canvas2D RGBA8 white text (r=1, a=cov)!

@@ -1,13 +1,43 @@
-load("@rules_cc//cc:defs.bzl", "cc_library", "objc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "objc_library")
 
+# The scene: the flat list of instances and batches a frame is made of, and the glyph atlas its
+# sprites point into. It is what a UI layer tree is turned into and what a renderer consumes,
+# and depends on neither.
 cc_library(
-    name = "valdi_glass_core",
-    srcs = [
-        "src/scene.cpp",
-        "src/valdi_bridge.cpp",
-        "src/glass_renderer.cpp",
+    name = "valdi_glass_scene",
+    srcs = ["src/scene.cpp"],
+    hdrs = [
+        "include/valdi_glass/external_texture.hpp",
+        "include/valdi_glass/scene.hpp",
+        "include/valdi_glass/text_atlas.hpp",
     ],
-    hdrs = glob(["include/valdi_glass/*.hpp"]),
+    includes = ["include"],
+    copts = ["-std=c++20", "-O2"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "scene_test",
+    size = "small",
+    srcs = ["tests/scene_test.cpp"],
+    copts = ["-std=c++20"],
+    data = ["shaders/valdi_glass.wgsl"],
+    deps = [
+        ":valdi_glass_scene",
+        "@gtest//:gtest_main",
+    ],
+)
+
+# Draws a scene through the RHI (Metal, Vulkan). The Web build composites in JavaScript and
+# does not link it.
+cc_library(
+    name = "valdi_glass_renderer",
+    srcs = ["src/glass_renderer.cpp"],
+    hdrs = [
+        "include/valdi_glass/platform_host.hpp",
+        "include/valdi_glass/renderer.hpp",
+        "include/valdi_glass/rhi.hpp",
+    ],
     includes = ["include"],
     copts = ["-std=c++20", "-O2"],
     local_defines = select({
@@ -15,6 +45,19 @@ cc_library(
         "//conditions:default": ["VALDI_GLASS_NO_VULKAN"],
     }),
     visibility = ["//visibility:public"],
+    deps = [":valdi_glass_scene"],
+)
+
+# The element tree of the IViewManager bridge the macOS host still uses. Hosts on the layer
+# tree (Android, Web) do not link it.
+cc_library(
+    name = "valdi_glass_legacy_bridge",
+    srcs = ["src/valdi_bridge.cpp"],
+    hdrs = ["include/valdi_glass/valdi_bridge.hpp"],
+    includes = ["include"],
+    copts = ["-std=c++20", "-O2"],
+    visibility = ["//visibility:public"],
+    deps = [":valdi_glass_scene"],
 )
 
 cc_library(
@@ -22,7 +65,7 @@ cc_library(
     srcs = ["src/text_atlas_wasm.cpp"],
     copts = ["-std=c++20", "-O2"],
     visibility = ["//visibility:public"],
-    deps = [":valdi_glass_core"],
+    deps = [":valdi_glass_scene"],
 )
 
 cc_library(
@@ -39,7 +82,7 @@ cc_library(
         "-llog",
     ],
     visibility = ["//visibility:public"],
-    deps = [":valdi_glass_core"],
+    deps = [":valdi_glass_renderer"],
 )
 
 objc_library(
@@ -59,5 +102,5 @@ objc_library(
         "UniformTypeIdentifiers",
     ],
     visibility = ["//visibility:public"],
-    deps = [":valdi_glass_core"],
+    deps = [":valdi_glass_renderer"],
 )

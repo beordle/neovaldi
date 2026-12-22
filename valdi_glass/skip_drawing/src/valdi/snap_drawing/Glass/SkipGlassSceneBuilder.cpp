@@ -122,7 +122,7 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(Layer& layer,
     g.outer_stroke_alpha = opt.outer_stroke_alpha * effOpacity;
     g.vel_x = opt.vel_x;
     g.vel_y = opt.vel_y;
-    g.is_nested = (isNested ? 1u : 0u) | (opt.material_flags & 0xFFFEu) | ((clipId & 0xFFFFu) << 16u);
+    g.is_nested = valdi_glass::pack_glass_flags(opt.material_flags, isNested, clipId);
     return g;
 }
 
@@ -304,7 +304,8 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     auto* shapeLayer = dynamic_cast<ShapeLayer*>(&layer);
     auto* spinnerLayer = dynamic_cast<SpinnerLayer*>(&layer);
 
-    // 0. Fast viewport frustum culling against active ScrollLayer / clipToBounds ClipRect!
+    // 0. Cull what lies outside the active clip. Clip 0 is the viewport, so this also drops
+    // layers parked off screen, such as a closed sheet or banner.
     const bool hasVisualBg = (layer.getBackgroundColor().getAlpha() > 0) ||
                              layer.getBorderWidth() > 0.0f ||
                              opt.kind != SkipOpticalKind::Standard ||
@@ -312,7 +313,7 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
                              shapeLayer != nullptr || spinnerLayer != nullptr;
     const bool canCullSubtree = (layer.getChildrenSize() == 0) || layer.clipsToBounds() ||
                                 scrollLayer != nullptr || hasVisualBg;
-    if (canCullSubtree && clipId > 0 && clipId < outScene.clips.size() && w > 0.01f && h > 0.01f) {
+    if (canCullSubtree && clipId < outScene.clips.size() && w > 0.01f && h > 0.01f) {
         const auto& cr = outScene.clips[clipId];
         if (absX + w < cr.x - 48.0f || absX > cr.x + cr.w + 48.0f ||
             absY + h < cr.y - 48.0f || absY > cr.y + cr.h + 48.0f) {

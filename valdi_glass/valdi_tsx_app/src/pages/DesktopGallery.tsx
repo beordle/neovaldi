@@ -1,20 +1,74 @@
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { JfaGlass, LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
+import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
+import { StatefulComponent } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import {
-  CALC_ROWS,
-  NAV_ITEMS,
-  TahoeGlassController,
-  ThemeTokens,
-} from '../theme/tokens';
+import { CALC_INITIAL_DISPLAY, CALC_ROWS, nextCalcDisplay } from '../exhibits/CalculatorExhibit';
+import { MERGED_GAP, mergeLabelFor, SPLIT_GAP } from '../exhibits/MergePillsExhibit';
+import { NAV_ITEMS, TahoeGlassState, ThemeTokens } from '../theme/tokens';
 
-export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, title: string): void {
-  const s = app.state;
-  const {
-    isLight,
-    primaryText, subText, cardTint, mergeLabel,
-  } = t;
+export interface DesktopGalleryViewModel {
+  t: ThemeTokens;
+  title: string;
+  meshPreset: TahoeGlassState['meshPreset'];
+  activeNav: number;
+  onSelectNav: (index: number) => void;
+}
+
+interface DesktopGalleryState {
+  wifiOn: boolean;
+  airdropOn: boolean;
+  calcDisplay: string;
+  merged: boolean;
+  mergeClicks: number;
+}
+
+/** The wide layout: a sidebar of wallpaper themes beside a control card, a calculator and the merge pills. */
+export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, DesktopGalleryState> {
+  state: DesktopGalleryState = {
+    wifiOn: true,
+    airdropOn: true,
+    calcDisplay: CALC_INITIAL_DISPLAY,
+    merged: true,
+    mergeClicks: 0,
+  };
+
+  private readonly navHandlers = NAV_ITEMS.map((_, index) => () => this.viewModel.onSelectNav(index));
+  private readonly calcKeyHandlers: { [key: string]: () => void } = {};
+
+  onCreate(): void {
+    CALC_ROWS.forEach(row => {
+      row.forEach(key => {
+        this.calcKeyHandlers[key] = () => this.setState({ calcDisplay: nextCalcDisplay(this.state.calcDisplay, key) });
+      });
+    });
+  }
+
+  private animateSpring(partial: Partial<DesktopGalleryState>, motion: SpringAnimationOptions = GlassMotion.settle): void {
+    this.animate(motion, () => {
+      this.setState(partial);
+    });
+  }
+
+  private onToggleWifi = (): void => {
+    this.animateSpring({ wifiOn: !this.state.wifiOn });
+  };
+
+  private onToggleAirdrop = (): void => {
+    this.animateSpring({ airdropOn: !this.state.airdropOn });
+  };
+
+  private onToggleMerge = (): void => {
+    this.animateSpring({ merged: !this.state.merged, mergeClicks: this.state.mergeClicks + 1 }, GlassMotion.bouncy);
+  };
+
+  onRender(): void {
+    const s = this.state;
+    const { t, title, meshPreset, activeNav } = this.viewModel;
+    const { isLight, primaryText, subText, cardTint } = t;
+    const mergeLabel = mergeLabelFor(s.merged, s.mergeClicks);
     <view width="100%" height="100%" flexDirection="row" padding={16}>
       <MeshGradient
         position="absolute"
@@ -22,7 +76,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
         top={0}
         width="100%"
         height="100%"
-        meshPreset={s.meshPreset}
+        meshPreset={meshPreset}
       />
 
       <OpticalView
@@ -56,7 +110,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
         <label value="Hermes · C++ Yoga · Metal" font={systemFont(12)} color={subText} height={20} marginBottom={18} />
 
         {NAV_ITEMS.forEach((item, idx) => {
-          const active = idx === s.activeNav;
+          const active = idx === activeNav;
           <GlassPressable
             height={40}
             borderRadius={14}
@@ -64,7 +118,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             justifyContent="center"
             paddingLeft={14}
             marginBottom={8}
-            onTap={() => app.onSelectNav(idx)}
+            onTap={this.navHandlers[idx]}
           >
             <label
               value={item.label}
@@ -72,7 +126,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
               color={primaryText}
               height={20}
             />
-      </GlassPressable>;
+          </GlassPressable>;
         })}
       </LiquidGlass>
 
@@ -116,7 +170,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                 borderRadius={20}
                 flexDirection="column"
                 padding={12}
-                onTap={app.onToggleWifi}
+                onTap={this.onToggleWifi}
               >
                 <view
                   width={28}
@@ -138,7 +192,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                 borderRadius={20}
                 flexDirection="column"
                 padding={12}
-                onTap={app.onToggleAirdrop}
+                onTap={this.onToggleAirdrop}
               >
                 <view
                   width={28}
@@ -204,7 +258,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                     backgroundColor={ci === 3 ? '#FF9F0A' : 'rgba(40,42,56,0.68)'}
                     justifyContent="center"
                     alignItems="center"
-                    onTap={() => app.onTapCalcKey(key)}
+                    onTap={this.calcKeyHandlers[key]}
                   >
                     <label
                       value={key}
@@ -214,9 +268,9 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                       width={40}
                       height={24}
                     />
-      </GlassPressable>;
+                  </GlassPressable>;
                 })}
-      </view>;
+              </view>;
             })}
           </LiquidGlass>
         </view>
@@ -233,8 +287,8 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             mergeGroup={1}
             justifyContent="center"
             alignItems="center"
-            marginRight={s.mergeGap}
-            onTap={app.onToggleMerge}
+            marginRight={s.merged ? MERGED_GAP : SPLIT_GAP}
+            onTap={this.onToggleMerge}
           >
             <label value={mergeLabel} font={systemBoldFont(15)} textAlign="center" color={primaryText} width={200} height={22} />
           </LiquidGlass>
@@ -251,7 +305,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             justifyContent="center"
             alignItems="center"
             marginRight={28}
-            onTap={app.onToggleMerge}
+            onTap={this.onToggleMerge}
           >
             <label value="+" font={systemBoldFont(24)} textAlign="center" color={primaryText} width={30} height={28} />
           </LiquidGlass>
@@ -268,5 +322,5 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
         </view>
       </view>
     </view>;
-
+  }
 }

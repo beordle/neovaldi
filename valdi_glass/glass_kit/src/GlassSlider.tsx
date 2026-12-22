@@ -1,8 +1,5 @@
-import { StatefulComponent } from 'valdi_core/src/Component';
-import { ElementFrame } from 'valdi_tsx/src/Geometry';
-import { DragEvent, TouchEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
-import { clamp } from './GlassGeometry';
-import { GlassMotion } from './GlassMotion';
+import { DraggableComponent, DragSample, DragState } from './GlassDrag';
+import { clamp, rubberBand, Track } from './GlassGeometry';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
@@ -11,44 +8,51 @@ const TRACK_HEIGHT = 28;
 const MIN_FILL_WIDTH = 14;
 /** How far the fill may stretch past the far end while over-dragged, in points. */
 const MAX_OVERSHOOT = 10;
-/** Fraction of the finger's travel past the far end that the fill follows. */
-const OVERSHOOT_RESISTANCE = 0.25;
+/** How much taller the capsule gets while a finger is on it. */
+const HELD_SCALE = 1.1;
 
 export interface GlassSliderViewModel {
   /** Current value, from 0 to 1. */
   value: number;
   /** Called continuously while the value changes. */
   onChange: (value: number) => void;
-  /** Called once when a drag or tap settles. */
+  /** Called once with the final value when the finger lifts. */
+  onCommit?: (value: number) => void;
+  /** @deprecated Use `onCommit`, which is called at the same moment. */
   onChangeEnd?: (value: number) => void;
   theme: GlassTheme;
+  /** Restricts the value to multiples of this fraction of the track. Defaults to continuous. */
+  step?: number;
   accessibilityLabel?: string;
 }
 
-interface GlassSliderState {
-  /** Measured track width; 0 until the first layout pass. */
-  trackWidth: number;
+interface GlassSliderState extends DragState {
+  /** The value under the finger, kept only while the owner's `value` does not follow it. */
+  heldValue?: number;
   /** Rubber-band stretch past the far end while over-dragged, in points. */
   overshoot: number;
 }
 
 /**
- * A capsule slider whose fill follows the finger one to one and rubber-bands past the far end.
+ * A capsule slider whose fill goes to the finger when it lands, follows it one to one and
+ * rubber-bands past the far end.
  *
  * Fills the width of its parent.
  */
-export class GlassSlider extends StatefulComponent<GlassSliderViewModel, GlassSliderState> {
-  state: GlassSliderState = { trackWidth: 0, overshoot: 0 };
+export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassSliderState> {
+  state: GlassSliderState = { dragging: false, track: new Track(), overshoot: 0 };
 
   onRender(): void {
-    const { value, theme, accessibilityLabel } = this.viewModel;
-    const { trackWidth, overshoot } = this.state;
-    const fillWidth = clamp(trackWidth * value + overshoot, MIN_FILL_WIDTH, trackWidth + MAX_OVERSHOOT);
+    const { theme, accessibilityLabel } = this.viewModel;
+    const { track, overshoot, dragging } = this.state;
+    const value = this.liveValue();
+    const fillWidth = clamp(track.positionOf(value) + overshoot, MIN_FILL_WIDTH, track.length + MAX_OVERSHOOT);
 
     <view
       height={TRACK_HEIGHT}
       borderRadius={TRACK_HEIGHT / 2}
       backgroundColor={theme.trackFill}
+      scaleY={dragging ? HELD_SCALE : 1}
       touchAreaExtensionTop={10}
       touchAreaExtensionBottom={10}
       touchAreaExtensionLeft={6}
@@ -56,51 +60,51 @@ export class GlassSlider extends StatefulComponent<GlassSliderViewModel, GlassSl
       accessibilityCategory="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={`${Math.round(value * 100)}%`}
-      onLayout={this.onLayout}
-      onTap={this.onTap}
-      onDrag={this.onDrag}
+      onLayout={this.onTrackLayout}
+      onTouch={this.onDragTouch}
     >
-      {trackWidth > 0 ? (
+      {track.measured ? (
         <OpticalView width={fillWidth} height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor="#FFFFFF" />
       ) : undefined}
     </view>;
   }
 
-  private onLayout = (frame: ElementFrame): void => {
-    if (frame.width !== this.state.trackWidth) {
-      this.setState({ trackWidth: frame.width });
-    }
-  };
+  /** The value on display: the finger's while the owner lags behind it, the owner's otherwise. */
+  private liveValue(): number {
+    return this.state.heldValue ?? this.viewModel.value;
+  }
 
-  private onTap = (event: TouchEvent): void => {
-    const { trackWidth } = this.state;
-    if (trackWidth <= 0) {
-      return;
+  /**
+   * Reports the value under `x` to the owner and returns the state showing it. An owner that
+   * feeds the value straight back has already re-rendered the slider, which then holds nothing.
+   */
+  private follow(x: number): Partial<GlassSliderState> {
+    const { track } = this.state;
+    if (!track.measured) {
+      return {};
     }
-    const value = clamp(event.x / trackWidth, 0, 1);
-    this.animate(GlassMotion.select, () => {
-      this.setState({ overshoot: 0 });
+    const value = track.valueAt(x, this.viewModel.step);
+    if (value !== this.liveValue()) {
       this.viewModel.onChange(value);
-    });
+    }
+    return {
+      heldValue: this.viewModel.value === value ? undefined : value,
+      overshoot: rubberBand(Math.max(0, x - track.length), MAX_OVERSHOOT),
+    };
+  }
+
+  protected onDragBegin(sample: DragSample): Partial<GlassSliderState> {
+    return this.follow(sample.x);
+  }
+
+  protected onDragMove(sample: DragSample): void {
+    this.setState(this.follow(sample.x));
+  }
+
+  protected onDragEnd(): Partial<GlassSliderState> {
+    const value = this.liveValue();
+    this.viewModel.onCommit?.(value);
     this.viewModel.onChangeEnd?.(value);
-  };
-
-  private onDrag = (event: DragEvent): void => {
-    const { trackWidth } = this.state;
-    if (trackWidth <= 0) {
-      return;
-    }
-    const value = clamp(event.x / trackWidth, 0, 1);
-
-    if (event.state === TouchEventState.Ended) {
-      this.animate(GlassMotion.settle, () => {
-        this.setState({ overshoot: 0 });
-      });
-      this.viewModel.onChangeEnd?.(value);
-      return;
-    }
-    // Not animated: the fill tracks the finger one to one.
-    this.setState({ overshoot: clamp((event.x - trackWidth) * OVERSHOOT_RESISTANCE, 0, MAX_OVERSHOOT) });
-    this.viewModel.onChange(value);
-  };
+    return { heldValue: undefined, overshoot: 0 };
+  }
 }
