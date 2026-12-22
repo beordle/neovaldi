@@ -27,7 +27,7 @@
 
 ## 第二层：上层材质基因轴（物理介质隐喻）
 
-在不违背上述 6 条不变量的前提下，所有品牌主题通过 **4 套自洽的物理介质基因**（定义在 `web/design_system_dist/tokens.js` 的 `materialProfiles`）驱动：
+在不违背上述 6 条不变量的前提下，所有品牌主题通过 **4 套自洽的物理介质基因**（当前预设见 `valdi_tsx_app/src/theme/tokens.ts` 的 `GLASS_MATERIALS`）驱动：
 
 | 介质主题 (`material`) | 物理隐喻 | 高度剖面 $h(t)$ (`profileMode`) | 模糊与微质感 (`frostGrain`) | 色散 (`zeroDispersion`) | 动效与融合 (`allowMerge` / `allowSquish`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |

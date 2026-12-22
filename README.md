@@ -13,7 +13,7 @@ NeoValdi 是建立在 [Valdi](./README_VALDI_UPSTREAM.md) 声明式 TypeScript/T
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
 │  Declarative TSX Application & NeoValdi Component Suite                   │
-│  valdi_glass/valdi_tsx_app/ · valdi_glass/design_system/ (28+ 交互组件)    │
+│  valdi_glass/valdi_tsx_app/ (28+ 交互组件)                                 │
 ├───────────────────────────────────────────────────────────────────────────┤
 │  Valdi Core Runtime (Full Self-Contained Tree)                            │
 │  TSX Compiler · QuickJS / Hermes VM · C++ Yoga Flexbox · ViewNodeTree     │
@@ -64,7 +64,7 @@ NeoValdi 是建立在 [Valdi](./README_VALDI_UPSTREAM.md) 声明式 TypeScript/T
 | [`valdi_glass/skip_drawing/`](./valdi_glass/skip_drawing) | **Zero-Skia `skip_drawing` UI 引擎**：手势竞技场、临界阻尼弹簧 `ScrollLayer`、FreeType+HarfBuzz 文本排版、`SkipGlassSceneBuilder` |
 | [`valdi_glass/valdi_backend/`](./valdi_glass/valdi_backend) | **Valdi 运行时桥接层**：`IViewManager` 对接、Android Vulkan JNI 宿主、macOS Metal 宿主 |
 | [`valdi_glass/valdi_tsx_app/`](./valdi_glass/valdi_tsx_app) | **Apple Tahoe / iOS 26 全套 TSX 组件与画廊应用**：5 大分页、28+ 实证交互组件、120 行访达与活动监视器大表压测 (`MacListBench.tsx`) |
-| [`valdi_glass/design_system/`](./valdi_glass/design_system) · [`valdi_glass/web/`](./valdi_glass/web) | **设计系统 Token / 组件库与 WebGPU 浏览器运行端** |
+| [`valdi_glass/web/`](./valdi_glass/web) | **WebGPU 浏览器运行端**：`index.html` 加载同构 `neovaldi.wasm`，`rhi_webgpu.mjs` 负责合成 |
 | [`valdi_glass/android/`](./valdi_glass/android) | **Android Vulkan 1.1 打包与真机部署流水线** (`build_official_valdi_apk.sh`) |
 | [`valdi_glass/tools/`](./valdi_glass/tools) | **WGSL 跨平台着色器编译管线** (`compile_shaders.mjs`：WGSL → SPIR-V + Metal MSL) |
 | [`valdi/`](./valdi) · [`valdi_core/`](./valdi_core) · [`compiler/`](./compiler) · [`bzl/`](./bzl) | **内置完整 Valdi 核心底座**（上游原始说明见 [`README_VALDI_UPSTREAM.md`](./README_VALDI_UPSTREAM.md)） |
@@ -89,11 +89,14 @@ ANDROID_SERIAL=<device_serial> bash valdi_glass/android/build_official_valdi_apk
 ### 3. macOS 原生桌面端（Apple Metal）
 ```bash
 node valdi_glass/tools/compile_shaders.mjs
-bazel run //valdi_glass/valdi_backend:official_valdi_metal_demo
+bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
 ```
 
 ### 4. Web 端（WebGPU）
-在 `valdi_glass/web/` 下启动任意本地静态 HTTP 服务（如 `npx serve valdi_glass/web`），使用支持 WebGPU 的浏览器打开 `gallery.html` 或 `valdi_app.html`。
+```bash
+bash valdi_glass/tools/build_wasm_webgpu.sh   # 构建 neovaldi.wasm 并放入 valdi_glass/web/wasm/
+```
+然后在 `valdi_glass/web/` 下启动任意本地静态 HTTP 服务（如 `npx serve valdi_glass/web`），使用支持 WebGPU 的浏览器打开 `index.html`。
 
 ---
 

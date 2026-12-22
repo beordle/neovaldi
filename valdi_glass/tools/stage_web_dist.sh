@@ -16,8 +16,6 @@ find "${OUT_DIR}" -name '.DS_Store' -delete
 # Sanity-check critical assets before deployment
 for required in \
   "index.html" \
-  "neovaldi.html" \
-  "gallery.html" \
   "rhi_webgpu.mjs" \
   "valdi_glass.wgsl" \
   "wasm/neovaldi_wasm_bin.js" \

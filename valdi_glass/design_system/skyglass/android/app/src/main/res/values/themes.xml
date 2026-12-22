@@ -1,6 +1,0 @@
-<resources>
-    <style name="SkyglassTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowBackground">#161B3E</item>
-    </style>
-</resources>

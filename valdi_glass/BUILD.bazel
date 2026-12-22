@@ -4,9 +4,7 @@ cc_library(
     name = "valdi_glass_core",
     srcs = [
         "src/scene.cpp",
-        "src/retained_scene.cpp",
         "src/valdi_bridge.cpp",
-        "src/virtual_list.cpp",
         "src/glass_renderer.cpp",
     ],
     hdrs = glob(["include/valdi_glass/*.hpp"]),
