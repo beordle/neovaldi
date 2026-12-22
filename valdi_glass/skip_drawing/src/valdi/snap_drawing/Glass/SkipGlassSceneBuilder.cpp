@@ -50,6 +50,12 @@ void resolveBorderRadii(const BorderRadius& br, const Rect& bounds, float outR[4
     outR[3] = eval(br.bottomLeft(), br.bottomLeftIsPercent());
 }
 
+// Time constants of the squish velocity filter (they reproduce the earlier per-frame factors at
+// 60 Hz), and the speed, in points per second, beyond which the squish does not grow.
+constexpr float kVelocityFollowSeconds = 0.021f;
+constexpr float kVelocityDecaySeconds = 0.051f;
+constexpr float kMaxSquishVelocity = 450.0f;
+
 valdi_glass::GlassInstance makeGlassInstanceFromLayer(Layer& layer,
                                                       float absX,
                                                       float absY,
@@ -61,16 +67,19 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(Layer& layer,
                                                       float dtSec,
                                                       float effOpacity) {
     auto& opt = layer.optical();
-    // Real-time velocity tracking (Red Line #4: feeds live spring/drag motion into WGSL liquid squish!)
+    // Velocity of the surface, which drives the shader's squish. Smoothed and decayed with time
+    // constants, so the motion looks the same at any frame rate.
     if (opt.has_prev_pos && dtSec > 0.0005f && dtSec < 0.1f) {
         float instVx = (absX - opt.prev_abs_x) / dtSec;
         float instVy = (absY - opt.prev_abs_y) / dtSec;
         if (std::fabs(instVx) > 1.5f || std::fabs(instVy) > 1.5f) {
-            opt.vel_x = std::clamp(opt.vel_x * 0.45f + instVx * 0.55f, -450.0f, 450.0f);
-            opt.vel_y = std::clamp(opt.vel_y * 0.45f + instVy * 0.55f, -450.0f, 450.0f);
+            const float follow = 1.0f - std::exp(-dtSec / kVelocityFollowSeconds);
+            opt.vel_x = std::clamp(opt.vel_x + (instVx - opt.vel_x) * follow, -kMaxSquishVelocity, kMaxSquishVelocity);
+            opt.vel_y = std::clamp(opt.vel_y + (instVy - opt.vel_y) * follow, -kMaxSquishVelocity, kMaxSquishVelocity);
         } else {
-            opt.vel_x *= 0.72f;
-            opt.vel_y *= 0.72f;
+            const float keep = std::exp(-dtSec / kVelocityDecaySeconds);
+            opt.vel_x *= keep;
+            opt.vel_y *= keep;
             if (std::fabs(opt.vel_x) < 1.0f) opt.vel_x = 0.0f;
             if (std::fabs(opt.vel_y) < 1.0f) opt.vel_y = 0.0f;
         }
@@ -365,9 +374,9 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
         jg.x = absX; jg.y = absY; jg.w = w; jg.h = h;
         jg.u0 = opt.image_u0; jg.v0 = opt.image_v0; jg.u1 = opt.image_u1; jg.v1 = opt.image_v1;
         jg.bevel_width = opt.bevel_width;
-        jg.refract_strength = opt.refract_strength;
+        jg.refract_strength = opt.refract_strength * effOpacity;
         jg.blur_lod = opt.blur_lod;
-        jg.rim_intensity = opt.rim_intensity;
+        jg.rim_intensity = opt.rim_intensity * effOpacity;
         jg.tint_r = opt.glass_tint.r;
         jg.tint_g = opt.glass_tint.g;
         jg.tint_b = opt.glass_tint.b;

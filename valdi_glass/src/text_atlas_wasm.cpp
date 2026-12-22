@@ -12,20 +12,20 @@ TextAtlas::TextAtlas()
 TextAtlas::~TextAtlas() = default;
 
 void TextAtlas::begin_frame() {
-    if (cursor_y_ > kAtlasSize * 78 / 100) {
+    // Glyphs and colour sprites share one entry cache, so the two atlases are reset together:
+    // resetting one alone would leave entries pointing into space the other has reused.
+    if (cursor_y_ > kAtlasSize * 78 / 100 || color_cy_ > kColorAtlasSize * 78 / 100) {
         std::fill(pixels_.begin(), pixels_.end(), 0);
+        std::fill(color_pixels_.begin(), color_pixels_.end(), 0);
         cache_.clear();
         cursor_x_ = 2;
         cursor_y_ = 2;
         row_h_ = 0;
-        mark_full_reset();
-    }
-    if (color_cy_ > kColorAtlasSize * 78 / 100) {
-        std::fill(color_pixels_.begin(), color_pixels_.end(), 0);
         color_cx_ = 2;
         color_cy_ = 2;
         color_row_h_ = 0;
         color_dirty_ = true;
+        mark_full_reset();
     }
 }
 

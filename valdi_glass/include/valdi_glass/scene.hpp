@@ -151,6 +151,19 @@ struct alignas(16) ClipRect {
 };
 
 // Damped spring animator (matches Valdi IViewManager::createAnimator stiffness/damping).
+// The Web compositor reads these arrays straight out of Wasm memory at fixed strides
+// (web/rhi_webgpu.mjs), and the shader declares the same layouts. A size change here must be
+// made in all three.
+static_assert(sizeof(ClipRect) == 32);
+static_assert(sizeof(ShadowInstance) == 64);
+static_assert(sizeof(QuadInstance) == 96);
+static_assert(sizeof(MonoSpriteInstance) == 64);
+static_assert(sizeof(PolySpriteInstance) == 64);
+static_assert(sizeof(GlassInstance) == 96);
+static_assert(sizeof(JfaGlassInstance) == 80);
+static_assert(sizeof(VariableBlurInstance) == 64);
+static_assert(sizeof(MeshGradientInstance) == 256);
+
 struct SpringState {
     float value = 0.0f;
     float velocity = 0.0f;

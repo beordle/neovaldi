@@ -60,24 +60,22 @@ void applyMeshPreset(SkipOpticalState& opt, std::string_view preset) {
     }
 }
 
-// 5 Physical Material Tiers (matching valdi_glass.wgsl profile_mode & flags):
-//   0 / "liquid"  -> Regular Liquid Glass (profile=0)
-//   1 / "crystal" -> Faceted Crystal Glass (profile=1, strong dispersion)
-//   2 / "opal"    -> Frosted Opal Glass (profile=2 + frost_grain bit 3)
-//   3 / "acrylic" -> Thin Clear Acrylic Lens (profile=3)
-//   4 / "vinyl"   -> Matte PBT / Vinyl Keycap (zero_disp bit 4 + squircle_n=4.5)
+// The named material tiers of the `glassMaterial` attribute.
+// Grain of frosted opal, in the shader's 0..15 levels.
+constexpr uint32_t kOpalFrostGrainLevel = 6;
+
 void applyMaterialTierName(SkipOpticalState& opt, std::string_view tier) {
     if (tier == "crystal") {
-        opt.material_flags = (1u << 1);
+        opt.material_flags = makeMaterialFlags(SkipGlassProfile::Crystal);
     } else if (tier == "opal") {
-        opt.material_flags = (2u << 1) | (1u << 3);
+        opt.material_flags = makeMaterialFlags(SkipGlassProfile::Opal, kOpalFrostGrainLevel);
     } else if (tier == "acrylic" || tier == "clear") {
-        opt.material_flags = (3u << 1);
+        opt.material_flags = makeMaterialFlags(SkipGlassProfile::Acrylic);
     } else if (tier == "vinyl" || tier == "pbt") {
-        opt.material_flags = (1u << 4);
+        opt.material_flags = makeMaterialFlags(SkipGlassProfile::Vinyl, 0, true);
         opt.squircle_n = 4.5f;
     } else {
-        opt.material_flags = 0u;
+        opt.material_flags = makeMaterialFlags(SkipGlassProfile::Liquid);
     }
 }
 

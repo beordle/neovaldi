@@ -19,6 +19,18 @@ enum class SkipOpticalKind : uint8_t {
 
 // Complete Valdi-Glass self-developed optical state attached to every snap::drawing::Layer:
 // Preserves 100% of valdi_glass.wgsl's 7 core capabilities & 5 physical material tiers with ZERO 8-bit bitmap fallback.
+// Layout of a glass instance's material flags, as valdi_glass.wgsl decodes them. Bit 0 is the
+// nested flag and bits 16..31 the clip id; both are filled in when the instance is emitted.
+enum class SkipGlassProfile : uint32_t { Liquid = 0, Crystal = 1, Opal = 2, Acrylic = 3, Vinyl = 4 };
+constexpr uint32_t kGlassProfileShift = 1;      // bits 1..3
+constexpr uint32_t kGlassFrostGrainShift = 4;   // bits 4..7: grain level, 0 (none) to 15
+constexpr uint32_t kGlassZeroDispersionBit = 1u << 8;
+
+constexpr uint32_t makeMaterialFlags(SkipGlassProfile profile, uint32_t frostGrainLevel = 0, bool zeroDispersion = false) {
+    return (static_cast<uint32_t>(profile) << kGlassProfileShift) | ((frostGrainLevel & 15u) << kGlassFrostGrainShift) |
+           (zeroDispersion ? kGlassZeroDispersionBit : 0u);
+}
+
 struct SkipOpticalState {
     SkipOpticalKind kind = SkipOpticalKind::Standard;
 
@@ -52,7 +64,7 @@ struct SkipOpticalState {
     float outer_stroke_alpha = 0.0f;
     float vel_x = 0.0f;             // live spring velocity (pt/s) for WGSL liquid squish deformation
     float vel_y = 0.0f;
-    uint32_t material_flags = 0;    // bits 1..2: profile (0=Liquid,1=Crystal,2=Opal,3=Acrylic), bit 3: frost_grain, bit 4: zero_disp (Vinyl)
+    uint32_t material_flags = 0;    // see makeMaterialFlags
 
     // 3. VariableBlurLayer (VariableBlurInstance: Apple 26 progressive Kawase Mip scroll-edge blur)
     float var_blur_grad_x0 = 0.0f;
