@@ -513,7 +513,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     const title = this.viewModel?.title ?? 'Real TSX -> Official Valdi -> Metal';
     const compact = Boolean(this.viewModel?.compact);
     const s = this.state;
-    const t = computeThemeTokens(s, this.viewModel?.safeAreaTop ?? 0, this.viewModel?.safeAreaBottom ?? 0);
+    const t = computeThemeTokens(s, this.viewModel?.safeAreaTop, this.viewModel?.safeAreaBottom);
     const ctrl: TahoeGlassController = this;
 
     if (compact) {

@@ -240,15 +240,23 @@ export interface ThemeTokens {
   contentTop: number;
   bannerTop: number;
   dockBottom: number;
+  /** Height of the covered strip at the bottom: surfaces anchored there extend through it, their content stops above it. */
+  bottomInset: number;
   sheetH: number;
   sheetBottom: number;
   sheetProgress: number;
 }
 
-export function computeThemeTokens(s: TahoeGlassState, safeAreaTop: number = 0, safeAreaBottom: number = 0): ThemeTokens {
-  const contentTop = Math.max(42, safeAreaTop + 10);
-  const bannerTop = Math.max(38, safeAreaTop + 4);
-  const dockBottom = Math.max(18, safeAreaBottom);
+/**
+ * `safeAreaTop` and `safeAreaBottom` are the screen edges covered by system UI. A host that
+ * does not report them leaves them undefined and gets a fixed allowance for a status bar;
+ * a host that reports zero gets the plain margin.
+ */
+export function computeThemeTokens(s: TahoeGlassState, safeAreaTop?: number, safeAreaBottom?: number): ThemeTokens {
+  const contentTop = safeAreaTop === undefined ? 42 : Math.max(16, safeAreaTop + 10);
+  const bannerTop = safeAreaTop === undefined ? 38 : Math.max(12, safeAreaTop + 4);
+  const bottomInset = safeAreaBottom ?? 0;
+  const dockBottom = Math.max(18, bottomInset);
   const isLight = s.meshPreset === 'mist';
   const theme = isLight ? LIGHT_GLASS_THEME : DARK_GLASS_THEME;
   const primaryText = isLight ? '#16161E' : '#FFFFFF';
@@ -265,11 +273,11 @@ export function computeThemeTokens(s: TahoeGlassState, safeAreaTop: number = 0, 
   const starPad = (70 - starSize) * 0.5;
   const activeMergeGap = s.mergeDragging && s.mergeDragGap >= 0 ? s.mergeDragGap : (s.merged ? 6 : 44);
   const sheetH = 236;
-  const sheetBottom = s.sheetOpen ? (-s.sheetDragY) : (-sheetH - 32);
+  const sheetBottom = s.sheetOpen ? (-s.sheetDragY) : (-sheetH - bottomInset - 32);
   const sheetProgress = s.sheetOpen ? Math.max(0, Math.min(1, 1 - s.sheetDragY / sheetH)) : 0;
   return {
     theme, isLight, primaryText, subText, cardTint, mergeLabel,
     liveRefract, activeMatFlags, cardBlur,
-    starSize, starPad, activeMergeGap, contentTop, bannerTop, dockBottom, sheetH, sheetBottom, sheetProgress,
+    starSize, starPad, activeMergeGap, contentTop, bannerTop, dockBottom, bottomInset, sheetH, sheetBottom, sheetProgress,
   };
 }

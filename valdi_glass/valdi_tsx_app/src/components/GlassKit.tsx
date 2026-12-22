@@ -248,7 +248,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           left={12}
           right={12}
           bottom={sheetBottom}
-          height={sheetH}
+          height={sheetH + t.bottomInset}
           borderRadius={30}
           glassBlurRadius={Math.max(0.15, 1.85 * sheetProgress)}
           glassTint={isLight ? 'rgba(255,255,255,0.58)' : 'rgba(22,26,42,0.44)'}
@@ -413,7 +413,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
         </GlassOverlay>
 
         {/* 12. Apple SwiftUI.confirmationDialog Bottom Floating Liquid Glass ActionSheet (L18094) */}
-        <GlassOverlay open={s.actionSheetOpen} onDismiss={app.onDismissActionSheet} placement="bottom" scrimColor="rgba(0,0,0,0.34)" edgeInset={24}>
+        <GlassOverlay open={s.actionSheetOpen} onDismiss={app.onDismissActionSheet} placement="bottom" scrimColor="rgba(0,0,0,0.34)" edgeInset={24 + t.bottomInset}>
             <LiquidGlass
               width="92%"
               height={208}
