@@ -303,7 +303,7 @@
         let lastEdgeSampleTs = -Infinity;
         let lastEdgeColors = '';
         function matchPageToWallpaper(ts) {
-          if (ts - lastEdgeSampleTs < 500) return;
+          if (ts - lastEdgeSampleTs < 500) return false;
           lastEdgeSampleTs = ts;
           try {
             const strip = Math.max(1, Math.round(4 * viewport.dpr));
@@ -318,7 +318,7 @@
             const topRgb = average(0);
             const top = `rgb(${topRgb})`;
             const bottom = `rgb(${average(1)})`;
-            if (top + bottom === lastEdgeColors) return;
+            if (top + bottom === lastEdgeColors) return true;
             lastEdgeColors = top + bottom;
             const root = document.documentElement.style;
             root.backgroundColor = top;
@@ -326,11 +326,23 @@
             document.body.style.background = 'transparent';
             themeColorMeta.setAttribute('content', top);
             topFade.style.backgroundImage = `linear-gradient(rgb(${topRgb}), rgba(${topRgb}, 0))`;
+            return true;
           } catch (err) {
             // Sampling is cosmetic; a browser that cannot read the canvas keeps the default color.
             lastEdgeSampleTs = Infinity;
+            return true;
           }
         }
+
+        // The engine renders only when something changed, so the canvas would otherwise keep
+        // whatever the browser last has for it. Reading the canvas back (above) and the page
+        // being shown again can both leave it blank, so the last frame is presented again for
+        // a couple of frames afterwards.
+        const REPRESENT_FRAMES = 2;
+        let representFrames = 0;
+        const representSoon = () => { representFrames = REPRESENT_FRAMES; };
+        document.addEventListener('visibilitychange', representSoon);
+        window.addEventListener('pageshow', representSoon);
 
         function frame(ts) {
           const dt = lastTs === 0 ? (1 / 60) : Math.min(0.05, Math.max(0.001, (ts - lastTs) * 0.001));
@@ -343,7 +355,7 @@
             if (hPtr) {
               rhi.renderWasmScene(mod, hPtr);
               gpuDraws++;
-              matchPageToWallpaper(ts);
+              if (matchPageToWallpaper(ts)) representFrames = REPRESENT_FRAMES;
               const hIdx = hPtr >>> 2;
               lastBuildMs = mod.HEAPF32[hIdx + 9];
               lastCounts = {
@@ -352,6 +364,9 @@
                 glyphs: mod.HEAPU32[hIdx + 17],
               };
             }
+          } else if (representFrames > 0) {
+            representFrames--;
+            rhi.presentLastFrame();
           }
 
           const now = performance.now();

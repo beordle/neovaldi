@@ -1183,4 +1183,22 @@ export class WebGpuGlassRhi {
       });
     }
   }
+  // Shows the last rendered frame again without rendering the scene. A WebGPU canvas shows a
+  // frame only until the browser next asks it for one; the page calls this after it has read
+  // the canvas back or been shown again, when no new frame is due.
+  presentLastFrame() {
+    if (!this._presentBg) return;
+    const enc = this.device.createCommandEncoder();
+    const pass = enc.beginRenderPass({
+      colorAttachments: [{
+        view: this.context.getCurrentTexture().createView(),
+        loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 },
+      }],
+    });
+    pass.setPipeline(this.pipelines.present);
+    pass.setBindGroup(0, this._presentBg);
+    pass.draw(6);
+    pass.end();
+    this.device.queue.submit([enc.finish()]);
+  }
 }
