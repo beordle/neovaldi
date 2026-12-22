@@ -11,8 +11,8 @@ scripts/valdi-swift-toolchain
 **deploy_manifest.txt
 
 # NeoValdi / valdi_glass build artifacts & local caches
+**/.cloudflare/
 valdi_glass/build/
-valdi_glass/web/wasm/
 **/build_cmake/
 **/cmake-build-*/
 **/node_modules/
