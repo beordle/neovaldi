@@ -226,7 +226,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 flexDirection="column"
                 justifyContent="center"
                 padding={12}
-                onTap={() => app.setState({ alertOpen: true })}
+                onTap={() => app.animateSpring({ alertOpen: true })}
               >
                 <label value="液态弹窗 Alert" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
                 <label value="SwiftUI .alert 模态" font={systemFont(10)} color="rgba(255,255,255,0.85)" height={14} />
@@ -269,7 +269,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 flexDirection="column"
                 justifyContent="center"
                 padding={10}
-                onTap={() => app.setState({ actionSheetOpen: true })}
+                onTap={() => app.animateSpring({ actionSheetOpen: true })}
               >
                 <label value="操作表" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value="ActionSheet" font={systemFont(10)} color={subText} height={14} />
@@ -289,7 +289,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 flexDirection="column"
                 justifyContent="center"
                 padding={10}
-                onTap={() => app.setState({ previewMenuOpen: true })}
+                onTap={() => app.animateSpring({ previewMenuOpen: true })}
               >
                 <label value="聚焦菜单" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
                 <label value="ContextMenu" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />

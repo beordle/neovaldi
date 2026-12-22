@@ -28,13 +28,28 @@
       -webkit-text-size-adjust: 100%;
       text-size-adjust: 100%;
     }
+    /* Sized from the viewport, not from the document: an installed iOS app reports a window
+       height short by the status bar, which would leave a bare strip at the bottom. */
     canvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 100vw;
+      height: 100vh;
       display: block;
       touch-action: none;
+    }
+    @supports (height: 100dvh) {
+      @media not (display-mode: standalone) {
+        canvas { height: 100dvh; }
+      }
+    }
+    /* Never shown; its padding resolves the safe-area insets so script can read them. */
+    #safe-area-probe {
+      position: fixed;
+      visibility: hidden;
+      pointer-events: none;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
     #status {
       position: absolute;
@@ -68,6 +83,7 @@
 </head>
 <body>
   <canvas id="gpu-canvas"></canvas>
+  <div id="safe-area-probe"></div>
   <div id="status">正在加载 NeoValdi…</div>
   <!-- Frame statistics; shown when the page is opened with ?debug -->
   <div id="telemetry" hidden>-- FPS</div>
@@ -84,10 +100,28 @@
     // The engine viewport is the browser viewport, one engine point per CSS pixel. The backing
     // store is supersampled on low-density displays and capped on very dense ones.
     function readViewport() {
+      const rect = canvas.getBoundingClientRect();
       return {
-        w: Math.max(1, Math.round(window.innerWidth)),
-        h: Math.max(1, Math.round(window.innerHeight)),
+        w: Math.max(1, Math.round(rect.width)),
+        h: Math.max(1, Math.round(rect.height)),
         dpr: Math.min(2.5, Math.max(2.0, window.devicePixelRatio || 2.0)),
+      };
+    }
+    // The engine draws edge to edge; it is told which edges system UI covers so content avoids them.
+    // `?safe=top,right,bottom,left` overrides the insets, to try a notched layout on a desktop.
+    const safeAreaProbe = document.getElementById('safe-area-probe');
+    const safeAreaOverride = new URLSearchParams(location.search).get('safe');
+    function readSafeArea() {
+      if (safeAreaOverride) {
+        const [top = 0, right = 0, bottom = 0, left = 0] = safeAreaOverride.split(',').map(Number);
+        return { top, right, bottom, left };
+      }
+      const style = getComputedStyle(safeAreaProbe);
+      return {
+        top: parseFloat(style.paddingTop) || 0,
+        right: parseFloat(style.paddingRight) || 0,
+        bottom: parseFloat(style.paddingBottom) || 0,
+        left: parseFloat(style.paddingLeft) || 0,
       };
     }
     let viewport = readViewport();
@@ -152,7 +186,14 @@
         if (!ok) throw new Error('neovaldi_init returned 0');
         statusEl.hidden = true;
 
+        const applySafeArea = () => {
+          const safe = readSafeArea();
+          mod._neovaldi_set_safe_area(safe.top, safe.right, safe.bottom, safe.left);
+        };
+        applySafeArea();
+
         const onViewportChanged = () => {
+          applySafeArea();
           const next = readViewport();
           if (next.w === viewport.w && next.h === viewport.h && next.dpr === viewport.dpr) return;
           viewport = next;
@@ -161,6 +202,7 @@
         };
         window.addEventListener('resize', onViewportChanged);
         window.addEventListener('orientationchange', onViewportChanged);
+        new ResizeObserver(onViewportChanged).observe(canvas);
 
         let isPointerDown = false;
         let activePointerId = null;

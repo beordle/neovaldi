@@ -78,7 +78,9 @@ export class GlassButton extends StatefulComponent<GlassButtonViewModel, GlassBu
   };
 
   private onTap = (): void => {
-    this.setPressed(false);
-    this.viewModel.onTap();
+    this.animate(GlassMotion.select, () => {
+      this.setState({ pressed: false });
+      this.viewModel.onTap();
+    });
   };
 }

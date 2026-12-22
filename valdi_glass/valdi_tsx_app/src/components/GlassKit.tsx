@@ -1,4 +1,6 @@
+import { GlassButton } from 'glass_kit/src/GlassButton';
 import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
+import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
 import { GlassTabBar, GlassTabBarItem } from 'glass_kit/src/GlassTabBar';
@@ -81,7 +83,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
           position="absolute"
           left={16}
           right={16}
-          bottom={18}
+          bottom={t.dockBottom}
           height={56}
           flexDirection="row"
           alignItems="center"
@@ -186,7 +188,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
 export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
   const {
-    isLight, primaryText, subText, cardTint,
+    theme, isLight, primaryText, subText, cardTint,
     activeMatFlags, sheetH, sheetBottom, sheetProgress,
   } = t;
   <OpticalView
@@ -198,7 +200,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
     height="100%"
   >
         {/* 8b. Floating Liquid Glass Context Menu / Popover (confirmationDialog / materialize) */}
-        {s.menuOpen ? (
+        <GlassOverlay open={s.menuOpen} onDismiss={app.onDismissMenu} placement="free">
           <LiquidGlass
             position="absolute"
             right={20}
@@ -232,13 +234,13 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 backgroundColor={ri === 3 ? 'rgba(255,59,48,0.22)' : (isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.12)')}
                 justifyContent="center"
                 paddingLeft={12}
-                onTap={() => { row.action(); app.setState({ menuOpen: false }); }}
+                onTap={() => { row.action(); app.animateSpring({ menuOpen: false }); }}
               >
                 <label value={row.title} font={systemBoldFont(13)} color={ri === 3 ? '#FF6B6B' : primaryText} width={180} height={18} />
       </view>;
             })}
           </LiquidGlass>
-        ) : undefined}
+        </GlassOverlay>
 
         {/* 9. Interactive Liquid Glass Sheet (Apple PresentationDetent + 0.55 Rubber-Band + Grabber Pill) */}
         <LiquidGlass
@@ -334,7 +336,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
         <LiquidGlass
           position="absolute"
           left="4%"
-          top={s.bannerOpen ? 38 : -96}
+          top={s.bannerOpen ? t.bannerTop : -96}
           width="92%"
           height={64}
           borderRadius={32}
@@ -363,17 +365,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
         </LiquidGlass>
 
         {/* 11. Apple SwiftUI .alert Centered Liquid Glass Modal Dialog */}
-        {s.alertOpen ? (
-          <view
-            position="absolute"
-            left={0}
-            top={0}
-            width="100%"
-            height="100%"
-            backgroundColor="rgba(0,0,0,0.32)"
-            justifyContent="center"
-            alignItems="center"
-          >
+        <GlassOverlay open={s.alertOpen} onDismiss={app.onDismissAlert} placement="center" scrimColor="rgba(0,0,0,0.32)">
             <LiquidGlass
               width={300}
               maxWidth="100%"
@@ -409,58 +401,19 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 height={18}
                 marginBottom={20}
               />
-              <view flexDirection="row" height={44}>
-                <LiquidGlass
-                  flexGrow={1}
-                  flexShrink={1}
-                  flexBasis={0}
-                  height={44}
-                  marginRight={10}
-                  borderRadius={22}
-                  glassBlurRadius={1.0}
-                  glassTint={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.18)'}
-                  bevelWidth={14}
-                  refractStrength={12}
-                  justifyContent="center"
-                  alignItems="center"
-                  onTap={() => app.setState({ alertOpen: false })}
-                >
-                  <label value="取消" font={systemBoldFont(14)} textAlign="center" color={primaryText} width={100} height={18} />
-                </LiquidGlass>
-                <LiquidGlass
-                  flexGrow={1}
-                  flexShrink={1}
-                  flexBasis={0}
-                  height={44}
-                  borderRadius={22}
-                  glassBlurRadius={1.0}
-                  glassTint="rgba(10,132,255,0.62)"
-                  bevelWidth={14}
-                  refractStrength={16}
-                  justifyContent="center"
-                  alignItems="center"
-                  onTap={() => app.animateSpring({ alertOpen: false, bannerOpen: true }, 360, 26)}
-                >
-                  <label value="确认启用" font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={100} height={18} />
-                </LiquidGlass>
-              </view>
+              <layout flexDirection="row">
+                <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}>
+                  <GlassButton label="取消" onTap={app.onDismissAlert} theme={theme} />
+                </layout>
+                <layout flexGrow={1} flexShrink={1} flexBasis={0}>
+                  <GlassButton label="确认启用" role="prominent" onTap={app.onConfirmAlert} theme={theme} />
+                </layout>
+              </layout>
             </LiquidGlass>
-          </view>
-        ) : undefined}
+        </GlassOverlay>
 
         {/* 12. Apple SwiftUI.confirmationDialog Bottom Floating Liquid Glass ActionSheet (L18094) */}
-        {s.actionSheetOpen ? (
-          <view
-            position="absolute"
-            left={0}
-            top={0}
-            width="100%"
-            height="100%"
-            backgroundColor="rgba(0,0,0,0.34)"
-            justifyContent="flex-end"
-            alignItems="center"
-            paddingBottom={24}
-          >
+        <GlassOverlay open={s.actionSheetOpen} onDismiss={app.onDismissActionSheet} placement="bottom" scrimColor="rgba(0,0,0,0.34)" edgeInset={24}>
             <LiquidGlass
               width="92%"
               height={208}
@@ -480,9 +433,9 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             >
               <label value="Liquid Glass 渲染操作" font={systemFont(12)} textAlign="center" color={subText} width="100%" height={20} marginBottom={8} />
               {[
-                { title: '导出 4K 无损光学快照', color: '#0A84FF', fn: () => app.setState({ actionSheetOpen: false, bannerOpen: true }) },
-                { title: '切换至 Faceted Crystal 晶体', color: primaryText, fn: () => app.setState({ actionSheetOpen: false, glassMaterial: 1 }) },
-                { title: '重置全部光学参数', color: '#FF453A', fn: () => app.setState({ actionSheetOpen: false, stepperVal: 7, loupePos: 0.62, glassMaterial: 0 }) },
+                { title: '导出 4K 无损光学快照', color: '#0A84FF', fn: () => app.animateSpring({ actionSheetOpen: false, bannerOpen: true }) },
+                { title: '切换至 Faceted Crystal 晶体', color: primaryText, fn: () => app.animateSpring({ actionSheetOpen: false, glassMaterial: 1 }) },
+                { title: '重置全部光学参数', color: '#FF453A', fn: () => app.animateSpring({ actionSheetOpen: false, stepperVal: 7, loupePos: 0.62, glassMaterial: 0 }) },
               ].forEach((act, ai) => {
                 <view
                   width="100%"
@@ -510,25 +463,14 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               materialFlags={activeMatFlags}
               justifyContent="center"
               alignItems="center"
-              onTap={() => app.setState({ actionSheetOpen: false })}
+              onTap={() => app.animateSpring({ actionSheetOpen: false })}
             >
               <label value="取消" font={systemBoldFont(16)} textAlign="center" color="#0A84FF" width={120} height={22} />
             </LiquidGlass>
-          </view>
-        ) : undefined}
+        </GlassOverlay>
 
         {/* 13. Apple SwiftUI.contextMenu(menuItems:preview:) Focused Preview + Attached Glass Menu (L10358) */}
-        {s.previewMenuOpen ? (
-          <view
-            position="absolute"
-            left={0}
-            top={0}
-            width="100%"
-            height="100%"
-            backgroundColor="rgba(0,0,0,0.42)"
-            justifyContent="center"
-            alignItems="center"
-          >
+        <GlassOverlay open={s.previewMenuOpen} onDismiss={app.onDismissPreviewMenu} placement="center" scrimColor="rgba(0,0,0,0.42)">
             {/* Elevated Preview Card */}
             <LiquidGlass
               width={296}
@@ -568,9 +510,9 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               padding={10}
             >
               {[
-                { title: '✦ 应用至全局渲染器', color: primaryText, fn: () => app.setState({ previewMenuOpen: false, bannerOpen: true }) },
-                { title: '◈ 切换至晨雾浅色主题', color: primaryText, fn: () => { app.onSelectNav(2); app.setState({ previewMenuOpen: false }); } },
-                { title: '× 关闭聚焦预览', color: '#FF453A', fn: () => app.setState({ previewMenuOpen: false }) },
+                { title: '✦ 应用至全局渲染器', color: primaryText, fn: () => app.animateSpring({ previewMenuOpen: false, bannerOpen: true }) },
+                { title: '◈ 切换至晨雾浅色主题', color: primaryText, fn: () => { app.onSelectNav(2); app.animateSpring({ previewMenuOpen: false }); } },
+                { title: '× 关闭聚焦预览', color: '#FF453A', fn: () => app.animateSpring({ previewMenuOpen: false }) },
               ].forEach((m, mi) => {
                 <view
                   width="100%"
@@ -586,8 +528,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 </view>;
               })}
             </LiquidGlass>
-          </view>
-        ) : undefined}
+        </GlassOverlay>
 
         {/* 14. Apple SwiftUI.NavigationStack Liquid Glass Push Transition (L15477) */}
         <LiquidGlass
@@ -656,17 +597,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
         </LiquidGlass>
 
         {/* 15. Apple SwiftUI.DatePicker Graphical Liquid Glass Calendar Overlay (L20263) */}
-        {s.datePickerOpen ? (
-          <view
-            position="absolute"
-            left={0}
-            top={0}
-            width="100%"
-            height="100%"
-            backgroundColor="rgba(0,0,0,0.36)"
-            justifyContent="center"
-            alignItems="center"
-          >
+        <GlassOverlay open={s.datePickerOpen} onDismiss={app.onDismissDatePicker} placement="center" scrimColor="rgba(0,0,0,0.36)">
             <LiquidGlass
               width={316}
               maxWidth="100%"
@@ -691,7 +622,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   backgroundColor="#0A84FF"
                   justifyContent="center"
                   alignItems="center"
-                  onTap={() => app.setState({ datePickerOpen: false })}
+                  onTap={() => app.animateSpring({ datePickerOpen: false })}
                 >
                   <label value="完成" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={42} height={16} />
                 </view>
@@ -727,21 +658,10 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 </view>;
               })}
             </LiquidGlass>
-          </view>
-        ) : undefined}
+        </GlassOverlay>
 
         {/* 16. Apple SwiftUI.Menu Pull-Down Liquid Glass Menu + LabeledContent / Badge (L7307, L4101, L21390) */}
-        {s.pullMenuOpen ? (
-          <view
-            position="absolute"
-            left={0}
-            top={0}
-            width="100%"
-            height="100%"
-            backgroundColor="rgba(0,0,0,0.28)"
-            justifyContent="center"
-            alignItems="center"
-          >
+        <GlassOverlay open={s.pullMenuOpen} onDismiss={app.onDismissPullMenu} placement="center" scrimColor="rgba(0,0,0,0.28)">
             <LiquidGlass
               width={264}
               height={272}
@@ -772,7 +692,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   justifyContent="space-between"
                   paddingLeft={12}
                   paddingRight={12}
-                  onTap={() => app.setState({ menuChoice: mc, pullMenuOpen: false })}
+                  onTap={() => app.animateSpring({ menuChoice: mc, pullMenuOpen: false })}
                 >
                   <label value={mc} font={chosen ? systemBoldFont(14) : systemFont(14)} color={primaryText} width={160} height={18} />
                   <label value={chosen ? '✓' : ''} font={systemBoldFont(15)} textAlign="right" color="#0A84FF" width={24} height={18} />
@@ -789,7 +709,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   backgroundColor="rgba(255,59,48,0.22)"
                   justifyContent="center"
                   alignItems="center"
-                  onTap={() => app.setState({ badgeCount: 0, pullMenuOpen: false })}
+                  onTap={() => app.animateSpring({ badgeCount: 0, pullMenuOpen: false })}
                 >
                   <label value="清零徽标" font={systemBoldFont(12)} textAlign="center" color="#FF453A" width={96} height={16} />
                 </view>
@@ -808,14 +728,13 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 </view>
               </view>
             </LiquidGlass>
-          </view>
-        ) : undefined}
+        </GlassOverlay>
 
         {/* 17. Floating Undo Toast / Snackbar Capsule above Floating Dock */}
         <LiquidGlass
           position="absolute"
           left="8%"
-          bottom={s.undoToastOpen ? 82 : -72}
+          bottom={s.undoToastOpen ? t.dockBottom + 64 : -72}
           width="84%"
           height={48}
           borderRadius={24}

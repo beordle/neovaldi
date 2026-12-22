@@ -210,6 +210,11 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
     float height_pts = 880.0f;
     float density = 2.0f;
     bool is_compact = true;
+    // Screen edges covered by system UI (status bar, home indicator), in points.
+    float safe_top = 0.0f;
+    float safe_right = 0.0f;
+    float safe_bottom = 0.0f;
+    float safe_left = 0.0f;
     float pointer_x = 0.28f;
     float pointer_y = 0.22f;
     float prev_touch_x = 0.0f;
@@ -254,12 +259,8 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
         }
     }
 
-    void mountRootComponent(bool compact) {
-        is_compact = compact;
-        root_attached = false;
-        if (view_node_tree != nullptr && layer_root != nullptr) {
-            layer_root->setContentLayer(nullptr, snap::drawing::ContentLayerSizingModeMatchSize);
-        }
+    // The root component's view model: everything the host knows that the layout depends on.
+    Valdi::Shared<Valdi::ValueConvertible> makeRootViewModel() const {
         struct SimpleValueConvertible : public Valdi::ValueConvertible {
             Valdi::Value val;
             explicit SimpleValueConvertible(Valdi::Value v) : val(std::move(v)) {}
@@ -267,12 +268,36 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
         };
         auto vm = Valdi::makeShared<Valdi::ValueMap>();
         (*vm)[STRING_LITERAL("title")] = Valdi::Value(STRING_LITERAL("NeoValdi · Zero-Skia Wasm + WebGPU"));
-        (*vm)[STRING_LITERAL("compact")] = Valdi::Value(compact);
+        (*vm)[STRING_LITERAL("compact")] = Valdi::Value(is_compact);
+        (*vm)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(safe_top));
+        (*vm)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(safe_right));
+        (*vm)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(safe_bottom));
+        (*vm)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(safe_left));
+        return Valdi::makeShared<SimpleValueConvertible>(Valdi::Value(vm));
+    }
 
+    // Returns false when no root component is mounted yet.
+    bool updateRootViewModel() {
+        if (view_node_tree == nullptr || view_node_tree->getContext() == nullptr) {
+            return false;
+        }
+        view_node_tree->getContext()->setViewModel(makeRootViewModel());
+        drainAllQueues();
+        tree_dirty = true;
+        frame_dirty = true;
+        return true;
+    }
+
+    void mountRootComponent(bool compact) {
+        is_compact = compact;
+        root_attached = false;
+        if (view_node_tree != nullptr && layer_root != nullptr) {
+            layer_root->setContentLayer(nullptr, snap::drawing::ContentLayerSizingModeMatchSize);
+        }
         view_node_tree = runtime->createViewNodeTreeAndContext(
             view_manager_context,
             Valdi::StringCache::getGlobal().makeString(std::string_view("TahoeGlassApp@valdi_tsx_app/src/TahoeGlassApp")),
-            Valdi::makeShared<SimpleValueConvertible>(Valdi::Value(vm)));
+            makeRootViewModel());
         view_node_tree->setRootViewWithDefaultViewClass();
         view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, width_pts, height_pts));
         view_node_tree->setLayoutSpecs(Valdi::Size(width_pts, height_pts), Valdi::LayoutDirectionLTR);
@@ -444,18 +469,7 @@ void neovaldi_set_viewport(float width_pts, float height_pts, float scale_factor
     }
     if (want_compact != s->is_compact) {
         s->is_compact = want_compact;
-        if (s->view_node_tree != nullptr && s->view_node_tree->getContext() != nullptr) {
-            struct SimpleValueConvertible : public Valdi::ValueConvertible {
-                Valdi::Value val;
-                explicit SimpleValueConvertible(Valdi::Value v) : val(std::move(v)) {}
-                Valdi::Value toValue() override { return val; }
-            };
-            auto vm = Valdi::makeShared<Valdi::ValueMap>();
-            (*vm)[STRING_LITERAL("title")] = Valdi::Value(STRING_LITERAL("NeoValdi · Zero-Skia Wasm + WebGPU"));
-            (*vm)[STRING_LITERAL("compact")] = Valdi::Value(want_compact);
-            s->view_node_tree->getContext()->setViewModel(Valdi::makeShared<SimpleValueConvertible>(Valdi::Value(vm)));
-            s->drainAllQueues();
-        } else {
+        if (!s->updateRootViewModel()) {
             s->mountRootComponent(want_compact);
             return;
         }
@@ -468,6 +482,25 @@ void neovaldi_set_viewport(float width_pts, float height_pts, float scale_factor
     }
     s->tree_dirty = true;
     s->frame_dirty = true;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_set_safe_area(float top_pts, float right_pts, float bottom_pts, float left_pts) {
+    auto* s = g_session.get();
+    if (!s) return;
+    top_pts = std::max(0.0f, top_pts);
+    right_pts = std::max(0.0f, right_pts);
+    bottom_pts = std::max(0.0f, bottom_pts);
+    left_pts = std::max(0.0f, left_pts);
+    if (top_pts == s->safe_top && right_pts == s->safe_right && bottom_pts == s->safe_bottom &&
+        left_pts == s->safe_left) {
+        return;
+    }
+    s->safe_top = top_pts;
+    s->safe_right = right_pts;
+    s->safe_bottom = bottom_pts;
+    s->safe_left = left_pts;
+    s->updateRootViewModel();
 }
 
 EMSCRIPTEN_KEEPALIVE

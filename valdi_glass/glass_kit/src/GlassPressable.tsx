@@ -52,7 +52,9 @@ export class GlassPressable extends StatefulComponent<GlassPressableViewModel, G
   };
 
   private onTap = (): void => {
-    this.setPressed(false);
-    this.viewModel.onTap();
+    this.animate(GlassMotion.select, () => {
+      this.setState({ pressed: false });
+      this.viewModel.onTap();
+    });
   };
 }

@@ -31,6 +31,11 @@ import { renderDesktopGallery } from './pages/DesktopGallery';
 export interface TahoeGlassViewModel {
   title?: string;
   compact?: boolean;
+  /** Screen edges covered by system UI, in points. Backgrounds extend under them; content does not. */
+  safeAreaTop?: number;
+  safeAreaRight?: number;
+  safeAreaBottom?: number;
+  safeAreaLeft?: number;
 }
 
 /**
@@ -171,6 +176,36 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   onChangeSwitch = (value: boolean): void => {
     this.setState({ toggleOn: value });
+  };
+
+  // --- Overlays (each one animates its own arrival and departure) ---
+  onDismissMenu = (): void => {
+    this.setState({ menuOpen: false });
+  };
+
+  onDismissAlert = (): void => {
+    this.setState({ alertOpen: false });
+  };
+
+  onConfirmAlert = (): void => {
+    this.setState({ alertOpen: false });
+    this.animateSpring({ bannerOpen: true }, 360, 26);
+  };
+
+  onDismissActionSheet = (): void => {
+    this.setState({ actionSheetOpen: false });
+  };
+
+  onDismissPreviewMenu = (): void => {
+    this.setState({ previewMenuOpen: false });
+  };
+
+  onDismissDatePicker = (): void => {
+    this.setState({ datePickerOpen: false });
+  };
+
+  onDismissPullMenu = (): void => {
+    this.setState({ pullMenuOpen: false });
   };
 
   // --- Floating dock (the controls animate the change themselves) ---
@@ -478,11 +513,11 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     const title = this.viewModel?.title ?? 'Real TSX -> Official Valdi -> Metal';
     const compact = Boolean(this.viewModel?.compact);
     const s = this.state;
-    const t = computeThemeTokens(s);
+    const t = computeThemeTokens(s, this.viewModel?.safeAreaTop ?? 0, this.viewModel?.safeAreaBottom ?? 0);
     const ctrl: TahoeGlassController = this;
 
     if (compact) {
-      <view width="100%" height="100%" flexDirection="column" padding={16} paddingTop={42}>
+      <view width="100%" height="100%" flexDirection="column" padding={16} paddingTop={t.contentTop}>
         {/* Layer 0 (Background): Immutable 4-Mip Wallpaper */}
         {renderBackgroundLayer(s.meshPreset)}
 

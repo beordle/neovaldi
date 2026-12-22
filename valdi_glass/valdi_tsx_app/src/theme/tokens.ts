@@ -174,6 +174,13 @@ export interface TahoeGlassController {
   onOpenSearch(): void;
   onSelectListMode(index: number): void;
   onChangeSwitch(value: boolean): void;
+  onDismissMenu(): void;
+  onDismissAlert(): void;
+  onConfirmAlert(): void;
+  onDismissActionSheet(): void;
+  onDismissPreviewMenu(): void;
+  onDismissDatePicker(): void;
+  onDismissPullMenu(): void;
   onToggleWifi(): void;
   onToggleAirdrop(): void;
   onStepSlider(delta: number): void;
@@ -229,12 +236,19 @@ export interface ThemeTokens {
   starSize: number;
   starPad: number;
   activeMergeGap: number;
+  /** Top of the page content, of the banner, and bottom of the dock, clear of system UI. */
+  contentTop: number;
+  bannerTop: number;
+  dockBottom: number;
   sheetH: number;
   sheetBottom: number;
   sheetProgress: number;
 }
 
-export function computeThemeTokens(s: TahoeGlassState): ThemeTokens {
+export function computeThemeTokens(s: TahoeGlassState, safeAreaTop: number = 0, safeAreaBottom: number = 0): ThemeTokens {
+  const contentTop = Math.max(42, safeAreaTop + 10);
+  const bannerTop = Math.max(38, safeAreaTop + 4);
+  const dockBottom = Math.max(18, safeAreaBottom);
   const isLight = s.meshPreset === 'mist';
   const theme = isLight ? LIGHT_GLASS_THEME : DARK_GLASS_THEME;
   const primaryText = isLight ? '#16161E' : '#FFFFFF';
@@ -256,6 +270,6 @@ export function computeThemeTokens(s: TahoeGlassState): ThemeTokens {
   return {
     theme, isLight, primaryText, subText, cardTint, mergeLabel,
     liveRefract, activeMatFlags, cardBlur,
-    starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
+    starSize, starPad, activeMergeGap, contentTop, bannerTop, dockBottom, sheetH, sheetBottom, sheetProgress,
   };
 }

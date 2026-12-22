@@ -331,7 +331,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 flexDirection="column"
                 justifyContent="center"
                 padding={12}
-                onTap={() => app.setState({ datePickerOpen: true })}
+                onTap={() => app.animateSpring({ datePickerOpen: true })}
               >
                 <label value="DatePicker · 日历" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={`2026年12月${s.selectedDay}日 ⌄`} font={systemFont(11)} color="#0A84FF" height={15} />
@@ -350,7 +350,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 flexDirection="column"
                 justifyContent="center"
                 padding={12}
-                onTap={() => app.setState({ pullMenuOpen: true })}
+                onTap={() => app.animateSpring({ pullMenuOpen: true })}
               >
                 <label value="Menu · 下拉菜单" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={`${s.menuChoice} ⌄`} font={systemFont(11)} color={subText} height={15} />
