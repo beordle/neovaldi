@@ -16,6 +16,11 @@ find "${OUT_DIR}" -name '.DS_Store' -delete
 # Sanity-check critical assets before deployment
 for required in \
   "index.html" \
+  "manifest.webmanifest" \
+  "sw.js" \
+  "icons/icon-192.png" \
+  "icons/icon-512.png" \
+  "icons/apple-touch-icon.png" \
   "rhi_webgpu.mjs" \
   "valdi_glass.wgsl" \
   "wasm/neovaldi_wasm_bin.js" \
