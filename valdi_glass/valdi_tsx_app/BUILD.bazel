@@ -1,0 +1,26 @@
+load("//bzl/valdi:valdi_module.bzl", "valdi_module")
+
+valdi_module(
+    name = "valdi_tsx_app",
+    srcs = glob([
+        "src/**/*.ts",
+        "src/**/*.tsx",
+    ]) + [
+        "tsconfig.json",
+    ],
+    android_class_path = "com.valdiglass.tahoe_glass_app",
+    android_output_target = "release",
+    ios_module_name = "VGTahoeGlassApp",
+    ios_output_target = "release",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//src/valdi_modules/src/valdi/valdi_core",
+        "//src/valdi_modules/src/valdi/valdi_tsx",
+    ],
+)
+
+alias(
+    name = "valdi_tsx_app_embedded",
+    actual = ":valdi_tsx_app_native_desktop",
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,200 @@
+name: Sensitive File Notice
+
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # pull_request_target: this checks out the BASE branch, never the PR head, so the
+      # hot-systems list and matcher that run here can't be changed by the PR itself.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/hot-systems.yml
+            tools/hot_systems
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: List changed files
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+            });
+            const names = files.flatMap(f => f.previous_filename ? [f.filename, f.previous_filename] : [f.filename]);
+            require('fs').writeFileSync(`${process.env.RUNNER_TEMP}/changed-files.txt`, names.join('\n') + '\n');
+
+      - name: Match hot systems
+        run: |
+          python3 tools/hot_systems/hot_systems.py match --files "$RUNNER_TEMP/changed-files.txt" --format comment > "$RUNNER_TEMP/hot-systems-comment.md"
+          python3 tools/hot_systems/hot_systems.py match --files "$RUNNER_TEMP/changed-files.txt" --format labels > "$RUNNER_TEMP/hot-systems-labels.txt"
+
+      - name: Post hot-systems notice and labels
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const pr = context.payload.pull_request;
+            const marker = '<!-- valdi-hot-systems -->';
+            const body = fs.readFileSync(`${process.env.RUNNER_TEMP}/hot-systems-comment.md`, 'utf8').trim();
+            const labels = fs.readFileSync(`${process.env.RUNNER_TEMP}/hot-systems-labels.txt`, 'utf8')
+              .split('\n').map(l => l.trim()).filter(Boolean);
+
+            if (labels.length > 0) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                labels,
+              });
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (!body) {
+              if (existing) {
+                await github.rest.issues.deleteComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: existing.id,
+                });
+              }
+              return;
+            }
+            if (existing) {
+              if (existing.body.trim() !== body) {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: existing.id,
+                  body,
+                });
+              }
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                body,
+              });
+            }
+
+      - name: Check for sensitive file changes
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (!pr) return;
+
+            const isFork = pr.head.repo && (pr.head.repo.full_name !== `${context.repo.owner}/${context.repo.repo}`);
+            if (isFork && context.payload.action === 'synchronize') {
+              console.log('Skipping comment on sync for fork PRs');
+              return;
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+            });
+
+            const rules = [
+              {
+                pattern: /^MODULE\.bazel$/,
+                emoji: '📦',
+                label: 'Dependency change',
+                note: 'Modifies the Bazel module graph — needs runtime team review after import.',
+              },
+              {
+                pattern: /\.(bzl|bazelrc)$|^bzl\//,
+                emoji: '🔧',
+                label: 'Build rules',
+                note: 'Affects build rules for all Valdi consumers.',
+              },
+              {
+                pattern: /^bin\//,
+                emoji: '📎',
+                label: 'Prebuilt binary',
+                note: 'Changes a prebuilt binary — requires verification of provenance.',
+              },
+              {
+                pattern: /(^|\/)AGENTS\.md$/,
+                emoji: '🤖',
+                label: 'AI agent instructions',
+                note: 'Changes instructions that AI reviewers and coding agents follow — check for prompt injection.',
+              },
+              {
+                pattern: /(^|\/)\.semgrepignore$/,
+                emoji: '🔍',
+                label: 'Security scan suppression',
+                note: 'Changes which paths the Semgrep scan skips. Check that it does not hide findings in this PR.',
+              },
+              {
+                pattern: /^\.github\//,
+                emoji: '🛡️',
+                label: 'CI / repo automation',
+                note: 'Changes workflows or repo automation — review for permission and credential changes.',
+              },
+              {
+                pattern: /^tools\/ci\/compiler_goldens\/.+\.golden$/,
+                emoji: '🧬',
+                label: 'Compiler emit goldens regenerated',
+                note: 'The Valdi compiler produced different output for the testdata corpus (e.g. a TypeScript bump or a transform change). Review the emit diff carefully and confirm it is intended — see tools/ci/compiler_goldens/README.md.',
+              },
+            ];
+
+            const notices = [];
+            for (const file of files) {
+              for (const rule of rules) {
+                if (rule.pattern.test(file.filename)) {
+                  const key = rule.label;
+                  if (!notices.find(n => n.label === key)) {
+                    notices.push(rule);
+                  }
+                }
+              }
+            }
+
+            if (notices.length === 0) return;
+
+            const marker = '<!-- sensitive-file-notice -->';
+            const body = marker + '\n## Sensitive Files Detected\n\n'
+              + notices.map(n => `${n.emoji} **${n.label}** — ${n.note}`).join('\n\n')
+              + '\n\n<sub>This is an automated notice. A maintainer will review after import.</sub>';
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+            });
+
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body: body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                body: body,
+              });
+            }

@@ -1,0 +1,39 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("//bzl/valdi:valdi_module.bzl", "valdi_module")
+
+ts_project(
+    name = "file_system_web",
+    srcs = glob([
+        "web/**/*.ts",
+        "src/**/*.d.ts",
+    ]),
+    allow_js = True,
+    composite = True,
+    declaration = True,
+    transpiler = "tsc",
+    tsconfig = "web/tsconfig.json",
+)
+
+valdi_module(
+    name = "file_system",
+    srcs = glob([
+        "src/**/*.ts",
+        "src/**/*.tsx",
+        "test/**/*.ts",
+        "test/**/*.tsx",
+    ]) + [
+        "tsconfig.json",
+    ],
+    ios_module_name = "SCCFileSystem",
+    visibility = ["//visibility:public"],
+    web_deps = [":file_system_web"],
+    web_register_native_module_id_overrides = {
+        # file_system/src/FileSystem.ts does require('FileSystem')
+        "file_system/web/FileSystem.js": "FileSystem",
+    },
+    deps = [
+        "//src/valdi_modules/src/valdi/coreutils",
+        "//src/valdi_modules/src/valdi/jasmine",
+        "//src/valdi_modules/src/valdi/valdi_core",
+    ],
+)

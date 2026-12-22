@@ -1,0 +1,18 @@
+# Files with lint findings from before tools/ci/lint_modules.sh gated pull requests.
+#
+# A full run (no paths, no --changed) skips these so it stays green. They are NOT skipped when a
+# pull request changes them: a changed file is linted in full, the same as everywhere else these
+# modules are consumed, so whoever next edits one of these files fixes its findings.
+#
+# TODO: burn this list down. Formatting and import order are already fixed everywhere except
+# import order in a few entry/bootstrap files, where reordering could change module init order.
+# What's left is mostly type-safety findings (no-unsafe-*, no-explicit-any, return types),
+# concentrated in web_renderer, valdi_navigation, valdi_ssr, and the integration_test and
+# ledger_sql_demo apps.
+# Remove a line once its file lints clean. Do not add lines.
+apps/benchmark/src/valdi/benchmark/src/main.tsx
+src/valdi_modules/src/valdi/valdi_core/src/JSXBootstrap.ts
+src/valdi_modules/src/valdi/valdi_core/src/PostInit.ts
+src/valdi_modules/src/valdi/valdi_protobuf/web/ValdiProtobuf.ts
+src/valdi_modules/src/valdi/valdi_standalone/src/JasmineBootstrap.ts
+src/valdi_modules/src/valdi/valdi_test/test/SpecialCasing.spec.ts

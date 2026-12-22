@@ -1,0 +1,5 @@
+DerivedData/
+DerivedDataSim/
+Vendor/
+*.xcuserdatad/
+.DS_Store

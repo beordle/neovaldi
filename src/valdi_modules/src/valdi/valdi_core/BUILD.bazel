@@ -1,0 +1,69 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_js//npm:defs.bzl", "npm_package")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("//bzl/valdi:valdi_module.bzl", "valdi_module")
+
+ts_project(
+    name = "valdi_core_web",
+    srcs = glob([
+        "web/**/*.ts",
+        "src/**/*.d.ts",
+    ]),
+    allow_js = True,
+    composite = True,
+    declaration = True,
+    transpiler = "tsc",
+    tsconfig = "web/tsconfig.json",
+)
+
+npm_package(
+    name = "valdi_core_dts",
+    srcs = glob([
+        "src/**/*.d.ts",
+        "src/utils/**/*.d.ts",
+    ]),
+    package = "valdi_core",
+    visibility = ["//visibility:public"],
+)
+
+valdi_module(
+    name = "valdi_core",
+    srcs = glob([
+        "src/**/*.js",
+        "src/**/*.ts",
+        "src/**/*.tsx",
+        "test/**/*.ts",
+    ]) + [
+        "tsconfig.json",
+    ],
+    android_class_path = "com.snap.modules.valdi_core",
+    android_output_target = "release",
+    ios_module_name = "SCCValdiCore",
+    ios_output_target = "release",
+    test_deps = ["//src/valdi_modules/src/valdi/jasmine"],
+    visibility = ["//visibility:public"],
+    web_deps = [":valdi_core_web"],
+    web_register_native_module_id_overrides = {
+        "valdi_core/web/ApplicationBridge.js": "valdi_core/src/ApplicationBridge",
+        "valdi_core/web/DeviceBridge.js": "valdi_core/src/DeviceBridge",
+        "valdi_core/web/NumberFormatting.js": "NumberFormatting",
+        "valdi_core/web/Strings.js": "valdi_core/src/Strings",
+    },
+    deps = [
+        "//src/valdi_modules/src/valdi/coreutils",
+        "//src/valdi_modules/src/valdi/source_map",
+        "//src/valdi_modules/src/valdi/valdi_tsx",
+    ],
+)
+
+# Exercise the real JSX bootstrap for every platform without native services.
+js_test(
+    name = "jsx_platform_test",
+    data = [
+        "src/JSXBootstrap.ts",
+        "src/NodePrototype.ts",
+        "src/utils/PropertyList.ts",
+        "//compiler/companion:node_modules/typescript",
+    ],
+    entry_point = "test/JSXPlatformTest.cjs",
+)

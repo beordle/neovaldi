@@ -1,0 +1,9 @@
+{
+  "name": "valdi_protobuf",
+  "version": "1.0.0",
+  "description": "Protobuf support for Valdi",
+  "dependencies": {
+    "@types/jest": "^29.5.14",
+    "jest": "^29.7.0"
+  }
+}

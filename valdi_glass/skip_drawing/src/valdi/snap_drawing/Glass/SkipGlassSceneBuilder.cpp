@@ -1,0 +1,906 @@
+#include "valdi/snap_drawing/Glass/SkipGlassSceneBuilder.hpp"
+#include "valdi/snap_drawing/Glass/SkipGlassLayers.hpp"
+
+#include "snap_drawing/cpp/Drawing/BoxShadow.hpp"
+#include "snap_drawing/cpp/Layers/EditableTextLayer.hpp"
+#include "snap_drawing/cpp/Layers/ImageLayer.hpp"
+#include "snap_drawing/cpp/Layers/ScrollLayer.hpp"
+#include "snap_drawing/cpp/Layers/ShapeLayer.hpp"
+#include "snap_drawing/cpp/Layers/SpinnerLayer.hpp"
+#include "snap_drawing/cpp/Layers/TextLayer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace snap::drawing {
+
+namespace {
+
+valdi_glass::Vec4 snapColorToLinear(Color c, float extraOpacity = 1.0f) {
+    float r = static_cast<float>(c.getRed()) / 255.0f;
+    float g = static_cast<float>(c.getGreen()) / 255.0f;
+    float b = static_cast<float>(c.getBlue()) / 255.0f;
+    float a = (static_cast<float>(c.getAlpha()) / 255.0f) * extraOpacity;
+    return valdi_glass::srgb_to_linear(r, g, b, a);
+}
+
+valdi_glass::Vec4 skColorToLinear(SkColor c, float extraOpacity = 1.0f) {
+    float r = static_cast<float>(SkColorGetR(c)) / 255.0f;
+    float g = static_cast<float>(SkColorGetG(c)) / 255.0f;
+    float b = static_cast<float>(SkColorGetB(c)) / 255.0f;
+    float a = (static_cast<float>(SkColorGetA(c)) / 255.0f) * extraOpacity;
+    return valdi_glass::srgb_to_linear(r, g, b, a);
+}
+
+void resolveBorderRadii(const BorderRadius& br, const Rect& bounds, float outR[4]) {
+    if (br.isEmpty()) {
+        outR[0] = outR[1] = outR[2] = outR[3] = 0.0f;
+        return;
+    }
+    Scalar side = BorderRadius::sideLengthForPercentages(bounds);
+    auto eval = [&](Scalar val, bool isPct) -> float {
+        float r = isPct ? static_cast<float>((val / 100.0f) * side) : static_cast<float>(val);
+        float maxR = 0.5f * std::min(static_cast<float>(bounds.width()), static_cast<float>(bounds.height()));
+        return std::clamp(r, 0.0f, std::max(0.0f, maxR));
+    };
+    outR[0] = eval(br.topLeft(), br.topLeftIsPercent());
+    outR[1] = eval(br.topRight(), br.topRightIsPercent());
+    outR[2] = eval(br.bottomRight(), br.bottomRightIsPercent());
+    outR[3] = eval(br.bottomLeft(), br.bottomLeftIsPercent());
+}
+
+valdi_glass::GlassInstance makeGlassInstanceFromLayer(Layer& layer,
+                                                      float absX,
+                                                      float absY,
+                                                      float w,
+                                                      float h,
+                                                      float cornerRadius,
+                                                      bool isNested,
+                                                      uint32_t clipId,
+                                                      float dtSec) {
+    auto& opt = layer.optical();
+    // Real-time velocity tracking (Red Line #4: feeds live spring/drag motion into WGSL liquid squish!)
+    if (opt.has_prev_pos && dtSec > 0.0005f && dtSec < 0.1f) {
+        float instVx = (absX - opt.prev_abs_x) / dtSec;
+        float instVy = (absY - opt.prev_abs_y) / dtSec;
+        if (std::fabs(instVx) > 1.5f || std::fabs(instVy) > 1.5f) {
+            opt.vel_x = std::clamp(opt.vel_x * 0.45f + instVx * 0.55f, -450.0f, 450.0f);
+            opt.vel_y = std::clamp(opt.vel_y * 0.45f + instVy * 0.55f, -450.0f, 450.0f);
+        } else {
+            opt.vel_x *= 0.72f;
+            opt.vel_y *= 0.72f;
+            if (std::fabs(opt.vel_x) < 1.0f) opt.vel_x = 0.0f;
+            if (std::fabs(opt.vel_y) < 1.0f) opt.vel_y = 0.0f;
+        }
+    }
+    opt.prev_abs_x = absX;
+    opt.prev_abs_y = absY;
+    opt.has_prev_pos = true;
+
+    valdi_glass::GlassInstance g{};
+    g.x = absX;
+    g.y = absY;
+    g.w = w;
+    g.h = h;
+    g.radius = cornerRadius;
+    g.bevel_width = opt.bevel_width;
+    g.refract_strength = opt.refract_strength;
+    g.blur_lod = opt.blur_lod;
+    g.tint_r = opt.glass_tint.r;
+    g.tint_g = opt.glass_tint.g;
+    g.tint_b = opt.glass_tint.b;
+    g.tint_a = opt.glass_tint.a * layer.getOpacity();
+    g.rim_intensity = opt.rim_intensity;
+    g.saturation = opt.saturation;
+    g.squircle_n = opt.squircle_n;
+    g.merge_group = opt.merge_group;
+    g.inner_bevel_width = opt.inner_bevel_width;
+    g.vibrancy_lift = opt.vibrancy_lift;
+    g.edr_specular_gain = opt.edr_specular_gain;
+    g.inner_shadow_strength = opt.inner_shadow_strength;
+    g.outer_stroke_alpha = opt.outer_stroke_alpha;
+    g.vel_x = opt.vel_x;
+    g.vel_y = opt.vel_y;
+    g.is_nested = (isNested ? 1u : 0u) | (opt.material_flags & 0xFFFEu) | ((clipId & 0xFFFFu) << 16u);
+    return g;
+}
+
+// Fast analytical polyline stroke/fill coverage rasterizer for rare vector paths (<spinner> arcs / <shape> icons)
+uint64_t hashVectorPath(const SkPath& path, float strokeW, bool isStroke, int pxW, int pxH) {
+    uint64_t h = 1469598103934665603ULL;
+    auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ULL; };
+    mix(static_cast<uint64_t>(pxW));
+    mix(static_cast<uint64_t>(pxH));
+    mix(static_cast<uint64_t>(isStroke ? 1 : 0));
+    mix(static_cast<uint64_t>(std::round(strokeW * 16.0f)));
+    SkPath::Iter it(path, false);
+    SkPoint pts[4];
+    for (;;) {
+        auto v = it.next(pts);
+        if (v == SkPath::kDone_Verb) break;
+        mix(static_cast<uint64_t>(v));
+        int n = (v == SkPath::kMove_Verb) ? 1 : (v == SkPath::kLine_Verb ? 2 : (v == SkPath::kCubic_Verb ? 4 : 3));
+        for (int i = 0; i < n; ++i) {
+            mix(static_cast<uint64_t>(static_cast<int32_t>(std::round(pts[i].fX * 8.0f))));
+            mix(static_cast<uint64_t>(static_cast<int32_t>(std::round(pts[i].fY * 8.0f))));
+        }
+    }
+    return h | (1ULL << 63); // top bit distinguishes vector paths from FreeType glyphs
+}
+
+const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
+                                                        const SkPaint& paint,
+                                                        float scaleFactor,
+                                                        SkRect& outLocalBoundsPts,
+                                                        valdi_glass::TextAtlas& atlas) {
+    SkRect b = path.getBounds();
+    bool isStroke = paint.getStyle() != SkPaint::kFill_Style;
+    float halfStroke = isStroke ? std::max(0.5f, paint.getStrokeWidth() * 0.5f) : 0.0f;
+    b.outset(halfStroke + 1.0f, halfStroke + 1.0f);
+    if (b.isEmpty() || b.width() > 512.0f || b.height() > 512.0f) return nullptr;
+    outLocalBoundsPts = b;
+
+    int pxW = std::max(1, static_cast<int>(std::ceil(b.width() * scaleFactor)));
+    int pxH = std::max(1, static_cast<int>(std::ceil(b.height() * scaleFactor)));
+    if (pxW > 512 || pxH > 512) return nullptr;
+
+    uint64_t key = hashVectorPath(path, paint.getStrokeWidth() * scaleFactor, isStroke, pxW, pxH);
+    if (const auto* cached = atlas.find_r8_glyph(key)) {
+        return cached;
+    }
+
+    // Flatten path into polyline segments in pixel space
+    struct Seg { float x0, y0, x1, y1; };
+    std::vector<Seg> segs;
+    auto toPx = [&](SkPoint p) -> SkPoint {
+        return {(p.fX - b.fLeft) * scaleFactor, (p.fY - b.fTop) * scaleFactor};
+    };
+    SkPath::Iter it(path, !isStroke);
+    SkPoint pts[4];
+    for (;;) {
+        auto v = it.next(pts);
+        if (v == SkPath::kDone_Verb) break;
+        if (v == SkPath::kLine_Verb || v == SkPath::kClose_Verb) {
+            SkPoint a = toPx(pts[0]), c = toPx(pts[1]);
+            segs.push_back({a.fX, a.fY, c.fX, c.fY});
+        } else if (v == SkPath::kQuad_Verb) {
+            SkPoint prev = toPx(pts[0]);
+            for (int k = 1; k <= 8; ++k) {
+                float t = k / 8.0f, mt = 1.0f - t;
+                SkPoint cur = toPx({mt * mt * pts[0].fX + 2 * mt * t * pts[1].fX + t * t * pts[2].fX,
+                                    mt * mt * pts[0].fY + 2 * mt * t * pts[1].fY + t * t * pts[2].fY});
+                segs.push_back({prev.fX, prev.fY, cur.fX, cur.fY});
+                prev = cur;
+            }
+        } else if (v == SkPath::kCubic_Verb) {
+            SkPoint prev = toPx(pts[0]);
+            for (int k = 1; k <= 10; ++k) {
+                float t = k / 10.0f, mt = 1.0f - t;
+                SkPoint cur = toPx({mt * mt * mt * pts[0].fX + 3 * mt * mt * t * pts[1].fX +
+                                        3 * mt * t * t * pts[2].fX + t * t * t * pts[3].fX,
+                                    mt * mt * mt * pts[0].fY + 3 * mt * mt * t * pts[1].fY +
+                                        3 * mt * t * t * pts[2].fY + t * t * t * pts[3].fY});
+                segs.push_back({prev.fX, prev.fY, cur.fX, cur.fY});
+                prev = cur;
+            }
+        }
+    }
+
+    std::vector<uint8_t> buf(static_cast<size_t>(pxW * pxH), 0);
+    float strokeRadiusPx = halfStroke * scaleFactor;
+    for (int y = 0; y < pxH; ++y) {
+        float py = y + 0.5f;
+        for (int x = 0; x < pxW; ++x) {
+            float px = x + 0.5f;
+            float minDist2 = 1e18f;
+            int winding = 0;
+            for (const auto& s : segs) {
+                float vx = s.x1 - s.x0, vy = s.y1 - s.y0;
+                float len2 = vx * vx + vy * vy;
+                float t = (len2 > 1e-6f) ? std::clamp(((px - s.x0) * vx + (py - s.y0) * vy) / len2, 0.0f, 1.0f) : 0.0f;
+                float dx = px - (s.x0 + t * vx), dy = py - (s.y0 + t * vy);
+                minDist2 = std::min(minDist2, dx * dx + dy * dy);
+                if (!isStroke) {
+                    if ((s.y0 <= py && s.y1 > py) || (s.y1 <= py && s.y0 > py)) {
+                        float xInt = s.x0 + (py - s.y0) * vx / (s.y1 - s.y0);
+                        if (px < xInt) winding += (s.y1 > s.y0) ? 1 : -1;
+                    }
+                }
+            }
+            float dist = std::sqrt(minDist2);
+            float cov = 0.0f;
+            if (isStroke) {
+                cov = std::clamp(strokeRadiusPx + 0.5f - dist, 0.0f, 1.0f);
+            } else {
+                float sd = (winding != 0) ? -dist : dist;
+                cov = std::clamp(0.5f - sd, 0.0f, 1.0f);
+            }
+            buf[static_cast<size_t>(y * pxW + x)] = static_cast<uint8_t>(cov * 255.0f + 0.5f);
+        }
+    }
+    return atlas.insert_r8_glyph(key, pxW, pxH, 0.0f, 0.0f, 0.0f, buf.data());
+}
+
+} // namespace
+
+void SkipGlassSceneBuilder::buildScene(LayerRoot& root,
+                                       valdi_glass::GlassScene& outScene,
+                                       valdi_glass::TextAtlas& atlas,
+                                       float viewportW,
+                                       float viewportH,
+                                       float scaleFactor,
+                                       float dtSec) {
+    outScene.reset(viewportW, viewportH, scaleFactor, {0.0f, 0.0f, 0.0f, 1.0f});
+    outScene.pointer_x = _pointerX;
+    outScene.pointer_y = _pointerY;
+
+    const auto& content = root.getContentLayer();
+    if (content != nullptr) {
+        emitLayer(*content, 0.0f, 0.0f, 1.0f, 0u, 0u, 0u, dtSec, outScene, atlas);
+    }
+    outScene.coalesce_disjoint_batches();
+}
+
+void SkipGlassSceneBuilder::emitLayer(Layer& layer,
+                                      float parentOriginX,
+                                      float parentOriginY,
+                                      float inheritedOpacity,
+                                      uint32_t clipId,
+                                      uint32_t glassDepth,
+                                      uint32_t inheritedVibrancy,
+                                      float dtSec,
+                                      valdi_glass::GlassScene& outScene,
+                                      valdi_glass::TextAtlas& atlas) {
+    if (!layer.isVisible()) return;
+    float effOpacity = inheritedOpacity * layer.getOpacity();
+    if (effOpacity <= 0.001f) return;
+
+    auto& opt = layer.optical();
+    const valdi_glass::CompositorLayer savedLayer = outScene.active_layer;
+    if (opt.compositor_layer != valdi_glass::CompositorLayer::Auto) {
+        outScene.active_layer = opt.compositor_layer;
+    }
+    struct LayerRestore {
+        valdi_glass::GlassScene& sc;
+        valdi_glass::CompositorLayer prev;
+        ~LayerRestore() { sc.active_layer = prev; }
+    } restore{outScene, savedLayer};
+
+    const Rect& f = layer.getFrame();
+    float sx = layer.getScaleX();
+    float sy = layer.getScaleY();
+    float w = f.width() * sx;
+    float h = f.height() * sy;
+    float cx = parentOriginX + f.x() + layer.getTranslationX() + f.width() * 0.5f;
+    float cy = parentOriginY + f.y() + layer.getTranslationY() + f.height() * 0.5f;
+    float absX = cx - w * 0.5f;
+    float absY = cy - h * 0.5f;
+
+    auto* scrollLayer = dynamic_cast<ScrollLayer*>(&layer);
+    auto* textLayer = dynamic_cast<TextLayer*>(&layer);
+    auto* editableTextLayer = dynamic_cast<EditableTextLayer*>(&layer);
+    auto* imageLayer = dynamic_cast<ImageLayer*>(&layer);
+    auto* shapeLayer = dynamic_cast<ShapeLayer*>(&layer);
+    auto* spinnerLayer = dynamic_cast<SpinnerLayer*>(&layer);
+
+    // 0. Fast viewport frustum culling against active ScrollLayer / clipToBounds ClipRect!
+    const bool hasVisualBg = (layer.getBackgroundColor().getAlpha() > 0) ||
+                             layer.getBorderWidth() > 0.0f ||
+                             opt.kind != SkipOpticalKind::Standard ||
+                             textLayer != nullptr || imageLayer != nullptr ||
+                             shapeLayer != nullptr || spinnerLayer != nullptr;
+    const bool canCullSubtree = (layer.getChildrenSize() == 0) || layer.clipsToBounds() ||
+                                scrollLayer != nullptr || hasVisualBg;
+    if (canCullSubtree && clipId > 0 && clipId < outScene.clips.size() && w > 0.01f && h > 0.01f) {
+        const auto& cr = outScene.clips[clipId];
+        if (absX + w < cr.x - 48.0f || absX > cr.x + cr.w + 48.0f ||
+            absY + h < cr.y - 48.0f || absY > cr.y + cr.h + 48.0f) {
+            return;
+        }
+    }
+
+    float radii[4] = {0, 0, 0, 0};
+    resolveBorderRadii(layer.getBorderRadius(), Rect::makeXYWH(0, 0, w, h), radii);
+    float uniformRadius = std::max({radii[0], radii[1], radii[2], radii[3]});
+    uint32_t effVibrancy = opt.vibrancy != 0 ? opt.vibrancy : inheritedVibrancy;
+
+    // 1. Direct GPU Dual-Layer ShadowInstance (from Valdi boxShadow OR Apple hasShadow props)
+    if (opt.has_apple_shadow && opt.shadow_color.a * effOpacity > 0.001f) {
+        valdi_glass::ShadowInstance ks{};
+        ks.x = absX; ks.y = absY; ks.w = w; ks.h = h;
+        ks.radius = uniformRadius;
+        ks.blur = opt.shadow_blur;
+        ks.offset_x = 0.0f;
+        ks.offset_y = opt.shadow_offset_y;
+        ks.color_r = opt.shadow_color.r;
+        ks.color_g = opt.shadow_color.g;
+        ks.color_b = opt.shadow_color.b;
+        ks.color_a = opt.shadow_color.a * effOpacity;
+        ks.squircle_n = opt.squircle_n;
+        ks.clip_id = clipId;
+        ks.rotation = layer.getRotation();
+        outScene.push_shadow(ks);
+
+        valdi_glass::ShadowInstance as = ks;
+        as.blur = opt.shadow_blur * 0.28f;
+        as.offset_y = opt.shadow_offset_y * 0.25f;
+        as.color_a = ks.color_a * 0.45f;
+        outScene.push_shadow(as);
+    } else if (const auto& bs = layer.getBoxShadow(); bs != nullptr && bs->getColor().getAlpha() > 0) {
+        auto sc = snapColorToLinear(bs->getColor(), effOpacity);
+        valdi_glass::ShadowInstance ks{};
+        ks.x = absX; ks.y = absY; ks.w = w; ks.h = h;
+        ks.radius = uniformRadius;
+        ks.blur = std::max(1.0f, bs->getBlurAmount() * 2.0f);
+        ks.offset_x = bs->getOffset().width;
+        ks.offset_y = bs->getOffset().height;
+        ks.color_r = sc.r; ks.color_g = sc.g; ks.color_b = sc.b; ks.color_a = sc.a;
+        ks.squircle_n = opt.squircle_n;
+        ks.clip_id = clipId;
+        ks.rotation = layer.getRotation();
+        outScene.push_shadow(ks);
+    }
+
+    // 2. Primary Surface / Optical Primitive (BEFORE children -> Red Line #1 Sandwich!)
+    const bool isLiquidGlass = (opt.kind == SkipOpticalKind::LiquidGlass);
+    const bool isBlurParent = (isLiquidGlass || opt.kind == SkipOpticalKind::VariableBlur);
+    const uint32_t nextGlassDepth = glassDepth + (isBlurParent ? 1u : 0u);
+    uint32_t glassIdx = 0;
+
+    if (isLiquidGlass) {
+        glassIdx = outScene.push_glass_bg(
+            makeGlassInstanceFromLayer(layer, absX, absY, w, h, uniformRadius, glassDepth > 0, clipId, dtSec));
+    } else if (opt.kind == SkipOpticalKind::JfaGlass) {
+        valdi_glass::JfaGlassInstance jg{};
+        jg.x = absX; jg.y = absY; jg.w = w; jg.h = h;
+        jg.u0 = opt.image_u0; jg.v0 = opt.image_v0; jg.u1 = opt.image_u1; jg.v1 = opt.image_v1;
+        jg.bevel_width = opt.bevel_width;
+        jg.refract_strength = opt.refract_strength;
+        jg.blur_lod = opt.blur_lod;
+        jg.rim_intensity = opt.rim_intensity;
+        jg.tint_r = opt.glass_tint.r;
+        jg.tint_g = opt.glass_tint.g;
+        jg.tint_b = opt.glass_tint.b;
+        jg.tint_a = opt.glass_tint.a * effOpacity;
+        jg.saturation = opt.saturation;
+        jg.edr_specular_gain = opt.edr_specular_gain;
+        jg.vibrancy_lift = opt.vibrancy_lift;
+        jg.shape_kind = opt.jfa_shape_kind;
+        outScene.push_jfa_glass(jg);
+    } else if (opt.kind == SkipOpticalKind::MeshGradient) {
+        valdi_glass::MeshGradientInstance mg{};
+        mg.x = absX; mg.y = absY; mg.w = w; mg.h = h;
+        for (int i = 0; i < 9; ++i) {
+            mg.colors[i][0] = opt.mesh_colors[i].r;
+            mg.colors[i][1] = opt.mesh_colors[i].g;
+            mg.colors[i][2] = opt.mesh_colors[i].b;
+            mg.colors[i][3] = opt.mesh_colors[i].a * effOpacity;
+            mg.points[i][0] = opt.mesh_points[i].x;
+            mg.points[i][1] = opt.mesh_points[i].y;
+        }
+        mg.radius = uniformRadius;
+        mg.squircle_n = opt.squircle_n;
+        mg.time_sec = opt.mesh_time;
+        mg.clip_id = clipId;
+        outScene.push_mesh_gradient(mg);
+    } else if (opt.kind == SkipOpticalKind::VariableBlur) {
+        valdi_glass::VariableBlurInstance vb{};
+        vb.x = absX; vb.y = absY; vb.w = w; vb.h = h;
+        vb.grad_x0 = opt.var_blur_grad_x0;
+        vb.grad_y0 = opt.var_blur_grad_y0;
+        vb.grad_x1 = opt.var_blur_grad_x1;
+        vb.grad_y1 = opt.var_blur_grad_y1;
+        vb.tint_r = opt.glass_tint.r;
+        vb.tint_g = opt.glass_tint.g;
+        vb.tint_b = opt.glass_tint.b;
+        vb.tint_a = opt.glass_tint.a * effOpacity;
+        vb.max_blur_lod = opt.var_blur_max_lod;
+        vb.radius = uniformRadius;
+        vb.squircle_n = opt.squircle_n;
+        vb.clip_id = clipId;
+        outScene.push_variable_blur(vb);
+    } else if (opt.kind == SkipOpticalKind::ExternalTexture) {
+        valdi_glass::PolySpriteInstance ps{};
+        ps.x = absX; ps.y = absY; ps.w = w; ps.h = h;
+        ps.u0 = opt.external_texture.u0;
+        ps.v0 = opt.external_texture.flipped_y ? opt.external_texture.v1 : opt.external_texture.v0;
+        ps.u1 = opt.external_texture.u1;
+        ps.v1 = opt.external_texture.flipped_y ? opt.external_texture.v0 : opt.external_texture.v1;
+        ps.opacity = opt.external_texture.opacity * effOpacity;
+        ps.radius = uniformRadius;
+        ps.squircle_n = opt.squircle_n;
+        ps.clip_id = clipId;
+        outScene.push_poly_sprite(ps, opt.external_texture.texture_id);
+    } else {
+        // Standard Layer Background / LinearGradient / AI Aura / Border -> Direct GPU QuadInstance!
+        auto& gw = layer.getGradientWrapper();
+        bool hasBg = layer.getBackgroundColor().getAlpha() > 0 || gw.hasGradient() || opt.ai_aura || opt.grad_angle < -0.5f;
+        bool hasBorder = layer.getBorderWidth() > 0.001f && layer.getBorderColor().getAlpha() > 0;
+        if (hasBg || hasBorder) {
+            valdi_glass::Vec4 c1 = snapColorToLinear(layer.getBackgroundColor(), effOpacity);
+            valdi_glass::Vec4 c2 = opt.has_bg_end ? opt.bg_color_end : c1;
+            if (opt.has_bg_end) c2.a *= effOpacity;
+            float gradAngle = opt.grad_angle;
+            if (gw.hasGradient()) {
+                if (auto lg = gw.getLinearGradient(); lg != nullptr && !lg->getColors().empty()) {
+                    c1 = snapColorToLinear(lg->getColors().front(), effOpacity);
+                    c2 = snapColorToLinear(lg->getColors().back(), effOpacity);
+                    auto ori = lg->getOrientation();
+                    if (ori == LinearGradientOrientationLeftRight || ori == LinearGradientOrientationTopLeftBottomRight) {
+                        gradAngle = 1.0f;
+                    }
+                }
+            }
+            valdi_glass::Vec4 bc = hasBorder ? snapColorToLinear(layer.getBorderColor(), effOpacity)
+                                             : valdi_glass::Vec4{0, 0, 0, 0};
+
+            valdi_glass::QuadInstance q{};
+            q.x = absX; q.y = absY; q.w = w; q.h = h;
+            q.r0 = radii[0]; q.r1 = radii[1]; q.r2 = radii[2]; q.r3 = radii[3];
+            q.fill_r = c1.r; q.fill_g = c1.g; q.fill_b = c1.b; q.fill_a = c1.a;
+            q.fill2_r = c2.r; q.fill2_g = c2.g; q.fill2_b = c2.b; q.fill2_a = c2.a;
+            q.border_r = bc.r; q.border_g = bc.g; q.border_b = bc.b; q.border_a = bc.a;
+            q.border_width = hasBorder ? static_cast<float>(layer.getBorderWidth()) : 0.0f;
+            q.squircle_n = opt.squircle_n;
+            q.grad_angle = gradAngle;
+            q.clip_id = clipId;
+            outScene.push_quad(q);
+        }
+    }
+
+    // 3. Content of Specialized SnapDrawing Layers (TextLayer / ImageLayer / ShapeLayer / SpinnerLayer)
+    if (textLayer != nullptr) {
+        emitTextLayer(*textLayer, absX, absY, w, h, effOpacity, clipId, effVibrancy, outScene, atlas);
+    } else if (imageLayer != nullptr && imageLayer->getImage() != nullptr && imageLayer->getImage()->getSkValue() != nullptr) {
+        const auto& skImg = *imageLayer->getImage()->getSkValue();
+        uint64_t spriteKey = (2ULL << 61) | static_cast<uint64_t>(skImg.uniqueID());
+        const valdi_glass::GlyphEntry* ge = atlas.find_r8_glyph(spriteKey);
+        if (!ge && skImg.pixelData() != nullptr && skImg.width() <= 512 && skImg.height() <= 512) {
+            ge = atlas.insert_rgba_sprite(spriteKey, skImg.width(), skImg.height(), skImg.pixelData()->bytes(), skImg.rowBytes());
+        }
+        if (ge != nullptr && ge->width > 0 && ge->height > 0) {
+            const float invColorAtlas = 1.0f / static_cast<float>(valdi_glass::TextAtlas::kColorAtlasSize);
+            Rect localBounds = Rect::makeXYWH(0, 0, w, h);
+            Rect fit = localBounds.makeFittingSize(
+                Size::make(static_cast<Scalar>(skImg.width()), static_cast<Scalar>(skImg.height())),
+                imageLayer->getFittingSizeMode());
+            uint32_t imgClip = clipId;
+            if (fit.x() < 0.0f || fit.y() < 0.0f || fit.width() > w || fit.height() > h) {
+                imgClip = outScene.push_clip({absX, absY, w, h}, uniformRadius, opt.squircle_n);
+            }
+            float uL = static_cast<float>(ge->atlas_x) * invColorAtlas;
+            float uR = static_cast<float>(ge->atlas_x + ge->width) * invColorAtlas;
+            float vT = static_cast<float>(ge->atlas_y) * invColorAtlas;
+            float vB = static_cast<float>(ge->atlas_y + ge->height) * invColorAtlas;
+            valdi_glass::PolySpriteInstance ps{};
+            ps.x = absX + fit.x();
+            ps.y = absY + fit.y();
+            ps.w = fit.width();
+            ps.h = fit.height();
+            ps.u0 = imageLayer->shouldFlip() ? uR : uL;
+            ps.v0 = vT;
+            ps.u1 = imageLayer->shouldFlip() ? uL : uR;
+            ps.v1 = vB;
+            ps.opacity = effOpacity;
+            ps.radius = uniformRadius;
+            ps.squircle_n = opt.squircle_n;
+            ps.clip_id = imgClip;
+            outScene.push_poly_sprite(ps, 0);
+        }
+    } else if (shapeLayer != nullptr || spinnerLayer != nullptr) {
+        const auto& content = layer.ensureAndGetCachedContent();
+        if (content.picture != nullptr) {
+            emitRecordedPictureCommands(*content.picture, absX, absY, effOpacity, clipId, opt.squircle_n, outScene, atlas);
+        }
+    }
+
+    // 4. Recurse Children (with ClipRect clamping & LiquidGlass merge_group smin co-grouping!)
+    uint32_t childClip = clipId;
+    if (layer.clipsToBounds() || scrollLayer != nullptr) {
+        valdi_glass::Rect cr{absX, absY, w, h};
+        if (clipId > 0 && clipId < outScene.clips.size()) {
+            const auto& pcr = outScene.clips[clipId];
+            float L = std::max(cr.x, pcr.x);
+            float T = std::max(cr.y, pcr.y);
+            float R = std::min(cr.x + cr.w, pcr.x + pcr.w);
+            float B = std::min(cr.y + cr.h, pcr.y + pcr.h);
+            cr = {L, T, std::max(0.0f, R - L), std::max(0.0f, B - T)};
+        }
+        childClip = outScene.push_clip(cr, uniformRadius, opt.squircle_n);
+    }
+
+    if (scrollLayer != nullptr) {
+        float syOff = scrollLayer->getContentOffset().y;
+        if (std::fabs(syOff) > std::fabs(outScene.blur_scroll_y)) {
+            outScene.blur_scroll_y = syOff;
+        }
+    }
+
+    emitChildrenWithGlassFusion(
+        layer, absX, absY, effOpacity, childClip, nextGlassDepth, effVibrancy, dtSec, outScene, atlas);
+
+    // 5. EditableTextLayer Caret (blinking Apple blue cursor when focused!)
+    if (editableTextLayer != nullptr && editableTextLayer->isFocused()) {
+        auto& innerTl = editableTextLayer->getTextLayer();
+        Scalar vOff = 0.0f;
+        auto& tlLayout = innerTl.resolveTextLayoutForGlass(Size::make(w, h), vOff);
+        float scale = innerTl.getResources()->getDisplayScale();
+        float caretX = absX + tlLayout.getBounds().width() / std::max(1.0f, scale) + 1.5f;
+        float caretH = std::clamp(h * 0.68f, 14.0f, 24.0f);
+        float caretY = absY + (h - caretH) * 0.5f;
+        valdi_glass::QuadInstance caret{};
+        caret.x = std::min(caretX, absX + std::max(2.0f, w - 3.0f));
+        caret.y = caretY;
+        caret.w = 2.0f;
+        caret.h = caretH;
+        caret.r0 = caret.r1 = caret.r2 = caret.r3 = 1.0f;
+        auto blue = valdi_glass::srgb_to_linear(0.04f, 0.52f, 1.0f, effOpacity);
+        caret.fill_r = caret.fill2_r = blue.r;
+        caret.fill_g = caret.fill2_g = blue.g;
+        caret.fill_b = caret.fill2_b = blue.b;
+        caret.fill_a = caret.fill2_a = blue.a;
+        caret.squircle_n = 2.0f;
+        caret.clip_id = childClip;
+        outScene.push_quad(caret);
+    }
+
+    // 6. Red Line #1 Sandwich Completion: Emit GlassFg OVER children!
+    if (isLiquidGlass) {
+        outScene.push_glass_fg(glassIdx, 1);
+        if (layer.getBorderWidth() > 0.001f && layer.getBorderColor().getAlpha() > 0) {
+            auto bc = snapColorToLinear(layer.getBorderColor(), effOpacity);
+            valdi_glass::QuadInstance bq{};
+            bq.x = absX; bq.y = absY; bq.w = w; bq.h = h;
+            bq.r0 = radii[0]; bq.r1 = radii[1]; bq.r2 = radii[2]; bq.r3 = radii[3];
+            bq.border_r = bc.r; bq.border_g = bc.g; bq.border_b = bc.b; bq.border_a = bc.a;
+            bq.border_width = static_cast<float>(layer.getBorderWidth());
+            bq.squircle_n = opt.squircle_n;
+            bq.clip_id = clipId;
+            outScene.push_quad(bq);
+        }
+    }
+
+    // 7. Native macOS Tahoe / iOS 26 Rubber-Band Pill Scrollbar Indicator on ScrollLayer
+    if (scrollLayer != nullptr && h > 24.0f) {
+        float maxS = scrollLayer->resolveMaxScrollY();
+        if (maxS > 4.0f) {
+            float offY = scrollLayer->getContentOffset().y;
+            float trackH = h - 12.0f;
+            float visRatio = std::clamp(h / (h + maxS), 0.05f, 0.90f);
+            float thumbH = std::max(24.0f, trackH * visRatio);
+            float over = std::max(0.0f, std::max(-offY, offY - maxS));
+            thumbH = std::max(12.0f, thumbH - over * 0.35f);
+            float norm = std::clamp(offY / maxS, 0.0f, 1.0f);
+            float thumbY = absY + 6.0f + norm * std::max(0.0f, trackH - thumbH);
+            float alpha = (scrollLayer->needsProcessAnimations() ? 0.60f : 0.28f) * effOpacity;
+
+            valdi_glass::QuadInstance sb{};
+            sb.x = absX + w - 6.5f;
+            sb.y = thumbY;
+            sb.w = 4.0f;
+            sb.h = thumbH;
+            sb.r0 = sb.r1 = sb.r2 = sb.r3 = 2.0f;
+            sb.fill_r = sb.fill2_r = 1.0f;
+            sb.fill_g = sb.fill2_g = 1.0f;
+            sb.fill_b = sb.fill2_b = 1.0f;
+            sb.fill_a = sb.fill2_a = alpha;
+            sb.squircle_n = 2.0f;
+            sb.clip_id = childClip;
+            outScene.push_quad(sb);
+        }
+    }
+}
+
+void SkipGlassSceneBuilder::emitChildrenWithGlassFusion(Layer& parent,
+                                                        float childOriginX,
+                                                        float childOriginY,
+                                                        float childOpacity,
+                                                        uint32_t childClipId,
+                                                        uint32_t nextGlassDepth,
+                                                        uint32_t childVibrancy,
+                                                        float dtSec,
+                                                        valdi_glass::GlassScene& outScene,
+                                                        valdi_glass::TextAtlas& atlas) {
+    size_t nKids = parent.getChildrenSize();
+    size_t ci = 0;
+    while (ci < nKids) {
+        auto kid = parent.getChild(ci);
+        if (kid != nullptr && kid->isVisible() &&
+            kid->optical().kind == SkipOpticalKind::LiquidGlass &&
+            kid->optical().merge_group > 0) {
+            uint32_t mg = kid->optical().merge_group;
+            auto mgCompLayer = kid->optical().compositor_layer;
+            size_t groupStart = ci;
+            while (ci < nKids) {
+                auto nk = parent.getChild(ci);
+                if (nk == nullptr || !nk->isVisible() ||
+                    nk->optical().kind != SkipOpticalKind::LiquidGlass ||
+                    nk->optical().merge_group != mg ||
+                    nk->optical().compositor_layer != mgCompLayer) {
+                    break;
+                }
+                ++ci;
+            }
+            const auto savedComp = outScene.active_layer;
+            if (mgCompLayer != valdi_glass::CompositorLayer::Auto) outScene.active_layer = mgCompLayer;
+
+            uint32_t firstGidx = 0;
+            uint32_t gcount = static_cast<uint32_t>(ci - groupStart);
+            // Pass A: Emit all fused GlassBg instances in ONE contiguous DrawBatch so WGSL smin_cubic fuses them!
+            for (size_t k = groupStart; k < ci; ++k) {
+                auto gk = parent.getChild(k);
+                const Rect& gf = gk->getFrame();
+                float gw = gf.width() * gk->getScaleX();
+                float gh = gf.height() * gk->getScaleY();
+                float gx = childOriginX + gf.x() + gk->getTranslationX() + (gf.width() - gw) * 0.5f;
+                float gy = childOriginY + gf.y() + gk->getTranslationY() + (gf.height() - gh) * 0.5f;
+                float gr[4] = {0, 0, 0, 0};
+                resolveBorderRadii(gk->getBorderRadius(), Rect::makeXYWH(0, 0, gw, gh), gr);
+                float gRad = std::max({gr[0], gr[1], gr[2], gr[3]});
+                uint32_t idx = outScene.push_glass_bg(
+                    makeGlassInstanceFromLayer(*gk, gx, gy, gw, gh, gRad, nextGlassDepth > 0, childClipId, dtSec));
+                if (k == groupStart) firstGidx = idx;
+            }
+            // Pass B: Emit all interior children of the fused droplets!
+            for (size_t k = groupStart; k < ci; ++k) {
+                auto gk = parent.getChild(k);
+                const Rect& gf = gk->getFrame();
+                float gw = gf.width() * gk->getScaleX();
+                float gh = gf.height() * gk->getScaleY();
+                float gx = childOriginX + gf.x() + gk->getTranslationX() + (gf.width() - gw) * 0.5f;
+                float gy = childOriginY + gf.y() + gk->getTranslationY() + (gf.height() - gh) * 0.5f;
+                uint32_t gClip = gk->clipsToBounds() ? outScene.push_clip({gx, gy, gw, gh}) : childClipId;
+                uint32_t gVib = gk->optical().vibrancy != 0 ? gk->optical().vibrancy : childVibrancy;
+                emitChildrenWithGlassFusion(*gk, gx, gy, childOpacity * gk->getOpacity(), gClip,
+                                            nextGlassDepth + 1u, gVib, dtSec, outScene, atlas);
+            }
+            // Pass C: Emit ONE fused GlassFg Fresnel specular & dispersion pass over all droplets!
+            outScene.push_glass_fg(firstGidx, gcount);
+            outScene.active_layer = savedComp;
+        } else {
+            if (kid != nullptr) {
+                emitLayer(*kid, childOriginX, childOriginY, childOpacity, childClipId,
+                          nextGlassDepth, childVibrancy, dtSec, outScene, atlas);
+            }
+            ++ci;
+        }
+    }
+}
+
+void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
+                                          float absX,
+                                          float absY,
+                                          float w,
+                                          float h,
+                                          float opacity,
+                                          uint32_t clipId,
+                                          uint32_t vibrancy,
+                                          valdi_glass::GlassScene& outScene,
+                                          valdi_glass::TextAtlas& atlas) {
+    if (w <= 0.1f || h <= 0.1f) return;
+    if (textLayer.getText().isEmpty() && textLayer.getAttributedText() == nullptr) return;
+
+    Scalar vOffsetPts = 0.0f;
+    auto& layout = textLayer.resolveTextLayoutForGlass(Size::make(w, h), vOffsetPts);
+    const float displayScale = std::max(1.0f, textLayer.getResources()->getDisplayScale());
+    const float invScale = 1.0f / displayScale;
+    const Color defColor = textLayer.getTextColor();
+
+    auto emitVisualEntries = [&](bool predraw) {
+        for (const auto& ve : layout.getVisualEntries()) {
+            if (ve.predraw != predraw) continue;
+            Color vc = ve.color.value_or(defColor);
+            if (vc.getAlpha() == 0) continue;
+            auto lin = snapColorToLinear(vc, opacity);
+            Rect ptsRect = Rect::makeXYWH(ve.bounds.x() * invScale,
+                                          ve.bounds.y() * invScale + vOffsetPts,
+                                          ve.bounds.width() * invScale,
+                                          std::max(1.0f, ve.bounds.height() * invScale));
+            float vr[4] = {0, 0, 0, 0};
+            resolveBorderRadii(ve.borderRadius, ptsRect, vr);
+            valdi_glass::QuadInstance q{};
+            q.x = absX + ptsRect.x();
+            q.y = absY + ptsRect.y();
+            q.w = ptsRect.width();
+            q.h = ptsRect.height();
+            q.r0 = vr[0]; q.r1 = vr[1]; q.r2 = vr[2]; q.r3 = vr[3];
+            q.fill_r = q.fill2_r = lin.r;
+            q.fill_g = q.fill2_g = lin.g;
+            q.fill_b = q.fill2_b = lin.b;
+            q.fill_a = q.fill2_a = lin.a;
+            q.squircle_n = 4.0f;
+            q.clip_id = clipId;
+            outScene.push_quad(q);
+        }
+    };
+
+    emitVisualEntries(true);
+
+    const float invAtlas = 1.0f / static_cast<float>(valdi_glass::TextAtlas::kAtlasSize);
+    // Subpixel y inside active scrolling clip prevents 1px vertical step-jitter during slow overscroll!
+    const bool snapToDevicePx = (clipId == 0);
+
+    const uint64_t curAtlasEpoch = atlas.reset_epoch();
+
+    for (const auto& entry : layout.getEntries()) {
+        if (entry.textBlob == nullptr) continue;
+        Color runColor = entry.color.value_or(defColor);
+        if (runColor.getAlpha() == 0) continue;
+        valdi_glass::Vec4 linColor = snapColorToLinear(runColor, opacity);
+
+        for (const auto& run : entry.textBlob->runs()) {
+            SkTypeface* tf = run.font.getTypeface();
+            if (!tf) continue;
+            float pxSize = run.font.getSize();
+            uint32_t pxSizeQ2 = static_cast<uint32_t>(std::clamp(static_cast<int>(std::round(pxSize * 4.0f)), 1, 65535));
+            uint64_t keyPrefix = (static_cast<uint64_t>(tf->uniqueID()) << 32) | (static_cast<uint64_t>(pxSizeQ2) << 16);
+
+            size_t count = std::min(run.glyphs.size(), run.points.size());
+            const bool cacheValid = (run.cachedAtlasEpoch == curAtlasEpoch && run.cachedGlyphEntries.size() == count);
+            if (!cacheValid) {
+                run.cachedGlyphEntries.assign(count, nullptr);
+            }
+
+            for (size_t i = 0; i < count; ++i) {
+                SkGlyphID gid = run.glyphs[i];
+                if (gid == 0) continue;
+                const valdi_glass::GlyphEntry* ge =
+                    cacheValid ? static_cast<const valdi_glass::GlyphEntry*>(run.cachedGlyphEntries[i]) : nullptr;
+                if (!ge && !cacheValid) {
+                    uint64_t gkey = keyPrefix | static_cast<uint64_t>(gid);
+                    ge = atlas.find_r8_glyph(gkey);
+                    if (!ge) {
+                        SkipRasterizedGlyph rast;
+                        if (tf->rasterizeGlyph(gid, pxSize, rast)) {
+                            ge = atlas.insert_r8_glyph(
+                                gkey,
+                                rast.width,
+                                rast.height,
+                                static_cast<float>(rast.bearingX),
+                                static_cast<float>(rast.bearingY),
+                                0.0f,
+                                rast.alpha.empty() ? nullptr : rast.alpha.data());
+                        }
+                    }
+                    run.cachedGlyphEntries[i] = ge;
+                }
+                if (!ge || ge->width == 0 || ge->height == 0) continue;
+
+                // run.points[i] is already in physical pixels (scaled by displayScale in TextLayer)!
+                float gxPx = absX * displayScale + run.points[i].fX + ge->bearing_x;
+                float gyPx = (absY + vOffsetPts) * displayScale + run.points[i].fY - ge->bearing_y;
+                if (snapToDevicePx) {
+                    gxPx = std::round(gxPx);
+                    gyPx = std::round(gyPx);
+                }
+
+                valdi_glass::MonoSpriteInstance ms{};
+                ms.x = gxPx * invScale;
+                ms.y = gyPx * invScale;
+                ms.w = static_cast<float>(ge->width) * invScale;
+                ms.h = static_cast<float>(ge->height) * invScale;
+                ms.u0 = static_cast<float>(ge->atlas_x) * invAtlas;
+                ms.v0 = static_cast<float>(ge->atlas_y) * invAtlas;
+                ms.u1 = static_cast<float>(ge->atlas_x + ge->width) * invAtlas;
+                ms.v1 = static_cast<float>(ge->atlas_y + ge->height) * invAtlas;
+                ms.color_r = linColor.r;
+                ms.color_g = linColor.g;
+                ms.color_b = linColor.b;
+                ms.color_a = linColor.a;
+                ms.clip_id = clipId;
+                ms.vibrancy = vibrancy;
+                outScene.push_mono_sprite(ms);
+            }
+            if (!cacheValid) {
+                run.cachedAtlasEpoch = atlas.reset_epoch();
+            }
+        }
+    }
+
+    emitVisualEntries(false);
+}
+
+void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
+                                                        float absX,
+                                                        float absY,
+                                                        float opacity,
+                                                        uint32_t clipId,
+                                                        float squircleN,
+                                                        valdi_glass::GlassScene& outScene,
+                                                        valdi_glass::TextAtlas& atlas) {
+    struct State {
+        SkMatrix mat;
+        float alpha = 1.0f;
+    };
+    std::vector<State> stack;
+    stack.push_back({SkMatrix::I(), opacity});
+
+    const float invAtlas = 1.0f / static_cast<float>(valdi_glass::TextAtlas::kAtlasSize);
+
+    for (const auto& cmd : pic.commands()) {
+        switch (cmd.kind) {
+            case SkipDrawOpKind::Save:
+                stack.push_back(stack.back());
+                break;
+            case SkipDrawOpKind::SaveLayer: {
+                State next = stack.back();
+                if (cmd.hasPaint) next.alpha *= cmd.paint.getAlphaf();
+                stack.push_back(next);
+                break;
+            }
+            case SkipDrawOpKind::Restore:
+                if (stack.size() > 1) stack.pop_back();
+                break;
+            case SkipDrawOpKind::Concat:
+                stack.back().mat.preConcat(cmd.matrix);
+                break;
+            case SkipDrawOpKind::DrawRect: {
+                SkRect r = stack.back().mat.mapRect(cmd.rect);
+                auto col = skColorToLinear(cmd.paint.getColor(), stack.back().alpha);
+                bool isStroke = cmd.paint.getStyle() == SkPaint::kStroke_Style;
+                valdi_glass::QuadInstance q{};
+                q.x = absX + r.fLeft; q.y = absY + r.fTop; q.w = r.width(); q.h = r.height();
+                if (isStroke) {
+                    q.border_r = col.r; q.border_g = col.g; q.border_b = col.b; q.border_a = col.a;
+                    q.border_width = cmd.paint.getStrokeWidth();
+                } else {
+                    q.fill_r = q.fill2_r = col.r;
+                    q.fill_g = q.fill2_g = col.g;
+                    q.fill_b = q.fill2_b = col.b;
+                    q.fill_a = q.fill2_a = col.a;
+                }
+                q.squircle_n = squircleN;
+                q.clip_id = clipId;
+                outScene.push_quad(q);
+                break;
+            }
+            case SkipDrawOpKind::DrawPath: {
+                SkPath p = cmd.path;
+                p.transform(stack.back().mat);
+                auto col = skColorToLinear(cmd.paint.getColor(), stack.back().alpha);
+                if (p.simpleShape() != SkPath::SimpleShape::None) {
+                    SkRect r = p.simpleRect();
+                    const auto& sr = p.simpleRadii();
+                    bool isStroke = cmd.paint.getStyle() == SkPaint::kStroke_Style;
+                    valdi_glass::QuadInstance q{};
+                    q.x = absX + r.fLeft; q.y = absY + r.fTop; q.w = r.width(); q.h = r.height();
+                    q.r0 = sr[0]; q.r1 = sr[2]; q.r2 = sr[4]; q.r3 = sr[6];
+                    if (isStroke) {
+                        q.border_r = col.r; q.border_g = col.g; q.border_b = col.b; q.border_a = col.a;
+                        q.border_width = cmd.paint.getStrokeWidth();
+                    } else {
+                        q.fill_r = q.fill2_r = col.r;
+                        q.fill_g = q.fill2_g = col.g;
+                        q.fill_b = q.fill2_b = col.b;
+                        q.fill_a = q.fill2_a = col.a;
+                    }
+                    q.squircle_n = (p.simpleShape() == SkPath::SimpleShape::Oval) ? 2.0f : squircleN;
+                    q.clip_id = clipId;
+                    outScene.push_quad(q);
+                } else {
+                    SkRect localB{};
+                    if (const auto* ge = rasterizeOrGetVectorPath(p, cmd.paint, outScene.scale_factor, localB, atlas)) {
+                        valdi_glass::MonoSpriteInstance ms{};
+                        ms.x = absX + localB.fLeft;
+                        ms.y = absY + localB.fTop;
+                        ms.w = localB.width();
+                        ms.h = localB.height();
+                        ms.u0 = static_cast<float>(ge->atlas_x) * invAtlas;
+                        ms.v0 = static_cast<float>(ge->atlas_y) * invAtlas;
+                        ms.u1 = static_cast<float>(ge->atlas_x + ge->width) * invAtlas;
+                        ms.v1 = static_cast<float>(ge->atlas_y + ge->height) * invAtlas;
+                        ms.color_r = col.r; ms.color_g = col.g; ms.color_b = col.b; ms.color_a = col.a;
+                        ms.clip_id = clipId;
+                        outScene.push_mono_sprite(ms);
+                    }
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}
+
+} // namespace snap::drawing

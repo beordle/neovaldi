@@ -1,0 +1,172 @@
+try-import %workspace%/.bazelrc.internal
+try-import %workspace%/.bazelrc.local
+
+# Shared with the opt-in Linux host; keep its compiler/toolchain flags aligned.
+import %workspace%/bzl/valdi/common.bazelrc
+
+common --bes_instance_name=client
+common --enable_platform_specific_config
+
+# Flags for compilation
+common --define enable_web=true
+
+# Android SDK/NDK toolchains are not registered in MODULE.bazel, so iOS-only builds never fetch them.
+# Any build of an Android target needs this config (--config=android and android_strict_cxx include it).
+build:android_toolchains --extra_toolchains=@rules_android//toolchains/android:all
+build:android_toolchains --extra_toolchains=@rules_android//toolchains/android_sdk:all
+build:android_toolchains --extra_toolchains=@androidsdk//:sdk-toolchain
+build:android_toolchains --extra_toolchains=@androidsdk//:all
+build:android_toolchains --extra_toolchains=@androidndk//:all
+build:android_strict_cxx --config=android_toolchains
+
+# Per-platform configs: an iOS build should not fetch or generate Android outputs, and vice versa.
+build:ios --//bzl/valdi:target_platforms=ios
+build:android --//bzl/valdi:target_platforms=android
+build:android --define=client_repo_arm64=true
+build:android --config=android_toolchains
+
+## Disable sandboxing for macs, both laptops and in CI; the performance hit is much too high.
+build:macos --spawn_strategy=local
+build:linux --sandbox_writable_path=/var/tmp
+
+# iOS and Apple cc changes and hacks
+## For Objective-C source files
+build --per_file_copt=.*\.mm\$@-std=c++20
+build --host_per_file_copt=.*\.mm\$@-std=c++20
+build --ios_minimum_os=15.0
+
+## TODO: (dchapp) this is currently needed otherwise -O0 and -DDEBUG=1 get passed to compilations of .mm/.m for production flavor builds
+build --experimental_objc_fastbuild_options=""
+## HACK inject this in the default toolchain which is only used on macos until we switch to bazel_toolchains
+build:macos --copt=-fvisibility=hidden
+
+# java configuration
+## Disable some java checks for now, djinni generates code that errors out
+build --javacopt=-XepDisableAllChecks
+## rules_java 8.13.0 emits the java launcher's JAVABIN with the pre-Bazel-8 external/ prefix
+## (JAVABIN=external/rules_java++toolchains+<jdk>/bin/java, resolved under $JAVA_RUNFILES/_main/)
+## while emitting the classpath with Bazel 8's layout, where external repos sit at the runfiles
+## root. The JDK is therefore never found and every java_test dies with exit 126 before running a
+## line. Restoring the legacy runfiles tree makes both spellings resolve.
+##
+## Stopgap: this flag is deprecated and will eventually be removed from Bazel. The durable fix is a
+## rules_java bump past 8.13.0, at which point this line should go.
+build --legacy_external_runfiles
+
+build --define=android_dexmerger_tool=d8_dexmerger
+build --define=android_incremental_dexing_tool=d8_dexbuilder
+build --define=android_standalone_dexing_tool=d8_compat_dx
+build --incremental_dexing
+
+# Disable 3rd party libs warnings (bzlmod canonical names use module~ suffix)
+build --per_file_copt=external/protobuf[^/]*/.*\$@-Wno-everything
+build --per_file_copt=external/boringssl[^/]*/.*\$@-Wno-everything
+
+## Disable sandboxing for macs, both laptops and in CI; the performance hit is much too high.
+build:macos --spawn_strategy=local
+build:linux --sandbox_writable_path=/var/tmp
+
+# Disk cache disabled by default for internal builds (saves disk space on dev machines).
+# CI overrides this via .bazelrc.ci which is imported last (see bottom of file).
+# https://docs.google.com/document/d/1N8W_M83n9jhMi7pgUhXuEuxypb3dmlHBu_CG_eXipXI/edit?usp=sharing
+build --disk_cache=""
+
+# common build configuration
+build --generate_json_trace_profile
+# enable grpc log
+build --remote_grpc_log=/tmp/snap_client_grpc.log
+build --experimental_reuse_sandbox_directories
+
+# Default JS engine
+build --flag_alias=valdi_js_engine=@valdi//bzl/valdi:js_engine
+build --valdi_js_engine=hermes
+
+common --@aspect_rules_ts//ts:skipLibCheck=always
+
+# cargo-bazel computes platform-specific lock digests (the binary itself
+# differs per OS), so a lockfile generated on macOS will fail validation
+# on Linux and vice versa. Auto-repin so builds work on any platform.
+build --repo_env=CARGO_BAZEL_REPIN=true
+
+# AddressSanitizer, used by the nightly sanitizer job (tools/ci/sanitizer_tests.sh) to catch
+# teardown / threading memory-safety bugs (use-after-free, heap corruption) that an optimized build
+# hides. Instrumented and not remotely cached, so it is a slow full build -- nightly / manual only,
+# never per-PR. Hermes is excluded at the test level (its parser trips a benign stack-use-after-scope
+# under ASan); the QuickJS engines cover the ThreadedDispatchQueue teardown paths.
+build:asan --copt=-fsanitize=address
+build:asan --copt=-fno-omit-frame-pointer
+build:asan --copt=-Og
+build:asan --copt=-g
+build:asan --copt=-Wno-macro-redefined
+build:asan --linkopt=-fsanitize=address
+build:asan --test_env=ASAN_OPTIONS=detect_leaks=0:halt_on_error=1
+
+# ThreadSanitizer, used by the nightly TSan mode of tools/ci/sanitizer_tests.sh (`tsan` argument) to
+# surface data races in the runtime's threading (ThreadedDispatchQueue, JS thread hand-off). Same
+# cost profile as asan: instrumented, slow, nightly / manual only. Hermes is excluded at the test
+# level, like asan; QuickJS engines only.
+build:tsan --copt=-fsanitize=thread
+build:tsan --copt=-fno-omit-frame-pointer
+build:tsan --copt=-Og
+build:tsan --copt=-g
+build:tsan --copt=-Wno-macro-redefined
+build:tsan --linkopt=-fsanitize=thread
+build:tsan --test_env=TSAN_OPTIONS=halt_on_error=1
+
+# Strict Android C++: compiles Valdi's Android C++ the way a larger Android app that vendors Valdi
+# does, so code that only breaks under those flags fails public CI instead of failing downstream.
+# Used by tools/ci/build_android_cpp_strict.sh; arm64-only (the --target override below is arm64).
+#
+# The default public Android build uses rules_android_ndk's toolchain, which differs in three ways
+# that hide real -Werror failures:
+#   1. It targets API 31. Downstream builds target API 21, where bionic hides newer libc symbols
+#      (aligned_alloc, getrandom, ...) and using them is a hard "undeclared identifier" error.
+#   2. Its default flags pass -Wno-deprecated, so C++20 deprecations (enum-enum arithmetic,
+#      implicit [=] capture of this, volatile compound ops, ...) never reach Valdi's -Werror.
+#   3. It passes -Wno-* for a batch of warnings clang enables by default (return-type-c-linkage,
+#      final-dtor-non-final-class, implicit-const-int-float-conversion, ...). -Wall/-Wextra in
+#      Valdi's copts don't turn these back on because they aren't in those groups.
+# --copt lands after the toolchain's flags and before each target's copts, so this re-enables
+# exactly clang's default-on diagnostics and per-target -Wno-* still win, as they do downstream.
+build:android_strict_cxx --platforms=@snap_platforms//os:android_arm64
+build:android_strict_cxx --compilation_mode=dbg
+build:android_strict_cxx --copt=--target=aarch64-linux-android21
+build:android_strict_cxx --copt=-Og
+build:android_strict_cxx --copt=-DANDROID
+build:android_strict_cxx --copt=-DANDROID_WITH_JNI
+build:android_strict_cxx --copt=-DBAZEL_BUILD=1
+build:android_strict_cxx --copt=-DDJINNI_DISABLE_DESCRIPTION_METHODS
+build:android_strict_cxx --copt=-Wno-unknown-warning-option
+## (2) C++20 deprecations: the group, minus its members clang leaves off by default.
+build:android_strict_cxx --copt=-Wdeprecated
+build:android_strict_cxx --copt=-Wno-deprecated-copy
+build:android_strict_cxx --copt=-Wno-deprecated-copy-with-dtor
+build:android_strict_cxx --copt=-Wno-deprecated-copy-with-user-provided-copy
+build:android_strict_cxx --copt=-Wno-deprecated-copy-with-user-provided-dtor
+build:android_strict_cxx --copt=-Wno-deprecated-dynamic-exception-spec
+build:android_strict_cxx --copt=-Wno-deprecated-literal-operator
+build:android_strict_cxx --copt=-Wno-deprecated-redundant-constexpr-static-def
+## (3) Default-on warnings the NDK toolchain turns off.
+build:android_strict_cxx --copt=-Wambiguous-member-template
+build:android_strict_cxx --copt=-Wdynamic-exception-spec
+build:android_strict_cxx --copt=-Wextern-c-compat
+build:android_strict_cxx --copt=-Wfinal-dtor-non-final-class
+build:android_strict_cxx --copt=-Wgnu-alignof-expression
+build:android_strict_cxx --copt=-Wgnu-variable-sized-type-not-at-end
+build:android_strict_cxx --copt=-Wignored-optimization-argument
+build:android_strict_cxx --copt=-Wimplicit-const-int-float-conversion
+build:android_strict_cxx --copt=-Winvalid-source-encoding
+build:android_strict_cxx --copt=-Wpointer-sign
+build:android_strict_cxx --copt=-Wprivate-header
+build:android_strict_cxx --copt=-Wreserved-user-defined-literal
+build:android_strict_cxx --copt=-Wreturn-type-c-linkage
+build:android_strict_cxx --copt=-Wsigned-unsigned-wchar
+build:android_strict_cxx --copt=-Wtrigraphs
+build:android_strict_cxx --copt=-Wuser-defined-warnings
+## Warnings the downstream build turns off globally (so this config isn't stricter than it).
+build:android_strict_cxx --copt=-Wno-deprecated-builtins
+build:android_strict_cxx --copt=-Wno-nontrivial-memcall
+build:android_strict_cxx --cxxopt=-Wno-unused-private-field
+## Downstream C++ codegen: no C++17 aligned new, no exit-time destructors for statics.
+build:android_strict_cxx --cxxopt=-fno-aligned-allocation
+build:android_strict_cxx --cxxopt=-fno-c++-static-destructors

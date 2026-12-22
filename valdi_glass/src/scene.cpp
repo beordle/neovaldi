@@ -1,0 +1,273 @@
+#include "valdi_glass/scene.hpp"
+
+#include <cmath>
+
+namespace valdi_glass {
+
+static float srgb_chan_to_linear(float c) {
+    if (c <= 0.04045f) return c / 12.92f;
+    return std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+Vec4 srgb_to_linear(float r, float g, float b, float a) {
+    return {srgb_chan_to_linear(r), srgb_chan_to_linear(g), srgb_chan_to_linear(b), a};
+}
+
+Vec4 hex_to_linear(uint32_t rgb_hex, float a) {
+    float r = static_cast<float>((rgb_hex >> 16) & 0xFFu) / 255.0f;
+    float g = static_cast<float>((rgb_hex >> 8) & 0xFFu) / 255.0f;
+    float b = static_cast<float>(rgb_hex & 0xFFu) / 255.0f;
+    return srgb_to_linear(r, g, b, a);
+}
+
+void SpringState::step(float dt) {
+    // Semi-implicit Euler with sub-stepping for unconditional stability at 60/120Hz.
+    constexpr int kSubSteps = 4;
+    float h = dt / static_cast<float>(kSubSteps);
+    for (int i = 0; i < kSubSteps; ++i) {
+        float force = -stiffness * (value - target) - damping * velocity;
+        velocity += force * h;
+        value += velocity * h;
+    }
+}
+
+bool SpringState::is_settled(float eps) const {
+    return std::fabs(value - target) < eps && std::fabs(velocity) < eps;
+}
+
+void GlassScene::reset(float w, float h, float scale, Vec4 clear) {
+    viewport_w = w;
+    viewport_h = h;
+    scale_factor = scale;
+    clear_color = clear;
+    clips.clear();
+    shadows.clear();
+    quads.clear();
+    mono_sprites.clear();
+    poly_sprites.clear();
+    glasses.clear();
+    jfa_glasses.clear();
+    var_blurs.clear();
+    mesh_grads.clear();
+    batches.clear();
+    active_layer = CompositorLayer::Auto;
+    seen_glass_in_auto = false;
+    // Clip 0 is always the full viewport.
+    clips.push_back({0.0f, 0.0f, w, h, 0.0f, 4.0f, 0.0f, 0.0f});
+}
+
+uint32_t GlassScene::push_clip(Rect r, float radius, float squircle_n) {
+    uint32_t id = static_cast<uint32_t>(clips.size());
+    clips.push_back({r.x, r.y, r.w, r.h, radius, squircle_n, 0.0f, 0.0f});
+    return id;
+}
+
+static CompositorLayer resolve_batch_layer(GlassScene& sc, BatchKind kind) {
+    bool is_glass_like = (kind == BatchKind::GlassBg || kind == BatchKind::GlassFg ||
+                          kind == BatchKind::JfaGlass || kind == BatchKind::VariableBlur);
+    if (sc.active_layer != CompositorLayer::Auto) {
+        if (is_glass_like && sc.active_layer == CompositorLayer::Background) {
+            return CompositorLayer::Content;
+        }
+        return sc.active_layer;
+    }
+    if (is_glass_like) {
+        sc.seen_glass_in_auto = true;
+        return CompositorLayer::Content;
+    }
+    return sc.seen_glass_in_auto ? CompositorLayer::Content : CompositorLayer::Background;
+}
+
+static void append_batch(std::vector<DrawBatch>& batches,
+                         BatchKind kind,
+                         uint32_t index,
+                         CompositorLayer layer,
+                         uint64_t tex_id = 0) {
+    if (!batches.empty() && batches.back().kind == kind &&
+        batches.back().layer == layer &&
+        batches.back().texture_id == tex_id &&
+        batches.back().offset + batches.back().count == index) {
+        batches.back().count++;
+    } else {
+        batches.push_back({kind, index, 1, tex_id, layer});
+    }
+}
+
+void GlassScene::push_shadow(const ShadowInstance& s) {
+    uint32_t idx = static_cast<uint32_t>(shadows.size());
+    shadows.push_back(s);
+    append_batch(batches, BatchKind::Shadow, idx, resolve_batch_layer(*this, BatchKind::Shadow));
+}
+
+void GlassScene::push_quad(const QuadInstance& q) {
+    uint32_t idx = static_cast<uint32_t>(quads.size());
+    quads.push_back(q);
+    append_batch(batches, BatchKind::Quad, idx, resolve_batch_layer(*this, BatchKind::Quad));
+}
+
+void GlassScene::push_mono_sprite(const MonoSpriteInstance& sp) {
+    uint32_t idx = static_cast<uint32_t>(mono_sprites.size());
+    mono_sprites.push_back(sp);
+    append_batch(batches, BatchKind::MonoSprite, idx, resolve_batch_layer(*this, BatchKind::MonoSprite));
+}
+
+void GlassScene::push_poly_sprite(const PolySpriteInstance& sp, uint64_t external_tex_id) {
+    uint32_t idx = static_cast<uint32_t>(poly_sprites.size());
+    poly_sprites.push_back(sp);
+    append_batch(batches, BatchKind::PolySprite, idx, resolve_batch_layer(*this, BatchKind::PolySprite), external_tex_id);
+}
+
+uint32_t GlassScene::push_glass_bg(const GlassInstance& g) {
+    uint32_t idx = static_cast<uint32_t>(glasses.size());
+    glasses.push_back(g);
+    CompositorLayer layer = resolve_batch_layer(*this, BatchKind::GlassBg);
+    if (!batches.empty() && batches.back().kind == BatchKind::GlassBg &&
+        batches.back().layer == layer &&
+        batches.back().offset + batches.back().count == idx &&
+        batches.back().offset < glasses.size() &&
+        glasses[batches.back().offset].merge_group == g.merge_group) {
+        batches.back().count++;
+    } else {
+        batches.push_back({BatchKind::GlassBg, idx, 1, 0, layer});
+    }
+    return idx;
+}
+
+void GlassScene::push_glass_fg(uint32_t glass_offset, uint32_t glass_count) {
+    if (glass_count == 0) return;
+    CompositorLayer layer = resolve_batch_layer(*this, BatchKind::GlassFg);
+    if (!batches.empty() && batches.back().kind == BatchKind::GlassFg &&
+        batches.back().layer == layer &&
+        batches.back().offset + batches.back().count == glass_offset &&
+        batches.back().offset < glasses.size() &&
+        glass_offset < glasses.size() &&
+        glasses[batches.back().offset].merge_group == glasses[glass_offset].merge_group) {
+        batches.back().count += glass_count;
+    } else {
+        batches.push_back({BatchKind::GlassFg, glass_offset, glass_count, 0, layer});
+    }
+}
+
+void GlassScene::push_variable_blur(const VariableBlurInstance& vb) {
+    uint32_t idx = static_cast<uint32_t>(var_blurs.size());
+    var_blurs.push_back(vb);
+    append_batch(batches, BatchKind::VariableBlur, idx, resolve_batch_layer(*this, BatchKind::VariableBlur));
+}
+
+void GlassScene::push_jfa_glass(const JfaGlassInstance& jg) {
+    uint32_t idx = static_cast<uint32_t>(jfa_glasses.size());
+    jfa_glasses.push_back(jg);
+    append_batch(batches, BatchKind::JfaGlass, idx, resolve_batch_layer(*this, BatchKind::JfaGlass));
+}
+
+void GlassScene::push_mesh_gradient(const MeshGradientInstance& mg) {
+    uint32_t idx = static_cast<uint32_t>(mesh_grads.size());
+    mesh_grads.push_back(mg);
+    CompositorLayer layer = (active_layer == CompositorLayer::Auto)
+                                ? CompositorLayer::Background
+                                : active_layer;
+    append_batch(batches, BatchKind::MeshGradient, idx, layer);
+}
+
+void GlassScene::coalesce_disjoint_batches() {
+    if (batches.size() < 2) return;
+
+    struct Box { float x0, y0, x1, y1; bool barrier; };
+    auto box_overlaps = [](const Box& a, const Box& b) {
+        return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+    };
+    auto compute_box = [&](const DrawBatch& b) -> Box {
+        if (b.kind == BatchKind::VariableBlur || b.kind == BatchKind::JfaGlass || b.kind == BatchKind::MeshGradient) {
+            return {0.0f, 0.0f, viewport_w, viewport_h, true};
+        }
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        auto acc = [&](float x, float y, float w, float h, float pad) {
+            x0 = std::min(x0, x - pad); y0 = std::min(y0, y - pad);
+            x1 = std::max(x1, x + w + pad); y1 = std::max(y1, y + h + pad);
+        };
+        switch (b.kind) {
+            case BatchKind::Shadow:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < shadows.size(); ++k) {
+                    const auto& s = shadows[b.offset + k]; acc(s.x, s.y, s.w, s.h, 36.0f);
+                }
+                break;
+            case BatchKind::Quad:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < quads.size(); ++k) {
+                    const auto& q = quads[b.offset + k]; acc(q.x, q.y, q.w, q.h, 4.0f);
+                }
+                break;
+            case BatchKind::MonoSprite:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < mono_sprites.size(); ++k) {
+                    const auto& sp = mono_sprites[b.offset + k]; acc(sp.x, sp.y, sp.w, sp.h, 2.0f);
+                }
+                break;
+            case BatchKind::PolySprite:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < poly_sprites.size(); ++k) {
+                    const auto& ps = poly_sprites[b.offset + k]; acc(ps.x, ps.y, ps.w, ps.h, 2.0f);
+                }
+                break;
+            case BatchKind::GlassBg:
+            case BatchKind::GlassFg:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < glasses.size(); ++k) {
+                    const auto& g = glasses[b.offset + k]; acc(g.x, g.y, g.w, g.h, 24.0f);
+                }
+                break;
+            default:
+                return {0.0f, 0.0f, viewport_w, viewport_h, true};
+        }
+        if (x1 <= x0 || y1 <= y0) return {0.0f, 0.0f, 0.0f, 0.0f, false};
+        return {x0, y0, x1, y1, false};
+    };
+
+    auto can_merge = [&](const DrawBatch& a, const DrawBatch& b) -> bool {
+        if (a.kind != b.kind || a.layer != b.layer || a.texture_id != b.texture_id) return false;
+        if (a.offset + a.count != b.offset) return false;
+        if ((a.kind == BatchKind::GlassBg || a.kind == BatchKind::GlassFg) &&
+            a.offset < glasses.size() && b.offset < glasses.size()) {
+            if (glasses[a.offset].merge_group != glasses[b.offset].merge_group) return false;
+        }
+        return true;
+    };
+
+    std::vector<DrawBatch> out;
+    std::vector<Box> out_boxes;
+    out.reserve(batches.size());
+    out_boxes.reserve(batches.size());
+
+    for (const auto& cur : batches) {
+        Box cb = compute_box(cur);
+        if (!cb.barrier && !out.empty()) {
+            // Walk backwards past spatially disjoint same-layer batches to find a contiguous-offset merge target!
+            int merge_idx = -1;
+            for (int i = static_cast<int>(out.size()) - 1; i >= 0; --i) {
+                if (out[i].layer != cur.layer || out_boxes[i].barrier) break;
+                if (can_merge(out[i], cur)) {
+                    // For GlassBg/GlassFg with merge_group==0, also verify cur doesn't overlap out[i] itself!
+                    if ((cur.kind == BatchKind::GlassBg || cur.kind == BatchKind::GlassFg) &&
+                        cur.offset < glasses.size() && glasses[cur.offset].merge_group == 0 &&
+                        box_overlaps(out_boxes[i], cb)) {
+                        break;
+                    }
+                    merge_idx = i;
+                    break;
+                }
+                if (box_overlaps(out_boxes[i], cb)) {
+                    break;
+                }
+            }
+            if (merge_idx >= 0) {
+                out[merge_idx].count += cur.count;
+                out_boxes[merge_idx].x0 = std::min(out_boxes[merge_idx].x0, cb.x0);
+                out_boxes[merge_idx].y0 = std::min(out_boxes[merge_idx].y0, cb.y0);
+                out_boxes[merge_idx].x1 = std::max(out_boxes[merge_idx].x1, cb.x1);
+                out_boxes[merge_idx].y1 = std::max(out_boxes[merge_idx].y1, cb.y1);
+                continue;
+            }
+        }
+        out.push_back(cur);
+        out_boxes.push_back(cb);
+    }
+    batches = std::move(out);
+}
+
+} // namespace valdi_glass

@@ -1,0 +1,236 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace valdi_glass {
+
+struct Vec2 {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+struct Vec4 {
+    float r = 0.0f;
+    float g = 0.0f;
+    float b = 0.0f;
+    float a = 1.0f;
+};
+
+struct Rect {
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+};
+
+// Linear RGBA color helper (converts sRGB 0..1 to linear light for RGBA16F compositing).
+Vec4 srgb_to_linear(float r, float g, float b, float a = 1.0f);
+Vec4 hex_to_linear(uint32_t rgb_hex, float a = 1.0f);
+
+// GPU-aligned (16-byte) instanced primitives inspired by Zed GPUI & Apple RenderBox.
+struct alignas(16) QuadInstance {
+    float x, y, w, h;                  // bounds in logical points
+    float r0, r1, r2, r3;              // corner radii (TL, TR, BR, BL)
+    float fill_r, fill_g, fill_b, fill_a;
+    float fill2_r, fill2_g, fill2_b, fill2_a; // bottom/end gradient color (same as fill if solid)
+    float border_r, border_g, border_b, border_a;
+    float border_width;
+    float squircle_n;                  // 2.0 = circular, ~4.0 = Apple continuous squircle
+    float grad_angle;                  // 0 = vertical top->bottom, 1 = diagonal
+    uint32_t clip_id;
+};
+
+struct alignas(16) ShadowInstance {
+    float x, y, w, h;
+    float radius;
+    float blur;
+    float offset_x;
+    float offset_y;
+    float color_r, color_g, color_b, color_a;
+    float spread;
+    float squircle_n;
+    uint32_t clip_id;
+    float rotation = 0.0f;
+};
+
+struct alignas(16) MonoSpriteInstance {
+    float x, y, w, h;
+    float u0, v0, u1, v1;
+    float color_r, color_g, color_b, color_a;
+    uint32_t clip_id;
+    float rotation = 0.0f;
+    uint32_t vibrancy = 0;
+    uint32_t _pad2 = 0;
+};
+
+// Full-color RGBA sprite (photos, avatars, app icons, color emoji) with analytic Squircle clipping.
+struct alignas(16) PolySpriteInstance {
+    float x, y, w, h;
+    float u0, v0, u1, v1;
+    float opacity;
+    float radius;
+    float squircle_n;
+    uint32_t clip_id;
+    float rotation = 0.0f;
+    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
+};
+
+// Liquid Glass region rendered via the Apple 26 Two-Layer Sandwich RGBA16F pipeline:
+//   Pass 1 (GlassBg): Dual Kawase pyramid + SDF (analytic or JFA) + Outer-Bevel refraction
+//                     + 3x4 Linear Vibrancy Color Matrix + internal edge caustic (UNDER children)
+//   Pass 2 (Content): Normal Quads / Glyphs / PolySprites / nested Views drawn INSIDE the glass
+//   Pass 3 (GlassFg): Narrow Inner-Bevel dual-light (pointer-reactive key+fill) Fresnel specular rim
+//                     with EDR (>1.0) headroom + subtle inner rim shadow + outer light-mode hairline (OVER children)
+struct alignas(16) GlassInstance {
+    float x, y, w, h;
+    float radius;                      // uniform squircle radius
+    float bevel_width;                 // outer refractive bevel width in points (e.g. 18..28)
+    float refract_strength;            // optical refraction displacement in points (e.g. 14..26)
+    float blur_lod;                    // continuous blur mipmap LOD (0..2)
+    float tint_r, tint_g, tint_b, tint_a; // linear tint overlay
+    float rim_intensity;               // Fresnel specular edge highlight strength
+    float saturation;                  // 3x4 linear vibrancy saturation boost (e.g. 1.25..1.6)
+    float squircle_n;                  // continuous curvature exponent (~4.0)
+    uint32_t merge_group;              // elements sharing merge_group > 0 smoothly fuse (smin)
+    float inner_bevel_width;           // narrow inner bevel for crisp specular rim & caustic (e.g. 4..8)
+    float vibrancy_lift;               // linear luminance lift bias in 3x4 color matrix (e.g. 0.01..0.04)
+    float edr_specular_gain;           // EDR specular headroom multiplier (>1.0 glows on XDR)
+    float inner_shadow_strength;       // subtle inner rim shadow for physical glass thickness
+    float outer_stroke_alpha;          // Light-Mode subtle cool-grey hairline outer rim (e.g. 0.14 on white)
+    float vel_x, vel_y;                // spring velocity for subtle liquid squish deformation
+    uint32_t is_nested;                // 1 = nested inside another Glass/VarBlur (reuses backdrop mip, no recursive blur!)
+};
+
+// Arbitrary-shape Liquid Glass powered by Jump Flooding Algorithm (JFA):
+// Renders any alpha-masked glyph/icon into a seed mask -> log2(N) JFA jump passes -> exact RGBA16F SDF + normal!
+struct alignas(16) JfaGlassInstance {
+    float x, y, w, h;                  // bounds of the arbitrary mask in logical points
+    float u0, v0, u1, v1;              // UV rect inside the glyph/mask atlas
+    float bevel_width;
+    float refract_strength;
+    float blur_lod;
+    float rim_intensity;
+    float tint_r, tint_g, tint_b, tint_a;
+    float saturation;
+    float edr_specular_gain;
+    float vibrancy_lift;
+    uint32_t shape_kind;               // 0 = glyph atlas mask, 1 = procedural 4-point star, 2 = procedural heart/drop
+};
+
+// Progressive Variable Blur region (Apple 26 scroll-edge blur under toolbars/headers).
+struct alignas(16) VariableBlurInstance {
+    float x, y, w, h;                  // bounds in logical points
+    float grad_x0, grad_y0;            // UV point where blur = max_blur_lod (e.g. 0, 0 = top)
+    float grad_x1, grad_y1;            // UV point where blur = 0 (sharp) (e.g. 0, 1 = bottom)
+    float tint_r, tint_g, tint_b, tint_a; // progressive tint (modulated by blur mask)
+    float max_blur_lod;                // max Kawase pyramid LOD (0..2)
+    float radius;                      // optional corner radius
+    float squircle_n;                  // curvature exponent
+    uint32_t clip_id;
+};
+
+// Native GPU 3x3 Bicubic MeshGradient (Apple 26 / SwiftUI fluid mesh background in linear RGBA16F).
+struct alignas(16) MeshGradientInstance {
+    float x, y, w, h;
+    float colors[9][4];                // 3x3 grid of linear RGBA control colors
+    float points[9][2];                // 3x3 grid of normalized (0..1) control positions (animated!)
+    float radius;
+    float squircle_n;
+    float time_sec;
+    uint32_t clip_id;
+};
+
+struct alignas(16) ClipRect {
+    float x, y, w, h;
+    float radius = 0.0f;
+    float squircle_n = 4.0f;
+    float _pad0 = 0.0f;
+    float _pad1 = 0.0f;
+};
+
+// Damped spring animator (matches Valdi IViewManager::createAnimator stiffness/damping).
+struct SpringState {
+    float value = 0.0f;
+    float velocity = 0.0f;
+    float target = 0.0f;
+    float stiffness = 320.0f;
+    float damping = 28.0f;
+
+    void step(float dt);
+    bool is_settled(float eps = 0.01f) const;
+};
+
+// Draw batch command preserving exact painter's Z-order across all primitives.
+enum class BatchKind : uint32_t {
+    Shadow = 0,
+    Quad = 1,
+    MonoSprite = 2,
+    PolySprite = 3,
+    GlassBg = 4,
+    GlassFg = 5,
+    VariableBlur = 6,
+    JfaGlass = 7,
+    MeshGradient = 8,
+};
+
+// Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
+//   Background: Wallpaper / MeshGradient / background ribbons -> cached in rt_bg_mip_ (4-Mip pyramid, immutable mid-frame!)
+//   Content:    Main page cards & controls -> samples rt_bg_mip_, composited & cached in rt_content_
+//   Overlay:    Floating Dock, Sheet, Modals, Banners, NavStack -> samples rt_overlay_mip_ (tight ROI blur of rt_content_)
+enum class CompositorLayer : uint8_t {
+    Auto = 0,
+    Background = 1,
+    Content = 2,
+    Overlay = 3,
+};
+
+struct DrawBatch {
+    BatchKind kind;
+    uint32_t offset;
+    uint32_t count;
+    uint64_t texture_id = 0; // Optional ExternalTexture ID for BatchKind::PolySprite
+    CompositorLayer layer = CompositorLayer::Content;
+};
+
+// Immutable per-frame flat scene submitted to the GPU backend.
+struct GlassScene {
+    float viewport_w = 0.0f;
+    float viewport_h = 0.0f;
+    float scale_factor = 2.0f;
+    float pointer_x = 0.28f;           // normalized 0..1 pointer position for reactive specular light
+    float pointer_y = 0.22f;
+    float blur_scroll_y = 0.0f;        // active scroll offset (pts) for 120Hz Kawase Texel Snapping
+    Vec4 clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+
+    std::vector<ClipRect> clips;
+    std::vector<ShadowInstance> shadows;
+    std::vector<QuadInstance> quads;
+    std::vector<MonoSpriteInstance> mono_sprites;
+    std::vector<PolySpriteInstance> poly_sprites;
+    std::vector<GlassInstance> glasses;
+    std::vector<JfaGlassInstance> jfa_glasses;
+    std::vector<VariableBlurInstance> var_blurs;
+    std::vector<MeshGradientInstance> mesh_grads;
+    std::vector<DrawBatch> batches;
+    CompositorLayer active_layer = CompositorLayer::Auto;
+    bool seen_glass_in_auto = false;
+
+    void reset(float w, float h, float scale, Vec4 clear = {0.0f, 0.0f, 0.0f, 1.0f});
+    uint32_t push_clip(Rect r, float radius = 0.0f, float squircle_n = 4.0f);
+    void push_shadow(const ShadowInstance& s);
+    void push_quad(const QuadInstance& q);
+    void push_mono_sprite(const MonoSpriteInstance& sp);
+    void push_poly_sprite(const PolySpriteInstance& sp, uint64_t external_tex_id = 0);
+    // Returns the index in `glasses` so a matching GlassFg batch can be emitted after children.
+    uint32_t push_glass_bg(const GlassInstance& g);
+    void push_glass_fg(uint32_t glass_offset, uint32_t glass_count = 1);
+    void push_variable_blur(const VariableBlurInstance& vb);
+    void push_jfa_glass(const JfaGlassInstance& jg);
+    void push_mesh_gradient(const MeshGradientInstance& mg);
+    // Universal spatial batch coalescer: merges non-overlapping consecutive batches of identical kind & layer.
+    void coalesce_disjoint_batches();
+};
+
+} // namespace valdi_glass

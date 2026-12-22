@@ -1,0 +1,21 @@
+import { __v } from '../valdi_core_shim.mjs';
+import { Component } from '../valdi_core_shim.mjs';
+import { radii, themeColors } from './tokens.js';
+/** Cross-platform iOS-style dot page indicator with optional capsule backdrop. */
+export class PageControl extends Component {
+    onRender() {
+        const { id, label, count, current, showBackground = true, dark, onChange } = this.viewModel;
+        const c = themeColors(dark);
+        const indices = Array.from({ length: Math.max(0, count) }, (_, index) => index);
+        __v("view", { accessibilityId: id, accessibilityLabel: label, minHeight: 36, justifyContent: "center", alignItems: "center" }, () => {
+            __v("view", { flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: showBackground ? 12 : 0, paddingRight: showBackground ? 12 : 0, height: 24, borderRadius: radii.pill, backgroundColor: showBackground ? c.trackSoft : undefined }, () => {
+                indices.forEach(index => {
+                    const selected = index === current;
+                    __v("view", { key: String(index), accessibilityId: `${id}-dot-${index}`, accessibilityLabel: `第 ${index + 1} 页`, accessibilityCategory: onChange ? 'button' : 'view', accessibilityStateSelected: selected, onTap: onChange ? () => onChange(index) : undefined, width: 10, height: 10, justifyContent: "center", alignItems: "center" }, () => {
+                        __v("view", { width: 8, height: 8, borderRadius: 4, backgroundColor: selected ? c.ink : c.trackOff });
+                    });
+                });
+            });
+        });
+    }
+}

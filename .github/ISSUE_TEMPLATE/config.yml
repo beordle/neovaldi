@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and discussion
+    url: https://github.com/Snapchat/Valdi/discussions
+    about: Ask questions, share ideas, and discuss new features with the community.
+  - name: Documentation
+    url: https://github.com/Snapchat/Valdi/blob/main/docs/README.md
+    about: Guides and API reference for Valdi.
+  - name: Security vulnerability
+    url: https://hackerone.com/snapchat
+    about: Please report security vulnerabilities privately through HackerOne rather than in a public issue.

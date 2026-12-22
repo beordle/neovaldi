@@ -1,0 +1,13 @@
+load("//bzl/valdi:valdi_module.bzl", "valdi_module")
+
+valdi_module(
+    name = "skyglass_preview",
+    srcs = glob(["src/*.ts", "src/*.tsx"]) + ["tsconfig.json"],
+    ios_module_name = "SkyglassPreview",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//apps/opencraft_design_gallery:opencraft_design_gallery",
+        "//src/valdi_modules/src/valdi/valdi_core",
+        "//src/valdi_modules/src/valdi/valdi_tsx",
+    ],
+)

@@ -1,0 +1,257 @@
+load("@build_bazel_rules_swift//swift:swift.bzl", "swift_interop_hint", "swift_library")
+load("//bzl:valdi_library.bzl", "COMMON_COMPILE_FLAGS", "OBJC_FLAGS")
+
+alias(
+    name = "djinni-support-lib",
+    actual = ":djinni_support_lib",
+    visibility = ["//visibility:public"],
+)
+
+# Make visible to other packages who want to export and publish headers
+exports_files(
+    glob([
+        "src/djinni/**/*.*",
+    ]),
+    visibility = ["//visibility:public"],
+)
+
+cc_library(
+    name = "djinni_support_lib",
+    tags = [
+        "core_target",
+        "exported",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":djinni_support_lib_cc",
+    ] + select({
+        "@valdi//bzl/conditions:wasm": [":djinni_support_lib_wasm"],
+        "@valdi//bzl/conditions:ios": [":djinni_support_lib_objc"],
+        "@valdi//bzl/conditions:macos": [":djinni_support_lib_objc"],
+        "@valdi//bzl/conditions:android_with_jni": [":djinni_support_lib_jni"],
+        "//conditions:default": [],
+    }),
+)
+
+JNI_DEFINES = select({
+    "@valdi//bzl/conditions:android_with_jni": ["DATAREF_JNI=1"],
+    "@valdi//bzl/conditions:ios": ["DATAREF_OBJC=1"],
+    "@valdi//bzl/conditions:macos": ["DATAREF_OBJC=1"],
+    "@valdi//bzl/conditions:wasm": ["DATAREF_WASM=1"],
+    # explicitly set to 0 so that the ifdefs in DataRef.hpp won't automatically
+    # choose a platform implementation
+    "//conditions:default": [
+        "DATAREF_JNI=0",
+        "DATAREF_OBJC=0",
+        "DATAREF_WASM=0",
+    ],
+})
+
+cc_library(
+    name = "djinni_support_lib_cc",
+    srcs = glob(["src/djinni/cpp/*.cpp"]),
+    hdrs = glob(["src/djinni/**/*.h*"]),
+    copts = COMMON_COMPILE_FLAGS + ["-fvisibility=default"],
+    defines = JNI_DEFINES,
+    strip_include_prefix = "src",
+    tags = [
+        "core_target",
+        "exported",
+        "exported_c",
+    ],
+    visibility = ["//visibility:public"],
+    alwayslink = True,
+)
+
+cc_library(
+    name = "djinni_support_lib_jni",
+    srcs = glob(
+        ["src/djinni/jni/**/*.cpp"],
+        exclude = ["src/djinni/jni/djinni_main.cpp"],
+    ),
+    hdrs = glob(["src/djinni/**/*.h*"]),
+    copts = ["-Wno-shorten-64-to-32"],
+    defines = ["DATAREF_JNI=1"],
+    target_compatible_with = ["@platforms//os:android"],
+    deps = [":djinni_support_lib_cc"],
+    alwayslink = 1,
+)
+
+swift_interop_hint(
+    name = "djinni_support_lib_objc_swift_interop",
+    module_name = "djinni_support_lib_objc",
+    system_pcms = select({
+        "@valdi//bzl/conditions:explicit_modules": [
+            "@build_bazel_rules_swift//system_sdks:system_sdks",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
+objc_library(
+    name = "djinni_support_lib_objc",
+    srcs = glob([
+        "src/**/*.mm",
+        "src/djinni/objc/*.cpp",
+        "src/djinni/**/*.h",
+    ]),
+    hdrs = glob(
+        [
+            "src/djinni/objc/*.h",
+        ],
+        exclude = [
+            "src/djinni/objc/DJICppWrapperCache+Private.h",
+            "src/djinni/objc/DJIMarshal+Private.h",
+            "src/djinni/objc/DJIObjcWrapperCache+Private.h",
+            "src/djinni/objc/DJIError.h",
+        ],
+    ),
+    aspect_hints = [":djinni_support_lib_objc_swift_interop"],
+    copts = COMMON_COMPILE_FLAGS + OBJC_FLAGS,
+    defines = [
+        "DATAREF_OBJC=1",
+    ],
+    tags = [
+        "core_target",
+        "exported",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [":djinni_support_lib_cc"],
+)
+
+java_library(
+    name = "djinni_support_lib_java",
+    srcs = glob(["src/djinni/java/**/*.java"]),
+    visibility = ["//visibility:public"],
+    deps = [
+        "@android_mvn//:javax_inject_javax_inject",
+    ],
+)
+
+cc_library(
+    name = "djinni_support_lib_wasm",
+    srcs = glob([
+        "src/djinni/wasm/*.cpp",
+        "src/djinni/wasm/*.hpp",
+    ]),
+    hdrs = glob([
+        "src/djinni/wasm/*.hpp",
+        "src/djinni/cpp/*.hpp",
+    ]),
+    copts = [
+        "-fexceptions",
+    ],
+    defines = ["DATAREF_WASM=1"],
+    strip_include_prefix = "src/djinni",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":djinni_support_lib_cc",
+    ],
+)
+
+cc_library(
+    name = "djinni_support_lib_valdi",
+    srcs = glob([
+        "src/djinni/valdi/*.cpp",
+        "src/djinni/valdi/*.hpp",
+    ]),
+    hdrs = glob([
+        "src/djinni/valdi/*.hpp",
+        "src/djinni/cpp/*.hpp",
+    ]),
+    copts = [
+        "-fexceptions",
+    ],
+    strip_include_prefix = "src/djinni",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":djinni_support_lib_cc",
+        "@valdi//valdi_core",
+    ],
+)
+
+cc_test(
+    name = "test_valdi",
+    size = "small",
+    srcs = glob(["test/valdi/**/*.cpp"]),
+    copts = ["-fexceptions"],
+    linkstatic = 1,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":djinni_support_lib_valdi",
+        "@gtest//:gtest_main",
+        "@valdi//valdi_core",
+    ],
+)
+
+SWIFT_CXX_INTEROP_COPTS = [
+    "-cxx-interoperability-mode=default",
+    "-Xcc",
+    "-std=c++20",
+]
+
+# C++/Swift interop can't precompile the swiftxx clang module under explicit modules (no libc++ `std`
+# module in system_sdks); build these targets' C modules implicitly so libc++ resolves. Their public
+# API has C++ types, which library evolution doesn't allow, so they never build with it (even where a
+# build turns it on for every module); their importers `internal import` them.
+SWIFT_CXX_INTEROP_FEATURES = [
+    "-swift.use_c_modules",
+    "-swift.emit_c_module",
+    "-swift.enable_library_evolution",
+    "-swift.emit_swiftinterface",
+    "-swift.emit_private_swiftinterface",
+]
+
+swift_library(
+    name = "djinni_support_lib_swift",
+    # ProtobufMarshaller lives in :djinni_support_lib_swift_protobuf so the core support lib doesn't
+    # force a SwiftProtobuf copy into every app link (iOS apps carry their own).
+    srcs = glob(
+        ["src/djinni/swift/*.swift"],
+        exclude = ["src/djinni/swift/DJProtobuf.swift"],
+    ),
+    copts = SWIFT_CXX_INTEROP_COPTS,
+    features = SWIFT_CXX_INTEROP_FEATURES,
+    module_name = "DjinniSupport",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":djinni_support_lib_swiftxx",
+    ],
+)
+
+# Optional protobuf marshalling support (`ProtobufMarshaller`). Modules whose IDL uses protobuf types
+# add this dep (and `import DjinniSupportProtobuf`) explicitly.
+swift_library(
+    name = "djinni_support_lib_swift_protobuf",
+    srcs = ["src/djinni/swift/DJProtobuf.swift"],
+    copts = SWIFT_CXX_INTEROP_COPTS,
+    features = SWIFT_CXX_INTEROP_FEATURES,
+    module_name = "DjinniSupportProtobuf",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":djinni_support_lib_swift",
+        ":djinni_support_lib_swiftxx",
+        "@swift_protobuf//:SwiftProtobuf",
+    ],
+)
+
+cc_library(
+    name = "djinni_support_lib_swiftxx",
+    srcs = glob(["src/djinni/swiftxx/*.cpp"]),
+    hdrs = glob(["src/djinni/swiftxx/*.hpp"]),
+    aspect_hints = [":djinni_support_lib_swift_interop"],
+    features = SWIFT_CXX_INTEROP_FEATURES,
+    includes = ["src/djinni/swiftxx"],
+    # :djinni_support_lib links the ObjC backend on Apple platforms, which owns the DataRef
+    # constructors; the Swift backend must not define them too (see Data_swift.cpp).
+    local_defines = ["DJINNI_DISABLE_SWIFT_DATAREF_CTORS=1"],
+    visibility = ["//visibility:public"],
+    deps = [":djinni_support_lib"],
+)
+
+swift_interop_hint(
+    name = "djinni_support_lib_swift_interop",
+    module_name = "DjinniSupportCxx",
+    tags = ["manual"],
+)

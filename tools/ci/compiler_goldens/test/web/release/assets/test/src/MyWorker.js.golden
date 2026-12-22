@@ -1,0 +1,14 @@
+module.path = "test/src/MyWorker";
+"use strict";
+var _a;
+const __valdiRuntimeProvider = require("valdi_core/src/ValdiRuntimeProvider");
+if ((_a = __valdiRuntimeProvider.getValdiRuntime()) === null || _a === void 0 ? void 0 : _a.isLoggingEnabled) {
+    console.log('inside worker');
+}
+onmessage = () => {
+    var _a;
+    if ((_a = __valdiRuntimeProvider.getValdiRuntime()) === null || _a === void 0 ? void 0 : _a.isLoggingEnabled) {
+        console.log('worker.onmessage');
+    }
+    postMessage('works');
+};

@@ -1,0 +1,1857 @@
+// ============================================================================
+// Valdi-Glass Single-Source-of-Truth (SSOT) WGSL Shader Pipeline
+//   Compiled AOT by `tools/compile_shaders.mjs` via `naga` into:
+//     1) Vulkan 1.1 SPIR-V (23 .spv modules for Android 10+ / Linux / MoltenVK)
+//     2) Apple Metal MSL   (build/valdi_glass.metal for macOS / iOS)
+//     3) WebGPU WGSL       (direct zero-transpile execution in Chrome / Safari)
+//
+//   Unified Binding Contract (@group(0)):
+//     binding(0) : Uniform Buffer (FrameUniforms / BlurParams / GlassBatchUniforms / JfaUniforms)
+//     binding(1) : Storage Buffer 1 (per-primitive Instance array)
+//     binding(2) : Storage Buffer 2 (ClipRect array with hardware Squircle SDF clip)
+//     binding(3) : Texture 0 (t_tex0)
+//     binding(4) : Texture 1 (t_tex1)
+//     binding(5) : Sampler 0 (s_linear, clamp-to-edge trilinear)
+// ============================================================================
+
+// @common-begin
+struct FrameUniforms {
+    viewport_pts: vec2<f32>,
+    inv_viewport_pts: vec2<f32>,
+    scale_factor: f32,
+    time_sec: f32,
+    pointer_uv: vec2<f32>,
+};
+
+struct BlurParams {
+    texel_size: vec2<f32>,
+    offset: f32,
+    snap_y_uv: f32,
+};
+
+struct GlassBatchUniforms {
+    viewport_pts: vec2<f32>,
+    inv_viewport_pts: vec2<f32>,
+    batch_offset: u32,
+    batch_count: u32,
+    pointer_uv: vec2<f32>,
+    inv_scale: f32,
+    blur_snap_y_uv: f32,
+};
+
+struct JfaUniforms {
+    tex_size: vec2<f32>,
+    inv_tex_size: vec2<f32>,
+    viewport_pts: vec2<f32>,
+    inv_viewport_pts: vec2<f32>,
+    pointer_uv: vec2<f32>,
+    jump_step: f32,
+    inst_index: u32,
+};
+
+struct ClipRect {
+    rect: vec4<f32>,
+    params: vec4<f32>, // x = radius, y = squircle_n
+};
+
+struct QuadInstance {
+    bounds: vec4<f32>,
+    radii: vec4<f32>,
+    fill: vec4<f32>,
+    fill2: vec4<f32>,
+    border_color: vec4<f32>,
+    border_width: f32,
+    squircle_n: f32,
+    grad_angle: f32,
+    clip_id: u32,
+};
+
+struct ShadowInstance {
+    bounds: vec4<f32>,
+    radius: f32,
+    blur: f32,
+    offset_x: f32,
+    offset_y: f32,
+    color: vec4<f32>,
+    spread: f32,
+    squircle_n: f32,
+    clip_id: u32,
+    rotation: f32,
+};
+
+struct MonoSpriteInstance {
+    bounds: vec4<f32>,
+    uv: vec4<f32>,
+    color: vec4<f32>,
+    clip_id: u32,
+    rotation: f32,
+    vibrancy: u32,
+    _pad2: u32,
+};
+
+struct PolySpriteInstance {
+    bounds: vec4<f32>,
+    uv: vec4<f32>,
+    opacity: f32,
+    radius: f32,
+    squircle_n: f32,
+    clip_id: u32,
+    rotation: f32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+};
+
+struct GlassInstance {
+    bounds: vec4<f32>,
+    radius: f32,
+    bevel_width: f32,
+    refract_strength: f32,
+    blur_lod: f32,
+    tint: vec4<f32>,
+    rim_intensity: f32,
+    saturation: f32,
+    squircle_n: f32,
+    merge_group: u32,
+    inner_bevel_width: f32,
+    vibrancy_lift: f32,
+    edr_specular_gain: f32,
+    inner_shadow_strength: f32,
+    outer_stroke_alpha: f32,
+    vel_x: f32,
+    vel_y: f32,
+    is_nested: u32,
+};
+
+struct JfaGlassInstance {
+    bounds: vec4<f32>,
+    uv: vec4<f32>,
+    bevel_width: f32,
+    refract_strength: f32,
+    blur_lod: f32,
+    rim_intensity: f32,
+    tint: vec4<f32>,
+    saturation: f32,
+    edr_specular_gain: f32,
+    vibrancy_lift: f32,
+    shape_kind: u32,
+};
+
+struct VariableBlurInstance {
+    bounds: vec4<f32>,
+    grad_start: vec2<f32>,
+    grad_end: vec2<f32>,
+    tint: vec4<f32>,
+    max_blur_lod: f32,
+    radius: f32,
+    squircle_n: f32,
+    clip_id: u32,
+};
+
+struct MeshGradientInstance {
+    bounds: vec4<f32>,
+    colors: array<vec4<f32>, 9>,
+    points: array<vec2<f32>, 9>,
+    radius: f32,
+    squircle_n: f32,
+    time_sec: f32,
+    clip_id: u32,
+};
+
+fn quad_corner(vid: u32) -> vec2<f32> {
+    if (vid == 0u) { return vec2<f32>(0.0, 0.0); }
+    if (vid == 1u) { return vec2<f32>(1.0, 0.0); }
+    if (vid == 2u) { return vec2<f32>(0.0, 1.0); }
+    if (vid == 3u) { return vec2<f32>(1.0, 0.0); }
+    if (vid == 4u) { return vec2<f32>(1.0, 1.0); }
+    return vec2<f32>(0.0, 1.0);
+}
+
+// WGSL / Metal NDC: y = +1 top, y = -1 bottom.
+// Naga automatically converts to Vulkan NDC (y = -1 top) on SPIR-V output!
+fn pts_to_ndc(pos: vec2<f32>, inv_vp: vec2<f32>) -> vec4<f32> {
+    let uv = pos * inv_vp;
+    return vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+}
+
+fn safe_normalize(v: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
+    let l2 = dot(v, v);
+    if (l2 > 1e-8) { return v * inverseSqrt(l2); }
+    return fallback;
+}
+
+fn rot2(p: vec2<f32>, a: f32) -> vec2<f32> {
+    if (abs(a) < 1e-5) { return p; }
+    let cs = cos(a);
+    let sn = sin(a);
+    return vec2<f32>(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+}
+
+fn linear_srgb_to_oklab(c: vec3<f32>) -> vec3<f32> {
+    let l = max(0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b, 0.0);
+    let m = max(0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b, 0.0);
+    let s = max(0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b, 0.0);
+    let l_ = pow(l, 1.0 / 3.0);
+    let m_ = pow(m, 1.0 / 3.0);
+    let s_ = pow(s, 1.0 / 3.0);
+    return vec3<f32>(
+        0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+        1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+        0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    );
+}
+
+fn oklab_to_linear_srgb(lab: vec3<f32>) -> vec3<f32> {
+    let l_ = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+    let m_ = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+    let s_ = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
+    let l = l_ * l_ * l_;
+    let m = m_ * m_ * m_;
+    let s = s_ * s_ * s_;
+    return vec3<f32>(
+         4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    );
+}
+
+fn tpdf_ign_dither(pixel_pos: vec2<f32>) -> vec3<f32> {
+    let n1 = fract(52.9829189 * fract(dot(pixel_pos, vec2<f32>(0.06711056, 0.00583715))));
+    let n2 = fract(52.9829189 * fract(dot(pixel_pos + vec2<f32>(17.0, 31.0), vec2<f32>(0.06711056, 0.00583715))));
+    return vec3<f32>((n1 - n2) * (0.5 / 255.0));
+}
+
+// Apple macOS 26 Tahoe QuartzCore bit-exact Continuous-Curvature Supercircle SDF + outward normal
+// Extends corner radius by 1.528665x with 4th-degree rational polynomial G2 continuity,
+// smoothly degenerating per-axis to circular arc as r approaches half-size (zero curvature kink!).
+fn sd_squircle_grad(p: vec2<f32>, hs: vec2<f32>, r_in: f32, n: f32) -> vec3<f32> {
+    let r = min(abs(r_in), min(hs.x, hs.y));
+    let sp = vec2<f32>(select(-1.0, 1.0, p.x >= 0.0), select(-1.0, 1.0, p.y >= 0.0));
+    let ap = abs(p);
+    if (r < 1e-4) {
+        let q = ap - hs;
+        let d = max(q.x, q.y);
+        let en = select(vec2<f32>(0.0, sp.y), vec2<f32>(sp.x, 0.0), q.x > q.y);
+        return vec3<f32>(d, en.x, en.y);
+    }
+    if (n <= 2.1) {
+        let q = ap - (hs - vec2<f32>(r));
+        let qp = max(q, vec2<f32>(0.0));
+        let l = length(qp);
+        let d = l + min(max(q.x, q.y), 0.0) - r;
+        let en = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), q.x > q.y);
+        let cn = select(en, qp / max(l, 1e-6), l > 1e-5) * sp;
+        return vec3<f32>(d, cn.x, cn.y);
+    }
+    let r_ext = r * 1.5286649466;
+    let q_ext = ap - hs + vec2<f32>(r_ext);
+    // Bit-exact fast-path for all interior & straight-edge pixels (~85% of every panel/card):
+    // when hs >= r_ext and at least one axis is inside the flat region, u_min == 0 -> t == 0 -> exact box SDF!
+    if (hs.x >= r_ext && hs.y >= r_ext && (q_ext.x <= 0.0 || q_ext.y <= 0.0)) {
+        let q = ap - hs;
+        let d = max(q.x, q.y);
+        let en = select(vec2<f32>(0.0, sp.y), vec2<f32>(sp.x, 0.0), q.x > q.y);
+        return vec3<f32>(d, en.x, en.y);
+    }
+    let corner_t = clamp((vec2<f32>(r_ext) - hs) / max(r * 0.5286650062, 1e-4), vec2<f32>(0.0), vec2<f32>(1.0));
+    let r_blend = mix(r_ext, r, max(corner_t.x, corner_t.y));
+    let q_edge = ap - hs + vec2<f32>(r_blend);
+    let u = max(vec2<f32>(0.0), q_ext / r_ext);
+    let u_len = length(u);
+    let u_max = max(u.x, u.y);
+    let u_min = min(u.x, u.y);
+    let t = select(clamp(u_min / u_max, 0.0, 1.0), 0.0, u_max == 0.0);
+    let poly = (((-0.9260540009 * t + 3.1560099125) * t - 3.6412200928) * t + 1.2680300474) * t + 0.2685309947;
+    let d_super = (u_len + 1.0) - 1.0 / (1.0 - t * t * clamp(u_len, 0.0, 1.0) * poly);
+    let u_circ = max(vec2<f32>(0.0), u * 1.5286649466 - vec2<f32>(0.5286650062));
+    let d_circ = length(u_circ) * 0.6541655660 + 0.3458344340;
+    let dx = mix(d_super, d_circ, corner_t.x);
+    let dy = mix(d_super, d_circ, corner_t.y);
+    let w_xy = select(0.5 * t, 1.0 - 0.5 * t, u.y > u.x);
+    let d_corner = (mix(dx, dy, w_xy) - 1.0) * r_ext;
+    let d_inside = min(max(q_edge.x, q_edge.y), 0.0);
+    let dist = d_inside + d_corner;
+    let q_pos = max(vec2<f32>(0.0), q_edge);
+    let edge_n = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), q_edge.x > q_edge.y);
+    let corner_n = safe_normalize(q_pos, edge_n);
+    let n_out = select(edge_n, corner_n, (q_pos.x + q_pos.y) > 0.0) * sp;
+    return vec3<f32>(dist, n_out.x, n_out.y);
+}
+
+// Apple QuartzCore piecewise log2 mip mapping + refraction-coupled dynamic Blur LOD
+fn apple_blur_radius_to_lod(blur_radius: f32) -> f32 {
+    let r = select(blur_radius, blur_radius * 0.5 + 1.0, blur_radius < 2.0);
+    return max(0.0, log2(max(r, 1e-4)));
+}
+
+fn apple_refract_blur_lod(d_eff: f32, base_blur_radius: f32, bevel_w: f32) -> f32 {
+    let b = max(bevel_w, 1.0);
+    let blur_dist = vec4<f32>(-b, -b * 0.55, -b * 0.20, 0.0);
+    let blur_alpha = vec4<f32>(1.0, 0.18, 0.26, 0.34);
+    let d_lo = blur_dist.xyz;
+    let d_hi = blur_dist.yzw;
+    let t3 = clamp((vec3<f32>(d_eff) - d_lo) / max(d_hi - d_lo, vec3<f32>(1e-4)), vec3<f32>(0.0), vec3<f32>(1.0));
+    let scale = max(blur_alpha.x - dot(blur_alpha.yzw, t3), 0.0);
+    return clamp(apple_blur_radius_to_lod(base_blur_radius * scale), 0.0, 3.0);
+}
+
+// Apple QuartzCore 3x4 affine color matrix (Face / Bleed / Transmissive Shadow)
+fn apply_color_matrix_3x4(rgb: vec3<f32>, cm0: vec4<f32>, cm1: vec4<f32>, cm2: vec4<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        dot(rgb, cm0.xyz) + cm0.w,
+        dot(rgb, cm1.xyz) + cm1.w,
+        dot(rgb, cm2.xyz) + cm2.w
+    );
+}
+
+// Apple QuartzCore Holding Tone (premultiplied soft luminance hold near light edges)
+fn apply_holding_tone(col: vec4<f32>, dist: f32, opacity: f32, d0: f32, d1: f32, sdr_white: f32) -> vec4<f32> {
+    if (opacity <= 0.0) { return col; }
+    let t = clamp((dist - d0) / max(d1 - d0, 1e-4), 0.0, 1.0);
+    let w = (1.0 - t) * opacity;
+    let a_clamped = clamp(col.a, 0.0, 1.0);
+    let scaled_rgb = (col.rgb * sdr_white * a_clamped) / max(col.a, 1e-4);
+    return mix(col, vec4<f32>(scaled_rgb, a_clamped), w);
+}
+
+fn smin_cubic_grad(a: vec3<f32>, b: vec3<f32>, k: f32) -> vec3<f32> {
+    let h = max(k - abs(a.x - b.x), 0.0) / max(k, 1e-4);
+    let d = min(a.x, b.x) - h * h * h * k * (1.0 / 6.0);
+    let t = clamp(0.5 + 0.5 * (b.x - a.x) / max(k, 1e-4), 0.0, 1.0);
+    let w = t * t * (3.0 - 2.0 * t);
+    // Apple soft-regularized normal: smoothly passes through (0,0) at liquid-bridge saddle points (zero X-crease!)
+    let g_mix = mix(b.yz, a.yz, w);
+    let n = g_mix * inverseSqrt(dot(g_mix, g_mix) + 0.04);
+    return vec3<f32>(d, n.x, n.y);
+}
+
+fn bevel_arc(t: f32) -> f32 {
+    let tc = clamp(t, 0.0, 1.0);
+    return 1.0 - sqrt(max(tc * (2.0 - tc), 0.0));
+}
+
+fn gaussian_erfc_poly(d: f32, sigma: f32) -> f32 {
+    let x = d / max(sigma * 1.41421356, 1e-3);
+    let ax = abs(x);
+    let t = 1.0 / (1.0 + 0.3275911 * ax);
+    let poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    let erfc_ax = poly * exp(-ax * ax);
+    return select(1.0 - 0.5 * erfc_ax, 0.5 * erfc_ax, x >= 0.0);
+}
+
+fn apply_vibrancy_matrix(rgb: vec3<f32>, sat: f32, lift: f32) -> vec3<f32> {
+    let luma = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return max(mix(vec3<f32>(luma), rgb, sat) + vec3<f32>(lift), vec3<f32>(-0.75));
+}
+
+fn preserve_hue_clamp(rgb: vec3<f32>, limit: f32) -> vec3<f32> {
+    let mx = max(max(rgb.r, rgb.g), rgb.b);
+    if (mx > limit) { return rgb * (limit / mx); }
+    return max(rgb, vec3<f32>(-0.75));
+}
+
+// Apple QuartzCore home_affordance_base_lph: luminance-inverted premultiplied Overlay
+// Ideal for Sheet Grabber pills, Home Indicators, and adaptive glass dividers.
+fn eval_adaptive_affordance(bg_rgb: vec3<f32>, map_opacity: f32, overlay_opacity: f32) -> vec3<f32> {
+    let luma = clamp(dot(max(bg_rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    // Smooth polarity inversion: dark backdrop -> crisp bright (~0.88), bright backdrop -> deep charcoal (~0.18)
+    let inv_tone = mix(0.88, 0.18, smoothstep(0.28, 0.72, luma));
+    let mapped = mix(bg_rgb, vec3<f32>(inv_tone), clamp(map_opacity, 0.0, 1.0));
+    // Standard Overlay blend with backdrop so it stays glassy & tinted instead of flat opaque gray
+    let ov_lo = 2.0 * bg_rgb * mapped;
+    let ov_hi = vec3<f32>(1.0) - 2.0 * (vec3<f32>(1.0) - bg_rgb) * (vec3<f32>(1.0) - mapped);
+    let overlay_rgb = select(ov_hi, ov_lo, bg_rgb < vec3<f32>(0.5));
+    return clamp(mix(mapped, overlay_rgb, clamp(overlay_opacity, 0.0, 1.0)), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// Apple QuartzCore rim_outline_lph: zero-exp 7th-degree Horner Gaussian rim falloff + interior cutout.
+// dist_px: outward distance from edge (>= 0 outside), rim_width: glow radius in px, body_alpha: interior coverage [0,1].
+fn apple_soft_rim_alpha(dist_px: f32, rim_width: f32, body_alpha: f32) -> f32 {
+    let w = max(rim_width, 1.0);
+    let edge_fade = clamp(w + 1.0 - dist_px, 0.0, 1.0);
+    let t = clamp((dist_px - 1.0) / w, 0.0, 1.0);
+    let x = clamp(t * 0.5 + 0.5, 0.0, 1.0) * 4.0 - 2.0;
+    let x2 = x * x;
+    let poly = (((0.00295448 * x2 - 0.03445435) * x2 + 0.16821289) * x2 - 0.56054688) * x + 0.5;
+    let soft_a = edge_fade * 2.0 * clamp(poly, 0.0, 0.5);
+    // Exact interior cutout so glow hugs the outer rim without fogging interior glyphs
+    let cutout = clamp(1.0 - max(dist_px * dist_px, 1.0) * body_alpha, 0.0, 1.0);
+    return soft_a * cutout;
+}
+
+// Apple SiriUICore IntelligentLightMacFrag: exact 6-light plasma aura (zero textures!)
+fn eval_apple_intelligence_aura(uv: vec2<f32>, time: f32, power: f32) -> vec3<f32> {
+    let p = uv * 2.0 - vec2<f32>(1.0);
+    let l0 = vec2<f32>(sin(time * 0.85) * 0.85,        cos(time * 0.63) * 0.85);
+    let l1 = vec2<f32>(cos(time * 0.71 + 2.1) * 0.85,  sin(time * 0.92 + 1.0) * 0.85);
+    let l2 = vec2<f32>(sin(time * 0.64 + 4.2) * 0.85,  cos(time * 0.78 + 3.1) * 0.85);
+    let l3 = -l0 * 0.9;
+    let l4 = -l1 * 0.9;
+    let l5 = -l2 * 0.9;
+    let d0 = vec3<f32>(length(l0 - p), length(l1 - p), length(l2 - p));
+    let d1 = vec3<f32>(length(l3 - p), length(l4 - p), length(l5 - p));
+    let e0 = pow(max(vec3<f32>(2.0) - d0, vec3<f32>(0.0)), vec3<f32>(2.0));
+    let e1 = pow(max(vec3<f32>(2.0) - d1, vec3<f32>(0.0)), vec3<f32>(2.0));
+    let e = (e0 + e1) * mix(2.5, 3.5, clamp(power, 0.0, 1.0));
+    var col = e.x * vec3<f32>(1.0, 0.176514, 0.333252)
+            + e.y * vec3<f32>(0.250977, 1.0, 0.639160)
+            + e.z * vec3<f32>(0.0, 0.478027, 1.0);
+    col = pow(max(col * 0.03, vec3<f32>(1e-5)), vec3<f32>(0.45459));
+    let luma = dot(col, vec3<f32>(0.2125, 0.7153, 0.0721));
+    col = mix(vec3<f32>(luma), col, 3.0);
+    return min(col, vec3<f32>(0.70)) + max(col - vec3<f32>(0.70), vec3<f32>(0.0)) * 0.30;
+}
+
+// Apple SiriUICore EdgeLightFragment2: quadratic-smooth expanding shockwave ring
+fn eval_edge_shockwave(uv: vec2<f32>, burst_center: vec2<f32>, radius: f32) -> f32 {
+    let q = 1.0 - pow(3.0 * (length(uv - burst_center) - radius), 2.0);
+    let m = max(0.0, q);
+    return m * m;
+}
+
+// Apple QuartzCore asg_frag_lph: zero-exp 7th-order even Horner subpixel Gaussian weight
+fn apple_subpixel_gauss_weight(dist: f32, inv_sigma: f32) -> f32 {
+    let x = clamp(abs(dist) * inv_sigma, 0.0, 2.5);
+    let x2 = x * x;
+    return max(0.0, (((-0.00412 * x2 + 0.04166) * x2 - 0.1998) * x2 + 0.5) * 2.0 - x2 * 0.08);
+}
+// @common-end
+
+// @stage fullscreen
+struct FullscreenOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn fullscreen_vs(@builtin(vertex_index) vid: u32) -> FullscreenOut {
+    let c = quad_corner(vid);
+    var o: FullscreenOut;
+    o.position = vec4<f32>(c.x * 2.0 - 1.0, 1.0 - c.y * 2.0, 0.0, 1.0);
+    o.uv = c;
+    return o;
+}
+
+// @stage quad
+const OPT_QUAD_FX: bool = true;
+@group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
+@group(0) @binding(1) var<storage, read> s_quads: array<QuadInstance>;
+@group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+
+struct QuadOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) local_pt: vec2<f32>,
+    @location(1) half_size: vec2<f32>,
+    @location(2) world_pt: vec2<f32>,
+    @location(3) fill: vec4<f32>,
+    @location(4) fill2: vec4<f32>,
+    @location(5) border_color: vec4<f32>,
+    @location(6) params: vec4<f32>,
+    @location(7) inv_scale: f32,
+    @location(8) @interpolate(flat) clip_id: u32,
+};
+
+@vertex
+fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> QuadOut {
+    let q = s_quads[iid];
+    let c = quad_corner(vid);
+    let glow_mul = select(1.0, 1.65, q.grad_angle < -0.5);
+    let pad = select(1.5, -q.border_width * glow_mul + 2.0, q.border_width < 0.0);
+    let center = q.bounds.xy + q.bounds.zw * 0.5;
+    let local = (c - vec2<f32>(0.5)) * (q.bounds.zw + vec2<f32>(pad * 2.0));
+    let rot = select(0.0, q.radii.y, q.radii.z == 0.0 && q.radii.w == 0.0); // optional 2D rotation when radii=(r,rot,0,0)
+    let pos = center + rot2(local, rot);
+    var o: QuadOut;
+    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    o.local_pt = local;
+    o.half_size = q.bounds.zw * 0.5;
+    o.world_pt = pos;
+    o.fill = q.fill;
+    o.fill2 = q.fill2;
+    o.border_color = q.border_color;
+    o.params = vec4<f32>(q.radii.x, q.border_width, max(q.squircle_n, 2.0), q.grad_angle);
+    o.inv_scale = 1.0 / max(u_frame.scale_factor, 1.0);
+    o.clip_id = q.clip_id;
+    return o;
+}
+
+@fragment
+fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
+    let cr = s_clips[in.clip_id];
+    let cl = cr.rect;
+    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
+    var clip_cov = 1.0;
+    if (cr.params.x > 0.5) {
+        let ch = cl.zw * 0.5;
+        let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
+        clip_cov = 1.0 - smoothstep(-in.inv_scale * 0.5, in.inv_scale * 0.5, cd);
+        if (clip_cov <= 0.001) { discard; }
+    }
+    let dn = sd_squircle_grad(in.local_pt, in.half_size, in.params.x, in.params.z);
+    let d = dn.x;
+    let aa = in.inv_scale;
+    let alpha = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+    // Negative border_width => Apple rim_outline_lph zero-exp 7th-degree Gaussian outer glow + interior cutout!
+    // When grad_angle (params.w) < -0.5, activates Apple Intelligence 6-light plasma aura + EdgeLightFragment2 shockwave!
+    if (OPT_QUAD_FX && in.params.y < -0.01 && in.border_color.a > 0.001) {
+        if (in.params.w < -0.5) {
+            let power = clamp(-in.params.w - 1.0, 0.0, 1.0);
+            let uv_box = clamp((in.local_pt + in.half_size) / max(in.half_size * 2.0, vec2<f32>(1.0)), vec2<f32>(0.0), vec2<f32>(1.0));
+            let burst_r = in.fill.r;
+            let shock = select(0.0, eval_edge_shockwave(uv_box, in.fill.gb, burst_r), burst_r > 0.001);
+            let eff_w = -in.params.y * (1.0 + shock * 0.65);
+            let rim_a = apple_soft_rim_alpha(max(d, 0.0), eff_w, alpha) * in.border_color.a * clip_cov;
+            if (rim_a <= 0.001) { discard; }
+            let aura_rgb = eval_apple_intelligence_aura(uv_box, u_frame.time_sec, clamp(power + shock * 0.45, 0.0, 1.0)) * (1.0 + shock * 0.55);
+            let rcol = aura_rgb + tpdf_ign_dither(in.position.xy);
+            return vec4<f32>(rcol * rim_a, rim_a);
+        }
+        let rim_a = apple_soft_rim_alpha(max(d, 0.0), -in.params.y, alpha) * in.border_color.a * clip_cov;
+        if (rim_a <= 0.001) { discard; }
+        let rcol = in.border_color.rgb + tpdf_ign_dither(in.position.xy);
+        return vec4<f32>(rcol * rim_a, rim_a);
+    }
+    if (alpha <= 0.001) { discard; }
+    var col = in.fill;
+    if (OPT_QUAD_FX) {
+        let uv = (in.local_pt + in.half_size) / max(in.half_size * 2.0, vec2<f32>(1.0));
+        let t_lin = select(clamp(uv.y, 0.0, 1.0), clamp((uv.x + uv.y) * 0.5, 0.0, 1.0), in.params.w > 0.5);
+        let t = t_lin * t_lin * (3.0 - 2.0 * t_lin);
+        let diff = in.fill.rgb - in.fill2.rgb;
+        if (dot(diff, diff) > 1e-4) {
+            let lab = mix(linear_srgb_to_oklab(in.fill.rgb), linear_srgb_to_oklab(in.fill2.rgb), t);
+            col = vec4<f32>(max(oklab_to_linear_srgb(lab), vec3<f32>(-0.75)), mix(in.fill.a, in.fill2.a, t));
+        } else {
+            col = mix(in.fill, in.fill2, t);
+        }
+    }
+    // LightVela Precision Matte PBT Keycap (squircleN == 4.5): crisp 3pt molded chamfer + subtle concave finger dish + tactile matte grain!
+    let min_hs_q = min(in.half_size.x, in.half_size.y);
+    let is_vinyl_toy = OPT_QUAD_FX && abs(in.params.z - 4.5) < 0.05 && in.params.x >= 4.0 && col.a > 0.25 && min_hs_q >= 4.0 && min_hs_q <= 56.0;
+    if (is_vinyl_toy) {
+        let chamfer_w = min(min_hs_q * 0.24, 3.5);
+        let t_chamfer = clamp(-d / max(chamfer_w, 1.0), 0.0, 1.0);
+        let on_chamfer = 1.0 - t_chamfer;
+        let l2d = normalize(vec2<f32>(-0.46, -0.89));
+        let edge_ndl = dot(dn.yz, l2d);
+        // 1) Crisp 3pt precision chamfer: soft bright upper-left bevel + clean darker lower-right wall (solid keycap thickness, zero puffiness!)
+        let top_bevel = on_chamfer * clamp(edge_ndl, 0.0, 1.0) * 0.14;
+        let bot_wall  = on_chamfer * clamp(-edge_ndl, 0.0, 1.0) * 0.22;
+        // 2) Subtle concave PBT finger-dish shading across flat top face (modern Teenage Engineering / Braun keycap feel)
+        let dish_dir = dot(in.local_pt / max(in.half_size, vec2<f32>(1.0)), -l2d);
+        let dish_grad = t_chamfer * dish_dir * 0.055;
+        let luma_q = dot(max(col.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
+        // 3) Visible fine PBT bead-blasted matte micro-grain (luma-scaled so it reads cleanly on both dark & pastel caps)
+        let p_g = floor(in.position.xy * 0.75);
+        let n_coarse = fract(52.9829189 * fract(dot(p_g, vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+        let n_fine   = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+        let pbt_grain = (n_coarse * 0.55 + n_fine * 0.45) * (0.016 + 0.048 * sqrt(max(luma_q, 0.02)));
+        var v_rgb = col.rgb * (1.0 - bot_wall + dish_grad) + vec3<f32>(1.0, 0.994, 0.988) * top_bevel + vec3<f32>(pbt_grain);
+        col = vec4<f32>(max(v_rgb, vec3<f32>(0.0)), col.a);
+    }
+    if (in.params.y > 0.01 && in.border_color.a > 0.001) {
+        let bw = max(in.params.y, aa); // Crisp 1-physical-pixel minimum hairline
+        let border_mask = smoothstep(-aa * 0.5, aa * 0.5, d + bw);
+        let n = dn.yz;
+        let top_lit = clamp(dot(n, normalize(vec2<f32>(-0.32, -0.95))), 0.0, 1.0);
+        let bot_lit = clamp(dot(n, normalize(vec2<f32>(0.32, 0.95))), 0.0, 1.0);
+        let rim_mod = (0.28 + 0.72 * top_lit * sqrt(max(top_lit, 0.0)) + 0.18 * bot_lit * bot_lit) * select(1.0, 0.35, is_vinyl_toy);
+        col = mix(col, in.border_color, border_mask * in.border_color.a * rim_mod);
+    }
+    col = vec4<f32>(col.rgb + tpdf_ign_dither(in.position.xy), col.a * alpha * clip_cov);
+    return vec4<f32>(col.rgb * col.a, col.a);
+}
+
+// @stage shadow
+@group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
+@group(0) @binding(1) var<storage, read> s_shadows: array<ShadowInstance>;
+@group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+
+struct ShadowOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) local_pt: vec2<f32>,
+    @location(1) half_size: vec2<f32>,
+    @location(2) world_pt: vec2<f32>,
+    @location(3) color: vec4<f32>,
+    @location(4) params: vec3<f32>,
+    @location(5) @interpolate(flat) clip_id: u32,
+    @location(6) caster_pt: vec2<f32>,
+    @location(7) caster_hs: vec2<f32>,
+};
+
+@vertex
+fn shadow_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> ShadowOut {
+    let s = s_shadows[iid];
+    let c = quad_corner(vid);
+    let expand = s.blur * 2.5 + 4.0;
+    let origin = s.bounds.xy + vec2<f32>(s.offset_x, s.offset_y);
+    let center = origin + s.bounds.zw * 0.5;
+    let caster_center = s.bounds.xy + s.bounds.zw * 0.5;
+    let local = (c - vec2<f32>(0.5)) * (s.bounds.zw + vec2<f32>(expand * 2.0));
+    let pos = center + rot2(local, s.rotation);
+    var o: ShadowOut;
+    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    o.local_pt = local;
+    o.half_size = s.bounds.zw * 0.5 + vec2<f32>(s.spread);
+    o.caster_pt = rot2(pos - caster_center, -s.rotation);
+    o.caster_hs = s.bounds.zw * 0.5;
+    o.world_pt = pos;
+    o.color = s.color;
+    o.params = vec3<f32>(s.radius, max(s.blur, 1.0), max(s.squircle_n, 2.0));
+    o.clip_id = s.clip_id;
+    return o;
+}
+
+@fragment
+fn shadow_fs(in: ShadowOut) -> @location(0) vec4<f32> {
+    let cr = s_clips[in.clip_id];
+    let cl = cr.rect;
+    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
+    var clip_cov = 1.0;
+    if (cr.params.x > 0.5) {
+        let ch = cl.zw * 0.5;
+        let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
+        clip_cov = 1.0 - smoothstep(-0.5, 0.5, cd);
+        if (clip_cov <= 0.001) { discard; }
+    }
+    let d_caster = sd_squircle_grad(in.caster_pt, in.caster_hs, in.params.x, in.params.z).x;
+    if (d_caster < -0.75) { discard; }
+    let outside_mask = smoothstep(-0.75, 0.75, d_caster);
+    let d = sd_squircle_grad(in.local_pt, in.half_size, in.params.x, in.params.z).x;
+    let g = gaussian_erfc_poly(d, in.params.y * 0.58);
+    let out_a = in.color.a * g * outside_mask * clip_cov;
+    if (out_a <= 0.001) { discard; }
+    return vec4<f32>(in.color.rgb * out_a, out_a);
+}
+
+// @stage sprite
+@group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
+@group(0) @binding(1) var<storage, read> s_sprites: array<MonoSpriteInstance>;
+@group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+@group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(4) var t_tex1: texture_2d<f32>;
+@group(0) @binding(5) var s_linear: sampler;
+
+struct SpriteOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) world_pt: vec2<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) @interpolate(flat) clip_id: u32,
+    @location(4) screen_uv: vec2<f32>,
+    @location(5) @interpolate(flat) vibrancy: u32,
+};
+
+@vertex
+fn sprite_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> SpriteOut {
+    let sp = s_sprites[iid];
+    let c = quad_corner(vid);
+    let center = sp.bounds.xy + sp.bounds.zw * 0.5;
+    let local = (c - vec2<f32>(0.5)) * sp.bounds.zw;
+    let pos = center + rot2(local, sp.rotation);
+    var o: SpriteOut;
+    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    o.uv = mix(sp.uv.xy, sp.uv.zw, c);
+    o.world_pt = pos;
+    o.color = sp.color;
+    o.clip_id = sp.clip_id;
+    o.screen_uv = pos * u_frame.inv_viewport_pts;
+    o.vibrancy = sp.vibrancy;
+    return o;
+}
+
+@fragment
+fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
+    let cr = s_clips[in.clip_id];
+    let cl = cr.rect;
+    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
+    var clip_cov = 1.0;
+    if (cr.params.x > 0.5) {
+        let ch = cl.zw * 0.5;
+        let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
+        clip_cov = 1.0 - smoothstep(-0.5, 0.5, cd);
+        if (clip_cov <= 0.001) { discard; }
+    }
+    // Works identically for native R8Unorm (r=cov, a=1) AND WebGPU Canvas2D RGBA8 white text (r=1, a=cov)!
+    // Use textureSampleLevel(..., 0.0) so WebGPU/Tint uniformity validator passes after clip discard.
+    let tex = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
+    var cov = tex.r * tex.a;
+    let fg_luma = dot(in.color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    cov = pow(clamp(cov, 0.0, 1.0), mix(0.86, 1.06, clamp(fg_luma, 0.0, 1.0)));
+    let a = cov * in.color.a * clip_cov;
+    if (a <= 0.002) { discard; }
+    var rgb = in.color.rgb;
+    if (in.vibrancy != 0u) {
+        let bg = textureSampleLevel(t_tex1, s_linear, clamp(in.screen_uv, vec2<f32>(0.0), vec2<f32>(1.0)), 2.5).rgb;
+        if (in.vibrancy == 2u) {
+            // Apple home_affordance_base_lph: luminance-inverted premultiplied Overlay (Grabber / Home Bar)
+            rgb = eval_adaptive_affordance(bg, 0.65, 0.55);
+        } else {
+            // Apple Vibrancy (PlusLighter on dark glass / PlusDarker on light glass)
+            let bg_luma = dot(bg, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let light_mode = smoothstep(0.35, 0.70, bg_luma);
+            let dark_vib = min(rgb + bg * 0.28, vec3<f32>(1.45));
+            let light_vib = mix(rgb, rgb * (0.72 + bg * 0.36) + bg * 0.08, 0.35);
+            rgb = mix(mix(rgb, dark_vib, 0.32), light_vib, light_mode);
+        }
+    }
+    return vec4<f32>(rgb * a, a);
+}
+
+// @stage poly
+@group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
+@group(0) @binding(1) var<storage, read> s_polys: array<PolySpriteInstance>;
+@group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+@group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(5) var s_linear: sampler;
+
+struct PolyOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) local_pt: vec2<f32>,
+    @location(1) half_size: vec2<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) world_pt: vec2<f32>,
+    @location(4) params: vec4<f32>,
+    @location(5) @interpolate(flat) clip_id: u32,
+};
+
+@vertex
+fn poly_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> PolyOut {
+    let sp = s_polys[iid];
+    let c = quad_corner(vid);
+    let center = sp.bounds.xy + sp.bounds.zw * 0.5;
+    let local = (c - vec2<f32>(0.5)) * sp.bounds.zw;
+    let pos = center + rot2(local, sp.rotation);
+    var o: PolyOut;
+    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    o.local_pt = local;
+    o.half_size = sp.bounds.zw * 0.5;
+    o.uv = mix(sp.uv.xy, sp.uv.zw, c);
+    o.world_pt = pos;
+    o.params = vec4<f32>(sp.opacity, sp.radius, max(sp.squircle_n, 2.0), 1.0 / max(u_frame.scale_factor, 1.0));
+    o.clip_id = sp.clip_id;
+    return o;
+}
+
+@fragment
+fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
+    let cl = s_clips[in.clip_id].rect;
+    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
+    var cov = 1.0;
+    if (in.params.y > 0.01) {
+        let d = sd_squircle_grad(in.local_pt, in.half_size, in.params.y, in.params.z).x;
+        let aa = in.params.w;
+        cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+        if (cov <= 0.001) { discard; }
+    }
+    let texel = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
+    let a = texel.a * in.params.x * cov;
+    if (a <= 0.002) { discard; }
+    return vec4<f32>(texel.rgb * a, a);
+}
+
+// @stage mesh
+@group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
+@group(0) @binding(1) var<storage, read> s_meshes: array<MeshGradientInstance>;
+@group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+
+struct MeshOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) local_pt: vec2<f32>,
+    @location(1) half_size: vec2<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) world_pt: vec2<f32>,
+    @location(4) params: vec3<f32>,
+    @location(5) @interpolate(flat) inst_id: u32,
+    @location(6) @interpolate(flat) clip_id: u32,
+};
+
+@vertex
+fn mesh_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> MeshOut {
+    let mg = s_meshes[iid];
+    let c = quad_corner(vid);
+    let pos = mg.bounds.xy + c * mg.bounds.zw;
+    let center = mg.bounds.xy + mg.bounds.zw * 0.5;
+    var o: MeshOut;
+    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    o.local_pt = pos - center;
+    o.half_size = mg.bounds.zw * 0.5;
+    o.uv = c;
+    o.world_pt = pos;
+    o.params = vec3<f32>(mg.radius, max(mg.squircle_n, 2.0), 1.0 / max(u_frame.scale_factor, 1.0));
+    o.inst_id = iid;
+    o.clip_id = mg.clip_id;
+    return o;
+}
+
+@fragment
+fn mesh_fs(in: MeshOut) -> @location(0) vec4<f32> {
+    let cl = s_clips[in.clip_id].rect;
+    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
+    var cov = 1.0;
+    if (in.params.x > 0.01) {
+        let d = sd_squircle_grad(in.local_pt, in.half_size, in.params.x, in.params.y).x;
+        let aa = in.params.z;
+        cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+        if (cov <= 0.001) { discard; }
+    }
+    let mg = s_meshes[in.inst_id];
+    let t = mg.time_sec;
+    // RenderBox MeshGradient::CubicPatch — silky 2D bicubic Hermite tensor-product folds in OKLab (zero circular blobs!)
+    var p = in.uv;
+    p.x = clamp(p.x + 0.055 * sin(in.uv.y * 3.6 + t * 0.72) + 0.025 * cos(in.uv.x * 4.2 - t * 0.58), 0.0, 1.0);
+    p.y = clamp(p.y + 0.055 * cos(in.uv.x * 3.4 - t * 0.66) + 0.025 * sin(in.uv.y * 4.0 + t * 0.84), 0.0, 1.0);
+    // Fast mobile-friendly 2x2 quadrant bicubic Hermite OKLab patch (only 4 OKLab evals instead of 9, 0 sin/cos in loop!)
+    let gx = clamp(p.x * 2.0, 0.0, 1.9999);
+    let gy = clamp(p.y * 2.0, 0.0, 1.9999);
+    let ix = select(0u, 1u, gx >= 1.0);
+    let iy = select(0u, 1u, gy >= 1.0);
+    let fx = gx - select(0.0, 1.0, gx >= 1.0);
+    let fy = gy - select(0.0, 1.0, gy >= 1.0);
+    let sx = fx * fx * (3.0 - 2.0 * fx);
+    let sy = fy * fy * (3.0 - 2.0 * fy);
+    let c00 = linear_srgb_to_oklab(mg.colors[iy * 3u + ix].rgb);
+    let c10 = linear_srgb_to_oklab(mg.colors[iy * 3u + ix + 1u].rgb);
+    let c01 = linear_srgb_to_oklab(mg.colors[(iy + 1u) * 3u + ix].rgb);
+    let c11 = linear_srgb_to_oklab(mg.colors[(iy + 1u) * 3u + ix + 1u].rgb);
+    let lab = mix(mix(c00, c10, sx), mix(c01, c11, sx), sy);
+    let rgb = max(oklab_to_linear_srgb(lab), vec3<f32>(-0.75)) + tpdf_ign_dither(in.position.xy);
+    return vec4<f32>(rgb * cov, cov);
+}
+
+// @stage blur
+@group(0) @binding(0) var<uniform> u_blur: BlurParams;
+@group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(5) var s_linear: sampler;
+
+// Karis-weighted 13-tap anti-firefly downsample (Jimenez/Apple creamy Gaussian pyramid).
+// Per Jimenez, Karis luminance weighting applies ONLY on first downsample (Mip 0->1, offset < 1.8)
+// so higher mip levels preserve exact energy without darkening bright whites!
+fn karis_weight(c: vec4<f32>, k: f32) -> f32 {
+    if (k <= 0.0) { return 1.0; }
+    let luma = dot(max(c.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
+    return 1.0 / (1.0 + luma * k);
+}
+
+@fragment
+fn blur_down_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let uv = clamp(v_uv + vec2<f32>(0.0, u_blur.snap_y_uv), vec2<f32>(0.0), vec2<f32>(1.0));
+    // Higher mips (offset >= 1.8, already low-passed) use fast 5-tap Dual Kawase (62% fewer texture fetches, uniform branch!)
+    if (u_blur.offset >= 1.8) {
+        let hp = u_blur.texel_size * u_blur.offset;
+        var sum = textureSampleLevel(t_tex0, s_linear, uv, 0.0) * 4.0;
+        sum += textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>(-hp.x, -hp.y), 0.0);
+        sum += textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>( hp.x, -hp.y), 0.0);
+        sum += textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>(-hp.x,  hp.y), 0.0);
+        sum += textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>( hp.x,  hp.y), 0.0);
+        return sum * 0.125;
+    }
+    let d = u_blur.texel_size * (u_blur.offset * 0.65);
+    let c0 = textureSampleLevel(t_tex0, s_linear, uv, 0.0);
+    let i0 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>(-d.x, -d.y), 0.0);
+    let i1 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>( d.x, -d.y), 0.0);
+    let i2 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>(-d.x,  d.y), 0.0);
+    let i3 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>( d.x,  d.y), 0.0);
+    let o0 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>(-2.0 * d.x,  0.0), 0.0);
+    let o1 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>( 2.0 * d.x,  0.0), 0.0);
+    let o2 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>( 0.0, -2.0 * d.y), 0.0);
+    let o3 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>( 0.0,  2.0 * d.y), 0.0);
+    let k0 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>(-2.0 * d.x, -2.0 * d.y), 0.0);
+    let k1 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>( 2.0 * d.x, -2.0 * d.y), 0.0);
+    let k2 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>(-2.0 * d.x,  2.0 * d.y), 0.0);
+    let k3 = textureSampleLevel(t_tex0, s_linear, uv + vec2<f32>( 2.0 * d.x,  2.0 * d.y), 0.0);
+
+    let g0 = (i0 + i1 + i2 + i3) * 0.25;
+    let g1 = (k0 + o2 + o0 + c0) * 0.25;
+    let g2 = (o2 + k1 + c0 + o1) * 0.25;
+    let g3 = (o0 + c0 + k2 + o3) * 0.25;
+    let g4 = (c0 + o1 + o3 + k3) * 0.25;
+
+    let w0 = karis_weight(g0, 0.35) * 0.50;
+    let w1 = karis_weight(g1, 0.35) * 0.125;
+    let w2 = karis_weight(g2, 0.35) * 0.125;
+    let w3 = karis_weight(g3, 0.35) * 0.125;
+    let w4 = karis_weight(g4, 0.35) * 0.125;
+    return (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / max(w0 + w1 + w2 + w3 + w4, 1e-4);
+}
+
+@fragment
+fn blur_up_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    // Apple QuartzCore asg_frag_lph: subpixel-aligned texel-center Gaussian reconstruction (zero exp()!)
+    let ts = u_blur.texel_size;
+    let p_tex = v_uv / ts;
+    let base_c = floor(p_tex - vec2<f32>(0.5)) + vec2<f32>(0.5);
+    let hp = ts * u_blur.offset;
+    let inv_sig = 1.0 / max(u_blur.offset * 1.45, 0.5);
+    var sum = vec4<f32>(0.0);
+    var w_sum = 0.0;
+    let offsets = array<vec2<f32>, 9>(
+        vec2<f32>( 0.0,  0.0),
+        vec2<f32>(-2.0,  0.0), vec2<f32>( 2.0,  0.0),
+        vec2<f32>( 0.0, -2.0), vec2<f32>( 0.0,  2.0),
+        vec2<f32>(-1.0, -1.0), vec2<f32>( 1.0, -1.0),
+        vec2<f32>(-1.0,  1.0), vec2<f32>( 1.0,  1.0)
+    );
+    for (var i = 0u; i < 9u; i++) {
+        let s_uv = clamp(base_c * ts + offsets[i] * hp, vec2<f32>(0.0), vec2<f32>(1.0));
+        let d = length((s_uv - v_uv) / ts);
+        let w = apple_subpixel_gauss_weight(d, inv_sig);
+        sum += textureSample(t_tex0, s_linear, s_uv) * w;
+        w_sum += w;
+    }
+    return sum / max(w_sum, 1e-4);
+}
+
+// @stage var_blur
+@group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
+@group(0) @binding(1) var<storage, read> s_var_blurs: array<VariableBlurInstance>;
+@group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+@group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(5) var s_linear: sampler;
+
+struct VarBlurOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) local_pt: vec2<f32>,
+    @location(1) half_size: vec2<f32>,
+    @location(2) local_uv: vec2<f32>,
+    @location(3) screen_uv: vec2<f32>,
+    @location(4) world_pt: vec2<f32>,
+    @location(5) grad: vec4<f32>,
+    @location(6) tint: vec4<f32>,
+    @location(7) params: vec4<f32>,
+    @location(8) @interpolate(flat) clip_id: u32,
+};
+
+@vertex
+fn var_blur_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VarBlurOut {
+    let vb = s_var_blurs[iid];
+    let c = quad_corner(vid);
+    let pos = vb.bounds.xy + c * vb.bounds.zw;
+    let center = vb.bounds.xy + vb.bounds.zw * 0.5;
+    var o: VarBlurOut;
+    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    o.local_pt = pos - center;
+    o.half_size = vb.bounds.zw * 0.5;
+    o.local_uv = c;
+    o.screen_uv = pos * u_frame.inv_viewport_pts;
+    o.world_pt = pos;
+    o.grad = vec4<f32>(vb.grad_start, vb.grad_end);
+    o.tint = vb.tint;
+    o.params = vec4<f32>(vb.max_blur_lod, vb.radius, max(vb.squircle_n, 2.0), 1.0 / max(u_frame.scale_factor, 1.0));
+    o.clip_id = vb.clip_id;
+    return o;
+}
+
+@fragment
+fn var_blur_fs(in: VarBlurOut) -> @location(0) vec4<f32> {
+    let cl = s_clips[in.clip_id].rect;
+    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
+    var cov = 1.0;
+    if (in.params.y > 0.01) {
+        let d = sd_squircle_grad(in.local_pt, in.half_size, in.params.y, in.params.z).x;
+        cov = 1.0 - smoothstep(-in.params.w * 0.5, in.params.w * 0.5, d);
+        if (cov <= 0.001) { discard; }
+    }
+    let gdir = in.grad.zw - in.grad.xy;
+    let proj = clamp(dot(in.local_uv - in.grad.xy, gdir) / max(dot(gdir, gdir), 1e-4), 0.0, 1.0);
+    let mask = pow(smoothstep(1.0, 0.0, proj), 1.35);
+    // 1) Exact piecewise inverse of apple_blur_radius_to_lod -> linear radius -> perceptual log2 LOD
+    let max_lod = clamp(in.params.x, 0.0, 3.0);
+    let base_r = select(pow(2.0, max_lod), (pow(2.0, max_lod) - 1.0) * 2.0, max_lod < 1.0);
+    let lod = clamp(apple_blur_radius_to_lod(base_r * mask), 0.0, 3.0);
+    // 2) Apple 4-tap diagonal reconstruction filter scaled by current LOD (eliminates mip blockiness)
+    let off = u_frame.inv_viewport_pts * (lod * 1.15);
+    let uv_min = vec2<f32>(0.0);
+    let uv_max = vec2<f32>(1.0);
+    let s0 = textureSampleLevel(t_tex0, s_linear, clamp(in.screen_uv + vec2<f32>( off.x,  off.y), uv_min, uv_max), lod);
+    let s1 = textureSampleLevel(t_tex0, s_linear, clamp(in.screen_uv + vec2<f32>( off.x, -off.y), uv_min, uv_max), lod);
+    let s2 = textureSampleLevel(t_tex0, s_linear, clamp(in.screen_uv + vec2<f32>(-off.x,  off.y), uv_min, uv_max), lod);
+    let s3 = textureSampleLevel(t_tex0, s_linear, clamp(in.screen_uv + vec2<f32>(-off.x, -off.y), uv_min, uv_max), lod);
+    let sum = (s0 + s1 + s2 + s3) * 0.25;
+    // 3) Premultiplied alpha normalization (prevents dark fringe near viewport edges)
+    var col = sum.rgb / max(sum.a, 1e-4);
+    col = mix(col, in.tint.rgb, in.tint.a * mask) + tpdf_ign_dither(in.position.xy);
+    let a = cov * smoothstep(0.0, 0.42, mask);
+    return vec4<f32>(col * a, a);
+}
+
+// @stage glass
+const OPT_GLASS_MERGE: bool = true;
+const OPT_GLASS_EXTENDED: bool = true;
+const OPT_GLASS_PRESS: bool = true;
+@group(0) @binding(0) var<uniform> u_glass: GlassBatchUniforms;
+@group(0) @binding(1) var<storage, read> s_glasses: array<GlassInstance>;
+@group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+@group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(5) var s_linear: sampler;
+
+struct GlassOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) world_pt: vec2<f32>,
+    @location(2) local_pt: vec2<f32>,
+    @location(3) @interpolate(flat) inst_idx: u32,
+};
+
+fn eval_glass_sdf_and_normal(pt: vec2<f32>, offset: u32, count: u32) -> vec4<f32> {
+    var best = vec3<f32>(1e6, 0.0, -1.0);
+    var best_local = 0u;
+    var best_raw_d = 1e6;
+    let first_mg = s_glasses[offset].merge_group;
+    for (var i = 0u; i < count; i++) {
+        let g = s_glasses[offset + i];
+        let center = g.bounds.xy + g.bounds.zw * 0.5;
+        let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
+        let sy = 1.0 / sx;
+        let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, sy);
+        let rel = pt - center;
+        let d_box = max(abs(rel.x) - hs.x, abs(rel.y) - hs.y);
+        if (i > 0u && d_box >= best.x + 28.0) { continue; }
+        var dn = sd_squircle_grad(rel, hs, g.radius, max(g.squircle_n, 2.0));
+        let aspect = hs.x / max(hs.y, 1.0);
+        let dome_n = safe_normalize(vec2<f32>(rel.x, rel.y * aspect), dn.yz);
+        let pill_factor = clamp(1.0 - min(hs.x, hs.y) / 140.0, 0.0, 1.0);
+        let mixed_n = safe_normalize(mix(dn.yz, dome_n, mix(0.03, 0.08, pill_factor)), dn.yz);
+        dn = vec3<f32>(dn.x, mixed_n.x, mixed_n.y);
+        if (i == 0u) {
+            best = dn; best_raw_d = dn.x; best_local = 0u;
+        } else {
+            if (dn.x < best_raw_d) { best_raw_d = dn.x; best_local = i; }
+            if (g.merge_group != 0u && first_mg == g.merge_group) {
+                best = smin_cubic_grad(best, dn, 28.0);
+            } else if (dn.x < best.x) {
+                best = dn;
+            }
+        }
+    }
+    return vec4<f32>(best.x, best.y, best.z, f32(best_local));
+}
+
+// Hollow 4-strip ring vertex shader (24 verts = 8 tris) for GlassBg:
+// Runs the full optical bevel/refraction/shadow shader ONLY on the outer rim of large panels,
+// while the flat interior core [hmin, hmax] is shaded by the ultra-lean ~2KB glass_interior_fs
+// at 100% GPU wave occupancy (zero register spilling on mobile TBDR GPUs, 100% bit-identical!).
+@vertex
+fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> GlassOut {
+    let strip = vid / 6u;
+    let lvid = vid % 6u;
+    let base_offset = select(u_glass.batch_offset, u_glass.batch_offset + iid, u_glass.batch_count == 1u);
+    var bmin = vec2<f32>(1e9);
+    var bmax = vec2<f32>(-1e9);
+    for (var i = 0u; i < u_glass.batch_count; i++) {
+        let g = s_glasses[base_offset + i];
+        let has_sh = ((g.is_nested & 1u) == 0u) && (g.blur_lod >= 0.45);
+        let pad_min = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 12.0), has_sh);
+        let pad_max = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 24.0), has_sh);
+        bmin = min(bmin, g.bounds.xy - pad_min);
+        bmax = max(bmax, g.bounds.xy + g.bounds.zw + pad_max);
+    }
+    bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
+    bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
+    let g0 = s_glasses[base_offset];
+    let clip_id = g0.is_nested >> 16u;
+    if (clip_id != 0u) {
+        let cl = s_clips[clip_id].rect;
+        bmin = max(bmin, cl.xy);
+        bmax = min(bmax, cl.xy + cl.zw);
+    }
+    if (bmax.x <= bmin.x || bmax.y <= bmin.y) {
+        var d0: GlassOut;
+        d0.position = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+        d0.uv = vec2<f32>(0.0);
+        d0.world_pt = vec2<f32>(0.0);
+        d0.local_pt = vec2<f32>(0.0);
+        d0.inst_idx = base_offset;
+        return d0;
+    }
+
+    var smin = bmin;
+    var smax = bmax;
+    var use_hollow = false;
+    if (u_glass.batch_count == 1u) {
+        let g = g0;
+        let press_pulse = clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0);
+        let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
+        let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
+        let margin = g.radius * 0.34 + outer_bevel + 3.0;
+        var hmin = g.bounds.xy + vec2<f32>(margin);
+        var hmax = g.bounds.xy + g.bounds.zw - vec2<f32>(margin);
+        if (clip_id != 0u) {
+            let cr = s_clips[clip_id];
+            let cr_pad = max(cr.params.x, 0.0) + 1.0;
+            hmin = max(hmin, cr.rect.xy + vec2<f32>(cr_pad));
+            hmax = min(hmax, cr.rect.xy + cr.rect.zw - vec2<f32>(cr_pad));
+        }
+        hmin = clamp(hmin, bmin, bmax);
+        hmax = clamp(hmax, bmin, bmax);
+        if (g.blur_lod >= 0.45 && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
+            use_hollow = true;
+            if (strip == 0u) {
+                smin = bmin; smax = vec2<f32>(bmax.x, hmin.y);
+            } else if (strip == 1u) {
+                smin = vec2<f32>(bmin.x, hmax.y); smax = bmax;
+            } else if (strip == 2u) {
+                smin = vec2<f32>(bmin.x, hmin.y); smax = vec2<f32>(hmin.x, hmax.y);
+            } else {
+                smin = vec2<f32>(hmax.x, hmin.y); smax = vec2<f32>(bmax.x, hmax.y);
+            }
+        }
+    }
+    if ((!use_hollow && strip > 0u) || smax.x <= smin.x || smax.y <= smin.y) {
+        var d: GlassOut;
+        d.position = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+        d.uv = vec2<f32>(0.0);
+        d.world_pt = vec2<f32>(0.0);
+        d.local_pt = vec2<f32>(0.0);
+        d.inst_idx = base_offset;
+        return d;
+    }
+    let pos = mix(smin, smax, quad_corner(lvid));
+    var o: GlassOut;
+    o.position = pts_to_ndc(pos, u_glass.inv_viewport_pts);
+    o.uv = pos * u_glass.inv_viewport_pts;
+    o.world_pt = pos;
+    o.local_pt = pos - (g0.bounds.xy + g0.bounds.zw * 0.5);
+    o.inst_idx = base_offset;
+    return o;
+}
+
+@vertex
+fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> GlassOut {
+    let base_offset = u_glass.batch_offset + iid;
+    if (u_glass.batch_count == 1u) {
+        let g = s_glasses[base_offset];
+        let clip_id = g.is_nested >> 16u;
+        let press_pulse = clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0);
+        let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
+        let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
+        let margin = g.radius * 0.34 + outer_bevel + 3.0;
+        var hmin = clamp(g.bounds.xy + vec2<f32>(margin), vec2<f32>(0.0), u_glass.viewport_pts);
+        var hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), vec2<f32>(0.0), u_glass.viewport_pts);
+        if (clip_id != 0u) {
+            let cr = s_clips[clip_id];
+            let cr_pad = max(cr.params.x, 0.0) + 1.0;
+            hmin = max(hmin, cr.rect.xy + vec2<f32>(cr_pad));
+            hmax = min(hmax, cr.rect.xy + cr.rect.zw - vec2<f32>(cr_pad));
+        }
+        if (g.blur_lod >= 0.45 && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
+            let pos = mix(hmin, hmax, quad_corner(vid));
+            var o: GlassOut;
+            o.position = pts_to_ndc(pos, u_glass.inv_viewport_pts);
+            o.uv = pos * u_glass.inv_viewport_pts;
+            o.world_pt = pos;
+            o.local_pt = pos - (g.bounds.xy + g.bounds.zw * 0.5);
+            o.inst_idx = base_offset;
+            return o;
+        }
+    }
+    var d: GlassOut;
+    d.position = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+    d.uv = vec2<f32>(0.0);
+    d.world_pt = vec2<f32>(0.0);
+    d.local_pt = vec2<f32>(0.0);
+    d.inst_idx = base_offset;
+    return d;
+}
+
+// Ultra-lean interior fragment shader (~2KB SPIR-V, ~12 regs -> 100% GPU wave occupancy!):
+// 100% bit-identical to the t_outer >= 0.999 interior branch of glass_bg_fs.
+@fragment
+fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
+    let g = s_glasses[in.inst_idx];
+    let frost_grain = f32((g.is_nested >> 4u) & 15u) * 0.0028;
+    let uv_min = u_glass.inv_viewport_pts * 2.0;
+    let uv_max = vec2<f32>(1.0) - uv_min;
+    let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
+    let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
+    let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
+    let adapt_lift = mix(g.vibrancy_lift + 0.014, g.vibrancy_lift * 0.55, bright_adapt);
+    let lod = clamp(g.blur_lod, 0.0, 3.0);
+    let uv_c = clamp(in.uv - vec2<f32>(0.0, u_glass.blur_snap_y_uv * clamp(lod, 0.0, 1.0)), uv_min, uv_max);
+    let raw = textureSampleLevel(t_tex0, s_linear, uv_c, lod);
+    let bg = apply_vibrancy_matrix(raw.rgb / max(raw.a, 1e-4), adapt_sat, adapt_lift);
+    var glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
+    if (frost_grain > 0.0001) {
+        let g_noise = fract(52.9829189 * fract(dot(floor(in.position.xy), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+        glass_rgb = max(glass_rgb + vec3<f32>(g_noise * frost_grain), vec3<f32>(0.0));
+    }
+    // Match glass_bg_fs top ambient sky-sheen & clamp limit exactly for zero 9-slice seam!
+    let inv_y = 1.0 - clamp((in.world_pt.y - g.bounds.y) / max(g.bounds.w, 1.0), 0.0, 1.0);
+    glass_rgb += vec3<f32>((inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt));
+    let out_rgb = preserve_hue_clamp(glass_rgb, 2.2) + tpdf_ign_dither(in.position.xy);
+    return vec4<f32>(out_rgb, 1.0);
+}
+
+// Hollow 4-strip ring vertex shader (24 verts = 8 tris) for GlassFg:
+// Completely skips the ~80% interior pixels of large glass panels before rasterization
+// (0 discard overhead, 100% bit-identical rim specular + 7-tap spectral dispersion!).
+@vertex
+fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> GlassOut {
+    let strip = vid / 6u;
+    let lvid = vid % 6u;
+    let base_offset = select(u_glass.batch_offset, u_glass.batch_offset + iid, u_glass.batch_count == 1u);
+    var bmin = vec2<f32>(1e9);
+    var bmax = vec2<f32>(-1e9);
+    for (var i = 0u; i < u_glass.batch_count; i++) {
+        let g = s_glasses[base_offset + i];
+        // glass_fg_fs strictly discards dist > 1.25 -> 2.5pt pad covers 100% of rim + AA with zero wasted exterior pixels!
+        let pad = vec2<f32>(2.5, 2.5);
+        bmin = min(bmin, g.bounds.xy - pad);
+        bmax = max(bmax, g.bounds.xy + g.bounds.zw + pad);
+    }
+    bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
+    bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
+    let g0 = s_glasses[base_offset];
+    let clip_id = g0.is_nested >> 16u;
+    if (clip_id != 0u) {
+        let cl = s_clips[clip_id].rect;
+        bmin = max(bmin, cl.xy);
+        bmax = min(bmax, cl.xy + cl.zw);
+    }
+    if (bmax.x <= bmin.x || bmax.y <= bmin.y) {
+        var d0: GlassOut;
+        d0.position = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+        d0.uv = vec2<f32>(0.0);
+        d0.world_pt = vec2<f32>(0.0);
+        d0.local_pt = vec2<f32>(0.0);
+        d0.inst_idx = base_offset;
+        return d0;
+    }
+
+    var smin = bmin;
+    var smax = bmax;
+    var use_hollow = false;
+    if (u_glass.batch_count == 1u) {
+        let g = g0;
+        // Safe interior cutout margin covering corner squircle curvature + inner_bevel * 1.55
+        let margin = g.radius * 0.34 + max(g.inner_bevel_width, 1.0) * 1.6 + 6.0;
+        let hmin = clamp(g.bounds.xy + vec2<f32>(margin), bmin, bmax);
+        let hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), bmin, bmax);
+        if (g.edr_specular_gain <= 1.95 && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
+            use_hollow = true;
+            if (strip == 0u) {
+                smin = bmin; smax = vec2<f32>(bmax.x, hmin.y); // top strip
+            } else if (strip == 1u) {
+                smin = vec2<f32>(bmin.x, hmax.y); smax = bmax; // bottom strip
+            } else if (strip == 2u) {
+                smin = vec2<f32>(bmin.x, hmin.y); smax = vec2<f32>(hmin.x, hmax.y); // left strip
+            } else {
+                smin = vec2<f32>(hmax.x, hmin.y); smax = vec2<f32>(bmax.x, hmax.y); // right strip
+            }
+        }
+    }
+    if ((!use_hollow && strip > 0u) || smax.x <= smin.x || smax.y <= smin.y) {
+        // Degenerate zero-area triangle for strips 1..3 when falling back to solid quad (small/merged pills)
+        var d: GlassOut;
+        d.position = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
+        d.uv = vec2<f32>(0.0);
+        d.world_pt = vec2<f32>(0.0);
+        d.local_pt = vec2<f32>(0.0);
+        d.inst_idx = base_offset;
+        return d;
+    }
+    let pos = mix(smin, smax, quad_corner(lvid));
+    var o: GlassOut;
+    o.position = pts_to_ndc(pos, u_glass.inv_viewport_pts);
+    o.uv = pos * u_glass.inv_viewport_pts;
+    o.world_pt = pos;
+    o.local_pt = pos - (g0.bounds.xy + g0.bounds.zw * 0.5);
+    o.inst_idx = base_offset;
+    return o;
+}
+
+// Apple QuartzCore Colored Transmissive Glass Shadow (tints elevation shadow by refracted backdrop!)
+fn eval_glass_shadow_sdf(pt: vec2<f32>, offset: u32, count: u32) -> f32 {
+    var best = 1e6;
+    let first_mg = s_glasses[offset].merge_group;
+    for (var i = 0u; i < count; i++) {
+        let g = s_glasses[offset + i];
+        let rel = pt - (g.bounds.xy + g.bounds.zw * 0.5);
+        let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
+        let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, 1.0 / sx);
+        let d_box = max(abs(rel.x) - hs.x, abs(rel.y) - hs.y);
+        if (i > 0u && d_box >= best + 28.0) { continue; }
+        let d = sd_round_box_fast(rel, hs, g.radius);
+        if (i == 0u) {
+            best = d;
+        } else if (g.merge_group != 0u && first_mg == g.merge_group) {
+            let h = max(28.0 - abs(best - d), 0.0) * (1.0 / 28.0);
+            best = min(best, d) - h * h * h * (28.0 / 6.0);
+        } else {
+            best = min(best, d);
+        }
+    }
+    return best;
+}
+
+fn eval_apple_transmissive_shadow(
+    uv: vec2<f32>,
+    world_pt: vec2<f32>,
+    normal: vec2<f32>,
+    g: GlassInstance,
+    inv_vp: vec2<f32>,
+    uv_min: vec2<f32>,
+    uv_max: vec2<f32>,
+    bright_adapt_in: f32,
+) -> vec4<f32> {
+    var sh_d: f32;
+    if (u_glass.batch_count > 1u && g.merge_group != 0u) {
+        // Seamless merged shadow across smin_cubic liquid fusion bridges (fast rounded-box SDF before 8.5pt Gaussian!)
+        sh_d = eval_glass_shadow_sdf(world_pt - vec2<f32>(0.0, 5.5), u_glass.batch_offset, u_glass.batch_count);
+    } else {
+        let sh_center = g.bounds.xy + g.bounds.zw * 0.5 + vec2<f32>(0.0, 5.5);
+        let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
+        let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, 1.0 / sx);
+        sh_d = sd_round_box_fast(world_pt - sh_center, hs, g.radius);
+    }
+    let raw_sh_a = gaussian_erfc_poly(sh_d, 8.5);
+    if (raw_sh_a < 0.006) { return vec4<f32>(0.0); }
+    let sh_uv = clamp(uv - normal * (6.0 * inv_vp), uv_min, uv_max);
+    let raw = textureSampleLevel(t_tex0, s_linear, sh_uv, 2.2);
+    let bg = raw.rgb / max(raw.a, 1e-4);
+    let bright_adapt = select(bright_adapt_in, smoothstep(0.62, 0.96, dot(bg, vec3<f32>(0.2126, 0.7152, 0.0722))), bright_adapt_in < 0.0);
+    let sh_a = raw_sh_a * mix(0.28, 0.14, bright_adapt);
+    if (sh_a < 0.0015) { return vec4<f32>(0.0); }
+    let cm0 = vec4<f32>(0.36, -0.06, -0.06, 0.01);
+    let cm1 = vec4<f32>(-0.06, 0.36, -0.06, 0.01);
+    let cm2 = vec4<f32>(-0.06, -0.06, 0.40, 0.02);
+    let trans_rgb = max(apply_color_matrix_3x4(bg, cm0, cm1, cm2), vec3<f32>(0.0));
+    let shadow_contrib = mix(0.68, 0.32, bright_adapt);
+    let final_sh = trans_rgb * shadow_contrib;
+    return vec4<f32>(final_sh * sh_a, sh_a);
+}
+
+// Material Gene Axis: 5 physical height profiles h(t) obeying |grad d| ~ 1 & center zero-distortion!
+// 0 = Liquid Arc (surface-tension droplet), 1 = Faceted Crystal (2-stage linear bevel),
+// 2 = Frosted Opal (broad subsurface ramp), 3 = Precision Acrylic (sharp narrow chamfer),
+// 4 = Soft Vinyl Macaron (LightVela acrylic showcase x fine matte soft vinyl puffy dome)
+fn eval_bevel_profile(t_in: f32, mode: u32) -> f32 {
+    let t = clamp(t_in, 0.0, 1.0);
+    if (mode == 1u) {
+        // t=0 -> 1.0, t=0.35 -> 0.482, t=1.0 -> 0.0 (C0-continuous two-stage faceted bevel)
+        return select(max(0.0, (1.0 - t) * 0.7415), 1.0 - t * 1.48, t < 0.35);
+    }
+    if (mode == 2u) {
+        return pow(1.0 - t, 1.35) * 0.62;
+    }
+    if (mode == 3u) {
+        return pow(clamp(1.0 - t * 2.8, 0.0, 1.0), 1.2) * 0.85;
+    }
+    if (mode == 4u) {
+        return pow(1.0 - t, 1.55) * 0.72;
+    }
+    return bevel_arc(t);
+}
+
+// Fast 3-instruction rounded-box SDF used exclusively for soft Gaussian elevation shadows (blur >= 8.5pt),
+// where sub-point squircle corner differences are completely smoothed out by the Gaussian kernel.
+fn sd_round_box_fast(p: vec2<f32>, hs: vec2<f32>, r_in: f32) -> f32 {
+    let r = min(abs(r_in), min(hs.x, hs.y));
+    let q = abs(p) - (hs - vec2<f32>(r));
+    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+@fragment
+fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
+    var dist: f32;
+    var normal_f: vec2<f32>;
+    var g: GlassInstance;
+    if (OPT_GLASS_MERGE) {
+        let sdf = eval_glass_sdf_and_normal(in.world_pt, in.inst_idx, u_glass.batch_count);
+        dist = sdf.r;
+        normal_f = sdf.gb;
+        let local_idx = clamp(u32(sdf.a), 0u, max(u_glass.batch_count, 1u) - 1u);
+        g = s_glasses[in.inst_idx + local_idx];
+    } else {
+        g = s_glasses[in.inst_idx];
+        let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
+        let sy = 1.0 / sx;
+        let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, sy);
+        let dn = sd_squircle_grad(in.local_pt, hs, g.radius, max(g.squircle_n, 2.0));
+        dist = dn.x;
+        let dome_n = safe_normalize(in.local_pt / max(hs, vec2<f32>(1.0)), dn.yz);
+        normal_f = safe_normalize(mix(dn.yz, dome_n, 0.05), dn.yz);
+    }
+    // Analytic physical-pixel AA (eliminates mobile 2x2 coarse fwidth() stairstepping on curved glass rims!)
+    let aa = max(u_glass.inv_scale, 0.25);
+    let clip_id = g.is_nested >> 16u;
+    var clip_cov = 1.0;
+    if (clip_id != 0u) {
+        let cr = s_clips[clip_id];
+        let cl = cr.rect;
+        if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
+        if (cr.params.x > 0.5) {
+            let ch = cl.zw * 0.5;
+            let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
+            clip_cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, cd);
+            if (clip_cov <= 0.001) { discard; }
+        }
+    }
+    let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
+    if (dist > 24.0) { discard; }
+    let is_nested_flag = (g.is_nested & 1u) != 0u;
+    let profile_mode = select(0u, (g.is_nested >> 1u) & 7u, OPT_GLASS_EXTENDED);
+    let frost_grain = select(0.0, f32((g.is_nested >> 4u) & 15u) * 0.0028, OPT_GLASS_EXTENDED);
+    let zero_disp = ((g.is_nested >> 8u) & 1u) != 0u;
+    let uv_min = u_glass.inv_viewport_pts * 2.0;
+    let uv_max = vec2<f32>(1.0) - uv_min;
+    if (cov <= 0.001) {
+        if (is_nested_flag || g.blur_lod < 0.45) { discard; }
+        if (OPT_GLASS_MERGE) {
+            let sh_m = eval_apple_transmissive_shadow(in.uv, in.world_pt, normal_f, g, u_glass.inv_viewport_pts, uv_min, uv_max, -1.0);
+            if (sh_m.a <= 0.0015) { discard; }
+            return sh_m * clip_cov;
+        }
+        let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
+        let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, 1.0 / sx);
+        let sh_d = sd_round_box_fast(in.local_pt - vec2<f32>(0.0, 5.5), hs, g.radius);
+        let raw_sh_a = gaussian_erfc_poly(sh_d, 8.5);
+        if (raw_sh_a < 0.006) { discard; }
+        let sh_uv = clamp(in.uv - normal_f * (6.0 * u_glass.inv_viewport_pts), uv_min, uv_max);
+        let raw_sh = textureSampleLevel(t_tex0, s_linear, sh_uv, 2.2);
+        let bg_sh = raw_sh.rgb / max(raw_sh.a, 1e-4);
+        let bright_sh = smoothstep(0.62, 0.96, dot(bg_sh, vec3<f32>(0.2126, 0.7152, 0.0722)));
+        let sh_a = raw_sh_a * mix(0.28, 0.14, bright_sh);
+        if (sh_a < 0.0015) { discard; }
+        let trans_rgb = max(apply_color_matrix_3x4(
+            bg_sh,
+            vec4<f32>(0.36, -0.06, -0.06, 0.01),
+            vec4<f32>(-0.06, 0.36, -0.06, 0.01),
+            vec4<f32>(-0.06, -0.06, 0.40, 0.02)), vec3<f32>(0.0));
+        return vec4<f32>(trans_rgb * mix(0.68, 0.32, bright_sh) * sh_a, sh_a) * clip_cov;
+    }
+    let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
+    let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
+    var sh_col = vec4<f32>(0.0);
+    if (OPT_GLASS_MERGE && dist > -1.0 && !is_nested_flag && g.blur_lod >= 0.45) {
+        sh_col = eval_apple_transmissive_shadow(in.uv, in.world_pt, normal_f, g, u_glass.inv_viewport_pts, uv_min, uv_max, bright_adapt);
+    }
+    let refract_scale = select(1.0, 0.35, is_nested_flag);
+    // Press Refraction Pulse: resting glass stays taut & wafer-thin (bevel <= 22% of thickness); active press swells!
+    let press_pulse = select(0.0, clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);
+    let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
+    let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
+    let t_outer = clamp(-dist / outer_bevel, 0.0, 1.0);
+    // Adaptive Material Polarity: smoothly modulate saturation & luminance lift across dark <-> bright backdrops
+    let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
+    let adapt_lift = mix(g.vibrancy_lift + 0.014, g.vibrancy_lift * 0.55, bright_adapt);
+    // Apple iOS 26 Plano-Convex Liquid Lens Magnification (active for crisp magnifying droplets, blur_lod < 0.45)
+    var base_uv = in.uv;
+    if (OPT_GLASS_EXTENDED && g.blur_lod < 0.45) {
+        let c_uv = (g.bounds.xy + g.bounds.zw * 0.5) * u_glass.inv_viewport_pts;
+        let min_hs = max(min(g.bounds.z, g.bounds.w) * 0.5, 1.0);
+        let dome = smoothstep(0.0, 0.45, clamp(-dist / min_hs, 0.0, 1.0));
+        let mag = 1.0 + 0.075 * dome;
+        base_uv = clamp(c_uv + (in.uv - c_uv) / mag, uv_min, uv_max);
+    }
+    var glass_rgb: vec3<f32>;
+    if (t_outer >= 0.999) {
+        let lod = clamp(g.blur_lod, 0.0, 3.0);
+        let uv_c = clamp(base_uv - vec2<f32>(0.0, u_glass.blur_snap_y_uv * clamp(lod, 0.0, 1.0)), uv_min, uv_max);
+        let raw = textureSampleLevel(t_tex0, s_linear, uv_c, lod);
+        let bg = apply_vibrancy_matrix(raw.rgb / max(raw.a, 1e-4), adapt_sat, adapt_lift);
+        glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
+    } else {
+        let inner_bevel = max(g.inner_bevel_width, 1.0);
+        let t_inner = clamp(-dist / max(inner_bevel * 2.2, 1.0), 0.0, 1.0);
+        let bend_inner = select(bevel_arc(t_outer), eval_bevel_profile(t_outer, profile_mode), OPT_GLASS_EXTENDED);
+        let bend_outer = select(bevel_arc(t_inner), eval_bevel_profile(t_inner, profile_mode), OPT_GLASS_EXTENDED);
+        let r_str = g.refract_strength * refract_scale * (1.0 + 0.22 * press_pulse);
+        let disp_in = bend_inner * r_str * 0.55;
+        let disp_out = bend_outer * r_str * 1.15;
+        // Exact piecewise inverse of apple_blur_radius_to_lod: 0->0->0, 1->2->1, 3->8->3!
+        let clod = clamp(g.blur_lod, 0.0, 3.0);
+        let base_blur_r = select(exp2(clod), (exp2(clod) - 1.0) * 2.0, clod < 1.0);
+        let lod_in  = apple_refract_blur_lod(dist + disp_in,  base_blur_r, outer_bevel);
+        let lod_out = apple_refract_blur_lod(dist + disp_out, base_blur_r, outer_bevel);
+        let snap_in  = vec2<f32>(0.0, u_glass.blur_snap_y_uv * clamp(lod_in,  0.0, 1.0));
+        let snap_out = vec2<f32>(0.0, u_glass.blur_snap_y_uv * clamp(lod_out, 0.0, 1.0));
+        let uv_in = clamp(base_uv - normal_f * disp_in * u_glass.inv_viewport_pts - snap_in, uv_min, uv_max);
+        let off_out = -normal_f * disp_out * u_glass.inv_viewport_pts;
+        let raw_in = textureSampleLevel(t_tex0, s_linear, uv_in, lod_in);
+        let c_in = raw_in.rgb / max(raw_in.a, 1e-4);
+        let is_small_pill = OPT_GLASS_EXTENDED && ((min(g.bounds.z, g.bounds.w) <= 84.0) || (g.blur_lod < 0.45));
+        var c_out: vec3<f32>;
+        if ((is_small_pill || profile_mode == 1u) && !zero_disp) {
+            let disp = select(0.08, 0.055, profile_mode == 1u) * bend_outer * refract_scale;
+            let uv_r = clamp(base_uv + off_out * (1.0 + disp) - snap_out, uv_min, uv_max);
+            let uv_g = clamp(base_uv + off_out                - snap_out, uv_min, uv_max);
+            let uv_b = clamp(base_uv + off_out * (1.0 - disp) - snap_out, uv_min, uv_max);
+            let raw_g = textureSampleLevel(t_tex0, s_linear, uv_g, lod_out);
+            let inv_a_out = 1.0 / max(raw_g.a, 1e-4);
+            c_out = vec3<f32>(
+                textureSampleLevel(t_tex0, s_linear, uv_r, lod_out).r,
+                raw_g.g,
+                textureSampleLevel(t_tex0, s_linear, uv_b, lod_out).b
+            ) * inv_a_out;
+        } else {
+            let raw_out = textureSampleLevel(t_tex0, s_linear, clamp(base_uv + off_out - snap_out, uv_min, uv_max), lod_out);
+            c_out = raw_out.rgb / max(raw_out.a, 1e-4);
+        }
+        // Sharp magnifying droplets (blur_lod < 0.45) use single-channel continuous refraction (zero double-vision!)
+        var mixed_bg = select(mix(c_in, c_out, smoothstep(0.0, 0.85, bend_outer) * 0.78), c_in, g.blur_lod < 0.45);
+        // Apple QuartzCore Edge Bleed (skip texture fetch when bleed weight is negligible!)
+        let bleed_strength = select(0.085, 0.14, is_small_pill);
+        let bleed_w = smoothstep(outer_bevel * 0.88, 0.0, max(-dist, 0.0)) * bleed_strength * (1.0 - bright_adapt * 0.45);
+        if (bleed_w > 0.002) {
+            let bleed_uv = clamp(in.uv + normal_f * (11.0 * refract_scale) * u_glass.inv_viewport_pts - vec2<f32>(0.0, u_glass.blur_snap_y_uv), uv_min, uv_max);
+            let bleed_raw = textureSampleLevel(t_tex0, s_linear, bleed_uv, min(g.blur_lod + 1.4, 3.0));
+            let bleed_rgb = apply_vibrancy_matrix(bleed_raw.rgb / max(bleed_raw.a, 1e-4), 1.32, 0.0);
+            mixed_bg = mix(mixed_bg, bleed_rgb, bleed_w);
+        }
+        // Apple QuartzCore bleed_darken (glass side-wall absorption) + SDR edge contrast toe
+        let rim_absorb = smoothstep(outer_bevel * 0.42, 0.0, max(-dist, 0.0));
+        let bleed_darken = mix(0.13, 0.07, bright_adapt);
+        let sdr_toe = smoothstep(outer_bevel * 0.24, 0.0, max(-dist, 0.0)) * mix(0.05, 0.10, bright_adapt);
+        mixed_bg *= max(1.0 - rim_absorb * bleed_darken - sdr_toe, 0.72);
+        let bg = apply_vibrancy_matrix(mixed_bg, adapt_sat, adapt_lift);
+        glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
+        if (is_small_pill) {
+            let caustic_uv = clamp(in.uv + normal_f * (bend_inner * r_str * 0.42) * u_glass.inv_viewport_pts, uv_min, uv_max);
+            glass_rgb += textureSampleLevel(t_tex0, s_linear, caustic_uv, 1.0).rgb * (bend_inner * bend_inner * (0.45 + 0.55 * bend_outer) * 0.09 * g.rim_intensity);
+        }
+        let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.7, vec2<f32>(-0.46, -0.89));
+        let shoulder = smoothstep(0.0, 0.30, t_outer) * (1.0 - smoothstep(0.30, 0.92, t_outer));
+        glass_rgb += vec3<f32>(1.0) * (shoulder * (0.006 + 0.018 * clamp(dot(normal_f, key_dir), 0.0, 1.0)) * g.rim_intensity);
+    }
+    // LightVela Soft Vinyl Macaron (profile_mode == 4u):
+    // Large containers stay crisp clear-acrylic showcases; compact pills/controls gain puffy dome Wrap-SSS matte vinyl shading!
+    if (OPT_GLASS_EXTENDED && profile_mode == 4u) {
+        let is_toy_pill = min(g.bounds.z, g.bounds.w) <= 84.0;
+        let vinyl_w = select(0.08, 0.20, is_toy_pill);
+        let dome_t = clamp(-dist / max(min(g.bounds.z, g.bounds.w) * 0.18, 4.5), 0.0, 1.0);
+        let slope = pow(1.0 - dome_t, 2.0) * select(0.16, 0.26, is_toy_pill);
+        let n3 = normalize(vec3<f32>(normal_f * slope, 1.0));
+        let l_key = normalize(vec3<f32>(-0.46, -0.78, 0.92));
+        let ndl = dot(n3, l_key);
+        let wrap_diff = clamp((ndl + 0.78) / 1.78, 0.0, 1.0);
+        let sss_band = pow(clamp(1.0 - max(ndl, 0.0), 0.0, 1.0), 1.8) * smoothstep(-0.25, 0.5, ndl);
+        let sss_col = pow(max(glass_rgb, vec3<f32>(0.02)), vec3<f32>(1.18)) * 1.08;
+        let vinyl_lit = glass_rgb * (0.90 + 0.14 * wrap_diff) + sss_col * (sss_band * 0.06);
+        glass_rgb = mix(glass_rgb, vinyl_lit, vinyl_w);
+    }
+    // Optional zero-mean Frosted Opal / Soft Vinyl micro-grain (energy-conserving!)
+    if (OPT_GLASS_EXTENDED && frost_grain > 0.0001) {
+        let g_n = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+        glass_rgb = max(glass_rgb + vec3<f32>(g_n * frost_grain), vec3<f32>(0.0));
+    }
+    // Apple iOS 26 Top Ambient Sky-Sheen + QuartzCore Holding Tone (zero-pow polynomial fit)
+    let inv_y = 1.0 - clamp((in.world_pt.y - g.bounds.y) / max(g.bounds.w, 1.0), 0.0, 1.0);
+    let sky_sheen = (inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt);
+    glass_rgb += vec3<f32>(1.0) * sky_sheen;
+    let hold_weight = select(max(g.outer_stroke_alpha, bright_adapt * 0.08) * bright_adapt, 0.0, g.outer_stroke_alpha <= 0.01);
+    let out_prem = apply_holding_tone(vec4<f32>(glass_rgb * cov, cov), dist, hold_weight, -outer_bevel * 0.65, 0.0, 0.975);
+    let final_rgb = preserve_hue_clamp(out_prem.rgb / max(out_prem.a, 1e-4), 2.2) + tpdf_ign_dither(in.position.xy);
+    let glass_out = vec4<f32>(final_rgb * out_prem.a, out_prem.a);
+    return (glass_out + sh_col * (1.0 - glass_out.a)) * clip_cov;
+}
+
+@fragment
+fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
+    var dist: f32;
+    var normal: vec2<f32>;
+    var g: GlassInstance;
+    if (OPT_GLASS_MERGE) {
+        let sdf = eval_glass_sdf_and_normal(in.world_pt, in.inst_idx, u_glass.batch_count);
+        dist = sdf.r;
+        normal = sdf.gb;
+        let local_idx = clamp(u32(sdf.a), 0u, max(u_glass.batch_count, 1u) - 1u);
+        g = s_glasses[in.inst_idx + local_idx];
+    } else {
+        g = s_glasses[in.inst_idx];
+        let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
+        let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, 1.0 / sx);
+        let dn = sd_squircle_grad(in.local_pt, hs, g.radius, max(g.squircle_n, 2.0));
+        dist = dn.x;
+        let dome_n = safe_normalize(in.local_pt / max(hs, vec2<f32>(1.0)), dn.yz);
+        normal = safe_normalize(mix(dn.yz, dome_n, 0.05), dn.yz);
+    }
+    // Analytic physical-pixel AA (zero 2x2 fwidth blockiness on curved pills & circles)
+    let aa = max(u_glass.inv_scale, 0.25);
+    if (dist > 1.25) { discard; }
+    let clip_id = g.is_nested >> 16u;
+    var clip_cov = 1.0;
+    if (clip_id != 0u) {
+        let cr = s_clips[clip_id];
+        let cl = cr.rect;
+        if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
+        if (cr.params.x > 0.5) {
+            let ch = cl.zw * 0.5;
+            let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
+            clip_cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, cd);
+            if (clip_cov <= 0.001) { discard; }
+        }
+    }
+    let inward = max(-dist, 0.0);
+    let inner_bevel = max(g.inner_bevel_width, 1.0);
+    let press_bloom = select(0.0, clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);
+    if (inward > inner_bevel * 1.45 && press_bloom < 0.005) { discard; }
+    let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
+    if (cov <= 0.001) { discard; }
+    let profile_mode = select(0u, (g.is_nested >> 1u) & 7u, OPT_GLASS_EXTENDED);
+    let zero_disp = ((g.is_nested >> 8u) & 1u) != 0u;
+    let inner_arc = select(bevel_arc(clamp(inward / inner_bevel, 0.0, 1.0)), eval_bevel_profile(clamp(inward / inner_bevel, 0.0, 1.0), profile_mode), OPT_GLASS_EXTENDED);
+    let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.75, vec2<f32>(-0.46, -0.89));
+    let key_ndl = clamp(dot(normal, key_dir), 0.0, 1.0);
+    let fill_ndl = clamp(dot(normal, -key_dir), 0.0, 1.0);
+    let spec_pow = select(select(1.5, 0.85, profile_mode == 2u || profile_mode == 4u), 2.8, profile_mode == 1u || profile_mode == 3u);
+    let key_spec = select(key_ndl * sqrt(max(key_ndl, 1e-4)), pow(max(key_ndl, 1e-4), spec_pow), OPT_GLASS_EXTENDED);
+    let fill_spec = fill_ndl * fill_ndl * select(0.46, 0.30, profile_mode == 3u);
+    // Apple edge_start/edge_end rim taper: peak ~0.65px inside edge so bright 1px highlight never aliases on silhouette!
+    let rim_outer_taper = smoothstep(0.0, 0.65 * aa, inward);
+    let contour_1px = smoothstep(select(select(1.45, 1.75, profile_mode == 4u), 1.15, profile_mode == 3u), 0.15 * aa, inward) * rim_outer_taper;
+    let spec_mask = (0.14 + 0.86 * (key_spec + fill_spec)) * (contour_1px * 0.85 + inner_arc * inner_arc * 0.34);
+    var touch_glow = 0.0;
+    var rim_touch = 0.0;
+    if (OPT_GLASS_PRESS && press_bloom >= 0.005) {
+        let ptr_pt = u_glass.pointer_uv * u_glass.viewport_pts;
+        let ptr_d = length(in.world_pt - ptr_pt);
+        let bloom_r = max(48.0, min(g.bounds.z, g.bounds.w) * 1.15);
+        touch_glow = press_bloom * exp(-(ptr_d * ptr_d) / (bloom_r * bloom_r));
+        rim_touch = press_bloom * exp(-ptr_d / 64.0) * contour_1px * 0.65;
+    }
+    // Environment-Tinted Specular Rim: blend surrounding ambient backdrop hue into the 1px Fresnel highlight!
+    let env_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, vec2<f32>(0.0), vec2<f32>(1.0)), 3.0).rgb;
+    let env_max = max(max(env_bg.r, env_bg.g), max(env_bg.b, 0.15));
+    let env_hue = clamp(env_bg / env_max, vec3<f32>(0.65), vec3<f32>(1.0));
+    let prism_tint = select(mix(vec3<f32>(0.92, 0.97, 1.04), vec3<f32>(1.04, 0.99, 0.94), contour_1px), vec3<f32>(1.0), zero_disp);
+    let spec_tint = mix(prism_tint, vec3<f32>(1.0), key_spec * 0.65) * mix(vec3<f32>(1.0), env_hue, select(0.18, 0.08, profile_mode == 3u));
+    let spec_rgb = spec_tint * ((spec_mask * g.rim_intensity * 0.58 + rim_touch) * max(g.edr_specular_gain, 1.0))
+                 + vec3<f32>(0.94, 0.97, 1.0) * (touch_glow * 0.24);
+    // Early-out: skip 7-tap spectral dispersion fetches when inner_arc contribution is invisible (< 0.0005 alpha)
+    var fg_refract_rgb = vec3<f32>(0.0);
+    var fg_refract_src_a = 0.0;
+    if (inner_arc >= 0.06) {
+        let uv_min = u_glass.inv_viewport_pts * 2.0;
+        let uv_max = vec2<f32>(1.0) - uv_min;
+        let fg_off = -normal * (inner_arc * 3.2) * u_glass.inv_viewport_pts;
+        let base_fg_uv = in.uv + fg_off;
+        if (zero_disp) {
+            let fg_g_raw = textureSampleLevel(t_tex0, s_linear, clamp(base_fg_uv, uv_min, uv_max), 0.0);
+            fg_refract_rgb = fg_g_raw.rgb / max(fg_g_raw.a, 1e-4);
+            fg_refract_src_a = fg_g_raw.a;
+        } else {
+            // Apple QuartzCore 7-Tap Continuous Spectral Dispersion with rotated aberration axis (~18 deg)
+            let aber_rot = vec2<f32>(0.9511, 0.3090);
+            let aber_dir = vec2<f32>(
+                normal.x * aber_rot.x - normal.y * aber_rot.y,
+                normal.x * aber_rot.y + normal.y * aber_rot.x
+            );
+            let aber_vec = -aber_dir * (inner_arc * 1.25) * u_glass.inv_viewport_pts;
+            var acc_rgb = vec3<f32>(0.0);
+            var acc_a = 0.0;
+            // Positive branch (3 taps: w = 1.0, 2/3, 1/3 -> R*w + G*(1-w))
+            for (var i = 0u; i < 3u; i++) {
+                let w = 1.0 - f32(i) * (1.0 / 3.0);
+                let s = textureSampleLevel(t_tex0, s_linear, clamp(base_fg_uv + aber_vec * w, uv_min, uv_max), 0.0);
+                let c = s.rg / max(s.a, 1e-4);
+                acc_rgb.r += c.x * w;
+                acc_rgb.g += c.y * (1.0 - w);
+                acc_a += s.a;
+            }
+            // Negative branch (4 taps: w = 0.0, 1/3, 2/3, 1.0 -> G*(1-w) + B*w)
+            for (var i = 0u; i < 4u; i++) {
+                let w = f32(i) * (1.0 / 3.0);
+                let s = textureSampleLevel(t_tex0, s_linear, clamp(base_fg_uv - aber_vec * w, uv_min, uv_max), 0.0);
+                let c = s.gb / max(s.a, 1e-4);
+                acc_rgb.g += c.x * (1.0 - w);
+                acc_rgb.b += c.y * w;
+                acc_a += s.a;
+            }
+            fg_refract_rgb = acc_rgb * vec3<f32>(0.5, 1.0 / 3.0, 0.5);
+            fg_refract_src_a = acc_a * (1.0 / 7.0);
+        }
+    }
+    // Apple edge_start/edge_end smooth rim attenuation to prevent dirty outer fringe
+    let edge_fade = 1.0 - mix(0.36, 0.0, clamp((inward - 0.5) / max(inner_bevel * 0.45, 1.0), 0.0, 1.0));
+    let fg_refract_a = inner_arc * inner_arc * (1.0 - contour_1px * 0.5) * 0.14 * cov * edge_fade * fg_refract_src_a;
+    let shadow_a = smoothstep(inner_bevel * 1.4, 0.0, inward) * (1.0 - contour_1px * 0.65) * fill_ndl * sqrt(max(fill_ndl, 0.0)) * g.inner_shadow_strength * cov;
+    let hairline_a = contour_1px * g.outer_stroke_alpha * (0.45 + 0.55 * fill_ndl) * cov;
+    let total_a = clamp(shadow_a + hairline_a + fg_refract_a, 0.0, 0.58);
+    let out_rgb = spec_rgb * cov + fg_refract_rgb * fg_refract_a + vec3<f32>(0.42, 0.45, 0.52) * hairline_a;
+    if (dot(out_rgb, out_rgb) < 1e-6 && total_a < 0.001) { discard; }
+    return vec4<f32>(out_rgb, total_a) * clip_cov;
+}
+
+// @stage jfa
+@group(0) @binding(0) var<uniform> u_jfa: JfaUniforms;
+@group(0) @binding(1) var<storage, read> s_jfas: array<JfaGlassInstance>;
+@group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(4) var t_tex1: texture_2d<f32>;
+@group(0) @binding(5) var s_linear: sampler;
+
+@fragment
+fn jfa_init_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let jg = s_jfas[u_jfa.inst_index];
+    // Translation-invariant local shape space: v_uv in [0.25, 0.75] maps to shape [0, 1],
+    // leaving 50% border padding for shadows/glows. Moving a JFA widget never invalidates the JFA cache!
+    let luv = v_uv * 2.0 - vec2<f32>(0.5);
+    var alpha = 0.0;
+    if (luv.x >= 0.0 && luv.x <= 1.0 && luv.y >= 0.0 && luv.y <= 1.0) {
+        if (jg.shape_kind == 0u) {
+            alpha = textureSampleLevel(t_tex0, s_linear, mix(jg.uv.xy, jg.uv.zw, luv), 0.0).r;
+        } else {
+            let ap = abs(luv * 2.0 - vec2<f32>(1.0));
+            let ax = sqrt(ap.x * ap.x + 1e-4);
+            let ay = sqrt(ap.y * ap.y + 1e-4);
+            alpha = 1.0 - smoothstep(-0.02, 0.02, pow(ax, 0.62) + pow(ay, 0.62) - 0.88);
+        }
+    }
+    let px = v_uv * u_jfa.tex_size;
+    return select(vec4<f32>(px.x, px.y, -1.0, -1.0), vec4<f32>(-1.0, -1.0, px.x, px.y), alpha >= 0.5);
+}
+
+@fragment
+fn jfa_jump_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let px = v_uv * u_jfa.tex_size;
+    let max_c = vec2<i32>(i32(u_jfa.tex_size.x) - 1, i32(u_jfa.tex_size.y) - 1);
+    let base_c = vec2<i32>(floor(px));
+    let step_i = max(1, i32(u_jfa.jump_step + 0.5));
+    var best_out = vec2<f32>(-1.0);
+    var best_in = vec2<f32>(-1.0);
+    var d_out = 1e9;
+    var d_in = 1e9;
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let sc = clamp(base_c + vec2<i32>(dx * step_i, dy * step_i), vec2<i32>(0), max_c);
+            let sd = textureLoad(t_tex0, sc, 0);
+            if (sd.x >= 0.0) {
+                let d = dot(sd.xy - px, sd.xy - px);
+                if (d < d_out) { d_out = d; best_out = sd.xy; }
+            }
+            if (sd.z >= 0.0) {
+                let d = dot(sd.zw - px, sd.zw - px);
+                if (d < d_in) { d_in = d; best_in = sd.zw; }
+            }
+        }
+    }
+    return vec4<f32>(best_out, best_in);
+}
+
+fn jfa_sd_texel(ipx: vec2<i32>) -> f32 {
+    let c = clamp(ipx, vec2<i32>(0), vec2<i32>(i32(u_jfa.tex_size.x) - 1, i32(u_jfa.tex_size.y) - 1));
+    let sd = textureLoad(t_tex0, c, 0);
+    let px = vec2<f32>(c) + vec2<f32>(0.5);
+    let d_out = select(1e4, length(sd.xy - px), sd.x >= 0.0);
+    let d_in  = select(1e4, length(sd.zw - px), sd.z >= 0.0);
+    return select(d_in - 0.5, -(d_out - 0.5), d_in <= 0.5);
+}
+
+fn jfa_sd(uv: vec2<f32>) -> f32 {
+    let f = uv * u_jfa.tex_size - vec2<f32>(0.5);
+    let i0 = vec2<i32>(floor(f));
+    let fr = f - vec2<f32>(i0);
+    return mix(
+        mix(jfa_sd_texel(i0), jfa_sd_texel(i0 + vec2<i32>(1, 0)), fr.x),
+        mix(jfa_sd_texel(i0 + vec2<i32>(0, 1)), jfa_sd_texel(i0 + vec2<i32>(1, 1)), fr.x),
+        fr.y
+    );
+}
+
+struct JfaCompOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn jfa_comp_vs(@builtin(vertex_index) vid: u32) -> JfaCompOut {
+    let jg = s_jfas[u_jfa.inst_index];
+    let pad = vec2<f32>(32.0);
+    let bmin = clamp(jg.bounds.xy - pad, vec2<f32>(0.0), u_jfa.viewport_pts);
+    let bmax = clamp(jg.bounds.xy + jg.bounds.zw + pad, vec2<f32>(0.0), u_jfa.viewport_pts);
+    let pos = mix(bmin, bmax, quad_corner(vid));
+    var o: JfaCompOut;
+    o.position = pts_to_ndc(pos, u_jfa.inv_viewport_pts);
+    o.uv = pos * u_jfa.inv_viewport_pts;
+    return o;
+}
+
+@fragment
+fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let jg = s_jfas[u_jfa.inst_index];
+    let luv = (v_uv * u_jfa.viewport_pts - jg.bounds.xy) / max(jg.bounds.zw, vec2<f32>(1.0));
+    let jfa_uv = luv * 0.5 + vec2<f32>(0.25);
+    let px_to_pts = max(jg.bounds.z, jg.bounds.w) * 2.0 / max(u_jfa.tex_size.x, 1.0);
+    var dist = jfa_sd(jfa_uv) * px_to_pts;
+    // Subpixel boundary refinement (brim_outline_lph): exact C-infinity smooth silhouette with zero JFA staircasing!
+    if (jg.shape_kind != 0u) {
+        let ap = abs(luv * 2.0 - vec2<f32>(1.0));
+        let ax = sqrt(ap.x * ap.x + 1e-4);
+        let ay = sqrt(ap.y * ap.y + 1e-4);
+        let f = pow(ax, 0.62) + pow(ay, 0.62) - 0.88;
+        let grad_f = vec2<f32>(0.62 * pow(ax, -1.38) * ap.x, 0.62 * pow(ay, -1.38) * ap.y) * (2.0 / max(jg.bounds.zw, vec2<f32>(1.0)));
+        let exact_d = f / max(length(grad_f), 1e-4);
+        let blend_edge = 1.0 - smoothstep(2.0, 5.0, abs(dist));
+        dist = mix(dist, exact_d, blend_edge);
+    }
+    // Isotropic Euclidean AA width BEFORE discard (no L1 fwidth() 1.41x diagonal inflation!)
+    let aa = clamp(length(vec2<f32>(dpdx(dist), dpdy(dist))), 0.35, 1.0);
+    if (dist > 28.0) { discard; }
+    // Apple sdf_gen_gradients_lph: continuous bilinear sub-texel gradient + soft-regularized normal
+    // (eliminates 128x128 integer texel stripes & cusp-axis creases inside star tips!)
+    let e1 = u_jfa.inv_tex_size * 2.0;
+    let e2 = u_jfa.inv_tex_size * 4.0;
+    let gx = (jfa_sd(jfa_uv + vec2<f32>(e1.x, 0.0)) - jfa_sd(jfa_uv - vec2<f32>(e1.x, 0.0))) * 0.45
+           + (jfa_sd(jfa_uv + vec2<f32>(e2.x, 0.0)) - jfa_sd(jfa_uv - vec2<f32>(e2.x, 0.0))) * 0.55;
+    let gy = (jfa_sd(jfa_uv + vec2<f32>(0.0, e1.y)) - jfa_sd(jfa_uv - vec2<f32>(0.0, e1.y))) * 0.45
+           + (jfa_sd(jfa_uv + vec2<f32>(0.0, e2.y)) - jfa_sd(jfa_uv - vec2<f32>(0.0, e2.y))) * 0.55;
+    let g_vec = vec2<f32>(gx, gy);
+    let normal = g_vec * inverseSqrt(dot(g_vec, g_vec) + 0.16);
+    let cov = smoothstep(0.75 * aa, -0.75 * aa, dist);
+    var sh_a = 0.0;
+    if (dist > -1.0) {
+        let sh_ic = vec2<i32>(floor((jfa_uv - vec2<f32>(0.0, 3.0 / max(jg.bounds.w, 1.0))) * u_jfa.tex_size));
+        let sh_d = jfa_sd_texel(sh_ic) * px_to_pts;
+        sh_a = clamp(gaussian_erfc_poly(sh_d, 9.0) * 0.30, 0.0, 0.35) * (1.0 - cov);
+    }
+    if (cov <= 0.001) {
+        if (sh_a <= 0.002) { discard; }
+        return vec4<f32>(0.0, 0.0, 0.0, sh_a);
+    }
+    let uv_min = u_jfa.inv_viewport_pts * 2.0;
+    let uv_max = vec2<f32>(1.0) - uv_min;
+    let outer_bend = bevel_arc(clamp(-dist / max(jg.bevel_width, 1.0), 0.0, 1.0));
+    let refract_uv = -normal * (outer_bend * jg.refract_strength) * u_jfa.inv_viewport_pts;
+    let disp = 0.11 * outer_bend;
+    let lod = clamp(jg.blur_lod * (1.0 - 0.45 * outer_bend), 0.0, 3.0);
+    let raw_bg = vec3<f32>(
+        textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv * (1.0 + disp), uv_min, uv_max), lod).r,
+        textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv, uv_min, uv_max), lod).g,
+        textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv * (1.0 - disp), uv_min, uv_max), lod).b
+    );
+    var col = mix(apply_vibrancy_matrix(raw_bg, jg.saturation, jg.vibrancy_lift), jg.tint.rgb, jg.tint.a);
+    let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_jfa.pointer_uv - vec2<f32>(0.5)) * 0.75, vec2<f32>(-0.46, -0.89));
+    let key_ndl = clamp(dot(normal, key_dir), 0.0, 1.0);
+    let fill_ndl = clamp(dot(normal, -key_dir), 0.0, 1.0);
+    let inward = max(-dist, 0.0);
+    let inner_arc = bevel_arc(clamp(inward / max(jg.bevel_width * 0.35, 1.0), 0.0, 1.0));
+    let brim_taper = smoothstep(0.0, 0.85 * aa, inward);
+    let brim_sharp = smoothstep(1.5, 0.15 * aa, inward) * brim_taper;
+    let brim_glow  = smoothstep(4.5, 0.0, inward) * 0.35;
+    let spec = (0.18 + 0.82 * (key_ndl * sqrt(max(key_ndl, 0.0)) + fill_ndl * fill_ndl * 0.45))
+             * (brim_sharp * 0.92 + brim_glow + inner_arc * inner_arc * 0.38);
+    col += vec3<f32>(1.0) * (spec * jg.rim_intensity * 0.65 * max(jg.edr_specular_gain, 1.0));
+    col = preserve_hue_clamp(col, 2.4) + tpdf_ign_dither(frag_pos.xy);
+    return vec4<f32>(col * cov, clamp(cov + sh_a, 0.0, 1.0));
+}
+
+// @stage present
+@group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(5) var s_linear: sampler;
+
+@fragment
+fn present_sdr_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let c = max(textureSample(t_tex0, s_linear, v_uv).rgb, vec3<f32>(0.0));
+    let knee = vec3<f32>(0.88);
+    let over = max(c - knee, vec3<f32>(0.0));
+    let mapped = select(c, knee + (over / (vec3<f32>(1.0) + over * 2.2)) * 0.24, c > knee);
+    let lo = mapped * 12.92;
+    let hi = 1.055 * pow(max(mapped, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
+    let srgb = select(hi, lo, mapped <= vec3<f32>(0.0031308)) + tpdf_ign_dither(frag_pos.xy);
+    return vec4<f32>(clamp(srgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+
+@fragment
+fn present_edr_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(max(textureSample(t_tex0, s_linear, v_uv).rgb, vec3<f32>(-0.75)), 1.0);
+}

@@ -1,0 +1,56 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bzl:valdi_library.bzl", "COMMON_COMPILE_FLAGS")
+
+SKIP_COMPILER_FLAGS = [
+    "-fno-exceptions",
+    "-Wno-deprecated-this-capture",
+    "-Wno-unused-parameter",
+]
+
+cc_library(
+    name = "skia_shim",
+    srcs = ["skia_shim/skia_shim.cpp"],
+    hdrs = glob(["skia_shim/include/**/*.h"]),
+    copts = SKIP_COMPILER_FLAGS + COMMON_COMPILE_FLAGS,
+    includes = ["skia_shim"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@freetype",
+        "@libpng",
+    ],
+)
+
+cc_library(
+    name = "skip_drawing",
+    srcs = glob(["src/snap_drawing/cpp/**/*.cpp"]),
+    hdrs = glob(["src/snap_drawing/cpp/**/*.hpp"]),
+    copts = SKIP_COMPILER_FLAGS + COMMON_COMPILE_FLAGS,
+    strip_include_prefix = "src",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":skia_shim",
+        "//third-party/yoga",
+        "//valdi_core:valdi_core_cc",
+        "//valdi_glass:valdi_glass_core",
+        "@harfbuzz",
+        "@icu",
+    ],
+)
+
+cc_library(
+    name = "valdi_skip_drawing",
+    srcs = glob(["src/valdi/snap_drawing/**/*.cpp"]),
+    hdrs = glob([
+        "src/valdi/snap_drawing/**/*.hpp",
+        "src/valdi/snap_drawing/**/*.h",
+    ]),
+    copts = SKIP_COMPILER_FLAGS + COMMON_COMPILE_FLAGS,
+    strip_include_prefix = "src",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":skip_drawing",
+        "//valdi:valdi_runtime",
+        "//valdi_glass:valdi_glass_core",
+        "@zlib_chromium",
+    ],
+)

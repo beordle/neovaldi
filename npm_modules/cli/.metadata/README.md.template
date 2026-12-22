@@ -1,0 +1,31 @@
+# {{PROJECT_NAME}}
+A [Valdi](https://github.com/Snapchat/Valdi) application.
+
+## Usage
+
+All commands requires `valdi` to be available on PATH.
+
+Get auto completion in VSCode
+```sh
+valdi projectsync
+```
+
+Build and install iOS:
+```sh
+valdi install ios
+```
+
+Build and install Android:
+```sh
+valdi install android
+```
+
+Build and install MacOS:
+```sh
+valdi install macos
+```
+
+Start hot reloader:
+```sh
+valdi hotreload
+```
