@@ -117,6 +117,22 @@ void GlassScene::push_poly_sprite(const PolySpriteInstance& sp, uint64_t externa
     append_batch(batches, BatchKind::PolySprite, idx, resolve_batch_layer(*this, BatchKind::PolySprite), external_tex_id);
 }
 
+namespace {
+
+// A batch of unmerged glasses is drawn as all of their rims and then all of their bodies, so the
+// glasses in it must not overlap: a glass drawn over another (a lens on its track, an overlay on
+// a card) would have its rim painted over by the body of the one beneath. Such a glass starts a
+// batch of its own, which keeps it in painter order.
+bool overlaps_any(const std::vector<GlassInstance>& glasses, const DrawBatch& batch, const GlassInstance& g) {
+    for (uint32_t i = batch.offset; i < batch.offset + batch.count; ++i) {
+        const GlassInstance& o = glasses[i];
+        if (g.x < o.x + o.w && o.x < g.x + g.w && g.y < o.y + o.h && o.y < g.y + g.h) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 uint32_t GlassScene::push_glass_bg(const GlassInstance& g) {
     uint32_t idx = static_cast<uint32_t>(glasses.size());
     glasses.push_back(g);
@@ -125,7 +141,8 @@ uint32_t GlassScene::push_glass_bg(const GlassInstance& g) {
         batches.back().layer == layer &&
         batches.back().offset + batches.back().count == idx &&
         batches.back().offset < glasses.size() &&
-        glasses[batches.back().offset].merge_group == g.merge_group) {
+        glasses[batches.back().offset].merge_group == g.merge_group &&
+        (g.merge_group != 0 || !overlaps_any(glasses, batches.back(), g))) {
         batches.back().count++;
     } else {
         batches.push_back({BatchKind::GlassBg, idx, 1, 0, layer});

@@ -1,6 +1,6 @@
 // Offline support for the installed app. Every request goes to the network first, so a deploy is
 // picked up on the next launch; the cache is only read when the network is unavailable.
-const CACHE = 'neovaldi-shell-v12';
+const CACHE = 'neovaldi-shell-v13';
 
 const SHELL = [
   './',
