@@ -40,6 +40,16 @@
       display: block;
       touch-action: none;
     }
+    /* In an iOS Safari tab the status bar strip above the page can only be one flat color. This
+       fades the top of the canvas into that color so the strip has no hard edge. */
+    #top-fade {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 44px;
+      pointer-events: none;
+    }
     /* Never shown; its padding resolves the safe-area insets so script can read them. */
     #safe-area-probe {
       position: fixed;
@@ -80,6 +90,7 @@
 </head>
 <body>
   <canvas id="gpu-canvas"></canvas>
+  <div id="top-fade" hidden></div>
   <div id="safe-area-probe"></div>
   <div id="status">正在加载 NeoValdi…</div>
   <!-- Frame statistics; shown when the page is opened with ?debug -->
@@ -287,6 +298,8 @@
         edgeProbe.height = 2;
         const edgeCtx = edgeProbe.getContext('2d', { willReadFrequently: true });
         const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+        const topFade = document.getElementById('top-fade');
+        topFade.hidden = navigator.standalone !== false;
         let lastEdgeSampleTs = -Infinity;
         let lastEdgeColors = '';
         function matchPageToWallpaper(ts) {
@@ -300,10 +313,11 @@
             const average = (row) => {
               let r = 0, g = 0, b = 0;
               for (let i = row * 16; i < row * 16 + 16; i += 4) { r += px[i]; g += px[i + 1]; b += px[i + 2]; }
-              return `rgb(${Math.round(r / 4)}, ${Math.round(g / 4)}, ${Math.round(b / 4)})`;
+              return `${Math.round(r / 4)}, ${Math.round(g / 4)}, ${Math.round(b / 4)}`;
             };
-            const top = average(0);
-            const bottom = average(1);
+            const topRgb = average(0);
+            const top = `rgb(${topRgb})`;
+            const bottom = `rgb(${average(1)})`;
             if (top + bottom === lastEdgeColors) return;
             lastEdgeColors = top + bottom;
             const root = document.documentElement.style;
@@ -311,6 +325,7 @@
             root.backgroundImage = `linear-gradient(${top}, ${bottom})`;
             document.body.style.background = 'transparent';
             themeColorMeta.setAttribute('content', top);
+            topFade.style.backgroundImage = `linear-gradient(rgb(${topRgb}), rgba(${topRgb}, 0))`;
           } catch (err) {
             // Sampling is cosmetic; a browser that cannot read the canvas keeps the default color.
             lastEdgeSampleTs = Infinity;
