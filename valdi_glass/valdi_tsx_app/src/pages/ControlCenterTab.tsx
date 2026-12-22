@@ -1,4 +1,4 @@
-import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { concentricRadius, GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassSlider } from 'glass_kit/src/GlassSlider';
 import { JfaGlass, LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -8,6 +8,10 @@ import {
   TahoeGlassController,
   ThemeTokens,
 } from '../theme/tokens';
+
+// The control card and the padding its tiles are inset by; the tiles' corners follow from both.
+const CARD_RADIUS = 24;
+const CARD_PADDING = 12;
 
 export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
@@ -22,7 +26,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
           width="100%"
           height={188}
           marginBottom={10}
-          borderRadius={24}
+          borderRadius={CARD_RADIUS}
           glassBlurRadius={cardBlur}
           glassTint={cardTint}
           bevelWidth={11}
@@ -30,25 +34,19 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
           rimIntensity={0.82}
           materialFlags={activeMatFlags}
           flexDirection="column"
-          padding={12}
+          padding={CARD_PADDING}
         >
           <view flexDirection="row" height={78} marginBottom={8}>
-            <LiquidGlass
+            <GlassPlatter
+              light={isLight}
               flexGrow={1}
               flexShrink={1}
               flexBasis={0}
               height={78}
               marginRight={10}
-              borderRadius={16}
-              glassBlurRadius={1.2}
-              glassTint="rgba(255,255,255,0.10)"
-              bevelWidth={7}
-              refractStrength={7 + s.wifiBloom * 10}
-              edrSpecularGain={1.45 + s.wifiBloom * 1.2}
+              borderRadius={concentricRadius(CARD_RADIUS, CARD_PADDING)}
               flexDirection="column"
               padding={10}
-              onTouchStart={() => app.animateSpring({ wifiBloom: 1.0 }, GlassMotion.select)}
-              onTouchEnd={() => app.animateSpring({ wifiBloom: 0.0 })}
               onTap={app.onToggleWifi}
             >
               <view
@@ -64,22 +62,16 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               </view>
               <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />
               <label value={s.wifiOn ? 'Tahoe-5G' : '已关闭'} font={systemFont(11)} color={subText} height={15} />
-            </LiquidGlass>
-            <LiquidGlass
+            </GlassPlatter>
+            <GlassPlatter
+              light={isLight}
               flexGrow={1}
               flexShrink={1}
               flexBasis={0}
               height={78}
-              borderRadius={16}
-              glassBlurRadius={1.2}
-              glassTint="rgba(255,255,255,0.10)"
-              bevelWidth={7}
-              refractStrength={7 + s.airdropBloom * 10}
-              edrSpecularGain={1.45 + s.airdropBloom * 1.2}
+              borderRadius={concentricRadius(CARD_RADIUS, CARD_PADDING)}
               flexDirection="column"
               padding={10}
-              onTouchStart={() => app.animateSpring({ airdropBloom: 1.0 }, GlassMotion.select)}
-              onTouchEnd={() => app.animateSpring({ airdropBloom: 0.0 })}
               onTap={app.onToggleAirdrop}
             >
               <view
@@ -95,7 +87,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               </view>
               <label value="AirDrop" font={systemBoldFont(14)} color={primaryText} height={18} />
               <label value={s.airdropOn ? '仅限联系人' : '已关闭'} font={systemFont(11)} color={subText} height={15} />
-            </LiquidGlass>
+            </GlassPlatter>
           </view>
 
           {/* Interactive Spring Slider Bar */}

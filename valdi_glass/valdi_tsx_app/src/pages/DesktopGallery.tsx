@@ -1,3 +1,4 @@
+import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { JfaGlass, LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -11,6 +12,7 @@ import {
 export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, title: string): void {
   const s = app.state;
   const {
+    isLight,
     primaryText, subText, cardTint, mergeLabel,
   } = t;
     <view width="100%" height="100%" flexDirection="row" padding={16}>
@@ -104,17 +106,14 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             <label value="Control Center" font={systemBoldFont(19)} color={primaryText} height={26} marginBottom={14} />
 
             <view flexDirection="row" height={96} marginBottom={14}>
-              <LiquidGlass
+              <GlassPlatter
+                light={isLight}
                 flexGrow={1}
                 flexShrink={1}
                 flexBasis={0}
                 height={96}
                 marginRight={12}
                 borderRadius={20}
-                glassBlurRadius={1.25}
-                glassTint="rgba(255,255,255,0.12)"
-                bevelWidth={14}
-                refractStrength={12}
                 flexDirection="column"
                 padding={12}
                 onTap={app.onToggleWifi}
@@ -128,18 +127,15 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                 />
                 <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />
                 <label value={s.wifiOn ? 'Tahoe-5G' : 'Off'} font={systemFont(11)} color={subText} height={15} />
-              </LiquidGlass>
+              </GlassPlatter>
 
-              <LiquidGlass
+              <GlassPlatter
+                light={isLight}
                 flexGrow={1}
                 flexShrink={1}
                 flexBasis={0}
                 height={96}
                 borderRadius={20}
-                glassBlurRadius={1.25}
-                glassTint="rgba(255,255,255,0.12)"
-                bevelWidth={14}
-                refractStrength={12}
                 flexDirection="column"
                 padding={12}
                 onTap={app.onToggleAirdrop}
@@ -153,7 +149,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                 />
                 <label value="AirDrop" font={systemBoldFont(14)} color={primaryText} height={18} />
                 <label value={s.airdropOn ? 'Contacts Only' : 'Off'} font={systemFont(11)} color={subText} height={15} />
-              </LiquidGlass>
+              </GlassPlatter>
             </view>
 
             <view

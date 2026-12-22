@@ -17,8 +17,6 @@ export interface TahoeGlassState {
   mergeGap: number;     // 6pt (fused) .. 46pt (snapped apart)
   mergeBloom: number;   // 0..1 tactile press light-field pulse
   starPulse: number;    // 0..1 jelly bounce & specular pulse on JFA star
-  wifiBloom: number;    // 0..1 press bloom
-  airdropBloom: number; // 0..1 press bloom
   pressedKey: string;   // active calculator key press highlight
   // Apple iOS 26 GlassEffectContainer drag-to-snap + GlassEffectTransition Interactive Sheet
   mergeDragGap: number; // live finger drag gap (null/negative = use merged state)

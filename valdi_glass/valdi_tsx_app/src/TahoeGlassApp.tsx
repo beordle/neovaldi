@@ -71,8 +71,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     mergeGap: 6,
     mergeBloom: 0,
     starPulse: 0,
-    wifiBloom: 0,
-    airdropBloom: 0,
     pressedKey: '',
     mergeDragGap: -1,
     mergeDragging: false,
@@ -174,11 +172,11 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   // --- 3. Toggles & Calculator ---
   onToggleWifi = (): void => {
-    this.animateSpring({ wifiOn: !this.state.wifiOn, wifiBloom: 0 });
+    this.animateSpring({ wifiOn: !this.state.wifiOn });
   };
 
   onToggleAirdrop = (): void => {
-    this.animateSpring({ airdropOn: !this.state.airdropOn, airdropBloom: 0 });
+    this.animateSpring({ airdropOn: !this.state.airdropOn });
   };
 
   onChangeSwitch = (value: boolean): void => {

@@ -1,3 +1,4 @@
+import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassButton } from 'glass_kit/src/GlassButton';
@@ -536,21 +537,18 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
         >
           {/* Floating Liquid Glass Navigation Bar with Circular Back Pill */}
           <view flexDirection="row" alignItems="center" height={44} marginBottom={18}>
-            <LiquidGlass
+            <GlassPlatter
+              light={isLight}
               width={86}
               height={40}
               borderRadius={20}
-              glassBlurRadius={1.2}
-              glassTint={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.18)'}
-              bevelWidth={12}
-              refractStrength={14}
               justifyContent="center"
               alignItems="center"
               marginRight={12}
               onTap={() => app.animateSpring({ navDetailOpen: false }, GlassMotion.dismiss)}
             >
               <label value="‹ 返回" font={systemBoldFont(14)} textAlign="center" color="#0A84FF" width={68} height={20} />
-            </LiquidGlass>
+            </GlassPlatter>
             <label value="NavigationStack 详情" font={systemBoldFont(17)} color={primaryText} width={200} height={22} />
           </view>
           <label value="SwiftUI.NavigationStack 液态推入转场" font={systemBoldFont(15)} color={primaryText} height={22} marginBottom={6} />

@@ -1,3 +1,4 @@
+import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassLoupeSlider } from 'glass_kit/src/GlassLoupeSlider';
@@ -66,14 +67,11 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   <label value={`玻璃折射等级：${s.stepperVal} / 10`} font={systemFont(11)} color={subText} height={16} />
                 </view>
                 {/* Connected Glass Stepper Pill */}
-                <LiquidGlass
+                <GlassPlatter
+                  light={isLight}
                   width={108}
                   height={38}
                   borderRadius={19}
-                  glassBlurRadius={1.0}
-                  glassTint={isLight ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.18)'}
-                  bevelWidth={12}
-                  refractStrength={12}
                   flexDirection="row"
                   alignItems="center"
                 >
@@ -84,7 +82,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ stepperVal: Math.min(10, s.stepperVal + 1) })}>
                     <label value="+" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
                   </GlassPressable>
-                </LiquidGlass>
+                </GlassPlatter>
               </view>
               {/* Linear Multi-Stop Gauge */}
               <view width="100%" height={12} borderRadius={6} backgroundColor={isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.16)'}>
@@ -131,19 +129,14 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 onDrag={app.onPickerDrag}
               >
                 {/* Center Magnifying Glass Selection Band */}
-                <LiquidGlass
+                <GlassPlatter
+                  light={isLight}
                   position="absolute"
                   left={0}
                   top={31}
                   width="100%"
                   height={34}
                   borderRadius={17}
-                  glassBlurRadius={0.65}
-                  glassTint={isLight ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.18)'}
-                  bevelWidth={12}
-                  refractStrength={16}
-                  rimIntensity={1.25}
-                  edrSpecularGain={1.65}
                 />
                 {/* Prev Row */}
                 <GlassPressable
