@@ -362,6 +362,8 @@
           const dt = lastTs === 0 ? (1 / 60) : Math.min(0.05, Math.max(0.001, (ts - lastTs) * 0.001));
           lastTs = ts;
           frames++;
+          const frameStart = performance.now();
+          if (benchmark) benchmark.drive(ts);
 
           flushPendingMove();
           const changed = mod._neovaldi_step_frame(dt);
@@ -404,7 +406,105 @@
             gpuDraws = 0;
             fpsTimer = now;
           }
+          if (benchmark) benchmark.record(ts, performance.now() - frameStart, changed !== 0);
           requestAnimationFrame(frame);
+        }
+
+        // ?bench plays a fixed sequence of touches and reports how the frames went, so the same
+        // measurement can be taken on any device and compared.
+        const benchmark = new URLSearchParams(location.search).has('bench') ? createBenchmark() : null;
+        function createBenchmark() {
+          const WARM_UP_MS = 2500;
+          const safe = readSafeArea();
+          const dockY = viewport.h - safe.bottom - 47;
+          const tabX = (index) => viewport.w / 2 - 149.5 + 50 * index;
+          const sliderY = safe.top + 214;
+          // Each step lasts `ms`; `at(t)` gives the finger position at t in 0..1, or null for no finger.
+          const drag = (ms, at) => ({ ms, at });
+          const tap = (x, y) => drag(90, () => ({ x, y }));
+          const rest = (ms) => drag(ms, () => null);
+          const sweep = (y) => (t) => ({ x: viewport.w * (0.5 + 0.3 * Math.sin(t * Math.PI * 6)), y });
+          const steps = [
+            drag(3000, sweep(sliderY)), rest(600),
+            tap(tabX(1), dockY), rest(1200),
+            tap(tabX(2), dockY), rest(1200),
+            drag(3000, sweep(sliderY)), rest(600),
+            tap(tabX(3), dockY), rest(1200),
+            tap(tabX(4), dockY), rest(1200),
+            drag(2500, (t) => ({ x: viewport.w * 0.5, y: viewport.h * (0.3 + 0.25 * Math.sin(t * Math.PI * 4)) })), rest(600),
+            tap(tabX(0), dockY), rest(1200),
+          ];
+          const intervals = [], scriptMs = [], gpuMs = [];
+          let startTs = 0, stepIndex = 0, stepStart = 0, fingerDown = false, lastFinger = null, lastFrameTs = 0, presented = 0, done = false;
+
+          const send = (action, pos, ts) => mod._neovaldi_pointer_event(action, pos.x, pos.y, ts);
+          const percentile = (values, p) => {
+            if (values.length === 0) return 0;
+            const sorted = [...values].sort((a, b) => a - b);
+            return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+          };
+          const finish = () => {
+            done = true;
+            const refresh = percentile(intervals, 0.5);
+            const slow = intervals.filter((v) => v > refresh * 1.5).length;
+            const mean = (values) => values.reduce((a, b) => a + b, 0) / Math.max(1, values.length);
+            const result = {
+              frames: intervals.length,
+              presented,
+              fps: +(1000 / mean(intervals)).toFixed(1),
+              refreshMs: +refresh.toFixed(2),
+              intervalP95: +percentile(intervals, 0.95).toFixed(2),
+              intervalP99: +percentile(intervals, 0.99).toFixed(2),
+              slowFramesPct: +(100 * slow / Math.max(1, intervals.length)).toFixed(1),
+              scriptMean: +mean(scriptMs).toFixed(2),
+              scriptP95: +percentile(scriptMs, 0.95).toFixed(2),
+              gpuMean: +mean(gpuMs).toFixed(2),
+              gpuP95: +percentile(gpuMs, 0.95).toFixed(2),
+              canvas: `${viewport.w}×${viewport.h}@${viewport.dpr}`,
+            };
+            console.log('benchmark ' + JSON.stringify(result));
+            telemetryEl.hidden = false;
+            telemetryEl.style.whiteSpace = 'pre';
+            telemetryEl.textContent =
+              `帧率 ${result.fps} fps · 刷新间隔 ${result.refreshMs} ms · 慢帧 ${result.slowFramesPct}%\n` +
+              `帧间隔 P95 ${result.intervalP95} ms · P99 ${result.intervalP99} ms · 共 ${result.frames} 帧，呈现 ${result.presented}\n` +
+              `脚本 均值 ${result.scriptMean} ms · P95 ${result.scriptP95} ms\n` +
+              `GPU 完成 均值 ${result.gpuMean} ms · P95 ${result.gpuP95} ms\n` +
+              `画布 ${result.canvas}`;
+          };
+
+          return {
+            // Moves the scripted finger; called at the start of each frame.
+            drive(ts) {
+              if (done) return;
+              if (startTs === 0) { startTs = ts; return; }
+              if (ts - startTs < WARM_UP_MS) return;
+              if (stepStart === 0) stepStart = ts;
+              let step = steps[stepIndex];
+              while (step && ts - stepStart >= step.ms) {
+                stepStart += step.ms;
+                step = steps[++stepIndex];
+              }
+              const pos = step ? step.at((ts - stepStart) / step.ms) : null;
+              if (pos && !fingerDown) { send(POINTER_DOWN, pos, ts); fingerDown = true; }
+              else if (pos) send(POINTER_MOVE, pos, ts);
+              else if (fingerDown) { send(POINTER_UP, lastFinger, ts); fingerDown = false; }
+              lastFinger = pos || lastFinger;
+              if (!step) finish();
+            },
+            // Notes how the frame that just ran went.
+            record(ts, script, didPresent) {
+              if (done || stepStart === 0) { lastFrameTs = ts; return; }
+              if (lastFrameTs !== 0) intervals.push(ts - lastFrameTs);
+              lastFrameTs = ts;
+              scriptMs.push(script);
+              if (didPresent) {
+                presented++;
+                const submitted = performance.now();
+                rhi.whenSubmittedWorkDone().then(() => gpuMs.push(performance.now() - submitted));
+              }
+            },
+          };
         }
         requestAnimationFrame(frame);
       } catch (err) {

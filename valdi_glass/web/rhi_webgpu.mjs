@@ -447,6 +447,7 @@ export class WebGpuGlassRhi {
     let overlayCaptured = false;
     const drawnContentGlass = [];
     let shadowBg = null, quadBg = null, meshBg = null, polyBg = null;
+    const spriteBgs = new Map();
 
     const rectsOverlap = (a, b) =>
       a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1];
@@ -529,17 +530,22 @@ export class WebGpuGlassRhi {
       } else if (kind === 2) { // MonoSprite (FreeType + HarfBuzz R8 Atlas + Vibrancy!)
         const atlasView = this.wasmR8AtlasView;
         if (!atlasView) continue;
-        const spBg = this.device.createBindGroup({
-          layout: this._layoutOf(this.pipelines.sprite),
-          entries: [
-            { binding: 0, resource: frameRes },
-            { binding: 1, resource: spriteRes },
-            { binding: 2, resource: clipRes },
-            { binding: 3, resource: atlasView },
-            { binding: 4, resource: activeBackdropView },
-            { binding: 5, resource: this.linearSampler },
-          ],
-        });
+        // Text batches differ only in the backdrop they sample for vibrancy.
+        let spBg = spriteBgs.get(activeBackdropView);
+        if (!spBg) {
+          spBg = this.device.createBindGroup({
+            layout: this._layoutOf(this.pipelines.sprite),
+            entries: [
+              { binding: 0, resource: frameRes },
+              { binding: 1, resource: spriteRes },
+              { binding: 2, resource: clipRes },
+              { binding: 3, resource: atlasView },
+              { binding: 4, resource: activeBackdropView },
+              { binding: 5, resource: this.linearSampler },
+            ],
+          });
+          spriteBgs.set(activeBackdropView, spBg);
+        }
         const pass = ensureScenePass();
         pass.setPipeline(this.pipelines.sprite);
         pass.setBindGroup(0, spBg);
@@ -775,6 +781,11 @@ export class WebGpuGlassRhi {
   // Shows the last rendered frame again without rendering the scene. A WebGPU canvas shows a
   // frame only until the browser next asks it for one; the page calls this after it has read
   // the canvas back or been shown again, when no new frame is due.
+  // Resolves when the GPU has finished everything submitted so far.
+  whenSubmittedWorkDone() {
+    return this.device.queue.onSubmittedWorkDone();
+  }
+
   presentLastFrame() {
     if (!this._presentBg) return;
     const enc = this.device.createCommandEncoder();
