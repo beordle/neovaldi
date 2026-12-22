@@ -174,13 +174,6 @@ export interface TahoeGlassController {
   onOpenSearch(): void;
   onSelectListMode(index: number): void;
   onChangeSwitch(value: boolean): void;
-  onDismissMenu(): void;
-  onDismissAlert(): void;
-  onConfirmAlert(): void;
-  onDismissActionSheet(): void;
-  onDismissPreviewMenu(): void;
-  onDismissDatePicker(): void;
-  onDismissPullMenu(): void;
   onToggleWifi(): void;
   onToggleAirdrop(): void;
   onStepSlider(delta: number): void;
