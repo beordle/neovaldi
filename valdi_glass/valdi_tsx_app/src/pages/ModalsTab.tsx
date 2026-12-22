@@ -1,17 +1,10 @@
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassLoupeSlider } from 'glass_kit/src/GlassLoupeSlider';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
-  CALC_ROWS,
-  CAL_WEEKS,
-  CAROUSEL_SLIDES,
-  FILTER_CHIPS,
-  GLASS_MATERIALS,
-  MENU_CHOICES,
-  NAV_ITEMS,
   PICKER_MODES,
-  REACTION_EMOJIS,
-  SWATCH_COLORS,
   TahoeGlassController,
   ThemeTokens,
 } from '../theme/tokens';
@@ -19,9 +12,8 @@ import {
 export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
   const {
-    theme, isLight, primaryText, subText, cardTint, mergeLabel,
+    theme, isLight, primaryText, subText, cardTint,
     liveRefract, activeMatFlags, cardBlur,
-    starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
   } = t;
           <view flexDirection="column" width="100%">
             {/* F. Apple SwiftUI.Slider with iOS 26 Magnifying Clear-Glass Loupe Thumb */}
@@ -36,8 +28,6 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               refractStrength={liveRefract}
               rimIntensity={0.95}
               materialFlags={activeMatFlags}
-              springDuration={0.38}
-              springBounce={0.14}
               flexDirection="column"
               padding={16}
             >
@@ -67,8 +57,6 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               refractStrength={liveRefract}
               rimIntensity={0.95}
               materialFlags={activeMatFlags}
-              springDuration={0.38}
-              springBounce={0.14}
               flexDirection="column"
               padding={14}
             >
@@ -89,13 +77,13 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   flexDirection="row"
                   alignItems="center"
                 >
-                  <view width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ stepperVal: Math.max(0, s.stepperVal - 1) }, 380, 26)}>
+                  <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ stepperVal: Math.max(0, s.stepperVal - 1) })}>
                     <label value="−" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
-                  </view>
+                  </GlassPressable>
                   <view width={1} height={20} backgroundColor="rgba(255,255,255,0.28)" />
-                  <view width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ stepperVal: Math.min(10, s.stepperVal + 1) }, 380, 26)}>
+                  <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ stepperVal: Math.min(10, s.stepperVal + 1) })}>
                     <label value="+" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
-                  </view>
+                  </GlassPressable>
                 </LiquidGlass>
               </view>
               {/* Linear Multi-Stop Gauge */}
@@ -107,8 +95,6 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   backgroundColor="#30D158"
                   backgroundColorEnd="#0A84FF"
                   gradAngle={0}
-                  springDuration={0.36}
-                  springBounce={0.22}
                 />
               </view>
             </LiquidGlass>
@@ -125,8 +111,6 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               refractStrength={liveRefract}
               rimIntensity={0.95}
               materialFlags={activeMatFlags}
-              springDuration={0.38}
-              springBounce={0.14}
               flexDirection="row"
               alignItems="center"
               padding={14}
@@ -162,7 +146,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   edrSpecularGain={1.65}
                 />
                 {/* Prev Row */}
-                <view
+                <GlassPressable
                   width="100%"
                   height={28}
                   justifyContent="center"
@@ -177,7 +161,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                     width="100%"
                     height={16}
                   />
-                </view>
+                </GlassPressable>
                 {/* Selected Center Row */}
                 <view width="100%" height={34} justifyContent="center" alignItems="center">
                   <label
@@ -190,7 +174,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   />
                 </view>
                 {/* Next Row */}
-                <view
+                <GlassPressable
                   width="100%"
                   height={28}
                   justifyContent="center"
@@ -205,7 +189,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                     width="100%"
                     height={16}
                   />
-                </view>
+                </GlassPressable>
               </view>
             </LiquidGlass>
 
@@ -226,7 +210,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 flexDirection="column"
                 justifyContent="center"
                 padding={12}
-                onTap={() => app.animateSpring({ alertOpen: true })}
+                onTap={() => app.animateSpring({ alertOpen: true }, GlassMotion.open)}
               >
                 <label value="液态弹窗 Alert" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
                 <label value="SwiftUI .alert 模态" font={systemFont(10)} color="rgba(255,255,255,0.85)" height={14} />
@@ -245,7 +229,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 flexDirection="column"
                 justifyContent="center"
                 padding={12}
-                onTap={() => app.animateSpring({ bannerOpen: !s.bannerOpen }, 360, 26)}
+                onTap={() => app.animateSpring({ bannerOpen: !s.bannerOpen })}
               >
                 <label value="顶部灵动横幅" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={s.bannerOpen ? '点击收起通知' : 'Dynamic Banner'} font={systemFont(10)} color={subText} height={14} />
@@ -269,7 +253,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 flexDirection="column"
                 justifyContent="center"
                 padding={10}
-                onTap={() => app.animateSpring({ actionSheetOpen: true })}
+                onTap={() => app.animateSpring({ actionSheetOpen: true }, GlassMotion.open)}
               >
                 <label value="操作表" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value="ActionSheet" font={systemFont(10)} color={subText} height={14} />
@@ -289,7 +273,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 flexDirection="column"
                 justifyContent="center"
                 padding={10}
-                onTap={() => app.animateSpring({ previewMenuOpen: true })}
+                onTap={() => app.animateSpring({ previewMenuOpen: true }, GlassMotion.open)}
               >
                 <label value="聚焦菜单" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
                 <label value="ContextMenu" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />
@@ -308,7 +292,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 flexDirection="column"
                 justifyContent="center"
                 padding={10}
-                onTap={() => app.animateSpring({ navDetailOpen: true }, 360, 28)}
+                onTap={() => app.animateSpring({ navDetailOpen: true }, GlassMotion.open)}
               >
                 <label value="导航推入" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
                 <label value="NavStack ›" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />

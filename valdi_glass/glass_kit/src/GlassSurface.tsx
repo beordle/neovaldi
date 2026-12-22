@@ -1,4 +1,5 @@
 import { Component } from 'valdi_core/src/Component';
+import { PressableComponent } from './GlassPress';
 import {
   JfaGlassViewModel,
   LiquidGlassViewModel,
@@ -25,15 +26,44 @@ export class OpticalView extends Component<OpticalViewModel> {
   }
 }
 
-/** A refracting liquid glass surface. Children are drawn between its backdrop and its highlights. */
-export class LiquidGlass extends Component<LiquidGlassViewModel> {
+// A pressed glass surface bends and catches more light, as if pushed toward the viewer. The
+// shader starts its press bloom once the specular gain passes 1.95, so a pressed surface is
+// always raised above that, whatever gain it rests at.
+const PRESSED_REFRACT_BOOST = 9;
+const PRESSED_SPECULAR_BOOST = 0.7;
+const PRESSED_SPECULAR_FLOOR = 2.4;
+
+/**
+ * A refracting liquid glass surface. Children are drawn between its backdrop and its highlights.
+ * Given an `onTap`, it shows press feedback.
+ */
+export class LiquidGlass extends PressableComponent<LiquidGlassViewModel> {
   onRender(): void {
     const { children, ...attributes } = this.viewModel;
+    if (!this.tappable) {
+      <custom-view
+        iosClass={LIQUID_GLASS_CLASS}
+        androidClass={LIQUID_GLASS_CLASS}
+        macosClass={LIQUID_GLASS_CLASS}
+        {...attributes}
+      >
+        <slot />
+      </custom-view>;
+      return;
+    }
+    const { pressed } = this.state;
+    const restGain = attributes.edrSpecularGain ?? 1.4;
     <custom-view
       iosClass={LIQUID_GLASS_CLASS}
       androidClass={LIQUID_GLASS_CLASS}
       macosClass={LIQUID_GLASS_CLASS}
+      accessibilityCategory="button"
       {...attributes}
+      refractStrength={(attributes.refractStrength ?? 12) + (pressed ? PRESSED_REFRACT_BOOST : 0)}
+      edrSpecularGain={pressed ? Math.max(PRESSED_SPECULAR_FLOOR, restGain + PRESSED_SPECULAR_BOOST) : restGain}
+      onTouchStart={this.onPressStart}
+      onTouchEnd={this.onPressEnd}
+      onTap={this.onPressTap}
     >
       <slot />
     </custom-view>;

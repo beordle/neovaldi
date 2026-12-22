@@ -1,16 +1,9 @@
+import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { JfaGlass, LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   CALC_ROWS,
-  CAL_WEEKS,
-  CAROUSEL_SLIDES,
-  FILTER_CHIPS,
-  GLASS_MATERIALS,
-  MENU_CHOICES,
   NAV_ITEMS,
-  PICKER_MODES,
-  REACTION_EMOJIS,
-  SWATCH_COLORS,
   TahoeGlassController,
   ThemeTokens,
 } from '../theme/tokens';
@@ -18,9 +11,7 @@ import {
 export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, title: string): void {
   const s = app.state;
   const {
-    isLight, primaryText, subText, cardTint, mergeLabel,
-    liveRefract, activeMatFlags, cardBlur,
-    starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
+    primaryText, subText, cardTint, mergeLabel,
   } = t;
     <view width="100%" height="100%" flexDirection="row" padding={16}>
       <MeshGradient
@@ -64,7 +55,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
 
         {NAV_ITEMS.forEach((item, idx) => {
           const active = idx === s.activeNav;
-          <view
+          <GlassPressable
             height={40}
             borderRadius={14}
             backgroundColor={active ? 'rgba(255,255,255,0.24)' : 'rgba(255,255,255,0.06)'}
@@ -79,7 +70,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
               color={primaryText}
               height={20}
             />
-      </view>;
+      </GlassPressable>;
         })}
       </LiquidGlass>
 
@@ -207,7 +198,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             {CALC_ROWS.forEach(row => {
               <view flexDirection="row" height={48} marginBottom={8}>
                 {row.forEach((key, ci) => {
-                  <view
+                  <GlassPressable
                     flexGrow={1}
                     flexShrink={1}
                     flexBasis={0}
@@ -227,7 +218,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                       width={40}
                       height={24}
                     />
-      </view>;
+      </GlassPressable>;
                 })}
       </view>;
             })}

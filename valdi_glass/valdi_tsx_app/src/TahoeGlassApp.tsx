@@ -1,4 +1,6 @@
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
+import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementRef } from 'valdi_core/src/ElementRef';
 import {
@@ -43,6 +45,9 @@ export interface TahoeGlassViewModel {
  * @ExportModel
  */
 export interface TahoeGlassContext {}
+
+/** How long the undo toast stays before it dismisses itself. */
+const UNDO_TOAST_DURATION_MS = 4000;
 
 /**
  * The gallery page. Drags follow the finger through plain `setState`; taps and releases are
@@ -134,12 +139,14 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   readonly benchScrollRef = new ElementRef();
   private benchScrollY = 0;
   private starPulseTimer?: number;
+  private undoToastTimer?: number;
+  private undoRestore: Partial<TahoeGlassState> = {};
   private mergeDragBaseGap = 6;
   private pickerDragBaseIdx = 2;
   private swipeDragBaseX = 0;
 
-  animateSpring = (partial: Partial<TahoeGlassState>, stiffness = 380, damping = 28): void => {
-    this.animate({ stiffness, damping, beginFromCurrentState: true }, () => {
+  animateSpring = (partial: Partial<TahoeGlassState>, motion: SpringAnimationOptions = GlassMotion.settle): void => {
+    this.animate(motion, () => {
       this.setState(partial);
     });
   };
@@ -162,20 +169,36 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   onStepSlider = (delta: number): void => {
     const nextLevel = Math.max(0, Math.min(4, this.state.sliderLevel + delta));
     const ratios = [0.06, 0.28, 0.52, 0.76, 1.0];
-    this.animateSpring({ sliderLevel: nextLevel, sliderPos: ratios[nextLevel] }, 400, 28);
+    this.animateSpring({ sliderLevel: nextLevel, sliderPos: ratios[nextLevel] }, GlassMotion.select);
   };
 
   // --- 3. Toggles & Calculator ---
   onToggleWifi = (): void => {
-    this.animateSpring({ wifiOn: !this.state.wifiOn, wifiBloom: 0 }, 380, 26);
+    this.animateSpring({ wifiOn: !this.state.wifiOn, wifiBloom: 0 });
   };
 
   onToggleAirdrop = (): void => {
-    this.animateSpring({ airdropOn: !this.state.airdropOn, airdropBloom: 0 }, 380, 26);
+    this.animateSpring({ airdropOn: !this.state.airdropOn, airdropBloom: 0 });
   };
 
   onChangeSwitch = (value: boolean): void => {
     this.setState({ toggleOn: value });
+  };
+
+  // --- Undo toast ---
+  showUndoToast = (message: string, restore: Partial<TahoeGlassState>): void => {
+    this.undoRestore = restore;
+    this.animateSpring({ undoToastOpen: true, undoToastMsg: message }, GlassMotion.open);
+    clearTimeout(this.undoToastTimer);
+    this.undoToastTimer = this.setTimeoutDisposable(() => {
+      this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
+    }, UNDO_TOAST_DURATION_MS);
+  };
+
+  onUndo = (): void => {
+    clearTimeout(this.undoToastTimer);
+    this.animateSpring({ ...this.undoRestore, undoToastOpen: false }, GlassMotion.dismiss);
+    this.undoRestore = {};
   };
 
   // --- Overlays (each one animates its own arrival and departure) ---
@@ -189,7 +212,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   onConfirmAlert = (): void => {
     this.setState({ alertOpen: false });
-    this.animateSpring({ bannerOpen: true }, 360, 26);
+    this.animateSpring({ bannerOpen: true }, GlassMotion.open);
   };
 
   onDismissActionSheet = (): void => {
@@ -218,7 +241,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   };
 
   onOpenSearch = (): void => {
-    this.animateSpring({ searchExpanded: true, menuOpen: false }, 380, 28);
+    this.animateSpring({ searchExpanded: true, menuOpen: false }, GlassMotion.open);
   };
 
   onSelectListMode = (index: number): void => {
@@ -244,7 +267,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   // --- 4. Apple GlassEffectContainer Liquid Bridge (1:1 rubber-band drag + spring snap) ---
   onMergeTouchStart = (): void => {
     this.mergeDragBaseGap = this.state.merged ? 6 : 44;
-    this.animateSpring({ mergeBloom: 1.0 }, 420, 26);
+    this.animateSpring({ mergeBloom: 1.0 }, GlassMotion.select);
   };
 
   onMergeDrag = (e: TouchPointEvent): void => {
@@ -273,7 +296,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       mergeBloom: 0,
       merged: nextMerged,
       mergeGap: nextMerged ? 6 : 44,
-    }, 340, 18);
+    }, GlassMotion.bouncy);
   };
 
   onToggleMerge = (): void => {
@@ -285,16 +308,16 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       mergeBloom: 0,
       mergeDragging: false,
       mergeDragGap: -1,
-    }, 340, 18);
+    }, GlassMotion.bouncy);
   };
 
   onTapStar = (): void => {
     const nextOpen = !this.state.sheetOpen;
-    this.animateSpring({ starPulse: 1.0, sheetOpen: nextOpen, sheetDragY: 0 }, 420, 22);
+    this.animateSpring({ starPulse: 1.0, sheetOpen: nextOpen, sheetDragY: 0 }, GlassMotion.bouncy);
     // A second tap restarts the pulse instead of letting the first timer cut it short.
     clearTimeout(this.starPulseTimer);
     this.starPulseTimer = this.setTimeoutDisposable(() => {
-      this.animateSpring({ starPulse: 0.0 }, 320, 18);
+      this.animateSpring({ starPulse: 0.0 }, GlassMotion.bouncy);
     }, 140);
   };
 
@@ -320,11 +343,11 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       sheetDragging: false,
       sheetDragY: 0,
       sheetOpen: dismiss ? false : this.state.sheetOpen,
-    }, 360, 28);
+    });
   };
 
   onToggleSheet = (): void => {
-    this.animateSpring({ sheetOpen: !this.state.sheetOpen, sheetDragY: 0, sheetDragging: false }, 360, 28);
+    this.animateSpring({ sheetOpen: !this.state.sheetOpen, sheetDragY: 0, sheetDragging: false });
   };
 
   // --- 6. Loupe slider ---
@@ -342,7 +365,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     const step = Math.round(-dy / 22);
     const nextIdx = Math.max(0, Math.min(PICKER_MODES.length - 1, this.pickerDragBaseIdx + step));
     if (nextIdx !== this.state.pickerIdx) {
-      this.animateSpring({ pickerIdx: nextIdx }, 420, 30);
+      this.animateSpring({ pickerIdx: nextIdx }, GlassMotion.select);
     }
   };
 
@@ -366,7 +389,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   onSwipeTouchEnd = (): void => {
     if (!this.state.swipeDragging) return;
     const snap = this.state.swipeOffset < -52 ? -128 : 0;
-    this.animateSpring({ swipeOffset: snap, swipeDragging: false }, 380, 26);
+    this.animateSpring({ swipeOffset: snap, swipeDragging: false });
   };
 
   private updateVertSlider = (which: 'bright' | 'vol', e: TouchPointEvent) => {
@@ -386,7 +409,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     else this.updateVertSlider('bright', e);
   };
   onBrightTouchEnd = () => {
-    if (this.state.brightOver !== 0) this.animateSpring({ brightOver: 0 }, 380, 24);
+    if (this.state.brightOver !== 0) this.animateSpring({ brightOver: 0 });
   };
 
   onVolTouchStart = (e: TouchPointEvent) => this.updateVertSlider('vol', e);
@@ -395,14 +418,14 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     else this.updateVertSlider('vol', e);
   };
   onVolTouchEnd = () => {
-    if (this.state.volOver !== 0) this.animateSpring({ volOver: 0 }, 380, 24);
+    if (this.state.volOver !== 0) this.animateSpring({ volOver: 0 });
   };
 
   triggerRefreshDemo = (): void => {
     if (this.state.ptrRefreshing) return;
-    this.animateSpring({ ptrPullY: 54, ptrRefreshing: true }, 360, 24);
+    this.animateSpring({ ptrPullY: 54, ptrRefreshing: true });
     this.setTimeoutDisposable(() => {
-      this.animateSpring({ ptrPullY: 0, ptrRefreshing: false, ptrCount: this.state.ptrCount + 1 }, 360, 26);
+      this.animateSpring({ ptrPullY: 0, ptrRefreshing: false, ptrCount: this.state.ptrCount + 1 });
     }, 900);
   };
 
@@ -429,7 +452,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     if (this.state.ptrPullY >= 38) {
       this.triggerRefreshDemo();
     } else if (this.state.ptrPullY !== 0) {
-      this.animateSpring({ ptrPullY: 0 }, 380, 26);
+      this.animateSpring({ ptrPullY: 0 });
     }
   };
 
@@ -437,7 +460,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     const x = e.x ?? 160;
     const idx = Math.max(0, Math.min(REACTION_EMOJIS.length - 1, Math.floor(x / 52)));
     if (idx !== this.state.reactionIdx || !this.state.reactionHover) {
-      this.animateSpring({ reactionIdx: idx, reactionHover: true }, 440, 24);
+      this.animateSpring({ reactionIdx: idx, reactionHover: true }, GlassMotion.select);
     }
   };
 
@@ -451,7 +474,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   onReactionTouchEnd = (): void => {
     if (this.state.reactionHover) {
-      this.animateSpring({ reactionHover: false }, 380, 26);
+      this.animateSpring({ reactionHover: false });
     }
   };
 
@@ -465,7 +488,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       } else if ((dx > 36 || vx > 220) && nextPage > 0) {
         nextPage -= 1;
       }
-      this.animateSpring({ carouselPage: nextPage, carouselDragX: 0 }, 380, 28);
+      this.animateSpring({ carouselPage: nextPage, carouselDragX: 0 });
       return;
     }
     // 1:1 damped finger follow on Carousel card!

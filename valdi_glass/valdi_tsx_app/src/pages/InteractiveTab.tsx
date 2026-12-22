@@ -1,17 +1,11 @@
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassRangeSlider } from 'glass_kit/src/GlassRangeSlider';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
-  CALC_ROWS,
-  CAL_WEEKS,
   CAROUSEL_SLIDES,
-  FILTER_CHIPS,
-  GLASS_MATERIALS,
-  MENU_CHOICES,
-  NAV_ITEMS,
-  PICKER_MODES,
   REACTION_EMOJIS,
-  SWATCH_COLORS,
   TahoeGlassController,
   ThemeTokens,
 } from '../theme/tokens';
@@ -19,9 +13,8 @@ import {
 export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
   const {
-    theme, isLight, primaryText, subText, cardTint, mergeLabel,
+    theme, isLight, primaryText, subText, cardTint,
     liveRefract, activeMatFlags, cardBlur,
-    starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
   } = t;
           <view flexDirection="column" width="100%">
             {/* Q. Top Row: 2x iOS 26 Vertical Capsule Sliders (L3851) + Pull-to-Refresh Liquid Droplet (L9542) */}
@@ -223,11 +216,9 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                     glassTint={sel ? 'rgba(255,255,255,0.34)' : 'rgba(0,0,0,0)'}
                     bevelWidth={sel ? 10 : 0}
                     refractStrength={sel ? 14 : 0}
-                    springDuration={0.30}
-                    springBounce={0.38}
                     justifyContent="center"
                     alignItems="center"
-                    onTap={() => app.animateSpring({ reactionIdx: ei }, 440, 24)}
+                    onTap={() => app.animateSpring({ reactionIdx: ei }, GlassMotion.select)}
                   >
                     <label value={em.icon} font={systemBoldFont(sel ? 22 : 18)} textAlign="center" color="#FFFFFF" width={34} height={28} />
                   </LiquidGlass>;
@@ -246,8 +237,6 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               refractStrength={18}
               rimIntensity={1.15}
               materialFlags={activeMatFlags}
-              springDuration={0.40}
-              springBounce={0.20}
               flexDirection="column"
               justifyContent="space-between"
               padding={16}
@@ -266,9 +255,9 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               </view>
               {/* Liquid Morphing PageControl Dots + Prev/Next */}
               <view flexDirection="row" justifyContent="space-between" alignItems="center" height={26}>
-                <view width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ carouselPage: (s.carouselPage + 2) % 3, carouselDragX: 0 }, 380, 28)}>
+                <GlassPressable width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ carouselPage: (s.carouselPage + 2) % 3, carouselDragX: 0 })}>
                   <label value="‹ 上页" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={48} height={15} />
-                </view>
+                </GlassPressable>
                 <view flexDirection="row" alignItems="center" height={16}>
                   {[0, 1, 2].forEach(pi => {
                     <OpticalView
@@ -277,13 +266,13 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                       borderRadius={4}
                       marginRight={pi < 2 ? 6 : 0}
                       backgroundColor={s.carouselPage === pi ? '#FFFFFF' : 'rgba(255,255,255,0.40)'}
-                      onTap={() => app.animateSpring({ carouselPage: pi, carouselDragX: 0 }, 380, 28)}
+                      onTap={() => app.animateSpring({ carouselPage: pi, carouselDragX: 0 })}
                     />;
                   })}
                 </view>
-                <view width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ carouselPage: (s.carouselPage + 1) % 3, carouselDragX: 0 }, 380, 28)}>
+                <GlassPressable width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ carouselPage: (s.carouselPage + 1) % 3, carouselDragX: 0 })}>
                   <label value="下页 ›" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={48} height={15} />
-                </view>
+                </GlassPressable>
               </view>
             </LiquidGlass>
 
@@ -316,7 +305,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                 flexBasis={0}
                 height={18}
               />
-              <view
+              <GlassPressable
                 width={42}
                 height={28}
                 borderRadius={14}
@@ -327,18 +316,18 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                 onTap={() => app.setState({ inputSecure: !s.inputSecure })}
               >
                 <label value={s.inputSecure ? '明文' : '密文'} font={systemBoldFont(10)} textAlign="center" color={primaryText} width={36} height={14} />
-              </view>
-              <view
+              </GlassPressable>
+              <GlassPressable
                 width={28}
                 height={28}
                 borderRadius={14}
                 backgroundColor="rgba(255,59,48,0.24)"
                 justifyContent="center"
                 alignItems="center"
-                onTap={() => app.animateSpring({ inputText: '', inputFocused: false, undoToastOpen: true, undoToastMsg: '已清空输入框内容' }, 380, 26)}
+                onTap={() => { const previous = s.inputText; app.animateSpring({ inputText: '', inputFocused: false }); app.showUndoToast('已清空输入框内容', { inputText: previous }); }}
               >
                 <label value="×" font={systemBoldFont(15)} textAlign="center" color="#FFFFFF" width={20} height={18} />
-              </view>
+              </GlassPressable>
             </LiquidGlass>
 
             {/* U. Dual-Thumb Range Slider (Price / Trim Interval) */}

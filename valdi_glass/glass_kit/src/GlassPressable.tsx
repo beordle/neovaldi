@@ -1,60 +1,29 @@
-import { StatefulComponent } from 'valdi_core/src/Component';
 import { SurfaceViewAttributes } from './GlassAttributes';
-import { GlassMotion } from './GlassMotion';
+import { PressableComponent } from './GlassPress';
 
-/** Opacity of a pressable while a finger is on it. */
-const PRESSED_OPACITY = 0.58;
+/** How much a pressable dims while a finger is on it. */
+const PRESSED_DIM = 0.58;
 
-export interface GlassPressableViewModel extends Omit<SurfaceViewAttributes, 'onTap' | 'onTouchStart' | 'onTouchEnd' | 'opacity'> {
-  onTap: () => void;
+export interface GlassPressableViewModel extends SurfaceViewAttributes {
   children?: unknown;
 }
 
-interface GlassPressableState {
-  pressed: boolean;
-}
-
 /**
- * A tappable `<view>` that dims while a finger is on it. Takes the same layout and appearance
- * attributes as a view, so it replaces one in place.
+ * A tappable `<view>` that dims while a finger is on it. Takes the same attributes as a view,
+ * so it replaces one in place.
  */
-export class GlassPressable extends StatefulComponent<GlassPressableViewModel, GlassPressableState> {
-  state: GlassPressableState = { pressed: false };
-
+export class GlassPressable extends PressableComponent<GlassPressableViewModel> {
   onRender(): void {
-    const { children, onTap, ...attributes } = this.viewModel;
+    const { children, onTap, onTouchStart, onTouchEnd, opacity, ...attributes } = this.viewModel;
     <view
       accessibilityCategory="button"
       {...attributes}
-      opacity={this.state.pressed ? PRESSED_OPACITY : 1}
-      onTouchStart={this.onTouchStart}
-      onTouchEnd={this.onTouchEnd}
-      onTap={this.onTap}
+      opacity={(opacity ?? 1) * (this.state.pressed ? PRESSED_DIM : 1)}
+      onTouchStart={this.onPressStart}
+      onTouchEnd={this.onPressEnd}
+      onTap={this.onPressTap}
     >
       <slot />
     </view>;
   }
-
-  private setPressed(pressed: boolean): void {
-    if (this.state.pressed !== pressed) {
-      this.animate(pressed ? GlassMotion.press : GlassMotion.release, () => {
-        this.setState({ pressed });
-      });
-    }
-  }
-
-  private onTouchStart = (): void => {
-    this.setPressed(true);
-  };
-
-  private onTouchEnd = (): void => {
-    this.setPressed(false);
-  };
-
-  private onTap = (): void => {
-    this.animate(GlassMotion.select, () => {
-      this.setState({ pressed: false });
-      this.viewModel.onTap();
-    });
-  };
 }

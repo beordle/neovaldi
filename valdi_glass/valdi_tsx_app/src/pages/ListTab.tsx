@@ -1,3 +1,5 @@
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -33,49 +35,49 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
             <view flexDirection="column" width="100%">
             {/* K. Apple SwiftUI.View.swipeActions(edge: .trailing) (L16966) */}
             <view width="100%" height={72} marginBottom={8}>
-              {/* Trailing Liquid Glass Action Pills revealed only when swiped */}
-              {s.swipeOffset < -2 ? (
-                <view
-                  position="absolute"
-                  right={0}
-                  top={4}
-                  width={122}
-                  height={64}
-                  flexDirection="row"
+              {/* Trailing action pills under the row. They stay mounted so they fade as the row closes. */}
+              <view
+                position="absolute"
+                opacity={s.swipeOffset < -2 ? 1 : 0}
+                touchEnabled={s.swipeOffset < -2}
+                right={0}
+                top={4}
+                width={122}
+                height={64}
+                flexDirection="row"
+                alignItems="center"
+                justifyContent="flex-end"
+              >
+                <LiquidGlass
+                  width={56}
+                  height={62}
+                  marginRight={6}
+                  borderRadius={18}
+                  glassBlurRadius={1.2}
+                  glassTint="rgba(255,149,0,0.68)"
+                  bevelWidth={12}
+                  refractStrength={14}
+                  justifyContent="center"
                   alignItems="center"
-                  justifyContent="flex-end"
+                  onTap={() => app.animateSpring({ swipePinned: !s.swipePinned, swipeOffset: 0 })}
                 >
-                  <LiquidGlass
-                    width={56}
-                    height={62}
-                    marginRight={6}
-                    borderRadius={18}
-                    glassBlurRadius={1.2}
-                    glassTint="rgba(255,149,0,0.68)"
-                    bevelWidth={12}
-                    refractStrength={14}
-                    justifyContent="center"
-                    alignItems="center"
-                    onTap={() => app.animateSpring({ swipePinned: !s.swipePinned, swipeOffset: 0 }, 380, 28)}
-                  >
-                    <label value={s.swipePinned ? '取消' : '置顶'} font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
-                  </LiquidGlass>
-                  <LiquidGlass
-                    width={56}
-                    height={62}
-                    borderRadius={18}
-                    glassBlurRadius={1.2}
-                    glassTint="rgba(255,69,58,0.68)"
-                    bevelWidth={12}
-                    refractStrength={14}
-                    justifyContent="center"
-                    alignItems="center"
-                    onTap={() => app.animateSpring({ swipeOffset: 0, undoToastOpen: true, undoToastMsg: '已归档 1 条消息' }, 380, 26)}
-                  >
-                    <label value="归档" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
-                  </LiquidGlass>
-                </view>
-              ) : undefined}
+                  <label value={s.swipePinned ? '取消' : '置顶'} font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
+                </LiquidGlass>
+                <LiquidGlass
+                  width={56}
+                  height={62}
+                  borderRadius={18}
+                  glassBlurRadius={1.2}
+                  glassTint="rgba(255,69,58,0.68)"
+                  bevelWidth={12}
+                  refractStrength={14}
+                  justifyContent="center"
+                  alignItems="center"
+                  onTap={() => { app.animateSpring({ swipeOffset: 0 }); app.showUndoToast('已归档 1 条消息', {}); }}
+                >
+                  <label value="归档" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
+                </LiquidGlass>
+              </view>
               {/* Foreground Swipeable Liquid Glass Row */}
               <LiquidGlass
                 position="absolute"
@@ -119,17 +121,17 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                   />
                   <label value="向左滑动露出「置顶 / 归档」液态胶囊" font={systemFont(11)} color={subText} height={16} />
                 </view>
-                <view
+                <GlassPressable
                   width={56}
                   height={28}
                   borderRadius={14}
                   backgroundColor={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)'}
                   justifyContent="center"
                   alignItems="center"
-                  onTap={() => app.animateSpring({ swipeOffset: s.swipeOffset < -40 ? 0 : -128 }, 380, 26)}
+                  onTap={() => app.animateSpring({ swipeOffset: s.swipeOffset < -40 ? 0 : -128 })}
                 >
                   <label value={s.swipeOffset < -40 ? '收起' : '← 滑'} font={systemBoldFont(11)} textAlign="center" color={primaryText} width={48} height={16} />
-                </view>
+                </GlassPressable>
               </LiquidGlass>
             </view>
 
@@ -145,18 +147,16 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
               refractStrength={liveRefract}
               rimIntensity={0.95}
               materialFlags={activeMatFlags}
-              springDuration={0.42}
-              springBounce={0.20}
               flexDirection="column"
               padding={16}
               clipToBounds={true}
             >
-              <view
+              <GlassPressable
                 flexDirection="row"
                 alignItems="center"
                 justifyContent="space-between"
                 height={32}
-                onTap={() => app.animateSpring({ disclosureOpen: !s.disclosureOpen }, 360, 26)}
+                onTap={() => app.animateSpring({ disclosureOpen: !s.disclosureOpen })}
               >
                 <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={32} justifyContent="center">
                   <label value="DisclosureGroup · 折叠面板" font={systemBoldFont(14)} color={primaryText} height={19} />
@@ -172,7 +172,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 >
                   <label value={s.disclosureOpen ? '⌄' : '›'} font={systemBoldFont(18)} textAlign="center" color={primaryText} width={20} height={22} />
                 </view>
-              </view>
+              </GlassPressable>
               {s.disclosureOpen ? (
                 <view flexDirection="column" marginTop={12}>
                   <view flexDirection="row" justifyContent="space-between" alignItems="center" height={34} borderRadius={12} backgroundColor={isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.10)'} paddingLeft={12} paddingRight={12} marginBottom={6}>
@@ -208,7 +208,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
               </view>
               <view flexDirection="row" alignItems="center" justifyContent="space-between" height={42}>
                 {SWATCH_COLORS.forEach((sw, si) => {
-                  <view
+                  <GlassPressable
                     width={40}
                     height={40}
                     borderRadius={20}
@@ -223,7 +223,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                       borderRadius={17}
                       backgroundColor={sw.hex}
                     />
-                  </view>;
+                  </GlassPressable>;
                 })}
               </view>
             </LiquidGlass>
@@ -249,7 +249,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                   <label value={s.progressVal >= 0.99 ? '着色器管线已就绪 ✓' : `实时同步主色 · ${Math.round(s.progressVal * 100)}%`} font={systemFont(11)} color="rgba(255,255,255,0.88)" height={14} />
                 </view>
                 <view flexDirection="row" alignItems="center" height={30}>
-                  <view
+                  <GlassPressable
                     width={54}
                     height={28}
                     borderRadius={14}
@@ -257,21 +257,21 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                     justifyContent="center"
                     alignItems="center"
                     marginRight={6}
-                    onTap={() => app.animateSpring({ progressVal: Math.min(1, s.progressVal + 0.25) }, 360, 26)}
+                    onTap={() => app.animateSpring({ progressVal: Math.min(1, s.progressVal + 0.25) })}
                   >
                     <label value="+25%" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={46} height={16} />
-                  </view>
-                  <view
+                  </GlassPressable>
+                  <GlassPressable
                     width={46}
                     height={28}
                     borderRadius={14}
                     backgroundColor="rgba(0,0,0,0.22)"
                     justifyContent="center"
                     alignItems="center"
-                    onTap={() => app.animateSpring({ progressVal: 0.2 }, 360, 26)}
+                    onTap={() => app.animateSpring({ progressVal: 0.2 })}
                   >
                     <label value="重置" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={38} height={16} />
-                  </view>
+                  </GlassPressable>
                 </view>
               </view>
               <view width="100%" height={12} borderRadius={6} backgroundColor="rgba(0,0,0,0.22)">
@@ -282,8 +282,6 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                   backgroundColor="#FFFFFF"
                   backgroundColorEnd={s.progressVal >= 0.99 ? '#30D158' : SWATCH_COLORS[s.colorIdx].hex}
                   gradAngle={0}
-                  springDuration={0.38}
-                  springBounce={0.22}
                 />
               </view>
             </LiquidGlass>
@@ -331,7 +329,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 flexDirection="column"
                 justifyContent="center"
                 padding={12}
-                onTap={() => app.animateSpring({ datePickerOpen: true })}
+                onTap={() => app.animateSpring({ datePickerOpen: true }, GlassMotion.open)}
               >
                 <label value="DatePicker · 日历" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={`2026年12月${s.selectedDay}日 ⌄`} font={systemFont(11)} color="#0A84FF" height={15} />
@@ -350,7 +348,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 flexDirection="column"
                 justifyContent="center"
                 padding={12}
-                onTap={() => app.animateSpring({ pullMenuOpen: true })}
+                onTap={() => app.animateSpring({ pullMenuOpen: true }, GlassMotion.open)}
               >
                 <label value="Menu · 下拉菜单" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={`${s.menuChoice} ⌄`} font={systemFont(11)} color={subText} height={15} />

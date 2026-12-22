@@ -1,17 +1,10 @@
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassSlider } from 'glass_kit/src/GlassSlider';
-import { JfaGlass, LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
+import { JfaGlass, LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   CALC_ROWS,
-  CAL_WEEKS,
-  CAROUSEL_SLIDES,
-  FILTER_CHIPS,
-  GLASS_MATERIALS,
-  MENU_CHOICES,
-  NAV_ITEMS,
-  PICKER_MODES,
-  REACTION_EMOJIS,
-  SWATCH_COLORS,
   TahoeGlassController,
   ThemeTokens,
 } from '../theme/tokens';
@@ -21,7 +14,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
   const {
     theme, isLight, primaryText, subText, cardTint, mergeLabel,
     liveRefract, activeMatFlags, cardBlur,
-    starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
+    starSize, starPad, activeMergeGap,
   } = t;
           <view flexDirection="column" width="100%">
         {/* 5. Control Center Glass Card: Wi-Fi, AirDrop + Spring Brightness Slider */}
@@ -36,8 +29,6 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
           refractStrength={liveRefract}
           rimIntensity={0.82}
           materialFlags={activeMatFlags}
-          springDuration={0.38}
-          springBounce={0.12}
           flexDirection="column"
           padding={12}
         >
@@ -54,12 +45,10 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               bevelWidth={7}
               refractStrength={7 + s.wifiBloom * 10}
               edrSpecularGain={1.45 + s.wifiBloom * 1.2}
-              springDuration={0.28}
-              springBounce={0.15}
               flexDirection="column"
               padding={10}
-              onTouchStart={() => app.animateSpring({ wifiBloom: 1.0 }, 420, 26)}
-              onTouchEnd={() => app.animateSpring({ wifiBloom: 0.0 }, 340, 24)}
+              onTouchStart={() => app.animateSpring({ wifiBloom: 1.0 }, GlassMotion.select)}
+              onTouchEnd={() => app.animateSpring({ wifiBloom: 0.0 })}
               onTap={app.onToggleWifi}
             >
               <view
@@ -87,12 +76,10 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               bevelWidth={7}
               refractStrength={7 + s.airdropBloom * 10}
               edrSpecularGain={1.45 + s.airdropBloom * 1.2}
-              springDuration={0.28}
-              springBounce={0.15}
               flexDirection="column"
               padding={10}
-              onTouchStart={() => app.animateSpring({ airdropBloom: 1.0 }, 420, 26)}
-              onTouchEnd={() => app.animateSpring({ airdropBloom: 0.0 }, 340, 24)}
+              onTouchStart={() => app.animateSpring({ airdropBloom: 1.0 }, GlassMotion.select)}
+              onTouchEnd={() => app.animateSpring({ airdropBloom: 0.0 })}
               onTap={app.onToggleAirdrop}
             >
               <view
@@ -120,7 +107,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
             marginBottom={8}
           />
           <view flexDirection="row" alignItems="center" height={36}>
-            <view
+            <GlassPressable
               width={40}
               height={36}
               borderRadius={18}
@@ -131,7 +118,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               onTap={() => app.onStepSlider(-1)}
             >
               <label value="−" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
-            </view>
+            </GlassPressable>
 
             <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}>
               <GlassSlider
@@ -143,7 +130,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               />
             </layout>
 
-            <view
+            <GlassPressable
               width={40}
               height={36}
               borderRadius={18}
@@ -153,7 +140,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               onTap={() => app.onStepSlider(1)}
             >
               <label value="+" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
-            </view>
+            </GlassPressable>
           </view>
         </LiquidGlass>
 
@@ -176,7 +163,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
           {CALC_ROWS.forEach(row => {
             <view flexDirection="row" height={36} marginBottom={6}>
               {row.forEach((key, ci) => {
-                <view
+                <GlassPressable
                   flexGrow={1}
                   flexShrink={1}
                   flexBasis={0}
@@ -195,7 +182,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
                   onTap={() => app.onTapCalcKey(key)}
                 >
                   <label value={key === 'x' ? '×' : (key === '-' ? '−' : key)} font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={40} height={22} />
-      </view>;
+      </GlassPressable>;
               })}
       </view>;
           })}
@@ -215,8 +202,6 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
             edrSpecularGain={1.45 + s.mergeBloom * 1.3}
             mergeGroup={1}
             materialFlags={activeMatFlags}
-            springDuration={s.mergeDragging ? 0.15 : 0.44}
-            springBounce={s.mergeDragging ? 0.15 : 0.30}
             justifyContent="center"
             alignItems="center"
             marginRight={activeMergeGap}
@@ -262,8 +247,6 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
             refractStrength={14 + Math.max(0, s.starPulse) * 14}
             rimIntensity={1.15 + Math.max(0, s.starPulse) * 0.55}
             edrSpecularGain={1.45 + Math.max(0, s.starPulse) * 1.35}
-            springDuration={0.42}
-            springBounce={0.32}
             onTap={app.onTapStar}
           />
         </view>

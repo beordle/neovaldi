@@ -1,3 +1,5 @@
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassButton } from 'glass_kit/src/GlassButton';
 import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
@@ -7,15 +9,11 @@ import { GlassTabBar, GlassTabBarItem } from 'glass_kit/src/GlassTabBar';
 import { GlassToggle } from 'glass_kit/src/GlassToggle';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
-  CALC_ROWS,
   CAL_WEEKS,
-  CAROUSEL_SLIDES,
-  FILTER_CHIPS,
   GLASS_MATERIALS,
   MENU_CHOICES,
   NAV_ITEMS,
   PICKER_MODES,
-  REACTION_EMOJIS,
   SWATCH_COLORS,
   TahoeGlassController,
   ThemeTokens,
@@ -101,8 +99,6 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
               refractStrength={16}
               rimIntensity={1.15}
               materialFlags={activeMatFlags}
-              springDuration={0.42}
-              springBounce={0.22}
               flexDirection="row"
               alignItems="center"
               paddingLeft={14}
@@ -111,7 +107,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
               <label value="⌕" font={systemBoldFont(18)} color={subText} width={22} height={22} marginRight={6} />
               <view flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} flexBasis={0} height={34}>
                 {['全部', '液态', '晶体', '玉石'].forEach((tag, ti) => {
-                  <view
+                  <GlassPressable
                     flexGrow={1}
                     flexShrink={1}
                     flexBasis={0}
@@ -124,20 +120,20 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                     onTap={() => app.animateSpring({ searchFilter: tag, glassMaterial: ti === 0 ? 0 : (ti === 1 ? 0 : ti - 1), actionToast: `搜索筛选：${tag}` })}
                   >
                     <label value={tag} font={systemBoldFont(12)} textAlign="center" color={s.searchFilter === tag ? '#FFFFFF' : primaryText} height={16} />
-      </view>;
+      </GlassPressable>;
                 })}
               </view>
-              <view
+              <GlassPressable
                 width={32}
                 height={32}
                 borderRadius={16}
                 backgroundColor={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.20)'}
                 justifyContent="center"
                 alignItems="center"
-                onTap={() => app.animateSpring({ searchExpanded: false }, 380, 28)}
+                onTap={() => app.animateSpring({ searchExpanded: false }, GlassMotion.dismiss)}
               >
                 <label value="×" font={systemBoldFont(16)} textAlign="center" color={primaryText} width={20} height={18} />
-              </view>
+              </GlassPressable>
             </LiquidGlass>
           ) : (
             <layout flexDirection="row" alignItems="center" justifyContent="center" width="100%" height={56}>
@@ -188,7 +184,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
 export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
   const {
-    theme, isLight, primaryText, subText, cardTint,
+    theme, isLight, primaryText, subText,
     activeMatFlags, sheetH, sheetBottom, sheetProgress,
   } = t;
   <OpticalView
@@ -215,8 +211,6 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             rimIntensity={1.2}
             edrSpecularGain={1.7}
             materialFlags={activeMatFlags}
-            springDuration={0.36}
-            springBounce={0.22}
             flexDirection="column"
             padding={10}
           >
@@ -226,7 +220,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               { title: '◈ 打开材质实验室', action: () => app.onToggleSheet() },
               { title: '× 关闭浮层菜单',   action: () => {} },
             ].forEach((row, ri) => {
-              <view
+              <GlassPressable
                 width="100%"
                 height={36}
                 borderRadius={12}
@@ -234,10 +228,10 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 backgroundColor={ri === 3 ? 'rgba(255,59,48,0.22)' : (isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.12)')}
                 justifyContent="center"
                 paddingLeft={12}
-                onTap={() => { row.action(); app.animateSpring({ menuOpen: false }); }}
+                onTap={() => { row.action(); app.animateSpring({ menuOpen: false }, GlassMotion.dismiss); }}
               >
                 <label value={row.title} font={systemBoldFont(13)} color={ri === 3 ? '#FF6B6B' : primaryText} width={180} height={18} />
-      </view>;
+      </GlassPressable>;
             })}
           </LiquidGlass>
         </GlassOverlay>
@@ -257,8 +251,6 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           rimIntensity={1.15}
           edrSpecularGain={1.55}
           materialFlags={activeMatFlags}
-          springDuration={s.sheetDragging ? 0.15 : 0.44}
-          springBounce={s.sheetDragging ? 0.15 : 0.18}
           flexDirection="column"
           padding={18}
           onTouchStart={app.onSheetTouchStart}
@@ -276,7 +268,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           />
           <view flexDirection="row" alignItems="center" justifyContent="space-between" height={28} marginBottom={12}>
             <label value="Apple Glass 材质实验室" font={systemBoldFont(17)} color={primaryText} width={220} height={22} />
-            <view
+            <GlassPressable
               width={56}
               height={28}
               borderRadius={14}
@@ -286,7 +278,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               onTap={app.onToggleSheet}
             >
               <label value="完成" font={systemBoldFont(12)} textAlign="center" color={primaryText} width={44} height={16} />
-            </view>
+            </GlassPressable>
           </view>
           <label
             value="SwiftUI Glass.regular / .clear · QuartzCore 4 介质实时切换"
@@ -297,7 +289,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           />
           <view flexDirection="row" height={46} marginBottom={12}>
             {GLASS_MATERIALS.forEach((m, mi) => {
-              <view
+              <GlassPressable
                 flexGrow={1}
                 flexShrink={1}
                 flexBasis={0}
@@ -311,7 +303,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 }
                 justifyContent="center"
                 alignItems="center"
-                onTap={() => app.animateSpring({ glassMaterial: mi }, 360, 28)}
+                onTap={() => app.animateSpring({ glassMaterial: mi })}
               >
                 <label
                   value={m.label}
@@ -321,7 +313,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   width={72}
                   height={18}
                 />
-      </view>;
+      </GlassPressable>;
             })}
           </view>
           <label
@@ -347,13 +339,11 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           rimIntensity={1.25}
           edrSpecularGain={1.75}
           materialFlags={activeMatFlags}
-          springDuration={0.46}
-          springBounce={0.26}
           flexDirection="row"
           alignItems="center"
           paddingLeft={14}
           paddingRight={16}
-          onTap={() => app.animateSpring({ bannerOpen: false }, 360, 26)}
+          onTap={() => app.animateSpring({ bannerOpen: false }, GlassMotion.dismiss)}
         >
           <view width={36} height={36} borderRadius={18} backgroundColor="#30D158" justifyContent="center" alignItems="center" marginRight={12}>
             <label value="✓" font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={24} height={22} />
@@ -378,8 +368,6 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               rimIntensity={1.2}
               edrSpecularGain={1.7}
               materialFlags={activeMatFlags}
-              springDuration={0.38}
-              springBounce={0.22}
               flexDirection="column"
               padding={20}
             >
@@ -426,18 +414,16 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               rimIntensity={1.2}
               edrSpecularGain={1.7}
               materialFlags={activeMatFlags}
-              springDuration={0.38}
-              springBounce={0.22}
               flexDirection="column"
               padding={12}
             >
               <label value="Liquid Glass 渲染操作" font={systemFont(12)} textAlign="center" color={subText} width="100%" height={20} marginBottom={8} />
               {[
-                { title: '导出 4K 无损光学快照', color: '#0A84FF', fn: () => app.animateSpring({ actionSheetOpen: false, bannerOpen: true }) },
-                { title: '切换至 Faceted Crystal 晶体', color: primaryText, fn: () => app.animateSpring({ actionSheetOpen: false, glassMaterial: 1 }) },
-                { title: '重置全部光学参数', color: '#FF453A', fn: () => app.animateSpring({ actionSheetOpen: false, stepperVal: 7, loupePos: 0.62, glassMaterial: 0 }) },
+                { title: '导出 4K 无损光学快照', color: '#0A84FF', fn: () => app.animateSpring({ actionSheetOpen: false, bannerOpen: true }, GlassMotion.open) },
+                { title: '切换至 Faceted Crystal 晶体', color: primaryText, fn: () => app.animateSpring({ actionSheetOpen: false, glassMaterial: 1 }, GlassMotion.dismiss) },
+                { title: '重置全部光学参数', color: '#FF453A', fn: () => app.animateSpring({ actionSheetOpen: false, stepperVal: 7, loupePos: 0.62, glassMaterial: 0 }, GlassMotion.dismiss) },
               ].forEach((act, ai) => {
-                <view
+                <GlassPressable
                   width="100%"
                   height={48}
                   borderRadius={16}
@@ -448,7 +434,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   onTap={act.fn}
                 >
                   <label value={act.title} font={systemBoldFont(15)} textAlign="center" color={act.color} width={260} height={20} />
-                </view>;
+                </GlassPressable>;
               })}
             </LiquidGlass>
             <LiquidGlass
@@ -463,7 +449,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               materialFlags={activeMatFlags}
               justifyContent="center"
               alignItems="center"
-              onTap={() => app.animateSpring({ actionSheetOpen: false })}
+              onTap={() => app.animateSpring({ actionSheetOpen: false }, GlassMotion.dismiss)}
             >
               <label value="取消" font={systemBoldFont(16)} textAlign="center" color="#0A84FF" width={120} height={22} />
             </LiquidGlass>
@@ -485,8 +471,6 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               rimIntensity={1.35}
               edrSpecularGain={2.0}
               materialFlags={activeMatFlags}
-              springDuration={0.38}
-              springBounce={0.28}
               flexDirection="column"
               justifyContent="center"
               padding={20}
@@ -510,11 +494,11 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               padding={10}
             >
               {[
-                { title: '✦ 应用至全局渲染器', color: primaryText, fn: () => app.animateSpring({ previewMenuOpen: false, bannerOpen: true }) },
-                { title: '◈ 切换至晨雾浅色主题', color: primaryText, fn: () => { app.onSelectNav(2); app.animateSpring({ previewMenuOpen: false }); } },
-                { title: '× 关闭聚焦预览', color: '#FF453A', fn: () => app.animateSpring({ previewMenuOpen: false }) },
+                { title: '✦ 应用至全局渲染器', color: primaryText, fn: () => app.animateSpring({ previewMenuOpen: false, bannerOpen: true }, GlassMotion.open) },
+                { title: '◈ 切换至晨雾浅色主题', color: primaryText, fn: () => { app.onSelectNav(2); app.animateSpring({ previewMenuOpen: false }, GlassMotion.dismiss); } },
+                { title: '× 关闭聚焦预览', color: '#FF453A', fn: () => app.animateSpring({ previewMenuOpen: false }, GlassMotion.dismiss) },
               ].forEach((m, mi) => {
-                <view
+                <GlassPressable
                   width="100%"
                   height={38}
                   borderRadius={12}
@@ -525,7 +509,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   onTap={m.fn}
                 >
                   <label value={m.title} font={systemBoldFont(13)} color={m.color} width={200} height={18} />
-                </view>;
+                </GlassPressable>;
               })}
             </LiquidGlass>
         </GlassOverlay>
@@ -534,6 +518,8 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
         <LiquidGlass
           position="absolute"
           left={s.navDetailOpen ? 12 : 440}
+          opacity={s.navDetailOpen ? 1 : 0}
+          touchEnabled={s.navDetailOpen}
           top={56}
           width="94%"
           height={640}
@@ -545,8 +531,6 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           rimIntensity={1.2}
           edrSpecularGain={1.7}
           materialFlags={activeMatFlags}
-          springDuration={0.44}
-          springBounce={0.18}
           flexDirection="column"
           padding={18}
         >
@@ -563,7 +547,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               justifyContent="center"
               alignItems="center"
               marginRight={12}
-              onTap={() => app.animateSpring({ navDetailOpen: false }, 360, 28)}
+              onTap={() => app.animateSpring({ navDetailOpen: false }, GlassMotion.dismiss)}
             >
               <label value="‹ 返回" font={systemBoldFont(14)} textAlign="center" color="#0A84FF" width={68} height={20} />
             </LiquidGlass>
@@ -615,17 +599,17 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             >
               <view flexDirection="row" justifyContent="space-between" alignItems="center" height={28} marginBottom={12}>
                 <label value={`2026 年 12 月 · ${s.selectedDay} 日`} font={systemBoldFont(16)} color={primaryText} width={200} height={22} />
-                <view
+                <GlassPressable
                   width={54}
                   height={28}
                   borderRadius={14}
                   backgroundColor="#0A84FF"
                   justifyContent="center"
                   alignItems="center"
-                  onTap={() => app.animateSpring({ datePickerOpen: false })}
+                  onTap={() => app.animateSpring({ datePickerOpen: false }, GlassMotion.dismiss)}
                 >
                   <label value="完成" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={42} height={16} />
-                </view>
+                </GlassPressable>
               </view>
               <view flexDirection="row" justifyContent="space-between" height={22} marginBottom={8}>
                 {['日', '一', '二', '三', '四', '五', '六'].forEach(wd => {
@@ -636,7 +620,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 <view flexDirection="row" justifyContent="space-between" height={40} marginBottom={4}>
                   {wk.forEach(d => {
                     const isSel = d === s.selectedDay;
-                    <view
+                    <GlassPressable
                       width={38}
                       height={38}
                       borderRadius={19}
@@ -653,7 +637,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                         width={34}
                         height={18}
                       />
-                    </view>;
+                    </GlassPressable>;
                   })}
                 </view>;
               })}
@@ -664,7 +648,6 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
         <GlassOverlay open={s.pullMenuOpen} onDismiss={app.onDismissPullMenu} placement="center" scrimColor="rgba(0,0,0,0.28)">
             <LiquidGlass
               width={264}
-              height={272}
               borderRadius={26}
               glassBlurRadius={2.0}
               glassTint={isLight ? 'rgba(255,255,255,0.86)' : 'rgba(22,26,44,0.82)'}
@@ -679,9 +662,9 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 <label value="SwiftUI.Menu 声场选项" font={systemBoldFont(13)} color={subText} width={160} height={18} />
                 <label value={`未读 ${s.badgeCount}`} font={systemBoldFont(12)} textAlign="right" color="#FF3B30" width={64} height={18} />
               </view>
-              {MENU_CHOICES.forEach((mc, mi) => {
+              {MENU_CHOICES.forEach((mc) => {
                 const chosen = s.menuChoice === mc;
-                <view
+                <GlassPressable
                   width="100%"
                   height={40}
                   borderRadius={12}
@@ -692,14 +675,14 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   justifyContent="space-between"
                   paddingLeft={12}
                   paddingRight={12}
-                  onTap={() => app.animateSpring({ menuChoice: mc, pullMenuOpen: false })}
+                  onTap={() => app.animateSpring({ menuChoice: mc, pullMenuOpen: false }, GlassMotion.dismiss)}
                 >
                   <label value={mc} font={chosen ? systemBoldFont(14) : systemFont(14)} color={primaryText} width={160} height={18} />
                   <label value={chosen ? '✓' : ''} font={systemBoldFont(15)} textAlign="right" color="#0A84FF" width={24} height={18} />
-                </view>;
+                </GlassPressable>;
               })}
               <view flexDirection="row" height={36} marginTop={4}>
-                <view
+                <GlassPressable
                   flexGrow={1}
                   flexShrink={1}
                   flexBasis={0}
@@ -709,11 +692,11 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   backgroundColor="rgba(255,59,48,0.22)"
                   justifyContent="center"
                   alignItems="center"
-                  onTap={() => app.animateSpring({ badgeCount: 0, pullMenuOpen: false })}
+                  onTap={() => app.animateSpring({ badgeCount: 0, pullMenuOpen: false }, GlassMotion.dismiss)}
                 >
                   <label value="清零徽标" font={systemBoldFont(12)} textAlign="center" color="#FF453A" width={96} height={16} />
-                </view>
-                <view
+                </GlassPressable>
+                <GlassPressable
                   flexGrow={1}
                   flexShrink={1}
                   flexBasis={0}
@@ -725,7 +708,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   onTap={() => app.setState({ badgeCount: s.badgeCount + 1 })}
                 >
                   <label value="徽标 +1" font={systemBoldFont(12)} textAlign="center" color="#0A84FF" width={96} height={16} />
-                </view>
+                </GlassPressable>
               </view>
             </LiquidGlass>
         </GlassOverlay>
@@ -744,8 +727,6 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           refractStrength={16}
           rimIntensity={1.2}
           materialFlags={activeMatFlags}
-          springDuration={0.38}
-          springBounce={0.24}
           flexDirection="row"
           alignItems="center"
           justifyContent="space-between"
@@ -753,17 +734,17 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           paddingRight={10}
         >
           <label value={s.undoToastMsg || '操作已完成'} font={systemBoldFont(13)} color={primaryText} width={180} height={18} />
-          <view
+          <GlassPressable
             width={62}
             height={30}
             borderRadius={15}
             backgroundColor="#0A84FF"
             justifyContent="center"
             alignItems="center"
-            onTap={() => app.animateSpring({ undoToastOpen: false, inputText: 'Valdi Glass 26' }, 380, 28)}
+            onTap={app.onUndo}
           >
             <label value="撤销" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={16} />
-          </view>
+          </GlassPressable>
         </LiquidGlass>
 
   </OpticalView>;

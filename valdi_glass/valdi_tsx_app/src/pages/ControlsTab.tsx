@@ -1,16 +1,8 @@
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass, OpticalView, VariableBlur } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
-  CALC_ROWS,
-  CAL_WEEKS,
-  CAROUSEL_SLIDES,
-  FILTER_CHIPS,
-  GLASS_MATERIALS,
-  MENU_CHOICES,
-  NAV_ITEMS,
-  PICKER_MODES,
-  REACTION_EMOJIS,
-  SWATCH_COLORS,
   TahoeGlassController,
   ThemeTokens,
 } from '../theme/tokens';
@@ -18,9 +10,8 @@ import {
 export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
   const {
-    isLight, primaryText, subText, cardTint, mergeLabel,
+    isLight, primaryText, subText, cardTint,
     liveRefract, activeMatFlags, cardBlur,
-    starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
   } = t;
           <view flexDirection="column" width="100%">
             {/* A. Apple scrollEdgeEffectStyle (VariableBlurView progressive blur banner) */}
@@ -55,8 +46,6 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               refractStrength={liveRefract}
               rimIntensity={0.82}
               materialFlags={activeMatFlags}
-              springDuration={0.38}
-              springBounce={0.14}
               flexDirection="column"
               padding={16}
             >
@@ -77,12 +66,10 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                   rimIntensity={0.82}
                   edrSpecularGain={s.glassBtnPress ? 2.6 : 1.35}
                   materialFlags={activeMatFlags}
-                  springDuration={0.32}
-                  springBounce={0.25}
                   justifyContent="center"
                   alignItems="center"
-                  onTouchStart={() => app.animateSpring({ glassBtnPress: true }, 440, 26)}
-                  onTouchEnd={() => app.animateSpring({ glassBtnPress: false }, 360, 22)}
+                  onTouchStart={() => app.animateSpring({ glassBtnPress: true }, GlassMotion.select)}
+                  onTouchEnd={() => app.animateSpring({ glassBtnPress: false }, GlassMotion.bouncy)}
                   onTap={() => app.setState({ actionToast: '已触发 .glass 轻盈液态按钮！' })}
                 >
                   <label value=".glass 按钮" font={systemBoldFont(14)} textAlign="center" color={primaryText} width={120} height={20} />
@@ -100,12 +87,10 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                   rimIntensity={0.85}
                   edrSpecularGain={s.prominentPress ? 2.7 : 1.45}
                   materialFlags={activeMatFlags}
-                  springDuration={0.32}
-                  springBounce={0.25}
                   justifyContent="center"
                   alignItems="center"
-                  onTouchStart={() => app.animateSpring({ prominentPress: true }, 440, 26)}
-                  onTouchEnd={() => app.animateSpring({ prominentPress: false }, 360, 22)}
+                  onTouchStart={() => app.animateSpring({ prominentPress: true }, GlassMotion.select)}
+                  onTouchEnd={() => app.animateSpring({ prominentPress: false }, GlassMotion.bouncy)}
                   onTap={() => app.setState({ actionToast: '已触发 .glassProminent 高亮主按钮！' })}
                 >
                   <label value=".glassProminent" font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={140} height={20} />
@@ -125,8 +110,6 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               refractStrength={liveRefract}
               rimIntensity={0.82}
               materialFlags={activeMatFlags}
-              springDuration={0.38}
-              springBounce={0.14}
               flexDirection="column"
               padding={16}
             >
@@ -144,26 +127,24 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                   refractStrength={16}
                   edrSpecularGain={s.toolbarExpanded ? 1.85 : 1.5}
                   materialFlags={activeMatFlags}
-                  springDuration={0.44}
-                  springBounce={0.26}
                   flexDirection="row"
                   alignItems="center"
                   paddingLeft={14}
                   paddingRight={14}
-                  onTap={() => app.animateSpring({ toolbarExpanded: !s.toolbarExpanded, actionToast: !s.toolbarExpanded ? '灵动胶囊已展开 (matchedGeometry)' : '灵动胶囊已收起' }, 360, 24)}
+                  onTap={() => app.animateSpring({ toolbarExpanded: !s.toolbarExpanded, actionToast: !s.toolbarExpanded ? '灵动胶囊已展开 (matchedGeometry)' : '灵动胶囊已收起' })}
                 >
                   <label value={s.toolbarExpanded ? '×' : '+'} font={systemBoldFont(22)} textAlign="center" color={primaryText} width={26} height={26} />
                   {s.toolbarExpanded ? (
                     <view flexDirection="row" alignItems="center" marginLeft={14} flexGrow={1} flexShrink={1} flexBasis={0} height={40}>
-                      <view flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(10,132,255,0.32)" justifyContent="center" alignItems="center" marginRight={8} onTap={() => app.setState({ actionToast: '动作：✦ 极光脉冲' })}>
+                      <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(10,132,255,0.32)" justifyContent="center" alignItems="center" marginRight={8} onTap={() => app.setState({ actionToast: '动作：✦ 极光脉冲' })}>
                         <label value="✦ 极光" font={systemBoldFont(12)} textAlign="center" color={primaryText} width="100%" height={16} />
-                      </view>
-                      <view flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(48,209,88,0.32)" justifyContent="center" alignItems="center" marginRight={8} onTap={() => app.setState({ actionToast: '动作：◎ 隔空投送' })}>
+                      </GlassPressable>
+                      <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(48,209,88,0.32)" justifyContent="center" alignItems="center" marginRight={8} onTap={() => app.setState({ actionToast: '动作：◎ 隔空投送' })}>
                         <label value="◎ 投送" font={systemBoldFont(12)} textAlign="center" color={primaryText} width="100%" height={16} />
-                      </view>
-                      <view flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(255,159,10,0.36)" justifyContent="center" alignItems="center" onTap={app.onToggleSheet}>
+                      </GlassPressable>
+                      <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(255,159,10,0.36)" justifyContent="center" alignItems="center" onTap={app.onToggleSheet}>
                         <label value="◈ 材质" font={systemBoldFont(12)} textAlign="center" color={primaryText} width="100%" height={16} />
-                      </view>
+                      </GlassPressable>
                     </view>
                   ) : undefined}
                 </LiquidGlass>
@@ -187,7 +168,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 flexDirection="column"
                 justifyContent="center"
                 padding={14}
-                onTap={() => app.animateSpring({ tabMinimized: !s.tabMinimized, searchExpanded: false }, 380, 28)}
+                onTap={() => app.animateSpring({ tabMinimized: !s.tabMinimized, searchExpanded: false }, GlassMotion.dismiss)}
               >
                 <label value="Dock 收缩" font={systemBoldFont(14)} color={primaryText} height={20} />
                 <label value={s.tabMinimized ? '已最小化 · 点击展开' : 'tabBarMinimize'} font={systemFont(11)} color={subText} height={16} />
@@ -204,12 +185,10 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 refractStrength={s.menuOpen ? 22 : 14}
                 edrSpecularGain={s.menuOpen ? 2.1 : 1.5}
                 materialFlags={activeMatFlags}
-                springDuration={0.34}
-                springBounce={0.22}
                 flexDirection="column"
                 justifyContent="center"
                 padding={14}
-                onTap={() => app.animateSpring({ menuOpen: !s.menuOpen }, 400, 26)}
+                onTap={() => app.animateSpring({ menuOpen: !s.menuOpen }, GlassMotion.select)}
               >
                 <label value="液态菜单 ▾" font={systemBoldFont(14)} color={primaryText} height={20} />
                 <label value="Glass Popover" font={systemFont(11)} color={subText} height={16} />
@@ -227,8 +206,6 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               refractStrength={16}
               rimIntensity={1.1}
               materialFlags={activeMatFlags}
-              springDuration={0.38}
-              springBounce={0.18}
               flexDirection="row"
               alignItems="center"
               paddingLeft={10}
@@ -251,7 +228,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 <label value="Tahoe 26 · Liquid Glass" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={s.isPlaying ? '正在播放 · TabViewBottomAccessory' : '已暂停 · 点击右侧继续'} font={systemFont(11)} color={subText} height={15} />
               </view>
-              <view
+              <GlassPressable
                 width={38}
                 height={38}
                 borderRadius={19}
@@ -261,7 +238,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 onTap={() => app.setState({ isPlaying: !s.isPlaying, actionToast: !s.isPlaying ? '正在播放：Tahoe 26 Theme' : '播放已暂停' })}
               >
                 <label value={s.isPlaying ? '❚❚' : '▶'} font={systemBoldFont(13)} textAlign="center" color="#FFFFFF" width={24} height={16} />
-              </view>
+              </GlassPressable>
             </LiquidGlass>
           </view>
 

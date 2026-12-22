@@ -1,3 +1,4 @@
+import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
@@ -89,7 +90,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
           { label: '核心', id: 2 },
         ].forEach((cat, ci) => {
           const sel = s.sidebarCat === cat.id;
-          <view
+          <GlassPressable
             height={26}
             paddingLeft={11}
             paddingRight={11}
@@ -101,7 +102,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
             onTap={() => app.setState({ sidebarCat: cat.id })}
           >
             <label value={cat.label} font={sel ? systemBoldFont(11) : systemFont(11)} textAlign="center" color={sel ? primaryText : subText} />
-          </view>;
+          </GlassPressable>;
         })}
       </view>
 
@@ -122,7 +123,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
         >
           <label value="惯性飞滚" font={systemBoldFont(11)} textAlign="center" color={primaryText} width={58} height={15} />
         </LiquidGlass>
-        <view
+        <GlassPressable
           width={40}
           height={26}
           borderRadius={13}
@@ -132,7 +133,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
           onTap={app.scrollBenchToTop}
         >
           <label value="置顶" font={systemFont(11)} textAlign="center" color={subText} width={34} height={15} />
-        </view>
+        </GlassPressable>
       </view>
     </view>
 
@@ -178,7 +179,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
               {fi > 0 ? (
                 <view height={1} marginLeft={46} marginRight={12} backgroundColor={dividerColor} />
               ) : undefined}
-              <view
+              <GlassPressable
                 width="100%"
                 height={46}
                 flexDirection="row"
@@ -196,7 +197,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
                 </view>
                 <label value={`${folder.children.length}`} font={systemFont(12)} textAlign="right" color={mutedText} width={22} height={16} marginRight={6} />
                 <label value={open ? '⌄' : '›'} font={systemBoldFont(15)} textAlign="right" color={subText} width={14} height={18} />
-              </view>
+              </GlassPressable>
 
               {open ? (
                 <view flexDirection="column" width="100%" paddingBottom={4}>
@@ -247,7 +248,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
             paddingRight={10}
             marginBottom={2}
           >
-            <view flexGrow={1} flexShrink={1} height={26} justifyContent="center" onTap={() => onTapSort(0)}>
+            <GlassPressable flexGrow={1} flexShrink={1} height={26} justifyContent="center" onTap={() => onTapSort(0)}>
               <label
                 value={`进程名称 ${s.tableSortCol === 0 ? (s.tableSortAsc ? '↑' : '↓') : ''}`}
                 font={systemBoldFont(11)}
@@ -255,8 +256,8 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
                 width="100%"
                 height={15}
               />
-            </view>
-            <view width={64} height={26} justifyContent="center" alignItems="flex-end" marginRight={8} onTap={() => onTapSort(1)}>
+            </GlassPressable>
+            <GlassPressable width={64} height={26} justifyContent="center" alignItems="flex-end" marginRight={8} onTap={() => onTapSort(1)}>
               <label
                 value={`GPU ${s.tableSortCol === 1 ? (s.tableSortAsc ? '↑' : '↓') : ''}`}
                 font={systemBoldFont(11)}
@@ -265,8 +266,8 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
                 width={60}
                 height={15}
               />
-            </view>
-            <view width={58} height={26} justifyContent="center" alignItems="flex-end" onTap={() => onTapSort(2)}>
+            </GlassPressable>
+            <GlassPressable width={58} height={26} justifyContent="center" alignItems="flex-end" onTap={() => onTapSort(2)}>
               <label
                 value={`内存 ${s.tableSortCol === 2 ? (s.tableSortAsc ? '↑' : '↓') : ''}`}
                 font={systemBoldFont(11)}
@@ -275,7 +276,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
                 width={54}
                 height={15}
               />
-            </view>
+            </GlassPressable>
           </view>
 
           <view height={1} marginLeft={8} marginRight={8} marginBottom={3} backgroundColor={dividerColor} />
@@ -283,7 +284,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
           {sortedTable.forEach((row, ri) => {
             const isSel = s.tableSelectedId === row.id;
             const zebra = ri % 2 === 1;
-            <view
+            <GlassPressable
               width="100%"
               height={34}
               borderRadius={9}
@@ -301,7 +302,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
               <label value={row.name} font={isSel ? systemBoldFont(12) : systemFont(12)} color={primaryText} flexGrow={1} flexShrink={1} height={16} />
               <label value={`${row.gpuMs.toFixed(2)} ms`} font={systemFont(12)} textAlign="right" color={subText} width={64} height={16} marginRight={8} />
               <label value={`${row.memMb.toFixed(1)} MB`} font={systemFont(12)} textAlign="right" color={mutedText} width={58} height={16} />
-            </view>;
+            </GlassPressable>;
           })}
         </LiquidGlass>
 
@@ -350,7 +351,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
               <label value="›" font={systemBoldFont(15)} textAlign="right" color={mutedText} width={10} height={18} />
             </LiquidGlass>;
           } else {
-            <view
+            <GlassPressable
               width="100%"
               height={46}
               borderRadius={14}
@@ -372,7 +373,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
               <label value={item.title} font={systemFont(13)} color={primaryText} flexGrow={1} flexShrink={1} height={17} />
               <label value={`#${rowNum}`} font={systemFont(11)} textAlign="right" color={mutedText} width={36} height={15} marginRight={4} />
               <label value="›" font={systemBoldFont(14)} textAlign="right" color={mutedText} width={10} height={17} />
-            </view>;
+            </GlassPressable>;
           }
         })}
     </scroll>

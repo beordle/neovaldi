@@ -1,4 +1,5 @@
 import { DARK_GLASS_THEME, GlassTheme, LIGHT_GLASS_THEME } from 'glass_kit/src/GlassTheme';
+import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { ElementRef } from 'valdi_core/src/ElementRef';
 
 export interface TahoeGlassState {
@@ -167,7 +168,8 @@ export interface TouchPointEvent {
 export interface TahoeGlassController {
   state: TahoeGlassState;
   setState(partial: Partial<TahoeGlassState>): void;
-  animateSpring(partial: Partial<TahoeGlassState>, stiffness?: number, damping?: number): void;
+  /** Applies a state change as a spring animation. `motion` is one of the `GlassMotion` tokens; defaults to `settle`. */
+  animateSpring(partial: Partial<TahoeGlassState>, motion?: SpringAnimationOptions): void;
   onSelectNav(index: number): void;
   onSelectTab(index: number): void;
   onExpandTabBar(): void;
@@ -175,6 +177,9 @@ export interface TahoeGlassController {
   onSelectListMode(index: number): void;
   onChangeSwitch(value: boolean): void;
   onDismissMenu(): void;
+  /** Shows the undo toast; `restore` is the state the undo button puts back. It dismisses itself. */
+  showUndoToast(message: string, restore: Partial<TahoeGlassState>): void;
+  onUndo(): void;
   onDismissAlert(): void;
   onConfirmAlert(): void;
   onDismissActionSheet(): void;

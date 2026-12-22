@@ -58,7 +58,8 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(Layer& layer,
                                                       float cornerRadius,
                                                       bool isNested,
                                                       uint32_t clipId,
-                                                      float dtSec) {
+                                                      float dtSec,
+                                                      float effOpacity) {
     auto& opt = layer.optical();
     // Real-time velocity tracking (Red Line #4: feeds live spring/drag motion into WGSL liquid squish!)
     if (opt.has_prev_pos && dtSec > 0.0005f && dtSec < 0.1f) {
@@ -85,21 +86,24 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(Layer& layer,
     g.h = h;
     g.radius = cornerRadius;
     g.bevel_width = opt.bevel_width;
-    g.refract_strength = opt.refract_strength;
-    g.blur_lod = opt.blur_lod;
+    // Glass has no single alpha: it is made of what it does to the backdrop. Fading it means
+    // scaling each of those effects by the layer's effective opacity (its own times its
+    // ancestors'), so a fully transparent glass leaves the backdrop untouched.
+    g.refract_strength = opt.refract_strength * effOpacity;
+    g.blur_lod = opt.blur_lod * effOpacity;
     g.tint_r = opt.glass_tint.r;
     g.tint_g = opt.glass_tint.g;
     g.tint_b = opt.glass_tint.b;
-    g.tint_a = opt.glass_tint.a * layer.getOpacity();
-    g.rim_intensity = opt.rim_intensity;
-    g.saturation = opt.saturation;
+    g.tint_a = opt.glass_tint.a * effOpacity;
+    g.rim_intensity = opt.rim_intensity * effOpacity;
+    g.saturation = 1.0f + (opt.saturation - 1.0f) * effOpacity;
     g.squircle_n = opt.squircle_n;
     g.merge_group = opt.merge_group;
     g.inner_bevel_width = opt.inner_bevel_width;
-    g.vibrancy_lift = opt.vibrancy_lift;
-    g.edr_specular_gain = opt.edr_specular_gain;
-    g.inner_shadow_strength = opt.inner_shadow_strength;
-    g.outer_stroke_alpha = opt.outer_stroke_alpha;
+    g.vibrancy_lift = opt.vibrancy_lift * effOpacity;
+    g.edr_specular_gain = opt.edr_specular_gain * effOpacity;
+    g.inner_shadow_strength = opt.inner_shadow_strength * effOpacity;
+    g.outer_stroke_alpha = opt.outer_stroke_alpha * effOpacity;
     g.vel_x = opt.vel_x;
     g.vel_y = opt.vel_y;
     g.is_nested = (isNested ? 1u : 0u) | (opt.material_flags & 0xFFFEu) | ((clipId & 0xFFFFu) << 16u);
@@ -350,7 +354,8 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
 
     if (isLiquidGlass) {
         glassIdx = outScene.push_glass_bg(
-            makeGlassInstanceFromLayer(layer, absX, absY, w, h, uniformRadius, glassDepth > 0, clipId, dtSec));
+            makeGlassInstanceFromLayer(
+                layer, absX, absY, w, h, uniformRadius, glassDepth > 0, clipId, dtSec, effOpacity));
     } else if (opt.kind == SkipOpticalKind::JfaGlass) {
         valdi_glass::JfaGlassInstance jg{};
         jg.x = absX; jg.y = absY; jg.w = w; jg.h = h;
@@ -670,7 +675,9 @@ void SkipGlassSceneBuilder::emitChildrenWithGlassFusion(Layer& parent,
                 resolveBorderRadii(gk->getBorderRadius(), Rect::makeXYWH(0, 0, gw, gh), gr);
                 float gRad = std::max({gr[0], gr[1], gr[2], gr[3]});
                 uint32_t idx = outScene.push_glass_bg(
-                    makeGlassInstanceFromLayer(*gk, gx, gy, gw, gh, gRad, nextGlassDepth > 0, childClipId, dtSec));
+                    makeGlassInstanceFromLayer(
+                        *gk, gx, gy, gw, gh, gRad, nextGlassDepth > 0, childClipId, dtSec,
+                        childOpacity * gk->getOpacity()));
                 if (k == groupStart) firstGidx = idx;
             }
             // Pass B: Emit all interior children of the fused droplets!

@@ -30,10 +30,6 @@ export interface OpticalAttributes {
   shadowOffsetY?: number;
   shadowColor?: string;
   compositorLayer?: CompositorLayer;
-  /** Settling time, in seconds, of spring-animated attribute changes on this element. */
-  springDuration?: number;
-  /** Overshoot of spring-animated attribute changes, 0 (none) to 1. */
-  springBounce?: number;
   clipToBounds?: boolean;
 }
 
