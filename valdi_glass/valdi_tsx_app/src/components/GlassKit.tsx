@@ -1,3 +1,4 @@
+import { LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   CALC_ROWS,
@@ -19,10 +20,7 @@ import {
  * Cached into immutable 4-Mip `rt_bg_mip_`; only re-renders when `meshPreset` changes!
  */
 export function renderBackgroundLayer(meshPreset: 'aurora' | 'midnight' | 'mist'): void {
-  <custom-view
-    iosClass="ValdiMeshGradientView"
-    androidClass="ValdiMeshGradientView"
-    macosClass="ValdiMeshGradientView"
+  <MeshGradient
     compositorLayer="background"
     position="absolute"
     left={0}
@@ -57,10 +55,7 @@ export function renderHeaderAndSegmented(app: TahoeGlassController, t: ThemeToke
             backgroundColor={s.toggleOn ? '#34C759' : (isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.20)')}
             onTap={app.onToggleSwitch}
           >
-            <custom-view
-              iosClass="ValdiGlassView"
-              androidClass="ValdiGlassView"
-              macosClass="ValdiGlassView"
+            <OpticalView
               position="absolute"
               left={s.toggleOn ? 24 : 2}
               top={2}
@@ -89,10 +84,7 @@ export function renderHeaderAndSegmented(app: TahoeGlassController, t: ThemeToke
           onDrag={app.onSegDrag}
           onTouchEnd={app.onSegTouchEnd}
         >
-          <custom-view
-            iosClass="LiquidGlassView"
-            androidClass="LiquidGlassView"
-            macosClass="LiquidGlassView"
+          <LiquidGlass
             position="absolute"
             left={segIndicatorX}
             top={segIndicatorY}
@@ -136,10 +128,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
   const s = app.state;
   const { isLight, primaryText, subText, activeMatFlags } = t;
         {/* 8. Apple iOS 26 Floating Glass TabBar + SearchToolbarBehavior.minimize Expanding Search Pill */}
-        <custom-view
-          iosClass="ValdiGlassView"
-          androidClass="ValdiGlassView"
-          macosClass="ValdiGlassView"
+        <OpticalView
           compositorLayer="overlay"
           position="absolute"
           left={16}
@@ -151,10 +140,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
           justifyContent="center"
         >
           {s.searchExpanded ? (
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width={344}
               height={52}
               borderRadius={26}
@@ -199,13 +185,10 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
               >
                 <label value="×" font={systemBoldFont(16)} textAlign="center" color={primaryText} width={20} height={18} />
               </view>
-            </custom-view>
+            </LiquidGlass>
           ) : (
             <view flexDirection="row" alignItems="center" justifyContent="center" height={56}>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              <LiquidGlass
                 width={s.tabMinimized ? 124 : 254}
                 height={48}
                 borderRadius={24}
@@ -225,10 +208,7 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                 marginRight={6}
               >
                 {s.tabMinimized ? (
-                  <custom-view
-                    iosClass="LiquidGlassView"
-                    androidClass="LiquidGlassView"
-                    macosClass="LiquidGlassView"
+                  <LiquidGlass
                     width={116}
                     height={38}
                     borderRadius={19}
@@ -242,14 +222,11 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                     onTap={() => app.animateSpring({ tabMinimized: false }, 380, 28)}
                   >
                     <label value={s.activeTab === 0 ? '✦ 控制' : (s.activeTab === 1 ? '◈ 控件' : (s.activeTab === 2 ? '⚡ 弹窗' : (s.activeTab === 3 ? '◎ 列表' : '◉ 互动')))} font={systemBoldFont(12)} textAlign="center" color={primaryText} width={104} height={18} />
-                  </custom-view>
+                  </LiquidGlass>
                 ) : (
                   <view flexDirection="row" alignItems="center" width={246} height={40}>
                     {/* Sliding Liquid Glass Lens Selection Pill inside Bottom TabBar (C++ VSync AppleSpring!) */}
-                    <custom-view
-                      iosClass="LiquidGlassView"
-                      androidClass="LiquidGlassView"
-                      macosClass="LiquidGlassView"
+                    <LiquidGlass
                       position="absolute"
                       left={s.activeTab * 49}
                       top={1}
@@ -297,11 +274,8 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                     })}
                   </view>
                 )}
-              </custom-view>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              </LiquidGlass>
+              <LiquidGlass
                 width={44}
                 height={44}
                 borderRadius={22}
@@ -320,11 +294,8 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                 onTap={() => app.animateSpring({ searchExpanded: true, menuOpen: false }, 380, 28)}
               >
                 <label value="⌕" font={systemBoldFont(17)} textAlign="center" color={primaryText} width={24} height={22} />
-              </custom-view>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              </LiquidGlass>
+              <LiquidGlass
                 width={44}
                 height={44}
                 borderRadius={22}
@@ -342,10 +313,10 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
                 onTap={app.onToggleSheet}
               >
                 <label value="▴" font={systemBoldFont(15)} textAlign="center" color={primaryText} width={24} height={20} />
-              </custom-view>
+              </LiquidGlass>
             </view>
           )}
-        </custom-view>
+        </OpticalView>
 
 }
 
@@ -359,10 +330,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
     isLight, primaryText, subText, cardTint,
     activeMatFlags, sheetH, sheetBottom, sheetProgress,
   } = t;
-  <custom-view
-    iosClass="ValdiGlassView"
-    androidClass="ValdiGlassView"
-    macosClass="ValdiGlassView"
+  <OpticalView
     compositorLayer="overlay"
     position="absolute"
     left={0}
@@ -372,10 +340,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
   >
         {/* 8b. Floating Liquid Glass Context Menu / Popover (confirmationDialog / materialize) */}
         {s.menuOpen ? (
-          <custom-view
-            iosClass="LiquidGlassView"
-            androidClass="LiquidGlassView"
-            macosClass="LiquidGlassView"
+          <LiquidGlass
             position="absolute"
             right={20}
             top={358}
@@ -413,14 +378,11 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 <label value={row.title} font={systemBoldFont(13)} color={ri === 3 ? '#FF6B6B' : primaryText} width={180} height={18} />
       </view>;
             })}
-          </custom-view>
+          </LiquidGlass>
         ) : undefined}
 
         {/* 9. Interactive Liquid Glass Sheet (Apple PresentationDetent + 0.55 Rubber-Band + Grabber Pill) */}
-        <custom-view
-          iosClass="LiquidGlassView"
-          androidClass="LiquidGlassView"
-          macosClass="LiquidGlassView"
+        <LiquidGlass
           position="absolute"
           left={12}
           right={12}
@@ -506,12 +468,9 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             textAlign="center"
             height={16}
           />
-        </custom-view>
+        </LiquidGlass>
         {/* 10. Top Dynamic Notification Banner (C++ VSync AppleSpring drop-in) */}
-        <custom-view
-          iosClass="LiquidGlassView"
-          androidClass="LiquidGlassView"
-          macosClass="LiquidGlassView"
+        <LiquidGlass
           position="absolute"
           left="4%"
           top={s.bannerOpen ? 38 : -96}
@@ -540,7 +499,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             <label value="AirDrop · Liquid Glass 已就绪" font={systemBoldFont(14)} color={primaryText} height={19} />
             <label value="点击横幅由 C++ AppleSpring 弹性收起" font={systemFont(11)} color={subText} height={16} />
           </view>
-        </custom-view>
+        </LiquidGlass>
 
         {/* 11. Apple SwiftUI .alert Centered Liquid Glass Modal Dialog */}
         {s.alertOpen ? (
@@ -554,10 +513,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             justifyContent="center"
             alignItems="center"
           >
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width={300}
               height={196}
               borderRadius={30}
@@ -592,10 +548,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 marginBottom={20}
               />
               <view flexDirection="row" height={44}>
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   flexGrow={1}
                   height={44}
                   marginRight={10}
@@ -609,11 +562,8 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   onTap={() => app.setState({ alertOpen: false })}
                 >
                   <label value="取消" font={systemBoldFont(14)} textAlign="center" color={primaryText} width={100} height={18} />
-                </custom-view>
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                </LiquidGlass>
+                <LiquidGlass
                   flexGrow={1}
                   height={44}
                   borderRadius={22}
@@ -626,9 +576,9 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   onTap={() => app.animateSpring({ alertOpen: false, bannerOpen: true }, 360, 26)}
                 >
                   <label value="确认启用" font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={100} height={18} />
-                </custom-view>
+                </LiquidGlass>
               </view>
-            </custom-view>
+            </LiquidGlass>
           </view>
         ) : undefined}
 
@@ -645,10 +595,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             alignItems="center"
             paddingBottom={24}
           >
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="92%"
               height={208}
               marginBottom={10}
@@ -684,11 +631,8 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   <label value={act.title} font={systemBoldFont(15)} textAlign="center" color={act.color} width={260} height={20} />
                 </view>;
               })}
-            </custom-view>
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            </LiquidGlass>
+            <LiquidGlass
               width="92%"
               height={54}
               borderRadius={27}
@@ -703,7 +647,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               onTap={() => app.setState({ actionSheetOpen: false })}
             >
               <label value="取消" font={systemBoldFont(16)} textAlign="center" color="#0A84FF" width={120} height={22} />
-            </custom-view>
+            </LiquidGlass>
           </view>
         ) : undefined}
 
@@ -720,10 +664,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             alignItems="center"
           >
             {/* Elevated Preview Card */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width={296}
               height={160}
               marginBottom={14}
@@ -744,12 +685,9 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               <label value="✦ Tahoe 26 光线追踪预览" font={systemBoldFont(17)} color="#FFFFFF" height={24} marginBottom={8} />
               <label value="SwiftUI.contextMenu(menuItems:preview:)" font={systemFont(12)} color="rgba(255,255,255,0.88)" height={18} marginBottom={6} />
               <label value={`当前模式：${PICKER_MODES[s.pickerIdx]}`} font={systemBoldFont(13)} color="#5AC8FA" height={18} />
-            </custom-view>
+            </LiquidGlass>
             {/* Attached Glass Menu */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width={240}
               height={146}
               borderRadius={24}
@@ -780,15 +718,12 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   <label value={m.title} font={systemBoldFont(13)} color={m.color} width={200} height={18} />
                 </view>;
               })}
-            </custom-view>
+            </LiquidGlass>
           </view>
         ) : undefined}
 
         {/* 14. Apple SwiftUI.NavigationStack Liquid Glass Push Transition (L15477) */}
-        <custom-view
-          iosClass="LiquidGlassView"
-          androidClass="LiquidGlassView"
-          macosClass="LiquidGlassView"
+        <LiquidGlass
           position="absolute"
           left={s.navDetailOpen ? 12 : 440}
           top={56}
@@ -809,10 +744,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
         >
           {/* Floating Liquid Glass Navigation Bar with Circular Back Pill */}
           <view flexDirection="row" alignItems="center" height={44} marginBottom={18}>
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width={86}
               height={40}
               borderRadius={20}
@@ -826,7 +758,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               onTap={() => app.animateSpring({ navDetailOpen: false }, 360, 28)}
             >
               <label value="‹ 返回" font={systemBoldFont(14)} textAlign="center" color="#0A84FF" width={68} height={20} />
-            </custom-view>
+            </LiquidGlass>
             <label value="NavigationStack 详情" font={systemBoldFont(17)} color={primaryText} width={200} height={22} />
           </view>
           <label value="SwiftUI.NavigationStack 液态推入转场" font={systemBoldFont(15)} color={primaryText} height={22} marginBottom={6} />
@@ -854,7 +786,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               <label value={item.v} font={systemBoldFont(13)} textAlign="right" color={primaryText} width={200} height={18} />
             </view>;
           })}
-        </custom-view>
+        </LiquidGlass>
 
         {/* 15. Apple SwiftUI.DatePicker Graphical Liquid Glass Calendar Overlay (L20263) */}
         {s.datePickerOpen ? (
@@ -868,10 +800,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             justifyContent="center"
             alignItems="center"
           >
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width={316}
               height={324}
               borderRadius={30}
@@ -929,7 +858,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   })}
                 </view>;
               })}
-            </custom-view>
+            </LiquidGlass>
           </view>
         ) : undefined}
 
@@ -945,10 +874,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             justifyContent="center"
             alignItems="center"
           >
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width={264}
               height={272}
               borderRadius={26}
@@ -1009,15 +935,12 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                   <label value="徽标 +1" font={systemBoldFont(12)} textAlign="center" color="#0A84FF" width={96} height={16} />
                 </view>
               </view>
-            </custom-view>
+            </LiquidGlass>
           </view>
         ) : undefined}
 
         {/* 17. Floating Undo Toast / Snackbar Capsule above Floating Dock */}
-        <custom-view
-          iosClass="LiquidGlassView"
-          androidClass="LiquidGlassView"
-          macosClass="LiquidGlassView"
+        <LiquidGlass
           position="absolute"
           left="8%"
           bottom={s.undoToastOpen ? 82 : -72}
@@ -1050,7 +973,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           >
             <label value="撤销" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={16} />
           </view>
-        </custom-view>
+        </LiquidGlass>
 
-  </custom-view>;
+  </OpticalView>;
 }

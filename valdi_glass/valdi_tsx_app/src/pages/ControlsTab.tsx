@@ -1,3 +1,4 @@
+import { LiquidGlass, OpticalView, VariableBlur } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   CALC_ROWS,
@@ -24,10 +25,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
   } = t;
           <view flexDirection="column" width="100%">
             {/* A. Apple scrollEdgeEffectStyle (VariableBlurView progressive blur banner) */}
-            <custom-view
-              iosClass="ValdiVariableBlurView"
-              androidClass="ValdiVariableBlurView"
-              macosClass="ValdiVariableBlurView"
+            <VariableBlur
               width="100%"
               height={46}
               borderRadius={16}
@@ -44,13 +42,10 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 width={320}
                 height={18}
               />
-            </custom-view>
+            </VariableBlur>
 
             {/* B. Apple GlassButtonStyle (.glass) & GlassProminentButtonStyle (.glassProminent) */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={138}
               marginBottom={14}
@@ -69,10 +64,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               <label value="GlassButtonStyle · .glass / .glassProminent" font={systemBoldFont(14)} color={primaryText} height={20} marginBottom={4} />
               <label value={s.actionToast} font={systemFont(11)} color={subText} height={16} marginBottom={14} />
               <view flexDirection="row" alignItems="center" height={48}>
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   flexGrow={1}
                   height={s.glassBtnPress ? 44 : 48}
                   marginRight={10}
@@ -93,11 +85,8 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                   onTap={() => app.setState({ actionToast: '已触发 .glass 轻盈液态按钮！' })}
                 >
                   <label value=".glass 按钮" font={systemBoldFont(14)} textAlign="center" color={primaryText} width={120} height={20} />
-                </custom-view>
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                </LiquidGlass>
+                <LiquidGlass
                   flexGrow={1}
                   height={s.prominentPress ? 44 : 48}
                   borderRadius={24}
@@ -117,15 +106,12 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                   onTap={() => app.setState({ actionToast: '已触发 .glassProminent 高亮主按钮！' })}
                 >
                   <label value=".glassProminent" font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={140} height={20} />
-                </custom-view>
+                </LiquidGlass>
               </view>
-            </custom-view>
+            </LiquidGlass>
 
             {/* C. Apple glassEffectID / glassEffectTransition.matchedGeometry Morphing Action Capsule */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={146}
               marginBottom={14}
@@ -144,10 +130,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               <label value="glassEffectID · 灵动变形胶囊 (Icon ↔ Toolbar)" font={systemBoldFont(14)} color={primaryText} height={20} marginBottom={4} />
               <label value="点击左侧圆形按钮，C++ AppleSpring 丝滑展开为工具栏" font={systemFont(11)} color={subText} height={16} marginBottom={14} />
               <view flexDirection="row" alignItems="center" height={56}>
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   width={s.toolbarExpanded ? 290 : 54}
                   height={54}
                   borderRadius={27}
@@ -179,16 +162,13 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                       </view>
                     </view>
                   ) : undefined}
-                </custom-view>
+                </LiquidGlass>
               </view>
-            </custom-view>
+            </LiquidGlass>
 
             {/* D. tabBarMinimizeBehavior + Liquid Glass Context Menu Trigger */}
             <view flexDirection="row" height={78} marginBottom={12}>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              <LiquidGlass
                 flexGrow={1}
                 height={78}
                 marginRight={10}
@@ -205,11 +185,8 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               >
                 <label value="Dock 收缩" font={systemBoldFont(14)} color={primaryText} height={20} />
                 <label value={s.tabMinimized ? '已最小化 · 点击展开' : 'tabBarMinimize'} font={systemFont(11)} color={subText} height={16} />
-              </custom-view>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              </LiquidGlass>
+              <LiquidGlass
                 flexGrow={1}
                 height={78}
                 borderRadius={22}
@@ -228,14 +205,11 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               >
                 <label value="液态菜单 ▾" font={systemBoldFont(14)} color={primaryText} height={20} />
                 <label value="Glass Popover" font={systemFont(11)} color={subText} height={16} />
-              </custom-view>
+              </LiquidGlass>
             </view>
 
             {/* E. Apple TabViewBottomAccessory (Now-Playing Mini Glass Player) */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={62}
               borderRadius={31}
@@ -252,10 +226,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               paddingLeft={10}
               paddingRight={12}
             >
-              <custom-view
-                iosClass="ValdiGlassView"
-                androidClass="ValdiGlassView"
-                macosClass="ValdiGlassView"
+              <OpticalView
                 width={42}
                 height={42}
                 borderRadius={21}
@@ -267,7 +238,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 marginRight={12}
               >
                 <label value="♪" font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={24} height={22} />
-              </custom-view>
+              </OpticalView>
               <view flexDirection="column" flexGrow={1} height={36} justifyContent="center">
                 <label value="Tahoe 26 · Liquid Glass" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={s.isPlaying ? '正在播放 · TabViewBottomAccessory' : '已暂停 · 点击右侧继续'} font={systemFont(11)} color={subText} height={15} />
@@ -283,7 +254,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               >
                 <label value={s.isPlaying ? '❚❚' : '▶'} font={systemBoldFont(13)} textAlign="center" color="#FFFFFF" width={24} height={16} />
               </view>
-            </custom-view>
+            </LiquidGlass>
           </view>
 
 }

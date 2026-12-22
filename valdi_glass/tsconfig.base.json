@@ -1,0 +1,10 @@
+{
+  "extends": "../src/valdi_modules/src/valdi/_configs/base.tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "tslib": ["../src/valdi_modules/src/valdi/valdi_core/src/tslib.d.ts"],
+      "*": ["*", "../src/valdi_modules/src/valdi/*"]
+    }
+  }
+}

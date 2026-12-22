@@ -1,3 +1,4 @@
+import { JfaGlass, LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   CALC_ROWS,
@@ -24,10 +25,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
   } = t;
           <view flexDirection="column" width="100%">
         {/* 5. Control Center Glass Card: Wi-Fi, AirDrop + Spring Brightness Slider */}
-        <custom-view
-          iosClass="LiquidGlassView"
-          androidClass="LiquidGlassView"
-          macosClass="LiquidGlassView"
+        <LiquidGlass
           width="100%"
           height={188}
           marginBottom={10}
@@ -44,10 +42,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
           padding={12}
         >
           <view flexDirection="row" height={78} marginBottom={8}>
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               flexGrow={1}
               height={78}
               marginRight={10}
@@ -78,11 +73,8 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               </view>
               <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />
               <label value={s.wifiOn ? 'Tahoe-5G' : '已关闭'} font={systemFont(11)} color={subText} height={15} />
-            </custom-view>
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            </LiquidGlass>
+            <LiquidGlass
               flexGrow={1}
               height={78}
               borderRadius={16}
@@ -112,7 +104,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               </view>
               <label value="AirDrop" font={systemBoldFont(14)} color={primaryText} height={18} />
               <label value={s.airdropOn ? '仅限联系人' : '已关闭'} font={systemFont(11)} color={subText} height={15} />
-            </custom-view>
+            </LiquidGlass>
           </view>
 
           {/* Interactive Spring Slider Bar */}
@@ -152,10 +144,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               onDrag={app.onSliderDrag}
               onTouchEnd={app.onSliderTouchEnd}
             >
-            <custom-view
-              iosClass="ValdiGlassView"
-              androidClass="ValdiGlassView"
-              macosClass="ValdiGlassView"
+            <OpticalView
               width={sliderFillW}
               height={28}
               borderRadius={14}
@@ -175,13 +164,10 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               <label value="+" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
             </view>
           </view>
-        </custom-view>
+        </LiquidGlass>
 
         {/* 6. Compact Interactive Calculator Card */}
-        <custom-view
-          iosClass="LiquidGlassView"
-          androidClass="LiquidGlassView"
-          macosClass="LiquidGlassView"
+        <LiquidGlass
           width="100%"
           height={194}
           marginBottom={10}
@@ -220,14 +206,11 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               })}
       </view>;
           })}
-        </custom-view>
+        </LiquidGlass>
 
         {/* 7. Apple GlassEffectContainer(spacing: 28) Drag-to-Snap Liquid Bridge + Interactive JFA Star */}
         <view flexDirection="row" alignItems="center" height={86}>
-          <custom-view
-            iosClass="LiquidGlassView"
-            androidClass="LiquidGlassView"
-            macosClass="LiquidGlassView"
+          <LiquidGlass
             width={176}
             height={52}
             borderRadius={26}
@@ -251,11 +234,8 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
             onTap={app.onToggleMerge}
           >
             <label value={mergeLabel} font={systemBoldFont(14)} textAlign="center" color={primaryText} width={160} height={20} />
-          </custom-view>
-          <custom-view
-            iosClass="LiquidGlassView"
-            androidClass="LiquidGlassView"
-            macosClass="LiquidGlassView"
+          </LiquidGlass>
+          <LiquidGlass
             width={52}
             height={52}
             borderRadius={26}
@@ -277,11 +257,8 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
             onTap={app.onToggleMerge}
           >
             <label value={s.merged ? '↔' : '⇄'} font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
-          </custom-view>
-          <custom-view
-            iosClass="JfaGlassView"
-            androidClass="JfaGlassView"
-            macosClass="JfaGlassView"
+          </LiquidGlass>
+          <JfaGlass
             width={starSize}
             height={starSize}
             marginLeft={starPad}

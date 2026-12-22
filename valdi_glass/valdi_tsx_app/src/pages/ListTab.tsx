@@ -1,3 +1,4 @@
+import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   FILTER_CHIPS,
@@ -24,10 +25,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
               alignItems="center"
               marginBottom={10}
             >
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              <LiquidGlass
                 position="absolute"
                 left={s.listBenchMode ? 180 : 3}
                 top={3}
@@ -78,10 +76,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                   alignItems="center"
                   justifyContent="flex-end"
                 >
-                  <custom-view
-                    iosClass="LiquidGlassView"
-                    androidClass="LiquidGlassView"
-                    macosClass="LiquidGlassView"
+                  <LiquidGlass
                     width={56}
                     height={62}
                     marginRight={6}
@@ -95,11 +90,8 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                     onTap={() => app.animateSpring({ swipePinned: !s.swipePinned, swipeOffset: 0 }, 380, 28)}
                   >
                     <label value={s.swipePinned ? '取消' : '置顶'} font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
-                  </custom-view>
-                  <custom-view
-                    iosClass="LiquidGlassView"
-                    androidClass="LiquidGlassView"
-                    macosClass="LiquidGlassView"
+                  </LiquidGlass>
+                  <LiquidGlass
                     width={56}
                     height={62}
                     borderRadius={18}
@@ -112,14 +104,11 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                     onTap={() => app.animateSpring({ swipeOffset: 0, undoToastOpen: true, undoToastMsg: '已归档 1 条消息' }, 380, 26)}
                   >
                     <label value="归档" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
-                  </custom-view>
+                  </LiquidGlass>
                 </view>
               ) : undefined}
               {/* Foreground Swipeable Liquid Glass Row */}
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              <LiquidGlass
                 position="absolute"
                 left={0}
                 top={0}
@@ -172,14 +161,11 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 >
                   <label value={s.swipeOffset < -40 ? '收起' : '← 滑'} font={systemBoldFont(11)} textAlign="center" color={primaryText} width={48} height={16} />
                 </view>
-              </custom-view>
+              </LiquidGlass>
             </view>
 
             {/* L. Apple SwiftUI.DisclosureGroup Accordion Card (L14475) */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={s.disclosureOpen ? 138 : 56}
               marginBottom={8}
@@ -230,13 +216,10 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                   </view>
                 </view>
               ) : undefined}
-            </custom-view>
+            </LiquidGlass>
 
             {/* M. Apple SwiftUI.ColorPicker Liquid Spectrum Swatches (L24758) */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={92}
               marginBottom={8}
@@ -274,13 +257,10 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                   </view>;
                 })}
               </view>
-            </custom-view>
+            </LiquidGlass>
 
             {/* N. Apple SwiftUI.ProgressView Live Tinted Liquid Capsule (L4043) */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={94}
               marginBottom={8}
@@ -326,10 +306,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 </view>
               </view>
               <view width="100%" height={12} borderRadius={6} backgroundColor="rgba(0,0,0,0.22)">
-                <custom-view
-                  iosClass="ValdiGlassView"
-                  androidClass="ValdiGlassView"
-                  macosClass="ValdiGlassView"
+                <OpticalView
                   width={Math.max(14, Math.round(316 * s.progressVal))}
                   height={12}
                   borderRadius={6}
@@ -340,16 +317,13 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                   springBounce={0.22}
                 />
               </view>
-            </custom-view>
+            </LiquidGlass>
 
             {/* O. Apple SwiftUI.ButtonToggleStyle Multi-Select Filter Chips (L1185) */}
             <view flexDirection="row" height={42} marginBottom={10}>
               {FILTER_CHIPS.forEach((chip, ci) => {
                 const active = ((s.chipMask >> ci) & 1) === 1;
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   flexGrow={1}
                   height={42}
                   marginRight={ci < 3 ? 8 : 0}
@@ -365,16 +339,13 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                   onTap={() => app.setState({ chipMask: s.chipMask ^ (1 << ci) })}
                 >
                   <label value={active ? `✓ ${chip}` : chip} font={active ? systemBoldFont(12) : systemFont(12)} textAlign="center" color={active ? '#FFFFFF' : primaryText} width={68} height={18} />
-                </custom-view>;
+                </LiquidGlass>;
               })}
             </view>
 
             {/* P. Triggers for Graphical DatePicker (L20263) & Pull-Down Menu + Badge (L7307 / L21390) */}
             <view flexDirection="row" height={66}>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              <LiquidGlass
                 flexGrow={1}
                 height={66}
                 marginRight={10}
@@ -391,11 +362,8 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
               >
                 <label value="DatePicker · 日历" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={`2026年12月${s.selectedDay}日 ⌄`} font={systemFont(11)} color="#0A84FF" height={15} />
-              </custom-view>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              </LiquidGlass>
+              <LiquidGlass
                 flexGrow={1}
                 height={66}
                 borderRadius={20}
@@ -426,7 +394,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                     <label value={`${s.badgeCount}`} font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={18} height={14} />
                   </view>
                 ) : undefined}
-              </custom-view>
+              </LiquidGlass>
             </view>
             </view>
             )}

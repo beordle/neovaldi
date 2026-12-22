@@ -1,3 +1,4 @@
+import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementRef } from 'valdi_core/src/ElementRef';
 import { setTimeoutUninterruptible } from 'valdi_core/src/SetTimeout';
@@ -601,10 +602,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         {renderBackgroundLayer(s.meshPreset)}
 
         {/* Layer 1 (Content): Cached Main Page Chrome & Active Tab Content */}
-        <custom-view
-          iosClass="ValdiGlassView"
-          androidClass="ValdiGlassView"
-          macosClass="ValdiGlassView"
+        <OpticalView
           compositorLayer="content"
           width="100%"
           flexDirection="column"
@@ -615,7 +613,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
           {s.activeTab === 2 ? renderModalsTab(ctrl, t) : undefined}
           {s.activeTab === 3 ? renderListTab(ctrl, t) : undefined}
           {s.activeTab === 4 ? renderInteractiveTab(ctrl, t) : undefined}
-        </custom-view>
+        </OpticalView>
 
         {/* Layer 2 (Overlay): Isolated Floating Dock, Sheet, Modals, Banners & Toasts */}
         {renderFloatingDock(ctrl, t)}

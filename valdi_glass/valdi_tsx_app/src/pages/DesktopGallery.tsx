@@ -1,3 +1,4 @@
+import { JfaGlass, LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   CALC_ROWS,
@@ -23,10 +24,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
     starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
   } = t;
     <view width="100%" height="100%" flexDirection="row" padding={16}>
-      <custom-view
-        iosClass="ValdiMeshGradientView"
-        androidClass="ValdiMeshGradientView"
-        macosClass="ValdiMeshGradientView"
+      <MeshGradient
         position="absolute"
         left={0}
         top={0}
@@ -35,10 +33,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
         meshPreset={s.meshPreset}
       />
 
-      <custom-view
-        iosClass="ValdiGlassView"
-        androidClass="ValdiGlassView"
-        macosClass="ValdiGlassView"
+      <OpticalView
         position="absolute"
         left={180}
         top={210}
@@ -50,10 +45,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
         gradAngle={0}
       />
 
-      <custom-view
-        iosClass="LiquidGlassView"
-        androidClass="LiquidGlassView"
-        macosClass="LiquidGlassView"
+      <LiquidGlass
         width={232}
         height="100%"
         borderRadius={24}
@@ -90,7 +82,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             />
       </view>;
         })}
-      </custom-view>
+      </LiquidGlass>
 
       <view flexGrow={1} flexDirection="column" padding={8}>
         <label value={title} font={systemBoldFont(26)} color={primaryText} height={34} marginBottom={4} />
@@ -103,10 +95,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
         />
 
         <view flexDirection="row" height={310} marginBottom={22}>
-          <custom-view
-            iosClass="LiquidGlassView"
-            androidClass="LiquidGlassView"
-            macosClass="LiquidGlassView"
+          <LiquidGlass
             flexGrow={1}
             height={300}
             marginRight={18}
@@ -123,10 +112,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             <label value="Control Center" font={systemBoldFont(19)} color={primaryText} height={26} marginBottom={14} />
 
             <view flexDirection="row" height={96} marginBottom={14}>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              <LiquidGlass
                 flexGrow={1}
                 height={96}
                 marginRight={12}
@@ -148,12 +134,9 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                 />
                 <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />
                 <label value={s.wifiOn ? 'Tahoe-5G' : 'Off'} font={systemFont(11)} color={subText} height={15} />
-              </custom-view>
+              </LiquidGlass>
 
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              <LiquidGlass
                 flexGrow={1}
                 height={96}
                 borderRadius={20}
@@ -174,7 +157,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                 />
                 <label value="AirDrop" font={systemBoldFont(14)} color={primaryText} height={18} />
                 <label value={s.airdropOn ? 'Contacts Only' : 'Off'} font={systemFont(11)} color={subText} height={15} />
-              </custom-view>
+              </LiquidGlass>
             </view>
 
             <view
@@ -186,12 +169,9 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             >
               <label value="Real .valdimodule · 120 FPS Metal" font={systemBoldFont(13)} color="#141418" height={18} />
             </view>
-          </custom-view>
+          </LiquidGlass>
 
-          <custom-view
-            iosClass="LiquidGlassView"
-            androidClass="LiquidGlassView"
-            macosClass="LiquidGlassView"
+          <LiquidGlass
             width={280}
             height={300}
             borderRadius={28}
@@ -244,14 +224,11 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                 })}
       </view>;
             })}
-          </custom-view>
+          </LiquidGlass>
         </view>
 
         <view flexDirection="row" alignItems="center" height={96}>
-          <custom-view
-            iosClass="LiquidGlassView"
-            androidClass="LiquidGlassView"
-            macosClass="LiquidGlassView"
+          <LiquidGlass
             width={230}
             height={58}
             borderRadius={29}
@@ -266,12 +243,9 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             onTap={app.onToggleMerge}
           >
             <label value={mergeLabel} font={systemBoldFont(15)} textAlign="center" color={primaryText} width={200} height={22} />
-          </custom-view>
+          </LiquidGlass>
 
-          <custom-view
-            iosClass="LiquidGlassView"
-            androidClass="LiquidGlassView"
-            macosClass="LiquidGlassView"
+          <LiquidGlass
             width={58}
             height={58}
             borderRadius={29}
@@ -287,12 +261,9 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             onTap={app.onToggleMerge}
           >
             <label value="+" font={systemBoldFont(24)} textAlign="center" color={primaryText} width={30} height={28} />
-          </custom-view>
+          </LiquidGlass>
 
-          <custom-view
-            iosClass="JfaGlassView"
-            androidClass="JfaGlassView"
-            macosClass="JfaGlassView"
+          <JfaGlass
             width={84}
             height={84}
             jfaShapeKind={1}

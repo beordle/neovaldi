@@ -1,3 +1,4 @@
+import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   TahoeGlassController,
@@ -105,10 +106,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
       </view>
 
       <view flexDirection="row" alignItems="center" height={28}>
-        <custom-view
-          iosClass="LiquidGlassView"
-          androidClass="LiquidGlassView"
-          macosClass="LiquidGlassView"
+        <LiquidGlass
           width={68}
           height={26}
           marginRight={5}
@@ -123,7 +121,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
           onTap={() => app.scrollBenchBy(1800)}
         >
           <label value="惯性飞滚" font={systemBoldFont(11)} textAlign="center" color={primaryText} width={58} height={15} />
-        </custom-view>
+        </LiquidGlass>
         <view
           width={40}
           height={26}
@@ -160,10 +158,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
           <label value="OutlineGroup" font={systemFont(11)} textAlign="right" color={mutedText} width={100} height={15} />
         </view>
 
-        <custom-view
-          iosClass="LiquidGlassView"
-          androidClass="LiquidGlassView"
-          macosClass="LiquidGlassView"
+        <LiquidGlass
           width="100%"
           borderRadius={18}
           glassBlurRadius={cardBlur}
@@ -222,7 +217,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
               ) : undefined}
             </view>;
           })}
-        </custom-view>
+        </LiquidGlass>
 
         {/* SECTION B: macOS Activity Monitor Sortable Table — Calm Tabular Hierarchy */}
         <view width="100%" flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={4} paddingLeft={10} paddingRight={8}>
@@ -230,10 +225,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
           <label value="点击列头排序" font={systemFont(11)} textAlign="right" color={mutedText} width={110} height={15} />
         </view>
 
-        <custom-view
-          iosClass="LiquidGlassView"
-          androidClass="LiquidGlassView"
-          macosClass="LiquidGlassView"
+        <LiquidGlass
           width="100%"
           borderRadius={18}
           glassBlurRadius={cardBlur}
@@ -311,7 +303,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
               <label value={`${row.memMb.toFixed(1)} MB`} font={systemFont(12)} textAlign="right" color={mutedText} width={58} height={16} />
             </view>;
           })}
-        </custom-view>
+        </LiquidGlass>
 
         {/* SECTION C: 108-Row Apple Settings & System Stream — Sleek Wafer-Thin Glass Cards, Zero Rainbow Clutter */}
         <view width="100%" flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={6} paddingLeft={10} paddingRight={8}>
@@ -330,10 +322,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
           const isPicked = s.tableSelectedId === 100 + rowNum;
 
           if (isGlassCard) {
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={54}
               borderRadius={16}
@@ -359,7 +348,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
               </view>
               <label value={item.meta} font={systemFont(12)} textAlign="right" color={mutedText} width={44} height={16} marginRight={4} />
               <label value="›" font={systemBoldFont(15)} textAlign="right" color={mutedText} width={10} height={18} />
-            </custom-view>;
+            </LiquidGlass>;
           } else {
             <view
               width="100%"

@@ -1,3 +1,4 @@
+import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   CALC_ROWS,
@@ -28,10 +29,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               {/* Left: Brightness & Volume Vertical Liquid Capsules with 0.55 Rubber-Band Overstretch */}
               <view flexDirection="row" width={144} height={178} marginRight={12} alignItems="center" justifyContent="space-between">
                 {/* Brightness Capsule */}
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   width={66 - Math.abs(s.brightOver) * 6}
                   height={166 + Math.abs(s.brightOver) * 10}
                   borderRadius={26}
@@ -65,12 +63,9 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                     width={32}
                     height={24}
                   />
-                </custom-view>
+                </LiquidGlass>
                 {/* Volume Capsule */}
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   width={66 - Math.abs(s.volOver) * 6}
                   height={166 + Math.abs(s.volOver) * 10}
                   borderRadius={26}
@@ -104,7 +99,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                     width={32}
                     height={24}
                   />
-                </custom-view>
+                </LiquidGlass>
               </view>
 
               {/* Right: Apple SwiftUI.View.refreshable Pull-to-Refresh Liquid Droplet Bridge (L9542) */}
@@ -118,10 +113,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                 onTouchEnd={app.onPtrTouchEnd}
               >
                 {/* Top Anchor Bar (mergeGroup=3) */}
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   width="100%"
                   height={34}
                   borderRadius={17}
@@ -135,12 +127,9 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   alignItems="center"
                 >
                   <label value={s.ptrRefreshing ? '⟳ 液态水滴刷新中…' : `refreshable · 已刷新 ${s.ptrCount} 次`} font={systemBoldFont(11)} textAlign="center" color={primaryText} width={170} height={16} />
-                </custom-view>
+                </LiquidGlass>
                 {/* Hanging Liquid Droplet (mergeGroup=3) — pulls apart when ptrPullY > 38 */}
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   position="absolute"
                   top={28}
                   translationY={s.ptrPullY * 0.72}
@@ -156,12 +145,9 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   alignItems="center"
                 >
                   <label value={s.ptrRefreshing ? '✓' : '↓'} font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={20} height={18} />
-                </custom-view>
+                </LiquidGlass>
                 {/* Draggable Content Card below */}
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   position="absolute"
                   top={76}
                   translationY={s.ptrPullY * 0.45}
@@ -184,15 +170,12 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   <view width={86} height={24} borderRadius={12} backgroundColor="rgba(10,132,255,0.28)" justifyContent="center" alignItems="center">
                     <label value={s.ptrRefreshing ? '加载中…' : '↓ 下拉演示'} font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={76} height={15} />
                   </view>
-                </custom-view>
+                </LiquidGlass>
               </view>
             </view>
 
             {/* R. iMessage / Social Emoji Reaction Pill (Glass.interactive() L5792) */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={118}
               marginBottom={14}
@@ -210,10 +193,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                 <label value="Emoji Reaction · 表情回应条" font={systemBoldFont(14)} color={primaryText} width={210} height={18} />
                 <label value={`${REACTION_EMOJIS[s.reactionIdx].icon} ${REACTION_EMOJIS[s.reactionIdx].name}`} font={systemBoldFont(12)} textAlign="right" color={REACTION_EMOJIS[s.reactionIdx].color} width={80} height={18} />
               </view>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              <LiquidGlass
                 width="100%"
                 height={54}
                 borderRadius={27}
@@ -233,10 +213,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               >
                 {REACTION_EMOJIS.forEach((em, ei) => {
                   const sel = s.reactionIdx === ei;
-                  <custom-view
-                    iosClass="LiquidGlassView"
-                    androidClass="LiquidGlassView"
-                    macosClass="LiquidGlassView"
+                  <LiquidGlass
                     width={sel ? 44 : 36}
                     height={sel ? 44 : 36}
                     borderRadius={sel ? 22 : 18}
@@ -251,16 +228,13 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                     onTap={() => app.animateSpring({ reactionIdx: ei }, 440, 24)}
                   >
                     <label value={em.icon} font={systemBoldFont(sel ? 22 : 18)} textAlign="center" color="#FFFFFF" width={34} height={28} />
-                  </custom-view>;
+                  </LiquidGlass>;
                 })}
-              </custom-view>
-            </custom-view>
+              </LiquidGlass>
+            </LiquidGlass>
 
             {/* S. Apple SwiftUI.TabView(.page) Carousel + Liquid PageControl (L10830) */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={154}
               borderRadius={26}
@@ -295,10 +269,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                 </view>
                 <view flexDirection="row" alignItems="center" height={16}>
                   {[0, 1, 2].forEach(pi => {
-                    <custom-view
-                      iosClass="ValdiGlassView"
-                      androidClass="ValdiGlassView"
-                      macosClass="ValdiGlassView"
+                    <OpticalView
                       width={s.carouselPage === pi ? 28 : 8}
                       height={8}
                       borderRadius={4}
@@ -312,13 +283,10 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   <label value="下页 ›" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={48} height={15} />
                 </view>
               </view>
-            </custom-view>
+            </LiquidGlass>
 
             {/* T. Apple SwiftUI.TextField / SecureField Liquid Input Pill (L5395, L17344) */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={50}
               marginTop={10}
@@ -367,13 +335,10 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               >
                 <label value="×" font={systemBoldFont(15)} textAlign="center" color="#FFFFFF" width={20} height={18} />
               </view>
-            </custom-view>
+            </LiquidGlass>
 
             {/* U. Dual-Thumb Range Slider (Price / Trim Interval) */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={82}
               marginTop={10}
@@ -411,10 +376,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                 onTouchEnd={app.onRangeTouchEnd}
               >
                 <view width={296} height={8} borderRadius={4} backgroundColor={isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.22)'} />
-                <custom-view
-                  iosClass="ValdiGlassView"
-                  androidClass="ValdiGlassView"
-                  macosClass="ValdiGlassView"
+                <OpticalView
                   position="absolute"
                   left={296 * s.rangeMin}
                   top={13}
@@ -425,10 +387,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   backgroundColorEnd="#30D158"
                   gradAngle={0}
                 />
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   position="absolute"
                   left={0}
                   top={s.rangeActiveThumb === 1 ? 1 : 3}
@@ -441,10 +400,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   bevelWidth={10}
                   refractStrength={s.rangeActiveThumb === 1 ? 24 : 10}
                 />
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   position="absolute"
                   left={0}
                   top={s.rangeActiveThumb === 2 ? 1 : 3}
@@ -458,7 +414,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   refractStrength={s.rangeActiveThumb === 2 ? 24 : 10}
                 />
               </view>
-            </custom-view>
+            </LiquidGlass>
           </view>
 
 }

@@ -1,3 +1,4 @@
+import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   CALC_ROWS,
@@ -24,10 +25,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
   } = t;
           <view flexDirection="column" width="100%">
             {/* F. Apple SwiftUI.Slider with iOS 26 Magnifying Clear-Glass Loupe Thumb */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={146}
               marginBottom={14}
@@ -64,10 +62,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               >
                 {/* Track + Subpixel Fill */}
                 <view width={296} height={8} borderRadius={4} backgroundColor={isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.22)'}>
-                  <custom-view
-                    iosClass="ValdiGlassView"
-                    androidClass="ValdiGlassView"
-                    macosClass="ValdiGlassView"
+                  <OpticalView
                     width={Math.max(8, 296 * s.loupePos)}
                     height={8}
                     borderRadius={4}
@@ -89,10 +84,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   />;
                 })}
                 {/* iOS 26 Magnifying Liquid Glass Loupe Thumb: translationX for 0ms zero-layout subpixel finger lock, decoupled from droplet inflation! */}
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   position="absolute"
                   left={0}
                   top={s.loupeDragging ? 3 : 8}
@@ -108,13 +100,10 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   edrSpecularGain={s.loupeDragging ? 2.75 : 1.45}
                 />
               </view>
-            </custom-view>
+            </LiquidGlass>
 
             {/* G. Apple SwiftUI.Stepper + SwiftUI.Gauge */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={118}
               marginBottom={12}
@@ -136,10 +125,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   <label value={`玻璃折射等级：${s.stepperVal} / 10`} font={systemFont(11)} color={subText} height={16} />
                 </view>
                 {/* Connected Glass Stepper Pill */}
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   width={108}
                   height={38}
                   borderRadius={19}
@@ -157,14 +143,11 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   <view width={53} height={38} justifyContent="center" alignItems="center" onTap={() => app.animateSpring({ stepperVal: Math.min(10, s.stepperVal + 1) }, 380, 26)}>
                     <label value="+" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
                   </view>
-                </custom-view>
+                </LiquidGlass>
               </view>
               {/* Linear Multi-Stop Gauge */}
               <view width="100%" height={12} borderRadius={6} backgroundColor={isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.16)'}>
-                <custom-view
-                  iosClass="ValdiGlassView"
-                  androidClass="ValdiGlassView"
-                  macosClass="ValdiGlassView"
+                <OpticalView
                   width={Math.max(12, Math.round(316 * (s.stepperVal / 10)))}
                   height={12}
                   borderRadius={6}
@@ -175,13 +158,10 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   springBounce={0.22}
                 />
               </view>
-            </custom-view>
+            </LiquidGlass>
 
             {/* H. Apple SwiftUI.Picker Liquid Glass Wheel Picker (L14540) */}
-            <custom-view
-              iosClass="LiquidGlassView"
-              androidClass="LiquidGlassView"
-              macosClass="LiquidGlassView"
+            <LiquidGlass
               width="100%"
               height={122}
               marginBottom={12}
@@ -212,10 +192,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                 onDrag={app.onPickerDrag}
               >
                 {/* Center Magnifying Glass Selection Band */}
-                <custom-view
-                  iosClass="LiquidGlassView"
-                  androidClass="LiquidGlassView"
-                  macosClass="LiquidGlassView"
+                <LiquidGlass
                   position="absolute"
                   left={0}
                   top={31}
@@ -275,14 +252,11 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                   />
                 </view>
               </view>
-            </custom-view>
+            </LiquidGlass>
 
             {/* I. Triggers for Glass Alert Modal & Top Dynamic Notification Banner */}
             <view flexDirection="row" height={68} marginBottom={10}>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              <LiquidGlass
                 flexGrow={1}
                 height={68}
                 marginRight={10}
@@ -299,11 +273,8 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               >
                 <label value="液态弹窗 Alert" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
                 <label value="SwiftUI .alert 模态" font={systemFont(10)} color="rgba(255,255,255,0.85)" height={14} />
-              </custom-view>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              </LiquidGlass>
+              <LiquidGlass
                 flexGrow={1}
                 height={68}
                 borderRadius={20}
@@ -319,15 +290,12 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               >
                 <label value="顶部灵动横幅" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={s.bannerOpen ? '点击收起通知' : 'Dynamic Banner'} font={systemFont(10)} color={subText} height={14} />
-              </custom-view>
+              </LiquidGlass>
             </view>
 
             {/* J. Triggers for confirmationDialog, contextMenu(preview:), and NavigationStack */}
             <view flexDirection="row" height={68}>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              <LiquidGlass
                 flexGrow={1}
                 height={68}
                 marginRight={8}
@@ -344,11 +312,8 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               >
                 <label value="操作表" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value="ActionSheet" font={systemFont(10)} color={subText} height={14} />
-              </custom-view>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              </LiquidGlass>
+              <LiquidGlass
                 flexGrow={1}
                 height={68}
                 marginRight={8}
@@ -365,11 +330,8 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               >
                 <label value="聚焦菜单" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
                 <label value="ContextMenu" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />
-              </custom-view>
-              <custom-view
-                iosClass="LiquidGlassView"
-                androidClass="LiquidGlassView"
-                macosClass="LiquidGlassView"
+              </LiquidGlass>
+              <LiquidGlass
                 flexGrow={1}
                 height={68}
                 borderRadius={20}
@@ -385,7 +347,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               >
                 <label value="导航推入" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
                 <label value="NavStack ›" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />
-              </custom-view>
+              </LiquidGlass>
             </view>
           </view>
 
