@@ -88,9 +88,13 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(Layer& layer,
     g.bevel_width = opt.bevel_width;
     // Glass has no single alpha: it is made of what it does to the backdrop. Fading it means
     // scaling each of those effects by the layer's effective opacity (its own times its
-    // ancestors'), so a fully transparent glass leaves the backdrop untouched.
+    // ancestors'). Blur and specular gain are left alone: the shader switches into its lens
+    // mode below a blur of 0.45 and into its press bloom above a gain of 1.95, so scaling
+    // either would change the material partway through a fade. A fade that ends at the bare
+    // backdrop needs an opacity field in the instance; until then the tint, bend and edge
+    // lighting fade and the blur holds.
     g.refract_strength = opt.refract_strength * effOpacity;
-    g.blur_lod = opt.blur_lod * effOpacity;
+    g.blur_lod = opt.blur_lod;
     g.tint_r = opt.glass_tint.r;
     g.tint_g = opt.glass_tint.g;
     g.tint_b = opt.glass_tint.b;
@@ -101,7 +105,7 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(Layer& layer,
     g.merge_group = opt.merge_group;
     g.inner_bevel_width = opt.inner_bevel_width;
     g.vibrancy_lift = opt.vibrancy_lift * effOpacity;
-    g.edr_specular_gain = opt.edr_specular_gain * effOpacity;
+    g.edr_specular_gain = opt.edr_specular_gain;
     g.inner_shadow_strength = opt.inner_shadow_strength * effOpacity;
     g.outer_stroke_alpha = opt.outer_stroke_alpha * effOpacity;
     g.vel_x = opt.vel_x;
