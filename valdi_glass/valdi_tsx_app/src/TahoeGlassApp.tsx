@@ -173,6 +173,36 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.setState({ toggleOn: value });
   };
 
+  // --- Overlays (each one animates its own arrival and departure) ---
+  onDismissMenu = (): void => {
+    this.setState({ menuOpen: false });
+  };
+
+  onDismissAlert = (): void => {
+    this.setState({ alertOpen: false });
+  };
+
+  onConfirmAlert = (): void => {
+    this.setState({ alertOpen: false });
+    this.animateSpring({ bannerOpen: true }, 360, 26);
+  };
+
+  onDismissActionSheet = (): void => {
+    this.setState({ actionSheetOpen: false });
+  };
+
+  onDismissPreviewMenu = (): void => {
+    this.setState({ previewMenuOpen: false });
+  };
+
+  onDismissDatePicker = (): void => {
+    this.setState({ datePickerOpen: false });
+  };
+
+  onDismissPullMenu = (): void => {
+    this.setState({ pullMenuOpen: false });
+  };
+
   // --- Floating dock (the controls animate the change themselves) ---
   onSelectTab = (index: number): void => {
     this.setState({ activeTab: index, menuOpen: false });

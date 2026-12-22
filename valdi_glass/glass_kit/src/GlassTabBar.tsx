@@ -1,6 +1,7 @@
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { GlassMotion } from './GlassMotion';
+import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
@@ -139,13 +140,12 @@ interface GlassTabViewModel {
 class GlassTab extends Component<GlassTabViewModel> {
   onRender(): void {
     const { item, selected, theme } = this.viewModel;
-    <view
+    <GlassPressable
       flexGrow={1}
       flexShrink={1}
       flexBasis={0}
       height={LENS_HEIGHT}
       justifyContent="center"
-      accessibilityCategory="button"
       accessibilityLabel={item.label}
       accessibilityStateSelected={selected}
       onTap={this.onTap}
@@ -168,7 +168,7 @@ class GlassTab extends Component<GlassTabViewModel> {
           backgroundColor={BADGE_COLOR}
         />
       ) : undefined}
-    </view>;
+    </GlassPressable>;
   }
 
   private onTap = (): void => {
