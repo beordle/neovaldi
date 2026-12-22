@@ -3,6 +3,7 @@ import { clamp, Track } from './GlassGeometry';
 import { GlassMaterials } from './GlassMaterials';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
+import { GlassThemeSource } from './GlassThemeProvider';
 
 const HEIGHT = 34;
 const TRACK_HEIGHT = 8;
@@ -26,7 +27,8 @@ export interface GlassRangeSliderViewModel {
   onChange: (lower: number, upper: number) => void;
   /** Called once with the final range when the finger lifts. */
   onCommit?: (lower: number, upper: number) => void;
-  theme: GlassTheme;
+  /** Replaces the theme of the surrounding `GlassThemeProvider`. */
+  theme?: GlassTheme;
   /** Smallest allowed distance between the bounds. Defaults to 0.12. */
   minimumSpan?: number;
   accessibilityLabel?: string;
@@ -48,8 +50,11 @@ interface GlassRangeSliderState extends DragState {
 export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewModel, GlassRangeSliderState> {
   state: GlassRangeSliderState = { dragging: false, track: new Track() };
 
+  private readonly themeSource = new GlassThemeSource(this);
+
   onRender(): void {
-    const { theme, accessibilityLabel } = this.viewModel;
+    const { accessibilityLabel } = this.viewModel;
+    const theme = this.themeSource.resolve(this.viewModel.theme);
     const { track } = this.state;
     const { lower, upper } = this.liveRange();
 

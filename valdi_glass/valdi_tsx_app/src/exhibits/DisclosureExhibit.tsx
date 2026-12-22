@@ -21,7 +21,7 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
 
   onRender(): void {
     const open = this.state.disclosureOpen;
-    const { isLight, primaryText, subText, cardTint, liveRefract, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     const rowFill = isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.10)';
     <LiquidGlass
       width="100%"
@@ -33,7 +33,7 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
       bevelWidth={18}
       refractStrength={liveRefract}
       rimIntensity={0.95}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={16}
       clipToBounds={true}

@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
@@ -63,15 +64,13 @@ export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, Ve
     const { t, glyph, fillColor, glyphColorOnFill } = this.viewModel;
     const stretch = Math.abs(over);
     <LiquidGlass
+      {...GlassMaterials.card}
       width={CAPSULE_WIDTH - stretch * STRETCH_NARROWING}
       height={CAPSULE_HEIGHT + stretch * STRETCH_LENGTHENING}
       borderRadius={26}
       glassBlurRadius={t.cardBlur}
       glassTint={t.isLight ? 'rgba(255,255,255,0.44)' : 'rgba(24,28,44,0.46)'}
-      bevelWidth={16}
-      refractStrength={16}
-      rimIntensity={1.1}
-      materialFlags={t.activeMatFlags}
+      glassMaterial={t.activeMaterial}
       clipToBounds={true}
       justifyContent="flex-end"
       alignItems="center"

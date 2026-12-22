@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -13,9 +14,10 @@ export interface ModalTriggersViewModel {
 /** Three cards opening the action sheet, the context menu with preview, and the pushed detail page. */
 export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
   onRender(): void {
-    const { primaryText, subText, cardTint, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { primaryText, subText, cardTint, activeMaterial, cardBlur } = this.viewModel.t;
     <view flexDirection="row" height={68}>
       <LiquidGlass
+        {...GlassMaterials.tile}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
@@ -24,9 +26,7 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         borderRadius={20}
         glassBlurRadius={cardBlur}
         glassTint={cardTint}
-        bevelWidth={14}
-        refractStrength={14}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={10}
@@ -36,6 +36,7 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         <label value="ActionSheet" font={systemFont(10)} color={subText} height={14} />
       </LiquidGlass>
       <LiquidGlass
+        {...GlassMaterials.tile}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
@@ -44,9 +45,8 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         borderRadius={20}
         glassBlurRadius={cardBlur}
         glassTint="rgba(175,82,222,0.42)"
-        bevelWidth={14}
         refractStrength={16}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={10}
@@ -56,6 +56,7 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         <label value="ContextMenu" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />
       </LiquidGlass>
       <LiquidGlass
+        {...GlassMaterials.tile}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
@@ -63,9 +64,8 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         borderRadius={20}
         glassBlurRadius={cardBlur}
         glassTint="rgba(255,149,0,0.42)"
-        bevelWidth={14}
         refractStrength={16}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={10}

@@ -3,6 +3,7 @@ import { clamp, Track } from './GlassGeometry';
 import { GlassMaterials } from './GlassMaterials';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
+import { GlassThemeSource } from './GlassThemeProvider';
 
 const HEIGHT = 44;
 const TRACK_HEIGHT = 8;
@@ -19,7 +20,8 @@ export interface GlassLoupeSliderViewModel {
   onChange: (value: number) => void;
   /** Called once with the final value when the finger lifts. */
   onCommit?: (value: number) => void;
-  theme: GlassTheme;
+  /** Replaces the theme of the surrounding `GlassThemeProvider`. */
+  theme?: GlassTheme;
   /** Number of evenly spaced tick marks, including both ends. Defaults to none. */
   tickCount?: number;
   accessibilityLabel?: string;
@@ -39,8 +41,11 @@ interface GlassLoupeSliderState extends DragState {
 export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewModel, GlassLoupeSliderState> {
   state: GlassLoupeSliderState = { dragging: false, track: new Track() };
 
+  private readonly themeSource = new GlassThemeSource(this);
+
   onRender(): void {
-    const { theme, accessibilityLabel } = this.viewModel;
+    const { accessibilityLabel } = this.viewModel;
+    const theme = this.themeSource.resolve(this.viewModel.theme);
     const { track, dragging } = this.state;
     const value = this.liveValue();
     const thumb = dragging ? THUMB_LIFTED : THUMB_REST;

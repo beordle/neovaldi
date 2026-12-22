@@ -134,6 +134,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
                 Math.max(1, getWidth()), Math.max(1, getHeight()), density
             );
             lastFrameNanos = 0L;
+            reportSafeArea();
             if (nativeHandle != 0L) {
                 Choreographer.getInstance().postFrameCallback(this);
                 sensorManager = (SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE);
@@ -160,7 +161,32 @@ public class ValdiGlassSurfaceView extends SurfaceView
         if (nativeHandle != 0L) {
             nativeResize(nativeHandle, Math.max(1, width), Math.max(1, height),
                          getResources().getDisplayMetrics().density);
+            reportSafeArea();
         }
+    }
+
+    /** Tells the engine which edges of this view the system bars and cutouts cover. */
+    private void reportSafeArea() {
+        android.view.WindowInsets insets = getRootWindowInsets();
+        if (nativeHandle == 0L || insets == null) return;
+        int[] origin = new int[2];
+        getLocationInWindow(origin);
+        android.view.View root = getRootView();
+        int rightGap = root.getWidth() - (origin[0] + getWidth());
+        int bottomGap = root.getHeight() - (origin[1] + getHeight());
+        nativeSetSafeArea(
+            nativeHandle,
+            Math.max(0, insets.getSystemWindowInsetTop() - origin[1]),
+            Math.max(0, insets.getSystemWindowInsetRight() - rightGap),
+            Math.max(0, insets.getSystemWindowInsetBottom() - bottomGap),
+            Math.max(0, insets.getSystemWindowInsetLeft() - origin[0]));
+    }
+
+    @Override
+    public android.view.WindowInsets onApplyWindowInsets(android.view.WindowInsets insets) {
+        android.view.WindowInsets applied = super.onApplyWindowInsets(insets);
+        reportSafeArea();
+        return applied;
     }
 
     @Override
@@ -260,6 +286,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
 
     private native long nativeCreate(Surface surface, String spvDir, String jsBundle, int pxW, int pxH, float density);
     private native void nativeResize(long handle, int pxW, int pxH, float density);
+    private native void nativeSetSafeArea(long handle, int pxTop, int pxRight, int pxBottom, int pxLeft);
     private native void nativeTouch(long handle, int action, float pxX, float pxY, long eventTimeMs);
     private native void nativeImeCommit(long handle, String text);
     private native void nativeImeMarked(long handle, String text);

@@ -22,7 +22,7 @@ export class RangeSliderExhibit extends Exhibit<ExhibitViewModel, RangeSliderSta
 
   onRender(): void {
     const { rangeMin, rangeMax } = this.state;
-    const { theme, primaryText, cardTint, liveRefract, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
       width="100%"
       height={82}
@@ -32,7 +32,7 @@ export class RangeSliderExhibit extends Exhibit<ExhibitViewModel, RangeSliderSta
       glassTint={cardTint}
       bevelWidth={16}
       refractStrength={liveRefract}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}
     >
@@ -51,7 +51,6 @@ export class RangeSliderExhibit extends Exhibit<ExhibitViewModel, RangeSliderSta
         lower={rangeMin}
         upper={rangeMax}
         onChange={this.onRangeChange}
-        theme={theme}
         accessibilityLabel="价格区间"
       />
     </LiquidGlass>;

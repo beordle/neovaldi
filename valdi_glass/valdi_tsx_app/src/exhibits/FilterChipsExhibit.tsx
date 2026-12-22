@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { SWATCH_COLORS } from '../theme/tokens';
@@ -27,24 +28,23 @@ export class FilterChipsExhibit extends Exhibit<FilterChipsViewModel, FilterChip
   }
 
   onRender(): void {
-    const { primaryText, cardTint, activeMatFlags } = this.viewModel.t;
+    const { primaryText, cardTint, activeMaterial } = this.viewModel.t;
     const activeTint = SWATCH_COLORS[this.viewModel.colorIdx].tint;
     <view flexDirection="row" height={42} marginBottom={10}>
       {FILTER_CHIPS.forEach((chip, ci) => {
         const active = ((this.state.chipMask >> ci) & 1) === 1;
         <LiquidGlass
+          {...GlassMaterials.chip}
           flexGrow={1}
           flexShrink={1}
           flexBasis={0}
           height={42}
           marginRight={ci < 3 ? 8 : 0}
           borderRadius={21}
-          glassBlurRadius={1.2}
           glassTint={active ? activeTint : cardTint}
-          bevelWidth={12}
           refractStrength={active ? 16 : 10}
           rimIntensity={active ? 1.25 : 0.85}
-          materialFlags={activeMatFlags}
+          glassMaterial={activeMaterial}
           justifyContent="center"
           alignItems="center"
           onTap={this.chipHandlers[ci]}

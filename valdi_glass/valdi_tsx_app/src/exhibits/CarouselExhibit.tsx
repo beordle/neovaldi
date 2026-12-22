@@ -66,7 +66,7 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
 
   onRender(): void {
     const { carouselPage, carouselDragX } = this.state;
-    const { activeMatFlags, cardBlur } = this.viewModel.t;
+    const { activeMaterial, cardBlur } = this.viewModel.t;
     const slide = CAROUSEL_SLIDES[carouselPage];
     <LiquidGlass
       width="100%"
@@ -77,7 +77,7 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
       bevelWidth={20}
       refractStrength={18}
       rimIntensity={1.15}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       justifyContent="space-between"
       padding={16}

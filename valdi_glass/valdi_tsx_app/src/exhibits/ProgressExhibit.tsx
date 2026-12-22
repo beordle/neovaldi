@@ -31,7 +31,7 @@ export class ProgressExhibit extends Exhibit<ProgressViewModel, ProgressState> {
 
   onRender(): void {
     const { progressVal } = this.state;
-    const { liveRefract, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     const swatch = SWATCH_COLORS[this.viewModel.colorIdx];
     const done = progressVal >= 0.99;
     <LiquidGlass
@@ -44,7 +44,7 @@ export class ProgressExhibit extends Exhibit<ProgressViewModel, ProgressState> {
       bevelWidth={18}
       refractStrength={liveRefract}
       rimIntensity={1.05}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}
     >

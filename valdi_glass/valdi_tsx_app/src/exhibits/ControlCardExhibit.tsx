@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { concentricRadius, GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
@@ -56,7 +57,7 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
     this.setState({ sliderPos: value });
   };
 
-  private onSliderChangeEnd = (value: number): void => {
+  private onSliderCommit = (value: number): void => {
     this.setState({ sliderLevel: Math.round(value * 4) });
     this.viewModel.onRefractionChange(this.state.sliderPos);
   };
@@ -72,24 +73,22 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
 
   onRender(): void {
     const s = this.state;
-    const { theme, isLight, primaryText, subText, cardTint, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { isLight, primaryText, subText, cardTint, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
+      {...GlassMaterials.panel}
       width="100%"
       height={188}
       marginBottom={10}
       borderRadius={CARD_RADIUS}
       glassBlurRadius={cardBlur}
       glassTint={cardTint}
-      bevelWidth={11}
       refractStrength={refractStrengthFor(s.sliderPos)}
-      rimIntensity={0.82}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={CARD_PADDING}
     >
       <view flexDirection="row" height={78} marginBottom={8}>
         <GlassPlatter
-          light={isLight}
           flexGrow={1}
           flexShrink={1}
           flexBasis={0}
@@ -115,7 +114,6 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
           <label value={s.wifiOn ? 'Tahoe-5G' : '已关闭'} font={systemFont(11)} color={subText} height={15} />
         </GlassPlatter>
         <GlassPlatter
-          light={isLight}
           flexGrow={1}
           flexShrink={1}
           flexBasis={0}
@@ -166,8 +164,7 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
           <GlassSlider
             value={s.sliderPos}
             onChange={this.onSliderChange}
-            onChangeEnd={this.onSliderChangeEnd}
-            theme={theme}
+            onCommit={this.onSliderCommit}
             accessibilityLabel="液态折射强度"
           />
         </layout>

@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
@@ -50,19 +51,18 @@ export class WheelPickerExhibit extends Component<WheelPickerViewModel> {
 
   onRender(): void {
     const { t, index } = this.viewModel;
-    const { isLight, primaryText, subText, cardTint, liveRefract, activeMatFlags, cardBlur } = t;
+    const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = t;
     const neighbourColor = isLight ? 'rgba(0,0,0,0.34)' : 'rgba(255,255,255,0.42)';
     <LiquidGlass
+      {...GlassMaterials.stage}
       width="100%"
       height={122}
       marginBottom={12}
       borderRadius={24}
       glassBlurRadius={cardBlur}
       glassTint={cardTint}
-      bevelWidth={20}
       refractStrength={liveRefract}
-      rimIntensity={0.95}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="row"
       alignItems="center"
       padding={14}
@@ -84,7 +84,6 @@ export class WheelPickerExhibit extends Component<WheelPickerViewModel> {
       >
         {/* Selection band behind the centre row */}
         <GlassPlatter
-          light={isLight}
           position="absolute"
           left={0}
           top={31}

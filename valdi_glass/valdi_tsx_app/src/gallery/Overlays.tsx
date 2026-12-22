@@ -1,4 +1,5 @@
 import { GlassButton } from 'glass_kit/src/GlassButton';
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
@@ -57,9 +58,10 @@ class PopoverMenuOverlay extends Component<OverlayViewModel> {
 
   onRender(): void {
     const { app, t, open } = this.viewModel;
-    const { isLight, primaryText, activeMatFlags } = t;
+    const { isLight, primaryText, activeMaterial } = t;
     <GlassOverlay open={open} onDismiss={app.onDismissMenu} placement="free">
       <LiquidGlass
+        {...GlassMaterials.sheet}
         position="absolute"
         right={20}
         top={358}
@@ -68,11 +70,8 @@ class PopoverMenuOverlay extends Component<OverlayViewModel> {
         borderRadius={24}
         glassBlurRadius={1.85}
         glassTint={isLight ? 'rgba(255,255,255,0.72)' : 'rgba(24,28,44,0.62)'}
-        bevelWidth={20}
         refractStrength={20}
-        rimIntensity={1.2}
-        edrSpecularGain={1.7}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         padding={10}
       >
@@ -155,7 +154,7 @@ class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, MaterialSh
 
   onRender(): void {
     const { app, t, open, glassMaterial, bottomInset } = this.viewModel;
-    const { isLight, primaryText, subText, activeMatFlags } = t;
+    const { isLight, primaryText, subText, activeMaterial } = t;
     const { dragY } = this.state;
     const progress = open ? Math.max(0, Math.min(1, 1 - dragY / SHEET_HEIGHT)) : 0;
     <LiquidGlass
@@ -171,7 +170,7 @@ class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, MaterialSh
       refractStrength={20 * progress}
       rimIntensity={1.15}
       edrSpecularGain={1.55}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={18}
       onTouchStart={this.onTouchStart}
@@ -261,7 +260,7 @@ class NotificationBanner extends Component<NotificationBannerViewModel> {
 
   onRender(): void {
     const { t, open, top } = this.viewModel;
-    const { isLight, primaryText, subText, activeMatFlags } = t;
+    const { isLight, primaryText, subText, activeMaterial } = t;
     <LiquidGlass
       position="absolute"
       left="4%"
@@ -275,7 +274,7 @@ class NotificationBanner extends Component<NotificationBannerViewModel> {
       refractStrength={18}
       rimIntensity={1.25}
       edrSpecularGain={1.75}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="row"
       alignItems="center"
       paddingLeft={14}
@@ -297,20 +296,17 @@ class NotificationBanner extends Component<NotificationBannerViewModel> {
 class AlertOverlay extends Component<OverlayViewModel> {
   onRender(): void {
     const { app, t, open } = this.viewModel;
-    const { theme, isLight, primaryText, subText, activeMatFlags } = t;
+    const { isLight, primaryText, subText, activeMaterial } = t;
     <GlassOverlay open={open} onDismiss={app.onDismissAlert} placement="center" scrimColor="rgba(0,0,0,0.32)">
       <LiquidGlass
+        {...GlassMaterials.modal}
         width={300}
         maxWidth="100%"
         height={196}
         borderRadius={30}
         glassBlurRadius={1.9}
         glassTint={isLight ? 'rgba(255,255,255,0.76)' : 'rgba(26,30,48,0.66)'}
-        bevelWidth={22}
-        refractStrength={20}
-        rimIntensity={1.2}
-        edrSpecularGain={1.7}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         padding={20}
       >
@@ -334,10 +330,10 @@ class AlertOverlay extends Component<OverlayViewModel> {
         />
         <layout flexDirection="row">
           <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}>
-            <GlassButton label="取消" onTap={app.onDismissAlert} theme={theme} />
+            <GlassButton label="取消" onTap={app.onDismissAlert} />
           </layout>
           <layout flexGrow={1} flexShrink={1} flexBasis={0}>
-            <GlassButton label="确认启用" role="prominent" onTap={app.onConfirmAlert} theme={theme} />
+            <GlassButton label="确认启用" role="prominent" onTap={app.onConfirmAlert} />
           </layout>
         </layout>
       </LiquidGlass>
@@ -374,20 +370,17 @@ class ActionSheetOverlay extends Component<ActionSheetViewModel> {
 
   onRender(): void {
     const { app, t, open, bottomInset } = this.viewModel;
-    const { isLight, primaryText, subText, activeMatFlags } = t;
+    const { isLight, primaryText, subText, activeMaterial } = t;
     <GlassOverlay open={open} onDismiss={app.onDismissActionSheet} placement="bottom" scrimColor="rgba(0,0,0,0.34)" edgeInset={24 + bottomInset}>
       <LiquidGlass
+        {...GlassMaterials.sheet}
         width="92%"
         height={208}
         marginBottom={10}
         borderRadius={28}
         glassBlurRadius={2.1}
         glassTint={isLight ? 'rgba(255,255,255,0.82)' : 'rgba(24,28,46,0.78)'}
-        bevelWidth={20}
-        refractStrength={18}
-        rimIntensity={1.2}
-        edrSpecularGain={1.7}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         padding={12}
       >
@@ -408,15 +401,13 @@ class ActionSheetOverlay extends Component<ActionSheetViewModel> {
         })}
       </LiquidGlass>
       <LiquidGlass
+        {...GlassMaterials.menu}
         width="92%"
         height={54}
         borderRadius={27}
-        glassBlurRadius={2.0}
         glassTint={isLight ? 'rgba(255,255,255,0.86)' : 'rgba(32,36,56,0.82)'}
-        bevelWidth={18}
         refractStrength={16}
-        rimIntensity={1.2}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         justifyContent="center"
         alignItems="center"
         onTap={this.onCancel}
@@ -448,7 +439,7 @@ class PreviewMenuOverlay extends Component<PreviewMenuViewModel> {
 
   onRender(): void {
     const { app, t, open, pickerIdx } = this.viewModel;
-    const { isLight, primaryText, activeMatFlags } = t;
+    const { isLight, primaryText, activeMaterial } = t;
     <GlassOverlay open={open} onDismiss={app.onDismissPreviewMenu} placement="center" scrimColor="rgba(0,0,0,0.42)">
       {/* Preview card */}
       <LiquidGlass
@@ -463,7 +454,7 @@ class PreviewMenuOverlay extends Component<PreviewMenuViewModel> {
         refractStrength={24}
         rimIntensity={1.35}
         edrSpecularGain={2.0}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={20}
@@ -474,15 +465,12 @@ class PreviewMenuOverlay extends Component<PreviewMenuViewModel> {
       </LiquidGlass>
       {/* Menu attached below it */}
       <LiquidGlass
+        {...GlassMaterials.menu}
         width={240}
         height={146}
         borderRadius={24}
-        glassBlurRadius={2.0}
         glassTint={isLight ? 'rgba(255,255,255,0.82)' : 'rgba(24,28,46,0.78)'}
-        bevelWidth={18}
-        refractStrength={18}
-        rimIntensity={1.2}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         padding={10}
       >
@@ -518,8 +506,9 @@ class NavDetailOverlay extends Component<NavDetailViewModel> {
 
   onRender(): void {
     const { t, open, pickerIdx, stepperVal } = this.viewModel;
-    const { isLight, primaryText, subText, activeMatFlags } = t;
+    const { isLight, primaryText, subText, activeMaterial } = t;
     <LiquidGlass
+      {...GlassMaterials.modal}
       position="absolute"
       left={open ? 12 : 440}
       opacity={open ? 1 : 0}
@@ -530,17 +519,12 @@ class NavDetailOverlay extends Component<NavDetailViewModel> {
       borderRadius={32}
       glassBlurRadius={2.2}
       glassTint={isLight ? 'rgba(255,255,255,0.84)' : 'rgba(18,22,40,0.82)'}
-      bevelWidth={22}
-      refractStrength={20}
-      rimIntensity={1.2}
-      edrSpecularGain={1.7}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={18}
     >
       <view flexDirection="row" alignItems="center" height={44} marginBottom={18}>
         <GlassPlatter
-          light={isLight}
           width={86}
           height={40}
           borderRadius={20}
@@ -606,20 +590,16 @@ class DatePickerOverlay extends Component<DatePickerViewModel> {
 
   onRender(): void {
     const { app, t, open, selectedDay, colorIdx } = this.viewModel;
-    const { isLight, primaryText, subText, activeMatFlags } = t;
+    const { isLight, primaryText, subText, activeMaterial } = t;
     <GlassOverlay open={open} onDismiss={app.onDismissDatePicker} placement="center" scrimColor="rgba(0,0,0,0.36)">
       <LiquidGlass
+        {...GlassMaterials.modal}
         width={316}
         maxWidth="100%"
         height={324}
         borderRadius={30}
-        glassBlurRadius={2.1}
         glassTint={isLight ? 'rgba(255,255,255,0.86)' : 'rgba(22,26,44,0.82)'}
-        bevelWidth={22}
-        refractStrength={20}
-        rimIntensity={1.2}
-        edrSpecularGain={1.7}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         padding={18}
       >
@@ -693,17 +673,15 @@ class PullMenuOverlay extends Component<PullMenuViewModel> {
 
   onRender(): void {
     const { app, t, open, menuChoice, badgeCount } = this.viewModel;
-    const { isLight, primaryText, subText, activeMatFlags } = t;
+    const { isLight, primaryText, subText, activeMaterial } = t;
     <GlassOverlay open={open} onDismiss={app.onDismissPullMenu} placement="center" scrimColor="rgba(0,0,0,0.28)">
       <LiquidGlass
+        {...GlassMaterials.menu}
         width={264}
         borderRadius={26}
-        glassBlurRadius={2.0}
         glassTint={isLight ? 'rgba(255,255,255,0.86)' : 'rgba(22,26,44,0.82)'}
         bevelWidth={20}
-        refractStrength={18}
-        rimIntensity={1.2}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         padding={14}
       >
@@ -774,7 +752,7 @@ interface UndoToastViewModel extends OverlayViewModel {
 class UndoToast extends Component<UndoToastViewModel> {
   onRender(): void {
     const { app, t, open, message, dockBottom } = this.viewModel;
-    const { isLight, primaryText, activeMatFlags } = t;
+    const { isLight, primaryText, activeMaterial } = t;
     <LiquidGlass
       position="absolute"
       left="8%"
@@ -787,7 +765,7 @@ class UndoToast extends Component<UndoToastViewModel> {
       bevelWidth={16}
       refractStrength={16}
       rimIntensity={1.2}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="row"
       alignItems="center"
       justifyContent="space-between"

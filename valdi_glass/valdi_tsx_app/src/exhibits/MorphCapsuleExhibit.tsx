@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -31,18 +32,17 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, cardTint, liveRefract, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
+      {...GlassMaterials.panel}
       width="100%"
       height={146}
       marginBottom={14}
       borderRadius={26}
       glassBlurRadius={cardBlur}
       glassTint={cardTint}
-      bevelWidth={11}
       refractStrength={liveRefract}
-      rimIntensity={0.82}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={16}
     >
@@ -59,7 +59,7 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
           bevelWidth={16}
           refractStrength={16}
           edrSpecularGain={s.toolbarExpanded ? 1.85 : 1.5}
-          materialFlags={activeMatFlags}
+          glassMaterial={activeMaterial}
           flexDirection="row"
           alignItems="center"
           paddingLeft={14}

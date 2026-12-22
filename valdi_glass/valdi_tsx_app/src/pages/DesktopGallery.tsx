@@ -7,7 +7,7 @@ import { StatefulComponent } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { CALC_INITIAL_DISPLAY, CALC_ROWS, nextCalcDisplay } from '../exhibits/CalculatorExhibit';
 import { MERGED_GAP, mergeLabelFor, SPLIT_GAP } from '../exhibits/MergePillsExhibit';
-import { NAV_ITEMS, TahoeGlassState, ThemeTokens } from '../theme/tokens';
+import { FAINT_GRAIN_MATERIAL_FLAGS, NAV_ITEMS, TahoeGlassState, ThemeTokens } from '../theme/tokens';
 
 export interface DesktopGalleryViewModel {
   t: ThemeTokens;
@@ -67,7 +67,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
   onRender(): void {
     const s = this.state;
     const { t, title, meshPreset, activeNav } = this.viewModel;
-    const { isLight, primaryText, subText, cardTint } = t;
+    const { primaryText, subText, cardTint } = t;
     const mergeLabel = mergeLabelFor(s.merged, s.mergeClicks);
     <view width="100%" height="100%" flexDirection="row" padding={16}>
       <MeshGradient
@@ -100,7 +100,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
         bevelWidth={20}
         refractStrength={16}
         rimIntensity={0.92}
-        materialFlags={16}
+        materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
         flexDirection="column"
         padding={18}
         marginRight={18}
@@ -153,7 +153,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
             bevelWidth={22}
             refractStrength={18}
             rimIntensity={0.95}
-            materialFlags={16}
+            materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
             flexDirection="column"
             padding={20}
           >
@@ -161,7 +161,6 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
 
             <view flexDirection="row" height={96} marginBottom={14}>
               <GlassPlatter
-                light={isLight}
                 flexGrow={1}
                 flexShrink={1}
                 flexBasis={0}
@@ -184,7 +183,6 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
               </GlassPlatter>
 
               <GlassPlatter
-                light={isLight}
                 flexGrow={1}
                 flexShrink={1}
                 flexBasis={0}
@@ -226,7 +224,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
             bevelWidth={22}
             refractStrength={18}
             rimIntensity={0.95}
-            materialFlags={16}
+            materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
             flexDirection="column"
             padding={18}
           >

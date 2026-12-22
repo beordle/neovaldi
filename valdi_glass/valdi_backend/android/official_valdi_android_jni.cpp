@@ -36,6 +36,7 @@
 #include "valdi/snap_drawing/SnapDrawingViewManager.hpp"
 #include "valdi/snap_drawing/Utils/ValdiUtils.hpp"
 
+#include "valdi_glass_host/GalleryRoot.hpp"
 #include "valdi_glass/renderer.hpp"
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass/text_atlas.hpp"
@@ -300,6 +301,16 @@ struct OfficialAndroidValdiSession final : public snap::drawing::LayerRootListen
     float width_pts = 392.0f;
     float height_pts = 800.0f;
     float density = 2.75f;
+    bool is_compact = true;
+    valdi_glass::host::SafeArea safe_area;
+
+    Valdi::Shared<Valdi::ValueConvertible> makeRootViewModel() const {
+        return valdi_glass::host::makeGalleryRootViewModel({
+            .title = "skip_drawing · Zero-Skia Vulkan 1.1",
+            .compact = is_compact,
+            .safeArea = safe_area,
+        });
+    }
     std::atomic<float> pointer_x{0.28f};
     std::atomic<float> pointer_y{0.22f};
     float gyro_x = 0.28f;
@@ -476,22 +487,14 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeCreate(
 
     float init_w = s->width_pts;
     float init_h = s->height_pts;
-    bool is_compact = (init_w < 600.0f);
+    s->is_compact = valdi_glass::host::isCompactWidth(init_w);
+    bool is_compact = s->is_compact;
     {
         std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
-        struct SimpleValueConvertible : public Valdi::ValueConvertible {
-            Valdi::Value val;
-            explicit SimpleValueConvertible(Valdi::Value v) : val(std::move(v)) {}
-            Valdi::Value toValue() override { return val; }
-        };
-        auto vm = Valdi::makeShared<Valdi::ValueMap>();
-        (*vm)[STRING_LITERAL("title")] = Valdi::Value(STRING_LITERAL("skip_drawing · Zero-Skia Vulkan 1.1"));
-        (*vm)[STRING_LITERAL("compact")] = Valdi::Value(is_compact);
-
         s->view_node_tree = s->runtime->createViewNodeTreeAndContext(
             s->view_manager_context,
-            Valdi::StringCache::getGlobal().makeString(std::string_view("TahoeGlassApp@valdi_tsx_app/src/TahoeGlassApp")),
-            Valdi::makeShared<SimpleValueConvertible>(Valdi::Value(vm)));
+            valdi_glass::host::galleryRootComponentPath(),
+            s->makeRootViewModel());
         s->view_node_tree->setRootViewWithDefaultViewClass();
         s->view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, init_w, init_h));
         s->view_node_tree->setLayoutSpecs(Valdi::Size(init_w, init_h), Valdi::LayoutDirectionLTR);
@@ -531,6 +534,31 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeResize(
         s->tree_dirty.store(true, std::memory_order_release);
         s->frame_dirty.store(true, std::memory_order_release);
     }
+}
+
+// The edges of the surface that system bars and cutouts cover, in pixels.
+JNIEXPORT void JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetSafeArea(
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint px_top, jint px_right, jint px_bottom, jint px_left) {
+    auto* s = reinterpret_cast<OfficialAndroidValdiSession*>(handle);
+    if (!s) return;
+    std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
+    const float d = std::max(1.0f, s->density);
+    const valdi_glass::host::SafeArea area{
+        std::max(0.0f, static_cast<float>(px_top) / d),
+        std::max(0.0f, static_cast<float>(px_right) / d),
+        std::max(0.0f, static_cast<float>(px_bottom) / d),
+        std::max(0.0f, static_cast<float>(px_left) / d),
+    };
+    if (area == s->safe_area) return;
+    s->safe_area = area;
+    if (s->view_node_tree == nullptr || s->view_node_tree->getContext() == nullptr) return;
+    s->view_node_tree->getContext()->setViewModel(s->makeRootViewModel());
+    if (s->main_queue != nullptr) {
+        s->main_queue->drainOnUiThreadLocked();
+    }
+    s->tree_dirty.store(true, std::memory_order_release);
+    s->frame_dirty.store(true, std::memory_order_release);
 }
 
 JNIEXPORT void JNICALL

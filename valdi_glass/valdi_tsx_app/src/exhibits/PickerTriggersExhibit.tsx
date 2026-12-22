@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -16,9 +17,10 @@ export interface PickerTriggersViewModel {
 export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
   onRender(): void {
     const { t, selectedDay, menuChoice, badgeCount } = this.viewModel;
-    const { primaryText, subText, cardTint, activeMatFlags, cardBlur } = t;
+    const { primaryText, subText, cardTint, activeMaterial, cardBlur } = t;
     <view flexDirection="row" height={66}>
       <LiquidGlass
+        {...GlassMaterials.tile}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
@@ -27,9 +29,7 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
         borderRadius={20}
         glassBlurRadius={cardBlur}
         glassTint={cardTint}
-        bevelWidth={14}
-        refractStrength={14}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={12}
@@ -39,6 +39,7 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
         <label value={`2026年12月${selectedDay}日 ⌄`} font={systemFont(11)} color="#0A84FF" height={15} />
       </LiquidGlass>
       <LiquidGlass
+        {...GlassMaterials.tile}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
@@ -46,9 +47,7 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
         borderRadius={20}
         glassBlurRadius={cardBlur}
         glassTint={cardTint}
-        bevelWidth={14}
-        refractStrength={14}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={12}

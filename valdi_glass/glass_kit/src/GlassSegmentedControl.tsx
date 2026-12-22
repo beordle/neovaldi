@@ -6,6 +6,7 @@ import { GlassMaterials } from './GlassMaterials';
 import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
+import { GlassThemeSource } from './GlassThemeProvider';
 
 const DEFAULT_HEIGHT = 40;
 /** Gap between the track edge and the selection pill. */
@@ -21,7 +22,8 @@ export interface GlassSegmentedControlViewModel {
   labels: string[];
   selectedIndex: number;
   onChange: (index: number) => void;
-  theme: GlassTheme;
+  /** Replaces the theme of the surrounding `GlassThemeProvider`. */
+  theme?: GlassTheme;
   /** Track height in points. Defaults to 40. */
   height?: number;
 }
@@ -47,8 +49,11 @@ export class GlassSegmentedControl extends DraggableComponent<
   /** Distance from the finger to the pill's center when the finger landed, in segments. */
   private grabOffset = 0;
 
+  private readonly themeSource = new GlassThemeSource(this);
+
   onRender(): void {
-    const { labels, selectedIndex, theme } = this.viewModel;
+    const { labels, selectedIndex } = this.viewModel;
+    const theme = this.themeSource.resolve(this.viewModel.theme);
     const { dragPosition } = this.state;
     const height = this.viewModel.height ?? DEFAULT_HEIGHT;
     const lifted = dragPosition !== undefined;

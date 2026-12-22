@@ -31,6 +31,7 @@
 #include "valdi/snap_drawing/Utils/ValdiUtils.hpp"
 
 #include "valdi_glass/scene.hpp"
+#include "valdi_glass_host/GalleryRoot.hpp"
 #include "valdi_glass/text_atlas.hpp"
 
 #ifdef __EMSCRIPTEN__
@@ -271,21 +272,12 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
         }
     }
 
-    // The root component's view model: everything the host knows that the layout depends on.
     Valdi::Shared<Valdi::ValueConvertible> makeRootViewModel() const {
-        struct SimpleValueConvertible : public Valdi::ValueConvertible {
-            Valdi::Value val;
-            explicit SimpleValueConvertible(Valdi::Value v) : val(std::move(v)) {}
-            Valdi::Value toValue() override { return val; }
-        };
-        auto vm = Valdi::makeShared<Valdi::ValueMap>();
-        (*vm)[STRING_LITERAL("title")] = Valdi::Value(STRING_LITERAL("NeoValdi · Zero-Skia Wasm + WebGPU"));
-        (*vm)[STRING_LITERAL("compact")] = Valdi::Value(is_compact);
-        (*vm)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(safe_top));
-        (*vm)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(safe_right));
-        (*vm)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(safe_bottom));
-        (*vm)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(safe_left));
-        return Valdi::makeShared<SimpleValueConvertible>(Valdi::Value(vm));
+        return valdi_glass::host::makeGalleryRootViewModel({
+            .title = "NeoValdi · Zero-Skia Wasm + WebGPU",
+            .compact = is_compact,
+            .safeArea = {safe_top, safe_right, safe_bottom, safe_left},
+        });
     }
 
     // Returns false when no root component is mounted yet.
@@ -308,7 +300,7 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
         }
         view_node_tree = runtime->createViewNodeTreeAndContext(
             view_manager_context,
-            Valdi::StringCache::getGlobal().makeString(std::string_view("TahoeGlassApp@valdi_tsx_app/src/TahoeGlassApp")),
+            valdi_glass::host::galleryRootComponentPath(),
             makeRootViewModel());
         view_node_tree->setRootViewWithDefaultViewClass();
         view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, width_pts, height_pts));
@@ -400,7 +392,7 @@ int neovaldi_init(float width_pts, float height_pts, float scale_factor, int com
     s->width_pts = std::max(1.0f, width_pts);
     s->height_pts = std::max(1.0f, height_pts);
     s->density = std::max(1.0f, scale_factor);
-    bool compact = (compact_mode >= 0) ? (compact_mode != 0) : (s->width_pts < 600.0f);
+    bool compact = (compact_mode >= 0) ? (compact_mode != 0) : valdi_glass::host::isCompactWidth(s->width_pts);
 
     s->main_queue = Valdi::makeShared<WasmMainQueue>();
     s->resource_loader = Valdi::makeShared<StaticModuleResourceLoader>();
@@ -474,7 +466,7 @@ void neovaldi_set_viewport(float width_pts, float height_pts, float scale_factor
     s->width_pts = std::max(1.0f, width_pts);
     s->height_pts = std::max(1.0f, height_pts);
     s->density = std::max(1.0f, scale_factor);
-    bool want_compact = (compact_mode >= 0) ? (compact_mode != 0) : (s->width_pts < 600.0f);
+    bool want_compact = (compact_mode >= 0) ? (compact_mode != 0) : valdi_glass::host::isCompactWidth(s->width_pts);
 
     if (s->skip_resources != nullptr) {
         s->skip_resources->setDisplayScale(s->density);

@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -79,7 +80,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, cardTint, liveRefract, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <view width="100%" height={72} marginBottom={8}>
       {/* Trailing action pills under the row. They stay mounted so they fade as the row closes. */}
       <view
@@ -95,14 +96,12 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
         justifyContent="flex-end"
       >
         <LiquidGlass
+          {...GlassMaterials.chip}
           width={56}
           height={62}
           marginRight={6}
           borderRadius={18}
-          glassBlurRadius={1.2}
           glassTint="rgba(255,149,0,0.68)"
-          bevelWidth={12}
-          refractStrength={14}
           justifyContent="center"
           alignItems="center"
           onTap={this.onTogglePinned}
@@ -110,13 +109,11 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           <label value={s.swipePinned ? '取消' : '置顶'} font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
         </LiquidGlass>
         <LiquidGlass
+          {...GlassMaterials.chip}
           width={56}
           height={62}
           borderRadius={18}
-          glassBlurRadius={1.2}
           glassTint="rgba(255,69,58,0.68)"
-          bevelWidth={12}
-          refractStrength={14}
           justifyContent="center"
           alignItems="center"
           onTap={this.onArchive}
@@ -138,7 +135,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
         bevelWidth={18}
         refractStrength={liveRefract}
         rimIntensity={1.0}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="row"
         alignItems="center"
         paddingLeft={16}

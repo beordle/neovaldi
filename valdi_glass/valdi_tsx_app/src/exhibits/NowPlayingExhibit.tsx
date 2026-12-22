@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -27,17 +28,15 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, activeMatFlags } = this.viewModel.t;
+    const { isLight, primaryText, subText, activeMaterial } = this.viewModel.t;
     <LiquidGlass
+      {...GlassMaterials.card}
       width="100%"
       height={62}
       borderRadius={31}
       glassBlurRadius={1.35}
       glassTint={isLight ? 'rgba(255,255,255,0.58)' : 'rgba(28,32,48,0.46)'}
-      bevelWidth={16}
-      refractStrength={16}
-      rimIntensity={1.1}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="row"
       alignItems="center"
       paddingLeft={10}

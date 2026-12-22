@@ -1,6 +1,8 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
+import { FAINT_GRAIN_MATERIAL_FLAGS } from '../theme/tokens';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 
 export const CALC_ROWS: string[][] = [
@@ -70,16 +72,15 @@ export class CalculatorExhibit extends Exhibit<ExhibitViewModel, CalculatorState
     const s = this.state;
     const { primaryText, cardTint, blurOn } = this.viewModel.t;
     <LiquidGlass
+      {...GlassMaterials.stage}
       width="100%"
       height={194}
       marginBottom={10}
       borderRadius={24}
       glassBlurRadius={blurOn ? 1.55 : 0.75}
       glassTint={cardTint}
-      bevelWidth={20}
       refractStrength={16}
-      rimIntensity={0.95}
-      materialFlags={16}
+      materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
       flexDirection="column"
       padding={12}
     >

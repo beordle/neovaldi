@@ -2,6 +2,15 @@
 load("@emsdk//emscripten_toolchain:wasm_rules.bzl", "wasm_cc_binary")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "objc_library")
 
+# The contract between a host and the gallery's root component.
+cc_library(
+    name = "gallery_root",
+    hdrs = ["include/valdi_glass_host/GalleryRoot.hpp"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+    deps = ["//valdi_core:valdi_core_cc"],
+)
+
 cc_library(
     name = "valdi_glass_backend",
     srcs = [
@@ -65,6 +74,7 @@ cc_binary(
     linkshared = True,
     visibility = ["//visibility:public"],
     deps = [
+        ":gallery_root",
         "//valdi:valdi_runtime_with_vm",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_android_vulkan",
@@ -95,6 +105,7 @@ cc_binary(
     ],
     tags = ["manual"],
     deps = [
+        ":gallery_root",
         "//valdi:valdi_runtime_with_vm",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_scene",

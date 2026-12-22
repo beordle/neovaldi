@@ -26,3 +26,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run scene tests
         run: bazelisk test --test_output=errors //valdi_glass:scene_test
+
+  contract:
+    name: Attribute contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check TS attributes against the C++ binder
+        run: node valdi_glass/tools/check_glass_attributes.mjs

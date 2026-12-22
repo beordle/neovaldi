@@ -147,7 +147,7 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, cardTint, activeMatFlags, cardBlur, liveRefract } = this.viewModel.t;
+    const { isLight, primaryText, subText, cardTint, activeMaterial, cardBlur, liveRefract } = this.viewModel.t;
 
     const quietPillBg = isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.09)';
     const activePillBg = isLight ? 'rgba(255,255,255,0.86)' : 'rgba(255,255,255,0.22)';
@@ -247,7 +247,7 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
             bevelWidth={9}
             refractStrength={liveRefract * 0.75}
             rimIntensity={0.78}
-            materialFlags={activeMatFlags}
+            glassMaterial={activeMaterial}
             flexDirection="column"
             paddingTop={4}
             paddingBottom={4}
@@ -314,7 +314,7 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
             bevelWidth={9}
             refractStrength={liveRefract * 0.75}
             rimIntensity={0.78}
-            materialFlags={activeMatFlags}
+            glassMaterial={activeMaterial}
             flexDirection="column"
             padding={6}
             marginBottom={14}
@@ -413,7 +413,7 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
                 bevelWidth={7}
                 refractStrength={7}
                 rimIntensity={0.74}
-                materialFlags={activeMatFlags}
+                glassMaterial={activeMaterial}
                 flexDirection="row"
                 alignItems="center"
                 paddingLeft={12}

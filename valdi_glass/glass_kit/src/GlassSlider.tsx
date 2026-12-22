@@ -2,6 +2,7 @@ import { DraggableComponent, DragSample, DragState } from './GlassDrag';
 import { clamp, rubberBand, Track } from './GlassGeometry';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
+import { GlassThemeSource } from './GlassThemeProvider';
 
 const TRACK_HEIGHT = 28;
 /** The fill never gets narrower than a circle-ish cap, so it stays visible at 0. */
@@ -18,9 +19,8 @@ export interface GlassSliderViewModel {
   onChange: (value: number) => void;
   /** Called once with the final value when the finger lifts. */
   onCommit?: (value: number) => void;
-  /** @deprecated Use `onCommit`, which is called at the same moment. */
-  onChangeEnd?: (value: number) => void;
-  theme: GlassTheme;
+  /** Replaces the theme of the surrounding `GlassThemeProvider`. */
+  theme?: GlassTheme;
   /** Restricts the value to multiples of this fraction of the track. Defaults to continuous. */
   step?: number;
   accessibilityLabel?: string;
@@ -42,8 +42,11 @@ interface GlassSliderState extends DragState {
 export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassSliderState> {
   state: GlassSliderState = { dragging: false, track: new Track(), overshoot: 0 };
 
+  private readonly themeSource = new GlassThemeSource(this);
+
   onRender(): void {
-    const { theme, accessibilityLabel } = this.viewModel;
+    const { accessibilityLabel } = this.viewModel;
+    const theme = this.themeSource.resolve(this.viewModel.theme);
     const { track, overshoot, dragging } = this.state;
     const value = this.liveValue();
     const fillWidth = clamp(track.positionOf(value) + overshoot, MIN_FILL_WIDTH, track.length + MAX_OVERSHOOT);
@@ -104,7 +107,6 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
   protected onDragEnd(): Partial<GlassSliderState> {
     const value = this.liveValue();
     this.viewModel.onCommit?.(value);
-    this.viewModel.onChangeEnd?.(value);
     return { heldValue: undefined, overshoot: 0 };
   }
 }

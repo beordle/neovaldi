@@ -24,15 +24,15 @@ const NAV_LABELS = NAV_ITEMS.map(item => item.shortLabel);
 
 /** Page header: title, the blur switch, and the wallpaper theme selector. */
 export function renderHeaderAndSegmented(s: TahoeGlassState, app: TahoeGlassController, t: ThemeTokens): void {
-  const { theme, primaryText, subText } = t;
+  const { primaryText, subText } = t;
   <layout flexDirection="row" alignItems="center" height={40} marginBottom={8}>
     <layout flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center" marginRight={12}>
       <label value="Liquid Glass" font={systemBoldFont(22)} color={primaryText} height={26} />
       <label value="macOS Tahoe · iOS 26 Design" font={systemFont(11)} color={subText} height={14} />
     </layout>
-    <GlassToggle value={s.toggleOn} onChange={app.onChangeSwitch} theme={theme} accessibilityLabel="玻璃模糊" />
+    <GlassToggle value={s.toggleOn} onChange={app.onChangeSwitch} accessibilityLabel="玻璃模糊" />
   </layout>;
   <layout marginBottom={10}>
-    <GlassSegmentedControl labels={NAV_LABELS} selectedIndex={s.activeNav} onChange={app.onSelectNav} theme={theme} />
+    <GlassSegmentedControl labels={NAV_LABELS} selectedIndex={s.activeNav} onChange={app.onSelectNav} />
   </layout>;
 }

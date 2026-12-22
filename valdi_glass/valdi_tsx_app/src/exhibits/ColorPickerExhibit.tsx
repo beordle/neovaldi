@@ -17,7 +17,7 @@ export class ColorPickerExhibit extends Component<ColorPickerViewModel> {
 
   onRender(): void {
     const { t, colorIdx } = this.viewModel;
-    const { primaryText, cardTint, liveRefract, activeMatFlags, cardBlur } = t;
+    const { primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = t;
     <LiquidGlass
       width="100%"
       height={92}
@@ -28,7 +28,7 @@ export class ColorPickerExhibit extends Component<ColorPickerViewModel> {
       bevelWidth={18}
       refractStrength={liveRefract}
       rimIntensity={0.95}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}
     >

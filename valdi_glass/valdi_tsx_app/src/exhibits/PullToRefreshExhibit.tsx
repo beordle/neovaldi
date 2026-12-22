@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
@@ -74,7 +75,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
 
   onRender(): void {
     const s = this.state;
-    const { primaryText, subText, cardTint, liveRefract, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <view
       flexGrow={1}
       flexShrink={1}
@@ -87,15 +88,13 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
     >
       {/* Top anchor bar */}
       <LiquidGlass
+        {...GlassMaterials.chip}
         width="100%"
         height={34}
         borderRadius={17}
-        glassBlurRadius={1.2}
         glassTint={cardTint}
-        bevelWidth={12}
-        refractStrength={14}
         mergeGroup={3}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         justifyContent="center"
         alignItems="center"
       >
@@ -131,7 +130,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         glassTint={cardTint}
         bevelWidth={16}
         refractStrength={liveRefract}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         alignItems="center"

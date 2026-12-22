@@ -1,6 +1,7 @@
 /**
- * Colors a glass control draws with on top of a wallpaper. Controls take the theme as a view
- * model property, so one screen can mix light and dark surfaces.
+ * Colors a glass control draws with on top of a wallpaper. A control takes the theme of the
+ * `GlassThemeProvider` around it, or the one given as its `theme` property, which lets one
+ * screen mix light and dark surfaces.
  */
 export interface GlassTheme {
   /** Whether the wallpaper behind the controls is light. */

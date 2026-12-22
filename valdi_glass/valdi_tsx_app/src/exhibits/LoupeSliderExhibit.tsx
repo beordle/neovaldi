@@ -1,4 +1,5 @@
 import { GlassLoupeSlider } from 'glass_kit/src/GlassLoupeSlider';
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
@@ -37,18 +38,17 @@ export class LoupeSliderExhibit extends Exhibit<LoupeSliderViewModel, LoupeSlide
   };
 
   onRender(): void {
-    const { theme, primaryText, subText, cardTint, liveRefract, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
+      {...GlassMaterials.stage}
       width="100%"
       height={146}
       marginBottom={14}
       borderRadius={26}
       glassBlurRadius={cardBlur}
       glassTint={cardTint}
-      bevelWidth={20}
       refractStrength={liveRefract}
-      rimIntensity={0.95}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={16}
     >
@@ -60,7 +60,6 @@ export class LoupeSliderExhibit extends Exhibit<LoupeSliderViewModel, LoupeSlide
       <GlassLoupeSlider
         value={this.state.loupePos}
         onChange={this.onLoupeChange}
-        theme={theme}
         tickCount={5}
         accessibilityLabel="放大镜水滴滑块"
       />

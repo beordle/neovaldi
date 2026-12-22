@@ -15,7 +15,7 @@ export interface DockTriggersViewModel {
 export class DockTriggersExhibit extends Component<DockTriggersViewModel> {
   onRender(): void {
     const { t, tabMinimized, menuOpen } = this.viewModel;
-    const { primaryText, subText, cardTint, activeMatFlags, cardBlur } = t;
+    const { primaryText, subText, cardTint, activeMaterial, cardBlur } = t;
     <view flexDirection="row" height={78} marginBottom={12}>
       <LiquidGlass
         flexGrow={1}
@@ -28,7 +28,7 @@ export class DockTriggersExhibit extends Component<DockTriggersViewModel> {
         glassTint={cardTint}
         bevelWidth={16}
         refractStrength={14}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={14}
@@ -48,7 +48,7 @@ export class DockTriggersExhibit extends Component<DockTriggersViewModel> {
         bevelWidth={16}
         refractStrength={menuOpen ? 22 : 14}
         edrSpecularGain={menuOpen ? 2.1 : 1.5}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={14}

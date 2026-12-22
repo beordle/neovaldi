@@ -23,7 +23,6 @@ export function renderListTab(
         labels={LIST_MODE_LABELS}
         selectedIndex={s.listBenchMode ? 1 : 0}
         onChange={app.onSelectListMode}
-        theme={t.theme}
         height={36}
       />
     </layout>

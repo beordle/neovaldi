@@ -1,5 +1,6 @@
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
+import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ExhibitMemory } from './exhibits/Exhibit';
@@ -20,6 +21,7 @@ import {
   ThemeTokens,
   computeLayoutInsets,
   computeThemeTokens,
+  glassThemeFor,
 } from './theme/tokens';
 
 /**
@@ -88,6 +90,7 @@ export class TahoeGlassApp
   };
 
   private readonly exhibitMemory = new ExhibitMemory();
+  private readonly glassThemeStore = new GlassThemeStore(glassThemeFor(this.state.meshPreset));
   private undoToastTimer?: number;
   private undoAction?: () => void;
   // The token objects handed to exhibits and overlays. Each is replaced only when a value in it
@@ -105,6 +108,7 @@ export class TahoeGlassApp
   onSelectNav = (index: number): void => {
     const preset = NAV_ITEMS[index]?.preset ?? 'aurora';
     this.setState({ activeNav: index, meshPreset: preset });
+    this.glassThemeStore.set(glassThemeFor(preset));
   };
 
   onChangeSwitch = (value: boolean): void => {
@@ -266,7 +270,7 @@ export class TahoeGlassApp
       last.theme !== next.theme ||
       last.blurOn !== next.blurOn ||
       last.liveRefract !== next.liveRefract ||
-      last.activeMatFlags !== next.activeMatFlags ||
+      last.activeMaterial !== next.activeMaterial ||
       last.cardBlur !== next.cardBlur
     ) {
       this.themeTokens = next;
@@ -292,20 +296,26 @@ export class TahoeGlassApp
   }
 
   onRender(): void {
-    const s = this.state;
     const t = this.currentThemeTokens();
+    // Every kit control below takes its theme from this store.
+    <GlassThemeProvider value={this.glassThemeStore}>
+      {this.viewModel?.compact ? this.renderCompact(t) : this.renderDesktop(t)}
+    </GlassThemeProvider>;
+  }
 
-    if (!this.viewModel?.compact) {
-      <DesktopGallery
-        t={t}
-        title={this.viewModel?.title ?? 'Real TSX -> Official Valdi -> Metal'}
-        meshPreset={s.meshPreset}
-        activeNav={s.activeNav}
-        onSelectNav={this.onSelectNav}
-      />;
-      return;
-    }
+  private renderDesktop(t: ThemeTokens): void {
+    const s = this.state;
+    <DesktopGallery
+      t={t}
+      title={this.viewModel?.title ?? 'Real TSX -> Official Valdi -> Metal'}
+      meshPreset={s.meshPreset}
+      activeNav={s.activeNav}
+      onSelectNav={this.onSelectNav}
+    />;
+  }
 
+  private renderCompact(t: ThemeTokens): void {
+    const s = this.state;
     const insets = this.currentLayoutInsets();
     const memory = this.exhibitMemory;
     <view width="100%" height="100%" flexDirection="column" padding={16} paddingTop={insets.contentTop}>

@@ -39,7 +39,7 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, cardTint, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { isLight, primaryText, subText, cardTint, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
       width="100%"
       height={50}
@@ -51,7 +51,7 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
       refractStrength={s.inputFocused ? 18 : 12}
       rimIntensity={s.inputFocused ? 1.45 : 0.95}
       edrSpecularGain={s.inputFocused ? 2.1 : 1.4}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="row"
       alignItems="center"
       paddingLeft={14}

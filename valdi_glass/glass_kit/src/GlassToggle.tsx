@@ -2,6 +2,7 @@ import { Component } from 'valdi_core/src/Component';
 import { PressableComponent } from './GlassPress';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
+import { GlassThemeSource } from './GlassThemeProvider';
 
 const TRACK_WIDTH = 52;
 const TRACK_HEIGHT = 30;
@@ -16,14 +17,18 @@ const TOUCH_EXTENSION = (44 - TRACK_HEIGHT) / 2;
 export interface GlassToggleViewModel {
   value: boolean;
   onChange: (value: boolean) => void;
-  theme: GlassTheme;
+  /** Replaces the theme of the surrounding `GlassThemeProvider`. */
+  theme?: GlassTheme;
   accessibilityLabel?: string;
 }
 
 /** A capsule switch. The knob stretches under the finger and springs between its two positions. */
 export class GlassToggle extends Component<GlassToggleViewModel> {
+  private readonly themeSource = new GlassThemeSource(this);
+
   onRender(): void {
-    const { value, theme, accessibilityLabel } = this.viewModel;
+    const { value, accessibilityLabel } = this.viewModel;
+    const theme = this.themeSource.resolve(this.viewModel.theme);
     <GlassToggleSwitch value={value} theme={theme} accessibilityLabel={accessibilityLabel} onTap={this.onTap} />;
   }
 

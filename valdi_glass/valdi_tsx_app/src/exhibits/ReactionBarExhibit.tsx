@@ -70,7 +70,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
   };
 
   onRender(): void {
-    const { isLight, primaryText, cardTint, liveRefract, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { isLight, primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     const selected = REACTION_EMOJIS[this.state.reactionIdx];
     <LiquidGlass
       width="100%"
@@ -82,7 +82,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
       bevelWidth={18}
       refractStrength={liveRefract}
       rimIntensity={1.0}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}
     >

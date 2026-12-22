@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
@@ -27,18 +28,17 @@ export class StepperGaugeExhibit extends Component<StepperGaugeViewModel> {
 
   onRender(): void {
     const { t, value } = this.viewModel;
-    const { isLight, primaryText, subText, cardTint, liveRefract, activeMatFlags, cardBlur } = t;
+    const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = t;
     <LiquidGlass
+      {...GlassMaterials.stage}
       width="100%"
       height={118}
       marginBottom={12}
       borderRadius={24}
       glassBlurRadius={cardBlur}
       glassTint={cardTint}
-      bevelWidth={20}
       refractStrength={liveRefract}
-      rimIntensity={0.95}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}
     >
@@ -48,7 +48,6 @@ export class StepperGaugeExhibit extends Component<StepperGaugeViewModel> {
           <label value={`玻璃折射等级：${value} / 10`} font={systemFont(11)} color={subText} height={16} />
         </view>
         <GlassPlatter
-          light={isLight}
           width={108}
           height={38}
           borderRadius={19}

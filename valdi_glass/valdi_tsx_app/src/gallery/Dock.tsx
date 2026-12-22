@@ -63,7 +63,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
 
   onRender(): void {
     const { app, t, bottom, activeTab, tabMinimized, searchExpanded, badged } = this.viewModel;
-    const { theme, isLight, primaryText, subText, activeMatFlags } = t;
+    const { isLight, primaryText, subText, activeMaterial } = t;
     <OpticalView
       compositorLayer="overlay"
       position="absolute"
@@ -86,7 +86,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
           bevelWidth={16}
           refractStrength={16}
           rimIntensity={1.15}
-          materialFlags={activeMatFlags}
+          glassMaterial={activeMaterial}
           flexDirection="row"
           alignItems="center"
           paddingLeft={14}
@@ -135,11 +135,10 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
               items={badged ? DOCK_TABS_BADGED : DOCK_TABS}
               selectedIndex={activeTab}
               onChange={app.onSelectTab}
-              theme={theme}
               minimized={tabMinimized}
               onExpand={app.onExpandTabBar}
               mergeGroup={DOCK_MERGE_GROUP}
-              materialFlags={activeMatFlags}
+              material={activeMaterial}
             />
           </layout>
           <layout marginRight={6}>
@@ -147,18 +146,16 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
               glyph="⌕"
               accessibilityLabel="搜索"
               onTap={app.onOpenSearch}
-              theme={theme}
               mergeGroup={DOCK_MERGE_GROUP}
-              materialFlags={activeMatFlags}
+              material={activeMaterial}
             />
           </layout>
           <GlassIconButton
             glyph="▴"
             accessibilityLabel="材质面板"
             onTap={app.onToggleSheet}
-            theme={theme}
             mergeGroup={DOCK_MERGE_GROUP}
-            materialFlags={activeMatFlags}
+            material={activeMaterial}
           />
         </layout>
       )}

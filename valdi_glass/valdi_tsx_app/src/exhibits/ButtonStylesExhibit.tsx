@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -36,18 +37,17 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, cardTint, liveRefract, activeMatFlags, cardBlur } = this.viewModel.t;
+    const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
+      {...GlassMaterials.panel}
       width="100%"
       height={138}
       marginBottom={14}
       borderRadius={26}
       glassBlurRadius={cardBlur}
       glassTint={cardTint}
-      bevelWidth={11}
       refractStrength={liveRefract}
-      rimIntensity={0.82}
-      materialFlags={activeMatFlags}
+      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={16}
     >
@@ -67,7 +67,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           refractStrength={s.glassBtnPress ? 18 : 8}
           rimIntensity={0.82}
           edrSpecularGain={s.glassBtnPress ? 2.6 : 1.35}
-          materialFlags={activeMatFlags}
+          glassMaterial={activeMaterial}
           justifyContent="center"
           alignItems="center"
           onTouchStart={this.onGlassPressStart}
@@ -88,7 +88,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           refractStrength={s.prominentPress ? 20 : 9}
           rimIntensity={0.85}
           edrSpecularGain={s.prominentPress ? 2.7 : 1.45}
-          materialFlags={activeMatFlags}
+          glassMaterial={activeMaterial}
           justifyContent="center"
           alignItems="center"
           onTouchStart={this.onProminentPressStart}

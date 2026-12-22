@@ -1,5 +1,6 @@
 import { SurfaceViewAttributes } from './GlassAttributes';
 import { PressableComponent } from './GlassPress';
+import { GlassThemeSource } from './GlassThemeProvider';
 
 // A platter lightens a dark glass and darkens a light one, just enough to read as a recess.
 const FILL_ON_DARK = 'rgba(255,255,255,0.10)';
@@ -20,7 +21,10 @@ export function concentricRadius(outerRadius: number, padding: number): number {
 }
 
 export interface GlassPlatterViewModel extends SurfaceViewAttributes {
-  /** Whether the glass this platter sits on is light. Picks the fill that reads against it. */
+  /**
+   * Whether the glass this platter sits on is light, which picks the fill that reads against it.
+   * Defaults to the theme of the surrounding `GlassThemeProvider`.
+   */
   light?: boolean;
   /** Replaces the neutral fill, for a platter that carries a colour (a selected or tinted state). */
   fillColor?: string;
@@ -36,8 +40,11 @@ export interface GlassPlatterViewModel extends SurfaceViewAttributes {
  * feedback.
  */
 export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
+  private readonly themeSource = new GlassThemeSource(this);
+
   onRender(): void {
-    const { children, light, fillColor, onTap, onTouchStart, onTouchEnd, opacity, ...attributes } = this.viewModel;
+    const { children, light: lightOverride, fillColor, onTap, onTouchStart, onTouchEnd, opacity, ...attributes } = this.viewModel;
+    const light = lightOverride ?? this.themeSource.resolve().isLight;
     const pressed = this.state.pressed;
     const neutral = light
       ? pressed ? PRESSED_FILL_ON_LIGHT : FILL_ON_LIGHT

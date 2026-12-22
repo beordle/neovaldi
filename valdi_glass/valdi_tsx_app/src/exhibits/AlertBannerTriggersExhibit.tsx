@@ -14,7 +14,7 @@ export interface AlertBannerTriggersViewModel {
 export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersViewModel> {
   onRender(): void {
     const { t, bannerOpen } = this.viewModel;
-    const { primaryText, subText, cardTint, activeMatFlags, cardBlur } = t;
+    const { primaryText, subText, cardTint, activeMaterial, cardBlur } = t;
     <view flexDirection="row" height={68} marginBottom={10}>
       <LiquidGlass
         flexGrow={1}
@@ -27,7 +27,7 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
         glassTint="rgba(10,132,255,0.44)"
         bevelWidth={16}
         refractStrength={16}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={12}
@@ -46,7 +46,7 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
         glassTint={bannerOpen ? 'rgba(48,209,88,0.44)' : cardTint}
         bevelWidth={16}
         refractStrength={16}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={12}

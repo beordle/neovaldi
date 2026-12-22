@@ -142,7 +142,11 @@ export abstract class DraggableComponent<ViewModel, State extends DragState> ext
       velocityY: moving ? (this.lastY - this.anchorY) / elapsed : 0,
     };
     this.animate(GlassMotion.settle, () => {
-      this.setState({ ...this.onDragEnd(release), dragging: false });
+      const resting = this.onDragEnd(release);
+      // What the owner does with the release may remove this element.
+      if (!this.isDestroyed()) {
+        this.setState({ ...resting, dragging: false });
+      }
     });
   }
 }

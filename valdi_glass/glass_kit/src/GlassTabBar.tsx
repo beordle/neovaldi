@@ -6,6 +6,7 @@ import { GlassMotion } from './GlassMotion';
 import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
+import { GlassThemeSource } from './GlassThemeProvider';
 
 const BAR_HEIGHT = 48;
 const BAR_PADDING = 4;
@@ -27,7 +28,8 @@ export interface GlassTabBarViewModel {
   items: GlassTabBarItem[];
   selectedIndex: number;
   onChange: (index: number) => void;
-  theme: GlassTheme;
+  /** Replaces the theme of the surrounding `GlassThemeProvider`. */
+  theme?: GlassTheme;
   /** Collapses the bar to a single pill showing the selected tab. */
   minimized?: boolean;
   /** Called when the minimized pill is tapped. */
@@ -36,8 +38,6 @@ export interface GlassTabBarViewModel {
   mergeGroup?: number;
   /** Material tier of the bar's glass. Defaults to `liquid`. */
   material?: GlassMaterial;
-  /** @deprecated Use `material`. Applied only when `material` is not given. */
-  materialFlags?: number;
 }
 
 /**
@@ -46,8 +46,11 @@ export interface GlassTabBarViewModel {
  * Fills the width of its parent; tabs share that width equally.
  */
 export class GlassTabBar extends Component<GlassTabBarViewModel> {
+  private readonly themeSource = new GlassThemeSource(this);
+
   onRender(): void {
-    const { items, selectedIndex, theme, minimized, mergeGroup, material } = this.viewModel;
+    const { items, selectedIndex, minimized, mergeGroup, material } = this.viewModel;
+    const theme = this.themeSource.resolve(this.viewModel.theme);
     const selected = items[selectedIndex];
     if (!selected) {
       // Nothing to show: no items, or a selection outside them.
@@ -61,7 +64,6 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
       glassTint={theme.chromeTint}
       mergeGroup={mergeGroup}
       glassMaterial={material}
-      materialFlags={material === undefined ? this.viewModel.materialFlags : undefined}
       padding={BAR_PADDING}
       justifyContent="center"
     >

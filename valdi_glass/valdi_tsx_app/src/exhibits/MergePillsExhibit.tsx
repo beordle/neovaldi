@@ -118,7 +118,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
 
   onRender(): void {
     const s = this.state;
-    const { primaryText, activeMatFlags } = this.viewModel.t;
+    const { primaryText, activeMaterial } = this.viewModel.t;
     const gap = s.mergeDragging && s.mergeDragGap >= 0 ? s.mergeDragGap : (s.merged ? MERGED_GAP : SPLIT_GAP);
     const pulse = Math.max(0, s.starPulse);
     const starSize = Math.max(58, Math.min(86, 70 + s.starPulse * 14));
@@ -134,7 +134,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         refractStrength={16 + s.mergeBloom * 10}
         edrSpecularGain={1.45 + s.mergeBloom * 1.3}
         mergeGroup={1}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         justifyContent="center"
         alignItems="center"
         marginRight={gap}
@@ -157,7 +157,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         refractStrength={16 + s.mergeBloom * 10}
         edrSpecularGain={1.45 + s.mergeBloom * 1.3}
         mergeGroup={1}
-        materialFlags={activeMatFlags}
+        glassMaterial={activeMaterial}
         justifyContent="center"
         alignItems="center"
         marginRight={14}

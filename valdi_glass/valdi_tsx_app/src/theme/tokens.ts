@@ -1,3 +1,4 @@
+import { GlassMaterial } from 'glass_kit/src/GlassAttributes';
 import { DARK_GLASS_THEME, GlassTheme, LIGHT_GLASS_THEME } from 'glass_kit/src/GlassTheme';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 
@@ -59,12 +60,20 @@ export const PICKER_MODES: string[] = [
   '240Hz · 极限低延迟',
 ];
 
-export const GLASS_MATERIALS: Array<{ label: string; flags: number; blur: number }> = [
-  { label: 'Regular', flags: 0, blur: 1.5 },
-  { label: 'Crystal', flags: 2, blur: 1.2 },
-  { label: 'Opal',    flags: 4, blur: 2.1 },
-  { label: 'Clear',   flags: 6, blur: 0.35 },
+/** The materials the visitor picks from, in the order `TahoeGlassState.glassMaterial` counts them, each with the blur its cards take. */
+export const GLASS_MATERIALS: Array<{ label: string; material: GlassMaterial; blur: number }> = [
+  { label: 'Regular', material: 'liquid',  blur: 1.5 },
+  { label: 'Crystal', material: 'crystal', blur: 1.2 },
+  { label: 'Opal',    material: 'opal',    blur: 2.1 },
+  // Below `LENS_BLUR_LIMIT`: a card of this material is a clear lens.
+  { label: 'Clear',   material: 'acrylic', blur: 0.35 },
 ];
+
+/**
+ * `materialFlags` of liquid glass with the faintest frost grain (level 1 of 15, in the bits
+ * above the material profile), which no named material has.
+ */
+export const FAINT_GRAIN_MATERIAL_FLAGS = 1 << 4;
 
 export const NAV_ITEMS: Array<{ label: string; shortLabel: string; preset: 'aurora' | 'midnight' | 'mist' }> = [
   { label: 'Tahoe Aurora', shortLabel: '极光', preset: 'aurora' },
@@ -125,8 +134,14 @@ export interface ThemeTokens {
   /** Whether the header switch leaves the cards their full backdrop blur. */
   blurOn: boolean;
   liveRefract: number;
-  activeMatFlags: number;
+  /** The material the visitor picked for the glass on the page. */
+  activeMaterial: GlassMaterial;
   cardBlur: number;
+}
+
+/** The kit theme that goes with a wallpaper. */
+export function glassThemeFor(meshPreset: TahoeGlassState['meshPreset']): GlassTheme {
+  return meshPreset === 'mist' ? LIGHT_GLASS_THEME : DARK_GLASS_THEME;
 }
 
 export function computeThemeTokens(
@@ -135,18 +150,18 @@ export function computeThemeTokens(
   refraction: number,
   glassMaterial: number,
 ): ThemeTokens {
-  const isLight = meshPreset === 'mist';
-  const theme = isLight ? LIGHT_GLASS_THEME : DARK_GLASS_THEME;
+  const theme = glassThemeFor(meshPreset);
+  const isLight = theme.isLight;
   const matPreset = GLASS_MATERIALS[glassMaterial] ?? GLASS_MATERIALS[0];
   return {
     theme,
     isLight,
-    primaryText: isLight ? '#16161E' : '#FFFFFF',
-    subText: isLight ? 'rgba(22,22,30,0.56)' : 'rgba(255,255,255,0.62)',
+    primaryText: theme.primaryText,
+    subText: theme.secondaryText,
     cardTint: theme.surfaceTint,
     blurOn,
     liveRefract: refractStrengthFor(refraction),
-    activeMatFlags: matPreset.flags,
+    activeMaterial: matPreset.material,
     cardBlur: blurOn ? matPreset.blur : Math.min(0.7, matPreset.blur),
   };
 }
