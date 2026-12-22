@@ -561,33 +561,64 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
         }
     }
 
-    // 7. Native macOS Tahoe / iOS 26 Rubber-Band Pill Scrollbar Indicator on ScrollLayer
-    if (scrollLayer != nullptr && h > 24.0f) {
-        float maxS = scrollLayer->resolveMaxScrollY();
-        if (maxS > 4.0f) {
-            float offY = scrollLayer->getContentOffset().y;
-            float trackH = h - 12.0f;
-            float visRatio = std::clamp(h / (h + maxS), 0.05f, 0.90f);
-            float thumbH = std::max(24.0f, trackH * visRatio);
-            float over = std::max(0.0f, std::max(-offY, offY - maxS));
-            thumbH = std::max(12.0f, thumbH - over * 0.35f);
-            float norm = std::clamp(offY / maxS, 0.0f, 1.0f);
-            float thumbY = absY + 6.0f + norm * std::max(0.0f, trackH - thumbH);
-            float alpha = (scrollLayer->needsProcessAnimations() ? 0.60f : 0.28f) * effOpacity;
+    // 7. Official Valdi <scroll> Indicator (showsVerticalScrollIndicator / showsHorizontalScrollIndicator)
+    if (scrollLayer != nullptr) {
+        const float alpha = (scrollLayer->isActivelyScrolling() ? 0.44f : 0.16f) * effOpacity;
+        if (!scrollLayer->isHorizontal() && scrollLayer->showsVerticalScrollIndicator() && h > 28.0f) {
+            float maxS = scrollLayer->resolveMaxScrollY();
+            if (maxS > 4.0f) {
+                // Inset track ends past squircle corner arc so rounded clip never slices the pill diagonally!
+                float insetY = std::clamp(std::max(6.0f, uniformRadius * 0.68f), 6.0f, h * 0.35f);
+                float trackH = std::max(12.0f, h - insetY * 2.0f);
+                float offY = scrollLayer->getContentOffset().y;
+                float visRatio = std::clamp(h / (h + maxS), 0.06f, 0.90f);
+                float thumbH = std::max(22.0f, trackH * visRatio);
+                float over = std::max(0.0f, std::max(-offY, offY - maxS));
+                thumbH = std::max(10.0f, thumbH - over * 0.35f);
+                float norm = std::clamp(offY / maxS, 0.0f, 1.0f);
+                float thumbY = absY + insetY + norm * std::max(0.0f, trackH - thumbH);
 
-            valdi_glass::QuadInstance sb{};
-            sb.x = absX + w - 6.5f;
-            sb.y = thumbY;
-            sb.w = 4.0f;
-            sb.h = thumbH;
-            sb.r0 = sb.r1 = sb.r2 = sb.r3 = 2.0f;
-            sb.fill_r = sb.fill2_r = 1.0f;
-            sb.fill_g = sb.fill2_g = 1.0f;
-            sb.fill_b = sb.fill2_b = 1.0f;
-            sb.fill_a = sb.fill2_a = alpha;
-            sb.squircle_n = 2.0f;
-            sb.clip_id = childClip;
-            outScene.push_quad(sb);
+                valdi_glass::QuadInstance sb{};
+                sb.x = absX + w - 7.0f;
+                sb.y = thumbY;
+                sb.w = 3.5f;
+                sb.h = thumbH;
+                sb.r0 = sb.r1 = sb.r2 = sb.r3 = 1.75f;
+                sb.fill_r = sb.fill2_r = 1.0f;
+                sb.fill_g = sb.fill2_g = 1.0f;
+                sb.fill_b = sb.fill2_b = 1.0f;
+                sb.fill_a = sb.fill2_a = alpha;
+                sb.squircle_n = 2.0f;
+                sb.clip_id = childClip;
+                outScene.push_quad(sb);
+            }
+        } else if (scrollLayer->isHorizontal() && scrollLayer->showsHorizontalScrollIndicator() && w > 28.0f) {
+            float maxS = scrollLayer->resolveMaxScrollX();
+            if (maxS > 4.0f) {
+                float insetX = std::clamp(std::max(6.0f, uniformRadius * 0.68f), 6.0f, w * 0.35f);
+                float trackW = std::max(12.0f, w - insetX * 2.0f);
+                float offX = scrollLayer->getContentOffset().x;
+                float visRatio = std::clamp(w / (w + maxS), 0.06f, 0.90f);
+                float thumbW = std::max(22.0f, trackW * visRatio);
+                float over = std::max(0.0f, std::max(-offX, offX - maxS));
+                thumbW = std::max(10.0f, thumbW - over * 0.35f);
+                float norm = std::clamp(offX / maxS, 0.0f, 1.0f);
+                float thumbX = absX + insetX + norm * std::max(0.0f, trackW - thumbW);
+
+                valdi_glass::QuadInstance sb{};
+                sb.x = thumbX;
+                sb.y = absY + h - 7.0f;
+                sb.w = thumbW;
+                sb.h = 3.5f;
+                sb.r0 = sb.r1 = sb.r2 = sb.r3 = 1.75f;
+                sb.fill_r = sb.fill2_r = 1.0f;
+                sb.fill_g = sb.fill2_g = 1.0f;
+                sb.fill_b = sb.fill2_b = 1.0f;
+                sb.fill_a = sb.fill2_a = alpha;
+                sb.squircle_n = 2.0f;
+                sb.clip_id = childClip;
+                outScene.push_quad(sb);
+            }
         }
     }
 }

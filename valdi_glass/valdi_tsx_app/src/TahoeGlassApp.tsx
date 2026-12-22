@@ -1,4 +1,5 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
+import { ElementRef } from 'valdi_core/src/ElementRef';
 import { setTimeoutUninterruptible } from 'valdi_core/src/SetTimeout';
 import {
   CAROUSEL_SLIDES,
@@ -136,9 +137,10 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     tableSelectedId: 3,
     outlineOpenMask: 3,
     sidebarCat: 0,
-    scrollImpulseVal: 0,
   };
 
+  readonly benchScrollRef = new ElementRef();
+  private benchScrollY = 0;
   private segDragging = false;
   private mergeDragBaseGap = 6;
   private pickerDragBaseIdx = 2;
@@ -551,6 +553,35 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     if (this.state.rangeActiveThumb !== 0) {
       this.animateSpring({ rangeActiveThumb: 0 }, 400, 26);
     }
+  };
+
+  onBenchScroll = (e: { x: number; y: number }): void => {
+    this.benchScrollY = e.y;
+  };
+
+  scrollBenchBy = (dy: number): void => {
+    const el = this.benchScrollRef.single();
+    if (!el) return;
+    let nextY = Math.max(0, this.benchScrollY + dy);
+    if (el.getAttribute('contentOffsetY') === nextY) {
+      nextY += 0.01;
+    }
+    el.setAttributes({
+      contentOffsetX: 0,
+      contentOffsetY: nextY,
+      contentOffsetAnimated: true,
+    });
+  };
+
+  scrollBenchToTop = (): void => {
+    const el = this.benchScrollRef.single();
+    if (!el) return;
+    const topY = el.getAttribute('contentOffsetY') === 0 ? 0.001 : 0;
+    el.setAttributes({
+      contentOffsetX: 0,
+      contentOffsetY: topY,
+      contentOffsetAnimated: true,
+    });
   };
 
   onCreate(): void {

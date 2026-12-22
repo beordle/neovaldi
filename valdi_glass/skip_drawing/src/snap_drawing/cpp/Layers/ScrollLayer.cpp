@@ -54,6 +54,10 @@ void ScrollLayer::onInitialize() {
 }
 
 void ScrollLayer::setContentOffset(Point contentOffset, const Vector& velocity, bool animated) {
+    if (animated) {
+        contentOffset.x = clampContentOffsetX(contentOffset.x);
+        contentOffset.y = clampContentOffsetY(contentOffset.y);
+    }
     if (_contentOffset == contentOffset) {
         return;
     }
@@ -181,6 +185,7 @@ void ScrollLayer::onScrollDrag(GestureRecognizerState state, const DragEvent& ev
         Point(_scrollGestureOffset.x - event.offset.width, _scrollGestureOffset.y - event.offset.height));
 
     if (state == GestureRecognizerStateBegan) {
+        _isDragging = true;
         resumeScrollPerfLogger();
         if (_dismissKeyboardOnDrag) {
             requestFocus(this);
@@ -189,16 +194,36 @@ void ScrollLayer::onScrollDrag(GestureRecognizerState state, const DragEvent& ev
             _listener->onDragStart(*this, _contentOffset, dragVelocity);
         }
     } else if (state == GestureRecognizerStateEnded) {
+        _isDragging = false;
         onScrollEnded(targetOffset, dragVelocity);
     } else {
+        _isDragging = true;
         setContentOffset(targetOffset, dragVelocity, false);
     }
 }
 
 void ScrollLayer::onScrollWheel(GestureRecognizerState /*state*/, const WheelScrollEvent& scrollEvent) {
-    auto desiredContentOffset = getContentOffset().makeOffset(scrollEvent.direction.dx, scrollEvent.direction.dy);
-    auto finalContentOffset = targetOffsetForInteractiveOffset(desiredContentOffset);
-    onScrollEnded(finalContentOffset, scrollEvent.direction);
+    cancelScrollAnimation();
+    if (_scroller != nullptr) {
+        _scroller->reset();
+    }
+    _scrollGestureRecognizer->setAnimatingScroll(false);
+    _isDragging = false;
+
+    Scalar dx = _horizontal
+                    ? (std::abs(scrollEvent.direction.dx) > 0.01f ? scrollEvent.direction.dx : scrollEvent.direction.dy)
+                    : 0.0f;
+    Scalar dy = !_horizontal ? scrollEvent.direction.dy : 0.0f;
+    Scalar nextX = clampContentOffsetX(_contentOffset.x + dx);
+    Scalar nextY = clampContentOffsetY(_contentOffset.y + dy);
+    if (nextX == _contentOffset.x && nextY == _contentOffset.y) {
+        return;
+    }
+
+    applyContentOffset(nextX, nextY, Vector::makeEmpty());
+    if (_listener != nullptr) {
+        _listener->onScrollEnd(*this, _contentOffset);
+    }
 }
 
 Point ScrollLayer::targetOffsetForInteractiveOffset(const Point& interactiveOffset) {
@@ -465,6 +490,7 @@ void ScrollLayer::updateEdgeGradient() {
 
 bool ScrollLayer::prepareForReuse() {
     auto shouldReuse = Layer::prepareForReuse();
+    _isDragging = false;
     cancelScrollAnimation();
     if (_scroller != nullptr) {
         _scroller->reset();

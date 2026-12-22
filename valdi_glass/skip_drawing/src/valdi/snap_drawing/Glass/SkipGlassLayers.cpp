@@ -701,27 +701,6 @@ void bindSkipTextOpticalAttributes(Valdi::AttributesBindingContext& binder, cons
             [](const Valdi::Ref<Layer>&, const AttributeContext&) {}));
 }
 
-void bindSkipScrollOpticalAttributes(Valdi::AttributesBindingContext& binder) {
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("scrollImpulse"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                if (auto sl = Valdi::castOrNull<ScrollLayer>(view); sl != nullptr) {
-                    float vel = static_cast<float>(v);
-                    if (std::fabs(vel) < 0.5f) {
-                        sl->setContentOffset(Point::make(0.0f, 0.0f), Vector::make(0.0f, 0.0f), true);
-                    } else {
-                        auto cur = sl->getContentOffset();
-                        float targetY = std::max(0.0f, cur.y + vel * 0.45f);
-                        sl->setContentOffset(Point::make(cur.x, targetY), Vector::make(0.0f, vel), true);
-                    }
-                }
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>&, const AttributeContext&) {}));
-}
-
 // ============================================================================
 // 6 Dedicated Optical LayerClass Implementations
 // ============================================================================
@@ -847,11 +826,9 @@ class AliasLayerClass final : public ILayerClass {
 public:
     AliasLayerClass(const Ref<Resources>& resources,
                     const char* aliasName,
-                    const Ref<ILayerClass>& target,
-                    bool bindScroll = true)
+                    const Ref<ILayerClass>& target)
         : ILayerClass(resources, aliasName, aliasName, target->getParent(), target->canBeMeasured()),
-          _target(target),
-          _bindScroll(bindScroll) {}
+          _target(target) {}
 
     bool managesChildFrames() const override { return _target->managesChildFrames(); }
 
@@ -862,23 +839,16 @@ public:
     }
 
     void bindAttributes(Valdi::AttributesBindingContext& binder) override {
-        if (!_bindScroll) {
-            // ValdiScrollView custom-view: bind ScrollLayer attributes + scrollImpulse!
-            bindSkipScrollOpticalAttributes(binder);
-        } else {
-            _target->bindAttributes(binder);
-        }
+        _target->bindAttributes(binder);
     }
 
 private:
     Ref<ILayerClass> _target;
-    bool _bindScroll = true;
 };
 
 void registerSkipGlassLayerClasses(SnapDrawingViewManager& viewManager,
                                    const Ref<Resources>& resources,
-                                   const Ref<LayerClass>& baseLayerClass,
-                                   const Ref<ILayerClass>& scrollLayerClass) {
+                                   const Ref<LayerClass>& baseLayerClass) {
     // 1. LiquidGlassLayerClass (+ aliases)
     viewManager.registerLayerClass(Valdi::makeShared<LiquidGlassLayerClass>(resources, baseLayerClass, "LiquidGlassView"));
     viewManager.registerLayerClass(Valdi::makeShared<LiquidGlassLayerClass>(resources, baseLayerClass, "ValdiLiquidGlassView"));
@@ -903,11 +873,8 @@ void registerSkipGlassLayerClasses(SnapDrawingViewManager& viewManager,
     viewManager.registerLayerClass(Valdi::makeShared<ExternalTextureLayerClass>(resources, baseLayerClass, "ValdiExternalTextureView"));
     viewManager.registerLayerClass(Valdi::makeShared<ExternalTextureLayerClass>(resources, baseLayerClass, "ExternalTextureView"));
 
-    // 7. Custom-view compatibility aliases for ValdiGlassView & ValdiScrollView
-    viewManager.registerLayerClass(Valdi::makeShared<AliasLayerClass>(resources, "ValdiGlassView", baseLayerClass, true));
-    if (scrollLayerClass != nullptr) {
-        viewManager.registerLayerClass(Valdi::makeShared<AliasLayerClass>(resources, "ValdiScrollView", scrollLayerClass, false));
-    }
+    // 7. Custom-view optical Layer alias for ValdiGlassView (compositorLayer / gradient / optical container)
+    viewManager.registerLayerClass(Valdi::makeShared<AliasLayerClass>(resources, "ValdiGlassView", baseLayerClass));
 }
 
 } // namespace snap::drawing

@@ -369,7 +369,7 @@ SnapDrawingViewManager::SnapDrawingViewManager(const Ref<Resources>& resources, 
     registerLayerClass(Valdi::makeShared<AnimatedImageLayerClass>(_resources, layerClass));
 
     // Register all 6 first-class Valdi-Glass optical layer classes & aliases:
-    registerSkipGlassLayerClasses(*this, _resources, layerClass, scrollLayerClass);
+    registerSkipGlassLayerClasses(*this, _resources, layerClass);
 }
 
 SnapDrawingViewManager::~SnapDrawingViewManager() = default;

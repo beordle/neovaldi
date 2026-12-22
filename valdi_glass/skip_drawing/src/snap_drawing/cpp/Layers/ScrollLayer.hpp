@@ -66,6 +66,13 @@ public:
     const Point& getContentOffset() const;
 
     void setHorizontal(bool horizontal);
+    bool isHorizontal() const { return _horizontal; }
+
+    void setShowsVerticalScrollIndicator(bool shows) { _showsVerticalScrollIndicator = shows; setNeedsDisplay(); }
+    bool showsVerticalScrollIndicator() const { return _showsVerticalScrollIndicator; }
+    void setShowsHorizontalScrollIndicator(bool shows) { _showsHorizontalScrollIndicator = shows; setNeedsDisplay(); }
+    bool showsHorizontalScrollIndicator() const { return _showsHorizontalScrollIndicator; }
+    bool isActivelyScrolling() const { return _isDragging || needsProcessAnimations(); }
 
     void setCancelsOtherGesturesOnScroll(bool cancelsTouchesOnScroll);
 
@@ -98,6 +105,7 @@ public:
     Size resolveEffectiveContentSize() const;
     bool hasExplicitContentSize() const { return _contentSize.width > 0.0f || _contentSize.height > 0.0f; }
     Scalar resolveMaxScrollY() const { return getMaxContentOffsetY(); }
+    Scalar resolveMaxScrollX() const { return getMaxContentOffsetX(); }
 
 protected:
     void onBoundsChanged() override;
@@ -117,6 +125,9 @@ private:
     Point _scrollGestureOffset = Point::makeEmpty();
 
     bool _horizontal = false;
+    bool _showsVerticalScrollIndicator = true;
+    bool _showsHorizontalScrollIndicator = true;
+    bool _isDragging = false;
     bool _bounces = true;
     bool _bouncesVerticalWithSmallContent = false;
     bool _bouncesHorizontalWithSmallContent = false;

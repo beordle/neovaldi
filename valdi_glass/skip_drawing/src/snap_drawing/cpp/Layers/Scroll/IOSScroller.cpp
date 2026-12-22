@@ -50,7 +50,7 @@ public:
     IOSContentOffsetAnimation(const Point& sourceContentOffset, const Point& targetContentOffset, bool fast)
         : _contentOffset(sourceContentOffset), _targetContentOffset(targetContentOffset), _fast(fast) {
         _velocity = IOSScroller::computeDecelerationInitialVelocity(sourceContentOffset, targetContentOffset, fast);
-        _duration = IOSScroller::computeDecelerationDuration(_velocity, false);
+        _duration = IOSScroller::computeDecelerationDuration(_velocity, fast);
     }
 
     ~IOSContentOffsetAnimation() override = default;
@@ -267,6 +267,9 @@ Duration IOSScroller::computeDecelerationDuration(const Vector& velocity, bool f
         return Duration::fromSeconds(0);
     }
     auto coef = IOSScroller::getDecelerationCoef(fast);
+    if (velocityLength <= kThreshold) {
+        return Duration::fromSeconds(0);
+    }
     auto durationSeconds = std::log(-coef * kThreshold / velocityLength) / coef;
     return Duration::fromSeconds(durationSeconds);
 }

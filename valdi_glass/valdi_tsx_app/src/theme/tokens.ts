@@ -1,3 +1,5 @@
+import { ElementRef } from 'valdi_core/src/ElementRef';
+
 export interface SpringChannel {
   value: number;
   target: number;
@@ -102,7 +104,6 @@ export interface TahoeGlassState {
   tableSelectedId: number;
   outlineOpenMask: number;// bit 0..2 for 3 collapsible macOS Finder/Xcode folders
   sidebarCat: number;     // 0=全部(120), 1=光学层, 2=硬件RHI
-  scrollImpulseVal: number;
 }
 
 export const REACTION_EMOJIS: Array<{ icon: string; name: string; color: string }> = [
@@ -230,6 +231,10 @@ export interface TahoeGlassController {
   onRangeTouchStart(e: TouchPointEvent): void;
   onRangeDrag(e: TouchPointEvent): void;
   onRangeTouchEnd(): void;
+  readonly benchScrollRef: ElementRef;
+  onBenchScroll(e: { x: number; y: number }): void;
+  scrollBenchBy(dy: number): void;
+  scrollBenchToTop(): void;
 }
 
 export interface ThemeTokens {

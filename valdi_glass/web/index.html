@@ -99,8 +99,8 @@
   </div>
 
   <script type="module">
-    import { WebGpuGlassRhi } from './rhi_webgpu.mjs?v=3';
-    import createNeoValdiModule from './wasm/neovaldi_wasm_bin.js?v=3';
+    import { WebGpuGlassRhi } from './rhi_webgpu.mjs?v=4';
+    import createNeoValdiModule from './wasm/neovaldi_wasm_bin.js?v=4';
 
     const canvas = document.getElementById('gpu-canvas');
     const statusEl = document.getElementById('status');
@@ -229,8 +229,15 @@
         // Desktop Trackpad / Mouse Wheel -> skip_drawing ScrollLayer TouchEventTypeWheel!
         canvas.addEventListener('wheel', (ev) => {
           ev.preventDefault();
+          const r = canvas.getBoundingClientRect();
+          const m = MODES[currentMode];
+          const scaleX = m.w / Math.max(1, r.width);
+          const scaleY = m.h / Math.max(1, r.height);
+          const modeMult = ev.deltaMode === 1 ? 20 : (ev.deltaMode === 2 ? r.height * 0.85 : 1);
+          const dxPts = ev.deltaX * modeMult * scaleX;
+          const dyPts = ev.deltaY * modeMult * scaleY;
           const p = toPt(ev);
-          mod._neovaldi_wheel_event(p.x, p.y, -ev.deltaX, -ev.deltaY, ev.timeStamp || performance.now());
+          mod._neovaldi_wheel_event(p.x, p.y, dxPts, dyPts, ev.timeStamp || performance.now());
         }, { passive: false });
 
         let lastTs = 0;

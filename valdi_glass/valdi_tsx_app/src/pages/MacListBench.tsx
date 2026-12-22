@@ -120,10 +120,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
           rimIntensity={0.78}
           justifyContent="center"
           alignItems="center"
-          onTap={() => {
-            const nextVel = s.scrollImpulseVal === 4400 ? 4401 : 4400;
-            app.setState({ scrollImpulseVal: nextVel });
-          }}
+          onTap={() => app.scrollBenchBy(1800)}
         >
           <label value="惯性飞滚" font={systemBoldFont(11)} textAlign="center" color={primaryText} width={58} height={15} />
         </custom-view>
@@ -134,31 +131,31 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
           backgroundColor={quietPillBg}
           justifyContent="center"
           alignItems="center"
-          onTap={() => {
-            const resetVal = s.scrollImpulseVal === 0 ? 0.1 : 0;
-            app.setState({ scrollImpulseVal: resetVal });
-          }}
+          onTap={app.scrollBenchToTop}
         >
           <label value="置顶" font={systemFont(11)} textAlign="center" color={subText} width={34} height={15} />
         </view>
       </view>
     </view>
 
-    {/* 2. Native C++ VSync Inertial ScrollView Viewport (clean borderless Apple InsetGrouped container) */}
-    <custom-view
-      iosClass="ValdiScrollView"
-      androidClass="ValdiScrollView"
-      macosClass="ValdiScrollView"
+    {/* 2. Official Valdi <scroll> Viewport (ViewNodeScrollState + Yoga Overflow::Scroll + C++ IOSScroller) */}
+    <scroll
+      ref={app.benchScrollRef}
+      onScroll={app.onBenchScroll}
+      onScrollEnd={app.onBenchScroll}
       width="100%"
       height={442}
       borderRadius={22}
       backgroundColor={isLight ? 'rgba(255,255,255,0.14)' : 'rgba(10,12,22,0.18)'}
-      clipToBounds={true}
-      scrollImpulse={s.scrollImpulseVal}
+      showsVerticalScrollIndicator={true}
+      bounces={true}
+      paddingLeft={8}
+      paddingRight={12}
+      paddingTop={8}
+      paddingBottom={14}
     >
-      <view ignoreParentViewport={true} position="absolute" left={6} right={10} top={6} paddingBottom={14} flexDirection="column">
         {/* SECTION A: macOS Finder OutlineGroup — Single Unified Inset Glass Card with Hairline Separators */}
-        <view flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={4} paddingLeft={10} paddingRight={8}>
+        <view width="100%" flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={4} paddingLeft={10} paddingRight={8}>
           <label value="访达文稿大纲" font={systemBoldFont(11)} color={subText} width={140} height={15} />
           <label value="OutlineGroup" font={systemFont(11)} textAlign="right" color={mutedText} width={100} height={15} />
         </view>
@@ -228,7 +225,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
         </custom-view>
 
         {/* SECTION B: macOS Activity Monitor Sortable Table — Calm Tabular Hierarchy */}
-        <view flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={4} paddingLeft={10} paddingRight={8}>
+        <view width="100%" flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={4} paddingLeft={10} paddingRight={8}>
           <label value="活动监视器" font={systemBoldFont(11)} color={subText} width={140} height={15} />
           <label value="点击列头排序" font={systemFont(11)} textAlign="right" color={mutedText} width={110} height={15} />
         </view>
@@ -317,7 +314,7 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
         </custom-view>
 
         {/* SECTION C: 108-Row Apple Settings & System Stream — Sleek Wafer-Thin Glass Cards, Zero Rainbow Clutter */}
-        <view flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={6} paddingLeft={10} paddingRight={8}>
+        <view width="100%" flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={6} paddingLeft={10} paddingRight={8}>
           <label value="系统偏好列表" font={systemBoldFont(11)} color={subText} width={140} height={15} />
           <label value="108 项 · 视锥剔除" font={systemFont(11)} textAlign="right" color={mutedText} width={120} height={15} />
         </view>
@@ -389,7 +386,6 @@ export function renderMacListBench(app: TahoeGlassController, t: ThemeTokens): v
             </view>;
           }
         })}
-      </view>
-    </custom-view>
+    </scroll>
   </view>;
 }

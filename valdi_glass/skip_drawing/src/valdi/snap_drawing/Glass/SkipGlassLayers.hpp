@@ -151,13 +151,11 @@ public:
 // plus liquid glass properties for custom-views using ValdiGlassView) onto base LayerClass.
 void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::AttributesBindingContext& binder);
 void bindSkipTextOpticalAttributes(Valdi::AttributesBindingContext& binder, const Ref<Resources>& resources);
-void bindSkipScrollOpticalAttributes(Valdi::AttributesBindingContext& binder);
 
 // Registers all 6 optical layer classes and their TSX aliases on SnapDrawingViewManager.
 void registerSkipGlassLayerClasses(SnapDrawingViewManager& viewManager,
                                    const Ref<Resources>& resources,
-                                   const Ref<LayerClass>& baseLayerClass,
-                                   const Ref<ILayerClass>& scrollLayerClass);
+                                   const Ref<LayerClass>& baseLayerClass);
 
 // Helper converting springDuration + springBounce to (stiffness, damping) for SpringAnimation.
 void computeAppleSpringStiffnessDamping(float durationSec, float bounce, double& outStiffness, double& outDamping);

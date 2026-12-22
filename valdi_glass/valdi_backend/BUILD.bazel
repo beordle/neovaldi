@@ -96,7 +96,6 @@ cc_binary(
     ],
     tags = ["manual"],
     deps = [
-        ":valdi_glass_backend",
         "//valdi:valdi_runtime_with_vm",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_core",

@@ -6,7 +6,6 @@
 //
 
 #include "ScrollLayerClass.hpp"
-#include "valdi/snap_drawing/Glass/SkipGlassLayers.hpp"
 #include "snap_drawing/cpp/Layers/Scroll/AndroidScroller.hpp"
 #include "snap_drawing/cpp/Layers/Scroll/IOSScroller.hpp"
 #include "valdi/runtime/Context/ViewNode.hpp"
@@ -148,30 +147,33 @@ void ScrollLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
     BIND_BOOLEAN_ATTRIBUTE(ScrollLayer, fadingEdgeEnd, false);
 
     REGISTER_PREPROCESSOR(scrollPerfLoggerBridge, false);
-    bindSkipScrollOpticalAttributes(binder);
 }
 
 // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
-Valdi::Result<Valdi::Void> ScrollLayerClass::apply_showsVerticalScrollIndicator(ScrollLayer& /*view*/,
-                                                                                bool /*value*/,
+Valdi::Result<Valdi::Void> ScrollLayerClass::apply_showsVerticalScrollIndicator(ScrollLayer& view,
+                                                                                bool value,
                                                                                 const AttributeContext& /*context*/) {
-    // TODO(simon): Implement scroll bar?
+    view.setShowsVerticalScrollIndicator(value);
     return Valdi::Void();
 }
 
 // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
-void ScrollLayerClass::reset_showsVerticalScrollIndicator(ScrollLayer& view, const AttributeContext& /*context*/) {}
+void ScrollLayerClass::reset_showsVerticalScrollIndicator(ScrollLayer& view, const AttributeContext& /*context*/) {
+    view.setShowsVerticalScrollIndicator(true);
+}
 
 // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
-Valdi::Result<Valdi::Void> ScrollLayerClass::apply_showsHorizontalScrollIndicator(ScrollLayer& /*view*/,
-                                                                                  bool /*value*/,
+Valdi::Result<Valdi::Void> ScrollLayerClass::apply_showsHorizontalScrollIndicator(ScrollLayer& view,
+                                                                                  bool value,
                                                                                   const AttributeContext& /*context*/) {
-    // TODO(simon): Implement scroll bar?
+    view.setShowsHorizontalScrollIndicator(value);
     return Valdi::Void();
 }
 
 // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
-void ScrollLayerClass::reset_showsHorizontalScrollIndicator(ScrollLayer& view, const AttributeContext& /*context*/) {}
+void ScrollLayerClass::reset_showsHorizontalScrollIndicator(ScrollLayer& view, const AttributeContext& /*context*/) {
+    view.setShowsHorizontalScrollIndicator(true);
+}
 
 // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
 Valdi::Result<Valdi::Void> ScrollLayerClass::apply_bouncesVerticalWithSmallContent(
