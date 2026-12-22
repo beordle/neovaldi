@@ -1,3 +1,4 @@
+import { GlassLoupeSlider } from 'glass_kit/src/GlassLoupeSlider';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
@@ -18,9 +19,8 @@ import {
 export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
   const {
-    isLight, primaryText, subText, cardTint, mergeLabel,
-    segTrackW, segItemW, segIndicatorW, segIndicatorH, segIndicatorX, segIndicatorY,
-    sliderTrackW, sliderFillW, liveRefract, activeMatFlags, cardBlur,
+    theme, isLight, primaryText, subText, cardTint, mergeLabel,
+    liveRefract, activeMatFlags, cardBlur,
     starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
   } = t;
           <view flexDirection="column" width="100%">
@@ -42,64 +42,17 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               padding={16}
             >
               <view flexDirection="row" alignItems="center" justifyContent="space-between" height={22} marginBottom={4}>
-                <label value="SwiftUI.Slider · 放大镜水滴滑块" font={systemBoldFont(14)} color={primaryText} width={220} height={20} />
+                <label value="SwiftUI.Slider · 放大镜水滴滑块" font={systemBoldFont(14)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={20} />
                 <label value={`${Math.round(s.loupePos * 100)}%`} font={systemBoldFont(14)} textAlign="right" color="#0A84FF" width={60} height={20} />
               </view>
               <label value="按住滑块左右拖动，拇指瞬间膨胀为透明折射水滴" font={systemFont(11)} color={subText} height={16} marginBottom={18} />
-              <view
-                width={296}
-                height={44}
-                alignSelf="center"
-                justifyContent="center"
-                touchAreaExtensionTop={8}
-                touchAreaExtensionBottom={8}
-                touchAreaExtensionLeft={12}
-                touchAreaExtensionRight={12}
-                onTouchStart={app.onLoupeTouchStart}
-                onTap={app.onLoupeTap}
-                onDrag={app.onLoupeDrag}
-                onTouchEnd={app.onLoupeTouchEnd}
-              >
-                {/* Track + Subpixel Fill */}
-                <view width={296} height={8} borderRadius={4} backgroundColor={isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.22)'}>
-                  <OpticalView
-                    width={Math.max(8, 296 * s.loupePos)}
-                    height={8}
-                    borderRadius={4}
-                    backgroundColor="#0A84FF"
-                    backgroundColorEnd="#5AC8FA"
-                    gradAngle={0}
-                  />
-                </view>
-                {/* 5 Detent Ticks */}
-                {[0, 1, 2, 3, 4].forEach(ti => {
-                  <view
-                    position="absolute"
-                    left={ti * 72 + 2}
-                    top={18}
-                    width={4}
-                    height={8}
-                    borderRadius={2}
-                    backgroundColor="rgba(255,255,255,0.55)"
-                  />;
-                })}
-                {/* iOS 26 Magnifying Liquid Glass Loupe Thumb: translationX for 0ms zero-layout subpixel finger lock, decoupled from droplet inflation! */}
-                <LiquidGlass
-                  position="absolute"
-                  left={0}
-                  top={s.loupeDragging ? 3 : 8}
-                  translationX={Math.max(0, Math.min(296 - (s.loupeDragging ? 52 : 34), 296 * s.loupePos - (s.loupeDragging ? 26 : 17)))}
-                  width={s.loupeDragging ? 52 : 34}
-                  height={s.loupeDragging ? 38 : 28}
-                  borderRadius={s.loupeDragging ? 19 : 14}
-                  glassBlurRadius={s.loupeDragging ? 0.06 : 0.45}
-                  glassTint={s.loupeDragging ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.82)'}
-                  bevelWidth={s.loupeDragging ? 16 : 8}
-                  refractStrength={s.loupeDragging ? 28 : 10}
-                  rimIntensity={s.loupeDragging ? 1.55 : 1.0}
-                  edrSpecularGain={s.loupeDragging ? 2.75 : 1.45}
-                />
-              </view>
+              <GlassLoupeSlider
+                value={s.loupePos}
+                onChange={app.onLoupeChange}
+                theme={theme}
+                tickCount={5}
+                accessibilityLabel="放大镜水滴滑块"
+              />
             </LiquidGlass>
 
             {/* G. Apple SwiftUI.Stepper + SwiftUI.Gauge */}
@@ -120,7 +73,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               padding={14}
             >
               <view flexDirection="row" alignItems="center" justifyContent="space-between" height={40} marginBottom={12}>
-                <view flexDirection="column" width={180} height={38}>
+                <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={38}>
                   <label value="Stepper + Gauge" font={systemBoldFont(15)} color={primaryText} height={20} />
                   <label value={`玻璃折射等级：${s.stepperVal} / 10`} font={systemFont(11)} color={subText} height={16} />
                 </view>
@@ -185,6 +138,8 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               </view>
               <view
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={96}
                 justifyContent="center"
                 alignItems="center"
@@ -219,7 +174,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                     font={systemFont(11)}
                     textAlign="center"
                     color={isLight ? 'rgba(0,0,0,0.34)' : 'rgba(255,255,255,0.42)'}
-                    width={168}
+                    width="100%"
                     height={16}
                   />
                 </view>
@@ -230,7 +185,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                     font={systemBoldFont(13)}
                     textAlign="center"
                     color={primaryText}
-                    width={168}
+                    width="100%"
                     height={18}
                   />
                 </view>
@@ -247,7 +202,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
                     font={systemFont(11)}
                     textAlign="center"
                     color={isLight ? 'rgba(0,0,0,0.34)' : 'rgba(255,255,255,0.42)'}
-                    width={168}
+                    width="100%"
                     height={16}
                   />
                 </view>
@@ -258,6 +213,8 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
             <view flexDirection="row" height={68} marginBottom={10}>
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={68}
                 marginRight={10}
                 borderRadius={20}
@@ -276,6 +233,8 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               </LiquidGlass>
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={68}
                 borderRadius={20}
                 glassBlurRadius={cardBlur}
@@ -297,6 +256,8 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
             <view flexDirection="row" height={68}>
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={68}
                 marginRight={8}
                 borderRadius={20}
@@ -315,6 +276,8 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               </LiquidGlass>
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={68}
                 marginRight={8}
                 borderRadius={20}
@@ -333,6 +296,8 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               </LiquidGlass>
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={68}
                 borderRadius={20}
                 glassBlurRadius={cardBlur}

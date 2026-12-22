@@ -1,3 +1,4 @@
+import { GlassRangeSlider } from 'glass_kit/src/GlassRangeSlider';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
@@ -18,9 +19,8 @@ import {
 export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
   const {
-    isLight, primaryText, subText, cardTint, mergeLabel,
-    segTrackW, segItemW, segIndicatorW, segIndicatorH, segIndicatorX, segIndicatorY,
-    sliderTrackW, sliderFillW, liveRefract, activeMatFlags, cardBlur,
+    theme, isLight, primaryText, subText, cardTint, mergeLabel,
+    liveRefract, activeMatFlags, cardBlur,
     starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
   } = t;
           <view flexDirection="column" width="100%">
@@ -105,6 +105,8 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               {/* Right: Apple SwiftUI.View.refreshable Pull-to-Refresh Liquid Droplet Bridge (L9542) */}
               <view
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={178}
                 flexDirection="column"
                 alignItems="center"
@@ -190,7 +192,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               padding={14}
             >
               <view flexDirection="row" justifyContent="space-between" alignItems="center" height={20} marginBottom={12}>
-                <label value="Emoji Reaction · 表情回应条" font={systemBoldFont(14)} color={primaryText} width={210} height={18} />
+                <label value="Emoji Reaction · 表情回应条" font={systemBoldFont(14)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={18} />
                 <label value={`${REACTION_EMOJIS[s.reactionIdx].icon} ${REACTION_EMOJIS[s.reactionIdx].name}`} font={systemBoldFont(12)} textAlign="right" color={REACTION_EMOJIS[s.reactionIdx].color} width={80} height={18} />
               </view>
               <LiquidGlass
@@ -310,6 +312,8 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                 font={s.inputText ? systemBoldFont(13) : systemFont(12)}
                 color={s.inputText ? primaryText : subText}
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={18}
               />
               <view
@@ -352,7 +356,7 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
               padding={14}
             >
               <view flexDirection="row" justifyContent="space-between" alignItems="center" height={18} marginBottom={10}>
-                <label value="Range Slider · 双滑块区间" font={systemBoldFont(13)} color={primaryText} width={180} height={18} />
+                <label value="Range Slider · 双滑块区间" font={systemBoldFont(13)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={18} />
                 <label
                   value={`¥${Math.round(s.rangeMin * 1000)} — ¥${Math.round(s.rangeMax * 1000)}`}
                   font={systemBoldFont(13)}
@@ -362,58 +366,13 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens):
                   height={18}
                 />
               </view>
-              <view
-                width={296}
-                height={34}
-                alignSelf="center"
-                justifyContent="center"
-                touchAreaExtensionTop={10}
-                touchAreaExtensionBottom={10}
-                touchAreaExtensionLeft={12}
-                touchAreaExtensionRight={12}
-                onTouchStart={app.onRangeTouchStart}
-                onDrag={app.onRangeDrag}
-                onTouchEnd={app.onRangeTouchEnd}
-              >
-                <view width={296} height={8} borderRadius={4} backgroundColor={isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.22)'} />
-                <OpticalView
-                  position="absolute"
-                  left={296 * s.rangeMin}
-                  top={13}
-                  width={Math.max(12, 296 * (s.rangeMax - s.rangeMin))}
-                  height={8}
-                  borderRadius={4}
-                  backgroundColor="#0A84FF"
-                  backgroundColorEnd="#30D158"
-                  gradAngle={0}
-                />
-                <LiquidGlass
-                  position="absolute"
-                  left={0}
-                  top={s.rangeActiveThumb === 1 ? 1 : 3}
-                  translationX={Math.max(0, Math.min(268, 296 * s.rangeMin - (s.rangeActiveThumb === 1 ? 17 : 14)))}
-                  width={s.rangeActiveThumb === 1 ? 34 : 28}
-                  height={s.rangeActiveThumb === 1 ? 32 : 28}
-                  borderRadius={16}
-                  glassBlurRadius={s.rangeActiveThumb === 1 ? 0.1 : 0.45}
-                  glassTint={s.rangeActiveThumb === 1 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.88)'}
-                  bevelWidth={10}
-                  refractStrength={s.rangeActiveThumb === 1 ? 24 : 10}
-                />
-                <LiquidGlass
-                  position="absolute"
-                  left={0}
-                  top={s.rangeActiveThumb === 2 ? 1 : 3}
-                  translationX={Math.max(0, Math.min(268, 296 * s.rangeMax - (s.rangeActiveThumb === 2 ? 17 : 14)))}
-                  width={s.rangeActiveThumb === 2 ? 34 : 28}
-                  height={s.rangeActiveThumb === 2 ? 32 : 28}
-                  borderRadius={16}
-                  glassBlurRadius={s.rangeActiveThumb === 2 ? 0.1 : 0.45}
-                  glassTint={s.rangeActiveThumb === 2 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.88)'}
-                  bevelWidth={10}
-                  refractStrength={s.rangeActiveThumb === 2 ? 24 : 10}
-                />
-              </view>
+              <GlassRangeSlider
+                lower={s.rangeMin}
+                upper={s.rangeMax}
+                onChange={app.onRangeChange}
+                theme={theme}
+                accessibilityLabel="价格区间"
+              />
             </LiquidGlass>
           </view>
 

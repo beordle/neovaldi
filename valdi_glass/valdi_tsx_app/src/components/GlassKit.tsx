@@ -1,4 +1,8 @@
+import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
+import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
+import { GlassTabBar, GlassTabBarItem } from 'glass_kit/src/GlassTabBar';
+import { GlassToggle } from 'glass_kit/src/GlassToggle';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
   CALC_ROWS,
@@ -34,89 +38,21 @@ export function renderBackgroundLayer(meshPreset: 'aurora' | 'midnight' | 'mist'
 /**
  * Layer 1 (Content) Shared Chrome: Header + Spring Toggle + Drag-to-Magnify Segmented Pill.
  */
+const NAV_LABELS = NAV_ITEMS.map(item => item.shortLabel);
+
 export function renderHeaderAndSegmented(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
-  const {
-    isLight, primaryText, subText,
-    segTrackW, segItemW, segIndicatorW, segIndicatorH, segIndicatorX, segIndicatorY,
-  } = t;
-        {/* 3. Clean Apple HIG Large Title + iOS 26 Capsule Switch */}
-        <view flexDirection="row" alignItems="center" justifyContent="space-between" height={40} marginBottom={8}>
-          <view flexDirection="column" width={250} height={40} justifyContent="center">
-            <label value="Liquid Glass" font={systemBoldFont(22)} color={primaryText} width={250} height={26} />
-            <label value="macOS Tahoe · iOS 26 Design" font={systemFont(11)} color={subText} width={250} height={14} />
-          </view>
-
-          {/* Tahoe Spring Toggle Switch */}
-          <view
-            width={52}
-            height={30}
-            borderRadius={15}
-            backgroundColor={s.toggleOn ? '#34C759' : (isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.20)')}
-            onTap={app.onToggleSwitch}
-          >
-            <OpticalView
-              position="absolute"
-              left={s.toggleOn ? 24 : 2}
-              top={2}
-              width={26}
-              height={26}
-              borderRadius={13}
-              backgroundColor="#FFFFFF"
-              springDuration={0.32}
-              springBounce={0.18}
-            />
-          </view>
-        </view>
-
-        {/* 4. Segmented Control with Flush Sheet-Glass Pill (swells into clear droplet only during drag!) */}
-        <view
-          width={segTrackW}
-          height={40}
-          borderRadius={20}
-          backgroundColor={isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.10)'}
-          flexDirection="row"
-          alignItems="center"
-          marginBottom={10}
-          touchAreaExtensionTop={6}
-          touchAreaExtensionBottom={6}
-          onTouchStart={app.onSegTouchStart}
-          onDrag={app.onSegDrag}
-          onTouchEnd={app.onSegTouchEnd}
-        >
-          <LiquidGlass
-            position="absolute"
-            left={segIndicatorX}
-            top={segIndicatorY}
-            width={segIndicatorW}
-            height={segIndicatorH}
-            borderRadius={segIndicatorH * 0.5}
-            glassBlurRadius={Math.max(0.08, 0.55 * (1.0 - s.segLift * 0.88))}
-            glassTint={isLight ? 'rgba(255,255,255,0.82)' : `rgba(255,255,255,${(0.20 - s.segLift * 0.08).toFixed(2)})`}
-            bevelWidth={6 + s.segLift * 8}
-            refractStrength={7 + s.segLift * 14}
-            rimIntensity={0.82 + s.segLift * 0.45}
-            edrSpecularGain={1.35 + s.segLift * 1.20}
-          />
-          {NAV_ITEMS.forEach((item, idx) => {
-            <view
-              width={segItemW}
-              height={40}
-              justifyContent="center"
-              alignItems="center"
-              onTap={() => app.onTapNav(idx)}
-            >
-              <label
-                value={item.shortLabel}
-                font={idx === s.activeNav ? systemBoldFont(13) : systemFont(13)}
-                textAlign="center"
-                color={idx === s.activeNav ? primaryText : subText}
-                width={segItemW}
-                height={18}
-              />
-      </view>;
-          })}
-        </view>
+  const { theme, primaryText, subText } = t;
+  <layout flexDirection="row" alignItems="center" height={40} marginBottom={8}>
+    <layout flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center" marginRight={12}>
+      <label value="Liquid Glass" font={systemBoldFont(22)} color={primaryText} height={26} />
+      <label value="macOS Tahoe · iOS 26 Design" font={systemFont(11)} color={subText} height={14} />
+    </layout>
+    <GlassToggle value={s.toggleOn} onChange={app.onChangeSwitch} theme={theme} accessibilityLabel="玻璃模糊" />
+  </layout>;
+  <layout marginBottom={10}>
+    <GlassSegmentedControl labels={NAV_LABELS} selectedIndex={s.activeNav} onChange={app.onSelectNav} theme={theme} />
+  </layout>;
 
 }
 
@@ -124,9 +60,21 @@ export function renderHeaderAndSegmented(app: TahoeGlassController, t: ThemeToke
  * Layer 2 (Overlay): Floating 5-Tab Liquid-Bridged Dock + Expanding Search Pill.
  * Isolated on `CompositorLayer::Overlay` -> dragging/tapping Dock never redraws Layer 1 cards!
  */
+const DOCK_WIDTH = 254;
+const DOCK_MINIMIZED_WIDTH = 124;
+const DOCK_MERGE_GROUP = 2;
+const DOCK_TABS: GlassTabBarItem[] = [
+  { label: '控制', glyph: '✦' },
+  { label: '控件', glyph: '◈' },
+  { label: '弹窗', glyph: '⚡' },
+  { label: '列表', glyph: '◎' },
+  { label: '互动', glyph: '◉' },
+];
+const DOCK_TABS_BADGED: GlassTabBarItem[] = DOCK_TABS.map((tab, index) => (index === 3 ? { ...tab, badged: true } : tab));
+
 export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
-  const { isLight, primaryText, subText, activeMatFlags } = t;
+  const { theme, isLight, primaryText, subText, activeMatFlags } = t;
         {/* 8. Apple iOS 26 Floating Glass TabBar + SearchToolbarBehavior.minimize Expanding Search Pill */}
         <OpticalView
           compositorLayer="overlay"
@@ -141,7 +89,8 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
         >
           {s.searchExpanded ? (
             <LiquidGlass
-              width={344}
+              width="100%"
+              maxWidth={344}
               height={52}
               borderRadius={26}
               glassBlurRadius={1.35}
@@ -158,19 +107,21 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
               paddingRight={10}
             >
               <label value="⌕" font={systemBoldFont(18)} color={subText} width={22} height={22} marginRight={6} />
-              <view flexDirection="row" alignItems="center" flexGrow={1} height={34}>
+              <view flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} flexBasis={0} height={34}>
                 {['全部', '液态', '晶体', '玉石'].forEach((tag, ti) => {
                   <view
-                    width={54}
+                    flexGrow={1}
+                    flexShrink={1}
+                    flexBasis={0}
+                    maxWidth={54}
                     height={30}
                     borderRadius={15}
                     backgroundColor={s.searchFilter === tag ? '#0A84FF' : (isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)')}
                     justifyContent="center"
-                    alignItems="center"
                     marginRight={6}
                     onTap={() => app.animateSpring({ searchFilter: tag, glassMaterial: ti === 0 ? 0 : (ti === 1 ? 0 : ti - 1), actionToast: `搜索筛选：${tag}` })}
                   >
-                    <label value={tag} font={systemBoldFont(12)} textAlign="center" color={s.searchFilter === tag ? '#FFFFFF' : primaryText} width={48} height={16} />
+                    <label value={tag} font={systemBoldFont(12)} textAlign="center" color={s.searchFilter === tag ? '#FFFFFF' : primaryText} height={16} />
       </view>;
                 })}
               </view>
@@ -187,134 +138,42 @@ export function renderFloatingDock(app: TahoeGlassController, t: ThemeTokens): v
               </view>
             </LiquidGlass>
           ) : (
-            <view flexDirection="row" alignItems="center" justifyContent="center" height={56}>
-              <LiquidGlass
-                width={s.tabMinimized ? 124 : 254}
-                height={48}
-                borderRadius={24}
-                glassBlurRadius={1.45}
-                glassTint={isLight ? 'rgba(255,255,255,0.62)' : 'rgba(20,24,38,0.46)'}
-                bevelWidth={10}
-                refractStrength={10}
-                rimIntensity={0.85}
-                mergeGroup={2}
-                materialFlags={activeMatFlags}
-                springDuration={0.40}
-                springBounce={0.18}
-                flexDirection="row"
-                alignItems="center"
-                paddingLeft={4}
-                paddingRight={4}
+            <layout flexDirection="row" alignItems="center" justifyContent="center" width="100%" height={56}>
+              <layout
+                width={s.tabMinimized ? DOCK_MINIMIZED_WIDTH : DOCK_WIDTH}
+                flexShrink={1}
                 marginRight={6}
               >
-                {s.tabMinimized ? (
-                  <LiquidGlass
-                    width={116}
-                    height={38}
-                    borderRadius={19}
-                    glassBlurRadius={0.28}
-                    glassTint={isLight ? 'rgba(255,255,255,0.82)' : 'rgba(255,255,255,0.20)'}
-                    bevelWidth={6}
-                    refractStrength={8}
-                    rimIntensity={0.92}
-                    justifyContent="center"
-                    alignItems="center"
-                    onTap={() => app.animateSpring({ tabMinimized: false }, 380, 28)}
-                  >
-                    <label value={s.activeTab === 0 ? '✦ 控制' : (s.activeTab === 1 ? '◈ 控件' : (s.activeTab === 2 ? '⚡ 弹窗' : (s.activeTab === 3 ? '◎ 列表' : '◉ 互动')))} font={systemBoldFont(12)} textAlign="center" color={primaryText} width={104} height={18} />
-                  </LiquidGlass>
-                ) : (
-                  <view flexDirection="row" alignItems="center" width={246} height={40}>
-                    {/* Sliding Liquid Glass Lens Selection Pill inside Bottom TabBar (C++ VSync AppleSpring!) */}
-                    <LiquidGlass
-                      position="absolute"
-                      left={s.activeTab * 49}
-                      top={1}
-                      width={48}
-                      height={38}
-                      borderRadius={19}
-                      glassBlurRadius={0.75}
-                      glassTint={isLight ? 'rgba(255,255,255,0.86)' : 'rgba(255,255,255,0.24)'}
-                      bevelWidth={6}
-                      refractStrength={9}
-                      rimIntensity={0.95}
-                      edrSpecularGain={1.55}
-                      springDuration={0.36}
-                      springBounce={0.16}
-                    />
-                    {[
-                      { label: '控制', idx: 0 },
-                      { label: '控件', idx: 1 },
-                      { label: '弹窗', idx: 2 },
-                      { label: '列表', idx: 3 },
-                      { label: '互动', idx: 4 },
-                    ].forEach((tb, ti) => {
-                      const active = s.activeTab === tb.idx;
-                      <view
-                        width={48}
-                        height={38}
-                        borderRadius={19}
-                        justifyContent="center"
-                        alignItems="center"
-                        marginRight={ti < 4 ? 1 : 0}
-                        onTap={() => app.animateSpring({ activeTab: tb.idx, menuOpen: false }, 420, 30)}
-                      >
-                        <label
-                          value={tb.label}
-                          font={active ? systemBoldFont(12) : systemFont(12)}
-                          textAlign="center"
-                          color={active ? primaryText : subText}
-                          width={44}
-                          height={16}
-                        />
-                        {tb.idx === 3 && s.badgeCount > 0 && !active ? (
-                          <view position="absolute" right={5} top={5} width={5} height={5} borderRadius={2.5} backgroundColor="#FF453A" />
-                        ) : undefined}
-                      </view>;
-                    })}
-                  </view>
-                )}
-              </LiquidGlass>
-              <LiquidGlass
-                width={44}
-                height={44}
-                borderRadius={22}
-                glassBlurRadius={1.45}
-                glassTint={isLight ? 'rgba(255,255,255,0.62)' : 'rgba(20,24,38,0.46)'}
-                bevelWidth={9}
-                refractStrength={10}
-                rimIntensity={0.85}
-                mergeGroup={2}
-                materialFlags={activeMatFlags}
-                springDuration={0.40}
-                springBounce={0.18}
-                justifyContent="center"
-                alignItems="center"
-                marginRight={6}
-                onTap={() => app.animateSpring({ searchExpanded: true, menuOpen: false }, 380, 28)}
-              >
-                <label value="⌕" font={systemBoldFont(17)} textAlign="center" color={primaryText} width={24} height={22} />
-              </LiquidGlass>
-              <LiquidGlass
-                width={44}
-                height={44}
-                borderRadius={22}
-                glassBlurRadius={1.45}
-                glassTint={isLight ? 'rgba(255,255,255,0.62)' : 'rgba(20,24,38,0.46)'}
-                bevelWidth={9}
-                refractStrength={10}
-                rimIntensity={0.85}
-                mergeGroup={2}
-                materialFlags={activeMatFlags}
-                springDuration={0.40}
-                springBounce={0.18}
-                justifyContent="center"
-                alignItems="center"
+                <GlassTabBar
+                  items={s.badgeCount > 0 ? DOCK_TABS_BADGED : DOCK_TABS}
+                  selectedIndex={s.activeTab}
+                  onChange={app.onSelectTab}
+                  theme={theme}
+                  minimized={s.tabMinimized}
+                  onExpand={app.onExpandTabBar}
+                  mergeGroup={DOCK_MERGE_GROUP}
+                  materialFlags={activeMatFlags}
+                />
+              </layout>
+              <layout marginRight={6}>
+                <GlassIconButton
+                  glyph="⌕"
+                  accessibilityLabel="搜索"
+                  onTap={app.onOpenSearch}
+                  theme={theme}
+                  mergeGroup={DOCK_MERGE_GROUP}
+                  materialFlags={activeMatFlags}
+                />
+              </layout>
+              <GlassIconButton
+                glyph="▴"
+                accessibilityLabel="材质面板"
                 onTap={app.onToggleSheet}
-              >
-                <label value="▴" font={systemBoldFont(15)} textAlign="center" color={primaryText} width={24} height={20} />
-              </LiquidGlass>
-            </view>
+                theme={theme}
+                mergeGroup={DOCK_MERGE_GROUP}
+                materialFlags={activeMatFlags}
+              />
+            </layout>
           )}
         </OpticalView>
 
@@ -360,8 +219,8 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             padding={10}
           >
             {[
-              { title: '✦ 切换至极光主题', action: () => app.onTapNav(0) },
-              { title: '☾ 切换至暗夜主题', action: () => app.onTapNav(1) },
+              { title: '✦ 切换至极光主题', action: () => app.onSelectNav(0) },
+              { title: '☾ 切换至暗夜主题', action: () => app.onSelectNav(1) },
               { title: '◈ 打开材质实验室', action: () => app.onToggleSheet() },
               { title: '× 关闭浮层菜单',   action: () => {} },
             ].forEach((row, ri) => {
@@ -438,6 +297,8 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             {GLASS_MATERIALS.forEach((m, mi) => {
               <view
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={46}
                 marginRight={mi < 3 ? 8 : 0}
                 borderRadius={16}
@@ -495,7 +356,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           <view width={36} height={36} borderRadius={18} backgroundColor="#30D158" justifyContent="center" alignItems="center" marginRight={12}>
             <label value="✓" font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={24} height={22} />
           </view>
-          <view flexDirection="column" flexGrow={1} height={38} justifyContent="center">
+          <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={38} justifyContent="center">
             <label value="AirDrop · Liquid Glass 已就绪" font={systemBoldFont(14)} color={primaryText} height={19} />
             <label value="点击横幅由 C++ AppleSpring 弹性收起" font={systemFont(11)} color={subText} height={16} />
           </view>
@@ -515,6 +376,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           >
             <LiquidGlass
               width={300}
+              maxWidth="100%"
               height={196}
               borderRadius={30}
               glassBlurRadius={1.9}
@@ -550,6 +412,8 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               <view flexDirection="row" height={44}>
                 <LiquidGlass
                   flexGrow={1}
+                  flexShrink={1}
+                  flexBasis={0}
                   height={44}
                   marginRight={10}
                   borderRadius={22}
@@ -565,6 +429,8 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 </LiquidGlass>
                 <LiquidGlass
                   flexGrow={1}
+                  flexShrink={1}
+                  flexBasis={0}
                   height={44}
                   borderRadius={22}
                   glassBlurRadius={1.0}
@@ -666,6 +532,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             {/* Elevated Preview Card */}
             <LiquidGlass
               width={296}
+              maxWidth="100%"
               height={160}
               marginBottom={14}
               borderRadius={28}
@@ -702,7 +569,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
             >
               {[
                 { title: '✦ 应用至全局渲染器', color: primaryText, fn: () => app.setState({ previewMenuOpen: false, bannerOpen: true }) },
-                { title: '◈ 切换至晨雾浅色主题', color: primaryText, fn: () => { app.onTapNav(2); app.setState({ previewMenuOpen: false }); } },
+                { title: '◈ 切换至晨雾浅色主题', color: primaryText, fn: () => { app.onSelectNav(2); app.setState({ previewMenuOpen: false }); } },
                 { title: '× 关闭聚焦预览', color: '#FF453A', fn: () => app.setState({ previewMenuOpen: false }) },
               ].forEach((m, mi) => {
                 <view
@@ -802,6 +669,7 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
           >
             <LiquidGlass
               width={316}
+              maxWidth="100%"
               height={324}
               borderRadius={30}
               glassBlurRadius={2.1}
@@ -913,6 +781,8 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
               <view flexDirection="row" height={36} marginTop={4}>
                 <view
                   flexGrow={1}
+                  flexShrink={1}
+                  flexBasis={0}
                   height={36}
                   marginRight={6}
                   borderRadius={14}
@@ -925,6 +795,8 @@ export function renderGlassOverlays(app: TahoeGlassController, t: ThemeTokens): 
                 </view>
                 <view
                   flexGrow={1}
+                  flexShrink={1}
+                  flexBasis={0}
                   height={36}
                   borderRadius={14}
                   backgroundColor="rgba(10,132,255,0.24)"

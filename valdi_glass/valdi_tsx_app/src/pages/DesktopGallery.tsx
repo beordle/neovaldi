@@ -19,8 +19,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
   const s = app.state;
   const {
     isLight, primaryText, subText, cardTint, mergeLabel,
-    segTrackW, segItemW, segIndicatorW, segIndicatorH, segIndicatorX, segIndicatorY,
-    sliderTrackW, sliderFillW, liveRefract, activeMatFlags, cardBlur,
+    liveRefract, activeMatFlags, cardBlur,
     starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
   } = t;
     <view width="100%" height="100%" flexDirection="row" padding={16}>
@@ -72,7 +71,7 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             justifyContent="center"
             paddingLeft={14}
             marginBottom={8}
-            onTap={() => app.onTapNav(idx)}
+            onTap={() => app.onSelectNav(idx)}
           >
             <label
               value={item.label}
@@ -97,6 +96,8 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
         <view flexDirection="row" height={310} marginBottom={22}>
           <LiquidGlass
             flexGrow={1}
+            flexShrink={1}
+            flexBasis={0}
             height={300}
             marginRight={18}
             borderRadius={28}
@@ -114,6 +115,8 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             <view flexDirection="row" height={96} marginBottom={14}>
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={96}
                 marginRight={12}
                 borderRadius={20}
@@ -138,6 +141,8 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
 
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={96}
                 borderRadius={20}
                 glassBlurRadius={1.25}
@@ -204,6 +209,8 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
                 {row.forEach((key, ci) => {
                   <view
                     flexGrow={1}
+                    flexShrink={1}
+                    flexBasis={0}
                     height={48}
                     marginRight={ci < 3 ? 8 : 0}
                     borderRadius={24}

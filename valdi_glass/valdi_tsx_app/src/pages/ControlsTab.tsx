@@ -19,8 +19,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
   const s = app.state;
   const {
     isLight, primaryText, subText, cardTint, mergeLabel,
-    segTrackW, segItemW, segIndicatorW, segIndicatorH, segIndicatorX, segIndicatorY,
-    sliderTrackW, sliderFillW, liveRefract, activeMatFlags, cardBlur,
+    liveRefract, activeMatFlags, cardBlur,
     starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
   } = t;
           <view flexDirection="column" width="100%">
@@ -39,7 +38,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 font={systemBoldFont(12)}
                 textAlign="center"
                 color={primaryText}
-                width={320}
+                width="100%"
                 height={18}
               />
             </VariableBlur>
@@ -66,6 +65,8 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               <view flexDirection="row" alignItems="center" height={48}>
                 <LiquidGlass
                   flexGrow={1}
+                  flexShrink={1}
+                  flexBasis={0}
                   height={s.glassBtnPress ? 44 : 48}
                   marginRight={10}
                   borderRadius={24}
@@ -88,6 +89,8 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 </LiquidGlass>
                 <LiquidGlass
                   flexGrow={1}
+                  flexShrink={1}
+                  flexBasis={0}
                   height={s.prominentPress ? 44 : 48}
                   borderRadius={24}
                   glassBlurRadius={1.0}
@@ -132,6 +135,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               <view flexDirection="row" alignItems="center" height={56}>
                 <LiquidGlass
                   width={s.toolbarExpanded ? 290 : 54}
+                  flexShrink={1}
                   height={54}
                   borderRadius={27}
                   glassBlurRadius={1.0}
@@ -150,15 +154,15 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
                 >
                   <label value={s.toolbarExpanded ? '×' : '+'} font={systemBoldFont(22)} textAlign="center" color={primaryText} width={26} height={26} />
                   {s.toolbarExpanded ? (
-                    <view flexDirection="row" alignItems="center" marginLeft={14} height={40}>
-                      <view width={64} height={34} borderRadius={17} backgroundColor="rgba(10,132,255,0.32)" justifyContent="center" alignItems="center" marginRight={8} onTap={() => app.setState({ actionToast: '动作：✦ 极光脉冲' })}>
-                        <label value="✦ 极光" font={systemBoldFont(12)} textAlign="center" color={primaryText} width={56} height={16} />
+                    <view flexDirection="row" alignItems="center" marginLeft={14} flexGrow={1} flexShrink={1} flexBasis={0} height={40}>
+                      <view flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(10,132,255,0.32)" justifyContent="center" alignItems="center" marginRight={8} onTap={() => app.setState({ actionToast: '动作：✦ 极光脉冲' })}>
+                        <label value="✦ 极光" font={systemBoldFont(12)} textAlign="center" color={primaryText} width="100%" height={16} />
                       </view>
-                      <view width={64} height={34} borderRadius={17} backgroundColor="rgba(48,209,88,0.32)" justifyContent="center" alignItems="center" marginRight={8} onTap={() => app.setState({ actionToast: '动作：◎ 隔空投送' })}>
-                        <label value="◎ 投送" font={systemBoldFont(12)} textAlign="center" color={primaryText} width={56} height={16} />
+                      <view flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(48,209,88,0.32)" justifyContent="center" alignItems="center" marginRight={8} onTap={() => app.setState({ actionToast: '动作：◎ 隔空投送' })}>
+                        <label value="◎ 投送" font={systemBoldFont(12)} textAlign="center" color={primaryText} width="100%" height={16} />
                       </view>
-                      <view width={64} height={34} borderRadius={17} backgroundColor="rgba(255,159,10,0.36)" justifyContent="center" alignItems="center" onTap={app.onToggleSheet}>
-                        <label value="◈ 材质" font={systemBoldFont(12)} textAlign="center" color={primaryText} width={56} height={16} />
+                      <view flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(255,159,10,0.36)" justifyContent="center" alignItems="center" onTap={app.onToggleSheet}>
+                        <label value="◈ 材质" font={systemBoldFont(12)} textAlign="center" color={primaryText} width="100%" height={16} />
                       </view>
                     </view>
                   ) : undefined}
@@ -170,6 +174,8 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
             <view flexDirection="row" height={78} marginBottom={12}>
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={78}
                 marginRight={10}
                 borderRadius={22}
@@ -188,6 +194,8 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               </LiquidGlass>
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={78}
                 borderRadius={22}
                 glassBlurRadius={cardBlur}
@@ -239,7 +247,7 @@ export function renderControlsTab(app: TahoeGlassController, t: ThemeTokens): vo
               >
                 <label value="♪" font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={24} height={22} />
               </OpticalView>
-              <view flexDirection="column" flexGrow={1} height={36} justifyContent="center">
+              <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={36} justifyContent="center">
                 <label value="Tahoe 26 · Liquid Glass" font={systemBoldFont(13)} color={primaryText} height={18} />
                 <label value={s.isPlaying ? '正在播放 · TabViewBottomAccessory' : '已暂停 · 点击右侧继续'} font={systemFont(11)} color={subText} height={15} />
               </view>

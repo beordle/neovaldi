@@ -1,3 +1,4 @@
+import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
@@ -8,57 +9,25 @@ import {
 } from '../theme/tokens';
 import { renderMacListBench } from './MacListBench';
 
+const LIST_MODE_LABELS = ['表单与菜单', '访达与监视器 (120)'];
+
 export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
   const {
-    isLight, primaryText, subText, cardTint,
-    segTrackW, liveRefract, activeMatFlags, cardBlur,
+    theme, isLight, primaryText, subText, cardTint,
+    liveRefract, activeMatFlags, cardBlur,
   } = t;
           <view flexDirection="column" width="100%">
             {/* Mode Switcher: Quiet Apple Tahoe Segmented Glass Pill (zero opaque neon blue blocks!) */}
-            <view
-              width={segTrackW}
-              height={36}
-              borderRadius={18}
-              backgroundColor={isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.08)'}
-              flexDirection="row"
-              alignItems="center"
-              marginBottom={10}
-            >
-              <LiquidGlass
-                position="absolute"
-                left={s.listBenchMode ? 180 : 3}
-                top={3}
-                width={177}
-                height={30}
-                borderRadius={15}
-                glassBlurRadius={0.40}
-                glassTint={isLight ? 'rgba(255,255,255,0.84)' : 'rgba(255,255,255,0.18)'}
-                bevelWidth={6}
-                refractStrength={7}
-                rimIntensity={0.85}
-                springDuration={0.34}
-                springBounce={0.15}
+            <layout marginBottom={10}>
+              <GlassSegmentedControl
+                labels={LIST_MODE_LABELS}
+                selectedIndex={s.listBenchMode ? 1 : 0}
+                onChange={app.onSelectListMode}
+                theme={theme}
+                height={36}
               />
-              <view
-                width={180}
-                height={36}
-                justifyContent="center"
-                alignItems="center"
-                onTap={() => app.animateSpring({ listBenchMode: false }, 400, 30)}
-              >
-                <label value="表单与菜单" font={!s.listBenchMode ? systemBoldFont(12) : systemFont(12)} textAlign="center" color={!s.listBenchMode ? primaryText : subText} width={160} height={16} />
-              </view>
-              <view
-                width={180}
-                height={36}
-                justifyContent="center"
-                alignItems="center"
-                onTap={() => app.animateSpring({ listBenchMode: true }, 400, 30)}
-              >
-                <label value="访达与监视器 (120)" font={s.listBenchMode ? systemBoldFont(12) : systemFont(12)} textAlign="center" color={s.listBenchMode ? primaryText : subText} width={166} height={16} />
-              </view>
-            </view>
+            </layout>
 
             {s.listBenchMode ? renderMacListBench(app, t) : (
             <view flexDirection="column" width="100%">
@@ -141,7 +110,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 >
                   <label value={s.swipePinned ? '★' : '✉'} font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={26} height={22} />
                 </view>
-                <view flexDirection="column" flexGrow={1} height={44} justifyContent="center">
+                <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={44} justifyContent="center">
                   <label
                     value={s.swipePinned ? '★ 已置顶 · swipeActions 列表行' : 'SwiftUI.swipeActions 列表行'}
                     font={systemBoldFont(14)}
@@ -189,7 +158,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 height={32}
                 onTap={() => app.animateSpring({ disclosureOpen: !s.disclosureOpen }, 360, 26)}
               >
-                <view flexDirection="column" width={240} height={32} justifyContent="center">
+                <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={32} justifyContent="center">
                   <label value="DisclosureGroup · 折叠面板" font={systemBoldFont(14)} color={primaryText} height={19} />
                   <label value={s.disclosureOpen ? '点击收起光学高级参数' : '点击弹簧展开内部选项'} font={systemFont(10)} color={subText} height={14} />
                 </view>
@@ -207,11 +176,11 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
               {s.disclosureOpen ? (
                 <view flexDirection="column" marginTop={12}>
                   <view flexDirection="row" justifyContent="space-between" alignItems="center" height={34} borderRadius={12} backgroundColor={isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.10)'} paddingLeft={12} paddingRight={12} marginBottom={6}>
-                    <label value="光学色散折射" font={systemFont(12)} color={subText} width={120} height={16} />
+                    <label value="光学色散折射" font={systemFont(12)} color={subText} flexGrow={1} flexShrink={1} flexBasis={0} height={16} />
                     <label value="开启 · 3 通道微偏" font={systemBoldFont(12)} textAlign="right" color="#30D158" width={140} height={16} />
                   </view>
                   <view flexDirection="row" justifyContent="space-between" alignItems="center" height={34} borderRadius={12} backgroundColor={isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.10)'} paddingLeft={12} paddingRight={12}>
-                    <label value="TBDR 脏矩形裁剪" font={systemFont(12)} color={subText} width={120} height={16} />
+                    <label value="TBDR 脏矩形裁剪" font={systemFont(12)} color={subText} flexGrow={1} flexShrink={1} flexBasis={0} height={16} />
                     <label value="Vulkan 1.1 · 0 降级" font={systemBoldFont(12)} textAlign="right" color="#5AC8FA" width={140} height={16} />
                   </view>
                 </view>
@@ -234,7 +203,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
               padding={14}
             >
               <view flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={10}>
-                <label value="ColorPicker · 液态调色盘" font={systemBoldFont(14)} color={primaryText} width={190} height={19} />
+                <label value="ColorPicker · 液态调色盘" font={systemBoldFont(14)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={19} />
                 <label value={SWATCH_COLORS[s.colorIdx].name} font={systemBoldFont(13)} textAlign="right" color={SWATCH_COLORS[s.colorIdx].hex} width={80} height={18} />
               </view>
               <view flexDirection="row" alignItems="center" justifyContent="space-between" height={42}>
@@ -275,7 +244,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
               padding={14}
             >
               <view flexDirection="row" justifyContent="space-between" alignItems="center" height={32} marginBottom={12}>
-                <view flexDirection="column" width={180} height={32}>
+                <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={32}>
                   <label value="ProgressView · 液态进度" font={systemBoldFont(14)} color="#FFFFFF" height={18} />
                   <label value={s.progressVal >= 0.99 ? '着色器管线已就绪 ✓' : `实时同步主色 · ${Math.round(s.progressVal * 100)}%`} font={systemFont(11)} color="rgba(255,255,255,0.88)" height={14} />
                 </view>
@@ -325,6 +294,8 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
                 const active = ((s.chipMask >> ci) & 1) === 1;
                 <LiquidGlass
                   flexGrow={1}
+                  flexShrink={1}
+                  flexBasis={0}
                   height={42}
                   marginRight={ci < 3 ? 8 : 0}
                   borderRadius={21}
@@ -347,6 +318,8 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
             <view flexDirection="row" height={66}>
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={66}
                 marginRight={10}
                 borderRadius={20}
@@ -365,6 +338,8 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
               </LiquidGlass>
               <LiquidGlass
                 flexGrow={1}
+                flexShrink={1}
+                flexBasis={0}
                 height={66}
                 borderRadius={20}
                 glassBlurRadius={cardBlur}

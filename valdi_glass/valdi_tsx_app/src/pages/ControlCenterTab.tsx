@@ -1,3 +1,4 @@
+import { GlassSlider } from 'glass_kit/src/GlassSlider';
 import { JfaGlass, LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import {
@@ -18,9 +19,8 @@ import {
 export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens): void {
   const s = app.state;
   const {
-    isLight, primaryText, subText, cardTint, mergeLabel,
-    segTrackW, segItemW, segIndicatorW, segIndicatorH, segIndicatorX, segIndicatorY,
-    sliderTrackW, sliderFillW, liveRefract, activeMatFlags, cardBlur,
+    theme, isLight, primaryText, subText, cardTint, mergeLabel,
+    liveRefract, activeMatFlags, cardBlur,
     starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
   } = t;
           <view flexDirection="column" width="100%">
@@ -44,6 +44,8 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
           <view flexDirection="row" height={78} marginBottom={8}>
             <LiquidGlass
               flexGrow={1}
+              flexShrink={1}
+              flexBasis={0}
               height={78}
               marginRight={10}
               borderRadius={16}
@@ -76,6 +78,8 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
             </LiquidGlass>
             <LiquidGlass
               flexGrow={1}
+              flexShrink={1}
+              flexBasis={0}
               height={78}
               borderRadius={16}
               glassBlurRadius={1.2}
@@ -129,28 +133,15 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               <label value="−" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
             </view>
 
-            <view
-              width={sliderTrackW}
-              height={28}
-              borderRadius={14}
-              backgroundColor={isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.18)'}
-              marginRight={10}
-              touchAreaExtensionTop={10}
-              touchAreaExtensionBottom={10}
-              touchAreaExtensionLeft={6}
-              touchAreaExtensionRight={6}
-              onTouchStart={app.onSliderTouchStart}
-              onTap={app.onTapSlider}
-              onDrag={app.onSliderDrag}
-              onTouchEnd={app.onSliderTouchEnd}
-            >
-            <OpticalView
-              width={sliderFillW}
-              height={28}
-              borderRadius={14}
-              backgroundColor="#FFFFFF"
-            />
-            </view>
+            <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}>
+              <GlassSlider
+                value={s.sliderPos}
+                onChange={app.onSliderChange}
+                onChangeEnd={app.onSliderChangeEnd}
+                theme={theme}
+                accessibilityLabel="液态折射强度"
+              />
+            </layout>
 
             <view
               width={40}
@@ -187,6 +178,8 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
               {row.forEach((key, ci) => {
                 <view
                   flexGrow={1}
+                  flexShrink={1}
+                  flexBasis={0}
                   height={36}
                   marginRight={ci < 3 ? 8 : 0}
                   borderRadius={18}
@@ -212,6 +205,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
         <view flexDirection="row" alignItems="center" height={86}>
           <LiquidGlass
             width={176}
+            flexShrink={1}
             height={52}
             borderRadius={26}
             glassBlurRadius={1.2}
@@ -233,7 +227,7 @@ export function renderControlCenterTab(app: TahoeGlassController, t: ThemeTokens
             onTouchEnd={app.onMergeTouchEnd}
             onTap={app.onToggleMerge}
           >
-            <label value={mergeLabel} font={systemBoldFont(14)} textAlign="center" color={primaryText} width={160} height={20} />
+            <label value={mergeLabel} font={systemBoldFont(14)} textAlign="center" color={primaryText} width="100%" height={20} />
           </LiquidGlass>
           <LiquidGlass
             width={52}

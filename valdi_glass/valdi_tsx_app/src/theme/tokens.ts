@@ -1,3 +1,4 @@
+import { DARK_GLASS_THEME, GlassTheme, LIGHT_GLASS_THEME } from 'glass_kit/src/GlassTheme';
 import { ElementRef } from 'valdi_core/src/ElementRef';
 
 export interface SpringChannel {
@@ -17,14 +18,8 @@ export interface TahoeGlassState {
   calcDisplay: string;
   mergeClicks: number;
   // Live spring-interpolated visual channels (auto-stop when settled -> 0% idle CPU/GPU!)
-  segPos: number;       // 0..2
   segVel: number;       // real pt/s for liquid squish
-  segLift: number;      // 0..1 magnifying water-droplet lift during drag/slide
-  switchPos: number;    // 0..1
-  switchStretch: number;// 0..10pt horizontal pill stretch during toggle
   sliderPos: number;    // 0..1
-  sliderOver: number;   // rubber-band over-stretch at ends
-  sliderDragging: boolean;
   mergeGap: number;     // 6pt (fused) .. 46pt (snapped apart)
   mergeVel: number;     // real pt/s for liquid squish
   mergeBloom: number;   // 0..1 tactile press light-field pulse
@@ -53,7 +48,6 @@ export interface TahoeGlassState {
   menuOpen: boolean;
   // Tab 2: iOS 26 Loupe Slider + Glass Stepper/Gauge + Glass Alert Modal + Dynamic Banner
   loupePos: number;      // 0..1
-  loupeDragging: boolean;
   stepperVal: number;    // 0..10
   alertOpen: boolean;
   bannerOpen: boolean;
@@ -94,7 +88,6 @@ export interface TahoeGlassState {
   inputText: string;
   rangeMin: number;      // 0..1
   rangeMax: number;      // 0..1
-  rangeActiveThumb: number; // 0=none, 1=min, 2=max
   undoToastOpen: boolean;
   undoToastMsg: string;
   // macOS 26 Native List / Table / OutlineGroup + 120-Row Big-Canvas Stress Benchmark
@@ -183,33 +176,30 @@ export interface TahoeGlassController {
   state: TahoeGlassState;
   setState(partial: Partial<TahoeGlassState>): void;
   animateSpring(partial: Partial<TahoeGlassState>, stiffness?: number, damping?: number): void;
-  onTapNav(idx: number): void;
-  onToggleSwitch(): void;
+  onSelectNav(index: number): void;
+  onSelectTab(index: number): void;
+  onExpandTabBar(): void;
+  onOpenSearch(): void;
+  onSelectListMode(index: number): void;
+  onChangeSwitch(value: boolean): void;
   onToggleWifi(): void;
   onToggleAirdrop(): void;
   onStepSlider(delta: number): void;
-  onTapSlider(e: TouchPointEvent): void;
+  onSliderChange(value: number): void;
+  onSliderChangeEnd(value: number): void;
+  onLoupeChange(value: number): void;
+  onRangeChange(lower: number, upper: number): void;
   onTapCalcKey(key: string): void;
   onToggleMerge(): void;
   onTapStar(): void;
   onToggleSheet(): void;
   triggerRefreshDemo(): void;
-  onSegTouchStart(e: TouchPointEvent): void;
-  onSegDrag(e: TouchPointEvent): void;
-  onSegTouchEnd(e: TouchPointEvent): void;
-  onSliderTouchStart(e: TouchPointEvent): void;
-  onSliderDrag(e: TouchPointEvent): void;
-  onSliderTouchEnd(): void;
   onMergeTouchStart(e: TouchPointEvent): void;
   onMergeDrag(e: TouchPointEvent): void;
   onMergeTouchEnd(): void;
   onSheetTouchStart(e: TouchPointEvent): void;
   onSheetDrag(e: TouchPointEvent): void;
   onSheetTouchEnd(): void;
-  onLoupeTouchStart(e: TouchPointEvent): void;
-  onLoupeDrag(e: TouchPointEvent): void;
-  onLoupeTap(e: TouchPointEvent): void;
-  onLoupeTouchEnd(): void;
   onPickerTouchStart(e: TouchPointEvent): void;
   onPickerDrag(e: TouchPointEvent): void;
   onSwipeTouchStart(e: TouchPointEvent): void;
@@ -228,9 +218,6 @@ export interface TahoeGlassController {
   onReactionDrag(e: TouchPointEvent): void;
   onReactionTouchEnd(): void;
   onCarouselDrag(e: TouchPointEvent): void;
-  onRangeTouchStart(e: TouchPointEvent): void;
-  onRangeDrag(e: TouchPointEvent): void;
-  onRangeTouchEnd(): void;
   readonly benchScrollRef: ElementRef;
   onBenchScroll(e: { x: number; y: number }): void;
   scrollBenchBy(dy: number): void;
@@ -238,19 +225,12 @@ export interface TahoeGlassController {
 }
 
 export interface ThemeTokens {
+  theme: GlassTheme;
   isLight: boolean;
   primaryText: string;
   subText: string;
   cardTint: string;
   mergeLabel: string;
-  segTrackW: number;
-  segItemW: number;
-  segIndicatorW: number;
-  segIndicatorH: number;
-  segIndicatorX: number;
-  segIndicatorY: number;
-  sliderTrackW: number;
-  sliderFillW: number;
   liveRefract: number;
   activeMatFlags: number;
   cardBlur: number;
@@ -264,22 +244,13 @@ export interface ThemeTokens {
 
 export function computeThemeTokens(s: TahoeGlassState): ThemeTokens {
   const isLight = s.meshPreset === 'mist';
+  const theme = isLight ? LIGHT_GLASS_THEME : DARK_GLASS_THEME;
   const primaryText = isLight ? '#16161E' : '#FFFFFF';
   const subText = isLight ? 'rgba(22,22,30,0.56)' : 'rgba(255,255,255,0.62)';
   const cardTint = isLight ? 'rgba(255,255,255,0.44)' : 'rgba(255,255,255,0.11)';
   const mergeLabel = s.merged
     ? (s.mergeClicks > 0 ? `液态融合 · #${s.mergeClicks}` : '点击拉断液桥')
     : '点击吸附融合';
-  const segTrackW = 360;
-  const segItemW = 116;
-  const segLiftH = s.segLift * 5;
-  const segIndicatorW = segItemW + s.segLift * 6;
-  const segIndicatorH = 34 + segLiftH;
-  const segIndicatorX = 6 + s.segPos * segItemW - s.segLift * 3;
-  const segIndicatorY = 3 - segLiftH * 0.5;
-  const sliderTrackW = 224;
-  // Subpixel floating-point width (ZERO Math.round stair-stepping on 3.5x displays, full 0..100% range!)
-  const sliderFillW = Math.max(14, Math.min(sliderTrackW + 10, sliderTrackW * s.sliderPos + s.sliderOver));
   const liveRefract = 6 + s.sliderPos * 10;
   const matPreset = GLASS_MATERIALS[s.glassMaterial] ?? GLASS_MATERIALS[0];
   const activeMatFlags = matPreset.flags;
@@ -291,9 +262,8 @@ export function computeThemeTokens(s: TahoeGlassState): ThemeTokens {
   const sheetBottom = s.sheetOpen ? (-s.sheetDragY) : (-sheetH - 32);
   const sheetProgress = s.sheetOpen ? Math.max(0, Math.min(1, 1 - s.sheetDragY / sheetH)) : 0;
   return {
-    isLight, primaryText, subText, cardTint, mergeLabel,
-    segTrackW, segItemW, segIndicatorW, segIndicatorH, segIndicatorX, segIndicatorY,
-    sliderTrackW, sliderFillW, liveRefract, activeMatFlags, cardBlur,
+    theme, isLight, primaryText, subText, cardTint, mergeLabel,
+    liveRefract, activeMatFlags, cardBlur,
     starSize, starPad, activeMergeGap, sheetH, sheetBottom, sheetProgress,
   };
 }

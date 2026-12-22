@@ -61,14 +61,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     merged: true,
     calcDisplay: '2,048',
     mergeClicks: 0,
-    segPos: 0,
     segVel: 0,
-    segLift: 0,
-    switchPos: 1,
-    switchStretch: 0,
     sliderPos: 0.72,
-    sliderOver: 0,
-    sliderDragging: false,
     mergeGap: 6,
     mergeVel: 0,
     mergeBloom: 0,
@@ -93,7 +87,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     searchFilter: '全部',
     menuOpen: false,
     loupePos: 0.62,
-    loupeDragging: false,
     stepperVal: 7,
     alertOpen: false,
     bannerOpen: false,
@@ -129,7 +122,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     inputText: 'Valdi Glass 26',
     rangeMin: 0.22,
     rangeMax: 0.78,
-    rangeActiveThumb: 0,
     undoToastOpen: false,
     undoToastMsg: '',
     listBenchMode: true,
@@ -142,7 +134,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   readonly benchScrollRef = new ElementRef();
   private benchScrollY = 0;
-  private segDragging = false;
   private mergeDragBaseGap = 6;
   private pickerDragBaseIdx = 2;
   private swipeDragBaseX = 0;
@@ -153,91 +144,25 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     });
   };
 
-  // --- 1. Header Theme Segmented Pill (Instant tap + 1:1 drag droplet) ---
-  onTapNav = (index: number): void => {
-    const idx = Math.max(0, Math.min(2, index));
-    const preset = NAV_ITEMS[idx]?.preset ?? 'aurora';
-    this.segDragging = false;
-    if (this.state.activeNav !== idx || this.state.meshPreset !== preset || this.state.segPos !== idx || this.state.segLift !== 0) {
-      this.animateSpring({ activeNav: idx, meshPreset: preset, segPos: idx, segLift: 0 }, 460, 32);
-    }
+  // --- 1. Wallpaper theme ---
+  onSelectNav = (index: number): void => {
+    const preset = NAV_ITEMS[index]?.preset ?? 'aurora';
+    this.setState({ activeNav: index, meshPreset: preset });
   };
 
-  onSegTouchStart = (e: TouchPointEvent): void => {
-    this.segDragging = false;
-    const idx = Math.max(0, Math.min(2, Math.floor((e.x ?? 0) / 120)));
-    const preset = NAV_ITEMS[idx]?.preset ?? 'aurora';
-    if (this.state.activeNav !== idx || this.state.meshPreset !== preset || this.state.segPos !== idx) {
-      this.animateSpring({ activeNav: idx, meshPreset: preset, segPos: idx, segLift: 0 }, 480, 34);
-    }
+  // --- 2. Control Center refraction slider ---
+  onSliderChange = (value: number): void => {
+    this.setState({ sliderPos: value });
   };
 
-  onSegDrag = (e: TouchPointEvent): void => {
-    if (e.state === 2) {
-      this.segDragging = false;
-      const idx = Math.max(0, Math.min(2, Math.round(((e.x ?? 60) - 60) / 116)));
-      const preset = NAV_ITEMS[idx]?.preset ?? 'aurora';
-      this.animateSpring({ activeNav: idx, meshPreset: preset, segPos: idx, segLift: 0 }, 440, 30);
-      return;
-    }
-    const pos = Math.max(-0.06, Math.min(2.06, ((e.x ?? 60) - 60) / 116));
-    const idx = Math.max(0, Math.min(2, Math.round(pos)));
-    const preset = NAV_ITEMS[idx]?.preset ?? 'aurora';
-    if (!this.segDragging) {
-      this.segDragging = true;
-      this.animateSpring({ segLift: 1.0 }, 420, 26);
-    }
-    // 0.0ms 1:1 finger tracking for segPos!
-    this.setState({ segPos: pos, activeNav: idx, meshPreset: preset });
-  };
-
-  onSegTouchEnd = (): void => {
-    if (this.segDragging) {
-      this.segDragging = false;
-      const idx = Math.max(0, Math.min(2, Math.round(this.state.segPos)));
-      const preset = NAV_ITEMS[idx]?.preset ?? 'aurora';
-      this.animateSpring({ activeNav: idx, meshPreset: preset, segPos: idx, segLift: 0 }, 440, 30);
-    }
-  };
-
-  // --- 2. Control Center Refraction Slider (0.0ms 1:1 subpixel drag + spring tap/step) ---
-  private computeSliderFromX(x: number): { clamped: number; over: number } {
-    const raw = x / 224.0;
-    const clamped = Math.max(0.0, Math.min(1.0, raw));
-    const over = raw > 1.0 ? Math.min(10, (raw - 1.0) * 10) : (raw < 0.0 ? Math.max(-8, raw * 8) : 0);
-    return { clamped, over };
-  }
-
-  onSliderTouchStart = (e: TouchPointEvent): void => {
-    const { clamped } = this.computeSliderFromX(e.x ?? 0);
-    this.setState({ sliderDragging: true, sliderPos: clamped, sliderOver: 0 });
-  };
-
-  onTapSlider = (e: TouchPointEvent): void => {
-    const { clamped } = this.computeSliderFromX(e.x ?? 0);
-    this.animateSpring({ sliderDragging: false, sliderPos: clamped, sliderOver: 0, sliderLevel: Math.round(clamped * 4) }, 420, 30);
-  };
-
-  onSliderDrag = (e: TouchPointEvent): void => {
-    if (e.state === 2) {
-      this.onSliderTouchEnd();
-      return;
-    }
-    const { clamped, over } = this.computeSliderFromX(e.x ?? 0);
-    // Pure 0ms 1:1 subpixel finger tracking (no animator -> immediate setFrame)!
-    this.setState({ sliderDragging: true, sliderPos: clamped, sliderOver: over });
-  };
-
-  onSliderTouchEnd = (): void => {
-    if (!this.state.sliderDragging && this.state.sliderOver === 0) return;
-    const clamped = Math.max(0.0, Math.min(1.0, this.state.sliderPos));
-    this.animateSpring({ sliderDragging: false, sliderPos: clamped, sliderOver: 0, sliderLevel: Math.round(clamped * 4) }, 380, 28);
+  onSliderChangeEnd = (value: number): void => {
+    this.setState({ sliderLevel: Math.round(value * 4) });
   };
 
   onStepSlider = (delta: number): void => {
     const nextLevel = Math.max(0, Math.min(4, this.state.sliderLevel + delta));
     const ratios = [0.06, 0.28, 0.52, 0.76, 1.0];
-    this.animateSpring({ sliderLevel: nextLevel, sliderPos: ratios[nextLevel], sliderOver: 0, sliderDragging: false }, 400, 28);
+    this.animateSpring({ sliderLevel: nextLevel, sliderPos: ratios[nextLevel] }, 400, 28);
   };
 
   // --- 3. Toggles & Calculator ---
@@ -249,8 +174,25 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.animateSpring({ airdropOn: !this.state.airdropOn, airdropBloom: 0 }, 380, 26);
   };
 
-  onToggleSwitch = (): void => {
-    this.animateSpring({ toggleOn: !this.state.toggleOn }, 440, 26);
+  onChangeSwitch = (value: boolean): void => {
+    this.animateSpring({ toggleOn: value }, 440, 26);
+  };
+
+  // --- Floating dock ---
+  onSelectTab = (index: number): void => {
+    this.animateSpring({ activeTab: index, menuOpen: false }, 420, 30);
+  };
+
+  onExpandTabBar = (): void => {
+    this.animateSpring({ tabMinimized: false }, 380, 28);
+  };
+
+  onOpenSearch = (): void => {
+    this.animateSpring({ searchExpanded: true, menuOpen: false }, 380, 28);
+  };
+
+  onSelectListMode = (index: number): void => {
+    this.setState({ listBenchMode: index === 1 });
   };
 
   onTapCalcKey = (key: string): void => {
@@ -353,39 +295,9 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.animateSpring({ sheetOpen: !this.state.sheetOpen, sheetDragY: 0, sheetDragging: false }, 360, 28);
   };
 
-  // --- 6. iOS 26 Magnifying Clear-Glass Loupe Slider (Decoupled optical inflation + 0ms 1:1 thumb tracking!) ---
-  onLoupeTouchStart = (e: TouchPointEvent): void => {
-    const pos = Math.max(0.0, Math.min(1.0, (e.x ?? 0) / 296.0));
-    this.setState({ loupePos: pos });
-    if (!this.state.loupeDragging) {
-      this.animateSpring({ loupeDragging: true }, 440, 26);
-    }
-  };
-
-  onLoupeTap = (e: TouchPointEvent): void => {
-    const pos = Math.max(0.0, Math.min(1.0, (e.x ?? 0) / 296.0));
-    this.animateSpring({ loupeDragging: false, loupePos: pos }, 400, 28);
-  };
-
-  onLoupeDrag = (e: TouchPointEvent): void => {
-    if (e.state === 2) {
-      this.onLoupeTouchEnd();
-      return;
-    }
-    const pos = Math.max(0.0, Math.min(1.0, (e.x ?? 0) / 296.0));
-    if (!this.state.loupeDragging) {
-      this.animateSpring({ loupeDragging: true }, 440, 26);
-    }
-    // 0.0ms 1:1 subpixel finger lock (does NOT cancel optical droplet inflation animations!)
-    this.setState({ loupePos: pos });
-  };
-
-  onLoupeTouchEnd = (): void => {
-    if (!this.state.loupeDragging) return;
-    const p = this.state.loupePos;
-    const nearest = Math.round(p * 4) / 4;
-    const snapped = Math.abs(p - nearest) < 0.045 ? nearest : p;
-    this.animateSpring({ loupeDragging: false, loupePos: snapped }, 380, 26);
+  // --- 6. Loupe slider ---
+  onLoupeChange = (value: number): void => {
+    this.setState({ loupePos: value });
   };
 
   // --- 7. Wheel Picker, Swipe Row, Vertical Brightness/Volume Capsules, Pull-to-Refresh, Reaction, Carousel, Range ---
@@ -521,39 +433,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.setState({ carouselDragX: Math.max(-48, Math.min(48, dx * 0.35)) });
   };
 
-  onRangeTouchStart = (e: TouchPointEvent): void => {
-    const t = Math.max(0, Math.min(1, (e.x ?? 148) / 296.0));
-    const dMin = Math.abs(t - this.state.rangeMin);
-    const dMax = Math.abs(t - this.state.rangeMax);
-    const which = dMin <= dMax ? 1 : 2;
-    if (which === 1) {
-      this.setState({ rangeActiveThumb: 1, rangeMin: Math.min(this.state.rangeMax - 0.12, t) });
-    } else {
-      this.setState({ rangeActiveThumb: 2, rangeMax: Math.max(this.state.rangeMin + 0.12, t) });
-    }
-  };
-
-  onRangeDrag = (e: TouchPointEvent): void => {
-    if (e.state === 2) {
-      this.onRangeTouchEnd();
-      return;
-    }
-    const t = Math.max(0, Math.min(1, (e.x ?? 148) / 296.0));
-    let active = this.state.rangeActiveThumb;
-    if (active === 0) {
-      active = Math.abs(t - this.state.rangeMin) <= Math.abs(t - this.state.rangeMax) ? 1 : 2;
-    }
-    if (active === 1) {
-      this.setState({ rangeActiveThumb: 1, rangeMin: Math.min(this.state.rangeMax - 0.12, t) });
-    } else {
-      this.setState({ rangeActiveThumb: 2, rangeMax: Math.max(this.state.rangeMin + 0.12, t) });
-    }
-  };
-
-  onRangeTouchEnd = (): void => {
-    if (this.state.rangeActiveThumb !== 0) {
-      this.animateSpring({ rangeActiveThumb: 0 }, 400, 26);
-    }
+  onRangeChange = (lower: number, upper: number): void => {
+    this.setState({ rangeMin: lower, rangeMax: upper });
   };
 
   onBenchScroll = (e: { x: number; y: number }): void => {
