@@ -428,23 +428,30 @@ export class WebGpuGlassRhi {
         f32[8] = invScale;
         f32[9] = snapYUv;
         const gbuRes = this._allocRing(new Uint8Array(this._gbuScratchBuf), false);
+        const bgPso = b.count === 1 ? this.pipelines.glassBgSingle : this.pipelines.glassBg;
+        const glassEntries = [
+          { binding: 0, resource: gbuRes },
+          { binding: 1, resource: glassRes },
+          { binding: 2, resource: clipRes },
+          { binding: 3, resource: t.backdropMip.view },
+          { binding: 5, resource: this.linearSampler },
+        ];
         const bg = this.device.createBindGroup({
-          layout: this.pipelines.glassBg.getBindGroupLayout(0),
-          entries: [
-            { binding: 0, resource: gbuRes },
-            { binding: 1, resource: glassRes },
-            { binding: 3, resource: t.backdropMip.view },
-            { binding: 5, resource: this.linearSampler },
-          ],
+          layout: bgPso.getBindGroupLayout(0),
+          entries: glassEntries,
         });
         const pass = ensureScenePass();
         this._applyClip(pass, b.clip, t.scene.w, t.scene.h);
-        pass.setPipeline(b.count === 1 ? this.pipelines.glassBgSingle : this.pipelines.glassBg);
+        pass.setPipeline(bgPso);
         pass.setBindGroup(0, bg);
         pass.draw(24);
         if (b.count === 1) {
+          const bgInt = this.device.createBindGroup({
+            layout: this.pipelines.glassInterior.getBindGroupLayout(0),
+            entries: glassEntries,
+          });
           pass.setPipeline(this.pipelines.glassInterior);
-          pass.setBindGroup(0, bg);
+          pass.setBindGroup(0, bgInt);
           pass.draw(6);
         }
       } else if (b.kind === 'glassFg') {
@@ -462,6 +469,7 @@ export class WebGpuGlassRhi {
           entries: [
             { binding: 0, resource: gbuRes },
             { binding: 1, resource: glassRes },
+            { binding: 2, resource: clipRes },
             { binding: 3, resource: t.backdropMip.view },
             { binding: 5, resource: this.linearSampler },
           ],
