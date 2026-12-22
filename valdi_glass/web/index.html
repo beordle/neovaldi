@@ -16,9 +16,8 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     /* The engine draws the whole screen, so the page itself never scrolls, zooms or selects. */
     html, body {
-      position: fixed;
-      inset: 0;
-      overflow: hidden;
+      width: 100%;
+      height: 100%;
       overscroll-behavior: none;
       touch-action: none;
       background: #090b12;
@@ -28,21 +27,18 @@
       -webkit-text-size-adjust: 100%;
       text-size-adjust: 100%;
     }
-    /* Sized from the viewport, not from the document: an installed iOS app reports a window
-       height short by the status bar, which would leave a bare strip at the bottom. */
+    /* The canvas is the only thing in the document and is exactly one screen large, so there
+       is nothing to scroll to. Its height comes from script (see fitCanvas). The root elements
+       deliberately do not clip: an installed iOS app lays the page out one status bar short of
+       the screen it actually shows, and clipping to that would leave a bare strip at the bottom. */
     canvas {
-      position: fixed;
+      position: absolute;
       left: 0;
       top: 0;
       width: 100vw;
       height: 100vh;
       display: block;
       touch-action: none;
-    }
-    @supports (height: 100dvh) {
-      @media not (display-mode: standalone) {
-        canvas { height: 100dvh; }
-      }
     }
     /* Never shown; its padding resolves the safe-area insets so script can read them. */
     #safe-area-probe {
@@ -64,6 +60,7 @@
       pointer-events: none;
     }
     #telemetry {
+      white-space: pre;
       position: absolute;
       left: 50%;
       top: calc(6px + env(safe-area-inset-top));
@@ -99,11 +96,27 @@
 
     // The engine viewport is the browser viewport, one engine point per CSS pixel. The backing
     // store is supersampled on low-density displays and capped on very dense ones.
+    // An installed iOS app (the only place `navigator.standalone` is true) shows the page on the
+    // whole screen but reports a window one status bar shorter, so the screen size is used there.
+    function fitCanvas() {
+      let w = window.innerWidth;
+      let h = window.innerHeight;
+      if (navigator.standalone === true) {
+        const portrait = window.matchMedia('(orientation: portrait)').matches;
+        const longSide = Math.max(screen.width, screen.height);
+        const shortSide = Math.min(screen.width, screen.height);
+        w = Math.max(w, portrait ? shortSide : longSide);
+        h = Math.max(h, portrait ? longSide : shortSide);
+      }
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      return { w, h };
+    }
     function readViewport() {
-      const rect = canvas.getBoundingClientRect();
+      const size = fitCanvas();
       return {
-        w: Math.max(1, Math.round(rect.width)),
-        h: Math.max(1, Math.round(rect.height)),
+        w: Math.max(1, Math.round(size.w)),
+        h: Math.max(1, Math.round(size.h)),
         dpr: Math.min(2.5, Math.max(2.0, window.devicePixelRatio || 2.0)),
       };
     }
@@ -202,7 +215,8 @@
         };
         window.addEventListener('resize', onViewportChanged);
         window.addEventListener('orientationchange', onViewportChanged);
-        new ResizeObserver(onViewportChanged).observe(canvas);
+        // Nothing should be able to scroll the page, but a stray scroll would misplace every touch.
+        window.addEventListener('scroll', () => window.scrollTo(0, 0));
 
         let isPointerDown = false;
         let activePointerId = null;
@@ -255,6 +269,36 @@
         let lastBuildMs = 0;
         let lastCounts = { quads: 0, glasses: 0, glyphs: 0 };
 
+        // A browser tab cannot draw under the status bar or the toolbar; the browser paints those
+        // with the page's own color. Keep that color equal to the top edge of the rendered frame,
+        // so the bars read as a continuation of the wallpaper rather than as black bands.
+        const edgeProbe = document.createElement('canvas');
+        edgeProbe.width = 4;
+        edgeProbe.height = 1;
+        const edgeCtx = edgeProbe.getContext('2d', { willReadFrequently: true });
+        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+        let lastEdgeSampleTs = -Infinity;
+        let lastEdgeColor = '';
+        function matchPageToWallpaper(ts) {
+          if (ts - lastEdgeSampleTs < 500) return;
+          lastEdgeSampleTs = ts;
+          try {
+            edgeCtx.drawImage(canvas, 0, 0, canvas.width, Math.max(1, Math.round(4 * viewport.dpr)), 0, 0, 4, 1);
+            const px = edgeCtx.getImageData(0, 0, 4, 1).data;
+            let r = 0, g = 0, b = 0;
+            for (let i = 0; i < 16; i += 4) { r += px[i]; g += px[i + 1]; b += px[i + 2]; }
+            const color = `rgb(${Math.round(r / 4)}, ${Math.round(g / 4)}, ${Math.round(b / 4)})`;
+            if (color === lastEdgeColor) return;
+            lastEdgeColor = color;
+            document.documentElement.style.backgroundColor = color;
+            document.body.style.backgroundColor = color;
+            themeColorMeta.setAttribute('content', color);
+          } catch (err) {
+            // Sampling is cosmetic; a browser that cannot read the canvas keeps the default color.
+            lastEdgeSampleTs = Infinity;
+          }
+        }
+
         function frame(ts) {
           const dt = lastTs === 0 ? (1 / 60) : Math.min(0.05, Math.max(0.001, (ts - lastTs) * 0.001));
           lastTs = ts;
@@ -266,6 +310,7 @@
             if (hPtr) {
               rhi.renderWasmScene(mod, hPtr);
               gpuDraws++;
+              matchPageToWallpaper(ts);
               const hIdx = hPtr >>> 2;
               lastBuildMs = mod.HEAPF32[hIdx + 9];
               lastCounts = {
@@ -282,7 +327,9 @@
             const rafHz = Math.round(frames / sec);
             const gpuHz = Math.round(gpuDraws / sec);
             telemetryEl.textContent =
-              `rAF ${rafHz}Hz · GPU ${gpuHz} · Wasm ${lastBuildMs.toFixed(2)}ms · Glass ${lastCounts.glasses} · Glyphs ${lastCounts.glyphs}`;
+              `rAF ${rafHz}Hz · GPU ${gpuHz} · Wasm ${lastBuildMs.toFixed(2)}ms · Glass ${lastCounts.glasses} · Glyphs ${lastCounts.glyphs}\n` +
+              `window ${window.innerWidth}×${window.innerHeight} · screen ${screen.width}×${screen.height} · canvas ${viewport.w}×${viewport.h}@${viewport.dpr}\n` +
+              `safe ${Object.values(readSafeArea()).join('/')} · standalone ${navigator.standalone === true}`;
             frames = 0;
             gpuDraws = 0;
             fpsTimer = now;
