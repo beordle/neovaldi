@@ -96,17 +96,25 @@
 
     // The engine viewport is the browser viewport, one engine point per CSS pixel. The backing
     // store is supersampled on low-density displays and capped on very dense ones.
-    // An installed iOS app (the only place `navigator.standalone` is true) shows the page on the
-    // whole screen but reports a window one status bar shorter, so the screen size is used there.
+    // iOS shows the page on more of the screen than the window it reports (`navigator.standalone`
+    // exists only there). Installed, the window is one status bar short of the screen. In a
+    // Safari tab the page also shows through behind the floating toolbar, below the window. In
+    // both cases the canvas is made as tall as the screen so the wallpaper continues there, and
+    // the part below the window is reported to the engine as covered, like a safe-area inset.
+    let coveredBottom = 0;
     function fitCanvas() {
       let w = window.innerWidth;
       let h = window.innerHeight;
+      coveredBottom = 0;
+      const portrait = window.matchMedia('(orientation: portrait)').matches;
+      const longSide = Math.max(screen.width, screen.height);
+      const shortSide = Math.min(screen.width, screen.height);
       if (navigator.standalone === true) {
-        const portrait = window.matchMedia('(orientation: portrait)').matches;
-        const longSide = Math.max(screen.width, screen.height);
-        const shortSide = Math.min(screen.width, screen.height);
         w = Math.max(w, portrait ? shortSide : longSide);
         h = Math.max(h, portrait ? longSide : shortSide);
+      } else if (navigator.standalone === false && portrait && longSide > h) {
+        coveredBottom = longSide - h;
+        h = longSide;
       }
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
@@ -133,7 +141,8 @@
       return {
         top: parseFloat(style.paddingTop) || 0,
         right: parseFloat(style.paddingRight) || 0,
-        bottom: parseFloat(style.paddingBottom) || 0,
+        // Content keeps a small gap above the browser toolbar rather than touching it.
+        bottom: (parseFloat(style.paddingBottom) || 0) + (coveredBottom > 0 ? coveredBottom + 14 : 0),
         left: parseFloat(style.paddingLeft) || 0,
       };
     }
@@ -206,8 +215,8 @@
         applySafeArea();
 
         const onViewportChanged = () => {
-          applySafeArea();
           const next = readViewport();
+          applySafeArea();
           if (next.w === viewport.w && next.h === viewport.h && next.dpr === viewport.dpr) return;
           viewport = next;
           applyCanvasDimensions();
@@ -269,30 +278,39 @@
         let lastBuildMs = 0;
         let lastCounts = { quads: 0, glasses: 0, glyphs: 0 };
 
-        // A browser tab cannot draw under the status bar or the toolbar; the browser paints those
-        // with the page's own color. Keep that color equal to the top edge of the rendered frame,
-        // so the bars read as a continuation of the wallpaper rather than as black bands.
+        // Where the browser shows the page's own background instead of the canvas (the status
+        // bar strip in a tab, overscroll), make it continue the wallpaper: the page color and
+        // theme color follow the top edge of the rendered frame, and the page background fades
+        // from that to the bottom edge's color.
         const edgeProbe = document.createElement('canvas');
         edgeProbe.width = 4;
-        edgeProbe.height = 1;
+        edgeProbe.height = 2;
         const edgeCtx = edgeProbe.getContext('2d', { willReadFrequently: true });
         const themeColorMeta = document.querySelector('meta[name="theme-color"]');
         let lastEdgeSampleTs = -Infinity;
-        let lastEdgeColor = '';
+        let lastEdgeColors = '';
         function matchPageToWallpaper(ts) {
           if (ts - lastEdgeSampleTs < 500) return;
           lastEdgeSampleTs = ts;
           try {
-            edgeCtx.drawImage(canvas, 0, 0, canvas.width, Math.max(1, Math.round(4 * viewport.dpr)), 0, 0, 4, 1);
-            const px = edgeCtx.getImageData(0, 0, 4, 1).data;
-            let r = 0, g = 0, b = 0;
-            for (let i = 0; i < 16; i += 4) { r += px[i]; g += px[i + 1]; b += px[i + 2]; }
-            const color = `rgb(${Math.round(r / 4)}, ${Math.round(g / 4)}, ${Math.round(b / 4)})`;
-            if (color === lastEdgeColor) return;
-            lastEdgeColor = color;
-            document.documentElement.style.backgroundColor = color;
-            document.body.style.backgroundColor = color;
-            themeColorMeta.setAttribute('content', color);
+            const strip = Math.max(1, Math.round(4 * viewport.dpr));
+            edgeCtx.drawImage(canvas, 0, 0, canvas.width, strip, 0, 0, 4, 1);
+            edgeCtx.drawImage(canvas, 0, canvas.height - strip, canvas.width, strip, 0, 1, 4, 1);
+            const px = edgeCtx.getImageData(0, 0, 4, 2).data;
+            const average = (row) => {
+              let r = 0, g = 0, b = 0;
+              for (let i = row * 16; i < row * 16 + 16; i += 4) { r += px[i]; g += px[i + 1]; b += px[i + 2]; }
+              return `rgb(${Math.round(r / 4)}, ${Math.round(g / 4)}, ${Math.round(b / 4)})`;
+            };
+            const top = average(0);
+            const bottom = average(1);
+            if (top + bottom === lastEdgeColors) return;
+            lastEdgeColors = top + bottom;
+            const root = document.documentElement.style;
+            root.backgroundColor = top;
+            root.backgroundImage = `linear-gradient(${top}, ${bottom})`;
+            document.body.style.background = 'transparent';
+            themeColorMeta.setAttribute('content', top);
           } catch (err) {
             // Sampling is cosmetic; a browser that cannot read the canvas keeps the default color.
             lastEdgeSampleTs = Infinity;
@@ -329,7 +347,7 @@
             telemetryEl.textContent =
               `rAF ${rafHz}Hz · GPU ${gpuHz} · Wasm ${lastBuildMs.toFixed(2)}ms · Glass ${lastCounts.glasses} · Glyphs ${lastCounts.glyphs}\n` +
               `window ${window.innerWidth}×${window.innerHeight} · screen ${screen.width}×${screen.height} · canvas ${viewport.w}×${viewport.h}@${viewport.dpr}\n` +
-              `safe ${Object.values(readSafeArea()).join('/')} · standalone ${navigator.standalone === true}`;
+              `safe ${Object.values(readSafeArea()).join('/')} · standalone ${navigator.standalone}`;
             frames = 0;
             gpuDraws = 0;
             fpsTimer = now;
