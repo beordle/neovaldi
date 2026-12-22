@@ -34,8 +34,6 @@ export class GlassIconButton extends Component<GlassIconButtonViewModel> {
       rimIntensity={0.85}
       mergeGroup={mergeGroup}
       materialFlags={materialFlags}
-      springDuration={0.4}
-      springBounce={0.18}
       justifyContent="center"
       accessibilityCategory="button"
       accessibilityLabel={accessibilityLabel}

@@ -2,6 +2,7 @@ import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { DragEvent, TouchEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
 import { clamp } from './GlassGeometry';
+import { GlassMotion } from './GlassMotion';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
@@ -67,7 +68,7 @@ export class GlassRangeSlider extends StatefulComponent<GlassRangeSliderViewMode
           width={Math.max(12, trackWidth * (upper - lower))}
           height={TRACK_HEIGHT}
           borderRadius={TRACK_HEIGHT / 2}
-          backgroundColor="#0A84FF"
+          backgroundColor={theme.accent}
           backgroundColorEnd="#30D158"
           gradAngle={0}
         />
@@ -107,7 +108,9 @@ export class GlassRangeSlider extends StatefulComponent<GlassRangeSliderViewMode
     const value = clamp(x / trackWidth, 0, 1);
     const thumb = this.state.heldThumb ?? (Math.abs(value - lower) <= Math.abs(value - upper) ? 'lower' : 'upper');
     if (thumb !== this.state.heldThumb) {
-      this.setState({ heldThumb: thumb });
+      this.animate(GlassMotion.press, () => {
+        this.setState({ heldThumb: thumb });
+      });
     }
     if (thumb === 'lower') {
       this.viewModel.onChange(Math.min(upper - span, value), upper);
@@ -118,7 +121,7 @@ export class GlassRangeSlider extends StatefulComponent<GlassRangeSliderViewMode
 
   private release(): void {
     if (this.state.heldThumb !== undefined) {
-      this.animate({ stiffness: 380, damping: 28, beginFromCurrentState: true }, () => {
+      this.animate(GlassMotion.release, () => {
         this.setState({ heldThumb: undefined });
       });
     }

@@ -101,7 +101,7 @@ export function renderModalsTab(app: TahoeGlassController, t: ThemeTokens): void
               {/* Linear Multi-Stop Gauge */}
               <view width="100%" height={12} borderRadius={6} backgroundColor={isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.16)'}>
                 <OpticalView
-                  width={Math.max(12, Math.round(316 * (s.stepperVal / 10)))}
+                  width={`${Math.max(4, s.stepperVal * 10)}%`}
                   height={12}
                   borderRadius={6}
                   backgroundColor="#30D158"

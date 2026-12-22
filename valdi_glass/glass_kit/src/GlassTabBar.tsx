@@ -1,5 +1,6 @@
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
+import { GlassMotion } from './GlassMotion';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
@@ -40,6 +41,10 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
   onRender(): void {
     const { items, selectedIndex, theme, minimized, mergeGroup, materialFlags } = this.viewModel;
     const selected = items[selectedIndex];
+    if (!selected) {
+      // Nothing to show: no items, or a selection outside them.
+      return;
+    }
 
     <LiquidGlass
       height={BAR_HEIGHT}
@@ -51,8 +56,6 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
       rimIntensity={0.85}
       mergeGroup={mergeGroup}
       materialFlags={materialFlags}
-      springDuration={0.4}
-      springBounce={0.18}
       padding={BAR_PADDING}
       justifyContent="center"
     >
@@ -67,11 +70,11 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
           rimIntensity={0.92}
           justifyContent="center"
           accessibilityCategory="button"
-          accessibilityLabel={selected?.label}
+          accessibilityLabel={selected.label}
           onTap={this.onExpand}
         >
           <label
-            value={selected ? `${selected.glyph ?? ''} ${selected.label}`.trim() : ''}
+            value={`${selected.glyph ?? ''} ${selected.label}`.trim()}
             font={systemBoldFont(12)}
             textAlign="center"
             color={theme.primaryText}
@@ -93,17 +96,15 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
             refractStrength={9}
             rimIntensity={0.95}
             edrSpecularGain={1.55}
-            springDuration={0.36}
-            springBounce={0.16}
           />
           {items.forEach((item, index) => {
             <GlassTab
-              key={item.label}
+              key={`tab-${index}`}
               index={index}
               item={item}
               selected={index === selectedIndex}
               theme={theme}
-              onSelect={this.viewModel.onChange}
+              onSelect={this.onSelect}
             />;
           })}
         </layout>
@@ -111,8 +112,19 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
     </LiquidGlass>;
   }
 
+  private onSelect = (index: number): void => {
+    if (index === this.viewModel.selectedIndex) {
+      return;
+    }
+    this.animate(GlassMotion.select, () => {
+      this.viewModel.onChange(index);
+    });
+  };
+
   private onExpand = (): void => {
-    this.viewModel.onExpand?.();
+    this.animate(GlassMotion.open, () => {
+      this.viewModel.onExpand?.();
+    });
   };
 }
 

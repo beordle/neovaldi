@@ -1,12 +1,6 @@
 import { DARK_GLASS_THEME, GlassTheme, LIGHT_GLASS_THEME } from 'glass_kit/src/GlassTheme';
 import { ElementRef } from 'valdi_core/src/ElementRef';
 
-export interface SpringChannel {
-  value: number;
-  target: number;
-  vel: number;
-}
-
 export interface TahoeGlassState {
   activeNav: number;
   meshPreset: 'aurora' | 'midnight' | 'mist';
@@ -18,10 +12,8 @@ export interface TahoeGlassState {
   calcDisplay: string;
   mergeClicks: number;
   // Live spring-interpolated visual channels (auto-stop when settled -> 0% idle CPU/GPU!)
-  segVel: number;       // real pt/s for liquid squish
   sliderPos: number;    // 0..1
   mergeGap: number;     // 6pt (fused) .. 46pt (snapped apart)
-  mergeVel: number;     // real pt/s for liquid squish
   mergeBloom: number;   // 0..1 tactile press light-field pulse
   starPulse: number;    // 0..1 jelly bounce & specular pulse on JFA star
   wifiBloom: number;    // 0..1 press bloom
@@ -247,7 +239,7 @@ export function computeThemeTokens(s: TahoeGlassState): ThemeTokens {
   const theme = isLight ? LIGHT_GLASS_THEME : DARK_GLASS_THEME;
   const primaryText = isLight ? '#16161E' : '#FFFFFF';
   const subText = isLight ? 'rgba(22,22,30,0.56)' : 'rgba(255,255,255,0.62)';
-  const cardTint = isLight ? 'rgba(255,255,255,0.44)' : 'rgba(255,255,255,0.11)';
+  const cardTint = theme.surfaceTint;
   const mergeLabel = s.merged
     ? (s.mergeClicks > 0 ? `液态融合 · #${s.mergeClicks}` : '点击拉断液桥')
     : '点击吸附融合';

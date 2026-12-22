@@ -3,6 +3,7 @@ import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { DragEvent, TouchEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
 import { clamp } from './GlassGeometry';
+import { GlassMotion } from './GlassMotion';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
@@ -11,8 +12,6 @@ const DEFAULT_HEIGHT = 40;
 const INSET = 3;
 /** How far past the first and last segment the pill may be dragged, in segments. */
 const DRAG_OVERSHOOT = 0.06;
-const SELECT_SPRING = { stiffness: 460, damping: 32, beginFromCurrentState: true };
-const LIFT_SPRING = { stiffness: 420, damping: 26, beginFromCurrentState: true };
 
 export interface GlassSegmentedControlViewModel {
   labels: string[];
@@ -43,6 +42,9 @@ export class GlassSegmentedControl extends StatefulComponent<
   GlassSegmentedControlState
 > {
   state: GlassSegmentedControlState = { trackWidth: 0, lift: 0 };
+
+  /** Distance from the finger to the pill's center when the drag began, in segments. */
+  private grabOffset = 0;
 
   onRender(): void {
     const { labels, selectedIndex, theme } = this.viewModel;
@@ -86,7 +88,7 @@ export class GlassSegmentedControl extends StatefulComponent<
         />
       ) : undefined}
       {labels.forEach((label, index) => {
-        <layout key={label} flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center">
+        <layout key={`segment-${index}`} flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center">
           <label
             value={label}
             font={index === highlighted ? systemBoldFont(fontSize) : systemFont(fontSize)}
@@ -109,7 +111,7 @@ export class GlassSegmentedControl extends StatefulComponent<
   }
 
   private select(index: number): void {
-    this.animate(SELECT_SPRING, () => {
+    this.animate(GlassMotion.select, () => {
       this.setState({ dragPosition: undefined, lift: 0 });
       if (index !== this.viewModel.selectedIndex) {
         this.viewModel.onChange(index);
@@ -137,11 +139,12 @@ export class GlassSegmentedControl extends StatefulComponent<
       return;
     }
     const lastIndex = this.lastIndex();
-    const position = clamp(
-      (event.x - INSET) / segmentWidth - 0.5,
-      -DRAG_OVERSHOOT,
-      lastIndex + DRAG_OVERSHOOT,
-    );
+    const fingerPosition = (event.x - INSET) / segmentWidth - 0.5;
+    if (this.state.dragPosition === undefined) {
+      // Keep the pill where it is under the finger instead of centering it on the touch.
+      this.grabOffset = this.viewModel.selectedIndex - fingerPosition;
+    }
+    const position = clamp(fingerPosition + this.grabOffset, -DRAG_OVERSHOOT, lastIndex + DRAG_OVERSHOOT);
     const nearest = clamp(Math.round(position), 0, lastIndex);
 
     if (event.state === TouchEventState.Ended) {
@@ -149,14 +152,11 @@ export class GlassSegmentedControl extends StatefulComponent<
       return;
     }
     if (this.state.dragPosition === undefined) {
-      this.animate(LIFT_SPRING, () => {
+      this.animate(GlassMotion.press, () => {
         this.setState({ lift: 1 });
       });
     }
-    // Not animated: the pill tracks the finger one to one.
+    // Not animated: the pill tracks the finger one to one. The selection is committed on release.
     this.setState({ dragPosition: position });
-    if (nearest !== this.viewModel.selectedIndex) {
-      this.viewModel.onChange(nearest);
-    }
   };
 }

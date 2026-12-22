@@ -261,7 +261,6 @@ export function renderDesktopGallery(app: TahoeGlassController, t: ThemeTokens, 
             bevelWidth={18}
             refractStrength={16}
             mergeGroup={1}
-            velX={s.mergeVel}
             justifyContent="center"
             alignItems="center"
             marginRight={28}

@@ -2,6 +2,7 @@ import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { DragEvent, TouchEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
 import { clamp } from './GlassGeometry';
+import { GlassMotion } from './GlassMotion';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
@@ -12,8 +13,6 @@ const TICK_WIDTH = 4;
 const TICK_SNAP_DISTANCE = 0.045;
 const THUMB_REST = { width: 34, height: 28 };
 const THUMB_LIFTED = { width: 52, height: 38 };
-const LIFT_SPRING = { stiffness: 440, damping: 26, beginFromCurrentState: true };
-const SETTLE_SPRING = { stiffness: 400, damping: 28, beginFromCurrentState: true };
 
 export interface GlassLoupeSliderViewModel {
   /** Current value, from 0 to 1. */
@@ -66,7 +65,7 @@ export class GlassLoupeSlider extends StatefulComponent<GlassLoupeSliderViewMode
           width={Math.max(TRACK_HEIGHT, trackWidth * value)}
           height={TRACK_HEIGHT}
           borderRadius={TRACK_HEIGHT / 2}
-          backgroundColor="#0A84FF"
+          backgroundColor={theme.accent}
           backgroundColorEnd="#5AC8FA"
           gradAngle={0}
         />
@@ -113,14 +112,24 @@ export class GlassLoupeSlider extends StatefulComponent<GlassLoupeSliderViewMode
     }
   }
 
+  /** The value itself, or the tick next to it when it lies within snapping distance of one. */
+  private snapped(value: number): number {
+    const steps = (this.viewModel.tickCount ?? 0) - 1;
+    if (steps < 1) {
+      return value;
+    }
+    const nearest = Math.round(value * steps) / steps;
+    return Math.abs(nearest - value) < TICK_SNAP_DISTANCE ? nearest : value;
+  }
+
   private valueAt(x: number): number {
     return this.state.trackWidth > 0 ? clamp(x / this.state.trackWidth, 0, 1) : this.viewModel.value;
   }
 
-  private setLifted(lifted: boolean, spring: typeof LIFT_SPRING): void {
-    if (this.state.lifted !== lifted) {
-      this.animate(spring, () => {
-        this.setState({ lifted });
+  private lift(): void {
+    if (!this.state.lifted) {
+      this.animate(GlassMotion.press, () => {
+        this.setState({ lifted: true });
       });
     }
   }
@@ -131,11 +140,10 @@ export class GlassLoupeSlider extends StatefulComponent<GlassLoupeSliderViewMode
       return;
     }
     const { value } = this.viewModel;
-    const steps = (this.viewModel.tickCount ?? 0) - 1;
-    const nearest = steps > 0 ? Math.round(value * steps) / steps : value;
-    this.animate(SETTLE_SPRING, () => {
+    const nearest = this.snapped(value);
+    this.animate(GlassMotion.settle, () => {
       this.setState({ lifted: false });
-      if (nearest !== value && Math.abs(nearest - value) < TICK_SNAP_DISTANCE) {
+      if (nearest !== value) {
         this.viewModel.onChange(nearest);
       }
     });
@@ -147,14 +155,13 @@ export class GlassLoupeSlider extends StatefulComponent<GlassLoupeSliderViewMode
     }
   };
 
-  private onTouchStart = (event: TouchEvent): void => {
-    this.viewModel.onChange(this.valueAt(event.x));
-    this.setLifted(true, LIFT_SPRING);
+  private onTouchStart = (): void => {
+    this.lift();
   };
 
   private onTap = (event: TouchEvent): void => {
-    const value = this.valueAt(event.x);
-    this.animate(SETTLE_SPRING, () => {
+    const value = this.snapped(this.valueAt(event.x));
+    this.animate(GlassMotion.select, () => {
       this.setState({ lifted: false });
       this.viewModel.onChange(value);
     });
@@ -165,7 +172,7 @@ export class GlassLoupeSlider extends StatefulComponent<GlassLoupeSliderViewMode
       this.release();
       return;
     }
-    this.setLifted(true, LIFT_SPRING);
+    this.lift();
     // Not animated: the thumb tracks the finger one to one.
     this.viewModel.onChange(this.valueAt(event.x));
   };

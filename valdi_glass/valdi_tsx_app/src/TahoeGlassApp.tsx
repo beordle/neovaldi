@@ -1,7 +1,6 @@
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementRef } from 'valdi_core/src/ElementRef';
-import { setTimeoutUninterruptible } from 'valdi_core/src/SetTimeout';
 import {
   CAROUSEL_SLIDES,
   NAV_ITEMS,
@@ -41,11 +40,8 @@ export interface TahoeGlassViewModel {
 export interface TahoeGlassContext {}
 
 /**
- * Single-Ownership Valdi TSX Architecture:
- * - ZERO JS `setTimeout` physics timers!
- * - Continuous drag (`onDrag` state 0/1) -> plain `this.setState(...)` -> 0.0ms 1:1 subpixel finger lock in C++!
- * - Discrete jumps, taps, droplet inflation & release snaps -> Official Valdi `this.animate({ stiffness, damping })`
- *   transaction driving C++ 120Hz analytical `SpringAnimation` with C^1 velocity inheritance!
+ * The gallery page. Drags follow the finger through plain `setState`; taps and releases are
+ * animated through `animate()` transactions.
  *
  * @Component
  * @ExportModel
@@ -61,10 +57,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     merged: true,
     calcDisplay: '2,048',
     mergeClicks: 0,
-    segVel: 0,
     sliderPos: 0.72,
     mergeGap: 6,
-    mergeVel: 0,
     mergeBloom: 0,
     starPulse: 0,
     wifiBloom: 0,
@@ -134,6 +128,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   readonly benchScrollRef = new ElementRef();
   private benchScrollY = 0;
+  private starPulseTimer?: number;
   private mergeDragBaseGap = 6;
   private pickerDragBaseIdx = 2;
   private swipeDragBaseX = 0;
@@ -175,16 +170,16 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   };
 
   onChangeSwitch = (value: boolean): void => {
-    this.animateSpring({ toggleOn: value }, 440, 26);
+    this.setState({ toggleOn: value });
   };
 
-  // --- Floating dock ---
+  // --- Floating dock (the controls animate the change themselves) ---
   onSelectTab = (index: number): void => {
-    this.animateSpring({ activeTab: index, menuOpen: false }, 420, 30);
+    this.setState({ activeTab: index, menuOpen: false });
   };
 
   onExpandTabBar = (): void => {
-    this.animateSpring({ tabMinimized: false }, 380, 28);
+    this.setState({ tabMinimized: false });
   };
 
   onOpenSearch = (): void => {
@@ -261,7 +256,9 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   onTapStar = (): void => {
     const nextOpen = !this.state.sheetOpen;
     this.animateSpring({ starPulse: 1.0, sheetOpen: nextOpen, sheetDragY: 0 }, 420, 22);
-    setTimeoutUninterruptible(() => {
+    // A second tap restarts the pulse instead of letting the first timer cut it short.
+    clearTimeout(this.starPulseTimer);
+    this.starPulseTimer = this.setTimeoutDisposable(() => {
       this.animateSpring({ starPulse: 0.0 }, 320, 18);
     }, 140);
   };
@@ -369,7 +366,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   triggerRefreshDemo = (): void => {
     if (this.state.ptrRefreshing) return;
     this.animateSpring({ ptrPullY: 54, ptrRefreshing: true }, 360, 24);
-    setTimeoutUninterruptible(() => {
+    this.setTimeoutDisposable(() => {
       this.animateSpring({ ptrPullY: 0, ptrRefreshing: false, ptrCount: this.state.ptrCount + 1 }, 360, 26);
     }, 900);
   };
@@ -381,12 +378,19 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       this.onPtrTouchEnd();
       return;
     }
+    if (this.state.ptrRefreshing) {
+      // The droplet is held open by the running refresh.
+      return;
+    }
     const dy = Math.max(0, e.deltaY ?? 0);
     const damped = Math.min(62, dy * 0.65);
     this.setState({ ptrPullY: damped });
   };
 
   onPtrTouchEnd = (): void => {
+    if (this.state.ptrRefreshing) {
+      return;
+    }
     if (this.state.ptrPullY >= 38) {
       this.triggerRefreshDemo();
     } else if (this.state.ptrPullY !== 0) {

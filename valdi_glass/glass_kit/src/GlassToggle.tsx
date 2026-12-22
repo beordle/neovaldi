@@ -1,4 +1,5 @@
 import { Component } from 'valdi_core/src/Component';
+import { GlassMotion } from './GlassMotion';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 
@@ -37,13 +38,13 @@ export class GlassToggle extends Component<GlassToggleViewModel> {
         height={KNOB_SIZE}
         borderRadius={KNOB_SIZE / 2}
         backgroundColor="#FFFFFF"
-        springDuration={0.32}
-        springBounce={0.18}
       />
     </view>;
   }
 
   private onTap = (): void => {
-    this.viewModel.onChange(!this.viewModel.value);
+    this.animate(GlassMotion.select, () => {
+      this.viewModel.onChange(!this.viewModel.value);
+    });
   };
 }

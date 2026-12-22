@@ -276,7 +276,7 @@ export function renderListTab(app: TahoeGlassController, t: ThemeTokens): void {
               </view>
               <view width="100%" height={12} borderRadius={6} backgroundColor="rgba(0,0,0,0.22)">
                 <OpticalView
-                  width={Math.max(14, Math.round(316 * s.progressVal))}
+                  width={`${Math.max(4, Math.round(s.progressVal * 100))}%`}
                   height={12}
                   borderRadius={6}
                   backgroundColor="#FFFFFF"
