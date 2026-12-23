@@ -6566,14 +6566,19 @@ function checkIncomingModuleAPI() {
   ignoredModuleProp('onSbrkGrow');
 }
 var ASM_CONSTS = {
-  1221244: () => { return (typeof wasmOffsetConverter !== 'undefined'); }
+  1222396: () => { return (typeof wasmOffsetConverter !== 'undefined'); }
 };
+function neovaldi_js_begin_text_input(utf8_text) { if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text)); }
+function neovaldi_js_end_text_input() { if (Module.textInput) Module.textInput.end(); }
 function HaveOffsetConverter() { return typeof wasmOffsetConverter !== 'undefined'; }
 
 // Imports from the Wasm binary.
 var _neovaldi_register_font = Module['_neovaldi_register_font'] = makeInvalidEarlyAccess('_neovaldi_register_font');
 var _neovaldi_init = Module['_neovaldi_init'] = makeInvalidEarlyAccess('_neovaldi_init');
 var _neovaldi_set_viewport = Module['_neovaldi_set_viewport'] = makeInvalidEarlyAccess('_neovaldi_set_viewport');
+var _neovaldi_text_input_replace = Module['_neovaldi_text_input_replace'] = makeInvalidEarlyAccess('_neovaldi_text_input_replace');
+var _neovaldi_text_input_commit = Module['_neovaldi_text_input_commit'] = makeInvalidEarlyAccess('_neovaldi_text_input_commit');
+var _neovaldi_text_input_cancel = Module['_neovaldi_text_input_cancel'] = makeInvalidEarlyAccess('_neovaldi_text_input_cancel');
 var _neovaldi_set_safe_area = Module['_neovaldi_set_safe_area'] = makeInvalidEarlyAccess('_neovaldi_set_safe_area');
 var _neovaldi_pointer_event = Module['_neovaldi_pointer_event'] = makeInvalidEarlyAccess('_neovaldi_pointer_event');
 var _neovaldi_wheel_event = Module['_neovaldi_wheel_event'] = makeInvalidEarlyAccess('_neovaldi_wheel_event');
@@ -6697,6 +6702,9 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['neovaldi_register_font'] != 'undefined', 'missing Wasm export: neovaldi_register_font');
   assert(typeof wasmExports['neovaldi_init'] != 'undefined', 'missing Wasm export: neovaldi_init');
   assert(typeof wasmExports['neovaldi_set_viewport'] != 'undefined', 'missing Wasm export: neovaldi_set_viewport');
+  assert(typeof wasmExports['neovaldi_text_input_replace'] != 'undefined', 'missing Wasm export: neovaldi_text_input_replace');
+  assert(typeof wasmExports['neovaldi_text_input_commit'] != 'undefined', 'missing Wasm export: neovaldi_text_input_commit');
+  assert(typeof wasmExports['neovaldi_text_input_cancel'] != 'undefined', 'missing Wasm export: neovaldi_text_input_cancel');
   assert(typeof wasmExports['neovaldi_set_safe_area'] != 'undefined', 'missing Wasm export: neovaldi_set_safe_area');
   assert(typeof wasmExports['neovaldi_pointer_event'] != 'undefined', 'missing Wasm export: neovaldi_pointer_event');
   assert(typeof wasmExports['neovaldi_wheel_event'] != 'undefined', 'missing Wasm export: neovaldi_wheel_event');
@@ -6816,6 +6824,9 @@ function assignWasmExports(wasmExports) {
   _neovaldi_register_font = Module['_neovaldi_register_font'] = createExportWrapper('neovaldi_register_font', 4);
   _neovaldi_init = Module['_neovaldi_init'] = createExportWrapper('neovaldi_init', 4);
   _neovaldi_set_viewport = Module['_neovaldi_set_viewport'] = createExportWrapper('neovaldi_set_viewport', 4);
+  _neovaldi_text_input_replace = Module['_neovaldi_text_input_replace'] = createExportWrapper('neovaldi_text_input_replace', 1);
+  _neovaldi_text_input_commit = Module['_neovaldi_text_input_commit'] = createExportWrapper('neovaldi_text_input_commit', 0);
+  _neovaldi_text_input_cancel = Module['_neovaldi_text_input_cancel'] = createExportWrapper('neovaldi_text_input_cancel', 0);
   _neovaldi_set_safe_area = Module['_neovaldi_set_safe_area'] = createExportWrapper('neovaldi_set_safe_area', 4);
   _neovaldi_pointer_event = Module['_neovaldi_pointer_event'] = createExportWrapper('neovaldi_pointer_event', 4);
   _neovaldi_wheel_event = Module['_neovaldi_wheel_event'] = createExportWrapper('neovaldi_wheel_event', 5);
@@ -7280,6 +7291,10 @@ var wasmImports = {
   /** @export */
   invoke_vijj,
   /** @export */
+  neovaldi_js_begin_text_input,
+  /** @export */
+  neovaldi_js_end_text_input,
+  /** @export */
   proc_exit: _proc_exit,
   /** @export */
   random_get: _random_get
@@ -7351,6 +7366,17 @@ function invoke_iiifi(index,a1,a2,a3,a4) {
   }
 }
 
+function invoke_vii(index,a1,a2) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
 function invoke_iiiiiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13) {
   var sp = stackSave();
   try {
@@ -7388,17 +7414,6 @@ function invoke_viii(index,a1,a2,a3) {
   var sp = stackSave();
   try {
     getWasmTableEntry(index)(a1,a2,a3);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_vii(index,a1,a2) {
-  var sp = stackSave();
-  try {
-    getWasmTableEntry(index)(a1,a2);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
