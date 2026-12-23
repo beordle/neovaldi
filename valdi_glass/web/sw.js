@@ -1,10 +1,11 @@
 // Offline support for the installed app.
 //
 // tools/stage_web_dist.sh rewrites the next two lines when it stages a build: BUILD_ID becomes a
-// hash of the staged files and SHELL the list of them. Each build is fetched whole into its own
-// cache when its worker installs, the app is then served from that one cache only, and the caches
-// of other builds are dropped when the worker takes over. So the page, the script, the shader and
-// the wasm module always come from the same build, and a launch writes nothing.
+// hash of the staged files, this one included, and SHELL the list of the others. Each build is
+// fetched whole into its own cache when its worker installs, the app is then served from that
+// one cache only, and the caches of other builds are dropped when the worker takes over. So the
+// page, the script, the shader and the wasm module always come from the same build, and a launch
+// writes nothing.
 //
 // Served as committed (BUILD_ID 'dev', by tools/serve_webgpu.py), there is no build to pin: the
 // worker caches nothing and every request goes to the network, so edits show on reload.
@@ -35,24 +36,50 @@ function shellKey(path) {
   return new URL(path, self.location).href;
 }
 
-// Fetches every shell file past the HTTP cache, so each is the one this build was deployed with,
-// and stores all of them or none: a failed install leaves the previous build in charge.
+// How many shell files are being fetched at a time. A fetch is not over until its body has been
+// read, and a browser lets a worker have only so many unfinished ones while it installs (Chromium:
+// three), so each file is stored, which reads it to its end, before the next one is asked for.
+const PRECACHE_CONCURRENCY = 3;
+
+// Fetches one shell file past the HTTP cache, so it is the one this build was deployed with, and
+// stores it. Resolves once the whole body is in the cache.
+async function precacheFile(cache, path) {
+  let response = await fetch(shellUrl(path), { cache: 'no-store' });
+  if (!response.ok) throw new Error(`${path}: ${response.status}`);
+  if (response.redirected) {
+    // A response that followed a redirect cannot answer a navigation; a copy of it can.
+    response = new Response(await response.blob(), {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  }
+  await cache.put(shellKey(path), response);
+}
+
+// Stores every shell file or none: a failed install drops what it stored and leaves the previous
+// build in charge. This build's cache is served only by this build's worker, which takes over
+// only after this has succeeded.
 async function precache() {
-  const responses = await Promise.all(
-    SHELL.map(async (path) => {
-      const response = await fetch(shellUrl(path), { cache: 'no-store' });
-      if (!response.ok) throw new Error(`${path}: ${response.status}`);
-      if (!response.redirected) return response;
-      // A response that followed a redirect cannot answer a navigation; a copy of it can.
-      return new Response(await response.blob(), {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
-      });
-    }),
-  );
   const cache = await caches.open(CACHE);
-  await Promise.all(SHELL.map((path, index) => cache.put(shellKey(path), responses[index])));
+  const pending = SHELL.slice();
+  let failed = false;
+  const worker = async () => {
+    while (pending.length > 0 && !failed) {
+      try {
+        await precacheFile(cache, pending.shift());
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: PRECACHE_CONCURRENCY }, worker));
+  } catch (err) {
+    await caches.delete(CACHE);
+    throw err;
+  }
 }
 
 self.addEventListener('install', (event) => {
