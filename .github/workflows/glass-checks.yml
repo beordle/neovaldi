@@ -69,7 +69,8 @@ jobs:
         run: npm ci
       - name: Type-check glass_kit and valdi_tsx_app
         run: valdi_glass/tools/check_kit_types.sh
-      # The specs of the component library and of the gallery's themes, in node. No Bazel target
-      # holds valdi_tsx_app/test, and this workflow does not run //valdi_glass/glass_kit:test.
+      # The specs of the component library and of the gallery, in node. Bazel has them too, in
+      # //valdi_glass/glass_kit:test and //valdi_glass/valdi_tsx_app:test, which this workflow
+      # does not run.
       - name: Run the glass_kit and valdi_tsx_app specs
         run: valdi_glass/tools/run_kit_specs.sh

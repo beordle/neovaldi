@@ -40,7 +40,9 @@ const DOCK_Y = 805, TAB_X = [47, 97, 147, 197, 247];
   await p.close();
   p = await open(); await click(p, 350, DOCK_Y); await settle(p, 'sheet'); await p.close();
   p = await open(); await click(p, TAB_X[1], DOCK_Y); await settle(p, 'tab1');
-  await click(p, 290, 515); await settle(p, 'popover'); await p.close();
+  // The popover card: 48 pt lower than before the 控件演示 / 组件目录 switch, which takes
+  // height.compact (36) + spacing.cardGap (12) under the header (CATALOGUE_SWITCH_HEIGHT).
+  await click(p, 290, 563); await settle(p, 'popover'); await p.close();
   p = await open(); await click(p, TAB_X[2], DOCK_Y); await settle(p, 'tab2');
   await click(p, 100, 565); await settle(p, 'alert'); await p.close();
   p = await open(); await click(p, TAB_X[3], DOCK_Y); await settle(p, 'tab3');
