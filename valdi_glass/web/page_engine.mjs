@@ -44,6 +44,9 @@ export async function loadEngine(canvas) {
     createNeoValdiModule(),
     Promise.all(FONTS.map((font) => fetchFont(font.url))),
   ]);
+  // `?retain=0` has every frame planned in full; otherwise the compositor keeps its layers
+  // between frames. The compositor tells the engine (neovaldi_set_retained_layers).
+  rhi.retainedLayers = new URLSearchParams(location.search).get('retain') !== '0';
   FONTS.forEach((font, i) => registerFont(mod, fontBytes[i], font.family));
   // Colour emoji: the browser draws each one once, the engine keeps and draws the picture.
   mod.emojiRaster = createEmojiRasterizer();
