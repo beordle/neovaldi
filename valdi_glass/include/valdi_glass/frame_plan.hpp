@@ -21,6 +21,13 @@ struct FramePlanInputs {
     // renderer's RGBA8 profile on Android), stated here so that the plan, not the renderer,
     // holds the chain and its reach.
     bool down_only_pyramid = false;
+    // The renderer has the Content and Composite targets (FrameTarget) and keeps them from frame
+    // to frame. The plan then draws the Background and Content layers into Content and the
+    // Overlay layer over a copy of it in Composite, redraws only the parts of each that changed,
+    // and says which part of what it presents changed. Without it the plan draws every frame in
+    // full into the scene target. Like the other capability it may change from one plan to the
+    // next; nothing is kept across the change.
+    bool retained_layers = false;
 };
 
 struct FrameTargetSize {
@@ -39,8 +46,35 @@ struct FrameTargetSize {
 // of those decisions itself, so two renderers cannot come to differ in them.
 //
 // The planner remembers what the frames it planned left behind in the renderer (the background
-// pyramid, the JFA fields), so each plan must be executed, once, before the next is asked for,
-// and a renderer that loses any of it says so in FramePlanInputs::lost.
+// pyramid, the JFA fields, and for a renderer with retained layers the Content and Composite
+// targets and the capture the overlay reads), so each plan must be executed, once, before the
+// next is asked for, and a renderer that loses any of it says so in FramePlanInputs::lost.
+//
+// Retained layers (FramePlanInputs::retained_layers). What is kept, and when it is used again:
+//   - The Content target holds the Background and Content layers. It is kept as it is while
+//     background_hash() and content_layer_hash() are what they were. When only the Content
+//     layer changed, the instances of the layer are compared with those it was drawn from, in
+//     paint order, and the damage is where an instance that changed, came or went can draw. Each
+//     damaged rectangle is started again from the background and every content batch that
+//     reaches it is drawn into it, clipped to it. The layer is drawn whole instead when the
+//     background was, when the damage is most of the screen, and when a content glass reads a
+//     capture of the content beneath it (an overlapping glass): such a capture cannot be taken
+//     from a target that already holds what is drawn above it.
+//   - The Composite target holds Content with the Overlay layer over it. Its damage is the
+//     content's damage, where an overlay instance changed, and every overlay instance that
+//     reads the backdrop within reach of the content's damage: a pixel of the capture depends
+//     on the content up to capture_reach_px() away, so glass shows a change beneath it well
+//     outside the rectangle that changed. Each damaged rectangle is copied from Content and
+//     every overlay batch that reaches it is drawn into it, clipped to it.
+//   - The Local pyramid holds the capture of Content the overlay reads. It is taken again
+//     only where the content changed, grown by the same reach, and whole when the overlay
+//     reads beyond what was captured.
+//   - The plan ends with one Damage step for each rectangle of what it presents that changed,
+//     then Present. A plan for a scene in which nothing changed is that Present alone: the
+//     renderer still has to show the frame it was asked for, but a host that knows the scene
+//     did not change (GlassScene::content_hash) need not ask for one.
+// A scene whose batches are not in layer order (Background, then Content, then Overlay) is
+// planned without retained layers, whole into the scene target.
 class FramePlanner {
 public:
     // The size of the scene target, in pixels, for a scene's viewport and scale factor.
@@ -74,6 +108,36 @@ public:
     static constexpr uint32_t kPadDownOnlyQuarter = 9;
     static constexpr uint32_t kPadDownOnlyEighth = 2;
 
+    // How far from a pixel of the scene a texel of a capture of it can depend on that pixel, in
+    // scene pixels: the capture of a region is exact given the Half target kPadHalf texels
+    // around it (above), and a texel of Half covers two scene pixels and reaches 3 beyond them;
+    // the rest is for rounding.
+    static constexpr uint32_t capture_reach_px(bool down_only_pyramid) {
+        return 2u * (down_only_pyramid ? kPadDownOnlyHalf : kPadHalf) + 8u;
+    }
+
+    // How far beyond its rectangle an instance can draw, in points; the numbers of the vertex
+    // stages of shaders/valdi_glass.wgsl (quad_vs, shadow_vs, glass_vs, glass_fg_vs,
+    // jfa_comp_vs). A sprite, mesh gradient or variable blur stays inside its rectangle.
+    static constexpr double kQuadDrawPadPts = 1.5;
+    static constexpr double kQuadGlowDrawPadPts = 2.0;   // Plus the glow: -border_width, 1.65 times for an aura.
+    static constexpr double kShadowDrawPadPts = 4.0;     // Plus 2.5 times the blur.
+    static constexpr double kGlassDrawPadXPts = 18.0;    // A frosted glass and its shadow; 3 for the others.
+    static constexpr double kGlassDrawPadYPts = 24.0;
+    static constexpr double kJfaDrawPadPts = 32.0;
+
+    // Damage is redrawn as at most this many rectangles; rectangles nearer than
+    // kDamageMergeGapPts are redrawn as one. Damage of three quarters of the target or more
+    // is redrawn as the whole of it.
+    static constexpr size_t kMaxDamageRects = 4;
+    static constexpr double kDamageMergeGapPts = 24.0;
+
+    // Whether every quad of a Quad batch can be drawn by the pipeline that has no gradient,
+    // glow border or keycap shading (the native renderer's QuadSimple). The rule is here
+    // because the planner must know when a batch changes pipeline: every quad of it is then
+    // drawn again. A gradient is one of colour or of alpha alone.
+    static bool quad_batch_is_simple(const GlassScene& scene, const DrawBatch& batch);
+
 private:
     // A region of the scene target in pixels, x1 and y1 exclusive; `any` is false when there
     // is none.
@@ -100,13 +164,46 @@ private:
     struct RectD {
         double x, y, w, h;
     };
+    // Where a step draws: the target, and the part of it the step is held to (none: all of it).
+    struct DrawInto {
+        FrameTarget target = FrameTarget::Scene;
+        PixelRect rect;
+    };
+    // One thing a layer draws, as far as damage goes: an instance, or a whole glass batch (whose
+    // glasses are drawn by one variant chosen for all of them).
+    struct LayerItem {
+        // What it is drawn from; two items with the same key draw the same pixels.
+        uint64_t key = 0;
+        // Never the same as the frame before: it shows an external texture.
+        bool changes_always = false;
+        // The batch of the scene being planned it belongs to.
+        uint32_t batch = 0;
+        // Where it can draw, and where it reads the backdrop (none when it does not).
+        PixelRect bounds;
+        PixelRect reads;
+    };
 
     PixelRect backdrop_read_region(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer) const;
     size_t overlap_span_end(const GlassScene& scene, size_t first) const;
-    void capture(FramePyramid pyramid, const PixelRect* region);
-    void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop);
-    void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, uint32_t atlas_epoch);
+    bool overlaps_earlier_content_glass(const GlassScene& scene, const DrawBatch& batch) const;
+    void note_content_glasses(const GlassScene& scene, const DrawBatch& batch);
+    void capture(FramePyramid pyramid, const PixelRect* region, FrameTarget src = FrameTarget::Scene);
+    void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
+    void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, uint32_t atlas_epoch, const DrawInto& into);
+    void draw_batch(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, uint32_t atlas_epoch, const DrawInto& into);
     uint32_t jfa_slot_for(const JfaFieldKey& key, bool& build);
+    bool draw_in_order(const GlassScene& scene, const FramePlanInputs& inputs, size_t end, FrameTarget target, uint64_t background);
+
+    // Retained layers.
+    void plan_retained(const GlassScene& scene, const FramePlanInputs& inputs, size_t overlay_first);
+    void forget_layers();
+    PixelRect pixel_rect(const GlassScene& scene, const RectD& r, double pad_x, double pad_y) const;
+    void collect_items(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer, std::vector<LayerItem>& items) const;
+    static bool diff_items(const std::vector<LayerItem>& before, const std::vector<LayerItem>& now, std::vector<PixelRect>& damage);
+    bool merge_damage(const GlassScene& scene, std::vector<PixelRect>& damage) const;
+    bool content_reads_own_captures(const GlassScene& scene, size_t end);
+    void redraw(const GlassScene& scene, const std::vector<LayerItem>& items, size_t first, size_t end, CompositorLayer layer,
+                FramePyramid backdrop, uint32_t atlas_epoch, const DrawInto& into);
 
     std::vector<FramePlanStep> steps_;
     FrameTargetSize target_;
@@ -126,6 +223,30 @@ private:
     // The glasses the plan being made has drawn so far in the Content layer that are not nested
     // in another. Kept between plans for its storage only.
     std::vector<RectD> content_glasses_;
+
+    // Retained layers. All of it is forgotten by a plan made without them.
+    // The Content target holds the Background and Content layers of a scene with this
+    // background_hash() and content_layer_hash() (either may be 0), drawn from content_items_.
+    bool content_held_ = false;
+    uint64_t content_background_ = 0;
+    uint64_t held_content_ = 0;
+    std::vector<LayerItem> content_items_;
+    // The Composite target holds Content with an Overlay layer of this overlay_layer_hash()
+    // over it, drawn from overlay_items_.
+    bool composite_held_ = false;
+    uint64_t held_overlay_ = 0;
+    std::vector<LayerItem> overlay_items_;
+    // The part of the Local pyramid that is a capture of Content as it is now.
+    PixelRect local_capture_;
+    // What the last plan presented: Content or Composite; Scene when neither can be built on.
+    FrameTarget shown_ = FrameTarget::Scene;
+    // The atlas packing and target size the kept layers were drawn with.
+    uint32_t layers_atlas_epoch_ = 0;
+    FrameTargetSize layers_target_;
+    // Storage of the plan being made.
+    std::vector<LayerItem> items_scratch_;
+    std::vector<PixelRect> content_damage_;
+    std::vector<PixelRect> composite_damage_;
 };
 
 } // namespace valdi_glass
