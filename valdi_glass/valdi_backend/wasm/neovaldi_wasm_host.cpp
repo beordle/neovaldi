@@ -32,6 +32,7 @@
 
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass_host/GalleryRoot.hpp"
+#include "snap_drawing/cpp/Layers/Interfaces/ITextInputHost.hpp"
 #include "valdi_glass/text_atlas.hpp"
 
 #ifdef __EMSCRIPTEN__
@@ -197,6 +198,51 @@ static_assert(offsetof(WasmSceneHeader, clips_ptr) == 10 * 4 && offsetof(WasmSce
                   offsetof(WasmSceneHeader, background_hash_lo) == 40 * 4,
               "update the header indices in web/rhi_webgpu.mjs");
 
+// The page's side of text input: it keeps a DOM <input> for the keyboard and input method, and
+// hands what is typed back through neovaldi_text_input_*.
+EM_JS(void, neovaldi_js_begin_text_input, (const char* utf8_text), {
+    if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text));
+});
+EM_JS(void, neovaldi_js_end_text_input, (), {
+    if (Module.textInput) Module.textInput.end();
+});
+
+// Gives the focused field the browser's keyboard and input method. One field edits at a time.
+class WasmTextInputHost final : public snap::drawing::ITextInputHost {
+public:
+    void beginTextInput(const Valdi::Ref<snap::drawing::TextInputSession>& session) override {
+        if (_session != nullptr && _session != session) {
+            auto previous = std::move(_session);
+            previous->cancel();
+        }
+        _session = session;
+        neovaldi_js_begin_text_input(session->getInitialText().getCStr());
+    }
+
+    void endTextInput(const Valdi::Ref<snap::drawing::TextInputSession>& session) override {
+        if (_session != session) return;
+        _session = nullptr;
+        neovaldi_js_end_text_input();
+    }
+
+    void replaceText(std::string_view utf8Text) {
+        if (auto session = _session; session != nullptr) {
+            session->replaceText(Valdi::StringCache::getGlobal().makeString(utf8Text));
+        }
+    }
+
+    void commit() {
+        if (auto session = _session; session != nullptr) session->commit();
+    }
+
+    void cancel() {
+        if (auto session = _session; session != nullptr) session->cancel();
+    }
+
+private:
+    Valdi::Ref<snap::drawing::TextInputSession> _session;
+};
+
 struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
     TextAtlas atlas;
     GlassScene scene;
@@ -210,6 +256,7 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
     Valdi::Ref<snap::drawing::Resources> skip_resources;
     Valdi::Ref<snap::drawing::SnapDrawingViewManager> view_manager;
     Valdi::Ref<snap::drawing::LayerRoot> layer_root;
+    Valdi::Ref<WasmTextInputHost> text_input;
 
     Valdi::Ref<Valdi::RuntimeManager> runtime_manager;
     Valdi::Ref<Valdi::ViewManagerContext> view_manager_context;
@@ -409,6 +456,8 @@ int neovaldi_init(float width_pts, float height_pts, float scale_factor, int com
         s->skip_resources, Valdi::PlatformTypeAndroid);
     s->layer_root = snap::drawing::makeLayer<snap::drawing::LayerRoot>(s->skip_resources);
     s->layer_root->setListener(s);
+    s->text_input = Valdi::makeShared<WasmTextInputHost>();
+    s->layer_root->setTextInputHost(s->text_input);
     s->layer_root->setSize(snap::drawing::Size::make(s->width_pts, s->height_pts), s->density);
 
     struct WasmRuntimeListener final : public Valdi::IRuntimeListener {
@@ -488,6 +537,33 @@ void neovaldi_set_viewport(float width_pts, float height_pts, float scale_factor
         s->ensureRootLayerAttached();
     }
     s->tree_dirty = true;
+    s->frame_dirty = true;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_text_input_replace(const char* utf8_text) {
+    auto* s = g_session.get();
+    if (!s || s->text_input == nullptr || utf8_text == nullptr) return;
+    s->text_input->replaceText(std::string_view(utf8_text));
+    s->drainAllQueues();
+    s->frame_dirty = true;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_text_input_commit() {
+    auto* s = g_session.get();
+    if (!s || s->text_input == nullptr) return;
+    s->text_input->commit();
+    s->drainAllQueues();
+    s->frame_dirty = true;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_text_input_cancel() {
+    auto* s = g_session.get();
+    if (!s || s->text_input == nullptr) return;
+    s->text_input->cancel();
+    s->drainAllQueues();
     s->frame_dirty = true;
 }
 

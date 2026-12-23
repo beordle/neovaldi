@@ -51,3 +51,5 @@ export type { GlassTheme } from './GlassTheme';
 export { GlassThemeProvider, GlassThemeSource, GlassThemeStore } from './GlassThemeProvider';
 export { GlassToggle } from './GlassToggle';
 export type { GlassToggleViewModel } from './GlassToggle';
+export { GlassTextField } from './GlassTextField';
+export type { GlassTextFieldViewModel } from './GlassTextField';

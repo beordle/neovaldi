@@ -40,6 +40,21 @@
       display: block;
       touch-action: none;
     }
+    /* 16px keeps iOS from zooming the page when the input takes focus. */
+    #text-input {
+      position: fixed;
+      width: 40px;
+      height: 24px;
+      padding: 0;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: transparent;
+      caret-color: transparent;
+      font-size: 16px;
+      opacity: 0;
+      pointer-events: none;
+    }
     /* In an iOS Safari tab the status bar strip above the page can only be one flat color. This
        fades the top of the canvas into that color so the strip has no hard edge. */
     #top-fade {
@@ -93,6 +108,9 @@
   <div id="top-fade" hidden></div>
   <div id="safe-area-probe"></div>
   <div id="status">正在加载 NeoValdi…</div>
+  <!-- Owns the keyboard and input method for the engine's focused text field; never visible -->
+  <input id="text-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+         enterkeyhint="done" aria-hidden="true" tabindex="-1">
   <!-- Frame statistics; shown when the page is opened with ?debug -->
   <div id="telemetry" hidden>-- FPS</div>
 
@@ -248,8 +266,48 @@
 
         // One finger drives the engine: a second touch is ignored rather than taking over the
         // gesture in progress.
+        // Text input. The engine draws the field; this <input> only owns the keyboard and the
+        // input method. While a word is being composed its text is in the input's value, so the
+        // field shows it as it is typed. The input sits where the field was touched so the
+        // browser keeps that spot above the keyboard and puts the candidate window next to it.
+        const textInputEl = document.getElementById('text-input');
+        let textInputActive = false;
+        let lastTouch = { x: 0, y: 0 };
+        const sendText = () => {
+          const bytes = mod.lengthBytesUTF8(textInputEl.value) + 1;
+          const ptr = mod._malloc(bytes);
+          mod.stringToUTF8(textInputEl.value, ptr, bytes);
+          mod._neovaldi_text_input_replace(ptr);
+          mod._free(ptr);
+        };
+        mod.textInput = {
+          begin(text) {
+            textInputActive = true;
+            textInputEl.value = text;
+            textInputEl.style.left = `${Math.max(0, Math.min(viewport.w - 40, lastTouch.x))}px`;
+            textInputEl.style.top = `${Math.max(0, Math.min(viewport.h - 24, lastTouch.y - 12))}px`;
+            textInputEl.focus();
+            textInputEl.setSelectionRange(text.length, text.length);
+          },
+          end() {
+            textInputActive = false;
+            textInputEl.blur();
+            textInputEl.value = '';
+          },
+        };
+        textInputEl.addEventListener('input', () => { if (textInputActive) sendText(); });
+        textInputEl.addEventListener('compositionend', () => { if (textInputActive) sendText(); });
+        textInputEl.addEventListener('keydown', (ev) => {
+          // While the input method is composing, Enter picks a candidate; it is not a return.
+          if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229 || !textInputActive) return;
+          ev.preventDefault();
+          mod._neovaldi_text_input_commit();
+        });
+        textInputEl.addEventListener('blur', () => { if (textInputActive) mod._neovaldi_text_input_cancel(); });
+
         canvas.addEventListener('pointerdown', (ev) => {
           if (isPointerDown || ev.isPrimary === false) return;
+          lastTouch = toPt(ev);
           canvas.setPointerCapture(ev.pointerId);
           isPointerDown = true;
           activePointerId = ev.pointerId;

@@ -1,6 +1,6 @@
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
-import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
+import { GlassTextField } from 'glass_kit/src/GlassTextField';
+import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 
 const SAMPLE_TEXT = 'Valdi Glass 26';
@@ -10,76 +10,36 @@ export interface TextFieldViewModel extends ExhibitViewModel {
 }
 
 interface TextFieldState {
-  inputFocused: boolean;
-  inputSecure: boolean;
   inputText: string;
 }
 
-/** Text field pill with a secure-entry toggle and a clear button that can be undone. */
+/** An editable text field, typed into with the platform's keyboard and input method, and a clear button that can be undone. */
 export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState> {
-  state: TextFieldState = { inputFocused: false, inputSecure: false, inputText: SAMPLE_TEXT };
+  state: TextFieldState = { inputText: SAMPLE_TEXT };
 
   protected memoryKey(): string {
     return 'textField';
   }
 
-  private onToggleFocus = (): void => {
-    this.setState({ inputFocused: !this.state.inputFocused, inputText: this.state.inputText || SAMPLE_TEXT });
-  };
-
-  private onToggleSecure = (): void => {
-    this.setState({ inputSecure: !this.state.inputSecure });
+  private onChange = (text: string): void => {
+    this.setState({ inputText: text });
   };
 
   private onClear = (): void => {
     const previous = this.state.inputText;
-    this.animateSpring({ inputText: '', inputFocused: false });
+    this.setState({ inputText: '' });
     this.viewModel.showUndoToast('已清空输入框内容', () => this.restoreState({ inputText: previous }));
   };
 
   onRender(): void {
-    const s = this.state;
-    const { isLight, primaryText, subText, cardTint, activeMaterial, cardBlur } = this.viewModel.t;
-    <LiquidGlass
-      width="100%"
-      height={50}
+    <GlassTextField
+      value={this.state.inputText}
+      placeholder="点击输入 · 支持中文输入法"
+      glassMaterial={this.viewModel.t.activeMaterial}
       marginTop={10}
-      borderRadius={25}
-      glassBlurRadius={cardBlur}
-      glassTint={s.inputFocused ? 'rgba(10,132,255,0.26)' : cardTint}
-      bevelWidth={s.inputFocused ? 16 : 12}
-      refractStrength={s.inputFocused ? 18 : 12}
-      rimIntensity={s.inputFocused ? 1.45 : 0.95}
-      edrSpecularGain={s.inputFocused ? 2.1 : 1.4}
-      glassMaterial={activeMaterial}
-      flexDirection="row"
-      alignItems="center"
-      paddingLeft={14}
-      paddingRight={10}
-      onTap={this.onToggleFocus}
+      accessibilityLabel="文本输入"
+      onChange={this.onChange}
     >
-      <label value={s.inputSecure ? '🔒' : '✎'} font={systemBoldFont(14)} color={s.inputFocused ? '#0A84FF' : subText} width={22} height={18} marginRight={6} />
-      <label
-        value={s.inputText ? (s.inputSecure ? '••••••••••••' : s.inputText) : '点击输入 · TextField / SecureField'}
-        font={s.inputText ? systemBoldFont(13) : systemFont(12)}
-        color={s.inputText ? primaryText : subText}
-        flexGrow={1}
-        flexShrink={1}
-        flexBasis={0}
-        height={18}
-      />
-      <GlassPressable
-        width={42}
-        height={28}
-        borderRadius={14}
-        backgroundColor={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)'}
-        justifyContent="center"
-        alignItems="center"
-        marginRight={6}
-        onTap={this.onToggleSecure}
-      >
-        <label value={s.inputSecure ? '明文' : '密文'} font={systemBoldFont(10)} textAlign="center" color={primaryText} width={36} height={14} />
-      </GlassPressable>
       <GlassPressable
         width={28}
         height={28}
@@ -87,10 +47,11 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
         backgroundColor="rgba(255,59,48,0.24)"
         justifyContent="center"
         alignItems="center"
+        accessibilityLabel="清空"
         onTap={this.onClear}
       >
         <label value="×" font={systemBoldFont(15)} textAlign="center" color="#FFFFFF" width={20} height={18} />
       </GlassPressable>
-    </LiquidGlass>;
+    </GlassTextField>;
   }
 }
