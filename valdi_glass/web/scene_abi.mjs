@@ -456,7 +456,7 @@ export const FrameUniforms = Object.freeze({
   VIEWPORT_PTS: 0, // vec2<f32>
   INV_VIEWPORT_PTS: 2, // vec2<f32>
   SCALE_FACTOR: 4,
-  TIME_SEC: 5,
+  TIME_SEC: 5, // 0 on every renderer: a frame is a picture of its scene alone, which is what lets a plan keep layers. Only the aura of quad_fs reads it; a scene that animates states the time in its instances (MeshGradientInstance.time_sec)
   POINTER_UV: 6, // vec2<f32>
 });
 export const BlurParams = Object.freeze({

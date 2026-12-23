@@ -374,7 +374,7 @@
         { "name": "viewport_pts", "type": "vec2f" },
         { "name": "inv_viewport_pts", "type": "vec2f" },
         { "name": "scale_factor", "type": "f32" },
-        { "name": "time_sec", "type": "f32" },
+        { "name": "time_sec", "type": "f32", "doc": "0 on every renderer: a frame is a picture of its scene alone, which is what lets a plan keep layers. Only the aura of quad_fs reads it; a scene that animates states the time in its instances (MeshGradientInstance.time_sec)" },
         { "name": "pointer_uv", "type": "vec2f" }
       ]
     },
