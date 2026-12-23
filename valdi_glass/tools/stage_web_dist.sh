@@ -34,5 +34,30 @@ for required in \
   fi
 done
 
+# Stamp the service worker with this build: an id hashed from every staged file, and the list of
+# those files. The worker fetches the list into one cache named after the id, so a deploy is
+# installed and served as a whole (see web/sw.js).
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256() { sha256sum "$@"; }
+else
+  sha256() { shasum -a 256 "$@"; }
+fi
+SHELL_FILES="$(cd "${OUT_DIR}" && find . -type f ! -name 'sw.js' | sed 's|^\./||' | LC_ALL=C sort)"
+if printf '%s' "${SHELL_FILES}" | grep -q "[^A-Za-z0-9._/-]"; then
+  echo "ERROR: a staged file name has characters the service worker file list cannot carry" >&2
+  exit 1
+fi
+BUILD_ID="$(cd "${OUT_DIR}" && printf '%s\n' "${SHELL_FILES}" | while IFS= read -r f; do sha256 "${f}"; done | sha256 | cut -c1-16)"
+SHELL_LIST="$(printf '%s\n' "${SHELL_FILES}" | sed 's|.*|"&"|' | paste -sd, -)"
+awk -v id="${BUILD_ID}" -v list="${SHELL_LIST}" '
+  /^const BUILD_ID = / { print "const BUILD_ID = \047" id "\047;"; ids++; next }
+  /^const SHELL = /    { print "const SHELL = [" list "];"; lists++; next }
+  { print }
+  END { exit !(ids == 1 && lists == 1) }
+' "${WEB_SRC}/sw.js" > "${OUT_DIR}/sw.js" || {
+  echo "ERROR: web/sw.js no longer has the BUILD_ID and SHELL lines this script stamps" >&2
+  exit 1
+}
+
 chmod -R u+rwX,go+rX "${OUT_DIR}"
-echo "Staged NeoValdi WebGPU static site to ${OUT_DIR}"
+echo "Staged NeoValdi WebGPU static site to ${OUT_DIR} (build ${BUILD_ID})"

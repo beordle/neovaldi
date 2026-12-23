@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+// The glass fragment variants are listed once, next to the WebGPU compositor that also builds them.
+import { GLASS_FRAGMENT_VARIANTS, specializeWgsl } from '../web/rhi_webgpu.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -55,11 +57,7 @@ const entries = [
   ['glass',      'glass_vs',          'vert', 'glass_vs.spv'],
   ['glass',      'glass_fg_vs',       'vert', 'glass_fg_vs.spv'],
   ['glass',      'glass_interior_vs', 'vert', 'glass_interior_vs.spv'],
-  ['glass',      'glass_bg_fs',       'frag', 'glass_bg_fs.spv'],
-  ['glass',      'glass_bg_fs',       'frag', 'glass_bg_single_fs.spv',{ OPT_GLASS_MERGE: false }],
-  ['glass',      'glass_bg_fs',       'frag', 'glass_bg_rim_fs.spv',   { OPT_GLASS_MERGE: false, OPT_GLASS_EXTENDED: false, OPT_GLASS_PRESS: false }],
-  ['glass',      'glass_fg_fs',       'frag', 'glass_fg_fs.spv'],
-  ['glass',      'glass_fg_fs',       'frag', 'glass_fg_single_fs.spv',{ OPT_GLASS_MERGE: false, OPT_GLASS_EXTENDED: false, OPT_GLASS_PRESS: false }],
+  ...Object.values(GLASS_FRAGMENT_VARIANTS).map((v) => ['glass', v.entryPoint, 'frag', v.spv, v.options]),
   ['glass',      'glass_interior_fs', 'frag', 'glass_interior_fs.spv'],
   ['jfa',        'jfa_init_fs',    'frag', 'jfa_init_fs.spv'],
   ['jfa',        'jfa_jump_fs',    'frag', 'jfa_jump_fs.spv'],
@@ -86,14 +84,8 @@ const fp16SafeSpv = new Set([
 ]);
 for (const [group, ep, stage, spvName, defines] of entries) {
   let inFile = stageFiles.get(group);
-  if (defines) {
-    let specialized = fs.readFileSync(inFile, 'utf8');
-    for (const [k, v] of Object.entries(defines)) {
-      specialized = specialized.replace(
-        new RegExp(`const\\s+${k}\\s*:\\s*bool\\s*=\\s*(true|false);`),
-        `const ${k}: bool = ${v ? 'true' : 'false'};`,
-      );
-    }
+  if (defines && Object.keys(defines).length > 0) {
+    const specialized = specializeWgsl(fs.readFileSync(inFile, 'utf8'), defines);
     inFile = path.join(tmpDir, `${spvName}.wgsl`);
     fs.writeFileSync(inFile, specialized, 'utf8');
   }

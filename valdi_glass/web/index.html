@@ -517,12 +517,37 @@
         document.addEventListener('visibilitychange', representSoon);
         window.addEventListener('pageshow', representSoon);
 
+        // The GPU device can be taken away (iOS does it to pages in the background). The RHI
+        // replaces it; what the old one held is gone, so the engine is told to present its
+        // scene and upload both atlases again in full.
+        rhi.onDeviceRestored = () => {
+          mod._neovaldi_invalidate_presentation();
+          representSoon();
+        };
+
+        // The next frame is asked for before this one runs, so a frame that throws cannot end
+        // the loop. Each distinct failure is reported once rather than on every frame.
+        const reportedFrameErrors = new Set();
         function frame(ts) {
+          requestAnimationFrame(frame);
+          try {
+            runFrame(ts);
+          } catch (err) {
+            const message = String(err && err.message ? err.message : err);
+            if (!reportedFrameErrors.has(message) && reportedFrameErrors.size < 8) {
+              reportedFrameErrors.add(message);
+              console.error('Frame failed', err);
+            }
+          }
+        }
+
+        function runFrame(ts) {
           const dt = lastTs === 0 ? (1 / 60) : Math.min(0.05, Math.max(0.001, (ts - lastTs) * 0.001));
           lastTs = ts;
           frames++;
-          const frameStart = performance.now();
-          if (benchmark) benchmark.drive(ts);
+          // Without a GPU device nothing can be shown. The engine is not stepped either: time
+          // resumes where it stopped once the device is back.
+          if (!rhi.ready) return;
 
           flushPendingMove();
           const changed = mod._neovaldi_step_frame(dt);
@@ -554,7 +579,7 @@
           }
 
           const now = performance.now();
-          if (!telemetryEl.hidden && !benchmark && now - fpsTimer >= 500) {
+          if (!telemetryEl.hidden && now - fpsTimer >= 500) {
             const sec = (now - fpsTimer) * 0.001;
             const rafHz = Math.round(frames / sec);
             const gpuHz = Math.round(gpuDraws / sec);
@@ -566,110 +591,8 @@
             gpuDraws = 0;
             fpsTimer = now;
           }
-          if (benchmark) benchmark.record(ts, performance.now() - frameStart, changed !== 0);
-          requestAnimationFrame(frame);
         }
 
-        // ?bench plays a fixed sequence of touches and reports how the frames went, so the same
-        // measurement can be taken on any device and compared.
-        const benchmark = new URLSearchParams(location.search).has('bench') ? createBenchmark() : null;
-        function createBenchmark() {
-          const WARM_UP_MS = 2500;
-          // The dock sits above the bottom safe area, which a browser changes as its toolbar
-          // moves, so its position is read when a tap is due.
-          const dockY = () => viewport.h - Math.max(18, readSafeArea().bottom) - 28;
-          const tabX = (index) => viewport.w / 2 - 149.5 + 50 * index;
-          // Each step lasts `ms`; `at(t)` gives the finger position at t in 0..1, or null for no finger.
-          const drag = (ms, at) => ({ ms, at });
-          const tapTab = (index) => drag(90, () => ({ x: tabX(index), y: dockY() }));
-          const rest = (ms) => drag(ms, () => null);
-          // A side-to-side sweep at a height given as a fraction of the screen; whatever control
-          // lies there is dragged, and where there is none the touch still goes through hit testing.
-          const sweep = (heightFraction) => drag(2000, (t) => ({
-            x: viewport.w * (0.5 + 0.32 * Math.sin(t * Math.PI * 4)),
-            y: viewport.h * heightFraction,
-          }));
-          const page = [sweep(0.28), rest(400), sweep(0.42), rest(400), sweep(0.58), rest(400)];
-          const steps = [
-            ...page, tapTab(1), rest(1200),
-            ...page, tapTab(2), rest(1200),
-            ...page, tapTab(4), rest(1200),
-            ...page, tapTab(0), rest(1200),
-          ];
-          telemetryEl.hidden = false;
-          telemetryEl.textContent = '基准进行中，请不要触摸…';
-          const intervals = [], scriptMs = [], gpuMs = [];
-          let startTs = 0, stepIndex = 0, stepStart = 0, fingerDown = false, lastFinger = null, lastFrameTs = 0, presented = 0, done = false;
-
-          const send = (action, pos, ts) => mod._neovaldi_pointer_event(action, pos.x, pos.y, ts);
-          const percentile = (values, p) => {
-            if (values.length === 0) return 0;
-            const sorted = [...values].sort((a, b) => a - b);
-            return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
-          };
-          const finish = () => {
-            done = true;
-            const refresh = percentile(intervals, 0.5);
-            const slow = intervals.filter((v) => v > refresh * 1.5).length;
-            const mean = (values) => values.reduce((a, b) => a + b, 0) / Math.max(1, values.length);
-            const result = {
-              frames: intervals.length,
-              presented,
-              fps: +(1000 / mean(intervals)).toFixed(1),
-              refreshMs: +refresh.toFixed(2),
-              intervalP95: +percentile(intervals, 0.95).toFixed(2),
-              intervalP99: +percentile(intervals, 0.99).toFixed(2),
-              slowFramesPct: +(100 * slow / Math.max(1, intervals.length)).toFixed(1),
-              scriptMean: +mean(scriptMs).toFixed(2),
-              scriptP95: +percentile(scriptMs, 0.95).toFixed(2),
-              gpuMean: +mean(gpuMs).toFixed(2),
-              gpuP95: +percentile(gpuMs, 0.95).toFixed(2),
-              canvas: `${viewport.w}×${viewport.h}@${viewport.dpr}`,
-            };
-            console.log('benchmark ' + JSON.stringify(result));
-            telemetryEl.hidden = false;
-            telemetryEl.style.whiteSpace = 'pre';
-            telemetryEl.textContent =
-              `帧率 ${result.fps} fps · 刷新间隔 ${result.refreshMs} ms · 慢帧 ${result.slowFramesPct}%\n` +
-              `帧间隔 P95 ${result.intervalP95} ms · P99 ${result.intervalP99} ms · 共 ${result.frames} 帧，呈现 ${result.presented}\n` +
-              `脚本 均值 ${result.scriptMean} ms · P95 ${result.scriptP95} ms\n` +
-              `GPU 完成 均值 ${result.gpuMean} ms · P95 ${result.gpuP95} ms\n` +
-              `画布 ${result.canvas}`;
-          };
-
-          return {
-            // Moves the scripted finger; called at the start of each frame.
-            drive(ts) {
-              if (done) return;
-              if (startTs === 0) { startTs = ts; return; }
-              if (ts - startTs < WARM_UP_MS) return;
-              if (stepStart === 0) stepStart = ts;
-              let step = steps[stepIndex];
-              while (step && ts - stepStart >= step.ms) {
-                stepStart += step.ms;
-                step = steps[++stepIndex];
-              }
-              const pos = step ? step.at((ts - stepStart) / step.ms) : null;
-              if (pos && !fingerDown) { send(POINTER_DOWN, pos, ts); fingerDown = true; }
-              else if (pos) send(POINTER_MOVE, pos, ts);
-              else if (fingerDown) { send(POINTER_UP, lastFinger, ts); fingerDown = false; }
-              lastFinger = pos || lastFinger;
-              if (!step) finish();
-            },
-            // Notes how the frame that just ran went.
-            record(ts, script, didPresent) {
-              if (done || stepStart === 0) { lastFrameTs = ts; return; }
-              if (lastFrameTs !== 0) intervals.push(ts - lastFrameTs);
-              lastFrameTs = ts;
-              scriptMs.push(script);
-              if (didPresent) {
-                presented++;
-                const submitted = performance.now();
-                rhi.whenSubmittedWorkDone().then(() => gpuMs.push(performance.now() - submitted));
-              }
-            },
-          };
-        }
         requestAnimationFrame(frame);
       } catch (err) {
         console.error(err);
@@ -684,6 +607,21 @@
     // Offline launch for the installed app. Service workers need a secure context.
     if ('serviceWorker' in navigator && window.isSecureContext) {
       navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Service worker registration failed', err));
+      // The worker serves one whole build of the app, and a new build takes over as soon as it
+      // has been fetched. This page still runs the build it was loaded from, so it reloads into
+      // the new one when that interrupts nobody: at once if the page has not been touched yet,
+      // otherwise the next time it goes to the background.
+      const hadWorker = navigator.serviceWorker.controller !== null;
+      let touched = false;
+      window.addEventListener('pointerdown', () => { touched = true; }, { capture: true, once: true });
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadWorker) return;
+        if (!touched || document.hidden) {
+          location.reload();
+        } else {
+          document.addEventListener('visibilitychange', () => { if (document.hidden) location.reload(); });
+        }
+      });
     }
   </script>
 </body>
