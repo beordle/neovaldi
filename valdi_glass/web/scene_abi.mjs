@@ -10,17 +10,21 @@ export const MAX_CLIP_CHAIN_DEPTH = 6;
 export const JFA_FIELD_SLOTS = 8;
 
 // What one step of a frame plan does (FramePlanner, include/valdi_glass/frame_plan.hpp). A renderer
-// executes the steps in order and decides nothing about the frame itself.
+// executes the steps in order and decides nothing about the frame itself. A step that draws or
+// starts a target does so in target `dst`, the scene target unless the plan is one for retained
+// layers (FramePlanInputs::retained_layers), and inside `rect` when the step has one.
 export const FrameStepKind = Object.freeze({
-  ClearScene: 0, // start the scene target from the clear colour
-  RestoreBackground: 1, // start the scene target from level 0 of the Background pyramid, kept from an earlier frame
-  DrawBatch: 2, // draw batch `batch` into the scene target; reads `pyramid`; a glass batch uses `variant`, `merged`, `interior`
+  ClearScene: 0, // start target `dst` from the clear colour
+  RestoreBackground: 1, // start `rect` of target `dst` from level 0 of the Background pyramid, kept from an earlier frame
+  DrawBatch: 2, // draw batch `batch` into target `dst`; reads `pyramid`; a glass batch uses `variant`, `merged`, `interior`
   BuildJfaField: 3, // build the distance field of JFA glass `batch` into field `slot`
-  DrawJfaGlass: 4, // draw JFA glass `batch` with field `slot` into the scene target; reads `pyramid`
+  DrawJfaGlass: 4, // draw JFA glass `batch` with field `slot` into target `dst`; reads `pyramid`
   CopyToPyramid: 5, // copy `rect` of target `src` to the same place in level `level` of `pyramid`
   BlurDown: 6, // downsampling blur of target `src` into `rect` of target `dst`, sample offset `blur_offset`; the rest of `dst` is cleared
   BlurUp: 7, // upsampling blur, otherwise as BlurDown
-  Present: 8, // show the scene target
+  Present: 8, // show target `src`. Content and Composite are as the Present before left them except inside the Damage steps of this plan; the scene target may differ anywhere
+  CopyTarget: 9, // copy `rect` of target `src` to the same place in target `dst`
+  Damage: 10, // `rect` of the target this plan presents may differ from what the plan before presented
 });
 
 // The fragment variant a glass batch is drawn with: the one with the least in it that can still
@@ -42,6 +46,8 @@ export const FramePyramid = Object.freeze({
 
 // A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1
 // are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.
+// Content and Composite have the size of Scene and exist only in a renderer with retained layers,
+// which keeps them from frame to frame; a plan for one draws into them and leaves Scene alone.
 export const FrameTarget = Object.freeze({
   Scene: 0,
   Half: 1,
@@ -49,12 +55,15 @@ export const FrameTarget = Object.freeze({
   Eighth: 3,
   Blur2: 4,
   Blur1: 5,
+  Content: 6, // the Background and Content layers, finished
+  Composite: 7, // Content with the Overlay layer drawn over it
 });
 
 // Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.
 export const FrameResourceLoss = Object.freeze({
   Pyramids: 1, // the pyramids were created anew (first frame, resize, new device)
   JfaFields: 2, // the JFA fields were created anew (first frame, new device)
+  Layers: 4, // the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)
 });
 
 // Draw batch command preserving exact painter's Z-order across all primitives.
@@ -161,7 +170,8 @@ export const BatchDesc = Object.freeze({
   LAYER: 3, // CompositorLayer
 });
 // One step of a frame plan. `kind` says which of the other members mean something; the rest are zero.
-// Rectangles are in texels of the target the step writes, x1 and y1 exclusive.
+// Rectangles are in texels of the target the step writes, x1 and y1 exclusive. A draw with an empty
+// rectangle may write anywhere in its target; one with a rectangle writes nothing outside it.
 export const PlanStep = Object.freeze({
   BYTES: 60,
   WORDS: 15,
@@ -172,8 +182,8 @@ export const PlanStep = Object.freeze({
   INTERIOR: 4, // GlassBg batch: 1 when the interiors of its glasses are drawn after it
   PYRAMID: 5, // FramePyramid a draw reads its backdrop from, or a copy writes
   SLOT: 6, // JFA field
-  SRC: 7, // FrameTarget read
-  DST: 8, // FrameTarget written
+  SRC: 7, // FrameTarget read; Present: the target shown
+  DST: 8, // FrameTarget written or drawn into
   LEVEL: 9, // pyramid level written
   BLUR_OFFSET: 10,
   X0: 11,

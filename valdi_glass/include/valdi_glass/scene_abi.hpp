@@ -26,17 +26,21 @@ constexpr float kPressBloomOnsetGain = 1.95f;
 constexpr float kCompactGlassMaxSide = 84.0f;
 
 // What one step of a frame plan does (FramePlanner, include/valdi_glass/frame_plan.hpp). A renderer
-// executes the steps in order and decides nothing about the frame itself.
+// executes the steps in order and decides nothing about the frame itself. A step that draws or
+// starts a target does so in target `dst`, the scene target unless the plan is one for retained
+// layers (FramePlanInputs::retained_layers), and inside `rect` when the step has one.
 enum class FrameStepKind : uint32_t {
-    ClearScene = 0, // start the scene target from the clear colour
-    RestoreBackground = 1, // start the scene target from level 0 of the Background pyramid, kept from an earlier frame
-    DrawBatch = 2, // draw batch `batch` into the scene target; reads `pyramid`; a glass batch uses `variant`, `merged`, `interior`
+    ClearScene = 0, // start target `dst` from the clear colour
+    RestoreBackground = 1, // start `rect` of target `dst` from level 0 of the Background pyramid, kept from an earlier frame
+    DrawBatch = 2, // draw batch `batch` into target `dst`; reads `pyramid`; a glass batch uses `variant`, `merged`, `interior`
     BuildJfaField = 3, // build the distance field of JFA glass `batch` into field `slot`
-    DrawJfaGlass = 4, // draw JFA glass `batch` with field `slot` into the scene target; reads `pyramid`
+    DrawJfaGlass = 4, // draw JFA glass `batch` with field `slot` into target `dst`; reads `pyramid`
     CopyToPyramid = 5, // copy `rect` of target `src` to the same place in level `level` of `pyramid`
     BlurDown = 6, // downsampling blur of target `src` into `rect` of target `dst`, sample offset `blur_offset`; the rest of `dst` is cleared
     BlurUp = 7, // upsampling blur, otherwise as BlurDown
-    Present = 8, // show the scene target
+    Present = 8, // show target `src`. Content and Composite are as the Present before left them except inside the Damage steps of this plan; the scene target may differ anywhere
+    CopyTarget = 9, // copy `rect` of target `src` to the same place in target `dst`
+    Damage = 10, // `rect` of the target this plan presents may differ from what the plan before presented
 };
 
 // The fragment variant a glass batch is drawn with: the one with the least in it that can still
@@ -58,6 +62,8 @@ enum class FramePyramid : uint32_t {
 
 // A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1
 // are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.
+// Content and Composite have the size of Scene and exist only in a renderer with retained layers,
+// which keeps them from frame to frame; a plan for one draws into them and leaves Scene alone.
 enum class FrameTarget : uint32_t {
     Scene = 0,
     Half = 1,
@@ -65,11 +71,14 @@ enum class FrameTarget : uint32_t {
     Eighth = 3,
     Blur2 = 4,
     Blur1 = 5,
+    Content = 6, // the Background and Content layers, finished
+    Composite = 7, // Content with the Overlay layer drawn over it
 };
 
 // Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.
 constexpr uint32_t kFrameLostPyramids = 1u; // the pyramids were created anew (first frame, resize, new device)
 constexpr uint32_t kFrameLostJfaFields = 2u; // the JFA fields were created anew (first frame, new device)
+constexpr uint32_t kFrameLostLayers = 4u; // the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)
 
 // Draw batch command preserving exact painter's Z-order across all primitives.
 enum class BatchKind : uint32_t {
@@ -173,7 +182,8 @@ static_assert(sizeof(WasmBatchDesc) == 16, "WasmBatchDesc is not the 4 words of 
 static_assert(offsetof(WasmBatchDesc, layer) == 12, "WasmBatchDesc has padding between its words");
 
 // One step of a frame plan. `kind` says which of the other members mean something; the rest are zero.
-// Rectangles are in texels of the target the step writes, x1 and y1 exclusive.
+// Rectangles are in texels of the target the step writes, x1 and y1 exclusive. A draw with an empty
+// rectangle may write anywhere in its target; one with a rectangle writes nothing outside it.
 struct FramePlanStep {
     uint32_t kind;                  // [0] FrameStepKind
     uint32_t batch;                 // [1] DrawBatch: index of the batch. BuildJfaField, DrawJfaGlass: index of the JFA glass
@@ -182,8 +192,8 @@ struct FramePlanStep {
     uint32_t interior;              // [4] GlassBg batch: 1 when the interiors of its glasses are drawn after it
     uint32_t pyramid;               // [5] FramePyramid a draw reads its backdrop from, or a copy writes
     uint32_t slot;                  // [6] JFA field
-    uint32_t src;                   // [7] FrameTarget read
-    uint32_t dst;                   // [8] FrameTarget written
+    uint32_t src;                   // [7] FrameTarget read; Present: the target shown
+    uint32_t dst;                   // [8] FrameTarget written or drawn into
     uint32_t level;                 // [9] pyramid level written
     float blur_offset;              // [10]
     uint32_t x0;                    // [11]

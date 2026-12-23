@@ -52,18 +52,22 @@
       "name": "FrameStepKind", "cpp": { "underlying": "uint32_t" },
       "doc": [
         "What one step of a frame plan does (FramePlanner, include/valdi_glass/frame_plan.hpp). A renderer",
-        "executes the steps in order and decides nothing about the frame itself."
+        "executes the steps in order and decides nothing about the frame itself. A step that draws or",
+        "starts a target does so in target `dst`, the scene target unless the plan is one for retained",
+        "layers (FramePlanInputs::retained_layers), and inside `rect` when the step has one."
       ],
       "values": [
-        { "name": "ClearScene", "value": 0, "doc": "start the scene target from the clear colour" },
-        { "name": "RestoreBackground", "value": 1, "doc": "start the scene target from level 0 of the Background pyramid, kept from an earlier frame" },
-        { "name": "DrawBatch", "value": 2, "doc": "draw batch `batch` into the scene target; reads `pyramid`; a glass batch uses `variant`, `merged`, `interior`" },
+        { "name": "ClearScene", "value": 0, "doc": "start target `dst` from the clear colour" },
+        { "name": "RestoreBackground", "value": 1, "doc": "start `rect` of target `dst` from level 0 of the Background pyramid, kept from an earlier frame" },
+        { "name": "DrawBatch", "value": 2, "doc": "draw batch `batch` into target `dst`; reads `pyramid`; a glass batch uses `variant`, `merged`, `interior`" },
         { "name": "BuildJfaField", "value": 3, "doc": "build the distance field of JFA glass `batch` into field `slot`" },
-        { "name": "DrawJfaGlass", "value": 4, "doc": "draw JFA glass `batch` with field `slot` into the scene target; reads `pyramid`" },
+        { "name": "DrawJfaGlass", "value": 4, "doc": "draw JFA glass `batch` with field `slot` into target `dst`; reads `pyramid`" },
         { "name": "CopyToPyramid", "value": 5, "doc": "copy `rect` of target `src` to the same place in level `level` of `pyramid`" },
         { "name": "BlurDown", "value": 6, "doc": "downsampling blur of target `src` into `rect` of target `dst`, sample offset `blur_offset`; the rest of `dst` is cleared" },
         { "name": "BlurUp", "value": 7, "doc": "upsampling blur, otherwise as BlurDown" },
-        { "name": "Present", "value": 8, "doc": "show the scene target" }
+        { "name": "Present", "value": 8, "doc": "show target `src`. Content and Composite are as the Present before left them except inside the Damage steps of this plan; the scene target may differ anywhere" },
+        { "name": "CopyTarget", "value": 9, "doc": "copy `rect` of target `src` to the same place in target `dst`" },
+        { "name": "Damage", "value": 10, "doc": "`rect` of the target this plan presents may differ from what the plan before presented" }
       ]
     },
     {
@@ -93,7 +97,9 @@
       "name": "FrameTarget", "cpp": { "underlying": "uint32_t" },
       "doc": [
         "A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1",
-        "are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three."
+        "are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.",
+        "Content and Composite have the size of Scene and exist only in a renderer with retained layers,",
+        "which keeps them from frame to frame; a plan for one draws into them and leaves Scene alone."
       ],
       "values": [
         { "name": "Scene", "value": 0 },
@@ -101,7 +107,9 @@
         { "name": "Quarter", "value": 2 },
         { "name": "Eighth", "value": 3 },
         { "name": "Blur2", "value": 4 },
-        { "name": "Blur1", "value": 5 }
+        { "name": "Blur1", "value": 5 },
+        { "name": "Content", "value": 6, "doc": "the Background and Content layers, finished" },
+        { "name": "Composite", "value": 7, "doc": "Content with the Overlay layer drawn over it" }
       ]
     },
     {
@@ -109,7 +117,8 @@
       "doc": "Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.",
       "values": [
         { "name": "Pyramids", "value": 1, "doc": "the pyramids were created anew (first frame, resize, new device)" },
-        { "name": "JfaFields", "value": 2, "doc": "the JFA fields were created anew (first frame, new device)" }
+        { "name": "JfaFields", "value": 2, "doc": "the JFA fields were created anew (first frame, new device)" },
+        { "name": "Layers", "value": 4, "doc": "the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)" }
       ]
     },
     {
@@ -401,7 +410,8 @@
       "name": "FramePlanStep", "role": "wasm_export", "js": "PlanStep", "size": 60,
       "doc": [
         "One step of a frame plan. `kind` says which of the other members mean something; the rest are zero.",
-        "Rectangles are in texels of the target the step writes, x1 and y1 exclusive."
+        "Rectangles are in texels of the target the step writes, x1 and y1 exclusive. A draw with an empty",
+        "rectangle may write anywhere in its target; one with a rectangle writes nothing outside it."
       ],
       "fields": [
         { "name": "kind", "type": "u32", "doc": "FrameStepKind" },
@@ -411,8 +421,8 @@
         { "name": "interior", "type": "u32", "doc": "GlassBg batch: 1 when the interiors of its glasses are drawn after it" },
         { "name": "pyramid", "type": "u32", "doc": "FramePyramid a draw reads its backdrop from, or a copy writes" },
         { "name": "slot", "type": "u32", "doc": "JFA field" },
-        { "name": "src", "type": "u32", "doc": "FrameTarget read" },
-        { "name": "dst", "type": "u32", "doc": "FrameTarget written" },
+        { "name": "src", "type": "u32", "doc": "FrameTarget read; Present: the target shown" },
+        { "name": "dst", "type": "u32", "doc": "FrameTarget written or drawn into" },
         { "name": "level", "type": "u32", "doc": "pyramid level written" },
         { "name": "blur_offset", "type": "f32" },
         { "name": "x0", "type": "u32" },
