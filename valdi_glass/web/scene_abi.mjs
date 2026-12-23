@@ -6,6 +6,57 @@
 // How many links of a clip chain the shader follows; GlassScene::push_child_clip never builds a longer chain.
 export const MAX_CLIP_CHAIN_DEPTH = 6;
 
+// How many JFA distance fields a renderer keeps; a frame plan names a field by its slot, 0 to this less one.
+export const JFA_FIELD_SLOTS = 8;
+
+// What one step of a frame plan does (FramePlanner, include/valdi_glass/frame_plan.hpp). A renderer
+// executes the steps in order and decides nothing about the frame itself.
+export const FrameStepKind = Object.freeze({
+  ClearScene: 0, // start the scene target from the clear colour
+  RestoreBackground: 1, // start the scene target from level 0 of the Background pyramid, kept from an earlier frame
+  DrawBatch: 2, // draw batch `batch` into the scene target; reads `pyramid`; a glass batch uses `variant`, `merged`, `interior`
+  BuildJfaField: 3, // build the distance field of JFA glass `batch` into field `slot`
+  DrawJfaGlass: 4, // draw JFA glass `batch` with field `slot` into the scene target; reads `pyramid`
+  CopyToPyramid: 5, // copy `rect` of target `src` to the same place in level `level` of `pyramid`
+  BlurDown: 6, // downsampling blur of target `src` into `rect` of target `dst`, sample offset `blur_offset`; the rest of `dst` is cleared
+  BlurUp: 7, // upsampling blur, otherwise as BlurDown
+  Present: 8, // show the scene target
+});
+
+// The fragment variant a glass batch is drawn with: the one with the least in it that can still
+// draw every glass of the batch. The names are those of GLASS_FRAGMENT_VARIANTS in
+// web/rhi_webgpu.mjs, without their `glass` prefix.
+export const GlassVariant = Object.freeze({
+  Bg: 0, // GlassBg, everything on: a merged group
+  BgSingle: 1, // GlassBg without merging
+  BgRim: 2, // GlassBg of large standard Liquid glasses: the rim only, the body is their interior draw
+  Fg: 3, // GlassFg, everything on
+  FgSingle: 4, // GlassFg of standard Liquid glasses, unmerged
+});
+
+// A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
+export const FramePyramid = Object.freeze({
+  Background: 0, // the finished Background layer; can outlive the frame
+  Local: 1, // what was drawn so far, where the batches that follow read it
+});
+
+// A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1
+// are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.
+export const FrameTarget = Object.freeze({
+  Scene: 0,
+  Half: 1,
+  Quarter: 2,
+  Eighth: 3,
+  Blur2: 4,
+  Blur1: 5,
+});
+
+// Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.
+export const FrameResourceLoss = Object.freeze({
+  Pyramids: 1, // the pyramids were created anew (first frame, resize, new device)
+  JfaFields: 2, // the JFA fields were created anew (first frame, new device)
+});
+
 // Draw batch command preserving exact painter's Z-order across all primitives.
 export const BatchKind = Object.freeze({
   Shadow: 0,
@@ -89,10 +140,31 @@ export const BatchDesc = Object.freeze({
   COUNT: 2,
   LAYER: 3, // CompositorLayer
 });
+// One step of a frame plan. `kind` says which of the other members mean something; the rest are zero.
+// Rectangles are in texels of the target the step writes, x1 and y1 exclusive.
+export const PlanStep = Object.freeze({
+  BYTES: 60,
+  WORDS: 15,
+  KIND: 0, // FrameStepKind
+  BATCH: 1, // DrawBatch: index of the batch. BuildJfaField, DrawJfaGlass: index of the JFA glass
+  VARIANT: 2, // GlassVariant of a glass batch
+  MERGED: 3, // glass batch: 1 when its glasses are one merged group, drawn as one instance
+  INTERIOR: 4, // GlassBg batch: 1 when the interiors of its glasses are drawn after it
+  PYRAMID: 5, // FramePyramid a draw reads its backdrop from, or a copy writes
+  SLOT: 6, // JFA field
+  SRC: 7, // FrameTarget read
+  DST: 8, // FrameTarget written
+  LEVEL: 9, // pyramid level written
+  BLUR_OFFSET: 10,
+  X0: 11,
+  Y0: 12,
+  X1: 13,
+  Y1: 14,
+});
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
 export const SceneHeader = Object.freeze({
-  BYTES: 168,
-  WORDS: 42,
+  BYTES: 184,
+  WORDS: 46,
   VIEWPORT_W: 0,
   VIEWPORT_H: 1,
   SCALE_FACTOR: 2,
@@ -135,6 +207,10 @@ export const SceneHeader = Object.freeze({
   FRAME_SEQ: 39,
   BACKGROUND_HASH_LO: 40, // GlassScene::background_hash(), low word; both words zero when not reusable
   BACKGROUND_HASH_HI: 41,
+  TARGET_W: 42, // FramePlanner::target_size: the scene target in pixels
+  TARGET_H: 43,
+  PLAN_PTR: 44, // FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned
+  PLAN_COUNT: 45,
 });
 
 // The instance arrays, as the scene builder fills them and the shader reads them.

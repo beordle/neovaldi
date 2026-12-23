@@ -6590,6 +6590,7 @@ var _neovaldi_wheel_event = Module['_neovaldi_wheel_event'] = makeInvalidEarlyAc
 var _neovaldi_step_frame = Module['_neovaldi_step_frame'] = makeInvalidEarlyAccess('_neovaldi_step_frame');
 var _neovaldi_get_header_ptr = Module['_neovaldi_get_header_ptr'] = makeInvalidEarlyAccess('_neovaldi_get_header_ptr');
 var _neovaldi_invalidate_presentation = Module['_neovaldi_invalidate_presentation'] = makeInvalidEarlyAccess('_neovaldi_invalidate_presentation');
+var _neovaldi_plan_frame = Module['_neovaldi_plan_frame'] = makeInvalidEarlyAccess('_neovaldi_plan_frame');
 var _neovaldi_clear_atlas_dirty = Module['_neovaldi_clear_atlas_dirty'] = makeInvalidEarlyAccess('_neovaldi_clear_atlas_dirty');
 var _malloc = Module['_malloc'] = makeInvalidEarlyAccess('_malloc');
 var _free = Module['_free'] = makeInvalidEarlyAccess('_free');
@@ -6720,6 +6721,7 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['neovaldi_step_frame'] != 'undefined', 'missing Wasm export: neovaldi_step_frame');
   assert(typeof wasmExports['neovaldi_get_header_ptr'] != 'undefined', 'missing Wasm export: neovaldi_get_header_ptr');
   assert(typeof wasmExports['neovaldi_invalidate_presentation'] != 'undefined', 'missing Wasm export: neovaldi_invalidate_presentation');
+  assert(typeof wasmExports['neovaldi_plan_frame'] != 'undefined', 'missing Wasm export: neovaldi_plan_frame');
   assert(typeof wasmExports['neovaldi_clear_atlas_dirty'] != 'undefined', 'missing Wasm export: neovaldi_clear_atlas_dirty');
   assert(typeof wasmExports['malloc'] != 'undefined', 'missing Wasm export: malloc');
   assert(typeof wasmExports['free'] != 'undefined', 'missing Wasm export: free');
@@ -6846,6 +6848,7 @@ function assignWasmExports(wasmExports) {
   _neovaldi_step_frame = Module['_neovaldi_step_frame'] = createExportWrapper('neovaldi_step_frame', 1);
   _neovaldi_get_header_ptr = Module['_neovaldi_get_header_ptr'] = createExportWrapper('neovaldi_get_header_ptr', 0);
   _neovaldi_invalidate_presentation = Module['_neovaldi_invalidate_presentation'] = createExportWrapper('neovaldi_invalidate_presentation', 0);
+  _neovaldi_plan_frame = Module['_neovaldi_plan_frame'] = createExportWrapper('neovaldi_plan_frame', 1);
   _neovaldi_clear_atlas_dirty = Module['_neovaldi_clear_atlas_dirty'] = createExportWrapper('neovaldi_clear_atlas_dirty', 0);
   _malloc = Module['_malloc'] = createExportWrapper('malloc', 1);
   _free = Module['_free'] = createExportWrapper('free', 1);

@@ -6,11 +6,10 @@
 // kinds, layers and flag bits. Generated from abi/scene_abi.json; nothing here indexes that
 // memory with a number of its own (tools/gen_scene_abi.mjs --check refuses it).
 import {
-  BatchDesc, BatchKind, BlurParams, ClipRect, CompositorLayer, FrameUniforms, GlassBatchUniforms,
-  GlassInstance, GlassProfile, InstanceBounds, JfaGlassInstance, JfaShapeKind, JfaUniforms,
-  MeshGradientInstance, MonoSpriteInstance, PolySpriteInstance, QuadInstance, SceneHeader,
-  ShadowInstance, SpriteVibrancy, VariableBlurInstance,
-  glassFlagsFrostGrain, glassFlagsNested, glassFlagsProfile,
+  BatchDesc, BatchKind, BlurParams, ClipRect, FramePyramid, FrameResourceLoss, FrameStepKind,
+  FrameTarget, FrameUniforms, GlassBatchUniforms, GlassInstance, GlassVariant, JFA_FIELD_SLOTS,
+  JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
+  PolySpriteInstance, QuadInstance, SceneHeader, ShadowInstance, VariableBlurInstance,
 } from './scene_abi.mjs';
 
 // Writes the two components of a vec2 at word `i` of a uniform block.
@@ -27,9 +26,9 @@ function viewportClipRect(vpW, vpH) {
 
 // The fragment variants of the glass stage. Each is the stage's code with some of its `OPT_*`
 // constants turned off, so a batch that cannot use a feature does not pay for it. This is the
-// one table of them: tools/compile_shaders.mjs builds the native SPIR-V variants from it, and
-// the compositors pick a variant per batch by the same rules (see glassBgVariant/glassFgVariant
-// below and execute_layer_batches in src/glass_renderer.cpp).
+// one table of them: tools/compile_shaders.mjs builds the native SPIR-V variants from it. Which
+// variant a batch is drawn with is the frame plan's decision (GlassVariant, named as these are
+// without the `glass` prefix; FramePlanner in src/frame_plan.cpp).
 export const GLASS_FRAGMENT_VARIANTS = {
   glassBg:       { entryPoint: 'glass_bg_fs', spv: 'glass_bg_fs.spv',        options: {} },
   glassBgSingle: { entryPoint: 'glass_bg_fs', spv: 'glass_bg_single_fs.spv', options: { OPT_GLASS_MERGE: false } },
@@ -49,22 +48,18 @@ export function specializeWgsl(code, options) {
   return out;
 }
 
-// How far beyond the region being captured each blur pass renders, in texels of its own target.
-// The scratch targets are cleared, so a pass must only ever read texels the pass before it
-// rendered. Working back from the last pass, with each kernel's reach in texels of its source:
-// blur1 is kept 2 texels beyond the region; it reaches 5 into blur2 (so 6); blur2 reaches 6 into
-// eighth (so 9); eighth reaches 4 into qtr, qtr and half reach 3 into their sources, plus one
-// texel for rounding between levels (so 23 and 50). Inside the region the result is therefore
-// the same as a full-screen capture. None is smaller than what the native compositor pads
-// (16/12/8 in scale_blur_roi's callers).
-const BLUR_ROI_PAD = { mip0: 16, half: 50, qtr: 23, eighth: 9, blur2: 6, blur1: 2 };
-
-// How far around a glass, JFA glass or variable blur the backdrop is read (refraction, shadow).
-const BACKDROP_READ_PAD_PTS = 40;
-
-// Distance fields kept for JFA glass shapes; the least recently used is replaced.
+// The side of a JFA distance field, and the jumps that build one that size. Which fields are
+// kept, and in which slot, is the frame plan's decision.
 const JFA_FIELD_SIZE = 128;
-const JFA_FIELD_CACHE_SIZE = 8;
+const JFA_JUMP_STEPS = [64, 32, 16, 8, 4, 2, 1];
+
+// The pipeline of each GlassVariant.
+const GLASS_VARIANT_PIPELINE = Object.keys(GLASS_FRAGMENT_VARIANTS).reduce((byVariant, name) => {
+  const variant = GlassVariant[name.replace(/^glass/, '')];
+  if (variant === undefined) throw new Error(`glass fragment variant ${name} is not a GlassVariant of the scene ABI`);
+  byVariant[variant] = name;
+  return byVariant;
+}, []);
 
 export class WebGpuGlassRhi {
   // Use WebGpuGlassRhi.create(); the constructor alone leaves the RHI without a device.
@@ -90,6 +85,8 @@ export class WebGpuGlassRhi {
     this._gbuScratchBuf = new ArrayBuffer(Math.ceil(GlassBatchUniforms.BYTES / 16) * 16);
     this._gbuScratchF32 = new Float32Array(this._gbuScratchBuf);
     this._gbuScratchU32 = new Uint32Array(this._gbuScratchBuf);
+    // The size of the last frame plan executed, for the page's ?debug read-out.
+    this.lastPlan = { steps: 0, captures: 0 };
   }
 
   static async create(canvas, wgslUrl = './valdi_glass.wgsl') {
@@ -147,7 +144,8 @@ export class WebGpuGlassRhi {
     this.rtH = 0;
     this.targets = null;
     this._presentBg = null;
-    this._heldBackgroundKey = null;
+    // What the frame planner is told is gone (FrameResourceLoss) when the next frame is planned.
+    this._lostResources = FrameResourceLoss.Pyramids | FrameResourceLoss.JfaFields;
     this.wasmR8AtlasTex = null;
     this.wasmR8AtlasView = null;
     this.wasmColorAtlasTex = null;
@@ -155,8 +153,9 @@ export class WebGpuGlassRhi {
     this._createSunsetArtworkTexture();
 
     const jfaScratch = () => this._makeRt(JFA_FIELD_SIZE, JFA_FIELD_SIZE, 'rgba32float');
-    // `fields` maps a shape's key to its finished distance field, oldest use first.
-    this._jfa = { scratchA: jfaScratch(), scratchB: jfaScratch(), fields: new Map() };
+    // `fields` holds the finished distance fields by the slot the frame plan gives them, each
+    // created when a plan first builds it.
+    this._jfa = { scratchA: jfaScratch(), scratchB: jfaScratch(), fields: new Array(JFA_FIELD_SLOTS).fill(null) };
 
     // 3-frame rotating persistent Ring-Buffer Arena (ZERO per-frame GPUBuffer create/destroy!)
     this._frameCounter = 0;
@@ -324,7 +323,7 @@ export class WebGpuGlassRhi {
     }
     this.rtW = w;
     this.rtH = h;
-    this._heldBackgroundKey = null;
+    this._lostResources |= FrameResourceLoss.Pyramids;
     const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1);
     const qw = Math.max(1, w >> 2), qh = Math.max(1, h >> 2);
     const ew = Math.max(1, w >> 3), eh = Math.max(1, h >> 3);
@@ -340,6 +339,18 @@ export class WebGpuGlassRhi {
     };
     this.targets.bgMip.mip0View = this.targets.bgMip.tex.createView({ baseMipLevel: 0, mipLevelCount: 1 });
     this.targets.backdropMip.mip0View = this.targets.backdropMip.tex.createView({ baseMipLevel: 0, mipLevelCount: 1 });
+    // The targets and pyramids as a frame plan names them.
+    const t = this.targets;
+    this._planTargets = [];
+    this._planTargets[FrameTarget.Scene] = t.scene;
+    this._planTargets[FrameTarget.Half] = t.half;
+    this._planTargets[FrameTarget.Quarter] = t.qtr;
+    this._planTargets[FrameTarget.Eighth] = t.eighth;
+    this._planTargets[FrameTarget.Blur2] = t.blur2;
+    this._planTargets[FrameTarget.Blur1] = t.blur1;
+    this._planPyramids = [];
+    this._planPyramids[FramePyramid.Background] = t.bgMip;
+    this._planPyramids[FramePyramid.Local] = t.backdropMip;
     this._presentBg = this.device.createBindGroup({
       layout: this._layoutOf(this.pipelines.present),
       entries: [
@@ -427,42 +438,9 @@ export class WebGpuGlassRhi {
     );
   }
 
-  // Copies the scene into `dstMip` level 0 and builds its blurred levels 1..3 from it.
-  // `roi` ({x0, y0, x1, y1} in scene pixels), when given, is the only part that will be read:
-  // just that part is refreshed and the rest of `dstMip` keeps what it had. A region covering
-  // most of the screen is captured whole, as the native compositor does.
-  _captureAndBlurInto(enc, dstMip, roi = null) {
-    const t = this.targets;
-    const useRoi = roi !== null &&
-      (roi.x1 - roi.x0) * (roi.y1 - roi.y0) * 100 < t.scene.w * t.scene.h * 75;
-    // The region at a level `shift` below the scene, grown by `pad` texels of that level.
-    const at = (target, shift, pad) => {
-      if (!useRoi) return null;
-      const round = (1 << shift) - 1;
-      return {
-        x0: Math.max(0, (roi.x0 >> shift) - pad),
-        y0: Math.max(0, (roi.y0 >> shift) - pad),
-        x1: Math.min(target.w, ((roi.x1 + round) >> shift) + pad),
-        y1: Math.min(target.h, ((roi.y1 + round) >> shift) + pad),
-      };
-    };
-    const pad = BLUR_ROI_PAD;
-    this.lastBlurPasses = (this.lastBlurPasses || 0) + 1;
-    this._copyTexRect(enc, t.scene, dstMip.tex, 0, at(t.scene, 0, pad.mip0));
-    this._runBlurPass(enc, this.pipelines.blurDown, t.scene,  t.half,   1.5, at(t.half,   1, pad.half));
-    this._runBlurPass(enc, this.pipelines.blurDown, t.half,   t.qtr,    2.2, at(t.qtr,    2, pad.qtr));
-    this._runBlurPass(enc, this.pipelines.blurDown, t.qtr,    t.eighth, 2.5, at(t.eighth, 3, pad.eighth));
-    this._runBlurPass(enc, this.pipelines.blurUp,   t.eighth, t.blur2,  2.2, at(t.blur2,  2, pad.blur2));
-    this._runBlurPass(enc, this.pipelines.blurUp,   t.blur2,  t.blur1,  1.4, at(t.blur1,  1, pad.blur1));
-    this._copyTexRect(enc, t.blur1,  dstMip.tex, 1, at(t.blur1,  1, pad.blur1));
-    this._copyTexRect(enc, t.blur2,  dstMip.tex, 2, at(t.blur2,  2, pad.blur2));
-    this._copyTexRect(enc, t.eighth, dstMip.tex, 3, at(t.eighth, 3, pad.eighth));
-  }
-
-  // Blurs `src` into `dst`, the whole target or only `rect` of it (in texels of `dst`). With a
-  // rect, the texels of `dst` outside it are left cleared and must not be read afterwards; see
-  // BLUR_ROI_PAD.
-  _runBlurPass(enc, pso, src, dst, offset, rect = null) {
+  // Blurs `src` into `rect` of `dst` (in texels of `dst`). The texels of `dst` outside the rect
+  // are left cleared.
+  _runBlurPass(enc, pso, src, dst, offset, rect) {
     const bu = this._blurUniformScratch;
     put2(bu, BlurParams.TEXEL_SIZE, 1 / src.w, 1 / src.h);
     bu[BlurParams.OFFSET] = offset;
@@ -479,43 +457,28 @@ export class WebGpuGlassRhi {
     const pass = enc.beginRenderPass({
       colorAttachments: [{ view: dst.view, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
     });
-    if (rect) pass.setScissorRect(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
+    pass.setScissorRect(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
     pass.setPipeline(pso);
     pass.setBindGroup(0, bg);
     pass.draw(6);
     pass.end();
   }
 
-  // Copies `src` (level 0), whole or only `rect` of it, to the same place in `dstTex` level `dstMip`.
-  _copyTexRect(enc, src, dstTex, dstMip, rect = null) {
-    const r = rect || { x0: 0, y0: 0, x1: src.w, y1: src.h };
+  // Copies `rect` of `srcTex` level `srcMip` to the same place in `dstTex` level `dstMip`.
+  _copyTexRect(enc, srcTex, srcMip, dstTex, dstMip, rect) {
     enc.copyTextureToTexture(
-      { texture: src.tex, mipLevel: 0, origin: [r.x0, r.y0, 0] },
-      { texture: dstTex, mipLevel: dstMip, origin: [r.x0, r.y0, 0] },
-      [r.x1 - r.x0, r.y1 - r.y0]
+      { texture: srcTex, mipLevel: srcMip, origin: [rect.x0, rect.y0, 0] },
+      { texture: dstTex, mipLevel: dstMip, origin: [rect.x0, rect.y0, 0] },
+      [rect.x1 - rect.x0, rect.y1 - rect.y0]
     );
   }
 
-  // The distance field of a JFA glass shape, built on first use. A field depends only on the
-  // shape: for a glyph mask, where the glyph is in the atlas and which packing of the atlas
-  // that is; for an analytic shape, its kind. Must be called outside a render pass.
-  _jfaField(enc, key, initBindings, uniformsForStep) {
+  // Builds the distance field of a JFA glass shape into the field of `slot`. Must be called
+  // outside a render pass.
+  _buildJfaField(enc, slot, initBindings, uniformsForStep) {
     const jfa = this._jfa;
-    let field = jfa.fields.get(key);
-    if (field) {
-      // Most recently used last.
-      jfa.fields.delete(key);
-      jfa.fields.set(key, field);
-      return field.view;
-    }
-    if (jfa.fields.size >= JFA_FIELD_CACHE_SIZE) {
-      const oldest = jfa.fields.keys().next().value;
-      field = jfa.fields.get(oldest);
-      jfa.fields.delete(oldest);
-    } else {
-      field = this._makeRt(JFA_FIELD_SIZE, JFA_FIELD_SIZE, 'rgba32float');
-    }
-    jfa.fields.set(key, field);
+    if (!jfa.fields[slot]) jfa.fields[slot] = this._makeRt(JFA_FIELD_SIZE, JFA_FIELD_SIZE, 'rgba32float');
+    const field = jfa.fields[slot];
 
     const runPass = (pso, dst, entries) => {
       const pass = enc.beginRenderPass({
@@ -528,28 +491,40 @@ export class WebGpuGlassRhi {
     };
     runPass(this.pipelines.jfaInit, jfa.scratchA, [{ binding: 0, resource: uniformsForStep(0) }, ...initBindings]);
     let src = jfa.scratchA, spare = jfa.scratchB;
-    const steps = [64, 32, 16, 8, 4, 2, 1];
-    steps.forEach((step, i) => {
+    JFA_JUMP_STEPS.forEach((step, i) => {
       // The last jump lands in the field itself.
-      const dst = i === steps.length - 1 ? field : spare;
+      const dst = i === JFA_JUMP_STEPS.length - 1 ? field : spare;
       runPass(this.pipelines.jfaJump, dst, [
         { binding: 0, resource: uniformsForStep(step) },
         { binding: 3, resource: src.view },
       ]);
       [src, spare] = [dst, src];
     });
-    return field.view;
   }
 
-  // 1:1 Isomorphic Native Wasm GlassScene Renderer (Zero-Skia skip_drawing + C++ Yoga + FreeType/HarfBuzz -> WebGPU):
+  // Renders the scene the Wasm host built (headerPtr: its WasmSceneHeader) by executing the
+  // frame plan the engine makes for it. How a scene becomes a frame is decided there, once for
+  // every renderer (FramePlanner, src/frame_plan.cpp): the order of the draws, what is captured
+  // as a backdrop, when and where, which blur passes run over which texels, which glass variant
+  // a batch uses, whether the background is redrawn, which JFA fields are built. What is decided
+  // here is only what a GPU resource is: buffers, bind groups, passes, and textures that are
+  // not there yet.
   // Returns false, having drawn nothing, while there is no device.
   renderWasmScene(mod, headerPtr) {
     if (!this.device) return false;
+    const h = headerPtr >>> 2;
+    const H = SceneHeader, B = BatchDesc, P = PlanStep;
+
+    this.ensureTargets(mod.HEAPU32[h + H.TARGET_W], mod.HEAPU32[h + H.TARGET_H]);
+    // The plan counts on every step of it being executed, and is told what has been lost of
+    // what the frames before left behind. Planning can grow Wasm memory, so the views of it
+    // are taken afterwards.
+    mod._neovaldi_plan_frame(this._lostResources);
+    // Until the whole plan has been executed, nothing it promises to leave behind is there.
+    this._lostResources = FrameResourceLoss.Pyramids | FrameResourceLoss.JfaFields;
     const hf = mod.HEAPF32;
     const hu = mod.HEAPU32;
     const hb = mod.HEAPU8;
-    const h = headerPtr >>> 2;
-    const H = SceneHeader, B = BatchDesc, R = InstanceBounds;
 
     const vpW = Math.max(1, hf[h + H.VIEWPORT_W]);
     const vpH = Math.max(1, hf[h + H.VIEWPORT_H]);
@@ -557,10 +532,6 @@ export class WebGpuGlassRhi {
     const ptrX = hf[h + H.POINTER_X];
     const ptrY = hf[h + H.POINTER_Y];
     const clearColor = { r: hf[h + H.CLEAR_R], g: hf[h + H.CLEAR_G], b: hf[h + H.CLEAR_B], a: hf[h + H.CLEAR_A] };
-
-    const pxW = Math.max(1, Math.round(vpW * scale));
-    const pxH = Math.max(1, Math.round(vpH * scale));
-    this.ensureTargets(pxW, pxH);
 
     // 1. Incremental dirty-row upload of FreeType 2 + HarfBuzz 12.2 R8 & RGBA8 glyph atlases
     const atlasPtr = hu[h + H.ATLAS_PTR], atlasSize = hu[h + H.ATLAS_SIZE], atlasDirty = hu[h + H.ATLAS_DIRTY];
@@ -592,10 +563,8 @@ export class WebGpuGlassRhi {
     const quadRes   = this._allocRing(sliceBytes(hu[h + H.QUADS_PTR], hu[h + H.QUADS_COUNT], QuadInstance.BYTES), true);
     const spriteRes = this._allocRing(sliceBytes(hu[h + H.SPRITES_PTR], hu[h + H.SPRITES_COUNT], MonoSpriteInstance.BYTES), true);
     const polyRes   = this._allocRing(sliceBytes(hu[h + H.POLYS_PTR], hu[h + H.POLYS_COUNT], PolySpriteInstance.BYTES), true);
-    const glassesPtr = hu[h + H.GLASSES_PTR], glassesCnt = hu[h + H.GLASSES_COUNT];
-    const glassRes  = this._allocRing(sliceBytes(glassesPtr, glassesCnt, GlassInstance.BYTES), true);
-    const jfasPtr   = hu[h + H.JFAS_PTR], jfasCnt    = hu[h + H.JFAS_COUNT];
-    const jfaRes    = this._allocRing(sliceBytes(jfasPtr,    jfasCnt, JfaGlassInstance.BYTES), true);
+    const glassRes  = this._allocRing(sliceBytes(hu[h + H.GLASSES_PTR], hu[h + H.GLASSES_COUNT], GlassInstance.BYTES), true);
+    const jfaRes    = this._allocRing(sliceBytes(hu[h + H.JFAS_PTR], hu[h + H.JFAS_COUNT], JfaGlassInstance.BYTES), true);
     const vbRes     = this._allocRing(sliceBytes(hu[h + H.VAR_BLURS_PTR], hu[h + H.VAR_BLURS_COUNT], VariableBlurInstance.BYTES), true);
     const meshRes   = this._allocRing(sliceBytes(hu[h + H.MESHES_PTR], hu[h + H.MESHES_COUNT], MeshGradientInstance.BYTES), true);
 
@@ -610,24 +579,9 @@ export class WebGpuGlassRhi {
     const enc = this.device.createCommandEncoder();
     const t = this.targets;
     const invScale = 1.0 / scale;
-    this.lastBlurPasses = 0;
 
-    // The wallpaper rarely changes while everything above it animates. When the background is
-    // the one whose picture and blur pyramid are still held, the frame starts from that picture
-    // instead of drawing and blurring it again.
-    const backgroundKey = hu[h + H.BACKGROUND_HASH_LO] + ':' + hu[h + H.BACKGROUND_HASH_HI];
-    const reuseBackground = backgroundKey !== '0:0' && this._heldBackgroundKey === backgroundKey;
+    // The pass that draws into the scene target, open between the steps that need it closed.
     let scenePass = null;
-    if (reuseBackground) {
-      enc.copyTextureToTexture(
-        { texture: t.bgMip.tex, mipLevel: 0 }, { texture: t.scene.tex },
-        { width: t.scene.w, height: t.scene.h });
-    } else {
-      this._heldBackgroundKey = null;
-      scenePass = enc.beginRenderPass({
-        colorAttachments: [{ view: t.scene.view, loadOp: 'clear', storeOp: 'store', clearValue: clearColor }],
-      });
-    }
     const ensureScenePass = () => {
       if (!scenePass) {
         scenePass = enc.beginRenderPass({
@@ -640,16 +594,6 @@ export class WebGpuGlassRhi {
       if (scenePass) { scenePass.end(); scenePass = null; }
     };
 
-    const batchesPtr = hu[h + H.BATCHES_PTR] >>> 2;
-    const batchesCnt = hu[h + H.BATCHES_COUNT];
-    const gBaseU32 = glassesPtr >>> 2;
-    const jBaseU32 = jfasPtr >>> 2;
-    const sBaseU32 = hu[h + H.SPRITES_PTR] >>> 2;
-    const vBaseU32 = hu[h + H.VAR_BLURS_PTR] >>> 2;
-    const atlasEpoch = hu[h + H.ATLAS_EPOCH];
-    const isNestedGlassBatch = (offset) => glassFlagsNested(hu[gBaseU32 + offset * GlassInstance.WORDS + GlassInstance.IS_NESTED]);
-    // The x, y, w, h of the instance at word `i`, of whatever kind.
-    const rectAt = (i) => [hf[i + R.X], hf[i + R.Y], hf[i + R.W], hf[i + R.H]];
     // The uniforms of a glass batch that starts at instance `offset`; `batchCount` is 1 unless
     // the batch is one merged group.
     const glassBatchUniforms = (offset, batchCount) => {
@@ -664,149 +608,60 @@ export class WebGpuGlassRhi {
       f32[GlassBatchUniforms.BLUR_SNAP_Y_UV] = 0.0;
       return this._allocRing(new Uint8Array(this._gbuScratchBuf), false);
     };
-
-    // The part of the screen, in scene pixels, where batches [first, end) of `layer` read the
-    // backdrop: glass and variable blur around themselves, vibrant text under itself. Null when
-    // none of them is on screen.
-    const backdropReadRoi = (first, end, layer) => {
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      const add = (i, pad) => {
-        const ax0 = Math.max(0, hf[i + R.X] - pad), ay0 = Math.max(0, hf[i + R.Y] - pad);
-        const ax1 = Math.min(vpW, hf[i + R.X] + hf[i + R.W] + pad), ay1 = Math.min(vpH, hf[i + R.Y] + hf[i + R.H] + pad);
-        if (ax1 <= ax0 || ay1 <= ay0) return; // Off screen: parked, or scrolled away.
-        x0 = Math.min(x0, ax0); y0 = Math.min(y0, ay0);
-        x1 = Math.max(x1, ax1); y1 = Math.max(y1, ay1);
-      };
-      for (let i = first; i < end; i++) {
-        const w = batchesPtr + i * B.WORDS;
-        const kind = hu[w + B.KIND], offset = hu[w + B.OFFSET], count = hu[w + B.COUNT];
-        if (hu[w + B.LAYER] !== layer) continue;
-        for (let k = offset; k < offset + count; k++) {
-          if (kind === BatchKind.GlassBg || kind === BatchKind.GlassFg) {
-            add(gBaseU32 + k * GlassInstance.WORDS, BACKDROP_READ_PAD_PTS);
-          } else if (kind === BatchKind.JfaGlass) {
-            add(jBaseU32 + k * JfaGlassInstance.WORDS, BACKDROP_READ_PAD_PTS);
-          } else if (kind === BatchKind.VariableBlur) {
-            add(vBaseU32 + k * VariableBlurInstance.WORDS, BACKDROP_READ_PAD_PTS);
-          } else if (kind === BatchKind.MonoSprite) {
-            const si = sBaseU32 + k * MonoSpriteInstance.WORDS;
-            if (hu[si + MonoSpriteInstance.VIBRANCY] === SpriteVibrancy.None) continue;
-            // A sprite may be rotated about its centre; half its diagonal covers any angle.
-            add(si, hf[si + MonoSpriteInstance.ROTATION] === 0
-              ? 0 : Math.hypot(hf[si + MonoSpriteInstance.W], hf[si + MonoSpriteInstance.H]) * 0.5);
-          }
-        }
-      }
-      if (x1 <= x0 || y1 <= y0) return null;
-      return {
-        x0: Math.floor(x0 * scale), y0: Math.floor(y0 * scale),
-        x1: Math.min(pxW, Math.ceil(x1 * scale)), y1: Math.min(pxH, Math.ceil(y1 * scale)),
-      };
+    const jfaUniforms = (instIdx, jumpStep) => {
+      const ub = new ArrayBuffer(JfaUniforms.BYTES);
+      const uf = new Float32Array(ub);
+      const uu = new Uint32Array(ub);
+      put2(uf, JfaUniforms.TEX_SIZE, JFA_FIELD_SIZE, JFA_FIELD_SIZE);
+      put2(uf, JfaUniforms.INV_TEX_SIZE, 1 / JFA_FIELD_SIZE, 1 / JFA_FIELD_SIZE);
+      put2(uf, JfaUniforms.VIEWPORT_PTS, vpW, vpH);
+      put2(uf, JfaUniforms.INV_VIEWPORT_PTS, 1 / vpW, 1 / vpH);
+      put2(uf, JfaUniforms.POINTER_UV, ptrX, ptrY);
+      uf[JfaUniforms.JUMP_STEP] = jumpStep;
+      uu[JfaUniforms.INST_INDEX] = instIdx;
+      return this._allocRing(new Uint8Array(ub), false);
     };
 
-    // Where a content glass that overlaps an earlier one stops reading its own capture: after
-    // the foreground batch of the same glasses, or before the next separate glass. Matches the
-    // isolated overlap span of execute_layer_batches in src/glass_renderer.cpp.
-    const overlapSpanEnd = (first) => {
-      const w0 = batchesPtr + first * B.WORDS;
-      const fgEnd = hu[w0 + B.OFFSET] + hu[w0 + B.COUNT];
-      let end = first + 1;
-      for (; end < batchesCnt; end++) {
-        const w = batchesPtr + end * B.WORDS;
-        const kind = hu[w + B.KIND], offset = hu[w + B.OFFSET], count = hu[w + B.COUNT];
-        if (hu[w + B.LAYER] !== CompositorLayer.Content) break;
-        if (count === 0) continue;
-        if (kind === BatchKind.JfaGlass || (kind === BatchKind.GlassBg && !isNestedGlassBatch(offset))) break;
-        if (kind === BatchKind.GlassFg && offset + count === fgEnd) { end++; break; }
-      }
-      return end;
-    };
-
-    let bgCaptured = reuseBackground;
-    let overlayCaptured = false;
-    const drawnContentGlass = [];
+    // Bind groups that do not change from batch to batch are made once a frame.
     let shadowBg = null, quadBg = null, meshBg = null, polyBg = null;
     const spriteBgs = new Map();
+    const instancedBindGroup = (pipeline, instances) => this.device.createBindGroup({
+      layout: this._layoutOf(pipeline),
+      entries: [
+        { binding: 0, resource: frameRes },
+        { binding: 1, resource: instances },
+        { binding: 2, resource: clipRes },
+      ],
+    });
 
-    const rectsOverlap = (a, b) =>
-      a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1];
-
-    // What the current layer's batches read as their backdrop, and what the batch being drawn
-    // reads: the same, except inside the span of a content glass that overlaps an earlier one.
-    let layerBackdropView = t.bgMip.view;
-    let activeBackdropView = layerBackdropView;
-    let overlapSpanEndIndex = -1;
-
-    for (let bi = 0; bi < batchesCnt; bi++) {
-      const bw = batchesPtr + bi * B.WORDS;
-      const kind   = hu[bw + B.KIND];
-      const offset = hu[bw + B.OFFSET];
-      const count  = hu[bw + B.COUNT];
-      const layer  = hu[bw + B.LAYER];
-      if (bi === overlapSpanEndIndex) {
-        activeBackdropView = layerBackdropView;
-        overlapSpanEndIndex = -1;
-      }
-      if (count === 0) continue;
-      if (layer === CompositorLayer.Background && reuseBackground) continue;
-
-      // 3-Layer Optical Transitions (matching Compositor3L in glass_renderer.cpp 1:1!)
-      if (layer >= CompositorLayer.Content && !bgCaptured) {
-        endScenePass();
-        this._captureAndBlurInto(enc, t.bgMip);
-        this._heldBackgroundKey = backgroundKey;
-        bgCaptured = true;
-        layerBackdropView = activeBackdropView = t.bgMip.view;
-      }
-      if (layer === CompositorLayer.Overlay && !overlayCaptured) {
-        // The overlay reads the finished content as its backdrop, but only where something of
-        // it reads a backdrop at all; with nothing of the kind on screen there is no capture.
-        const roi = backdropReadRoi(bi, batchesCnt, 3);
-        if (roi) {
-          endScenePass();
-          this._captureAndBlurInto(enc, t.backdropMip, roi);
-          layerBackdropView = t.backdropMip.view;
-        }
-        overlayCaptured = true;
-        activeBackdropView = layerBackdropView;
-        overlapSpanEndIndex = -1;
-      }
-
-      if (kind === BatchKind.Shadow) { // Shadow
-        if (!shadowBg) {
-          shadowBg = this.device.createBindGroup({
-            layout: this._layoutOf(this.pipelines.shadow),
-            entries: [
-              { binding: 0, resource: frameRes },
-              { binding: 1, resource: shadowRes },
-              { binding: 2, resource: clipRes },
-            ],
-          });
-        }
+    // One batch of the scene, reading `backdropView` where its kind reads a backdrop.
+    const batchesPtr = hu[h + H.BATCHES_PTR] >>> 2;
+    const drawBatch = (step, backdropView) => {
+      const bw = batchesPtr + hu[step + P.BATCH] * B.WORDS;
+      const kind = hu[bw + B.KIND], offset = hu[bw + B.OFFSET], count = hu[bw + B.COUNT];
+      if (kind === BatchKind.Shadow) {
+        if (!shadowBg) shadowBg = instancedBindGroup(this.pipelines.shadow, shadowRes);
         const pass = ensureScenePass();
         pass.setPipeline(this.pipelines.shadow);
         pass.setBindGroup(0, shadowBg);
         pass.draw(6, count, 0, offset);
-      } else if (kind === BatchKind.Quad) { // Quad
-        if (!quadBg) {
-          quadBg = this.device.createBindGroup({
-            layout: this._layoutOf(this.pipelines.quad),
-            entries: [
-              { binding: 0, resource: frameRes },
-              { binding: 1, resource: quadRes },
-              { binding: 2, resource: clipRes },
-            ],
-          });
-        }
+      } else if (kind === BatchKind.Quad) {
+        if (!quadBg) quadBg = instancedBindGroup(this.pipelines.quad, quadRes);
         const pass = ensureScenePass();
         pass.setPipeline(this.pipelines.quad);
         pass.setBindGroup(0, quadBg);
         pass.draw(6, count, 0, offset);
-      } else if (kind === BatchKind.MonoSprite) { // MonoSprite (FreeType + HarfBuzz R8 Atlas + Vibrancy!)
+      } else if (kind === BatchKind.MeshGradient) {
+        if (!meshBg) meshBg = instancedBindGroup(this.pipelines.mesh, meshRes);
+        const pass = ensureScenePass();
+        pass.setPipeline(this.pipelines.mesh);
+        pass.setBindGroup(0, meshBg);
+        pass.draw(6, count, 0, offset);
+      } else if (kind === BatchKind.MonoSprite) { // FreeType + HarfBuzz R8 atlas, with vibrancy
         const atlasView = this.wasmR8AtlasView;
-        if (!atlasView) continue;
+        if (!atlasView) return; // No atlas has been uploaded yet.
         // Text batches differ only in the backdrop they sample for vibrancy.
-        let spBg = spriteBgs.get(activeBackdropView);
+        let spBg = spriteBgs.get(backdropView);
         if (!spBg) {
           spBg = this.device.createBindGroup({
             layout: this._layoutOf(this.pipelines.sprite),
@@ -815,19 +670,19 @@ export class WebGpuGlassRhi {
               { binding: 1, resource: spriteRes },
               { binding: 2, resource: clipRes },
               { binding: 3, resource: atlasView },
-              { binding: 4, resource: activeBackdropView },
+              { binding: 4, resource: backdropView },
               { binding: 5, resource: this.linearSampler },
             ],
           });
-          spriteBgs.set(activeBackdropView, spBg);
+          spriteBgs.set(backdropView, spBg);
         }
         const pass = ensureScenePass();
         pass.setPipeline(this.pipelines.sprite);
         pass.setBindGroup(0, spBg);
         pass.draw(6, count, 0, offset);
-      } else if (kind === BatchKind.PolySprite) { // PolySprite
+      } else if (kind === BatchKind.PolySprite) {
         const texView = this.wasmColorAtlasView || this.polyTexView;
-        if (!texView) continue;
+        if (!texView) return;
         if (!polyBg) {
           polyBg = this.device.createBindGroup({
             layout: this._layoutOf(this.pipelines.poly),
@@ -844,114 +699,35 @@ export class WebGpuGlassRhi {
         pass.setPipeline(this.pipelines.poly);
         pass.setBindGroup(0, polyBg);
         pass.draw(6, count, 0, offset);
-      } else if (kind === BatchKind.GlassBg) { // GlassBg (Disjoint Hardware Instancing OR Metaball merge_group!)
-        const g0Idx = gBaseU32 + offset * GlassInstance.WORDS;
-        const mergeGroup = hu[g0Idx + GlassInstance.MERGE_GROUP];
-
-        if (layer === CompositorLayer.Content && !isNestedGlassBatch(offset)) {
-          let overlaps = false;
-          for (let k = 0; k < count && !overlaps; k++) {
-            const r = rectAt(gBaseU32 + (offset + k) * GlassInstance.WORDS);
-            for (const prev of drawnContentGlass) {
-              if (rectsOverlap(r, prev)) { overlaps = true; break; }
-            }
-          }
-          if (overlaps) {
-            // This glass lies over one already drawn, so it must see that one: what has been
-            // drawn so far is captured, only where the batches up to this glass's foreground
-            // read it, and those batches read the capture instead of the layer's backdrop.
-            overlapSpanEndIndex = overlapSpanEnd(bi);
-            const roi = backdropReadRoi(bi, overlapSpanEndIndex, CompositorLayer.Content);
-            if (roi) {
-              endScenePass();
-              this._captureAndBlurInto(enc, t.backdropMip, roi);
-            }
-            activeBackdropView = t.backdropMip.view;
-          }
-          for (let k = 0; k < count; k++) {
-            drawnContentGlass.push(rectAt(gBaseU32 + (offset + k) * GlassInstance.WORDS));
-          }
-        }
-
-        const isMerged = (count > 1 && mergeGroup !== 0);
-        // The variant with the least in it that can still draw every glass of the batch, and
-        // whether any of them has an interior worth its own draw; same rules as native.
-        let bgPso = this.pipelines.glassBg;
-        let anyInterior = false;
-        if (!isMerged) {
-          let allStandardLarge = true;
-          for (let k = 0; k < count; k++) {
-            const gk = gBaseU32 + (offset + k) * GlassInstance.WORDS;
-            const flags = hu[gk + GlassInstance.IS_NESTED];
-            const profile = glassFlagsProfile(flags), grain = glassFlagsFrostGrain(flags);
-            const blurLod = hf[gk + GlassInstance.BLUR_LOD];
-            const minSide = Math.min(hf[gk + GlassInstance.W], hf[gk + GlassInstance.H]);
-            if (!(profile === GlassProfile.Liquid && grain === 0 && blurLod >= 0.45 &&
-                  hf[gk + GlassInstance.EDR_SPECULAR_GAIN] <= 1.95 && minSide > 84.0)) {
-              allStandardLarge = false;
-            }
-            if (blurLod >= 0.45 && minSide > 16.0) anyInterior = true;
-          }
-          bgPso = allStandardLarge ? this.pipelines.glassBgRim : this.pipelines.glassBgSingle;
-        }
-        const gbuRes = glassBatchUniforms(offset, isMerged ? count : 1);
+      } else if (kind === BatchKind.GlassBg || kind === BatchKind.GlassFg) {
+        // Disjoint glasses drawn as instances, or one merged group drawn as a single shape.
+        const merged = hu[step + P.MERGED] !== 0;
+        const pso = this.pipelines[GLASS_VARIANT_PIPELINE[hu[step + P.VARIANT]]];
         const entries = [
-          { binding: 0, resource: gbuRes },
+          { binding: 0, resource: glassBatchUniforms(offset, merged ? count : 1) },
           { binding: 1, resource: glassRes },
           { binding: 2, resource: clipRes },
-          { binding: 3, resource: activeBackdropView },
+          { binding: 3, resource: backdropView },
           { binding: 5, resource: this.linearSampler },
         ];
-        const bg = this.device.createBindGroup({ layout: this._layoutOf(bgPso), entries });
         const pass = ensureScenePass();
-        pass.setPipeline(bgPso);
-        pass.setBindGroup(0, bg);
-        pass.draw(24, isMerged ? 1 : count, 0, 0);
-        if (anyInterior) {
-          const bgInt = this.device.createBindGroup({
-            layout: this._layoutOf(this.pipelines.glassInterior),
-            entries,
-          });
-          pass.setPipeline(this.pipelines.glassInterior);
-          pass.setBindGroup(0, bgInt);
+        pass.setPipeline(pso);
+        pass.setBindGroup(0, this.device.createBindGroup({ layout: this._layoutOf(pso), entries }));
+        pass.draw(24, merged ? 1 : count, 0, 0);
+        if (hu[step + P.INTERIOR] !== 0) {
+          const interior = this.pipelines.glassInterior;
+          pass.setPipeline(interior);
+          pass.setBindGroup(0, this.device.createBindGroup({ layout: this._layoutOf(interior), entries }));
           pass.draw(6, count, 0, 0);
         }
-      } else if (kind === BatchKind.GlassFg) { // GlassFg
-        const g0Idx = gBaseU32 + offset * GlassInstance.WORDS;
-        const mergeGroup = hu[g0Idx + GlassInstance.MERGE_GROUP];
-        const isMerged = (count > 1 && mergeGroup !== 0);
-        let fgPso = this.pipelines.glassFg;
-        if (!isMerged) {
-          let allStandard = true;
-          for (let k = 0; k < count && allStandard; k++) {
-            const gk = gBaseU32 + (offset + k) * GlassInstance.WORDS;
-            allStandard = glassFlagsProfile(hu[gk + GlassInstance.IS_NESTED]) === GlassProfile.Liquid && hf[gk + GlassInstance.EDR_SPECULAR_GAIN] <= 1.95;
-          }
-          if (allStandard) fgPso = this.pipelines.glassFgSingle;
-        }
-        const gbuRes = glassBatchUniforms(offset, isMerged ? count : 1);
-        const fgBg = this.device.createBindGroup({
-          layout: this._layoutOf(fgPso),
-          entries: [
-            { binding: 0, resource: gbuRes },
-            { binding: 1, resource: glassRes },
-            { binding: 2, resource: clipRes },
-            { binding: 3, resource: activeBackdropView },
-            { binding: 5, resource: this.linearSampler },
-          ],
-        });
-        const pass = ensureScenePass();
-        pass.setPipeline(fgPso);
-        pass.setBindGroup(0, fgBg);
-        pass.draw(24, isMerged ? 1 : count, 0, 0);
-      } else if (kind === BatchKind.VariableBlur) { // VariableBlur
+      } else if (kind === BatchKind.VariableBlur) {
         const vBg = this.device.createBindGroup({
           layout: this._layoutOf(this.pipelines.varBlur),
           entries: [
             { binding: 0, resource: frameRes },
             { binding: 1, resource: vbRes },
             { binding: 2, resource: clipRes },
-            { binding: 3, resource: activeBackdropView },
+            { binding: 3, resource: backdropView },
             { binding: 5, resource: this.linearSampler },
           ],
         });
@@ -959,42 +735,47 @@ export class WebGpuGlassRhi {
         pass.setPipeline(this.pipelines.varBlur);
         pass.setBindGroup(0, vBg);
         pass.draw(6, count, 0, offset);
-      } else if (kind === BatchKind.JfaGlass) { // JfaGlass
-        const texFallback = this.wasmR8AtlasView || this.polyTexView;
-        for (let ji = 0; ji < count; ji++) {
-          const instIdx = offset + ji;
-          const J = JfaGlassInstance;
-          const jBase = jBaseU32 + instIdx * J.WORDS;
-          const shapeKind = hu[jBase + J.SHAPE_KIND];
-          const fieldKey = shapeKind === JfaShapeKind.GlyphMask
-            ? `glyph:${hf[jBase + J.U0]},${hf[jBase + J.V0]},${hf[jBase + J.U1]},${hf[jBase + J.V1]}:${atlasEpoch}`
-            : `shape:${shapeKind}`;
-          const makeJfaU = (step) => {
-            const ub = new ArrayBuffer(JfaUniforms.BYTES);
-            const uf = new Float32Array(ub);
-            const uu = new Uint32Array(ub);
-            put2(uf, JfaUniforms.TEX_SIZE, JFA_FIELD_SIZE, JFA_FIELD_SIZE);
-            put2(uf, JfaUniforms.INV_TEX_SIZE, 1 / JFA_FIELD_SIZE, 1 / JFA_FIELD_SIZE);
-            put2(uf, JfaUniforms.VIEWPORT_PTS, vpW, vpH);
-            put2(uf, JfaUniforms.INV_VIEWPORT_PTS, 1 / vpW, 1 / vpH);
-            put2(uf, JfaUniforms.POINTER_UV, ptrX, ptrY);
-            uf[JfaUniforms.JUMP_STEP] = step;
-            uu[JfaUniforms.INST_INDEX] = instIdx;
-            return this._allocRing(new Uint8Array(ub), false);
-          };
-          if (!this._jfa.fields.has(fieldKey)) endScenePass();
-          const fieldView = this._jfaField(enc, fieldKey, [
+      }
+    };
+
+    const planPtr = hu[h + H.PLAN_PTR] >>> 2;
+    const planCnt = hu[h + H.PLAN_COUNT];
+    const rectOf = (step) => ({ x0: hu[step + P.X0], y0: hu[step + P.Y0], x1: hu[step + P.X1], y1: hu[step + P.Y1] });
+    let captures = 0;
+    for (let si = 0; si < planCnt; si++) {
+      const step = planPtr + si * P.WORDS;
+      switch (hu[step + P.KIND]) {
+        case FrameStepKind.ClearScene:
+          endScenePass();
+          scenePass = enc.beginRenderPass({
+            colorAttachments: [{ view: t.scene.view, loadOp: 'clear', storeOp: 'store', clearValue: clearColor }],
+          });
+          break;
+        case FrameStepKind.RestoreBackground:
+          endScenePass();
+          this._copyTexRect(enc, this._planPyramids[hu[step + P.PYRAMID]].tex, 0, t.scene.tex, 0, rectOf(step));
+          break;
+        case FrameStepKind.DrawBatch:
+          drawBatch(step, this._planPyramids[hu[step + P.PYRAMID]].view);
+          break;
+        case FrameStepKind.BuildJfaField: {
+          endScenePass();
+          const instIdx = hu[step + P.BATCH];
+          this._buildJfaField(enc, hu[step + P.SLOT], [
             { binding: 1, resource: jfaRes },
-            { binding: 3, resource: texFallback },
+            { binding: 3, resource: this.wasmR8AtlasView || this.polyTexView },
             { binding: 5, resource: this.linearSampler },
-          ], makeJfaU);
+          ], (jumpStep) => jfaUniforms(instIdx, jumpStep));
+          break;
+        }
+        case FrameStepKind.DrawJfaGlass: {
           const compBg = this.device.createBindGroup({
             layout: this._layoutOf(this.pipelines.jfaComp),
             entries: [
-              { binding: 0, resource: makeJfaU(0) },
+              { binding: 0, resource: jfaUniforms(hu[step + P.BATCH], 0) },
               { binding: 1, resource: jfaRes },
-              { binding: 3, resource: fieldView },
-              { binding: 4, resource: activeBackdropView },
+              { binding: 3, resource: this._jfa.fields[hu[step + P.SLOT]].view },
+              { binding: 4, resource: this._planPyramids[hu[step + P.PYRAMID]].view },
               { binding: 5, resource: this.linearSampler },
             ],
           });
@@ -1002,36 +783,46 @@ export class WebGpuGlassRhi {
           pass.setPipeline(this.pipelines.jfaComp);
           pass.setBindGroup(0, compBg);
           pass.draw(6);
+          break;
         }
-      } else if (kind === BatchKind.MeshGradient) { // MeshGradient
-        if (!meshBg) {
-          meshBg = this.device.createBindGroup({
-            layout: this._layoutOf(this.pipelines.mesh),
-            entries: [
-              { binding: 0, resource: frameRes },
-              { binding: 1, resource: meshRes },
-              { binding: 2, resource: clipRes },
-            ],
+        case FrameStepKind.CopyToPyramid:
+          endScenePass();
+          if (hu[step + P.LEVEL] === 0) captures++;
+          this._copyTexRect(enc, this._planTargets[hu[step + P.SRC]].tex, 0,
+            this._planPyramids[hu[step + P.PYRAMID]].tex, hu[step + P.LEVEL], rectOf(step));
+          break;
+        case FrameStepKind.BlurDown:
+        case FrameStepKind.BlurUp:
+          endScenePass();
+          this._runBlurPass(enc,
+            hu[step + P.KIND] === FrameStepKind.BlurDown ? this.pipelines.blurDown : this.pipelines.blurUp,
+            this._planTargets[hu[step + P.SRC]], this._planTargets[hu[step + P.DST]],
+            hf[step + P.BLUR_OFFSET], rectOf(step));
+          break;
+        case FrameStepKind.Present: {
+          endScenePass();
+          const presentPass = enc.beginRenderPass({
+            colorAttachments: [{
+              view: this.context.getCurrentTexture().createView(),
+              loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 },
+            }],
           });
+          presentPass.setPipeline(this.pipelines.present);
+          presentPass.setBindGroup(0, this._presentBg);
+          presentPass.draw(6);
+          presentPass.end();
+          break;
         }
-        const pass = ensureScenePass();
-        pass.setPipeline(this.pipelines.mesh);
-        pass.setBindGroup(0, meshBg);
-        pass.draw(6, count, 0, offset);
+        default:
+          throw new Error(`frame plan step ${si} has a kind this compositor does not know: ${hu[step + P.KIND]}`);
       }
     }
     endScenePass();
-
-    const presentView = this.context.getCurrentTexture().createView();
-    const presentPass = enc.beginRenderPass({
-      colorAttachments: [{ view: presentView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-    });
-    presentPass.setPipeline(this.pipelines.present);
-    presentPass.setBindGroup(0, this._presentBg);
-    presentPass.draw(6);
-    presentPass.end();
+    // For the ?debug read-out: how long the plan was, and how many backdrop captures it had.
+    this.lastPlan = { steps: planCnt, captures };
 
     this.device.queue.submit([enc.finish()]);
+    this._lostResources = 0;
     if (this._retiredBufs.length > 0) {
       const toDestroy = this._retiredBufs.splice(0);
       this.device.queue.onSubmittedWorkDone().then(() => {

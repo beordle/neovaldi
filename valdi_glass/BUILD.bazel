@@ -2,12 +2,17 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "objc_library")
 
 # The scene: the flat list of instances and batches a frame is made of, and the glyph atlas its
 # sprites point into. It is what a UI layer tree is turned into and what a renderer consumes,
-# and depends on neither.
+# and depends on neither. With it, the frame planner: how a scene becomes a frame, as a list of
+# steps every renderer executes.
 cc_library(
     name = "valdi_glass_scene",
-    srcs = ["src/scene.cpp"],
+    srcs = [
+        "src/frame_plan.cpp",
+        "src/scene.cpp",
+    ],
     hdrs = [
         "include/valdi_glass/external_texture.hpp",
+        "include/valdi_glass/frame_plan.hpp",
         "include/valdi_glass/scene.hpp",
         # Generated from abi/scene_abi.json by tools/gen_scene_abi.mjs.
         "include/valdi_glass/scene_abi.hpp",
@@ -25,6 +30,17 @@ cc_test(
     srcs = ["tests/scene_test.cpp"],
     copts = ["-std=c++20"],
     data = ["shaders/valdi_glass.wgsl"],
+    deps = [
+        ":valdi_glass_scene",
+        "@gtest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "frame_plan_test",
+    size = "small",
+    srcs = ["tests/frame_plan_test.cpp"],
+    copts = ["-std=c++20"],
     deps = [
         ":valdi_glass_scene",
         "@gtest//:gtest_main",

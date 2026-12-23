@@ -30,6 +30,7 @@
 #include "valdi/snap_drawing/SnapDrawingViewManager.hpp"
 #include "valdi/snap_drawing/Utils/ValdiUtils.hpp"
 
+#include "valdi_glass/frame_plan.hpp"
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass_host/GalleryRoot.hpp"
 #include "snap_drawing/cpp/Layers/Interfaces/ITextInputHost.hpp"
@@ -136,8 +137,10 @@ private:
 };
 
 // What the page reads out of Wasm memory each frame: one WasmSceneHeader, which points at the
-// scene's instance arrays and at an array of WasmBatchDesc. Both are generated from
-// valdi_glass/abi/scene_abi.json, as are the word indices web/rhi_webgpu.mjs reads them by.
+// scene's instance arrays, at an array of WasmBatchDesc and, once the page has asked for it
+// (neovaldi_plan_frame), at the FramePlanStep array that says how to render them. All are
+// generated from valdi_glass/abi/scene_abi.json, as are the word indices web/rhi_webgpu.mjs
+// reads them by.
 using valdi_glass::WasmBatchDesc;
 using valdi_glass::WasmSceneHeader;
 
@@ -225,6 +228,7 @@ private:
 struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
     TextAtlas atlas;
     GlassScene scene;
+    valdi_glass::FramePlanner frame_planner;
     snap::drawing::SkipGlassSceneBuilder scene_builder;
     std::vector<WasmBatchDesc> exported_batches;
     WasmSceneHeader header{};
@@ -402,6 +406,13 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
         header.color_atlas_size = atlas.color_size();
         header.color_atlas_dirty = atlas.is_color_dirty() ? 1u : 0u;
         header.frame_seq = ++frame_seq;
+
+        const valdi_glass::FrameTargetSize target = valdi_glass::FramePlanner::target_size(scene);
+        header.target_w = target.w;
+        header.target_h = target.h;
+        // The plan of this scene is made when the page is about to render it.
+        header.plan_ptr = 0;
+        header.plan_count = 0;
     }
 };
 
@@ -786,6 +797,19 @@ void neovaldi_invalidate_presentation() {
     s->presented_scene_hash.reset();
     s->atlas.mark_all_dirty();
     s->frame_dirty = true;
+}
+
+// Plans the frame of the scene the header describes and points the header at the steps. The page
+// calls this when it is about to render that scene, once per render, and executes every step:
+// the planner counts on what the steps leave in the page's GPU resources. `lost_resources` is
+// the kFrameLost* bits of what the page no longer holds from the frames before.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_plan_frame(uint32_t lost_resources) {
+    auto* s = g_session.get();
+    if (!s) return;
+    const auto& steps = s->frame_planner.plan(s->scene, {s->header.atlas_epoch, lost_resources});
+    s->header.plan_ptr = reinterpret_cast<uintptr_t>(steps.data());
+    s->header.plan_count = static_cast<uint32_t>(steps.size());
 }
 
 EMSCRIPTEN_KEEPALIVE

@@ -20,10 +20,78 @@
     {
       "name": "MaxClipChainDepth", "value": 6, "wgsl": "CLIP_CHAIN_MAX",
       "doc": "How many links of a clip chain the shader follows; GlassScene::push_child_clip never builds a longer chain."
+    },
+    {
+      "name": "JfaFieldSlots", "value": 8,
+      "doc": "How many JFA distance fields a renderer keeps; a frame plan names a field by its slot, 0 to this less one."
     }
   ],
 
   "enums": [
+    {
+      "name": "FrameStepKind", "cpp": { "underlying": "uint32_t" },
+      "doc": [
+        "What one step of a frame plan does (FramePlanner, include/valdi_glass/frame_plan.hpp). A renderer",
+        "executes the steps in order and decides nothing about the frame itself."
+      ],
+      "values": [
+        { "name": "ClearScene", "value": 0, "doc": "start the scene target from the clear colour" },
+        { "name": "RestoreBackground", "value": 1, "doc": "start the scene target from level 0 of the Background pyramid, kept from an earlier frame" },
+        { "name": "DrawBatch", "value": 2, "doc": "draw batch `batch` into the scene target; reads `pyramid`; a glass batch uses `variant`, `merged`, `interior`" },
+        { "name": "BuildJfaField", "value": 3, "doc": "build the distance field of JFA glass `batch` into field `slot`" },
+        { "name": "DrawJfaGlass", "value": 4, "doc": "draw JFA glass `batch` with field `slot` into the scene target; reads `pyramid`" },
+        { "name": "CopyToPyramid", "value": 5, "doc": "copy `rect` of target `src` to the same place in level `level` of `pyramid`" },
+        { "name": "BlurDown", "value": 6, "doc": "downsampling blur of target `src` into `rect` of target `dst`, sample offset `blur_offset`; the rest of `dst` is cleared" },
+        { "name": "BlurUp", "value": 7, "doc": "upsampling blur, otherwise as BlurDown" },
+        { "name": "Present", "value": 8, "doc": "show the scene target" }
+      ]
+    },
+    {
+      "name": "GlassVariant", "cpp": { "underlying": "uint32_t" },
+      "doc": [
+        "The fragment variant a glass batch is drawn with: the one with the least in it that can still",
+        "draw every glass of the batch. The names are those of GLASS_FRAGMENT_VARIANTS in",
+        "web/rhi_webgpu.mjs, without their `glass` prefix."
+      ],
+      "values": [
+        { "name": "Bg", "value": 0, "doc": "GlassBg, everything on: a merged group" },
+        { "name": "BgSingle", "value": 1, "doc": "GlassBg without merging" },
+        { "name": "BgRim", "value": 2, "doc": "GlassBg of large standard Liquid glasses: the rim only, the body is their interior draw" },
+        { "name": "Fg", "value": 3, "doc": "GlassFg, everything on" },
+        { "name": "FgSingle", "value": 4, "doc": "GlassFg of standard Liquid glasses, unmerged" }
+      ]
+    },
+    {
+      "name": "FramePyramid", "cpp": { "underlying": "uint32_t" },
+      "doc": "A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.",
+      "values": [
+        { "name": "Background", "value": 0, "doc": "the finished Background layer; can outlive the frame" },
+        { "name": "Local", "value": 1, "doc": "what was drawn so far, where the batches that follow read it" }
+      ]
+    },
+    {
+      "name": "FrameTarget", "cpp": { "underlying": "uint32_t" },
+      "doc": [
+        "A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1",
+        "are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three."
+      ],
+      "values": [
+        { "name": "Scene", "value": 0 },
+        { "name": "Half", "value": 1 },
+        { "name": "Quarter", "value": 2 },
+        { "name": "Eighth", "value": 3 },
+        { "name": "Blur2", "value": 4 },
+        { "name": "Blur1", "value": 5 }
+      ]
+    },
+    {
+      "name": "FrameResourceLoss", "cpp": { "constants": "kFrameLost" },
+      "doc": "Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.",
+      "values": [
+        { "name": "Pyramids", "value": 1, "doc": "the pyramids were created anew (first frame, resize, new device)" },
+        { "name": "JfaFields", "value": 2, "doc": "the JFA fields were created anew (first frame, new device)" }
+      ]
+    },
     {
       "name": "BatchKind", "cpp": { "underlying": "uint32_t" },
       "doc": "Draw batch command preserving exact painter's Z-order across all primitives.",
@@ -293,7 +361,31 @@
       ]
     },
     {
-      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 168, "cpp_alignas": 8,
+      "name": "FramePlanStep", "role": "wasm_export", "js": "PlanStep", "size": 60,
+      "doc": [
+        "One step of a frame plan. `kind` says which of the other members mean something; the rest are zero.",
+        "Rectangles are in texels of the target the step writes, x1 and y1 exclusive."
+      ],
+      "fields": [
+        { "name": "kind", "type": "u32", "doc": "FrameStepKind" },
+        { "name": "batch", "type": "u32", "doc": "DrawBatch: index of the batch. BuildJfaField, DrawJfaGlass: index of the JFA glass" },
+        { "name": "variant", "type": "u32", "doc": "GlassVariant of a glass batch" },
+        { "name": "merged", "type": "u32", "doc": "glass batch: 1 when its glasses are one merged group, drawn as one instance" },
+        { "name": "interior", "type": "u32", "doc": "GlassBg batch: 1 when the interiors of its glasses are drawn after it" },
+        { "name": "pyramid", "type": "u32", "doc": "FramePyramid a draw reads its backdrop from, or a copy writes" },
+        { "name": "slot", "type": "u32", "doc": "JFA field" },
+        { "name": "src", "type": "u32", "doc": "FrameTarget read" },
+        { "name": "dst", "type": "u32", "doc": "FrameTarget written" },
+        { "name": "level", "type": "u32", "doc": "pyramid level written" },
+        { "name": "blur_offset", "type": "f32" },
+        { "name": "x0", "type": "u32" },
+        { "name": "y0", "type": "u32" },
+        { "name": "x1", "type": "u32" },
+        { "name": "y1", "type": "u32" }
+      ]
+    },
+    {
+      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 184, "cpp_alignas": 8,
       "doc": "The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.",
       "fields": [
         { "name": "viewport_w", "type": "f32" },
@@ -341,7 +433,12 @@
         { "name": "frame_seq", "type": "u32" },
 
         { "name": "background_hash_lo", "type": "u32", "doc": "GlassScene::background_hash(), low word; both words zero when not reusable" },
-        { "name": "background_hash_hi", "type": "u32" }
+        { "name": "background_hash_hi", "type": "u32" },
+
+        { "name": "target_w", "type": "u32", "doc": "FramePlanner::target_size: the scene target in pixels" },
+        { "name": "target_h", "type": "u32" },
+        { "name": "plan_ptr", "type": "u32", "doc": "FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned" },
+        { "name": "plan_count", "type": "u32" }
       ]
     }
   ]

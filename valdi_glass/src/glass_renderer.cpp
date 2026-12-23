@@ -1400,6 +1400,25 @@ private:
         }
     }
 
+    // NOT YET ON THE FRAME PLAN. How a scene becomes a frame is decided once, in FramePlanner
+    // (frame_plan.hpp), and the Web compositor executes its steps. This function and
+    // execute_layer_batches still make the same decisions by their own rules, which differ from
+    // the planner's in places (the planner's are the ones that ship on the Web):
+    //   - order: batches are split by layer and drawn layer by layer; the plan keeps scene order;
+    //   - the region a capture covers (compute_glass_roi_px: 36 pt, glass bodies and blurs only,
+    //     16 px grid; the plan: 40 pt, also glass foregrounds and vibrant text, no grid);
+    //   - how far each blur pass reaches beyond it (scale_blur_roi callers: 16/16/12/8 texels;
+    //     the plan: 16/50/23/9/6/2);
+    //   - the capture for a glass over an earlier one (here in every layer, over that glass
+    //     alone, and JFA glasses count as earlier ones; the plan: Content layer only, over every
+    //     backdrop reader up to the glass's foreground);
+    //   - the glass variant of a batch (same rules, compared in float here, in double there);
+    //   - whether the background is drawn again (hash_layer_batches here, GlassScene::background_hash there);
+    //   - which JFA fields are kept (one, keyed by size and kind; the plan: kJfaFieldSlots, keyed
+    //     by glyph and atlas packing).
+    // What this renderer adds on top (off-screen culling, retained content and overlay targets,
+    // damage areas, incremental present, the quarter-resolution mesh background, QuadSimple) is
+    // not in the plan.
     void encode_scene(IRhiCommandEncoder& enc,
                       const GlassScene& scene,
                       TextAtlas& atlas,

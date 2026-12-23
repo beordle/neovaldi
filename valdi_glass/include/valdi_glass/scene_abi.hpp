@@ -10,6 +10,55 @@ namespace valdi_glass {
 // How many links of a clip chain the shader follows; GlassScene::push_child_clip never builds a longer chain.
 constexpr uint32_t kMaxClipChainDepth = 6;
 
+// How many JFA distance fields a renderer keeps; a frame plan names a field by its slot, 0 to this less one.
+constexpr uint32_t kJfaFieldSlots = 8;
+
+// What one step of a frame plan does (FramePlanner, include/valdi_glass/frame_plan.hpp). A renderer
+// executes the steps in order and decides nothing about the frame itself.
+enum class FrameStepKind : uint32_t {
+    ClearScene = 0, // start the scene target from the clear colour
+    RestoreBackground = 1, // start the scene target from level 0 of the Background pyramid, kept from an earlier frame
+    DrawBatch = 2, // draw batch `batch` into the scene target; reads `pyramid`; a glass batch uses `variant`, `merged`, `interior`
+    BuildJfaField = 3, // build the distance field of JFA glass `batch` into field `slot`
+    DrawJfaGlass = 4, // draw JFA glass `batch` with field `slot` into the scene target; reads `pyramid`
+    CopyToPyramid = 5, // copy `rect` of target `src` to the same place in level `level` of `pyramid`
+    BlurDown = 6, // downsampling blur of target `src` into `rect` of target `dst`, sample offset `blur_offset`; the rest of `dst` is cleared
+    BlurUp = 7, // upsampling blur, otherwise as BlurDown
+    Present = 8, // show the scene target
+};
+
+// The fragment variant a glass batch is drawn with: the one with the least in it that can still
+// draw every glass of the batch. The names are those of GLASS_FRAGMENT_VARIANTS in
+// web/rhi_webgpu.mjs, without their `glass` prefix.
+enum class GlassVariant : uint32_t {
+    Bg = 0, // GlassBg, everything on: a merged group
+    BgSingle = 1, // GlassBg without merging
+    BgRim = 2, // GlassBg of large standard Liquid glasses: the rim only, the body is their interior draw
+    Fg = 3, // GlassFg, everything on
+    FgSingle = 4, // GlassFg of standard Liquid glasses, unmerged
+};
+
+// A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
+enum class FramePyramid : uint32_t {
+    Background = 0, // the finished Background layer; can outlive the frame
+    Local = 1, // what was drawn so far, where the batches that follow read it
+};
+
+// A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1
+// are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.
+enum class FrameTarget : uint32_t {
+    Scene = 0,
+    Half = 1,
+    Quarter = 2,
+    Eighth = 3,
+    Blur2 = 4,
+    Blur1 = 5,
+};
+
+// Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.
+constexpr uint32_t kFrameLostPyramids = 1u; // the pyramids were created anew (first frame, resize, new device)
+constexpr uint32_t kFrameLostJfaFields = 2u; // the JFA fields were created anew (first frame, new device)
+
 // Draw batch command preserving exact painter's Z-order across all primitives.
 enum class BatchKind : uint32_t {
     Shadow = 0,
@@ -91,6 +140,28 @@ struct WasmBatchDesc {
 static_assert(sizeof(WasmBatchDesc) == 16, "WasmBatchDesc is not the 4 words of abi/scene_abi.json");
 static_assert(offsetof(WasmBatchDesc, layer) == 12, "WasmBatchDesc has padding between its words");
 
+// One step of a frame plan. `kind` says which of the other members mean something; the rest are zero.
+// Rectangles are in texels of the target the step writes, x1 and y1 exclusive.
+struct FramePlanStep {
+    uint32_t kind;                  // [0] FrameStepKind
+    uint32_t batch;                 // [1] DrawBatch: index of the batch. BuildJfaField, DrawJfaGlass: index of the JFA glass
+    uint32_t variant;               // [2] GlassVariant of a glass batch
+    uint32_t merged;                // [3] glass batch: 1 when its glasses are one merged group, drawn as one instance
+    uint32_t interior;              // [4] GlassBg batch: 1 when the interiors of its glasses are drawn after it
+    uint32_t pyramid;               // [5] FramePyramid a draw reads its backdrop from, or a copy writes
+    uint32_t slot;                  // [6] JFA field
+    uint32_t src;                   // [7] FrameTarget read
+    uint32_t dst;                   // [8] FrameTarget written
+    uint32_t level;                 // [9] pyramid level written
+    float blur_offset;              // [10]
+    uint32_t x0;                    // [11]
+    uint32_t y0;                    // [12]
+    uint32_t x1;                    // [13]
+    uint32_t y1;                    // [14]
+};
+static_assert(sizeof(FramePlanStep) == 60, "FramePlanStep is not the 15 words of abi/scene_abi.json");
+static_assert(offsetof(FramePlanStep, y1) == 56, "FramePlanStep has padding between its words");
+
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
 struct alignas(8) WasmSceneHeader {
     float viewport_w;               // [0]
@@ -135,8 +206,12 @@ struct alignas(8) WasmSceneHeader {
     uint32_t frame_seq;             // [39]
     uint32_t background_hash_lo;    // [40] GlassScene::background_hash(), low word; both words zero when not reusable
     uint32_t background_hash_hi;    // [41]
+    uint32_t target_w;              // [42] FramePlanner::target_size: the scene target in pixels
+    uint32_t target_h;              // [43]
+    uint32_t plan_ptr;              // [44] FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned
+    uint32_t plan_count;            // [45]
 };
-static_assert(sizeof(WasmSceneHeader) == 168, "WasmSceneHeader is not the 42 words of abi/scene_abi.json");
-static_assert(offsetof(WasmSceneHeader, background_hash_hi) == 164, "WasmSceneHeader has padding between its words");
+static_assert(sizeof(WasmSceneHeader) == 184, "WasmSceneHeader is not the 46 words of abi/scene_abi.json");
+static_assert(offsetof(WasmSceneHeader, plan_count) == 180, "WasmSceneHeader has padding between its words");
 
 } // namespace valdi_glass

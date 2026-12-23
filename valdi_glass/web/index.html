@@ -585,7 +585,7 @@
             const rafHz = Math.round(frames / sec);
             const gpuHz = Math.round(gpuDraws / sec);
             telemetryEl.textContent =
-              `rAF ${rafHz}Hz · GPU ${gpuHz} · Wasm ${lastBuildMs.toFixed(2)}ms · Glass ${lastCounts.glasses} · Glyphs ${lastCounts.glyphs}\n` +
+              `rAF ${rafHz}Hz · GPU ${gpuHz} · Wasm ${lastBuildMs.toFixed(2)}ms · Glass ${lastCounts.glasses} · Glyphs ${lastCounts.glyphs} · Plan ${rhi.lastPlan.steps}/${rhi.lastPlan.captures}\n` +
               `window ${window.innerWidth}×${window.innerHeight} · screen ${screen.width}×${screen.height} · canvas ${viewport.w}×${viewport.h}@${viewport.dpr}\n` +
               `safe ${Object.values(readSafeArea()).join('/')} · standalone ${navigator.standalone}`;
             frames = 0;
