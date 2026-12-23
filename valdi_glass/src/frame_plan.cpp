@@ -44,16 +44,19 @@ uint32_t glass_frost_grain(const GlassInstance& g) {
     return (g.is_nested >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
 }
 
-// A glass the shader draws in its standard mode: the Liquid profile, below the gain at which the
-// press bloom starts.
+// A glass the shader draws in its standard mode: the Liquid profile, without the press bloom.
 bool is_standard_liquid(const GlassInstance& g) {
-    return glass_profile(g) == static_cast<uint32_t>(GlassProfile::Liquid) &&
-           static_cast<double>(g.edr_specular_gain) <= 1.95;
+    return glass_profile(g) == static_cast<uint32_t>(GlassProfile::Liquid) && (g.is_nested & kGlassPressBloomBit) == 0u;
 }
 
-// A glass blurred enough to have a body apart from its rim (below this the shader draws a lens).
+// A glass with a blurred body apart from its rim: anything but a lens.
 bool has_blurred_body(const GlassInstance& g) {
-    return static_cast<double>(g.blur_lod) >= 0.45;
+    return glass_surface_mode(g) != GlassSurfaceMode::Lens;
+}
+
+// A pill or a control: the shader draws it with dispersion and caustics.
+bool is_compact(const GlassInstance& g) {
+    return (g.is_nested & kGlassCompactBit) != 0u;
 }
 
 // The batch's glasses are one merged group, drawn as a single shape.
@@ -234,14 +237,16 @@ void FramePlanner::draw_glass(const GlassScene& scene, uint32_t batch_index, Fra
     bool any_interior = false;
     if (!merged) {
         bool all_standard = true;       // GlassFg: every glass is standard Liquid.
-        bool all_standard_large = true; // GlassBg: and has no grain, a blurred body and room for it.
+        bool all_standard_large = true; // GlassBg: and has no grain, a blurred body and is not compact.
         for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < scene.glasses.size(); ++k) {
             const GlassInstance& g = scene.glasses[k];
             const double min_side = std::min(static_cast<double>(g.w), static_cast<double>(g.h));
             if (!is_standard_liquid(g)) all_standard = false;
-            if (!(is_standard_liquid(g) && glass_frost_grain(g) == 0u && has_blurred_body(g) && min_side > 84.0)) {
+            if (!(is_standard_liquid(g) && glass_frost_grain(g) == 0u && has_blurred_body(g) && !is_compact(g))) {
                 all_standard_large = false;
             }
+            // Geometry, not a mode: an interior draw of a glass this small covers nothing (the
+            // interior vertex stage works out the exact rectangle and drops an empty one).
             if (has_blurred_body(g) && min_side > 16.0) any_interior = true;
         }
         if (is_bg) {

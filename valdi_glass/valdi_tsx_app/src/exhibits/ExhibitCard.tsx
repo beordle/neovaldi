@@ -35,6 +35,7 @@ export class ExhibitCard extends Component<ExhibitCardViewModel> {
     const tile = material === 'tile';
     <LiquidGlass
       {...preset}
+      glassMode={optics.cardMode}
       glassBlurRadius={optics.cardBlur}
       glassMaterial={optics.activeMaterial}
       borderRadius={tile ? radius.tile : radius.card}

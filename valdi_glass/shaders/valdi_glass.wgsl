@@ -25,7 +25,16 @@ const GLASS_FLAG_FROST_GRAIN_SHIFT: u32 = 4u;
 const GLASS_FLAG_FROST_GRAIN_MASK: u32 = 15u;
 const GLASS_FLAG_ZERO_DISPERSION_SHIFT: u32 = 8u;
 const GLASS_FLAG_ZERO_DISPERSION_MASK: u32 = 1u;
+const GLASS_FLAG_SURFACE_MODE_SHIFT: u32 = 9u;
+const GLASS_FLAG_SURFACE_MODE_MASK: u32 = 3u;
+const GLASS_FLAG_PRESS_BLOOM_BIT: u32 = 2048u;
+const GLASS_FLAG_COMPACT_BIT: u32 = 4096u;
 const GLASS_FLAG_CLIP_ID_SHIFT: u32 = 16u;
+const GLASS_MODE_FROSTED: u32 = 0u;
+const GLASS_MODE_LENS: u32 = 1u;
+// The specular gain above which a glass shows its press bloom. The bloom grows with the excess;
+// whether a glass has any is GLASS_FLAG_PRESS_BLOOM_BIT, which the scene builder sets.
+const PRESS_BLOOM_ONSET_GAIN: f32 = 1.95;
 const GLASS_PROFILE_LIQUID: u32 = 0u;
 const GLASS_PROFILE_CRYSTAL: u32 = 1u;
 const GLASS_PROFILE_OPAL: u32 = 2u;
@@ -1085,6 +1094,12 @@ const OPT_GLASS_PRESS: bool = true;
 @group(0) @binding(3) var t_tex0: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
 
+// How a glass shows its backdrop (GLASS_MODE_*), from its flags. The scene builder states it;
+// no stage works it out from the blur.
+fn glass_surface_mode(flags: u32) -> u32 {
+    return (flags >> GLASS_FLAG_SURFACE_MODE_SHIFT) & GLASS_FLAG_SURFACE_MODE_MASK;
+}
+
 // How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
 // that binds s_clips declares this same function, since a stage is compiled on its own.
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
@@ -1179,7 +1194,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     var bmax = vec2<f32>(-1e9);
     for (var i = 0u; i < u_glass.batch_count; i++) {
         let g = s_glasses[base_offset + i];
-        let has_sh = ((g.is_nested & GLASS_FLAG_NESTED_BIT) == 0u) && (g.blur_lod >= 0.45);
+        let has_sh = glass_surface_mode(g.is_nested) == GLASS_MODE_FROSTED;
         let pad_min = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 12.0), has_sh);
         let pad_max = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 24.0), has_sh);
         bmin = min(bmin, g.bounds.xy - pad_min);
@@ -1206,7 +1221,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     var use_hollow = false;
     if (u_glass.batch_count == 1u) {
         let g = g0;
-        let press_pulse = clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0);
+        let press_pulse = clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
         let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
         let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
         let margin = g.radius * 0.34 + outer_bevel + 3.0;
@@ -1216,7 +1231,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
         hmax = min(hmax, clip_box.inner.zw);
         hmin = clamp(hmin, bmin, bmax);
         hmax = clamp(hmax, bmin, bmax);
-        if (g.blur_lod >= 0.45 && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
+        if (glass_surface_mode(g.is_nested) != GLASS_MODE_LENS && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
             use_hollow = true;
             if (strip == 0u) {
                 smin = bmin; smax = vec2<f32>(bmax.x, hmin.y);
@@ -1254,7 +1269,7 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
     if (u_glass.batch_count == 1u) {
         let g = s_glasses[base_offset];
         let clip_box = clip_chain_box(g.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT);
-        let press_pulse = clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0);
+        let press_pulse = clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
         let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
         let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
         let margin = g.radius * 0.34 + outer_bevel + 3.0;
@@ -1262,7 +1277,7 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
         var hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), vec2<f32>(0.0), u_glass.viewport_pts);
         hmin = max(hmin, clip_box.inner.xy);
         hmax = min(hmax, clip_box.inner.zw);
-        if (g.blur_lod >= 0.45 && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
+        if (glass_surface_mode(g.is_nested) != GLASS_MODE_LENS && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
             let pos = mix(hmin, hmax, quad_corner(vid));
             var o: GlassOut;
             o.position = pts_to_ndc(pos, u_glass.inv_viewport_pts);
@@ -1352,7 +1367,7 @@ fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
         let margin = g.radius * 0.34 + max(g.inner_bevel_width, 1.0) * 1.6 + 6.0;
         let hmin = clamp(g.bounds.xy + vec2<f32>(margin), bmin, bmax);
         let hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), bmin, bmax);
-        if (g.edr_specular_gain <= 1.95 && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
+        if ((g.is_nested & GLASS_FLAG_PRESS_BLOOM_BIT) == 0u && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
             use_hollow = true;
             if (strip == 0u) {
                 smin = bmin; smax = vec2<f32>(bmax.x, hmin.y); // top strip
@@ -1504,13 +1519,17 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
     if (dist > 24.0) { discard; }
     let is_nested_flag = (g.is_nested & GLASS_FLAG_NESTED_BIT) != 0u;
+    // How the glass shows its backdrop is stated in its flags; nothing here reads it off the blur.
+    let surface_mode = glass_surface_mode(g.is_nested);
+    let is_lens = surface_mode == GLASS_MODE_LENS;
+    let is_compact = (g.is_nested & GLASS_FLAG_COMPACT_BIT) != 0u;
     let profile_mode = select(GLASS_PROFILE_LIQUID, (g.is_nested >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK, OPT_GLASS_EXTENDED);
     let frost_grain = select(0.0, f32((g.is_nested >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028, OPT_GLASS_EXTENDED);
     let zero_disp = ((g.is_nested >> GLASS_FLAG_ZERO_DISPERSION_SHIFT) & GLASS_FLAG_ZERO_DISPERSION_MASK) != 0u;
     let uv_min = u_glass.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
     if (cov <= 0.001) {
-        if (is_nested_flag || g.blur_lod < 0.45) { discard; }
+        if (surface_mode != GLASS_MODE_FROSTED) { discard; }
         if (OPT_GLASS_MERGE) {
             let sh_m = eval_apple_transmissive_shadow(in.uv, in.world_pt, normal_f, g, u_glass.inv_viewport_pts, uv_min, uv_max, -1.0);
             if (sh_m.a <= 0.0015) { discard; }
@@ -1537,21 +1556,21 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
     var sh_col = vec4<f32>(0.0);
-    if (OPT_GLASS_MERGE && dist > -1.0 && !is_nested_flag && g.blur_lod >= 0.45) {
+    if (OPT_GLASS_MERGE && dist > -1.0 && surface_mode == GLASS_MODE_FROSTED) {
         sh_col = eval_apple_transmissive_shadow(in.uv, in.world_pt, normal_f, g, u_glass.inv_viewport_pts, uv_min, uv_max, bright_adapt);
     }
     let refract_scale = select(1.0, 0.35, is_nested_flag);
     // Press Refraction Pulse: resting glass stays taut & wafer-thin (bevel <= 22% of thickness); active press swells!
-    let press_pulse = select(0.0, clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);
+    let press_pulse = select(0.0, clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);
     let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
     let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
     let t_outer = clamp(-dist / outer_bevel, 0.0, 1.0);
     // Adaptive Material Polarity: smoothly modulate saturation & luminance lift across dark <-> bright backdrops
     let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
     let adapt_lift = mix(g.vibrancy_lift + 0.014, g.vibrancy_lift * 0.55, bright_adapt);
-    // Apple iOS 26 Plano-Convex Liquid Lens Magnification (active for crisp magnifying droplets, blur_lod < 0.45)
+    // Apple iOS 26 Plano-Convex Liquid Lens Magnification (for a glass whose mode is Lens)
     var base_uv = in.uv;
-    if (OPT_GLASS_EXTENDED && g.blur_lod < 0.45) {
+    if (OPT_GLASS_EXTENDED && is_lens) {
         let c_uv = (g.bounds.xy + g.bounds.zw * 0.5) * u_glass.inv_viewport_pts;
         let min_hs = max(min(g.bounds.z, g.bounds.w) * 0.5, 1.0);
         let dome = smoothstep(0.0, 0.45, clamp(-dist / min_hs, 0.0, 1.0));
@@ -1584,7 +1603,7 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let off_out = -normal_f * disp_out * u_glass.inv_viewport_pts;
         let raw_in = textureSampleLevel(t_tex0, s_linear, uv_in, lod_in);
         let c_in = raw_in.rgb / max(raw_in.a, 1e-4);
-        let is_small_pill = OPT_GLASS_EXTENDED && ((min(g.bounds.z, g.bounds.w) <= 84.0) || (g.blur_lod < 0.45));
+        let is_small_pill = OPT_GLASS_EXTENDED && (is_compact || is_lens);
         var c_out: vec3<f32>;
         if ((is_small_pill || profile_mode == GLASS_PROFILE_CRYSTAL) && !zero_disp) {
             let disp = select(0.08, 0.055, profile_mode == GLASS_PROFILE_CRYSTAL) * bend_outer * refract_scale;
@@ -1602,8 +1621,8 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
             let raw_out = textureSampleLevel(t_tex0, s_linear, clamp(base_uv + off_out - snap_out, uv_min, uv_max), lod_out);
             c_out = raw_out.rgb / max(raw_out.a, 1e-4);
         }
-        // Sharp magnifying droplets (blur_lod < 0.45) use single-channel continuous refraction (zero double-vision!)
-        var mixed_bg = select(mix(c_in, c_out, smoothstep(0.0, 0.85, bend_outer) * 0.78), c_in, g.blur_lod < 0.45);
+        // A lens uses single-channel continuous refraction (zero double-vision!)
+        var mixed_bg = select(mix(c_in, c_out, smoothstep(0.0, 0.85, bend_outer) * 0.78), c_in, is_lens);
         // Apple QuartzCore Edge Bleed (skip texture fetch when bleed weight is negligible!)
         let bleed_strength = select(0.085, 0.14, is_small_pill);
         let bleed_w = smoothstep(outer_bevel * 0.88, 0.0, max(-dist, 0.0)) * bleed_strength * (1.0 - bright_adapt * 0.45);
@@ -1631,7 +1650,7 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     // LightVela Soft Vinyl Macaron (profile_mode == GLASS_PROFILE_VINYL):
     // Large containers stay crisp clear-acrylic showcases; compact pills/controls gain puffy dome Wrap-SSS matte vinyl shading!
     if (OPT_GLASS_EXTENDED && profile_mode == GLASS_PROFILE_VINYL) {
-        let is_toy_pill = min(g.bounds.z, g.bounds.w) <= 84.0;
+        let is_toy_pill = is_compact;
         let vinyl_w = select(0.08, 0.20, is_toy_pill);
         let dome_t = clamp(-dist / max(min(g.bounds.z, g.bounds.w) * 0.18, 4.5), 0.0, 1.0);
         let slope = pow(1.0 - dome_t, 2.0) * select(0.16, 0.26, is_toy_pill);
@@ -1687,7 +1706,7 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     if (clip_cov <= 0.001) { discard; }
     let inward = max(-dist, 0.0);
     let inner_bevel = max(g.inner_bevel_width, 1.0);
-    let press_bloom = select(0.0, clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);
+    let press_bloom = select(0.0, clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);
     if (inward > inner_bevel * 1.45 && press_bloom < 0.005) { discard; }
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
     if (cov <= 0.001) { discard; }

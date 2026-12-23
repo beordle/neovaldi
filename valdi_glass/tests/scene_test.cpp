@@ -1,7 +1,10 @@
 #include "valdi_glass/scene.hpp"
 
+#include "snap_drawing/cpp/Layers/SkipGlassOptical.hpp"
+
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -183,14 +186,135 @@ TEST(GlassSceneBackgroundHash, ABackgroundDrawnAfterOtherLayersIsNotReusable) {
 
 TEST(GlassFlags, PackKeepsEachFieldInItsBits) {
     const uint32_t material = make_glass_material_flags(GlassProfile::Vinyl, 6, true);
-    const uint32_t flags = pack_glass_flags(material, true, 0xABCD);
+    const uint32_t flags = pack_glass_flags(material, GlassSurfaceMode::Platter, true, 0xABCD);
 
     EXPECT_EQ(flags & 1u, 1u);
     EXPECT_EQ((flags >> 1u) & 7u, 4u);
     EXPECT_EQ((flags >> 4u) & 15u, 6u);
     EXPECT_EQ((flags >> 8u) & 1u, 1u);
+    EXPECT_EQ((flags >> 9u) & 3u, static_cast<uint32_t>(GlassSurfaceMode::Platter));
     EXPECT_EQ(flags >> 16u, 0xABCDu);
-    EXPECT_EQ(pack_glass_flags(material, false, 0) & 1u, 0u);
+    EXPECT_EQ(pack_glass_flags(material, GlassSurfaceMode::Frosted, false, 0) & 1u, 0u);
+}
+
+// `materialFlags` is what a glass is made of. It cannot state a mode or a magnitude bit: those
+// are the builder's to decide.
+TEST(GlassFlags, MaterialFlagsCannotStateTheModeOrAMagnitude) {
+    const uint32_t everything = 0xFFFFFFFFu;
+    const uint32_t flags = pack_glass_flags(everything, GlassSurfaceMode::Frosted, false, 0);
+
+    EXPECT_EQ(flags, kGlassMaterialMask);
+    EXPECT_EQ(flags & ((kGlassSurfaceModeMask << kGlassSurfaceModeShift) | kGlassPressBloomBit | kGlassCompactBit), 0u);
+}
+
+TEST(GlassSurface, ALensStaysALensAndFrostedGlassOnGlassIsAPlatter) {
+    EXPECT_EQ(place_glass_surface(/*lens=*/false, /*nested=*/false), GlassSurfaceMode::Frosted);
+    EXPECT_EQ(place_glass_surface(/*lens=*/true, /*nested=*/false), GlassSurfaceMode::Lens);
+    EXPECT_EQ(place_glass_surface(/*lens=*/false, /*nested=*/true), GlassSurfaceMode::Platter);
+    EXPECT_EQ(place_glass_surface(/*lens=*/true, /*nested=*/true), GlassSurfaceMode::Lens);
+}
+
+// The legacy default, at its limit. 0.45f is the kit's slider thumb, which is frosted; the
+// planner used to compare in double, where 0.45f is below 0.45, and call the same glass a lens.
+TEST(GlassSurface, TheLegacyDefaultPutsTheLimitItselfOnTheFrostedSide) {
+    EXPECT_FALSE(legacy_glass_is_lens(0.45f));
+    EXPECT_TRUE(legacy_glass_is_lens(std::nextafter(0.45f, 0.0f)));
+    EXPECT_FALSE(legacy_glass_is_lens(std::nextafter(0.45f, 1.0f)));
+    // The values the component library and the gallery use.
+    for (float blur : {0.45f, 0.6f, 0.7f, 0.75f, 1.0f, 1.1f, 1.2f, 1.25f, 1.4f, 1.45f, 1.5f, 1.55f, 1.65f, 2.0f, 2.1f}) {
+        EXPECT_FALSE(legacy_glass_is_lens(blur)) << blur;
+    }
+    for (float blur : {0.0f, 0.06f, 0.15f, 0.2f, 0.35f}) {
+        EXPECT_TRUE(legacy_glass_is_lens(blur)) << blur;
+    }
+}
+
+// The press bloom starts above the onset: the shader's bloom is the excess over it, which is
+// zero at the onset itself. In double 1.95f is above 1.95, which is where the planner used to
+// disagree with the shader.
+TEST(GlassFlags, ThePressBloomBitIsSetAboveTheOnsetOnly) {
+    EXPECT_EQ(glass_magnitude_flags(200.0f, 200.0f, 1.95f) & kGlassPressBloomBit, 0u);
+    EXPECT_NE(glass_magnitude_flags(200.0f, 200.0f, std::nextafter(1.95f, 3.0f)) & kGlassPressBloomBit, 0u);
+    EXPECT_EQ(glass_magnitude_flags(200.0f, 200.0f, std::nextafter(1.95f, 0.0f)) & kGlassPressBloomBit, 0u);
+    // Resting gains of the component library and the gallery, then pressed and focused ones.
+    for (float gain : {1.35f, 1.4f, 1.45f, 1.5f, 1.55f, 1.7f, 1.85f}) {
+        EXPECT_EQ(glass_magnitude_flags(200.0f, 200.0f, gain) & kGlassPressBloomBit, 0u) << gain;
+    }
+    for (float gain : {2.0f, 2.1f, 2.4f, 2.6f, 2.7f, 2.75f}) {
+        EXPECT_NE(glass_magnitude_flags(200.0f, 200.0f, gain) & kGlassPressBloomBit, 0u) << gain;
+    }
+}
+
+TEST(GlassFlags, TheCompactBitIsSetUpToTheLimitOnTheShorterSide) {
+    EXPECT_NE(glass_magnitude_flags(84.0f, 300.0f, 1.0f) & kGlassCompactBit, 0u);
+    EXPECT_NE(glass_magnitude_flags(300.0f, 84.0f, 1.0f) & kGlassCompactBit, 0u);
+    EXPECT_EQ(glass_magnitude_flags(std::nextafter(84.0f, 100.0f), 300.0f, 1.0f) & kGlassCompactBit, 0u);
+    EXPECT_NE(glass_magnitude_flags(28.0f, 28.0f, 1.0f) & kGlassCompactBit, 0u);
+}
+
+TEST(GlassFlags, SetGlassFlagsStatesEverythingFromTheInstance) {
+    GlassInstance g = glassAt(0, 0, 60, 200);
+    g.edr_specular_gain = 2.4f;
+    set_glass_flags(g, make_glass_material_flags(GlassProfile::Opal, 6), GlassSurfaceMode::Lens, true, 7);
+
+    EXPECT_EQ(glass_surface_mode(g), GlassSurfaceMode::Lens);
+    EXPECT_NE(g.is_nested & kGlassNestedBit, 0u);
+    EXPECT_NE(g.is_nested & kGlassPressBloomBit, 0u);
+    EXPECT_NE(g.is_nested & kGlassCompactBit, 0u);
+    EXPECT_EQ((g.is_nested >> kGlassProfileShift) & kGlassProfileMask, static_cast<uint32_t>(GlassProfile::Opal));
+    EXPECT_EQ(g.is_nested >> kGlassClipIdShift, 7u);
+}
+
+// What a layer's attributes ask for (SkipOpticalState), and what the scene builder makes of it
+// with where the glass sits: place_glass_surface(opt.is_lens(), nested).
+TEST(GlassMode, AnExplicitModeWinsOverTheBlur) {
+    snap::drawing::SkipOpticalState lens;
+    lens.requests.glass_mode = GlassSurfaceMode::Lens;
+    lens.blur_lod = 2.0f;
+    EXPECT_TRUE(lens.is_lens());
+
+    snap::drawing::SkipOpticalState frosted;
+    frosted.requests.glass_mode = GlassSurfaceMode::Frosted;
+    frosted.blur_lod = 0.06f;
+    EXPECT_FALSE(frosted.is_lens());
+    EXPECT_EQ(place_glass_surface(frosted.is_lens(), false), GlassSurfaceMode::Frosted);
+}
+
+TEST(GlassMode, WithoutOneTheBlurDecidesAsItAlwaysDid) {
+    snap::drawing::SkipOpticalState opt;
+    EXPECT_FALSE(opt.is_lens()); // the default blur
+
+    opt.blur_lod = 0.45f;
+    EXPECT_FALSE(opt.is_lens());
+    opt.blur_lod = std::nextafter(0.45f, 0.0f);
+    EXPECT_TRUE(opt.is_lens());
+    // The default follows the blur as it animates, with no attribute applied in between.
+    opt.blur_lod = 0.9f;
+    EXPECT_FALSE(opt.is_lens());
+
+    // Resetting glassMode returns to it.
+    opt.blur_lod = 0.06f;
+    opt.requests.glass_mode = GlassSurfaceMode::Frosted;
+    EXPECT_FALSE(opt.is_lens());
+    opt.requests.glass_mode.reset();
+    EXPECT_TRUE(opt.is_lens());
+}
+
+TEST(GlassMode, NestedFrostedGlassIsAPlatterAndANestedLensStaysALens) {
+    snap::drawing::SkipOpticalState frosted;
+    frosted.requests.glass_mode = GlassSurfaceMode::Frosted;
+    EXPECT_EQ(place_glass_surface(frosted.is_lens(), /*nested=*/true), GlassSurfaceMode::Platter);
+
+    snap::drawing::SkipOpticalState legacyFrosted; // no glassMode, default blur
+    EXPECT_EQ(place_glass_surface(legacyFrosted.is_lens(), /*nested=*/true), GlassSurfaceMode::Platter);
+
+    snap::drawing::SkipOpticalState lens;
+    lens.requests.glass_mode = GlassSurfaceMode::Lens;
+    EXPECT_EQ(place_glass_surface(lens.is_lens(), /*nested=*/true), GlassSurfaceMode::Lens);
+
+    snap::drawing::SkipOpticalState legacyLens;
+    legacyLens.blur_lod = 0.06f;
+    EXPECT_EQ(place_glass_surface(legacyLens.is_lens(), /*nested=*/true), GlassSurfaceMode::Lens);
 }
 
 // The shader names the flag layout in constants of its own. tools/gen_scene_abi.mjs --check holds
@@ -217,11 +341,24 @@ TEST(GlassFlags, ShaderDeclaresTheSameLayout) {
     EXPECT_TRUE(declares("GLASS_FLAG_FROST_GRAIN_MASK", kGlassFrostGrainMask));
     EXPECT_TRUE(declares("GLASS_FLAG_ZERO_DISPERSION_SHIFT", kGlassZeroDispersionShift));
     EXPECT_TRUE(declares("GLASS_FLAG_ZERO_DISPERSION_MASK", kGlassZeroDispersionMask));
+    EXPECT_TRUE(declares("GLASS_FLAG_SURFACE_MODE_SHIFT", kGlassSurfaceModeShift));
+    EXPECT_TRUE(declares("GLASS_FLAG_SURFACE_MODE_MASK", kGlassSurfaceModeMask));
+    EXPECT_TRUE(declares("GLASS_FLAG_PRESS_BLOOM_BIT", kGlassPressBloomBit));
+    EXPECT_TRUE(declares("GLASS_FLAG_COMPACT_BIT", kGlassCompactBit));
+    EXPECT_TRUE(declares("GLASS_MODE_FROSTED", static_cast<uint32_t>(GlassSurfaceMode::Frosted)));
+    EXPECT_TRUE(declares("GLASS_MODE_LENS", static_cast<uint32_t>(GlassSurfaceMode::Lens)));
     EXPECT_TRUE(declares("GLASS_FLAG_CLIP_ID_SHIFT", kGlassClipIdShift));
     EXPECT_TRUE(declares("CLIP_CHAIN_MAX", kMaxClipChainDepth));
     // No decode is left that spells a shift out.
     EXPECT_EQ(shader.find(".is_nested >> 1"), std::string::npos);
     EXPECT_EQ(shader.find(".is_nested & 1"), std::string::npos);
+    // The shader takes the mode of a glass from its flags: no comparison of a blur or a gain
+    // with a limit is left, and the bloom's onset is the one named constant.
+    EXPECT_EQ(shader.find(".blur_lod <"), std::string::npos);
+    EXPECT_EQ(shader.find(".blur_lod >"), std::string::npos);
+    EXPECT_EQ(shader.find(".edr_specular_gain <"), std::string::npos);
+    EXPECT_EQ(shader.find(".edr_specular_gain >"), std::string::npos);
+    EXPECT_NE(shader.find("const PRESS_BLOOM_ONSET_GAIN: f32 = 1.95;"), std::string::npos);
 }
 
 }  // namespace

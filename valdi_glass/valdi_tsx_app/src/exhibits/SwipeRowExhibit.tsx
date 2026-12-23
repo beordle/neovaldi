@@ -1,22 +1,20 @@
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { withAlpha } from 'glass_kit/src/GlassColor';
+import { DragGesture, DragRelease, DragSample } from 'glass_kit/src/GlassDrag';
+import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
+import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
 
 const { radius, spacing, type } = GLASS_METRICS;
 
 /** Row offset with the trailing actions fully revealed, in points. */
 const REVEALED_OFFSET = -128;
-/** How far the row may be dragged before it resists. */
-const MAX_DRAG_OFFSET = -136;
-/** A release past this offset leaves the actions revealed. */
+/** A release past this offset, or flicked past it, leaves the actions revealed. */
 const REVEAL_THRESHOLD = -52;
-/** Fraction of the finger's travel the row follows past either end. */
-const EDGE_RESISTANCE = 0.28;
 
 export interface SwipeRowViewModel extends ExhibitViewModel {
   showUndoToast: (message: string, undo?: () => void) => void;
@@ -24,49 +22,46 @@ export interface SwipeRowViewModel extends ExhibitViewModel {
 
 interface SwipeRowState {
   swipeOffset: number; // 0 (closed) .. REVEALED_OFFSET
-  swipeDragging: boolean;
   swipePinned: boolean;
 }
 
 /** List row that slides left to reveal trailing action pills. */
 export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
-  state: SwipeRowState = { swipeOffset: 0, swipeDragging: false, swipePinned: false };
+  state: SwipeRowState = { swipeOffset: 0, swipePinned: false };
 
   private dragBaseX = 0;
+
+  private readonly drag = new DragGesture(this, {
+    begins: 'move',
+    axis: 'horizontal',
+    onBegin: () => {
+      this.dragBaseX = this.state.swipeOffset;
+    },
+    onMove: sample => this.onDragMove(sample),
+    onEnd: release => this.onDragEnd(release),
+  });
 
   protected memoryKey(): string {
     return 'swipeRow';
   }
 
   protected restingState(): Partial<SwipeRowState> {
-    return { swipeOffset: this.snapOffset(), swipeDragging: false };
+    return { swipeOffset: this.snapOffset() };
   }
 
-  private snapOffset(): number {
-    return this.state.swipeOffset < REVEAL_THRESHOLD ? REVEALED_OFFSET : 0;
+  /** Where the row rests when let go at its present offset, `flick` points further along its way. */
+  private snapOffset(flick = 0): number {
+    return this.state.swipeOffset + flick < REVEAL_THRESHOLD ? REVEALED_OFFSET : 0;
   }
 
-  private onTouchStart = (): void => {
-    this.dragBaseX = this.state.swipeOffset;
-    this.setState({ swipeDragging: true });
-  };
+  /** The row follows the finger between closed and revealed, and stretches past either. */
+  private onDragMove(sample: DragSample): void {
+    this.setState({ swipeOffset: rubberBandClamp(this.dragBaseX + sample.deltaX, REVEALED_OFFSET, 0) });
+  }
 
-  private onDrag = (e: TouchPointEvent): void => {
-    if (e.state === DRAG_ENDED) {
-      this.onTouchEnd();
-      return;
-    }
-    const dx = e.deltaX ?? 0;
-    let next = this.dragBaseX + dx;
-    if (next > 0) next = next * EDGE_RESISTANCE;
-    if (next < MAX_DRAG_OFFSET) next = MAX_DRAG_OFFSET + (next - MAX_DRAG_OFFSET) * EDGE_RESISTANCE;
-    this.setState({ swipeDragging: true, swipeOffset: next });
-  };
-
-  private onTouchEnd = (): void => {
-    if (!this.state.swipeDragging) return;
-    this.animateSpring({ swipeOffset: this.snapOffset(), swipeDragging: false });
-  };
+  private onDragEnd(release: DragRelease): void {
+    this.setState({ swipeOffset: this.snapOffset(release.flickX) });
+  }
 
   private onTogglePinned = (): void => {
     this.animateSpring({ swipePinned: !this.state.swipePinned, swipeOffset: 0 });
@@ -135,9 +130,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
         height={72}
         flexDirection="row"
         alignItems="center"
-        onTouchStart={this.onTouchStart}
-        onDrag={this.onDrag}
-        onTouchEnd={this.onTouchEnd}
+        {...this.drag.handlers}
       >
         <view
           width={42}

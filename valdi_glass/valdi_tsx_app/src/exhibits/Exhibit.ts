@@ -4,20 +4,6 @@ import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { GalleryOpticsSource } from '../theme/GalleryOptics';
 
-/** The fields of a touch or drag event the exhibits read. */
-export interface TouchPointEvent {
-  x: number;
-  y: number;
-  state?: number;
-  deltaX?: number;
-  deltaY?: number;
-  velocityX?: number;
-  velocityY?: number;
-}
-
-/** `TouchPointEvent.state` of the event that ends a drag. */
-export const DRAG_ENDED = 2;
-
 /** Takes values put back into an exhibit from outside it. */
 type ExhibitRestorer = (partial: object, motion: SpringAnimationOptions) => void;
 
@@ -68,8 +54,9 @@ export interface ExhibitViewModel {
 }
 
 /**
- * Base for an exhibit that owns its state. A finger move calls plain `setState`, which re-renders
- * this exhibit alone; a release or a tap goes through `animateSpring`. Its colours come from the
+ * Base for an exhibit that owns its state. A drag goes through a `DragGesture`: a finger move
+ * calls plain `setState`, which re-renders this exhibit alone, and the release is animated by
+ * the gesture. A tap goes through `animateSpring`. Its colours come from the
  * theme around it and its glass from the page's optics, both resolved while rendering.
  */
 export abstract class Exhibit<ViewModel extends ExhibitViewModel, State extends object> extends StatefulComponent<

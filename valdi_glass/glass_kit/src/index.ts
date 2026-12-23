@@ -7,6 +7,7 @@
 export type {
   CompositorLayer,
   GlassMaterial,
+  GlassMode,
   JfaGlassViewModel,
   LiquidGlassOptics,
   LiquidGlassViewModel,
@@ -18,16 +19,16 @@ export type {
 } from './GlassAttributes';
 export { GlassButton } from './GlassButton';
 export type { GlassButtonRole, GlassButtonViewModel } from './GlassButton';
-export { DraggableComponent } from './GlassDrag';
-export type { DragRelease, DragSample, DragState } from './GlassDrag';
-export { Track, clamp, rubberBand } from './GlassGeometry';
+export { DragGesture, DraggableComponent } from './GlassDrag';
+export type { DragAxis, DragGestureConfig, DragHandlers, DragRelease, DragSample, DragState } from './GlassDrag';
+export { RUBBER_BAND_LIMIT, Track, clamp, rubberBand, rubberBandClamp } from './GlassGeometry';
 export { GlassIcon } from './GlassIcon';
 export type { GlassIconName, GlassIconViewModel } from './GlassIcon';
 export { GlassIconButton } from './GlassIconButton';
 export type { GlassIconButtonViewModel } from './GlassIconButton';
 export { GlassLoupeSlider } from './GlassLoupeSlider';
 export type { GlassLoupeSliderViewModel } from './GlassLoupeSlider';
-export { GlassMaterials, LENS_BLUR_LIMIT } from './GlassMaterials';
+export { GlassMaterials } from './GlassMaterials';
 export type { GlassMaterialName } from './GlassMaterials';
 export { GlassMenuRow } from './GlassMenuRow';
 export type { GlassMenuRowRole, GlassMenuRowViewModel } from './GlassMenuRow';

@@ -1,4 +1,8 @@
 import { View } from 'valdi_tsx/src/NativeTemplateElements';
+import { GlassMaterial, GlassMode } from './GlassAbi.generated';
+
+// The values of `glassMaterial` and `glassMode` are those of the scene ABI.
+export type { GlassMaterial, GlassMode } from './GlassAbi.generated';
 
 /**
  * Typed attribute contracts for the optical layer classes registered by the glass rendering
@@ -8,9 +12,6 @@ import { View } from 'valdi_tsx/src/NativeTemplateElements';
 
 /** Which of the compositor's three physical layers an element is routed to. */
 export type CompositorLayer = 'background' | 'content' | 'overlay';
-
-/** Named material tiers understood by the backend's `glassMaterial` attribute. */
-export type GlassMaterial = 'liquid' | 'crystal' | 'opal' | 'acrylic' | 'vinyl';
 
 /** Wallpaper presets understood by the mesh gradient layer. */
 
@@ -36,6 +37,14 @@ export interface OpticalAttributes {
 export interface LiquidGlassOptics {
   /** Backdrop blur, as a level of the shared blur pyramid (0 is sharp). */
   glassBlurRadius?: number;
+  /**
+   * Whether the surface is frosted glass or a clear lens, which shows the backdrop sharp and
+   * slightly magnified. A lens inside another glass still shows the backdrop; frosted glass
+   * there is reduced to its tint. Set it on any surface whose blur is small or changes: a
+   * surface that leaves it out is a lens while its blur is below 0.45, as it was before this
+   * attribute existed.
+   */
+  glassMode?: GlassMode;
   glassTint?: string;
   bevelWidth?: number;
   innerBevelWidth?: number;

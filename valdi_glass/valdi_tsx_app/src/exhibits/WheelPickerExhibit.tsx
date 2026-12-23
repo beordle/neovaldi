@@ -1,3 +1,5 @@
+import { DragGesture, DragSample } from 'glass_kit/src/GlassDrag';
+import { clamp } from 'glass_kit/src/GlassGeometry';
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
@@ -5,7 +7,6 @@ import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { DisplaySettingsSource, PICKER_MODES } from '../stores/DisplaySettingsStore';
-import { TouchPointEvent } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
 
 const { spacing, type } = GLASS_METRICS;
@@ -23,6 +24,17 @@ export class WheelPickerExhibit extends Component {
 
   private dragBaseIndex = 0;
 
+  // The wheel has nothing to settle: every row it passes is selected as the finger crosses it.
+  private readonly drag = new DragGesture(this, {
+    begins: 'move',
+    axis: 'vertical',
+    onBegin: () => {
+      this.dragBaseIndex = this.index;
+    },
+    onMove: sample => this.onDragMove(sample),
+    onEnd: () => {},
+  });
+
   private get index(): number {
     return this.settingsSource.resolve().modeIndex;
   }
@@ -31,20 +43,15 @@ export class WheelPickerExhibit extends Component {
     this.settingsSource.store?.selectMode(index);
   }
 
-  private onTouchStart = (): void => {
-    this.dragBaseIndex = this.index;
-  };
-
-  private onDrag = (e: TouchPointEvent): void => {
-    const dy = e.deltaY ?? 0;
-    const step = Math.round(-dy / ROW_TRAVEL);
-    const nextIdx = Math.max(0, Math.min(PICKER_MODES.length - 1, this.dragBaseIndex + step));
+  private onDragMove(sample: DragSample): void {
+    const step = Math.round(-sample.deltaY / ROW_TRAVEL);
+    const nextIdx = clamp(this.dragBaseIndex + step, 0, PICKER_MODES.length - 1);
     if (nextIdx !== this.index) {
       this.animate(GlassMotion.select, () => {
         this.select(nextIdx);
       });
     }
-  };
+  }
 
   private onTapPrevious = (): void => {
     if (this.index > 0) {
@@ -82,8 +89,7 @@ export class WheelPickerExhibit extends Component {
         height={96}
         justifyContent="center"
         alignItems="center"
-        onTouchStart={this.onTouchStart}
-        onDrag={this.onDrag}
+        {...this.drag.handlers}
       >
         {/* Selection band behind the centre row */}
         <GlassPlatter

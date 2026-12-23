@@ -91,6 +91,15 @@ export const GlassProfile = Object.freeze({
   Vinyl: 4,
 });
 
+// How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens
+// (the `glassMode` attribute, by the lower-case name); the scene builder turns a frosted glass that sits
+// on another glass into a Platter. It is stated once there, and never worked out from the blur again.
+export const GlassSurfaceMode = Object.freeze({
+  Frosted: 0, // blurred backdrop under a body with its own interior draw; casts the glass shadow
+  Lens: 1, // clear magnifying droplet: the backdrop sharp and enlarged, one refraction, no shadow, no separate interior
+  Platter: 2, // frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad; in a merge group it stays a glass
+});
+
 // JfaGlassInstance::shape_kind: where the shape of a JFA glass comes from.
 export const JfaShapeKind = Object.freeze({
   GlyphMask: 0, // an alpha mask in the glyph atlas
@@ -117,14 +126,25 @@ export const GlassFlags = Object.freeze({
   ZERO_DISPERSION_BIT: 0x100,
   ZERO_DISPERSION_SHIFT: 8,
   ZERO_DISPERSION_MASK: 0x1, // zero dispersion
+  SURFACE_MODE_SHIFT: 9,
+  SURFACE_MODE_MASK: 0x3, // how the glass shows its backdrop
+  PRESS_BLOOM_BIT: 0x800,
+  PRESS_BLOOM_SHIFT: 11,
+  PRESS_BLOOM_MASK: 0x1, // its specular gain is above PressBloomOnsetGain: it shows the press bloom
+  COMPACT_BIT: 0x1000,
+  COMPACT_SHIFT: 12,
+  COMPACT_MASK: 0x1, // its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics
   CLIP_ID_SHIFT: 16,
   CLIP_ID_MASK: 0xFFFF, // clip id
-  MATERIAL_MASK: 0xFFFE, // in place: what a glass is made of, without where it sits (the `materialFlags` attribute)
+  MATERIAL_MASK: 0x1FE, // in place: what a glass is made of, without where it sits (the `materialFlags` attribute)
 });
 export const glassFlagsNested = flags => (flags & 0x1) !== 0;
 export const glassFlagsProfile = flags => (flags >>> 1) & 0x7;
 export const glassFlagsFrostGrain = flags => (flags >>> 4) & 0xF;
 export const glassFlagsZeroDispersion = flags => ((flags >>> 8) & 0x1) !== 0;
+export const glassFlagsSurfaceMode = flags => (flags >>> 9) & 0x3;
+export const glassFlagsPressBloom = flags => ((flags >>> 11) & 0x1) !== 0;
+export const glassFlagsCompact = flags => ((flags >>> 12) & 0x1) !== 0;
 export const glassFlagsClipId = flags => (flags >>> 16) & 0xFFFF;
 
 // What the Wasm host exports: the frame header and one batch descriptor.

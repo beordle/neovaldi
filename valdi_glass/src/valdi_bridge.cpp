@@ -733,7 +733,8 @@ static GlassInstance make_glass_instance(const GlassNode& n, float abs_x, float 
     g.outer_stroke_alpha = n.outer_stroke_alpha;
     g.vel_x = n.vel_x;
     g.vel_y = n.vel_y;
-    g.is_nested = pack_glass_flags(n.material_flags, is_nested, clip_id);
+    // This tree has no glassMode: every glass takes the legacy default, by its blur.
+    set_glass_flags(g, n.material_flags, place_glass_surface(legacy_glass_is_lens(n.blur_lod), is_nested), is_nested, clip_id);
     return g;
 }
 

@@ -17,7 +17,7 @@ GlassScene emptyScene(float scale = 1.0f) {
     return scene;
 }
 
-// A standard Liquid glass with a blurred body.
+// A standard Liquid glass, frosted and on no other glass.
 GlassInstance glassAt(float x, float y, float w, float h, uint32_t mergeGroup = 0) {
     GlassInstance g{};
     g.x = x;
@@ -27,6 +27,13 @@ GlassInstance glassAt(float x, float y, float w, float h, uint32_t mergeGroup = 
     g.blur_lod = 1.0f;
     g.edr_specular_gain = 1.0f;
     g.merge_group = mergeGroup;
+    set_glass_flags(g, 0, GlassSurfaceMode::Frosted, /*nested=*/false, 0);
+    return g;
+}
+
+// `g` with its flags stated again, as a scene builder states them.
+GlassInstance stated(GlassInstance g, uint32_t materialFlags, GlassSurfaceMode mode = GlassSurfaceMode::Frosted, bool nested = false) {
+    set_glass_flags(g, materialFlags, mode, nested, 0);
     return g;
 }
 
@@ -466,9 +473,8 @@ TEST(FramePlan, ANestedGlassStaysInTheSpanOfTheOverlappingGlassAroundIt) {
     scene.active_layer = CompositorLayer::Content;
     pushGlassCard(scene, glassAt(50, 100, 300, 300));
     const uint32_t outer = scene.push_glass_bg(glassAt(100, 150, 200, 200));
-    GlassInstance inner = glassAt(120, 170, 100, 100);
-    inner.is_nested = pack_glass_flags(0, /*nested=*/true, 0);
-    const uint32_t nested = scene.push_glass_bg(inner);
+    const uint32_t nested = scene.push_glass_bg(
+        stated(glassAt(120, 170, 100, 100), 0, GlassSurfaceMode::Platter, /*nested=*/true));
     scene.push_glass_fg(nested);
     scene.push_glass_fg(outer);
     scene.push_quad(quadAt(0, 700, 10, 10));
@@ -504,21 +510,17 @@ TEST(FramePlanVariant, AGlassBatchUsesTheLeastVariantThatDrawsAllOfIt) {
     // Too small for the rim variant, large enough for an interior.
     scene.push_glass_fg(scene.push_glass_bg(glassAt(200, 0, 40, 40)));
     // A lens: no blurred body, so no interior.
-    GlassInstance lens = glassAt(0, 200, 100, 100);
-    lens.blur_lod = 0.0f;
-    scene.push_glass_fg(scene.push_glass_bg(lens));
+    scene.push_glass_fg(scene.push_glass_bg(stated(glassAt(0, 200, 100, 100), 0, GlassSurfaceMode::Lens)));
     // Another profile needs the full foreground.
-    GlassInstance crystal = glassAt(200, 200, 100, 100);
-    crystal.is_nested = pack_glass_flags(make_glass_material_flags(GlassProfile::Crystal), false, 0);
-    scene.push_glass_fg(scene.push_glass_bg(crystal));
+    scene.push_glass_fg(scene.push_glass_bg(
+        stated(glassAt(200, 200, 100, 100), make_glass_material_flags(GlassProfile::Crystal))));
     // So does a pressed glass, past the gain where its bloom starts.
     GlassInstance pressed = glassAt(0, 400, 100, 100);
     pressed.edr_specular_gain = 2.5f;
-    scene.push_glass_fg(scene.push_glass_bg(pressed));
+    scene.push_glass_fg(scene.push_glass_bg(stated(pressed, 0)));
     // Frost grain is not in the rim variant.
-    GlassInstance frosted = glassAt(200, 400, 100, 100);
-    frosted.is_nested = pack_glass_flags(make_glass_material_flags(GlassProfile::Liquid, 3), false, 0);
-    scene.push_glass_fg(scene.push_glass_bg(frosted));
+    scene.push_glass_fg(scene.push_glass_bg(
+        stated(glassAt(200, 400, 100, 100), make_glass_material_flags(GlassProfile::Liquid, 3))));
 
     const Lines plan = planOf(scene);
     const Lines draws(plan.begin() + 10, plan.end() - 1);
@@ -529,6 +531,60 @@ TEST(FramePlanVariant, AGlassBatchUsesTheLeastVariantThatDrawsAllOfIt) {
         "glass BgSingle #3x1 +interior reads Background", "glass Fg #3x1 reads Background",
         "glass BgSingle #4x1 +interior reads Background", "glass Fg #4x1 reads Background",
         "glass BgSingle #5x1 +interior reads Background", "glass FgSingle #5x1 reads Background",
+    }));
+}
+
+// The planner reads what the builder stated. A blur, a gain or a size that would have meant
+// another mode under the old thresholds changes nothing once the flags say otherwise.
+TEST(FramePlanVariant, TheFlagsDecideNotTheMagnitudes) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    // Stated frosted, with no blur at all: it keeps its body and its interior.
+    GlassInstance sharp = glassAt(0, 0, 100, 100);
+    sharp.blur_lod = 0.0f;
+    scene.push_glass_fg(scene.push_glass_bg(stated(sharp, 0, GlassSurfaceMode::Frosted)));
+    // Stated a lens, heavily blurred: still no interior.
+    GlassInstance blurredLens = glassAt(200, 0, 100, 100);
+    blurredLens.blur_lod = 2.0f;
+    scene.push_glass_fg(scene.push_glass_bg(stated(blurredLens, 0, GlassSurfaceMode::Lens)));
+    // A gain and a size changed after the flags were stated do not reach the planner.
+    GlassInstance stale = glassAt(0, 200, 100, 100);
+    stale.edr_specular_gain = 3.0f;
+    stale.w = 40.0f;
+    scene.push_glass_fg(scene.push_glass_bg(stale));
+
+    const Lines plan = planOf(scene);
+    const Lines draws(plan.begin() + 10, plan.end() - 1);
+    EXPECT_EQ(draws, (Lines{
+        "glass BgRim #0x1 +interior reads Background", "glass FgSingle #0x1 reads Background",
+        "glass BgSingle #1x1 reads Background", "glass FgSingle #1x1 reads Background",
+        "glass BgRim #2x1 +interior reads Background", "glass FgSingle #2x1 reads Background",
+    }));
+}
+
+// The two limits, at the values where float and double used to land on opposite sides. The
+// builder compares in float; the planner then agrees with the shader for every value.
+TEST(FramePlanVariant, ABoundaryValueGetsTheVariantItsFlagsName) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    // Blur exactly at the legacy lens limit, no glassMode: frosted, so it has an interior.
+    GlassInstance thumb = glassAt(0, 0, 100, 100);
+    thumb.blur_lod = kLegacyLensBlurLimit;
+    scene.push_glass_fg(scene.push_glass_bg(
+        stated(thumb, 0, place_glass_surface(legacy_glass_is_lens(thumb.blur_lod), false))));
+    // Gain exactly at the press bloom onset: no bloom, so the single foreground variant.
+    GlassInstance atOnset = glassAt(200, 0, 100, 100);
+    atOnset.edr_specular_gain = kPressBloomOnsetGain;
+    scene.push_glass_fg(scene.push_glass_bg(stated(atOnset, 0)));
+    // The shorter side exactly at the compact limit: compact, so not the rim variant.
+    scene.push_glass_fg(scene.push_glass_bg(glassAt(0, 200, kCompactGlassMaxSide, 200)));
+
+    const Lines plan = planOf(scene);
+    const Lines draws(plan.begin() + 10, plan.end() - 1);
+    EXPECT_EQ(draws, (Lines{
+        "glass BgRim #0x1 +interior reads Background", "glass FgSingle #0x1 reads Background",
+        "glass BgRim #1x1 +interior reads Background", "glass FgSingle #1x1 reads Background",
+        "glass BgSingle #2x1 +interior reads Background", "glass FgSingle #2x1 reads Background",
     }));
 }
 

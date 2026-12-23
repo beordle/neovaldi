@@ -21,6 +21,20 @@ export function rubberBand(distance: number, limit: number): number {
   return distance < 0 ? -stretch : stretch;
 }
 
+/** How far a dragged element stretches past the end of its travel unless it says otherwise: 10 units. */
+export const RUBBER_BAND_LIMIT = GLASS_METRICS.space(10);
+
+/**
+ * `position` as a dragged element shows it: followed exactly between `min` and `max`, and
+ * stretching up to `limit` points past either end like a rubber band.
+ */
+export function rubberBandClamp(position: number, min: number, max: number, limit = RUBBER_BAND_LIMIT): number {
+  if (position < min) {
+    return min + rubberBand(position - min, limit);
+  }
+  return position > max ? max + rubberBand(position - max, limit) : position;
+}
+
 /**
  * The horizontal run a thumb, fill or pill travels along, as measured by `onLayout`. Converts
  * between a position in points inside the element and a value from 0 to 1.

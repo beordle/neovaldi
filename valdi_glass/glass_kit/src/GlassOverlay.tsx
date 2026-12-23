@@ -1,12 +1,12 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { DragEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
+import { DragGesture, DragRelease, DragSample } from './GlassDrag';
 import { rubberBand } from './GlassGeometry';
 import { GlassMotion } from './GlassMotion';
 
 /** How far fading content travels while it arrives or leaves, in points. */
 const FADE_TRAVEL = 36;
-/** Content released after being dragged further than this toward its edge is dismissed. */
+/** Content released further than this toward its edge, or flicked that far, is dismissed. */
 const DISMISS_DRAG = 75;
 /** How far the content follows a finger toward its edge. */
 const MAX_DRAG = 280;
@@ -52,7 +52,8 @@ export interface GlassOverlayViewModel {
   travel?: number;
   /**
    * Whether a drag toward the edge the content came from moves the content with the finger and,
-   * released far enough, dismisses. A drag the other way stretches a little and springs back.
+   * released far enough or flicked that way, dismisses. A drag the other way stretches a little
+   * and springs back.
    * The drag is taken anywhere on the overlay.
    */
   dragToDismiss?: boolean;
@@ -82,6 +83,12 @@ interface GlassOverlayState {
  */
 export class GlassOverlay extends StatefulComponent<GlassOverlayViewModel, GlassOverlayState> {
   state: GlassOverlayState = { width: 0, height: 0, dragOffset: 0 };
+
+  private readonly drag = new DragGesture(this, {
+    begins: 'move',
+    onMove: sample => this.onDragMove(sample),
+    onEnd: release => this.onDragEnd(release),
+  });
 
   private get placement(): GlassOverlayPlacement {
     return this.viewModel.placement ?? 'center';
@@ -127,7 +134,9 @@ export class GlassOverlay extends StatefulComponent<GlassOverlayViewModel, Glass
       height="100%"
       touchEnabled={open}
       onLayout={this.onLayout}
-      onDrag={dragToDismiss ? this.onDrag : undefined}
+      onTouchStart={dragToDismiss ? this.drag.handlers.onTouchStart : undefined}
+      onTouchEnd={dragToDismiss ? this.drag.handlers.onTouchEnd : undefined}
+      onDrag={dragToDismiss ? this.drag.handlers.onDrag : undefined}
     >
       {modal ? (
         <view
@@ -181,23 +190,29 @@ export class GlassOverlay extends StatefulComponent<GlassOverlayViewModel, Glass
     });
   };
 
-  private onDrag = (event: DragEvent): void => {
+  /** How far `sample` has travelled toward the edge the content leaves by. */
+  private toward(sample: DragSample): number {
+    return (this.horizontal ? sample.deltaX : sample.deltaY) * this.direction;
+  }
+
+  private onDragMove(sample: DragSample): void {
     if (!this.viewModel.open) {
       return;
     }
-    if (event.state === TouchEventState.Started || event.state === TouchEventState.Changed) {
-      const toward = (this.horizontal ? event.deltaX : event.deltaY) * this.direction;
-      this.setDragOffset(toward < 0 ? rubberBand(toward, REVERSE_DRAG_LIMIT) : Math.min(MAX_DRAG, toward));
-      return;
+    const toward = this.toward(sample);
+    this.setDragOffset(toward < 0 ? rubberBand(toward, REVERSE_DRAG_LIMIT) : Math.min(MAX_DRAG, toward));
+  }
+
+  /** Runs inside the settle animation, so the content springs back, or leaves, from where it was let go. */
+  private onDragEnd(release: DragRelease): void {
+    const flick = (this.horizontal ? release.flickX : release.flickY) * this.direction;
+    if (this.viewModel.open && this.state.dragOffset + flick > DISMISS_DRAG) {
+      this.viewModel.onDismiss?.();
     }
-    const dismissed = this.state.dragOffset > DISMISS_DRAG;
-    this.animate(GlassMotion.settle, () => {
-      if (dismissed) {
-        this.viewModel.onDismiss?.();
-      }
+    if (!this.isDestroyed()) {
       this.setDragOffset(0);
-    });
-  };
+    }
+  }
 
   private setDragOffset(offset: number): void {
     if (offset !== this.state.dragOffset) {

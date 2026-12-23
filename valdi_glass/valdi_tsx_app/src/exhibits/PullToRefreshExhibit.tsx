@@ -1,20 +1,22 @@
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { withAlpha } from 'glass_kit/src/GlassColor';
+import { DragGesture, DragSample } from 'glass_kit/src/GlassDrag';
+import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
+import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
 
 const { height, spacing, type } = GLASS_METRICS;
 
 /** Pull distance the droplet is held at while refreshing, in points. */
 const REFRESHING_PULL = 54;
-/** A release at or past this pull starts a refresh. */
+/** The pull follows the finger this far, and a release at or past it starts a refresh. */
 const TRIGGER_PULL = 38;
+/** The pull stretches toward this, never reaching it, however far the finger goes on. */
 const MAX_PULL = 62;
-/** Fraction of the finger's travel the pull follows. */
-const PULL_RESISTANCE = 0.65;
 const REFRESH_DURATION_MS = 900;
 
 interface PullToRefreshState {
@@ -32,6 +34,13 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
 
   private refreshTimer?: number;
 
+  private readonly drag = new DragGesture(this, {
+    begins: 'move',
+    axis: 'vertical',
+    onMove: sample => this.onDragMove(sample),
+    onEnd: () => this.onDragEnd(),
+  });
+
   protected memoryKey(): string {
     return 'pullToRefresh';
   }
@@ -48,35 +57,37 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
 
   private onStartRefresh = (): void => {
     if (this.state.ptrRefreshing) return;
-    this.animateSpring({ ptrPullY: REFRESHING_PULL, ptrRefreshing: true });
+    this.animate(GlassMotion.settle, () => this.startRefresh());
+  };
+
+  /** Holds the droplet open for the length of a refresh. Called inside an animation. */
+  private startRefresh(): void {
+    this.setState({ ptrPullY: REFRESHING_PULL, ptrRefreshing: true });
     this.refreshTimer = setTimeout(() => {
       this.animateSpring({ ptrPullY: 0, ptrRefreshing: false, ptrCount: this.state.ptrCount + 1 });
     }, REFRESH_DURATION_MS);
-  };
+  }
 
-  private onDrag = (e: TouchPointEvent): void => {
-    if (e.state === DRAG_ENDED) {
-      this.onTouchEnd();
-      return;
-    }
+  private onDragMove(sample: DragSample): void {
     if (this.state.ptrRefreshing) {
       // The droplet is held open by the running refresh.
       return;
     }
-    const dy = Math.max(0, e.deltaY ?? 0);
-    this.setState({ ptrPullY: Math.min(MAX_PULL, dy * PULL_RESISTANCE) });
-  };
+    const pull = rubberBandClamp(Math.max(0, sample.deltaY), 0, TRIGGER_PULL, MAX_PULL - TRIGGER_PULL);
+    this.setState({ ptrPullY: pull });
+  }
 
-  private onTouchEnd = (): void => {
+  /** Runs inside the settle animation: the droplet springs to where it is held, or back up. */
+  private onDragEnd(): void {
     if (this.state.ptrRefreshing) {
       return;
     }
     if (this.state.ptrPullY >= TRIGGER_PULL) {
-      this.onStartRefresh();
-    } else if (this.state.ptrPullY !== 0) {
-      this.animateSpring({ ptrPullY: 0 });
+      this.startRefresh();
+    } else {
+      this.setState({ ptrPullY: 0 });
     }
-  };
+  }
 
   onRender(): void {
     const s = this.state;
@@ -90,8 +101,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
       height={178}
       flexDirection="column"
       alignItems="center"
-      onDrag={this.onDrag}
-      onTouchEnd={this.onTouchEnd}
+      {...this.drag.handlers}
     >
       {/* Top anchor bar */}
       <LiquidGlass

@@ -70,7 +70,8 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
       {minimized ? (
         <LiquidGlass
           {...GlassMaterials.selection}
-          // Clear rather than frosted, so the bar's own glass shows through the pill.
+          // A lens rather than frosted, so the bar's own glass shows through the pill.
+          glassMode="lens"
           glassBlurRadius={GlassMaterials.lens.glassBlurRadius}
           height={LENS_HEIGHT}
           borderRadius={pillRadius(LENS_HEIGHT)}

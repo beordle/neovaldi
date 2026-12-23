@@ -1,9 +1,11 @@
+import { DragGesture, DragSample } from 'glass_kit/src/GlassDrag';
+import { clamp } from 'glass_kit/src/GlassGeometry';
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
-import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
+import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
 
 const { spacing, type } = GLASS_METRICS;
@@ -34,6 +36,24 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
   // Measured width of the bar; 0 until the first layout pass.
   private barWidth = 0;
 
+  // The bubble goes to the finger as it lands. The bar keeps the page still under a sliding finger.
+  private readonly drag = new DragGesture(this, {
+    claimsScroll: true,
+    onBegin: sample => {
+      this.setState({ reactionIdx: this.emojiUnder(sample), reactionHover: true });
+    },
+    onMove: sample => {
+      // The bubble steps from one emoji to the next, so each step moves it as a selection does.
+      const idx = this.emojiUnder(sample);
+      if (idx !== this.state.reactionIdx) {
+        this.animateSpring({ reactionIdx: idx }, GlassMotion.select);
+      }
+    },
+    onEnd: () => {
+      this.setState({ reactionHover: false });
+    },
+  });
+
   private readonly emojiHandlers = REACTION_EMOJIS.map((_, index) => () => {
     this.animateSpring({ reactionIdx: index }, GlassMotion.select);
   });
@@ -50,28 +70,11 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
     this.barWidth = frame.width;
   };
 
-  private onTouch = (e: TouchPointEvent): void => {
+  private emojiUnder(sample: DragSample): number {
     // The emojis are spread evenly between the paddings, so each owns an equal slice of that span.
     const slot = this.barWidth > 0 ? (this.barWidth - BAR_PADDING * 2) / REACTION_EMOJIS.length : UNMEASURED_SLOT;
-    const idx = Math.max(0, Math.min(REACTION_EMOJIS.length - 1, Math.floor((e.x - BAR_PADDING) / slot)));
-    if (idx !== this.state.reactionIdx || !this.state.reactionHover) {
-      this.animateSpring({ reactionIdx: idx, reactionHover: true }, GlassMotion.select);
-    }
-  };
-
-  private onDrag = (e: TouchPointEvent): void => {
-    if (e.state === DRAG_ENDED) {
-      this.onTouchEnd();
-      return;
-    }
-    this.onTouch(e);
-  };
-
-  private onTouchEnd = (): void => {
-    if (this.state.reactionHover) {
-      this.animateSpring({ reactionHover: false });
-    }
-  };
+    return clamp(Math.floor((sample.x - BAR_PADDING) / slot), 0, REACTION_EMOJIS.length - 1);
+  }
 
   onRender(): void {
     const { primaryText, trackFill, selectionTint, accentText } = this.themeSource.resolve();
@@ -105,9 +108,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
         paddingLeft={BAR_PADDING}
         paddingRight={BAR_PADDING}
         onLayout={this.onBarLayout}
-        onTouchStart={this.onTouch}
-        onDrag={this.onDrag}
-        onTouchEnd={this.onTouchEnd}
+        {...this.drag.handlers}
       >
         {REACTION_EMOJIS.forEach((em, ei) => {
           const sel = this.state.reactionIdx === ei;

@@ -1,8 +1,10 @@
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { withAlpha } from 'glass_kit/src/GlassColor';
+import { DragGesture, DragRelease } from 'glass_kit/src/GlassDrag';
+import { rubberBand } from 'glass_kit/src/GlassGeometry';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
-import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
+import { Exhibit, ExhibitViewModel } from './Exhibit';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
@@ -15,8 +17,7 @@ const CAROUSEL_SLIDES: Array<{ title: string; sub: string; badge: string }> = [
 /** A release turns the page once the finger has travelled or is moving at least this much. */
 const PAGE_TURN_DISTANCE = 36;
 const PAGE_TURN_VELOCITY = 220;
-/** The card follows the finger by this fraction, up to the limit. */
-const DRAG_FOLLOW = 0.35;
+/** The card has nowhere to travel, so all of a drag stretches it, up to this far. */
 const MAX_DRAG_OFFSET = 48;
 
 interface CarouselState {
@@ -27,6 +28,15 @@ interface CarouselState {
 /** Paged carousel card, tinted with the accent, with a page control: swipe it, or use the dots and the buttons. */
 export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
   state: CarouselState = { carouselPage: 0, carouselDragX: 0 };
+
+  private readonly drag = new DragGesture(this, {
+    begins: 'move',
+    axis: 'horizontal',
+    onMove: sample => {
+      this.setState({ carouselDragX: rubberBand(sample.deltaX, MAX_DRAG_OFFSET) });
+    },
+    onEnd: release => this.onDragEnd(release),
+  });
 
   private readonly dotHandlers = CAROUSEL_SLIDES.map((_, index) => () => this.showPage(index));
 
@@ -42,22 +52,17 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
     this.animateSpring({ carouselPage: page, carouselDragX: 0 });
   }
 
-  private onDrag = (e: TouchPointEvent): void => {
-    const dx = e.deltaX ?? 0;
-    if (e.state === DRAG_ENDED) {
-      let nextPage = this.state.carouselPage;
-      const vx = e.velocityX ?? 0;
-      if ((dx < -PAGE_TURN_DISTANCE || vx < -PAGE_TURN_VELOCITY) && nextPage < CAROUSEL_SLIDES.length - 1) {
-        nextPage += 1;
-      } else if ((dx > PAGE_TURN_DISTANCE || vx > PAGE_TURN_VELOCITY) && nextPage > 0) {
-        nextPage -= 1;
-      }
-      this.showPage(nextPage);
-      return;
+  /** Turns the page the way the finger was going, if it went far or fast enough, and lets the card spring back. */
+  private onDragEnd(release: DragRelease): void {
+    const { deltaX, velocityX } = release;
+    let nextPage = this.state.carouselPage;
+    if ((deltaX < -PAGE_TURN_DISTANCE || velocityX < -PAGE_TURN_VELOCITY) && nextPage < CAROUSEL_SLIDES.length - 1) {
+      nextPage += 1;
+    } else if ((deltaX > PAGE_TURN_DISTANCE || velocityX > PAGE_TURN_VELOCITY) && nextPage > 0) {
+      nextPage -= 1;
     }
-    // Not animated: the card tracks the finger.
-    this.setState({ carouselDragX: Math.max(-MAX_DRAG_OFFSET, Math.min(MAX_DRAG_OFFSET, dx * DRAG_FOLLOW)) });
-  };
+    this.setState({ carouselPage: nextPage, carouselDragX: 0 });
+  }
 
   private onPreviousPage = (): void => {
     this.showPage((this.state.carouselPage + CAROUSEL_SLIDES.length - 1) % CAROUSEL_SLIDES.length);
@@ -69,7 +74,7 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
 
   onRender(): void {
     const { carouselPage, carouselDragX } = this.state;
-    const { activeMaterial, cardBlur } = this.opticsSource.resolve();
+    const { activeMaterial, cardBlur, cardMode } = this.opticsSource.resolve();
     const { accentTint, onAccent } = this.themeSource.resolve();
     // What sits on the accent-tinted card is drawn in the accent's own content colour, fainter for a fill.
     const onAccentFill = withAlpha(onAccent, 0.2);
@@ -78,6 +83,7 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
       width="100%"
       height={154}
       borderRadius={radius.card}
+      glassMode={cardMode}
       glassBlurRadius={cardBlur}
       glassTint={accentTint}
       bevelWidth={20}
@@ -88,7 +94,7 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
       justifyContent="space-between"
       padding={spacing.cardPadding}
       translationX={carouselDragX}
-      onDrag={this.onDrag}
+      {...this.drag.handlers}
     >
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={24}>
         <view width={66} height={22} borderRadius={pillRadius(22)} backgroundColor={onAccentFill} justifyContent="center" alignItems="center">

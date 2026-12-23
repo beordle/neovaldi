@@ -32,6 +32,7 @@ cc_test(
     data = ["shaders/valdi_glass.wgsl"],
     deps = [
         ":valdi_glass_scene",
+        "//valdi_glass/skip_drawing:skip_glass_optical",
         "@gtest//:gtest_main",
     ],
 )

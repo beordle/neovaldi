@@ -19,6 +19,22 @@ export const GLASS_PROFILE_BY_MATERIAL = {
   vinyl: 4,
 };
 
+/** Named material tiers understood by the backend's `glassMaterial` attribute. */
+export type GlassMaterial = keyof typeof GLASS_PROFILE_BY_MATERIAL;
+
+/**
+ * How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens
+ * (the `glassMode` attribute, by the lower-case name); the scene builder turns a frosted glass that sits
+ * on another glass into a Platter. It is stated once there, and never worked out from the blur again.
+ */
+export const GLASS_MODE_BY_NAME = {
+  frosted: 0, // blurred backdrop under a body with its own interior draw; casts the glass shadow
+  lens: 1, // clear magnifying droplet: the backdrop sharp and enlarged, one refraction, no shadow, no separate interior
+};
+
+/** The values of the `glassMode` attribute. */
+export type GlassMode = keyof typeof GLASS_MODE_BY_NAME;
+
 /**
  * The fields of `materialFlags`: read one as `(flags >> SHIFT) & MASK`.
  *   Profile: material profile

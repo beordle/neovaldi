@@ -1199,11 +1199,12 @@ private:
                                 const auto& gi = scene.glasses[b.offset + k];
                                 uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
                                 uint32_t grain = (gi.is_nested >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
-                                if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && gi.blur_lod >= 0.45f &&
-                                      gi.edr_specular_gain <= 1.95f && std::min(gi.w, gi.h) > 84.0f)) {
+                                const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens;
+                                if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && has_body &&
+                                      (gi.is_nested & (kGlassPressBloomBit | kGlassCompactBit)) == 0u)) {
                                     all_std_large_rim = false;
                                 }
-                                if (gi.blur_lod >= 0.45f && std::min(gi.w, gi.h) > 16.0f) {
+                                if (has_body && std::min(gi.w, gi.h) > 16.0f) {
                                     any_interior = true;
                                 }
                             }
@@ -1299,7 +1300,7 @@ private:
                             for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                                 const auto& gi = scene.glasses[b.offset + k];
                                 uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
-                                if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && gi.edr_specular_gain <= 1.95f)) {
+                                if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && (gi.is_nested & kGlassPressBloomBit) == 0u)) {
                                     all_std_fg = false;
                                     break;
                                 }

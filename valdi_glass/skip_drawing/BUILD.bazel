@@ -20,6 +20,16 @@ cc_library(
     ],
 )
 
+# What a layer's glass attributes ask for and how they resolve, on its own: it needs the scene
+# and nothing of the layer tree, so the scene's tests can hold it to the scene's rules.
+cc_library(
+    name = "skip_glass_optical",
+    hdrs = ["src/snap_drawing/cpp/Layers/SkipGlassOptical.hpp"],
+    strip_include_prefix = "src",
+    visibility = ["//visibility:public"],
+    deps = ["//valdi_glass:valdi_glass_scene"],
+)
+
 cc_library(
     name = "skip_drawing",
     srcs = glob(["src/snap_drawing/cpp/**/*.cpp"]),

@@ -19,13 +19,6 @@ export type GlassMaterialName =
   | 'lens';
 
 /**
- * The backend draws a glass whose blur is below this as a clear lens, which shows the backdrop
- * sharp and slightly magnified, rather than as frosted glass. A lens inside another glass still
- * samples the backdrop; a frosted glass there is reduced to its tint.
- */
-export const LENS_BLUR_LIMIT = 0.45;
-
-/**
  * The optics of the glass surfaces the kit draws, by role. A preset is spread onto a surface:
  * `<LiquidGlass {...GlassMaterials.card} glassTint={theme.surfaceTint} />`. Attributes written
  * after the spread replace the preset's.
@@ -65,21 +58,23 @@ export const GlassMaterials: Readonly<Record<GlassMaterialName, Readonly<LiquidG
   /** A pill marking the selected item of a bar or a segmented control. Tinted with `theme.selectionTint`. */
   selection: { glassBlurRadius: 0.75, bevelWidth: 6, refractStrength: 9, rimIntensity: 0.95, edrSpecularGain: 1.55 },
   /**
-   * A slider thumb at rest: frosted just enough not to turn into a lens. Its tint is the theme's
-   * `thumbFill`, and it carries `KNOB_SHADOW`.
+   * A slider thumb at rest: barely frosted, and said to be frosted, since so small a blur would
+   * otherwise make it a lens. Its tint is the theme's `thumbFill`, and it carries `KNOB_SHADOW`.
    */
   thumb: {
-    glassBlurRadius: LENS_BLUR_LIMIT,
+    glassMode: 'frosted',
+    glassBlurRadius: 0.45,
     bevelWidth: 8,
     refractStrength: 10,
     rimIntensity: 1.0,
     edrSpecularGain: 1.45,
   },
   /**
-   * A clear magnifying droplet, as a held thumb turns into. Its blur is below `LENS_BLUR_LIMIT`;
-   * this preset is how to ask for a lens.
+   * A clear magnifying droplet, as a held thumb turns into. `glassMode` is what makes it a lens;
+   * its blur only says how sharp the backdrop stays.
    */
   lens: {
+    glassMode: 'lens',
     glassBlurRadius: 0.06,
     glassTint: 'rgba(255,255,255,0.12)',
     bevelWidth: 16,

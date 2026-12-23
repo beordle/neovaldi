@@ -1,16 +1,20 @@
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
+import { DragGesture, DragRelease, DragSample } from 'glass_kit/src/GlassDrag';
+import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { JfaGlass, LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
+import { Exhibit, ExhibitViewModel } from './Exhibit';
 
 const { type } = GLASS_METRICS;
 
 /** Gap between the two pills while fused and while apart, in points. */
 const MERGED_GAP = 6;
 const SPLIT_GAP = 44;
-/** A drag released with the gap below this fuses the pills. */
+/** The pills never quite touch, however far they are pushed together. */
+const MIN_GAP = 1;
+/** A drag released with the gap below this, or flicked below it, fuses the pills. */
 const SNAP_THRESHOLD_GAP = 24;
 /** How long the star stays swollen after a tap. */
 const STAR_PULSE_MS = 140;
@@ -53,6 +57,19 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
   private dragBaseGap = MERGED_GAP;
   private starPulseTimer?: number;
 
+  // Either pill drags the gap. A drag is released with the same snap a tap gives.
+  private readonly drag = new DragGesture(this, {
+    begins: 'move',
+    axis: 'horizontal',
+    settle: GlassMotion.bouncy,
+    onPress: pressed => this.onPress(pressed),
+    onBegin: () => {
+      this.dragBaseGap = this.state.merged ? MERGED_GAP : SPLIT_GAP;
+    },
+    onMove: sample => this.onDragMove(sample),
+    onEnd: release => this.onDragEnd(release),
+  });
+
   protected memoryKey(): string {
     return 'mergePills';
   }
@@ -66,39 +83,30 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
     super.onDestroy();
   }
 
-  private onTouchStart = (): void => {
-    this.dragBaseGap = this.state.merged ? MERGED_GAP : SPLIT_GAP;
-    this.animateSpring({ mergeBloom: 1.0 }, GlassMotion.select);
-  };
-
-  private onDrag = (e: TouchPointEvent): void => {
-    if (e.state === DRAG_ENDED) {
-      this.onTouchEnd();
-      return;
+  /** The pills light up while a finger is on them, whether it goes on to drag or lifts as a tap. */
+  private onPress(pressed: boolean): void {
+    if (pressed) {
+      this.animateSpring({ mergeBloom: 1.0 }, GlassMotion.press);
+    } else if (this.state.mergeBloom !== 0) {
+      this.animateSpring({ mergeBloom: 0 }, GlassMotion.release);
     }
-    const dx = e.deltaX ?? 0;
-    let raw = this.dragBaseGap + dx;
-    // Past either end the gap follows the finger with rubber-band resistance.
-    if (raw > 52) {
-      const over = raw - 52;
-      raw = 52 + (1 - 1 / ((over * 0.55) / 40 + 1)) * 40;
-    } else if (raw < 4) {
-      const over = 4 - raw;
-      raw = 4 - (1 - 1 / ((over * 0.55) / 12 + 1)) * 12;
-    }
-    this.setState({ mergeDragging: true, mergeDragGap: Math.max(1, raw) });
-  };
+  }
 
-  private onTouchEnd = (): void => {
+  /** The gap follows the finger between fused and apart, and stretches past either. */
+  private onDragMove(sample: DragSample): void {
+    const gap = rubberBandClamp(this.dragBaseGap + sample.deltaX, MERGED_GAP, SPLIT_GAP);
+    this.setState({ mergeDragging: true, mergeDragGap: Math.max(MIN_GAP, gap) });
+  }
+
+  private onDragEnd(release: DragRelease): void {
     const gap = this.state.mergeDragGap;
-    const nextMerged = gap >= 0 ? gap < SNAP_THRESHOLD_GAP : this.state.merged;
-    this.animateSpring({
+    this.setState({
       mergeDragging: false,
       mergeDragGap: -1,
       mergeBloom: 0,
-      merged: nextMerged,
-    }, GlassMotion.bouncy);
-  };
+      merged: gap >= 0 ? gap + release.flickX < SNAP_THRESHOLD_GAP : this.state.merged,
+    });
+  }
 
   private onToggleMerge = (): void => {
     this.animateSpring({
@@ -144,9 +152,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         marginRight={gap}
         touchAreaExtensionTop={8}
         touchAreaExtensionBottom={8}
-        onTouchStart={this.onTouchStart}
-        onDrag={this.onDrag}
-        onTouchEnd={this.onTouchEnd}
+        {...this.drag.handlers}
         accessibilityLabel={mergeLabelFor(s.merged, s.mergeClicks)}
         onTap={this.onToggleMerge}
       >
@@ -167,9 +173,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         marginRight={14}
         touchAreaExtensionTop={8}
         touchAreaExtensionBottom={8}
-        onTouchStart={this.onTouchStart}
-        onDrag={this.onDrag}
-        onTouchEnd={this.onTouchEnd}
+        {...this.drag.handlers}
         accessibilityLabel={s.merged ? '拉断液桥' : '吸附融合'}
         onTap={this.onToggleMerge}
       >

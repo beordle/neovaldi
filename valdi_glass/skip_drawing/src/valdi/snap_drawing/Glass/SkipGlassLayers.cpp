@@ -77,6 +77,15 @@ valdi_glass::GlassProfile glassProfileFromTierName(std::string_view tier) {
     return valdi_glass::GlassProfile::Liquid;
 }
 
+// The values of the `glassMode` attribute. A surface asks for frosted glass or for a lens; a
+// platter is where a frosted glass sits, which the scene builder decides. Any other value asks
+// for nothing, and the glass keeps the legacy default (SkipOpticalState::is_lens).
+std::optional<valdi_glass::GlassSurfaceMode> glassSurfaceModeFromName(std::string_view name) {
+    if (name == "frosted") return valdi_glass::GlassSurfaceMode::Frosted;
+    if (name == "lens") return valdi_glass::GlassSurfaceMode::Lens;
+    return std::nullopt;
+}
+
 // Derives again what several attributes decide together. Every attribute that writes
 // SkipOpticalState::requests ends with this.
 void resolveOptical(Layer& layer) {
@@ -398,6 +407,20 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->optical().requests.glass_material.reset();
+                resolveOptical(*view);
+            }));
+
+    binder.bindStringAttribute(
+        STRING_LITERAL("glassMode"),
+        false,
+        makeStringAttribute(
+            [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().requests.glass_mode = glassSurfaceModeFromName(v.toStringView());
+                resolveOptical(*view);
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().requests.glass_mode.reset();
                 resolveOptical(*view);
             }));
 

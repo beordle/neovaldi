@@ -13,6 +13,18 @@ constexpr uint32_t kMaxClipChainDepth = 6;
 // How many JFA distance fields a renderer keeps; a frame plan names a field by its slot, 0 to this less one.
 constexpr uint32_t kJfaFieldSlots = 8;
 
+// The default for a glass that states no `glassMode`: it is a lens when its blur is below this, compared as
+// floats, so a blur of exactly this is frosted. Only legacy_glass_is_lens (scene.hpp) reads it; nothing
+// downstream compares a blur with it.
+constexpr float kLegacyLensBlurLimit = 0.45f;
+
+// The specular gain above which a glass shows its press bloom, compared as floats; a gain of exactly this
+// has none. The shader scales the bloom by the excess; whether there is any is the PressBloom bit.
+constexpr float kPressBloomOnsetGain = 1.95f;
+
+// A glass whose shorter side is at most this many points is compact (the Compact bit).
+constexpr float kCompactGlassMaxSide = 84.0f;
+
 // What one step of a frame plan does (FramePlanner, include/valdi_glass/frame_plan.hpp). A renderer
 // executes the steps in order and decides nothing about the frame itself.
 enum class FrameStepKind : uint32_t {
@@ -93,6 +105,15 @@ enum class GlassProfile : uint32_t {
     Vinyl = 4,
 };
 
+// How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens
+// (the `glassMode` attribute, by the lower-case name); the scene builder turns a frosted glass that sits
+// on another glass into a Platter. It is stated once there, and never worked out from the blur again.
+enum class GlassSurfaceMode : uint32_t {
+    Frosted = 0, // blurred backdrop under a body with its own interior draw; casts the glass shadow
+    Lens = 1, // clear magnifying droplet: the backdrop sharp and enlarged, one refraction, no shadow, no separate interior
+    Platter = 2, // frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad; in a merge group it stays a glass
+};
+
 // JfaGlassInstance::shape_kind: where the shape of a JFA glass comes from.
 constexpr uint32_t kJfaShapeGlyphMask = 0u; // an alpha mask in the glyph atlas
 constexpr uint32_t kJfaShapeStar = 1u; // procedural 4-point star
@@ -108,6 +129,9 @@ constexpr uint32_t kSpriteVibrancyAffordance = 2u; // luminance-inverted overlay
 //   bits 1..3    material profile
 //   bits 4..7    frost grain level, 0 (none) to 15
 //   bit 8        zero dispersion
+//   bits 9..10   how the glass shows its backdrop
+//   bit 11       its specular gain is above PressBloomOnsetGain: it shows the press bloom
+//   bit 12       its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics
 //   bits 16..31  clip id
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kGlassNestedBit = 0x1u;
@@ -120,10 +144,18 @@ constexpr uint32_t kGlassFrostGrainMask = 0xFu;
 constexpr uint32_t kGlassZeroDispersionBit = 0x100u;
 constexpr uint32_t kGlassZeroDispersionShift = 8;
 constexpr uint32_t kGlassZeroDispersionMask = 0x1u;
+constexpr uint32_t kGlassSurfaceModeShift = 9;
+constexpr uint32_t kGlassSurfaceModeMask = 0x3u;
+constexpr uint32_t kGlassPressBloomBit = 0x800u;
+constexpr uint32_t kGlassPressBloomShift = 11;
+constexpr uint32_t kGlassPressBloomMask = 0x1u;
+constexpr uint32_t kGlassCompactBit = 0x1000u;
+constexpr uint32_t kGlassCompactShift = 12;
+constexpr uint32_t kGlassCompactMask = 0x1u;
 constexpr uint32_t kGlassClipIdShift = 16;
 constexpr uint32_t kGlassClipIdMask = 0xFFFFu;
-// In place, bits 1..15: what a glass is made of, without where it sits (the `materialFlags` attribute).
-constexpr uint32_t kGlassMaterialMask = 0xFFFEu;
+// In place, bits 1..8: what a glass is made of, without where it sits (the `materialFlags` attribute).
+constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 
 // What the Wasm host exports to the Web compositor (web/scene_abi.mjs has the same layout as
 // word indices). Every member is one 32-bit word.

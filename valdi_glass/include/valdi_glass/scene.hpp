@@ -119,8 +119,44 @@ constexpr uint32_t make_glass_material_flags(GlassProfile profile, uint32_t fros
            ((zero_dispersion ? 1u : 0u) << kGlassZeroDispersionShift);
 }
 
-constexpr uint32_t pack_glass_flags(uint32_t material_flags, bool nested, uint32_t clip_id) {
-    return (nested ? kGlassNestedBit : 0u) | (material_flags & kGlassMaterialMask) | ((clip_id & kGlassClipIdMask) << kGlassClipIdShift);
+// How a glass is drawn is stated once, by whoever builds the scene, with the three functions
+// below. The frame planner, the renderers and the shader read the flags; none of them compares a
+// blur, a gain or a size with a limit to work out a mode again.
+
+// The default for content that states no `glassMode`: a glass blurred less than
+// kLegacyLensBlurLimit is a lens. This is the only comparison of a blur with that limit. It is
+// made in float, so a blur of exactly the limit (the kit's slider thumb) is frosted.
+constexpr bool legacy_glass_is_lens(float blur_lod) {
+    return blur_lod < kLegacyLensBlurLimit;
+}
+
+// The mode of a glass that is a lens or not, and sits on another glass or not. A lens stays a
+// lens wherever it sits; a frosted glass on another glass is a platter.
+constexpr GlassSurfaceMode place_glass_surface(bool lens, bool nested) {
+    return lens ? GlassSurfaceMode::Lens : (nested ? GlassSurfaceMode::Platter : GlassSurfaceMode::Frosted);
+}
+
+// The flags that say on which side of a limit a magnitude of the glass lies, compared in float:
+// PressBloom above kPressBloomOnsetGain (a gain of exactly that has no bloom), Compact up to and
+// including kCompactGlassMaxSide.
+constexpr uint32_t glass_magnitude_flags(float w, float h, float edr_specular_gain) {
+    return (edr_specular_gain > kPressBloomOnsetGain ? kGlassPressBloomBit : 0u) |
+           ((w < h ? w : h) <= kCompactGlassMaxSide ? kGlassCompactBit : 0u);
+}
+
+constexpr uint32_t pack_glass_flags(uint32_t material_flags, GlassSurfaceMode mode, bool nested, uint32_t clip_id) {
+    return (nested ? kGlassNestedBit : 0u) | (material_flags & kGlassMaterialMask) |
+           (static_cast<uint32_t>(mode) << kGlassSurfaceModeShift) |
+           ((clip_id & kGlassClipIdMask) << kGlassClipIdShift);
+}
+
+// Writes the flags of `g`, whose bounds and specular gain are already set.
+constexpr void set_glass_flags(GlassInstance& g, uint32_t material_flags, GlassSurfaceMode mode, bool nested, uint32_t clip_id) {
+    g.is_nested = pack_glass_flags(material_flags, mode, nested, clip_id) | glass_magnitude_flags(g.w, g.h, g.edr_specular_gain);
+}
+
+constexpr GlassSurfaceMode glass_surface_mode(const GlassInstance& g) {
+    return static_cast<GlassSurfaceMode>((g.is_nested >> kGlassSurfaceModeShift) & kGlassSurfaceModeMask);
 }
 
 // Arbitrary-shape Liquid Glass powered by Jump Flooding Algorithm (JFA):

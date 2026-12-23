@@ -58,9 +58,6 @@ float uniformBorderRadius(const Layer& layer, const SkipLayerBox& box) {
     return std::max({radii[0], radii[1], radii[2], radii[3]});
 }
 
-// Below this blur the shader treats a glass as a clear lens (valdi_glass.wgsl).
-constexpr float kLensBlurLod = 0.45f;
-
 // How far outside the active clip a box may lie before it is culled. It covers what a layer
 // draws beyond its box: a shadow, the pad around a glass.
 constexpr float kCullMargin = 48.0f;
@@ -71,6 +68,7 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
                                                       float w,
                                                       float h,
                                                       float cornerRadius,
+                                                      valdi_glass::GlassSurfaceMode mode,
                                                       bool isNested,
                                                       uint32_t clipId,
                                                       float effOpacity) {
@@ -84,11 +82,11 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     g.bevel_width = opt.bevel_width;
     // Glass has no single alpha: it is made of what it does to the backdrop. Fading it means
     // scaling each of those effects by the layer's effective opacity (its own times its
-    // ancestors'). Blur and specular gain are left alone: the shader switches into its lens
-    // mode below a blur of 0.45 and into its press bloom above a gain of 1.95, so scaling
-    // either would change the material partway through a fade. A fade that ends at the bare
-    // backdrop needs an opacity field in the instance; until then the tint, bend and edge
-    // lighting fade and the blur holds.
+    // ancestors'). Blur and specular gain are left alone: the press bloom starts above a gain
+    // of kPressBloomOnsetGain, and a glass that states no glassMode is a lens or not by its
+    // blur, so scaling either could change the material partway through a fade. A fade that
+    // ends at the bare backdrop needs an opacity field in the instance; until then the tint,
+    // bend and edge lighting fade and the blur holds.
     g.refract_strength = opt.refract_strength * effOpacity;
     g.blur_lod = opt.blur_lod;
     g.tint_r = opt.glass_tint.r;
@@ -106,7 +104,7 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     g.outer_stroke_alpha = opt.outer_stroke_alpha * effOpacity;
     g.vel_x = opt.vel_x;
     g.vel_y = opt.vel_y;
-    g.is_nested = valdi_glass::pack_glass_flags(opt.material_flags, isNested, clipId);
+    valdi_glass::set_glass_flags(g, opt.material_flags, mode, isNested, clipId);
     return g;
 }
 
@@ -348,7 +346,10 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     // parent's surface, with no backdrop, bend or rim of its own. The exception is a clear lens
     // (a selection droplet on a frosted track), which is meant to show the backdrop sharply.
     const bool isGlassLayer = (opt.kind == SkipOpticalKind::LiquidGlass);
-    const bool isSubdued = drawsOwnPrimitives && isGlassLayer && glassDepth > 0 && opt.blur_lod >= kLensBlurLod;
+    // This is where the mode of the glass is decided, from what the surface asked for and where
+    // it sits. A platter that stands alone is the subdued fill.
+    const auto surfaceMode = valdi_glass::place_glass_surface(opt.is_lens(), glassDepth > 0);
+    const bool isSubdued = drawsOwnPrimitives && isGlassLayer && surfaceMode == valdi_glass::GlassSurfaceMode::Platter;
     const bool isLiquidGlass = drawsOwnPrimitives && isGlassLayer && !isSubdued;
     const bool isBlurParent = (isGlassLayer || opt.kind == SkipOpticalKind::VariableBlur);
     const uint32_t nextGlassDepth = glassDepth + (isBlurParent ? 1u : 0u);
@@ -369,7 +370,7 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     } else if (isLiquidGlass) {
         glassIdx = outScene.push_glass_bg(
             makeGlassInstanceFromLayer(
-                layer, absX, absY, w, h, uniformRadius, glassDepth > 0, clipId, effOpacity));
+                layer, absX, absY, w, h, uniformRadius, surfaceMode, glassDepth > 0, clipId, effOpacity));
     } else if (opt.kind == SkipOpticalKind::JfaGlass) {
         valdi_glass::JfaGlassInstance jg{};
         jg.x = absX; jg.y = absY; jg.w = w; jg.h = h;
@@ -685,13 +686,17 @@ void SkipGlassSceneBuilder::emitChildrenWithGlassFusion(Layer& parent,
 
             uint32_t firstGidx = 0;
             uint32_t gcount = static_cast<uint32_t>(ci - groupStart);
+            // A fused group on another glass stays glass, so that it can fuse: its frosted members
+            // are platters that keep their body, with a weaker bend and no shadow.
+            const bool groupNested = nextGlassDepth > 0;
             // Pass A: Emit all fused GlassBg instances in ONE contiguous DrawBatch so WGSL smin_cubic fuses them!
             for (size_t k = groupStart; k < ci; ++k) {
                 auto gk = parent.getChild(k);
                 const auto gbox = skipLayerBoxInParent(*gk, childOriginX, childOriginY);
                 uint32_t idx = outScene.push_glass_bg(
                     makeGlassInstanceFromLayer(
-                        *gk, gbox.x, gbox.y, gbox.w, gbox.h, uniformBorderRadius(*gk, gbox), nextGlassDepth > 0,
+                        *gk, gbox.x, gbox.y, gbox.w, gbox.h, uniformBorderRadius(*gk, gbox),
+                        valdi_glass::place_glass_surface(gk->optical().is_lens(), groupNested), groupNested,
                         childClipId, childOpacity * gk->getOpacity()));
                 if (k == groupStart) firstGidx = idx;
             }

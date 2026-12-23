@@ -121,6 +121,12 @@ for (const bitfield of abi.bitfields) {
   if (!carrier || carrier.type !== 'u32') abiError(`${bitfield.name}: carrier ${bitfield.carrier} is not a u32 field`);
 }
 const fieldMask = f => 2 ** f.bits - 1;
+// A constant is a u32 unless it says "type": "f32"; a float is written with a decimal point.
+const floatLiteral = c => (Number.isInteger(c.value) ? `${c.value}.0` : `${c.value}`);
+for (const c of abi.constants) {
+  if (c.type !== undefined && c.type !== 'f32') abiError(`constant ${c.name}: type ${c.type} is not f32`);
+  if (c.type === undefined && !Number.isInteger(c.value)) abiError(`constant ${c.name}: ${c.value} is not a u32; say "type": "f32"`);
+}
 const rangeMask = m => ((2 ** (m.last_bit - m.first_bit + 1) - 1) * 2 ** m.first_bit) >>> 0;
 const hex = n => `0x${n.toString(16).toUpperCase()}`;
 
@@ -152,7 +158,9 @@ function generateCppAbi() {
     '',
   ];
   for (const c of abi.constants) {
-    out.push(...comment(c.doc), `constexpr uint32_t k${c.name} = ${c.value};`, '');
+    out.push(...comment(c.doc), c.type === 'f32'
+      ? `constexpr float k${c.name} = ${floatLiteral(c)}f;`
+      : `constexpr uint32_t k${c.name} = ${c.value};`, '');
   }
   for (const e of abi.enums) {
     out.push(...comment(e.doc));
@@ -252,7 +260,9 @@ function generateJs() {
     '// stride of one element.',
     '',
   ];
-  for (const c of abi.constants) {
+  // A limit a mode is decided by is the scene builder's alone ("builder_only"): the compositor
+  // reads the decision from the flags, and is given no number to decide it again with.
+  for (const c of abi.constants.filter(c => !c.builder_only)) {
     out.push(...comment(c.doc), `export const ${upperSnake(c.name)} = ${c.value};`, '');
   }
   for (const e of abi.enums) {
@@ -327,7 +337,15 @@ function generateTs() {
     for (const v of e.values) out.push(`export const ${e.wgsl_prefix}_${upperSnake(v.name)} = ${v.value};`);
     out.push('', `/** The profile of each \`glassMaterial\` name. */`, `export const ${e.wgsl_prefix}_BY_MATERIAL = {`);
     for (const v of e.values) out.push(`  ${v.name.toLowerCase()}: ${v.value},`);
-    out.push('};', '');
+    out.push('};', '', '/** Named material tiers understood by the backend\'s `glassMaterial` attribute. */',
+      `export type GlassMaterial = keyof typeof ${e.wgsl_prefix}_BY_MATERIAL;`, '');
+  }
+  for (const e of abi.enums.filter(e => e.ts_attribute)) {
+    const a = e.ts_attribute;
+    out.push('/**', ...docLines(e.doc).map(l => ` * ${l}`), ' */', `export const ${e.wgsl_prefix}_BY_NAME = {`);
+    for (const v of e.values.filter(v => a.values.includes(v.name))) out.push(`  ${v.name.toLowerCase()}: ${v.value}, // ${v.doc}`);
+    out.push('};', '', `/** The values of the \`${a.name}\` attribute. */`,
+      `export type ${a.type} = keyof typeof ${e.wgsl_prefix}_BY_NAME;`, '');
   }
   for (const b of abi.bitfields) {
     const materialFields = b.fields.filter(f => (b.masks || []).some(m => f.shift >= m.first_bit && f.shift + f.bits - 1 <= m.last_bit));
@@ -448,6 +466,21 @@ function checkWgsl() {
       expected.set(`${b.wgsl_prefix}_${upperSnake(f.name)}_MASK`, fieldMask(f));
     }
   }
+  // Float constants: declared once, with the value of the ABI, and never spelled out elsewhere.
+  for (const c of abi.constants.filter(c => c.wgsl && c.type === 'f32')) {
+    expected.delete(c.wgsl);
+    const decl = new RegExp(`\\bconst\\s+${c.wgsl}\\s*:\\s*f32\\s*=\\s*([^;]+);`).exec(code);
+    if (!decl) problem(rel, `does not declare const ${c.wgsl}: f32`);
+    else if (Number(decl[1]) !== c.value) problem(rel, `const ${c.wgsl} = ${decl[1].trim()}, ${ABI_PATH} says ${floatLiteral(c)}`);
+  }
+  // How a glass is drawn is in its flags. A comparison of its blur or its specular gain with a
+  // number would decide it a second time, and on another side of the limit for some value.
+  for (const m of code.matchAll(/\.(blur_lod|edr_specular_gain)\s*(<=?|>=?|[!=]=)\s*[\d.]+/g)) {
+    problem(rel, `"${m[0]}" decides a mode from a magnitude; read the SurfaceMode, PressBloom or Compact bits of the flags`);
+  }
+  for (const m of code.matchAll(/\.edr_specular_gain\s*-\s*[\d.]+/g)) {
+    problem(rel, `"${m[0]}" spells out the press bloom onset; use PRESS_BLOOM_ONSET_GAIN`);
+  }
   const constants = new Map();
   for (const m of code.matchAll(/\bconst\s+(\w+)\s*:\s*u32\s*=\s*([^;]+);/g)) {
     if (constants.has(m[1])) problem(rel, `declares const ${m[1]} twice`);
@@ -493,36 +526,42 @@ function checkWebConsumers() {
   }
 }
 
-// The component library names the materials and may spell out flag values.
+// The component library takes the attribute value names and the flag layout from the generated
+// file, and the engine maps each name to the enum value of the same name.
 function checkTs() {
-  for (const e of abi.enums.filter(e => e.ts_material_names)) {
-    const rel = 'glass_kit/src/GlassAttributes.ts';
-    const union = /export type GlassMaterial\s*=\s*([^;]+);/.exec(read(rel));
-    const expected = e.values.map(v => v.name.toLowerCase());
-    if (!union) { problem(rel, 'no "export type GlassMaterial"'); continue; }
-    const names = [...union[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
-    if (names.join() !== expected.join()) problem(rel, `GlassMaterial is ${names.join(' | ')}; ${e.name} in ${ABI_PATH} is ${expected.join(' | ')}`);
+  const attributes = 'glass_kit/src/GlassAttributes.ts';
+  const binder = 'skip_drawing/src/valdi/snap_drawing/Glass/SkipGlassLayers.cpp';
+  const named = [
+    ...abi.enums.filter(e => e.ts_material_names).map(e => ({ e, type: 'GlassMaterial', attribute: 'glassMaterial', fn: 'glassProfileFromTierName', values: e.values })),
+    ...abi.enums.filter(e => e.ts_attribute).map(e => ({ e, type: e.ts_attribute.type, attribute: e.ts_attribute.name, fn: `${e.name[0].toLowerCase()}${e.name.slice(1)}FromName`,
+      values: e.values.filter(v => e.ts_attribute.values.includes(v.name)) })),
+  ];
+  const declared = read(attributes);
+  for (const { e, type, attribute, fn, values } of named) {
+    if (new RegExp(`\\btype\\s+${type}\\s*=`).test(declared)) problem(attributes, `declares ${type} itself; it comes from GlassAbi.generated.ts`);
+    if (!new RegExp(`import\\s*\\{[^}]*\\b${type}\\b[^}]*\\}\\s*from\\s*'\\./GlassAbi\\.generated'`).test(declared)) problem(attributes, `does not import ${type} from ./GlassAbi.generated`);
+    if (!new RegExp(`\\b${attribute}\\?:\\s*${type};`).test(declared)) problem(attributes, `${attribute} is not declared as ${type}`);
 
-    // The engine maps each of those names to the profile of the same name.
-    const binder = 'skip_drawing/src/valdi/snap_drawing/Glass/SkipGlassLayers.cpp';
-    const mapping = /glassProfileFromTierName\([^)]*\)\s*\{([\s\S]*?)\n\}/.exec(read(binder));
-    if (!mapping) { problem(binder, 'no glassProfileFromTierName'); continue; }
+    const mapping = new RegExp(`${fn}\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\}`).exec(read(binder));
+    if (!mapping) { problem(binder, `no ${fn}`); continue; }
     const mapped = new Map();
-    for (const m of mapping[1].matchAll(/if\s*\(([^)]*)\)\s*return\s+valdi_glass::GlassProfile::(\w+);/g)) {
-      for (const tier of m[1].matchAll(/"(\w+)"/g)) mapped.set(tier[1], m[2]);
+    for (const m of mapping[1].matchAll(new RegExp(`if\\s*\\(([^)]*)\\)\\s*return\\s+valdi_glass::${e.name}::(\\w+);`, 'g'))) {
+      for (const name of m[1].matchAll(/"(\w+)"/g)) mapped.set(name[1], m[2]);
     }
-    const fallback = /\n\s*return\s+valdi_glass::GlassProfile::(\w+);/.exec(mapping[1])?.[1];
-    for (const v of e.values) {
+    const fallback = new RegExp(`\\n\\s*return\\s+valdi_glass::${e.name}::(\\w+);`).exec(mapping[1])?.[1];
+    for (const v of values) {
       const to = mapped.get(v.name.toLowerCase()) ?? fallback;
-      if (to !== v.name) problem(binder, `glassMaterial "${v.name.toLowerCase()}" maps to GlassProfile::${to}`);
+      if (to !== v.name) problem(binder, `${attribute} "${v.name.toLowerCase()}" maps to ${e.name}::${to}`);
+    }
+    for (const [name, to] of mapped) {
+      if (!values.some(v => v.name === to)) problem(binder, `${attribute} "${name}" maps to ${e.name}::${to}, which the attribute cannot ask for`);
     }
   }
-  // A hand-written `N << SHIFT` for materialFlags has to land in one field of the layout.
-  const flags = abi.bitfields.find(b => b.name === 'GlassFlags');
+  // A `materialFlags` value is built from the generated shifts, not from a number of bits.
   for (const rel of ['valdi_tsx_app/src/theme/GalleryOptics.ts']) {
-    for (const m of read(rel).matchAll(/(\w*MATERIAL_FLAGS\w*)\s*=\s*(\d+)\s*<<\s*(\d+)/g)) {
-      const field = flags.fields.find(f => f.shift === Number(m[3]));
-      if (!field || Number(m[2]) > fieldMask(field)) problem(rel, `${m[1]} = ${m[2]} << ${m[3]} does not fit a field of ${flags.name} in ${ABI_PATH}`);
+    const code = stripComments(read(rel));
+    for (const m of code.matchAll(/(\w*MATERIAL_FLAGS\w*)\s*=\s*([^;]+);/g)) {
+      if (/<<\s*\d/.test(m[2]) || /^\s*(0x)?[0-9a-fA-F]+\s*$/.test(m[2])) problem(rel, `${m[1]} = ${m[2].trim()} spells out the bits; use the GLASS_FLAG_* shifts of GlassAbi.generated.ts`);
     }
   }
 }

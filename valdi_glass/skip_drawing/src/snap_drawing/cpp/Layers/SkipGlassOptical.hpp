@@ -30,6 +30,7 @@ inline constexpr float kVinylSquircleN = 4.5f;
 // turns them into the properties the scene builder reads.
 struct SkipOpticalRequests {
     std::optional<valdi_glass::GlassProfile> glass_material; // glassMaterial
+    std::optional<valdi_glass::GlassSurfaceMode> glass_mode;  // glassMode: Frosted or Lens
     std::optional<uint32_t> material_flags;                   // materialFlags
     std::optional<float> squircle_n;                          // squircleN
     std::optional<bool> has_shadow;                           // hasShadow
@@ -121,6 +122,16 @@ struct SkipOpticalState {
     float prev_abs_x = 0.0f;
     float prev_abs_y = 0.0f;
     uint64_t motion_pass = 0;
+
+    // Whether the glass is a clear lens rather than frosted. `glassMode` says so. Content that
+    // does not set it gets the legacy default, by its blur (valdi_glass::legacy_glass_is_lens).
+    // That default is read here rather than stored by resolve(): the blur animates, and no
+    // attribute is applied on a step of an animation. The scene builder asks once per glass and
+    // writes the answer into the instance's flags; nothing after it looks at the blur for this.
+    bool is_lens() const {
+        if (requests.glass_mode.has_value()) return *requests.glass_mode == valdi_glass::GlassSurfaceMode::Lens;
+        return valdi_glass::legacy_glass_is_lens(blur_lod);
+    }
 
     // Derives kind, material_flags, squircle_n and has_apple_shadow from `requests`. Call it
     // after changing a request. `classKind` is the kind of the layer's class
