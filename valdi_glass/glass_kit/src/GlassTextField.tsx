@@ -1,12 +1,13 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
+import { ElementRef } from 'valdi_core/src/ElementRef';
 import { systemFont } from 'valdi_core/src/SystemFont';
-import { EditTextEvent } from 'valdi_tsx/src/NativeTemplateElements';
+import { EditTextEvent, TextFieldInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassKeyboard, GlassKeyboardProvider } from './GlassKeyboard';
 import { GlassMaterials } from './GlassMaterials';
 import { pillRadius } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
-import { GlassStoreReader } from './GlassStore';
+import { GlassStoreReader, watchPartAway } from './GlassStore';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -52,7 +53,9 @@ interface GlassTextFieldState {
  * A single-line text field in a glass capsule. A tap on the text starts editing with the
  * platform's keyboard and input method: the caret goes where the text is tapped, and text still
  * being composed shows underlined in the field as it is typed. If the keyboard would cover the
- * field, the capsule floats up to sit above it for as long as it is edited.
+ * field, the capsule floats up to sit above it for as long as it is edited. Editing ends when
+ * the part of the screen the field is in goes away, as a pager's page does when another is
+ * shown: the keyboard does not stay up over a field nobody sees.
  */
 export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, GlassTextFieldState> {
   state: GlassTextFieldState = { focused: false };
@@ -75,8 +78,46 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
     this.viewModel.onFocusChange?.(focused);
   }
 
-  private onEditBegin = (): void => this.setFocused(true);
-  private onEditEnd = (): void => this.setFocused(false);
+  private readonly input = new ElementRef<TextFieldInteractive>();
+  /** Whether the field has asked to be told when its part of the screen goes away. */
+  private watchesPartAway = false;
+  /** Whether the element has been told to stop editing and has not yet reported the end. */
+  private ending = false;
+
+  private onEditBegin = (): void => {
+    if (!this.watchesPartAway) {
+      // Asked for at the first edit: a field that is never edited has nothing to end.
+      this.watchesPartAway = true;
+      watchPartAway(this, this.endEditing);
+    }
+    this.setFocused(true);
+  };
+
+  /**
+   * Ends the editing from here, where the person did not: the element is told that it is not
+   * focused, and reports the end as it does any other, which is when the capsule and the owner
+   * hear of it.
+   *
+   * The element keeps its own focus, so it is given a value for it only here, and only until it
+   * reports the end. Echoing its focus back to it as it changes could arrive after the person
+   * had moved on to another field, and take the focus back.
+   */
+  private endEditing = (): void => {
+    if (this.state.focused && !this.ending && !this.isDestroyed()) {
+      this.ending = true;
+      this.input.single()?.setAttribute('focused', false);
+    }
+  };
+
+  private onEditEnd = (): void => {
+    if (this.ending) {
+      this.ending = false;
+      // Taken back, so that the same value ends an edit the next time. The element is not
+      // being edited now, and to one that is not, no value and false are the same.
+      this.input.single()?.setAttribute('focused', undefined);
+    }
+    this.setFocused(false);
+  };
   private onChange = (event: EditTextEvent): void => this.viewModel.onChange(event.text);
   private onReturn = (event: EditTextEvent): void => this.viewModel.onReturn?.(event.text);
 
@@ -101,6 +142,7 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
       paddingRight={10}
     >
       <textfield
+        ref={this.input}
         value={value}
         placeholder={placeholder}
         placeholderColor={theme.secondaryText}

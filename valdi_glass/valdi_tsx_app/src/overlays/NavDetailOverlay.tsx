@@ -5,7 +5,7 @@ import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { DisplaySettingsSource, MAX_REFRACTION_LEVEL, PICKER_MODES } from '../stores/DisplaySettingsStore';
-import { OverlayViewModel, PresentedOverlay, SHEET_SCRIM } from './PresentedOverlay';
+import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
@@ -27,14 +27,14 @@ export class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
 
   onRender(): void {
     const { open, top, bottom, onDismiss } = this.viewModel;
-    const { panelTint, primaryText, secondaryText, accentText } = this.themeSource.resolve();
+    const { panelTint, primaryText, secondaryText, accentText, sheetScrim } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     const { modeIndex, refractionLevel } = this.settingsSource.resolve();
     <GlassOverlay
       open={open}
       onDismiss={onDismiss}
       placement="right"
-      scrimColor={SHEET_SCRIM}
+      scrimColor={sheetScrim}
       edgeInset={SIDE_MARGIN}
       transition="slide"
     >

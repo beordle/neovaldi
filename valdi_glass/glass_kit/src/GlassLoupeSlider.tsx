@@ -1,6 +1,6 @@
 import { DragAxis, DraggableComponent, DragSample, DragState } from './GlassDrag';
 import { clamp, SLIDER_HEIGHT, SLIDER_THUMB_REST, SLIDER_TRACK_HEIGHT, Track } from './GlassGeometry';
-import { GlassMaterials, KNOB_SHADOW } from './GlassMaterials';
+import { GlassMaterials } from './GlassMaterials';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -78,8 +78,8 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
       {track.measured ? (
         <LiquidGlass
           {...(dragging ? GlassMaterials.lens : GlassMaterials.thumb)}
-          glassTint={dragging ? GlassMaterials.lens.glassTint : theme.thumbFill}
-          boxShadow={dragging ? undefined : KNOB_SHADOW}
+          glassTint={dragging ? theme.lensTint : theme.thumbFill}
+          boxShadow={dragging ? undefined : theme.knobShadow}
           position="absolute"
           left={0}
           top={(HEIGHT - thumb.height) / 2}

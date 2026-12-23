@@ -1,12 +1,14 @@
 import { dragBeginsAlong, DragGesture, DragGestureConfig, DragRelease, dragTakenByScroll } from 'glass_kit/src/GlassDrag';
+import { INTERACTION_QUIET_MS, glassInteraction } from 'glass_kit/src/GlassInteraction';
 import 'jasmine/src/jasmine';
 import { Component } from 'valdi_core/src/Component';
 import { DragEvent, TouchEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
 
-// A drag needs two things of its component: whether it is still there, and its animations,
-// which here run at once.
+// A drag needs three things of its component: whether it is still there, its animations, which
+// here run at once, and a place for what is to be undone when it is destroyed.
 const owner = {
   isDestroyed: () => false,
+  registerDisposable: () => true,
   animate: (_options: unknown, changes: () => void) => changes(),
 } as unknown as Component;
 
@@ -210,6 +212,50 @@ describe('DragGesture', () => {
       expect(handlers.onDragPredicate!(down)).toBe(false);
       direction = undefined;
       expect(handlers.onDragPredicate!(down)).toBe(true);
+    });
+  });
+
+  describe('a finger on the element', () => {
+    let hoursOn = 0;
+
+    beforeEach(() => {
+      jasmine.clock().install();
+      // Later than every touch of the specs before this one, so that this one is the only one.
+      hoursOn++;
+      jasmine.clock().mockDate(new Date(Date.now() + hoursOn * 3600000));
+    });
+
+    afterEach(() => {
+      jasmine.clock().uninstall();
+    });
+
+    it('holds building back until it lifts, for a drag that begins on touch', () => {
+      const recorded = record();
+      const onTouch = recorded.gesture.handlers.onTouch!;
+      let built = false;
+      onTouch(touch(TouchEventState.Started, 0, 0, 0));
+      glassInteraction.whenIdle(() => {
+        built = true;
+      });
+      jasmine.clock().tick(3000);
+      expect(built).toBe(false);
+      onTouch(touch(TouchEventState.Ended, 0, 0, 3));
+      jasmine.clock().tick(INTERACTION_QUIET_MS);
+      expect(built).toBe(true);
+    });
+
+    it('holds building back until it lifts, for a drag that begins on a move', () => {
+      const recorded = record({ begins: 'move' });
+      let built = false;
+      recorded.gesture.handlers.onTouchStart!(touch(TouchEventState.Started, 0, 0, 0));
+      glassInteraction.whenIdle(() => {
+        built = true;
+      });
+      jasmine.clock().tick(3000);
+      expect(built).toBe(false);
+      recorded.gesture.handlers.onTouchEnd!(touch(TouchEventState.Ended, 0, 0, 3));
+      jasmine.clock().tick(INTERACTION_QUIET_MS);
+      expect(built).toBe(true);
     });
   });
 });

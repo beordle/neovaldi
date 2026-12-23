@@ -1,0 +1,136 @@
+# valdi_glass
+
+Valdi 运行时之上的液态玻璃渲染后端、它的组件库和展馆应用。这份文档是目录地图和操作手册；设计与规格在别处：
+
+- [`SPEC.md`](./SPEC.md)：架构规格。第 2 节是当前实现，第 3 节起是最初的设计意图。
+- [`PLAN.md`](./PLAN.md)：进行中的迁移（帧规划进原生渲染器、`skip_drawing` 分叉回收、宿主核心）。
+- [`STYLE_CONSTITUTION.md`](./STYLE_CONSTITUTION.md)：光学上的不变量。
+- [`glass_kit/README.md`](./glass_kit/README.md)：组件库的使用指南，要写新界面的人从这里开始。
+
+## 一帧是怎么来的
+
+```
+TSX（valdi_tsx_app + glass_kit）
+  → Valdi 运行时（JS 引擎 + Yoga 布局）
+  → 上游 snap_drawing 图层树，以 glass 绘图后端构建
+  → SkipGlassSceneBuilder 每帧把图层树拍扁成一份 GlassScene
+  → FramePlanner 把场景排成一串步骤（FramePlan）
+  → 渲染器执行：Web 是 web/rhi_webgpu.mjs（WebGPU），原生是 src/glass_renderer.cpp + RHI（Metal / Vulkan）
+```
+
+场景、帧计划和着色器之间的二进制布局只写在一处：`abi/scene_abi.json`。
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `abi/scene_abi.json` | 场景 ABI 的唯一来源：实例结构、枚举、标志位、Wasm 导出的头。C++、WGSL、JS、TS 各自用的常量由它生成或对它核对 |
+| `include/valdi_glass/`、`src/` | 引擎核心。`scene.hpp` / `scene.cpp`：场景（实例、批次、内容哈希）；`frame_plan.hpp` / `frame_plan.cpp`：帧规划器；`renderer.hpp` / `glass_renderer.cpp`：原生渲染器；`rhi.hpp`、`rhi_metal.mm`、`rhi_vulkan.cpp`：RHI；`text_atlas.hpp`、`text_atlas_macos.mm`、`text_atlas_wasm.cpp`：字形图集；`scene_abi.hpp`、`scene_abi_check.hpp`：生成的 ABI 常量与静态断言；`valdi_bridge.*`：只有 macOS 宿主还在用的旧桥 |
+| `tests/` | `scene_test.cpp`、`frame_plan_test.cpp` |
+| `shaders/valdi_glass.wgsl` | 着色器的唯一来源。`web/valdi_glass.wgsl` 是指向它的符号链接 |
+| `host/` | 与平台无关的宿主核心：`EngineSession`（一个运行中的 Valdi 应用，画成 Glass 场景）、`IHostPlatform`（会话对平台的全部要求）、`SurfaceMetrics`、`PointerTimeline`、`RootSpec`。没有 Emscripten，没有 JNI。目前 Web 宿主建在它上面 |
+| `valdi_backend/` | 各平台宿主。`wasm/neovaldi_wasm_host.cpp`：Web 宿主（经 `EngineSession`）；`android/official_valdi_android_jni.cpp`：Android 宿主；`demo/official_valdi_metal_host.mm` 与 `src/ValdiGlassView*`：macOS 宿主，仍走旧的 `IViewManager` 桥，不显示 TSX 展馆；`include/valdi_glass_host/GalleryRoot.hpp`：宿主与展馆根组件之间的约定 |
+| `skip_drawing/` | 分叉剩下的部分：`skia_shim/`（Skia 垫片）、`src/`（玻璃专属文件，以及替换上游同名文件的覆盖文件）、`glass_backend.bzl`（告诉上游 BUILD 文件 glass 后端下换掉哪些文件） |
+| `glass_kit/` | 组件库（Valdi 模块 `//valdi_glass/glass_kit`），规格在 `test/` |
+| `valdi_tsx_app/` | 展馆应用（Valdi 模块 `//valdi_glass/valdi_tsx_app`），根组件 `src/TahoeGlassApp.tsx`，规格在 `test/` |
+| `web/` | 浏览器端：`index.html`（页面与输入）、`rhi_webgpu.mjs`（WebGPU 合成器）、`scene_abi.mjs`（生成的 ABI 常量）、`sw.js`（离线启动的 service worker）、`manifest.webmanifest`、`icons/`、`fonts/`、`wasm/`（入库的 `neovaldi_wasm_bin.{js,wasm}`） |
+| `android/` | Android 应用壳（`app/`）、字形图集的 JNI（`jni/`）、打包脚本 `build_official_valdi_apk.sh` |
+| `deploy/` | Cloudflare 部署配置（`cloudflare.config.ts`，站点 `design.wisp.me`） |
+| `tools/` | 构建、生成与检查脚本，见下 |
+| `package.json`、`package-lock.json` | 钉住检查用的 TypeScript（5.8.3）；`npm ci` 只装它 |
+| `tsconfig.base.json` | 两个 TS 模块共用的编译选项与路径映射 |
+| `BUILD.bazel` | 引擎核心的目标：`:valdi_glass_scene`、`:valdi_glass_renderer`、`:valdi_glass_wasm`、`:valdi_glass_android_vulkan`、`:valdi_glass_apple`、`:valdi_glass_legacy_bridge`，测试 `:scene_test`、`:frame_plan_test` |
+
+### 引擎里的几个部件
+
+- **场景**（`:valdi_glass_scene`）：没有依赖的纯数据层。`scene.hpp` 里的实例结构是手写的，成员、类型和次序由 `gen_scene_abi.mjs --check` 对 `scene_abi.json` 核对。
+- **帧规划器**（`FramePlanner`，`frame_plan.hpp`）：对每个渲染器只做一次的决定都在这里：批次的绘制次序，何时把已画的内容截取为后面玻璃的背景、截取屏幕的哪一部分，哪些模糊通道构成这次截取，哪个批次读哪次截取，背景是重画还是沿用上一帧，建哪些 JFA 距离场。结果是一串步骤，渲染器持有步骤里点名的 GPU 资源并按次序执行。Web 端的合成器每帧通过 Wasm 导出的 `neovaldi_plan_frame` 取得计划并执行；原生渲染器执行计划的路径（`execute_plan`）默认关闭，见 `tools/native_golden/README.md`。
+- **宿主核心**（`//valdi_glass/host:host_core`）：`EngineSession` 按约定是单线程的，创建它的线程就是它的引擎线程。宿主给它表面的尺寸和输入，每帧推进一次，把返回的场景呈现出来（`FrameResult::changed` 为假时不必呈现）。
+- **绘图后端开关**：`--valdi_drawing_backend=glass`（`//bzl/valdi:drawing_backend`，默认 `skia`）让 `//snap_drawing:snap_drawing_cc` 与 `//valdi:valdi_snap_drawing` 把上游源码编译在 Skia 垫片上，并按 `skip_drawing/glass_backend.bzl` 换入 `skip_drawing/src/` 下的文件。
+
+## 构建配置
+
+定义在仓库根的 `.bazelrc`：
+
+| 配置 | 作用 |
+|---|---|
+| `--valdi_drawing_backend=glass` | 选择 glass 绘图后端（默认 `skia`） |
+| `--config=glass_wasm` | Wasm 展馆的完整参数：QuickJS、glass 后端、Emscripten 需要的警告与异常开关、`--compilation_mode=opt`。发布用的 Wasm 是优化构建 |
+| `--config=glass_wasm_dbg` | 同上但 `--compilation_mode=fastbuild`：带断言，编译更快 |
+
+## 构建、运行、部署 Web 展馆
+
+```bash
+# 1. 构建 Wasm，并把 neovaldi_wasm_bin.{js,wasm} 拷进 valdi_glass/web/wasm/
+#    等价于 bazel build --config=glass_wasm //valdi_glass/valdi_backend:neovaldi_wasm 再拷贝产物。
+#    用环境变量 BAZEL 指定 bazel 可执行文件。
+bash valdi_glass/tools/build_wasm_webgpu.sh
+
+# 2. 本地起服务（不缓存），用支持 WebGPU 的浏览器打开；加 ?debug 显示帧统计
+python3 valdi_glass/tools/serve_webgpu.py                 # 默认 valdi_glass/web，端口 8765
+python3 valdi_glass/tools/serve_webgpu.py <目录> <端口>
+
+# 3. 生成要部署的静态站点（默认输出到 .cloudflare/web-dist）
+bash valdi_glass/tools/stage_web_dist.sh [输出目录]
+```
+
+`stage_web_dist.sh` 做的事：先跑 `gen_scene_abi.mjs --check`（合成器、着色器或引擎源码与 ABI 不一致时什么都不生成）；把 `web/` 拷出来并把符号链接换成实体文件；核对必需的文件都在且非空；给 `sw.js` 盖上本次构建的标识（所有文件的哈希）和文件清单，service worker 据此把一次部署作为整体安装和提供。
+
+部署的是 `web/` 里**入库**的内容，包括 `web/wasm/` 下的 Wasm：改了 TSX 或 C++ 之后，要重新构建并提交新的 `neovaldi_wasm_bin.{js,wasm}`，线上才会变。`.github/workflows/deploy-design.yml` 是手动触发的部署（`stage_web_dist.sh` 后 `cf deploy`）；按该文件的注释，推送后的自动部署由 Cloudflare Workers Builds 直接接在仓库上。
+
+只改了 TSX 时不需要动 C++，但仍要走第 1 步：TSX 被编译成 `.valdimodule` 并嵌进 Wasm。
+
+## 其他平台
+
+```bash
+# Android：交叉编译 .so（--config=android --valdi_drawing_backend=glass）、编译着色器、打包签名 APK 并安装
+ANDROID_SERIAL=<设备序列号> bash valdi_glass/android/build_official_valdi_apk.sh
+
+# macOS（旧线宿主）：
+node valdi_glass/tools/compile_shaders.mjs
+bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
+```
+
+`tools/compile_shaders.mjs` 用 `naga` 把 `shaders/valdi_glass.wgsl` 编成 Vulkan SPIR-V（`build/spv/`）和 Metal MSL（`build/valdi_glass.metal`）。Web 直接用 WGSL，不需要这一步。
+
+## 检查
+
+| 检查 | 怎么跑（仓库根目录） | 在 CI 里 | 管什么 |
+|---|---|---|---|
+| 场景、帧规划、宿主类型的单元测试 | `bazel test //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass/host:host_types_test` | 是 | 场景的批次与哈希、规划器的步骤、表面度量与指针时钟 |
+| 属性契约 | `node valdi_glass/tools/check_glass_attributes.mjs` | 是 | `glass_kit/src/GlassAttributes.ts` 声明的属性名与 `SkipGlassLayers.cpp` 绑定的一致 |
+| 场景 ABI | `node valdi_glass/tools/gen_scene_abi.mjs --check` | 是 | 生成的文件没有过期；手写的声明（C++ 实例结构、WGSL 结构）与 `scene_abi.json` 一致 |
+| 分叉防漂移 | `valdi_glass/tools/check_skip_drawing_drift.sh` | 是 | `skip_drawing/src/` 里的文件与 `tools/skip_drawing_drift.allowlist` 记录的一致：不得有与上游相同的副本，覆盖文件与上游的差的大小也在记录里，变了就报。有意改动分叉时用 `--update` 重写记录 |
+| 组件库类型 | `valdi_glass/tools/check_kit_types.sh` | 是 | `glass_kit` 与 `valdi_tsx_app` 的源码和规格通过类型检查，含 `noUnusedLocals` |
+| 组件库规格（node） | `valdi_glass/tools/run_kit_specs.sh` | 是 | `glass_kit/test/*.spec.ts` 与 `valdi_tsx_app/test/*.spec.ts` |
+| 组件库规格（Valdi 运行时） | `bazel test //valdi_glass/glass_kit:test` | 否 | `glass_kit/test/` 的规格，在真正的运行时里 |
+| 上游图层树测试，glass 后端 | `bazel test --valdi_drawing_backend=glass //snap_drawing:test_glass` | 否 | 上游用例在 glass 后端上；已知失败项见 `PLAN.md` B5 |
+| 原生渲染器基准图 | 见 `tools/native_golden/README.md` | 否 | 固定场景经原生渲染器离屏渲染，与入库的记录比较；不经过 Bazel |
+| 展馆像素对比 | 见 `tools/visual/README.md` | 否 | 两份 `web/` 目录各截十个状态逐像素比较，用来证明一次重构没有改变画面 |
+
+CI 是 `.github/workflows/glass-checks.yml`，三个作业：场景单元测试、契约（属性、ABI、防漂移）、组件库（类型与规格）。
+
+### 组件库的两个检查
+
+```bash
+(cd valdi_glass && npm ci)                # 一次：装 package-lock.json 钉住的 TypeScript，别的什么都不装
+valdi_glass/tools/check_kit_types.sh
+valdi_glass/tools/run_kit_specs.sh [--verbose] [文件名里的子串]
+```
+
+实现在 `tools/kit_specs/`：
+
+- `tsconfig.json`：两个模块的源码与规格，继承 `tsconfig.base.json`，加 `noUnusedLocals`。
+- `check_types.cjs`：用 TypeScript 的编译器 API 检查这个项目。Valdi 模块经路径映射以**源码**形式编译进来（不是声明文件），所以项目的每条规则也落到它们头上，`skipLibCheck` 豁免不了。`noUnusedLocals` 是本目录给自己文件定的规则：`valdi_glass/` 之外的文件里未使用的局部变量不报，其余错误不论在哪个文件都报。
+- `run_specs.cjs`：把每个 `*.spec.ts` 连同它导入的文件编译到临时目录，每个规格文件各起一个进程，在仓库自带的 jasmine-core（`src/valdi_modules/src/valdi/jasmine`，Valdi 模块测试用的同一份）下运行。规格失败、文件里没有规格、有被聚焦或跳过的规格、或进程没有给出结果，都算失败。
+- `valdi_stubs.cjs`：node 里没有 Valdi 运行时。规格导入的 Valdi 模块，不依赖运行时的直接跑它自己编译出的源码（如 `valdi_core/src/Component`、`valdi_core/src/SystemFont`）；跑不了的在这里按名字给替身，只带用到的成员（目前只有 `valdi_core/src/provider/createProvider`）。两者都不是的模块会让运行以它的名字失败，所以规格开始依赖更多运行时时会说出来，而不是悄悄通过。
+
+规格不能导入 `.tsx` 组件：node 里没有渲染器。要测的逻辑放进 `.ts` 模块。
+
+## 生成的文件
+
+不要手改；改 `abi/scene_abi.json` 后运行 `node valdi_glass/tools/gen_scene_abi.mjs`：
+
+- `include/valdi_glass/scene_abi.hpp`、`include/valdi_glass/scene_abi_check.hpp`
+- `web/scene_abi.mjs`
+- `glass_kit/src/GlassAbi.generated.ts`

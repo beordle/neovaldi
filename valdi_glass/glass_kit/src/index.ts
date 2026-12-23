@@ -17,11 +17,24 @@ export type {
   SurfaceViewAttributes,
   VariableBlurViewModel,
 } from './GlassAttributes';
+export { anchorOfTap, anchorsPresenting, hangFrom, resizeDismisses } from './GlassAnchor';
+export type { GlassAnchor, GlassAnchorBounds, GlassAnchors } from './GlassAnchor';
 export { GlassButton } from './GlassButton';
 export type { GlassButtonRole, GlassButtonViewModel } from './GlassButton';
+export { GlassDeferred } from './GlassDeferred';
+export type { GlassDeferredViewModel } from './GlassDeferred';
 export { DragGesture, DraggableComponent } from './GlassDrag';
 export type { DragAxis, DragDirection, DragGestureConfig, DragHandlers, DragRelease, DragSample, DragState } from './GlassDrag';
 export { RUBBER_BAND_LIMIT, Track, clamp, rubberBand, rubberBandClamp } from './GlassGeometry';
+export {
+  BUILD_STEP_MS,
+  GlassInteraction,
+  GlassScrollActivity,
+  INTERACTION_HOLD_LIMIT_MS,
+  INTERACTION_QUIET_MS,
+  glassInteraction,
+} from './GlassInteraction';
+export type { GlassInteractionClock } from './GlassInteraction';
 export { GlassIcon } from './GlassIcon';
 export type { GlassIconName, GlassIconViewModel } from './GlassIcon';
 export { GlassIconButton } from './GlassIconButton';
@@ -47,6 +60,16 @@ export type { GlassMetrics, GlassMetricsBase, GlassTextStyle } from './GlassMetr
 export { GlassMotion } from './GlassMotion';
 export { GlassOverlay } from './GlassOverlay';
 export type { GlassOverlayPlacement, GlassOverlayTransition, GlassOverlayViewModel } from './GlassOverlay';
+export { GlassPager } from './GlassPager';
+export type { GlassPagerViewModel } from './GlassPager';
+export {
+  GlassPagePrebuild,
+  GlassPagePresence,
+  PAGE_PREBUILD_INTERVAL_MS,
+  nextPageToBuild,
+  pagesBuiltWith,
+} from './GlassPages';
+export type { GlassPagePrebuildConfig, GlassPageTimers } from './GlassPages';
 export { GlassPlatter } from './GlassPlatter';
 export type { GlassPlatterViewModel } from './GlassPlatter';
 export { GlassPillButton } from './GlassPillButton';
@@ -70,6 +93,7 @@ export {
   blurredColor,
   contrast,
   glassOver,
+  lightness,
   luminance,
   mixColors,
   opaque,
@@ -79,12 +103,24 @@ export {
   shade,
   withAlpha,
 } from './GlassColor';
-export { DARK_GLASS_THEME, GLASS_CONTRAST, LIGHT_GLASS_THEME, glassBackdrops, glassColor, makeGlassTheme } from './GlassTheme';
+export {
+  DARK_GLASS_SEED,
+  GLASS_CONTRAST,
+  GLASS_DIMMING,
+  LIGHT_GLASS_SEED,
+  darkGlassTheme,
+  glassBackdrops,
+  glassColor,
+  glassThemeOf,
+  lightGlassTheme,
+  makeGlassTheme,
+} from './GlassTheme';
 export { auditGlassTheme } from './GlassThemeAudit';
 export type { GlassThemeCheck } from './GlassThemeAudit';
 export type { GlassTheme, GlassThemeSeed } from './GlassTheme';
 export { GlassKeyboard, GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
-export { GlassPresenceProvider, GlassPresenceStore, GlassStore, GlassStoreReader } from './GlassStore';
+export { GlassAnimatedRenders, GlassPresenceProvider, GlassPresenceStore, GlassStore, GlassStoreReader, watchPartAway } from './GlassStore';
+export type { GlassStoreListener } from './GlassStore';
 export { GlassThemeProvider, GlassThemeSource, GlassThemeStore } from './GlassThemeProvider';
 export { GlassToggle } from './GlassToggle';
 export type { GlassToggleViewModel } from './GlassToggle';

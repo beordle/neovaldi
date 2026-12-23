@@ -1,5 +1,6 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
+import { resizeDismisses } from './GlassAnchor';
 import { DragGesture, DragRelease, DragSample } from './GlassDrag';
 import { rubberBand } from './GlassGeometry';
 import { GlassMotion } from './GlassMotion';
@@ -34,6 +35,13 @@ export interface GlassOverlayViewModel {
    * a screen that stays in use. Defaults to true.
    */
   modal?: boolean;
+  /**
+   * Whether the content hangs from an element, placed where that element was when the overlay
+   * was presented (`hangFrom`). When the overlay's size changes while it is open, the element
+   * has moved and the overlay asks to be dismissed, as a platform menu is when its window is
+   * resized. Defaults to false.
+   */
+  anchored?: boolean;
   /** Color dimming everything behind the content of a modal overlay. Leave out for no dimming. */
   scrimColor?: string;
   /** Space kept free between the content and the edge it is placed against. */
@@ -185,7 +193,13 @@ export class GlassOverlay extends StatefulComponent<GlassOverlayViewModel, Glass
 
   private onLayout = (frame: ElementFrame): void => {
     if (frame.width !== this.state.width || frame.height !== this.state.height) {
+      const dismisses = resizeDismisses(this.viewModel.open, this.viewModel.anchored === true, this.state, frame);
       this.setState({ width: frame.width, height: frame.height });
+      if (dismisses) {
+        this.animate(GlassMotion.dismiss, () => {
+          this.viewModel.onDismiss?.();
+        });
+      }
     }
   };
 

@@ -1,0 +1,252 @@
+/**
+ * The catalogue's registry: everything `glass_kit/src/index.ts` exports, once.
+ *
+ * A component the kit exports has an entry of kind `component`, in one of the visual layers, and
+ * a specimen of the same name in `CatalogueSpecimens.tsx` (the type checker refuses a component
+ * entry without one). Everything else the kit exports that is a value has an entry of another
+ * kind in one of the other layers, and shows as a row of the index. A type the kit exports is
+ * listed in the `types` of the entry it belongs to.
+ *
+ * `valdi_tsx_app/test/Catalogue.spec.ts` reads the kit's sources and fails when an export is
+ * missing here, when a name here is not exported, and when an entry's kind is not what the
+ * source declares. To add an export to the kit is therefore to add it here.
+ */
+
+/** What an export is, as its declaration in the kit says. */
+export type CatalogueKind =
+  /** A class that can be rendered: it is not abstract and extends `Component` or `StatefulComponent`. */
+  | 'component'
+  /** An abstract class that components extend. */
+  | 'base'
+  /** Any other class. */
+  | 'class'
+  | 'function'
+  /** A provider component: `createProviderComponentWithKeyName(...)`. */
+  | 'provider'
+  | 'constant';
+
+export interface CatalogueLayer<Id extends string = string> {
+  id: Id;
+  /** Two characters, for the category index. */
+  label: string;
+  title: string;
+}
+
+function layer<Id extends string>(id: Id, label: string, title: string): CatalogueLayer<Id> {
+  return { id, label, title };
+}
+
+/** The layers of the components, in the order the page shows them. */
+export const VISUAL_LAYERS = [
+  layer('surface', '表面', '表面原语'),
+  layer('button', '按钮', '按压与按钮'),
+  layer('input', '输入', '开关、滑块、分段与文本'),
+  layer('navigation', '导航', '导航：标签栏与分页'),
+  layer('content', '内容', '图标、凹陷与菜单行'),
+  layer('container', '容器', '浮层与延迟构建'),
+];
+
+/** The layers of everything else, after the kit guide's sections. */
+export const INDEX_LAYERS = [
+  layer('material', '材质', '材质预设'),
+  layer('press', '按压', '按压的基类'),
+  layer('anchor', '锚点', '挂在元素上的表面的位置'),
+  layer('theme', '主题', '主题：求解、生成、审计、提供'),
+  layer('color', '颜色', '颜色运算'),
+  layer('metrics', '尺寸', '尺寸'),
+  layer('motion', '动效', '动效与几何'),
+  layer('store', '仓库', '状态仓库与键盘'),
+  layer('gesture', '手势', '手势'),
+  layer('paging', '构建', '分页记账、交互与构建'),
+];
+
+export type VisualLayerId = (typeof VISUAL_LAYERS)[number]['id'];
+export type IndexLayerId = (typeof INDEX_LAYERS)[number]['id'];
+
+export interface CatalogueEntry<Name extends string = string> {
+  /** The identifier `glass_kit/src/index.ts` exports. */
+  name: Name;
+  kind: CatalogueKind;
+  layer: VisualLayerId | IndexLayerId;
+  /** One line. */
+  summary: string;
+  /** The exported types that belong to it: its view model, the types of its fields. */
+  types: readonly string[];
+}
+
+export interface ComponentEntry<Name extends string = string> extends CatalogueEntry<Name> {
+  kind: 'component';
+  layer: VisualLayerId;
+}
+
+export interface IndexEntry extends CatalogueEntry {
+  kind: Exclude<CatalogueKind, 'component'>;
+  layer: IndexLayerId;
+}
+
+function component<Name extends string>(
+  name: Name,
+  layerId: VisualLayerId,
+  summary: string,
+  ...types: string[]
+): ComponentEntry<Name> {
+  return { name, kind: 'component', layer: layerId, summary, types };
+}
+
+function indexed(
+  name: string,
+  kind: IndexEntry['kind'],
+  layerId: IndexLayerId,
+  summary: string,
+  ...types: string[]
+): IndexEntry {
+  return { name, kind, layer: layerId, summary, types };
+}
+
+/** The components, each with a live specimen on the page. */
+export const COMPONENT_ENTRIES = [
+  // 表面原语
+  component('OpticalView', 'surface', '普通容器：渐变、阴影、合成层路由', 'OpticalViewModel', 'OpticalAttributes', 'CompositorLayer', 'SurfaceViewAttributes'),
+  component('LiquidGlass', 'surface', '折射的液态玻璃表面，可点时有按压反馈', 'LiquidGlassViewModel', 'LiquidGlassOptics', 'GlassMode', 'GlassMaterial'),
+  component('JfaGlass', 'surface', '内置轮廓形状的液态玻璃', 'JfaGlassViewModel'),
+  component('VariableBlur', 'surface', '背景模糊沿渐变加深的带子', 'VariableBlurViewModel'),
+  component('MeshGradient', 'surface', '九个控制色的网格渐变，常作壁纸', 'MeshGradientViewModel'),
+  // 按压与按钮
+  component('GlassPressable', 'button', '可点的视图，手指在上面时变暗', 'GlassPressableViewModel'),
+  component('GlassButton', 'button', '胶囊玻璃按钮，占满父宽', 'GlassButtonViewModel', 'GlassButtonRole'),
+  component('GlassIconButton', 'button', '装一个图标的圆形浮动玻璃按钮', 'GlassIconButtonViewModel'),
+  component('GlassPillButton', 'button', '玻璃表面上次要动作用的扁平小胶囊', 'GlassPillButtonViewModel'),
+  // 开关、滑块、分段与文本
+  component('GlassToggle', 'input', '胶囊开关，旋钮在两个位置间走弹簧', 'GlassToggleViewModel'),
+  component('GlassSlider', 'input', '胶囊滑块，填充跟随手指', 'GlassSliderViewModel'),
+  component('GlassRangeSlider', 'input', '两个玻璃拇指选一段范围', 'GlassRangeSliderViewModel'),
+  component('GlassLoupeSlider', 'input', '细轨滑块，按住的拇指变成放大水滴', 'GlassLoupeSliderViewModel'),
+  component('GlassSegmentedControl', 'input', '互斥分段，带玻璃选中胶囊', 'GlassSegmentedControlViewModel'),
+  component('GlassTextField', 'input', '玻璃胶囊里的单行文本框', 'GlassTextFieldViewModel'),
+  // 导航
+  component('GlassTabBar', 'navigation', '浮动玻璃标签栏，透镜滑到选中项', 'GlassTabBarViewModel', 'GlassTabBarItem'),
+  component('GlassPager', 'navigation', '并排常驻的若干页，显示其中一页', 'GlassPagerViewModel'),
+  // 图标、凹陷与菜单行
+  component('GlassIcon', 'content', '库内图标集里的线条图标', 'GlassIconViewModel', 'GlassIconName'),
+  component('GlassPlatter', 'content', '玻璃表面里的凹陷区域：磁贴、按键、行', 'GlassPlatterViewModel'),
+  component('GlassMenuRow', 'content', '菜单、气泡或操作列表里的一行', 'GlassMenuRowViewModel', 'GlassMenuRowRole'),
+  // 浮层与延迟构建
+  component('GlassOverlay', 'container', '把内容呈现在其余内容之上的一层', 'GlassOverlayViewModel', 'GlassOverlayPlacement', 'GlassOverlayTransition'),
+  component('GlassDeferred', 'container', '高度已知、内容稍后才构建的位置', 'GlassDeferredViewModel'),
+];
+
+/** The name of a component the kit exports. */
+export type ComponentName = (typeof COMPONENT_ENTRIES)[number]['name'];
+
+/** Everything else the kit exports that is a value, shown as rows of the index. */
+export const INDEX_ENTRIES: readonly IndexEntry[] = [
+  // 材质预设
+  indexed('GlassMaterials', 'constant', 'material', '按角色命名的十六个光学预设，展开到表面上', 'GlassMaterialName'),
+  // 按压
+  indexed('PressableComponent', 'base', 'press', '显示按下态的元素的基类', 'TappableViewModel', 'PressState'),
+  indexed('PRESSED_DIM', 'constant', 'press', '自带填充的元素按下时的不透明度倍数'),
+  // 锚点
+  indexed('anchorOfTap', 'function', 'anchor', '由一次点击算出被点元素的位置', 'GlassAnchor'),
+  indexed('hangFrom', 'function', 'anchor', '表面挂在锚点下方并留在边界之内的位置', 'GlassAnchorBounds'),
+  indexed('anchorsPresenting', 'function', 'anchor', '更新各次呈现的锚点表', 'GlassAnchors'),
+  indexed('resizeDismisses', 'function', 'anchor', '挂着的浮层尺寸变了是否该收起'),
+  // 主题
+  indexed('makeGlassTheme', 'function', 'theme', '由种子求出主题的每个令牌', 'GlassTheme', 'GlassThemeSeed'),
+  indexed('glassThemeOf', 'function', 'theme', '种子的主题，第一次问时才求解并记住'),
+  indexed('darkGlassTheme', 'function', 'theme', '库自带的深色主题，也是控件的兜底'),
+  indexed('lightGlassTheme', 'function', 'theme', '库自带的浅色主题'),
+  indexed('DARK_GLASS_SEED', 'constant', 'theme', '深色主题的种子'),
+  indexed('LIGHT_GLASS_SEED', 'constant', 'theme', '浅色主题的种子'),
+  indexed('GLASS_CONTRAST', 'constant', 'theme', '主题求解遵守的对比度下限'),
+  indexed('GLASS_DIMMING', 'constant', 'theme', '遮罩后面页面保留多少明度'),
+  indexed('glassBackdrops', 'function', 'theme', '壁纸模糊成的两个背景色：整体与最难的一端'),
+  indexed('glassColor', 'function', 'theme', '玻璃色调在该种子的壁纸上显示成的不透明色'),
+  indexed('auditGlassTheme', 'function', 'theme', '只凭令牌把主题的每一对颜色重新量一遍', 'GlassThemeCheck'),
+  indexed('generateGlassThemeSeed', 'function', 'theme', '由配方生成一个主题种子', 'GlassThemeRecipe'),
+  indexed('DEFAULT_THEME_RECIPE', 'constant', 'theme', '邻近色相的默认配方，不含随机种子'),
+  indexed('oklchToHex', 'function', 'theme', 'OKLCH 转 #RRGGBB'),
+  indexed('GlassThemeStore', 'class', 'theme', '装着控件所用主题的仓库'),
+  indexed('GlassThemeProvider', 'provider', 'theme', '把主题仓库提供给里面的每个控件'),
+  indexed('GlassThemeSource', 'class', 'theme', '控件一侧读主题：属性、提供者或兜底'),
+  // 颜色运算
+  indexed('INK', 'constant', 'color', '白字读不出时用的深色墨'),
+  indexed('renderedOver', 'function', 'color', '半透明色画在不透明背景上显示成的颜色'),
+  indexed('glassOver', 'function', 'color', '带色调的玻璃在它模糊的背景上显示成的颜色'),
+  indexed('contrast', 'function', 'color', '两个不透明色呈现后的 WCAG 对比度'),
+  indexed('luminance', 'function', 'color', 'WCAG 相对亮度'),
+  indexed('lightness', 'function', 'color', '呈现后的 CIE L* 明度，0 到 100'),
+  indexed('readableOn', 'function', 'color', '该填充上的文字色：白或墨'),
+  indexed('mixColors', 'function', 'color', '在线性光里混合两个颜色'),
+  indexed('blurredColor', 'function', 'color', '这些颜色模糊成的颜色（线性光均值）'),
+  indexed('averageColor', 'function', 'color', '这些颜色在 sRGB 数值上的平均'),
+  indexed('shade', 'function', 'color', '亮度乘以一个因子，色相不变'),
+  indexed('withAlpha', 'function', 'color', '该颜色在给定 alpha 下的 rgba() 串'),
+  indexed('opaque', 'function', 'color', '颜色的不透明部分'),
+  indexed('rgbNumber', 'function', 'color', '网格渐变要的 0xRRGGBB 数'),
+  // 尺寸
+  indexed('GLASS_METRICS', 'constant', 'metrics', '默认基数推出的整套尺寸，库和应用都用它'),
+  indexed('DEFAULT_METRICS_BASE', 'constant', 'metrics', '四个默认基数：单位、卡片圆角、字号、最小圆角'),
+  indexed('makeGlassMetrics', 'function', 'metrics', '由四个基数推出整套尺寸', 'GlassMetrics', 'GlassMetricsBase'),
+  indexed('concentricRadius', 'function', 'metrics', '内缩表面与外层同心的圆角'),
+  indexed('pillRadius', 'function', 'metrics', '把该高度的表面变成胶囊的圆角'),
+  indexed('lineHeight', 'function', 'metrics', '该字号的行框高度'),
+  indexed('textStyle', 'function', 'metrics', '系统字体在该字号下的字体与行框', 'GlassTextStyle'),
+  indexed('touchExtension', 'function', 'metrics', '触摸区域要向两边各伸出多少才到 44 点'),
+  indexed('touchArea', 'function', 'metrics', '补足触摸目标的四个触摸区属性'),
+  // 动效与几何
+  indexed('GlassMotion', 'constant', 'motion', '每个玻璃控件用的七个弹簧'),
+  indexed('clamp', 'function', 'motion', '把值夹在两端之间'),
+  indexed('rubberBand', 'function', 'motion', '拉过行程尽头时元素伸出多远'),
+  indexed('rubberBandClamp', 'function', 'motion', '被拖元素显示的位置，过端橡皮筋'),
+  indexed('RUBBER_BAND_LIMIT', 'constant', 'motion', '橡皮筋默认伸出上限'),
+  indexed('Track', 'class', 'motion', '拇指、填充或胶囊走的水平行程'),
+  // 状态仓库与键盘
+  indexed('GlassStore', 'class', 'store', '活在控件之外、变了会告诉读者的值', 'GlassStoreListener'),
+  indexed('GlassStoreReader', 'class', 'store', '控件对最近的被提供仓库的视图'),
+  indexed('GlassAnimatedRenders', 'class', 'store', '仓库带动画地变时一起渲染的那批控件'),
+  indexed('GlassPresenceStore', 'class', 'store', '树的某一部分是否在屏幕上'),
+  indexed('GlassPresenceProvider', 'provider', 'store', '在保活的那部分外面提供在场仓库'),
+  indexed('watchPartAway', 'function', 'store', '组件所在的部分每次离开时调一次'),
+  indexed('GlassKeyboardStore', 'class', 'store', '屏幕键盘和它正在输入的文本框', 'GlassKeyboard'),
+  indexed('GlassKeyboardProvider', 'provider', 'store', '在应用外层提供键盘仓库'),
+  // 手势
+  indexed('DragGesture', 'class', 'gesture', '一根手指拖一个元素：开始、跟随、松手', 'DragGestureConfig', 'DragHandlers', 'DragSample', 'DragRelease', 'DragAxis', 'DragDirection'),
+  indexed('DraggableComponent', 'base', 'gesture', '沿轨道被拖的元素的基类', 'DragState'),
+  // 分页记账、交互与构建
+  indexed('GlassPagePresence', 'class', 'paging', '一起保活的页里哪一页在显示'),
+  indexed('GlassPagePrebuild', 'class', 'paging', '一次等待建一页的提前构建', 'GlassPagePrebuildConfig', 'GlassPageTimers'),
+  indexed('nextPageToBuild', 'function', 'paging', '下一个该建的页'),
+  indexed('pagesBuiltWith', 'function', 'paging', '加上一页之后的已建列表'),
+  indexed('PAGE_PREBUILD_INTERVAL_MS', 'constant', 'paging', '提前构建每页之前等的毫秒数'),
+  indexed('GlassInteraction', 'class', 'paging', '人是否正在触摸或滚动，等他停下才做的构建', 'GlassInteractionClock'),
+  indexed('glassInteraction', 'constant', 'paging', '应用里唯一的那个交互状态'),
+  indexed('GlassScrollActivity', 'class', 'paging', '应用自己的滚动视图向交互报告用'),
+  indexed('INTERACTION_QUIET_MS', 'constant', 'paging', '最后一次动作后仍算忙的毫秒数'),
+  indexed('INTERACTION_HOLD_LIMIT_MS', 'constant', 'paging', '一次按住最长算多久'),
+  indexed('BUILD_STEP_MS', 'constant', 'paging', '排队的构建每件之间隔的毫秒数'),
+];
+
+/** Every entry: the components, then the rest. */
+export const CATALOGUE_ENTRIES: readonly CatalogueEntry[] = [...COMPONENT_ENTRIES, ...INDEX_ENTRIES];
+
+/** How many types the entries list between them. */
+export const CATALOGUE_TYPE_COUNT = CATALOGUE_ENTRIES.reduce((count, entry) => count + entry.types.length, 0);
+
+/**
+ * Whether an entry is one a visitor looking for `query` wants: its name or one of its types
+ * holds the query, whatever the case. Every entry matches an empty query.
+ */
+export function entryMatches(entry: CatalogueEntry, query: string): boolean {
+  const wanted = query.trim().toLowerCase();
+  if (wanted.length === 0) {
+    return true;
+  }
+  return (
+    entry.name.toLowerCase().indexOf(wanted) >= 0 || entry.types.some(type => type.toLowerCase().indexOf(wanted) >= 0)
+  );
+}
+
+/** The entries of `layerId` among `entries`, in their order. */
+export function entriesOfLayer<Entry extends CatalogueEntry>(entries: readonly Entry[], layerId: string): Entry[] {
+  return entries.filter(entry => entry.layer === layerId);
+}

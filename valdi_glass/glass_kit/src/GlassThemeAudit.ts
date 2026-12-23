@@ -1,5 +1,5 @@
-import { contrast, glassOver, luminance, renderedOver } from './GlassColor';
-import { GLASS_CONTRAST, GlassTheme, GlassThemeSeed, glassBackdrops } from './GlassTheme';
+import { contrast, glassOver, lightness, luminance, renderedOver } from './GlassColor';
+import { GLASS_CONTRAST, GLASS_DIMMING, GlassTheme, GlassThemeSeed, glassBackdrops } from './GlassTheme';
 
 /** One thing a theme draws on another, and the contrast the renderer gives the two. */
 export interface GlassThemeCheck {
@@ -11,7 +11,10 @@ export interface GlassThemeCheck {
   foreground: string;
   ground: string;
   contrast: number;
-  /** The contrast the pair has to reach, or for a ghost, stay under. */
+  /**
+   * The contrast the pair has to reach, or for a ghost, stay under. For a scrim, `contrast` is
+   * the share of its lightness the card keeps behind it, and `floor` the share it is to keep.
+   */
   floor: number;
   passes: boolean;
 }
@@ -46,8 +49,37 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
     floor: GLASS_CONTRAST.ghost,
     passes: ghost <= GLASS_CONTRAST.ghost + 0.005,
   });
-  // Text on a panel is judged on the lightest and the darkest the panel can show.
-  const panels = [ranked[0], ranked[ranked.length - 1]];
+  // Text on a panel is judged on the lightest and the darkest the panel can show, over the page
+  // or over the page under the scrim of an overlay that takes the screen.
+  const dimmedPanels = pageShapes.map(shape => renderedOver(theme.panelTint, renderedOver(theme.modalScrim, shape)));
+  const shown = [...throughPanel, ...dimmedPanels].sort((a, b) => luminance(a) - luminance(b));
+  const panels = [shown[0], shown[shown.length - 1]];
+
+  // A scrim dims a card of the page to the share of its lightness that its dimming names: no
+  // less, or the page does not step back, and not much more, or it is no longer the page.
+  for (const [name, scrim, share] of [
+    ['modalScrim', theme.modalScrim, GLASS_DIMMING.modal],
+    ['sheetScrim', theme.sheetScrim, GLASS_DIMMING.sheet],
+  ] as const) {
+    const kept = lightness(renderedOver(scrim, middleCard)) / lightness(middleCard);
+    checks.push({
+      pair: `card behind ${name} (lightness kept)`,
+      backdrop: 'middle',
+      foreground: renderedOver(scrim, middleCard),
+      ground: middleCard,
+      contrast: Math.round(kept * 100) / 100,
+      floor: share,
+      passes: Math.abs(kept - share) <= 0.03,
+    });
+  }
+  // Behind a sheet the page is still read.
+  add(
+    'primaryText on card behind sheetScrim',
+    'middle',
+    renderedOver(theme.sheetScrim, renderedOver(theme.primaryText, middleCard)),
+    renderedOver(theme.sheetScrim, middleCard),
+    GLASS_CONTRAST.text,
+  );
 
   for (const backdrop of ['middle', 'hardest'] as const) {
     const wallpaper = ends[backdrop];
@@ -119,6 +151,14 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
       add('track against card', backdrop, track, card, GLASS_CONTRAST.step);
       add('control against card', backdrop, control, card, GLASS_CONTRAST.step);
       add('separator against card', backdrop, renderedOver(theme.separator, card), card, GLASS_CONTRAST.step);
+      // The knob's shadow, at its densest, is its edge on a light card; a lens's lift is what
+      // shows it on a dark one.
+      const shadow = theme.knobShadow.slice(theme.knobShadow.indexOf('rgba'));
+      if (theme.isLight) {
+        add('knob shadow against card', backdrop, renderedOver(shadow, card), card, GLASS_CONTRAST.step);
+      } else {
+        add('lens against card', backdrop, renderedOver(theme.lensTint, card), card, GLASS_CONTRAST.step);
+      }
     }
   }
   return checks;

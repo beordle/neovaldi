@@ -2,10 +2,13 @@ import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
+import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { LiquidGlass, MeshGradient } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
+import { CatalogueActions } from '../catalogue/CatalogueActions';
+import { CataloguePage } from '../catalogue/CataloguePage';
 import { CalculatorExhibit } from '../exhibits/CalculatorExhibit';
 import { ControlCardExhibit } from '../exhibits/ControlCardExhibit';
 import { ExhibitMemory } from '../exhibits/Exhibit';
@@ -18,6 +21,10 @@ const { height, radius, spacing, type } = GLASS_METRICS;
 
 /** The sidebar's rows: the catalog, then the theme the lab generates. */
 const SIDEBAR_THEME_LABELS = [...GALLERY_THEMES.map(item => item.label), 'Custom'];
+/** The two things the pane beside the sidebar shows. */
+const PANE_LABELS = ['展馆', '组件目录'];
+/** The catalogue's column is no wider than this, so that a row of specimens stays readable on a wide window. */
+const CATALOGUE_MAX_WIDTH = 720;
 
 export interface DesktopGalleryViewModel {
   title: string;
@@ -25,21 +32,33 @@ export interface DesktopGalleryViewModel {
   themeIndex: number;
   /** The recipe of the custom theme, which the lab edits. */
   customRecipe: GlassThemeRecipe;
+  /** Whether the pane shows the catalogue of the kit in place of the exhibits. */
+  catalogueOpen: boolean;
+  /** What the catalogue's specimens ask of the gallery. Left out while the wide layout mounts no overlays. */
+  catalogueActions?: CatalogueActions;
   onSelectTheme: (index: number) => void;
   onChangeCustomRecipe: (recipe: GlassThemeRecipe) => void;
+  onChangeCatalogueOpen: (catalogueOpen: boolean) => void;
 }
 
 /**
  * The wide layout: a sidebar of themes beside the exhibits of the phone's first page, arranged
- * in two columns. The exhibits are the phone's own, on the same stores.
+ * in two columns, or beside the catalogue of the kit. The exhibits and the catalogue are the
+ * phone's own, on the same stores. The catalogue is built when it is chosen and destroyed when
+ * the exhibits are chosen again: this layout has no pager to keep it.
  */
 export class DesktopGallery extends Component<DesktopGalleryViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
   private readonly themeHandlers = SIDEBAR_THEME_LABELS.map((_, index) => () => this.viewModel.onSelectTheme(index));
 
+  // The segmented control animates the change itself.
+  private onSelectPane = (index: number): void => {
+    this.viewModel.onChangeCatalogueOpen(index === 1);
+  };
+
   onRender(): void {
-    const { title, memory, themeIndex, customRecipe, onChangeCustomRecipe } = this.viewModel;
+    const { title, memory, themeIndex, customRecipe, catalogueOpen, catalogueActions, onChangeCustomRecipe } = this.viewModel;
     const { wallpaper, primaryText, secondaryText, selectionTint, selectionText } = this.themeSource.resolve();
     <view width="100%" height="100%" flexDirection="row" padding={16}>
       <MeshGradient
@@ -62,6 +81,15 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
       >
         <label value="Valdi TSX" font={systemBoldFont(20)} color={primaryText} height={28} marginBottom={4} />
         <label {...type.label} value="TSX · C++ Yoga · Liquid Glass" color={secondaryText} marginBottom={18} />
+
+        <layout marginBottom={spacing.cardGap}>
+          <GlassSegmentedControl
+            labels={PANE_LABELS}
+            selectedIndex={catalogueOpen ? 1 : 0}
+            onChange={this.onSelectPane}
+            height={height.compact}
+          />
+        </layout>
 
         {SIDEBAR_THEME_LABELS.forEach((label, idx) => {
           const active = idx === themeIndex;
@@ -111,21 +139,29 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
           marginBottom={18}
         />
 
-        <view flexDirection="row" alignItems="flex-start" marginBottom={12}>
-          <layout flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="column" marginRight={18}>
-            <ControlCardExhibit memory={memory} />
-            <ThemeLabExhibit
-              recipe={customRecipe}
-              applied={themeIndex === CUSTOM_THEME_INDEX}
-              onChangeRecipe={onChangeCustomRecipe}
-            />
+        {catalogueOpen ? (
+          <layout key="catalogue" flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="column" width="100%" maxWidth={CATALOGUE_MAX_WIDTH}>
+            <CataloguePage actions={catalogueActions} />
           </layout>
-          <layout width={280} flexDirection="column">
-            <CalculatorExhibit memory={memory} />
-          </layout>
-        </view>
+        ) : (
+          <view key="exhibits" flexDirection="column" width="100%">
+            <view flexDirection="row" alignItems="flex-start" marginBottom={12}>
+              <layout flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="column" marginRight={18}>
+                <ControlCardExhibit memory={memory} />
+                <ThemeLabExhibit
+                  recipe={customRecipe}
+                  applied={themeIndex === CUSTOM_THEME_INDEX}
+                  onChangeRecipe={onChangeCustomRecipe}
+                />
+              </layout>
+              <layout width={280} flexDirection="column">
+                <CalculatorExhibit memory={memory} />
+              </layout>
+            </view>
 
-        <MergePillsExhibit memory={memory} />
+            <MergePillsExhibit memory={memory} />
+          </view>
+        )}
       </view>
     </view>;
   }

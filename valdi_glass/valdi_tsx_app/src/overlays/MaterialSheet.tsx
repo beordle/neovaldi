@@ -8,7 +8,7 @@ import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { GalleryOpticsSource, GLASS_MATERIALS } from '../theme/GalleryOptics';
-import { OverlayViewModel, SHEET_SCRIM } from './PresentedOverlay';
+import { OverlayViewModel } from './PresentedOverlay';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
@@ -46,7 +46,7 @@ export class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, Mat
 
   onRender(): void {
     const { open, bottomInset, onDismiss } = this.viewModel;
-    const { panelTint, controlFill, primaryText, secondaryText, accent, onAccent } = this.themeSource.resolve();
+    const { panelTint, controlFill, primaryText, secondaryText, accent, onAccent, sheetScrim } = this.themeSource.resolve();
     const { activeMaterial, materialIndex } = this.opticsSource.resolve();
     const { dragY } = this.state;
     const progress = open ? Math.max(0, Math.min(1, 1 - dragY / SHEET_HEIGHT)) : 0;
@@ -54,7 +54,7 @@ export class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, Mat
       open={open}
       onDismiss={onDismiss}
       placement="bottom"
-      scrimColor={SHEET_SCRIM}
+      scrimColor={sheetScrim}
       transition="slide"
       travel={SHEET_HEIGHT + bottomInset + SHEET_PARKED_MARGIN}
       dragToDismiss={true}

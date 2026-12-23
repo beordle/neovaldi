@@ -6,6 +6,11 @@ on:
       - "valdi_glass/**"
       - "snap_drawing/src/**"
       - "valdi/src/valdi/snap_drawing/**"
+      # The component library is type-checked and its specs are run against these as source.
+      - "src/valdi_modules/src/valdi/_configs/**"
+      - "src/valdi_modules/src/valdi/valdi_core/**"
+      - "src/valdi_modules/src/valdi/valdi_tsx/**"
+      - "src/valdi_modules/src/valdi/jasmine/**"
       - ".github/workflows/glass-checks.yml"
   push:
     branches: [main]
@@ -13,6 +18,11 @@ on:
       - "valdi_glass/**"
       - "snap_drawing/src/**"
       - "valdi/src/valdi/snap_drawing/**"
+      # The component library is type-checked and its specs are run against these as source.
+      - "src/valdi_modules/src/valdi/_configs/**"
+      - "src/valdi_modules/src/valdi/valdi_core/**"
+      - "src/valdi_modules/src/valdi/valdi_tsx/**"
+      - "src/valdi_modules/src/valdi/jasmine/**"
 
 concurrency:
   group: glass-checks-${{ github.ref }}
@@ -46,3 +56,21 @@ jobs:
 
       - name: Check the skip_drawing fork against its recorded difference from upstream
         run: valdi_glass/tools/check_skip_drawing_drift.sh
+
+  kit:
+    name: Component library types and specs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      # The TypeScript that valdi_glass/package-lock.json pins. Nothing else is installed.
+      - name: Install the pinned TypeScript
+        working-directory: valdi_glass
+        run: npm ci
+      - name: Type-check glass_kit and valdi_tsx_app
+        run: valdi_glass/tools/check_kit_types.sh
+      # The specs of the component library and of the gallery, in node. Bazel has them too, in
+      # //valdi_glass/glass_kit:test and //valdi_glass/valdi_tsx_app:test, which this workflow
+      # does not run.
+      - name: Run the glass_kit and valdi_tsx_app specs
+        run: valdi_glass/tools/run_kit_specs.sh
