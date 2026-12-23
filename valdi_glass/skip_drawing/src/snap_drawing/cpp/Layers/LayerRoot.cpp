@@ -424,6 +424,10 @@ bool LayerRoot::stepFrameDirect(TimePoint absoluteFrameTime) {
     }
 
     bool shouldDraw = _needsDisplay || _glassInMotion;
+    if (_needsDisplay && _contentLayer != nullptr) {
+        // Nothing draws the layers on this path, so this is where their display requests are answered.
+        _contentLayer->acknowledgeDisplay();
+    }
     _needsDisplay = false;
     _didEnqueueFrame = false;
     _processingFrame = false;

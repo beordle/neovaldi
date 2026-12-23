@@ -25,6 +25,12 @@ export interface GlassTheme {
   selectionTint: string;
   /** Tint of floating chrome such as a tab bar. */
   chromeTint: string;
+  /** Tint of a panel that floats over the page and carries text: a sheet, an alert, a menu, a toast. */
+  panelTint: string;
+  /** A hairline between two things on the same surface. */
+  separator: string;
+  /** Fill of a knob that rides on a track. It carries a shadow, which is what shows it on a light surface. */
+  thumbFill: string;
   /** The colour of what is on, selected or the main action. */
   accent: string;
   /** Text and icons on a fill of `accent`. */
@@ -33,6 +39,12 @@ export interface GlassTheme {
   accentTint: string;
   /** The colour of an action that deletes or cannot be undone. The same in every theme. */
   destructive: string;
+  /** The colour of something that went well or is ready. The same in every theme. */
+  positive: string;
+  /** The colour of something that needs attention. The same in every theme. */
+  warning: string;
+  /** Text and icons on a fill of `destructive`, `positive` or `warning`. */
+  onStatus: string;
 }
 
 /**
@@ -56,6 +68,8 @@ export interface GlassThemeSeed {
 }
 
 const DESTRUCTIVE = '#FF453A';
+const POSITIVE = '#30D158';
+const WARNING = '#FF9F0A';
 
 const DARK_SURFACES = {
   primaryText: '#FFFFFF',
@@ -67,6 +81,9 @@ const DARK_SURFACES = {
   platterPressedFill: 'rgba(255,255,255,0.20)',
   selectionTint: 'rgba(255,255,255,0.20)',
   chromeTint: 'rgba(20,24,38,0.46)',
+  panelTint: 'rgba(22,26,42,0.80)',
+  separator: 'rgba(255,255,255,0.16)',
+  thumbFill: '#FFFFFF',
 };
 
 const LIGHT_SURFACES = {
@@ -79,6 +96,9 @@ const LIGHT_SURFACES = {
   platterPressedFill: 'rgba(0,0,0,0.11)',
   selectionTint: 'rgba(255,255,255,0.82)',
   chromeTint: 'rgba(255,255,255,0.62)',
+  panelTint: 'rgba(255,255,255,0.84)',
+  separator: 'rgba(0,0,0,0.10)',
+  thumbFill: '#FFFFFF',
 };
 
 /** The surface tints of a `deep` dark theme. */
@@ -88,6 +108,7 @@ function deepSurfaces(seed: GlassThemeSeed): typeof DARK_SURFACES {
     ...DARK_SURFACES,
     surfaceTint: withAlpha(surface, 0.44),
     chromeTint: withAlpha(shade(surface, 0.65), 0.6),
+    panelTint: withAlpha(shade(surface, 0.55), 0.84),
     trackFill: 'rgba(0,0,0,0.26)',
     controlFill: 'rgba(255,255,255,0.13)',
     // On coloured glass a recess is darker than the surface, not lighter.
@@ -108,6 +129,9 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     onAccent: readableOn(seed.accent),
     accentTint: withAlpha(seed.accent, 0.62),
     destructive: DESTRUCTIVE,
+    positive: POSITIVE,
+    warning: WARNING,
+    onStatus: '#FFFFFF',
   };
 }
 

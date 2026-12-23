@@ -645,8 +645,20 @@ void Layer::setNeedsDisplay() {
 
         _cachedForeground.clear();
         _cachedContent.clear();
+    }
+    // Outside the guard: a root that presents the tree directly never draws this layer, so its own flag stays
+    // set, and the request must still reach the root.
+    setChildNeedsDisplay();
+}
 
-        setChildNeedsDisplay();
+void Layer::acknowledgeDisplay() {
+    if (!_childNeedsDisplay) {
+        return;
+    }
+    _childNeedsDisplay = false;
+    auto children = _children.readAccess();
+    for (const auto& child : *children) {
+        child->acknowledgeDisplay();
     }
 }
 

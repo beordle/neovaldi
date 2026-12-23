@@ -483,6 +483,38 @@ TEST(TouchDispatcher, canCancelOtherGesturesOnStart) {
     ASSERT_TRUE(root->getTouchDispatcher().isEmpty());
 }
 
+TEST(TouchDispatcher, deeperGestureWinsWhenBothStartOnTheSameEvent) {
+    auto root = makeRoot();
+
+    auto rootView = createView(0, 0, 100, 100);
+    auto childView = createView(25, 25, 50, 50);
+    rootView->addChild(childView);
+
+    root->setContentLayer(rootView, ContentLayerSizingModeMatchSize);
+
+    // Two drags that cannot recognize together and do not wait on each other, as a slider inside a scroll.
+    auto outerDrag = addDragGesture(rootView);
+    auto innerDrag = addDragGesture(childView);
+
+    root->dispatchTouchEvent(createTouchEvent(TouchEventTypeDown, 30, 35));
+    ASSERT_EQ(GestureRecognizerStatePossible, outerDrag->state);
+    ASSERT_EQ(GestureRecognizerStatePossible, innerDrag->state);
+
+    // Both pass the slop on this event.
+    root->dispatchTouchEvent(
+        createTouchEvent(TouchEventTypeMoved, 30 + GesturesConfiguration::getDefault().dragTouchSlop, 35));
+
+    ASSERT_EQ(GestureRecognizerStateBegan, innerDrag->state);
+    ASSERT_NE(GestureRecognizerStateBegan, outerDrag->state);
+    ASSERT_NE(GestureRecognizerStateChanged, outerDrag->state);
+
+    root->dispatchTouchEvent(
+        createTouchEvent(TouchEventTypeUp, 30 + GesturesConfiguration::getDefault().dragTouchSlop, 35));
+
+    ASSERT_EQ(GestureRecognizerStateEnded, innerDrag->state);
+    ASSERT_TRUE(root->getTouchDispatcher().isEmpty());
+}
+
 TEST(TouchDispatcher, canRefreshTouchGestures) {
     auto root = makeRoot();
 

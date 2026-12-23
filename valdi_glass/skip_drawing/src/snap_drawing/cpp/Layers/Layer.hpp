@@ -159,6 +159,11 @@ public:
     void setNeedsLayout();
     void requestLayout(ILayer* layer) override;
     void setChildNeedsDisplay() override;
+    /**
+     * Notes that a frame showed this subtree as it is, for a root that presents the tree without drawing it.
+     * Until then a further display request from inside the subtree does not reach the root again.
+     */
+    void acknowledgeDisplay();
 
     void requestFocus(ILayer* layer) override;
 

@@ -367,7 +367,9 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().merge_group = 0;
+                // A group always has an id of its own; only a plain layer goes back to none.
+                auto* grp = dynamic_cast<LiquidGlassGroupLayer*>(view.get());
+                view->optical().merge_group = grp != nullptr ? grp->groupId() : 0;
                 view->setNeedsDisplay();
             }));
 
