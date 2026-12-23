@@ -352,6 +352,8 @@ async function refreshCount(session) {
 }
 
 async function startRefresh(session) {
+  // From rest: the card is still springing back for a moment after a refresh has counted.
+  await session.settle();
   await session.tap(REFRESH_CARD);
   await session.waitFor(() => session.has(REFRESHING), 3000, 50, 'the refresh to start');
 }
