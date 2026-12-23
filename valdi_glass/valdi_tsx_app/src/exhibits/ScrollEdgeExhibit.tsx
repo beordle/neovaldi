@@ -1,15 +1,17 @@
 import { VariableBlur } from 'glass_kit/src/GlassSurface';
+import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
-import { ThemeTokens } from '../theme/tokens';
 
 export interface ScrollEdgeViewModel {
-  t: ThemeTokens;
 }
 
 /** Progressive blur banner, as a scroll edge effect draws it. */
 export class ScrollEdgeExhibit extends Component<ScrollEdgeViewModel> {
+  private readonly themeSource = new GlassThemeSource(this);
+
   onRender(): void {
+    const theme = this.themeSource.resolve();
     <VariableBlur
       width="100%"
       height={46}
@@ -23,7 +25,7 @@ export class ScrollEdgeExhibit extends Component<ScrollEdgeViewModel> {
         value="scrollEdgeEffectStyle · 4-Tap 渐进模糊边缘"
         font={systemBoldFont(12)}
         textAlign="center"
-        color={this.viewModel.t.primaryText}
+        color={theme.primaryText}
         width="100%"
         height={18}
       />

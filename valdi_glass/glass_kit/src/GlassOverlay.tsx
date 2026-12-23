@@ -1,74 +1,208 @@
-import { Component } from 'valdi_core/src/Component';
+import { StatefulComponent } from 'valdi_core/src/Component';
+import { DragEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
+import { ElementFrame } from 'valdi_tsx/src/Geometry';
+import { rubberBand } from './GlassGeometry';
 import { GlassMotion } from './GlassMotion';
 
-/** How far the content travels while it arrives or leaves, in points. */
-const TRAVEL = 36;
+/** How far fading content travels while it arrives or leaves, in points. */
+const FADE_TRAVEL = 36;
+/** Content released after being dragged further than this toward its edge is dismissed. */
+const DISMISS_DRAG = 75;
+/** How far the content follows a finger toward its edge. */
+const MAX_DRAG = 280;
+/** The most the content stretches when dragged away from its edge. */
+const REVERSE_DRAG_LIMIT = 60;
 
-export type GlassOverlayPlacement = 'center' | 'bottom' | 'top' | 'free';
+export type GlassOverlayPlacement = 'center' | 'bottom' | 'top' | 'left' | 'right' | 'free';
+
+export type GlassOverlayTransition = 'fade' | 'slide';
 
 export interface GlassOverlayViewModel {
   open: boolean;
-  /** Called when the area outside the content is tapped. */
+  /** Called when the area outside the content is tapped, and when the content is dragged away. */
   onDismiss?: () => void;
   /**
-   * Where the content sits. `center`, `bottom` and `top` align it within the overlay; `free`
-   * leaves positioning to the content itself, for surfaces anchored to another element.
-   * Defaults to `center`.
+   * Where the content sits. `center` centres it; `bottom`, `top`, `left` and `right` place it
+   * against that edge, centred along it unless its own `alignSelf` says otherwise; `free` leaves
+   * positioning to the content itself, for surfaces anchored to another element. Defaults to
+   * `center`.
    */
   placement?: GlassOverlayPlacement;
-  /** Color dimming everything behind the content. Leave out for no dimming. */
+  /**
+   * Whether the overlay takes the screen: touches outside the content do not reach what is
+   * underneath, and a tap there dismisses. A banner or a toast sets this false and floats above
+   * a screen that stays in use. Defaults to true.
+   */
+  modal?: boolean;
+  /** Color dimming everything behind the content of a modal overlay. Leave out for no dimming. */
   scrimColor?: string;
   /** Space kept free between the content and the edge it is placed against. */
   edgeInset?: number;
+  /**
+   * How the content arrives and leaves. `fade` fades it over a short travel. `slide` moves it in
+   * whole from beyond the edge it is placed against, as a sheet or a banner does. Defaults to
+   * `fade`.
+   */
+  transition?: GlassOverlayTransition;
+  /**
+   * How far the content travels, in points. A sliding surface gives its own extent plus its
+   * inset, which is what takes it just off screen; without it a slide covers the whole overlay,
+   * which suits content about as large as the overlay.
+   */
+  travel?: number;
+  /**
+   * Whether a drag toward the edge the content came from moves the content with the finger and,
+   * released far enough, dismisses. A drag the other way stretches a little and springs back.
+   * The drag is taken anywhere on the overlay.
+   */
+  dragToDismiss?: boolean;
+  /**
+   * Called with how far the content is dragged toward its edge, in points, as that changes;
+   * negative while it is stretched the other way. For content that changes with the drag.
+   */
+  onDragOffsetChange?: (offset: number) => void;
   children?: unknown;
 }
 
+interface GlassOverlayState {
+  /** Size of the overlay; 0 until the first layout pass. */
+  width: number;
+  height: number;
+  /** How far the content is dragged toward its edge. */
+  dragOffset: number;
+}
+
 /**
- * A full-size layer presenting its children above the rest of the screen. While closed the
- * content is transparent, which the renderer skips entirely, and takes no touches. While open,
- * touches outside the content do not reach what is underneath.
+ * A full-size layer presenting its children above the rest of the screen. While closed it takes
+ * no touches, and its content is either transparent, which the renderer skips entirely, or, when
+ * it slides, off screen.
  *
  * The overlay follows `open`; change it inside `animate(GlassMotion.open | dismiss, ...)` to
- * have the content fade and slide. Place it as the last child of the element it should cover.
+ * have the content animate in and out. Place it as the last child of the element it should cover.
  */
-export class GlassOverlay extends Component<GlassOverlayViewModel> {
-  onRender(): void {
-    const { open, scrimColor } = this.viewModel;
-    const placement = this.viewModel.placement ?? 'center';
-    const edgeInset = this.viewModel.edgeInset ?? 0;
+export class GlassOverlay extends StatefulComponent<GlassOverlayViewModel, GlassOverlayState> {
+  state: GlassOverlayState = { width: 0, height: 0, dragOffset: 0 };
 
-    <view position="absolute" left={0} top={0} width="100%" height="100%" touchEnabled={open}>
+  private get placement(): GlassOverlayPlacement {
+    return this.viewModel.placement ?? 'center';
+  }
+
+  /** Whether the content arrives and leaves along the horizontal axis. */
+  private get horizontal(): boolean {
+    return this.placement === 'left' || this.placement === 'right';
+  }
+
+  /** 1 when the content leaves toward the bottom or the right, -1 toward the top or the left. */
+  private get direction(): number {
+    return this.placement === 'top' || this.placement === 'left' ? -1 : 1;
+  }
+
+  /** How far the closed content sits from its place; undefined for a slide not yet measured. */
+  private closedTravel(): number | undefined {
+    const { travel, transition } = this.viewModel;
+    if (travel !== undefined) {
+      return travel;
+    }
+    if (transition !== 'slide') {
+      return FADE_TRAVEL;
+    }
+    const extent = this.horizontal ? this.state.width : this.state.height;
+    return extent > 0 ? extent : undefined;
+  }
+
+  onRender(): void {
+    const { open, scrimColor, dragToDismiss } = this.viewModel;
+    const placement = this.placement;
+    const edgeInset = this.viewModel.edgeInset ?? 0;
+    const modal = this.viewModel.modal ?? true;
+    const travel = this.closedTravel();
+    const offset = (open ? this.state.dragOffset : travel ?? 0) * this.direction;
+    const visible = open || (this.viewModel.transition === 'slide' && travel !== undefined);
+
+    <view
+      position="absolute"
+      left={0}
+      top={0}
+      width="100%"
+      height="100%"
+      touchEnabled={open}
+      onLayout={this.onLayout}
+      onDrag={dragToDismiss ? this.onDrag : undefined}
+    >
+      {modal ? (
+        <view
+          position="absolute"
+          left={0}
+          top={0}
+          width="100%"
+          height="100%"
+          backgroundColor={scrimColor}
+          opacity={open ? 1 : 0}
+          onTap={this.onTapOutside}
+        />
+      ) : undefined}
       <view
         position="absolute"
         left={0}
         top={0}
         width="100%"
         height="100%"
-        backgroundColor={scrimColor}
-        opacity={open ? 1 : 0}
-        onTap={this.onTapOutside}
-      />
-      <view
-        position="absolute"
-        left={0}
-        top={0}
-        width="100%"
-        height="100%"
-        justifyContent={placement === 'bottom' ? 'flex-end' : placement === 'top' ? 'flex-start' : 'center'}
+        flexDirection={this.horizontal ? 'row' : 'column'}
+        justifyContent={
+          placement === 'bottom' || placement === 'right'
+            ? 'flex-end'
+            : placement === 'top' || placement === 'left'
+            ? 'flex-start'
+            : 'center'
+        }
         alignItems={placement === 'free' ? 'stretch' : 'center'}
         paddingBottom={placement === 'bottom' ? edgeInset : 0}
         paddingTop={placement === 'top' ? edgeInset : 0}
-        opacity={open ? 1 : 0}
-        translationY={open ? 0 : placement === 'top' ? -TRAVEL : TRAVEL}
+        paddingLeft={placement === 'left' ? edgeInset : 0}
+        paddingRight={placement === 'right' ? edgeInset : 0}
+        opacity={visible ? 1 : 0}
+        translationX={this.horizontal ? offset : 0}
+        translationY={this.horizontal ? 0 : offset}
       >
         <slot />
       </view>
     </view>;
   }
 
+  private onLayout = (frame: ElementFrame): void => {
+    if (frame.width !== this.state.width || frame.height !== this.state.height) {
+      this.setState({ width: frame.width, height: frame.height });
+    }
+  };
+
   private onTapOutside = (): void => {
     this.animate(GlassMotion.dismiss, () => {
       this.viewModel.onDismiss?.();
     });
   };
+
+  private onDrag = (event: DragEvent): void => {
+    if (!this.viewModel.open) {
+      return;
+    }
+    if (event.state === TouchEventState.Started || event.state === TouchEventState.Changed) {
+      const toward = (this.horizontal ? event.deltaX : event.deltaY) * this.direction;
+      this.setDragOffset(toward < 0 ? rubberBand(toward, REVERSE_DRAG_LIMIT) : Math.min(MAX_DRAG, toward));
+      return;
+    }
+    const dismissed = this.state.dragOffset > DISMISS_DRAG;
+    this.animate(GlassMotion.settle, () => {
+      if (dismissed) {
+        this.viewModel.onDismiss?.();
+      }
+      this.setDragOffset(0);
+    });
+  };
+
+  private setDragOffset(offset: number): void {
+    if (offset !== this.state.dragOffset) {
+      this.setState({ dragOffset: offset });
+      this.viewModel.onDragOffsetChange?.(offset);
+    }
+  }
 }

@@ -1,10 +1,10 @@
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
+import { ExhibitCard } from './ExhibitCard';
 
 const REACTION_EMOJIS: Array<{ icon: GlassIconName; name: string; color: string }> = [
   { icon: 'thumbsUp', name: '赞同', color: '#0A84FF' },
@@ -72,18 +72,14 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
   };
 
   onRender(): void {
-    const { isLight, primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
+    const { isLight, primaryText } = this.themeSource.resolve();
     const selected = REACTION_EMOJIS[this.state.reactionIdx];
-    <LiquidGlass
-      {...GlassMaterials.row}
+    <ExhibitCard
+      material="row"
       width="100%"
       height={118}
       marginBottom={14}
       borderRadius={26}
-      glassBlurRadius={cardBlur}
-      glassTint={cardTint}
-      refractStrength={liveRefract}
-      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}
     >
@@ -132,6 +128,6 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
           </LiquidGlass>;
         })}
       </LiquidGlass>
-    </LiquidGlass>;
+    </ExhibitCard>;
   }
 }

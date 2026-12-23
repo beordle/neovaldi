@@ -1,26 +1,27 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
-import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
+import { OpticalView } from 'glass_kit/src/GlassSurface';
+import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { ThemeTokens } from '../theme/tokens';
+import { DisplaySettingsSource, MAX_REFRACTION_LEVEL } from '../stores/DisplaySettingsStore';
+import { ExhibitCard } from './ExhibitCard';
 
-export interface StepperGaugeViewModel {
-  t: ThemeTokens;
-  /** 0..10. Owned by the gallery because the navigation detail shows it too. */
-  value: number;
-  onChange: (value: number) => void;
-}
+/**
+ * Stepper pill driving a linear gauge. The level it steps is the display settings' refraction
+ * level, which the navigation detail shows too.
+ */
+export class StepperGaugeExhibit extends Component {
+  private readonly themeSource = new GlassThemeSource(this);
+  private readonly settingsSource = new DisplaySettingsSource(this);
 
-/** Stepper pill driving a linear gauge. */
-export class StepperGaugeExhibit extends Component<StepperGaugeViewModel> {
   private step(delta: number): void {
-    const next = Math.max(0, Math.min(10, this.viewModel.value + delta));
+    const level = this.settingsSource.resolve().refractionLevel;
+    const next = Math.max(0, Math.min(MAX_REFRACTION_LEVEL, level + delta));
     this.animate(GlassMotion.settle, () => {
-      this.viewModel.onChange(next);
+      this.settingsSource.store?.setRefractionLevel(next);
     });
   }
 
@@ -28,25 +29,22 @@ export class StepperGaugeExhibit extends Component<StepperGaugeViewModel> {
   private onStepUp = (): void => this.step(1);
 
   onRender(): void {
-    const { t, value } = this.viewModel;
-    const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = t;
-    <LiquidGlass
-      {...GlassMaterials.stage}
+    const value = this.settingsSource.resolve().refractionLevel;
+    const theme = this.themeSource.resolve();
+    const { isLight, primaryText, secondaryText } = theme;
+    <ExhibitCard
+      material="stage"
       width="100%"
       height={118}
       marginBottom={12}
       borderRadius={24}
-      glassBlurRadius={cardBlur}
-      glassTint={cardTint}
-      refractStrength={liveRefract}
-      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}
     >
       <view flexDirection="row" alignItems="center" justifyContent="space-between" height={40} marginBottom={12}>
         <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={38}>
           <label value="Stepper + Gauge" font={systemBoldFont(15)} color={primaryText} height={20} />
-          <label value={`玻璃折射等级：${value} / 10`} font={systemFont(11)} color={subText} height={16} />
+          <label value={`玻璃折射等级：${value} / ${MAX_REFRACTION_LEVEL}`} font={systemFont(11)} color={secondaryText} height={16} />
         </view>
         <GlassPlatter
           width={108}
@@ -70,10 +68,10 @@ export class StepperGaugeExhibit extends Component<StepperGaugeViewModel> {
           height={12}
           borderRadius={6}
           backgroundColor="#30D158"
-          backgroundColorEnd={t.theme.accent}
+          backgroundColorEnd={theme.accent}
           gradAngle={0}
         />
       </view>
-    </LiquidGlass>;
+    </ExhibitCard>;
   }
 }

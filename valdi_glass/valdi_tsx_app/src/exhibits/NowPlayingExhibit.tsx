@@ -29,7 +29,9 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
 
   onRender(): void {
     const s = this.state;
-    const { theme, isLight, primaryText, subText, activeMaterial } = this.viewModel.t;
+    const theme = this.themeSource.resolve();
+    const { isLight, primaryText, secondaryText } = theme;
+    const { activeMaterial } = this.opticsSource.resolve();
     <LiquidGlass
       {...GlassMaterials.card}
       width="100%"
@@ -57,7 +59,7 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
       </OpticalView>
       <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={36} justifyContent="center">
         <label value="Tahoe 26 · Liquid Glass" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <label value={s.isPlaying ? '正在播放 · TabViewBottomAccessory' : '已暂停 · 点击右侧继续'} font={systemFont(11)} color={subText} height={15} />
+        <label value={s.isPlaying ? '正在播放 · TabViewBottomAccessory' : '已暂停 · 点击右侧继续'} font={systemFont(11)} color={secondaryText} height={15} />
       </view>
       <GlassPressable
         width={38}

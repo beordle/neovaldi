@@ -1,3 +1,4 @@
+import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { Component } from 'valdi_core/src/Component';
 import { ButtonStylesExhibit } from '../exhibits/ButtonStylesExhibit';
 import { DockTriggersExhibit } from '../exhibits/DockTriggersExhibit';
@@ -5,42 +6,44 @@ import { ExhibitMemory } from '../exhibits/Exhibit';
 import { MorphCapsuleExhibit } from '../exhibits/MorphCapsuleExhibit';
 import { NowPlayingExhibit } from '../exhibits/NowPlayingExhibit';
 import { ScrollEdgeExhibit } from '../exhibits/ScrollEdgeExhibit';
-import { TahoeGlassController, ThemeTokens } from '../theme/tokens';
+import { OverlayId } from '../overlays/OverlayId';
 
 export interface ControlsTabViewModel {
-  app: TahoeGlassController;
-  t: ThemeTokens;
   memory: ExhibitMemory;
   /** The status line under the button styles. */
   actionToast: string;
   tabMinimized: boolean;
   menuOpen: boolean;
+  /** Replaces the status line. */
+  showActionToast: (message: string) => void;
+  onToggleDockMinimized: () => void;
+  /** Presents an overlay, or dismisses it if it is showing, on `motion` if given. */
+  onToggleOverlay: (overlay: OverlayId, motion?: SpringAnimationOptions) => void;
 }
 
 /** The second page: button styles, the morphing capsule, the dock triggers and the player. */
 export class ControlsTab extends Component<ControlsTabViewModel> {
   private onToggleSheet = (): void => {
-    this.viewModel.app.toggle('sheet');
+    this.viewModel.onToggleOverlay('sheet');
   };
 
   private onToggleMenu = (): void => {
-    this.viewModel.app.toggle('menu');
+    this.viewModel.onToggleOverlay('menu');
   };
 
   onRender(): void {
-    const { app, t, memory, actionToast, tabMinimized, menuOpen } = this.viewModel;
+    const { memory, actionToast, tabMinimized, menuOpen, showActionToast, onToggleDockMinimized } = this.viewModel;
     <view flexDirection="column" width="100%">
-      <ScrollEdgeExhibit t={t} />
-      <ButtonStylesExhibit t={t} memory={memory} actionToast={actionToast} showActionToast={app.showActionToast} />
-      <MorphCapsuleExhibit t={t} memory={memory} showActionToast={app.showActionToast} onToggleSheet={this.onToggleSheet} />
+      <ScrollEdgeExhibit />
+      <ButtonStylesExhibit memory={memory} actionToast={actionToast} showActionToast={showActionToast} />
+      <MorphCapsuleExhibit memory={memory} showActionToast={showActionToast} onToggleSheet={this.onToggleSheet} />
       <DockTriggersExhibit
-        t={t}
         tabMinimized={tabMinimized}
         menuOpen={menuOpen}
-        onToggleDockMinimized={app.onToggleDockMinimized}
+        onToggleDockMinimized={onToggleDockMinimized}
         onToggleMenu={this.onToggleMenu}
       />
-      <NowPlayingExhibit t={t} memory={memory} showActionToast={app.showActionToast} />
+      <NowPlayingExhibit memory={memory} showActionToast={showActionToast} />
     </view>;
   }
 }

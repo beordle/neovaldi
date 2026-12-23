@@ -1,13 +1,12 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { concentricRadius, GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassSlider } from 'glass_kit/src/GlassSlider';
-import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { refractStrengthFor } from '../theme/tokens';
+import { refractStrengthFor } from '../theme/GalleryOptics';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
+import { ExhibitCard } from './ExhibitCard';
 
 // The control card and the padding its tiles are inset by; the tiles' corners follow from both.
 const CARD_RADIUS = 24;
@@ -18,13 +17,6 @@ const STEP_RATIOS = [0.06, 0.28, 0.52, 0.76, 1.0];
 /** Two values closer than this count as the same step. */
 const STEP_TOLERANCE = 0.005;
 
-export interface ControlCardViewModel extends ExhibitViewModel {
-  /** The refraction every card on the page currently uses, from 0 to 1. The slider shows it. */
-  refraction: number;
-  /** Called when the slider settles on a value or a step button is tapped, to change `refraction`. */
-  onRefractionChange: (value: number) => void;
-}
-
 interface ControlCardState {
   wifiOn: boolean;
   airdropOn: boolean;
@@ -33,10 +25,11 @@ interface ControlCardState {
 }
 
 /**
- * Control Center card: Wi-Fi and AirDrop tiles over the refraction slider. The card bends by the
- * slider's live position while it is dragged; the rest of the page follows once it settles.
+ * Control Center card: Wi-Fi and AirDrop tiles over the slider that shows and sets the page's
+ * refraction. The card bends by the slider's live position while it is dragged; the rest of the
+ * page follows once it settles.
  */
-export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCardState> {
+export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardState> {
   state: ControlCardState = {
     wifiOn: true,
     airdropOn: true,
@@ -52,7 +45,7 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
 
   /** The refraction on display: the finger's during a drag, the page's otherwise. */
   private liveRefraction(): number {
-    return this.state.heldRefraction ?? this.viewModel.refraction;
+    return this.state.heldRefraction ?? this.opticsSource.resolve().refraction;
   }
 
   private onToggleWifi = (): void => {
@@ -68,19 +61,19 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
   };
 
   private onSliderCommit = (value: number): void => {
-    this.viewModel.onRefractionChange(value);
+    this.opticsSource.store?.setRefraction(value);
     this.setState({ heldRefraction: undefined });
   };
 
   /** Moves to the nearest step below (`direction` -1) or above (1) the current value, if there is one. */
   private stepSlider(direction: -1 | 1): void {
-    const current = this.viewModel.refraction;
+    const current = this.opticsSource.resolve().refraction;
     const next =
       direction > 0
         ? STEP_RATIOS.find(step => step > current + STEP_TOLERANCE)
         : [...STEP_RATIOS].reverse().find(step => step < current - STEP_TOLERANCE);
     if (next !== undefined) {
-      this.animate(GlassMotion.select, () => this.viewModel.onRefractionChange(next));
+      this.animate(GlassMotion.select, () => this.opticsSource.store?.setRefraction(next));
     }
   }
 
@@ -90,17 +83,15 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
   onRender(): void {
     const s = this.state;
     const refraction = this.liveRefraction();
-    const { theme, isLight, primaryText, subText, cardTint, activeMaterial, cardBlur } = this.viewModel.t;
-    <LiquidGlass
-      {...GlassMaterials.panel}
+    const theme = this.themeSource.resolve();
+    const { isLight, primaryText, secondaryText } = theme;
+    <ExhibitCard
+      material="panel"
       width="100%"
       height={188}
       marginBottom={10}
       borderRadius={CARD_RADIUS}
-      glassBlurRadius={cardBlur}
-      glassTint={cardTint}
       refractStrength={refractStrengthFor(refraction)}
-      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={CARD_PADDING}
     >
@@ -128,7 +119,7 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
             <GlassIcon name="wifi" size={18} color={s.wifiOn ? theme.onAccent : '#FFFFFF'} />
           </view>
           <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />
-          <label value={s.wifiOn ? 'Tahoe-5G' : '已关闭'} font={systemFont(11)} color={subText} height={15} />
+          <label value={s.wifiOn ? 'Tahoe-5G' : '已关闭'} font={systemFont(11)} color={secondaryText} height={15} />
         </GlassPlatter>
         <GlassPlatter
           flexGrow={1}
@@ -152,14 +143,14 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
             <GlassIcon name="target" size={18} color="#FFFFFF" />
           </view>
           <label value="AirDrop" font={systemBoldFont(14)} color={primaryText} height={18} />
-          <label value={s.airdropOn ? '仅限联系人' : '已关闭'} font={systemFont(11)} color={subText} height={15} />
+          <label value={s.airdropOn ? '仅限联系人' : '已关闭'} font={systemFont(11)} color={secondaryText} height={15} />
         </GlassPlatter>
       </view>
 
       <label
         value={`液态折射强度 · ${Math.round(refraction * 100)}%`}
         font={systemBoldFont(12)}
-        color={subText}
+        color={secondaryText}
         height={18}
         marginBottom={8}
       />
@@ -200,6 +191,6 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
           <GlassIcon name="plus" size={20} color={primaryText} />
         </GlassPressable>
       </view>
-    </LiquidGlass>;
+    </ExhibitCard>;
   }
 }

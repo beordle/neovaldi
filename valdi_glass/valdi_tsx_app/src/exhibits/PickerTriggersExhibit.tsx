@@ -1,36 +1,37 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
-import { LiquidGlass } from 'glass_kit/src/GlassSurface';
+import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { ThemeTokens } from '../theme/tokens';
+import { DateSelectionSource } from '../stores/DateSelectionStore';
+import { PullMenuSource } from '../stores/PullMenuStore';
+import { ExhibitCard } from './ExhibitCard';
 
 export interface PickerTriggersViewModel {
-  t: ThemeTokens;
-  selectedDay: number;
-  menuChoice: string;
-  badgeCount: number;
   onOpenDatePicker: () => void;
   onOpenPullMenu: () => void;
 }
 
 /** Two cards opening the calendar and the pull-down menu; each shows the overlay's current choice. */
 export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
+  private readonly themeSource = new GlassThemeSource(this);
+  private readonly dateSource = new DateSelectionSource(this);
+  private readonly pullMenuSource = new PullMenuSource(this);
+
   onRender(): void {
-    const { t, selectedDay, menuChoice, badgeCount } = this.viewModel;
-    const { primaryText, subText, cardTint, activeMaterial, cardBlur } = t;
+    const selectedDay = this.dateSource.resolve();
+    const { choice: menuChoice, badgeCount } = this.pullMenuSource.resolve();
+    const theme = this.themeSource.resolve();
+    const { primaryText, secondaryText } = theme;
     <view flexDirection="row" height={66}>
-      <LiquidGlass
-        {...GlassMaterials.tile}
+      <ExhibitCard
+        material="tile"
+        followsRefraction={false}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
         height={66}
         marginRight={10}
         borderRadius={20}
-        glassBlurRadius={cardBlur}
-        glassTint={cardTint}
-        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={12}
@@ -38,20 +39,18 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
       >
         <label value="DatePicker · 日历" font={systemBoldFont(13)} color={primaryText} height={18} />
         <layout flexDirection="row" alignItems="center" height={15}>
-          <label value={`2026年12月${selectedDay}日`} font={systemFont(11)} color={t.theme.accent} height={15} />
-          <GlassIcon name="chevronDown" size={11} color={t.theme.accent} marginLeft={2} />
+          <label value={`2026年12月${selectedDay}日`} font={systemFont(11)} color={theme.accent} height={15} />
+          <GlassIcon name="chevronDown" size={11} color={theme.accent} marginLeft={2} />
         </layout>
-      </LiquidGlass>
-      <LiquidGlass
-        {...GlassMaterials.tile}
+      </ExhibitCard>
+      <ExhibitCard
+        material="tile"
+        followsRefraction={false}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
         height={66}
         borderRadius={20}
-        glassBlurRadius={cardBlur}
-        glassTint={cardTint}
-        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         padding={12}
@@ -59,8 +58,8 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
       >
         <label value="Menu · 下拉菜单" font={systemBoldFont(13)} color={primaryText} height={18} />
         <layout flexDirection="row" alignItems="center" height={15}>
-          <label value={menuChoice} font={systemFont(11)} color={subText} height={15} />
-          <GlassIcon name="chevronDown" size={11} color={subText} marginLeft={2} />
+          <label value={menuChoice} font={systemFont(11)} color={secondaryText} height={15} />
+          <GlassIcon name="chevronDown" size={11} color={secondaryText} marginLeft={2} />
         </layout>
         {badgeCount > 0 ? (
           <view
@@ -70,14 +69,14 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
             width={22}
             height={22}
             borderRadius={11}
-            backgroundColor={t.theme.destructive}
+            backgroundColor={theme.destructive}
             justifyContent="center"
             alignItems="center"
           >
             <label value={`${badgeCount}`} font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={18} height={14} />
           </view>
         ) : undefined}
-      </LiquidGlass>
+      </ExhibitCard>
     </view>;
   }
 }

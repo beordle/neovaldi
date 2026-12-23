@@ -1,23 +1,20 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
-import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
+import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { SWATCH_COLORS } from '../theme/tokens';
+import { SWATCH_COLORS, SwatchSource } from '../stores/SwatchStore';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
-
-export interface ProgressViewModel extends ExhibitViewModel {
-  /** Swatch the card and its bar are tinted with until the progress completes. */
-  colorIdx: number;
-}
+import { ExhibitCard } from './ExhibitCard';
 
 interface ProgressState {
   progressVal: number; // 0..1
 }
 
 /** Progress capsule tinted by the selected swatch; turns green when it completes. */
-export class ProgressExhibit extends Exhibit<ProgressViewModel, ProgressState> {
+export class ProgressExhibit extends Exhibit<ExhibitViewModel, ProgressState> {
   state: ProgressState = { progressVal: 0.45 };
+
+  private readonly swatchSource = new SwatchSource(this);
 
   protected memoryKey(): string {
     return 'progress';
@@ -33,19 +30,15 @@ export class ProgressExhibit extends Exhibit<ProgressViewModel, ProgressState> {
 
   onRender(): void {
     const { progressVal } = this.state;
-    const { liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
-    const swatch = SWATCH_COLORS[this.viewModel.colorIdx];
+    const swatch = SWATCH_COLORS[this.swatchSource.resolve()];
     const done = progressVal >= 0.99;
-    <LiquidGlass
-      {...GlassMaterials.row}
+    <ExhibitCard
+      material="row"
       width="100%"
       height={94}
       marginBottom={8}
       borderRadius={22}
-      glassBlurRadius={cardBlur}
       glassTint={done ? 'rgba(48,209,88,0.34)' : swatch.tint}
-      refractStrength={liveRefract}
-      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}
     >
@@ -93,6 +86,6 @@ export class ProgressExhibit extends Exhibit<ProgressViewModel, ProgressState> {
           gradAngle={0}
         />
       </view>
-    </LiquidGlass>;
+    </ExhibitCard>;
   }
 }

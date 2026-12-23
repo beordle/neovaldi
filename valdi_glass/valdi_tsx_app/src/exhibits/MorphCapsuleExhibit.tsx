@@ -1,9 +1,9 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
+import { ExhibitCard } from './ExhibitCard';
 
 export interface MorphCapsuleViewModel extends ExhibitViewModel {
   showActionToast: (message: string) => void;
@@ -33,22 +33,19 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
-    <LiquidGlass
-      {...GlassMaterials.panel}
+    const { isLight, primaryText, secondaryText } = this.themeSource.resolve();
+    const { activeMaterial } = this.opticsSource.resolve();
+    <ExhibitCard
+      material="panel"
       width="100%"
       height={146}
       marginBottom={14}
       borderRadius={26}
-      glassBlurRadius={cardBlur}
-      glassTint={cardTint}
-      refractStrength={liveRefract}
-      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={16}
     >
       <label value="glassEffectID · 灵动变形胶囊 (Icon ↔ Toolbar)" font={systemBoldFont(14)} color={primaryText} height={20} marginBottom={4} />
-      <label value="点击左侧圆形按钮，C++ AppleSpring 丝滑展开为工具栏" font={systemFont(11)} color={subText} height={16} marginBottom={14} />
+      <label value="点击左侧圆形按钮，C++ AppleSpring 丝滑展开为工具栏" font={systemFont(11)} color={secondaryText} height={16} marginBottom={14} />
       <view flexDirection="row" alignItems="center" height={56}>
         <LiquidGlass
           width={s.toolbarExpanded ? 290 : 54}
@@ -86,6 +83,6 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
           ) : undefined}
         </LiquidGlass>
       </view>
-    </LiquidGlass>;
+    </ExhibitCard>;
   }
 }

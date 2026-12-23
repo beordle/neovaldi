@@ -1,8 +1,7 @@
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassRangeSlider } from 'glass_kit/src/GlassRangeSlider';
-import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
+import { ExhibitCard } from './ExhibitCard';
 
 interface RangeSliderState {
   rangeMin: number; // 0..1
@@ -23,17 +22,14 @@ export class RangeSliderExhibit extends Exhibit<ExhibitViewModel, RangeSliderSta
 
   onRender(): void {
     const { rangeMin, rangeMax } = this.state;
-    const { theme, primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
-    <LiquidGlass
-      {...GlassMaterials.card}
+    const theme = this.themeSource.resolve();
+    const { primaryText } = theme;
+    <ExhibitCard
+      material="card"
       width="100%"
       height={82}
       marginTop={10}
       borderRadius={24}
-      glassBlurRadius={cardBlur}
-      glassTint={cardTint}
-      refractStrength={liveRefract}
-      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}
     >
@@ -54,6 +50,6 @@ export class RangeSliderExhibit extends Exhibit<ExhibitViewModel, RangeSliderSta
         onChange={this.onRangeChange}
         accessibilityLabel="价格区间"
       />
-    </LiquidGlass>;
+    </ExhibitCard>;
   }
 }

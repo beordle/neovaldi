@@ -44,10 +44,10 @@ interface StoreProvider {
 /**
  * A control's view of the nearest provided store. The control keeps one reader and asks it
  * while rendering; the reader renders the control again when the store changes, until the
- * control is destroyed.
+ * control is destroyed. `Store` names the store's own class when the control also calls it.
  */
-export class GlassStoreReader<T> {
-  private store?: GlassStore<T>;
+export class GlassStoreReader<T, Store extends GlassStore<T> = GlassStore<T>> {
+  private found?: Store;
   private lookedUp = false;
 
   constructor(private readonly owner: Component<any, any>, private readonly provider: StoreProvider) {}
@@ -61,13 +61,22 @@ export class GlassStoreReader<T> {
       this.lookedUp = true;
       const source = resolveProviderSource();
       const key = this.provider.getProviderKey() as any;
-      this.store = source !== undefined && source.hasValue(key) ? source.getValue(key) : undefined;
-      if (this.store !== undefined) {
+      this.found = source !== undefined && source.hasValue(key) ? source.getValue(key) : undefined;
+      if (this.found !== undefined) {
         // The value lives outside the control's view model and state, so a change to it has
         // to ask for the render itself.
-        this.owner.registerDisposable(this.store.subscribe(() => this.owner.scheduleRender()));
+        this.owner.registerDisposable(this.found.subscribe(() => this.owner.scheduleRender()));
       }
     }
-    return this.store?.current;
+    return this.found?.current;
+  }
+
+  /**
+   * The store itself, for a control that changes the value as well as showing it. Undefined
+   * when no provider surrounds the control, and until the first `read`, so it is for handlers,
+   * which run after a render.
+   */
+  get store(): Store | undefined {
+    return this.found;
   }
 }

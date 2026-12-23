@@ -67,7 +67,7 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
 
   onRender(): void {
     const { carouselPage, carouselDragX } = this.state;
-    const { activeMaterial, cardBlur } = this.viewModel.t;
+    const { activeMaterial, cardBlur } = this.opticsSource.resolve();
     const slide = CAROUSEL_SLIDES[carouselPage];
     <LiquidGlass
       width="100%"

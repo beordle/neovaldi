@@ -2,19 +2,19 @@ import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { FAINT_GRAIN_MATERIAL_FLAGS } from '../theme/tokens';
+import { FAINT_GRAIN_MATERIAL_FLAGS } from '../theme/GalleryOptics';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 
-export const CALC_ROWS: string[][] = [
+const CALC_ROWS: string[][] = [
   ['7', '8', '9', 'x'],
   ['4', '5', '6', '-'],
   ['1', '2', '3', '+'],
 ];
 
-export const CALC_INITIAL_DISPLAY = '2,048';
+const CALC_INITIAL_DISPLAY = '2,048';
 
 /** The display after `key` is pressed. Operators act on the shown number straight away. */
-export function nextCalcDisplay(display: string, key: string): string {
+function nextCalcDisplay(display: string, key: string): string {
   const cur = display.replace(/,/g, '');
   let next = cur;
   if (key === '+') {
@@ -70,7 +70,8 @@ export class CalculatorExhibit extends Exhibit<ExhibitViewModel, CalculatorState
 
   onRender(): void {
     const s = this.state;
-    const { primaryText, cardTint, blurOn } = this.viewModel.t;
+    const { primaryText, surfaceTint } = this.themeSource.resolve();
+    const { blurOn } = this.opticsSource.resolve();
     <LiquidGlass
       {...GlassMaterials.stage}
       width="100%"
@@ -78,7 +79,7 @@ export class CalculatorExhibit extends Exhibit<ExhibitViewModel, CalculatorState
       marginBottom={10}
       borderRadius={24}
       glassBlurRadius={blurOn ? 1.55 : 0.75}
-      glassTint={cardTint}
+      glassTint={surfaceTint}
       refractStrength={16}
       materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
       flexDirection="column"

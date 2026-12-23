@@ -60,17 +60,19 @@ export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, Ve
   };
 
   onRender(): void {
+    const theme = this.themeSource.resolve();
+    const optics = this.opticsSource.resolve();
     const { value, over } = this.state;
-    const { t, icon, fillColor, iconColorOnFill } = this.viewModel;
+    const { icon, fillColor, iconColorOnFill } = this.viewModel;
     const stretch = Math.abs(over);
     <LiquidGlass
       {...GlassMaterials.card}
       width={CAPSULE_WIDTH - stretch * STRETCH_NARROWING}
       height={CAPSULE_HEIGHT + stretch * STRETCH_LENGTHENING}
       borderRadius={26}
-      glassBlurRadius={t.cardBlur}
-      glassTint={t.isLight ? 'rgba(255,255,255,0.44)' : 'rgba(24,28,44,0.46)'}
-      glassMaterial={t.activeMaterial}
+      glassBlurRadius={optics.cardBlur}
+      glassTint={theme.isLight ? 'rgba(255,255,255,0.44)' : 'rgba(24,28,44,0.46)'}
+      glassMaterial={optics.activeMaterial}
       clipToBounds={true}
       justifyContent="flex-end"
       alignItems="center"

@@ -31,7 +31,7 @@ export { GlassMaterials, LENS_BLUR_LIMIT } from './GlassMaterials';
 export type { GlassMaterialName } from './GlassMaterials';
 export { GlassMotion } from './GlassMotion';
 export { GlassOverlay } from './GlassOverlay';
-export type { GlassOverlayPlacement, GlassOverlayViewModel } from './GlassOverlay';
+export type { GlassOverlayPlacement, GlassOverlayTransition, GlassOverlayViewModel } from './GlassOverlay';
 export { GlassPlatter, concentricRadius } from './GlassPlatter';
 export type { GlassPlatterViewModel } from './GlassPlatter';
 export { PressableComponent } from './GlassPress';

@@ -29,6 +29,24 @@ static bool removeGestureRecognizer(std::vector<Valdi::Ref<GestureRecognizer>>& 
     return true;
 }
 
+// Whether `gestureRecognizer` sits on a layer inside the layer `other` sits on.
+static bool isOnDescendantLayer(const GestureRecognizer& gestureRecognizer, const GestureRecognizer& other) {
+    auto ancestor = other.getLayer();
+    if (ancestor == nullptr) {
+        return false;
+    }
+    auto layer = gestureRecognizer.getLayer();
+    if (layer == nullptr) {
+        return false;
+    }
+    for (auto parent = layer->getParent(); parent != nullptr; parent = parent->getParent()) {
+        if (parent == ancestor) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static size_t indexOfGestureRecognizer(const std::vector<Valdi::Ref<GestureRecognizer>>& gestures,
                                        const Valdi::Ref<GestureRecognizer>& gestureRecognizer) {
     return std::find(gestures.begin(), gestures.end(), gestureRecognizer) - gestures.begin();
@@ -242,8 +260,11 @@ void TouchDispatcher::startPendingGestureRecognizers() {
             downIndex--;
             auto conflictingGestureRecognizer = _gestureRecognizersToStart[downIndex];
             if (!canRecognizeSimultaneously(gestureRecognizer, conflictingGestureRecognizer)) {
-                if (conflictingGestureRecognizer->requiresFailureOf(*gestureRecognizer)) {
-                    // The conflicting gesture required failure of this gesture but this gesture succeeded, so we cancel
+                if (conflictingGestureRecognizer->requiresFailureOf(*gestureRecognizer) ||
+                    isOnDescendantLayer(*gestureRecognizer, *conflictingGestureRecognizer)) {
+                    // The conflicting gesture required failure of this gesture but this gesture succeeded, or
+                    // both asked to start on the same event and this one is deeper in the hierarchy: a drag
+                    // or scroll inside a scroll in the same direction takes the touch. Either way we cancel
                     // the conflicting gesture.
                     TOUCHDISPATCHER_DEBUG("Cancelling conflicting gesture {} with {}",
                                           conflictingGestureRecognizer->toDebugString(),

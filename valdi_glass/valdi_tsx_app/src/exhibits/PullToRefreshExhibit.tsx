@@ -4,6 +4,7 @@ import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
+import { ExhibitCard } from './ExhibitCard';
 
 /** Pull distance the droplet is held at while refreshing, in points. */
 const REFRESHING_PULL = 54;
@@ -77,7 +78,9 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
 
   onRender(): void {
     const s = this.state;
-    const { theme, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
+    const theme = this.themeSource.resolve();
+    const { primaryText, secondaryText, surfaceTint } = theme;
+    const { activeMaterial } = this.opticsSource.resolve();
     <view
       flexGrow={1}
       flexShrink={1}
@@ -94,7 +97,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         width="100%"
         height={34}
         borderRadius={17}
-        glassTint={cardTint}
+        glassTint={surfaceTint}
         mergeGroup={3}
         glassMaterial={activeMaterial}
         justifyContent="center"
@@ -124,18 +127,14 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         <GlassIcon name={s.ptrRefreshing ? 'check' : 'arrowDown'} size={17} color="#FFFFFF" />
       </LiquidGlass>
       {/* Content card that is pulled down */}
-      <LiquidGlass
-        {...GlassMaterials.card}
+      <ExhibitCard
+        material="card"
         position="absolute"
         top={76}
         translationY={s.ptrPullY * 0.45}
         width="100%"
         height={98}
         borderRadius={22}
-        glassBlurRadius={cardBlur}
-        glassTint={cardTint}
-        refractStrength={liveRefract}
-        glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
         alignItems="center"
@@ -143,12 +142,12 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         onTap={this.onStartRefresh}
       >
         <label value="下拉水滴拉断刷新" font={systemBoldFont(13)} textAlign="center" color={primaryText} width={156} height={18} marginBottom={4} />
-        <label value="向下拖拽或点击演示液桥" font={systemFont(10)} textAlign="center" color={subText} width={156} height={14} marginBottom={8} />
+        <label value="向下拖拽或点击演示液桥" font={systemFont(10)} textAlign="center" color={secondaryText} width={156} height={14} marginBottom={8} />
         <view width={86} height={24} borderRadius={12} backgroundColor={withAlpha(theme.accent, 0.28)} flexDirection="row" justifyContent="center" alignItems="center">
           {s.ptrRefreshing ? undefined : <GlassIcon name="arrowDown" size={13} color="#FFFFFF" marginRight={3} />}
           <label value={s.ptrRefreshing ? '加载中…' : '下拉演示'} font={systemBoldFont(11)} color="#FFFFFF" height={15} />
         </view>
-      </LiquidGlass>
+      </ExhibitCard>
     </view>;
   }
 }

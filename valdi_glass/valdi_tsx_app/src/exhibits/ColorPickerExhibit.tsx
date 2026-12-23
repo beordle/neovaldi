@@ -1,34 +1,29 @@
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
-import { LiquidGlass } from 'glass_kit/src/GlassSurface';
+import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
-import { SWATCH_COLORS, ThemeTokens } from '../theme/tokens';
+import { SWATCH_COLORS, SwatchSource } from '../stores/SwatchStore';
+import { ExhibitCard } from './ExhibitCard';
 
-export interface ColorPickerViewModel {
-  t: ThemeTokens;
-  /** Selected swatch. Owned by the gallery because other exhibits and the date picker take their accent from it. */
-  colorIdx: number;
-  onSelectColor: (index: number) => void;
-}
+/**
+ * Row of colour swatches; the selected one sits in a white ring. The selection is the swatch
+ * store's, which the other list exhibits and the date picker take their accent from.
+ */
+export class ColorPickerExhibit extends Component {
+  private readonly themeSource = new GlassThemeSource(this);
+  private readonly swatchSource = new SwatchSource(this);
 
-/** Row of colour swatches; the selected one sits in a white ring. */
-export class ColorPickerExhibit extends Component<ColorPickerViewModel> {
-  private readonly swatchHandlers = SWATCH_COLORS.map((_, index) => () => this.viewModel.onSelectColor(index));
+  private readonly swatchHandlers = SWATCH_COLORS.map((_, index) => () => this.swatchSource.store?.set(index));
 
   onRender(): void {
-    const { t, colorIdx } = this.viewModel;
-    const { primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = t;
-    <LiquidGlass
-      {...GlassMaterials.row}
+    const colorIdx = this.swatchSource.resolve();
+    const { primaryText } = this.themeSource.resolve();
+    <ExhibitCard
+      material="row"
       width="100%"
       height={92}
       marginBottom={8}
       borderRadius={22}
-      glassBlurRadius={cardBlur}
-      glassTint={cardTint}
-      refractStrength={liveRefract}
-      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}
     >
@@ -58,6 +53,6 @@ export class ColorPickerExhibit extends Component<ColorPickerViewModel> {
           </GlassPressable>;
         })}
       </view>
-    </LiquidGlass>;
+    </ExhibitCard>;
   }
 }

@@ -1,7 +1,8 @@
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { ThemeTokens } from '../theme/tokens';
+import { GalleryOpticsSource } from '../theme/GalleryOptics';
 
 /** The fields of a touch or drag event the exhibits read. */
 export interface TouchPointEvent {
@@ -63,19 +64,22 @@ export class ExhibitMemory {
 }
 
 export interface ExhibitViewModel {
-  t: ThemeTokens;
   memory: ExhibitMemory;
 }
 
 /**
  * Base for an exhibit that owns its state. A finger move calls plain `setState`, which re-renders
- * this exhibit alone; a release or a tap goes through `animateSpring`.
+ * this exhibit alone; a release or a tap goes through `animateSpring`. Its colours come from the
+ * theme around it and its glass from the page's optics, both resolved while rendering.
  */
 export abstract class Exhibit<ViewModel extends ExhibitViewModel, State extends object> extends StatefulComponent<
   ViewModel,
   State
 > {
   abstract state: State;
+
+  protected readonly themeSource = new GlassThemeSource(this);
+  protected readonly opticsSource = new GalleryOpticsSource(this);
 
   private detachFromMemory?: () => void;
 

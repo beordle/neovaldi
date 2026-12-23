@@ -2,23 +2,20 @@ import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { SWATCH_COLORS } from '../theme/tokens';
+import { SWATCH_COLORS, SwatchSource } from '../stores/SwatchStore';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 
 const FILTER_CHIPS: string[] = ['HDR', '色散', '水滴桥', '120Hz'];
-
-export interface FilterChipsViewModel extends ExhibitViewModel {
-  /** Swatch the selected chips are tinted with. */
-  colorIdx: number;
-}
 
 interface FilterChipsState {
   chipMask: number; // one bit per chip, set while the chip is selected
 }
 
-/** Multi-select filter chips. */
-export class FilterChipsExhibit extends Exhibit<FilterChipsViewModel, FilterChipsState> {
+/** Multi-select filter chips; the selected ones are tinted with the selected swatch. */
+export class FilterChipsExhibit extends Exhibit<ExhibitViewModel, FilterChipsState> {
   state: FilterChipsState = { chipMask: 11 };
+
+  private readonly swatchSource = new SwatchSource(this);
 
   private readonly chipHandlers = FILTER_CHIPS.map((_, index) => () => {
     this.setState({ chipMask: this.state.chipMask ^ (1 << index) });
@@ -29,8 +26,9 @@ export class FilterChipsExhibit extends Exhibit<FilterChipsViewModel, FilterChip
   }
 
   onRender(): void {
-    const { primaryText, cardTint, activeMaterial } = this.viewModel.t;
-    const activeTint = SWATCH_COLORS[this.viewModel.colorIdx].tint;
+    const { primaryText, surfaceTint } = this.themeSource.resolve();
+    const { activeMaterial } = this.opticsSource.resolve();
+    const activeTint = SWATCH_COLORS[this.swatchSource.resolve()].tint;
     <view flexDirection="row" height={42} marginBottom={10}>
       {FILTER_CHIPS.forEach((chip, ci) => {
         const active = ((this.state.chipMask >> ci) & 1) === 1;
@@ -42,7 +40,7 @@ export class FilterChipsExhibit extends Exhibit<FilterChipsViewModel, FilterChip
           height={42}
           marginRight={ci < 3 ? 8 : 0}
           borderRadius={21}
-          glassTint={active ? activeTint : cardTint}
+          glassTint={active ? activeTint : surfaceTint}
           refractStrength={active ? 16 : 10}
           rimIntensity={active ? 1.25 : 0.85}
           glassMaterial={activeMaterial}

@@ -3,7 +3,9 @@ import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
+import { SWATCH_COLORS, SwatchSource } from '../stores/SwatchStore';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
+import { ExhibitCard } from './ExhibitCard';
 
 /** Row offset with the trailing actions fully revealed, in points. */
 const REVEALED_OFFSET = -128;
@@ -15,8 +17,6 @@ const REVEAL_THRESHOLD = -52;
 const EDGE_RESISTANCE = 0.28;
 
 export interface SwipeRowViewModel extends ExhibitViewModel {
-  /** Colour of the row's avatar while it is not pinned. */
-  accentColor: string;
   showUndoToast: (message: string, undo?: () => void) => void;
 }
 
@@ -29,6 +29,9 @@ interface SwipeRowState {
 /** List row that slides left to reveal trailing action pills. */
 export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
   state: SwipeRowState = { swipeOffset: 0, swipeDragging: false, swipePinned: false };
+
+  // The row's avatar takes the selected swatch while it is not pinned.
+  private readonly swatchSource = new SwatchSource(this);
 
   private dragBaseX = 0;
 
@@ -81,7 +84,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
+    const { isLight, primaryText, secondaryText } = this.themeSource.resolve();
     <view width="100%" height={72} marginBottom={8}>
       {/* Trailing action pills under the row. They stay mounted so they fade as the row closes. */}
       <view
@@ -123,8 +126,8 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
         </LiquidGlass>
       </view>
       {/* The row itself */}
-      <LiquidGlass
-        {...GlassMaterials.row}
+      <ExhibitCard
+        material="row"
         position="absolute"
         left={0}
         top={0}
@@ -132,10 +135,6 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
         width="100%"
         height={72}
         borderRadius={22}
-        glassBlurRadius={cardBlur}
-        glassTint={cardTint}
-        refractStrength={liveRefract}
-        glassMaterial={activeMaterial}
         flexDirection="row"
         alignItems="center"
         paddingLeft={16}
@@ -148,7 +147,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           width={42}
           height={42}
           borderRadius={21}
-          backgroundColor={s.swipePinned ? '#FF9500' : this.viewModel.accentColor}
+          backgroundColor={s.swipePinned ? '#FF9500' : SWATCH_COLORS[this.swatchSource.resolve()].hex}
           justifyContent="center"
           alignItems="center"
           marginRight={12}
@@ -166,7 +165,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
               height={20}
             />
           </layout>
-          <label value="向左滑动露出「置顶 / 归档」液态胶囊" font={systemFont(11)} color={subText} height={16} />
+          <label value="向左滑动露出「置顶 / 归档」液态胶囊" font={systemFont(11)} color={secondaryText} height={16} />
         </view>
         <GlassPressable
           width={56}
@@ -181,7 +180,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           {s.swipeOffset < -40 ? undefined : <GlassIcon name="arrowLeft" size={13} color={primaryText} marginRight={3} />}
           <label value={s.swipeOffset < -40 ? '收起' : '滑'} font={systemBoldFont(11)} color={primaryText} height={16} />
         </GlassPressable>
-      </LiquidGlass>
+      </ExhibitCard>
     </view>;
   }
 }

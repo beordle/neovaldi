@@ -5,9 +5,12 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { GlassTabBar, GlassTabBarItem } from 'glass_kit/src/GlassTabBar';
+import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
-import { TahoeGlassController, ThemeTokens } from '../theme/tokens';
+import { PullMenuSource } from '../stores/PullMenuStore';
+import { GalleryOpticsSource } from '../theme/GalleryOptics';
+import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN } from './LayoutInsets';
 
 const DOCK_WIDTH = 254;
 const DOCK_MINIMIZED_WIDTH = 124;
@@ -30,15 +33,19 @@ const SEARCH_FILTERS: Array<{ tag: string; material: number }> = [
 ];
 
 export interface GalleryDockViewModel {
-  app: TahoeGlassController;
-  t: ThemeTokens;
-  /** Distance from the bottom of the screen, clear of system UI. */
-  bottom: number;
+  /** The dock sits clear of the system UI at the bottom and the sides. */
+  insets: LayoutInsets;
   activeTab: number;
   tabMinimized: boolean;
   searchExpanded: boolean;
-  /** Whether the list tab carries an unread badge. */
-  badged: boolean;
+  onSelectTab: (index: number) => void;
+  onExpandTabBar: () => void;
+  onOpenSearch: () => void;
+  onCloseSearch: () => void;
+  /** Opens the material sheet, or closes it if it is open. */
+  onToggleSheet: () => void;
+  /** Replaces the status line under the button styles exhibit. */
+  showActionToast: (message: string) => void;
 }
 
 interface GalleryDockState {
@@ -52,31 +59,32 @@ interface GalleryDockState {
 export class GalleryDock extends StatefulComponent<GalleryDockViewModel, GalleryDockState> {
   state: GalleryDockState = { searchFilter: SEARCH_FILTERS[0].tag };
 
+  private readonly themeSource = new GlassThemeSource(this);
+  private readonly opticsSource = new GalleryOpticsSource(this);
+  // The list tab carries a badge while the pull-down menu's unread count is above zero.
+  private readonly pullMenuSource = new PullMenuSource(this);
+
   private readonly filterHandlers = SEARCH_FILTERS.map(filter => () => {
     this.animate(GlassMotion.settle, () => {
       this.setState({ searchFilter: filter.tag });
-      this.viewModel.app.setState({ glassMaterial: filter.material, actionToast: `搜索筛选：${filter.tag}` });
+      this.opticsSource.store?.selectMaterial(filter.material);
+      this.viewModel.showActionToast(`搜索筛选：${filter.tag}`);
     });
   });
 
-  private onToggleSheet = (): void => {
-    this.viewModel.app.toggle('sheet');
-  };
-
-  private onCloseSearch = (): void => {
-    this.viewModel.app.animateSpring({ searchExpanded: false }, GlassMotion.dismiss);
-  };
-
   onRender(): void {
-    const { app, t, bottom, activeTab, tabMinimized, searchExpanded, badged } = this.viewModel;
-    const { theme, isLight, primaryText, subText, activeMaterial } = t;
+    const { insets, activeTab, tabMinimized, searchExpanded } = this.viewModel;
+    const theme = this.themeSource.resolve();
+    const { isLight, primaryText, secondaryText } = theme;
+    const { activeMaterial } = this.opticsSource.resolve();
+    const badged = this.pullMenuSource.resolve().badgeCount > 0;
     <OpticalView
       compositorLayer="overlay"
       position="absolute"
-      left={16}
-      right={16}
-      bottom={bottom}
-      height={56}
+      left={PAGE_MARGIN + insets.leftInset}
+      right={PAGE_MARGIN + insets.rightInset}
+      bottom={insets.dockBottom}
+      height={DOCK_HEIGHT}
       flexDirection="row"
       alignItems="center"
       justifyContent="center"
@@ -95,7 +103,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
           paddingLeft={14}
           paddingRight={10}
         >
-          <GlassIcon name="search" size={20} color={subText} marginRight={8} />
+          <GlassIcon name="search" size={20} color={secondaryText} marginRight={8} />
           <view flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} flexBasis={0} height={34}>
             {SEARCH_FILTERS.forEach((filter, fi) => {
               const selected = this.state.searchFilter === filter.tag;
@@ -123,13 +131,13 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
             justifyContent="center"
             alignItems="center"
             accessibilityLabel="关闭搜索"
-            onTap={this.onCloseSearch}
+            onTap={this.viewModel.onCloseSearch}
           >
             <GlassIcon name="close" size={17} color={primaryText} />
           </GlassPressable>
         </LiquidGlass>
       ) : (
-        <layout flexDirection="row" alignItems="center" justifyContent="center" width="100%" height={56}>
+        <layout flexDirection="row" alignItems="center" justifyContent="center" width="100%" height={DOCK_HEIGHT}>
           <layout
             width={tabMinimized ? DOCK_MINIMIZED_WIDTH : DOCK_WIDTH}
             flexShrink={1}
@@ -138,9 +146,9 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
             <GlassTabBar
               items={badged ? DOCK_TABS_BADGED : DOCK_TABS}
               selectedIndex={activeTab}
-              onChange={app.onSelectTab}
+              onChange={this.viewModel.onSelectTab}
               minimized={tabMinimized}
-              onExpand={app.onExpandTabBar}
+              onExpand={this.viewModel.onExpandTabBar}
               mergeGroup={DOCK_MERGE_GROUP}
               material={activeMaterial}
             />
@@ -149,7 +157,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
             <GlassIconButton
               icon="search"
               accessibilityLabel="搜索"
-              onTap={app.onOpenSearch}
+              onTap={this.viewModel.onOpenSearch}
               mergeGroup={DOCK_MERGE_GROUP}
               material={activeMaterial}
             />
@@ -157,7 +165,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
           <GlassIconButton
             icon="chevronUp"
             accessibilityLabel="材质面板"
-            onTap={this.onToggleSheet}
+            onTap={this.viewModel.onToggleSheet}
             mergeGroup={DOCK_MERGE_GROUP}
             material={activeMaterial}
           />

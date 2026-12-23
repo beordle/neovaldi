@@ -6,14 +6,14 @@ import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
 
 /** Gap between the two pills while fused and while apart, in points. */
-export const MERGED_GAP = 6;
-export const SPLIT_GAP = 44;
+const MERGED_GAP = 6;
+const SPLIT_GAP = 44;
 /** A drag released with the gap below this fuses the pills. */
 const SNAP_THRESHOLD_GAP = 24;
 /** How long the star stays swollen after a tap. */
 const STAR_PULSE_MS = 140;
 
-export function mergeLabelFor(merged: boolean, mergeClicks: number): string {
+function mergeLabelFor(merged: boolean, mergeClicks: number): string {
   if (!merged) {
     return '点击吸附融合';
   }
@@ -21,8 +21,8 @@ export function mergeLabelFor(merged: boolean, mergeClicks: number): string {
 }
 
 export interface MergePillsViewModel extends ExhibitViewModel {
-  /** Toggles the material sheet; the star opens and closes it. */
-  onToggleSheet: () => void;
+  /** Toggles the material sheet, where the layout has one; the star then opens and closes it. */
+  onToggleSheet?: () => void;
 }
 
 interface MergePillsState {
@@ -36,7 +36,7 @@ interface MergePillsState {
 
 /**
  * Two pills in one merge group that fuse into a droplet when close: drag the gap or tap to snap
- * it open and shut. The star next to them pulses and toggles the material sheet.
+ * it open and shut. The star next to them pulses when tapped and toggles the material sheet.
  */
 export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsState> {
   state: MergePillsState = {
@@ -110,7 +110,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
 
   private onTapStar = (): void => {
     this.animateSpring({ starPulse: 1.0 }, GlassMotion.bouncy);
-    this.viewModel.onToggleSheet();
+    this.viewModel.onToggleSheet?.();
     // A second tap restarts the pulse instead of letting the first timer cut it short.
     clearTimeout(this.starPulseTimer);
     this.starPulseTimer = setTimeout(() => {
@@ -120,7 +120,8 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
 
   onRender(): void {
     const s = this.state;
-    const { primaryText, activeMaterial } = this.viewModel.t;
+    const { primaryText } = this.themeSource.resolve();
+    const { activeMaterial } = this.opticsSource.resolve();
     const gap = s.mergeDragging && s.mergeDragGap >= 0 ? s.mergeDragGap : (s.merged ? MERGED_GAP : SPLIT_GAP);
     const pulse = Math.max(0, s.starPulse);
     const starSize = Math.max(58, Math.min(86, 70 + s.starPulse * 14));

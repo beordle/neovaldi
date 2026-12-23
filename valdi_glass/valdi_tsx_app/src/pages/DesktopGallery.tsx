@@ -1,76 +1,42 @@
-import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
-import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
-import { GlassPressable } from 'glass_kit/src/GlassPressable';
-import { JfaGlass, LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
-import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
-import { StatefulComponent } from 'valdi_core/src/Component';
+import { MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
+import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
+import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { CALC_INITIAL_DISPLAY, CALC_ROWS, nextCalcDisplay } from '../exhibits/CalculatorExhibit';
-import { MERGED_GAP, mergeLabelFor, SPLIT_GAP } from '../exhibits/MergePillsExhibit';
-import { GALLERY_THEMES } from '../theme/themes';
-import { FAINT_GRAIN_MATERIAL_FLAGS, ThemeTokens } from '../theme/tokens';
+import { CalculatorExhibit } from '../exhibits/CalculatorExhibit';
+import { ControlCardExhibit } from '../exhibits/ControlCardExhibit';
+import { ExhibitMemory } from '../exhibits/Exhibit';
+import { ExhibitCard } from '../exhibits/ExhibitCard';
+import { MergePillsExhibit } from '../exhibits/MergePillsExhibit';
+import { ThemeLabExhibit } from '../exhibits/ThemeLabExhibit';
+import { CUSTOM_THEME_INDEX, GALLERY_THEMES } from '../theme/themes';
+
+/** The sidebar's rows: the catalog, then the theme the lab generates. */
+const SIDEBAR_THEME_LABELS = [...GALLERY_THEMES.map(item => item.label), 'Custom'];
 
 export interface DesktopGalleryViewModel {
-  t: ThemeTokens;
   title: string;
+  memory: ExhibitMemory;
   themeIndex: number;
+  /** The recipe of the custom theme, which the lab edits. */
+  customRecipe: GlassThemeRecipe;
   onSelectTheme: (index: number) => void;
+  onChangeCustomRecipe: (recipe: GlassThemeRecipe) => void;
 }
 
-interface DesktopGalleryState {
-  wifiOn: boolean;
-  airdropOn: boolean;
-  calcDisplay: string;
-  merged: boolean;
-  mergeClicks: number;
-}
+/**
+ * The wide layout: a sidebar of themes beside the exhibits of the phone's first page, arranged
+ * in two columns. The exhibits are the phone's own, on the same stores.
+ */
+export class DesktopGallery extends Component<DesktopGalleryViewModel> {
+  private readonly themeSource = new GlassThemeSource(this);
 
-/** The wide layout: a sidebar of wallpaper themes beside a control card, a calculator and the merge pills. */
-export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, DesktopGalleryState> {
-  state: DesktopGalleryState = {
-    wifiOn: true,
-    airdropOn: true,
-    calcDisplay: CALC_INITIAL_DISPLAY,
-    merged: true,
-    mergeClicks: 0,
-  };
-
-  private readonly navHandlers = GALLERY_THEMES.map((_, index) => () => this.viewModel.onSelectTheme(index));
-  private readonly calcKeyHandlers: { [key: string]: () => void } = {};
-
-  onCreate(): void {
-    CALC_ROWS.forEach(row => {
-      row.forEach(key => {
-        this.calcKeyHandlers[key] = () => this.setState({ calcDisplay: nextCalcDisplay(this.state.calcDisplay, key) });
-      });
-    });
-  }
-
-  private animateSpring(partial: Partial<DesktopGalleryState>, motion: SpringAnimationOptions = GlassMotion.settle): void {
-    this.animate(motion, () => {
-      this.setState(partial);
-    });
-  }
-
-  private onToggleWifi = (): void => {
-    this.animateSpring({ wifiOn: !this.state.wifiOn });
-  };
-
-  private onToggleAirdrop = (): void => {
-    this.animateSpring({ airdropOn: !this.state.airdropOn });
-  };
-
-  private onToggleMerge = (): void => {
-    this.animateSpring({ merged: !this.state.merged, mergeClicks: this.state.mergeClicks + 1 }, GlassMotion.bouncy);
-  };
+  private readonly themeHandlers = SIDEBAR_THEME_LABELS.map((_, index) => () => this.viewModel.onSelectTheme(index));
 
   onRender(): void {
-    const s = this.state;
-    const { t, title, themeIndex } = this.viewModel;
-    const { primaryText, subText, cardTint } = t;
-    const mergeLabel = mergeLabelFor(s.merged, s.mergeClicks);
+    const { title, memory, themeIndex, customRecipe, onChangeCustomRecipe } = this.viewModel;
+    const { wallpaper, primaryText, secondaryText, accent, onAccent } = this.themeSource.resolve();
     <view width="100%" height="100%" flexDirection="row" padding={16}>
       <MeshGradient
         position="absolute"
@@ -78,7 +44,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
         top={0}
         width="100%"
         height="100%"
-        meshColors={t.theme.wallpaper}
+        meshColors={wallpaper}
       />
 
       <OpticalView
@@ -93,221 +59,67 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
         gradAngle={0}
       />
 
-      <LiquidGlass
-        {...GlassMaterials.pane}
+      <ExhibitCard
+        material="pane"
         width={232}
         height="100%"
         borderRadius={24}
-        glassTint={cardTint}
-        materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
         flexDirection="column"
         padding={18}
         marginRight={18}
         clipToBounds={true}
       >
         <label value="Valdi TSX" font={systemBoldFont(20)} color={primaryText} height={28} marginBottom={4} />
-        <label value="Hermes · C++ Yoga · Metal" font={systemFont(12)} color={subText} height={20} marginBottom={18} />
+        <label value="Hermes · C++ Yoga · Metal" font={systemFont(12)} color={secondaryText} height={20} marginBottom={18} />
 
-        {GALLERY_THEMES.forEach((item, idx) => {
+        {SIDEBAR_THEME_LABELS.forEach((label, idx) => {
           const active = idx === themeIndex;
-          <GlassPressable
+          <GlassPlatter
             height={40}
             borderRadius={14}
-            backgroundColor={active ? 'rgba(255,255,255,0.24)' : 'rgba(255,255,255,0.06)'}
+            fillColor={active ? accent : undefined}
             justifyContent="center"
             paddingLeft={14}
             marginBottom={8}
-            onTap={this.navHandlers[idx]}
+            accessibilityLabel={label}
+            accessibilityStateSelected={active}
+            onTap={this.themeHandlers[idx]}
           >
             <label
-              value={item.label}
+              value={label}
               font={active ? systemBoldFont(14) : systemFont(14)}
-              color={primaryText}
+              color={active ? onAccent : primaryText}
               height={20}
             />
-          </GlassPressable>;
+          </GlassPlatter>;
         })}
-      </LiquidGlass>
+      </ExhibitCard>
 
-      <view flexGrow={1} flexDirection="column" padding={8}>
+      <view flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="column" padding={8}>
         <label value={title} font={systemBoldFont(26)} color={primaryText} height={34} marginBottom={4} />
         <label
           value="TahoeGlassApp.tsx -> .valdimodule -> Hermes -> C++ Yoga -> ValdiGlassViewManager -> Apple Metal"
           font={systemFont(12)}
-          color={subText}
+          color={secondaryText}
           height={20}
           marginBottom={18}
         />
 
-        <view flexDirection="row" height={310} marginBottom={22}>
-          <LiquidGlass
-            {...GlassMaterials.pane}
-            flexGrow={1}
-            flexShrink={1}
-            flexBasis={0}
-            height={300}
-            marginRight={18}
-            borderRadius={28}
-            glassTint={cardTint}
-            materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
-            flexDirection="column"
-            padding={20}
-          >
-            <label value="Control Center" font={systemBoldFont(19)} color={primaryText} height={26} marginBottom={14} />
-
-            <view flexDirection="row" height={96} marginBottom={14}>
-              <GlassPlatter
-                flexGrow={1}
-                flexShrink={1}
-                flexBasis={0}
-                height={96}
-                marginRight={12}
-                borderRadius={20}
-                flexDirection="column"
-                padding={12}
-                onTap={this.onToggleWifi}
-              >
-                <view
-                  width={28}
-                  height={28}
-                  borderRadius={10}
-                  backgroundColor={s.wifiOn ? t.theme.accent : 'rgba(255,255,255,0.28)'}
-                  marginBottom={8}
-                />
-                <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />
-                <label value={s.wifiOn ? 'Tahoe-5G' : 'Off'} font={systemFont(11)} color={subText} height={15} />
-              </GlassPlatter>
-
-              <GlassPlatter
-                flexGrow={1}
-                flexShrink={1}
-                flexBasis={0}
-                height={96}
-                borderRadius={20}
-                flexDirection="column"
-                padding={12}
-                onTap={this.onToggleAirdrop}
-              >
-                <view
-                  width={28}
-                  height={28}
-                  borderRadius={10}
-                  backgroundColor={s.airdropOn ? '#30D158' : 'rgba(255,255,255,0.28)'}
-                  marginBottom={8}
-                />
-                <label value="AirDrop" font={systemBoldFont(14)} color={primaryText} height={18} />
-                <label value={s.airdropOn ? 'Contacts Only' : 'Off'} font={systemFont(11)} color={subText} height={15} />
-              </GlassPlatter>
-            </view>
-
-            <view
-              height={36}
-              borderRadius={18}
-              backgroundColor="rgba(255,255,255,0.88)"
-              justifyContent="center"
-              paddingLeft={16}
-            >
-              <label value="Real .valdimodule · 120 FPS Metal" font={systemBoldFont(13)} color="#141418" height={18} />
-            </view>
-          </LiquidGlass>
-
-          <LiquidGlass
-            {...GlassMaterials.pane}
-            width={280}
-            height={300}
-            borderRadius={28}
-            glassTint={cardTint}
-            materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
-            flexDirection="column"
-            padding={18}
-          >
-            <view flexDirection="row" height={14} marginBottom={8}>
-              <view width={12} height={12} borderRadius={6} backgroundColor="#FF5F56" marginRight={7} />
-              <view width={12} height={12} borderRadius={6} backgroundColor="#FFBD2E" marginRight={7} />
-              <view width={12} height={12} borderRadius={6} backgroundColor="#27C93F" />
-            </view>
-
-            <label
-              value={s.calcDisplay}
-              font={systemFont(42)}
-              textAlign="right"
-              color={primaryText}
-              height={52}
-              marginBottom={10}
+        <view flexDirection="row" alignItems="flex-start" marginBottom={12}>
+          <layout flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="column" marginRight={18}>
+            <ControlCardExhibit memory={memory} />
+            <ThemeLabExhibit
+              recipe={customRecipe}
+              applied={themeIndex === CUSTOM_THEME_INDEX}
+              onChangeRecipe={onChangeCustomRecipe}
             />
-
-            {CALC_ROWS.forEach(row => {
-              <view flexDirection="row" height={48} marginBottom={8}>
-                {row.forEach((key, ci) => {
-                  <GlassPressable
-                    flexGrow={1}
-                    flexShrink={1}
-                    flexBasis={0}
-                    height={48}
-                    marginRight={ci < 3 ? 8 : 0}
-                    borderRadius={24}
-                    backgroundColor={ci === 3 ? '#FF9F0A' : 'rgba(40,42,56,0.68)'}
-                    justifyContent="center"
-                    alignItems="center"
-                    onTap={this.calcKeyHandlers[key]}
-                  >
-                    <label
-                      value={key}
-                      font={systemBoldFont(18)}
-                      textAlign="center"
-                      color="#FFFFFF"
-                      width={40}
-                      height={24}
-                    />
-                  </GlassPressable>;
-                })}
-              </view>;
-            })}
-          </LiquidGlass>
+          </layout>
+          <layout width={280} flexDirection="column">
+            <CalculatorExhibit memory={memory} />
+          </layout>
         </view>
 
-        <view flexDirection="row" alignItems="center" height={96}>
-          <LiquidGlass
-            {...GlassMaterials.droplet}
-            width={230}
-            height={58}
-            borderRadius={29}
-            glassTint="rgba(255,255,255,0.16)"
-            mergeGroup={1}
-            justifyContent="center"
-            alignItems="center"
-            marginRight={s.merged ? MERGED_GAP : SPLIT_GAP}
-            onTap={this.onToggleMerge}
-          >
-            <label value={mergeLabel} font={systemBoldFont(15)} textAlign="center" color={primaryText} width={200} height={22} />
-          </LiquidGlass>
-
-          <LiquidGlass
-            {...GlassMaterials.droplet}
-            width={58}
-            height={58}
-            borderRadius={29}
-            glassTint="rgba(255,255,255,0.16)"
-            mergeGroup={1}
-            justifyContent="center"
-            alignItems="center"
-            marginRight={28}
-            accessibilityLabel={s.merged ? '拉断液桥' : '吸附融合'}
-            onTap={this.onToggleMerge}
-          >
-            <GlassIcon name="plus" size={24} color={primaryText} />
-          </LiquidGlass>
-
-          <JfaGlass
-            width={84}
-            height={84}
-            jfaShapeKind={1}
-            glassBlurRadius={1.15}
-            bevelWidth={14}
-            refractStrength={14}
-            rimIntensity={1.15}
-          />
-        </view>
+        <MergePillsExhibit memory={memory} />
       </view>
     </view>;
   }

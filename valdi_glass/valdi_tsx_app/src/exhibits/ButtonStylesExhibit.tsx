@@ -1,9 +1,9 @@
 import { withAlpha } from 'glass_kit/src/GlassColor';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
+import { ExhibitCard } from './ExhibitCard';
 
 export interface ButtonStylesViewModel extends ExhibitViewModel {
   /** Status line under the title; the other exhibits on the page write to it too. */
@@ -38,22 +38,20 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
 
   onRender(): void {
     const s = this.state;
-    const { theme, isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
-    <LiquidGlass
-      {...GlassMaterials.panel}
+    const theme = this.themeSource.resolve();
+    const { isLight, primaryText, secondaryText } = theme;
+    const { activeMaterial } = this.opticsSource.resolve();
+    <ExhibitCard
+      material="panel"
       width="100%"
       height={138}
       marginBottom={14}
       borderRadius={26}
-      glassBlurRadius={cardBlur}
-      glassTint={cardTint}
-      refractStrength={liveRefract}
-      glassMaterial={activeMaterial}
       flexDirection="column"
       padding={16}
     >
       <label value="GlassButtonStyle · .glass / .glassProminent" font={systemBoldFont(14)} color={primaryText} height={20} marginBottom={4} />
-      <label value={this.viewModel.actionToast} font={systemFont(11)} color={subText} height={16} marginBottom={14} />
+      <label value={this.viewModel.actionToast} font={systemFont(11)} color={secondaryText} height={16} marginBottom={14} />
       <view flexDirection="row" alignItems="center" height={48}>
         <LiquidGlass
           flexGrow={1}
@@ -99,6 +97,6 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           <label value=".glassProminent" font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={140} height={20} />
         </LiquidGlass>
       </view>
-    </LiquidGlass>;
+    </ExhibitCard>;
   }
 }

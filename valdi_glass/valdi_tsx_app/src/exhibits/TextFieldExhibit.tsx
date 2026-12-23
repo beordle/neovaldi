@@ -39,11 +39,13 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
   };
 
   onRender(): void {
+    const theme = this.themeSource.resolve();
+    const optics = this.opticsSource.resolve();
     <GlassTextField
       value={this.state.inputText}
       secure={this.state.secure}
       placeholder="点击输入 · 支持中文输入法"
-      glassMaterial={this.viewModel.t.activeMaterial}
+      glassMaterial={optics.activeMaterial}
       marginTop={10}
       accessibilityLabel="文本输入"
       onChange={this.onChange}
@@ -54,19 +56,19 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
         paddingRight={10}
         marginRight={6}
         borderRadius={14}
-        backgroundColor={this.state.secure ? this.viewModel.t.theme.accentTint : this.viewModel.t.theme.controlFill}
+        backgroundColor={this.state.secure ? theme.accentTint : theme.controlFill}
         justifyContent="center"
         alignItems="center"
         accessibilityLabel="密文"
         onTap={this.onToggleSecure}
       >
-        <label value="密文" font={systemBoldFont(12)} color={this.viewModel.t.theme.primaryText} height={16} />
+        <label value="密文" font={systemBoldFont(12)} color={theme.primaryText} height={16} />
       </GlassPressable>
       <GlassPressable
         width={28}
         height={28}
         borderRadius={14}
-        backgroundColor={withAlpha(this.viewModel.t.theme.destructive, 0.24)}
+        backgroundColor={withAlpha(theme.destructive, 0.24)}
         justifyContent="center"
         alignItems="center"
         accessibilityLabel="清空"
