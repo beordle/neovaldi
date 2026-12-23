@@ -719,6 +719,48 @@ GlassScene scene_poly_sprites(uint32_t first_thumb = 0xF59E0B) {
     return s;
 }
 
+// (aa) The dock over the wallpaper alone: nothing has been drawn over the background when the
+// overlay starts, so the overlay reads the Background pyramid and nothing more is captured for
+// it. `with_page` puts the page between them.
+GlassScene scene_dock_over_wallpaper(bool with_page, float dock_dy = 0.0f) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    if (with_page) push_page(s);
+    push_dock(s, dock_dy);
+    return s;
+}
+
+// (ab) `count` frosted content glasses, each lying over the one before it (a chain): every
+// glass after the first must see the one before, so each takes a capture of its own
+// (PLAN.md A4, "overlapping content glasses"). `star` lays them all over the first one instead,
+// apart from each other.
+GlassScene scene_overlapping_glasses(int count, bool star = false) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    const uint32_t tints[6] = {0xFFFFFF, 0xF59E0B, 0x10B981, 0x3B82F6, 0xEC4899, 0x8B5CF6};
+    if (star) {
+        const uint32_t base = s.push_glass_bg(glass(20, 60, 320, 520, 30));
+        s.push_glass_fg(base);
+        for (int i = 1; i < count; ++i) {
+            const float x = 40.0f + static_cast<float>((i - 1) % 2) * 150.0f;
+            const float y = 90.0f + static_cast<float>((i - 1) / 2) * 160.0f;
+            const uint32_t g = s.push_glass_bg(glass(x, y, 130, 120, 24));
+            s.push_quad(quad(x + 16, y + 16, 98, 28, tints[i % 6], 0.85f, 10));
+            s.push_glass_fg(g);
+        }
+        return s;
+    }
+    for (int i = 0; i < count; ++i) {
+        const float x = 20.0f + static_cast<float>(i) * 28.0f;
+        const float y = 60.0f + static_cast<float>(i) * 78.0f;
+        const uint32_t g = s.push_glass_bg(glass(x, y, 190, 150, 26));
+        s.push_quad(quad(x + 16, y + 16, 150, 30, tints[i % 6], 0.85f, 10));
+        s.push_glass_fg(g);
+    }
+    return s;
+}
+
 // (s) The page alone, no overlay.
 GlassScene scene_page(uint32_t first_thumb = 0xF59E0B) {
     GlassScene s = new_scene();
@@ -1159,6 +1201,16 @@ std::vector<Sequence> all_sequences() {
     s.push_back({"z_seq_first_colour_glyph",
                  {{"f1", scene_poly_sprites()}, {"f2_colour_glyph", scene_poly_sprites(), Before::AddColourGlyph},
                   {"f3_same", scene_poly_sprites()}, {"f4_thumb", scene_poly_sprites(0xDC2626)}}});
+    // An overlay over the bare background reads the Background pyramid.
+    s.push_back({"aa_seq_dock_over_wallpaper",
+                 {{"f1", scene_dock_over_wallpaper(false)}, {"f2_dock_up", scene_dock_over_wallpaper(false, -120.0f)},
+                  {"f3_page_arrives", scene_dock_over_wallpaper(true, -120.0f)}, {"f4_page_gone", scene_dock_over_wallpaper(false, -120.0f)},
+                  {"f5_dock_back", scene_dock_over_wallpaper(false)}}});
+    // Content glasses over one another: one capture for each after the first.
+    s.push_back({"ab_overlapping_2", {{"f1", scene_overlapping_glasses(2)}}});
+    s.push_back({"ab_overlapping_3", {{"f1", scene_overlapping_glasses(3)}}});
+    s.push_back({"ab_overlapping_6", {{"f1", scene_overlapping_glasses(6)}}});
+    s.push_back({"ab_overlapping_star_5", {{"f1", scene_overlapping_glasses(5, /*star=*/true)}}});
     return s;
 }
 
