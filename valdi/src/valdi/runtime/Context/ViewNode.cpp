@@ -2253,6 +2253,11 @@ Frame ViewNode::calculateSelfViewport() const {
 Frame ViewNode::computeVisualFrameInRoot() const {
     auto selfFrame = getCalculatedFrame();
     auto rootVisual = convertSelfVisualToRootVisual(Point(0, 0));
+    if (isInScrollMode()) {
+        // The conversion takes a point of the node's content, which moves as the node scrolls.
+        // The node's own frame stays where it is.
+        rootVisual += _scrollState->getDirectionDependentContentOffset();
+    }
     return Frame(rootVisual.x, rootVisual.y, selfFrame.width, selfFrame.height);
 }
 
