@@ -681,6 +681,10 @@ this.animate(GlassMotion.open, () => {
 
 要点：应用创建仓库一次、提供一次；Provider 的值就是仓库，应用存活期间是同一个对象（Provider 的值变了，它里面的一切都会重建）。要让读者带动画地变，把动画交给 `set`：`store.set(value, GlassMotion.settle)`，在哪里调都成立（处理器、定时器、`onViewModelUpdate`、`onRender`）：仓库等渲染器空下来，在同一个 `animate` 里把读者一起渲染。只在外面包一层 `animate` 不行：在渲染过程中（`onViewModelUpdate`、`onRender`）调 `set` 时，读者的渲染要排到这一轮之后，那时外面的 `animate` 已经结束，读者会不带动画地跳变。
 
+### `GlassStoreListener`、`GlassAnimatedRenders`
+
+`subscribe` 的监听器是 `GlassStoreListener`：`(animated?: GlassAnimatedRenders) => void`。仓库不带动画地变时它不带参数被调用；带动画地变（`set(value, animation)`）时带着一个 `GlassAnimatedRenders`，要重新渲染某个控件的监听器调 `animated.add(owner)` 把控件交给它，而不是自己去要渲染；所有监听器都被告知之后，仓库调一次 `flush()`，这批控件在渲染器空下来时在同一个 `animate` 里渲染。`GlassStoreReader` 就是这样做的，所以控件一侧通常用读取器；只有自己写监听器、又要跟着仓库的动画变的代码才直接碰这两个。
+
 ### `GlassStoreReader<T, Store>`
 
 控件对最近的被提供仓库的视图。控件存一个读取器，进了树之后（渲染时或处理器里）问它：`read()` 返回仓库的值，周围没有 Provider 时为 `undefined`；`store` 是仓库本身，给既显示又修改值的控件。仓库变了，读取器让控件重新渲染，直到控件销毁。
