@@ -193,8 +193,8 @@ export const PlanStep = Object.freeze({
 });
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
 export const SceneHeader = Object.freeze({
-  BYTES: 184,
-  WORDS: 46,
+  BYTES: 208,
+  WORDS: 52,
   VIEWPORT_W: 0,
   VIEWPORT_H: 1,
   SCALE_FACTOR: 2,
@@ -241,6 +241,12 @@ export const SceneHeader = Object.freeze({
   TARGET_H: 43,
   PLAN_PTR: 44, // FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned
   PLAN_COUNT: 45,
+  EDGE_TOP_R: 46, // GlassScene::edge_colors(): the surface along its top edge behind its content, sRGB as presented, 0 to 1
+  EDGE_TOP_G: 47,
+  EDGE_TOP_B: 48,
+  EDGE_BOTTOM_R: 49, // the same along the bottom edge
+  EDGE_BOTTOM_G: 50,
+  EDGE_BOTTOM_B: 51,
 });
 
 // The instance arrays, as the scene builder fills them and the shader reads them.

@@ -185,6 +185,13 @@ struct WasmHost {
         header.clear_b = scene.clear_color.b;
         header.clear_a = scene.clear_color.a;
         header.last_build_ms = build_ms;
+        const valdi_glass::SurfaceEdgeColors edges = scene.edge_colors();
+        header.edge_top_r = edges.top.r;
+        header.edge_top_g = edges.top.g;
+        header.edge_top_b = edges.top.b;
+        header.edge_bottom_r = edges.bottom.r;
+        header.edge_bottom_g = edges.bottom.g;
+        header.edge_bottom_b = edges.bottom.b;
 
         header.clips_ptr = reinterpret_cast<uintptr_t>(scene.clips.data());
         header.clips_count = static_cast<uint32_t>(scene.clips.size());

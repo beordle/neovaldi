@@ -252,8 +252,14 @@ struct alignas(8) WasmSceneHeader {
     uint32_t target_h;              // [43]
     uint32_t plan_ptr;              // [44] FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned
     uint32_t plan_count;            // [45]
+    float edge_top_r;               // [46] GlassScene::edge_colors(): the surface along its top edge behind its content, sRGB as presented, 0 to 1
+    float edge_top_g;               // [47]
+    float edge_top_b;               // [48]
+    float edge_bottom_r;            // [49] the same along the bottom edge
+    float edge_bottom_g;            // [50]
+    float edge_bottom_b;            // [51]
 };
-static_assert(sizeof(WasmSceneHeader) == 184, "WasmSceneHeader is not the 46 words of abi/scene_abi.json");
-static_assert(offsetof(WasmSceneHeader, plan_count) == 180, "WasmSceneHeader has padding between its words");
+static_assert(sizeof(WasmSceneHeader) == 208, "WasmSceneHeader is not the 52 words of abi/scene_abi.json");
+static_assert(offsetof(WasmSceneHeader, edge_bottom_b) == 204, "WasmSceneHeader has padding between its words");
 
 } // namespace valdi_glass
