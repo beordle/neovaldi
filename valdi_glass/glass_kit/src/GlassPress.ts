@@ -9,6 +9,9 @@ export interface TappableViewModel {
   onTouchEnd?: (event: TouchEvent) => void;
 }
 
+/** How much an element with a fill of its own dims while a finger is on it. */
+export const PRESSED_DIM = 0.58;
+
 export interface PressState {
   pressed: boolean;
 }

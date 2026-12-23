@@ -1,9 +1,11 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+
+const { type } = GLASS_METRICS;
 
 const BANNER_HEIGHT = 64;
 /** How far beyond the screen edge the closed banner travels, past its own height. */
@@ -32,7 +34,7 @@ export class NotificationBanner extends PresentedOverlay<NotificationBannerViewM
         {...GlassMaterials.sheet}
         width="92%"
         height={BANNER_HEIGHT}
-        borderRadius={BANNER_HEIGHT / 2}
+        borderRadius={pillRadius(BANNER_HEIGHT)}
         glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="row"
@@ -41,12 +43,12 @@ export class NotificationBanner extends PresentedOverlay<NotificationBannerViewM
         paddingRight={16}
         onTap={onDismiss}
       >
-        <view width={36} height={36} borderRadius={18} backgroundColor={positive} justifyContent="center" alignItems="center" marginRight={12}>
+        <view width={36} height={36} borderRadius={pillRadius(36)} backgroundColor={positive} justifyContent="center" alignItems="center" marginRight={12}>
           <GlassIcon name="check" size={22} color={onStatus} />
         </view>
-        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={38} justifyContent="center">
-          <label value="AirDrop · Liquid Glass 已就绪" font={systemBoldFont(14)} color={primaryText} height={19} />
-          <label value="点击横幅由 C++ AppleSpring 弹性收起" font={systemFont(11)} color={secondaryText} height={16} />
+        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center">
+          <label {...type.title} value="AirDrop · Liquid Glass 已就绪" color={primaryText} />
+          <label {...type.caption} value="点击横幅由 C++ AppleSpring 弹性收起" color={secondaryText} />
         </view>
       </LiquidGlass>
     </GlassOverlay>;

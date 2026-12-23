@@ -1,5 +1,6 @@
 import { LiquidGlassViewModel } from 'glass_kit/src/GlassAttributes';
 import { GlassMaterialName, GlassMaterials } from 'glass_kit/src/GlassMaterials';
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
@@ -17,8 +18,10 @@ export interface ExhibitCardViewModel extends LiquidGlassViewModel {
 
 /**
  * The glass card an exhibit sits on: a `GlassMaterials` preset drawn in the material and with the
- * blur and refraction the visitor chose, tinted by the theme. It takes the attributes of a
- * `LiquidGlass`; a `glassTint` or `refractStrength` given to it replaces the page's.
+ * blur and refraction the visitor chose, tinted by the theme. Its corner radius and padding are
+ * the scale's: a tile's for the `tile` material, a card's for the others. It takes the attributes
+ * of a `LiquidGlass`; a `glassTint`, `refractStrength`, `borderRadius` or `padding` given to it
+ * replaces its own.
  */
 export class ExhibitCard extends Component<ExhibitCardViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
@@ -28,10 +31,14 @@ export class ExhibitCard extends Component<ExhibitCardViewModel> {
     const { material, followsRefraction, glassTint, refractStrength, children, ...attributes } = this.viewModel;
     const optics = this.opticsSource.resolve();
     const preset = GlassMaterials[material];
+    const { radius, spacing } = GLASS_METRICS;
+    const tile = material === 'tile';
     <LiquidGlass
       {...preset}
       glassBlurRadius={optics.cardBlur}
       glassMaterial={optics.activeMaterial}
+      borderRadius={tile ? radius.tile : radius.card}
+      padding={tile ? spacing.tilePadding : spacing.cardPadding}
       {...attributes}
       glassTint={glassTint ?? this.themeSource.resolve().surfaceTint}
       refractStrength={refractStrength ?? (followsRefraction === false ? preset.refractStrength : optics.liveRefract)}

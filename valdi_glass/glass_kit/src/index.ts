@@ -29,12 +29,26 @@ export { GlassLoupeSlider } from './GlassLoupeSlider';
 export type { GlassLoupeSliderViewModel } from './GlassLoupeSlider';
 export { GlassMaterials, LENS_BLUR_LIMIT } from './GlassMaterials';
 export type { GlassMaterialName } from './GlassMaterials';
+export { GlassMenuRow } from './GlassMenuRow';
+export type { GlassMenuRowRole, GlassMenuRowViewModel } from './GlassMenuRow';
+export {
+  DEFAULT_METRICS_BASE,
+  GLASS_METRICS,
+  concentricRadius,
+  lineHeight,
+  makeGlassMetrics,
+  pillRadius,
+  textStyle,
+} from './GlassMetrics';
+export type { GlassMetrics, GlassMetricsBase, GlassTextStyle } from './GlassMetrics';
 export { GlassMotion } from './GlassMotion';
 export { GlassOverlay } from './GlassOverlay';
 export type { GlassOverlayPlacement, GlassOverlayTransition, GlassOverlayViewModel } from './GlassOverlay';
-export { GlassPlatter, concentricRadius } from './GlassPlatter';
+export { GlassPlatter } from './GlassPlatter';
 export type { GlassPlatterViewModel } from './GlassPlatter';
-export { PressableComponent } from './GlassPress';
+export { GlassPillButton } from './GlassPillButton';
+export type { GlassPillButtonViewModel } from './GlassPillButton';
+export { PRESSED_DIM, PressableComponent } from './GlassPress';
 export type { PressState, TappableViewModel } from './GlassPress';
 export { GlassPressable } from './GlassPressable';
 export type { GlassPressableViewModel } from './GlassPressable';

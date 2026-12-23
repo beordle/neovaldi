@@ -1,9 +1,11 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { JfaGlass, LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
+
+const { type } = GLASS_METRICS;
 
 /** Gap between the two pills while fused and while apart, in points. */
 const MERGED_GAP = 6;
@@ -131,7 +133,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         width={176}
         flexShrink={1}
         height={52}
-        borderRadius={26}
+        borderRadius={pillRadius(52)}
         glassTint={controlFill}
         refractStrength={16 + s.mergeBloom * 10}
         edrSpecularGain={1.45 + s.mergeBloom * 1.3}
@@ -148,13 +150,13 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         accessibilityLabel={mergeLabelFor(s.merged, s.mergeClicks)}
         onTap={this.onToggleMerge}
       >
-        <label value={mergeLabelFor(s.merged, s.mergeClicks)} font={systemBoldFont(14)} textAlign="center" color={primaryText} width="100%" height={20} />
+        <label {...type.title} value={mergeLabelFor(s.merged, s.mergeClicks)} textAlign="center" color={primaryText} width="100%" />
       </LiquidGlass>
       <LiquidGlass
         {...GlassMaterials.droplet}
         width={52}
         height={52}
-        borderRadius={26}
+        borderRadius={pillRadius(52)}
         glassTint={controlFill}
         refractStrength={16 + s.mergeBloom * 10}
         edrSpecularGain={1.45 + s.mergeBloom * 1.3}

@@ -1,7 +1,9 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassRangeSlider } from 'glass_kit/src/GlassRangeSlider';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
+
+const { spacing, type } = GLASS_METRICS;
 
 interface RangeSliderState {
   rangeMin: number; // 0..1
@@ -28,20 +30,17 @@ export class RangeSliderExhibit extends Exhibit<ExhibitViewModel, RangeSliderSta
       material="card"
       width="100%"
       height={82}
-      marginTop={10}
-      borderRadius={24}
+      marginTop={spacing.cardGap}
       flexDirection="column"
-      padding={14}
     >
-      <view flexDirection="row" justifyContent="space-between" alignItems="center" height={18} marginBottom={10}>
-        <label value="Range Slider · 双滑块区间" font={systemBoldFont(13)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={18} />
+      <view flexDirection="row" justifyContent="space-between" alignItems="center" height={type.title.height} marginBottom={spacing.gap}>
+        <label {...type.title} value="Range Slider · 双滑块区间" color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
         <label
+          {...type.title}
           value={`¥${Math.round(rangeMin * 1000)} — ¥${Math.round(rangeMax * 1000)}`}
-          font={systemBoldFont(13)}
           textAlign="right"
           color={theme.accentText}
           width={120}
-          height={18}
         />
       </view>
       <GlassRangeSlider

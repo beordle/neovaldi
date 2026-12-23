@@ -1,11 +1,13 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
-import { GlassPressable } from 'glass_kit/src/GlassPressable';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
+
+const { radius, spacing, type } = GLASS_METRICS;
 
 /** Row offset with the trailing actions fully revealed, in points. */
 const REVEALED_OFFSET = -128;
@@ -81,8 +83,8 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
 
   onRender(): void {
     const s = this.state;
-    const { primaryText, secondaryText, controlFill, accent, onAccent, warning, destructive, onStatus } = this.themeSource.resolve();
-    <view width="100%" height={72} marginBottom={8}>
+    const { primaryText, secondaryText, accent, onAccent, warning, destructive, onStatus } = this.themeSource.resolve();
+    <view width="100%" height={72} marginBottom={spacing.gap}>
       {/* Trailing action pills under the row. They stay mounted so they fade as the row closes. */}
       <view
         position="absolute"
@@ -100,26 +102,26 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           {...GlassMaterials.chip}
           width={56}
           height={62}
-          marginRight={6}
-          borderRadius={18}
+          marginRight={spacing.rowGap}
+          borderRadius={radius.tile}
           glassTint={withAlpha(warning, 0.68)}
           justifyContent="center"
           alignItems="center"
           onTap={this.onTogglePinned}
         >
-          <label value={s.swipePinned ? '取消' : '置顶'} font={systemBoldFont(12)} textAlign="center" color={onStatus} width={48} height={18} />
+          <label {...type.labelStrong} value={s.swipePinned ? '取消' : '置顶'} textAlign="center" color={onStatus} width={48} />
         </LiquidGlass>
         <LiquidGlass
           {...GlassMaterials.chip}
           width={56}
           height={62}
-          borderRadius={18}
+          borderRadius={radius.tile}
           glassTint={withAlpha(destructive, 0.68)}
           justifyContent="center"
           alignItems="center"
           onTap={this.onArchive}
         >
-          <label value="归档" font={systemBoldFont(12)} textAlign="center" color={onStatus} width={48} height={18} />
+          <label {...type.labelStrong} value="归档" textAlign="center" color={onStatus} width={48} />
         </LiquidGlass>
       </view>
       {/* The row itself */}
@@ -131,11 +133,8 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
         translationX={s.swipeOffset}
         width="100%"
         height={72}
-        borderRadius={22}
         flexDirection="row"
         alignItems="center"
-        paddingLeft={16}
-        paddingRight={14}
         onTouchStart={this.onTouchStart}
         onDrag={this.onDrag}
         onTouchEnd={this.onTouchEnd}
@@ -143,7 +142,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
         <view
           width={42}
           height={42}
-          borderRadius={21}
+          borderRadius={pillRadius(42)}
           backgroundColor={s.swipePinned ? warning : accent}
           justifyContent="center"
           alignItems="center"
@@ -151,32 +150,23 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
         >
           <GlassIcon name={s.swipePinned ? 'star' : 'mail'} size={22} color={s.swipePinned ? onStatus : onAccent} />
         </view>
-        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={44} justifyContent="center">
-          <layout flexDirection="row" alignItems="center" height={20}>
+        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center">
+          <layout flexDirection="row" alignItems="center" height={type.title.height}>
             {s.swipePinned ? <GlassIcon name="star" size={17} color={primaryText} marginRight={4} /> : undefined}
             <label
+              {...type.title}
               value={s.swipePinned ? '已置顶 · swipeActions 列表行' : 'SwiftUI.swipeActions 列表行'}
-              font={systemBoldFont(14)}
               color={primaryText}
               flexShrink={1}
-              height={20}
             />
           </layout>
-          <label value="向左滑动露出「置顶 / 归档」液态胶囊" font={systemFont(11)} color={secondaryText} height={16} />
+          <label {...type.caption} value="向左滑动露出「置顶 / 归档」液态胶囊" color={secondaryText} />
         </view>
-        <GlassPressable
-          width={56}
-          height={28}
-          borderRadius={14}
-          backgroundColor={controlFill}
-          flexDirection="row"
-          justifyContent="center"
-          alignItems="center"
+        <GlassPillButton
+          label={s.swipeOffset < -40 ? '收起' : '滑'}
+          icon={s.swipeOffset < -40 ? undefined : 'arrowLeft'}
           onTap={this.onToggleRevealed}
-        >
-          {s.swipeOffset < -40 ? undefined : <GlassIcon name="arrowLeft" size={13} color={primaryText} marginRight={3} />}
-          <label value={s.swipeOffset < -40 ? '收起' : '滑'} font={systemBoldFont(11)} color={primaryText} height={16} />
-        </GlassPressable>
+        />
       </ExhibitCard>
     </view>;
   }

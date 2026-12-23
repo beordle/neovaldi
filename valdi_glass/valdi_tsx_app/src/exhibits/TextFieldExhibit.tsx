@@ -1,9 +1,12 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassTextField } from 'glass_kit/src/GlassTextField';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
+
+const { height, spacing } = GLASS_METRICS;
 
 const SAMPLE_TEXT = 'Valdi Glass 26';
 
@@ -46,28 +49,21 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
       secure={this.state.secure}
       placeholder="点击输入 · 支持中文输入法"
       glassMaterial={optics.activeMaterial}
-      marginTop={10}
+      marginTop={spacing.cardGap}
       accessibilityLabel="文本输入"
       onChange={this.onChange}
     >
-      <GlassPressable
-        height={28}
-        paddingLeft={10}
-        paddingRight={10}
-        marginRight={6}
-        borderRadius={14}
-        backgroundColor={this.state.secure ? theme.accent : theme.controlFill}
-        justifyContent="center"
-        alignItems="center"
-        accessibilityLabel="密文"
+      <GlassPillButton
+        label="密文"
+        prominent={this.state.secure}
+        accessibilityStateSelected={this.state.secure}
+        marginRight={spacing.rowGap}
         onTap={this.onToggleSecure}
-      >
-        <label value="密文" font={systemBoldFont(12)} color={this.state.secure ? theme.onAccent : theme.primaryText} height={16} />
-      </GlassPressable>
+      />
       <GlassPressable
-        width={28}
-        height={28}
-        borderRadius={14}
+        width={height.pill}
+        height={height.pill}
+        borderRadius={pillRadius(height.pill)}
         backgroundColor={withAlpha(theme.destructive, 0.24)}
         justifyContent="center"
         alignItems="center"

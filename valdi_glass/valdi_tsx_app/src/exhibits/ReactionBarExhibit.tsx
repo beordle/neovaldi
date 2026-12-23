@@ -1,10 +1,12 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
+
+const { spacing, type } = GLASS_METRICS;
 
 const REACTION_EMOJIS: Array<{ icon: GlassIconName; name: string }> = [
   { icon: 'thumbsUp', name: '赞同' },
@@ -78,22 +80,20 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
       material="row"
       width="100%"
       height={118}
-      marginBottom={14}
-      borderRadius={26}
+      marginBottom={spacing.cardGap}
       flexDirection="column"
-      padding={14}
     >
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={20} marginBottom={12}>
-        <label value="Emoji Reaction · 表情回应条" font={systemBoldFont(14)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={18} />
+        <label {...type.title} value="Emoji Reaction · 表情回应条" color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
         <layout flexDirection="row" alignItems="center" height={18}>
           <GlassIcon name={selected.icon} size={14} color={accentText} marginRight={4} />
-          <label value={selected.name} font={systemBoldFont(12)} color={accentText} height={18} />
+          <label {...type.labelStrong} value={selected.name} color={accentText} />
         </layout>
       </view>
       <LiquidGlass
         width="100%"
         height={54}
-        borderRadius={27}
+        borderRadius={pillRadius(54)}
         glassBlurRadius={1.4}
         glassTint={trackFill}
         bevelWidth={14}

@@ -1,12 +1,14 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassButton } from 'glass_kit/src/GlassButton';
 import { GlassSlider } from 'glass_kit/src/GlassSlider';
 import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { GlassToggle } from 'glass_kit/src/GlassToggle';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { newThemeSeed } from '../theme/themes';
 import { ExhibitCard } from './ExhibitCard';
+
+const { spacing, type } = GLASS_METRICS;
 
 /** What the hue spread slider's position means, in words. */
 function describeSpread(hueSpread: number): string {
@@ -77,44 +79,41 @@ export class ThemeLabExhibit extends StatefulComponent<ThemeLabViewModel, ThemeL
       material="panel"
       followsRefraction={false}
       width="100%"
-      marginBottom={12}
-      borderRadius={24}
+      marginBottom={spacing.cardGap}
       flexDirection="column"
-      padding={14}
     >
       <layout flexDirection="row" alignItems="center" height={38} marginBottom={10}>
         <layout flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0}>
-          <label value="主题实验室" font={systemBoldFont(15)} color={primaryText} height={20} />
-          <label value={describeSpread(s.hueSpread)} font={systemFont(11)} color={secondaryText} height={16} />
+          <label {...type.title} value="主题实验室" color={primaryText} />
+          <label {...type.caption} value={describeSpread(s.hueSpread)} color={secondaryText} />
         </layout>
       </layout>
       <layout flexDirection="row" alignItems="center" height={40}>
-        <label value="色相" font={systemFont(12)} color={secondaryText} width={34} height={16} />
+        <label {...type.label} value="色相" color={secondaryText} width={34} />
         <layout flexGrow={1} flexShrink={1} flexBasis={0}>
           <GlassSlider value={s.hueSpread} onChange={this.onSpread} onCommit={this.onSpreadCommit} accessibilityLabel="色相跨度" />
         </layout>
       </layout>
       <layout flexDirection="row" alignItems="center" height={40}>
-        <label value="鲜艳" font={systemFont(12)} color={secondaryText} width={34} height={16} />
+        <label {...type.label} value="鲜艳" color={secondaryText} width={34} />
         <layout flexGrow={1} flexShrink={1} flexBasis={0}>
           <GlassSlider value={s.vividness} onChange={this.onVividness} onCommit={this.onVividnessCommit} accessibilityLabel="鲜艳度" />
         </layout>
       </layout>
       <layout flexDirection="row" alignItems="center" height={40}>
-        <label value="深浅" font={systemFont(12)} color={secondaryText} width={34} height={16} />
+        <label {...type.label} value="深浅" color={secondaryText} width={34} />
         <layout flexGrow={1} flexShrink={1} flexBasis={0}>
           <GlassSlider value={s.depth} onChange={this.onDepth} onCommit={this.onDepthCommit} accessibilityLabel="深浅" />
         </layout>
       </layout>
       <label
+        {...type.captionStrong}
         value={this.viewModel.applied ? recipeCode(s) : '尚未应用 · 调任意一项或点「随机一套」'}
-        font={systemBoldFont(11)}
         color={this.viewModel.applied ? accentText : secondaryText}
-        height={16}
         marginTop={4}
       />
       <layout flexDirection="row" alignItems="center" height={44} marginTop={8}>
-        <label value="浅色" font={systemFont(12)} color={secondaryText} width={34} height={16} />
+        <label {...type.label} value="浅色" color={secondaryText} width={34} />
         <GlassToggle value={s.isLight} onChange={this.onLight} accessibilityLabel="浅色主题" />
         <layout flexGrow={1} flexShrink={1} flexBasis={0} marginLeft={14}>
           <GlassButton label="随机一套" role="prominent" onTap={this.onShuffle} />

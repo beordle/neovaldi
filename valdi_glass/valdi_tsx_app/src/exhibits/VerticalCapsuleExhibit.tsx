@@ -1,5 +1,6 @@
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
 
@@ -69,7 +70,7 @@ export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, Ve
       {...GlassMaterials.card}
       width={CAPSULE_WIDTH - stretch * STRETCH_NARROWING}
       height={CAPSULE_HEIGHT + stretch * STRETCH_LENGTHENING}
-      borderRadius={26}
+      borderRadius={GLASS_METRICS.radius.card}
       glassBlurRadius={optics.cardBlur}
       glassTint={theme.trackFill}
       glassMaterial={optics.activeMaterial}

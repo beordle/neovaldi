@@ -1,9 +1,10 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { withAlpha } from 'glass_kit/src/GlassColor';
-import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { GlassPressable } from 'glass_kit/src/GlassPressable';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
+
+const { height, radius, spacing, type } = GLASS_METRICS;
 
 const CAROUSEL_SLIDES: Array<{ title: string; sub: string; badge: string }> = [
   { title: 'Tahoe 26 · 光线折射内核', sub: 'WGSL SSOT · 4-Mip 共享模糊金字塔', badge: 'OPTICS' },
@@ -76,7 +77,7 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
     <LiquidGlass
       width="100%"
       height={154}
-      borderRadius={26}
+      borderRadius={radius.card}
       glassBlurRadius={cardBlur}
       glassTint={accentTint}
       bevelWidth={20}
@@ -85,26 +86,23 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
       glassMaterial={activeMaterial}
       flexDirection="column"
       justifyContent="space-between"
-      padding={16}
+      padding={spacing.cardPadding}
       translationX={carouselDragX}
       onDrag={this.onDrag}
     >
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={24}>
-        <view width={66} height={22} borderRadius={11} backgroundColor={onAccentFill} justifyContent="center" alignItems="center">
-          <label value={slide.badge} font={systemBoldFont(10)} textAlign="center" color={onAccent} width={58} height={14} />
+        <view width={66} height={22} borderRadius={pillRadius(22)} backgroundColor={onAccentFill} justifyContent="center" alignItems="center">
+          <label {...type.captionStrong} value={slide.badge} textAlign="center" color={onAccent} width={58} />
         </view>
-        <label value={`PageTabViewStyle · ${carouselPage + 1} / ${CAROUSEL_SLIDES.length}`} font={systemFont(11)} textAlign="right" color={onAccent} width={150} height={16} />
+        <label {...type.caption} value={`PageTabViewStyle · ${carouselPage + 1} / ${CAROUSEL_SLIDES.length}`} textAlign="right" color={onAccent} width={150} />
       </view>
       <view flexDirection="column" height={50} justifyContent="center">
-        <label value={slide.title} font={systemBoldFont(17)} color={onAccent} height={24} marginBottom={4} />
-        <label value={slide.sub} font={systemFont(12)} color={onAccent} height={18} />
+        <label {...type.headline} value={slide.title} color={onAccent} marginBottom={4} />
+        <label {...type.label} value={slide.sub} color={onAccent} />
       </view>
       {/* Page control dots between the previous and next buttons */}
-      <view flexDirection="row" justifyContent="space-between" alignItems="center" height={26}>
-        <GlassPressable width={56} height={24} borderRadius={12} backgroundColor={onAccentFill} flexDirection="row" justifyContent="center" alignItems="center" onTap={this.onPreviousPage}>
-          <GlassIcon name="chevronLeft" size={11} color={onAccent} marginRight={1} />
-          <label value="上页" font={systemBoldFont(11)} color={onAccent} height={15} />
-        </GlassPressable>
+      <view flexDirection="row" justifyContent="space-between" alignItems="center" height={height.pill}>
+        <GlassPillButton label="上页" icon="chevronLeft" fillColor={onAccentFill} contentColor={onAccent} onTap={this.onPreviousPage} />
         <view flexDirection="row" alignItems="center" height={16}>
           {CAROUSEL_SLIDES.forEach((_, pi) => {
             <OpticalView
@@ -117,10 +115,7 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
             />;
           })}
         </view>
-        <GlassPressable width={56} height={24} borderRadius={12} backgroundColor={onAccentFill} flexDirection="row" justifyContent="center" alignItems="center" onTap={this.onNextPage}>
-          <label value="下页" font={systemBoldFont(11)} color={onAccent} height={15} />
-          <GlassIcon name="chevronRight" size={11} color={onAccent} marginLeft={1} />
-        </GlassPressable>
+        <GlassPillButton label="下页" trailingIcon="chevronRight" fillColor={onAccentFill} contentColor={onAccent} onTap={this.onNextPage} />
       </view>
     </LiquidGlass>;
   }

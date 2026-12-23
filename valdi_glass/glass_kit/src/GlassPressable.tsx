@@ -1,8 +1,5 @@
 import { SurfaceViewAttributes } from './GlassAttributes';
-import { PressableComponent } from './GlassPress';
-
-/** How much a pressable dims while a finger is on it. */
-const PRESSED_DIM = 0.58;
+import { PRESSED_DIM, PressableComponent } from './GlassPress';
 
 export interface GlassPressableViewModel extends SurfaceViewAttributes {
   children?: unknown;

@@ -1,9 +1,13 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { GlassPressable } from 'glass_kit/src/GlassPressable';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
+
+const { spacing, type } = GLASS_METRICS;
+
+const HEADER_HEIGHT = type.title.height + type.caption.height;
 
 interface ProgressState {
   progressVal: number; // 0..1
@@ -27,49 +31,26 @@ export class ProgressExhibit extends Exhibit<ExhibitViewModel, ProgressState> {
 
   onRender(): void {
     const { progressVal } = this.state;
-    const { primaryText, secondaryText, controlFill, trackFill, accent, positive } = this.themeSource.resolve();
+    const { primaryText, secondaryText, trackFill, accent, positive } = this.themeSource.resolve();
     const done = progressVal >= 0.99;
     <ExhibitCard
       material="row"
       width="100%"
       height={94}
-      marginBottom={8}
-      borderRadius={22}
+      marginBottom={spacing.gap}
       flexDirection="column"
-      padding={14}
     >
-      <view flexDirection="row" justifyContent="space-between" alignItems="center" height={32} marginBottom={12}>
-        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={32}>
-          <label value="ProgressView · 液态进度" font={systemBoldFont(14)} color={primaryText} height={18} />
-          <layout flexDirection="row" alignItems="center" height={14}>
-            <label value={done ? '着色器管线已就绪' : `实时同步主色 · ${Math.round(progressVal * 100)}%`} font={systemFont(11)} color={secondaryText} height={14} />
+      <view flexDirection="row" justifyContent="space-between" alignItems="center" height={HEADER_HEIGHT} marginBottom={spacing.cardPadding}>
+        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={HEADER_HEIGHT}>
+          <label {...type.title} value="ProgressView · 液态进度" color={primaryText} />
+          <layout flexDirection="row" alignItems="center" height={type.caption.height}>
+            <label {...type.caption} value={done ? '着色器管线已就绪' : `实时同步主色 · ${Math.round(progressVal * 100)}%`} color={secondaryText} />
             {done ? <GlassIcon name="check" size={13} color={positive} marginLeft={3} /> : undefined}
           </layout>
         </view>
-        <view flexDirection="row" alignItems="center" height={30}>
-          <GlassPressable
-            width={54}
-            height={28}
-            borderRadius={14}
-            backgroundColor={controlFill}
-            justifyContent="center"
-            alignItems="center"
-            marginRight={6}
-            onTap={this.onAdvance}
-          >
-            <label value="+25%" font={systemBoldFont(11)} textAlign="center" color={primaryText} width={46} height={16} />
-          </GlassPressable>
-          <GlassPressable
-            width={46}
-            height={28}
-            borderRadius={14}
-            backgroundColor={controlFill}
-            justifyContent="center"
-            alignItems="center"
-            onTap={this.onReset}
-          >
-            <label value="重置" font={systemBoldFont(11)} textAlign="center" color={primaryText} width={38} height={16} />
-          </GlassPressable>
+        <view flexDirection="row" alignItems="center">
+          <GlassPillButton label="+25%" marginRight={spacing.rowGap} onTap={this.onAdvance} />
+          <GlassPillButton label="重置" onTap={this.onReset} />
         </view>
       </view>
       <view width="100%" height={12} borderRadius={6} backgroundColor={trackFill}>

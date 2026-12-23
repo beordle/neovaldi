@@ -1,9 +1,11 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
+
+const { type } = GLASS_METRICS;
 
 export interface NowPlayingViewModel extends ExhibitViewModel {
   showActionToast: (message: string) => void;
@@ -36,7 +38,7 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
       {...GlassMaterials.card}
       width="100%"
       height={62}
-      borderRadius={31}
+      borderRadius={pillRadius(62)}
       glassTint={theme.chromeTint}
       glassMaterial={activeMaterial}
       flexDirection="row"
@@ -48,7 +50,7 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
       <OpticalView
         width={42}
         height={42}
-        borderRadius={21}
+        borderRadius={pillRadius(42)}
         backgroundColor="#FF5E62"
         backgroundColorEnd="#FF9966"
         gradAngle={45}
@@ -58,14 +60,14 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
       >
         <GlassIcon name="music" size={22} color="#FFFFFF" />
       </OpticalView>
-      <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={36} justifyContent="center">
-        <label value="Tahoe 26 · Liquid Glass" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <label value={s.isPlaying ? '正在播放 · TabViewBottomAccessory' : '已暂停 · 点击右侧继续'} font={systemFont(11)} color={secondaryText} height={15} />
+      <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center">
+        <label {...type.title} value="Tahoe 26 · Liquid Glass" color={primaryText} />
+        <label {...type.caption} value={s.isPlaying ? '正在播放 · TabViewBottomAccessory' : '已暂停 · 点击右侧继续'} color={secondaryText} />
       </view>
       <GlassPressable
         width={38}
         height={38}
-        borderRadius={19}
+        borderRadius={pillRadius(38)}
         backgroundColor={s.isPlaying ? theme.accent : theme.controlFill}
         justifyContent="center"
         alignItems="center"

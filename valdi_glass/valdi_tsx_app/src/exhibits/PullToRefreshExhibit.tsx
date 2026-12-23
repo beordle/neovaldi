@@ -1,10 +1,12 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
+
+const { height, spacing, type } = GLASS_METRICS;
 
 /** Pull distance the droplet is held at while refreshing, in points. */
 const REFRESHING_PULL = 54;
@@ -96,7 +98,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         {...GlassMaterials.chip}
         width="100%"
         height={34}
-        borderRadius={17}
+        borderRadius={pillRadius(34)}
         glassTint={surfaceTint}
         mergeGroup={3}
         glassMaterial={activeMaterial}
@@ -105,7 +107,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
       >
         <layout flexDirection="row" alignItems="center">
           {s.ptrRefreshing ? <GlassIcon name="refresh" size={13} color={primaryText} marginRight={4} /> : undefined}
-          <label value={s.ptrRefreshing ? '液态水滴刷新中…' : `refreshable · 已刷新 ${s.ptrCount} 次`} font={systemBoldFont(11)} color={primaryText} height={16} />
+          <label {...type.captionStrong} value={s.ptrRefreshing ? '液态水滴刷新中…' : `refreshable · 已刷新 ${s.ptrCount} 次`} color={primaryText} />
         </layout>
       </LiquidGlass>
       {/* Hanging droplet; it leaves the bar's droplet once pulled far enough */}
@@ -133,19 +135,17 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         top={76}
         translationY={s.ptrPullY * 0.45}
         width="100%"
-        height={98}
-        borderRadius={22}
+        height={100}
         flexDirection="column"
         justifyContent="center"
         alignItems="center"
-        padding={10}
         onTap={this.onStartRefresh}
       >
-        <label value="下拉水滴拉断刷新" font={systemBoldFont(13)} textAlign="center" color={primaryText} width={156} height={18} marginBottom={4} />
-        <label value="向下拖拽或点击演示液桥" font={systemFont(10)} textAlign="center" color={secondaryText} width={156} height={14} marginBottom={8} />
-        <view width={86} height={24} borderRadius={12} backgroundColor={theme.controlFill} flexDirection="row" justifyContent="center" alignItems="center">
+        <label {...type.title} value="下拉水滴拉断刷新" textAlign="center" color={primaryText} width={156} marginBottom={spacing.rowGap} />
+        <label {...type.caption} value="向下拖拽或点击演示液桥" textAlign="center" color={secondaryText} width={156} marginBottom={spacing.gap} />
+        <view width={86} height={height.pill} borderRadius={pillRadius(height.pill)} backgroundColor={theme.controlFill} flexDirection="row" justifyContent="center" alignItems="center">
           {s.ptrRefreshing ? undefined : <GlassIcon name="arrowDown" size={13} color={primaryText} marginRight={3} />}
-          <label value={s.ptrRefreshing ? '加载中…' : '下拉演示'} font={systemBoldFont(11)} color={primaryText} height={15} />
+          <label {...type.captionStrong} value={s.ptrRefreshing ? '加载中…' : '下拉演示'} color={primaryText} />
         </view>
       </ExhibitCard>
     </view>;

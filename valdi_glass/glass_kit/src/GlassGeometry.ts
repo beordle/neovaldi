@@ -1,3 +1,5 @@
+import { GLASS_METRICS } from './GlassMetrics';
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
@@ -60,6 +62,6 @@ export class Track {
  * The measures every thin-track slider shares, so that two of them side by side are the same
  * control: the height of the row, of the track, and of a thumb at rest.
  */
-export const SLIDER_HEIGHT = 44;
+export const SLIDER_HEIGHT = GLASS_METRICS.height.control;
 export const SLIDER_TRACK_HEIGHT = 8;
 export const SLIDER_THUMB_REST = { width: 34, height: 28 };

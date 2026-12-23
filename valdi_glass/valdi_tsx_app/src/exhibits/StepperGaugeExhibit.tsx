@@ -1,3 +1,4 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
@@ -5,9 +6,10 @@ import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DisplaySettingsSource, MAX_REFRACTION_LEVEL } from '../stores/DisplaySettingsStore';
 import { ExhibitCard } from './ExhibitCard';
+
+const { height, spacing, type } = GLASS_METRICS;
 
 /**
  * Stepper pill driving a linear gauge. The level it steps is the display settings' refraction
@@ -36,28 +38,27 @@ export class StepperGaugeExhibit extends Component {
       material="stage"
       width="100%"
       height={118}
-      marginBottom={12}
-      borderRadius={24}
+      marginBottom={spacing.cardGap}
       flexDirection="column"
-      padding={14}
     >
       <view flexDirection="row" alignItems="center" justifyContent="space-between" height={40} marginBottom={12}>
-        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={38}>
-          <label value="Stepper + Gauge" font={systemBoldFont(15)} color={primaryText} height={20} />
-          <label value={`玻璃折射等级：${value} / ${MAX_REFRACTION_LEVEL}`} font={systemFont(11)} color={secondaryText} height={16} />
+        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={type.title.height + type.caption.height}>
+          <label {...type.title} value="Stepper + Gauge" color={primaryText} />
+          <label {...type.caption} value={`玻璃折射等级：${value} / ${MAX_REFRACTION_LEVEL}`} color={secondaryText} />
         </view>
         <GlassPlatter
-          width={108}
-          height={38}
-          borderRadius={19}
+          width={height.control * 2 + 1}
+          height={height.compact}
+          borderRadius={pillRadius(height.compact)}
+          fillColor={theme.controlFill}
           flexDirection="row"
           alignItems="center"
         >
-          <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" accessibilityLabel="降低折射等级" onTap={this.onStepDown}>
+          <GlassPressable width={height.control} height={height.compact} justifyContent="center" alignItems="center" accessibilityLabel="降低折射等级" onTap={this.onStepDown}>
             <GlassIcon name="minus" size={20} color={primaryText} />
           </GlassPressable>
           <view width={1} height={20} backgroundColor={theme.separator} />
-          <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" accessibilityLabel="提高折射等级" onTap={this.onStepUp}>
+          <GlassPressable width={height.control} height={height.compact} justifyContent="center" alignItems="center" accessibilityLabel="提高折射等级" onTap={this.onStepUp}>
             <GlassIcon name="plus" size={20} color={primaryText} />
           </GlassPressable>
         </GlassPlatter>

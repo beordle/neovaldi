@@ -1,11 +1,13 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
+import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
-import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DisplaySettingsSource, PICKER_MODES } from '../stores/DisplaySettingsStore';
 import { MenuRow, MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+
+const { height, radius, spacing, type } = GLASS_METRICS;
 
 /** Index in `GALLERY_THEMES` of the light theme the menu's second row switches to. */
 const LIGHT_THEME_INDEX = 2;
@@ -45,8 +47,8 @@ export class PreviewMenuOverlay extends PresentedOverlay<PreviewMenuViewModel> {
         width={296}
         maxWidth="100%"
         height={160}
-        marginBottom={14}
-        borderRadius={28}
+        marginBottom={spacing.cardGap}
+        borderRadius={radius.panel}
         glassBlurRadius={1.65}
         glassTint={panelTint}
         bevelWidth={24}
@@ -56,42 +58,34 @@ export class PreviewMenuOverlay extends PresentedOverlay<PreviewMenuViewModel> {
         glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
-        padding={20}
+        padding={spacing.panelPadding}
       >
-        <layout flexDirection="row" alignItems="center" height={24} marginBottom={8}>
+        <layout flexDirection="row" alignItems="center" height={type.headline.height} marginBottom={spacing.gap}>
           <GlassIcon name="sparkle" size={20} color={primaryText} marginRight={5} />
-          <label value="Tahoe 26 光线追踪预览" font={systemBoldFont(17)} color={primaryText} height={24} />
+          <label {...type.headline} value="Tahoe 26 光线追踪预览" color={primaryText} />
         </layout>
-        <label value="SwiftUI.contextMenu(menuItems:preview:)" font={systemFont(12)} color={secondaryText} height={18} marginBottom={6} />
-        <label value={`当前模式：${PICKER_MODES[modeIndex]}`} font={systemBoldFont(13)} color={accentText} height={18} />
+        <label {...type.label} value="SwiftUI.contextMenu(menuItems:preview:)" color={secondaryText} marginBottom={6} />
+        <label {...type.bodyStrong} value={`当前模式：${PICKER_MODES[modeIndex]}`} color={accentText} />
       </LiquidGlass>
       {/* Menu attached below it */}
       <LiquidGlass
         {...GlassMaterials.menu}
         width={240}
-        height={146}
-        borderRadius={24}
+        height={spacing.menuPadding * 2 + height.menuRow * this.rows.length + spacing.rowGap * (this.rows.length - 1)}
+        borderRadius={radius.panel}
         glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
-        padding={10}
+        padding={spacing.menuPadding}
       >
         {this.rows.forEach((row, ri) => {
-          <GlassPlatter
-            width="100%"
-            height={38}
-            borderRadius={12}
-            marginBottom={ri < 2 ? 6 : 0}
-            flexDirection="row"
-            alignItems="center"
-            paddingLeft={14}
+          <GlassMenuRow
+            icon={row.icon}
+            title={row.title}
+            role={row.role}
+            marginBottom={ri < this.rows.length - 1 ? spacing.rowGap : 0}
             onTap={row.onTap}
-          >
-            {row.icon !== undefined ? (
-              <GlassIcon name={row.icon} size={16} color={row.role ? theme[row.role] : primaryText} marginRight={5} />
-            ) : undefined}
-            <label value={row.title} font={systemBoldFont(13)} color={row.role ? theme[row.role] : primaryText} height={18} />
-          </GlassPlatter>;
+          />;
         })}
       </LiquidGlass>
     </GlassOverlay>;

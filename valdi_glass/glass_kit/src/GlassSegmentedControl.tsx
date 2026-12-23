@@ -1,14 +1,14 @@
 import { Component } from 'valdi_core/src/Component';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DraggableComponent, DragRelease, DragSample, DragState } from './GlassDrag';
 import { clamp, rubberBand, Track } from './GlassGeometry';
 import { GlassMaterials } from './GlassMaterials';
+import { GLASS_METRICS, pillRadius } from './GlassMetrics';
 import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const DEFAULT_HEIGHT = 40;
+const DEFAULT_HEIGHT = GLASS_METRICS.height.menuRow;
 /** Gap between the track edge and the selection pill. */
 const INSET = 3;
 /** How far the track's touch area reaches above and below it, which brings a 36pt track past 44pt. */
@@ -65,7 +65,7 @@ export class GlassSegmentedControl extends DraggableComponent<
 
     <view
       height={height}
-      borderRadius={height / 2}
+      borderRadius={pillRadius(height)}
       backgroundColor={theme.trackFill}
       flexDirection="row"
       paddingLeft={INSET}
@@ -85,7 +85,7 @@ export class GlassSegmentedControl extends DraggableComponent<
           top={(height - pillHeight) / 2}
           width={pillWidth}
           height={pillHeight}
-          borderRadius={pillHeight / 2}
+          borderRadius={pillRadius(pillHeight)}
         />
       ) : undefined}
       {labels.forEach((label, index) => {
@@ -95,7 +95,7 @@ export class GlassSegmentedControl extends DraggableComponent<
           label={label}
           selected={index === selectedIndex}
           highlighted={index === highlighted}
-          fontSize={height >= DEFAULT_HEIGHT ? 13 : 12}
+          compact={height < DEFAULT_HEIGHT}
           theme={theme}
           onSelect={this.onSelect}
         />;
@@ -166,7 +166,8 @@ interface GlassSegmentViewModel {
   selected: boolean;
   /** Whether the pill is over this segment right now. */
   highlighted: boolean;
-  fontSize: number;
+  /** Whether the track is shorter than the default, which sets the labels one type step smaller. */
+  compact: boolean;
   theme: GlassTheme;
   onSelect: (index: number) => void;
 }
@@ -208,13 +209,14 @@ class GlassSegment extends Component<GlassSegmentViewModel> {
   }
 
   private renderLabel(): void {
-    const { label, highlighted, fontSize, theme } = this.viewModel;
+    const { label, highlighted, compact, theme } = this.viewModel;
+    const { type } = GLASS_METRICS;
+    const style = compact ? (highlighted ? type.labelStrong : type.label) : highlighted ? type.bodyStrong : type.body;
     <label
+      {...style}
       value={label}
-      font={highlighted ? systemBoldFont(fontSize) : systemFont(fontSize)}
       textAlign="center"
       color={highlighted ? theme.primaryText : theme.secondaryText}
-      height={fontSize + 5}
     />;
   }
 

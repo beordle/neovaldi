@@ -1,8 +1,16 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
+
+const { radius, spacing, type } = GLASS_METRICS;
+
+const HEADER_HEIGHT = type.title.height + type.caption.height;
+const DETAIL_ROW_HEIGHT = 34;
+const CLOSED_HEIGHT = spacing.cardPadding * 2 + HEADER_HEIGHT;
+/** Open, the card adds a gap, the two detail rows and the gap between them. */
+const OPEN_HEIGHT = CLOSED_HEIGHT + spacing.cardPadding + DETAIL_ROW_HEIGHT * 2 + spacing.rowGap;
 
 interface DisclosureState {
   disclosureOpen: boolean;
@@ -26,23 +34,21 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
     <ExhibitCard
       material="row"
       width="100%"
-      height={open ? 138 : 56}
-      marginBottom={8}
-      borderRadius={22}
+      height={open ? OPEN_HEIGHT : CLOSED_HEIGHT}
+      marginBottom={spacing.gap}
       flexDirection="column"
-      padding={16}
       clipToBounds={true}
     >
       <GlassPressable
         flexDirection="row"
         alignItems="center"
         justifyContent="space-between"
-        height={32}
+        height={HEADER_HEIGHT}
         onTap={this.onToggle}
       >
-        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={32} justifyContent="center">
-          <label value="DisclosureGroup · 折叠面板" font={systemBoldFont(14)} color={primaryText} height={19} />
-          <label value={open ? '点击收起光学高级参数' : '点击弹簧展开内部选项'} font={systemFont(10)} color={secondaryText} height={14} />
+        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={HEADER_HEIGHT} justifyContent="center">
+          <label {...type.title} value="DisclosureGroup · 折叠面板" color={primaryText} />
+          <label {...type.caption} value={open ? '点击收起光学高级参数' : '点击弹簧展开内部选项'} color={secondaryText} />
         </view>
         <view
           width={32}
@@ -56,14 +62,14 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
         </view>
       </GlassPressable>
       {open ? (
-        <view flexDirection="column" marginTop={12}>
-          <view flexDirection="row" justifyContent="space-between" alignItems="center" height={34} borderRadius={12} backgroundColor={platterFill} paddingLeft={12} paddingRight={12} marginBottom={6}>
-            <label value="光学色散折射" font={systemFont(12)} color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={16} />
-            <label value="开启 · 3 通道微偏" font={systemBoldFont(12)} textAlign="right" color={positive} width={140} height={16} />
+        <view flexDirection="column" marginTop={spacing.cardPadding}>
+          <view flexDirection="row" justifyContent="space-between" alignItems="center" height={DETAIL_ROW_HEIGHT} borderRadius={radius.inset} backgroundColor={platterFill} paddingLeft={spacing.tilePadding} paddingRight={spacing.tilePadding} marginBottom={spacing.rowGap}>
+            <label {...type.label} value="光学色散折射" color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
+            <label {...type.labelStrong} value="开启 · 3 通道微偏" textAlign="right" color={positive} width={140} />
           </view>
-          <view flexDirection="row" justifyContent="space-between" alignItems="center" height={34} borderRadius={12} backgroundColor={platterFill} paddingLeft={12} paddingRight={12}>
-            <label value="TBDR 脏矩形裁剪" font={systemFont(12)} color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={16} />
-            <label value="Vulkan 1.1 · 0 降级" font={systemBoldFont(12)} textAlign="right" color={accentText} width={140} height={16} />
+          <view flexDirection="row" justifyContent="space-between" alignItems="center" height={DETAIL_ROW_HEIGHT} borderRadius={radius.inset} backgroundColor={platterFill} paddingLeft={spacing.tilePadding} paddingRight={spacing.tilePadding}>
+            <label {...type.label} value="TBDR 脏矩形裁剪" color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
+            <label {...type.labelStrong} value="Vulkan 1.1 · 0 降级" textAlign="right" color={accentText} width={140} />
           </view>
         </view>
       ) : undefined}

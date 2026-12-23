@@ -1,11 +1,14 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { MeshGradient } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { GlassToggle } from 'glass_kit/src/GlassToggle';
 import { Component } from 'valdi_core/src/Component';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
+import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { GalleryOpticsSource } from '../theme/GalleryOptics';
 import { CUSTOM_THEME_LABEL, GALLERY_THEMES } from '../theme/themes';
+
+const { spacing, type } = GLASS_METRICS;
 
 /**
  * The theme's wallpaper, on the compositor's background layer. That layer is cached and redrawn
@@ -47,14 +50,14 @@ export class GalleryHeader extends Component<GalleryHeaderViewModel> {
     const { themeIndex, onSelectTheme } = this.viewModel;
     const { primaryText, secondaryText } = this.themeSource.resolve();
     const { blurOn } = this.opticsSource.resolve();
-    <layout flexDirection="row" alignItems="center" height={40} marginBottom={8}>
+    <layout flexDirection="row" alignItems="center" height={40} marginBottom={spacing.gap}>
       <layout flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center" marginRight={12}>
         <label value="Liquid Glass" font={systemBoldFont(22)} color={primaryText} height={26} />
-        <label value="macOS Tahoe · iOS 26 Design" font={systemFont(11)} color={secondaryText} height={14} />
+        <label {...type.caption} value="macOS Tahoe · iOS 26 Design" color={secondaryText} />
       </layout>
       <GlassToggle value={blurOn} onChange={this.onChangeBlur} accessibilityLabel="玻璃模糊" />
     </layout>;
-    <layout marginBottom={10}>
+    <layout marginBottom={spacing.cardGap}>
       <GlassSegmentedControl labels={THEME_LABELS} selectedIndex={themeIndex} onChange={onSelectTheme} />
     </layout>;
   }

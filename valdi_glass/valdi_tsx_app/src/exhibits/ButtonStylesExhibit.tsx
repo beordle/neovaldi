@@ -1,8 +1,10 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
+
+const { spacing, type } = GLASS_METRICS;
 
 export interface ButtonStylesViewModel extends ExhibitViewModel {
   /** Status line under the title; the other exhibits on the page write to it too. */
@@ -44,20 +46,18 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
       material="panel"
       width="100%"
       height={138}
-      marginBottom={14}
-      borderRadius={26}
+      marginBottom={spacing.cardGap}
       flexDirection="column"
-      padding={16}
     >
-      <label value="GlassButtonStyle · .glass / .glassProminent" font={systemBoldFont(14)} color={primaryText} height={20} marginBottom={4} />
-      <label value={this.viewModel.actionToast} font={systemFont(11)} color={secondaryText} height={16} marginBottom={14} />
+      <label {...type.title} value="GlassButtonStyle · .glass / .glassProminent" color={primaryText} marginBottom={4} />
+      <label {...type.caption} value={this.viewModel.actionToast} color={secondaryText} marginBottom={14} />
       <view flexDirection="row" alignItems="center" height={48}>
         <LiquidGlass
           flexGrow={1}
           flexShrink={1}
           flexBasis={0}
           height={s.glassBtnPress ? 44 : 48}
-          marginRight={10}
+          marginRight={spacing.gap}
           borderRadius={24}
           glassBlurRadius={1.1}
           glassTint={theme.controlFill}
@@ -72,7 +72,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           onTouchEnd={this.onGlassPressEnd}
           onTap={this.onGlassTap}
         >
-          <label value=".glass 按钮" font={systemBoldFont(14)} textAlign="center" color={primaryText} width={120} height={20} />
+          <label {...type.title} value=".glass 按钮" textAlign="center" color={primaryText} width={120} />
         </LiquidGlass>
         <LiquidGlass
           flexGrow={1}
@@ -93,7 +93,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           onTouchEnd={this.onProminentPressEnd}
           onTap={this.onProminentTap}
         >
-          <label value=".glassProminent" font={systemBoldFont(14)} textAlign="center" color={theme.onAccent} width={140} height={20} />
+          <label {...type.title} value=".glassProminent" textAlign="center" color={theme.onAccent} width={140} />
         </LiquidGlass>
       </view>
     </ExhibitCard>;

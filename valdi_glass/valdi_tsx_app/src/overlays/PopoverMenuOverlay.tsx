@@ -1,17 +1,19 @@
-import { withAlpha } from 'glass_kit/src/GlassColor';
-import { GlassIcon } from 'glass_kit/src/GlassIcon';
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
+import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
-import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { MenuRow, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+
+const { height, radius, spacing } = GLASS_METRICS;
+
+const ROW_COUNT = 4;
 
 /**
  * How far below the top of the page content the menu hangs: under the card that opens it, which
  * sits this far down the controls page.
  */
-export const POPOVER_MENU_PAGE_OFFSET = 316;
+export const POPOVER_MENU_PAGE_OFFSET = 314;
 
 export interface PopoverMenuViewModel extends OverlayViewModel {
   /** Top and right edge of the menu, under the card that opens it. */
@@ -27,7 +29,7 @@ export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
     { icon: 'sparkle', title: '切换至极光主题', onTap: () => this.selectTheme(0) },
     { icon: 'moon',    title: '切换至暗夜主题', onTap: () => this.selectTheme(1) },
     { icon: 'layers',  title: '打开材质实验室', onTap: () => this.viewModel.onOpenMaterialSheet() },
-    { icon: 'close',   title: '关闭浮层菜单',   onTap: () => this.viewModel.onDismiss() },
+    { icon: 'close',   title: '关闭浮层菜单', role: 'destructive', onTap: () => this.viewModel.onDismiss() },
   ];
 
   private selectTheme(index: number): void {
@@ -37,7 +39,7 @@ export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
 
   onRender(): void {
     const { open, top, right, onDismiss } = this.viewModel;
-    const { panelTint, primaryText, destructive } = this.themeSource.resolve();
+    const { panelTint } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     <GlassOverlay open={open} onDismiss={onDismiss} placement="free">
       <LiquidGlass
@@ -46,30 +48,21 @@ export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
         right={right}
         top={top}
         width={216}
-        height={176}
-        borderRadius={24}
+        height={spacing.menuPadding * 2 + height.menuRow * ROW_COUNT + spacing.rowGap * (ROW_COUNT - 1)}
+        borderRadius={radius.panel}
         glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
-        padding={10}
+        padding={spacing.menuPadding}
       >
         {this.rows.forEach((row, ri) => {
-          <GlassPlatter
-            width="100%"
-            height={36}
-            borderRadius={12}
-            marginBottom={ri < 3 ? 4 : 0}
-            fillColor={ri === 3 ? withAlpha(destructive, 0.22) : undefined}
-            flexDirection="row"
-            alignItems="center"
-            paddingLeft={12}
+          <GlassMenuRow
+            icon={row.icon}
+            title={row.title}
+            role={row.role}
+            marginBottom={ri < ROW_COUNT - 1 ? spacing.rowGap : 0}
             onTap={row.onTap}
-          >
-            {row.icon !== undefined ? (
-              <GlassIcon name={row.icon} size={16} color={ri === 3 ? destructive : primaryText} marginRight={5} />
-            ) : undefined}
-            <label value={row.title} font={systemBoldFont(13)} color={ri === 3 ? destructive : primaryText} height={18} />
-          </GlassPlatter>;
+          />;
         })}
       </LiquidGlass>
     </GlassOverlay>;

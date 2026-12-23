@@ -1,9 +1,11 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassButton } from 'glass_kit/src/GlassButton';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+
+const { radius, spacing, type } = GLASS_METRICS;
 
 export interface AlertOverlayViewModel extends OverlayViewModel {
   /** What the confirm button does. */
@@ -21,33 +23,31 @@ export class AlertOverlay extends PresentedOverlay<AlertOverlayViewModel> {
         {...GlassMaterials.modal}
         width={300}
         maxWidth="100%"
-        height={196}
-        borderRadius={30}
+        height={192}
+        borderRadius={radius.panel}
         glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
-        padding={20}
+        padding={spacing.panelPadding}
       >
-        <label value="应用 Liquid Glass 材质？" font={systemBoldFont(17)} textAlign="center" color={primaryText} width={260} height={24} marginBottom={8} />
+        <label {...type.headline} value="应用 Liquid Glass 材质？" textAlign="center" color={primaryText} width={260} marginBottom={spacing.gap} />
         <label
+          {...type.label}
           value="基于 macOS 26 QuartzCore 光学内核"
-          font={systemFont(12)}
           textAlign="center"
           color={secondaryText}
           width={260}
-          height={18}
         />
         <label
+          {...type.label}
           value="C++ VSync 解析弹簧 · 60/120Hz 零降级"
-          font={systemFont(12)}
           textAlign="center"
           color={secondaryText}
           width={260}
-          height={18}
-          marginBottom={20}
+          marginBottom={spacing.panelPadding}
         />
         <layout flexDirection="row">
-          <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}>
+          <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={spacing.gap}>
             <GlassButton label="取消" onTap={onDismiss} />
           </layout>
           <layout flexGrow={1} flexShrink={1} flexBasis={0}>

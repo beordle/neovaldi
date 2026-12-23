@@ -1,13 +1,16 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { GalleryOpticsSource, GLASS_MATERIALS } from '../theme/GalleryOptics';
 import { OverlayViewModel, SHEET_SCRIM } from './PresentedOverlay';
+
+const { height, radius, spacing, type } = GLASS_METRICS;
 
 const SHEET_HEIGHT = 236;
 /** How far beyond the screen edge the closed sheet travels, past its own height. */
@@ -63,75 +66,62 @@ export class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, Mat
         marginLeft={12}
         marginRight={12}
         height={SHEET_HEIGHT + bottomInset}
-        borderRadius={30}
+        borderRadius={radius.panel}
         glassBlurRadius={Math.max(0.15, 1.85 * progress)}
         glassTint={panelTint}
         refractStrength={20 * progress}
         glassMaterial={activeMaterial}
         flexDirection="column"
-        padding={18}
+        padding={spacing.panelPadding}
       >
         {/* Grabber */}
         <view
           width={44}
           height={5}
-          borderRadius={2.5}
+          borderRadius={pillRadius(5)}
           backgroundColor={controlFill}
           alignSelf="center"
           marginBottom={14}
         />
-        <view flexDirection="row" alignItems="center" justifyContent="space-between" height={28} marginBottom={12}>
-          <label value="Apple Glass 材质实验室" font={systemBoldFont(17)} color={primaryText} width={220} height={22} />
-          <GlassPressable
-            width={56}
-            height={28}
-            borderRadius={14}
-            backgroundColor={controlFill}
-            justifyContent="center"
-            alignItems="center"
-            onTap={onDismiss}
-          >
-            <label value="完成" font={systemBoldFont(12)} textAlign="center" color={primaryText} width={44} height={16} />
-          </GlassPressable>
+        <view flexDirection="row" alignItems="center" justifyContent="space-between" height={height.pill} marginBottom={spacing.cardGap}>
+          <label {...type.headline} value="Apple Glass 材质实验室" color={primaryText} width={220} />
+          <GlassPillButton label="完成" onTap={onDismiss} />
         </view>
         <label
+          {...type.caption}
           value="SwiftUI Glass.regular / .clear · QuartzCore 4 介质实时切换"
-          font={systemFont(11)}
           color={secondaryText}
-          height={16}
           marginBottom={14}
         />
-        <view flexDirection="row" height={46} marginBottom={12}>
+        <view flexDirection="row" height={height.control} marginBottom={spacing.cardGap}>
           {GLASS_MATERIALS.forEach((m, mi) => {
             <GlassPressable
               flexGrow={1}
               flexShrink={1}
               flexBasis={0}
-              height={46}
-              marginRight={mi < 3 ? 8 : 0}
-              borderRadius={16}
+              height={height.control}
+              marginRight={mi < 3 ? spacing.gap : 0}
+              borderRadius={radius.row}
               backgroundColor={materialIndex === mi ? accent : controlFill}
               justifyContent="center"
               alignItems="center"
               onTap={this.materialHandlers[mi]}
             >
               <label
+                {...type.bodyStrong}
                 value={m.label}
-                font={systemBoldFont(13)}
                 textAlign="center"
                 color={materialIndex === mi ? onAccent : primaryText}
                 width={72}
-                height={18}
               />
             </GlassPressable>;
           })}
         </view>
         <label
+          {...type.caption}
           value="提示：向下拖拽顶部横条可跟手关闭，向上拉带 0.55 橡皮筋阻尼"
-          font={systemFont(11)}
           color={secondaryText}
           textAlign="center"
-          height={16}
         />
       </LiquidGlass>
     </GlassOverlay>;

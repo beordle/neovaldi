@@ -1,16 +1,17 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { concentricRadius, GlassPlatter } from 'glass_kit/src/GlassPlatter';
+import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassSlider } from 'glass_kit/src/GlassSlider';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { refractStrengthFor } from '../theme/GalleryOptics';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
 
-// The control card and the padding its tiles are inset by; the tiles' corners follow from both.
-const CARD_RADIUS = 24;
-const CARD_PADDING = 12;
+const { height, radius, spacing, type } = GLASS_METRICS;
+
+/** Height of a tile: its padding, the icon well, the gap under it and the two lines of text. */
+const TILE_HEIGHT = spacing.tilePadding * 2 + height.well + spacing.rowGap + type.title.height + type.caption.height;
 
 /** The refraction values the − and + buttons move between. */
 const STEP_RATIOS = [0.06, 0.28, 0.52, 0.76, 1.0];
@@ -89,87 +90,84 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
       material="panel"
       width="100%"
       height={188}
-      marginBottom={10}
-      borderRadius={CARD_RADIUS}
+      marginBottom={spacing.cardGap}
       refractStrength={refractStrengthFor(refraction)}
       flexDirection="column"
-      padding={CARD_PADDING}
     >
-      <view flexDirection="row" height={78} marginBottom={8}>
+      <view flexDirection="row" height={TILE_HEIGHT} marginBottom={spacing.gap}>
         <GlassPlatter
           flexGrow={1}
           flexShrink={1}
           flexBasis={0}
-          height={78}
-          marginRight={10}
-          borderRadius={concentricRadius(CARD_RADIUS, CARD_PADDING)}
+          height={TILE_HEIGHT}
+          marginRight={spacing.gap}
+          borderRadius={radius.inset}
           flexDirection="column"
-          padding={10}
+          padding={spacing.tilePadding}
           onTap={this.onToggleWifi}
         >
           <view
-            width={26}
-            height={26}
-            borderRadius={9}
+            width={height.well}
+            height={height.well}
+            borderRadius={radius.well}
             backgroundColor={s.wifiOn ? theme.accent : controlFill}
             justifyContent="center"
             alignItems="center"
-            marginBottom={6}
+            marginBottom={spacing.rowGap}
           >
             <GlassIcon name="wifi" size={18} color={s.wifiOn ? theme.onAccent : primaryText} />
           </view>
-          <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />
-          <label value={s.wifiOn ? 'Tahoe-5G' : '已关闭'} font={systemFont(11)} color={secondaryText} height={15} />
+          <label {...type.title} value="Wi-Fi" color={primaryText} />
+          <label {...type.caption} value={s.wifiOn ? 'Tahoe-5G' : '已关闭'} color={secondaryText} />
         </GlassPlatter>
         <GlassPlatter
           flexGrow={1}
           flexShrink={1}
           flexBasis={0}
-          height={78}
-          borderRadius={concentricRadius(CARD_RADIUS, CARD_PADDING)}
+          height={TILE_HEIGHT}
+          borderRadius={radius.inset}
           flexDirection="column"
-          padding={10}
+          padding={spacing.tilePadding}
           onTap={this.onToggleAirdrop}
         >
           <view
-            width={26}
-            height={26}
-            borderRadius={9}
+            width={height.well}
+            height={height.well}
+            borderRadius={radius.well}
             backgroundColor={s.airdropOn ? theme.accent : controlFill}
             justifyContent="center"
             alignItems="center"
-            marginBottom={6}
+            marginBottom={spacing.rowGap}
           >
             <GlassIcon name="target" size={18} color={s.airdropOn ? theme.onAccent : primaryText} />
           </view>
-          <label value="AirDrop" font={systemBoldFont(14)} color={primaryText} height={18} />
-          <label value={s.airdropOn ? '仅限联系人' : '已关闭'} font={systemFont(11)} color={secondaryText} height={15} />
+          <label {...type.title} value="AirDrop" color={primaryText} />
+          <label {...type.caption} value={s.airdropOn ? '仅限联系人' : '已关闭'} color={secondaryText} />
         </GlassPlatter>
       </view>
 
       <label
+        {...type.labelStrong}
         value={`液态折射强度 · ${Math.round(refraction * 100)}%`}
-        font={systemBoldFont(12)}
         color={secondaryText}
-        height={18}
-        marginBottom={8}
+        marginBottom={spacing.gap}
       />
-      <view flexDirection="row" alignItems="center" height={36}>
+      <view flexDirection="row" alignItems="center" height={height.compact}>
         <GlassPressable
-          width={40}
-          height={36}
-          borderRadius={18}
+          width={height.control}
+          height={height.compact}
+          borderRadius={pillRadius(height.compact)}
           backgroundColor={controlFill}
           justifyContent="center"
           alignItems="center"
-          marginRight={10}
+          marginRight={spacing.gap}
           accessibilityLabel="减弱折射"
           onTap={this.onStepDown}
         >
           <GlassIcon name="minus" size={20} color={primaryText} />
         </GlassPressable>
 
-        <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}>
+        <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={spacing.gap}>
           <GlassSlider
             value={refraction}
             onChange={this.onSliderChange}
@@ -179,9 +177,9 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
         </layout>
 
         <GlassPressable
-          width={40}
-          height={36}
-          borderRadius={18}
+          width={height.control}
+          height={height.compact}
+          borderRadius={pillRadius(height.compact)}
           backgroundColor={controlFill}
           justifyContent="center"
           alignItems="center"

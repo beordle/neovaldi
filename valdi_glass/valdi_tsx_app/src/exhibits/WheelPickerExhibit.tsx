@@ -1,12 +1,14 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DisplaySettingsSource, PICKER_MODES } from '../stores/DisplaySettingsStore';
 import { TouchPointEvent } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
+
+const { spacing, type } = GLASS_METRICS;
 
 /** Finger travel that moves the wheel by one row, in points. */
 const ROW_TRAVEL = 22;
@@ -64,16 +66,14 @@ export class WheelPickerExhibit extends Component {
       material="stage"
       width="100%"
       height={122}
-      marginBottom={12}
-      borderRadius={24}
+      marginBottom={spacing.cardGap}
       flexDirection="row"
       alignItems="center"
-      padding={14}
     >
       <view flexDirection="column" width={128} height={90} justifyContent="center" marginRight={10}>
-        <label value="Wheel Picker" font={systemBoldFont(15)} color={primaryText} height={20} marginBottom={4} />
-        <label value="SwiftUI.Picker 滚轮" font={systemFont(11)} color={secondaryText} height={16} marginBottom={6} />
-        <label value="上下拖拽或点击切换" font={systemFont(10)} color={theme.accentText} height={14} />
+        <label {...type.title} value="Wheel Picker" color={primaryText} marginBottom={4} />
+        <label {...type.caption} value="SwiftUI.Picker 滚轮" color={secondaryText} marginBottom={6} />
+        <label {...type.caption} value="上下拖拽或点击切换" color={theme.accentText} />
       </view>
       <view
         flexGrow={1}
@@ -92,7 +92,7 @@ export class WheelPickerExhibit extends Component {
           top={31}
           width="100%"
           height={34}
-          borderRadius={17}
+          borderRadius={pillRadius(34)}
         />
         <GlassPressable
           width="100%"
@@ -102,22 +102,20 @@ export class WheelPickerExhibit extends Component {
           onTap={this.onTapPrevious}
         >
           <label
+            {...type.caption}
             value={index > 0 ? PICKER_MODES[index - 1] : ''}
-            font={systemFont(11)}
             textAlign="center"
             color={secondaryText}
             width="100%"
-            height={16}
           />
         </GlassPressable>
         <view width="100%" height={34} justifyContent="center" alignItems="center">
           <label
+            {...type.bodyStrong}
             value={PICKER_MODES[index]}
-            font={systemBoldFont(13)}
             textAlign="center"
             color={primaryText}
             width="100%"
-            height={18}
           />
         </view>
         <GlassPressable
@@ -128,12 +126,11 @@ export class WheelPickerExhibit extends Component {
           onTap={this.onTapNext}
         >
           <label
+            {...type.caption}
             value={index < PICKER_MODES.length - 1 ? PICKER_MODES[index + 1] : ''}
-            font={systemFont(11)}
             textAlign="center"
             color={secondaryText}
             width="100%"
-            height={16}
           />
         </GlassPressable>
       </view>

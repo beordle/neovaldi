@@ -1,11 +1,18 @@
+import { concentricRadius, GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { ElementRef } from 'valdi_core/src/ElementRef';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
+
+const { height, radius, spacing, type } = GLASS_METRICS;
+
+/** Padding of the tray the list scrolls in, which the cards inside it are concentric with. */
+const TRAY_PADDING = spacing.gap;
+const TRAY_CARD_RADIUS = concentricRadius(radius.card, TRAY_PADDING);
 
 interface MacTableRow {
   id: number;
@@ -167,54 +174,24 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
 
     <view flexDirection="column" width="100%">
       {/* 1. Quiet Apple macOS Finder Scope Bar (monochrome translucent glass pills, zero loud neon colors!) */}
-      <view flexDirection="row" alignItems="center" justifyContent="space-between" width="100%" height={30} marginBottom={8} paddingLeft={2} paddingRight={2}>
-        <view flexDirection="row" alignItems="center" height={28}>
+      <view flexDirection="row" alignItems="center" justifyContent="space-between" width="100%" height={height.pill} marginBottom={spacing.gap} paddingLeft={2} paddingRight={2}>
+        <view flexDirection="row" alignItems="center" height={height.pill}>
           {SCOPE_CATEGORIES.forEach((cat, ci) => {
             const sel = s.sidebarCat === cat.id;
-            <GlassPressable
-              height={26}
-              paddingLeft={11}
-              paddingRight={11}
-              marginRight={ci < 2 ? 5 : 0}
-              borderRadius={13}
-              backgroundColor={sel ? selectionTint : controlFill}
-              justifyContent="center"
-              alignItems="center"
+            <GlassPillButton
+              label={cat.label}
+              marginRight={ci < 2 ? spacing.rowGap : 0}
+              fillColor={sel ? selectionTint : controlFill}
+              contentColor={sel ? primaryText : secondaryText}
+              accessibilityStateSelected={sel}
               onTap={this.categoryHandlers[ci]}
-            >
-              <label value={cat.label} font={sel ? systemBoldFont(11) : systemFont(11)} textAlign="center" color={sel ? primaryText : secondaryText} />
-            </GlassPressable>;
+            />;
           })}
         </view>
 
-        <view flexDirection="row" alignItems="center" height={28}>
-          <LiquidGlass
-            width={68}
-            height={26}
-            marginRight={5}
-            borderRadius={13}
-            glassBlurRadius={0.8}
-            glassTint={controlFill}
-            bevelWidth={5}
-            refractStrength={6}
-            rimIntensity={0.78}
-            justifyContent="center"
-            alignItems="center"
-            onTap={this.onFling}
-          >
-            <label value="惯性飞滚" font={systemBoldFont(11)} textAlign="center" color={primaryText} width={58} height={15} />
-          </LiquidGlass>
-          <GlassPressable
-            width={40}
-            height={26}
-            borderRadius={13}
-            backgroundColor={controlFill}
-            justifyContent="center"
-            alignItems="center"
-            onTap={this.onScrollToTop}
-          >
-            <label value="置顶" font={systemFont(11)} textAlign="center" color={secondaryText} width={34} height={15} />
-          </GlassPressable>
+        <view flexDirection="row" alignItems="center" height={height.pill}>
+          <GlassPillButton label="惯性飞滚" marginRight={spacing.rowGap} onTap={this.onFling} />
+          <GlassPillButton label="置顶" contentColor={secondaryText} onTap={this.onScrollToTop} />
         </view>
       </view>
 
@@ -225,25 +202,25 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
         onScrollEnd={this.onScroll}
         width="100%"
         height={442}
-        borderRadius={22}
+        borderRadius={radius.card}
         backgroundColor={trackFill}
         showsVerticalScrollIndicator={true}
         bounces={true}
-        paddingLeft={8}
+        paddingLeft={TRAY_PADDING}
         paddingRight={12}
-        paddingTop={8}
+        paddingTop={TRAY_PADDING}
         paddingBottom={14}
       >
           {/* SECTION A: macOS Finder OutlineGroup — Single Unified Inset Glass Card with Hairline Separators */}
           <view width="100%" flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={4} paddingLeft={10} paddingRight={8}>
-            <label value="访达文稿大纲" font={systemBoldFont(11)} color={secondaryText} width={140} height={15} />
-            <label value="OutlineGroup" font={systemFont(11)} textAlign="right" color={secondaryText} width={100} height={15} />
+            <label {...type.captionStrong} value="访达文稿大纲" color={secondaryText} width={140} />
+            <label {...type.caption} value="OutlineGroup" textAlign="right" color={secondaryText} width={100} />
           </view>
 
           <ExhibitCard
             material="panel"
             width="100%"
-            borderRadius={18}
+            borderRadius={TRAY_CARD_RADIUS}
             refractStrength={liveRefract * 0.75}
             flexDirection="column"
             paddingTop={4}
@@ -265,14 +242,14 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
                   paddingRight={14}
                   onTap={this.folderHandlers[fi]}
                 >
-                  <view width={26} height={26} borderRadius={8} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={10}>
+                  <view width={height.well} height={height.well} borderRadius={radius.well} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={10}>
                     <GlassIcon name={folder.icon} size={16} color={primaryText} />
                   </view>
-                  <view flexDirection="column" flexGrow={1} flexShrink={1} height={34} justifyContent="center">
-                    <label value={folder.title} font={systemBoldFont(13)} color={primaryText} width="100%" height={17} />
-                    <label value={folder.sub} font={systemFont(11)} color={secondaryText} width="100%" height={14} />
+                  <view flexDirection="column" flexGrow={1} flexShrink={1} justifyContent="center">
+                    <label {...type.bodyStrong} value={folder.title} color={primaryText} width="100%" />
+                    <label {...type.caption} value={folder.sub} color={secondaryText} width="100%" />
                   </view>
-                  <label value={`${folder.children.length}`} font={systemFont(12)} textAlign="right" color={secondaryText} width={22} height={16} marginRight={6} />
+                  <label {...type.label} value={`${folder.children.length}`} textAlign="right" color={secondaryText} width={22} marginRight={6} />
                   <GlassIcon name={open ? 'chevronDown' : 'chevronRight'} size={14} color={secondaryText} />
                 </GlassPressable>
 
@@ -288,7 +265,7 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
                         paddingRight={14}
                       >
                         <view width={4} height={4} borderRadius={2} backgroundColor={secondaryText} marginRight={10} />
-                        <label value={ch} font={systemFont(12)} color={secondaryText} flexGrow={1} flexShrink={1} height={16} />
+                        <label {...type.label} value={ch} color={secondaryText} flexGrow={1} flexShrink={1} />
                       </view>;
                     })}
                   </view>
@@ -299,14 +276,14 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
 
           {/* SECTION B: macOS Activity Monitor Sortable Table — Calm Tabular Hierarchy */}
           <view width="100%" flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={4} paddingLeft={10} paddingRight={8}>
-            <label value="活动监视器" font={systemBoldFont(11)} color={secondaryText} width={140} height={15} />
-            <label value="点击列头排序" font={systemFont(11)} textAlign="right" color={secondaryText} width={110} height={15} />
+            <label {...type.captionStrong} value="活动监视器" color={secondaryText} width={140} />
+            <label {...type.caption} value="点击列头排序" textAlign="right" color={secondaryText} width={110} />
           </view>
 
           <ExhibitCard
             material="panel"
             width="100%"
-            borderRadius={18}
+            borderRadius={TRAY_CARD_RADIUS}
             refractStrength={liveRefract * 0.75}
             flexDirection="column"
             padding={6}
@@ -322,19 +299,19 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
               marginBottom={2}
             >
               <GlassPressable flexGrow={1} flexShrink={1} height={26} flexDirection="row" alignItems="center" onTap={this.sortHandlers[0]}>
-                <label value="进程名称" font={systemBoldFont(11)} color={s.tableSortCol === 0 ? primaryText : secondaryText} height={15} />
+                <label {...type.captionStrong} value="进程名称" color={s.tableSortCol === 0 ? primaryText : secondaryText} />
                 {s.tableSortCol === 0 ? (
                   <GlassIcon name={s.tableSortAsc ? 'arrowUp' : 'arrowDown'} size={13} color={primaryText} marginLeft={3} />
                 ) : undefined}
               </GlassPressable>
               <GlassPressable width={64} height={26} flexDirection="row" justifyContent="flex-end" alignItems="center" marginRight={8} onTap={this.sortHandlers[1]}>
-                <label value="GPU" font={systemBoldFont(11)} color={s.tableSortCol === 1 ? primaryText : secondaryText} height={15} />
+                <label {...type.captionStrong} value="GPU" color={s.tableSortCol === 1 ? primaryText : secondaryText} />
                 {s.tableSortCol === 1 ? (
                   <GlassIcon name={s.tableSortAsc ? 'arrowUp' : 'arrowDown'} size={13} color={primaryText} marginLeft={3} />
                 ) : undefined}
               </GlassPressable>
               <GlassPressable width={58} height={26} flexDirection="row" justifyContent="flex-end" alignItems="center" onTap={this.sortHandlers[2]}>
-                <label value="内存" font={systemBoldFont(11)} color={s.tableSortCol === 2 ? primaryText : secondaryText} height={15} />
+                <label {...type.captionStrong} value="内存" color={s.tableSortCol === 2 ? primaryText : secondaryText} />
                 {s.tableSortCol === 2 ? (
                   <GlassIcon name={s.tableSortAsc ? 'arrowUp' : 'arrowDown'} size={13} color={primaryText} marginLeft={3} />
                 ) : undefined}
@@ -349,7 +326,7 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
               <GlassPressable
                 width="100%"
                 height={34}
-                borderRadius={9}
+                borderRadius={concentricRadius(TRAY_CARD_RADIUS, 6)}
                 backgroundColor={isSel ? selectedRowFill : zebra ? platterFill : 'rgba(0,0,0,0)'}
                 flexDirection="row"
                 alignItems="center"
@@ -357,17 +334,17 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
                 paddingRight={10}
                 onTap={this.tableRowHandlers[row.id]}
               >
-                <label value={row.name} font={isSel ? systemBoldFont(12) : systemFont(12)} color={primaryText} flexGrow={1} flexShrink={1} height={16} />
-                <label value={`${row.gpuMs.toFixed(2)} ms`} font={systemFont(12)} textAlign="right" color={secondaryText} width={64} height={16} marginRight={8} />
-                <label value={`${row.memMb.toFixed(1)} MB`} font={systemFont(12)} textAlign="right" color={secondaryText} width={58} height={16} />
+                <label {...(isSel ? type.labelStrong : type.label)} value={row.name} color={primaryText} flexGrow={1} flexShrink={1} />
+                <label {...type.label} value={`${row.gpuMs.toFixed(2)} ms`} textAlign="right" color={secondaryText} width={64} marginRight={8} />
+                <label {...type.label} value={`${row.memMb.toFixed(1)} MB`} textAlign="right" color={secondaryText} width={58} />
               </GlassPressable>;
             })}
           </ExhibitCard>
 
           {/* SECTION C: 108-Row Apple Settings & System Stream — Sleek Wafer-Thin Glass Cards, Zero Rainbow Clutter */}
           <view width="100%" flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={6} paddingLeft={10} paddingRight={8}>
-            <label value="系统偏好列表" font={systemBoldFont(11)} color={secondaryText} width={140} height={15} />
-            <label value="108 项 · 视锥剔除" font={systemFont(11)} textAlign="right" color={secondaryText} width={120} height={15} />
+            <label {...type.captionStrong} value="系统偏好列表" color={secondaryText} width={140} />
+            <label {...type.caption} value="108 项 · 视锥剔除" textAlign="right" color={secondaryText} width={120} />
           </view>
 
           {Array.from({ length: STREAM_ROW_COUNT }).forEach((_, idx) => {
@@ -384,8 +361,8 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
               <LiquidGlass
                 width="100%"
                 height={54}
-                borderRadius={16}
-                marginBottom={6}
+                borderRadius={TRAY_CARD_RADIUS}
+                marginBottom={spacing.rowGap}
                 glassBlurRadius={1.25}
                 glassTint={isPicked ? selectionTint : surfaceTint}
                 bevelWidth={7}
@@ -398,22 +375,22 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
                 paddingRight={14}
                 onTap={this.streamRowHandlers[idx]}
               >
-                <view width={30} height={30} borderRadius={9} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={11}>
+                <view width={height.well} height={height.well} borderRadius={radius.well} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={11}>
                   <GlassIcon name={item.icon} size={16} color={primaryText} />
                 </view>
-                <view flexDirection="column" flexGrow={1} flexShrink={1} height={36} justifyContent="center" marginRight={8}>
-                  <label value={item.title} font={systemBoldFont(13)} color={primaryText} width="100%" height={17} />
-                  <label value={item.sub} font={systemFont(11)} color={secondaryText} width="100%" height={14} />
+                <view flexDirection="column" flexGrow={1} flexShrink={1} justifyContent="center" marginRight={8}>
+                  <label {...type.bodyStrong} value={item.title} color={primaryText} width="100%" />
+                  <label {...type.caption} value={item.sub} color={secondaryText} width="100%" />
                 </view>
-                <label value={item.meta} font={systemFont(12)} textAlign="right" color={secondaryText} width={44} height={16} marginRight={4} />
+                <label {...type.label} value={item.meta} textAlign="right" color={secondaryText} width={44} marginRight={4} />
                 <GlassIcon name="chevronRight" size={14} color={secondaryText} marginRight={-4} />
               </LiquidGlass>;
             } else {
               <GlassPressable
                 width="100%"
                 height={46}
-                borderRadius={14}
-                marginBottom={6}
+                borderRadius={TRAY_CARD_RADIUS}
+                marginBottom={spacing.rowGap}
                 backgroundColor={isPicked ? selectedRowFill : platterFill}
                 flexDirection="row"
                 alignItems="center"
@@ -421,11 +398,11 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
                 paddingRight={14}
                 onTap={this.streamRowHandlers[idx]}
               >
-                <view width={26} height={26} borderRadius={8} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={12}>
+                <view width={height.well} height={height.well} borderRadius={radius.well} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={12}>
                   <GlassIcon name={item.icon} size={14} color={secondaryText} />
                 </view>
-                <label value={item.title} font={systemFont(13)} color={primaryText} flexGrow={1} flexShrink={1} height={17} />
-                <label value={`#${rowNum}`} font={systemFont(11)} textAlign="right" color={secondaryText} width={36} height={15} marginRight={4} />
+                <label {...type.body} value={item.title} color={primaryText} flexGrow={1} flexShrink={1} />
+                <label {...type.caption} value={`#${rowNum}`} textAlign="right" color={secondaryText} width={36} marginRight={4} />
                 <GlassIcon name="chevronRight" size={14} color={secondaryText} marginRight={-4} />
               </GlassPressable>;
             }

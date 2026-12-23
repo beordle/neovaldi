@@ -1,0 +1,74 @@
+import { Component } from 'valdi_core/src/Component';
+import { GlassIcon, GlassIconName } from './GlassIcon';
+import { GLASS_METRICS } from './GlassMetrics';
+import { GlassPlatter } from './GlassPlatter';
+import { GlassTheme } from './GlassTheme';
+import { GlassThemeSource } from './GlassThemeProvider';
+
+export type GlassMenuRowRole = 'normal' | 'accent' | 'destructive';
+
+export interface GlassMenuRowViewModel {
+  title: string;
+  onTap: () => void;
+  /** Drawn before the title. */
+  icon?: GlassIconName;
+  /** `accent` and `destructive` colour the title and the icon. Defaults to `normal`. */
+  role?: GlassMenuRowRole;
+  /**
+   * For a row of a single-choice menu: whether it is the chosen one, which fills it with the
+   * accent and marks it with a check. Leave out for a row that is an action.
+   */
+  selected?: boolean;
+  /** Centres the title, as an action sheet does. Defaults to false, the title at the leading edge. */
+  centered?: boolean;
+  /** Space under the row: `GLASS_METRICS.spacing.rowGap` for every row but the last. */
+  marginBottom?: number;
+  /** Replaces the theme of the surrounding `GlassThemeProvider`. */
+  theme?: GlassTheme;
+}
+
+/**
+ * A row of a menu, a popover or an action sheet: a platter on the menu's glass, with an optional
+ * icon. Fills the width of its parent.
+ */
+export class GlassMenuRow extends Component<GlassMenuRowViewModel> {
+  private readonly themeSource = new GlassThemeSource(this);
+
+  onRender(): void {
+    const { title, icon, role, selected, centered, marginBottom } = this.viewModel;
+    const theme = this.themeSource.resolve(this.viewModel.theme);
+    const { height, radius, spacing, type } = GLASS_METRICS;
+    const color = selected
+      ? theme.onAccent
+      : role === 'accent'
+        ? theme.accentText
+        : role === 'destructive'
+          ? theme.destructive
+          : theme.primaryText;
+    <GlassPlatter
+      width="100%"
+      height={height.menuRow}
+      borderRadius={radius.row}
+      marginBottom={marginBottom}
+      fillColor={selected ? theme.accent : undefined}
+      flexDirection="row"
+      alignItems="center"
+      justifyContent={centered ? 'center' : 'flex-start'}
+      paddingLeft={spacing.tilePadding}
+      paddingRight={spacing.tilePadding}
+      accessibilityLabel={title}
+      accessibilityStateSelected={selected}
+      onTap={this.viewModel.onTap}
+    >
+      {icon !== undefined ? <GlassIcon name={icon} size={16} color={color} marginRight={spacing.rowGap} /> : undefined}
+      <label
+        {...(selected === false ? type.item : type.title)}
+        value={title}
+        color={color}
+        flexGrow={centered ? 0 : 1}
+        flexShrink={1}
+      />
+      {selected ? <GlassIcon name="check" size={18} color={color} /> : undefined}
+    </GlassPlatter>;
+  }
+}

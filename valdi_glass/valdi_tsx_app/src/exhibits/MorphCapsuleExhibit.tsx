@@ -1,9 +1,11 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { GlassPressable } from 'glass_kit/src/GlassPressable';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
+
+const { spacing, type } = GLASS_METRICS;
 
 export interface MorphCapsuleViewModel extends ExhibitViewModel {
   showActionToast: (message: string) => void;
@@ -39,19 +41,17 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
       material="panel"
       width="100%"
       height={146}
-      marginBottom={14}
-      borderRadius={26}
+      marginBottom={spacing.cardGap}
       flexDirection="column"
-      padding={16}
     >
-      <label value="glassEffectID · 灵动变形胶囊 (Icon ↔ Toolbar)" font={systemBoldFont(14)} color={primaryText} height={20} marginBottom={4} />
-      <label value="点击左侧圆形按钮，C++ AppleSpring 丝滑展开为工具栏" font={systemFont(11)} color={secondaryText} height={16} marginBottom={14} />
+      <label {...type.title} value="glassEffectID · 灵动变形胶囊 (Icon ↔ Toolbar)" color={primaryText} marginBottom={4} />
+      <label {...type.caption} value="点击左侧圆形按钮，C++ AppleSpring 丝滑展开为工具栏" color={secondaryText} marginBottom={14} />
       <view flexDirection="row" alignItems="center" height={56}>
         <LiquidGlass
           width={s.toolbarExpanded ? 290 : 54}
           flexShrink={1}
           height={54}
-          borderRadius={27}
+          borderRadius={pillRadius(54)}
           glassBlurRadius={1.0}
           glassTint={controlFill}
           bevelWidth={16}
@@ -67,18 +67,9 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
           <GlassIcon name={s.toolbarExpanded ? 'close' : 'plus'} size={22} color={primaryText} marginLeft={2} marginRight={2} />
           {s.toolbarExpanded ? (
             <view flexDirection="row" alignItems="center" marginLeft={14} flexGrow={1} flexShrink={1} flexBasis={0} height={40}>
-              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor={platterFill} flexDirection="row" justifyContent="center" alignItems="center" marginRight={8} onTap={this.onTapAurora}>
-                <GlassIcon name="sparkle" size={14} color={primaryText} marginRight={3} />
-                <label value="极光" font={systemBoldFont(12)} color={primaryText} height={16} />
-              </GlassPressable>
-              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor={platterFill} flexDirection="row" justifyContent="center" alignItems="center" marginRight={8} onTap={this.onTapAirdrop}>
-                <GlassIcon name="target" size={14} color={primaryText} marginRight={3} />
-                <label value="投送" font={systemBoldFont(12)} color={primaryText} height={16} />
-              </GlassPressable>
-              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor={platterFill} flexDirection="row" justifyContent="center" alignItems="center" onTap={this.viewModel.onToggleSheet}>
-                <GlassIcon name="layers" size={14} color={primaryText} marginRight={3} />
-                <label value="材质" font={systemBoldFont(12)} color={primaryText} height={16} />
-              </GlassPressable>
+              <GlassPillButton label="极光" icon="sparkle" flexGrow={1} flexShrink={1} flexBasis={0} marginRight={spacing.gap} fillColor={platterFill} onTap={this.onTapAurora} />
+              <GlassPillButton label="投送" icon="target" flexGrow={1} flexShrink={1} flexBasis={0} marginRight={spacing.gap} fillColor={platterFill} onTap={this.onTapAirdrop} />
+              <GlassPillButton label="材质" icon="layers" flexGrow={1} flexShrink={1} flexBasis={0} fillColor={platterFill} onTap={this.viewModel.onToggleSheet} />
             </view>
           ) : undefined}
         </LiquidGlass>

@@ -5,6 +5,7 @@ import { GlassMaterial } from './GlassAttributes';
 import { withAlpha } from './GlassColor';
 import { GlassKeyboard, GlassKeyboardProvider } from './GlassKeyboard';
 import { GlassMaterials } from './GlassMaterials';
+import { pillRadius } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
 import { GlassStoreReader } from './GlassStore';
 import { LiquidGlass } from './GlassSurface';
@@ -94,7 +95,7 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
       height={FIELD_HEIGHT}
       marginTop={marginTop}
       translationY={-lift}
-      borderRadius={FIELD_HEIGHT / 2}
+      borderRadius={pillRadius(FIELD_HEIGHT)}
       flexDirection="row"
       alignItems="center"
       paddingLeft={18}

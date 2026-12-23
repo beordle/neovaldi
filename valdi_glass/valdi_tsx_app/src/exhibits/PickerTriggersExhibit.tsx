@@ -1,10 +1,12 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DateSelectionSource } from '../stores/DateSelectionStore';
 import { PullMenuSource } from '../stores/PullMenuStore';
 import { ExhibitCard } from './ExhibitCard';
+
+const { height, spacing, type } = GLASS_METRICS;
 
 export interface PickerTriggersViewModel {
   onOpenDatePicker: () => void;
@@ -22,24 +24,22 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
     const { choice: menuChoice, badgeCount } = this.pullMenuSource.resolve();
     const theme = this.themeSource.resolve();
     const { primaryText, secondaryText } = theme;
-    <view flexDirection="row" height={66}>
+    <view flexDirection="row" height={height.tile}>
       <ExhibitCard
         material="tile"
         followsRefraction={false}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
-        height={66}
-        marginRight={10}
-        borderRadius={20}
+        height={height.tile}
+        marginRight={spacing.gap}
         flexDirection="column"
         justifyContent="center"
-        padding={12}
         onTap={this.viewModel.onOpenDatePicker}
       >
-        <label value="DatePicker · 日历" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <layout flexDirection="row" alignItems="center" height={15}>
-          <label value={`2026年12月${selectedDay}日`} font={systemFont(11)} color={theme.accentText} height={15} />
+        <label {...type.title} value="DatePicker · 日历" color={primaryText} />
+        <layout flexDirection="row" alignItems="center" height={type.caption.height}>
+          <label {...type.caption} value={`2026年12月${selectedDay}日`} color={theme.accentText} />
           <GlassIcon name="chevronDown" size={11} color={theme.accentText} marginLeft={2} />
         </layout>
       </ExhibitCard>
@@ -49,23 +49,21 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
-        height={66}
-        borderRadius={20}
+        height={height.tile}
         flexDirection="column"
         justifyContent="center"
-        padding={12}
         onTap={this.viewModel.onOpenPullMenu}
       >
-        <label value="Menu · 下拉菜单" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <layout flexDirection="row" alignItems="center" height={15}>
-          <label value={menuChoice} font={systemFont(11)} color={secondaryText} height={15} />
+        <label {...type.title} value="Menu · 下拉菜单" color={primaryText} />
+        <layout flexDirection="row" alignItems="center" height={type.caption.height}>
+          <label {...type.caption} value={menuChoice} color={secondaryText} />
           <GlassIcon name="chevronDown" size={11} color={secondaryText} marginLeft={2} />
         </layout>
         {badgeCount > 0 ? (
           <view
             position="absolute"
-            right={10}
-            top={10}
+            right={spacing.tilePadding}
+            top={spacing.tilePadding}
             width={22}
             height={22}
             borderRadius={11}
@@ -73,7 +71,7 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
             justifyContent="center"
             alignItems="center"
           >
-            <label value={`${badgeCount}`} font={systemBoldFont(11)} textAlign="center" color={theme.onStatus} width={18} height={14} />
+            <label {...type.captionStrong} value={`${badgeCount}`} textAlign="center" color={theme.onStatus} width={18} />
           </view>
         ) : undefined}
       </ExhibitCard>

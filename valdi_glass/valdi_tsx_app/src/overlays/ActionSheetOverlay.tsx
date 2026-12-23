@@ -1,10 +1,12 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
+import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
-import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { MenuRow, MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+
+const { radius, spacing, type } = GLASS_METRICS;
 
 /** Index in `GLASS_MATERIALS` of the material the sheet's second action switches to. */
 const CRYSTAL_MATERIAL = 1;
@@ -42,47 +44,42 @@ export class ActionSheetOverlay extends PresentedOverlay<ActionSheetViewModel> {
   onRender(): void {
     const { open, bottomInset, onDismiss } = this.viewModel;
     const theme = this.themeSource.resolve();
-    const { panelTint, primaryText, secondaryText } = theme;
+    const { panelTint, secondaryText } = theme;
     const { activeMaterial } = this.opticsSource.resolve();
     <GlassOverlay open={open} onDismiss={onDismiss} placement="bottom" scrimColor={MODAL_SCRIM} edgeInset={24 + bottomInset}>
       <LiquidGlass
         {...GlassMaterials.sheet}
         width="92%"
-        height={208}
-        marginBottom={10}
-        borderRadius={28}
+        marginBottom={spacing.gap}
+        borderRadius={radius.panel}
         glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
-        padding={12}
+        padding={spacing.menuPadding}
       >
-        <label value="Liquid Glass 渲染操作" font={systemFont(12)} textAlign="center" color={secondaryText} width="100%" height={20} marginBottom={8} />
+        <label {...type.label} value="Liquid Glass 渲染操作" textAlign="center" color={secondaryText} width="100%" marginBottom={spacing.gap} />
         {this.actions.forEach((act, ai) => {
-          <GlassPlatter
-            width="100%"
-            height={48}
-            borderRadius={16}
-            marginBottom={ai < 2 ? 6 : 0}
-            justifyContent="center"
-            alignItems="center"
+          <GlassMenuRow
+            title={act.title}
+            role={act.role}
+            centered={true}
+            marginBottom={ai < this.actions.length - 1 ? spacing.rowGap : 0}
             onTap={act.onTap}
-          >
-            <label value={act.title} font={systemBoldFont(15)} textAlign="center" color={act.role ? theme[act.role] : primaryText} width={260} height={20} />
-          </GlassPlatter>;
+          />;
         })}
       </LiquidGlass>
       <LiquidGlass
         {...GlassMaterials.menu}
         width="92%"
         height={54}
-        borderRadius={27}
+        borderRadius={pillRadius(54)}
         glassTint={panelTint}
         glassMaterial={activeMaterial}
         justifyContent="center"
         alignItems="center"
         onTap={onDismiss}
       >
-        <label value="取消" font={systemBoldFont(16)} textAlign="center" color={theme.accentText} width={120} height={22} />
+        <label {...type.headline} value="取消" textAlign="center" color={theme.accentText} width={120} />
       </LiquidGlass>
     </GlassOverlay>;
   }

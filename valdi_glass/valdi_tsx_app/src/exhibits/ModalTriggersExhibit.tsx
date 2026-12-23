@@ -1,8 +1,10 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { ExhibitCard } from './ExhibitCard';
+
+const { height, spacing, type } = GLASS_METRICS;
 
 export interface ModalTriggersViewModel {
   onOpenActionSheet: () => void;
@@ -16,23 +18,21 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
 
   onRender(): void {
     const { primaryText, secondaryText } = this.themeSource.resolve();
-    <view flexDirection="row" height={68}>
+    <view flexDirection="row" height={height.tile}>
       <ExhibitCard
         material="tile"
         followsRefraction={false}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
-        height={68}
-        marginRight={8}
-        borderRadius={20}
+        height={height.tile}
+        marginRight={spacing.gap}
         flexDirection="column"
         justifyContent="center"
-        padding={10}
         onTap={this.viewModel.onOpenActionSheet}
       >
-        <label value="操作表" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <label value="ActionSheet" font={systemFont(10)} color={secondaryText} height={14} />
+        <label {...type.title} value="操作表" color={primaryText} />
+        <label {...type.caption} value="ActionSheet" color={secondaryText} />
       </ExhibitCard>
       <ExhibitCard
         material="tile"
@@ -40,16 +40,14 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
-        height={68}
-        marginRight={8}
-        borderRadius={20}
+        height={height.tile}
+        marginRight={spacing.gap}
         flexDirection="column"
         justifyContent="center"
-        padding={10}
         onTap={this.viewModel.onOpenPreviewMenu}
       >
-        <label value="聚焦菜单" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <label value="ContextMenu" font={systemFont(10)} color={secondaryText} height={14} />
+        <label {...type.title} value="聚焦菜单" color={primaryText} />
+        <label {...type.caption} value="ContextMenu" color={secondaryText} />
       </ExhibitCard>
       <ExhibitCard
         material="tile"
@@ -57,16 +55,14 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
-        height={68}
-        borderRadius={20}
+        height={height.tile}
         flexDirection="column"
         justifyContent="center"
-        padding={10}
         onTap={this.viewModel.onOpenNavDetail}
       >
-        <label value="导航推入" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <layout flexDirection="row" alignItems="center" height={14}>
-          <label value="NavStack" font={systemFont(10)} color={secondaryText} height={14} />
+        <label {...type.title} value="导航推入" color={primaryText} />
+        <layout flexDirection="row" alignItems="center" height={type.caption.height}>
+          <label {...type.caption} value="NavStack" color={secondaryText} />
           <GlassIcon name="chevronRight" size={10} color={secondaryText} marginLeft={1} />
         </layout>
       </ExhibitCard>

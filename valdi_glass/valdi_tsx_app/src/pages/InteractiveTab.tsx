@@ -1,3 +1,4 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { Component } from 'valdi_core/src/Component';
 import { CarouselExhibit } from '../exhibits/CarouselExhibit';
 import { ExhibitMemory } from '../exhibits/Exhibit';
@@ -17,8 +18,8 @@ export class InteractiveTab extends Component<InteractiveTabViewModel> {
   onRender(): void {
     const { memory, showUndoToast } = this.viewModel;
     <view flexDirection="column" width="100%">
-      <view flexDirection="row" height={178} marginBottom={14}>
-        <view flexDirection="row" width={144} height={178} marginRight={12} alignItems="center" justifyContent="space-between">
+      <view flexDirection="row" height={178} marginBottom={GLASS_METRICS.spacing.cardGap}>
+        <view flexDirection="row" width={144} height={178} marginRight={GLASS_METRICS.spacing.cardGap} alignItems="center" justifyContent="space-between">
           <VerticalCapsuleExhibit
             memory={memory}
             name="brightnessCapsule"

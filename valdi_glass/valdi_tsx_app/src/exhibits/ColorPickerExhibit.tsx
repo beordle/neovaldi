@@ -1,9 +1,11 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { SWATCH_COLORS, SwatchSource } from '../stores/SwatchStore';
 import { ExhibitCard } from './ExhibitCard';
+
+const { spacing, type } = GLASS_METRICS;
 
 const THEME_DOT_NAME = '主题色';
 
@@ -44,14 +46,12 @@ export class ColorPickerExhibit extends Component {
       material="row"
       width="100%"
       height={92}
-      marginBottom={8}
-      borderRadius={22}
+      marginBottom={spacing.gap}
       flexDirection="column"
-      padding={14}
     >
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={22} marginBottom={10}>
-        <label value="ColorPicker · 液态调色盘" font={systemBoldFont(14)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={19} />
-        <label value={picked === undefined ? THEME_DOT_NAME : SWATCH_COLORS[picked].name} font={systemBoldFont(13)} textAlign="right" color={accentText} width={80} height={18} />
+        <label {...type.title} value="ColorPicker · 液态调色盘" color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
+        <label {...type.title} value={picked === undefined ? THEME_DOT_NAME : SWATCH_COLORS[picked].name} textAlign="right" color={accentText} width={80} />
       </view>
       <view flexDirection="row" alignItems="center" justifyContent="space-between" height={42}>
         {this.renderDot(THEME_DOT_NAME, themeAccent, picked === undefined, primaryText, this.themeHandler)}

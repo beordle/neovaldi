@@ -1,16 +1,19 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { GlassTabBar, GlassTabBarItem } from 'glass_kit/src/GlassTabBar';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { PullMenuSource } from '../stores/PullMenuStore';
 import { GalleryOpticsSource } from '../theme/GalleryOptics';
 import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN } from './LayoutInsets';
+
+const { height, spacing } = GLASS_METRICS;
 
 const DOCK_WIDTH = 254;
 const DOCK_MINIMIZED_WIDTH = 124;
@@ -95,7 +98,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
           width="100%"
           maxWidth={344}
           height={52}
-          borderRadius={26}
+          borderRadius={pillRadius(52)}
           glassTint={theme.chromeTint}
           glassMaterial={activeMaterial}
           flexDirection="row"
@@ -104,29 +107,28 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
           paddingRight={10}
         >
           <GlassIcon name="search" size={20} color={secondaryText} marginRight={8} />
-          <view flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} flexBasis={0} height={34}>
+          <view flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} flexBasis={0} height={height.pill}>
             {SEARCH_FILTERS.forEach((filter, fi) => {
               const selected = this.state.searchFilter === filter.tag;
-              <GlassPressable
+              <GlassPillButton
+                label={filter.tag}
+                prominent={selected}
+                accessibilityStateSelected={selected}
                 flexGrow={1}
                 flexShrink={1}
                 flexBasis={0}
                 maxWidth={54}
-                height={30}
-                borderRadius={15}
-                backgroundColor={selected ? theme.accent : controlFill}
-                justifyContent="center"
-                marginRight={6}
+                paddingLeft={0}
+                paddingRight={0}
+                marginRight={spacing.rowGap}
                 onTap={this.filterHandlers[fi]}
-              >
-                <label value={filter.tag} font={systemBoldFont(12)} textAlign="center" color={selected ? theme.onAccent : primaryText} height={16} />
-              </GlassPressable>;
+              />;
             })}
           </view>
           <GlassPressable
             width={32}
             height={32}
-            borderRadius={16}
+            borderRadius={pillRadius(32)}
             backgroundColor={controlFill}
             justifyContent="center"
             alignItems="center"

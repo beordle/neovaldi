@@ -1,3 +1,4 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { ColorPickerExhibit } from '../exhibits/ColorPickerExhibit';
@@ -51,12 +52,12 @@ export class ListTab extends Exhibit<ListTabViewModel, ListTabState> {
     const { memory, showUndoToast } = this.viewModel;
     const { benchMode } = this.state;
     <view flexDirection="column" width="100%">
-      <layout marginBottom={10}>
+      <layout marginBottom={GLASS_METRICS.spacing.cardGap}>
         <GlassSegmentedControl
           labels={LIST_MODE_LABELS}
           selectedIndex={benchMode ? 1 : 0}
           onChange={this.onSelectMode}
-          height={36}
+          height={GLASS_METRICS.height.compact}
         />
       </layout>
 

@@ -1,20 +1,7 @@
 import { SurfaceViewAttributes } from './GlassAttributes';
-import { PressableComponent } from './GlassPress';
+import { PRESSED_DIM, PressableComponent } from './GlassPress';
 import { DARK_GLASS_THEME, LIGHT_GLASS_THEME } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
-
-const PRESSED_DIM = 0.72;
-
-/** The smallest corner radius a platter is given, however tight its parent's padding. */
-const MIN_CONCENTRIC_RADIUS = 6;
-
-/**
- * The corner radius of a surface inset by `padding` inside a surface of radius `outerRadius`,
- * so that the two edges stay parallel around the corner.
- */
-export function concentricRadius(outerRadius: number, padding: number): number {
-  return Math.max(outerRadius - padding, MIN_CONCENTRIC_RADIUS);
-}
 
 export interface GlassPlatterViewModel extends SurfaceViewAttributes {
   /**
@@ -33,7 +20,7 @@ export interface GlassPlatterViewModel extends SurfaceViewAttributes {
  * Glass does not sample other glass, so a second glass inside a glass shows the wallpaper again
  * rather than its parent, and reads as a patch. A platter is a faint fill drawn on the parent's
  * glass instead: it has no backdrop, bend or rim of its own. Given an `onTap`, it shows press
- * feedback.
+ * feedback: the neutral fill deepens, a fill of its own dims.
  */
 export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
   private readonly themeSource = new GlassThemeSource(this);

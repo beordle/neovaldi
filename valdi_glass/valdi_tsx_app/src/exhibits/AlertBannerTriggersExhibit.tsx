@@ -1,7 +1,9 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { ExhibitCard } from './ExhibitCard';
+
+const { height, spacing, type } = GLASS_METRICS;
 
 export interface AlertBannerTriggersViewModel {
   bannerOpen: boolean;
@@ -18,23 +20,21 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
     const theme = this.themeSource.resolve();
     const { primaryText, secondaryText } = theme;
     const bannerText = bannerOpen ? theme.onAccent : primaryText;
-    <view flexDirection="row" height={68} marginBottom={10}>
+    <view flexDirection="row" height={height.tile} marginBottom={spacing.cardGap}>
       <ExhibitCard
         material="tile"
         followsRefraction={false}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
-        height={68}
-        marginRight={10}
-        borderRadius={20}
+        height={height.tile}
+        marginRight={spacing.gap}
         flexDirection="column"
         justifyContent="center"
-        padding={12}
         onTap={this.viewModel.onOpenAlert}
       >
-        <label value="液态弹窗 Alert" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <label value="SwiftUI .alert 模态" font={systemFont(10)} color={secondaryText} height={14} />
+        <label {...type.title} value="液态弹窗 Alert" color={primaryText} />
+        <label {...type.caption} value="SwiftUI .alert 模态" color={secondaryText} />
       </ExhibitCard>
       <ExhibitCard
         material="tile"
@@ -42,16 +42,14 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
-        height={68}
-        borderRadius={20}
+        height={height.tile}
         glassTint={bannerOpen ? theme.accentTint : undefined}
         flexDirection="column"
         justifyContent="center"
-        padding={12}
         onTap={this.viewModel.onToggleBanner}
       >
-        <label value="顶部灵动横幅" font={systemBoldFont(13)} color={bannerText} height={18} />
-        <label value={bannerOpen ? '点击收起通知' : 'Dynamic Banner'} font={systemFont(10)} color={bannerOpen ? theme.onAccent : secondaryText} height={14} />
+        <label {...type.title} value="顶部灵动横幅" color={bannerText} />
+        <label {...type.caption} value={bannerOpen ? '点击收起通知' : 'Dynamic Banner'} color={bannerOpen ? theme.onAccent : secondaryText} />
       </ExhibitCard>
     </view>;
   }

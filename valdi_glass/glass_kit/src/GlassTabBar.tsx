@@ -1,8 +1,8 @@
 import { Component } from 'valdi_core/src/Component';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GlassMaterials } from './GlassMaterials';
+import { GLASS_METRICS, pillRadius } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
 import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
@@ -60,7 +60,7 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
     <LiquidGlass
       {...GlassMaterials.chrome}
       height={BAR_HEIGHT}
-      borderRadius={BAR_HEIGHT / 2}
+      borderRadius={pillRadius(BAR_HEIGHT)}
       glassTint={theme.chromeTint}
       mergeGroup={mergeGroup}
       glassMaterial={material}
@@ -73,7 +73,7 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
           // Clear rather than frosted, so the bar's own glass shows through the pill.
           glassBlurRadius={GlassMaterials.lens.glassBlurRadius}
           height={LENS_HEIGHT}
-          borderRadius={LENS_HEIGHT / 2}
+          borderRadius={pillRadius(LENS_HEIGHT)}
           glassTint={theme.selectionTint}
           justifyContent="center"
           touchAreaExtensionTop={TOUCH_EXTENSION}
@@ -86,7 +86,7 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
             {selected.icon !== undefined ? (
               <GlassIcon name={selected.icon} size={14} color={theme.primaryText} marginRight={4} />
             ) : undefined}
-            <label value={selected.label} font={systemBoldFont(12)} color={theme.primaryText} height={18} />
+            <label {...GLASS_METRICS.type.labelStrong} value={selected.label} color={theme.primaryText} />
           </layout>
         </LiquidGlass>
       ) : (
@@ -98,7 +98,7 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
             top={0}
             width={`${100 / items.length}%`}
             height={LENS_HEIGHT}
-            borderRadius={LENS_HEIGHT / 2}
+            borderRadius={pillRadius(LENS_HEIGHT)}
             glassTint={theme.selectionTint}
           />
           {items.forEach((item, index) => {
@@ -156,11 +156,10 @@ class GlassTab extends Component<GlassTabViewModel> {
       onTap={this.onTap}
     >
       <label
+        {...(selected ? GLASS_METRICS.type.labelStrong : GLASS_METRICS.type.label)}
         value={item.label}
-        font={selected ? systemBoldFont(12) : systemFont(12)}
         textAlign="center"
         color={selected ? theme.primaryText : theme.secondaryText}
-        height={16}
       />
       {item.badged && !selected ? (
         <view

@@ -1,7 +1,9 @@
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { VariableBlur } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
+
+const { radius, spacing, type } = GLASS_METRICS;
 
 export interface ScrollEdgeViewModel {
 }
@@ -15,19 +17,18 @@ export class ScrollEdgeExhibit extends Component<ScrollEdgeViewModel> {
     <VariableBlur
       width="100%"
       height={46}
-      borderRadius={16}
+      borderRadius={radius.row}
       varBlurMaxLod={2.2}
-      marginBottom={12}
+      marginBottom={spacing.cardGap}
       justifyContent="center"
       alignItems="center"
     >
       <label
+        {...type.labelStrong}
         value="scrollEdgeEffectStyle · 4-Tap 渐进模糊边缘"
-        font={systemBoldFont(12)}
         textAlign="center"
         color={theme.primaryText}
         width="100%"
-        height={18}
       />
     </VariableBlur>;
   }

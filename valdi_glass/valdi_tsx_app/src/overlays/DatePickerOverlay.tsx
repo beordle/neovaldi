@@ -1,10 +1,13 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DateSelectionSource } from '../stores/DateSelectionStore';
 import { MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+
+const { height, radius, spacing, type } = GLASS_METRICS;
 
 const WEEKDAY_LABELS: string[] = ['日', '一', '二', '三', '四', '五', '六'];
 // Dec 2026 calendar rows (Sun..Sat; Dec 1 = Tue). 0 marks a cell outside the month.
@@ -42,34 +45,24 @@ export class DatePickerOverlay extends PresentedOverlay<OverlayViewModel> {
         {...GlassMaterials.modal}
         width={316}
         maxWidth="100%"
-        height={324}
-        borderRadius={30}
+        height={326}
+        borderRadius={radius.panel}
         glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
-        padding={18}
+        padding={spacing.panelPadding}
       >
-        <view flexDirection="row" justifyContent="space-between" alignItems="center" height={28} marginBottom={12}>
-          <label value={`2026 年 12 月 · ${selectedDay} 日`} font={systemBoldFont(16)} color={primaryText} width={200} height={22} />
-          <GlassPressable
-            width={54}
-            height={28}
-            borderRadius={14}
-            backgroundColor={accent}
-            justifyContent="center"
-            alignItems="center"
-            onTap={onDismiss}
-          >
-            <label value="完成" font={systemBoldFont(12)} textAlign="center" color={onAccent} width={42} height={16} />
-          </GlassPressable>
+        <view flexDirection="row" justifyContent="space-between" alignItems="center" height={height.pill} marginBottom={spacing.cardGap}>
+          <label {...type.headline} value={`2026 年 12 月 · ${selectedDay} 日`} color={primaryText} width={200} />
+          <GlassPillButton label="完成" prominent={true} onTap={onDismiss} />
         </view>
-        <view flexDirection="row" justifyContent="space-between" height={22} marginBottom={8}>
+        <view flexDirection="row" justifyContent="space-between" height={22} marginBottom={spacing.gap}>
           {WEEKDAY_LABELS.forEach(wd => {
-            <label value={wd} font={systemBoldFont(11)} textAlign="center" color={secondaryText} width={38} height={18} />;
+            <label {...type.captionStrong} value={wd} textAlign="center" color={secondaryText} width={38} />;
           })}
         </view>
-        {CAL_WEEKS.forEach(wk => {
-          <view flexDirection="row" justifyContent="space-between" height={40} marginBottom={4}>
+        {CAL_WEEKS.forEach((wk, wi) => {
+          <view flexDirection="row" justifyContent="space-between" height={40} marginBottom={wi < CAL_WEEKS.length - 1 ? spacing.rowGap : 0}>
             {wk.forEach(d => {
               if (d === 0) {
                 // A cell outside the month only keeps the days in their columns.
@@ -80,19 +73,18 @@ export class DatePickerOverlay extends PresentedOverlay<OverlayViewModel> {
               <GlassPressable
                 width={38}
                 height={38}
-                borderRadius={19}
+                borderRadius={pillRadius(38)}
                 backgroundColor={isSel ? accent : 'rgba(0,0,0,0)'}
                 justifyContent="center"
                 alignItems="center"
                 onTap={this.dayHandlers[d]}
               >
                 <label
+                  {...(isSel ? type.bodyStrong : type.body)}
                   value={`${d}`}
-                  font={isSel ? systemBoldFont(14) : systemFont(13)}
                   textAlign="center"
                   color={isSel ? onAccent : primaryText}
                   width={34}
-                  height={18}
                 />
               </GlassPressable>;
             })}

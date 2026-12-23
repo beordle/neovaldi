@@ -1,11 +1,13 @@
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DisplaySettingsSource, MAX_REFRACTION_LEVEL, PICKER_MODES } from '../stores/DisplaySettingsStore';
 import { OverlayViewModel, PresentedOverlay, SHEET_SCRIM } from './PresentedOverlay';
+
+const { height, radius, spacing, type } = GLASS_METRICS;
 
 /** Margin between the page and the sides of the screen. */
 const SIDE_MARGIN = 12;
@@ -49,30 +51,30 @@ export class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
         marginLeft={SIDE_MARGIN}
         marginTop={top}
         marginBottom={bottom}
-        borderRadius={32}
+        borderRadius={radius.panel}
         glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
-        padding={18}
+        padding={spacing.panelPadding}
       >
-        <view flexDirection="row" alignItems="center" height={44} marginBottom={18}>
+        <view flexDirection="row" alignItems="center" height={height.control} marginBottom={spacing.panelPadding}>
           <GlassPlatter
             width={86}
-            height={40}
-            borderRadius={20}
+            height={height.menuRow}
+            borderRadius={pillRadius(height.menuRow)}
             flexDirection="row"
             justifyContent="center"
             alignItems="center"
-            marginRight={12}
+            marginRight={spacing.cardGap}
             onTap={onDismiss}
           >
             <GlassIcon name="chevronLeft" size={14} color={accentText} marginRight={1} />
-            <label value="返回" font={systemBoldFont(14)} color={accentText} height={20} />
+            <label {...type.title} value="返回" color={accentText} />
           </GlassPlatter>
-          <label value="NavigationStack 详情" font={systemBoldFont(17)} color={primaryText} width={200} height={22} />
+          <label {...type.headline} value="NavigationStack 详情" color={primaryText} width={200} />
         </view>
-        <label value="SwiftUI.NavigationStack 液态推入转场" font={systemBoldFont(15)} color={primaryText} height={22} marginBottom={6} />
-        <label value="由 C++ VSync AppleSpring 驱动左右无级推入与弹性返回" font={systemFont(12)} color={secondaryText} height={18} marginBottom={18} />
+        <label {...type.title} value="SwiftUI.NavigationStack 液态推入转场" color={primaryText} marginBottom={spacing.rowGap} />
+        <label {...type.label} value="由 C++ VSync AppleSpring 驱动左右无级推入与弹性返回" color={secondaryText} marginBottom={spacing.panelPadding} />
         {[
           { k: '图形后端', v: 'Vulkan 1.1 TBDR · WGSL SSOT' },
           { k: '弹簧引擎', v: 'C++ 解析 3 区间 AppleSpring' },
@@ -82,17 +84,17 @@ export class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
         ].forEach((item, idx) => {
           <GlassPlatter
             width="100%"
-            height={48}
-            borderRadius={16}
-            marginBottom={idx < 4 ? 10 : 0}
+            height={height.control}
+            borderRadius={radius.row}
+            marginBottom={idx < 4 ? spacing.gap : 0}
             flexDirection="row"
             alignItems="center"
             justifyContent="space-between"
-            paddingLeft={14}
-            paddingRight={14}
+            paddingLeft={spacing.tilePadding}
+            paddingRight={spacing.tilePadding}
           >
-            <label value={item.k} font={systemFont(13)} color={secondaryText} width={110} height={18} />
-            <label value={item.v} font={systemBoldFont(13)} textAlign="right" color={primaryText} width={200} height={18} />
+            <label {...type.body} value={item.k} color={secondaryText} width={110} />
+            <label {...type.bodyStrong} value={item.v} textAlign="right" color={primaryText} width={200} />
           </GlassPlatter>;
         })}
       </LiquidGlass>

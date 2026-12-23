@@ -2,11 +2,12 @@ import { Component } from 'valdi_core/src/Component';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GlassMaterials } from './GlassMaterials';
+import { GLASS_METRICS, pillRadius } from './GlassMetrics';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const DEFAULT_SIZE = 44;
+const DEFAULT_SIZE = GLASS_METRICS.height.control;
 
 export interface GlassIconButtonViewModel {
   /** The icon drawn at the center of the button. */
@@ -35,7 +36,7 @@ export class GlassIconButton extends Component<GlassIconButtonViewModel> {
       {...GlassMaterials.chrome}
       width={size}
       height={size}
-      borderRadius={size / 2}
+      borderRadius={pillRadius(size)}
       glassTint={theme.chromeTint}
       mergeGroup={mergeGroup}
       glassMaterial={material}
