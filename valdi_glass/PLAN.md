@@ -81,7 +81,7 @@
 **顺带发现，需要单独处理**
 
 - **Metal 上着色器变体全是空壳**：`rhi_metal.mm:379–391` 把 `GlassBgSingle`、`GlassBgRim`、`GlassFgSingle`、`QuadSimple` 都映射到未特化的入口，因为 `compile_shaders.mjs` 没有对 MSL 做特化。BgRim 会把玻璃内部画两遍。
-- **QuadSimple 的判定漏了透明度**：原生只比较 RGB（1257–1259），同色但透明度渐变的矩形会被画成纯色。多半只影响 Android（推断）。
+- **QuadSimple 的判定漏了透明度**：原生只比较 RGB，同色但透明度渐变的矩形会被画成纯色。*已修（`quad_batch_is_simple`，两条路径共用），默认路径因此变了一帧基准图。*
 - **规划器可能的缺陷**：浮层截取之后 `layer_backdrop` 停在 `Local`（`frame_plan.cpp:362`），如果之后还有内容层玻璃，会读到浮层的局部截取。现有应用不会触发，没有测试覆盖（推断）。定下 E1 时一并修。
 - **Android 的模糊金字塔只有下采样**（338–363）：第 1、2 级比 Web 和 macOS 糊得轻、更块状（推断，未测）。这是观感差异，不是执行端可以私下决定的优化，见 E4。
 - CI 不构建任何原生目标，也不编译着色器。
@@ -119,12 +119,15 @@
 每个阶段结束时原生都能发布。旧路径用运行时开关保留到阶段 5。
 
 **阶段 0：原生基准图工具（中）**
+*Vulkan 一半已有：`tools/native_golden/`（SwiftShader 离屏，19 组场景含 4 组多帧，桌面档与 Android 档，统计行入库）。它在现有原生上看到了 A2 的第 1、3、5、7、8 条和 QuadSimple 透明度缺陷，另有两处多帧残影（换字形后沿用旧距离场；浮层磨砂玻璃下的内容改变时只重画脏框，框外的模糊是旧的，仅桌面档）；浮层移开再移回逐位相同。未做：Metal、展馆十个状态、CI。*
 - 新增一个测试程序：用 `GlassScene` 的 push 接口造固定场景（`frame_plan_test.cpp:13–60` 的辅助函数可以起步），经 `render_to_png` 在 Metal 离屏和 Vulkan 离屏（lavapipe 或 SwiftShader）出图。
 - 要有多帧模式：同一个渲染器连续渲染 N 个场景并逐帧导出，否则保留层和脏区覆盖不到。
 - 基准状态：Web 用过的 10 个（五个页面、材质面板、提示框、弹出菜单、滚动后、桌面布局），加上每条差异一个合成场景：只有活力文字的浮层；浮层玻璃压浮层玻璃；内容玻璃压内容玻璃且含嵌套；两个同尺寸字形玻璃；透明度渐变矩形；带裁剪的背景。
 - 把 `frame_plan_test` 加进 CI。
 - 风险：`rhi_vulkan.cpp` 从未在 Android 之外构建过；Linux 上的文字图集要走 Wasm 那条 FreeType 路径。
 - Web 侧可复用的对比脚本见 A6。
+
+*阶段 1–3 的执行端已有：`glass_renderer.cpp` 的 `execute_plan`，开关 `IGlassRenderer::set_use_frame_plan`（或环境变量 `VALDI_GLASS_FRAME_PLAN=1`），默认关，Android 宿主还没有接。它与 `encode_scene` 共用逐批绘制（`draw_batch`、`draw_jfa_glass`、`build_jfa_field`、`draw_quarter_res_wallpaper`），RHI 没有改。`native_golden --planned` 在两个档上：A2 第 1、3、5、7、8 条全部不再出现，多帧序列与从零画逐位相同，与默认路径的逐帧差见 `tools/native_golden/README.md`。Android 档的计划用 `FramePlanInputs::down_only_pyramid`（E4 的「显式能力」那一支，默认关，Web 的计划不变）。旧决定代码还没删（要等阶段 5）。未做：屏外剔除进规划器（A2 #2）、QuadSimple 与四分之一壁纸进计划（现在仍由执行端判定）、Metal 上运行、真机。*
 
 **阶段 1：规划器决定顺序、变体、剔除（中）**
 - `glass_renderer.cpp` 新增 `execute_plan`，与 `encode_scene` 并存，开关切换。规划器加剔除和矩形变体，ABI 同步。
@@ -169,7 +172,7 @@
 ## A6. 现成的验证资源
 
 - **Metal 离屏**：`official_valdi_metal_host --headless out.png`（旧桥场景，单帧）；`render_to_png` 可用空图层。
-- **Vulkan 离屏**：`begin_offscreen_frame` / `end_offscreen_frame_to_png` 和一个不依赖外部库的 PNG 写入器已存在，设备可接受空表面。缺的是非 Android 的构建目标和软件 Vulkan 的接线。
+- **Vulkan 离屏**：`tools/native_golden/`（用法见该目录的 README）在 Linux 上用 SwiftShader 跑通，`rhi_vulkan.cpp` 不用改就能在 Android 之外编译，RGBA16F / RGBA32F 目标可用。`end_offscreen_frame_to_png` 在非 Apple 平台写出的是 `<路径>.ppm`，不是 PNG，工具自己转。没有 Bazel 目标（仓库里没有可依赖的 Vulkan 头文件），用 `build.sh`。
 - **Web 像素对比**：`tools/visual/`（`shots.js` 用 Playwright 截 10 个状态并等待动画稳定；`compare.py` 逐通道最大差，另给出屏蔽底栏抖动几行后的结果）。用法见该目录的 README。
 - **性能计数**：Android 的 `VG_TRACE`（`build=` / `gpu=` 毫秒）、`Compositor3L: hits(...)`、Vulkan 每通道 GPU 时间戳、ATrace 段 `VG.BuildScene` / `VG.VulkanSubmitPresent`；Web 的 `?debug` 显示 `Plan steps/captures`。
 - **CI**：`/.github/workflows/glass-checks.yml` 跑 `scene_test`、`check_glass_attributes.mjs`、`gen_scene_abi.mjs --check`。

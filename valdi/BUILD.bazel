@@ -9,6 +9,11 @@ load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_library", "kt_jvm_test")
 load("//bzl:valdi_library.bzl", "COMMON_COMPILE_FLAGS", "OBJC_FLAGS", "OBJC_ONLY_FLAGS")
 load("//bzl/conditions:custom_selects.bzl", "custom_selects")
 load("//bzl/valdi:valdi_static_resource.bzl", "valdi_static_resource")
+load(
+    "//valdi_glass/skip_drawing:glass_backend.bzl",
+    "GLASS_BACKEND_COPTS",
+    "VALDI_SNAP_DRAWING_GLASS_EXCLUDES",
+)
 load("valdi.bzl", "ANDROIDX_RUNTIME_LIBRARIES", "valdi_test", COMPILER_FLAGS_COMPAT = "COMPILER_FLAGS")
 
 exports_files(["src/valdi/.clang-tidy"])
@@ -182,23 +187,46 @@ cc_library(
 )
 
 # ViewManager implementation using the snap_drawing library.
+# Under the glass drawing backend (--valdi_drawing_backend=glass) it leaves out the files listed
+# in glass_backend.bzl and compiles the glass versions of those, with the glass layer classes.
 cc_library(
     name = "valdi_snap_drawing",
-    srcs = glob([
-        "src/valdi/snap_drawing/**/*.cpp",
-    ]),
-    hdrs = glob([
-        "src/valdi/snap_drawing/**/*.hpp",
-        "src/valdi/snap_drawing/**/*.h",
-    ]),
-    copts = CC_COMPILER_FLAGS + ["-Wno-deprecated-this-capture"],
+    srcs = select({
+        "//bzl/valdi:drawing_backend_glass": glob(
+            ["src/valdi/snap_drawing/**/*.cpp"],
+            exclude = VALDI_SNAP_DRAWING_GLASS_EXCLUDES,
+        ) + ["//valdi_glass/skip_drawing:valdi_snap_drawing_glass_srcs"],
+        "//conditions:default": glob([
+            "src/valdi/snap_drawing/**/*.cpp",
+        ]),
+    }),
+    hdrs = select({
+        "//bzl/valdi:drawing_backend_glass": glob(
+            [
+                "src/valdi/snap_drawing/**/*.hpp",
+                "src/valdi/snap_drawing/**/*.h",
+            ],
+            exclude = VALDI_SNAP_DRAWING_GLASS_EXCLUDES,
+        ),
+        "//conditions:default": glob([
+            "src/valdi/snap_drawing/**/*.hpp",
+            "src/valdi/snap_drawing/**/*.h",
+        ]),
+    }),
+    copts = CC_COMPILER_FLAGS + ["-Wno-deprecated-this-capture"] + select({
+        "//bzl/valdi:drawing_backend_glass": GLASS_BACKEND_COPTS,
+        "//conditions:default": [],
+    }),
     strip_include_prefix = "src",
     visibility = ["//visibility:public"],
     deps = [
         ":valdi_runtime",
         "//snap_drawing",
         "@zlib_chromium",
-    ],
+    ] + select({
+        "//bzl/valdi:drawing_backend_glass": ["//valdi_glass/skip_drawing:valdi_snap_drawing_glass"],
+        "//conditions:default": [],
+    }),
 )
 
 # ViewManager implementation that renders to a terminal cell grid.

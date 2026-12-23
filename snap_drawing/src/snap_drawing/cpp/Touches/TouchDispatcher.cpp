@@ -114,7 +114,7 @@ bool TouchDispatcher::captureCandidates(const TouchEvent& event,
             if (gestureRecognizer->shouldProcessBeforeOtherGestures()) {
                 size_t insertionIndex = 0;
                 while (insertionIndex < candidateGestureRecognizers.size() &&
-                       candidateGestureRecognizers[i]->shouldProcessBeforeOtherGestures()) {
+                       candidateGestureRecognizers[insertionIndex]->shouldProcessBeforeOtherGestures()) {
                     insertionIndex++;
                 }
                 candidateGestureRecognizers.emplace(candidateGestureRecognizers.begin() + insertionIndex,

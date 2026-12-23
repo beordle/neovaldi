@@ -469,12 +469,14 @@ static void populateTouchEvent(const GestureRecognizer& gestureRecognizer, Valdi
     auto layer = dynamic_cast<Layer*>(gestureRecognizer.getLayer().get());
     if (layer != nullptr) {
         auto viewNode = valdiViewNodeFromLayer(*layer);
-        auto valdiPoint = Valdi::Point(location.x, location.y);
-        auto adjustedLocation = viewNode->convertPointToRelativeDirectionAgnostic(valdiPoint);
-        // Use the relative point when asking the viewNode to calculate, not the absolute point from the gesture.
-        auto adjustedAbsoluteLocation = viewNode->convertPointToAbsoluteDirectionAgnostic(valdiPoint);
-        location = Point(adjustedLocation.x, adjustedLocation.y);
-        locationInWindow = Point(adjustedAbsoluteLocation.x, adjustedAbsoluteLocation.y);
+        if (viewNode != nullptr) {
+            auto valdiPoint = Valdi::Point(location.x, location.y);
+            auto adjustedLocation = viewNode->convertPointToRelativeDirectionAgnostic(valdiPoint);
+            // Use the relative point when asking the viewNode to calculate, not the absolute point from the gesture.
+            auto adjustedAbsoluteLocation = viewNode->convertPointToAbsoluteDirectionAgnostic(valdiPoint);
+            location = Point(adjustedLocation.x, adjustedLocation.y);
+            locationInWindow = Point(adjustedAbsoluteLocation.x, adjustedAbsoluteLocation.y);
+        }
     }
 
     populatePoint(location, kX, kY, value);

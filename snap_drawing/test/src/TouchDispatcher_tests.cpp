@@ -515,6 +515,27 @@ TEST(TouchDispatcher, deeperGestureWinsWhenBothStartOnTheSameEvent) {
     ASSERT_TRUE(root->getTouchDispatcher().isEmpty());
 }
 
+TEST(TouchDispatcher, keepsGesturesProcessedBeforeOthersInCaptureOrder) {
+    auto container = makeContainer(0, 0, 100, 100);
+    auto childView = createView(0, 0, 100, 100);
+    container->view->addChild(childView);
+
+    auto parentFirst = addCustomTouchGesture(container->view)->parent;
+    parentFirst->setShouldProcessBeforeOtherGestures(true);
+    auto childRegular = addCustomTouchGesture(childView)->parent;
+    auto childFirst = addCustomTouchGesture(childView)->parent;
+    childFirst->setShouldProcessBeforeOtherGestures(true);
+
+    auto candidates = container->root->getTouchDispatcher().getGestureCandidatesForEvent(
+        createTouchEvent(TouchEventTypeDown, 10, 10), container->root);
+
+    // The child's gesture goes after the ones already asking to be processed first, and before the rest.
+    ASSERT_EQ(3u, candidates.size());
+    EXPECT_EQ(parentFirst, candidates[0]);
+    EXPECT_EQ(childFirst, candidates[1]);
+    EXPECT_EQ(childRegular, candidates[2]);
+}
+
 TEST(TouchDispatcher, canRefreshTouchGestures) {
     auto root = makeRoot();
 

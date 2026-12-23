@@ -79,12 +79,12 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":gallery_root",
+        "//snap_drawing:snap_drawing_cc",
         "//valdi:valdi_runtime_with_vm",
+        "//valdi:valdi_snap_drawing",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_android_vulkan",
         "//valdi_glass:valdi_glass_renderer",
-        "//valdi_glass/skip_drawing:skip_drawing",
-        "//valdi_glass/skip_drawing:valdi_skip_drawing",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
     ],
 )
@@ -110,13 +110,13 @@ cc_binary(
     tags = ["manual"],
     deps = [
         ":gallery_root",
+        "//snap_drawing:snap_drawing_cc",
         "//valdi:valdi_runtime_with_vm",
+        "//valdi:valdi_snap_drawing",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_scene",
         "//valdi_glass:valdi_glass_wasm",
         "//valdi_glass/host:host_core",
-        "//valdi_glass/skip_drawing:skip_drawing",
-        "//valdi_glass/skip_drawing:valdi_skip_drawing",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
     ],
 )

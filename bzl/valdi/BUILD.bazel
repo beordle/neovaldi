@@ -287,6 +287,34 @@ config_setting(
     },
 )
 
+# What the SnapDrawing layer tree draws with: Skia, or the Skia shim whose recorded commands a
+# Glass scene is built from (valdi_glass/). Set with --valdi_drawing_backend.
+string_flag(
+    name = "drawing_backend",
+    build_setting_default = "skia",
+    values = [
+        "skia",
+        "glass",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "drawing_backend_skia",
+    flag_values = {
+        ":drawing_backend": "skia",
+    },
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "drawing_backend_glass",
+    flag_values = {
+        ":drawing_backend": "glass",
+    },
+    visibility = ["//visibility:public"],
+)
+
 bool_flag(
     name = "hot_reload_enabled",
     build_setting_default = False,

@@ -6,6 +6,9 @@ def _transition_impl(settings, attr):
         "@valdi//bzl/runtime_flags:enable_tracing": False,
         "@valdi//bzl/runtime_flags:enable_debug": False,
 
+        # The tools rasterize and decode with Skia, whatever the app being built draws with.
+        "@valdi//bzl/valdi:drawing_backend": "skia",
+
         # Force binaries to build with -c opt to avoid using binaries
         # built under the target compilation mode.
         "//command_line_option:compilation_mode": "opt",
@@ -20,6 +23,7 @@ valdi_toolchain_transition = transition(
         "@valdi//bzl/runtime_flags:enable_logging",
         "@valdi//bzl/runtime_flags:enable_tracing",
         "@valdi//bzl/runtime_flags:enable_debug",
+        "@valdi//bzl/valdi:drawing_backend",
         "//command_line_option:compilation_mode",
     ],
 )

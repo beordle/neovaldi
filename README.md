@@ -40,7 +40,8 @@ NeoValdi 是建立在 [Valdi](./README_VALDI_UPSTREAM.md) 声明式 TypeScript/T
 - **`ExternalTexture`（原生纹理零拷贝夹心）**：支持 Android `AHardwareBuffer` / Apple `IOSurface` 视频、相机、地图图层直接垫入液态玻璃下方参与实时折射。
 - **自适应光学属性**：字形与图标实时采样背景 Mip 的 **Apple Vibrancy 自适应对比度**、**AI Aura 焦点流光外发光**、以及随触控拖拽/物理陀螺仪实时响应的镜面扫光与速度拉伸形变。
 
-### 2. Zero-Skia `skip_drawing` 引擎（`valdi_glass/skip_drawing/`）
+### 2. Zero-Skia 图层树（上游 `snap_drawing/` 的 glass 绘图后端）
+- 图层树就是上游的 `snap_drawing/`：以 `--valdi_drawing_backend=glass` 构建时，同一份源码编译在 `valdi_glass/skip_drawing/skia_shim/` 上；`valdi_glass/skip_drawing/src/` 只放玻璃专属文件和尚未并回上游的覆盖文件。
 - 完整保留生产级 `LayerRoot`、10 种手势识别器（Tap / DoubleTap / LongPress / Pan / Scroll / Pinch / Rotate 等）、虚拟化 `ScrollLayer`、`EditableTextLayer` 软键盘输入法与属性弹簧动画。
 - 基于仓库内置 `@freetype`、`@harfbuzz`、`@icu` 直接驱动文本分词排版、Yoga 宽高自动测量与 `R8 / RGBA8` 动态脏行字形图集（`SkTextBlob::Run` 世代槽位 O(1) 缓存）。
 - 在 `SkipGlassSceneBuilder` 咽喉处将整棵图层树无损凝聚为空间不相交硬件实例化批次。
@@ -61,7 +62,7 @@ NeoValdi 是建立在 [Valdi](./README_VALDI_UPSTREAM.md) 声明式 TypeScript/T
 | --- | --- |
 | [`valdi_glass/shaders/`](./valdi_glass/shaders) | **单一真源 WGSL 光学着色器** (`valdi_glass.wgsl`) |
 | [`valdi_glass/include/`](./valdi_glass/include) · [`valdi_glass/src/`](./valdi_glass/src) | **底层跨平台光学渲染内核**：`Compositor3L` (`glass_renderer.cpp`)、Vulkan 1.1 RHI (`rhi_vulkan.cpp`)、Apple Metal RHI (`rhi_metal.mm`)、全局空间合批 (`scene.cpp`)、字形图集 (`text_atlas.cpp`) |
-| [`valdi_glass/skip_drawing/`](./valdi_glass/skip_drawing) | **Zero-Skia `skip_drawing` UI 引擎**：手势竞技场、临界阻尼弹簧 `ScrollLayer`、FreeType+HarfBuzz 文本排版、`SkipGlassSceneBuilder` |
+| [`valdi_glass/skip_drawing/`](./valdi_glass/skip_drawing) | **glass 绘图后端**（`--valdi_drawing_backend=glass`）：Skia 垫片，以及上游 `snap_drawing/` 之外的玻璃文件与覆盖文件；上游源码提供手势竞技场、临界阻尼弹簧 `ScrollLayer`、FreeType+HarfBuzz 文本排版、`SkipGlassSceneBuilder` |
 | [`valdi_glass/valdi_backend/`](./valdi_glass/valdi_backend) | **Valdi 运行时桥接层**：`IViewManager` 对接、Android Vulkan JNI 宿主、macOS Metal 宿主 |
 | [`valdi_glass/valdi_tsx_app/`](./valdi_glass/valdi_tsx_app) | **Apple Tahoe / iOS 26 全套 TSX 组件与画廊应用**：5 大分页、28+ 实证交互组件、120 行访达与活动监视器大表压测 (`MacListBench.tsx`) |
 | [`valdi_glass/web/`](./valdi_glass/web) | **WebGPU 浏览器运行端（可安装 PWA）**：`index.html` 以 1 点 = 1 CSS 像素铺满视口并禁止页面缩放，加载同构 `wasm/neovaldi_wasm_bin.wasm`；`rhi_webgpu.mjs` 负责合成，`sw.js` 提供离线启动 |
@@ -95,6 +96,7 @@ bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
 ### 4. Web 端（WebGPU）
 ```bash
 bash valdi_glass/tools/build_wasm_webgpu.sh   # 构建 neovaldi_wasm_bin.{js,wasm} 并放入 valdi_glass/web/wasm/
+# 等价于：bazel build --config=glass_wasm //valdi_glass/valdi_backend:neovaldi_wasm，再拷贝产物
 ```
 然后在 `valdi_glass/web/` 下启动任意本地静态 HTTP 服务（如 `npx serve valdi_glass/web`），使用支持 WebGPU 的浏览器打开 `index.html`。加上 `?debug` 可显示帧统计。
 

@@ -3,6 +3,14 @@ load("@build_bazel_rules_swift//swift:swift.bzl", "swift_interop_hint")
 load("@rules_kotlin//kotlin:android.bzl", "kt_android_library")
 load("//bzl:valdi_library.bzl", "COMMON_COMPILE_FLAGS", "OBJC_ONLY_FLAGS")
 load("//bzl/conditions:custom_selects.bzl", "custom_selects")
+load(
+    "//valdi_glass/skip_drawing:glass_backend.bzl",
+    "GLASS_BACKEND_COPTS",
+    "GLASS_BACKEND_ONLY",
+    "SNAP_DRAWING_GLASS_EXCLUDES",
+    "SNAP_DRAWING_GLASS_TEST_EXCLUDES",
+    "SNAP_DRAWING_GLASS_TEST_UTILS_EXCLUDES",
+)
 
 COMPILER_FLAGS = [
     "-fno-exceptions",
@@ -18,13 +26,24 @@ selects.config_setting_group(
     "lottie_enabled",
     match_all = [
         ":not_linux",
+        "//bzl/valdi:drawing_backend_skia",
     ],
 )
 
+# The glass drawing backend has no platform surfaces of its own: its host presents the scene.
 cc_library(
     name = "snap_drawing",
     copts = COMMON_COMPILE_FLAGS,
     visibility = ["//visibility:public"],
+    deps = select({
+        "//bzl/valdi:drawing_backend_glass": [":snap_drawing_cc"],
+        "//conditions:default": [":snap_drawing_skia"],
+    }),
+)
+
+cc_library(
+    name = "snap_drawing_skia",
+    copts = COMMON_COMPILE_FLAGS,
     deps = selects.with_or({
         ("//bzl/conditions:ios", "//bzl/conditions:macos"): [":snap_drawing_apple"],
         "//bzl/conditions:android_with_jni": [":snap_drawing_android"],
@@ -32,32 +51,57 @@ cc_library(
     }),
 )
 
+# Under the glass drawing backend (--valdi_drawing_backend=glass) the same sources compile on the
+# Skia shim, without the ones listed in glass_backend.bzl and with the glass versions of those.
 cc_library(
     name = "snap_drawing_cc",
-    srcs = glob(
-        [
-            "src/snap_drawing/cpp/**/*.cpp",
-        ],
-        exclude = [
-            "src/snap_drawing/android/**/*.cpp",
-            "src/snap_drawing/apple/**/*.cpp",
-        ],
-    ),
-    hdrs = glob(
-        [
-            "src/snap_drawing/cpp/**/*.hpp",
-        ],
-        exclude = [
-            "src/snap_drawing/android/**/*.hpp",
-            "src/snap_drawing/apple/**/*.hpp",
-        ],
-    ),
-    copts = COMPILER_FLAGS + COMMON_COMPILE_FLAGS,
+    srcs = select({
+        "//bzl/valdi:drawing_backend_glass": glob(
+            [
+                "src/snap_drawing/cpp/**/*.cpp",
+            ],
+            exclude = SNAP_DRAWING_GLASS_EXCLUDES,
+        ) + ["//valdi_glass/skip_drawing:snap_drawing_glass_srcs"],
+        "//conditions:default": glob(
+            [
+                "src/snap_drawing/cpp/**/*.cpp",
+            ],
+            exclude = [
+                "src/snap_drawing/android/**/*.cpp",
+                "src/snap_drawing/apple/**/*.cpp",
+            ],
+        ),
+    }),
+    hdrs = select({
+        "//bzl/valdi:drawing_backend_glass": glob(
+            [
+                "src/snap_drawing/cpp/**/*.hpp",
+            ],
+            exclude = SNAP_DRAWING_GLASS_EXCLUDES,
+        ),
+        "//conditions:default": glob(
+            [
+                "src/snap_drawing/cpp/**/*.hpp",
+            ],
+            exclude = [
+                "src/snap_drawing/android/**/*.hpp",
+                "src/snap_drawing/apple/**/*.hpp",
+            ],
+        ),
+    }),
+    copts = COMPILER_FLAGS + COMMON_COMPILE_FLAGS + select({
+        "//bzl/valdi:drawing_backend_glass": GLASS_BACKEND_COPTS,
+        "//conditions:default": [],
+    }),
     defines = select({
         ":lottie_enabled": ["SNAP_DRAWING_LOTTIE_ENABLED"],
         "//conditions:default": [],
     }),
     linkstatic = False,
+    local_defines = select({
+        "//bzl/valdi:drawing_backend_glass": ["SNAP_DRAWING_BACKEND_GLASS"],
+        "//conditions:default": [],
+    }),
     strip_include_prefix = "src",
     visibility = ["//visibility:public"],
     deps = [
@@ -65,6 +109,16 @@ cc_library(
         "//valdi_core:valdi_core_cc",
         "@harfbuzz",
         "@icu",
+    ] + select({
+        "//bzl/valdi:drawing_backend_glass": ["//valdi_glass/skip_drawing:snap_drawing_glass"],
+        "//conditions:default": [":snap_drawing_skia_deps"],
+    }),
+    alwayslink = False,
+)
+
+cc_library(
+    name = "snap_drawing_skia_deps",
+    deps = [
         "@skia//:core",
         "@skia//:gif_decode_codec",
         "@skia//:jpeg_decode_codec",
@@ -98,14 +152,25 @@ cc_library(
             "@skia//:fontmgr_empty_freetype",
         ],
     }),
-    alwayslink = False,
 )
 
 cc_library(
     name = "test_utils",
     testonly = 1,
-    srcs = glob(["test/utils/**/*.cpp"]),
-    hdrs = glob(["test/utils/**/*.hpp"]),
+    srcs = select({
+        "//bzl/valdi:drawing_backend_glass": glob(
+            ["test/utils/**/*.cpp"],
+            exclude = SNAP_DRAWING_GLASS_TEST_UTILS_EXCLUDES,
+        ),
+        "//conditions:default": glob(["test/utils/**/*.cpp"]),
+    }),
+    hdrs = select({
+        "//bzl/valdi:drawing_backend_glass": glob(
+            ["test/utils/**/*.hpp"],
+            exclude = SNAP_DRAWING_GLASS_TEST_UTILS_EXCLUDES,
+        ),
+        "//conditions:default": glob(["test/utils/**/*.hpp"]),
+    }),
     copts = COMMON_COMPILE_FLAGS,
     strip_include_prefix = "test/utils",
     visibility = ["//visibility:public"],
@@ -137,6 +202,27 @@ cc_test(
     copts = COMPILER_FLAGS,
     data = glob(["testdata/**"]),
     linkstatic = True,
+    deps = [
+        ":snap_drawing",
+        ":test_utils",
+        "//valdi:valdi_snap_drawing",
+        "@gtest//:gtest_main",
+    ],
+)
+
+# The upstream tests against the glass drawing backend, without the ones that rasterize or decode
+# with Skia: bazel test --valdi_drawing_backend=glass //snap_drawing:test_glass
+cc_test(
+    name = "test_glass",
+    srcs = glob(
+        ["test/src/**/*.cpp"],
+        exclude = LINUX_TEST_EXCLUSIONS + LOTTIE_TEST_EXCLUSIONS + SNAP_DRAWING_GLASS_TEST_EXCLUDES,
+    ),
+    copts = COMPILER_FLAGS,
+    data = glob(["testdata/**"]),
+    linkstatic = True,
+    tags = ["manual"],
+    target_compatible_with = GLASS_BACKEND_ONLY,
     deps = [
         ":snap_drawing",
         ":test_utils",

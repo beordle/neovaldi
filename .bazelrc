@@ -81,6 +81,20 @@ build --experimental_reuse_sandbox_directories
 build --flag_alias=valdi_js_engine=@valdi//bzl/valdi:js_engine
 build --valdi_js_engine=hermes
 
+# Drawing backend of the SnapDrawing layer tree: skia (default) or glass
+build --flag_alias=valdi_drawing_backend=@valdi//bzl/valdi:drawing_backend
+
+# The Wasm build of the Glass gallery (//valdi_glass/valdi_backend:neovaldi_wasm):
+#   bazel build --config=glass_wasm //valdi_glass/valdi_backend:neovaldi_wasm
+# The warning and exception flags are for the Emscripten toolchain.
+build:glass_wasm --valdi_js_engine=quickjs
+build:glass_wasm --copt=-Wno-array-bounds
+build:glass_wasm --copt=-Wno-deprecated-pragma
+build:glass_wasm --copt=-Wno-ignored-attributes
+build:glass_wasm --per_file_copt=.*Future_c\\.cpp\$@-fexceptions
+build:glass_wasm --per_file_copt=.*Logger\\.cpp\$@-fexceptions
+build:glass_wasm --valdi_drawing_backend=glass
+
 common --@aspect_rules_ts//ts:skipLibCheck=always
 
 # cargo-bazel computes platform-specific lock digests (the binary itself

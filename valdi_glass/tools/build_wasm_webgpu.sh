@@ -16,14 +16,9 @@ if [ -z "${BAZEL:-}" ]; then
 fi
 
 echo "[1/2] Compiling NeoValdi Wasm (Valdi + QuickJS + C++ Yoga + skip_drawing + TahoeGlassApp.tsx)..."
-(cd "$REPO_ROOT" && "$BAZEL" build \
-    --valdi_js_engine=quickjs \
-    --copt=-Wno-array-bounds \
-    --copt=-Wno-deprecated-pragma \
-    --copt=-Wno-ignored-attributes \
-    --per_file_copt='.*Future_c\.cpp$@-fexceptions' \
-    --per_file_copt='.*Logger\.cpp$@-fexceptions' \
-    //valdi_glass/valdi_backend:neovaldi_wasm)
+# The flags are the glass_wasm config in .bazelrc: QuickJS, the glass drawing backend
+# (--valdi_drawing_backend=glass), and the warning and exception flags Emscripten needs.
+(cd "$REPO_ROOT" && "$BAZEL" build --config=glass_wasm //valdi_glass/valdi_backend:neovaldi_wasm)
 
 echo "[2/2] Staging neovaldi_wasm_bin.{js,wasm} -> valdi_glass/web/wasm/..."
 mkdir -p "$WEB_WASM_DIR"

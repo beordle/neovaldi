@@ -38,6 +38,7 @@ private:
 
     friend IOSFlingAnimation;
     friend IOSContentOffsetAnimation;
+    friend struct IOSScrollerTestAccess;
 
     void updateCarriedVelocity(Vector currentVelocity);
 

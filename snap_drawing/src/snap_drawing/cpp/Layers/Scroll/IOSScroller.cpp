@@ -48,7 +48,7 @@ public:
     IOSContentOffsetAnimation(const Point& sourceContentOffset, const Point& targetContentOffset, bool fast)
         : _contentOffset(sourceContentOffset), _targetContentOffset(targetContentOffset), _fast(fast) {
         _velocity = IOSScroller::computeDecelerationInitialVelocity(sourceContentOffset, targetContentOffset, fast);
-        _duration = IOSScroller::computeDecelerationDuration(_velocity, false);
+        _duration = IOSScroller::computeDecelerationDuration(_velocity, fast);
     }
 
     ~IOSContentOffsetAnimation() override = default;
@@ -300,6 +300,9 @@ std::optional<Duration> IOSScroller::computeDecelerationTimeAtTargetOffset(Scala
     auto coef = IOSScroller::getDecelerationCoef(fast);
     auto rate = IOSScroller::getDecelerationRate(fast);
     auto base = (distance / velocity * coef) + 1.0f;
+    if (base <= 0.0f) {
+        return std::nullopt;
+    }
 
     auto timeMs = std::log(base) / std::log(rate);
 

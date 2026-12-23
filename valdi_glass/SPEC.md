@@ -27,7 +27,7 @@
 ```mermaid
 flowchart TD
     TSX["TSX 层<br/>展馆应用 valdi_tsx_app + 组件库 glass_kit"] --> Core["Valdi C++ Runtime<br/>(QuickJS + Yoga 布局 + 增量 Diff)"]
-    Core --> Layers["skip_drawing 图层树<br/>(上游 snap_drawing 的分支：布局结果、手势、动画)"]
+    Core --> Layers["snap_drawing 图层树，glass 绘图后端<br/>(上游源码编译在 Skia 垫片上：布局结果、手势、动画)"]
     Layers --> Builder["SkipGlassSceneBuilder<br/>(每帧把图层树拍扁)"]
     Builder --> Scene["GlassScene<br/>(实例数组 + 按绘制顺序的批次 + 三个合成层)"]
     Scene --> Native["glass_renderer.cpp + RHI<br/>Metal / Vulkan"]
@@ -40,7 +40,7 @@ flowchart TD
 |---|---|---|
 | 场景（实例、批次、内容哈希） | `include/valdi_glass/scene.hpp`、`src/scene.cpp`，目标 `:valdi_glass_scene` | 无；有单元测试 `:scene_test` |
 | 渲染器与 RHI | `src/glass_renderer.cpp`、`src/rhi_*.{cpp,mm}` | 场景 |
-| 图层树与场景构建 | `skip_drawing/` | 场景、文字图集 |
+| 图层树与场景构建 | 上游 `/snap_drawing`、`/valdi/src/valdi/snap_drawing`，以 `--valdi_drawing_backend=glass` 构建；`skip_drawing/` 只剩 Skia 垫片、玻璃专属文件和尚未并回的覆盖文件 | 场景、文字图集 |
 | 宿主 | `valdi_backend/wasm`、`valdi_backend/android`、`macos/` | 图层树、渲染器 |
 | 组件库 / 展馆 | `glass_kit/`、`valdi_tsx_app/` | Valdi TSX |
 | 着色器（唯一来源） | `shaders/valdi_glass.wgsl` | — |
@@ -50,7 +50,10 @@ flowchart TD
 - 不创建平台原生 View：整棵图层树每帧拍扁为一份 `GlassScene`，提交到单一全屏 GPU Surface。
 - Web 端只有 WebGPU 一条路径，没有 WebGL2 回退。
 - macOS 宿主仍走较早的 `ValdiGlassViewManager` 桥（`src/valdi_bridge.cpp`、`valdi_backend/src`），待迁移到与 Android / Wasm 相同的图层树路径。
-- `skip_drawing` 计划以构建开关的形式并回上游 `snap_drawing/`。
+- 绘图后端由构建配置选择：`--valdi_drawing_backend=glass`（`//bzl/valdi:drawing_backend`，默认 `skia`）让 `//snap_drawing:snap_drawing_cc` 与 `//valdi:valdi_snap_drawing` 把上游源码编译在 Skia 垫片上，并按 `skip_drawing/glass_backend.bzl` 的清单换入 `skip_drawing/src/` 下的文件。构建工具链的二进制始终用 Skia。
+- Wasm 构建的完整参数是 `.bazelrc` 里的 `glass_wasm` 配置：`bazel build --config=glass_wasm //valdi_glass/valdi_backend:neovaldi_wasm`（`tools/build_wasm_webgpu.sh` 即此命令加拷贝产物）。Android 的 `.so` 在原有参数上加 `--valdi_drawing_backend=glass`。
+- 上游的图层树测试可以对 glass 后端运行：`bazel test --valdi_drawing_backend=glass //snap_drawing:test_glass`。
+- `skip_drawing/src/` 里剩下的覆盖文件计划继续并回上游（`PLAN.md` B5 的 S1b、S3）。
 
 ---
 

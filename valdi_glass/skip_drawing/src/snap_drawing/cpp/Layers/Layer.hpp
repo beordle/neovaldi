@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "Interfaces/ILayer.hpp"
+#include "snap_drawing/cpp/Layers/Interfaces/ILayer.hpp"
 #include "valdi_core/cpp/Utils/FlatMap.hpp"
 #include "valdi_core/cpp/Utils/Shared.hpp"
 

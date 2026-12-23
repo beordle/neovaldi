@@ -1,5 +1,10 @@
+# What is left of the skip_drawing fork (PLAN.md B): the Skia shim, and the files the glass
+# drawing backend compiles in place of, or next to, the upstream drawing sources. The libraries
+# themselves are the upstream targets //snap_drawing:snap_drawing_cc and //valdi:valdi_snap_drawing,
+# built with --valdi_drawing_backend=glass; see glass_backend.bzl.
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bzl:valdi_library.bzl", "COMMON_COMPILE_FLAGS")
+load(":glass_backend.bzl", "GLASS_BACKEND_ONLY")
 
 SKIP_COMPILER_FLAGS = [
     "-fno-exceptions",
@@ -30,37 +35,45 @@ cc_library(
     deps = ["//valdi_glass:valdi_glass_scene"],
 )
 
+# The glass backend's part of //snap_drawing:snap_drawing_cc: the headers it adds or replaces,
+# under the include paths of the upstream ones, and the Skia shim in place of Skia.
 cc_library(
-    name = "skip_drawing",
-    srcs = glob(["src/snap_drawing/cpp/**/*.cpp"]),
-    hdrs = glob(["src/snap_drawing/cpp/**/*.hpp"]),
-    copts = SKIP_COMPILER_FLAGS + COMMON_COMPILE_FLAGS,
+    name = "snap_drawing_glass",
+    hdrs = glob(
+        ["src/snap_drawing/cpp/**/*.hpp"],
+        exclude = ["src/snap_drawing/cpp/Layers/SkipGlassOptical.hpp"],
+    ),
     strip_include_prefix = "src",
-    visibility = ["//visibility:public"],
+    target_compatible_with = GLASS_BACKEND_ONLY,
+    visibility = ["//snap_drawing:__pkg__"],
     deps = [
         ":skia_shim",
-        "//third-party/yoga",
-        "//valdi_core:valdi_core_cc",
+        ":skip_glass_optical",
         "//valdi_glass:valdi_glass_scene",
-        "@harfbuzz",
-        "@icu",
     ],
 )
 
+filegroup(
+    name = "snap_drawing_glass_srcs",
+    srcs = glob(["src/snap_drawing/cpp/**/*.cpp"]),
+    visibility = ["//snap_drawing:__pkg__"],
+)
+
+# The same for //valdi:valdi_snap_drawing, with the glass layer classes and the scene builder.
 cc_library(
-    name = "valdi_skip_drawing",
-    srcs = glob(["src/valdi/snap_drawing/**/*.cpp"]),
+    name = "valdi_snap_drawing_glass",
     hdrs = glob([
         "src/valdi/snap_drawing/**/*.hpp",
         "src/valdi/snap_drawing/**/*.h",
     ]),
-    copts = SKIP_COMPILER_FLAGS + COMMON_COMPILE_FLAGS,
     strip_include_prefix = "src",
-    visibility = ["//visibility:public"],
-    deps = [
-        ":skip_drawing",
-        "//valdi:valdi_runtime",
-        "//valdi_glass:valdi_glass_scene",
-        "@zlib_chromium",
-    ],
+    target_compatible_with = GLASS_BACKEND_ONLY,
+    visibility = ["//valdi:__pkg__"],
+    deps = ["//valdi_glass:valdi_glass_scene"],
+)
+
+filegroup(
+    name = "valdi_snap_drawing_glass_srcs",
+    srcs = glob(["src/valdi/snap_drawing/**/*.cpp"]),
+    visibility = ["//valdi:__pkg__"],
 )
