@@ -24,19 +24,43 @@ function shellPath(url) {
   return SHELL_PATHS.has(path) ? path : null;
 }
 
+// Where a shell file is fetched from. The page is fetched as the scope itself: a host may redirect
+// index.html to it, and a browser refuses a redirected response as the answer to a navigation.
+function shellUrl(path) {
+  return new URL(path === 'index.html' ? './' : path, self.location).href;
+}
+
+// The key a shell file is cached under.
+function shellKey(path) {
+  return new URL(path, self.location).href;
+}
+
+// Fetches every shell file past the HTTP cache, so each is the one this build was deployed with,
+// and stores all of them or none: a failed install leaves the previous build in charge.
+async function precache() {
+  const responses = await Promise.all(
+    SHELL.map(async (path) => {
+      const response = await fetch(shellUrl(path), { cache: 'no-store' });
+      if (!response.ok) throw new Error(`${path}: ${response.status}`);
+      if (!response.redirected) return response;
+      // A response that followed a redirect cannot answer a navigation; a copy of it can.
+      return new Response(await response.blob(), {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      });
+    }),
+  );
+  const cache = await caches.open(CACHE);
+  await Promise.all(SHELL.map((path, index) => cache.put(shellKey(path), responses[index])));
+}
+
 self.addEventListener('install', (event) => {
   if (!IS_STAGED) {
     event.waitUntil(self.skipWaiting());
     return;
   }
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      // Past the HTTP cache, so every file is the one this build was deployed with. addAll
-      // stores all of them or none; a failed install leaves the previous build in charge.
-      .then((cache) => cache.addAll(SHELL.map((path) => new Request(path, { cache: 'no-store' }))))
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -65,7 +89,7 @@ if (IS_STAGED) {
     event.respondWith(
       caches
         .open(CACHE)
-        .then((cache) => cache.match(new URL(path, self.location).href))
+        .then((cache) => cache.match(shellKey(path)))
         // Only missing if the browser evicted the cache; the network then stands in.
         .then((cached) => cached || fetch(request)),
     );
