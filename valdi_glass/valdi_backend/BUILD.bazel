@@ -110,6 +110,9 @@ cc_binary(
     tags = ["manual"],
     deps = [
         ":gallery_root",
+        # The handlers an optimised build's non-fatal assertions report to. The runtime only
+        # declares them; the binary that hosts it supplies them.
+        "//libs/utils:utils_oss_cc",
         "//snap_drawing:snap_drawing_cc",
         "//valdi:valdi_runtime_with_vm",
         "//valdi:valdi_snap_drawing",
