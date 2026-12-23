@@ -5,6 +5,7 @@ import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { GlassToggle } from 'glass_kit/src/GlassToggle';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
+import { ThemeSelectionSource } from '../stores/ThemeSelectionStore';
 import { GalleryOpticsSource } from '../theme/GalleryOptics';
 import { CUSTOM_THEME_LABEL, GALLERY_THEMES } from '../theme/themes';
 
@@ -38,7 +39,6 @@ export const GALLERY_HEADER_HEIGHT = TITLE_ROW_HEIGHT + spacing.gap + GLASS_METR
 const THEME_LABELS = [...GALLERY_THEMES.map(item => item.shortLabel), CUSTOM_THEME_LABEL];
 
 export interface GalleryHeaderViewModel {
-  themeIndex: number;
   onSelectTheme: (index: number) => void;
 }
 
@@ -46,13 +46,15 @@ export interface GalleryHeaderViewModel {
 export class GalleryHeader extends Component<GalleryHeaderViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
   private readonly opticsSource = new GalleryOpticsSource(this);
+  private readonly themeSelectionSource = new ThemeSelectionSource(this);
 
   private onChangeBlur = (value: boolean): void => {
     this.opticsSource.store?.setBlurOn(value);
   };
 
   onRender(): void {
-    const { themeIndex, onSelectTheme } = this.viewModel;
+    const { onSelectTheme } = this.viewModel;
+    const themeIndex = this.themeSelectionSource.resolve();
     const { primaryText, secondaryText } = this.themeSource.resolve();
     const { blurOn } = this.opticsSource.resolve();
     <layout flexDirection="row" alignItems="center" height={TITLE_ROW_HEIGHT} marginBottom={spacing.gap}>

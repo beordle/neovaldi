@@ -26,6 +26,7 @@ import { DisplaySettingsProvider, DisplaySettingsStore } from './stores/DisplayS
 import { LoupeProvider, LoupeStore } from './stores/LoupeStore';
 import { PullMenuProvider, PullMenuStore } from './stores/PullMenuStore';
 import { SWATCH_COLORS, SwatchProvider, SwatchStore } from './stores/SwatchStore';
+import { ThemeSelectionProvider, ThemeSelectionStore } from './stores/ThemeSelectionStore';
 import { GalleryOpticsProvider, GalleryOpticsStore } from './theme/GalleryOptics';
 import { CUSTOM_THEME_INDEX, GALLERY_THEMES, newThemeSeed } from './theme/themes';
 
@@ -146,6 +147,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly exhibitMemory = new ExhibitMemory();
   // The stores, each created once: a provider re-creates everything inside it when its value changes.
   private readonly glassThemeStore = new GlassThemeStore(GALLERY_THEMES[0].theme);
+  private readonly themeSelectionStore = new ThemeSelectionStore();
   private readonly keyboardStore = new GlassKeyboardStore();
   private readonly opticsStore = new GalleryOpticsStore();
   private readonly swatchStore = new SwatchStore(GALLERY_THEMES[0].seed.accent);
@@ -245,6 +247,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private showTheme(themeIndex: number, customRecipe = this.state.customRecipe): void {
     this.animate(THEME_TRANSITION, () => {
       this.setState({ themeIndex, customRecipe });
+      this.themeSelectionStore.set(themeIndex);
       this.applyTheme(themeIndex, customRecipe);
     });
   }
@@ -437,7 +440,9 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
               <PullMenuProvider value={this.pullMenuStore}>
                 <DisplaySettingsProvider value={this.displaySettingsStore}>
                   <LoupeProvider value={this.loupeStore}>
-                    {this.viewModel?.compact ? this.renderCompact() : this.renderDesktop()}
+                    <ThemeSelectionProvider value={this.themeSelectionStore}>
+                      {this.viewModel?.compact ? this.renderCompact() : this.renderDesktop()}
+                    </ThemeSelectionProvider>
                   </LoupeProvider>
                 </DisplaySettingsProvider>
               </PullMenuProvider>
@@ -554,7 +559,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         onScroll={this.pageScrollHandlers[tab]}
         onScrollEnd={this.pageScrollHandlers[tab]}
       >
-        <GalleryHeader themeIndex={s.themeIndex} onSelectTheme={this.onSelectTheme} />
+        <GalleryHeader onSelectTheme={this.onSelectTheme} />
         {this.renderExhibits(tab, insets)}
       </scroll>
     </GlassPresenceProvider>;
