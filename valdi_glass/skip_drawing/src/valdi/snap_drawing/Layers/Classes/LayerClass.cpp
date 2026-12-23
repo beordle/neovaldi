@@ -453,6 +453,7 @@ static void populateTouchEvent(const GestureRecognizer& gestureRecognizer, Valdi
     static auto kY = STRING_LITERAL("y");
     static auto kAbsoluteX = STRING_LITERAL("absoluteX");
     static auto kAbsoluteY = STRING_LITERAL("absoluteY");
+    static auto kEventTime = STRING_LITERAL("eventTime");
 
     switch (gestureRecognizer.getState()) {
         case GestureRecognizerStatePossible:
@@ -487,6 +488,12 @@ static void populateTouchEvent(const GestureRecognizer& gestureRecognizer, Valdi
 
     populatePoint(location, kX, kY, value);
     populatePoint(locationInWindow, kAbsoluteX, kAbsoluteY, value);
+
+    // When the touch happened, not when its handler runs: what a velocity is measured against.
+    const auto* lastEvent = gestureRecognizer.getLastEvent();
+    if (lastEvent != nullptr) {
+        value.setMapValue(kEventTime, Valdi::Value(lastEvent->getTime().getTime()));
+    }
 }
 
 template<class T>
