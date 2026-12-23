@@ -1,3 +1,4 @@
+import { GlassAction } from 'glass_kit/src/GlassAction';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
@@ -5,7 +6,7 @@ import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { DisplaySettingsSource, PICKER_MODES } from '../stores/DisplaySettingsStore';
-import { MenuRow, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
@@ -22,7 +23,7 @@ export interface PreviewMenuViewModel extends OverlayViewModel {
 export class PreviewMenuOverlay extends PresentedOverlay<PreviewMenuViewModel> {
   private readonly settingsSource = new DisplaySettingsSource(this);
 
-  private readonly rows: MenuRow[] = [
+  private readonly rows: GlassAction[] = [
     { icon: 'sparkle', title: '应用至全局渲染器', onTap: () => this.viewModel.onApply() },
     {
       icon: 'layers',

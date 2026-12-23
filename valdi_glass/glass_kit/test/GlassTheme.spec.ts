@@ -1,4 +1,4 @@
-import { alphaOf, contrast, glassOver, lightness, renderedOver } from 'glass_kit/src/GlassColor';
+import { alphaOf, contrast, glassOver, lightness, renderedOver, withAlpha } from 'glass_kit/src/GlassColor';
 import {
   DARK_GLASS_SEED,
   GLASS_CONTRAST,
@@ -185,6 +185,46 @@ describe('a knob and the lens it turns into', () => {
     const card = glassOver(theme.surfaceTint, glassBackdrops(seed).middle);
     const shadow = theme.knobShadow.slice(theme.knobShadow.indexOf('rgba'));
     expect(contrast(renderedOver(shadow, card), card)).toBeGreaterThanOrEqual(GLASS_CONTRAST.step);
+  });
+});
+
+describe('the content of a disabled control', () => {
+  /** The contrast of primary text at `opacity` on a card of the theme `seed` makes, over the wallpaper's hardest end. */
+  function onCard(seed: GlassThemeSeed, opacity: number): number {
+    const theme = makeGlassTheme(seed);
+    const card = glassOver(theme.surfaceTint, glassBackdrops(seed).hardest);
+    return contrast(renderedOver(withAlpha(theme.primaryText, opacity), card), card);
+  }
+
+  it('keeps the look where the look holds: white at 0.38 reads on dark glass', () => {
+    expect(darkGlassTheme().disabledOpacity).toBe(0.38);
+    expect(onCard(DARK_GLASS_SEED, 0.38)).toBeGreaterThanOrEqual(GLASS_CONTRAST.disabled);
+  });
+
+  it('is more opaque on light glass, where ink at 0.38 could not be made out', () => {
+    // Blended in linear light, a translucent dark over a light ground is far weaker than its alpha says.
+    expect(onCard(LIGHT_GLASS_SEED, 0.38)).toBeLessThan(GLASS_CONTRAST.disabled);
+    const { disabledOpacity } = lightGlassTheme();
+    expect(disabledOpacity).toBeGreaterThan(0.38);
+    expect(onCard(LIGHT_GLASS_SEED, disabledOpacity)).toBeGreaterThanOrEqual(GLASS_CONTRAST.disabled);
+  });
+
+  it('is made out, and is not taken for secondary text, in every theme', () => {
+    const seeds = [DARK_GLASS_SEED, LIGHT_GLASS_SEED, ...recipes(60).map(generateGlassThemeSeed)];
+    for (const seed of seeds) {
+      const theme = makeGlassTheme(seed);
+      expect(theme.disabledOpacity).toBeLessThan(alphaOf(theme.secondaryText));
+      const checks = auditGlassTheme(theme, seed).filter(check => check.pair.indexOf('disabled content') === 0);
+      // On each of two backdrops: eight surfaces a control is on, and six where it meets secondary text.
+      expect(checks.length).toBe(28);
+      expect(checks.filter(check => !check.passes).map(check => check.pair)).toEqual([]);
+    }
+  });
+
+  it('has a floor below that of a label and a gap that is a visible step', () => {
+    expect(GLASS_CONTRAST.disabled).toBeLessThan(GLASS_CONTRAST.label);
+    expect(GLASS_CONTRAST.disabled).toBeGreaterThan(GLASS_CONTRAST.raised);
+    expect(GLASS_CONTRAST.dimmed).toBeGreaterThan(GLASS_CONTRAST.step);
   });
 });
 

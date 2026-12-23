@@ -1,4 +1,4 @@
-import { contrast, glassOver, lightness, luminance, renderedOver } from './GlassColor';
+import { contrast, glassOver, lightness, luminance, renderedOver, withAlpha } from './GlassColor';
 import { GLASS_CONTRAST, GLASS_DIMMING, GlassTheme, GlassThemeSeed, glassBackdrops } from './GlassTheme';
 
 /** One thing a theme draws on another, and the contrast the renderer gives the two. */
@@ -12,7 +12,7 @@ export interface GlassThemeCheck {
   ground: string;
   contrast: number;
   /**
-   * The contrast the pair has to reach, or for a ghost, stay under. For a scrim, `contrast` is
+   * The contrast the pair has to reach, or for a pair that says `(at most)`, stay under. For a scrim, `contrast` is
    * the share of its lightness the card keeps behind it, and `floor` the share it is to keep.
    */
   floor: number;
@@ -101,6 +101,27 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
       'glass track': glassOver(theme.trackTint, wallpaper),
     });
     text('secondaryText', theme.secondaryText, surfaces);
+    // The content of a disabled control is made out on every surface a control is on, and sits
+    // below secondary text wherever the two can meet.
+    const disabled = withAlpha(theme.primaryText, theme.disabledOpacity);
+    const controlGrounds: Record<string, string> = { ...surfaces, control, 'glass control': glassOver(theme.controlTint, wallpaper) };
+    for (const ground of Object.keys(controlGrounds)) {
+      add(`disabled content on ${ground}`, backdrop, renderedOver(disabled, controlGrounds[ground]), controlGrounds[ground], GLASS_CONTRAST.disabled);
+    }
+    const grounds: Record<string, string> = surfaces;
+    for (const ground of Object.keys(grounds)) {
+      const faint = contrast(renderedOver(disabled, grounds[ground]), grounds[ground]);
+      const most = contrast(renderedOver(theme.secondaryText, grounds[ground]), grounds[ground]) / GLASS_CONTRAST.dimmed;
+      checks.push({
+        pair: `disabled content below secondaryText on ${ground} (at most)`,
+        backdrop,
+        foreground: renderedOver(disabled, grounds[ground]),
+        ground: grounds[ground],
+        contrast: Math.round(faint * 100) / 100,
+        floor: Math.round(most * 100) / 100,
+        passes: faint <= most + 0.005,
+      });
+    }
     for (const role of ['accentText', 'destructiveText', 'positiveText', 'warningText'] as const) {
       text(role, theme[role], { card, platter, chrome, 'panel (lightest)': panels[1], 'panel (darkest)': panels[0] });
     }

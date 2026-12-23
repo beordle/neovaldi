@@ -83,6 +83,8 @@ export interface GlassMetrics {
   height: {
     /** A control or a row holding one: a button, a slider, an option. 11 units. */
     control: number;
+    /** A floating bar or capsule that holds controls or a line of text: a tab bar, a toast. 12 units. */
+    bar: number;
     /** A menu row: 10 units. */
     menuRow: number;
     /** A compact control such as a step button: 9 units. */
@@ -111,6 +113,8 @@ export interface GlassMetrics {
   type: {
     /** Title of a panel, a dialog or a sheet: bold, 4 steps above body. */
     headline: GlassTextStyle;
+    /** Text typed into a field: 2 steps above body. */
+    input: GlassTextStyle;
     /** Title of a card or a tile, and the label of a button: bold, 1 step above body. */
     title: GlassTextStyle;
     /** An item of a menu or a sidebar that is not the chosen one: 1 step above body. */
@@ -159,6 +163,7 @@ export function makeGlassMetrics(base: GlassMetricsBase): GlassMetrics {
     },
     height: {
       control: space(11),
+      bar: space(12),
       menuRow: space(10),
       compact: space(9),
       pill: space(7),
@@ -173,6 +178,7 @@ export function makeGlassMetrics(base: GlassMetricsBase): GlassMetrics {
     },
     type: {
       headline: textStyle(size + 4, true),
+      input: textStyle(size + 2),
       title: textStyle(size + 1, true),
       item: textStyle(size + 1),
       body: textStyle(size),
@@ -210,3 +216,62 @@ export function touchArea(
     touchAreaExtensionRight: horizontal,
   };
 }
+
+/**
+ * The sizes of the controls the kit draws at one size only, for an app that leaves room for one
+ * or lines something up with it. A control reads its own size from here.
+ *
+ * The values that are whole numbers of units are derived from `GLASS_METRICS`. The others are
+ * off the scale: they are the sizes the controls were drawn at before the scale was made, kept
+ * to the pixel and written out here, in one place, until it is decided which way each moves
+ * (the kit guide lists each with the nearest value on the scale). `GlassMetrics.spec.ts` holds
+ * the list, so a size cannot join it or leave it unnoticed.
+ */
+export const GLASS_CONTROL_SIZES = {
+  toggle: {
+    /** 13 units. */
+    width: GLASS_METRICS.space(13),
+    /** Off the scale: 7.5 units. */
+    height: 30,
+    /** Off the scale: half a unit between the knob and the edge of the track, which makes the knob 26. */
+    knobInset: 2,
+    /** How wide the knob stretches under a finger: 8 units. */
+    pressedKnobWidth: GLASS_METRICS.space(8),
+  },
+  tabBar: {
+    /** `height.bar`: 12 units. */
+    height: GLASS_METRICS.height.bar,
+    /** Between the bar's edge and its tabs: 1 unit. */
+    padding: GLASS_METRICS.space(1),
+    /** Height of a tab and of the lens on the selected one. Off the scale: 9.5 units, 2 points short of filling the padded bar. */
+    lens: 38,
+  },
+  textField: {
+    /** Off the scale: 12.5 units. */
+    height: 50,
+    /** Before the text. Off the scale: 4.5 units. */
+    paddingLeading: 18,
+    /** After the text and its accessories. Off the scale: 2.5 units. */
+    paddingTrailing: 10,
+  },
+  segmentedControl: {
+    /** `height.menuRow`: 10 units. */
+    height: GLASS_METRICS.height.menuRow,
+    /** Between the track's edge and the selection pill. Off the scale: three quarters of a unit. */
+    inset: 3,
+  },
+  actionSheet: {
+    /** Height of the cancel pill under the list. Off the scale: 13.5 units. */
+    cancelHeight: 54,
+  },
+  sheet: {
+    /** Between the sheet and either side of the screen: 3 units. */
+    margin: GLASS_METRICS.space(3),
+    /** The grabber at its top: 11 units wide. */
+    grabberWidth: GLASS_METRICS.space(11),
+    /** Off the scale: a unit and a quarter. */
+    grabberHeight: 5,
+    /** Under the grabber. Off the scale: 3.5 units. */
+    grabberGap: 14,
+  },
+} as const;

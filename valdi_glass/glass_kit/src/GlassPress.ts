@@ -30,7 +30,8 @@ let pressHolder: PressableComponent<any> | undefined;
  * A subclass renders its element with the press handlers when the owner supplied `onTap`, and
  * styles it from `state.pressed`. Of nested pressables only the innermost one under the finger
  * shows as pressed. The owner's tap handler runs inside an animation transaction, so whatever
- * it changes animates along with the release.
+ * it changes animates along with the release. An element that is not tappable, or that a
+ * subclass says is disabled (`pressEnabled`), ignores the finger.
  */
 export abstract class PressableComponent<ViewModel extends TappableViewModel> extends StatefulComponent<
   ViewModel,
@@ -69,6 +70,14 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
     return this.viewModel.onTap !== undefined;
   }
 
+  /**
+   * Whether a touch presses the element now. A subclass that can be disabled while keeping its
+   * `onTap` overrides it; a disabled element shows no press and reports no tap.
+   */
+  protected get pressEnabled(): boolean {
+    return this.tappable;
+  }
+
   private setPressed(pressed: boolean): void {
     if (this.state.pressed !== pressed) {
       this.animate(pressed ? GlassMotion.press : GlassMotion.release, () => {
@@ -85,6 +94,10 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
   }
 
   protected onPressStart = (event: TouchEvent): void => {
+    if (!this.pressEnabled) {
+      // A handler may still be attached to an element that has stopped being tappable.
+      return;
+    }
     if (pressHolder !== this) {
       pressHolder?.yieldPress();
       pressHolder = this;
@@ -104,6 +117,9 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
   };
 
   protected onPressTap = (event: TouchEvent): void => {
+    if (!this.pressEnabled) {
+      return;
+    }
     this.animate(GlassMotion.select, () => {
       this.setState({ pressed: false });
       this.viewModel.onTap?.(event);

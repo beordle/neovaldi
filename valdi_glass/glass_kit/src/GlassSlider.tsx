@@ -24,7 +24,10 @@ export interface GlassSliderViewModel {
   theme?: GlassTheme;
   /** Restricts the value to multiples of this fraction of the track. Defaults to continuous. */
   step?: number;
-  accessibilityLabel?: string;
+  /** What a screen reader says: the control has no text of its own. */
+  accessibilityLabel: string;
+  /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
+  enabled?: boolean;
 }
 
 interface GlassSliderState extends DragState {
@@ -51,6 +54,7 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
   onRender(): void {
     const { accessibilityLabel } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
+    const disabled = this.viewModel.enabled === false;
     const { track, overshoot, dragging } = this.state;
     const value = this.liveValue();
     const fillWidth = clamp(track.positionOf(value) + overshoot, MIN_FILL_WIDTH, track.length + MAX_OVERSHOOT);
@@ -67,8 +71,10 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
       accessibilityCategory="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={`${Math.round(value * 100)}%`}
+      accessibilityStateDisabled={disabled ? true : undefined}
+      opacity={disabled ? theme.disabledOpacity : undefined}
       onLayout={this.onTrackLayout}
-      onTouch={this.onDragTouch}
+      onTouch={disabled ? undefined : this.onDragTouch}
     >
       {track.measured ? (
         <OpticalView width={fillWidth} height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor={theme.accent} />
@@ -102,6 +108,10 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
 
   protected dragAxis(): DragAxis {
     return 'horizontal';
+  }
+
+  protected dragEnabled(): boolean {
+    return this.viewModel.enabled !== false;
   }
 
   protected onDragBegin(sample: DragSample): Partial<GlassSliderState> {

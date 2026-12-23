@@ -79,3 +79,54 @@ export class Track {
 export const SLIDER_HEIGHT = GLASS_METRICS.height.control;
 export const SLIDER_TRACK_HEIGHT = GLASS_METRICS.bar.rail;
 export const SLIDER_THUMB_REST = { width: 34, height: 28 };
+
+/**
+ * `value` moved by `steps` steps of `step`, kept between `min` and `max`. The result is on the
+ * grid of steps counted from `min`, so adding 0.1 ten times arrives at 1 and not beside it.
+ */
+export function steppedValue(value: number, steps: number, min: number, max: number, step = 1): number {
+  if (!(step > 0) || max <= min) {
+    return clamp(value, min, max);
+  }
+  const index = Math.round((value - min) / step) + steps;
+  const last = Math.floor((max - min) / step + 1e-9);
+  // Rounded to the precision of the step, which the multiplication may have left.
+  const decimals = Math.min(10, Math.max(0, Math.ceil(-Math.log10(step)) + 2));
+  const scale = Math.pow(10, decimals);
+  return Math.round((min + clamp(index, 0, last) * step) * scale) / scale;
+}
+
+/**
+ * How much of a bar that shows `value` (0 to 1) is filled, in whole percent of its length, and
+ * never less than `least`: an empty bar still shows where its fill starts.
+ */
+export function gaugeFill(value: number, least = 4): number {
+  return Math.max(least, Math.round(clamp(value, 0, 1) * 100));
+}
+
+/**
+ * The value (0 at the bottom, 1 at the top) under a finger `y` points below the top of an
+ * upright bar `length` points long, kept inside the bar.
+ */
+export function uprightValueAt(y: number, length: number): number {
+  return length > 0 ? clamp(1 - y / length, 0, 1) : 0;
+}
+
+/**
+ * How far a finger `y` points below the top of an upright bar `length` long is past the bar:
+ * positive above its top, negative below its bottom, 0 on it.
+ */
+export function uprightOverdrag(y: number, length: number): number {
+  if (y < 0) {
+    return -y;
+  }
+  return y > length ? length - y : 0;
+}
+
+/**
+ * How much of itself a sheet `height` high shows when dragged `dragOffset` points toward the
+ * bottom: 1 at rest and when stretched upward, 0 once it is dragged its own height or is closed.
+ */
+export function sheetPresence(open: boolean, dragOffset: number, height: number): number {
+  return open && height > 0 ? clamp(1 - dragOffset / height, 0, 1) : 0;
+}

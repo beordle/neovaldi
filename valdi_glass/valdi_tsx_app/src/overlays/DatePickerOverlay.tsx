@@ -57,7 +57,7 @@ export class DatePickerOverlay extends PresentedOverlay<OverlayViewModel> {
       >
         <view flexDirection="row" justifyContent="space-between" alignItems="center" height={height.pill} marginBottom={spacing.cardGap}>
           <label {...type.headline} value={`2026 年 12 月 · ${selectedDay} 日`} color={primaryText} width={200} />
-          <GlassPillButton label="完成" prominent={true} onTap={onDismiss} />
+          <GlassPillButton label="完成" role="accent" onTap={onDismiss} />
         </view>
         <view flexDirection="row" justifyContent="space-between" height={22} marginBottom={spacing.gap}>
           {WEEKDAY_LABELS.forEach(wd => {

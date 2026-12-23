@@ -2,26 +2,29 @@ import { Component } from 'valdi_core/src/Component';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GLASS_METRICS, touchExtension } from './GlassMetrics';
 import { GlassPlatter } from './GlassPlatter';
+import { GlassRole, glassRoleColors } from './GlassRole';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
 /** Thickness of the line between two rows. */
 const HAIRLINE = 1;
 
-export type GlassMenuRowRole = 'normal' | 'accent' | 'destructive';
-
 export interface GlassMenuRowViewModel {
   title: string;
   onTap: () => void;
   /** Drawn before the title. */
   icon?: GlassIconName;
-  /** `accent` and `destructive` colour the title and the icon. Defaults to `normal`. */
-  role?: GlassMenuRowRole;
+  /** Colours the title and the icon with the role's text colour. Defaults to `normal`. */
+  role?: GlassRole;
+  /** What a screen reader says. Defaults to the title. */
+  accessibilityLabel?: string;
   /**
    * For a row of a single-choice menu: whether it is the chosen one, which washes it with the
    * accent and marks it with a check. Leave out for a row that is an action.
    */
   selected?: boolean;
+  /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
+  enabled?: boolean;
   /** Draws a hairline under the row, for every row of a menu but the last. Defaults to false. */
   divided?: boolean;
   /** Centres the title, as an action sheet does. Defaults to false, the title at the leading edge. */
@@ -44,7 +47,9 @@ export class GlassMenuRow extends Component<GlassMenuRowViewModel> {
     const { title, icon, role, selected, centered, divided, marginBottom } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const { height, radius, spacing, type } = GLASS_METRICS;
-    const color = role === 'accent' ? theme.accentText : role === 'destructive' ? theme.destructiveText : theme.primaryText;
+    const disabled = this.viewModel.enabled === false;
+    const color = glassRoleColors(theme, disabled ? 'normal' : role).text;
+    const contentOpacity = disabled ? theme.disabledOpacity : undefined;
     <GlassPlatter
       width="100%"
       height={height.menuRow}
@@ -59,19 +64,21 @@ export class GlassMenuRow extends Component<GlassMenuRowViewModel> {
       justifyContent={centered ? 'center' : 'flex-start'}
       paddingLeft={spacing.tilePadding}
       paddingRight={spacing.tilePadding}
-      accessibilityLabel={title}
+      accessibilityLabel={this.viewModel.accessibilityLabel ?? title}
       accessibilityStateSelected={selected}
-      onTap={this.viewModel.onTap}
+      accessibilityStateDisabled={disabled ? true : undefined}
+      onTap={disabled ? undefined : this.viewModel.onTap}
     >
-      {icon !== undefined ? <GlassIcon name={icon} size={16} color={color} marginRight={spacing.rowGap} /> : undefined}
+      {icon !== undefined ? <GlassIcon name={icon} size={16} color={color} opacity={contentOpacity} marginRight={spacing.rowGap} /> : undefined}
       <label
         {...(selected === false ? type.item : type.title)}
         value={title}
         color={color}
+        opacity={contentOpacity}
         flexGrow={centered ? 0 : 1}
         flexShrink={1}
       />
-      {selected ? <GlassIcon name="check" size={18} color={theme.accentText} /> : undefined}
+      {selected ? <GlassIcon name="check" size={18} color={theme.accentText} opacity={contentOpacity} /> : undefined}
       {divided ? (
         <view
           position="absolute"

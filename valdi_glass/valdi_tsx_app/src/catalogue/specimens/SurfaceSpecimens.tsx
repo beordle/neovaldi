@@ -1,4 +1,4 @@
-import { GlassMaterial } from 'glass_kit/src/GlassAttributes';
+import { GLASS_JFA_SHAPES, GlassJfaShapeKind, GlassMaterial } from 'glass_kit/src/GlassAttributes';
 import { rgbNumber } from 'glass_kit/src/GlassColor';
 import { GlassMaterialName, GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
@@ -166,10 +166,13 @@ export class LiquidGlassSpecimen extends StatefulComponent<{}, LiquidGlassSpecim
 // --- JfaGlass ---
 
 /** The silhouettes the engine draws itself; 0 is a mask of the glyph atlas, which a page cannot give it. */
-const JFA_SHAPES: Array<{ kind: number; caption: string }> = [
-  { kind: 1, caption: 'jfaShapeKind=1（星）' },
-  { kind: 2, caption: 'jfaShapeKind=2（心）' },
+const JFA_SHAPES: Array<{ kind: GlassJfaShapeKind; caption: string; tappable?: boolean }> = [
+  { kind: GLASS_JFA_SHAPES.star, caption: 'GLASS_JFA_SHAPES.star' },
+  { kind: GLASS_JFA_SHAPES.heart, caption: 'GLASS_JFA_SHAPES.heart' },
+  { kind: GLASS_JFA_SHAPES.heart, caption: 'onTap：按住', tappable: true },
 ];
+
+function ignoreTap(): void {}
 
 export const JFA_GLASS_SPECIMEN_HEIGHT = rowsHeight(STAGE_HEIGHT);
 
@@ -191,6 +194,8 @@ export class JfaGlassSpecimen extends Component {
             glassTint={theme.surfaceTint}
             bevelWidth={14}
             refractStrength={14}
+            accessibilityLabel={shape.tappable ? '目录样品：可点的轮廓' : undefined}
+            onTap={shape.tappable ? ignoreTap : undefined}
           />
         </SpecimenCase>;
       })}

@@ -13,8 +13,6 @@ export type { GlassMaterial, GlassMode } from './GlassAbi.generated';
 /** Which of the compositor's three physical layers an element is routed to. */
 export type CompositorLayer = 'background' | 'content' | 'overlay';
 
-/** Wallpaper presets understood by the mesh gradient layer. */
-
 /** Attributes every optical layer accepts in addition to the regular view attributes. */
 export interface OpticalAttributes {
   /** Superellipse exponent of the rounded corners. */
@@ -73,9 +71,19 @@ export interface OpticalViewModel extends SurfaceViewAttributes, OpticalAttribut
 
 export interface LiquidGlassViewModel extends OpticalViewModel, LiquidGlassOptics {}
 
+/**
+ * The silhouettes the engine draws itself, each by the number the scene ABI gives it
+ * (`JfaShapeKind` in `abi/scene_abi.json`). The ABI's 0 is a mask of the glyph atlas, which the
+ * engine makes for its own text and no attribute can supply, so it has no name here.
+ */
+export const GLASS_JFA_SHAPES = { star: 1, heart: 2 } as const;
+
+/** A value of the `jfaShapeKind` attribute: one of `GLASS_JFA_SHAPES`. */
+export type GlassJfaShapeKind = (typeof GLASS_JFA_SHAPES)[keyof typeof GLASS_JFA_SHAPES];
+
 export interface JfaGlassViewModel extends LiquidGlassViewModel {
-  /** Index of the built-in silhouette the distance field is generated from. */
-  jfaShapeKind?: number;
+  /** The built-in silhouette the distance field is generated from: `GLASS_JFA_SHAPES.star` unless given. */
+  jfaShapeKind?: GlassJfaShapeKind;
 }
 
 export interface VariableBlurViewModel extends OpticalViewModel {

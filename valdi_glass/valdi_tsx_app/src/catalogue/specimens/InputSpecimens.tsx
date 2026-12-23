@@ -1,10 +1,13 @@
+import { GlassCapsuleSlider } from 'glass_kit/src/GlassCapsuleSlider';
+import { GlassChip } from 'glass_kit/src/GlassChip';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassLoupeSlider } from 'glass_kit/src/GlassLoupeSlider';
-import { GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassRangeSlider } from 'glass_kit/src/GlassRangeSlider';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { GlassSlider } from 'glass_kit/src/GlassSlider';
+import { GlassStepper } from 'glass_kit/src/GlassStepper';
 import { GlassTextField } from 'glass_kit/src/GlassTextField';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { GlassToggle } from 'glass_kit/src/GlassToggle';
@@ -16,7 +19,7 @@ const { height } = GLASS_METRICS;
 /** Height of the row a slider or a switch is shown in: a control's, whatever the control draws of it. */
 const CONTROL_ROW_HEIGHT = height.control;
 /** Height of a text field, which the kit draws at one size. */
-const TEXT_FIELD_HEIGHT = 50;
+const TEXT_FIELD_HEIGHT = GLASS_CONTROL_SIZES.textField.height;
 
 function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
@@ -31,7 +34,7 @@ interface ToggleSpecimenState {
   second: boolean;
 }
 
-/** The switch, off and on. It has one size and no disabled state to show. */
+/** The switch, off and on, and each of the two out of use. */
 export class GlassToggleSpecimen extends StatefulComponent<{}, ToggleSpecimenState> {
   state: ToggleSpecimenState = { first: false, second: true };
 
@@ -49,8 +52,14 @@ export class GlassToggleSpecimen extends StatefulComponent<{}, ToggleSpecimenSta
       <SpecimenCase caption={`value=${first}`} height={CONTROL_ROW_HEIGHT} align="flex-start">
         <GlassToggle value={first} onChange={this.onFirst} accessibilityLabel="目录样品开关一" />
       </SpecimenCase>
-      <SpecimenCase caption={`value=${second}`} height={CONTROL_ROW_HEIGHT} align="flex-start" last={true}>
+      <SpecimenCase caption={`value=${second}`} height={CONTROL_ROW_HEIGHT} align="flex-start">
         <GlassToggle value={second} onChange={this.onSecond} accessibilityLabel="目录样品开关二" />
+      </SpecimenCase>
+      <SpecimenCase caption="停用·关" height={CONTROL_ROW_HEIGHT} align="flex-start">
+        <GlassToggle value={false} enabled={false} onChange={this.onFirst} accessibilityLabel="目录样品：停用的关着的开关" />
+      </SpecimenCase>
+      <SpecimenCase caption="停用·开" height={CONTROL_ROW_HEIGHT} align="flex-start" last={true}>
+        <GlassToggle value={true} enabled={false} onChange={this.onSecond} accessibilityLabel="目录样品：停用的开着的开关" />
       </SpecimenCase>
     </SpecimenRow>;
   }
@@ -58,7 +67,7 @@ export class GlassToggleSpecimen extends StatefulComponent<{}, ToggleSpecimenSta
 
 // --- GlassSlider ---
 
-export const GLASS_SLIDER_SPECIMEN_HEIGHT = rowsHeight(CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT);
+export const GLASS_SLIDER_SPECIMEN_HEIGHT = rowsHeight(CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT);
 
 interface SliderSpecimenState {
   continuous: number;
@@ -67,7 +76,7 @@ interface SliderSpecimenState {
   commits: number;
 }
 
-/** The capsule slider, continuous and in steps. It is horizontal only, and has no disabled state. */
+/** The capsule slider, continuous, in steps, and out of use. Its upright sibling is `GlassCapsuleSlider`. */
 export class GlassSliderSpecimen extends StatefulComponent<{}, SliderSpecimenState> {
   state: SliderSpecimenState = { continuous: 0.62, stepped: 0.5, commits: 0 };
 
@@ -90,9 +99,14 @@ export class GlassSliderSpecimen extends StatefulComponent<{}, SliderSpecimenSta
         <GlassSlider value={continuous} onChange={this.onContinuous} onCommit={this.onCommit} accessibilityLabel="目录样品：连续滑块" />
       </SpecimenCase>
     </SpecimenRow>;
-    <SpecimenRow height={CONTROL_ROW_HEIGHT} last={true}>
+    <SpecimenRow height={CONTROL_ROW_HEIGHT}>
       <SpecimenCase caption={`step=0.25 · ${percent(stepped)}`} height={CONTROL_ROW_HEIGHT} last={true}>
         <GlassSlider value={stepped} step={0.25} onChange={this.onStepped} accessibilityLabel="目录样品：步进滑块" />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={CONTROL_ROW_HEIGHT} last={true}>
+      <SpecimenCase caption="enabled=false" height={CONTROL_ROW_HEIGHT} last={true}>
+        <GlassSlider value={0.62} enabled={false} onChange={this.onContinuous} accessibilityLabel="目录样品：停用的滑块" />
       </SpecimenCase>
     </SpecimenRow>;
   }
@@ -103,7 +117,7 @@ export class GlassSliderSpecimen extends StatefulComponent<{}, SliderSpecimenSta
 /** The wider of the two smallest spans shown. */
 const WIDE_MINIMUM_SPAN = 0.4;
 
-export const GLASS_RANGE_SLIDER_SPECIMEN_HEIGHT = rowsHeight(CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT);
+export const GLASS_RANGE_SLIDER_SPECIMEN_HEIGHT = rowsHeight(CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT);
 
 interface RangeSpecimenState {
   lower: number;
@@ -112,7 +126,7 @@ interface RangeSpecimenState {
   wideUpper: number;
 }
 
-/** The two-thumb slider with its default smallest span and with a wider one. */
+/** The two-thumb slider with its default smallest span, with a wider one, and out of use. */
 export class GlassRangeSliderSpecimen extends StatefulComponent<{}, RangeSpecimenState> {
   state: RangeSpecimenState = { lower: 0.2, upper: 0.7, wideLower: 0.3, wideUpper: 0.8 };
 
@@ -129,6 +143,11 @@ export class GlassRangeSliderSpecimen extends StatefulComponent<{}, RangeSpecime
     <SpecimenRow height={CONTROL_ROW_HEIGHT}>
       <SpecimenCase caption={`minimumSpan 默认 0.12 · ${percent(lower)} – ${percent(upper)}`} height={CONTROL_ROW_HEIGHT} last={true}>
         <GlassRangeSlider lower={lower} upper={upper} onChange={this.onRange} accessibilityLabel="目录样品：范围滑块" />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={CONTROL_ROW_HEIGHT}>
+      <SpecimenCase caption="enabled=false" height={CONTROL_ROW_HEIGHT} last={true}>
+        <GlassRangeSlider lower={0.2} upper={0.7} enabled={false} onChange={this.onRange} accessibilityLabel="目录样品：停用的范围滑块" />
       </SpecimenCase>
     </SpecimenRow>;
     <SpecimenRow height={CONTROL_ROW_HEIGHT} last={true}>
@@ -153,14 +172,14 @@ export class GlassRangeSliderSpecimen extends StatefulComponent<{}, RangeSpecime
 
 const LOUPE_TICK_COUNT = 5;
 
-export const GLASS_LOUPE_SLIDER_SPECIMEN_HEIGHT = rowsHeight(CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT);
+export const GLASS_LOUPE_SLIDER_SPECIMEN_HEIGHT = rowsHeight(CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT);
 
 interface LoupeSpecimenState {
   plain: number;
   ticked: number;
 }
 
-/** The thin-track slider without ticks and with five, which a release near one snaps to. */
+/** The thin-track slider without ticks, with five, which a release near one snaps to, and out of use. */
 export class GlassLoupeSliderSpecimen extends StatefulComponent<{}, LoupeSpecimenState> {
   state: LoupeSpecimenState = { plain: 0.4, ticked: 0.5 };
 
@@ -177,6 +196,11 @@ export class GlassLoupeSliderSpecimen extends StatefulComponent<{}, LoupeSpecime
     <SpecimenRow height={CONTROL_ROW_HEIGHT}>
       <SpecimenCase caption={`无刻度 · ${percent(plain)}`} height={CONTROL_ROW_HEIGHT} last={true}>
         <GlassLoupeSlider value={plain} onChange={this.onPlain} accessibilityLabel="目录样品：放大镜滑块" />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={CONTROL_ROW_HEIGHT}>
+      <SpecimenCase caption="enabled=false" height={CONTROL_ROW_HEIGHT} last={true}>
+        <GlassLoupeSlider value={0.4} enabled={false} onChange={this.onPlain} accessibilityLabel="目录样品：停用的放大镜滑块" />
       </SpecimenCase>
     </SpecimenRow>;
     <SpecimenRow height={CONTROL_ROW_HEIGHT} last={true}>
@@ -198,7 +222,7 @@ const SEGMENTS_TWO = ['网格', '列表'];
 const SEGMENTS_THREE = ['日', '周', '月'];
 const SEGMENTS_FIVE = ['一', '二', '三', '四', '五'];
 
-export const GLASS_SEGMENTED_CONTROL_SPECIMEN_HEIGHT = rowsHeight(height.menuRow, height.menuRow, height.menuRow, height.compact);
+export const GLASS_SEGMENTED_CONTROL_SPECIMEN_HEIGHT = rowsHeight(height.menuRow, height.menuRow, height.menuRow, height.menuRow, height.compact);
 
 interface SegmentedSpecimenState {
   two: number;
@@ -207,7 +231,7 @@ interface SegmentedSpecimenState {
   compact: number;
 }
 
-/** The segmented control with two, three and five segments, and at its compact height. */
+/** The segmented control with two, three and five segments, out of use, and at its compact height. */
 export class GlassSegmentedControlSpecimen extends StatefulComponent<{}, SegmentedSpecimenState> {
   state: SegmentedSpecimenState = { two: 0, three: 1, five: 2, compact: 0 };
 
@@ -242,6 +266,11 @@ export class GlassSegmentedControlSpecimen extends StatefulComponent<{}, Segment
     <SpecimenRow height={height.menuRow}>
       <SpecimenCase caption="5 段" height={height.menuRow} last={true}>
         <GlassSegmentedControl labels={SEGMENTS_FIVE} selectedIndex={five} onChange={this.onFive} height={height.menuRow} />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={height.menuRow}>
+      <SpecimenCase caption="enabled=false" height={height.menuRow} last={true}>
+        <GlassSegmentedControl labels={SEGMENTS_THREE} selectedIndex={1} enabled={false} onChange={this.onThree} height={height.menuRow} />
       </SpecimenCase>
     </SpecimenRow>;
     <SpecimenRow height={height.compact} last={true}>
@@ -335,6 +364,154 @@ export class GlassTextFieldSpecimen extends StatefulComponent<{}, TextFieldSpeci
     <SpecimenRow height={TEXT_FIELD_HEIGHT} last={true}>
       <SpecimenCase caption="enabled=false：只显示" height={TEXT_FIELD_HEIGHT} last={true}>
         <GlassTextField value="不可编辑的文字" enabled={false} accessibilityLabel="目录样品：不可编辑的文本框" onChange={this.onReadOnly} />
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassCapsuleSlider ---
+
+/** Height of the capsules shown: the kit's own. */
+const CAPSULE_HEIGHT = GLASS_METRICS.space(40);
+
+export const GLASS_CAPSULE_SLIDER_SPECIMEN_HEIGHT = rowsHeight(CAPSULE_HEIGHT);
+
+interface CapsuleSliderSpecimenState {
+  plain: number;
+  withIcon: number;
+  commits: number;
+}
+
+/** The capsule with and without an icon, and one out of use. It stands on the wallpaper. */
+export class GlassCapsuleSliderSpecimen extends StatefulComponent<{}, CapsuleSliderSpecimenState> {
+  state: CapsuleSliderSpecimenState = { plain: 0.4, withIcon: 0.7, commits: 0 };
+
+  private onPlain = (plain: number): void => {
+    this.setState({ plain });
+  };
+
+  private onWithIcon = (withIcon: number): void => {
+    this.setState({ withIcon });
+  };
+
+  private onCommit = (): void => {
+    this.setState({ commits: this.state.commits + 1 });
+  };
+
+  private ignore = (): void => {};
+
+  onRender(): void {
+    const { plain, withIcon, commits } = this.state;
+    <SpecimenRow height={CAPSULE_HEIGHT} last={true}>
+      <SpecimenCase caption={`${percent(plain)}`} height={CAPSULE_HEIGHT} well={false} align="center">
+        <GlassCapsuleSlider value={plain} onChange={this.onPlain} accessibilityLabel="目录样品：无图标的胶囊" />
+      </SpecimenCase>
+      <SpecimenCase caption={`icon · 松手 ${commits}`} height={CAPSULE_HEIGHT} well={false} align="center">
+        <GlassCapsuleSlider value={withIcon} onChange={this.onWithIcon} onCommit={this.onCommit} icon="sun" accessibilityLabel="目录样品：亮度胶囊" />
+      </SpecimenCase>
+      <SpecimenCase caption="enabled=false" height={CAPSULE_HEIGHT} well={false} align="center" last={true}>
+        <GlassCapsuleSlider value={0.55} enabled={false} onChange={this.ignore} icon="music" accessibilityLabel="目录样品：停用的胶囊" />
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassStepper ---
+
+export const GLASS_STEPPER_SPECIMEN_HEIGHT = rowsHeight(CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT);
+
+interface StepperSpecimenState {
+  level: number;
+  share: number;
+}
+
+/** The stepper over whole numbers and over tenths, at an end of its range, and out of use. */
+export class GlassStepperSpecimen extends StatefulComponent<{}, StepperSpecimenState> {
+  state: StepperSpecimenState = { level: 2, share: 0.8 };
+
+  private onLevel = (level: number): void => {
+    this.setState({ level });
+  };
+
+  private onShare = (share: number): void => {
+    this.setState({ share });
+  };
+
+  private ignore = (): void => {};
+
+  onRender(): void {
+    const { level, share } = this.state;
+    <SpecimenRow height={CONTROL_ROW_HEIGHT}>
+      <SpecimenCase caption={`0…3 · ${level}`} height={CONTROL_ROW_HEIGHT} align="flex-start">
+        <GlassStepper value={level} onChange={this.onLevel} max={3} decrementLabel="目录样品：减一" incrementLabel="目录样品：加一" />
+      </SpecimenCase>
+      <SpecimenCase caption={`step=0.1 · ${share}`} height={CONTROL_ROW_HEIGHT} align="flex-start" last={true}>
+        <GlassStepper value={share} onChange={this.onShare} max={1} step={0.1} decrementLabel="目录样品：减一成" incrementLabel="目录样品：加一成" />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={CONTROL_ROW_HEIGHT} last={true}>
+      <SpecimenCase caption="到头：一半停用" height={CONTROL_ROW_HEIGHT} align="flex-start">
+        <GlassStepper value={0} onChange={this.ignore} max={3} decrementLabel="目录样品：已到最小" incrementLabel="目录样品：到头的步进加一" />
+      </SpecimenCase>
+      <SpecimenCase caption="enabled=false" height={CONTROL_ROW_HEIGHT} align="flex-start" last={true}>
+        <GlassStepper value={2} enabled={false} onChange={this.ignore} max={3} decrementLabel="目录样品：停用的减" incrementLabel="目录样品：停用的加" />
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassChip ---
+
+const CHIP_HEIGHT = height.menuRow;
+const CHIPS = ['HDR', '色散', '120Hz'];
+
+export const GLASS_CHIP_SPECIMEN_HEIGHT = rowsHeight(CHIP_HEIGHT, CHIP_HEIGHT);
+
+interface ChipSpecimenState {
+  /** One bit per chip, set while the chip is chosen. */
+  chosen: number;
+}
+
+/** Chips that are chosen one by one, as wide as their labels and sharing a row, and two out of use. They stand on the wallpaper. */
+export class GlassChipSpecimen extends StatefulComponent<{}, ChipSpecimenState> {
+  state: ChipSpecimenState = { chosen: 1 };
+
+  private readonly handlers = CHIPS.map((_, index) => (selected: boolean): void => {
+    const bit = 1 << index;
+    this.setState({ chosen: selected ? this.state.chosen | bit : this.state.chosen & ~bit });
+  });
+
+  private ignore = (): void => {};
+
+  onRender(): void {
+    const { chosen } = this.state;
+    <SpecimenRow height={CHIP_HEIGHT}>
+      <SpecimenCase caption="多选 · 平分一行" height={CHIP_HEIGHT} well={false} last={true}>
+        <layout flexDirection="row" width="100%">
+          {CHIPS.forEach((chip, index) => {
+            <GlassChip
+              key={chip}
+              label={chip}
+              selected={((chosen >> index) & 1) === 1}
+              onChange={this.handlers[index]}
+              flexGrow={1}
+              flexShrink={1}
+              flexBasis={0}
+              marginRight={index < CHIPS.length - 1 ? GLASS_METRICS.spacing.gap : 0}
+            />;
+          })}
+        </layout>
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={CHIP_HEIGHT} last={true}>
+      <SpecimenCase caption="按标签宽" height={CHIP_HEIGHT} well={false} align="flex-start">
+        <GlassChip label="水滴桥" selected={false} onChange={this.ignore} />
+      </SpecimenCase>
+      <SpecimenCase caption="停用·未选" height={CHIP_HEIGHT} well={false} align="flex-start">
+        <GlassChip label="水滴桥" selected={false} enabled={false} onChange={this.ignore} />
+      </SpecimenCase>
+      <SpecimenCase caption="停用·已选" height={CHIP_HEIGHT} well={false} align="flex-start" last={true}>
+        <GlassChip label="水滴桥" selected={true} enabled={false} onChange={this.ignore} />
       </SpecimenCase>
     </SpecimenRow>;
   }

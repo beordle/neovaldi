@@ -1,10 +1,10 @@
-import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassTabBar, GlassTabBarItem } from 'glass_kit/src/GlassTabBar';
 import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { SpecimenCase, SpecimenNote, SpecimenRow, noteHeight, rowsHeight } from './Specimen';
 
 /** Height of the tab bar, which the kit draws at one size. */
-const TAB_BAR_HEIGHT = GLASS_METRICS.height.control + GLASS_METRICS.space(1);
+const TAB_BAR_HEIGHT = GLASS_CONTROL_SIZES.tabBar.height;
 /** Width of the bar while it is minimized to one pill. */
 const MINIMIZED_BAR_WIDTH = GLASS_METRICS.space(33);
 
@@ -20,7 +20,7 @@ const TABS_FIVE: GlassTabBarItem[] = [
   { label: '控件', icon: 'layers' },
   { label: '弹窗', icon: 'bolt' },
   { label: '列表', icon: 'target' },
-  { label: '互动', icon: 'record' },
+  { label: '互动', icon: 'record', enabled: false },
 ];
 
 export const GLASS_TAB_BAR_SPECIMEN_HEIGHT = rowsHeight(TAB_BAR_HEIGHT, TAB_BAR_HEIGHT, TAB_BAR_HEIGHT);
@@ -33,7 +33,7 @@ interface TabBarSpecimenState {
 }
 
 /**
- * The tab bar with three items, one of them badged, with five, and minimized to the pill of its
+ * The tab bar with three items, one of them badged, with five, one of them out of use, and minimized to the pill of its
  * selected item. The last expands when its pill is tapped and minimizes again when an item is chosen.
  */
 export class GlassTabBarSpecimen extends StatefulComponent<{}, TabBarSpecimenState> {
@@ -59,12 +59,12 @@ export class GlassTabBarSpecimen extends StatefulComponent<{}, TabBarSpecimenSta
   onRender(): void {
     const { three, five, collapsing, minimized } = this.state;
     <SpecimenRow height={TAB_BAR_HEIGHT}>
-      <SpecimenCase caption="3 项 · 第三项 badged" height={TAB_BAR_HEIGHT} last={true}>
-        <GlassTabBar items={TABS_THREE} selectedIndex={three} onChange={this.onThree} minimized={false} />
+      <SpecimenCase caption="3 项 · 第三项 badged · showsIcons" height={TAB_BAR_HEIGHT} last={true}>
+        <GlassTabBar items={TABS_THREE} selectedIndex={three} onChange={this.onThree} minimized={false} showsIcons={true} />
       </SpecimenCase>
     </SpecimenRow>;
     <SpecimenRow height={TAB_BAR_HEIGHT}>
-      <SpecimenCase caption="5 项" height={TAB_BAR_HEIGHT} last={true}>
+      <SpecimenCase caption="5 项 · 第五项 enabled=false" height={TAB_BAR_HEIGHT} last={true}>
         <GlassTabBar items={TABS_FIVE} selectedIndex={five} onChange={this.onFive} minimized={false} />
       </SpecimenCase>
     </SpecimenRow>;

@@ -1,12 +1,7 @@
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
-import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
+import { GlassAction } from 'glass_kit/src/GlassAction';
+import { GlassActionSheet } from 'glass_kit/src/GlassActionSheet';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
-import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
-import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { MenuRow, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
-
-const { radius, spacing, type } = GLASS_METRICS;
+import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 /** Index in `GLASS_MATERIALS` of the material the sheet's second action switches to. */
 const CRYSTAL_MATERIAL = 1;
@@ -19,9 +14,9 @@ export interface ActionSheetViewModel extends OverlayViewModel {
   onResetOptics: () => void;
 }
 
-/** Action sheet rising from the bottom edge, with its cancel pill underneath. */
+/** The gallery's action sheet: the kit's, with three actions on the page's optics. */
 export class ActionSheetOverlay extends PresentedOverlay<ActionSheetViewModel> {
-  private readonly actions: MenuRow[] = [
+  private readonly actions: GlassAction[] = [
     {
       title: '导出 4K 无损光学快照',
       role: 'accent',
@@ -43,45 +38,14 @@ export class ActionSheetOverlay extends PresentedOverlay<ActionSheetViewModel> {
 
   onRender(): void {
     const { open, bottomInset, onDismiss } = this.viewModel;
-    const theme = this.themeSource.resolve();
-    const { panelTint, secondaryText } = theme;
-    const { activeMaterial } = this.opticsSource.resolve();
-    <GlassOverlay open={open} onDismiss={onDismiss} placement="bottom" scrimColor={theme.modalScrim} edgeInset={24 + bottomInset}>
-      <LiquidGlass
-        {...GlassMaterials.sheet}
-        width="92%"
-        marginBottom={spacing.gap}
-        borderRadius={radius.panel}
-        glassTint={panelTint}
-        glassMaterial={activeMaterial}
-        flexDirection="column"
-        padding={spacing.menuPadding}
-      >
-        <label {...type.label} value="Liquid Glass 渲染操作" textAlign="center" color={secondaryText} width="100%" marginBottom={spacing.gap} />
-        {this.actions.forEach((act, ai) => {
-          <GlassMenuRow
-            title={act.title}
-            role={act.role}
-            centered={true}
-            divided={ai < this.actions.length - 1}
-            marginBottom={ai < this.actions.length - 1 ? spacing.rowGap : 0}
-            onTap={act.onTap}
-          />;
-        })}
-      </LiquidGlass>
-      <LiquidGlass
-        {...GlassMaterials.menu}
-        width="92%"
-        height={54}
-        borderRadius={pillRadius(54)}
-        glassTint={panelTint}
-        glassMaterial={activeMaterial}
-        justifyContent="center"
-        alignItems="center"
-        onTap={onDismiss}
-      >
-        <label {...type.headline} value="取消" textAlign="center" color={theme.accentText} width={120} />
-      </LiquidGlass>
-    </GlassOverlay>;
+    <GlassActionSheet
+      open={open}
+      onDismiss={onDismiss}
+      title="Liquid Glass 渲染操作"
+      actions={this.actions}
+      cancelLabel="取消"
+      bottomInset={bottomInset}
+      glassMaterial={this.opticsSource.resolve().activeMaterial}
+    />;
   }
 }

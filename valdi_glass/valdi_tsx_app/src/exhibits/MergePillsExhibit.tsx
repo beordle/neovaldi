@@ -1,3 +1,4 @@
+import { GLASS_JFA_SHAPES } from 'glass_kit/src/GlassAttributes';
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { DragGesture, DragRelease, DragSample } from 'glass_kit/src/GlassDrag';
 import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
@@ -183,7 +184,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         width={starSize}
         height={starSize}
         marginLeft={(70 - starSize) * 0.5}
-        jfaShapeKind={1}
+        jfaShapeKind={GLASS_JFA_SHAPES.star}
         glassBlurRadius={Math.max(0.2, 1.15 - pulse * 0.65)}
         bevelWidth={14 + pulse * 6}
         refractStrength={14 + pulse * 14}

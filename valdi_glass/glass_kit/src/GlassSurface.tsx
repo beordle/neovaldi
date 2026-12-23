@@ -33,6 +33,16 @@ const PRESSED_REFRACT_BOOST = 9;
 const PRESSED_SPECULAR_BOOST = 0.7;
 const PRESSED_SPECULAR_FLOOR = 2.4;
 
+/** What a glass surface is rendered with: its own attributes, and under a finger the pressed optics. */
+function pressedGlassAttributes(attributes: LiquidGlassViewModel, pressed: boolean): LiquidGlassViewModel {
+  const restGain = attributes.edrSpecularGain ?? 1.4;
+  return {
+    ...attributes,
+    refractStrength: (attributes.refractStrength ?? 12) + (pressed ? PRESSED_REFRACT_BOOST : 0),
+    edrSpecularGain: pressed ? Math.max(PRESSED_SPECULAR_FLOOR, restGain + PRESSED_SPECULAR_BOOST) : restGain,
+  };
+}
+
 /**
  * A refracting liquid glass surface. Children are drawn between its backdrop and its highlights.
  * Given an `onTap`, it shows press feedback.
@@ -51,16 +61,12 @@ export class LiquidGlass extends PressableComponent<LiquidGlassViewModel> {
       </custom-view>;
       return;
     }
-    const { pressed } = this.state;
-    const restGain = attributes.edrSpecularGain ?? 1.4;
     <custom-view
       iosClass={LIQUID_GLASS_CLASS}
       androidClass={LIQUID_GLASS_CLASS}
       macosClass={LIQUID_GLASS_CLASS}
       accessibilityCategory="button"
-      {...attributes}
-      refractStrength={(attributes.refractStrength ?? 12) + (pressed ? PRESSED_REFRACT_BOOST : 0)}
-      edrSpecularGain={pressed ? Math.max(PRESSED_SPECULAR_FLOOR, restGain + PRESSED_SPECULAR_BOOST) : restGain}
+      {...pressedGlassAttributes(attributes, this.state.pressed)}
       onTouchStart={this.onPressStart}
       onTouchEnd={this.onPressEnd}
       onTap={this.onPressTap}
@@ -70,11 +76,29 @@ export class LiquidGlass extends PressableComponent<LiquidGlassViewModel> {
   }
 }
 
-/** Liquid glass in the shape of a built-in silhouette instead of a rounded rectangle. */
-export class JfaGlass extends Component<JfaGlassViewModel> {
+/**
+ * Liquid glass in the shape of a built-in silhouette instead of a rounded rectangle. Given an
+ * `onTap`, it shows the press feedback `LiquidGlass` shows.
+ */
+export class JfaGlass extends PressableComponent<JfaGlassViewModel> {
   onRender(): void {
     const { children, ...attributes } = this.viewModel;
-    <custom-view iosClass={JFA_GLASS_CLASS} androidClass={JFA_GLASS_CLASS} macosClass={JFA_GLASS_CLASS} {...attributes}>
+    if (!this.tappable) {
+      <custom-view iosClass={JFA_GLASS_CLASS} androidClass={JFA_GLASS_CLASS} macosClass={JFA_GLASS_CLASS} {...attributes}>
+        <slot />
+      </custom-view>;
+      return;
+    }
+    <custom-view
+      iosClass={JFA_GLASS_CLASS}
+      androidClass={JFA_GLASS_CLASS}
+      macosClass={JFA_GLASS_CLASS}
+      accessibilityCategory="button"
+      {...pressedGlassAttributes(attributes, this.state.pressed)}
+      onTouchStart={this.onPressStart}
+      onTouchEnd={this.onPressEnd}
+      onTap={this.onPressTap}
+    >
       <slot />
     </custom-view>;
   }

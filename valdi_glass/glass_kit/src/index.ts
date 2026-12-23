@@ -6,6 +6,7 @@
  */
 export type {
   CompositorLayer,
+  GlassJfaShapeKind,
   GlassMaterial,
   GlassMode,
   JfaGlassViewModel,
@@ -17,15 +18,29 @@ export type {
   SurfaceViewAttributes,
   VariableBlurViewModel,
 } from './GlassAttributes';
+export { GLASS_JFA_SHAPES } from './GlassAttributes';
 export { anchorOfTap, anchorsPresenting, hangFrom, resizeDismisses } from './GlassAnchor';
 export type { GlassAnchor, GlassAnchorBounds, GlassAnchors } from './GlassAnchor';
+export type { GlassAction } from './GlassAction';
+export { GlassActionSheet } from './GlassActionSheet';
+export type { GlassActionSheetViewModel } from './GlassActionSheet';
+export { GlassAlert } from './GlassAlert';
+export type { GlassAlertViewModel } from './GlassAlert';
+export { GlassBanner } from './GlassBanner';
+export type { GlassBannerViewModel } from './GlassBanner';
 export { GlassButton } from './GlassButton';
-export type { GlassButtonRole, GlassButtonViewModel } from './GlassButton';
+export type { GlassButtonOptics, GlassButtonViewModel } from './GlassButton';
+export { GlassCapsuleSlider } from './GlassCapsuleSlider';
+export type { GlassCapsuleSliderViewModel } from './GlassCapsuleSlider';
+export { GlassChip } from './GlassChip';
+export type { GlassChipViewModel } from './GlassChip';
 export { GlassDeferred } from './GlassDeferred';
 export type { GlassDeferredViewModel } from './GlassDeferred';
 export { DragGesture, DraggableComponent } from './GlassDrag';
 export type { DragAxis, DragDirection, DragGestureConfig, DragHandlers, DragRelease, DragSample, DragState } from './GlassDrag';
-export { RUBBER_BAND_LIMIT, Track, clamp, rubberBand, rubberBandClamp } from './GlassGeometry';
+export { GlassGauge } from './GlassGauge';
+export type { GlassGaugeViewModel } from './GlassGauge';
+export { RUBBER_BAND_LIMIT, Track, clamp, gaugeFill, rubberBand, rubberBandClamp, steppedValue } from './GlassGeometry';
 export {
   BUILD_STEP_MS,
   GlassInteraction,
@@ -44,9 +59,10 @@ export type { GlassLoupeSliderViewModel } from './GlassLoupeSlider';
 export { GlassMaterials } from './GlassMaterials';
 export type { GlassMaterialName } from './GlassMaterials';
 export { GlassMenuRow } from './GlassMenuRow';
-export type { GlassMenuRowRole, GlassMenuRowViewModel } from './GlassMenuRow';
+export type { GlassMenuRowViewModel } from './GlassMenuRow';
 export {
   DEFAULT_METRICS_BASE,
+  GLASS_CONTROL_SIZES,
   GLASS_METRICS,
   concentricRadius,
   lineHeight,
@@ -78,11 +94,17 @@ export { PRESSED_DIM, PressableComponent } from './GlassPress';
 export type { PressState, TappableViewModel } from './GlassPress';
 export { GlassPressable } from './GlassPressable';
 export type { GlassPressableViewModel } from './GlassPressable';
+export { glassRoleColors } from './GlassRole';
+export type { GlassRole, GlassRoleColors } from './GlassRole';
 export { GlassRangeSlider } from './GlassRangeSlider';
 export type { GlassRangeSliderViewModel } from './GlassRangeSlider';
 export { GlassSegmentedControl } from './GlassSegmentedControl';
 export type { GlassSegmentedControlViewModel } from './GlassSegmentedControl';
+export { GlassSheet } from './GlassSheet';
+export type { GlassSheetViewModel } from './GlassSheet';
 export { GlassSlider } from './GlassSlider';
+export { GlassStepper } from './GlassStepper';
+export type { GlassStepperViewModel } from './GlassStepper';
 export type { GlassSliderViewModel } from './GlassSlider';
 export { JfaGlass, LiquidGlass, MeshGradient, OpticalView, VariableBlur } from './GlassSurface';
 export { GlassTabBar } from './GlassTabBar';
@@ -118,10 +140,13 @@ export {
 export { auditGlassTheme } from './GlassThemeAudit';
 export type { GlassThemeCheck } from './GlassThemeAudit';
 export type { GlassTheme, GlassThemeSeed } from './GlassTheme';
-export { GlassKeyboard, GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
+export { GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
+export type { GlassKeyboard } from './GlassKeyboard';
 export { GlassAnimatedRenders, GlassPresenceProvider, GlassPresenceStore, GlassStore, GlassStoreReader, watchPartAway } from './GlassStore';
 export type { GlassStoreListener } from './GlassStore';
 export { GlassThemeProvider, GlassThemeSource, GlassThemeStore } from './GlassThemeProvider';
+export { GlassToast } from './GlassToast';
+export type { GlassToastViewModel } from './GlassToast';
 export { GlassToggle } from './GlassToggle';
 export type { GlassToggleViewModel } from './GlassToggle';
 export { GlassTextField } from './GlassTextField';

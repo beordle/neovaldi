@@ -31,7 +31,10 @@ export interface GlassRangeSliderViewModel {
   theme?: GlassTheme;
   /** Smallest allowed distance between the bounds. Defaults to 0.12. */
   minimumSpan?: number;
-  accessibilityLabel?: string;
+  /** What a screen reader says: the control has no text of its own. */
+  accessibilityLabel: string;
+  /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
+  enabled?: boolean;
 }
 
 interface GlassRangeSliderState extends DragState {
@@ -58,6 +61,7 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
   onRender(): void {
     const { accessibilityLabel } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
+    const disabled = this.viewModel.enabled === false;
     const { track } = this.state;
     const { lower, upper } = this.liveRange();
 
@@ -71,8 +75,10 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
       accessibilityCategory="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={`${Math.round(lower * 100)}% – ${Math.round(upper * 100)}%`}
+      accessibilityStateDisabled={disabled ? true : undefined}
+      opacity={disabled ? theme.disabledOpacity : undefined}
       onLayout={this.onTrackLayout}
-      onTouch={this.onDragTouch}
+      onTouch={disabled ? undefined : this.onDragTouch}
     >
       <view height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor={theme.railFill} />
       {track.measured ? (
@@ -135,6 +141,10 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
 
   protected dragAxis(): DragAxis {
     return 'horizontal';
+  }
+
+  protected dragEnabled(): boolean {
+    return this.viewModel.enabled !== false;
   }
 
   protected onDragBegin(sample: DragSample): Partial<GlassRangeSliderState> {

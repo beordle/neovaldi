@@ -2,26 +2,28 @@ import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GlassMaterials } from './GlassMaterials';
-import { GLASS_METRICS, pillRadius, touchExtension } from './GlassMetrics';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius, touchExtension } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
 import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const BAR_HEIGHT = 48;
-const BAR_PADDING = 4;
-const LENS_HEIGHT = 38;
+const { height: BAR_HEIGHT, padding: BAR_PADDING, lens: LENS_HEIGHT } = GLASS_CONTROL_SIZES.tabBar;
 /** The touch area of a tab reaches this far above and below it, making it the smallest touch target high. */
 const TOUCH_EXTENSION = touchExtension(LENS_HEIGHT);
 const BADGE_SIZE = 5;
+const ICON_SIZE = 14;
+const ICON_GAP = GLASS_METRICS.space(1);
 
 export interface GlassTabBarItem {
   label: string;
-  /** Icon shown before the label while the bar is minimized. */
+  /** Icon shown before the label while the bar is minimized, and in the open bar when it `showsIcons`. */
   icon?: GlassIconName;
   /** Shows an unread dot while the tab is not selected. */
   badged?: boolean;
+  /** False leaves the tab in the bar and takes it out of use: dimmed, and deaf to taps. Defaults to true. */
+  enabled?: boolean;
 }
 
 export interface GlassTabBarViewModel {
@@ -34,6 +36,13 @@ export interface GlassTabBarViewModel {
   onChange: (index: number) => void;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
+  /** What a screen reader says of the bar as a whole; each tab says its own label. */
+  accessibilityLabel?: string;
+  /**
+   * Shows each tab's icon before its label in the open bar too, as the minimized pill does.
+   * Defaults to false: the open bar is labels only.
+   */
+  showsIcons?: boolean;
   /** Collapses the bar to a single pill showing the selected tab. */
   minimized?: boolean;
   /** Called when the minimized pill is tapped. */
@@ -41,7 +50,7 @@ export interface GlassTabBarViewModel {
   /** Glass surfaces sharing a merge group fuse into one liquid shape when close. */
   mergeGroup?: number;
   /** Material tier of the bar's glass. Defaults to `liquid`. */
-  material?: GlassMaterial;
+  glassMaterial?: GlassMaterial;
 }
 
 /**
@@ -67,7 +76,7 @@ export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTa
   }
 
   onRender(): void {
-    const { items, minimized, mergeGroup, material } = this.viewModel;
+    const { items, minimized, mergeGroup, glassMaterial } = this.viewModel;
     const selectedIndex = this.state.lensIndex;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const selected = items[selectedIndex];
@@ -82,9 +91,10 @@ export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTa
       borderRadius={pillRadius(BAR_HEIGHT)}
       glassTint={theme.chromeTint}
       mergeGroup={mergeGroup}
-      glassMaterial={material}
+      glassMaterial={glassMaterial}
       padding={BAR_PADDING}
       justifyContent="center"
+      accessibilityLabel={this.viewModel.accessibilityLabel}
     >
       {minimized ? (
         <LiquidGlass
@@ -98,13 +108,16 @@ export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTa
           justifyContent="center"
           touchAreaExtensionTop={TOUCH_EXTENSION}
           touchAreaExtensionBottom={TOUCH_EXTENSION}
+          // To the ends of the bar: its padding is not a place a tap can miss in.
+          touchAreaExtensionLeft={BAR_PADDING}
+          touchAreaExtensionRight={BAR_PADDING}
           accessibilityCategory="button"
           accessibilityLabel={selected.label}
           onTap={this.onExpand}
         >
           <layout flexDirection="row" justifyContent="center" alignItems="center">
             {selected.icon !== undefined ? (
-              <GlassIcon name={selected.icon} size={14} color={theme.selectionText} marginRight={4} />
+              <GlassIcon name={selected.icon} size={ICON_SIZE} color={theme.selectionText} marginRight={ICON_GAP} />
             ) : undefined}
             <label {...GLASS_METRICS.type.labelStrong} value={selected.label} color={theme.selectionText} />
           </layout>
@@ -127,6 +140,9 @@ export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTa
               index={index}
               item={item}
               selected={index === selectedIndex}
+              first={index === 0}
+              last={index === items.length - 1}
+              showsIcon={this.viewModel.showsIcons === true}
               theme={theme}
               onSelect={this.onSelect}
             />;
@@ -157,13 +173,19 @@ interface GlassTabViewModel {
   index: number;
   item: GlassTabBarItem;
   selected: boolean;
+  /** Whether the tab is at an end of the bar, where its touch area reaches the bar's edge. */
+  first: boolean;
+  last: boolean;
+  showsIcon: boolean;
   theme: GlassTheme;
   onSelect: (index: number) => void;
 }
 
 class GlassTab extends Component<GlassTabViewModel> {
   onRender(): void {
-    const { item, selected, theme } = this.viewModel;
+    const { item, selected, first, last, showsIcon, theme } = this.viewModel;
+    const color = selected ? theme.selectionText : theme.secondaryText;
+    const style = selected ? GLASS_METRICS.type.labelStrong : GLASS_METRICS.type.label;
     <GlassPressable
       flexGrow={1}
       flexShrink={1}
@@ -172,16 +194,21 @@ class GlassTab extends Component<GlassTabViewModel> {
       justifyContent="center"
       touchAreaExtensionTop={TOUCH_EXTENSION}
       touchAreaExtensionBottom={TOUCH_EXTENSION}
+      touchAreaExtensionLeft={first ? BAR_PADDING : undefined}
+      touchAreaExtensionRight={last ? BAR_PADDING : undefined}
       accessibilityLabel={item.label}
       accessibilityStateSelected={selected}
+      enabled={item.enabled}
       onTap={this.onTap}
     >
-      <label
-        {...(selected ? GLASS_METRICS.type.labelStrong : GLASS_METRICS.type.label)}
-        value={item.label}
-        textAlign="center"
-        color={selected ? theme.selectionText : theme.secondaryText}
-      />
+      {showsIcon && item.icon !== undefined ? (
+        <layout flexDirection="row" justifyContent="center" alignItems="center">
+          <GlassIcon name={item.icon} size={ICON_SIZE} color={color} marginRight={ICON_GAP} />
+          <label {...style} value={item.label} color={color} />
+        </layout>
+      ) : (
+        <label {...style} value={item.label} textAlign="center" color={color} />
+      )}
       {item.badged && !selected ? (
         <view
           position="absolute"

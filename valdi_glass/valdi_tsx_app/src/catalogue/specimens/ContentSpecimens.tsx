@@ -1,3 +1,4 @@
+import { GlassGauge } from 'glass_kit/src/GlassGauge';
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
@@ -15,6 +16,8 @@ const { height, radius, spacing, type } = GLASS_METRICS;
  * not compile here until it is listed, and the specimen shows the whole set.
  */
 const ICONS: Record<GlassIconName, true> = {
+  grid: true,
+  list: true,
   plus: true,
   minus: true,
   close: true,
@@ -180,7 +183,7 @@ export class GlassPlatterSpecimen extends StatefulComponent<{}, PlatterSpecimenS
 // --- GlassMenuRow ---
 
 /** The rows that are actions: one of each role, and one centred. */
-const ACTION_ROW_COUNT = 4;
+const ACTION_ROW_COUNT = 7;
 const CHOICES = ['选项甲（selected）', '选项乙（selected）'];
 const MENU_ROW_COUNT = ACTION_ROW_COUNT + CHOICES.length;
 
@@ -192,7 +195,7 @@ interface MenuRowSpecimenState {
   taps: number;
 }
 
-/** The menu row in its three roles, centred, and as the two rows of a single choice. It has no disabled state. */
+/** The menu row in each role, out of use, centred, and as the two rows of a single choice. */
 export class GlassMenuRowSpecimen extends StatefulComponent<{}, MenuRowSpecimenState> {
   state: MenuRowSpecimenState = { choice: 0, taps: 0 };
 
@@ -207,6 +210,9 @@ export class GlassMenuRowSpecimen extends StatefulComponent<{}, MenuRowSpecimenS
     <GlassMenuRow title={`role=normal · 带图标 · 点按 ${taps}`} icon="layers" role="normal" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
     <GlassMenuRow title="role=accent" icon="sparkle" role="accent" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
     <GlassMenuRow title="role=destructive" icon="close" role="destructive" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
+    <GlassMenuRow title="role=positive" icon="check" role="positive" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
+    <GlassMenuRow title="role=warning" icon="bolt" role="warning" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
+    <GlassMenuRow title="enabled=false" icon="shield" role="destructive" enabled={false} divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
     <GlassMenuRow title="centered" role="normal" centered={true} divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
     CHOICES.forEach((title, index) => {
       const last = index === CHOICES.length - 1;
@@ -219,5 +225,39 @@ export class GlassMenuRowSpecimen extends StatefulComponent<{}, MenuRowSpecimenS
         onTap={this.choiceHandlers[index]}
       />;
     });
+  }
+}
+
+// --- GlassGauge ---
+
+const GAUGE_HEIGHT = GLASS_METRICS.bar.gauge;
+
+export const GLASS_GAUGE_SPECIMEN_HEIGHT = rowsHeight(GAUGE_HEIGHT, GAUGE_HEIGHT);
+
+/** The bar empty, part full and full, and in the roles that say how what it measures is going. */
+export class GlassGaugeSpecimen extends Component {
+  onRender(): void {
+    <SpecimenRow height={GAUGE_HEIGHT}>
+      <SpecimenCase caption="0：仍见起点" height={GAUGE_HEIGHT}>
+        <GlassGauge value={0} />
+      </SpecimenCase>
+      <SpecimenCase caption="0.45" height={GAUGE_HEIGHT}>
+        <GlassGauge value={0.45} accessibilityLabel="目录样品：进度" />
+      </SpecimenCase>
+      <SpecimenCase caption="1" height={GAUGE_HEIGHT} last={true}>
+        <GlassGauge value={1} />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={GAUGE_HEIGHT} last={true}>
+      <SpecimenCase caption="positive" height={GAUGE_HEIGHT}>
+        <GlassGauge value={1} role="positive" />
+      </SpecimenCase>
+      <SpecimenCase caption="warning" height={GAUGE_HEIGHT}>
+        <GlassGauge value={0.8} role="warning" />
+      </SpecimenCase>
+      <SpecimenCase caption="destructive" height={GAUGE_HEIGHT} last={true}>
+        <GlassGauge value={0.95} role="destructive" />
+      </SpecimenCase>
+    </SpecimenRow>;
   }
 }

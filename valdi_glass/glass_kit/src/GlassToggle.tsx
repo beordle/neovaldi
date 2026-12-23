@@ -1,16 +1,14 @@
 import { Component } from 'valdi_core/src/Component';
 import { PressableComponent } from './GlassPress';
-import { touchExtension } from './GlassMetrics';
+import { GLASS_CONTROL_SIZES, touchExtension } from './GlassMetrics';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const TRACK_WIDTH = 52;
-const TRACK_HEIGHT = 30;
-const KNOB_SIZE = 26;
+const { width: TRACK_WIDTH, height: TRACK_HEIGHT, knobInset: KNOB_INSET } = GLASS_CONTROL_SIZES.toggle;
+const KNOB_SIZE = TRACK_HEIGHT - KNOB_INSET * 2;
 /** Width of the knob while a finger is on the switch: it stretches toward the other side. */
-const PRESSED_KNOB_WIDTH = 32;
-const KNOB_INSET = 2;
+const PRESSED_KNOB_WIDTH = GLASS_CONTROL_SIZES.toggle.pressedKnobWidth;
 /** The touch area reaches this far above and below the track, making it the smallest touch target high. */
 const TOUCH_EXTENSION = touchExtension(TRACK_HEIGHT);
 
@@ -19,7 +17,10 @@ export interface GlassToggleViewModel {
   onChange: (value: boolean) => void;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
-  accessibilityLabel?: string;
+  /** What a screen reader says: the control has no text of its own. */
+  accessibilityLabel: string;
+  /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
+  enabled?: boolean;
 }
 
 /** A capsule switch. The knob stretches under the finger and springs between its two positions. */
@@ -27,9 +28,9 @@ export class GlassToggle extends Component<GlassToggleViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
   onRender(): void {
-    const { value, accessibilityLabel } = this.viewModel;
+    const { value, accessibilityLabel, enabled } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
-    <GlassToggleSwitch value={value} theme={theme} accessibilityLabel={accessibilityLabel} onTap={this.onTap} />;
+    <GlassToggleSwitch value={value} theme={theme} accessibilityLabel={accessibilityLabel} enabled={enabled !== false} onTap={this.onTap} />;
   }
 
   /** Runs inside the tap animation of the switch, so the knob springs across. */
@@ -41,13 +42,18 @@ export class GlassToggle extends Component<GlassToggleViewModel> {
 interface GlassToggleSwitchViewModel {
   value: boolean;
   theme: GlassTheme;
-  accessibilityLabel?: string;
+  accessibilityLabel: string;
+  enabled: boolean;
   onTap: () => void;
 }
 
 class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
+  protected get pressEnabled(): boolean {
+    return this.viewModel.enabled;
+  }
+
   onRender(): void {
-    const { value, theme, accessibilityLabel } = this.viewModel;
+    const { value, theme, accessibilityLabel, enabled } = this.viewModel;
     const knobWidth = this.state.pressed ? PRESSED_KNOB_WIDTH : KNOB_SIZE;
     <view
       width={TRACK_WIDTH}
@@ -59,9 +65,11 @@ class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
       accessibilityCategory="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityStateSelected={value}
-      onTouchStart={this.onPressStart}
-      onTouchEnd={this.onPressEnd}
-      onTap={this.onPressTap}
+      accessibilityStateDisabled={enabled ? undefined : true}
+      opacity={enabled ? undefined : theme.disabledOpacity}
+      onTouchStart={enabled ? this.onPressStart : undefined}
+      onTouchEnd={enabled ? this.onPressEnd : undefined}
+      onTap={enabled ? this.onPressTap : undefined}
     >
       <OpticalView
         position="absolute"

@@ -1,10 +1,11 @@
 import { GlassMaterial } from 'glass_kit/src/GlassAttributes';
-import { GlassButton, GlassButtonRole } from 'glass_kit/src/GlassButton';
+import { GlassButton } from 'glass_kit/src/GlassButton';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
 import { GLASS_METRICS, pillRadius, touchArea, touchExtension } from 'glass_kit/src/GlassMetrics';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
+import { GlassRole } from 'glass_kit/src/GlassRole';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { SPECIMEN_ROW_GAP, SpecimenCase, SpecimenRow, rowsHeight } from './Specimen';
@@ -24,7 +25,7 @@ interface TapCountState {
   taps: number;
 }
 
-/** The tappable view: with a fill of its own, with content only, and drawn smaller than its touch target. */
+/** The tappable view: with a fill of its own, with content only, drawn smaller than its touch target, and out of use. */
 export class GlassPressableSpecimen extends StatefulComponent<{}, TapCountState> {
   state: TapCountState = { taps: 0 };
 
@@ -64,7 +65,7 @@ export class GlassPressableSpecimen extends StatefulComponent<{}, TapCountState>
           <label {...type.body} value="刷新" color={theme.accentText} />
         </GlassPressable>
       </SpecimenCase>
-      <SpecimenCase caption="小于 44 点" height={height.control} align="flex-start" last={true}>
+      <SpecimenCase caption="小于 44 点" height={height.control} align="flex-start">
         <GlassPressable
           width={height.pill}
           height={height.pill}
@@ -79,27 +80,42 @@ export class GlassPressableSpecimen extends StatefulComponent<{}, TapCountState>
           <GlassIcon name="close" size={16} color={theme.primaryText} />
         </GlassPressable>
       </SpecimenCase>
+      <SpecimenCase caption="enabled=false" height={height.control} last={true}>
+        <GlassPressable
+          height={height.compact}
+          borderRadius={pillRadius(height.compact)}
+          backgroundColor={theme.controlFill}
+          justifyContent="center"
+          enabled={false}
+          accessibilityLabel="停用的可点视图"
+          onTap={this.onTap}
+        >
+          <label {...type.labelStrong} value="停用" textAlign="center" color={theme.primaryText} />
+        </GlassPressable>
+      </SpecimenCase>
     </SpecimenRow>;
   }
 }
 
 // --- GlassButton ---
 
-const BUTTON_ROLES: Array<{ role: GlassButtonRole; label: string }> = [
+const BUTTON_ROLES: Array<{ role: GlassRole; label: string }> = [
   { role: 'normal', label: '取消' },
-  { role: 'prominent', label: '确认' },
+  { role: 'accent', label: '确认' },
   { role: 'destructive', label: '删除' },
+  { role: 'positive', label: '完成' },
+  { role: 'warning', label: '注意' },
 ];
 const BUTTON_HEIGHTS = [height.compact, height.control, LARGE_CONTROL_HEIGHT];
 
-export const GLASS_BUTTON_SPECIMEN_HEIGHT = rowsHeight(height.control, LARGE_CONTROL_HEIGHT) + SPECIMEN_ROW_GAP + STATUS_HEIGHT;
+export const GLASS_BUTTON_SPECIMEN_HEIGHT = rowsHeight(height.control, LARGE_CONTROL_HEIGHT, height.control) + SPECIMEN_ROW_GAP + STATUS_HEIGHT;
 
 interface LastTapState {
   /** What was tapped last, for the line under the specimen. */
   last: string;
 }
 
-/** The glass button in its three roles and at three heights. It has no disabled state to show. */
+/** The glass button in each role and at three heights. */
 export class GlassButtonSpecimen extends StatefulComponent<{}, LastTapState> {
   state: LastTapState = { last: '还没有点按' };
 
@@ -128,6 +144,14 @@ export class GlassButtonSpecimen extends StatefulComponent<{}, LastTapState> {
         </SpecimenCase>;
       })}
     </SpecimenRow>;
+    <SpecimenRow height={height.control}>
+      <SpecimenCase caption="enabled=false" height={height.control}>
+        <GlassButton label="取消" enabled={false} onTap={this.roleHandlers[0]} />
+      </SpecimenCase>
+      <SpecimenCase caption="accent · enabled=false" height={height.control} last={true}>
+        <GlassButton label="确认" role="accent" enabled={false} onTap={this.roleHandlers[1]} />
+      </SpecimenCase>
+    </SpecimenRow>;
     <label {...type.caption} value={this.state.last} color={theme.secondaryText} />;
   }
 }
@@ -141,9 +165,12 @@ const SPECIMEN_MERGE_GROUP = 9;
 /** Space between the two buttons of the pair, close enough for them to fuse. */
 const MERGE_PAIR_GAP = 6;
 
-export const GLASS_ICON_BUTTON_SPECIMEN_HEIGHT = rowsHeight(LARGE_CONTROL_HEIGHT, height.control, height.control);
+/** The roles other than `normal`, which a control shows by a colour. */
+const COLOURED_ROLES: GlassRole[] = ['accent', 'destructive', 'positive', 'warning'];
 
-/** The round glass button at three sizes, in each material tier, and as a pair in one merge group. */
+export const GLASS_ICON_BUTTON_SPECIMEN_HEIGHT = rowsHeight(LARGE_CONTROL_HEIGHT, height.control, height.control, height.control);
+
+/** The round glass button at three sizes, in each material tier, in each role, and as a pair in one merge group. */
 export class GlassIconButtonSpecimen extends StatefulComponent<{}, TapCountState> {
   state: TapCountState = { taps: 0 };
 
@@ -160,24 +187,34 @@ export class GlassIconButtonSpecimen extends StatefulComponent<{}, TapCountState
           align="flex-start"
           last={index === ICON_BUTTON_SIZES.length - 1}
         >
-          <GlassIconButton icon="search" accessibilityLabel={`${size} 点的图标按钮`} size={size} material="liquid" onTap={this.onTap} />
+          <GlassIconButton icon="search" accessibilityLabel={`${size} 点的图标按钮`} size={size} glassMaterial="liquid" onTap={this.onTap} />
         </SpecimenCase>;
       })}
     </SpecimenRow>;
     <SpecimenRow height={height.control}>
       {ICON_BUTTON_MATERIALS.forEach((material, index) => {
         <SpecimenCase caption={material} height={height.control} align="flex-start" last={index === ICON_BUTTON_MATERIALS.length - 1}>
-          <GlassIconButton icon="star" accessibilityLabel={`${material} 材质的图标按钮`} material={material} onTap={this.onTap} />
+          <GlassIconButton icon="star" accessibilityLabel={`${material} 材质的图标按钮`} glassMaterial={material} onTap={this.onTap} />
         </SpecimenCase>;
       })}
+    </SpecimenRow>;
+    <SpecimenRow height={height.control}>
+      {COLOURED_ROLES.forEach((role, index) => {
+        <SpecimenCase caption={role} height={height.control} align="flex-start">
+          <GlassIconButton icon="check" accessibilityLabel={`${role} 角色的图标按钮`} role={role} onTap={this.onTap} />
+        </SpecimenCase>;
+      })}
+      <SpecimenCase caption="停用" height={height.control} align="flex-start" last={true}>
+        <GlassIconButton icon="check" accessibilityLabel="停用的图标按钮" enabled={false} onTap={this.onTap} />
+      </SpecimenCase>
     </SpecimenRow>;
     <SpecimenRow height={height.control} last={true}>
       <SpecimenCase caption={`mergeGroup：同组靠近时相融 · 点按 ${this.state.taps}`} height={height.control} align="flex-start" last={true}>
         <layout flexDirection="row" height={height.control}>
           <layout marginRight={MERGE_PAIR_GAP}>
-            <GlassIconButton icon="minus" accessibilityLabel="融合的一对：减" mergeGroup={SPECIMEN_MERGE_GROUP} material="liquid" onTap={this.onTap} />
+            <GlassIconButton icon="minus" accessibilityLabel="融合的一对：减" mergeGroup={SPECIMEN_MERGE_GROUP} glassMaterial="liquid" onTap={this.onTap} />
           </layout>
-          <GlassIconButton icon="plus" accessibilityLabel="融合的一对：加" mergeGroup={SPECIMEN_MERGE_GROUP} material="liquid" onTap={this.onTap} />
+          <GlassIconButton icon="plus" accessibilityLabel="融合的一对：加" mergeGroup={SPECIMEN_MERGE_GROUP} glassMaterial="liquid" onTap={this.onTap} />
         </layout>
       </SpecimenCase>
     </SpecimenRow>;
@@ -186,7 +223,7 @@ export class GlassIconButtonSpecimen extends StatefulComponent<{}, TapCountState
 
 // --- GlassPillButton ---
 
-export const GLASS_PILL_BUTTON_SPECIMEN_HEIGHT = rowsHeight(height.compact, height.compact, height.compact);
+export const GLASS_PILL_BUTTON_SPECIMEN_HEIGHT = rowsHeight(height.compact, height.compact, height.compact, height.compact);
 
 interface PillSpecimenState {
   /** Whether the pill that stands for a toggle is on. */
@@ -194,7 +231,7 @@ interface PillSpecimenState {
   taps: number;
 }
 
-/** The flat pill: neutral, prominent, as a toggle, with an icon on either side, in colours given to it, and stretched. */
+/** The flat pill: in each role, as a toggle, with an icon on either side, in colours given to it, and stretched. */
 export class GlassPillButtonSpecimen extends StatefulComponent<{}, PillSpecimenState> {
   state: PillSpecimenState = { on: true, taps: 0 };
 
@@ -213,29 +250,42 @@ export class GlassPillButtonSpecimen extends StatefulComponent<{}, PillSpecimenS
     const { on, taps } = this.state;
     <SpecimenRow height={height.compact}>
       <SpecimenCase caption="默认" height={height.compact} align="flex-start">
-        <GlassPillButton label="重置" prominent={false} onTap={this.onTap} />
+        <GlassPillButton label="重置" role="normal" onTap={this.onTap} />
       </SpecimenCase>
-      <SpecimenCase caption="prominent" height={height.compact} align="flex-start">
-        <GlassPillButton label="完成" prominent={true} onTap={this.onTap} />
+      <SpecimenCase caption="role=accent" height={height.compact} align="flex-start">
+        <GlassPillButton label="完成" role="accent" onTap={this.onTap} />
       </SpecimenCase>
       <SpecimenCase caption={on ? '作开关：开' : '作开关：关'} height={height.compact} align="flex-start" last={true}>
-        <GlassPillButton label="密文" prominent={on} accessibilityStateSelected={on} onTap={this.onToggle} />
+        <GlassPillButton label="密文" role={on ? 'accent' : 'normal'} accessibilityStateSelected={on} onTap={this.onToggle} />
       </SpecimenCase>
     </SpecimenRow>;
     <SpecimenRow height={height.compact}>
+      {COLOURED_ROLES.slice(1).forEach((role, index) => {
+        <SpecimenCase caption={`role=${role}`} height={height.compact} align="flex-start" last={index === COLOURED_ROLES.length - 2}>
+          <GlassPillButton label="动作" role={role} onTap={this.onTap} />
+        </SpecimenCase>;
+      })}
+    </SpecimenRow>;
+    <SpecimenRow height={height.compact}>
       <SpecimenCase caption="icon" height={height.compact} align="flex-start">
-        <GlassPillButton label="刷新" icon="refresh" prominent={false} onTap={this.onTap} />
+        <GlassPillButton label="刷新" icon="refresh" role="normal" onTap={this.onTap} />
       </SpecimenCase>
       <SpecimenCase caption="trailingIcon" height={height.compact} align="flex-start">
-        <GlassPillButton label="更多" trailingIcon="chevronDown" prominent={false} onTap={this.onTap} />
+        <GlassPillButton label="更多" trailingIcon="chevronDown" role="normal" onTap={this.onTap} />
       </SpecimenCase>
       <SpecimenCase caption="fillColor" height={height.compact} align="flex-start" last={true}>
         <GlassPillButton label="已选" fillColor={theme.selectionTint} contentColor={theme.selectionText} onTap={this.onTap} />
       </SpecimenCase>
     </SpecimenRow>;
     <SpecimenRow height={height.compact} last={true}>
-      <SpecimenCase caption="伸展到父宽（给了视图属性）" height={height.compact} last={true}>
-        <GlassPillButton label={`点按 ${taps}`} prominent={false} alignSelf="stretch" onTap={this.onTap} />
+      <SpecimenCase caption="伸展到父宽（给了视图属性）" height={height.compact}>
+        <GlassPillButton label={`点按 ${taps}`} role="normal" alignSelf="stretch" onTap={this.onTap} />
+      </SpecimenCase>
+      <SpecimenCase caption="enabled=false" height={height.compact} align="flex-start">
+        <GlassPillButton label="重置" enabled={false} onTap={this.onTap} />
+      </SpecimenCase>
+      <SpecimenCase caption="accent · 停用" height={height.compact} align="flex-start" last={true}>
+        <GlassPillButton label="完成" role="accent" enabled={false} onTap={this.onTap} />
       </SpecimenCase>
     </SpecimenRow>;
   }

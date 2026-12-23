@@ -2,6 +2,7 @@ import { GlassAnchorBounds, GlassAnchors, hangFrom } from 'glass_kit/src/GlassAn
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
+import { Device } from 'valdi_core/src/Device';
 import { Component } from 'valdi_core/src/Component';
 import { ActionSheetOverlay } from '../overlays/ActionSheetOverlay';
 import { AlertOverlay } from '../overlays/AlertOverlay';
@@ -38,6 +39,8 @@ export interface GalleryOverlaysViewModel {
   undoToastOpen: boolean;
   undoToastMsg: string;
   undoToastCanUndo: boolean;
+  /** Whether the layout has a dock, which the toast rises above. Defaults to true. */
+  docked?: boolean;
   /** Presents an overlay in place of the one showing. */
   onPresent: (overlay: OverlayId, motion?: SpringAnimationOptions) => void;
   /** Dismisses the presented overlay, on `motion` if given. */
@@ -89,7 +92,7 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
     // A popover presented without an anchor hangs where its card is on the controls page.
     const popover =
       menuAnchor !== undefined
-        ? hangFrom(menuAnchor, POPOVER_MENU_WIDTH, POPOVER_MENU_HEIGHT, bounds, ANCHOR_GAP)
+        ? hangFrom(menuAnchor, POPOVER_MENU_WIDTH, POPOVER_MENU_HEIGHT, bounds, ANCHOR_GAP, Device.isRTL())
         : {
             left: Math.max(0, vm.rootWidth - PAGE_MARGIN - insets.rightInset - POPOVER_MENU_INDENT - POPOVER_MENU_WIDTH),
             top: insets.contentTop + POPOVER_MENU_PAGE_OFFSET - vm.pageScrollY,
@@ -145,7 +148,7 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
         open={vm.undoToastOpen}
         message={vm.undoToastMsg}
         canUndo={vm.undoToastCanUndo}
-        bottom={insets.dockBottom + DOCK_HEIGHT + TOAST_DOCK_GAP}
+        bottom={vm.docked === false ? insets.dockBottom : insets.dockBottom + DOCK_HEIGHT + TOAST_DOCK_GAP}
         onUndo={vm.onUndo}
       />
     </OpticalView>;

@@ -1,17 +1,7 @@
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
-import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
-import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
-import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
+import { GlassAction } from 'glass_kit/src/GlassAction';
+import { GlassToast } from 'glass_kit/src/GlassToast';
 import { Component } from 'valdi_core/src/Component';
 import { GalleryOpticsSource } from '../theme/GalleryOptics';
-
-const { type } = GLASS_METRICS;
-
-const TOAST_HEIGHT = 48;
-/** How far beyond the screen edge the closed toast travels, past its own height. */
-const TOAST_PARKED_MARGIN = 24;
 
 export interface UndoToastViewModel {
   open: boolean;
@@ -23,42 +13,20 @@ export interface UndoToastViewModel {
   onUndo: () => void;
 }
 
-/**
- * Toast capsule that rises above the dock, beside whatever else is showing, with an undo button
- * when there is something to undo.
- */
+/** The gallery's toast: the kit's, with an undo action when there is something to undo. */
 export class UndoToast extends Component<UndoToastViewModel> {
-  private readonly themeSource = new GlassThemeSource(this);
   private readonly opticsSource = new GalleryOpticsSource(this);
 
+  private readonly undo: GlassAction = { title: '撤销', role: 'accent', onTap: () => this.viewModel.onUndo() };
+
   onRender(): void {
-    const { open, message, canUndo, bottom, onUndo } = this.viewModel;
-    const { panelTint, primaryText } = this.themeSource.resolve();
-    const { activeMaterial } = this.opticsSource.resolve();
-    <GlassOverlay
+    const { open, message, canUndo, bottom } = this.viewModel;
+    <GlassToast
       open={open}
-      placement="bottom"
-      modal={false}
-      edgeInset={bottom}
-      transition="slide"
-      travel={TOAST_HEIGHT + bottom + TOAST_PARKED_MARGIN}
-    >
-      <LiquidGlass
-        {...GlassMaterials.menu}
-        width="84%"
-        height={TOAST_HEIGHT}
-        borderRadius={pillRadius(TOAST_HEIGHT)}
-        glassTint={panelTint}
-        glassMaterial={activeMaterial}
-        flexDirection="row"
-        alignItems="center"
-        justifyContent="space-between"
-        paddingLeft={16}
-        paddingRight={10}
-      >
-        <label {...type.bodyStrong} value={message || '操作已完成'} color={primaryText} width={180} />
-        {canUndo ? <GlassPillButton label="撤销" prominent={true} onTap={onUndo} /> : undefined}
-      </LiquidGlass>
-    </GlassOverlay>;
+      message={message || '操作已完成'}
+      action={canUndo ? this.undo : undefined}
+      bottom={bottom}
+      glassMaterial={this.opticsSource.resolve().activeMaterial}
+    />;
   }
 }
