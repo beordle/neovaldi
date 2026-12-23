@@ -3,7 +3,7 @@ import { GlassButton } from 'glass_kit/src/GlassButton';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { radius, spacing, type } = GLASS_METRICS;
 
@@ -16,9 +16,9 @@ export interface AlertOverlayViewModel extends OverlayViewModel {
 export class AlertOverlay extends PresentedOverlay<AlertOverlayViewModel> {
   onRender(): void {
     const { open, onDismiss, onConfirm } = this.viewModel;
-    const { panelTint, primaryText, secondaryText } = this.themeSource.resolve();
+    const { panelTint, primaryText, secondaryText, modalScrim } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
-    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={MODAL_SCRIM}>
+    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={modalScrim}>
       <LiquidGlass
         {...GlassMaterials.modal}
         width={300}

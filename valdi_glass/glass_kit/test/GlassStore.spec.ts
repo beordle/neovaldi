@@ -1,4 +1,5 @@
-import { GlassPresenceProvider, GlassPresenceStore, GlassStore, GlassStoreReader } from 'glass_kit/src/GlassStore';
+import { GlassPresenceProvider, GlassPresenceStore, GlassStore, GlassStoreReader, watchPartAway } from 'glass_kit/src/GlassStore';
+import { GlassPagePresence } from 'glass_kit/src/GlassPages';
 import 'jasmine/src/jasmine';
 import { Component } from 'valdi_core/src/Component';
 
@@ -70,5 +71,63 @@ describe('GlassStoreReader', () => {
     presence.set(false);
     presence.set(true);
     expect(renders()).toBe(0);
+  });
+});
+
+describe('watchPartAway', () => {
+  /** A component inside a part with `presence`, if given, and what it registered to be undone when destroyed. */
+  function component(presence?: GlassPresenceStore): { owner: Component; destroy: () => void } {
+    const disposables: Array<() => void> = [];
+    const owner = {
+      $getProviderSource: () => ({
+        hasValue: (key: unknown) => presence !== undefined && key === GlassPresenceProvider.getProviderKey(),
+        getValue: () => presence,
+      }),
+      registerDisposable: (disposable: () => void) => {
+        disposables.push(disposable);
+        return true;
+      },
+    } as unknown as Component;
+    return { owner, destroy: () => disposables.forEach(disposable => disposable()) };
+  }
+
+  it('tells a field each time its page goes away, and not when the page comes back', () => {
+    const pages = new GlassPagePresence('form');
+    const { owner } = component(pages.of('form'));
+    pages.of('other');
+    let ended = 0;
+    watchPartAway(owner, () => ended++);
+    expect(ended).toBe(0);
+    pages.show('other');
+    expect(ended).toBe(1);
+    pages.show('form');
+    expect(ended).toBe(1);
+    pages.show('other');
+    expect(ended).toBe(2);
+  });
+
+  it('tells nothing to a field on another page', () => {
+    const pages = new GlassPagePresence('form');
+    pages.of('form');
+    const { owner } = component(pages.of('other'));
+    let ended = 0;
+    watchPartAway(owner, () => ended++);
+    pages.show('other');
+    expect(ended).toBe(0);
+  });
+
+  it('tells nothing once the field is destroyed', () => {
+    const presence = new GlassPresenceStore(true);
+    const { owner, destroy } = component(presence);
+    let ended = 0;
+    watchPartAway(owner, () => ended++);
+    destroy();
+    presence.set(false);
+    expect(ended).toBe(0);
+  });
+
+  it('does nothing for a field with no presence around it', () => {
+    const { owner } = component();
+    expect(() => watchPartAway(owner, () => fail('a part with no presence is always on screen'))).not.toThrow();
   });
 });

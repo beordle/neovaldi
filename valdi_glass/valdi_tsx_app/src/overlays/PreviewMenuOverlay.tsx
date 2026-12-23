@@ -5,7 +5,7 @@ import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { DisplaySettingsSource, PICKER_MODES } from '../stores/DisplaySettingsStore';
-import { MenuRow, MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { MenuRow, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
@@ -41,7 +41,7 @@ export class PreviewMenuOverlay extends PresentedOverlay<PreviewMenuViewModel> {
     const { panelTint, primaryText, secondaryText, accentText } = theme;
     const { activeMaterial } = this.opticsSource.resolve();
     const { modeIndex } = this.settingsSource.resolve();
-    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={MODAL_SCRIM}>
+    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={theme.modalScrim}>
       {/* Preview card */}
       <LiquidGlass
         width={296}

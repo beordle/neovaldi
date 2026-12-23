@@ -1,3 +1,4 @@
+import { GlassAnchorBounds, GlassAnchors, hangFrom } from 'glass_kit/src/GlassAnchor';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
@@ -8,7 +9,7 @@ import { DatePickerOverlay } from '../overlays/DatePickerOverlay';
 import { MaterialSheet } from '../overlays/MaterialSheet';
 import { NavDetailOverlay } from '../overlays/NavDetailOverlay';
 import { NotificationBanner } from '../overlays/NotificationBanner';
-import { hangFrom, OverlayAnchor, OverlayBounds, OverlayId } from '../overlays/OverlayId';
+import { OverlayId } from '../overlays/OverlayId';
 import { POPOVER_MENU_HEIGHT, POPOVER_MENU_PAGE_OFFSET, POPOVER_MENU_WIDTH, PopoverMenuOverlay } from '../overlays/PopoverMenuOverlay';
 import { PreviewMenuOverlay } from '../overlays/PreviewMenuOverlay';
 import { PullMenuOverlay } from '../overlays/PullMenuOverlay';
@@ -28,9 +29,8 @@ export interface GalleryOverlaysViewModel {
   pageScrollY: number;
   /** The overlay taking the screen, if any. */
   presented?: OverlayId;
-  /** Where the card that opened an overlay is, and which overlay: a menu hangs from its card. */
-  anchor?: OverlayAnchor;
-  anchoredOverlay?: OverlayId;
+  /** Where the card each overlay hangs from was when it was presented: a menu hangs from its card. */
+  anchors: GlassAnchors<OverlayId>;
   /** Size of the screen the overlays are laid out on. Zero until it is known. */
   rootWidth: number;
   rootHeight: number;
@@ -59,8 +59,6 @@ export interface GalleryOverlaysViewModel {
  * its feature.
  */
 export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
-  private popoverPlace?: { left: number; top: number };
-
   private onDismiss = (): void => {
     this.viewModel.onDismiss();
   };
@@ -76,28 +74,26 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
 
   onRender(): void {
     const vm = this.viewModel;
-    const { insets, presented, anchor } = vm;
+    const { insets, presented, anchors } = vm;
     // A menu stays clear of the system UI and of the page margin, wherever its card is.
-    const bounds: OverlayBounds = {
+    const bounds: GlassAnchorBounds = {
       width: vm.rootWidth,
       height: vm.rootHeight,
       top: insets.contentTop,
       bottom: insets.dockBottom,
       side: PAGE_MARGIN + Math.max(insets.leftInset, insets.rightInset),
     };
-    // An anchor is its overlay's from the moment it is set, before the overlay is presented, so the overlay arrives in place.
-    const anchorOf = (overlay: OverlayId): OverlayAnchor | undefined =>
-      anchor !== undefined && vm.anchoredOverlay === overlay && vm.rootWidth > 0 ? anchor : undefined;
-    const menuAnchor = anchorOf('menu');
-    // A popover that was never anchored keeps the place its card has on the controls page.
-    if (menuAnchor !== undefined) {
-      // Kept while the menu leaves, when another overlay's anchor may have replaced its own.
-      this.popoverPlace = hangFrom(menuAnchor, POPOVER_MENU_WIDTH, POPOVER_MENU_HEIGHT, bounds, ANCHOR_GAP);
-    }
-    const popover = this.popoverPlace ?? {
-      left: Math.max(0, vm.rootWidth - PAGE_MARGIN - insets.rightInset - POPOVER_MENU_INDENT - POPOVER_MENU_WIDTH),
-      top: insets.contentTop + POPOVER_MENU_PAGE_OFFSET - vm.pageScrollY,
-    };
+    // An anchor places nothing until the screen is measured.
+    const menuAnchor = vm.rootWidth > 0 ? anchors.menu : undefined;
+    const pullMenuAnchor = vm.rootWidth > 0 ? anchors.pullMenu : undefined;
+    // A popover presented without an anchor hangs where its card is on the controls page.
+    const popover =
+      menuAnchor !== undefined
+        ? hangFrom(menuAnchor, POPOVER_MENU_WIDTH, POPOVER_MENU_HEIGHT, bounds, ANCHOR_GAP)
+        : {
+            left: Math.max(0, vm.rootWidth - PAGE_MARGIN - insets.rightInset - POPOVER_MENU_INDENT - POPOVER_MENU_WIDTH),
+            top: insets.contentTop + POPOVER_MENU_PAGE_OFFSET - vm.pageScrollY,
+          };
     <OpticalView
       compositorLayer="overlay"
       position="absolute"
@@ -110,6 +106,7 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
         open={presented === 'menu'}
         left={popover.left}
         top={popover.top}
+        anchored={menuAnchor !== undefined}
         onDismiss={this.onDismiss}
         onSelectTheme={vm.onSelectTheme}
         onOpenMaterialSheet={this.onOpenMaterialSheet}
@@ -139,7 +136,7 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
       <DatePickerOverlay open={presented === 'datePicker'} onDismiss={this.onDismiss} />
       <PullMenuOverlay
         open={presented === 'pullMenu'}
-        anchor={anchorOf('pullMenu')}
+        anchor={pullMenuAnchor}
         bounds={bounds}
         gap={ANCHOR_GAP}
         onDismiss={this.onDismiss}

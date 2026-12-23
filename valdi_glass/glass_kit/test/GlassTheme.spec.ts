@@ -1,5 +1,16 @@
-import { contrast, glassOver, renderedOver } from 'glass_kit/src/GlassColor';
-import { DARK_GLASS_THEME, GLASS_CONTRAST, GlassThemeSeed, LIGHT_GLASS_THEME, makeGlassTheme } from 'glass_kit/src/GlassTheme';
+import { alphaOf, contrast, glassOver, lightness, renderedOver } from 'glass_kit/src/GlassColor';
+import {
+  DARK_GLASS_SEED,
+  GLASS_CONTRAST,
+  GLASS_DIMMING,
+  GlassThemeSeed,
+  glassBackdrops,
+  LIGHT_GLASS_SEED,
+  darkGlassTheme,
+  glassThemeOf,
+  lightGlassTheme,
+  makeGlassTheme,
+} from 'glass_kit/src/GlassTheme';
 import { auditGlassTheme } from 'glass_kit/src/GlassThemeAudit';
 import { generateGlassThemeSeed, GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import 'jasmine/src/jasmine';
@@ -110,8 +121,8 @@ describe('a derived theme', () => {
   it('keeps its glass translucent', () => {
     // A card over a dark wallpaper is the look, untouched; no card is denser than four fifths.
     const alpha = (tint: string): number => Number(tint.slice(tint.lastIndexOf(',') + 1, -1));
-    expect(alpha(DARK_GLASS_THEME.surfaceTint)).toBe(0.44);
-    expect(alpha(LIGHT_GLASS_THEME.surfaceTint)).toBe(0.44);
+    expect(alpha(darkGlassTheme().surfaceTint)).toBe(0.44);
+    expect(alpha(lightGlassTheme().surfaceTint)).toBe(0.44);
     for (const recipe of recipes(200)) {
       const theme = makeGlassTheme(generateGlassThemeSeed(recipe));
       expect(alpha(theme.surfaceTint)).toBeLessThan(0.801);
@@ -120,9 +131,77 @@ describe('a derived theme', () => {
   });
 
   it('gives a pastel tint dark text and a deep tint white text', () => {
-    expect(LIGHT_GLASS_THEME.onAccentTint).toBe('#10131A');
-    expect(DARK_GLASS_THEME.onAccentTint).toBe('#FFFFFF');
-    expect(DARK_GLASS_THEME.onWarning).toBe('#10131A');
-    expect(contrast(DARK_GLASS_THEME.onDestructive, DARK_GLASS_THEME.destructive)).toBeGreaterThan(GLASS_CONTRAST.label);
+    expect(lightGlassTheme().onAccentTint).toBe('#10131A');
+    expect(darkGlassTheme().onAccentTint).toBe('#FFFFFF');
+    expect(darkGlassTheme().onWarning).toBe('#10131A');
+    expect(contrast(darkGlassTheme().onDestructive, darkGlassTheme().destructive)).toBeGreaterThan(GLASS_CONTRAST.label);
+  });
+});
+
+describe('a scrim', () => {
+  const themes = [
+    { name: 'dark', seed: DARK_GLASS_SEED },
+    { name: 'light', seed: LIGHT_GLASS_SEED },
+  ];
+
+  themes.forEach(({ name, seed }) => {
+    it(`leaves a card of the ${name} theme the share of its lightness that its dimming names`, () => {
+      const theme = glassThemeOf(seed);
+      const card = glassOver(theme.surfaceTint, glassBackdrops(seed).middle);
+      const kept = (scrim: string): number => lightness(renderedOver(scrim, card)) / lightness(card);
+      // To a hundredth or so: a dark card has few 8-bit steps of lightness to land on.
+      expect(Math.abs(kept(theme.modalScrim) - GLASS_DIMMING.modal)).toBeLessThan(0.015);
+      expect(Math.abs(kept(theme.sheetScrim) - GLASS_DIMMING.sheet)).toBeLessThan(0.015);
+      // The alpha that names the same share when encoded values are blended dims far less here.
+      expect(kept('rgba(0,0,0,0.32)')).toBeGreaterThan(GLASS_DIMMING.modal + 0.1);
+      expect(alphaOf(theme.modalScrim)).toBeGreaterThan(alphaOf(theme.sheetScrim));
+    });
+  });
+
+  it('is denser over a light page than over a dark one, for the same dimming', () => {
+    expect(alphaOf(lightGlassTheme().modalScrim)).toBeGreaterThan(alphaOf(darkGlassTheme().modalScrim));
+  });
+});
+
+describe('a knob and the lens it turns into', () => {
+  it('keep the look where the look holds', () => {
+    for (const theme of [darkGlassTheme(), lightGlassTheme()]) {
+      expect(theme.lensTint).toBe('rgba(255,255,255,0.12)');
+      expect(theme.knobShadow).toBe('0 1 4 rgba(0,0,0,0.24)');
+    }
+  });
+
+  it('show on the card they are on: the lens by its lift on dark glass, the knob by its shadow on light', () => {
+    const darkCard = glassOver(darkGlassTheme().surfaceTint, glassBackdrops(DARK_GLASS_SEED).middle);
+    expect(contrast(renderedOver(darkGlassTheme().lensTint, darkCard), darkCard)).toBeGreaterThan(GLASS_CONTRAST.step);
+    const lightCard = glassOver(lightGlassTheme().surfaceTint, glassBackdrops(LIGHT_GLASS_SEED).middle);
+    expect(contrast(renderedOver('rgba(0,0,0,0.24)', lightCard), lightCard)).toBeGreaterThan(GLASS_CONTRAST.step);
+  });
+
+  it('get a deeper shadow on a light card so bright that the look would not show', () => {
+    // A light theme whose glass is asked to be nearly opaque white is as bright as a card gets.
+    const seed: GlassThemeSeed = { isLight: true, wallpaper: Array(9).fill('#FFFFFF'), accent: '#0A84FF' };
+    const theme = makeGlassTheme(seed);
+    const card = glassOver(theme.surfaceTint, glassBackdrops(seed).middle);
+    const shadow = theme.knobShadow.slice(theme.knobShadow.indexOf('rgba'));
+    expect(contrast(renderedOver(shadow, card), card)).toBeGreaterThanOrEqual(GLASS_CONTRAST.step);
+  });
+});
+
+describe('glassThemeOf', () => {
+  it('makes the theme a seed makes', () => {
+    expect(glassThemeOf(DARK_GLASS_SEED)).toEqual(makeGlassTheme({ ...DARK_GLASS_SEED }));
+    expect(glassThemeOf(LIGHT_GLASS_SEED)).toEqual(makeGlassTheme({ ...LIGHT_GLASS_SEED }));
+  });
+
+  it('makes it once: the same seed is the same theme, so nothing drawing from it is told of a change', () => {
+    const seed: GlassThemeSeed = { ...DARK_GLASS_SEED, accent: '#FF9F0A' };
+    expect(glassThemeOf(seed)).toBe(glassThemeOf(seed));
+    expect(darkGlassTheme()).toBe(glassThemeOf(DARK_GLASS_SEED));
+    expect(lightGlassTheme()).toBe(glassThemeOf(LIGHT_GLASS_SEED));
+  });
+
+  it('keeps apart seeds that are different objects', () => {
+    expect(glassThemeOf({ ...DARK_GLASS_SEED })).not.toBe(darkGlassTheme());
   });
 });

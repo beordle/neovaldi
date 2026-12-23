@@ -7,6 +7,12 @@ import { Exhibit, ExhibitViewModel } from './Exhibit';
 
 const { type } = GLASS_METRICS;
 
+/**
+ * The record's cover: a gradient and the glyph printed on it. Content, as a photograph would
+ * be, so its colours are the record's in every theme and are not solved by one.
+ */
+const ALBUM_ART = { from: '#FF5E62', to: '#FF9966', glyph: '#FFFFFF' };
+
 export interface NowPlayingViewModel extends ExhibitViewModel {
   showActionToast: (message: string) => void;
 }
@@ -51,14 +57,14 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
         width={42}
         height={42}
         borderRadius={pillRadius(42)}
-        backgroundColor="#FF5E62"
-        backgroundColorEnd="#FF9966"
+        backgroundColor={ALBUM_ART.from}
+        backgroundColorEnd={ALBUM_ART.to}
         gradAngle={45}
         justifyContent="center"
         alignItems="center"
         marginRight={12}
       >
-        <GlassIcon name="music" size={22} color="#FFFFFF" />
+        <GlassIcon name="music" size={22} color={ALBUM_ART.glyph} />
       </OpticalView>
       <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center">
         <label {...type.title} value="Tahoe 26 · Liquid Glass" color={primaryText} />

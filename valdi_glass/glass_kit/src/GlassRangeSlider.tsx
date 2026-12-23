@@ -1,6 +1,6 @@
 import { DragAxis, DraggableComponent, DragSample, DragState } from './GlassDrag';
 import { clamp, SLIDER_HEIGHT, SLIDER_THUMB_REST, SLIDER_TRACK_HEIGHT, Track } from './GlassGeometry';
-import { GlassMaterials, KNOB_SHADOW } from './GlassMaterials';
+import { GlassMaterials } from './GlassMaterials';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -97,8 +97,8 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
     const size = held ? THUMB_HELD : THUMB_REST;
     <LiquidGlass
       {...(held ? GlassMaterials.lens : GlassMaterials.thumb)}
-      glassTint={held ? GlassMaterials.lens.glassTint : theme.thumbFill}
-      boxShadow={held ? undefined : KNOB_SHADOW}
+      glassTint={held ? theme.lensTint : theme.thumbFill}
+      boxShadow={held ? undefined : theme.knobShadow}
       key={thumb}
       position="absolute"
       left={0}

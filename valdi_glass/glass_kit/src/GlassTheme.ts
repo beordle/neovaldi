@@ -6,6 +6,7 @@ import {
   glassOver,
   INK,
   leastPassing,
+  lightness,
   luminance,
   mixColors,
   opaque,
@@ -55,8 +56,28 @@ export interface GlassTheme {
   panelTint: string;
   /** A hairline between two things on the same surface. */
   separator: string;
-  /** Fill of a knob that rides on a track. It carries a shadow, which is what shows it on a light surface. */
+  /** Fill of a knob that rides on a track. It carries `knobShadow`, which is what shows it on a light surface. */
   thumbFill: string;
+  /**
+   * The shadow under a knob that rides on a track, a slider's thumb or a toggle's knob, as
+   * `boxShadow` takes it. On a light surface the knob is the surface's colour and the shadow is
+   * its edge.
+   */
+  knobShadow: string;
+  /**
+   * Tint of a clear magnifying droplet, as a held thumb turns into (`GlassMaterials.lens`): a
+   * lift that shows the droplet on dark glass and leaves what is under it to be seen. On light
+   * glass no lift can show, and the droplet is its rim and what it bends.
+   */
+  lensTint: string;
+  /**
+   * The dimming behind an overlay that takes the screen until it is answered: an alert, a menu,
+   * a picker (`GlassOverlay.scrimColor`). A card of the page keeps `GLASS_DIMMING.modal` of
+   * its lightness behind it.
+   */
+  modalScrim: string;
+  /** The lighter dimming behind a sheet or a side panel, which leaves the page readable: `GLASS_DIMMING.sheet`. */
+  sheetScrim: string;
   /**
    * The colour of what is on, selected or the main action, as an opaque fill. It is the seed's
    * accent, moved only as far as it takes to stand out from a card.
@@ -151,6 +172,19 @@ export const GLASS_CONTRAST = {
   ghost: 1.5,
 } as const;
 
+/**
+ * How much of its lightness (`lightness`: CIE L*, as presented) a card of the page keeps behind
+ * a scrim. A scrim's alpha is not this number: the renderer blends in linear light, where black
+ * at 0.32 leaves a card about 0.82 of its lightness, not the 0.68 the same alpha gives when the
+ * encoded values are blended. Each theme's scrims are solved to these.
+ */
+export const GLASS_DIMMING = {
+  /** Behind an alert, a menu or a picker: the page steps back, and is still the page. */
+  modal: 0.68,
+  /** Behind a sheet or a side panel: the page is still read. */
+  sheet: 0.76,
+} as const;
+
 /** What a token is solved to beyond its floor, so that rounding an alpha or a channel cannot undo it. */
 const MARGIN = 0.06;
 
@@ -164,6 +198,11 @@ const TINT_ALPHA = 0.62;
 const SELECTION_ALPHA = 0.25;
 /** The alpha of white that secondary text on dark glass starts from. */
 const SECONDARY_ALPHA = 0.62;
+/** The alpha of white a lens is tinted with, and of black under a knob, before a theme asks for more. */
+const LENS_ALPHA = 0.12;
+/** The most a lens may cover of what is under it and still be clear. */
+const MOST_LENS_ALPHA = 0.3;
+const KNOB_SHADOW_ALPHA = 0.24;
 /** The most a tint may cover of what is behind it and still be glass. */
 const MOST_TINT_ALPHA = 0.86;
 const MOST_SELECTION_ALPHA = 0.8;
@@ -322,6 +361,19 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
   const controlTint = asGlass(controlFill);
   const trackTint = asGlass(trackFill);
   const thumbFill = WHITE;
+  // A knob on a light card is the card's colour: its shadow, at its densest, is the edge that
+  // shows it. On a dark card the white knob shows by itself and the shadow is only depth.
+  const knobShadowColour = isLight
+    ? firstAlpha('#000000', KNOB_SHADOW_ALPHA, 0.6, raisedFrom, GLASS_CONTRAST.step + MARGIN / 4)
+    : black(KNOB_SHADOW_ALPHA);
+  // A lens is clear: a lift of white, enough to show the droplet on a dark card. No lift shows
+  // on a light one, where the droplet is left to its rim and its refraction.
+  const lensTint = isLight ? white(LENS_ALPHA) : firstAlpha(WHITE, LENS_ALPHA, MOST_LENS_ALPHA, raisedFrom, GLASS_CONTRAST.step + MARGIN / 4);
+  // A scrim takes from a card of the page the share of its lightness that the dimming names.
+  const scrim = (share: number): string =>
+    black(leastPassing(0, 1, alpha => lightness(renderedOver(black(alpha), card)) <= share * lightness(card)));
+  const modalScrim = scrim(GLASS_DIMMING.modal);
+  const sheetScrim = scrim(GLASS_DIMMING.sheet);
   // A switch that is off is found by whichever of its knob and its rail stands out from the
   // card, and read by the knob standing out from the rail. On a dark card the white knob does
   // the first, so the rail is a lift the knob still reads on. On a light card the knob is the
@@ -343,8 +395,9 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     panelBase,
     round(leastPassing(PANEL_ALPHA, MOST_PANEL_ALPHA, alpha => ghost(withAlpha(panelBase, alpha)) <= GLASS_CONTRAST.ghost - MARGIN)),
   );
-  // The lightest and the darkest a panel shows, whatever is behind it.
-  const panels = pageShapes.map(shape => renderedOver(panelTint, shape));
+  // What a panel shows, whatever is behind it: the page, or the page under the scrim of an
+  // overlay that takes the screen.
+  const panels = [...pageShapes, ...pageShapes.map(shape => renderedOver(modalScrim, shape))].map(shape => renderedOver(panelTint, shape));
 
   // The accent as a fill stands out from the card it is on and from the track it fills. What is
   // made of the accent below (its tint, its wash, the selection, its text) starts from this one.
@@ -424,6 +477,10 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
       GLASS_CONTRAST.raised,
     ),
     thumbFill,
+    knobShadow: `0 1 4 ${knobShadowColour}`,
+    lensTint,
+    modalScrim,
+    sheetScrim,
     accent,
     onAccent: readableOn(accent, GLASS_CONTRAST.label),
     accentText: asText(accent),
@@ -465,15 +522,43 @@ export function glassBackdrops(seed: GlassThemeSeed): { middle: string; hardest:
 
 const SYSTEM_BLUE = '#0A84FF';
 
-/** The dark theme a control falls back to outside any `GlassThemeProvider`. */
-export const DARK_GLASS_THEME: GlassTheme = makeGlassTheme({
+/** What the kit's own dark theme is made from. */
+export const DARK_GLASS_SEED: GlassThemeSeed = {
   isLight: false,
   wallpaper: ['#0D0F24', '#1A1F47', '#0A142E', '#2E1442', '#17335C', '#0F2447', '#0A0D1A', '#24173D', '#0D1224'],
   accent: SYSTEM_BLUE,
-});
+};
 
-export const LIGHT_GLASS_THEME: GlassTheme = makeGlassTheme({
+/** What the kit's own light theme is made from. */
+export const LIGHT_GLASS_SEED: GlassThemeSeed = {
   isLight: true,
   wallpaper: ['#F2D9E0', '#D6E6FC', '#CCEDFA', '#F7E3CC', '#E0DBFA', '#C2E0FC', '#E6DBF5', '#D6EBFA', '#E0D1F2'],
   accent: SYSTEM_BLUE,
-});
+};
+
+const themesBySeed = new WeakMap<GlassThemeSeed, GlassTheme>();
+
+/**
+ * The theme `seed` makes: made the first time it is asked for, and the same object every time
+ * after. For the seeds an app keeps for its whole life, a catalog of themes: none is solved
+ * until it is shown, and two entries with the same seed object share one theme. The seed is
+ * not to be changed afterwards; a seed made for the occasion goes to `makeGlassTheme`.
+ */
+export function glassThemeOf(seed: GlassThemeSeed): GlassTheme {
+  let theme = themesBySeed.get(seed);
+  if (theme === undefined) {
+    theme = makeGlassTheme(seed);
+    themesBySeed.set(seed, theme);
+  }
+  return theme;
+}
+
+/** The dark theme a control falls back to outside any `GlassThemeProvider`. Made when first asked for. */
+export function darkGlassTheme(): GlassTheme {
+  return glassThemeOf(DARK_GLASS_SEED);
+}
+
+/** The kit's light theme. Made when first asked for. */
+export function lightGlassTheme(): GlassTheme {
+  return glassThemeOf(LIGHT_GLASS_SEED);
+}

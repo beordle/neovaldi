@@ -38,10 +38,11 @@ flowchart TD
 
 | 层 | 位置 | 依赖 |
 |---|---|---|
-| 场景（实例、批次、内容哈希） | `include/valdi_glass/scene.hpp`、`src/scene.cpp`，目标 `:valdi_glass_scene` | 无；有单元测试 `:scene_test` |
+| 场景（实例、批次、内容哈希）与帧规划 | `include/valdi_glass/scene.hpp`、`src/scene.cpp`、`include/valdi_glass/frame_plan.hpp`、`src/frame_plan.cpp`，目标 `:valdi_glass_scene` | 无；有单元测试 `:scene_test`、`:frame_plan_test` |
 | 渲染器与 RHI | `src/glass_renderer.cpp`、`src/rhi_*.{cpp,mm}` | 场景 |
 | 图层树与场景构建 | 上游 `/snap_drawing`、`/valdi/src/valdi/snap_drawing`，以 `--valdi_drawing_backend=glass` 构建；`skip_drawing/` 只剩 Skia 垫片、玻璃专属文件和尚未并回的覆盖文件 | 场景、文字图集 |
-| 宿主 | `valdi_backend/wasm`、`valdi_backend/android`、`macos/` | 图层树、渲染器 |
+| 宿主核心 | `host/`（`EngineSession`、`IHostPlatform`），目标 `//valdi_glass/host:host_core`；目前 Web 宿主建在它上面 | 图层树、场景 |
+| 宿主 | `valdi_backend/wasm`、`valdi_backend/android`、`valdi_backend/demo`（macOS，旧桥） | 图层树、渲染器 |
 | 组件库 / 展馆 | `glass_kit/`、`valdi_tsx_app/` | Valdi TSX |
 | 着色器（唯一来源） | `shaders/valdi_glass.wgsl` | — |
 

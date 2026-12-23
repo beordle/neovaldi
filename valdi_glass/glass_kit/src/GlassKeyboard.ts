@@ -1,4 +1,5 @@
 import { createProviderComponentWithKeyName } from 'valdi_core/src/provider/createProvider';
+import { GlassMotion } from './GlassMotion';
 import { GlassStore } from './GlassStore';
 
 /** The on-screen keyboard and the field it is typing into, as the app's host reports them. */
@@ -21,7 +22,10 @@ export class GlassKeyboardStore extends GlassStore<GlassKeyboard | undefined> {
     super(undefined);
   }
 
-  /** Sets the keyboard, keeping the current value when nothing in it changed. */
+  /**
+   * Sets the keyboard, keeping the current value when nothing in it changed. The field being
+   * edited moves clear of it, and back, on `GlassMotion.settle`, wherever this is called from.
+   */
   report(keyboard: GlassKeyboard | undefined): void {
     const current = this.current;
     if (
@@ -32,7 +36,7 @@ export class GlassKeyboardStore extends GlassStore<GlassKeyboard | undefined> {
     ) {
       return;
     }
-    this.set(keyboard);
+    this.set(keyboard, GlassMotion.settle);
   }
 }
 

@@ -1,10 +1,10 @@
+import { anchorOfTap, GlassAnchor } from 'glass_kit/src/GlassAnchor';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
-import { anchorOfTap, OverlayAnchor } from '../overlays/OverlayId';
 import { ExhibitCard } from './ExhibitCard';
 
 const { height, spacing, type } = GLASS_METRICS;
@@ -14,7 +14,7 @@ export interface DockTriggersViewModel {
   menuOpen: boolean;
   onToggleDockMinimized: () => void;
   /** Opens the popover menu under the card that was tapped, or closes it. */
-  onToggleMenu: (anchor: OverlayAnchor) => void;
+  onToggleMenu: (anchor: GlassAnchor) => void;
 }
 
 /** Two cards: one shrinks the dock to its minimized form, one opens the popover menu. */

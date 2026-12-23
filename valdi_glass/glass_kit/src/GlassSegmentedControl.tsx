@@ -79,7 +79,7 @@ export class GlassSegmentedControl extends DraggableComponent<
         <LiquidGlass
           {...(lifted ? GlassMaterials.lens : GlassMaterials.selection)}
           // On a light theme the lifted pill keeps its tint, so the label under it stays readable.
-          glassTint={lifted && !theme.isLight ? GlassMaterials.lens.glassTint : theme.selectionTint}
+          glassTint={lifted && !theme.isLight ? theme.lensTint : theme.selectionTint}
           position="absolute"
           left={INSET + (position + 0.5) * segmentWidth - pillWidth / 2}
           top={(height - pillHeight) / 2}

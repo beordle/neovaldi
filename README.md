@@ -61,13 +61,13 @@ NeoValdi 是建立在 [Valdi](./README_VALDI_UPSTREAM.md) 声明式 TypeScript/T
 | 目录 | 说明 |
 | --- | --- |
 | [`valdi_glass/shaders/`](./valdi_glass/shaders) | **单一真源 WGSL 光学着色器** (`valdi_glass.wgsl`) |
-| [`valdi_glass/include/`](./valdi_glass/include) · [`valdi_glass/src/`](./valdi_glass/src) | **底层跨平台光学渲染内核**：`Compositor3L` (`glass_renderer.cpp`)、Vulkan 1.1 RHI (`rhi_vulkan.cpp`)、Apple Metal RHI (`rhi_metal.mm`)、全局空间合批 (`scene.cpp`)、字形图集 (`text_atlas.cpp`) |
+| [`valdi_glass/include/`](./valdi_glass/include) · [`valdi_glass/src/`](./valdi_glass/src) | **底层跨平台光学渲染内核**：`Compositor3L` (`glass_renderer.cpp`)、Vulkan 1.1 RHI (`rhi_vulkan.cpp`)、Apple Metal RHI (`rhi_metal.mm`)、全局空间合批 (`scene.cpp`)、帧规划 (`frame_plan.cpp`)、字形图集 (`text_atlas_macos.mm` / `text_atlas_wasm.cpp`，Android 的在 `valdi_glass/android/jni/`) |
 | [`valdi_glass/skip_drawing/`](./valdi_glass/skip_drawing) | **glass 绘图后端**（`--valdi_drawing_backend=glass`）：Skia 垫片，以及上游 `snap_drawing/` 之外的玻璃文件与覆盖文件；上游源码提供手势竞技场、临界阻尼弹簧 `ScrollLayer`、FreeType+HarfBuzz 文本排版、`SkipGlassSceneBuilder` |
-| [`valdi_glass/valdi_backend/`](./valdi_glass/valdi_backend) | **Valdi 运行时桥接层**：`IViewManager` 对接、Android Vulkan JNI 宿主、macOS Metal 宿主 |
-| [`valdi_glass/valdi_tsx_app/`](./valdi_glass/valdi_tsx_app) | **Apple Tahoe / iOS 26 全套 TSX 组件与画廊应用**：5 大分页、28+ 实证交互组件、120 行访达与活动监视器大表压测 (`MacListBench.tsx`) |
+| [`valdi_glass/valdi_backend/`](./valdi_glass/valdi_backend) | **各平台宿主**：Web（Wasm）宿主、Android Vulkan JNI 宿主、macOS Metal 宿主（仍走旧的 `IViewManager` 桥）。与平台无关的宿主核心在 [`valdi_glass/host/`](./valdi_glass/host) |
+| [`valdi_glass/valdi_tsx_app/`](./valdi_glass/valdi_tsx_app) | **Apple Tahoe / iOS 26 全套 TSX 组件与画廊应用**：5 大分页、28+ 实证交互组件、访达大纲、活动监视器表格与 108 行长列表压测 (`exhibits/MacListBenchExhibit.tsx`)。组件库在 [`valdi_glass/glass_kit/`](./valdi_glass/glass_kit)，使用指南见其 [`README.md`](./valdi_glass/glass_kit/README.md) |
 | [`valdi_glass/web/`](./valdi_glass/web) | **WebGPU 浏览器运行端（可安装 PWA）**：`index.html` 以 1 点 = 1 CSS 像素铺满视口并禁止页面缩放，加载同构 `wasm/neovaldi_wasm_bin.wasm`；`rhi_webgpu.mjs` 负责合成，`sw.js` 提供离线启动 |
 | [`valdi_glass/android/`](./valdi_glass/android) | **Android Vulkan 1.1 打包与真机部署流水线** (`build_official_valdi_apk.sh`) |
-| [`valdi_glass/tools/`](./valdi_glass/tools) | **WGSL 跨平台着色器编译管线** (`compile_shaders.mjs`：WGSL → SPIR-V + Metal MSL) |
+| [`valdi_glass/tools/`](./valdi_glass/tools) | **WGSL 跨平台着色器编译管线** (`compile_shaders.mjs`：WGSL → SPIR-V + Metal MSL)，以及构建、生成与检查脚本，见 [`valdi_glass/README.md`](./valdi_glass/README.md) |
 | [`valdi/`](./valdi) · [`valdi_core/`](./valdi_core) · [`compiler/`](./compiler) · [`bzl/`](./bzl) | **内置完整 Valdi 核心底座**（上游原始说明见 [`README_VALDI_UPSTREAM.md`](./README_VALDI_UPSTREAM.md)） |
 
 ---
@@ -98,12 +98,14 @@ bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
 bash valdi_glass/tools/build_wasm_webgpu.sh   # 构建 neovaldi_wasm_bin.{js,wasm} 并放入 valdi_glass/web/wasm/
 # 等价于：bazel build --config=glass_wasm //valdi_glass/valdi_backend:neovaldi_wasm，再拷贝产物
 ```
-然后在 `valdi_glass/web/` 下启动任意本地静态 HTTP 服务（如 `npx serve valdi_glass/web`），使用支持 WebGPU 的浏览器打开 `index.html`。加上 `?debug` 可显示帧统计。
+然后在 `valdi_glass/web/` 下启动本地静态 HTTP 服务（`python3 valdi_glass/tools/serve_webgpu.py`，端口 8765，不缓存；或任意静态服务），使用支持 WebGPU 的浏览器打开 `index.html`。加上 `?debug` 可显示帧统计。
 
 ---
 
 ## 视觉与架构规范
 
-- [`valdi_glass/STYLE_CONSTITUTION.md`](./valdi_glass/STYLE_CONSTITUTION.md)：液态玻璃光学不变量与 4 条渲染红线规范
+- [`valdi_glass/STYLE_CONSTITUTION.md`](./valdi_glass/STYLE_CONSTITUTION.md)：液态玻璃光学不变量与 6 条渲染红线规范
+- [`valdi_glass/README.md`](./valdi_glass/README.md)：`valdi_glass/` 的目录地图、构建与部署方法、全部检查
+- [`valdi_glass/glass_kit/README.md`](./valdi_glass/glass_kit/README.md)：组件库使用指南
 - [`valdi_glass/SPEC.md`](./valdi_glass/SPEC.md)：渲染管线、RHI 抽象与跨平台材质规格说明
 - [`LICENSE`](./LICENSE) & [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)：开源许可声明

@@ -27,7 +27,7 @@
 
 ## 第二层：上层材质基因轴（物理介质隐喻）
 
-在不违背上述 6 条不变量的前提下，所有品牌主题通过 **4 套自洽的物理介质基因**（当前预设见 `valdi_tsx_app/src/theme/tokens.ts` 的 `GLASS_MATERIALS`）驱动：
+在不违背上述 6 条不变量的前提下，所有品牌主题通过 **4 套自洽的物理介质基因**（当前预设见 `valdi_tsx_app/src/theme/GalleryOptics.ts` 的 `GLASS_MATERIALS`）驱动：
 
 | 介质主题 (`material`) | 物理隐喻 | 高度剖面 $h(t)$ (`profileMode`) | 模糊与微质感 (`frostGrain`) | 色散 (`zeroDispersion`) | 动效与融合 (`allowMerge` / `allowSquish`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -40,7 +40,7 @@
 
 ## 第三层：4 极端背景压力测试验收闭环
 
-任何材质主题或 Shader 修改后，必须在 Gallery 内置的 **「4-Background Stress Test」** 页面同时验收：
+任何材质主题或 Shader 修改后，必须在以下四种背景上同时验收（展馆目前没有内置这四种背景的页面，需要自备）：
 1. **纯白背景（Pure White `#FFFFFF`）**：边界轮廓、Holding Tone、亮底极性不脏灰；
 2. **纯黑背景（Pure Black `#000000`）**：1px 菲涅尔高光不丢失、轮廓不死黑；
 3. **高对比密排小字 + 滚动（Dense Text）**：中心文字可读性、120Hz 滚动 Karis 抗闪烁；

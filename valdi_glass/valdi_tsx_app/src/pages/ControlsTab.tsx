@@ -1,3 +1,4 @@
+import { GlassAnchor } from 'glass_kit/src/GlassAnchor';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { Component } from 'valdi_core/src/Component';
 import { ButtonStylesExhibit } from '../exhibits/ButtonStylesExhibit';
@@ -6,7 +7,7 @@ import { ExhibitMemory } from '../exhibits/Exhibit';
 import { MorphCapsuleExhibit } from '../exhibits/MorphCapsuleExhibit';
 import { NowPlayingExhibit } from '../exhibits/NowPlayingExhibit';
 import { ScrollEdgeExhibit } from '../exhibits/ScrollEdgeExhibit';
-import { OverlayAnchor, OverlayId } from '../overlays/OverlayId';
+import { OverlayId } from '../overlays/OverlayId';
 
 export interface ControlsTabViewModel {
   memory: ExhibitMemory;
@@ -18,7 +19,7 @@ export interface ControlsTabViewModel {
   showActionToast: (message: string) => void;
   onToggleDockMinimized: () => void;
   /** Presents an overlay, or dismisses it if it is showing, on `motion` if given. */
-  onToggleOverlay: (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: OverlayAnchor) => void;
+  onToggleOverlay: (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: GlassAnchor) => void;
 }
 
 /** The second page: button styles, the morphing capsule, the dock triggers and the player. */
@@ -27,7 +28,7 @@ export class ControlsTab extends Component<ControlsTabViewModel> {
     this.viewModel.onToggleOverlay('sheet');
   };
 
-  private onToggleMenu = (anchor: OverlayAnchor): void => {
+  private onToggleMenu = (anchor: GlassAnchor): void => {
     this.viewModel.onToggleOverlay('menu', undefined, anchor);
   };
 

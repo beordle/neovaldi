@@ -1,3 +1,4 @@
+import { GlassAnchor, GlassAnchorBounds, hangFrom } from 'glass_kit/src/GlassAnchor';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
@@ -6,8 +7,7 @@ import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { MENU_CHOICES, PullMenuSource } from '../stores/PullMenuStore';
-import { hangFrom, OverlayAnchor, OverlayBounds } from './OverlayId';
-import { MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
@@ -24,10 +24,10 @@ const MENU_HEIGHT =
   height.pill;
 
 export interface PullMenuViewModel extends OverlayViewModel {
-  /** The card that opened the menu, which it hangs from. Without one the menu is centred. */
-  anchor?: OverlayAnchor;
+  /** Where the card that opened the menu was, which it hangs from. Without one the menu is centred. */
+  anchor?: GlassAnchor;
   /** The screen the menu stays on, and the gap it keeps to its card. */
-  bounds: OverlayBounds;
+  bounds: GlassAnchorBounds;
   gap: number;
 }
 
@@ -36,9 +36,6 @@ export interface PullMenuViewModel extends OverlayViewModel {
  * choice and the badge are the pull menu store's, which the menu's trigger card and the dock show.
  */
 export class PullMenuOverlay extends PresentedOverlay<PullMenuViewModel> {
-  /** Where the menu last hung, kept while it leaves, when its anchor is already gone. */
-  private place?: { left: number; top: number };
-
   private readonly pullMenuSource = new PullMenuSource(this);
 
   private readonly choiceHandlers = MENU_CHOICES.map(choice => () => {
@@ -57,14 +54,17 @@ export class PullMenuOverlay extends PresentedOverlay<PullMenuViewModel> {
 
   onRender(): void {
     const { open, anchor, bounds, gap, onDismiss } = this.viewModel;
-    if (anchor !== undefined) {
-      this.place = hangFrom(anchor, MENU_WIDTH, MENU_HEIGHT, bounds, gap);
-    }
-    const place = this.place;
-    const { panelTint, secondaryText, accentText, destructiveText } = this.themeSource.resolve();
+    const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, MENU_HEIGHT, bounds, gap);
+    const { panelTint, secondaryText, accentText, destructiveText, modalScrim } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     const { choice: menuChoice, badgeCount } = this.pullMenuSource.resolve();
-    <GlassOverlay open={open} onDismiss={onDismiss} placement={place === undefined ? 'center' : 'free'} scrimColor={MODAL_SCRIM}>
+    <GlassOverlay
+      open={open}
+      onDismiss={onDismiss}
+      placement={place === undefined ? 'center' : 'free'}
+      anchored={place !== undefined}
+      scrimColor={modalScrim}
+    >
       <LiquidGlass
         {...GlassMaterials.menu}
         position={place === undefined ? undefined : 'absolute'}

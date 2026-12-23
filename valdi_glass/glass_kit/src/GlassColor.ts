@@ -163,6 +163,16 @@ function presentedLuminance(hex: string): number {
   return 0.2126 * present(rgb[0]) + 0.7152 * present(rgb[1]) + 0.0722 * present(rgb[2]);
 }
 
+/**
+ * How light an opaque colour looks as it is presented, 0 (black) to 100 (white): CIE L*. Equal
+ * steps of it look like equal steps, which equal steps of luminance do not, so it is what a
+ * dimming is measured in.
+ */
+export function lightness(hex: string): number {
+  const y = presentedLuminance(hex);
+  return y > 216 / 24389 ? 116 * Math.cbrt(y) - 16 : (24389 / 27) * y;
+}
+
 /** The WCAG contrast ratio, 1 to 21, of two opaque colours as they are presented. */
 export function contrast(a: string, b: string): number {
   const la = presentedLuminance(a);

@@ -3,6 +3,7 @@ import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { DragEvent, TouchEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
 import { Track } from './GlassGeometry';
+import { glassInteraction } from './GlassInteraction';
 import { GlassMotion } from './GlassMotion';
 
 /** The release velocity is measured over the last stretch of movement, between one and two of these long, in seconds. */
@@ -247,6 +248,19 @@ export class DragGesture {
     return this.active;
   }
 
+  private releasesHoldOnDestroy = false;
+
+  /** Tells `GlassInteraction` that a finger is on the element, so that building waits for it to lift. */
+  private hold(): void {
+    glassInteraction.hold(this);
+    if (!this.releasesHoldOnDestroy) {
+      // An element destroyed under the finger is never told that the finger lifted.
+      this.releasesHoldOnDestroy = this.owner.registerDisposable(this.release);
+    }
+  }
+
+  private release = (): void => glassInteraction.release(this);
+
   // A drag that begins when the finger lands: one stream of touch events, measured in the element.
   private onTouch = (event: TouchEvent): void => {
     if (this.owner.isDestroyed()) {
@@ -263,6 +277,7 @@ export class DragGesture {
       this.downY = event.y;
       this.downScreenX = event.absoluteX;
       this.downScreenY = event.absoluteY;
+      this.hold();
       this.config.onPress?.(true);
       this.begin(event.x, event.y, time);
       return;
@@ -278,6 +293,7 @@ export class DragGesture {
     } else {
       // Ended, or a failed touch, which arrives without a state.
       this.track(event.x - this.downX, event.y - this.downY, time, false);
+      this.release();
       this.end(time, this.takenByScroll(event));
       this.config.onPress?.(false);
     }
@@ -295,11 +311,13 @@ export class DragGesture {
     this.downKnown = true;
     this.downX = event.absoluteX;
     this.downY = event.absoluteY;
+    this.hold();
     this.config.onPress?.(true);
   };
 
   private onTouchEnd = (event: TouchEvent): void => {
     this.downKnown = false;
+    this.release();
     if (this.owner.isDestroyed()) {
       return;
     }
