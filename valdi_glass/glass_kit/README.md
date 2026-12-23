@@ -70,7 +70,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
 | 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassSegmentedControl`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
-| 容器与浮层 | `GlassOverlay.tsx`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、常驻分页、延迟构建 |
+| 容器与浮层 | `GlassOverlay.tsx`、`GlassAnchor.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
@@ -352,6 +352,7 @@ class Key extends PressableComponent<TappableViewModel> {
 - `onDismiss`：点内容之外，或把内容拖走时调用。
 - `placement`（`GlassOverlayPlacement`）：`center`（默认）居中；`bottom` / `top` / `left` / `right` 贴那条边，沿边居中，除非内容自己的 `alignSelf` 另说；`free` 把定位交给内容自己，用于挂在别的元素上的表面。
 - `modal`：是否占据屏幕（外面的触摸到不了下面，点外面关闭）。横幅和提示条设为 `false`，浮在仍可用的屏幕上。默认 `true`。
+- `anchored`：内容是否挂在某个元素上（位置由呈现时那个元素的位置算出，见下面的 `hangFrom`）。为真时，浮层打开期间自己的尺寸一变（窗口缩放、转屏），那个元素已经不在原处，浮层就以 `GlassMotion.dismiss` 调 `onDismiss`，和平台菜单在窗口变化时收起一样。默认 `false`。
 - `scrimColor`：模态浮层后面压暗用的颜色；不给就不压暗。
 - `edgeInset`：内容与所贴边之间留的空。
 - `transition`（`GlassOverlayTransition`）：`fade`（默认）在一小段位移上淡入淡出；`slide` 从所贴边之外整个移入。
@@ -366,6 +367,24 @@ class Key extends PressableComponent<TappableViewModel> {
 ```
 
 要点：浮层跟随 `open`，要它有进出动画，就在 `animate(GlassMotion.open | GlassMotion.dismiss, ...)` 里改 `open`；把它放在要盖住的元素的最后一个子元素；它一直挂着（关闭时也在树里），这样才能做退出动画。
+
+### `GlassAnchor`、`GlassAnchorBounds`、`anchorOfTap`、`hangFrom`、`GlassAnchors`、`anchorsPresenting`、`resizeDismisses`
+
+挂在别的元素上的表面（菜单、气泡）放在哪里。
+
+- `GlassAnchor`：被挂元素的位置（`x`、`y`、`width`、`height`，自浮层左上角量）。`anchorOfTap(tap, size)` 由一次点击算出它：触摸在元素内和在根内的坐标之差是元素的原点，`size` 是元素 `onLayout` 报的尺寸。
+- `hangFrom(anchor, width, height, bounds, gap)`：`width`×`height` 的表面挂在锚点下方、右边对齐，只挪动到留在 `bounds`（`GlassAnchorBounds`：`width`、`height` 和要留的 `top`、`bottom`、`side` 边距）之内为止；下方放不下就挂到上方。返回 `{ left, top }`，给 `placement="free"` 的浮层里绝对定位的内容用。
+- `GlassAnchors<Id>`、`anchorsPresenting(anchors, id, anchor)`：一组呈现各自上次呈现时的锚点。锚点从呈现起属于那次呈现，直到它再次被呈现：离场途中位置不变（不管后面又呈现了什么），不带锚点再呈现时不会沿用旧位置。应用把这张表放在状态里，呈现前用 `anchorsPresenting` 更新它。
+- `resizeDismisses(open, anchored, previous, next)`：`GlassOverlay` 的 `anchored` 用的判断，第一次量到尺寸不算变化。
+
+```tsx
+const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, MENU_HEIGHT, bounds, 8);
+<GlassOverlay open={open} onDismiss={onDismiss} placement={place === undefined ? 'center' : 'free'} anchored={place !== undefined}>
+  <LiquidGlass {...GlassMaterials.menu} position={place === undefined ? undefined : 'absolute'} left={place?.left} top={place?.top} width={MENU_WIDTH} />
+</GlassOverlay>;
+```
+
+要点：锚点是点击那一刻量的，之后不会跟着元素走；所以挂着的浮层要给 `anchored`，尺寸一变就收起，而不是留在旧位置。不要把算出的位置存在组件字段里：它由锚点表和当前边界每次算出。
 
 `GlassPager` 与 `GlassDeferred` 见第 13 节。
 
@@ -827,7 +846,7 @@ const PAGES: readonly string[] = ['inbox', 'settings'];
 | `TahoeGlassApp.tsx` | 展馆的根。拥有主题选择、当前标签、哪个浮层在呈现、横幅和撤销提示；创建并提供所有仓库（主题、键盘、光学设置、色样、日期、下拉菜单、显示设置、放大镜、主题选择）；宿主给的 `compact` 为真时用 `GlassPager` 渲染五页，否则渲染宽屏布局 `DesktopGallery` |
 | `pages/` | 每个标签一页（`ControlCenterTab`、`ControlsTab`、`ModalsTab`、`ListTab`、`InteractiveTab`），以及宽屏布局 `DesktopGallery`。页只是把展品排起来，把根给的回调分下去 |
 | `exhibits/` | 展品，一种材质或一种控件一个。`Exhibit.ts` 是拥有自己状态的展品的基类和 `ExhibitMemory`；`ExhibitCard.tsx` 是展品所在的玻璃卡片 |
-| `overlays/` | 浮在页面之上的表面（提示框、操作列表、面板、日期选择器、菜单、横幅、撤销提示……），都建在 `GlassOverlay` 上。`OverlayId.ts` 列出一次只呈现一个的浮层，并有锚点计算；`PresentedOverlay.ts` 是它们的基类 |
+| `overlays/` | 浮在页面之上的表面（提示框、操作列表、面板、日期选择器、菜单、横幅、撤销提示……），都建在 `GlassOverlay` 上。`OverlayId.ts` 列出一次只呈现一个的浮层（锚点计算在库的 `GlassAnchor.ts`）；`PresentedOverlay.ts` 是它们的基类 |
 | `gallery/` | 展馆自己的界面框架：`Chrome.tsx`（壁纸与页头）、`Dock.tsx`（底栏：标签栏加搜索与面板按钮）、`Overlays.tsx`（所有浮层挂载的地方，在合成器的浮层上）、`LayoutInsets.ts`（避开系统界面的边距） |
 | `stores/` | 展馆的仓库，每个是一个 `GlassStore` 子类加它的 Provider 和 `StoreSource` 子类。`StoreSource.ts` 在 `GlassStoreReader` 上加了一个兜底值 |
 | `theme/` | `themes.ts`（主题目录 `GALLERY_THEMES` 与自定义主题的槽）、`GalleryThemeResolver.ts`（一个选择对应哪个主题，带缓存：选择、配方、强调色不变就返回同一个主题对象）、`GalleryOptics.ts`（访客选的材质、模糊、折射，以及卡片从中取什么） |

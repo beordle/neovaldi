@@ -21,6 +21,8 @@ export interface PopoverMenuViewModel extends OverlayViewModel {
   /** Left and top edge of the menu, which hangs from the card that opens it. */
   left: number;
   top: number;
+  /** Whether that place was found from where the card was when the menu was presented. */
+  anchored: boolean;
   onSelectTheme: (index: number) => void;
   onOpenMaterialSheet: () => void;
 }
@@ -40,10 +42,10 @@ export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
   }
 
   onRender(): void {
-    const { open, left, top, onDismiss } = this.viewModel;
+    const { open, left, top, anchored, onDismiss } = this.viewModel;
     const { panelTint } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
-    <GlassOverlay open={open} onDismiss={onDismiss} placement="free">
+    <GlassOverlay open={open} onDismiss={onDismiss} placement="free" anchored={anchored}>
       <LiquidGlass
         {...GlassMaterials.sheet}
         position="absolute"

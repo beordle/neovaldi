@@ -1,3 +1,4 @@
+import { anchorOfTap, GlassAnchor } from 'glass_kit/src/GlassAnchor';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
@@ -6,7 +7,6 @@ import { DateSelectionSource } from '../stores/DateSelectionStore';
 import { PullMenuSource } from '../stores/PullMenuStore';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
-import { anchorOfTap, OverlayAnchor } from '../overlays/OverlayId';
 import { ExhibitCard } from './ExhibitCard';
 
 const { height, spacing, type } = GLASS_METRICS;
@@ -16,7 +16,7 @@ const BADGE_SIZE = type.title.height;
 export interface PickerTriggersViewModel {
   onOpenDatePicker: () => void;
   /** Opens the pull-down menu under the card that was tapped. */
-  onOpenPullMenu: (anchor: OverlayAnchor) => void;
+  onOpenPullMenu: (anchor: GlassAnchor) => void;
 }
 
 /** Two cards opening the calendar and the pull-down menu; each shows the overlay's current choice. */

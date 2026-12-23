@@ -1,3 +1,4 @@
+import { GlassAnchor, GlassAnchors, anchorsPresenting } from 'glass_kit/src/GlassAnchor';
 import { GlassKeyboardProvider, GlassKeyboardStore } from 'glass_kit/src/GlassKeyboard';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPager } from 'glass_kit/src/GlassPager';
@@ -12,7 +13,7 @@ import { GalleryHeader, GalleryWallpaper } from './gallery/Chrome';
 import { GalleryDock } from './gallery/Dock';
 import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN, computeLayoutInsets } from './gallery/LayoutInsets';
 import { GalleryOverlays } from './gallery/Overlays';
-import { OverlayAnchor, OverlayId } from './overlays/OverlayId';
+import { OverlayId } from './overlays/OverlayId';
 import { ControlCenterTab } from './pages/ControlCenterTab';
 import { ControlsTab } from './pages/ControlsTab';
 import { DesktopGallery } from './pages/DesktopGallery';
@@ -74,9 +75,8 @@ interface TahoeGlassState {
   // Overlays
   /** The overlay taking the screen, if any. Presenting another replaces it. */
   presentedOverlay?: OverlayId;
-  /** Where the element that opened an overlay is, and which overlay: the one that hangs from it. */
-  overlayAnchor?: OverlayAnchor;
-  anchoredOverlay?: OverlayId;
+  /** Where the element each overlay hangs from was when the overlay was last presented; none for one presented without. */
+  overlayAnchors: GlassAnchors<OverlayId>;
   /** Size of the root, which anchored overlays stay inside and the list page fills. Zero until it is laid out. */
   rootWidth: number;
   rootHeight: number;
@@ -121,6 +121,7 @@ const THEME_TRANSITION: PresetCurveAnimationOptions = { duration: 0.35, curve: A
 export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeGlassState, TahoeGlassContext> {
   state: TahoeGlassState = {
     themeIndex: 0,
+    overlayAnchors: {},
     customRecipe: { ...DEFAULT_THEME_RECIPE, seed: newThemeSeed() },
     rootWidth: 0,
     rootHeight: 0,
@@ -266,14 +267,14 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
    * Presents `overlay` in place of whichever one is showing. It arrives on its own spring
    * unless `motion`, one of the `GlassMotion` tokens, is given.
    */
-  private present = (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: OverlayAnchor): void => {
+  private present = (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: GlassAnchor): void => {
     // The anchor is in place before the overlay animates in, so it arrives where it hangs rather than travelling there.
-    this.setState({ overlayAnchor: anchor, anchoredOverlay: anchor === undefined ? undefined : overlay });
+    this.setState({ overlayAnchors: anchorsPresenting(this.state.overlayAnchors, overlay, anchor) });
     this.animateSpring({ presentedOverlay: overlay }, motion ?? OVERLAY_ARRIVAL[overlay] ?? GlassMotion.open);
   };
 
   /** Presents `overlay`, or dismisses it if it is the one showing; either way on the spring `present` would use. */
-  private toggle = (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: OverlayAnchor): void => {
+  private toggle = (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: GlassAnchor): void => {
     if (this.state.presentedOverlay === overlay) {
       this.dismiss(motion ?? OVERLAY_ARRIVAL[overlay] ?? GlassMotion.open);
     } else {
@@ -443,8 +444,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         insets={insets}
         pageScrollY={this.pageScrollY[PAGES[s.activeTab]] ?? 0}
         presented={s.presentedOverlay}
-        anchor={s.overlayAnchor}
-        anchoredOverlay={s.anchoredOverlay}
+        anchors={s.overlayAnchors}
         rootWidth={s.rootWidth}
         rootHeight={s.rootHeight}
         bannerOpen={s.bannerOpen}

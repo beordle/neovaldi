@@ -17,6 +17,8 @@ export type {
   SurfaceViewAttributes,
   VariableBlurViewModel,
 } from './GlassAttributes';
+export { anchorOfTap, anchorsPresenting, hangFrom, resizeDismisses } from './GlassAnchor';
+export type { GlassAnchor, GlassAnchorBounds, GlassAnchors } from './GlassAnchor';
 export { GlassButton } from './GlassButton';
 export type { GlassButtonRole, GlassButtonViewModel } from './GlassButton';
 export { GlassDeferred } from './GlassDeferred';

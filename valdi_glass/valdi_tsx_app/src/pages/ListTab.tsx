@@ -1,3 +1,4 @@
+import { GlassAnchor } from 'glass_kit/src/GlassAnchor';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
@@ -10,7 +11,7 @@ import { PickerTriggersExhibit } from '../exhibits/PickerTriggersExhibit';
 import { ProgressExhibit } from '../exhibits/ProgressExhibit';
 import { SwipeRowExhibit } from '../exhibits/SwipeRowExhibit';
 import { GALLERY_HEADER_HEIGHT } from '../gallery/Chrome';
-import { OverlayAnchor, OverlayId } from '../overlays/OverlayId';
+import { OverlayId } from '../overlays/OverlayId';
 
 /** What the mode control takes of the page, with the gap under it. */
 const MODE_CONTROL_HEIGHT = GLASS_METRICS.height.compact + GLASS_METRICS.spacing.cardGap;
@@ -19,7 +20,7 @@ const LIST_MODE_LABELS = ['表单与菜单', '访达与监视器 (120)'];
 
 export interface ListTabViewModel extends ExhibitViewModel {
   /** Presents an overlay in place of whichever one is showing. */
-  onPresent: (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: OverlayAnchor) => void;
+  onPresent: (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: GlassAnchor) => void;
   /** Height of the page that shows above the dock when it is scrolled to its top. */
   pageHeight: number;
   showUndoToast: (message: string, undo?: () => void) => void;
@@ -50,7 +51,7 @@ export class ListTab extends Exhibit<ListTabViewModel, ListTabState> {
     this.viewModel.onPresent('datePicker');
   };
 
-  private onOpenPullMenu = (anchor: OverlayAnchor): void => {
+  private onOpenPullMenu = (anchor: GlassAnchor): void => {
     this.viewModel.onPresent('pullMenu', undefined, anchor);
   };
 
