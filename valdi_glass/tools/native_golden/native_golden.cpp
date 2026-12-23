@@ -665,6 +665,60 @@ GlassScene scene_glyphs(float text_x) {
     return s;
 }
 
+// (y) A long list scrolled by `scroll` points under the dock: 40 rows, each a shadow, a card
+// with a thumbnail and a line of text (three batches a row), of which about seven are on screen.
+// Off the screen as well: a frosted card and a JFA glyph glass in the list, 2000 points down,
+// and a sheet parked below the screen in the overlay. What is off the screen is not planned
+// (FramePlanner, "what cannot draw is not planned").
+GlassScene scene_scrolled_list(float scroll, bool with_dock = true) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    const uint32_t thumbs[6] = {0xF59E0B, 0x10B981, 0x3B82F6, 0xEC4899, 0x8B5CF6, 0x14B8A6};
+    for (int i = 0; i < 40; ++i) {
+        const float y = 40.0f + static_cast<float>(i) * 96.0f - scroll;
+        ShadowInstance sh{};
+        sh.x = 20; sh.y = y; sh.w = 320; sh.h = 80;
+        sh.radius = 18; sh.blur = 8; sh.offset_y = 4;
+        sh.color_a = 0.35f;
+        sh.squircle_n = 4.0f;
+        s.push_shadow(sh);
+        s.push_quad(quad(20, y, 320, 80, 0xF8FAFC, 1.0f, 18));
+        s.push_quad(quad(32, y + 12, 56, 56, thumbs[i % 6], 1.0f, 12));
+        s.push_mono_sprite(sprite(kGlyphText, 100, y + 24, 160, 32, 0x0F172A, kSpriteVibrancyNone));
+    }
+    const float far_y = 2000.0f - scroll;
+    const uint32_t card = s.push_glass_bg(glass(40, far_y, 280, 120, 28));
+    s.push_quad(quad(60, far_y + 20, 80, 80, 0xFFFFFF, 1.0f, 16));
+    s.push_glass_fg(card);
+    s.push_jfa_glass(jfa_glyph(kGlyphRing, 132, far_y + 200.0f, 96));
+    if (with_dock) push_dock(s);
+    s.active_layer = CompositorLayer::Overlay;
+    const uint32_t sheet = s.push_glass_bg(glass(0, kH + 60.0f, kW, 300, 36));
+    s.push_quad(quad(150, kH + 76.0f, 60, 6, 0xFFFFFF, 0.6f, 3));
+    s.push_glass_fg(sheet);
+    return s;
+}
+
+// (z) Poly sprites drawn from the renderer's own texture, one in the wallpaper and one in the
+// page, under the dock. The renderer draws them from its placeholder picture until the atlas
+// has a colour glyph, and from the colour atlas after that: the scene does not change.
+GlassScene scene_poly_sprites(uint32_t first_thumb = 0xF59E0B) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    PolySpriteInstance in_wallpaper{};
+    in_wallpaper.x = 230; in_wallpaper.y = 40; in_wallpaper.w = 96; in_wallpaper.h = 96;
+    in_wallpaper.u1 = 0.25f; in_wallpaper.v1 = 0.25f;
+    in_wallpaper.opacity = 1.0f; in_wallpaper.radius = 12; in_wallpaper.squircle_n = 4.0f;
+    s.push_poly_sprite(in_wallpaper);
+    push_page(s, first_thumb);
+    PolySpriteInstance in_page = in_wallpaper;
+    in_page.x = 240; in_page.y = 150; in_page.w = 64; in_page.h = 64;
+    s.push_poly_sprite(in_page);
+    push_dock(s);
+    return s;
+}
+
 // (s) The page alone, no overlay.
 GlassScene scene_page(uint32_t first_thumb = 0xF59E0B) {
     GlassScene s = new_scene();
@@ -721,6 +775,9 @@ enum class Before {
     // (IGlassRenderer::set_use_frame_plan). Only for the renderer under test of a planned run.
     UseDefaultPath,
     UseFramePlan,
+    // The atlas gets its first colour glyph: from then on the renderer draws poly sprites
+    // without an external texture from the colour atlas.
+    AddColourGlyph,
 };
 
 struct Frame {
@@ -819,6 +876,23 @@ struct Runner {
             case Before::RepackAtlas: session.glyphs.atlas.mark_full_reset(); break;
             case Before::UseDefaultPath: if (under_test) session.renderer->set_use_frame_plan(false); break;
             case Before::UseFramePlan: if (under_test) session.renderer->set_use_frame_plan(true); break;
+            case Before::AddColourGlyph: {
+                // Stripes, over the corner of the colour atlas the sprites of scene_poly_sprites show.
+                constexpr int kSide = 200;
+                std::vector<uint8_t> px(size_t(kSide) * kSide * 4);
+                for (int y = 0; y < kSide; ++y) {
+                    for (int x = 0; x < kSide; ++x) {
+                        uint8_t* p = &px[(size_t(y) * kSide + x) * 4];
+                        const bool stripe = ((x + y) / 20) % 2 == 0;
+                        p[0] = stripe ? 255 : 20; p[1] = stripe ? 40 : 200; p[2] = stripe ? 40 : 255; p[3] = 255;
+                    }
+                }
+                if (!session.glyphs.atlas.insert_rgba_sprite(0xC0104, kSide, kSide, px.data(), size_t(kSide) * 4)) {
+                    std::fprintf(stderr, "atlas: no room for the colour glyph\n");
+                    std::exit(2);
+                }
+                break;
+            }
         }
     }
 
@@ -904,7 +978,11 @@ struct Runner {
             // The same scene from a renderer that holds nothing; on the frame plan, one that
             // also keeps nothing (every frame in full), whatever path the frame was drawn by.
             auto fresh = new_session(opt.planned, false);
-            apply(f.before == Before::RepackAtlas ? f.before : Before::Nothing, *fresh, false);
+            // What was done to the atlas before this frame and the ones before it.
+            for (size_t k = 0; k <= i; ++k) {
+                const Before b = seq.frames[k].before;
+                if (b == Before::AddColourGlyph || (k == i && b == Before::RepackAtlas)) apply(b, *fresh, false);
+            }
             const Image ref = render(*fresh, f.scene, name + ".fresh");
             const Diff d = diff_of(img, ref);
             std::printf("    retained vs fresh: %s\n", describe(d).c_str());
@@ -1071,6 +1149,16 @@ std::vector<Sequence> all_sequences() {
     s.push_back({"x_seq_overlay_comes_and_goes",
                  {{"f1_page", scene_page()}, {"f2_dock", scene_dock()}, {"f3_page", scene_page()}, {"f4_dock_thumb", scene_dock(0.0f, 0xDC2626)},
                   {"f5_vibrant", scene_overlay_vibrant(2)}, {"f6_vibrant_no_glass", scene_overlay_vibrant(0)}}});
+    // What is off the screen (the planner culls; PLAN.md A2 #2).
+    s.push_back({"y_offscreen_list", {{"f1", scene_scrolled_list(0)}}});
+    s.push_back({"y_seq_list_scrolls",
+                 {{"f1_top", scene_scrolled_list(0)}, {"f2_300", scene_scrolled_list(300)}, {"f3_324", scene_scrolled_list(324)},
+                  {"f4_1500", scene_scrolled_list(1500)}, {"f5_1500_same", scene_scrolled_list(1500)},
+                  {"f6_glass_card_in_view", scene_scrolled_list(1700)}, {"f7_no_dock", scene_scrolled_list(1700, false)}}});
+    // What a kept picture was drawn from besides the scene: the texture of the poly sprites.
+    s.push_back({"z_seq_first_colour_glyph",
+                 {{"f1", scene_poly_sprites()}, {"f2_colour_glyph", scene_poly_sprites(), Before::AddColourGlyph},
+                  {"f3_same", scene_poly_sprites()}, {"f4_thumb", scene_poly_sprites(0xDC2626)}}});
     return s;
 }
 
