@@ -146,7 +146,11 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
     });
   }
 
-  /** One page, `offset` pages to the right of the one showing. */
+  /**
+   * One page, `offset` pages after the one showing. `left` is measured from the edge the layout
+   * starts at, so the page showing fills the viewport in either direction of writing, and the
+   * pages after it sit to its right in a left-to-right layout and to its left in a right-to-left one.
+   */
   private renderPage(page: string, offset: number): void {
     const vm = this.viewModel;
     const handlers = this.scrollHandlersOf(page);
