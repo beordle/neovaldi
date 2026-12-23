@@ -12,6 +12,10 @@
 #ifdef __ANDROID__
 #include <android/log.h>
 #endif
+// VALDI_GLASS_MOBILE_PROFILE: build the two choices this file makes for Android (RGBA8 sRGB
+// targets; a backdrop pyramid that is only downsampled, straight into mip views) on another
+// platform, so tools/native_golden can render them on a desktop software Vulkan device. It
+// changes nothing where __ANDROID__ is defined.
 
 namespace valdi_glass {
 
@@ -218,7 +222,7 @@ private:
         destroy_targets();
         rt_w_ = w;
         rt_h_ = h;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(VALDI_GLASS_MOBILE_PROFILE)
         const RhiPixelFormat scene_fmt = RhiPixelFormat::RGBA8Unorm_sRGB;
         rt_scene_       = dev_->create_texture(w, h, scene_fmt);
         rt_content_     = dev_->create_texture(w, h, scene_fmt);
@@ -335,7 +339,7 @@ private:
             enc.blit_texture(src_tex, 0, dst_mip, 0, px_w, px_h);
         }
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(VALDI_GLASS_MOBILE_PROFILE)
         const RhiTextureHandle* mip_views =
             (dst_mip.id == rt_bg_mip_.id) ? rt_bg_mip_views_ :
             ((dst_mip.id == rt_overlay_mip_.id) ? rt_overlay_mip_views_ : nullptr);

@@ -1,0 +1,42 @@
+a_card 720x1280 mean=144.25,120.74,167.47 hash=2e61b65be02bee8b
+b_content_over_content 720x1280 mean=154.39,130.64,176.40 hash=9946b6f168ac5c83
+c_dock 720x1280 mean=179.88,173.09,192.73 hash=c7fbb60ee44b2b9d
+d_overlay_lens 720x1280 mean=179.76,174.89,194.14 hash=af103b26cc559f74
+d2_overlay_lens_on_dock 720x1280 mean=179.99,173.15,192.80 hash=93cfd3bae0b895a3
+e_overlay_vibrant_only 720x1280 mean=92.73,98.11,115.95 hash=a30d9cb020dcf581
+e_overlay_vibrant_glass_far 720x1280 mean=93.91,99.20,116.85 hash=7065de99a18800f2
+e_overlay_vibrant_glass_near 720x1280 mean=93.38,98.76,116.57 hash=094d52e79164c5f4
+f_jfa_two_glyphs 720x1280 mean=146.11,117.04,169.54 hash=913d9dfdf09ab2a2
+f_jfa_cross_alone 720x1280 mean=145.46,116.01,169.50 hash=00e585b99a51b39e
+f_jfa_none 720x1280 mean=145.26,115.57,169.19 hash=8e8d6d9f26f8254d
+g_alpha_gradient 720x1280 mean=122.70,97.16,132.96 hash=c45a29a7dba600ee
+g_alpha_gradient_none 720x1280 mean=144.46,113.99,169.07 hash=3f5e491b55d3b175
+h_clipped_background 720x1280 mean=165.46,138.44,173.48 hash=8a69defad9ddc108
+l_interleaved_layers 720x1280 mean=144.08,98.87,151.04 hash=74df45a760205328
+h_seq_background_clip_moves.f1_clip_left 720x1280 mean=165.46,138.44,173.48 hash=8a69defad9ddc108
+h_seq_background_clip_moves.f2_clip_right 720x1280 mean=165.46,138.44,173.48 hash=8a69defad9ddc108
+h_seq_background_clip_moves.f2_clip_right retained-vs-fresh max=230 count=257025 box=x80-640,y400-880 px
+i_seq_dock_moves.f1 720x1280 mean=179.88,173.09,192.73 hash=c7fbb60ee44b2b9d
+i_seq_dock_moves.f2_dock_up_40 720x1280 mean=179.65,174.27,193.54 hash=2313af224cf96ed8
+i_seq_dock_moves.f2_dock_up_40 retained-vs-fresh identical
+i_seq_dock_moves.f3_back 720x1280 mean=179.88,173.09,192.73 hash=c7fbb60ee44b2b9d
+i_seq_dock_moves.f3_back retained-vs-fresh identical
+j_seq_content_changes.f1 720x1280 mean=179.88,173.09,192.73 hash=c7fbb60ee44b2b9d
+j_seq_content_changes.f2_thumb_far_from_dock 720x1280 mean=179.60,171.53,193.07 hash=af4f148f5e36d978
+j_seq_content_changes.f2_thumb_far_from_dock retained-vs-fresh identical
+j_seq_content_changes.f3_bar_under_dock 720x1280 mean=180.75,171.41,192.90 hash=51466c03322f5928
+j_seq_content_changes.f3_bar_under_dock retained-vs-fresh identical
+j_seq_content_changes.f4_unchanged 720x1280 mean=180.75,171.41,192.90 hash=51466c03322f5928
+j_seq_content_changes.f4_unchanged retained-vs-fresh identical
+k_seq_jfa_glyph_changes.f1_ring 720x1280 mean=145.85,116.44,169.12 hash=7ec9d94aa98a0271
+k_seq_jfa_glyph_changes.f2_both 720x1280 mean=146.11,117.04,169.54 hash=913d9dfdf09ab2a2
+k_seq_jfa_glyph_changes.f2_both retained-vs-fresh identical
+k_seq_jfa_glyph_changes.f3_cross 720x1280 mean=145.52,116.17,169.61 hash=47f3aaf8e15108b6
+k_seq_jfa_glyph_changes.f3_cross retained-vs-fresh max=157 count=48242 box=x410-662,y431-674 px
+i_seq_dock_moves f3-vs-f1 identical
+finding A2#1-overlay-lifted-above-later-content OBSERVED | where a later blue Content quad overlaps an earlier red Overlay quad the frame is (244,0,0) (blue in scene order)
+finding A2#3-overlay-vibrant-text-without-glass OBSERVED | affordance bar on a white panel: no overlay glass (140,141,144), glass right above it (226,226,226) (the bar should be the same in both)
+finding A2#3-overlay-vibrant-text-outside-glass-range OBSERVED | same bar with an overlay glass 400 pt away (139,139,139) against glass right above it (226,226,226)
+finding A2#5-overlay-glass-sees-overlay-glass-beneath OBSERVED | middle of the lens: alone over the page (208,213,221), on the dock over its red icon (234,93,95) (equal under the plan's rule)
+finding A2#8-two-glyph-glasses-share-one-field OBSERVED | shape of the second (cross) glass: overlap with the ring 0.96, with the cross drawn alone 0.52 (IoU of footprints)
+finding QuadSimple-drops-alpha-gradient OBSERVED | how far the bottom 8% of a black quad fading to alpha 0 is from the wallpaper: same RGB 217.9, RGB off by 0.02 1.4 (of 255; both should be near 0)
