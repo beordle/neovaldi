@@ -8,11 +8,12 @@
 //
 //   1. loads the page and waits until it has started the engine or said why it could not
 //   2. waits for the service worker to be active and in control of the page
-//   3. requires one cache, named after the build, holding exactly the worker's file list,
-//      every entry a complete, unredirected 200
+//   3. requires one cache, named after the build, holding exactly the worker's file list, all of
+//      it from the build's own directory b/<build>/, every entry a complete, unredirected 200
 //   4. goes offline, reloads, and requires that every request of the app was answered by the
-//      worker, that the worker asked the network for nothing, that the document, the modules,
-//      the Wasm module and the fonts were among them, and that the page ended where it did online
+//      worker, that the worker asked the network for nothing, that the page asked for nothing
+//      but the document and files of its build's directory, that the document, the modules, the
+//      Wasm module and the fonts were among them, and that the page ended where it did online
 //
 // Exits 0 when all of it holds, 1 otherwise. It reads the site and writes nothing to it.
 import { createRequire } from 'node:module';
@@ -85,10 +86,17 @@ async function run(browser) {
   const workerSource = await (await context.request.get(new URL('sw.js', base).href)).text();
   const buildId = /^const BUILD_ID = '([^']*)';$/m.exec(workerSource)?.[1];
   const shellText = /^const SHELL = (\[.*\]);$/m.exec(workerSource)?.[1];
-  if (!check(buildId !== undefined && shellText !== undefined, 'sw.js carries a build id and a file list')) return;
+  const entryText = /^const ENTRY = (\[.*\]);$/m.exec(workerSource)?.[1];
+  if (!check(buildId !== undefined && shellText !== undefined && entryText !== undefined,
+    'sw.js carries a build id and its file lists')) return;
   if (!check(buildId !== 'dev', 'the build is staged', `build ${buildId}`)) return;
   const shell = JSON.parse(shellText);
-  const shellUrls = shell.map((path) => new URL(path, base).href);
+  const entry = JSON.parse(entryText);
+  // An empty list would make every "all of them" below true of nothing.
+  if (!check(shell.length > 0 && entry.includes('index.html') && entry.every((path) => shell.includes(path)),
+    'the file list is not empty, and the files served at the top are among it')) return;
+  const buildDir = new URL(`b/${buildId}/`, base);
+  const shellUrls = shell.map((path) => new URL(path, buildDir).href);
   console.log(`     build ${buildId}, ${shell.length} files`);
 
   // Online: the first launch, which installs the worker.
@@ -176,6 +184,11 @@ async function run(browser) {
     notFromWorker.map((request) => `${pathOf(request.url)} ${request.status}`).join(', '));
   check(workerRequests.length === 0, 'offline: the worker asked the network for nothing', workerRequests.join(', '));
   check(appRequests.some((request) => request.type === 'document'), 'offline: the document came from the worker');
+  const entryUrls = new Set([base.href, ...entry.map((path) => new URL(path, base).href)]);
+  const outside = appRequests
+    .map((request) => request.url.split(/[?#]/)[0])
+    .filter((url) => !entryUrls.has(url) && !url.startsWith(buildDir.href));
+  check(outside.length === 0, `offline: beyond the document, the page asked only for files of b/${buildId}/`, few(outside));
   const modules = shell.filter((path) => path.endsWith('.mjs') && !path.includes('/'));
   const modulesServed = modules.filter((path) => served((p) => p.endsWith(`/${path}`)).length > 0);
   check(modules.length > 0 && modulesServed.length === modules.length, `offline: all ${modules.length} page modules came from the worker`,

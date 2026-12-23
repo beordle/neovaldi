@@ -8,6 +8,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NeoValdi" />
+  <!-- The build this document belongs to. Served as committed it is "dev", and the page's files
+       are the ones beside this document. tools/stage_web_dist.sh writes the build's id here, and
+       the page's files are then the ones under ./b/<id>/ and no others (see the script below). -->
+  <meta name="neovaldi-build" content="dev" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
@@ -124,6 +128,20 @@
       font: 600 13px -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
       pointer-events: none;
     }
+    /* Shown with a failure: a reload is the way out of every one of them. */
+    #reload {
+      position: absolute;
+      left: 50%;
+      top: calc(50% + 28px);
+      transform: translateX(-50%);
+      padding: 8px 18px;
+      border: 1px solid rgba(252, 165, 165, 0.45);
+      border-radius: 999px;
+      background: rgba(9, 11, 18, 0.72);
+      color: #fca5a5;
+      font: 600 13px -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+      touch-action: manipulation;
+    }
     #telemetry {
       white-space: pre;
       position: absolute;
@@ -150,12 +168,69 @@
   <div id="top-fade" hidden></div>
   <div id="safe-area-probe"></div>
   <div id="status">正在加载 NeoValdi…</div>
+  <button id="reload" type="button" hidden>重新加载</button>
   <!-- Owns the keyboard, the input method and the edit menu for the engine's focused text field -->
   <input id="text-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
          enterkeyhint="done" aria-hidden="true" tabindex="-1">
   <!-- Frame statistics; shown when the page is opened with ?debug -->
   <div id="telemetry" hidden>-- FPS</div>
 
-  <script type="module" src="./main.mjs"></script>
+  <!-- Starts the page from this document's build and owns what is shown when it cannot start.
+       It is here, not in a module, because the modules are what may fail to arrive. -->
+  <script type="module">
+    const BUILD_META = 'meta[name="neovaldi-build"]';
+    const build = document.querySelector(BUILD_META).content;
+    // Every file the page loads is under this one directory: main.mjs, what it imports, and what
+    // those fetch, each relative to the module that asks. A build's directory never changes once
+    // it is released, so no cache and no release in progress can hand the page a file of another build.
+    const buildDir = build === 'dev' ? './' : `./b/${build}/`;
+    const statusEl = document.getElementById('status');
+    const reloadEl = document.getElementById('reload');
+    reloadEl.addEventListener('click', () => location.reload());
+
+    function showFailure(text) {
+      statusEl.hidden = false;
+      statusEl.style.color = '#fca5a5';
+      statusEl.textContent = text;
+      reloadEl.hidden = false;
+    }
+
+    // The build a reload would load now, or null when that cannot be told.
+    async function liveBuild() {
+      try {
+        const response = await fetch(location.href.split('#')[0], { cache: 'no-store' });
+        if (!response.ok) return null;
+        const live = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector(BUILD_META);
+        return live ? live.content : null;
+      } catch {
+        return null;
+      }
+    }
+
+    // The build this tab last reloaded itself to reach, kept so that it does so once per build.
+    const SOUGHT_KEY = 'neovaldi-build-sought';
+    const session = {
+      get() { try { return sessionStorage.getItem(SOUGHT_KEY); } catch { return null; } },
+      set(value) { try { sessionStorage.setItem(SOUGHT_KEY, value); return true; } catch { return false; } },
+      clear() { try { sessionStorage.removeItem(SOUGHT_KEY); } catch { /* nothing was kept */ } },
+    };
+
+    async function startFailed(err) {
+      console.error(err);
+      // A host keeps one build. If another was released while this one was loading, the files
+      // still missing are gone for good: the page goes to the build that replaced it, whole,
+      // instead of reporting a failure that a reload cures.
+      const live = build === 'dev' ? null : await liveBuild();
+      if (live !== null && live !== build && session.get() !== live && session.set(live)) {
+        location.reload();
+        return;
+      }
+      showFailure(`启动失败: ${err && err.message ? err.message : err}`);
+    }
+
+    import(`${buildDir}main.mjs`)
+      .then((main) => main.start({ showFailure }))
+      .then(() => session.clear(), startFailed);
+  </script>
 </body>
 </html>

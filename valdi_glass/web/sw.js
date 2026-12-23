@@ -1,39 +1,54 @@
 // Offline support for the installed app.
 //
-// tools/stage_web_dist.sh rewrites the next two lines when it stages a build: BUILD_ID becomes a
-// hash of the staged files, this one included, and SHELL the list of the others. Each build is
-// fetched whole into its own cache when its worker installs, the app is then served from that
-// one cache only, and the caches of other builds are dropped when the worker takes over. So the
-// page, the script, the shader and the wasm module always come from the same build, and a launch
-// writes nothing.
+// tools/stage_web_dist.sh rewrites the next three lines when it stages a build. BUILD_ID becomes a
+// hash of the build's files, this one included. SHELL lists the files of the build's own
+// directory, b/<BUILD_ID>/, by their paths inside it: that directory holds the whole build and is
+// never changed after its release. ENTRY lists the ones of them that the host also serves at the
+// top of the site, where a browser asks for them: the document, the manifest and the icons.
+//
+// Each build is fetched whole, from its own directory only, into its own cache when its worker
+// installs. The app is then served from that one cache, and the caches of other builds are dropped
+// when the worker takes over. The document the worker answers with is the copy in the build's
+// directory, so it names this build even if the host has moved on; and the document's files are
+// asked for under b/<BUILD_ID>/, which only this build's worker answers. So the page, the scripts,
+// the shader and the Wasm module always come from the same build, and a launch writes nothing.
+// A request for a file of another build's directory is not answered here: it goes to the network.
 //
 // Served as committed (BUILD_ID 'dev', by tools/serve_webgpu.py), there is no build to pin: the
 // worker caches nothing and every request goes to the network, so edits show on reload.
 const BUILD_ID = 'dev';
 const SHELL = [];
+const ENTRY = [];
 
 const CACHE_PREFIX = 'neovaldi-shell-';
 const CACHE = CACHE_PREFIX + BUILD_ID;
 const IS_STAGED = BUILD_ID !== 'dev';
 const SCOPE_PATH = new URL('./', self.location).pathname;
+const BUILD_DIR = `b/${BUILD_ID}/`;
 const SHELL_PATHS = new Set(SHELL);
+const ENTRY_PATHS = new Set(ENTRY);
 
-// The shell file a URL of this origin names, whatever its query string; null when it names none.
+// The file of this build a URL of this origin names, as its path inside the build's directory,
+// whatever the query string; null when it names none.
 function shellPath(url) {
   if (!url.pathname.startsWith(SCOPE_PATH)) return null;
   const path = url.pathname.slice(SCOPE_PATH.length) || 'index.html';
-  return SHELL_PATHS.has(path) ? path : null;
+  if (ENTRY_PATHS.has(path)) return path;
+  if (!path.startsWith(BUILD_DIR)) return null;
+  const inBuild = path.slice(BUILD_DIR.length);
+  return SHELL_PATHS.has(inBuild) ? inBuild : null;
 }
 
-// Where a shell file is fetched from. The page is fetched as the scope itself: a host may redirect
-// index.html to it, and a browser refuses a redirected response as the answer to a navigation.
+// Where a shell file is fetched from: always the build's directory. The document is fetched as
+// that directory itself: a host may redirect index.html to it, and a browser refuses a
+// redirected response as the answer to a navigation.
 function shellUrl(path) {
-  return new URL(path === 'index.html' ? './' : path, self.location).href;
+  return new URL(BUILD_DIR + (path === 'index.html' ? '' : path), self.location).href;
 }
 
 // The key a shell file is cached under.
 function shellKey(path) {
-  return new URL(path, self.location).href;
+  return new URL(BUILD_DIR + path, self.location).href;
 }
 
 // How many shell files are being fetched at a time. A fetch is not over until its body has been
@@ -41,8 +56,8 @@ function shellKey(path) {
 // three), so each file is stored, which reads it to its end, before the next one is asked for.
 const PRECACHE_CONCURRENCY = 3;
 
-// Fetches one shell file past the HTTP cache, so it is the one this build was deployed with, and
-// stores it. Resolves once the whole body is in the cache.
+// Fetches one shell file past the HTTP cache and stores it. Resolves once the whole body is in
+// the cache.
 async function precacheFile(cache, path) {
   let response = await fetch(shellUrl(path), { cache: 'no-store' });
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
@@ -117,8 +132,9 @@ if (IS_STAGED) {
       caches
         .open(CACHE)
         .then((cache) => cache.match(shellKey(path)))
-        // Only missing if the browser evicted the cache; the network then stands in.
-        .then((cached) => cached || fetch(request)),
+        // Only missing if the browser evicted the cache. The network then stands in, with the
+        // same file of the same build; if the host no longer has it, the page says it failed.
+        .then((cached) => cached || fetch(path === 'index.html' ? request : shellUrl(path))),
     );
   });
 }

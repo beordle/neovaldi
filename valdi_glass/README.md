@@ -33,7 +33,7 @@ TSX（valdi_tsx_app + glass_kit）
 | `skip_drawing/` | 分叉剩下的部分：`skia_shim/`（Skia 垫片）、`src/`（玻璃专属文件，以及替换上游同名文件的覆盖文件）、`glass_backend.bzl`（告诉上游 BUILD 文件 glass 后端下换掉哪些文件） |
 | `glass_kit/` | 组件库（Valdi 模块 `//valdi_glass/glass_kit`），规格在 `test/` |
 | `valdi_tsx_app/` | 展馆应用（Valdi 模块 `//valdi_glass/valdi_tsx_app`），根组件 `src/TahoeGlassApp.tsx`，规格在 `test/` |
-| `web/` | 浏览器端：`index.html`（只有标记与样式）、`main.mjs` 与 `page_*.mjs`（页面逻辑，按职责分模块：加载引擎、帧循环、输入、文本输入、视口、外观、调试面板、service worker）、`rhi_webgpu.mjs`（WebGPU 合成器）、`emoji_raster.mjs`（用浏览器的表情字体画表情）、`scene_abi.mjs`（生成的 ABI 常量）、`sw.js`（离线启动的 service worker）、`manifest.webmanifest`、`icons/`、`fonts/`、`wasm/`（入库的 `neovaldi_wasm_bin.{js,wasm}`） |
+| `web/` | 浏览器端：`index.html`（标记、样式，以及一段启动脚本：从本构建的目录加载 `main.mjs`，启动失败时显示原因并提供「重新加载」）、`main.mjs` 与 `page_*.mjs`（页面逻辑，按职责分模块：加载引擎、帧循环、输入、文本输入、视口、外观、调试面板、service worker）、`rhi_webgpu.mjs`（WebGPU 合成器）、`emoji_raster.mjs`（用浏览器的表情字体画表情）、`scene_abi.mjs`（生成的 ABI 常量）、`sw.js`（离线启动的 service worker）、`manifest.webmanifest`、`icons/`、`fonts/`、`wasm/`（入库的 `neovaldi_wasm_bin.{js,wasm}`） |
 | `android/` | Android 应用壳（`app/`）、字形图集的 JNI（`jni/`）、打包脚本 `build_official_valdi_apk.sh` |
 | `deploy/` | Cloudflare 部署配置（`cloudflare.config.ts`，站点 `design.wisp.me`） |
 | `tools/` | 构建、生成与检查脚本，见下 |
@@ -72,10 +72,25 @@ python3 valdi_glass/tools/serve_webgpu.py                 # 默认 valdi_glass/w
 python3 valdi_glass/tools/serve_webgpu.py <目录> <端口>
 
 # 3. 生成要部署的静态站点（默认输出到 .cloudflare/web-dist）
-bash valdi_glass/tools/stage_web_dist.sh [输出目录]
+bash valdi_glass/tools/stage_web_dist.sh [输出目录] [web 源目录]
 ```
 
-`stage_web_dist.sh` 做的事：先跑 `gen_scene_abi.mjs --check`（合成器、着色器或引擎源码与 ABI 不一致时什么都不生成）；把 `web/` 拷出来并把符号链接换成实体文件；核对必需的文件都在且非空；给 `sw.js` 盖上本次构建的标识（所有文件的哈希）和文件清单，service worker 据此把一次部署作为整体安装和提供。
+`stage_web_dist.sh` 做的事：先跑 `gen_scene_abi.mjs --check`（合成器、着色器或引擎源码与 ABI 不一致时什么都不生成）；把 `web/` 拷出来并把符号链接换成实体文件；核对必需的文件都在且非空；算出本次构建的标识（所有文件的哈希），把整个构建放进 `b/<标识>/`，并给 `index.html` 和 `sw.js` 盖上这个标识。
+
+生成的站点：
+
+```
+index.html  manifest.webmanifest  icons/   入口：浏览器按固定名字来取的文件，是 b/<标识>/ 里同名文件的副本
+sw.js                                      service worker，盖有构建标识与文件清单
+b/<标识>/                                  整个构建：index.html、main.mjs、page_*.mjs、wasm/、fonts/、着色器……
+_headers                                   缓存时长（Cloudflare 的格式，本身不对外提供）
+```
+
+**一个页面加载的所有文件都来自同一个构建。** `index.html` 里只有一处写着构建标识，页面从 `b/<标识>/main.mjs` 起步，之后每个文件（模块、Wasm、着色器、字体）都相对于需要它的那个模块去取，所以全在 `b/<标识>/` 里。标识是内容的哈希，`b/` 下的一个路径永远只对应一份内容：发布进行到一半、HTTP 或 CDN 缓存、service worker，都不可能把另一个构建的文件交给这个页面。service worker 只从自己构建的目录取文件，放进以标识命名的缓存，接管时删掉其他构建的缓存；它回答导航用的也是 `b/<标识>/index.html` 这一份。
+
+主机要做的（`_headers` 已写好，`cf deploy` 会读它）：`/b/*` 发 `Cache-Control: public, max-age=31536000, immutable`；`/`、`/index.html`、`/sw.js`、`/manifest.webmanifest`、`/icons/*` 发 `no-cache`（每次都向源站确认）。入口文档一旦被长期缓存，浏览器会一直指向一个已经不存在的构建。
+
+主机只保留最新一次发布。发布时正加载到一半的旧页面会发现自己的文件没了（404）：它向主机问一次现在的构建是哪个，不是自己就整页重新加载到新构建，每个构建只这样做一次；其他启动失败（断网等）显示「启动失败」和「重新加载」按钮，不会停在「正在加载」。本地直接用 `serve_webgpu.py` 打开 `web/` 时标识是 `dev`，文件就在 `index.html` 旁边，不需要这一步。
 
 部署的是 `web/` 里**入库**的内容，包括 `web/wasm/` 下的 Wasm：改了 TSX 或 C++ 之后，要重新构建并提交新的 `neovaldi_wasm_bin.{js,wasm}`，线上才会变。`.github/workflows/deploy-design.yml` 是手动触发的部署（`stage_web_dist.sh` 后 `cf deploy`）；按该文件的注释，推送后的自动部署由 Cloudflare Workers Builds 直接接在仓库上。
 
@@ -109,6 +124,8 @@ bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
 | 原生渲染器基准图 | 见 `tools/native_golden/README.md` | 否 | 固定场景经原生渲染器离屏渲染，与入库的记录比较；不经过 Bazel |
 | 展馆像素对比 | 见 `tools/visual/README.md` | 否 | 两份 `web/` 目录各截十个状态逐像素比较，用来证明一次重构没有改变画面；`emoji_input.js` 另查输入框里的表情（光标与退格不落在表情中间） |
 | Web 保留层 | `node valdi_glass/tools/web_retain_check.mjs <index.html 的地址>`（需要 Playwright，用法见文件头） | 否 | 同一串交互下，Web 合成器带保留层与每帧整帧重画（`?retain=0`）显示的像素相同 |
+| 离线启动 | `node valdi_glass/tools/pwa_offline_check.mjs <已生成站点的地址>`（需要 Playwright；先 `stage_web_dist.sh <目录>` 再用 `serve_webgpu.py <目录> <端口>` 提供） | 否 | service worker 装好后缓存里正好是本构建目录的全部文件；断网重新加载，页面只向 `b/<标识>/` 要文件，全部由 service worker 回答 |
+| 发布切换 | `node valdi_glass/tools/release_switch_check.mjs <站点A> <站点B>`（需要 Playwright，自带服务器；两个站点由 `stage_web_dist.sh <目录> <web 源目录>` 从不同的源生成，用法见文件头） | 否 | 加载途中主机从构建 A 换成 B（在加载的多个位置上切换，含 Wasm 的 `.js` 与 `.wasm` 之间）：页面最后在运行，且用到的文件只属于一个构建；请求中断时显示失败并能重新加载；已安装的 service worker 从 A 升到 B 后只提供 B，A 的缓存被删掉，断网可启动 |
 
 CI 是 `.github/workflows/glass-checks.yml`，三个作业：场景单元测试、契约（属性、ABI、防漂移）、组件库（类型与规格）。
 

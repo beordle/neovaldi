@@ -1,5 +1,13 @@
 // The page's script: puts the engine on the canvas and connects it to the browser.
 //
+//   start({ showFailure }) -> Promise
+//     resolves once the engine runs, rejects with why it could not start. `showFailure(text)`
+//     is how the page says that it has stopped; index.html owns it, and calls start.
+//
+// Every file is asked for relative to the module that needs it, never to the document: the
+// modules, the Wasm module, the shader and the fonts of a staged build all live in that build's
+// own directory (see index.html and tools/stage_web_dist.sh).
+//
 //   page_viewport.mjs        canvas size, density and safe area; follows the window
 //   page_engine.mjs          loads the compositor, the Wasm module and the fonts
 //   page_text_input.mjs      the hidden <input> behind the engine's focused text field
@@ -34,7 +42,6 @@ import { startFrameLoop } from './page_frame_loop.mjs';
 import { registerServiceWorker } from './page_service_worker.mjs';
 
 const canvas = document.getElementById('gpu-canvas');
-const statusEl = document.getElementById('status');
 const telemetryEl = document.getElementById('telemetry');
 showDebugPanelIfAsked(telemetryEl);
 
@@ -42,50 +49,41 @@ const viewport = createViewport(canvas, document.getElementById('safe-area-probe
 viewport.applyToCanvas();
 blockPageZoom();
 
-function showFailure(text) {
-  statusEl.hidden = false;
-  statusEl.style.color = '#fca5a5';
-  statusEl.textContent = text;
+async function boot(showFailure) {
+  const { rhi, mod } = await loadEngine(canvas);
+  window.__neovaldiHooks?.engineLoaded?.({ mod, rhi, SceneHeader });
+
+  viewport.refresh();
+  viewport.applyToCanvas();
+  const ok = mod._neovaldi_init(viewport.w, viewport.h, viewport.dpr, AUTO_LAYOUT);
+  if (!ok) throw new Error('neovaldi_init returned 0');
+  document.getElementById('status').hidden = true;
+
+  followViewport(mod, viewport);
+  const inputEl = document.getElementById('text-input');
+  const mirrorRoot = document.getElementById('accessibility');
+  const textInput = createTextInput({ mod, inputEl, viewport });
+  const input = createPointerInput({ mod, canvas, viewport });
+  createKeyboardInput({ mod, inputEl, mirrorRoot });
+  const accessibility = createAccessibilityMirror({ mod, root: mirrorRoot, inputEl });
+  const appearance = createPageAppearance({
+    mod,
+    themeColorMeta: document.querySelector('meta[name="theme-color"]'),
+    topFade: document.getElementById('top-fade'),
+  });
+  const debug = createDebugPanel({ mod, rhi, viewport, panel: telemetryEl });
+  startFrameLoop({
+    mod, rhi, input, textInput, accessibility, appearance, debug,
+    // The engine is gone and the canvas keeps its last picture. The page says so, and input
+    // no longer reaches the canvas, whose handlers would call the engine.
+    onEngineStopped() {
+      canvas.style.pointerEvents = 'none';
+      showFailure('NeoValdi 已停止运行，请重新加载页面');
+    },
+  });
 }
 
-async function boot() {
-  try {
-    const { rhi, mod } = await loadEngine(canvas);
-    window.__neovaldiHooks?.engineLoaded?.({ mod, rhi, SceneHeader });
-
-    viewport.refresh();
-    viewport.applyToCanvas();
-    const ok = mod._neovaldi_init(viewport.w, viewport.h, viewport.dpr, AUTO_LAYOUT);
-    if (!ok) throw new Error('neovaldi_init returned 0');
-    statusEl.hidden = true;
-
-    followViewport(mod, viewport);
-    const inputEl = document.getElementById('text-input');
-    const mirrorRoot = document.getElementById('accessibility');
-    const textInput = createTextInput({ mod, inputEl, viewport });
-    const input = createPointerInput({ mod, canvas, viewport });
-    createKeyboardInput({ mod, inputEl, mirrorRoot });
-    const accessibility = createAccessibilityMirror({ mod, root: mirrorRoot, inputEl });
-    const appearance = createPageAppearance({
-      mod,
-      themeColorMeta: document.querySelector('meta[name="theme-color"]'),
-      topFade: document.getElementById('top-fade'),
-    });
-    const debug = createDebugPanel({ mod, rhi, viewport, panel: telemetryEl });
-    startFrameLoop({
-      mod, rhi, input, textInput, accessibility, appearance, debug,
-      // The engine is gone and the canvas keeps its last picture. The page says so, and input
-      // no longer reaches the canvas, whose handlers would call the engine.
-      onEngineStopped() {
-        canvas.style.pointerEvents = 'none';
-        showFailure('NeoValdi 已停止运行，请重新加载页面');
-      },
-    });
-  } catch (err) {
-    console.error(err);
-    showFailure(`启动失败: ${err && err.message ? err.message : err}`);
-  }
+export async function start({ showFailure }) {
+  registerServiceWorker();
+  await boot(showFailure);
 }
-
-boot();
-registerServiceWorker();

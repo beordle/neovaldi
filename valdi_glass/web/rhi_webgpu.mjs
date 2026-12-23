@@ -102,7 +102,7 @@ export class WebGpuGlassRhi {
     canvas.valdiGlassRhi = this;
   }
 
-  static async create(canvas, wgslUrl = './valdi_glass.wgsl') {
+  static async create(canvas, wgslUrl = new URL('./valdi_glass.wgsl', import.meta.url).href) {
     if (!navigator.gpu) {
       throw new Error('WebGPU is not supported in this browser. Try Chrome 113+ or Safari 18+.');
     }

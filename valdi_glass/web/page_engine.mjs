@@ -5,6 +5,9 @@
 //     mod  the Emscripten module, fonts registered and the emoji rasterizer attached, engine
 //          not yet initialised
 //   allocCString(mod, str) -> pointer the caller frees with mod._free
+//
+// The shader and the fonts are fetched from beside this module, as the Wasm module is from
+// beside its script: all of one build, wherever the document that started it is.
 import { WebGpuGlassRhi } from './rhi_webgpu.mjs';
 import { createEmojiRasterizer } from './emoji_raster.mjs';
 import createNeoValdiModule from './wasm/neovaldi_wasm_bin.js';
@@ -31,16 +34,18 @@ function registerFont(mod, bytes, familyName) {
   mod._free(dataPtr);
 }
 
+const beside = (path) => new URL(path, import.meta.url).href;
+
 // Registration order is the fallback order, and the first family is the default one.
 const FONTS = [
-  { url: './fonts/Roboto-Regular.ttf', family: 'Roboto' },
-  { url: './fonts/NotoSansSC-UI.otf', family: 'Noto Sans CJK SC' },
-  { url: './fonts/NotoSymbols.ttf', family: 'Noto Sans Symbols 2' },
+  { url: beside('./fonts/Roboto-Regular.ttf'), family: 'Roboto' },
+  { url: beside('./fonts/NotoSansSC-UI.otf'), family: 'Noto Sans CJK SC' },
+  { url: beside('./fonts/NotoSymbols.ttf'), family: 'Noto Sans Symbols 2' },
 ];
 
 export async function loadEngine(canvas) {
   const [rhi, mod, fontBytes] = await Promise.all([
-    WebGpuGlassRhi.create(canvas, './valdi_glass.wgsl'),
+    WebGpuGlassRhi.create(canvas, beside('./valdi_glass.wgsl')),
     createNeoValdiModule(),
     Promise.all(FONTS.map((font) => fetchFont(font.url))),
   ]);
