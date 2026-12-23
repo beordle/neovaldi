@@ -84,3 +84,24 @@ x_seq_overlay_comes_and_goes.f3_page old-vs-planned identical
 x_seq_overlay_comes_and_goes.f4_dock_thumb old-vs-planned identical
 x_seq_overlay_comes_and_goes.f5_vibrant old-vs-planned max=6 count=7974 box=x200-513,y963-1057 px
 x_seq_overlay_comes_and_goes.f6_vibrant_no_glass old-vs-planned max=86 count=13018 box=x200-513,y940-1057 px
+y_offscreen_list old-vs-planned identical
+y_seq_list_scrolls.f1_top old-vs-planned identical
+y_seq_list_scrolls.f2_300 old-vs-planned identical
+y_seq_list_scrolls.f3_324 old-vs-planned identical
+y_seq_list_scrolls.f4_1500 old-vs-planned identical
+y_seq_list_scrolls.f5_1500_same old-vs-planned identical
+y_seq_list_scrolls.f6_glass_card_in_view old-vs-planned identical
+y_seq_list_scrolls.f7_no_dock old-vs-planned identical
+z_seq_first_colour_glyph.f1 old-vs-planned identical
+z_seq_first_colour_glyph.f2_colour_glyph old-vs-planned max=208 count=21873 box=x460-652,y80-428 px
+z_seq_first_colour_glyph.f3_same old-vs-planned max=208 count=21873 box=x460-652,y80-428 px
+z_seq_first_colour_glyph.f4_thumb old-vs-planned max=208 count=21873 box=x460-652,y80-428 px
+aa_seq_dock_over_wallpaper.f1 old-vs-planned identical
+aa_seq_dock_over_wallpaper.f2_dock_up old-vs-planned identical
+aa_seq_dock_over_wallpaper.f3_page_arrives old-vs-planned identical
+aa_seq_dock_over_wallpaper.f4_page_gone old-vs-planned identical
+aa_seq_dock_over_wallpaper.f5_dock_back old-vs-planned identical
+ab_overlapping_2 old-vs-planned identical
+ab_overlapping_3 old-vs-planned identical
+ab_overlapping_6 old-vs-planned identical
+ab_overlapping_star_5 old-vs-planned identical

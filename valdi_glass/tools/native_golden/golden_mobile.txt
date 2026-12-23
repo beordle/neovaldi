@@ -139,6 +139,40 @@ x_seq_overlay_comes_and_goes.f5_vibrant 720x1280 mean=93.43,98.80,116.61 hash=2b
 x_seq_overlay_comes_and_goes.f5_vibrant retained-vs-fresh max=20 count=7424 box=x200-513,y1006-1057 px
 x_seq_overlay_comes_and_goes.f6_vibrant_no_glass 720x1280 mean=93.03,98.39,116.23 hash=282584009e095ef6
 x_seq_overlay_comes_and_goes.f6_vibrant_no_glass retained-vs-fresh max=86 count=10493 box=x200-513,y960-1057 px
+y_offscreen_list 720x1280 mean=192.76,181.49,200.90 hash=d539271315182ed0
+y_seq_list_scrolls.f1_top 720x1280 mean=192.76,181.49,200.90 hash=d539271315182ed0
+y_seq_list_scrolls.f2_300 720x1280 mean=195.78,187.28,201.94 hash=024881be6f17fdac
+y_seq_list_scrolls.f2_300 retained-vs-fresh identical
+y_seq_list_scrolls.f3_324 720x1280 mean=196.13,187.57,202.26 hash=4b4fc3570bb06ad1
+y_seq_list_scrolls.f3_324 retained-vs-fresh identical
+y_seq_list_scrolls.f4_1500 720x1280 mean=189.47,185.98,197.10 hash=ad9e7ba84ed71222
+y_seq_list_scrolls.f4_1500 retained-vs-fresh identical
+y_seq_list_scrolls.f5_1500_same 720x1280 mean=189.47,185.98,197.10 hash=ad9e7ba84ed71222
+y_seq_list_scrolls.f5_1500_same retained-vs-fresh identical
+y_seq_list_scrolls.f6_glass_card_in_view 720x1280 mean=190.12,180.79,200.01 hash=9e78cc2bffaae049
+y_seq_list_scrolls.f6_glass_card_in_view retained-vs-fresh identical
+y_seq_list_scrolls.f7_no_dock 720x1280 mean=190.05,182.53,201.35 hash=7d2000337e3b5708
+y_seq_list_scrolls.f7_no_dock retained-vs-fresh identical
+z_seq_first_colour_glyph.f1 720x1280 mean=176.96,172.27,193.35 hash=61f19d4c462b0812
+z_seq_first_colour_glyph.f2_colour_glyph 720x1280 mean=176.96,172.27,193.35 hash=61f19d4c462b0812
+z_seq_first_colour_glyph.f2_colour_glyph retained-vs-fresh max=208 count=21872 box=x460-652,y238-428 px
+z_seq_first_colour_glyph.f3_same 720x1280 mean=176.96,172.27,193.35 hash=61f19d4c462b0812
+z_seq_first_colour_glyph.f3_same retained-vs-fresh max=208 count=21872 box=x460-652,y238-428 px
+z_seq_first_colour_glyph.f4_thumb 720x1280 mean=176.68,170.71,193.70 hash=25568cdadacb1627
+z_seq_first_colour_glyph.f4_thumb retained-vs-fresh max=208 count=21872 box=x460-652,y238-428 px
+aa_seq_dock_over_wallpaper.f1 720x1280 mean=147.16,113.57,169.49 hash=deb3368ef355f227
+aa_seq_dock_over_wallpaper.f2_dock_up 720x1280 mean=145.11,116.28,170.32 hash=37f347a8d210f011
+aa_seq_dock_over_wallpaper.f2_dock_up retained-vs-fresh identical
+aa_seq_dock_over_wallpaper.f3_page_arrives 720x1280 mean=179.12,174.47,192.72 hash=01ff70afa96916df
+aa_seq_dock_over_wallpaper.f3_page_arrives retained-vs-fresh identical
+aa_seq_dock_over_wallpaper.f4_page_gone 720x1280 mean=145.11,116.28,170.32 hash=37f347a8d210f011
+aa_seq_dock_over_wallpaper.f4_page_gone retained-vs-fresh identical
+aa_seq_dock_over_wallpaper.f5_dock_back 720x1280 mean=147.16,113.57,169.49 hash=deb3368ef355f227
+aa_seq_dock_over_wallpaper.f5_dock_back retained-vs-fresh identical
+ab_overlapping_2 720x1280 mean=151.37,122.94,168.74 hash=03a9e5ce25408437
+ab_overlapping_3 720x1280 mean=152.61,127.89,168.55 hash=33349445e7a9acc0
+ab_overlapping_6 720x1280 mean=155.19,135.28,176.91 hash=92259e8b623a589c
+ab_overlapping_star_5 720x1280 mean=163.58,140.62,179.80 hash=34959c64f7965eb6
 i_seq_dock_moves f3-vs-f1 identical
 finding A2#1-overlay-lifted-above-later-content OBSERVED | where a later blue Content quad overlaps an earlier red Overlay quad the frame is (244,0,0) (blue in scene order)
 finding A2#3-overlay-vibrant-text-without-glass OBSERVED | affordance bar on a white panel: no overlay glass (140,141,144), glass right above it (226,226,226) (the bar should be the same in both)

@@ -14,7 +14,7 @@ export VK_ICD_FILENAMES=/opt/pw-browsers/chromium-1243/chrome-linux64/vk_swiftsh
 tools/native_golden/build.sh                               # 桌面档 -> build/native_golden/
 VALDI_GLASS_MOBILE_PROFILE=1 tools/native_golden/build.sh build/native_golden_mobile   # Android 档
 
-# 3. 渲染并与记录比较（默认路径；约 2 分钟，31 组场景、86 帧）
+# 3. 渲染并与记录比较（旧路径；约 3 分钟，39 组场景、107 帧）
 mkdir -p /tmp/ng && build/native_golden/native_golden --spv build/spv --out /tmp/ng \
     --check tools/native_golden/golden_desktop.txt
 mkdir -p /tmp/ngm && build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngm \
@@ -25,11 +25,13 @@ mkdir -p /tmp/ngm && build/native_golden_mobile/native_golden --spv build/spv --
 python3 tools/native_golden/compare.py /tmp/ng-before /tmp/ng
 ```
 
+这个工具的三种模式都**显式**设置渲染器的两个开关（`set_use_frame_plan`、`set_frame_plan_retained`），不依赖默认值：不带参数是旧路径 `encode_scene`（渲染器的默认值现在是计划路径加保留层，见下），`--planned` 是计划路径不带保留层，`--retained` 是计划路径带保留层。记录文件名没有变。
+
 其他参数：`--only <子串>` 只跑名字匹配的场景；`--no-fresh-png` 不保留对照帧；`--retained`、`--work <文件>` 见下。
 
 ## 计划路径（`--planned`）
 
-渲染器有两条路径：默认的 `encode_scene`（自己做决定，带保留层和脏区），和执行 `FramePlanner` 步骤的 `execute_plan`（`IGlassRenderer::set_use_frame_plan(true)`，或创建渲染器前设环境变量 `VALDI_GLASS_FRAME_PLAN=1`；默认关）。`--planned` 让每个场景和序列都走后者：
+渲染器有两条路径：执行 `FramePlanner` 步骤的 `execute_plan`（**现在是默认**，带保留层），和旧的 `encode_scene`（自己做决定，带自己的保留层和脏区；`IGlassRenderer::set_use_frame_plan(false)`，或创建渲染器前设环境变量 `VALDI_GLASS_FRAME_PLAN=0`）。`VALDI_GLASS_FRAME_PLAN_RETAIN=0` 让计划路径每帧整帧重画；`VALDI_GLASS_FRAME_PLAN_DAMAGE_TILE=<像素>` 让计划的脏区向外取整到整块（真机实验用，默认不取整）。下文的「默认路径」都指旧路径 `encode_scene`（写这些小节时它是默认）。`--planned` 让每个场景和序列都走计划路径、不带保留层：
 
 ```bash
 build/native_golden/native_golden --spv build/spv --out /tmp/ngp --planned \
@@ -40,12 +42,13 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngpm --plann
 ```
 
 - 记录文件是 `golden_desktop_planned.txt` / `golden_mobile_planned.txt`。每帧多一行 `executed`：渲染器实际执行的计划的步骤数、绘制数、截取数、模糊通道数、新建的距离场数、在场景目标上开的渲染通道数、背景是重画还是沿用。
-- 计划路径上六条 `finding` 全部是 `not-observed`，55 条 `retained-vs-fresh` 全部是 `identical`（`--planned` 不带保留层，每帧整帧重画；背景沿用和距离场槽位是仅有的跨帧状态）。
-- Android 档的计划带 `FramePlanInputs::down_only_pyramid`：一次截取是 3 个降采样通道（留边 22/9/2），直接画进金字塔的 mip 视图，计划里的三次拷贝在执行端是空操作；桌面档是 5 个通道加 3 次拷贝。
+- 计划路径上六条 `finding` 全部是 `not-observed`，68 条 `retained-vs-fresh` 全部是 `identical`（`--planned` 不带保留层，每帧整帧重画；背景沿用和距离场槽位是仅有的跨帧状态）。
+- Android 档的计划带 `FramePlanInputs::down_only_pyramid` 和 `pyramid_levels_are_targets`：一次截取是 1 次拷贝加 3 个降采样通道（留边 22/9/2），通道的目标就是金字塔的第 1–3 级（`PyramidLevel1..3`），计划里不再有逐级拷贝；桌面档是 5 个通道加 4 次拷贝。
+- 执行端声明能力、计划决定用不用：`simple_quad_pipeline`（Quad 步骤带 `QuadVariant`）、`quarter_res_wallpaper`（`DrawBatchQuarterRes` 步骤取代 `ClearScene` 加一次绘制，所以桌面档每个有壁纸的帧少一步）。屏外的批次不在计划里（`y_*` 场景）。
 
 ### 默认路径与计划路径逐帧的差（`old_vs_planned_*.txt`）
 
-两个文件由 `--versus-old` 写出，入库。下表是其中不为 `identical` 的行，以及是 PLAN.md A2 的哪一条造成的；其余 69 帧（桌面）/ 71 帧（Android 档）逐位相同。数字是桌面档，Android 档的框和计数略有出入，条目相同。
+两个文件由 `--versus-old` 写出，入库。下表是其中不为 `identical` 的行，以及是 PLAN.md A2 的哪一条造成的；其余 87 帧（桌面）/ 89 帧（Android 档）逐位相同。表里没有列的还有 `z_seq_first_colour_glyph.f2–f4`（见「后加的场景」：旧路径在第一个彩色字形出现后沿用旧画面）。数字是桌面档，Android 档的框和计数略有出入，条目相同。
 
 | 帧 | 差 | 原因 |
 |---|---|---|
@@ -78,7 +81,7 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngrm --retai
 ```
 
 - 记录文件是 `golden_desktop_retained.txt` / `golden_mobile_retained.txt`。`executed` 行多四项：`target_copies`（`CopyTarget` 步骤数）、`damage_rects` / `damage_px`（计划给出的呈现脏区）、`shown`（呈现的是 `content` 还是 `composite`）。
-- `retained-vs-fresh` 在这里比的是：同一个渲染器带保留层连续渲染的第 N 帧，对一个全新的、**不带保留层**的计划渲染器画的同一场景。两个档各 55 条，全部 `identical`；86 帧的像素哈希与 `golden_*_planned.txt` 全部相同（`u_seq_path_switched` 中由默认路径画的两帧也是：那两个场景默认路径没有画错）。
+- `retained-vs-fresh` 在这里比的是：同一个渲染器带保留层连续渲染的第 N 帧，对一个全新的、**不带保留层**的计划渲染器画的同一场景。两个档各 68 条，全部 `identical`；107 帧的像素哈希与 `golden_*_planned.txt` 全部相同（`u_seq_path_switched` 中由默认路径画的两帧也是：那两个场景默认路径没有画错）。
 - 场景没变的帧（`*_same`、`f4_unchanged`）：计划只有一步 `Present`，`damage_rects=0`。执行端仍然呈现；宿主若自己知道场景没变，可以不要这一帧。
 - `m`–`x` 十二组序列是为保留层加的：什么都不变；只有内容层；透镜在屏幕上走七帧；一块浮层玻璃动、另一块不动；内容在浮层玻璃远处 / 正上方（模糊够得着）/ 正下方 / 下方改变；换壁纸；改尺寸再改回；图集重排（`TextAtlas::mark_full_reset`）；序列中途切到默认路径再切回（`set_use_frame_plan`）；指针移动；内容玻璃压内容玻璃；浮层出现、消失、只剩活力文字。
 - 默认路径在这些序列上的残影（`golden_*.txt` 里不为 `identical` 的 `retained-vs-fresh`）：除了上表已有的三处，还有 `q_seq_content_near_overlay.f3–f5`（内容在浮层玻璃附近改变，桌面档 max 3/27/6，Android 档 1/1/5）和 `x_seq_overlay_comes_and_goes.f5/f6`（浮层换成活力文字，max 13–20 / 86，后者是 A2 #3）。带保留层的计划路径上都没有。
@@ -87,16 +90,16 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngrm --retai
 
 `--work` 让每个序列在三条路径上各用一个渲染器连续渲染（默认路径、计划整帧、计划带保留层），每帧各一行，入库：`steps` 计划步骤数；`batch_draws` 画了多少个批次（含四分之一壁纸）；`captures` / `blur_passes` 截取与模糊通道；`passes` / `pass_px` 渲染通道数与它们的渲染区域像素之和；`draw_calls`；`copies` / `copy_px` 纹理拷贝。第四行是带保留层与整帧两者的像素差，应为 `identical`。离屏的最后一次全屏输出通道三条路径都算在内；真机上那一步是呈现。
 
-多帧序列全部 71 帧合计（桌面档；Android 档的模糊通道是 192 / 249 / 189，其余列相同或同比例）：
+多帧序列全部 87 帧合计（桌面档；Android 档的模糊通道是 234 / 294 / 225，其余列相同或同比例）：
 
 | | 默认路径 | 计划整帧 | 计划带保留层 |
 |---|---|---|---|
-| 批次绘制 | 245 | 322 | 245 |
-| 截取 | 64 | 83 | 63 |
-| 模糊通道 | 320 | 415 | 315 |
-| 渲染通道 | 543 | 704 | 564 |
-| 通道像素（百万） | 140.0 | 232.9 | 140.8 |
-| 拷贝像素（百万） | 107.6 | 110.5 | 86.0 |
+| 批次绘制 | 419 | 554 | 414 |
+| 截取 | 78 | 98 | 75 |
+| 模糊通道 | 390 | 490 | 375 |
+| 渲染通道 | 663 | 839 | 678 |
+| 通道像素（百万） | 171.0 | 281.6 | 173.7 |
+| 拷贝像素（百万） | 134.7 | 133.3 | 112.5 |
 
 带保留层比默认路径做得多的帧，都是默认路径画错的帧：
 
@@ -108,6 +111,17 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngrm --retai
 | `t_seq_atlas_repacked.f3` | 多 1 个批次，像素反而少 | 批次按是否碰到脏框取舍，口径不同 |
 
 其余帧带保留层都不多于默认路径；一块浮层玻璃移到另一块上面时（`p_seq…f5`）默认路径重新截取，计划沿用已有的截取（3.9 对 1.1 百万像素）。
+
+## 后加的场景（规划器接管执行端的决定之后）
+
+| 场景 | 看什么 | 结果 |
+|---|---|---|
+| `y_offscreen_list`、`y_seq_list_scrolls`（7 帧） | 40 行的长列表滚动（每行阴影、卡片、缩略图、文字），屏外还有一块磨砂卡片、一个 JFA 字形玻璃和停在屏幕下方的浮层面板。屏外批次不进计划 | 三条路径逐位相同。7 帧合计的批次绘制：不剔除的规划器 909（整帧）/ 637（保留层），现在 188 / 134；旧路径自己剔除后是 147（它给每个阴影固定留 64 点，多画了屏外的阴影） |
+| `z_seq_first_colour_glyph` | 壁纸和页面里各有一个没有外部纹理的彩色精灵；第 2 帧图集里出现第一个彩色字形，渲染器从占位图改用彩色图集，场景本身没变 | 计划路径（两种）第 2–4 帧与从零画相同（`kFrameLostSpriteTexture`）；旧路径三帧都沿用旧画面（`retained-vs-fresh` max=208），没有这个丢失位的规划器同样如此 |
+| `aa_seq_dock_over_wallpaper` | 底栏直接压在壁纸上，中间没有内容；页面出现又消失 | 浮层读背景金字塔，不再另做局部截取：5 帧的截取从 6 次降到 2 次（`--planned`），像素与改之前的规划器逐位相同 |
+| `ab_overlapping_2/3/6`、`ab_overlapping_star_5` | 内容层的磨砂玻璃一块压一块（链），以及四块压在同一块大玻璃上（星） | 每块压着更早玻璃的玻璃各一次截取：2 / 3 / 6 / 5 次（含背景那次）。没有设上限，共用截取何时逐位相同见 PLAN.md A4 |
+
+`t_seq_atlas_repacked` 之外没有单独加「背景里有字形、图集重排」的序列：规则由 `frame_plan_test` 的 `FramePlanAtlas.*` 覆盖。
 
 ## 输出怎么读
 

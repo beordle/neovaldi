@@ -165,6 +165,12 @@ public:
         // Read once: see IGlassRenderer::set_frame_plan_retained.
         const char* retain = std::getenv("VALDI_GLASS_FRAME_PLAN_RETAIN");
         plan_retained_ = !(retain != nullptr && retain[0] == '0' && retain[1] == '\0');
+        // For measuring on a device whether a tiled GPU wants damage in whole tiles
+        // (FramePlanInputs::damage_tile_px): the tile's side in pixels, 0 or unset for none.
+        if (const char* tile = std::getenv("VALDI_GLASS_FRAME_PLAN_DAMAGE_TILE")) {
+            const long px = std::strtol(tile, nullptr, 10);
+            plan_damage_tile_px_ = px > 0 && px <= 512 ? static_cast<uint32_t>(px) : 0u;
+        }
     }
 
     ~RhiGlassRenderer() override {
@@ -1983,6 +1989,7 @@ private:
         inputs.simple_quad_pipeline = true;
         inputs.quarter_res_wallpaper = static_cast<bool>(rt_qtr_);
         inputs.pyramid_levels_are_targets = pyramid_levels_are_targets();
+        inputs.damage_tile_px = plan_damage_tile_px_;
         const std::vector<FramePlanStep>& steps = planner_.plan(scene, inputs);
         // Until the whole plan has been executed, nothing it promises to leave behind is there.
         plan_lost_ = kFrameLostAll;
@@ -2209,6 +2216,7 @@ private:
 
     // The frame plan path.
     bool use_plan_ = true;
+    uint32_t plan_damage_tile_px_ = 0;
     bool plan_retained_ = true;
     bool measure_work_ = false;
     FrameWork work_{};
