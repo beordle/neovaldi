@@ -82,6 +82,7 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
   private presence!: GlassPagePresence;
 
   private readonly prebuild = new GlassPagePrebuild({
+    owner: this,
     next: () => nextPageToBuild(this.viewModel.pages, this.state.built, this.viewModel.prebuildOrder),
     build: page => this.setState({ built: pagesBuiltWith(this.state.built, page) }),
     intervalMs: () =>
@@ -106,19 +107,12 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
     this.prebuild.schedule();
   }
 
-  onDestroy(): void {
-    this.prebuild.stop();
-    for (const page of Object.keys(this.scrollHandlers)) {
-      this.scrollHandlers[page]?.activity.dispose();
-    }
-  }
-
   /** The handlers of `page`'s scroll, the same functions for as long as the pager is there. */
   private scrollHandlersOf(page: string): PageScrollHandlers {
     let handlers = this.scrollHandlers[page];
     if (handlers === undefined) {
       // The scroll says when it is dragged, moves and settles, so that building waits for it.
-      const activity = new GlassScrollActivity();
+      const activity = new GlassScrollActivity(this);
       handlers = {
         activity,
         onScroll: event => {

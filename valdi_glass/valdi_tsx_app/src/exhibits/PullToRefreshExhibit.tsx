@@ -2,6 +2,7 @@ import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { DragGesture, DragSample } from 'glass_kit/src/GlassDrag';
 import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
+import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -31,7 +32,8 @@ interface PullToRefreshState {
 export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefreshState> {
   state: PullToRefreshState = { ptrPullY: 0, ptrRefreshing: false, ptrCount: 0 };
 
-  private refreshTimer?: number;
+  /** The length of a refresh. */
+  private readonly refresh = new GlassTask(this);
 
   private readonly drag = new DragGesture(this, {
     begins: 'move',
@@ -51,11 +53,6 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
     return { ptrPullY: 0, ptrRefreshing: false };
   }
 
-  onDestroy(): void {
-    clearTimeout(this.refreshTimer);
-    super.onDestroy();
-  }
-
   private onStartRefresh = (): void => {
     if (this.state.ptrRefreshing) return;
     this.animate(GlassMotion.settle, () => this.startRefresh());
@@ -64,9 +61,9 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
   /** Holds the droplet open for the length of a refresh. Called inside an animation. */
   private startRefresh(): void {
     this.setState({ ptrPullY: REFRESHING_PULL, ptrRefreshing: true });
-    this.refreshTimer = setTimeout(() => {
+    this.refresh.after(REFRESH_DURATION_MS, () => {
       this.animateSpring({ ptrPullY: 0, ptrRefreshing: false, ptrCount: this.state.ptrCount + 1 });
-    }, REFRESH_DURATION_MS);
+    });
   }
 
   private onDragMove(sample: DragSample): void {

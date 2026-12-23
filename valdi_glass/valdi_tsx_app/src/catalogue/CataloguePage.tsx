@@ -293,7 +293,7 @@ export class CataloguePage extends StatefulComponent<CataloguePageViewModel, Cat
   private readonly themeSource = new GlassThemeSource(this);
   private readonly scrollRef = new ElementRef();
   // The list says when it is dragged, moves and settles, so that the entries still to be built wait for it.
-  private readonly scrollActivity = new GlassScrollActivity();
+  private readonly scrollActivity = new GlassScrollActivity(this);
 
   private plan: ListPlan = planList('');
   private plannedFilter = '';
@@ -310,10 +310,6 @@ export class CataloguePage extends StatefulComponent<CataloguePageViewModel, Cat
       this.plan = planList(this.state.filter);
     }
     return this.plan;
-  }
-
-  onDestroy(): void {
-    this.scrollActivity.dispose();
   }
 
   /** Puts the list at `y` at once. An animated scroll would show, and so build, every entry on the way. */

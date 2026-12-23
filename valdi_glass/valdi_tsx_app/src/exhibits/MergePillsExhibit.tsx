@@ -3,6 +3,7 @@ import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { DragGesture, DragRelease, DragSample } from 'glass_kit/src/GlassDrag';
 import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
+import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { JfaGlass, LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -56,7 +57,8 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
   };
 
   private dragBaseGap = MERGED_GAP;
-  private starPulseTimer?: number;
+  /** How long the star stays lit after a tap. */
+  private readonly starPulse = new GlassTask(this);
 
   // Either pill drags the gap. A drag is released with the same snap a tap gives.
   private readonly drag = new DragGesture(this, {
@@ -77,11 +79,6 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
 
   protected restingState(): Partial<MergePillsState> {
     return { mergeBloom: 0, starPulse: 0, mergeDragGap: -1, mergeDragging: false };
-  }
-
-  onDestroy(): void {
-    clearTimeout(this.starPulseTimer);
-    super.onDestroy();
   }
 
   /** The pills light up while a finger is on them, whether it goes on to drag or lifts as a tap. */
@@ -123,10 +120,9 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
     this.animateSpring({ starPulse: 1.0 }, GlassMotion.bouncy);
     this.viewModel.onToggleSheet?.();
     // A second tap restarts the pulse instead of letting the first timer cut it short.
-    clearTimeout(this.starPulseTimer);
-    this.starPulseTimer = setTimeout(() => {
+    this.starPulse.after(STAR_PULSE_MS, () => {
       this.animateSpring({ starPulse: 0.0 }, GlassMotion.bouncy);
-    }, STAR_PULSE_MS);
+    });
   };
 
   onRender(): void {

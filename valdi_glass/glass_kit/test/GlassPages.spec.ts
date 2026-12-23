@@ -1,19 +1,46 @@
 import {
   GlassPagePrebuild,
   GlassPagePresence,
-  GlassPageTimers,
   PAGE_PREBUILD_INTERVAL_MS,
   nextPageToBuild,
   pagesBuiltWith,
 } from 'glass_kit/src/GlassPages';
+import { GlassOwner, GlassTimers } from 'glass_kit/src/GlassLifetime';
 import { GlassPresenceProvider, GlassPresenceStore, GlassStore, GlassStoreReader } from 'glass_kit/src/GlassStore';
 import 'jasmine/src/jasmine';
 import { Component } from 'valdi_core/src/Component';
 
 const PAGES: readonly string[] = ['a', 'b', 'c', 'd'];
 
+/** A component as far as its lifetime goes: what was registered with it is undone when it is destroyed. */
+interface SpecOwner extends GlassOwner {
+  destroy: () => void;
+  /** How many things are registered to be undone. */
+  registered: () => number;
+}
+
+function specOwner(): SpecOwner {
+  let destroyed = false;
+  let disposables: Array<() => void> = [];
+  return {
+    isDestroyed: () => destroyed,
+    registerDisposable: disposable => {
+      disposables.push(disposable);
+      return true;
+    },
+    destroy: () => {
+      // As the renderer does it: the component counts as destroyed first, then what it registered is undone.
+      destroyed = true;
+      const undo = disposables;
+      disposables = [];
+      undo.forEach(disposable => disposable());
+    },
+    registered: () => disposables.length,
+  };
+}
+
 /** Timers run by hand: `waits` are the delays asked for and not yet over, `fire` ends the oldest. */
-interface ManualTimers extends GlassPageTimers {
+interface ManualTimers extends GlassTimers {
   waits: () => number[];
   fire: () => void;
 }
@@ -40,6 +67,8 @@ interface Pager {
   show: (page: string) => void;
   presence: GlassPagePresence;
   prebuild: GlassPagePrebuild;
+  /** The pager component the pre-build belongs to. */
+  owner: SpecOwner;
   timers: ManualTimers;
   settings: { intervalMs: number | undefined; order?: readonly string[] };
   /** The person at the screen: building waits while `busy`, and `rests` ends that. */
@@ -64,7 +93,9 @@ function pager(active: string, order?: readonly string[]): Pager {
       turns.forEach(turn => turn());
     },
   };
+  const owner = specOwner();
   const prebuild = new GlassPagePrebuild({
+    owner,
     next: () => nextPageToBuild(PAGES, built, settings.order),
     build: page => {
       built = pagesBuiltWith(built, page);
@@ -92,6 +123,7 @@ function pager(active: string, order?: readonly string[]): Pager {
     },
     presence,
     prebuild,
+    owner,
     timers,
     settings,
     person,
@@ -113,6 +145,7 @@ function rendersOf(store: GlassStore<number>, presence: GlassPresenceStore): () 
       getValue: (key: unknown) => provided.get(key),
     }),
     registerDisposable: () => true,
+    isDestroyed: () => false,
     scheduleRender: () => {
       renders++;
     },
@@ -324,13 +357,39 @@ describe('GlassPagePrebuild', () => {
     expect(built()).toEqual(['a', 'b']);
   });
 
-  it('drops the pending wait when stopped, as when the pager is destroyed', () => {
+  it('drops the pending wait when stopped', () => {
     const { built, prebuild, timers } = pager('a');
     prebuild.schedule();
     prebuild.stop();
     expect(timers.waits()).toEqual([]);
     expect(prebuild.waiting).toBe(false);
     expect(built()).toEqual(['a']);
+  });
+
+  it('drops the pending wait when its pager is destroyed, with nothing for the pager to do', () => {
+    const { built, prebuild, owner, timers } = pager('a');
+    prebuild.schedule();
+    owner.destroy();
+    expect(timers.waits()).toEqual([]);
+    expect(prebuild.waiting).toBe(false);
+    expect(built()).toEqual(['a']);
+  });
+
+  it('starts nothing for a pager that is destroyed', () => {
+    const { prebuild, owner, timers } = pager('a');
+    owner.destroy();
+    prebuild.schedule();
+    expect(timers.waits()).toEqual([]);
+    expect(prebuild.waiting).toBe(false);
+  });
+
+  it('registers with its pager once, however many pages it builds', () => {
+    const { prebuild, owner, timers } = pager('a');
+    prebuild.schedule();
+    timers.fire();
+    timers.fire();
+    timers.fire();
+    expect(owner.registered()).toBe(1);
   });
 
   it('does not build a page whose turn comes while the person is touching or scrolling', () => {
@@ -380,7 +439,7 @@ describe('a pager that is destroyed and made again, as when a window goes from c
 
     // Wide: the pager is destroyed, with a wait pending.
     expect(compact.timers.waits()).toEqual([400]);
-    compact.prebuild.stop();
+    compact.owner.destroy();
     expect(compact.timers.waits()).toEqual([]);
     expect(compact.builtAhead()).toBe(1);
 
@@ -403,7 +462,7 @@ describe('a pager that is destroyed and made again, as when a window goes from c
     compact.prebuild.schedule();
     compact.person.busy = true;
     compact.timers.fire();
-    compact.prebuild.stop();
+    compact.owner.destroy();
     compact.person.rests();
     expect(compact.builtAhead()).toBe(0);
   });

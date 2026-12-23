@@ -3,7 +3,7 @@ import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { DragEvent, TouchEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
 import { Track } from './GlassGeometry';
-import { glassInteraction } from './GlassInteraction';
+import { GlassHold } from './GlassInteraction';
 import { GlassMotion } from './GlassMotion';
 
 /** The release velocity is measured over the last stretch of movement, between one and two of these long, in seconds. */
@@ -227,7 +227,14 @@ export class DragGesture {
   private anchorY = 0;
   private anchorTime = 0;
 
+  /**
+   * Says that a finger is on the element, so that building waits for it to lift. It lets go
+   * with the owner: an element destroyed under the finger is never told that the finger lifted.
+   */
+  private readonly hold: GlassHold;
+
   constructor(private readonly owner: Component<any, any>, private readonly config: DragGestureConfig) {
+    this.hold = new GlassHold(owner);
     if (config.begins === 'move') {
       this.handlers = {
         onTouchStart: this.onTouchStart,
@@ -248,18 +255,6 @@ export class DragGesture {
     return this.active;
   }
 
-  private releasesHoldOnDestroy = false;
-
-  /** Tells `GlassInteraction` that a finger is on the element, so that building waits for it to lift. */
-  private hold(): void {
-    glassInteraction.hold(this);
-    if (!this.releasesHoldOnDestroy) {
-      // An element destroyed under the finger is never told that the finger lifted.
-      this.releasesHoldOnDestroy = this.owner.registerDisposable(this.release);
-    }
-  }
-
-  private release = (): void => glassInteraction.release(this);
 
   // A drag that begins when the finger lands: one stream of touch events, measured in the element.
   private onTouch = (event: TouchEvent): void => {
@@ -271,13 +266,17 @@ export class DragGesture {
       if (this.active) {
         // The previous touch never reported its end; close it before starting over.
         this.end(time);
+        if (this.owner.isDestroyed()) {
+          // What the owner did with that end removed the element.
+          return;
+        }
         this.config.onPress?.(false);
       }
       this.downX = event.x;
       this.downY = event.y;
       this.downScreenX = event.absoluteX;
       this.downScreenY = event.absoluteY;
-      this.hold();
+      this.hold.begin();
       this.config.onPress?.(true);
       this.begin(event.x, event.y, time);
       return;
@@ -293,9 +292,11 @@ export class DragGesture {
     } else {
       // Ended, or a failed touch, which arrives without a state.
       this.track(event.x - this.downX, event.y - this.downY, time, false);
-      this.release();
+      this.hold.end();
       this.end(time, this.takenByScroll(event));
-      this.config.onPress?.(false);
+      if (!this.owner.isDestroyed()) {
+        this.config.onPress?.(false);
+      }
     }
   };
 
@@ -311,19 +312,23 @@ export class DragGesture {
     this.downKnown = true;
     this.downX = event.absoluteX;
     this.downY = event.absoluteY;
-    this.hold();
+    this.hold.begin();
     this.config.onPress?.(true);
   };
 
   private onTouchEnd = (event: TouchEvent): void => {
     this.downKnown = false;
-    this.release();
+    this.hold.end();
     if (this.owner.isDestroyed()) {
       return;
     }
     if (this.active) {
       // The drag's own end has not arrived, and after a touch taken away it never does.
       this.end(eventTime(event));
+      if (this.owner.isDestroyed()) {
+        // What the owner did with that end removed the element.
+        return;
+      }
     }
     this.config.onPress?.(false);
   };

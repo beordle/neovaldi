@@ -1,6 +1,7 @@
 import { GlassAnchor, GlassAnchors, anchorsPresenting } from 'glass_kit/src/GlassAnchor';
 import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
 import { GlassKeyboardProvider, GlassKeyboardStore } from 'glass_kit/src/GlassKeyboard';
+import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPager } from 'glass_kit/src/GlassPager';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
@@ -205,7 +206,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       this.syncKeyboard();
     }
   }
-  private undoToastTimer?: number;
+  /** The wait after which the undo toast dismisses itself. */
+  private readonly undoToastHiding = new GlassTask(this);
   private undoAction?: () => void;
   // Handed to the dock and the overlays; replaced only when a value in it changes, so a
   // component whose other inputs are unchanged is not rendered again.
@@ -273,14 +275,14 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private showUndoToast = (message: string, undo?: () => void): void => {
     this.undoAction = undo;
     this.animateSpring({ undoToastOpen: true, undoToastMsg: message, undoToastCanUndo: undo !== undefined }, GlassMotion.open);
-    clearTimeout(this.undoToastTimer);
-    this.undoToastTimer = setTimeout(() => {
+    // Shown again, the toast stays its whole time again.
+    this.undoToastHiding.after(UNDO_TOAST_DURATION_MS, () => {
       this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
-    }, UNDO_TOAST_DURATION_MS);
+    });
   };
 
   private onUndo = (): void => {
-    clearTimeout(this.undoToastTimer);
+    this.undoToastHiding.cancel();
     this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
     this.undoAction?.();
     this.undoAction = undefined;
@@ -377,10 +379,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   onCreate(): void {
     console.log('[TahoeGlassApp.tsx] Single-Ownership Valdi TSX Component mounted!');
     this.registerDisposable(this.swatchStore.subscribe(this.onAccentPicked));
-  }
-
-  onDestroy(): void {
-    clearTimeout(this.undoToastTimer);
   }
 
   private currentLayoutInsets(): LayoutInsets {

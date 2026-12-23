@@ -69,8 +69,6 @@ export abstract class Exhibit<ViewModel extends ExhibitViewModel, State extends 
   protected readonly themeSource = new GlassThemeSource(this);
   protected readonly opticsSource = new GalleryOpticsSource(this);
 
-  private detachFromMemory?: () => void;
-
   /** The name this exhibit's state is remembered under; unique among the exhibits on screen together. */
   protected abstract memoryKey(): string;
 
@@ -87,13 +85,16 @@ export abstract class Exhibit<ViewModel extends ExhibitViewModel, State extends 
     if (remembered) {
       this.state = { ...this.state, ...remembered };
     }
-    this.detachFromMemory = this.viewModel.memory.attach(this.memoryKey(), (partial, motion) =>
-      this.animateSpring(partial as Partial<State>, motion),
+    // Taken off the memory again when the exhibit is destroyed.
+    this.registerDisposable(
+      this.viewModel.memory.attach(this.memoryKey(), (partial, motion) =>
+        this.animateSpring(partial as Partial<State>, motion),
+      ),
     );
   }
 
+  /** Hands the state over. What the exhibit started ends by itself: timers are `GlassTask`s, subscriptions are registered. */
   onDestroy(): void {
-    this.detachFromMemory?.();
     this.viewModel.memory.remember(this.memoryKey(), { ...this.state, ...this.restingState() });
   }
 

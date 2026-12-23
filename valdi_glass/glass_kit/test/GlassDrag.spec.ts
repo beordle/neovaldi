@@ -258,4 +258,42 @@ describe('DragGesture', () => {
       expect(built).toBe(true);
     });
   });
+
+  describe('an owner removed by what it does with the release', () => {
+    /** A drag whose owner is destroyed by its `onEnd`, as a row that deletes itself when swiped away. */
+    function removedByEnd(begins: 'touch' | 'move'): { gesture: DragGesture; presses: boolean[] } {
+      let destroyed = false;
+      const presses: boolean[] = [];
+      const removable = {
+        isDestroyed: () => destroyed,
+        registerDisposable: () => true,
+        animate: (_options: unknown, changes: () => void) => changes(),
+      } as unknown as Component;
+      const gesture = new DragGesture(removable, {
+        begins,
+        onPress: pressed => presses.push(pressed),
+        onMove: () => {},
+        onEnd: () => {
+          destroyed = true;
+        },
+      });
+      return { gesture, presses };
+    }
+
+    it('is not told that the press ended, for a drag that begins on touch', () => {
+      const { gesture, presses } = removedByEnd('touch');
+      const onTouch = gesture.handlers.onTouch!;
+      onTouch(touch(TouchEventState.Started, 0, 0, 0));
+      onTouch(touch(TouchEventState.Ended, 40, 0, 0.2));
+      expect(presses).toEqual([true]);
+    });
+
+    it('is not told that the press ended, for a drag that begins on a move', () => {
+      const { gesture, presses } = removedByEnd('move');
+      gesture.handlers.onTouchStart!(touch(TouchEventState.Started, 0, 0, 0));
+      gesture.handlers.onDrag!(dragEvent(TouchEventState.Started, 100, 400));
+      gesture.handlers.onTouchEnd!(touch(TouchEventState.Ended, 40, 0, 0.2));
+      expect(presses).toEqual([true]);
+    });
+  });
 });

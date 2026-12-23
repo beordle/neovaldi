@@ -57,7 +57,8 @@ export type GlassStoreListener = (animated?: GlassAnimatedRenders) => void;
  *
  * An app creates the store once and provides it once; the provider's value is the store, which
  * stays the same object for the life of the app, because a provider re-creates everything
- * inside it when its value changes.
+ * inside it when its value changes. So a provider says who can reach a value and a store says
+ * when it changed: what changes while the app runs is never a provider's value itself.
  *
  * To have the readers change with an animation, hand the animation to `set`:
  * `store.set(value, GlassMotion.settle)`. That holds wherever `set` is called from. An `animate`
@@ -80,12 +81,22 @@ export class GlassStore<T> {
     }
     this.value = value;
     const animated = animation === undefined ? undefined : new GlassAnimatedRenders(animation);
-    // A listener may unsubscribe while being told, so the set is copied first.
-    Array.from(this.listeners).forEach(listener => listener(animated));
+    // A listener may unsubscribe while being told, so the set is copied first. One whose
+    // subscription has ended by the time its turn comes is not told: what an earlier listener
+    // did, a render that removed a control, may have destroyed the component it belongs to.
+    Array.from(this.listeners).forEach(listener => {
+      if (this.listeners.has(listener)) {
+        listener(animated);
+      }
+    });
     animated?.flush();
   }
 
-  /** Returns the function that ends the subscription. */
+  /**
+   * Returns the function that ends the subscription, after which the listener is not called
+   * again. A component hands that function to its own lifetime as it subscribes:
+   * `this.registerDisposable(store.subscribe(this.onChanged))`.
+   */
   subscribe(listener: GlassStoreListener): () => void {
     this.listeners.add(listener);
     return () => {
@@ -170,6 +181,11 @@ export class GlassStoreReader<T, Store extends GlassStore<T> = GlassStore<T>> {
 
   private lookUp(): Store | undefined {
     if (!this.lookedUp) {
+      if (this.owner.isDestroyed()) {
+        // Asked for the first time by something that outlived the control: there is no place
+        // in the tree to look from, and nothing to render.
+        return undefined;
+      }
       this.lookedUp = true;
       const source = providerSourceOf(this.owner);
       const key = this.provider.getProviderKey() as any;

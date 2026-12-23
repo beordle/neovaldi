@@ -225,6 +225,7 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('watchPartAway', 'function', 'store', '组件所在的部分每次离开时调一次'),
   indexed('GlassKeyboardStore', 'class', 'store', '屏幕键盘和它正在输入的文本框', 'GlassKeyboard'),
   indexed('GlassKeyboardProvider', 'provider', 'store', '在应用外层提供键盘仓库'),
+  indexed('GlassTask', 'class', 'store', '组件在等的一件事，随组件销毁而取消', 'GlassOwner', 'GlassTimers', 'GlassWait'),
   // 键盘焦点与按键
   indexed('glassFocus', 'constant', 'focus', '本应用的键盘焦点：宿主报告、焦点环读取'),
   indexed('GlassFocusStore', 'class', 'focus', '显示键盘焦点的那个控件在哪、多圆', 'GlassFocusFrame'),
@@ -239,12 +240,13 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('DraggableComponent', 'base', 'gesture', '沿轨道被拖的元素的基类', 'DragState'),
   // 分页记账、交互与构建
   indexed('GlassPagePresence', 'class', 'paging', '一起保活的页里哪一页在显示'),
-  indexed('GlassPagePrebuild', 'class', 'paging', '一次等待建一页的提前构建', 'GlassPagePrebuildConfig', 'GlassPageTimers'),
+  indexed('GlassPagePrebuild', 'class', 'paging', '一次等待建一页的提前构建', 'GlassPagePrebuildConfig'),
   indexed('nextPageToBuild', 'function', 'paging', '下一个该建的页'),
   indexed('pagesBuiltWith', 'function', 'paging', '加上一页之后的已建列表'),
   indexed('PAGE_PREBUILD_INTERVAL_MS', 'constant', 'paging', '提前构建每页之前等的毫秒数'),
   indexed('GlassInteraction', 'class', 'paging', '人是否正在触摸或滚动，等他停下才做的构建', 'GlassInteractionClock'),
   indexed('glassInteraction', 'constant', 'paging', '应用里唯一的那个交互状态'),
+  indexed('GlassHold', 'class', 'paging', '组件说有手指按着它，组件销毁时自己松开'),
   indexed('GlassScrollActivity', 'class', 'paging', '应用自己的滚动视图向交互报告用'),
   indexed('INTERACTION_QUIET_MS', 'constant', 'paging', '最后一次动作后仍算忙的毫秒数'),
   indexed('INTERACTION_HOLD_LIMIT_MS', 'constant', 'paging', '一次按住最长算多久'),

@@ -1,12 +1,41 @@
 import {
   BUILD_STEP_MS,
+  GlassHold,
   GlassInteraction,
   GlassInteractionClock,
   GlassScrollActivity,
   INTERACTION_HOLD_LIMIT_MS,
   INTERACTION_QUIET_MS,
 } from 'glass_kit/src/GlassInteraction';
+import { GlassOwner } from 'glass_kit/src/GlassLifetime';
 import 'jasmine/src/jasmine';
+
+/** A component as far as its lifetime goes: what was registered with it is undone when it is destroyed. */
+interface SpecOwner extends GlassOwner {
+  destroy: () => void;
+  /** How many things are registered to be undone. */
+  registered: () => number;
+}
+
+function specOwner(): SpecOwner {
+  let destroyed = false;
+  let disposables: Array<() => void> = [];
+  return {
+    isDestroyed: () => destroyed,
+    registerDisposable: disposable => {
+      disposables.push(disposable);
+      return true;
+    },
+    destroy: () => {
+      // As the renderer does it: the component counts as destroyed first, then what it registered is undone.
+      destroyed = true;
+      const undo = disposables;
+      disposables = [];
+      undo.forEach(disposable => disposable());
+    },
+    registered: () => disposables.length,
+  };
+}
 
 /** A clock moved by hand: `advance` runs the timers that come due on the way, in order. */
 interface ManualClock extends GlassInteractionClock {
@@ -190,7 +219,7 @@ describe('GlassInteraction', () => {
 describe('GlassScrollActivity', () => {
   it('holds building back from the start of a drag until the scroll has settled, the fling included', () => {
     const { clock, interaction, built, build } = setUp();
-    const scroll = new GlassScrollActivity(interaction);
+    const scroll = new GlassScrollActivity(specOwner(), interaction);
     scroll.onDragStart();
     interaction.whenIdle(build('row'));
     // The finger drags, lifts, and the scroll coasts: nothing says so but the scroll moving.
@@ -205,7 +234,7 @@ describe('GlassScrollActivity', () => {
 
   it('holds building back for a scroll moved without a drag, by a wheel', () => {
     const { clock, interaction, built, build } = setUp();
-    const scroll = new GlassScrollActivity(interaction);
+    const scroll = new GlassScrollActivity(specOwner(), interaction);
     scroll.onScroll();
     interaction.whenIdle(build('row'));
     clock.advance(INTERACTION_QUIET_MS - 1);
@@ -217,13 +246,61 @@ describe('GlassScrollActivity', () => {
     expect(built).toEqual(['row']);
   });
 
-  it('lets go when its scroll is destroyed mid-drag', () => {
+  it('lets go when the component its scroll is in is destroyed mid-drag, with nothing for the component to do', () => {
     const { clock, interaction, built, build } = setUp();
-    const scroll = new GlassScrollActivity(interaction);
+    const owner = specOwner();
+    const scroll = new GlassScrollActivity(owner, interaction);
     scroll.onDragStart();
     interaction.whenIdle(build('row'));
-    scroll.dispose();
+    owner.destroy();
     clock.advance(INTERACTION_QUIET_MS);
     expect(built).toEqual(['row']);
+  });
+});
+
+describe('GlassHold', () => {
+  it('holds building back while a finger is on its component', () => {
+    const { clock, interaction, built, build } = setUp();
+    const hold = new GlassHold(specOwner(), undefined, interaction);
+    hold.begin();
+    interaction.whenIdle(build('page'));
+    clock.advance(1000);
+    expect(built).toEqual([]);
+    hold.end();
+    clock.advance(INTERACTION_QUIET_MS);
+    expect(built).toEqual(['page']);
+  });
+
+  it('lets go when its component is destroyed under the finger', () => {
+    const { clock, interaction, built, build } = setUp();
+    const owner = specOwner();
+    let lost = 0;
+    const hold = new GlassHold(owner, () => lost++, interaction);
+    hold.begin();
+    interaction.whenIdle(build('page'));
+    owner.destroy();
+    expect(lost).toBe(1);
+    clock.advance(INTERACTION_QUIET_MS);
+    expect(built).toEqual(['page']);
+  });
+
+  it('registers with its component once, however many times a finger lands', () => {
+    const { interaction } = setUp();
+    const owner = specOwner();
+    const hold = new GlassHold(owner, undefined, interaction);
+    hold.begin();
+    hold.end();
+    hold.begin();
+    hold.begin();
+    expect(owner.registered()).toBe(1);
+  });
+
+  it('holds nothing for a component that is destroyed', () => {
+    const { interaction } = setUp();
+    const owner = specOwner();
+    const hold = new GlassHold(owner, undefined, interaction);
+    owner.destroy();
+    hold.begin();
+    expect(interaction.busy).toBe(false);
   });
 });

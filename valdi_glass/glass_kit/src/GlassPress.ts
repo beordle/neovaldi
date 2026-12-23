@@ -1,6 +1,6 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { HoverEvent, TouchEvent } from 'valdi_tsx/src/GestureEvents';
-import { glassInteraction } from './GlassInteraction';
+import { GlassHold } from './GlassInteraction';
 import { GlassMotion } from './GlassMotion';
 
 /** The handlers of a tappable element, as the element's owner supplied them. */
@@ -45,31 +45,16 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
 > {
   state: PressState = { pressed: false };
 
-  /** Whether the element has said that a finger is on it, and so has to say when it is not. */
-  private held = false;
-  private releasesHoldOnDestroy = false;
-
-  /** Tells `GlassInteraction` that a finger is on the element, or has left it. */
-  private setHeld(held: boolean): void {
-    if (held === this.held) {
-      return;
+  /**
+   * Says that a finger is on the element, so that building waits for it to lift. An element
+   * destroyed under the finger is never told that the finger lifted: the hold lets go then, and
+   * the element stops being the one that shows the press.
+   */
+  private readonly hold = new GlassHold(this, () => {
+    if (pressHolder === this) {
+      pressHolder = undefined;
     }
-    this.held = held;
-    if (held) {
-      glassInteraction.hold(this);
-      if (!this.releasesHoldOnDestroy) {
-        // An element destroyed under the finger is never told that the finger lifted.
-        this.releasesHoldOnDestroy = this.registerDisposable(this.releaseHold);
-      }
-    } else {
-      glassInteraction.release(this);
-    }
-  }
-
-  private releaseHold = (): void => {
-    this.held = false;
-    glassInteraction.release(this);
-  };
+  });
 
   /** Whether the element is tappable and therefore shows press feedback. */
   protected get tappable(): boolean {
@@ -94,7 +79,7 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
 
   /** Gives the pressed state up to an element inside this one, at once: the press was never this element's. */
   private yieldPress(): void {
-    if (this.state.pressed && !this.isDestroyed()) {
+    if (this.state.pressed) {
       this.setState({ pressed: false });
     }
   }
@@ -124,7 +109,7 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
       pressHolder?.yieldPress();
       pressHolder = this;
     }
-    this.setHeld(true);
+    this.hold.begin();
     this.setPressed(true);
     this.viewModel.onTouchStart?.(event);
   };
@@ -133,7 +118,7 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
     if (pressHolder === this) {
       pressHolder = undefined;
     }
-    this.setHeld(false);
+    this.hold.end();
     this.setPressed(false);
     this.viewModel.onTouchEnd?.(event);
   };

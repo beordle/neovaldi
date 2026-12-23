@@ -1,5 +1,6 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { glassInteraction } from './GlassInteraction';
+import { GlassTask } from './GlassLifetime';
 
 export interface GlassDeferredViewModel {
   /** Height the place has before its content is built, and after: the content with whatever gap follows it. */
@@ -44,29 +45,23 @@ interface GlassDeferredState {
 export class GlassDeferred extends StatefulComponent<GlassDeferredViewModel, GlassDeferredState> {
   state: GlassDeferredState = { built: false };
 
-  /** Takes the content back out of the building that waits for the person to be doing nothing. */
-  private cancelQueued?: () => void;
+  /** The wait for `buildAfterMs`, then for the person to be doing nothing. */
+  private readonly due = new GlassTask(this);
 
   onCreate(): void {
     const { buildAfterMs } = this.viewModel;
     if (buildAfterMs !== undefined) {
-      this.setTimeoutDisposable(this.onDue, buildAfterMs);
+      this.due.after(buildAfterMs, this.onDue);
     }
-  }
-
-  onDestroy(): void {
-    this.cancelQueued?.();
   }
 
   private onDue = (): void => {
-    if (!this.state.built) {
-      this.cancelQueued = glassInteraction.whenIdle(this.build);
-    }
+    this.due.wait(glassInteraction.whenIdle, this.build);
   };
 
   private build = (): void => {
-    this.cancelQueued?.();
-    this.cancelQueued = undefined;
+    // Built by being seen: the wait is over.
+    this.due.cancel();
     if (!this.state.built && !this.isDestroyed()) {
       this.setState({ built: true });
     }

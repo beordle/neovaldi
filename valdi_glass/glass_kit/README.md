@@ -58,6 +58,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 - **同一父元素下，两个不同的组件类不能用同一个 key。** Valdi 渲染时抛出 `Duplicate Component ... for resolved key`（`valdi_core/src/Renderer.ts`）。同一位置条件渲染两种组件时，给它们不同的 key。
 - **触摸目标不小于 44 点。** 画得更小的控件用 `touchExtension` / `touchArea` 把触摸区域补到 `GLASS_METRICS.height.touch`。
 - **跟手的改动不放进动画，其余放进动画。** 在 `this.animate(GlassMotion.xxx, () => { ... })` 里做的改动走弹簧；在外面做的立即生效，跟手指时正是要这样。
+- **状态与等待只有一套做法。** 状态归谁、怎么观察、定时器和订阅怎么随组件结束，见第 11 节开头的规则；不要在 `onDestroy` 里手工清理，也不要到处写 `isDestroyed()`。
 - **主题从周围取。** 每个控件的主题是：自己的 `theme` 属性，否则最近的 `GlassThemeProvider`，否则 `darkGlassTheme()`。
 
 ## 2. 分层
@@ -75,7 +76,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
-| 状态仓库 | `GlassStore.ts`、`GlassKeyboard.ts` | 控件之外的值与它的读者 |
+| 状态与生命周期 | `GlassStore.ts`、`GlassKeyboard.ts`、`GlassLifetime.ts` | 控件之外的值与它的读者；随组件结束的定时器、排队与 Promise |
 | 手势 | `GlassDrag.ts` | 一根手指拖一个元素 |
 | 交互与构建 | `GlassInteraction.ts` | 人是否正在触摸或滚动，以及等他停下才做的构建 |
 
@@ -859,9 +860,61 @@ this.animate(GlassMotion.open, () => {
 
 ## 11. 状态仓库（stores）
 
+### 规则：状态归谁、怎么观察、怎么等
+
+整个库和展馆只用下面这一套；它每一块都建在 Valdi 自己的机制上（组件状态、Provider、`registerDisposable`、`CancelablePromise`），库只补上游没有的那一小块。
+
+**一、状态归谁。** 按「谁要读它」选，从上往下第一个符合的就是：
+
+| 状态 | 归谁 | 怎么改 |
+|---|---|---|
+| 只有一个组件读 | 那个组件的 `state`（`StatefulComponent`） | `setState`；要动画就放进 `this.animate(...)` |
+| 父给子的 | 子的 `viewModel` | 父重新渲染 |
+| 树里隔着层的多个组件读，或者要在读它的组件不在时也能改 | 一个 `GlassStore`，由拥有它的组件（通常是应用的根）创建一次，用 Valdi 的 Provider 提供一次 | 仓库的方法或 `set(value, animation?)` |
+
+Provider 和仓库不是两套状态，是一件事的两半：**Provider 管「谁够得着」，仓库管「什么时候变了」。** Provider 的值永远是仓库对象本身，应用存活期间不换（Provider 的值一变，它里面的一切都会重建）；会变的值放在仓库里面。所以不要把会变的值直接当 Provider 的值，也不要把仓库做成模块级的全局变量绕过 Provider。唯一的模块级状态是 `glassInteraction`：它记的是「人此刻有没有在碰屏幕」，属于整个进程而不属于哪棵树，也不驱动任何渲染。
+
+**二、怎么观察。** 两种，没有第三种：
+
+- 要**跟着值重新渲染**：组件存一个 `GlassStoreReader`（或建在它上面的 `GlassThemeSource`、展馆的 `StoreSource`），渲染时 `read()`。订阅、所在页不在场时的暂缓、随动画一起变，都在读取器里。
+- 要在值变时**做一件事**而不是渲染：`this.registerDisposable(store.subscribe(this.onChanged))`，在 `onCreate` 里。`subscribe` 返回的结束函数当场交给组件，不存成字段。
+
+订阅一结束监听器就不再被调用，哪怕是在同一次 `set` 的通知中途结束的（前一个读者的渲染把后一个读者销毁了）。所以监听器里不需要查 `isDestroyed()`。
+
+**三、怎么等。** 一次调用返回之后还要继续的事（定时器、排队等人停手、Promise）都交给一个 `GlassTask`，它在组件销毁时自己取消，之后绝不再运行；「手指按着」交给 `GlassHold`。两者都只向组件 `registerDisposable` 一次。于是：
+
+- 不写裸的 `setTimeout` / `clearTimeout`，不把 `whenIdle` 返回的取消函数存成字段，不直接调 `glassInteraction.hold` / `release`。
+- `onDestroy` 只用来**交出**东西（展品把状态交给 `ExhibitMemory`），不用来**撤销**开始过的事：撤销在开始的地方就登记好了。子类因此不会因为忘了调 `super.onDestroy()` 而漏掉清理。
+- `isDestroyed()` 只剩一种正当用法：**调了外面给的回调之后**（`viewModel.onDismiss?.()`、`DragGesture` 的 `onEnd`），回调可能已经把自己这个组件移除，再碰自己的状态之前查一次。定时器、订阅、排队的回调里不需要它。
+- 上游的 `setTimeoutDisposable` 只适合「创建时定一次、永不重来」的定时器：它每调一次就在组件上多登记一项，直到组件销毁才清，也不能重新开始或提前取消。会重来的定时器（提示条每次出现重新计时）用 `GlassTask`。
+
+### `GlassTask`、`GlassOwner`、`GlassTimers`、`GlassWait`
+
+组件在等的**一件**事（`GlassLifetime.ts`）。组件为每件要等的事存一个，作为字段：
+
+```tsx
+class Toast extends StatefulComponent<ToastViewModel, ToastState> {
+  state: ToastState = { open: false };
+  private readonly hiding = new GlassTask(this);
+
+  private show = (): void => {
+    this.setState({ open: true });
+    // 再调一次就重新计时；组件销毁时自己取消。
+    this.hiding.after(2600, () => this.setState({ open: false }));
+  };
+}
+```
+
+- `after(delayMs, work)`：`delayMs` 毫秒后运行 `work`。
+- `wait(wait, work)`：`wait` 发生时运行 `work`。`wait` 是一个 `GlassWait`：`(done) => 取消函数`，凡是「发生一次、可以撤回」的东西都能写成它；`glassInteraction.whenIdle` 就是一个：`task.wait(glassInteraction.whenIdle, this.build)`。
+- `settle(promise, onValue, onError)`：等一个 Promise（Valdi 的 `CancelablePromise`，普通 Promise 也是）。任务被取消时调它的 `cancel()`（如果有），两个回调都不再被调用。`onError` 必须给：失败不许悄悄吞掉。
+- `cancel()`：取消在等的那件事；没有在等的也无妨。`pending`：是否有事在等。
+
+要点：一个任务同时只等一件事，再开始一件就取消前一件，这正是「重新计时」和「先等时间、再等人停手」（`GlassDeferred`、`GlassPagePrebuild` 都是在同一个任务里从 `after` 接到 `wait`）要的。在 `onCreate` 或之后开始（组件进了树才有地方登记）；对已销毁的组件开始任务什么都不做。`GlassOwner` 是任务对所属组件的全部要求（`registerDisposable`、`isDestroyed`），每个 Valdi `Component` 都满足。`GlassTimers`（`set` / `clear`）默认是运行时给界面用的定时器（上游的 `setTimeoutInterruptible`，树的上下文没了就不再触发），测试里换成假的：`new GlassTask(owner, timers)`。
+
 ### `GlassStore<T>`
 
-活在任何一个控件之外、变了会告诉读者的值。`current` 读值；`set(value, animation?)` 写值（与当前值 `===` 时什么都不做），给了 `animation` 读者就随那段动画一起变；`subscribe(listener)` 返回结束订阅的函数。
+活在任何一个控件之外、变了会告诉读者的值。`current` 读值；`set(value, animation?)` 写值（与当前值 `===` 时什么都不做），给了 `animation` 读者就随那段动画一起变；`subscribe(listener)` 返回结束订阅的函数，结束之后监听器不再被调用；组件订阅时把它交给自己：`this.registerDisposable(store.subscribe(listener))`。
 
 要点：应用创建仓库一次、提供一次；Provider 的值就是仓库，应用存活期间是同一个对象（Provider 的值变了，它里面的一切都会重建）。要让读者带动画地变，把动画交给 `set`：`store.set(value, GlassMotion.settle)`，在哪里调都成立（处理器、定时器、`onViewModelUpdate`、`onRender`）：仓库等渲染器空下来，在同一个 `animate` 里把读者一起渲染。只在外面包一层 `animate` 不行：在渲染过程中（`onViewModelUpdate`、`onRender`）调 `set` 时，读者的渲染要排到这一轮之后，那时外面的 `animate` 已经结束，读者会不带动画地跳变。
 
@@ -885,7 +938,9 @@ class CounterLabel extends Component {
 }
 ```
 
-要点：读取器只在第一次被问时查找一次 Provider，所以第一次调用必须在控件已经在树里之后；它按控件自己在树里的位置找，而不是按当前正在渲染的东西找，所以在处理器里也能用。
+要点：读取器只在第一次被问时查找一次 Provider，所以第一次调用必须在控件已经在树里之后；它按控件自己在树里的位置找，而不是按当前正在渲染的东西找，所以在处理器里也能用。控件销毁之后才第一次被问的读取器什么都不订阅，`read()` 和 `store` 都是 `undefined`。
+
+为什么不用上游的 `withProviders`：它把 Provider 的值作为属性交给一个包在外面的组件，适合「创建时取一次服务」；这里要的是控件**不被包一层**也能取到（库里每个控件都读主题，而且没有 Provider 时要能退回默认主题），并且在值变化时只重新渲染读它的那个控件。读取器走的仍是上游 Provider 自己的查找（`$getProviderSource`），没有另造一套提供机制。
 
 ### `GlassPresenceStore`、`GlassPresenceProvider`
 
@@ -1020,14 +1075,13 @@ const PAGES: readonly string[] = ['inbox', 'settings'];
 
 要点：`pages` 和 `prebuildOrder` 每次都要给同一个数组（定义成模块级常量），不要在 `onRender` 里新建；分页器只输出各页，所以它外面的元素必须自己有尺寸；换页是立即的，想要的过渡由应用在周围自己做。
 
-### `GlassPagePresence`、`GlassPagePrebuild`、`GlassPagePrebuildConfig`、`GlassPageTimers`、`nextPageToBuild`、`pagesBuiltWith`、`PAGE_PREBUILD_INTERVAL_MS`
+### `GlassPagePresence`、`GlassPagePrebuild`、`GlassPagePrebuildConfig`、`nextPageToBuild`、`pagesBuiltWith`、`PAGE_PREBUILD_INTERVAL_MS`
 
 分页器的记账逻辑，放在不含 JSX 的 `GlassPages.ts` 里，可单独测试；不用 `GlassPager` 而自己保活几页的应用也可以直接用。
 
 - `GlassPagePresence`：一组一起保活的页里哪一页在显示。`new GlassPagePresence(active)`；`current`；`of(page)` 给出该页的在场仓库（页存活期间是同一个）；`show(page)` 换页：先让离开的页不在场，再让新页在场。
-- `GlassPagePrebuild`：一次等待建一页。`new GlassPagePrebuild(config)`；`schedule()` 在没有等待、还有页没建、且允许预建时开始等下一页（不允许预建时丢掉在等的那次），这三样里任何一样可能变了就再调一次；`stop()` 丢掉在等的那次；`waiting`（在等某页的轮次，或轮次到了在等人停下）。
-- `GlassPagePrebuildConfig`：`next()`（下一个要建的页，没有则 `undefined`）、`build(page)`、`intervalMs()`（每页之前等多久；不预建时返回 `undefined`）、可选的 `timers`、可选的 `whenIdle(work)`（等人停下再做一件构建，返回取消函数；默认 `glassInteraction.whenIdle`）。
-- `GlassPageTimers`：`set(callback, delayMs)` / `clear(timer)`，默认是运行时自己的定时器；测试里换成假的。
+- `GlassPagePrebuild`：一次等待建一页。`new GlassPagePrebuild(config)`；`schedule()` 在没有等待、还有页没建、且允许预建时开始等下一页（不允许预建时丢掉在等的那次），这三样里任何一样可能变了就再调一次；`stop()` 丢掉在等的那次；`waiting`（在等某页的轮次，或轮次到了在等人停下）。它的等待是一个 `GlassTask`，`owner` 销毁时自己停，保活这些页的组件不需要在 `onDestroy` 里调 `stop()`。
+- `GlassPagePrebuildConfig`：`owner`（保活这些页的组件，预建随它结束）、`next()`（下一个要建的页，没有则 `undefined`）、`build(page)`、`intervalMs()`（每页之前等多久；不预建时返回 `undefined`）、可选的 `timers`（`GlassTimers`，测试里换成假的）、可选的 `whenIdle`（一个 `GlassWait`：等人停下再做一件构建；默认 `glassInteraction.whenIdle`）。
 - `nextPageToBuild(pages, built, order = pages)`：`order` 里第一个属于 `pages` 且还没建的页。
 - `pagesBuiltWith(built, page)`：加上 `page` 之后的已建列表；已经建了就返回同一个数组（所以不触发渲染）。
 - `PAGE_PREBUILD_INTERVAL_MS`：400。
@@ -1038,7 +1092,7 @@ const PAGES: readonly string[] = ['inbox', 'settings'];
 
 字段：`height`（构建前后位置都是这个高度：内容加上它后面的间隙）、`buildAfterMs`（位置创建后多久，即使没人看到也构建；那时人正在触摸或滚动就再晚一点；不给则只在第一次可见时构建）。
 
-到了 `buildAfterMs` 但不可见的内容交给 `glassInteraction.whenIdle`：人停下时才建，一帧一个，所以不会落在手指下或滚动中，一次长按之后也不会在同一帧里补建一批。滚进视野的内容不管这些，立刻建。所在的页不在场时照样这样建：这些活总要做，放在没人用的空当里做，访客到那页时行已经建好，而不是在他第一次滚动时才建。
+到了 `buildAfterMs` 但不可见的内容交给 `glassInteraction.whenIdle`（两段等待是同一个 `GlassTask`，位置销毁时自己撤回）：人停下时才建，一帧一个，所以不会落在手指下或滚动中，一次长按之后也不会在同一帧里补建一批。滚进视野的内容不管这些，立刻建。所在的页不在场时照样这样建：这些活总要做，放在没人用的空当里做，访客到那页时行已经建好，而不是在他第一次滚动时才建。
 
 给长列表用：随列表一起建每一行会让列表出来得晚，行滚进来时才建又让滚动付这个代价。每行放进一个 `GlassDeferred`，`buildAfterMs` 比前一行稍晚一点，于是列表立刻带着看得见的行出现，其余的每帧最多建一行，滚到时已经建好。
 
@@ -1052,19 +1106,20 @@ const PAGES: readonly string[] = ['inbox', 'settings'];
 
 要点与代价：位置与所在元素同宽；它的尺寸不依赖内容，内容与周围分开布局（`lazyLayout`）。只有还在等内容的位置要求得知自己是否可见：要求的元素在存活期间一直被监视，每次滚动把它带过列表边缘都要调进应用一次，所以内容建好后换成另一个不再要求的元素。
 
-### `GlassInteraction`、`glassInteraction`、`GlassScrollActivity`、`GlassInteractionClock`
+### `GlassInteraction`、`glassInteraction`、`GlassHold`、`GlassScrollActivity`、`GlassInteractionClock`
 
 人是否正在做什么，以及等他停下才做的构建。提前建一页、建列表里还没滚到的行，都要占一下线程；落在手指按着或滚动进行的时候，手指的回应就晚一帧。所以接触摸的东西在手指落下和抬起时告诉它，滚动在动的时候告诉它，构建交给 `whenIdle`。
 
 - `glassInteraction`：应用里唯一的一个（人只有一个）。库自己的控件都会报告：所有可按的（`PressableComponent`）、所有 `DragGesture`、`GlassPager` 的滚动视图。`GlassPager` 的预建和 `GlassDeferred` 都通过它排队。
 - `hold(source)` / `release(source)`：手指落在 `source` 上 / 抬起（或 `source` 停稳）。`moved()`：有东西在人手下动了（滚动）。`busy`：有手指按着、滚动在动，或刚刚如此（最后一次动作后 `INTERACTION_QUIET_MS` = 200 毫秒内，留给回应先画出来）。
-- `whenIdle(work)`：人没在做什么时运行 `work`：现在就空闲且没有别的在等就立刻运行，否则排队，每 `BUILD_STEP_MS`（16 毫秒）一件。返回把它撤回的函数。`waiting` 是在等的件数。
-- 一次 `hold` 最长算 `INTERACTION_HOLD_LIMIT_MS`（10 秒）：元素在手指下被销毁时收不到抬起，不能因此永远不构建。
-- `GlassScrollActivity`：应用自己的 `<scroll>` 用它报告。存一个，`onDragStart` 直接给滚动视图，在自己的 `onScroll` / `onScrollEnd` 里分别调它的 `onScroll()` / `onScrollEnd()`，销毁时调 `dispose()`。一次拖动把构建一直挡到滚动停稳（包括惯性）；`onScroll` 管没有拖动的滚动（滚轮、应用设置的偏移）。
+- `whenIdle(work)`：人没在做什么时运行 `work`：现在就空闲且没有别的在等就立刻运行，否则排队，每 `BUILD_STEP_MS`（16 毫秒）一件。返回把它撤回的函数。`waiting` 是在等的件数。它是一个 `GlassWait`，组件不自己存那个撤回函数，而是交给任务：`task.wait(glassInteraction.whenIdle, work)`。
+- `GlassHold`：组件说「有手指按着我」的方式，组件不直接调 `hold` / `release`。存一个（`new GlassHold(this)`），手指落下调 `begin()`，抬起调 `end()`；组件在手指下被销毁时它自己松开（那时收不到抬起）。构造的第二个参数 `onLost` 在组件销毁时被调用，给随按住一起占着的别的东西用（`PressableComponent` 用它交出「谁在显示按下」）。`PressableComponent` 和 `DragGesture` 各有一个。
+- 一次 `hold` 最长算 `INTERACTION_HOLD_LIMIT_MS`（10 秒）：不经过 `GlassHold` 的来源收不到抬起时，不能因此永远不构建。
+- `GlassScrollActivity`：应用自己的 `<scroll>` 用它报告。存一个（`new GlassScrollActivity(this)`），`onDragStart` 直接给滚动视图，在自己的 `onScroll` / `onScrollEnd` 里分别调它的 `onScroll()` / `onScrollEnd()`。一次拖动把构建一直挡到滚动停稳（包括惯性）；`onScroll` 管没有拖动的滚动（滚轮、应用设置的偏移）。拖到一半所在组件被销毁时它自己松开，不需要在 `onDestroy` 里做什么。
 - `GlassInteractionClock`：`now()` / `set` / `clear`，默认是运行时的时钟和定时器；测试里换成假的（`new GlassInteraction(clock)`）。
 
 ```tsx
-private readonly scrollActivity = new GlassScrollActivity();
+private readonly scrollActivity = new GlassScrollActivity(this);
 
 private onScroll = (event: ScrollEvent): void => {
   this.scrollActivity.onScroll();
@@ -1098,7 +1153,7 @@ private onScroll = (event: ScrollEvent): void => {
 
 1. 在 `exhibits/` 里新建 `XxxExhibit.tsx`。有自己状态的继承 `Exhibit<ViewModel, State>`（viewModel 扩展 `ExhibitViewModel`，它带着 `memory`），实现 `memoryKey()`（在同时在屏幕上的展品里唯一）；`restingState()` 可覆盖，丢掉只在手指按着或定时器运行时才有意义的状态。没有状态的直接继承 `Component`。
 2. 在 `onRender()` 里用 `this.themeSource.resolve()` 取颜色、`this.opticsSource.resolve()` 取页面的光学设置；卡片用 `<ExhibitCard material="...">`，它按访客选的材质、模糊和折射绘制。
-3. 点击引起的状态变化走 `this.animateSpring(partial)`；拖动走 `DragGesture`（手指移动时普通 `setState`，只重新渲染这个展品）。
+3. 点击引起的状态变化走 `this.animateSpring(partial)`；拖动走 `DragGesture`（手指移动时普通 `setState`，只重新渲染这个展品）。过一会儿才发生的事（脉冲熄灭、刷新结束）用一个 `GlassTask` 字段，不写 `setTimeout`，也不用为它覆盖 `onDestroy`（第 11 节的规则）。
 4. 在对应的 `pages/XxxTab.tsx` 里渲染它并传 `memory`；宽屏布局要它的话，也加进 `DesktopGallery`。
 5. 需要和某个浮层共享值时，加一个仓库（`stores/`），在 `TahoeGlassApp` 里创建一次并提供；需要新浮层时，在 `OverlayId` 里加名字，在 `overlays/` 里写组件，在 `gallery/Overlays.tsx` 里挂上。
 6. 跑第 15 节的两个检查。
@@ -1141,7 +1196,7 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 
 `run_kit_specs.sh --verbose` 列出每条规格，后面跟一个子串只跑文件名匹配的规格文件。
 
-规格只测不渲染的逻辑（仓库、作为状态机的手势、分页记账、主题运算）。node 里没有渲染器，规格不能导入 `.tsx`；规格依赖的 Valdi 模块，能独立运行的用它自己的源码，不能的在 `tools/kit_specs/valdi_stubs.cjs` 里按名字加替身。`glass_kit/test` 里的规格同时属于 Bazel 目标 `//valdi_glass/glass_kit:test`，`valdi_tsx_app/test` 里的属于 `//valdi_glass/valdi_tsx_app:test`，都在 Valdi 运行时里跑。规格（仓库与动画那一份）用 Valdi 自己的 `Renderer` 加一个记录用的委托，node 里的运行时替身是一个不记录 trace 的运行时。
+规格只测不渲染的逻辑（仓库、任务与按住的生命周期、作为状态机的手势、分页记账、主题运算）。第 11 节规则的三条保证各有规格：销毁即撤销与销毁后不再回调（`GlassLifetime.spec.ts`、`GlassInteraction.spec.ts` 的 `GlassHold`）、订阅结束后不再通知（`GlassStore.spec.ts`）。node 里没有渲染器，规格不能导入 `.tsx`；规格依赖的 Valdi 模块，能独立运行的用它自己的源码，不能的在 `tools/kit_specs/valdi_stubs.cjs` 里按名字加替身。`glass_kit/test` 里的规格同时属于 Bazel 目标 `//valdi_glass/glass_kit:test`，`valdi_tsx_app/test` 里的属于 `//valdi_glass/valdi_tsx_app:test`，都在 Valdi 运行时里跑。规格（仓库与动画那一份）用 Valdi 自己的 `Renderer` 加一个记录用的委托，node 里的运行时替身是一个不记录 trace 的运行时。
 
 `GlassAbi.generated.ts` 是生成的，不要手改：改 `abi/scene_abi.json` 后运行 `node valdi_glass/tools/gen_scene_abi.mjs`。
 

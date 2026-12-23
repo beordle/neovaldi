@@ -144,7 +144,7 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
   }
 
   // The list says when it is dragged, moves and settles, so that the rows still to be built wait for it.
-  private readonly scrollActivity = new GlassScrollActivity();
+  private readonly scrollActivity = new GlassScrollActivity(this);
 
   private onScroll = (e: { x: number; y: number }): void => {
     this.scrollActivity.onScroll();
@@ -155,11 +155,6 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
     this.scrollActivity.onScrollEnd();
     this.scrollY = e.y;
   };
-
-  onDestroy(): void {
-    super.onDestroy();
-    this.scrollActivity.dispose();
-  }
 
   private onFling = (): void => {
     const el = this.scrollRef.single();
