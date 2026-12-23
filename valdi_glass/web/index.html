@@ -457,13 +457,27 @@
         // After an up or a cancel this event comes too, and finds the pointer already ended.
         canvas.addEventListener('lostpointercapture', (ev) => endPointer(ev, POINTER_CANCEL, lastPointerPt));
 
+        // Wheel events arrive several to a frame from a trackpad, and each one runs the scroll
+        // through the engine. Their distances add, so they are summed and delivered once per
+        // frame, like the moves above, at the newest position and time.
+        let pendingWheel = null;
+        const flushPendingWheel = () => {
+          if (pendingWheel === null) return;
+          const wheel = pendingWheel;
+          pendingWheel = null;
+          mod._neovaldi_wheel_event(wheel.x, wheel.y, wheel.dx, wheel.dy, wheel.time);
+        };
         canvas.addEventListener('wheel', (ev) => {
           ev.preventDefault();
           // Ctrl+wheel is the browser's zoom gesture (and a trackpad pinch); it is swallowed, not scrolled.
           if (ev.ctrlKey) return;
           const modeMult = ev.deltaMode === 1 ? 20 : (ev.deltaMode === 2 ? viewport.h * 0.85 : 1);
-          mod._neovaldi_wheel_event(ev.clientX, ev.clientY, ev.deltaX * modeMult, ev.deltaY * modeMult,
-                                    ev.timeStamp || performance.now());
+          if (pendingWheel === null) pendingWheel = { x: 0, y: 0, dx: 0, dy: 0, time: 0 };
+          pendingWheel.x = ev.clientX;
+          pendingWheel.y = ev.clientY;
+          pendingWheel.dx += ev.deltaX * modeMult;
+          pendingWheel.dy += ev.deltaY * modeMult;
+          pendingWheel.time = ev.timeStamp || performance.now();
         }, { passive: false });
 
         let lastTs = 0;
@@ -568,6 +582,7 @@
           if (!rhi.ready) return;
 
           flushPendingMove();
+          flushPendingWheel();
           const changed = mod._neovaldi_step_frame(dt);
           if (changed) placeTextInput();
           if (changed) {
