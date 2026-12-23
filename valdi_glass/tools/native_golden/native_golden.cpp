@@ -595,6 +595,84 @@ GlassScene scene_clipped_background(float clip_x) {
     return s;
 }
 
+// (m) The dock scene with a red bar in the page at `bar_y`, and the dark wallpaper if asked.
+// A bar just above the dock is outside the dock's rectangle and inside what its blur reaches.
+GlassScene scene_dock_with_bar(float bar_y, bool dark = false) {
+    GlassScene s = new_scene();
+    push_wallpaper(s, dark);
+    push_page(s);
+    if (bar_y >= 0.0f) s.push_quad(quad(60, bar_y, 240, 10, 0xDC2626, 1.0f, 4));
+    push_dock(s);
+    return s;
+}
+
+// (n) The page with a lens in the overlay at `lens_y`, and the dock under it if asked: one
+// overlay glass that moves and one that stays.
+GlassScene scene_lens_at(float lens_y, bool with_dock) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    push_page(s);
+    if (with_dock) push_dock(s);
+    s.active_layer = CompositorLayer::Overlay;
+    const uint32_t l = s.push_glass_bg(glass(140, lens_y, 80, 80, 40, GlassSurfaceMode::Lens));
+    s.push_glass_fg(l);
+    return s;
+}
+
+// (o) A scene at another size: the same instances, seen through a viewport of w x h points.
+GlassScene resized(GlassScene s, float w, float h) {
+    s.viewport_w = w;
+    s.viewport_h = h;
+    return s;
+}
+
+// (p) The pointer somewhere else: every glass is lit from it.
+GlassScene with_pointer(GlassScene s, float x, float y) {
+    s.pointer_x = x;
+    s.pointer_y = y;
+    return s;
+}
+
+// (q) Overlapping content glasses (scene b: each reads a capture of the content under it) with
+// the dock over them; `label` recolours a quad inside the first glass.
+GlassScene scene_overlapping_content_under_dock(uint32_t label) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    const uint32_t a = s.push_glass_bg(glass(30, 90, 260, 280, 30));
+    s.push_quad(quad(50, 110, 220, 40, label, 0.85f, 12));
+    s.push_glass_fg(a);
+    const uint32_t b = s.push_glass_bg(glass(130, 290, 210, 230, 30));
+    s.push_quad(quad(150, 310, 170, 40, 0x111827, 0.80f, 12));
+    s.push_glass_fg(b);
+    push_dock(s);
+    return s;
+}
+
+// (r) Glyphs in every layer above the background: a JFA glyph glass and a line of text in the
+// page, vibrant text in the overlay with a small glass. `text_x` moves the page's text.
+GlassScene scene_glyphs(float text_x) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    s.push_quad(quad(20, 120, 320, 300, 0xF8FAFC, 1.0f, 24));
+    s.push_jfa_glass(jfa_glyph(kGlyphRing, 132, 150, 96));
+    s.push_mono_sprite(sprite(kGlyphText, text_x, 300, 160, 32, 0x0F172A, kSpriteVibrancyNone));
+    s.active_layer = CompositorLayer::Overlay;
+    const uint32_t g = s.push_glass_bg(glass(100, 360, 160, 48, 24));
+    s.push_glass_fg(g);
+    s.push_mono_sprite(sprite(kGlyphBar, 116, 380, 128, 16, 0xFFFFFF, kSpriteVibrancyAffordance));
+    return s;
+}
+
+// (s) The page alone, no overlay.
+GlassScene scene_page(uint32_t first_thumb = 0xF59E0B) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    push_page(s, first_thumb);
+    return s;
+}
+
 constexpr Rect kInterleavedOverlap = {150.0f, 290.0f, 60.0f, 60.0f};
 
 // (l) Layers out of order in the scene: a red Overlay quad, then a blue Content quad that
@@ -625,11 +703,30 @@ struct Options {
     // With `planned`: also render every frame through the default path and write how the two
     // differ, one line a frame, to this file.
     std::string versus_old;
+    // With `planned`: let the planner keep layers between frames
+    // (IGlassRenderer::set_frame_plan_retained). `--planned` alone draws every frame in full.
+    bool retained = false;
+    // Render every sequence on the three paths (default, planned in full, planned with
+    // retained layers), each with its own renderer, and write what each frame asked of the
+    // GPU on each to this file.
+    std::string work;
+};
+
+// What is done to the renderer of a sequence before a frame.
+enum class Before {
+    Nothing,
+    // Every glyph is packed into the atlas again: TextAtlas::reset_epoch moves on.
+    RepackAtlas,
+    // The renderer is switched to its default path, or back to the frame plan
+    // (IGlassRenderer::set_use_frame_plan). Only for the renderer under test of a planned run.
+    UseDefaultPath,
+    UseFramePlan,
 };
 
 struct Frame {
     std::string name;
     GlassScene scene;
+    Before before = Before::Nothing;
 };
 
 struct Sequence {
@@ -642,18 +739,23 @@ struct Runner {
     std::map<std::string, Image> images;
     std::vector<std::string> stat_lines;
     std::vector<std::string> versus_lines;
+    std::vector<std::string> work_lines;
 
     struct Session {
         Glyphs glyphs;
         std::unique_ptr<IGlassRenderer> renderer;
     };
 
-    std::unique_ptr<Session> new_session() { return new_session(opt.planned); }
+    std::unique_ptr<Session> new_session() { return new_session(opt.planned, opt.retained); }
 
-    std::unique_ptr<Session> new_session(bool planned) {
+    std::unique_ptr<Session> new_session(bool planned, bool retained) {
         auto s = std::make_unique<Session>();
         s->renderer = create_vulkan_renderer(opt.spv_dir, nullptr);
-        if (s->renderer) s->renderer->set_use_frame_plan(planned);
+        if (s->renderer) {
+            s->renderer->set_use_frame_plan(planned);
+            s->renderer->set_frame_plan_retained(retained);
+            s->renderer->set_measure_frame_work(true);
+        }
         if (!s->renderer) {
             std::fprintf(stderr,
                          "create_vulkan_renderer failed. Is VK_ICD_FILENAMES set to a software Vulkan ICD, and does "
@@ -682,7 +784,7 @@ struct Runner {
 
     void record(const std::string& name, const Image& img) {
         const Mean m = mean_of(img, {0, 0, kW, kH}, kScale);
-        char buf[200];
+        char buf[240];
         std::snprintf(buf, sizeof(buf), "%s %ux%u mean=%.2f,%.2f,%.2f hash=%016llx", name.c_str(), img.w, img.h, m.r, m.g, m.b,
                       static_cast<unsigned long long>(hash_of(img)));
         stat_lines.emplace_back(buf);
@@ -711,41 +813,98 @@ struct Runner {
 
     bool wanted(const std::string& name) const { return opt.only.empty() || name.find(opt.only) != std::string::npos; }
 
+    static void apply(Before before, Session& session, bool under_test) {
+        switch (before) {
+            case Before::Nothing: break;
+            case Before::RepackAtlas: session.glyphs.atlas.mark_full_reset(); break;
+            case Before::UseDefaultPath: if (under_test) session.renderer->set_use_frame_plan(false); break;
+            case Before::UseFramePlan: if (under_test) session.renderer->set_use_frame_plan(true); break;
+        }
+    }
+
+    // One line of the work table: what the session's renderer was asked for by its last frame.
+    void work_line(const std::string& name, const char* path, Session& session) {
+        const IGlassRenderer& r = *session.renderer;
+        const FrameWork w = r.last_frame_work();
+        char steps[16] = "-";
+        if (r.uses_frame_plan()) std::snprintf(steps, sizeof(steps), "%u", r.last_frame_plan_stats().steps);
+        char buf[320];
+        std::snprintf(buf, sizeof(buf),
+                      "%s work %s steps=%s batch_draws=%u captures=%u blur_passes=%u passes=%u pass_px=%llu draw_calls=%u copies=%u copy_px=%llu",
+                      name.c_str(), path, steps, w.batch_draws, w.captures, w.blur_passes, w.passes,
+                      static_cast<unsigned long long>(w.pass_px), w.draw_calls, w.copies, static_cast<unsigned long long>(w.copy_px));
+        work_lines.emplace_back(buf);
+    }
+
     void run(const Sequence& seq) {
         if (!wanted(seq.name)) return;
         std::printf("%s\n", seq.name.c_str());
         auto session = new_session();
         // The default path, frame after frame like `session`, to compare the planned path with.
         std::unique_ptr<Session> old_path;
-        if (opt.planned && !opt.versus_old.empty()) old_path = new_session(false);
+        if (opt.planned && !opt.versus_old.empty()) old_path = new_session(false, false);
+        // The three paths side by side, for the work table.
+        std::unique_ptr<Session> work_old, work_full, work_kept;
+        if (!opt.work.empty()) {
+            work_old = new_session(false, false);
+            work_full = new_session(true, false);
+            work_kept = new_session(true, true);
+        }
         FramePlanner planner;
         for (size_t i = 0; i < seq.frames.size(); ++i) {
             const Frame& f = seq.frames[i];
             const std::string name = seq.frames.size() == 1 ? seq.name : seq.name + "." + f.name;
+            apply(f.before, *session, opt.planned);
             const Image img = render(*session, f.scene, name);
             record(name, img);
-            if (opt.planned) {
+            if (opt.planned && session->renderer->uses_frame_plan()) {
                 const FramePlanStats st = session->renderer->last_frame_plan_stats();
-                char buf[240];
-                std::snprintf(buf, sizeof(buf),
-                              "%s executed steps=%u draws=%u captures=%u blur_passes=%u jfa_fields=%u scene_passes=%u background=%s",
-                              name.c_str(), st.steps, st.draws, st.captures, st.blur_passes, st.jfa_fields, st.scene_passes,
-                              st.background_kept ? "kept" : "drawn");
+                char buf[360];
+                int n = std::snprintf(buf, sizeof(buf),
+                                      "%s executed steps=%u draws=%u captures=%u blur_passes=%u jfa_fields=%u scene_passes=%u background=%s",
+                                      name.c_str(), st.steps, st.draws, st.captures, st.blur_passes, st.jfa_fields, st.scene_passes,
+                                      st.background_kept ? "kept" : "drawn");
+                if (opt.retained) {
+                    const char* shown = st.presented == static_cast<uint32_t>(FrameTarget::Content)
+                                            ? "content"
+                                            : st.presented == static_cast<uint32_t>(FrameTarget::Composite) ? "composite" : "scene";
+                    std::snprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), " target_copies=%u damage_rects=%u damage_px=%llu shown=%s",
+                                  st.target_copies, st.damage_rects, static_cast<unsigned long long>(st.damage_px), shown);
+                }
                 stat_lines.emplace_back(buf);
                 std::printf("    %s\n", buf + name.size() + 1);
+            } else if (opt.planned) {
+                stat_lines.push_back(name + " executed by the default path");
+                std::printf("    executed by the default path\n");
             } else {
                 std::printf("    %s\n", plan_summary(planner, f.scene, i == 0).c_str());
             }
             if (old_path) {
+                apply(f.before, *old_path, false);
                 const Image old_img = render(*old_path, f.scene, name + ".old");
                 const Diff d = diff_of(img, old_img);
                 std::printf("    old vs planned: %s\n", describe(d).c_str());
                 versus_lines.push_back(name + " old-vs-planned " + describe(d));
                 if (!opt.keep_fresh) std::remove((opt.out_dir + "/" + name + ".old.png").c_str());
             }
+            if (work_old) {
+                const std::pair<const char*, Session*> paths[] = {{"default", work_old.get()}, {"planned-full", work_full.get()}, {"planned-retained", work_kept.get()}};
+                Image kept_img, full_img;
+                for (const auto& [label, s] : paths) {
+                    apply(f.before, *s, false);
+                    const Image w = render(*s, f.scene, name + ".work");
+                    std::remove((opt.out_dir + "/" + name + ".work.png").c_str());
+                    work_line(name, label, *s);
+                    if (s == work_full.get()) full_img = w;
+                    if (s == work_kept.get()) kept_img = w;
+                }
+                work_lines.push_back(name + " work planned-retained-vs-planned-full " + describe(diff_of(kept_img, full_img)));
+            }
             if (i == 0) continue;
-            // The same scene from a renderer that holds nothing.
-            auto fresh = new_session();
+            // The same scene from a renderer that holds nothing; on the frame plan, one that
+            // also keeps nothing (every frame in full), whatever path the frame was drawn by.
+            auto fresh = new_session(opt.planned, false);
+            apply(f.before == Before::RepackAtlas ? f.before : Before::Nothing, *fresh, false);
             const Image ref = render(*fresh, f.scene, name + ".fresh");
             const Diff d = diff_of(img, ref);
             std::printf("    retained vs fresh: %s\n", describe(d).c_str());
@@ -876,6 +1035,42 @@ std::vector<Sequence> all_sequences() {
                   {"f3_bar_under_dock", scene_dock(0.0f, 0xDC2626, true)},
                   {"f4_unchanged", scene_dock(0.0f, 0xDC2626, true)}}});
     s.push_back({"k_seq_jfa_glyph_changes", {{"f1_ring", scene_jfa(1)}, {"f2_both", scene_jfa(3)}, {"f3_cross", scene_jfa(2)}}});
+    // What a renderer that keeps layers between frames must get right (PLAN.md A4 stage 4).
+    s.push_back({"m_seq_nothing_changes", {{"f1", scene_dock()}, {"f2_same", scene_dock()}, {"f3_same", scene_dock()}}});
+    s.push_back({"n_seq_page_alone", {{"f1", scene_page()}, {"f2_same", scene_page()}, {"f3_thumb", scene_page(0xDC2626)}, {"f4_same", scene_page(0xDC2626)}}});
+    s.push_back({"o_seq_lens_crosses",
+                 {{"f1_y520", scene_lens_at(520, false)}, {"f2_y440", scene_lens_at(440, false)}, {"f3_y360", scene_lens_at(360, false)},
+                  {"f4_y280", scene_lens_at(280, false)}, {"f5_y200", scene_lens_at(200, false)}, {"f6_y120", scene_lens_at(120, false)},
+                  {"f7_y40", scene_lens_at(40, false)}, {"f8_y40_same", scene_lens_at(40, false)}}});
+    s.push_back({"p_seq_lens_moves_dock_stays",
+                 {{"f1_y60", scene_lens_at(60, true)}, {"f2_y180", scene_lens_at(180, true)}, {"f3_y300", scene_lens_at(300, true)},
+                  {"f4_y420_near_dock", scene_lens_at(420, true)}, {"f5_y500_on_dock", scene_lens_at(500, true)}}});
+    s.push_back({"q_seq_content_near_overlay",
+                 {{"f1", scene_dock_with_bar(-1)}, {"f2_bar_far", scene_dock_with_bar(70)}, {"f3_bar_above_dock", scene_dock_with_bar(508)},
+                  {"f4_bar_under_dock", scene_dock_with_bar(560)}, {"f5_bar_below_dock", scene_dock_with_bar(618)},
+                  {"f6_bar_gone", scene_dock_with_bar(-1)}}});
+    s.push_back({"r_seq_wallpaper_changes",
+                 {{"f1", scene_dock_with_bar(-1)}, {"f2_dark", scene_dock_with_bar(-1, true)}, {"f3_dark_same", scene_dock_with_bar(-1, true)},
+                  {"f4_light_and_bar", scene_dock_with_bar(70)}}});
+    s.push_back({"s_seq_resize",
+                 {{"f1", scene_dock()}, {"f2_smaller", resized(scene_dock(), 300, 560)}, {"f3_smaller_thumb", resized(scene_dock(0.0f, 0xDC2626), 300, 560)},
+                  {"f4_back", scene_dock(0.0f, 0xDC2626)}, {"f5_dock_up", scene_dock(-40.0f, 0xDC2626)}}});
+    s.push_back({"t_seq_atlas_repacked",
+                 {{"f1", scene_glyphs(100)}, {"f2_repacked", scene_glyphs(100), Before::RepackAtlas}, {"f3_text_moves", scene_glyphs(60)},
+                  {"f4_repacked_and_moved", scene_glyphs(140), Before::RepackAtlas}}});
+    s.push_back({"u_seq_path_switched",
+                 {{"f1", scene_dock()}, {"f2_dock_up", scene_dock(-40.0f)}, {"f3_default_path_dock_back", scene_dock(), Before::UseDefaultPath},
+                  {"f4_default_path_thumb", scene_dock(0.0f, 0xDC2626)}, {"f5_frame_plan_dock_up", scene_dock(-40.0f, 0xDC2626), Before::UseFramePlan},
+                  {"f6_thumb_back", scene_dock(-40.0f)}, {"f7_same", scene_dock(-40.0f)}}});
+    s.push_back({"v_seq_pointer_moves",
+                 {{"f1", with_pointer(scene_dock(), 0.2f, 0.2f)}, {"f2_pointer", with_pointer(scene_dock(), 0.8f, 0.6f)},
+                  {"f3_pointer_card", with_pointer(scene_card(), 0.8f, 0.6f)}, {"f4_card_pointer", with_pointer(scene_card(), 0.3f, 0.9f)}}});
+    s.push_back({"w_seq_overlapping_content",
+                 {{"f1", scene_overlapping_content_under_dock(0xFFFFFF)}, {"f2_label", scene_overlapping_content_under_dock(0xDC2626)},
+                  {"f3_same", scene_overlapping_content_under_dock(0xDC2626)}}});
+    s.push_back({"x_seq_overlay_comes_and_goes",
+                 {{"f1_page", scene_page()}, {"f2_dock", scene_dock()}, {"f3_page", scene_page()}, {"f4_dock_thumb", scene_dock(0.0f, 0xDC2626)},
+                  {"f5_vibrant", scene_overlay_vibrant(2)}, {"f6_vibrant_no_glass", scene_overlay_vibrant(0)}}});
     return s;
 }
 
@@ -883,7 +1078,7 @@ int usage() {
     std::fprintf(stderr,
                  "usage: native_golden --spv <dir of .spv> --out <dir> [--only <substring>]\n"
                  "                     [--write-golden <file>] [--check <file>] [--no-fresh-png]\n"
-                 "                     [--planned [--versus-old <file>]]\n");
+                 "                     [--planned [--retained] [--versus-old <file>]] [--work <file>]\n");
     return 2;
 }
 
@@ -902,6 +1097,8 @@ int main(int argc, char** argv) {
         else if (a == "--no-fresh-png") r.opt.keep_fresh = false;
         else if (a == "--planned") r.opt.planned = true;
         else if (a == "--versus-old") r.opt.versus_old = value();
+        else if (a == "--retained") r.opt.planned = r.opt.retained = true;
+        else if (a == "--work") r.opt.work = value();
         else return usage();
     }
     if (r.opt.spv_dir.empty() || r.opt.out_dir.empty()) return usage();
@@ -921,6 +1118,12 @@ int main(int argc, char** argv) {
         std::ofstream f(r.opt.versus_old);
         for (const auto& l : r.versus_lines) f << l << "\n";
         std::printf("wrote %s\n", r.opt.versus_old.c_str());
+    }
+
+    if (!r.opt.work.empty()) {
+        std::ofstream f(r.opt.work);
+        for (const auto& l : r.work_lines) f << l << "\n";
+        std::printf("wrote %s\n", r.opt.work.c_str());
     }
 
     if (!r.opt.write_golden.empty()) {

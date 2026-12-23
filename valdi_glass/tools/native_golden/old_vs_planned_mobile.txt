@@ -25,3 +25,62 @@ j_seq_content_changes.f4_unchanged old-vs-planned identical
 k_seq_jfa_glyph_changes.f1_ring old-vs-planned identical
 k_seq_jfa_glyph_changes.f2_both old-vs-planned max=157 count=48242 box=x410-662,y431-674 px
 k_seq_jfa_glyph_changes.f3_cross old-vs-planned max=157 count=48242 box=x410-662,y431-674 px
+m_seq_nothing_changes.f1 old-vs-planned identical
+m_seq_nothing_changes.f2_same old-vs-planned identical
+m_seq_nothing_changes.f3_same old-vs-planned identical
+n_seq_page_alone.f1 old-vs-planned identical
+n_seq_page_alone.f2_same old-vs-planned identical
+n_seq_page_alone.f3_thumb old-vs-planned identical
+n_seq_page_alone.f4_same old-vs-planned identical
+o_seq_lens_crosses.f1_y520 old-vs-planned identical
+o_seq_lens_crosses.f2_y440 old-vs-planned identical
+o_seq_lens_crosses.f3_y360 old-vs-planned identical
+o_seq_lens_crosses.f4_y280 old-vs-planned identical
+o_seq_lens_crosses.f5_y200 old-vs-planned identical
+o_seq_lens_crosses.f6_y120 old-vs-planned identical
+o_seq_lens_crosses.f7_y40 old-vs-planned identical
+o_seq_lens_crosses.f8_y40_same old-vs-planned identical
+p_seq_lens_moves_dock_stays.f1_y60 old-vs-planned identical
+p_seq_lens_moves_dock_stays.f2_y180 old-vs-planned identical
+p_seq_lens_moves_dock_stays.f3_y300 old-vs-planned identical
+p_seq_lens_moves_dock_stays.f4_y420_near_dock old-vs-planned identical
+p_seq_lens_moves_dock_stays.f5_y500_on_dock old-vs-planned max=244 count=13694 box=x279-441,y1046-1161 px
+q_seq_content_near_overlay.f1 old-vs-planned identical
+q_seq_content_near_overlay.f2_bar_far old-vs-planned identical
+q_seq_content_near_overlay.f3_bar_above_dock old-vs-planned max=1 count=847 box=x114-554,y1071-1082 px
+q_seq_content_near_overlay.f4_bar_under_dock old-vs-planned max=1 count=2 box=x196-199,y1101-1104 px
+q_seq_content_near_overlay.f5_bar_below_dock old-vs-planned max=5 count=4236 box=x109-609,y1192-1209 px
+q_seq_content_near_overlay.f6_bar_gone old-vs-planned identical
+r_seq_wallpaper_changes.f1 old-vs-planned identical
+r_seq_wallpaper_changes.f2_dark old-vs-planned identical
+r_seq_wallpaper_changes.f3_dark_same old-vs-planned identical
+r_seq_wallpaper_changes.f4_light_and_bar old-vs-planned identical
+s_seq_resize.f1 old-vs-planned identical
+s_seq_resize.f2_smaller old-vs-planned identical
+s_seq_resize.f3_smaller_thumb old-vs-planned identical
+s_seq_resize.f4_back old-vs-planned identical
+s_seq_resize.f5_dock_up old-vs-planned identical
+t_seq_atlas_repacked.f1 old-vs-planned identical
+t_seq_atlas_repacked.f2_repacked old-vs-planned identical
+t_seq_atlas_repacked.f3_text_moves old-vs-planned identical
+t_seq_atlas_repacked.f4_repacked_and_moved old-vs-planned identical
+u_seq_path_switched.f1 old-vs-planned identical
+u_seq_path_switched.f2_dock_up old-vs-planned identical
+u_seq_path_switched.f3_default_path_dock_back old-vs-planned identical
+u_seq_path_switched.f4_default_path_thumb old-vs-planned identical
+u_seq_path_switched.f5_frame_plan_dock_up old-vs-planned identical
+u_seq_path_switched.f6_thumb_back old-vs-planned identical
+u_seq_path_switched.f7_same old-vs-planned identical
+v_seq_pointer_moves.f1 old-vs-planned identical
+v_seq_pointer_moves.f2_pointer old-vs-planned identical
+v_seq_pointer_moves.f3_pointer_card old-vs-planned identical
+v_seq_pointer_moves.f4_card_pointer old-vs-planned identical
+w_seq_overlapping_content.f1 old-vs-planned identical
+w_seq_overlapping_content.f2_label old-vs-planned identical
+w_seq_overlapping_content.f3_same old-vs-planned identical
+x_seq_overlay_comes_and_goes.f1_page old-vs-planned identical
+x_seq_overlay_comes_and_goes.f2_dock old-vs-planned identical
+x_seq_overlay_comes_and_goes.f3_page old-vs-planned identical
+x_seq_overlay_comes_and_goes.f4_dock_thumb old-vs-planned identical
+x_seq_overlay_comes_and_goes.f5_vibrant old-vs-planned max=11 count=6816 box=x200-513,y1006-1056 px
+x_seq_overlay_comes_and_goes.f6_vibrant_no_glass old-vs-planned max=86 count=11860 box=x200-513,y940-1056 px

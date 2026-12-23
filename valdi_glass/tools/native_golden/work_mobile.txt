@@ -1,0 +1,344 @@
+a_card work default steps=- batch_draws=6 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=11 copies=3 copy_px=2764800
+a_card work planned-full steps=15 batch_draws=6 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=11 copies=2 copy_px=1843200
+a_card work planned-retained steps=16 batch_draws=6 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=11 copies=2 copy_px=1843200
+a_card work planned-retained-vs-planned-full identical
+b_content_over_content work default steps=- batch_draws=12 captures=2 blur_passes=6 passes=11 pass_px=4179256 draw_calls=21 copies=4 copy_px=3132160
+b_content_over_content work planned-full steps=28 batch_draws=12 captures=2 blur_passes=6 passes=11 pass_px=4180420 draw_calls=21 copies=3 copy_px=2205712
+b_content_over_content work planned-retained steps=29 batch_draws=12 captures=2 blur_passes=6 passes=11 pass_px=4180420 draw_calls=21 copies=3 copy_px=2205712
+b_content_over_content work planned-retained-vs-planned-full identical
+c_dock work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+c_dock work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+c_dock work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+c_dock work planned-retained-vs-planned-full identical
+d_overlay_lens work default steps=- batch_draws=5 captures=2 blur_passes=6 passes=11 pass_px=3251728 draw_calls=12 copies=5 copy_px=3799040
+d_overlay_lens work planned-full steps=21 batch_draws=5 captures=2 blur_passes=6 passes=11 pass_px=4091520 draw_calls=12 copies=3 copy_px=1954432
+d_overlay_lens work planned-retained steps=23 batch_draws=5 captures=2 blur_passes=6 passes=11 pass_px=3230292 draw_calls=12 copies=4 copy_px=2876032
+d_overlay_lens work planned-retained-vs-planned-full identical
+d2_overlay_lens_on_dock work default steps=- batch_draws=8 captures=3 blur_passes=9 passes=15 pass_px=5092444 draw_calls=19 copies=6 copy_px=4029440
+d2_overlay_lens_on_dock work planned-full steps=24 batch_draws=8 captures=2 blur_passes=6 passes=11 pass_px=4127040 draw_calls=16 copies=3 copy_px=2070720
+d2_overlay_lens_on_dock work planned-retained steps=26 batch_draws=8 captures=2 blur_passes=6 passes=11 pass_px=3379332 draw_calls=16 copies=4 copy_px=2992320
+d2_overlay_lens_on_dock work planned-retained-vs-planned-full identical
+e_overlay_vibrant_only work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=2251584 draw_calls=7 copies=4 copy_px=3686400
+e_overlay_vibrant_only work planned-full steps=19 batch_draws=3 captures=2 blur_passes=6 passes=10 pass_px=3152106 draw_calls=10 copies=3 copy_px=1898112
+e_overlay_vibrant_only work planned-retained steps=21 batch_draws=3 captures=2 blur_passes=6 passes=10 pass_px=2271078 draw_calls=10 copies=4 copy_px=2819712
+e_overlay_vibrant_only work planned-retained-vs-planned-full identical
+e_overlay_vibrant_glass_far work default steps=- batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=2592292 draw_calls=13 copies=5 copy_px=3772416
+e_overlay_vibrant_glass_far work planned-full steps=21 batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=3270706 draw_calls=13 copies=3 copy_px=2223360
+e_overlay_vibrant_glass_far work planned-retained steps=23 batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=2682054 draw_calls=13 copies=4 copy_px=3144960
+e_overlay_vibrant_glass_far work planned-retained-vs-planned-full identical
+e_overlay_vibrant_glass_near work default steps=- batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=2406464 draw_calls=13 copies=5 copy_px=3829248
+e_overlay_vibrant_glass_near work planned-full steps=21 batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=3203504 draw_calls=13 copies=3 copy_px=2035712
+e_overlay_vibrant_glass_near work planned-retained steps=23 batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=2405620 draw_calls=13 copies=4 copy_px=2957312
+e_overlay_vibrant_glass_near work planned-retained-vs-planned-full identical
+f_jfa_two_glyphs work default steps=- batch_draws=5 captures=1 blur_passes=3 passes=15 pass_px=3255872 draw_calls=17 copies=3 copy_px=2764800
+f_jfa_two_glyphs work planned-full steps=16 batch_draws=5 captures=1 blur_passes=3 passes=24 pass_px=4308544 draw_calls=25 copies=2 copy_px=1843200
+f_jfa_two_glyphs work planned-retained steps=17 batch_draws=5 captures=1 blur_passes=3 passes=24 pass_px=4308544 draw_calls=25 copies=2 copy_px=1843200
+f_jfa_two_glyphs work planned-retained-vs-planned-full identical
+f_jfa_cross_alone work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=16 pass_px=4177472 draw_calls=16 copies=3 copy_px=2764800
+f_jfa_cross_alone work planned-full steps=14 batch_draws=4 captures=1 blur_passes=3 passes=16 pass_px=4177472 draw_calls=16 copies=2 copy_px=1843200
+f_jfa_cross_alone work planned-retained steps=15 batch_draws=4 captures=1 blur_passes=3 passes=16 pass_px=4177472 draw_calls=16 copies=2 copy_px=1843200
+f_jfa_cross_alone work planned-retained-vs-planned-full identical
+f_jfa_none work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=3 copy_px=2764800
+f_jfa_none work planned-full steps=12 batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=2 copy_px=1843200
+f_jfa_none work planned-retained steps=13 batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=2 copy_px=1843200
+f_jfa_none work planned-retained-vs-planned-full identical
+g_alpha_gradient work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=8 copies=3 copy_px=2764800
+g_alpha_gradient work planned-full steps=14 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=2 copy_px=1843200
+g_alpha_gradient work planned-retained steps=15 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=2 copy_px=1843200
+g_alpha_gradient work planned-retained-vs-planned-full identical
+g_alpha_gradient_none work default steps=- batch_draws=2 captures=1 blur_passes=3 passes=6 pass_px=2203200 draw_calls=6 copies=3 copy_px=2764800
+g_alpha_gradient_none work planned-full steps=4 batch_draws=2 captures=0 blur_passes=0 passes=3 pass_px=1900800 draw_calls=3 copies=1 copy_px=921600
+g_alpha_gradient_none work planned-retained steps=5 batch_draws=2 captures=0 blur_passes=0 passes=3 pass_px=1900800 draw_calls=3 copies=1 copy_px=921600
+g_alpha_gradient_none work planned-retained-vs-planned-full identical
+h_clipped_background work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=3 copy_px=2764800
+h_clipped_background work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=2 copy_px=1843200
+h_clipped_background work planned-retained steps=14 batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=2 copy_px=1843200
+h_clipped_background work planned-retained-vs-planned-full identical
+l_interleaved_layers work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=8 pass_px=3254336 draw_calls=8 copies=4 copy_px=3686400
+l_interleaved_layers work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=8 copies=2 copy_px=1843200
+l_interleaved_layers work planned-retained steps=13 batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=8 copies=2 copy_px=1843200
+l_interleaved_layers work planned-retained-vs-planned-full identical
+h_seq_background_clip_moves.f1_clip_left work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=3 copy_px=2764800
+h_seq_background_clip_moves.f1_clip_left work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=2 copy_px=1843200
+h_seq_background_clip_moves.f1_clip_left work planned-retained steps=14 batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=2 copy_px=1843200
+h_seq_background_clip_moves.f1_clip_left work planned-retained-vs-planned-full identical
+h_seq_background_clip_moves.f2_clip_right work default steps=- batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=4 copies=1 copy_px=921600
+h_seq_background_clip_moves.f2_clip_right work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=2 copy_px=1843200
+h_seq_background_clip_moves.f2_clip_right work planned-retained steps=14 batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=2 copy_px=1843200
+h_seq_background_clip_moves.f2_clip_right work planned-retained-vs-planned-full identical
+i_seq_dock_moves.f1 work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+i_seq_dock_moves.f1 work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+i_seq_dock_moves.f1 work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+i_seq_dock_moves.f1 work planned-retained-vs-planned-full identical
+i_seq_dock_moves.f2_dock_up_40 work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1260360 draw_calls=8 copies=2 copy_px=483840
+i_seq_dock_moves.f2_dock_up_40 work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2854170 draw_calls=9 copies=2 copy_px=1157760
+i_seq_dock_moves.f2_dock_up_40 work planned-retained steps=13 batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1222606 draw_calls=8 copies=2 copy_px=447796
+i_seq_dock_moves.f2_dock_up_40 work planned-retained-vs-planned-full identical
+i_seq_dock_moves.f3_back work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1251720 draw_calls=8 copies=2 copy_px=472320
+i_seq_dock_moves.f3_back work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+i_seq_dock_moves.f3_back work planned-retained steps=13 batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1210996 draw_calls=8 copies=2 copy_px=430516
+i_seq_dock_moves.f3_back work planned-retained-vs-planned-full identical
+j_seq_content_changes.f1 work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+j_seq_content_changes.f1 work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+j_seq_content_changes.f1 work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+j_seq_content_changes.f1 work planned-retained-vs-planned-full identical
+j_seq_content_changes.f2_thumb_far_from_dock work default steps=- batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=944640 draw_calls=2 copies=2 copy_px=46080
+j_seq_content_changes.f2_thumb_far_from_dock work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+j_seq_content_changes.f2_thumb_far_from_dock work planned-retained steps=5 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=936000 draw_calls=2 copies=2 copy_px=28800
+j_seq_content_changes.f2_thumb_far_from_dock work planned-retained-vs-planned-full identical
+j_seq_content_changes.f3_bar_under_dock work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=1049480 draw_calls=9 copies=3 copy_px=270080
+j_seq_content_changes.f3_bar_under_dock work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+j_seq_content_changes.f3_bar_under_dock work planned-retained steps=15 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=1130910 draw_calls=9 copies=3 copy_px=254164
+j_seq_content_changes.f3_bar_under_dock work planned-retained-vs-planned-full identical
+j_seq_content_changes.f4_unchanged work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+j_seq_content_changes.f4_unchanged work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+j_seq_content_changes.f4_unchanged work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+j_seq_content_changes.f4_unchanged work planned-retained-vs-planned-full identical
+k_seq_jfa_glyph_changes.f1_ring work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=15 pass_px=3255872 draw_calls=16 copies=3 copy_px=2764800
+k_seq_jfa_glyph_changes.f1_ring work planned-full steps=14 batch_draws=4 captures=1 blur_passes=3 passes=15 pass_px=3255872 draw_calls=16 copies=2 copy_px=1843200
+k_seq_jfa_glyph_changes.f1_ring work planned-retained steps=15 batch_draws=4 captures=1 blur_passes=3 passes=15 pass_px=3255872 draw_calls=16 copies=2 copy_px=1843200
+k_seq_jfa_glyph_changes.f1_ring work planned-retained-vs-planned-full identical
+k_seq_jfa_glyph_changes.f2_both work default steps=- batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1034496 draw_calls=3 copies=1 copy_px=112896
+k_seq_jfa_glyph_changes.f2_both work planned-full steps=6 batch_draws=3 captures=0 blur_passes=0 passes=11 pass_px=2895872 draw_calls=12 copies=1 copy_px=921600
+k_seq_jfa_glyph_changes.f2_both work planned-retained steps=6 batch_draws=2 captures=0 blur_passes=0 passes=11 pass_px=1260040 draw_calls=11 copies=1 copy_px=103684
+k_seq_jfa_glyph_changes.f2_both work planned-retained-vs-planned-full identical
+k_seq_jfa_glyph_changes.f3_cross work default steps=- batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1152768 draw_calls=3 copies=1 copy_px=231168
+k_seq_jfa_glyph_changes.f3_cross work planned-full steps=4 batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=3 copies=1 copy_px=921600
+k_seq_jfa_glyph_changes.f3_cross work planned-retained steps=4 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=1025284 draw_calls=2 copies=1 copy_px=103684
+k_seq_jfa_glyph_changes.f3_cross work planned-retained-vs-planned-full identical
+m_seq_nothing_changes.f1 work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+m_seq_nothing_changes.f1 work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+m_seq_nothing_changes.f1 work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+m_seq_nothing_changes.f1 work planned-retained-vs-planned-full identical
+m_seq_nothing_changes.f2_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+m_seq_nothing_changes.f2_same work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+m_seq_nothing_changes.f2_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+m_seq_nothing_changes.f2_same work planned-retained-vs-planned-full identical
+m_seq_nothing_changes.f3_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+m_seq_nothing_changes.f3_same work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+m_seq_nothing_changes.f3_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+m_seq_nothing_changes.f3_same work planned-retained-vs-planned-full identical
+n_seq_page_alone.f1 work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=3 copy_px=2764800
+n_seq_page_alone.f1 work planned-full steps=12 batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=2 copy_px=1843200
+n_seq_page_alone.f1 work planned-retained steps=13 batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=2 copy_px=1843200
+n_seq_page_alone.f1 work planned-retained-vs-planned-full identical
+n_seq_page_alone.f2_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+n_seq_page_alone.f2_same work planned-full steps=3 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=2 copies=1 copy_px=921600
+n_seq_page_alone.f2_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+n_seq_page_alone.f2_same work planned-retained-vs-planned-full identical
+n_seq_page_alone.f3_thumb work default steps=- batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=944640 draw_calls=2 copies=1 copy_px=23040
+n_seq_page_alone.f3_thumb work planned-full steps=3 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=2 copies=1 copy_px=921600
+n_seq_page_alone.f3_thumb work planned-retained steps=4 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=936000 draw_calls=2 copies=1 copy_px=14400
+n_seq_page_alone.f3_thumb work planned-retained-vs-planned-full identical
+n_seq_page_alone.f4_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+n_seq_page_alone.f4_same work planned-full steps=3 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=2 copies=1 copy_px=921600
+n_seq_page_alone.f4_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+n_seq_page_alone.f4_same work planned-retained-vs-planned-full identical
+o_seq_lens_crosses.f1_y520 work default steps=- batch_draws=5 captures=2 blur_passes=6 passes=11 pass_px=3247312 draw_calls=12 copies=5 copy_px=3799296
+o_seq_lens_crosses.f1_y520 work planned-full steps=21 batch_draws=5 captures=2 blur_passes=6 passes=11 pass_px=4094098 draw_calls=12 copies=3 copy_px=1961472
+o_seq_lens_crosses.f1_y520 work planned-retained steps=23 batch_draws=5 captures=2 blur_passes=6 passes=11 pass_px=3232870 draw_calls=12 copies=4 copy_px=2883072
+o_seq_lens_crosses.f1_y520 work planned-retained-vs-planned-full identical
+o_seq_lens_crosses.f2_y440 work default steps=- batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1106544 draw_calls=6 copies=2 copy_px=254464
+o_seq_lens_crosses.f2_y440 work planned-full steps=12 batch_draws=3 captures=1 blur_passes=3 passes=6 pass_px=2817956 draw_calls=7 copies=2 copy_px=1045504
+o_seq_lens_crosses.f2_y440 work planned-retained steps=12 batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1072568 draw_calls=6 copies=2 copy_px=221716
+o_seq_lens_crosses.f2_y440 work planned-retained-vs-planned-full identical
+o_seq_lens_crosses.f3_y360 work default steps=- batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1106544 draw_calls=6 copies=2 copy_px=254464
+o_seq_lens_crosses.f3_y360 work planned-full steps=12 batch_draws=3 captures=1 blur_passes=3 passes=6 pass_px=2817956 draw_calls=7 copies=2 copy_px=1045504
+o_seq_lens_crosses.f3_y360 work planned-retained steps=12 batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1072568 draw_calls=6 copies=2 copy_px=221716
+o_seq_lens_crosses.f3_y360 work planned-retained-vs-planned-full identical
+o_seq_lens_crosses.f4_y280 work default steps=- batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1106544 draw_calls=6 copies=2 copy_px=254464
+o_seq_lens_crosses.f4_y280 work planned-full steps=12 batch_draws=3 captures=1 blur_passes=3 passes=6 pass_px=2817956 draw_calls=7 copies=2 copy_px=1045504
+o_seq_lens_crosses.f4_y280 work planned-retained steps=12 batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1072568 draw_calls=6 copies=2 copy_px=221716
+o_seq_lens_crosses.f4_y280 work planned-retained-vs-planned-full identical
+o_seq_lens_crosses.f5_y200 work default steps=- batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1106544 draw_calls=6 copies=2 copy_px=254464
+o_seq_lens_crosses.f5_y200 work planned-full steps=12 batch_draws=3 captures=1 blur_passes=3 passes=6 pass_px=2817956 draw_calls=7 copies=2 copy_px=1045504
+o_seq_lens_crosses.f5_y200 work planned-retained steps=12 batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1072568 draw_calls=6 copies=2 copy_px=221716
+o_seq_lens_crosses.f5_y200 work planned-retained-vs-planned-full identical
+o_seq_lens_crosses.f6_y120 work default steps=- batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1106544 draw_calls=6 copies=2 copy_px=254464
+o_seq_lens_crosses.f6_y120 work planned-full steps=12 batch_draws=3 captures=1 blur_passes=3 passes=6 pass_px=2817956 draw_calls=7 copies=2 copy_px=1045504
+o_seq_lens_crosses.f6_y120 work planned-retained steps=12 batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1072568 draw_calls=6 copies=2 copy_px=221716
+o_seq_lens_crosses.f6_y120 work planned-retained-vs-planned-full identical
+o_seq_lens_crosses.f7_y40 work default steps=- batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1101968 draw_calls=6 copies=2 copy_px=249088
+o_seq_lens_crosses.f7_y40 work planned-full steps=12 batch_draws=3 captures=1 blur_passes=3 passes=6 pass_px=2812498 draw_calls=7 copies=2 copy_px=1039872
+o_seq_lens_crosses.f7_y40 work planned-retained steps=12 batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1067110 draw_calls=6 copies=2 copy_px=216084
+o_seq_lens_crosses.f7_y40 work planned-retained-vs-planned-full identical
+o_seq_lens_crosses.f8_y40_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+o_seq_lens_crosses.f8_y40_same work planned-full steps=12 batch_draws=3 captures=1 blur_passes=3 passes=6 pass_px=2812498 draw_calls=7 copies=2 copy_px=1039872
+o_seq_lens_crosses.f8_y40_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+o_seq_lens_crosses.f8_y40_same work planned-retained-vs-planned-full identical
+p_seq_lens_moves_dock_stays.f1_y60 work default steps=- batch_draws=8 captures=2 blur_passes=6 passes=11 pass_px=4291200 draw_calls=16 copies=5 copy_px=4608000
+p_seq_lens_moves_dock_stays.f1_y60 work planned-full steps=24 batch_draws=8 captures=2 blur_passes=6 passes=11 pass_px=4348800 draw_calls=16 copies=3 copy_px=2764800
+p_seq_lens_moves_dock_stays.f1_y60 work planned-retained steps=26 batch_draws=8 captures=2 blur_passes=6 passes=11 pass_px=4226564 draw_calls=16 copies=4 copy_px=3686400
+p_seq_lens_moves_dock_stays.f1_y60 work planned-retained-vs-planned-full identical
+p_seq_lens_moves_dock_stays.f2_y180 work default steps=- batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1086976 draw_calls=3 copies=1 copy_px=165376
+p_seq_lens_moves_dock_stays.f2_y180 work planned-full steps=15 batch_draws=6 captures=1 blur_passes=3 passes=6 pass_px=3067200 draw_calls=11 copies=2 copy_px=1843200
+p_seq_lens_moves_dock_stays.f2_y180 work planned-retained steps=5 batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1038132 draw_calls=3 copies=1 copy_px=116532
+p_seq_lens_moves_dock_stays.f2_y180 work planned-retained-vs-planned-full identical
+p_seq_lens_moves_dock_stays.f3_y300 work default steps=- batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1086976 draw_calls=3 copies=1 copy_px=165376
+p_seq_lens_moves_dock_stays.f3_y300 work planned-full steps=15 batch_draws=6 captures=1 blur_passes=3 passes=6 pass_px=2954070 draw_calls=11 copies=2 copy_px=1480320
+p_seq_lens_moves_dock_stays.f3_y300 work planned-retained steps=5 batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1038132 draw_calls=3 copies=1 copy_px=116532
+p_seq_lens_moves_dock_stays.f3_y300 work planned-retained-vs-planned-full identical
+p_seq_lens_moves_dock_stays.f4_y420_near_dock work default steps=- batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1086976 draw_calls=6 copies=1 copy_px=165376
+p_seq_lens_moves_dock_stays.f4_y420_near_dock work planned-full steps=15 batch_draws=6 captures=1 blur_passes=3 passes=6 pass_px=2897370 draw_calls=11 copies=2 copy_px=1307520
+p_seq_lens_moves_dock_stays.f4_y420_near_dock work planned-retained steps=7 batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1038132 draw_calls=6 copies=1 copy_px=116532
+p_seq_lens_moves_dock_stays.f4_y420_near_dock work planned-retained-vs-planned-full identical
+p_seq_lens_moves_dock_stays.f5_y500_on_dock work default steps=- batch_draws=5 captures=1 blur_passes=3 passes=6 pass_px=2811464 draw_calls=10 copies=2 copy_px=1034496
+p_seq_lens_moves_dock_stays.f5_y500_on_dock work planned-full steps=15 batch_draws=6 captures=1 blur_passes=3 passes=6 pass_px=2859570 draw_calls=11 copies=2 copy_px=1192320
+p_seq_lens_moves_dock_stays.f5_y500_on_dock work planned-retained steps=8 batch_draws=5 captures=0 blur_passes=0 passes=2 pass_px=1019412 draw_calls=7 copies=1 copy_px=97812
+p_seq_lens_moves_dock_stays.f5_y500_on_dock work planned-retained-vs-planned-full identical
+q_seq_content_near_overlay.f1 work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+q_seq_content_near_overlay.f1 work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+q_seq_content_near_overlay.f1 work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+q_seq_content_near_overlay.f1 work planned-retained-vs-planned-full identical
+q_seq_content_near_overlay.f2_bar_far work default steps=- batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=955392 draw_calls=2 copies=2 copy_px=67584
+q_seq_content_near_overlay.f2_bar_far work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+q_seq_content_near_overlay.f2_bar_far work planned-retained steps=5 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=935264 draw_calls=2 copies=2 copy_px=27328
+q_seq_content_near_overlay.f2_bar_far work planned-retained-vs-planned-full identical
+q_seq_content_near_overlay.f3_bar_above_dock work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=1099656 draw_calls=9 copies=5 copy_px=354048
+q_seq_content_near_overlay.f3_bar_above_dock work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+q_seq_content_near_overlay.f3_bar_above_dock work planned-retained steps=19 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=1154482 draw_calls=10 copies=5 copy_px=288490
+q_seq_content_near_overlay.f3_bar_above_dock work planned-retained-vs-planned-full identical
+q_seq_content_near_overlay.f4_bar_under_dock work default steps=- batch_draws=7 captures=1 blur_passes=3 passes=8 pass_px=1133448 draw_calls=13 copies=5 copy_px=354048
+q_seq_content_near_overlay.f4_bar_under_dock work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+q_seq_content_near_overlay.f4_bar_under_dock work planned-retained steps=17 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=1177492 draw_calls=10 copies=4 copy_px=339722
+q_seq_content_near_overlay.f4_bar_under_dock work planned-retained-vs-planned-full identical
+q_seq_content_near_overlay.f5_bar_below_dock work default steps=- batch_draws=7 captures=1 blur_passes=3 passes=8 pass_px=1133448 draw_calls=13 copies=5 copy_px=354048
+q_seq_content_near_overlay.f5_bar_below_dock work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+q_seq_content_near_overlay.f5_bar_below_dock work planned-retained steps=17 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=1165586 draw_calls=10 copies=4 copy_px=331834
+q_seq_content_near_overlay.f5_bar_below_dock work planned-retained-vs-planned-full identical
+q_seq_content_near_overlay.f6_bar_gone work default steps=- batch_draws=2 captures=1 blur_passes=3 passes=5 pass_px=1032072 draw_calls=7 copies=3 copy_px=286464
+q_seq_content_near_overlay.f6_bar_gone work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+q_seq_content_near_overlay.f6_bar_gone work planned-retained steps=14 batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1112632 draw_calls=8 copies=3 copy_px=245786
+q_seq_content_near_overlay.f6_bar_gone work planned-retained-vs-planned-full identical
+r_seq_wallpaper_changes.f1 work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+r_seq_wallpaper_changes.f1 work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+r_seq_wallpaper_changes.f1 work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+r_seq_wallpaper_changes.f1 work planned-retained-vs-planned-full identical
+r_seq_wallpaper_changes.f2_dark work default steps=- batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=2464200 draw_calls=13 copies=5 copy_px=3905280
+r_seq_wallpaper_changes.f2_dark work planned-full steps=21 batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=3202560 draw_calls=13 copies=3 copy_px=2062080
+r_seq_wallpaper_changes.f2_dark work planned-retained steps=23 batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=2438676 draw_calls=13 copies=4 copy_px=2983680
+r_seq_wallpaper_changes.f2_dark work planned-retained-vs-planned-full identical
+r_seq_wallpaper_changes.f3_dark_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+r_seq_wallpaper_changes.f3_dark_same work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+r_seq_wallpaper_changes.f3_dark_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+r_seq_wallpaper_changes.f3_dark_same work planned-retained-vs-planned-full identical
+r_seq_wallpaper_changes.f4_light_and_bar work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+r_seq_wallpaper_changes.f4_light_and_bar work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+r_seq_wallpaper_changes.f4_light_and_bar work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+r_seq_wallpaper_changes.f4_light_and_bar work planned-retained-vs-planned-full identical
+s_seq_resize.f1 work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+s_seq_resize.f1 work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+s_seq_resize.f1 work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+s_seq_resize.f1 work planned-retained-vs-planned-full identical
+s_seq_resize.f2_smaller work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=2378100 draw_calls=14 copies=5 copy_px=2774400
+s_seq_resize.f2_smaller work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=2983800 draw_calls=14 copies=3 copy_px=1430400
+s_seq_resize.f2_smaller work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=2367769 draw_calls=14 copies=4 copy_px=2102400
+s_seq_resize.f2_smaller work planned-retained-vs-planned-full identical
+s_seq_resize.f3_smaller_thumb work default steps=- batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=695040 draw_calls=2 copies=2 copy_px=46080
+s_seq_resize.f3_smaller_thumb work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2049300 draw_calls=9 copies=2 copy_px=758400
+s_seq_resize.f3_smaller_thumb work planned-retained steps=5 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=686400 draw_calls=2 copies=2 copy_px=28800
+s_seq_resize.f3_smaller_thumb work planned-retained-vs-planned-full identical
+s_seq_resize.f4_back work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+s_seq_resize.f4_back work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+s_seq_resize.f4_back work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+s_seq_resize.f4_back work planned-retained-vs-planned-full identical
+s_seq_resize.f5_dock_up work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1260360 draw_calls=8 copies=2 copy_px=483840
+s_seq_resize.f5_dock_up work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2854170 draw_calls=9 copies=2 copy_px=1157760
+s_seq_resize.f5_dock_up work planned-retained steps=13 batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1222606 draw_calls=8 copies=2 copy_px=447796
+s_seq_resize.f5_dock_up work planned-retained-vs-planned-full identical
+t_seq_atlas_repacked.f1 work default steps=- batch_draws=8 captures=2 blur_passes=6 passes=20 pass_px=4332352 draw_calls=24 copies=5 copy_px=3829248
+t_seq_atlas_repacked.f1 work planned-full steps=25 batch_draws=8 captures=2 blur_passes=6 passes=20 pass_px=5161540 draw_calls=24 copies=3 copy_px=1990656
+t_seq_atlas_repacked.f1 work planned-retained steps=27 batch_draws=8 captures=2 blur_passes=6 passes=20 pass_px=4316376 draw_calls=24 copies=4 copy_px=2912256
+t_seq_atlas_repacked.f1 work planned-retained-vs-planned-full identical
+t_seq_atlas_repacked.f2_repacked work default steps=- batch_draws=6 captures=1 blur_passes=3 passes=6 pass_px=1998080 draw_calls=11 copies=3 copy_px=1986048
+t_seq_atlas_repacked.f2_repacked work planned-full steps=16 batch_draws=6 captures=1 blur_passes=3 passes=15 pass_px=3879940 draw_calls=19 copies=2 copy_px=1069056
+t_seq_atlas_repacked.f2_repacked work planned-retained steps=18 batch_draws=6 captures=1 blur_passes=3 passes=15 pass_px=3034776 draw_calls=19 copies=3 copy_px=1990656
+t_seq_atlas_repacked.f2_repacked work planned-retained-vs-planned-full identical
+t_seq_atlas_repacked.f3_text_moves work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=1080064 draw_calls=9 copies=3 copy_px=243200
+t_seq_atlas_repacked.f3_text_moves work planned-full steps=15 batch_draws=6 captures=1 blur_passes=3 passes=6 pass_px=2827268 draw_calls=11 copies=2 copy_px=1069056
+t_seq_atlas_repacked.f3_text_moves work planned-retained steps=16 batch_draws=5 captures=1 blur_passes=3 passes=6 pass_px=1093003 draw_calls=10 copies=3 copy_px=195905
+t_seq_atlas_repacked.f3_text_moves work planned-retained-vs-planned-full identical
+t_seq_atlas_repacked.f4_repacked_and_moved work default steps=- batch_draws=6 captures=1 blur_passes=3 passes=6 pass_px=1998080 draw_calls=11 copies=3 copy_px=1986048
+t_seq_atlas_repacked.f4_repacked_and_moved work planned-full steps=16 batch_draws=6 captures=1 blur_passes=3 passes=15 pass_px=3879940 draw_calls=19 copies=2 copy_px=1069056
+t_seq_atlas_repacked.f4_repacked_and_moved work planned-retained steps=18 batch_draws=6 captures=1 blur_passes=3 passes=15 pass_px=3034776 draw_calls=19 copies=3 copy_px=1990656
+t_seq_atlas_repacked.f4_repacked_and_moved work planned-retained-vs-planned-full identical
+u_seq_path_switched.f1 work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+u_seq_path_switched.f1 work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+u_seq_path_switched.f1 work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+u_seq_path_switched.f1 work planned-retained-vs-planned-full identical
+u_seq_path_switched.f2_dock_up work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1260360 draw_calls=8 copies=2 copy_px=483840
+u_seq_path_switched.f2_dock_up work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2854170 draw_calls=9 copies=2 copy_px=1157760
+u_seq_path_switched.f2_dock_up work planned-retained steps=13 batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1222606 draw_calls=8 copies=2 copy_px=447796
+u_seq_path_switched.f2_dock_up work planned-retained-vs-planned-full identical
+u_seq_path_switched.f3_default_path_dock_back work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1251720 draw_calls=8 copies=2 copy_px=472320
+u_seq_path_switched.f3_default_path_dock_back work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+u_seq_path_switched.f3_default_path_dock_back work planned-retained steps=13 batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1210996 draw_calls=8 copies=2 copy_px=430516
+u_seq_path_switched.f3_default_path_dock_back work planned-retained-vs-planned-full identical
+u_seq_path_switched.f4_default_path_thumb work default steps=- batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=944640 draw_calls=2 copies=2 copy_px=46080
+u_seq_path_switched.f4_default_path_thumb work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+u_seq_path_switched.f4_default_path_thumb work planned-retained steps=5 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=936000 draw_calls=2 copies=2 copy_px=28800
+u_seq_path_switched.f4_default_path_thumb work planned-retained-vs-planned-full identical
+u_seq_path_switched.f5_frame_plan_dock_up work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1260360 draw_calls=8 copies=2 copy_px=483840
+u_seq_path_switched.f5_frame_plan_dock_up work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2854170 draw_calls=9 copies=2 copy_px=1157760
+u_seq_path_switched.f5_frame_plan_dock_up work planned-retained steps=13 batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1222606 draw_calls=8 copies=2 copy_px=447796
+u_seq_path_switched.f5_frame_plan_dock_up work planned-retained-vs-planned-full identical
+u_seq_path_switched.f6_thumb_back work default steps=- batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=944640 draw_calls=2 copies=2 copy_px=46080
+u_seq_path_switched.f6_thumb_back work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2854170 draw_calls=9 copies=2 copy_px=1157760
+u_seq_path_switched.f6_thumb_back work planned-retained steps=5 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=936000 draw_calls=2 copies=2 copy_px=28800
+u_seq_path_switched.f6_thumb_back work planned-retained-vs-planned-full identical
+u_seq_path_switched.f7_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+u_seq_path_switched.f7_same work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2854170 draw_calls=9 copies=2 copy_px=1157760
+u_seq_path_switched.f7_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+u_seq_path_switched.f7_same work planned-retained-vs-planned-full identical
+v_seq_pointer_moves.f1 work default steps=- batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3385800 draw_calls=14 copies=5 copy_px=3905280
+v_seq_pointer_moves.f1 work planned-full steps=22 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=4124160 draw_calls=14 copies=3 copy_px=2062080
+v_seq_pointer_moves.f1 work planned-retained steps=24 batch_draws=6 captures=2 blur_passes=6 passes=11 pass_px=3360276 draw_calls=14 copies=4 copy_px=2983680
+v_seq_pointer_moves.f1 work planned-retained-vs-planned-full identical
+v_seq_pointer_moves.f2_pointer work default steps=- batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1105920 draw_calls=5 copies=1 copy_px=921600
+v_seq_pointer_moves.f2_pointer work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+v_seq_pointer_moves.f2_pointer work planned-retained steps=6 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1079316 draw_calls=5 copies=1 copy_px=157716
+v_seq_pointer_moves.f2_pointer work planned-retained-vs-planned-full identical
+v_seq_pointer_moves.f3_pointer_card work default steps=- batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=6 copies=1 copy_px=921600
+v_seq_pointer_moves.f3_pointer_card work planned-full steps=6 batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=6 copies=1 copy_px=921600
+v_seq_pointer_moves.f3_pointer_card work planned-retained steps=7 batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=6 copies=1 copy_px=921600
+v_seq_pointer_moves.f3_pointer_card work planned-retained-vs-planned-full identical
+v_seq_pointer_moves.f4_card_pointer work default steps=- batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=6 copies=1 copy_px=921600
+v_seq_pointer_moves.f4_card_pointer work planned-full steps=6 batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=6 copies=1 copy_px=921600
+v_seq_pointer_moves.f4_card_pointer work planned-retained steps=7 batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1262692 draw_calls=6 copies=1 copy_px=341092
+v_seq_pointer_moves.f4_card_pointer work planned-retained-vs-planned-full identical
+w_seq_overlapping_content.f1 work default steps=- batch_draws=11 captures=3 blur_passes=9 passes=15 pass_px=4440256 draw_calls=24 copies=6 copy_px=4272640
+w_seq_overlapping_content.f1 work planned-full steps=34 batch_draws=11 captures=3 blur_passes=9 passes=15 pass_px=5179780 draw_calls=24 copies=4 copy_px=2424592
+w_seq_overlapping_content.f1 work planned-retained steps=36 batch_draws=11 captures=3 blur_passes=9 passes=15 pass_px=4415896 draw_calls=24 copies=5 copy_px=3346192
+w_seq_overlapping_content.f1 work planned-retained-vs-planned-full identical
+w_seq_overlapping_content.f2_label work default steps=- batch_draws=9 captures=2 blur_passes=6 passes=10 pass_px=3158656 draw_calls=19 copies=4 copy_px=2429440
+w_seq_overlapping_content.f2_label work planned-full steps=25 batch_draws=9 captures=2 blur_passes=6 passes=10 pass_px=3898180 draw_calls=19 copies=3 copy_px=1502992
+w_seq_overlapping_content.f2_label work planned-retained steps=27 batch_draws=9 captures=2 blur_passes=6 passes=10 pass_px=3134296 draw_calls=19 copies=4 copy_px=2424592
+w_seq_overlapping_content.f2_label work planned-retained-vs-planned-full identical
+w_seq_overlapping_content.f3_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+w_seq_overlapping_content.f3_same work planned-full steps=25 batch_draws=9 captures=2 blur_passes=6 passes=10 pass_px=3898180 draw_calls=19 copies=3 copy_px=1502992
+w_seq_overlapping_content.f3_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+w_seq_overlapping_content.f3_same work planned-retained-vs-planned-full identical
+x_seq_overlay_comes_and_goes.f1_page work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=3 copy_px=2764800
+x_seq_overlay_comes_and_goes.f1_page work planned-full steps=12 batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=2 copy_px=1843200
+x_seq_overlay_comes_and_goes.f1_page work planned-retained steps=13 batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=2 copy_px=1843200
+x_seq_overlay_comes_and_goes.f1_page work planned-retained-vs-planned-full identical
+x_seq_overlay_comes_and_goes.f2_dock work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1182600 draw_calls=8 copies=2 copy_px=1140480
+x_seq_overlay_comes_and_goes.f2_dock work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+x_seq_overlay_comes_and_goes.f2_dock work planned-retained steps=13 batch_draws=3 captures=1 blur_passes=3 passes=5 pass_px=1157076 draw_calls=8 copies=2 copy_px=1140480
+x_seq_overlay_comes_and_goes.f2_dock work planned-retained-vs-planned-full identical
+x_seq_overlay_comes_and_goes.f3_page work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+x_seq_overlay_comes_and_goes.f3_page work planned-full steps=3 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=2 copies=1 copy_px=921600
+x_seq_overlay_comes_and_goes.f3_page work planned-retained steps=2 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+x_seq_overlay_comes_and_goes.f3_page work planned-retained-vs-planned-full identical
+x_seq_overlay_comes_and_goes.f4_dock_thumb work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=1205640 draw_calls=9 copies=3 copy_px=1163520
+x_seq_overlay_comes_and_goes.f4_dock_thumb work planned-full steps=13 batch_draws=4 captures=1 blur_passes=3 passes=6 pass_px=2842560 draw_calls=9 copies=2 copy_px=1140480
+x_seq_overlay_comes_and_goes.f4_dock_thumb work planned-retained steps=8 batch_draws=4 captures=0 blur_passes=0 passes=3 pass_px=1093716 draw_calls=6 copies=2 copy_px=936000
+x_seq_overlay_comes_and_goes.f4_dock_thumb work planned-retained-vs-planned-full identical
+x_seq_overlay_comes_and_goes.f5_vibrant work default steps=- batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=2406464 draw_calls=13 copies=5 copy_px=3829248
+x_seq_overlay_comes_and_goes.f5_vibrant work planned-full steps=21 batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=3203504 draw_calls=13 copies=3 copy_px=2035712
+x_seq_overlay_comes_and_goes.f5_vibrant work planned-retained steps=23 batch_draws=5 captures=2 blur_passes=6 passes=10 pass_px=2405620 draw_calls=13 copies=4 copy_px=2957312
+x_seq_overlay_comes_and_goes.f5_vibrant work planned-retained-vs-planned-full identical
+x_seq_overlay_comes_and_goes.f6_vibrant_no_glass work default steps=- batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=1025536 draw_calls=2 copies=1 copy_px=103936
+x_seq_overlay_comes_and_goes.f6_vibrant_no_glass work planned-full steps=11 batch_draws=2 captures=1 blur_passes=3 passes=6 pass_px=2792106 draw_calls=6 copies=2 copy_px=976512
+x_seq_overlay_comes_and_goes.f6_vibrant_no_glass work planned-retained steps=4 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=998036 draw_calls=2 copies=1 copy_px=76436
+x_seq_overlay_comes_and_goes.f6_vibrant_no_glass work planned-retained-vs-planned-full identical
