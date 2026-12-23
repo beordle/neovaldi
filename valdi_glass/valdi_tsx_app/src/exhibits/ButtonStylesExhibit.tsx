@@ -1,4 +1,3 @@
-import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -39,7 +38,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
   onRender(): void {
     const s = this.state;
     const theme = this.themeSource.resolve();
-    const { isLight, primaryText, secondaryText } = theme;
+    const { primaryText, secondaryText } = theme;
     const { activeMaterial } = this.opticsSource.resolve();
     <ExhibitCard
       material="panel"
@@ -61,7 +60,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           marginRight={10}
           borderRadius={24}
           glassBlurRadius={1.1}
-          glassTint={isLight ? 'rgba(255,255,255,0.56)' : 'rgba(255,255,255,0.16)'}
+          glassTint={theme.controlFill}
           bevelWidth={8}
           refractStrength={s.glassBtnPress ? 18 : 8}
           rimIntensity={0.82}
@@ -82,7 +81,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           height={s.prominentPress ? 44 : 48}
           borderRadius={24}
           glassBlurRadius={1.0}
-          glassTint={withAlpha(theme.accent, 0.52)}
+          glassTint={theme.accentTint}
           bevelWidth={8}
           refractStrength={s.prominentPress ? 20 : 9}
           rimIntensity={0.85}
@@ -94,7 +93,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           onTouchEnd={this.onProminentPressEnd}
           onTap={this.onProminentTap}
         >
-          <label value=".glassProminent" font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={140} height={20} />
+          <label value=".glassProminent" font={systemBoldFont(14)} textAlign="center" color={theme.onAccent} width={140} height={20} />
         </LiquidGlass>
       </view>
     </ExhibitCard>;

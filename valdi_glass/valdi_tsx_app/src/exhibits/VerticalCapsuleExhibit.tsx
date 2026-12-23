@@ -18,17 +18,17 @@ export interface VerticalCapsuleViewModel extends ExhibitViewModel {
   name: string;
   initialValue: number;
   icon: GlassIconName;
-  fillColor: string;
-  /** Icon colour once the fill has risen behind it; the icon stays white without it. */
-  iconColorOnFill?: string;
 }
+
+/** The value from which the fill has risen behind the icon. */
+const ICON_ON_FILL_VALUE = 0.25;
 
 interface VerticalCapsuleState {
   value: number; // 0..1
   over: number;  // -1..1 rubber-band overstretch past either end
 }
 
-/** Vertical capsule slider: the fill follows the finger and the capsule stretches past either end. */
+/** Vertical capsule slider: the accent fill follows the finger and the capsule stretches past either end. */
 export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, VerticalCapsuleState> {
   state: VerticalCapsuleState = { value: this.viewModel.initialValue, over: 0 };
 
@@ -63,7 +63,7 @@ export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, Ve
     const theme = this.themeSource.resolve();
     const optics = this.opticsSource.resolve();
     const { value, over } = this.state;
-    const { icon, fillColor, iconColorOnFill } = this.viewModel;
+    const { icon } = this.viewModel;
     const stretch = Math.abs(over);
     <LiquidGlass
       {...GlassMaterials.card}
@@ -71,7 +71,7 @@ export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, Ve
       height={CAPSULE_HEIGHT + stretch * STRETCH_LENGTHENING}
       borderRadius={26}
       glassBlurRadius={optics.cardBlur}
-      glassTint={theme.isLight ? 'rgba(255,255,255,0.44)' : 'rgba(24,28,44,0.46)'}
+      glassTint={theme.trackFill}
       glassMaterial={optics.activeMaterial}
       clipToBounds={true}
       justifyContent="flex-end"
@@ -85,10 +85,10 @@ export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, Ve
       <view
         width="100%"
         height={Math.max(MIN_FILL_HEIGHT, CAPSULE_HEIGHT * value)}
-        backgroundColor={fillColor}
+        backgroundColor={theme.accent}
       />
       <layout position="absolute" bottom={12}>
-        <GlassIcon name={icon} size={24} color={iconColorOnFill !== undefined && value > 0.25 ? iconColorOnFill : '#FFFFFF'} />
+        <GlassIcon name={icon} size={24} color={value > ICON_ON_FILL_VALUE ? theme.onAccent : theme.primaryText} />
       </layout>
     </LiquidGlass>;
   }

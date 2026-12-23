@@ -1,16 +1,16 @@
 import { DraggableComponent, DragSample, DragState } from './GlassDrag';
-import { clamp, Track } from './GlassGeometry';
-import { GlassMaterials } from './GlassMaterials';
+import { clamp, SLIDER_HEIGHT, SLIDER_THUMB_REST, SLIDER_TRACK_HEIGHT, Track } from './GlassGeometry';
+import { GlassMaterials, KNOB_SHADOW } from './GlassMaterials';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const HEIGHT = 44;
-const TRACK_HEIGHT = 8;
+const HEIGHT = SLIDER_HEIGHT;
+const TRACK_HEIGHT = SLIDER_TRACK_HEIGHT;
 const TICK_WIDTH = 4;
 /** A thumb released within this distance of a tick snaps onto it, as a fraction of the track. */
 const TICK_SNAP_DISTANCE = 0.045;
-const THUMB_REST = { width: 34, height: 28 };
+const THUMB_REST = SLIDER_THUMB_REST;
 const THUMB_LIFTED = { width: 52, height: 38 };
 
 export interface GlassLoupeSliderViewModel {
@@ -71,10 +71,12 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
           backgroundColor={theme.accent}
         />
       </view>
-      {this.renderTicks()}
+      {this.renderTicks(theme)}
       {track.measured ? (
         <LiquidGlass
           {...(dragging ? GlassMaterials.lens : GlassMaterials.thumb)}
+          glassTint={dragging ? GlassMaterials.lens.glassTint : theme.thumbFill}
+          boxShadow={dragging ? undefined : KNOB_SHADOW}
           position="absolute"
           left={0}
           top={(HEIGHT - thumb.height) / 2}
@@ -88,7 +90,7 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
     </view>;
   }
 
-  private renderTicks(): void {
+  private renderTicks(theme: GlassTheme): void {
     const { track } = this.state;
     const tickCount = this.viewModel.tickCount ?? 0;
     if (!track.measured || tickCount < 2) {
@@ -103,7 +105,7 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
         width={TICK_WIDTH}
         height={TRACK_HEIGHT}
         borderRadius={TICK_WIDTH / 2}
-        backgroundColor="rgba(255,255,255,0.55)"
+        backgroundColor={theme.separator}
       />;
     }
   }

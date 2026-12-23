@@ -1,14 +1,14 @@
 import { DraggableComponent, DragSample, DragState } from './GlassDrag';
-import { clamp, Track } from './GlassGeometry';
-import { GlassMaterials } from './GlassMaterials';
+import { clamp, SLIDER_HEIGHT, SLIDER_THUMB_REST, SLIDER_TRACK_HEIGHT, Track } from './GlassGeometry';
+import { GlassMaterials, KNOB_SHADOW } from './GlassMaterials';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const HEIGHT = 34;
-const TRACK_HEIGHT = 8;
-const THUMB_REST = { width: 28, height: 28 };
-const THUMB_HELD = { width: 34, height: 32 };
+const HEIGHT = SLIDER_HEIGHT;
+const TRACK_HEIGHT = SLIDER_TRACK_HEIGHT;
+const THUMB_REST = SLIDER_THUMB_REST;
+const THUMB_HELD = { width: 40, height: 32 };
 const DEFAULT_MINIMUM_SPAN = 0.12;
 
 type Thumb = 'lower' | 'upper';
@@ -83,17 +83,19 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
           backgroundColor={theme.accent}
         />
       ) : undefined}
-      {track.measured ? this.renderThumb('lower', lower) : undefined}
-      {track.measured ? this.renderThumb('upper', upper) : undefined}
+      {track.measured ? this.renderThumb('lower', lower, theme) : undefined}
+      {track.measured ? this.renderThumb('upper', upper, theme) : undefined}
     </view>;
   }
 
-  private renderThumb(thumb: Thumb, value: number): void {
+  private renderThumb(thumb: Thumb, value: number, theme: GlassTheme): void {
     const { track } = this.state;
     const held = this.state.heldThumb === thumb;
     const size = held ? THUMB_HELD : THUMB_REST;
     <LiquidGlass
       {...(held ? GlassMaterials.lens : GlassMaterials.thumb)}
+      glassTint={held ? GlassMaterials.lens.glassTint : theme.thumbFill}
+      boxShadow={held ? undefined : KNOB_SHADOW}
       key={thumb}
       position="absolute"
       left={0}
@@ -102,7 +104,7 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
       translationX={clamp(track.positionOf(value) - size.width / 2, 0, track.length - size.width)}
       width={size.width}
       height={size.height}
-      borderRadius={16}
+      borderRadius={size.height / 2}
     />;
   }
 

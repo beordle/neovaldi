@@ -39,7 +39,7 @@ export class RangeSliderExhibit extends Exhibit<ExhibitViewModel, RangeSliderSta
           value={`¥${Math.round(rangeMin * 1000)} — ¥${Math.round(rangeMax * 1000)}`}
           font={systemBoldFont(13)}
           textAlign="right"
-          color={theme.accent}
+          color={theme.accentText}
           width={120}
           height={18}
         />

@@ -5,7 +5,7 @@ import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DisplaySettingsSource, MAX_REFRACTION_LEVEL, PICKER_MODES } from '../stores/DisplaySettingsStore';
-import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { OverlayViewModel, PresentedOverlay, SHEET_SCRIM } from './PresentedOverlay';
 
 /** Margin between the page and the sides of the screen. */
 const SIDE_MARGIN = 12;
@@ -27,14 +27,14 @@ export class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
 
   onRender(): void {
     const { open, top, bottom, onDismiss } = this.viewModel;
-    const { isLight, primaryText, secondaryText, accent } = this.themeSource.resolve();
+    const { panelTint, primaryText, secondaryText, accentText } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     const { modeIndex, refractionLevel } = this.settingsSource.resolve();
     <GlassOverlay
       open={open}
       onDismiss={onDismiss}
       placement="right"
-      scrimColor="rgba(0,0,0,0.24)"
+      scrimColor={SHEET_SCRIM}
       edgeInset={SIDE_MARGIN}
       transition="slide"
     >
@@ -50,7 +50,7 @@ export class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
         marginTop={top}
         marginBottom={bottom}
         borderRadius={32}
-        glassTint={isLight ? 'rgba(255,255,255,0.84)' : 'rgba(18,22,40,0.82)'}
+        glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
         padding={18}
@@ -66,8 +66,8 @@ export class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
             marginRight={12}
             onTap={onDismiss}
           >
-            <GlassIcon name="chevronLeft" size={14} color={accent} marginRight={1} />
-            <label value="返回" font={systemBoldFont(14)} color={accent} height={20} />
+            <GlassIcon name="chevronLeft" size={14} color={accentText} marginRight={1} />
+            <label value="返回" font={systemBoldFont(14)} color={accentText} height={20} />
           </GlassPlatter>
           <label value="NavigationStack 详情" font={systemBoldFont(17)} color={primaryText} width={200} height={22} />
         </view>
@@ -80,12 +80,11 @@ export class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
           { k: '折射等级', v: `${refractionLevel} / ${MAX_REFRACTION_LEVEL}` },
           { k: '累计原生控件', v: '39 个 Apple SDK 实证交互组件' },
         ].forEach((item, idx) => {
-          <view
+          <GlassPlatter
             width="100%"
             height={48}
             borderRadius={16}
             marginBottom={idx < 4 ? 10 : 0}
-            backgroundColor={isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.10)'}
             flexDirection="row"
             alignItems="center"
             justifyContent="space-between"
@@ -94,7 +93,7 @@ export class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
           >
             <label value={item.k} font={systemFont(13)} color={secondaryText} width={110} height={18} />
             <label value={item.v} font={systemBoldFont(13)} textAlign="right" color={primaryText} width={200} height={18} />
-          </view>;
+          </GlassPlatter>;
         })}
       </LiquidGlass>
     </GlassOverlay>;

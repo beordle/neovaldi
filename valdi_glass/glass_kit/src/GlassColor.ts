@@ -48,3 +48,11 @@ export function averageColor(colors: readonly string[]): string {
 export function shade(hex: string, factor: number): string {
   return hexOf(channel(hex, 0) * factor, channel(hex, 1) * factor, channel(hex, 2) * factor);
 }
+
+/** `hex` mixed toward white by `amount`, from 0 (unchanged) to 1 (white). */
+export function lighten(hex: string, amount: number): string {
+  const value = rgbNumber(hex);
+  const mix = (channel: number): number => Math.round(channel + (255 - channel) * amount);
+  const rgb = (mix((value >> 16) & 0xff) << 16) | (mix((value >> 8) & 0xff) << 8) | mix(value & 0xff);
+  return `#${rgb.toString(16).padStart(6, '0').toUpperCase()}`;
+}

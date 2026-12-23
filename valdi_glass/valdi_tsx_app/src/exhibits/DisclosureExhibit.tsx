@@ -22,8 +22,7 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
 
   onRender(): void {
     const open = this.state.disclosureOpen;
-    const { isLight, primaryText, secondaryText } = this.themeSource.resolve();
-    const rowFill = isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.10)';
+    const { primaryText, secondaryText, controlFill, platterFill, positive, accentText } = this.themeSource.resolve();
     <ExhibitCard
       material="row"
       width="100%"
@@ -49,7 +48,7 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
           width={32}
           height={32}
           borderRadius={16}
-          backgroundColor={isLight ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.16)'}
+          backgroundColor={controlFill}
           justifyContent="center"
           alignItems="center"
         >
@@ -58,13 +57,13 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
       </GlassPressable>
       {open ? (
         <view flexDirection="column" marginTop={12}>
-          <view flexDirection="row" justifyContent="space-between" alignItems="center" height={34} borderRadius={12} backgroundColor={rowFill} paddingLeft={12} paddingRight={12} marginBottom={6}>
+          <view flexDirection="row" justifyContent="space-between" alignItems="center" height={34} borderRadius={12} backgroundColor={platterFill} paddingLeft={12} paddingRight={12} marginBottom={6}>
             <label value="光学色散折射" font={systemFont(12)} color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={16} />
-            <label value="开启 · 3 通道微偏" font={systemBoldFont(12)} textAlign="right" color="#30D158" width={140} height={16} />
+            <label value="开启 · 3 通道微偏" font={systemBoldFont(12)} textAlign="right" color={positive} width={140} height={16} />
           </view>
-          <view flexDirection="row" justifyContent="space-between" alignItems="center" height={34} borderRadius={12} backgroundColor={rowFill} paddingLeft={12} paddingRight={12}>
+          <view flexDirection="row" justifyContent="space-between" alignItems="center" height={34} borderRadius={12} backgroundColor={platterFill} paddingLeft={12} paddingRight={12}>
             <label value="TBDR 脏矩形裁剪" font={systemFont(12)} color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={16} />
-            <label value="Vulkan 1.1 · 0 降级" font={systemBoldFont(12)} textAlign="right" color="#5AC8FA" width={140} height={16} />
+            <label value="Vulkan 1.1 · 0 降级" font={systemBoldFont(12)} textAlign="right" color={accentText} width={140} height={16} />
           </view>
         </view>
       ) : undefined}

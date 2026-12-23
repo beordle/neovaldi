@@ -117,14 +117,14 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         height={s.ptrRefreshing ? 36 : 30}
         borderRadius={18}
         glassBlurRadius={0.6}
-        glassTint={s.ptrRefreshing ? 'rgba(48,209,88,0.62)' : withAlpha(theme.accent, 0.58)}
+        glassTint={s.ptrRefreshing ? withAlpha(theme.positive, 0.62) : theme.accentTint}
         bevelWidth={12}
         refractStrength={20}
         mergeGroup={3}
         justifyContent="center"
         alignItems="center"
       >
-        <GlassIcon name={s.ptrRefreshing ? 'check' : 'arrowDown'} size={17} color="#FFFFFF" />
+        <GlassIcon name={s.ptrRefreshing ? 'check' : 'arrowDown'} size={17} color={s.ptrRefreshing ? theme.onStatus : theme.onAccent} />
       </LiquidGlass>
       {/* Content card that is pulled down */}
       <ExhibitCard
@@ -143,9 +143,9 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
       >
         <label value="下拉水滴拉断刷新" font={systemBoldFont(13)} textAlign="center" color={primaryText} width={156} height={18} marginBottom={4} />
         <label value="向下拖拽或点击演示液桥" font={systemFont(10)} textAlign="center" color={secondaryText} width={156} height={14} marginBottom={8} />
-        <view width={86} height={24} borderRadius={12} backgroundColor={withAlpha(theme.accent, 0.28)} flexDirection="row" justifyContent="center" alignItems="center">
-          {s.ptrRefreshing ? undefined : <GlassIcon name="arrowDown" size={13} color="#FFFFFF" marginRight={3} />}
-          <label value={s.ptrRefreshing ? '加载中…' : '下拉演示'} font={systemBoldFont(11)} color="#FFFFFF" height={15} />
+        <view width={86} height={24} borderRadius={12} backgroundColor={theme.controlFill} flexDirection="row" justifyContent="center" alignItems="center">
+          {s.ptrRefreshing ? undefined : <GlassIcon name="arrowDown" size={13} color={primaryText} marginRight={3} />}
+          <label value={s.ptrRefreshing ? '加载中…' : '下拉演示'} font={systemBoldFont(11)} color={primaryText} height={15} />
         </view>
       </ExhibitCard>
     </view>;

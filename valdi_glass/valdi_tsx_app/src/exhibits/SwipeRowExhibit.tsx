@@ -1,9 +1,9 @@
+import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { SWATCH_COLORS, SwatchSource } from '../stores/SwatchStore';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
 
@@ -29,9 +29,6 @@ interface SwipeRowState {
 /** List row that slides left to reveal trailing action pills. */
 export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
   state: SwipeRowState = { swipeOffset: 0, swipeDragging: false, swipePinned: false };
-
-  // The row's avatar takes the selected swatch while it is not pinned.
-  private readonly swatchSource = new SwatchSource(this);
 
   private dragBaseX = 0;
 
@@ -84,7 +81,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, secondaryText } = this.themeSource.resolve();
+    const { primaryText, secondaryText, controlFill, accent, onAccent, warning, destructive, onStatus } = this.themeSource.resolve();
     <view width="100%" height={72} marginBottom={8}>
       {/* Trailing action pills under the row. They stay mounted so they fade as the row closes. */}
       <view
@@ -105,24 +102,24 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           height={62}
           marginRight={6}
           borderRadius={18}
-          glassTint="rgba(255,149,0,0.68)"
+          glassTint={withAlpha(warning, 0.68)}
           justifyContent="center"
           alignItems="center"
           onTap={this.onTogglePinned}
         >
-          <label value={s.swipePinned ? '取消' : '置顶'} font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
+          <label value={s.swipePinned ? '取消' : '置顶'} font={systemBoldFont(12)} textAlign="center" color={onStatus} width={48} height={18} />
         </LiquidGlass>
         <LiquidGlass
           {...GlassMaterials.chip}
           width={56}
           height={62}
           borderRadius={18}
-          glassTint="rgba(255,69,58,0.68)"
+          glassTint={withAlpha(destructive, 0.68)}
           justifyContent="center"
           alignItems="center"
           onTap={this.onArchive}
         >
-          <label value="归档" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={18} />
+          <label value="归档" font={systemBoldFont(12)} textAlign="center" color={onStatus} width={48} height={18} />
         </LiquidGlass>
       </view>
       {/* The row itself */}
@@ -147,12 +144,12 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           width={42}
           height={42}
           borderRadius={21}
-          backgroundColor={s.swipePinned ? '#FF9500' : SWATCH_COLORS[this.swatchSource.resolve()].hex}
+          backgroundColor={s.swipePinned ? warning : accent}
           justifyContent="center"
           alignItems="center"
           marginRight={12}
         >
-          <GlassIcon name={s.swipePinned ? 'star' : 'mail'} size={22} color="#FFFFFF" />
+          <GlassIcon name={s.swipePinned ? 'star' : 'mail'} size={22} color={s.swipePinned ? onStatus : onAccent} />
         </view>
         <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={44} justifyContent="center">
           <layout flexDirection="row" alignItems="center" height={20}>
@@ -171,7 +168,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           width={56}
           height={28}
           borderRadius={14}
-          backgroundColor={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)'}
+          backgroundColor={controlFill}
           flexDirection="row"
           justifyContent="center"
           alignItems="center"

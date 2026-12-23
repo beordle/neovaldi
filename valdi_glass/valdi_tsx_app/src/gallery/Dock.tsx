@@ -75,7 +75,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
   onRender(): void {
     const { insets, activeTab, tabMinimized, searchExpanded } = this.viewModel;
     const theme = this.themeSource.resolve();
-    const { isLight, primaryText, secondaryText } = theme;
+    const { controlFill, primaryText, secondaryText } = theme;
     const { activeMaterial } = this.opticsSource.resolve();
     const badged = this.pullMenuSource.resolve().badgeCount > 0;
     <OpticalView
@@ -96,7 +96,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
           maxWidth={344}
           height={52}
           borderRadius={26}
-          glassTint={isLight ? 'rgba(255,255,255,0.68)' : 'rgba(28,32,48,0.52)'}
+          glassTint={theme.chromeTint}
           glassMaterial={activeMaterial}
           flexDirection="row"
           alignItems="center"
@@ -114,7 +114,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
                 maxWidth={54}
                 height={30}
                 borderRadius={15}
-                backgroundColor={selected ? theme.accent : (isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)')}
+                backgroundColor={selected ? theme.accent : controlFill}
                 justifyContent="center"
                 marginRight={6}
                 onTap={this.filterHandlers[fi]}
@@ -127,7 +127,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
             width={32}
             height={32}
             borderRadius={16}
-            backgroundColor={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.20)'}
+            backgroundColor={controlFill}
             justifyContent="center"
             alignItems="center"
             accessibilityLabel="关闭搜索"

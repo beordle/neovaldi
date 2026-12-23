@@ -1,4 +1,4 @@
-import { averageColor, readableOn, rgbNumber, shade, withAlpha } from './GlassColor';
+import { averageColor, lighten, luminance, readableOn, rgbNumber, shade, withAlpha } from './GlassColor';
 
 /**
  * Colors a glass control draws with on top of a wallpaper. A control takes the theme of the
@@ -35,6 +35,11 @@ export interface GlassTheme {
   accent: string;
   /** Text and icons on a fill of `accent`. */
   onAccent: string;
+  /**
+   * The accent as the colour of text or an icon on a glass surface: a value, a link, a chosen row's
+   * mark. A mid-tone accent that suits a fill is too dark to read on dark glass, so this is lighter there.
+   */
+  accentText: string;
   /** Tint of a glass button carrying the main action. */
   accentTint: string;
   /** The colour of an action that deletes or cannot be undone. The same in every theme. */
@@ -117,6 +122,15 @@ function deepSurfaces(seed: GlassThemeSeed): typeof DARK_SURFACES {
   };
 }
 
+/** The accent made legible as text: lighter on dark glass, darker on light glass, when it is not already. */
+function accentAsText(accent: string, isLight: boolean): string {
+  const brightness = luminance(accent);
+  if (isLight) {
+    return brightness > 0.3 ? shade(accent, 0.62) : accent;
+  }
+  return brightness < 0.4 ? lighten(accent, 0.5) : accent;
+}
+
 export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
   const deep = seed.surfaces === 'deep' && !seed.isLight;
   const surfaces = seed.isLight ? LIGHT_SURFACES : deep ? deepSurfaces(seed) : DARK_SURFACES;
@@ -127,6 +141,7 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     selectionTint: deep ? withAlpha(seed.accent, 0.42) : surfaces.selectionTint,
     accent: seed.accent,
     onAccent: readableOn(seed.accent),
+    accentText: accentAsText(seed.accent, seed.isLight),
     accentTint: withAlpha(seed.accent, 0.62),
     destructive: DESTRUCTIVE,
     positive: POSITIVE,

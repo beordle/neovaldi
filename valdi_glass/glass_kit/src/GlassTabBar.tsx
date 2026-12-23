@@ -15,7 +15,6 @@ const LENS_HEIGHT = 38;
 /** The touch area of a tab reaches this far above and below it, making it 44pt high. */
 const TOUCH_EXTENSION = (44 - LENS_HEIGHT) / 2;
 const BADGE_SIZE = 5;
-const BADGE_COLOR = '#FF453A';
 
 export interface GlassTabBarItem {
   label: string;
@@ -171,7 +170,7 @@ class GlassTab extends Component<GlassTabViewModel> {
           width={BADGE_SIZE}
           height={BADGE_SIZE}
           borderRadius={BADGE_SIZE / 2}
-          backgroundColor={BADGE_COLOR}
+          backgroundColor={theme.destructive}
         />
       ) : undefined}
     </GlassPressable>;

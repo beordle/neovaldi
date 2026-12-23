@@ -3,31 +3,39 @@ import { Component } from 'valdi_core/src/Component';
 import { createProviderComponentWithKeyName } from 'valdi_core/src/provider/createProvider';
 import { StoreSource } from './StoreSource';
 
-export const SWATCH_COLORS: Array<{ name: string; hex: string; tint: string }> = [
-  { name: '海湾蓝', hex: '#0A84FF', tint: 'rgba(10,132,255,0.46)' },
-  { name: '星云紫', hex: '#AF52DE', tint: 'rgba(175,82,222,0.46)' },
-  { name: '绯红粉', hex: '#FF2D55', tint: 'rgba(255,45,85,0.46)' },
-  { name: '落日橙', hex: '#FF9500', tint: 'rgba(255,149,0,0.46)' },
-  { name: '翡翠绿', hex: '#30D158', tint: 'rgba(48,209,88,0.46)' },
-  { name: '冰川青', hex: '#5AC8FA', tint: 'rgba(90,200,250,0.46)' },
+/** The accents the colour picker offers in place of the theme's own. */
+export const SWATCH_COLORS: Array<{ name: string; hex: string }> = [
+  { name: '海湾蓝', hex: '#0A84FF' },
+  { name: '星云紫', hex: '#AF52DE' },
+  { name: '绯红粉', hex: '#FF2D55' },
+  { name: '落日橙', hex: '#FF9500' },
+  { name: '翡翠绿', hex: '#30D158' },
+  { name: '冰川青', hex: '#5AC8FA' },
 ];
 
-const DEFAULT_SWATCH = 0;
-
 /**
- * The accent swatch the colour picker selects, as an index into `SWATCH_COLORS`. The list
- * exhibits and the date picker colour themselves with it.
+ * The accent the colour picker selects: an index into `SWATCH_COLORS`, or undefined for the
+ * accent of the theme itself, which is the default. The gallery root builds the theme everything
+ * draws from with the picked colour as its accent, so nothing but the picker reads this store;
+ * a picked colour stays through a change of theme.
  */
-export class SwatchStore extends GlassStore<number> {
-  constructor() {
-    super(DEFAULT_SWATCH);
+export class SwatchStore extends GlassStore<number | undefined> {
+  /**
+   * The accent the selected theme has when no swatch is picked, for the picker's "theme" dot.
+   * The gallery root keeps it current as it replaces the theme, which is what renders the picker again.
+   */
+  themeAccent: string;
+
+  constructor(themeAccent: string) {
+    super(undefined);
+    this.themeAccent = themeAccent;
   }
 }
 
 export const SwatchProvider = createProviderComponentWithKeyName<SwatchStore>('GallerySwatch');
 
-export class SwatchSource extends StoreSource<number, SwatchStore> {
+export class SwatchSource extends StoreSource<number | undefined, SwatchStore> {
   constructor(owner: Component<any, any>) {
-    super(owner, SwatchProvider, DEFAULT_SWATCH);
+    super(owner, SwatchProvider, undefined);
   }
 }

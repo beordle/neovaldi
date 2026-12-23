@@ -39,8 +39,8 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
       >
         <label value="DatePicker · 日历" font={systemBoldFont(13)} color={primaryText} height={18} />
         <layout flexDirection="row" alignItems="center" height={15}>
-          <label value={`2026年12月${selectedDay}日`} font={systemFont(11)} color={theme.accent} height={15} />
-          <GlassIcon name="chevronDown" size={11} color={theme.accent} marginLeft={2} />
+          <label value={`2026年12月${selectedDay}日`} font={systemFont(11)} color={theme.accentText} height={15} />
+          <GlassIcon name="chevronDown" size={11} color={theme.accentText} marginLeft={2} />
         </layout>
       </ExhibitCard>
       <ExhibitCard
@@ -73,7 +73,7 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
             justifyContent="center"
             alignItems="center"
           >
-            <label value={`${badgeCount}`} font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={18} height={14} />
+            <label value={`${badgeCount}`} font={systemBoldFont(11)} textAlign="center" color={theme.onStatus} width={18} height={14} />
           </view>
         ) : undefined}
       </ExhibitCard>

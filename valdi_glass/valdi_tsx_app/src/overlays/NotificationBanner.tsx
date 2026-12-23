@@ -18,7 +18,7 @@ export interface NotificationBannerViewModel extends OverlayViewModel {
 export class NotificationBanner extends PresentedOverlay<NotificationBannerViewModel> {
   onRender(): void {
     const { open, top, onDismiss } = this.viewModel;
-    const { isLight, primaryText, secondaryText } = this.themeSource.resolve();
+    const { panelTint, primaryText, secondaryText, positive, onStatus } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     <GlassOverlay
       open={open}
@@ -33,7 +33,7 @@ export class NotificationBanner extends PresentedOverlay<NotificationBannerViewM
         width="92%"
         height={BANNER_HEIGHT}
         borderRadius={BANNER_HEIGHT / 2}
-        glassTint={isLight ? 'rgba(255,255,255,0.84)' : 'rgba(18,22,38,0.80)'}
+        glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="row"
         alignItems="center"
@@ -41,8 +41,8 @@ export class NotificationBanner extends PresentedOverlay<NotificationBannerViewM
         paddingRight={16}
         onTap={onDismiss}
       >
-        <view width={36} height={36} borderRadius={18} backgroundColor="#30D158" justifyContent="center" alignItems="center" marginRight={12}>
-          <GlassIcon name="check" size={22} color="#FFFFFF" />
+        <view width={36} height={36} borderRadius={18} backgroundColor={positive} justifyContent="center" alignItems="center" marginRight={12}>
+          <GlassIcon name="check" size={22} color={onStatus} />
         </view>
         <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={38} justifyContent="center">
           <label value="AirDrop · Liquid Glass 已就绪" font={systemBoldFont(14)} color={primaryText} height={19} />

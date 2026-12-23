@@ -43,14 +43,13 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         height={68}
         marginRight={8}
         borderRadius={20}
-        glassTint="rgba(175,82,222,0.42)"
         flexDirection="column"
         justifyContent="center"
         padding={10}
         onTap={this.viewModel.onOpenPreviewMenu}
       >
-        <label value="聚焦菜单" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
-        <label value="ContextMenu" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />
+        <label value="聚焦菜单" font={systemBoldFont(13)} color={primaryText} height={18} />
+        <label value="ContextMenu" font={systemFont(10)} color={secondaryText} height={14} />
       </ExhibitCard>
       <ExhibitCard
         material="tile"
@@ -60,16 +59,15 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         flexBasis={0}
         height={68}
         borderRadius={20}
-        glassTint="rgba(255,149,0,0.42)"
         flexDirection="column"
         justifyContent="center"
         padding={10}
         onTap={this.viewModel.onOpenNavDetail}
       >
-        <label value="导航推入" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
+        <label value="导航推入" font={systemBoldFont(13)} color={primaryText} height={18} />
         <layout flexDirection="row" alignItems="center" height={14}>
-          <label value="NavStack" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />
-          <GlassIcon name="chevronRight" size={10} color="rgba(255,255,255,0.86)" marginLeft={1} />
+          <label value="NavStack" font={systemFont(10)} color={secondaryText} height={14} />
+          <GlassIcon name="chevronRight" size={10} color={secondaryText} marginLeft={1} />
         </layout>
       </ExhibitCard>
     </view>;

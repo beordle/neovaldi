@@ -31,7 +31,7 @@ export class StepperGaugeExhibit extends Component {
   onRender(): void {
     const value = this.settingsSource.resolve().refractionLevel;
     const theme = this.themeSource.resolve();
-    const { isLight, primaryText, secondaryText } = theme;
+    const { primaryText, secondaryText } = theme;
     <ExhibitCard
       material="stage"
       width="100%"
@@ -56,20 +56,18 @@ export class StepperGaugeExhibit extends Component {
           <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" accessibilityLabel="降低折射等级" onTap={this.onStepDown}>
             <GlassIcon name="minus" size={20} color={primaryText} />
           </GlassPressable>
-          <view width={1} height={20} backgroundColor="rgba(255,255,255,0.28)" />
+          <view width={1} height={20} backgroundColor={theme.separator} />
           <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" accessibilityLabel="提高折射等级" onTap={this.onStepUp}>
             <GlassIcon name="plus" size={20} color={primaryText} />
           </GlassPressable>
         </GlassPlatter>
       </view>
-      <view width="100%" height={12} borderRadius={6} backgroundColor={isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.16)'}>
+      <view width="100%" height={12} borderRadius={6} backgroundColor={theme.trackFill}>
         <OpticalView
           width={`${Math.max(4, value * 10)}%`}
           height={12}
           borderRadius={6}
-          backgroundColor="#30D158"
-          backgroundColorEnd={theme.accent}
-          gradAngle={0}
+          backgroundColor={theme.accent}
         />
       </view>
     </ExhibitCard>;

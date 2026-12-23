@@ -84,7 +84,7 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
     const s = this.state;
     const refraction = this.liveRefraction();
     const theme = this.themeSource.resolve();
-    const { isLight, primaryText, secondaryText } = theme;
+    const { primaryText, secondaryText, controlFill } = theme;
     <ExhibitCard
       material="panel"
       width="100%"
@@ -111,12 +111,12 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
             width={26}
             height={26}
             borderRadius={9}
-            backgroundColor={s.wifiOn ? theme.accent : 'rgba(255,255,255,0.28)'}
+            backgroundColor={s.wifiOn ? theme.accent : controlFill}
             justifyContent="center"
             alignItems="center"
             marginBottom={6}
           >
-            <GlassIcon name="wifi" size={18} color={s.wifiOn ? theme.onAccent : '#FFFFFF'} />
+            <GlassIcon name="wifi" size={18} color={s.wifiOn ? theme.onAccent : primaryText} />
           </view>
           <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />
           <label value={s.wifiOn ? 'Tahoe-5G' : '已关闭'} font={systemFont(11)} color={secondaryText} height={15} />
@@ -135,12 +135,12 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
             width={26}
             height={26}
             borderRadius={9}
-            backgroundColor={s.airdropOn ? '#30D158' : 'rgba(255,255,255,0.28)'}
+            backgroundColor={s.airdropOn ? theme.accent : controlFill}
             justifyContent="center"
             alignItems="center"
             marginBottom={6}
           >
-            <GlassIcon name="target" size={18} color="#FFFFFF" />
+            <GlassIcon name="target" size={18} color={s.airdropOn ? theme.onAccent : primaryText} />
           </view>
           <label value="AirDrop" font={systemBoldFont(14)} color={primaryText} height={18} />
           <label value={s.airdropOn ? '仅限联系人' : '已关闭'} font={systemFont(11)} color={secondaryText} height={15} />
@@ -159,7 +159,7 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
           width={40}
           height={36}
           borderRadius={18}
-          backgroundColor={isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.20)'}
+          backgroundColor={controlFill}
           justifyContent="center"
           alignItems="center"
           marginRight={10}
@@ -182,7 +182,7 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
           width={40}
           height={36}
           borderRadius={18}
-          backgroundColor={isLight ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.20)'}
+          backgroundColor={controlFill}
           justifyContent="center"
           alignItems="center"
           accessibilityLabel="增强折射"

@@ -3,6 +3,11 @@ import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { GalleryOpticsSource } from '../theme/GalleryOptics';
 
+/** The dimming behind an overlay that takes the screen until it is answered: an alert, a menu, a picker. */
+export const MODAL_SCRIM = 'rgba(0,0,0,0.32)';
+/** The lighter dimming behind a sheet or a side panel, which leaves the page readable behind it. */
+export const SHEET_SCRIM = 'rgba(0,0,0,0.24)';
+
 /** What every overlay is given: whether it is showing, and how to send it away. */
 export interface OverlayViewModel {
   open: boolean;

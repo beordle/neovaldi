@@ -6,13 +6,13 @@ import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
 
-const REACTION_EMOJIS: Array<{ icon: GlassIconName; name: string; color: string }> = [
-  { icon: 'thumbsUp', name: '赞同', color: '#0A84FF' },
-  { icon: 'heart',    name: '喜欢', color: '#FF2D55' },
-  { icon: 'star',     name: '收藏', color: '#FF9500' },
-  { icon: 'bolt',     name: '震撼', color: '#AF52DE' },
-  { icon: 'sparkle',  name: '惊艳', color: '#5AC8FA' },
-  { icon: 'flame',    name: '燃爆', color: '#FF453A' },
+const REACTION_EMOJIS: Array<{ icon: GlassIconName; name: string }> = [
+  { icon: 'thumbsUp', name: '赞同' },
+  { icon: 'heart',    name: '喜欢' },
+  { icon: 'star',     name: '收藏' },
+  { icon: 'bolt',     name: '震撼' },
+  { icon: 'sparkle',  name: '惊艳' },
+  { icon: 'flame',    name: '燃爆' },
 ];
 
 /** Padding between the bar's edge and its first and last emoji. */
@@ -72,7 +72,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
   };
 
   onRender(): void {
-    const { isLight, primaryText } = this.themeSource.resolve();
+    const { primaryText, trackFill, selectionTint, accentText } = this.themeSource.resolve();
     const selected = REACTION_EMOJIS[this.state.reactionIdx];
     <ExhibitCard
       material="row"
@@ -86,8 +86,8 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={20} marginBottom={12}>
         <label value="Emoji Reaction · 表情回应条" font={systemBoldFont(14)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={18} />
         <layout flexDirection="row" alignItems="center" height={18}>
-          <GlassIcon name={selected.icon} size={14} color={selected.color} marginRight={4} />
-          <label value={selected.name} font={systemBoldFont(12)} color={selected.color} height={18} />
+          <GlassIcon name={selected.icon} size={14} color={accentText} marginRight={4} />
+          <label value={selected.name} font={systemBoldFont(12)} color={accentText} height={18} />
         </layout>
       </view>
       <LiquidGlass
@@ -95,7 +95,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
         height={54}
         borderRadius={27}
         glassBlurRadius={1.4}
-        glassTint={isLight ? 'rgba(255,255,255,0.62)' : 'rgba(24,28,44,0.52)'}
+        glassTint={trackFill}
         bevelWidth={14}
         refractStrength={16}
         rimIntensity={1.2}
@@ -111,20 +111,37 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
       >
         {REACTION_EMOJIS.forEach((em, ei) => {
           const sel = this.state.reactionIdx === ei;
+          if (!sel) {
+            // No glass of its own: a second glass inside the bar would show the wallpaper again as a patch.
+            <view
+              key={em.name}
+              width={36}
+              height={36}
+              borderRadius={18}
+              justifyContent="center"
+              alignItems="center"
+              accessibilityLabel={em.name}
+              onTap={this.emojiHandlers[ei]}
+            >
+              <GlassIcon name={em.icon} size={22} color={primaryText} />
+            </view>;
+            return;
+          }
           <LiquidGlass
-            width={sel ? 44 : 36}
-            height={sel ? 44 : 36}
-            borderRadius={sel ? 22 : 18}
-            glassBlurRadius={sel ? 0.6 : 0.2}
-            glassTint={sel ? 'rgba(255,255,255,0.34)' : 'rgba(0,0,0,0)'}
-            bevelWidth={sel ? 10 : 0}
-            refractStrength={sel ? 14 : 0}
+            key={em.name}
+            width={44}
+            height={44}
+            borderRadius={22}
+            glassBlurRadius={0.6}
+            glassTint={selectionTint}
+            bevelWidth={10}
+            refractStrength={14}
             justifyContent="center"
             alignItems="center"
             accessibilityLabel={em.name}
             onTap={this.emojiHandlers[ei]}
           >
-            <GlassIcon name={em.icon} size={sel ? 26 : 22} color="#FFFFFF" />
+            <GlassIcon name={em.icon} size={26} color={primaryText} />
           </LiquidGlass>;
         })}
       </LiquidGlass>

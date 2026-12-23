@@ -4,8 +4,7 @@ import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { DateSelectionSource } from '../stores/DateSelectionStore';
-import { SWATCH_COLORS, SwatchSource } from '../stores/SwatchStore';
-import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const WEEKDAY_LABELS: string[] = ['日', '一', '二', '三', '四', '五', '六'];
 // Dec 2026 calendar rows (Sun..Sat; Dec 1 = Tue). 0 marks a cell outside the month.
@@ -19,11 +18,10 @@ const CAL_WEEKS: number[][] = [
 
 /**
  * Month calendar. The day it selects is the date selection's, which its trigger card shows; the
- * selected day is filled with the selected swatch.
+ * selected day is filled with the accent.
  */
 export class DatePickerOverlay extends PresentedOverlay<OverlayViewModel> {
   private readonly dateSource = new DateSelectionSource(this);
-  private readonly swatchSource = new SwatchSource(this);
 
   // One handler per day of the month, by day number.
   private readonly dayHandlers: Array<() => void> = [];
@@ -36,18 +34,17 @@ export class DatePickerOverlay extends PresentedOverlay<OverlayViewModel> {
 
   onRender(): void {
     const { open, onDismiss } = this.viewModel;
-    const { isLight, primaryText, secondaryText, accent, onAccent } = this.themeSource.resolve();
+    const { panelTint, primaryText, secondaryText, accent, onAccent } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     const selectedDay = this.dateSource.resolve();
-    const swatch = SWATCH_COLORS[this.swatchSource.resolve()];
-    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor="rgba(0,0,0,0.36)">
+    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={MODAL_SCRIM}>
       <LiquidGlass
         {...GlassMaterials.modal}
         width={316}
         maxWidth="100%"
         height={324}
         borderRadius={30}
-        glassTint={isLight ? 'rgba(255,255,255,0.86)' : 'rgba(22,26,44,0.82)'}
+        glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
         padding={18}
@@ -84,7 +81,7 @@ export class DatePickerOverlay extends PresentedOverlay<OverlayViewModel> {
                 width={38}
                 height={38}
                 borderRadius={19}
-                backgroundColor={isSel ? swatch.hex : 'rgba(0,0,0,0)'}
+                backgroundColor={isSel ? accent : 'rgba(0,0,0,0)'}
                 justifyContent="center"
                 alignItems="center"
                 onTap={this.dayHandlers[d]}
@@ -93,7 +90,7 @@ export class DatePickerOverlay extends PresentedOverlay<OverlayViewModel> {
                   value={`${d}`}
                   font={isSel ? systemBoldFont(14) : systemFont(13)}
                   textAlign="center"
-                  color={isSel ? '#FFFFFF' : primaryText}
+                  color={isSel ? onAccent : primaryText}
                   width={34}
                   height={18}
                 />

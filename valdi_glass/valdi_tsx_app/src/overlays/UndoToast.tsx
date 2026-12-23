@@ -31,7 +31,7 @@ export class UndoToast extends Component<UndoToastViewModel> {
 
   onRender(): void {
     const { open, message, canUndo, bottom, onUndo } = this.viewModel;
-    const { isLight, primaryText, accent, onAccent } = this.themeSource.resolve();
+    const { panelTint, primaryText, accent, onAccent } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     <GlassOverlay
       open={open}
@@ -46,7 +46,7 @@ export class UndoToast extends Component<UndoToastViewModel> {
         width="84%"
         height={TOAST_HEIGHT}
         borderRadius={TOAST_HEIGHT / 2}
-        glassTint={isLight ? 'rgba(255,255,255,0.88)' : 'rgba(22,26,42,0.86)'}
+        glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="row"
         alignItems="center"

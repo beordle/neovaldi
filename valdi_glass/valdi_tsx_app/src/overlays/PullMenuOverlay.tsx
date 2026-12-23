@@ -3,11 +3,12 @@ import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
+import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { MENU_CHOICES, PullMenuSource } from '../stores/PullMenuStore';
-import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 /**
  * Pull-down menu of single-choice rows, with two buttons that change the unread badge. The
@@ -32,16 +33,16 @@ export class PullMenuOverlay extends PresentedOverlay<OverlayViewModel> {
 
   onRender(): void {
     const { open, onDismiss } = this.viewModel;
-    const { isLight, primaryText, secondaryText, accent, destructive } = this.themeSource.resolve();
+    const { panelTint, primaryText, secondaryText, accent, destructive, accentText } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     const { choice: menuChoice, badgeCount } = this.pullMenuSource.resolve();
     const chosenFill = withAlpha(accent, 0.22);
-    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor="rgba(0,0,0,0.28)">
+    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={MODAL_SCRIM}>
       <LiquidGlass
         {...GlassMaterials.menu}
         width={264}
         borderRadius={26}
-        glassTint={isLight ? 'rgba(255,255,255,0.86)' : 'rgba(22,26,44,0.82)'}
+        glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
         padding={14}
@@ -52,12 +53,12 @@ export class PullMenuOverlay extends PresentedOverlay<OverlayViewModel> {
         </view>
         {MENU_CHOICES.forEach((mc, mi) => {
           const chosen = menuChoice === mc;
-          <GlassPressable
+          <GlassPlatter
             width="100%"
             height={40}
             borderRadius={12}
             marginBottom={6}
-            backgroundColor={chosen ? chosenFill : (isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.10)')}
+            fillColor={chosen ? chosenFill : undefined}
             flexDirection="row"
             alignItems="center"
             justifyContent="space-between"
@@ -66,8 +67,8 @@ export class PullMenuOverlay extends PresentedOverlay<OverlayViewModel> {
             onTap={this.choiceHandlers[mi]}
           >
             <label value={mc} font={chosen ? systemBoldFont(14) : systemFont(14)} color={primaryText} width={160} height={18} />
-            {chosen ? <GlassIcon name="check" size={18} color={accent} /> : undefined}
-          </GlassPressable>;
+            {chosen ? <GlassIcon name="check" size={18} color={accentText} /> : undefined}
+          </GlassPlatter>;
         })}
         <view flexDirection="row" height={36} marginTop={4}>
           <GlassPressable
@@ -95,7 +96,7 @@ export class PullMenuOverlay extends PresentedOverlay<OverlayViewModel> {
             alignItems="center"
             onTap={this.onAddBadge}
           >
-            <label value="徽标 +1" font={systemBoldFont(12)} textAlign="center" color={accent} width={96} height={16} />
+            <label value="徽标 +1" font={systemBoldFont(12)} textAlign="center" color={accentText} width={96} height={16} />
           </GlassPressable>
         </view>
       </LiquidGlass>

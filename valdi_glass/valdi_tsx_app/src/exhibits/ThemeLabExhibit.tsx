@@ -72,8 +72,7 @@ export class ThemeLabExhibit extends StatefulComponent<ThemeLabViewModel, ThemeL
   onRender(): void {
     const s: GlassThemeRecipe = { ...this.viewModel.recipe, ...this.state.held };
     const theme = this.themeSource.resolve();
-    const { primaryText, secondaryText } = theme;
-    const accent = theme.accent;
+    const { primaryText, secondaryText, accentText } = theme;
     <ExhibitCard
       material="panel"
       followsRefraction={false}
@@ -110,7 +109,7 @@ export class ThemeLabExhibit extends StatefulComponent<ThemeLabViewModel, ThemeL
       <label
         value={this.viewModel.applied ? recipeCode(s) : '尚未应用 · 调任意一项或点「随机一套」'}
         font={systemBoldFont(11)}
-        color={this.viewModel.applied ? accent : secondaryText}
+        color={this.viewModel.applied ? accentText : secondaryText}
         height={16}
         marginTop={4}
       />

@@ -7,7 +7,7 @@ import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { GalleryOpticsSource, GLASS_MATERIALS } from '../theme/GalleryOptics';
-import { OverlayViewModel } from './PresentedOverlay';
+import { OverlayViewModel, SHEET_SCRIM } from './PresentedOverlay';
 
 const SHEET_HEIGHT = 236;
 /** How far beyond the screen edge the closed sheet travels, past its own height. */
@@ -43,7 +43,7 @@ export class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, Mat
 
   onRender(): void {
     const { open, bottomInset, onDismiss } = this.viewModel;
-    const { isLight, primaryText, secondaryText, accent, onAccent } = this.themeSource.resolve();
+    const { panelTint, controlFill, primaryText, secondaryText, accent, onAccent } = this.themeSource.resolve();
     const { activeMaterial, materialIndex } = this.opticsSource.resolve();
     const { dragY } = this.state;
     const progress = open ? Math.max(0, Math.min(1, 1 - dragY / SHEET_HEIGHT)) : 0;
@@ -51,7 +51,7 @@ export class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, Mat
       open={open}
       onDismiss={onDismiss}
       placement="bottom"
-      scrimColor="rgba(0,0,0,0.24)"
+      scrimColor={SHEET_SCRIM}
       transition="slide"
       travel={SHEET_HEIGHT + bottomInset + SHEET_PARKED_MARGIN}
       dragToDismiss={true}
@@ -65,7 +65,7 @@ export class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, Mat
         height={SHEET_HEIGHT + bottomInset}
         borderRadius={30}
         glassBlurRadius={Math.max(0.15, 1.85 * progress)}
-        glassTint={isLight ? 'rgba(255,255,255,0.58)' : 'rgba(22,26,42,0.44)'}
+        glassTint={panelTint}
         refractStrength={20 * progress}
         glassMaterial={activeMaterial}
         flexDirection="column"
@@ -76,7 +76,7 @@ export class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, Mat
           width={44}
           height={5}
           borderRadius={2.5}
-          backgroundColor={isLight ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.45)'}
+          backgroundColor={controlFill}
           alignSelf="center"
           marginBottom={14}
         />
@@ -86,7 +86,7 @@ export class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, Mat
             width={56}
             height={28}
             borderRadius={14}
-            backgroundColor={isLight ? 'rgba(0,0,0,0.09)' : 'rgba(255,255,255,0.18)'}
+            backgroundColor={controlFill}
             justifyContent="center"
             alignItems="center"
             onTap={onDismiss}
@@ -110,7 +110,7 @@ export class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, Mat
               height={46}
               marginRight={mi < 3 ? 8 : 0}
               borderRadius={16}
-              backgroundColor={materialIndex === mi ? accent : (isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)')}
+              backgroundColor={materialIndex === mi ? accent : controlFill}
               justifyContent="center"
               alignItems="center"
               onTap={this.materialHandlers[mi]}

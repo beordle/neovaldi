@@ -56,13 +56,13 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
         paddingRight={10}
         marginRight={6}
         borderRadius={14}
-        backgroundColor={this.state.secure ? theme.accentTint : theme.controlFill}
+        backgroundColor={this.state.secure ? theme.accent : theme.controlFill}
         justifyContent="center"
         alignItems="center"
         accessibilityLabel="密文"
         onTap={this.onToggleSecure}
       >
-        <label value="密文" font={systemBoldFont(12)} color={theme.primaryText} height={16} />
+        <label value="密文" font={systemBoldFont(12)} color={this.state.secure ? theme.onAccent : theme.primaryText} height={16} />
       </GlassPressable>
       <GlassPressable
         width={28}
@@ -74,7 +74,7 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
         accessibilityLabel="清空"
         onTap={this.onClear}
       >
-        <GlassIcon name="close" size={16} color="#FFFFFF" />
+        <GlassIcon name="close" size={16} color={theme.destructive} />
       </GlassPressable>
     </GlassTextField>;
   }

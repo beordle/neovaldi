@@ -64,10 +64,12 @@ export const GlassMaterials: Readonly<Record<GlassMaterialName, Readonly<LiquidG
   control: { glassBlurRadius: 1.0, bevelWidth: 14, refractStrength: 12, edrSpecularGain: 1.4 },
   /** A pill marking the selected item of a bar or a segmented control. Tinted with `theme.selectionTint`. */
   selection: { glassBlurRadius: 0.75, bevelWidth: 6, refractStrength: 9, rimIntensity: 0.95, edrSpecularGain: 1.55 },
-  /** A slider thumb at rest: nearly opaque white, frosted just enough not to turn into a lens. */
+  /**
+   * A slider thumb at rest: frosted just enough not to turn into a lens. Its tint is the theme's
+   * `thumbFill`, and it carries `KNOB_SHADOW`.
+   */
   thumb: {
     glassBlurRadius: LENS_BLUR_LIMIT,
-    glassTint: 'rgba(255,255,255,0.82)',
     bevelWidth: 8,
     refractStrength: 10,
     rimIntensity: 1.0,
@@ -86,3 +88,9 @@ export const GlassMaterials: Readonly<Record<GlassMaterialName, Readonly<LiquidG
     edrSpecularGain: 2.75,
   },
 };
+
+/**
+ * The shadow under a knob that rides on a track: a slider's thumb, a toggle's knob. It is what
+ * separates a white knob from a light surface.
+ */
+export const KNOB_SHADOW = '0 1 4 rgba(0,0,0,0.24)';

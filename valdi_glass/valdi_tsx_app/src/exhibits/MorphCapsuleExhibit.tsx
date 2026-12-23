@@ -33,7 +33,7 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, secondaryText } = this.themeSource.resolve();
+    const { primaryText, secondaryText, controlFill, platterFill } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     <ExhibitCard
       material="panel"
@@ -53,7 +53,7 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
           height={54}
           borderRadius={27}
           glassBlurRadius={1.0}
-          glassTint={isLight ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.22)'}
+          glassTint={controlFill}
           bevelWidth={16}
           refractStrength={16}
           edrSpecularGain={s.toolbarExpanded ? 1.85 : 1.5}
@@ -67,15 +67,15 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
           <GlassIcon name={s.toolbarExpanded ? 'close' : 'plus'} size={22} color={primaryText} marginLeft={2} marginRight={2} />
           {s.toolbarExpanded ? (
             <view flexDirection="row" alignItems="center" marginLeft={14} flexGrow={1} flexShrink={1} flexBasis={0} height={40}>
-              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(10,132,255,0.32)" flexDirection="row" justifyContent="center" alignItems="center" marginRight={8} onTap={this.onTapAurora}>
+              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor={platterFill} flexDirection="row" justifyContent="center" alignItems="center" marginRight={8} onTap={this.onTapAurora}>
                 <GlassIcon name="sparkle" size={14} color={primaryText} marginRight={3} />
                 <label value="极光" font={systemBoldFont(12)} color={primaryText} height={16} />
               </GlassPressable>
-              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(48,209,88,0.32)" flexDirection="row" justifyContent="center" alignItems="center" marginRight={8} onTap={this.onTapAirdrop}>
+              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor={platterFill} flexDirection="row" justifyContent="center" alignItems="center" marginRight={8} onTap={this.onTapAirdrop}>
                 <GlassIcon name="target" size={14} color={primaryText} marginRight={3} />
                 <label value="投送" font={systemBoldFont(12)} color={primaryText} height={16} />
               </GlassPressable>
-              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(255,159,10,0.36)" flexDirection="row" justifyContent="center" alignItems="center" onTap={this.viewModel.onToggleSheet}>
+              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor={platterFill} flexDirection="row" justifyContent="center" alignItems="center" onTap={this.viewModel.onToggleSheet}>
                 <GlassIcon name="layers" size={14} color={primaryText} marginRight={3} />
                 <label value="材质" font={systemBoldFont(12)} color={primaryText} height={16} />
               </GlassPressable>

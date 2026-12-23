@@ -3,7 +3,7 @@ import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 export interface AlertOverlayViewModel extends OverlayViewModel {
   /** What the confirm button does. */
@@ -14,16 +14,16 @@ export interface AlertOverlayViewModel extends OverlayViewModel {
 export class AlertOverlay extends PresentedOverlay<AlertOverlayViewModel> {
   onRender(): void {
     const { open, onDismiss, onConfirm } = this.viewModel;
-    const { isLight, primaryText, secondaryText } = this.themeSource.resolve();
+    const { panelTint, primaryText, secondaryText } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
-    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor="rgba(0,0,0,0.32)">
+    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={MODAL_SCRIM}>
       <LiquidGlass
         {...GlassMaterials.modal}
         width={300}
         maxWidth="100%"
         height={196}
         borderRadius={30}
-        glassTint={isLight ? 'rgba(255,255,255,0.76)' : 'rgba(26,30,48,0.66)'}
+        glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
         padding={20}

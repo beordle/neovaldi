@@ -1,3 +1,4 @@
+import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -29,6 +30,9 @@ function nextCalcDisplay(display: string, key: string): string {
   return Number(next).toLocaleString('en-US');
 }
 
+/** How opaque an operator key's accent fill is while a finger is on it. */
+const OPERATOR_PRESSED_ALPHA = 0.72;
+
 interface CalculatorState {
   calcDisplay: string;
   pressedKey: string; // the key under the finger, highlighted
@@ -40,7 +44,7 @@ interface KeyHandlers {
   onTap: () => void;
 }
 
-/** Compact calculator card. */
+/** Compact calculator card: digit keys are recesses in the card, operator keys carry the accent. */
 export class CalculatorExhibit extends Exhibit<ExhibitViewModel, CalculatorState> {
   state: CalculatorState = { calcDisplay: CALC_INITIAL_DISPLAY, pressedKey: '' };
 
@@ -70,7 +74,7 @@ export class CalculatorExhibit extends Exhibit<ExhibitViewModel, CalculatorState
 
   onRender(): void {
     const s = this.state;
-    const { primaryText, surfaceTint } = this.themeSource.resolve();
+    const { primaryText, surfaceTint, platterFill, platterPressedFill, accent, onAccent } = this.themeSource.resolve();
     const { blurOn } = this.opticsSource.resolve();
     <LiquidGlass
       {...GlassMaterials.stage}
@@ -90,6 +94,8 @@ export class CalculatorExhibit extends Exhibit<ExhibitViewModel, CalculatorState
         <view flexDirection="row" height={36} marginBottom={6}>
           {row.forEach((key, ci) => {
             const handlers = this.keyHandlers[key];
+            const isOperator = ci === 3;
+            const pressed = s.pressedKey === key;
             <GlassPressable
               flexGrow={1}
               flexShrink={1}
@@ -98,9 +104,9 @@ export class CalculatorExhibit extends Exhibit<ExhibitViewModel, CalculatorState
               marginRight={ci < 3 ? 8 : 0}
               borderRadius={18}
               backgroundColor={
-                s.pressedKey === key
-                  ? (ci === 3 ? '#FFD070' : 'rgba(130,136,168,0.88)')
-                  : (ci === 3 ? '#FF9F0A' : 'rgba(40,42,56,0.68)')
+                isOperator
+                  ? (pressed ? withAlpha(accent, OPERATOR_PRESSED_ALPHA) : accent)
+                  : (pressed ? platterPressedFill : platterFill)
               }
               justifyContent="center"
               alignItems="center"
@@ -108,7 +114,7 @@ export class CalculatorExhibit extends Exhibit<ExhibitViewModel, CalculatorState
               onTouchEnd={handlers.onTouchEnd}
               onTap={handlers.onTap}
             >
-              <label value={key === 'x' ? '×' : (key === '-' ? '−' : key)} font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={40} height={22} />
+              <label value={key === 'x' ? '×' : (key === '-' ? '−' : key)} font={systemBoldFont(18)} textAlign="center" color={isOperator ? onAccent : primaryText} width={40} height={22} />
             </GlassPressable>;
           })}
         </view>;

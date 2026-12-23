@@ -1,5 +1,6 @@
 import { Component } from 'valdi_core/src/Component';
 import { PressableComponent } from './GlassPress';
+import { KNOB_SHADOW } from './GlassMaterials';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -69,7 +70,8 @@ class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
         width={knobWidth}
         height={KNOB_SIZE}
         borderRadius={KNOB_SIZE / 2}
-        backgroundColor="#FFFFFF"
+        backgroundColor={theme.thumbFill}
+        boxShadow={KNOB_SHADOW}
       />
     </view>;
   }

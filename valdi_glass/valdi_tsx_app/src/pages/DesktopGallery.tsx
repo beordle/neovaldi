@@ -1,6 +1,6 @@
 import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
-import { MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
+import { MeshGradient } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -45,18 +45,6 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
         width="100%"
         height="100%"
         meshColors={wallpaper}
-      />
-
-      <OpticalView
-        position="absolute"
-        left={180}
-        top={210}
-        right={40}
-        height={56}
-        borderRadius={28}
-        backgroundColor="#FFCC33"
-        backgroundColorEnd="#FF5E62"
-        gradAngle={0}
       />
 
       <ExhibitCard

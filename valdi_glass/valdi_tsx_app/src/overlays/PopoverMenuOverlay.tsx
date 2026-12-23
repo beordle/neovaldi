@@ -2,7 +2,7 @@ import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
-import { GlassPressable } from 'glass_kit/src/GlassPressable';
+import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { MenuRow, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
@@ -37,7 +37,7 @@ export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
 
   onRender(): void {
     const { open, top, right, onDismiss } = this.viewModel;
-    const { isLight, primaryText, destructive } = this.themeSource.resolve();
+    const { panelTint, primaryText, destructive } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     <GlassOverlay open={open} onDismiss={onDismiss} placement="free">
       <LiquidGlass
@@ -48,18 +48,18 @@ export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
         width={216}
         height={176}
         borderRadius={24}
-        glassTint={isLight ? 'rgba(255,255,255,0.72)' : 'rgba(24,28,44,0.62)'}
+        glassTint={panelTint}
         glassMaterial={activeMaterial}
         flexDirection="column"
         padding={10}
       >
         {this.rows.forEach((row, ri) => {
-          <GlassPressable
+          <GlassPlatter
             width="100%"
             height={36}
             borderRadius={12}
             marginBottom={ri < 3 ? 4 : 0}
-            backgroundColor={ri === 3 ? withAlpha(destructive, 0.22) : (isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.12)')}
+            fillColor={ri === 3 ? withAlpha(destructive, 0.22) : undefined}
             flexDirection="row"
             alignItems="center"
             paddingLeft={12}
@@ -69,7 +69,7 @@ export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
               <GlassIcon name={row.icon} size={16} color={ri === 3 ? destructive : primaryText} marginRight={5} />
             ) : undefined}
             <label value={row.title} font={systemBoldFont(13)} color={ri === 3 ? destructive : primaryText} height={18} />
-          </GlassPressable>;
+          </GlassPlatter>;
         })}
       </LiquidGlass>
     </GlassOverlay>;

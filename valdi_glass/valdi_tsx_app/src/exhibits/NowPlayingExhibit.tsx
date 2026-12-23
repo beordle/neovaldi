@@ -30,20 +30,21 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
   onRender(): void {
     const s = this.state;
     const theme = this.themeSource.resolve();
-    const { isLight, primaryText, secondaryText } = theme;
+    const { primaryText, secondaryText } = theme;
     const { activeMaterial } = this.opticsSource.resolve();
     <LiquidGlass
       {...GlassMaterials.card}
       width="100%"
       height={62}
       borderRadius={31}
-      glassTint={isLight ? 'rgba(255,255,255,0.58)' : 'rgba(28,32,48,0.46)'}
+      glassTint={theme.chromeTint}
       glassMaterial={activeMaterial}
       flexDirection="row"
       alignItems="center"
       paddingLeft={10}
       paddingRight={12}
     >
+      {/* Album art: its colours are the record's, not the theme's. */}
       <OpticalView
         width={42}
         height={42}
@@ -65,13 +66,13 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
         width={38}
         height={38}
         borderRadius={19}
-        backgroundColor={s.isPlaying ? theme.accent : 'rgba(255,255,255,0.22)'}
+        backgroundColor={s.isPlaying ? theme.accent : theme.controlFill}
         justifyContent="center"
         alignItems="center"
         accessibilityLabel={s.isPlaying ? '暂停' : '播放'}
         onTap={this.onTogglePlaying}
       >
-        <GlassIcon name={s.isPlaying ? 'pause' : 'play'} size={18} color={s.isPlaying ? theme.onAccent : '#FFFFFF'} />
+        <GlassIcon name={s.isPlaying ? 'pause' : 'play'} size={18} color={s.isPlaying ? theme.onAccent : primaryText} />
       </GlassPressable>
     </LiquidGlass>;
   }
