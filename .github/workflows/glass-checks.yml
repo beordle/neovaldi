@@ -4,11 +4,15 @@ on:
   pull_request:
     paths:
       - "valdi_glass/**"
+      - "snap_drawing/src/**"
+      - "valdi/src/valdi/snap_drawing/**"
       - ".github/workflows/glass-checks.yml"
   push:
     branches: [main]
     paths:
       - "valdi_glass/**"
+      - "snap_drawing/src/**"
+      - "valdi/src/valdi/snap_drawing/**"
 
 concurrency:
   group: glass-checks-${{ github.ref }}
@@ -25,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run scene tests
-        run: bazelisk test --test_output=errors //valdi_glass:scene_test
+        run: bazelisk test --test_output=errors //valdi_glass:scene_test //valdi_glass:frame_plan_test
 
   contract:
     name: Attribute and scene ABI contracts
@@ -39,3 +43,6 @@ jobs:
       # reads it and the component library names it, against valdi_glass/abi/scene_abi.json.
       - name: Check the scene ABI in every language against scene_abi.json
         run: node valdi_glass/tools/gen_scene_abi.mjs --check
+
+      - name: Check the skip_drawing fork against its recorded difference from upstream
+        run: valdi_glass/tools/check_skip_drawing_drift.sh

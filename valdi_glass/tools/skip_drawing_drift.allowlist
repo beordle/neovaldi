@@ -1,0 +1,59 @@
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Animations/SpringAnimation.cpp 58
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Animations/SpringAnimation.hpp 19
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Animations/SpringForce.cpp 6
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Animations/SpringForce.hpp 10
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Drawing/BoxShadow.hpp 5
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Drawing/LinearGradient.hpp 4
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/ImageLayer.hpp 5
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Layer.cpp 68
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Layer.hpp 24
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/LayerRoot.cpp 130
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/LayerRoot.hpp 13
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Scroll/BaseScrollLayerAnimation.cpp 12
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Scroll/IOSScroller.cpp 24
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Scroll/SpringFlingScrollLayerAnimation.cpp 5
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Scroll/SpringScrollPhysics.cpp 101
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/ScrollLayer.cpp 126
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/ScrollLayer.hpp 20
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/TextLayer.hpp 15
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Text/FontManager.cpp 9
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Text/SkFontMgrSingleton.cpp 41
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Text/TextLayoutBuilder.cpp 18
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Touches/ScrollGestureRecognizer.cpp 7
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Touches/ScrollGestureRecognizer.hpp 2
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Touches/TouchDispatcher.cpp 33
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Utils/AnimatedImage.cpp 54
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Utils/Image.cpp 74
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Utils/SVGUtils.cpp 162
+differs valdi_glass/skip_drawing/src/snap_drawing/cpp/Utils/VelocityTracker.cpp 86
+differs valdi_glass/skip_drawing/src/valdi/snap_drawing/Layers/Classes/LayerClass.cpp 25
+differs valdi_glass/skip_drawing/src/valdi/snap_drawing/Layers/Classes/LayerClass.hpp 2
+differs valdi_glass/skip_drawing/src/valdi/snap_drawing/Layers/Classes/ScrollLayerClass.cpp 48
+differs valdi_glass/skip_drawing/src/valdi/snap_drawing/SnapDrawingLayerHolder.cpp 2
+differs valdi_glass/skip_drawing/src/valdi/snap_drawing/SnapDrawingViewManager.cpp 12
+differs valdi_glass/skip_drawing/src/valdi/snap_drawing/SnapDrawingViewTransaction.cpp 76
+differs valdi_glass/skip_drawing/src/valdi/snap_drawing/Utils/AttributesBinderUtils.hpp 10
+fork-only valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/SkipGlassGeometry.hpp
+fork-only valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/SkipGlassOptical.hpp
+fork-only valdi_glass/skip_drawing/src/valdi/snap_drawing/Glass
+upstream-only snap_drawing/src/snap_drawing/android
+upstream-only snap_drawing/src/snap_drawing/apple
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/GraphicsContext/ANativeWindowGraphicsContext.cpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/GraphicsContext/ANativeWindowGraphicsContext.hpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/GraphicsContext/BitmapGraphicsContext.cpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/GraphicsContext/BitmapGraphicsContext.hpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/GraphicsContext/GLGraphicsContext.cpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/GraphicsContext/GLGraphicsContext.hpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/GraphicsContext/GrGraphicsContext.cpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/GraphicsContext/GrGraphicsContext.hpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/GraphicsContext/MetalGraphicsContext.cpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/GraphicsContext/MetalGraphicsContext.hpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/Raster/RasterContext.cpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Drawing/Raster/RasterContext.hpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Utils/LottieAnimatedImage.cpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Utils/LottieAnimatedImage.hpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Utils/SVGAnimatedImage.cpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Utils/SVGAnimatedImage.hpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Utils/SkCodecAnimatedImage.cpp
+upstream-only snap_drawing/src/snap_drawing/cpp/Utils/SkCodecAnimatedImage.hpp
+upstream-only valdi/src/valdi/snap_drawing/Modules
