@@ -489,53 +489,35 @@
 
         // Where the browser shows the page's own background instead of the canvas (the status
         // bar strip in a tab, overscroll), make it continue the wallpaper: the page color and
-        // theme color follow the top edge of the rendered frame, and the page background fades
-        // from that to the bottom edge's color.
-        const edgeProbe = document.createElement('canvas');
-        edgeProbe.width = 4;
-        edgeProbe.height = 2;
-        const edgeCtx = edgeProbe.getContext('2d', { willReadFrequently: true });
+        // theme color are the color of the engine's surface along its top edge, and the page
+        // background fades from that to the color along its bottom edge. The engine states both
+        // with every frame it hands out (GlassScene::edge_colors), so nothing is read back from
+        // the canvas, and the page follows a wallpaper that changes frame by frame.
         const themeColorMeta = document.querySelector('meta[name="theme-color"]');
         const topFade = document.getElementById('top-fade');
         topFade.hidden = navigator.standalone !== false;
-        let edgeSamplingWorks = true;
         let lastEdgeColors = '';
-        function matchPageToWallpaper() {
-          if (!edgeSamplingWorks) return;
-          try {
-            const strip = Math.max(1, Math.round(4 * viewport.dpr));
-            edgeCtx.drawImage(canvas, 0, 0, canvas.width, strip, 0, 0, 4, 1);
-            edgeCtx.drawImage(canvas, 0, canvas.height - strip, canvas.width, strip, 0, 1, 4, 1);
-            const px = edgeCtx.getImageData(0, 0, 4, 2).data;
-            const average = (row) => {
-              let r = 0, g = 0, b = 0;
-              for (let i = row * 16; i < row * 16 + 16; i += 4) { r += px[i]; g += px[i + 1]; b += px[i + 2]; }
-              return `${Math.round(r / 4)}, ${Math.round(g / 4)}, ${Math.round(b / 4)}`;
-            };
-            const topRgb = average(0);
-            const top = `rgb(${topRgb})`;
-            const bottom = `rgb(${average(1)})`;
-            if (top + bottom === lastEdgeColors) return;
-            lastEdgeColors = top + bottom;
-            const root = document.documentElement.style;
-            root.backgroundColor = top;
-            root.backgroundImage = `linear-gradient(${top}, ${bottom})`;
-            document.body.style.background = 'transparent';
-            themeColorMeta.setAttribute('content', top);
-            topFade.style.backgroundImage = `linear-gradient(rgb(${topRgb}), rgba(${topRgb}, 0))`;
-          } catch (err) {
-            // Sampling is cosmetic; a browser that cannot read the canvas keeps the default color.
-            edgeSamplingWorks = false;
-          }
+        function matchPageToWallpaper(hIdx) {
+          const hf = mod.HEAPF32;
+          const rgb = (at) => [0, 1, 2].map((i) => Math.round(hf[hIdx + at + i] * 255)).join(', ');
+          const topRgb = rgb(SceneHeader.EDGE_TOP_R);
+          const bottomRgb = rgb(SceneHeader.EDGE_BOTTOM_R);
+          if (topRgb + bottomRgb === lastEdgeColors) return;
+          lastEdgeColors = topRgb + bottomRgb;
+          const top = `rgb(${topRgb})`;
+          const root = document.documentElement.style;
+          root.backgroundColor = top;
+          root.backgroundImage = `linear-gradient(${top}, rgb(${bottomRgb}))`;
+          document.body.style.background = 'transparent';
+          themeColorMeta.setAttribute('content', top);
+          topFade.style.backgroundImage = `linear-gradient(rgb(${topRgb}), rgba(${topRgb}, 0))`;
         }
 
         // The engine renders only when something changed, so the canvas would otherwise keep
-        // whatever the browser last has for it. Reading the canvas back (above) and the page
-        // being shown again can both leave it blank, so the last frame is presented again for
-        // a couple of frames afterwards.
+        // whatever the browser last has for it. The page being shown again can leave it blank,
+        // so the last frame is presented again for a couple of frames afterwards.
         const REPRESENT_FRAMES = 2;
         let representFrames = 0;
-        let edgeColorsStale = false;
         const representSoon = () => { representFrames = REPRESENT_FRAMES; };
         document.addEventListener('visibilitychange', representSoon);
         window.addEventListener('pageshow', representSoon);
@@ -590,8 +572,8 @@
             if (hPtr) {
               rhi.renderWasmScene(mod, hPtr);
               gpuDraws++;
-              edgeColorsStale = true;
               const hIdx = hPtr >>> 2;
+              matchPageToWallpaper(hIdx);
               lastBuildMs = mod.HEAPF32[hIdx + SceneHeader.LAST_BUILD_MS];
               lastCounts = {
                 quads: mod.HEAPU32[hIdx + SceneHeader.QUADS_COUNT],
@@ -599,13 +581,6 @@
                 glyphs: mod.HEAPU32[hIdx + SceneHeader.SPRITES_COUNT],
               };
             }
-          } else if (edgeColorsStale) {
-            // The frame has settled. The canvas can only be read in a task that presented to
-            // it, so the last frame is presented again and sampled here, off the animation path.
-            edgeColorsStale = false;
-            rhi.presentLastFrame();
-            matchPageToWallpaper();
-            representFrames = REPRESENT_FRAMES;
           } else if (representFrames > 0) {
             representFrames--;
             rhi.presentLastFrame();
