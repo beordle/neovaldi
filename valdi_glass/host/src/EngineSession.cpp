@@ -100,7 +100,8 @@ snap::drawing::TouchEvent makeTouchEvent(snap::drawing::TouchEventType type,
 // How long before a synthetic press lifts its finger went down: a tap, not a long press. Valdi's
 // Android accessibility delegate presses the same way (EVENT_DELAY_TAP).
 constexpr double kSyntheticTapSeconds = 0.05;
-// The accessibility tree is walked at most this often while the screen keeps changing.
+// The accessibility tree is walked at most this often while the app keeps rendering or the
+// screen keeps changing.
 constexpr double kAccessibilityWalkIntervalSeconds = 0.12;
 // The most elements a walk hands out. A screen with more is cut short, not walked for longer.
 constexpr size_t kMaxAccessibilityNodes = 800;
@@ -594,9 +595,14 @@ void EngineSession::drain() {
     }
 }
 
+// The app rendered, or the tree was laid out again: elements may have come, gone or changed what
+// they say, whether or not a pixel of the next frame differs. Off screen they still count: a
+// screen reader reads the row a list built below its fold, and the state of a control that looks
+// the same either way.
 void EngineSession::markDirty() {
     _treeDirty = true;
     _frameDirty = true;
+    _accessibilityStale = true;
 }
 
 void EngineSession::ensureRootLayerAttached() {
@@ -1344,8 +1350,10 @@ void EngineSession::refreshAccessibility() {
     }
 }
 
-// Keeps the tree a platform observes up to date: walked again once the screen has changed, and
-// no more often than every kAccessibilityWalkIntervalSeconds however long it keeps changing.
+// Keeps the tree a platform observes up to date: walked again once the app has rendered, the
+// tree was laid out or the screen has changed, and no more often than every
+// kAccessibilityWalkIntervalSeconds however long that goes on. A step in which none of them
+// happened walks nothing.
 void EngineSession::syncAccessibility() {
     if (!_accessibilityObserved || !_accessibilityStale) {
         return;
@@ -1473,7 +1481,8 @@ FrameResult EngineSession::stepAndBuild() {
         return result;
     }
     _presentedSceneHash = sceneHash;
-    // What is on screen changed: the tree may have, and what is under a still pointer may have.
+    // What is on screen changed with no render behind it, as under a scroll or an animation:
+    // elements are elsewhere, and what is under a still pointer may have changed.
     _accessibilityStale = true;
     updateCursor();
 
