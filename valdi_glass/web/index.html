@@ -408,12 +408,15 @@
         });
         textInputEl.addEventListener('pointercancel', () => { fieldPress = null; });
 
+        // Where the pointer that is down was last seen, for an end that does not say where it is.
+        let lastPointerPt = { x: 0, y: 0 };
         canvas.addEventListener('pointerdown', (ev) => {
           if (isPointerDown || ev.isPrimary === false) return;
           canvas.setPointerCapture(ev.pointerId);
           isPointerDown = true;
           activePointerId = ev.pointerId;
           const p = toPt(ev);
+          lastPointerPt = p;
           mod._neovaldi_pointer_event(POINTER_DOWN, p.x, p.y, ev.timeStamp || performance.now());
         });
 
@@ -431,23 +434,28 @@
         canvas.addEventListener('pointermove', (ev) => {
           const p = toPt(ev);
           if (isPointerDown && ev.pointerId === activePointerId) {
+            lastPointerPt = p;
             pendingMove = { action: POINTER_MOVE, x: p.x, y: p.y, time: ev.timeStamp || performance.now() };
           } else if (!isPointerDown) {
             pendingMove = { action: POINTER_HOVER, x: p.x, y: p.y, time: 0 };
           }
         });
 
-        const endPointer = (ev, action) => {
+        const endPointer = (ev, action, at) => {
           if (!isPointerDown || ev.pointerId !== activePointerId) return;
           // The engine must see where the finger last was before it sees it lift.
           flushPendingMove();
           isPointerDown = false;
           activePointerId = null;
-          const p = toPt(ev);
+          const p = at || toPt(ev);
           mod._neovaldi_pointer_event(action, p.x, p.y, ev.timeStamp || performance.now());
         };
         canvas.addEventListener('pointerup', (ev) => endPointer(ev, POINTER_UP));
         canvas.addEventListener('pointercancel', (ev) => endPointer(ev, POINTER_CANCEL));
+        // The capture can be taken away with neither of the two: then no up will come to the
+        // canvas, and the engine would hold the finger down, and every later one off, for good.
+        // After an up or a cancel this event comes too, and finds the pointer already ended.
+        canvas.addEventListener('lostpointercapture', (ev) => endPointer(ev, POINTER_CANCEL, lastPointerPt));
 
         canvas.addEventListener('wheel', (ev) => {
           ev.preventDefault();
@@ -538,6 +546,15 @@
             if (!reportedFrameErrors.has(message) && reportedFrameErrors.size < 8) {
               reportedFrameErrors.add(message);
               console.error('Frame failed', err);
+            }
+            // The engine counts a scene it handed out as shown, and hands out nothing more until
+            // the scene changes. This one was not shown: it has to come again, with both atlases
+            // whole, since an upload may be what failed. (What the plan left undone in the GPU
+            // resources the RHI reports itself, with the next plan.)
+            try {
+              mod._neovaldi_invalidate_presentation();
+            } catch (invalidateErr) {
+              // The module itself is what failed; the next frame reports it.
             }
           }
         }
