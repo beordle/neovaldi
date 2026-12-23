@@ -2,11 +2,12 @@
 //
 //   blockPageZoom()
 //     keeps the browser from zooming the page; needs nothing, call once
-//   createPointerInput({ mod, canvas, viewport }) -> { flush() }
+//   createPointerInput({ mod, canvas, viewport }) -> { flush(), discardWheel() }
 //     listens on `canvas`. Downs, ups and cancels reach the engine as they happen; moves and
 //     wheel distances are held, and flush() delivers them (the move, then the wheel). The frame
-//     loop calls it once per frame, before the engine steps. `viewport.h` is the page a wheel
-//     that counts in pages scrolls by.
+//     loop calls it once per frame, before the engine steps. discardWheel() forgets the wheel
+//     distance held, for frames in which the engine does not step. `viewport.h` is the page a
+//     wheel that counts in pages scrolls by.
 
 // Page zoom would break the one-point-per-pixel mapping. The viewport meta tag covers touch
 // browsers that honor it; these cover Safari's pinch gesture and desktop shortcuts.
@@ -105,6 +106,9 @@ export function createPointerInput({ mod, canvas, viewport }) {
     flush() {
       flushPendingMove();
       flushPendingWheel();
+    },
+    discardWheel() {
+      pendingWheel = null;
     },
   };
 }

@@ -5,7 +5,8 @@
 //     mod         the engine; its exports are looked up on `mod` at each call, so a harness that
 //                 replaced one before the loop started is the one called
 //     rhi         the compositor: ready, renderWasmScene, presentLastFrame, onDeviceRestored (set here)
-//     input       { flush() }               held moves and wheel, delivered before the step
+//     input       { flush(), discardWheel() }  held moves and wheel, delivered before the step;
+//                                           the wheel is dropped while there is no GPU device
 //     textInput   { place() }               called after a step that changed the scene
 //     appearance  { matchWallpaper(hIdx) }  called with each scene drawn
 //     debug       { frame(), drawn(hIdx), report() }
@@ -59,8 +60,12 @@ export function startFrameLoop({ mod, rhi, input, textInput, appearance, debug }
     lastTs = ts;
     debug.frame();
     // Without a GPU device nothing can be shown. The engine is not stepped either: time
-    // resumes where it stopped once the device is back.
-    if (!rhi.ready) return;
+    // resumes where it stopped once the device is back. Wheel distances that arrive meanwhile
+    // are dropped: summed until then, they would reach the engine as one long scroll.
+    if (!rhi.ready) {
+      input.discardWheel();
+      return;
+    }
 
     input.flush();
     const changed = mod._neovaldi_step_frame(dt);
