@@ -1,5 +1,6 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
+import { glassInteraction } from './GlassInteraction';
 import { GlassMotion } from './GlassMotion';
 
 /** The handlers of a tappable element, as the element's owner supplied them. */
@@ -37,6 +38,32 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
 > {
   state: PressState = { pressed: false };
 
+  /** Whether the element has said that a finger is on it, and so has to say when it is not. */
+  private held = false;
+  private releasesHoldOnDestroy = false;
+
+  /** Tells `GlassInteraction` that a finger is on the element, or has left it. */
+  private setHeld(held: boolean): void {
+    if (held === this.held) {
+      return;
+    }
+    this.held = held;
+    if (held) {
+      glassInteraction.hold(this);
+      if (!this.releasesHoldOnDestroy) {
+        // An element destroyed under the finger is never told that the finger lifted.
+        this.releasesHoldOnDestroy = this.registerDisposable(this.releaseHold);
+      }
+    } else {
+      glassInteraction.release(this);
+    }
+  }
+
+  private releaseHold = (): void => {
+    this.held = false;
+    glassInteraction.release(this);
+  };
+
   /** Whether the element is tappable and therefore shows press feedback. */
   protected get tappable(): boolean {
     return this.viewModel.onTap !== undefined;
@@ -62,6 +89,7 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
       pressHolder?.yieldPress();
       pressHolder = this;
     }
+    this.setHeld(true);
     this.setPressed(true);
     this.viewModel.onTouchStart?.(event);
   };
@@ -70,6 +98,7 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
     if (pressHolder === this) {
       pressHolder = undefined;
     }
+    this.setHeld(false);
     this.setPressed(false);
     this.viewModel.onTouchEnd?.(event);
   };

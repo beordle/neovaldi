@@ -1,5 +1,6 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ScrollEvent } from 'valdi_tsx/src/GestureEvents';
+import { GlassScrollActivity } from './GlassInteraction';
 import {
   GlassPagePrebuild,
   GlassPagePresence,
@@ -40,6 +41,12 @@ export interface GlassPagerViewModel {
   children?: unknown;
 }
 
+interface PageScrollHandlers {
+  activity: GlassScrollActivity;
+  onScroll: (event: ScrollEvent) => void;
+  onScrollEnd: (event: ScrollEvent) => void;
+}
+
 interface GlassPagerState {
   /** The pages that are built. A page is kept from when it is built. */
   built: readonly string[];
@@ -59,6 +66,8 @@ interface GlassPagerState {
  * - A page that is away is not rendered again when a store changes: the pager provides a
  *   `GlassPresenceStore` around each page, and the store readers inside render once when the
  *   page is back. What the app passes to a page's content still reaches it at once.
+ * - A page is not built ahead while a finger is down or a scroll is moving: its turn waits
+ *   until the person is doing nothing (`GlassInteraction`).
  *
  * The content of a page is a named slot, so the app re-renders it without the pager:
  *
@@ -79,7 +88,7 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
       this.viewModel.prebuild === false ? undefined : this.viewModel.prebuildIntervalMs ?? PAGE_PREBUILD_INTERVAL_MS,
   });
 
-  private readonly scrollHandlers: { [page: string]: ((event: ScrollEvent) => void) | undefined } = {};
+  private readonly scrollHandlers: { [page: string]: PageScrollHandlers | undefined } = {};
 
   onCreate(): void {
     const { activePage } = this.viewModel;
@@ -99,16 +108,31 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
 
   onDestroy(): void {
     this.prebuild.stop();
+    for (const page of Object.keys(this.scrollHandlers)) {
+      this.scrollHandlers[page]?.activity.dispose();
+    }
   }
 
-  /** The handler of `page`'s scroll, the same function for as long as the pager is there. */
-  private scrollHandlerOf(page: string): (event: ScrollEvent) => void {
-    let handler = this.scrollHandlers[page];
-    if (handler === undefined) {
-      handler = event => this.viewModel.onScroll?.(page, event.y);
-      this.scrollHandlers[page] = handler;
+  /** The handlers of `page`'s scroll, the same functions for as long as the pager is there. */
+  private scrollHandlersOf(page: string): PageScrollHandlers {
+    let handlers = this.scrollHandlers[page];
+    if (handlers === undefined) {
+      // The scroll says when it is dragged, moves and settles, so that building waits for it.
+      const activity = new GlassScrollActivity();
+      handlers = {
+        activity,
+        onScroll: event => {
+          activity.onScroll();
+          this.viewModel.onScroll?.(page, event.y);
+        },
+        onScrollEnd: event => {
+          activity.onScrollEnd();
+          this.viewModel.onScroll?.(page, event.y);
+        },
+      };
+      this.scrollHandlers[page] = handlers;
     }
-    return handler;
+    return handlers;
   }
 
   onRender(): void {
@@ -125,7 +149,7 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
   /** One page, `offset` pages to the right of the one showing. */
   private renderPage(page: string, offset: number): void {
     const vm = this.viewModel;
-    const onScroll = vm.onScroll === undefined ? undefined : this.scrollHandlerOf(page);
+    const handlers = this.scrollHandlersOf(page);
     <GlassPresenceProvider key={page} value={this.presence.of(page)}>
       <scroll
         position="absolute"
@@ -140,8 +164,9 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
         showsVerticalScrollIndicator={false}
         bounces={true}
         cancelsTouchesOnScroll={true}
-        onScroll={onScroll}
-        onScrollEnd={onScroll}
+        onDragStart={handlers.activity.onDragStart}
+        onScroll={vm.onScroll === undefined ? undefined : handlers.onScroll}
+        onScrollEnd={handlers.onScrollEnd}
       >
         <slot name={page} />
       </scroll>

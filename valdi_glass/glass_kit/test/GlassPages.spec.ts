@@ -42,6 +42,10 @@ interface Pager {
   prebuild: GlassPagePrebuild;
   timers: ManualTimers;
   settings: { intervalMs: number | undefined; order?: readonly string[] };
+  /** The person at the screen: building waits while `busy`, and `rests` ends that. */
+  person: { busy: boolean; rests: () => void };
+  /** How many pages were built ahead, which leaves out the ones built by being shown. */
+  builtAhead: () => number;
 }
 
 function pager(active: string, order?: readonly string[]): Pager {
@@ -49,13 +53,35 @@ function pager(active: string, order?: readonly string[]): Pager {
   const timers = manualTimers();
   const settings: Pager['settings'] = { intervalMs: PAGE_PREBUILD_INTERVAL_MS, order };
   const presence = new GlassPagePresence(active);
+  let builtAhead = 0;
+  let turnsWaiting: Array<() => void> = [];
+  const person = {
+    busy: false,
+    rests: () => {
+      person.busy = false;
+      const turns = turnsWaiting;
+      turnsWaiting = [];
+      turns.forEach(turn => turn());
+    },
+  };
   const prebuild = new GlassPagePrebuild({
     next: () => nextPageToBuild(PAGES, built, settings.order),
     build: page => {
       built = pagesBuiltWith(built, page);
+      builtAhead++;
     },
     intervalMs: () => settings.intervalMs,
     timers,
+    whenIdle: work => {
+      if (!person.busy) {
+        work();
+        return () => {};
+      }
+      turnsWaiting.push(work);
+      return () => {
+        turnsWaiting = turnsWaiting.filter(turn => turn !== work);
+      };
+    },
   });
   return {
     built: () => built,
@@ -68,6 +94,8 @@ function pager(active: string, order?: readonly string[]): Pager {
     prebuild,
     timers,
     settings,
+    person,
+    builtAhead: () => builtAhead,
   };
 }
 
@@ -303,5 +331,80 @@ describe('GlassPagePrebuild', () => {
     expect(timers.waits()).toEqual([]);
     expect(prebuild.waiting).toBe(false);
     expect(built()).toEqual(['a']);
+  });
+
+  it('does not build a page whose turn comes while the person is touching or scrolling', () => {
+    const { built, prebuild, timers, person } = pager('a');
+    prebuild.schedule();
+    person.busy = true;
+    timers.fire();
+    expect(built()).toEqual(['a']);
+    // The turn waits for the person, and no other wait is started beside it.
+    expect(prebuild.waiting).toBe(true);
+    prebuild.schedule();
+    expect(timers.waits()).toEqual([]);
+    person.rests();
+    expect(built()).toEqual(['a', 'b']);
+    expect(timers.waits()).toEqual([400]);
+  });
+
+  it('gives a turn that waited to the page after one shown in the meantime', () => {
+    const { built, show, prebuild, timers, person } = pager('a');
+    prebuild.schedule();
+    person.busy = true;
+    timers.fire();
+    show('b');
+    person.rests();
+    expect(built()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('drops the turn that waits for the person when stopped', () => {
+    const { built, prebuild, timers, person } = pager('a');
+    prebuild.schedule();
+    person.busy = true;
+    timers.fire();
+    prebuild.stop();
+    expect(prebuild.waiting).toBe(false);
+    person.rests();
+    expect(built()).toEqual(['a']);
+  });
+});
+
+describe('a pager that is destroyed and made again, as when a window goes from compact to wide and back', () => {
+  it('builds nothing more in the pager that is gone, and builds each page once in the new one', () => {
+    // Compact: the pager shows the first page and has built one more ahead.
+    const compact = pager('a');
+    compact.prebuild.schedule();
+    compact.timers.fire();
+    expect(compact.built()).toEqual(['a', 'b']);
+
+    // Wide: the pager is destroyed, with a wait pending.
+    expect(compact.timers.waits()).toEqual([400]);
+    compact.prebuild.stop();
+    expect(compact.timers.waits()).toEqual([]);
+    expect(compact.builtAhead()).toBe(1);
+
+    // Compact again: a new pager, on the page the app was left on. Nothing of the old one is
+    // kept, so each page is built again, once.
+    const again = pager('c');
+    again.prebuild.schedule();
+    expect(again.built()).toEqual(['c']);
+    again.timers.fire();
+    again.timers.fire();
+    again.timers.fire();
+    expect(again.built()).toEqual(['c', 'a', 'b', 'd']);
+    expect(again.builtAhead()).toBe(3);
+    expect(again.timers.waits()).toEqual([]);
+    expect(compact.builtAhead()).toBe(1);
+  });
+
+  it('builds nothing in the pager that is gone when it was destroyed with a turn waiting for the person', () => {
+    const compact = pager('a');
+    compact.prebuild.schedule();
+    compact.person.busy = true;
+    compact.timers.fire();
+    compact.prebuild.stop();
+    compact.person.rests();
+    expect(compact.builtAhead()).toBe(0);
   });
 });

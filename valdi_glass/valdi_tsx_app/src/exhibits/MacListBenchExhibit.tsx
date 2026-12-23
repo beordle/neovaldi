@@ -1,9 +1,10 @@
+import { GlassDeferred } from 'glass_kit/src/GlassDeferred';
+import { GlassScrollActivity } from 'glass_kit/src/GlassInteraction';
 import { concentricRadius, GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementRef } from 'valdi_core/src/ElementRef';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
@@ -86,58 +87,6 @@ const LIST_MIN_HEIGHT = 240;
 /** How far the fling button scrolls, in points. */
 const FLING_DISTANCE = 1800;
 
-interface StreamRowSlotViewModel {
-  /** Height of the row with the gap under it, which the slot has before the row is built. */
-  height: number;
-  /** How long after the slot is created the row is built even if nobody has seen it, in milliseconds. */
-  buildAfterMs: number;
-  children?: unknown;
-}
-
-interface StreamRowSlotState {
-  built: boolean;
-}
-
-/**
- * The place of one row of the stream. The row is built the first time its place scrolls into
- * view, or when its turn comes, whichever is first: the list is there at once with every row
- * that shows, and scrolling it later finds the rest already built.
- */
-class StreamRowSlot extends StatefulComponent<StreamRowSlotViewModel, StreamRowSlotState> {
-  state: StreamRowSlotState = { built: false };
-
-  onCreate(): void {
-    this.setTimeoutDisposable(this.build, this.viewModel.buildAfterMs);
-  }
-
-  private build = (): void => {
-    if (!this.state.built) {
-      this.setState({ built: true });
-    }
-  };
-
-  private onVisibilityChanged = (visible: boolean): void => {
-    if (visible) {
-      this.build();
-    }
-  };
-
-  onRender(): void {
-    // The slot's size does not depend on the row, so the row is laid out apart from the list.
-    const { height } = this.viewModel;
-    if (this.state.built) {
-      <layout key="row" width="100%" height={height} lazyLayout={true}>
-        <slot />
-      </layout>;
-    } else {
-      // Only a place that still waits for its row asks to be told when it shows. An element
-      // that asks is watched for as long as it lives, and each scroll that moves one across the
-      // edge of the list is a call into the app; so the built row is another element.
-      <layout key="place" width="100%" height={height} lazyLayout={true} onVisibilityChanged={this.onVisibilityChanged} />;
-    }
-  }
-}
-
 interface MacListBenchState {
   tableSortCol: number;    // 0=name, 1=gpuMs, 2=memMb
   tableSortAsc: boolean;
@@ -194,9 +143,23 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
     });
   }
 
+  // The list says when it is dragged, moves and settles, so that the rows still to be built wait for it.
+  private readonly scrollActivity = new GlassScrollActivity();
+
   private onScroll = (e: { x: number; y: number }): void => {
+    this.scrollActivity.onScroll();
     this.scrollY = e.y;
   };
+
+  private onScrollEnd = (e: { x: number; y: number }): void => {
+    this.scrollActivity.onScrollEnd();
+    this.scrollY = e.y;
+  };
+
+  onDestroy(): void {
+    super.onDestroy();
+    this.scrollActivity.dispose();
+  }
 
   private onFling = (): void => {
     const el = this.scrollRef.single();
@@ -266,8 +229,9 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
       {/* 2. Official Valdi <scroll> Viewport (ViewNodeScrollState + Yoga Overflow::Scroll + C++ IOSScroller) */}
       <scroll
         ref={this.scrollRef}
+        onDragStart={this.scrollActivity.onDragStart}
         onScroll={this.onScroll}
-        onScrollEnd={this.onScroll}
+        onScrollEnd={this.onScrollEnd}
         width="100%"
         height={Math.max(LIST_MIN_HEIGHT, this.viewModel.availableHeight - height.pill - spacing.gap)}
         borderRadius={radius.card}
@@ -425,7 +389,7 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
             const isGlassCard = idx % 2 === 0;
             const isPicked = s.tableSelectedId === STREAM_ID_BASE + rowNum;
 
-            <StreamRowSlot
+            <GlassDeferred
               key={`stream${rowNum}`}
               height={(isGlassCard ? STREAM_GLASS_ROW_HEIGHT : STREAM_PLAIN_ROW_HEIGHT) + spacing.rowGap}
               buildAfterMs={STREAM_BUILD_START_MS + idx * STREAM_BUILD_STEP_MS}
@@ -479,7 +443,7 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
                   <GlassIcon name="chevronRight" size={14} color={secondaryText} marginRight={-4} />
                 </GlassPressable>
               )}
-            </StreamRowSlot>;
+            </GlassDeferred>;
           })}
       </scroll>
     </view>;

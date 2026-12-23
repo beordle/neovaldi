@@ -26,6 +26,15 @@ export type { GlassDeferredViewModel } from './GlassDeferred';
 export { DragGesture, DraggableComponent } from './GlassDrag';
 export type { DragAxis, DragDirection, DragGestureConfig, DragHandlers, DragRelease, DragSample, DragState } from './GlassDrag';
 export { RUBBER_BAND_LIMIT, Track, clamp, rubberBand, rubberBandClamp } from './GlassGeometry';
+export {
+  BUILD_STEP_MS,
+  GlassInteraction,
+  GlassScrollActivity,
+  INTERACTION_HOLD_LIMIT_MS,
+  INTERACTION_QUIET_MS,
+  glassInteraction,
+} from './GlassInteraction';
+export type { GlassInteractionClock } from './GlassInteraction';
 export { GlassIcon } from './GlassIcon';
 export type { GlassIconName, GlassIconViewModel } from './GlassIcon';
 export { GlassIconButton } from './GlassIconButton';

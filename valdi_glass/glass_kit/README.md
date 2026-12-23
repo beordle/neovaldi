@@ -76,6 +76,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
 | 状态仓库 | `GlassStore.ts`、`GlassKeyboard.ts` | 控件之外的值与它的读者 |
 | 手势 | `GlassDrag.ts` | 一根手指拖一个元素 |
+| 交互与构建 | `GlassInteraction.ts` | 人是否正在触摸或滚动，以及等他停下才做的构建 |
 
 ## 3. 属性与材质
 
@@ -800,7 +801,8 @@ const PAGES: readonly string[] = ['inbox', 'settings'];
 行为与代价：
 
 - 一页只构建一次：第一次显示时，或轮到它提前构建时；之后一直留到分页器销毁，内容的状态都在。**代价是内存和首次构建的时间**：所有去过或预建过的页的组件树一直活着。
-- 提前构建一次一页，每页之间隔 `prebuildIntervalMs`，从分页器创建起算；最多只有一个定时器在等，最后一页建完后没有任何东西在跑。
+- 提前构建一次一页，每页之间隔 `prebuildIntervalMs`，从分页器创建起算；最多只有一个等待，最后一页建完后没有任何东西在跑。轮到某页时如果有手指按着或有滚动在动，这一页等到人停下才建（见下面的 `GlassInteraction`）。
+- 每页的滚动视图向 `GlassInteraction` 报告自己被拖、在动和停稳（`onDragStart`、`onScrollEnd`，以及应用给了 `onScroll` 时的 `onScroll`）。
 - 不在的页保留滚动位置，因为它的滚动视图从未销毁。
 - 不在的页在仓库变化时不重新渲染：分页器在每页外面提供一个 `GlassPresenceStore`，里面的仓库读取器在页回来时渲染一次。应用直接传给页内容的属性仍然立即到达，那部分渲染的代价照付；想让不在的页省掉它，就让那个值走仓库。
 - 页的内容是具名槽，所以应用重新渲染某页内容时不经过分页器。
@@ -812,8 +814,8 @@ const PAGES: readonly string[] = ['inbox', 'settings'];
 分页器的记账逻辑，放在不含 JSX 的 `GlassPages.ts` 里，可单独测试；不用 `GlassPager` 而自己保活几页的应用也可以直接用。
 
 - `GlassPagePresence`：一组一起保活的页里哪一页在显示。`new GlassPagePresence(active)`；`current`；`of(page)` 给出该页的在场仓库（页存活期间是同一个）；`show(page)` 换页：先让离开的页不在场，再让新页在场。
-- `GlassPagePrebuild`：一次等待建一页。`new GlassPagePrebuild(config)`；`schedule()` 在没有等待、还有页没建、且允许预建时开始等下一页（不允许预建时丢掉在等的那次），这三样里任何一样可能变了就再调一次；`stop()` 丢掉在等的那次；`waiting`。
-- `GlassPagePrebuildConfig`：`next()`（下一个要建的页，没有则 `undefined`）、`build(page)`、`intervalMs()`（每页之前等多久；不预建时返回 `undefined`）、可选的 `timers`。
+- `GlassPagePrebuild`：一次等待建一页。`new GlassPagePrebuild(config)`；`schedule()` 在没有等待、还有页没建、且允许预建时开始等下一页（不允许预建时丢掉在等的那次），这三样里任何一样可能变了就再调一次；`stop()` 丢掉在等的那次；`waiting`（在等某页的轮次，或轮次到了在等人停下）。
+- `GlassPagePrebuildConfig`：`next()`（下一个要建的页，没有则 `undefined`）、`build(page)`、`intervalMs()`（每页之前等多久；不预建时返回 `undefined`）、可选的 `timers`、可选的 `whenIdle(work)`（等人停下再做一件构建，返回取消函数；默认 `glassInteraction.whenIdle`）。
 - `GlassPageTimers`：`set(callback, delayMs)` / `clear(timer)`，默认是运行时自己的定时器；测试里换成假的。
 - `nextPageToBuild(pages, built, order = pages)`：`order` 里第一个属于 `pages` 且还没建的页。
 - `pagesBuiltWith(built, page)`：加上 `page` 之后的已建列表；已经建了就返回同一个数组（所以不触发渲染）。
@@ -823,7 +825,9 @@ const PAGES: readonly string[] = ['inbox', 'settings'];
 
 高度已知、内容稍后才构建的位置：位置第一次可见时，或 `buildAfterMs` 过去时，哪个先到算哪个。内容构建一次后保留。
 
-字段：`height`（构建前后位置都是这个高度：内容加上它后面的间隙）、`buildAfterMs`（位置创建后多久，即使没人看到也构建；不给则只在第一次可见时构建）。
+字段：`height`（构建前后位置都是这个高度：内容加上它后面的间隙）、`buildAfterMs`（位置创建后多久，即使没人看到也构建；那时人正在触摸或滚动就再晚一点；不给则只在第一次可见时构建）。
+
+到了 `buildAfterMs` 但不可见的内容交给 `glassInteraction.whenIdle`：人停下时才建，一帧一个，所以不会落在手指下或滚动中，一次长按之后也不会在同一帧里补建一批。滚进视野的内容不管这些，立刻建。所在的页不在场时照样这样建：这些活总要做，放在没人用的空当里做，访客到那页时行已经建好，而不是在他第一次滚动时才建。
 
 给长列表用：随列表一起建每一行会让列表出来得晚，行滚进来时才建又让滚动付这个代价。每行放进一个 `GlassDeferred`，`buildAfterMs` 比前一行稍晚一点，于是列表立刻带着看得见的行出现，其余的每帧最多建一行，滚到时已经建好。
 
@@ -835,7 +839,32 @@ const PAGES: readonly string[] = ['inbox', 'settings'];
 })}
 ```
 
-要点与代价：位置与所在元素同宽；它的尺寸不依赖内容，内容与周围分开布局（`lazyLayout`）。位置在存活期间一直要求得知自己是否可见，内容建好之后也是如此。
+要点与代价：位置与所在元素同宽；它的尺寸不依赖内容，内容与周围分开布局（`lazyLayout`）。只有还在等内容的位置要求得知自己是否可见：要求的元素在存活期间一直被监视，每次滚动把它带过列表边缘都要调进应用一次，所以内容建好后换成另一个不再要求的元素。
+
+### `GlassInteraction`、`glassInteraction`、`GlassScrollActivity`、`GlassInteractionClock`
+
+人是否正在做什么，以及等他停下才做的构建。提前建一页、建列表里还没滚到的行，都要占一下线程；落在手指按着或滚动进行的时候，手指的回应就晚一帧。所以接触摸的东西在手指落下和抬起时告诉它，滚动在动的时候告诉它，构建交给 `whenIdle`。
+
+- `glassInteraction`：应用里唯一的一个（人只有一个）。库自己的控件都会报告：所有可按的（`PressableComponent`）、所有 `DragGesture`、`GlassPager` 的滚动视图。`GlassPager` 的预建和 `GlassDeferred` 都通过它排队。
+- `hold(source)` / `release(source)`：手指落在 `source` 上 / 抬起（或 `source` 停稳）。`moved()`：有东西在人手下动了（滚动）。`busy`：有手指按着、滚动在动，或刚刚如此（最后一次动作后 `INTERACTION_QUIET_MS` = 200 毫秒内，留给回应先画出来）。
+- `whenIdle(work)`：人没在做什么时运行 `work`：现在就空闲且没有别的在等就立刻运行，否则排队，每 `BUILD_STEP_MS`（16 毫秒）一件。返回把它撤回的函数。`waiting` 是在等的件数。
+- 一次 `hold` 最长算 `INTERACTION_HOLD_LIMIT_MS`（10 秒）：元素在手指下被销毁时收不到抬起，不能因此永远不构建。
+- `GlassScrollActivity`：应用自己的 `<scroll>` 用它报告。存一个，`onDragStart` 直接给滚动视图，在自己的 `onScroll` / `onScrollEnd` 里分别调它的 `onScroll()` / `onScrollEnd()`，销毁时调 `dispose()`。一次拖动把构建一直挡到滚动停稳（包括惯性）；`onScroll` 管没有拖动的滚动（滚轮、应用设置的偏移）。
+- `GlassInteractionClock`：`now()` / `set` / `clear`，默认是运行时的时钟和定时器；测试里换成假的（`new GlassInteraction(clock)`）。
+
+```tsx
+private readonly scrollActivity = new GlassScrollActivity();
+
+private onScroll = (event: ScrollEvent): void => {
+  this.scrollActivity.onScroll();
+  this.scrollY = event.y;
+};
+
+// onRender 里：
+<scroll onDragStart={this.scrollActivity.onDragStart} onScroll={this.onScroll} onScrollEnd={this.scrollActivity.onScrollEnd} />;
+```
+
+要点：库看不到不经过它的触摸（应用自己写的、不用 `GlassPressable` / `DragGesture` 的 `<view onTap>`）和应用自己的滚动视图，后者用 `GlassScrollActivity` 报告。没给 `onScroll` 的 `GlassPager`，滚轮滚动只在停稳时被看到（`onScrollEnd`），因为库不为此给每一帧加一次回调。
 
 ## 14. 展馆是怎么用它的
 
