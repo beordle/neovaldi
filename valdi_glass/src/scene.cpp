@@ -525,11 +525,48 @@ Vec4 plain_quad_color(const QuadInstance& q, float u, float v) {
     return {c.r, c.g, c.b, q.fill_a + (q.fill2_a - q.fill_a) * t};
 }
 
-// A rectangle the shader draws as its fill and nothing else: no rounded corner (a rotation hides
-// in the radii too), no border, no glow or aura.
+// A rectangle the shader draws as its fill: no rotation (radii of (r, angle, 0, 0)), no border, no
+// glow or aura.
 bool is_plain_quad(const QuadInstance& q) {
-    return q.r0 == 0.0f && q.r1 == 0.0f && q.r2 == 0.0f && q.r3 == 0.0f && q.grad_angle >= -0.5f &&
-           (std::fabs(q.border_width) <= 0.01f || q.border_a <= 0.001f);
+    const bool rotated = q.r1 != 0.0f && q.r2 == 0.0f && q.r3 == 0.0f;
+    return !rotated && q.grad_angle >= -0.5f && (std::fabs(q.border_width) <= 0.01f || q.border_a <= 0.001f);
+}
+
+// Whether `x`, `y` is inside the rectangle with the corner radii TL, TR, BR, BL. The corners are taken
+// as circles: a squircle differs from one by a point or so.
+bool in_rounded_rect(float x, float y, float rx, float ry, float rw, float rh, float tl, float tr, float br, float bl) {
+    const float lx = x - rx;
+    const float ly = y - ry;
+    if (lx < 0.0f || ly < 0.0f || lx > rw || ly > rh) return false;
+    const bool left = lx < rw * 0.5f;
+    const bool top = ly < rh * 0.5f;
+    const float r = std::min(std::max(top ? (left ? tl : tr) : (left ? bl : br), 0.0f), std::min(rw, rh) * 0.5f);
+    const float dx = r - (left ? lx : rw - lx);
+    const float dy = r - (top ? ly : rh - ly);
+    return dx <= 0.0f || dy <= 0.0f || dx * dx + dy * dy <= r * r;
+}
+
+// The body of a glass over a backdrop of one colour, as glass_interior_fs draws it: the backdrop
+// through the vibrancy matrix, under the tint, with the sheen that fades down the glass. A blurred
+// backdrop of one colour is that colour; what else lies under the glass (content, another glass's
+// rim) is not known here, nor are the bevel, the rim light and the grain.
+Rgb glass_body_color(const GlassInstance& g, Rgb bg, float v) {
+    const float luma = 0.2126f * bg.r + 0.7152f * bg.g + 0.0722f * bg.b;
+    const float bright = smooth01(std::clamp((luma - 0.62f) / (0.96f - 0.62f), 0.0f, 1.0f));
+    const float sat = g.saturation * 1.06f + (std::max(std::min(g.saturation, 1.12f), g.saturation * 0.90f) - g.saturation * 1.06f) * bright;
+    const float lift = (g.vibrancy_lift + 0.014f) + (g.vibrancy_lift * 0.55f - (g.vibrancy_lift + 0.014f)) * bright;
+    const auto vibrant = [&](float c) { return std::max(luma + (c - luma) * sat + lift, -0.75f); };
+    const Rgb through{vibrant(bg.r), vibrant(bg.g), vibrant(bg.b)};
+    Rgb c = mix(through, {g.tint_r, g.tint_g, g.tint_b}, g.tint_a);
+    const float inv = 1.0f - std::clamp(v, 0.0f, 1.0f);
+    const float sheen = inv * inv * (1.0f + (inv - 1.0f) * 0.2f) * (0.009f + 0.014f * bright);
+    c = {c.r + sheen, c.g + sheen, c.b + sheen};
+    const float mx = std::max({c.r, c.g, c.b});
+    if (mx > 2.2f) {
+        const float k = 2.2f / mx;
+        return {c.r * k, c.g * k, c.b * k};
+    }
+    return {std::max(c.r, -0.75f), std::max(c.g, -0.75f), std::max(c.b, -0.75f)};
 }
 
 // present_sdr_fs, without its dither
@@ -559,11 +596,19 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
             return instance.w > 0.0f && instance.h > 0.0f && spans({instance.x, instance.y, instance.w, instance.h}) &&
                    spans(clip_bounds(instance.clip_id));
         };
+        const auto at = [this](int i) { return (static_cast<float>(i) + 0.5f) / kSamples * viewport_w; };
+        // Whether a rectangle with its clip counts at all, and then at which places along the
+        // line. Content moves under an edge as it scrolls, and the edge's colour must not follow
+        // each card: in the Content layer only what spans the whole edge counts. What lies behind
+        // or over the content (a sheet with a margin on each side) counts where it covers.
+        const auto counts = [&](CompositorLayer layer, const Rect& r, const Rect& clip) {
+            if (!(r.w > 0.0f && r.h > 0.0f && r.y <= y && r.y + r.h >= y && clip.y <= y && clip.y + clip.h >= y)) return false;
+            return layer != CompositorLayer::Content || (spans(r) && spans(clip));
+        };
+        const auto within = [&](int i, const Rect& clip) { return at(i) >= clip.x && at(i) <= clip.x + clip.w; };
 
         Rgb colors[kSamples];
         std::fill(std::begin(colors), std::end(colors), Rgb{clear_color.r, clear_color.g, clear_color.b});
-        const auto at = [this](int i) { return (static_cast<float>(i) + 0.5f) / kSamples * viewport_w; };
-
         const auto draw = [&](const DrawBatch& b) {
             if (b.kind == BatchKind::MeshGradient) {
                 for (uint32_t k = b.offset; k < b.offset + b.count && k < mesh_grads.size(); ++k) {
@@ -580,10 +625,23 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
             } else if (b.kind == BatchKind::Quad) {
                 for (uint32_t k = b.offset; k < b.offset + b.count && k < quads.size(); ++k) {
                     const QuadInstance& q = quads[k];
-                    if (!is_plain_quad(q) || !covers(q)) continue;
+                    const Rect clip = clip_bounds(q.clip_id);
+                    if (!is_plain_quad(q) || !counts(b.layer, {q.x, q.y, q.w, q.h}, clip)) continue;
                     for (int i = 0; i < kSamples; ++i) {
+                        if (!within(i, clip) || !in_rounded_rect(at(i), y, q.x, q.y, q.w, q.h, q.r0, q.r1, q.r2, q.r3)) continue;
                         const Vec4 c = plain_quad_color(q, (at(i) - q.x) / q.w, (y - q.y) / q.h);
                         colors[i] = mix(colors[i], {c.r, c.g, c.b}, std::clamp(c.a, 0.0f, 1.0f));
+                    }
+                }
+            } else if (b.kind == BatchKind::GlassBg) {
+                // The body of each glass; the GlassFg batch that follows draws only its rim.
+                for (uint32_t k = b.offset; k < b.offset + b.count && k < glasses.size(); ++k) {
+                    const GlassInstance& g = glasses[k];
+                    const Rect clip = clip_bounds((g.is_nested >> kGlassClipIdShift) & kGlassClipIdMask);
+                    if (!counts(b.layer, {g.x, g.y, g.w, g.h}, clip)) continue;
+                    for (int i = 0; i < kSamples; ++i) {
+                        if (!within(i, clip) || !in_rounded_rect(at(i), y, g.x, g.y, g.w, g.h, g.radius, g.radius, g.radius, g.radius)) continue;
+                        colors[i] = glass_body_color(g, colors[i], (y - g.y) / g.h);
                     }
                 }
             }

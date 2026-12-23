@@ -261,22 +261,75 @@ TEST(GlassSceneEdgeColors, AScrimOverTheWholeSurfaceCounts) {
     expectSrgb(scene.edge_colors().bottom, 137.0f, 137.0f, 137.0f);
 }
 
-// What only passes an edge, is rounded, or is glass does not change the colour beside the surface.
-TEST(GlassSceneEdgeColors, ContentAtAnEdgeDoesNotCount) {
+// What is clipped away from an edge does not change the colour beside the surface.
+TEST(GlassSceneEdgeColors, WhatIsClippedAwayDoesNotCount) {
     GlassScene scene = emptyScene();
     scene.push_mesh_gradient(flatWallpaper(scene, hex_to_linear(0x7C3AED)));
-    scene.push_glass_bg(glassAt(0.0f, -10.0f, 400.0f, 100.0f));
-    scene.push_quad(plainQuad(16.0f, -10.0f, 368.0f, 100.0f, {0.0f, 0.0f, 0.0f, 1.0f}));
-    QuadInstance rounded = plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 1.0f});
-    rounded.r0 = rounded.r1 = rounded.r2 = rounded.r3 = 24.0f;
-    scene.push_quad(rounded);
+    scene.active_layer = CompositorLayer::Overlay;
     const uint32_t clip = scene.push_clip({0.0f, 100.0f, 400.0f, 600.0f});
     QuadInstance clipped = plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 1.0f});
     clipped.clip_id = clip;
     scene.push_quad(clipped);
+    GlassInstance clippedGlass = glassAt(0.0f, 0.0f, 400.0f, 800.0f);
+    clippedGlass.tint_a = 1.0f;
+    set_glass_flags(clippedGlass, 0, GlassSurfaceMode::Frosted, false, clip);
+    scene.push_glass_bg(clippedGlass);
 
     expectSrgb(scene.edge_colors().top, 0x7C, 0x3A, 0xED);
     expectSrgb(scene.edge_colors().bottom, 0x7C, 0x3A, 0xED);
+}
+
+// A sheet of glass through the bottom edge, with a margin on each side: the edge shows the
+// glass's body where the sheet is, which is the wallpaper under the tint, and the top edge still
+// shows the wallpaper.
+TEST(GlassSceneEdgeColors, AGlassOverAnEdgeShowsItsTintedBody) {
+    GlassScene scene = emptyScene();
+    scene.push_mesh_gradient(flatWallpaper(scene, {0.04f, 0.04f, 0.04f, 1.0f}));
+    scene.active_layer = CompositorLayer::Overlay;
+    GlassInstance sheet = glassAt(16.0f, 500.0f, 368.0f, 340.0f);
+    sheet.radius = 32.0f;
+    sheet.saturation = 1.0f;
+    sheet.tint_r = sheet.tint_g = sheet.tint_b = 0.9f;
+    sheet.tint_a = 0.8f;
+    scene.push_glass_bg(sheet);
+    scene.push_glass_fg(static_cast<uint32_t>(scene.glasses.size() - 1), 1);
+
+    const SurfaceEdgeColors edges = scene.edge_colors();
+    // Linear 0.04 is sRGB 56.
+    expectSrgb(edges.top, 56.0f, 56.0f, 56.0f);
+    // The saturation of a dark backdrop is times 1.06 and its lift 0.014: a grey stays grey, at
+    // 0.054; under the tint 0.054 * 0.2 + 0.9 * 0.8 = 0.7308, which is sRGB 222. The sheen is
+    // nothing this far down the glass. The sheet covers fourteen of the sixteen places.
+    const float mean = (14.0f * 222.06f + 2.0f * 56.0f) / 16.0f;
+    expectSrgb(edges.bottom, mean, mean, mean);
+}
+
+// The same sheet in the Content layer is a card that scrolls past the edge: it does not count.
+TEST(GlassSceneEdgeColors, ACardPassingAnEdgeDoesNotCount) {
+    GlassScene scene = emptyScene();
+    scene.push_mesh_gradient(flatWallpaper(scene, {0.04f, 0.04f, 0.04f, 1.0f}));
+    scene.active_layer = CompositorLayer::Content;
+    GlassInstance card = glassAt(16.0f, 500.0f, 368.0f, 340.0f);
+    card.tint_r = card.tint_g = card.tint_b = 0.9f;
+    card.tint_a = 0.8f;
+    scene.push_glass_bg(card);
+    scene.push_quad(plainQuad(16.0f, 500.0f, 368.0f, 340.0f, {1.0f, 1.0f, 1.0f, 1.0f}));
+
+    expectSrgb(scene.edge_colors().bottom, 56.0f, 56.0f, 56.0f);
+}
+
+// A rounded rectangle over the whole surface covers its edges but for the corners.
+TEST(GlassSceneEdgeColors, ARoundedRectangleCountsWhereItCovers) {
+    GlassScene scene = emptyScene();
+    scene.push_mesh_gradient(flatWallpaper(scene, {1.0f, 1.0f, 1.0f, 1.0f}));
+    QuadInstance rounded = plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 1.0f});
+    rounded.r0 = rounded.r1 = rounded.r2 = rounded.r3 = 24.0f;
+    scene.push_quad(rounded);
+
+    // Two of the sixteen places along the line are in a corner.
+    const float top = scene.edge_colors().top.r * 255.0f;
+    EXPECT_GT(top, 0.0f);
+    EXPECT_LT(top, 255.0f * 3.0f / 16.0f);
 }
 
 // Layers are drawn in their order, not in the order of the tree.

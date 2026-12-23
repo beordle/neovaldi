@@ -322,13 +322,17 @@ struct GlassScene {
     uint64_t content_layer_hash() const;
     uint64_t overlay_layer_hash() const;
 
-    // What the surface shows along its top and bottom edges, behind its content: the clear
-    // colour, under each mesh gradient and each plain rectangle that spans the whole edge, in
-    // painter's order. That is the wallpaper and whatever dims all of it, such as the scrim of a
-    // sheet. What only passes an edge (a card scrolled under it) or shows the same backdrop
-    // through itself (glass, blur) is left out, so the colour holds still while content moves.
+    // What the surface shows along its top and bottom edges: the clear colour, under each mesh
+    // gradient, rectangle and glass that lies on the edge, layer by layer in painter's order.
+    // That is the wallpaper, whatever dims all of it (the scrim of a sheet), and a panel on the
+    // edge (a sheet through the bottom inset, a bar), where it covers. In the Content layer only
+    // what spans the whole edge counts: a card scrolled under an edge is left out, so the colour
+    // holds still while content moves.
     // Each is the mean along the line kSurfaceEdgeInset points in from the edge, worked out from
-    // the instances the way the shaders draw them; no pixel is read. A few microseconds.
+    // the instances the way the shaders draw them; no pixel is read. A glass is its body over
+    // the colour found so far: the vibrancy matrix, the tint and the sheen of the interior
+    // shader. Its blur, bevel and rim are not modelled, nor is content that lies under it, nor
+    // are images, text and shadows. A few microseconds.
     SurfaceEdgeColors edge_colors() const;
 
 private:
