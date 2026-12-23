@@ -465,15 +465,43 @@ export function glassBackdrops(seed: GlassThemeSeed): { middle: string; hardest:
 
 const SYSTEM_BLUE = '#0A84FF';
 
-/** The dark theme a control falls back to outside any `GlassThemeProvider`. */
-export const DARK_GLASS_THEME: GlassTheme = makeGlassTheme({
+/** What the kit's own dark theme is made from. */
+export const DARK_GLASS_SEED: GlassThemeSeed = {
   isLight: false,
   wallpaper: ['#0D0F24', '#1A1F47', '#0A142E', '#2E1442', '#17335C', '#0F2447', '#0A0D1A', '#24173D', '#0D1224'],
   accent: SYSTEM_BLUE,
-});
+};
 
-export const LIGHT_GLASS_THEME: GlassTheme = makeGlassTheme({
+/** What the kit's own light theme is made from. */
+export const LIGHT_GLASS_SEED: GlassThemeSeed = {
   isLight: true,
   wallpaper: ['#F2D9E0', '#D6E6FC', '#CCEDFA', '#F7E3CC', '#E0DBFA', '#C2E0FC', '#E6DBF5', '#D6EBFA', '#E0D1F2'],
   accent: SYSTEM_BLUE,
-});
+};
+
+const themesBySeed = new WeakMap<GlassThemeSeed, GlassTheme>();
+
+/**
+ * The theme `seed` makes: made the first time it is asked for, and the same object every time
+ * after. For the seeds an app keeps for its whole life, a catalog of themes: none is solved
+ * until it is shown, and two entries with the same seed object share one theme. The seed is
+ * not to be changed afterwards; a seed made for the occasion goes to `makeGlassTheme`.
+ */
+export function glassThemeOf(seed: GlassThemeSeed): GlassTheme {
+  let theme = themesBySeed.get(seed);
+  if (theme === undefined) {
+    theme = makeGlassTheme(seed);
+    themesBySeed.set(seed, theme);
+  }
+  return theme;
+}
+
+/** The dark theme a control falls back to outside any `GlassThemeProvider`. Made when first asked for. */
+export function darkGlassTheme(): GlassTheme {
+  return glassThemeOf(DARK_GLASS_SEED);
+}
+
+/** The kit's light theme. Made when first asked for. */
+export function lightGlassTheme(): GlassTheme {
+  return glassThemeOf(LIGHT_GLASS_SEED);
+}

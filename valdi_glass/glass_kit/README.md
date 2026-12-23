@@ -57,7 +57,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 - **同一父元素下，两个不同的组件类不能用同一个 key。** Valdi 渲染时抛出 `Duplicate Component ... for resolved key`（`valdi_core/src/Renderer.ts`）。同一位置条件渲染两种组件时，给它们不同的 key。
 - **触摸目标不小于 44 点。** 画得更小的控件用 `touchExtension` / `touchArea` 把触摸区域补到 `GLASS_METRICS.height.touch`。
 - **跟手的改动不放进动画，其余放进动画。** 在 `this.animate(GlassMotion.xxx, () => { ... })` 里做的改动走弹簧；在外面做的立即生效，跟手指时正是要这样。
-- **主题从周围取。** 每个控件的主题是：自己的 `theme` 属性，否则最近的 `GlassThemeProvider`，否则 `DARK_GLASS_THEME`。
+- **主题从周围取。** 每个控件的主题是：自己的 `theme` 属性，否则最近的 `GlassThemeProvider`，否则 `darkGlassTheme()`。
 
 ## 2. 分层
 
@@ -458,9 +458,13 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 
 选色的口诀：**不透明填充**用 `accent` + `onAccent`；**玻璃**用 `accentTint` + `onAccentTint`；**玻璃表面上的彩色文字**用 `accentText`。三者不能混用，混用正是审计会抓到的错误。
 
-### `DARK_GLASS_THEME`、`LIGHT_GLASS_THEME`
+### `glassThemeOf(seed)`、`darkGlassTheme()`、`lightGlassTheme()`、`DARK_GLASS_SEED`、`LIGHT_GLASS_SEED`
 
-库自带的两个主题，都由 `makeGlassTheme` 从种子求出（系统蓝强调色）。`DARK_GLASS_THEME` 是没有任何 `GlassThemeProvider` 时控件的兜底。
+`glassThemeOf(seed)`：该种子的主题，第一次问时才求解，之后每次都是同一个对象（按种子对象记）。给应用一直留着的种子用，比如一张主题目录：没显示过的主题不求解，两个条目用同一个种子对象就共用一个主题。种子之后不能再改；临时拼出来的种子（比如换了强调色的）交给 `makeGlassTheme`。
+
+`darkGlassTheme()`、`lightGlassTheme()`：库自带的两个主题（系统蓝强调色），就是 `glassThemeOf(DARK_GLASS_SEED)` 和 `glassThemeOf(LIGHT_GLASS_SEED)`，同样到第一次用时才求解。`darkGlassTheme()` 是没有任何 `GlassThemeProvider` 时控件的兜底。目录里想要这两个主题，条目的种子直接用 `DARK_GLASS_SEED` / `LIGHT_GLASS_SEED`，不要抄一份值。
+
+要点：求解一个主题在冷启动时要十几毫秒，所以不要在模块顶层调 `makeGlassTheme` 或 `glassThemeOf`；顶层只放种子。
 
 ### `glassColor(tint, seed)`
 
@@ -468,7 +472,7 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 
 ### 提供主题：`GlassThemeStore`、`GlassThemeProvider`、`GlassThemeSource`
 
-- `GlassThemeStore`：装着控件所用主题的仓库（默认 `DARK_GLASS_THEME`）。应用创建一个、提供一次，主题变了就调 `set`。
+- `GlassThemeStore`：装着控件所用主题的仓库（默认 `darkGlassTheme()`）。应用创建一个、提供一次，主题变了就调 `set`。
 - `GlassThemeProvider`：`<GlassThemeProvider value={store}>...</GlassThemeProvider>`，里面的每个玻璃控件都拿到主题。
 - `GlassThemeSource`：控件一侧的读取器。控件把它存成字段，在 `onRender` 里调 `resolve(override?)`，得到「自己的 `theme` 属性 ?? 最近的 Provider ?? 深色主题」。
 

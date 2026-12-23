@@ -1,6 +1,6 @@
 import { SurfaceViewAttributes } from './GlassAttributes';
 import { PRESSED_DIM, PressableComponent } from './GlassPress';
-import { DARK_GLASS_THEME, LIGHT_GLASS_THEME } from './GlassTheme';
+import { darkGlassTheme, lightGlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
 const CLEAR = 'rgba(0,0,0,0)';
@@ -35,7 +35,7 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
   onRender(): void {
     const { children, light: lightOverride, fillColor, flat, onTap, onTouchStart, onTouchEnd, opacity, ...attributes } = this.viewModel;
     const theme = this.themeSource.resolve(
-      lightOverride === undefined ? undefined : lightOverride ? LIGHT_GLASS_THEME : DARK_GLASS_THEME,
+      lightOverride === undefined ? undefined : lightOverride ? lightGlassTheme() : darkGlassTheme(),
     );
     const neutral = this.state.pressed ? theme.platterPressedFill : flat ? CLEAR : theme.platterFill;
     if (!this.tappable) {

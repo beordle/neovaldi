@@ -1,4 +1,4 @@
-import { GlassTheme, GlassThemeSeed, makeGlassTheme } from 'glass_kit/src/GlassTheme';
+import { GlassTheme, GlassThemeSeed, glassThemeOf, makeGlassTheme } from 'glass_kit/src/GlassTheme';
 import { GlassThemeRecipe, generateGlassThemeSeed } from 'glass_kit/src/GlassThemeGenerator';
 import { CUSTOM_THEME_INDEX, GALLERY_THEMES } from './themes';
 
@@ -35,7 +35,7 @@ export class GalleryThemeResolver {
   resolve(themeIndex: number, customRecipe: GlassThemeRecipe, accent: string | undefined): ResolvedGalleryTheme {
     const entry = themeIndex === CUSTOM_THEME_INDEX ? undefined : GALLERY_THEMES[themeIndex] ?? GALLERY_THEMES[0];
     const seed = entry?.seed ?? this.customSeedOf(customRecipe);
-    let theme = accent === undefined ? entry?.theme : undefined;
+    let theme = accent === undefined && entry !== undefined ? glassThemeOf(entry.seed) : undefined;
     if (theme === undefined) {
       if (this.madeTheme?.seed !== seed || this.madeTheme.accent !== accent) {
         this.madeTheme = { seed, accent, theme: makeGlassTheme(accent === undefined ? seed : { ...seed, accent }) };

@@ -1,5 +1,14 @@
 import { contrast, glassOver, renderedOver } from 'glass_kit/src/GlassColor';
-import { DARK_GLASS_THEME, GLASS_CONTRAST, GlassThemeSeed, LIGHT_GLASS_THEME, makeGlassTheme } from 'glass_kit/src/GlassTheme';
+import {
+  DARK_GLASS_SEED,
+  GLASS_CONTRAST,
+  GlassThemeSeed,
+  LIGHT_GLASS_SEED,
+  darkGlassTheme,
+  glassThemeOf,
+  lightGlassTheme,
+  makeGlassTheme,
+} from 'glass_kit/src/GlassTheme';
 import { auditGlassTheme } from 'glass_kit/src/GlassThemeAudit';
 import { generateGlassThemeSeed, GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import 'jasmine/src/jasmine';
@@ -110,8 +119,8 @@ describe('a derived theme', () => {
   it('keeps its glass translucent', () => {
     // A card over a dark wallpaper is the look, untouched; no card is denser than four fifths.
     const alpha = (tint: string): number => Number(tint.slice(tint.lastIndexOf(',') + 1, -1));
-    expect(alpha(DARK_GLASS_THEME.surfaceTint)).toBe(0.44);
-    expect(alpha(LIGHT_GLASS_THEME.surfaceTint)).toBe(0.44);
+    expect(alpha(darkGlassTheme().surfaceTint)).toBe(0.44);
+    expect(alpha(lightGlassTheme().surfaceTint)).toBe(0.44);
     for (const recipe of recipes(200)) {
       const theme = makeGlassTheme(generateGlassThemeSeed(recipe));
       expect(alpha(theme.surfaceTint)).toBeLessThan(0.801);
@@ -120,9 +129,27 @@ describe('a derived theme', () => {
   });
 
   it('gives a pastel tint dark text and a deep tint white text', () => {
-    expect(LIGHT_GLASS_THEME.onAccentTint).toBe('#10131A');
-    expect(DARK_GLASS_THEME.onAccentTint).toBe('#FFFFFF');
-    expect(DARK_GLASS_THEME.onWarning).toBe('#10131A');
-    expect(contrast(DARK_GLASS_THEME.onDestructive, DARK_GLASS_THEME.destructive)).toBeGreaterThan(GLASS_CONTRAST.label);
+    expect(lightGlassTheme().onAccentTint).toBe('#10131A');
+    expect(darkGlassTheme().onAccentTint).toBe('#FFFFFF');
+    expect(darkGlassTheme().onWarning).toBe('#10131A');
+    expect(contrast(darkGlassTheme().onDestructive, darkGlassTheme().destructive)).toBeGreaterThan(GLASS_CONTRAST.label);
+  });
+});
+
+describe('glassThemeOf', () => {
+  it('makes the theme a seed makes', () => {
+    expect(glassThemeOf(DARK_GLASS_SEED)).toEqual(makeGlassTheme({ ...DARK_GLASS_SEED }));
+    expect(glassThemeOf(LIGHT_GLASS_SEED)).toEqual(makeGlassTheme({ ...LIGHT_GLASS_SEED }));
+  });
+
+  it('makes it once: the same seed is the same theme, so nothing drawing from it is told of a change', () => {
+    const seed: GlassThemeSeed = { ...DARK_GLASS_SEED, accent: '#FF9F0A' };
+    expect(glassThemeOf(seed)).toBe(glassThemeOf(seed));
+    expect(darkGlassTheme()).toBe(glassThemeOf(DARK_GLASS_SEED));
+    expect(lightGlassTheme()).toBe(glassThemeOf(LIGHT_GLASS_SEED));
+  });
+
+  it('keeps apart seeds that are different objects', () => {
+    expect(glassThemeOf({ ...DARK_GLASS_SEED })).not.toBe(darkGlassTheme());
   });
 });

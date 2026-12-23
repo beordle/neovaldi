@@ -3,6 +3,7 @@ import { GlassKeyboardProvider, GlassKeyboardStore } from 'glass_kit/src/GlassKe
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPager } from 'glass_kit/src/GlassPager';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
+import { glassThemeOf } from 'glass_kit/src/GlassTheme';
 import { DEFAULT_THEME_RECIPE, GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
 import { AnimationCurve, PresetCurveAnimationOptions, SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
@@ -137,7 +138,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   private readonly exhibitMemory = new ExhibitMemory();
   // The stores, each created once: a provider re-creates everything inside it when its value changes.
-  private readonly glassThemeStore = new GlassThemeStore(GALLERY_THEMES[0].theme);
+  private readonly glassThemeStore = new GlassThemeStore(glassThemeOf(GALLERY_THEMES[0].seed));
   private readonly themeResolver = new GalleryThemeResolver();
   private readonly themeSelectionStore = new ThemeSelectionStore();
   private readonly keyboardStore = new GlassKeyboardStore();

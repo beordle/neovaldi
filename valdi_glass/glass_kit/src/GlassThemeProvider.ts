@@ -1,14 +1,14 @@
 import { Component } from 'valdi_core/src/Component';
 import { createProviderComponentWithKeyName } from 'valdi_core/src/provider/createProvider';
 import { GlassStore, GlassStoreReader } from './GlassStore';
-import { DARK_GLASS_THEME, GlassTheme } from './GlassTheme';
+import { GlassTheme, darkGlassTheme } from './GlassTheme';
 
 /**
  * Holds the theme the glass controls draw with. An app creates one, provides it once, and
  * calls `set` when the theme changes.
  */
 export class GlassThemeStore extends GlassStore<GlassTheme> {
-  constructor(theme: GlassTheme = DARK_GLASS_THEME) {
+  constructor(theme: GlassTheme = darkGlassTheme()) {
     super(theme);
   }
 }
@@ -33,6 +33,6 @@ export class GlassThemeSource {
 
   /** Call from `onRender`. */
   resolve(override?: GlassTheme): GlassTheme {
-    return override ?? this.provided.read() ?? DARK_GLASS_THEME;
+    return override ?? this.provided.read() ?? darkGlassTheme();
   }
 }

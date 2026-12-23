@@ -102,7 +102,17 @@ export {
   shade,
   withAlpha,
 } from './GlassColor';
-export { DARK_GLASS_THEME, GLASS_CONTRAST, LIGHT_GLASS_THEME, glassBackdrops, glassColor, makeGlassTheme } from './GlassTheme';
+export {
+  DARK_GLASS_SEED,
+  GLASS_CONTRAST,
+  LIGHT_GLASS_SEED,
+  darkGlassTheme,
+  glassBackdrops,
+  glassColor,
+  glassThemeOf,
+  lightGlassTheme,
+  makeGlassTheme,
+} from './GlassTheme';
 export { auditGlassTheme } from './GlassThemeAudit';
 export type { GlassThemeCheck } from './GlassThemeAudit';
 export type { GlassTheme, GlassThemeSeed } from './GlassTheme';
