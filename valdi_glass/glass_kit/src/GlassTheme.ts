@@ -28,6 +28,13 @@ export interface GlassTheme {
   wallpaper: readonly number[];
   primaryText: string;
   secondaryText: string;
+  /**
+   * How opaque the content of a control that cannot be used is drawn: its label, its icon, its
+   * fill, its knob. One number, so every disabled control steps back by the same amount. Primary
+   * text at this opacity still reads on every surface (`GLASS_CONTRAST.disabled`) and sits
+   * visibly below secondary text there (`GLASS_CONTRAST.dimmed`).
+   */
+  disabledOpacity: number;
   /** Tint of a large glass surface such as a card. */
   surfaceTint: string;
   /** Fill of a recessed track: a segmented control, the empty part of a value bar. */
@@ -170,6 +177,16 @@ export const GLASS_CONTRAST = {
   tinted: 1.8,
   /** The most a large shape of the page may show through a panel that carries text. */
   ghost: 1.5,
+  /**
+   * The content of a control that cannot be used, on the surface it is on. Below `label`: it is
+   * not asked to be read at a glance, only to be made out, and to be seen for what it is.
+   */
+  disabled: 2,
+  /**
+   * How far below secondary text the content of a disabled control sits, as the ratio of their
+   * two contrasts on the same surface: enough that it is not taken for secondary text.
+   */
+  dimmed: 1.25,
 } as const;
 
 /**
@@ -198,6 +215,8 @@ const TINT_ALPHA = 0.62;
 const SELECTION_ALPHA = 0.25;
 /** The alpha of white that secondary text on dark glass starts from. */
 const SECONDARY_ALPHA = 0.62;
+/** The opacity the content of a disabled control starts from: the look where the look holds. */
+const DISABLED_OPACITY = 0.38;
 /** The alpha of white a lens is tinted with, and of black under a knob, before a theme asks for more. */
 const LENS_ALPHA = 0.12;
 /** The most a lens may cover of what is under it and still be clear. */
@@ -424,6 +443,15 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
       ),
     ),
   );
+  // The content of a disabled control is primary text, less opaque: as faint as the look where
+  // that still reads, and no more opaque than it takes where it does not. Ink on light glass
+  // needs more, since the renderer blends in linear light, where a translucent dark is weak.
+  const disabledGrounds = [...textGrounds, renderedOver(controlFill, hardCard), glassOver(controlTint, hardest)];
+  const disabledOpacity = round(
+    leastPassing(DISABLED_OPACITY, alphaOf(secondaryText), opacity =>
+      disabledGrounds.every(ground => contrast(renderedOver(withAlpha(primaryText, opacity), ground), ground) >= GLASS_CONTRAST.disabled + MARGIN),
+    ),
+  );
   // A colour used as text keeps to the surfaces and their recesses; a track and a control carry labels in the text colours.
   const colouredTextGrounds = [hardCard, hardPlatter, hardChrome, ...panels];
   const asText = (color: string): string => legibleOn(color, colouredTextGrounds, isLight, GLASS_CONTRAST.text + MARGIN);
@@ -457,6 +485,7 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     wallpaper: seed.wallpaper.map(rgbNumber),
     primaryText,
     secondaryText,
+    disabledOpacity,
     surfaceTint,
     trackFill,
     railFill,
