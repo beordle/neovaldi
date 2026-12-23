@@ -152,6 +152,9 @@ private:
 };
 
 // The page's engine and what the page is shown of it.
+// See neovaldi_set_retained_layers.
+bool g_retained_layers = true;
+
 struct WasmHost {
     std::unique_ptr<host::EngineSession> session;
     std::vector<WasmBatchDesc> exported_batches;
@@ -399,6 +402,15 @@ void neovaldi_invalidate_presentation() {
     if (auto* s = session()) s->invalidatePresentation();
 }
 
+// Whether the page keeps the Content and Composite targets between frames
+// (FramePlanInputs::retained_layers), so that a plan redraws only what changed. On unless the
+// page says otherwise (`?retain=0`); the same build runs both ways, and a page may change it
+// between any two frames. It outlives neovaldi_init: it says what the page does, not the engine.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_set_retained_layers(int on) {
+    g_retained_layers = on != 0;
+}
+
 // Plans the frame of the scene the header describes and points the header at the steps. The page
 // calls this when it is about to render that scene, once per render, and executes every step:
 // the planner counts on what the steps leave in the page's GPU resources. `lost_resources` is
@@ -407,7 +419,11 @@ EMSCRIPTEN_KEEPALIVE
 void neovaldi_plan_frame(uint32_t lost_resources) {
     auto* s = session();
     if (!s) return;
-    const auto& steps = s->planFrame({g_host->header.atlas_epoch, lost_resources});
+    valdi_glass::FramePlanInputs inputs;
+    inputs.atlas_epoch = g_host->header.atlas_epoch;
+    inputs.lost = lost_resources;
+    inputs.retained_layers = g_retained_layers;
+    const auto& steps = s->planFrame(inputs);
     g_host->header.plan_ptr = reinterpret_cast<uintptr_t>(steps.data());
     g_host->header.plan_count = static_cast<uint32_t>(steps.size());
 }
