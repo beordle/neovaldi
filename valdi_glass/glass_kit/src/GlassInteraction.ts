@@ -1,3 +1,5 @@
+import { GlassOwner, GlassTimers } from './GlassLifetime';
+
 /**
  * How long after the last thing the person did building may go on, in milliseconds: long enough
  * for the answer to it, the press released or the scroll settled, to be drawn first.
@@ -13,10 +15,8 @@ export const INTERACTION_HOLD_LIMIT_MS = 10000;
 export const BUILD_STEP_MS = 16;
 
 /** The clock and timers building is paced on. The default is the runtime's own. */
-export interface GlassInteractionClock {
+export interface GlassInteractionClock extends GlassTimers {
   now(): number;
-  set(callback: () => void, delayMs: number): number;
-  clear(timer: number): void;
 }
 
 const RUNTIME_CLOCK: GlassInteractionClock = {
@@ -36,6 +36,10 @@ const RUNTIME_CLOCK: GlassInteractionClock = {
  *
  * The kit's own controls report by themselves: everything pressable, every `DragGesture`, and
  * the scrolls of `GlassPager`. A scroll of the app's own reports through `GlassScrollActivity`.
+ *
+ * A component does not call `hold` and `release` itself: it keeps a `GlassHold`, which lets go
+ * when the component is destroyed. Nor does it keep what `whenIdle` returns: it hands
+ * `whenIdle` to a `GlassTask`, which takes the work back when the component is destroyed.
  */
 export class GlassInteraction {
   /** What a finger is on, with when it landed. */
@@ -79,9 +83,10 @@ export class GlassInteraction {
   /**
    * Runs `work` when the person is doing nothing: at once if that is now and nothing else
    * waits, otherwise in its turn, one piece a frame. Returns the function that takes `work`
-   * back out, which does nothing once it has run.
+   * back out, which does nothing once it has run. A `GlassWait`: a component hands it to a
+   * task, `task.wait(glassInteraction.whenIdle, work)`.
    */
-  whenIdle(work: () => void): () => void {
+  whenIdle = (work: () => void): (() => void) => {
     this.queue.push(work);
     if (this.timer === undefined) {
       this.pump();
@@ -92,7 +97,7 @@ export class GlassInteraction {
         this.queue.splice(index, 1);
       }
     };
-  }
+  };
 
   /** How long from `now` the person is taken to be busy if nothing more happens; 0 or less when idle. */
   private busyFor(now: number): number {
@@ -143,28 +148,69 @@ export class GlassInteraction {
 export const glassInteraction = new GlassInteraction();
 
 /**
+ * A component's say that a finger is on it, or that something of it is moving under the
+ * person's hand. It lets go by itself when the component is destroyed: an element destroyed
+ * under the finger is never told that the finger lifted. The component keeps one as a field.
+ */
+export class GlassHold {
+  private bound = false;
+
+  /** `onLost` is called when the component is destroyed, for what else the component took with the hold. */
+  constructor(
+    private readonly owner: GlassOwner,
+    private readonly onLost?: () => void,
+    private readonly interaction: GlassInteraction = glassInteraction,
+  ) {}
+
+  /** The finger landed, or landed again. */
+  begin(): void {
+    if (this.owner.isDestroyed()) {
+      return;
+    }
+    if (!this.bound) {
+      this.bound = this.owner.registerDisposable(this.lose);
+    }
+    this.interaction.hold(this);
+  }
+
+  /** The finger lifted, or what moved came to rest. Harmless when nothing was held. */
+  end(): void {
+    this.interaction.release(this);
+  }
+
+  private lose = (): void => {
+    this.interaction.release(this);
+    this.onLost?.();
+  };
+}
+
+/**
  * What a scroll tells `GlassInteraction`. The owner of a `<scroll>` keeps one and calls it from
  * the scroll's handlers:
  *
+ *     private readonly activity = new GlassScrollActivity(this);
+ *     ...
  *     <scroll onDragStart={this.activity.onDragStart} onScroll={this.onScroll} onScrollEnd={this.onScrollEnd} />
  *
  * with `this.activity.onScroll()` in its `onScroll`, if it has one, and
  * `this.activity.onScrollEnd()` in its `onScrollEnd`. A drag holds building back until the
  * scroll has settled, the fling included; `onScroll` covers a scroll moved without a drag, by a
- * wheel or by the app.
+ * wheel or by the app. A scroll destroyed while it is dragged lets go with its owner.
  */
 export class GlassScrollActivity {
-  constructor(private readonly interaction: GlassInteraction = glassInteraction) {}
+  private readonly hold: GlassHold;
+
+  constructor(owner: GlassOwner, private readonly interaction: GlassInteraction = glassInteraction) {
+    this.hold = new GlassHold(owner, undefined, interaction);
+  }
 
   /** The scroll's `onDragStart`. */
-  onDragStart = (): void => this.interaction.hold(this);
+  onDragStart = (): void => this.hold.begin();
   /** Called from the scroll's `onScroll`. */
   onScroll = (): void => this.interaction.moved();
   /** The scroll's `onScrollEnd`, or called from it. */
   onScrollEnd = (): void => {
     this.interaction.moved();
-    this.interaction.release(this);
+    this.hold.end();
   };
-  /** Called when the scroll is destroyed while it may be held. */
-  dispose = (): void => this.interaction.release(this);
 }

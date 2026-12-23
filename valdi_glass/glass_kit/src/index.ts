@@ -43,6 +43,7 @@ export type { GlassGaugeViewModel } from './GlassGauge';
 export { RUBBER_BAND_LIMIT, Track, clamp, gaugeFill, rubberBand, rubberBandClamp, steppedValue } from './GlassGeometry';
 export {
   BUILD_STEP_MS,
+  GlassHold,
   GlassInteraction,
   GlassScrollActivity,
   INTERACTION_HOLD_LIMIT_MS,
@@ -50,6 +51,8 @@ export {
   glassInteraction,
 } from './GlassInteraction';
 export type { GlassInteractionClock } from './GlassInteraction';
+export { GlassTask } from './GlassLifetime';
+export type { GlassOwner, GlassTimers, GlassWait } from './GlassLifetime';
 export { GlassIcon } from './GlassIcon';
 export type { GlassIconName, GlassIconViewModel } from './GlassIcon';
 export { GlassIconButton } from './GlassIconButton';
@@ -85,7 +88,7 @@ export {
   nextPageToBuild,
   pagesBuiltWith,
 } from './GlassPages';
-export type { GlassPagePrebuildConfig, GlassPageTimers } from './GlassPages';
+export type { GlassPagePrebuildConfig } from './GlassPages';
 export { GlassPlatter } from './GlassPlatter';
 export type { GlassPlatterViewModel } from './GlassPlatter';
 export { GlassPillButton } from './GlassPillButton';

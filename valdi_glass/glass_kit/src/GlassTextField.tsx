@@ -103,7 +103,7 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
    * had moved on to another field, and take the focus back.
    */
   private endEditing = (): void => {
-    if (this.state.focused && !this.ending && !this.isDestroyed()) {
+    if (this.state.focused && !this.ending) {
       this.ending = true;
       this.input.single()?.setAttribute('focused', false);
     }

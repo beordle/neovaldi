@@ -1,4 +1,5 @@
 import { glassInteraction } from './GlassInteraction';
+import { GlassOwner, GlassTask, GlassTimers, GlassWait } from './GlassLifetime';
 import { GlassPresenceStore } from './GlassStore';
 
 /**
@@ -63,59 +64,49 @@ export class GlassPagePresence {
   }
 }
 
-/** The timers a pre-build runs on. The default is the runtime's own. */
-export interface GlassPageTimers {
-  set(callback: () => void, delayMs: number): number;
-  clear(timer: number): void;
-}
-
-const RUNTIME_TIMERS: GlassPageTimers = {
-  set: (callback, delayMs) => setTimeout(callback, delayMs),
-  clear: timer => clearTimeout(timer),
-};
-
 export interface GlassPagePrebuildConfig {
+  /** What keeps the pages, a pager: the building ends when it is destroyed. */
+  owner: GlassOwner;
   /** The page to build next, or undefined when none is left. Asked when a wait starts and when it ends. */
   next: () => string | undefined;
   /** Builds `page`. */
   build: (page: string) => void;
   /** How long to wait before each page, in milliseconds; undefined while pages are not to be built ahead. */
   intervalMs: () => number | undefined;
-  timers?: GlassPageTimers;
+  timers?: GlassTimers;
   /**
    * Runs a piece of building when the person is doing nothing, and returns the function that
    * takes it back. The default is `glassInteraction.whenIdle`.
    */
-  whenIdle?: (work: () => void) => () => void;
+  whenIdle?: GlassWait;
 }
 
 /**
  * Builds the pages nobody has been to, one per wait, so that a first visit shows a page as
  * quickly as a later one. A page whose turn comes while a finger is down or a scroll is moving
  * is built when that is over, so that building never lands on what the person is doing. One
- * wait at most is pending, and none once the last page is built: nothing is left running.
+ * wait at most is pending, and none once the last page is built or the owner is destroyed:
+ * nothing is left running.
  */
 export class GlassPagePrebuild {
-  private timer?: number;
-  /** Takes back the turn that waits for the person to be doing nothing. */
-  private cancelTurn?: () => void;
-  private readonly timers: GlassPageTimers;
-  private readonly whenIdle: (work: () => void) => () => void;
+  /** The wait for a page's turn, then for the person to be doing nothing. */
+  private readonly turn: GlassTask;
+  private readonly whenIdle: GlassWait;
 
   constructor(private readonly config: GlassPagePrebuildConfig) {
-    this.timers = config.timers ?? RUNTIME_TIMERS;
-    this.whenIdle = config.whenIdle ?? (work => glassInteraction.whenIdle(work));
+    this.turn = new GlassTask(config.owner, config.timers);
+    this.whenIdle = config.whenIdle ?? glassInteraction.whenIdle;
   }
 
   /** Whether a wait is pending: for a page's turn, or for the person to be doing nothing when it has come. */
   get waiting(): boolean {
-    return this.timer !== undefined || this.cancelTurn !== undefined;
+    return this.turn.pending;
   }
 
   /**
    * Starts the wait for the next page, unless one is pending, none is left or pages are not to
    * be built ahead; in that last case a pending wait is dropped. Called again when any of those
-   * may have changed.
+   * may have changed, from when the owner is in the tree.
    */
   schedule(): void {
     const intervalMs = this.config.intervalMs();
@@ -124,38 +115,23 @@ export class GlassPagePrebuild {
       return;
     }
     if (!this.waiting && this.config.next() !== undefined) {
-      this.timer = this.timers.set(this.onTurn, intervalMs);
+      this.turn.after(intervalMs, this.onTurn);
     }
   }
 
-  /** Drops the pending wait. */
+  /** Drops the pending wait. The owner's end does the same. */
   stop(): void {
-    if (this.timer !== undefined) {
-      this.timers.clear(this.timer);
-      this.timer = undefined;
-    }
-    this.cancelTurn?.();
-    this.cancelTurn = undefined;
+    this.turn.cancel();
   }
 
   private onTurn = (): void => {
-    this.timer = undefined;
-    if (this.config.next() === undefined) {
-      return;
-    }
-    let taken = false;
-    const cancel = this.whenIdle(() => {
-      taken = true;
-      this.cancelTurn = undefined;
-      this.build();
-    });
-    // The turn is taken at once when the person is doing nothing.
-    if (!taken) {
-      this.cancelTurn = cancel;
+    if (this.config.next() !== undefined) {
+      // The turn is taken at once when the person is doing nothing.
+      this.turn.wait(this.whenIdle, this.build);
     }
   };
 
-  private build(): void {
+  private build = (): void => {
     // A page shown in the meantime is built already, so the turn goes to the one after it.
     const page = this.config.next();
     if (page === undefined) {
@@ -163,5 +139,5 @@ export class GlassPagePrebuild {
     }
     this.config.build(page);
     this.schedule();
-  }
+  };
 }
