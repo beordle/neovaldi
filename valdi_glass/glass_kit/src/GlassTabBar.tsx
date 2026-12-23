@@ -1,4 +1,4 @@
-import { Component } from 'valdi_core/src/Component';
+import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GlassMaterials } from './GlassMaterials';
@@ -27,6 +27,10 @@ export interface GlassTabBarItem {
 export interface GlassTabBarViewModel {
   items: GlassTabBarItem[];
   selectedIndex: number;
+  /**
+   * Called when a tab is tapped. Only the bar's own lens travels on a spring: what the owner
+   * does in answer, such as showing another page, is not part of that motion.
+   */
   onChange: (index: number) => void;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
@@ -45,11 +49,26 @@ export interface GlassTabBarViewModel {
  *
  * Fills the width of its parent; tabs share that width equally.
  */
-export class GlassTabBar extends Component<GlassTabBarViewModel> {
+interface GlassTabBarState {
+  /** The tab the lens is on: the selected one, which the lens travels to when a tab is tapped. */
+  lensIndex: number;
+}
+
+export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTabBarState> {
+  state: GlassTabBarState = { lensIndex: 0 };
+
   private readonly themeSource = new GlassThemeSource(this);
 
+  onViewModelUpdate(): void {
+    // A selection the owner made itself, or the one a tap already sent the lens to.
+    if (this.state.lensIndex !== this.viewModel.selectedIndex) {
+      this.state = { lensIndex: this.viewModel.selectedIndex };
+    }
+  }
+
   onRender(): void {
-    const { items, selectedIndex, minimized, mergeGroup, material } = this.viewModel;
+    const { items, minimized, mergeGroup, material } = this.viewModel;
+    const selectedIndex = this.state.lensIndex;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const selected = items[selectedIndex];
     if (!selected) {
@@ -122,8 +141,9 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
       return;
     }
     this.animate(GlassMotion.select, () => {
-      this.viewModel.onChange(index);
+      this.setState({ lensIndex: index });
     });
+    this.viewModel.onChange(index);
   };
 
   private onExpand = (): void => {
