@@ -131,7 +131,7 @@
 
 **阶段 1：规划器决定顺序、变体、剔除（中）**
 - `glass_renderer.cpp` 新增 `execute_plan`，与 `encode_scene` 并存，开关切换。规划器加剔除和矩形变体，ABI 同步。
-- 验收：层按序的场景与旧原生像素一致；像 Web 的 `Plan steps/captures`（`web/index.html:588`）那样输出步骤数和截取数。
+- 验收：层按序的场景与旧原生像素一致；像 Web 的 `Plan steps/captures`（`web/page_debug.mjs:41`，`?debug` 面板）那样输出步骤数和截取数。
 - 风险：Vulkan 上按步骤开关渲染通道。执行端要像 Web 的 `ensureScenePass`（`rhi_webgpu.mjs:564`）那样让连续绘制共用一个通道。
 
 **阶段 2：截取、范围、留边（中）**
@@ -151,7 +151,7 @@
 - 验收：多帧基准图满足「经脏区得到的第 N 帧 = 从零画的第 N 帧」；`Compositor3L: hits(...)`（1652）与 `VG_TRACE … gpu=`（jni:838）在滚动和静止场景下前后对比。
 - 风险最高，残影类问题都出在这里。回退：计划输入 `retain=0` 即阶段 3 的行为。
 
-*阶段 4 的规划器与原生执行端已有（默认仍关，Android 宿主没有接，真机没有跑）。模型：执行端在 `FramePlanInputs::retained_layers` 里声明「我保留 `Content`、`Composite` 两个目标」（默认否；Web 传否，它的计划逐字节不变，`rhi_webgpu.mjs` 没有改）。规划器记住每层上一帧画了什么（每个实例一条：`GlassScene::instance_hash`、它能画到的像素框、它读背景的像素框），本帧只在有差异的矩形内重画：`RestoreBackground{dst=Content, 矩形}` → 画到该矩形的批次 → `CopyTarget Content→Composite` → 浮层。浮层玻璃只要它读的范围与「内容脏区外扩一次截取能带到的距离」（`capture_reach_px`：桌面链 108 px，只降链 52 px）相交就整个重画，所以阶段 0 记下的那处残影（浮层磨砂玻璃下内容改变，框外模糊是旧的）不会出现；背景键含裁剪矩形（A2 #7）。`Damage` 步骤给出被呈现目标上变了的矩形（最多 4 个），`Present.src` 指明呈现哪个目标；场景没变时计划只有一条 `Present`（没有 `Damage`，执行端照常呈现；宿主若自己知道场景没变，可以不要这一帧）。新的丢失位 `kFrameLostLayers`；金字塔丢失、图集换代、目标尺寸变化、只降链开关变化、任何一帧不带保留层的计划，都会让规划器忘掉两层。层不按序的场景退回整帧（画进 `Scene`）。执行端在计划路径上不再算任何哈希或脏区。验证：`native_golden --retained`，两个档各 55 帧「保留 = 从零画」逐位相同（含切换路径、改尺寸、图集换代、玻璃连续移动 7 帧）；工作量对比见 `tools/native_golden/README.md` 与 `work_*.txt`：全部序列合计，批次绘制 245 对 245（旧路径），截取 63 对 64，渲染通道像素基本相等，拷贝像素少约两成。*
+*阶段 4 的规划器与原生执行端已有（真机没有跑；默认状态见下一段：保留层现在在原生与 Web 上都默认打开）。模型：执行端在 `FramePlanInputs::retained_layers` 里声明「我保留 `Content`、`Composite` 两个目标」（结构体的默认值是否，原生执行端与 Wasm 宿主默认传是）。规划器记住每层上一帧画了什么（每个实例一条：`GlassScene::instance_hash`、它能画到的像素框、它读背景的像素框），本帧只在有差异的矩形内重画：`RestoreBackground{dst=Content, 矩形}` → 画到该矩形的批次 → `CopyTarget Content→Composite` → 浮层。浮层玻璃只要它读的范围与「内容脏区外扩一次截取能带到的距离」（`capture_reach_px`：桌面链 108 px，只降链 52 px）相交就整个重画，所以阶段 0 记下的那处残影（浮层磨砂玻璃下内容改变，框外模糊是旧的）不会出现；背景键含裁剪矩形（A2 #7）。`Damage` 步骤给出被呈现目标上变了的矩形（最多 4 个），`Present.src` 指明呈现哪个目标；场景没变时计划只有一条 `Present`（没有 `Damage`，执行端照常呈现；宿主若自己知道场景没变，可以不要这一帧）。新的丢失位 `kFrameLostLayers`；金字塔丢失、图集换代、目标尺寸变化、只降链开关变化、任何一帧不带保留层的计划，都会让规划器忘掉两层。层不按序的场景退回整帧（画进 `Scene`）。执行端在计划路径上不再算任何哈希或脏区。验证：`native_golden --retained`，两个档各 55 帧「保留 = 从零画」逐位相同（含切换路径、改尺寸、图集换代、玻璃连续移动 7 帧）；工作量对比见 `tools/native_golden/README.md` 与 `work_*.txt`：全部序列合计，批次绘制 245 对 245（旧路径），截取 63 对 64，渲染通道像素基本相等，拷贝像素少约两成。*
 
 *阶段 4 之后补上的（执行端不再做的决定）。* 屏外剔除、QuadSimple、四分之一壁纸、直写金字塔各级都由计划给出（上表与 A2 #2），执行端只声明能力；能力变化时规划器忘掉保留的一切。规划器现在看得见的两处执行端状态：没有外部纹理的彩色精灵换了取样纹理（第一个彩色字形出现时，`kFrameLostSpriteTexture`：保留的两层重画，背景里有这种精灵时背景也重画）；背景里有字形时，保留的背景按图集版本失效。`quad_fs` 的 `time_sec` 两个执行端都恒传 0，不建模（ABI 里已注明；着色器没改）。浮层压在「还没有任何内容画上去的背景」上时不再另做一次局部截取，直接读背景金字塔。脏区可按 `FramePlanInputs::damage_tile_px` 向外取整到整块（默认 0 = 不取整，没有猜默认值）；超过 64 个脏矩形先按 8×8 网格归并再两两合并。留边与 `capture_reach_px` 由具名的模糊偏移常量推出并用 `static_assert` 钉住，`scene_test` 核对着色器里的卷积核形状；玻璃读背景的留边随 `refract_strength` 增长（约 25 以下仍是 40 点）。**保留层现在在所有路径上默认打开**：原生默认走 `execute_plan`（`VALDI_GLASS_FRAME_PLAN=0` 回到旧路径，`VALDI_GLASS_FRAME_PLAN_RETAIN=0` 关掉保留层，`set_use_frame_plan` / `set_frame_plan_retained` 同义）；Web 的 `rhi_webgpu.mjs` 执行带保留层的计划（`Content`、`Composite` 是它自己的纹理，每个呈现帧整张画到画布上——画布的当前纹理不跨帧保留），Wasm 宿主默认 `retained_layers=true`，`neovaldi_set_retained_layers(0)` / `rhi.retainedLayers = false` 关掉。验证：`native_golden` 六种模式的像素哈希一条未变，「保留 = 从零画」全部相同；新增序列见 `tools/native_golden/README.md`；Web 用 `tools/web_retain_check.mjs`。**没有在真机上验证的**：`__ANDROID__` 分支里的增量呈现（`Damage` 矩形交给交换链）与预旋转下的矩形换算——出问题时先用上面两个环境变量回退。
 
