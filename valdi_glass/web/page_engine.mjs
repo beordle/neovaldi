@@ -1,0 +1,47 @@
+// Loads what the page runs: the WebGPU compositor, the engine's Wasm module and its fonts.
+//
+//   loadEngine(canvas) -> Promise<{ rhi, mod }>
+//     rhi  the compositor (rhi_webgpu.mjs), drawing to `canvas`
+//     mod  the Emscripten module, fonts registered, engine not yet initialised
+//   allocCString(mod, str) -> pointer the caller frees with mod._free
+import { WebGpuGlassRhi } from './rhi_webgpu.mjs';
+import createNeoValdiModule from './wasm/neovaldi_wasm_bin.js';
+
+export function allocCString(mod, str) {
+  const len = mod.lengthBytesUTF8(str) + 1;
+  const ptr = mod._malloc(len);
+  mod.stringToUTF8(str, ptr, len);
+  return ptr;
+}
+
+async function fetchFont(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Font fetch failed: ${url} (${res.status})`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+function registerFont(mod, bytes, familyName) {
+  const dataPtr = mod._malloc(bytes.byteLength);
+  mod.HEAPU8.set(bytes, dataPtr);
+  const namePtr = allocCString(mod, familyName);
+  mod._neovaldi_register_font(dataPtr, bytes.byteLength, 0, namePtr);
+  mod._free(namePtr);
+  mod._free(dataPtr);
+}
+
+// Registration order is the fallback order, and the first family is the default one.
+const FONTS = [
+  { url: './fonts/Roboto-Regular.ttf', family: 'Roboto' },
+  { url: './fonts/NotoSansSC-UI.otf', family: 'Noto Sans CJK SC' },
+  { url: './fonts/NotoSymbols.ttf', family: 'Noto Sans Symbols 2' },
+];
+
+export async function loadEngine(canvas) {
+  const [rhi, mod, fontBytes] = await Promise.all([
+    WebGpuGlassRhi.create(canvas, './valdi_glass.wgsl'),
+    createNeoValdiModule(),
+    Promise.all(FONTS.map((font) => fetchFont(font.url))),
+  ]);
+  FONTS.forEach((font, i) => registerFont(mod, fontBytes[i], font.family));
+  return { rhi, mod };
+}
