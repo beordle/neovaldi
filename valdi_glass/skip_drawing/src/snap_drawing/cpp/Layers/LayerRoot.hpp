@@ -169,8 +169,15 @@ private:
     std::unique_ptr<CompositorPlaneList> _planeList;
     Ref<DisplayList> _lastDrawnFrame;
     Ref<ITextInputHost> _textInputHost;
+    // The squish of liquid glass follows how fast each surface crosses the screen. The frame
+    // step measures it, and asks for frames while any surface still has velocity to lose.
+    std::optional<TimePoint> _glassMotionTime;
+    uint64_t _glassMotionPass = 0;
+    bool _glassInMotion = false;
 
     bool needsLayout() const;
+
+    void advanceGlassMotion(TimePoint frameTime);
 
     void enqueueFrame();
 

@@ -6566,7 +6566,7 @@ function checkIncomingModuleAPI() {
   ignoredModuleProp('onSbrkGrow');
 }
 var ASM_CONSTS = {
-  1243996: () => { return (typeof wasmOffsetConverter !== 'undefined'); }
+  1244220: () => { return (typeof wasmOffsetConverter !== 'undefined'); }
 };
 function neovaldi_js_begin_text_input(utf8_text,selection_start,selection_end,secure) { if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text), selection_start, selection_end, !!secure); }
 function neovaldi_js_select_text_input(selection_start,selection_end) { if (Module.textInput) Module.textInput.select(selection_start, selection_end); }
@@ -6589,6 +6589,7 @@ var _neovaldi_pointer_event = Module['_neovaldi_pointer_event'] = makeInvalidEar
 var _neovaldi_wheel_event = Module['_neovaldi_wheel_event'] = makeInvalidEarlyAccess('_neovaldi_wheel_event');
 var _neovaldi_step_frame = Module['_neovaldi_step_frame'] = makeInvalidEarlyAccess('_neovaldi_step_frame');
 var _neovaldi_get_header_ptr = Module['_neovaldi_get_header_ptr'] = makeInvalidEarlyAccess('_neovaldi_get_header_ptr');
+var _neovaldi_invalidate_presentation = Module['_neovaldi_invalidate_presentation'] = makeInvalidEarlyAccess('_neovaldi_invalidate_presentation');
 var _neovaldi_clear_atlas_dirty = Module['_neovaldi_clear_atlas_dirty'] = makeInvalidEarlyAccess('_neovaldi_clear_atlas_dirty');
 var _malloc = Module['_malloc'] = makeInvalidEarlyAccess('_malloc');
 var _free = Module['_free'] = makeInvalidEarlyAccess('_free');
@@ -6718,6 +6719,7 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['neovaldi_wheel_event'] != 'undefined', 'missing Wasm export: neovaldi_wheel_event');
   assert(typeof wasmExports['neovaldi_step_frame'] != 'undefined', 'missing Wasm export: neovaldi_step_frame');
   assert(typeof wasmExports['neovaldi_get_header_ptr'] != 'undefined', 'missing Wasm export: neovaldi_get_header_ptr');
+  assert(typeof wasmExports['neovaldi_invalidate_presentation'] != 'undefined', 'missing Wasm export: neovaldi_invalidate_presentation');
   assert(typeof wasmExports['neovaldi_clear_atlas_dirty'] != 'undefined', 'missing Wasm export: neovaldi_clear_atlas_dirty');
   assert(typeof wasmExports['malloc'] != 'undefined', 'missing Wasm export: malloc');
   assert(typeof wasmExports['free'] != 'undefined', 'missing Wasm export: free');
@@ -6843,6 +6845,7 @@ function assignWasmExports(wasmExports) {
   _neovaldi_wheel_event = Module['_neovaldi_wheel_event'] = createExportWrapper('neovaldi_wheel_event', 5);
   _neovaldi_step_frame = Module['_neovaldi_step_frame'] = createExportWrapper('neovaldi_step_frame', 1);
   _neovaldi_get_header_ptr = Module['_neovaldi_get_header_ptr'] = createExportWrapper('neovaldi_get_header_ptr', 0);
+  _neovaldi_invalidate_presentation = Module['_neovaldi_invalidate_presentation'] = createExportWrapper('neovaldi_invalidate_presentation', 0);
   _neovaldi_clear_atlas_dirty = Module['_neovaldi_clear_atlas_dirty'] = createExportWrapper('neovaldi_clear_atlas_dirty', 0);
   _malloc = Module['_malloc'] = createExportWrapper('malloc', 1);
   _free = Module['_free'] = createExportWrapper('free', 1);

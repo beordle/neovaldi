@@ -141,6 +141,7 @@ private:
 
     void onSessionUpdate(const Valdi::StringBox& text, TextInputRange selection, TextInputRange composing);
     Rect getFrameInRoot() const;
+    Rect getLayoutFrameInRoot() const;
     void onSessionCommit();
 };
 

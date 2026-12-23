@@ -319,7 +319,6 @@ struct OfficialAndroidValdiSession final : public snap::drawing::LayerRootListen
     float prev_touch_y = 0.0f;
     double touch_clock_offset_sec = 0.0;
     bool has_touch_clock_offset = false;
-    float time_sec = 0.0f;
 
     void onNeedsProcessFrame(snap::drawing::LayerRoot& /*root*/) override {
         frame_dirty.store(true, std::memory_order_release);
@@ -525,6 +524,15 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeResize(
         s->layer_root->setSize(snap::drawing::Size::make(w, h), d);
     }
     if (s->view_node_tree != nullptr) {
+        // A resize can cross the width at which the gallery changes layout (a fold, a split
+        // screen, a rotation).
+        const bool compact = valdi_glass::host::isCompactWidth(w);
+        if (compact != s->is_compact) {
+            s->is_compact = compact;
+            if (s->view_node_tree->getContext() != nullptr) {
+                s->view_node_tree->getContext()->setViewModel(s->makeRootViewModel());
+            }
+        }
         s->view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, w, h));
         s->view_node_tree->setLayoutSpecs(Valdi::Size(w, h), Valdi::LayoutDirectionLTR);
         if (s->main_queue != nullptr) {
@@ -710,7 +718,7 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeEditCommand(
 
 JNIEXPORT void JNICALL
 Java_com_valdiglass_ValdiGlassSurfaceView_nativeRenderFrame(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat dt_sec) {
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat /*dt_sec*/) {
     auto* s = reinterpret_cast<OfficialAndroidValdiSession*>(handle);
     if (!s || !s->renderer || s->layer_root == nullptr) return;
     ScopedATrace trFrame("VG.NativeRenderFrame");
@@ -721,9 +729,6 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeRenderFrame(
         vsync_dt_ms = std::chrono::duration<double, std::milli>(t_enter - s->last_vsync_tp).count();
     }
     s->last_vsync_tp = t_enter;
-
-    float clamped_dt = std::clamp(static_cast<float>(dt_sec), 0.001f, 0.05f);
-    s->time_sec += clamped_dt;
 
     double lock_ms = 0.0, touch_ms = 0.0, step_ms = 0.0, build_ms = 0.0;
     uint32_t moves_consumed = 0;
@@ -816,17 +821,13 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeRenderFrame(
                 s->pointer_x.load(std::memory_order_acquire),
                 s->pointer_y.load(std::memory_order_acquire));
             s->scene_builder.buildScene(
-                *s->layer_root, s->scene, s->atlas, s->width_pts, s->height_pts, s->density, clamped_dt);
+                *s->layer_root, s->scene, s->atlas, s->width_pts, s->height_pts, s->density);
         }
         auto t_after_build = std::chrono::steady_clock::now();
         build_ms = std::chrono::duration<double, std::milli>(t_after_build - t_after_step).count();
     }
 
     auto t_gpu0 = std::chrono::steady_clock::now();
-    for (auto& mg : s->scene.mesh_grads) {
-        mg.time_sec = 0.0f;
-    }
-
     {
         ScopedATrace trGpu("VG.VulkanSubmitPresent");
         s->renderer->render_to_surface(s->scene, s->atlas);

@@ -1,10 +1,9 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { systemFont } from 'valdi_core/src/SystemFont';
-import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
 import { EditTextEvent } from 'valdi_tsx/src/NativeTemplateElements';
 import { GlassMaterial } from './GlassAttributes';
 import { withAlpha } from './GlassColor';
-import { GlassKeyboardProvider } from './GlassKeyboard';
+import { GlassKeyboard, GlassKeyboardProvider } from './GlassKeyboard';
 import { GlassMaterials } from './GlassMaterials';
 import { GlassMotion } from './GlassMotion';
 import { GlassStoreReader } from './GlassStore';
@@ -59,24 +58,14 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
   state: GlassTextFieldState = { focused: false };
 
   private readonly themeSource = new GlassThemeSource(this);
-  private readonly keyboardTop = new GlassStoreReader<number | undefined>(this, GlassKeyboardProvider);
-  /** The capsule's top edge in the app's root while it is in its own place. */
-  private restingTop?: number;
-  private lift = 0;
+  private readonly keyboard = new GlassStoreReader<GlassKeyboard | undefined>(this, GlassKeyboardProvider);
 
-  // The touch that starts editing is also what tells the capsule where it is on screen.
-  private onTouchStart = (event: TouchEvent): void => {
-    this.restingTop = event.absoluteY - event.y + this.lift;
-  };
-
-  private liftAbove(keyboardTop: number | undefined): number {
-    if (!this.state.focused || this.viewModel.avoidsKeyboard === false) {
+  /** How far the capsule rises so that the keyboard does not cover it. */
+  private liftAbove(keyboard: GlassKeyboard | undefined): number {
+    if (keyboard === undefined || !this.state.focused || this.viewModel.avoidsKeyboard === false) {
       return 0;
     }
-    if (keyboardTop === undefined || this.restingTop === undefined) {
-      return 0;
-    }
-    return Math.max(0, this.restingTop + FIELD_HEIGHT + KEYBOARD_GAP - keyboardTop);
+    return Math.max(0, keyboard.fieldBottom + KEYBOARD_GAP - keyboard.top);
   }
 
   private setFocused(focused: boolean): void {
@@ -95,7 +84,7 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
     const { value, placeholder, secure, enabled, glassMaterial, width, marginTop, accessibilityLabel } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const { focused } = this.state;
-    this.lift = this.liftAbove(this.keyboardTop.read());
+    const lift = this.liftAbove(this.keyboard.read());
     <LiquidGlass
       {...GlassMaterials.control}
       {...(focused ? FOCUSED_OPTICS : undefined)}
@@ -104,8 +93,7 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
       width={width ?? '100%'}
       height={FIELD_HEIGHT}
       marginTop={marginTop}
-      translationY={-this.lift}
-      onTouchStart={this.onTouchStart}
+      translationY={-lift}
       borderRadius={FIELD_HEIGHT / 2}
       flexDirection="row"
       alignItems="center"

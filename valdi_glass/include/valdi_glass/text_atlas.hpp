@@ -81,6 +81,14 @@ public:
         dirty_y1_ = (y1 > dirty_y1_) ? y1 : dirty_y1_;
         dirty_ = true;
     }
+    // Both atlases are to be uploaded whole again, as they are: for a renderer that lost its
+    // textures. Nothing in the atlas moves, so cached glyph entries stay valid.
+    void mark_all_dirty() {
+        dirty_y0_ = 0;
+        dirty_y1_ = kAtlasSize;
+        dirty_ = true;
+        color_dirty_ = true;
+    }
     void mark_full_reset() {
         dirty_y0_ = 0;
         dirty_y1_ = kAtlasSize;

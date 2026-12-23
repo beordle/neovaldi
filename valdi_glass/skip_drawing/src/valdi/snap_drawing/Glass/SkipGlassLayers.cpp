@@ -69,22 +69,19 @@ void animateOrSetMeshColors(Layer& layer, const MeshColors& target, const Attrib
 }
 
 // The named material tiers of the `glassMaterial` attribute.
-// Grain of frosted opal, in the shader's 0..15 levels.
-constexpr uint32_t kOpalFrostGrainLevel = 6;
+valdi_glass::GlassProfile glassProfileFromTierName(std::string_view tier) {
+    if (tier == "crystal") return valdi_glass::GlassProfile::Crystal;
+    if (tier == "opal") return valdi_glass::GlassProfile::Opal;
+    if (tier == "acrylic" || tier == "clear") return valdi_glass::GlassProfile::Acrylic;
+    if (tier == "vinyl" || tier == "pbt") return valdi_glass::GlassProfile::Vinyl;
+    return valdi_glass::GlassProfile::Liquid;
+}
 
-void applyMaterialTierName(SkipOpticalState& opt, std::string_view tier) {
-    if (tier == "crystal") {
-        opt.material_flags = valdi_glass::make_glass_material_flags(valdi_glass::GlassProfile::Crystal);
-    } else if (tier == "opal") {
-        opt.material_flags = valdi_glass::make_glass_material_flags(valdi_glass::GlassProfile::Opal, kOpalFrostGrainLevel);
-    } else if (tier == "acrylic" || tier == "clear") {
-        opt.material_flags = valdi_glass::make_glass_material_flags(valdi_glass::GlassProfile::Acrylic);
-    } else if (tier == "vinyl" || tier == "pbt") {
-        opt.material_flags = valdi_glass::make_glass_material_flags(valdi_glass::GlassProfile::Vinyl, 0, true);
-        opt.squircle_n = 4.5f;
-    } else {
-        opt.material_flags = valdi_glass::make_glass_material_flags(valdi_glass::GlassProfile::Liquid);
-    }
+// Derives again what several attributes decide together. Every attribute that writes
+// SkipOpticalState::requests ends with this.
+void resolveOptical(Layer& layer) {
+    layer.optical().resolve(layer.defaultOpticalKind());
+    layer.setNeedsDisplay();
 }
 
 void animateOrSetFloat(Layer& layer,
@@ -205,6 +202,12 @@ void LiquidGlassGroupLayer::setGroupId(uint32_t gid) {
     setNeedsDisplay();
 }
 
+bool LiquidGlassGroupLayer::prepareForReuse() {
+    auto shouldReuse = Layer::prepareForReuse();
+    optical().merge_group = _groupId;
+    return shouldReuse;
+}
+
 void LiquidGlassGroupLayer::onChildInserted(Layer* childLayer, size_t index) {
     Layer::onChildInserted(childLayer, index);
     if (childLayer && childLayer->optical().kind == SkipOpticalKind::LiquidGlass &&
@@ -233,29 +236,39 @@ ExternalTextureLayer::ExternalTextureLayer(const Ref<Resources>& resources) : La
 // Shared Optical Attribute Binders
 // ============================================================================
 
-static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder, bool promoteToLiquidGlass) {
-    auto bindAnimFloat = [&](const char* name, float SkipOpticalState::*member, float defVal, bool canPromote) {
+static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder) {
+    // `request`, when given, is the request the attribute makes while it is set.
+    auto bindAnimFloat = [&](const char* name,
+                             float SkipOpticalState::*member,
+                             float defVal,
+                             bool SkipOpticalRequests::*request = nullptr) {
         binder.bindDoubleAttribute(
             Valdi::StringCache::getGlobal().makeStringFromLiteral(name),
             false,
             makeDoubleAttribute(
-                [name, member, canPromote](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
-                    if (canPromote && view->optical().kind == SkipOpticalKind::Standard) {
-                        view->optical().kind = SkipOpticalKind::LiquidGlass;
+                [name, member, request](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                    if (request != nullptr) {
+                        view->optical().requests.*request = true;
+                        resolveOptical(*view);
                     }
                     animateOrSetFloat(*view, name, member, static_cast<float>(v), ctx);
                     return Valdi::Void();
                 },
-                [name, member, defVal](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
+                [name, member, defVal, request](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
+                    if (request != nullptr) {
+                        view->optical().requests.*request = false;
+                        resolveOptical(*view);
+                    }
                     animateOrSetFloat(*view, name, member, defVal, ctx);
                 }));
     };
 
-    bindAnimFloat("glassBlurRadius", &SkipOpticalState::blur_lod, 1.5f, promoteToLiquidGlass);
-    bindAnimFloat("bevelWidth", &SkipOpticalState::bevel_width, 10.0f, false);
-    bindAnimFloat("refractStrength", &SkipOpticalState::refract_strength, 10.0f, false);
-    bindAnimFloat("rimIntensity", &SkipOpticalState::rim_intensity, 0.80f, false);
-    bindAnimFloat("edrSpecularGain", &SkipOpticalState::edr_specular_gain, 1.35f, false);
+    // A plain layer that sets a blur radius is a liquid glass.
+    bindAnimFloat("glassBlurRadius", &SkipOpticalState::blur_lod, 1.5f, &SkipOpticalRequests::glass_blur_radius);
+    bindAnimFloat("bevelWidth", &SkipOpticalState::bevel_width, 10.0f);
+    bindAnimFloat("refractStrength", &SkipOpticalState::refract_strength, 10.0f);
+    bindAnimFloat("rimIntensity", &SkipOpticalState::rim_intensity, 0.80f);
+    bindAnimFloat("edrSpecularGain", &SkipOpticalState::edr_specular_gain, 1.35f);
 
     binder.bindColorAttribute(
         STRING_LITERAL("glassTint"),
@@ -363,13 +376,13 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder,
         false,
         makeIntAttribute(
             [](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().material_flags = static_cast<uint32_t>(v);
-                view->setNeedsDisplay();
+                view->optical().requests.material_flags = static_cast<uint32_t>(v);
+                resolveOptical(*view);
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().material_flags = 0;
-                view->setNeedsDisplay();
+                view->optical().requests.material_flags.reset();
+                resolveOptical(*view);
             }));
 
     binder.bindStringAttribute(
@@ -377,13 +390,13 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder,
         false,
         makeStringAttribute(
             [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                applyMaterialTierName(view->optical(), v.toStringView());
-                view->setNeedsDisplay();
+                view->optical().requests.glass_material = glassProfileFromTierName(v.toStringView());
+                resolveOptical(*view);
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().material_flags = 0;
-                view->setNeedsDisplay();
+                view->optical().requests.glass_material.reset();
+                resolveOptical(*view);
             }));
 
     binder.bindDoubleAttribute(
@@ -397,6 +410,7 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder,
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->optical().vel_x = 0.0f;
+                view->setNeedsDisplay();
             }));
 
     binder.bindDoubleAttribute(
@@ -410,6 +424,7 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder,
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->optical().vel_y = 0.0f;
+                view->setNeedsDisplay();
             }));
 }
 
@@ -420,13 +435,13 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
         false,
         makeDoubleAttribute(
             [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().squircle_n = static_cast<float>(v);
-                view->setNeedsDisplay();
+                view->optical().requests.squircle_n = static_cast<float>(v);
+                resolveOptical(*view);
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().squircle_n = 4.0f;
-                view->setNeedsDisplay();
+                view->optical().requests.squircle_n.reset();
+                resolveOptical(*view);
             }));
 
     // 2. Vibrancy (MonoSpriteInstance.vibrancy -> samples backdropMip for adaptive contrast!)
@@ -502,13 +517,13 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
         false,
         makeBooleanAttribute(
             [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().has_apple_shadow = v;
-                view->setNeedsDisplay();
+                view->optical().requests.has_shadow = v;
+                resolveOptical(*view);
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().has_apple_shadow = false;
-                view->setNeedsDisplay();
+                view->optical().requests.has_shadow.reset();
+                resolveOptical(*view);
             }));
 
     binder.bindDoubleAttribute(
@@ -516,14 +531,15 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
         false,
         makeDoubleAttribute(
             [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().has_apple_shadow = true;
+                view->optical().requests.shadow_blur = true;
                 view->optical().shadow_blur = static_cast<float>(v);
-                view->setNeedsDisplay();
+                resolveOptical(*view);
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().requests.shadow_blur = false;
                 view->optical().shadow_blur = 20.0f;
-                view->setNeedsDisplay();
+                resolveOptical(*view);
             }));
 
     binder.bindDoubleAttribute(
@@ -545,14 +561,15 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
         false,
         makeColorAttribute(
             [](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().has_apple_shadow = true;
+                view->optical().requests.shadow_color = true;
                 view->optical().shadow_color = valdiPackedColorToLinear(v);
-                view->setNeedsDisplay();
+                resolveOptical(*view);
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().requests.shadow_color = false;
                 view->optical().shadow_color = {0.0f, 0.0f, 0.0f, 0.25f};
-                view->setNeedsDisplay();
+                resolveOptical(*view);
             }));
 
     // 5. Compositor3L 3-Layer Physical Backdrop Routing ("background" / "content" / "overlay")
@@ -626,7 +643,7 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
             }));
 
     // Also allow any <custom-view iosClass="ValdiGlassView"> to carry LiquidGlass / Mesh / VarBlur / JFA props seamlessly:
-    bindLiquidGlassOpticalProps(binder, /*promoteToLiquidGlass=*/true);
+    bindLiquidGlassOpticalProps(binder);
 
     binder.bindUntypedAttribute(
         STRING_LITERAL("meshColors"),
@@ -645,16 +662,19 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                                                             static_cast<float>(rgb & 0xFFu) / 255.0f,
                                                             1.0f);
                 }
-                view->optical().kind = SkipOpticalKind::MeshGradient;
+                view->optical().requests.mesh_colors = true;
+                resolveOptical(*view);
                 animateOrSetMeshColors(*view, target, ctx);
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->removeAnimation(STRING_LITERAL("meshColors"));
                 const SkipOpticalState defaults;
                 for (size_t i = 0; i < kMeshColorCount; ++i) {
                     view->optical().mesh_colors[i] = defaults.mesh_colors[i];
                 }
-                view->setNeedsDisplay();
+                view->optical().requests.mesh_colors = false;
+                resolveOptical(*view);
             }));
 
     binder.bindDoubleAttribute(
@@ -668,6 +688,7 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->optical().mesh_time = 0.0f;
+                view->setNeedsDisplay();
             }));
 
     binder.bindDoubleAttribute(
@@ -675,13 +696,15 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
         false,
         makeDoubleAttribute(
             [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().kind = SkipOpticalKind::VariableBlur;
+                view->optical().requests.var_blur_max_lod = true;
                 view->optical().var_blur_max_lod = static_cast<float>(v);
-                view->setNeedsDisplay();
+                resolveOptical(*view);
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().requests.var_blur_max_lod = false;
                 view->optical().var_blur_max_lod = 1.85f;
+                resolveOptical(*view);
             }));
 
     binder.bindIntAttribute(
@@ -689,13 +712,15 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
         false,
         makeIntAttribute(
             [](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().kind = SkipOpticalKind::JfaGlass;
+                view->optical().requests.jfa_shape_kind = true;
                 view->optical().jfa_shape_kind = static_cast<uint32_t>(v);
-                view->setNeedsDisplay();
+                resolveOptical(*view);
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().requests.jfa_shape_kind = false;
                 view->optical().jfa_shape_kind = 1u;
+                resolveOptical(*view);
             }));
 }
 

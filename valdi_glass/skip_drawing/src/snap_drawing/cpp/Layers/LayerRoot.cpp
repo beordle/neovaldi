@@ -14,18 +14,84 @@
 #include "snap_drawing/cpp/Drawing/Composition/Compositor.hpp"
 #include "snap_drawing/cpp/Drawing/Composition/CompositorPlaneList.hpp"
 #include "snap_drawing/cpp/Drawing/Surface/DrawableSurfaceCanvas.hpp"
+#include "snap_drawing/cpp/Layers/SkipGlassGeometry.hpp"
 
 #include "snap_drawing/cpp/Touches/DragGestureRecognizer.hpp"
 #include "snap_drawing/cpp/Touches/ScrollGestureRecognizer.hpp"
 #include "snap_drawing/cpp/Touches/TapGestureRecognizer.hpp"
 
 #include "utils/time/StopWatch.hpp"
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace snap::drawing {
 
 constexpr double kFrameWarningThresholdMs = 100;
 constexpr double kTouchRefreshMs = 10;
+
+namespace {
+
+// Time constants of the squish velocity filter, and the speed, in points per second, beyond
+// which the squish does not grow. A surface slower than kStillSpeed counts as standing still,
+// and a velocity that has decayed below kRestSpeed is at rest.
+constexpr float kVelocityFollowSeconds = 0.021f;
+constexpr float kVelocityDecaySeconds = 0.051f;
+constexpr float kMaxSquishVelocity = 450.0f;
+constexpr float kStillSpeed = 1.5f;
+constexpr float kRestSpeed = 1.0f;
+// Two steps closer together than this are one frame.
+constexpr float kMinMotionStepSeconds = 0.0005f;
+
+// Moves the velocity of every liquid glass under `layer` towards how fast its box crossed the
+// screen since the previous pass, or lets it decay when the box stood still. `dtSec` is zero
+// when there is no previous pass to measure from. Returns whether any surface has velocity left.
+bool advanceGlassMotionOfTree(Layer& layer, float parentOriginX, float parentOriginY, float dtSec, uint64_t pass) {
+    if (!layer.isVisible()) {
+        return false;
+    }
+    const auto box = skipLayerBoxInParent(layer, parentOriginX, parentOriginY);
+    bool inMotion = false;
+
+    auto& opt = layer.optical();
+    if (opt.kind == SkipOpticalKind::LiquidGlass) {
+        const bool seenLastPass = opt.motion_pass + 1 == pass;
+        if (seenLastPass && dtSec > 0.0f) {
+            const float instVx = (box.x - opt.prev_abs_x) / dtSec;
+            const float instVy = (box.y - opt.prev_abs_y) / dtSec;
+            if (std::fabs(instVx) > kStillSpeed || std::fabs(instVy) > kStillSpeed) {
+                const float follow = 1.0f - std::exp(-dtSec / kVelocityFollowSeconds);
+                opt.vel_x = std::clamp(opt.vel_x + (instVx - opt.vel_x) * follow, -kMaxSquishVelocity, kMaxSquishVelocity);
+                opt.vel_y = std::clamp(opt.vel_y + (instVy - opt.vel_y) * follow, -kMaxSquishVelocity, kMaxSquishVelocity);
+            } else {
+                const float keep = std::exp(-dtSec / kVelocityDecaySeconds);
+                opt.vel_x *= keep;
+                opt.vel_y *= keep;
+                if (std::fabs(opt.vel_x) < kRestSpeed) opt.vel_x = 0.0f;
+                if (std::fabs(opt.vel_y) < kRestSpeed) opt.vel_y = 0.0f;
+            }
+        } else if (!seenLastPass && opt.motion_pass != 0) {
+            // Back after being hidden or out of the tree: where it was then says nothing about
+            // how fast it moves now.
+            opt.vel_x = 0.0f;
+            opt.vel_y = 0.0f;
+        }
+        opt.prev_abs_x = box.x;
+        opt.prev_abs_y = box.y;
+        opt.motion_pass = pass;
+        inMotion = opt.vel_x != 0.0f || opt.vel_y != 0.0f;
+    }
+
+    const size_t childrenSize = layer.getChildrenSize();
+    for (size_t i = 0; i < childrenSize; ++i) {
+        if (auto child = layer.getChild(i); child != nullptr) {
+            inMotion = advanceGlassMotionOfTree(*child, box.x, box.y, dtSec, pass) || inMotion;
+        }
+    }
+    return inMotion;
+}
+
+} // namespace
 
 LayerRoot::LayerRoot(const Ref<Resources>& resources)
     : _resources(resources),
@@ -75,6 +141,7 @@ void LayerRoot::destroy() {
     setContentLayer(nullptr, _sizingMode);
     _textInputHost = nullptr;
     _eventQueue.clear();
+    _glassInMotion = false;
 }
 
 void LayerRoot::setSize(Size size, Scalar scale) {
@@ -349,13 +416,14 @@ bool LayerRoot::stepFrameDirect(TimePoint absoluteFrameTime) {
     refreshTouches(frameTime);
     _eventQueue.flush(frameTime);
     layoutIfNeeded();
+    advanceGlassMotion(frameTime);
 
     _needsHoverUpdate = false;
     if (_hoverDispatcher.hasPointer()) {
         _needsHoverUpdate = _hoverDispatcher.refresh(_contentLayer) || _hoverDispatcher.hasPendingUpdate();
     }
 
-    bool shouldDraw = _needsDisplay;
+    bool shouldDraw = _needsDisplay || _glassInMotion;
     _needsDisplay = false;
     _didEnqueueFrame = false;
     _processingFrame = false;
@@ -407,9 +475,25 @@ void LayerRoot::processFrame(TimePoint absoluteFrameTime) {
     }
 }
 
+void LayerRoot::advanceGlassMotion(TimePoint frameTime) {
+    if (_contentLayer == nullptr) {
+        _glassInMotion = false;
+        return;
+    }
+    float dtSec = 0.0f;
+    if (_glassMotionTime) {
+        dtSec = static_cast<float>((frameTime - _glassMotionTime.value()).seconds());
+        if (dtSec < kMinMotionStepSeconds) {
+            return;
+        }
+    }
+    _glassMotionTime = {frameTime};
+    _glassInMotion = advanceGlassMotionOfTree(*_contentLayer, 0.0f, 0.0f, dtSec, ++_glassMotionPass);
+}
+
 bool LayerRoot::needsProcessFrame() const {
     return _didEnqueueFrame || _needsDisplay || needsLayout() || !_eventQueue.isEmpty() ||
-           !_touchDispatcher.isEmpty() || _needsHoverUpdate;
+           !_touchDispatcher.isEmpty() || _needsHoverUpdate || _glassInMotion;
 }
 
 bool LayerRoot::needsLayout() const {

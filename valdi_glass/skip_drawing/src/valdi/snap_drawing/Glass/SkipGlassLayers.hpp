@@ -36,6 +36,9 @@ public:
     uint32_t groupId() const { return _groupId; }
     void setGroupId(uint32_t gid);
 
+    // Reuse clears the optical state; the group's id is the layer's own and stays.
+    bool prepareForReuse() override;
+
 protected:
     void onChildInserted(Layer* childLayer, size_t index) override;
     std::string_view getClassName() const override { return "LiquidGlassGroupLayer"; }

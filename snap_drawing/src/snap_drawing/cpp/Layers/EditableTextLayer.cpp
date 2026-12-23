@@ -120,6 +120,11 @@ Rect TextInputSession::getFieldFrame() const {
     return layer != nullptr ? layer->getFrameInRoot() : Rect::makeEmpty();
 }
 
+Rect TextInputSession::getFieldLayoutFrame() const {
+    auto layer = activeLayer();
+    return layer != nullptr ? layer->getLayoutFrameInRoot() : Rect::makeEmpty();
+}
+
 int32_t TextInputSession::getOffsetAtPoint(Point point) const {
     auto layer = activeLayer();
     return layer != nullptr ? layer->getOffsetAtX(point.x - layer->getFrameInRoot().left) : 0;
@@ -483,6 +488,19 @@ Rect EditableTextLayer::getFrameInRoot() const {
     for (Valdi::Ref<Layer> layer(const_cast<EditableTextLayer*>(this)); layer != nullptr;
          layer = Valdi::castOrNull<Layer>(layer->getParent())) {
         origin = layer->convertPointToParent(origin);
+    }
+    const auto& frame = getFrame();
+    return Rect::makeXYWH(origin.x, origin.y, frame.width(), frame.height());
+}
+
+Rect EditableTextLayer::getLayoutFrameInRoot() const {
+    // Frames only: a scroll moves its content by the content layer's frame, so the result follows scrolling,
+    // while translation and scale are left out.
+    auto origin = Point::make(0, 0);
+    for (Valdi::Ref<Layer> layer(const_cast<EditableTextLayer*>(this)); layer != nullptr;
+         layer = Valdi::castOrNull<Layer>(layer->getParent())) {
+        const auto& layerFrame = layer->getFrame();
+        origin = origin.makeOffset(layerFrame.left, layerFrame.top);
     }
     const auto& frame = getFrame();
     return Rect::makeXYWH(origin.x, origin.y, frame.width(), frame.height());

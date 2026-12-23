@@ -36,6 +36,9 @@ struct GalleryRootMetrics {
     SafeArea safeArea;
     // How much of the surface's bottom the on-screen keyboard covers, in points. Zero while hidden.
     float keyboardInset = 0.0f;
+    // The bottom edge of the field being edited where it is laid out, in points from the top of the surface:
+    // scrolled as it is, without any transform. Meaningful while the keyboard is up.
+    float editingFieldBottom = 0.0f;
 };
 
 inline Valdi::StringBox galleryRootComponentPath() {
@@ -57,6 +60,7 @@ inline Valdi::Shared<Valdi::ValueConvertible> makeGalleryRootViewModel(const Gal
     (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(metrics.safeArea.bottom));
     (*map)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(metrics.safeArea.left));
     (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(metrics.keyboardInset));
+    (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(metrics.editingFieldBottom));
     return Valdi::makeShared<ViewModel>(Valdi::Value(map));
 }
 

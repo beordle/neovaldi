@@ -4,6 +4,7 @@
 #include "valdi_glass/scene.hpp"
 
 #include <cstdint>
+#include <optional>
 
 namespace snap::drawing {
 
@@ -19,18 +20,41 @@ enum class SkipOpticalKind : uint8_t {
 
 // Complete Valdi-Glass self-developed optical state attached to every snap::drawing::Layer:
 // Preserves 100% of valdi_glass.wgsl's 7 core capabilities & 5 physical material tiers with ZERO 8-bit bitmap fallback.
+// Grain of frosted opal, in the shader's 0..15 levels.
+inline constexpr uint32_t kOpalFrostGrainLevel = 6;
+// The curvature of a matte vinyl keycap.
+inline constexpr float kVinylSquircleN = 4.5f;
+
+// What a layer's attributes ask for where several of them decide one optical property. Each is
+// empty or false until its attribute is set and again once it is reset; SkipOpticalState::resolve
+// turns them into the properties the scene builder reads.
+struct SkipOpticalRequests {
+    std::optional<valdi_glass::GlassProfile> glass_material; // glassMaterial
+    std::optional<uint32_t> material_flags;                   // materialFlags
+    std::optional<float> squircle_n;                          // squircleN
+    std::optional<bool> has_shadow;                           // hasShadow
+    bool shadow_blur = false;                                 // shadowBlur
+    bool shadow_color = false;                                // shadowColor
+    bool glass_blur_radius = false;                           // glassBlurRadius
+    bool mesh_colors = false;                                 // meshColors
+    bool var_blur_max_lod = false;                            // varBlurMaxLod
+    bool jfa_shape_kind = false;                              // jfaShapeKind
+};
+
 struct SkipOpticalState {
+    // Derived by resolve().
     SkipOpticalKind kind = SkipOpticalKind::Standard;
+    SkipOpticalRequests requests;
 
     // 1. Generic Layer Optical Extensions (Vibrancy, AI Aura, Continuous Squircle / PBT Keycap, Dual Shadow, Compositor3L)
     uint32_t vibrancy = 0;          // MonoSpriteInstance.vibrancy (samples backdropMip for adaptive contrast)
-    float squircle_n = 4.0f;        // 2.0=circle, 4.0=Apple continuous squircle, 4.5=matte Vinyl/PBT keycap
+    float squircle_n = 4.0f;        // 2.0=circle, 4.0=Apple continuous squircle, 4.5=matte Vinyl/PBT keycap; derived by resolve()
     bool has_bg_end = false;
     valdi_glass::Vec4 bg_color_end = {0.0f, 0.0f, 0.0f, 0.0f};
     float grad_angle = 0.0f;        // < -0.5 triggers WGSL AI Aura / Focus outer shockwave glow!
     bool ai_aura = false;
 
-    bool has_apple_shadow = false;
+    bool has_apple_shadow = false;  // derived by resolve()
     float shadow_blur = 20.0f;
     float shadow_offset_y = 8.0f;
     valdi_glass::Vec4 shadow_color = {0.0f, 0.0f, 0.0f, 0.25f};
@@ -50,9 +74,11 @@ struct SkipOpticalState {
     float edr_specular_gain = 1.35f;
     float inner_shadow_strength = 0.06f;
     float outer_stroke_alpha = 0.0f;
-    float vel_x = 0.0f;             // live spring velocity (pt/s) for WGSL liquid squish deformation
+    // Velocity of the surface across the screen (pt/s), which the shader turns into a squish.
+    // LayerRoot filters it once per frame step; the velX and velY attributes set it directly.
+    float vel_x = 0.0f;
     float vel_y = 0.0f;
-    uint32_t material_flags = 0;    // valdi_glass::make_glass_material_flags
+    uint32_t material_flags = 0;    // valdi_glass::make_glass_material_flags; derived by resolve()
 
     // 3. VariableBlurLayer (VariableBlurInstance: Apple 26 progressive Kawase Mip scroll-edge blur)
     float var_blur_grad_x0 = 0.0f;
@@ -84,14 +110,46 @@ struct SkipOpticalState {
     // 6. ExternalTextureLayer (zero-copy Video / Camera / WebView / MapView external GPU texture)
     valdi_glass::ExternalTextureDescriptor external_texture{};
 
-    // 7. Declarative C++ VSync AppleSpring config & live velocity tracker
+    // 7. Declarative C++ VSync AppleSpring config
     float spring_duration = 0.0f;
     float spring_bounce = 0.15f;
     bool has_layout_frame = false;
+    float press_pulse = 0.0f;       // tactile water-drop press refraction inflation
+
+    // 8. Where LayerRoot's motion pass last saw the surface, and in which pass. A layer the
+    // previous pass did not see (hidden, or not in the tree) has no velocity to measure.
     float prev_abs_x = 0.0f;
     float prev_abs_y = 0.0f;
-    bool has_prev_pos = false;
-    float press_pulse = 0.0f;       // tactile water-drop press refraction inflation
+    uint64_t motion_pass = 0;
+
+    // Derives kind, material_flags, squircle_n and has_apple_shadow from `requests`. Call it
+    // after changing a request. `classKind` is the kind of the layer's class
+    // (Layer::defaultOpticalKind); only a Standard layer takes its kind from attributes.
+    void resolve(SkipOpticalKind classKind) {
+        if (classKind != SkipOpticalKind::Standard) {
+            kind = classKind;
+        } else if (requests.mesh_colors) {
+            kind = SkipOpticalKind::MeshGradient;
+        } else if (requests.var_blur_max_lod) {
+            kind = SkipOpticalKind::VariableBlur;
+        } else if (requests.jfa_shape_kind) {
+            kind = SkipOpticalKind::JfaGlass;
+        } else if (requests.glass_blur_radius) {
+            kind = SkipOpticalKind::LiquidGlass;
+        } else {
+            kind = SkipOpticalKind::Standard;
+        }
+
+        // materialFlags is the raw bit field, for what glassMaterial cannot name, so it wins.
+        const auto profile = requests.glass_material.value_or(valdi_glass::GlassProfile::Liquid);
+        const bool vinyl = profile == valdi_glass::GlassProfile::Vinyl;
+        material_flags = requests.material_flags.value_or(valdi_glass::make_glass_material_flags(
+            profile, profile == valdi_glass::GlassProfile::Opal ? kOpalFrostGrainLevel : 0u, vinyl));
+        squircle_n = requests.squircle_n.value_or(vinyl ? kVinylSquircleN : 4.0f);
+
+        // A shadow colour or blur asks for the shadow unless hasShadow says otherwise.
+        has_apple_shadow = requests.has_shadow.value_or(requests.shadow_blur || requests.shadow_color);
+    }
 };
 
 } // namespace snap::drawing

@@ -50,7 +50,7 @@ export type { GlassTabBarItem, GlassTabBarViewModel } from './GlassTabBar';
 export { averageColor, luminance, readableOn, rgbNumber, shade, withAlpha } from './GlassColor';
 export { DARK_GLASS_THEME, LIGHT_GLASS_THEME, makeGlassTheme } from './GlassTheme';
 export type { GlassTheme, GlassThemeSeed } from './GlassTheme';
-export { GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
+export { GlassKeyboard, GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
 export { GlassStore, GlassStoreReader } from './GlassStore';
 export { GlassThemeProvider, GlassThemeSource, GlassThemeStore } from './GlassThemeProvider';
 export { GlassToggle } from './GlassToggle';

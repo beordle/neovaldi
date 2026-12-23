@@ -48,6 +48,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -266,6 +267,11 @@ public:
         return _session != nullptr ? _session->getFieldFrame() : snap::drawing::Rect::makeEmpty();
     }
 
+    // Where the focused field is laid out, or an empty frame when no field is focused.
+    snap::drawing::Rect fieldLayoutFrame() const {
+        return _session != nullptr ? _session->getFieldLayoutFrame() : snap::drawing::Rect::makeEmpty();
+    }
+
     int32_t offsetAt(float x, float y) const {
         return _session != nullptr ? _session->getOffsetAtPoint(snap::drawing::Point::make(x, y)) : 0;
     }
@@ -305,6 +311,7 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
     float safe_bottom = 0.0f;
     float safe_left = 0.0f;
     float keyboard_inset = 0.0f;
+    float editing_field_bottom = 0.0f;
     float pointer_x = 0.28f;
     float pointer_y = 0.22f;
     float prev_touch_x = 0.0f;
@@ -315,7 +322,8 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
     bool frame_dirty = true;
     bool root_attached = false;
     // Hash of the scene the page last presented, to tell a frame that changed nothing.
-    uint64_t presented_scene_hash = 0;
+    // Empty until a scene has been presented, and again once the page asks to be given it anew.
+    std::optional<uint64_t> presented_scene_hash;
     uint32_t frame_seq = 0;
 
     void onNeedsProcessFrame(snap::drawing::LayerRoot&) override {
@@ -357,6 +365,7 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
             .compact = is_compact,
             .safeArea = {safe_top, safe_right, safe_bottom, safe_left},
             .keyboardInset = keyboard_inset,
+            .editingFieldBottom = editing_field_bottom,
         });
     }
 
@@ -650,8 +659,12 @@ void neovaldi_set_keyboard_inset(float bottom_pts) {
     auto* s = g_session.get();
     if (!s) return;
     bottom_pts = std::max(0.0f, bottom_pts);
-    if (bottom_pts == s->keyboard_inset) return;
+    // The field is read when the keyboard is reported, which is after it took focus.
+    const float field_bottom =
+        bottom_pts > 0.0f && s->text_input != nullptr ? s->text_input->fieldLayoutFrame().bottom : 0.0f;
+    if (bottom_pts == s->keyboard_inset && field_bottom == s->editing_field_bottom) return;
     s->keyboard_inset = bottom_pts;
+    s->editing_field_bottom = field_bottom;
     s->updateRootViewModel();
 }
 
@@ -764,8 +777,11 @@ void neovaldi_wheel_event(float pt_x, float pt_y, float dx_pts, float dy_pts, do
     s->frame_dirty = true;
 }
 
+// Steps the layer tree and builds the scene when anything may have changed, and returns whether
+// the page has a new scene to present. The layer tree times its animations and the motion of
+// its glass from the clock, so the page's frame interval is not used.
 EMSCRIPTEN_KEEPALIVE
-int neovaldi_step_frame(float dt_sec) {
+int neovaldi_step_frame(float /*dt_sec*/) {
     auto* s = g_session.get();
     if (!s || s->layer_root == nullptr) return 0;
 
@@ -792,21 +808,16 @@ int neovaldi_step_frame(float dt_sec) {
     }
     (void)stepped;
 
-    float clamped_dt = std::clamp(dt_sec, 0.001f, 0.05f);
     s->atlas.begin_frame();
     s->scene_builder.setPointerNormalized(s->pointer_x, s->pointer_y);
-    s->scene_builder.buildScene(
-        *s->layer_root, s->scene, s->atlas, s->width_pts, s->height_pts, s->density, clamped_dt);
-    for (auto& mg : s->scene.mesh_grads) {
-        mg.time_sec = 0.0f;
-    }
+    s->scene_builder.buildScene(*s->layer_root, s->scene, s->atlas, s->width_pts, s->height_pts, s->density);
 
     // Many steps change nothing on screen: a finger resting on the glass, a gesture still being
     // recognised, a state change that renders the same tree. The page presents only a scene
     // that differs from the one it last presented, or whose glyphs still need uploading.
     const uint64_t scene_hash = s->scene.content_hash();
     const bool atlas_changed = s->atlas.is_dirty() || s->atlas.is_color_dirty();
-    if (scene_hash == s->presented_scene_hash && !atlas_changed) {
+    if (s->presented_scene_hash == scene_hash && !atlas_changed) {
         return 0;
     }
     s->presented_scene_hash = scene_hash;
@@ -821,6 +832,18 @@ EMSCRIPTEN_KEEPALIVE
 uintptr_t neovaldi_get_header_ptr() {
     auto* s = g_session.get();
     return s ? reinterpret_cast<uintptr_t>(&s->header) : 0;
+}
+
+// Forgets what the page was last given, for a page whose GPU resources are gone (a lost
+// device): the next neovaldi_step_frame presents the scene again, and both atlases are handed
+// over whole.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_invalidate_presentation() {
+    auto* s = g_session.get();
+    if (!s) return;
+    s->presented_scene_hash.reset();
+    s->atlas.mark_all_dirty();
+    s->frame_dirty = true;
 }
 
 EMSCRIPTEN_KEEPALIVE

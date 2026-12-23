@@ -69,6 +69,13 @@ public:
      * session ended.
      */
     Rect getFieldFrame() const;
+    /**
+     * Where the field is laid out in its root's coordinates, scrolled as it is but leaving out any transform on
+     * the field or the layers around it. A host reports this with the keyboard, so that a field which moves itself
+     * clear of the keyboard measures from where it belongs and not from where it has moved to. Empty once the
+     * session ended.
+     */
+    Rect getFieldLayoutFrame() const;
     /** The text offset nearest to `point`, which is in the root's coordinates. */
     int32_t getOffsetAtPoint(Point point) const;
     /** The return key: ends the session when the field closes on return, which a textfield does by default. */

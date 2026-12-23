@@ -42,6 +42,11 @@ export interface TahoeGlassViewModel {
   safeAreaLeft?: number;
   /** How much of the bottom the on-screen keyboard covers, in points. */
   keyboardInset?: number;
+  /**
+   * The bottom edge of the field being edited, where it is laid out, measured down from the top of
+   * the surface. Only meaningful while the keyboard is up.
+   */
+  editingFieldBottom?: number;
 }
 
 /**
@@ -136,15 +141,21 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.syncKeyboard();
   };
 
-  /** Tells the controls where the keyboard's top edge is, so the field being edited clears it. */
+  /** Passes on what the host reports about the keyboard, so the field being edited clears it. */
   private syncKeyboard(): void {
     const inset = this.viewModel?.keyboardInset ?? 0;
-    const top = inset > 0 && this.rootHeight > 0 ? this.rootHeight - inset : undefined;
-    this.animate(GlassMotion.settle, () => this.keyboardStore.set(top));
+    const keyboard =
+      inset > 0 && this.rootHeight > 0
+        ? { top: this.rootHeight - inset, fieldBottom: this.viewModel?.editingFieldBottom ?? 0 }
+        : undefined;
+    this.animate(GlassMotion.settle, () => this.keyboardStore.report(keyboard));
   }
 
   onViewModelUpdate(previous?: TahoeGlassViewModel): void {
-    if (previous?.keyboardInset !== this.viewModel?.keyboardInset) {
+    if (
+      previous?.keyboardInset !== this.viewModel?.keyboardInset ||
+      previous?.editingFieldBottom !== this.viewModel?.editingFieldBottom
+    ) {
       this.syncKeyboard();
     }
   }

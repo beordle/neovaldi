@@ -1,14 +1,38 @@
 import { createProviderComponentWithKeyName } from 'valdi_core/src/provider/createProvider';
 import { GlassStore } from './GlassStore';
 
+/** The on-screen keyboard and the field it is typing into, as the app's host reports them. */
+export interface GlassKeyboard {
+  /** The keyboard's top edge, measured down from the top of the app's root. */
+  top: number;
+  /**
+   * The bottom edge of the field being edited where it is laid out, in the same coordinates:
+   * scrolled as it is, but not moved by the field's own avoidance.
+   */
+  fieldBottom: number;
+}
+
 /**
- * Where the on-screen keyboard's top edge is, measured down from the top of the app's root, or
- * undefined while the keyboard is hidden. The app keeps it current from what its host reports;
- * a control being edited reads it to stay clear of the keyboard.
+ * The keyboard while it is up, undefined while it is hidden. The app keeps it current from what
+ * its host reports; the field being edited reads it to stay clear of the keyboard.
  */
-export class GlassKeyboardStore extends GlassStore<number | undefined> {
+export class GlassKeyboardStore extends GlassStore<GlassKeyboard | undefined> {
   constructor() {
     super(undefined);
+  }
+
+  /** Sets the keyboard, keeping the current value when nothing in it changed. */
+  report(keyboard: GlassKeyboard | undefined): void {
+    const current = this.current;
+    if (
+      keyboard !== undefined &&
+      current !== undefined &&
+      keyboard.top === current.top &&
+      keyboard.fieldBottom === current.fieldBottom
+    ) {
+      return;
+    }
+    this.set(keyboard);
   }
 }
 

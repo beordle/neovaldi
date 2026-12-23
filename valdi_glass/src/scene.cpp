@@ -1,5 +1,6 @@
 #include "valdi_glass/scene.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -53,14 +54,61 @@ void GlassScene::reset(float w, float h, float scale, Vec4 clear) {
     batches.clear();
     active_layer = CompositorLayer::Auto;
     seen_glass_in_auto = false;
+    clip_chains.clear();
     // Clip 0 is always the full viewport.
-    clips.push_back({0.0f, 0.0f, w, h, 0.0f, 4.0f, 0.0f, 0.0f});
+    clips.push_back({0.0f, 0.0f, w, h, 0.0f, 4.0f, 0u, 0u});
+    clip_chains.push_back({{0.0f, 0.0f, w, h}, 0u});
 }
 
-uint32_t GlassScene::push_clip(Rect r, float radius, float squircle_n) {
-    uint32_t id = static_cast<uint32_t>(clips.size());
-    clips.push_back({r.x, r.y, r.w, r.h, radius, squircle_n, 0.0f, 0.0f});
+namespace {
+
+Rect intersect(const Rect& a, const Rect& b) {
+    const float x0 = std::max(a.x, b.x);
+    const float y0 = std::max(a.y, b.y);
+    const float x1 = std::min(a.x + a.w, b.x + b.w);
+    const float y1 = std::min(a.y + a.h, b.y + b.h);
+    return {x0, y0, std::max(0.0f, x1 - x0), std::max(0.0f, y1 - y0)};
+}
+
+// Below this radius the shader tests a clip as a plain rectangle.
+constexpr float kMinRoundedClipRadius = 0.5f;
+
+}  // namespace
+
+uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, float radius, float squircle_n) {
+    if (parent >= clips.size()) parent = 0;
+    const Rect bounds = intersect(r, clip_chains[parent].bounds);
+    const auto depth_under = [this](uint32_t link) { return link == 0 ? 1u : clip_chains[link].depth + 1u; };
+
+    if (radius > kMinRoundedClipRadius) {
+        if (depth_under(parent) > kMaxClipChainDepth) {
+            // The chain is full: its bounding rectangle stands in for it.
+            const Rect parent_bounds = clip_chains[parent].bounds;
+            parent = static_cast<uint32_t>(clips.size());
+            clips.push_back({parent_bounds.x, parent_bounds.y, parent_bounds.w, parent_bounds.h, 0.0f, 4.0f, 0u, 0u});
+            clip_chains.push_back({parent_bounds, 1u});
+        }
+        // The corners belong to the layer's own rectangle, so it is kept whole and the chain
+        // does the cutting.
+        const uint32_t id = static_cast<uint32_t>(clips.size());
+        clips.push_back({r.x, r.y, r.w, r.h, radius, squircle_n, parent, 0u});
+        clip_chains.push_back({bounds, depth_under(parent)});
+        return id;
+    }
+
+    // Rectangles intersect into one rectangle, so a plain clip takes in the plain clips above
+    // it and links to the nearest rounded one. `bounds` already holds the rectangle of the whole
+    // chain, so a full chain is dropped without letting anything out of it.
+    uint32_t link = clips[parent].radius > kMinRoundedClipRadius ? parent : clips[parent].parent;
+    if (depth_under(link) > kMaxClipChainDepth) link = 0;
+    const uint32_t id = static_cast<uint32_t>(clips.size());
+    clips.push_back({bounds.x, bounds.y, bounds.w, bounds.h, 0.0f, squircle_n, link, 0u});
+    clip_chains.push_back({bounds, depth_under(link)});
     return id;
+}
+
+Rect GlassScene::clip_bounds(uint32_t clip_id) const {
+    return clip_chains[clip_id < clip_chains.size() ? clip_id : 0].bounds;
 }
 
 static CompositorLayer resolve_batch_layer(GlassScene& sc, BatchKind kind) {
@@ -355,10 +403,24 @@ uint64_t GlassScene::background_hash() const {
     // The pointer is left out: no shader that draws into the background reads it, and hashing it
     // threw the cached wallpaper away on every hover.
     h.value(clear_color);
-    h.array(clips);
 
-    auto hash_range = [&h](const auto& instances, const DrawBatch& b) {
-        h.bytes(instances.data() + b.offset, static_cast<size_t>(b.count) * sizeof(instances[0]));
+    // An instance is hashed with the clips it is drawn through in place of its clip id: the id
+    // is a position in `clips`, which shifts when another layer adds or drops a clip.
+    auto hash_range = [&h, this](const auto& instances, const DrawBatch& b) {
+        for (uint32_t i = b.offset; i < b.offset + b.count && i < instances.size(); ++i) {
+            auto instance = instances[i];
+            uint32_t clip = instance.clip_id;
+            instance.clip_id = 0;
+            h.value(instance);
+            uint32_t links = 0;
+            for (; clip != 0 && clip < clips.size() && links < kMaxClipChainDepth; ++links) {
+                ClipRect link = clips[clip];
+                clip = link.parent;
+                link.parent = 0;
+                h.value(link);
+            }
+            h.value(links);
+        }
     };
 
     bool background_ended = false;

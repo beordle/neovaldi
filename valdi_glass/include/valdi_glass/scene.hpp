@@ -169,13 +169,19 @@ struct alignas(16) MeshGradientInstance {
     uint32_t clip_id;
 };
 
+// One clip of a chain. A point is inside clip `i` when it is inside the rounded rectangle of
+// `i` and of every clip reached by following `parent`; clip 0 is the viewport and ends the chain.
+// The shader follows at most kMaxClipChainDepth links (CLIP_CHAIN_MAX in valdi_glass.wgsl), and
+// GlassScene::push_child_clip never builds a longer chain.
 struct alignas(16) ClipRect {
     float x, y, w, h;
     float radius = 0.0f;
     float squircle_n = 4.0f;
-    float _pad0 = 0.0f;
-    float _pad1 = 0.0f;
+    uint32_t parent = 0;
+    uint32_t _pad1 = 0;
 };
+
+constexpr uint32_t kMaxClipChainDepth = 6;
 
 // Damped spring animator (matches Valdi IViewManager::createAnimator stiffness/damping).
 // The Web compositor reads these arrays straight out of Wasm memory at fixed strides
@@ -245,6 +251,13 @@ struct GlassScene {
     Vec4 clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
 
     std::vector<ClipRect> clips;
+    // For each clip, what its whole chain amounts to: the rectangle every clip of the chain
+    // contains, and how many clips the shader visits. Kept for building and culling, not drawn.
+    struct ClipChain {
+        Rect bounds;
+        uint32_t depth = 0;
+    };
+    std::vector<ClipChain> clip_chains;
     std::vector<ShadowInstance> shadows;
     std::vector<QuadInstance> quads;
     std::vector<MonoSpriteInstance> mono_sprites;
@@ -258,7 +271,17 @@ struct GlassScene {
     bool seen_glass_in_auto = false;
 
     void reset(float w, float h, float scale, Vec4 clear = {0.0f, 0.0f, 0.0f, 1.0f});
-    uint32_t push_clip(Rect r, float radius = 0.0f, float squircle_n = 4.0f);
+    // Adds the clip of a rounded rectangle nested in clip `parent`, and returns its id. What is
+    // drawn with that id is clipped by the rectangle and by everything `parent` clips. A chain
+    // that would grow past kMaxClipChainDepth keeps its nearest clips exact and replaces the
+    // rest by their bounding rectangle, so far ancestors lose their rounded corners only.
+    uint32_t push_child_clip(uint32_t parent, Rect r, float radius = 0.0f, float squircle_n = 4.0f);
+    // A clip nested in nothing but the viewport.
+    uint32_t push_clip(Rect r, float radius = 0.0f, float squircle_n = 4.0f) {
+        return push_child_clip(0, r, radius, squircle_n);
+    }
+    // The rectangle that contains everything clip `clip_id` lets through.
+    Rect clip_bounds(uint32_t clip_id) const;
     void push_shadow(const ShadowInstance& s);
     void push_quad(const QuadInstance& q);
     void push_mono_sprite(const MonoSpriteInstance& sp);
@@ -279,6 +302,8 @@ struct GlassScene {
     // A hash of what the Background layer draws, or 0 when its picture cannot be reused: it
     // shows an external texture, or it is not drawn wholly before the other layers. A renderer
     // that kept the background and its blur pyramid for the same non-zero hash can reuse them.
+    // Clips count by value and only where a background instance is drawn through them, so a
+    // clip that moves in another layer leaves the hash alone.
     uint64_t background_hash() const;
 };
 

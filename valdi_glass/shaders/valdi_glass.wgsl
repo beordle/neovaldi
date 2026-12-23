@@ -49,10 +49,18 @@ struct JfaUniforms {
     inst_index: u32,
 };
 
+// One clip of a chain (valdi_glass::ClipRect): a point is inside when it is inside this rounded
+// rectangle and every clip reached through `parent`. Clip 0 is the viewport and ends the chain.
 struct ClipRect {
     rect: vec4<f32>,
-    params: vec4<f32>, // x = radius, y = squircle_n
+    radius: f32,
+    squircle_n: f32,
+    parent: u32,
+    _pad1: u32,
 };
+
+// valdi_glass::kMaxClipChainDepth.
+const CLIP_CHAIN_MAX: u32 = 6u;
 
 struct QuadInstance {
     bounds: vec4<f32>,
@@ -415,6 +423,16 @@ fn apple_subpixel_gauss_weight(dist: f32, inv_sigma: f32) -> f32 {
     let x2 = x * x;
     return max(0.0, (((-0.00412 * x2 + 0.04166) * x2 - 0.1998) * x2 + 0.5) * 2.0 - x2 * 0.08);
 }
+// How much of a pixel at `pt` one clip of a chain lets through. `aa_half` is half the width of
+// the rounded edge, in points; the straight sides cut hard.
+fn clip_rect_coverage(cr: ClipRect, pt: vec2<f32>, aa_half: f32) -> f32 {
+    let cl = cr.rect;
+    if (pt.x < cl.x || pt.y < cl.y || pt.x > cl.x + cl.z || pt.y > cl.y + cl.w) { return 0.0; }
+    if (cr.radius <= 0.5) { return 1.0; }
+    let ch = cl.zw * 0.5;
+    let cd = sd_squircle_grad(pt - (cl.xy + ch), ch, cr.radius, max(cr.squircle_n, 2.0)).x;
+    return 1.0 - smoothstep(-aa_half, aa_half, cd);
+}
 // @common-end
 
 // @stage fullscreen
@@ -437,6 +455,20 @@ const OPT_QUAD_FX: bool = true;
 @group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
 @group(0) @binding(1) var<storage, read> s_quads: array<QuadInstance>;
 @group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+
+// How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
+// that binds s_clips declares this same function, since a stage is compiled on its own.
+fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
+    var cov = 1.0;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        cov *= clip_rect_coverage(cr, pt, aa_half);
+        if (cov <= 0.001) { return 0.0; }
+        id = cr.parent;
+    }
+    return cov;
+}
 
 struct QuadOut {
     @builtin(position) position: vec4<f32>,
@@ -477,16 +509,8 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 
 @fragment
 fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
-    let cr = s_clips[in.clip_id];
-    let cl = cr.rect;
-    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
-    var clip_cov = 1.0;
-    if (cr.params.x > 0.5) {
-        let ch = cl.zw * 0.5;
-        let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
-        clip_cov = 1.0 - smoothstep(-in.inv_scale * 0.5, in.inv_scale * 0.5, cd);
-        if (clip_cov <= 0.001) { discard; }
-    }
+    let clip_cov = clip_coverage(in.clip_id, in.world_pt, in.inv_scale * 0.5);
+    if (clip_cov <= 0.001) { discard; }
     let dn = sd_squircle_grad(in.local_pt, in.half_size, in.params.x, in.params.z);
     let d = dn.x;
     let aa = in.inv_scale;
@@ -567,6 +591,20 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
 @group(0) @binding(1) var<storage, read> s_shadows: array<ShadowInstance>;
 @group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
 
+// How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
+// that binds s_clips declares this same function, since a stage is compiled on its own.
+fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
+    var cov = 1.0;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        cov *= clip_rect_coverage(cr, pt, aa_half);
+        if (cov <= 0.001) { return 0.0; }
+        id = cr.parent;
+    }
+    return cov;
+}
+
 struct ShadowOut {
     @builtin(position) position: vec4<f32>,
     @location(0) local_pt: vec2<f32>,
@@ -604,18 +642,9 @@ fn shadow_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
 
 @fragment
 fn shadow_fs(in: ShadowOut) -> @location(0) vec4<f32> {
-    let cr = s_clips[in.clip_id];
-    let cl = cr.rect;
-    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
-    var clip_cov = 1.0;
-    if (cr.params.x > 0.5) {
-        let ch = cl.zw * 0.5;
-        let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
-        // One physical pixel of edge, as on quads and glass.
-        let clip_aa = 0.5 / max(u_frame.scale_factor, 1.0);
-        clip_cov = 1.0 - smoothstep(-clip_aa, clip_aa, cd);
-        if (clip_cov <= 0.001) { discard; }
-    }
+    // One physical pixel of edge, as on quads and glass.
+    let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
+    if (clip_cov <= 0.001) { discard; }
     let d_caster = sd_squircle_grad(in.caster_pt, in.caster_hs, in.params.x, in.params.z).x;
     if (d_caster < -0.75) { discard; }
     let outside_mask = smoothstep(-0.75, 0.75, d_caster);
@@ -633,6 +662,20 @@ fn shadow_fs(in: ShadowOut) -> @location(0) vec4<f32> {
 @group(0) @binding(3) var t_tex0: texture_2d<f32>;
 @group(0) @binding(4) var t_tex1: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
+
+// How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
+// that binds s_clips declares this same function, since a stage is compiled on its own.
+fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
+    var cov = 1.0;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        cov *= clip_rect_coverage(cr, pt, aa_half);
+        if (cov <= 0.001) { return 0.0; }
+        id = cr.parent;
+    }
+    return cov;
+}
 
 struct SpriteOut {
     @builtin(position) position: vec4<f32>,
@@ -664,18 +707,9 @@ fn sprite_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
 
 @fragment
 fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
-    let cr = s_clips[in.clip_id];
-    let cl = cr.rect;
-    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
-    var clip_cov = 1.0;
-    if (cr.params.x > 0.5) {
-        let ch = cl.zw * 0.5;
-        let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
-        // One physical pixel of edge, as on quads and glass.
-        let clip_aa = 0.5 / max(u_frame.scale_factor, 1.0);
-        clip_cov = 1.0 - smoothstep(-clip_aa, clip_aa, cd);
-        if (clip_cov <= 0.001) { discard; }
-    }
+    // One physical pixel of edge, as on quads and glass.
+    let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
+    if (clip_cov <= 0.001) { discard; }
     // Works identically for native R8Unorm (r=cov, a=1) AND WebGPU Canvas2D RGBA8 white text (r=1, a=cov)!
     // Use textureSampleLevel(..., 0.0) so WebGPU/Tint uniformity validator passes after clip discard.
     let tex = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
@@ -709,6 +743,20 @@ fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
 @group(0) @binding(3) var t_tex0: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
 
+// How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
+// that binds s_clips declares this same function, since a stage is compiled on its own.
+fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
+    var cov = 1.0;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        cov *= clip_rect_coverage(cr, pt, aa_half);
+        if (cov <= 0.001) { return 0.0; }
+        id = cr.parent;
+    }
+    return cov;
+}
+
 struct PolyOut {
     @builtin(position) position: vec4<f32>,
     @location(0) local_pt: vec2<f32>,
@@ -739,13 +787,13 @@ fn poly_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 
 @fragment
 fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
-    let cl = s_clips[in.clip_id].rect;
-    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
-    var cov = 1.0;
+    let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
+    if (clip_cov <= 0.001) { discard; }
+    var cov = clip_cov;
     if (in.params.y > 0.01) {
         let d = sd_squircle_grad(in.local_pt, in.half_size, in.params.y, in.params.z).x;
         let aa = in.params.w;
-        cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+        cov = clip_cov * (1.0 - smoothstep(-aa * 0.5, aa * 0.5, d));
         if (cov <= 0.001) { discard; }
     }
     let texel = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
@@ -758,6 +806,20 @@ fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
 @group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
 @group(0) @binding(1) var<storage, read> s_meshes: array<MeshGradientInstance>;
 @group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+
+// How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
+// that binds s_clips declares this same function, since a stage is compiled on its own.
+fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
+    var cov = 1.0;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        cov *= clip_rect_coverage(cr, pt, aa_half);
+        if (cov <= 0.001) { return 0.0; }
+        id = cr.parent;
+    }
+    return cov;
+}
 
 struct MeshOut {
     @builtin(position) position: vec4<f32>,
@@ -790,13 +852,13 @@ fn mesh_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 
 @fragment
 fn mesh_fs(in: MeshOut) -> @location(0) vec4<f32> {
-    let cl = s_clips[in.clip_id].rect;
-    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
-    var cov = 1.0;
+    let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
+    if (clip_cov <= 0.001) { discard; }
+    var cov = clip_cov;
     if (in.params.x > 0.01) {
         let d = sd_squircle_grad(in.local_pt, in.half_size, in.params.x, in.params.y).x;
         let aa = in.params.z;
-        cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+        cov = clip_cov * (1.0 - smoothstep(-aa * 0.5, aa * 0.5, d));
         if (cov <= 0.001) { discard; }
     }
     let mg = s_meshes[in.inst_id];
@@ -913,6 +975,20 @@ fn blur_up_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
 @group(0) @binding(3) var t_tex0: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
 
+// How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
+// that binds s_clips declares this same function, since a stage is compiled on its own.
+fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
+    var cov = 1.0;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        cov *= clip_rect_coverage(cr, pt, aa_half);
+        if (cov <= 0.001) { return 0.0; }
+        id = cr.parent;
+    }
+    return cov;
+}
+
 struct VarBlurOut {
     @builtin(position) position: vec4<f32>,
     @location(0) local_pt: vec2<f32>,
@@ -948,12 +1024,12 @@ fn var_blur_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
 
 @fragment
 fn var_blur_fs(in: VarBlurOut) -> @location(0) vec4<f32> {
-    let cl = s_clips[in.clip_id].rect;
-    if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
-    var cov = 1.0;
+    let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
+    if (clip_cov <= 0.001) { discard; }
+    var cov = clip_cov;
     if (in.params.y > 0.01) {
         let d = sd_squircle_grad(in.local_pt, in.half_size, in.params.y, in.params.z).x;
-        cov = 1.0 - smoothstep(-in.params.w * 0.5, in.params.w * 0.5, d);
+        cov = clip_cov * (1.0 - smoothstep(-in.params.w * 0.5, in.params.w * 0.5, d));
         if (cov <= 0.001) { discard; }
     }
     let gdir = in.grad.zw - in.grad.xy;
@@ -988,6 +1064,45 @@ const OPT_GLASS_PRESS: bool = true;
 @group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
 @group(0) @binding(3) var t_tex0: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
+
+// How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
+// that binds s_clips declares this same function, since a stage is compiled on its own.
+fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
+    var cov = 1.0;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        cov *= clip_rect_coverage(cr, pt, aa_half);
+        if (cov <= 0.001) { return 0.0; }
+        id = cr.parent;
+    }
+    return cov;
+}
+
+// The rectangle every clip of a chain contains (`outer`), and that rectangle pulled in past each
+// clip's rounded corners (`inner`), where no clip of the chain cuts anything. Both are
+// xy = min, zw = max.
+struct ClipChainBox {
+    outer: vec4<f32>,
+    inner: vec4<f32>,
+};
+
+fn clip_chain_box(clip_id: u32) -> ClipChainBox {
+    var box: ClipChainBox;
+    box.outer = vec4<f32>(-1e9, -1e9, 1e9, 1e9);
+    box.inner = box.outer;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        let lo = cr.rect.xy;
+        let hi = cr.rect.xy + cr.rect.zw;
+        let pad = vec2<f32>(max(cr.radius, 0.0) + 1.0);
+        box.outer = vec4<f32>(max(box.outer.xy, lo), min(box.outer.zw, hi));
+        box.inner = vec4<f32>(max(box.inner.xy, lo + pad), min(box.inner.zw, hi - pad));
+        id = cr.parent;
+    }
+    return box;
+}
 
 struct GlassOut {
     @builtin(position) position: vec4<f32>,
@@ -1053,12 +1168,9 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
     bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
     let g0 = s_glasses[base_offset];
-    let clip_id = g0.is_nested >> 16u;
-    if (clip_id != 0u) {
-        let cl = s_clips[clip_id].rect;
-        bmin = max(bmin, cl.xy);
-        bmax = min(bmax, cl.xy + cl.zw);
-    }
+    let clip_box = clip_chain_box(g0.is_nested >> 16u);
+    bmin = max(bmin, clip_box.outer.xy);
+    bmax = min(bmax, clip_box.outer.zw);
     if (bmax.x <= bmin.x || bmax.y <= bmin.y) {
         var d0: GlassOut;
         d0.position = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
@@ -1080,12 +1192,8 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
         let margin = g.radius * 0.34 + outer_bevel + 3.0;
         var hmin = g.bounds.xy + vec2<f32>(margin);
         var hmax = g.bounds.xy + g.bounds.zw - vec2<f32>(margin);
-        if (clip_id != 0u) {
-            let cr = s_clips[clip_id];
-            let cr_pad = max(cr.params.x, 0.0) + 1.0;
-            hmin = max(hmin, cr.rect.xy + vec2<f32>(cr_pad));
-            hmax = min(hmax, cr.rect.xy + cr.rect.zw - vec2<f32>(cr_pad));
-        }
+        hmin = max(hmin, clip_box.inner.xy);
+        hmax = min(hmax, clip_box.inner.zw);
         hmin = clamp(hmin, bmin, bmax);
         hmax = clamp(hmax, bmin, bmax);
         if (g.blur_lod >= 0.45 && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
@@ -1125,19 +1233,15 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
     let base_offset = u_glass.batch_offset + iid;
     if (u_glass.batch_count == 1u) {
         let g = s_glasses[base_offset];
-        let clip_id = g.is_nested >> 16u;
+        let clip_box = clip_chain_box(g.is_nested >> 16u);
         let press_pulse = clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0);
         let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
         let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
         let margin = g.radius * 0.34 + outer_bevel + 3.0;
         var hmin = clamp(g.bounds.xy + vec2<f32>(margin), vec2<f32>(0.0), u_glass.viewport_pts);
         var hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), vec2<f32>(0.0), u_glass.viewport_pts);
-        if (clip_id != 0u) {
-            let cr = s_clips[clip_id];
-            let cr_pad = max(cr.params.x, 0.0) + 1.0;
-            hmin = max(hmin, cr.rect.xy + vec2<f32>(cr_pad));
-            hmax = min(hmax, cr.rect.xy + cr.rect.zw - vec2<f32>(cr_pad));
-        }
+        hmin = max(hmin, clip_box.inner.xy);
+        hmax = min(hmax, clip_box.inner.zw);
         if (g.blur_lod >= 0.45 && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
             let pos = mix(hmin, hmax, quad_corner(vid));
             var o: GlassOut;
@@ -1206,12 +1310,9 @@ fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
     bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
     let g0 = s_glasses[base_offset];
-    let clip_id = g0.is_nested >> 16u;
-    if (clip_id != 0u) {
-        let cl = s_clips[clip_id].rect;
-        bmin = max(bmin, cl.xy);
-        bmax = min(bmax, cl.xy + cl.zw);
-    }
+    let clip_box = clip_chain_box(g0.is_nested >> 16u);
+    bmin = max(bmin, clip_box.outer.xy);
+    bmax = min(bmax, clip_box.outer.zw);
     if (bmax.x <= bmin.x || bmax.y <= bmin.y) {
         var d0: GlassOut;
         d0.position = vec4<f32>(-2.0, -2.0, 0.0, 1.0);
@@ -1378,19 +1479,8 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     }
     // Analytic physical-pixel AA (eliminates mobile 2x2 coarse fwidth() stairstepping on curved glass rims!)
     let aa = max(u_glass.inv_scale, 0.25);
-    let clip_id = g.is_nested >> 16u;
-    var clip_cov = 1.0;
-    if (clip_id != 0u) {
-        let cr = s_clips[clip_id];
-        let cl = cr.rect;
-        if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
-        if (cr.params.x > 0.5) {
-            let ch = cl.zw * 0.5;
-            let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
-            clip_cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, cd);
-            if (clip_cov <= 0.001) { discard; }
-        }
-    }
+    let clip_cov = clip_coverage(g.is_nested >> 16u, in.world_pt, aa * 0.5);
+    if (clip_cov <= 0.001) { discard; }
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
     if (dist > 24.0) { discard; }
     let is_nested_flag = (g.is_nested & 1u) != 0u;
@@ -1573,19 +1663,8 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     // Analytic physical-pixel AA (zero 2x2 fwidth blockiness on curved pills & circles)
     let aa = max(u_glass.inv_scale, 0.25);
     if (dist > 1.25) { discard; }
-    let clip_id = g.is_nested >> 16u;
-    var clip_cov = 1.0;
-    if (clip_id != 0u) {
-        let cr = s_clips[clip_id];
-        let cl = cr.rect;
-        if (in.world_pt.x < cl.x || in.world_pt.y < cl.y || in.world_pt.x > cl.x + cl.z || in.world_pt.y > cl.y + cl.w) { discard; }
-        if (cr.params.x > 0.5) {
-            let ch = cl.zw * 0.5;
-            let cd = sd_squircle_grad(in.world_pt - (cl.xy + ch), ch, cr.params.x, max(cr.params.y, 2.0)).x;
-            clip_cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, cd);
-            if (clip_cov <= 0.001) { discard; }
-        }
-    }
+    let clip_cov = clip_coverage(g.is_nested >> 16u, in.world_pt, aa * 0.5);
+    if (clip_cov <= 0.001) { discard; }
     let inward = max(-dist, 0.0);
     let inner_bevel = max(g.inner_bevel_width, 1.0);
     let press_bloom = select(0.0, clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);

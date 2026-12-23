@@ -26,8 +26,7 @@ public:
                     valdi_glass::TextAtlas& atlas,
                     float viewportW,
                     float viewportH,
-                    float scaleFactor,
-                    float dtSec);
+                    float scaleFactor);
 
 private:
     void emitLayer(Layer& layer,
@@ -37,7 +36,6 @@ private:
                    uint32_t clipId,
                    uint32_t glassDepth,
                    uint32_t inheritedVibrancy,
-                   float dtSec,
                    valdi_glass::GlassScene& outScene,
                    valdi_glass::TextAtlas& atlas);
 
@@ -48,7 +46,6 @@ private:
                                      uint32_t childClipId,
                                      uint32_t nextGlassDepth,
                                      uint32_t childVibrancy,
-                                     float dtSec,
                                      valdi_glass::GlassScene& outScene,
                                      valdi_glass::TextAtlas& atlas);
 
