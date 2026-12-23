@@ -8,10 +8,11 @@ import { GalleryOpticsSource } from '../theme/GalleryOptics';
 type ExhibitRestorer = (partial: object, motion: SpringAnimationOptions) => void;
 
 /**
- * Keeps each exhibit's state while its page is not on screen. A page is unmounted when the
- * visitor switches tabs; an exhibit hands its state over on the way out and picks it up again
- * when the page comes back. It also knows which exhibits are on screen, so a change addressed
- * to an exhibit by name reaches whichever instance of it is alive.
+ * Keeps each exhibit's state while the exhibit is not alive. A tab's page stays alive while
+ * another tab shows, but an exhibit is unmounted when its page swaps it for another or the layout
+ * changes between phone and desktop; it hands its state over on the way out and picks it up again
+ * when it comes back. It also knows which exhibits are alive, so a change addressed to an exhibit
+ * by name reaches whichever instance of it there is.
  */
 export class ExhibitMemory {
   private readonly remembered: { [key: string]: object | undefined } = {};
