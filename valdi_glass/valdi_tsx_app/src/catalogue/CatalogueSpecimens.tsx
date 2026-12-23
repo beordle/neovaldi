@@ -53,8 +53,10 @@ import {
   GlassStepperSpecimen,
 } from './specimens/InputSpecimens';
 import {
+  GLASS_FOCUS_RING_SPECIMEN_HEIGHT,
   GLASS_PAGER_SPECIMEN_HEIGHT,
   GLASS_TAB_BAR_SPECIMEN_HEIGHT,
+  GlassFocusRingSpecimen,
   GlassPagerSpecimen,
   GlassTabBarSpecimen,
 } from './specimens/NavigationSpecimens';
@@ -230,6 +232,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <GlassPagerSpecimen />;
+    },
+  },
+  GlassFocusRing: {
+    height: GLASS_FOCUS_RING_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassFocusRingSpecimen />;
     },
   },
   GlassIcon: {

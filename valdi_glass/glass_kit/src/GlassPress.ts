@@ -1,5 +1,5 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
+import { HoverEvent, TouchEvent } from 'valdi_tsx/src/GestureEvents';
 import { glassInteraction } from './GlassInteraction';
 import { GlassMotion } from './GlassMotion';
 
@@ -15,6 +15,8 @@ export const PRESSED_DIM = 0.58;
 
 export interface PressState {
   pressed: boolean;
+  /** Whether a pointer that can hover, a mouse or a pen, is over the element. Never set by a finger. */
+  hovered?: boolean;
 }
 
 /**
@@ -32,6 +34,10 @@ let pressHolder: PressableComponent<any> | undefined;
  * shows as pressed. The owner's tap handler runs inside an animation transaction, so whatever
  * it changes animates along with the release. An element that is not tappable, or that a
  * subclass says is disabled (`pressEnabled`), ignores the finger.
+ *
+ * A subclass that also gives its element `onHoverChange={this.onPressHover}` can style it from
+ * `this.hovered` while a mouse or a pen is over it. Only a host with such a pointer reports
+ * hover, and never for a finger, so nothing stays hovered where a finger tapped.
  */
 export abstract class PressableComponent<ViewModel extends TappableViewModel> extends StatefulComponent<
   ViewModel,
@@ -92,6 +98,22 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
       this.setState({ pressed: false });
     }
   }
+
+  /** Whether a pointer hovers over the element and a press would act on it. */
+  protected get hovered(): boolean {
+    return this.state.hovered === true && this.pressEnabled;
+  }
+
+  /** The element's `onHoverChange`. */
+  protected onPressHover = (event: HoverEvent): void => {
+    // The exit of an element that is being removed can come after its component is destroyed.
+    if (this.isDestroyed() || (this.state.hovered === true) === event.hovered) {
+      return;
+    }
+    this.animate(event.hovered ? GlassMotion.press : GlassMotion.release, () => {
+      this.setState({ hovered: event.hovered });
+    });
+  };
 
   protected onPressStart = (event: TouchEvent): void => {
     if (!this.pressEnabled) {

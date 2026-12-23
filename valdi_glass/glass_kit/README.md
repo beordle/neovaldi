@@ -27,6 +27,7 @@ import { GlassButton } from 'glass_kit/src/GlassButton';
 13. [分页、在场与延迟构建](#13-分页在场与延迟构建)
 14. [展馆是怎么用它的](#14-展馆是怎么用它的)
 15. [检查](#15-检查)
+16. [指针、键盘焦点与无障碍](#16-指针键盘焦点与无障碍)
 
 ## 1. 写法约定
 
@@ -185,7 +186,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 
 ### `PressableComponent`、`TappableViewModel`、`PressState`、`PRESSED_DIM`
 
-`PressableComponent<ViewModel extends TappableViewModel>` 是显示按下态的元素的基类。`TappableViewModel` 是拥有者给的三个处理器：`onTap`、`onTouchStart`、`onTouchEnd`。`PressState` 是 `{ pressed: boolean }`。`PRESSED_DIM`（0.58）是自带填充色的元素按下时的不透明度倍数。
+`PressableComponent<ViewModel extends TappableViewModel>` 是显示按下态的元素的基类。`TappableViewModel` 是拥有者给的三个处理器：`onTap`、`onTouchStart`、`onTouchEnd`。`PressState` 是 `{ pressed: boolean; hovered?: boolean }`。`PRESSED_DIM`（0.58）是自带填充色的元素按下时的不透明度倍数。
 
 子类在拥有者给了 `onTap`（`this.tappable`）时，用 `this.onPressStart`、`this.onPressEnd`、`this.onPressTap` 渲染元素，并按 `this.state.pressed` 着色：
 
@@ -204,9 +205,11 @@ class Key extends PressableComponent<TappableViewModel> {
 
 要点：没有 `onTap` 的元素、以及子类说自己停用（覆盖 `pressEnabled`）的元素不理会手指；嵌套的可按元素里只有手指下最里面的那个显示按下；拥有者的 `onTap` 在 `GlassMotion.select` 的动画事务里运行，它改动的东西随松手一起动画。
 
+悬停：子类再给元素 `onHoverChange={this.onPressHover}`，就能按 `this.hovered` 着色（鼠标或笔在元素上、并且按它会起作用时为真）。只有带这种指针的宿主才报告悬停，手指从不报告，所以点过的地方不会留下悬停态。见第 16 节。
+
 ### `GlassPressable`、`GlassPressableViewModel`
 
-可点的 `<view>`，手指在上面时变暗。接受视图的全部属性（`SurfaceViewAttributes`），所以可以原地替换一个 `<view>`；另有 `enabled`（见第 6 节「一套词汇与停用」）。
+可点的 `<view>`，手指在上面时变暗；鼠标在上面时，内容下面垫一层主题的 `hoverWash`（只在悬停时才有这个元素，静止时画面不变）。接受视图的全部属性（`SurfaceViewAttributes`），所以可以原地替换一个 `<view>`；另有 `enabled`（见第 6 节「一套词汇与停用」）。
 
 ```tsx
 <GlassPressable height={44} justifyContent="center" onTap={this.onOpen}>
@@ -436,7 +439,7 @@ const colors = glassRoleColors(theme, 'destructive');
 字段：
 
 - `open`：是否显示。
-- `onDismiss`：点内容之外，或把内容拖走时调用。
+- `onDismiss`：点内容之外，或把内容拖走时调用；模态浮层在最上面时按 Escape 也调用（见第 16 节）。
 - `placement`（`GlassOverlayPlacement`）：`center`（默认）居中；`bottom` / `top` / `left` / `right` 贴那条边，沿边居中，除非内容自己的 `alignSelf` 另说；`free` 把定位交给内容自己，用于挂在别的元素上的表面。
 - `modal`：是否占据屏幕（外面的触摸到不了下面，点外面关闭）。横幅和提示条设为 `false`，浮在仍可用的屏幕上。默认 `true`。
 - `anchored`：内容是否挂在某个元素上（位置由呈现时那个元素的位置算出，见下面的 `hangFrom`）。为真时，浮层打开期间自己的尺寸一变（窗口缩放、转屏），那个元素已经不在原处，浮层就以 `GlassMotion.dismiss` 调 `onDismiss`，和平台菜单在窗口变化时收起一样。默认 `false`。
@@ -549,6 +552,7 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 | `boundary` | 3 | 显示控件在哪里、处于什么状态的边：轨、填充、旋钮 |
 | `step` | 1.12 | 凹陷相对所在表面：看得见，仅此而已 |
 | `raised` | 1.45 | 控件填充相对它所立的表面 |
+| `hover` | 1.06 | 鼠标悬停的蒙层相对卡片：指针一到就看得出，又远不到 `step`，不会被当成一块凹陷 |
 | `tinted` | 1.8 | 浅色底上的选中胶囊（亮底上的着色玻璃达不到 `boundary` 还保持通透；色相也在区分它） |
 | `ghost` | 1.5 | 页面上的大形状透过带文字的面板最多能显出多少（上限，不是下限） |
 | `disabled` | 2 | 停用控件的内容相对它所在的表面：认得出，并且看得出是停用的。低于 `label`，因为不要求一眼读出 |
@@ -584,6 +588,9 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 | `trackTint` | 自己就是玻璃的凹陷轨道的色调，在壁纸上而不在卡片上 |
 | `platterFill` | 画在玻璃表面上的凹陷（磁贴、按键）的填充 |
 | `platterPressedFill` | 同上，手指按着时 |
+| `platterHoverFill` | 同上，鼠标悬停时：静止与按下的正中间 |
+| `hoverWash` | 自己没有填充的可点元素（`GlassPressable`）悬停时垫的一层黑：alpha 按主题求解，相对卡片在壁纸两端都达到 `hover` |
+| `focusRing` | 键盘焦点环的颜色：强调色，往文字色移到在卡片、界面框架和玻璃所见的壁纸上都达到 `boundary` 为止；对壁纸最难的一端保 `tinted` |
 | `selectionTint` | 凸起的玻璃选中胶囊的色调 |
 | `selectionText` | 选中胶囊上的文字与图标 |
 | `chromeTint` | 浮动界面框架（标签栏）的色调 |
@@ -1137,3 +1144,72 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 规格只测不渲染的逻辑（仓库、作为状态机的手势、分页记账、主题运算）。node 里没有渲染器，规格不能导入 `.tsx`；规格依赖的 Valdi 模块，能独立运行的用它自己的源码，不能的在 `tools/kit_specs/valdi_stubs.cjs` 里按名字加替身。`glass_kit/test` 里的规格同时属于 Bazel 目标 `//valdi_glass/glass_kit:test`，`valdi_tsx_app/test` 里的属于 `//valdi_glass/valdi_tsx_app:test`，都在 Valdi 运行时里跑。规格（仓库与动画那一份）用 Valdi 自己的 `Renderer` 加一个记录用的委托，node 里的运行时替身是一个不记录 trace 的运行时。
 
 `GlassAbi.generated.ts` 是生成的，不要手改：改 `abi/scene_abi.json` 后运行 `node valdi_glass/tools/gen_scene_abi.mjs`。
+
+## 16. 指针、键盘焦点与无障碍
+
+一个输入模型，归宿主核心（`valdi_glass/host` 的 `EngineSession`）所有，各平台的宿主只把自己的事件翻译给它。库这一侧要做的很少：控件照常声明 `accessibilityCategory`、`accessibilityLabel`、`accessibilityStateDisabled`，其余都从这棵无障碍树得来。
+
+| 能力 | 谁做 | 控件要写什么 |
+|---|---|---|
+| 悬停 | 宿主把不按键的指针移动交给引擎，Valdi 自己的 `onHoverChange` 送到元素 | `PressableComponent` 的子类给元素 `onHoverChange={this.onPressHover}`；`GlassPressable`、`GlassPlatter`、可点的 `LiquidGlass` 与 `JfaGlass` 已经给了 |
+| 指针形状 | 宿主核心看指针下面是什么：可按的是手形，文本框是 I 形 | 不用写 |
+| 焦点顺序 | 无障碍树的顺序。只算此刻点得到的控件：被模态浮层盖住的、关着的浮层里的、分页器里不在场的页上的都不算 | 声明角色与标签；停用的控件自动跳过 |
+| Tab / Shift+Tab | 宿主核心移动焦点，把控件滚进可见范围 | 不用写 |
+| Enter / 空格 | 宿主核心在有焦点的控件正中合成一次点击，走的就是手指走的那条路 | 不用写：`onTap` 照常被调用 |
+| Escape | 交给 `glassKeys`；最上面的模态 `GlassOverlay` 调它的 `onDismiss` | 用库的浮层就不用写 |
+| 读屏 | 宿主把无障碍树交给平台（Web 上是画布上方一棵看不见的真实 DOM 元素树），平台的聚焦与激活回到同一条路 | 声明角色与标签 |
+
+文本框属于同一个模型：点进文本框，焦点就在它上面；Tab 走到文本框就开始编辑，再按 Tab 结束编辑并走到下一个控件；编辑时 Escape 只结束编辑。
+
+悬停时各自怎么变：`GlassPressable` 在内容下面垫一层 `hoverWash`；`GlassPlatter` 的凹陷加深到 `platterHoverFill`（扁平的显出 `platterFill`）；可点的玻璃表面是光而不是颜色——折射略增、高光略抬，上面的字照旧可读。
+
+### `GlassFocusRing`、`GlassFocusRingViewModel`
+
+键盘焦点环：围着有键盘焦点的那个控件画一圈主题的 `focusRing` 色，随控件自己的形状（胶囊得胶囊，圆角矩形得同心的圆角矩形）。应用挂一个，作为铺满根的那个元素的最后一个子元素（环的位置是自根左上角量的），别的什么都不用做；控件自己不画焦点。
+
+```tsx
+<view width="100%" height="100%">
+  ...应用...
+  <GlassFocusRing />
+</view>;
+```
+
+字段：`theme`（替换外层主题）、`store`（要画的焦点，默认 `glassFocus`）、`compositorLayer`（画在哪一层，默认 `overlay`，所以面板和提示框里的控件周围也看得见）。
+
+要点：只在焦点是按键（Tab、Shift+Tab）或读屏移过去的时候显示，用指针按一下就收起，和浏览器的 `:focus-visible` 一样；不接触摸；没有控件显示焦点时什么都不画；正在编辑的文本框自己显示焦点，不再套环。
+
+### `glassFocus`、`followHostFocus`、`GlassFocusStore`、`GlassFocusFrame`、`focusRingGeometry`、`GlassFocusRingGeometry`、`FOCUS_RING_GAP`、`FOCUS_RING_WIDTH`
+
+`GlassFocusStore` 是一个 `GlassStore<GlassFocusFrame | undefined>`：显示键盘焦点的控件在哪（`x`、`y`、`width`、`height`，自应用根左上角量的点）、多圆（`cornerRadius`），没有时是 `undefined`。`report(frame)` 设置它，内容没变就不通知读者。`glassFocus` 是本应用的那一个；`followHostFocus()` 让宿主把焦点报告给它并返回它（没有给 `store` 的 `GlassFocusRing` 会调，重复调无害）。宿主只有一个观察者，所以只有 `glassFocus` 跟着宿主：页面滚动、重新布局时它跟着控件走；自己建的 `GlassFocusStore` 只装你 `report` 给它的值（目录页的样品就是这样画出不动的环）。
+
+`focusRingGeometry(frame, gap?, width?)` 返回环外沿的 `left`、`top`、`width`、`height`、`borderRadius`：四周离控件 `gap`（`FOCUS_RING_GAP`，2 点），粗 `width`（`FOCUS_RING_WIDTH`，2 点），圆角与控件同心，不超过胶囊；方角控件也给一点最小的圆角。
+
+### `glassKeys`、`GlassKeys`、`GlassKey`、`GlassKeyPress`、`GlassKeyHandler`
+
+宿主没有自己处理掉的按键。`GlassKey` 是 `'Tab' | 'Enter' | 'Space' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'`（文字不在其中，它走平台的输入法）；`GlassKeyPress` 是 `{ key, shift, modified }`，`modified` 表示按着 Control、Alt 或平台的命令键。`GlassKeyHandler` 收到一次按键，返回自己是否处理了。
+
+`GlassKeys` 是处理器的栈：`handle(handler)` 把处理器加到栈顶，返回把它取出来的函数；`dispatch(press)` 从栈顶往下问，问到有人处理为止，返回是否有人处理；`depth` 是处理器的个数。后加的先问，所以最后打开的浮层先收到 Escape，它下面的页面的快捷键不会穿过它被触发。`glassKeys` 是本应用的那一个，也是唯一连到宿主的（第一次 `handle` 时才连）；自己 `new GlassKeys()` 得到的只收到交给它 `dispatch` 的按键。
+
+```ts
+onCreate(): void {
+  this.registerDisposable(
+    glassKeys.handle(press => {
+      if (press.key !== 'ArrowRight' || !press.modified) {
+        return false;
+      }
+      this.showNextPage();
+      return true;
+    }),
+  );
+}
+```
+
+要点：Tab 以及有焦点时的 Enter、空格由宿主处理，到不了这里；处理器里改组件状态前照常检查 `isDestroyed()`。
+
+### 宿主一侧的约定（`GlassHostBridge.d.ts`）
+
+`glass_kit/src/GlassHostBridge` 是一个原生模块，和 Valdi 自己的 `valdi_core/src/DeviceBridge` 同一种做法，由宿主核心在它运行的每个平台上提供，库之外不直接用它。两个函数都可以没有：`observeKeys(observer)` 设置按键的唯一观察者，`observeFocusIndicator(observer)` 设置焦点环位置的唯一观察者（设置时如果已有焦点，立刻告知一次）。没有它们的宿主上，库照常运行，只是没有按键可听、没有焦点环可画。
+
+### 还没有的
+
+压在另一块玻璃上的着色玻璃控件（卡片上的 `GlassButton` 等）的悬停态：这种玻璃被画成它的色调，光学上的变化看不出来，垫黑又会压低深色字的对比度，需要按角色各解一个悬停色调（往远离其上文字的方向移）并进审计，现在它们悬停时只有指针形状会变；滑块上的方向键调值、`glassKeys` 之外的快捷键登记表、Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。

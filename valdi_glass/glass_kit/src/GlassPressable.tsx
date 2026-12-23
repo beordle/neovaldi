@@ -13,8 +13,9 @@ export interface GlassPressableViewModel extends SurfaceViewAttributes {
 }
 
 /**
- * A tappable `<view>` that dims while a finger is on it. Takes the same attributes as a view,
- * so it replaces one in place.
+ * A tappable `<view>` that dims while a finger is on it, and takes the theme's `hoverWash`
+ * under its content while a mouse is over it. Takes the same attributes as a view, so it
+ * replaces one in place.
  */
 export class GlassPressable extends PressableComponent<GlassPressableViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
@@ -26,7 +27,8 @@ export class GlassPressable extends PressableComponent<GlassPressableViewModel> 
   onRender(): void {
     const { children, enabled, onTap, onTouchStart, onTouchEnd, opacity, ...attributes } = this.viewModel;
     const disabled = enabled === false;
-    // The theme is asked for only by a view that is disabled: an enabled one draws nothing from it.
+    const hovered = this.hovered;
+    // The theme is asked for only by a view that is disabled or hovered: at rest it draws nothing from it.
     const dim = disabled ? this.themeSource.resolve().disabledOpacity : this.state.pressed ? PRESSED_DIM : 1;
     <view
       accessibilityCategory="button"
@@ -36,7 +38,23 @@ export class GlassPressable extends PressableComponent<GlassPressableViewModel> 
       onTouchStart={disabled ? undefined : this.onPressStart}
       onTouchEnd={disabled ? undefined : this.onPressEnd}
       onTap={disabled ? undefined : this.onPressTap}
+      onHoverChange={disabled ? undefined : this.onPressHover}
     >
+      {hovered ? (
+        // Under the content and in the view's own shape. There only while hovered.
+        <view
+          key="hover"
+          position="absolute"
+          left={0}
+          top={0}
+          width="100%"
+          height="100%"
+          borderRadius={attributes.borderRadius}
+          backgroundColor={this.themeSource.resolve().hoverWash}
+          touchEnabled={false}
+          accessibilityNavigation="ignored"
+        />
+      ) : undefined}
       <slot />
     </view>;
   }

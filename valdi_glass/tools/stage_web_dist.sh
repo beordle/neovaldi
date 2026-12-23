@@ -30,6 +30,8 @@ for required in \
   "page_engine.mjs" \
   "page_input.mjs" \
   "page_text_input.mjs" \
+  "page_keyboard.mjs" \
+  "page_accessibility.mjs" \
   "page_appearance.mjs" \
   "page_debug.mjs" \
   "page_frame_loop.mjs" \

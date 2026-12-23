@@ -1,8 +1,14 @@
+#include "valdi_glass_host/InputTypes.hpp"
 #include "valdi_glass_host/PointerTimeline.hpp"
 #include "valdi_glass_host/SurfaceMetrics.hpp"
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
+using valdi_glass::host::AccessibilityNode;
+using valdi_glass::host::AccessibilityRole;
+using valdi_glass::host::nextFocusIndex;
 using valdi_glass::host::PointerTimeline;
 using valdi_glass::host::SurfaceMetrics;
 
@@ -115,4 +121,67 @@ TEST(SurfaceMetrics, SameSurfaceIgnoresInsets) {
     b = a;
     b.widthPts = 600.0f;
     EXPECT_FALSE(a.sameSurface(b));
+}
+
+// --- nextFocusIndex: keyboard focus order ---------------------------------------------------
+
+namespace {
+
+AccessibilityNode node(int32_t id, bool focusable) {
+    AccessibilityNode result;
+    result.id = id;
+    result.role = focusable ? AccessibilityRole::Button : AccessibilityRole::Text;
+    result.focusable = focusable;
+    return result;
+}
+
+// A heading, two buttons, a label, a button out of use, a button.
+std::vector<AccessibilityNode> page() {
+    return {node(10, false), node(11, true), node(12, true), node(13, false), node(14, false), node(15, true)};
+}
+
+} // namespace
+
+TEST(FocusOrder, FromNoFocusTabEntersAtTheFirstAndShiftTabAtTheLast) {
+    const auto nodes = page();
+    EXPECT_EQ(nextFocusIndex(nodes, 0, false, true), 1);
+    EXPECT_EQ(nextFocusIndex(nodes, 0, false, false), 5);
+}
+
+TEST(FocusOrder, TabFollowsReadingOrderAndSkipsWhatCannotBeFocused) {
+    const auto nodes = page();
+    EXPECT_EQ(nextFocusIndex(nodes, 11, true, true), 2);
+    EXPECT_EQ(nextFocusIndex(nodes, 12, true, true), 5);
+    EXPECT_EQ(nextFocusIndex(nodes, 15, true, false), 2);
+}
+
+TEST(FocusOrder, WrapsAroundBothEnds) {
+    const auto nodes = page();
+    EXPECT_EQ(nextFocusIndex(nodes, 15, true, true), 1);
+    EXPECT_EQ(nextFocusIndex(nodes, 11, true, false), 5);
+}
+
+TEST(FocusOrder, AFocusedElementThatIsGoneCountsAsNoFocus) {
+    const auto nodes = page();
+    EXPECT_EQ(nextFocusIndex(nodes, 99, true, true), 1);
+    EXPECT_EQ(nextFocusIndex(nodes, 99, true, false), 5);
+}
+
+TEST(FocusOrder, GoesOnFromAnElementThatCanNoLongerBeFocused) {
+    const auto nodes = page();
+    EXPECT_EQ(nextFocusIndex(nodes, 14, true, true), 5);
+    EXPECT_EQ(nextFocusIndex(nodes, 14, true, false), 2);
+}
+
+TEST(FocusOrder, TheOnlyFocusableElementKeepsFocus) {
+    const std::vector<AccessibilityNode> nodes = {node(1, false), node(2, true)};
+    EXPECT_EQ(nextFocusIndex(nodes, 2, true, true), 1);
+    EXPECT_EQ(nextFocusIndex(nodes, 2, true, false), 1);
+}
+
+TEST(FocusOrder, NothingToFocus) {
+    const std::vector<AccessibilityNode> nodes = {node(1, false), node(2, false)};
+    EXPECT_EQ(nextFocusIndex(nodes, 0, false, true), -1);
+    EXPECT_EQ(nextFocusIndex(nodes, 2, true, false), -1);
+    EXPECT_EQ(nextFocusIndex({}, 0, false, true), -1);
 }

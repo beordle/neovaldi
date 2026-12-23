@@ -127,6 +127,14 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
     }
     const wash = renderedOver(theme.accentWash, card);
     text('primaryText', theme.primaryText, { accentWash: wash, 'focused field': glassOver(theme.focusTint, wallpaper) });
+    // Under the pointer: the veil is told from the card, and what is on a hovered control still reads.
+    const hovered = renderedOver(theme.hoverWash, card);
+    add('hover wash against card', backdrop, hovered, card, GLASS_CONTRAST.hover);
+    text('primaryText', theme.primaryText, { 'hovered control': hovered, 'hovered platter': renderedOver(theme.platterHoverFill, card) });
+    // The focus ring stands out from whatever the focused control is on.
+    add('focusRing against card', backdrop, theme.focusRing, card, GLASS_CONTRAST.boundary);
+    add('focusRing against chrome', backdrop, theme.focusRing, chrome, GLASS_CONTRAST.boundary);
+    add('focusRing against wallpaper', backdrop, theme.focusRing, wallpaper, backdrop === 'middle' ? GLASS_CONTRAST.boundary : GLASS_CONTRAST.tinted);
 
     // Text on tinted glass, which shows over the wallpaper or is drawn on a card.
     const tints = [

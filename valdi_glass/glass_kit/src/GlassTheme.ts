@@ -53,6 +53,21 @@ export interface GlassTheme {
   /** Fill of a recess drawn on a glass surface (a tile, a key), and the same while a finger is on it. */
   platterFill: string;
   platterPressedFill: string;
+  /** Fill of such a recess while a pointer hovers over it: between the two. */
+  platterHoverFill: string;
+  /**
+   * A veil laid over a control that has no fill of its own to change, under what it shows,
+   * while a pointer hovers over it. It can be told from the card (`GLASS_CONTRAST.hover`) and
+   * primary text still reads on it.
+   */
+  hoverWash: string;
+  /**
+   * The ring around the control that has keyboard focus. The accent, moved as far toward the
+   * text colour as it takes to stand out (`GLASS_CONTRAST.boundary`) from what a control can be
+   * on: a card, the chrome, and the wallpaper as glass sees it. Against the wallpaper's hardest
+   * end, which no colour clears by that much in every theme, it keeps `GLASS_CONTRAST.tinted`.
+   */
+  focusRing: string;
   /** Tint of a raised glass selection pill. */
   selectionTint: string;
   /** Text and icons on a selection pill. */
@@ -168,6 +183,11 @@ export const GLASS_CONTRAST = {
   boundary: 3,
   /** A recess against the surface it is cut into: visible, and no more. */
   step: 1.12,
+  /**
+   * The veil over a control under the pointer, against the surface around it. Less than `step`:
+   * it appears as the pointer arrives, and the change is what is seen.
+   */
+  hover: 1.06,
   /** A control's fill against the surface it stands on. */
   raised: 1.45,
   /**
@@ -452,6 +472,17 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
       disabledGrounds.every(ground => contrast(renderedOver(withAlpha(primaryText, opacity), ground), ground) >= GLASS_CONTRAST.disabled + MARGIN),
     ),
   );
+  // Under the pointer a recess deepens half as far as under a finger, and a control with no
+  // fill of its own takes a veil that sinks it the same way, darker in both modes as a recess
+  // is: as faint as can be told from the card, at either end of the wallpaper.
+  const platterHoverFill = black(round((alphaOf(platterFill) + alphaOf(platterPressedFill)) / 2));
+  const hoverWash = firstAlpha(
+    '#000000',
+    isLight ? 0.03 : 0.08,
+    0.6,
+    fill => Math.min(raisedFrom(fill), contrast(renderedOver(fill, hardCard), hardCard)),
+    GLASS_CONTRAST.hover + MARGIN / 4,
+  );
   // A colour used as text keeps to the surfaces and their recesses; a track and a control carry labels in the text colours.
   const colouredTextGrounds = [hardCard, hardPlatter, hardChrome, ...panels];
   const asText = (color: string): string => legibleOn(color, colouredTextGrounds, isLight, GLASS_CONTRAST.text + MARGIN);
@@ -494,6 +525,9 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     trackTint,
     platterFill,
     platterPressedFill,
+    platterHoverFill,
+    hoverWash,
+    focusRing: legibleOn(accent, [card, hardCard, chrome, hardChrome, middle], isLight, GLASS_CONTRAST.boundary + MARGIN),
     selectionTint,
     selectionText,
     chromeTint,

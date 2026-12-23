@@ -3,6 +3,7 @@ import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { resizeDismisses } from './GlassAnchor';
 import { DragGesture, DragRelease, DragSample } from './GlassDrag';
 import { rubberBand } from './GlassGeometry';
+import { GlassKeyPress, glassKeys } from './GlassKeys';
 import { GlassMotion } from './GlassMotion';
 
 /** How far fading content travels while it arrives or leaves, in points. */
@@ -20,7 +21,10 @@ export type GlassOverlayTransition = 'fade' | 'slide';
 
 export interface GlassOverlayViewModel {
   open: boolean;
-  /** Called when the area outside the content is tapped, and when the content is dragged away. */
+  /**
+   * Called when the area outside the content is tapped, when the content is dragged away, and,
+   * for a modal overlay, when Escape is pressed while it is the one on top.
+   */
   onDismiss?: () => void;
   /**
    * Where the content sits. `center` centres it; `bottom`, `top`, `left` and `right` place it
@@ -101,6 +105,44 @@ export class GlassOverlay extends StatefulComponent<GlassOverlayViewModel, Glass
     onMove: sample => this.onDragMove(sample),
     onEnd: release => this.onDragEnd(release),
   });
+
+  /** Takes this overlay's Escape handler out of `glassKeys`; set while it is in. */
+  private stopHandlingEscape?: () => void;
+
+  onCreate(): void {
+    this.syncEscape();
+  }
+
+  onViewModelUpdate(): void {
+    this.syncEscape();
+  }
+
+  onDestroy(): void {
+    this.stopHandlingEscape?.();
+  }
+
+  /**
+   * An open modal overlay closes on Escape. It asks for the key as it opens, so of several
+   * that are open the one opened last, which is the one on top, is the one that closes.
+   */
+  private syncEscape(): void {
+    const { open, onDismiss } = this.viewModel;
+    const handles = open && (this.viewModel.modal ?? true) && onDismiss !== undefined;
+    if (handles && this.stopHandlingEscape === undefined) {
+      this.stopHandlingEscape = glassKeys.handle(this.onKey);
+    } else if (!handles && this.stopHandlingEscape !== undefined) {
+      this.stopHandlingEscape();
+      this.stopHandlingEscape = undefined;
+    }
+  }
+
+  private onKey = (press: GlassKeyPress): boolean => {
+    if (press.key !== 'Escape' || press.modified || this.isDestroyed()) {
+      return false;
+    }
+    this.onTapOutside();
+    return true;
+  };
 
   private get placement(): GlassOverlayPlacement {
     return this.viewModel.placement ?? 'center';

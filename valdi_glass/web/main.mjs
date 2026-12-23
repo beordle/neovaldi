@@ -3,7 +3,9 @@
 //   page_viewport.mjs        canvas size, density and safe area; follows the window
 //   page_engine.mjs          loads the compositor, the Wasm module and the fonts
 //   page_text_input.mjs      the hidden <input> behind the engine's focused text field
-//   page_input.mjs           pointer and wheel, held and delivered once per frame
+//   page_input.mjs           pointer, hover and wheel, held and delivered once per frame; the cursor
+//   page_keyboard.mjs        keys for the engine's focus: Tab, Enter, Space, Escape, arrows
+//   page_accessibility.mjs   the engine's accessibility tree as real elements over the canvas
 //   page_appearance.mjs      page background, theme color and top fade from the scene's edge colours
 //   page_debug.mjs           the ?debug read-out
 //   page_frame_loop.mjs      step, draw, recover
@@ -24,6 +26,8 @@ import { AUTO_LAYOUT, createViewport, followViewport } from './page_viewport.mjs
 import { loadEngine } from './page_engine.mjs';
 import { blockPageZoom, createPointerInput } from './page_input.mjs';
 import { createTextInput } from './page_text_input.mjs';
+import { createKeyboardInput } from './page_keyboard.mjs';
+import { createAccessibilityMirror } from './page_accessibility.mjs';
 import { createPageAppearance } from './page_appearance.mjs';
 import { createDebugPanel, showDebugPanelIfAsked } from './page_debug.mjs';
 import { startFrameLoop } from './page_frame_loop.mjs';
@@ -56,8 +60,12 @@ async function boot() {
     statusEl.hidden = true;
 
     followViewport(mod, viewport);
-    const textInput = createTextInput({ mod, inputEl: document.getElementById('text-input'), viewport });
+    const inputEl = document.getElementById('text-input');
+    const mirrorRoot = document.getElementById('accessibility');
+    const textInput = createTextInput({ mod, inputEl, viewport });
     const input = createPointerInput({ mod, canvas, viewport });
+    createKeyboardInput({ mod, inputEl, mirrorRoot });
+    const accessibility = createAccessibilityMirror({ mod, root: mirrorRoot, inputEl });
     const appearance = createPageAppearance({
       mod,
       themeColorMeta: document.querySelector('meta[name="theme-color"]'),
@@ -65,7 +73,7 @@ async function boot() {
     });
     const debug = createDebugPanel({ mod, rhi, viewport, panel: telemetryEl });
     startFrameLoop({
-      mod, rhi, input, textInput, appearance, debug,
+      mod, rhi, input, textInput, accessibility, appearance, debug,
       // The engine is gone and the canvas keeps its last picture. The page says so, and input
       // no longer reaches the canvas, whose handlers would call the engine.
       onEngineStopped() {

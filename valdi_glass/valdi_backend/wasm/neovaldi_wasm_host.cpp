@@ -109,6 +109,11 @@ EM_JS(int, neovaldi_js_read_emoji_pixels, (uint8_t* out_rgba, int capacity), {
     return 1;
 });
 
+// The page's side of the pointer's shape: Module.setCursor (web/page_input.mjs) puts it on the canvas.
+EM_JS(void, neovaldi_js_set_cursor, (int shape), {
+    if (Module.setCursor) Module.setCursor(shape);
+});
+
 class WasmPlatform final : public host::IHostPlatform {
 public:
     Valdi::Ref<Valdi::IMainThreadDispatcher> mainThreadDispatcher() override {
@@ -167,6 +172,10 @@ public:
         neovaldi_js_set_text_input(text.getCStr(), selection.start, selection.end);
     }
 
+    void setCursor(host::CursorShape shape) override {
+        neovaldi_js_set_cursor(static_cast<int>(shape));
+    }
+
     bool rasterizeEmoji(std::string_view utf8Cluster, float pixelSize, EmojiBitmap& out) override {
         const std::string cluster(utf8Cluster);
         float metrics[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
@@ -203,6 +212,10 @@ struct WasmHost {
     uint32_t frame_seq = 0;
     // The page's choice of layout: phone (1), desktop (0), or by width (negative).
     int compact_mode = -1;
+    // The accessibility tree as the page reads it, and the revision of the tree it was written from.
+    std::string accessibility_json;
+    uint32_t accessibility_json_revision = 0;
+    bool accessibility_json_written = false;
 
     void syncHeader(const GlassScene& scene, TextAtlas& atlas, float build_ms) {
         exported_batches.resize(scene.batches.size());
@@ -283,6 +296,71 @@ static std::unique_ptr<WasmHost> g_host;
 
 host::EngineSession* session() {
     return g_host != nullptr ? g_host->session.get() : nullptr;
+}
+
+void appendJsonString(std::string& out, const std::string& text) {
+    out.push_back('"');
+    for (const char c : text) {
+        switch (c) {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    char escaped[8];
+                    std::snprintf(escaped, sizeof(escaped), "\\u%04x", static_cast<unsigned>(static_cast<unsigned char>(c)));
+                    out += escaped;
+                } else {
+                    out.push_back(c);
+                }
+        }
+    }
+    out.push_back('"');
+}
+
+// The tree as JSON: an array of nodes in reading order, each an array
+// [id, role, flags, x, y, width, height, label, value, hint]. `flags` is 1 disabled, 2 selected,
+// 4 live region, 8 focusable. web/page_accessibility.mjs reads it by these positions.
+void writeAccessibilityJson(const std::vector<host::AccessibilityNode>& nodes, std::string& out) {
+    out.clear();
+    out.push_back('[');
+    char numbers[160];
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const auto& node = nodes[i];
+        const int flags = (node.disabled ? 1 : 0) | (node.selected ? 2 : 0) | (node.liveRegion ? 4 : 0) |
+                          (node.focusable ? 8 : 0);
+        std::snprintf(numbers,
+                      sizeof(numbers),
+                      "%s[%d,%d,%d,%.1f,%.1f,%.1f,%.1f,",
+                      i == 0 ? "" : ",",
+                      node.id,
+                      static_cast<int>(node.role),
+                      flags,
+                      static_cast<double>(node.x),
+                      static_cast<double>(node.y),
+                      static_cast<double>(node.width),
+                      static_cast<double>(node.height));
+        out += numbers;
+        appendJsonString(out, node.label);
+        out.push_back(',');
+        appendJsonString(out, node.value);
+        out.push_back(',');
+        appendJsonString(out, node.hint);
+        out.push_back(']');
+    }
+    out.push_back(']');
 }
 
 bool wantsCompact(const host::SurfaceMetrics& metrics) {
@@ -384,8 +462,9 @@ void neovaldi_set_keyboard_inset(float bottom_pts) {
     if (auto* s = session()) s->setKeyboardInset(bottom_pts);
 }
 
-// `action` is 0 down, 1 up, 2 move, 3 cancel, or 99 for a pointer that hovers: that one only
-// moves the light on the glass and is not a touch.
+// `action` is 0 down, 1 up, 2 move, 3 cancel; 99 for a pointer that hovers at the point with no
+// button down, which is not a touch (a mouse or a pen: never a finger); 98 when that pointer has
+// left the page.
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_pointer_event(int action, float pt_x, float pt_y, double event_time_ms) {
     auto* s = session();
@@ -403,13 +482,75 @@ void neovaldi_pointer_event(int action, float pt_x, float pt_y, double event_tim
         case 3:
             s->pointer(host::PointerAction::Cancel, pt_x, pt_y, event_time_ms);
             break;
+        case 98:
+            s->pointerLeft();
+            break;
         case 99:
-            s->hover(std::clamp(pt_x / std::max(s->metrics().widthPts, 1.0f), 0.0f, 1.0f),
-                     std::clamp(pt_y / std::max(s->metrics().heightPts, 1.0f), 0.0f, 1.0f));
+            s->pointerHover(pt_x, pt_y);
             break;
         default:
             break;
     }
+}
+
+// A key went down. `key` is a host::Key; `modifiers` is 1 for Shift, 2 for Control, Alt or the
+// command key. Returns whether the engine acted on it, in which case the page keeps the browser
+// from acting on it too.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_key_event(int key, int modifiers) {
+    auto* s = session();
+    if (!s || key < 0 || key > static_cast<int>(host::Key::ArrowDown)) return 0;
+    host::KeyEvent event;
+    event.key = static_cast<host::Key>(key);
+    event.shift = (modifiers & 1) != 0;
+    event.modified = (modifiers & 2) != 0;
+    return s->key(event) ? 1 : 0;
+}
+
+// Whether the page mirrors the accessibility tree. Off, the engine does not keep one.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_set_accessibility_observed(int observed) {
+    if (auto* s = session()) s->setAccessibilityObserved(observed != 0);
+}
+
+// Changes exactly when the tree does: the page compares it each frame and reads the tree again
+// only when it differs.
+EMSCRIPTEN_KEEPALIVE
+uint32_t neovaldi_accessibility_revision() {
+    auto* s = session();
+    return s ? s->accessibilityRevision() : 0;
+}
+
+// The tree as a JSON string; see writeAccessibilityJson. Valid until the next call.
+EMSCRIPTEN_KEEPALIVE
+const char* neovaldi_accessibility_json() {
+    auto* s = session();
+    if (!s) return "[]";
+    if (!g_host->accessibility_json_written || g_host->accessibility_json_revision != s->accessibilityRevision()) {
+        writeAccessibilityJson(s->accessibility(), g_host->accessibility_json);
+        g_host->accessibility_json_revision = s->accessibilityRevision();
+        g_host->accessibility_json_written = true;
+    }
+    return g_host->accessibility_json.c_str();
+}
+
+// An element of the page's mirror took the browser's focus, or was activated there: the same
+// focus and the same press a key gives.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_accessibility_focus(int node_id, int show_indicator) {
+    if (auto* s = session()) s->accessibilityFocus(node_id, show_indicator != 0);
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_accessibility_activate(int node_id) {
+    if (auto* s = session()) s->accessibilityActivate(node_id);
+}
+
+// The element that has focus, or -1.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_focused_node() {
+    auto* s = session();
+    return s ? s->focusedNode() : -1;
 }
 
 EMSCRIPTEN_KEEPALIVE

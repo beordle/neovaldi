@@ -94,6 +94,51 @@ public:
     void wheel(float xPts, float yPts, float dxPts, float dyPts, double eventTimeMs);
     // Where the light the glass reflects comes from, as a fraction of the surface. Not a touch.
     void hover(float u, float v);
+    // A pointer that can hover (a mouse, a pen, a hand ray) is at this point with no button
+    // down. The layer under it that listens for hover (Valdi's `onHoverChange`) is told, the
+    // platform is given the pointer's shape (IHostPlatform::setCursor), and the light follows. A
+    // finger never hovers: a host does not call this for touch, so nothing stays hovered after
+    // a tap.
+    void pointerHover(float xPts, float yPts);
+    // The hovering pointer left the surface, or stopped being one that hovers.
+    void pointerLeft();
+
+    // --- Keyboard and focus -----------------------------------------------------------------
+    // One focus for the whole session, over the accessibility tree: the element a key acts on,
+    // the element a screen reader is on, and the text field being edited are the same element.
+
+    // A key went down. Tab and Shift+Tab move focus through the focusable elements in reading
+    // order and scroll the one reached into view; Enter and Space press the focused element,
+    // as a tap in its middle would; Escape ends a text edit. Every other press, and Escape when
+    // no text is edited, goes to the app (the kit's key observers). Returns whether the session
+    // acted on the key itself, for a host whose platform would otherwise act on it too.
+    bool key(const KeyEvent& event);
+    // Moves focus to an element of the tree, as a screen reader or the platform's own focus
+    // does. `showIndicator` draws the focus ring, as keyboard focus does. An element that
+    // cannot be focused, or is not there, is ignored.
+    void accessibilityFocus(int32_t nodeId, bool showIndicator);
+    // Presses an element of the tree, as Enter does the focused one.
+    void accessibilityActivate(int32_t nodeId);
+    // The element that has focus, or -1.
+    int32_t focusedNode() const {
+        return _hasFocus ? _focusId : -1;
+    }
+
+    // --- Accessibility ----------------------------------------------------------------------
+
+    // Whether the platform wants the tree kept up to date and to hear when it changed
+    // (IHostPlatform::accessibilityChanged). Off until asked for: a platform with no
+    // accessibility service connected pays nothing.
+    void setAccessibilityObserved(bool observed);
+    // The accessibility tree of what is on screen, in reading order. Brought up to date by the
+    // steps while observed, and by the calls above that need it. The revision changes exactly
+    // when the nodes do.
+    const std::vector<AccessibilityNode>& accessibility() const {
+        return _accessibility;
+    }
+    uint32_t accessibilityRevision() const {
+        return _accessibilityRevision;
+    }
 
     // --- Text input: what the platform's input method reports back -------------------------
 
@@ -137,6 +182,7 @@ private:
     class RuntimeListener;
     class TextInputAdapter;
     class EmojiAdapter;
+    class HostBridge;
 
     EngineSession(std::shared_ptr<IHostPlatform> platform, RootSpec root, const SurfaceMetrics& metrics);
 
@@ -152,6 +198,18 @@ private:
     void onContextRendered();
     void onContextLayoutBecameDirty();
     void onNeedsProcessFrame();
+
+    void updateCursor();
+    void refreshAccessibility();
+    void syncAccessibility();
+    void setFocus(int32_t nodeId, bool showIndicator);
+    void clearFocus();
+    void syncFocusIndicator();
+    void rememberFocus();
+    bool refocusAfterRebuild();
+    void tapNode(int32_t nodeId);
+    void onTextInputBegan();
+    void onPointerDown(float xPts, float yPts);
 
     std::shared_ptr<IHostPlatform> _platform;
     RootSpec _root;
@@ -189,6 +247,31 @@ private:
     Valdi::Ref<Valdi::ViewNodeTree> _viewNodeTree;
     // The value of the view model the root component was last given.
     Valdi::Value _rootViewModel;
+
+    // The kit's side of the input model: who in the app listens for keys and for the focus ring.
+    Valdi::Ref<HostBridge> _hostBridge;
+
+    // Where the hovering pointer is, while there is one.
+    std::optional<snap::drawing::Point> _hoverPoint;
+    CursorShape _cursor = CursorShape::Default;
+
+    std::vector<AccessibilityNode> _accessibility;
+    uint32_t _accessibilityRevision = 0;
+    bool _accessibilityObserved = false;
+    // The scene changed since the tree was last walked.
+    bool _accessibilityStale = true;
+    double _accessibilityWalkedAt = -1.0;
+
+    int32_t _focusId = 0;
+    bool _hasFocus = false;
+    // Whether the focus is shown: it is when a key or a screen reader put it there, not when a
+    // press of the pointer did.
+    bool _focusIndicated = false;
+    FocusIndicator _focusIndicator;
+    // The focused element as the tree last described it, by which it is found again when the
+    // app builds it anew: a control that is rendered again under another key is another element.
+    AccessibilityNode _focusMemory;
+    bool _hasFocusMemory = false;
 
     PointerTimeline _pointerTimeline;
     float _lightU = 0.28f;

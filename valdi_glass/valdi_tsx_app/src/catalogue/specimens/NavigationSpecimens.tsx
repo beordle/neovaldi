@@ -1,5 +1,9 @@
-import { GLASS_CONTROL_SIZES, GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { FOCUS_RING_GAP, FOCUS_RING_WIDTH, GlassFocusStore } from 'glass_kit/src/GlassFocus';
+import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
+import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassTabBar, GlassTabBarItem } from 'glass_kit/src/GlassTabBar';
+import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { SpecimenCase, SpecimenNote, SpecimenRow, noteHeight, rowsHeight } from './Specimen';
 
@@ -104,5 +108,67 @@ export const GLASS_PAGER_SPECIMEN_HEIGHT = noteHeight(PAGER_NOTE.length);
 export class GlassPagerSpecimen extends Component {
   onRender(): void {
     <SpecimenNote lines={PAGER_NOTE} />;
+  }
+}
+
+// --- GlassFocusRing ---
+
+/** Height of the sample controls the rings are drawn around. */
+const FOCUS_SAMPLE_HEIGHT = GLASS_METRICS.height.compact;
+const FOCUS_SAMPLE_WIDTH = GLASS_METRICS.space(26);
+/** Room around a sample for its ring: the ring's gap and its width. */
+const FOCUS_SAMPLE_INSET = FOCUS_RING_GAP + FOCUS_RING_WIDTH;
+const FOCUS_CASE_HEIGHT = FOCUS_SAMPLE_HEIGHT + FOCUS_SAMPLE_INSET * 2;
+
+const FOCUS_NOTE = ['桌面布局里按 Tab 看实物：环跟着焦点走，', '按一下鼠标就收起。这里是它的两种形状。'];
+
+export const GLASS_FOCUS_RING_SPECIMEN_HEIGHT = rowsHeight(FOCUS_CASE_HEIGHT) + noteHeight(FOCUS_NOTE.length);
+
+/** A focus that stays on one sample: what the host reports while a key has put focus on a control. */
+function focusOn(cornerRadius: number): GlassFocusStore {
+  const store = new GlassFocusStore();
+  store.report({ x: FOCUS_SAMPLE_INSET, y: FOCUS_SAMPLE_INSET, width: FOCUS_SAMPLE_WIDTH, height: FOCUS_SAMPLE_HEIGHT, cornerRadius });
+  return store;
+}
+
+/**
+ * The ring around a capsule and around a rounded rectangle. Each sample has a focus of its own
+ * and its ring on the page's own layer, so that it scrolls with the card; the app's one ring
+ * follows the real focus on the overlay layer.
+ */
+export class GlassFocusRingSpecimen extends Component {
+  private readonly capsule = focusOn(pillRadius(FOCUS_SAMPLE_HEIGHT));
+  private readonly rounded = focusOn(GLASS_METRICS.radius.inset);
+
+  private renderSample(store: GlassFocusStore, cornerRadius: number, text: string): void {
+    <view width={FOCUS_SAMPLE_WIDTH + FOCUS_SAMPLE_INSET * 2} height={FOCUS_CASE_HEIGHT}>
+      <GlassPlatter
+        position="absolute"
+        left={FOCUS_SAMPLE_INSET}
+        top={FOCUS_SAMPLE_INSET}
+        width={FOCUS_SAMPLE_WIDTH}
+        height={FOCUS_SAMPLE_HEIGHT}
+        borderRadius={cornerRadius}
+        justifyContent="center"
+        alignItems="center"
+      >
+        <label {...GLASS_METRICS.type.label} value={text} color={this.themeSource.resolve().primaryText} />
+      </GlassPlatter>
+      <GlassFocusRing store={store} compositorLayer="content" />
+    </view>;
+  }
+
+  private readonly themeSource = new GlassThemeSource(this);
+
+  onRender(): void {
+    <SpecimenRow height={FOCUS_CASE_HEIGHT}>
+      <SpecimenCase caption="胶囊：环也是胶囊" height={FOCUS_CASE_HEIGHT} align="flex-start">
+        {this.renderSample(this.capsule, pillRadius(FOCUS_SAMPLE_HEIGHT), '有焦点')}
+      </SpecimenCase>
+      <SpecimenCase caption="圆角矩形：同心" height={FOCUS_CASE_HEIGHT} align="flex-start" last={true}>
+        {this.renderSample(this.rounded, GLASS_METRICS.radius.inset, '有焦点')}
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenNote lines={FOCUS_NOTE} />;
   }
 }

@@ -33,13 +33,23 @@ const PRESSED_REFRACT_BOOST = 9;
 const PRESSED_SPECULAR_BOOST = 0.7;
 const PRESSED_SPECULAR_FLOOR = 2.4;
 
-/** What a glass surface is rendered with: its own attributes, and under a finger the pressed optics. */
-function pressedGlassAttributes(attributes: LiquidGlassViewModel, pressed: boolean): LiquidGlassViewModel {
+// Under a pointer a glass surface answers with a part of what a press does: it bends a little
+// more and its highlights lift, short of the gain at which the press bloom starts. Light, not
+// colour, so what is written on the glass reads as it did. A glass that lies on another glass is
+// drawn as its tint and shows neither: a tinted control there has no hover of its own yet, which
+// wants a tint solved for it per role, moved away from the colour of what is written on it.
+const HOVERED_REFRACT_BOOST = 3;
+const HOVERED_SPECULAR_BOOST = 0.3;
+const HOVERED_SPECULAR_CEILING = 1.9;
+
+/** What a glass surface is rendered with: its own attributes, under a finger the pressed optics, under a pointer the hovered ones. */
+function pressedGlassAttributes(attributes: LiquidGlassViewModel, pressed: boolean, hovered: boolean): LiquidGlassViewModel {
   const restGain = attributes.edrSpecularGain ?? 1.4;
+  const hoveredGain = Math.max(restGain, Math.min(HOVERED_SPECULAR_CEILING, restGain + HOVERED_SPECULAR_BOOST));
   return {
     ...attributes,
-    refractStrength: (attributes.refractStrength ?? 12) + (pressed ? PRESSED_REFRACT_BOOST : 0),
-    edrSpecularGain: pressed ? Math.max(PRESSED_SPECULAR_FLOOR, restGain + PRESSED_SPECULAR_BOOST) : restGain,
+    refractStrength: (attributes.refractStrength ?? 12) + (pressed ? PRESSED_REFRACT_BOOST : hovered ? HOVERED_REFRACT_BOOST : 0),
+    edrSpecularGain: pressed ? Math.max(PRESSED_SPECULAR_FLOOR, restGain + PRESSED_SPECULAR_BOOST) : hovered ? hoveredGain : restGain,
   };
 }
 
@@ -66,10 +76,11 @@ export class LiquidGlass extends PressableComponent<LiquidGlassViewModel> {
       androidClass={LIQUID_GLASS_CLASS}
       macosClass={LIQUID_GLASS_CLASS}
       accessibilityCategory="button"
-      {...pressedGlassAttributes(attributes, this.state.pressed)}
+      {...pressedGlassAttributes(attributes, this.state.pressed, this.hovered)}
       onTouchStart={this.onPressStart}
       onTouchEnd={this.onPressEnd}
       onTap={this.onPressTap}
+      onHoverChange={this.onPressHover}
     >
       <slot />
     </custom-view>;
@@ -94,10 +105,11 @@ export class JfaGlass extends PressableComponent<JfaGlassViewModel> {
       androidClass={JFA_GLASS_CLASS}
       macosClass={JFA_GLASS_CLASS}
       accessibilityCategory="button"
-      {...pressedGlassAttributes(attributes, this.state.pressed)}
+      {...pressedGlassAttributes(attributes, this.state.pressed, this.hovered)}
       onTouchStart={this.onPressStart}
       onTouchEnd={this.onPressEnd}
       onTap={this.onPressTap}
+      onHoverChange={this.onPressHover}
     >
       <slot />
     </custom-view>;

@@ -1,4 +1,5 @@
 import { GlassAnchor, GlassAnchors, anchorsPresenting } from 'glass_kit/src/GlassAnchor';
+import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
 import { GlassKeyboardProvider, GlassKeyboardStore } from 'glass_kit/src/GlassKeyboard';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPager } from 'glass_kit/src/GlassPager';
@@ -440,6 +441,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         onChangeCatalogueOpen={this.onChangeCatalogueOpen}
       />
       {this.renderOverlays(insets, 0, false)}
+      <GlassFocusRing />
     </view>;
   }
 
@@ -512,6 +514,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         showActionToast={this.showActionToast}
       />
       {this.renderOverlays(insets, this.pageScrollY[this.activePage()] ?? 0, true)}
+      <GlassFocusRing />
     </view>;
   }
 

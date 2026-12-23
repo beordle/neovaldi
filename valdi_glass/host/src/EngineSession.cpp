@@ -2,6 +2,7 @@
 
 #include "valdi/jsbridge/JavaScriptBridge.hpp"
 #include "valdi/runtime/Context/ViewManagerContext.hpp"
+#include "valdi/runtime/Context/ViewNode.hpp"
 #include "valdi/runtime/Context/ViewNodeTree.hpp"
 #include "valdi/runtime/IRuntimeListener.hpp"
 #include "valdi/runtime/Interfaces/IDiskCache.hpp"
@@ -11,7 +12,11 @@
 #include "valdi/runtime/RuntimeManager.hpp"
 #include "valdi_core/cpp/Resources/StaticResourceRegistry.hpp"
 #include "valdi_core/cpp/Utils/FlatMap.hpp"
+#include "valdi_core/cpp/Utils/Mutex.hpp"
 #include "valdi_core/cpp/Utils/StringCache.hpp"
+#include "valdi_core/cpp/Utils/ValueFunction.hpp"
+#include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
+#include "valdi_core/ModuleFactory.hpp"
 
 #include "snap_drawing/cpp/Layers/Interfaces/ITextInputHost.hpp"
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
@@ -22,9 +27,11 @@
 #include "valdi/snap_drawing/SnapDrawingViewManager.hpp"
 #include "valdi/snap_drawing/Utils/ValdiUtils.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 namespace valdi_glass::host {
 
@@ -87,6 +94,59 @@ snap::drawing::TouchEvent makeTouchEvent(snap::drawing::TouchEventType type,
                                      time,
                                      snap::drawing::Duration(0.0),
                                      nullptr);
+}
+
+// How long before a synthetic press lifts its finger went down: a tap, not a long press. Valdi's
+// Android accessibility delegate presses the same way (EVENT_DELAY_TAP).
+constexpr double kSyntheticTapSeconds = 0.05;
+// The accessibility tree is walked at most this often while the screen keeps changing.
+constexpr double kAccessibilityWalkIntervalSeconds = 0.12;
+// The most elements a walk hands out. A screen with more is cut short, not walked for longer.
+constexpr size_t kMaxAccessibilityNodes = 800;
+
+const char* keyName(Key key) {
+    switch (key) {
+        case Key::Tab:
+            return "Tab";
+        case Key::Enter:
+            return "Enter";
+        case Key::Space:
+            return "Space";
+        case Key::Escape:
+            return "Escape";
+        case Key::ArrowLeft:
+            return "ArrowLeft";
+        case Key::ArrowRight:
+            return "ArrowRight";
+        case Key::ArrowUp:
+            return "ArrowUp";
+        case Key::ArrowDown:
+            return "ArrowDown";
+    }
+    return "";
+}
+
+AccessibilityRole roleOf(Valdi::ViewNode& node) {
+    const auto category = node.getAccessibilityCategory();
+    if (category < Valdi::AccessibilityCategoryView || category > Valdi::AccessibilityCategoryKeyboardKey) {
+        return AccessibilityRole::View;
+    }
+    return static_cast<AccessibilityRole>(category);
+}
+
+// Whether a press on the element does something now: it is an element of the tree a screen
+// reader stops at, of a role that acts, and in use.
+bool isPressable(Valdi::ViewNode& node) {
+    return node.isAccessibilityFocusable() && isInteractiveRole(roleOf(node)) &&
+           !node.getAccessibilityStateDisabled();
+}
+
+Valdi::Frame clippedTo(const Valdi::Frame& frame, float width, float height) {
+    const float left = std::max(frame.x, 0.0f);
+    const float top = std::max(frame.y, 0.0f);
+    const float right = std::min(frame.x + frame.width, width);
+    const float bottom = std::min(frame.y + frame.height, height);
+    return Valdi::Frame(left, top, std::max(0.0f, right - left), std::max(0.0f, bottom - top));
 }
 
 } // namespace
@@ -165,6 +225,7 @@ public:
             previous->cancel();
         }
         _session = session;
+        _began = true;
         editedFieldChanged();
         if (_platform != nullptr) {
             const auto selection = session->getInitialSelection();
@@ -203,6 +264,11 @@ public:
         return _session;
     }
 
+    // Whether a field began editing since this was last asked.
+    bool takeBegan() {
+        return std::exchange(_began, false);
+    }
+
     // The engine is going away: the platform's input method is dismissed, and the field, which
     // goes with the tree, is not told.
     void detach() {
@@ -225,6 +291,93 @@ private:
     IHostPlatform* _platform;
     std::shared_ptr<Link> _link;
     Valdi::Ref<snap::drawing::TextInputSession> _session;
+    bool _began = false;
+};
+
+// What the kit asks of whichever host runs it, as the native module `glass_kit/src/GlassHostBridge`:
+// to be told of the keys the session did not act on itself, and of where the focus ring goes. The
+// kit registers one observer for each; the session calls them from the engine thread, never
+// synchronously across threads. It outlives the session, as the runtime holds it.
+class EngineSession::HostBridge final : public Valdi::SharedPtrRefCountable, public snap::valdi_core::ModuleFactory {
+public:
+    Valdi::StringBox getModulePath() override {
+        return STRING_LITERAL("glass_kit/src/GlassHostBridge");
+    }
+
+    Valdi::Value loadModule() override {
+        Valdi::Value module;
+        module.setMapValue("observeKeys", observerSetter(&HostBridge::_keyObserver, /*replaysFocus=*/false));
+        module.setMapValue("observeFocusIndicator",
+                           observerSetter(&HostBridge::_focusObserver, /*replaysFocus=*/true));
+        return module;
+    }
+
+    void sendKey(const KeyEvent& event) {
+        if (auto keyObserver = observer(&HostBridge::_keyObserver); keyObserver != nullptr) {
+            (*keyObserver)(Valdi::ValueFunctionFlagsNeverCallSync,
+                        {Valdi::Value(STRING_LITERAL(keyName(event.key))),
+                         Valdi::Value(event.shift),
+                         Valdi::Value(event.modified)});
+        }
+    }
+
+    void sendFocusIndicator(const FocusIndicator& indicator) {
+        {
+            std::lock_guard<Valdi::Mutex> guard(_mutex);
+            _indicator = indicator;
+        }
+        if (auto focusObserver = observer(&HostBridge::_focusObserver); focusObserver != nullptr) {
+            callFocusObserver(*focusObserver, indicator);
+        }
+    }
+
+private:
+    using Observer = Valdi::Ref<Valdi::ValueFunction>;
+
+    static void callFocusObserver(Valdi::ValueFunction& observer, const FocusIndicator& indicator) {
+        observer(Valdi::ValueFunctionFlagsNeverCallSync,
+                 {Valdi::Value(indicator.visible),
+                  Valdi::Value(static_cast<double>(indicator.x)),
+                  Valdi::Value(static_cast<double>(indicator.y)),
+                  Valdi::Value(static_cast<double>(indicator.width)),
+                  Valdi::Value(static_cast<double>(indicator.height)),
+                  Valdi::Value(static_cast<double>(indicator.cornerRadius))});
+    }
+
+    Observer observer(Observer HostBridge::*slot) {
+        std::lock_guard<Valdi::Mutex> guard(_mutex);
+        return this->*slot;
+    }
+
+    // The exported function that sets, or with no function clears, one of the observers.
+    Valdi::Value observerSetter(Observer HostBridge::*slot, bool replaysFocus) {
+        return Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+            [weakSelf = Valdi::weakRef(this), slot, replaysFocus](
+                const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                auto self = weakSelf.lock();
+                if (self == nullptr) {
+                    return Valdi::Value();
+                }
+                const auto& parameter = callContext.getParameter(0);
+                Observer next = parameter.isFunction() ? parameter.getFunctionRef() : nullptr;
+                FocusIndicator indicator;
+                {
+                    std::lock_guard<Valdi::Mutex> guard(self->_mutex);
+                    self.get()->*slot = next;
+                    indicator = self->_indicator;
+                }
+                // A ring that mounts while something is focused draws at once.
+                if (replaysFocus && next != nullptr && indicator.visible) {
+                    callFocusObserver(*next, indicator);
+                }
+                return Valdi::Value();
+            }));
+    }
+
+    Valdi::Mutex _mutex;
+    Observer _keyObserver;
+    Observer _focusObserver;
+    FocusIndicator _indicator;
 };
 
 // How the cache of emoji pictures asks the platform to draw one.
@@ -332,6 +485,9 @@ bool EngineSession::boot() {
     // update it when the surface's density changes.
     _runtime = _runtimeManager->createRuntime(_resourceLoader, static_cast<double>(_metrics.density));
     _runtime->setListener(_runtimeListener);
+    // Before the root mounts: the kit imports the bridge as it loads.
+    _hostBridge = Valdi::makeShared<HostBridge>();
+    _runtime->registerNativeModuleFactory(_hostBridge.toShared());
     if (_runtime->getJavaScriptRuntime() != nullptr) {
         _runtime->getJavaScriptRuntime()->setDefaultViewManagerContext(_viewManagerContext);
     }
@@ -358,6 +514,10 @@ void EngineSession::teardown() {
     if (_textInput != nullptr) {
         _textInput->detach();
     }
+    if (_cursor != CursorShape::Default) {
+        _cursor = CursorShape::Default;
+        _platform->setCursor(_cursor);
+    }
 
     // Run what is already queued while everything it may touch is still alive.
     drain();
@@ -375,6 +535,7 @@ void EngineSession::teardown() {
     _platform->shutdownDispatcher();
 
     _viewNodeTree = nullptr;
+    _hostBridge = nullptr;
     _runtime = nullptr;
     _runtimeListener = nullptr;
     _viewManagerContext = nullptr;
@@ -541,6 +702,9 @@ void EngineSession::pointer(PointerAction action, float xPts, float yPts, double
     } else if (action == PointerAction::Up) {
         type = snap::drawing::TouchEventTypeUp;
     }
+    if (action == PointerAction::Down) {
+        onPointerDown(xPts, yPts);
+    }
     const auto delta = _pointerTimeline.advance(xPts, yPts, startsGesture);
     const auto event =
         makeTouchEvent(type, xPts, yPts, delta.dx, delta.dy, _layerRoot->resolveTouchTime(touchNow));
@@ -573,6 +737,527 @@ void EngineSession::hover(float u, float v) {
     _lightU = u;
     _lightV = v;
     _frameDirty = true;
+}
+
+void EngineSession::pointerHover(float xPts, float yPts) {
+    assertEngineThread();
+    if (_tornDown) {
+        return;
+    }
+    ensureRootLayerAttached();
+    _hoverPoint = snap::drawing::Point::make(xPts, yPts);
+    // The light stays where the last press left it: a pointer passing over moves nothing.
+    _layerRoot->dispatchHoverEvent(_hoverPoint);
+    drain();
+    updateCursor();
+    _frameDirty = true;
+}
+
+void EngineSession::pointerLeft() {
+    assertEngineThread();
+    if (_tornDown || !_hoverPoint.has_value()) {
+        return;
+    }
+    _hoverPoint.reset();
+    _layerRoot->dispatchHoverEvent(std::nullopt);
+    drain();
+    updateCursor();
+    _frameDirty = true;
+}
+
+namespace {
+
+// The element a press at `point` would act on: the nearest element at or above the layer that
+// takes the touch there which is pressable. Null when the touch lands on nothing that is.
+Valdi::Ref<Valdi::ViewNode> pressableAt(snap::drawing::LayerRoot& layerRoot, const snap::drawing::Point& point) {
+    auto content = layerRoot.getContentLayer();
+    if (content == nullptr) {
+        return nullptr;
+    }
+    auto layer = content->getLayerAtPoint(point);
+    while (layer != nullptr) {
+        if (auto node = snap::drawing::valdiViewNodeFromLayer(*layer); node != nullptr && isPressable(*node)) {
+            return node;
+        }
+        if (layer == content) {
+            break;
+        }
+        layer = Valdi::castOrNull<snap::drawing::Layer>(layer->getParent());
+    }
+    return nullptr;
+}
+
+// Whether a touch at `point` lands on `target`, on something inside it, or on something beside
+// it in the same parent: a control's own lens or thumb lying over one of its parts does not put
+// the part out of reach, where a sheet or a scrim over the page does.
+bool touchReaches(snap::drawing::LayerRoot& layerRoot,
+                  const snap::drawing::Point& point,
+                  const Valdi::Ref<snap::drawing::Layer>& target) {
+    auto content = layerRoot.getContentLayer();
+    if (content == nullptr || target == nullptr) {
+        return false;
+    }
+    const auto targetParent = Valdi::castOrNull<snap::drawing::Layer>(target->getParent());
+    auto layer = content->getLayerAtPoint(point);
+    while (layer != nullptr) {
+        if (layer == target || (layer == targetParent && targetParent != content)) {
+            return true;
+        }
+        if (layer == content) {
+            break;
+        }
+        layer = Valdi::castOrNull<snap::drawing::Layer>(layer->getParent());
+    }
+    return false;
+}
+
+} // namespace
+
+// The pointer's shape follows what is under it, as Valdi's macOS host has it follow the
+// gestures under it: text where a press would edit, a hand where it would activate.
+void EngineSession::updateCursor() {
+    auto shape = CursorShape::Default;
+    if (_hoverPoint.has_value() && _layerRoot != nullptr) {
+        if (auto node = pressableAt(*_layerRoot, *_hoverPoint); node != nullptr) {
+            shape = roleOf(*node) == AccessibilityRole::Input ? CursorShape::Text : CursorShape::Pointer;
+        }
+    }
+    if (shape != _cursor) {
+        _cursor = shape;
+        _platform->setCursor(shape);
+    }
+}
+
+// A press of the pointer moves focus to what it lands on, without showing it: the next Tab
+// goes on from there, and a ring appears only once a key is used.
+void EngineSession::onPointerDown(float xPts, float yPts) {
+    auto node = pressableAt(*_layerRoot, snap::drawing::Point::make(xPts, yPts));
+    if (node == nullptr) {
+        clearFocus();
+        return;
+    }
+    _focusId = static_cast<int32_t>(node->getRawId());
+    _hasFocus = true;
+    _focusIndicated = false;
+    syncFocusIndicator();
+}
+
+void EngineSession::clearFocus() {
+    _hasFocus = false;
+    _focusIndicated = false;
+    syncFocusIndicator();
+}
+
+// Tells the kit where the focus ring goes, when that is not where it last was. Run by every
+// step, so the ring follows its element as the page scrolls or is laid out again.
+void EngineSession::syncFocusIndicator() {
+    FocusIndicator next;
+    if (_hasFocus && _viewNodeTree != nullptr) {
+        auto node = _viewNodeTree->getViewNode(_focusId);
+        if ((node == nullptr || !isPressable(*node)) && refocusAfterRebuild()) {
+            node = _viewNodeTree->getViewNode(_focusId);
+        }
+        if (node == nullptr || !isPressable(*node)) {
+            // The element went away, or went out of use, with the focus on it.
+            _hasFocus = false;
+            _focusIndicated = false;
+            _hasFocusMemory = false;
+        } else if (!_hasFocusMemory || _focusMemory.id != _focusId) {
+            rememberFocus();
+        }
+        if (_hasFocus && _focusIndicated && node != nullptr && roleOf(*node) != AccessibilityRole::Input) {
+            // A text field shows that it is being edited itself.
+            const auto frame = node->computeVisualFrameInRoot();
+            next.visible = frame.width > 0.0f && frame.height > 0.0f;
+            next.x = frame.x;
+            next.y = frame.y;
+            next.width = frame.width;
+            next.height = frame.height;
+            if (auto layer = snap::drawing::valdiViewToLayer(node->getView()); layer != nullptr) {
+                next.cornerRadius =
+                    std::min(layer->getBorderRadius().topLeft(), std::min(frame.width, frame.height) * 0.5f);
+            }
+        }
+    }
+    if (next == _focusIndicator) {
+        return;
+    }
+    _focusIndicator = next;
+    _hostBridge->sendFocusIndicator(next);
+    _frameDirty = true;
+    _platform->requestFrame();
+}
+
+// Keeps what the tree says of the focused element, while it says anything of it.
+void EngineSession::rememberFocus() {
+    if (!_hasFocus) {
+        return;
+    }
+    for (const auto& entry : _accessibility) {
+        if (entry.id == _focusId) {
+            _focusMemory = entry;
+            _hasFocusMemory = true;
+            return;
+        }
+    }
+}
+
+// The focused element is gone. If the app built the same control anew, the same role and name,
+// focus goes to it, to the nearest of several: pressing a control does not cost it the focus
+// because the press made the app render it again. Returns whether focus was moved.
+bool EngineSession::refocusAfterRebuild() {
+    if (!_hasFocusMemory || _focusMemory.id != _focusId) {
+        return false;
+    }
+    const auto remembered = _focusMemory;
+    refreshAccessibility();
+    const AccessibilityNode* best = nullptr;
+    float bestDistance = 0.0f;
+    for (const auto& entry : _accessibility) {
+        if (!entry.focusable || entry.role != remembered.role || entry.label != remembered.label) {
+            continue;
+        }
+        const float dx = (entry.x + entry.width * 0.5f) - (remembered.x + remembered.width * 0.5f);
+        const float dy = (entry.y + entry.height * 0.5f) - (remembered.y + remembered.height * 0.5f);
+        const float distance = dx * dx + dy * dy;
+        if (best == nullptr || distance < bestDistance) {
+            best = &entry;
+            bestDistance = distance;
+        }
+    }
+    if (best == nullptr) {
+        return false;
+    }
+    _focusId = best->id;
+    _focusMemory = *best;
+    return true;
+}
+
+void EngineSession::setFocus(int32_t nodeId, bool showIndicator) {
+    if (_viewNodeTree == nullptr) {
+        return;
+    }
+    auto node = _viewNodeTree->getViewNode(nodeId);
+    if (node == nullptr || !isPressable(*node)) {
+        return;
+    }
+    const bool moved = !_hasFocus || _focusId != nodeId;
+    // The field being edited loses the keyboard with the focus.
+    if (moved && _textInput->session() != nullptr) {
+        _textInput->session()->cancel();
+        drain();
+    }
+    _focusId = nodeId;
+    _hasFocus = true;
+    _focusIndicated = showIndicator;
+    // As Valdi's own accessibility focus does on every platform: what is focused is on screen.
+    const bool editsText = roleOf(*node) == AccessibilityRole::Input;
+    _viewNodeTree->withLock([&]() {
+        node->ensureFrameIsVisibleWithinParentScrolls(_viewNodeTree->getCurrentViewTransactionScope(), !editsText);
+    });
+    drain();
+    if (editsText && moved) {
+        // Focus on a text field is the caret in it.
+        tapNode(nodeId);
+    }
+    syncFocusIndicator();
+    _frameDirty = true;
+    _platform->requestFrame();
+}
+
+// Presses an element as a finger would, in the middle of what shows of it: touch down, touch up.
+// This is how Valdi's Android accessibility delegate performs a click, and it is all a control
+// needs to know of keys and screen readers: its own tap handler runs. Nothing is pressed when
+// something else would take the touch there.
+void EngineSession::tapNode(int32_t nodeId) {
+    if (_viewNodeTree == nullptr || _layerRoot == nullptr) {
+        return;
+    }
+    auto node = _viewNodeTree->getViewNode(nodeId);
+    if (node == nullptr || !isPressable(*node)) {
+        return;
+    }
+    ensureRootLayerAttached();
+    const auto visible = clippedTo(node->computeVisualFrameInRoot(), _metrics.widthPts, _metrics.heightPts);
+    if (visible.width <= 0.0f || visible.height <= 0.0f) {
+        return;
+    }
+    const float x = visible.x + visible.width * 0.5f;
+    const float y = visible.y + visible.height * 0.5f;
+    if (!touchReaches(*_layerRoot, snap::drawing::Point::make(x, y), snap::drawing::valdiViewToLayer(node->getView()))) {
+        return;
+    }
+    const auto up = _layerRoot->resolveTouchTime(_platform->now());
+    const auto down = snap::drawing::TimePoint::fromSeconds(up.getTime() - kSyntheticTapSeconds);
+    _layerRoot->dispatchTouchEvent(makeTouchEvent(snap::drawing::TouchEventTypeDown, x, y, 0.0f, 0.0f, down));
+    drain();
+    _layerRoot->dispatchTouchEvent(makeTouchEvent(snap::drawing::TouchEventTypeUp, x, y, 0.0f, 0.0f, up));
+    drain();
+    _frameDirty = true;
+    _platform->requestFrame();
+}
+
+// A field began editing, by a tap or by focus: it is the focused element. Found by where the
+// field is, since the field and the tree know nothing of each other.
+void EngineSession::onTextInputBegan() {
+    const auto& editing = _textInput->session();
+    if (editing == nullptr || _layerRoot == nullptr) {
+        return;
+    }
+    const auto frame = editing->getFieldFrame();
+    auto node = pressableAt(*_layerRoot, snap::drawing::Point::make((frame.left + frame.right) * 0.5f, (frame.top + frame.bottom) * 0.5f));
+    if (node != nullptr && roleOf(*node) == AccessibilityRole::Input) {
+        _focusId = static_cast<int32_t>(node->getRawId());
+        _hasFocus = true;
+    }
+}
+
+bool EngineSession::key(const KeyEvent& event) {
+    assertEngineThread();
+    if (_tornDown || _viewNodeTree == nullptr) {
+        return false;
+    }
+    drain();
+    if (_textInput->takeBegan()) {
+        onTextInputBegan();
+    }
+    const bool editing = _textInput->session() != nullptr;
+    if (!event.modified) {
+        switch (event.key) {
+            case Key::Tab: {
+                refreshAccessibility();
+                const int index = nextFocusIndex(_accessibility, _focusId, _hasFocus, !event.shift);
+                if (index < 0) {
+                    break;
+                }
+                setFocus(_accessibility[static_cast<size_t>(index)].id, /*showIndicator=*/true);
+                return true;
+            }
+            case Key::Enter:
+            case Key::Space:
+                // In a field these are text, and the input method's.
+                if (_hasFocus && !editing) {
+                    _focusIndicated = true;
+                    tapNode(_focusId);
+                    syncFocusIndicator();
+                    return true;
+                }
+                break;
+            case Key::Escape:
+                if (editing) {
+                    textInputCancel();
+                    return true;
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    // Not the session's: the app's, through the kit.
+    if (!editing) {
+        _hostBridge->sendKey(event);
+        drain();
+        _frameDirty = true;
+        _platform->requestFrame();
+    }
+    return false;
+}
+
+void EngineSession::accessibilityFocus(int32_t nodeId, bool showIndicator) {
+    assertEngineThread();
+    if (_tornDown) {
+        return;
+    }
+    drain();
+    setFocus(nodeId, showIndicator);
+}
+
+void EngineSession::accessibilityActivate(int32_t nodeId) {
+    assertEngineThread();
+    if (_tornDown || _viewNodeTree == nullptr) {
+        return;
+    }
+    drain();
+    auto node = _viewNodeTree->getViewNode(nodeId);
+    if (node == nullptr || !isPressable(*node)) {
+        return;
+    }
+    // What is pressed is on screen first, where it stands at once: the press goes where it is.
+    _viewNodeTree->withLock([&]() {
+        node->ensureFrameIsVisibleWithinParentScrolls(_viewNodeTree->getCurrentViewTransactionScope(), false);
+    });
+    drain();
+    _focusId = nodeId;
+    _hasFocus = true;
+    tapNode(nodeId);
+    syncFocusIndicator();
+}
+
+void EngineSession::setAccessibilityObserved(bool observed) {
+    assertEngineThread();
+    _accessibilityObserved = observed;
+    if (observed) {
+        _accessibilityStale = true;
+        _frameDirty = true;
+        _platform->requestFrame();
+    }
+}
+
+namespace {
+
+// Walks the runtime's accessibility tree under `parent`, in its own order, into `out`.
+// `scrollReach` is whether a touch reaches the nearest scroll around `parent`, which is what
+// puts an element that is scrolled out of view within reach.
+struct AccessibilityWalk {
+    snap::drawing::LayerRoot& layerRoot;
+    float surfaceWidth;
+    float surfaceHeight;
+    std::vector<AccessibilityNode>& out;
+
+    // Whether a touch lands on what shows of `node`.
+    bool touched(Valdi::ViewNode& node, const Valdi::Frame& frame) const {
+        const auto visible = clippedTo(frame, surfaceWidth, surfaceHeight);
+        if (visible.width <= 0.0f || visible.height <= 0.0f || !node.hasView()) {
+            return false;
+        }
+        return touchReaches(layerRoot,
+                            snap::drawing::Point::make(visible.x + visible.width * 0.5f,
+                                                       visible.y + visible.height * 0.5f),
+                            snap::drawing::valdiViewToLayer(node.getView()));
+    }
+
+    // Whether the nearest scroll around `node` can be reached by a touch, itself or by scrolling
+    // the scrolls around it in turn. An element with no scroll around it is where it is.
+    bool scrollReaches(Valdi::ViewNode& node) const {
+        for (auto parent = node.getParent(); parent != nullptr; parent = parent->getParent()) {
+            const bool scrolls = parent->getCanScrollDistance(Valdi::ScrollDirectionTopToBottom) > 0.0f ||
+                                 parent->getCanScrollDistance(Valdi::ScrollDirectionBottomToTop) > 0.0f ||
+                                 parent->getCanScrollDistance(Valdi::ScrollDirectionLeftToRight) > 0.0f ||
+                                 parent->getCanScrollDistance(Valdi::ScrollDirectionRightToLeft) > 0.0f;
+            if (scrolls) {
+                return touched(*parent, parent->computeVisualFrameInRoot()) || scrollReaches(*parent);
+            }
+        }
+        return false;
+    }
+
+    void walk(Valdi::ViewNode& parent) {
+        for (auto* child : parent.getAccessibilityChildrenRecursive()) {
+            if (out.size() >= kMaxAccessibilityNodes) {
+                return;
+            }
+            emit(*child);
+            // A group's children are its own to hand out; a passthrough's came with it.
+            if (child->isAccessibilityContainer() && !child->isAccessibilityPassthrough()) {
+                walk(*child);
+            }
+        }
+    }
+
+    // What the labels inside `node` say, in their order: the name of a control that was given
+    // none, as a button with a caption in it has that caption for a name.
+    static void appendContent(Valdi::ViewNode& node, std::string& out, int depth) {
+        if (depth > 6 || out.size() > 120) {
+            return;
+        }
+        for (size_t i = 0, count = node.getChildCount(); i < count; ++i) {
+            auto* child = node.getChildAt(i);
+            if (child == nullptr) {
+                continue;
+            }
+            if (roleOf(*child) == AccessibilityRole::Text) {
+                auto text = child->getAccessibilityLabel().slowToString();
+                if (text.empty()) {
+                    text = child->getAccessibilityValue().slowToString();
+                }
+                if (!text.empty()) {
+                    if (!out.empty()) {
+                        out += ' ';
+                    }
+                    out += text;
+                }
+            } else {
+                appendContent(*child, out, depth + 1);
+            }
+        }
+    }
+
+    void emit(Valdi::ViewNode& node) {
+        AccessibilityNode entry;
+        entry.role = roleOf(node);
+        entry.label = node.getAccessibilityLabel().slowToString();
+        entry.value = node.getAccessibilityValue().slowToString();
+        if (entry.role == AccessibilityRole::Text && entry.label.empty()) {
+            // A label says what it shows.
+            entry.label = std::move(entry.value);
+            entry.value.clear();
+        }
+        if (entry.role == AccessibilityRole::View && entry.label.empty()) {
+            // Nothing to say and nothing to press: structure only.
+            return;
+        }
+        const auto frame = node.computeVisualFrameInRoot();
+        const bool interactive = isInteractiveRole(entry.role);
+        if (interactive && entry.label.empty()) {
+            appendContent(node, entry.label, 0);
+        }
+        const bool onSurface = clippedTo(frame, surfaceWidth, surfaceHeight).width > 0.0f &&
+                               clippedTo(frame, surfaceWidth, surfaceHeight).height > 0.0f;
+        const bool reached = interactive ? (touched(node, frame) || scrollReaches(node)) : onSurface;
+        if (!reached) {
+            // Not there for anyone: under a modal surface, on a page that is away, off the edge.
+            return;
+        }
+        entry.id = static_cast<int32_t>(node.getRawId());
+        entry.hint = node.getAccessibilityHint().slowToString();
+        entry.disabled = node.getAccessibilityStateDisabled();
+        entry.selected = node.getAccessibilityStateSelected();
+        entry.liveRegion = node.getAccessibilityStateLiveRegion();
+        entry.focusable = interactive && !entry.disabled && node.isAccessibilityFocusable();
+        entry.x = frame.x;
+        entry.y = frame.y;
+        entry.width = frame.width;
+        entry.height = frame.height;
+        out.push_back(std::move(entry));
+    }
+};
+
+} // namespace
+
+// Walks the tree now and, if it is not the one last handed out, hands it out.
+void EngineSession::refreshAccessibility() {
+    _accessibilityStale = false;
+    _accessibilityWalkedAt = _platform->now().getTime();
+    if (_viewNodeTree == nullptr || _layerRoot == nullptr || _viewNodeTree->getRootViewNode() == nullptr) {
+        return;
+    }
+    std::vector<AccessibilityNode> nodes;
+    nodes.reserve(_accessibility.size());
+    AccessibilityWalk walk{*_layerRoot, _metrics.widthPts, _metrics.heightPts, nodes};
+    walk.walk(*_viewNodeTree->getRootViewNode());
+    if (nodes == _accessibility) {
+        return;
+    }
+    _accessibility = std::move(nodes);
+    ++_accessibilityRevision;
+    rememberFocus();
+    if (_accessibilityObserved) {
+        _platform->accessibilityChanged();
+    }
+}
+
+// Keeps the tree a platform observes up to date: walked again once the screen has changed, and
+// no more often than every kAccessibilityWalkIntervalSeconds however long it keeps changing.
+void EngineSession::syncAccessibility() {
+    if (!_accessibilityObserved || !_accessibilityStale) {
+        return;
+    }
+    if (_platform->now().getTime() - _accessibilityWalkedAt < kAccessibilityWalkIntervalSeconds) {
+        // Not yet: a host that draws on demand is asked for the frame that will.
+        _platform->requestFrame();
+        return;
+    }
+    refreshAccessibility();
 }
 
 void EngineSession::textInputUpdate(std::string_view utf8Text, TextRange selection, TextRange composing) {
@@ -645,6 +1330,10 @@ FrameResult EngineSession::stepAndBuild() {
     }
     // After what was queued has run and been laid out, so the field is where this frame has it.
     syncKeyboardMetrics();
+    if (_textInput->takeBegan()) {
+        onTextInputBegan();
+    }
+    syncAccessibility();
 
     const bool animationPending = _layerRoot->needsProcessFrame();
     if (!_frameDirty && !_treeDirty && !animationPending) {
@@ -655,6 +1344,13 @@ FrameResult EngineSession::stepAndBuild() {
 
     _layerRoot->stepFrameDirect(_platform->now());
     drain();
+    // The ring is told where its element is after the step moved it and before the scene is
+    // built, so that the two are drawn together.
+    const bool wasDirty = _frameDirty;
+    syncFocusIndicator();
+    if (_frameDirty && !wasDirty) {
+        drain();
+    }
     if (_layerRoot->needsProcessFrame()) {
         _frameDirty = true;
     }
@@ -679,6 +1375,9 @@ FrameResult EngineSession::stepAndBuild() {
         return result;
     }
     _presentedSceneHash = sceneHash;
+    // What is on screen changed: the tree may have, and what is under a still pointer may have.
+    _accessibilityStale = true;
+    updateCursor();
 
     result.changed = true;
     result.buildMs = static_cast<float>(

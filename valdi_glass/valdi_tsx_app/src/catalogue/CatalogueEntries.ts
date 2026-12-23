@@ -56,6 +56,7 @@ export const INDEX_LAYERS = [
   layer('metrics', '尺寸', '尺寸'),
   layer('motion', '动效', '动效与几何'),
   layer('store', '仓库', '状态仓库与键盘'),
+  layer('focus', '焦点', '键盘焦点与按键'),
   layer('gesture', '手势', '手势'),
   layer('paging', '构建', '分页记账、交互与构建'),
 ];
@@ -112,7 +113,7 @@ export const COMPONENT_ENTRIES = [
   component('VariableBlur', 'surface', '背景模糊沿渐变加深的带子', 'VariableBlurViewModel'),
   component('MeshGradient', 'surface', '九个控制色的网格渐变，常作壁纸', 'MeshGradientViewModel'),
   // 按压与按钮
-  component('GlassPressable', 'button', '可点的视图，手指在上面时变暗', 'GlassPressableViewModel'),
+  component('GlassPressable', 'button', '可点的视图：按下变暗，鼠标悬停蒙一层', 'GlassPressableViewModel'),
   component('GlassButton', 'button', '胶囊玻璃按钮，占满父宽', 'GlassButtonViewModel', 'GlassButtonOptics'),
   component('GlassIconButton', 'button', '装一个图标的圆形浮动玻璃按钮', 'GlassIconButtonViewModel'),
   component('GlassPillButton', 'button', '玻璃表面上次要动作用的扁平小胶囊', 'GlassPillButtonViewModel'),
@@ -129,6 +130,7 @@ export const COMPONENT_ENTRIES = [
   // 导航
   component('GlassTabBar', 'navigation', '浮动玻璃标签栏，透镜滑到选中项', 'GlassTabBarViewModel', 'GlassTabBarItem'),
   component('GlassPager', 'navigation', '并排常驻的若干页，显示其中一页', 'GlassPagerViewModel'),
+  component('GlassFocusRing', 'navigation', '键盘焦点环：围着有焦点的控件，随它的形状', 'GlassFocusRingViewModel'),
   // 图标、凹陷与菜单行
   component('GlassIcon', 'content', '库内图标集里的线条图标', 'GlassIconViewModel', 'GlassIconName'),
   component('GlassPlatter', 'content', '玻璃表面里的凹陷区域：磁贴、按键、行', 'GlassPlatterViewModel'),
@@ -223,6 +225,15 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('watchPartAway', 'function', 'store', '组件所在的部分每次离开时调一次'),
   indexed('GlassKeyboardStore', 'class', 'store', '屏幕键盘和它正在输入的文本框', 'GlassKeyboard'),
   indexed('GlassKeyboardProvider', 'provider', 'store', '在应用外层提供键盘仓库'),
+  // 键盘焦点与按键
+  indexed('glassFocus', 'constant', 'focus', '本应用的键盘焦点：宿主报告、焦点环读取'),
+  indexed('GlassFocusStore', 'class', 'focus', '显示键盘焦点的那个控件在哪、多圆', 'GlassFocusFrame'),
+  indexed('followHostFocus', 'function', 'focus', '让宿主把键盘焦点报告给 glassFocus'),
+  indexed('focusRingGeometry', 'function', 'focus', '焦点环的位置与圆角：与控件同心', 'GlassFocusRingGeometry'),
+  indexed('FOCUS_RING_GAP', 'constant', 'focus', '焦点环内沿离控件多远'),
+  indexed('FOCUS_RING_WIDTH', 'constant', 'focus', '焦点环多粗'),
+  indexed('glassKeys', 'constant', 'focus', '本应用的按键：浮层的 Escape 与快捷键'),
+  indexed('GlassKeys', 'class', 'focus', '按键处理器的栈，后加的先问', 'GlassKey', 'GlassKeyPress', 'GlassKeyHandler'),
   // 手势
   indexed('DragGesture', 'class', 'gesture', '一根手指拖一个元素：开始、跟随、松手', 'DragGestureConfig', 'DragHandlers', 'DragSample', 'DragRelease', 'DragAxis', 'DragDirection'),
   indexed('DraggableComponent', 'base', 'gesture', '沿轨道被拖的元素的基类', 'DragState'),

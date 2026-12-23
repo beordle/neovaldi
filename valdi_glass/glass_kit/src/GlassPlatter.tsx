@@ -27,7 +27,8 @@ export interface GlassPlatterViewModel extends SurfaceViewAttributes {
  * Glass does not sample other glass, so a second glass inside a glass shows the wallpaper again
  * rather than its parent, and reads as a patch. A platter is a faint fill drawn on the parent's
  * glass instead: it has no backdrop, bend or rim of its own. Given an `onTap`, it shows press
- * feedback: the neutral fill deepens, a fill of its own dims.
+ * feedback: the neutral fill deepens, a fill of its own dims. Under a mouse the neutral fill
+ * deepens half as far (`platterHoverFill`), and a flat platter shows its recess.
  */
 export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
@@ -37,7 +38,16 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
     const theme = this.themeSource.resolve(
       lightOverride === undefined ? undefined : lightOverride ? lightGlassTheme() : darkGlassTheme(),
     );
-    const neutral = this.state.pressed ? theme.platterPressedFill : flat ? CLEAR : theme.platterFill;
+    // Under a pointer a recess deepens, half as far as under a finger; a flat one shows as a recess.
+    const neutral = this.state.pressed
+      ? theme.platterPressedFill
+      : this.hovered
+      ? flat
+        ? theme.platterFill
+        : theme.platterHoverFill
+      : flat
+      ? CLEAR
+      : theme.platterFill;
     if (!this.tappable) {
       <view {...attributes} opacity={opacity} backgroundColor={fillColor ?? neutral}>
         <slot />
@@ -52,6 +62,7 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
       onTouchStart={this.onPressStart}
       onTouchEnd={this.onPressEnd}
       onTap={this.onPressTap}
+      onHoverChange={this.onPressHover}
     >
       <slot />
     </view>;

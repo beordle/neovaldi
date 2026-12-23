@@ -44,4 +44,7 @@ module.exports = {
   'jasmine/src/jasmine': {},
   'valdi_core/src/provider/createProvider': { createProviderComponentWithKeyName },
   'valdi_core/src/ValdiRuntimeProvider': { getValdiRuntime: () => runtimeWithoutTracing },
+  // The host's side of the kit: a native module, which node has none of. With neither function
+  // there, the kit observes no keys and no focus, as on a host that provides neither.
+  'glass_kit/src/GlassHostBridge': {},
 };

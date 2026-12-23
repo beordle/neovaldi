@@ -9,6 +9,7 @@
 #include "valdi_core/cpp/Utils/TimePoint.hpp"
 
 #include "valdi_glass/emoji_sprites.hpp"
+#include "valdi_glass_host/InputTypes.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -92,6 +93,19 @@ public:
     virtual bool rasterizeEmoji(std::string_view /*utf8Cluster*/, float /*pixelSize*/, EmojiBitmap& /*out*/) {
         return false;
     }
+
+    // --- Pointer and accessibility ------------------------------------------------------------
+    // Both optional: a platform without a pointer, or one that has not yet connected its
+    // accessibility service, leaves them as they are and loses nothing else.
+
+    // The pointer hovers over something of another kind: the platform shows this shape. Called
+    // only when the shape changes.
+    virtual void setCursor(CursorShape /*shape*/) {}
+    // The accessibility tree (EngineSession::accessibility()) is no longer the one the platform
+    // was last told of. Called only while the platform has asked for the tree
+    // (EngineSession::setAccessibilityObserved), and at most a few times a second, never per
+    // frame: the platform brings its own mirror of the tree up to date from it.
+    virtual void accessibilityChanged() {}
 
     // --- Optional ---------------------------------------------------------------------------
 

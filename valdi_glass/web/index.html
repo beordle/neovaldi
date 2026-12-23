@@ -63,6 +63,38 @@
       pointer-events: none;
     }
     #text-input.active { pointer-events: auto; }
+    /* The accessibility mirror: one real element over each thing the canvas draws, for screen
+       readers and the browser's focus. They paint nothing and take no pointer: the canvas is
+       what is seen and touched. The focus ring is the engine's, drawn on the canvas. */
+    #accessibility {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    #accessibility > * {
+      position: absolute;
+      left: 0;
+      top: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      outline: none;
+      appearance: none;
+      -webkit-appearance: none;
+      background: transparent;
+      color: transparent;
+      caret-color: transparent;
+      font-size: 1px;
+      line-height: 1;
+      overflow: hidden;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+    }
     /* In an iOS Safari tab the status bar strip above the page can only be one flat color. This
        fades the top of the canvas into that color so the strip has no hard edge. */
     #top-fade {
@@ -112,7 +144,9 @@
   </style>
 </head>
 <body>
-  <canvas id="gpu-canvas"></canvas>
+  <canvas id="gpu-canvas" aria-hidden="true"></canvas>
+  <!-- What the canvas shows, for screen readers and keyboard focus; see page_accessibility.mjs -->
+  <div id="accessibility"></div>
   <div id="top-fade" hidden></div>
   <div id="safe-area-probe"></div>
   <div id="status">正在加载 NeoValdi…</div>
