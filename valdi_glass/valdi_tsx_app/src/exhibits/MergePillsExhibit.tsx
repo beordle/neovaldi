@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { JfaGlass, LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
@@ -124,13 +125,12 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
     const starSize = Math.max(58, Math.min(86, 70 + s.starPulse * 14));
     <view flexDirection="row" alignItems="center" height={86}>
       <LiquidGlass
+        {...GlassMaterials.droplet}
         width={176}
         flexShrink={1}
         height={52}
         borderRadius={26}
-        glassBlurRadius={1.2}
         glassTint="rgba(255,255,255,0.18)"
-        bevelWidth={18}
         refractStrength={16 + s.mergeBloom * 10}
         edrSpecularGain={1.45 + s.mergeBloom * 1.3}
         mergeGroup={1}
@@ -148,12 +148,11 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         <label value={mergeLabelFor(s.merged, s.mergeClicks)} font={systemBoldFont(14)} textAlign="center" color={primaryText} width="100%" height={20} />
       </LiquidGlass>
       <LiquidGlass
+        {...GlassMaterials.droplet}
         width={52}
         height={52}
         borderRadius={26}
-        glassBlurRadius={1.2}
         glassTint="rgba(255,255,255,0.18)"
-        bevelWidth={18}
         refractStrength={16 + s.mergeBloom * 10}
         edrSpecularGain={1.45 + s.mergeBloom * 1.3}
         mergeGroup={1}

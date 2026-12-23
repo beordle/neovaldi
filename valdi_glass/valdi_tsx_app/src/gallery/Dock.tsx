@@ -1,4 +1,5 @@
 import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
@@ -57,6 +58,10 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
     });
   });
 
+  private onToggleSheet = (): void => {
+    this.viewModel.app.toggle('sheet');
+  };
+
   private onCloseSearch = (): void => {
     this.viewModel.app.animateSpring({ searchExpanded: false }, GlassMotion.dismiss);
   };
@@ -77,15 +82,12 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
     >
       {searchExpanded ? (
         <LiquidGlass
+          {...GlassMaterials.card}
           width="100%"
           maxWidth={344}
           height={52}
           borderRadius={26}
-          glassBlurRadius={1.35}
           glassTint={isLight ? 'rgba(255,255,255,0.68)' : 'rgba(28,32,48,0.52)'}
-          bevelWidth={16}
-          refractStrength={16}
-          rimIntensity={1.15}
           glassMaterial={activeMaterial}
           flexDirection="row"
           alignItems="center"
@@ -153,7 +155,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
           <GlassIconButton
             glyph="▴"
             accessibilityLabel="材质面板"
-            onTap={app.onToggleSheet}
+            onTap={this.onToggleSheet}
             mergeGroup={DOCK_MERGE_GROUP}
             material={activeMaterial}
           />

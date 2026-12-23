@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -24,15 +25,14 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
     const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     const rowFill = isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.10)';
     <LiquidGlass
+      {...GlassMaterials.row}
       width="100%"
       height={open ? 138 : 56}
       marginBottom={8}
       borderRadius={22}
       glassBlurRadius={cardBlur}
       glassTint={cardTint}
-      bevelWidth={18}
       refractStrength={liveRefract}
-      rimIntensity={0.95}
       glassMaterial={activeMaterial}
       flexDirection="column"
       padding={16}

@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -240,13 +241,12 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
           </view>
 
           <LiquidGlass
+            {...GlassMaterials.panel}
             width="100%"
             borderRadius={18}
             glassBlurRadius={cardBlur}
             glassTint={cardTint}
-            bevelWidth={9}
             refractStrength={liveRefract * 0.75}
-            rimIntensity={0.78}
             glassMaterial={activeMaterial}
             flexDirection="column"
             paddingTop={4}
@@ -307,13 +307,12 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
           </view>
 
           <LiquidGlass
+            {...GlassMaterials.panel}
             width="100%"
             borderRadius={18}
             glassBlurRadius={cardBlur}
             glassTint={cardTint}
-            bevelWidth={9}
             refractStrength={liveRefract * 0.75}
-            rimIntensity={0.78}
             glassMaterial={activeMaterial}
             flexDirection="column"
             padding={6}

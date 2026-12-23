@@ -123,6 +123,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
       </view>
       {/* The row itself */}
       <LiquidGlass
+        {...GlassMaterials.row}
         position="absolute"
         left={0}
         top={0}
@@ -132,9 +133,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
         borderRadius={22}
         glassBlurRadius={cardBlur}
         glassTint={cardTint}
-        bevelWidth={18}
         refractStrength={liveRefract}
-        rimIntensity={1.0}
         glassMaterial={activeMaterial}
         flexDirection="row"
         alignItems="center"

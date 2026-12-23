@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
@@ -19,15 +20,14 @@ export class ColorPickerExhibit extends Component<ColorPickerViewModel> {
     const { t, colorIdx } = this.viewModel;
     const { primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = t;
     <LiquidGlass
+      {...GlassMaterials.row}
       width="100%"
       height={92}
       marginBottom={8}
       borderRadius={22}
       glassBlurRadius={cardBlur}
       glassTint={cardTint}
-      bevelWidth={18}
       refractStrength={liveRefract}
-      rimIntensity={0.95}
       glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}

@@ -4,8 +4,11 @@ export type GlassMaterialName =
   | 'card'
   | 'panel'
   | 'stage'
+  | 'pane'
+  | 'row'
   | 'tile'
   | 'chip'
+  | 'droplet'
   | 'sheet'
   | 'modal'
   | 'menu'
@@ -39,10 +42,16 @@ export const GlassMaterials: Readonly<Record<GlassMaterialName, Readonly<LiquidG
   panel: { bevelWidth: 11, rimIntensity: 0.82 },
   /** A card presenting a single control or readout: a deep bevel with a soft rim. */
   stage: { bevelWidth: 20, rimIntensity: 0.95 },
+  /** A large card of a desktop-size layout: a wide bevel in proportion to its size. */
+  pane: { glassBlurRadius: 1.5, bevelWidth: 22, refractStrength: 18, rimIntensity: 0.95 },
+  /** A list row, or a card standing in a list as one: a swipe row, a disclosure group, a strip of swatches. */
+  row: { bevelWidth: 18, rimIntensity: 1.0 },
   /** A tappable tile, one of a row. */
   tile: { bevelWidth: 14, refractStrength: 14 },
   /** A small pill on the wallpaper: a filter chip, a row action, a status bar. */
   chip: { glassBlurRadius: 1.2, bevelWidth: 12, refractStrength: 14 },
+  /** A pill that fuses with its neighbours through a shared `mergeGroup`. */
+  droplet: { glassBlurRadius: 1.2, bevelWidth: 18, refractStrength: 16 },
   /** A sheet, menu or alert above the content: more frosted, so text on it stays readable. */
   sheet: { glassBlurRadius: 2.0, bevelWidth: 20, refractStrength: 18, rimIntensity: 1.2, edrSpecularGain: 1.7 },
   /** A dialog, picker or pushed page taking over the screen: a sheet with a wider, stronger edge. */

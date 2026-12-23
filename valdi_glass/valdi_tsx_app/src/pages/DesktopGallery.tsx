@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
@@ -92,14 +93,11 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
       />
 
       <LiquidGlass
+        {...GlassMaterials.pane}
         width={232}
         height="100%"
         borderRadius={24}
-        glassBlurRadius={1.55}
         glassTint={cardTint}
-        bevelWidth={20}
-        refractStrength={16}
-        rimIntensity={0.92}
         materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
         flexDirection="column"
         padding={18}
@@ -142,17 +140,14 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
 
         <view flexDirection="row" height={310} marginBottom={22}>
           <LiquidGlass
+            {...GlassMaterials.pane}
             flexGrow={1}
             flexShrink={1}
             flexBasis={0}
             height={300}
             marginRight={18}
             borderRadius={28}
-            glassBlurRadius={1.5}
             glassTint={cardTint}
-            bevelWidth={22}
-            refractStrength={18}
-            rimIntensity={0.95}
             materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
             flexDirection="column"
             padding={20}
@@ -216,14 +211,11 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
           </LiquidGlass>
 
           <LiquidGlass
+            {...GlassMaterials.pane}
             width={280}
             height={300}
             borderRadius={28}
-            glassBlurRadius={1.55}
             glassTint={cardTint}
-            bevelWidth={22}
-            refractStrength={18}
-            rimIntensity={0.95}
             materialFlags={FAINT_GRAIN_MATERIAL_FLAGS}
             flexDirection="column"
             padding={18}
@@ -275,13 +267,11 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
 
         <view flexDirection="row" alignItems="center" height={96}>
           <LiquidGlass
+            {...GlassMaterials.droplet}
             width={230}
             height={58}
             borderRadius={29}
-            glassBlurRadius={1.25}
             glassTint="rgba(255,255,255,0.16)"
-            bevelWidth={18}
-            refractStrength={16}
             mergeGroup={1}
             justifyContent="center"
             alignItems="center"
@@ -292,13 +282,11 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
           </LiquidGlass>
 
           <LiquidGlass
+            {...GlassMaterials.droplet}
             width={58}
             height={58}
             borderRadius={29}
-            glassBlurRadius={1.25}
             glassTint="rgba(255,255,255,0.16)"
-            bevelWidth={18}
-            refractStrength={16}
             mergeGroup={1}
             justifyContent="center"
             alignItems="center"

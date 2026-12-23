@@ -34,7 +34,6 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
       width="100%"
       height={62}
       borderRadius={31}
-      glassBlurRadius={1.35}
       glassTint={isLight ? 'rgba(255,255,255,0.58)' : 'rgba(28,32,48,0.46)'}
       glassMaterial={activeMaterial}
       flexDirection="row"

@@ -12,10 +12,10 @@ import { DRAG_ENDED, TouchPointEvent } from '../exhibits/Exhibit';
 import {
   GLASS_MATERIALS,
   LayoutInsets,
+  OverlayId,
   PICKER_MODES,
   SWATCH_COLORS,
   TahoeGlassController,
-  TahoeGlassState,
   ThemeTokens,
 } from '../theme/tokens';
 
@@ -37,6 +37,14 @@ interface OverlayViewModel {
   open: boolean;
 }
 
+/** Base of the overlays the gallery presents one at a time. */
+abstract class PresentedOverlay<ViewModel extends OverlayViewModel> extends Component<ViewModel> {
+  /** Dismisses this overlay: the handler of a close button, and of a tap outside a `GlassOverlay`. */
+  protected readonly dismiss = (): void => {
+    this.viewModel.app.dismiss();
+  };
+}
+
 /** A menu row: its title, the theme colour of its text if not the default, and what a tap does. */
 interface MenuRow {
   title: string;
@@ -45,22 +53,18 @@ interface MenuRow {
 }
 
 /** Popover menu anchored under the card that opens it. */
-class PopoverMenuOverlay extends Component<OverlayViewModel> {
-  private close(): void {
-    this.viewModel.app.animateSpring({ menuOpen: false }, GlassMotion.dismiss);
-  }
-
+class PopoverMenuOverlay extends PresentedOverlay<OverlayViewModel> {
   private readonly rows: MenuRow[] = [
-    { title: '✦ 切换至极光主题', onTap: () => { this.viewModel.app.onSelectTheme(0); this.close(); } },
-    { title: '☾ 切换至暗夜主题', onTap: () => { this.viewModel.app.onSelectTheme(1); this.close(); } },
-    { title: '◈ 打开材质实验室', onTap: () => { this.viewModel.app.onToggleSheet(); this.close(); } },
-    { title: '× 关闭浮层菜单',   onTap: () => this.close() },
+    { title: '✦ 切换至极光主题', onTap: () => { this.viewModel.app.onSelectTheme(0); this.dismiss(); } },
+    { title: '☾ 切换至暗夜主题', onTap: () => { this.viewModel.app.onSelectTheme(1); this.dismiss(); } },
+    { title: '◈ 打开材质实验室', onTap: () => this.viewModel.app.present('sheet') },
+    { title: '× 关闭浮层菜单',   onTap: this.dismiss },
   ];
 
   onRender(): void {
-    const { app, t, open } = this.viewModel;
+    const { t, open } = this.viewModel;
     const { isLight, primaryText, activeMaterial } = t;
-    <GlassOverlay open={open} onDismiss={app.onDismissMenu} placement="free">
+    <GlassOverlay open={open} onDismiss={this.dismiss} placement="free">
       <LiquidGlass
         {...GlassMaterials.sheet}
         position="absolute"
@@ -69,9 +73,7 @@ class PopoverMenuOverlay extends Component<OverlayViewModel> {
         width={216}
         height={176}
         borderRadius={24}
-        glassBlurRadius={1.85}
         glassTint={isLight ? 'rgba(255,255,255,0.72)' : 'rgba(24,28,44,0.62)'}
-        refractStrength={20}
         glassMaterial={activeMaterial}
         flexDirection="column"
         padding={10}
@@ -145,20 +147,25 @@ class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, MaterialSh
     if (!this.dragging && this.state.dragY === 0) return;
     const dismiss = this.state.dragY > SHEET_DISMISS_DRAG;
     this.dragging = false;
+    if (dismiss) {
+      this.viewModel.app.dismiss(GlassMotion.settle);
+    }
     this.animate(GlassMotion.settle, () => {
-      if (dismiss) {
-        this.viewModel.app.setState({ sheetOpen: false });
-      }
       this.setState({ dragY: 0 });
     });
   };
 
+  private onDone = (): void => {
+    this.viewModel.app.dismiss(GlassMotion.settle);
+  };
+
   onRender(): void {
-    const { app, t, open, glassMaterial, bottomInset } = this.viewModel;
+    const { t, open, glassMaterial, bottomInset } = this.viewModel;
     const { isLight, primaryText, subText, activeMaterial } = t;
     const { dragY } = this.state;
     const progress = open ? Math.max(0, Math.min(1, 1 - dragY / SHEET_HEIGHT)) : 0;
     <LiquidGlass
+      {...GlassMaterials.sheet}
       position="absolute"
       left={12}
       right={12}
@@ -167,10 +174,7 @@ class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, MaterialSh
       borderRadius={30}
       glassBlurRadius={Math.max(0.15, 1.85 * progress)}
       glassTint={isLight ? 'rgba(255,255,255,0.58)' : 'rgba(22,26,42,0.44)'}
-      bevelWidth={22}
       refractStrength={20 * progress}
-      rimIntensity={1.15}
-      edrSpecularGain={1.55}
       glassMaterial={activeMaterial}
       flexDirection="column"
       padding={18}
@@ -196,7 +200,7 @@ class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, MaterialSh
           backgroundColor={isLight ? 'rgba(0,0,0,0.09)' : 'rgba(255,255,255,0.18)'}
           justifyContent="center"
           alignItems="center"
-          onTap={app.onToggleSheet}
+          onTap={this.onDone}
         >
           <label value="完成" font={systemBoldFont(12)} textAlign="center" color={primaryText} width={44} height={16} />
         </GlassPressable>
@@ -263,18 +267,14 @@ class NotificationBanner extends Component<NotificationBannerViewModel> {
     const { t, open, top } = this.viewModel;
     const { isLight, primaryText, subText, activeMaterial } = t;
     <LiquidGlass
+      {...GlassMaterials.sheet}
       position="absolute"
       left="4%"
       top={open ? top : -96}
       width="92%"
       height={64}
       borderRadius={32}
-      glassBlurRadius={2.2}
       glassTint={isLight ? 'rgba(255,255,255,0.84)' : 'rgba(18,22,38,0.80)'}
-      bevelWidth={18}
-      refractStrength={18}
-      rimIntensity={1.25}
-      edrSpecularGain={1.75}
       glassMaterial={activeMaterial}
       flexDirection="row"
       alignItems="center"
@@ -294,18 +294,17 @@ class NotificationBanner extends Component<NotificationBannerViewModel> {
 }
 
 /** Centered alert dialog with a cancel and a confirm button. */
-class AlertOverlay extends Component<OverlayViewModel> {
+class AlertOverlay extends PresentedOverlay<OverlayViewModel> {
   onRender(): void {
     const { app, t, open } = this.viewModel;
     const { isLight, primaryText, subText, activeMaterial } = t;
-    <GlassOverlay open={open} onDismiss={app.onDismissAlert} placement="center" scrimColor="rgba(0,0,0,0.32)">
+    <GlassOverlay open={open} onDismiss={this.dismiss} placement="center" scrimColor="rgba(0,0,0,0.32)">
       <LiquidGlass
         {...GlassMaterials.modal}
         width={300}
         maxWidth="100%"
         height={196}
         borderRadius={30}
-        glassBlurRadius={1.9}
         glassTint={isLight ? 'rgba(255,255,255,0.76)' : 'rgba(26,30,48,0.66)'}
         glassMaterial={activeMaterial}
         flexDirection="column"
@@ -331,10 +330,10 @@ class AlertOverlay extends Component<OverlayViewModel> {
         />
         <layout flexDirection="row">
           <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}>
-            <GlassButton label="取消" onTap={app.onDismissAlert} />
+            <GlassButton label="取消" onTap={this.dismiss} />
           </layout>
           <layout flexGrow={1} flexShrink={1} flexBasis={0}>
-            <GlassButton label="确认启用" role="prominent" onTap={app.onConfirmAlert} />
+            <GlassButton label="确认启用" role="prominent" onTap={app.showBanner} />
           </layout>
         </layout>
       </LiquidGlass>
@@ -347,16 +346,19 @@ interface ActionSheetViewModel extends OverlayViewModel {
 }
 
 /** Action sheet rising from the bottom edge, with its cancel pill underneath. */
-class ActionSheetOverlay extends Component<ActionSheetViewModel> {
+class ActionSheetOverlay extends PresentedOverlay<ActionSheetViewModel> {
   private readonly actions: MenuRow[] = [
     {
       title: '导出 4K 无损光学快照',
       role: 'accent',
-      onTap: () => this.viewModel.app.animateSpring({ actionSheetOpen: false, bannerOpen: true }, GlassMotion.open),
+      onTap: () => this.viewModel.app.showBanner(),
     },
     {
       title: '切换至 Faceted Crystal 晶体',
-      onTap: () => this.viewModel.app.animateSpring({ actionSheetOpen: false, glassMaterial: 1 }, GlassMotion.dismiss),
+      onTap: () => {
+        this.dismiss();
+        this.viewModel.app.animateSpring({ glassMaterial: 1 }, GlassMotion.dismiss);
+      },
     },
     {
       title: '重置全部光学参数',
@@ -365,21 +367,16 @@ class ActionSheetOverlay extends Component<ActionSheetViewModel> {
     },
   ];
 
-  private onCancel = (): void => {
-    this.viewModel.app.animateSpring({ actionSheetOpen: false }, GlassMotion.dismiss);
-  };
-
   onRender(): void {
-    const { app, t, open, bottomInset } = this.viewModel;
+    const { t, open, bottomInset } = this.viewModel;
     const { isLight, primaryText, subText, activeMaterial } = t;
-    <GlassOverlay open={open} onDismiss={app.onDismissActionSheet} placement="bottom" scrimColor="rgba(0,0,0,0.34)" edgeInset={24 + bottomInset}>
+    <GlassOverlay open={open} onDismiss={this.dismiss} placement="bottom" scrimColor="rgba(0,0,0,0.34)" edgeInset={24 + bottomInset}>
       <LiquidGlass
         {...GlassMaterials.sheet}
         width="92%"
         height={208}
         marginBottom={10}
         borderRadius={28}
-        glassBlurRadius={2.1}
         glassTint={isLight ? 'rgba(255,255,255,0.82)' : 'rgba(24,28,46,0.78)'}
         glassMaterial={activeMaterial}
         flexDirection="column"
@@ -407,11 +404,10 @@ class ActionSheetOverlay extends Component<ActionSheetViewModel> {
         height={54}
         borderRadius={27}
         glassTint={isLight ? 'rgba(255,255,255,0.86)' : 'rgba(32,36,56,0.82)'}
-        refractStrength={16}
         glassMaterial={activeMaterial}
         justifyContent="center"
         alignItems="center"
-        onTap={this.onCancel}
+        onTap={this.dismiss}
       >
         <label value="取消" font={systemBoldFont(16)} textAlign="center" color={t.theme.accent} width={120} height={22} />
       </LiquidGlass>
@@ -424,24 +420,17 @@ interface PreviewMenuViewModel extends OverlayViewModel {
 }
 
 /** Context menu with a preview card lifted above it. */
-class PreviewMenuOverlay extends Component<PreviewMenuViewModel> {
-  private close(): void {
-    this.viewModel.app.animateSpring({ previewMenuOpen: false }, GlassMotion.dismiss);
-  }
-
+class PreviewMenuOverlay extends PresentedOverlay<PreviewMenuViewModel> {
   private readonly rows: MenuRow[] = [
-    {
-      title: '✦ 应用至全局渲染器',
-      onTap: () => this.viewModel.app.animateSpring({ previewMenuOpen: false, bannerOpen: true }, GlassMotion.open),
-    },
-    { title: '◈ 切换至晨雾浅色主题', onTap: () => { this.viewModel.app.onSelectTheme(2); this.close(); } },
-    { title: '× 关闭聚焦预览', role: 'destructive', onTap: () => this.close() },
+    { title: '✦ 应用至全局渲染器', onTap: () => this.viewModel.app.showBanner() },
+    { title: '◈ 切换至晨雾浅色主题', onTap: () => { this.viewModel.app.onSelectTheme(2); this.dismiss(); } },
+    { title: '× 关闭聚焦预览', role: 'destructive', onTap: this.dismiss },
   ];
 
   onRender(): void {
-    const { app, t, open, pickerIdx } = this.viewModel;
+    const { t, open, pickerIdx } = this.viewModel;
     const { isLight, primaryText, activeMaterial } = t;
-    <GlassOverlay open={open} onDismiss={app.onDismissPreviewMenu} placement="center" scrimColor="rgba(0,0,0,0.42)">
+    <GlassOverlay open={open} onDismiss={this.dismiss} placement="center" scrimColor="rgba(0,0,0,0.42)">
       {/* Preview card */}
       <LiquidGlass
         width={296}
@@ -500,11 +489,7 @@ interface NavDetailViewModel extends OverlayViewModel {
 }
 
 /** Detail page pushed in from the right edge, with a back pill in its navigation bar. */
-class NavDetailOverlay extends Component<NavDetailViewModel> {
-  private onBack = (): void => {
-    this.viewModel.app.animateSpring({ navDetailOpen: false }, GlassMotion.dismiss);
-  };
-
+class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
   onRender(): void {
     const { t, open, pickerIdx, stepperVal } = this.viewModel;
     const { isLight, primaryText, subText, activeMaterial } = t;
@@ -518,7 +503,6 @@ class NavDetailOverlay extends Component<NavDetailViewModel> {
       width="94%"
       height={640}
       borderRadius={32}
-      glassBlurRadius={2.2}
       glassTint={isLight ? 'rgba(255,255,255,0.84)' : 'rgba(18,22,40,0.82)'}
       glassMaterial={activeMaterial}
       flexDirection="column"
@@ -532,7 +516,7 @@ class NavDetailOverlay extends Component<NavDetailViewModel> {
           justifyContent="center"
           alignItems="center"
           marginRight={12}
-          onTap={this.onBack}
+          onTap={this.dismiss}
         >
           <label value="‹ 返回" font={systemBoldFont(14)} textAlign="center" color={t.theme.accent} width={68} height={20} />
         </GlassPlatter>
@@ -574,7 +558,7 @@ interface DatePickerViewModel extends OverlayViewModel {
 }
 
 /** Month calendar; the selected day takes the accent swatch. */
-class DatePickerOverlay extends Component<DatePickerViewModel> {
+class DatePickerOverlay extends PresentedOverlay<DatePickerViewModel> {
   // One handler per day of the month, by day number. Cells outside the month share a no-op.
   private readonly dayHandlers: Array<() => void> = [];
 
@@ -585,14 +569,10 @@ class DatePickerOverlay extends Component<DatePickerViewModel> {
     }
   }
 
-  private onDone = (): void => {
-    this.viewModel.app.animateSpring({ datePickerOpen: false }, GlassMotion.dismiss);
-  };
-
   onRender(): void {
-    const { app, t, open, selectedDay, colorIdx } = this.viewModel;
+    const { t, open, selectedDay, colorIdx } = this.viewModel;
     const { isLight, primaryText, subText, activeMaterial } = t;
-    <GlassOverlay open={open} onDismiss={app.onDismissDatePicker} placement="center" scrimColor="rgba(0,0,0,0.36)">
+    <GlassOverlay open={open} onDismiss={this.dismiss} placement="center" scrimColor="rgba(0,0,0,0.36)">
       <LiquidGlass
         {...GlassMaterials.modal}
         width={316}
@@ -613,7 +593,7 @@ class DatePickerOverlay extends Component<DatePickerViewModel> {
             backgroundColor={t.theme.accent}
             justifyContent="center"
             alignItems="center"
-            onTap={this.onDone}
+            onTap={this.dismiss}
           >
             <label value="完成" font={systemBoldFont(12)} textAlign="center" color={t.theme.onAccent} width={42} height={16} />
           </GlassPressable>
@@ -659,13 +639,15 @@ interface PullMenuViewModel extends OverlayViewModel {
 }
 
 /** Pull-down menu of single-choice rows, with two buttons that change the unread badge. */
-class PullMenuOverlay extends Component<PullMenuViewModel> {
+class PullMenuOverlay extends PresentedOverlay<PullMenuViewModel> {
   private readonly choiceHandlers = MENU_CHOICES.map(choice => () => {
-    this.viewModel.app.animateSpring({ menuChoice: choice, pullMenuOpen: false }, GlassMotion.dismiss);
+    this.dismiss();
+    this.viewModel.app.animateSpring({ menuChoice: choice }, GlassMotion.dismiss);
   });
 
   private onClearBadge = (): void => {
-    this.viewModel.app.animateSpring({ badgeCount: 0, pullMenuOpen: false }, GlassMotion.dismiss);
+    this.dismiss();
+    this.viewModel.app.animateSpring({ badgeCount: 0 }, GlassMotion.dismiss);
   };
 
   private onAddBadge = (): void => {
@@ -673,17 +655,16 @@ class PullMenuOverlay extends Component<PullMenuViewModel> {
   };
 
   onRender(): void {
-    const { app, t, open, menuChoice, badgeCount } = this.viewModel;
+    const { t, open, menuChoice, badgeCount } = this.viewModel;
     const { isLight, primaryText, subText, activeMaterial } = t;
     const { accent, destructive } = t.theme;
     const chosenFill = withAlpha(accent, 0.22);
-    <GlassOverlay open={open} onDismiss={app.onDismissPullMenu} placement="center" scrimColor="rgba(0,0,0,0.28)">
+    <GlassOverlay open={open} onDismiss={this.dismiss} placement="center" scrimColor="rgba(0,0,0,0.28)">
       <LiquidGlass
         {...GlassMaterials.menu}
         width={264}
         borderRadius={26}
         glassTint={isLight ? 'rgba(255,255,255,0.86)' : 'rgba(22,26,44,0.82)'}
-        bevelWidth={20}
         glassMaterial={activeMaterial}
         flexDirection="column"
         padding={14}
@@ -757,17 +738,14 @@ class UndoToast extends Component<UndoToastViewModel> {
     const { app, t, open, message, dockBottom } = this.viewModel;
     const { isLight, primaryText, activeMaterial } = t;
     <LiquidGlass
+      {...GlassMaterials.menu}
       position="absolute"
       left="8%"
       bottom={open ? dockBottom + 64 : -72}
       width="84%"
       height={48}
       borderRadius={24}
-      glassBlurRadius={2.0}
       glassTint={isLight ? 'rgba(255,255,255,0.88)' : 'rgba(22,26,42,0.86)'}
-      bevelWidth={16}
-      refractStrength={16}
-      rimIntensity={1.2}
       glassMaterial={activeMaterial}
       flexDirection="row"
       alignItems="center"
@@ -791,34 +769,52 @@ class UndoToast extends Component<UndoToastViewModel> {
   }
 }
 
+export interface GalleryOverlaysViewModel {
+  app: TahoeGlassController;
+  t: ThemeTokens;
+  insets: LayoutInsets;
+  /** The overlay taking the screen, if any. */
+  presented?: OverlayId;
+  bannerOpen: boolean;
+  undoToastOpen: boolean;
+  undoToastMsg: string;
+  glassMaterial: number;
+  pickerIdx: number;
+  stepperVal: number;
+  selectedDay: number;
+  colorIdx: number;
+  menuChoice: string;
+  badgeCount: number;
+}
+
 /**
  * Everything that floats above the page, on the compositor's overlay layer so that animating it
- * leaves the page and the wallpaper untouched. Each overlay stays mounted while closed, parked
- * off screen or transparent, so it can animate in and out.
+ * leaves the page and the wallpaper untouched. At most one of the presented overlays shows at a
+ * time; the banner and the undo toast come and go beside it. Each stays mounted while closed,
+ * parked off screen or transparent, so it can animate in and out.
  */
-export function renderGlassOverlays(
-  s: TahoeGlassState,
-  app: TahoeGlassController,
-  t: ThemeTokens,
-  insets: LayoutInsets,
-): void {
-  <OpticalView
-    compositorLayer="overlay"
-    position="absolute"
-    left={0}
-    top={0}
-    width="100%"
-    height="100%"
-  >
-    <PopoverMenuOverlay app={app} t={t} open={s.menuOpen} />
-    <MaterialSheet app={app} t={t} open={s.sheetOpen} glassMaterial={s.glassMaterial} bottomInset={insets.bottomInset} />
-    <NotificationBanner app={app} t={t} open={s.bannerOpen} top={insets.bannerTop} />
-    <AlertOverlay app={app} t={t} open={s.alertOpen} />
-    <ActionSheetOverlay app={app} t={t} open={s.actionSheetOpen} bottomInset={insets.bottomInset} />
-    <PreviewMenuOverlay app={app} t={t} open={s.previewMenuOpen} pickerIdx={s.pickerIdx} />
-    <NavDetailOverlay app={app} t={t} open={s.navDetailOpen} pickerIdx={s.pickerIdx} stepperVal={s.stepperVal} />
-    <DatePickerOverlay app={app} t={t} open={s.datePickerOpen} selectedDay={s.selectedDay} colorIdx={s.colorIdx} />
-    <PullMenuOverlay app={app} t={t} open={s.pullMenuOpen} menuChoice={s.menuChoice} badgeCount={s.badgeCount} />
-    <UndoToast app={app} t={t} open={s.undoToastOpen} message={s.undoToastMsg} dockBottom={insets.dockBottom} />
-  </OpticalView>;
+export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
+  onRender(): void {
+    const vm = this.viewModel;
+    const { app, t, insets, presented } = vm;
+    <OpticalView
+      compositorLayer="overlay"
+      position="absolute"
+      left={0}
+      top={0}
+      width="100%"
+      height="100%"
+    >
+      <PopoverMenuOverlay app={app} t={t} open={presented === 'menu'} />
+      <MaterialSheet app={app} t={t} open={presented === 'sheet'} glassMaterial={vm.glassMaterial} bottomInset={insets.bottomInset} />
+      <NotificationBanner app={app} t={t} open={vm.bannerOpen} top={insets.bannerTop} />
+      <AlertOverlay app={app} t={t} open={presented === 'alert'} />
+      <ActionSheetOverlay app={app} t={t} open={presented === 'actionSheet'} bottomInset={insets.bottomInset} />
+      <PreviewMenuOverlay app={app} t={t} open={presented === 'previewMenu'} pickerIdx={vm.pickerIdx} />
+      <NavDetailOverlay app={app} t={t} open={presented === 'navDetail'} pickerIdx={vm.pickerIdx} stepperVal={vm.stepperVal} />
+      <DatePickerOverlay app={app} t={t} open={presented === 'datePicker'} selectedDay={vm.selectedDay} colorIdx={vm.colorIdx} />
+      <PullMenuOverlay app={app} t={t} open={presented === 'pullMenu'} menuChoice={vm.menuChoice} badgeCount={vm.badgeCount} />
+      <UndoToast app={app} t={t} open={vm.undoToastOpen} message={vm.undoToastMsg} dockBottom={insets.dockBottom} />
+    </OpticalView>;
+  }
 }

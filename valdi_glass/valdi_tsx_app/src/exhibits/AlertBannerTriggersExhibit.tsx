@@ -1,4 +1,5 @@
 import { withAlpha } from 'glass_kit/src/GlassColor';
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -18,6 +19,7 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
     const { primaryText, subText, cardTint, activeMaterial, cardBlur } = t;
     <view flexDirection="row" height={68} marginBottom={10}>
       <LiquidGlass
+        {...GlassMaterials.tile}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
@@ -26,8 +28,6 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
         borderRadius={20}
         glassBlurRadius={cardBlur}
         glassTint={withAlpha(t.theme.accent, 0.44)}
-        bevelWidth={16}
-        refractStrength={16}
         glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
@@ -38,6 +38,7 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
         <label value="SwiftUI .alert 模态" font={systemFont(10)} color="rgba(255,255,255,0.85)" height={14} />
       </LiquidGlass>
       <LiquidGlass
+        {...GlassMaterials.tile}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
@@ -45,8 +46,6 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
         borderRadius={20}
         glassBlurRadius={cardBlur}
         glassTint={bannerOpen ? 'rgba(48,209,88,0.44)' : cardTint}
-        bevelWidth={16}
-        refractStrength={16}
         glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"

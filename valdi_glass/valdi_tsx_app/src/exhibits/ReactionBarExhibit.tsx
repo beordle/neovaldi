@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
@@ -73,15 +74,14 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
     const { isLight, primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     const selected = REACTION_EMOJIS[this.state.reactionIdx];
     <LiquidGlass
+      {...GlassMaterials.row}
       width="100%"
       height={118}
       marginBottom={14}
       borderRadius={26}
       glassBlurRadius={cardBlur}
       glassTint={cardTint}
-      bevelWidth={18}
       refractStrength={liveRefract}
-      rimIntensity={1.0}
       glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}

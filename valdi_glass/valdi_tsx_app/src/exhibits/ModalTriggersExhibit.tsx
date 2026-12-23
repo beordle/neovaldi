@@ -45,7 +45,6 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         borderRadius={20}
         glassBlurRadius={cardBlur}
         glassTint="rgba(175,82,222,0.42)"
-        refractStrength={16}
         glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"
@@ -64,7 +63,6 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         borderRadius={20}
         glassBlurRadius={cardBlur}
         glassTint="rgba(255,149,0,0.42)"
-        refractStrength={16}
         glassMaterial={activeMaterial}
         flexDirection="column"
         justifyContent="center"

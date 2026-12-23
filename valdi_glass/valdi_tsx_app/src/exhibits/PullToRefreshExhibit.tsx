@@ -121,6 +121,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
       </LiquidGlass>
       {/* Content card that is pulled down */}
       <LiquidGlass
+        {...GlassMaterials.card}
         position="absolute"
         top={76}
         translationY={s.ptrPullY * 0.45}
@@ -129,7 +130,6 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         borderRadius={22}
         glassBlurRadius={cardBlur}
         glassTint={cardTint}
-        bevelWidth={16}
         refractStrength={liveRefract}
         glassMaterial={activeMaterial}
         flexDirection="column"

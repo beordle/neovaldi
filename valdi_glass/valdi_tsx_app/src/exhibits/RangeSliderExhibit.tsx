@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassRangeSlider } from 'glass_kit/src/GlassRangeSlider';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
@@ -24,13 +25,13 @@ export class RangeSliderExhibit extends Exhibit<ExhibitViewModel, RangeSliderSta
     const { rangeMin, rangeMax } = this.state;
     const { theme, primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
+      {...GlassMaterials.card}
       width="100%"
       height={82}
       marginTop={10}
       borderRadius={24}
       glassBlurRadius={cardBlur}
       glassTint={cardTint}
-      bevelWidth={16}
       refractStrength={liveRefract}
       glassMaterial={activeMaterial}
       flexDirection="column"

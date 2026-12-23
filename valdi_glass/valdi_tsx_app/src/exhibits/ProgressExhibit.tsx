@@ -1,3 +1,4 @@
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -35,15 +36,14 @@ export class ProgressExhibit extends Exhibit<ProgressViewModel, ProgressState> {
     const swatch = SWATCH_COLORS[this.viewModel.colorIdx];
     const done = progressVal >= 0.99;
     <LiquidGlass
+      {...GlassMaterials.row}
       width="100%"
       height={94}
       marginBottom={8}
       borderRadius={22}
       glassBlurRadius={cardBlur}
       glassTint={done ? 'rgba(48,209,88,0.34)' : swatch.tint}
-      bevelWidth={18}
       refractStrength={liveRefract}
-      rimIntensity={1.05}
       glassMaterial={activeMaterial}
       flexDirection="column"
       padding={14}

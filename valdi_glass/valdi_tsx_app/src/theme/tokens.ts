@@ -3,7 +3,7 @@ import { GlassTheme } from 'glass_kit/src/GlassTheme';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 
 /**
- * What the gallery root owns: the theme, where the visitor is, which overlay is open, and the
+ * What the gallery root owns: the theme, where the visitor is, which overlay is presented, and the
  * few values an exhibit shares with an overlay or the dock. Everything else belongs to the
  * exhibit that shows it.
  */
@@ -21,15 +21,10 @@ export interface TahoeGlassState {
   searchExpanded: boolean;
   listBenchMode: boolean; // false = form controls, true = the 120-row list benchmark
   // Overlays
-  sheetOpen: boolean;
-  menuOpen: boolean;
-  alertOpen: boolean;
+  /** The overlay taking the screen, if any. Presenting another replaces it. */
+  presentedOverlay?: OverlayId;
+  // The banner and the undo toast float beside whatever is presented, so each has its own flag.
   bannerOpen: boolean;
-  actionSheetOpen: boolean;
-  previewMenuOpen: boolean;
-  navDetailOpen: boolean;
-  datePickerOpen: boolean;
-  pullMenuOpen: boolean;
   undoToastOpen: boolean;
   undoToastMsg: string;
   // Values an exhibit shares with an overlay or the dock
@@ -43,6 +38,17 @@ export interface TahoeGlassState {
   /** Counts "reset all optics" requests; an exhibit that sees it change returns to its defaults. */
   opticsResetCount: number;
 }
+
+/** The overlays that take the screen one at a time. */
+export type OverlayId =
+  | 'sheet'
+  | 'menu'
+  | 'alert'
+  | 'actionSheet'
+  | 'previewMenu'
+  | 'navDetail'
+  | 'datePicker'
+  | 'pullMenu';
 
 export const SWATCH_COLORS: Array<{ name: string; hex: string; tint: string }> = [
   { name: '海湾蓝', hex: '#0A84FF', tint: 'rgba(10,132,255,0.46)' },
@@ -92,7 +98,7 @@ export interface TahoeGlassController {
   onSelectListMode(index: number): void;
   onChangeSwitch(value: boolean): void;
   onRefractionChange(value: number): void;
-  /** Closes the action sheet and puts every optical setting back to its default. */
+  /** Dismisses the presented overlay and puts every optical setting back to its default. */
   onResetOptics(): void;
   onPickerChange(index: number): void;
   onStepperChange(value: number): void;
@@ -102,24 +108,18 @@ export interface TahoeGlassController {
   /** Shows the undo toast; `undo` runs when its button is tapped. It dismisses itself. */
   showUndoToast(message: string, undo?: () => void): void;
   onUndo(): void;
-  onToggleSheet(): void;
-  /** Toggles the material sheet with the overshooting spring the star's pulse uses. */
-  onToggleSheetBouncy(): void;
-  onToggleMenu(): void;
-  onDismissMenu(): void;
-  onOpenAlert(): void;
-  onDismissAlert(): void;
-  onConfirmAlert(): void;
+  /**
+   * Presents `overlay` in place of whichever one is showing. It arrives on its own spring
+   * unless `motion`, one of the `GlassMotion` tokens, is given.
+   */
+  present(overlay: OverlayId, motion?: SpringAnimationOptions): void;
+  /** Presents `overlay`, or dismisses it if it is the one showing; either way on the spring `present` would use. */
+  toggle(overlay: OverlayId, motion?: SpringAnimationOptions): void;
+  /** Dismisses the presented overlay. `motion` defaults to `GlassMotion.dismiss`. */
+  dismiss(motion?: SpringAnimationOptions): void;
+  /** Drops the banner in, dismissing the presented overlay as it does. */
+  showBanner(): void;
   onToggleBanner(): void;
-  onOpenActionSheet(): void;
-  onDismissActionSheet(): void;
-  onOpenPreviewMenu(): void;
-  onDismissPreviewMenu(): void;
-  onOpenNavDetail(): void;
-  onOpenDatePicker(): void;
-  onDismissDatePicker(): void;
-  onOpenPullMenu(): void;
-  onDismissPullMenu(): void;
 }
 
 /** Colours and optics every glass card on the page shares. */
