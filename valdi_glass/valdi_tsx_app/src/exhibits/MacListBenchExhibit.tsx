@@ -71,6 +71,8 @@ const STREAM_ROW_COUNT = 108;
 /** Row ids of the stream start above the table's, so one selection covers both lists. */
 const STREAM_ID_BASE = 100;
 /** How far the fling button scrolls, in points. */
+/** The list is never shorter than this, however short the screen: a few rows of each section. */
+const LIST_MIN_HEIGHT = 240;
 const FLING_DISTANCE = 1800;
 
 interface MacListBenchState {
@@ -85,7 +87,12 @@ interface MacListBenchState {
  * The list benchmark: a collapsible outline, a sortable table and a long stream of rows inside
  * one scroll view.
  */
-export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchState> {
+export interface MacListBenchViewModel extends ExhibitViewModel {
+  /** Height the exhibit may take: what shows of its page above the dock. The list fills what its scope bar leaves. */
+  availableHeight: number;
+}
+
+export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListBenchState> {
   state: MacListBenchState = {
     tableSortCol: 1,
     tableSortAsc: true,
@@ -199,7 +206,7 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
         onScroll={this.onScroll}
         onScrollEnd={this.onScroll}
         width="100%"
-        height={442}
+        height={Math.max(LIST_MIN_HEIGHT, this.viewModel.availableHeight - height.pill - spacing.gap)}
         borderRadius={radius.card}
         backgroundColor={trackFill}
         showsVerticalScrollIndicator={true}

@@ -11,11 +11,9 @@ const { height, radius, spacing, type } = GLASS_METRICS;
 
 /** Margin between the page and the sides of the screen. */
 const SIDE_MARGIN = 12;
-/** The page is no taller than this, however tall the screen. */
-const MAX_HEIGHT = 640;
 
 export interface NavDetailViewModel extends OverlayViewModel {
-  /** Space kept free above and below the page, clear of system UI. */
+  /** Space kept free above and below the page, clear of system UI: it spans everything between. */
   top: number;
   bottom: number;
 }
@@ -47,7 +45,6 @@ export class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
         flexShrink={1}
         flexBasis={0}
         alignSelf="stretch"
-        maxHeight={MAX_HEIGHT}
         marginLeft={SIDE_MARGIN}
         marginTop={top}
         marginBottom={bottom}

@@ -83,6 +83,7 @@ export class PreviewMenuOverlay extends PresentedOverlay<PreviewMenuViewModel> {
             icon={row.icon}
             title={row.title}
             role={row.role}
+            divided={ri < this.rows.length - 1}
             marginBottom={ri < this.rows.length - 1 ? spacing.rowGap : 0}
             onTap={row.onTap}
           />;

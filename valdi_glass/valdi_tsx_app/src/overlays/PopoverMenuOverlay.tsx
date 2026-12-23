@@ -8,17 +8,19 @@ import { MenuRow, OverlayViewModel, PresentedOverlay } from './PresentedOverlay'
 const { height, radius, spacing } = GLASS_METRICS;
 
 const ROW_COUNT = 4;
+export const POPOVER_MENU_WIDTH = 216;
+export const POPOVER_MENU_HEIGHT = spacing.menuPadding * 2 + height.menuRow * ROW_COUNT + spacing.rowGap * (ROW_COUNT - 1);
 
 /**
- * How far below the top of the page content the menu hangs: under the card that opens it, which
- * sits this far down the controls page.
+ * How far below the top of the page content the menu hangs when it has no anchor to hang from:
+ * where the card that opens it sits on the controls page.
  */
 export const POPOVER_MENU_PAGE_OFFSET = 314;
 
 export interface PopoverMenuViewModel extends OverlayViewModel {
-  /** Top and right edge of the menu, under the card that opens it. */
+  /** Left and top edge of the menu, which hangs from the card that opens it. */
+  left: number;
   top: number;
-  right: number;
   onSelectTheme: (index: number) => void;
   onOpenMaterialSheet: () => void;
 }
@@ -38,17 +40,17 @@ export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
   }
 
   onRender(): void {
-    const { open, top, right, onDismiss } = this.viewModel;
+    const { open, left, top, onDismiss } = this.viewModel;
     const { panelTint } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     <GlassOverlay open={open} onDismiss={onDismiss} placement="free">
       <LiquidGlass
         {...GlassMaterials.sheet}
         position="absolute"
-        right={right}
+        left={left}
         top={top}
-        width={216}
-        height={spacing.menuPadding * 2 + height.menuRow * ROW_COUNT + spacing.rowGap * (ROW_COUNT - 1)}
+        width={POPOVER_MENU_WIDTH}
+        height={POPOVER_MENU_HEIGHT}
         borderRadius={radius.panel}
         glassTint={panelTint}
         glassMaterial={activeMaterial}
@@ -60,6 +62,7 @@ export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
             icon={row.icon}
             title={row.title}
             role={row.role}
+            divided={ri < ROW_COUNT - 1}
             marginBottom={ri < ROW_COUNT - 1 ? spacing.rowGap : 0}
             onTap={row.onTap}
           />;

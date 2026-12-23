@@ -13,7 +13,7 @@ import { GalleryHeader, GalleryWallpaper } from './gallery/Chrome';
 import { GalleryDock } from './gallery/Dock';
 import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN, computeLayoutInsets } from './gallery/LayoutInsets';
 import { GalleryOverlays } from './gallery/Overlays';
-import { OverlayId } from './overlays/OverlayId';
+import { OverlayAnchor, OverlayId } from './overlays/OverlayId';
 import { ControlCenterTab } from './pages/ControlCenterTab';
 import { ControlsTab } from './pages/ControlsTab';
 import { DesktopGallery } from './pages/DesktopGallery';
@@ -73,6 +73,12 @@ interface TahoeGlassState {
   // Overlays
   /** The overlay taking the screen, if any. Presenting another replaces it. */
   presentedOverlay?: OverlayId;
+  /** Where the element that opened an overlay is, and which overlay: the one that hangs from it. */
+  overlayAnchor?: OverlayAnchor;
+  anchoredOverlay?: OverlayId;
+  /** Size of the root, which anchored overlays stay inside and the list page fills. Zero until it is laid out. */
+  rootWidth: number;
+  rootHeight: number;
   // The banner and the undo toast float beside whatever is presented, so each has its own flag.
   bannerOpen: boolean;
   undoToastOpen: boolean;
@@ -109,6 +115,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   state: TahoeGlassState = {
     themeIndex: 0,
     customRecipe: { ...DEFAULT_THEME_RECIPE, seed: newThemeSeed() },
+    rootWidth: 0,
+    rootHeight: 0,
     activeTab: 0,
     tabMinimized: false,
     searchExpanded: false,
@@ -139,6 +147,9 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   private onRootLayout = (frame: ElementFrame): void => {
     this.rootHeight = frame.height;
+    if (frame.width !== this.state.rootWidth || frame.height !== this.state.rootHeight) {
+      this.setState({ rootWidth: frame.width, rootHeight: frame.height });
+    }
     this.syncKeyboard();
   };
 
@@ -267,16 +278,18 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
    * Presents `overlay` in place of whichever one is showing. It arrives on its own spring
    * unless `motion`, one of the `GlassMotion` tokens, is given.
    */
-  private present = (overlay: OverlayId, motion?: SpringAnimationOptions): void => {
+  private present = (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: OverlayAnchor): void => {
+    // The anchor is in place before the overlay animates in, so it arrives where it hangs rather than travelling there.
+    this.setState({ overlayAnchor: anchor, anchoredOverlay: anchor === undefined ? undefined : overlay });
     this.animateSpring({ presentedOverlay: overlay }, motion ?? OVERLAY_ARRIVAL[overlay] ?? GlassMotion.open);
   };
 
   /** Presents `overlay`, or dismisses it if it is the one showing; either way on the spring `present` would use. */
-  private toggle = (overlay: OverlayId, motion?: SpringAnimationOptions): void => {
+  private toggle = (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: OverlayAnchor): void => {
     if (this.state.presentedOverlay === overlay) {
       this.dismiss(motion ?? OVERLAY_ARRIVAL[overlay] ?? GlassMotion.open);
     } else {
-      this.present(overlay, motion);
+      this.present(overlay, motion, anchor);
     }
   };
 
@@ -382,7 +395,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private renderDesktop(): void {
     const s = this.state;
     <DesktopGallery
-      title={this.viewModel?.title ?? 'Real TSX -> Official Valdi -> Metal'}
+      title={this.viewModel?.title ?? 'Real TSX -> Official Valdi'}
       memory={this.exhibitMemory}
       themeIndex={s.themeIndex}
       customRecipe={s.customRecipe}
@@ -408,9 +421,12 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       <GalleryWallpaper />
 
       {/* Content layer: the header and the active page, scrolling together until the page's end clears the dock */}
+      {/* The layer reaches into the page margin and the scroll pads it back, so a card's shadow is not cut at the margin. */}
       <OpticalView
         compositorLayer="content"
-        width="100%"
+        alignSelf="stretch"
+        marginLeft={-PAGE_MARGIN}
+        marginRight={-PAGE_MARGIN}
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
@@ -420,6 +436,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
           key={`page${s.activeTab}`}
           width="100%"
           height="100%"
+          paddingLeft={PAGE_MARGIN}
+          paddingRight={PAGE_MARGIN}
           paddingBottom={insets.dockBottom + DOCK_HEIGHT + DOCK_CLEARANCE_GAP}
           showsVerticalScrollIndicator={false}
           bounces={true}
@@ -452,7 +470,12 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
             <ModalsTab bannerOpen={s.bannerOpen} onPresent={this.present} onToggleBanner={this.onToggleBanner} />
           ) : undefined}
           {s.activeTab === 3 ? (
-            <ListTab memory={memory} onPresent={this.present} showUndoToast={this.showUndoToast} />
+            <ListTab
+              memory={memory}
+              pageHeight={s.rootHeight - insets.contentTop - insets.dockBottom - DOCK_HEIGHT - DOCK_CLEARANCE_GAP}
+              onPresent={this.present}
+              showUndoToast={this.showUndoToast}
+            />
           ) : undefined}
           {s.activeTab === 4 ? <InteractiveTab memory={memory} showUndoToast={this.showUndoToast} /> : undefined}
         </scroll>
@@ -475,6 +498,10 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         insets={insets}
         pageScrollY={this.pageScrollY}
         presented={s.presentedOverlay}
+        anchor={s.overlayAnchor}
+        anchoredOverlay={s.anchoredOverlay}
+        rootWidth={s.rootWidth}
+        rootHeight={s.rootHeight}
         bannerOpen={s.bannerOpen}
         undoToastOpen={s.undoToastOpen}
         undoToastMsg={s.undoToastMsg}

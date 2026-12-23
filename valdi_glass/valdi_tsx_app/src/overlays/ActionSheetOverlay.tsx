@@ -63,6 +63,7 @@ export class ActionSheetOverlay extends PresentedOverlay<ActionSheetViewModel> {
             title={act.title}
             role={act.role}
             centered={true}
+            divided={ai < this.actions.length - 1}
             marginBottom={ai < this.actions.length - 1 ? spacing.rowGap : 0}
             onTap={act.onTap}
           />;

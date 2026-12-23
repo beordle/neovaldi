@@ -4,13 +4,19 @@ import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { DateSelectionSource } from '../stores/DateSelectionStore';
 import { PullMenuSource } from '../stores/PullMenuStore';
+import { ElementFrame } from 'valdi_tsx/src/Geometry';
+import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
+import { anchorOfTap, OverlayAnchor } from '../overlays/OverlayId';
 import { ExhibitCard } from './ExhibitCard';
 
 const { height, spacing, type } = GLASS_METRICS;
+/** Height of the unread badge, a circle for one digit: the title's line box. */
+const BADGE_SIZE = type.title.height;
 
 export interface PickerTriggersViewModel {
   onOpenDatePicker: () => void;
-  onOpenPullMenu: () => void;
+  /** Opens the pull-down menu under the card that was tapped. */
+  onOpenPullMenu: (anchor: OverlayAnchor) => void;
 }
 
 /** Two cards opening the calendar and the pull-down menu; each shows the overlay's current choice. */
@@ -18,6 +24,16 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
   private readonly dateSource = new DateSelectionSource(this);
   private readonly pullMenuSource = new PullMenuSource(this);
+  /** The size of the card that opens the menu, which the menu hangs from. */
+  private menuCard = { width: 0, height: height.tile };
+
+  private onMenuCardLayout = (frame: ElementFrame): void => {
+    this.menuCard = { width: frame.width, height: frame.height };
+  };
+
+  private onTapMenuCard = (event: TouchEvent): void => {
+    this.viewModel.onOpenPullMenu(anchorOfTap(event, this.menuCard));
+  };
 
   onRender(): void {
     const selectedDay = this.dateSource.resolve();
@@ -52,28 +68,31 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
         height={height.tile}
         flexDirection="column"
         justifyContent="center"
-        onTap={this.viewModel.onOpenPullMenu}
+        onLayout={this.onMenuCardLayout}
+        onTap={this.onTapMenuCard}
       >
-        <label {...type.title} value="Menu · 下拉菜单" color={primaryText} />
+        <layout flexDirection="row" alignItems="center" height={type.title.height}>
+          <label {...type.title} value="Menu · 下拉菜单" color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
+          {badgeCount > 0 ? (
+            <view
+              minWidth={BADGE_SIZE}
+              height={BADGE_SIZE}
+              borderRadius={BADGE_SIZE / 2}
+              marginLeft={spacing.rowGap}
+              paddingLeft={5}
+              paddingRight={5}
+              backgroundColor={theme.destructive}
+              justifyContent="center"
+              alignItems="center"
+            >
+              <label {...type.captionStrong} value={`${badgeCount}`} textAlign="center" color={theme.onDestructive} />
+            </view>
+          ) : undefined}
+        </layout>
         <layout flexDirection="row" alignItems="center" height={type.caption.height}>
           <label {...type.caption} value={menuChoice} color={secondaryText} />
           <GlassIcon name="chevronDown" size={11} color={secondaryText} marginLeft={2} />
         </layout>
-        {badgeCount > 0 ? (
-          <view
-            position="absolute"
-            right={spacing.tilePadding}
-            top={spacing.tilePadding}
-            width={22}
-            height={22}
-            borderRadius={11}
-            backgroundColor={theme.destructive}
-            justifyContent="center"
-            alignItems="center"
-          >
-            <label {...type.captionStrong} value={`${badgeCount}`} textAlign="center" color={theme.onDestructive} width={18} />
-          </view>
-        ) : undefined}
       </ExhibitCard>
     </view>;
   }

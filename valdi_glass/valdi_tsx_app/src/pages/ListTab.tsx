@@ -9,13 +9,19 @@ import { MacListBenchExhibit } from '../exhibits/MacListBenchExhibit';
 import { PickerTriggersExhibit } from '../exhibits/PickerTriggersExhibit';
 import { ProgressExhibit } from '../exhibits/ProgressExhibit';
 import { SwipeRowExhibit } from '../exhibits/SwipeRowExhibit';
-import { OverlayId } from '../overlays/OverlayId';
+import { GALLERY_HEADER_HEIGHT } from '../gallery/Chrome';
+import { OverlayAnchor, OverlayId } from '../overlays/OverlayId';
+
+/** What the mode control takes of the page, with the gap under it. */
+const MODE_CONTROL_HEIGHT = GLASS_METRICS.height.compact + GLASS_METRICS.spacing.cardGap;
 
 const LIST_MODE_LABELS = ['表单与菜单', '访达与监视器 (120)'];
 
 export interface ListTabViewModel extends ExhibitViewModel {
   /** Presents an overlay in place of whichever one is showing. */
-  onPresent: (overlay: OverlayId, motion?: SpringAnimationOptions) => void;
+  onPresent: (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: OverlayAnchor) => void;
+  /** Height of the page that shows above the dock when it is scrolled to its top. */
+  pageHeight: number;
   showUndoToast: (message: string, undo?: () => void) => void;
 }
 
@@ -44,8 +50,8 @@ export class ListTab extends Exhibit<ListTabViewModel, ListTabState> {
     this.viewModel.onPresent('datePicker');
   };
 
-  private onOpenPullMenu = (): void => {
-    this.viewModel.onPresent('pullMenu');
+  private onOpenPullMenu = (anchor: OverlayAnchor): void => {
+    this.viewModel.onPresent('pullMenu', undefined, anchor);
   };
 
   onRender(): void {
@@ -62,7 +68,7 @@ export class ListTab extends Exhibit<ListTabViewModel, ListTabState> {
       </layout>
 
       {benchMode ? (
-        <MacListBenchExhibit memory={memory} />
+        <MacListBenchExhibit memory={memory} availableHeight={this.viewModel.pageHeight - GALLERY_HEADER_HEIGHT - MODE_CONTROL_HEIGHT} />
       ) : (
         <view flexDirection="column" width="100%">
           <SwipeRowExhibit memory={memory} showUndoToast={showUndoToast} />

@@ -30,6 +30,11 @@ export class GalleryWallpaper extends Component {
   }
 }
 
+/** Height of the title row of the header. */
+const TITLE_ROW_HEIGHT = 40;
+/** What the header takes of a page, with the gap under it: the title row and the theme selector. */
+export const GALLERY_HEADER_HEIGHT = TITLE_ROW_HEIGHT + spacing.gap + GLASS_METRICS.height.menuRow + spacing.cardGap;
+
 const THEME_LABELS = [...GALLERY_THEMES.map(item => item.shortLabel), CUSTOM_THEME_LABEL];
 
 export interface GalleryHeaderViewModel {
@@ -50,7 +55,7 @@ export class GalleryHeader extends Component<GalleryHeaderViewModel> {
     const { themeIndex, onSelectTheme } = this.viewModel;
     const { primaryText, secondaryText } = this.themeSource.resolve();
     const { blurOn } = this.opticsSource.resolve();
-    <layout flexDirection="row" alignItems="center" height={40} marginBottom={spacing.gap}>
+    <layout flexDirection="row" alignItems="center" height={TITLE_ROW_HEIGHT} marginBottom={spacing.gap}>
       <layout flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center" marginRight={12}>
         <label value="Liquid Glass" font={systemBoldFont(22)} color={primaryText} height={26} />
         <label {...type.caption} value="macOS Tahoe · iOS 26 Design" color={secondaryText} />

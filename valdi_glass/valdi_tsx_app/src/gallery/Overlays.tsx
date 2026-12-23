@@ -8,8 +8,8 @@ import { DatePickerOverlay } from '../overlays/DatePickerOverlay';
 import { MaterialSheet } from '../overlays/MaterialSheet';
 import { NavDetailOverlay } from '../overlays/NavDetailOverlay';
 import { NotificationBanner } from '../overlays/NotificationBanner';
-import { OverlayId } from '../overlays/OverlayId';
-import { POPOVER_MENU_PAGE_OFFSET, PopoverMenuOverlay } from '../overlays/PopoverMenuOverlay';
+import { hangFrom, OverlayAnchor, OverlayBounds, OverlayId } from '../overlays/OverlayId';
+import { POPOVER_MENU_HEIGHT, POPOVER_MENU_PAGE_OFFSET, POPOVER_MENU_WIDTH, PopoverMenuOverlay } from '../overlays/PopoverMenuOverlay';
 import { PreviewMenuOverlay } from '../overlays/PreviewMenuOverlay';
 import { PullMenuOverlay } from '../overlays/PullMenuOverlay';
 import { UndoToast } from '../overlays/UndoToast';
@@ -17,8 +17,8 @@ import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN } from './LayoutInsets';
 
 /** Gap between the top of the dock and the undo toast above it. */
 const TOAST_DOCK_GAP = 8;
-/** Gap between the top of the page content and the navigation detail. */
-const NAV_DETAIL_TOP_GAP = 14;
+/** Gap between a menu and the card it hangs from. */
+const ANCHOR_GAP = 8;
 /** How far inside the page margin the popover menu's right edge sits. */
 const POPOVER_MENU_INDENT = 4;
 
@@ -28,6 +28,12 @@ export interface GalleryOverlaysViewModel {
   pageScrollY: number;
   /** The overlay taking the screen, if any. */
   presented?: OverlayId;
+  /** Where the card that opened an overlay is, and which overlay: a menu hangs from its card. */
+  anchor?: OverlayAnchor;
+  anchoredOverlay?: OverlayId;
+  /** Size of the screen the overlays are laid out on. Zero until it is known. */
+  rootWidth: number;
+  rootHeight: number;
   bannerOpen: boolean;
   undoToastOpen: boolean;
   undoToastMsg: string;
@@ -53,6 +59,8 @@ export interface GalleryOverlaysViewModel {
  * its feature.
  */
 export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
+  private popoverPlace?: { left: number; top: number };
+
   private onDismiss = (): void => {
     this.viewModel.onDismiss();
   };
@@ -68,7 +76,28 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
 
   onRender(): void {
     const vm = this.viewModel;
-    const { insets, presented } = vm;
+    const { insets, presented, anchor } = vm;
+    // A menu stays clear of the system UI and of the page margin, wherever its card is.
+    const bounds: OverlayBounds = {
+      width: vm.rootWidth,
+      height: vm.rootHeight,
+      top: insets.contentTop,
+      bottom: insets.dockBottom,
+      side: PAGE_MARGIN + Math.max(insets.leftInset, insets.rightInset),
+    };
+    // An anchor is its overlay's from the moment it is set, before the overlay is presented, so the overlay arrives in place.
+    const anchorOf = (overlay: OverlayId): OverlayAnchor | undefined =>
+      anchor !== undefined && vm.anchoredOverlay === overlay && vm.rootWidth > 0 ? anchor : undefined;
+    const menuAnchor = anchorOf('menu');
+    // A popover that was never anchored keeps the place its card has on the controls page.
+    if (menuAnchor !== undefined) {
+      // Kept while the menu leaves, when another overlay's anchor may have replaced its own.
+      this.popoverPlace = hangFrom(menuAnchor, POPOVER_MENU_WIDTH, POPOVER_MENU_HEIGHT, bounds, ANCHOR_GAP);
+    }
+    const popover = this.popoverPlace ?? {
+      left: Math.max(0, vm.rootWidth - PAGE_MARGIN - insets.rightInset - POPOVER_MENU_INDENT - POPOVER_MENU_WIDTH),
+      top: insets.contentTop + POPOVER_MENU_PAGE_OFFSET - vm.pageScrollY,
+    };
     <OpticalView
       compositorLayer="overlay"
       position="absolute"
@@ -79,8 +108,8 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
     >
       <PopoverMenuOverlay
         open={presented === 'menu'}
-        top={insets.contentTop + POPOVER_MENU_PAGE_OFFSET - vm.pageScrollY}
-        right={PAGE_MARGIN + insets.rightInset + POPOVER_MENU_INDENT}
+        left={popover.left}
+        top={popover.top}
         onDismiss={this.onDismiss}
         onSelectTheme={vm.onSelectTheme}
         onOpenMaterialSheet={this.onOpenMaterialSheet}
@@ -103,12 +132,18 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
       />
       <NavDetailOverlay
         open={presented === 'navDetail'}
-        top={insets.contentTop + NAV_DETAIL_TOP_GAP}
+        top={insets.contentTop}
         bottom={insets.dockBottom}
         onDismiss={this.onDismiss}
       />
       <DatePickerOverlay open={presented === 'datePicker'} onDismiss={this.onDismiss} />
-      <PullMenuOverlay open={presented === 'pullMenu'} onDismiss={this.onDismiss} />
+      <PullMenuOverlay
+        open={presented === 'pullMenu'}
+        anchor={anchorOf('pullMenu')}
+        bounds={bounds}
+        gap={ANCHOR_GAP}
+        onDismiss={this.onDismiss}
+      />
       <UndoToast
         open={vm.undoToastOpen}
         message={vm.undoToastMsg}
