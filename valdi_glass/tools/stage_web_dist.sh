@@ -44,6 +44,9 @@ ENTRY_FILES=(
 node "${SCRIPT_DIR}/gen_scene_abi.mjs" --check
 
 rm -rf "${OUT_DIR}"
+mkdir -p "${OUT_DIR}"
+# Absolute from here on: later steps run from inside the staged tree.
+OUT_DIR="$(cd "${OUT_DIR}" && pwd)"
 STAGING="${OUT_DIR}/b/staging"
 mkdir -p "${STAGING}"
 
