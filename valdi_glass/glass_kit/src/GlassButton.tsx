@@ -9,7 +9,7 @@ import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
 const DEFAULT_HEIGHT = GLASS_METRICS.height.control;
-/** How much shorter a button that responds to the finger is while the finger is on it. */
+/** How much shorter a button with `pressedOptics` is while the finger is on it. */
 const PRESS_SQUASH = GLASS_METRICS.space(1);
 
 /** The optics of a button's glass that an app may set; its tint is its role's. */
@@ -33,10 +33,10 @@ export interface GlassButtonViewModel extends SurfaceViewAttributes {
   /** Replaces optics of the button's glass, which are those of `GlassMaterials.control`. */
   optics?: GlassButtonOptics;
   /**
-   * What the glass changes to while a finger is on the button. A button given this responds to
-   * the finger: it also squashes by one unit and springs back on release, so its parent has to
-   * have a height of its own and centre it. Without it the button is still, as its glass is
-   * under a tap.
+   * What the glass changes to while a finger is on the button, before the bend and the light
+   * every pressed glass adds. A button given this also squashes by one unit under the finger and
+   * springs back on release, so its parent has to have a height of its own and centre it.
+   * Without it the button keeps its size and shows only the glass's own press.
    */
   pressedOptics?: GlassButtonOptics;
 }

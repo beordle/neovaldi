@@ -34,7 +34,7 @@ export interface DesktopGalleryViewModel {
   customRecipe: GlassThemeRecipe;
   /** Whether the pane shows the catalogue of the kit in place of the exhibits. */
   catalogueOpen: boolean;
-  /** What the catalogue's specimens ask of the gallery. Left out while the wide layout mounts no overlays. */
+  /** What the catalogue's specimens ask of the gallery: its overlays, which the app mounts over this layout. */
   catalogueActions?: CatalogueActions;
   onSelectTheme: (index: number) => void;
   onChangeCustomRecipe: (recipe: GlassThemeRecipe) => void;

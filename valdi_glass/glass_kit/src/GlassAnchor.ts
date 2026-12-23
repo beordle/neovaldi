@@ -28,9 +28,16 @@ export interface GlassAnchorBounds {
 }
 
 /**
- * Where a surface `width` by `height` hangs from `anchor`: under it, its right edge on the
+ * Where a surface `width` by `height` hangs from `anchor`: under it, its trailing edge on the
  * anchor's, moved only as far as it takes to stay inside `bounds`. Above the anchor when there
  * is no room under it.
+ *
+ * `left` is the value of the surface's `left` attribute in an overlay as wide as `bounds`. An
+ * anchor is in the coordinates of a touch, which count from the left of the screen in every
+ * layout direction; the `left` attribute does not: in a right-to-left layout it is the distance
+ * from the right. So the place is found on the screen and then, with `rightToLeft`, said the way
+ * that layout reads it. Pass `Device.isRTL()`, or what the `direction` set around the overlay
+ * makes it. In a right-to-left layout the trailing edge is the left one.
  */
 export function hangFrom(
   anchor: GlassAnchor,
@@ -38,8 +45,12 @@ export function hangFrom(
   height: number,
   bounds: GlassAnchorBounds,
   gap: number,
+  rightToLeft = false,
 ): { left: number; top: number } {
-  const left = Math.max(bounds.side, Math.min(anchor.x + anchor.width - width, bounds.width - bounds.side - width));
+  // From the left of the screen, as the anchor is.
+  const aligned = rightToLeft ? anchor.x : anchor.x + anchor.width - width;
+  const onScreen = Math.max(bounds.side, Math.min(aligned, bounds.width - bounds.side - width));
+  const left = rightToLeft ? bounds.width - onScreen - width : onScreen;
   const under = anchor.y + anchor.height + gap;
   const fitsUnder = under + height <= bounds.height - bounds.bottom;
   const above = anchor.y - gap - height;

@@ -159,7 +159,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 
 ### `JfaGlass`
 
-内置轮廓形状的液态玻璃，而不是圆角矩形。viewModel：`JfaGlassViewModel`（多一个 `jfaShapeKind`，取 `GLASS_JFA_SHAPES` 里的值）。它不是 `PressableComponent`，给它 `onTap` 只是普通的点击，没有按压反馈。
+内置轮廓形状的液态玻璃，而不是圆角矩形。viewModel：`JfaGlassViewModel`（多一个 `jfaShapeKind`，取 `GLASS_JFA_SHAPES` 里的值）。给了 `onTap`，它和 `LiquidGlass` 一样显示按压反馈（折射加强、高光提亮）。
 
 ```tsx
 <JfaGlass width={56} height={56} jfaShapeKind={GLASS_JFA_SHAPES.star} bevelWidth={14} refractStrength={14} />;
@@ -254,7 +254,7 @@ const colors = glassRoleColors(theme, 'destructive');
 胶囊玻璃按钮，在列里占满父元素的宽度。字段：`label`、`onTap`、`role`（`GlassRole`，默认 `normal`；玻璃取该角色的色调）、`height`（默认 44）、`accessibilityLabel`（默认读 `label`）、`enabled`、`glassMaterial`、`optics`、`pressedOptics`，以及视图的全部属性（在行里用 `flexGrow` 等分宽度时用）。
 
 - `optics`（`GlassButtonOptics`：`LiquidGlassOptics` 去掉色调与材质档）：替换按钮玻璃的光学量，默认是 `GlassMaterials.control`。
-- `pressedOptics`：手指在按钮上时玻璃变成什么。给了它，按钮就对手指有反应：玻璃换成这组量，同时矮一个单位，松手弹回。因为它会变矮，父元素要有自己的高度并把它居中。不给，按钮是静止的（默认，也是原来的样子）。
+- `pressedOptics`：手指在按钮上时玻璃先换成这组量，再加上每块被按的玻璃都有的弯曲与提亮（见 `LiquidGlass`）。给了它，按钮在手指下还会矮一个单位，松手弹回；因为它会变矮，父元素要有自己的高度并把它居中。不给，按钮大小不变，只有玻璃自己的按压反馈（默认，也是原来的样子）。
 
 ```tsx
 <GlassButton label="删除" role="destructive" onTap={this.onDelete} />;
@@ -371,13 +371,13 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassTabBar`、`GlassTabBarViewModel`、`GlassTabBarItem`
 
-浮动玻璃标签栏，玻璃透镜滑到选中的标签。占满父宽，各标签平分宽度。字段：`items`（`GlassTabBarItem`：`label`、`icon`（收起时显示在标签前）、`badged`（未选中时显示未读点）、`enabled`（`false` 时这一项变淡、不接点击））、`selectedIndex`、`onChange(index)`、`minimized`（收成只显示选中项的一个胶囊）、`onExpand`（点收起的胶囊）、`mergeGroup`、`glassMaterial`、`accessibilityLabel`（整个栏的；每个标签读自己的）。
+浮动玻璃标签栏，玻璃透镜滑到选中的标签。占满父宽，各标签平分宽度。字段：`items`（`GlassTabBarItem`：`label`、`icon`（收起时显示在标签前；栏 `showsIcons` 时展开也显示）、`badged`（未选中时显示未读点）、`enabled`（`false` 时这一项变淡、不接点击））、`selectedIndex`、`onChange(index)`、`showsIcons`（展开的栏也在每个标签前画它的图标，与收起的胶囊同样的排法；默认 `false`，展开时只有文字）、`minimized`（收成只显示选中项的一个胶囊）、`onExpand`（点收起的胶囊）、`mergeGroup`、`glassMaterial`、`accessibilityLabel`（整个栏的；每个标签读自己的）。
 
 ```tsx
 <GlassTabBar items={TABS} selectedIndex={this.state.tab} onChange={this.onTabChange} />;
 ```
 
-要点：栏高 48（`GLASS_CONTROL_SIZES.tabBar.height`）。只有栏自己的透镜走弹簧；拥有者在 `onChange` 里做的事（比如换页）不在那段动画里，换页是立即的。`items` 为空或 `selectedIndex` 越界时什么都不画。
+要点：栏高 48（`GLASS_CONTROL_SIZES.tabBar.height`）。标签的触摸区域上下补到 44 点，两端的标签向外伸到栏的边缘（栏的内边距里点不空）。只有栏自己的透镜走弹簧；拥有者在 `onChange` 里做的事（比如换页）不在那段动画里，换页是立即的。`items` 为空或 `selectedIndex` 越界时什么都不画。
 
 ### `GlassTextField`、`GlassTextFieldViewModel`
 
@@ -415,7 +415,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassIcon name="check" size={18} color={theme.accentText} />;
 ```
 
-`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record`。加图标是在 `GlassIcon.tsx` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
+`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record` `grid` `list`。加图标是在 `GlassIcon.tsx` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
 
 ### `GlassPlatter`、`GlassPlatterViewModel`
 
@@ -508,12 +508,12 @@ const colors = glassRoleColors(theme, 'destructive');
 挂在别的元素上的表面（菜单、气泡）放在哪里。
 
 - `GlassAnchor`：被挂元素的位置（`x`、`y`、`width`、`height`，自浮层左上角量）。`anchorOfTap(tap, size)` 由一次点击算出它：触摸在元素内和在根内的坐标之差是元素的原点，`size` 是元素 `onLayout` 报的尺寸。
-- `hangFrom(anchor, width, height, bounds, gap)`：`width`×`height` 的表面挂在锚点下方、右边对齐，只挪动到留在 `bounds`（`GlassAnchorBounds`：`width`、`height` 和要留的 `top`、`bottom`、`side` 边距）之内为止；下方放不下就挂到上方。返回 `{ left, top }`，给 `placement="free"` 的浮层里绝对定位的内容用。
+- `hangFrom(anchor, width, height, bounds, gap, rightToLeft = false)`：`width`×`height` 的表面挂在锚点下方、尾边对齐（从左到右的布局里是右边），只挪动到留在 `bounds`（`GlassAnchorBounds`：`width`、`height` 和要留的 `top`、`bottom`、`side` 边距）之内为止；下方放不下就挂到上方。返回 `{ left, top }`，给 `placement="free"` 的浮层里绝对定位的内容用。**布局方向**：锚点用的是触摸的坐标，任何布局方向下都从屏幕左边量；`left` 属性不是，从右到左的布局里它从右边量。所以从右到左时传 `rightToLeft`（一般是 `Device.isRTL()`；浮层外面设了 `direction` 的话按那个）：函数在屏幕上找好位置，再换成那种布局读得懂的 `left`，并改成左边对齐。`bounds.width` 必须是浮层自己的宽度。
 - `GlassAnchors<Id>`、`anchorsPresenting(anchors, id, anchor)`：一组呈现各自上次呈现时的锚点。锚点从呈现起属于那次呈现，直到它再次被呈现：离场途中位置不变（不管后面又呈现了什么），不带锚点再呈现时不会沿用旧位置。应用把这张表放在状态里，呈现前用 `anchorsPresenting` 更新它。
 - `resizeDismisses(open, anchored, previous, next)`：`GlassOverlay` 的 `anchored` 用的判断，第一次量到尺寸不算变化。
 
 ```tsx
-const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, MENU_HEIGHT, bounds, 8);
+const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, MENU_HEIGHT, bounds, 8, Device.isRTL());
 <GlassOverlay open={open} onDismiss={onDismiss} placement={place === undefined ? 'center' : 'free'} anchored={place !== undefined}>
   <LiquidGlass {...GlassMaterials.menu} position={place === undefined ? undefined : 'absolute'} left={place?.left} top={place?.top} width={MENU_WIDTH} />
 </GlassOverlay>;
@@ -1076,7 +1076,7 @@ private onScroll = (event: ScrollEvent): void => {
 
 | 位置 | 内容 |
 |---|---|
-| `TahoeGlassApp.tsx` | 展馆的根。拥有主题选择、当前标签、哪个浮层在呈现、横幅和撤销提示；创建并提供所有仓库（主题、键盘、光学设置、色样、日期、下拉菜单、显示设置、放大镜、主题选择）；宿主给的 `compact` 为真时用 `GlassPager` 渲染六页（五个标签的页和组件目录），否则渲染宽屏布局 `DesktopGallery` |
+| `TahoeGlassApp.tsx` | 展馆的根。拥有主题选择、当前标签、哪个浮层在呈现、横幅和撤销提示；创建并提供所有仓库（主题、键盘、光学设置、色样、日期、下拉菜单、显示设置、放大镜、主题选择）；宿主给的 `compact` 为真时用 `GlassPager` 渲染六页（五个标签的页和组件目录），否则渲染宽屏布局 `DesktopGallery`；两种布局最后都挂同一个浮层宿主 `GalleryOverlays` |
 | `catalogue/` | 组件目录页：登记表、样品和页面，见下面「组件目录页」 |
 | `pages/` | 每个标签一页（`ControlCenterTab`、`ControlsTab`、`ModalsTab`、`ListTab`、`InteractiveTab`），以及宽屏布局 `DesktopGallery`。页只是把展品排起来，把根给的回调分下去 |
 | `exhibits/` | 展品，一种材质或一种控件一个。`Exhibit.ts` 是拥有自己状态的展品的基类和 `ExhibitMemory`；`ExhibitCard.tsx` 是展品所在的玻璃卡片 |

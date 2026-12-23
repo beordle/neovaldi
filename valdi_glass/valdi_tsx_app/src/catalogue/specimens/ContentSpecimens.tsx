@@ -16,6 +16,8 @@ const { height, radius, spacing, type } = GLASS_METRICS;
  * not compile here until it is listed, and the specimen shows the whole set.
  */
 const ICONS: Record<GlassIconName, true> = {
+  grid: true,
+  list: true,
   plus: true,
   minus: true,
   close: true,

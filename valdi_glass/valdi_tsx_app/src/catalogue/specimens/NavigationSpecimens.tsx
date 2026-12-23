@@ -59,8 +59,8 @@ export class GlassTabBarSpecimen extends StatefulComponent<{}, TabBarSpecimenSta
   onRender(): void {
     const { three, five, collapsing, minimized } = this.state;
     <SpecimenRow height={TAB_BAR_HEIGHT}>
-      <SpecimenCase caption="3 项 · 第三项 badged" height={TAB_BAR_HEIGHT} last={true}>
-        <GlassTabBar items={TABS_THREE} selectedIndex={three} onChange={this.onThree} minimized={false} />
+      <SpecimenCase caption="3 项 · 第三项 badged · showsIcons" height={TAB_BAR_HEIGHT} last={true}>
+        <GlassTabBar items={TABS_THREE} selectedIndex={three} onChange={this.onThree} minimized={false} showsIcons={true} />
       </SpecimenCase>
     </SpecimenRow>;
     <SpecimenRow height={TAB_BAR_HEIGHT}>

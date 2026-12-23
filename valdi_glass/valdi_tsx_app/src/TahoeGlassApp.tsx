@@ -425,15 +425,46 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   private renderDesktop(): void {
     const s = this.state;
-    <DesktopGallery
-      title={this.viewModel?.title ?? 'Real TSX -> Official Valdi'}
-      memory={this.exhibitMemory}
-      themeIndex={s.themeIndex}
-      customRecipe={s.customRecipe}
-      catalogueOpen={s.catalogueOpen}
+    const insets = this.currentLayoutInsets();
+    // The overlays take the whole window, as they take the whole screen of the phone.
+    <view width="100%" height="100%" onLayout={this.onRootLayout}>
+      <DesktopGallery
+        title={this.viewModel?.title ?? 'Real TSX -> Official Valdi'}
+        memory={this.exhibitMemory}
+        themeIndex={s.themeIndex}
+        customRecipe={s.customRecipe}
+        catalogueOpen={s.catalogueOpen}
+        catalogueActions={this.catalogueActions}
+        onSelectTheme={this.onSelectTheme}
+        onChangeCustomRecipe={this.onChangeCustomRecipe}
+        onChangeCatalogueOpen={this.onChangeCatalogueOpen}
+      />
+      {this.renderOverlays(insets, 0, false)}
+    </view>;
+  }
+
+  /** The overlay host, which both layouts mount last so that it covers them. */
+  private renderOverlays(insets: LayoutInsets, pageScrollY: number, docked: boolean): void {
+    const s = this.state;
+    <GalleryOverlays
+      insets={insets}
+      pageScrollY={pageScrollY}
+      presented={s.presentedOverlay}
+      anchors={s.overlayAnchors}
+      rootWidth={s.rootWidth}
+      rootHeight={s.rootHeight}
+      bannerOpen={s.bannerOpen}
+      undoToastOpen={s.undoToastOpen}
+      undoToastMsg={s.undoToastMsg}
+      undoToastCanUndo={s.undoToastCanUndo}
+      docked={docked}
+      onPresent={this.present}
+      onDismiss={this.dismiss}
+      onShowBanner={this.showBanner}
+      onDismissBanner={this.onDismissBanner}
       onSelectTheme={this.onSelectTheme}
-      onChangeCustomRecipe={this.onChangeCustomRecipe}
-      onChangeCatalogueOpen={this.onChangeCatalogueOpen}
+      onResetOptics={this.onResetOptics}
+      onUndo={this.onUndo}
     />;
   }
 
@@ -480,25 +511,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         onToggleSheet={this.onToggleSheet}
         showActionToast={this.showActionToast}
       />
-      <GalleryOverlays
-        insets={insets}
-        pageScrollY={this.pageScrollY[this.activePage()] ?? 0}
-        presented={s.presentedOverlay}
-        anchors={s.overlayAnchors}
-        rootWidth={s.rootWidth}
-        rootHeight={s.rootHeight}
-        bannerOpen={s.bannerOpen}
-        undoToastOpen={s.undoToastOpen}
-        undoToastMsg={s.undoToastMsg}
-        undoToastCanUndo={s.undoToastCanUndo}
-        onPresent={this.present}
-        onDismiss={this.dismiss}
-        onShowBanner={this.showBanner}
-        onDismissBanner={this.onDismissBanner}
-        onSelectTheme={this.onSelectTheme}
-        onResetOptics={this.onResetOptics}
-        onUndo={this.onUndo}
-      />
+      {this.renderOverlays(insets, this.pageScrollY[this.activePage()] ?? 0, true)}
     </view>;
   }
 

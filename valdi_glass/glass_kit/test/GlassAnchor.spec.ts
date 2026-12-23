@@ -17,6 +17,25 @@ describe('hangFrom', () => {
     expect(hangFrom(CARD, 216, 200, BOUNDS, 8)).toEqual({ left: 154, top: 388 });
   });
 
+  it('hangs the surface by its left edge in a right-to-left layout, and says where from the right', () => {
+    // On the screen the surface is at 200, under the card's left edge; `left` counts from the right there.
+    expect(hangFrom(CARD, 150, 200, BOUNDS, 8, true)).toEqual({ left: 390 - 200 - 150, top: 388 });
+  });
+
+  it('covers the same part of the screen in both directions when the margins decide', () => {
+    const wide = { ...CARD, x: 10, width: 370 };
+    const ltr = hangFrom(wide, 360, 200, BOUNDS, 8);
+    const rtl = hangFrom(wide, 360, 200, BOUNDS, 8, true);
+    // From the left of the screen: 14 either way, and the right-to-left `left` is its mirror.
+    expect(ltr.left).toBe(16);
+    expect(390 - rtl.left - 360).toBe(16);
+  });
+
+  it('keeps the surface inside the side margins in a right-to-left layout', () => {
+    expect(390 - hangFrom({ ...CARD, x: 300 }, 216, 200, BOUNDS, 8, true).left - 216).toBe(390 - 16 - 216);
+    expect(390 - hangFrom({ ...CARD, x: 0 }, 216, 200, BOUNDS, 8, true).left - 216).toBe(16);
+  });
+
   it('keeps the surface inside the side margins', () => {
     expect(hangFrom({ ...CARD, x: 0, width: 100 }, 216, 200, BOUNDS, 8).left).toBe(16);
     expect(hangFrom({ ...CARD, x: 300, width: 170 }, 216, 200, BOUNDS, 8).left).toBe(390 - 16 - 216);

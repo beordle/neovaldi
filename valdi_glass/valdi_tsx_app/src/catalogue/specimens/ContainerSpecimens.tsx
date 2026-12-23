@@ -42,11 +42,7 @@ const TRIGGER_ROW_COUNT = Math.ceil(OVERLAY_TRIGGERS.length / TRIGGERS_PER_ROW);
 const TRIGGER_ROWS = Array.from({ length: TRIGGER_ROW_COUNT }, (_, row) => row);
 const TRIGGER_HEIGHT = height.control;
 
-const NO_OVERLAYS_NOTE = [
-  '宽屏布局没有挂浮层，这里无物可开。',
-  '手机布局里这一格是八个按钮，',
-  '各打开展馆的一个浮层。',
-];
+const NO_OVERLAYS_NOTE = ['这里没有挂浮层，无物可开。', '展馆的两种布局都挂了，', '那里这一格是打开各个浮层的按钮。'];
 
 export const GLASS_OVERLAY_SPECIMEN_HEIGHT = TRIGGER_ROW_COUNT * TRIGGER_HEIGHT + (TRIGGER_ROW_COUNT - 1) * spacing.gap;
 
