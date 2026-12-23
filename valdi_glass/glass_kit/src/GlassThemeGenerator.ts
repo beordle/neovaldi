@@ -4,7 +4,7 @@ import { GlassThemeSeed } from './GlassTheme';
  * Generates themes from a seed.
  *
  * What makes a generated theme look right is fixed, because it is what colour-preference
- * studies find to matter: a clear lightness structure, restrained chroma that is higher only on
+ * studies find to matter: a clear lightness structure (one bright region, dark corners), restrained chroma that is higher only on
  * small areas, and very unequal areas (roughly 60/30/10 for the dominant hue, a second hue and
  * a spark). The angle between the hues predicts little, so it is the part left to chance,
  * within a spread the recipe sets. A narrow spread, hues that are neighbours, is the default
@@ -98,14 +98,19 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe): GlassThemeSeed
     .map(point => ({ point, along: flowX * ((point % 3) - 1) + flowY * (Math.floor(point / 3) - 1) + random() * 0.5 }))
     .sort((a, b) => a.along - b.along);
 
-  const baseLightness = recipe.isLight ? 0.95 - 0.1 * depth : 0.2 + 0.22 * depth;
+  // Light pools where the spark is and falls away from it, so a dark wallpaper has near-black
+  // corners and one bright region for the glass to show through.
+  const glow = ranked[8].point;
+  const glowDistance = (point: number): number =>
+    Math.hypot((point % 3) - (glow % 3), Math.floor(point / 3) - Math.floor(glow / 3)) / Math.hypot(2, 2);
+  const baseLightness = recipe.isLight ? 0.95 - 0.1 * depth : 0.12 + 0.16 * depth;
+  const glowLift = recipe.isLight ? -0.05 : 0.2;
   const baseChroma = recipe.isLight ? 0.02 + 0.07 * vividness : 0.05 + 0.13 * vividness;
   const wallpaper: string[] = new Array<string>(9);
   ranked.forEach(({ point }, rank) => {
     const role = rank < DOMINANT_POINTS ? 0 : rank < DOMINANT_POINTS + SECONDARY_POINTS ? 1 : 2;
-    const row = Math.floor(point / 3);
-    // Lighter towards the top, as if lit from above, and a little variation so no two points match.
-    const lightness = baseLightness + (1 - row) * 0.045 + (random() - 0.5) * 0.04;
+    // A little variation so no two points match.
+    const lightness = baseLightness + glowLift * Math.pow(1 - glowDistance(point), 1.6) + (random() - 0.5) * 0.03;
     // The spark is the most saturated; the dominant hue is the calmest, since it covers the most area.
     const chroma = baseChroma * (role === 2 ? 1.25 : role === 1 ? 1.0 : 0.85);
     wallpaper[point] = oklchToHex(lightness, chroma, hues[role] + (random() - 0.5) * 14);
@@ -114,5 +119,8 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe): GlassThemeSeed
   // The accent shares the spark's hue. What makes it stand out is its lightness and chroma
   // against the wallpaper, which hold whatever the hue.
   const accent = recipe.isLight ? oklchToHex(0.56, 0.19, hues[2]) : oklchToHex(0.85, 0.15, hues[2]);
-  return { isLight: recipe.isLight, wallpaper, accent, surfaces: 'deep' };
+  // Cards take the dominant hue, a step lighter than the wallpaper's dark end so they read as
+  // coloured glass rather than as holes.
+  const surface = oklchToHex(0.3, baseChroma * 0.9, root);
+  return { isLight: recipe.isLight, wallpaper, accent, surfaces: 'deep', surface };
 }

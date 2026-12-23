@@ -1,12 +1,8 @@
 import { SurfaceViewAttributes } from './GlassAttributes';
 import { PressableComponent } from './GlassPress';
+import { DARK_GLASS_THEME, LIGHT_GLASS_THEME } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-// A platter lightens a dark glass and darkens a light one, just enough to read as a recess.
-const FILL_ON_DARK = 'rgba(255,255,255,0.10)';
-const FILL_ON_LIGHT = 'rgba(0,0,0,0.055)';
-const PRESSED_FILL_ON_DARK = 'rgba(255,255,255,0.20)';
-const PRESSED_FILL_ON_LIGHT = 'rgba(0,0,0,0.11)';
 const PRESSED_DIM = 0.72;
 
 /** The smallest corner radius a platter is given, however tight its parent's padding. */
@@ -44,11 +40,10 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
 
   onRender(): void {
     const { children, light: lightOverride, fillColor, onTap, onTouchStart, onTouchEnd, opacity, ...attributes } = this.viewModel;
-    const light = lightOverride ?? this.themeSource.resolve().isLight;
-    const pressed = this.state.pressed;
-    const neutral = light
-      ? pressed ? PRESSED_FILL_ON_LIGHT : FILL_ON_LIGHT
-      : pressed ? PRESSED_FILL_ON_DARK : FILL_ON_DARK;
+    const theme = this.themeSource.resolve(
+      lightOverride === undefined ? undefined : lightOverride ? LIGHT_GLASS_THEME : DARK_GLASS_THEME,
+    );
+    const neutral = this.state.pressed ? theme.platterPressedFill : theme.platterFill;
     if (!this.tappable) {
       <view {...attributes} opacity={opacity} backgroundColor={fillColor ?? neutral}>
         <slot />
@@ -59,7 +54,7 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
       accessibilityCategory="button"
       {...attributes}
       backgroundColor={fillColor ?? neutral}
-      opacity={(opacity ?? 1) * (fillColor !== undefined && pressed ? PRESSED_DIM : 1)}
+      opacity={(opacity ?? 1) * (fillColor !== undefined && this.state.pressed ? PRESSED_DIM : 1)}
       onTouchStart={this.onPressStart}
       onTouchEnd={this.onPressEnd}
       onTap={this.onPressTap}

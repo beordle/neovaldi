@@ -18,6 +18,9 @@ export interface GlassTheme {
   trackFill: string;
   /** Fill of a flat secondary control such as a step button. */
   controlFill: string;
+  /** Fill of a recess drawn on a glass surface (a tile, a key), and the same while a finger is on it. */
+  platterFill: string;
+  platterPressedFill: string;
   /** Tint of a raised glass selection pill. */
   selectionTint: string;
   /** Tint of floating chrome such as a tab bar. */
@@ -47,6 +50,8 @@ export interface GlassThemeSeed {
    * coloured glass with crisp white text, and marks the selection with the accent.
    */
   surfaces?: 'frosted' | 'deep';
+  /** The colour `deep` surfaces are tinted with. Defaults to the colour the wallpaper averages to. */
+  surface?: string;
 }
 
 const DESTRUCTIVE = '#FF453A';
@@ -57,6 +62,8 @@ const DARK_SURFACES = {
   surfaceTint: 'rgba(255,255,255,0.11)',
   trackFill: 'rgba(255,255,255,0.10)',
   controlFill: 'rgba(255,255,255,0.20)',
+  platterFill: 'rgba(255,255,255,0.10)',
+  platterPressedFill: 'rgba(255,255,255,0.20)',
   selectionTint: 'rgba(255,255,255,0.20)',
   chromeTint: 'rgba(20,24,38,0.46)',
 };
@@ -67,19 +74,24 @@ const LIGHT_SURFACES = {
   surfaceTint: 'rgba(255,255,255,0.44)',
   trackFill: 'rgba(0,0,0,0.06)',
   controlFill: 'rgba(0,0,0,0.10)',
+  platterFill: 'rgba(0,0,0,0.055)',
+  platterPressedFill: 'rgba(0,0,0,0.11)',
   selectionTint: 'rgba(255,255,255,0.82)',
   chromeTint: 'rgba(255,255,255,0.62)',
 };
 
-/** The surface tints of a `deep` dark theme, taken from the colour the wallpaper averages to. */
+/** The surface tints of a `deep` dark theme. */
 function deepSurfaces(seed: GlassThemeSeed): typeof DARK_SURFACES {
-  const ambient = averageColor(seed.wallpaper);
+  const surface = seed.surface ?? averageColor(seed.wallpaper);
   return {
     ...DARK_SURFACES,
-    surfaceTint: withAlpha(shade(ambient, 0.5), 0.5),
-    chromeTint: withAlpha(shade(ambient, 0.35), 0.6),
+    surfaceTint: withAlpha(surface, 0.44),
+    chromeTint: withAlpha(shade(surface, 0.65), 0.6),
     trackFill: 'rgba(0,0,0,0.26)',
     controlFill: 'rgba(255,255,255,0.13)',
+    // On coloured glass a recess is darker than the surface, not lighter.
+    platterFill: 'rgba(0,0,0,0.24)',
+    platterPressedFill: 'rgba(0,0,0,0.38)',
   };
 }
 
