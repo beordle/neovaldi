@@ -111,8 +111,53 @@ public:
     const std::vector<FramePlanStep>& plan(const GlassScene& scene, const FramePlanInputs& inputs = {});
 
     // How far around a glass, JFA glass or variable blur the backdrop is read (refraction,
-    // shadow), in points.
+    // shadow), in points, at the least. It covers the shadow (drawn up to kGlassDrawPadYPts from
+    // the glass and read 6 points further) and the refraction of a glass whose refract_strength
+    // is below about 25.
     static constexpr double kBackdropReadPadPts = 40.0;
+    // How far a glass reads the backdrop beyond its rectangle for each unit of refract_strength,
+    // in points: glass_fs displaces a fragment inside the glass by at most
+    // refract_strength * 1.22 (press pulse) * 1.15 (outer bend) * 1.08 (dispersion), jfa_comp_fs
+    // by refract_strength * 1.11. Nothing bounds refract_strength, so the pad follows it.
+    static constexpr double kGlassRefractReachPerStrength = 1.22 * 1.15 * 1.08;
+    static constexpr double kJfaRefractReachPerStrength = 1.11;
+    static constexpr double kRefractReachSlackPts = 1.0;
+    // The pad of one glass: kBackdropReadPadPts, or what its refraction reaches when that is more.
+    static double backdrop_read_pad(const GlassInstance& glass);
+    static double backdrop_read_pad(const JfaGlassInstance& glass);
+
+    // The blur passes of a capture (shaders/valdi_glass.wgsl, blur_down_fs and blur_up_fs). The
+    // plan gives each pass its sample offset; the shape of each kernel is the shader's, and
+    // tests/scene_test.cpp checks that the shader still has the shape written here.
+    static constexpr float kBlurOffsetHalf = 1.5f;
+    static constexpr float kBlurOffsetQuarter = 2.2f;
+    static constexpr float kBlurOffsetEighth = 2.5f;
+    static constexpr float kBlurOffsetBlur2 = 2.2f;
+    static constexpr float kBlurOffsetBlur1 = 1.4f;
+    // blur_down_fs: from this offset on, five taps, the far ones `offset` source texels from the
+    // centre; below it thirteen, the far ones 2 * kBlurDownWideTapScale * offset away.
+    static constexpr double kBlurDownNarrowFromOffset = 1.8;
+    static constexpr double kBlurDownWideTapScale = 0.65;
+    // blur_up_fs: nine taps about the source texel centre at or before the sample, the far ones
+    // kBlurUpFarTap * offset source texels from it.
+    static constexpr double kBlurUpFarTap = 2.0;
+    // How far a downsampling pass reads its source from the centre of a texel it renders, in
+    // whole source texels: that centre is on a texel edge, the far tap is `tap` away and the
+    // linear filter takes the texel beyond it.
+    static constexpr uint32_t blur_down_reach(double offset) {
+        const double tap = offset >= kBlurDownNarrowFromOffset ? offset : 2.0 * kBlurDownWideTapScale * offset;
+        return static_cast<uint32_t>(tap + 0.5) + 1u;
+    }
+    // The pad a pass's source needs, in its own texels, for the pass to render `pad` texels
+    // beyond the region: twice the pad and the reach for a downsampling pass (its source has
+    // twice the texels). For an upsampling pass, half the pad, the far tap rounded up to a whole
+    // texel, and one for the texel centre the taps are counted from and the filter.
+    static constexpr uint32_t blur_down_source_pad(uint32_t pad, double offset) { return 2u * pad + blur_down_reach(offset); }
+    static constexpr uint32_t blur_up_source_pad(uint32_t pad, double offset) {
+        const double tap = kBlurUpFarTap * offset;
+        const uint32_t whole = static_cast<uint32_t>(tap);
+        return (pad + 1u) / 2u + (static_cast<double>(whole) < tap ? whole + 1u : whole) + 1u;
+    }
 
     // How far beyond the region being captured each blur pass renders, in texels of its own
     // target. A pass clears its target, so it must only ever read texels the pass before it
@@ -158,6 +203,14 @@ public:
     // is redrawn as the whole of it.
     static constexpr size_t kMaxDamageRects = 4;
     static constexpr double kDamageMergeGapPts = 24.0;
+    // More changed rectangles than this are first gathered by where they lie, into the cells of a
+    // grid of kDamageGridSide by kDamageGridSide over the target (the rectangles whose centre is
+    // in a cell become one), so that merging never works on more than this many: a scroll that
+    // moves a thousand instances costs one pass over them.
+    static constexpr size_t kDamageGridSide = 8;
+    static constexpr size_t kMaxDamageRectsToMerge = kDamageGridSide * kDamageGridSide;
+    // How many pairs of rectangles the last plan compared while merging damage. For tests.
+    size_t damage_comparisons() const { return damage_comparisons_; }
 
     // Whether every quad of a Quad batch can be drawn by the pipeline that has no gradient,
     // glow border or keycap shading (QuadVariant::Simple). A gradient is one of colour or of
@@ -233,7 +286,7 @@ private:
     PixelRect pixel_rect(const GlassScene& scene, const RectD& r, double pad_x, double pad_y) const;
     void collect_items(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer, std::vector<LayerItem>& items) const;
     static bool diff_items(const std::vector<LayerItem>& before, const std::vector<LayerItem>& now, std::vector<PixelRect>& damage);
-    bool merge_damage(const GlassScene& scene, std::vector<PixelRect>& damage) const;
+    bool merge_damage(const GlassScene& scene, std::vector<PixelRect>& damage);
     bool layer_draws(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer) const;
     bool content_reads_own_captures(const GlassScene& scene, size_t end);
     void redraw(const GlassScene& scene, const std::vector<LayerItem>& items, size_t first, size_t end, CompositorLayer layer,
@@ -292,6 +345,19 @@ private:
     std::vector<LayerItem> items_scratch_;
     std::vector<PixelRect> content_damage_;
     std::vector<PixelRect> composite_damage_;
+    std::vector<PixelRect> damage_cells_;
+    size_t damage_comparisons_ = 0;
 };
+
+// The planner's pads, checked against the kernels: each pass's source is rendered at least as
+// far as the pass reads it. Changing an offset or a kernel without the pads fails here.
+static_assert(FramePlanner::kPadBlur2 >= FramePlanner::blur_up_source_pad(FramePlanner::kPadBlur1, FramePlanner::kBlurOffsetBlur1));
+static_assert(FramePlanner::kPadEighth >= FramePlanner::blur_up_source_pad(FramePlanner::kPadBlur2, FramePlanner::kBlurOffsetBlur2));
+static_assert(FramePlanner::kPadQuarter >= FramePlanner::blur_down_source_pad(FramePlanner::kPadEighth, FramePlanner::kBlurOffsetEighth));
+static_assert(FramePlanner::kPadHalf >= FramePlanner::blur_down_source_pad(FramePlanner::kPadQuarter, FramePlanner::kBlurOffsetQuarter));
+static_assert(FramePlanner::kPadDownOnlyQuarter >= FramePlanner::blur_down_source_pad(FramePlanner::kPadDownOnlyEighth, FramePlanner::kBlurOffsetEighth));
+static_assert(FramePlanner::kPadDownOnlyHalf >= FramePlanner::blur_down_source_pad(FramePlanner::kPadDownOnlyQuarter, FramePlanner::kBlurOffsetQuarter));
+static_assert(FramePlanner::capture_reach_px(false) >= FramePlanner::blur_down_source_pad(FramePlanner::kPadHalf, FramePlanner::kBlurOffsetHalf));
+static_assert(FramePlanner::capture_reach_px(true) >= FramePlanner::blur_down_source_pad(FramePlanner::kPadDownOnlyHalf, FramePlanner::kBlurOffsetHalf));
 
 } // namespace valdi_glass

@@ -1,12 +1,15 @@
+#include "valdi_glass/frame_plan.hpp"
 #include "valdi_glass/scene.hpp"
 
 #include "snap_drawing/cpp/Layers/SkipGlassOptical.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <regex>
 #include <sstream>
 #include <string>
 
@@ -474,6 +477,76 @@ TEST(GlassFlags, ShaderDeclaresTheSameLayout) {
     EXPECT_EQ(shader.find(".edr_specular_gain <"), std::string::npos);
     EXPECT_EQ(shader.find(".edr_specular_gain >"), std::string::npos);
     EXPECT_NE(shader.find("const PRESS_BLOOM_ONSET_GAIN: f32 = 1.95;"), std::string::npos);
+}
+
+// The planner's pads and reach (frame_plan.hpp) are worked out from the shape of the two blur
+// kernels and from how far glass refracts. The shader holds those as literals; this holds the
+// literals to the numbers the planner counted with, so that changing one side alone fails.
+TEST(BlurKernels, ShaderHasTheShapeThePlannerCountedWith) {
+    const char* srcdir = std::getenv("TEST_SRCDIR");
+    const char* workspace = std::getenv("TEST_WORKSPACE");
+    ASSERT_NE(srcdir, nullptr);
+    ASSERT_NE(workspace, nullptr);
+    std::ifstream file(std::string(srcdir) + "/" + workspace + "/valdi_glass/shaders/valdi_glass.wgsl");
+    ASSERT_TRUE(file.good());
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    const std::string shader = buffer.str();
+
+    // The body of a function, from its name to the next function.
+    const auto body = [&shader](const std::string& name) {
+        const size_t start = shader.find("fn " + name + "(");
+        if (start == std::string::npos) return std::string();
+        const size_t end = shader.find("\nfn ", start + 1);
+        return shader.substr(start, end == std::string::npos ? std::string::npos : end - start);
+    };
+    // The largest number the pattern's one group matches in the text.
+    const auto largest = [](const std::string& text, const std::string& pattern) {
+        const std::regex re(pattern);
+        double most = -1.0;
+        for (std::sregex_iterator it(text.begin(), text.end(), re), end; it != end; ++it) most = std::max(most, std::stod((*it)[1].str()));
+        return most;
+    };
+    const auto number = [](double v) {
+        std::ostringstream out;
+        out << v;
+        return out.str();
+    };
+
+    const std::string down = body("blur_down_fs");
+    ASSERT_FALSE(down.empty());
+    // Five taps `offset` texels away from this offset on.
+    EXPECT_NE(down.find("if (u_blur.offset >= " + number(FramePlanner::kBlurDownNarrowFromOffset) + ")"), std::string::npos);
+    EXPECT_NE(down.find("let hp = u_blur.texel_size * u_blur.offset;"), std::string::npos);
+    EXPECT_EQ(largest(down, R"(([0-9.]+) \* hp\.)"), -1.0); // No tap further than hp itself.
+    // Thirteen below it, on a step of kBlurDownWideTapScale * offset, the far ones two steps away.
+    EXPECT_NE(down.find("let d = u_blur.texel_size * (u_blur.offset * " + number(FramePlanner::kBlurDownWideTapScale) + ");"), std::string::npos);
+    EXPECT_EQ(largest(down, R"(([0-9.]+) \* d\.)"), 2.0);
+
+    const std::string up = body("blur_up_fs");
+    ASSERT_FALSE(up.empty());
+    // Taps at whole multiples of `offset` texels from a texel centre, the far ones kBlurUpFarTap.
+    EXPECT_NE(up.find("let hp = ts * u_blur.offset;"), std::string::npos);
+    EXPECT_NE(up.find("base_c * ts + offsets[i] * hp"), std::string::npos);
+    const size_t taps = up.find("let offsets = array<vec2<f32>, 9>(");
+    ASSERT_NE(taps, std::string::npos);
+    const std::string tap_list = up.substr(taps, up.find(");", taps) - taps);
+    EXPECT_EQ(largest(tap_list, R"([( ]-?([0-9.]+)[,)])"), FramePlanner::kBlurUpFarTap);
+
+    // How far glass refracts for each unit of refract_strength (FramePlanner::backdrop_read_pad).
+    const std::string glass = body("glass_bg_fs");
+    ASSERT_FALSE(glass.empty());
+    EXPECT_NE(glass.find("let r_str = g.refract_strength * refract_scale * (1.0 + 0.22 * press_pulse);"), std::string::npos);
+    EXPECT_NE(glass.find("let refract_scale = select(1.0, 0.35, is_nested_flag);"), std::string::npos);
+    EXPECT_NE(glass.find("let disp_out = bend_outer * r_str * 1.15;"), std::string::npos);
+    EXPECT_NE(glass.find("let disp_in = bend_inner * r_str * 0.55;"), std::string::npos);
+    EXPECT_NE(glass.find("let disp = select(0.08, 0.055, profile_mode == GLASS_PROFILE_CRYSTAL) * bend_outer * refract_scale;"), std::string::npos);
+    EXPECT_DOUBLE_EQ(FramePlanner::kGlassRefractReachPerStrength, 1.22 * 1.15 * 1.08);
+    const std::string jfa = body("jfa_comp_fs");
+    ASSERT_FALSE(jfa.empty());
+    EXPECT_NE(jfa.find("let refract_uv = -normal * (outer_bend * jg.refract_strength) * u_jfa.inv_viewport_pts;"), std::string::npos);
+    EXPECT_NE(jfa.find("let disp = 0.11 * outer_bend;"), std::string::npos);
+    EXPECT_DOUBLE_EQ(FramePlanner::kJfaRefractReachPerStrength, 1.11);
 }
 
 }  // namespace

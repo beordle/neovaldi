@@ -162,6 +162,24 @@ bool FramePlanner::JfaFieldKey::operator==(const JfaFieldKey& o) const {
     return shape_kind == o.shape_kind && atlas_epoch == o.atlas_epoch && std::memcmp(uv, o.uv, sizeof(uv)) == 0;
 }
 
+namespace {
+// The read pad for a refraction that reaches `per_strength` points for each unit of `strength`.
+// A strength that is not a number reads from anywhere.
+double read_pad_for(float strength, double per_strength) {
+    const double reach = std::fabs(static_cast<double>(strength)) * per_strength + FramePlanner::kRefractReachSlackPts;
+    if (!std::isfinite(reach)) return 1e9;
+    return std::max(FramePlanner::kBackdropReadPadPts, reach);
+}
+} // namespace
+
+double FramePlanner::backdrop_read_pad(const GlassInstance& glass) {
+    return read_pad_for(glass.refract_strength, kGlassRefractReachPerStrength);
+}
+
+double FramePlanner::backdrop_read_pad(const JfaGlassInstance& glass) {
+    return read_pad_for(glass.refract_strength, kJfaRefractReachPerStrength);
+}
+
 FrameTargetSize FramePlanner::target_size(const GlassScene& scene) {
     const double scale = scale_of(scene);
     // Half a pixel rounds up.
@@ -191,9 +209,9 @@ FramePlanner::PixelRect FramePlanner::backdrop_read_region(const GlassScene& sce
         x1 = std::max(x1, ax1);
         y1 = std::max(y1, ay1);
     };
-    const auto add_all = [&](const auto& instances, const DrawBatch& b) {
+    const auto add_all = [&](const auto& instances, const DrawBatch& b, const auto& pad_of) {
         for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < instances.size(); ++k) {
-            add(rect_of<RectD>(instances[k]), kBackdropReadPadPts);
+            add(rect_of<RectD>(instances[k]), pad_of(instances[k]));
         }
     };
     for (size_t i = first; i < end && i < scene.batches.size(); ++i) {
@@ -203,18 +221,18 @@ FramePlanner::PixelRect FramePlanner::backdrop_read_region(const GlassScene& sce
         switch (b.kind) {
             case BatchKind::GlassBg:
             case BatchKind::GlassFg:
-                add_all(scene.glasses, b);
+                add_all(scene.glasses, b, [](const GlassInstance& g) { return backdrop_read_pad(g); });
                 break;
             case BatchKind::JfaGlass:
                 // Each JFA glass is a draw of its own.
                 for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < scene.jfa_glasses.size(); ++k) {
                     if (instance_bounds(scene, BatchKind::JfaGlass, static_cast<uint32_t>(k)).any) {
-                        add(rect_of<RectD>(scene.jfa_glasses[k]), kBackdropReadPadPts);
+                        add(rect_of<RectD>(scene.jfa_glasses[k]), backdrop_read_pad(scene.jfa_glasses[k]));
                     }
                 }
                 break;
             case BatchKind::VariableBlur:
-                add_all(scene.var_blurs, b);
+                add_all(scene.var_blurs, b, [](const VariableBlurInstance&) { return kBackdropReadPadPts; });
                 break;
             case BatchKind::MonoSprite:
                 for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < scene.mono_sprites.size(); ++k) {
@@ -304,6 +322,7 @@ void FramePlanner::capture(FramePyramid pyramid, const PixelRect* region, FrameT
         set_rect(step, shift, pad);
         steps_.push_back(step);
     };
+    static_assert(kBlurOffsetHalf < kBlurDownNarrowFromOffset && kBlurOffsetQuarter >= kBlurDownNarrowFromOffset);
     copy(from, 0, kPadLevel0);
     if (down_only_pyramid_ && pyramid_levels_are_targets_) {
         // The same three passes, each into the level it is for.
@@ -311,25 +330,25 @@ void FramePlanner::capture(FramePyramid pyramid, const PixelRect* region, FrameT
             blur(FrameStepKind::BlurDown, src, dst, offset, shift, pad);
             steps_.back().pyramid = static_cast<uint32_t>(pyramid);
         };
-        into_level(from, FrameTarget::PyramidLevel1, 1.5f, 1, kPadDownOnlyHalf);
-        into_level(FrameTarget::PyramidLevel1, FrameTarget::PyramidLevel2, 2.2f, 2, kPadDownOnlyQuarter);
-        into_level(FrameTarget::PyramidLevel2, FrameTarget::PyramidLevel3, 2.5f, 3, kPadDownOnlyEighth);
+        into_level(from, FrameTarget::PyramidLevel1, kBlurOffsetHalf, 1, kPadDownOnlyHalf);
+        into_level(FrameTarget::PyramidLevel1, FrameTarget::PyramidLevel2, kBlurOffsetQuarter, 2, kPadDownOnlyQuarter);
+        into_level(FrameTarget::PyramidLevel2, FrameTarget::PyramidLevel3, kBlurOffsetEighth, 3, kPadDownOnlyEighth);
         return;
     }
     if (down_only_pyramid_) {
-        blur(FrameStepKind::BlurDown, from, FrameTarget::Half, 1.5f, 1, kPadDownOnlyHalf);
-        blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, 2.2f, 2, kPadDownOnlyQuarter);
-        blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, 2.5f, 3, kPadDownOnlyEighth);
+        blur(FrameStepKind::BlurDown, from, FrameTarget::Half, kBlurOffsetHalf, 1, kPadDownOnlyHalf);
+        blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, kBlurOffsetQuarter, 2, kPadDownOnlyQuarter);
+        blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, kBlurOffsetEighth, 3, kPadDownOnlyEighth);
         copy(FrameTarget::Half, 1, kPadDownOnlyHalf);
         copy(FrameTarget::Quarter, 2, kPadDownOnlyQuarter);
         copy(FrameTarget::Eighth, 3, kPadDownOnlyEighth);
         return;
     }
-    blur(FrameStepKind::BlurDown, from, FrameTarget::Half, 1.5f, 1, kPadHalf);
-    blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, 2.2f, 2, kPadQuarter);
-    blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, 2.5f, 3, kPadEighth);
-    blur(FrameStepKind::BlurUp, FrameTarget::Eighth, FrameTarget::Blur2, 2.2f, 2, kPadBlur2);
-    blur(FrameStepKind::BlurUp, FrameTarget::Blur2, FrameTarget::Blur1, 1.4f, 1, kPadBlur1);
+    blur(FrameStepKind::BlurDown, from, FrameTarget::Half, kBlurOffsetHalf, 1, kPadHalf);
+    blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, kBlurOffsetQuarter, 2, kPadQuarter);
+    blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, kBlurOffsetEighth, 3, kPadEighth);
+    blur(FrameStepKind::BlurUp, FrameTarget::Eighth, FrameTarget::Blur2, kBlurOffsetBlur2, 2, kPadBlur2);
+    blur(FrameStepKind::BlurUp, FrameTarget::Blur2, FrameTarget::Blur1, kBlurOffsetBlur1, 1, kPadBlur1);
     copy(FrameTarget::Blur1, 1, kPadBlur1);
     copy(FrameTarget::Blur2, 2, kPadBlur2);
     copy(FrameTarget::Eighth, 3, kPadEighth);
@@ -777,6 +796,7 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
     if (inputs.lost & kFrameLostJfaFields) jfa_fields_.clear();
     for (JfaField& field : jfa_fields_) field.used = false;
     jfa_spill_ = false;
+    damage_comparisons_ = 0;
 
     if (inputs.retained_layers) {
         // Layers can be kept apart only when each is drawn wholly before the next.
@@ -872,8 +892,8 @@ void FramePlanner::collect_items(const GlassScene& scene,
         if (b.layer != layer || !is_drawn_batch(b)) continue;
         LayerItem item;
         item.batch = static_cast<uint32_t>(bi);
-        const auto reads_around = [&](const auto& instances, uint32_t k) {
-            return pixel_rect(scene, rect_of<RectD>(instances[k]), kBackdropReadPadPts, kBackdropReadPadPts);
+        const auto reads_around = [&](const auto& instances, uint32_t k, double pad) {
+            return pixel_rect(scene, rect_of<RectD>(instances[k]), pad, pad);
         };
         if (b.kind == BatchKind::GlassBg || b.kind == BatchKind::GlassFg) {
             // One item: the variant the batch is drawn with is chosen from all its glasses.
@@ -881,7 +901,7 @@ void FramePlanner::collect_items(const GlassScene& scene,
             for (uint32_t k = b.offset; k < b.offset + b.count && k < scene.glasses.size(); ++k) {
                 item.key = mix_key(item.key, scene.instance_hash(b.kind, k));
                 pixels_add(item.bounds, instance_bounds(scene, b.kind, k));
-                pixels_add(item.reads, reads_around(scene.glasses, k));
+                pixels_add(item.reads, reads_around(scene.glasses, k, backdrop_read_pad(scene.glasses[k])));
             }
             items.push_back(item);
             continue;
@@ -896,10 +916,10 @@ void FramePlanner::collect_items(const GlassScene& scene,
             item.reads = {};
             switch (b.kind) {
                 case BatchKind::JfaGlass:
-                    item.reads = reads_around(scene.jfa_glasses, k);
+                    item.reads = reads_around(scene.jfa_glasses, k, backdrop_read_pad(scene.jfa_glasses[k]));
                     break;
                 case BatchKind::VariableBlur:
-                    item.reads = reads_around(scene.var_blurs, k);
+                    item.reads = reads_around(scene.var_blurs, k, kBackdropReadPadPts);
                     break;
                 case BatchKind::Quad:
                     item.key = mix_key(item.key, simple ? 1u : 2u);
@@ -960,8 +980,22 @@ bool FramePlanner::diff_items(const std::vector<LayerItem>& before, const std::v
 
 // Makes `damage` at most kMaxDamageRects rectangles that do not come near each other. False
 // when they cover so much of the target that it is redrawn whole instead.
-bool FramePlanner::merge_damage(const GlassScene& scene, std::vector<PixelRect>& damage) const {
+bool FramePlanner::merge_damage(const GlassScene& scene, std::vector<PixelRect>& damage) {
     damage.erase(std::remove_if(damage.begin(), damage.end(), [](const PixelRect& r) { return !r.any; }), damage.end());
+    if (damage.size() > kMaxDamageRectsToMerge) {
+        // One pass: each rectangle goes to the cell its centre is in. What comes out covers
+        // what went in, and is few enough to merge pair by pair.
+        damage_cells_.assign(kMaxDamageRectsToMerge, PixelRect{});
+        for (const PixelRect& r : damage) {
+            const size_t cx = std::min<uint64_t>(kDamageGridSide - 1, (static_cast<uint64_t>(r.x0) + r.x1) / 2 * kDamageGridSide / target_.w);
+            const size_t cy = std::min<uint64_t>(kDamageGridSide - 1, (static_cast<uint64_t>(r.y0) + r.y1) / 2 * kDamageGridSide / target_.h);
+            pixels_add(damage_cells_[cy * kDamageGridSide + cx], r);
+        }
+        damage.clear();
+        for (const PixelRect& cell : damage_cells_) {
+            if (cell.any) damage.push_back(cell);
+        }
+    }
     if (damage_tile_px_ > 1) {
         // Out to whole tiles (FramePlanInputs::damage_tile_px). Rectangles of whole tiles stay so
         // when they are merged.
@@ -974,7 +1008,8 @@ bool FramePlanner::merge_damage(const GlassScene& scene, std::vector<PixelRect>&
         }
     }
     const uint32_t gap = static_cast<uint32_t>(std::ceil(kDamageMergeGapPts * scale_of(scene)));
-    const auto near = [gap](const PixelRect& a, const PixelRect& b) {
+    const auto near = [gap, this](const PixelRect& a, const PixelRect& b) {
+        ++damage_comparisons_;
         return a.x0 < b.x1 + gap && b.x0 < a.x1 + gap && a.y0 < b.y1 + gap && b.y0 < a.y1 + gap;
     };
     const auto merge = [&damage](size_t i, size_t j) {
@@ -1001,6 +1036,7 @@ bool FramePlanner::merge_damage(const GlassScene& scene, std::vector<PixelRect>&
             for (size_t j = i + 1; j < damage.size(); ++j) {
                 PixelRect sum = damage[i];
                 pixels_add(sum, damage[j]);
+                ++damage_comparisons_;
                 const uint64_t cost = pixels_area(sum) - std::min(pixels_area(sum), pixels_area(damage[i]) + pixels_area(damage[j]));
                 if (cost < best_cost) {
                     best_cost = cost;
