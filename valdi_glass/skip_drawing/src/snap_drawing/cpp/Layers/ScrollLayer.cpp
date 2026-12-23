@@ -46,6 +46,10 @@ void ScrollLayer::onInitialize() {
 
     _wheelGestureRecognizer = Valdi::makeShared<WheelGestureRecognizer>(
         [=](const auto& /*gesture*/, auto state, const auto& wheelEvent) { this->onScrollWheel(state, wheelEvent); });
+    // A turn that would not move this layer, at its end or across its axis, is left to the layers around it.
+    _wheelGestureRecognizer->setShouldBeginListener([=](const auto& /*gesture*/, const auto& wheelEvent) {
+        return this->contentOffsetAfterWheel(wheelEvent) != _contentOffset;
+    });
     addGestureRecognizer(_wheelGestureRecognizer);
 
     setClipsToBounds(getClipsToBoundsDefaultValue());
@@ -210,20 +214,23 @@ void ScrollLayer::onScrollWheel(GestureRecognizerState /*state*/, const WheelScr
     _scrollGestureRecognizer->setAnimatingScroll(false);
     _isDragging = false;
 
+    const auto next = contentOffsetAfterWheel(scrollEvent);
+    if (next == _contentOffset) {
+        return;
+    }
+
+    applyContentOffset(next.x, next.y, Vector::makeEmpty());
+    if (_listener != nullptr) {
+        _listener->onScrollEnd(*this, _contentOffset);
+    }
+}
+
+Point ScrollLayer::contentOffsetAfterWheel(const WheelScrollEvent& scrollEvent) const {
     Scalar dx = _horizontal
                     ? (std::abs(scrollEvent.direction.dx) > 0.01f ? scrollEvent.direction.dx : scrollEvent.direction.dy)
                     : 0.0f;
     Scalar dy = !_horizontal ? scrollEvent.direction.dy : 0.0f;
-    Scalar nextX = clampContentOffsetX(_contentOffset.x + dx);
-    Scalar nextY = clampContentOffsetY(_contentOffset.y + dy);
-    if (nextX == _contentOffset.x && nextY == _contentOffset.y) {
-        return;
-    }
-
-    applyContentOffset(nextX, nextY, Vector::makeEmpty());
-    if (_listener != nullptr) {
-        _listener->onScrollEnd(*this, _contentOffset);
-    }
+    return Point::make(clampContentOffsetX(_contentOffset.x + dx), clampContentOffsetY(_contentOffset.y + dy));
 }
 
 Point ScrollLayer::targetOffsetForInteractiveOffset(const Point& interactiveOffset) {

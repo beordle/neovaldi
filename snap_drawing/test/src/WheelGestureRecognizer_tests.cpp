@@ -31,4 +31,96 @@ TEST(DragGestureRecognizer, doesHandleWheel) {
     ASSERT_TRUE(container->root->getTouchDispatcher().isEmpty());
 }
 
+// Makes the wheel gesture behind `snapshot` refuse every turn of the wheel.
+static void refuseWheel(const Ref<GestureRecognizerSnapshot>& snapshot) {
+    castOrNull<WheelGestureRecognizer>(snapshot->parent)
+        ->setShouldBeginListener([](const auto& /*gesture*/, const auto& /*event*/) { return false; });
+}
+
+TEST(WheelGestureRecognizer, deepestLayerTakesTheTurn) {
+    auto container = makeContainer(0, 0, 100, 100);
+
+    auto outerView = createView(0, 0, 100, 100);
+    container->view->addChild(outerView);
+    auto innerView = createView(25, 25, 25, 25);
+    outerView->addChild(innerView);
+
+    auto outerSnapshot = addWheelGesture(outerView);
+    auto innerSnapshot = addWheelGesture(innerView);
+
+    container->dispatchEvent(TouchEventTypeWheel, 30, 35, 0, 10);
+    ASSERT_EQ(1, innerSnapshot->counter);
+    ASSERT_EQ(0, outerSnapshot->counter);
+
+    // Outside the inner layer the turn is the outer layer's.
+    container->dispatchEvent(TouchEventTypeWheel, 80, 80, 0, 10);
+    ASSERT_EQ(1, innerSnapshot->counter);
+    ASSERT_EQ(1, outerSnapshot->counter);
+
+    ASSERT_TRUE(container->root->getTouchDispatcher().isEmpty());
+}
+
+TEST(WheelGestureRecognizer, layerThatRefusesLeavesTheTurnToTheLayerAroundIt) {
+    auto container = makeContainer(0, 0, 100, 100);
+
+    auto outerView = createView(0, 0, 100, 100);
+    container->view->addChild(outerView);
+    auto innerView = createView(25, 25, 25, 25);
+    outerView->addChild(innerView);
+
+    auto outerSnapshot = addWheelGesture(outerView);
+    auto innerSnapshot = addWheelGesture(innerView);
+    refuseWheel(innerSnapshot);
+
+    container->dispatchEvent(TouchEventTypeWheel, 30, 35, 0, 10);
+    ASSERT_EQ(0, innerSnapshot->counter);
+    ASSERT_EQ(1, outerSnapshot->counter);
+
+    ASSERT_TRUE(container->root->getTouchDispatcher().isEmpty());
+}
+
+TEST(WheelGestureRecognizer, turnOverNothingThatTakesItGoesToTheNearestLayerThatDoes) {
+    auto container = makeContainer(0, 0, 100, 100);
+
+    // A bar beside a list, and a second list further away in the tree.
+    auto pane = createView(0, 0, 100, 50);
+    container->view->addChild(pane);
+    auto bar = createView(0, 0, 50, 50);
+    pane->addChild(bar);
+    auto nearList = createView(50, 0, 50, 50);
+    pane->addChild(nearList);
+    auto farList = createView(0, 50, 100, 50);
+    container->view->addChild(farList);
+
+    auto nearSnapshot = addWheelGesture(nearList);
+    auto farSnapshot = addWheelGesture(farList);
+
+    container->dispatchEvent(TouchEventTypeWheel, 10, 10, 0, 10);
+    ASSERT_EQ(1, nearSnapshot->counter);
+    ASSERT_EQ(0, farSnapshot->counter);
+
+    // With the near list at its end, the turn goes on to the next nearest.
+    refuseWheel(nearSnapshot);
+    container->dispatchEvent(TouchEventTypeWheel, 10, 10, 0, 10);
+    ASSERT_EQ(1, nearSnapshot->counter);
+    ASSERT_EQ(1, farSnapshot->counter);
+
+    ASSERT_TRUE(container->root->getTouchDispatcher().isEmpty());
+}
+
+TEST(WheelGestureRecognizer, coveredLayerIsNotOfferedTheTurn) {
+    auto container = makeContainer(0, 0, 100, 100);
+
+    auto list = createView(0, 0, 100, 100);
+    container->view->addChild(list);
+    auto listSnapshot = addWheelGesture(list);
+
+    // A scrim over the whole of it.
+    auto scrim = createView(0, 0, 100, 100);
+    container->view->addChild(scrim);
+
+    container->dispatchEvent(TouchEventTypeWheel, 10, 10, 0, 10);
+    ASSERT_EQ(0, listSnapshot->counter);
+}
+
 } // namespace snap::drawing

@@ -6,6 +6,7 @@
 //
 
 #include "snap_drawing/cpp/Touches/TouchDispatcher.hpp"
+#include "snap_drawing/cpp/Touches/WheelGestureRecognizer.hpp"
 
 #include "valdi_core/cpp/Utils/LoggerUtils.hpp"
 
@@ -68,7 +69,11 @@ bool TouchDispatcher::dispatchEvent(const TouchEvent& event, const Valdi::Ref<La
         // Step 1, we capture all the layers and their gesture recognizers which are within the event's target.
         // We only do this on touch down.
         [[maybe_unused]] auto sizeBefore = _candidateGestureRecognizers.size();
-        captureCandidates(event, rootLayer, _candidateGestureRecognizers);
+        if (event.getType() == TouchEventTypeWheel) {
+            captureNearestWheelCandidate(event, rootLayer, _candidateGestureRecognizers);
+        } else {
+            captureCandidates(event, rootLayer, _candidateGestureRecognizers);
+        }
 
         if (_enableLogging) {
             TOUCHDISPATCHER_DEBUG("Captured {} new gestures candidates (total {})",
@@ -102,9 +107,14 @@ bool TouchDispatcher::containsGestureRecognizer(const Valdi::Ref<GestureRecogniz
 
 bool TouchDispatcher::captureCandidates(const TouchEvent& event,
                                         const Valdi::Ref<Layer>& layer,
-                                        std::vector<Valdi::Ref<GestureRecognizer>>& candidateGestureRecognizers) const {
+                                        std::vector<Valdi::Ref<GestureRecognizer>>& candidateGestureRecognizers,
+                                        std::vector<Valdi::Ref<Layer>>* hitLayers) const {
     if (!layer->hitTest(event.getLocation())) {
         return false;
+    }
+
+    if (hitLayers != nullptr) {
+        hitLayers->emplace_back(layer);
     }
 
     size_t gestureRecognizerSize = layer->getGestureRecognizersSize();
@@ -133,14 +143,104 @@ bool TouchDispatcher::captureCandidates(const TouchEvent& event,
         auto child = layer->getChild(i);
 
         auto childPoint = child->convertPointFromParent(event.getLocation());
+        const auto hitLayersBefore = hitLayers != nullptr ? hitLayers->size() : 0;
 
-        if (captureCandidates(event.withLocation(childPoint), child, candidateGestureRecognizers)) {
+        if (captureCandidates(event.withLocation(childPoint), child, candidateGestureRecognizers, hitLayers)) {
             // Among siblings, we only capture the first sibling which is hit.
             break;
+        }
+        if (hitLayers != nullptr) {
+            // A child that lets the event through is not one it landed on.
+            hitLayers->resize(hitLayersBefore);
         }
     }
 
     return true;
+}
+
+// Whether a wheel recognizer among `gestureRecognizers` takes the turn of the wheel `event` carries.
+static bool hasWheelTaker(const std::vector<Valdi::Ref<GestureRecognizer>>& gestureRecognizers,
+                          const TouchEvent& event) {
+    for (const auto& gestureRecognizer : gestureRecognizers) {
+        auto wheelGestureRecognizer = Valdi::castOrNull<WheelGestureRecognizer>(gestureRecognizer);
+        if (wheelGestureRecognizer != nullptr && wheelGestureRecognizer->takes(event)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void TouchDispatcher::captureNearestWheelCandidate(
+    const TouchEvent& event,
+    const Valdi::Ref<Layer>& rootLayer,
+    std::vector<Valdi::Ref<GestureRecognizer>>& candidateGestureRecognizers) const {
+    std::vector<Valdi::Ref<GestureRecognizer>> underPointer;
+    std::vector<Valdi::Ref<Layer>> hitLayers;
+    if (!captureCandidates(event, rootLayer, underPointer, &hitLayers)) {
+        hitLayers.clear();
+    }
+
+    if (!hasWheelTaker(underPointer, event)) {
+        if (hitLayers.empty()) {
+            hitLayers.emplace_back(rootLayer);
+        }
+        Valdi::Ref<Layer> searchedChild;
+        for (auto it = hitLayers.rbegin(); it != hitLayers.rend(); ++it) {
+            auto nearest = findWheelCandidate(event, rootLayer, *it, searchedChild);
+            if (nearest != nullptr) {
+                underPointer.emplace_back(std::move(nearest));
+                break;
+            }
+            searchedChild = *it;
+        }
+    }
+
+    for (auto& gestureRecognizer : underPointer) {
+        if (!containsGestureRecognizer(gestureRecognizer, candidateGestureRecognizers)) {
+            candidateGestureRecognizers.emplace_back(std::move(gestureRecognizer));
+        }
+    }
+}
+
+Valdi::Ref<GestureRecognizer> TouchDispatcher::findWheelCandidate(const TouchEvent& event,
+                                                                  const Valdi::Ref<Layer>& rootLayer,
+                                                                  const Valdi::Ref<Layer>& layer,
+                                                                  const Valdi::Ref<Layer>& searchedChild) const {
+    size_t gestureRecognizerSize = layer->getGestureRecognizersSize();
+    for (size_t i = 0; i < gestureRecognizerSize; i++) {
+        auto gestureRecognizer = layer->getGestureRecognizer(i);
+        auto wheelGestureRecognizer = Valdi::castOrNull<WheelGestureRecognizer>(gestureRecognizer);
+        if (wheelGestureRecognizer == nullptr || !wheelGestureRecognizer->takes(event)) {
+            continue;
+        }
+        // The pointer could reach the layer if a touch at the layer's middle lands on it.
+        const auto& frame = layer->getFrame();
+        auto middle = Point::make(frame.width() / 2.0f, frame.height() / 2.0f);
+        for (auto ancestor = layer; ancestor != nullptr && ancestor != rootLayer;
+             ancestor = Valdi::castOrNull<Layer>(ancestor->getParent())) {
+            middle = ancestor->convertPointToParent(middle);
+        }
+        std::vector<Valdi::Ref<GestureRecognizer>> reached;
+        captureCandidates(event.withLocation(middle), rootLayer, reached);
+        if (containsGestureRecognizer(gestureRecognizer, reached)) {
+            return gestureRecognizer;
+        }
+    }
+
+    // The children in front first, as a touch is offered to them.
+    auto i = layer->getChildrenSize();
+    while (i > 0) {
+        i--;
+        auto child = layer->getChild(i);
+        if (child == searchedChild) {
+            continue;
+        }
+        auto found = findWheelCandidate(event, rootLayer, child, nullptr);
+        if (found != nullptr) {
+            return found;
+        }
+    }
+    return nullptr;
 }
 
 bool TouchDispatcher::processGestureRecognizers(const Valdi::Ref<Layer>& rootLayer) {
