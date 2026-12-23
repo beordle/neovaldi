@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -57,7 +58,7 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
           justifyContent="center"
           alignItems="center"
         >
-          <label value={open ? '⌄' : '›'} font={systemBoldFont(18)} textAlign="center" color={primaryText} width={20} height={22} />
+          <GlassIcon name={open ? 'chevronDown' : 'chevronRight'} size={18} color={primaryText} />
         </view>
       </GlassPressable>
       {open ? (

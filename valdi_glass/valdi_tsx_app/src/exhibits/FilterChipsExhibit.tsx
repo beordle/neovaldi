@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -49,7 +50,10 @@ export class FilterChipsExhibit extends Exhibit<FilterChipsViewModel, FilterChip
           alignItems="center"
           onTap={this.chipHandlers[ci]}
         >
-          <label value={active ? `✓ ${chip}` : chip} font={active ? systemBoldFont(12) : systemFont(12)} textAlign="center" color={active ? '#FFFFFF' : primaryText} width={68} height={18} />
+          <layout flexDirection="row" alignItems="center">
+            {active ? <GlassIcon name="check" size={14} color="#FFFFFF" marginRight={3} /> : undefined}
+            <label value={chip} font={active ? systemBoldFont(12) : systemFont(12)} color={active ? '#FFFFFF' : primaryText} height={18} />
+          </layout>
         </LiquidGlass>;
       })}
     </view>;

@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { concentricRadius, GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
@@ -108,7 +109,7 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
             alignItems="center"
             marginBottom={6}
           >
-            <label value="✦" font={systemBoldFont(14)} textAlign="center" color={s.wifiOn ? theme.onAccent : '#FFFFFF'} width={20} height={18} />
+            <GlassIcon name="wifi" size={18} color={s.wifiOn ? theme.onAccent : '#FFFFFF'} />
           </view>
           <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />
           <label value={s.wifiOn ? 'Tahoe-5G' : '已关闭'} font={systemFont(11)} color={subText} height={15} />
@@ -132,7 +133,7 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
             alignItems="center"
             marginBottom={6}
           >
-            <label value="◎" font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={20} height={18} />
+            <GlassIcon name="target" size={18} color="#FFFFFF" />
           </view>
           <label value="AirDrop" font={systemBoldFont(14)} color={primaryText} height={18} />
           <label value={s.airdropOn ? '仅限联系人' : '已关闭'} font={systemFont(11)} color={subText} height={15} />
@@ -157,7 +158,7 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
           marginRight={10}
           onTap={this.onStepDown}
         >
-          <label value="−" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
+          <GlassIcon name="minus" size={20} color={primaryText} />
         </GlassPressable>
 
         <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}>
@@ -178,7 +179,7 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
           alignItems="center"
           onTap={this.onStepUp}
         >
-          <label value="+" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
+          <GlassIcon name="plus" size={20} color={primaryText} />
         </GlassPressable>
       </view>
     </LiquidGlass>;

@@ -1,4 +1,5 @@
 import { withAlpha } from 'glass_kit/src/GlassColor';
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -99,7 +100,10 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         justifyContent="center"
         alignItems="center"
       >
-        <label value={s.ptrRefreshing ? '⟳ 液态水滴刷新中…' : `refreshable · 已刷新 ${s.ptrCount} 次`} font={systemBoldFont(11)} textAlign="center" color={primaryText} width={170} height={16} />
+        <layout flexDirection="row" alignItems="center">
+          {s.ptrRefreshing ? <GlassIcon name="refresh" size={13} color={primaryText} marginRight={4} /> : undefined}
+          <label value={s.ptrRefreshing ? '液态水滴刷新中…' : `refreshable · 已刷新 ${s.ptrCount} 次`} font={systemBoldFont(11)} color={primaryText} height={16} />
+        </layout>
       </LiquidGlass>
       {/* Hanging droplet; it leaves the bar's droplet once pulled far enough */}
       <LiquidGlass
@@ -117,7 +121,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         justifyContent="center"
         alignItems="center"
       >
-        <label value={s.ptrRefreshing ? '✓' : '↓'} font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={20} height={18} />
+        <GlassIcon name={s.ptrRefreshing ? 'check' : 'arrowDown'} size={17} color="#FFFFFF" />
       </LiquidGlass>
       {/* Content card that is pulled down */}
       <LiquidGlass
@@ -140,8 +144,9 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
       >
         <label value="下拉水滴拉断刷新" font={systemBoldFont(13)} textAlign="center" color={primaryText} width={156} height={18} marginBottom={4} />
         <label value="向下拖拽或点击演示液桥" font={systemFont(10)} textAlign="center" color={subText} width={156} height={14} marginBottom={8} />
-        <view width={86} height={24} borderRadius={12} backgroundColor={withAlpha(theme.accent, 0.28)} justifyContent="center" alignItems="center">
-          <label value={s.ptrRefreshing ? '加载中…' : '↓ 下拉演示'} font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={76} height={15} />
+        <view width={86} height={24} borderRadius={12} backgroundColor={withAlpha(theme.accent, 0.28)} flexDirection="row" justifyContent="center" alignItems="center">
+          {s.ptrRefreshing ? undefined : <GlassIcon name="arrowDown" size={13} color="#FFFFFF" marginRight={3} />}
+          <label value={s.ptrRefreshing ? '加载中…' : '下拉演示'} font={systemBoldFont(11)} color="#FFFFFF" height={15} />
         </view>
       </LiquidGlass>
     </view>;

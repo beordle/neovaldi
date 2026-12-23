@@ -1,4 +1,5 @@
 import { GlassTheme, makeGlassTheme } from 'glass_kit/src/GlassTheme';
+import { generateGlassThemeSeed, GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 
 export interface GalleryTheme {
   /** Name shown in a list of themes. */
@@ -9,6 +10,11 @@ export interface GalleryTheme {
 }
 
 const SYSTEM_BLUE = '#0A84FF';
+
+/** A dark theme made by the generator from a recipe, which is all there is to keep of it. */
+function generated(label: string, shortLabel: string, recipe: Omit<GlassThemeRecipe, 'isLight'>): GalleryTheme {
+  return { label, shortLabel, theme: makeGlassTheme(generateGlassThemeSeed({ ...recipe, isLight: false })) };
+}
 
 /** The themes a visitor can switch between. Each is a wallpaper, an accent and whether it is light. */
 export const GALLERY_THEMES: readonly GalleryTheme[] = [
@@ -39,46 +45,10 @@ export const GALLERY_THEMES: readonly GalleryTheme[] = [
       accent: SYSTEM_BLUE,
     }),
   },
-  {
-    label: 'Abyss',
-    shortLabel: '深海',
-    theme: makeGlassTheme({
-      isLight: false,
-      wallpaper: ['#0B3B4A', '#0A4A5E', '#0E3F6B', '#0A2F52', '#12458A', '#1A3FA8', '#141A4A', '#2A2A8A', '#4A2FB0'],
-      accent: '#5EEAD4',
-      surfaces: 'deep',
-    }),
-  },
-  {
-    label: 'Ember',
-    shortLabel: '余烬',
-    theme: makeGlassTheme({
-      isLight: false,
-      wallpaper: ['#7A2E14', '#5A1E2E', '#3A1450', '#5E1A26', '#6A1A4A', '#B01A5E', '#3A1030', '#4A1456', '#5A1A7A'],
-      accent: '#FFB14E',
-      surfaces: 'deep',
-    }),
-  },
-  {
-    label: 'Moss',
-    shortLabel: '森野',
-    theme: makeGlassTheme({
-      isLight: false,
-      wallpaper: ['#14402E', '#1A5240', '#0E4A4A', '#1E4A2A', '#24583A', '#145A50', '#2A4A1A', '#1E4A30', '#0E3A3A'],
-      accent: '#C6F24E',
-      surfaces: 'deep',
-    }),
-  },
-  {
-    label: 'Neon',
-    shortLabel: '霓虹',
-    theme: makeGlassTheme({
-      isLight: false,
-      wallpaper: ['#3A0E5A', '#5A1470', '#14204A', '#2A1466', '#3A1E8A', '#12306E', '#0E3A5A', '#14506E', '#0E2A4A'],
-      accent: '#FF7AE0',
-      surfaces: 'deep',
-    }),
-  },
+  generated('Abyss', '深海', { seed: 12, hue: 205, accentHue: 180, hueSpread: 0.5, vividness: 0.7, depth: 0.45 }),
+  generated('Ember', '余烬', { seed: 10, hue: 40, accentHue: 75, hueSpread: 0.5, vividness: 0.75, depth: 0.45 }),
+  generated('Moss', '森野', { seed: 15, hue: 155, accentHue: 125, hueSpread: 0.2, vividness: 0.55, depth: 0.45 }),
+  generated('Neon', '霓虹', { seed: 8, hue: 315, accentHue: 340, hueSpread: 0.5, vividness: 0.8, depth: 0.45 }),
 ];
 
 /** `themeIndex` of the theme the visitor generated; it follows the catalog in the header selector. */

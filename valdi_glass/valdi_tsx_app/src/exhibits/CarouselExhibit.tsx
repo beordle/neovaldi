@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -96,8 +97,9 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
       </view>
       {/* Page control dots between the previous and next buttons */}
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={26}>
-        <GlassPressable width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" justifyContent="center" alignItems="center" onTap={this.onPreviousPage}>
-          <label value="‹ 上页" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={48} height={15} />
+        <GlassPressable width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" flexDirection="row" justifyContent="center" alignItems="center" onTap={this.onPreviousPage}>
+          <GlassIcon name="chevronLeft" size={11} color="#FFFFFF" marginRight={1} />
+          <label value="上页" font={systemBoldFont(11)} color="#FFFFFF" height={15} />
         </GlassPressable>
         <view flexDirection="row" alignItems="center" height={16}>
           {CAROUSEL_SLIDES.forEach((_, pi) => {
@@ -111,8 +113,9 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
             />;
           })}
         </view>
-        <GlassPressable width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" justifyContent="center" alignItems="center" onTap={this.onNextPage}>
-          <label value="下页 ›" font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={48} height={15} />
+        <GlassPressable width={56} height={24} borderRadius={12} backgroundColor="rgba(0,0,0,0.20)" flexDirection="row" justifyContent="center" alignItems="center" onTap={this.onNextPage}>
+          <label value="下页" font={systemBoldFont(11)} color="#FFFFFF" height={15} />
+          <GlassIcon name="chevronRight" size={11} color="#FFFFFF" marginLeft={1} />
         </GlassPressable>
       </view>
     </LiquidGlass>;

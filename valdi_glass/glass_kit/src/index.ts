@@ -21,6 +21,8 @@ export type { GlassButtonRole, GlassButtonViewModel } from './GlassButton';
 export { DraggableComponent } from './GlassDrag';
 export type { DragRelease, DragSample, DragState } from './GlassDrag';
 export { Track, clamp, rubberBand } from './GlassGeometry';
+export { GlassIcon } from './GlassIcon';
+export type { GlassIconName, GlassIconViewModel } from './GlassIcon';
 export { GlassIconButton } from './GlassIconButton';
 export type { GlassIconButtonViewModel } from './GlassIconButton';
 export { GlassLoupeSlider } from './GlassLoupeSlider';

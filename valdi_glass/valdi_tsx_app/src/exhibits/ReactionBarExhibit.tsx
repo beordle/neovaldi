@@ -1,3 +1,4 @@
+import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -5,13 +6,13 @@ import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
 
-const REACTION_EMOJIS: Array<{ icon: string; name: string; color: string }> = [
-  { icon: '👍', name: '赞同', color: '#0A84FF' },
-  { icon: '♥',  name: '喜欢', color: '#FF2D55' },
-  { icon: '★',  name: '收藏', color: '#FF9500' },
-  { icon: '⚡', name: '震撼', color: '#AF52DE' },
-  { icon: '✦',  name: '惊艳', color: '#5AC8FA' },
-  { icon: '🔥', name: '燃爆', color: '#FF453A' },
+const REACTION_EMOJIS: Array<{ icon: GlassIconName; name: string; color: string }> = [
+  { icon: 'thumbsUp', name: '赞同', color: '#0A84FF' },
+  { icon: 'heart',    name: '喜欢', color: '#FF2D55' },
+  { icon: 'star',     name: '收藏', color: '#FF9500' },
+  { icon: 'bolt',     name: '震撼', color: '#AF52DE' },
+  { icon: 'sparkle',  name: '惊艳', color: '#5AC8FA' },
+  { icon: 'flame',    name: '燃爆', color: '#FF453A' },
 ];
 
 /** Padding between the bar's edge and its first and last emoji. */
@@ -88,7 +89,10 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
     >
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={20} marginBottom={12}>
         <label value="Emoji Reaction · 表情回应条" font={systemBoldFont(14)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={18} />
-        <label value={`${selected.icon} ${selected.name}`} font={systemBoldFont(12)} textAlign="right" color={selected.color} width={80} height={18} />
+        <layout flexDirection="row" alignItems="center" height={18}>
+          <GlassIcon name={selected.icon} size={14} color={selected.color} marginRight={4} />
+          <label value={selected.name} font={systemBoldFont(12)} color={selected.color} height={18} />
+        </layout>
       </view>
       <LiquidGlass
         width="100%"
@@ -123,7 +127,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
             alignItems="center"
             onTap={this.emojiHandlers[ei]}
           >
-            <label value={em.icon} font={systemBoldFont(sel ? 22 : 18)} textAlign="center" color="#FFFFFF" width={34} height={28} />
+            <GlassIcon name={em.icon} size={sel ? 26 : 22} color="#FFFFFF" />
           </LiquidGlass>;
         })}
       </LiquidGlass>

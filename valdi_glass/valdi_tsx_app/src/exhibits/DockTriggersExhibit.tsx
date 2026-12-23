@@ -1,4 +1,5 @@
 import { withAlpha } from 'glass_kit/src/GlassColor';
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
@@ -55,7 +56,10 @@ export class DockTriggersExhibit extends Component<DockTriggersViewModel> {
         padding={14}
         onTap={this.viewModel.onToggleMenu}
       >
-        <label value="液态菜单 ▾" font={systemBoldFont(14)} color={primaryText} height={20} />
+        <layout flexDirection="row" alignItems="center" height={20}>
+          <label value="液态菜单" font={systemBoldFont(14)} color={primaryText} height={20} />
+          <GlassIcon name="chevronDown" size={14} color={primaryText} marginLeft={2} />
+        </layout>
         <label value="Glass Popover" font={systemFont(11)} color={subText} height={16} />
       </LiquidGlass>
     </view>;

@@ -1,3 +1,4 @@
+import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -22,34 +23,34 @@ const MAC_TABLE_ROWS: MacTableRow[] = [
   { id: 6, name: 'CoreText 字库缓存', cat: 2, gpuMs: 0.22, memMb: 8.4  },
 ];
 
-const OUTLINE_FOLDERS: Array<{ icon: string; title: string; sub: string; children: string[] }> = [
+const OUTLINE_FOLDERS: Array<{ icon: GlassIconName; title: string; sub: string; children: string[] }> = [
   {
-    icon: '◈',
+    icon: 'layers',
     title: '系统图形与材质',
     sub: 'QuartzCore · 光学合成层',
     children: ['CABackdropLayer 三层隔离', 'CASpringAnimation 解析弹簧', 'CAFilterVariableBlur 渐进模糊'],
   },
   {
-    icon: '❖',
+    icon: 'smile',
     title: '桌面与访达组件',
     sub: 'SwiftUI · macOS Tahoe',
     children: ['OutlineGroup 树形文稿大纲', 'Table 多列可排序监视表', 'InsetListStyle 分组列表'],
   },
   {
-    icon: '⚡',
+    icon: 'bolt',
     title: '底层硬件加速',
     sub: 'Vulkan 1.1 · 移动 TBDR',
     children: ['16px 瓦片对齐局部重绘', 'ClipRect 圆角视锥剔除', '帧内零阻塞增量字库上传'],
   },
 ];
 
-const STREAM_ITEMS: Array<{ icon: string; title: string; sub: string; meta: string }> = [
-  { icon: '✦', title: '隔空投送与接力',   sub: '仅限联系人 · 附近设备可发现',   meta: '已开启' },
-  { icon: '◐', title: '外观与液态材质',   sub: '自动适应壁纸色温与环境光',     meta: '自动'   },
-  { icon: '◎', title: '显示器与刷新率',   sub: 'ProMotion 自适应 120Hz 同步',  meta: '120Hz'  },
-  { icon: '❖', title: '调度中心与台前调度', sub: '最近使用应用在左侧玻璃栏常驻', meta: '标准'   },
-  { icon: '♫', title: '空间音频与声场',   sub: '头部追踪 · 个性化频响配置',    meta: '通透'   },
-  { icon: '⛨', title: '隐私与硬件安全',   sub: '端侧独立沙箱 · 零后台越权唤醒', meta: '受保护' },
+const STREAM_ITEMS: Array<{ icon: GlassIconName; title: string; sub: string; meta: string }> = [
+  { icon: 'sparkle',  title: '隔空投送与接力',   sub: '仅限联系人 · 附近设备可发现',   meta: '已开启' },
+  { icon: 'contrast', title: '外观与液态材质',   sub: '自动适应壁纸色温与环境光',     meta: '自动'   },
+  { icon: 'target',   title: '显示器与刷新率',   sub: 'ProMotion 自适应 120Hz 同步',  meta: '120Hz'  },
+  { icon: 'layers',   title: '调度中心与台前调度', sub: '最近使用应用在左侧玻璃栏常驻', meta: '标准'   },
+  { icon: 'music',    title: '空间音频与声场',   sub: '头部追踪 · 个性化频响配置',    meta: '通透'   },
+  { icon: 'shield',   title: '隐私与硬件安全',   sub: '端侧独立沙箱 · 零后台越权唤醒', meta: '受保护' },
 ];
 
 const SCOPE_CATEGORIES: Array<{ label: string; id: number }> = [
@@ -269,14 +270,14 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
                   onTap={this.folderHandlers[fi]}
                 >
                   <view width={26} height={26} borderRadius={8} backgroundColor={iconWellBg} justifyContent="center" alignItems="center" marginRight={10}>
-                    <label value={folder.icon} font={systemBoldFont(13)} textAlign="center" color={primaryText} width={20} height={16} />
+                    <GlassIcon name={folder.icon} size={16} color={primaryText} />
                   </view>
                   <view flexDirection="column" flexGrow={1} flexShrink={1} height={34} justifyContent="center">
                     <label value={folder.title} font={systemBoldFont(13)} color={primaryText} width="100%" height={17} />
                     <label value={folder.sub} font={systemFont(11)} color={subText} width="100%" height={14} />
                   </view>
                   <label value={`${folder.children.length}`} font={systemFont(12)} textAlign="right" color={mutedText} width={22} height={16} marginRight={6} />
-                  <label value={open ? '⌄' : '›'} font={systemBoldFont(15)} textAlign="right" color={subText} width={14} height={18} />
+                  <GlassIcon name={open ? 'chevronDown' : 'chevronRight'} size={14} color={subText} />
                 </GlassPressable>
 
                 {open ? (
@@ -327,34 +328,23 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
               paddingRight={10}
               marginBottom={2}
             >
-              <GlassPressable flexGrow={1} flexShrink={1} height={26} justifyContent="center" onTap={this.sortHandlers[0]}>
-                <label
-                  value={`进程名称 ${s.tableSortCol === 0 ? (s.tableSortAsc ? '↑' : '↓') : ''}`}
-                  font={systemBoldFont(11)}
-                  color={s.tableSortCol === 0 ? primaryText : subText}
-                  width="100%"
-                  height={15}
-                />
+              <GlassPressable flexGrow={1} flexShrink={1} height={26} flexDirection="row" alignItems="center" onTap={this.sortHandlers[0]}>
+                <label value="进程名称" font={systemBoldFont(11)} color={s.tableSortCol === 0 ? primaryText : subText} height={15} />
+                {s.tableSortCol === 0 ? (
+                  <GlassIcon name={s.tableSortAsc ? 'arrowUp' : 'arrowDown'} size={13} color={primaryText} marginLeft={3} />
+                ) : undefined}
               </GlassPressable>
-              <GlassPressable width={64} height={26} justifyContent="center" alignItems="flex-end" marginRight={8} onTap={this.sortHandlers[1]}>
-                <label
-                  value={`GPU ${s.tableSortCol === 1 ? (s.tableSortAsc ? '↑' : '↓') : ''}`}
-                  font={systemBoldFont(11)}
-                  textAlign="right"
-                  color={s.tableSortCol === 1 ? primaryText : subText}
-                  width={60}
-                  height={15}
-                />
+              <GlassPressable width={64} height={26} flexDirection="row" justifyContent="flex-end" alignItems="center" marginRight={8} onTap={this.sortHandlers[1]}>
+                <label value="GPU" font={systemBoldFont(11)} color={s.tableSortCol === 1 ? primaryText : subText} height={15} />
+                {s.tableSortCol === 1 ? (
+                  <GlassIcon name={s.tableSortAsc ? 'arrowUp' : 'arrowDown'} size={13} color={primaryText} marginLeft={3} />
+                ) : undefined}
               </GlassPressable>
-              <GlassPressable width={58} height={26} justifyContent="center" alignItems="flex-end" onTap={this.sortHandlers[2]}>
-                <label
-                  value={`内存 ${s.tableSortCol === 2 ? (s.tableSortAsc ? '↑' : '↓') : ''}`}
-                  font={systemBoldFont(11)}
-                  textAlign="right"
-                  color={s.tableSortCol === 2 ? primaryText : subText}
-                  width={54}
-                  height={15}
-                />
+              <GlassPressable width={58} height={26} flexDirection="row" justifyContent="flex-end" alignItems="center" onTap={this.sortHandlers[2]}>
+                <label value="内存" font={systemBoldFont(11)} color={s.tableSortCol === 2 ? primaryText : subText} height={15} />
+                {s.tableSortCol === 2 ? (
+                  <GlassIcon name={s.tableSortAsc ? 'arrowUp' : 'arrowDown'} size={13} color={primaryText} marginLeft={3} />
+                ) : undefined}
               </GlassPressable>
             </view>
 
@@ -420,14 +410,14 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
                 onTap={this.streamRowHandlers[idx]}
               >
                 <view width={30} height={30} borderRadius={9} backgroundColor={iconWellBg} justifyContent="center" alignItems="center" marginRight={11}>
-                  <label value={item.icon} font={systemBoldFont(13)} textAlign="center" color={primaryText} width={22} height={16} />
+                  <GlassIcon name={item.icon} size={16} color={primaryText} />
                 </view>
                 <view flexDirection="column" flexGrow={1} flexShrink={1} height={36} justifyContent="center" marginRight={8}>
                   <label value={item.title} font={systemBoldFont(13)} color={primaryText} width="100%" height={17} />
                   <label value={item.sub} font={systemFont(11)} color={subText} width="100%" height={14} />
                 </view>
                 <label value={item.meta} font={systemFont(12)} textAlign="right" color={mutedText} width={44} height={16} marginRight={4} />
-                <label value="›" font={systemBoldFont(15)} textAlign="right" color={mutedText} width={10} height={18} />
+                <GlassIcon name="chevronRight" size={14} color={mutedText} marginRight={-4} />
               </LiquidGlass>;
             } else {
               <GlassPressable
@@ -447,11 +437,11 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
                 onTap={this.streamRowHandlers[idx]}
               >
                 <view width={26} height={26} borderRadius={8} backgroundColor={quietPillBg} justifyContent="center" alignItems="center" marginRight={12}>
-                  <label value={item.icon} font={systemFont(12)} textAlign="center" color={subText} width={20} height={15} />
+                  <GlassIcon name={item.icon} size={14} color={subText} />
                 </view>
                 <label value={item.title} font={systemFont(13)} color={primaryText} flexGrow={1} flexShrink={1} height={17} />
                 <label value={`#${rowNum}`} font={systemFont(11)} textAlign="right" color={mutedText} width={36} height={15} marginRight={4} />
-                <label value="›" font={systemBoldFont(14)} textAlign="right" color={mutedText} width={10} height={17} />
+                <GlassIcon name="chevronRight" size={14} color={mutedText} marginRight={-4} />
               </GlassPressable>;
             }
           })}

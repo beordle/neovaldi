@@ -1,6 +1,7 @@
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { GlassMaterial } from './GlassAttributes';
+import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GlassMaterials } from './GlassMaterials';
 import { GlassMotion } from './GlassMotion';
 import { GlassPressable } from './GlassPressable';
@@ -18,8 +19,8 @@ const BADGE_COLOR = '#FF453A';
 
 export interface GlassTabBarItem {
   label: string;
-  /** Glyph shown before the label while the bar is minimized. */
-  glyph?: string;
+  /** Icon shown before the label while the bar is minimized. */
+  icon?: GlassIconName;
   /** Shows an unread dot while the tab is not selected. */
   badged?: boolean;
 }
@@ -82,13 +83,12 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
           accessibilityLabel={selected.label}
           onTap={this.onExpand}
         >
-          <label
-            value={`${selected.glyph ?? ''} ${selected.label}`.trim()}
-            font={systemBoldFont(12)}
-            textAlign="center"
-            color={theme.primaryText}
-            height={18}
-          />
+          <layout flexDirection="row" justifyContent="center" alignItems="center">
+            {selected.icon !== undefined ? (
+              <GlassIcon name={selected.icon} size={14} color={theme.primaryText} marginRight={4} />
+            ) : undefined}
+            <label value={selected.label} font={systemBoldFont(12)} color={theme.primaryText} height={18} />
+          </layout>
         </LiquidGlass>
       ) : (
         <layout flexDirection="row" height={LENS_HEIGHT}>

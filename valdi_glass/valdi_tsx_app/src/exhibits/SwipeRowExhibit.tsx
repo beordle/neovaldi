@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -152,15 +153,19 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           alignItems="center"
           marginRight={12}
         >
-          <label value={s.swipePinned ? '★' : '✉'} font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={26} height={22} />
+          <GlassIcon name={s.swipePinned ? 'star' : 'mail'} size={22} color="#FFFFFF" />
         </view>
         <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={44} justifyContent="center">
-          <label
-            value={s.swipePinned ? '★ 已置顶 · swipeActions 列表行' : 'SwiftUI.swipeActions 列表行'}
-            font={systemBoldFont(14)}
-            color={primaryText}
-            height={20}
-          />
+          <layout flexDirection="row" alignItems="center" height={20}>
+            {s.swipePinned ? <GlassIcon name="star" size={17} color={primaryText} marginRight={4} /> : undefined}
+            <label
+              value={s.swipePinned ? '已置顶 · swipeActions 列表行' : 'SwiftUI.swipeActions 列表行'}
+              font={systemBoldFont(14)}
+              color={primaryText}
+              flexShrink={1}
+              height={20}
+            />
+          </layout>
           <label value="向左滑动露出「置顶 / 归档」液态胶囊" font={systemFont(11)} color={subText} height={16} />
         </view>
         <GlassPressable
@@ -168,11 +173,13 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           height={28}
           borderRadius={14}
           backgroundColor={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)'}
+          flexDirection="row"
           justifyContent="center"
           alignItems="center"
           onTap={this.onToggleRevealed}
         >
-          <label value={s.swipeOffset < -40 ? '收起' : '← 滑'} font={systemBoldFont(11)} textAlign="center" color={primaryText} width={48} height={16} />
+          {s.swipeOffset < -40 ? undefined : <GlassIcon name="arrowLeft" size={13} color={primaryText} marginRight={3} />}
+          <label value={s.swipeOffset < -40 ? '收起' : '滑'} font={systemBoldFont(11)} color={primaryText} height={16} />
         </GlassPressable>
       </LiquidGlass>
     </view>;

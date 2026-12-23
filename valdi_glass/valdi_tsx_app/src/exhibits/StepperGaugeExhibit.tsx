@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
@@ -55,11 +56,11 @@ export class StepperGaugeExhibit extends Component<StepperGaugeViewModel> {
           alignItems="center"
         >
           <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" onTap={this.onStepDown}>
-            <label value="−" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
+            <GlassIcon name="minus" size={20} color={primaryText} />
           </GlassPressable>
           <view width={1} height={20} backgroundColor="rgba(255,255,255,0.28)" />
           <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" onTap={this.onStepUp}>
-            <label value="+" font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
+            <GlassIcon name="plus" size={20} color={primaryText} />
           </GlassPressable>
         </GlassPlatter>
       </view>

@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -27,8 +28,8 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
     this.viewModel.showActionToast(expanded ? '灵动胶囊已展开 (matchedGeometry)' : '灵动胶囊已收起');
   };
 
-  private onTapAurora = (): void => this.viewModel.showActionToast('动作：✦ 极光脉冲');
-  private onTapAirdrop = (): void => this.viewModel.showActionToast('动作：◎ 隔空投送');
+  private onTapAurora = (): void => this.viewModel.showActionToast('动作：极光脉冲');
+  private onTapAirdrop = (): void => this.viewModel.showActionToast('动作：隔空投送');
 
   onRender(): void {
     const s = this.state;
@@ -66,17 +67,20 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
           paddingRight={14}
           onTap={this.onToggle}
         >
-          <label value={s.toolbarExpanded ? '×' : '+'} font={systemBoldFont(22)} textAlign="center" color={primaryText} width={26} height={26} />
+          <GlassIcon name={s.toolbarExpanded ? 'close' : 'plus'} size={22} color={primaryText} marginLeft={2} marginRight={2} />
           {s.toolbarExpanded ? (
             <view flexDirection="row" alignItems="center" marginLeft={14} flexGrow={1} flexShrink={1} flexBasis={0} height={40}>
-              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(10,132,255,0.32)" justifyContent="center" alignItems="center" marginRight={8} onTap={this.onTapAurora}>
-                <label value="✦ 极光" font={systemBoldFont(12)} textAlign="center" color={primaryText} width="100%" height={16} />
+              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(10,132,255,0.32)" flexDirection="row" justifyContent="center" alignItems="center" marginRight={8} onTap={this.onTapAurora}>
+                <GlassIcon name="sparkle" size={14} color={primaryText} marginRight={3} />
+                <label value="极光" font={systemBoldFont(12)} color={primaryText} height={16} />
               </GlassPressable>
-              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(48,209,88,0.32)" justifyContent="center" alignItems="center" marginRight={8} onTap={this.onTapAirdrop}>
-                <label value="◎ 投送" font={systemBoldFont(12)} textAlign="center" color={primaryText} width="100%" height={16} />
+              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(48,209,88,0.32)" flexDirection="row" justifyContent="center" alignItems="center" marginRight={8} onTap={this.onTapAirdrop}>
+                <GlassIcon name="target" size={14} color={primaryText} marginRight={3} />
+                <label value="投送" font={systemBoldFont(12)} color={primaryText} height={16} />
               </GlassPressable>
-              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(255,159,10,0.36)" justifyContent="center" alignItems="center" onTap={this.viewModel.onToggleSheet}>
-                <label value="◈ 材质" font={systemBoldFont(12)} textAlign="center" color={primaryText} width="100%" height={16} />
+              <GlassPressable flexGrow={1} flexShrink={1} flexBasis={0} height={34} borderRadius={17} backgroundColor="rgba(255,159,10,0.36)" flexDirection="row" justifyContent="center" alignItems="center" onTap={this.viewModel.onToggleSheet}>
+                <GlassIcon name="layers" size={14} color={primaryText} marginRight={3} />
+                <label value="材质" font={systemBoldFont(12)} color={primaryText} height={16} />
               </GlassPressable>
             </view>
           ) : undefined}

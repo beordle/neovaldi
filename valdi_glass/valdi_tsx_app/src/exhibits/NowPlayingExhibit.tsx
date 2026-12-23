@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
@@ -52,7 +53,7 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
         alignItems="center"
         marginRight={12}
       >
-        <label value="♪" font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={24} height={22} />
+        <GlassIcon name="music" size={22} color="#FFFFFF" />
       </OpticalView>
       <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={36} justifyContent="center">
         <label value="Tahoe 26 · Liquid Glass" font={systemBoldFont(13)} color={primaryText} height={18} />
@@ -67,7 +68,7 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
         alignItems="center"
         onTap={this.onTogglePlaying}
       >
-        <label value={s.isPlaying ? '❚❚' : '▶'} font={systemBoldFont(13)} textAlign="center" color={s.isPlaying ? theme.onAccent : '#FFFFFF'} width={24} height={16} />
+        <GlassIcon name={s.isPlaying ? 'pause' : 'play'} size={18} color={s.isPlaying ? theme.onAccent : '#FFFFFF'} />
       </GlassPressable>
     </LiquidGlass>;
   }

@@ -1,6 +1,6 @@
+import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { DRAG_ENDED, Exhibit, ExhibitViewModel, TouchPointEvent } from './Exhibit';
 
 /** Size of the capsule at rest; a touch maps to a value over this height. */
@@ -17,10 +17,10 @@ export interface VerticalCapsuleViewModel extends ExhibitViewModel {
   /** Name the capsule's state is remembered under; one per capsule on the page. */
   name: string;
   initialValue: number;
-  glyph: string;
+  icon: GlassIconName;
   fillColor: string;
-  /** Glyph colour once the fill has risen behind it; the glyph stays white without it. */
-  glyphColorOnFill?: string;
+  /** Icon colour once the fill has risen behind it; the icon stays white without it. */
+  iconColorOnFill?: string;
 }
 
 interface VerticalCapsuleState {
@@ -61,7 +61,7 @@ export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, Ve
 
   onRender(): void {
     const { value, over } = this.state;
-    const { t, glyph, fillColor, glyphColorOnFill } = this.viewModel;
+    const { t, icon, fillColor, iconColorOnFill } = this.viewModel;
     const stretch = Math.abs(over);
     <LiquidGlass
       {...GlassMaterials.card}
@@ -85,16 +85,9 @@ export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, Ve
         height={Math.max(MIN_FILL_HEIGHT, CAPSULE_HEIGHT * value)}
         backgroundColor={fillColor}
       />
-      <label
-        position="absolute"
-        bottom={12}
-        value={glyph}
-        font={systemBoldFont(20)}
-        textAlign="center"
-        color={glyphColorOnFill !== undefined && value > 0.25 ? glyphColorOnFill : '#FFFFFF'}
-        width={32}
-        height={24}
-      />
+      <layout position="absolute" bottom={12}>
+        <GlassIcon name={icon} size={24} color={iconColorOnFill !== undefined && value > 0.25 ? iconColorOnFill : '#FFFFFF'} />
+      </layout>
     </LiquidGlass>;
   }
 }

@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
@@ -12,11 +13,11 @@ const DOCK_WIDTH = 254;
 const DOCK_MINIMIZED_WIDTH = 124;
 const DOCK_MERGE_GROUP = 2;
 const DOCK_TABS: GlassTabBarItem[] = [
-  { label: '控制', glyph: '✦' },
-  { label: '控件', glyph: '◈' },
-  { label: '弹窗', glyph: '⚡' },
-  { label: '列表', glyph: '◎' },
-  { label: '互动', glyph: '◉' },
+  { label: '控制', icon: 'sparkle' },
+  { label: '控件', icon: 'layers' },
+  { label: '弹窗', icon: 'bolt' },
+  { label: '列表', icon: 'target' },
+  { label: '互动', icon: 'record' },
 ];
 const DOCK_TABS_BADGED: GlassTabBarItem[] = DOCK_TABS.map((tab, index) => (index === 3 ? { ...tab, badged: true } : tab));
 
@@ -94,7 +95,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
           paddingLeft={14}
           paddingRight={10}
         >
-          <label value="⌕" font={systemBoldFont(18)} color={subText} width={22} height={22} marginRight={6} />
+          <GlassIcon name="search" size={20} color={subText} marginRight={8} />
           <view flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} flexBasis={0} height={34}>
             {SEARCH_FILTERS.forEach((filter, fi) => {
               const selected = this.state.searchFilter === filter.tag;
@@ -123,7 +124,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
             alignItems="center"
             onTap={this.onCloseSearch}
           >
-            <label value="×" font={systemBoldFont(16)} textAlign="center" color={primaryText} width={20} height={18} />
+            <GlassIcon name="close" size={17} color={primaryText} />
           </GlassPressable>
         </LiquidGlass>
       ) : (
@@ -145,7 +146,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
           </layout>
           <layout marginRight={6}>
             <GlassIconButton
-              glyph="⌕"
+              icon="search"
               accessibilityLabel="搜索"
               onTap={app.onOpenSearch}
               mergeGroup={DOCK_MERGE_GROUP}
@@ -153,7 +154,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
             />
           </layout>
           <GlassIconButton
-            glyph="▴"
+            icon="chevronUp"
             accessibilityLabel="材质面板"
             onTap={this.onToggleSheet}
             mergeGroup={DOCK_MERGE_GROUP}

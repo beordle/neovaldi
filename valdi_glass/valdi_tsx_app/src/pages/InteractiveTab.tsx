@@ -27,18 +27,18 @@ export class InteractiveTab extends Component<InteractiveTabViewModel> {
             memory={memory}
             name="brightnessCapsule"
             initialValue={0.74}
-            glyph="☀"
+            icon="sun"
             fillColor="rgba(255,255,255,0.88)"
-            glyphColorOnFill="#1C1C1E"
+            iconColorOnFill="#1C1C1E"
           />
           <VerticalCapsuleExhibit
             t={t}
             memory={memory}
             name="volumeCapsule"
             initialValue={0.56}
-            glyph="♪"
+            icon="music"
             fillColor={withAlpha(t.theme.accent, 0.82)}
-            glyphColorOnFill={t.theme.onAccent}
+            iconColorOnFill={t.theme.onAccent}
           />
         </view>
         <PullToRefreshExhibit t={t} memory={memory} />

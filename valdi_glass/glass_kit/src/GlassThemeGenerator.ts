@@ -22,6 +22,10 @@ export interface GlassThemeRecipe {
   vividness: number;
   /** 0 to 1: how far the wallpaper moves from the extreme of its mode, towards mid-tones. */
   depth: number;
+  /** The dominant hue, in OKLCH degrees (30 red, 70 orange, 145 green, 200 teal, 265 blue, 330 magenta). Left to the seed when absent. */
+  hue?: number;
+  /** The accent's hue, in OKLCH degrees. The spark's hue when absent. */
+  accentHue?: number;
 }
 
 /** A recipe with neighbouring hues, the kind that most reliably looks good. */
@@ -83,7 +87,9 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe): GlassThemeSeed
   const random = randomSource(recipe.seed);
   const vividness = Math.max(0, Math.min(1, recipe.vividness));
   const depth = Math.max(0, Math.min(1, recipe.depth));
-  const root = random() * 360;
+  // Drawn even when the recipe names the hue, so the rest of the seed's choices stay the same.
+  const drawnHue = random() * 360;
+  const root = recipe.hue ?? drawnHue;
   // The second hue falls somewhere inside the spread and the spark near its far edge, on a
   // random side of the root, so the spark is the hue farthest from the dominant one.
   const reach = 180 * Math.max(0, Math.min(1, recipe.hueSpread));
@@ -116,9 +122,10 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe): GlassThemeSeed
     wallpaper[point] = oklchToHex(lightness, chroma, hues[role] + (random() - 0.5) * 14);
   });
 
-  // The accent shares the spark's hue. What makes it stand out is its lightness and chroma
-  // against the wallpaper, which hold whatever the hue.
-  const accent = recipe.isLight ? oklchToHex(0.56, 0.19, hues[2]) : oklchToHex(0.85, 0.15, hues[2]);
+  // Unless the recipe names one, the accent shares the spark's hue. What makes it stand out is
+  // its lightness and chroma against the wallpaper, which hold whatever the hue.
+  const accentHue = recipe.accentHue ?? hues[2];
+  const accent = recipe.isLight ? oklchToHex(0.56, 0.19, accentHue) : oklchToHex(0.85, 0.15, accentHue);
   // Cards take the dominant hue, a step lighter than the wallpaper's dark end so they read as
   // coloured glass rather than as holes.
   const surface = oklchToHex(0.3, baseChroma * 0.9, root);

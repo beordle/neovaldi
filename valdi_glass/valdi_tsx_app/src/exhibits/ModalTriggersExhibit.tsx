@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
@@ -70,7 +71,10 @@ export class ModalTriggersExhibit extends Component<ModalTriggersViewModel> {
         onTap={this.viewModel.onOpenNavDetail}
       >
         <label value="导航推入" font={systemBoldFont(13)} color="#FFFFFF" height={18} />
-        <label value="NavStack ›" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />
+        <layout flexDirection="row" alignItems="center" height={14}>
+          <label value="NavStack" font={systemFont(10)} color="rgba(255,255,255,0.86)" height={14} />
+          <GlassIcon name="chevronRight" size={10} color="rgba(255,255,255,0.86)" marginLeft={1} />
+        </layout>
       </LiquidGlass>
     </view>;
   }

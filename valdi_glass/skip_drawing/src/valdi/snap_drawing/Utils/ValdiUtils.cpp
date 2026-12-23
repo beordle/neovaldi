@@ -100,10 +100,10 @@ struct GeometricPathToPathVisitor : public Valdi::GeometricPathVisitor {
     }
 
     void quadTo(double x, double y, double controlX, double controlY) override {
-        path.quadTo(static_cast<Scalar>(x),
-                    static_cast<Scalar>(y),
-                    static_cast<Scalar>(controlX),
-                    static_cast<Scalar>(controlY));
+        path.quadTo(static_cast<Scalar>(controlX),
+                    static_cast<Scalar>(controlY),
+                    static_cast<Scalar>(x),
+                    static_cast<Scalar>(y));
     }
 
     void cubicTo(double x, double y, double controlX1, double controlY1, double controlX2, double controlY2) override {

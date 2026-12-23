@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
@@ -293,7 +294,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
             marginRight={28}
             onTap={this.onToggleMerge}
           >
-            <label value="+" font={systemBoldFont(24)} textAlign="center" color={primaryText} width={30} height={28} />
+            <GlassIcon name="plus" size={24} color={primaryText} />
           </LiquidGlass>
 
           <JfaGlass

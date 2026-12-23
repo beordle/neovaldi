@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
@@ -36,7 +37,10 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
         onTap={this.viewModel.onOpenDatePicker}
       >
         <label value="DatePicker · 日历" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <label value={`2026年12月${selectedDay}日 ⌄`} font={systemFont(11)} color={t.theme.accent} height={15} />
+        <layout flexDirection="row" alignItems="center" height={15}>
+          <label value={`2026年12月${selectedDay}日`} font={systemFont(11)} color={t.theme.accent} height={15} />
+          <GlassIcon name="chevronDown" size={11} color={t.theme.accent} marginLeft={2} />
+        </layout>
       </LiquidGlass>
       <LiquidGlass
         {...GlassMaterials.tile}
@@ -54,7 +58,10 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
         onTap={this.viewModel.onOpenPullMenu}
       >
         <label value="Menu · 下拉菜单" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <label value={`${menuChoice} ⌄`} font={systemFont(11)} color={subText} height={15} />
+        <layout flexDirection="row" alignItems="center" height={15}>
+          <label value={menuChoice} font={systemFont(11)} color={subText} height={15} />
+          <GlassIcon name="chevronDown" size={11} color={subText} marginLeft={2} />
+        </layout>
         {badgeCount > 0 ? (
           <view
             position="absolute"

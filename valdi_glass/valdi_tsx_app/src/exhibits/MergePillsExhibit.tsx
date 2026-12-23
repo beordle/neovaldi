@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { JfaGlass, LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -167,7 +168,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         onTouchEnd={this.onTouchEnd}
         onTap={this.onToggleMerge}
       >
-        <label value={s.merged ? '↔' : '⇄'} font={systemBoldFont(20)} textAlign="center" color={primaryText} width={30} height={24} />
+        <GlassIcon name="swap" size={24} color={primaryText} />
       </LiquidGlass>
       <JfaGlass
         width={starSize}

@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassTextField } from 'glass_kit/src/GlassTextField';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
@@ -70,7 +71,7 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
         accessibilityLabel="清空"
         onTap={this.onClear}
       >
-        <label value="×" font={systemBoldFont(15)} textAlign="center" color="#FFFFFF" width={20} height={18} />
+        <GlassIcon name="close" size={16} color="#FFFFFF" />
       </GlassPressable>
     </GlassTextField>;
   }

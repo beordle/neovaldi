@@ -1,3 +1,4 @@
+import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
@@ -51,7 +52,10 @@ export class ProgressExhibit extends Exhibit<ProgressViewModel, ProgressState> {
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={32} marginBottom={12}>
         <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={32}>
           <label value="ProgressView · 液态进度" font={systemBoldFont(14)} color="#FFFFFF" height={18} />
-          <label value={done ? '着色器管线已就绪 ✓' : `实时同步主色 · ${Math.round(progressVal * 100)}%`} font={systemFont(11)} color="rgba(255,255,255,0.88)" height={14} />
+          <layout flexDirection="row" alignItems="center" height={14}>
+            <label value={done ? '着色器管线已就绪' : `实时同步主色 · ${Math.round(progressVal * 100)}%`} font={systemFont(11)} color="rgba(255,255,255,0.88)" height={14} />
+            {done ? <GlassIcon name="check" size={13} color="rgba(255,255,255,0.88)" marginLeft={3} /> : undefined}
+          </layout>
         </view>
         <view flexDirection="row" alignItems="center" height={30}>
           <GlassPressable

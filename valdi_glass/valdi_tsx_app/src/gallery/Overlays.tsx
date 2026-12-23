@@ -1,5 +1,6 @@
 import { GlassButton } from 'glass_kit/src/GlassButton';
 import { withAlpha } from 'glass_kit/src/GlassColor';
+import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
@@ -47,6 +48,8 @@ abstract class PresentedOverlay<ViewModel extends OverlayViewModel> extends Comp
 
 /** A menu row: its title, the theme colour of its text if not the default, and what a tap does. */
 interface MenuRow {
+  /** Drawn before the title. */
+  icon?: GlassIconName;
   title: string;
   role?: 'accent' | 'destructive';
   onTap: () => void;
@@ -55,10 +58,10 @@ interface MenuRow {
 /** Popover menu anchored under the card that opens it. */
 class PopoverMenuOverlay extends PresentedOverlay<OverlayViewModel> {
   private readonly rows: MenuRow[] = [
-    { title: '✦ 切换至极光主题', onTap: () => { this.viewModel.app.onSelectTheme(0); this.dismiss(); } },
-    { title: '☾ 切换至暗夜主题', onTap: () => { this.viewModel.app.onSelectTheme(1); this.dismiss(); } },
-    { title: '◈ 打开材质实验室', onTap: () => this.viewModel.app.present('sheet') },
-    { title: '× 关闭浮层菜单',   onTap: this.dismiss },
+    { icon: 'sparkle', title: '切换至极光主题', onTap: () => { this.viewModel.app.onSelectTheme(0); this.dismiss(); } },
+    { icon: 'moon',    title: '切换至暗夜主题', onTap: () => { this.viewModel.app.onSelectTheme(1); this.dismiss(); } },
+    { icon: 'layers',  title: '打开材质实验室', onTap: () => this.viewModel.app.present('sheet') },
+    { icon: 'close',   title: '关闭浮层菜单',   onTap: this.dismiss },
   ];
 
   onRender(): void {
@@ -85,11 +88,15 @@ class PopoverMenuOverlay extends PresentedOverlay<OverlayViewModel> {
             borderRadius={12}
             marginBottom={ri < 3 ? 4 : 0}
             backgroundColor={ri === 3 ? 'rgba(255,59,48,0.22)' : (isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.12)')}
-            justifyContent="center"
+            flexDirection="row"
+            alignItems="center"
             paddingLeft={12}
             onTap={row.onTap}
           >
-            <label value={row.title} font={systemBoldFont(13)} color={ri === 3 ? '#FF6B6B' : primaryText} width={180} height={18} />
+            {row.icon !== undefined ? (
+              <GlassIcon name={row.icon} size={16} color={ri === 3 ? '#FF6B6B' : primaryText} marginRight={5} />
+            ) : undefined}
+            <label value={row.title} font={systemBoldFont(13)} color={ri === 3 ? '#FF6B6B' : primaryText} height={18} />
           </GlassPressable>;
         })}
       </LiquidGlass>
@@ -283,7 +290,7 @@ class NotificationBanner extends Component<NotificationBannerViewModel> {
       onTap={this.onTap}
     >
       <view width={36} height={36} borderRadius={18} backgroundColor="#30D158" justifyContent="center" alignItems="center" marginRight={12}>
-        <label value="✓" font={systemBoldFont(18)} textAlign="center" color="#FFFFFF" width={24} height={22} />
+        <GlassIcon name="check" size={22} color="#FFFFFF" />
       </view>
       <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={38} justifyContent="center">
         <label value="AirDrop · Liquid Glass 已就绪" font={systemBoldFont(14)} color={primaryText} height={19} />
@@ -422,9 +429,9 @@ interface PreviewMenuViewModel extends OverlayViewModel {
 /** Context menu with a preview card lifted above it. */
 class PreviewMenuOverlay extends PresentedOverlay<PreviewMenuViewModel> {
   private readonly rows: MenuRow[] = [
-    { title: '✦ 应用至全局渲染器', onTap: () => this.viewModel.app.showBanner() },
-    { title: '◈ 切换至晨雾浅色主题', onTap: () => { this.viewModel.app.onSelectTheme(2); this.dismiss(); } },
-    { title: '× 关闭聚焦预览', role: 'destructive', onTap: this.dismiss },
+    { icon: 'sparkle', title: '应用至全局渲染器', onTap: () => this.viewModel.app.showBanner() },
+    { icon: 'layers', title: '切换至晨雾浅色主题', onTap: () => { this.viewModel.app.onSelectTheme(2); this.dismiss(); } },
+    { icon: 'close', title: '关闭聚焦预览', role: 'destructive', onTap: this.dismiss },
   ];
 
   onRender(): void {
@@ -449,7 +456,10 @@ class PreviewMenuOverlay extends PresentedOverlay<PreviewMenuViewModel> {
         justifyContent="center"
         padding={20}
       >
-        <label value="✦ Tahoe 26 光线追踪预览" font={systemBoldFont(17)} color="#FFFFFF" height={24} marginBottom={8} />
+        <layout flexDirection="row" alignItems="center" height={24} marginBottom={8}>
+          <GlassIcon name="sparkle" size={20} color="#FFFFFF" marginRight={5} />
+          <label value="Tahoe 26 光线追踪预览" font={systemBoldFont(17)} color="#FFFFFF" height={24} />
+        </layout>
         <label value="SwiftUI.contextMenu(menuItems:preview:)" font={systemFont(12)} color="rgba(255,255,255,0.88)" height={18} marginBottom={6} />
         <label value={`当前模式：${PICKER_MODES[pickerIdx]}`} font={systemBoldFont(13)} color="#5AC8FA" height={18} />
       </LiquidGlass>
@@ -471,11 +481,15 @@ class PreviewMenuOverlay extends PresentedOverlay<PreviewMenuViewModel> {
             borderRadius={12}
             marginBottom={ri < 2 ? 6 : 0}
             backgroundColor={isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.12)'}
-            justifyContent="center"
+            flexDirection="row"
+            alignItems="center"
             paddingLeft={14}
             onTap={row.onTap}
           >
-            <label value={row.title} font={systemBoldFont(13)} color={row.role ? t.theme[row.role] : primaryText} width={200} height={18} />
+            {row.icon !== undefined ? (
+              <GlassIcon name={row.icon} size={16} color={row.role ? t.theme[row.role] : primaryText} marginRight={5} />
+            ) : undefined}
+            <label value={row.title} font={systemBoldFont(13)} color={row.role ? t.theme[row.role] : primaryText} height={18} />
           </GlassPressable>;
         })}
       </LiquidGlass>
@@ -513,12 +527,14 @@ class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
           width={86}
           height={40}
           borderRadius={20}
+          flexDirection="row"
           justifyContent="center"
           alignItems="center"
           marginRight={12}
           onTap={this.dismiss}
         >
-          <label value="‹ 返回" font={systemBoldFont(14)} textAlign="center" color={t.theme.accent} width={68} height={20} />
+          <GlassIcon name="chevronLeft" size={14} color={t.theme.accent} marginRight={1} />
+          <label value="返回" font={systemBoldFont(14)} color={t.theme.accent} height={20} />
         </GlassPlatter>
         <label value="NavigationStack 详情" font={systemBoldFont(17)} color={primaryText} width={200} height={22} />
       </view>
@@ -689,7 +705,7 @@ class PullMenuOverlay extends PresentedOverlay<PullMenuViewModel> {
             onTap={this.choiceHandlers[mi]}
           >
             <label value={mc} font={chosen ? systemBoldFont(14) : systemFont(14)} color={primaryText} width={160} height={18} />
-            <label value={chosen ? '✓' : ''} font={systemBoldFont(15)} textAlign="right" color={accent} width={24} height={18} />
+            {chosen ? <GlassIcon name="check" size={18} color={accent} /> : undefined}
           </GlassPressable>;
         })}
         <view flexDirection="row" height={36} marginTop={4}>
