@@ -16,8 +16,10 @@ namespace valdi_glass::host {
 // The root component of valdi_tsx_app.
 inline constexpr std::string_view kGalleryRootComponent = "TahoeGlassApp@valdi_tsx_app/src/TahoeGlassApp";
 
-// A window narrower than this gets the phone layout.
-inline constexpr float kCompactMaxWidthPts = 600.0f;
+// A window narrower than this gets the phone layout. The desktop layout spends 596 points on its
+// sidebar, its fixed column and its gaps, and the column left over holds cards made for a phone,
+// 361 points wide at the least: below 960 it would squeeze them.
+inline constexpr float kCompactMaxWidthPts = 960.0f;
 
 inline bool isCompactWidth(float widthPts) {
     return widthPts < kCompactMaxWidthPts;
