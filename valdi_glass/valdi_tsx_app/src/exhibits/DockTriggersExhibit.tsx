@@ -21,7 +21,7 @@ export class DockTriggersExhibit extends Component<DockTriggersViewModel> {
     const { tabMinimized, menuOpen } = this.viewModel;
     const theme = this.themeSource.resolve();
     const { primaryText, secondaryText } = theme;
-    const menuText = menuOpen ? theme.onAccent : primaryText;
+    const menuText = menuOpen ? theme.onAccentTint : primaryText;
     <view flexDirection="row" height={height.tile} marginBottom={spacing.cardGap}>
       <ExhibitCard
         material="tile"
@@ -55,7 +55,7 @@ export class DockTriggersExhibit extends Component<DockTriggersViewModel> {
           <label {...type.title} value="液态菜单" color={menuText} />
           <GlassIcon name="chevronDown" size={14} color={menuText} marginLeft={2} />
         </layout>
-        <label {...type.caption} value="Glass Popover" color={menuOpen ? theme.onAccent : secondaryText} />
+        <label {...type.caption} value="Glass Popover" color={menuOpen ? theme.onAccentTint : secondaryText} />
       </ExhibitCard>
     </view>;
   }

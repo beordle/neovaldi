@@ -1,7 +1,7 @@
 import { Component } from 'valdi_core/src/Component';
 import { SurfaceViewAttributes } from './GlassAttributes';
 import { GlassIcon, GlassIconName } from './GlassIcon';
-import { GLASS_METRICS, pillRadius } from './GlassMetrics';
+import { GLASS_METRICS, pillRadius, touchExtension } from './GlassMetrics';
 import { GlassPressable } from './GlassPressable';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -30,7 +30,8 @@ export interface GlassPillButtonViewModel extends SurfaceViewAttributes {
 /**
  * A small flat pill button for a secondary action on a glass surface: "done", "undo", "reset".
  * It is as wide as its label unless given a width or told to grow; it takes the attributes of a
- * view for that. It dims while pressed.
+ * view for that. It dims while pressed. Its touch area is the smallest touch target high, which
+ * is taller than the pill.
  */
 export class GlassPillButton extends Component<GlassPillButtonViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
@@ -49,6 +50,8 @@ export class GlassPillButton extends Component<GlassPillButtonViewModel> {
       flexDirection="row"
       justifyContent="center"
       alignItems="center"
+      touchAreaExtensionTop={touchExtension(height.pill)}
+      touchAreaExtensionBottom={touchExtension(height.pill)}
       accessibilityLabel={label}
       {...attributes}
       backgroundColor={fillColor ?? (prominent ? theme.accent : theme.controlFill)}

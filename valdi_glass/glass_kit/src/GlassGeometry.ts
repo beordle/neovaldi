@@ -77,5 +77,5 @@ export class Track {
  * control: the height of the row, of the track, and of a thumb at rest.
  */
 export const SLIDER_HEIGHT = GLASS_METRICS.height.control;
-export const SLIDER_TRACK_HEIGHT = 8;
+export const SLIDER_TRACK_HEIGHT = GLASS_METRICS.bar.rail;
 export const SLIDER_THUMB_REST = { width: 34, height: 28 };

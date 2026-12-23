@@ -1,5 +1,4 @@
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
-import { withAlpha } from 'glass_kit/src/GlassColor';
 import { DragGesture, DragRelease } from 'glass_kit/src/GlassDrag';
 import { rubberBand } from 'glass_kit/src/GlassGeometry';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
@@ -76,9 +75,8 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
   onRender(): void {
     const { carouselPage, carouselDragX } = this.state;
     const { activeMaterial, cardBlur, cardMode } = this.opticsSource.resolve();
-    const { accentTint, onAccent } = this.themeSource.resolve();
-    // What sits on the accent-tinted card is drawn in the accent's own content colour, fainter for a fill.
-    const onAccentFill = withAlpha(onAccent, 0.2);
+    // What sits on the accent-tinted card is drawn in that glass's own content colour, on its own recess.
+    const { accentTint, onAccentTint: onAccent, accentTintRecess: onAccentFill } = this.themeSource.resolve();
     const slide = CAROUSEL_SLIDES[carouselPage];
     <LiquidGlass
       width="100%"
@@ -117,7 +115,7 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
               height={8}
               borderRadius={4}
               marginRight={pi < CAROUSEL_SLIDES.length - 1 ? 6 : 0}
-              backgroundColor={carouselPage === pi ? onAccent : withAlpha(onAccent, 0.4)}
+              backgroundColor={carouselPage === pi ? onAccent : onAccentFill}
               onTap={this.dotHandlers[pi]}
             />;
           })}

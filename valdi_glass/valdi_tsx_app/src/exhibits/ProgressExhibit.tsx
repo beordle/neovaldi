@@ -31,7 +31,7 @@ export class ProgressExhibit extends Exhibit<ExhibitViewModel, ProgressState> {
 
   onRender(): void {
     const { progressVal } = this.state;
-    const { primaryText, secondaryText, trackFill, accent, positive } = this.themeSource.resolve();
+    const { primaryText, secondaryText, trackFill, accent, positive, positiveText } = this.themeSource.resolve();
     const done = progressVal >= 0.99;
     <ExhibitCard
       material="row"
@@ -45,7 +45,7 @@ export class ProgressExhibit extends Exhibit<ExhibitViewModel, ProgressState> {
           <label {...type.title} value="ProgressView · 液态进度" color={primaryText} />
           <layout flexDirection="row" alignItems="center" height={type.caption.height}>
             <label {...type.caption} value={done ? '着色器管线已就绪' : `实时同步主色 · ${Math.round(progressVal * 100)}%`} color={secondaryText} />
-            {done ? <GlassIcon name="check" size={13} color={positive} marginLeft={3} /> : undefined}
+            {done ? <GlassIcon name="check" size={13} color={positiveText} marginLeft={3} /> : undefined}
           </layout>
         </view>
         <view flexDirection="row" alignItems="center">

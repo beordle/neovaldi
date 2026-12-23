@@ -1,0 +1,120 @@
+import { contrast, glassOver, luminance, renderedOver } from './GlassColor';
+import { GLASS_CONTRAST, GlassTheme, GlassThemeSeed, glassBackdrops } from './GlassTheme';
+
+/** One thing a theme draws on another, and the contrast the renderer gives the two. */
+export interface GlassThemeCheck {
+  /** What is drawn on what, as `secondaryText on platter`. */
+  pair: string;
+  /** Which end of the wallpaper is behind the glass: what it blurs to, or the end that works against text. */
+  backdrop: 'middle' | 'hardest';
+  /** The two colours as rendered. */
+  foreground: string;
+  ground: string;
+  contrast: number;
+  /** The contrast the pair has to reach, or for a ghost, stay under. */
+  floor: number;
+  passes: boolean;
+}
+
+/**
+ * Every pair of colours a theme puts together, with the contrast the renderer gives each: text
+ * on the surfaces it is set on, on-colours on their fills and tints, and the boundaries that
+ * show where a control is. `makeGlassTheme` solves for these; this measures them again, from the
+ * tokens alone, so it also judges a theme that was written by hand.
+ */
+export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassThemeCheck[] {
+  const checks: GlassThemeCheck[] = [];
+  const ends = glassBackdrops(seed);
+  const middleCard = glassOver(theme.surfaceTint, ends.middle);
+
+  const add = (pair: string, backdrop: 'middle' | 'hardest', foreground: string, ground: string, floor: number): void => {
+    const reached = contrast(foreground, ground);
+    checks.push({ pair, backdrop, foreground, ground, contrast: Math.round(reached * 100) / 100, floor, passes: reached >= floor - 0.005 });
+  };
+
+  // What shows through a panel is bounded from above, over the page's largest shapes.
+  const pageShapes = [middleCard, glassOver(theme.surfaceTint, ends.hardest), ends.middle, ends.hardest, seed.accent, theme.destructive, theme.positive, theme.warning];
+  const throughPanel = pageShapes.map(shape => renderedOver(theme.panelTint, shape));
+  const ranked = throughPanel.slice().sort((a, b) => luminance(a) - luminance(b));
+  const ghost = contrast(ranked[0], ranked[ranked.length - 1]);
+  checks.push({
+    pair: 'page shapes through panel (at most)',
+    backdrop: 'middle',
+    foreground: ranked[ranked.length - 1],
+    ground: ranked[0],
+    contrast: Math.round(ghost * 100) / 100,
+    floor: GLASS_CONTRAST.ghost,
+    passes: ghost <= GLASS_CONTRAST.ghost + 0.005,
+  });
+  // Text on a panel is judged on the lightest and the darkest the panel can show.
+  const panels = [ranked[0], ranked[ranked.length - 1]];
+
+  for (const backdrop of ['middle', 'hardest'] as const) {
+    const wallpaper = ends[backdrop];
+    const card = glassOver(theme.surfaceTint, wallpaper);
+    const platter = renderedOver(theme.platterFill, card);
+    const track = renderedOver(theme.trackFill, card);
+    const chrome = glassOver(theme.chromeTint, wallpaper);
+    const control = renderedOver(theme.controlFill, card);
+    const text = (name: string, color: string, grounds: Record<string, string>): void => {
+      for (const ground of Object.keys(grounds)) {
+        add(`${name} on ${ground}`, backdrop, renderedOver(color, grounds[ground]), grounds[ground], GLASS_CONTRAST.text);
+      }
+    };
+    const surfaces = { card, platter, track, chrome, 'panel (lightest)': panels[1], 'panel (darkest)': panels[0] };
+    text('primaryText', theme.primaryText, { ...surfaces, control });
+    text('secondaryText', theme.secondaryText, surfaces);
+    for (const role of ['accentText', 'destructiveText', 'positiveText', 'warningText'] as const) {
+      text(role, theme[role], { card, platter, chrome, 'panel (lightest)': panels[1], 'panel (darkest)': panels[0] });
+    }
+    const wash = renderedOver(theme.accentWash, card);
+    text('primaryText', theme.primaryText, { accentWash: wash, 'focused field': glassOver(theme.focusTint, wallpaper) });
+
+    // Text on tinted glass, which shows over the wallpaper or is drawn on a card.
+    const tints = [
+      ['onAccentTint', theme.onAccentTint, theme.accentTint],
+      ['onDestructiveTint', theme.onDestructiveTint, theme.destructiveTint],
+      ['onPositiveTint', theme.onPositiveTint, theme.positiveTint],
+      ['onWarningTint', theme.onWarningTint, theme.warningTint],
+    ] as const;
+    for (const [name, on, tint] of tints) {
+      add(`${name} on its tint over wallpaper`, backdrop, on, glassOver(tint, wallpaper), GLASS_CONTRAST.text);
+      add(`${name} on its tint on card`, backdrop, on, renderedOver(tint, card), GLASS_CONTRAST.text);
+    }
+    const accentGlass = glassOver(theme.accentTint, wallpaper);
+    add('onAccentTint on accentTintRecess', backdrop, theme.onAccentTint, renderedOver(theme.accentTintRecess, accentGlass), GLASS_CONTRAST.text);
+    text('secondaryText', theme.secondaryText, { accentWash: wash });
+    add('accentWash against card', backdrop, wash, card, 1.05);
+
+    // The selection pill: its label, and the label of an item that is not selected.
+    for (const [name, ground] of [['track', track], ['chrome', chrome]] as const) {
+      const pill = renderedOver(theme.selectionTint, ground);
+      add(`selectionText on selection pill on ${name}`, backdrop, theme.selectionText, pill, GLASS_CONTRAST.label);
+      if (backdrop === 'middle') {
+        add(`selection pill against ${name}`, backdrop, pill, ground, theme.isLight ? GLASS_CONTRAST.tinted : GLASS_CONTRAST.boundary);
+      }
+    }
+
+    if (backdrop === 'middle') {
+      // Opaque fills and their on-colours do not depend on the wallpaper; boundaries are
+      // judged on what it blurs to.
+      add('onAccent on accent', backdrop, theme.onAccent, theme.accent, GLASS_CONTRAST.label);
+      add('onDestructive on destructive', backdrop, theme.onDestructive, theme.destructive, GLASS_CONTRAST.label);
+      add('onPositive on positive', backdrop, theme.onPositive, theme.positive, GLASS_CONTRAST.label);
+      add('onWarning on warning', backdrop, theme.onWarning, theme.warning, GLASS_CONTRAST.label);
+      const rail = renderedOver(theme.railFill, card);
+      // A switch that is off is found by its rail or by its knob, whichever stands out from the card.
+      const knobFinds = contrast(theme.thumbFill, card) > contrast(rail, card);
+      add(`switch off (${knobFinds ? 'knob' : 'rail'}) against card`, backdrop, knobFinds ? theme.thumbFill : rail, card, GLASS_CONTRAST.boundary);
+      add('thumb against rail', backdrop, theme.thumbFill, rail, GLASS_CONTRAST.boundary);
+      add('rail against card', backdrop, rail, card, GLASS_CONTRAST.step);
+      add('accent fill against card', backdrop, theme.accent, card, GLASS_CONTRAST.boundary);
+      add('accent fill against track', backdrop, theme.accent, track, GLASS_CONTRAST.boundary);
+      add('platter against card', backdrop, platter, card, GLASS_CONTRAST.step);
+      add('track against card', backdrop, track, card, GLASS_CONTRAST.step);
+      add('control against card', backdrop, control, card, GLASS_CONTRAST.step);
+      add('separator against card', backdrop, renderedOver(theme.separator, card), card, GLASS_CONTRAST.step);
+    }
+  }
+  return checks;
+}

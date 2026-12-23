@@ -28,7 +28,7 @@ export class FilterChipsExhibit extends Exhibit<ExhibitViewModel, FilterChipsSta
   }
 
   onRender(): void {
-    const { primaryText, surfaceTint, accentTint, onAccent } = this.themeSource.resolve();
+    const { primaryText, surfaceTint, accentTint, onAccentTint: onAccent } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     <view flexDirection="row" height={42} marginBottom={spacing.cardGap}>
       {FILTER_CHIPS.forEach((chip, ci) => {

@@ -1,5 +1,4 @@
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
-import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
@@ -34,7 +33,7 @@ export class PullMenuOverlay extends PresentedOverlay<OverlayViewModel> {
 
   onRender(): void {
     const { open, onDismiss } = this.viewModel;
-    const { panelTint, secondaryText, accent, destructive, accentText, destructiveText } = this.themeSource.resolve();
+    const { panelTint, secondaryText, accentText, destructiveText } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     const { choice: menuChoice, badgeCount } = this.pullMenuSource.resolve();
     <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={MODAL_SCRIM}>
@@ -55,6 +54,7 @@ export class PullMenuOverlay extends PresentedOverlay<OverlayViewModel> {
           <GlassMenuRow
             title={mc}
             selected={menuChoice === mc}
+            divided={mi < MENU_CHOICES.length - 1}
             marginBottom={mi < MENU_CHOICES.length - 1 ? spacing.rowGap : 0}
             onTap={this.choiceHandlers[mi]}
           />;
@@ -66,8 +66,7 @@ export class PullMenuOverlay extends PresentedOverlay<OverlayViewModel> {
             flexShrink={1}
             flexBasis={0}
             marginRight={spacing.gap}
-            fillColor={withAlpha(destructive, 0.22)}
-            contentColor={destructive}
+            contentColor={destructiveText}
             onTap={this.onClearBadge}
           />
           <GlassPillButton
@@ -75,7 +74,6 @@ export class PullMenuOverlay extends PresentedOverlay<OverlayViewModel> {
             flexGrow={1}
             flexShrink={1}
             flexBasis={0}
-            fillColor={withAlpha(accent, 0.24)}
             contentColor={accentText}
             onTap={this.onAddBadge}
           />

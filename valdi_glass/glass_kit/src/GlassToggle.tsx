@@ -1,6 +1,7 @@
 import { Component } from 'valdi_core/src/Component';
 import { PressableComponent } from './GlassPress';
 import { KNOB_SHADOW } from './GlassMaterials';
+import { touchExtension } from './GlassMetrics';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -11,8 +12,8 @@ const KNOB_SIZE = 26;
 /** Width of the knob while a finger is on the switch: it stretches toward the other side. */
 const PRESSED_KNOB_WIDTH = 32;
 const KNOB_INSET = 2;
-/** The touch area reaches this far above and below the track, making it 44pt high. */
-const TOUCH_EXTENSION = (44 - TRACK_HEIGHT) / 2;
+/** The touch area reaches this far above and below the track, making it the smallest touch target high. */
+const TOUCH_EXTENSION = touchExtension(TRACK_HEIGHT);
 
 export interface GlassToggleViewModel {
   value: boolean;
@@ -53,7 +54,7 @@ class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
       width={TRACK_WIDTH}
       height={TRACK_HEIGHT}
       borderRadius={TRACK_HEIGHT / 2}
-      backgroundColor={value ? theme.accent : theme.controlFill}
+      backgroundColor={value ? theme.accent : theme.railFill}
       touchAreaExtensionTop={TOUCH_EXTENSION}
       touchAreaExtensionBottom={TOUCH_EXTENSION}
       accessibilityCategory="button"

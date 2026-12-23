@@ -93,7 +93,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           onTouchEnd={this.onProminentPressEnd}
           onTap={this.onProminentTap}
         >
-          <label {...type.title} value=".glassProminent" textAlign="center" color={theme.onAccent} width={140} />
+          <label {...type.title} value=".glassProminent" textAlign="center" color={theme.onAccentTint} width={140} />
         </LiquidGlass>
       </view>
     </ExhibitCard>;

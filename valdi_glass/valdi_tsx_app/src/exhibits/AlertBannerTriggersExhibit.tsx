@@ -19,7 +19,7 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
     const { bannerOpen } = this.viewModel;
     const theme = this.themeSource.resolve();
     const { primaryText, secondaryText } = theme;
-    const bannerText = bannerOpen ? theme.onAccent : primaryText;
+    const bannerText = bannerOpen ? theme.onAccentTint : primaryText;
     <view flexDirection="row" height={height.tile} marginBottom={spacing.cardGap}>
       <ExhibitCard
         material="tile"
@@ -49,7 +49,7 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
         onTap={this.viewModel.onToggleBanner}
       >
         <label {...type.title} value="顶部灵动横幅" color={bannerText} />
-        <label {...type.caption} value={bannerOpen ? '点击收起通知' : 'Dynamic Banner'} color={bannerOpen ? theme.onAccent : secondaryText} />
+        <label {...type.caption} value={bannerOpen ? '点击收起通知' : 'Dynamic Banner'} color={bannerOpen ? theme.onAccentTint : secondaryText} />
       </ExhibitCard>
     </view>;
   }

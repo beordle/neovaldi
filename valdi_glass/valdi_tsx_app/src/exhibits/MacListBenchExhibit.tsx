@@ -1,6 +1,5 @@
 import { concentricRadius, GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
-import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -157,10 +156,9 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
 
   onRender(): void {
     const s = this.state;
-    const { primaryText, secondaryText, surfaceTint, controlFill, platterFill, trackFill, selectionTint, separator, accent } =
-      this.themeSource.resolve();
     // A selected row that is not glass is washed with the accent, as a chosen menu row is.
-    const selectedRowFill = withAlpha(accent, 0.22);
+    const { primaryText, secondaryText, surfaceTint, controlFill, platterFill, trackFill, selectionTint, separator, accentWash: selectedRowFill, selectionText, focusTint } =
+      this.themeSource.resolve();
     const { activeMaterial, liveRefract } = this.opticsSource.resolve();
 
     const sortedTable = MAC_TABLE_ROWS.filter(r => s.sidebarCat === 0 || r.cat === s.sidebarCat).slice();
@@ -182,7 +180,7 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
               label={cat.label}
               marginRight={ci < 2 ? spacing.rowGap : 0}
               fillColor={sel ? selectionTint : controlFill}
-              contentColor={sel ? primaryText : secondaryText}
+              contentColor={sel ? selectionText : secondaryText}
               accessibilityStateSelected={sel}
               onTap={this.categoryHandlers[ci]}
             />;
@@ -364,7 +362,7 @@ export class MacListBenchExhibit extends Exhibit<ExhibitViewModel, MacListBenchS
                 borderRadius={TRAY_CARD_RADIUS}
                 marginBottom={spacing.rowGap}
                 glassBlurRadius={1.25}
-                glassTint={isPicked ? selectionTint : surfaceTint}
+                glassTint={isPicked ? focusTint : surfaceTint}
                 bevelWidth={7}
                 refractStrength={7}
                 rimIntensity={0.74}

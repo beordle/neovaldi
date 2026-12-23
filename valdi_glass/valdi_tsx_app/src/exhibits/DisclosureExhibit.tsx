@@ -30,7 +30,7 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
 
   onRender(): void {
     const open = this.state.disclosureOpen;
-    const { primaryText, secondaryText, controlFill, platterFill, positive, accentText } = this.themeSource.resolve();
+    const { primaryText, secondaryText, controlFill, platterFill, positiveText, accentText } = this.themeSource.resolve();
     <ExhibitCard
       material="row"
       width="100%"
@@ -65,7 +65,7 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
         <view flexDirection="column" marginTop={spacing.cardPadding}>
           <view flexDirection="row" justifyContent="space-between" alignItems="center" height={DETAIL_ROW_HEIGHT} borderRadius={radius.inset} backgroundColor={platterFill} paddingLeft={spacing.tilePadding} paddingRight={spacing.tilePadding} marginBottom={spacing.rowGap}>
             <label {...type.label} value="光学色散折射" color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
-            <label {...type.labelStrong} value="开启 · 3 通道微偏" textAlign="right" color={positive} width={140} />
+            <label {...type.labelStrong} value="开启 · 3 通道微偏" textAlign="right" color={positiveText} width={140} />
           </view>
           <view flexDirection="row" justifyContent="space-between" alignItems="center" height={DETAIL_ROW_HEIGHT} borderRadius={radius.inset} backgroundColor={platterFill} paddingLeft={spacing.tilePadding} paddingRight={spacing.tilePadding}>
             <label {...type.label} value="TBDR 脏矩形裁剪" color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} />

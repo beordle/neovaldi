@@ -2,7 +2,7 @@ import { Component } from 'valdi_core/src/Component';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GlassMaterials } from './GlassMaterials';
-import { GLASS_METRICS, pillRadius } from './GlassMetrics';
+import { GLASS_METRICS, pillRadius, touchExtension } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
 import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
@@ -12,8 +12,8 @@ import { GlassThemeSource } from './GlassThemeProvider';
 const BAR_HEIGHT = 48;
 const BAR_PADDING = 4;
 const LENS_HEIGHT = 38;
-/** The touch area of a tab reaches this far above and below it, making it 44pt high. */
-const TOUCH_EXTENSION = (44 - LENS_HEIGHT) / 2;
+/** The touch area of a tab reaches this far above and below it, making it the smallest touch target high. */
+const TOUCH_EXTENSION = touchExtension(LENS_HEIGHT);
 const BADGE_SIZE = 5;
 
 export interface GlassTabBarItem {
@@ -85,9 +85,9 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
         >
           <layout flexDirection="row" justifyContent="center" alignItems="center">
             {selected.icon !== undefined ? (
-              <GlassIcon name={selected.icon} size={14} color={theme.primaryText} marginRight={4} />
+              <GlassIcon name={selected.icon} size={14} color={theme.selectionText} marginRight={4} />
             ) : undefined}
-            <label {...GLASS_METRICS.type.labelStrong} value={selected.label} color={theme.primaryText} />
+            <label {...GLASS_METRICS.type.labelStrong} value={selected.label} color={theme.selectionText} />
           </layout>
         </LiquidGlass>
       ) : (
@@ -160,7 +160,7 @@ class GlassTab extends Component<GlassTabViewModel> {
         {...(selected ? GLASS_METRICS.type.labelStrong : GLASS_METRICS.type.label)}
         value={item.label}
         textAlign="center"
-        color={selected ? theme.primaryText : theme.secondaryText}
+        color={selected ? theme.selectionText : theme.secondaryText}
       />
       {item.badged && !selected ? (
         <view

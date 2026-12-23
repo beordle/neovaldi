@@ -1,5 +1,4 @@
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
-import { withAlpha } from 'glass_kit/src/GlassColor';
 import { DragGesture, DragSample } from 'glass_kit/src/GlassDrag';
 import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
@@ -131,14 +130,14 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         height={s.ptrRefreshing ? 36 : 30}
         borderRadius={18}
         glassBlurRadius={0.6}
-        glassTint={s.ptrRefreshing ? withAlpha(theme.positive, 0.62) : theme.accentTint}
+        glassTint={s.ptrRefreshing ? theme.positiveTint : theme.accentTint}
         bevelWidth={12}
         refractStrength={20}
         mergeGroup={3}
         justifyContent="center"
         alignItems="center"
       >
-        <GlassIcon name={s.ptrRefreshing ? 'check' : 'arrowDown'} size={17} color={s.ptrRefreshing ? theme.onStatus : theme.onAccent} />
+        <GlassIcon name={s.ptrRefreshing ? 'check' : 'arrowDown'} size={17} color={s.ptrRefreshing ? theme.onPositiveTint : theme.onAccentTint} />
       </LiquidGlass>
       {/* Content card that is pulled down */}
       <ExhibitCard

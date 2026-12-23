@@ -1,10 +1,11 @@
 import { DragAxis, DraggableComponent, DragSample, DragState } from './GlassDrag';
 import { clamp, rubberBand, Track } from './GlassGeometry';
+import { GLASS_METRICS, touchExtension } from './GlassMetrics';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const TRACK_HEIGHT = 28;
+const TRACK_HEIGHT = GLASS_METRICS.bar.slider;
 /** The fill never gets narrower than a circle-ish cap, so it stays visible at 0. */
 const MIN_FILL_WIDTH = 14;
 /** How far the fill may stretch past the far end while over-dragged, in points. */
@@ -59,8 +60,8 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
       borderRadius={TRACK_HEIGHT / 2}
       backgroundColor={theme.trackFill}
       scaleY={dragging ? HELD_SCALE : 1}
-      touchAreaExtensionTop={10}
-      touchAreaExtensionBottom={10}
+      touchAreaExtensionTop={Math.max(10, touchExtension(TRACK_HEIGHT))}
+      touchAreaExtensionBottom={Math.max(10, touchExtension(TRACK_HEIGHT))}
       touchAreaExtensionLeft={6}
       touchAreaExtensionRight={6}
       accessibilityCategory="button"

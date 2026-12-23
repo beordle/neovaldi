@@ -1,4 +1,19 @@
-import { averageColor, lighten, luminance, readableOn, rgbNumber, shade, withAlpha } from './GlassColor';
+import {
+  alphaOf,
+  atLuminance,
+  blurredColor,
+  contrast,
+  glassOver,
+  INK,
+  leastPassing,
+  luminance,
+  mixColors,
+  opaque,
+  readableOn,
+  renderedOver,
+  rgbNumber,
+  withAlpha,
+} from './GlassColor';
 
 /**
  * Colors a glass control draws with on top of a wallpaper. A control takes the theme of the
@@ -14,8 +29,13 @@ export interface GlassTheme {
   secondaryText: string;
   /** Tint of a large glass surface such as a card. */
   surfaceTint: string;
-  /** Fill of a recessed track (segmented control, slider). */
+  /** Fill of a recessed track: a segmented control, the empty part of a value bar. */
   trackFill: string;
+  /**
+   * Fill of a thin rail a knob rides on, and of a switch that is off. The rail is what shows
+   * where such a control is, so it stands out from the card and from the knob alike.
+   */
+  railFill: string;
   /** Fill of a flat secondary control such as a step button. */
   controlFill: string;
   /** Fill of a recess drawn on a glass surface (a tile, a key), and the same while a finger is on it. */
@@ -23,6 +43,8 @@ export interface GlassTheme {
   platterPressedFill: string;
   /** Tint of a raised glass selection pill. */
   selectionTint: string;
+  /** Text and icons on a selection pill. */
+  selectionText: string;
   /** Tint of floating chrome such as a tab bar. */
   chromeTint: string;
   /** Tint of a panel that floats over the page and carries text: a sheet, an alert, a menu, a toast. */
@@ -31,7 +53,10 @@ export interface GlassTheme {
   separator: string;
   /** Fill of a knob that rides on a track. It carries a shadow, which is what shows it on a light surface. */
   thumbFill: string;
-  /** The colour of what is on, selected or the main action. */
+  /**
+   * The colour of what is on, selected or the main action, as an opaque fill. It is the seed's
+   * accent, moved only as far as it takes to stand out from a card.
+   */
   accent: string;
   /** Text and icons on a fill of `accent`. */
   onAccent: string;
@@ -40,18 +65,39 @@ export interface GlassTheme {
    * mark. A mid-tone accent that suits a fill is too dark to read on dark glass, so this is lighter there.
    */
   accentText: string;
-  /** Tint of a glass button carrying the main action. */
+  /** Tint of glass carrying the main action or a chosen state: a prominent button, a chosen chip. */
   accentTint: string;
-  /** The colour of an action that deletes or cannot be undone. The same in every theme. */
+  /**
+   * Text and icons on glass tinted `accentTint`. Not always `onAccent`: over a light wallpaper a
+   * translucent accent is a pastel, which takes dark text where the opaque accent takes white.
+   */
+  onAccentTint: string;
+  /** Fill of a recess on glass tinted `accentTint`, such as a pill on an accent card. */
+  accentTintRecess: string;
+  /** A faint wash of the accent marking a chosen row. Text on it stays `primaryText` and `secondaryText`. */
+  accentWash: string;
+  /** Tint of a glass surface that has the focus or is the chosen one of several: `surfaceTint` with the accent washed over it. */
+  focusTint: string;
+  /** The colour of an action that deletes or cannot be undone, as an opaque fill. The same in every theme. */
   destructive: string;
-  /** `destructive` as the colour of text or an icon on a glass surface: lighter on dark glass, where the fill colour does not read. */
+  onDestructive: string;
+  /** `destructive` as the colour of text or an icon on a glass surface. */
   destructiveText: string;
-  /** The colour of something that went well or is ready. The same in every theme. */
+  /** Tint of glass carrying a destructive action, and the text on it. */
+  destructiveTint: string;
+  onDestructiveTint: string;
+  /** The colour of something that went well or is ready, as an opaque fill. The same in every theme. */
   positive: string;
-  /** The colour of something that needs attention. The same in every theme. */
+  onPositive: string;
+  positiveText: string;
+  positiveTint: string;
+  onPositiveTint: string;
+  /** The colour of something that needs attention, as an opaque fill. The same in every theme. */
   warning: string;
-  /** Text and icons on a fill of `destructive`, `positive` or `warning`. */
-  onStatus: string;
+  onWarning: string;
+  warningText: string;
+  warningTint: string;
+  onWarningTint: string;
 }
 
 /**
@@ -64,93 +110,343 @@ export interface GlassThemeSeed {
   wallpaper: readonly string[];
   accent: string;
   /**
-   * How glass surfaces are tinted. `frosted` (the default) is a neutral milky white that lets the
-   * wallpaper through. `deep` tints them with a darkened wallpaper colour, so cards read as
-   * coloured glass with crisp white text, and marks the selection with the accent. Only a dark
-   * theme can be `deep`; a light one is frosted whatever this says.
+   * The colour a dark theme's glass is tinted with. Defaults to the colour the wallpaper blurs
+   * to, brought to the depth of a card. A light theme's glass is a neutral milky white whatever
+   * this says.
    */
-  surfaces?: 'frosted' | 'deep';
-  /** The colour `deep` surfaces are tinted with. Defaults to the colour the wallpaper averages to. */
   surface?: string;
 }
 
 const DESTRUCTIVE = '#FF453A';
 const POSITIVE = '#30D158';
 const WARNING = '#FF9F0A';
+const WHITE = '#FFFFFF';
+const LIGHT_INK = '#16161E';
 
-const DARK_SURFACES = {
-  primaryText: '#FFFFFF',
-  secondaryText: 'rgba(255,255,255,0.62)',
-  surfaceTint: 'rgba(255,255,255,0.11)',
-  trackFill: 'rgba(255,255,255,0.10)',
-  controlFill: 'rgba(255,255,255,0.20)',
-  platterFill: 'rgba(255,255,255,0.10)',
-  platterPressedFill: 'rgba(255,255,255,0.20)',
-  selectionTint: 'rgba(255,255,255,0.20)',
-  chromeTint: 'rgba(20,24,38,0.46)',
-  panelTint: 'rgba(22,26,42,0.80)',
-  separator: 'rgba(255,255,255,0.16)',
-  thumbFill: '#FFFFFF',
-};
+/**
+ * The contrast every theme is solved for. Ratios are WCAG's, measured between colours as the
+ * renderer shows them (`renderedOver`, `glassOver`), not between tokens.
+ */
+export const GLASS_CONTRAST = {
+  /** Text at body size and smaller, whatever its role. */
+  text: 4.5,
+  /** A bold label or an icon on a fill of its own colour. */
+  label: 3,
+  /** The edge that shows where a control is or which state it is in: a rail, a fill, a knob. */
+  boundary: 3,
+  /** A recess against the surface it is cut into: visible, and no more. */
+  step: 1.12,
+  /** A control's fill against the surface it stands on. */
+  raised: 1.45,
+  /**
+   * A selection pill on a light ground. Tinted glass over a bright ground cannot reach `boundary`
+   * and stay translucent; its hue sets it apart as well.
+   */
+  tinted: 1.8,
+  /** The most a large shape of the page may show through a panel that carries text. */
+  ghost: 1.5,
+} as const;
 
-const LIGHT_SURFACES = {
-  primaryText: '#16161E',
-  secondaryText: 'rgba(22,22,30,0.56)',
-  surfaceTint: 'rgba(255,255,255,0.44)',
-  trackFill: 'rgba(0,0,0,0.06)',
-  controlFill: 'rgba(0,0,0,0.10)',
-  platterFill: 'rgba(0,0,0,0.055)',
-  platterPressedFill: 'rgba(0,0,0,0.11)',
-  selectionTint: 'rgba(255,255,255,0.82)',
-  chromeTint: 'rgba(255,255,255,0.62)',
-  panelTint: 'rgba(255,255,255,0.84)',
-  separator: 'rgba(0,0,0,0.10)',
-  thumbFill: '#FFFFFF',
-};
+/** What a token is solved to beyond its floor, so that rounding an alpha or a channel cannot undo it. */
+const MARGIN = 0.06;
 
-/** The surface tints of a `deep` dark theme. */
-function deepSurfaces(seed: GlassThemeSeed): typeof DARK_SURFACES {
-  const surface = seed.surface ?? averageColor(seed.wallpaper);
+/** Luminance a dark theme's surface colour is brought to when the seed names none: OKLCH lightness 0.3. */
+const SURFACE_LUMINANCE = 0.06;
+/** How strongly glass is tinted before a theme asks for more: these alphas are the look. */
+const CARD_ALPHA = 0.44;
+const CHROME_ALPHA = 0.6;
+const PANEL_ALPHA = 0.84;
+const TINT_ALPHA = 0.62;
+const SELECTION_ALPHA = 0.25;
+/** The alpha of white that secondary text on dark glass starts from. */
+const SECONDARY_ALPHA = 0.62;
+/** The most a tint may cover of what is behind it and still be glass. */
+const MOST_TINT_ALPHA = 0.86;
+const MOST_SELECTION_ALPHA = 0.8;
+const MOST_CARD_ALPHA = 0.8;
+const MOST_PANEL_ALPHA = 0.97;
+/**
+ * Contrast of primary text on a card over the wallpaper's hardest end, which leaves room for
+ * secondary text to sit visibly below it. It is what decides how dense a card has to be over a
+ * bright wallpaper; over a dark one a card passes at `CARD_ALPHA`.
+ */
+const CARD_TEXT = 5.5;
+/** Contrast of primary text on a wash of the accent: a wash is fainter than a card is dense. */
+const WASH_TEXT = 7;
+
+/**
+ * The wallpaper as a glass sees it. `middle` is what it blurs to, the backdrop boundaries are
+ * solved against. `hardest` is its end that works against the text, the three lightest points
+ * of a dark wallpaper or the three darkest of a light one, blurred: text is solved against that,
+ * so it holds over every region the size of a card.
+ */
+function backdropsOf(seed: GlassThemeSeed): { middle: string; hardest: string } {
+  const ranked = seed.wallpaper.slice().sort((a, b) => luminance(a) - luminance(b));
   return {
-    ...DARK_SURFACES,
-    surfaceTint: withAlpha(surface, 0.44),
-    chromeTint: withAlpha(shade(surface, 0.65), 0.6),
-    panelTint: withAlpha(shade(surface, 0.55), 0.84),
-    trackFill: 'rgba(0,0,0,0.26)',
-    controlFill: 'rgba(255,255,255,0.13)',
-    // On coloured glass a recess is darker than the surface, not lighter.
-    platterFill: 'rgba(0,0,0,0.24)',
-    platterPressedFill: 'rgba(0,0,0,0.38)',
+    middle: blurredColor(seed.wallpaper),
+    hardest: blurredColor(seed.isLight ? ranked.slice(0, 3) : ranked.slice(-3)),
   };
 }
 
-/** The accent made legible as text: lighter on dark glass, darker on light glass, when it is not already. */
-function accentAsText(accent: string, isLight: boolean): string {
-  const brightness = luminance(accent);
-  if (isLight) {
-    return brightness > 0.3 ? shade(accent, 0.62) : accent;
+const black = (alpha: number): string => `rgba(0,0,0,${round(alpha)})`;
+const white = (alpha: number): string => `rgba(255,255,255,${round(alpha)})`;
+
+function round(alpha: number): number {
+  return Math.round(alpha * 1000) / 1000;
+}
+
+function least(contrasts: readonly number[]): number {
+  return Math.min(...contrasts);
+}
+
+/**
+ * `color` at the first alpha from `from` to `to` at which `passes` holds for the fill it makes,
+ * and at the alpha that comes closest when none does.
+ */
+function firstAlpha(color: string, from: number, to: number, score: (fill: string) => number, target: number): string {
+  let best = withAlpha(color, from);
+  let bestScore = -1;
+  const steps = Math.max(1, Math.round(Math.abs(to - from) / 0.01));
+  for (let i = 0; i <= steps; i++) {
+    const fill = withAlpha(color, round(from + ((to - from) * i) / steps));
+    const reached = score(fill);
+    if (reached >= target) {
+      return fill;
+    }
+    if (reached >= bestScore) {
+      best = fill;
+      bestScore = reached;
+    }
   }
-  return brightness < 0.4 ? lighten(accent, 0.5) : accent;
+  return best;
+}
+
+/**
+ * `color` moved toward white (on a dark theme) or black (on a light one) by the least that makes
+ * it reach `target` against every one of `grounds`.
+ */
+function legibleOn(color: string, grounds: readonly string[], isLight: boolean, target: number): string {
+  const toward = isLight ? '#000000' : WHITE;
+  const at = (amount: number): string => mixColors(color, toward, amount);
+  return at(leastPassing(0, 1, amount => least(grounds.map(ground => contrast(at(amount), ground))) >= target));
+}
+
+interface Tint {
+  tint: string;
+  on: string;
+}
+
+/**
+ * A tint of `color` for glass that carries text, and the colour of that text. The glass shows
+ * over each of `backdrops`; `grounds` are the opaque surfaces it may also be drawn on.
+ *
+ * White text is kept where the tint can stay translucent with it, deepening the tint a little if
+ * need be. Where it cannot (over a light backdrop any translucent tint is a pastel) the text is
+ * the dark ink, and the tint stays as translucent as it started.
+ */
+function tintFor(color: string, backdrops: readonly string[], grounds: readonly string[]): Tint {
+  const reached = (tint: string, on: string): number =>
+    least([...backdrops.map(b => contrast(on, glassOver(tint, b))), ...grounds.map(g => contrast(on, renderedOver(tint, g)))]);
+  let best: Tint = { tint: withAlpha(color, TINT_ALPHA), on: WHITE };
+  let bestScore = -1;
+  for (const on of [WHITE, INK]) {
+    // Deepening is for white text only, and only so far that the colour stays itself.
+    const deepenings = on === WHITE ? [0, 0.1, 0.2, 0.3] : [0];
+    for (const deepening of deepenings) {
+      for (let alpha = TINT_ALPHA; alpha <= MOST_TINT_ALPHA + 0.001; alpha += 0.02) {
+        const tint = withAlpha(mixColors(color, '#000000', deepening), round(alpha));
+        const score = reached(tint, on);
+        if (score >= GLASS_CONTRAST.text + MARGIN) {
+          return { tint, on };
+        }
+        if (score > bestScore) {
+          best = { tint, on };
+          bestScore = score;
+        }
+      }
+    }
+  }
+  return best;
 }
 
 export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
-  const deep = seed.surfaces === 'deep' && !seed.isLight;
-  const surfaces = seed.isLight ? LIGHT_SURFACES : deep ? deepSurfaces(seed) : DARK_SURFACES;
-  return {
-    ...surfaces,
-    isLight: seed.isLight,
-    wallpaper: seed.wallpaper.map(rgbNumber),
-    selectionTint: deep ? withAlpha(seed.accent, 0.42) : surfaces.selectionTint,
-    accent: seed.accent,
-    onAccent: readableOn(seed.accent),
-    accentText: accentAsText(seed.accent, seed.isLight),
-    accentTint: withAlpha(seed.accent, 0.62),
-    destructive: DESTRUCTIVE,
-    destructiveText: seed.isLight ? shade(DESTRUCTIVE, 0.85) : lighten(DESTRUCTIVE, 0.45),
-    positive: POSITIVE,
-    warning: WARNING,
-    onStatus: '#FFFFFF',
+  const { isLight } = seed;
+  const { middle, hardest } = backdropsOf(seed);
+  const primaryText = isLight ? LIGHT_INK : WHITE;
+
+  // Glass surfaces. A dark theme tints them with its surface colour; a light one with white.
+  // Each starts at the alpha that is the look and is deepened, then made denser, only until
+  // primary text on it has the contrast that leaves room for secondary text below it.
+  const surface = isLight ? WHITE : seed.surface ?? atLuminance(middle, SURFACE_LUMINANCE);
+  const glassTint = (depth: number, alpha: number, mostAlpha: number, holds: (tint: string) => boolean): string => {
+    const base = isLight ? WHITE : atLuminance(surface, luminance(surface) * depth);
+    // The first half of the range darkens the tint to half its light, the second raises its alpha.
+    const at = (t: number): string =>
+      withAlpha(
+        isLight ? base : atLuminance(base, luminance(base) * (1 - Math.min(t, 0.5))),
+        round(alpha + (mostAlpha - alpha) * Math.max(0, t - 0.5) * 2),
+      );
+    return at(leastPassing(0, 1, t => holds(at(t))));
   };
+  const textOn = (tint: string, over: string): number => contrast(primaryText, glassOver(tint, over));
+  const surfaceTint = glassTint(1, CARD_ALPHA, MOST_CARD_ALPHA, tint => textOn(tint, hardest) >= CARD_TEXT);
+  const chromeTint = isLight ? white(0.62) : glassTint(0.4, CHROME_ALPHA, MOST_TINT_ALPHA, tint => textOn(tint, hardest) >= CARD_TEXT);
+  const card = glassOver(surfaceTint, middle);
+  const hardCard = glassOver(surfaceTint, hardest);
+  const chrome = glassOver(chromeTint, middle);
+  const hardChrome = glassOver(chromeTint, hardest);
+
+  // Recesses and controls on a card. A recess is darker than the surface in both modes; a
+  // control is raised from it, lighter on dark glass and darker on light glass.
+  const recess = (from: number, target: number): string =>
+    firstAlpha('#000000', from, 0.7, fill => contrast(renderedOver(fill, card), card), target + MARGIN / 4);
+  const platterFill = recess(isLight ? 0.055 : 0.24, GLASS_CONTRAST.step);
+  const platterPressedFill = black(Math.min(0.85, alphaOf(platterFill) + (isLight ? 0.08 : 0.14)));
+  const trackFill = recess(isLight ? 0.06 : 0.26, GLASS_CONTRAST.step);
+  // A control's fill carries a label in primary text, which bounds how far it may leave the card.
+  const raisedFrom = (fill: string): number => contrast(renderedOver(fill, card), card);
+  const controlFill = isLight
+    ? firstAlpha('#000000', 0.1, 0.6, raisedFrom, GLASS_CONTRAST.raised + MARGIN)
+    : // On dark glass the look is a lift of 0.13, backed off only where a label on it would not read.
+      firstAlpha(WHITE, 0.13, 0.03, fill => (contrast(primaryText, renderedOver(fill, hardCard)) >= GLASS_CONTRAST.text + MARGIN ? 1 : 0), 1);
+  const thumbFill = WHITE;
+  // A switch that is off is found by whichever of its knob and its rail stands out from the
+  // card, and read by the knob standing out from the rail. On a dark card the white knob does
+  // the first, so the rail is a lift the knob still reads on. On a light card the knob is the
+  // card's colour, so the rail does both: it is the darkest thing on the card after text.
+  const knobOnRail = (fill: string): number => contrast(thumbFill, renderedOver(fill, card));
+  const railFill = isLight
+    ? firstAlpha('#000000', 0.2, 0.9, fill => Math.min(raisedFrom(fill), knobOnRail(fill)), GLASS_CONTRAST.boundary + MARGIN)
+    : firstAlpha(WHITE, 0.22, 0.03, fill => (knobOnRail(fill) >= GLASS_CONTRAST.boundary + MARGIN ? 1 : 0), 1);
+
+  // A panel carries text over a page it does not hide. It is dense enough that the page's large
+  // shapes (a card, the accent, the status colours) show through it at no more than a ghost.
+  const pageShapes = [card, hardCard, middle, hardest, seed.accent, DESTRUCTIVE, POSITIVE, WARNING];
+  const panelBase = isLight ? WHITE : atLuminance(surface, luminance(surface) * 0.3);
+  const ghost = (tint: string): number => {
+    const seen = pageShapes.map(shape => renderedOver(tint, shape)).sort((a, b) => luminance(a) - luminance(b));
+    return contrast(seen[0], seen[seen.length - 1]);
+  };
+  const panelTint = withAlpha(
+    panelBase,
+    round(leastPassing(PANEL_ALPHA, MOST_PANEL_ALPHA, alpha => ghost(withAlpha(panelBase, alpha)) <= GLASS_CONTRAST.ghost - MARGIN)),
+  );
+  // The lightest and the darkest a panel shows, whatever is behind it.
+  const panels = pageShapes.map(shape => renderedOver(panelTint, shape));
+
+  // The accent as a fill stands out from the card it is on and from the track it fills. What is
+  // made of the accent below (its tint, its wash, the selection, its text) starts from this one.
+  const accent = legibleOn(seed.accent, [card, renderedOver(trackFill, card)], isLight, GLASS_CONTRAST.boundary + MARGIN);
+  // A wash of the accent is a surface of its own: primary text keeps on it the room it has on a
+  // card over a dark wallpaper, and secondary text is solved on it with the others below.
+  const accentWash = firstAlpha(
+    accent,
+    0.26,
+    0.04,
+    fill => ([hardCard, ...panels].every(ground => contrast(primaryText, renderedOver(fill, ground)) >= WASH_TEXT) ? 1 : 0),
+    1,
+  );
+
+  // Every surface text is set on, each over the wallpaper's hardest end.
+  const hardPlatter = renderedOver(platterFill, hardCard);
+  const hardTrack = renderedOver(trackFill, hardCard);
+  const textGrounds = [hardCard, hardPlatter, hardTrack, hardChrome, ...panels, renderedOver(accentWash, hardCard)];
+  const secondaryText = withAlpha(
+    primaryText,
+    round(
+      leastPassing(isLight ? 0.56 : SECONDARY_ALPHA, 1, alpha =>
+        textGrounds.every(ground => contrast(renderedOver(withAlpha(primaryText, alpha), ground), ground) >= GLASS_CONTRAST.text + MARGIN),
+      ),
+    ),
+  );
+  // A colour used as text keeps to the surfaces and their recesses; a track and a control carry labels in the text colours.
+  const colouredTextGrounds = [hardCard, hardPlatter, hardChrome, ...panels];
+  const asText = (color: string): string => legibleOn(color, colouredTextGrounds, isLight, GLASS_CONTRAST.text + MARGIN);
+
+  const backdrops = [middle, hardest];
+  const grounds = [card, hardCard];
+  const accentTint = tintFor(accent, backdrops, grounds);
+  const accentGlass = [...backdrops.map(b => glassOver(accentTint.tint, b)), ...grounds.map(g => renderedOver(accentTint.tint, g))];
+  // A recess on tinted glass moves away from the text on it, so the text only gains: darker under white, lighter under ink.
+  const accentTintRecess = firstAlpha(
+    accentTint.on === WHITE ? '#000000' : WHITE,
+    0.1,
+    0.6,
+    fill => least(accentGlass.map(glass => contrast(renderedOver(fill, glass), glass))),
+    GLASS_CONTRAST.step + MARGIN,
+  );
+  // The selection pill is the accent as glass. It is as translucent as it can be and still
+  // stand out from the two grounds it rides on, a track and the chrome.
+  const selectionGrounds = [renderedOver(trackFill, card), chrome];
+  const selectionScore = (tint: string): number => least(selectionGrounds.map(ground => contrast(renderedOver(tint, ground), ground)));
+  const selectionTint = firstAlpha(accent, SELECTION_ALPHA, isLight ? MOST_SELECTION_ALPHA : MOST_TINT_ALPHA, selectionScore, GLASS_CONTRAST.boundary + MARGIN);
+  const pills = [hardTrack, hardChrome, ...selectionGrounds].map(ground => renderedOver(selectionTint, ground));
+  const selectionText = least(pills.map(pill => contrast(WHITE, pill))) >= GLASS_CONTRAST.label ? WHITE : INK;
+
+  const destructiveTint = tintFor(DESTRUCTIVE, backdrops, grounds);
+  const positiveTint = tintFor(POSITIVE, backdrops, grounds);
+  const warningTint = tintFor(WARNING, backdrops, grounds);
+  const separatorGrounds = [card, ...panels];
+  return {
+    isLight,
+    wallpaper: seed.wallpaper.map(rgbNumber),
+    primaryText,
+    secondaryText,
+    surfaceTint,
+    trackFill,
+    railFill,
+    controlFill,
+    platterFill,
+    platterPressedFill,
+    selectionTint,
+    selectionText,
+    chromeTint,
+    panelTint,
+    separator: firstAlpha(
+      isLight ? '#000000' : WHITE,
+      isLight ? 0.1 : 0.06,
+      0.5,
+      fill => least(separatorGrounds.map(ground => contrast(renderedOver(fill, ground), ground))),
+      GLASS_CONTRAST.raised,
+    ),
+    thumbFill,
+    accent,
+    onAccent: readableOn(accent, GLASS_CONTRAST.label),
+    accentText: asText(accent),
+    accentTint: accentTint.tint,
+    onAccentTint: accentTint.on,
+    accentTintRecess,
+    accentWash,
+    focusTint: withAlpha(mixColors(opaque(surfaceTint), accent, alphaOf(accentWash)), alphaOf(surfaceTint)),
+    destructive: DESTRUCTIVE,
+    onDestructive: readableOn(DESTRUCTIVE, GLASS_CONTRAST.label),
+    destructiveText: asText(DESTRUCTIVE),
+    destructiveTint: destructiveTint.tint,
+    onDestructiveTint: destructiveTint.on,
+    positive: POSITIVE,
+    onPositive: readableOn(POSITIVE, GLASS_CONTRAST.label),
+    positiveText: asText(POSITIVE),
+    positiveTint: positiveTint.tint,
+    onPositiveTint: positiveTint.on,
+    warning: WARNING,
+    onWarning: readableOn(WARNING, GLASS_CONTRAST.label),
+    warningText: asText(WARNING),
+    warningTint: warningTint.tint,
+    onWarningTint: warningTint.on,
+  };
+}
+
+/**
+ * The opaque colour of `tint` (a `GlassTheme` glass tint) over what a `seed`'s wallpaper blurs
+ * to: what a card of that theme looks like, for a swatch or a preview that cannot be glass.
+ */
+export function glassColor(tint: string, seed: GlassThemeSeed): string {
+  return glassOver(tint, backdropsOf(seed).middle);
+}
+
+/** The backdrops `makeGlassTheme` solves a seed's theme against: what its wallpaper blurs to, and its end that works against text. */
+export function glassBackdrops(seed: GlassThemeSeed): { middle: string; hardest: string } {
+  return backdropsOf(seed);
 }
 
 const SYSTEM_BLUE = '#0A84FF';

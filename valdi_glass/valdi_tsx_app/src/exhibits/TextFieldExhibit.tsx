@@ -1,5 +1,4 @@
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
-import { withAlpha } from 'glass_kit/src/GlassColor';
+import { GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
@@ -64,7 +63,8 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
         width={height.pill}
         height={height.pill}
         borderRadius={pillRadius(height.pill)}
-        backgroundColor={withAlpha(theme.destructive, 0.24)}
+        backgroundColor={theme.platterFill}
+        {...touchArea(height.pill, height.pill)}
         justifyContent="center"
         alignItems="center"
         accessibilityLabel="清空"

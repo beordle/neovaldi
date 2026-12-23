@@ -93,6 +93,20 @@ export interface GlassMetrics {
     tile: number;
     /** An icon well, square: 7 units. */
     well: number;
+    /**
+     * The smallest a touch target is, in either direction: 11 units, 44 points. A control drawn
+     * smaller reaches it with `touchExtension`.
+     */
+    touch: number;
+  };
+  /** How thick a bar that shows a value is, by what the bar is for. */
+  bar: {
+    /** A bar the finger drags: its whole thickness is the handle. 7 units. */
+    slider: number;
+    /** A bar that only shows a value: a gauge, a progress bar. 3 units. */
+    gauge: number;
+    /** A rail a knob rides on: the knob is the handle, the rail a line. 2 units. */
+    rail: number;
   };
   type: {
     /** Title of a panel, a dialog or a sheet: bold, 4 steps above body. */
@@ -150,6 +164,12 @@ export function makeGlassMetrics(base: GlassMetricsBase): GlassMetrics {
       pill: space(7),
       tile: space(17),
       well: space(7),
+      touch: space(11),
+    },
+    bar: {
+      slider: space(7),
+      gauge: space(3),
+      rail: space(2),
     },
     type: {
       headline: textStyle(size + 4, true),
@@ -167,3 +187,26 @@ export function makeGlassMetrics(base: GlassMetricsBase): GlassMetrics {
 
 /** The metrics the kit's controls are drawn with, and an app built on them lays out by. */
 export const GLASS_METRICS: GlassMetrics = makeGlassMetrics(DEFAULT_METRICS_BASE);
+
+/**
+ * How far the touch area of a control `size` points across reaches past each of its two edges,
+ * so that it is `GLASS_METRICS.height.touch` across. Nothing for a control already that large.
+ */
+export function touchExtension(size: number): number {
+  return Math.max(0, (GLASS_METRICS.height.touch - size) / 2);
+}
+
+/** The four touch-area attributes that bring a control `width` by `height` points up to the smallest touch target. */
+export function touchArea(
+  width: number,
+  height: number,
+): { touchAreaExtensionTop: number; touchAreaExtensionBottom: number; touchAreaExtensionLeft: number; touchAreaExtensionRight: number } {
+  const vertical = touchExtension(height);
+  const horizontal = touchExtension(width);
+  return {
+    touchAreaExtensionTop: vertical,
+    touchAreaExtensionBottom: vertical,
+    touchAreaExtensionLeft: horizontal,
+    touchAreaExtensionRight: horizontal,
+  };
+}

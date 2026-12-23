@@ -1,7 +1,6 @@
 import { Component } from 'valdi_core/src/Component';
 import { GlassMaterials } from './GlassMaterials';
 import { GLASS_METRICS, pillRadius } from './GlassMetrics';
-import { withAlpha } from './GlassColor';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -39,7 +38,7 @@ export class GlassButton extends Component<GlassButtonViewModel> {
       {...GlassMaterials.control}
       height={height}
       borderRadius={pillRadius(height)}
-      glassTint={role === 'prominent' ? theme.accentTint : role === 'destructive' ? withAlpha(theme.destructive, 0.58) : theme.controlFill}
+      glassTint={role === 'prominent' ? theme.accentTint : role === 'destructive' ? theme.destructiveTint : theme.controlFill}
       justifyContent="center"
       accessibilityCategory="button"
       accessibilityLabel={label}
@@ -49,7 +48,7 @@ export class GlassButton extends Component<GlassButtonViewModel> {
         {...GLASS_METRICS.type.title}
         value={label}
         textAlign="center"
-        color={role === 'normal' ? theme.primaryText : role === 'prominent' ? theme.onAccent : theme.onStatus}
+        color={role === 'normal' ? theme.primaryText : role === 'prominent' ? theme.onAccentTint : theme.onDestructiveTint}
       />
     </LiquidGlass>;
   }

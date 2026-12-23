@@ -78,7 +78,7 @@ export class GlassSegmentedControl extends DraggableComponent<
       {segmentWidth > 0 ? (
         <LiquidGlass
           {...(lifted ? GlassMaterials.lens : GlassMaterials.selection)}
-          // On a light theme the lifted pill keeps its white fill, so the label under it stays readable.
+          // On a light theme the lifted pill keeps its tint, so the label under it stays readable.
           glassTint={lifted && !theme.isLight ? GlassMaterials.lens.glassTint : theme.selectionTint}
           position="absolute"
           left={INSET + (position + 0.5) * segmentWidth - pillWidth / 2}
@@ -96,6 +96,7 @@ export class GlassSegmentedControl extends DraggableComponent<
           selected={index === selectedIndex}
           highlighted={index === highlighted}
           compact={height < DEFAULT_HEIGHT}
+          onLens={lifted && !theme.isLight}
           theme={theme}
           onSelect={this.onSelect}
         />;
@@ -168,6 +169,8 @@ interface GlassSegmentViewModel {
   highlighted: boolean;
   /** Whether the track is shorter than the default, which sets the labels one type step smaller. */
   compact: boolean;
+  /** Whether the pill over this segment is a clear lens, which takes the text colour of the track under it. */
+  onLens: boolean;
   theme: GlassTheme;
   onSelect: (index: number) => void;
 }
@@ -209,14 +212,14 @@ class GlassSegment extends Component<GlassSegmentViewModel> {
   }
 
   private renderLabel(): void {
-    const { label, highlighted, compact, theme } = this.viewModel;
+    const { label, highlighted, compact, onLens, theme } = this.viewModel;
     const { type } = GLASS_METRICS;
     const style = compact ? (highlighted ? type.labelStrong : type.label) : highlighted ? type.bodyStrong : type.body;
     <label
       {...style}
       value={label}
       textAlign="center"
-      color={highlighted ? theme.primaryText : theme.secondaryText}
+      color={highlighted ? (onLens ? theme.primaryText : theme.selectionText) : theme.secondaryText}
     />;
   }
 

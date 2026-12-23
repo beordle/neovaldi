@@ -77,7 +77,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
   }
 
   onRender(): void {
-    const { primaryText, trackFill, selectionTint, accentText } = this.themeSource.resolve();
+    const { primaryText, trackFill, selectionTint, selectionText, accentText } = this.themeSource.resolve();
     const selected = REACTION_EMOJIS[this.state.reactionIdx];
     <ExhibitCard
       material="row"
@@ -142,7 +142,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
             accessibilityLabel={em.name}
             onTap={this.emojiHandlers[ei]}
           >
-            <GlassIcon name={em.icon} size={26} color={primaryText} />
+            <GlassIcon name={em.icon} size={26} color={selectionText} />
           </LiquidGlass>;
         })}
       </LiquidGlass>

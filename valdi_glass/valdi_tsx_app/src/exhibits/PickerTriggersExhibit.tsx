@@ -71,7 +71,7 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
             justifyContent="center"
             alignItems="center"
           >
-            <label {...type.captionStrong} value={`${badgeCount}`} textAlign="center" color={theme.onStatus} width={18} />
+            <label {...type.captionStrong} value={`${badgeCount}`} textAlign="center" color={theme.onDestructive} width={18} />
           </view>
         ) : undefined}
       </ExhibitCard>

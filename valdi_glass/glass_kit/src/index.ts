@@ -40,6 +40,8 @@ export {
   makeGlassMetrics,
   pillRadius,
   textStyle,
+  touchArea,
+  touchExtension,
 } from './GlassMetrics';
 export type { GlassMetrics, GlassMetricsBase, GlassTextStyle } from './GlassMetrics';
 export { GlassMotion } from './GlassMotion';
@@ -62,8 +64,24 @@ export type { GlassSliderViewModel } from './GlassSlider';
 export { JfaGlass, LiquidGlass, MeshGradient, OpticalView, VariableBlur } from './GlassSurface';
 export { GlassTabBar } from './GlassTabBar';
 export type { GlassTabBarItem, GlassTabBarViewModel } from './GlassTabBar';
-export { averageColor, luminance, readableOn, rgbNumber, shade, withAlpha } from './GlassColor';
-export { DARK_GLASS_THEME, LIGHT_GLASS_THEME, makeGlassTheme } from './GlassTheme';
+export {
+  INK,
+  averageColor,
+  blurredColor,
+  contrast,
+  glassOver,
+  luminance,
+  mixColors,
+  opaque,
+  readableOn,
+  renderedOver,
+  rgbNumber,
+  shade,
+  withAlpha,
+} from './GlassColor';
+export { DARK_GLASS_THEME, GLASS_CONTRAST, LIGHT_GLASS_THEME, glassBackdrops, glassColor, makeGlassTheme } from './GlassTheme';
+export { auditGlassTheme } from './GlassThemeAudit';
+export type { GlassThemeCheck } from './GlassThemeAudit';
 export type { GlassTheme, GlassThemeSeed } from './GlassTheme';
 export { GlassKeyboard, GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
 export { GlassStore, GlassStoreReader } from './GlassStore';

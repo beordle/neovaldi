@@ -129,5 +129,5 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe): GlassThemeSeed
   // Cards take the dominant hue, a step lighter than the wallpaper's dark end so they read as
   // coloured glass rather than as holes.
   const surface = oklchToHex(0.3, baseChroma * 0.9, root);
-  return { isLight: recipe.isLight, wallpaper, accent, surfaces: 'deep', surface };
+  return { isLight: recipe.isLight, wallpaper, accent, surface };
 }

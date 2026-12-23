@@ -1,5 +1,4 @@
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
-import { withAlpha } from 'glass_kit/src/GlassColor';
 import { DragGesture, DragRelease, DragSample } from 'glass_kit/src/GlassDrag';
 import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
@@ -80,7 +79,8 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
 
   onRender(): void {
     const s = this.state;
-    const { primaryText, secondaryText, accent, onAccent, warning, destructive, onStatus } = this.themeSource.resolve();
+    const { primaryText, secondaryText, accent, onAccent, warning, onWarning, warningTint, onWarningTint, destructiveTint, onDestructiveTint } =
+      this.themeSource.resolve();
     <view width="100%" height={72} marginBottom={spacing.gap}>
       {/* Trailing action pills under the row. They stay mounted so they fade as the row closes. */}
       <view
@@ -101,24 +101,24 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           height={62}
           marginRight={spacing.rowGap}
           borderRadius={radius.tile}
-          glassTint={withAlpha(warning, 0.68)}
+          glassTint={warningTint}
           justifyContent="center"
           alignItems="center"
           onTap={this.onTogglePinned}
         >
-          <label {...type.labelStrong} value={s.swipePinned ? '取消' : '置顶'} textAlign="center" color={onStatus} width={48} />
+          <label {...type.labelStrong} value={s.swipePinned ? '取消' : '置顶'} textAlign="center" color={onWarningTint} width={48} />
         </LiquidGlass>
         <LiquidGlass
           {...GlassMaterials.chip}
           width={56}
           height={62}
           borderRadius={radius.tile}
-          glassTint={withAlpha(destructive, 0.68)}
+          glassTint={destructiveTint}
           justifyContent="center"
           alignItems="center"
           onTap={this.onArchive}
         >
-          <label {...type.labelStrong} value="归档" textAlign="center" color={onStatus} width={48} />
+          <label {...type.labelStrong} value="归档" textAlign="center" color={onDestructiveTint} width={48} />
         </LiquidGlass>
       </view>
       {/* The row itself */}
@@ -143,7 +143,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           alignItems="center"
           marginRight={12}
         >
-          <GlassIcon name={s.swipePinned ? 'star' : 'mail'} size={22} color={s.swipePinned ? onStatus : onAccent} />
+          <GlassIcon name={s.swipePinned ? 'star' : 'mail'} size={22} color={s.swipePinned ? onWarning : onAccent} />
         </view>
         <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} justifyContent="center">
           <layout flexDirection="row" alignItems="center" height={type.title.height}>

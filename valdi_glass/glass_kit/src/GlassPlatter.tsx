@@ -3,6 +3,8 @@ import { PRESSED_DIM, PressableComponent } from './GlassPress';
 import { DARK_GLASS_THEME, LIGHT_GLASS_THEME } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
+const CLEAR = 'rgba(0,0,0,0)';
+
 export interface GlassPlatterViewModel extends SurfaceViewAttributes {
   /**
    * Whether the glass this platter sits on is light, which picks the fill that reads against it.
@@ -11,6 +13,11 @@ export interface GlassPlatterViewModel extends SurfaceViewAttributes {
   light?: boolean;
   /** Replaces the neutral fill, for a platter that carries a colour (a selected or tinted state). */
   fillColor?: string;
+  /**
+   * Leaves the platter without a fill until a finger is on it, for rows that a hairline already
+   * separates: a menu's. Defaults to false.
+   */
+  flat?: boolean;
   children?: unknown;
 }
 
@@ -26,11 +33,11 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
   onRender(): void {
-    const { children, light: lightOverride, fillColor, onTap, onTouchStart, onTouchEnd, opacity, ...attributes } = this.viewModel;
+    const { children, light: lightOverride, fillColor, flat, onTap, onTouchStart, onTouchEnd, opacity, ...attributes } = this.viewModel;
     const theme = this.themeSource.resolve(
       lightOverride === undefined ? undefined : lightOverride ? LIGHT_GLASS_THEME : DARK_GLASS_THEME,
     );
-    const neutral = this.state.pressed ? theme.platterPressedFill : theme.platterFill;
+    const neutral = this.state.pressed ? theme.platterPressedFill : flat ? CLEAR : theme.platterFill;
     if (!this.tappable) {
       <view {...attributes} opacity={opacity} backgroundColor={fillColor ?? neutral}>
         <slot />
