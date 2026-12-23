@@ -4,6 +4,7 @@ import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { ElementRef } from 'valdi_core/src/ElementRef';
+import { Lazy } from 'valdi_core/src/Lazy';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
 
@@ -70,9 +71,12 @@ const SCOPE_CATEGORIES: Array<{ label: string; id: number }> = [
 const STREAM_ROW_COUNT = 108;
 /** Row ids of the stream start above the table's, so one selection covers both lists. */
 const STREAM_ID_BASE = 100;
-/** How far the fling button scrolls, in points. */
+/** Heights of the stream's two kinds of row: the glass card and the plain one. */
+const STREAM_GLASS_ROW_HEIGHT = 54;
+const STREAM_PLAIN_ROW_HEIGHT = 46;
 /** The list is never shorter than this, however short the screen: a few rows of each section. */
 const LIST_MIN_HEIGHT = 240;
+/** How far the fling button scrolls, in points. */
 const FLING_DISTANCE = 1800;
 
 interface MacListBenchState {
@@ -362,55 +366,62 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
             const isGlassCard = idx % 2 === 0;
             const isPicked = s.tableSelectedId === STREAM_ID_BASE + rowNum;
 
-            if (isGlassCard) {
-              <LiquidGlass
-                width="100%"
-                height={54}
-                borderRadius={TRAY_CARD_RADIUS}
-                marginBottom={spacing.rowGap}
-                glassBlurRadius={1.25}
-                glassTint={isPicked ? focusTint : surfaceTint}
-                bevelWidth={7}
-                refractStrength={7}
-                rimIntensity={0.74}
-                glassMaterial={activeMaterial}
-                flexDirection="row"
-                alignItems="center"
-                paddingLeft={12}
-                paddingRight={14}
-                onTap={this.streamRowHandlers[idx]}
-              >
-                <view width={height.well} height={height.well} borderRadius={radius.well} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={11}>
-                  <GlassIcon name={item.icon} size={16} color={primaryText} />
-                </view>
-                <view flexDirection="column" flexGrow={1} flexShrink={1} justifyContent="center" marginRight={8}>
-                  <label {...type.bodyStrong} value={item.title} color={primaryText} width="100%" />
-                  <label {...type.caption} value={item.sub} color={secondaryText} width="100%" />
-                </view>
-                <label {...type.label} value={item.meta} textAlign="right" color={secondaryText} width={44} marginRight={4} />
-                <GlassIcon name="chevronRight" size={14} color={secondaryText} marginRight={-4} />
-              </LiquidGlass>;
-            } else {
-              <GlassPressable
-                width="100%"
-                height={46}
-                borderRadius={TRAY_CARD_RADIUS}
-                marginBottom={spacing.rowGap}
-                backgroundColor={isPicked ? selectedRowFill : platterFill}
-                flexDirection="row"
-                alignItems="center"
-                paddingLeft={12}
-                paddingRight={14}
-                onTap={this.streamRowHandlers[idx]}
-              >
-                <view width={height.well} height={height.well} borderRadius={radius.well} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={12}>
-                  <GlassIcon name={item.icon} size={14} color={secondaryText} />
-                </view>
-                <label {...type.body} value={item.title} color={primaryText} flexGrow={1} flexShrink={1} />
-                <label {...type.caption} value={`#${rowNum}`} textAlign="right" color={secondaryText} width={36} marginRight={4} />
-                <GlassIcon name="chevronRight" size={14} color={secondaryText} marginRight={-4} />
-              </GlassPressable>;
-            }
+            // A row is built when it first scrolls into view; until then its place is held at its height.
+            <Lazy
+              key={`stream${rowNum}`}
+              width="100%"
+              height={(isGlassCard ? STREAM_GLASS_ROW_HEIGHT : STREAM_PLAIN_ROW_HEIGHT) + spacing.rowGap}
+            >
+              {isGlassCard ? (
+                <LiquidGlass
+                  width="100%"
+                  height={STREAM_GLASS_ROW_HEIGHT}
+                  borderRadius={TRAY_CARD_RADIUS}
+                  marginBottom={spacing.rowGap}
+                  glassBlurRadius={1.25}
+                  glassTint={isPicked ? focusTint : surfaceTint}
+                  bevelWidth={7}
+                  refractStrength={7}
+                  rimIntensity={0.74}
+                  glassMaterial={activeMaterial}
+                  flexDirection="row"
+                  alignItems="center"
+                  paddingLeft={12}
+                  paddingRight={14}
+                  onTap={this.streamRowHandlers[idx]}
+                >
+                  <view width={height.well} height={height.well} borderRadius={radius.well} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={11}>
+                    <GlassIcon name={item.icon} size={16} color={primaryText} />
+                  </view>
+                  <view flexDirection="column" flexGrow={1} flexShrink={1} justifyContent="center" marginRight={8}>
+                    <label {...type.bodyStrong} value={item.title} color={primaryText} width="100%" />
+                    <label {...type.caption} value={item.sub} color={secondaryText} width="100%" />
+                  </view>
+                  <label {...type.label} value={item.meta} textAlign="right" color={secondaryText} width={44} marginRight={4} />
+                  <GlassIcon name="chevronRight" size={14} color={secondaryText} marginRight={-4} />
+                </LiquidGlass>
+              ) : (
+                <GlassPressable
+                  width="100%"
+                  height={STREAM_PLAIN_ROW_HEIGHT}
+                  borderRadius={TRAY_CARD_RADIUS}
+                  marginBottom={spacing.rowGap}
+                  backgroundColor={isPicked ? selectedRowFill : platterFill}
+                  flexDirection="row"
+                  alignItems="center"
+                  paddingLeft={12}
+                  paddingRight={14}
+                  onTap={this.streamRowHandlers[idx]}
+                >
+                  <view width={height.well} height={height.well} borderRadius={radius.well} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={12}>
+                    <GlassIcon name={item.icon} size={14} color={secondaryText} />
+                  </view>
+                  <label {...type.body} value={item.title} color={primaryText} flexGrow={1} flexShrink={1} />
+                  <label {...type.caption} value={`#${rowNum}`} textAlign="right" color={secondaryText} width={36} marginRight={4} />
+                  <GlassIcon name="chevronRight" size={14} color={secondaryText} marginRight={-4} />
+                </GlassPressable>
+              )}
+            </Lazy>;
           })}
       </scroll>
     </view>;
