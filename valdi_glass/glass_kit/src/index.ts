@@ -19,6 +19,8 @@ export type {
 } from './GlassAttributes';
 export { GlassButton } from './GlassButton';
 export type { GlassButtonRole, GlassButtonViewModel } from './GlassButton';
+export { GlassDeferred } from './GlassDeferred';
+export type { GlassDeferredViewModel } from './GlassDeferred';
 export { DragGesture, DraggableComponent } from './GlassDrag';
 export type { DragAxis, DragDirection, DragGestureConfig, DragHandlers, DragRelease, DragSample, DragState } from './GlassDrag';
 export { RUBBER_BAND_LIMIT, Track, clamp, rubberBand, rubberBandClamp } from './GlassGeometry';
