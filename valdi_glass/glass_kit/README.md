@@ -898,7 +898,8 @@ private onScroll = (event: ScrollEvent): void => {
 
 | 位置 | 内容 |
 |---|---|
-| `TahoeGlassApp.tsx` | 展馆的根。拥有主题选择、当前标签、哪个浮层在呈现、横幅和撤销提示；创建并提供所有仓库（主题、键盘、光学设置、色样、日期、下拉菜单、显示设置、放大镜、主题选择）；宿主给的 `compact` 为真时用 `GlassPager` 渲染五页，否则渲染宽屏布局 `DesktopGallery` |
+| `TahoeGlassApp.tsx` | 展馆的根。拥有主题选择、当前标签、哪个浮层在呈现、横幅和撤销提示；创建并提供所有仓库（主题、键盘、光学设置、色样、日期、下拉菜单、显示设置、放大镜、主题选择）；宿主给的 `compact` 为真时用 `GlassPager` 渲染六页（五个标签的页和组件目录），否则渲染宽屏布局 `DesktopGallery` |
+| `catalogue/` | 组件目录页：登记表、样品和页面，见下面「组件目录页」 |
 | `pages/` | 每个标签一页（`ControlCenterTab`、`ControlsTab`、`ModalsTab`、`ListTab`、`InteractiveTab`），以及宽屏布局 `DesktopGallery`。页只是把展品排起来，把根给的回调分下去 |
 | `exhibits/` | 展品，一种材质或一种控件一个。`Exhibit.ts` 是拥有自己状态的展品的基类和 `ExhibitMemory`；`ExhibitCard.tsx` 是展品所在的玻璃卡片 |
 | `overlays/` | 浮在页面之上的表面（提示框、操作列表、面板、日期选择器、菜单、横幅、撤销提示……），都建在 `GlassOverlay` 上。`OverlayId.ts` 列出一次只呈现一个的浮层（锚点计算在库的 `GlassAnchor.ts`）；`PresentedOverlay.ts` 是它们的基类 |
@@ -918,6 +919,28 @@ private onScroll = (event: ScrollEvent): void => {
 6. 跑第 15 节的两个检查。
 
 `ExhibitMemory` 的作用：标签页是常驻的，但页面换展品或布局在手机与桌面间切换时，展品会被卸载；它在离开时把状态交给 `memory`，回来时取回。它还知道哪些展品活着，所以按名字发给某个展品的改动（如撤销）能到达此刻在屏幕上的那个实例。
+
+### 组件目录页
+
+展馆里有一页不是演示而是清单：库导出的每个组件一格活的样品，其余导出（仓库、颜色运算、尺寸、手势基类……）一份索引。手机布局里它是「控件」标签的第二页，用页头下的「控件演示 / 组件目录」切换（底栏不加第六个标签：320 点宽时每个标签只剩 30 点）；宽屏布局里是侧栏顶上的「展馆 / 组件目录」。页内顶上固定着按名字筛选的文本框和分类索引，点分类跳到那一类，滚动时索引跟着走。
+
+| 位置（`valdi_tsx_app/src/catalogue/`） | 内容 |
+|---|---|
+| `CatalogueEntries.ts` | 登记表，唯一的事实来源。`COMPONENT_ENTRIES`（组件）与 `INDEX_ENTRIES`（其余的值）：每项有 `name`（导出的标识符）、`kind`、`layer`（分类）、`summary`（一行中文）、`types`（随它导出的类型） |
+| `CatalogueSpecimens.tsx` | `SPECIMENS: Record<ComponentName, Specimen>`：每个组件的样品，带它的高度和它是立在壁纸上还是放在卡片里 |
+| `specimens/` | 样品组件，按分类一个文件；`Specimen.tsx` 是排样品用的 `SpecimenRow`、`SpecimenCase`、`SpecimenNote` 和高度的算法 |
+| `CataloguePage.tsx`、`CatalogueLayout.ts` | 页面本身，以及「每一类从哪里开始」的纯计算 |
+| `CatalogueActions.ts` | 样品向展馆要的东西：呈现展馆已有的浮层。目录自己不挂浮层 |
+
+库里加了导出之后：
+
+1. 在 `CatalogueEntries.ts` 里加一项。是组件（能写成 JSX 标签的具体类）就进 `COMPONENT_ENTRIES`，否则进 `INDEX_ENTRIES`；随它导出的类型写进某一项的 `types`。
+2. 组件还要在 `specimens/` 里写样品，登记进 `SPECIMENS`：把它有意义的变体和状态并排放在 `SpecimenCase` 里，每格一个说明；只用组件真有的属性。高度用 `rowsHeight(...)` 事先算出，因为每一项都放在 `GlassDeferred` 里，看到时或轮到时才构建。组件自己是玻璃的，`onWallpaper` 为真（玻璃不采样玻璃，放进卡片里看不出它本来的样子）；否则样品放在这一项的卡片里，用凹陷而不是再套一层玻璃。
+3. 在本文档里写它（第 15 节的规格也查这一条）。
+
+完整性由规格 `valdi_tsx_app/test/Catalogue.spec.ts` 保证，它在 node 里读 `glass_kit/src/index.ts` 和它指向的源文件：导出的每个组件类（继承链到 `Component` / `StatefulComponent` 的非抽象类）必须有且只有一项组件登记，登记的组件必须真被导出；每个导出，值或类型，必须恰好被登记一次；每个导出的名字必须出现在本文档里。少登记一项，`run_kit_specs.sh` 就失败并说出名字；少一个样品，`check_kit_types.sh` 失败。
+
+`node valdi_glass/tools/catalogue_shots.mjs <baseUrl> <outDir>` 在三个视口、默认主题与浅色主题下把目录逐类截图，页面控制台有任何错误就以 1 退出。
 
 ## 15. 检查
 
