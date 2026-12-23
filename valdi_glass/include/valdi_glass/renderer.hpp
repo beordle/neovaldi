@@ -58,14 +58,15 @@ public:
     }
     virtual void unregister_external_texture(uint64_t tex_id) { (void)tex_id; }
 
-    // Which of the renderer's two ways of turning a scene into a frame is used. Off (the
-    // default): the renderer's own compositor, with its own retained layers, damage areas and
-    // incremental present. On: the steps of the FramePlanner (frame_plan.hpp), the planner
-    // the Web compositor executes the plans of; what is kept between frames and what is
-    // redrawn is then the planner's decision too (PLAN.md A4, stages 1-4 of 5).
+    // Which of the renderer's two ways of turning a scene into a frame is used. On (the
+    // default): the steps of the FramePlanner (frame_plan.hpp), the planner the Web compositor
+    // executes the plans of; what is kept between frames and what is redrawn is the planner's
+    // decision too. Off: the renderer's own compositor, with its own retained layers, damage
+    // areas and incremental present, kept until the plan has been run on a device (PLAN.md A4,
+    // stage 5).
     // A host calls this once, after creating the renderer and before the first frame; calling
     // it later is allowed and makes the next frame start from nothing. Setting the environment
-    // variable VALDI_GLASS_FRAME_PLAN=1 before the renderer is created turns it on as well.
+    // variable VALDI_GLASS_FRAME_PLAN=0 before the renderer is created turns it off as well.
     virtual void set_use_frame_plan(bool on) { (void)on; }
     virtual bool uses_frame_plan() const { return false; }
     // The plan of the last frame rendered with the frame plan on; all zero before one.

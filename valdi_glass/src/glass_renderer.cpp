@@ -161,7 +161,7 @@ public:
         }
         // Read once: see IGlassRenderer::set_use_frame_plan.
         const char* env = std::getenv("VALDI_GLASS_FRAME_PLAN");
-        use_plan_ = env != nullptr && env[0] == '1' && env[1] == '\0';
+        use_plan_ = !(env != nullptr && env[0] == '0' && env[1] == '\0');
         // Read once: see IGlassRenderer::set_frame_plan_retained.
         const char* retain = std::getenv("VALDI_GLASS_FRAME_PLAN_RETAIN");
         plan_retained_ = !(retain != nullptr && retain[0] == '0' && retain[1] == '\0');
@@ -1646,8 +1646,9 @@ private:
     //   - whether the background is drawn again (hash_layer_batches here, GlassScene::background_hash there);
     //   - which JFA fields are kept (one, keyed by size and kind; the plan: kJfaFieldSlots, keyed
     //     by glyph and atlas packing).
-    // What this path adds on top by its own rules: off-screen culling, and its own retained
-    // content and overlay targets, layer hashes, damage areas and incremental present. The
+    // What this path adds on top by its own rules: its own off-screen culling (batch_is_visible;
+    // the plan culls by what each vertex stage draws), and its own retained content and overlay
+    // targets, layer hashes, damage areas and incremental present. The
     // plan has the last four as the planner's decisions (FramePlanInputs::retained_layers);
     // the ones below are what stage 5 of PLAN.md A4 deletes.
     void encode_scene(IRhiCommandEncoder& enc,
@@ -2207,7 +2208,7 @@ private:
     RhiTextureHandle jfa_cached_tex_{};
 
     // The frame plan path.
-    bool use_plan_ = false;
+    bool use_plan_ = true;
     bool plan_retained_ = true;
     bool measure_work_ = false;
     FrameWork work_{};
