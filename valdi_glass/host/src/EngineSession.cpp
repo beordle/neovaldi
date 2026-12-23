@@ -105,6 +105,8 @@ constexpr double kSyntheticTapSeconds = 0.05;
 constexpr double kAccessibilityWalkIntervalSeconds = 0.12;
 // The most elements a walk hands out. A screen with more is cut short, not walked for longer.
 constexpr size_t kMaxAccessibilityNodes = 800;
+// How many controls without a name are logged before the session stops saying so.
+constexpr size_t kMaxNamelessReports = 32;
 
 const char* keyName(Key key) {
     switch (key) {
@@ -1328,6 +1330,57 @@ struct AccessibilityWalk {
 
 } // namespace
 
+namespace {
+
+const char* roleName(AccessibilityRole role) {
+    switch (role) {
+        case AccessibilityRole::Slider:
+            return "slider";
+        case AccessibilityRole::Input:
+            return "text field";
+        case AccessibilityRole::Link:
+            return "link";
+        case AccessibilityRole::CheckBox:
+            return "checkbox";
+        case AccessibilityRole::Radio:
+            return "radio";
+        case AccessibilityRole::KeyboardKey:
+            return "key";
+        default:
+            return "button";
+    }
+}
+
+} // namespace
+
+// Logs each control of the tree that has nothing to be called by, once: neither a label of its
+// own nor text inside it, so a screen reader can only say "button". Whoever wrote the control is
+// told where it is; nothing else can tell them, since the name may come from the control's
+// content and is known only here.
+void EngineSession::reportNamelessControls() {
+    for (const auto& node : _accessibility) {
+        if (_namelessReported.size() >= kMaxNamelessReports) {
+            return;
+        }
+        if (!isInteractiveRole(node.role) || !node.label.empty() ||
+            std::find(_namelessReported.begin(), _namelessReported.end(), node.id) != _namelessReported.end()) {
+            continue;
+        }
+        _namelessReported.push_back(node.id);
+        char message[224];
+        std::snprintf(message,
+                      sizeof(message),
+                      "Accessibility: the %s at (%.0f, %.0f), %.0f by %.0f points, has no name. Give it an "
+                      "accessibilityLabel, or a label inside it.",
+                      roleName(node.role),
+                      static_cast<double>(node.x),
+                      static_cast<double>(node.y),
+                      static_cast<double>(node.width),
+                      static_cast<double>(node.height));
+        _platform->log(Valdi::LogTypeWarn, message);
+    }
+}
+
 // Walks the tree now and, if it is not the one last handed out, hands it out.
 void EngineSession::refreshAccessibility() {
     _accessibilityStale = false;
@@ -1344,6 +1397,7 @@ void EngineSession::refreshAccessibility() {
     }
     _accessibility = std::move(nodes);
     ++_accessibilityRevision;
+    reportNamelessControls();
     rememberFocus();
     if (_accessibilityObserved) {
         _platform->accessibilityChanged();
