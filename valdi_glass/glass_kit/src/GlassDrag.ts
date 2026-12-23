@@ -441,12 +441,10 @@ function releaseVelocity(travel: number, elapsed: number): number {
 /**
  * When the event happened, in seconds.
  *
- * TODO: the glass engine does not fill in `eventTime` yet (`populateTouchEvent` and
- * `populateDragEvent` in its `LayerClass.cpp`), so this is the time the event reached the
- * component: late by however long delivery took, and the same for events delivered together.
- * The floor on the stretch a velocity is measured over and the cap on the velocity are what
- * keep a release sane meanwhile; once the engine reports the time, velocities get exact and
- * neither bound should be reached.
+ * The engine reports it on the touch-event clock. A host that does not falls back to the time
+ * the event reached the component, late by however long delivery took and the same for events
+ * delivered together; the floor on the stretch a velocity is measured over and the cap on the
+ * velocity keep a release sane there.
  */
 function eventTime(event: TouchEvent): number {
   return event.eventTime ?? Date.now() / 1000;
