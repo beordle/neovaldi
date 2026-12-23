@@ -10,8 +10,9 @@
 //
 // Controls are found by their accessible names (smoke_lib.mjs), and each overlay is checked to
 // be open before its picture is taken. The script exits with 1 if a control is missing, an
-// overlay did not open, a picture never came to rest, or the page logged an error: pictures
-// of the wrong thing compare equal run after run and prove nothing.
+// overlay did not open, a picture never came to rest, the page logged an error, or any of the
+// ten pictures was not taken: pictures of the wrong thing, and pictures that are not there,
+// compare equal run after run and prove nothing.
 const [url, out, query = 'debug'] = process.argv.slice(2);
 if (!url || !out) {
   console.error('usage: node tools/visual/shots.js <baseUrl> <outDir> [query]');
@@ -22,6 +23,9 @@ if (!url || !out) {
   const { DESKTOP, PHONE, Session, launchBrowser } = await import('./smoke_lib.mjs');
   const browser = await launchBrowser();
   const errors = [];
+  /** The pictures compare.py is given. Each must have been taken by the end. */
+  const PICTURES = ['tab0', 'scrolled', 'sheet', 'tab1', 'popover', 'tab2', 'alert', 'tab3', 'tab4', 'desktop'];
+  const taken = new Set();
 
   /** Runs `body` on a newly loaded page; whatever it throws or the page logs is an error of this run. */
   const onPage = async (viewport, body) => {
@@ -36,6 +40,7 @@ if (!url || !out) {
   };
   const rest = async (session, name) => {
     const shot = await session.settle(name, { everyMs: 1500 });
+    taken.add(name);
     if (!shot.settled) {
       errors.push(`UNSETTLED ${name}`);
     }
@@ -75,6 +80,11 @@ if (!url || !out) {
   await onPage(DESKTOP, session => rest(session, 'desktop'));
 
   await browser.close();
+  const untaken = PICTURES.filter(name => !taken.has(name));
+  if (untaken.length > 0) {
+    errors.push(`NOT TAKEN ${untaken.join(' ')}`);
+  }
+  console.log(`${taken.size} of ${PICTURES.length} pictures taken`);
   console.log('ERRS', JSON.stringify(errors.slice(0, 8)));
   process.exit(errors.length === 0 ? 0 : 1);
 })();

@@ -10,7 +10,9 @@
 //   --viewport  run one viewport only
 //   --only      run only the groups whose name contains this text (see GROUPS below)
 //
-// It exits with 1 if any step fails. A step fails when
+// It exits with 2, having run nothing, if --viewport and --only together leave no step to run:
+// a run that checked nothing is not a run that passed. It exits with 1 if any step fails. A step
+// fails when
 //   - the control it should tap is not on screen under the name the script knows it by,
 //   - the tap changes nothing: the overlay's own elements are not in the accessibility mirror
 //     afterwards, or the pixels where they are did not change,
@@ -736,17 +738,30 @@ const GROUPS = {
   ],
 };
 
-const started = Date.now();
-for (const viewport of [PHONE, DESKTOP]) {
-  if (onlyViewport && onlyViewport !== viewport.name) {
-    continue;
+/** What --viewport and --only leave of GROUPS: each viewport with the groups of it that run. */
+const selected = [PHONE, DESKTOP]
+  .filter(viewport => !onlyViewport || onlyViewport === viewport.name)
+  .map(viewport => ({ viewport, groups: GROUPS[viewport.name].filter(group => !onlyGroup || group.name.includes(onlyGroup)) }))
+  .filter(({ groups }) => groups.length > 0);
+const selectedSteps = selected.reduce((sum, { groups }) => sum + groups.reduce((n, group) => n + group.steps.length, 0), 0);
+if (selectedSteps === 0) {
+  const asked = [onlyViewport && `--viewport ${onlyViewport}`, onlyGroup && `--only ${onlyGroup}`].filter(Boolean).join(' ');
+  console.error(`interaction_smoke: ${asked || 'the run'} selects no step, so nothing would be checked. What there is:`);
+  for (const [viewportName, groups] of Object.entries(GROUPS)) {
+    console.error(`  --viewport ${viewportName}`);
+    for (const group of groups) {
+      console.error(`    --only ${group.name}: ${group.steps.map(([stepName]) => stepName).join(', ')}`);
+    }
   }
+  await browser.close();
+  process.exit(2);
+}
+
+const started = Date.now();
+for (const { viewport, groups } of selected) {
   const outDir = `${outRoot}/${viewport.name}`;
   fs.mkdirSync(outDir, { recursive: true });
-  for (const group of GROUPS[viewport.name]) {
-    if (onlyGroup && !group.name.includes(onlyGroup)) {
-      continue;
-    }
+  for (const group of groups) {
     const logs = [];
     let session;
     const closeSession = async () => {
@@ -787,6 +802,10 @@ for (const viewport of [PHONE, DESKTOP]) {
 }
 await browser.close();
 
+// Every selected step has a row, passed or failed; fewer means steps were dropped on the way.
+if (report.rows.length < selectedSteps) {
+  report.add('-', '-', 'every selected step ran', 'FAIL', `${report.rows.length} of ${selectedSteps} steps have a result`);
+}
 report.print();
 console.log(`\nControls seen without an accessible name: ${unnamedControls.size === 0 ? 'none' : ''}`);
 for (const control of unnamedControls) {

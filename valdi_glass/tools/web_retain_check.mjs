@@ -14,6 +14,8 @@
 //   - any run logged a console error or threw;
 //   - the third run did not in fact keep layers (an engine built before the switch existed),
 //     unless --allow-unretained is given;
+//   - there is no step to compare (an empty --steps file), or the three runs did not all
+//     record the same steps;
 //   - a step differs between the two runs in full. The page then does not show the same
 //     thing twice for the same input (an animation that never ends, a step that depends on
 //     the clock), and that step proves nothing either way: it is reported as such, and the
@@ -313,6 +315,10 @@ function savePng(dir, name, dataUrl) {
 async function main() {
   const opt = parseArgs(process.argv.slice(2));
   const steps = opt.steps ? JSON.parse(fs.readFileSync(opt.steps, 'utf8')) : STEPS;
+  if (!Array.isArray(steps) || steps.length === 0) {
+    console.error(`web_retain_check: ${opt.steps} holds no steps (a JSON array of them is expected), so nothing would be compared`);
+    process.exit(2);
+  }
   if (opt.out) fs.mkdirSync(opt.out, { recursive: true });
   const { chromium } = loadPlaywright();
   const browser = await chromium.launch({
@@ -330,7 +336,15 @@ async function main() {
     const keys = ['frames', 'steps', 'draws', 'captures', 'blurPasses', 'copies'];
     const sum = { full: Object.fromEntries(keys.map((k) => [k, 0])), kept: Object.fromEntries(keys.map((k) => [k, 0])) };
     const picture = (r) => (r.pictures ? r.pictures.join() : r.hash);
-    for (let i = 0; i < full.results.length; i++) {
+    // The comparison below walks the first run's records. None, or runs that recorded different
+    // things, would leave steps uncompared and still end in "ok".
+    const recorded = (run) => run.results.map((r) => r.name).join('\n');
+    if (full.results.length === 0) failures.push('no step recorded a picture, so nothing was compared');
+    if (recorded(again) !== recorded(full) || recorded(kept) !== recorded(full)) {
+      failures.push(`the three runs did not record the same steps (${full.results.length}, ${again.results.length} and ${kept.results.length} pictures)`);
+    }
+    const comparable = Math.min(full.results.length, again.results.length, kept.results.length);
+    for (let i = 0; i < comparable; i++) {
       const a = full.results[i], a2 = again.results[i], b = kept.results[i];
       for (const k of keys) { sum.full[k] += a.work[k]; sum.kept[k] += b.work[k]; }
       const save = () => {
@@ -378,7 +392,7 @@ async function main() {
     for (const f of failures) console.log('  ' + f);
     process.exit(1);
   }
-  console.log('\nok: every step shows the same pixels with kept layers as in full, and no console errors');
+  console.log(`\nok (${steps.length} steps): every step shows the same pixels with kept layers as in full, and no console errors`);
 }
 
 main().catch((err) => {

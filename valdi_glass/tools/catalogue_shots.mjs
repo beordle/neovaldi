@@ -1,7 +1,8 @@
 // Screenshots of the gallery's component catalogue, category by category, in the theme the
 // gallery opens with and in the light one, at a phone's size, a narrow phone's and the wide
 // layout's. It exits with 1 if the page logs an error at any point (a duplicate key, for one,
-// throws at render and shows nowhere else), or if it could not get where a picture is taken.
+// throws at render and shows nowhere else), if it could not get where a picture is taken, or if
+// a viewport ends with fewer pictures than its two walks must take.
 //
 //   node tools/catalogue_shots.mjs <baseUrl> <outDir> [query]
 //
@@ -48,6 +49,9 @@ const FILTER_FIELD = '按名字筛选组件';
 
 const errors = [];
 const browser = await launchBrowser();
+/** Pictures taken so far. A walk takes one of each category and at least one of the list. */
+let pictures = 0;
+const PICTURES_PER_WALK = CATEGORIES.length + 1;
 
 /** Waits for the picture to stop changing, writes it to `name`.png and returns it. */
 async function settle(session, name) {
@@ -55,6 +59,7 @@ async function settle(session, name) {
   if (!shot.settled) {
     errors.push(`UNSETTLED ${name}`);
   }
+  pictures++;
   console.log(name);
   return shot;
 }
@@ -97,6 +102,7 @@ async function walk(session, prefix) {
 for (const viewport of VIEWPORTS) {
   const session = await Session.open(browser, url, viewport, { outDir: out, query });
   const names = viewport.name === 'desktop' ? NAMES.desktop : NAMES.phone;
+  const picturesBefore = pictures;
   try {
     for (const name of names.open) {
       await select(session, name);
@@ -110,6 +116,9 @@ for (const viewport of VIEWPORTS) {
     errors.push(`${viewport.name}: ${String(error.message ?? error)}`);
     await session.shot(`${viewport.name}-FAILED`).catch(() => {});
   }
+  if (pictures - picturesBefore < 2 * PICTURES_PER_WALK) {
+    errors.push(`${viewport.name}: ${pictures - picturesBefore} pictures taken, at least ${2 * PICTURES_PER_WALK} expected`);
+  }
   errors.push(...session.badLogs().map(line => `${viewport.name}: ${line}`));
   await session.close();
 }
@@ -122,4 +131,4 @@ if (errors.length > 0) {
   }
   process.exit(1);
 }
-console.log(`catalogue_shots: OK, no errors; screenshots in ${out}`);
+console.log(`catalogue_shots: OK, ${pictures} pictures, no errors; screenshots in ${out}`);
