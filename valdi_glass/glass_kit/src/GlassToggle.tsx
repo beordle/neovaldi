@@ -10,7 +10,6 @@ const KNOB_SIZE = 26;
 /** Width of the knob while a finger is on the switch: it stretches toward the other side. */
 const PRESSED_KNOB_WIDTH = 32;
 const KNOB_INSET = 2;
-const ON_COLOR = '#34C759';
 /** The touch area reaches this far above and below the track, making it 44pt high. */
 const TOUCH_EXTENSION = (44 - TRACK_HEIGHT) / 2;
 
@@ -53,7 +52,7 @@ class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
       width={TRACK_WIDTH}
       height={TRACK_HEIGHT}
       borderRadius={TRACK_HEIGHT / 2}
-      backgroundColor={value ? ON_COLOR : theme.controlFill}
+      backgroundColor={value ? theme.accent : theme.controlFill}
       touchAreaExtensionTop={TOUCH_EXTENSION}
       touchAreaExtensionBottom={TOUCH_EXTENSION}
       accessibilityCategory="button"

@@ -1,3 +1,4 @@
+import { withAlpha } from 'glass_kit/src/GlassColor';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -44,7 +45,7 @@ export class DockTriggersExhibit extends Component<DockTriggersViewModel> {
         height={78}
         borderRadius={22}
         glassBlurRadius={cardBlur}
-        glassTint={menuOpen ? 'rgba(10,132,255,0.42)' : cardTint}
+        glassTint={menuOpen ? withAlpha(t.theme.accent, 0.42) : cardTint}
         bevelWidth={16}
         refractStrength={menuOpen ? 22 : 14}
         edrSpecularGain={menuOpen ? 2.1 : 1.5}

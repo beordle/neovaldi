@@ -1,4 +1,5 @@
 import { GlassButton } from 'glass_kit/src/GlassButton';
+import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
@@ -36,10 +37,10 @@ interface OverlayViewModel {
   open: boolean;
 }
 
-/** A menu row: its title, its text colour if not the default, and what a tap does. */
+/** A menu row: its title, the theme colour of its text if not the default, and what a tap does. */
 interface MenuRow {
   title: string;
-  color?: string;
+  role?: 'accent' | 'destructive';
   onTap: () => void;
 }
 
@@ -50,8 +51,8 @@ class PopoverMenuOverlay extends Component<OverlayViewModel> {
   }
 
   private readonly rows: MenuRow[] = [
-    { title: '✦ 切换至极光主题', onTap: () => { this.viewModel.app.onSelectNav(0); this.close(); } },
-    { title: '☾ 切换至暗夜主题', onTap: () => { this.viewModel.app.onSelectNav(1); this.close(); } },
+    { title: '✦ 切换至极光主题', onTap: () => { this.viewModel.app.onSelectTheme(0); this.close(); } },
+    { title: '☾ 切换至暗夜主题', onTap: () => { this.viewModel.app.onSelectTheme(1); this.close(); } },
     { title: '◈ 打开材质实验室', onTap: () => { this.viewModel.app.onToggleSheet(); this.close(); } },
     { title: '× 关闭浮层菜单',   onTap: () => this.close() },
   ];
@@ -218,7 +219,7 @@ class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, MaterialSh
             borderRadius={16}
             backgroundColor={
               glassMaterial === mi
-                ? '#0A84FF'
+                ? t.theme.accent
                 : (isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)')
             }
             justifyContent="center"
@@ -229,7 +230,7 @@ class MaterialSheet extends StatefulComponent<MaterialSheetViewModel, MaterialSh
               value={m.label}
               font={systemBoldFont(13)}
               textAlign="center"
-              color={glassMaterial === mi ? '#FFFFFF' : primaryText}
+              color={glassMaterial === mi ? t.theme.onAccent : primaryText}
               width={72}
               height={18}
             />
@@ -350,7 +351,7 @@ class ActionSheetOverlay extends Component<ActionSheetViewModel> {
   private readonly actions: MenuRow[] = [
     {
       title: '导出 4K 无损光学快照',
-      color: '#0A84FF',
+      role: 'accent',
       onTap: () => this.viewModel.app.animateSpring({ actionSheetOpen: false, bannerOpen: true }, GlassMotion.open),
     },
     {
@@ -359,7 +360,7 @@ class ActionSheetOverlay extends Component<ActionSheetViewModel> {
     },
     {
       title: '重置全部光学参数',
-      color: '#FF453A',
+      role: 'destructive',
       onTap: () => this.viewModel.app.onResetOptics(),
     },
   ];
@@ -396,7 +397,7 @@ class ActionSheetOverlay extends Component<ActionSheetViewModel> {
             alignItems="center"
             onTap={act.onTap}
           >
-            <label value={act.title} font={systemBoldFont(15)} textAlign="center" color={act.color ?? primaryText} width={260} height={20} />
+            <label value={act.title} font={systemBoldFont(15)} textAlign="center" color={act.role ? t.theme[act.role] : primaryText} width={260} height={20} />
           </GlassPressable>;
         })}
       </LiquidGlass>
@@ -412,7 +413,7 @@ class ActionSheetOverlay extends Component<ActionSheetViewModel> {
         alignItems="center"
         onTap={this.onCancel}
       >
-        <label value="取消" font={systemBoldFont(16)} textAlign="center" color="#0A84FF" width={120} height={22} />
+        <label value="取消" font={systemBoldFont(16)} textAlign="center" color={t.theme.accent} width={120} height={22} />
       </LiquidGlass>
     </GlassOverlay>;
   }
@@ -433,8 +434,8 @@ class PreviewMenuOverlay extends Component<PreviewMenuViewModel> {
       title: '✦ 应用至全局渲染器',
       onTap: () => this.viewModel.app.animateSpring({ previewMenuOpen: false, bannerOpen: true }, GlassMotion.open),
     },
-    { title: '◈ 切换至晨雾浅色主题', onTap: () => { this.viewModel.app.onSelectNav(2); this.close(); } },
-    { title: '× 关闭聚焦预览', color: '#FF453A', onTap: () => this.close() },
+    { title: '◈ 切换至晨雾浅色主题', onTap: () => { this.viewModel.app.onSelectTheme(2); this.close(); } },
+    { title: '× 关闭聚焦预览', role: 'destructive', onTap: () => this.close() },
   ];
 
   onRender(): void {
@@ -485,7 +486,7 @@ class PreviewMenuOverlay extends Component<PreviewMenuViewModel> {
             paddingLeft={14}
             onTap={row.onTap}
           >
-            <label value={row.title} font={systemBoldFont(13)} color={row.color ?? primaryText} width={200} height={18} />
+            <label value={row.title} font={systemBoldFont(13)} color={row.role ? t.theme[row.role] : primaryText} width={200} height={18} />
           </GlassPressable>;
         })}
       </LiquidGlass>
@@ -533,7 +534,7 @@ class NavDetailOverlay extends Component<NavDetailViewModel> {
           marginRight={12}
           onTap={this.onBack}
         >
-          <label value="‹ 返回" font={systemBoldFont(14)} textAlign="center" color="#0A84FF" width={68} height={20} />
+          <label value="‹ 返回" font={systemBoldFont(14)} textAlign="center" color={t.theme.accent} width={68} height={20} />
         </GlassPlatter>
         <label value="NavigationStack 详情" font={systemBoldFont(17)} color={primaryText} width={200} height={22} />
       </view>
@@ -609,12 +610,12 @@ class DatePickerOverlay extends Component<DatePickerViewModel> {
             width={54}
             height={28}
             borderRadius={14}
-            backgroundColor="#0A84FF"
+            backgroundColor={t.theme.accent}
             justifyContent="center"
             alignItems="center"
             onTap={this.onDone}
           >
-            <label value="完成" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={42} height={16} />
+            <label value="完成" font={systemBoldFont(12)} textAlign="center" color={t.theme.onAccent} width={42} height={16} />
           </GlassPressable>
         </view>
         <view flexDirection="row" justifyContent="space-between" height={22} marginBottom={8}>
@@ -674,6 +675,8 @@ class PullMenuOverlay extends Component<PullMenuViewModel> {
   onRender(): void {
     const { app, t, open, menuChoice, badgeCount } = this.viewModel;
     const { isLight, primaryText, subText, activeMaterial } = t;
+    const { accent, destructive } = t.theme;
+    const chosenFill = withAlpha(accent, 0.22);
     <GlassOverlay open={open} onDismiss={app.onDismissPullMenu} placement="center" scrimColor="rgba(0,0,0,0.28)">
       <LiquidGlass
         {...GlassMaterials.menu}
@@ -696,7 +699,7 @@ class PullMenuOverlay extends Component<PullMenuViewModel> {
             height={40}
             borderRadius={12}
             marginBottom={6}
-            backgroundColor={chosen ? 'rgba(10,132,255,0.22)' : (isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.10)')}
+            backgroundColor={chosen ? chosenFill : (isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.10)')}
             flexDirection="row"
             alignItems="center"
             justifyContent="space-between"
@@ -705,7 +708,7 @@ class PullMenuOverlay extends Component<PullMenuViewModel> {
             onTap={this.choiceHandlers[mi]}
           >
             <label value={mc} font={chosen ? systemBoldFont(14) : systemFont(14)} color={primaryText} width={160} height={18} />
-            <label value={chosen ? '✓' : ''} font={systemBoldFont(15)} textAlign="right" color="#0A84FF" width={24} height={18} />
+            <label value={chosen ? '✓' : ''} font={systemBoldFont(15)} textAlign="right" color={accent} width={24} height={18} />
           </GlassPressable>;
         })}
         <view flexDirection="row" height={36} marginTop={4}>
@@ -721,7 +724,7 @@ class PullMenuOverlay extends Component<PullMenuViewModel> {
             alignItems="center"
             onTap={this.onClearBadge}
           >
-            <label value="清零徽标" font={systemBoldFont(12)} textAlign="center" color="#FF453A" width={96} height={16} />
+            <label value="清零徽标" font={systemBoldFont(12)} textAlign="center" color={destructive} width={96} height={16} />
           </GlassPressable>
           <GlassPressable
             flexGrow={1}
@@ -729,12 +732,12 @@ class PullMenuOverlay extends Component<PullMenuViewModel> {
             flexBasis={0}
             height={36}
             borderRadius={14}
-            backgroundColor="rgba(10,132,255,0.24)"
+            backgroundColor={withAlpha(accent, 0.24)}
             justifyContent="center"
             alignItems="center"
             onTap={this.onAddBadge}
           >
-            <label value="徽标 +1" font={systemBoldFont(12)} textAlign="center" color="#0A84FF" width={96} height={16} />
+            <label value="徽标 +1" font={systemBoldFont(12)} textAlign="center" color={accent} width={96} height={16} />
           </GlassPressable>
         </view>
       </LiquidGlass>
@@ -777,12 +780,12 @@ class UndoToast extends Component<UndoToastViewModel> {
         width={62}
         height={30}
         borderRadius={15}
-        backgroundColor="#0A84FF"
+        backgroundColor={t.theme.accent}
         justifyContent="center"
         alignItems="center"
         onTap={app.onUndo}
       >
-        <label value="撤销" font={systemBoldFont(12)} textAlign="center" color="#FFFFFF" width={48} height={16} />
+        <label value="撤销" font={systemBoldFont(12)} textAlign="center" color={t.theme.onAccent} width={48} height={16} />
       </GlassPressable>
     </LiquidGlass>;
   }

@@ -11,6 +11,7 @@
 #include "valdi_core/cpp/Utils/ValueMap.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 
@@ -30,33 +31,40 @@ valdi_glass::Vec4 valdiPackedColorToLinear(int64_t packed) {
     return valdi_glass::srgb_to_linear(r, g, b, a);
 }
 
-void applyMeshPreset(SkipOpticalState& opt, std::string_view preset) {
-    auto set9 = [&](const float c[9][3]) {
-        for (int i = 0; i < 9; ++i) {
-            opt.mesh_colors[i] = valdi_glass::srgb_to_linear(c[i][0], c[i][1], c[i][2], 1.0f);
-        }
-    };
-    if (preset == "midnight" || preset == "dark") {
-        static constexpr float kDark[9][3] = {
-            {0.05f, 0.06f, 0.14f}, {0.10f, 0.12f, 0.28f}, {0.04f, 0.08f, 0.18f},
-            {0.18f, 0.08f, 0.26f}, {0.09f, 0.20f, 0.36f}, {0.06f, 0.14f, 0.28f},
-            {0.04f, 0.05f, 0.10f}, {0.14f, 0.09f, 0.24f}, {0.05f, 0.07f, 0.14f},
-        };
-        set9(kDark);
-    } else if (preset == "mist" || preset == "light") {
-        static constexpr float kLight[9][3] = {
-            {0.95f, 0.85f, 0.88f}, {0.84f, 0.90f, 0.99f}, {0.80f, 0.93f, 0.98f},
-            {0.97f, 0.89f, 0.80f}, {0.88f, 0.86f, 0.98f}, {0.76f, 0.88f, 0.99f},
-            {0.90f, 0.86f, 0.96f}, {0.84f, 0.92f, 0.98f}, {0.88f, 0.82f, 0.95f},
-        };
-        set9(kLight);
+constexpr size_t kMeshColorCount = 9;
+using MeshColors = std::array<valdi_glass::Vec4, kMeshColorCount>;
+
+// The nine control colours of a mesh gradient, row by row, each a 0xRRGGBB number. Inside an
+// animation the gradient blends from the colours it shows to the new ones.
+void animateOrSetMeshColors(Layer& layer, const MeshColors& target, const AttributeContext& ctx) {
+    auto& opt = layer.optical();
+    MeshColors from;
+    float diff = 0.0f;
+    for (size_t i = 0; i < kMeshColorCount; ++i) {
+        from[i] = opt.mesh_colors[i];
+        diff += std::fabs(from[i].r - target[i].r) + std::fabs(from[i].g - target[i].g) +
+                std::fabs(from[i].b - target[i].b);
+    }
+    auto key = STRING_LITERAL("meshColors");
+    if (ctx.animator != nullptr && diff > 1e-4f) {
+        ctx.animator->createAndAppendAnimation(layer, key, 0.002, [from, target](Layer& v, double ratio) {
+            float r = static_cast<float>(ratio);
+            for (size_t i = 0; i < kMeshColorCount; ++i) {
+                v.optical().mesh_colors[i] = {
+                    from[i].r + (target[i].r - from[i].r) * r,
+                    from[i].g + (target[i].g - from[i].g) * r,
+                    from[i].b + (target[i].b - from[i].b) * r,
+                    1.0f,
+                };
+            }
+            v.setNeedsDisplay();
+        });
     } else {
-        static constexpr float kAurora[9][3] = {
-            {0.95f, 0.33f, 0.42f}, {0.58f, 0.42f, 0.86f}, {0.16f, 0.44f, 0.96f},
-            {0.92f, 0.46f, 0.50f}, {0.42f, 0.48f, 0.82f}, {0.18f, 0.50f, 0.94f},
-            {0.44f, 0.24f, 0.72f}, {0.26f, 0.30f, 0.78f}, {0.36f, 0.22f, 0.84f},
-        };
-        set9(kAurora);
+        layer.removeAnimation(key);
+        for (size_t i = 0; i < kMeshColorCount; ++i) {
+            opt.mesh_colors[i] = target[i];
+        }
+        layer.setNeedsDisplay();
     }
 }
 
@@ -207,7 +215,6 @@ void LiquidGlassGroupLayer::onChildInserted(Layer* childLayer, size_t index) {
 
 MeshGradientLayer::MeshGradientLayer(const Ref<Resources>& resources) : Layer(resources) {
     optical().kind = SkipOpticalKind::MeshGradient;
-    applyMeshPreset(optical(), "aurora");
 }
 
 VariableBlurLayer::VariableBlurLayer(const Ref<Resources>& resources) : Layer(resources) {
@@ -621,18 +628,32 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
     // Also allow any <custom-view iosClass="ValdiGlassView"> to carry LiquidGlass / Mesh / VarBlur / JFA props seamlessly:
     bindLiquidGlassOpticalProps(binder, /*promoteToLiquidGlass=*/true);
 
-    binder.bindStringAttribute(
-        STRING_LITERAL("meshPreset"),
+    binder.bindUntypedAttribute(
+        STRING_LITERAL("meshColors"),
         false,
-        makeStringAttribute(
-            [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+        makeUntypedAttribute(
+            [](const Valdi::Ref<Layer>& view, const Valdi::Value& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                const auto* colors = v.getArray();
+                if (colors == nullptr || colors->size() != kMeshColorCount) {
+                    return Valdi::Error("meshColors takes nine 0xRRGGBB numbers");
+                }
+                MeshColors target;
+                for (size_t i = 0; i < kMeshColorCount; ++i) {
+                    auto rgb = static_cast<uint32_t>((*colors)[i].toLong());
+                    target[i] = valdi_glass::srgb_to_linear(static_cast<float>((rgb >> 16) & 0xFFu) / 255.0f,
+                                                            static_cast<float>((rgb >> 8) & 0xFFu) / 255.0f,
+                                                            static_cast<float>(rgb & 0xFFu) / 255.0f,
+                                                            1.0f);
+                }
                 view->optical().kind = SkipOpticalKind::MeshGradient;
-                applyMeshPreset(view->optical(), v.toStringView());
-                view->setNeedsDisplay();
+                animateOrSetMeshColors(*view, target, ctx);
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                applyMeshPreset(view->optical(), "aurora");
+                const SkipOpticalState defaults;
+                for (size_t i = 0; i < kMeshColorCount; ++i) {
+                    view->optical().mesh_colors[i] = defaults.mesh_colors[i];
+                }
                 view->setNeedsDisplay();
             }));
 

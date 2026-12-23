@@ -1,3 +1,5 @@
+import { readableOn, rgbNumber, withAlpha } from './GlassColor';
+
 /**
  * Colors a glass control draws with on top of a wallpaper. A control takes the theme of the
  * `GlassThemeProvider` around it, or the one given as its `theme` property, which lets one
@@ -6,6 +8,8 @@
 export interface GlassTheme {
   /** Whether the wallpaper behind the controls is light. */
   isLight: boolean;
+  /** The nine control colours of the wallpaper's mesh gradient, as `MeshGradient.meshColors` takes them. */
+  wallpaper: readonly number[];
   primaryText: string;
   secondaryText: string;
   /** Tint of a large glass surface such as a card. */
@@ -18,11 +22,32 @@ export interface GlassTheme {
   selectionTint: string;
   /** Tint of floating chrome such as a tab bar. */
   chromeTint: string;
+  /** The colour of what is on, selected or the main action. */
   accent: string;
+  /** Text and icons on a fill of `accent`. */
+  onAccent: string;
+  /** Tint of a glass button carrying the main action. */
+  accentTint: string;
+  /** The colour of an action that deletes or cannot be undone. The same in every theme. */
+  destructive: string;
 }
 
-export const DARK_GLASS_THEME: GlassTheme = {
-  isLight: false,
+/**
+ * What distinguishes one theme from another. Everything else a control draws with is derived
+ * from these by `makeGlassTheme`.
+ */
+export interface GlassThemeSeed {
+  isLight: boolean;
+  /** Nine `#RRGGBB` colours of the wallpaper, row by row from the top left. */
+  wallpaper: readonly string[];
+  accent: string;
+  /** Tints the selection pill with the accent instead of leaving it neutral. */
+  accentSelection?: boolean;
+}
+
+const DESTRUCTIVE = '#FF453A';
+
+const DARK_SURFACES = {
   primaryText: '#FFFFFF',
   secondaryText: 'rgba(255,255,255,0.62)',
   surfaceTint: 'rgba(255,255,255,0.11)',
@@ -30,11 +55,9 @@ export const DARK_GLASS_THEME: GlassTheme = {
   controlFill: 'rgba(255,255,255,0.20)',
   selectionTint: 'rgba(255,255,255,0.20)',
   chromeTint: 'rgba(20,24,38,0.46)',
-  accent: '#0A84FF',
 };
 
-export const LIGHT_GLASS_THEME: GlassTheme = {
-  isLight: true,
+const LIGHT_SURFACES = {
   primaryText: '#16161E',
   secondaryText: 'rgba(22,22,30,0.56)',
   surfaceTint: 'rgba(255,255,255,0.44)',
@@ -42,5 +65,33 @@ export const LIGHT_GLASS_THEME: GlassTheme = {
   controlFill: 'rgba(0,0,0,0.10)',
   selectionTint: 'rgba(255,255,255,0.82)',
   chromeTint: 'rgba(255,255,255,0.62)',
-  accent: '#0A84FF',
 };
+
+export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
+  const surfaces = seed.isLight ? LIGHT_SURFACES : DARK_SURFACES;
+  return {
+    ...surfaces,
+    isLight: seed.isLight,
+    wallpaper: seed.wallpaper.map(rgbNumber),
+    selectionTint: seed.accentSelection ? withAlpha(seed.accent, 0.42) : surfaces.selectionTint,
+    accent: seed.accent,
+    onAccent: readableOn(seed.accent),
+    accentTint: withAlpha(seed.accent, 0.62),
+    destructive: DESTRUCTIVE,
+  };
+}
+
+const SYSTEM_BLUE = '#0A84FF';
+
+/** The dark theme a control falls back to outside any `GlassThemeProvider`. */
+export const DARK_GLASS_THEME: GlassTheme = makeGlassTheme({
+  isLight: false,
+  wallpaper: ['#0D0F24', '#1A1F47', '#0A142E', '#2E1442', '#17335C', '#0F2447', '#0A0D1A', '#24173D', '#0D1224'],
+  accent: SYSTEM_BLUE,
+});
+
+export const LIGHT_GLASS_THEME: GlassTheme = makeGlassTheme({
+  isLight: true,
+  wallpaper: ['#F2D9E0', '#D6E6FC', '#CCEDFA', '#F7E3CC', '#E0DBFA', '#C2E0FC', '#E6DBF5', '#D6EBFA', '#E0D1F2'],
+  accent: SYSTEM_BLUE,
+});

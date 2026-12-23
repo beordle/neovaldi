@@ -7,14 +7,14 @@ import { StatefulComponent } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { CALC_INITIAL_DISPLAY, CALC_ROWS, nextCalcDisplay } from '../exhibits/CalculatorExhibit';
 import { MERGED_GAP, mergeLabelFor, SPLIT_GAP } from '../exhibits/MergePillsExhibit';
-import { FAINT_GRAIN_MATERIAL_FLAGS, NAV_ITEMS, TahoeGlassState, ThemeTokens } from '../theme/tokens';
+import { GALLERY_THEMES } from '../theme/themes';
+import { FAINT_GRAIN_MATERIAL_FLAGS, ThemeTokens } from '../theme/tokens';
 
 export interface DesktopGalleryViewModel {
   t: ThemeTokens;
   title: string;
-  meshPreset: TahoeGlassState['meshPreset'];
-  activeNav: number;
-  onSelectNav: (index: number) => void;
+  themeIndex: number;
+  onSelectTheme: (index: number) => void;
 }
 
 interface DesktopGalleryState {
@@ -35,7 +35,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
     mergeClicks: 0,
   };
 
-  private readonly navHandlers = NAV_ITEMS.map((_, index) => () => this.viewModel.onSelectNav(index));
+  private readonly navHandlers = GALLERY_THEMES.map((_, index) => () => this.viewModel.onSelectTheme(index));
   private readonly calcKeyHandlers: { [key: string]: () => void } = {};
 
   onCreate(): void {
@@ -66,7 +66,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
 
   onRender(): void {
     const s = this.state;
-    const { t, title, meshPreset, activeNav } = this.viewModel;
+    const { t, title, themeIndex } = this.viewModel;
     const { primaryText, subText, cardTint } = t;
     const mergeLabel = mergeLabelFor(s.merged, s.mergeClicks);
     <view width="100%" height="100%" flexDirection="row" padding={16}>
@@ -76,7 +76,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
         top={0}
         width="100%"
         height="100%"
-        meshPreset={meshPreset}
+        meshColors={t.theme.wallpaper}
       />
 
       <OpticalView
@@ -109,8 +109,8 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
         <label value="Valdi TSX" font={systemBoldFont(20)} color={primaryText} height={28} marginBottom={4} />
         <label value="Hermes · C++ Yoga · Metal" font={systemFont(12)} color={subText} height={20} marginBottom={18} />
 
-        {NAV_ITEMS.forEach((item, idx) => {
-          const active = idx === activeNav;
+        {GALLERY_THEMES.forEach((item, idx) => {
+          const active = idx === themeIndex;
           <GlassPressable
             height={40}
             borderRadius={14}
@@ -175,7 +175,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
                   width={28}
                   height={28}
                   borderRadius={10}
-                  backgroundColor={s.wifiOn ? '#0A84FF' : 'rgba(255,255,255,0.28)'}
+                  backgroundColor={s.wifiOn ? t.theme.accent : 'rgba(255,255,255,0.28)'}
                   marginBottom={8}
                 />
                 <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />

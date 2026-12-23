@@ -1,5 +1,5 @@
 import { GlassMaterial } from 'glass_kit/src/GlassAttributes';
-import { DARK_GLASS_THEME, GlassTheme, LIGHT_GLASS_THEME } from 'glass_kit/src/GlassTheme';
+import { GlassTheme } from 'glass_kit/src/GlassTheme';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 
 /**
@@ -9,8 +9,7 @@ import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
  */
 export interface TahoeGlassState {
   // Theme and global optics
-  activeNav: number;
-  meshPreset: 'aurora' | 'midnight' | 'mist';
+  themeIndex: number;    // into GALLERY_THEMES; CUSTOM_THEME_INDEX is the theme the lab generated
   toggleOn: boolean;     // header switch: full backdrop blur on the cards
   refraction: number;    // 0..1, set by the refraction slider exhibit
   glassMaterial: number; // 0=Regular Liquid, 1=Faceted Crystal, 2=Frosted Opal, 3=Clear Lens
@@ -75,18 +74,15 @@ export const GLASS_MATERIALS: Array<{ label: string; material: GlassMaterial; bl
  */
 export const FAINT_GRAIN_MATERIAL_FLAGS = 1 << 4;
 
-export const NAV_ITEMS: Array<{ label: string; shortLabel: string; preset: 'aurora' | 'midnight' | 'mist' }> = [
-  { label: 'Tahoe Aurora', shortLabel: '极光', preset: 'aurora' },
-  { label: 'Midnight Glass', shortLabel: '暗夜', preset: 'midnight' },
-  { label: 'Morning Mist', shortLabel: '晨雾', preset: 'mist' },
-];
-
 /** The app-level actions pages, exhibits and overlays may ask the gallery root for. */
 export interface TahoeGlassController {
   setState(partial: Partial<TahoeGlassState>): void;
   /** Applies a state change as a spring animation. `motion` is one of the `GlassMotion` tokens; defaults to `settle`. */
   animateSpring(partial: Partial<TahoeGlassState>, motion?: SpringAnimationOptions): void;
-  onSelectNav(index: number): void;
+  /** Switches to the theme at `index` of `GALLERY_THEMES`; the wallpaper and glass tints blend over. */
+  onSelectTheme(index: number): void;
+  /** Shows a theme made outside the catalog, such as one the theme lab generated. */
+  onApplyCustomTheme(theme: GlassTheme): void;
   onSelectTab(index: number): void;
   onExpandTabBar(): void;
   onToggleDockMinimized(): void;
@@ -139,18 +135,12 @@ export interface ThemeTokens {
   cardBlur: number;
 }
 
-/** The kit theme that goes with a wallpaper. */
-export function glassThemeFor(meshPreset: TahoeGlassState['meshPreset']): GlassTheme {
-  return meshPreset === 'mist' ? LIGHT_GLASS_THEME : DARK_GLASS_THEME;
-}
-
 export function computeThemeTokens(
-  meshPreset: TahoeGlassState['meshPreset'],
+  theme: GlassTheme,
   blurOn: boolean,
   refraction: number,
   glassMaterial: number,
 ): ThemeTokens {
-  const theme = glassThemeFor(meshPreset);
   const isLight = theme.isLight;
   const matPreset = GLASS_MATERIALS[glassMaterial] ?? GLASS_MATERIALS[0];
   return {

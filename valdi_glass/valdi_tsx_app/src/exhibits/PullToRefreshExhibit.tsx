@@ -1,3 +1,4 @@
+import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -75,7 +76,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
 
   onRender(): void {
     const s = this.state;
-    const { primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
+    const { theme, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <view
       flexGrow={1}
       flexShrink={1}
@@ -109,7 +110,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         height={s.ptrRefreshing ? 36 : 30}
         borderRadius={18}
         glassBlurRadius={0.6}
-        glassTint={s.ptrRefreshing ? 'rgba(48,209,88,0.62)' : 'rgba(10,132,255,0.58)'}
+        glassTint={s.ptrRefreshing ? 'rgba(48,209,88,0.62)' : withAlpha(theme.accent, 0.58)}
         bevelWidth={12}
         refractStrength={20}
         mergeGroup={3}
@@ -139,7 +140,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
       >
         <label value="下拉水滴拉断刷新" font={systemBoldFont(13)} textAlign="center" color={primaryText} width={156} height={18} marginBottom={4} />
         <label value="向下拖拽或点击演示液桥" font={systemFont(10)} textAlign="center" color={subText} width={156} height={14} marginBottom={8} />
-        <view width={86} height={24} borderRadius={12} backgroundColor="rgba(10,132,255,0.28)" justifyContent="center" alignItems="center">
+        <view width={86} height={24} borderRadius={12} backgroundColor={withAlpha(theme.accent, 0.28)} justifyContent="center" alignItems="center">
           <label value={s.ptrRefreshing ? '加载中…' : '↓ 下拉演示'} font={systemBoldFont(11)} textAlign="center" color="#FFFFFF" width={76} height={15} />
         </view>
       </LiquidGlass>

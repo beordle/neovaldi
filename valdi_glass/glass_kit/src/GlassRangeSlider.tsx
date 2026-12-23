@@ -81,8 +81,6 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
           height={TRACK_HEIGHT}
           borderRadius={TRACK_HEIGHT / 2}
           backgroundColor={theme.accent}
-          backgroundColorEnd="#30D158"
-          gradAngle={0}
         />
       ) : undefined}
       {track.measured ? this.renderThumb('lower', lower) : undefined}

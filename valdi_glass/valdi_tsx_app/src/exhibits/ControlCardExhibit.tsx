@@ -73,7 +73,7 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, cardTint, activeMaterial, cardBlur } = this.viewModel.t;
+    const { theme, isLight, primaryText, subText, cardTint, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
       {...GlassMaterials.panel}
       width="100%"
@@ -103,12 +103,12 @@ export class ControlCardExhibit extends Exhibit<ControlCardViewModel, ControlCar
             width={26}
             height={26}
             borderRadius={9}
-            backgroundColor={s.wifiOn ? '#0A84FF' : 'rgba(255,255,255,0.28)'}
+            backgroundColor={s.wifiOn ? theme.accent : 'rgba(255,255,255,0.28)'}
             justifyContent="center"
             alignItems="center"
             marginBottom={6}
           >
-            <label value="✦" font={systemBoldFont(14)} textAlign="center" color="#FFFFFF" width={20} height={18} />
+            <label value="✦" font={systemBoldFont(14)} textAlign="center" color={s.wifiOn ? theme.onAccent : '#FFFFFF'} width={20} height={18} />
           </view>
           <label value="Wi-Fi" font={systemBoldFont(14)} color={primaryText} height={18} />
           <label value={s.wifiOn ? 'Tahoe-5G' : '已关闭'} font={systemFont(11)} color={subText} height={15} />

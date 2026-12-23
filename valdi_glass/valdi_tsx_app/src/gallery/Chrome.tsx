@@ -1,14 +1,16 @@
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { MeshGradient } from 'glass_kit/src/GlassSurface';
+import { GlassTheme } from 'glass_kit/src/GlassTheme';
 import { GlassToggle } from 'glass_kit/src/GlassToggle';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { NAV_ITEMS, TahoeGlassController, TahoeGlassState, ThemeTokens } from '../theme/tokens';
+import { CUSTOM_THEME_LABEL, GALLERY_THEMES } from '../theme/themes';
+import { TahoeGlassController, TahoeGlassState, ThemeTokens } from '../theme/tokens';
 
 /**
  * The wallpaper, on the compositor's background layer. That layer is cached and redrawn only
- * when the preset changes.
+ * when the theme changes.
  */
-export function renderBackgroundLayer(meshPreset: TahoeGlassState['meshPreset']): void {
+export function renderBackgroundLayer(theme: GlassTheme): void {
   <MeshGradient
     compositorLayer="background"
     position="absolute"
@@ -16,11 +18,11 @@ export function renderBackgroundLayer(meshPreset: TahoeGlassState['meshPreset'])
     top={0}
     width="100%"
     height="100%"
-    meshPreset={meshPreset}
+    meshColors={theme.wallpaper}
   />;
 }
 
-const NAV_LABELS = NAV_ITEMS.map(item => item.shortLabel);
+const THEME_LABELS = [...GALLERY_THEMES.map(item => item.shortLabel), CUSTOM_THEME_LABEL];
 
 /** Page header: title, the blur switch, and the wallpaper theme selector. */
 export function renderHeaderAndSegmented(s: TahoeGlassState, app: TahoeGlassController, t: ThemeTokens): void {
@@ -33,6 +35,6 @@ export function renderHeaderAndSegmented(s: TahoeGlassState, app: TahoeGlassCont
     <GlassToggle value={s.toggleOn} onChange={app.onChangeSwitch} accessibilityLabel="玻璃模糊" />
   </layout>;
   <layout marginBottom={10}>
-    <GlassSegmentedControl labels={NAV_LABELS} selectedIndex={s.activeNav} onChange={app.onSelectNav} />
+    <GlassSegmentedControl labels={THEME_LABELS} selectedIndex={s.themeIndex} onChange={app.onSelectTheme} />
   </layout>;
 }

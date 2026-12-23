@@ -63,7 +63,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
 
   onRender(): void {
     const { app, t, bottom, activeTab, tabMinimized, searchExpanded, badged } = this.viewModel;
-    const { isLight, primaryText, subText, activeMaterial } = t;
+    const { theme, isLight, primaryText, subText, activeMaterial } = t;
     <OpticalView
       compositorLayer="overlay"
       position="absolute"
@@ -103,12 +103,12 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
                 maxWidth={54}
                 height={30}
                 borderRadius={15}
-                backgroundColor={selected ? '#0A84FF' : (isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)')}
+                backgroundColor={selected ? theme.accent : (isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.16)')}
                 justifyContent="center"
                 marginRight={6}
                 onTap={this.filterHandlers[fi]}
               >
-                <label value={filter.tag} font={systemBoldFont(12)} textAlign="center" color={selected ? '#FFFFFF' : primaryText} height={16} />
+                <label value={filter.tag} font={systemBoldFont(12)} textAlign="center" color={selected ? theme.onAccent : primaryText} height={16} />
               </GlassPressable>;
             })}
           </view>

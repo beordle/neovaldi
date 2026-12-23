@@ -69,7 +69,7 @@ export class StepperGaugeExhibit extends Component<StepperGaugeViewModel> {
           height={12}
           borderRadius={6}
           backgroundColor="#30D158"
-          backgroundColorEnd="#0A84FF"
+          backgroundColorEnd={t.theme.accent}
           gradAngle={0}
         />
       </view>

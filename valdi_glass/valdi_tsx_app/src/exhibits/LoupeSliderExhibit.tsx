@@ -38,7 +38,7 @@ export class LoupeSliderExhibit extends Exhibit<LoupeSliderViewModel, LoupeSlide
   };
 
   onRender(): void {
-    const { primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
+    const { theme, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
       {...GlassMaterials.stage}
       width="100%"
@@ -54,7 +54,7 @@ export class LoupeSliderExhibit extends Exhibit<LoupeSliderViewModel, LoupeSlide
     >
       <view flexDirection="row" alignItems="center" justifyContent="space-between" height={22} marginBottom={4}>
         <label value="SwiftUI.Slider · 放大镜水滴滑块" font={systemBoldFont(14)} color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} height={20} />
-        <label value={`${Math.round(this.state.loupePos * 100)}%`} font={systemBoldFont(14)} textAlign="right" color="#0A84FF" width={60} height={20} />
+        <label value={`${Math.round(this.state.loupePos * 100)}%`} font={systemBoldFont(14)} textAlign="right" color={theme.accent} width={60} height={20} />
       </view>
       <label value="按住滑块左右拖动，拇指瞬间膨胀为透明折射水滴" font={systemFont(11)} color={subText} height={16} marginBottom={18} />
       <GlassLoupeSlider

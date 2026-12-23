@@ -1,7 +1,7 @@
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
-import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
+import { AnimationCurve, PresetCurveAnimationOptions, SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ExhibitMemory } from './exhibits/Exhibit';
 import { renderBackgroundLayer, renderHeaderAndSegmented } from './gallery/Chrome';
@@ -13,15 +13,16 @@ import { DesktopGallery } from './pages/DesktopGallery';
 import { renderInteractiveTab } from './pages/InteractiveTab';
 import { renderListTab } from './pages/ListTab';
 import { renderModalsTab } from './pages/ModalsTab';
+import { GlassTheme, makeGlassTheme } from 'glass_kit/src/GlassTheme';
+import { generateGlassThemeSeed } from 'glass_kit/src/GlassThemeGenerator';
+import { CUSTOM_THEME_INDEX, GALLERY_THEMES } from './theme/themes';
 import {
   LayoutInsets,
-  NAV_ITEMS,
   TahoeGlassController,
   TahoeGlassState,
   ThemeTokens,
   computeLayoutInsets,
   computeThemeTokens,
-  glassThemeFor,
 } from './theme/tokens';
 
 /**
@@ -47,6 +48,9 @@ export interface TahoeGlassContext {}
 /** How long the undo toast stays before it dismisses itself. */
 const UNDO_TOAST_DURATION_MS = 4000;
 
+/** A theme change is a change of ambience, not a control's motion: a plain ease, no spring. */
+const THEME_TRANSITION: PresetCurveAnimationOptions = { duration: 0.35, curve: AnimationCurve.EaseInOut };
+
 /**
  * The gallery root. It owns the theme, the active tab, which overlay is open and the undo toast;
  * each exhibit owns its own state, so a drag re-renders that exhibit alone.
@@ -59,8 +63,7 @@ export class TahoeGlassApp
   implements TahoeGlassController
 {
   state: TahoeGlassState = {
-    activeNav: 0,
-    meshPreset: 'aurora',
+    themeIndex: 0,
     toggleOn: true,
     refraction: 0.72,
     glassMaterial: 0,
@@ -90,7 +93,7 @@ export class TahoeGlassApp
   };
 
   private readonly exhibitMemory = new ExhibitMemory();
-  private readonly glassThemeStore = new GlassThemeStore(glassThemeFor(this.state.meshPreset));
+  private readonly glassThemeStore = new GlassThemeStore(GALLERY_THEMES[0].theme);
   private undoToastTimer?: number;
   private undoAction?: () => void;
   // The token objects handed to exhibits and overlays. Each is replaced only when a value in it
@@ -105,10 +108,39 @@ export class TahoeGlassApp
   };
 
   // --- Theme and global optics ---
-  onSelectNav = (index: number): void => {
-    const preset = NAV_ITEMS[index]?.preset ?? 'aurora';
-    this.setState({ activeNav: index, meshPreset: preset });
-    this.glassThemeStore.set(glassThemeFor(preset));
+  /** The theme the lab generated last; a first one is made when the visitor picks the custom slot before using the lab. */
+  private customTheme?: GlassTheme;
+
+  private themeAt(index: number): GlassTheme {
+    if (index === CUSTOM_THEME_INDEX) {
+      this.customTheme ??= makeGlassTheme(
+        generateGlassThemeSeed({
+          seed: Math.floor(Math.random() * 100000),
+          harmony: 'splitComplementary',
+          isLight: false,
+          vividness: 0.65,
+          depth: 0.4,
+        }),
+      );
+      return this.customTheme;
+    }
+    return (GALLERY_THEMES[index] ?? GALLERY_THEMES[0]).theme;
+  }
+
+  private showTheme(index: number): void {
+    this.animate(THEME_TRANSITION, () => {
+      this.setState({ themeIndex: index });
+      this.glassThemeStore.set(this.themeAt(index));
+    });
+  }
+
+  onSelectTheme = (index: number): void => {
+    this.showTheme(index);
+  };
+
+  onApplyCustomTheme = (theme: GlassTheme): void => {
+    this.customTheme = theme;
+    this.showTheme(CUSTOM_THEME_INDEX);
   };
 
   onChangeSwitch = (value: boolean): void => {
@@ -263,7 +295,7 @@ export class TahoeGlassApp
 
   private currentThemeTokens(): ThemeTokens {
     const s = this.state;
-    const next = computeThemeTokens(s.meshPreset, s.toggleOn, s.refraction, s.glassMaterial);
+    const next = computeThemeTokens(this.themeAt(s.themeIndex), s.toggleOn, s.refraction, s.glassMaterial);
     const last = this.themeTokens;
     if (
       !last ||
@@ -308,9 +340,8 @@ export class TahoeGlassApp
     <DesktopGallery
       t={t}
       title={this.viewModel?.title ?? 'Real TSX -> Official Valdi -> Metal'}
-      meshPreset={s.meshPreset}
-      activeNav={s.activeNav}
-      onSelectNav={this.onSelectNav}
+      themeIndex={s.themeIndex}
+      onSelectTheme={this.onSelectTheme}
     />;
   }
 
@@ -320,7 +351,7 @@ export class TahoeGlassApp
     const memory = this.exhibitMemory;
     <view width="100%" height="100%" flexDirection="column" padding={16} paddingTop={insets.contentTop}>
       {/* Background layer: the wallpaper */}
-      {renderBackgroundLayer(s.meshPreset)}
+      {renderBackgroundLayer(t.theme)}
 
       {/* Content layer: the header and the active page */}
       <OpticalView

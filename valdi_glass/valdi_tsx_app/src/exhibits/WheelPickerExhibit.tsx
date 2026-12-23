@@ -70,7 +70,7 @@ export class WheelPickerExhibit extends Component<WheelPickerViewModel> {
       <view flexDirection="column" width={128} height={90} justifyContent="center" marginRight={10}>
         <label value="Wheel Picker" font={systemBoldFont(15)} color={primaryText} height={20} marginBottom={4} />
         <label value="SwiftUI.Picker 滚轮" font={systemFont(11)} color={subText} height={16} marginBottom={6} />
-        <label value="上下拖拽或点击切换" font={systemFont(10)} color="#0A84FF" height={14} />
+        <label value="上下拖拽或点击切换" font={systemFont(10)} color={t.theme.accent} height={14} />
       </view>
       <view
         flexGrow={1}

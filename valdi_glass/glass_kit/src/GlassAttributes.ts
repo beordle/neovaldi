@@ -13,7 +13,6 @@ export type CompositorLayer = 'background' | 'content' | 'overlay';
 export type GlassMaterial = 'liquid' | 'crystal' | 'opal' | 'acrylic' | 'vinyl';
 
 /** Wallpaper presets understood by the mesh gradient layer. */
-export type MeshPreset = 'aurora' | 'midnight' | 'mist';
 
 /** Attributes every optical layer accepts in addition to the regular view attributes. */
 export interface OpticalAttributes {
@@ -76,7 +75,8 @@ export interface VariableBlurViewModel extends OpticalViewModel {
 }
 
 export interface MeshGradientViewModel extends OpticalViewModel {
-  meshPreset?: MeshPreset;
+  /** The nine control colours of the gradient, row by row from the top left, each a 0xRRGGBB number. */
+  meshColors?: readonly number[];
   /** Animation phase of the gradient, in seconds. */
   meshTime?: number;
 }

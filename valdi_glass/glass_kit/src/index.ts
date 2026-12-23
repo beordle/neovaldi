@@ -11,7 +11,6 @@ export type {
   LiquidGlassOptics,
   LiquidGlassViewModel,
   MeshGradientViewModel,
-  MeshPreset,
   OpticalAttributes,
   OpticalViewModel,
   SurfaceViewAttributes,
@@ -46,10 +45,13 @@ export type { GlassSliderViewModel } from './GlassSlider';
 export { JfaGlass, LiquidGlass, MeshGradient, OpticalView, VariableBlur } from './GlassSurface';
 export { GlassTabBar } from './GlassTabBar';
 export type { GlassTabBarItem, GlassTabBarViewModel } from './GlassTabBar';
-export { DARK_GLASS_THEME, LIGHT_GLASS_THEME } from './GlassTheme';
-export type { GlassTheme } from './GlassTheme';
+export { luminance, readableOn, rgbNumber, withAlpha } from './GlassColor';
+export { DARK_GLASS_THEME, LIGHT_GLASS_THEME, makeGlassTheme } from './GlassTheme';
+export type { GlassTheme, GlassThemeSeed } from './GlassTheme';
 export { GlassThemeProvider, GlassThemeSource, GlassThemeStore } from './GlassThemeProvider';
 export { GlassToggle } from './GlassToggle';
 export type { GlassToggleViewModel } from './GlassToggle';
 export { GlassTextField } from './GlassTextField';
 export type { GlassTextFieldViewModel } from './GlassTextField';
+export { HARMONY_INTERVALS, generateGlassThemeSeed, oklchToHex } from './GlassThemeGenerator';
+export type { GlassHarmony, GlassThemeRecipe } from './GlassThemeGenerator';

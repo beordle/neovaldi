@@ -28,7 +28,7 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, activeMaterial } = this.viewModel.t;
+    const { theme, isLight, primaryText, subText, activeMaterial } = this.viewModel.t;
     <LiquidGlass
       {...GlassMaterials.card}
       width="100%"
@@ -63,12 +63,12 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
         width={38}
         height={38}
         borderRadius={19}
-        backgroundColor={s.isPlaying ? '#0A84FF' : 'rgba(255,255,255,0.22)'}
+        backgroundColor={s.isPlaying ? theme.accent : 'rgba(255,255,255,0.22)'}
         justifyContent="center"
         alignItems="center"
         onTap={this.onTogglePlaying}
       >
-        <label value={s.isPlaying ? '❚❚' : '▶'} font={systemBoldFont(13)} textAlign="center" color="#FFFFFF" width={24} height={16} />
+        <label value={s.isPlaying ? '❚❚' : '▶'} font={systemBoldFont(13)} textAlign="center" color={s.isPlaying ? theme.onAccent : '#FFFFFF'} width={24} height={16} />
       </GlassPressable>
     </LiquidGlass>;
   }

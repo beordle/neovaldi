@@ -2,6 +2,7 @@ import { StatefulComponent } from 'valdi_core/src/Component';
 import { systemFont } from 'valdi_core/src/SystemFont';
 import { EditTextEvent } from 'valdi_tsx/src/NativeTemplateElements';
 import { GlassMaterial } from './GlassAttributes';
+import { withAlpha } from './GlassColor';
 import { GlassMaterials } from './GlassMaterials';
 import { GlassMotion } from './GlassMotion';
 import { LiquidGlass } from './GlassSurface';
@@ -9,7 +10,6 @@ import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
 const FIELD_HEIGHT = 50;
-const FOCUSED_TINT = 'rgba(10,132,255,0.26)';
 /** The edge of the capsule swells and brightens while the field is being edited. */
 const FOCUSED_OPTICS = { bevelWidth: 16, refractStrength: 18, rimIntensity: 1.45, edrSpecularGain: 2.1 };
 
@@ -65,7 +65,7 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
     <LiquidGlass
       {...GlassMaterials.control}
       {...(focused ? FOCUSED_OPTICS : undefined)}
-      glassTint={focused ? FOCUSED_TINT : theme.surfaceTint}
+      glassTint={focused ? withAlpha(theme.accent, 0.26) : theme.surfaceTint}
       glassMaterial={glassMaterial}
       width={width ?? '100%'}
       height={FIELD_HEIGHT}

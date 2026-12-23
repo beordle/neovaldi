@@ -1,3 +1,4 @@
+import { withAlpha } from 'glass_kit/src/GlassColor';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -24,7 +25,7 @@ export class AlertBannerTriggersExhibit extends Component<AlertBannerTriggersVie
         marginRight={10}
         borderRadius={20}
         glassBlurRadius={cardBlur}
-        glassTint="rgba(10,132,255,0.44)"
+        glassTint={withAlpha(t.theme.accent, 0.44)}
         bevelWidth={16}
         refractStrength={16}
         glassMaterial={activeMaterial}

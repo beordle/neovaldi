@@ -36,7 +36,7 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
         onTap={this.viewModel.onOpenDatePicker}
       >
         <label value="DatePicker · 日历" font={systemBoldFont(13)} color={primaryText} height={18} />
-        <label value={`2026年12月${selectedDay}日 ⌄`} font={systemFont(11)} color="#0A84FF" height={15} />
+        <label value={`2026年12月${selectedDay}日 ⌄`} font={systemFont(11)} color={t.theme.accent} height={15} />
       </LiquidGlass>
       <LiquidGlass
         {...GlassMaterials.tile}

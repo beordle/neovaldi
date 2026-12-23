@@ -1,3 +1,4 @@
+import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
@@ -37,7 +38,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
 
   onRender(): void {
     const s = this.state;
-    const { isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
+    const { theme, isLight, primaryText, subText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
       {...GlassMaterials.panel}
       width="100%"
@@ -83,7 +84,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           height={s.prominentPress ? 44 : 48}
           borderRadius={24}
           glassBlurRadius={1.0}
-          glassTint="rgba(10,132,255,0.52)"
+          glassTint={withAlpha(theme.accent, 0.52)}
           bevelWidth={8}
           refractStrength={s.prominentPress ? 20 : 9}
           rimIntensity={0.85}

@@ -22,7 +22,7 @@ export class RangeSliderExhibit extends Exhibit<ExhibitViewModel, RangeSliderSta
 
   onRender(): void {
     const { rangeMin, rangeMax } = this.state;
-    const { primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
+    const { theme, primaryText, cardTint, liveRefract, activeMaterial, cardBlur } = this.viewModel.t;
     <LiquidGlass
       width="100%"
       height={82}
@@ -42,7 +42,7 @@ export class RangeSliderExhibit extends Exhibit<ExhibitViewModel, RangeSliderSta
           value={`¥${Math.round(rangeMin * 1000)} — ¥${Math.round(rangeMax * 1000)}`}
           font={systemBoldFont(13)}
           textAlign="right"
-          color="#0A84FF"
+          color={theme.accent}
           width={120}
           height={18}
         />

@@ -1,3 +1,4 @@
+import { withAlpha } from 'glass_kit/src/GlassColor';
 import { CarouselExhibit } from '../exhibits/CarouselExhibit';
 import { ExhibitMemory } from '../exhibits/Exhibit';
 import { PullToRefreshExhibit } from '../exhibits/PullToRefreshExhibit';
@@ -26,7 +27,8 @@ export function renderInteractiveTab(app: TahoeGlassController, t: ThemeTokens, 
           name="volumeCapsule"
           initialValue={0.56}
           glyph="♪"
-          fillColor="rgba(10,132,255,0.82)"
+          fillColor={withAlpha(t.theme.accent, 0.82)}
+          glyphColorOnFill={t.theme.onAccent}
         />
       </view>
       <PullToRefreshExhibit t={t} memory={memory} />
