@@ -2,8 +2,7 @@ import { GlassKeyboardProvider, GlassKeyboardStore } from 'glass_kit/src/GlassKe
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPresenceProvider, GlassPresenceStore } from 'glass_kit/src/GlassStore';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
-import { GlassTheme, GlassThemeSeed, makeGlassTheme } from 'glass_kit/src/GlassTheme';
-import { DEFAULT_THEME_RECIPE, GlassThemeRecipe, generateGlassThemeSeed } from 'glass_kit/src/GlassThemeGenerator';
+import { DEFAULT_THEME_RECIPE, GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
 import { AnimationCurve, PresetCurveAnimationOptions, SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
@@ -28,6 +27,7 @@ import { PullMenuProvider, PullMenuStore } from './stores/PullMenuStore';
 import { SWATCH_COLORS, SwatchProvider, SwatchStore } from './stores/SwatchStore';
 import { ThemeSelectionProvider, ThemeSelectionStore } from './stores/ThemeSelectionStore';
 import { GalleryOpticsProvider, GalleryOpticsStore } from './theme/GalleryOptics';
+import { GalleryThemeResolver } from './theme/GalleryThemeResolver';
 import { CUSTOM_THEME_INDEX, GALLERY_THEMES, newThemeSeed } from './theme/themes';
 
 /**
@@ -147,6 +147,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly exhibitMemory = new ExhibitMemory();
   // The stores, each created once: a provider re-creates everything inside it when its value changes.
   private readonly glassThemeStore = new GlassThemeStore(GALLERY_THEMES[0].theme);
+  private readonly themeResolver = new GalleryThemeResolver();
   private readonly themeSelectionStore = new ThemeSelectionStore();
   private readonly keyboardStore = new GlassKeyboardStore();
   private readonly opticsStore = new GalleryOpticsStore();
@@ -201,10 +202,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   // Handed to the dock and the overlays; replaced only when a value in it changes, so a
   // component whose other inputs are unchanged is not rendered again.
   private layoutInsets?: LayoutInsets;
-  // The seed the custom recipe generates, kept until the recipe is replaced.
-  private customSeed?: { recipe: GlassThemeRecipe; seed: GlassThemeSeed };
-  // The last theme made here rather than taken from the catalog, kept until its seed or its accent changes.
-  private madeTheme?: { seed: GlassThemeSeed; accent: string | undefined; theme: GlassTheme };
 
   private animateSpring(partial: Partial<TahoeGlassState>, motion: SpringAnimationOptions = GlassMotion.settle): void {
     this.animate(motion, () => {
@@ -213,32 +210,14 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   }
 
   // --- Theme and global optics ---
-  /** The seed `customRecipe` generates, the same object for as long as the recipe is. */
-  private customSeedOf(customRecipe: GlassThemeRecipe): GlassThemeSeed {
-    if (this.customSeed?.recipe !== customRecipe) {
-      this.customSeed = { recipe: customRecipe, seed: generateGlassThemeSeed(customRecipe) };
-    }
-    return this.customSeed.seed;
-  }
-
   /**
-   * Puts the theme a selection shows in the theme store, which everything draws from: the one
-   * `customRecipe` generates in the custom slot, otherwise the catalog's, with the colour the
-   * visitor picked as its accent if there is one. The theme is the same object until the
-   * selection, the recipe or the picked colour changes.
+   * Puts the theme a selection shows in the theme store, which everything draws from, made
+   * with the colour the visitor picked as its accent if there is one.
    */
   private applyTheme(themeIndex: number, customRecipe: GlassThemeRecipe): void {
-    const entry = themeIndex === CUSTOM_THEME_INDEX ? undefined : GALLERY_THEMES[themeIndex] ?? GALLERY_THEMES[0];
-    const seed = entry?.seed ?? this.customSeedOf(customRecipe);
     const picked = this.swatchStore.current;
     const accent = picked === undefined ? undefined : SWATCH_COLORS[picked].hex;
-    let theme = accent === undefined ? entry?.theme : undefined;
-    if (theme === undefined) {
-      if (this.madeTheme?.seed !== seed || this.madeTheme.accent !== accent) {
-        this.madeTheme = { seed, accent, theme: makeGlassTheme(accent === undefined ? seed : { ...seed, accent }) };
-      }
-      theme = this.madeTheme.theme;
-    }
+    const { theme, seed } = this.themeResolver.resolve(themeIndex, customRecipe, accent);
     this.swatchStore.themeAccent = seed.accent;
     this.glassThemeStore.set(theme);
   }
