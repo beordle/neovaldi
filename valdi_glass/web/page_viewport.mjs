@@ -1,0 +1,108 @@
+// The engine viewport: how large the canvas is, how dense, and which of its edges system UI covers.
+//
+//   createViewport(canvas, safeAreaProbe) -> viewport
+//     viewport.w, .h, .dpr      engine points and backing-store density; the same object is
+//                               updated in place, so other modules may keep a reference to it
+//     viewport.refresh()        reads the window again; true when w, h or dpr changed
+//     viewport.applyToCanvas()  sizes the canvas backing store to w × h × dpr
+//     viewport.readSafeArea()   { top, right, bottom, left } in points
+//   followViewport(mod, viewport)
+//     tells the engine its safe area, then keeps the engine and the canvas at the window's size
+
+// A negative layout mode lets the engine pick the phone or desktop layout from the width.
+export const AUTO_LAYOUT = -1;
+
+export function createViewport(canvas, safeAreaProbe) {
+  // The engine viewport is the browser viewport, one engine point per CSS pixel. The backing
+  // store is supersampled on low-density displays and capped on very dense ones.
+  // iOS shows the page on more of the screen than the window it reports (`navigator.standalone`
+  // exists only there). Installed, the window is one status bar short of the screen. In a
+  // Safari tab the page also shows through behind the floating toolbar, below the window. In
+  // both cases the canvas is made as tall as the screen so the wallpaper continues there, and
+  // the part below the window is reported to the engine as covered, like a safe-area inset.
+  let coveredBottom = 0;
+  function fitCanvas() {
+    let w = window.innerWidth;
+    let h = window.innerHeight;
+    coveredBottom = 0;
+    const portrait = window.matchMedia('(orientation: portrait)').matches;
+    const longSide = Math.max(screen.width, screen.height);
+    const shortSide = Math.min(screen.width, screen.height);
+    if (navigator.standalone === true) {
+      w = Math.max(w, portrait ? shortSide : longSide);
+      h = Math.max(h, portrait ? longSide : shortSide);
+    } else if (navigator.standalone === false && portrait && longSide > h) {
+      coveredBottom = longSide - h;
+      h = longSide;
+    }
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    return { w, h };
+  }
+  function read() {
+    const size = fitCanvas();
+    return {
+      w: Math.max(1, Math.round(size.w)),
+      h: Math.max(1, Math.round(size.h)),
+      // Rendered at the screen's own density so text and glass rims land on whole pixels;
+      // screens below 2x are supersampled for edge quality.
+      dpr: Math.min(3.0, Math.max(2.0, window.devicePixelRatio || 2.0)),
+    };
+  }
+
+  // The engine draws edge to edge; it is told which edges system UI covers so content avoids them.
+  // `?safe=top,right,bottom,left` overrides the insets, to try a notched layout on a desktop.
+  const safeAreaOverride = new URLSearchParams(location.search).get('safe');
+
+  const viewport = {
+    ...read(),
+    refresh() {
+      const next = read();
+      if (next.w === viewport.w && next.h === viewport.h && next.dpr === viewport.dpr) return false;
+      viewport.w = next.w;
+      viewport.h = next.h;
+      viewport.dpr = next.dpr;
+      return true;
+    },
+    applyToCanvas() {
+      canvas.width = Math.round(viewport.w * viewport.dpr);
+      canvas.height = Math.round(viewport.h * viewport.dpr);
+    },
+    readSafeArea() {
+      if (safeAreaOverride) {
+        const [top = 0, right = 0, bottom = 0, left = 0] = safeAreaOverride.split(',').map(Number);
+        return { top, right, bottom, left };
+      }
+      const style = getComputedStyle(safeAreaProbe);
+      return {
+        top: parseFloat(style.paddingTop) || 0,
+        right: parseFloat(style.paddingRight) || 0,
+        // Content keeps a small gap above the browser toolbar rather than touching it.
+        bottom: (parseFloat(style.paddingBottom) || 0) + (coveredBottom > 0 ? coveredBottom + 14 : 0),
+        left: parseFloat(style.paddingLeft) || 0,
+      };
+    },
+  };
+  return viewport;
+}
+
+export function followViewport(mod, viewport) {
+  const applySafeArea = () => {
+    const safe = viewport.readSafeArea();
+    mod._neovaldi_set_safe_area(safe.top, safe.right, safe.bottom, safe.left);
+  };
+  applySafeArea();
+
+  const onViewportChanged = () => {
+    // The window is read first: how much of the canvas is covered is part of the safe area.
+    const changed = viewport.refresh();
+    applySafeArea();
+    if (!changed) return;
+    viewport.applyToCanvas();
+    mod._neovaldi_set_viewport(viewport.w, viewport.h, viewport.dpr, AUTO_LAYOUT);
+  };
+  window.addEventListener('resize', onViewportChanged);
+  window.addEventListener('orientationchange', onViewportChanged);
+  // Nothing should be able to scroll the page, but a stray scroll would misplace every touch.
+  window.addEventListener('scroll', () => window.scrollTo(0, 0));
+}

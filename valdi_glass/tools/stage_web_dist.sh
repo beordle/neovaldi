@@ -25,6 +25,15 @@ for required in \
   "icons/icon-192.png" \
   "icons/icon-512.png" \
   "icons/apple-touch-icon.png" \
+  "main.mjs" \
+  "page_viewport.mjs" \
+  "page_engine.mjs" \
+  "page_input.mjs" \
+  "page_text_input.mjs" \
+  "page_appearance.mjs" \
+  "page_debug.mjs" \
+  "page_frame_loop.mjs" \
+  "page_service_worker.mjs" \
   "rhi_webgpu.mjs" \
   "scene_abi.mjs" \
   "valdi_glass.wgsl" \
