@@ -245,3 +245,110 @@ describe('glassThemeOf', () => {
     expect(glassThemeOf({ ...DARK_GLASS_SEED })).not.toBe(darkGlassTheme());
   });
 });
+
+describe('a control under the pointer', () => {
+  /** A glass of this tint as it is drawn on the theme's card, over the middle of the wallpaper. */
+  function onCard(seed: GlassThemeSeed, tint: string): string {
+    const theme = makeGlassTheme(seed);
+    return renderedOver(tint, glassOver(theme.surfaceTint, glassBackdrops(seed).middle));
+  }
+
+  const TINTS = [
+    ['controlTint', 'controlTintHover', 'primaryText'],
+    ['surfaceTint', 'surfaceTintHover', 'primaryText'],
+    ['chromeTint', 'chromeTintHover', 'primaryText'],
+    ['accentTint', 'accentTintHover', 'onAccentTint'],
+    ['destructiveTint', 'destructiveTintHover', 'onDestructiveTint'],
+    ['positiveTint', 'positiveTintHover', 'onPositiveTint'],
+    ['warningTint', 'warningTintHover', 'onWarningTint'],
+  ] as const;
+  const FILLS = [
+    ['accent', 'accentHover', 'onAccent'],
+    ['destructive', 'destructiveHover', 'onDestructive'],
+    ['positive', 'positiveHover', 'onPositive'],
+    ['warning', 'warningHover', 'onWarning'],
+  ] as const;
+
+  it('has a floor that shows and is less than a recess', () => {
+    // 1.06 measured as a step nobody saw; a hover that reached `step` would read as a recess.
+    expect(GLASS_CONTRAST.hover).toBeGreaterThan(1.08);
+    expect(GLASS_CONTRAST.hover).toBeLessThan(GLASS_CONTRAST.step);
+  });
+
+  it('changes a tinted glass on a card by a step that shows, and its text still reads', () => {
+    for (const seed of [DARK_SEED, LIGHT_SEED]) {
+      const theme = makeGlassTheme(seed);
+      for (const [rest, hover, on] of TINTS) {
+        const resting = onCard(seed, theme[rest]);
+        const hovered = onCard(seed, theme[hover]);
+        expect(contrast(hovered, resting)).toBeGreaterThanOrEqual(GLASS_CONTRAST.hover);
+        expect(contrast(renderedOver(theme[on], hovered), hovered)).toBeGreaterThanOrEqual(GLASS_CONTRAST.text);
+      }
+    }
+  });
+
+  it('changes an opaque fill by a step that shows, and its label still reads', () => {
+    for (const seed of [DARK_SEED, LIGHT_SEED]) {
+      const theme = makeGlassTheme(seed);
+      for (const [rest, hover, on] of FILLS) {
+        expect(contrast(theme[hover], theme[rest])).toBeGreaterThanOrEqual(GLASS_CONTRAST.hover);
+        expect(contrast(theme[on], theme[hover])).toBeGreaterThanOrEqual(GLASS_CONTRAST.label);
+        expect(alphaOf(theme[hover])).toBe(1);
+      }
+    }
+  });
+
+  it('leaves the glass translucent', () => {
+    for (const seed of [DARK_SEED, LIGHT_SEED]) {
+      const theme = makeGlassTheme(seed);
+      for (const [rest, hover] of TINTS) {
+        // The same, or on light glass a little more of a coloured tint: never less, never opaque.
+        expect(alphaOf(theme[hover])).toBeGreaterThanOrEqual(alphaOf(theme[rest]));
+        expect(alphaOf(theme[hover])).toBeLessThan(alphaOf(theme[rest]) + 0.121);
+      }
+    }
+    for (const recipe of recipes(200)) {
+      const theme = makeGlassTheme(generateGlassThemeSeed(recipe));
+      for (const [, hover] of TINTS) {
+        expect(alphaOf(theme[hover])).toBeLessThan(0.861);
+      }
+    }
+  });
+
+  it('lifts a tint further off the card where its text allows, and sinks it where it does not', () => {
+    const dark = makeGlassTheme(DARK_SEED);
+    const light = makeGlassTheme(LIGHT_SEED);
+    // The neutral control: lighter on dark glass, darker on light glass.
+    expect(lightness(onCard(DARK_SEED, dark.controlTintHover))).toBeGreaterThan(lightness(onCard(DARK_SEED, dark.controlTint)));
+    expect(lightness(onCard(LIGHT_SEED, light.controlTintHover))).toBeLessThan(lightness(onCard(LIGHT_SEED, light.controlTint)));
+    // Whichever way a role's tint went, the text on it lost nothing it needs.
+    for (const [rest, hover, on] of TINTS) {
+      const hovered = onCard(DARK_SEED, dark[hover]);
+      expect(dark[hover]).not.toBe(dark[rest]);
+      expect(contrast(renderedOver(dark[on], hovered), hovered)).toBeGreaterThanOrEqual(GLASS_CONTRAST.text);
+    }
+  });
+
+  it('deepens a platter under the pointer, and again under a finger', () => {
+    for (const seed of [DARK_SEED, LIGHT_SEED]) {
+      const theme = makeGlassTheme(seed);
+      const card = glassOver(theme.surfaceTint, glassBackdrops(seed).middle);
+      const rest = renderedOver(theme.platterFill, card);
+      const hover = renderedOver(theme.platterHoverFill, card);
+      const pressed = renderedOver(theme.platterPressedFill, card);
+      expect(contrast(hover, rest)).toBeGreaterThanOrEqual(GLASS_CONTRAST.hover);
+      expect(contrast(pressed, hover)).toBeGreaterThanOrEqual(GLASS_CONTRAST.hover);
+      expect(alphaOf(theme.platterFill)).toBeLessThan(alphaOf(theme.platterHoverFill));
+      expect(alphaOf(theme.platterHoverFill)).toBeLessThan(alphaOf(theme.platterPressedFill));
+      expect(contrast(renderedOver(theme.primaryText, hover), hover)).toBeGreaterThanOrEqual(GLASS_CONTRAST.text);
+    }
+  });
+
+  it('washes a card by a step that shows', () => {
+    for (const seed of [DARK_SEED, LIGHT_SEED]) {
+      const theme = makeGlassTheme(seed);
+      const card = glassOver(theme.surfaceTint, glassBackdrops(seed).middle);
+      expect(contrast(renderedOver(theme.hoverWash, card), card)).toBeGreaterThanOrEqual(GLASS_CONTRAST.hover);
+    }
+  });
+});

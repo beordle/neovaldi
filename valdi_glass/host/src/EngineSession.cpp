@@ -123,14 +123,30 @@ const char* keyName(Key key) {
             return "ArrowUp";
         case Key::ArrowDown:
             return "ArrowDown";
+        case Key::Home:
+            return "Home";
+        case Key::End:
+            return "End";
     }
     return "";
+}
+
+// Whether an element of this class edits text: Valdi's own text field and text view, under the
+// names every platform's class resolves to in this backend (EditableTextLayerClass).
+bool isTextInputClass(const Valdi::StringBox& className) {
+    const auto name = className.toStringView();
+    return name == "SCValdiTextField" || name == "SCValdiTextView" || name == "com.snap.valdi.views.ValdiEditText" ||
+           name == "com.snap.valdi.views.ValdiEditTextMultiline";
 }
 
 AccessibilityRole roleOf(Valdi::ViewNode& node) {
     const auto category = node.getAccessibilityCategory();
     if (category < Valdi::AccessibilityCategoryView || category > Valdi::AccessibilityCategoryKeyboardKey) {
         return AccessibilityRole::View;
+    }
+    if (category == Valdi::AccessibilityCategoryInput && !isTextInputClass(node.getViewClassName())) {
+        // An input that edits no text holds a value some other way: a slider.
+        return AccessibilityRole::Slider;
     }
     return static_cast<AccessibilityRole>(category);
 }
@@ -140,6 +156,15 @@ AccessibilityRole roleOf(Valdi::ViewNode& node) {
 bool isPressable(Valdi::ViewNode& node) {
     return node.isAccessibilityFocusable() && isInteractiveRole(roleOf(node)) &&
            !node.getAccessibilityStateDisabled();
+}
+
+// Whether keyboard focus that is on this element stays on it. It does while the element is a
+// control, in use or not: a control that goes out of use under the focus keeps it, as a button
+// does in a browser, so that the keys of its control still arrive (a stepper's half at the end
+// of its range is stepped back with the arrows) and Tab goes on from where it is. Nothing
+// presses it meanwhile, and focus is never moved onto one.
+bool holdsFocus(Valdi::ViewNode& node) {
+    return node.isAccessibilityFocusable() && isInteractiveRole(roleOf(node));
 }
 
 Valdi::Frame clippedTo(const Valdi::Frame& frame, float width, float height) {
@@ -313,12 +338,16 @@ public:
         return module;
     }
 
-    void sendKey(const KeyEvent& event) {
+    // `focusId` is the element that has keyboard focus, and `rightToLeft` how it is laid out;
+    // with no focus the observer is given neither.
+    void sendKey(const KeyEvent& event, std::optional<int32_t> focusId, bool rightToLeft) {
         if (auto keyObserver = observer(&HostBridge::_keyObserver); keyObserver != nullptr) {
             (*keyObserver)(Valdi::ValueFunctionFlagsNeverCallSync,
                         {Valdi::Value(STRING_LITERAL(keyName(event.key))),
                          Valdi::Value(event.shift),
-                         Valdi::Value(event.modified)});
+                         Valdi::Value(event.modified),
+                         focusId.has_value() ? Valdi::Value(static_cast<double>(*focusId)) : Valdi::Value(),
+                         focusId.has_value() ? Valdi::Value(rightToLeft) : Valdi::Value()});
         }
     }
 
@@ -872,11 +901,11 @@ void EngineSession::syncFocusIndicator() {
     FocusIndicator next;
     if (_hasFocus && _viewNodeTree != nullptr) {
         auto node = _viewNodeTree->getViewNode(_focusId);
-        if ((node == nullptr || !isPressable(*node)) && refocusAfterRebuild()) {
+        if ((node == nullptr || !holdsFocus(*node)) && refocusAfterRebuild()) {
             node = _viewNodeTree->getViewNode(_focusId);
         }
-        if (node == nullptr || !isPressable(*node)) {
-            // The element went away, or went out of use, with the focus on it.
+        if (node == nullptr || !holdsFocus(*node)) {
+            // The element went away, or is no longer a control, with the focus on it.
             _hasFocus = false;
             _focusIndicated = false;
             _hasFocusMemory = false;
@@ -996,6 +1025,10 @@ void EngineSession::tapNode(int32_t nodeId) {
         return;
     }
     ensureRootLayerAttached();
+    if (roleOf(*node) == AccessibilityRole::Slider) {
+        // A touch in its middle would set it there.
+        return;
+    }
     const auto visible = clippedTo(node->computeVisualFrameInRoot(), _metrics.widthPts, _metrics.heightPts);
     if (visible.width <= 0.0f || visible.height <= 0.0f) {
         return;
@@ -1056,9 +1089,45 @@ bool EngineSession::key(const KeyEvent& event) {
                 // In a field these are text, and the input method's.
                 if (_hasFocus && !editing) {
                     _focusIndicated = true;
+                    auto focused = _viewNodeTree->getViewNode(_focusId);
+                    if (focused != nullptr && !isPressedRole(roleOf(*focused))) {
+                        // Nothing presses a slider: the key is its control's, with the rest.
+                        syncFocusIndicator();
+                        break;
+                    }
                     tapNode(_focusId);
                     syncFocusIndicator();
                     return true;
+                }
+                break;
+            case Key::ArrowLeft:
+            case Key::ArrowRight:
+            case Key::ArrowUp:
+            case Key::ArrowDown:
+            case Key::Home:
+            case Key::End:
+                // Among radios that share a parent, the arrows move the choice, as they do in a
+                // group of radio buttons on every platform: focus goes to the neighbour and
+                // presses it. At the end of the group the key does nothing, and is not the app's.
+                if (_hasFocus && !editing) {
+                    auto focused = _viewNodeTree->getViewNode(_focusId);
+                    if (focused != nullptr && roleOf(*focused) == AccessibilityRole::Radio) {
+                        refreshAccessibility();
+                        const int index = radioNeighbourIndex(_accessibility, _focusId, event.key);
+                        if (index >= 0) {
+                            const auto id = _accessibility[static_cast<size_t>(index)].id;
+                            setFocus(id, /*showIndicator=*/true);
+                            tapNode(id);
+                            syncFocusIndicator();
+                        } else {
+                            _focusIndicated = true;
+                            syncFocusIndicator();
+                        }
+                        return true;
+                    }
+                    // A key used on the focused control shows where the focus is.
+                    _focusIndicated = true;
+                    syncFocusIndicator();
                 }
                 break;
             case Key::Escape:
@@ -1071,9 +1140,17 @@ bool EngineSession::key(const KeyEvent& event) {
                 break;
         }
     }
-    // Not the session's: the app's, through the kit.
+    // Not the session's: the app's, through the kit, with the element that has focus.
     if (!editing) {
-        _hostBridge->sendKey(event);
+        std::optional<int32_t> focusId;
+        bool rightToLeft = false;
+        if (_hasFocus) {
+            if (auto focused = _viewNodeTree->getViewNode(_focusId); focused != nullptr) {
+                focusId = _focusId;
+                rightToLeft = focused->isRightToLeft();
+            }
+        }
+        _hostBridge->sendKey(event, focusId, rightToLeft);
         drain();
         _frameDirty = true;
         _platform->requestFrame();
@@ -1227,6 +1304,9 @@ struct AccessibilityWalk {
             return;
         }
         entry.id = static_cast<int32_t>(node.getRawId());
+        if (auto parent = node.getParent(); parent != nullptr) {
+            entry.group = static_cast<int32_t>(parent->getRawId());
+        }
         entry.hint = node.getAccessibilityHint().slowToString();
         entry.disabled = node.getAccessibilityStateDisabled();
         entry.selected = node.getAccessibilityStateSelected();

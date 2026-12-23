@@ -47,6 +47,8 @@ export class GlassIconButton extends Component<GlassIconButtonViewModel> {
       height={size}
       borderRadius={pillRadius(size)}
       glassTint={colors?.tint ?? theme.chromeTint}
+      // On a card the glass is drawn as its tint, so the tint is what answers the pointer there.
+      hoveredGlassTint={colors?.tintHover ?? theme.chromeTintHover}
       mergeGroup={mergeGroup}
       glassMaterial={glassMaterial}
       justifyContent="center"

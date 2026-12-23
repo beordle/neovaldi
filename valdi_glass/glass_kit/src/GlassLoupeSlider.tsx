@@ -1,9 +1,13 @@
 import { DragAxis, DraggableComponent, DragSample, DragState } from './GlassDrag';
+import { GlassFocusKeys } from './GlassFocusKeys';
 import { clamp, SLIDER_HEIGHT, SLIDER_THUMB_REST, SLIDER_TRACK_HEIGHT, Track } from './GlassGeometry';
+import { GlassKeyPress } from './GlassKeys';
 import { GlassMaterials } from './GlassMaterials';
+import { GlassMotion } from './GlassMotion';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
+import { sliderValueAfter } from './GlassValueKeys';
 
 const HEIGHT = SLIDER_HEIGHT;
 const TRACK_HEIGHT = SLIDER_TRACK_HEIGHT;
@@ -64,7 +68,8 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
       touchAreaExtensionBottom={8}
       touchAreaExtensionLeft={12}
       touchAreaExtensionRight={12}
-      accessibilityCategory="button"
+      ref={this.keys}
+      accessibilityCategory="input"
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={`${Math.round(value * 100)}%`}
       accessibilityStateDisabled={disabled ? true : undefined}
@@ -97,6 +102,30 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
         />
       ) : undefined}
     </view>;
+  }
+
+  private readonly keys = new GlassFocusKeys(press => this.onKey(press));
+
+  /**
+   * A key pressed while the slider has keyboard focus. A slider with ticks goes from one tick
+   * to the next, one without by a twentieth of the track.
+   */
+  private onKey(press: GlassKeyPress): boolean {
+    if (this.isDestroyed() || this.viewModel.enabled === false || this.state.dragging) {
+      return false;
+    }
+    const ticks = (this.viewModel.tickCount ?? 0) - 1;
+    const value = sliderValueAfter(press, this.viewModel.value, ticks >= 1 ? 1 / ticks : undefined);
+    if (value === undefined) {
+      return false;
+    }
+    if (value !== this.viewModel.value) {
+      this.animate(GlassMotion.select, () => {
+        this.viewModel.onChange(value);
+      });
+      this.viewModel.onCommit?.(value);
+    }
+    return true;
   }
 
   private renderTicks(theme: GlassTheme): void {

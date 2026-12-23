@@ -7,11 +7,18 @@
  * Keyboard focus itself is the host's. It moves over the accessibility tree the controls
  * already declare (`accessibilityCategory`, `accessibilityLabel`, `accessibilityStateDisabled`),
  * and Enter or Space presses the focused control as a tap in its middle does, so a control
- * needs no code for either. What comes through here is the rest.
+ * needs no code for either. Among `radio` elements that share a parent, the arrows, Home and
+ * End move focus to another of them and press it. An `input` that edits no text holds a value:
+ * nothing presses it, and its keys come through here with the rest, each with the element that
+ * has focus, so that the control whose element it is can act on it.
  */
 
-/** A key press the host did not act on itself. `key` is a `GlassKey`. */
-export type HostKeyObserver = (key: string, shift: boolean, modified: boolean) => void;
+/**
+ * A key press the host did not act on itself. `key` is a `GlassKey`. `focus` is the element
+ * that has keyboard focus, as the `id` of its rendered element, and `rightToLeft` whether that
+ * element is laid out right to left; both are left out while nothing has focus.
+ */
+export type HostKeyObserver = (key: string, shift: boolean, modified: boolean, focus?: number, rightToLeft?: boolean) => void;
 
 /**
  * Where the focus ring goes: the frame of the control that has keyboard focus, in points from

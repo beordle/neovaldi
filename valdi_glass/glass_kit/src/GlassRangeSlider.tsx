@@ -1,9 +1,13 @@
 import { DragAxis, DraggableComponent, DragSample, DragState } from './GlassDrag';
+import { GlassFocusKeys } from './GlassFocusKeys';
 import { clamp, SLIDER_HEIGHT, SLIDER_THUMB_REST, SLIDER_TRACK_HEIGHT, Track } from './GlassGeometry';
+import { GlassKeyPress } from './GlassKeys';
 import { GlassMaterials } from './GlassMaterials';
+import { GlassMotion } from './GlassMotion';
 import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
+import { rangeAfter } from './GlassValueKeys';
 
 const HEIGHT = SLIDER_HEIGHT;
 const TRACK_HEIGHT = SLIDER_TRACK_HEIGHT;
@@ -33,6 +37,12 @@ export interface GlassRangeSliderViewModel {
   minimumSpan?: number;
   /** What a screen reader says: the control has no text of its own. */
   accessibilityLabel: string;
+  /**
+   * What a screen reader says of each thumb, which are two stops of keyboard focus. Each
+   * defaults to `accessibilityLabel`, and the two are then told apart by their values alone.
+   */
+  lowerAccessibilityLabel?: string;
+  upperAccessibilityLabel?: string;
   /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
   enabled?: boolean;
 }
@@ -46,7 +56,8 @@ interface GlassRangeSliderState extends DragState {
 
 /**
  * A slider with two glass thumbs selecting a range. A touch grabs the nearest thumb, which goes
- * to the finger and turns into a clear droplet while held.
+ * to the finger and turns into a clear droplet while held. Each thumb is a stop of keyboard
+ * focus: the arrows move it a twentieth of the track, Home and End as far as it goes.
  *
  * Fills the width of its parent.
  */
@@ -72,10 +83,6 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
       touchAreaExtensionBottom={10}
       touchAreaExtensionLeft={12}
       touchAreaExtensionRight={12}
-      accessibilityCategory="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityValue={`${Math.round(lower * 100)}% – ${Math.round(upper * 100)}%`}
-      accessibilityStateDisabled={disabled ? true : undefined}
       opacity={disabled ? theme.disabledOpacity : undefined}
       onLayout={this.onTrackLayout}
       onTouch={disabled ? undefined : this.onDragTouch}
@@ -94,7 +101,56 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
       ) : undefined}
       {track.measured ? this.renderThumb('lower', lower, theme) : undefined}
       {track.measured ? this.renderThumb('upper', upper, theme) : undefined}
+      {track.measured ? this.renderStop('lower', lower, this.viewModel.lowerAccessibilityLabel ?? accessibilityLabel, disabled) : undefined}
+      {track.measured ? this.renderStop('upper', upper, this.viewModel.upperAccessibilityLabel ?? accessibilityLabel, disabled) : undefined}
     </view>;
+  }
+
+  private readonly lowerKeys = new GlassFocusKeys(press => this.onKey('lower', press));
+  private readonly upperKeys = new GlassFocusKeys(press => this.onKey('upper', press));
+
+  /** A key pressed while `thumb` has keyboard focus. */
+  private onKey(thumb: Thumb, press: GlassKeyPress): boolean {
+    if (this.isDestroyed() || this.viewModel.enabled === false || this.state.dragging) {
+      return false;
+    }
+    const { lower, upper } = this.viewModel;
+    const range = rangeAfter(press, thumb, lower, upper, this.viewModel.minimumSpan ?? DEFAULT_MINIMUM_SPAN);
+    if (range === undefined) {
+      return false;
+    }
+    if (range.lower !== lower || range.upper !== upper) {
+      this.animate(GlassMotion.select, () => {
+        this.viewModel.onChange(range.lower, range.upper);
+      });
+      this.viewModel.onCommit?.(range.lower, range.upper);
+    }
+    return true;
+  }
+
+  /**
+   * Where keyboard focus and a screen reader stop for `thumb`: an element the size of the thumb
+   * at rest, over it, that draws nothing and takes no touch. The thumb itself is glass that
+   * changes size and material under a finger; what is said of it stays put.
+   */
+  private renderStop(thumb: Thumb, value: number, label: string, disabled: boolean): void {
+    const { track } = this.state;
+    <view
+      key={`${thumb}-stop`}
+      ref={thumb === 'lower' ? this.lowerKeys : this.upperKeys}
+      position="absolute"
+      left={0}
+      top={(HEIGHT - THUMB_REST.height) / 2}
+      translationX={clamp(track.positionOf(value) - THUMB_REST.width / 2, 0, track.length - THUMB_REST.width)}
+      width={THUMB_REST.width}
+      height={THUMB_REST.height}
+      borderRadius={THUMB_REST.height / 2}
+      touchEnabled={false}
+      accessibilityCategory="input"
+      accessibilityLabel={label}
+      accessibilityValue={`${Math.round(value * 100)}%`}
+      accessibilityStateDisabled={disabled ? true : undefined}
+    />;
   }
 
   private renderThumb(thumb: Thumb, value: number, theme: GlassTheme): void {

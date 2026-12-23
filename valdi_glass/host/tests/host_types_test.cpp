@@ -8,7 +8,9 @@
 
 using valdi_glass::host::AccessibilityNode;
 using valdi_glass::host::AccessibilityRole;
+using valdi_glass::host::Key;
 using valdi_glass::host::nextFocusIndex;
+using valdi_glass::host::radioNeighbourIndex;
 using valdi_glass::host::PointerTimeline;
 using valdi_glass::host::SurfaceMetrics;
 
@@ -184,4 +186,74 @@ TEST(FocusOrder, NothingToFocus) {
     EXPECT_EQ(nextFocusIndex(nodes, 0, false, true), -1);
     EXPECT_EQ(nextFocusIndex(nodes, 2, true, false), -1);
     EXPECT_EQ(nextFocusIndex({}, 0, false, true), -1);
+}
+
+// --- Radio groups: where an arrow key takes the choice ------------------------------------------
+
+namespace {
+
+AccessibilityNode radio(int32_t id, int32_t group, float x, bool focusable = true) {
+    AccessibilityNode entry;
+    entry.id = id;
+    entry.role = AccessibilityRole::Radio;
+    entry.group = group;
+    entry.focusable = focusable;
+    entry.x = x;
+    entry.width = 40.0f;
+    return entry;
+}
+
+// A button, three segments of one control laid out left to right, and two of another.
+std::vector<AccessibilityNode> segments() {
+    return {node(1, true), radio(11, 5, 0.0f), radio(12, 5, 40.0f), radio(13, 5, 80.0f), radio(21, 6, 0.0f), radio(22, 6, 40.0f)};
+}
+
+} // namespace
+
+TEST(RadioGroup, ArrowsGoToTheNeighbourOnScreen) {
+    const auto nodes = segments();
+    EXPECT_EQ(radioNeighbourIndex(nodes, 12, Key::ArrowRight), 3);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 12, Key::ArrowLeft), 1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 12, Key::ArrowDown), 3);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 12, Key::ArrowUp), 1);
+}
+
+TEST(RadioGroup, HomeAndEndGoToTheEnds) {
+    const auto nodes = segments();
+    EXPECT_EQ(radioNeighbourIndex(nodes, 13, Key::Home), 1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 11, Key::End), 3);
+}
+
+TEST(RadioGroup, StopsAtTheEndsAndStaysInItsGroup) {
+    const auto nodes = segments();
+    EXPECT_EQ(radioNeighbourIndex(nodes, 13, Key::ArrowRight), -1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 11, Key::ArrowLeft), -1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 11, Key::Home), -1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 13, Key::ArrowDown), -1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 21, Key::ArrowUp), -1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 22, Key::Home), 4);
+}
+
+TEST(RadioGroup, LeftAndRightAreWhereTheRadiosAreInARightToLeftLayout) {
+    // Laid out right to left: the first in reading order is the rightmost.
+    const std::vector<AccessibilityNode> nodes = {radio(11, 5, 80.0f), radio(12, 5, 40.0f), radio(13, 5, 0.0f)};
+    EXPECT_EQ(radioNeighbourIndex(nodes, 11, Key::ArrowLeft), 1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 11, Key::ArrowRight), -1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 13, Key::ArrowRight), 1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 11, Key::ArrowDown), 1);
+}
+
+TEST(RadioGroup, SkipsARadioThatCannotBeFocusedAndLeavesOtherKeysAndRolesAlone) {
+    const std::vector<AccessibilityNode> nodes = {radio(11, 5, 0.0f), radio(12, 5, 40.0f, false), radio(13, 5, 80.0f), node(2, true)};
+    EXPECT_EQ(radioNeighbourIndex(nodes, 11, Key::ArrowRight), 2);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 11, Key::Tab), -1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 2, Key::ArrowRight), -1);
+    EXPECT_EQ(radioNeighbourIndex(nodes, 99, Key::ArrowRight), -1);
+}
+
+TEST(Roles, ASliderTakesFocusAndIsNotPressed) {
+    EXPECT_TRUE(valdi_glass::host::isInteractiveRole(AccessibilityRole::Slider));
+    EXPECT_FALSE(valdi_glass::host::isPressedRole(AccessibilityRole::Slider));
+    EXPECT_TRUE(valdi_glass::host::isPressedRole(AccessibilityRole::Radio));
+    EXPECT_FALSE(valdi_glass::host::isPressedRole(AccessibilityRole::Text));
 }

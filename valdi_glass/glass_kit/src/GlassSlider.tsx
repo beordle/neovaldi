@@ -1,9 +1,13 @@
 import { DragAxis, DraggableComponent, DragSample, DragState } from './GlassDrag';
+import { GlassFocusKeys } from './GlassFocusKeys';
 import { clamp, rubberBand, Track } from './GlassGeometry';
+import { GlassKeyPress } from './GlassKeys';
 import { GLASS_METRICS, touchExtension } from './GlassMetrics';
+import { GlassMotion } from './GlassMotion';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
+import { sliderValueAfter } from './GlassValueKeys';
 
 const TRACK_HEIGHT = GLASS_METRICS.bar.slider;
 /** The fill never gets narrower than a circle-ish cap, so it stays visible at 0. */
@@ -39,7 +43,8 @@ interface GlassSliderState extends DragState {
 
 /**
  * A capsule slider whose fill goes to the finger when it lands, follows it one to one and
- * rubber-bands past the far end.
+ * rubber-bands past the far end. With keyboard focus, the arrows move it a step (its own, or a
+ * twentieth of the track), Home and End to its ends.
  *
  * Fills the width of its parent.
  */
@@ -50,6 +55,26 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
 
   /** The value the owner had when the finger landed, which a touch taken by a scroll goes back to. */
   private valueAtTouch?: number;
+
+  private readonly keys = new GlassFocusKeys(press => this.onKey(press));
+
+  /** A key pressed while the slider has keyboard focus: the value moves, and is committed, as a finger that lifted would have it. */
+  private onKey(press: GlassKeyPress): boolean {
+    if (this.isDestroyed() || this.viewModel.enabled === false || this.state.dragging) {
+      return false;
+    }
+    const value = sliderValueAfter(press, this.viewModel.value, this.viewModel.step);
+    if (value === undefined) {
+      return false;
+    }
+    if (value !== this.viewModel.value) {
+      this.animate(GlassMotion.select, () => {
+        this.viewModel.onChange(value);
+      });
+      this.viewModel.onCommit?.(value);
+    }
+    return true;
+  }
 
   onRender(): void {
     const { accessibilityLabel } = this.viewModel;
@@ -68,7 +93,8 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
       touchAreaExtensionBottom={Math.max(10, touchExtension(TRACK_HEIGHT))}
       touchAreaExtensionLeft={6}
       touchAreaExtensionRight={6}
-      accessibilityCategory="button"
+      ref={this.keys}
+      accessibilityCategory="input"
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={`${Math.round(value * 100)}%`}
       accessibilityStateDisabled={disabled ? true : undefined}

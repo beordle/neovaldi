@@ -14,9 +14,16 @@ export interface GlassRoleColors {
   /** Tint of a control that is glass of its own, and the text and icons on it. */
   tint: string;
   onTint: string;
+  /** The tint while a pointer is over the control. */
+  tintHover: string;
   /** Fill of a flat control drawn on a glass surface, and the text and icons on it. */
   fill: string;
   onFill: string;
+  /**
+   * The fill while a pointer is over the control. Undefined for `normal`: a neutral fill takes
+   * the theme's `hoverWash` over it, as `GlassPressable` lays it.
+   */
+  fillHover?: string;
   /** The role as the colour of text or an icon set directly on a glass surface. */
   text: string;
 }
@@ -29,20 +36,53 @@ export interface GlassRoleColors {
 export function glassRoleColors(theme: GlassTheme, role: GlassRole = 'normal'): GlassRoleColors {
   switch (role) {
     case 'accent':
-      return { tint: theme.accentTint, onTint: theme.onAccentTint, fill: theme.accent, onFill: theme.onAccent, text: theme.accentText };
+      return {
+        tint: theme.accentTint,
+        onTint: theme.onAccentTint,
+        tintHover: theme.accentTintHover,
+        fill: theme.accent,
+        onFill: theme.onAccent,
+        fillHover: theme.accentHover,
+        text: theme.accentText,
+      };
     case 'destructive':
       return {
         tint: theme.destructiveTint,
         onTint: theme.onDestructiveTint,
+        tintHover: theme.destructiveTintHover,
         fill: theme.destructive,
         onFill: theme.onDestructive,
+        fillHover: theme.destructiveHover,
         text: theme.destructiveText,
       };
     case 'positive':
-      return { tint: theme.positiveTint, onTint: theme.onPositiveTint, fill: theme.positive, onFill: theme.onPositive, text: theme.positiveText };
+      return {
+        tint: theme.positiveTint,
+        onTint: theme.onPositiveTint,
+        tintHover: theme.positiveTintHover,
+        fill: theme.positive,
+        onFill: theme.onPositive,
+        fillHover: theme.positiveHover,
+        text: theme.positiveText,
+      };
     case 'warning':
-      return { tint: theme.warningTint, onTint: theme.onWarningTint, fill: theme.warning, onFill: theme.onWarning, text: theme.warningText };
+      return {
+        tint: theme.warningTint,
+        onTint: theme.onWarningTint,
+        tintHover: theme.warningTintHover,
+        fill: theme.warning,
+        onFill: theme.onWarning,
+        fillHover: theme.warningHover,
+        text: theme.warningText,
+      };
     default:
-      return { tint: theme.controlTint, onTint: theme.primaryText, fill: theme.controlFill, onFill: theme.primaryText, text: theme.primaryText };
+      return {
+        tint: theme.controlTint,
+        onTint: theme.primaryText,
+        tintHover: theme.controlTintHover,
+        fill: theme.controlFill,
+        onFill: theme.primaryText,
+        text: theme.primaryText,
+      };
   }
 }

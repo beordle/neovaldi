@@ -2,6 +2,7 @@ import {
   alphaOf,
   atLuminance,
   blurredColor,
+  brightened,
   contrast,
   glassOver,
   INK,
@@ -48,17 +49,33 @@ export interface GlassTheme {
   controlFill: string;
   /** Tint of a secondary control that is glass of its own: a glass button, a pill on the wallpaper. */
   controlTint: string;
+  /**
+   * `controlTint` while a pointer is over the control. A glass that lies on another glass is
+   * drawn as its tint, so there the tint is what can answer the pointer: it is raised further
+   * from the card (`GLASS_CONTRAST.hover`), lighter on dark glass and darker on light glass, and
+   * primary text still reads on it.
+   */
+  controlTintHover: string;
+  /**
+   * `surfaceTint` while a pointer is over a control made of it (a filter chip that is not
+   * chosen), and `chromeTint` likewise (a neutral icon button): solved as `controlTintHover` is.
+   */
+  surfaceTintHover: string;
+  chromeTintHover: string;
   /** Tint of a recessed track that is glass of its own, on the wallpaper rather than on a card. */
   trackTint: string;
   /** Fill of a recess drawn on a glass surface (a tile, a key), and the same while a finger is on it. */
   platterFill: string;
   platterPressedFill: string;
-  /** Fill of such a recess while a pointer hovers over it: between the two. */
+  /**
+   * Fill of such a recess while a pointer hovers over it: between the two, and told from each
+   * of them (`GLASS_CONTRAST.hover`).
+   */
   platterHoverFill: string;
   /**
-   * A veil laid over a control that has no fill of its own to change, under what it shows,
-   * while a pointer hovers over it. It can be told from the card (`GLASS_CONTRAST.hover`) and
-   * primary text still reads on it.
+   * A veil laid over a control that has no fill of its own to change, or whose fill is a colour
+   * the theme did not solve, under what it shows, while a pointer hovers over it. It can be told
+   * from the card (`GLASS_CONTRAST.hover`) and primary text still reads on it.
    */
   hoverWash: string;
   /**
@@ -108,6 +125,11 @@ export interface GlassTheme {
   /** Text and icons on a fill of `accent`. */
   onAccent: string;
   /**
+   * A fill of `accent` while a pointer is over it: the same colour a step away
+   * (`GLASS_CONTRAST.hover`), on which `onAccent` still reads. Each role has one.
+   */
+  accentHover: string;
+  /**
    * The accent as the colour of text or an icon on a glass surface: a value, a link, a chosen row's
    * mark. A mid-tone accent that suits a fill is too dark to read on dark glass, so this is lighter there.
    */
@@ -119,6 +141,14 @@ export interface GlassTheme {
    * translucent accent is a pastel, which takes dark text where the opaque accent takes white.
    */
   onAccentTint: string;
+  /**
+   * `accentTint` while a pointer is over the glass: as translucent, a step away
+   * (`GLASS_CONTRAST.hover`) wherever the glass is drawn, and `onAccentTint` still reads on it.
+   * The step is the way a control is raised from its card, lighter on dark glass and darker on
+   * light glass, unless the text on it would not read that way; then it is the other way. Each
+   * role has one.
+   */
+  accentTintHover: string;
   /** Fill of a recess on glass tinted `accentTint`, such as a pill on an accent card. */
   accentTintRecess: string;
   /** A faint wash of the accent marking a chosen row. Text on it stays `primaryText` and `secondaryText`. */
@@ -128,23 +158,29 @@ export interface GlassTheme {
   /** The colour of an action that deletes or cannot be undone, as an opaque fill. The same in every theme. */
   destructive: string;
   onDestructive: string;
+  destructiveHover: string;
   /** `destructive` as the colour of text or an icon on a glass surface. */
   destructiveText: string;
   /** Tint of glass carrying a destructive action, and the text on it. */
   destructiveTint: string;
   onDestructiveTint: string;
+  destructiveTintHover: string;
   /** The colour of something that went well or is ready, as an opaque fill. The same in every theme. */
   positive: string;
   onPositive: string;
+  positiveHover: string;
   positiveText: string;
   positiveTint: string;
   onPositiveTint: string;
+  positiveTintHover: string;
   /** The colour of something that needs attention, as an opaque fill. The same in every theme. */
   warning: string;
   onWarning: string;
+  warningHover: string;
   warningText: string;
   warningTint: string;
   onWarningTint: string;
+  warningTintHover: string;
 }
 
 /**
@@ -184,10 +220,13 @@ export const GLASS_CONTRAST = {
   /** A recess against the surface it is cut into: visible, and no more. */
   step: 1.12,
   /**
-   * The veil over a control under the pointer, against the surface around it. Less than `step`:
-   * it appears as the pointer arrives, and the change is what is seen.
+   * What a control changes by under the pointer: a veil against the surface around it, a recess
+   * or a tint against itself at rest. Less than `step`, since it appears as the pointer arrives
+   * and the change is what is seen, and no less than this: three steps of lightness (CIE L*) or
+   * so, where one is the least an eye picks out between two patches side by side. At 1.06 the
+   * change was under two, and was missed.
    */
-  hover: 1.06,
+  hover: 1.1,
   /** A control's fill against the surface it stands on. */
   raised: 1.45,
   /**
@@ -318,6 +357,66 @@ interface Tint {
   on: string;
 }
 
+/** The most a tint's alpha grows under a pointer where growing it is the first choice: it stays glass. */
+const HOVER_DENSER = 0.12;
+
+/**
+ * `color`, a fill or a tint with its alpha, as it is while a pointer is over it: its colour
+ * moved toward `raised` by the least that sets it `GLASS_CONTRAST.hover` apart from itself at
+ * rest, on every ground `shown` draws it on, its alpha kept. Toward white it is first given more
+ * light in the hue it has, and white is mixed in only where that is not enough. Where `on`, what is written on it,
+ * would no longer reach `floor` that way, it is moved toward `sunk` instead. A tint that can go
+ * neither way, a black one under white text, is made denser instead, within what is still
+ * glass. Where nothing both shows and reads, it is what reads and shows most.
+ */
+function hoverOf(
+  color: string,
+  on: string,
+  floor: number,
+  shown: (color: string) => readonly string[],
+  raised: string,
+  sunk: string,
+): string {
+  const rest = shown(color);
+  const step = (candidate: string): number => least(shown(candidate).map((ground, index) => contrast(ground, rest[index])));
+  const reads = (candidate: string): boolean => shown(candidate).every(ground => contrast(on, ground) >= floor);
+  const target = GLASS_CONTRAST.hover + MARGIN / 4;
+  const alpha = alphaOf(color);
+  const leastMove = (moved: (amount: number) => string): string => {
+    const at = (amount: number): string => (alpha < 1 ? withAlpha(moved(amount), alpha) : moved(amount));
+    return at(leastPassing(0, 1, amount => step(at(amount)) >= target));
+  };
+  const candidates = [raised, sunk].map(toward => leastMove(amount => mixColors(opaque(color), toward, amount)));
+  if (raised === WHITE) {
+    // Lighter in its own hue first: mixing white in is what washes a colour out.
+    candidates.unshift(leastMove(amount => brightened(opaque(color), amount)));
+  }
+  if (alpha < MOST_TINT_ALPHA) {
+    if (raised !== WHITE) {
+      // On light glass a tint is a pastel, and black mixed into it is a grey over the white
+      // behind it. A little more of the tint itself is the same step with its colour kept, so
+      // that comes first there. A tint that would need much more of itself (a light colour, or
+      // a white one, which has nothing to add) goes on to the next way instead.
+      candidates.unshift(firstAlpha(opaque(color), alpha, Math.min(MOST_TINT_ALPHA, alpha + HOVER_DENSER), step, target));
+    }
+    candidates.push(firstAlpha(opaque(color), alpha, MOST_TINT_ALPHA, step, target));
+  }
+  let fallback = color;
+  let fallbackStep = 0;
+  for (const moved of candidates) {
+    if (reads(moved)) {
+      if (step(moved) >= GLASS_CONTRAST.hover) {
+        return moved;
+      }
+      if (step(moved) > fallbackStep) {
+        fallback = moved;
+        fallbackStep = step(moved);
+      }
+    }
+  }
+  return fallback;
+}
+
 /**
  * A tint of `color` for glass that carries text, and the colour of that text. The glass shows
  * over each of `backdrops`; `grounds` are the opaque surfaces it may also be drawn on.
@@ -384,7 +483,16 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
   const recess = (from: number, target: number): string =>
     firstAlpha('#000000', from, 0.7, fill => contrast(renderedOver(fill, card), card), target + MARGIN / 4);
   const platterFill = recess(isLight ? 0.055 : 0.24, GLASS_CONTRAST.step);
-  const platterPressedFill = black(Math.min(0.85, alphaOf(platterFill) + (isLight ? 0.08 : 0.14)));
+  // Under the pointer a recess deepens by what a hover is seen by, and under a finger by as
+  // much again or by the look, whichever is deeper: a press on a hovered recess shows too.
+  const deeper = (fill: string): string => {
+    const shown = renderedOver(fill, card);
+    return firstAlpha('#000000', alphaOf(fill), 0.85, next => contrast(renderedOver(next, card), shown), GLASS_CONTRAST.hover + MARGIN / 4);
+  };
+  const platterHoverFill = deeper(platterFill);
+  const platterPressedFill = black(
+    Math.min(0.85, Math.max(alphaOf(deeper(platterHoverFill)), alphaOf(platterFill) + (isLight ? 0.08 : 0.14))),
+  );
   const trackFill = recess(isLight ? 0.06 : 0.26, GLASS_CONTRAST.step);
   // A control's fill carries a label in primary text, which bounds how far it may leave the card.
   const raisedFrom = (fill: string): number => contrast(renderedOver(fill, card), card);
@@ -472,10 +580,9 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
       disabledGrounds.every(ground => contrast(renderedOver(withAlpha(primaryText, opacity), ground), ground) >= GLASS_CONTRAST.disabled + MARGIN),
     ),
   );
-  // Under the pointer a recess deepens half as far as under a finger, and a control with no
-  // fill of its own takes a veil that sinks it the same way, darker in both modes as a recess
-  // is: as faint as can be told from the card, at either end of the wallpaper.
-  const platterHoverFill = black(round((alphaOf(platterFill) + alphaOf(platterPressedFill)) / 2));
+  // Under the pointer a control with no fill of its own takes a veil that sinks it as a recess
+  // deepens, darker in both modes: as faint as can be told from the card, at either end of the
+  // wallpaper.
   const hoverWash = firstAlpha(
     '#000000',
     isLight ? 0.03 : 0.08,
@@ -510,6 +617,14 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
   const destructiveTint = tintFor(DESTRUCTIVE, backdrops, grounds);
   const positiveTint = tintFor(POSITIVE, backdrops, grounds);
   const warningTint = tintFor(WARNING, backdrops, grounds);
+  // Under the pointer a tint or a fill is raised a step further from the card, as a control is
+  // raised from it at rest, or sunk a step where what is written on it would not read raised.
+  const raised = isLight ? '#000000' : WHITE;
+  const sunk = isLight ? WHITE : '#000000';
+  const asTint = (tint: string): readonly string[] => [...backdrops.map(b => glassOver(tint, b)), ...grounds.map(g => renderedOver(tint, g))];
+  const tintHover = (tint: string, on: string): string => hoverOf(tint, on, GLASS_CONTRAST.text, asTint, raised, sunk);
+  const fillHover = (fill: string): string =>
+    hoverOf(fill, readableOn(fill, GLASS_CONTRAST.label), GLASS_CONTRAST.label, color => [color], raised, sunk);
   const separatorGrounds = [card, ...panels];
   return {
     isLight,
@@ -522,6 +637,9 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     railFill,
     controlFill,
     controlTint,
+    controlTintHover: tintHover(controlTint, primaryText),
+    surfaceTintHover: tintHover(surfaceTint, primaryText),
+    chromeTintHover: tintHover(chromeTint, primaryText),
     trackTint,
     platterFill,
     platterPressedFill,
@@ -546,27 +664,35 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     sheetScrim,
     accent,
     onAccent: readableOn(accent, GLASS_CONTRAST.label),
+    accentHover: fillHover(accent),
     accentText: asText(accent),
     accentTint: accentTint.tint,
     onAccentTint: accentTint.on,
+    accentTintHover: tintHover(accentTint.tint, accentTint.on),
     accentTintRecess,
     accentWash,
     focusTint: withAlpha(mixColors(opaque(surfaceTint), accent, alphaOf(accentWash)), alphaOf(surfaceTint)),
     destructive: DESTRUCTIVE,
     onDestructive: readableOn(DESTRUCTIVE, GLASS_CONTRAST.label),
+    destructiveHover: fillHover(DESTRUCTIVE),
     destructiveText: asText(DESTRUCTIVE),
     destructiveTint: destructiveTint.tint,
     onDestructiveTint: destructiveTint.on,
+    destructiveTintHover: tintHover(destructiveTint.tint, destructiveTint.on),
     positive: POSITIVE,
     onPositive: readableOn(POSITIVE, GLASS_CONTRAST.label),
+    positiveHover: fillHover(POSITIVE),
     positiveText: asText(POSITIVE),
     positiveTint: positiveTint.tint,
     onPositiveTint: positiveTint.on,
+    positiveTintHover: tintHover(positiveTint.tint, positiveTint.on),
     warning: WARNING,
     onWarning: readableOn(WARNING, GLASS_CONTRAST.label),
+    warningHover: fillHover(WARNING),
     warningText: asText(WARNING),
     warningTint: warningTint.tint,
     onWarningTint: warningTint.on,
+    warningTintHover: tintHover(warningTint.tint, warningTint.on),
   };
 }
 

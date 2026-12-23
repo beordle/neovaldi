@@ -97,6 +97,8 @@ export { FOCUS_RING_GAP, FOCUS_RING_WIDTH, GlassFocusStore, focusRingGeometry, f
 export type { GlassFocusFrame, GlassFocusRingGeometry } from './GlassFocus';
 export { GlassFocusRing } from './GlassFocusRing';
 export type { GlassFocusRingViewModel } from './GlassFocusRing';
+export { GlassFocusKeys } from './GlassFocusKeys';
+export type { GlassElementRef } from './GlassFocusKeys';
 export { GlassKeys, glassKeys } from './GlassKeys';
 export type { GlassKey, GlassKeyHandler, GlassKeyPress } from './GlassKeys';
 export { PRESSED_DIM, PressableComponent } from './GlassPress';
@@ -116,6 +118,7 @@ export { GlassStepper } from './GlassStepper';
 export type { GlassStepperViewModel } from './GlassStepper';
 export type { GlassSliderViewModel } from './GlassSlider';
 export { JfaGlass, LiquidGlass, MeshGradient, OpticalView, VariableBlur } from './GlassSurface';
+export type { GlassHoverLook } from './GlassSurface';
 export { GlassTabBar } from './GlassTabBar';
 export type { GlassTabBarItem, GlassTabBarViewModel } from './GlassTabBar';
 export {
@@ -162,3 +165,5 @@ export { GlassTextField } from './GlassTextField';
 export type { GlassTextFieldViewModel } from './GlassTextField';
 export { DEFAULT_THEME_RECIPE, generateGlassThemeSeed, oklchToHex } from './GlassThemeGenerator';
 export type { GlassThemeRecipe } from './GlassThemeGenerator';
+export { SLIDER_KEY_STEP, movedValue, rangeAfter, sliderValueAfter, toggleAfter, valueMoveOf } from './GlassValueKeys';
+export type { GlassValueMove } from './GlassValueKeys';

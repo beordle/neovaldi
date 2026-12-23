@@ -499,7 +499,7 @@ void neovaldi_pointer_event(int action, float pt_x, float pt_y, double event_tim
 EMSCRIPTEN_KEEPALIVE
 int neovaldi_key_event(int key, int modifiers) {
     auto* s = session();
-    if (!s || key < 0 || key > static_cast<int>(host::Key::ArrowDown)) return 0;
+    if (!s || key < 0 || key > static_cast<int>(host::Key::End)) return 0;
     host::KeyEvent event;
     event.key = static_cast<host::Key>(key);
     event.shift = (modifiers & 1) != 0;

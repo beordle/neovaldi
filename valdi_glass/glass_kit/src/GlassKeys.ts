@@ -1,13 +1,20 @@
 import { observeKeys } from 'glass_kit/src/GlassHostBridge';
 
 /** The keys a host reports. Text is not among them: it goes through the platform's input method. */
-export type GlassKey = 'Tab' | 'Enter' | 'Space' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
+export type GlassKey = 'Tab' | 'Enter' | 'Space' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End';
 
 export interface GlassKeyPress {
   key: GlassKey;
   shift: boolean;
   /** Control, Alt or the platform's command key is held: a shortcut. */
   modified: boolean;
+  /**
+   * The element that has keyboard focus, as the `id` of its rendered element; undefined while
+   * nothing has. A control acts on the keys that are its own only while this is its element.
+   */
+  focus?: number;
+  /** Whether the focused element is laid out right to left, as its `direction` and the device's language make it. */
+  rightToLeft?: boolean;
 }
 
 /** Returns whether it acted on the press. One that did not leaves it to the handlers under it. */
@@ -22,11 +29,17 @@ export type GlassKeyHandler = (press: GlassKeyPress) => boolean;
  * the stack until a handler says it acted. So the surface on top, which registered last, is the
  * one Escape closes, and a shortcut of the page under it is not run through it.
  *
+ * Before the stack, a press is offered to the control that has keyboard focus, when that
+ * control handles keys of its own (`handleFocused`, which a control does through a
+ * `GlassFocusKeys`): the arrows on a focused slider move the slider, whatever shortcut the page
+ * has on them.
+ *
  * `GlassOverlay` handles Escape for every modal surface of the kit. An app adds its own
  * shortcuts with `glassKeys.handle`, and removes them with what that returns.
  */
 export class GlassKeys {
   private readonly handlers: GlassKeyHandler[] = [];
+  private readonly focusHandlers: Array<{ owns: (element: number) => boolean; handler: GlassKeyHandler }> = [];
   private connected = false;
 
   /**
@@ -39,12 +52,7 @@ export class GlassKeys {
   /** Adds `handler` on top of the stack. Returns the function that takes it out again. */
   handle(handler: GlassKeyHandler): () => void {
     this.handlers.push(handler);
-    if (!this.connected) {
-      this.connected = true;
-      this.connect?.(press => {
-        this.dispatch(press);
-      });
-    }
+    this.listen();
     let handling = true;
     return () => {
       // Once only, so that a handler that is in twice is not taken out twice by one of its removers.
@@ -56,8 +64,45 @@ export class GlassKeys {
     };
   }
 
-  /** Gives `press` to the handlers, the last added first, until one acts. Returns whether one did. */
+  /**
+   * Adds a handler for the presses that come while one of a control's own elements has keyboard
+   * focus: `owns` says whether an element, by the `id` of its rendered element, is one. Such a
+   * handler is asked before the stack. Returns the function that takes it out again.
+   */
+  handleFocused(owns: (element: number) => boolean, handler: GlassKeyHandler): () => void {
+    const entry = { owns, handler };
+    this.focusHandlers.push(entry);
+    this.listen();
+    return () => {
+      const index = this.focusHandlers.indexOf(entry);
+      if (index >= 0) {
+        this.focusHandlers.splice(index, 1);
+      }
+    };
+  }
+
+  private listen(): void {
+    if (!this.connected) {
+      this.connected = true;
+      this.connect?.(press => {
+        this.dispatch(press);
+      });
+    }
+  }
+
+  /**
+   * Gives `press` to the control that has focus, then to the handlers, the last added first,
+   * until one acts. Returns whether one did.
+   */
   dispatch(press: GlassKeyPress): boolean {
+    const focus = press.focus;
+    if (focus !== undefined) {
+      for (const entry of this.focusHandlers.slice()) {
+        if (entry.owns(focus) && entry.handler(press)) {
+          return true;
+        }
+      }
+    }
     // A handler may add or remove handlers as it acts, so the stack is copied first.
     const handlers = this.handlers.slice();
     for (let index = handlers.length - 1; index >= 0; index--) {
@@ -68,14 +113,16 @@ export class GlassKeys {
     return false;
   }
 
-  /** How many handlers there are. */
+  /** How many handlers there are on the stack; those of focused controls are not counted. */
   get depth(): number {
     return this.handlers.length;
   }
 }
 
 function connectToHost(dispatch: (press: GlassKeyPress) => void): void {
-  observeKeys?.((key, shift, modified) => dispatch({ key: key as GlassKey, shift, modified }));
+  observeKeys?.((key, shift, modified, focus, rightToLeft) =>
+    dispatch({ key: key as GlassKey, shift, modified, focus: focus ?? undefined, rightToLeft: rightToLeft === true }),
+  );
 }
 
 /** The keys of this app: one, since there is one keyboard. */

@@ -59,6 +59,8 @@ export class GlassPillButton extends Component<GlassPillButtonViewModel> {
       accessibilityLabel={label}
       {...attributes}
       backgroundColor={fillColor ?? colors.fill}
+      // A fill the owner chose has no hovered fill solved for it, and takes the wash.
+      hoverFill={fillColor === undefined ? colors.fillHover : undefined}
       onTap={onTap}
     >
       {icon !== undefined ? <GlassIcon name={icon} size={ICON_SIZE} color={color} marginRight={2} /> : undefined}

@@ -1,11 +1,14 @@
 import { Component } from 'valdi_core/src/Component';
+import { GlassFocusKeys } from './GlassFocusKeys';
 import { steppedValue } from './GlassGeometry';
 import { GlassIcon } from './GlassIcon';
+import { GlassKeyPress } from './GlassKeys';
 import { GLASS_METRICS, pillRadius, touchArea } from './GlassMetrics';
 import { GlassPlatter } from './GlassPlatter';
 import { GlassPressable } from './GlassPressable';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
+import { movedValue, valueMoveOf } from './GlassValueKeys';
 
 /** Thickness of the line between the two halves, and its height. */
 const DIVIDER_WIDTH = 1;
@@ -32,7 +35,8 @@ export interface GlassStepperViewModel {
 
 /**
  * A pill of two halves that step a value down and up. It is flat, for a glass surface. The half
- * that would take the value past its end is out of use.
+ * that would take the value past its end is out of use. With keyboard focus on either half,
+ * the arrows step the value both ways, and Home and End take it to its ends.
  */
 export class GlassStepper extends Component<GlassStepperViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
@@ -51,6 +55,25 @@ export class GlassStepper extends Component<GlassStepperViewModel> {
 
   private onDecrement = (): void => this.step(-1);
   private onIncrement = (): void => this.step(1);
+
+  /** Both halves: a key on either steps the one value. */
+  private readonly keys = new GlassFocusKeys(press => this.onKey(press));
+
+  private onKey(press: GlassKeyPress): boolean {
+    if (this.isDestroyed() || this.viewModel.enabled === false) {
+      return false;
+    }
+    const move = valueMoveOf(press);
+    if (move === undefined) {
+      return false;
+    }
+    const { value, min, max, step } = this.viewModel;
+    const next = movedValue(value, move, min ?? 0, max ?? 100, step ?? 1);
+    if (next !== value) {
+      this.viewModel.onChange(next);
+    }
+    return true;
+  }
 
   onRender(): void {
     const { value, decrementLabel, incrementLabel } = this.viewModel;
@@ -72,6 +95,8 @@ export class GlassStepper extends Component<GlassStepperViewModel> {
         justifyContent="center"
         alignItems="center"
         accessibilityLabel={decrementLabel}
+        accessibilityValue={String(value)}
+        elementRef={this.keys}
         enabled={enabled && this.next(-1) !== value}
         onTap={this.onDecrement}
       >
@@ -85,6 +110,8 @@ export class GlassStepper extends Component<GlassStepperViewModel> {
         justifyContent="center"
         alignItems="center"
         accessibilityLabel={incrementLabel}
+        accessibilityValue={String(value)}
+        elementRef={this.keys}
         enabled={enabled && this.next(1) !== value}
         onTap={this.onIncrement}
       >

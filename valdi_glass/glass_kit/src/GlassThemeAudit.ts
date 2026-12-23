@@ -130,7 +130,11 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
     // Under the pointer: the veil is told from the card, and what is on a hovered control still reads.
     const hovered = renderedOver(theme.hoverWash, card);
     add('hover wash against card', backdrop, hovered, card, GLASS_CONTRAST.hover);
-    text('primaryText', theme.primaryText, { 'hovered control': hovered, 'hovered platter': renderedOver(theme.platterHoverFill, card) });
+    const hoveredPlatter = renderedOver(theme.platterHoverFill, card);
+    text('primaryText', theme.primaryText, { 'hovered control': hovered, 'hovered platter': hoveredPlatter });
+    // A recess under the pointer is told from the recess at rest, and from the recess under a finger.
+    add('hovered platter against platter', backdrop, hoveredPlatter, platter, GLASS_CONTRAST.hover);
+    add('pressed platter against hovered platter', backdrop, renderedOver(theme.platterPressedFill, card), hoveredPlatter, GLASS_CONTRAST.hover);
     // The focus ring stands out from whatever the focused control is on.
     add('focusRing against card', backdrop, theme.focusRing, card, GLASS_CONTRAST.boundary);
     add('focusRing against chrome', backdrop, theme.focusRing, chrome, GLASS_CONTRAST.boundary);
@@ -146,6 +150,23 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
     for (const [name, on, tint] of tints) {
       add(`${name} on its tint over wallpaper`, backdrop, on, glassOver(tint, wallpaper), GLASS_CONTRAST.text);
       add(`${name} on its tint on card`, backdrop, on, renderedOver(tint, card), GLASS_CONTRAST.text);
+    }
+    // Tinted glass under the pointer: its tint is told from the tint at rest, and what is
+    // written on it still reads, over the wallpaper and on a card, where the tint is all it is.
+    const hoveredTints = [
+      ['controlTint', theme.primaryText, theme.controlTint, theme.controlTintHover],
+      ['surfaceTint', theme.primaryText, theme.surfaceTint, theme.surfaceTintHover],
+      ['chromeTint', theme.primaryText, theme.chromeTint, theme.chromeTintHover],
+      ['accentTint', theme.onAccentTint, theme.accentTint, theme.accentTintHover],
+      ['destructiveTint', theme.onDestructiveTint, theme.destructiveTint, theme.destructiveTintHover],
+      ['positiveTint', theme.onPositiveTint, theme.positiveTint, theme.positiveTintHover],
+      ['warningTint', theme.onWarningTint, theme.warningTint, theme.warningTintHover],
+    ] as const;
+    for (const [name, on, tint, hoveredTint] of hoveredTints) {
+      add(`hovered ${name} against ${name} over wallpaper`, backdrop, glassOver(hoveredTint, wallpaper), glassOver(tint, wallpaper), GLASS_CONTRAST.hover);
+      add(`hovered ${name} against ${name} on card`, backdrop, renderedOver(hoveredTint, card), renderedOver(tint, card), GLASS_CONTRAST.hover);
+      add(`text on hovered ${name} over wallpaper`, backdrop, renderedOver(on, glassOver(hoveredTint, wallpaper)), glassOver(hoveredTint, wallpaper), GLASS_CONTRAST.text);
+      add(`text on hovered ${name} on card`, backdrop, renderedOver(on, renderedOver(hoveredTint, card)), renderedOver(hoveredTint, card), GLASS_CONTRAST.text);
     }
     const accentGlass = glassOver(theme.accentTint, wallpaper);
     add('onAccentTint on accentTintRecess', backdrop, theme.onAccentTint, renderedOver(theme.accentTintRecess, accentGlass), GLASS_CONTRAST.text);
@@ -168,6 +189,16 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
       add('onDestructive on destructive', backdrop, theme.onDestructive, theme.destructive, GLASS_CONTRAST.label);
       add('onPositive on positive', backdrop, theme.onPositive, theme.positive, GLASS_CONTRAST.label);
       add('onWarning on warning', backdrop, theme.onWarning, theme.warning, GLASS_CONTRAST.label);
+      // An opaque fill under the pointer: told from the fill at rest, and its on-colour still reads.
+      for (const [name, on, fill, hoveredFill] of [
+        ['accent', theme.onAccent, theme.accent, theme.accentHover],
+        ['destructive', theme.onDestructive, theme.destructive, theme.destructiveHover],
+        ['positive', theme.onPositive, theme.positive, theme.positiveHover],
+        ['warning', theme.onWarning, theme.warning, theme.warningHover],
+      ] as const) {
+        add(`hovered ${name} fill against ${name} fill`, backdrop, hoveredFill, fill, GLASS_CONTRAST.hover);
+        add(`on-colour on hovered ${name} fill`, backdrop, on, hoveredFill, GLASS_CONTRAST.label);
+      }
       const rail = renderedOver(theme.railFill, card);
       // A switch that is off is found by its rail or by its knob, whichever stands out from the card.
       const knobFinds = contrast(theme.thumbFill, card) > contrast(rail, card);

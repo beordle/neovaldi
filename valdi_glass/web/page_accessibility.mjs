@@ -17,7 +17,7 @@
 
 // The values of host::AccessibilityRole.
 const ROLE_VIEW = 1, ROLE_TEXT = 2, ROLE_BUTTON = 3, ROLE_IMAGE = 4, ROLE_IMAGE_BUTTON = 5, ROLE_INPUT = 6,
-  ROLE_HEADER = 7, ROLE_LINK = 8, ROLE_CHECKBOX = 9, ROLE_RADIO = 10, ROLE_KEY = 11;
+  ROLE_HEADER = 7, ROLE_LINK = 8, ROLE_CHECKBOX = 9, ROLE_RADIO = 10, ROLE_KEY = 11, ROLE_SLIDER = 12;
 // The bits of a node's flags, and the positions of its fields; see writeAccessibilityJson in
 // valdi_backend/wasm/neovaldi_wasm_host.cpp.
 const FLAG_DISABLED = 1, FLAG_SELECTED = 2, FLAG_LIVE = 4, FLAG_FOCUSABLE = 8;
@@ -45,6 +45,13 @@ function createElement(role) {
       const el = document.createElement('input');
       el.type = 'text';
       el.readOnly = true;
+      return el;
+    }
+    case ROLE_SLIDER: {
+      // Not an <input type="range">: the value is the control's own to change, by the arrow
+      // keys the engine passes on to it, and the browser's own stepping would go beside it.
+      const el = document.createElement('div');
+      el.setAttribute('role', 'slider');
       return el;
     }
     case ROLE_HEADER: {
@@ -92,7 +99,7 @@ function updateElement(el, node, previous) {
       previous[HINT] === node[HINT]) {
     return;
   }
-  const interactive = el.tagName === 'BUTTON' || el.tagName === 'INPUT';
+  const interactive = el.tagName === 'BUTTON' || el.tagName === 'INPUT' || role === ROLE_SLIDER;
   const selected = (flags & FLAG_SELECTED) !== 0;
   if (role === ROLE_TEXT || role === ROLE_HEADER) {
     if (el.textContent !== node[LABEL]) el.textContent = node[LABEL];
@@ -101,6 +108,14 @@ function updateElement(el, node, previous) {
   }
   if (role === ROLE_INPUT) {
     if (el.value !== node[VALUE]) el.value = node[VALUE];
+    setAttribute(el, 'aria-description', node[HINT]);
+  } else if (role === ROLE_SLIDER) {
+    // What the control says its value is, and as a number where it says a percentage.
+    const percent = /^(\d+(?:\.\d+)?)%$/.exec(node[VALUE]);
+    setAttribute(el, 'aria-valuetext', node[VALUE]);
+    setAttribute(el, 'aria-valuenow', percent ? percent[1] : null);
+    setAttribute(el, 'aria-valuemin', percent ? '0' : null);
+    setAttribute(el, 'aria-valuemax', percent ? '100' : null);
     setAttribute(el, 'aria-description', node[HINT]);
   } else if (role !== ROLE_TEXT) {
     // What a control holds, then what it does: there is no better place for either on a button.

@@ -9,7 +9,7 @@
 //     passes on as an activation, so those two are left to it.
 
 // The values of host::Key.
-const KEYS = { Tab: 0, Enter: 1, ' ': 2, Escape: 3, ArrowLeft: 4, ArrowRight: 5, ArrowUp: 6, ArrowDown: 7 };
+const KEYS = { Tab: 0, Enter: 1, ' ': 2, Escape: 3, ArrowLeft: 4, ArrowRight: 5, ArrowUp: 6, ArrowDown: 7, Home: 8, End: 9 };
 const KEY_TAB = 0, KEY_ENTER = 1, KEY_SPACE = 2, KEY_ESCAPE = 3;
 const MODIFIER_SHIFT = 1, MODIFIER_OTHER = 2;
 
