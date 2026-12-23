@@ -1,6 +1,6 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassLoupeSlider } from 'glass_kit/src/GlassLoupeSlider';
-import { GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassRangeSlider } from 'glass_kit/src/GlassRangeSlider';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
@@ -16,7 +16,7 @@ const { height } = GLASS_METRICS;
 /** Height of the row a slider or a switch is shown in: a control's, whatever the control draws of it. */
 const CONTROL_ROW_HEIGHT = height.control;
 /** Height of a text field, which the kit draws at one size. */
-const TEXT_FIELD_HEIGHT = 50;
+const TEXT_FIELD_HEIGHT = GLASS_CONTROL_SIZES.textField.height;
 
 function percent(value: number): string {
   return `${Math.round(value * 100)}%`;

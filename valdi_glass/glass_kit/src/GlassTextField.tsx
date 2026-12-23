@@ -1,20 +1,19 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementRef } from 'valdi_core/src/ElementRef';
-import { systemFont } from 'valdi_core/src/SystemFont';
 import { EditTextEvent, TextFieldInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassKeyboard, GlassKeyboardProvider } from './GlassKeyboard';
 import { GlassMaterials } from './GlassMaterials';
-import { pillRadius } from './GlassMetrics';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
 import { GlassStoreReader, watchPartAway } from './GlassStore';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const FIELD_HEIGHT = 50;
+const { height: FIELD_HEIGHT, paddingLeading, paddingTrailing } = GLASS_CONTROL_SIZES.textField;
 /** The space kept between a field being edited and the keyboard. */
-const KEYBOARD_GAP = 12;
+const KEYBOARD_GAP = GLASS_METRICS.space(3);
 /** The edge of the capsule swells and brightens while the field is being edited. */
 const FOCUSED_OPTICS = { bevelWidth: 16, refractStrength: 18, rimIntensity: 1.45, edrSpecularGain: 2.1 };
 
@@ -139,8 +138,8 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
       borderRadius={pillRadius(FIELD_HEIGHT)}
       flexDirection="row"
       alignItems="center"
-      paddingLeft={18}
-      paddingRight={10}
+      paddingLeft={paddingLeading}
+      paddingRight={paddingTrailing}
     >
       <textfield
         ref={this.input}
@@ -152,7 +151,7 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
         enabled={enabled}
         opacity={enabled === false ? theme.disabledOpacity : undefined}
         accessibilityStateDisabled={enabled === false ? true : undefined}
-        font={systemFont(15)}
+        font={GLASS_METRICS.type.input.font}
         color={theme.primaryText}
         flexGrow={1}
         flexShrink={1}

@@ -1,16 +1,14 @@
 import { Component } from 'valdi_core/src/Component';
 import { PressableComponent } from './GlassPress';
-import { touchExtension } from './GlassMetrics';
+import { GLASS_CONTROL_SIZES, touchExtension } from './GlassMetrics';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const TRACK_WIDTH = 52;
-const TRACK_HEIGHT = 30;
-const KNOB_SIZE = 26;
+const { width: TRACK_WIDTH, height: TRACK_HEIGHT, knobInset: KNOB_INSET } = GLASS_CONTROL_SIZES.toggle;
+const KNOB_SIZE = TRACK_HEIGHT - KNOB_INSET * 2;
 /** Width of the knob while a finger is on the switch: it stretches toward the other side. */
-const PRESSED_KNOB_WIDTH = 32;
-const KNOB_INSET = 2;
+const PRESSED_KNOB_WIDTH = GLASS_CONTROL_SIZES.toggle.pressedKnobWidth;
 /** The touch area reaches this far above and below the track, making it the smallest touch target high. */
 const TOUCH_EXTENSION = touchExtension(TRACK_HEIGHT);
 

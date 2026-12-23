@@ -285,7 +285,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassToggle value={this.state.wifi} onChange={this.onWifiChange} accessibilityLabel="无线局域网" />;
 ```
 
-要点：受控组件，拥有者必须在 `onChange` 里更新 `value`；`onChange` 在点击动画里运行，所以旋钮会弹过去。尺寸固定 52×30。停用的开关仍显示它的值。
+要点：受控组件，拥有者必须在 `onChange` 里更新 `value`；`onChange` 在点击动画里运行，所以旋钮会弹过去。尺寸固定 52×30（`GLASS_CONTROL_SIZES.toggle`）。停用的开关仍显示它的值。
 
 ### `GlassSlider`、`GlassSliderViewModel`
 
@@ -323,7 +323,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassSegmentedControl labels={['日', '周', '月']} selectedIndex={this.state.range} onChange={this.onRangeChange} />;
 ```
 
-要点：受控；拖动期间不报选择，松手时才调用 `onChange`；轨道低于 40 时标签小一号。
+要点：受控；拖动期间不报选择，松手时才调用 `onChange`；轨道低于 40 时标签小一号；触摸区域上下补到 44 点。
 
 ### `GlassTabBar`、`GlassTabBarViewModel`、`GlassTabBarItem`
 
@@ -333,7 +333,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassTabBar items={TABS} selectedIndex={this.state.tab} onChange={this.onTabChange} />;
 ```
 
-要点：只有栏自己的透镜走弹簧；拥有者在 `onChange` 里做的事（比如换页）不在那段动画里，换页是立即的。`items` 为空或 `selectedIndex` 越界时什么都不画。
+要点：栏高 48（`GLASS_CONTROL_SIZES.tabBar.height`）。只有栏自己的透镜走弹簧；拥有者在 `onChange` 里做的事（比如换页）不在那段动画里，换页是立即的。`items` 为空或 `selectedIndex` 越界时什么都不画。
 
 ### `GlassTextField`、`GlassTextFieldViewModel`
 
@@ -343,7 +343,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassTextField value={this.state.query} placeholder="搜索" onChange={this.onQueryChange} />;
 ```
 
-要点：避让键盘需要应用外层有 `GlassKeyboardProvider`，并由宿主上报键盘位置（见第 11 节）；没有它，`avoidsKeyboard` 不起作用。受控：`onChange` 里要更新 `value`。文本框所在的那部分离开屏幕时（`GlassPager` 换到别的页，或应用自己把外面的 `GlassPresenceStore` 设为假），编辑自动结束、键盘收起，`onFocusChange(false)` 照常报出；应用不用自己去结束它。
+要点：胶囊高 50（`GLASS_CONTROL_SIZES.textField.height`）。避让键盘需要应用外层有 `GlassKeyboardProvider`，并由宿主上报键盘位置（见第 11 节）；没有它，`avoidsKeyboard` 不起作用。受控：`onChange` 里要更新 `value`。文本框所在的那部分离开屏幕时（`GlassPager` 换到别的页，或应用自己把外面的 `GlassPresenceStore` 设为假），编辑自动结束、键盘收起，`onFocusChange(false)` 照常报出；应用不用自己去结束它。
 
 ### `GlassMenuRow`、`GlassMenuRowViewModel`
 
@@ -631,6 +631,7 @@ const theme = makeGlassTheme(seed);
 | | `inset` | 12 | 卡片里的磁贴或行：与卡片在卡片内边距处同心 |
 | | `well` | 8 | 图标井 |
 | `height` | `control` | 44 | 控件，或装一个控件的行：按钮、滑块、选项 |
+| | `bar` | 48 | 浮动的栏或装一行字的胶囊：标签栏、提示条 |
 | | `menuRow` | 40 | 菜单行 |
 | | `compact` | 36 | 紧凑控件，如步进按钮 |
 | | `pill` | 28 | 小胶囊按钮 |
@@ -641,6 +642,7 @@ const theme = makeGlassTheme(seed);
 | | `gauge` | 12 | 只显示数值的条：仪表、进度条 |
 | | `rail` | 8 | 旋钮骑着的轨 |
 | `type` | `headline` | 17 粗 / 行高 24 | 面板、对话框的标题 |
+| | `input` | 15 / 22 | 文本框里输入的文字 |
 | | `title` | 14 粗 / 20 | 卡片或磁贴的标题；按钮的标签 |
 | | `item` | 14 / 20 | 菜单或侧栏里未选中的项 |
 | | `body`、`bodyStrong` | 13 / 18 | 正文与数值 |
@@ -648,6 +650,37 @@ const theme = makeGlassTheme(seed);
 | | `caption`、`captionStrong` | 11 / 16 | 标题下的副标题；粗体是分节标题 |
 
 怎么选：先按**角色**找（“这是卡片里的磁贴” → `radius.inset`、`spacing.tilePadding`），表里没有的间距用 `space(n)`，不要写裸数字。
+
+### `GLASS_CONTROL_SIZES`：只有一种尺寸的控件
+
+只画一种尺寸的控件把自己的尺寸放在这里，应用给它留位置或与它对齐时用它，不要抄数字：`GLASS_CONTROL_SIZES.textField.height`、`.tabBar.height`、`.toggle.width` / `.height`、`.segmentedControl.height`。
+
+| 控件 | 字段 | 值 | 在刻度上吗 |
+|---|---|---|---|
+| `toggle` | `width` | 52 | 是，13 个单位 |
+| | `pressedKnobWidth` | 32 | 是，8 个单位 |
+| | `height` | 30 | **否**（7.5 个单位） |
+| | `knobInset` | 2 | **否**（半个单位）；旋钮因此是 26 |
+| `tabBar` | `height` | 48 | 是，`height.bar` |
+| | `padding` | 4 | 是，1 个单位 |
+| | `lens` | 38 | **否**（9.5 个单位） |
+| `textField` | `height` | 50 | **否**（12.5 个单位） |
+| | `paddingLeading` / `paddingTrailing` | 18 / 10 | **否**（4.5 / 2.5 个单位） |
+| `segmentedControl` | `height` | 40 | 是，`height.menuRow` |
+| | `inset` | 3 | **否**（四分之三个单位） |
+
+**不在刻度上的值是待定的，不是新的规则。** 它们是这些控件在有刻度之前的尺寸，为了不改动任何像素原样留着，集中写在这一个地方；往哪边靠由设计决定：
+
+| 值 | 现在 | 刻度上的邻居（差） | 靠过去会怎样 |
+|---|---|---|---|
+| 开关高 | 30 | 28（−2）、32（+2） | 28 就是 `height.pill`，旋钮 24 |
+| 开关旋钮内缩 | 2 | 4（+2） | 旋钮再小 4 点；或把“半个单位”定为描边类的合法尺寸 |
+| 标签栏透镜高 | 38 | 40（+2）、36（−2） | 40 正好填满去掉内边距的栏，与栏同心 |
+| 文本框高 | 50 | 48（−2）、52（+2） | 48 就是 `height.bar` |
+| 文本框前 / 后内边距 | 18 / 10 | 16 或 20 / 8 或 12（各 ±2） | 后内边距 10 若改成 (高 − `height.pill`) / 2，附件与胶囊同心 |
+| 分段控件内缩 | 3 | 4（+1） | 选中胶囊每边小 1 点 |
+
+`glass_kit/test/GlassMetrics.spec.ts` 钉住这张表：新出现一个不在刻度上的尺寸，或者表里的某个值变了，规格就失败。
 
 ### `GlassTextStyle`、`textStyle`、`lineHeight`
 

@@ -1,10 +1,10 @@
-import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassTabBar, GlassTabBarItem } from 'glass_kit/src/GlassTabBar';
 import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { SpecimenCase, SpecimenNote, SpecimenRow, noteHeight, rowsHeight } from './Specimen';
 
 /** Height of the tab bar, which the kit draws at one size. */
-const TAB_BAR_HEIGHT = GLASS_METRICS.height.control + GLASS_METRICS.space(1);
+const TAB_BAR_HEIGHT = GLASS_CONTROL_SIZES.tabBar.height;
 /** Width of the bar while it is minimized to one pill. */
 const MINIMIZED_BAR_WIDTH = GLASS_METRICS.space(33);
 

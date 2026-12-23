@@ -187,6 +187,7 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('rgbNumber', 'function', 'color', '网格渐变要的 0xRRGGBB 数'),
   // 尺寸
   indexed('GLASS_METRICS', 'constant', 'metrics', '默认基数推出的整套尺寸，库和应用都用它'),
+  indexed('GLASS_CONTROL_SIZES', 'constant', 'metrics', '只有一种尺寸的控件各自的尺寸'),
   indexed('DEFAULT_METRICS_BASE', 'constant', 'metrics', '四个默认基数：单位、卡片圆角、字号、最小圆角'),
   indexed('makeGlassMetrics', 'function', 'metrics', '由四个基数推出整套尺寸', 'GlassMetrics', 'GlassMetricsBase'),
   indexed('concentricRadius', 'function', 'metrics', '内缩表面与外层同心的圆角'),

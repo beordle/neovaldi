@@ -2,17 +2,14 @@ import { Component } from 'valdi_core/src/Component';
 import { DraggableComponent, DragRelease, DragSample, DragState } from './GlassDrag';
 import { clamp, rubberBand, Track } from './GlassGeometry';
 import { GlassMaterials } from './GlassMaterials';
-import { GLASS_METRICS, pillRadius } from './GlassMetrics';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius, touchExtension } from './GlassMetrics';
 import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const DEFAULT_HEIGHT = GLASS_METRICS.height.menuRow;
-/** Gap between the track edge and the selection pill. */
-const INSET = 3;
-/** How far the track's touch area reaches above and below it, which brings a 36pt track past 44pt. */
-const TOUCH_EXTENSION = 6;
+/** The track's default height, and the gap between its edge and the selection pill. */
+const { height: DEFAULT_HEIGHT, inset: INSET } = GLASS_CONTROL_SIZES.segmentedControl;
 /** How far past the first and last segment the pill stretches when dragged, in segments. */
 const DRAG_OVERSHOOT = 0.06;
 /** How far ahead a flick carries the pill when it is released, in seconds of its velocity. */
@@ -67,6 +64,8 @@ export class GlassSegmentedControl extends DraggableComponent<
     const segmentWidth = this.segmentWidth();
     const pillHeight = height - INSET * 2 + (lifted ? 5 : 0);
     const pillWidth = segmentWidth + (lifted ? 6 : 0);
+    // The touch area of the track and of each segment is the smallest touch target high.
+    const reach = touchExtension(height);
 
     <view
       height={height}
@@ -75,8 +74,8 @@ export class GlassSegmentedControl extends DraggableComponent<
       flexDirection="row"
       paddingLeft={INSET}
       paddingRight={INSET}
-      touchAreaExtensionTop={TOUCH_EXTENSION}
-      touchAreaExtensionBottom={TOUCH_EXTENSION}
+      touchAreaExtensionTop={reach}
+      touchAreaExtensionBottom={reach}
       accessibilityLabel={this.viewModel.accessibilityLabel}
       accessibilityStateDisabled={disabled ? true : undefined}
       opacity={disabled ? theme.disabledOpacity : undefined}
@@ -106,6 +105,7 @@ export class GlassSegmentedControl extends DraggableComponent<
           compact={height < DEFAULT_HEIGHT}
           onLens={lifted && !theme.isLight}
           enabled={!disabled}
+          touchReach={reach}
           theme={theme}
           onSelect={this.onSelect}
         />;
@@ -186,6 +186,8 @@ interface GlassSegmentViewModel {
   onLens: boolean;
   /** Whether the control can be used; the track dims as a whole, so a segment only stops taking taps. */
   enabled: boolean;
+  /** How far the segment's touch area reaches above and below it. */
+  touchReach: number;
   theme: GlassTheme;
   onSelect: (index: number) => void;
 }
@@ -216,8 +218,8 @@ class GlassSegment extends Component<GlassSegmentViewModel> {
       flexShrink={1}
       flexBasis={0}
       justifyContent="center"
-      touchAreaExtensionTop={TOUCH_EXTENSION}
-      touchAreaExtensionBottom={TOUCH_EXTENSION}
+      touchAreaExtensionTop={this.viewModel.touchReach}
+      touchAreaExtensionBottom={this.viewModel.touchReach}
       accessibilityLabel={label}
       accessibilityStateSelected={false}
       onTap={this.onTap}

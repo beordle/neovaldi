@@ -2,16 +2,14 @@ import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GlassMaterials } from './GlassMaterials';
-import { GLASS_METRICS, pillRadius, touchExtension } from './GlassMetrics';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius, touchExtension } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
 import { GlassPressable } from './GlassPressable';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-const BAR_HEIGHT = 48;
-const BAR_PADDING = 4;
-const LENS_HEIGHT = 38;
+const { height: BAR_HEIGHT, padding: BAR_PADDING, lens: LENS_HEIGHT } = GLASS_CONTROL_SIZES.tabBar;
 /** The touch area of a tab reaches this far above and below it, making it the smallest touch target high. */
 const TOUCH_EXTENSION = touchExtension(LENS_HEIGHT);
 const BADGE_SIZE = 5;

@@ -49,6 +49,7 @@ export { GlassMenuRow } from './GlassMenuRow';
 export type { GlassMenuRowViewModel } from './GlassMenuRow';
 export {
   DEFAULT_METRICS_BASE,
+  GLASS_CONTROL_SIZES,
   GLASS_METRICS,
   concentricRadius,
   lineHeight,
