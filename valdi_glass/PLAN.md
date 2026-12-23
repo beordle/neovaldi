@@ -57,7 +57,7 @@
 | # | 差异 | 原生（`glass_renderer.cpp`） | 计划（`frame_plan.cpp`） | 用户可见的后果 | 结论 |
 |---|---|---|---|---|---|
 | 1 | 绘制顺序 | 先按层分成三组再画（1434–1450） | 保持场景顺序（341） | 层按 背景→内容→浮层 出现时相同；交错时原生把浮层提到最上，Web 让后面的内容盖住它 | 以计划为准，另见决定 E1 |
-| 2 | 屏外剔除 | `batch_is_visible`（412–466） | 没有 | 像素相同，原生省绘制 | **搬进规划器**，Web 一并受益。阴影按真实范围剔除，不用固定的 64 点 |
+| 2 | 屏外剔除 | `batch_is_visible`（412–466） | 没有 | 像素相同，原生省绘制 | **已搬进规划器**，两个执行端都生效：一个批次的所有实例按各自顶点着色器实际画到的范围（`FramePlanner::instance_bounds`，阴影是 模糊×2.5+4 点加偏移）都落在目标之外时，计划里没有它的步骤（JFA 玻璃逐个判）；没有被画出来的读取者不触发截取。被剔除的批次照常参与「顺序相关」的判断（浮层段、重叠玻璃），所以画面不变 |
 | 3 | 截取范围 | 36 点留边；只算 GlassBg / JFA / VarBlur；对齐 16 像素（825–865） | 40 点；另含 GlassFg 和活力文字（95–154） | 见下 | 以计划为准；16 像素对齐可留在执行端做向外取整 |
 | 4 | 模糊留边 | 16/16/12/8（328–367） | 16/50/23/9/6/2，由卷积核作用范围推出（`frame_plan.hpp:49–61`） | 局部截取边缘约 24 像素宽的一圈可能带着上一帧的模糊（推断，未观察） | 以计划为准 |
 | 5 | 重叠玻璃的截取 | 每层都做，范围只含那一块（1074–1095） | 只在内容层，范围含整段读取者（372–393） | 见下 | 先以计划为准，再把「浮层内重叠」做成规划器功能，见 E2 |
@@ -94,9 +94,9 @@
 | 保留的内容层 / 合成层目标 | 1535–1640 | 只有浮层动时不重画内容；内容没变时不重做浮层模糊 | 计划 |
 | 脏区 | 564–757 | 分块渲染的 GPU 只加载和写回脏的块 | 计划：绘制步骤带矩形 |
 | 增量呈现 | 1331–1402，`rhi_vulkan.cpp:540–561` | 全屏呈现拷贝 | 执行端，由计划提供本帧脏区 |
-| 四分之一分辨率壁纸 | 1002–1022 | 壁纸片元减少 16 倍 | 规划器按能力位置标志 |
-| 只下采样的金字塔 | 338–363 | 每次截取少 2 次模糊、3 次拷贝 | 需要决定（E4） |
-| QuadSimple | 1254–1264 | 更便宜的矩形着色器 | 计划里的变体，判定要含透明度 |
+| 四分之一分辨率壁纸 | 1002–1022 | 壁纸片元减少 16 倍 | **已进计划**：能力 `FramePlanInputs::quarter_res_wallpaper`，步骤 `DrawBatchQuarterRes` 取代 `ClearScene` |
+| 只下采样的金字塔 | 338–363 | 每次截取少 2 次模糊、3 次拷贝 | **已进计划**：`down_only_pyramid`；能把金字塔各级当渲染目标的执行端再声明 `pyramid_levels_are_targets`，模糊步骤直接写 `PyramidLevel1..3`，没有逐级拷贝 |
+| QuadSimple | 1254–1264 | 更便宜的矩形着色器 | **已进计划**：能力 `simple_quad_pipeline`，Quad 步骤的 `variant` 是 `QuadVariant`；Web 没有这条管线，不声明，计划里恒为 `Full` |
 | 浮层紧致绘制范围 | 868–935 | 浮层通道只覆盖包围盒 | 绘制步骤的矩形 |
 
 **保留层和脏区为什么不能留在执行端**
@@ -127,7 +127,7 @@
 - 风险：`rhi_vulkan.cpp` 从未在 Android 之外构建过；Linux 上的文字图集要走 Wasm 那条 FreeType 路径。
 - Web 侧可复用的对比脚本见 A6。
 
-*阶段 1–3 的执行端已有：`glass_renderer.cpp` 的 `execute_plan`，开关 `IGlassRenderer::set_use_frame_plan`（或环境变量 `VALDI_GLASS_FRAME_PLAN=1`），默认关，Android 宿主还没有接。它与 `encode_scene` 共用逐批绘制（`draw_batch`、`draw_jfa_glass`、`build_jfa_field`、`draw_quarter_res_wallpaper`），RHI 没有改。`native_golden --planned` 在两个档上：A2 第 1、3、5、7、8 条全部不再出现，多帧序列与从零画逐位相同，与默认路径的逐帧差见 `tools/native_golden/README.md`。Android 档的计划用 `FramePlanInputs::down_only_pyramid`（E4 的「显式能力」那一支，默认关，Web 的计划不变）。旧决定代码还没删（要等阶段 5）。未做：屏外剔除进规划器（A2 #2）、QuadSimple 与四分之一壁纸进计划（现在仍由执行端判定）、Metal 上运行、真机。*
+*阶段 1–3 的执行端已有：`glass_renderer.cpp` 的 `execute_plan`，开关 `IGlassRenderer::set_use_frame_plan`（或环境变量 `VALDI_GLASS_FRAME_PLAN`），当时默认关（现在默认开，见阶段 4 之后的说明）。它与 `encode_scene` 共用逐批绘制（`draw_batch`、`draw_jfa_glass`、`build_jfa_field`、`draw_quarter_res_wallpaper`），RHI 没有改。`native_golden --planned` 在两个档上：A2 第 1、3、5、7、8 条全部不再出现，多帧序列与从零画逐位相同，与默认路径的逐帧差见 `tools/native_golden/README.md`。Android 档的计划用 `FramePlanInputs::down_only_pyramid`（E4 的「显式能力」那一支，默认关，Web 的计划不变）。旧决定代码还没删（要等阶段 5）。未做：Metal 上运行、真机。（屏外剔除、QuadSimple、四分之一壁纸后来都进了计划，见阶段 4 之后的说明。）*
 
 **阶段 1：规划器决定顺序、变体、剔除（中）**
 - `glass_renderer.cpp` 新增 `execute_plan`，与 `encode_scene` 并存，开关切换。规划器加剔除和矩形变体，ABI 同步。
@@ -153,9 +153,13 @@
 
 *阶段 4 的规划器与原生执行端已有（默认仍关，Android 宿主没有接，真机没有跑）。模型：执行端在 `FramePlanInputs::retained_layers` 里声明「我保留 `Content`、`Composite` 两个目标」（默认否；Web 传否，它的计划逐字节不变，`rhi_webgpu.mjs` 没有改）。规划器记住每层上一帧画了什么（每个实例一条：`GlassScene::instance_hash`、它能画到的像素框、它读背景的像素框），本帧只在有差异的矩形内重画：`RestoreBackground{dst=Content, 矩形}` → 画到该矩形的批次 → `CopyTarget Content→Composite` → 浮层。浮层玻璃只要它读的范围与「内容脏区外扩一次截取能带到的距离」（`capture_reach_px`：桌面链 108 px，只降链 52 px）相交就整个重画，所以阶段 0 记下的那处残影（浮层磨砂玻璃下内容改变，框外模糊是旧的）不会出现；背景键含裁剪矩形（A2 #7）。`Damage` 步骤给出被呈现目标上变了的矩形（最多 4 个），`Present.src` 指明呈现哪个目标；场景没变时计划只有一条 `Present`（没有 `Damage`，执行端照常呈现；宿主若自己知道场景没变，可以不要这一帧）。新的丢失位 `kFrameLostLayers`；金字塔丢失、图集换代、目标尺寸变化、只降链开关变化、任何一帧不带保留层的计划，都会让规划器忘掉两层。层不按序的场景退回整帧（画进 `Scene`）。执行端在计划路径上不再算任何哈希或脏区。验证：`native_golden --retained`，两个档各 55 帧「保留 = 从零画」逐位相同（含切换路径、改尺寸、图集换代、玻璃连续移动 7 帧）；工作量对比见 `tools/native_golden/README.md` 与 `work_*.txt`：全部序列合计，批次绘制 245 对 245（旧路径），截取 63 对 64，渲染通道像素基本相等，拷贝像素少约两成。*
 
+*阶段 4 之后补上的（执行端不再做的决定）。* 屏外剔除、QuadSimple、四分之一壁纸、直写金字塔各级都由计划给出（上表与 A2 #2），执行端只声明能力；能力变化时规划器忘掉保留的一切。规划器现在看得见的两处执行端状态：没有外部纹理的彩色精灵换了取样纹理（第一个彩色字形出现时，`kFrameLostSpriteTexture`：保留的两层重画，背景里有这种精灵时背景也重画）；背景里有字形时，保留的背景按图集版本失效。`quad_fs` 的 `time_sec` 两个执行端都恒传 0，不建模（ABI 里已注明；着色器没改）。浮层压在「还没有任何内容画上去的背景」上时不再另做一次局部截取，直接读背景金字塔。脏区可按 `FramePlanInputs::damage_tile_px` 向外取整到整块（默认 0 = 不取整，没有猜默认值）；超过 64 个脏矩形先按 8×8 网格归并再两两合并。留边与 `capture_reach_px` 由具名的模糊偏移常量推出并用 `static_assert` 钉住，`scene_test` 核对着色器里的卷积核形状；玻璃读背景的留边随 `refract_strength` 增长（约 25 以下仍是 40 点）。**保留层现在在所有路径上默认打开**：原生默认走 `execute_plan`（`VALDI_GLASS_FRAME_PLAN=0` 回到旧路径，`VALDI_GLASS_FRAME_PLAN_RETAIN=0` 关掉保留层，`set_use_frame_plan` / `set_frame_plan_retained` 同义）；Web 的 `rhi_webgpu.mjs` 执行带保留层的计划（`Content`、`Composite` 是它自己的纹理，每个呈现帧整张画到画布上——画布的当前纹理不跨帧保留），Wasm 宿主默认 `retained_layers=true`，`neovaldi_set_retained_layers(0)` / `rhi.retainedLayers = false` 关掉。验证：`native_golden` 六种模式的像素哈希一条未变，「保留 = 从零画」全部相同；新增序列见 `tools/native_golden/README.md`；Web 用 `tools/web_retain_check.mjs`。**没有在真机上验证的**：`__ANDROID__` 分支里的增量呈现（`Damage` 矩形交给交换链）与预旋转下的矩形换算——出问题时先用上面两个环境变量回退。
+
+*重叠内容玻璃的截取没有设上限（D 部分那条）。* 每块压着更早内容玻璃的非嵌套玻璃各做一次截取。共用一次截取只有在下面的条件下才逐位相同：后一块玻璃这一段的读取范围已经包含在那次截取的范围里，并且从那次截取到它之间画过的任何东西都不碰「它的读取范围外扩 `capture_reach_px`」。链式重叠（每块压着前一块）永远不满足——后一块必须看见前一块；只有「几块互不相邻的玻璃压在同一块大玻璃上」满足，而且要把第一次截取扩大到并集，面积可能比两次小截取还大。这种布局在现有应用里是嵌套玻璃（本来就不截取），所以没有实现；`native_golden` 的 `ab_overlapping_*` 记录了 2/3/6 块链式与 5 块星形的工作量。
+
 **阶段 5：删除重复的决定代码（小到中）**
 - 删 `encode_scene` 旧实现、`execute_layer_batches`、哈希、快照和开关。预计 1732 行里去掉约 900 行（估计）。
-- 阶段 4 之后它还缺的（都不能在 SwiftShader 离屏上证明）：(1) Android 宿主接上开关，交换链增量呈现走一遍——`execute_plan` 把 `Damage` 矩形交给 `present_final_texture` 的直接呈现分支，这段 `__ANDROID__` 代码没有编译运行过，预旋转下矩形的换算也没有验证；(2) 真机 GPU 时间：计划的脏框不再向外取整到 16 像素（旧路径为 Adreno 的分块做了取整），按点计的合并间距 24 点是沿用旧值，都要用 `VG_TRACE … gpu=` 对比；(3) Metal 上从未运行过计划路径；(4) 规划器不知道的两处执行端状态：彩色图集第一次出现彩色字形时换绑的纹理、`quad_fs` 的 `time_sec`（原生恒为 0）——旧路径同样不处理，删除前定一下归属；(5) 屏外剔除（A2 #2）仍未进规划器。前三条过了再把默认值打开，再删。
+- 它还缺的（都不能在 SwiftShader 离屏上证明）：(1) 真机跑一遍默认已打开的计划路径：交换链增量呈现的 `__ANDROID__` 分支与预旋转（见上，未编译运行过）；(2) 真机 GPU 时间：用 `VG_TRACE … gpu=` 比较 `damage_tile_px` = 0 / 16，以及 24 点的合并间距（沿用旧值）；(3) Metal 上从未运行过计划路径；(4) Web 重新构建 Wasm 后跑 `tools/web_retain_check.mjs`。这四条过了就可以删旧路径；规划器这边已经没有只存在于执行端的决定。
 
 **并行的一条线：把 macOS 宿主迁到图层树路径。** 不做这件事，Metal 永远只能在旧桥的单帧场景上验证。它同时属于 B 部分。
 

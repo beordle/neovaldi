@@ -104,7 +104,7 @@ cc_binary(
         "-sALLOW_MEMORY_GROWTH=1",
         "-sINITIAL_MEMORY=67108864",
         "-sNO_EXIT_RUNTIME=1",
-        "-sEXPORTED_FUNCTIONS=['_malloc','_free','_neovaldi_register_font','_neovaldi_init','_neovaldi_set_viewport','_neovaldi_set_safe_area','_neovaldi_set_keyboard_inset','_neovaldi_pointer_event','_neovaldi_text_input_update','_neovaldi_text_input_frame','_neovaldi_text_input_offset_at','_neovaldi_text_input_commit','_neovaldi_text_input_cancel','_neovaldi_wheel_event','_neovaldi_step_frame','_neovaldi_get_header_ptr','_neovaldi_plan_frame','_neovaldi_clear_atlas_dirty','_neovaldi_invalidate_presentation']",
+        "-sEXPORTED_FUNCTIONS=['_malloc','_free','_neovaldi_register_font','_neovaldi_init','_neovaldi_set_viewport','_neovaldi_set_safe_area','_neovaldi_set_keyboard_inset','_neovaldi_pointer_event','_neovaldi_text_input_update','_neovaldi_text_input_frame','_neovaldi_text_input_offset_at','_neovaldi_text_input_commit','_neovaldi_text_input_cancel','_neovaldi_wheel_event','_neovaldi_step_frame','_neovaldi_get_header_ptr','_neovaldi_plan_frame','_neovaldi_set_retained_layers','_neovaldi_clear_atlas_dirty','_neovaldi_invalidate_presentation']",
         "-sEXPORTED_RUNTIME_METHODS=['HEAPU8','HEAPU32','HEAPF32','stringToUTF8','lengthBytesUTF8']",
     ],
     tags = ["manual"],

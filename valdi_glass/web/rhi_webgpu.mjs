@@ -50,6 +50,10 @@ export function specializeWgsl(code, options) {
 
 // The side of a JFA distance field, and the jumps that build one that size. Which fields are
 // kept, and in which slot, is the frame plan's decision.
+// What a frame plan is told is gone when nothing the frames before left behind can be counted
+// on: a new device, or a frame whose plan was not executed to its end.
+const LOST_EVERYTHING = FrameResourceLoss.Pyramids | FrameResourceLoss.JfaFields | FrameResourceLoss.Layers;
+
 const JFA_FIELD_SIZE = 128;
 const JFA_JUMP_STEPS = [64, 32, 16, 8, 4, 2, 1];
 
@@ -85,8 +89,17 @@ export class WebGpuGlassRhi {
     this._gbuScratchBuf = new ArrayBuffer(Math.ceil(GlassBatchUniforms.BYTES / 16) * 16);
     this._gbuScratchF32 = new Float32Array(this._gbuScratchBuf);
     this._gbuScratchU32 = new Uint32Array(this._gbuScratchBuf);
-    // The size of the last frame plan executed, for the page's ?debug read-out.
-    this.lastPlan = { steps: 0, captures: 0 };
+    // The last frame plan executed, for the page's ?debug read-out and for
+    // tools/web_retain_check.mjs: how long it was and what it asked of the GPU.
+    this.lastPlan = { steps: 0, captures: 0, draws: 0, blurPasses: 0, copies: 0, damageRects: 0, damagePx: 0, presented: 0, retained: false, frame: 0 };
+    // Whether the planner is told that this compositor keeps the Content and Composite targets
+    // between frames (FramePlanInputs::retained_layers), so that a frame redraws only what
+    // changed. The page may turn it off at any time (`?retain=0`); the next frame is then
+    // planned in full, as every frame was before.
+    this.retainedLayers = true;
+    this._retainedLayersTold = null;
+    // For tools that drive the page from outside (tools/web_retain_check.mjs).
+    canvas.valdiGlassRhi = this;
   }
 
   static async create(canvas, wgslUrl = './valdi_glass.wgsl') {
@@ -143,9 +156,11 @@ export class WebGpuGlassRhi {
     this.rtW = 0;
     this.rtH = 0;
     this.targets = null;
-    this._presentBg = null;
+    this._presentBgs = [];
+    this._presented = -1;
     // What the frame planner is told is gone (FrameResourceLoss) when the next frame is planned.
-    this._lostResources = FrameResourceLoss.Pyramids | FrameResourceLoss.JfaFields;
+    this._lostResources = LOST_EVERYTHING;
+    this._retainedLayersTold = null;
     this.wasmR8AtlasTex = null;
     this.wasmR8AtlasView = null;
     this.wasmColorAtlasTex = null;
@@ -323,7 +338,7 @@ export class WebGpuGlassRhi {
     }
     this.rtW = w;
     this.rtH = h;
-    this._lostResources |= FrameResourceLoss.Pyramids;
+    this._lostResources |= FrameResourceLoss.Pyramids | FrameResourceLoss.Layers;
     const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1);
     const qw = Math.max(1, w >> 2), qh = Math.max(1, h >> 2);
     const ew = Math.max(1, w >> 3), eh = Math.max(1, h >> 3);
@@ -351,13 +366,54 @@ export class WebGpuGlassRhi {
     this._planPyramids = [];
     this._planPyramids[FramePyramid.Background] = t.bgMip;
     this._planPyramids[FramePyramid.Local] = t.backdropMip;
-    this._presentBg = this.device.createBindGroup({
-      layout: this._layoutOf(this.pipelines.present),
-      entries: [
-        { binding: 3, resource: this.targets.scene.view },
-        { binding: 5, resource: this.linearSampler },
-      ],
+    // The bind groups that show a target, by target, and the target shown last (-1: none yet).
+    this._presentBgs = [];
+    this._presented = -1;
+  }
+
+  // The Content and Composite targets of a plan made with kept layers: created when such a plan
+  // is first asked for, before it is, so that the planner is told they hold nothing.
+  _ensureLayerTargets() {
+    const t = this.targets;
+    if (t.content) return;
+    t.content = this._makeRt(this.rtW, this.rtH, 'rgba16float');
+    t.composite = this._makeRt(this.rtW, this.rtH, 'rgba16float');
+    this._planTargets[FrameTarget.Content] = t.content;
+    this._planTargets[FrameTarget.Composite] = t.composite;
+    this._lostResources |= FrameResourceLoss.Layers;
+  }
+
+  // The target a plan step names. A plan names only what this compositor said it has.
+  _planTarget(id) {
+    const target = this._planTargets[id];
+    if (!target) throw new Error(`frame plan names a target this compositor does not have: ${id}`);
+    return target;
+  }
+
+  // Shows a target on the canvas. The canvas's texture is a new one every frame the browser
+  // shows, so the whole of the target is drawn into it each time, whatever part of the target
+  // the plan redrew.
+  _presentTarget(enc, id) {
+    if (!this._presentBgs[id]) {
+      this._presentBgs[id] = this.device.createBindGroup({
+        layout: this._layoutOf(this.pipelines.present),
+        entries: [
+          { binding: 3, resource: this._planTarget(id).view },
+          { binding: 5, resource: this.linearSampler },
+        ],
+      });
+    }
+    this._presented = id;
+    const pass = enc.beginRenderPass({
+      colorAttachments: [{
+        view: this.context.getCurrentTexture().createView(),
+        loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 },
+      }],
     });
+    pass.setPipeline(this.pipelines.present);
+    pass.setBindGroup(0, this._presentBgs[id]);
+    pass.draw(6);
+    pass.end();
   }
 
   _createSunsetArtworkTexture() {
@@ -516,12 +572,26 @@ export class WebGpuGlassRhi {
     const H = SceneHeader, B = BatchDesc, P = PlanStep;
 
     this.ensureTargets(mod.HEAPU32[h + H.TARGET_W], mod.HEAPU32[h + H.TARGET_H]);
+    // An engine built before the switch existed plans every frame in full.
+    const canRetain = typeof mod._neovaldi_set_retained_layers === 'function';
+    const retained = this.retainedLayers && canRetain;
+    if (retained !== this._retainedLayersTold) {
+      if (canRetain) mod._neovaldi_set_retained_layers(retained ? 1 : 0);
+      this._retainedLayersTold = retained;
+    }
+    if (retained) this._ensureLayerTargets();
+    // Poly sprites are drawn from the colour atlas once there is one, and from the placeholder
+    // picture until then: what was drawn from the one is not a picture of the other.
+    if (!this.wasmColorAtlasView && mod.HEAPU32[h + H.COLOR_ATLAS_DIRTY] &&
+        mod.HEAPU32[h + H.COLOR_ATLAS_PTR] && mod.HEAPU32[h + H.COLOR_ATLAS_SIZE] > 0) {
+      this._lostResources |= FrameResourceLoss.SpriteTexture;
+    }
     // The plan counts on every step of it being executed, and is told what has been lost of
     // what the frames before left behind. Planning can grow Wasm memory, so the views of it
     // are taken afterwards.
     mod._neovaldi_plan_frame(this._lostResources);
     // Until the whole plan has been executed, nothing it promises to leave behind is there.
-    this._lostResources = FrameResourceLoss.Pyramids | FrameResourceLoss.JfaFields;
+    this._lostResources = LOST_EVERYTHING;
     const hf = mod.HEAPF32;
     const hu = mod.HEAPU32;
     const hb = mod.HEAPU8;
@@ -577,21 +647,39 @@ export class WebGpuGlassRhi {
     const frameRes = this._allocRing(frameUniforms, false);
 
     const enc = this.device.createCommandEncoder();
-    const t = this.targets;
     const invScale = 1.0 / scale;
 
-    // The pass that draws into the scene target, open between the steps that need it closed.
+    const rectOf = (step) => ({ x0: hu[step + P.X0], y0: hu[step + P.Y0], x1: hu[step + P.X1], y1: hu[step + P.Y1] });
+    // The pass that draws into a target stays open across consecutive draws into it, and is
+    // closed by the steps that read a target or render elsewhere.
     let scenePass = null;
-    const ensureScenePass = () => {
-      if (!scenePass) {
-        scenePass = enc.beginRenderPass({
-          colorAttachments: [{ view: t.scene.view, loadOp: 'load', storeOp: 'store' }],
-        });
-      }
-      return scenePass;
-    };
+    let passTarget = -1;
+    let passScissor = '';
     const endScenePass = () => {
       if (scenePass) { scenePass.end(); scenePass = null; }
+    };
+    const beginScenePass = (targetId, clear) => {
+      endScenePass();
+      const attachment = { view: this._planTarget(targetId).view, loadOp: clear ? 'clear' : 'load', storeOp: 'store' };
+      if (clear) attachment.clearValue = clearColor;
+      scenePass = enc.beginRenderPass({ colorAttachments: [attachment] });
+      passTarget = targetId;
+      passScissor = '';
+    };
+    // The pass a draw step draws in: into its target, inside its rectangle when it has one.
+    const ensureScenePass = (step) => {
+      const targetId = hu[step + P.DST];
+      if (!scenePass || passTarget !== targetId) beginScenePass(targetId, false);
+      const r = rectOf(step);
+      const whole = r.x1 <= r.x0 || r.y1 <= r.y0;
+      const target = this._planTargets[targetId];
+      const scissor = whole ? [0, 0, target.w, target.h] : [r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0];
+      const key = scissor.join();
+      if (key !== passScissor) {
+        scenePass.setScissorRect(scissor[0], scissor[1], scissor[2], scissor[3]);
+        passScissor = key;
+      }
+      return scenePass;
     };
 
     // The uniforms of a glass batch that starts at instance `offset`; `batchCount` is 1 unless
@@ -641,19 +729,19 @@ export class WebGpuGlassRhi {
       const kind = hu[bw + B.KIND], offset = hu[bw + B.OFFSET], count = hu[bw + B.COUNT];
       if (kind === BatchKind.Shadow) {
         if (!shadowBg) shadowBg = instancedBindGroup(this.pipelines.shadow, shadowRes);
-        const pass = ensureScenePass();
+        const pass = ensureScenePass(step);
         pass.setPipeline(this.pipelines.shadow);
         pass.setBindGroup(0, shadowBg);
         pass.draw(6, count, 0, offset);
       } else if (kind === BatchKind.Quad) {
         if (!quadBg) quadBg = instancedBindGroup(this.pipelines.quad, quadRes);
-        const pass = ensureScenePass();
+        const pass = ensureScenePass(step);
         pass.setPipeline(this.pipelines.quad);
         pass.setBindGroup(0, quadBg);
         pass.draw(6, count, 0, offset);
       } else if (kind === BatchKind.MeshGradient) {
         if (!meshBg) meshBg = instancedBindGroup(this.pipelines.mesh, meshRes);
-        const pass = ensureScenePass();
+        const pass = ensureScenePass(step);
         pass.setPipeline(this.pipelines.mesh);
         pass.setBindGroup(0, meshBg);
         pass.draw(6, count, 0, offset);
@@ -676,7 +764,7 @@ export class WebGpuGlassRhi {
           });
           spriteBgs.set(backdropView, spBg);
         }
-        const pass = ensureScenePass();
+        const pass = ensureScenePass(step);
         pass.setPipeline(this.pipelines.sprite);
         pass.setBindGroup(0, spBg);
         pass.draw(6, count, 0, offset);
@@ -695,7 +783,7 @@ export class WebGpuGlassRhi {
             ],
           });
         }
-        const pass = ensureScenePass();
+        const pass = ensureScenePass(step);
         pass.setPipeline(this.pipelines.poly);
         pass.setBindGroup(0, polyBg);
         pass.draw(6, count, 0, offset);
@@ -710,7 +798,7 @@ export class WebGpuGlassRhi {
           { binding: 3, resource: backdropView },
           { binding: 5, resource: this.linearSampler },
         ];
-        const pass = ensureScenePass();
+        const pass = ensureScenePass(step);
         pass.setPipeline(pso);
         pass.setBindGroup(0, this.device.createBindGroup({ layout: this._layoutOf(pso), entries }));
         pass.draw(24, merged ? 1 : count, 0, 0);
@@ -731,7 +819,7 @@ export class WebGpuGlassRhi {
             { binding: 5, resource: this.linearSampler },
           ],
         });
-        const pass = ensureScenePass();
+        const pass = ensureScenePass(step);
         pass.setPipeline(this.pipelines.varBlur);
         pass.setBindGroup(0, vBg);
         pass.draw(6, count, 0, offset);
@@ -740,23 +828,21 @@ export class WebGpuGlassRhi {
 
     const planPtr = hu[h + H.PLAN_PTR] >>> 2;
     const planCnt = hu[h + H.PLAN_COUNT];
-    const rectOf = (step) => ({ x0: hu[step + P.X0], y0: hu[step + P.Y0], x1: hu[step + P.X1], y1: hu[step + P.Y1] });
-    let captures = 0;
+    const done = { steps: planCnt, captures: 0, draws: 0, blurPasses: 0, copies: 0, damageRects: 0, damagePx: 0, presented: 0, retained, frame: this._frameCounter };
     for (let si = 0; si < planCnt; si++) {
       const step = planPtr + si * P.WORDS;
       switch (hu[step + P.KIND]) {
         case FrameStepKind.ClearScene:
-          endScenePass();
-          scenePass = enc.beginRenderPass({
-            colorAttachments: [{ view: t.scene.view, loadOp: 'clear', storeOp: 'store', clearValue: clearColor }],
-          });
+          beginScenePass(hu[step + P.DST], true);
           break;
         case FrameStepKind.RestoreBackground:
           endScenePass();
-          this._copyTexRect(enc, this._planPyramids[hu[step + P.PYRAMID]].tex, 0, t.scene.tex, 0, rectOf(step));
+          this._copyTexRect(enc, this._planPyramids[hu[step + P.PYRAMID]].tex, 0, this._planTarget(hu[step + P.DST]).tex, 0, rectOf(step));
+          done.copies++;
           break;
         case FrameStepKind.DrawBatch:
           drawBatch(step, this._planPyramids[hu[step + P.PYRAMID]].view);
+          done.draws++;
           break;
         case FrameStepKind.BuildJfaField: {
           endScenePass();
@@ -779,47 +865,51 @@ export class WebGpuGlassRhi {
               { binding: 5, resource: this.linearSampler },
             ],
           });
-          const pass = ensureScenePass();
+          const pass = ensureScenePass(step);
           pass.setPipeline(this.pipelines.jfaComp);
           pass.setBindGroup(0, compBg);
           pass.draw(6);
+          done.draws++;
           break;
         }
         case FrameStepKind.CopyToPyramid:
           endScenePass();
-          if (hu[step + P.LEVEL] === 0) captures++;
-          this._copyTexRect(enc, this._planTargets[hu[step + P.SRC]].tex, 0,
+          if (hu[step + P.LEVEL] === 0) done.captures++;
+          this._copyTexRect(enc, this._planTarget(hu[step + P.SRC]).tex, 0,
             this._planPyramids[hu[step + P.PYRAMID]].tex, hu[step + P.LEVEL], rectOf(step));
           break;
+        case FrameStepKind.CopyTarget:
+          endScenePass();
+          this._copyTexRect(enc, this._planTarget(hu[step + P.SRC]).tex, 0, this._planTarget(hu[step + P.DST]).tex, 0, rectOf(step));
+          done.copies++;
+          break;
+        case FrameStepKind.Damage: {
+          // Nothing to do with it here: Present draws the whole of its target into the canvas.
+          const r = rectOf(step);
+          done.damageRects++;
+          done.damagePx += Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0);
+          break;
+        }
         case FrameStepKind.BlurDown:
         case FrameStepKind.BlurUp:
           endScenePass();
           this._runBlurPass(enc,
             hu[step + P.KIND] === FrameStepKind.BlurDown ? this.pipelines.blurDown : this.pipelines.blurUp,
-            this._planTargets[hu[step + P.SRC]], this._planTargets[hu[step + P.DST]],
+            this._planTarget(hu[step + P.SRC]), this._planTarget(hu[step + P.DST]),
             hf[step + P.BLUR_OFFSET], rectOf(step));
+          done.blurPasses++;
           break;
-        case FrameStepKind.Present: {
+        case FrameStepKind.Present:
           endScenePass();
-          const presentPass = enc.beginRenderPass({
-            colorAttachments: [{
-              view: this.context.getCurrentTexture().createView(),
-              loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 },
-            }],
-          });
-          presentPass.setPipeline(this.pipelines.present);
-          presentPass.setBindGroup(0, this._presentBg);
-          presentPass.draw(6);
-          presentPass.end();
+          done.presented = hu[step + P.SRC];
+          this._presentTarget(enc, done.presented);
           break;
-        }
         default:
           throw new Error(`frame plan step ${si} has a kind this compositor does not know: ${hu[step + P.KIND]}`);
       }
     }
     endScenePass();
-    // For the ?debug read-out: how long the plan was, and how many backdrop captures it had.
-    this.lastPlan = { steps: planCnt, captures };
+    this.lastPlan = done;
 
     this.device.queue.submit([enc.finish()]);
     this._lostResources = 0;
@@ -836,18 +926,9 @@ export class WebGpuGlassRhi {
   // frame only until the browser next asks it for one; the page calls this after it has read
   // the canvas back or been shown again, when no new frame is due.
   presentLastFrame() {
-    if (!this.device || !this._presentBg) return;
+    if (!this.device || this._presented < 0) return;
     const enc = this.device.createCommandEncoder();
-    const pass = enc.beginRenderPass({
-      colorAttachments: [{
-        view: this.context.getCurrentTexture().createView(),
-        loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 },
-      }],
-    });
-    pass.setPipeline(this.pipelines.present);
-    pass.setBindGroup(0, this._presentBg);
-    pass.draw(6);
-    pass.end();
+    this._presentTarget(enc, this._presented);
     this.device.queue.submit([enc.finish()]);
   }
 }
