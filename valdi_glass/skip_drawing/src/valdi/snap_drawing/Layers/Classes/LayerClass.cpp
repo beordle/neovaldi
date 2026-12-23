@@ -479,10 +479,11 @@ static void populateTouchEvent(const GestureRecognizer& gestureRecognizer, Valdi
         if (viewNode != nullptr) {
             auto valdiPoint = Valdi::Point(location.x, location.y);
             auto adjustedLocation = viewNode->convertPointToRelativeDirectionAgnostic(valdiPoint);
-            // Use the relative point when asking the viewNode to calculate, not the absolute point from the gesture.
-            auto adjustedAbsoluteLocation = viewNode->convertPointToAbsoluteDirectionAgnostic(valdiPoint);
             location = Point(adjustedLocation.x, adjustedLocation.y);
-            locationInWindow = Point(adjustedAbsoluteLocation.x, adjustedAbsoluteLocation.y);
+            // The absolute point stays the gesture's own location in the window, which counts from
+            // the left in either direction. Summing layout frames up the tree instead would leave
+            // out every scroll offset and transform on the way, so inside a scrolled list it names
+            // a place in the content, not where the finger is on screen.
         }
     }
 
