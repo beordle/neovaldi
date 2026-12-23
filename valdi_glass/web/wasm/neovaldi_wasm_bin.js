@@ -6566,7 +6566,7 @@ function checkIncomingModuleAPI() {
   ignoredModuleProp('onSbrkGrow');
 }
 var ASM_CONSTS = {
-  1254652: () => { return (typeof wasmOffsetConverter !== 'undefined'); }
+  1259228: () => { return (typeof wasmOffsetConverter !== 'undefined'); }
 };
 function neovaldi_js_begin_text_input(utf8_text,selection_start,selection_end,secure) { if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text), selection_start, selection_end, !!secure); }
 function neovaldi_js_select_text_input(selection_start,selection_end) { if (Module.textInput) Module.textInput.select(selection_start, selection_end); }
@@ -6592,10 +6592,6 @@ var _neovaldi_get_header_ptr = Module['_neovaldi_get_header_ptr'] = makeInvalidE
 var _neovaldi_invalidate_presentation = Module['_neovaldi_invalidate_presentation'] = makeInvalidEarlyAccess('_neovaldi_invalidate_presentation');
 var _neovaldi_plan_frame = Module['_neovaldi_plan_frame'] = makeInvalidEarlyAccess('_neovaldi_plan_frame');
 var _neovaldi_clear_atlas_dirty = Module['_neovaldi_clear_atlas_dirty'] = makeInvalidEarlyAccess('_neovaldi_clear_atlas_dirty');
-var _malloc = Module['_malloc'] = makeInvalidEarlyAccess('_malloc');
-var _free = Module['_free'] = makeInvalidEarlyAccess('_free');
-var _strerror = makeInvalidEarlyAccess('_strerror');
-var _fflush = makeInvalidEarlyAccess('_fflush');
 var __ZN5Valdi66__VALDI_IS_CALLING_OUT_TO_CODE_OWNED_BY__valdi__IN_MODULE__runtimeERKNS_16DispatchFunctionE = Module['__ZN5Valdi66__VALDI_IS_CALLING_OUT_TO_CODE_OWNED_BY__valdi__IN_MODULE__runtimeERKNS_16DispatchFunctionE'] = makeInvalidEarlyAccess('__ZN5Valdi66__VALDI_IS_CALLING_OUT_TO_CODE_OWNED_BY__valdi__IN_MODULE__runtimeERKNS_16DispatchFunctionE');
 var _YGNodeFree = Module['_YGNodeFree'] = makeInvalidEarlyAccess('_YGNodeFree');
 var _YGConfigNew = Module['_YGConfigNew'] = makeInvalidEarlyAccess('_YGConfigNew');
@@ -6620,6 +6616,9 @@ var _YGNodeLayoutGetTop = Module['_YGNodeLayoutGetTop'] = makeInvalidEarlyAccess
 var _YGNodeLayoutGetWidth = Module['_YGNodeLayoutGetWidth'] = makeInvalidEarlyAccess('_YGNodeLayoutGetWidth');
 var _YGNodeLayoutGetHeight = Module['_YGNodeLayoutGetHeight'] = makeInvalidEarlyAccess('_YGNodeLayoutGetHeight');
 var _YGNodeInsertChild = Module['_YGNodeInsertChild'] = makeInvalidEarlyAccess('_YGNodeInsertChild');
+var _strerror = makeInvalidEarlyAccess('_strerror');
+var _free = Module['_free'] = makeInvalidEarlyAccess('_free');
+var _malloc = Module['_malloc'] = makeInvalidEarlyAccess('_malloc');
 var _YGConfigGetDefault = Module['_YGConfigGetDefault'] = makeInvalidEarlyAccess('_YGConfigGetDefault');
 var _YGConfigSetUseWebDefaults = Module['_YGConfigSetUseWebDefaults'] = makeInvalidEarlyAccess('_YGConfigSetUseWebDefaults');
 var _YGConfigGetUseWebDefaults = Module['_YGConfigGetUseWebDefaults'] = makeInvalidEarlyAccess('_YGConfigGetUseWebDefaults');
@@ -6682,6 +6681,7 @@ var _YGNodeLayoutGetBorder = Module['_YGNodeLayoutGetBorder'] = makeInvalidEarly
 var _YGNodeLayoutGetPadding = Module['_YGNodeLayoutGetPadding'] = makeInvalidEarlyAccess('_YGNodeLayoutGetPadding');
 var _YGNodeLayoutGetRawHeight = Module['_YGNodeLayoutGetRawHeight'] = makeInvalidEarlyAccess('_YGNodeLayoutGetRawHeight');
 var _YGNodeLayoutGetRawWidth = Module['_YGNodeLayoutGetRawWidth'] = makeInvalidEarlyAccess('_YGNodeLayoutGetRawWidth');
+var _fflush = makeInvalidEarlyAccess('_fflush');
 var _htonl = makeInvalidEarlyAccess('_htonl');
 var _ntohs = makeInvalidEarlyAccess('_ntohs');
 var _htons = makeInvalidEarlyAccess('_htons');
@@ -6723,10 +6723,6 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['neovaldi_invalidate_presentation'] != 'undefined', 'missing Wasm export: neovaldi_invalidate_presentation');
   assert(typeof wasmExports['neovaldi_plan_frame'] != 'undefined', 'missing Wasm export: neovaldi_plan_frame');
   assert(typeof wasmExports['neovaldi_clear_atlas_dirty'] != 'undefined', 'missing Wasm export: neovaldi_clear_atlas_dirty');
-  assert(typeof wasmExports['malloc'] != 'undefined', 'missing Wasm export: malloc');
-  assert(typeof wasmExports['free'] != 'undefined', 'missing Wasm export: free');
-  assert(typeof wasmExports['strerror'] != 'undefined', 'missing Wasm export: strerror');
-  assert(typeof wasmExports['fflush'] != 'undefined', 'missing Wasm export: fflush');
   assert(typeof wasmExports['_ZN5Valdi66__VALDI_IS_CALLING_OUT_TO_CODE_OWNED_BY__valdi__IN_MODULE__runtimeERKNS_16DispatchFunctionE'] != 'undefined', 'missing Wasm export: _ZN5Valdi66__VALDI_IS_CALLING_OUT_TO_CODE_OWNED_BY__valdi__IN_MODULE__runtimeERKNS_16DispatchFunctionE');
   assert(typeof wasmExports['YGNodeFree'] != 'undefined', 'missing Wasm export: YGNodeFree');
   assert(typeof wasmExports['YGConfigNew'] != 'undefined', 'missing Wasm export: YGConfigNew');
@@ -6751,6 +6747,9 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['YGNodeLayoutGetWidth'] != 'undefined', 'missing Wasm export: YGNodeLayoutGetWidth');
   assert(typeof wasmExports['YGNodeLayoutGetHeight'] != 'undefined', 'missing Wasm export: YGNodeLayoutGetHeight');
   assert(typeof wasmExports['YGNodeInsertChild'] != 'undefined', 'missing Wasm export: YGNodeInsertChild');
+  assert(typeof wasmExports['strerror'] != 'undefined', 'missing Wasm export: strerror');
+  assert(typeof wasmExports['free'] != 'undefined', 'missing Wasm export: free');
+  assert(typeof wasmExports['malloc'] != 'undefined', 'missing Wasm export: malloc');
   assert(typeof wasmExports['YGConfigGetDefault'] != 'undefined', 'missing Wasm export: YGConfigGetDefault');
   assert(typeof wasmExports['YGConfigSetUseWebDefaults'] != 'undefined', 'missing Wasm export: YGConfigSetUseWebDefaults');
   assert(typeof wasmExports['YGConfigGetUseWebDefaults'] != 'undefined', 'missing Wasm export: YGConfigGetUseWebDefaults');
@@ -6813,6 +6812,7 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['YGNodeLayoutGetPadding'] != 'undefined', 'missing Wasm export: YGNodeLayoutGetPadding');
   assert(typeof wasmExports['YGNodeLayoutGetRawHeight'] != 'undefined', 'missing Wasm export: YGNodeLayoutGetRawHeight');
   assert(typeof wasmExports['YGNodeLayoutGetRawWidth'] != 'undefined', 'missing Wasm export: YGNodeLayoutGetRawWidth');
+  assert(typeof wasmExports['fflush'] != 'undefined', 'missing Wasm export: fflush');
   assert(typeof wasmExports['htonl'] != 'undefined', 'missing Wasm export: htonl');
   assert(typeof wasmExports['ntohs'] != 'undefined', 'missing Wasm export: ntohs');
   assert(typeof wasmExports['htons'] != 'undefined', 'missing Wasm export: htons');
@@ -6850,10 +6850,6 @@ function assignWasmExports(wasmExports) {
   _neovaldi_invalidate_presentation = Module['_neovaldi_invalidate_presentation'] = createExportWrapper('neovaldi_invalidate_presentation', 0);
   _neovaldi_plan_frame = Module['_neovaldi_plan_frame'] = createExportWrapper('neovaldi_plan_frame', 1);
   _neovaldi_clear_atlas_dirty = Module['_neovaldi_clear_atlas_dirty'] = createExportWrapper('neovaldi_clear_atlas_dirty', 0);
-  _malloc = Module['_malloc'] = createExportWrapper('malloc', 1);
-  _free = Module['_free'] = createExportWrapper('free', 1);
-  _strerror = createExportWrapper('strerror', 1);
-  _fflush = createExportWrapper('fflush', 1);
   __ZN5Valdi66__VALDI_IS_CALLING_OUT_TO_CODE_OWNED_BY__valdi__IN_MODULE__runtimeERKNS_16DispatchFunctionE = Module['__ZN5Valdi66__VALDI_IS_CALLING_OUT_TO_CODE_OWNED_BY__valdi__IN_MODULE__runtimeERKNS_16DispatchFunctionE'] = createExportWrapper('_ZN5Valdi66__VALDI_IS_CALLING_OUT_TO_CODE_OWNED_BY__valdi__IN_MODULE__runtimeERKNS_16DispatchFunctionE', 1);
   _YGNodeFree = Module['_YGNodeFree'] = createExportWrapper('YGNodeFree', 1);
   _YGConfigNew = Module['_YGConfigNew'] = createExportWrapper('YGConfigNew', 0);
@@ -6878,6 +6874,9 @@ function assignWasmExports(wasmExports) {
   _YGNodeLayoutGetWidth = Module['_YGNodeLayoutGetWidth'] = createExportWrapper('YGNodeLayoutGetWidth', 1);
   _YGNodeLayoutGetHeight = Module['_YGNodeLayoutGetHeight'] = createExportWrapper('YGNodeLayoutGetHeight', 1);
   _YGNodeInsertChild = Module['_YGNodeInsertChild'] = createExportWrapper('YGNodeInsertChild', 3);
+  _strerror = createExportWrapper('strerror', 1);
+  _free = Module['_free'] = createExportWrapper('free', 1);
+  _malloc = Module['_malloc'] = createExportWrapper('malloc', 1);
   _YGConfigGetDefault = Module['_YGConfigGetDefault'] = createExportWrapper('YGConfigGetDefault', 0);
   _YGConfigSetUseWebDefaults = Module['_YGConfigSetUseWebDefaults'] = createExportWrapper('YGConfigSetUseWebDefaults', 2);
   _YGConfigGetUseWebDefaults = Module['_YGConfigGetUseWebDefaults'] = createExportWrapper('YGConfigGetUseWebDefaults', 1);
@@ -6940,6 +6939,7 @@ function assignWasmExports(wasmExports) {
   _YGNodeLayoutGetPadding = Module['_YGNodeLayoutGetPadding'] = createExportWrapper('YGNodeLayoutGetPadding', 2);
   _YGNodeLayoutGetRawHeight = Module['_YGNodeLayoutGetRawHeight'] = createExportWrapper('YGNodeLayoutGetRawHeight', 1);
   _YGNodeLayoutGetRawWidth = Module['_YGNodeLayoutGetRawWidth'] = createExportWrapper('YGNodeLayoutGetRawWidth', 1);
+  _fflush = createExportWrapper('fflush', 1);
   _htonl = createExportWrapper('htonl', 1);
   _ntohs = createExportWrapper('ntohs', 1);
   _htons = createExportWrapper('htons', 1);
@@ -7100,21 +7100,43 @@ var wasmImports = {
   /** @export */
   invoke_fi,
   /** @export */
+  invoke_fif,
+  /** @export */
+  invoke_fii,
+  /** @export */
   invoke_fiii,
   /** @export */
   invoke_i,
   /** @export */
+  invoke_idiii,
+  /** @export */
   invoke_ii,
+  /** @export */
+  invoke_iidddi,
+  /** @export */
+  invoke_iidii,
+  /** @export */
+  invoke_iiff,
   /** @export */
   invoke_iiffff,
   /** @export */
+  invoke_iiffffiiii,
+  /** @export */
   invoke_iii,
   /** @export */
+  invoke_iiiddi,
+  /** @export */
   invoke_iiifi,
+  /** @export */
+  invoke_iiifii,
   /** @export */
   invoke_iiii,
   /** @export */
   invoke_iiiif,
+  /** @export */
+  invoke_iiiiff,
+  /** @export */
+  invoke_iiiiffffffii,
   /** @export */
   invoke_iiiifffiii,
   /** @export */
@@ -7168,6 +7190,10 @@ var wasmImports = {
   /** @export */
   invoke_iijii,
   /** @export */
+  invoke_iijiifffi,
+  /** @export */
+  invoke_iijiiii,
+  /** @export */
   invoke_iijij,
   /** @export */
   invoke_iijiji,
@@ -7182,7 +7208,11 @@ var wasmImports = {
   /** @export */
   invoke_iijjji,
   /** @export */
+  invoke_ij,
+  /** @export */
   invoke_ijj,
+  /** @export */
+  invoke_ijjiii,
   /** @export */
   invoke_j,
   /** @export */
@@ -7226,6 +7256,12 @@ var wasmImports = {
   /** @export */
   invoke_vif,
   /** @export */
+  invoke_viff,
+  /** @export */
+  invoke_viffff,
+  /** @export */
+  invoke_vifffffif,
+  /** @export */
   invoke_vifi,
   /** @export */
   invoke_vififiii,
@@ -7242,13 +7278,27 @@ var wasmImports = {
   /** @export */
   invoke_viif,
   /** @export */
+  invoke_viifd,
+  /** @export */
   invoke_viiff,
+  /** @export */
+  invoke_viifffffiiif,
+  /** @export */
+  invoke_viifffffiiii,
+  /** @export */
+  invoke_viifffifii,
+  /** @export */
+  invoke_viifffiiiii,
   /** @export */
   invoke_viifi,
   /** @export */
   invoke_viii,
   /** @export */
+  invoke_viiid,
+  /** @export */
   invoke_viiidd,
+  /** @export */
+  invoke_viiidi,
   /** @export */
   invoke_viiidii,
   /** @export */
@@ -7258,7 +7308,11 @@ var wasmImports = {
   /** @export */
   invoke_viiii,
   /** @export */
+  invoke_viiiidf,
+  /** @export */
   invoke_viiiii,
+  /** @export */
+  invoke_viiiiiff,
   /** @export */
   invoke_viiiiii,
   /** @export */
@@ -7269,6 +7323,8 @@ var wasmImports = {
   invoke_viiiiiiiii,
   /** @export */
   invoke_viiiiiiiiii,
+  /** @export */
+  invoke_viiiiiiiiiifiidiffii,
   /** @export */
   invoke_viiiiiiiiiii,
   /** @export */
@@ -7286,15 +7342,21 @@ var wasmImports = {
   /** @export */
   invoke_viiij,
   /** @export */
+  invoke_viiiji,
+  /** @export */
   invoke_viiijj,
   /** @export */
   invoke_viiijji,
   /** @export */
   invoke_viij,
   /** @export */
+  invoke_viiji,
+  /** @export */
   invoke_viijii,
   /** @export */
   invoke_viijj,
+  /** @export */
+  invoke_viijji,
   /** @export */
   invoke_vij,
   /** @export */
@@ -7859,10 +7921,10 @@ function invoke_iiiiiii(index,a1,a2,a3,a4,a5,a6) {
   }
 }
 
-function invoke_iiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9) {
+function invoke_viiiiiff(index,a1,a2,a3,a4,a5,a6,a7) {
   var sp = stackSave();
   try {
-    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9);
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -7870,10 +7932,10 @@ function invoke_iiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9) {
   }
 }
 
-function invoke_v(index) {
+function invoke_di(index,a1) {
   var sp = stackSave();
   try {
-    getWasmTableEntry(index)();
+    return getWasmTableEntry(index)(a1);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -7881,10 +7943,10 @@ function invoke_v(index) {
   }
 }
 
-function invoke_iiiiiiii(index,a1,a2,a3,a4,a5,a6,a7) {
+function invoke_iiiiffffffii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11) {
   var sp = stackSave();
   try {
-    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7);
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -7892,10 +7954,21 @@ function invoke_iiiiiiii(index,a1,a2,a3,a4,a5,a6,a7) {
   }
 }
 
-function invoke_vifi(index,a1,a2,a3) {
+function invoke_iiff(index,a1,a2,a3) {
   var sp = stackSave();
   try {
-    getWasmTableEntry(index)(a1,a2,a3);
+    return getWasmTableEntry(index)(a1,a2,a3);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiiddi(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -7914,10 +7987,384 @@ function invoke_vif(index,a1,a2) {
   }
 }
 
+function invoke_viiff(index,a1,a2,a3,a4) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viffff(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
 function invoke_fi(index,a1) {
   var sp = stackSave();
   try {
     return getWasmTableEntry(index)(a1);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viifffffiiif(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viij(index,a1,a2,a3) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viifffffiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iijiiii(index,a1,a2,a3,a4,a5,a6) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viff(index,a1,a2,a3) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiiiff(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viifffifii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viifffiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_fii(index,a1,a2) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_vifffffif(index,a1,a2,a3,a4,a5,a6,a7,a8) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iijiifffi(index,a1,a2,a3,a4,a5,a6,a7,a8) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiifii(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iidddi(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iidii(index,a1,a2,a3,a4) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiffffiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viiid(index,a1,a2,a3,a4) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_ij(index,a1) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viiidi(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viifd(index,a1,a2,a3,a4) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viiiidf(index,a1,a2,a3,a4,a5,a6) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_v(index) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)();
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_fif(index,a1,a2) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viiiji(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viiiiiiiiiifiidiffii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viiififi(index,a1,a2,a3,a4,a5,a6,a7) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_iiiiiiii(index,a1,a2,a3,a4,a5,a6,a7) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viiji(index,a1,a2,a3,a4) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_viijji(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3,a4,a5);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_idiii(index,a1,a2,a3,a4) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_ijjiii(index,a1,a2,a3,a4,a5) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
+function invoke_vifi(index,a1,a2,a3) {
+  var sp = stackSave();
+  try {
+    getWasmTableEntry(index)(a1,a2,a3);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -8068,54 +8515,10 @@ function invoke_viifi(index,a1,a2,a3,a4) {
   }
 }
 
-function invoke_viiff(index,a1,a2,a3,a4) {
-  var sp = stackSave();
-  try {
-    getWasmTableEntry(index)(a1,a2,a3,a4);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viij(index,a1,a2,a3) {
-  var sp = stackSave();
-  try {
-    getWasmTableEntry(index)(a1,a2,a3);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
 function invoke_d(index) {
   var sp = stackSave();
   try {
     return getWasmTableEntry(index)();
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_di(index,a1) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_iiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
@@ -8279,6 +8682,17 @@ function invoke_diii(index,a1,a2,a3) {
   }
 }
 
+function invoke_iiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9) {
+  var sp = stackSave();
+  try {
+    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9);
+  } catch(e) {
+    stackRestore(sp);
+    if (!(e instanceof EmscriptenEH)) throw e;
+    _setThrew(1, 0);
+  }
+}
+
 function invoke_viji(index,a1,a2,a3) {
   var sp = stackSave();
   try {
@@ -8404,17 +8818,6 @@ function invoke_viiififii(index,a1,a2,a3,a4,a5,a6,a7,a8) {
   var sp = stackSave();
   try {
     getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viiififi(index,a1,a2,a3,a4,a5,a6,a7) {
-  var sp = stackSave();
-  try {
-    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
