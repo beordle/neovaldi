@@ -311,7 +311,7 @@ class Key extends PressableComponent<TappableViewModel> {
 <GlassTextField value={this.state.query} placeholder="搜索" onChange={this.onQueryChange} />;
 ```
 
-要点：避让键盘需要应用外层有 `GlassKeyboardProvider`，并由宿主上报键盘位置（见第 11 节）；没有它，`avoidsKeyboard` 不起作用。受控：`onChange` 里要更新 `value`。
+要点：避让键盘需要应用外层有 `GlassKeyboardProvider`，并由宿主上报键盘位置（见第 11 节）；没有它，`avoidsKeyboard` 不起作用。受控：`onChange` 里要更新 `value`。文本框所在的那部分离开屏幕时（`GlassPager` 换到别的页，或应用自己把外面的 `GlassPresenceStore` 设为假），编辑自动结束、键盘收起，`onFocusChange(false)` 照常报出；应用不用自己去结束它。
 
 ### `GlassMenuRow`、`GlassMenuRowViewModel`、`GlassMenuRowRole`
 
@@ -682,6 +682,8 @@ class CounterLabel extends Component {
 ### `GlassPresenceStore`、`GlassPresenceProvider`
 
 树的某一部分是否在屏幕上（一个 `GlassStore<boolean>`，默认 `true`）。把某部分留着不销毁的应用（别的标签显示时的标签页）为它建一个，在那部分外面提供它，并在它离开和回来时设置。为假期间，里面的仓库读取器在仓库变化时**不**重新渲染各自的控件；变回真时才渲染一次（仓库没变过就不渲染）。外面没有在场仓库的部分视为在屏幕上。`GlassPager` 替你做了这些。
+
+`watchPartAway(component, onAway)`：组件所在的那部分每次离开时调 `onAway`，直到组件销毁；给不该在没人看见的地方继续的事用（`GlassTextField` 用它结束编辑）。组件进了树之后调一次；外面没有在场仓库时什么都不做。
 
 ### `GlassKeyboard`、`GlassKeyboardStore`、`GlassKeyboardProvider`
 

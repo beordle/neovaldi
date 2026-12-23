@@ -127,6 +127,28 @@ function providerSourceOf(component: IComponent): IProviderSource | undefined {
   return undefined;
 }
 
+/**
+ * Calls `onAway` each time the part of the tree `component` is in goes away, until the
+ * component is destroyed: for what must not go on where nobody sees it, as the editing of a
+ * text field. Called once, when the component is in the tree; with no presence around the
+ * component it does nothing, since such a part is always on screen.
+ */
+export function watchPartAway(component: Component<any, any>, onAway: () => void): void {
+  const source = providerSourceOf(component);
+  const key = GlassPresenceProvider.getProviderKey() as any;
+  if (source === undefined || !source.hasValue(key)) {
+    return;
+  }
+  const presence: GlassPresenceStore = source.getValue(key);
+  component.registerDisposable(
+    presence.subscribe(() => {
+      if (!presence.current) {
+        onAway();
+      }
+    }),
+  );
+}
+
 /** What `createProviderComponentWithKeyName` returns, as far as a reader needs it. */
 interface StoreProvider {
   getProviderKey(): unknown;
