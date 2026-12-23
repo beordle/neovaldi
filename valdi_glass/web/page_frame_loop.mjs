@@ -1,7 +1,7 @@
 // The frame loop: once per animation frame, held input is delivered, the engine steps, and a
 // scene that changed is drawn.
 //
-//   startFrameLoop({ mod, rhi, input, textInput, appearance, debug })
+//   startFrameLoop({ mod, rhi, input, textInput, appearance, debug, onEngineStopped })
 //     mod         the engine; its exports are looked up on `mod` at each call, so a harness that
 //                 replaced one before the loop started is the one called
 //     rhi         the compositor: ready, renderWasmScene, presentLastFrame, onDeviceRestored (set here)
@@ -10,7 +10,9 @@
 //     textInput   { place() }               called after a step that changed the scene
 //     appearance  { matchWallpaper(hIdx) }  called with each scene drawn
 //     debug       { frame(), drawn(hIdx), report() }
-export function startFrameLoop({ mod, rhi, input, textInput, appearance, debug }) {
+//     onEngineStopped(reason)               called once if the engine aborts, traps or exits;
+//                                           the loop has ended and asks for no more frames
+export function startFrameLoop({ mod, rhi, input, textInput, appearance, debug, onEngineStopped }) {
   let lastTs = 0;
 
   // The engine renders only when something changed, so the canvas would otherwise keep
@@ -30,14 +32,38 @@ export function startFrameLoop({ mod, rhi, input, textInput, appearance, debug }
     representSoon();
   };
 
+  // The engine can end for good: it aborts (Emscripten calls Module.onAbort and throws a
+  // WebAssembly.RuntimeError), traps (a RuntimeError too) or exits (an ExitStatus). Its memory
+  // is then in no state to be stepped again, and every later call would fail or misbehave the
+  // same way, so the loop ends and the page is told, once.
+  let stopped = false;
+  const stop = (reason) => {
+    if (stopped) return;
+    stopped = true;
+    console.error('Engine stopped', reason);
+    onEngineStopped(reason);
+  };
+  const isEngineGone = (err) => err instanceof WebAssembly.RuntimeError || err?.name === 'ExitStatus';
+  // An abort outside a frame (in an input handler, say) is seen here only.
+  const onAbortBefore = mod.onAbort;
+  mod.onAbort = (what) => {
+    onAbortBefore?.(what);
+    stop(`Aborted(${what})`);
+  };
+
   // The next frame is asked for before this one runs, so a frame that throws cannot end
   // the loop. Each distinct failure is reported once rather than on every frame.
   const reportedFrameErrors = new Set();
   function frame(ts) {
+    if (stopped) return;
     requestAnimationFrame(frame);
     try {
       runFrame(ts);
     } catch (err) {
+      if (isEngineGone(err)) {
+        stop(err);
+        return;
+      }
       const message = String(err && err.message ? err.message : err);
       if (!reportedFrameErrors.has(message) && reportedFrameErrors.size < 8) {
         reportedFrameErrors.add(message);
