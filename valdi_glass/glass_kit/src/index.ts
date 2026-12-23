@@ -84,7 +84,7 @@ export { auditGlassTheme } from './GlassThemeAudit';
 export type { GlassThemeCheck } from './GlassThemeAudit';
 export type { GlassTheme, GlassThemeSeed } from './GlassTheme';
 export { GlassKeyboard, GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
-export { GlassStore, GlassStoreReader } from './GlassStore';
+export { GlassPresenceProvider, GlassPresenceStore, GlassStore, GlassStoreReader } from './GlassStore';
 export { GlassThemeProvider, GlassThemeSource, GlassThemeStore } from './GlassThemeProvider';
 export { GlassToggle } from './GlassToggle';
 export type { GlassToggleViewModel } from './GlassToggle';
