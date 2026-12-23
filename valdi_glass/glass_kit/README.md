@@ -913,6 +913,6 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 
 `run_kit_specs.sh --verbose` 列出每条规格，后面跟一个子串只跑文件名匹配的规格文件。
 
-规格只测不渲染的逻辑（仓库、作为状态机的手势、分页记账、主题运算）。node 里没有渲染器，规格不能导入 `.tsx`；规格依赖的 Valdi 模块，能独立运行的用它自己的源码，不能的在 `tools/kit_specs/valdi_stubs.cjs` 里按名字加替身。`glass_kit/test` 里的规格同时属于 Bazel 目标 `//valdi_glass/glass_kit:test`，在 Valdi 运行时里跑；`valdi_tsx_app/test` 不在任何 Bazel 目标里，只在 node 里跑。
+规格只测不渲染的逻辑（仓库、作为状态机的手势、分页记账、主题运算）。node 里没有渲染器，规格不能导入 `.tsx`；规格依赖的 Valdi 模块，能独立运行的用它自己的源码，不能的在 `tools/kit_specs/valdi_stubs.cjs` 里按名字加替身。`glass_kit/test` 里的规格同时属于 Bazel 目标 `//valdi_glass/glass_kit:test`，`valdi_tsx_app/test` 里的属于 `//valdi_glass/valdi_tsx_app:test`，都在 Valdi 运行时里跑。规格（仓库与动画那一份）用 Valdi 自己的 `Renderer` 加一个记录用的委托，node 里的运行时替身是一个不记录 trace 的运行时。
 
 `GlassAbi.generated.ts` 是生成的，不要手改：改 `abi/scene_abi.json` 后运行 `node valdi_glass/tools/gen_scene_abi.mjs`。

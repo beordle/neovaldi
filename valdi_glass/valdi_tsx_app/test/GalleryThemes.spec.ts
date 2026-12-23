@@ -2,11 +2,11 @@ import { DARK_GLASS_SEED, LIGHT_GLASS_SEED, darkGlassTheme, glassThemeOf, lightG
 import { auditGlassTheme } from 'glass_kit/src/GlassThemeAudit';
 import { DEFAULT_THEME_RECIPE } from 'glass_kit/src/GlassThemeGenerator';
 import 'jasmine/src/jasmine';
-import { GalleryThemeResolver } from '../src/theme/GalleryThemeResolver';
-import { GALLERY_THEMES } from '../src/theme/themes';
+import { GalleryThemeResolver } from 'valdi_tsx_app/src/theme/GalleryThemeResolver';
+import { GALLERY_THEMES } from 'valdi_tsx_app/src/theme/themes';
 
-// Every theme of the catalog, measured as the renderer draws it. The module's build does not
-// compile this folder; it runs in node against the kit, as the kit's own specs can.
+// Every theme of the catalog, measured as the renderer draws it. Runs in the module's test
+// target (//valdi_glass/valdi_tsx_app:test) and in node (valdi_glass/tools/run_kit_specs.sh).
 describe('the gallery themes', () => {
   GALLERY_THEMES.forEach(entry => {
     it(`holds every pair for ${entry.label}`, () => {
