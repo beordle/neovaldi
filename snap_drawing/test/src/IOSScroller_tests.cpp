@@ -43,7 +43,8 @@ TEST(IOSScroller, animatedScrollEndsWhenItReachesItsTarget) {
     layerRoot->setContentLayer(scrollLayer, ContentLayerSizingModeMatchSize);
     layerRoot->setSize(Size(400.0f, 800.0f), 1.0f);
 
-    scrollLayer->applyContentOffset(0, 800, Vector(0, 0));
+    scrollLayer->setContentOffset(Point::make(0, 800), Vector::makeEmpty(), false);
+    ASSERT_EQ(Point::make(0, 800), scrollLayer->getContentOffset());
     // An animated scroll decelerates at the fast rate, which covers 800 points in about 0.73 seconds.
     scrollLayer->setContentOffset(Point::make(0, 0), Vector::makeEmpty(), true);
 

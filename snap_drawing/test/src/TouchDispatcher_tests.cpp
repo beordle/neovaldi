@@ -527,7 +527,7 @@ TEST(TouchDispatcher, keepsGesturesProcessedBeforeOthersInCaptureOrder) {
     childFirst->setShouldProcessBeforeOtherGestures(true);
 
     auto candidates = container->root->getTouchDispatcher().getGestureCandidatesForEvent(
-        createTouchEvent(TouchEventTypeDown, 10, 10), container->root);
+        createTouchEvent(TouchEventTypeDown, 10, 10), container->view);
 
     // The child's gesture goes after the ones already asking to be processed first, and before the rest.
     ASSERT_EQ(3u, candidates.size());
