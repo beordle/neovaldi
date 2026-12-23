@@ -80,8 +80,10 @@ public:
     // different one from them. Also the way to have the view model made again after something
     // else it depends on changed.
     void apply(const SurfaceMetrics& metrics);
-    // apply() with the keyboard covering `bottomPts` of the surface, and with the bottom of the
-    // field being edited as it is laid out now.
+    // The keyboard covers `bottomPts` of the surface. Noted here and applied by the next
+    // stepAndBuild(), which from then on also keeps SurfaceMetrics::editingFieldBottom at the
+    // bottom of the field being edited as each frame lays it out. Safe to call from inside one
+    // of the session's calls to the platform.
     void setKeyboardInset(float bottomPts);
 
     // --- Pointer --------------------------------------------------------------------------
@@ -145,6 +147,7 @@ private:
     void layoutTree();
     void mountRoot();
     bool syncRootViewModel();
+    void syncKeyboardMetrics();
     void onContextRendered();
     void onContextLayoutBecameDirty();
     void onNeedsProcessFrame();
@@ -152,6 +155,8 @@ private:
     std::shared_ptr<IHostPlatform> _platform;
     RootSpec _root;
     SurfaceMetrics _metrics;
+    // A keyboard inset reported since the last step, which the next one applies.
+    std::optional<float> _pendingKeyboardInset;
     std::thread::id _engineThread;
     // What listeners and queued tasks hold instead of the session; cleared on teardown.
     std::shared_ptr<Link> _link;

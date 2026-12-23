@@ -26,7 +26,8 @@ struct SurfaceMetrics {
     // How much of the surface's bottom the on-screen keyboard covers, in points. Zero while hidden.
     float keyboardInset = 0.0f;
     // The bottom edge of the field being edited where it is laid out, in points from the top of
-    // the surface. Meaningful while the keyboard is up; EngineSession::setKeyboardInset() fills it.
+    // the surface. Meaningful while the keyboard is up. The session fills it in at every step,
+    // so a value a host puts here lasts until the next one.
     float editingFieldBottom = 0.0f;
 
     bool operator==(const SurfaceMetrics&) const = default;

@@ -21,8 +21,9 @@
 #include "valdi/snap_drawing/SnapDrawingViewManager.hpp"
 #include "valdi/snap_drawing/Utils/ValdiUtils.hpp"
 
-#include <cassert>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 
 namespace valdi_glass::host {
 
@@ -155,7 +156,7 @@ private:
 // Gives the focused field the platform's input method. One field edits at a time.
 class EngineSession::TextInputAdapter final : public snap::drawing::ITextInputHost {
 public:
-    explicit TextInputAdapter(IHostPlatform* platform) : _platform(platform) {}
+    TextInputAdapter(IHostPlatform* platform, std::shared_ptr<Link> link) : _platform(platform), _link(std::move(link)) {}
 
     void beginTextInput(const Valdi::Ref<snap::drawing::TextInputSession>& session) override {
         if (_session != nullptr && _session != session) {
@@ -163,6 +164,7 @@ public:
             previous->cancel();
         }
         _session = session;
+        editedFieldChanged();
         if (_platform != nullptr) {
             const auto selection = session->getInitialSelection();
             _platform->beginTextInput(
@@ -175,6 +177,7 @@ public:
             return;
         }
         _session = nullptr;
+        editedFieldChanged();
         if (_platform != nullptr) {
             _platform->endTextInput();
         }
@@ -210,7 +213,16 @@ public:
     }
 
 private:
+    // Which field is edited is part of the metrics (SurfaceMetrics::editingFieldBottom). They
+    // are not touched from here, inside the field's own call: the next step works them out.
+    void editedFieldChanged() {
+        if (auto* session = _link->session) {
+            session->onNeedsProcessFrame();
+        }
+    }
+
     IHostPlatform* _platform;
+    std::shared_ptr<Link> _link;
     Valdi::Ref<snap::drawing::TextInputSession> _session;
 };
 
@@ -237,8 +249,18 @@ EngineSession::~EngineSession() {
     teardown();
 }
 
+// Not an assert: a build without them is the one a wrong thread would corrupt silently, since
+// nothing in the session is locked. On a platform with one thread this never fails.
 void EngineSession::assertEngineThread() const {
-    assert(std::this_thread::get_id() == _engineThread);
+    if (std::this_thread::get_id() != _engineThread) [[unlikely]] {
+        static const char kMessage[] =
+            "valdi_glass::host::EngineSession was called from a thread other than the one that created it";
+        std::fprintf(stderr, "%s\n", kMessage);
+        if (_platform != nullptr) {
+            _platform->log(Valdi::LogTypeError, kMessage);
+        }
+        std::abort();
+    }
 }
 
 bool EngineSession::boot() {
@@ -264,7 +286,7 @@ bool EngineSession::boot() {
     _layerRoot = snap::drawing::makeLayer<snap::drawing::LayerRoot>(_resources);
     _layerListener = std::make_unique<LayerListener>(_link);
     _layerRoot->setListener(_layerListener.get());
-    _textInput = Valdi::makeShared<TextInputAdapter>(_platform.get());
+    _textInput = Valdi::makeShared<TextInputAdapter>(_platform.get(), _link);
     _layerRoot->setTextInputHost(_textInput);
     _layerRoot->setSize(snap::drawing::Size::make(_metrics.widthPts, _metrics.heightPts), _metrics.density);
 
@@ -440,13 +462,30 @@ void EngineSession::setKeyboardInset(float bottomPts) {
     if (_tornDown) {
         return;
     }
+    // Only noted. A platform reports its keyboard from wherever it learns of it, which can be
+    // inside the session's own call to it (beginTextInput), where apply() would re-enter the
+    // runtime; and the field's place is not final before the step lays the tree out.
+    _pendingKeyboardInset = std::max(0.0f, bottomPts);
+    _frameDirty = true;
+    _platform->requestFrame();
+}
+
+// Brings the keyboard part of the metrics up to date: the inset last reported, and the bottom of
+// the field being edited as it is laid out now. Run by every step, so the bottom follows the
+// field when the page scrolls or is laid out again, or when another field takes over. The
+// metrics are applied only when one of the two changed.
+void EngineSession::syncKeyboardMetrics() {
     SurfaceMetrics next = _metrics;
-    next.keyboardInset = std::max(0.0f, bottomPts);
-    // The field is read when the keyboard is reported, which is after it took focus.
+    if (_pendingKeyboardInset.has_value()) {
+        next.keyboardInset = *_pendingKeyboardInset;
+        _pendingKeyboardInset.reset();
+    }
     const auto& editing = _textInput->session();
     next.editingFieldBottom =
         next.keyboardInset > 0.0f && editing != nullptr ? editing->getFieldLayoutFrame().bottom : 0.0f;
-    apply(next);
+    if (!(next == _metrics)) {
+        apply(next);
+    }
 }
 
 void EngineSession::pointer(PointerAction action, float xPts, float yPts, double eventTimeMs) {
@@ -579,6 +618,8 @@ FrameResult EngineSession::stepAndBuild() {
         layoutTree();
         ensureRootLayerAttached();
     }
+    // After what was queued has run and been laid out, so the field is where this frame has it.
+    syncKeyboardMetrics();
 
     const bool animationPending = _layerRoot->needsProcessFrame();
     if (!_frameDirty && !_treeDirty && !animationPending) {

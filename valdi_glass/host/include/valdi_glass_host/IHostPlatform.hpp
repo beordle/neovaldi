@@ -22,7 +22,8 @@ struct TextRange {
 
 // What an EngineSession needs from the platform it runs on, and nothing more: presenting a
 // frame, the surface and the event sources stay with the host. Every call comes from the
-// engine thread, the one that created the session.
+// engine thread, the one that created the session, except isLogEnabled() and log(): the runtime
+// logs from its own threads too, so those two can be called from any thread, at any time.
 class IHostPlatform {
 public:
     virtual ~IHostPlatform() = default;
@@ -50,6 +51,7 @@ public:
     virtual Valdi::TimePoint now() const {
         return Valdi::TimePoint::now();
     }
+    // Called from any thread, like log().
     virtual bool isLogEnabled(Valdi::LogType /*type*/) const {
         return true;
     }
