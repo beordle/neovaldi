@@ -77,11 +77,13 @@ SNAP_DRAWING_GLASS_TEST_UTILS_EXCLUDES = [
 
 SNAP_DRAWING_GLASS_TEST_EXCLUDES = [
     "test/src/AnimatedImage_tests.cpp",
+    "test/src/Compositor_Tests.cpp",
     "test/src/DrawLooper_Tests.cpp",
     "test/src/ImageBitmap_tests.cpp",
     "test/src/ImageDecoded_tests.cpp",
     "test/src/ImageQueue_tests.cpp",
     "test/src/LottieLayer_tests.cpp",
+    "test/src/PaintMaskLayer_tests.cpp",
     "test/src/RasterContext_tests.cpp",
     "test/src/SVGImage_tests.cpp",
     "test/src/VideoLayer_tests.cpp",

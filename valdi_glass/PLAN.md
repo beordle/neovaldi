@@ -192,6 +192,7 @@
 要点：
 
 - **347 个分叉文件里 306 个与上游逐字节相同。** 全部差异是 35 个文件、1306 行 diff 输出。
+- *S1a、S2 之后的现状*：相同副本已删除，`skip_drawing/src/` 剩 38 个文件：28 个覆盖文件（与上游同路径、内容不同）、4 个 `_glass.cpp` 同级文件、6 个玻璃专属文件；与上游的差异共 1265 行 diff 输出（覆盖 934，同级 331），由 `tools/skip_drawing_drift.allowlist` 逐文件记录。上表与下面的分类是回收前的数字。
 - 垫片的头文件放在**与真 Skia 相同的相对路径**上（`include/core/SkPath.h` 等），所以那 306 个文件不改就能编译。这也意味着后端可以用 Bazel `select()` 切换，不需要源码副本。
 - 垫片不只是空实现：`SkCanvas` / `SkPicture` 录制命令列表供场景构建器回放；`skia_shim.cpp`（855 行）在 FreeType 上实现字体；路径、矩阵、轮廓测量在头文件里实现。
 - 仅分叉的文件共 2350 行，全是玻璃专属：`SkipGlassOptical.hpp`、`SkipGlassGeometry.hpp`、`Glass/SkipGlassLayers.*`、`Glass/SkipGlassSceneBuilder.*`。
@@ -256,8 +257,10 @@
 | S0 | 盘点与防漂移：脚本跑两次 `diff -rq`，对照入库的白名单，新增差异或已列差异变大即失败，接入 `glass-checks.yml`。找出导入所基于的上游提交，把 Snap 仓库加为远端，重建为「上游快照分支 → 合入 main」，记录基点 | 小 | 无 | 在当前提交上得到与 B1 一致的数字 |
 | | *S0 的防漂移部分已完成*：`tools/check_skip_drawing_drift.sh` 与 `tools/skip_drawing_drift.allowlist`（记录每个差异文件及其差异行数），已接入 `glass-checks.yml`；`frame_plan_test` 也已加入 CI。上游基点与历史重建尚未做 | | | |
 | S1a | 可提给上游的修复进上游目录，逐个带测试，再从分叉差异里删除 | 小 | 低 | `bazel test //snap_drawing:test //valdi:test_snap_drawing`（Linux 与 macOS） |
+| | *S1a 已完成（一项除外）*：`SpringForce` 的毫秒与精度、`IOSScroller` 被忽略的 `fast` 参数与 `base<=0` 保护、`TouchDispatcher` 的下标、`LayerClass` 的空视图节点保护已进上游目录并各带测试（去掉修复后 6 个新用例失败、1 个崩溃）；`FontManager.cpp` 上游写法在功能上等价，分叉改回上游。`LayerClass.cpp` 的「属性值直接是函数」是扩展而非修复，留在覆盖文件里。`IOSScroller` 的 `velocityLength <= kThreshold` 保护与 `TouchDispatcher::cancelGestureRecognizersBeforeIndex` 的改写未取，归 S1b | | | |
 | S1b | 600 行行为改动逐项定夺（F1） | 大 | **高**：改变所有 Valdi 使用方的滚动手感 | 上游测试，加上展馆滚动在改动前后的轨迹与像素对比 |
 | S2 | 后端由构建配置选择（B4），删除 306 个相同副本，宿主依赖改指上游目标 | 中 | 中 | 默认配置下上游测试不变；glass 配置下 `scene_test`、`frame_plan_test`、Wasm 构建、展馆像素对比、Android `.so` 能链接 |
+| | *S2 已完成*：`//bzl/valdi:drawing_backend`（`--valdi_drawing_backend`，默认 `skia`）；glass 下 `//snap_drawing:snap_drawing_cc` 与 `//valdi:valdi_snap_drawing` 按 `skip_drawing/glass_backend.bzl` 的清单编译上游源码加分叉目录里的文件，被覆盖的上游头文件不进 `hdrs`，所以只有一份可被包含；工具链二进制经 `valdi_toolchain_transition` 固定用 Skia（Bazel 8.2 会把 Starlark 标志带进 exec 配置）；Wasm 的完整参数是 `.bazelrc` 的 `glass_wasm` 配置；防漂移检查改为「分叉目录里不得有与上游相同的文件，清单与目录一致」。展馆十个状态像素相同。`bazel test --valdi_drawing_backend=glass //snap_drawing:test_glass` 跑上游 188 个用例，182 过，6 个失败全在覆盖文件的行为改动上（透明图层穿透点击 2 个、动画滚动被取消时的帧数 4 个参数化用例），是 S1b、S3 的验收项。未做：全局 `-Wno-…` 与两个 `--per_file_copt=…-fexceptions` 仍在 `glass_wasm` 配置里，没有折进 BUILD（改全局编译参数会重编全部目标）；Android `.so` 只做了分析，未在本机编译 | | | |
 | S3 | 玻璃钩子换成 B3 的接缝，玻璃文件搬到 `valdi_glass/drawing/` | 中到大 | 中：场景构建器大量使用 `optical()`，回收重置的语义要保住 | 同 S2，另加穿透标志与无绘制帧推进的上游测试 |
 | S4 | 删除 `skip_drawing/`，防漂移检查改为「该目录不得存在」，更新 `README.md` 与 `SPEC.md` | 小 | 低 | 全量 CI |
 
