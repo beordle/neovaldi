@@ -46,7 +46,7 @@ export const GALLERY_THEMES: readonly GalleryTheme[] = [
       isLight: false,
       wallpaper: ['#0B3B4A', '#0A4A5E', '#0E3F6B', '#0A2F52', '#12458A', '#1A3FA8', '#141A4A', '#2A2A8A', '#4A2FB0'],
       accent: '#5EEAD4',
-      accentSelection: true,
+      surfaces: 'deep',
     }),
   },
   {
@@ -56,7 +56,7 @@ export const GALLERY_THEMES: readonly GalleryTheme[] = [
       isLight: false,
       wallpaper: ['#7A2E14', '#5A1E2E', '#3A1450', '#5E1A26', '#6A1A4A', '#B01A5E', '#3A1030', '#4A1456', '#5A1A7A'],
       accent: '#FFB14E',
-      accentSelection: true,
+      surfaces: 'deep',
     }),
   },
   {
@@ -66,7 +66,7 @@ export const GALLERY_THEMES: readonly GalleryTheme[] = [
       isLight: false,
       wallpaper: ['#14402E', '#1A5240', '#0E4A4A', '#1E4A2A', '#24583A', '#145A50', '#2A4A1A', '#1E4A30', '#0E3A3A'],
       accent: '#C6F24E',
-      accentSelection: true,
+      surfaces: 'deep',
     }),
   },
   {
@@ -76,7 +76,7 @@ export const GALLERY_THEMES: readonly GalleryTheme[] = [
       isLight: false,
       wallpaper: ['#3A0E5A', '#5A1470', '#14204A', '#2A1466', '#3A1E8A', '#12306E', '#0E3A5A', '#14506E', '#0E2A4A'],
       accent: '#FF7AE0',
-      accentSelection: true,
+      surfaces: 'deep',
     }),
   },
 ];

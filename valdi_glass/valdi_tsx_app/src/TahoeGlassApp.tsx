@@ -14,7 +14,7 @@ import { renderInteractiveTab } from './pages/InteractiveTab';
 import { renderListTab } from './pages/ListTab';
 import { renderModalsTab } from './pages/ModalsTab';
 import { GlassTheme, makeGlassTheme } from 'glass_kit/src/GlassTheme';
-import { generateGlassThemeSeed } from 'glass_kit/src/GlassThemeGenerator';
+import { DEFAULT_THEME_RECIPE, generateGlassThemeSeed } from 'glass_kit/src/GlassThemeGenerator';
 import { CUSTOM_THEME_INDEX, GALLERY_THEMES } from './theme/themes';
 import {
   LayoutInsets,
@@ -47,6 +47,14 @@ export interface TahoeGlassContext {}
 
 /** How long the undo toast stays before it dismisses itself. */
 const UNDO_TOAST_DURATION_MS = 4000;
+
+/** The theme a state shows: the generated one in the custom slot, otherwise the catalog's. */
+function themeOf(themeIndex: number, customTheme: GlassTheme | undefined): GlassTheme {
+  if (themeIndex === CUSTOM_THEME_INDEX && customTheme !== undefined) {
+    return customTheme;
+  }
+  return (GALLERY_THEMES[themeIndex] ?? GALLERY_THEMES[0]).theme;
+}
 
 /** A theme change is a change of ambience, not a control's motion: a plain ease, no spring. */
 const THEME_TRANSITION: PresetCurveAnimationOptions = { duration: 0.35, curve: AnimationCurve.EaseInOut };
@@ -108,29 +116,16 @@ export class TahoeGlassApp
   };
 
   // --- Theme and global optics ---
-  /** The theme the lab generated last; a first one is made when the visitor picks the custom slot before using the lab. */
-  private customTheme?: GlassTheme;
-
-  private themeAt(index: number): GlassTheme {
-    if (index === CUSTOM_THEME_INDEX) {
-      this.customTheme ??= makeGlassTheme(
-        generateGlassThemeSeed({
-          seed: Math.floor(Math.random() * 100000),
-          harmony: 'splitComplementary',
-          isLight: false,
-          vividness: 0.65,
-          depth: 0.4,
-        }),
+  private showTheme(themeIndex: number, customTheme = this.state.customTheme): void {
+    if (themeIndex === CUSTOM_THEME_INDEX && customTheme === undefined) {
+      // The custom slot was picked before the lab made anything: start it with a theme of its own.
+      customTheme = makeGlassTheme(
+        generateGlassThemeSeed({ ...DEFAULT_THEME_RECIPE, seed: Math.floor(Math.random() * 100000) }),
       );
-      return this.customTheme;
     }
-    return (GALLERY_THEMES[index] ?? GALLERY_THEMES[0]).theme;
-  }
-
-  private showTheme(index: number): void {
     this.animate(THEME_TRANSITION, () => {
-      this.setState({ themeIndex: index });
-      this.glassThemeStore.set(this.themeAt(index));
+      this.setState({ themeIndex, customTheme });
+      this.glassThemeStore.set(themeOf(themeIndex, customTheme));
     });
   }
 
@@ -139,8 +134,7 @@ export class TahoeGlassApp
   };
 
   onApplyCustomTheme = (theme: GlassTheme): void => {
-    this.customTheme = theme;
-    this.showTheme(CUSTOM_THEME_INDEX);
+    this.showTheme(CUSTOM_THEME_INDEX, theme);
   };
 
   onChangeSwitch = (value: boolean): void => {
@@ -295,7 +289,7 @@ export class TahoeGlassApp
 
   private currentThemeTokens(): ThemeTokens {
     const s = this.state;
-    const next = computeThemeTokens(this.themeAt(s.themeIndex), s.toggleOn, s.refraction, s.glassMaterial);
+    const next = computeThemeTokens(themeOf(s.themeIndex, s.customTheme), s.toggleOn, s.refraction, s.glassMaterial);
     const last = this.themeTokens;
     if (
       !last ||

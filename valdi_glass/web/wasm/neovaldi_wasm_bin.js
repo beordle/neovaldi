@@ -6566,7 +6566,7 @@ function checkIncomingModuleAPI() {
   ignoredModuleProp('onSbrkGrow');
 }
 var ASM_CONSTS = {
-  1229564: () => { return (typeof wasmOffsetConverter !== 'undefined'); }
+  1230012: () => { return (typeof wasmOffsetConverter !== 'undefined'); }
 };
 function neovaldi_js_begin_text_input(utf8_text) { if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text)); }
 function neovaldi_js_end_text_input() { if (Module.textInput) Module.textInput.end(); }

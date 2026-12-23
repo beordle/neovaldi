@@ -9,7 +9,9 @@ import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
  */
 export interface TahoeGlassState {
   // Theme and global optics
-  themeIndex: number;    // into GALLERY_THEMES; CUSTOM_THEME_INDEX is the theme the lab generated
+  themeIndex: number;    // into GALLERY_THEMES; CUSTOM_THEME_INDEX shows customTheme
+  /** The theme the lab generated last. */
+  customTheme?: GlassTheme;
   toggleOn: boolean;     // header switch: full backdrop blur on the cards
   refraction: number;    // 0..1, set by the refraction slider exhibit
   glassMaterial: number; // 0=Regular Liquid, 1=Faceted Crystal, 2=Frosted Opal, 3=Clear Lens

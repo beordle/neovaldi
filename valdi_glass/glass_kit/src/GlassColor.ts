@@ -29,3 +29,22 @@ export function readableOn(hex: string): string {
   // only a fill this bright needs dark text.
   return luminance(hex) > 0.35 ? '#10131A' : '#FFFFFF';
 }
+
+function hexOf(red: number, green: number, blue: number): string {
+  const byte = (value: number): string => {
+    const clamped = Math.max(0, Math.min(255, Math.round(value)));
+    return (clamped < 16 ? '0' : '') + clamped.toString(16).toUpperCase();
+  };
+  return `#${byte(red)}${byte(green)}${byte(blue)}`;
+}
+
+/** The average of `colors`. */
+export function averageColor(colors: readonly string[]): string {
+  const sum = [0, 1, 2].map(index => colors.reduce((total, hex) => total + channel(hex, index), 0));
+  return hexOf(sum[0] / colors.length, sum[1] / colors.length, sum[2] / colors.length);
+}
+
+/** `hex` with its brightness multiplied by `factor`: below 1 darkens it, keeping its hue. */
+export function shade(hex: string, factor: number): string {
+  return hexOf(channel(hex, 0) * factor, channel(hex, 1) * factor, channel(hex, 2) * factor);
+}

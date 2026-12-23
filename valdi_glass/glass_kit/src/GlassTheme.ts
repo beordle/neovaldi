@@ -1,4 +1,4 @@
-import { readableOn, rgbNumber, withAlpha } from './GlassColor';
+import { averageColor, readableOn, rgbNumber, shade, withAlpha } from './GlassColor';
 
 /**
  * Colors a glass control draws with on top of a wallpaper. A control takes the theme of the
@@ -41,8 +41,12 @@ export interface GlassThemeSeed {
   /** Nine `#RRGGBB` colours of the wallpaper, row by row from the top left. */
   wallpaper: readonly string[];
   accent: string;
-  /** Tints the selection pill with the accent instead of leaving it neutral. */
-  accentSelection?: boolean;
+  /**
+   * How glass surfaces are tinted. `frosted` (the default) is a neutral milky white that lets the
+   * wallpaper through. `deep` tints them with a darkened wallpaper colour, so cards read as
+   * coloured glass with crisp white text, and marks the selection with the accent.
+   */
+  surfaces?: 'frosted' | 'deep';
 }
 
 const DESTRUCTIVE = '#FF453A';
@@ -67,13 +71,26 @@ const LIGHT_SURFACES = {
   chromeTint: 'rgba(255,255,255,0.62)',
 };
 
+/** The surface tints of a `deep` dark theme, taken from the colour the wallpaper averages to. */
+function deepSurfaces(seed: GlassThemeSeed): typeof DARK_SURFACES {
+  const ambient = averageColor(seed.wallpaper);
+  return {
+    ...DARK_SURFACES,
+    surfaceTint: withAlpha(shade(ambient, 0.5), 0.5),
+    chromeTint: withAlpha(shade(ambient, 0.35), 0.6),
+    trackFill: 'rgba(0,0,0,0.26)',
+    controlFill: 'rgba(255,255,255,0.13)',
+  };
+}
+
 export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
-  const surfaces = seed.isLight ? LIGHT_SURFACES : DARK_SURFACES;
+  const deep = seed.surfaces === 'deep';
+  const surfaces = seed.isLight ? LIGHT_SURFACES : deep ? deepSurfaces(seed) : DARK_SURFACES;
   return {
     ...surfaces,
     isLight: seed.isLight,
     wallpaper: seed.wallpaper.map(rgbNumber),
-    selectionTint: seed.accentSelection ? withAlpha(seed.accent, 0.42) : surfaces.selectionTint,
+    selectionTint: deep ? withAlpha(seed.accent, 0.42) : surfaces.selectionTint,
     accent: seed.accent,
     onAccent: readableOn(seed.accent),
     accentTint: withAlpha(seed.accent, 0.62),

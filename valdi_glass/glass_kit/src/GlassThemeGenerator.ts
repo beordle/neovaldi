@@ -1,36 +1,36 @@
 import { GlassThemeSeed } from './GlassTheme';
 
 /**
- * Generates themes by colour harmony, the way a chord is built from a root note and intervals.
+ * Generates themes from a seed.
  *
- * A harmony is a root hue plus fixed hue intervals. Colours are chosen in OKLCH, where equal
- * steps of hue, lightness and chroma look equal, so an interval means the same thing wherever
- * on the wheel the root falls. The wallpaper gives its area to the hues roughly 60/30/10
- * (dominant, secondary, spark), and the accent takes the hue farthest from the root, so it
- * stands out against what it sits on.
+ * What makes a generated theme look right is fixed, because it is what colour-preference
+ * studies find to matter: a clear lightness structure, restrained chroma that is higher only on
+ * small areas, and very unequal areas (roughly 60/30/10 for the dominant hue, a second hue and
+ * a spark). The angle between the hues predicts little, so it is the part left to chance,
+ * within a spread the recipe sets. A narrow spread, hues that are neighbours, is the default
+ * because similar hues are the combinations people prefer most.
+ *
+ * Colours are chosen in OKLCH, where equal steps of hue, lightness and chroma look equal.
  */
-export type GlassHarmony = 'monochrome' | 'analogous' | 'complementary' | 'splitComplementary' | 'triadic' | 'tetradic';
-
-/** Hue intervals of each harmony in degrees from the root, nearest first. The last one carries the accent. */
-export const HARMONY_INTERVALS: Readonly<Record<GlassHarmony, readonly number[]>> = {
-  monochrome: [0],
-  analogous: [0, -30, 30],
-  complementary: [0, 180],
-  splitComplementary: [0, 150, 210],
-  triadic: [0, 120, 240],
-  tetradic: [0, 90, 270, 180],
-};
-
 export interface GlassThemeRecipe {
-  /** Picks the root hue, the direction the wallpaper flows in and its small variations. The same seed gives the same theme. */
+  /** Picks the hues, the direction the wallpaper flows in and its small variations. The same seed gives the same theme. */
   seed: number;
-  harmony: GlassHarmony;
   isLight: boolean;
+  /** 0 to 1: how far apart the hues may fall, from one hue (0) to anywhere on the wheel (1). */
+  hueSpread: number;
   /** 0 (muted) to 1 (saturated). */
   vividness: number;
   /** 0 to 1: how far the wallpaper moves from the extreme of its mode, towards mid-tones. */
   depth: number;
 }
+
+/** A recipe with neighbouring hues, the kind that most reliably looks good. */
+export const DEFAULT_THEME_RECIPE: Omit<GlassThemeRecipe, 'seed'> = {
+  isLight: false,
+  hueSpread: 0.25,
+  vividness: 0.65,
+  depth: 0.4,
+};
 
 /** How many of the wallpaper's nine points the dominant and the secondary hue take; the rest go to the spark. */
 const DOMINANT_POINTS = 5;
@@ -84,8 +84,11 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe): GlassThemeSeed
   const vividness = Math.max(0, Math.min(1, recipe.vividness));
   const depth = Math.max(0, Math.min(1, recipe.depth));
   const root = random() * 360;
-  const intervals = HARMONY_INTERVALS[recipe.harmony];
-  const hueAt = (index: number): number => root + intervals[Math.min(index, intervals.length - 1)];
+  // The second hue falls somewhere inside the spread and the spark near its far edge, on a
+  // random side of the root, so the spark is the hue farthest from the dominant one.
+  const reach = 180 * Math.max(0, Math.min(1, recipe.hueSpread));
+  const side = random() < 0.5 ? 1 : -1;
+  const hues = [root, root + side * reach * (0.25 + 0.35 * random()), root + side * reach * (0.75 + 0.25 * random())];
 
   // The wallpaper flows from one corner to the opposite one: points are ranked by how far along
   // that diagonal they lie, and the hues take them in order, so each hue covers one region.
@@ -105,10 +108,11 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe): GlassThemeSeed
     const lightness = baseLightness + (1 - row) * 0.045 + (random() - 0.5) * 0.04;
     // The spark is the most saturated; the dominant hue is the calmest, since it covers the most area.
     const chroma = baseChroma * (role === 2 ? 1.25 : role === 1 ? 1.0 : 0.85);
-    wallpaper[point] = oklchToHex(lightness, chroma, hueAt(role) + (random() - 0.5) * 14);
+    wallpaper[point] = oklchToHex(lightness, chroma, hues[role] + (random() - 0.5) * 14);
   });
 
-  const accentHue = root + intervals[intervals.length - 1];
-  const accent = recipe.isLight ? oklchToHex(0.56, 0.19, accentHue) : oklchToHex(0.85, 0.15, accentHue);
-  return { isLight: recipe.isLight, wallpaper, accent, accentSelection: true };
+  // The accent shares the spark's hue. What makes it stand out is its lightness and chroma
+  // against the wallpaper, which hold whatever the hue.
+  const accent = recipe.isLight ? oklchToHex(0.56, 0.19, hues[2]) : oklchToHex(0.85, 0.15, hues[2]);
+  return { isLight: recipe.isLight, wallpaper, accent, surfaces: 'deep' };
 }
