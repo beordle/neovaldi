@@ -502,6 +502,104 @@ TEST(FramePlan, OverlayGlassesOverOneAnotherShareTheOverlayCapture) {
     EXPECT_EQ(countOf(planOf(scene), "copy Scene>Local.0"), 1u);
 }
 
+// The lines of a plan that start with one of `prefixes`, in order.
+Lines only(const Lines& lines, std::initializer_list<std::string> prefixes) {
+    Lines kept;
+    for (const std::string& line : lines) {
+        for (const std::string& prefix : prefixes) {
+            if (line.rfind(prefix, 0) == 0) {
+                kept.push_back(line);
+                break;
+            }
+        }
+    }
+    return kept;
+}
+
+// A scene that does not draw its layers in order. The backdrop is the layer's, whatever was
+// drawn before: content after an overlay does not read the capture taken for the overlay.
+TEST(FramePlan, AContentGlassAfterAnOverlayReadsTheBackground) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(scene, glassAt(100, 100, 100, 100)); // glass 0
+    scene.active_layer = CompositorLayer::Content;
+    pushGlassCard(scene, glassAt(100, 500, 100, 100)); // glass 1, apart from it
+    scene.push_quad(quadAt(0, 700, 50, 50));
+
+    EXPECT_EQ(only(planOf(scene), {"glass", "quad", "copy Scene>"}), (Lines{
+        "quad #0x1 reads Background",
+        "copy Scene>Background.0 [0,0 400,800]",
+        "copy Scene>Local.0 [44,44 256,256]",
+        "glass BgRim #0x1 +interior reads Local", "quad #1x1 reads Local", "glass FgSingle #0x1 reads Local",
+        "glass BgRim #1x1 +interior reads Background", "quad #2x1 reads Background",
+        "glass FgSingle #1x1 reads Background", "quad #3x1 reads Background",
+    }));
+}
+
+// An overlay that comes back after more content sees that content: it is captured for again,
+// where the overlay batches up to the next content read it.
+TEST(FramePlan, AnOverlayAfterMoreContentIsCapturedForAgain) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(scene, glassAt(100, 100, 100, 100)); // glass 0
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_quad(quadAt(0, 400, 400, 400));
+    scene.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(scene, glassAt(100, 500, 100, 100)); // glass 1
+    pushGlassCard(scene, glassAt(100, 520, 50, 50));   // glass 2, in the same run: no third capture
+
+    EXPECT_EQ(only(planOf(scene), {"glass", "quad", "copy Scene>"}), (Lines{
+        "quad #0x1 reads Background",
+        "copy Scene>Background.0 [0,0 400,800]",
+        // For glass 0 alone: the later overlay glasses get a capture of their own.
+        "copy Scene>Local.0 [44,44 256,256]",
+        "glass BgRim #0x1 +interior reads Local", "quad #1x1 reads Local", "glass FgSingle #0x1 reads Local",
+        "quad #2x1 reads Background",
+        "copy Scene>Local.0 [44,444 256,656]",
+        "glass BgRim #1x1 +interior reads Local", "quad #3x1 reads Local", "glass FgSingle #1x1 reads Local",
+        "glass BgSingle #2x1 +interior reads Local", "quad #4x1 reads Local", "glass FgSingle #2x1 reads Local",
+    }));
+}
+
+// The capture a content glass takes to see the glass under it goes into the same pyramid as the
+// overlay's, so an overlay drawn after it cannot go on reading what it captured before.
+TEST(FramePlan, AnOverlayAfterAContentCaptureIsCapturedForAgain) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(scene, glassAt(250, 600, 100, 100)); // glass 0
+    scene.active_layer = CompositorLayer::Content;
+    pushGlassCard(scene, glassAt(20, 20, 200, 200)); // glass 1
+    pushGlassCard(scene, glassAt(40, 40, 100, 100)); // glass 2, over glass 1
+    scene.active_layer = CompositorLayer::Overlay;
+    scene.push_glass_fg(scene.push_glass_bg(glassAt(250, 600, 100, 100))); // glass 3
+
+    const Lines plan = only(planOf(scene), {"glass Bg", "copy Scene>Local"});
+    EXPECT_EQ(plan, (Lines{
+        "copy Scene>Local.0 [194,544 400,756]",
+        "glass BgRim #0x1 +interior reads Local",
+        "glass BgRim #1x1 +interior reads Background",
+        "copy Scene>Local.0 [0,0 196,196]",
+        "glass BgRim #2x1 +interior reads Local",
+        "copy Scene>Local.0 [194,544 400,756]",
+        "glass BgRim #3x1 +interior reads Local",
+    }));
+}
+
+// An overlay run with nothing that reads a backdrop captures nothing, also after one that did.
+TEST(FramePlan, AnOverlayRunThatReadsNoBackdropCapturesNothing) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(scene, glassAt(100, 100, 100, 100));
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_quad(quadAt(0, 400, 400, 400));
+    scene.active_layer = CompositorLayer::Overlay;
+    scene.push_quad(quadAt(0, 500, 50, 50));
+
+    EXPECT_EQ(countOf(planOf(scene), "copy Scene>Local.0"), 1u);
+}
+
 FramePlanInputs downOnly(uint32_t lost = 0) {
     FramePlanInputs in;
     in.lost = lost;
@@ -764,6 +862,64 @@ TEST(FramePlanJfa, TheLeastRecentlyUsedFieldGivesWay) {
         "jfa #0 field 0 reads Background",
         "field 1 of jfa #1", "jfa #1 field 1 reads Background",
         "present",
+    }));
+}
+
+// One field more than there are slots, in every frame. The planner used to give each new field
+// the slot of the least recently used one, which here is always a field the same frame needs:
+// every frame built all nine. Now the ninth is built over the first and neither is held, so
+// the next frame builds those two and finds the other seven.
+TEST(FramePlanJfa, MoreFieldsThanSlotsRebuildOnlyTheOnesThatDoNotFit) {
+    FramePlanner planner;
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    for (uint32_t i = 0; i < kJfaFieldSlots + 1; ++i) {
+        scene.push_jfa_glass(jfaAt(10, kJfaShapeGlyphMask, 0.1f * static_cast<float>(i)));
+    }
+    ASSERT_EQ(kJfaFieldSlots, 8u);
+
+    const Lines first = only(planOf(planner, scene, {1, 0}), {"field"});
+    EXPECT_EQ(first, (Lines{
+        "field 0 of jfa #0", "field 1 of jfa #1", "field 2 of jfa #2", "field 3 of jfa #3", "field 4 of jfa #4",
+        "field 5 of jfa #5", "field 6 of jfa #6", "field 7 of jfa #7",
+        "field 0 of jfa #8", // Over the first field of the plan, which has been drawn by now.
+    }));
+
+    for (int frame = 2; frame <= 3; ++frame) {
+        const Lines next = only(planOf(planner, scene, {1, 0}), {"field", "jfa"});
+        EXPECT_EQ(next, (Lines{
+            "field 0 of jfa #0", "jfa #0 field 0 reads Background",
+            "jfa #1 field 1 reads Background", "jfa #2 field 2 reads Background", "jfa #3 field 3 reads Background",
+            "jfa #4 field 4 reads Background", "jfa #5 field 5 reads Background", "jfa #6 field 6 reads Background",
+            "jfa #7 field 7 reads Background",
+            "field 0 of jfa #8", "jfa #8 field 0 reads Background",
+        })) << "frame " << frame;
+    }
+
+    // With the extra field gone, the slot it took is free again and nothing else is disturbed.
+    GlassScene fewer = emptyScene();
+    fewer.active_layer = CompositorLayer::Content;
+    for (uint32_t i = 0; i < kJfaFieldSlots; ++i) {
+        fewer.push_jfa_glass(jfaAt(10, kJfaShapeGlyphMask, 0.1f * static_cast<float>(i)));
+    }
+    EXPECT_EQ(only(planOf(planner, fewer, {1, 0}), {"field"}), (Lines{"field 0 of jfa #0"}));
+    EXPECT_EQ(countOf(planOf(planner, fewer, {1, 0}), "field"), 0u);
+}
+
+// Every field that does not fit goes through the one slot, and one drawn twice running is
+// built once.
+TEST(FramePlanJfa, TheFieldsThatDoNotFitShareOneSlot) {
+    FramePlanner planner;
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    for (uint32_t i = 0; i < kJfaFieldSlots + 2; ++i) {
+        scene.push_jfa_glass(jfaAt(10, kJfaShapeGlyphMask, 0.1f * static_cast<float>(i)));
+    }
+    scene.push_jfa_glass(jfaAt(60, kJfaShapeGlyphMask, 0.1f * static_cast<float>(kJfaFieldSlots + 1)));
+    planOf(planner, scene, {1, 0});
+
+    EXPECT_EQ(only(planOf(planner, scene, {1, 0}), {"field"}), (Lines{
+        "field 0 of jfa #0", "field 0 of jfa #8", "field 0 of jfa #9",
     }));
 }
 

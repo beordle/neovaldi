@@ -93,6 +93,12 @@ private:
     struct JfaField {
         JfaFieldKey key;
         uint32_t slot = 0;
+        // A glass of the plan being made is drawn with it.
+        bool used = false;
+    };
+    // A rectangle in points, in double.
+    struct RectD {
+        double x, y, w, h;
     };
 
     PixelRect backdrop_read_region(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer) const;
@@ -100,6 +106,7 @@ private:
     void capture(FramePyramid pyramid, const PixelRect* region);
     void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop);
     void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, uint32_t atlas_epoch);
+    uint32_t jfa_slot_for(const JfaFieldKey& key, bool& build);
 
     std::vector<FramePlanStep> steps_;
     FrameTargetSize target_;
@@ -110,6 +117,15 @@ private:
     uint64_t held_background_ = 0;
     // The fields the renderer holds, least recently used first.
     std::vector<JfaField> jfa_fields_;
+    // A plan with more distinct fields than there are slots builds those that do not fit into
+    // one slot, one after the other, and that slot's field is not held afterwards: the slot,
+    // and what the plan last built into it.
+    bool jfa_spill_ = false;
+    uint32_t jfa_spill_slot_ = 0;
+    JfaFieldKey jfa_spill_key_;
+    // The glasses the plan being made has drawn so far in the Content layer that are not nested
+    // in another. Kept between plans for its storage only.
+    std::vector<RectD> content_glasses_;
 };
 
 } // namespace valdi_glass

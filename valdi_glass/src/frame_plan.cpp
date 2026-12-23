@@ -9,18 +9,15 @@ namespace valdi_glass {
 
 namespace {
 
-// Geometry is worked out in double: the instances hold floats, and sums and products of them
-// must not round a second time on the way to a pixel.
-struct RectD {
-    double x, y, w, h;
-};
-
-template <typename Instance>
-RectD rect_of(const Instance& i) {
+// Geometry is worked out in double (FramePlanner::RectD): the instances hold floats, and sums
+// and products of them must not round a second time on the way to a pixel.
+template <typename Rect, typename Instance>
+Rect rect_of(const Instance& i) {
     return {static_cast<double>(i.x), static_cast<double>(i.y), static_cast<double>(i.w), static_cast<double>(i.h)};
 }
 
-bool rects_overlap(const RectD& a, const RectD& b) {
+template <typename Rect>
+bool rects_overlap(const Rect& a, const Rect& b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
@@ -111,7 +108,7 @@ FramePlanner::PixelRect FramePlanner::backdrop_read_region(const GlassScene& sce
     };
     const auto add_all = [&](const auto& instances, const DrawBatch& b) {
         for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < instances.size(); ++k) {
-            add(rect_of(instances[k]), kBackdropReadPadPts);
+            add(rect_of<RectD>(instances[k]), kBackdropReadPadPts);
         }
     };
     for (size_t i = first; i < end && i < scene.batches.size(); ++i) {
@@ -133,7 +130,7 @@ FramePlanner::PixelRect FramePlanner::backdrop_read_region(const GlassScene& sce
                     const MonoSpriteInstance& sp = scene.mono_sprites[k];
                     if (sp.vibrancy == kSpriteVibrancyNone) continue;
                     // A sprite may be rotated about its centre; half its diagonal covers any angle.
-                    add(rect_of(sp), sp.rotation == 0.0f
+                    add(rect_of<RectD>(sp), sp.rotation == 0.0f
                                          ? 0.0
                                          : std::hypot(static_cast<double>(sp.w), static_cast<double>(sp.h)) * 0.5);
                 }
@@ -273,8 +270,58 @@ void FramePlanner::draw_glass(const GlassScene& scene, uint32_t batch_index, Fra
     steps_.push_back(step);
 }
 
+// The slot holding the distance field `key`, and whether the field has to be built into it
+// first. The renderer keeps kJfaFieldSlots fields. A new one takes a free slot, or the slot of
+// the least recently used field that no glass of this plan is drawn with: a field this plan
+// uses stays, so that the next plan of the same scene finds it.
+//
+// When every slot holds a field of this plan there are more distinct fields in the frame than
+// slots. The ones that do not fit share one slot, that of the field the plan used first, each
+// built over the one before. None of them is held afterwards, and neither is the field whose
+// slot they took: the next plan of the same scene builds that one and the spilled ones again,
+// and finds the other kJfaFieldSlots - 1 as they were.
+uint32_t FramePlanner::jfa_slot_for(const JfaFieldKey& key, bool& build) {
+    build = false;
+    const auto held = std::find_if(jfa_fields_.begin(), jfa_fields_.end(),
+                                   [&key](const JfaField& f) { return f.key == key; });
+    if (held != jfa_fields_.end()) {
+        JfaField field = *held;
+        field.used = true;
+        jfa_fields_.erase(held);
+        jfa_fields_.push_back(field); // Most recently used last.
+        return field.slot;
+    }
+    if (jfa_spill_) {
+        build = !(jfa_spill_key_ == key);
+        jfa_spill_key_ = key;
+        return jfa_spill_slot_;
+    }
+    build = true;
+    JfaField field{key, 0, true};
+    if (jfa_fields_.size() < kJfaFieldSlots) {
+        // The lowest slot no field is in.
+        bool taken[kJfaFieldSlots] = {};
+        for (const JfaField& f : jfa_fields_) taken[f.slot] = true;
+        while (taken[field.slot]) ++field.slot;
+    } else {
+        const auto unused = std::find_if(jfa_fields_.begin(), jfa_fields_.end(), [](const JfaField& f) { return !f.used; });
+        if (unused == jfa_fields_.end()) {
+            // All of them are this plan's; the first is the one it used first.
+            jfa_spill_ = true;
+            jfa_spill_slot_ = jfa_fields_.front().slot;
+            jfa_spill_key_ = key;
+            jfa_fields_.erase(jfa_fields_.begin());
+            return jfa_spill_slot_;
+        }
+        field.slot = unused->slot;
+        jfa_fields_.erase(unused);
+    }
+    jfa_fields_.push_back(field);
+    return field.slot;
+}
+
 // Each JFA glass of the batch, after the distance field of its shape if the renderer does not
-// hold it. The renderer keeps kJfaFieldSlots fields; the least recently used gives way.
+// hold it.
 void FramePlanner::draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, uint32_t atlas_epoch) {
     for (size_t k = batch.offset; k < static_cast<size_t>(batch.offset) + batch.count && k < scene.jfa_glasses.size(); ++k) {
         const JfaGlassInstance& jg = scene.jfa_glasses[k];
@@ -287,29 +334,18 @@ void FramePlanner::draw_jfa(const GlassScene& scene, const DrawBatch& batch, Fra
             key.uv[2] = jg.u1;
             key.uv[3] = jg.v1;
         }
-        JfaField field{key, 0};
-        const auto held = std::find_if(jfa_fields_.begin(), jfa_fields_.end(),
-                                       [&key](const JfaField& f) { return f.key == key; });
-        if (held != jfa_fields_.end()) {
-            field.slot = held->slot;
-            jfa_fields_.erase(held);
-        } else {
-            if (jfa_fields_.size() >= kJfaFieldSlots) {
-                field.slot = jfa_fields_.front().slot;
-                jfa_fields_.erase(jfa_fields_.begin());
-            } else {
-                field.slot = static_cast<uint32_t>(jfa_fields_.size());
-            }
+        bool needs_build = false;
+        const uint32_t slot = jfa_slot_for(key, needs_build);
+        if (needs_build) {
             FramePlanStep build = make_step(FrameStepKind::BuildJfaField);
             build.batch = static_cast<uint32_t>(k);
-            build.slot = field.slot;
+            build.slot = slot;
             steps_.push_back(build);
         }
-        jfa_fields_.push_back(field); // Most recently used last.
 
         FramePlanStep draw = make_step(FrameStepKind::DrawJfaGlass);
         draw.batch = static_cast<uint32_t>(k);
-        draw.slot = field.slot;
+        draw.slot = slot;
         draw.pyramid = static_cast<uint32_t>(backdrop);
         steps_.push_back(draw);
     }
@@ -323,6 +359,9 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
     down_only_pyramid_ = inputs.down_only_pyramid;
     if (inputs.lost & kFrameLostPyramids) held_background_ = 0;
     if (inputs.lost & kFrameLostJfaFields) jfa_fields_.clear();
+    for (JfaField& field : jfa_fields_) field.used = false;
+    jfa_spill_ = false;
+    content_glasses_.clear();
 
     // The wallpaper rarely changes while everything above it animates. When the background is
     // the one whose picture and blur pyramid the renderer still holds, the frame starts from
@@ -341,23 +380,25 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
     }
 
     bool background_captured = reuse_background;
-    bool overlay_captured = false;
-    // The glasses drawn so far in the Content layer that are not nested in another.
-    std::vector<RectD> content_glasses;
-    // What the current layer's batches read as their backdrop, and what the batch being drawn
-    // reads: the same, except inside the span of a content glass that overlaps an earlier one.
-    FramePyramid layer_backdrop = FramePyramid::Background;
-    FramePyramid backdrop = layer_backdrop;
+    // Whether the Local pyramid holds a capture taken for the overlay batches being drawn: one
+    // was taken, and nothing below the overlay has been drawn since. A batch of another layer
+    // drawn after it both changes what the overlay lies on and may capture into Local itself.
+    bool overlay_capture_current = false;
+    // What an overlay batch reads: that capture, or the background when nothing of the overlay
+    // read a backdrop where the capture would have been taken.
+    FramePyramid overlay_backdrop = FramePyramid::Background;
+    // A batch reads the backdrop of its layer, except inside the span of a content glass that
+    // overlaps an earlier one, which reads the capture taken for that glass.
     size_t overlap_end = scene.batches.size() + 1; // No span open.
+    const auto is_drawn = [&](const DrawBatch& b) {
+        return b.count != 0 && !(b.layer == CompositorLayer::Background && reuse_background);
+    };
 
     for (size_t bi = 0; bi < scene.batches.size(); ++bi) {
         const DrawBatch& b = scene.batches[bi];
-        if (bi == overlap_end) {
-            backdrop = layer_backdrop;
-            overlap_end = scene.batches.size() + 1;
-        }
-        if (b.count == 0) continue;
-        if (b.layer == CompositorLayer::Background && reuse_background) continue;
+        if (bi == overlap_end) overlap_end = scene.batches.size() + 1;
+        if (!is_drawn(b)) continue;
+        const bool in_overlap_span = overlap_end <= scene.batches.size();
 
         if ((b.layer == CompositorLayer::Content || b.layer == CompositorLayer::Overlay) && !background_captured) {
             // Everything above the background reads it, so it is captured whole, and kept.
@@ -365,18 +406,27 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
             held_background_ = background;
             background_captured = true;
         }
-        if (b.layer == CompositorLayer::Overlay && !overlay_captured) {
-            // The overlay reads the finished content as its backdrop, but only where something of
-            // it reads a backdrop at all; with nothing of the kind on screen there is no capture.
-            const PixelRect region = backdrop_read_region(scene, bi, scene.batches.size(), CompositorLayer::Overlay);
-            if (region.any) {
-                capture(FramePyramid::Local, &region);
-                layer_backdrop = FramePyramid::Local;
+        if (b.layer != CompositorLayer::Overlay) {
+            overlay_capture_current = false;
+        } else if (!overlay_capture_current) {
+            // The overlay reads what has been drawn beneath it as its backdrop, but only where
+            // something of it reads a backdrop at all; with nothing of the kind on screen there
+            // is no capture. The capture serves the overlay batches up to the next batch of
+            // another layer. A scene that draws its layers in order has one such run, and one
+            // capture; an overlay that comes back after more content is captured for again.
+            size_t run_end = bi + 1;
+            while (run_end < scene.batches.size() &&
+                   !(scene.batches[run_end].layer != CompositorLayer::Overlay && is_drawn(scene.batches[run_end]))) {
+                ++run_end;
             }
-            overlay_captured = true;
-            backdrop = layer_backdrop;
-            overlap_end = scene.batches.size() + 1;
+            const PixelRect region = backdrop_read_region(scene, bi, run_end, CompositorLayer::Overlay);
+            if (region.any) capture(FramePyramid::Local, &region);
+            overlay_backdrop = region.any ? FramePyramid::Local : FramePyramid::Background;
+            overlay_capture_current = true;
         }
+        FramePyramid backdrop = in_overlap_span
+                                    ? FramePyramid::Local
+                                    : b.layer == CompositorLayer::Overlay ? overlay_backdrop : FramePyramid::Background;
 
         switch (b.kind) {
             case BatchKind::GlassBg: {
@@ -385,8 +435,8 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
                     const size_t glasses_end = std::min(scene.glasses.size(), static_cast<size_t>(b.offset) + b.count);
                     bool overlaps = false;
                     for (size_t k = b.offset; k < glasses_end && !overlaps; ++k) {
-                        const RectD r = rect_of(scene.glasses[k]);
-                        for (const RectD& earlier : content_glasses) {
+                        const RectD r = rect_of<RectD>(scene.glasses[k]);
+                        for (const RectD& earlier : content_glasses_) {
                             if (rects_overlap(r, earlier)) {
                                 overlaps = true;
                                 break;
@@ -403,7 +453,7 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
                         if (region.any) capture(FramePyramid::Local, &region);
                         backdrop = FramePyramid::Local;
                     }
-                    for (size_t k = b.offset; k < glasses_end; ++k) content_glasses.push_back(rect_of(scene.glasses[k]));
+                    for (size_t k = b.offset; k < glasses_end; ++k) content_glasses_.push_back(rect_of<RectD>(scene.glasses[k]));
                 }
                 draw_glass(scene, static_cast<uint32_t>(bi), backdrop);
                 break;
