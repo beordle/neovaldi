@@ -20,6 +20,8 @@ export interface GlassTextFieldViewModel {
   onReturn?: (text: string) => void;
   onFocusChange?: (focused: boolean) => void;
   placeholder?: string;
+  /** Shows a bullet for each character, as a password field does. */
+  secure?: boolean;
   /** False shows the text without letting it be edited. */
   enabled?: boolean;
   glassMaterial?: GlassMaterial;
@@ -38,8 +40,8 @@ interface GlassTextFieldState {
 
 /**
  * A single-line text field in a glass capsule. A tap on the text starts editing with the
- * platform's keyboard and input method; text still being composed shows in the field as it is
- * typed.
+ * platform's keyboard and input method: the caret goes where the text is tapped, and text still
+ * being composed shows underlined in the field as it is typed.
  */
 export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, GlassTextFieldState> {
   state: GlassTextFieldState = { focused: false };
@@ -59,7 +61,7 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
   private onReturn = (event: EditTextEvent): void => this.viewModel.onReturn?.(event.text);
 
   onRender(): void {
-    const { value, placeholder, enabled, glassMaterial, width, marginTop, accessibilityLabel } = this.viewModel;
+    const { value, placeholder, secure, enabled, glassMaterial, width, marginTop, accessibilityLabel } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const { focused } = this.state;
     <LiquidGlass
@@ -80,6 +82,8 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
         value={value}
         placeholder={placeholder}
         placeholderColor={theme.secondaryText}
+        contentType={secure ? 'password' : 'default'}
+        tintColor={theme.accent}
         enabled={enabled}
         font={systemFont(15)}
         color={theme.primaryText}

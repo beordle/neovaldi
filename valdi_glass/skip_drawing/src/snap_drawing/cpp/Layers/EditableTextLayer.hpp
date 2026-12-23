@@ -9,6 +9,9 @@
 #include "snap_drawing/cpp/Layers/Interfaces/ITextInputHost.hpp"
 #include "snap_drawing/cpp/Layers/TextLayer.hpp"
 
+#include <optional>
+#include <vector>
+
 namespace snap::drawing {
 
 class TapGestureRecognizer;
@@ -27,6 +30,7 @@ class EditableTextLayerListener : public Valdi::SimpleRefCountable {
 public:
     virtual void onEditBegin(EditableTextLayer& layer) = 0;
     virtual void onChange(EditableTextLayer& layer) = 0;
+    virtual void onSelectionChange(EditableTextLayer& layer) = 0;
     virtual void onReturn(EditableTextLayer& layer) = 0;
     virtual void onEditEnd(EditableTextLayer& layer, EditTextEndReason reason) = 0;
 };
@@ -65,6 +69,29 @@ public:
      * focuses once it is; it can't while disabled.
      */
     bool setFocused(bool focused);
+    /** The caret, or the selected range, which follows the text's end until an input method or setSelection moves it. */
+    TextInputRange getSelection() const;
+    /** Moves the selection, which a focused field's input method follows. */
+    void setSelection(TextInputRange selection);
+    /** The range the input method is still composing, empty when it composes nothing. */
+    TextInputRange getComposingRange() const;
+
+    /** A secure field shows a bullet for each character, as a password field does. */
+    void setSecure(bool secure);
+    bool isSecure() const;
+
+    /** The colour of the caret and, dimmed, of the selection. Without one, whoever draws them picks. */
+    void setCaretColor(std::optional<Color> caretColor);
+    const std::optional<Color>& getCaretColor() const;
+
+    /**
+     * Where the boundary before text offset `offset` is, in points from the layer's left edge. A field that wraps
+     * answers with the right edge of its text.
+     */
+    Scalar getOffsetX(int32_t offset);
+    /** The text offset whose boundary is nearest to `x`, in points from the layer's left edge. */
+    int32_t getOffsetAtX(Scalar x);
+
     /** A disabled field blurs, and ignores taps and setFocused(true). */
     void setEnabled(bool enabled);
     /** Whether the return key ends editing, as it does for a textfield by default. */
@@ -93,6 +120,12 @@ private:
     bool _enabled = true;
     bool _closesWhenReturnKeyPressed = true;
     bool _focusPending = false;
+    bool _secure = false;
+    TextInputRange _selection;
+    TextInputRange _composing;
+    std::optional<Color> _caretColor;
+    // getOffsetX's answers for the displayed text, by offset; NaN where not measured yet.
+    std::vector<Scalar> _offsetXs;
     Ref<TextInputSession> _session;
     // The host the session was opened with, which it ends with even after the field left the tree.
     Ref<ITextInputHost> _sessionHost;
@@ -106,7 +139,8 @@ private:
     void beginEditing();
     void endEditing(EditTextEndReason reason);
 
-    void onSessionReplace(const Valdi::StringBox& text);
+    void onSessionUpdate(const Valdi::StringBox& text, TextInputRange selection, TextInputRange composing);
+    Rect getFrameInRoot() const;
     void onSessionCommit();
 };
 

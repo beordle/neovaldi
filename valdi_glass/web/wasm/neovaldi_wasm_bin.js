@@ -6566,9 +6566,10 @@ function checkIncomingModuleAPI() {
   ignoredModuleProp('onSbrkGrow');
 }
 var ASM_CONSTS = {
-  1230236: () => { return (typeof wasmOffsetConverter !== 'undefined'); }
+  1231564: () => { return (typeof wasmOffsetConverter !== 'undefined'); }
 };
-function neovaldi_js_begin_text_input(utf8_text) { if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text)); }
+function neovaldi_js_begin_text_input(utf8_text,selection_start,selection_end,secure) { if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text), selection_start, selection_end, !!secure); }
+function neovaldi_js_select_text_input(selection_start,selection_end) { if (Module.textInput) Module.textInput.select(selection_start, selection_end); }
 function neovaldi_js_end_text_input() { if (Module.textInput) Module.textInput.end(); }
 function HaveOffsetConverter() { return typeof wasmOffsetConverter !== 'undefined'; }
 
@@ -6576,7 +6577,9 @@ function HaveOffsetConverter() { return typeof wasmOffsetConverter !== 'undefine
 var _neovaldi_register_font = Module['_neovaldi_register_font'] = makeInvalidEarlyAccess('_neovaldi_register_font');
 var _neovaldi_init = Module['_neovaldi_init'] = makeInvalidEarlyAccess('_neovaldi_init');
 var _neovaldi_set_viewport = Module['_neovaldi_set_viewport'] = makeInvalidEarlyAccess('_neovaldi_set_viewport');
-var _neovaldi_text_input_replace = Module['_neovaldi_text_input_replace'] = makeInvalidEarlyAccess('_neovaldi_text_input_replace');
+var _neovaldi_text_input_update = Module['_neovaldi_text_input_update'] = makeInvalidEarlyAccess('_neovaldi_text_input_update');
+var _neovaldi_text_input_frame = Module['_neovaldi_text_input_frame'] = makeInvalidEarlyAccess('_neovaldi_text_input_frame');
+var _neovaldi_text_input_offset_at = Module['_neovaldi_text_input_offset_at'] = makeInvalidEarlyAccess('_neovaldi_text_input_offset_at');
 var _neovaldi_text_input_commit = Module['_neovaldi_text_input_commit'] = makeInvalidEarlyAccess('_neovaldi_text_input_commit');
 var _neovaldi_text_input_cancel = Module['_neovaldi_text_input_cancel'] = makeInvalidEarlyAccess('_neovaldi_text_input_cancel');
 var _neovaldi_set_safe_area = Module['_neovaldi_set_safe_area'] = makeInvalidEarlyAccess('_neovaldi_set_safe_area');
@@ -6702,7 +6705,9 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['neovaldi_register_font'] != 'undefined', 'missing Wasm export: neovaldi_register_font');
   assert(typeof wasmExports['neovaldi_init'] != 'undefined', 'missing Wasm export: neovaldi_init');
   assert(typeof wasmExports['neovaldi_set_viewport'] != 'undefined', 'missing Wasm export: neovaldi_set_viewport');
-  assert(typeof wasmExports['neovaldi_text_input_replace'] != 'undefined', 'missing Wasm export: neovaldi_text_input_replace');
+  assert(typeof wasmExports['neovaldi_text_input_update'] != 'undefined', 'missing Wasm export: neovaldi_text_input_update');
+  assert(typeof wasmExports['neovaldi_text_input_frame'] != 'undefined', 'missing Wasm export: neovaldi_text_input_frame');
+  assert(typeof wasmExports['neovaldi_text_input_offset_at'] != 'undefined', 'missing Wasm export: neovaldi_text_input_offset_at');
   assert(typeof wasmExports['neovaldi_text_input_commit'] != 'undefined', 'missing Wasm export: neovaldi_text_input_commit');
   assert(typeof wasmExports['neovaldi_text_input_cancel'] != 'undefined', 'missing Wasm export: neovaldi_text_input_cancel');
   assert(typeof wasmExports['neovaldi_set_safe_area'] != 'undefined', 'missing Wasm export: neovaldi_set_safe_area');
@@ -6824,7 +6829,9 @@ function assignWasmExports(wasmExports) {
   _neovaldi_register_font = Module['_neovaldi_register_font'] = createExportWrapper('neovaldi_register_font', 4);
   _neovaldi_init = Module['_neovaldi_init'] = createExportWrapper('neovaldi_init', 4);
   _neovaldi_set_viewport = Module['_neovaldi_set_viewport'] = createExportWrapper('neovaldi_set_viewport', 4);
-  _neovaldi_text_input_replace = Module['_neovaldi_text_input_replace'] = createExportWrapper('neovaldi_text_input_replace', 1);
+  _neovaldi_text_input_update = Module['_neovaldi_text_input_update'] = createExportWrapper('neovaldi_text_input_update', 5);
+  _neovaldi_text_input_frame = Module['_neovaldi_text_input_frame'] = createExportWrapper('neovaldi_text_input_frame', 1);
+  _neovaldi_text_input_offset_at = Module['_neovaldi_text_input_offset_at'] = createExportWrapper('neovaldi_text_input_offset_at', 2);
   _neovaldi_text_input_commit = Module['_neovaldi_text_input_commit'] = createExportWrapper('neovaldi_text_input_commit', 0);
   _neovaldi_text_input_cancel = Module['_neovaldi_text_input_cancel'] = createExportWrapper('neovaldi_text_input_cancel', 0);
   _neovaldi_set_safe_area = Module['_neovaldi_set_safe_area'] = createExportWrapper('neovaldi_set_safe_area', 4);
@@ -7294,6 +7301,8 @@ var wasmImports = {
   neovaldi_js_begin_text_input,
   /** @export */
   neovaldi_js_end_text_input,
+  /** @export */
+  neovaldi_js_select_text_input,
   /** @export */
   proc_exit: _proc_exit,
   /** @export */

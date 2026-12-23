@@ -163,6 +163,12 @@ public:
 
     void layoutInlineChildrenInLayer(Layer& childrenLayer);
 
+    /**
+     * Where the boundary after the first `utf8Length` bytes of the plain text is, in points from the layer's left
+     * edge. Text that wraps has no such place on one line: it answers with the right edge of the text.
+     */
+    Scalar getTextBoundaryX(size_t utf8Length);
+
 protected:
     void onDraw(DrawingContext& drawingContext) override;
     void onBoundsChanged() override;

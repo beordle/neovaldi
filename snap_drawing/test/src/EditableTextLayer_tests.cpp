@@ -25,6 +25,10 @@ public:
         calls.emplace_back(session == sessions.back() ? "end" : "end:other");
     }
 
+    void setSelection(const Ref<TextInputSession>& /*session*/, TextInputRange selection) override {
+        calls.emplace_back("select:" + std::to_string(selection.start) + "-" + std::to_string(selection.end));
+    }
+
     std::vector<Ref<TextInputSession>> sessions;
     std::vector<std::string> calls;
 };
@@ -39,6 +43,11 @@ public:
 
     void onChange(EditableTextLayer& layer) override {
         _events.emplace_back("change:" + layer.getText().slowToString());
+    }
+
+    void onSelectionChange(EditableTextLayer& layer) override {
+        const auto selection = layer.getSelection();
+        _events.emplace_back("select:" + std::to_string(selection.start) + "-" + std::to_string(selection.end));
     }
 
     void onReturn(EditableTextLayer& layer) override {
@@ -127,7 +136,34 @@ TEST_F(EditableTextLayerTests, editsChangeTextAndFireChange) {
     session->replaceText(STRING_LITERAL("héllo"));
 
     ASSERT_EQ("héllo", text(*_field));
-    ASSERT_EQ(std::vector<std::string>({"begin:", "change:hel", "change:héllo"}), _events);
+    ASSERT_EQ(std::vector<std::string>({"begin:", "change:hel", "select:3-3", "change:héllo", "select:5-5"}), _events);
+}
+
+TEST_F(EditableTextLayerTests, inputMethodMovesSelectionAndComposes) {
+    attach();
+    _field->setText(STRING_LITERAL("hello"));
+    _field->setFocused(true);
+    auto session = _host->sessions.back();
+    ASSERT_EQ((TextInputRange{5, 5}), session->getInitialSelection());
+
+    session->update(STRING_LITERAL("hello"), TextInputRange{1, 3}, TextInputRange{});
+    session->update(STRING_LITERAL("hello"), TextInputRange{1, 3}, TextInputRange{});
+    session->update(STRING_LITERAL("hniello"), TextInputRange{3, 3}, TextInputRange{1, 3});
+
+    ASSERT_EQ((TextInputRange{3, 3}), _field->getSelection());
+    ASSERT_EQ((TextInputRange{1, 3}), _field->getComposingRange());
+    ASSERT_EQ(std::vector<std::string>({"begin:hello", "select:1-3", "change:hniello", "select:3-3"}), _events);
+}
+
+TEST_F(EditableTextLayerTests, selectionSetOnTheFieldReachesTheInputMethodClamped) {
+    attach();
+    _field->setText(STRING_LITERAL("hello"));
+    _field->setFocused(true);
+
+    _field->setSelection(TextInputRange{2, 40});
+
+    ASSERT_EQ((TextInputRange{2, 5}), _field->getSelection());
+    ASSERT_EQ(std::vector<std::string>({"begin:hello", "select:2-5"}), _host->calls);
 }
 
 TEST_F(EditableTextLayerTests, commitReturnsAndEndsTextField) {
@@ -139,7 +175,7 @@ TEST_F(EditableTextLayerTests, commitReturnsAndEndsTextField) {
     session->commit();
 
     ASSERT_FALSE(_field->isFocused());
-    ASSERT_EQ(std::vector<std::string>({"begin:", "change:done", "return:done", "end1:done"}), _events);
+    ASSERT_EQ(std::vector<std::string>({"begin:", "change:done", "select:4-4", "return:done", "end1:done"}), _events);
     ASSERT_EQ(std::vector<std::string>({"begin:", "end"}), _host->calls);
 }
 

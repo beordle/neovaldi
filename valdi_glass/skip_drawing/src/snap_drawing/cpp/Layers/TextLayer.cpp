@@ -636,6 +636,42 @@ void TextLayer::onRightToLeftChanged() {
     setNeedsTextLayout();
 }
 
+Scalar TextLayer::getTextBoundaryX(size_t utf8Length) {
+    const auto& resources = *getResources();
+    const auto displayScale = resources.getDisplayScale();
+    const auto& frame = getFrame();
+    const auto& bounds = getTextLayout(Size::make(frame.width(), frame.height()), resources).getBounds();
+    if (_numberOfLines != 1) {
+        return bounds.right / displayScale;
+    }
+    const auto text = _text.toStringView();
+    const auto prefix = text.substr(0, std::min(utf8Length, text.size()));
+    if (prefix.empty()) {
+        return bounds.left / displayScale;
+    }
+    // The prefix laid out by itself: its width is where the boundary falls after the text's left edge.
+    constexpr Scalar kUnbounded = 1e7f;
+    const auto prefixSize = measureText(Size::make(kUnbounded, kUnbounded),
+                                        Valdi::StringCache::getGlobal().makeString(prefix.data(), prefix.size()),
+                                        nullptr,
+                                        _textFont,
+                                        TextAlignLeft,
+                                        _textDecoration,
+                                        TextOverflowClip,
+                                        1,
+                                        resolveLineHeight(displayScale),
+                                        _letterSpacing,
+                                        isRightToLeft(),
+                                        false,
+                                        1.0,
+                                        resources.getRespectDynamicType(),
+                                        displayScale,
+                                        resources.getDynamicTypeScale(),
+                                        resources.getFontManager(),
+                                        _customUnderlineStyle);
+    return (bounds.left + prefixSize.width) / displayScale;
+}
+
 Size TextLayer::measureText(Size maxSize,
                             const String& text,
                             const Ref<AttributedText>& attributedText,

@@ -9,6 +9,10 @@
 #include "snap_drawing/cpp/Resources.hpp"
 #include "snap_drawing/cpp/Touches/TapGestureRecognizer.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
 #include <string_view>
 
 namespace snap::drawing {
@@ -28,10 +32,59 @@ protected:
     }
 };
 
+// What a secure field shows in place of each UTF-16 code unit of its text, so that offsets stay the same.
+constexpr std::string_view kSecureBullet = "\xE2\x80\xA2";
+
+size_t utf8SequenceLength(unsigned char lead) {
+    if (lead < 0x80) {
+        return 1;
+    }
+    if (lead >= 0xF0) {
+        return 4;
+    }
+    return lead >= 0xE0 ? 3 : 2;
+}
+
+// A code point outside the basic plane takes four UTF-8 bytes and two UTF-16 code units.
+int32_t utf16UnitsOf(unsigned char lead) {
+    return lead >= 0xF0 ? 2 : 1;
+}
+
+int32_t utf16Length(std::string_view utf8) {
+    int32_t length = 0;
+    for (size_t i = 0; i < utf8.size(); i += utf8SequenceLength(static_cast<unsigned char>(utf8[i]))) {
+        length += utf16UnitsOf(static_cast<unsigned char>(utf8[i]));
+    }
+    return length;
+}
+
+// The byte at which UTF-16 offset `offset` falls, moved back to the start of its code point.
+size_t utf8OffsetOf(std::string_view utf8, int32_t offset) {
+    size_t i = 0;
+    int32_t units = 0;
+    while (i < utf8.size()) {
+        const auto lead = static_cast<unsigned char>(utf8[i]);
+        if (units + utf16UnitsOf(lead) > offset) {
+            break;
+        }
+        units += utf16UnitsOf(lead);
+        i += utf8SequenceLength(lead);
+    }
+    return std::min(i, utf8.size());
+}
+
+TextInputRange clampRange(TextInputRange range, int32_t length) {
+    const auto start = std::clamp(range.start, 0, length);
+    return TextInputRange{start, std::clamp(range.end, start, length)};
+}
+
 } // namespace
 
-TextInputSession::TextInputSession(const Valdi::Weak<EditableTextLayer>& layer, const Valdi::StringBox& text)
-    : _layer(layer), _initialText(text) {}
+TextInputSession::TextInputSession(const Valdi::Weak<EditableTextLayer>& layer,
+                                   const Valdi::StringBox& text,
+                                   TextInputRange selection,
+                                   bool secure)
+    : _layer(layer), _initialText(text), _initialSelection(selection), _secure(secure) {}
 
 TextInputSession::~TextInputSession() = default;
 
@@ -43,10 +96,33 @@ Valdi::Ref<EditableTextLayer> TextInputSession::activeLayer() const {
     return _active ? Valdi::strongRef(_layer) : nullptr;
 }
 
-void TextInputSession::replaceText(const Valdi::StringBox& text) {
+TextInputRange TextInputSession::getInitialSelection() const {
+    return _initialSelection;
+}
+
+bool TextInputSession::isSecure() const {
+    return _secure;
+}
+
+void TextInputSession::update(const Valdi::StringBox& text, TextInputRange selection, TextInputRange composing) {
     if (auto layer = activeLayer(); layer != nullptr) {
-        layer->onSessionReplace(text);
+        layer->onSessionUpdate(text, selection, composing);
     }
+}
+
+void TextInputSession::replaceText(const Valdi::StringBox& text) {
+    const auto end = utf16Length(text.toStringView());
+    update(text, TextInputRange{end, end}, TextInputRange{});
+}
+
+Rect TextInputSession::getFieldFrame() const {
+    auto layer = activeLayer();
+    return layer != nullptr ? layer->getFrameInRoot() : Rect::makeEmpty();
+}
+
+int32_t TextInputSession::getOffsetAtPoint(Point point) const {
+    auto layer = activeLayer();
+    return layer != nullptr ? layer->getOffsetAtX(point.x - layer->getFrameInRoot().left) : 0;
 }
 
 void TextInputSession::commit() {
@@ -87,6 +163,9 @@ void EditableTextLayer::setText(const Valdi::StringBox& text) {
     if (_value != text || _attributedValue != nullptr) {
         _value = text;
         _attributedValue = nullptr;
+        const auto end = utf16Length(text.toStringView());
+        _selection = TextInputRange{end, end};
+        _composing = TextInputRange{};
         updateDisplayedText();
     }
 }
@@ -136,6 +215,84 @@ bool EditableTextLayer::isFocused() const {
     return _session != nullptr;
 }
 
+TextInputRange EditableTextLayer::getSelection() const {
+    return _selection;
+}
+
+void EditableTextLayer::setSelection(TextInputRange selection) {
+    selection = clampRange(selection, utf16Length(_value.toStringView()));
+    if (_selection == selection) {
+        return;
+    }
+    _selection = selection;
+    setNeedsDisplay();
+    if (_session != nullptr) {
+        _sessionHost->setSelection(_session, selection);
+    }
+}
+
+TextInputRange EditableTextLayer::getComposingRange() const {
+    return _composing;
+}
+
+void EditableTextLayer::setSecure(bool secure) {
+    if (_secure != secure) {
+        _secure = secure;
+        updateDisplayedText();
+    }
+}
+
+bool EditableTextLayer::isSecure() const {
+    return _secure;
+}
+
+void EditableTextLayer::setCaretColor(std::optional<Color> caretColor) {
+    if (_caretColor != caretColor) {
+        _caretColor = caretColor;
+        setNeedsDisplay();
+    }
+}
+
+const std::optional<Color>& EditableTextLayer::getCaretColor() const {
+    return _caretColor;
+}
+
+Scalar EditableTextLayer::getOffsetX(int32_t offset) {
+    if (_showingPlaceholder) {
+        return _textLayer->getTextBoundaryX(0);
+    }
+    const auto text = _textLayer->getText().toStringView();
+    const auto index = static_cast<size_t>(std::clamp(offset, 0, utf16Length(text)));
+    if (_offsetXs.size() <= index) {
+        _offsetXs.resize(index + 1, std::numeric_limits<Scalar>::quiet_NaN());
+    }
+    if (std::isnan(_offsetXs[index])) {
+        _offsetXs[index] = _textLayer->getTextBoundaryX(utf8OffsetOf(text, static_cast<int32_t>(index)));
+    }
+    return _offsetXs[index];
+}
+
+int32_t EditableTextLayer::getOffsetAtX(Scalar x) {
+    if (_showingPlaceholder) {
+        return 0;
+    }
+    const auto text = _textLayer->getText().toStringView();
+    int32_t offset = 0;
+    int32_t nearest = 0;
+    auto nearestDistance = std::abs(getOffsetX(0) - x);
+    for (size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        i += utf8SequenceLength(lead);
+        offset += utf16UnitsOf(lead);
+        const auto distance = std::abs(getOffsetX(offset) - x);
+        if (distance < nearestDistance) {
+            nearest = offset;
+            nearestDistance = distance;
+        }
+    }
+    return nearest;
+}
+
 bool EditableTextLayer::setFocused(bool focused) {
     _focusPending = focused && _enabled && _session == nullptr;
     if (_focusPending) {
@@ -177,11 +334,20 @@ bool EditableTextLayer::hasValue() const {
 }
 
 void EditableTextLayer::updateDisplayedText() {
+    _offsetXs.clear();
     if (hasValue()) {
         _showingPlaceholder = false;
         _textLayer->setTextColor(_textColor);
         if (_attributedValue != nullptr) {
             _textLayer->setAttributedText(_attributedValue);
+        } else if (_secure) {
+            std::string bullets;
+            const auto length = utf16Length(_value.toStringView());
+            bullets.reserve(static_cast<size_t>(length) * kSecureBullet.size());
+            for (int32_t i = 0; i < length; i++) {
+                bullets.append(kSecureBullet);
+            }
+            _textLayer->setText(Valdi::StringCache::getGlobal().makeString(bullets));
         } else {
             _textLayer->setText(_value);
         }
@@ -194,6 +360,7 @@ void EditableTextLayer::updateDisplayedText() {
 
 void EditableTextLayer::onBoundsChanged() {
     Layer::onBoundsChanged();
+    _offsetXs.clear();
     layoutTextLayer();
 }
 
@@ -254,7 +421,8 @@ void EditableTextLayer::beginEditing() {
         return;
     }
     _focusPending = false;
-    _session = Valdi::makeShared<TextInputSession>(Valdi::weakRef(this), _value);
+    _selection = clampRange(_selection, utf16Length(_value.toStringView()));
+    _session = Valdi::makeShared<TextInputSession>(Valdi::weakRef(this), _value, _selection, _secure);
     _sessionHost = Valdi::Ref<ITextInputHost>(host);
     _sessionHost->beginTextInput(_session);
     if (_listener != nullptr) {
@@ -269,19 +437,52 @@ void EditableTextLayer::endEditing(EditTextEndReason reason) {
         return;
     }
     session->_active = false;
+    _composing = TextInputRange{};
+    setNeedsDisplay();
     host->endTextInput(session);
     if (_listener != nullptr) {
         _listener->onEditEnd(*this, reason);
     }
 }
 
-void EditableTextLayer::onSessionReplace(const Valdi::StringBox& text) {
+void EditableTextLayer::onSessionUpdate(const Valdi::StringBox& text,
+                                        TextInputRange selection,
+                                        TextInputRange composing) {
+    const auto length = utf16Length(text.toStringView());
+    selection = clampRange(selection, length);
+    composing = clampRange(composing, length);
+    const auto textChanged = _value != text || _attributedValue != nullptr;
+    const auto selectionChanged = _selection != selection;
+    if (!textChanged && !selectionChanged && _composing == composing) {
+        return;
+    }
     _value = text;
     _attributedValue = nullptr;
-    updateDisplayedText();
-    if (_listener != nullptr) {
+    _selection = selection;
+    _composing = composing;
+    if (textChanged) {
+        updateDisplayedText();
+    }
+    setNeedsDisplay();
+    if (_listener == nullptr) {
+        return;
+    }
+    if (textChanged) {
         _listener->onChange(*this);
     }
+    if (selectionChanged) {
+        _listener->onSelectionChange(*this);
+    }
+}
+
+Rect EditableTextLayer::getFrameInRoot() const {
+    auto origin = Point::make(0, 0);
+    for (Valdi::Ref<Layer> layer(const_cast<EditableTextLayer*>(this)); layer != nullptr;
+         layer = Valdi::castOrNull<Layer>(layer->getParent())) {
+        origin = layer->convertPointToParent(origin);
+    }
+    const auto& frame = getFrame();
+    return Rect::makeXYWH(origin.x, origin.y, frame.width(), frame.height());
 }
 
 void EditableTextLayer::onSessionCommit() {

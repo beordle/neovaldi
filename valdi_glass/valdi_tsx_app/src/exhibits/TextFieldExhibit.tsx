@@ -11,11 +11,12 @@ export interface TextFieldViewModel extends ExhibitViewModel {
 
 interface TextFieldState {
   inputText: string;
+  secure: boolean;
 }
 
 /** An editable text field, typed into with the platform's keyboard and input method, and a clear button that can be undone. */
 export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState> {
-  state: TextFieldState = { inputText: SAMPLE_TEXT };
+  state: TextFieldState = { inputText: SAMPLE_TEXT, secure: false };
 
   protected memoryKey(): string {
     return 'textField';
@@ -23,6 +24,10 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
 
   private onChange = (text: string): void => {
     this.setState({ inputText: text });
+  };
+
+  private onToggleSecure = (): void => {
+    this.setState({ secure: !this.state.secure });
   };
 
   private onClear = (): void => {
@@ -34,12 +39,27 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
   onRender(): void {
     <GlassTextField
       value={this.state.inputText}
+      secure={this.state.secure}
       placeholder="点击输入 · 支持中文输入法"
       glassMaterial={this.viewModel.t.activeMaterial}
       marginTop={10}
       accessibilityLabel="文本输入"
       onChange={this.onChange}
     >
+      <GlassPressable
+        height={28}
+        paddingLeft={10}
+        paddingRight={10}
+        marginRight={6}
+        borderRadius={14}
+        backgroundColor={this.state.secure ? this.viewModel.t.theme.accentTint : this.viewModel.t.theme.controlFill}
+        justifyContent="center"
+        alignItems="center"
+        accessibilityLabel="密文"
+        onTap={this.onToggleSecure}
+      >
+        <label value="密文" font={systemBoldFont(12)} color={this.viewModel.t.theme.primaryText} height={16} />
+      </GlassPressable>
       <GlassPressable
         width={28}
         height={28}

@@ -558,29 +558,44 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     emitChildrenWithGlassFusion(
         layer, absX, absY, effOpacity, childClip, nextGlassDepth, effVibrancy, dtSec, outScene, atlas);
 
-    // 5. EditableTextLayer Caret (blinking Apple blue cursor when focused!)
+    // 5. A focused field's selection, the underline of what its input method is composing, and its caret.
     if (editableTextLayer != nullptr && editableTextLayer->isFocused()) {
-        auto& innerTl = editableTextLayer->getTextLayer();
-        Scalar vOff = 0.0f;
-        auto& tlLayout = innerTl.resolveTextLayoutForGlass(Size::make(w, h), vOff);
-        float scale = innerTl.getResources()->getDisplayScale();
-        float caretX = absX + tlLayout.getBounds().width() / std::max(1.0f, scale) + 1.5f;
-        float caretH = std::clamp(h * 0.68f, 14.0f, 24.0f);
-        float caretY = absY + (h - caretH) * 0.5f;
-        valdi_glass::QuadInstance caret{};
-        caret.x = std::min(caretX, absX + std::max(2.0f, w - 3.0f));
-        caret.y = caretY;
-        caret.w = 2.0f;
-        caret.h = caretH;
-        caret.r0 = caret.r1 = caret.r2 = caret.r3 = 1.0f;
-        auto blue = valdi_glass::srgb_to_linear(0.04f, 0.52f, 1.0f, effOpacity);
-        caret.fill_r = caret.fill2_r = blue.r;
-        caret.fill_g = caret.fill2_g = blue.g;
-        caret.fill_b = caret.fill2_b = blue.b;
-        caret.fill_a = caret.fill2_a = blue.a;
-        caret.squircle_n = 2.0f;
-        caret.clip_id = childClip;
-        outScene.push_quad(caret);
+        const float lineH = std::clamp(h * 0.68f, 14.0f, 24.0f);
+        const float lineY = absY + (h - lineH) * 0.5f;
+        const float maxX = absX + std::max(2.0f, w - 3.0f);
+        const auto offsetX = [&](int32_t offset) {
+            return std::min(absX + static_cast<float>(editableTextLayer->getOffsetX(offset)), maxX);
+        };
+        const auto pushBar = [&](float x, float y, float barW, float barH, float radius, Color color, float alpha) {
+            valdi_glass::QuadInstance bar{};
+            bar.x = x;
+            bar.y = y;
+            bar.w = barW;
+            bar.h = barH;
+            bar.r0 = bar.r1 = bar.r2 = bar.r3 = radius;
+            auto fill = snapColorToLinear(color, effOpacity * alpha);
+            bar.fill_r = bar.fill2_r = fill.r;
+            bar.fill_g = bar.fill2_g = fill.g;
+            bar.fill_b = bar.fill2_b = fill.b;
+            bar.fill_a = bar.fill2_a = fill.a;
+            bar.squircle_n = 2.0f;
+            bar.clip_id = childClip;
+            outScene.push_quad(bar);
+        };
+        const Color caretColor = editableTextLayer->getCaretColor().value_or(Color::makeARGB(0xFF, 0x0A, 0x84, 0xFF));
+        const auto selection = editableTextLayer->getSelection();
+        const auto composing = editableTextLayer->getComposingRange();
+        if (!composing.isEmpty()) {
+            const float left = offsetX(composing.start);
+            pushBar(left, lineY + lineH - 1.0f, std::max(0.0f, offsetX(composing.end) - left), 1.5f, 0.75f,
+                    editableTextLayer->getTextLayer().getTextColor(), 0.9f);
+        }
+        if (selection.isEmpty()) {
+            pushBar(offsetX(selection.end) + 0.5f, lineY, 2.0f, lineH, 1.0f, caretColor, 1.0f);
+        } else {
+            const float left = offsetX(selection.start);
+            pushBar(left, lineY, std::max(0.0f, offsetX(selection.end) - left), lineH, 3.0f, caretColor, 0.32f);
+        }
     }
 
     // 6. Red Line #1 Sandwich Completion: Emit GlassFg OVER children!

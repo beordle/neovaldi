@@ -40,14 +40,21 @@
       display: block;
       touch-action: none;
     }
-    /* 16px keeps iOS from zooming the page when the input takes focus. */
+    /* Lies over the focused field and paints nothing, not even what the input method marks: the
+       engine draws the text, the caret and the selection. 16px keeps iOS from zooming the page when it takes focus. */
     #text-input {
       position: fixed;
+      left: 0;
+      top: 0;
       width: 40px;
       height: 24px;
+      margin: 0;
       padding: 0;
       border: 0;
+      border-radius: 0;
       outline: none;
+      appearance: none;
+      -webkit-appearance: none;
       background: transparent;
       color: transparent;
       caret-color: transparent;
@@ -55,6 +62,7 @@
       opacity: 0;
       pointer-events: none;
     }
+    #text-input.active { pointer-events: auto; }
     /* In an iOS Safari tab the status bar strip above the page can only be one flat color. This
        fades the top of the canvas into that color so the strip has no hard edge. */
     #top-fade {
@@ -108,7 +116,7 @@
   <div id="top-fade" hidden></div>
   <div id="safe-area-probe"></div>
   <div id="status">正在加载 NeoValdi…</div>
-  <!-- Owns the keyboard and input method for the engine's focused text field; never visible -->
+  <!-- Owns the keyboard, the input method and the edit menu for the engine's focused text field -->
   <input id="text-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
          enterkeyhint="done" aria-hidden="true" tabindex="-1">
   <!-- Frame statistics; shown when the page is opened with ?debug -->
@@ -266,37 +274,74 @@
 
         // One finger drives the engine: a second touch is ignored rather than taking over the
         // gesture in progress.
-        // Text input. The engine draws the field; this <input> only owns the keyboard and the
-        // input method. While a word is being composed its text is in the input's value, so the
-        // field shows it as it is typed. The input sits where the field was touched so the
-        // browser keeps that spot above the keyboard and puts the candidate window next to it.
+        // Text input. The engine draws the field, its caret and its selection; this <input> owns
+        // the keyboard, the input method and the system's edit menu, and is the one place the text
+        // and the selection are edited. It lies over the field, so the browser keeps the field
+        // above the keyboard, puts the candidate window next to it, and gives a long press on the
+        // field the paste menu. Every change is sent whole: text, selection, and the range the
+        // input method is still composing.
         const textInputEl = document.getElementById('text-input');
+        const fieldFramePtr = mod._malloc(16);
         let textInputActive = false;
-        let lastTouch = { x: 0, y: 0 };
-        const sendText = () => {
-          const bytes = mod.lengthBytesUTF8(textInputEl.value) + 1;
+        let composingStart = -1;
+        let composingLength = 0;
+        const sendTextInput = () => {
+          if (!textInputActive) return;
+          const text = textInputEl.value;
+          const bytes = mod.lengthBytesUTF8(text) + 1;
           const ptr = mod._malloc(bytes);
-          mod.stringToUTF8(textInputEl.value, ptr, bytes);
-          mod._neovaldi_text_input_replace(ptr);
+          mod.stringToUTF8(text, ptr, bytes);
+          const composing = composingStart >= 0;
+          mod._neovaldi_text_input_update(
+            ptr,
+            textInputEl.selectionStart ?? text.length,
+            textInputEl.selectionEnd ?? text.length,
+            composing ? composingStart : 0,
+            composing ? composingStart + composingLength : 0);
           mod._free(ptr);
         };
+        const placeTextInput = () => {
+          if (!textInputActive || !mod._neovaldi_text_input_frame(fieldFramePtr)) return;
+          const [x, y, w, h] = mod.HEAPF32.subarray(fieldFramePtr >> 2, (fieldFramePtr >> 2) + 4);
+          textInputEl.style.transform = `translate(${x}px, ${y}px)`;
+          textInputEl.style.width = `${Math.max(1, w)}px`;
+          textInputEl.style.height = `${Math.max(1, h)}px`;
+        };
         mod.textInput = {
-          begin(text) {
+          begin(text, selectionStart, selectionEnd, secure) {
             textInputActive = true;
+            composingStart = -1;
+            textInputEl.type = secure ? 'password' : 'text';
             textInputEl.value = text;
-            textInputEl.style.left = `${Math.max(0, Math.min(viewport.w - 40, lastTouch.x))}px`;
-            textInputEl.style.top = `${Math.max(0, Math.min(viewport.h - 24, lastTouch.y - 12))}px`;
-            textInputEl.focus();
-            textInputEl.setSelectionRange(text.length, text.length);
+            textInputEl.classList.add('active');
+            placeTextInput();
+            textInputEl.focus({ preventScroll: false });
+            textInputEl.setSelectionRange(selectionStart, selectionEnd);
+          },
+          select(selectionStart, selectionEnd) {
+            if (textInputActive) textInputEl.setSelectionRange(selectionStart, selectionEnd);
           },
           end() {
             textInputActive = false;
+            composingStart = -1;
+            textInputEl.classList.remove('active');
             textInputEl.blur();
             textInputEl.value = '';
           },
         };
-        textInputEl.addEventListener('input', () => { if (textInputActive) sendText(); });
-        textInputEl.addEventListener('compositionend', () => { if (textInputActive) sendText(); });
+        textInputEl.addEventListener('compositionstart', () => {
+          composingStart = textInputEl.selectionStart ?? 0;
+          composingLength = 0;
+        });
+        textInputEl.addEventListener('compositionupdate', (ev) => { composingLength = ev.data.length; });
+        textInputEl.addEventListener('compositionend', () => {
+          composingStart = -1;
+          sendTextInput();
+        });
+        textInputEl.addEventListener('input', sendTextInput);
+        document.addEventListener('selectionchange', () => {
+          if (document.activeElement === textInputEl) sendTextInput();
+        });
         textInputEl.addEventListener('keydown', (ev) => {
           // While the input method is composing, Enter picks a candidate; it is not a return.
           if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229 || !textInputActive) return;
@@ -304,10 +349,40 @@
           mod._neovaldi_text_input_commit();
         });
         textInputEl.addEventListener('blur', () => { if (textInputActive) mod._neovaldi_text_input_cancel(); });
+        // A tap or a mouse drag on the field. The browser would place the caret by the input's own
+        // font, which is not the font the engine draws with, so the engine says which offset each
+        // point is at. A long press is left alone: it is how the system's edit menu is asked for.
+        const LONG_PRESS_MS = 400;
+        let fieldPress = null;
+        const selectFromPress = (ev) => {
+          if (!fieldPress || composingStart >= 0) return;
+          const head = mod._neovaldi_text_input_offset_at(ev.clientX, ev.clientY);
+          const anchor = ev.shiftKey ? (textInputEl.selectionStart ?? head) : fieldPress.anchor;
+          requestAnimationFrame(() => {
+            if (!textInputActive) return;
+            textInputEl.setSelectionRange(Math.min(anchor, head), Math.max(anchor, head),
+                                          head < anchor ? 'backward' : 'forward');
+            sendTextInput();
+          });
+        };
+        textInputEl.addEventListener('pointerdown', (ev) => {
+          fieldPress = {
+            anchor: mod._neovaldi_text_input_offset_at(ev.clientX, ev.clientY),
+            time: performance.now(),
+            mouse: ev.pointerType === 'mouse',
+          };
+        });
+        textInputEl.addEventListener('pointermove', (ev) => { if (fieldPress?.mouse) selectFromPress(ev); });
+        textInputEl.addEventListener('pointerup', (ev) => {
+          if (fieldPress && (fieldPress.mouse || performance.now() - fieldPress.time < LONG_PRESS_MS)) {
+            selectFromPress(ev);
+          }
+          fieldPress = null;
+        });
+        textInputEl.addEventListener('pointercancel', () => { fieldPress = null; });
 
         canvas.addEventListener('pointerdown', (ev) => {
           if (isPointerDown || ev.isPrimary === false) return;
-          lastTouch = toPt(ev);
           canvas.setPointerCapture(ev.pointerId);
           isPointerDown = true;
           activePointerId = ev.pointerId;
@@ -425,6 +500,7 @@
 
           flushPendingMove();
           const changed = mod._neovaldi_step_frame(dt);
+          if (changed) placeTextInput();
           if (changed) {
             const hPtr = mod._neovaldi_get_header_ptr();
             if (hPtr) {

@@ -198,10 +198,14 @@ static_assert(offsetof(WasmSceneHeader, clips_ptr) == 10 * 4 && offsetof(WasmSce
                   offsetof(WasmSceneHeader, background_hash_lo) == 40 * 4,
               "update the header indices in web/rhi_webgpu.mjs");
 
-// The page's side of text input: it keeps a DOM <input> for the keyboard and input method, and
-// hands what is typed back through neovaldi_text_input_*.
-EM_JS(void, neovaldi_js_begin_text_input, (const char* utf8_text), {
-    if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text));
+// The page's side of text input: it keeps a DOM <input> over the focused field for the keyboard,
+// the input method and the system's edit menu, and hands back what the input holds through
+// neovaldi_text_input_*. Offsets are UTF-16 code units, as the input's own selection is.
+EM_JS(void, neovaldi_js_begin_text_input, (const char* utf8_text, int selection_start, int selection_end, int secure), {
+    if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text), selection_start, selection_end, !!secure);
+});
+EM_JS(void, neovaldi_js_select_text_input, (int selection_start, int selection_end), {
+    if (Module.textInput) Module.textInput.select(selection_start, selection_end);
 });
 EM_JS(void, neovaldi_js_end_text_input, (), {
     if (Module.textInput) Module.textInput.end();
@@ -216,7 +220,9 @@ public:
             previous->cancel();
         }
         _session = session;
-        neovaldi_js_begin_text_input(session->getInitialText().getCStr());
+        const auto selection = session->getInitialSelection();
+        neovaldi_js_begin_text_input(
+            session->getInitialText().getCStr(), selection.start, selection.end, session->isSecure() ? 1 : 0);
     }
 
     void endTextInput(const Valdi::Ref<snap::drawing::TextInputSession>& session) override {
@@ -225,9 +231,16 @@ public:
         neovaldi_js_end_text_input();
     }
 
-    void replaceText(std::string_view utf8Text) {
+    void setSelection(const Valdi::Ref<snap::drawing::TextInputSession>& session,
+                      snap::drawing::TextInputRange selection) override {
+        if (_session == session) neovaldi_js_select_text_input(selection.start, selection.end);
+    }
+
+    void update(std::string_view utf8Text,
+                snap::drawing::TextInputRange selection,
+                snap::drawing::TextInputRange composing) {
         if (auto session = _session; session != nullptr) {
-            session->replaceText(Valdi::StringCache::getGlobal().makeString(utf8Text));
+            session->update(Valdi::StringCache::getGlobal().makeString(utf8Text), selection, composing);
         }
     }
 
@@ -237,6 +250,15 @@ public:
 
     void cancel() {
         if (auto session = _session; session != nullptr) session->cancel();
+    }
+
+    // The focused field's frame in points, or an empty one when no field is focused.
+    snap::drawing::Rect fieldFrame() const {
+        return _session != nullptr ? _session->getFieldFrame() : snap::drawing::Rect::makeEmpty();
+    }
+
+    int32_t offsetAt(float x, float y) const {
+        return _session != nullptr ? _session->getOffsetAtPoint(snap::drawing::Point::make(x, y)) : 0;
     }
 
 private:
@@ -540,13 +562,39 @@ void neovaldi_set_viewport(float width_pts, float height_pts, float scale_factor
     s->frame_dirty = true;
 }
 
+// What the page's input holds now. An empty composing range means nothing is being composed.
 EMSCRIPTEN_KEEPALIVE
-void neovaldi_text_input_replace(const char* utf8_text) {
+void neovaldi_text_input_update(
+    const char* utf8_text, int selection_start, int selection_end, int composing_start, int composing_end) {
     auto* s = g_session.get();
     if (!s || s->text_input == nullptr || utf8_text == nullptr) return;
-    s->text_input->replaceText(std::string_view(utf8_text));
+    s->text_input->update(std::string_view(utf8_text),
+                          snap::drawing::TextInputRange{selection_start, selection_end},
+                          snap::drawing::TextInputRange{composing_start, composing_end});
     s->drainAllQueues();
     s->frame_dirty = true;
+}
+
+// Writes the focused field's frame in points to `out_xywh`, and returns whether a field is focused.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_text_input_frame(float* out_xywh) {
+    auto* s = g_session.get();
+    if (!s || s->text_input == nullptr || out_xywh == nullptr) return 0;
+    const auto frame = s->text_input->fieldFrame();
+    if (frame.isEmpty()) return 0;
+    out_xywh[0] = frame.left;
+    out_xywh[1] = frame.top;
+    out_xywh[2] = frame.width();
+    out_xywh[3] = frame.height();
+    return 1;
+}
+
+// The text offset of the focused field nearest to a point of the page.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_text_input_offset_at(float x, float y) {
+    auto* s = g_session.get();
+    if (!s || s->text_input == nullptr) return 0;
+    return s->text_input->offsetAt(x, y);
 }
 
 EMSCRIPTEN_KEEPALIVE

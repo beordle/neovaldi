@@ -159,6 +159,8 @@ void EditableTextLayerClass::bindAttributes(Valdi::AttributesBindingContext& bin
     BIND_BOOLEAN_ATTRIBUTE(EditableTextLayer, selectable, false);
     BIND_UNTYPED_ATTRIBUTE(EditableTextLayer, selection, false);
     BIND_FUNCTION_ATTRIBUTE(EditableTextLayer, onSelectionChange);
+    BIND_COLOR_ATTRIBUTE(EditableTextLayer, tintColor, false);
+    BIND_STRING_ATTRIBUTE(EditableTextLayer, contentType, false);
 
     BIND_BOOLEAN_ATTRIBUTE(EditableTextLayer, focused, false);
     BIND_BOOLEAN_ATTRIBUTE(EditableTextLayer, enabled, false);
@@ -308,17 +310,37 @@ IMPLEMENT_COLOR_ATTRIBUTE(
 
 IMPLEMENT_BOOLEAN_ATTRIBUTE(EditableTextLayer, selectable, { return Valdi::Void(); }, {})
 
-IMPLEMENT_UNTYPED_ATTRIBUTE(EditableTextLayer, selection, { return Valdi::Void(); }, {})
+IMPLEMENT_UNTYPED_ATTRIBUTE(
+    EditableTextLayer,
+    selection,
+    {
+        const auto* range = value.getArray();
+        if (range == nullptr || range->size() != 2) {
+            return Valdi::Error("selection should be an array of a start and an end");
+        }
+        view.setSelection(TextInputRange{(*range)[0].toInt(), (*range)[1].toInt()});
+        return Valdi::Void();
+    },
+    {})
 
-Valdi::Result<Valdi::Void> EditableTextLayerClass::apply_onSelectionChange(
-    EditableTextLayer& /*editableTextLayer*/,
-    const Valdi::Ref<Valdi::ValueFunction>& /*value*/,
-    const AttributeContext& /*context*/) {
-    return Valdi::Void();
-}
+IMPLEMENT_COLOR_ATTRIBUTE(
+    EditableTextLayer,
+    tintColor,
+    {
+        view.setCaretColor(snapDrawingColorFromValdiColor(value));
+        return Valdi::Void();
+    },
+    { view.setCaretColor(std::nullopt); })
 
-void EditableTextLayerClass::reset_onSelectionChange(EditableTextLayer& /*editableTextLayer*/,
-                                                     const AttributeContext& /*context*/) {}
+// The password types hide what is typed. The others only pick a keyboard, which the text input host has no say in yet.
+IMPLEMENT_STRING_ATTRIBUTE(
+    EditableTextLayer,
+    contentType,
+    {
+        view.setSecure(value == "password" || value == "passwordNumber");
+        return Valdi::Void();
+    },
+    { view.setSecure(false); })
 
 // The field's own focus and edits fire these, which happens only under a root with a text input host.
 IMPLEMENT_BOOLEAN_ATTRIBUTE(
@@ -357,13 +379,11 @@ static Valdi::Value makeEditTextEvent(const EditableTextLayer& layer) {
     static auto kSelectionStart = STRING_LITERAL("selectionStart");
     static auto kSelectionEnd = STRING_LITERAL("selectionEnd");
 
-    // The cursor stays at the end: the event's selection is the text's length, in UTF-16 code units as JS counts.
-    const auto text = layer.getText().toStringView();
-    const auto cursor = static_cast<int32_t>(Valdi::utf8ToUtf16(text.data(), text.size()).second);
+    const auto selection = layer.getSelection();
     Valdi::Value event;
     event.setMapValue(kText, Valdi::Value(layer.getText()));
-    event.setMapValue(kSelectionStart, Valdi::Value(cursor));
-    event.setMapValue(kSelectionEnd, Valdi::Value(cursor));
+    event.setMapValue(kSelectionStart, Valdi::Value(selection.start));
+    event.setMapValue(kSelectionEnd, Valdi::Value(selection.end));
     return event;
 }
 
@@ -382,6 +402,10 @@ void EditableTextLayerListenerImpl::onChange(EditableTextLayer& layer) {
         }
     }
     call(onChangeFn, makeEditTextEvent(layer));
+}
+
+void EditableTextLayerListenerImpl::onSelectionChange(EditableTextLayer& layer) {
+    call(onSelectionChangeFn, makeEditTextEvent(layer));
 }
 
 void EditableTextLayerListenerImpl::onReturn(EditableTextLayer& layer) {
@@ -410,6 +434,19 @@ void EditableTextLayerListenerImpl::call(const Valdi::Ref<Valdi::ValueFunction>&
 
 static EditableTextLayerListenerImpl& listenerOf(EditableTextLayer& layer) {
     return *Valdi::castOrNull<EditableTextLayerListenerImpl>(layer.getListener());
+}
+
+Valdi::Result<Valdi::Void> EditableTextLayerClass::apply_onSelectionChange(
+    EditableTextLayer& editableTextLayer,
+    const Valdi::Ref<Valdi::ValueFunction>& value,
+    const AttributeContext& /*context*/) {
+    listenerOf(editableTextLayer).onSelectionChangeFn = value;
+    return Valdi::Void();
+}
+
+void EditableTextLayerClass::reset_onSelectionChange(EditableTextLayer& editableTextLayer,
+                                                     const AttributeContext& /*context*/) {
+    listenerOf(editableTextLayer).onSelectionChangeFn = nullptr;
 }
 
 Valdi::Result<Valdi::Void> EditableTextLayerClass::apply_onChange(EditableTextLayer& editableTextLayer,

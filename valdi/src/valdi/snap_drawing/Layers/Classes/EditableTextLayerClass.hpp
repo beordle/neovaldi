@@ -19,11 +19,13 @@ class EditableTextLayerListenerImpl : public EditableTextLayerListener {
 public:
     void onEditBegin(EditableTextLayer& layer) override;
     void onChange(EditableTextLayer& layer) override;
+    void onSelectionChange(EditableTextLayer& layer) override;
     void onReturn(EditableTextLayer& layer) override;
     void onEditEnd(EditableTextLayer& layer, EditTextEndReason reason) override;
 
     Valdi::Ref<Valdi::ValueFunction> onEditBeginFn;
     Valdi::Ref<Valdi::ValueFunction> onChangeFn;
+    Valdi::Ref<Valdi::ValueFunction> onSelectionChangeFn;
     Valdi::Ref<Valdi::ValueFunction> onReturnFn;
     Valdi::Ref<Valdi::ValueFunction> onEditEndFn;
 
@@ -98,6 +100,10 @@ public:
     DECLARE_BOOLEAN_ATTRIBUTE(EditableTextLayer, selectable)
 
     DECLARE_UNTYPED_ATTRIBUTE(EditableTextLayer, selection)
+
+    DECLARE_COLOR_ATTRIBUTE(EditableTextLayer, tintColor)
+
+    DECLARE_STRING_ATTRIBUTE(EditableTextLayer, contentType)
 
     // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
     Valdi::Result<Valdi::Void> apply_onSelectionChange(EditableTextLayer& editableTextLayer,
