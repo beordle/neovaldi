@@ -1,0 +1,69 @@
+a_card 720x1280 mean=144.49,121.21,168.41 hash=47dd4dad5b3af0ce
+a_card executed steps=17 draws=6 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn
+b_content_over_content 720x1280 mean=155.15,131.23,178.64 hash=d3e577abfb2f0620
+b_content_over_content executed steps=32 draws=12 captures=2 blur_passes=10 jfa_fields=0 scene_passes=3 background=drawn
+c_dock 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
+c_dock executed steps=26 draws=6 captures=2 blur_passes=10 jfa_fields=0 scene_passes=3 background=drawn
+d_overlay_lens 720x1280 mean=179.75,174.90,194.15 hash=595cb17fdc666224
+d_overlay_lens executed steps=25 draws=5 captures=2 blur_passes=10 jfa_fields=0 scene_passes=3 background=drawn
+d2_overlay_lens_on_dock 720x1280 mean=179.88,175.01,194.64 hash=8ed50ab73a06df29
+d2_overlay_lens_on_dock executed steps=28 draws=8 captures=2 blur_passes=10 jfa_fields=0 scene_passes=3 background=drawn
+e_overlay_vibrant_only 720x1280 mean=93.47,98.84,116.65 hash=fe2d43c0d231020a
+e_overlay_vibrant_only executed steps=23 draws=3 captures=2 blur_passes=10 jfa_fields=0 scene_passes=2 background=drawn
+e_overlay_vibrant_glass_far 720x1280 mean=94.65,99.94,117.59 hash=6e8ad4865ac83e07
+e_overlay_vibrant_glass_far executed steps=25 draws=5 captures=2 blur_passes=10 jfa_fields=0 scene_passes=2 background=drawn
+e_overlay_vibrant_glass_near 720x1280 mean=93.45,98.82,116.63 hash=ee5561ed44a04581
+e_overlay_vibrant_glass_near executed steps=25 draws=5 captures=2 blur_passes=10 jfa_fields=0 scene_passes=2 background=drawn
+f_jfa_two_glyphs 720x1280 mean=146.05,116.90,169.49 hash=923a73e04c1647b9
+f_jfa_two_glyphs executed steps=18 draws=5 captures=1 blur_passes=5 jfa_fields=2 scene_passes=3 background=drawn
+f_jfa_cross_alone 720x1280 mean=145.46,116.03,169.53 hash=38cdd37604a567db
+f_jfa_cross_alone executed steps=16 draws=4 captures=1 blur_passes=5 jfa_fields=1 scene_passes=3 background=drawn
+f_jfa_none 720x1280 mean=145.25,115.58,169.19 hash=af0bbbd5ceca2a68
+f_jfa_none executed steps=14 draws=3 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn
+g_alpha_gradient 720x1280 mean=130.41,105.28,151.53 hash=5f8888434b420826
+g_alpha_gradient executed steps=16 draws=5 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn
+g_alpha_gradient_none 720x1280 mean=144.46,114.00,169.08 hash=596a44b01c12ea35
+g_alpha_gradient_none executed steps=4 draws=2 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn
+h_clipped_background 720x1280 mean=165.79,138.50,173.66 hash=6863fc4c86a1d9fe
+h_clipped_background executed steps=15 draws=4 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn
+l_interleaved_layers 720x1280 mean=134.13,98.89,161.00 hash=ca648619e26bc7e0
+l_interleaved_layers executed steps=15 draws=4 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn
+h_seq_background_clip_moves.f1_clip_left 720x1280 mean=165.79,138.50,173.66 hash=6863fc4c86a1d9fe
+h_seq_background_clip_moves.f1_clip_left executed steps=15 draws=4 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn
+h_seq_background_clip_moves.f2_clip_right 720x1280 mean=153.93,137.62,183.97 hash=7a5a34d42140f816
+h_seq_background_clip_moves.f2_clip_right executed steps=15 draws=4 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn
+h_seq_background_clip_moves.f2_clip_right retained-vs-fresh identical
+i_seq_dock_moves.f1 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
+i_seq_dock_moves.f1 executed steps=26 draws=6 captures=2 blur_passes=10 jfa_fields=0 scene_passes=3 background=drawn
+i_seq_dock_moves.f2_dock_up_40 720x1280 mean=180.18,174.71,194.00 hash=d60f10416a0d326c
+i_seq_dock_moves.f2_dock_up_40 executed steps=15 draws=4 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=kept
+i_seq_dock_moves.f2_dock_up_40 retained-vs-fresh identical
+i_seq_dock_moves.f3_back 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
+i_seq_dock_moves.f3_back executed steps=15 draws=4 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=kept
+i_seq_dock_moves.f3_back retained-vs-fresh identical
+j_seq_content_changes.f1 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
+j_seq_content_changes.f1 executed steps=26 draws=6 captures=2 blur_passes=10 jfa_fields=0 scene_passes=3 background=drawn
+j_seq_content_changes.f2_thumb_far_from_dock 720x1280 mean=180.29,172.19,193.65 hash=60e5db5a8072c7cb
+j_seq_content_changes.f2_thumb_far_from_dock executed steps=15 draws=4 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=kept
+j_seq_content_changes.f2_thumb_far_from_dock retained-vs-fresh identical
+j_seq_content_changes.f3_bar_under_dock 720x1280 mean=180.82,172.15,193.60 hash=840b8d42e6fb4614
+j_seq_content_changes.f3_bar_under_dock executed steps=15 draws=4 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=kept
+j_seq_content_changes.f3_bar_under_dock retained-vs-fresh identical
+j_seq_content_changes.f4_unchanged 720x1280 mean=180.82,172.15,193.60 hash=840b8d42e6fb4614
+j_seq_content_changes.f4_unchanged executed steps=15 draws=4 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=kept
+j_seq_content_changes.f4_unchanged retained-vs-fresh identical
+k_seq_jfa_glyph_changes.f1_ring 720x1280 mean=145.84,116.45,169.15 hash=0b275a7a79dda406
+k_seq_jfa_glyph_changes.f1_ring executed steps=16 draws=4 captures=1 blur_passes=5 jfa_fields=1 scene_passes=2 background=drawn
+k_seq_jfa_glyph_changes.f2_both 720x1280 mean=146.05,116.90,169.49 hash=923a73e04c1647b9
+k_seq_jfa_glyph_changes.f2_both executed steps=6 draws=3 captures=0 blur_passes=0 jfa_fields=1 scene_passes=2 background=kept
+k_seq_jfa_glyph_changes.f2_both retained-vs-fresh identical
+k_seq_jfa_glyph_changes.f3_cross 720x1280 mean=145.46,116.03,169.53 hash=38cdd37604a567db
+k_seq_jfa_glyph_changes.f3_cross executed steps=4 draws=2 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=kept
+k_seq_jfa_glyph_changes.f3_cross retained-vs-fresh identical
+i_seq_dock_moves f3-vs-f1 identical
+finding A2#1-overlay-lifted-above-later-content not-observed | where a later blue Content quad overlaps an earlier red Overlay quad the frame is (0,0,244) (blue in scene order)
+finding A2#3-overlay-vibrant-text-without-glass not-observed | affordance bar on a white panel: no overlay glass (226,226,226), glass right above it (226,226,226) (the bar should be the same in both)
+finding A2#3-overlay-vibrant-text-outside-glass-range not-observed | same bar with an overlay glass 400 pt away (226,226,226) against glass right above it (226,226,226)
+finding A2#5-overlay-glass-sees-overlay-glass-beneath not-observed | middle of the lens: alone over the page (208,213,221), on the dock over its red icon (208,213,221) (equal under the plan's rule)
+finding A2#8-two-glyph-glasses-share-one-field not-observed | shape of the second (cross) glass: overlap with the ring 0.52, with the cross drawn alone 1.00 (IoU of footprints)
+finding QuadSimple-drops-alpha-gradient not-observed | how far the bottom 8% of a black quad fading to alpha 0 is from the wallpaper: same RGB 1.3, RGB off by 0.02 1.5 (of 255; both should be near 0)

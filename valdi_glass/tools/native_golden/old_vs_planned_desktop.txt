@@ -1,0 +1,27 @@
+a_card old-vs-planned identical
+b_content_over_content old-vs-planned identical
+c_dock old-vs-planned identical
+d_overlay_lens old-vs-planned identical
+d2_overlay_lens_on_dock old-vs-planned max=245 count=20346 box=x172-333,y1059-1221 px
+e_overlay_vibrant_only old-vs-planned max=86 count=15558 box=x200-513,y940-1057 px
+e_overlay_vibrant_glass_far old-vs-planned max=87 count=15558 box=x200-513,y940-1057 px
+e_overlay_vibrant_glass_near old-vs-planned max=9 count=8759 box=x200-513,y963-1057 px
+f_jfa_two_glyphs old-vs-planned max=157 count=49149 box=x404-668,y431-679 px
+f_jfa_cross_alone old-vs-planned identical
+f_jfa_none old-vs-planned identical
+g_alpha_gradient old-vs-planned identical
+g_alpha_gradient_none old-vs-planned identical
+h_clipped_background old-vs-planned identical
+l_interleaved_layers old-vs-planned max=244 count=37739 box=x280-440,y560-800 px
+h_seq_background_clip_moves.f1_clip_left old-vs-planned identical
+h_seq_background_clip_moves.f2_clip_right old-vs-planned max=230 count=257029 box=x80-640,y400-964 px
+i_seq_dock_moves.f1 old-vs-planned identical
+i_seq_dock_moves.f2_dock_up_40 old-vs-planned identical
+i_seq_dock_moves.f3_back old-vs-planned identical
+j_seq_content_changes.f1 old-vs-planned identical
+j_seq_content_changes.f2_thumb_far_from_dock old-vs-planned identical
+j_seq_content_changes.f3_bar_under_dock old-vs-planned max=18 count=5575 box=x143-616,y1063-1178 px
+j_seq_content_changes.f4_unchanged old-vs-planned max=18 count=5575 box=x143-616,y1063-1178 px
+k_seq_jfa_glyph_changes.f1_ring old-vs-planned identical
+k_seq_jfa_glyph_changes.f2_both old-vs-planned max=157 count=49149 box=x404-668,y431-679 px
+k_seq_jfa_glyph_changes.f3_cross old-vs-planned max=157 count=49149 box=x404-668,y431-679 px

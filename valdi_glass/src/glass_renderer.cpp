@@ -1,9 +1,11 @@
+#include "valdi_glass/frame_plan.hpp"
 #include "valdi_glass/renderer.hpp"
 #include "valdi_glass/rhi.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <unordered_map>
 #include <unordered_set>
@@ -100,11 +102,17 @@ public:
         if (dev_ && dev_->is_valid()) {
             init_demo_color_atlas();
         }
+        // Read once: see IGlassRenderer::set_use_frame_plan.
+        const char* env = std::getenv("VALDI_GLASS_FRAME_PLAN");
+        use_plan_ = env != nullptr && env[0] == '1' && env[1] == '\0';
     }
 
     ~RhiGlassRenderer() override {
         if (!dev_) return;
         destroy_targets();
+        for (RhiTextureHandle& field : jfa_fields_) {
+            if (field) dev_->destroy_texture(field);
+        }
         if (atlas_tex_) dev_->destroy_texture(atlas_tex_);
         if (color_atlas_tex_) dev_->destroy_texture(color_atlas_tex_);
         if (poly_tex_) dev_->destroy_texture(poly_tex_);
@@ -116,25 +124,35 @@ public:
 
     bool render_to_surface(const GlassScene& scene, TextAtlas& atlas, double present_target_ts = 0.0) override {
         if (!dev_ || !dev_->is_valid()) return false;
-        uint32_t px_w = std::max(1u, static_cast<uint32_t>(std::round(scene.viewport_w * scene.scale_factor)));
-        uint32_t px_h = std::max(1u, static_cast<uint32_t>(std::round(scene.viewport_h * scene.scale_factor)));
+        uint32_t px_w = 1, px_h = 1;
+        frame_size(scene, px_w, px_h);
         RhiTextureHandle present_tex{};
         IRhiCommandEncoder* enc = dev_->begin_surface_frame(px_w, px_h, present_tex);
         if (!enc) return false;
-        encode_scene(*enc, scene, atlas, px_w, px_h, present_tex, dev_->caps().supports_edr);
-        return dev_->end_surface_frame(present_target_ts);
+        encode_frame(*enc, scene, atlas, px_w, px_h, present_tex, dev_->caps().supports_edr);
+        return frame_ended(dev_->end_surface_frame(present_target_ts));
     }
 
     bool render_to_png(const GlassScene& scene, TextAtlas& atlas, const std::string& out_png_path) override {
         if (!dev_ || !dev_->is_valid()) return false;
-        uint32_t px_w = std::max(1u, static_cast<uint32_t>(std::round(scene.viewport_w * scene.scale_factor)));
-        uint32_t px_h = std::max(1u, static_cast<uint32_t>(std::round(scene.viewport_h * scene.scale_factor)));
+        uint32_t px_w = 1, px_h = 1;
+        frame_size(scene, px_w, px_h);
         RhiTextureHandle present_tex{};
         IRhiCommandEncoder* enc = dev_->begin_offscreen_frame(px_w, px_h, present_tex);
         if (!enc) return false;
-        encode_scene(*enc, scene, atlas, px_w, px_h, present_tex, /*edr_passthrough=*/false);
-        return dev_->end_offscreen_frame_to_png(out_png_path);
+        encode_frame(*enc, scene, atlas, px_w, px_h, present_tex, /*edr_passthrough=*/false);
+        return frame_ended(dev_->end_offscreen_frame_to_png(out_png_path));
     }
+
+    void set_use_frame_plan(bool on) override {
+        if (on == use_plan_) return;
+        use_plan_ = on;
+        // Each path keeps its own account of what the shared targets hold, and the other path
+        // has drawn into them since.
+        forget_retained_state();
+    }
+    bool uses_frame_plan() const override { return use_plan_; }
+    FramePlanStats last_frame_plan_stats() const override { return plan_stats_; }
 
     uint64_t register_external_texture(const ExternalTextureDescriptor& desc) override {
         if (!dev_ || !dev_->is_valid()) return 0;
@@ -153,6 +171,55 @@ public:
     }
 
 private:
+    // The size of the scene target for `scene`. The plan's rectangles are in the pixels of
+    // FramePlanner::target_size, so the planned path takes its size from there; the two agree
+    // for a scale factor of at least 1.
+    void frame_size(const GlassScene& scene, uint32_t& px_w, uint32_t& px_h) const {
+        if (use_plan_) {
+            const FrameTargetSize size = FramePlanner::target_size(scene);
+            px_w = size.w;
+            px_h = size.h;
+            return;
+        }
+        px_w = std::max(1u, static_cast<uint32_t>(std::round(scene.viewport_w * scene.scale_factor)));
+        px_h = std::max(1u, static_cast<uint32_t>(std::round(scene.viewport_h * scene.scale_factor)));
+    }
+
+    void encode_frame(IRhiCommandEncoder& enc,
+                      const GlassScene& scene,
+                      TextAtlas& atlas,
+                      uint32_t px_w,
+                      uint32_t px_h,
+                      RhiTextureHandle present_tex,
+                      bool edr_passthrough) {
+        if (use_plan_) {
+            execute_plan(enc, scene, atlas, px_w, px_h, present_tex, edr_passthrough);
+        } else {
+            encode_scene(enc, scene, atlas, px_w, px_h, present_tex, edr_passthrough);
+        }
+    }
+
+    // A frame the device did not finish leaves the targets in an unknown state: the planner is
+    // told that nothing it counted on is there.
+    bool frame_ended(bool ok) {
+        if (!ok) plan_lost_ = kFrameLostPyramids | kFrameLostJfaFields;
+        return ok;
+    }
+
+    // Nothing the targets hold is to be reused by the next frame, on either path.
+    void forget_retained_state() {
+        jfa_cache_valid_ = false;
+        bg_cache_valid_ = false;
+        content_cache_valid_ = false;
+        overlay_mip_valid_ = false;
+        rt_scene_has_overlay_ = false;
+        prev_content_snap_.valid = false;
+        prev_overlay_snap_.valid = false;
+        swap_initialized_.clear();
+        swap_damage_.clear();
+        plan_lost_ |= kFrameLostPyramids;
+    }
+
     void init_demo_color_atlas() {
         constexpr uint32_t kSz = 256;
         std::vector<uint8_t> rgba(kSz * kSz * 4);
@@ -206,15 +273,7 @@ private:
         drop(rt_eighth_);
         drop(rt_blur1_);
         drop(rt_blur2_);
-        jfa_cache_valid_ = false;
-        bg_cache_valid_ = false;
-        content_cache_valid_ = false;
-        overlay_mip_valid_ = false;
-        rt_scene_has_overlay_ = false;
-        prev_content_snap_.valid = false;
-        prev_overlay_snap_.valid = false;
-        swap_initialized_.clear();
-        swap_damage_.clear();
+        forget_retained_state();
     }
 
     void ensure_targets(uint32_t w, uint32_t h) {
@@ -249,6 +308,7 @@ private:
         rt_bg_mip_      = dev_->create_texture(std::max(8u, w), std::max(8u, h), scene_fmt, 4, false, false);
         rt_overlay_mip_ = dev_->create_texture(std::max(8u, w), std::max(8u, h), scene_fmt, 4, false, false);
 #endif
+        scene_fmt_ = scene_fmt;
     }
 
     void ensure_atlas(IRhiCommandEncoder& enc, TextAtlas& atlas) {
@@ -938,14 +998,248 @@ private:
         };
     }
 
-    void ensure_jfa_sdf(IRhiCommandEncoder& enc,
-                        const JfaGlassInstance& jg,
-                        uint32_t jidx,
-                        const GlassScene& scene,
-                        RhiBufferHandle buf_jfas) {
-        if (jfa_cache_valid_ && jfa_cached_w_ == jg.w && jfa_cached_h_ == jg.h && jfa_cached_kind_ == jg.shape_kind) {
-            return;
+    // ---------------------------------------------------------------------------------------
+    // Drawing shared by the two ways a scene becomes a frame: encode_scene (this renderer's own
+    // decisions) and execute_plan (the FramePlanner's). What is drawn with which pipeline and
+    // bindings is here, once; when, into what and reading what is the caller's.
+    // ---------------------------------------------------------------------------------------
+
+    // What every draw into a scene-sized target starts from. Glass and JFA draws replace the
+    // uniforms of slot 0 and put this back when they are done.
+    static void bind_frame_state(IRhiCommandEncoder& enc, const RhiFrameUniforms& fu, const FrameBuffers& bufs) {
+        enc.set_vertex_bytes(0, &fu, sizeof(fu));
+        enc.set_vertex_buffer(2, bufs.clips, 0);
+        enc.set_fragment_buffer(2, bufs.clips, 0);
+    }
+
+    // How a glass batch is drawn: its pipeline, whether its glasses are one merged shape, and
+    // whether their interiors get a draw of their own.
+    struct GlassBatchDraw {
+        RhiShaderId pso = RhiShaderId::GlassBg;
+        bool merged = false;
+        bool interior = false;
+    };
+
+    // encode_scene's own choice for a glass batch. The plan makes the same one
+    // (FramePlanner::draw_glass); execute_plan takes it from the step.
+    static GlassBatchDraw choose_glass_draw(const DrawBatch& b, const GlassScene& scene) {
+        GlassBatchDraw d;
+        d.merged = (b.count > 1 && b.offset < scene.glasses.size() && scene.glasses[b.offset].merge_group != 0u);
+        if (b.kind == BatchKind::GlassBg) {
+            d.pso = RhiShaderId::GlassBg;
+            if (!d.merged && b.offset < scene.glasses.size()) {
+                bool all_std_large_rim = true;
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
+                    const auto& gi = scene.glasses[b.offset + k];
+                    uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
+                    uint32_t grain = (gi.is_nested >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
+                    const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens;
+                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && has_body &&
+                          (gi.is_nested & (kGlassPressBloomBit | kGlassCompactBit)) == 0u)) {
+                        all_std_large_rim = false;
+                    }
+                    if (has_body && std::min(gi.w, gi.h) > 16.0f) {
+                        d.interior = true;
+                    }
+                }
+                d.pso = all_std_large_rim ? RhiShaderId::GlassBgRim : RhiShaderId::GlassBgSingle;
+            }
+        } else {
+            d.pso = RhiShaderId::GlassFg;
+            if (!d.merged && b.offset < scene.glasses.size()) {
+                bool all_std_fg = true;
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
+                    const auto& gi = scene.glasses[b.offset + k];
+                    uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
+                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && (gi.is_nested & kGlassPressBloomBit) == 0u)) {
+                        all_std_fg = false;
+                        break;
+                    }
+                }
+                if (all_std_fg) {
+                    d.pso = RhiShaderId::GlassFgSingle;
+                }
+            }
         }
+        return d;
+    }
+
+    // Whether every quad of the batch can take the cheaper pipeline that has no gradient, glow
+    // border or keycap shading. Not a decision of the plan yet (PLAN.md A3). A gradient is one
+    // of colour or of alpha alone: a quad that only fades out is not simple.
+    static bool quad_batch_is_simple(const DrawBatch& b, const GlassScene& scene) {
+        for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.quads.size(); ++k) {
+            const auto& q = scene.quads[b.offset + k];
+            float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b, da = q.fill_a - q.fill2_a;
+            if (q.border_width < -0.01f || std::fabs(q.squircle_n - 4.5f) < 0.06f ||
+                (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // JFA glass `inst_index`, shaped by the distance field in `field`, into the open pass.
+    void draw_jfa_glass(IRhiCommandEncoder& enc,
+                        const GlassScene& scene,
+                        const FrameBuffers& bufs,
+                        uint32_t inst_index,
+                        RhiTextureHandle field,
+                        RhiTextureHandle backdrop) {
+        float jw = static_cast<float>(rt_jfa_a_.width);
+        float jh = static_cast<float>(rt_jfa_a_.height);
+        RhiJfaUniforms ju{
+            jw, jh, 1.0f / std::max(jw, 1.0f), 1.0f / std::max(jh, 1.0f),
+            scene.viewport_w, scene.viewport_h,
+            1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
+            scene.pointer_x, scene.pointer_y, 0.0f, inst_index
+        };
+        enc.set_pipeline(dev_->get_pipeline(RhiShaderId::JfaComp));
+        enc.set_vertex_bytes(0, &ju, sizeof(ju));
+        enc.set_vertex_buffer(1, bufs.jfas, 0);
+        enc.set_fragment_bytes(0, &ju, sizeof(ju));
+        enc.set_fragment_buffer(1, bufs.jfas, 0);
+        enc.set_fragment_texture(0, field);
+        enc.set_fragment_texture(1, backdrop);
+        enc.draw(6);
+    }
+
+    // One batch into the open pass, reading `backdrop` where its kind reads one. A glass batch
+    // is drawn as `glass` says, or by choose_glass_draw when it is null. A JFA batch is drawn
+    // as its first glass, with `jfa_field`.
+    void draw_batch(IRhiCommandEncoder& enc,
+                    const DrawBatch& b,
+                    const GlassScene& scene,
+                    const TextAtlas& atlas,
+                    const RhiFrameUniforms& fu,
+                    const FrameBuffers& bufs,
+                    float inv_scale,
+                    float snap_y_uv,
+                    RhiTextureHandle backdrop,
+                    RhiTextureHandle jfa_field,
+                    const GlassBatchDraw* glass = nullptr) {
+        if (b.kind == BatchKind::GlassBg || b.kind == BatchKind::GlassFg) {
+            const GlassBatchDraw gd = glass ? *glass : choose_glass_draw(b, scene);
+            RhiGlassBatchUniforms gbu{
+                scene.viewport_w, scene.viewport_h,
+                1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
+                b.offset, gd.merged ? b.count : 1u,
+                scene.pointer_x, scene.pointer_y, inv_scale, snap_y_uv
+            };
+            enc.set_vertex_bytes(0, &gbu, sizeof(gbu));
+            enc.set_vertex_buffer(1, bufs.glasses, 0);
+            enc.set_fragment_bytes(0, &gbu, sizeof(gbu));
+            enc.set_fragment_buffer(1, bufs.glasses, 0);
+            enc.set_fragment_texture(0, backdrop);
+            enc.set_pipeline(dev_->get_pipeline(gd.pso));
+            enc.draw(24, gd.merged ? 1u : b.count, 0);
+            if (b.kind == BatchKind::GlassBg && !gd.merged && gd.interior) {
+                enc.set_pipeline(dev_->get_pipeline(RhiShaderId::GlassInterior));
+                enc.draw(6, b.count, 0);
+            }
+            bind_frame_state(enc, fu, bufs);
+        } else if (b.kind == BatchKind::JfaGlass) {
+            draw_jfa_glass(enc, scene, bufs, b.offset, jfa_field, backdrop);
+            bind_frame_state(enc, fu, bufs);
+        } else if (b.kind == BatchKind::VariableBlur) {
+            enc.set_pipeline(dev_->get_pipeline(RhiShaderId::VarBlur));
+            enc.set_vertex_bytes(0, &fu, sizeof(fu));
+            enc.set_vertex_buffer(1, bufs.var_blurs, 0);
+            enc.set_fragment_buffer(2, bufs.clips, 0);
+            enc.set_fragment_texture(0, backdrop);
+            enc.draw(6, b.count, b.offset);
+        } else if (b.kind == BatchKind::Shadow) {
+            enc.set_pipeline(dev_->get_pipeline(RhiShaderId::Shadow));
+            enc.set_vertex_buffer(1, bufs.shadows, 0);
+            enc.draw(6, b.count, b.offset);
+        } else if (b.kind == BatchKind::Quad) {
+            enc.set_pipeline(dev_->get_pipeline(quad_batch_is_simple(b, scene) ? RhiShaderId::QuadSimple : RhiShaderId::Quad));
+            enc.set_vertex_buffer(1, bufs.quads, 0);
+            enc.draw(6, b.count, b.offset);
+        } else if (b.kind == BatchKind::MonoSprite) {
+            enc.set_pipeline(dev_->get_pipeline(RhiShaderId::MonoSprite));
+            enc.set_vertex_buffer(1, bufs.sprites, 0);
+            enc.set_fragment_texture(0, atlas_tex_);
+            enc.set_fragment_texture(1, backdrop ? backdrop : atlas_tex_);
+            enc.draw(6, b.count, b.offset);
+        } else if (b.kind == BatchKind::PolySprite) {
+            enc.set_pipeline(dev_->get_pipeline(RhiShaderId::PolySprite));
+            enc.set_vertex_buffer(1, bufs.polys, 0);
+            RhiTextureHandle tex = (atlas.has_color_glyphs() && color_atlas_tex_) ? color_atlas_tex_ : poly_tex_;
+            if (b.texture_id != 0) {
+                auto eit = ext_textures_.find(b.texture_id);
+                if (eit != ext_textures_.end()) tex = eit->second;
+            }
+            enc.set_fragment_texture(0, tex);
+            enc.draw(6, b.count, b.offset);
+        } else if (b.kind == BatchKind::MeshGradient) {
+            enc.set_pipeline(dev_->get_pipeline(RhiShaderId::MeshGradient));
+            enc.set_vertex_buffer(1, bufs.meshes, 0);
+            enc.set_fragment_buffer(1, bufs.meshes, 0);
+            enc.draw(6, b.count, b.offset);
+        }
+    }
+
+    // The scene's instance arrays as GPU buffers for one frame. `owned` receives the handles to
+    // destroy once the frame is recorded.
+    FrameBuffers upload_frame_buffers(const GlassScene& scene, std::vector<RhiBufferHandle>& owned) {
+        owned.reserve(9);
+        auto make_buf = [&](const void* data, size_t bytes) -> RhiBufferHandle {
+            RhiBufferHandle h = dev_->create_buffer(data, bytes);
+            owned.push_back(h);
+            return h;
+        };
+        return FrameBuffers{
+            make_buf(scene.clips.data(),        scene.clips.size() * sizeof(ClipRect)),
+            make_buf(scene.shadows.data(),      scene.shadows.size() * sizeof(ShadowInstance)),
+            make_buf(scene.quads.data(),        scene.quads.size() * sizeof(QuadInstance)),
+            make_buf(scene.mono_sprites.data(), scene.mono_sprites.size() * sizeof(MonoSpriteInstance)),
+            make_buf(scene.poly_sprites.data(), scene.poly_sprites.size() * sizeof(PolySpriteInstance)),
+            make_buf(scene.glasses.data(),      scene.glasses.size() * sizeof(GlassInstance)),
+            make_buf(scene.jfa_glasses.data(),  scene.jfa_glasses.size() * sizeof(JfaGlassInstance)),
+            make_buf(scene.var_blurs.data(),    scene.var_blurs.size() * sizeof(VariableBlurInstance)),
+            make_buf(scene.mesh_grads.data(),   scene.mesh_grads.size() * sizeof(MeshGradientInstance)),
+        };
+    }
+
+    // The wallpaper fast path: a single mesh gradient over the whole screen is low-frequency,
+    // so it is drawn at a quarter of the resolution and scaled up into `target`, which must
+    // hold nothing yet (16 times fewer fragments). Returns false, having drawn nothing, when
+    // `b` is not such a batch. Not a decision of the plan yet (PLAN.md A3): both paths take it
+    // for the first batch of a frame whose background is drawn.
+    bool draw_quarter_res_wallpaper(IRhiCommandEncoder& enc,
+                                    RhiTextureHandle target,
+                                    const DrawBatch& b,
+                                    const GlassScene& scene,
+                                    const RhiFrameUniforms& fu,
+                                    const FrameBuffers& bufs) {
+        if (b.kind != BatchKind::MeshGradient || b.count != 1 || b.offset >= scene.mesh_grads.size() || !rt_qtr_) return false;
+        const auto& mg = scene.mesh_grads[b.offset];
+        if (!(mg.x <= 0.5f && mg.y <= 0.5f &&
+              mg.w >= scene.viewport_w - 0.5f && mg.h >= scene.viewport_h - 0.5f &&
+              mg.radius <= 0.5f)) {
+            return false;
+        }
+        enc.begin_render_pass(rt_qtr_, RhiLoadAction::Clear, scene.clear_color);
+        enc.set_vertex_bytes(0, &fu, sizeof(fu));
+        enc.set_fragment_buffer(2, bufs.clips, 0);
+        enc.set_pipeline(dev_->get_pipeline(RhiShaderId::MeshGradient));
+        enc.set_vertex_buffer(1, bufs.meshes, 0);
+        enc.set_fragment_buffer(1, bufs.meshes, 0);
+        enc.draw(6, 1, b.offset);
+        enc.end_render_pass();
+        enc.blit_texture_linear(rt_qtr_, target);
+        return true;
+    }
+
+    // Builds the distance field of JFA glass `jidx`: the seed pass and seven jump passes
+    // between the two scratch targets. The last pass lands in `last_dst` when that is given.
+    // Returns the texture that holds the field. Must be called outside a render pass.
+    RhiTextureHandle build_jfa_field(IRhiCommandEncoder& enc,
+                                     uint32_t jidx,
+                                     const GlassScene& scene,
+                                     RhiBufferHandle buf_jfas,
+                                     RhiTextureHandle last_dst) {
         float jw = static_cast<float>(rt_jfa_a_.width);
         float jh = static_cast<float>(rt_jfa_a_.height);
         RhiJfaUniforms ju{
@@ -965,21 +1259,35 @@ private:
         RhiTextureHandle src_t = rt_jfa_a_;
         RhiTextureHandle dst_t = rt_jfa_b_;
         const float steps[7] = {64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f};
-        for (float st : steps) {
-            ju.jump_step = st;
-            enc.begin_render_pass(dst_t, RhiLoadAction::DontCare);
+        for (size_t i = 0; i < 7; ++i) {
+            ju.jump_step = steps[i];
+            const RhiTextureHandle pass_dst = (i == 6 && last_dst) ? last_dst : dst_t;
+            enc.begin_render_pass(pass_dst, RhiLoadAction::DontCare);
             enc.set_pipeline(dev_->get_pipeline(RhiShaderId::JfaJump));
             enc.set_fragment_bytes(0, &ju, sizeof(ju));
             enc.set_fragment_texture(0, src_t);
             enc.draw(6);
             enc.end_render_pass();
-            std::swap(src_t, dst_t);
+            dst_t = src_t;
+            src_t = pass_dst;
         }
+        return src_t;
+    }
+
+    void ensure_jfa_sdf(IRhiCommandEncoder& enc,
+                        const JfaGlassInstance& jg,
+                        uint32_t jidx,
+                        const GlassScene& scene,
+                        RhiBufferHandle buf_jfas) {
+        if (jfa_cache_valid_ && jfa_cached_w_ == jg.w && jfa_cached_h_ == jg.h && jfa_cached_kind_ == jg.shape_kind) {
+            return;
+        }
+        const RhiTextureHandle field = build_jfa_field(enc, jidx, scene, buf_jfas, {});
         jfa_cache_valid_ = true;
         jfa_cached_w_ = jg.w;
         jfa_cached_h_ = jg.h;
         jfa_cached_kind_ = jg.shape_kind;
-        jfa_cached_tex_ = src_t;
+        jfa_cached_tex_ = field;
     }
 
     // Executes a single Compositor Layer's batch list into `target_rt` using optional TBDR `scoped_areas`.
@@ -1005,24 +1313,9 @@ private:
 
         // Layer 0 Fast-Path: 1/4-Resolution Low-Frequency MeshGradient + Hardware Linear Upscale (16x fewer pixels!)
         if (!use_scoped && !cleared && bi < batches.size() &&
-            batches[0].kind == BatchKind::MeshGradient && batches[0].count == 1 &&
-            batches[0].offset < scene.mesh_grads.size() && rt_qtr_) {
-            const auto& mg = scene.mesh_grads[batches[0].offset];
-            if (mg.x <= 0.5f && mg.y <= 0.5f &&
-                mg.w >= scene.viewport_w - 0.5f && mg.h >= scene.viewport_h - 0.5f &&
-                mg.radius <= 0.5f) {
-                enc.begin_render_pass(rt_qtr_, RhiLoadAction::Clear, scene.clear_color);
-                enc.set_vertex_bytes(0, &fu, sizeof(fu));
-                enc.set_fragment_buffer(2, bufs.clips, 0);
-                enc.set_pipeline(dev_->get_pipeline(RhiShaderId::MeshGradient));
-                enc.set_vertex_buffer(1, bufs.meshes, 0);
-                enc.set_fragment_buffer(1, bufs.meshes, 0);
-                enc.draw(6, 1, batches[0].offset);
-                enc.end_render_pass();
-                enc.blit_texture_linear(rt_qtr_, target_rt);
-                cleared = true;
-                bi = 1;
-            }
+            draw_quarter_res_wallpaper(enc, target_rt, batches[0], scene, fu, bufs)) {
+            cleared = true;
+            bi = 1;
         }
 
         if (bi >= batches.size()) {
@@ -1042,23 +1335,9 @@ private:
                     for (uint32_t ji = 0; ji < jb.count && (jb.offset + ji) < scene.jfa_glasses.size(); ++ji) {
                         jfa_cache_valid_ = false;
                         ensure_jfa_sdf(enc, scene.jfa_glasses[jb.offset + ji], jb.offset + ji, scene, bufs.jfas);
-                        float jw = static_cast<float>(rt_jfa_a_.width), jh = static_cast<float>(rt_jfa_a_.height);
-                        RhiJfaUniforms ju{
-                            jw, jh, 1.0f / std::max(jw, 1.0f), 1.0f / std::max(jh, 1.0f),
-                            scene.viewport_w, scene.viewport_h,
-                            1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
-                            scene.pointer_x, scene.pointer_y, 0.0f, jb.offset + ji
-                        };
                         enc.begin_render_pass(target_rt, cleared ? RhiLoadAction::Load : RhiLoadAction::Clear, scene.clear_color);
                         cleared = true;
-                        enc.set_pipeline(dev_->get_pipeline(RhiShaderId::JfaComp));
-                        enc.set_vertex_bytes(0, &ju, sizeof(ju));
-                        enc.set_vertex_buffer(1, bufs.jfas, 0);
-                        enc.set_fragment_bytes(0, &ju, sizeof(ju));
-                        enc.set_fragment_buffer(1, bufs.jfas, 0);
-                        enc.set_fragment_texture(0, jfa_cached_tex_);
-                        enc.set_fragment_texture(1, base_backdrop_mip);
-                        enc.draw(6);
+                        draw_jfa_glass(enc, scene, bufs, jb.offset + ji, jfa_cached_tex_, base_backdrop_mip);
                         enc.end_render_pass();
                         const auto& jg = scene.jfa_glasses[jb.offset + ji];
                         all_drawn_glass_in_layer.push_back({jg.x, jg.y, jg.w, jg.h});
@@ -1173,157 +1452,12 @@ private:
 
                 enc.begin_render_pass(target_rt, cleared ? RhiLoadAction::Load : RhiLoadAction::Clear, scene.clear_color, rp_px);
                 cleared = true;
-                enc.set_vertex_bytes(0, &fu, sizeof(fu));
-                enc.set_vertex_buffer(2, bufs.clips, 0);
-                enc.set_fragment_buffer(2, bufs.clips, 0);
+                bind_frame_state(enc, fu, bufs);
 
                 for (size_t kbi = run_start; kbi < run_end; ++kbi) {
                     const DrawBatch& b = batches[kbi];
                     if (use_scoped && !batch_overlaps_pt(b, scene, rp_pt)) continue;
-
-                    if (b.kind == BatchKind::GlassBg) {
-                        const bool is_merged_metaball =
-                            (b.count > 1 && b.offset < scene.glasses.size() && scene.glasses[b.offset].merge_group != 0u);
-                        RhiGlassBatchUniforms gbu{
-                            scene.viewport_w, scene.viewport_h,
-                            1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
-                            b.offset, is_merged_metaball ? b.count : 1u,
-                            scene.pointer_x, scene.pointer_y, inv_scale, snap_y_uv
-                        };
-                        enc.set_vertex_bytes(0, &gbu, sizeof(gbu));
-                        enc.set_vertex_buffer(1, bufs.glasses, 0);
-                        enc.set_fragment_bytes(0, &gbu, sizeof(gbu));
-                        enc.set_fragment_buffer(1, bufs.glasses, 0);
-                        enc.set_fragment_texture(0, pass_backdrop);
-                        RhiShaderId bg_pso = RhiShaderId::GlassBg;
-                        bool any_interior = false;
-                        if (!is_merged_metaball && b.offset < scene.glasses.size()) {
-                            bool all_std_large_rim = true;
-                            for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
-                                const auto& gi = scene.glasses[b.offset + k];
-                                uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
-                                uint32_t grain = (gi.is_nested >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
-                                const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens;
-                                if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && has_body &&
-                                      (gi.is_nested & (kGlassPressBloomBit | kGlassCompactBit)) == 0u)) {
-                                    all_std_large_rim = false;
-                                }
-                                if (has_body && std::min(gi.w, gi.h) > 16.0f) {
-                                    any_interior = true;
-                                }
-                            }
-                            bg_pso = all_std_large_rim ? RhiShaderId::GlassBgRim : RhiShaderId::GlassBgSingle;
-                        }
-                        enc.set_pipeline(dev_->get_pipeline(bg_pso));
-                        enc.draw(24, is_merged_metaball ? 1u : b.count, 0);
-                        if (!is_merged_metaball && any_interior) {
-                            enc.set_pipeline(dev_->get_pipeline(RhiShaderId::GlassInterior));
-                            enc.draw(6, b.count, 0);
-                        }
-                        enc.set_vertex_bytes(0, &fu, sizeof(fu));
-                        enc.set_vertex_buffer(2, bufs.clips, 0);
-                        enc.set_fragment_buffer(2, bufs.clips, 0);
-                    } else if (b.kind == BatchKind::JfaGlass) {
-                        float jw = static_cast<float>(rt_jfa_a_.width);
-                        float jh = static_cast<float>(rt_jfa_a_.height);
-                        RhiJfaUniforms ju{
-                            jw, jh, 1.0f / std::max(jw, 1.0f), 1.0f / std::max(jh, 1.0f),
-                            scene.viewport_w, scene.viewport_h,
-                            1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
-                            scene.pointer_x, scene.pointer_y, 0.0f, b.offset
-                        };
-                        enc.set_pipeline(dev_->get_pipeline(RhiShaderId::JfaComp));
-                        enc.set_vertex_bytes(0, &ju, sizeof(ju));
-                        enc.set_vertex_buffer(1, bufs.jfas, 0);
-                        enc.set_fragment_bytes(0, &ju, sizeof(ju));
-                        enc.set_fragment_buffer(1, bufs.jfas, 0);
-                        enc.set_fragment_texture(0, jfa_cached_tex_);
-                        enc.set_fragment_texture(1, pass_backdrop);
-                        enc.draw(6);
-                        enc.set_vertex_bytes(0, &fu, sizeof(fu));
-                        enc.set_vertex_buffer(2, bufs.clips, 0);
-                        enc.set_fragment_buffer(2, bufs.clips, 0);
-                    } else if (b.kind == BatchKind::VariableBlur) {
-                        enc.set_pipeline(dev_->get_pipeline(RhiShaderId::VarBlur));
-                        enc.set_vertex_bytes(0, &fu, sizeof(fu));
-                        enc.set_vertex_buffer(1, bufs.var_blurs, 0);
-                        enc.set_fragment_buffer(2, bufs.clips, 0);
-                        enc.set_fragment_texture(0, pass_backdrop);
-                        enc.draw(6, b.count, b.offset);
-                    } else if (b.kind == BatchKind::Shadow) {
-                        enc.set_pipeline(dev_->get_pipeline(RhiShaderId::Shadow));
-                        enc.set_vertex_buffer(1, bufs.shadows, 0);
-                        enc.draw(6, b.count, b.offset);
-                    } else if (b.kind == BatchKind::Quad) {
-                        bool simple_quad = true;
-                        for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.quads.size(); ++k) {
-                            const auto& q = scene.quads[b.offset + k];
-                            float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b;
-                            if (q.border_width < -0.01f || std::fabs(q.squircle_n - 4.5f) < 0.06f ||
-                                (dr * dr + dg * dg + db * db) > 1e-4f) {
-                                simple_quad = false;
-                                break;
-                            }
-                        }
-                        enc.set_pipeline(dev_->get_pipeline(simple_quad ? RhiShaderId::QuadSimple : RhiShaderId::Quad));
-                        enc.set_vertex_buffer(1, bufs.quads, 0);
-                        enc.draw(6, b.count, b.offset);
-                    } else if (b.kind == BatchKind::MonoSprite) {
-                        enc.set_pipeline(dev_->get_pipeline(RhiShaderId::MonoSprite));
-                        enc.set_vertex_buffer(1, bufs.sprites, 0);
-                        enc.set_fragment_texture(0, atlas_tex_);
-                        enc.set_fragment_texture(1, pass_backdrop ? pass_backdrop : atlas_tex_);
-                        enc.draw(6, b.count, b.offset);
-                    } else if (b.kind == BatchKind::PolySprite) {
-                        enc.set_pipeline(dev_->get_pipeline(RhiShaderId::PolySprite));
-                        enc.set_vertex_buffer(1, bufs.polys, 0);
-                        RhiTextureHandle tex = (atlas.has_color_glyphs() && color_atlas_tex_) ? color_atlas_tex_ : poly_tex_;
-                        if (b.texture_id != 0) {
-                            auto eit = ext_textures_.find(b.texture_id);
-                            if (eit != ext_textures_.end()) tex = eit->second;
-                        }
-                        enc.set_fragment_texture(0, tex);
-                        enc.draw(6, b.count, b.offset);
-                    } else if (b.kind == BatchKind::MeshGradient) {
-                        enc.set_pipeline(dev_->get_pipeline(RhiShaderId::MeshGradient));
-                        enc.set_vertex_buffer(1, bufs.meshes, 0);
-                        enc.set_fragment_buffer(1, bufs.meshes, 0);
-                        enc.draw(6, b.count, b.offset);
-                    } else if (b.kind == BatchKind::GlassFg) {
-                        const bool is_merged_metaball =
-                            (b.count > 1 && b.offset < scene.glasses.size() && scene.glasses[b.offset].merge_group != 0u);
-                        RhiGlassBatchUniforms gbu{
-                            scene.viewport_w, scene.viewport_h,
-                            1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
-                            b.offset, is_merged_metaball ? b.count : 1u,
-                            scene.pointer_x, scene.pointer_y, inv_scale, snap_y_uv
-                        };
-                        RhiShaderId fg_pso = RhiShaderId::GlassFg;
-                        if (!is_merged_metaball && b.offset < scene.glasses.size()) {
-                            bool all_std_fg = true;
-                            for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
-                                const auto& gi = scene.glasses[b.offset + k];
-                                uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
-                                if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && (gi.is_nested & kGlassPressBloomBit) == 0u)) {
-                                    all_std_fg = false;
-                                    break;
-                                }
-                            }
-                            if (all_std_fg) {
-                                fg_pso = RhiShaderId::GlassFgSingle;
-                            }
-                        }
-                        enc.set_pipeline(dev_->get_pipeline(fg_pso));
-                        enc.set_vertex_bytes(0, &gbu, sizeof(gbu));
-                        enc.set_vertex_buffer(1, bufs.glasses, 0);
-                        enc.set_fragment_bytes(0, &gbu, sizeof(gbu));
-                        enc.set_fragment_buffer(1, bufs.glasses, 0);
-                        enc.set_fragment_texture(0, pass_backdrop);
-                        enc.draw(24, is_merged_metaball ? 1u : b.count, 0);
-                        enc.set_vertex_bytes(0, &fu, sizeof(fu));
-                        enc.set_vertex_buffer(2, bufs.clips, 0);
-                        enc.set_fragment_buffer(2, bufs.clips, 0);
-                    }
+                    draw_batch(enc, b, scene, atlas, fu, bufs, inv_scale, snap_y_uv, pass_backdrop, jfa_cached_tex_);
                 }
                 enc.end_render_pass();
             }
@@ -1405,10 +1539,11 @@ private:
         }
     }
 
-    // NOT YET ON THE FRAME PLAN. How a scene becomes a frame is decided once, in FramePlanner
-    // (frame_plan.hpp), and the Web compositor executes its steps. This function and
-    // execute_layer_batches still make the same decisions by their own rules, which differ from
-    // the planner's in places (the planner's are the ones that ship on the Web):
+    // THE DEFAULT PATH, NOT ON THE FRAME PLAN. How a scene becomes a frame is decided once, in
+    // FramePlanner (frame_plan.hpp); the Web compositor executes its steps, and so does
+    // execute_plan below when a host turns it on. This function and execute_layer_batches
+    // still make the same decisions by their own rules, which differ from the planner's in
+    // places (the planner's are the ones that ship on the Web):
     //   - order: batches are split by layer and drawn layer by layer; the plan keeps scene order;
     //   - the region a capture covers (compute_glass_roi_px: 36 pt, glass bodies and blurs only,
     //     16 px grid; the plan: 40 pt, also glass foregrounds and vibrant text, no grid);
@@ -1501,23 +1636,7 @@ private:
             scene.scale_factor, 0.0f, scene.pointer_x, scene.pointer_y
         };
         std::vector<RhiBufferHandle> frame_bufs;
-        frame_bufs.reserve(9);
-        auto make_buf = [&](const void* data, size_t bytes) -> RhiBufferHandle {
-            RhiBufferHandle h = dev_->create_buffer(data, bytes);
-            frame_bufs.push_back(h);
-            return h;
-        };
-        FrameBuffers bufs{
-            make_buf(scene.clips.data(),        scene.clips.size() * sizeof(ClipRect)),
-            make_buf(scene.shadows.data(),      scene.shadows.size() * sizeof(ShadowInstance)),
-            make_buf(scene.quads.data(),        scene.quads.size() * sizeof(QuadInstance)),
-            make_buf(scene.mono_sprites.data(), scene.mono_sprites.size() * sizeof(MonoSpriteInstance)),
-            make_buf(scene.poly_sprites.data(), scene.poly_sprites.size() * sizeof(PolySpriteInstance)),
-            make_buf(scene.glasses.data(),      scene.glasses.size() * sizeof(GlassInstance)),
-            make_buf(scene.jfa_glasses.data(),  scene.jfa_glasses.size() * sizeof(JfaGlassInstance)),
-            make_buf(scene.var_blurs.data(),    scene.var_blurs.size() * sizeof(VariableBlurInstance)),
-            make_buf(scene.mesh_grads.data(),   scene.mesh_grads.size() * sizeof(MeshGradientInstance)),
-        };
+        FrameBuffers bufs = upload_frame_buffers(scene, frame_bufs);
 
         const float inv_scale = 1.0f / std::max(scene.scale_factor, 1.0f);
         const float snap_y_uv = 0.0f;
@@ -1666,6 +1785,241 @@ private:
         }
     }
 
+    // ---------------------------------------------------------------------------------------
+    // The frame plan path (PLAN.md A4 stages 1-3). The FramePlanner decides the frame; this
+    // executes its steps in order and decides only what a GPU resource is. It is off unless
+    // IGlassRenderer::set_use_frame_plan turns it on, because it draws every frame in full:
+    // the retained content and overlay targets, the damage areas and the incremental present
+    // of encode_scene are not in the plan yet (stage 4).
+    //
+    // Three things here are still this renderer's own and not the plan's, each a draw the plan
+    // names done more cheaply with the same result (PLAN.md A3): the quarter-resolution
+    // wallpaper, the QuadSimple pipeline, and on the down-only profile rendering the blur
+    // passes straight into the pyramid's levels instead of copying them there.
+    // ---------------------------------------------------------------------------------------
+
+#if defined(__ANDROID__) || defined(VALDI_GLASS_MOBILE_PROFILE)
+    // This profile's pyramids are only downsampled. The plan is told so
+    // (FramePlanInputs::down_only_pyramid) and names that chain; this is not a second copy
+    // of the decision, only of which profile the renderer was built for.
+    static constexpr bool kDownOnlyPyramid = true;
+#else
+    static constexpr bool kDownOnlyPyramid = false;
+#endif
+
+    static RhiRect rect_of_step(const FramePlanStep& st) {
+        return {st.x0, st.y0, st.x1 > st.x0 ? st.x1 - st.x0 : 0u, st.y1 > st.y0 ? st.y1 - st.y0 : 0u};
+    }
+
+    RhiTextureHandle plan_pyramid(uint32_t pyramid) const {
+        return static_cast<FramePyramid>(pyramid) == FramePyramid::Background ? rt_bg_mip_ : rt_overlay_mip_;
+    }
+
+    // The levels 1..3 of a pyramid as render targets, when the profile renders into them
+    // directly and the backend can alias a level; null otherwise.
+    const RhiTextureHandle* plan_direct_levels(uint32_t pyramid) const {
+        if (!kDownOnlyPyramid) return nullptr;
+        const RhiTextureHandle* views =
+            static_cast<FramePyramid>(pyramid) == FramePyramid::Background ? rt_bg_mip_views_ : rt_overlay_mip_views_;
+        return (views[1] && views[2] && views[3]) ? views : nullptr;
+    }
+
+    // The texture a plan target is. On the down-only profile Half, Quarter and Eighth are the
+    // levels 1..3 of the pyramid being captured (`direct`), so the blur passes land where the
+    // plan's copies would put them.
+    RhiTextureHandle plan_target(uint32_t target, const RhiTextureHandle* direct) const {
+        switch (static_cast<FrameTarget>(target)) {
+            case FrameTarget::Scene: return rt_scene_;
+            case FrameTarget::Half: return direct ? direct[1] : rt_half_;
+            case FrameTarget::Quarter: return direct ? direct[2] : rt_qtr_;
+            case FrameTarget::Eighth: return direct ? direct[3] : rt_eighth_;
+            case FrameTarget::Blur2: return rt_blur2_;
+            case FrameTarget::Blur1: return rt_blur1_;
+        }
+        return {};
+    }
+
+    static RhiShaderId glass_variant_pipeline(uint32_t variant) {
+        switch (static_cast<GlassVariant>(variant)) {
+            case GlassVariant::Bg: return RhiShaderId::GlassBg;
+            case GlassVariant::BgSingle: return RhiShaderId::GlassBgSingle;
+            case GlassVariant::BgRim: return RhiShaderId::GlassBgRim;
+            case GlassVariant::Fg: return RhiShaderId::GlassFg;
+            case GlassVariant::FgSingle: return RhiShaderId::GlassFgSingle;
+        }
+        return RhiShaderId::GlassBg;
+    }
+
+    void execute_plan(IRhiCommandEncoder& enc,
+                      const GlassScene& scene,
+                      TextAtlas& atlas,
+                      uint32_t px_w,
+                      uint32_t px_h,
+                      RhiTextureHandle present_tex,
+                      bool edr_passthrough) {
+        ensure_targets(px_w, px_h); // Reports new pyramids in plan_lost_.
+        ensure_atlas(enc, atlas);
+        if (kDownOnlyPyramid && !plan_direct_levels(0)) {
+            // A backend that cannot alias a pyramid level: the plan's targets, and its copies.
+            if (!rt_half_) rt_half_ = dev_->create_texture(std::max(1u, px_w / 2), std::max(1u, px_h / 2), scene_fmt_);
+            if (!rt_eighth_) rt_eighth_ = dev_->create_texture(std::max(1u, px_w / 8), std::max(1u, px_h / 8), scene_fmt_);
+        }
+
+        FramePlanInputs inputs;
+        inputs.atlas_epoch = static_cast<uint32_t>(atlas_gen_);
+        inputs.lost = plan_lost_;
+        inputs.down_only_pyramid = kDownOnlyPyramid;
+        const std::vector<FramePlanStep>& steps = planner_.plan(scene, inputs);
+        // Until the whole plan has been executed, nothing it promises to leave behind is there.
+        plan_lost_ = kFrameLostPyramids | kFrameLostJfaFields;
+
+        RhiFrameUniforms fu{
+            scene.viewport_w, scene.viewport_h,
+            1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
+            scene.scale_factor, 0.0f, scene.pointer_x, scene.pointer_y
+        };
+        std::vector<RhiBufferHandle> frame_bufs;
+        const FrameBuffers bufs = upload_frame_buffers(scene, frame_bufs);
+        const float inv_scale = 1.0f / std::max(scene.scale_factor, 1.0f);
+        const float snap_y_uv = 0.0f;
+
+        FramePlanStats stats;
+        stats.steps = static_cast<uint32_t>(steps.size());
+
+        // The pass that draws into the scene target stays open across consecutive draws and is
+        // closed by the steps that read the scene target or render elsewhere.
+        bool scene_pass_open = false;
+        const auto begin_scene_pass = [&](RhiLoadAction load) {
+            enc.begin_render_pass(rt_scene_, load, scene.clear_color);
+            bind_frame_state(enc, fu, bufs);
+            scene_pass_open = true;
+            ++stats.scene_passes;
+        };
+        const auto ensure_scene_pass = [&]() {
+            if (!scene_pass_open) begin_scene_pass(RhiLoadAction::Load);
+        };
+        const auto end_scene_pass = [&]() {
+            if (scene_pass_open) {
+                enc.end_render_pass();
+                scene_pass_open = false;
+            }
+        };
+        // `rect` of level `src_level` of `src` to the same place in level `dst_level` of `dst`.
+        const auto copy_rect = [&](RhiTextureHandle src, uint32_t src_level, RhiTextureHandle dst, uint32_t dst_level, RhiRect rect) {
+            if (!rect.valid()) return;
+            enc.blit_texture_region(src, src_level, dst, dst_level, rect.x, rect.y, rect.width, rect.height);
+        };
+        // The pyramid whose levels the blur passes of the capture in progress build.
+        uint32_t capture_pyramid = static_cast<uint32_t>(FramePyramid::Background);
+
+        for (size_t si = 0; si < steps.size(); ++si) {
+            const FramePlanStep& st = steps[si];
+            switch (static_cast<FrameStepKind>(st.kind)) {
+                case FrameStepKind::ClearScene: {
+                    end_scene_pass();
+                    // The wallpaper fast path stands in for the clear and the draw that follows it.
+                    if (si + 1 < steps.size() && static_cast<FrameStepKind>(steps[si + 1].kind) == FrameStepKind::DrawBatch &&
+                        steps[si + 1].batch < scene.batches.size()) {
+                        const DrawBatch& first = scene.batches[steps[si + 1].batch];
+                        if (first.layer == CompositorLayer::Background &&
+                            draw_quarter_res_wallpaper(enc, rt_scene_, first, scene, fu, bufs)) {
+                            ++stats.draws;
+                            ++si;
+                            break;
+                        }
+                    }
+                    begin_scene_pass(RhiLoadAction::Clear);
+                    break;
+                }
+                case FrameStepKind::RestoreBackground:
+                    end_scene_pass();
+                    copy_rect(plan_pyramid(st.pyramid), 0, rt_scene_, 0, rect_of_step(st));
+                    stats.background_kept = true;
+                    break;
+                case FrameStepKind::DrawBatch: {
+                    if (st.batch >= scene.batches.size()) break;
+                    const DrawBatch& b = scene.batches[st.batch];
+                    GlassBatchDraw glass;
+                    glass.pso = glass_variant_pipeline(st.variant);
+                    glass.merged = st.merged != 0u;
+                    glass.interior = st.interior != 0u;
+                    ensure_scene_pass();
+                    draw_batch(enc, b, scene, atlas, fu, bufs, inv_scale, snap_y_uv, plan_pyramid(st.pyramid), {}, &glass);
+                    ++stats.draws;
+                    break;
+                }
+                case FrameStepKind::BuildJfaField: {
+                    if (st.slot >= kJfaFieldSlots || st.batch >= scene.jfa_glasses.size()) break;
+                    end_scene_pass();
+                    RhiTextureHandle& field = jfa_fields_[st.slot];
+                    if (!field) field = dev_->create_texture(rt_jfa_a_.width, rt_jfa_a_.height, RhiPixelFormat::RGBA32Float);
+                    build_jfa_field(enc, st.batch, scene, bufs.jfas, field);
+                    ++stats.jfa_fields;
+                    break;
+                }
+                case FrameStepKind::DrawJfaGlass:
+                    if (st.slot >= kJfaFieldSlots || st.batch >= scene.jfa_glasses.size()) break;
+                    ensure_scene_pass();
+                    draw_jfa_glass(enc, scene, bufs, st.batch, jfa_fields_[st.slot], plan_pyramid(st.pyramid));
+                    bind_frame_state(enc, fu, bufs);
+                    ++stats.draws;
+                    break;
+                case FrameStepKind::CopyToPyramid: {
+                    end_scene_pass();
+                    if (st.level == 0) {
+                        ++stats.captures;
+                        capture_pyramid = st.pyramid;
+                    }
+                    const RhiTextureHandle* direct = plan_direct_levels(st.pyramid);
+                    // Rendered in place by the blur pass that built it.
+                    if (direct && st.level >= 1 && static_cast<FrameTarget>(st.src) != FrameTarget::Scene) break;
+                    copy_rect(plan_target(st.src, direct), 0, plan_pyramid(st.pyramid), st.level, rect_of_step(st));
+                    break;
+                }
+                case FrameStepKind::BlurDown:
+                case FrameStepKind::BlurUp: {
+                    end_scene_pass();
+                    const RhiTextureHandle* direct = plan_direct_levels(capture_pyramid);
+                    const RhiTextureHandle src = plan_target(st.src, direct);
+                    const RhiTextureHandle dst = plan_target(st.dst, direct);
+                    RhiRect rect = rect_of_step(st);
+                    if (!rect.valid()) break;
+                    // The whole target is the pass's default area.
+                    if (rect.x == 0 && rect.y == 0 && rect.width >= dst.width && rect.height >= dst.height) rect = {};
+                    run_blur_pass(enc,
+                                  static_cast<FrameStepKind>(st.kind) == FrameStepKind::BlurDown ? RhiShaderId::BlurDown : RhiShaderId::BlurUp,
+                                  src, dst, st.blur_offset, snap_y_uv, rect);
+                    ++stats.blur_passes;
+                    break;
+                }
+                case FrameStepKind::Present:
+                    end_scene_pass();
+                    present_final_texture(enc, rt_scene_, present_tex, px_w, px_h, edr_passthrough,
+                                          /*use_incremental=*/false, std::vector<RhiRect>{});
+                    break;
+            }
+        }
+        end_scene_pass();
+        plan_stats_ = stats;
+        plan_lost_ = 0;
+
+#ifdef __ANDROID__
+        {
+            static int s_dbg = 0;
+            if (++s_dbg <= 12 || (s_dbg % 20 == 0)) {
+                __android_log_print(ANDROID_LOG_INFO, "ValdiGlassOfficial",
+                                    "FramePlan: steps=%u draws=%u captures=%u blurs=%u jfa_fields=%u passes=%u bg_kept=%d",
+                                    stats.steps, stats.draws, stats.captures, stats.blur_passes, stats.jfa_fields,
+                                    stats.scene_passes, stats.background_kept ? 1 : 0);
+            }
+        }
+#endif
+
+        for (RhiBufferHandle bh : frame_bufs) {
+            dev_->destroy_buffer(bh);
+        }
+    }
+
     std::unique_ptr<IRhiDevice> dev_;
     uint32_t rt_w_ = 0, rt_h_ = 0;
     RhiTextureHandle rt_scene_{};
@@ -1708,6 +2062,15 @@ private:
     float jfa_cached_w_ = 0, jfa_cached_h_ = 0;
     uint32_t jfa_cached_kind_ = 0;
     RhiTextureHandle jfa_cached_tex_{};
+
+    // The frame plan path.
+    bool use_plan_ = false;
+    FramePlanner planner_;
+    // kFrameLost* bits to report with the next plan: all of it before the first planned frame.
+    uint32_t plan_lost_ = kFrameLostPyramids | kFrameLostJfaFields;
+    RhiTextureHandle jfa_fields_[kJfaFieldSlots]{};
+    RhiPixelFormat scene_fmt_ = RhiPixelFormat::RGBA16Float;
+    FramePlanStats plan_stats_{};
     std::unordered_map<uint64_t, RhiTextureHandle> ext_textures_;
 };
 

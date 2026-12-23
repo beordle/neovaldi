@@ -620,6 +620,11 @@ struct Options {
     std::string write_golden;
     std::string check_golden;
     bool keep_fresh = true;
+    // Render through the renderer's frame plan path (IGlassRenderer::set_use_frame_plan).
+    bool planned = false;
+    // With `planned`: also render every frame through the default path and write how the two
+    // differ, one line a frame, to this file.
+    std::string versus_old;
 };
 
 struct Frame {
@@ -636,15 +641,19 @@ struct Runner {
     Options opt;
     std::map<std::string, Image> images;
     std::vector<std::string> stat_lines;
+    std::vector<std::string> versus_lines;
 
     struct Session {
         Glyphs glyphs;
         std::unique_ptr<IGlassRenderer> renderer;
     };
 
-    std::unique_ptr<Session> new_session() {
+    std::unique_ptr<Session> new_session() { return new_session(opt.planned); }
+
+    std::unique_ptr<Session> new_session(bool planned) {
         auto s = std::make_unique<Session>();
         s->renderer = create_vulkan_renderer(opt.spv_dir, nullptr);
+        if (s->renderer) s->renderer->set_use_frame_plan(planned);
         if (!s->renderer) {
             std::fprintf(stderr,
                          "create_vulkan_renderer failed. Is VK_ICD_FILENAMES set to a software Vulkan ICD, and does "
@@ -706,13 +715,34 @@ struct Runner {
         if (!wanted(seq.name)) return;
         std::printf("%s\n", seq.name.c_str());
         auto session = new_session();
+        // The default path, frame after frame like `session`, to compare the planned path with.
+        std::unique_ptr<Session> old_path;
+        if (opt.planned && !opt.versus_old.empty()) old_path = new_session(false);
         FramePlanner planner;
         for (size_t i = 0; i < seq.frames.size(); ++i) {
             const Frame& f = seq.frames[i];
             const std::string name = seq.frames.size() == 1 ? seq.name : seq.name + "." + f.name;
             const Image img = render(*session, f.scene, name);
             record(name, img);
-            std::printf("    %s\n", plan_summary(planner, f.scene, i == 0).c_str());
+            if (opt.planned) {
+                const FramePlanStats st = session->renderer->last_frame_plan_stats();
+                char buf[240];
+                std::snprintf(buf, sizeof(buf),
+                              "%s executed steps=%u draws=%u captures=%u blur_passes=%u jfa_fields=%u scene_passes=%u background=%s",
+                              name.c_str(), st.steps, st.draws, st.captures, st.blur_passes, st.jfa_fields, st.scene_passes,
+                              st.background_kept ? "kept" : "drawn");
+                stat_lines.emplace_back(buf);
+                std::printf("    %s\n", buf + name.size() + 1);
+            } else {
+                std::printf("    %s\n", plan_summary(planner, f.scene, i == 0).c_str());
+            }
+            if (old_path) {
+                const Image old_img = render(*old_path, f.scene, name + ".old");
+                const Diff d = diff_of(img, old_img);
+                std::printf("    old vs planned: %s\n", describe(d).c_str());
+                versus_lines.push_back(name + " old-vs-planned " + describe(d));
+                if (!opt.keep_fresh) std::remove((opt.out_dir + "/" + name + ".old.png").c_str());
+            }
             if (i == 0) continue;
             // The same scene from a renderer that holds nothing.
             auto fresh = new_session();
@@ -852,7 +882,8 @@ std::vector<Sequence> all_sequences() {
 int usage() {
     std::fprintf(stderr,
                  "usage: native_golden --spv <dir of .spv> --out <dir> [--only <substring>]\n"
-                 "                     [--write-golden <file>] [--check <file>] [--no-fresh-png]\n");
+                 "                     [--write-golden <file>] [--check <file>] [--no-fresh-png]\n"
+                 "                     [--planned [--versus-old <file>]]\n");
     return 2;
 }
 
@@ -869,6 +900,8 @@ int main(int argc, char** argv) {
         else if (a == "--write-golden") r.opt.write_golden = value();
         else if (a == "--check") r.opt.check_golden = value();
         else if (a == "--no-fresh-png") r.opt.keep_fresh = false;
+        else if (a == "--planned") r.opt.planned = true;
+        else if (a == "--versus-old") r.opt.versus_old = value();
         else return usage();
     }
     if (r.opt.spv_dir.empty() || r.opt.out_dir.empty()) return usage();
@@ -884,6 +917,11 @@ int main(int argc, char** argv) {
         std::printf("  %s\n", line.c_str());
     }
     if (r.opt.only.empty()) report_findings(r);
+    if (r.opt.planned && !r.opt.versus_old.empty()) {
+        std::ofstream f(r.opt.versus_old);
+        for (const auto& l : r.versus_lines) f << l << "\n";
+        std::printf("wrote %s\n", r.opt.versus_old.c_str());
+    }
 
     if (!r.opt.write_golden.empty()) {
         std::ofstream f(r.opt.write_golden);
@@ -903,7 +941,7 @@ int main(int argc, char** argv) {
             std::istringstream is(l);
             std::string k1, k2;
             is >> k1 >> k2;
-            const bool two = k1 == "finding" || k2 == "retained-vs-fresh" || k2 == "f3-vs-f1";
+            const bool two = k1 == "finding" || k2 == "retained-vs-fresh" || k2 == "f3-vs-f1" || k2 == "executed";
             want[two ? k1 + " " + k2 : k1] = l;
         }
         int changed = 0, checked = 0;
@@ -911,7 +949,7 @@ int main(int argc, char** argv) {
             std::istringstream is(l);
             std::string k1, k2;
             is >> k1 >> k2;
-            const bool two = k1 == "finding" || k2 == "retained-vs-fresh" || k2 == "f3-vs-f1";
+            const bool two = k1 == "finding" || k2 == "retained-vs-fresh" || k2 == "f3-vs-f1" || k2 == "executed";
             auto it = want.find(two ? k1 + " " + k2 : k1);
             if (it == want.end()) continue;
             ++checked;

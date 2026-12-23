@@ -217,6 +217,15 @@ void FramePlanner::capture(FramePyramid pyramid, const PixelRect* region) {
         steps_.push_back(step);
     };
     copy(FrameTarget::Scene, 0, kPadLevel0);
+    if (down_only_pyramid_) {
+        blur(FrameStepKind::BlurDown, FrameTarget::Scene, FrameTarget::Half, 1.5f, 1, kPadDownOnlyHalf);
+        blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, 2.2f, 2, kPadDownOnlyQuarter);
+        blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, 2.5f, 3, kPadDownOnlyEighth);
+        copy(FrameTarget::Half, 1, kPadDownOnlyHalf);
+        copy(FrameTarget::Quarter, 2, kPadDownOnlyQuarter);
+        copy(FrameTarget::Eighth, 3, kPadDownOnlyEighth);
+        return;
+    }
     blur(FrameStepKind::BlurDown, FrameTarget::Scene, FrameTarget::Half, 1.5f, 1, kPadHalf);
     blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, 2.2f, 2, kPadQuarter);
     blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, 2.5f, 3, kPadEighth);
@@ -309,6 +318,9 @@ void FramePlanner::draw_jfa(const GlassScene& scene, const DrawBatch& batch, Fra
 const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, const FramePlanInputs& inputs) {
     steps_.clear();
     target_ = target_size(scene);
+    // A pyramid kept from a frame planned with the other chain is not the one this frame reads.
+    if (inputs.down_only_pyramid != down_only_pyramid_) held_background_ = 0;
+    down_only_pyramid_ = inputs.down_only_pyramid;
     if (inputs.lost & kFrameLostPyramids) held_background_ = 0;
     if (inputs.lost & kFrameLostJfaFields) jfa_fields_.clear();
 

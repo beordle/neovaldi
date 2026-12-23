@@ -502,6 +502,101 @@ TEST(FramePlan, OverlayGlassesOverOneAnotherShareTheOverlayCapture) {
     EXPECT_EQ(countOf(planOf(scene), "copy Scene>Local.0"), 1u);
 }
 
+FramePlanInputs downOnly(uint32_t lost = 0) {
+    FramePlanInputs in;
+    in.lost = lost;
+    in.down_only_pyramid = true;
+    return in;
+}
+
+TEST(FramePlanDownOnly, ACaptureIsThreeDownsamplingPassesWhoseTargetsAreTheLevels) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Content;
+    pushGlassCard(scene, glassAt(100, 300, 100, 100));
+
+    FramePlanner planner;
+    EXPECT_EQ(planOf(planner, scene, downOnly()), (Lines{
+        "clear", "quad #0x1 reads Background",
+        "copy Scene>Background.0 [0,0 400,800]",
+        "down Scene>Half 1.5 [0,0 200,400]",
+        "down Half>Quarter 2.2 [0,0 100,200]",
+        "down Quarter>Eighth 2.5 [0,0 50,100]",
+        "copy Half>Background.1 [0,0 200,400]",
+        "copy Quarter>Background.2 [0,0 100,200]",
+        "copy Eighth>Background.3 [0,0 50,100]",
+        "glass BgRim #0x1 +interior reads Background", "quad #1x1 reads Background",
+        "glass FgSingle #0x1 reads Background", "present",
+    }));
+}
+
+TEST(FramePlanDownOnly, ARegionIsGrownByWhatTheShorterChainReaches) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_quad(quadAt(20, 20, 100, 100));
+    scene.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(scene, glassAt(100, 300, 100, 100));
+
+    // The region is [60,260 240,440], as with the full chain; the pads are 16, 22, 9, 2.
+    FramePlanner planner;
+    const Lines lines = planOf(planner, scene, downOnly());
+    const Lines local(lines.begin() + 10, lines.begin() + 17);
+    EXPECT_EQ(local, (Lines{
+        "copy Scene>Local.0 [44,244 256,456]",
+        "down Scene>Half 1.5 [8,108 142,242]",
+        "down Half>Quarter 2.2 [6,56 69,119]",
+        "down Quarter>Eighth 2.5 [5,30 32,57]",
+        "copy Half>Local.1 [8,108 142,242]",
+        "copy Quarter>Local.2 [6,56 69,119]",
+        "copy Eighth>Local.3 [5,30 32,57]",
+    }));
+    EXPECT_EQ(countOf(lines, "up "), 0u);
+}
+
+TEST(FramePlanDownOnly, EachPassReadsOnlyWhatThePassBeforeItRendered) {
+    // Reach of a pass into its source, in texels of the source: 3, 3 and 4 (frame_plan.hpp).
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(scene, glassAt(133, 301, 71, 67));
+    FramePlanner planner;
+    const std::vector<FramePlanStep> steps = planner.plan(scene, downOnly());
+    const FramePlanStep* half = nullptr;
+    const FramePlanStep* quarter = nullptr;
+    const FramePlanStep* eighth = nullptr;
+    for (const FramePlanStep& s : steps) {
+        if (static_cast<FrameStepKind>(s.kind) != FrameStepKind::BlurDown) continue;
+        if (static_cast<FrameTarget>(s.dst) == FrameTarget::Half) half = &s;
+        if (static_cast<FrameTarget>(s.dst) == FrameTarget::Quarter) quarter = &s;
+        if (static_cast<FrameTarget>(s.dst) == FrameTarget::Eighth) eighth = &s;
+    }
+    ASSERT_TRUE(half && quarter && eighth);
+    // The last Half texels the Quarter pass reads lie inside what the Half pass rendered, and
+    // so on down; the first ones are cut at 0 in this scene only where the target ends.
+    EXPECT_GE(half->x1, quarter->x1 * 2 + 3);
+    EXPECT_GE(half->y1, quarter->y1 * 2 + 3);
+    EXPECT_LE(half->x0 + 3, quarter->x0 * 2);
+    EXPECT_LE(half->y0 + 3, quarter->y0 * 2);
+    EXPECT_GE(quarter->x1, eighth->x1 * 2 + 4);
+    EXPECT_GE(quarter->y1, eighth->y1 * 2 + 4);
+    EXPECT_LE(quarter->x0 + 4, eighth->x0 * 2);
+    EXPECT_LE(quarter->y0 + 4, eighth->y0 * 2);
+}
+
+TEST(FramePlanDownOnly, ABackgroundKeptWithTheOtherChainIsDrawnAgain) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Content;
+    pushGlassCard(scene, glassAt(100, 300, 100, 100));
+    FramePlanner planner;
+    planOf(planner, scene);
+    EXPECT_EQ(planOf(planner, scene).front(), "restore Background [0,0 400,800]");
+    EXPECT_EQ(planOf(planner, scene, downOnly()).front(), "clear");
+    EXPECT_EQ(planOf(planner, scene, downOnly()).front(), "restore Background [0,0 400,800]");
+    EXPECT_EQ(planOf(planner, scene).front(), "clear");
+}
+
 TEST(FramePlanVariant, AGlassBatchUsesTheLeastVariantThatDrawsAllOfIt) {
     GlassScene scene = emptyScene();
     scene.active_layer = CompositorLayer::Content;

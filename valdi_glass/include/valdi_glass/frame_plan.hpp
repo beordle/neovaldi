@@ -14,6 +14,13 @@ struct FramePlanInputs {
     uint32_t atlas_epoch = 0;
     // kFrameLost* bits: what the renderer no longer holds of the frames it executed before.
     uint32_t lost = 0;
+    // The renderer's backdrop pyramids are built by downsampling alone: levels 1..3 are the
+    // Half, Quarter and Eighth targets themselves, without the two upsampling passes that
+    // smooth levels 1 and 2. A capture is then three blur passes instead of five, and its
+    // levels 1 and 2 are less blurred and blockier. A capability of the renderer (the native
+    // renderer's RGBA8 profile on Android), stated here so that the plan, not the renderer,
+    // holds the chain and its reach.
+    bool down_only_pyramid = false;
 };
 
 struct FrameTargetSize {
@@ -59,6 +66,13 @@ public:
     static constexpr uint32_t kPadEighth = 9;
     static constexpr uint32_t kPadBlur2 = 6;
     static constexpr uint32_t kPadBlur1 = 2;
+    // The same for a pyramid that is only downsampled (FramePlanInputs::down_only_pyramid),
+    // where Eighth, Quarter and Half are the levels that are read: Eighth is kept 2 texels
+    // beyond the region; it reaches 4 into Quarter (2 * 2 + 4, plus one for rounding: 9); Quarter
+    // reaches 3 into Half (2 * 9 + 3 + 1: 22).
+    static constexpr uint32_t kPadDownOnlyHalf = 22;
+    static constexpr uint32_t kPadDownOnlyQuarter = 9;
+    static constexpr uint32_t kPadDownOnlyEighth = 2;
 
 private:
     // A region of the scene target in pixels, x1 and y1 exclusive; `any` is false when there
@@ -89,6 +103,8 @@ private:
 
     std::vector<FramePlanStep> steps_;
     FrameTargetSize target_;
+    // FramePlanInputs::down_only_pyramid of the plan being made.
+    bool down_only_pyramid_ = false;
     // The background_hash() of the scene whose background the renderer's Background pyramid
     // holds, or 0 when it holds none that can be reused.
     uint64_t held_background_ = 0;

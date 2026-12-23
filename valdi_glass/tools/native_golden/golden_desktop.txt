@@ -9,7 +9,7 @@ e_overlay_vibrant_glass_near 720x1280 mean=93.40,98.77,116.58 hash=6ccaa915e50bd
 f_jfa_two_glyphs 720x1280 mean=146.10,117.07,169.61 hash=98598494806e8b30
 f_jfa_cross_alone 720x1280 mean=145.46,116.03,169.53 hash=38cdd37604a567db
 f_jfa_none 720x1280 mean=145.25,115.58,169.19 hash=af0bbbd5ceca2a68
-g_alpha_gradient 720x1280 mean=122.69,97.16,132.95 hash=098018cffadef7eb
+g_alpha_gradient 720x1280 mean=130.41,105.28,151.53 hash=5f8888434b420826
 g_alpha_gradient_none 720x1280 mean=144.46,114.00,169.08 hash=596a44b01c12ea35
 h_clipped_background 720x1280 mean=165.79,138.50,173.66 hash=6863fc4c86a1d9fe
 l_interleaved_layers 720x1280 mean=144.08,98.89,151.04 hash=fdccab07cd9eb3da
@@ -39,4 +39,4 @@ finding A2#3-overlay-vibrant-text-without-glass OBSERVED | affordance bar on a w
 finding A2#3-overlay-vibrant-text-outside-glass-range OBSERVED | same bar with an overlay glass 400 pt away (139,139,139) against glass right above it (226,226,226)
 finding A2#5-overlay-glass-sees-overlay-glass-beneath OBSERVED | middle of the lens: alone over the page (208,213,221), on the dock over its red icon (238,94,97) (equal under the plan's rule)
 finding A2#8-two-glyph-glasses-share-one-field OBSERVED | shape of the second (cross) glass: overlap with the ring 0.96, with the cross drawn alone 0.52 (IoU of footprints)
-finding QuadSimple-drops-alpha-gradient OBSERVED | how far the bottom 8% of a black quad fading to alpha 0 is from the wallpaper: same RGB 217.9, RGB off by 0.02 1.5 (of 255; both should be near 0)
+finding QuadSimple-drops-alpha-gradient not-observed | how far the bottom 8% of a black quad fading to alpha 0 is from the wallpaper: same RGB 1.3, RGB off by 0.02 1.5 (of 255; both should be near 0)
