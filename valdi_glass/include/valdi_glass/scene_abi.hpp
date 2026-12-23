@@ -41,6 +41,7 @@ enum class FrameStepKind : uint32_t {
     Present = 8, // show target `src`. Content and Composite are as the Present before left them except inside the Damage steps of this plan; the scene target may differ anywhere
     CopyTarget = 9, // copy `rect` of target `src` to the same place in target `dst`
     Damage = 10, // `rect` of the target this plan presents may differ from what the plan before presented
+    DrawBatchQuarterRes = 11, // start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)
 };
 
 // The fragment variant a glass batch is drawn with: the one with the least in it that can still
@@ -54,6 +55,13 @@ enum class GlassVariant : uint32_t {
     FgSingle = 4, // GlassFg of standard Liquid glasses, unmerged
 };
 
+// The pipeline a Quad batch is drawn with. Simple is only in a plan for a renderer that says it has
+// that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike.
+enum class QuadVariant : uint32_t {
+    Full = 0, // gradient, glow border and keycap shading
+    Simple = 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
+};
+
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
 enum class FramePyramid : uint32_t {
     Background = 0, // the finished Background layer; can outlive the frame
@@ -64,6 +72,9 @@ enum class FramePyramid : uint32_t {
 // are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.
 // Content and Composite have the size of Scene and exist only in a renderer with retained layers,
 // which keeps them from frame to frame; a plan for one draws into them and leaves Scene alone.
+// PyramidLevel1..3 are levels 1..3 of the pyramid the step names in `pyramid`, as render targets, with
+// the sizes of Half, Quarter and Eighth; only in a plan for a renderer that renders its blur passes
+// straight into them (FramePlanInputs::pyramid_levels_are_targets).
 enum class FrameTarget : uint32_t {
     Scene = 0,
     Half = 1,
@@ -73,12 +84,16 @@ enum class FrameTarget : uint32_t {
     Blur1 = 5,
     Content = 6, // the Background and Content layers, finished
     Composite = 7, // Content with the Overlay layer drawn over it
+    PyramidLevel1 = 8,
+    PyramidLevel2 = 9,
+    PyramidLevel3 = 10,
 };
 
 // Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.
 constexpr uint32_t kFrameLostPyramids = 1u; // the pyramids were created anew (first frame, resize, new device)
 constexpr uint32_t kFrameLostJfaFields = 2u; // the JFA fields were created anew (first frame, new device)
 constexpr uint32_t kFrameLostLayers = 4u; // the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)
+constexpr uint32_t kFrameLostSpriteTexture = 8u; // the texture that poly sprites without an external texture are drawn from was replaced by another (the colour glyph atlas, when the first colour glyph arrives)
 
 // Draw batch command preserving exact painter's Z-order across all primitives.
 enum class BatchKind : uint32_t {
@@ -187,12 +202,12 @@ static_assert(offsetof(WasmBatchDesc, layer) == 12, "WasmBatchDesc has padding b
 struct FramePlanStep {
     uint32_t kind;                  // [0] FrameStepKind
     uint32_t batch;                 // [1] DrawBatch: index of the batch. BuildJfaField, DrawJfaGlass: index of the JFA glass
-    uint32_t variant;               // [2] GlassVariant of a glass batch
+    uint32_t variant;               // [2] GlassVariant of a glass batch; QuadVariant of a Quad batch
     uint32_t merged;                // [3] glass batch: 1 when its glasses are one merged group, drawn as one instance
     uint32_t interior;              // [4] GlassBg batch: 1 when the interiors of its glasses are drawn after it
-    uint32_t pyramid;               // [5] FramePyramid a draw reads its backdrop from, or a copy writes
+    uint32_t pyramid;               // [5] FramePyramid a draw reads its backdrop from, or a copy writes; the pyramid of a PyramidLevel target of a blur
     uint32_t slot;                  // [6] JFA field
-    uint32_t src;                   // [7] FrameTarget read; Present: the target shown
+    uint32_t src;                   // [7] FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution
     uint32_t dst;                   // [8] FrameTarget written or drawn into
     uint32_t level;                 // [9] pyramid level written
     float blur_offset;              // [10]

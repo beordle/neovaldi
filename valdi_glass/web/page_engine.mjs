@@ -2,9 +2,11 @@
 //
 //   loadEngine(canvas) -> Promise<{ rhi, mod }>
 //     rhi  the compositor (rhi_webgpu.mjs), drawing to `canvas`
-//     mod  the Emscripten module, fonts registered, engine not yet initialised
+//     mod  the Emscripten module, fonts registered and the emoji rasterizer attached, engine
+//          not yet initialised
 //   allocCString(mod, str) -> pointer the caller frees with mod._free
 import { WebGpuGlassRhi } from './rhi_webgpu.mjs';
+import { createEmojiRasterizer } from './emoji_raster.mjs';
 import createNeoValdiModule from './wasm/neovaldi_wasm_bin.js';
 
 export function allocCString(mod, str) {
@@ -42,6 +44,11 @@ export async function loadEngine(canvas) {
     createNeoValdiModule(),
     Promise.all(FONTS.map((font) => fetchFont(font.url))),
   ]);
+  // `?retain=0` has every frame planned in full; otherwise the compositor keeps its layers
+  // between frames. The compositor tells the engine (neovaldi_set_retained_layers).
+  rhi.retainedLayers = new URLSearchParams(location.search).get('retain') !== '0';
   FONTS.forEach((font, i) => registerFont(mod, fontBytes[i], font.family));
+  // Colour emoji: the browser draws each one once, the engine keeps and draws the picture.
+  mod.emojiRaster = createEmojiRasterizer();
   return { rhi, mod };
 }

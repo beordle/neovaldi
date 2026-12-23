@@ -9,6 +9,10 @@
 #include "snap_drawing/cpp/Resources.hpp"
 #include "snap_drawing/cpp/Touches/TapGestureRecognizer.hpp"
 
+#ifdef SNAP_DRAWING_BACKEND_GLASS
+#include "valdi_glass/emoji_clusters.hpp"
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -275,7 +279,12 @@ Scalar EditableTextLayer::getOffsetX(int32_t offset) {
         _offsetXs.resize(index + 1, std::numeric_limits<Scalar>::quiet_NaN());
     }
     if (std::isnan(_offsetXs[index])) {
-        _offsetXs[index] = _textLayer->getTextBoundaryX(utf8OffsetOf(text, static_cast<int32_t>(index)));
+        auto boundary = static_cast<int32_t>(index);
+#ifdef SNAP_DRAWING_BACKEND_GLASS
+        // An emoji is one box: an offset inside one, which an input method may still report, is at its start.
+        boundary = valdi_glass::cluster_boundary_at_or_before(text, boundary);
+#endif
+        _offsetXs[index] = _textLayer->getTextBoundaryX(utf8OffsetOf(text, boundary));
     }
     return _offsetXs[index];
 }
@@ -285,9 +294,20 @@ int32_t EditableTextLayer::getOffsetAtX(Scalar x) {
         return 0;
     }
     const auto text = _textLayer->getText().toStringView();
-    int32_t offset = 0;
     int32_t nearest = 0;
     auto nearestDistance = std::abs(getOffsetX(0) - x);
+#ifdef SNAP_DRAWING_BACKEND_GLASS
+    // A caret goes before or after an emoji, a flag or a joined sequence, never inside one.
+    for (const auto& cluster : valdi_glass::segment_clusters(text)) {
+        const auto distance = std::abs(getOffsetX(cluster.utf16_end) - x);
+        if (distance < nearestDistance) {
+            nearest = cluster.utf16_end;
+            nearestDistance = distance;
+        }
+    }
+    return nearest;
+#else
+    int32_t offset = 0;
     for (size_t i = 0; i < text.size();) {
         const auto lead = static_cast<unsigned char>(text[i]);
         i += utf8SequenceLength(lead);
@@ -299,6 +319,7 @@ int32_t EditableTextLayer::getOffsetAtX(Scalar x) {
         }
     }
     return nearest;
+#endif
 }
 
 bool EditableTextLayer::setFocused(bool focused) {

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <functional>
 #include <sstream>
 #include <string>
@@ -78,6 +79,14 @@ void pushWallpaper(GlassScene& scene, float fill = 0.5f) {
     scene.push_quad(q);
 }
 
+// Something of the Content layer, in the bottom right corner and far from everything a test
+// looks at: with it the target is no longer the bare background, so what reads a backdrop above
+// it has a capture taken (FramePlan.AnOverlayOverTheBareBackgroundReadsTheBackgroundPyramid).
+void pushContentDot(GlassScene& scene) {
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_quad(quadAt(scene.viewport_w - 6, scene.viewport_h - 6, 4, 4));
+}
+
 // A glass with a quad inside it: GlassBg, Quad, GlassFg.
 void pushGlassCard(GlassScene& scene, const GlassInstance& g) {
     const uint32_t index = scene.push_glass_bg(g);
@@ -95,6 +104,9 @@ const char* targetName(uint32_t target) {
         case FrameTarget::Blur1: return "Blur1";
         case FrameTarget::Content: return "Content";
         case FrameTarget::Composite: return "Composite";
+        case FrameTarget::PyramidLevel1: return "Level1";
+        case FrameTarget::PyramidLevel2: return "Level2";
+        case FrameTarget::PyramidLevel3: return "Level3";
     }
     return "?";
 }
@@ -147,7 +159,9 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
                     if (s.merged) out << " merged";
                     if (s.interior) out << " +interior";
                     break;
-                case BatchKind::Quad: out << "quad #" << b.offset << "x" << b.count; break;
+                case BatchKind::Quad:
+                    out << (static_cast<QuadVariant>(s.variant) == QuadVariant::Simple ? "simple quad #" : "quad #") << b.offset << "x" << b.count;
+                    break;
                 case BatchKind::MonoSprite: out << "sprite #" << b.offset << "x" << b.count; break;
                 case BatchKind::VariableBlur: out << "varblur #" << b.offset << "x" << b.count; break;
                 case BatchKind::Shadow: out << "shadow #" << b.offset << "x" << b.count; break;
@@ -168,9 +182,17 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
             break;
         case FrameStepKind::BlurDown:
         case FrameStepKind::BlurUp:
-            out << (static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown ? "down " : "up ")
-                << targetName(s.src) << ">" << targetName(s.dst) << " " << s.blur_offset << " " << rectText(s);
+        {
+            out << (static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown ? "down " : "up ");
+            // A pyramid level is named with its pyramid: "Local.Level1".
+            const auto name = [&s](uint32_t target) {
+                const bool level = target >= static_cast<uint32_t>(FrameTarget::PyramidLevel1);
+                return (level ? std::string(pyramidName(s.pyramid)) + "." : std::string()) + targetName(target);
+            };
+            out << name(s.src) << ">" << name(s.dst);
+            out << " " << s.blur_offset << " " << rectText(s);
             break;
+        }
         case FrameStepKind::Present:
             out << "present";
             if (static_cast<FrameTarget>(s.src) != FrameTarget::Scene) out << " " << targetName(s.src);
@@ -180,6 +202,9 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
             break;
         case FrameStepKind::Damage:
             out << "damage " << rectText(s);
+            break;
+        case FrameStepKind::DrawBatchQuarterRes:
+            out << "batch " << s.batch << " at quarter resolution in " << targetName(s.src) << intoText(s, false);
             break;
     }
     return out.str();
@@ -381,6 +406,7 @@ TEST(FramePlan, AnOverlayGlassReadsACaptureOfTheContentAroundIt) {
 
 TEST(FramePlan, TheCapturedRegionIsInPixels) {
     GlassScene scene = emptyScene(2.0f);
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(100, 300, 100, 100));
 
@@ -391,12 +417,14 @@ TEST(FramePlan, TheCapturedRegionIsInPixels) {
 
 TEST(FramePlan, TheCapturedRegionStopsAtTheScreenEdges) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     // Off the left and the bottom edge: what it reads on screen is [0,720 130,800].
     pushGlassCard(scene, glassAt(-10, 760, 100, 100));
 
     const Lines plan = planOf(scene);
-    const Lines capture(plan.begin() + 10, plan.begin() + 19);
+    ASSERT_GE(plan.size(), 20u);
+    const Lines capture(plan.begin() + 11, plan.begin() + 20);
     EXPECT_EQ(capture, (Lines{
         "copy Scene>Local.0 [0,704 146,800]",
         "down Scene>Half 1.5 [0,310 115,400]",
@@ -410,29 +438,33 @@ TEST(FramePlan, TheCapturedRegionStopsAtTheScreenEdges) {
     }));
 }
 
-TEST(FramePlan, AnOverlayGlassOffScreenCapturesNothing) {
+TEST(FramePlan, AnOverlayGlassOffScreenCapturesNothingAndIsNotDrawn) {
     GlassScene scene = emptyScene();
     pushWallpaper(scene);
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(100, 900, 100, 100)); // parked below the screen
 
     const Lines plan = planOf(scene);
     EXPECT_EQ(countOf(plan, "copy Scene>Local"), 0u);
-    EXPECT_EQ(countOf(plan, "glass BgRim #0x1 +interior reads Background"), 1u);
+    EXPECT_EQ(countOf(plan, "glass"), 0u);
 }
 
 TEST(FramePlan, ARegionOverMostOfTheScreenIsCapturedWhole) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(20, 100, 360, 600)); // reads [0,60 400,740]: 85% of the screen
 
     const Lines plan = planOf(scene);
-    const Lines capture(plan.begin() + 10, plan.begin() + 19);
+    ASSERT_GE(plan.size(), 20u);
+    const Lines capture(plan.begin() + 11, plan.begin() + 20);
     EXPECT_EQ(capture, wholeCapture("Local"));
 }
 
 TEST(FramePlan, VibrantOverlayTextIsCapturedUnderItselfOnly) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     scene.push_mono_sprite(spriteAt(100, 300, 20, 30, kSpriteVibrancyAdaptive));
 
@@ -444,6 +476,7 @@ TEST(FramePlan, VibrantOverlayTextIsCapturedUnderItselfOnly) {
 
 TEST(FramePlan, RotatedVibrantTextIsCapturedOverItsWholeSweep) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     MonoSpriteInstance sp = spriteAt(100, 300, 30, 40, kSpriteVibrancyAdaptive);
     sp.rotation = 0.5f;
@@ -514,6 +547,7 @@ TEST(FramePlan, ANestedGlassStaysInTheSpanOfTheOverlappingGlassAroundIt) {
 
 TEST(FramePlan, OverlayGlassesOverOneAnotherShareTheOverlayCapture) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(50, 600, 300, 100));
     pushGlassCard(scene, glassAt(100, 610, 80, 80));
@@ -541,6 +575,7 @@ Lines only(const Lines& lines, std::initializer_list<std::string> prefixes) {
 TEST(FramePlan, AContentGlassAfterAnOverlayReadsTheBackground) {
     GlassScene scene = emptyScene();
     pushWallpaper(scene);
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(100, 100, 100, 100)); // glass 0
     scene.active_layer = CompositorLayer::Content;
@@ -550,10 +585,11 @@ TEST(FramePlan, AContentGlassAfterAnOverlayReadsTheBackground) {
     EXPECT_EQ(only(planOf(scene), {"glass", "quad", "copy Scene>"}), (Lines{
         "quad #0x1 reads Background",
         "copy Scene>Background.0 [0,0 400,800]",
+        "quad #1x1 reads Background",
         "copy Scene>Local.0 [44,44 256,256]",
-        "glass BgRim #0x1 +interior reads Local", "quad #1x1 reads Local", "glass FgSingle #0x1 reads Local",
-        "glass BgRim #1x1 +interior reads Background", "quad #2x1 reads Background",
-        "glass FgSingle #1x1 reads Background", "quad #3x1 reads Background",
+        "glass BgRim #0x1 +interior reads Local", "quad #2x1 reads Local", "glass FgSingle #0x1 reads Local",
+        "glass BgRim #1x1 +interior reads Background", "quad #3x1 reads Background",
+        "glass FgSingle #1x1 reads Background", "quad #4x1 reads Background",
     }));
 }
 
@@ -573,9 +609,9 @@ TEST(FramePlan, AnOverlayAfterMoreContentIsCapturedForAgain) {
     EXPECT_EQ(only(planOf(scene), {"glass", "quad", "copy Scene>"}), (Lines{
         "quad #0x1 reads Background",
         "copy Scene>Background.0 [0,0 400,800]",
-        // For glass 0 alone: the later overlay glasses get a capture of their own.
-        "copy Scene>Local.0 [44,44 256,256]",
-        "glass BgRim #0x1 +interior reads Local", "quad #1x1 reads Local", "glass FgSingle #0x1 reads Local",
+        // Glass 0 lies on the bare background and reads that; the later overlay glasses, with
+        // content under them, get a capture.
+        "glass BgRim #0x1 +interior reads Background", "quad #1x1 reads Background", "glass FgSingle #0x1 reads Background",
         "quad #2x1 reads Background",
         "copy Scene>Local.0 [44,444 256,656]",
         "glass BgRim #1x1 +interior reads Local", "quad #3x1 reads Local", "glass FgSingle #1x1 reads Local",
@@ -597,8 +633,8 @@ TEST(FramePlan, AnOverlayAfterAContentCaptureIsCapturedForAgain) {
 
     const Lines plan = only(planOf(scene), {"glass Bg", "copy Scene>Local"});
     EXPECT_EQ(plan, (Lines{
-        "copy Scene>Local.0 [194,544 400,756]",
-        "glass BgRim #0x1 +interior reads Local",
+        // Nothing lies under glass 0 but the background.
+        "glass BgRim #0x1 +interior reads Background",
         "glass BgRim #1x1 +interior reads Background",
         "copy Scene>Local.0 [0,0 196,196]",
         "glass BgRim #2x1 +interior reads Local",
@@ -610,6 +646,7 @@ TEST(FramePlan, AnOverlayAfterAContentCaptureIsCapturedForAgain) {
 // An overlay run with nothing that reads a backdrop captures nothing, also after one that did.
 TEST(FramePlan, AnOverlayRunThatReadsNoBackdropCapturesNothing) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(100, 100, 100, 100));
     scene.active_layer = CompositorLayer::Content;
@@ -676,6 +713,7 @@ TEST(FramePlanDownOnly, EachPassReadsOnlyWhatThePassBeforeItRendered) {
     // Reach of a pass into its source, in texels of the source: 3, 3 and 4 (frame_plan.hpp).
     GlassScene scene = emptyScene();
     pushWallpaper(scene);
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(133, 301, 71, 67));
     FramePlanner planner;
@@ -1478,11 +1516,18 @@ TEST(FramePlanRetained, AQuadBatchThatChangesPipelineIsRedrawnWhole) {
     ASSERT_EQ(scene(0.0f).batches.size(), 2u);
     EXPECT_TRUE(FramePlanner::quad_batch_is_simple(scene(0.0f), scene(0.0f).batches[1]));
     EXPECT_FALSE(FramePlanner::quad_batch_is_simple(scene(1.0f), scene(1.0f).batches[1]));
+    FramePlanInputs twoPipelines = keeping();
+    twoPipelines.simple_quad_pipeline = true;
     FramePlanner planner;
-    planOf(planner, scene(0.0f), keeping());
-    EXPECT_EQ(only(planOf(planner, scene(1.0f), keeping()), {"damage"}), (Lines{"damage [17,17 63,63]", "damage [297,597 343,643]"}));
+    planOf(planner, scene(0.0f), twoPipelines);
+    EXPECT_EQ(only(planOf(planner, scene(1.0f), twoPipelines), {"damage"}), (Lines{"damage [17,17 63,63]", "damage [297,597 343,643]"}));
     // A gradient that changes while the batch stays on the full pipeline: that quad alone.
-    EXPECT_EQ(only(planOf(planner, scene(0.5f), keeping()), {"damage"}), (Lines{"damage [297,597 343,643]"}));
+    EXPECT_EQ(only(planOf(planner, scene(0.5f), twoPipelines), {"damage"}), (Lines{"damage [297,597 343,643]"}));
+
+    // A renderer with the one pipeline draws the other quad as it did.
+    FramePlanner onePipeline;
+    planOf(onePipeline, scene(0.0f), keeping());
+    EXPECT_EQ(only(planOf(onePipeline, scene(1.0f), keeping()), {"damage"}), (Lines{"damage [297,597 343,643]"}));
 }
 
 TEST(FramePlanRetained, AGlassBatchIsOneThingToRedraw) {
@@ -1580,7 +1625,7 @@ TEST(FramePlanRetained, ContentThatChangedWhileNoOverlayReadItIsCapturedAgain) {
     EXPECT_EQ(countOf(planOf(planner, pageUnderBar(pageWith(0.9f)), keeping()), "copy Content>Local.0"), 1u);
 }
 
-TEST(FramePlanRetained, AnOverlayOverABareBackgroundCapturesItFromContent) {
+TEST(FramePlanRetained, AnOverlayOverABareBackgroundCapturesTheBackgroundFromContent) {
     GlassScene scene = emptyScene();
     pushWallpaper(scene);
     FramePlanner planner;
@@ -1590,6 +1635,8 @@ TEST(FramePlanRetained, AnOverlayOverABareBackgroundCapturesItFromContent) {
     pushGlassCard(scene, glassAt(50, 700, 300, 60));
     const Lines plan = brief(planOf(planner, scene, keeping()));
     EXPECT_EQ(plan[0], "copy Content>Background.0 [0,0 400,800]");
+    // The Content target is the background: no capture of it for the overlay.
+    EXPECT_EQ(countOf(plan, "copy Content>Local"), 0u);
     EXPECT_EQ(countOf(plan, "copy Content>Composite [0,0 400,800]"), 1u);
     EXPECT_EQ(countOf(plan, "restore"), 0u);
     EXPECT_EQ(planOf(planner, scene, keeping()), (Lines{"present Composite"}));
@@ -1768,6 +1815,685 @@ TEST(LayerHash, AnExternalTextureCannotBeToldUnchanged) {
     scene.push_poly_sprite(video, /*external_tex_id=*/7);
     EXPECT_EQ(scene.overlay_layer_hash(), 0u);
     EXPECT_NE(scene.content_layer_hash(), 0u);
+}
+
+// ---------------------------------------------------------------------------------------------
+// What cannot draw is not planned.
+// ---------------------------------------------------------------------------------------------
+
+MeshGradientInstance meshOver(float x, float y, float w, float h) {
+    MeshGradientInstance mg{};
+    mg.x = x;
+    mg.y = y;
+    mg.w = w;
+    mg.h = h;
+    return mg;
+}
+
+ShadowInstance shadowAt(float x, float y, float w, float h, float blur) {
+    ShadowInstance sh{};
+    sh.x = x;
+    sh.y = y;
+    sh.w = w;
+    sh.h = h;
+    sh.blur = blur;
+    return sh;
+}
+
+TEST(FramePlanCull, ABatchOffTheTargetHasNoStep) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_quad(quadAt(20, 20, 40, 40));
+    scene.push_shadow(shadowAt(20, 900, 40, 40, 2.0f)); // below the screen
+    scene.push_quad(quadAt(20, 1000, 40, 40));          // further below
+    scene.push_shadow(shadowAt(20, 100, 40, 40, 2.0f));
+
+    EXPECT_EQ(only(planOf(scene), {"quad", "shadow"}), (Lines{
+        "quad #0x1 reads Background",
+        "quad #1x1 reads Background",
+        "shadow #1x1 reads Background",
+    }));
+}
+
+TEST(FramePlanCull, ABatchWithOneInstanceOnTheTargetIsDrawnWhole) {
+    GlassScene scene = emptyScene();
+    scene.push_quad(quadAt(20, 1000, 40, 40));
+    scene.push_quad(quadAt(20, 2000, 40, 40));
+    scene.push_quad(quadAt(20, 790, 40, 40)); // 10 points of it on screen
+    ASSERT_EQ(scene.batches.size(), 1u);
+    EXPECT_EQ(planOf(scene), (Lines{"clear", "quad #0x3 reads Background", "present"}));
+}
+
+TEST(FramePlanCull, AnInstanceIsOnTheTargetAsFarAsItsShaderDraws) {
+    // What each kind draws beyond its rectangle (FramePlanner::k*DrawPad*): 1.5 points for a
+    // quad, its glow for one with a glow border, 2.5 times its blur and 4 for a shadow, nothing
+    // for a sprite or a mesh gradient, 18 by 24 for a glass, 32 for a JFA glass.
+    const auto drawn = [](const std::function<void(GlassScene&)>& push) {
+        GlassScene scene = emptyScene();
+        push(scene);
+        const Lines plan = planOf(scene);
+        return plan.size() > 2; // More than the clear and the present.
+    };
+    // 1 point left of the screen, and 3: a quad draws 1.5 beyond itself (and a pixel is allowed
+    // for rounding).
+    EXPECT_TRUE(drawn([](GlassScene& s) { s.push_quad(quadAt(-41, 100, 40, 40)); }));
+    EXPECT_FALSE(drawn([](GlassScene& s) { s.push_quad(quadAt(-43, 100, 40, 40)); }));
+    // A glow border of 20 points reaches 22.
+    EXPECT_TRUE(drawn([](GlassScene& s) {
+        QuadInstance q = quadAt(-60, 100, 40, 40);
+        q.border_width = -20.0f;
+        s.push_quad(q);
+    }));
+    // A shadow 100 points off the screen with a blur of 50 reaches 129: the native renderer's
+    // own culling allowed every shadow 64 and dropped this one.
+    EXPECT_TRUE(drawn([](GlassScene& s) { s.push_shadow(shadowAt(-140, 100, 40, 40, 50.0f)); }));
+    // One 10 points off it without blur reaches 4: that culling drew this one.
+    EXPECT_FALSE(drawn([](GlassScene& s) { s.push_shadow(shadowAt(-50, 100, 40, 40, 0.0f)); }));
+    // A shadow is where it is cast, not where its caster is.
+    EXPECT_TRUE(drawn([](GlassScene& s) {
+        ShadowInstance sh = shadowAt(-100, 100, 40, 40, 0.0f);
+        sh.offset_x = 70.0f;
+        s.push_shadow(sh);
+    }));
+    EXPECT_FALSE(drawn([](GlassScene& s) { s.push_mono_sprite(spriteAt(-42, 100, 40, 40, kSpriteVibrancyNone)); }));
+    EXPECT_TRUE(drawn([](GlassScene& s) { s.push_mono_sprite(spriteAt(-39, 100, 40, 40, kSpriteVibrancyNone)); }));
+    // A sprite turned about its centre is as wide as its diagonal.
+    EXPECT_TRUE(drawn([](GlassScene& s) {
+        MonoSpriteInstance sp = spriteAt(-45, 100, 40, 40, kSpriteVibrancyNone);
+        sp.rotation = 0.7f;
+        s.push_mono_sprite(sp);
+    }));
+    EXPECT_FALSE(drawn([](GlassScene& s) { s.push_mesh_gradient(meshOver(0, 802, 400, 100)); }));
+    // A glass and its shadow: 18 points to the side, 24 below.
+    EXPECT_TRUE(drawn([](GlassScene& s) { s.push_glass_fg(s.push_glass_bg(glassAt(-116, 100, 100, 100))); }));
+    EXPECT_FALSE(drawn([](GlassScene& s) { s.push_glass_fg(s.push_glass_bg(glassAt(-121, 100, 100, 100))); }));
+    EXPECT_TRUE(drawn([](GlassScene& s) { s.push_glass_fg(s.push_glass_bg(glassAt(100, -122, 100, 100))); }));
+    EXPECT_FALSE(drawn([](GlassScene& s) { s.push_glass_fg(s.push_glass_bg(glassAt(100, -127, 100, 100))); }));
+    // A rectangle that is not a number may be anywhere, and one of a size below zero is a
+    // rectangle all the same.
+    EXPECT_TRUE(drawn([](GlassScene& s) { s.push_quad(quadAt(std::nanf(""), 100, 40, 40)); }));
+    EXPECT_TRUE(drawn([](GlassScene& s) { s.push_quad(quadAt(60, 100, -40, 40)); }));
+}
+
+TEST(FramePlanCull, AJfaGlassOffTheTargetHasNoDrawAndNoField) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_jfa_glass(jfaAt(100, kJfaShapeGlyphMask, 0.1f));
+    scene.push_jfa_glass(jfaAt(-80, kJfaShapeGlyphMask, 0.3f)); // 40 wide: 40 points off, it draws 32 beyond itself
+    scene.push_jfa_glass(jfaAt(-71, kJfaShapeGlyphMask, 0.5f)); // 31 points off
+
+    const Lines plan = only(planOf(scene), {"field", "jfa"});
+    EXPECT_EQ(plan, (Lines{
+        "field 0 of jfa #0", "jfa #0 field 0 reads Background",
+        "field 1 of jfa #2", "jfa #2 field 1 reads Background",
+    }));
+}
+
+TEST(FramePlanCull, NothingIsCapturedForWhatIsNotDrawn) {
+    // An overlay glass parked 30 points below the screen: it reads the backdrop 40 points
+    // around itself, which is on screen, but draws only 24 below... above itself 18.
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    pushContentDot(scene);
+    scene.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(scene, glassAt(100, 830, 100, 100));
+    scene.push_quad(quadAt(10, 10, 20, 20));
+
+    const Lines plan = planOf(scene);
+    EXPECT_EQ(countOf(plan, "copy Scene>Local"), 0u);
+    EXPECT_EQ(countOf(plan, "glass"), 0u);
+    EXPECT_EQ(plan[plan.size() - 2], "quad #3x1 reads Background");
+}
+
+TEST(FramePlanCull, TheBackgroundIsCapturedBeforeTheFirstBatchThatIsDrawnOverIt) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_quad(quadAt(20, 1000, 40, 40)); // off screen
+    FramePlanner planner;
+    // Nothing is drawn over the background: it is not captured, and so not kept either.
+    EXPECT_EQ(planOf(planner, scene), (Lines{"clear", "quad #0x1 reads Background", "present"}));
+    EXPECT_EQ(planOf(planner, scene), (Lines{"clear", "quad #0x1 reads Background", "present"}));
+
+    scene.push_shadow(shadowAt(20, 100, 40, 40, 2.0f));
+    EXPECT_EQ(planOf(planner, scene), joined({
+        {"clear", "quad #0x1 reads Background"},
+        wholeCapture("Background"),
+        {"shadow #0x1 reads Background", "present"},
+    }));
+}
+
+// A batch that is not drawn decides what it decided before: the frame is the same picture.
+TEST(FramePlanCull, AGlassOffTheTargetStillCountsAsAnEarlierGlass) {
+    const auto scene = [](float firstX) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        s.push_quad(quadAt(200, 20, 40, 40));
+        pushGlassCard(s, glassAt(firstX, 300, 150, 100)); // glass 0
+        pushGlassCard(s, glassAt(-60, 320, 200, 60));     // glass 1, over where glass 0 is
+        return s;
+    };
+    // Glass 0 on screen: glass 1 reads a capture that has glass 0 in it.
+    const Lines on = only(planOf(scene(-100)), {"glass Bg", "copy Scene>Local.0"});
+    ASSERT_EQ(on.size(), 3u);
+    EXPECT_EQ(on[0], "glass BgRim #0x1 +interior reads Background");
+    EXPECT_EQ(on[2], "glass BgSingle #1x1 +interior reads Local");
+    // Glass 0 moved off it: not drawn, and glass 1 reads the same capture as before, of what
+    // is drawn under it.
+    const Lines off = only(planOf(scene(-200)), {"glass Bg", "copy Scene>Local.0"});
+    EXPECT_EQ(off, (Lines{on[1], on[2]}));
+}
+
+TEST(FramePlanCull, AnOverlayRunGoesOnAcrossContentThatIsNotDrawnAsItDidWhenItWas) {
+    // Overlay, content, overlay: the second overlay run is captured for again, whether or not
+    // the content between them can draw.
+    const auto captures = [](float contentY) {
+        GlassScene s = emptyScene();
+        pushContentDot(s);
+        s.active_layer = CompositorLayer::Overlay;
+        pushGlassCard(s, glassAt(100, 100, 100, 100));
+        s.active_layer = CompositorLayer::Content;
+        s.push_quad(quadAt(0, contentY, 40, 40));
+        s.active_layer = CompositorLayer::Overlay;
+        pushGlassCard(s, glassAt(100, 500, 100, 100));
+        return countOf(planOf(s), "copy Scene>Local.0");
+    };
+    EXPECT_EQ(captures(400), 2u);
+    EXPECT_EQ(captures(4000), 2u);
+}
+
+TEST(FramePlanCull, WithRetainedLayersWhatIsOffTheTargetIsNotDrawnEither) {
+    GlassScene scene = pageUnderBar();
+    scene.active_layer = CompositorLayer::Overlay;
+    scene.push_quad(quadAt(20, 1000, 40, 40));
+    scene.active_layer = CompositorLayer::Content;
+    FramePlanner planner;
+    const Lines plan = planOf(planner, scene, keeping());
+    // Quads 0 (wallpaper), 1 and 2 (the page), 3 (in the bar); quad 4 is off the target.
+    EXPECT_EQ(countOf(plan, "quad #4"), 0u);
+    EXPECT_EQ(countOf(plan, "quad #"), 3u);
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a renderer says it can do (FramePlanInputs), and the step variants that follow from it.
+// ---------------------------------------------------------------------------------------------
+
+TEST(FramePlanCapability, AQuadBatchSaysWhichPipelineDrawsItOnlyToARendererWithTwo) {
+    GlassScene scene = emptyScene();
+    scene.push_quad(quadAt(20, 20, 40, 40));
+    scene.active_layer = CompositorLayer::Content;
+    QuadInstance gradient = quadAt(100, 100, 40, 40);
+    gradient.fill2_a = 1.0f; // A gradient of alpha alone.
+    scene.push_quad(gradient);
+    ASSERT_EQ(scene.batches.size(), 2u);
+
+    FramePlanInputs two;
+    two.simple_quad_pipeline = true;
+    FramePlanner planner;
+    EXPECT_EQ(only(planOf(planner, scene, two), {"quad", "simple quad"}), (Lines{"simple quad #0x1 reads Background", "quad #1x1 reads Background"}));
+    // The Web compositor has the one pipeline: its plans name no variant.
+    EXPECT_EQ(only(planOf(scene), {"quad", "simple quad"}), (Lines{"quad #0x1 reads Background", "quad #1x1 reads Background"}));
+    FramePlanner one;
+    for (const FramePlanStep& step : one.plan(scene)) EXPECT_EQ(step.variant, 0u);
+}
+
+FramePlanInputs quarterRes() {
+    FramePlanInputs in;
+    in.quarter_res_wallpaper = true;
+    return in;
+}
+
+TEST(FramePlanCapability, AWallpaperStartsTheFrameAtQuarterResolution) {
+    GlassScene scene = emptyScene();
+    scene.push_mesh_gradient(meshOver(0, 0, 400, 800));
+    scene.push_quad(quadAt(20, 20, 40, 40));
+    scene.active_layer = CompositorLayer::Content;
+    pushGlassCard(scene, glassAt(100, 300, 100, 100));
+
+    FramePlanner planner;
+    const Lines plan = brief(planOf(planner, scene, quarterRes()));
+    EXPECT_EQ(plan, (Lines{
+        // In place of "clear", "batch 0 reads Background".
+        "batch 0 at quarter resolution in Quarter",
+        "quad #0x1 reads Background",
+        "copy Scene>Background.0 [0,0 400,800]",
+        "glass BgRim #0x1 +interior reads Background", "quad #1x1 reads Background",
+        "glass FgSingle #0x1 reads Background", "present",
+    }));
+    // A background that is kept is restored, whatever it was drawn by.
+    EXPECT_EQ(planOf(planner, scene, quarterRes()).front(), "restore Background [0,0 400,800]");
+    // Without the capability it is drawn in full, and what was kept is not that picture.
+    EXPECT_EQ(only(planOf(planner, scene), {"clear", "batch", "restore"}), (Lines{"clear", "batch 0 reads Background"}));
+    EXPECT_EQ(planOf(planner, scene, quarterRes()).front(), "batch 0 at quarter resolution in Quarter");
+}
+
+TEST(FramePlanCapability, OnlyAWallpaperIsDrawnAtQuarterResolution) {
+    const auto first = [](const std::function<void(GlassScene&)>& push) {
+        GlassScene scene = emptyScene();
+        push(scene);
+        FramePlanner planner;
+        return planOf(planner, scene, quarterRes()).front();
+    };
+    EXPECT_EQ(first([](GlassScene& s) { s.push_mesh_gradient(meshOver(0, 0, 400, 800)); }), "batch 0 at quarter resolution in Quarter");
+    // Not over the whole screen, with rounded corners, two of them, not of the Background
+    // layer, or not the first thing drawn: detail a quarter of the resolution would lose.
+    EXPECT_EQ(first([](GlassScene& s) { s.push_mesh_gradient(meshOver(0, 0, 400, 700)); }), "clear");
+    EXPECT_EQ(first([](GlassScene& s) {
+        MeshGradientInstance mg = meshOver(0, 0, 400, 800);
+        mg.radius = 12.0f;
+        s.push_mesh_gradient(mg);
+    }), "clear");
+    EXPECT_EQ(first([](GlassScene& s) {
+        s.push_mesh_gradient(meshOver(0, 0, 400, 800));
+        s.push_mesh_gradient(meshOver(0, 0, 400, 800));
+    }), "clear");
+    EXPECT_EQ(first([](GlassScene& s) {
+        s.active_layer = CompositorLayer::Content;
+        s.push_mesh_gradient(meshOver(0, 0, 400, 800));
+    }), "clear");
+    EXPECT_EQ(first([](GlassScene& s) {
+        s.push_quad(quadAt(20, 20, 40, 40));
+        s.push_mesh_gradient(meshOver(0, 0, 400, 800));
+    }), "clear");
+    // A batch before it that is not drawn does not count.
+    EXPECT_EQ(first([](GlassScene& s) {
+        s.push_quad(quadAt(20, 2000, 40, 40));
+        s.push_mesh_gradient(meshOver(0, 0, 400, 800));
+    }), "batch 1 at quarter resolution in Quarter");
+}
+
+TEST(FramePlanCapability, AWallpaperAtQuarterResolutionStartsTheContentTargetToo) {
+    GlassScene scene = emptyScene();
+    scene.push_mesh_gradient(meshOver(0, 0, 400, 800));
+    FramePlanInputs in = keeping();
+    in.quarter_res_wallpaper = true;
+    FramePlanner planner;
+    EXPECT_EQ(planOf(planner, scene, in), (Lines{"batch 0 at quarter resolution in Quarter into Content", "damage [0,0 400,800]", "present Content"}));
+}
+
+TEST(FramePlanCapability, BlurPassesRenderIntoThePyramidLevelsOfARendererThatCan) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_quad(quadAt(20, 20, 100, 100));
+    scene.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(scene, glassAt(100, 300, 100, 100));
+
+    FramePlanInputs in = downOnly();
+    in.pyramid_levels_are_targets = true;
+    FramePlanner planner;
+    const Lines plan = only(planOf(planner, scene, in), {"copy", "down", "up"});
+    EXPECT_EQ(plan, (Lines{
+        "copy Scene>Background.0 [0,0 400,800]",
+        "down Scene>Background.Level1 1.5 [0,0 200,400]",
+        "down Background.Level1>Background.Level2 2.2 [0,0 100,200]",
+        "down Background.Level2>Background.Level3 2.5 [0,0 50,100]",
+        // The rectangles of FramePlanDownOnly.ARegionIsGrownByWhatTheShorterChainReaches, and
+        // no copy out of Half, Quarter and Eighth.
+        "copy Scene>Local.0 [44,244 256,456]",
+        "down Scene>Local.Level1 1.5 [8,108 142,242]",
+        "down Local.Level1>Local.Level2 2.2 [6,56 69,119]",
+        "down Local.Level2>Local.Level3 2.5 [5,30 32,57]",
+    }));
+    // The capability means nothing with the full chain, whose passes need targets of their own.
+    FramePlanInputs fullChain;
+    fullChain.pyramid_levels_are_targets = true;
+    FramePlanner full;
+    EXPECT_EQ(planOf(full, scene, fullChain), planOf(scene));
+}
+
+TEST(FramePlanCapability, AChangeOfCapabilityKeepsNothing) {
+    GlassScene scene = pageUnderBar();
+    const auto changed = [&](const std::function<void(FramePlanInputs&)>& change) {
+        FramePlanner planner;
+        planOf(planner, scene, keeping());
+        EXPECT_EQ(planOf(planner, scene, keeping()), (Lines{"present Composite"}));
+        FramePlanInputs in = keeping();
+        change(in);
+        return planOf(planner, scene, in).front();
+    };
+    EXPECT_EQ(changed([](FramePlanInputs& in) { in.simple_quad_pipeline = true; }), "clear into Content");
+    EXPECT_EQ(changed([](FramePlanInputs& in) { in.quarter_res_wallpaper = true; }), "clear into Content");
+    EXPECT_EQ(changed([](FramePlanInputs& in) { in.down_only_pyramid = true; }), "clear into Content");
+    // Meaningless without down_only_pyramid, and how damage is rounded changes nothing kept.
+    EXPECT_EQ(changed([](FramePlanInputs& in) { in.pyramid_levels_are_targets = true; }), "present Composite");
+    EXPECT_EQ(changed([](FramePlanInputs& in) { in.damage_tile_px = 16; }), "present Composite");
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a kept picture was drawn from besides the scene.
+// ---------------------------------------------------------------------------------------------
+
+TEST(FramePlanAtlas, ABackgroundWithGlyphsIsOfTheAtlasPackingItWasDrawnWith) {
+    const auto scene = [](bool glyphInBackground) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        if (glyphInBackground) s.push_mono_sprite(spriteAt(20, 20, 20, 30, kSpriteVibrancyNone));
+        s.active_layer = CompositorLayer::Content;
+        s.push_quad(quadAt(100, 100, 40, 40));
+        return s;
+    };
+    const auto epoch = [](uint32_t e) {
+        FramePlanInputs in;
+        in.atlas_epoch = e;
+        return in;
+    };
+    // The same sprite, with the same atlas coordinates, is another glyph after a repacking.
+    FramePlanner planner;
+    planOf(planner, scene(true), epoch(1));
+    EXPECT_EQ(planOf(planner, scene(true), epoch(1)).front(), "restore Background [0,0 400,800]");
+    EXPECT_EQ(planOf(planner, scene(true), epoch(2)).front(), "clear");
+    EXPECT_EQ(planOf(planner, scene(true), epoch(2)).front(), "restore Background [0,0 400,800]");
+    // A background drawn from the scene alone is kept across it.
+    FramePlanner plain;
+    planOf(plain, scene(false), epoch(1));
+    EXPECT_EQ(planOf(plain, scene(false), epoch(2)).front(), "restore Background [0,0 400,800]");
+}
+
+TEST(FramePlanAtlas, PolySpritesOfTheRenderersOwnTextureAreOfThatTexture) {
+    const auto scene = [](bool inBackground, uint64_t texture) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        PolySpriteInstance emoji{};
+        emoji.x = 20; emoji.y = 20; emoji.w = 30; emoji.h = 30;
+        if (inBackground) s.push_poly_sprite(emoji, texture);
+        s.active_layer = CompositorLayer::Content;
+        if (!inBackground) s.push_poly_sprite(emoji, texture);
+        s.push_quad(quadAt(100, 100, 40, 40));
+        return s;
+    };
+    FramePlanInputs replaced;
+    replaced.lost = kFrameLostSpriteTexture;
+
+    // The renderer starts drawing them from another texture (the first colour glyph): a
+    // background that has one is drawn again.
+    FramePlanner planner;
+    planOf(planner, scene(true, 0));
+    EXPECT_EQ(planOf(planner, scene(true, 0)).front(), "restore Background [0,0 400,800]");
+    EXPECT_EQ(planOf(planner, scene(true, 0), replaced).front(), "clear");
+    EXPECT_EQ(planOf(planner, scene(true, 0)).front(), "restore Background [0,0 400,800]");
+    // One that has none is kept.
+    FramePlanner apart;
+    planOf(apart, scene(false, 0));
+    EXPECT_EQ(planOf(apart, scene(false, 0), replaced).front(), "restore Background [0,0 400,800]");
+
+    // Kept layers are drawn again, over the background when that is still good.
+    FramePlanner keeper;
+    planOf(keeper, scene(false, 0), keeping());
+    EXPECT_EQ(planOf(keeper, scene(false, 0), keeping()), (Lines{"present Content"}));
+    const Lines again = planOf(keeper, scene(false, 0), keeping(kFrameLostSpriteTexture));
+    EXPECT_EQ(again, (Lines{
+        "restore Background [0,0 400,800] into Content",
+        "poly #0x1 reads Background into Content", "quad #1x1 reads Background into Content",
+        "damage [0,0 400,800]", "present Content",
+    }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Damage in whole tiles (FramePlanInputs::damage_tile_px).
+// ---------------------------------------------------------------------------------------------
+
+TEST(FramePlanDamageTiles, DamageIsGrownOutToWholeTilesWhenARendererAsksForThem) {
+    const auto plan = [](uint32_t tile) {
+        FramePlanner planner;
+        FramePlanInputs in = keeping();
+        in.damage_tile_px = tile;
+        planOf(planner, pageUnderBar(), in);
+        return planOf(planner, pageUnderBar(pageWith(0.9f)), in);
+    };
+    // As FramePlanRetained.ContentThatChangesFarFromTheOverlayIsRedrawnWhereItChanged.
+    const Lines exact = {
+        "restore Background [17,17 63,63] into Content",
+        "quad #1x2 reads Background into Content in [17,17 63,63]",
+        "copy Content>Composite [17,17 63,63]",
+        "damage [17,17 63,63]",
+        "present Composite",
+    };
+    EXPECT_EQ(plan(0), exact);
+    EXPECT_EQ(plan(1), exact);
+    EXPECT_EQ(plan(16), (Lines{
+        "restore Background [16,16 64,64] into Content",
+        "quad #1x2 reads Background into Content in [16,16 64,64]",
+        "copy Content>Composite [16,16 64,64]",
+        "damage [16,16 64,64]",
+        "present Composite",
+    }));
+    EXPECT_EQ(only(plan(24), {"damage"}), (Lines{"damage [0,0 72,72]"}));
+}
+
+TEST(FramePlanDamageTiles, ATileStopsAtTheEdgeOfTheTarget) {
+    // 400 x 800 is not a multiple of 96.
+    const auto scene = [](float fill) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        QuadInstance q = quadAt(370, 772, 20, 20);
+        q.fill_r = q.fill2_r = fill;
+        s.push_quad(q);
+        return s;
+    };
+    FramePlanner planner;
+    FramePlanInputs in = keeping();
+    in.damage_tile_px = 96;
+    planOf(planner, scene(0.1f), in);
+    EXPECT_EQ(only(planOf(planner, scene(0.9f), in), {"damage"}), (Lines{"damage [288,768 400,800]"}));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The target is the bare background until something is drawn over it.
+// ---------------------------------------------------------------------------------------------
+
+TEST(FramePlan, AnOverlayOverTheBareBackgroundReadsTheBackgroundPyramid) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(scene, glassAt(100, 300, 100, 100));
+
+    // A capture of the target for the overlay would be the Background pyramid over again.
+    EXPECT_EQ(planOf(scene), joined({
+        {"clear", "quad #0x1 reads Background"},
+        wholeCapture("Background"),
+        {"glass BgRim #0x1 +interior reads Background", "quad #1x1 reads Background", "glass FgSingle #0x1 reads Background", "present"},
+    }));
+
+    // With anything drawn between the two it is captured for.
+    GlassScene under = emptyScene();
+    pushWallpaper(under);
+    pushContentDot(under);
+    under.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(under, glassAt(100, 300, 100, 100));
+    EXPECT_EQ(countOf(planOf(under), "copy Scene>Local.0"), 1u);
+    // Content that cannot draw is nothing drawn.
+    GlassScene parked = emptyScene();
+    pushWallpaper(parked);
+    parked.active_layer = CompositorLayer::Content;
+    parked.push_quad(quadAt(0, 2000, 40, 40));
+    parked.active_layer = CompositorLayer::Overlay;
+    pushGlassCard(parked, glassAt(100, 300, 100, 100));
+    EXPECT_EQ(countOf(planOf(parked), "copy Scene>Local.0"), 0u);
+    EXPECT_EQ(countOf(planOf(parked), "glass BgRim #0x1 +interior reads Background"), 1u);
+}
+
+TEST(FramePlanRetained, AnOverlayOverABareBackgroundKeepsReadingItWhenContentComesAndGoes) {
+    const auto scene = [](bool withContent) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        if (withContent) s.push_quad(quadAt(20, 20, 40, 40));
+        s.active_layer = CompositorLayer::Overlay;
+        s.push_glass_fg(s.push_glass_bg(glassAt(50, 700, 300, 60)));
+        return s;
+    };
+    FramePlanner planner;
+    const Lines bare = planOf(planner, scene(false), keeping());
+    EXPECT_EQ(countOf(bare, "copy Content>Local"), 0u);
+    EXPECT_EQ(countOf(bare, "glass BgSingle #0x1 +interior reads Background into Composite"), 1u);
+    // Content arrives: now there is something to capture, where the glass reads it.
+    const Lines with = planOf(planner, scene(true), keeping());
+    EXPECT_EQ(countOf(with, "copy Content>Local.0 [0,644 400,800]"), 1u);
+    // It is far from the glass, which is left as it was drawn: reading the background there.
+    EXPECT_EQ(countOf(with, "glass"), 0u);
+    // And goes: the content target is the background again.
+    const Lines gone = planOf(planner, scene(false), keeping());
+    EXPECT_EQ(countOf(gone, "copy Content>Local"), 0u);
+    EXPECT_EQ(only(gone, {"restore", "damage"}), (Lines{"restore Background [17,17 63,63] into Content", "damage [17,17 63,63]"}));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Damage of very many rectangles.
+// ---------------------------------------------------------------------------------------------
+
+TEST(FramePlanRetained, AThousandMovedInstancesAreMergedInOnePassOverThem) {
+    // A list scrolled by a row: 1000 small quads all over the screen, each moved, which is
+    // 2000 rectangles of damage (where each was and where it is).
+    const auto scene = [](float dy) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        for (int i = 0; i < 1000; ++i) {
+            s.push_quad(quadAt(static_cast<float>(i % 25) * 16.0f, static_cast<float>(i / 25) * 20.0f + dy, 8, 8));
+        }
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(0), keeping());
+    const Lines plan = planOf(planner, scene(7), keeping());
+    // Most of the screen: drawn whole.
+    EXPECT_EQ(only(plan, {"restore", "damage"}), (Lines{"restore Background [0,0 400,800] into Content", "damage [0,0 400,800]"}));
+    // Pair by pair over 2000 rectangles would be millions of comparisons; they are gathered
+    // into kMaxDamageRectsToMerge first.
+    const size_t n = FramePlanner::kMaxDamageRectsToMerge;
+    EXPECT_LE(planner.damage_comparisons(), n * n);
+    EXPECT_GT(planner.damage_comparisons(), 0u);
+}
+
+TEST(FramePlanRetained, MergingDamageIsBoundedWhenNothingIsNearAnythingElse) {
+    // The most work merging can be: one small quad in each cell of the grid, each too far from
+    // the next to be merged with it for nearness, so they are merged two at a time by cost.
+    const auto scene = [](float fill) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        for (int i = 0; i < 64 * 3; ++i) {
+            // Three in each cell of 50 x 100 points, on top of one another.
+            QuadInstance q = quadAt(23.0f + static_cast<float>((i / 3) % 8) * 50.0f, 48.0f + static_cast<float>((i / 3) / 8) * 100.0f, 4, 4);
+            q.fill_r = q.fill2_r = fill + static_cast<float>(i % 3) * 0.01f;
+            s.push_quad(q);
+        }
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(0.1f), keeping());
+    const Lines plan = planOf(planner, scene(0.9f), keeping());
+    EXPECT_LE(countOf(plan, "damage"), FramePlanner::kMaxDamageRects);
+    const size_t n = FramePlanner::kMaxDamageRectsToMerge;
+    // n rectangles after the grid; each of at most n merges looks at every pair at most twice.
+    EXPECT_GT(planner.damage_comparisons(), n * n);
+    EXPECT_LE(planner.damage_comparisons(), n * n * n);
+}
+
+TEST(FramePlanRetained, ManyRectanglesInOnePlaceAreStillRedrawnInPart) {
+    // 200 quads that change inside one corner are not the whole screen.
+    const auto scene = [](float fill) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        for (int i = 0; i < 200; ++i) {
+            QuadInstance q = quadAt(10.0f + static_cast<float>(i % 20) * 6.0f, 10.0f + static_cast<float>(i / 20) * 6.0f, 4, 4);
+            q.fill_r = q.fill2_r = fill;
+            s.push_quad(q);
+        }
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(0.1f), keeping());
+    EXPECT_EQ(only(planOf(planner, scene(0.9f), keeping()), {"damage"}), (Lines{"damage [7,7 131,71]"}));
+}
+
+// ---------------------------------------------------------------------------------------------
+// How far a capture and a glass reach.
+// ---------------------------------------------------------------------------------------------
+
+TEST(FramePlanReach, ThePadsCoverWhatEachBlurPassReads) {
+    // In whole texels of the source, from the centre of a rendered texel (frame_plan.hpp).
+    EXPECT_EQ(FramePlanner::blur_down_reach(FramePlanner::kBlurOffsetHalf), 3u);    // 13 taps, the far ones 1.95 away
+    EXPECT_EQ(FramePlanner::blur_down_reach(FramePlanner::kBlurOffsetQuarter), 3u); // 5 taps, 2.2 away
+    EXPECT_EQ(FramePlanner::blur_down_reach(FramePlanner::kBlurOffsetEighth), 4u);  // 5 taps, 2.5 away
+    EXPECT_EQ(FramePlanner::blur_down_source_pad(FramePlanner::kPadEighth, FramePlanner::kBlurOffsetEighth), 22u);
+    EXPECT_EQ(FramePlanner::blur_down_source_pad(FramePlanner::kPadQuarter, FramePlanner::kBlurOffsetQuarter), 49u);
+    EXPECT_EQ(FramePlanner::blur_up_source_pad(FramePlanner::kPadBlur2, FramePlanner::kBlurOffsetBlur2), 9u);
+    EXPECT_EQ(FramePlanner::blur_up_source_pad(FramePlanner::kPadBlur1, FramePlanner::kBlurOffsetBlur1), 5u);
+    // The Blur2 pass has no texel to spare: a wider kernel needs a wider Eighth (the
+    // static_asserts under FramePlanner refuse to compile it).
+    EXPECT_GT(FramePlanner::blur_up_source_pad(FramePlanner::kPadBlur2, 2.6), FramePlanner::kPadEighth);
+    EXPECT_GT(FramePlanner::blur_down_source_pad(FramePlanner::kPadEighth, 4.6), FramePlanner::kPadQuarter);
+}
+
+TEST(FramePlanReach, AGlassReadsAsFarAsItRefracts) {
+    GlassInstance g = glassAt(100, 300, 100, 100);
+    // What a scene builder states today: nowhere near the least pad.
+    g.refract_strength = 10.0f;
+    EXPECT_EQ(FramePlanner::backdrop_read_pad(g), FramePlanner::kBackdropReadPadPts);
+    g.refract_strength = 25.0f;
+    EXPECT_EQ(FramePlanner::backdrop_read_pad(g), FramePlanner::kBackdropReadPadPts);
+    // 60 * 1.22 * 1.15 * 1.08 = 90.9, and one point.
+    g.refract_strength = 60.0f;
+    EXPECT_NEAR(FramePlanner::backdrop_read_pad(g), 91.9, 0.05);
+    g.refract_strength = -60.0f;
+    EXPECT_NEAR(FramePlanner::backdrop_read_pad(g), 91.9, 0.05);
+    JfaGlassInstance jg = jfaAt(100, kJfaShapeGlyphMask);
+    jg.refract_strength = 60.0f;
+    EXPECT_NEAR(FramePlanner::backdrop_read_pad(jg), 67.6, 0.05);
+}
+
+TEST(FramePlanReach, ACaptureIsAsWideAsTheStrongestRefractionReads) {
+    const auto capture = [](float strength) {
+        GlassScene scene = emptyScene();
+        pushContentDot(scene);
+        scene.active_layer = CompositorLayer::Overlay;
+        GlassInstance g = glassAt(150, 300, 100, 100);
+        g.refract_strength = strength;
+        pushGlassCard(scene, g);
+        return only(planOf(scene), {"copy Scene>Local.0"});
+    };
+    // [110,260 290,440] grown by 16 pixels, as for every glass until now.
+    EXPECT_EQ(capture(0.0f), (Lines{"copy Scene>Local.0 [94,244 306,456]"}));
+    EXPECT_EQ(capture(10.0f), capture(0.0f));
+    EXPECT_EQ(capture(25.0f), capture(0.0f));
+    // 60: 91.9 points around the glass, [58.1,208.1 341.9,491.9], grown by 16 pixels. A
+    // capture 40 points around it would end 52 points short of what the rim reads.
+    EXPECT_EQ(capture(60.0f), (Lines{"copy Scene>Local.0 [42,192 358,508]"}));
+}
+
+TEST(FramePlanReach, ContentWithinReachOfAStronglyRefractingGlassRedrawsIt) {
+    // A quad 70 points above the bar changes: beyond the 40 points and the blur's reach
+    // (108 pixels) of FramePlanRetained.ContentThatChangesBeyondThatReachLeavesTheGlassAlone
+    // taken together it would not be, but this bar bends light from 92 points away.
+    const auto scene = [](float fill, float strength) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        QuadInstance q = quadAt(180, 480, 40, 10);
+        q.fill_r = q.fill2_r = fill;
+        s.push_quad(q);
+        s.active_layer = CompositorLayer::Overlay;
+        GlassInstance bar = glassAt(50, 700, 300, 60);
+        bar.refract_strength = strength;
+        s.push_glass_fg(s.push_glass_bg(bar));
+        return s;
+    };
+    const auto redrawsGlass = [&](float strength) {
+        FramePlanner planner;
+        planOf(planner, scene(0.1f, strength), keeping());
+        return countOf(planOf(planner, scene(0.9f, strength), keeping()), "glass") != 0;
+    };
+    // The quad's damage ends at y = 493; grown by 108 it ends at 601. The bar reads from 660
+    // with the least pad, from 608.1 (607 in pixels, less one) at strength 60.
+    EXPECT_FALSE(redrawsGlass(10.0f));
+    EXPECT_FALSE(redrawsGlass(60.0f));
+    EXPECT_TRUE(redrawsGlass(70.0f)); // 107.2 points: from 592.8
 }
 
 } // namespace
