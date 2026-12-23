@@ -1,0 +1,864 @@
+# glass_kit：液态玻璃组件库
+
+`glass_kit` 是一个 Valdi 模块（`//valdi_glass/glass_kit`），提供液态玻璃表面和建在它们之上的控件、主题、尺寸、状态仓库和手势。展馆应用 `valdi_tsx_app` 是它的第一个使用者。
+
+**规则：应用是使用者。** 应用只从 `glass_kit/src/...` 导入，不改库里的行为来迁就某个页面；库不导入任何应用代码。库里没有的东西先在应用里写，证明通用后再搬进库（`GlassDeferred`、`GlassPager` 都是这样来的）。
+
+所有公开符号都从 `glass_kit/src/index.ts` 再导出，也可以直接从各自的文件导入：
+
+```tsx
+import { GlassButton } from 'glass_kit/src/GlassButton';
+```
+
+## 目录
+
+1. [写法约定](#1-写法约定)
+2. [分层](#2-分层)
+3. [属性与材质](#3-属性与材质)
+4. [表面原语](#4-表面原语)
+5. [按压](#5-按压)
+6. [控件](#6-控件)
+7. [容器与浮层](#7-容器与浮层)
+8. [主题](#8-主题)
+9. [尺寸（metrics）](#9-尺寸metrics)
+10. [动效与几何](#10-动效与几何)
+11. [状态仓库（stores）](#11-状态仓库stores)
+12. [手势](#12-手势)
+13. [分页、在场与延迟构建](#13-分页在场与延迟构建)
+14. [展馆是怎么用它的](#14-展馆是怎么用它的)
+15. [检查](#15-检查)
+
+## 1. 写法约定
+
+Valdi 不是 React：组件是类，`onRender()` 返回 `void`，JSX 是语句而不是返回值，属性从 `this.viewModel` 读，状态用 `StatefulComponent` 的 `setState`。下面每个条目的片段都是某个组件 `onRender()` 里的语句，完整形态是：
+
+```tsx
+import { Component } from 'valdi_core/src/Component';
+import { GlassButton } from 'glass_kit/src/GlassButton';
+
+interface SaveBarViewModel {
+  onSave: () => void;
+}
+
+export class SaveBar extends Component<SaveBarViewModel> {
+  onRender(): void {
+    <view padding={12}>
+      <GlassButton label="保存" role="prominent" onTap={this.viewModel.onSave} />
+    </view>;
+  }
+}
+```
+
+对整个库都成立的几条：
+
+- **组件会保留不再给它的属性。** 一个元素上一次渲染带了某个属性、这一次不带，它仍是旧值。会来回切换的属性两头都要写明。`GlassMaterials.selection` 和 `thumb` 因此显式写了 `glassMode: 'frosted'`：选中胶囊按住时变成 `lens`，松开要变回去。
+- **`glassMode` 要说出来。** 不写 `glassMode` 的表面在模糊低于 0.45 时是透镜（这是该属性出现之前的行为）。模糊小或会变化的表面必须写 `'frosted'` 或 `'lens'`。
+- **玻璃不采样玻璃。** 玻璃里再放一块磨砂玻璃，它显示的是壁纸而不是父玻璃，看上去像补丁；场景构建器把它降为只有色调的平台（platter）。玻璃里的凹陷区域用 `GlassPlatter`，不要嵌套 `LiquidGlass`。透镜（`glassMode="lens"`）是例外，它在另一块玻璃里仍然显示背景。
+- **同一父元素下，两个不同的组件类不能用同一个 key。** Valdi 渲染时抛出 `Duplicate Component ... for resolved key`（`valdi_core/src/Renderer.ts`）。同一位置条件渲染两种组件时，给它们不同的 key。
+- **触摸目标不小于 44 点。** 画得更小的控件用 `touchExtension` / `touchArea` 把触摸区域补到 `GLASS_METRICS.height.touch`。
+- **跟手的改动不放进动画，其余放进动画。** 在 `this.animate(GlassMotion.xxx, () => { ... })` 里做的改动走弹簧；在外面做的立即生效，跟手指时正是要这样。
+- **主题从周围取。** 每个控件的主题是：自己的 `theme` 属性，否则最近的 `GlassThemeProvider`，否则 `DARK_GLASS_THEME`。
+
+## 2. 分层
+
+从下到上，上层只依赖下层：
+
+| 层 | 文件 | 内容 |
+|---|---|---|
+| 属性 | `GlassAttributes.ts`、`GlassAbi.generated.ts` | 引擎光学图层接受的属性名与取值，是 TypeScript 一侧唯一写出这些名字的地方 |
+| 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
+| 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
+| 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassSegmentedControl`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 容器与浮层 | `GlassOverlay.tsx`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、常驻分页、延迟构建 |
+| 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
+| 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
+| 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
+| 状态仓库 | `GlassStore.ts`、`GlassKeyboard.ts` | 控件之外的值与它的读者 |
+| 手势 | `GlassDrag.ts` | 一根手指拖一个元素 |
+
+## 3. 属性与材质
+
+### 属性类型（`GlassAttributes.ts`）
+
+`<custom-view>` 接受任意属性，拼错的名字在运行时无声失效；这些类型是防线，`tools/check_glass_attributes.mjs` 再核对它们与 C++ 绑定（`SkipGlassLayers.cpp`）一致。
+
+| 类型 | 含义 |
+|---|---|
+| `SurfaceViewAttributes` | 表面转发给底层图层的普通视图属性：`View` 去掉 `ref` 与 `key` |
+| `OpticalAttributes` | 每个光学图层都接受的：`squircleN`（超椭圆指数）、`backgroundColorEnd` 与 `gradAngle`（两色渐变）、`aiAura`（焦点流光）、`hasShadow` / `shadowBlur` / `shadowOffsetY` / `shadowColor`、`compositorLayer`、`clipToBounds` |
+| `CompositorLayer` | `'background' \| 'content' \| 'overlay'`：元素进合成器三层中的哪一层 |
+| `LiquidGlassOptics` | 玻璃的光学参数：`glassBlurRadius`（共享模糊金字塔的级别，0 为清晰）、`glassMode`、`glassTint`、`bevelWidth`、`innerBevelWidth`、`refractStrength`、`rimIntensity`、`edrSpecularGain`（高光高出 SDR 白的增益）、`saturation`、`vibrancyLift`、`innerShadowStrength`、`outerStrokeAlpha`、`mergeGroup`（同一非零组号的表面靠近时融成一滴）、`glassMaterial`、`materialFlags`（原始位域，只在 `glassMaterial` 叫不出名字时用）、`velX` / `velY`（速度，点每秒，用来沿运动方向拉伸） |
+| `GlassMode` | `'frosted' \| 'lens'`：磨砂，或把背景清晰放大的透镜 |
+| `GlassMaterial` | `'liquid' \| 'crystal' \| 'opal' \| 'acrylic' \| 'vinyl'`：引擎的材质档，由场景 ABI 生成 |
+| `OpticalViewModel` | `SurfaceViewAttributes` + `OpticalAttributes` |
+| `LiquidGlassViewModel` | `OpticalViewModel` + `LiquidGlassOptics` |
+| `JfaGlassViewModel` | `LiquidGlassViewModel` + `jfaShapeKind`（内置轮廓的序号） |
+| `VariableBlurViewModel` | `OpticalViewModel` + `varBlurMaxLod`（渐变远端达到的模糊级别） |
+| `MeshGradientViewModel` | `OpticalViewModel` + `meshColors`（九个 `0xRRGGBB` 数，自左上逐行）、`meshTime`（动画相位，秒） |
+
+### `GlassMaterials`、`GlassMaterialName`
+
+按角色命名的光学预设，展开到表面上；写在展开之后的属性覆盖预设：
+
+```tsx
+<LiquidGlass {...GlassMaterials.card} glassTint={theme.surfaceTint} borderRadius={GLASS_METRICS.radius.card} />;
+```
+
+| 名字 | 角色 |
+|---|---|
+| `card` | 内容卡片，色调用 `theme.surfaceTint` |
+| `panel` | 放多个控件的卡片：浅倒角，边缘附近不变形 |
+| `stage` | 只展示一个控件或读数的卡片：深倒角、柔边 |
+| `pane` | 桌面尺寸布局里的大卡片 |
+| `row` | 列表行，或在列表里充当一行的卡片 |
+| `tile` | 一排里可点的磁贴 |
+| `chip` | 壁纸上的小胶囊：筛选项、行操作、状态条 |
+| `droplet` | 通过共同的 `mergeGroup` 与邻居融合的胶囊 |
+| `sheet` | 内容之上的面板、菜单、提示框：更磨砂，文字可读 |
+| `modal` | 占据屏幕的对话框、选择器、推入页 |
+| `menu` | 菜单，或贴在面板上的按钮 |
+| `chrome` | 浮动的界面框架：标签栏、工具栏按钮，色调用 `theme.chromeTint` |
+| `control` | 表面上的按钮或其他控件，色调用 `theme.controlFill` 或某个角色色 |
+| `selection` | 标签栏或分段控件里标出选中项的胶囊，色调用 `theme.selectionTint` |
+| `thumb` | 静止的滑块拇指，色调用 `theme.thumbFill` |
+| `lens` | 清澈的放大水滴，被按住的拇指变成它 |
+
+要点：预设只在色调两种主题下都相同时才自带色调（只有 `lens`），其余的色调取自主题；预设没写的光学量保持引擎默认值；玻璃里的凹陷是 `GlassPlatter`，不是材质。
+
+## 4. 表面原语
+
+五个组件都是 `<custom-view>` 的薄包装，把 viewModel 里除 `children` 外的属性原样传下去，子元素画在槽里。图层类名在所有平台相同，因为引擎自己绘制每个平台。
+
+### `OpticalView`
+
+普通容器，可带渐变、阴影和合成层路由。viewModel：`OpticalViewModel`。
+
+```tsx
+<OpticalView width={120} height={32} borderRadius={16} backgroundColor={theme.accent} boxShadow="0 1 4 rgba(0,0,0,0.24)" />;
+```
+
+### `LiquidGlass`
+
+折射的液态玻璃表面，子元素画在它的背景与高光之间。viewModel：`LiquidGlassViewModel`。给了 `onTap` 就显示按压反馈：折射加 9，高光增益抬到不低于 2.4。
+
+```tsx
+<LiquidGlass
+  {...GlassMaterials.card}
+  glassTint={theme.surfaceTint}
+  borderRadius={GLASS_METRICS.radius.card}
+  padding={GLASS_METRICS.spacing.cardPadding}
+>
+  <label {...GLASS_METRICS.type.title} value="标题" color={theme.primaryText} />
+</LiquidGlass>;
+```
+
+要点：模糊小或会变的表面写明 `glassMode`；不要在玻璃里嵌套磨砂玻璃（见第 1 节）；没有 `onTap` 时不挂任何触摸处理。
+
+### `JfaGlass`
+
+内置轮廓形状的液态玻璃，而不是圆角矩形。viewModel：`JfaGlassViewModel`（多一个 `jfaShapeKind`）。它不是 `PressableComponent`，给它 `onTap` 只是普通的点击，没有按压反馈。
+
+```tsx
+<JfaGlass width={56} height={56} jfaShapeKind={1} bevelWidth={14} refractStrength={14} />;
+```
+
+### `VariableBlur`
+
+背景模糊沿渐变逐渐加深的带子，如滚动工具栏下方。viewModel：`VariableBlurViewModel`。
+
+```tsx
+<VariableBlur width="100%" height={46} varBlurMaxLod={2.2} />;
+```
+
+### `MeshGradient`
+
+动画网格渐变，通常作玻璃后面的壁纸。viewModel：`MeshGradientViewModel`。`GlassTheme.wallpaper` 就是它要的九个数。
+
+```tsx
+<MeshGradient compositorLayer="background" position="absolute" left={0} top={0} width="100%" height="100%" meshColors={theme.wallpaper} />;
+```
+
+## 5. 按压
+
+### `PressableComponent`、`TappableViewModel`、`PressState`、`PRESSED_DIM`
+
+`PressableComponent<ViewModel extends TappableViewModel>` 是显示按下态的元素的基类。`TappableViewModel` 是拥有者给的三个处理器：`onTap`、`onTouchStart`、`onTouchEnd`。`PressState` 是 `{ pressed: boolean }`。`PRESSED_DIM`（0.58）是自带填充色的元素按下时的不透明度倍数。
+
+子类在拥有者给了 `onTap`（`this.tappable`）时，用 `this.onPressStart`、`this.onPressEnd`、`this.onPressTap` 渲染元素，并按 `this.state.pressed` 着色：
+
+```tsx
+class Key extends PressableComponent<TappableViewModel> {
+  onRender(): void {
+    <view
+      opacity={this.state.pressed ? PRESSED_DIM : 1}
+      onTouchStart={this.onPressStart}
+      onTouchEnd={this.onPressEnd}
+      onTap={this.onPressTap}
+    />;
+  }
+}
+```
+
+要点：嵌套的可按元素里只有手指下最里面的那个显示按下；拥有者的 `onTap` 在 `GlassMotion.select` 的动画事务里运行，它改动的东西随松手一起动画。
+
+### `GlassPressable`、`GlassPressableViewModel`
+
+可点的 `<view>`，手指在上面时变暗。接受视图的全部属性（`SurfaceViewAttributes`），所以可以原地替换一个 `<view>`。
+
+```tsx
+<GlassPressable height={44} justifyContent="center" onTap={this.onOpen}>
+  <label {...GLASS_METRICS.type.body} value="打开" color={theme.primaryText} />
+</GlassPressable>;
+```
+
+## 6. 控件
+
+除另有说明外，控件都有可选的 `theme?: GlassTheme`（替换周围 `GlassThemeProvider` 的主题）。
+
+### `GlassButton`、`GlassButtonViewModel`、`GlassButtonRole`
+
+胶囊玻璃按钮，占满父元素的宽度。字段：`label`、`onTap`、`role`（`'normal' | 'prominent' | 'destructive'`，默认 `normal`；`prominent` 用强调色调，`destructive` 用红）、`height`（默认 44）。
+
+```tsx
+<GlassButton label="删除" role="destructive" onTap={this.onDelete} />;
+```
+
+要点：它自己是玻璃（`GlassMaterials.control`），放在玻璃卡片里会被场景构建器降为只有色调；卡片里的次要动作用 `GlassPillButton`。
+
+### `GlassIconButton`、`GlassIconButtonViewModel`
+
+装一个图标的圆形浮动玻璃按钮。字段：`icon`（`GlassIconName`）、`onTap`、`accessibilityLabel`（必填）、`size`（直径，默认 44）、`mergeGroup`、`material`（`GlassMaterial`，默认 `liquid`）。
+
+```tsx
+<GlassIconButton icon="search" accessibilityLabel="搜索" onTap={this.onSearch} />;
+```
+
+### `GlassPillButton`、`GlassPillButtonViewModel`
+
+玻璃表面上次要动作用的扁平小胶囊（“完成”“撤销”“重置”），按下变暗。字段：`label`、`onTap`、`icon`（标签前）、`trailingIcon`（标签后）、`prominent`（带强调色：表面的主动作，或处于开的开关；默认否）、`fillColor` / `contentColor`（彩色表面上替换填充与文字色），以及视图的全部属性。
+
+```tsx
+<GlassPillButton label="完成" prominent onTap={this.onDone} />;
+```
+
+要点：宽度随标签，除非给了宽度或让它伸展；高 28 点（`height.pill`），触摸区域上下各补到 44 点。
+
+### `GlassToggle`、`GlassToggleViewModel`
+
+胶囊开关，旋钮在手指下拉长，在两个位置间走弹簧。字段：`value`、`onChange(value)`、`accessibilityLabel`。
+
+```tsx
+<GlassToggle value={this.state.wifi} onChange={this.onWifiChange} accessibilityLabel="无线局域网" />;
+```
+
+要点：受控组件，拥有者必须在 `onChange` 里更新 `value`；`onChange` 在点击动画里运行，所以旋钮会弹过去。尺寸固定 52×30。
+
+### `GlassSlider`、`GlassSliderViewModel`
+
+胶囊滑块：手指落下时填充到手指处，一比一跟随，拖过远端时橡皮筋。占满父宽。字段：`value`（0 到 1）、`onChange(value)`（变化时连续调用）、`onCommit(value)`（手指抬起时一次）、`step`（把取值限制为该分数的倍数；默认连续）、`accessibilityLabel`。
+
+```tsx
+<GlassSlider value={this.state.volume} onChange={this.onVolume} onCommit={this.onVolumeCommit} />;
+```
+
+要点：拥有者不必每次都把值喂回来，滑块在拥有者跟不上时自己保持手指下的值；触摸被周围的滚动拿走时，值回到手指落下时的值，不调用 `onCommit`（见第 12 节）。
+
+### `GlassRangeSlider`、`GlassRangeSliderViewModel`
+
+两个玻璃拇指选一段范围。触摸抓住较近的拇指，它到手指处并在按住时变成清澈水滴。占满父宽。字段：`lower`、`upper`（0 到 1）、`onChange(lower, upper)`、`onCommit(lower, upper)`、`minimumSpan`（两端最小间距，默认 0.12）、`accessibilityLabel`。
+
+```tsx
+<GlassRangeSlider lower={this.state.from} upper={this.state.to} onChange={this.onRange} />;
+```
+
+### `GlassLoupeSlider`、`GlassLoupeSliderViewModel`
+
+细轨滑块，拇指到手指处并在按住时变成放大水滴。占满父宽。字段：`value`、`onChange`、`onCommit`、`tickCount`（均匀刻度数，含两端；默认无）、`accessibilityLabel`。
+
+```tsx
+<GlassLoupeSlider value={this.state.zoom} tickCount={5} onChange={this.onZoom} />;
+```
+
+要点：有刻度时，松手处离某个刻度不到轨道的 4.5% 就吸附上去，吸附后的值经 `onChange` 和 `onCommit` 报出。
+
+### `GlassSegmentedControl`、`GlassSegmentedControlViewModel`
+
+一排互斥的分段，带玻璃选中胶囊。按住胶囊把它提成水滴跟着手指，松开弹到最近的分段；点别的分段选中它。占满父宽。字段：`labels`、`selectedIndex`、`onChange(index)`、`height`（轨道高，默认 40）。
+
+```tsx
+<GlassSegmentedControl labels={['日', '周', '月']} selectedIndex={this.state.range} onChange={this.onRangeChange} />;
+```
+
+要点：受控；拖动期间不报选择，松手时才调用 `onChange`；轨道低于 40 时标签小一号。
+
+### `GlassTabBar`、`GlassTabBarViewModel`、`GlassTabBarItem`
+
+浮动玻璃标签栏，玻璃透镜滑到选中的标签。占满父宽，各标签平分宽度。字段：`items`（`GlassTabBarItem`：`label`、`icon`（收起时显示在标签前）、`badged`（未选中时显示未读点））、`selectedIndex`、`onChange(index)`、`minimized`（收成只显示选中项的一个胶囊）、`onExpand`（点收起的胶囊）、`mergeGroup`、`material`。
+
+```tsx
+<GlassTabBar items={TABS} selectedIndex={this.state.tab} onChange={this.onTabChange} />;
+```
+
+要点：只有栏自己的透镜走弹簧；拥有者在 `onChange` 里做的事（比如换页）不在那段动画里，换页是立即的。`items` 为空或 `selectedIndex` 越界时什么都不画。
+
+### `GlassTextField`、`GlassTextFieldViewModel`
+
+玻璃胶囊里的单行文本框，用平台的键盘和输入法：点哪里光标到哪里，组合中的文字带下划线显示。字段：`value`、`onChange(text)`、`onReturn(text)`（回车，之后停止编辑）、`onFocusChange(focused)`、`placeholder`、`secure`（每个字符显示圆点）、`avoidsKeyboard`（编辑时若键盘会盖住它，胶囊离位浮到键盘上方；默认开）、`enabled`、`glassMaterial`、`width`（默认 `'100%'`）、`marginTop`、`accessibilityLabel`；子元素是文字后的附件，如清除按钮。
+
+```tsx
+<GlassTextField value={this.state.query} placeholder="搜索" onChange={this.onQueryChange} />;
+```
+
+要点：避让键盘需要应用外层有 `GlassKeyboardProvider`，并由宿主上报键盘位置（见第 11 节）；没有它，`avoidsKeyboard` 不起作用。受控：`onChange` 里要更新 `value`。
+
+### `GlassMenuRow`、`GlassMenuRowViewModel`、`GlassMenuRowRole`
+
+菜单、气泡或操作列表里的一行，可带图标。自己没有填充：菜单的玻璃透出来，细线把它与下一行分开，手指下才出现填充。占满父宽。字段：`title`、`onTap`、`icon`、`role`（`'normal' | 'accent' | 'destructive'`，给标题和图标着色）、`selected`（单选菜单的行：是否被选中，选中的行带强调色薄层和对勾；动作行不要给）、`divided`（行下画细线，除最后一行外都给）、`centered`（标题居中，如操作列表）、`marginBottom`（除最后一行外给 `GLASS_METRICS.spacing.rowGap`）。
+
+```tsx
+<GlassMenuRow title="复制" icon="layers" divided marginBottom={GLASS_METRICS.spacing.rowGap} onTap={this.onCopy} />;
+```
+
+### `GlassIcon`、`GlassIconViewModel`、`GlassIconName`
+
+库内图标集里的线条图标，画成矢量，任何尺寸都清晰。字段：`name`、`size`（所在正方形的边长，默认 20）、`color`（默认主题的 `primaryText`）、`opacity`、四个 `margin*`。
+
+```tsx
+<GlassIcon name="check" size={18} color={theme.accentText} />;
+```
+
+`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record`。加图标是在 `GlassIcon.tsx` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
+
+### `GlassPlatter`、`GlassPlatterViewModel`
+
+玻璃表面里的凹陷区域：磁贴、按键、行。它是画在父玻璃上的一层淡填充，没有自己的背景、折射和边。字段：视图的全部属性，加 `light`（所在玻璃是否为浅色，决定用哪种填充；默认取周围主题）、`fillColor`（替换中性填充，用于带颜色的选中或着色状态）、`flat`（手指落上之前不填充，用于已有细线分隔的行；默认否）。给了 `onTap` 就显示按压反馈：中性填充加深，自带的填充变暗。
+
+```tsx
+<GlassPlatter height={44} borderRadius={GLASS_METRICS.radius.inset} justifyContent="center" onTap={this.onPick}>
+  <label {...GLASS_METRICS.type.body} value="选项" color={theme.primaryText} />
+</GlassPlatter>;
+```
+
+## 7. 容器与浮层
+
+### `GlassOverlay`、`GlassOverlayViewModel`、`GlassOverlayPlacement`、`GlassOverlayTransition`
+
+铺满所在元素的一层，把子元素呈现在其余内容之上。关闭时不接触摸，内容要么透明（渲染器整个跳过），要么在滑动过渡下停在屏幕外。
+
+字段：
+
+- `open`：是否显示。
+- `onDismiss`：点内容之外，或把内容拖走时调用。
+- `placement`（`GlassOverlayPlacement`）：`center`（默认）居中；`bottom` / `top` / `left` / `right` 贴那条边，沿边居中，除非内容自己的 `alignSelf` 另说；`free` 把定位交给内容自己，用于挂在别的元素上的表面。
+- `modal`：是否占据屏幕（外面的触摸到不了下面，点外面关闭）。横幅和提示条设为 `false`，浮在仍可用的屏幕上。默认 `true`。
+- `scrimColor`：模态浮层后面压暗用的颜色；不给就不压暗。
+- `edgeInset`：内容与所贴边之间留的空。
+- `transition`（`GlassOverlayTransition`）：`fade`（默认）在一小段位移上淡入淡出；`slide` 从所贴边之外整个移入。
+- `travel`：内容移动的距离。滑动的表面给自己的尺寸加边距，正好移出屏幕；不给时滑动走过整个浮层。
+- `dragToDismiss`：朝来的那条边拖，内容跟手，放得够远（75 点）或朝那边甩就关闭；反方向拖只拉伸一点再弹回。拖动在浮层任何位置都接。
+- `onDragOffsetChange(offset)`：内容朝它的边被拖了多远，反向拉伸时为负。
+
+```tsx
+<GlassOverlay open={this.viewModel.open} onDismiss={this.viewModel.onDismiss} placement="bottom" transition="slide" dragToDismiss>
+  <LiquidGlass {...GlassMaterials.sheet} glassTint={theme.panelTint} width="100%" height={320} />
+</GlassOverlay>;
+```
+
+要点：浮层跟随 `open`，要它有进出动画，就在 `animate(GlassMotion.open | GlassMotion.dismiss, ...)` 里改 `open`；把它放在要盖住的元素的最后一个子元素；它一直挂着（关闭时也在树里），这样才能做退出动画。
+
+`GlassPager` 与 `GlassDeferred` 见第 13 节。
+
+## 8. 主题
+
+### 模型
+
+主题分两步：**种子（seed）→ 求解出的令牌（tokens）**。
+
+- `GlassThemeSeed` 是一个主题与另一个的全部区别：`isLight`、`wallpaper`（九个 `#RRGGBB`，自左上逐行）、`accent`、可选的 `surface`（深色主题玻璃的色调色；不给时取壁纸模糊后的颜色、压到卡片的深度。浅色主题的玻璃总是中性的奶白，不看这个值）。
+- `makeGlassTheme(seed)` 由种子求出 `GlassTheme` 的每个令牌。每个令牌从“好看”的起点出发（例如卡片色调的不透明度 0.44），只在对比度不够时才往更深、更实的方向移动，移到刚好达标为止。
+
+**渲染模型。** 对比度不是在令牌之间量，而是在渲染器真正显示的颜色之间量（`GlassColor.ts`）：
+
+- `renderedOver(前景, 背景)`：半透明色在不透明背景上显示成什么，按前景的 alpha 在**线性光**里混合（不是 sRGB 数值的混合）。
+- `glassOver(tint, backdrop)`：带色调的玻璃在它模糊的背景上显示成什么：背景先过玻璃的自适应活力（饱和度围绕亮度抬升、略微提亮，亮背景上都更小），再与色调在线性光里混合。边、倒角和顶部光泽不算在内，它们提亮的是边缘，不是文字所在的面。
+- `contrast(a, b)`：两个不透明色**呈现后**的 WCAG 对比度。以标准范围呈现一帧时，线性 0.88 以上会被压缩，白色标签显示为约 `#F4F4F4`；对比度在那之后量。
+
+壁纸有两个背景：`middle` 是它整体模糊成的颜色，边界类的对比度对它求解；`hardest` 是它与文字作对的一端（深色壁纸最亮的三个点、浅色壁纸最暗的三个点，模糊后），文字对它求解，所以在任何卡片大小的区域上都成立。`glassBackdrops(seed)` 返回这两个颜色。
+
+### `GLASS_CONTRAST`：对比度下限
+
+| 键 | 值 | 管什么 |
+|---|---|---|
+| `text` | 4.5 | 正文及更小的文字，不论角色 |
+| `label` | 3 | 自身颜色填充上的粗体标签或图标 |
+| `boundary` | 3 | 显示控件在哪里、处于什么状态的边：轨、填充、旋钮 |
+| `step` | 1.12 | 凹陷相对所在表面：看得见，仅此而已 |
+| `raised` | 1.45 | 控件填充相对它所立的表面 |
+| `tinted` | 1.8 | 浅色底上的选中胶囊（亮底上的着色玻璃达不到 `boundary` 还保持通透；色相也在区分它） |
+| `ghost` | 1.5 | 页面上的大形状透过带文字的面板最多能显出多少（上限，不是下限） |
+
+求解时每个令牌比下限多留 0.06，舍入 alpha 或通道值不会把它拉回线下。
+
+### `GlassTheme`：全部令牌
+
+| 令牌 | 含义 |
+|---|---|
+| `isLight` | 控件后面的壁纸是否为浅色 |
+| `wallpaper` | 壁纸网格渐变的九个控制色，`MeshGradient.meshColors` 要的形式 |
+| `primaryText` | 主文字 |
+| `secondaryText` | 次要文字：主文字色加 alpha，在每个放文字的表面上都达到 `text` |
+| `surfaceTint` | 大块玻璃表面（卡片）的色调 |
+| `trackFill` | 凹陷轨道的填充：分段控件、数值条的空白部分 |
+| `railFill` | 旋钮骑着的细轨的填充，也是关着的开关的填充；它显示这种控件在哪里 |
+| `controlFill` | 扁平次要控件（如步进按钮）的填充 |
+| `controlTint` | 自己就是玻璃的次要控件的色调：玻璃按钮、壁纸上的胶囊 |
+| `trackTint` | 自己就是玻璃的凹陷轨道的色调，在壁纸上而不在卡片上 |
+| `platterFill` | 画在玻璃表面上的凹陷（磁贴、按键）的填充 |
+| `platterPressedFill` | 同上，手指按着时 |
+| `selectionTint` | 凸起的玻璃选中胶囊的色调 |
+| `selectionText` | 选中胶囊上的文字与图标 |
+| `chromeTint` | 浮动界面框架（标签栏）的色调 |
+| `panelTint` | 浮在页面上并带文字的面板的色调：面板、提示框、菜单、提示条 |
+| `separator` | 同一表面上两样东西之间的细线 |
+| `thumbFill` | 骑在轨道上的旋钮的填充（白色；它带阴影，浅色表面上靠阴影显出来） |
+| `accent` | 开着的、选中的、主动作的颜色，作不透明填充。是种子的强调色，只移动到能从卡片上显出来为止 |
+| `onAccent` | `accent` 填充上的文字与图标 |
+| `accentText` | 强调色作为玻璃表面上的文字或图标色：数值、链接、选中行的标记。深色玻璃上比 `accent` 亮 |
+| `accentTint` | 承载主动作或选中状态的玻璃的色调：突出按钮、选中的筛选项 |
+| `onAccentTint` | `accentTint` 玻璃上的文字与图标。不总是 `onAccent`：浅色壁纸上半透明的强调色是粉彩，要配深色字 |
+| `accentTintRecess` | `accentTint` 玻璃上的凹陷的填充，如强调色卡片上的胶囊 |
+| `accentWash` | 标出选中行的淡淡一层强调色；其上的文字仍是 `primaryText` 与 `secondaryText` |
+| `focusTint` | 有焦点的、或几个里被选中的玻璃表面的色调：`surfaceTint` 上洗一层强调色 |
+| `destructive` / `onDestructive` | 删除或不可撤销的动作的颜色（不透明填充）及其上的文字。每个主题相同 |
+| `destructiveText` | `destructive` 作为玻璃表面上的文字或图标色 |
+| `destructiveTint` / `onDestructiveTint` | 承载破坏性动作的玻璃的色调，及其上的文字 |
+| `positive` / `onPositive` / `positiveText` / `positiveTint` / `onPositiveTint` | 顺利、就绪的颜色，同样五种形态。每个主题相同 |
+| `warning` / `onWarning` / `warningText` / `warningTint` / `onWarningTint` | 需要注意的颜色，同样五种形态。每个主题相同 |
+
+选色的口诀：**不透明填充**用 `accent` + `onAccent`；**玻璃**用 `accentTint` + `onAccentTint`；**玻璃表面上的彩色文字**用 `accentText`。三者不能混用，混用正是审计会抓到的错误。
+
+### `DARK_GLASS_THEME`、`LIGHT_GLASS_THEME`
+
+库自带的两个主题，都由 `makeGlassTheme` 从种子求出（系统蓝强调色）。`DARK_GLASS_THEME` 是没有任何 `GlassThemeProvider` 时控件的兜底。
+
+### `glassColor(tint, seed)`
+
+某个 `GlassTheme` 玻璃色调在该种子的壁纸模糊色上显示成的不透明颜色：做不了玻璃的色样或预览用它。
+
+### 提供主题：`GlassThemeStore`、`GlassThemeProvider`、`GlassThemeSource`
+
+- `GlassThemeStore`：装着控件所用主题的仓库（默认 `DARK_GLASS_THEME`）。应用创建一个、提供一次，主题变了就调 `set`。
+- `GlassThemeProvider`：`<GlassThemeProvider value={store}>...</GlassThemeProvider>`，里面的每个玻璃控件都拿到主题。
+- `GlassThemeSource`：控件一侧的读取器。控件把它存成字段，在 `onRender` 里调 `resolve(override?)`，得到「自己的 `theme` 属性 ?? 最近的 Provider ?? 深色主题」。
+
+```tsx
+class Badge extends Component<{ text: string; theme?: GlassTheme }> {
+  private readonly themeSource = new GlassThemeSource(this);
+
+  onRender(): void {
+    const theme = this.themeSource.resolve(this.viewModel.theme);
+    <label {...GLASS_METRICS.type.caption} value={this.viewModel.text} color={theme.secondaryText} />;
+  }
+}
+```
+
+要点：Provider 的 `value` 是仓库本身，应用存活期间必须是同一个对象，因为 Provider 的值一变，它里面的一切都会重建。换主题是 `store.set(theme)`，不是换一个仓库。在 `animate` 里调 `set`，读者随那段动画一起变。
+
+### 怎么加一个主题
+
+1. 写一个 `GlassThemeSeed`（九个壁纸色、强调色、深浅），或用生成器从配方得到一个。
+2. `makeGlassTheme(seed)` 得到主题；`store.set(theme)` 换上。
+3. 在展馆里加一个常驻主题：往 `valdi_tsx_app/src/theme/themes.ts` 的 `GALLERY_THEMES` 加一条 `seeded(名字, 两字短名, seed)` 或 `generated(名字, 两字短名, recipe)`。`valdi_tsx_app/test/GalleryThemes.spec.ts` 会自动审计它。
+4. 手写 `GlassTheme`（不经 `makeGlassTheme`）也可以，但要自己用 `auditGlassTheme` 过一遍。
+
+### 随机配方生成器：`generateGlassThemeSeed`、`GlassThemeRecipe`、`DEFAULT_THEME_RECIPE`、`oklchToHex`
+
+`generateGlassThemeSeed(recipe)` 由配方生成一个种子。`GlassThemeRecipe` 的字段：`seed`（整数；同一个数给出同一个主题）、`isLight`、`hueSpread`（0 到 1：色相可以散多开，0 是单色相，1 是色轮任意处）、`vividness`（0 柔和到 1 饱和）、`depth`（0 到 1：壁纸离本模式的极端多远、多靠近中间调）、可选的 `hue`（主色相，OKLCH 度数：30 红、70 橙、145 绿、200 青、265 蓝、330 品红）和 `accentHue`。`DEFAULT_THEME_RECIPE` 是邻近色相的配方（`hueSpread` 0.25、`vividness` 0.65、`depth` 0.4、深色），不含 `seed`。
+
+它固定了让主题好看的那部分，只把色相夹角留给随机：
+
+- 颜色在 OKLCH 里选，色相、明度、彩度的等步长看起来相等。`oklchToHex(lightness, chroma, hue)` 转成 `#RRGGBB`；屏幕显示不了的颜色保持色相和明度，让出彩度。
+- 三个色相：主色相、落在散度内某处的第二色相、靠近散度远端的“火花”，后两者在主色相的同一侧（哪一侧随机）。
+- 面积很不均等：九个壁纸点里主色相占 5 个、第二色相 3 个、火花 1 个。壁纸从一个角流向对角，各色相按沿对角线的次序各占一片。
+- 明度有结构：光聚在火花所在处并向外衰减，所以深色壁纸有近黑的角落和一片亮区。
+- 彩度克制：面积最大的主色相最平静（0.85 倍），火花最饱和（1.25 倍）。
+- 强调色默认取火花的色相，明度和彩度固定（深色主题 0.85 / 0.15，浅色 0.56 / 0.19）；卡片色调取主色相、OKLCH 明度 0.3。
+- 即使配方指定了 `hue`，随机数仍照常抽取，所以种子的其余选择不变。
+
+```tsx
+const seed = generateGlassThemeSeed({ ...DEFAULT_THEME_RECIPE, seed: 42 });
+const theme = makeGlassTheme(seed);
+```
+
+### 审计：`auditGlassTheme`、`GlassThemeCheck`
+
+`auditGlassTheme(theme, seed)` 只凭令牌把主题放在一起的每一对颜色重新量一遍，返回 `GlassThemeCheck[]`：`pair`（什么画在什么上）、`backdrop`（`'middle' | 'hardest'`）、`foreground`、`ground`（两个渲染后的颜色）、`contrast`、`floor`、`passes`。因为它不用求解过程里的中间量，手写的主题也能判。
+
+它量的是：各种文字在卡片、平台、轨道、界面框架、面板（最亮与最暗两种）、控件、强调色薄层、聚焦的文本框上；四种彩色文字在各表面上；`on*Tint` 在各自色调上（壁纸上与卡片上各一次）；`on*` 在各自不透明填充上；选中胶囊的文字与胶囊相对轨道、界面框架的边界；关着的开关、拇指对轨、轨对卡片、强调色填充对卡片与轨道、平台 / 轨道 / 控件 / 细线对卡片；以及页面大形状透过面板的鬼影不超过 `ghost`。
+
+规格保证的（`glass_kit/test/GlassTheme.spec.ts`、`valdi_tsx_app/test/GalleryThemes.spec.ts`）：
+
+- 库的深色、浅色主题每一对都通过；
+- 200 个生成的主题每一对都通过；
+- 库的深浅两个种子换成八种强调色（展馆的六个色样，加纯白和纯黑）后每一对仍通过；
+- 玻璃保持通透：库的两个主题的卡片色调 alpha 是 0.44，200 个生成主题里卡片色调不超过 0.8、强调色调不超过 0.86；
+- 粉彩色调配深色字、深色调配白字；
+- 渲染模型的预测与渲染器一致，且不是 sRGB 数值的混合；
+- 展馆目录里的七个主题每一对都通过。
+
+### 颜色运算（`GlassColor.ts`）
+
+颜色是 `#RRGGBB` 字符串，半透明色是 `rgba(r,g,b,a)` 字符串。
+
+| 符号 | 作用 |
+|---|---|
+| `renderedOver(foreground, background)` | 前景画在不透明背景上显示成的颜色（线性光混合） |
+| `glassOver(tint, backdrop)` | 带色调的玻璃在它模糊的背景上显示成的颜色 |
+| `contrast(a, b)` | 两个不透明色呈现后的 WCAG 对比度，1 到 21 |
+| `luminance(hex)` | WCAG 相对亮度，0 到 1 |
+| `readableOn(hex, floor = 3)` | 该填充上的文字色：白色达到 `floor` 就用白，否则用 `INK`。`hex` 是渲染后的填充；半透明玻璃要先传它的 `renderedOver` 合成色，而不是色调 |
+| `INK` | 白字读不出时用的深色墨（`#10131A`，近黑而非纯黑） |
+| `mixColors(from, to, amount)` | 在线性光里从 `from` 向 `to` 混合 `amount`（0 到 1） |
+| `blurredColor(colors)` | 这些颜色模糊成的颜色：线性光里的均值，即玻璃的模糊取到的 |
+| `averageColor(colors)` | 这些颜色的平均（sRGB 数值上的） |
+| `shade(hex, factor)` | 亮度乘以 `factor`，小于 1 变暗，色相不变 |
+| `withAlpha(hex, alpha)` | 该颜色在给定 alpha 下的 `rgba()` 字符串 |
+| `opaque(color)` | 颜色的不透明部分，`#RRGGBB` |
+| `rgbNumber(hex)` | 网格渐变要的 `0xRRGGBB` 数 |
+
+## 9. 尺寸（metrics）
+
+所有尺寸由四个基数推出，不写散落的数字。
+
+### `GlassMetricsBase`、`DEFAULT_METRICS_BASE`、`makeGlassMetrics`、`GLASS_METRICS`、`GlassMetrics`
+
+`GlassMetricsBase`：`unit`（间距单位，每个内边距、间隙、控件高度都是它的整数倍）、`cardRadius`（内容卡片的圆角，其余圆角由它推出）、`typeSize`（正文字号，其余字号是它的固定级差）、`minRadius`（嵌套表面的最小圆角）。`DEFAULT_METRICS_BASE` 是 `{ unit: 4, cardRadius: 24, typeSize: 13, minRadius: 6 }`。
+
+`makeGlassMetrics(base)` 推出整套 `GlassMetrics`；`GLASS_METRICS` 是用默认基数推出的那一套，库的控件用它绘制，应用用它布局。换一种密度就是换一组基数：`makeGlassMetrics({ ...DEFAULT_METRICS_BASE, unit: 5 })`（库的控件仍用 `GLASS_METRICS`）。
+
+默认基数下的取值：
+
+| 组 | 角色 | 值（点） | 用在 |
+|---|---|---|---|
+| `space(n)` | | `n × 4` | 表里没有的间距 |
+| `spacing` | `cardPadding` | 12 | 内容卡片的内边距 |
+| | `tilePadding` | 12 | 磁贴的内边距；胶囊或行两端的内边距 |
+| | `menuPadding` | 12 | 菜单的内边距 |
+| | `panelPadding` | 20 | 对话框、面板、推入页的内边距 |
+| | `cardGap` | 12 | 页面上叠放的卡片之间 |
+| | `gap` | 8 | 同组邻居之间：磁贴、筛选项、按键、列表的行 |
+| | `rowGap` | 4 | 菜单的行之间；图标与它的标签之间 |
+| `radius` | `card` | 24 | 内容卡片 |
+| | `panel` | 28 | 浮在页面上的面板（提示框、面板、菜单、气泡） |
+| | `tile` | 20 | 立在壁纸上的一排玻璃磁贴 |
+| | `row` | 16 | 面板里的行或选项：与面板在菜单内边距处同心 |
+| | `inset` | 12 | 卡片里的磁贴或行：与卡片在卡片内边距处同心 |
+| | `well` | 8 | 图标井 |
+| `height` | `control` | 44 | 控件，或装一个控件的行：按钮、滑块、选项 |
+| | `menuRow` | 40 | 菜单行 |
+| | `compact` | 36 | 紧凑控件，如步进按钮 |
+| | `pill` | 28 | 小胶囊按钮 |
+| | `tile` | 68 | 带标题和副标题的触发磁贴 |
+| | `well` | 28 | 图标井（正方形） |
+| | `touch` | 44 | 触摸目标在任一方向上的最小尺寸 |
+| `bar` | `slider` | 28 | 手指拖的条：整个厚度都是把手 |
+| | `gauge` | 12 | 只显示数值的条：仪表、进度条 |
+| | `rail` | 8 | 旋钮骑着的轨 |
+| `type` | `headline` | 17 粗 / 行高 24 | 面板、对话框的标题 |
+| | `title` | 14 粗 / 20 | 卡片或磁贴的标题；按钮的标签 |
+| | `item` | 14 / 20 | 菜单或侧栏里未选中的项 |
+| | `body`、`bodyStrong` | 13 / 18 | 正文与数值 |
+| | `label`、`labelStrong` | 12 / 16 | 行或面板的次要文字；粗体是小胶囊按钮的标签 |
+| | `caption`、`captionStrong` | 11 / 16 | 标题下的副标题；粗体是分节标题 |
+
+怎么选：先按**角色**找（“这是卡片里的磁贴” → `radius.inset`、`spacing.tilePadding`），表里没有的间距用 `space(n)`，不要写裸数字。
+
+### `GlassTextStyle`、`textStyle`、`lineHeight`
+
+`GlassTextStyle` 是 `{ font, height }`，展开到标签上：`<label {...GLASS_METRICS.type.title} value="..." />`。`textStyle(fontSize, bold?)` 给出系统字体在该字号下的字体与行框；`lineHeight(fontSize)` 是行框高度：字号的 1.4 倍，取偶数点。
+
+### `concentricRadius`、`pillRadius`
+
+`concentricRadius(outerRadius, padding, minRadius?)`：在半径为 `outerRadius` 的表面里内缩 `padding` 的表面的圆角，使两条边绕过拐角时保持平行（`max(outer - padding, minRadius)`）。`pillRadius(height)`：把高为 `height` 的表面变成胶囊的圆角（`height / 2`）。
+
+```tsx
+<LiquidGlass {...GlassMaterials.card} borderRadius={outer} padding={pad}>
+  <GlassPlatter borderRadius={concentricRadius(outer, pad)} height={44} />
+</LiquidGlass>;
+```
+
+### `touchExtension`、`touchArea`
+
+`touchExtension(size)`：`size` 点宽的控件，触摸区域要向它的两条边各伸出多少，才达到 `GLASS_METRICS.height.touch`；已经够大的返回 0。`touchArea(width, height)`：直接返回四个 `touchAreaExtension*` 属性。
+
+```tsx
+<GlassPressable width={28} height={28} {...touchArea(28, 28)} onTap={this.onClose}>
+  <GlassIcon name="close" size={14} />
+</GlassPressable>;
+```
+
+## 10. 动效与几何
+
+### `GlassMotion`
+
+每个玻璃控件用的弹簧，都带 `beginFromCurrentState`：
+
+| 令牌 | 用在 |
+|---|---|
+| `press` | 表面对落下的手指作出反应 |
+| `release` | 按下的表面在手指抬起后松弛 |
+| `select` | 选中指示器移到另一项，或开关翻转 |
+| `open` | 面板、菜单、横幅到来 |
+| `dismiss` | 面板、菜单、横幅离开；更硬，出去时不回弹 |
+| `settle` | 被拖的元素松手后停稳 |
+| `bouncy` | 看得见过冲的俏皮弹跳，用于液态融合与脉动 |
+
+```tsx
+this.animate(GlassMotion.open, () => {
+  this.setState({ sheetOpen: true });
+});
+```
+
+### `clamp`、`rubberBand`、`rubberBandClamp`、`RUBBER_BAND_LIMIT`
+
+- `clamp(value, min, max)`。
+- `rubberBand(distance, limit)`：拉过行程尽头 `distance` 点时元素伸出多远。开始时紧跟手指（0.55 倍），向 `limit` 变平而永不到达；保留 `distance` 的符号。
+- `rubberBandClamp(position, min, max, limit = RUBBER_BAND_LIMIT)`：被拖元素显示的位置，在 `min` 与 `max` 之间精确跟随，过了任一端最多橡皮筋伸出 `limit`。
+- `RUBBER_BAND_LIMIT`：默认伸出上限，10 个单位（40 点）。
+
+### `Track`
+
+拇指、填充或胶囊走的水平行程，由 `onLayout` 量出。`new Track(length = 0, inset = 0)`；`span`（去掉两端内缩的行程长度）、`measured`（是否已量过）、`valueAt(position, step?)`（位置对应的 0 到 1 的值，夹在轨道内，可取整到 `step` 的倍数）、`positionOf(value)`（值对应的位置，点）。
+
+要点：第一次布局之前 `length` 是 0，`measured` 为假；依赖位置的元素要等 `track.measured` 再画（库里的滑块都这样做）。
+
+## 11. 状态仓库（stores）
+
+### `GlassStore<T>`
+
+活在任何一个控件之外、变了会告诉读者的值。`current` 读值；`set(value)` 写值（与当前值 `===` 时什么都不做）；`subscribe(listener)` 返回结束订阅的函数。
+
+要点：应用创建仓库一次、提供一次；Provider 的值就是仓库，应用存活期间是同一个对象（Provider 的值变了，它里面的一切都会重建）。在 `animate` 里调 `set`，读者随那段动画一起变。
+
+### `GlassStoreReader<T, Store>`
+
+控件对最近的被提供仓库的视图。控件存一个读取器，进了树之后（渲染时或处理器里）问它：`read()` 返回仓库的值，周围没有 Provider 时为 `undefined`；`store` 是仓库本身，给既显示又修改值的控件。仓库变了，读取器让控件重新渲染，直到控件销毁。
+
+```tsx
+export const CounterProvider = createProviderComponentWithKeyName<GlassStore<number>>('Counter');
+
+class CounterLabel extends Component {
+  private readonly counter = new GlassStoreReader<number>(this, CounterProvider);
+
+  onRender(): void {
+    <label {...GLASS_METRICS.type.body} value={`${this.counter.read() ?? 0}`} />;
+  }
+}
+```
+
+要点：读取器只在第一次被问时查找一次 Provider，所以第一次调用必须在控件已经在树里之后；它按控件自己在树里的位置找，而不是按当前正在渲染的东西找，所以在处理器里也能用。
+
+### `GlassPresenceStore`、`GlassPresenceProvider`
+
+树的某一部分是否在屏幕上（一个 `GlassStore<boolean>`，默认 `true`）。把某部分留着不销毁的应用（别的标签显示时的标签页）为它建一个，在那部分外面提供它，并在它离开和回来时设置。为假期间，里面的仓库读取器在仓库变化时**不**重新渲染各自的控件；变回真时才渲染一次（仓库没变过就不渲染）。外面没有在场仓库的部分视为在屏幕上。`GlassPager` 替你做了这些。
+
+### `GlassKeyboard`、`GlassKeyboardStore`、`GlassKeyboardProvider`
+
+`GlassKeyboard`：屏幕键盘和它正在输入的文本框，按宿主报告的：`top`（键盘上沿，自应用根的顶部向下量）、`fieldBottom`（被编辑文本框布局位置的下沿，同一坐标；按当前滚动算，但不含文本框自己的避让位移）。`GlassKeyboardStore` 在键盘弹起时装着它，收起时是 `undefined`；`report(keyboard)` 设置它，内容没变时保持原值。`GlassKeyboardProvider` 在应用外层提供一次。
+
+```tsx
+<GlassKeyboardProvider value={this.keyboardStore}>
+  <GlassTextField value={this.state.text} onChange={this.onText} />
+</GlassKeyboardProvider>;
+```
+
+要点：仓库的值由应用根据宿主上报的键盘高度和文本框位置来维持（展馆在 `TahoeGlassApp` 里做）；库不自己探测键盘。
+
+## 12. 手势
+
+### `DragGesture`
+
+一根手指拖一个元素：拖动何时开始、手指走了多远、松手时多快，以及元素作出反应和停稳用的弹簧。库里和建在库上的应用里每个被拖的元素都走它，所以它们开始、跟随、松手的方式一致。
+
+组件把它存成字段，把 `handlers` 展开到元素上：
+
+```tsx
+class Drawer extends StatefulComponent<{}, { offset: number }> {
+  state = { offset: 0 };
+  private base = 0;
+
+  private readonly drag = new DragGesture(this, {
+    begins: 'move',
+    axis: 'horizontal',
+    onBegin: () => {
+      this.base = this.state.offset;
+    },
+    onMove: sample => this.setState({ offset: rubberBandClamp(this.base + sample.deltaX, 0, 200) }),
+    onEnd: release => this.setState({ offset: this.base + release.deltaX + release.flickX > 100 ? 200 : 0 }),
+  });
+
+  onRender(): void {
+    <view translationX={this.state.offset} {...this.drag.handlers} />;
+  }
+}
+```
+
+`dragging` 属性说明此刻是否有手指在拖。
+
+### `DragGestureConfig`
+
+| 选项 | 含义 |
+|---|---|
+| `begins` | `'touch'`（默认）：手指落下的瞬间开始，给跑到手指处的拇指或填充用。`'move'`：手指走过系统的拖动距离后才开始；不动的触摸留给同一元素或其内部元素的 `onTap`，并从周围的滚动手里拿走这次触摸 |
+| `axis` | 元素行进的轴（`DragAxis`：`'horizontal' \| 'vertical'`），可以是值或函数。不给则两个方向都拖 |
+| `direction` | 只对 `begins: 'move'`：手指必须朝这个方向出发才开始拖（`DragDirection`：`'up' \| 'down' \| 'left' \| 'right'`），给反方向拖没有用处的元素。隐含了轴。给函数时每次要开始拖之前问一次，返回 `undefined` 表示哪边都行 |
+| `enabled` | 只对 `begins: 'move'`：此刻能否开始拖，每次要开始时问。返回 `false` 把触摸留给周围的滚动。默认总是可以 |
+| `claimsScroll` | 只对 `begins: 'touch'`：手指一走，是否同时不让周围的滚动动。沿页面滚动方向拖的元素需要它 |
+| `settle` | `onEnd` 所在的弹簧，默认 `GlassMotion.settle` |
+| `onPress(pressed)` | 手指落到元素上或离开，不论后来有没有拖。给按压反馈用（点击也会显示）。不带动画 |
+| `onBegin(sample)` | 拖动开始。在按压动画里运行，它改的东西弹到位 |
+| `onMove(sample)` | 手指移动（必填）。不带动画：这里改的状态精确跟手 |
+| `onEnd(release)` | 手指抬起或触摸被拿走（必填）。在停稳动画里运行，这里设的状态就是元素弹去停下的地方 |
+| `onCancel(release)` | 只对 `begins: 'touch'`：触摸被周围的滚动拿走。在停稳动画里代替 `onEnd` 运行：元素回到手指落下之前的样子，不报告任何选择。不给则运行 `onEnd` |
+
+`DragSample`：`x`、`y`（在带着处理器的元素内的位置）、`deltaX`、`deltaY`（拖动开始以来的位移）。`DragRelease` 在其上加 `velocityX`、`velocityY`（点每秒）和 `flickX`、`flickY`（松手速度还会把元素带出多远，点；加到松手位置上就是这一甩瞄准的地方，在几个停靠位置间选择的松手按它决定）。`DragHandlers` 是展开到元素上的那组处理器。
+
+### 与滚动的相互关系
+
+- **`begins: 'move'` + `axis`**：手指主要沿轴的垂直方向出发时不开始拖，周围的滚动拿到这次触摸。例：竖向滚动的页面里横向滑动的行。
+- **`begins: 'move'` + `direction`**：只有朝该方向出发才拖，其余的触摸都留给滚动。例：只能向下拖走的面板。
+- **`begins: 'move'`，手指落下时处理器还没挂上**（处理器在手指已经按着的时候才挂）：这次触摸留给滚动，不开始拖，因为不知道手指从哪里出发、往哪边走。
+- **`begins: 'touch'` + `axis`，不 `claimsScroll`**：拖动立即开始；如果随后周围的滚动朝另一个方向拿走了触摸（手指离落点至少约 9.5 点，且垂直于轴的位移大于沿轴的），这次结束进 `onCancel` 而不是 `onEnd`。引擎报告“被拿走”和“手指抬起”是一样的，所以靠触摸结束的位置来分辨。例：竖向页面里的横向滑块，上下划页面时滑块的值恢复原状。
+- **`begins: 'touch'` + `claimsScroll`**：手指一走滚动就不动，触摸永远不会被拿走，也就没有取消。例：沿页面滚动方向拖的元素。
+- **不声明 `axis` 的 `begins: 'touch'`**：每次触摸结束都是 `onEnd`。
+
+其他语义：
+
+- 拖动恰好结束一次，不论手指抬起还是触摸被别的手势拿走。
+- `begins: 'touch'` 时，位置和位移相对带着处理器的元素，所以**那个元素必须保持不动**（移动里面的东西）；`begins: 'move'` 时位移在屏幕上量，元素自己可以就是被移动的东西。
+- 松手速度在最后 0.08 到 0.16 秒的移动上量；抬起前停了 0.12 秒以上的手指，松手速度为 0；速度上限 8000 点每秒；被取消的拖动速度为 0。
+- 拖动拿位移做什么由组件决定：行程有尽头的元素把它过一遍 `rubberBandClamp`；有几个停靠位置的按 `flickX` / `flickY` 选。
+
+### `DraggableComponent`、`DragState`
+
+沿轨道被一根手指拖的元素的基类（库里的三个滑块和分段控件都继承它）。`DragState` 是 `{ dragging: boolean; track: Track }`，子类的状态扩展它，初始为 `dragging: false` 和未量过的 `Track`。
+
+子类用 `onTouch={this.onDragTouch}` 和 `onLayout={this.onTrackLayout}` 渲染元素，按 `state.dragging` 着色，并实现：
+
+- `onDragBegin(sample)`：手指落下。在按压动画里运行。返回拖动开始时的状态。
+- `onDragMove(sample)`：手指移动。不带动画，自己调 `setState`。
+- `onDragEnd(release)`：手指抬起或触摸被取消。在停稳动画里运行。返回停下时的状态。
+- `dragAxis()`（可选覆盖）：元素被拖的轴。声明了轴的元素，被反方向滚动拿走的触摸会进 `onDragCancel`；默认不声明，每次结束都是 `onDragEnd`。
+- `onDragCancel(release)`（可选覆盖）：周围的滚动拿走了触摸。有值的元素把手指落下时的值放回去（在 `onDragBegin` 里记下），不报告选择。默认转给 `onDragEnd`。
+
+要点：拖动在手指落下的瞬间开始，没有移动阈值；处理器要放在拖动期间不动的元素上；不能继承它、或拖动要等手指移动才开始的组件，自己存一个 `DragGesture`。
+
+## 13. 分页、在场与延迟构建
+
+### `GlassPager`、`GlassPagerViewModel`
+
+并排常驻的若干页，显示其中一页：标签栏的各页。
+
+模型：每一页是一个竖向 `<scroll>`，大小等于分页器所在的元素，那个元素就是视口。当前页铺满它，其他页排在它旁边、视口之外，在那里它们没有视图、什么都不画。所以改 `activePage` 不构建也不销毁任何东西。
+
+字段：`pages`（各页的名字，按并排的次序；每个名字也是该页内容所在的具名槽）、`activePage`、`prebuild`（没人去过的页是否提前构建；默认 `true`）、`prebuildIntervalMs`（提前构建每页之前等多久，默认 400）、`prebuildOrder`（要提前构建的页及次序；漏掉的页在第一次显示时才构建；默认 `pages`）、`paddingTop` / `paddingRight` / `paddingBottom` / `paddingLeft`（每页滚动区内、内容周围留的空）、`onScroll(page, y)`。
+
+```tsx
+const PAGES: readonly string[] = ['inbox', 'settings'];
+
+// onRender 里：
+<GlassPager pages={PAGES} activePage={PAGES[this.state.tab]}>
+  <slotted slot="inbox">
+    <Inbox />
+  </slotted>
+  <slotted slot="settings">
+    <Settings />
+  </slotted>
+</GlassPager>;
+```
+
+行为与代价：
+
+- 一页只构建一次：第一次显示时，或轮到它提前构建时；之后一直留到分页器销毁，内容的状态都在。**代价是内存和首次构建的时间**：所有去过或预建过的页的组件树一直活着。
+- 提前构建一次一页，每页之间隔 `prebuildIntervalMs`，从分页器创建起算；最多只有一个定时器在等，最后一页建完后没有任何东西在跑。
+- 不在的页保留滚动位置，因为它的滚动视图从未销毁。
+- 不在的页在仓库变化时不重新渲染：分页器在每页外面提供一个 `GlassPresenceStore`，里面的仓库读取器在页回来时渲染一次。应用直接传给页内容的属性仍然立即到达，那部分渲染的代价照付；想让不在的页省掉它，就让那个值走仓库。
+- 页的内容是具名槽，所以应用重新渲染某页内容时不经过分页器。
+
+要点：`pages` 和 `prebuildOrder` 每次都要给同一个数组（定义成模块级常量），不要在 `onRender` 里新建；分页器只输出各页，所以它外面的元素必须自己有尺寸；换页是立即的，想要的过渡由应用在周围自己做。
+
+### `GlassPagePresence`、`GlassPagePrebuild`、`GlassPagePrebuildConfig`、`GlassPageTimers`、`nextPageToBuild`、`pagesBuiltWith`、`PAGE_PREBUILD_INTERVAL_MS`
+
+分页器的记账逻辑，放在不含 JSX 的 `GlassPages.ts` 里，可单独测试；不用 `GlassPager` 而自己保活几页的应用也可以直接用。
+
+- `GlassPagePresence`：一组一起保活的页里哪一页在显示。`new GlassPagePresence(active)`；`current`；`of(page)` 给出该页的在场仓库（页存活期间是同一个）；`show(page)` 换页：先让离开的页不在场，再让新页在场。
+- `GlassPagePrebuild`：一次等待建一页。`new GlassPagePrebuild(config)`；`schedule()` 在没有等待、还有页没建、且允许预建时开始等下一页（不允许预建时丢掉在等的那次），这三样里任何一样可能变了就再调一次；`stop()` 丢掉在等的那次；`waiting`。
+- `GlassPagePrebuildConfig`：`next()`（下一个要建的页，没有则 `undefined`）、`build(page)`、`intervalMs()`（每页之前等多久；不预建时返回 `undefined`）、可选的 `timers`。
+- `GlassPageTimers`：`set(callback, delayMs)` / `clear(timer)`，默认是运行时自己的定时器；测试里换成假的。
+- `nextPageToBuild(pages, built, order = pages)`：`order` 里第一个属于 `pages` 且还没建的页。
+- `pagesBuiltWith(built, page)`：加上 `page` 之后的已建列表；已经建了就返回同一个数组（所以不触发渲染）。
+- `PAGE_PREBUILD_INTERVAL_MS`：400。
+
+### `GlassDeferred`、`GlassDeferredViewModel`
+
+高度已知、内容稍后才构建的位置：位置第一次可见时，或 `buildAfterMs` 过去时，哪个先到算哪个。内容构建一次后保留。
+
+字段：`height`（构建前后位置都是这个高度：内容加上它后面的间隙）、`buildAfterMs`（位置创建后多久，即使没人看到也构建；不给则只在第一次可见时构建）。
+
+给长列表用：随列表一起建每一行会让列表出来得晚，行滚进来时才建又让滚动付这个代价。每行放进一个 `GlassDeferred`，`buildAfterMs` 比前一行稍晚一点，于是列表立刻带着看得见的行出现，其余的每帧最多建一行，滚到时已经建好。
+
+```tsx
+{rows.forEach((row, index) => {
+  <GlassDeferred key={`row${index}`} height={ROW_HEIGHT} buildAfterMs={500 + index * 20}>
+    <Row item={row} />
+  </GlassDeferred>;
+})}
+```
+
+要点与代价：位置与所在元素同宽；它的尺寸不依赖内容，内容与周围分开布局（`lazyLayout`）。位置在存活期间一直要求得知自己是否可见，内容建好之后也是如此。
+
+## 14. 展馆是怎么用它的
+
+`valdi_tsx_app/src` 的结构：
+
+| 位置 | 内容 |
+|---|---|
+| `TahoeGlassApp.tsx` | 展馆的根。拥有主题选择、当前标签、哪个浮层在呈现、横幅和撤销提示；创建并提供所有仓库（主题、键盘、光学设置、色样、日期、下拉菜单、显示设置、放大镜、主题选择）；宿主给的 `compact` 为真时用 `GlassPager` 渲染五页，否则渲染宽屏布局 `DesktopGallery` |
+| `pages/` | 每个标签一页（`ControlCenterTab`、`ControlsTab`、`ModalsTab`、`ListTab`、`InteractiveTab`），以及宽屏布局 `DesktopGallery`。页只是把展品排起来，把根给的回调分下去 |
+| `exhibits/` | 展品，一种材质或一种控件一个。`Exhibit.ts` 是拥有自己状态的展品的基类和 `ExhibitMemory`；`ExhibitCard.tsx` 是展品所在的玻璃卡片 |
+| `overlays/` | 浮在页面之上的表面（提示框、操作列表、面板、日期选择器、菜单、横幅、撤销提示……），都建在 `GlassOverlay` 上。`OverlayId.ts` 列出一次只呈现一个的浮层，并有锚点计算；`PresentedOverlay.ts` 是它们的基类 |
+| `gallery/` | 展馆自己的界面框架：`Chrome.tsx`（壁纸与页头）、`Dock.tsx`（底栏：标签栏加搜索与面板按钮）、`Overlays.tsx`（所有浮层挂载的地方，在合成器的浮层上）、`LayoutInsets.ts`（避开系统界面的边距） |
+| `stores/` | 展馆的仓库，每个是一个 `GlassStore` 子类加它的 Provider 和 `StoreSource` 子类。`StoreSource.ts` 在 `GlassStoreReader` 上加了一个兜底值 |
+| `theme/` | `themes.ts`（主题目录 `GALLERY_THEMES` 与自定义主题的槽）、`GalleryThemeResolver.ts`（一个选择对应哪个主题，带缓存：选择、配方、强调色不变就返回同一个主题对象）、`GalleryOptics.ts`（访客选的材质、模糊、折射，以及卡片从中取什么） |
+
+合成器的三层在展馆里的用法：壁纸在 `background`，页面在 `content`，底栏和浮层在 `overlay`，所以浮层动画不触动页面和壁纸。
+
+### 加一个展品
+
+1. 在 `exhibits/` 里新建 `XxxExhibit.tsx`。有自己状态的继承 `Exhibit<ViewModel, State>`（viewModel 扩展 `ExhibitViewModel`，它带着 `memory`），实现 `memoryKey()`（在同时在屏幕上的展品里唯一）；`restingState()` 可覆盖，丢掉只在手指按着或定时器运行时才有意义的状态。没有状态的直接继承 `Component`。
+2. 在 `onRender()` 里用 `this.themeSource.resolve()` 取颜色、`this.opticsSource.resolve()` 取页面的光学设置；卡片用 `<ExhibitCard material="...">`，它按访客选的材质、模糊和折射绘制。
+3. 点击引起的状态变化走 `this.animateSpring(partial)`；拖动走 `DragGesture`（手指移动时普通 `setState`，只重新渲染这个展品）。
+4. 在对应的 `pages/XxxTab.tsx` 里渲染它并传 `memory`；宽屏布局要它的话，也加进 `DesktopGallery`。
+5. 需要和某个浮层共享值时，加一个仓库（`stores/`），在 `TahoeGlassApp` 里创建一次并提供；需要新浮层时，在 `OverlayId` 里加名字，在 `overlays/` 里写组件，在 `gallery/Overlays.tsx` 里挂上。
+6. 跑第 15 节的两个检查。
+
+`ExhibitMemory` 的作用：标签页是常驻的，但页面换展品或布局在手机与桌面间切换时，展品会被卸载；它在离开时把状态交给 `memory`，回来时取回。它还知道哪些展品活着，所以按名字发给某个展品的改动（如撤销）能到达此刻在屏幕上的那个实例。
+
+## 15. 检查
+
+在仓库根目录：
+
+```bash
+(cd valdi_glass && npm ci)                # 一次：装 package-lock.json 钉住的 TypeScript
+valdi_glass/tools/check_kit_types.sh      # 类型检查 glass_kit 与 valdi_tsx_app（源码与规格，含 noUnusedLocals）
+valdi_glass/tools/run_kit_specs.sh        # 在 node 里跑 glass_kit/test 与 valdi_tsx_app/test 的规格
+node valdi_glass/tools/check_glass_attributes.mjs   # GlassAttributes.ts 的属性名与 C++ 绑定一致
+node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 abi/scene_abi.json 一致
+```
+
+`run_kit_specs.sh --verbose` 列出每条规格，后面跟一个子串只跑文件名匹配的规格文件。
+
+规格只测不渲染的逻辑（仓库、作为状态机的手势、分页记账、主题运算）。node 里没有渲染器，规格不能导入 `.tsx`；规格依赖的 Valdi 模块，能独立运行的用它自己的源码，不能的在 `tools/kit_specs/valdi_stubs.cjs` 里按名字加替身。`glass_kit/test` 里的规格同时属于 Bazel 目标 `//valdi_glass/glass_kit:test`，在 Valdi 运行时里跑；`valdi_tsx_app/test` 不在任何 Bazel 目标里，只在 node 里跑。
+
+`GlassAbi.generated.ts` 是生成的，不要手改：改 `abi/scene_abi.json` 后运行 `node valdi_glass/tools/gen_scene_abi.mjs`。
