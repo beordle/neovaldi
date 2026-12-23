@@ -77,7 +77,7 @@ export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, Ve
       borderRadius={GLASS_METRICS.radius.card}
       glassMode={optics.cardMode}
       glassBlurRadius={optics.cardBlur}
-      glassTint={theme.trackFill}
+      glassTint={theme.trackTint}
       glassMaterial={optics.activeMaterial}
       clipToBounds={true}
       justifyContent="flex-end"

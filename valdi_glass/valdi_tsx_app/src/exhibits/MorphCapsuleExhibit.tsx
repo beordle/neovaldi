@@ -35,7 +35,7 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
 
   onRender(): void {
     const s = this.state;
-    const { primaryText, secondaryText, controlFill, platterFill } = this.themeSource.resolve();
+    const { primaryText, secondaryText, controlTint, platterFill } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     <ExhibitCard
       material="panel"
@@ -53,7 +53,7 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
           height={54}
           borderRadius={pillRadius(54)}
           glassBlurRadius={1.0}
-          glassTint={controlFill}
+          glassTint={controlTint}
           bevelWidth={16}
           refractStrength={16}
           edrSpecularGain={s.toolbarExpanded ? 1.85 : 1.5}

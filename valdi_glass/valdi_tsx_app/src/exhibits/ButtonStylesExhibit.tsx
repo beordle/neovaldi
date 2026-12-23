@@ -60,7 +60,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, ButtonSt
           marginRight={spacing.gap}
           borderRadius={24}
           glassBlurRadius={1.1}
-          glassTint={theme.controlFill}
+          glassTint={theme.controlTint}
           bevelWidth={8}
           refractStrength={s.glassBtnPress ? 18 : 8}
           rimIntensity={0.82}

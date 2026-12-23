@@ -38,6 +38,10 @@ export interface GlassTheme {
   railFill: string;
   /** Fill of a flat secondary control such as a step button. */
   controlFill: string;
+  /** Tint of a secondary control that is glass of its own: a glass button, a pill on the wallpaper. */
+  controlTint: string;
+  /** Tint of a recessed track that is glass of its own, on the wallpaper rather than on a card. */
+  trackTint: string;
   /** Fill of a recess drawn on a glass surface (a tile, a key), and the same while a finger is on it. */
   platterFill: string;
   platterPressedFill: string;
@@ -278,8 +282,7 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
   // Each starts at the alpha that is the look and is deepened, then made denser, only until
   // primary text on it has the contrast that leaves room for secondary text below it.
   const surface = isLight ? WHITE : seed.surface ?? atLuminance(middle, SURFACE_LUMINANCE);
-  const glassTint = (depth: number, alpha: number, mostAlpha: number, holds: (tint: string) => boolean): string => {
-    const base = isLight ? WHITE : atLuminance(surface, luminance(surface) * depth);
+  const glassTint = (base: string, alpha: number, mostAlpha: number, holds: (tint: string) => boolean): string => {
     // The first half of the range darkens the tint to half its light, the second raises its alpha.
     const at = (t: number): string =>
       withAlpha(
@@ -289,8 +292,10 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     return at(leastPassing(0, 1, t => holds(at(t))));
   };
   const textOn = (tint: string, over: string): number => contrast(primaryText, glassOver(tint, over));
-  const surfaceTint = glassTint(1, CARD_ALPHA, MOST_CARD_ALPHA, tint => textOn(tint, hardest) >= CARD_TEXT);
-  const chromeTint = isLight ? white(0.62) : glassTint(0.4, CHROME_ALPHA, MOST_TINT_ALPHA, tint => textOn(tint, hardest) >= CARD_TEXT);
+  const surfaceTint = glassTint(surface, CARD_ALPHA, MOST_CARD_ALPHA, tint => textOn(tint, hardest) >= CARD_TEXT);
+  const chromeTint = isLight
+    ? white(0.62)
+    : glassTint(atLuminance(surface, luminance(surface) * 0.4), CHROME_ALPHA, MOST_TINT_ALPHA, tint => textOn(tint, hardest) >= CARD_TEXT);
   const card = glassOver(surfaceTint, middle);
   const hardCard = glassOver(surfaceTint, hardest);
   const chrome = glassOver(chromeTint, middle);
@@ -309,6 +314,13 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     ? firstAlpha('#000000', 0.1, 0.6, raisedFrom, GLASS_CONTRAST.raised + MARGIN)
     : // On dark glass the look is a lift of 0.13, backed off only where a label on it would not read.
       firstAlpha(WHITE, 0.13, 0.03, fill => (contrast(primaryText, renderedOver(fill, hardCard)) >= GLASS_CONTRAST.text + MARGIN ? 1 : 0), 1);
+  // A control or a track that is glass of its own, on the wallpaper rather than on a card, is
+  // tinted with what its fill makes of the surface colour, as dense as a card, and denser only
+  // where its label would not read over the wallpaper's hardest end.
+  const asGlass = (fill: string): string =>
+    glassTint(renderedOver(fill, opaque(surfaceTint)), alphaOf(surfaceTint), MOST_TINT_ALPHA, tint => textOn(tint, hardest) >= GLASS_CONTRAST.text + MARGIN);
+  const controlTint = asGlass(controlFill);
+  const trackTint = asGlass(trackFill);
   const thumbFill = WHITE;
   // A switch that is off is found by whichever of its knob and its rail stands out from the
   // card, and read by the knob standing out from the rail. On a dark card the white knob does
@@ -396,6 +408,8 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     trackFill,
     railFill,
     controlFill,
+    controlTint,
+    trackTint,
     platterFill,
     platterPressedFill,
     selectionTint,

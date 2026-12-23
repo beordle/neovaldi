@@ -38,7 +38,7 @@ export class GlassButton extends Component<GlassButtonViewModel> {
       {...GlassMaterials.control}
       height={height}
       borderRadius={pillRadius(height)}
-      glassTint={role === 'prominent' ? theme.accentTint : role === 'destructive' ? theme.destructiveTint : theme.controlFill}
+      glassTint={role === 'prominent' ? theme.accentTint : role === 'destructive' ? theme.destructiveTint : theme.controlTint}
       justifyContent="center"
       accessibilityCategory="button"
       accessibilityLabel={label}

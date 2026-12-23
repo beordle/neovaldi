@@ -62,7 +62,12 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
       }
     };
     const surfaces = { card, platter, track, chrome, 'panel (lightest)': panels[1], 'panel (darkest)': panels[0] };
-    text('primaryText', theme.primaryText, { ...surfaces, control });
+    text('primaryText', theme.primaryText, {
+      ...surfaces,
+      control,
+      'glass control': glassOver(theme.controlTint, wallpaper),
+      'glass track': glassOver(theme.trackTint, wallpaper),
+    });
     text('secondaryText', theme.secondaryText, surfaces);
     for (const role of ['accentText', 'destructiveText', 'positiveText', 'warningText'] as const) {
       text(role, theme[role], { card, platter, chrome, 'panel (lightest)': panels[1], 'panel (darkest)': panels[0] });

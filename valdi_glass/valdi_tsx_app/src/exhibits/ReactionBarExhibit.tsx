@@ -77,7 +77,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
   }
 
   onRender(): void {
-    const { primaryText, trackFill, selectionTint, selectionText, accentText } = this.themeSource.resolve();
+    const { primaryText, trackTint, selectionTint, selectionText, accentText } = this.themeSource.resolve();
     const selected = REACTION_EMOJIS[this.state.reactionIdx];
     <ExhibitCard
       material="row"
@@ -98,7 +98,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
         height={54}
         borderRadius={pillRadius(54)}
         glassBlurRadius={1.4}
-        glassTint={trackFill}
+        glassTint={trackTint}
         bevelWidth={14}
         refractStrength={16}
         rimIntensity={1.2}

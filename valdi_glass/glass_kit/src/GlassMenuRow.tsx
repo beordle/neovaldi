@@ -1,6 +1,6 @@
 import { Component } from 'valdi_core/src/Component';
 import { GlassIcon, GlassIconName } from './GlassIcon';
-import { GLASS_METRICS } from './GlassMetrics';
+import { GLASS_METRICS, touchExtension } from './GlassMetrics';
 import { GlassPlatter } from './GlassPlatter';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -51,6 +51,8 @@ export class GlassMenuRow extends Component<GlassMenuRowViewModel> {
       borderRadius={radius.row}
       marginBottom={marginBottom}
       flat
+      touchAreaExtensionTop={touchExtension(height.menuRow)}
+      touchAreaExtensionBottom={touchExtension(height.menuRow)}
       fillColor={selected ? theme.accentWash : undefined}
       flexDirection="row"
       alignItems="center"
