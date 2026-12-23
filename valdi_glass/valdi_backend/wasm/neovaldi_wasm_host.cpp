@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 extern "C" void skip_register_memory_font(const uint8_t* bytes,
@@ -89,6 +90,25 @@ EM_JS(void, neovaldi_js_end_text_input, (), {
     if (Module.textInput) Module.textInput.end();
 });
 
+// The page's side of colour emoji: Module.emojiRaster (web/emoji_raster.mjs) draws a cluster with
+// the browser's emoji font on a canvas of its own and reads it back. The first call draws and
+// writes width, height, advance, left and top to `out_metrics`; the second copies the pixels,
+// which are width * height * 4 bytes of straight-alpha sRGB RGBA, as the colour atlas holds them.
+EM_JS(int, neovaldi_js_rasterize_emoji, (const char* utf8_cluster, float pixel_size, float* out_metrics), {
+    var result = Module.emojiRaster ? Module.emojiRaster(UTF8ToString(utf8_cluster), pixel_size) : null;
+    Module.emojiRasterResult = result;
+    if (!result) return 0;
+    HEAPF32.set([result.width, result.height, result.advance, result.left, result.top], out_metrics >> 2);
+    return 1;
+});
+EM_JS(int, neovaldi_js_read_emoji_pixels, (uint8_t* out_rgba, int capacity), {
+    var result = Module.emojiRasterResult;
+    Module.emojiRasterResult = null;
+    if (!result || result.data.length !== capacity) return 0;
+    HEAPU8.set(result.data, out_rgba);
+    return 1;
+});
+
 class WasmPlatform final : public host::IHostPlatform {
 public:
     Valdi::Ref<Valdi::IMainThreadDispatcher> mainThreadDispatcher() override {
@@ -145,6 +165,27 @@ public:
     }
     void setTextInputText(const Valdi::StringBox& text, host::TextRange selection) override {
         neovaldi_js_set_text_input(text.getCStr(), selection.start, selection.end);
+    }
+
+    bool rasterizeEmoji(std::string_view utf8Cluster, float pixelSize, EmojiBitmap& out) override {
+        const std::string cluster(utf8Cluster);
+        float metrics[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+        if (neovaldi_js_rasterize_emoji(cluster.c_str(), pixelSize, metrics) == 0) {
+            return false;
+        }
+        out.width = static_cast<int>(metrics[0]);
+        out.height = static_cast<int>(metrics[1]);
+        out.advance = metrics[2];
+        out.left = metrics[3];
+        out.top = metrics[4];
+        if (out.width <= 0 || out.height <= 0 || out.width > kMaxEmojiBitmapSide ||
+            out.height > kMaxEmojiBitmapSide) {
+            // Dropping the page's result, which the read below would otherwise do.
+            neovaldi_js_read_emoji_pixels(nullptr, -1);
+            return false;
+        }
+        out.rgba.resize(static_cast<size_t>(out.width) * static_cast<size_t>(out.height) * 4u);
+        return neovaldi_js_read_emoji_pixels(out.rgba.data(), static_cast<int>(out.rgba.size())) != 0;
     }
 
 private:

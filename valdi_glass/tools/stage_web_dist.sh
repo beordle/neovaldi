@@ -35,6 +35,7 @@ for required in \
   "page_frame_loop.mjs" \
   "page_service_worker.mjs" \
   "rhi_webgpu.mjs" \
+  "emoji_raster.mjs" \
   "scene_abi.mjs" \
   "valdi_glass.wgsl" \
   "wasm/neovaldi_wasm_bin.js" \

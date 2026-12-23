@@ -7,7 +7,9 @@
 
 #include "snap_drawing/cpp/Text/TextLayoutBuilder.hpp"
 #include "snap_drawing/cpp/Text/CharactersIterator.hpp"
+#include "snap_drawing/cpp/Text/EmojiAttachment.hpp"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
+#include "snap_drawing/cpp/Text/GlassFontManager.hpp"
 #include "snap_drawing/cpp/Text/TextShaper.hpp"
 #include "snap_drawing/cpp/Text/Unicode.hpp"
 
@@ -16,6 +18,9 @@
 #include "valdi_core/cpp/Utils/SmallVector.hpp"
 #include "valdi_core/cpp/Utils/Trace.hpp"
 
+#include "valdi_glass/emoji_clusters.hpp"
+
+#include <cmath>
 #include <iostream>
 
 namespace snap::drawing {
@@ -46,6 +51,76 @@ static std::string toUTF8(const ShapedGlyph* glyphsBegin, const ShapedGlyph* gly
     }
 
     return unicodeToUtf8(unicode.data(), unicode.size());
+}
+
+// Emoji the host platform draws (GlassFontManager). The fonts registered here have no colour glyphs, so a cluster
+// that is a colour emoji is not shaped: it becomes a run of its own that reserves the advance the host measured, like
+// the replacement of an inline view, and carries an EmojiAttachment for whoever draws the layout.
+
+static valdi_glass::EmojiSprites* resolveEmojiSprites(const Ref<FontManager>& fontManager) {
+    const auto* glassFontManager = dynamic_cast<const GlassFontManager*>(fontManager.get());
+    return glassFontManager != nullptr ? glassFontManager->getEmojiSprites() : nullptr;
+}
+
+// How many characters the colour emoji at the start of `characters` takes when the host draws it at the size of
+// `specs`, else 0: the characters are then text like any other. `outMetrics`, when given, receives the room it takes.
+static size_t hostEmojiLength(valdi_glass::EmojiSprites* emojiSprites,
+                              const TextLayoutSpecs& specs,
+                              const Character* characters,
+                              size_t charactersLength,
+                              std::string* outCluster = nullptr,
+                              valdi_glass::EmojiMetrics* outMetrics = nullptr) {
+    if (emojiSprites == nullptr || specs.replacementSize || specs.font == nullptr) {
+        return 0;
+    }
+    static_assert(sizeof(Character) == sizeof(uint32_t));
+    auto length = valdi_glass::emoji_cluster_length(characters, charactersLength);
+    if (length == 0) {
+        return 0;
+    }
+    auto cluster = unicodeToUtf8(characters, length);
+    auto metrics = emojiSprites->measure(cluster, specs.font->resolvedSize());
+    if (!metrics) {
+        return 0;
+    }
+    if (outCluster != nullptr) {
+        *outCluster = std::move(cluster);
+    }
+    if (outMetrics != nullptr) {
+        *outMetrics = metrics.value();
+    }
+    return length;
+}
+
+// Whether the characters are exactly one colour emoji by Unicode's rules, whoever draws it.
+static bool isEmojiCluster(const Character* characters, size_t charactersLength) {
+    return charactersLength > 0 && valdi_glass::emoji_cluster_length(characters, charactersLength) == charactersLength;
+}
+
+// Turns the specs of a run that is one host-drawn emoji into those of a replacement: as wide as the host's advance
+// and as tall as the line's ascent, standing on the baseline, so that the line keeps the height its font gives it.
+// Returns whether it did.
+static bool applyHostEmoji(valdi_glass::EmojiSprites* emojiSprites,
+                           TextLayoutSpecs& specs,
+                           const Character* characters,
+                           size_t charactersLength) {
+    std::string cluster;
+    valdi_glass::EmojiMetrics metrics;
+    if (charactersLength == 0 ||
+        hostEmojiLength(emojiSprites, specs, characters, charactersLength, &cluster, &metrics) != charactersLength) {
+        return false;
+    }
+    auto lineMetrics = specs.lineHeight.getLineMetrics(specs.font->metrics());
+    specs.replacementSize =
+        Size::make(std::max(1.0f, roundf(metrics.advance)), std::max(1.0f, -lineMetrics.ascent));
+    specs.replacementVerticalAlignment = Valdi::InlineViewVerticalAlignment::Baseline;
+    specs.attachment =
+        Valdi::makeShared<EmojiAttachment>(std::move(cluster), specs.font->resolvedSize(), specs.attachment);
+    return true;
+}
+
+static const EmojiAttachment* asHostEmoji(const TextLayoutSpecs& specs) {
+    return specs.replacementSize ? dynamic_cast<const EmojiAttachment*>(specs.attachment.get()) : nullptr;
 }
 
 template<typename T>
@@ -502,7 +577,21 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
         return;
     }
 
-    auto shapeResult = shape(specs, characters, charactersLength, script, isRTL);
+    // A host-drawn emoji has no glyphs to shape: one placeholder a character, which line breaking keeps together.
+    const auto isHostEmoji = asHostEmoji(specs) != nullptr;
+    if (isHostEmoji) {
+        for (size_t i = 0; i < charactersLength; i++) {
+            auto& glyph = _glyphs.emplace_back();
+            glyph.offsetX = 0;
+            glyph.offsetY = 0;
+            glyph.advanceX = 0;
+            glyph.glyphID = 0;
+            glyph.setCharacter(characters[i], i > 0);
+        }
+    }
+    auto shapeResult = isHostEmoji ? ShapeResult(_glyphs.data() + (_glyphs.size() - charactersLength),
+                                                 _glyphs.data() + _glyphs.size()) :
+                                     shape(specs, characters, charactersLength, script, isRTL);
     if (specs.replacementSize) {
         auto glyphStartIndex = shapeResult.glyphsStart - _glyphs.data();
         auto glyphEndIndex = shapeResult.glyphsEnd - _glyphs.data();
@@ -837,7 +926,14 @@ void processFewerFonts(TextLayoutBuilderResolvedShapeableSegments& output, const
         if (attemptMerge) {
             auto& previousShapableSegment = *std::prev(it);
 
-            if (!it->isEndOfParagraphSegment && !it->isEndOfParagraph && it->entry == previousShapableSegment.entry &&
+            // A run that is one emoji stays a run of its own, for the host to draw.
+            const auto eitherIsEmoji =
+                isEmojiCluster(characters + it->charactersStart, it->charactersEnd - it->charactersStart) ||
+                isEmojiCluster(characters + previousShapableSegment.charactersStart,
+                               previousShapableSegment.charactersEnd - previousShapableSegment.charactersStart);
+
+            if (!eitherIsEmoji && !it->isEndOfParagraphSegment && !it->isEndOfParagraph &&
+                it->entry == previousShapableSegment.entry &&
                 it->paragraphSegment == previousShapableSegment.paragraphSegment &&
                 previousShapableSegment.charactersStart == it->charactersEnd) {
                 previousShapableSegment.charactersStart = it->charactersStart;
@@ -871,9 +967,38 @@ void TextLayoutBuilder::resolveShapeableSegmentsInSegmentParagraph(
     Ref<Font> fallbackFont;
     bool currentFontIsEmoji = entry->specs.font->typeface()->isEmoji();
     CharactersIterator iterator(characters, start, end);
+    auto* emojiSprites = resolveEmojiSprites(_fontManager);
 
     while (!iterator.isAtEnd()) {
         auto c = iterator.current();
+
+        if (emojiSprites != nullptr) {
+            auto emojiLength = hostEmojiLength(
+                emojiSprites, entry->specs, characters + iterator.position(), end - iterator.position());
+            if (emojiLength > 0) {
+                // The host draws this cluster: what came before it ends here, and the cluster is a run of its own
+                // in the font of its entry, whose metrics the line keeps.
+                if (iterator.hasRange()) {
+                    auto& pendingShapeableSegment = output.emplace_back(entry, &paragraph, &paragraphSegment);
+                    pendingShapeableSegment.resolvedFont = currentFont != nullptr ? currentFont : entry->specs.font;
+                    pendingShapeableSegment.charactersStart = iterator.rangeStart();
+                    pendingShapeableSegment.charactersEnd = iterator.rangeEnd();
+                    iterator.resetRange();
+                }
+                for (size_t i = 0; i < emojiLength; i++) {
+                    iterator.advance();
+                }
+                auto& emojiShapeableSegment = output.emplace_back(entry, &paragraph, &paragraphSegment);
+                emojiShapeableSegment.resolvedFont = entry->specs.font;
+                emojiShapeableSegment.charactersStart = iterator.rangeStart();
+                emojiShapeableSegment.charactersEnd = iterator.rangeEnd();
+                iterator.resetRange();
+                // Whatever follows resolves its font afresh.
+                currentFont = nullptr;
+                currentFontIsEmoji = false;
+                continue;
+            }
+        }
 
         if (characterNeedsFontSupport(c) || (currentFontIsEmoji && Unicode::isBreakingWhitespace(c))) {
             // We attempt to resolve a new font whenever encountering a character that needs font support,
@@ -1052,6 +1177,8 @@ void TextLayoutBuilder::buildSegments() {
     auto segmentsStartAtParagraph = _segments.size();
     auto segmentsStartAtParagraphSegment = _segments.size();
 
+    auto* emojiSprites = resolveEmojiSprites(_fontManager);
+
     VALDI_TRACE("SnapDrawing.shape");
     for (const auto& shapeableSegment : resolvedShapeableSegments.shapeableSegments) {
         if (shapeableSegment.resolvedFont != nullptr) {
@@ -1068,6 +1195,12 @@ void TextLayoutBuilder::buildSegments() {
             }
 
             const auto* characters = _characters.data() + shapeableSegment.charactersStart;
+            if (emojiSprites != nullptr) {
+                applyHostEmoji(emojiSprites,
+                               specs,
+                               characters,
+                               shapeableSegment.charactersEnd - shapeableSegment.charactersStart);
+            }
             processUnidirectionalRun(specs,
                                      shapeableSegment.entry->specs.font,
                                      characters,
@@ -1410,7 +1543,25 @@ Ref<TextLayout> TextLayoutBuilder::build() {
                 resolvedSegmentX, segment.drawPosition.y, segment.bounds.width(), segment.bounds.height());
             entryBounds.join(resolvedBounds);
 
-            if (segment.attachment != nullptr) {
+            if (const auto* emoji = dynamic_cast<const EmojiAttachment*>(segment.attachment.get());
+                emoji != nullptr && segment.replacementSize) {
+                // What the text had attached keeps the bounds it would have had, and comes first, so that a tap on
+                // the emoji finds it.
+                if (emoji->getInner() != nullptr) {
+                    attachments.emplace_back(resolvedBounds, emoji->getInner(), std::nullopt);
+                }
+                // The emoji's own bounds are where it is drawn from: the pen position, and the baseline below.
+                auto penX = resolvedSegmentX;
+                if (const auto* backgroundStyle = getBackgroundStyle(segment.backgroundStyleIndex)) {
+                    penX += backgroundStyle->padding.left;
+                }
+                attachments.emplace_back(Rect::makeLTRB(penX,
+                                                        resolvedSegmentY - segment.replacementSize->height,
+                                                        penX + segment.replacementSize->width,
+                                                        resolvedSegmentY),
+                                         segment.attachment,
+                                         segment.replacementSize);
+            } else if (segment.attachment != nullptr) {
                 auto attachmentBounds = segment.isReplacement ? Rect::makeXYWH(resolvedSegmentX,
                                                                                resolvedSegmentY + segment.bounds.y(),
                                                                                segment.bounds.width(),

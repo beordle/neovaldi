@@ -1,5 +1,7 @@
 glass valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/SkipGlassGeometry.hpp
 glass valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/SkipGlassOptical.hpp
+glass valdi_glass/skip_drawing/src/snap_drawing/cpp/Text/EmojiAttachment.hpp
+glass valdi_glass/skip_drawing/src/snap_drawing/cpp/Text/GlassFontManager.hpp
 glass valdi_glass/skip_drawing/src/valdi/snap_drawing/Glass/SkipGlassLayers.cpp
 glass valdi_glass/skip_drawing/src/valdi/snap_drawing/Glass/SkipGlassLayers.hpp
 glass valdi_glass/skip_drawing/src/valdi/snap_drawing/Glass/SkipGlassSceneBuilder.cpp
@@ -20,7 +22,7 @@ override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Scroll/SpringScrol
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/ScrollLayer.cpp 126
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/ScrollLayer.hpp 20
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/TextLayer.hpp 15
-override valdi_glass/skip_drawing/src/snap_drawing/cpp/Text/TextLayoutBuilder.cpp 18
+override valdi_glass/skip_drawing/src/snap_drawing/cpp/Text/TextLayoutBuilder.cpp 189
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Touches/ScrollGestureRecognizer.cpp 7
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Touches/ScrollGestureRecognizer.hpp 2
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Touches/TouchDispatcher.cpp 29

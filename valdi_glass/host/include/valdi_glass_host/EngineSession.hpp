@@ -136,6 +136,7 @@ private:
     class LayerListener;
     class RuntimeListener;
     class TextInputAdapter;
+    class EmojiAdapter;
 
     EngineSession(std::shared_ptr<IHostPlatform> platform, RootSpec root, const SurfaceMetrics& metrics);
 
@@ -162,6 +163,11 @@ private:
     std::shared_ptr<Link> _link;
 
     TextAtlas _atlas;
+    // The pictures the platform has drawn of emoji clusters. Shared with the font manager, which
+    // text layouts reach it through, and the scene builder; `_emojiAdapter` is how it reaches
+    // the platform, until teardown.
+    std::shared_ptr<EmojiSprites> _emojiSprites;
+    std::unique_ptr<EmojiAdapter> _emojiAdapter;
     GlassScene _scene;
     FramePlanner _framePlanner;
     snap::drawing::SkipGlassSceneBuilder _sceneBuilder;
