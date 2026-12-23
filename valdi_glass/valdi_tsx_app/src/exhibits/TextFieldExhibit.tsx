@@ -1,3 +1,4 @@
+import { withAlpha } from 'glass_kit/src/GlassColor';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassTextField } from 'glass_kit/src/GlassTextField';
@@ -65,7 +66,7 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
         width={28}
         height={28}
         borderRadius={14}
-        backgroundColor="rgba(255,59,48,0.24)"
+        backgroundColor={withAlpha(this.viewModel.t.theme.destructive, 0.24)}
         justifyContent="center"
         alignItems="center"
         accessibilityLabel="清空"

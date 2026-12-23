@@ -51,6 +51,11 @@ export const GALLERY_THEMES: readonly GalleryTheme[] = [
   generated('Neon', '霓虹', { seed: 8, hue: 315, accentHue: 340, hueSpread: 0.5, vividness: 0.8, depth: 0.45 }),
 ];
 
+/** A seed for a generated theme, drawn at random. */
+export function newThemeSeed(): number {
+  return Math.floor(Math.random() * 100000);
+}
+
 /** `themeIndex` of the theme the visitor generated; it follows the catalog in the header selector. */
 export const CUSTOM_THEME_INDEX = GALLERY_THEMES.length;
 export const CUSTOM_THEME_LABEL = '自定';

@@ -2,11 +2,12 @@ import { GlassButton } from 'glass_kit/src/GlassButton';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassSlider } from 'glass_kit/src/GlassSlider';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { GlassTheme, makeGlassTheme } from 'glass_kit/src/GlassTheme';
-import { DEFAULT_THEME_RECIPE, GlassThemeRecipe, generateGlassThemeSeed } from 'glass_kit/src/GlassThemeGenerator';
+import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { GlassToggle } from 'glass_kit/src/GlassToggle';
+import { StatefulComponent } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
-import { Exhibit, ExhibitViewModel } from './Exhibit';
+import { newThemeSeed } from '../theme/themes';
+import { ThemeTokens } from '../theme/tokens';
 
 /** What the hue spread slider's position means, in words. */
 function describeSpread(hueSpread: number): string {
@@ -17,13 +18,20 @@ function describeSpread(hueSpread: number): string {
   return `跨越色环 · ${degrees}° 内，最张扬`;
 }
 
-export interface ThemeLabViewModel extends ExhibitViewModel {
-  /** Whether the gallery is showing the theme this lab made. */
+export interface ThemeLabViewModel {
+  t: ThemeTokens;
+  /** The custom theme's recipe, which the lab shows. */
+  recipe: GlassThemeRecipe;
+  /** Whether the gallery is showing the theme the recipe generates. */
   applied: boolean;
-  onApplyTheme: (theme: GlassTheme) => void;
+  /** Called with the edited recipe; the gallery then shows its theme. */
+  onChangeRecipe: (recipe: GlassThemeRecipe) => void;
 }
 
-type ThemeLabState = GlassThemeRecipe;
+interface ThemeLabState {
+  /** The values under the finger while a slider is dragged; the recipe follows on release. */
+  held: Partial<GlassThemeRecipe>;
+}
 
 /**
  * The recipe written out, so a theme worth keeping can be noted down and added to the catalog:
@@ -34,36 +42,35 @@ function recipeCode(recipe: GlassThemeRecipe): string {
   return `配方 ${recipe.seed} · 色相 ${percent(recipe.hueSpread)} · 鲜艳 ${percent(recipe.vividness)} · 深浅 ${percent(recipe.depth)} · ${recipe.isLight ? '浅色' : '深色'}`;
 }
 
-function newSeed(): number {
-  return Math.floor(Math.random() * 100000);
-}
+/**
+ * Edits the custom theme's recipe: shuffle its seed, and tune how far apart the hues fall, how
+ * vivid and how deep. The gallery root owns the recipe and generates the theme from it.
+ */
+export class ThemeLabExhibit extends StatefulComponent<ThemeLabViewModel, ThemeLabState> {
+  state: ThemeLabState = { held: {} };
 
-/** Generates a theme from a seed: shuffle it, and tune how far apart the hues fall, how vivid and how deep. */
-export class ThemeLabExhibit extends Exhibit<ThemeLabViewModel, ThemeLabState> {
-  state: ThemeLabState = { ...DEFAULT_THEME_RECIPE, seed: newSeed() };
-
-  protected memoryKey(): string {
-    return 'themeLab';
+  /** Changes the recipe, which shows the theme it makes. */
+  private apply(change: Partial<GlassThemeRecipe>): void {
+    this.viewModel.onChangeRecipe({ ...this.viewModel.recipe, ...change });
+    this.setState({ held: {} });
   }
 
-  /** Changes the recipe and shows the theme it makes. */
-  private apply(change: Partial<ThemeLabState>): void {
-    this.setState(change);
-    this.viewModel.onApplyTheme(makeGlassTheme(generateGlassThemeSeed({ ...this.state, ...change })));
+  private hold(change: Partial<GlassThemeRecipe>): void {
+    this.setState({ held: change });
   }
 
-  private onShuffle = (): void => this.apply({ seed: newSeed() });
+  private onShuffle = (): void => this.apply({ seed: newThemeSeed() });
   private onLight = (isLight: boolean): void => this.apply({ isLight });
   // The wallpaper follows when the finger lifts; while it moves only the slider does.
-  private onVividness = (vividness: number): void => this.setState({ vividness });
+  private onVividness = (vividness: number): void => this.hold({ vividness });
   private onVividnessCommit = (vividness: number): void => this.apply({ vividness });
-  private onDepth = (depth: number): void => this.setState({ depth });
+  private onDepth = (depth: number): void => this.hold({ depth });
   private onDepthCommit = (depth: number): void => this.apply({ depth });
-  private onSpread = (hueSpread: number): void => this.setState({ hueSpread });
+  private onSpread = (hueSpread: number): void => this.hold({ hueSpread });
   private onSpreadCommit = (hueSpread: number): void => this.apply({ hueSpread });
 
   onRender(): void {
-    const s = this.state;
+    const s: GlassThemeRecipe = { ...this.viewModel.recipe, ...this.state.held };
     const { primaryText, subText, cardTint, activeMaterial, cardBlur } = this.viewModel.t;
     const accent = this.viewModel.t.theme.accent;
     <LiquidGlass

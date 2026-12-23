@@ -39,8 +39,6 @@
       height: 100vh;
       display: block;
       touch-action: none;
-      /* The page lifts when the keyboard would cover the field being edited. */
-      transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
     }
     /* Lies over the focused field and paints nothing, not even what the input method marks: the
        engine draws the text, the caret and the selection. 16px keeps iOS from zooming the page when it takes focus. */
@@ -272,9 +270,7 @@
         const POINTER_DOWN = 0, POINTER_UP = 1, POINTER_MOVE = 2, POINTER_CANCEL = 3, POINTER_HOVER = 99;
         let isPointerDown = false;
         let activePointerId = null;
-        // How far the page is lifted to keep the field being edited above the keyboard.
-        let keyboardLift = 0;
-        const toPt = (ev) => ({ x: ev.clientX, y: ev.clientY + keyboardLift });
+        const toPt = (ev) => ({ x: ev.clientX, y: ev.clientY });
 
         // One finger drives the engine: a second touch is ignored rather than taking over the
         // gesture in progress.
@@ -305,26 +301,22 @@
           mod._free(ptr);
         };
         // The keyboard covers the bottom of the page without resizing it: only the visual viewport
-        // shrinks. The whole canvas is lifted just far enough for the field to clear the keyboard,
-        // and never so far that the field leaves the top.
-        const KEYBOARD_GAP = 16;
-        const liftForField = (fieldY, fieldH) => {
+        // shrinks. The engine is told how much is covered, and the field being edited moves clear.
+        // `?keyboard=<points>` stands in for a keyboard on a desktop.
+        const keyboardOverride = Number(new URLSearchParams(location.search).get('keyboard')) || 0;
+        const reportKeyboard = () => {
           const visible = window.visualViewport;
-          if (!visible) return 0;
-          const visibleBottom = visible.offsetTop + visible.height;
-          const lift = Math.min(fieldY + fieldH + KEYBOARD_GAP - visibleBottom, fieldY - visible.offsetTop - KEYBOARD_GAP);
-          return Math.max(0, Math.round(lift));
-        };
-        const setKeyboardLift = (lift) => {
-          if (lift === keyboardLift) return;
-          keyboardLift = lift;
-          canvas.style.transform = lift > 0 ? `translateY(${-lift}px)` : '';
+          let inset = 0;
+          if (textInputActive) {
+            inset = keyboardOverride ||
+              (visible ? Math.max(0, viewport.h - visible.offsetTop - visible.height) : 0);
+          }
+          mod._neovaldi_set_keyboard_inset(Math.round(inset));
         };
         const placeTextInput = () => {
           if (!textInputActive || !mod._neovaldi_text_input_frame(fieldFramePtr)) return;
           const [x, y, w, h] = mod.HEAPF32.subarray(fieldFramePtr >> 2, (fieldFramePtr >> 2) + 4);
-          setKeyboardLift(liftForField(y, h));
-          textInputEl.style.transform = `translate(${x}px, ${y - keyboardLift}px)`;
+          textInputEl.style.transform = `translate(${x}px, ${y}px)`;
           textInputEl.style.width = `${Math.max(1, w)}px`;
           textInputEl.style.height = `${Math.max(1, h)}px`;
         };
@@ -338,22 +330,30 @@
             placeTextInput();
             textInputEl.focus({ preventScroll: true });
             textInputEl.setSelectionRange(selectionStart, selectionEnd);
+            reportKeyboard();
           },
           select(selectionStart, selectionEnd) {
             if (textInputActive) textInputEl.setSelectionRange(selectionStart, selectionEnd);
           },
+          // The field's owner replaced the text while it is being edited.
+          setText(text, selectionStart, selectionEnd) {
+            if (!textInputActive) return;
+            composingStart = -1;
+            textInputEl.value = text;
+            textInputEl.setSelectionRange(selectionStart, selectionEnd);
+          },
           end() {
             textInputActive = false;
             composingStart = -1;
-            setKeyboardLift(0);
+            reportKeyboard();
             textInputEl.classList.remove('active');
             textInputEl.blur();
             textInputEl.value = '';
           },
         };
         if (window.visualViewport) {
-          window.visualViewport.addEventListener('resize', placeTextInput);
-          window.visualViewport.addEventListener('scroll', placeTextInput);
+          window.visualViewport.addEventListener('resize', reportKeyboard);
+          window.visualViewport.addEventListener('scroll', reportKeyboard);
         }
         textInputEl.addEventListener('compositionstart', () => {
           composingStart = textInputEl.selectionStart ?? 0;
@@ -382,7 +382,7 @@
         let fieldPress = null;
         const selectFromPress = (ev) => {
           if (!fieldPress || composingStart >= 0) return;
-          const head = mod._neovaldi_text_input_offset_at(ev.clientX, ev.clientY + keyboardLift);
+          const head = mod._neovaldi_text_input_offset_at(ev.clientX, ev.clientY);
           const anchor = ev.shiftKey ? (textInputEl.selectionStart ?? head) : fieldPress.anchor;
           requestAnimationFrame(() => {
             if (!textInputActive) return;
@@ -393,7 +393,7 @@
         };
         textInputEl.addEventListener('pointerdown', (ev) => {
           fieldPress = {
-            anchor: mod._neovaldi_text_input_offset_at(ev.clientX, ev.clientY + keyboardLift),
+            anchor: mod._neovaldi_text_input_offset_at(ev.clientX, ev.clientY),
             time: performance.now(),
             mouse: ev.pointerType === 'mouse',
           };

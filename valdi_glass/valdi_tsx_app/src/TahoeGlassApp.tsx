@@ -1,6 +1,8 @@
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
+import { GlassKeyboardProvider, GlassKeyboardStore } from 'glass_kit/src/GlassKeyboard';
 import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
+import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { AnimationCurve, PresetCurveAnimationOptions, SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ExhibitMemory } from './exhibits/Exhibit';
@@ -14,9 +16,11 @@ import { InteractiveTab } from './pages/InteractiveTab';
 import { ListTab } from './pages/ListTab';
 import { ModalsTab } from './pages/ModalsTab';
 import { GlassTheme, makeGlassTheme } from 'glass_kit/src/GlassTheme';
-import { DEFAULT_THEME_RECIPE, generateGlassThemeSeed } from 'glass_kit/src/GlassThemeGenerator';
-import { CUSTOM_THEME_INDEX, GALLERY_THEMES } from './theme/themes';
+import { DEFAULT_THEME_RECIPE, GlassThemeRecipe, generateGlassThemeSeed } from 'glass_kit/src/GlassThemeGenerator';
+import { CUSTOM_THEME_INDEX, GALLERY_THEMES, newThemeSeed } from './theme/themes';
 import {
+  DEFAULT_BLUR_ON,
+  DEFAULT_REFRACTION,
   LayoutInsets,
   OverlayId,
   TahoeGlassController,
@@ -38,6 +42,8 @@ export interface TahoeGlassViewModel {
   safeAreaRight?: number;
   safeAreaBottom?: number;
   safeAreaLeft?: number;
+  /** How much of the bottom the on-screen keyboard covers, in points. */
+  keyboardInset?: number;
 }
 
 /**
@@ -55,14 +61,6 @@ const OVERLAY_ARRIVAL: Partial<Record<OverlayId, SpringAnimationOptions>> = {
 /** How long the undo toast stays before it dismisses itself. */
 const UNDO_TOAST_DURATION_MS = 4000;
 
-/** The theme a state shows: the generated one in the custom slot, otherwise the catalog's. */
-function themeOf(themeIndex: number, customTheme: GlassTheme | undefined): GlassTheme {
-  if (themeIndex === CUSTOM_THEME_INDEX && customTheme !== undefined) {
-    return customTheme;
-  }
-  return (GALLERY_THEMES[themeIndex] ?? GALLERY_THEMES[0]).theme;
-}
-
 /** A theme change is a change of ambience, not a control's motion: a plain ease, no spring. */
 const THEME_TRANSITION: PresetCurveAnimationOptions = { duration: 0.35, curve: AnimationCurve.EaseInOut };
 
@@ -79,8 +77,9 @@ export class TahoeGlassApp
 {
   state: TahoeGlassState = {
     themeIndex: 0,
-    toggleOn: true,
-    refraction: 0.72,
+    customRecipe: { ...DEFAULT_THEME_RECIPE, seed: newThemeSeed() },
+    toggleOn: DEFAULT_BLUR_ON,
+    refraction: DEFAULT_REFRACTION,
     glassMaterial: 0,
     activeTab: 0,
     tabMinimized: false,
@@ -89,6 +88,7 @@ export class TahoeGlassApp
     bannerOpen: false,
     undoToastOpen: false,
     undoToastMsg: '',
+    undoToastCanUndo: false,
     actionToast: '点击或拖拽体验 iOS 26 原生控件',
     pickerIdx: 2,
     stepperVal: 7,
@@ -101,12 +101,34 @@ export class TahoeGlassApp
 
   private readonly exhibitMemory = new ExhibitMemory();
   private readonly glassThemeStore = new GlassThemeStore(GALLERY_THEMES[0].theme);
+  private readonly keyboardStore = new GlassKeyboardStore();
+  private rootHeight = 0;
+
+  private onRootLayout = (frame: ElementFrame): void => {
+    this.rootHeight = frame.height;
+    this.syncKeyboard();
+  };
+
+  /** Tells the controls where the keyboard's top edge is, so the field being edited clears it. */
+  private syncKeyboard(): void {
+    const inset = this.viewModel?.keyboardInset ?? 0;
+    const top = inset > 0 && this.rootHeight > 0 ? this.rootHeight - inset : undefined;
+    this.animate(GlassMotion.settle, () => this.keyboardStore.set(top));
+  }
+
+  onViewModelUpdate(previous?: TahoeGlassViewModel): void {
+    if (previous?.keyboardInset !== this.viewModel?.keyboardInset) {
+      this.syncKeyboard();
+    }
+  }
   private undoToastTimer?: number;
   private undoAction?: () => void;
   // The token objects handed to exhibits and overlays. Each is replaced only when a value in it
   // changes, so a component whose other inputs are unchanged is not rendered again.
   private themeTokens?: ThemeTokens;
   private layoutInsets?: LayoutInsets;
+  // The theme the custom recipe generates, kept until the recipe is replaced.
+  private customTheme?: { recipe: GlassThemeRecipe; theme: GlassTheme };
 
   animateSpring = (partial: Partial<TahoeGlassState>, motion: SpringAnimationOptions = GlassMotion.settle): void => {
     this.animate(motion, () => {
@@ -115,16 +137,21 @@ export class TahoeGlassApp
   };
 
   // --- Theme and global optics ---
-  private showTheme(themeIndex: number, customTheme = this.state.customTheme): void {
-    if (themeIndex === CUSTOM_THEME_INDEX && customTheme === undefined) {
-      // The custom slot was picked before the lab made anything: start it with a theme of its own.
-      customTheme = makeGlassTheme(
-        generateGlassThemeSeed({ ...DEFAULT_THEME_RECIPE, seed: Math.floor(Math.random() * 100000) }),
-      );
+  /** The theme a selection shows: the one `customRecipe` generates in the custom slot, otherwise the catalog's. */
+  private themeOf(themeIndex: number, customRecipe: GlassThemeRecipe): GlassTheme {
+    if (themeIndex !== CUSTOM_THEME_INDEX) {
+      return (GALLERY_THEMES[themeIndex] ?? GALLERY_THEMES[0]).theme;
     }
+    if (this.customTheme?.recipe !== customRecipe) {
+      this.customTheme = { recipe: customRecipe, theme: makeGlassTheme(generateGlassThemeSeed(customRecipe)) };
+    }
+    return this.customTheme.theme;
+  }
+
+  private showTheme(themeIndex: number, customRecipe = this.state.customRecipe): void {
     this.animate(THEME_TRANSITION, () => {
-      this.setState({ themeIndex, customTheme });
-      this.glassThemeStore.set(themeOf(themeIndex, customTheme));
+      this.setState({ themeIndex, customRecipe });
+      this.glassThemeStore.set(this.themeOf(themeIndex, customRecipe));
     });
   }
 
@@ -132,8 +159,8 @@ export class TahoeGlassApp
     this.showTheme(index);
   };
 
-  onApplyCustomTheme = (theme: GlassTheme): void => {
-    this.showTheme(CUSTOM_THEME_INDEX, theme);
+  onChangeCustomRecipe = (recipe: GlassThemeRecipe): void => {
+    this.showTheme(CUSTOM_THEME_INDEX, recipe);
   };
 
   onChangeSwitch = (value: boolean): void => {
@@ -149,6 +176,8 @@ export class TahoeGlassApp
       presentedOverlay: undefined,
       stepperVal: 7,
       glassMaterial: 0,
+      toggleOn: DEFAULT_BLUR_ON,
+      refraction: DEFAULT_REFRACTION,
       opticsResetCount: this.state.opticsResetCount + 1,
     }, GlassMotion.dismiss);
   };
@@ -173,7 +202,7 @@ export class TahoeGlassApp
   // --- Undo toast ---
   showUndoToast = (message: string, undo?: () => void): void => {
     this.undoAction = undo;
-    this.animateSpring({ undoToastOpen: true, undoToastMsg: message }, GlassMotion.open);
+    this.animateSpring({ undoToastOpen: true, undoToastMsg: message, undoToastCanUndo: undo !== undefined }, GlassMotion.open);
     clearTimeout(this.undoToastTimer);
     this.undoToastTimer = setTimeout(() => {
       this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
@@ -249,7 +278,7 @@ export class TahoeGlassApp
 
   private currentThemeTokens(): ThemeTokens {
     const s = this.state;
-    const next = computeThemeTokens(themeOf(s.themeIndex, s.customTheme), s.toggleOn, s.refraction, s.glassMaterial);
+    const next = computeThemeTokens(this.themeOf(s.themeIndex, s.customRecipe), s.toggleOn, s.refraction, s.glassMaterial);
     const last = this.themeTokens;
     if (
       !last ||
@@ -285,7 +314,9 @@ export class TahoeGlassApp
     const t = this.currentThemeTokens();
     // Every kit control below takes its theme from this store.
     <GlassThemeProvider value={this.glassThemeStore}>
-      {this.viewModel?.compact ? this.renderCompact(t) : this.renderDesktop(t)}
+      <GlassKeyboardProvider value={this.keyboardStore}>
+        {this.viewModel?.compact ? this.renderCompact(t) : this.renderDesktop(t)}
+      </GlassKeyboardProvider>
     </GlassThemeProvider>;
   }
 
@@ -303,7 +334,14 @@ export class TahoeGlassApp
     const s = this.state;
     const insets = this.currentLayoutInsets();
     const memory = this.exhibitMemory;
-    <view width="100%" height="100%" flexDirection="column" padding={16} paddingTop={insets.contentTop}>
+    <view
+      width="100%"
+      height="100%"
+      flexDirection="column"
+      padding={16}
+      paddingTop={insets.contentTop}
+      onLayout={this.onRootLayout}
+    >
       {/* Background layer: the wallpaper */}
       <GalleryWallpaper colors={t.theme.wallpaper} />
 
@@ -326,6 +364,7 @@ export class TahoeGlassApp
             app={this}
             t={t}
             memory={memory}
+            customRecipe={s.customRecipe}
             customThemeApplied={s.themeIndex === CUSTOM_THEME_INDEX}
             refraction={s.refraction}
           />
@@ -384,6 +423,7 @@ export class TahoeGlassApp
         bannerOpen={s.bannerOpen}
         undoToastOpen={s.undoToastOpen}
         undoToastMsg={s.undoToastMsg}
+        undoToastCanUndo={s.undoToastCanUndo}
         glassMaterial={s.glassMaterial}
         pickerIdx={s.pickerIdx}
         stepperVal={s.stepperVal}

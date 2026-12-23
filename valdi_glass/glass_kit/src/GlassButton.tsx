@@ -49,7 +49,7 @@ export class GlassButton extends Component<GlassButtonViewModel> {
         value={label}
         font={systemBoldFont(14)}
         textAlign="center"
-        color={role === 'normal' ? theme.primaryText : '#FFFFFF'}
+        color={role === 'normal' ? theme.primaryText : role === 'prominent' ? theme.onAccent : '#FFFFFF'}
         height={18}
       />
     </LiquidGlass>;

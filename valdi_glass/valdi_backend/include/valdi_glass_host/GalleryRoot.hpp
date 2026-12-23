@@ -34,6 +34,8 @@ struct GalleryRootMetrics {
     std::string_view title;
     bool compact = true;
     SafeArea safeArea;
+    // How much of the surface's bottom the on-screen keyboard covers, in points. Zero while hidden.
+    float keyboardInset = 0.0f;
 };
 
 inline Valdi::StringBox galleryRootComponentPath() {
@@ -54,6 +56,7 @@ inline Valdi::Shared<Valdi::ValueConvertible> makeGalleryRootViewModel(const Gal
     (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(metrics.safeArea.right));
     (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(metrics.safeArea.bottom));
     (*map)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(metrics.safeArea.left));
+    (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(metrics.keyboardInset));
     return Valdi::makeShared<ViewModel>(Valdi::Value(map));
 }
 

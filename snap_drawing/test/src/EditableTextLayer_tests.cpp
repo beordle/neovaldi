@@ -29,6 +29,12 @@ public:
         calls.emplace_back("select:" + std::to_string(selection.start) + "-" + std::to_string(selection.end));
     }
 
+    void setText(const Ref<TextInputSession>& /*session*/,
+                 const Valdi::StringBox& text,
+                 TextInputRange /*selection*/) override {
+        calls.emplace_back("text:" + std::string(text.toStringView()));
+    }
+
     std::vector<Ref<TextInputSession>> sessions;
     std::vector<std::string> calls;
 };

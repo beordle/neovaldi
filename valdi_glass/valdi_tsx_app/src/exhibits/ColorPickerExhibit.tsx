@@ -45,6 +45,8 @@ export class ColorPickerExhibit extends Component<ColorPickerViewModel> {
             backgroundColor={colorIdx === si ? 'rgba(255,255,255,0.92)' : 'rgba(0,0,0,0)'}
             justifyContent="center"
             alignItems="center"
+            accessibilityLabel={sw.name}
+            accessibilityStateSelected={colorIdx === si}
             onTap={this.swatchHandlers[si]}
           >
             <view

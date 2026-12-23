@@ -70,7 +70,7 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
             width={22}
             height={22}
             borderRadius={11}
-            backgroundColor="#FF3B30"
+            backgroundColor={t.theme.destructive}
             justifyContent="center"
             alignItems="center"
           >

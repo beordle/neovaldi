@@ -125,6 +125,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
             refractStrength={sel ? 14 : 0}
             justifyContent="center"
             alignItems="center"
+            accessibilityLabel={em.name}
             onTap={this.emojiHandlers[ei]}
           >
             <GlassIcon name={em.icon} size={sel ? 26 : 22} color="#FFFFFF" />

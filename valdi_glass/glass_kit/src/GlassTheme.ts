@@ -47,7 +47,8 @@ export interface GlassThemeSeed {
   /**
    * How glass surfaces are tinted. `frosted` (the default) is a neutral milky white that lets the
    * wallpaper through. `deep` tints them with a darkened wallpaper colour, so cards read as
-   * coloured glass with crisp white text, and marks the selection with the accent.
+   * coloured glass with crisp white text, and marks the selection with the accent. Only a dark
+   * theme can be `deep`; a light one is frosted whatever this says.
    */
   surfaces?: 'frosted' | 'deep';
   /** The colour `deep` surfaces are tinted with. Defaults to the colour the wallpaper averages to. */
@@ -96,7 +97,7 @@ function deepSurfaces(seed: GlassThemeSeed): typeof DARK_SURFACES {
 }
 
 export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
-  const deep = seed.surfaces === 'deep';
+  const deep = seed.surfaces === 'deep' && !seed.isLight;
   const surfaces = seed.isLight ? LIGHT_SURFACES : deep ? deepSurfaces(seed) : DARK_SURFACES;
   return {
     ...surfaces,

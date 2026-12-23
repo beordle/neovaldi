@@ -1,4 +1,5 @@
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { Component } from 'valdi_core/src/Component';
 import { CalculatorExhibit } from '../exhibits/CalculatorExhibit';
 import { ControlCardExhibit } from '../exhibits/ControlCardExhibit';
@@ -11,7 +12,9 @@ export interface ControlCenterTabViewModel {
   app: TahoeGlassController;
   t: ThemeTokens;
   memory: ExhibitMemory;
-  /** Whether the theme on show is the one the lab generated. */
+  /** The recipe of the custom theme, which the lab edits. */
+  customRecipe: GlassThemeRecipe;
+  /** Whether the theme on show is the custom one. */
   customThemeApplied: boolean;
   refraction: number;
 }
@@ -24,9 +27,9 @@ export class ControlCenterTab extends Component<ControlCenterTabViewModel> {
   };
 
   onRender(): void {
-    const { app, t, memory, customThemeApplied, refraction } = this.viewModel;
+    const { app, t, memory, customRecipe, customThemeApplied, refraction } = this.viewModel;
     <view flexDirection="column" width="100%">
-      <ThemeLabExhibit t={t} memory={memory} applied={customThemeApplied} onApplyTheme={app.onApplyCustomTheme} />
+      <ThemeLabExhibit t={t} recipe={customRecipe} applied={customThemeApplied} onChangeRecipe={app.onChangeCustomRecipe} />
       <ControlCardExhibit t={t} memory={memory} refraction={refraction} onRefractionChange={app.onRefractionChange} />
       <CalculatorExhibit t={t} memory={memory} />
       <MergePillsExhibit t={t} memory={memory} onToggleSheet={this.onToggleSheet} />

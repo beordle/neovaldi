@@ -122,6 +122,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
             backgroundColor={isLight ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.20)'}
             justifyContent="center"
             alignItems="center"
+            accessibilityLabel="关闭搜索"
             onTap={this.onCloseSearch}
           >
             <GlassIcon name="close" size={17} color={primaryText} />

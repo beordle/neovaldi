@@ -25,6 +25,12 @@ public:
 
     void endTextInput(const Ref<TextInputSession>& /*endedSession*/) override {}
 
+    void setSelection(const Ref<TextInputSession>& /*session*/, TextInputRange /*selection*/) override {}
+
+    void setText(const Ref<TextInputSession>& /*session*/,
+                 const Valdi::StringBox& /*text*/,
+                 TextInputRange /*selection*/) override {}
+
     Ref<TextInputSession> session;
 };
 

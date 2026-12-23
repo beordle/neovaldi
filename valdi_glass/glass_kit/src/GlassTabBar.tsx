@@ -100,8 +100,7 @@ export class GlassTabBar extends Component<GlassTabBarViewModel> {
             width={`${100 / items.length}%`}
             height={LENS_HEIGHT}
             borderRadius={LENS_HEIGHT / 2}
-            // Slightly denser than the theme's selection tint, to stand out against the bar's own glass.
-            glassTint={theme.isLight ? 'rgba(255,255,255,0.86)' : 'rgba(255,255,255,0.24)'}
+            glassTint={theme.selectionTint}
           />
           {items.forEach((item, index) => {
             <GlassTab

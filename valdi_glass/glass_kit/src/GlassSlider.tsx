@@ -67,7 +67,7 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
       onTouch={this.onDragTouch}
     >
       {track.measured ? (
-        <OpticalView width={fillWidth} height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor="#FFFFFF" />
+        <OpticalView width={fillWidth} height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor={theme.accent} />
       ) : undefined}
     </view>;
   }

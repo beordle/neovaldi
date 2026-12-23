@@ -4,7 +4,7 @@ import { TouchEvent, TouchEventState } from 'valdi_tsx/src/GestureEvents';
 import { Track } from './GlassGeometry';
 import { GlassMotion } from './GlassMotion';
 
-/** The release velocity is measured over the last stretch of movement of about this long, in seconds. */
+/** The release velocity is measured over the last stretch of movement, between one and two of these long, in seconds. */
 const VELOCITY_WINDOW = 0.08;
 /** A finger that stayed still for this long before lifting releases with no velocity, in seconds. */
 const REST_DURATION = 0.12;
@@ -51,10 +51,14 @@ export abstract class DraggableComponent<ViewModel, State extends DragState> ext
   private dragActive = false;
   private startX = 0;
   private startY = 0;
-  // The newest sample and an older one about a velocity window behind it.
+  // The newest sample and two older ones, each at least a velocity window behind the one after
+  // it. Velocity is measured from the oldest, so the stretch measured never shrinks to a frame.
   private lastX = 0;
   private lastY = 0;
   private lastTime = 0;
+  private recentX = 0;
+  private recentY = 0;
+  private recentTime = 0;
   private anchorX = 0;
   private anchorY = 0;
   private anchorTime = 0;
@@ -112,19 +116,22 @@ export abstract class DraggableComponent<ViewModel, State extends DragState> ext
 
   private beginDrag(x: number, y: number, time: number): void {
     this.dragActive = true;
-    this.startX = this.lastX = this.anchorX = x;
-    this.startY = this.lastY = this.anchorY = y;
-    this.lastTime = this.anchorTime = time;
+    this.startX = this.lastX = this.recentX = this.anchorX = x;
+    this.startY = this.lastY = this.recentY = this.anchorY = y;
+    this.lastTime = this.recentTime = this.anchorTime = time;
     this.animate(GlassMotion.press, () => {
       this.setState({ ...this.onDragBegin(this.sample(x, y)), dragging: true });
     });
   }
 
   private moveDrag(x: number, y: number, time: number): void {
-    if (this.lastTime - this.anchorTime >= VELOCITY_WINDOW) {
-      this.anchorX = this.lastX;
-      this.anchorY = this.lastY;
-      this.anchorTime = this.lastTime;
+    if (this.lastTime - this.recentTime >= VELOCITY_WINDOW) {
+      this.anchorX = this.recentX;
+      this.anchorY = this.recentY;
+      this.anchorTime = this.recentTime;
+      this.recentX = this.lastX;
+      this.recentY = this.lastY;
+      this.recentTime = this.lastTime;
     }
     this.lastX = x;
     this.lastY = y;

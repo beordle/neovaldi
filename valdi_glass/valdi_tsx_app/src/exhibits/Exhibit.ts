@@ -17,13 +17,18 @@ export interface TouchPointEvent {
 /** `TouchPointEvent.state` of the event that ends a drag. */
 export const DRAG_ENDED = 2;
 
+/** Takes values put back into an exhibit from outside it. */
+type ExhibitRestorer = (partial: object, motion: SpringAnimationOptions) => void;
+
 /**
  * Keeps each exhibit's state while its page is not on screen. A page is unmounted when the
  * visitor switches tabs; an exhibit hands its state over on the way out and picks it up again
- * when the page comes back.
+ * when the page comes back. It also knows which exhibits are on screen, so a change addressed
+ * to an exhibit by name reaches whichever instance of it is alive.
  */
 export class ExhibitMemory {
   private readonly remembered: { [key: string]: object | undefined } = {};
+  private readonly onScreen: { [key: string]: ExhibitRestorer | undefined } = {};
 
   recall<State>(key: string): Partial<State> | undefined {
     return this.remembered[key] as Partial<State> | undefined;
@@ -33,9 +38,27 @@ export class ExhibitMemory {
     this.remembered[key] = state;
   }
 
-  /** Merges `partial` into what is remembered for `key`, for a change that arrives while the exhibit is away. */
-  amend(key: string, partial: object): void {
-    this.remembered[key] = { ...this.remembered[key], ...partial };
+  /** Names the exhibit on screen under `key`. Returns the function that takes it off again. */
+  attach(key: string, restorer: ExhibitRestorer): () => void {
+    this.onScreen[key] = restorer;
+    return () => {
+      if (this.onScreen[key] === restorer) {
+        this.onScreen[key] = undefined;
+      }
+    };
+  }
+
+  /**
+   * Puts `partial` back into the exhibit named `key`: into the instance on screen, animated by
+   * `motion`, or into what is remembered for it while it is away.
+   */
+  restore(key: string, partial: object, motion: SpringAnimationOptions): void {
+    const restorer = this.onScreen[key];
+    if (restorer !== undefined) {
+      restorer(partial, motion);
+    } else {
+      this.remembered[key] = { ...this.remembered[key], ...partial };
+    }
   }
 }
 
@@ -54,6 +77,8 @@ export abstract class Exhibit<ViewModel extends ExhibitViewModel, State extends 
 > {
   abstract state: State;
 
+  private detachFromMemory?: () => void;
+
   /** The name this exhibit's state is remembered under; unique among the exhibits on screen together. */
   protected abstract memoryKey(): string;
 
@@ -70,9 +95,13 @@ export abstract class Exhibit<ViewModel extends ExhibitViewModel, State extends 
     if (remembered) {
       this.state = { ...this.state, ...remembered };
     }
+    this.detachFromMemory = this.viewModel.memory.attach(this.memoryKey(), (partial, motion) =>
+      this.animateSpring(partial as Partial<State>, motion),
+    );
   }
 
   onDestroy(): void {
+    this.detachFromMemory?.();
     this.viewModel.memory.remember(this.memoryKey(), { ...this.state, ...this.restingState() });
   }
 
@@ -85,13 +114,10 @@ export abstract class Exhibit<ViewModel extends ExhibitViewModel, State extends 
 
   /**
    * Puts earlier values back from outside a gesture, such as from the undo toast, which can
-   * outlive the page: if the exhibit has left the screen the values go to its memory instead.
+   * outlive this instance: the values go through the memory, which hands them to the instance
+   * of this exhibit now on screen, or keeps them for the next one.
    */
   protected restoreState(partial: Partial<State>, motion: SpringAnimationOptions = GlassMotion.dismiss): void {
-    if (this.isDestroyed()) {
-      this.viewModel.memory.amend(this.memoryKey(), partial);
-    } else {
-      this.animateSpring(partial, motion);
-    }
+    this.viewModel.memory.restore(this.memoryKey(), partial, motion);
   }
 }

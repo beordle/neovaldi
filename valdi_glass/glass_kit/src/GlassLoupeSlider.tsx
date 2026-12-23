@@ -63,14 +63,12 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
       onLayout={this.onTrackLayout}
       onTouch={this.onDragTouch}
     >
-      <view height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor={theme.isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.22)'}>
+      <view height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor={theme.trackFill}>
         <OpticalView
           width={Math.max(TRACK_HEIGHT, track.positionOf(value))}
           height={TRACK_HEIGHT}
           borderRadius={TRACK_HEIGHT / 2}
           backgroundColor={theme.accent}
-          backgroundColorEnd="#5AC8FA"
-          gradAngle={0}
         />
       </view>
       {this.renderTicks()}

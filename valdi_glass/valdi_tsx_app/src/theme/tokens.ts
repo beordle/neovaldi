@@ -1,5 +1,6 @@
 import { GlassMaterial } from 'glass_kit/src/GlassAttributes';
 import { GlassTheme } from 'glass_kit/src/GlassTheme';
+import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 
 /**
@@ -9,11 +10,11 @@ import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
  */
 export interface TahoeGlassState {
   // Theme and global optics
-  themeIndex: number;    // into GALLERY_THEMES; CUSTOM_THEME_INDEX shows customTheme
-  /** The theme the lab generated last. */
-  customTheme?: GlassTheme;
+  themeIndex: number;    // into GALLERY_THEMES; CUSTOM_THEME_INDEX shows the theme customRecipe generates
+  /** The recipe of the custom theme. The theme lab shows and edits it. */
+  customRecipe: GlassThemeRecipe;
   toggleOn: boolean;     // header switch: full backdrop blur on the cards
-  refraction: number;    // 0..1, set by the refraction slider exhibit
+  refraction: number;    // 0..1, shown and set by the control card's slider
   glassMaterial: number; // 0=Regular Liquid, 1=Faceted Crystal, 2=Frosted Opal, 3=Clear Lens
   // Navigation and dock
   activeTab: number;
@@ -27,6 +28,7 @@ export interface TahoeGlassState {
   bannerOpen: boolean;
   undoToastOpen: boolean;
   undoToastMsg: string;
+  undoToastCanUndo: boolean; // false when the toast only reports something
   // Values an exhibit shares with an overlay or the dock
   actionToast: string;
   pickerIdx: number;     // 0..4, shown by the preview menu and the navigation detail
@@ -38,6 +40,10 @@ export interface TahoeGlassState {
   /** Counts "reset all optics" requests; an exhibit that sees it change returns to its defaults. */
   opticsResetCount: number;
 }
+
+/** The optical settings a visitor starts with and "reset all optics" returns to. */
+export const DEFAULT_BLUR_ON = true;
+export const DEFAULT_REFRACTION = 0.72;
 
 /** The overlays that take the screen one at a time. */
 export type OverlayId =
@@ -89,8 +95,8 @@ export interface TahoeGlassController {
   animateSpring(partial: Partial<TahoeGlassState>, motion?: SpringAnimationOptions): void;
   /** Switches to the theme at `index` of `GALLERY_THEMES`; the wallpaper and glass tints blend over. */
   onSelectTheme(index: number): void;
-  /** Shows a theme made outside the catalog, such as one the theme lab generated. */
-  onApplyCustomTheme(theme: GlassTheme): void;
+  /** Replaces the custom theme's recipe and shows the theme it generates. */
+  onChangeCustomRecipe(recipe: GlassThemeRecipe): void;
   onSelectTab(index: number): void;
   onExpandTabBar(): void;
   onToggleDockMinimized(): void;
@@ -105,7 +111,7 @@ export interface TahoeGlassController {
   onSelectColor(index: number): void;
   /** Replaces the status line under the button styles exhibit. */
   showActionToast(message: string): void;
-  /** Shows the undo toast; `undo` runs when its button is tapped. It dismisses itself. */
+  /** Shows the undo toast, with its undo button if `undo` is given, which then runs when it is tapped. It dismisses itself. */
   showUndoToast(message: string, undo?: () => void): void;
   onUndo(): void;
   /**

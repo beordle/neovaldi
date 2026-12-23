@@ -207,6 +207,9 @@ EM_JS(void, neovaldi_js_begin_text_input, (const char* utf8_text, int selection_
 EM_JS(void, neovaldi_js_select_text_input, (int selection_start, int selection_end), {
     if (Module.textInput) Module.textInput.select(selection_start, selection_end);
 });
+EM_JS(void, neovaldi_js_set_text_input, (const char* utf8_text, int selection_start, int selection_end), {
+    if (Module.textInput) Module.textInput.setText(UTF8ToString(utf8_text), selection_start, selection_end);
+});
 EM_JS(void, neovaldi_js_end_text_input, (), {
     if (Module.textInput) Module.textInput.end();
 });
@@ -234,6 +237,12 @@ public:
     void setSelection(const Valdi::Ref<snap::drawing::TextInputSession>& session,
                       snap::drawing::TextInputRange selection) override {
         if (_session == session) neovaldi_js_select_text_input(selection.start, selection.end);
+    }
+
+    void setText(const Valdi::Ref<snap::drawing::TextInputSession>& session,
+                 const Valdi::StringBox& text,
+                 snap::drawing::TextInputRange selection) override {
+        if (_session == session) neovaldi_js_set_text_input(text.getCStr(), selection.start, selection.end);
     }
 
     void update(std::string_view utf8Text,
@@ -295,6 +304,7 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
     float safe_right = 0.0f;
     float safe_bottom = 0.0f;
     float safe_left = 0.0f;
+    float keyboard_inset = 0.0f;
     float pointer_x = 0.28f;
     float pointer_y = 0.22f;
     float prev_touch_x = 0.0f;
@@ -346,6 +356,7 @@ struct NeoValdiWasmSession final : public snap::drawing::LayerRootListener {
             .title = "NeoValdi · Zero-Skia Wasm + WebGPU",
             .compact = is_compact,
             .safeArea = {safe_top, safe_right, safe_bottom, safe_left},
+            .keyboardInset = keyboard_inset,
         });
     }
 
@@ -631,6 +642,16 @@ void neovaldi_set_safe_area(float top_pts, float right_pts, float bottom_pts, fl
     s->safe_right = right_pts;
     s->safe_bottom = bottom_pts;
     s->safe_left = left_pts;
+    s->updateRootViewModel();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_set_keyboard_inset(float bottom_pts) {
+    auto* s = g_session.get();
+    if (!s) return;
+    bottom_pts = std::max(0.0f, bottom_pts);
+    if (bottom_pts == s->keyboard_inset) return;
+    s->keyboard_inset = bottom_pts;
     s->updateRootViewModel();
 }
 

@@ -67,6 +67,7 @@ class PopoverMenuOverlay extends PresentedOverlay<OverlayViewModel> {
   onRender(): void {
     const { t, open } = this.viewModel;
     const { isLight, primaryText, activeMaterial } = t;
+    const { destructive } = t.theme;
     <GlassOverlay open={open} onDismiss={this.dismiss} placement="free">
       <LiquidGlass
         {...GlassMaterials.sheet}
@@ -87,16 +88,16 @@ class PopoverMenuOverlay extends PresentedOverlay<OverlayViewModel> {
             height={36}
             borderRadius={12}
             marginBottom={ri < 3 ? 4 : 0}
-            backgroundColor={ri === 3 ? 'rgba(255,59,48,0.22)' : (isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.12)')}
+            backgroundColor={ri === 3 ? withAlpha(destructive, 0.22) : (isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.12)')}
             flexDirection="row"
             alignItems="center"
             paddingLeft={12}
             onTap={row.onTap}
           >
             {row.icon !== undefined ? (
-              <GlassIcon name={row.icon} size={16} color={ri === 3 ? '#FF6B6B' : primaryText} marginRight={5} />
+              <GlassIcon name={row.icon} size={16} color={ri === 3 ? destructive : primaryText} marginRight={5} />
             ) : undefined}
-            <label value={row.title} font={systemBoldFont(13)} color={ri === 3 ? '#FF6B6B' : primaryText} height={18} />
+            <label value={row.title} font={systemBoldFont(13)} color={ri === 3 ? destructive : primaryText} height={18} />
           </GlassPressable>;
         })}
       </LiquidGlass>
@@ -575,11 +576,10 @@ interface DatePickerViewModel extends OverlayViewModel {
 
 /** Month calendar; the selected day takes the accent swatch. */
 class DatePickerOverlay extends PresentedOverlay<DatePickerViewModel> {
-  // One handler per day of the month, by day number. Cells outside the month share a no-op.
+  // One handler per day of the month, by day number.
   private readonly dayHandlers: Array<() => void> = [];
 
   onCreate(): void {
-    this.dayHandlers[0] = () => {};
     for (let day = 1; day <= 31; day++) {
       this.dayHandlers[day] = () => this.viewModel.app.setState({ selectedDay: day });
     }
@@ -622,6 +622,11 @@ class DatePickerOverlay extends PresentedOverlay<DatePickerViewModel> {
         {CAL_WEEKS.forEach(wk => {
           <view flexDirection="row" justifyContent="space-between" height={40} marginBottom={4}>
             {wk.forEach(d => {
+              if (d === 0) {
+                // A cell outside the month only keeps the days in their columns.
+                <view width={38} height={38} />;
+                return;
+              }
               const isSel = d === selectedDay;
               <GlassPressable
                 width={38}
@@ -633,7 +638,7 @@ class DatePickerOverlay extends PresentedOverlay<DatePickerViewModel> {
                 onTap={this.dayHandlers[d]}
               >
                 <label
-                  value={d > 0 ? `${d}` : ''}
+                  value={`${d}`}
                   font={isSel ? systemBoldFont(14) : systemFont(13)}
                   textAlign="center"
                   color={isSel ? '#FFFFFF' : primaryText}
@@ -687,7 +692,7 @@ class PullMenuOverlay extends PresentedOverlay<PullMenuViewModel> {
       >
         <view flexDirection="row" justifyContent="space-between" alignItems="center" height={24} marginBottom={10}>
           <label value="SwiftUI.Menu 声场选项" font={systemBoldFont(13)} color={subText} width={160} height={18} />
-          <label value={`未读 ${badgeCount}`} font={systemBoldFont(12)} textAlign="right" color="#FF3B30" width={64} height={18} />
+          <label value={`未读 ${badgeCount}`} font={systemBoldFont(12)} textAlign="right" color={destructive} width={64} height={18} />
         </view>
         {MENU_CHOICES.forEach((mc, mi) => {
           const chosen = menuChoice === mc;
@@ -716,7 +721,7 @@ class PullMenuOverlay extends PresentedOverlay<PullMenuViewModel> {
             height={36}
             marginRight={6}
             borderRadius={14}
-            backgroundColor="rgba(255,59,48,0.22)"
+            backgroundColor={withAlpha(destructive, 0.22)}
             justifyContent="center"
             alignItems="center"
             onTap={this.onClearBadge}
@@ -744,14 +749,16 @@ class PullMenuOverlay extends PresentedOverlay<PullMenuViewModel> {
 
 interface UndoToastViewModel extends OverlayViewModel {
   message: string;
+  /** Whether what the toast reports can be undone; the undo button shows only then. */
+  canUndo: boolean;
   /** Bottom of the dock; the toast floats above it. */
   dockBottom: number;
 }
 
-/** Toast capsule that rises above the dock with an undo button. */
+/** Toast capsule that rises above the dock, with an undo button when there is something to undo. */
 class UndoToast extends Component<UndoToastViewModel> {
   onRender(): void {
-    const { app, t, open, message, dockBottom } = this.viewModel;
+    const { app, t, open, message, canUndo, dockBottom } = this.viewModel;
     const { isLight, primaryText, activeMaterial } = t;
     <LiquidGlass
       {...GlassMaterials.menu}
@@ -770,17 +777,19 @@ class UndoToast extends Component<UndoToastViewModel> {
       paddingRight={10}
     >
       <label value={message || '操作已完成'} font={systemBoldFont(13)} color={primaryText} width={180} height={18} />
-      <GlassPressable
-        width={62}
-        height={30}
-        borderRadius={15}
-        backgroundColor={t.theme.accent}
-        justifyContent="center"
-        alignItems="center"
-        onTap={app.onUndo}
-      >
-        <label value="撤销" font={systemBoldFont(12)} textAlign="center" color={t.theme.onAccent} width={48} height={16} />
-      </GlassPressable>
+      {canUndo ? (
+        <GlassPressable
+          width={62}
+          height={30}
+          borderRadius={15}
+          backgroundColor={t.theme.accent}
+          justifyContent="center"
+          alignItems="center"
+          onTap={app.onUndo}
+        >
+          <label value="撤销" font={systemBoldFont(12)} textAlign="center" color={t.theme.onAccent} width={48} height={16} />
+        </GlassPressable>
+      ) : undefined}
     </LiquidGlass>;
   }
 }
@@ -794,6 +803,7 @@ export interface GalleryOverlaysViewModel {
   bannerOpen: boolean;
   undoToastOpen: boolean;
   undoToastMsg: string;
+  undoToastCanUndo: boolean;
   glassMaterial: number;
   pickerIdx: number;
   stepperVal: number;
@@ -830,7 +840,7 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
       <NavDetailOverlay app={app} t={t} open={presented === 'navDetail'} pickerIdx={vm.pickerIdx} stepperVal={vm.stepperVal} />
       <DatePickerOverlay app={app} t={t} open={presented === 'datePicker'} selectedDay={vm.selectedDay} colorIdx={vm.colorIdx} />
       <PullMenuOverlay app={app} t={t} open={presented === 'pullMenu'} menuChoice={vm.menuChoice} badgeCount={vm.badgeCount} />
-      <UndoToast app={app} t={t} open={vm.undoToastOpen} message={vm.undoToastMsg} dockBottom={insets.dockBottom} />
+      <UndoToast app={app} t={t} open={vm.undoToastOpen} message={vm.undoToastMsg} canUndo={vm.undoToastCanUndo} dockBottom={insets.dockBottom} />
     </OpticalView>;
   }
 }

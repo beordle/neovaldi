@@ -167,6 +167,9 @@ void EditableTextLayer::setText(const Valdi::StringBox& text) {
         _selection = TextInputRange{end, end};
         _composing = TextInputRange{};
         updateDisplayedText();
+        if (_session != nullptr) {
+            _sessionHost->setText(_session, _value, _selection);
+        }
     }
 }
 

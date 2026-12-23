@@ -292,6 +292,7 @@ export class DesktopGallery extends StatefulComponent<DesktopGalleryViewModel, D
             justifyContent="center"
             alignItems="center"
             marginRight={28}
+            accessibilityLabel={s.merged ? '拉断液桥' : '吸附融合'}
             onTap={this.onToggleMerge}
           >
             <GlassIcon name="plus" size={24} color={primaryText} />

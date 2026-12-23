@@ -71,7 +71,7 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
       onLayout={this.onTrackLayout}
       onTouch={this.onDragTouch}
     >
-      <view height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor={theme.isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.22)'} />
+      <view height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor={theme.trackFill} />
       {track.measured ? (
         <OpticalView
           position="absolute"

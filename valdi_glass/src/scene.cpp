@@ -352,8 +352,8 @@ uint64_t GlassScene::background_hash() const {
     h.value(viewport_w);
     h.value(viewport_h);
     h.value(scale_factor);
-    h.value(pointer_x);
-    h.value(pointer_y);
+    // The pointer is left out: no shader that draws into the background reads it, and hashing it
+    // threw the cached wallpaper away on every hover.
     h.value(clear_color);
     h.array(clips);
 

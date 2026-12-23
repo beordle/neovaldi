@@ -55,11 +55,11 @@ export class StepperGaugeExhibit extends Component<StepperGaugeViewModel> {
           flexDirection="row"
           alignItems="center"
         >
-          <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" onTap={this.onStepDown}>
+          <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" accessibilityLabel="降低折射等级" onTap={this.onStepDown}>
             <GlassIcon name="minus" size={20} color={primaryText} />
           </GlassPressable>
           <view width={1} height={20} backgroundColor="rgba(255,255,255,0.28)" />
-          <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" onTap={this.onStepUp}>
+          <GlassPressable width={53} height={38} justifyContent="center" alignItems="center" accessibilityLabel="提高折射等级" onTap={this.onStepUp}>
             <GlassIcon name="plus" size={20} color={primaryText} />
           </GlassPressable>
         </GlassPlatter>

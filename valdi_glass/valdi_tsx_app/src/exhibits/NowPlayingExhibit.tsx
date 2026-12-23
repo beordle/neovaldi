@@ -66,6 +66,7 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
         backgroundColor={s.isPlaying ? theme.accent : 'rgba(255,255,255,0.22)'}
         justifyContent="center"
         alignItems="center"
+        accessibilityLabel={s.isPlaying ? '暂停' : '播放'}
         onTap={this.onTogglePlaying}
       >
         <GlassIcon name={s.isPlaying ? 'pause' : 'play'} size={18} color={s.isPlaying ? theme.onAccent : '#FFFFFF'} />

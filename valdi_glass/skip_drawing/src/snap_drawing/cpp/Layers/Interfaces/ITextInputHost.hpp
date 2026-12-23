@@ -103,6 +103,13 @@ public:
     virtual void endTextInput(const Valdi::Ref<TextInputSession>& session) = 0;
     /** `session`'s field moved its selection itself, which the input method has to follow. */
     virtual void setSelection(const Valdi::Ref<TextInputSession>& session, TextInputRange selection) = 0;
+    /**
+     * `session`'s field was given new text by its owner while being edited, for example cleared
+     * after a send. The input method has to edit that text from now on, not the text it had.
+     */
+    virtual void setText(const Valdi::Ref<TextInputSession>& session,
+                         const Valdi::StringBox& text,
+                         TextInputRange selection) = 0;
 };
 
 } // namespace snap::drawing

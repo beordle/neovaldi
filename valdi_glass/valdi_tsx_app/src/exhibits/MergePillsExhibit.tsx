@@ -144,6 +144,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         onTouchStart={this.onTouchStart}
         onDrag={this.onDrag}
         onTouchEnd={this.onTouchEnd}
+        accessibilityLabel={mergeLabelFor(s.merged, s.mergeClicks)}
         onTap={this.onToggleMerge}
       >
         <label value={mergeLabelFor(s.merged, s.mergeClicks)} font={systemBoldFont(14)} textAlign="center" color={primaryText} width="100%" height={20} />
@@ -166,6 +167,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         onTouchStart={this.onTouchStart}
         onDrag={this.onDrag}
         onTouchEnd={this.onTouchEnd}
+        accessibilityLabel={s.merged ? '拉断液桥' : '吸附融合'}
         onTap={this.onToggleMerge}
       >
         <GlassIcon name="swap" size={24} color={primaryText} />
