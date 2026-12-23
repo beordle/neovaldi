@@ -67,7 +67,8 @@
         { "name": "BlurUp", "value": 7, "doc": "upsampling blur, otherwise as BlurDown" },
         { "name": "Present", "value": 8, "doc": "show target `src`. Content and Composite are as the Present before left them except inside the Damage steps of this plan; the scene target may differ anywhere" },
         { "name": "CopyTarget", "value": 9, "doc": "copy `rect` of target `src` to the same place in target `dst`" },
-        { "name": "Damage", "value": 10, "doc": "`rect` of the target this plan presents may differ from what the plan before presented" }
+        { "name": "Damage", "value": 10, "doc": "`rect` of the target this plan presents may differ from what the plan before presented" },
+        { "name": "DrawBatchQuarterRes", "value": 11, "doc": "start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)" }
       ]
     },
     {
@@ -86,6 +87,17 @@
       ]
     },
     {
+      "name": "QuadVariant", "cpp": { "underlying": "uint32_t" },
+      "doc": [
+        "The pipeline a Quad batch is drawn with. Simple is only in a plan for a renderer that says it has",
+        "that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike."
+      ],
+      "values": [
+        { "name": "Full", "value": 0, "doc": "gradient, glow border and keycap shading" },
+        { "name": "Simple", "value": 1, "doc": "none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)" }
+      ]
+    },
+    {
       "name": "FramePyramid", "cpp": { "underlying": "uint32_t" },
       "doc": "A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.",
       "values": [
@@ -99,7 +111,10 @@
         "A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1",
         "are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.",
         "Content and Composite have the size of Scene and exist only in a renderer with retained layers,",
-        "which keeps them from frame to frame; a plan for one draws into them and leaves Scene alone."
+        "which keeps them from frame to frame; a plan for one draws into them and leaves Scene alone.",
+        "PyramidLevel1..3 are levels 1..3 of the pyramid the step names in `pyramid`, as render targets, with",
+        "the sizes of Half, Quarter and Eighth; only in a plan for a renderer that renders its blur passes",
+        "straight into them (FramePlanInputs::pyramid_levels_are_targets)."
       ],
       "values": [
         { "name": "Scene", "value": 0 },
@@ -109,7 +124,10 @@
         { "name": "Blur2", "value": 4 },
         { "name": "Blur1", "value": 5 },
         { "name": "Content", "value": 6, "doc": "the Background and Content layers, finished" },
-        { "name": "Composite", "value": 7, "doc": "Content with the Overlay layer drawn over it" }
+        { "name": "Composite", "value": 7, "doc": "Content with the Overlay layer drawn over it" },
+        { "name": "PyramidLevel1", "value": 8 },
+        { "name": "PyramidLevel2", "value": 9 },
+        { "name": "PyramidLevel3", "value": 10 }
       ]
     },
     {
@@ -118,7 +136,8 @@
       "values": [
         { "name": "Pyramids", "value": 1, "doc": "the pyramids were created anew (first frame, resize, new device)" },
         { "name": "JfaFields", "value": 2, "doc": "the JFA fields were created anew (first frame, new device)" },
-        { "name": "Layers", "value": 4, "doc": "the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)" }
+        { "name": "Layers", "value": 4, "doc": "the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)" },
+        { "name": "SpriteTexture", "value": 8, "doc": "the texture that poly sprites without an external texture are drawn from was replaced by another (the colour glyph atlas, when the first colour glyph arrives)" }
       ]
     },
     {
@@ -416,12 +435,12 @@
       "fields": [
         { "name": "kind", "type": "u32", "doc": "FrameStepKind" },
         { "name": "batch", "type": "u32", "doc": "DrawBatch: index of the batch. BuildJfaField, DrawJfaGlass: index of the JFA glass" },
-        { "name": "variant", "type": "u32", "doc": "GlassVariant of a glass batch" },
+        { "name": "variant", "type": "u32", "doc": "GlassVariant of a glass batch; QuadVariant of a Quad batch" },
         { "name": "merged", "type": "u32", "doc": "glass batch: 1 when its glasses are one merged group, drawn as one instance" },
         { "name": "interior", "type": "u32", "doc": "GlassBg batch: 1 when the interiors of its glasses are drawn after it" },
-        { "name": "pyramid", "type": "u32", "doc": "FramePyramid a draw reads its backdrop from, or a copy writes" },
+        { "name": "pyramid", "type": "u32", "doc": "FramePyramid a draw reads its backdrop from, or a copy writes; the pyramid of a PyramidLevel target of a blur" },
         { "name": "slot", "type": "u32", "doc": "JFA field" },
-        { "name": "src", "type": "u32", "doc": "FrameTarget read; Present: the target shown" },
+        { "name": "src", "type": "u32", "doc": "FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution" },
         { "name": "dst", "type": "u32", "doc": "FrameTarget written or drawn into" },
         { "name": "level", "type": "u32", "doc": "pyramid level written" },
         { "name": "blur_offset", "type": "f32" },

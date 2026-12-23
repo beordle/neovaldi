@@ -78,6 +78,14 @@ void pushWallpaper(GlassScene& scene, float fill = 0.5f) {
     scene.push_quad(q);
 }
 
+// Something of the Content layer, in the bottom right corner and far from everything a test
+// looks at: with it the target is no longer the bare background, so what reads a backdrop above
+// it has a capture taken (FramePlan.AnOverlayOverTheBareBackgroundReadsTheBackgroundPyramid).
+void pushContentDot(GlassScene& scene) {
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_quad(quadAt(scene.viewport_w - 6, scene.viewport_h - 6, 4, 4));
+}
+
 // A glass with a quad inside it: GlassBg, Quad, GlassFg.
 void pushGlassCard(GlassScene& scene, const GlassInstance& g) {
     const uint32_t index = scene.push_glass_bg(g);
@@ -95,6 +103,9 @@ const char* targetName(uint32_t target) {
         case FrameTarget::Blur1: return "Blur1";
         case FrameTarget::Content: return "Content";
         case FrameTarget::Composite: return "Composite";
+        case FrameTarget::PyramidLevel1: return "Level1";
+        case FrameTarget::PyramidLevel2: return "Level2";
+        case FrameTarget::PyramidLevel3: return "Level3";
     }
     return "?";
 }
@@ -147,7 +158,9 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
                     if (s.merged) out << " merged";
                     if (s.interior) out << " +interior";
                     break;
-                case BatchKind::Quad: out << "quad #" << b.offset << "x" << b.count; break;
+                case BatchKind::Quad:
+                    out << (static_cast<QuadVariant>(s.variant) == QuadVariant::Simple ? "simple quad #" : "quad #") << b.offset << "x" << b.count;
+                    break;
                 case BatchKind::MonoSprite: out << "sprite #" << b.offset << "x" << b.count; break;
                 case BatchKind::VariableBlur: out << "varblur #" << b.offset << "x" << b.count; break;
                 case BatchKind::Shadow: out << "shadow #" << b.offset << "x" << b.count; break;
@@ -168,9 +181,17 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
             break;
         case FrameStepKind::BlurDown:
         case FrameStepKind::BlurUp:
-            out << (static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown ? "down " : "up ")
-                << targetName(s.src) << ">" << targetName(s.dst) << " " << s.blur_offset << " " << rectText(s);
+        {
+            out << (static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown ? "down " : "up ");
+            // A pyramid level is named with its pyramid: "Local.Level1".
+            const auto name = [&s](uint32_t target) {
+                const bool level = target >= static_cast<uint32_t>(FrameTarget::PyramidLevel1);
+                return (level ? std::string(pyramidName(s.pyramid)) + "." : std::string()) + targetName(target);
+            };
+            out << name(s.src) << ">" << name(s.dst);
+            out << " " << s.blur_offset << " " << rectText(s);
             break;
+        }
         case FrameStepKind::Present:
             out << "present";
             if (static_cast<FrameTarget>(s.src) != FrameTarget::Scene) out << " " << targetName(s.src);
@@ -180,6 +201,9 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
             break;
         case FrameStepKind::Damage:
             out << "damage " << rectText(s);
+            break;
+        case FrameStepKind::DrawBatchQuarterRes:
+            out << "batch " << s.batch << " at quarter resolution in " << targetName(s.src) << intoText(s, false);
             break;
     }
     return out.str();
@@ -381,6 +405,7 @@ TEST(FramePlan, AnOverlayGlassReadsACaptureOfTheContentAroundIt) {
 
 TEST(FramePlan, TheCapturedRegionIsInPixels) {
     GlassScene scene = emptyScene(2.0f);
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(100, 300, 100, 100));
 
@@ -391,12 +416,14 @@ TEST(FramePlan, TheCapturedRegionIsInPixels) {
 
 TEST(FramePlan, TheCapturedRegionStopsAtTheScreenEdges) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     // Off the left and the bottom edge: what it reads on screen is [0,720 130,800].
     pushGlassCard(scene, glassAt(-10, 760, 100, 100));
 
     const Lines plan = planOf(scene);
-    const Lines capture(plan.begin() + 10, plan.begin() + 19);
+    ASSERT_GE(plan.size(), 20u);
+    const Lines capture(plan.begin() + 11, plan.begin() + 20);
     EXPECT_EQ(capture, (Lines{
         "copy Scene>Local.0 [0,704 146,800]",
         "down Scene>Half 1.5 [0,310 115,400]",
@@ -410,29 +437,33 @@ TEST(FramePlan, TheCapturedRegionStopsAtTheScreenEdges) {
     }));
 }
 
-TEST(FramePlan, AnOverlayGlassOffScreenCapturesNothing) {
+TEST(FramePlan, AnOverlayGlassOffScreenCapturesNothingAndIsNotDrawn) {
     GlassScene scene = emptyScene();
     pushWallpaper(scene);
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(100, 900, 100, 100)); // parked below the screen
 
     const Lines plan = planOf(scene);
     EXPECT_EQ(countOf(plan, "copy Scene>Local"), 0u);
-    EXPECT_EQ(countOf(plan, "glass BgRim #0x1 +interior reads Background"), 1u);
+    EXPECT_EQ(countOf(plan, "glass"), 0u);
 }
 
 TEST(FramePlan, ARegionOverMostOfTheScreenIsCapturedWhole) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(20, 100, 360, 600)); // reads [0,60 400,740]: 85% of the screen
 
     const Lines plan = planOf(scene);
-    const Lines capture(plan.begin() + 10, plan.begin() + 19);
+    ASSERT_GE(plan.size(), 20u);
+    const Lines capture(plan.begin() + 11, plan.begin() + 20);
     EXPECT_EQ(capture, wholeCapture("Local"));
 }
 
 TEST(FramePlan, VibrantOverlayTextIsCapturedUnderItselfOnly) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     scene.push_mono_sprite(spriteAt(100, 300, 20, 30, kSpriteVibrancyAdaptive));
 
@@ -444,6 +475,7 @@ TEST(FramePlan, VibrantOverlayTextIsCapturedUnderItselfOnly) {
 
 TEST(FramePlan, RotatedVibrantTextIsCapturedOverItsWholeSweep) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     MonoSpriteInstance sp = spriteAt(100, 300, 30, 40, kSpriteVibrancyAdaptive);
     sp.rotation = 0.5f;
@@ -514,6 +546,7 @@ TEST(FramePlan, ANestedGlassStaysInTheSpanOfTheOverlappingGlassAroundIt) {
 
 TEST(FramePlan, OverlayGlassesOverOneAnotherShareTheOverlayCapture) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(50, 600, 300, 100));
     pushGlassCard(scene, glassAt(100, 610, 80, 80));
@@ -541,6 +574,7 @@ Lines only(const Lines& lines, std::initializer_list<std::string> prefixes) {
 TEST(FramePlan, AContentGlassAfterAnOverlayReadsTheBackground) {
     GlassScene scene = emptyScene();
     pushWallpaper(scene);
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(100, 100, 100, 100)); // glass 0
     scene.active_layer = CompositorLayer::Content;
@@ -550,10 +584,11 @@ TEST(FramePlan, AContentGlassAfterAnOverlayReadsTheBackground) {
     EXPECT_EQ(only(planOf(scene), {"glass", "quad", "copy Scene>"}), (Lines{
         "quad #0x1 reads Background",
         "copy Scene>Background.0 [0,0 400,800]",
+        "quad #1x1 reads Background",
         "copy Scene>Local.0 [44,44 256,256]",
-        "glass BgRim #0x1 +interior reads Local", "quad #1x1 reads Local", "glass FgSingle #0x1 reads Local",
-        "glass BgRim #1x1 +interior reads Background", "quad #2x1 reads Background",
-        "glass FgSingle #1x1 reads Background", "quad #3x1 reads Background",
+        "glass BgRim #0x1 +interior reads Local", "quad #2x1 reads Local", "glass FgSingle #0x1 reads Local",
+        "glass BgRim #1x1 +interior reads Background", "quad #3x1 reads Background",
+        "glass FgSingle #1x1 reads Background", "quad #4x1 reads Background",
     }));
 }
 
@@ -573,9 +608,9 @@ TEST(FramePlan, AnOverlayAfterMoreContentIsCapturedForAgain) {
     EXPECT_EQ(only(planOf(scene), {"glass", "quad", "copy Scene>"}), (Lines{
         "quad #0x1 reads Background",
         "copy Scene>Background.0 [0,0 400,800]",
-        // For glass 0 alone: the later overlay glasses get a capture of their own.
-        "copy Scene>Local.0 [44,44 256,256]",
-        "glass BgRim #0x1 +interior reads Local", "quad #1x1 reads Local", "glass FgSingle #0x1 reads Local",
+        // Glass 0 lies on the bare background and reads that; the later overlay glasses, with
+        // content under them, get a capture.
+        "glass BgRim #0x1 +interior reads Background", "quad #1x1 reads Background", "glass FgSingle #0x1 reads Background",
         "quad #2x1 reads Background",
         "copy Scene>Local.0 [44,444 256,656]",
         "glass BgRim #1x1 +interior reads Local", "quad #3x1 reads Local", "glass FgSingle #1x1 reads Local",
@@ -597,8 +632,8 @@ TEST(FramePlan, AnOverlayAfterAContentCaptureIsCapturedForAgain) {
 
     const Lines plan = only(planOf(scene), {"glass Bg", "copy Scene>Local"});
     EXPECT_EQ(plan, (Lines{
-        "copy Scene>Local.0 [194,544 400,756]",
-        "glass BgRim #0x1 +interior reads Local",
+        // Nothing lies under glass 0 but the background.
+        "glass BgRim #0x1 +interior reads Background",
         "glass BgRim #1x1 +interior reads Background",
         "copy Scene>Local.0 [0,0 196,196]",
         "glass BgRim #2x1 +interior reads Local",
@@ -610,6 +645,7 @@ TEST(FramePlan, AnOverlayAfterAContentCaptureIsCapturedForAgain) {
 // An overlay run with nothing that reads a backdrop captures nothing, also after one that did.
 TEST(FramePlan, AnOverlayRunThatReadsNoBackdropCapturesNothing) {
     GlassScene scene = emptyScene();
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(100, 100, 100, 100));
     scene.active_layer = CompositorLayer::Content;
@@ -676,6 +712,7 @@ TEST(FramePlanDownOnly, EachPassReadsOnlyWhatThePassBeforeItRendered) {
     // Reach of a pass into its source, in texels of the source: 3, 3 and 4 (frame_plan.hpp).
     GlassScene scene = emptyScene();
     pushWallpaper(scene);
+    pushContentDot(scene);
     scene.active_layer = CompositorLayer::Overlay;
     pushGlassCard(scene, glassAt(133, 301, 71, 67));
     FramePlanner planner;
@@ -1478,11 +1515,18 @@ TEST(FramePlanRetained, AQuadBatchThatChangesPipelineIsRedrawnWhole) {
     ASSERT_EQ(scene(0.0f).batches.size(), 2u);
     EXPECT_TRUE(FramePlanner::quad_batch_is_simple(scene(0.0f), scene(0.0f).batches[1]));
     EXPECT_FALSE(FramePlanner::quad_batch_is_simple(scene(1.0f), scene(1.0f).batches[1]));
+    FramePlanInputs twoPipelines = keeping();
+    twoPipelines.simple_quad_pipeline = true;
     FramePlanner planner;
-    planOf(planner, scene(0.0f), keeping());
-    EXPECT_EQ(only(planOf(planner, scene(1.0f), keeping()), {"damage"}), (Lines{"damage [17,17 63,63]", "damage [297,597 343,643]"}));
+    planOf(planner, scene(0.0f), twoPipelines);
+    EXPECT_EQ(only(planOf(planner, scene(1.0f), twoPipelines), {"damage"}), (Lines{"damage [17,17 63,63]", "damage [297,597 343,643]"}));
     // A gradient that changes while the batch stays on the full pipeline: that quad alone.
-    EXPECT_EQ(only(planOf(planner, scene(0.5f), keeping()), {"damage"}), (Lines{"damage [297,597 343,643]"}));
+    EXPECT_EQ(only(planOf(planner, scene(0.5f), twoPipelines), {"damage"}), (Lines{"damage [297,597 343,643]"}));
+
+    // A renderer with the one pipeline draws the other quad as it did.
+    FramePlanner onePipeline;
+    planOf(onePipeline, scene(0.0f), keeping());
+    EXPECT_EQ(only(planOf(onePipeline, scene(1.0f), keeping()), {"damage"}), (Lines{"damage [297,597 343,643]"}));
 }
 
 TEST(FramePlanRetained, AGlassBatchIsOneThingToRedraw) {
