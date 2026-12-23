@@ -18,8 +18,9 @@
 //   - the page logs an error, throws, or logs a line matching BAD_LOG (smoke_lib.mjs) meanwhile.
 //
 // Controls are found by their accessible names in the page's accessibility mirror, never by a
-// coordinate written here; see smoke_lib.mjs. The few controls that have no name are found by
-// their place in reading order and listed in UNNAMED_CONTROLS, which the run prints.
+// coordinate written here; see smoke_lib.mjs. A control that has no name is found by its place
+// in reading order (the star of the merging pills), and the run ends with a list of every
+// control it saw without one.
 //
 // Rendering is on SwiftShader and slow, so every check waits for the picture to stop changing
 // (two identical screenshots) instead of for a fixed time. The checks of timers read the
@@ -45,13 +46,8 @@ if (!baseUrl || !outRoot) {
   process.exit(2);
 }
 
-/**
- * Controls the run needs that have no accessible name, and how each is found instead. Each is a
- * gap in the gallery's accessibility as much as in this script.
- */
-const UNNAMED_CONTROLS = [
-  'the star beside the merging pills (MergePillsExhibit): a button with no name; found as the element after "拉断液桥" in reading order',
-];
+/** The controls seen without an accessible name, on any page the run reads. Each is a gap in the gallery's accessibility. */
+const unnamedControls = new Set();
 
 const report = new Report();
 const browser = await launchBrowser();
@@ -675,6 +671,23 @@ const TEXT_FIELD_DESKTOP = [
   }],
 ];
 
+/** Reads every page of the gallery, so that the list of controls without a name covers them all. */
+const NAMES_PHONE = [
+  ['read-every-page', async session => {
+    for (const tab of ['控制', '控件', '弹窗', '列表', '互动']) {
+      await select(session, tab);
+    }
+    await select(session, '列表');
+    await select(session, '表单与菜单');
+    await select(session, '控件');
+    await select(session, '组件目录');
+    for (const category of ['表面', '按钮', '输入', '导航', '内容', '容器', '索引']) {
+      await select(session, category);
+    }
+    return `${session.unnamed.size} control(s) without a name; they are listed at the end`;
+  }],
+];
+
 // --- The run ---
 
 /** Where the dock's tabs are, for the one step that taps them while an overlay hides them from the mirror. */
@@ -711,6 +724,7 @@ const GROUPS = {
     { name: 'refresh', enter: session => select(session, '互动'), steps: PULL_TO_REFRESH },
     { name: 'text-field', enter: session => select(session, '互动'), steps: TEXT_FIELD_PHONE },
     { name: 'deferred', enter: session => select(session, '列表'), steps: DEFERRED_BENCH },
+    { name: 'names', enter: async () => {}, steps: NAMES_PHONE },
   ],
   desktop: [
     { name: 'catalogue', enter: toCatalogue.desktop, steps: CATALOGUE_OVERLAYS },
@@ -735,6 +749,7 @@ for (const viewport of [PHONE, DESKTOP]) {
     let session;
     const closeSession = async () => {
       if (session) {
+        session.unnamed.forEach(control => unnamedControls.add(control));
         logs.push(...session.logs.map(entry => `${entry.type}: ${entry.text}`));
         await session.close().catch(() => {});
         session = undefined;
@@ -771,6 +786,9 @@ for (const viewport of [PHONE, DESKTOP]) {
 await browser.close();
 
 report.print();
-console.log(`\nControls found without an accessible name:\n${UNNAMED_CONTROLS.map(line => `  - ${line}`).join('\n')}`);
+console.log(`\nControls seen without an accessible name: ${unnamedControls.size === 0 ? 'none' : ''}`);
+for (const control of unnamedControls) {
+  console.log(`  - ${control}`);
+}
 console.log(`\ninteraction_smoke: ${report.failed.length === 0 ? 'OK' : 'FAILED'} in ${Math.round((Date.now() - started) / 1000)} s; screenshots in ${outRoot}`);
 process.exit(report.failed.length === 0 ? 0 : 1);

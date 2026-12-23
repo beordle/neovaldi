@@ -150,6 +150,8 @@ export class Session {
     this.outDir = outDir;
     /** Everything the page logged: { type, text }. Page errors have type 'pageerror'. */
     this.logs = [];
+    /** The controls seen without an accessible name. */
+    this.unnamed = new Set();
     this.holding = false;
   }
 
@@ -191,9 +193,13 @@ export class Session {
 
   // --- The accessibility mirror ---
 
-  /** Every element of the mirror, in reading order: { tag, role, name, value, description, selected, disabled, x, y, w, h }. */
-  tree() {
-    return this.page.evaluate(() =>
+  /**
+   * Every element of the mirror, in reading order: { tag, role, name, value, description,
+   * selected, disabled, x, y, w, h }. Controls that have no name are noted in `unnamed` as they
+   * are seen, by the named element before them.
+   */
+  async tree() {
+    const nodes = await this.page.evaluate(() =>
       [...document.querySelectorAll('#accessibility > *')].map(el => {
         const rect = el.getBoundingClientRect();
         return {
@@ -208,6 +214,15 @@ export class Session {
         };
       }),
     );
+    let lastName = '(the start of the page)';
+    for (const node of nodes) {
+      if (node.name !== '') {
+        lastName = node.name;
+      } else if (node.tag !== 'div') {
+        this.unnamed.add(`a ${node.role} after "${lastName}"`);
+      }
+    }
+    return nodes;
   }
 
   /** Whether `node` is laid out where a finger could reach its centre. An element the list has not shown yet is 1 by 1. */

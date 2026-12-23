@@ -67,18 +67,19 @@ async function select(session, name) {
 
 /** Every category from its top, then the whole list a screenful at a time, so that nothing in it goes unseen. */
 async function walk(session, prefix) {
-  let categoryRow;
   for (const [id, label] of CATEGORIES) {
     await select(session, label);
-    categoryRow = await session.find(label);
     await settle(session, `${prefix}-${CATEGORIES.findIndex(category => category[0] === id)}-${id}`);
   }
   await select(session, CATEGORIES[0][1]);
-  // The list runs from under the category index to the dock, or to the window's edge.
-  const top = categoryRow.y + categoryRow.h + 8;
+  // The list is as wide as the category index, and runs from under it to the dock, or to the
+  // window's edge.
+  const first = await session.find(CATEGORIES[0][1]);
+  const last = await session.find(CATEGORIES[CATEGORIES.length - 1][1]);
+  const top = first.y + first.h + 8;
   const dock = (await session.all('材质面板'))[0];
   const bottom = dock ? dock.y - 12 : session.viewport.height - 24;
-  const point = { x: categoryRow.x < 200 ? session.viewport.width / 2 : 640, y: (top + bottom) / 2 };
+  const point = { x: (first.x + last.x + last.w) / 2, y: (top + bottom) / 2 };
   const step = Math.max(120, Math.round((bottom - top) * 0.8));
   let previous = await settle(session, `${prefix}-scroll-00`);
   // The list ends where a scroll changes nothing. 80 screenfuls is far more than it has.
