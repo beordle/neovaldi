@@ -19,6 +19,8 @@ export type {
 } from './GlassAttributes';
 export { GlassButton } from './GlassButton';
 export type { GlassButtonRole, GlassButtonViewModel } from './GlassButton';
+export { GlassDeferred } from './GlassDeferred';
+export type { GlassDeferredViewModel } from './GlassDeferred';
 export { DragGesture, DraggableComponent } from './GlassDrag';
 export type { DragAxis, DragDirection, DragGestureConfig, DragHandlers, DragRelease, DragSample, DragState } from './GlassDrag';
 export { RUBBER_BAND_LIMIT, Track, clamp, rubberBand, rubberBandClamp } from './GlassGeometry';
@@ -47,6 +49,16 @@ export type { GlassMetrics, GlassMetricsBase, GlassTextStyle } from './GlassMetr
 export { GlassMotion } from './GlassMotion';
 export { GlassOverlay } from './GlassOverlay';
 export type { GlassOverlayPlacement, GlassOverlayTransition, GlassOverlayViewModel } from './GlassOverlay';
+export { GlassPager } from './GlassPager';
+export type { GlassPagerViewModel } from './GlassPager';
+export {
+  GlassPagePrebuild,
+  GlassPagePresence,
+  PAGE_PREBUILD_INTERVAL_MS,
+  nextPageToBuild,
+  pagesBuiltWith,
+} from './GlassPages';
+export type { GlassPagePrebuildConfig, GlassPageTimers } from './GlassPages';
 export { GlassPlatter } from './GlassPlatter';
 export type { GlassPlatterViewModel } from './GlassPlatter';
 export { GlassPillButton } from './GlassPillButton';

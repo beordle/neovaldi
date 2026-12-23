@@ -1,13 +1,11 @@
 import { GlassKeyboardProvider, GlassKeyboardStore } from 'glass_kit/src/GlassKeyboard';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
-import { GlassPresenceProvider, GlassPresenceStore } from 'glass_kit/src/GlassStore';
+import { GlassPager } from 'glass_kit/src/GlassPager';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
-import { GlassTheme, GlassThemeSeed, makeGlassTheme } from 'glass_kit/src/GlassTheme';
-import { DEFAULT_THEME_RECIPE, GlassThemeRecipe, generateGlassThemeSeed } from 'glass_kit/src/GlassThemeGenerator';
+import { DEFAULT_THEME_RECIPE, GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
 import { AnimationCurve, PresetCurveAnimationOptions, SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { ScrollEvent } from 'valdi_tsx/src/GestureEvents';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { ExhibitMemory } from './exhibits/Exhibit';
 import { GalleryHeader, GalleryWallpaper } from './gallery/Chrome';
@@ -28,6 +26,7 @@ import { PullMenuProvider, PullMenuStore } from './stores/PullMenuStore';
 import { SWATCH_COLORS, SwatchProvider, SwatchStore } from './stores/SwatchStore';
 import { ThemeSelectionProvider, ThemeSelectionStore } from './stores/ThemeSelectionStore';
 import { GalleryOpticsProvider, GalleryOpticsStore } from './theme/GalleryOptics';
+import { GalleryThemeResolver } from './theme/GalleryThemeResolver';
 import { CUSTOM_THEME_INDEX, GALLERY_THEMES, newThemeSeed } from './theme/themes';
 
 /**
@@ -69,12 +68,7 @@ interface TahoeGlassState {
   /** The recipe of the custom theme. The theme lab shows and edits it. */
   customRecipe: GlassThemeRecipe;
   // Navigation and dock
-  activeTab: number;
-  /**
-   * One per page: whether it is built. The first is built with the gallery and the others one
-   * at a time after it, or when the visitor gets to one first; a page is kept from then on.
-   */
-  builtPages: readonly boolean[];
+  activeTab: number; // into PAGES
   tabMinimized: boolean;
   searchExpanded: boolean;
   // Overlays
@@ -101,14 +95,11 @@ const OVERLAY_ARRIVAL: Partial<Record<OverlayId, SpringAnimationOptions>> = {
   menu: GlassMotion.select,
 };
 
-/** The pages, one per dock tab. */
-const PAGE_INDICES: readonly number[] = [0, 1, 2, 3, 4];
-
 /**
- * How long the gallery waits before it builds the next page the visitor has not been to: long
- * enough for what the visitor is doing to be answered and drawn in between.
+ * The pages, one per dock tab and in the dock's order. They stay alive side by side: a page
+ * keeps its exhibits and its scroll while another shows.
  */
-const PAGE_BUILD_INTERVAL_MS = 400;
+const PAGES: readonly string[] = ['controlCenter', 'controls', 'modals', 'list', 'interactive'];
 
 /** Space kept between the end of a page and the top of the dock when the page is scrolled to its end. */
 const DOCK_CLEARANCE_GAP = 12;
@@ -134,7 +125,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     rootWidth: 0,
     rootHeight: 0,
     activeTab: 0,
-    builtPages: PAGE_INDICES.map(tab => tab === 0),
     tabMinimized: false,
     searchExpanded: false,
     bannerOpen: false,
@@ -147,6 +137,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly exhibitMemory = new ExhibitMemory();
   // The stores, each created once: a provider re-creates everything inside it when its value changes.
   private readonly glassThemeStore = new GlassThemeStore(GALLERY_THEMES[0].theme);
+  private readonly themeResolver = new GalleryThemeResolver();
   private readonly themeSelectionStore = new ThemeSelectionStore();
   private readonly keyboardStore = new GlassKeyboardStore();
   private readonly opticsStore = new GalleryOpticsStore();
@@ -155,16 +146,13 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly pullMenuStore = new PullMenuStore();
   private readonly displaySettingsStore = new DisplaySettingsStore();
   private readonly loupeStore = new LoupeStore();
-  // Whether each page is the one showing. A page that is away stays as the visitor left it, and
-  // is not rendered again for a store's change until it is back.
-  private readonly pagePresence = PAGE_INDICES.map(tab => new GlassPresenceStore(tab === 0));
   private rootHeight = 0;
   /** How far each page is scrolled. Kept out of the state: only the popover menu's anchor follows it, when the menu is presented. */
-  private readonly pageScrollY = PAGE_INDICES.map(() => 0);
+  private readonly pageScrollY: { [page: string]: number | undefined } = {};
 
-  private readonly pageScrollHandlers = PAGE_INDICES.map(tab => (event: ScrollEvent): void => {
-    this.pageScrollY[tab] = event.y;
-  });
+  private onPageScroll = (page: string, y: number): void => {
+    this.pageScrollY[page] = y;
+  };
 
   private onRootLayout = (frame: ElementFrame): void => {
     this.rootHeight = frame.height;
@@ -191,20 +179,12 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     ) {
       this.syncKeyboard();
     }
-    if (this.viewModel?.compact && !previous?.compact) {
-      this.schedulePageBuild();
-    }
   }
   private undoToastTimer?: number;
-  private pageBuildTimer?: number;
   private undoAction?: () => void;
   // Handed to the dock and the overlays; replaced only when a value in it changes, so a
   // component whose other inputs are unchanged is not rendered again.
   private layoutInsets?: LayoutInsets;
-  // The seed the custom recipe generates, kept until the recipe is replaced.
-  private customSeed?: { recipe: GlassThemeRecipe; seed: GlassThemeSeed };
-  // The last theme made here rather than taken from the catalog, kept until its seed or its accent changes.
-  private madeTheme?: { seed: GlassThemeSeed; accent: string | undefined; theme: GlassTheme };
 
   private animateSpring(partial: Partial<TahoeGlassState>, motion: SpringAnimationOptions = GlassMotion.settle): void {
     this.animate(motion, () => {
@@ -213,32 +193,14 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   }
 
   // --- Theme and global optics ---
-  /** The seed `customRecipe` generates, the same object for as long as the recipe is. */
-  private customSeedOf(customRecipe: GlassThemeRecipe): GlassThemeSeed {
-    if (this.customSeed?.recipe !== customRecipe) {
-      this.customSeed = { recipe: customRecipe, seed: generateGlassThemeSeed(customRecipe) };
-    }
-    return this.customSeed.seed;
-  }
-
   /**
-   * Puts the theme a selection shows in the theme store, which everything draws from: the one
-   * `customRecipe` generates in the custom slot, otherwise the catalog's, with the colour the
-   * visitor picked as its accent if there is one. The theme is the same object until the
-   * selection, the recipe or the picked colour changes.
+   * Puts the theme a selection shows in the theme store, which everything draws from, made
+   * with the colour the visitor picked as its accent if there is one.
    */
   private applyTheme(themeIndex: number, customRecipe: GlassThemeRecipe): void {
-    const entry = themeIndex === CUSTOM_THEME_INDEX ? undefined : GALLERY_THEMES[themeIndex] ?? GALLERY_THEMES[0];
-    const seed = entry?.seed ?? this.customSeedOf(customRecipe);
     const picked = this.swatchStore.current;
     const accent = picked === undefined ? undefined : SWATCH_COLORS[picked].hex;
-    let theme = accent === undefined ? entry?.theme : undefined;
-    if (theme === undefined) {
-      if (this.madeTheme?.seed !== seed || this.madeTheme.accent !== accent) {
-        this.madeTheme = { seed, accent, theme: makeGlassTheme(accent === undefined ? seed : { ...seed, accent }) };
-      }
-      theme = this.madeTheme.theme;
-    }
+    const { theme, seed } = this.themeResolver.resolve(themeIndex, customRecipe, accent);
     this.swatchStore.themeAccent = seed.accent;
     this.glassThemeStore.set(theme);
   }
@@ -349,42 +311,12 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   }
 
   private onSelectTab = (index: number): void => {
-    const { activeTab } = this.state;
     if (this.state.presentedOverlay === 'menu') {
       this.dismiss(GlassMotion.select);
     }
-    this.pagePresence[activeTab].set(false);
-    this.pagePresence[index].set(true);
     // The page changes at once: only the dock's lens travels.
-    this.setState({ activeTab: index, builtPages: this.builtPagesWith(index) });
+    this.setState({ activeTab: index });
   };
-
-  /** `builtPages` with page `index` built: the same array if it already is. */
-  private builtPagesWith(index: number): readonly boolean[] {
-    const { builtPages } = this.state;
-    return builtPages[index] ? builtPages : builtPages.map((built, tab) => built || tab === index);
-  }
-
-  /**
-   * Builds the pages the visitor has not been to, one per turn, so that a first visit shows a
-   * page as quickly as a later one. Each page is built once; after the last nothing is left running.
-   */
-  private buildNextPage = (): void => {
-    this.pageBuildTimer = undefined;
-    const next = this.state.builtPages.indexOf(false);
-    // The desktop layout shows no pages.
-    if (next < 0 || !this.viewModel?.compact) {
-      return;
-    }
-    this.setState({ builtPages: this.builtPagesWith(next) });
-    this.schedulePageBuild();
-  };
-
-  private schedulePageBuild(): void {
-    if (this.pageBuildTimer === undefined && this.state.builtPages.indexOf(false) >= 0) {
-      this.pageBuildTimer = setTimeout(this.buildNextPage, PAGE_BUILD_INTERVAL_MS);
-    }
-  }
 
   private onExpandTabBar = (): void => {
     this.setState({ tabMinimized: false });
@@ -409,7 +341,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   onDestroy(): void {
     clearTimeout(this.undoToastTimer);
-    clearTimeout(this.pageBuildTimer);
   }
 
   private currentLayoutInsets(): LayoutInsets {
@@ -492,11 +423,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         flexBasis={0}
         flexDirection="column"
       >
-        {PAGE_INDICES.forEach(tab => {
-          if (s.builtPages[tab]) {
-            this.renderPage(tab, insets);
-          }
-        })}
+        {this.renderPages(insets)}
       </OpticalView>
 
       {/* Overlay layer: the dock, then the sheets, menus, banner and toast */}
@@ -514,7 +441,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       />
       <GalleryOverlays
         insets={insets}
-        pageScrollY={this.pageScrollY[s.activeTab]}
+        pageScrollY={this.pageScrollY[PAGES[s.activeTab]] ?? 0}
         presented={s.presentedOverlay}
         anchor={s.overlayAnchor}
         anchoredOverlay={s.anchoredOverlay}
@@ -536,49 +463,32 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   }
 
   /**
-   * One page: the header and a tab's exhibits, scrolling together until the page's end clears
-   * the dock. The pages sit side by side, each the size of the content layer, and the layer
-   * shows the active one: a page beside it is outside the viewport, so it has no views and
-   * draws nothing, and it keeps its exhibits and its scroll as the visitor left them.
+   * The pages: on each the header and a tab's exhibits, scrolling together until the page's end
+   * clears the dock. The pager keeps them alive side by side and shows the active one.
    */
-  private renderPage(tab: number, insets: LayoutInsets): void {
-    const s = this.state;
-    <GlassPresenceProvider key={`page${tab}`} value={this.pagePresence[tab]}>
-      <scroll
-        position="absolute"
-        top={0}
-        left={`${(tab - s.activeTab) * 100}%`}
-        width="100%"
-        height="100%"
-        paddingLeft={PAGE_MARGIN}
-        paddingRight={PAGE_MARGIN}
-        paddingBottom={insets.dockBottom + DOCK_HEIGHT + DOCK_CLEARANCE_GAP}
-        showsVerticalScrollIndicator={false}
-        bounces={true}
-        cancelsTouchesOnScroll={true}
-        onScroll={this.pageScrollHandlers[tab]}
-        onScrollEnd={this.pageScrollHandlers[tab]}
-      >
-        <GalleryHeader onSelectTheme={this.onSelectTheme} />
-        {this.renderExhibits(tab, insets)}
-      </scroll>
-    </GlassPresenceProvider>;
-  }
-
-  private renderExhibits(tab: number, insets: LayoutInsets): void {
+  private renderPages(insets: LayoutInsets): void {
     const s = this.state;
     const memory = this.exhibitMemory;
-    switch (tab) {
-      case 0:
+    <GlassPager
+      pages={PAGES}
+      activePage={PAGES[s.activeTab]}
+      paddingLeft={PAGE_MARGIN}
+      paddingRight={PAGE_MARGIN}
+      paddingBottom={insets.dockBottom + DOCK_HEIGHT + DOCK_CLEARANCE_GAP}
+      onScroll={this.onPageScroll}
+    >
+      <slotted slot="controlCenter">
+        <GalleryHeader onSelectTheme={this.onSelectTheme} />
         <ControlCenterTab
           memory={memory}
           customRecipe={s.customRecipe}
           customThemeApplied={s.themeIndex === CUSTOM_THEME_INDEX}
           onChangeCustomRecipe={this.onChangeCustomRecipe}
           onToggleOverlay={this.toggle}
-        />;
-        break;
-      case 1:
+        />
+      </slotted>
+      <slotted slot="controls">
+        <GalleryHeader onSelectTheme={this.onSelectTheme} />
         <ControlsTab
           memory={memory}
           actionToast={s.actionToast}
@@ -587,21 +497,25 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
           showActionToast={this.showActionToast}
           onToggleDockMinimized={this.onToggleDockMinimized}
           onToggleOverlay={this.toggle}
-        />;
-        break;
-      case 2:
-        <ModalsTab bannerOpen={s.bannerOpen} onPresent={this.present} onToggleBanner={this.onToggleBanner} />;
-        break;
-      case 3:
+        />
+      </slotted>
+      <slotted slot="modals">
+        <GalleryHeader onSelectTheme={this.onSelectTheme} />
+        <ModalsTab bannerOpen={s.bannerOpen} onPresent={this.present} onToggleBanner={this.onToggleBanner} />
+      </slotted>
+      <slotted slot="list">
+        <GalleryHeader onSelectTheme={this.onSelectTheme} />
         <ListTab
           memory={memory}
           pageHeight={s.rootHeight - insets.contentTop - insets.dockBottom - DOCK_HEIGHT - DOCK_CLEARANCE_GAP}
           onPresent={this.present}
           showUndoToast={this.showUndoToast}
-        />;
-        break;
-      default:
-        <InteractiveTab memory={memory} showUndoToast={this.showUndoToast} />;
-    }
+        />
+      </slotted>
+      <slotted slot="interactive">
+        <GalleryHeader onSelectTheme={this.onSelectTheme} />
+        <InteractiveTab memory={memory} showUndoToast={this.showUndoToast} />
+      </slotted>
+    </GlassPager>;
   }
 }
