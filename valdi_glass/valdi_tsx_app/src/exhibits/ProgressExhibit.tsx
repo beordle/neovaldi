@@ -1,11 +1,11 @@
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
+import { GlassGauge } from 'glass_kit/src/GlassGauge';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
-import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
 
-const { bar, spacing, type } = GLASS_METRICS;
+const { spacing, type } = GLASS_METRICS;
 
 const HEADER_HEIGHT = type.title.height + type.caption.height;
 
@@ -31,7 +31,7 @@ export class ProgressExhibit extends Exhibit<ExhibitViewModel, ProgressState> {
 
   onRender(): void {
     const { progressVal } = this.state;
-    const { primaryText, secondaryText, trackFill, accent, positive, positiveText } = this.themeSource.resolve();
+    const { primaryText, secondaryText, positiveText } = this.themeSource.resolve();
     const done = progressVal >= 0.99;
     <ExhibitCard
       material="row"
@@ -52,14 +52,7 @@ export class ProgressExhibit extends Exhibit<ExhibitViewModel, ProgressState> {
           <GlassPillButton label="重置" onTap={this.onReset} />
         </view>
       </view>
-      <view width="100%" height={bar.gauge} borderRadius={pillRadius(bar.gauge)} backgroundColor={trackFill}>
-        <OpticalView
-          width={`${Math.max(4, Math.round(progressVal * 100))}%`}
-          height={bar.gauge}
-          borderRadius={pillRadius(bar.gauge)}
-          backgroundColor={done ? positive : accent}
-        />
-      </view>
+      <GlassGauge value={progressVal} role={done ? 'positive' : 'accent'} />
     </ExhibitCard>;
   }
 }

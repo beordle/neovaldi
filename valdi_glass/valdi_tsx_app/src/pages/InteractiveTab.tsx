@@ -23,12 +23,14 @@ export class InteractiveTab extends Component<InteractiveTabViewModel> {
           <VerticalCapsuleExhibit
             memory={memory}
             name="brightnessCapsule"
+            label="亮度"
             initialValue={0.74}
             icon="sun"
           />
           <VerticalCapsuleExhibit
             memory={memory}
             name="volumeCapsule"
+            label="音量"
             initialValue={0.56}
             icon="music"
           />

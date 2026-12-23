@@ -1,14 +1,21 @@
-import { Component } from 'valdi_core/src/Component';
+import { StatefulComponent } from 'valdi_core/src/Component';
+import { GlassMaterial, LiquidGlassOptics, SurfaceViewAttributes } from './GlassAttributes';
 import { GlassMaterials } from './GlassMaterials';
-import { GlassRole, glassRoleColors } from './GlassRole';
 import { GLASS_METRICS, pillRadius } from './GlassMetrics';
+import { GlassMotion } from './GlassMotion';
+import { GlassRole, glassRoleColors } from './GlassRole';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
 const DEFAULT_HEIGHT = GLASS_METRICS.height.control;
+/** How much shorter a button that responds to the finger is while the finger is on it. */
+const PRESS_SQUASH = GLASS_METRICS.space(1);
 
-export interface GlassButtonViewModel {
+/** The optics of a button's glass that an app may set; its tint is its role's. */
+export type GlassButtonOptics = Omit<LiquidGlassOptics, 'glassTint' | 'glassMaterial'>;
+
+export interface GlassButtonViewModel extends SurfaceViewAttributes {
   label: string;
   onTap: () => void;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
@@ -21,34 +28,69 @@ export interface GlassButtonViewModel {
   enabled?: boolean;
   /** Height in points. Defaults to 44. */
   height?: number;
+  /** Material tier of the glass. Defaults to `liquid`. */
+  glassMaterial?: GlassMaterial;
+  /** Replaces optics of the button's glass, which are those of `GlassMaterials.control`. */
+  optics?: GlassButtonOptics;
+  /**
+   * What the glass changes to while a finger is on the button. A button given this responds to
+   * the finger: it also squashes by one unit and springs back on release, so its parent has to
+   * have a height of its own and centre it. Without it the button is still, as its glass is
+   * under a tap.
+   */
+  pressedOptics?: GlassButtonOptics;
+}
+
+interface GlassButtonState {
+  pressed: boolean;
 }
 
 /**
  * A capsule glass button.
  *
- * Fills the width of its parent.
+ * Fills the width of its parent in a column; it takes the attributes of a view to be placed
+ * otherwise.
  */
-export class GlassButton extends Component<GlassButtonViewModel> {
+export class GlassButton extends StatefulComponent<GlassButtonViewModel, GlassButtonState> {
+  state: GlassButtonState = { pressed: false };
+
   private readonly themeSource = new GlassThemeSource(this);
 
+  private onPressStart = (): void => {
+    this.animate(GlassMotion.select, () => this.setState({ pressed: true }));
+  };
+
+  private onPressEnd = (): void => {
+    this.animate(GlassMotion.bouncy, () => this.setState({ pressed: false }));
+  };
+
   onRender(): void {
-    const { label } = this.viewModel;
-    const theme = this.themeSource.resolve(this.viewModel.theme);
-    const disabled = this.viewModel.enabled === false;
+    const { label, onTap, theme: themeOverride, role, accessibilityLabel, enabled, height: heightOverride, glassMaterial, optics, pressedOptics, ...attributes } =
+      this.viewModel;
+    const theme = this.themeSource.resolve(themeOverride);
+    const disabled = enabled === false;
     // A button that cannot be used is no one's main action: it loses its role's colour with its use.
-    const colors = glassRoleColors(theme, disabled ? 'normal' : this.viewModel.role);
-    const height = this.viewModel.height ?? DEFAULT_HEIGHT;
+    const colors = glassRoleColors(theme, disabled ? 'normal' : role);
+    const height = heightOverride ?? DEFAULT_HEIGHT;
+    const responds = pressedOptics !== undefined && !disabled;
+    const pressed = responds && this.state.pressed;
 
     <LiquidGlass
       {...GlassMaterials.control}
-      height={height}
+      {...optics}
+      {...(pressed ? pressedOptics : undefined)}
+      {...attributes}
+      height={pressed ? height - PRESS_SQUASH : height}
       borderRadius={pillRadius(height)}
       glassTint={colors.tint}
+      glassMaterial={glassMaterial}
       justifyContent="center"
       accessibilityCategory="button"
-      accessibilityLabel={this.viewModel.accessibilityLabel ?? label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityStateDisabled={disabled ? true : undefined}
-      onTap={disabled ? undefined : this.viewModel.onTap}
+      onTouchStart={responds ? this.onPressStart : undefined}
+      onTouchEnd={responds ? this.onPressEnd : undefined}
+      onTap={disabled ? undefined : onTap}
     >
       <label
         {...GLASS_METRICS.type.title}

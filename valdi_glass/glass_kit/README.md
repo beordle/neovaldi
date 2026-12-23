@@ -69,8 +69,8 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
-| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassSegmentedControl`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
-| 容器与浮层 | `GlassOverlay.tsx`、`GlassAnchor.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
@@ -249,12 +249,26 @@ const colors = glassRoleColors(theme, 'destructive');
 <label {...GLASS_METRICS.type.body} value="删除" color={colors.text} />;
 ```
 
-### `GlassButton`、`GlassButtonViewModel`
+### `GlassButton`、`GlassButtonViewModel`、`GlassButtonOptics`
 
-胶囊玻璃按钮，占满父元素的宽度。字段：`label`、`onTap`、`role`（`GlassRole`，默认 `normal`；玻璃取该角色的色调）、`height`（默认 44）、`accessibilityLabel`（默认读 `label`）、`enabled`。
+胶囊玻璃按钮，在列里占满父元素的宽度。字段：`label`、`onTap`、`role`（`GlassRole`，默认 `normal`；玻璃取该角色的色调）、`height`（默认 44）、`accessibilityLabel`（默认读 `label`）、`enabled`、`glassMaterial`、`optics`、`pressedOptics`，以及视图的全部属性（在行里用 `flexGrow` 等分宽度时用）。
+
+- `optics`（`GlassButtonOptics`：`LiquidGlassOptics` 去掉色调与材质档）：替换按钮玻璃的光学量，默认是 `GlassMaterials.control`。
+- `pressedOptics`：手指在按钮上时玻璃变成什么。给了它，按钮就对手指有反应：玻璃换成这组量，同时矮一个单位，松手弹回。因为它会变矮，父元素要有自己的高度并把它居中。不给，按钮是静止的（默认，也是原来的样子）。
 
 ```tsx
 <GlassButton label="删除" role="destructive" onTap={this.onDelete} />;
+```
+
+```tsx
+// 展馆的 .glass 样式：更浅的斜面，按下更亮、折射更强。
+<GlassButton
+  label=".glass 按钮"
+  height={GLASS_METRICS.height.bar}
+  optics={{ glassBlurRadius: 1.1, bevelWidth: 8, refractStrength: 8, rimIntensity: 0.82, edrSpecularGain: 1.35 }}
+  pressedOptics={{ refractStrength: 18, edrSpecularGain: 2.6 }}
+  onTap={this.onTap}
+/>;
 ```
 
 要点：它自己是玻璃（`GlassMaterials.control`），放在玻璃卡片里会被场景构建器降为只有色调；卡片里的次要动作用 `GlassPillButton`。
@@ -315,6 +329,36 @@ const colors = glassRoleColors(theme, 'destructive');
 
 要点：有刻度时，松手处离某个刻度不到轨道的 4.5% 就吸附上去，吸附后的值经 `onChange` 和 `onCommit` 报出。
 
+### `GlassCapsuleSlider`、`GlassCapsuleSliderViewModel`
+
+竖立的玻璃胶囊，填充跟着手指，像控制中心的亮度、音量胶囊。立在壁纸上。拖过任一端时胶囊略微拉长变窄，松手弹回。字段：`value`（0 在底，1 在顶）、`onChange`、`onCommit`、`icon`（画在底部；填充升到它后面时换成填充上的前景色）、`width` / `height`（默认 64×160）、`accessibilityLabel`（必填）、`enabled`、`glassMaterial`、`glassMode`、`glassBlurRadius`。
+
+```tsx
+<GlassCapsuleSlider value={this.state.brightness} onChange={this.onBrightness} icon="sun" accessibilityLabel="亮度" />;
+```
+
+要点：受控。它不是横过来的 `GlassSlider`，所以是单独的组件而不是一个 `orientation`：`GlassSlider` 是卡片里的扁平条，填充会过冲；这个是自己的一块玻璃，会变形、带图标，而且几何是竖的（`Track` 只管横向）。它顺着页面滚动的方向，所以它的拖动让页面不动（`claimsScroll`）。
+
+### `GlassStepper`、`GlassStepperViewModel`
+
+两半的扁平胶囊，一步步减或加一个值，用在玻璃表面里。字段：`value`、`onChange(value)`（只在值真的变了时调用）、`min` / `max`（默认 0 / 100）、`step`（默认 1）、`decrementLabel` / `incrementLabel`（必填，屏幕阅读器读两半用）、`enabled`。
+
+```tsx
+<GlassStepper value={this.state.level} onChange={this.onLevel} max={10} decrementLabel="降低等级" incrementLabel="提高等级" />;
+```
+
+要点：受控；值到了一端，会越界的那一半自己停用（变淡、不接点击）。下一个值由 `steppedValue` 算，落在从 `min` 数起的步格上，所以 0.1 加十次正好是 1。尺寸 89×36（两个 `height.control` 宽的半边加一条线，高 `height.compact`），触摸区域补到 44。
+
+### `GlassChip`、`GlassChipViewModel`
+
+选中或不选中的玻璃小胶囊：筛选、标签、互不排斥的选项。立在壁纸上。字段：`label`、`selected`、`onChange(selected)`（点击时以相反的状态调用）、`enabled`、`height`（默认 40）、`glassMaterial`、`accessibilityLabel`（默认读 `label`），以及视图的全部属性。
+
+```tsx
+<GlassChip label="HDR" selected={this.state.hdr} onChange={this.onHdr} />;
+```
+
+要点：受控。选中的那个像玻璃那样带强调色（`accentTint` 上放 `onAccentTint`，加粗并带一个勾），不是扁平填充。宽度是标签加两侧各 12 的内边距；要几个平分一行，给 `flexGrow={1} flexShrink={1} flexBasis={0}`，窄屏上再把 `paddingLeft` / `paddingRight` 设为 0。停用时保留勾、失去强调色。
+
 ### `GlassSegmentedControl`、`GlassSegmentedControlViewModel`
 
 一排互斥的分段，带玻璃选中胶囊。按住胶囊把它提成水滴跟着手指，松开弹到最近的分段；点别的分段选中它。占满父宽。字段：`labels`、`selectedIndex`、`onChange(index)`、`height`（轨道高，默认 40）、`accessibilityLabel`（整个控件的；每个分段读自己的标签）、`enabled`。
@@ -352,6 +396,16 @@ const colors = glassRoleColors(theme, 'destructive');
 ```tsx
 <GlassMenuRow title="复制" icon="layers" divided marginBottom={GLASS_METRICS.spacing.rowGap} onTap={this.onCopy} />;
 ```
+
+### `GlassGauge`、`GlassGaugeViewModel`
+
+只显示一个值、不接触摸的量条：进度、刻度。占满父宽。字段：`value`（0 到 1）、`role`（`GlassRole`，默认 `accent`；完成时用 `positive`）、`accessibilityLabel`（给了它，量条还会读出百分比）。
+
+```tsx
+<GlassGauge value={this.state.progress} role={this.state.progress >= 1 ? 'positive' : 'accent'} />;
+```
+
+要点：填充的宽度由 `gaugeFill` 算，是整数百分比且不小于 4%，所以空的量条仍看得出起点。它跟随 `value`；要它走弹簧，在 `animate` 里改 `value`。
 
 ### `GlassIcon`、`GlassIconViewModel`、`GlassIconName`
 
@@ -400,6 +454,54 @@ const colors = glassRoleColors(theme, 'destructive');
 ```
 
 要点：浮层跟随 `open`，要它有进出动画，就在 `animate(GlassMotion.open | GlassMotion.dismiss, ...)` 里改 `open`；把它放在要盖住的元素的最后一个子元素；它一直挂着（关闭时也在树里），这样才能做退出动画。
+
+### 建在 `GlassOverlay` 上的表面，与 `GlassAction`
+
+下面五个是 `GlassOverlay` 加上各自的玻璃：库管样子，应用只给内容和接线。它们都跟随 `open`（在 `animate` 里改它才有进出动画），都像 `GlassOverlay` 那样放在要盖住的元素的最后，都接受 `glassMaterial` 与 `theme`。库里没有任何文字：标题、按钮上的字都由应用给。
+
+`GlassAction` 是其中三个共用的“一个可选的动作”：`{ title, role?, icon?, enabled?, onTap }`。表面决定怎么画它：对话框画成按钮，操作列表画成行，提示条画成小胶囊。动作自己不关闭表面：要关，在 `onTap` 里关。
+
+### `GlassAlert`、`GlassAlertViewModel`、`GlassAction`
+
+屏幕中央问一件事的对话框，屏幕压暗。字段：`open`、`onDismiss`（点对话框以外）、`title`、`message`（若干行，每行居中）、`actions`（`GlassAction[]`，并排平分；取消的放第一个）、`width`（默认 300，不超过屏幕）、`height`（默认随内容）。
+
+```tsx
+<GlassAlert
+  open={this.state.asking}
+  onDismiss={this.onCancel}
+  title="删除这张照片？"
+  message={['删除后无法恢复']}
+  actions={[
+    { title: '取消', onTap: this.onCancel },
+    { title: '删除', role: 'destructive', onTap: this.onDelete },
+  ]}
+/>;
+```
+
+### `GlassActionSheet`、`GlassActionSheetViewModel`
+
+从底边升起的操作列表，下面一个取消胶囊，屏幕压暗。字段：`open`、`onDismiss`（取消胶囊与点外面）、`title`（列表上方的一行，可不给）、`actions`（`GlassAction[]`，一行一个，居中；`icon` 也会画）、`cancelLabel`（必填）、`bottomInset`（系统盖住的底部条的高度）。
+
+### `GlassSheet`、`GlassSheetViewModel`
+
+从底边升起、装给它的内容的面板，顶上一个抓手。向下拖一比一跟手，拖得够远或甩下去就关闭；向上拉有阻尼；它的模糊与折射随拖走而淡出。字段：`open`、`onDismiss`、`height`（系统条以上的高度，含内边距与抓手）、`bottomInset`（面板穿过它）、子元素（在抓手下排成一列）。
+
+```tsx
+<GlassSheet open={this.state.open} onDismiss={this.onClose} height={236} bottomInset={insets.bottom}>
+  <label {...GLASS_METRICS.type.headline} value="材质" color={theme.primaryText} />
+  …
+</GlassSheet>;
+```
+
+### `GlassBanner`、`GlassBannerViewModel`
+
+从屏幕上方落下的一条消息，不占屏幕：下面的界面照常使用，点一下它就回去。字段：`open`、`onDismiss`（被点时）、`title`、`message`（标题下的一行）、`icon`（画在一个圆形凹陷里，凹陷取 `role` 的颜色；不给就没有凹陷）、`role`（默认 `accent`；事情办成了用 `positive`）、`top`（显示时的上边距，让开系统界面）。
+
+### `GlassToast`、`GlassToastViewModel`
+
+从底边升起、报告一件事的胶囊，不占屏幕。字段：`open`、`message`、`action`（`GlassAction`，消息后面的小胶囊，如“撤销”；角色默认 `accent`）、`bottom`（离屏幕底边多远，放在停靠栏或标签栏上方）。
+
+要点：它不会自己离开，由拥有者在一段时间后或动作被选后关掉。消息区宽 180，提示条只说一件短事。
 
 ### `GlassAnchor`、`GlassAnchorBounds`、`anchorOfTap`、`hangFrom`、`GlassAnchors`、`anchorsPresenting`、`resizeDismisses`
 
@@ -668,6 +770,9 @@ const theme = makeGlassTheme(seed);
 | | `paddingLeading` / `paddingTrailing` | 18 / 10 | **否**（4.5 / 2.5 个单位） |
 | `segmentedControl` | `height` | 40 | 是，`height.menuRow` |
 | | `inset` | 3 | **否**（四分之三个单位） |
+| `actionSheet` | `cancelHeight` | 54 | **否**（13.5 个单位） |
+| `sheet` | `margin` / `grabberWidth` | 12 / 44 | 是，3 / 11 个单位 |
+| | `grabberHeight` / `grabberGap` | 5 / 14 | **否**（1.25 / 3.5 个单位） |
 
 **不在刻度上的值是待定的，不是新的规则。** 它们是这些控件在有刻度之前的尺寸，为了不改动任何像素原样留着，集中写在这一个地方；往哪边靠由设计决定：
 
@@ -679,6 +784,8 @@ const theme = makeGlassTheme(seed);
 | 文本框高 | 50 | 48（−2）、52（+2） | 48 就是 `height.bar` |
 | 文本框前 / 后内边距 | 18 / 10 | 16 或 20 / 8 或 12（各 ±2） | 后内边距 10 若改成 (高 − `height.pill`) / 2，附件与胶囊同心 |
 | 分段控件内缩 | 3 | 4（+1） | 选中胶囊每边小 1 点 |
+| 操作列表的取消胶囊高 | 54 | 52（−2）、56（+2） | 52 是 13 个单位 |
+| 面板抓手高 / 下方间距 | 5 / 14 | 4（−1）/ 12 或 16（∓2） | 4 与 12 都在刻度上 |
 
 `glass_kit/test/GlassMetrics.spec.ts` 钉住这张表：新出现一个不在刻度上的尺寸，或者表里的某个值变了，规格就失败。
 
@@ -728,9 +835,11 @@ this.animate(GlassMotion.open, () => {
 });
 ```
 
-### `clamp`、`rubberBand`、`rubberBandClamp`、`RUBBER_BAND_LIMIT`
+### `clamp`、`steppedValue`、`gaugeFill`、`rubberBand`、`rubberBandClamp`、`RUBBER_BAND_LIMIT`
 
 - `clamp(value, min, max)`。
+- `steppedValue(value, steps, min, max, step = 1)`：把 `value` 移动 `steps` 步（可为负），夹在两端之间，结果落在从 `min` 数起的步格上。`GlassStepper` 用它。
+- `gaugeFill(value, least = 4)`：显示 `value`（0 到 1）的量条填充了多少，整数百分比，不小于 `least`。`GlassGauge` 用它。
 - `rubberBand(distance, limit)`：拉过行程尽头 `distance` 点时元素伸出多远。开始时紧跟手指（0.55 倍），向 `limit` 变平而永不到达；保留 `distance` 的符号。
 - `rubberBandClamp(position, min, max, limit = RUBBER_BAND_LIMIT)`：被拖元素显示的位置，在 `min` 与 `max` 之间精确跟随，过了任一端最多橡皮筋伸出 `limit`。
 - `RUBBER_BAND_LIMIT`：默认伸出上限，10 个单位（40 点）。

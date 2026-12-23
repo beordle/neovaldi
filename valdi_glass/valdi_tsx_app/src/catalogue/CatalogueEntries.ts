@@ -40,10 +40,10 @@ function layer<Id extends string>(id: Id, label: string, title: string): Catalog
 export const VISUAL_LAYERS = [
   layer('surface', '表面', '表面原语'),
   layer('button', '按钮', '按压与按钮'),
-  layer('input', '输入', '开关、滑块、分段与文本'),
+  layer('input', '输入', '开关、滑块、步进、标签与文本'),
   layer('navigation', '导航', '导航：标签栏与分页'),
-  layer('content', '内容', '图标、凹陷与菜单行'),
-  layer('container', '容器', '浮层与延迟构建'),
+  layer('content', '内容', '图标、凹陷、量条与菜单行'),
+  layer('container', '容器', '浮层、对话框、面板与提示'),
 ];
 
 /** The layers of everything else, after the kit guide's sections. */
@@ -113,7 +113,7 @@ export const COMPONENT_ENTRIES = [
   component('MeshGradient', 'surface', '九个控制色的网格渐变，常作壁纸', 'MeshGradientViewModel'),
   // 按压与按钮
   component('GlassPressable', 'button', '可点的视图，手指在上面时变暗', 'GlassPressableViewModel'),
-  component('GlassButton', 'button', '胶囊玻璃按钮，占满父宽', 'GlassButtonViewModel'),
+  component('GlassButton', 'button', '胶囊玻璃按钮，占满父宽', 'GlassButtonViewModel', 'GlassButtonOptics'),
   component('GlassIconButton', 'button', '装一个图标的圆形浮动玻璃按钮', 'GlassIconButtonViewModel'),
   component('GlassPillButton', 'button', '玻璃表面上次要动作用的扁平小胶囊', 'GlassPillButtonViewModel'),
   // 开关、滑块、分段与文本
@@ -122,6 +122,9 @@ export const COMPONENT_ENTRIES = [
   component('GlassRangeSlider', 'input', '两个玻璃拇指选一段范围', 'GlassRangeSliderViewModel'),
   component('GlassLoupeSlider', 'input', '细轨滑块，按住的拇指变成放大水滴', 'GlassLoupeSliderViewModel'),
   component('GlassSegmentedControl', 'input', '互斥分段，带玻璃选中胶囊', 'GlassSegmentedControlViewModel'),
+  component('GlassCapsuleSlider', 'input', '竖立的玻璃胶囊滑块，过端会拉长', 'GlassCapsuleSliderViewModel'),
+  component('GlassStepper', 'input', '两半的胶囊，一步步减或加一个值', 'GlassStepperViewModel'),
+  component('GlassChip', 'input', '选中或不选中的玻璃小胶囊', 'GlassChipViewModel'),
   component('GlassTextField', 'input', '玻璃胶囊里的单行文本框', 'GlassTextFieldViewModel'),
   // 导航
   component('GlassTabBar', 'navigation', '浮动玻璃标签栏，透镜滑到选中项', 'GlassTabBarViewModel', 'GlassTabBarItem'),
@@ -129,9 +132,15 @@ export const COMPONENT_ENTRIES = [
   // 图标、凹陷与菜单行
   component('GlassIcon', 'content', '库内图标集里的线条图标', 'GlassIconViewModel', 'GlassIconName'),
   component('GlassPlatter', 'content', '玻璃表面里的凹陷区域：磁贴、按键、行', 'GlassPlatterViewModel'),
+  component('GlassGauge', 'content', '只显示一个值的量条：进度、刻度', 'GlassGaugeViewModel'),
   component('GlassMenuRow', 'content', '菜单、气泡或操作列表里的一行', 'GlassMenuRowViewModel'),
   // 浮层与延迟构建
   component('GlassOverlay', 'container', '把内容呈现在其余内容之上的一层', 'GlassOverlayViewModel', 'GlassOverlayPlacement', 'GlassOverlayTransition'),
+  component('GlassAlert', 'container', '屏幕中央问一件事的对话框', 'GlassAlertViewModel', 'GlassAction'),
+  component('GlassActionSheet', 'container', '从底边升起的操作列表与取消胶囊', 'GlassActionSheetViewModel'),
+  component('GlassSheet', 'container', '可拖走的底部面板，装给它的内容', 'GlassSheetViewModel'),
+  component('GlassBanner', 'container', '从屏幕上方落下的一条消息', 'GlassBannerViewModel'),
+  component('GlassToast', 'container', '底边升起、报告一件事的胶囊', 'GlassToastViewModel'),
   component('GlassDeferred', 'container', '高度已知、内容稍后才构建的位置', 'GlassDeferredViewModel'),
 ];
 
@@ -199,6 +208,8 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   // 动效与几何
   indexed('GlassMotion', 'constant', 'motion', '每个玻璃控件用的七个弹簧'),
   indexed('clamp', 'function', 'motion', '把值夹在两端之间'),
+  indexed('steppedValue', 'function', 'motion', '把值移动若干步并夹在两端之间'),
+  indexed('gaugeFill', 'function', 'motion', '量条填充的百分比，不小于一个下限'),
   indexed('rubberBand', 'function', 'motion', '拉过行程尽头时元素伸出多远'),
   indexed('rubberBandClamp', 'function', 'motion', '被拖元素显示的位置，过端橡皮筋'),
   indexed('RUBBER_BAND_LIMIT', 'constant', 'motion', '橡皮筋默认伸出上限'),

@@ -260,4 +260,18 @@ export const GLASS_CONTROL_SIZES = {
     /** Between the track's edge and the selection pill. Off the scale: three quarters of a unit. */
     inset: 3,
   },
+  actionSheet: {
+    /** Height of the cancel pill under the list. Off the scale: 13.5 units. */
+    cancelHeight: 54,
+  },
+  sheet: {
+    /** Between the sheet and either side of the screen: 3 units. */
+    margin: GLASS_METRICS.space(3),
+    /** The grabber at its top: 11 units wide. */
+    grabberWidth: GLASS_METRICS.space(11),
+    /** Off the scale: a unit and a quarter. */
+    grabberHeight: 5,
+    /** Under the grabber. Off the scale: 3.5 units. */
+    grabberGap: 14,
+  },
 } as const;

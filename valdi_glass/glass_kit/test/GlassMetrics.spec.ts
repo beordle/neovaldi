@@ -84,6 +84,9 @@ const OFF_SCALE: { [path: string]: { value: number; below: number; above: number
   'textField.paddingLeading': { value: 18, below: 16, above: 20 },
   'textField.paddingTrailing': { value: 10, below: 8, above: 12 },
   'segmentedControl.inset': { value: 3, below: 0, above: 4 },
+  'actionSheet.cancelHeight': { value: 54, below: 52, above: 56 },
+  'sheet.grabberHeight': { value: 5, below: 4, above: 8 },
+  'sheet.grabberGap': { value: 14, below: 12, above: 16 },
 };
 
 describe('the sizes of the controls drawn at one size', () => {
@@ -118,6 +121,8 @@ describe('the sizes of the controls drawn at one size', () => {
       tabBar: { height: 48, padding: 4, lens: 38 },
       textField: { height: 50, paddingLeading: 18, paddingTrailing: 10 },
       segmentedControl: { height: 40, inset: 3 },
+      actionSheet: { cancelHeight: 54 },
+      sheet: { margin: 12, grabberWidth: 44, grabberHeight: 5, grabberGap: 14 },
     });
   });
 });

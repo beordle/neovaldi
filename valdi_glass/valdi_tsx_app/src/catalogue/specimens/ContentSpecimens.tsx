@@ -1,3 +1,4 @@
+import { GlassGauge } from 'glass_kit/src/GlassGauge';
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
@@ -222,5 +223,39 @@ export class GlassMenuRowSpecimen extends StatefulComponent<{}, MenuRowSpecimenS
         onTap={this.choiceHandlers[index]}
       />;
     });
+  }
+}
+
+// --- GlassGauge ---
+
+const GAUGE_HEIGHT = GLASS_METRICS.bar.gauge;
+
+export const GLASS_GAUGE_SPECIMEN_HEIGHT = rowsHeight(GAUGE_HEIGHT, GAUGE_HEIGHT);
+
+/** The bar empty, part full and full, and in the roles that say how what it measures is going. */
+export class GlassGaugeSpecimen extends Component {
+  onRender(): void {
+    <SpecimenRow height={GAUGE_HEIGHT}>
+      <SpecimenCase caption="0：仍见起点" height={GAUGE_HEIGHT}>
+        <GlassGauge value={0} />
+      </SpecimenCase>
+      <SpecimenCase caption="0.45" height={GAUGE_HEIGHT}>
+        <GlassGauge value={0.45} accessibilityLabel="目录样品：进度" />
+      </SpecimenCase>
+      <SpecimenCase caption="1" height={GAUGE_HEIGHT} last={true}>
+        <GlassGauge value={1} />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={GAUGE_HEIGHT} last={true}>
+      <SpecimenCase caption="positive" height={GAUGE_HEIGHT}>
+        <GlassGauge value={1} role="positive" />
+      </SpecimenCase>
+      <SpecimenCase caption="warning" height={GAUGE_HEIGHT}>
+        <GlassGauge value={0.8} role="warning" />
+      </SpecimenCase>
+      <SpecimenCase caption="destructive" height={GAUGE_HEIGHT} last={true}>
+        <GlassGauge value={0.95} role="destructive" />
+      </SpecimenCase>
+    </SpecimenRow>;
   }
 }

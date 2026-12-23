@@ -15,6 +15,12 @@ import {
   GLASS_OVERLAY_SPECIMEN_HEIGHT,
   GlassDeferredSpecimen,
   GlassOverlaySpecimen,
+  GLASS_ACTION_SHEET_TRIGGERS,
+  GLASS_ALERT_TRIGGERS,
+  GLASS_BANNER_TRIGGERS,
+  GLASS_SHEET_TRIGGERS,
+  GLASS_TOAST_TRIGGERS,
+  SINGLE_TRIGGER_SPECIMEN_HEIGHT,
 } from './specimens/ContainerSpecimens';
 import {
   GLASS_ICON_SPECIMEN_HEIGHT,
@@ -23,6 +29,8 @@ import {
   GlassIconSpecimen,
   GlassMenuRowSpecimen,
   GlassPlatterSpecimen,
+  GLASS_GAUGE_SPECIMEN_HEIGHT,
+  GlassGaugeSpecimen,
 } from './specimens/ContentSpecimens';
 import {
   GLASS_LOUPE_SLIDER_SPECIMEN_HEIGHT,
@@ -37,6 +45,12 @@ import {
   GlassSliderSpecimen,
   GlassTextFieldSpecimen,
   GlassToggleSpecimen,
+  GLASS_CAPSULE_SLIDER_SPECIMEN_HEIGHT,
+  GLASS_CHIP_SPECIMEN_HEIGHT,
+  GLASS_STEPPER_SPECIMEN_HEIGHT,
+  GlassCapsuleSliderSpecimen,
+  GlassChipSpecimen,
+  GlassStepperSpecimen,
 } from './specimens/InputSpecimens';
 import {
   GLASS_PAGER_SPECIMEN_HEIGHT,
@@ -176,6 +190,27 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
       <GlassSegmentedControlSpecimen />;
     },
   },
+  GlassCapsuleSlider: {
+    height: GLASS_CAPSULE_SLIDER_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassCapsuleSliderSpecimen />;
+    },
+  },
+  GlassStepper: {
+    height: GLASS_STEPPER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassStepperSpecimen />;
+    },
+  },
+  GlassChip: {
+    height: GLASS_CHIP_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassChipSpecimen />;
+    },
+  },
   GlassTextField: {
     height: GLASS_TEXT_FIELD_SPECIMEN_HEIGHT,
     onWallpaper: true,
@@ -211,6 +246,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
       <GlassPlatterSpecimen />;
     },
   },
+  GlassGauge: {
+    height: GLASS_GAUGE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassGaugeSpecimen />;
+    },
+  },
   GlassMenuRow: {
     height: GLASS_MENU_ROW_SPECIMEN_HEIGHT,
     onWallpaper: false,
@@ -223,6 +265,41 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: actions => {
       <GlassOverlaySpecimen actions={actions} />;
+    },
+  },
+  GlassAlert: {
+    height: SINGLE_TRIGGER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: actions => {
+      <GlassOverlaySpecimen actions={actions} triggers={GLASS_ALERT_TRIGGERS} />;
+    },
+  },
+  GlassActionSheet: {
+    height: SINGLE_TRIGGER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: actions => {
+      <GlassOverlaySpecimen actions={actions} triggers={GLASS_ACTION_SHEET_TRIGGERS} />;
+    },
+  },
+  GlassSheet: {
+    height: SINGLE_TRIGGER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: actions => {
+      <GlassOverlaySpecimen actions={actions} triggers={GLASS_SHEET_TRIGGERS} />;
+    },
+  },
+  GlassBanner: {
+    height: SINGLE_TRIGGER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: actions => {
+      <GlassOverlaySpecimen actions={actions} triggers={GLASS_BANNER_TRIGGERS} />;
+    },
+  },
+  GlassToast: {
+    height: SINGLE_TRIGGER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: actions => {
+      <GlassOverlaySpecimen actions={actions} triggers={GLASS_TOAST_TRIGGERS} />;
     },
   },
   GlassDeferred: {

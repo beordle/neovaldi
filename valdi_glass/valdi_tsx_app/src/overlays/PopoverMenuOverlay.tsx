@@ -1,9 +1,10 @@
+import { GlassAction } from 'glass_kit/src/GlassAction';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { MenuRow, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { height, radius, spacing } = GLASS_METRICS;
 
@@ -29,7 +30,7 @@ export interface PopoverMenuViewModel extends OverlayViewModel {
 
 /** Popover menu anchored under the card that opens it. */
 export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
-  private readonly rows: MenuRow[] = [
+  private readonly rows: GlassAction[] = [
     { icon: 'sparkle', title: '切换至极光主题', onTap: () => this.selectTheme(0) },
     { icon: 'moon',    title: '切换至暗夜主题', onTap: () => this.selectTheme(1) },
     { icon: 'layers',  title: '打开材质实验室', onTap: () => this.viewModel.onOpenMaterialSheet() },

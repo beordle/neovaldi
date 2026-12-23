@@ -1,5 +1,3 @@
-import { GlassIconName } from 'glass_kit/src/GlassIcon';
-import { GlassRole } from 'glass_kit/src/GlassRole';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { GalleryOpticsSource } from '../theme/GalleryOptics';
@@ -18,13 +16,4 @@ export interface OverlayViewModel {
 export abstract class PresentedOverlay<ViewModel extends OverlayViewModel> extends Component<ViewModel> {
   protected readonly themeSource = new GlassThemeSource(this);
   protected readonly opticsSource = new GalleryOpticsSource(this);
-}
-
-/** A menu row: its title, the theme colour of its text if not the default, and what a tap does. */
-export interface MenuRow {
-  /** Drawn before the title. */
-  icon?: GlassIconName;
-  title: string;
-  role?: GlassRole;
-  onTap: () => void;
 }
