@@ -394,7 +394,7 @@
           }
 
           const now = performance.now();
-          if (!telemetryEl.hidden && now - fpsTimer >= 500) {
+          if (!telemetryEl.hidden && !benchmark && now - fpsTimer >= 500) {
             const sec = (now - fpsTimer) * 0.001;
             const rafHz = Math.round(frames / sec);
             const gpuHz = Math.round(gpuDraws / sec);
@@ -415,25 +415,29 @@
         const benchmark = new URLSearchParams(location.search).has('bench') ? createBenchmark() : null;
         function createBenchmark() {
           const WARM_UP_MS = 2500;
-          const safe = readSafeArea();
-          const dockY = viewport.h - safe.bottom - 47;
+          // The dock sits above the bottom safe area, which a browser changes as its toolbar
+          // moves, so its position is read when a tap is due.
+          const dockY = () => viewport.h - Math.max(18, readSafeArea().bottom) - 28;
           const tabX = (index) => viewport.w / 2 - 149.5 + 50 * index;
-          const sliderY = safe.top + 214;
           // Each step lasts `ms`; `at(t)` gives the finger position at t in 0..1, or null for no finger.
           const drag = (ms, at) => ({ ms, at });
-          const tap = (x, y) => drag(90, () => ({ x, y }));
+          const tapTab = (index) => drag(90, () => ({ x: tabX(index), y: dockY() }));
           const rest = (ms) => drag(ms, () => null);
-          const sweep = (y) => (t) => ({ x: viewport.w * (0.5 + 0.3 * Math.sin(t * Math.PI * 6)), y });
+          // A side-to-side sweep at a height given as a fraction of the screen; whatever control
+          // lies there is dragged, and where there is none the touch still goes through hit testing.
+          const sweep = (heightFraction) => drag(2000, (t) => ({
+            x: viewport.w * (0.5 + 0.32 * Math.sin(t * Math.PI * 4)),
+            y: viewport.h * heightFraction,
+          }));
+          const page = [sweep(0.28), rest(400), sweep(0.42), rest(400), sweep(0.58), rest(400)];
           const steps = [
-            drag(3000, sweep(sliderY)), rest(600),
-            tap(tabX(1), dockY), rest(1200),
-            tap(tabX(2), dockY), rest(1200),
-            drag(3000, sweep(sliderY)), rest(600),
-            tap(tabX(3), dockY), rest(1200),
-            tap(tabX(4), dockY), rest(1200),
-            drag(2500, (t) => ({ x: viewport.w * 0.5, y: viewport.h * (0.3 + 0.25 * Math.sin(t * Math.PI * 4)) })), rest(600),
-            tap(tabX(0), dockY), rest(1200),
+            ...page, tapTab(1), rest(1200),
+            ...page, tapTab(2), rest(1200),
+            ...page, tapTab(4), rest(1200),
+            ...page, tapTab(0), rest(1200),
           ];
+          telemetryEl.hidden = false;
+          telemetryEl.textContent = '基准进行中，请不要触摸…';
           const intervals = [], scriptMs = [], gpuMs = [];
           let startTs = 0, stepIndex = 0, stepStart = 0, fingerDown = false, lastFinger = null, lastFrameTs = 0, presented = 0, done = false;
 
