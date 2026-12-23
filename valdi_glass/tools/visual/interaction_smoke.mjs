@@ -1,0 +1,776 @@
+// The gallery's interaction smoke run: it opens and dismisses every overlay the gallery has, on
+// a phone's viewport and on the wide layout's, and exercises the paths that hang on timers and
+// lifetimes. It exists because a picture of each page at rest says nothing about a menu that
+// throws when it is opened.
+//
+//   node tools/visual/interaction_smoke.mjs <baseUrl> --out <dir> [--viewport phone|desktop] [--only <text>]
+//
+//   baseUrl     where web/ is served, e.g. http://localhost:8792 (tools/serve_webgpu.py)
+//   --out       where the screenshots go: <viewport>/<group>-<step>-{0-before,1-open,2-closed}.png
+//   --viewport  run one viewport only
+//   --only      run only the groups whose name contains this text (see GROUPS below)
+//
+// It exits with 1 if any step fails. A step fails when
+//   - the control it should tap is not on screen under the name the script knows it by,
+//   - the tap changes nothing: the overlay's own elements are not in the accessibility mirror
+//     afterwards, or the pixels where they are did not change,
+//   - what it opened is still there after it was dismissed,
+//   - the page logs an error, throws, or logs a line matching BAD_LOG (smoke_lib.mjs) meanwhile.
+//
+// Controls are found by their accessible names in the page's accessibility mirror, never by a
+// coordinate written here; see smoke_lib.mjs. The few controls that have no name are found by
+// their place in reading order and listed in UNNAMED_CONTROLS, which the run prints.
+//
+// Rendering is on SwiftShader and slow, so every check waits for the picture to stop changing
+// (two identical screenshots) instead of for a fixed time. The checks of timers read the
+// mirror, which costs a few milliseconds, not screenshots, and take their times from the wall
+// clock: they need the machine to itself, so do not run two of these at once.
+//
+// What it does not cover: drags of sliders and sheets, the keyboard and focus order, text
+// entry beyond a few letters, and anything that needs a real GPU or a real finger.
+import fs from 'node:fs';
+import { DESKTOP, PHONE, Report, Session, checkOpensAndCloses, checkShowsAndGoes, launchBrowser, named, sleep } from './smoke_lib.mjs';
+
+const args = process.argv.slice(2);
+const option = name => {
+  const index = args.indexOf(name);
+  return index >= 0 ? args.splice(index, 2)[1] : undefined;
+};
+const outRoot = option('--out');
+const onlyViewport = option('--viewport');
+const onlyGroup = option('--only');
+const baseUrl = args[0];
+if (!baseUrl || !outRoot) {
+  console.error('usage: node tools/visual/interaction_smoke.mjs <baseUrl> --out <dir> [--viewport phone|desktop] [--only <text>]');
+  process.exit(2);
+}
+
+/**
+ * Controls the run needs that have no accessible name, and how each is found instead. Each is a
+ * gap in the gallery's accessibility as much as in this script.
+ */
+const UNNAMED_CONTROLS = [
+  'the star beside the merging pills (MergePillsExhibit): a button with no name; found as the element after "拉断液桥" in reading order',
+];
+
+const report = new Report();
+const browser = await launchBrowser();
+
+/** The element after the one called `name` in reading order. */
+async function elementAfter(session, name) {
+  const tree = await session.tree();
+  const index = tree.findIndex(node => named(node, name));
+  if (index < 0 || index + 1 >= tree.length) {
+    throw new Error(`no element after ${name}`);
+  }
+  return tree[index + 1];
+}
+
+/** Taps a tab of the dock or a segment of a segmented control, and checks that it is then the selected one. */
+async function select(session, name) {
+  await session.tap(name);
+  await session.waitFor(async () => (await session.all(name))[0]?.selected, 15000, 300, `${name} to be selected`);
+  await session.settle();
+}
+
+/** A step that opens something and dismisses it; see checkOpensAndCloses. */
+const opens = (name, spec) => [name, (session, id) => checkOpensAndCloses(session, id, spec(session))];
+/** A step for something that shows and goes by itself; see checkShowsAndGoes. */
+const shows = (name, spec) => [name, (session, id) => checkShowsAndGoes(session, id, spec(session))];
+
+const bottomBand = session => ({ x: 0, y: session.viewport.height - 100, w: session.viewport.width, h: 100 });
+const BANNER = /^AirDrop · Liquid Glass 已就绪/;
+const SECONDS = ms => `${(ms / 1000).toFixed(1)} s`;
+
+// --- The overlays ---
+
+const MENU_CARD = /^液态菜单/;
+
+const PHONE_DOCK = [
+  opens('material-sheet', session => ({
+    open: () => session.tap('材质面板'),
+    expect: ['Apple Glass 材质实验室', '完成'],
+    close: () => session.tap('完成'),
+  })),
+  opens('material-sheet-tap-outside', session => ({
+    open: () => session.tap('材质面板'),
+    expect: ['Apple Glass 材质实验室'],
+    close: () => session.tap('Liquid Glass'),
+  })),
+  opens('material-sheet-by-star', session => ({
+    open: async () => {
+      // The star is under the dock until the page is scrolled.
+      await session.reveal('拉断液桥');
+      await session.tap(await elementAfter(session, '拉断液桥'));
+    },
+    expect: ['Apple Glass 材质实验室', '完成'],
+    close: () => session.tap('完成'),
+    // The page was scrolled to reach the star, so the picture before is not the one to return to.
+    region: { x: 0, y: session.viewport.height - 260, w: session.viewport.width, h: 160 },
+    sameAfter: false,
+  })),
+  opens('search', session => ({
+    open: () => session.tap('搜索'),
+    expect: ['关闭搜索'],
+    close: () => session.tap('关闭搜索'),
+    region: bottomBand(session),
+  })),
+];
+
+const PHONE_CONTROLS = [
+  opens('popover-menu', session => ({
+    open: () => session.tap(MENU_CARD),
+    expect: ['关闭浮层菜单', '打开材质实验室', '切换至暗夜主题'],
+    close: () => session.tap('关闭浮层菜单'),
+  })),
+  opens('popover-menu-tap-outside', session => ({
+    open: () => session.tap(MENU_CARD),
+    expect: ['关闭浮层菜单'],
+    close: () => session.tap('Liquid Glass'),
+  })),
+  opens('popover-menu-to-sheet', session => ({
+    open: async () => {
+      await session.tap(MENU_CARD);
+      await session.waitFor(() => session.has('打开材质实验室'), 15000, 300, 'the popover menu');
+      await session.settle();
+      await session.tap('打开材质实验室');
+    },
+    expect: ['Apple Glass 材质实验室', '完成'],
+    close: () => session.tap('完成'),
+  })),
+  opens('popover-menu-tab-switch', session => ({
+    open: () => session.tap(MENU_CARD),
+    expect: ['关闭浮层菜单'],
+    // The menu does not outlive the page it was opened over. The dock is under the menu's
+    // layer, which takes no touches outside the menu, so the tab is tapped where it is.
+    close: async () => {
+      const tabs = session.dockTabs;
+      await session.tapAt(tabs.modals.x, tabs.modals.y);
+      await session.settle();
+      await session.tapAt(tabs.controls.x, tabs.controls.y);
+      await session.waitFor(() => session.has(MENU_CARD), 15000, 300, 'the controls tab to come back');
+    },
+  })),
+  opens('dock-minimize', session => ({
+    open: () => session.tap(/^Dock 收缩/),
+    expect: [/^Dock 收缩 已最小化/],
+    close: () => session.tap(/^Dock 收缩/),
+    region: bottomBand(session),
+  })),
+];
+
+const PHONE_MODALS = [
+  opens('alert', session => ({
+    open: () => session.tap(/^液态弹窗/),
+    expect: ['应用 Liquid Glass 材质？', '取消', '确认启用'],
+    close: () => session.tap('取消'),
+  })),
+  opens('alert-confirm-to-banner', session => ({
+    open: async () => {
+      await session.tap(/^液态弹窗/);
+      await session.waitFor(() => session.has('确认启用'), 15000, 300, 'the alert');
+      await session.settle();
+      await session.tap('确认启用');
+    },
+    expect: [BANNER],
+    close: () => session.tap(BANNER),
+  })),
+  opens('banner', session => ({
+    open: () => session.tap(/^顶部灵动横幅/),
+    expect: [BANNER],
+    close: () => session.tap(BANNER),
+  })),
+  opens('banner-by-card', session => ({
+    open: () => session.tap(/^顶部灵动横幅/),
+    expect: [BANNER],
+    // The card toggles the banner it dropped.
+    close: () => session.tap(/^顶部灵动横幅/),
+  })),
+  opens('action-sheet', session => ({
+    open: () => session.tap(/^操作表/),
+    expect: ['Liquid Glass 渲染操作', '取消'],
+    close: () => session.tap('取消'),
+  })),
+  opens('context-menu', session => ({
+    open: () => session.tap(/^聚焦菜单/),
+    expect: ['Tahoe 26 光线追踪预览', '关闭聚焦预览'],
+    close: () => session.tap('关闭聚焦预览'),
+  })),
+  opens('nav-push', session => ({
+    open: () => session.tap(/^导航推入/),
+    expect: ['NavigationStack 详情', '返回'],
+    close: () => session.tap('返回'),
+  })),
+];
+
+const PHONE_LIST = [
+  opens('date-picker', session => ({
+    open: () => session.tap(/^DatePicker/),
+    expect: [/^2026 年 12 月/, '完成'],
+    close: () => session.tap('完成'),
+  })),
+  opens('pull-menu', session => ({
+    open: () => session.tap(/^Menu · 下拉菜单/),
+    expect: ['SwiftUI.Menu 声场选项', '清零徽标'],
+    close: () => session.tap('Liquid Glass'),
+  })),
+  opens('swipe-row-actions', session => ({
+    open: () => session.tap('滑'),
+    expect: ['归档', '置顶'],
+    close: () => session.tap('收起'),
+  })),
+  shows('archive-toast', session => ({
+    open: async () => {
+      await session.tap('滑');
+      await session.waitFor(() => session.has('归档'), 15000, 300, 'the row to open');
+      await session.settle();
+      await session.tap('归档');
+    },
+    expect: ['已归档 1 条消息'],
+  })),
+];
+
+/** The overlays the catalogue's GlassOverlay specimen opens: the gallery's own, presented through CatalogueActions. */
+const CATALOGUE_OVERLAYS = (() => {
+  // The list scrolls under a header; an opener is brought clear of it and of the dock first.
+  const opener = (session, name) => async () => {
+    const reach = session.viewport.touch ? { top: 330, bottom: 700 } : { top: 250, bottom: 680 };
+    await session.tap(await session.reveal(name, reach));
+  };
+  return [
+    opens('alert', session => ({
+      open: opener(session, '打开提示框'),
+      expect: ['应用 Liquid Glass 材质？', '确认启用'],
+      close: () => session.tap('取消'),
+    })),
+    opens('material-sheet', session => ({
+      open: opener(session, '打开材质面板'),
+      expect: ['Apple Glass 材质实验室', '完成'],
+      close: () => session.tap('完成'),
+    })),
+    opens('action-sheet', session => ({
+      open: opener(session, '打开操作列表'),
+      expect: ['Liquid Glass 渲染操作'],
+      close: () => session.tap('取消'),
+    })),
+    opens('nav-push', session => ({
+      open: opener(session, '打开推入页'),
+      expect: ['NavigationStack 详情', '返回'],
+      close: () => session.tap('返回'),
+    })),
+    opens('pull-menu', session => ({
+      open: opener(session, '打开下拉菜单'),
+      expect: ['SwiftUI.Menu 声场选项', '清零徽标'],
+      close: () => session.tap(session.viewport.touch ? 'Liquid Glass' : 'Valdi TSX'),
+    })),
+    opens('popover-menu', session => ({
+      open: opener(session, '打开气泡菜单'),
+      expect: ['关闭浮层菜单', '打开材质实验室'],
+      close: () => session.tap('关闭浮层菜单'),
+    })),
+    opens('banner', session => ({
+      open: opener(session, '打开横幅'),
+      expect: [BANNER],
+      close: () => session.tap(BANNER),
+    })),
+    shows('toast', session => ({
+      open: opener(session, '打开提示条'),
+      expect: ['组件目录：这是一条提示'],
+    })),
+  ];
+})();
+
+// --- The paths that hang on timers and lifetimes ---
+
+/** How long the undo toast stays (UNDO_TOAST_DURATION_MS in TahoeGlassApp.tsx). */
+const TOAST_MS = 4000;
+const TOAST = '已清空输入框内容';
+
+/** Waits for the toast to be there or not, and returns when that was, on this machine's clock. */
+async function toastIs(session, there, withinMs) {
+  await session.waitFor(async () => (await session.has(TOAST)) === there, withinMs, 80, `the toast to ${there ? 'show' : 'go'}`);
+  return Date.now();
+}
+
+const UNDO_TOAST = [
+  ['undo-dismisses-and-stays-dismissed', async (session, id) => {
+    const text = (await session.find('文本输入')).value;
+    await session.tap('清空');
+    const shownAt = await toastIs(session, true, 3000);
+    await session.waitFor(() => session.has('撤销'), 3000, 80, 'the undo button');
+    await session.shot(`${id}-1-toast`);
+    if ((await session.find('文本输入')).value !== '') {
+      throw new Error('the field was not cleared');
+    }
+    await sleep(Math.max(0, shownAt + 1000 - Date.now()));
+    await session.tap('撤销');
+    const undoneAt = await toastIs(session, false, 1500);
+    const restored = (await session.find('文本输入')).value;
+    if (restored !== text) {
+      throw new Error(`undo did not restore the text: "${restored}" in place of "${text}"`);
+    }
+    // A second toast, raised while the first one's four seconds would still be running: if
+    // undo left that wait alive, it closes this toast about 1.5 s after it showed.
+    await sleep(Math.max(0, shownAt + 2500 - Date.now()));
+    await session.tap('清空');
+    const secondAt = await toastIs(session, true, 3000);
+    const secondGoneAt = await toastIs(session, false, TOAST_MS + 3000);
+    const stayed = secondGoneAt - secondAt;
+    await session.shot(`${id}-2-after`);
+    if (stayed < TOAST_MS - 700) {
+      throw new Error(`the toast shown after an undo went after ${SECONDS(stayed)}: the undone toast's wait was still running`);
+    }
+    return `undo took the toast away ${SECONDS(undoneAt - shownAt)} after it showed and restored "${restored}"; the next toast, shown 1.5 s later, stayed ${SECONDS(stayed)}`;
+  }],
+  ['dismisses-itself', async (session, id) => {
+    await session.tap('清空');
+    const shownAt = await toastIs(session, true, 3000);
+    await session.shot(`${id}-1-toast`);
+    const stayed = (await toastIs(session, false, TOAST_MS + 3000)) - shownAt;
+    if (stayed < TOAST_MS - 700 || stayed > TOAST_MS + 1500) {
+      throw new Error(`the toast stayed ${SECONDS(stayed)}, not about ${SECONDS(TOAST_MS)}`);
+    }
+    return `stayed ${SECONDS(stayed)}`;
+  }],
+  ['shown-again-stays-its-whole-time-again', async session => {
+    await session.tap('清空');
+    const firstAt = await toastIs(session, true, 3000);
+    await sleep(Math.max(0, firstAt + 2000 - Date.now()));
+    await session.tap('清空');
+    const againAt = Date.now();
+    const goneAt = await toastIs(session, false, TOAST_MS + 3000);
+    if (goneAt - againAt < TOAST_MS - 700) {
+      throw new Error(`the toast went ${SECONDS(goneAt - againAt)} after it was shown again (${SECONDS(goneAt - firstAt)} after the first time): its time did not start over`);
+    }
+    return `shown again after ${SECONDS(againAt - firstAt)}, it went ${SECONDS(goneAt - againAt)} after that`;
+  }],
+];
+
+const REFRESH_CARD = /^下拉水滴拉断刷新/;
+const REFRESHING = '液态水滴刷新中…';
+
+/** How many refreshes the exhibit has counted, or undefined while one runs. */
+async function refreshCount(session) {
+  const label = (await session.all(/^refreshable · 已刷新 \d+ 次$/))[0];
+  return label ? Number(label.name.match(/(\d+) 次/)[1]) : undefined;
+}
+
+async function startRefresh(session) {
+  await session.tap(REFRESH_CARD);
+  await session.waitFor(() => session.has(REFRESHING), 3000, 50, 'the refresh to start');
+}
+
+const PULL_TO_REFRESH = [
+  ['refresh-runs-and-counts', async (session, id) => {
+    const before = await refreshCount(session);
+    await startRefresh(session);
+    await session.shot(`${id}-1-refreshing`);
+    await session.waitFor(async () => (await refreshCount(session)) === before + 1, 6000, 80, `the count to reach ${before + 1}`);
+    return `count ${before} → ${before + 1}`;
+  }],
+  ['refresh-while-on-another-tab', async session => {
+    const before = await refreshCount(session);
+    await startRefresh(session);
+    await session.tap('控制');
+    await sleep(2500);
+    await select(session, '互动');
+    const after = await refreshCount(session);
+    if (after === undefined) {
+      throw new Error('a refresh is still in progress after 2.5 s on another tab');
+    }
+    await startRefresh(session);
+    await session.waitFor(async () => (await refreshCount(session)) === after + 1, 6000, 80, 'the next refresh to count');
+    return `the page is kept while away: count ${before} → ${after} on return, and the next refresh counted`;
+  }],
+  ['refresh-cut-short-by-a-layout-change', async (session, id) => {
+    const before = await refreshCount(session);
+    await startRefresh(session);
+    // The wide layout has no such page: the exhibit is destroyed with its refresh running.
+    await session.page.setViewportSize({ width: DESKTOP.width, height: DESKTOP.height });
+    await session.waitFor(() => session.has('Valdi TSX'), 15000, 200, 'the wide layout');
+    // Longer than the refresh: what it left behind would have run by now.
+    await sleep(2500);
+    await session.shot(`${id}-1-wide`);
+    await session.page.setViewportSize({ width: session.viewport.width, height: session.viewport.height });
+    await session.waitFor(() => session.has(REFRESH_CARD), 15000, 200, 'the phone layout with the interactive tab');
+    await session.settle(`${id}-2-back`);
+    if (await session.has(REFRESHING)) {
+      throw new Error('a refresh is in progress after the exhibit was made again');
+    }
+    const after = await refreshCount(session);
+    if (after !== before) {
+      throw new Error(`the count is ${after} after a refresh that was cut short at ${before}`);
+    }
+    await startRefresh(session);
+    await session.waitFor(async () => (await refreshCount(session)) === before + 1, 6000, 80, 'the next refresh to count');
+    return `back with no refresh running and the count still ${before}; the next refresh counted`;
+  }],
+];
+
+const STAR_PULSE_MS = 140;
+
+/** Records the width of the star in the mirror, frame by frame, and when each tap ended. */
+function watchStar(session) {
+  return session.page.evaluate(() => {
+    const mirror = document.getElementById('accessibility');
+    const star = () => {
+      const elements = [...mirror.children];
+      return elements[elements.findIndex(el => el.getAttribute('aria-label') === '拉断液桥') + 1];
+    };
+    window.__star = { widths: [], taps: [] };
+    const sample = () => {
+      const width = parseFloat(star()?.style.width ?? '0');
+      const widths = window.__star.widths;
+      if (widths.length === 0 || widths[widths.length - 1][1] !== width) {
+        widths.push([performance.now(), width]);
+      }
+      requestAnimationFrame(sample);
+    };
+    sample();
+    document.getElementById('gpu-canvas').addEventListener('pointerup', () => window.__star.taps.push(performance.now()), true);
+  });
+}
+
+/** What watchStar has recorded since the last call: { taps, swollenAt, restedAt, swells }. */
+async function starRecord(session) {
+  const { widths, taps } = await session.page.evaluate(() => {
+    const record = window.__star;
+    window.__star = { widths: record.widths.slice(-1), taps: [] };
+    return record;
+  });
+  const rest = widths[0][1];
+  const swollen = widths.filter(([, width], index) => index > 0 && width > rest && widths[index - 1][1] <= rest);
+  const rested = widths.filter(([, width], index) => index > 0 && width <= rest && widths[index - 1][1] > rest);
+  return { taps, swells: swollen.length, swollenAt: swollen[0]?.[0], restedAt: rested[rested.length - 1]?.[0], rested: rested.length };
+}
+
+const MERGE_PILLS = [
+  ['star-pulse-ends', async session => {
+    const star = await elementAfter(session, '拉断液桥');
+    await watchStar(session);
+    await session.tap(star);
+    await sleep(2000);
+    const record = await starRecord(session);
+    if (record.swells !== 1 || record.rested !== 1) {
+      throw new Error(`the star swelled ${record.swells} time(s) and came back ${record.rested} time(s) after one tap`);
+    }
+    const lasted = record.restedAt - record.taps[0];
+    if (lasted < STAR_PULSE_MS - 60 || lasted > STAR_PULSE_MS + 700) {
+      throw new Error(`the star came back ${lasted.toFixed(0)} ms after the tap, not about ${STAR_PULSE_MS} ms`);
+    }
+    return `the star (70 → 84 points) came back ${lasted.toFixed(0)} ms after the tap`;
+  }],
+  ['star-pulse-restarts', async session => {
+    const star = await elementAfter(session, '拉断液桥');
+    const x = star.x + star.w / 2, y = star.y + star.h / 2;
+    await session.page.mouse.click(x, y);
+    await sleep(70);
+    await session.page.mouse.click(x, y);
+    await session.parkMouse();
+    await sleep(2000);
+    const record = await starRecord(session);
+    if (record.taps.length !== 2) {
+      throw new Error(`${record.taps.length} taps reached the page, not 2`);
+    }
+    const apart = record.taps[1] - record.taps[0];
+    if (apart >= STAR_PULSE_MS - 20) {
+      throw new Error(`the taps reached the page ${apart.toFixed(0)} ms apart, too far for the second to land inside the first pulse`);
+    }
+    const afterSecond = record.restedAt - record.taps[1];
+    if (record.rested !== 1 || afterSecond < STAR_PULSE_MS - 30) {
+      throw new Error(`the star came back ${record.rested} time(s), the last ${afterSecond.toFixed(0)} ms after the second tap: the first tap's wait cut the pulse short`);
+    }
+    return `taps ${apart.toFixed(0)} ms apart; the star came back once, ${afterSecond.toFixed(0)} ms after the second`;
+  }],
+];
+
+/**
+ * Deferred building. What is built shows in the mirror only after the next frame that changes
+ * the picture, and an idle page has none; so a count is taken right after a theme is tapped,
+ * which draws everything again. The tap is itself a touch, after which nothing is built for
+ * 200 ms (INTERACTION_QUIET_MS), and the count is read inside that time: it is what was built
+ * before the tap.
+ */
+async function builtCount(session, spec) {
+  const themes = spec.themes;
+  if ((await session.all(themes[0])).length === 0) {
+    // The page was scrolled and took its header along. A wheel builds nothing either.
+    await session.wheel(session.viewport.width / 2, session.viewport.height / 2, -4000);
+  }
+  const other = (await session.find(themes[0])).selected ? themes[1] : themes[0];
+  await session.tap(other);
+  let count = 0;
+  for (let i = 0; i < 3; i++) {
+    await sleep(50);
+    count = Math.max(count, spec.count(await session.tree()));
+  }
+  return count;
+}
+
+/**
+ * Counts what is built every 5 s until the count is `enough`, or has stopped growing, or
+ * `forMs` have passed. Returns every count taken. Building is one place a frame, and a frame
+ * on SwiftShader is slow (slower still on a busy machine), so a long list takes minutes: the
+ * steps ask that building goes on, not that it finishes.
+ */
+async function countUntilBuilt(session, spec, { enough = Infinity, forMs = 90000 } = {}) {
+  const counts = [];
+  for (const start = Date.now(); Date.now() - start < forMs; ) {
+    await sleep(5000);
+    counts.push(await builtCount(session, spec));
+    const [previous, last] = counts.slice(-2);
+    if (last >= enough || (counts.length > 1 && last === previous)) {
+      break;
+    }
+  }
+  return counts;
+}
+
+/** How many places of each viewport's list were built in its first 5 s with nothing touched. */
+const builtIdle = {};
+/** How many more places have to be built after a release for building to count as going on. */
+const RESUMED = 12;
+
+/** The steps for one list of deferred places; `spec` says how to make the list again and how to count what is built. */
+const deferredSteps = spec => [
+  ['builds-by-itself-while-idle', async (session, id) => {
+    await spec.remake(session);
+    const early = spec.count(await session.tree());
+    // Nothing is touched between the counts but the theme, which a count needs.
+    const counts = await countUntilBuilt(session, spec, { forMs: 30000 });
+    const built = counts[counts.length - 1];
+    await session.shot(`${id}-built`);
+    const onScreen = (await session.tree()).filter(node => spec.counts(node) && session.onScreen(node)).length;
+    if (counts[0] <= early + 5 || built <= onScreen + 10) {
+      throw new Error(`with nothing touched, ${early} were built at the start and then ${counts.join(', ')} (5 s apart); ${onScreen} are on screen`);
+    }
+    builtIdle[session.viewport.name] = counts[0] - early;
+    return `${early} at the start, then ${counts.join(', ')} (5 s apart) with nothing touched; ${onScreen} of them on screen`;
+  }],
+  ['held-pointer-holds-building-back-and-release-resumes', async (session, id) => {
+    const idle = builtIdle[session.viewport.name];
+    if (!idle) {
+      throw new Error('the first step did not find how many are built in 5 s with nothing touched');
+    }
+    await spec.remake(session);
+    const early = spec.count(await session.tree());
+    const button = await session.find(spec.holdOn);
+    await session.press(button.x + button.w / 2, button.y + button.h / 2);
+    await sleep(5000);
+    await session.shot(`${id}-1-held`);
+    await session.release();
+    const held = await builtCount(session, spec);
+    const counts = await countUntilBuilt(session, spec, { enough: held + RESUMED });
+    // Like for like: the same 5 s from the same start, with a pointer down and without.
+    if (held - early > idle / 2) {
+      throw new Error(`${held - early} were built in the 5 s ${spec.holdOn} was held down; ${idle} are in 5 s with nothing touched`);
+    }
+    if (counts[counts.length - 1] < held + RESUMED) {
+      throw new Error(`building did not go on after the release: ${held} at the release, then ${counts.join(', ')} (5 s apart)`);
+    }
+    return `${held - early} built during a 5 s press on ${spec.holdOn} (${idle} in 5 s with nothing touched); ${held} at the release, then ${counts.join(', ')} (5 s apart)`;
+  }],
+];
+
+const BENCH_ROW = /^(隔空投送与接力|外观与液态材质|显示器与刷新率|调度中心与台前调度|空间音频与声场|隐私与硬件安全)/;
+const BENCH = {
+  themes: ['极光', '暗夜'],
+  counts: node => BENCH_ROW.test(node.name),
+  count: tree => tree.filter(node => BENCH_ROW.test(node.name)).length,
+  holdOn: '全部',
+  // The other mode destroys the bench; choosing it again makes its rows anew.
+  remake: async session => {
+    await select(session, '表单与菜单');
+    await session.tap(/^访达与监视器/);
+  },
+};
+const DEFERRED_BENCH = [
+  ...deferredSteps(BENCH),
+  ['scrolled-into-view-under-a-finger-is-built', async (session, id) => {
+    await BENCH.remake(session);
+    // A finger lands on the list at once, so that nothing is built for being due (the step
+    // before), then drags the list up and stays down: the rows that come into view have to be
+    // built all the same. It waits before it moves: a list made a moment ago does not scroll
+    // yet, and the drag would go to the page around it.
+    const x = session.viewport.width / 2;
+    await session.press(x, 650);
+    await sleep(1500);
+    for (let i = 1; i <= 20; i++) {
+      await sleep(40);
+      await session.moveTo(x, 650 - 20 * i);
+    }
+    await sleep(2500);
+    const inView = (await session.tree()).filter(node => BENCH.counts(node) && session.onScreen(node));
+    await session.shot(`${id}-1-dragged`);
+    await session.release();
+    if (inView.length < 3) {
+      throw new Error(`${inView.length} rows of the list were on screen after it was dragged 400 points up`);
+    }
+    // The mirror lists the rows that are out of view only while the list is at its top.
+    await session.tap('置顶');
+    await sleep(1500);
+    const counts = await countUntilBuilt(session, BENCH, { enough: inView.length + RESUMED });
+    if (counts[counts.length - 1] < inView.length + RESUMED) {
+      throw new Error(`building did not go on after the release: ${inView.length} rows were in view, then ${counts.join(', ')} built (5 s apart)`);
+    }
+    return `${inView.length} rows in view and drawn with the finger still down (first: ${inView[0].name.slice(0, 12)}); after the release and back at the top ${counts.join(', ')} built (5 s apart)`;
+  }],
+];
+
+const CATALOGUE = {
+  themes: ['Tahoe Aurora', 'Midnight Glass'],
+  counts: node => node.x > 260 && node.y > 215,
+  // Everything in the pane under the catalogue's own header: what its entries have built.
+  count: tree => tree.filter(node => node.x > 260 && (node.y > 215 || node.w <= 1)).length,
+  holdOn: '表面',
+  // The wide layout destroys the catalogue when the exhibits are chosen.
+  remake: async session => {
+    await select(session, '展馆');
+    await session.tap('组件目录');
+  },
+};
+
+/** Whether the page's <input>, which owns the keyboard while a field is edited, has the focus. */
+const isEditing = session => session.page.evaluate(() => document.activeElement?.id === 'text-input');
+
+const TEXT_FIELD_PHONE = [
+  ['tab-switch-ends-editing', async (session, id) => {
+    await session.tap('文本输入');
+    await session.waitFor(() => isEditing(session), 4000, 100, 'the field to be edited');
+    await session.page.keyboard.type('ab');
+    await session.waitFor(async () => (await session.find('文本输入')).value.endsWith('ab'), 4000, 100, 'the typed letters to reach the field');
+    const typed = (await session.find('文本输入')).value;
+    await session.shot(`${id}-1-editing`);
+    // The dock is not in the way of the keyboard here: no keyboard shows in this browser.
+    await session.tap('控制');
+    await session.waitFor(async () => !(await isEditing(session)), 4000, 100, 'the editing to end');
+    await session.page.keyboard.type('zz');
+    await sleep(800);
+    await select(session, '互动');
+    const after = (await session.find('文本输入')).value;
+    if (after !== typed) {
+      throw new Error(`the field holds "${after}" after letters typed on another tab; it held "${typed}"`);
+    }
+    if (await isEditing(session)) {
+      throw new Error('the field is being edited again on return');
+    }
+    return `"${typed}" while editing; editing ended on the tab switch, and letters typed afterwards went nowhere`;
+  }],
+];
+
+const TEXT_FIELD_DESKTOP = [
+  ['field-destroyed-while-edited', async session => {
+    await session.tap('按名字筛选组件');
+    await session.waitFor(() => isEditing(session), 4000, 100, 'the filter field to be edited');
+    await session.page.keyboard.type('Glass');
+    await session.waitFor(async () => (await session.find('按名字筛选组件')).value === 'Glass', 4000, 100, 'the typed letters to reach the field');
+    // The catalogue, the field with it, is destroyed when the exhibits are chosen.
+    await session.tap('展馆');
+    await session.waitFor(async () => !(await isEditing(session)), 4000, 100, 'the editing to end');
+    await session.page.keyboard.type('zz');
+    await sleep(800);
+    await select(session, '组件目录');
+    const value = (await session.find('按名字筛选组件')).value;
+    return `editing ended when the catalogue was destroyed; the field made again holds "${value}"`;
+  }],
+];
+
+// --- The run ---
+
+/** Where the dock's tabs are, for the one step that taps them while an overlay hides them from the mirror. */
+async function rememberDock(session) {
+  const centre = node => ({ x: node.x + node.w / 2, y: node.y + node.h / 2 });
+  session.dockTabs = { controls: centre(await session.find('控件')), modals: centre(await session.find('弹窗')) };
+}
+
+const toCatalogue = {
+  phone: async session => {
+    await select(session, '控件');
+    await select(session, '组件目录');
+    await select(session, '容器');
+  },
+  desktop: async session => {
+    await select(session, '组件目录');
+    await select(session, '容器');
+  },
+};
+
+/**
+ * The groups of each viewport: a name, how to get from a newly loaded page to where its steps
+ * start, and the steps. Each group has a page of its own, and a step that fails gets the
+ * steps after it a new one, so that what one leaves open does not fail the rest.
+ */
+const GROUPS = {
+  phone: [
+    { name: 'dock', enter: async () => {}, steps: PHONE_DOCK },
+    { name: 'controls', enter: async session => { await rememberDock(session); await select(session, '控件'); }, steps: PHONE_CONTROLS },
+    { name: 'modals', enter: session => select(session, '弹窗'), steps: PHONE_MODALS },
+    { name: 'list', enter: async session => { await select(session, '列表'); await select(session, '表单与菜单'); }, steps: PHONE_LIST },
+    { name: 'catalogue', enter: toCatalogue.phone, steps: CATALOGUE_OVERLAYS },
+    { name: 'undo-toast', enter: session => select(session, '互动'), steps: UNDO_TOAST },
+    { name: 'refresh', enter: session => select(session, '互动'), steps: PULL_TO_REFRESH },
+    { name: 'text-field', enter: session => select(session, '互动'), steps: TEXT_FIELD_PHONE },
+    { name: 'deferred', enter: session => select(session, '列表'), steps: DEFERRED_BENCH },
+  ],
+  desktop: [
+    { name: 'catalogue', enter: toCatalogue.desktop, steps: CATALOGUE_OVERLAYS },
+    { name: 'merge-pills', enter: async () => {}, steps: MERGE_PILLS },
+    { name: 'deferred', enter: async () => {}, steps: deferredSteps(CATALOGUE) },
+    { name: 'text-field', enter: session => select(session, '组件目录'), steps: TEXT_FIELD_DESKTOP },
+  ],
+};
+
+const started = Date.now();
+for (const viewport of [PHONE, DESKTOP]) {
+  if (onlyViewport && onlyViewport !== viewport.name) {
+    continue;
+  }
+  const outDir = `${outRoot}/${viewport.name}`;
+  fs.mkdirSync(outDir, { recursive: true });
+  for (const group of GROUPS[viewport.name]) {
+    if (onlyGroup && !group.name.includes(onlyGroup)) {
+      continue;
+    }
+    const logs = [];
+    let session;
+    const closeSession = async () => {
+      if (session) {
+        logs.push(...session.logs.map(entry => `${entry.type}: ${entry.text}`));
+        await session.close().catch(() => {});
+        session = undefined;
+      }
+    };
+    for (const [stepName, body] of group.steps) {
+      const id = `${group.name}-${stepName}`;
+      if (!session) {
+        try {
+          session = await Session.open(browser, baseUrl, viewport, { outDir });
+          const mark = session.logs.length;
+          await group.enter(session);
+          const bad = session.badLogs(mark);
+          if (bad.length > 0) {
+            throw new Error(`the page logged: ${bad.slice(0, 3).join(' || ')}`);
+          }
+        } catch (error) {
+          // The page did not load, or the place the steps start from could not be reached.
+          report.add(viewport.name, group.name, `${stepName} (getting there)`, 'FAIL', String(error.message ?? error));
+          await session?.shot(`${id}-setup-FAILED`).catch(() => {});
+          await closeSession();
+          continue;
+        }
+      }
+      const passed = await report.step(session, group.name, stepName, id, () => body(session, id));
+      if (!passed) {
+        await closeSession();
+      }
+    }
+    await closeSession();
+    fs.writeFileSync(`${outDir}/${group.name}-console.log`, logs.join('\n'));
+  }
+}
+await browser.close();
+
+report.print();
+console.log(`\nControls found without an accessible name:\n${UNNAMED_CONTROLS.map(line => `  - ${line}`).join('\n')}`);
+console.log(`\ninteraction_smoke: ${report.failed.length === 0 ? 'OK' : 'FAILED'} in ${Math.round((Date.now() - started) / 1000)} s; screenshots in ${outRoot}`);
+process.exit(report.failed.length === 0 ? 0 : 1);
