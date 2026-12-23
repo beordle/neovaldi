@@ -1,5 +1,7 @@
 import { Component } from 'valdi_core/src/Component';
-import { resolveProviderSource } from 'valdi_core/src/provider/resolveProviderSource';
+import { IComponent } from 'valdi_core/src/IComponent';
+import { IProviderSource } from 'valdi_core/src/provider/IProviderSource';
+import { ProviderComponent } from 'valdi_core/src/provider/ProviderComponent';
 
 /**
  * A value that lives outside any one control and tells its readers when it changes.
@@ -37,13 +39,30 @@ export class GlassStore<T> {
 }
 
 /** What `createProviderComponentWithKeyName` returns, as far as a reader needs it. */
+/**
+ * The values provided to `component` by the providers around it. Found from the component
+ * itself, not from whatever is rendering at the moment, so it works in a handler and while a
+ * child element is being described.
+ */
+function providerSourceOf(component: IComponent): IProviderSource | undefined {
+  let current: IComponent | undefined = component;
+  while (current !== undefined) {
+    const source = (current as ProviderComponent<any>).$getProviderSource?.();
+    if (source !== undefined) {
+      return source;
+    }
+    current = current.renderer.getComponentParent(current);
+  }
+  return undefined;
+}
+
 interface StoreProvider {
   getProviderKey(): unknown;
 }
 
 /**
  * A control's view of the nearest provided store. The control keeps one reader and asks it
- * while rendering; the reader renders the control again when the store changes, until the
+ * once it is in the tree, while rendering or in a handler; the reader renders the control again when the store changes, until the
  * control is destroyed. `Store` names the store's own class when the control also calls it.
  */
 export class GlassStoreReader<T, Store extends GlassStore<T> = GlassStore<T>> {
@@ -52,14 +71,10 @@ export class GlassStoreReader<T, Store extends GlassStore<T> = GlassStore<T>> {
 
   constructor(private readonly owner: Component<any, any>, private readonly provider: StoreProvider) {}
 
-  /**
-   * The store's value, or undefined when no provider surrounds the control. Call from
-   * `onRender`, which is when the control's place in the tree can be resolved.
-   */
-  read(): T | undefined {
+  private lookUp(): Store | undefined {
     if (!this.lookedUp) {
       this.lookedUp = true;
-      const source = resolveProviderSource();
+      const source = providerSourceOf(this.owner);
       const key = this.provider.getProviderKey() as any;
       this.found = source !== undefined && source.hasValue(key) ? source.getValue(key) : undefined;
       if (this.found !== undefined) {
@@ -68,15 +83,19 @@ export class GlassStoreReader<T, Store extends GlassStore<T> = GlassStore<T>> {
         this.owner.registerDisposable(this.found.subscribe(() => this.owner.scheduleRender()));
       }
     }
-    return this.found?.current;
+    return this.found;
+  }
+
+  /** The store's value, or undefined when no provider surrounds the control. */
+  read(): T | undefined {
+    return this.lookUp()?.current;
   }
 
   /**
    * The store itself, for a control that changes the value as well as showing it. Undefined
-   * when no provider surrounds the control, and until the first `read`, so it is for handlers,
-   * which run after a render.
+   * when no provider surrounds the control.
    */
   get store(): Store | undefined {
-    return this.found;
+    return this.lookUp();
   }
 }
