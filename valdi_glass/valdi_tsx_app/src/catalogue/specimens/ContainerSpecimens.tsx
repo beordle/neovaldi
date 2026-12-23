@@ -160,7 +160,7 @@ export class GlassDeferredSpecimen extends StatefulComponent<{}, DeferredSpecime
       })}
     </SpecimenRow>;
     <layout flexDirection="row" alignItems="center" height={height.compact}>
-      <GlassPillButton label="重来" icon="refresh" prominent={false} onTap={this.onAgain} />
+      <GlassPillButton label="重来" icon="refresh" role="normal" onTap={this.onAgain} />
       <label
         {...type.caption}
         value={`第 ${run + 1} 轮 · buildAfterMs`}

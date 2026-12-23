@@ -40,6 +40,7 @@ export interface GlassTextFieldViewModel {
   theme?: GlassTheme;
   width?: number | string;
   marginTop?: number;
+  /** What a screen reader says. Defaults to the placeholder. */
   accessibilityLabel?: string;
   /** Accessories shown after the text, such as a clear button. */
   children?: unknown;
@@ -155,7 +156,7 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
         flexShrink={1}
         flexBasis={0}
         height={FIELD_HEIGHT}
-        accessibilityLabel={accessibilityLabel}
+        accessibilityLabel={accessibilityLabel ?? placeholder}
         onChange={this.onChange}
         onReturn={this.onReturn}
         onEditBegin={this.onEditBegin}

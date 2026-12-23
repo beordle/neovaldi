@@ -48,8 +48,8 @@ export const VISUAL_LAYERS = [
 
 /** The layers of everything else, after the kit guide's sections. */
 export const INDEX_LAYERS = [
-  layer('material', '材质', '材质预设'),
-  layer('press', '按压', '按压的基类'),
+  layer('material', '材质', '材质预设与内置轮廓'),
+  layer('press', '按压', '按压的基类与控件的角色'),
   layer('anchor', '锚点', '挂在元素上的表面的位置'),
   layer('theme', '主题', '主题：求解、生成、审计、提供'),
   layer('color', '颜色', '颜色运算'),
@@ -108,12 +108,12 @@ export const COMPONENT_ENTRIES = [
   // 表面原语
   component('OpticalView', 'surface', '普通容器：渐变、阴影、合成层路由', 'OpticalViewModel', 'OpticalAttributes', 'CompositorLayer', 'SurfaceViewAttributes'),
   component('LiquidGlass', 'surface', '折射的液态玻璃表面，可点时有按压反馈', 'LiquidGlassViewModel', 'LiquidGlassOptics', 'GlassMode', 'GlassMaterial'),
-  component('JfaGlass', 'surface', '内置轮廓形状的液态玻璃', 'JfaGlassViewModel'),
+  component('JfaGlass', 'surface', '内置轮廓形状的液态玻璃', 'JfaGlassViewModel', 'GlassJfaShapeKind'),
   component('VariableBlur', 'surface', '背景模糊沿渐变加深的带子', 'VariableBlurViewModel'),
   component('MeshGradient', 'surface', '九个控制色的网格渐变，常作壁纸', 'MeshGradientViewModel'),
   // 按压与按钮
   component('GlassPressable', 'button', '可点的视图，手指在上面时变暗', 'GlassPressableViewModel'),
-  component('GlassButton', 'button', '胶囊玻璃按钮，占满父宽', 'GlassButtonViewModel', 'GlassButtonRole'),
+  component('GlassButton', 'button', '胶囊玻璃按钮，占满父宽', 'GlassButtonViewModel'),
   component('GlassIconButton', 'button', '装一个图标的圆形浮动玻璃按钮', 'GlassIconButtonViewModel'),
   component('GlassPillButton', 'button', '玻璃表面上次要动作用的扁平小胶囊', 'GlassPillButtonViewModel'),
   // 开关、滑块、分段与文本
@@ -129,7 +129,7 @@ export const COMPONENT_ENTRIES = [
   // 图标、凹陷与菜单行
   component('GlassIcon', 'content', '库内图标集里的线条图标', 'GlassIconViewModel', 'GlassIconName'),
   component('GlassPlatter', 'content', '玻璃表面里的凹陷区域：磁贴、按键、行', 'GlassPlatterViewModel'),
-  component('GlassMenuRow', 'content', '菜单、气泡或操作列表里的一行', 'GlassMenuRowViewModel', 'GlassMenuRowRole'),
+  component('GlassMenuRow', 'content', '菜单、气泡或操作列表里的一行', 'GlassMenuRowViewModel'),
   // 浮层与延迟构建
   component('GlassOverlay', 'container', '把内容呈现在其余内容之上的一层', 'GlassOverlayViewModel', 'GlassOverlayPlacement', 'GlassOverlayTransition'),
   component('GlassDeferred', 'container', '高度已知、内容稍后才构建的位置', 'GlassDeferredViewModel'),
@@ -142,9 +142,11 @@ export type ComponentName = (typeof COMPONENT_ENTRIES)[number]['name'];
 export const INDEX_ENTRIES: readonly IndexEntry[] = [
   // 材质预设
   indexed('GlassMaterials', 'constant', 'material', '按角色命名的十六个光学预设，展开到表面上', 'GlassMaterialName'),
+  indexed('GLASS_JFA_SHAPES', 'constant', 'material', 'JfaGlass 的内置轮廓：星与心'),
   // 按压
   indexed('PressableComponent', 'base', 'press', '显示按下态的元素的基类', 'TappableViewModel', 'PressState'),
   indexed('PRESSED_DIM', 'constant', 'press', '自带填充的元素按下时的不透明度倍数'),
+  indexed('glassRoleColors', 'function', 'press', '一个角色在主题里的五种颜色', 'GlassRole', 'GlassRoleColors'),
   // 锚点
   indexed('anchorOfTap', 'function', 'anchor', '由一次点击算出被点元素的位置', 'GlassAnchor'),
   indexed('hangFrom', 'function', 'anchor', '表面挂在锚点下方并留在边界之内的位置', 'GlassAnchorBounds'),

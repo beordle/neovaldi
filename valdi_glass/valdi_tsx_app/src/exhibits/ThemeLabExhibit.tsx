@@ -116,7 +116,7 @@ export class ThemeLabExhibit extends StatefulComponent<ThemeLabViewModel, ThemeL
         <label {...type.label} value="浅色" color={secondaryText} width={34} />
         <GlassToggle value={s.isLight} onChange={this.onLight} accessibilityLabel="浅色主题" />
         <layout flexGrow={1} flexShrink={1} flexBasis={0} marginLeft={14}>
-          <GlassButton label="随机一套" role="prominent" onTap={this.onShuffle} />
+          <GlassButton label="随机一套" role="accent" onTap={this.onShuffle} />
         </layout>
       </layout>
     </ExhibitCard>;

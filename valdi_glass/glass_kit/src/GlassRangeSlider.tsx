@@ -31,7 +31,8 @@ export interface GlassRangeSliderViewModel {
   theme?: GlassTheme;
   /** Smallest allowed distance between the bounds. Defaults to 0.12. */
   minimumSpan?: number;
-  accessibilityLabel?: string;
+  /** What a screen reader says: the control has no text of its own. */
+  accessibilityLabel: string;
 }
 
 interface GlassRangeSliderState extends DragState {

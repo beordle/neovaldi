@@ -19,7 +19,8 @@ export interface GlassToggleViewModel {
   onChange: (value: boolean) => void;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
-  accessibilityLabel?: string;
+  /** What a screen reader says: the control has no text of its own. */
+  accessibilityLabel: string;
 }
 
 /** A capsule switch. The knob stretches under the finger and springs between its two positions. */
@@ -41,7 +42,7 @@ export class GlassToggle extends Component<GlassToggleViewModel> {
 interface GlassToggleSwitchViewModel {
   value: boolean;
   theme: GlassTheme;
-  accessibilityLabel?: string;
+  accessibilityLabel: string;
   onTap: () => void;
 }
 

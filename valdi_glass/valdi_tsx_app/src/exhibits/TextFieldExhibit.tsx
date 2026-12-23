@@ -54,7 +54,7 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
     >
       <GlassPillButton
         label="密文"
-        prominent={this.state.secure}
+        role={this.state.secure ? 'accent' : 'normal'}
         accessibilityStateSelected={this.state.secure}
         marginRight={spacing.rowGap}
         onTap={this.onToggleSecure}

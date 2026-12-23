@@ -24,6 +24,8 @@ export interface GlassSegmentedControlViewModel {
   onChange: (index: number) => void;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
+  /** What a screen reader says of the control as a whole; each segment says its own label. */
+  accessibilityLabel?: string;
   /** Track height in points. Defaults to 40. */
   height?: number;
 }
@@ -72,6 +74,7 @@ export class GlassSegmentedControl extends DraggableComponent<
       paddingRight={INSET}
       touchAreaExtensionTop={TOUCH_EXTENSION}
       touchAreaExtensionBottom={TOUCH_EXTENSION}
+      accessibilityLabel={this.viewModel.accessibilityLabel}
       onLayout={this.onTrackLayout}
       onTouch={this.onDragTouch}
     >

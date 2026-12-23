@@ -24,7 +24,8 @@ export interface GlassLoupeSliderViewModel {
   theme?: GlassTheme;
   /** Number of evenly spaced tick marks, including both ends. Defaults to none. */
   tickCount?: number;
-  accessibilityLabel?: string;
+  /** What a screen reader says: the control has no text of its own. */
+  accessibilityLabel: string;
 }
 
 interface GlassLoupeSliderState extends DragState {

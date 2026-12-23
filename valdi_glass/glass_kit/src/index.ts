@@ -6,6 +6,7 @@
  */
 export type {
   CompositorLayer,
+  GlassJfaShapeKind,
   GlassMaterial,
   GlassMode,
   JfaGlassViewModel,
@@ -17,10 +18,11 @@ export type {
   SurfaceViewAttributes,
   VariableBlurViewModel,
 } from './GlassAttributes';
+export { GLASS_JFA_SHAPES } from './GlassAttributes';
 export { anchorOfTap, anchorsPresenting, hangFrom, resizeDismisses } from './GlassAnchor';
 export type { GlassAnchor, GlassAnchorBounds, GlassAnchors } from './GlassAnchor';
 export { GlassButton } from './GlassButton';
-export type { GlassButtonRole, GlassButtonViewModel } from './GlassButton';
+export type { GlassButtonViewModel } from './GlassButton';
 export { GlassDeferred } from './GlassDeferred';
 export type { GlassDeferredViewModel } from './GlassDeferred';
 export { DragGesture, DraggableComponent } from './GlassDrag';
@@ -44,7 +46,7 @@ export type { GlassLoupeSliderViewModel } from './GlassLoupeSlider';
 export { GlassMaterials } from './GlassMaterials';
 export type { GlassMaterialName } from './GlassMaterials';
 export { GlassMenuRow } from './GlassMenuRow';
-export type { GlassMenuRowRole, GlassMenuRowViewModel } from './GlassMenuRow';
+export type { GlassMenuRowViewModel } from './GlassMenuRow';
 export {
   DEFAULT_METRICS_BASE,
   GLASS_METRICS,
@@ -78,6 +80,8 @@ export { PRESSED_DIM, PressableComponent } from './GlassPress';
 export type { PressState, TappableViewModel } from './GlassPress';
 export { GlassPressable } from './GlassPressable';
 export type { GlassPressableViewModel } from './GlassPressable';
+export { glassRoleColors } from './GlassRole';
+export type { GlassRole, GlassRoleColors } from './GlassRole';
 export { GlassRangeSlider } from './GlassRangeSlider';
 export type { GlassRangeSliderViewModel } from './GlassRangeSlider';
 export { GlassSegmentedControl } from './GlassSegmentedControl';
@@ -118,7 +122,8 @@ export {
 export { auditGlassTheme } from './GlassThemeAudit';
 export type { GlassThemeCheck } from './GlassThemeAudit';
 export type { GlassTheme, GlassThemeSeed } from './GlassTheme';
-export { GlassKeyboard, GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
+export { GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
+export type { GlassKeyboard } from './GlassKeyboard';
 export { GlassAnimatedRenders, GlassPresenceProvider, GlassPresenceStore, GlassStore, GlassStoreReader, watchPartAway } from './GlassStore';
 export type { GlassStoreListener } from './GlassStore';
 export { GlassThemeProvider, GlassThemeSource, GlassThemeStore } from './GlassThemeProvider';

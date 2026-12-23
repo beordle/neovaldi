@@ -112,7 +112,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
               const selected = this.state.searchFilter === filter.tag;
               <GlassPillButton
                 label={filter.tag}
-                prominent={selected}
+                role={selected ? 'accent' : 'normal'}
                 accessibilityStateSelected={selected}
                 flexGrow={1}
                 flexShrink={1}
@@ -153,7 +153,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
               minimized={tabMinimized}
               onExpand={this.viewModel.onExpandTabBar}
               mergeGroup={DOCK_MERGE_GROUP}
-              material={activeMaterial}
+              glassMaterial={activeMaterial}
             />
           </layout>
           <layout marginRight={6}>
@@ -162,7 +162,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
               accessibilityLabel="搜索"
               onTap={this.viewModel.onOpenSearch}
               mergeGroup={DOCK_MERGE_GROUP}
-              material={activeMaterial}
+              glassMaterial={activeMaterial}
             />
           </layout>
           <GlassIconButton
@@ -170,7 +170,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
             accessibilityLabel="材质面板"
             onTap={this.viewModel.onToggleSheet}
             mergeGroup={DOCK_MERGE_GROUP}
-            material={activeMaterial}
+            glassMaterial={activeMaterial}
           />
         </layout>
       )}

@@ -24,7 +24,8 @@ export interface GlassSliderViewModel {
   theme?: GlassTheme;
   /** Restricts the value to multiples of this fraction of the track. Defaults to continuous. */
   step?: number;
-  accessibilityLabel?: string;
+  /** What a screen reader says: the control has no text of its own. */
+  accessibilityLabel: string;
 }
 
 interface GlassSliderState extends DragState {

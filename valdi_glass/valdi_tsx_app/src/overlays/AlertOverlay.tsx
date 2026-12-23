@@ -51,7 +51,7 @@ export class AlertOverlay extends PresentedOverlay<AlertOverlayViewModel> {
             <GlassButton label="取消" onTap={onDismiss} />
           </layout>
           <layout flexGrow={1} flexShrink={1} flexBasis={0}>
-            <GlassButton label="确认启用" role="prominent" onTap={onConfirm} />
+            <GlassButton label="确认启用" role="accent" onTap={onConfirm} />
           </layout>
         </layout>
       </LiquidGlass>

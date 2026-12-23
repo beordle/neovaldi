@@ -57,7 +57,7 @@ export class UndoToast extends Component<UndoToastViewModel> {
         paddingRight={10}
       >
         <label {...type.bodyStrong} value={message || '操作已完成'} color={primaryText} width={180} />
-        {canUndo ? <GlassPillButton label="撤销" prominent={true} onTap={onUndo} /> : undefined}
+        {canUndo ? <GlassPillButton label="撤销" role="accent" onTap={onUndo} /> : undefined}
       </LiquidGlass>
     </GlassOverlay>;
   }

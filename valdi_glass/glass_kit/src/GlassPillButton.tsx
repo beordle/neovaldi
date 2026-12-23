@@ -3,6 +3,7 @@ import { SurfaceViewAttributes } from './GlassAttributes';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GLASS_METRICS, pillRadius, touchExtension } from './GlassMetrics';
 import { GlassPressable } from './GlassPressable';
+import { GlassRole, glassRoleColors } from './GlassRole';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
@@ -16,10 +17,10 @@ export interface GlassPillButtonViewModel extends SurfaceViewAttributes {
   /** Drawn after the label. */
   trailingIcon?: GlassIconName;
   /**
-   * Whether the pill carries the accent: the main action of its surface, or a toggle that is on.
-   * Defaults to false, a neutral fill.
+   * Fills the pill with the role's colour: `accent` for the main action of its surface or a
+   * toggle that is on. Defaults to `normal`, a neutral fill.
    */
-  prominent?: boolean;
+  role?: GlassRole;
   /** Replaces the fill and the colour of the label, for a pill on a coloured surface. */
   fillColor?: string;
   contentColor?: string;
@@ -37,11 +38,12 @@ export class GlassPillButton extends Component<GlassPillButtonViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
   onRender(): void {
-    const { label, onTap, icon, trailingIcon, prominent, fillColor, contentColor, theme: themeOverride, ...attributes } =
+    const { label, onTap, icon, trailingIcon, role, fillColor, contentColor, theme: themeOverride, ...attributes } =
       this.viewModel;
     const theme = this.themeSource.resolve(themeOverride);
     const { height, spacing, type } = GLASS_METRICS;
-    const color = contentColor ?? (prominent ? theme.onAccent : theme.primaryText);
+    const colors = glassRoleColors(theme, role);
+    const color = contentColor ?? colors.onFill;
     <GlassPressable
       height={height.pill}
       borderRadius={pillRadius(height.pill)}
@@ -54,7 +56,7 @@ export class GlassPillButton extends Component<GlassPillButtonViewModel> {
       touchAreaExtensionBottom={touchExtension(height.pill)}
       accessibilityLabel={label}
       {...attributes}
-      backgroundColor={fillColor ?? (prominent ? theme.accent : theme.controlFill)}
+      backgroundColor={fillColor ?? colors.fill}
       onTap={onTap}
     >
       {icon !== undefined ? <GlassIcon name={icon} size={ICON_SIZE} color={color} marginRight={2} /> : undefined}

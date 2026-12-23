@@ -1,4 +1,5 @@
 import { GlassIconName } from 'glass_kit/src/GlassIcon';
+import { GlassRole } from 'glass_kit/src/GlassRole';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { GalleryOpticsSource } from '../theme/GalleryOptics';
@@ -24,6 +25,6 @@ export interface MenuRow {
   /** Drawn before the title. */
   icon?: GlassIconName;
   title: string;
-  role?: 'accent' | 'destructive';
+  role?: GlassRole;
   onTap: () => void;
 }

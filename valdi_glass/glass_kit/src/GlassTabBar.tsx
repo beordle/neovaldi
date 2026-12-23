@@ -34,6 +34,8 @@ export interface GlassTabBarViewModel {
   onChange: (index: number) => void;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
+  /** What a screen reader says of the bar as a whole; each tab says its own label. */
+  accessibilityLabel?: string;
   /** Collapses the bar to a single pill showing the selected tab. */
   minimized?: boolean;
   /** Called when the minimized pill is tapped. */
@@ -41,7 +43,7 @@ export interface GlassTabBarViewModel {
   /** Glass surfaces sharing a merge group fuse into one liquid shape when close. */
   mergeGroup?: number;
   /** Material tier of the bar's glass. Defaults to `liquid`. */
-  material?: GlassMaterial;
+  glassMaterial?: GlassMaterial;
 }
 
 /**
@@ -67,7 +69,7 @@ export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTa
   }
 
   onRender(): void {
-    const { items, minimized, mergeGroup, material } = this.viewModel;
+    const { items, minimized, mergeGroup, glassMaterial } = this.viewModel;
     const selectedIndex = this.state.lensIndex;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const selected = items[selectedIndex];
@@ -82,9 +84,10 @@ export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTa
       borderRadius={pillRadius(BAR_HEIGHT)}
       glassTint={theme.chromeTint}
       mergeGroup={mergeGroup}
-      glassMaterial={material}
+      glassMaterial={glassMaterial}
       padding={BAR_PADDING}
       justifyContent="center"
+      accessibilityLabel={this.viewModel.accessibilityLabel}
     >
       {minimized ? (
         <LiquidGlass
