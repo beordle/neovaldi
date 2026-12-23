@@ -7,10 +7,14 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "objc_library")
 cc_library(
     name = "valdi_glass_scene",
     srcs = [
+        "src/emoji_clusters.cpp",
+        "src/emoji_sprites.cpp",
         "src/frame_plan.cpp",
         "src/scene.cpp",
     ],
     hdrs = [
+        "include/valdi_glass/emoji_clusters.hpp",
+        "include/valdi_glass/emoji_sprites.hpp",
         "include/valdi_glass/external_texture.hpp",
         "include/valdi_glass/frame_plan.hpp",
         "include/valdi_glass/scene.hpp",
@@ -33,6 +37,20 @@ cc_test(
     deps = [
         ":valdi_glass_scene",
         "//valdi_glass/skip_drawing:skip_glass_optical",
+        "@gtest//:gtest_main",
+    ],
+)
+
+# Emoji: where text divides into clusters, the cache of the pictures a platform draws of them,
+# and how one becomes a sprite. The atlas is the plain one the Web build links.
+cc_test(
+    name = "emoji_test",
+    size = "small",
+    srcs = ["tests/emoji_test.cpp"],
+    copts = ["-std=c++20"],
+    deps = [
+        ":valdi_glass_scene",
+        ":valdi_glass_wasm",
         "@gtest//:gtest_main",
     ],
 )

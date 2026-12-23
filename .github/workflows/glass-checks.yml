@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run scene tests
-        run: bazelisk test --test_output=errors //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass/host:host_types_test
+        run: bazelisk test --test_output=errors //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass:emoji_test //valdi_glass/host:host_types_test
 
   contract:
     name: Attribute and scene ABI contracts
