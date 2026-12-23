@@ -180,7 +180,7 @@ export class GlassPlatterSpecimen extends StatefulComponent<{}, PlatterSpecimenS
 // --- GlassMenuRow ---
 
 /** The rows that are actions: one of each role, and one centred. */
-const ACTION_ROW_COUNT = 6;
+const ACTION_ROW_COUNT = 7;
 const CHOICES = ['选项甲（selected）', '选项乙（selected）'];
 const MENU_ROW_COUNT = ACTION_ROW_COUNT + CHOICES.length;
 
@@ -192,7 +192,7 @@ interface MenuRowSpecimenState {
   taps: number;
 }
 
-/** The menu row in each role, centred, and as the two rows of a single choice. */
+/** The menu row in each role, out of use, centred, and as the two rows of a single choice. */
 export class GlassMenuRowSpecimen extends StatefulComponent<{}, MenuRowSpecimenState> {
   state: MenuRowSpecimenState = { choice: 0, taps: 0 };
 
@@ -209,6 +209,7 @@ export class GlassMenuRowSpecimen extends StatefulComponent<{}, MenuRowSpecimenS
     <GlassMenuRow title="role=destructive" icon="close" role="destructive" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
     <GlassMenuRow title="role=positive" icon="check" role="positive" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
     <GlassMenuRow title="role=warning" icon="bolt" role="warning" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
+    <GlassMenuRow title="enabled=false" icon="shield" role="destructive" enabled={false} divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
     <GlassMenuRow title="centered" role="normal" centered={true} divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
     CHOICES.forEach((title, index) => {
       const last = index === CHOICES.length - 1;

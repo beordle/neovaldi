@@ -202,11 +202,11 @@ class Key extends PressableComponent<TappableViewModel> {
 }
 ```
 
-要点：嵌套的可按元素里只有手指下最里面的那个显示按下；拥有者的 `onTap` 在 `GlassMotion.select` 的动画事务里运行，它改动的东西随松手一起动画。
+要点：没有 `onTap` 的元素、以及子类说自己停用（覆盖 `pressEnabled`）的元素不理会手指；嵌套的可按元素里只有手指下最里面的那个显示按下；拥有者的 `onTap` 在 `GlassMotion.select` 的动画事务里运行，它改动的东西随松手一起动画。
 
 ### `GlassPressable`、`GlassPressableViewModel`
 
-可点的 `<view>`，手指在上面时变暗。接受视图的全部属性（`SurfaceViewAttributes`），所以可以原地替换一个 `<view>`。
+可点的 `<view>`，手指在上面时变暗。接受视图的全部属性（`SurfaceViewAttributes`），所以可以原地替换一个 `<view>`；另有 `enabled`（见第 6 节「一套词汇与停用」）。
 
 ```tsx
 <GlassPressable height={44} justifyContent="center" onTap={this.onOpen}>
@@ -218,7 +218,7 @@ class Key extends PressableComponent<TappableViewModel> {
 
 除另有说明外，控件都有可选的 `theme?: GlassTheme`（替换周围 `GlassThemeProvider` 的主题）。
 
-### 一套词汇
+### 一套词汇与停用
 
 控件之间同一件事只有一个名字：
 
@@ -228,6 +228,9 @@ class Key extends PressableComponent<TappableViewModel> {
 | `glassMaterial`（`GlassMaterial`） | 引擎的材质档；与表面属性同名 | 自己是玻璃的控件 |
 | `accessibilityLabel` | 读屏说的话 | 每个可交互的控件。有文字的控件默认读它的文字（可替换）；**没有文字的控件必填**：图标按钮、开关、三个滑块 |
 | `theme` | 替换周围的主题 | 每个控件 |
+| `enabled` | `false` 把控件留在原处、停止使用；默认 `true` | 每个可交互的控件：`GlassPressable`、按钮、图标按钮、小胶囊、开关、三个滑块、分段控件、文本框、菜单行，以及标签栏的单个标签（`GlassTabBarItem.enabled`） |
+
+**停用只有一种样子。** 控件的内容画成主题的 `disabledOpacity`：扁平控件（小胶囊、开关、滑块、分段、菜单行）整个退到这个不透明度，填充的颜色还在；自己是玻璃的控件（`GlassButton`、`GlassIconButton`）玻璃照旧通透，只是失去角色的色调、变回中性，内容退到这个不透明度。停用的控件不显示按压、不接手势、不报告点击，并带 `accessibilityStateDisabled`。`enabled` 不给或为真时，控件输出的元素与属性和没有这个属性时一样。
 
 ### `GlassRole`、`glassRoleColors`、`GlassRoleColors`
 
@@ -248,7 +251,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassButton`、`GlassButtonViewModel`
 
-胶囊玻璃按钮，占满父元素的宽度。字段：`label`、`onTap`、`role`（`GlassRole`，默认 `normal`；玻璃取该角色的色调）、`height`（默认 44）、`accessibilityLabel`（默认读 `label`）。
+胶囊玻璃按钮，占满父元素的宽度。字段：`label`、`onTap`、`role`（`GlassRole`，默认 `normal`；玻璃取该角色的色调）、`height`（默认 44）、`accessibilityLabel`（默认读 `label`）、`enabled`。
 
 ```tsx
 <GlassButton label="删除" role="destructive" onTap={this.onDelete} />;
@@ -258,7 +261,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassIconButton`、`GlassIconButtonViewModel`
 
-装一个图标的圆形浮动玻璃按钮。字段：`icon`（`GlassIconName`）、`onTap`、`accessibilityLabel`（必填）、`role`（`GlassRole`；默认 `normal`，界面框架的色调）、`size`（直径，默认 44）、`mergeGroup`、`glassMaterial`（`GlassMaterial`，默认 `liquid`）。
+装一个图标的圆形浮动玻璃按钮。字段：`icon`（`GlassIconName`）、`onTap`、`accessibilityLabel`（必填）、`role`（`GlassRole`；默认 `normal`，界面框架的色调）、`size`（直径，默认 44）、`mergeGroup`、`glassMaterial`（`GlassMaterial`，默认 `liquid`）、`enabled`。
 
 ```tsx
 <GlassIconButton icon="search" accessibilityLabel="搜索" onTap={this.onSearch} />;
@@ -266,7 +269,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassPillButton`、`GlassPillButtonViewModel`
 
-玻璃表面上次要动作用的扁平小胶囊（“完成”“撤销”“重置”），按下变暗。字段：`label`、`onTap`、`icon`（标签前）、`trailingIcon`（标签后）、`role`（`GlassRole`；`accent` 是表面的主动作，或处于开的开关；默认 `normal`，中性填充）、`fillColor` / `contentColor`（彩色表面上替换填充与文字色），以及视图的全部属性。
+玻璃表面上次要动作用的扁平小胶囊（“完成”“撤销”“重置”），按下变暗。字段：`label`、`onTap`、`icon`（标签前）、`trailingIcon`（标签后）、`role`（`GlassRole`；`accent` 是表面的主动作，或处于开的开关；默认 `normal`，中性填充）、`fillColor` / `contentColor`（彩色表面上替换填充与文字色）、`enabled`，以及视图的全部属性。
 
 ```tsx
 <GlassPillButton label="完成" role="accent" onTap={this.onDone} />;
@@ -276,17 +279,17 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassToggle`、`GlassToggleViewModel`
 
-胶囊开关，旋钮在手指下拉长，在两个位置间走弹簧。字段：`value`、`onChange(value)`、`accessibilityLabel`（必填）。
+胶囊开关，旋钮在手指下拉长，在两个位置间走弹簧。字段：`value`、`onChange(value)`、`accessibilityLabel`（必填）、`enabled`。
 
 ```tsx
 <GlassToggle value={this.state.wifi} onChange={this.onWifiChange} accessibilityLabel="无线局域网" />;
 ```
 
-要点：受控组件，拥有者必须在 `onChange` 里更新 `value`；`onChange` 在点击动画里运行，所以旋钮会弹过去。尺寸固定 52×30。
+要点：受控组件，拥有者必须在 `onChange` 里更新 `value`；`onChange` 在点击动画里运行，所以旋钮会弹过去。尺寸固定 52×30。停用的开关仍显示它的值。
 
 ### `GlassSlider`、`GlassSliderViewModel`
 
-胶囊滑块：手指落下时填充到手指处，一比一跟随，拖过远端时橡皮筋。占满父宽。字段：`value`（0 到 1）、`onChange(value)`（变化时连续调用）、`onCommit(value)`（手指抬起时一次）、`step`（把取值限制为该分数的倍数；默认连续）、`accessibilityLabel`（必填）。
+胶囊滑块：手指落下时填充到手指处，一比一跟随，拖过远端时橡皮筋。占满父宽。字段：`value`（0 到 1）、`onChange(value)`（变化时连续调用）、`onCommit(value)`（手指抬起时一次）、`step`（把取值限制为该分数的倍数；默认连续）、`accessibilityLabel`（必填）、`enabled`。
 
 ```tsx
 <GlassSlider value={this.state.volume} onChange={this.onVolume} onCommit={this.onVolumeCommit} />;
@@ -296,7 +299,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassRangeSlider`、`GlassRangeSliderViewModel`
 
-两个玻璃拇指选一段范围。触摸抓住较近的拇指，它到手指处并在按住时变成清澈水滴。占满父宽。字段：`lower`、`upper`（0 到 1）、`onChange(lower, upper)`、`onCommit(lower, upper)`、`minimumSpan`（两端最小间距，默认 0.12）、`accessibilityLabel`（必填）。
+两个玻璃拇指选一段范围。触摸抓住较近的拇指，它到手指处并在按住时变成清澈水滴。占满父宽。字段：`lower`、`upper`（0 到 1）、`onChange(lower, upper)`、`onCommit(lower, upper)`、`minimumSpan`（两端最小间距，默认 0.12）、`accessibilityLabel`（必填）、`enabled`。
 
 ```tsx
 <GlassRangeSlider lower={this.state.from} upper={this.state.to} onChange={this.onRange} />;
@@ -304,7 +307,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassLoupeSlider`、`GlassLoupeSliderViewModel`
 
-细轨滑块，拇指到手指处并在按住时变成放大水滴。占满父宽。字段：`value`、`onChange`、`onCommit`、`tickCount`（均匀刻度数，含两端；默认无）、`accessibilityLabel`（必填）。
+细轨滑块，拇指到手指处并在按住时变成放大水滴。占满父宽。字段：`value`、`onChange`、`onCommit`、`tickCount`（均匀刻度数，含两端；默认无）、`accessibilityLabel`（必填）、`enabled`。
 
 ```tsx
 <GlassLoupeSlider value={this.state.zoom} tickCount={5} onChange={this.onZoom} />;
@@ -314,7 +317,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassSegmentedControl`、`GlassSegmentedControlViewModel`
 
-一排互斥的分段，带玻璃选中胶囊。按住胶囊把它提成水滴跟着手指，松开弹到最近的分段；点别的分段选中它。占满父宽。字段：`labels`、`selectedIndex`、`onChange(index)`、`height`（轨道高，默认 40）、`accessibilityLabel`（整个控件的；每个分段读自己的标签）。
+一排互斥的分段，带玻璃选中胶囊。按住胶囊把它提成水滴跟着手指，松开弹到最近的分段；点别的分段选中它。占满父宽。字段：`labels`、`selectedIndex`、`onChange(index)`、`height`（轨道高，默认 40）、`accessibilityLabel`（整个控件的；每个分段读自己的标签）、`enabled`。
 
 ```tsx
 <GlassSegmentedControl labels={['日', '周', '月']} selectedIndex={this.state.range} onChange={this.onRangeChange} />;
@@ -324,7 +327,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassTabBar`、`GlassTabBarViewModel`、`GlassTabBarItem`
 
-浮动玻璃标签栏，玻璃透镜滑到选中的标签。占满父宽，各标签平分宽度。字段：`items`（`GlassTabBarItem`：`label`、`icon`（收起时显示在标签前）、`badged`（未选中时显示未读点））、`selectedIndex`、`onChange(index)`、`minimized`（收成只显示选中项的一个胶囊）、`onExpand`（点收起的胶囊）、`mergeGroup`、`glassMaterial`、`accessibilityLabel`（整个栏的；每个标签读自己的）。
+浮动玻璃标签栏，玻璃透镜滑到选中的标签。占满父宽，各标签平分宽度。字段：`items`（`GlassTabBarItem`：`label`、`icon`（收起时显示在标签前）、`badged`（未选中时显示未读点）、`enabled`（`false` 时这一项变淡、不接点击））、`selectedIndex`、`onChange(index)`、`minimized`（收成只显示选中项的一个胶囊）、`onExpand`（点收起的胶囊）、`mergeGroup`、`glassMaterial`、`accessibilityLabel`（整个栏的；每个标签读自己的）。
 
 ```tsx
 <GlassTabBar items={TABS} selectedIndex={this.state.tab} onChange={this.onTabChange} />;
@@ -344,7 +347,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassMenuRow`、`GlassMenuRowViewModel`
 
-菜单、气泡或操作列表里的一行，可带图标。自己没有填充：菜单的玻璃透出来，细线把它与下一行分开，手指下才出现填充。占满父宽。字段：`title`、`onTap`、`icon`、`role`（`GlassRole`，给标题和图标着该角色的文字色）、`accessibilityLabel`（默认读 `title`）、`selected`（单选菜单的行：是否被选中，选中的行带强调色薄层和对勾；动作行不要给）、`divided`（行下画细线，除最后一行外都给）、`centered`（标题居中，如操作列表）、`marginBottom`（除最后一行外给 `GLASS_METRICS.spacing.rowGap`）。
+菜单、气泡或操作列表里的一行，可带图标。自己没有填充：菜单的玻璃透出来，细线把它与下一行分开，手指下才出现填充。占满父宽。字段：`title`、`onTap`、`icon`、`role`（`GlassRole`，给标题和图标着该角色的文字色）、`accessibilityLabel`（默认读 `title`）、`enabled`、`selected`（单选菜单的行：是否被选中，选中的行带强调色薄层和对勾；动作行不要给）、`divided`（行下画细线，除最后一行外都给）、`centered`（标题居中，如操作列表）、`marginBottom`（除最后一行外给 `GLASS_METRICS.spacing.rowGap`）。
 
 ```tsx
 <GlassMenuRow title="复制" icon="layers" divided marginBottom={GLASS_METRICS.spacing.rowGap} onTap={this.onCopy} />;
@@ -446,6 +449,8 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 | `raised` | 1.45 | 控件填充相对它所立的表面 |
 | `tinted` | 1.8 | 浅色底上的选中胶囊（亮底上的着色玻璃达不到 `boundary` 还保持通透；色相也在区分它） |
 | `ghost` | 1.5 | 页面上的大形状透过带文字的面板最多能显出多少（上限，不是下限） |
+| `disabled` | 2 | 停用控件的内容相对它所在的表面：认得出，并且看得出是停用的。低于 `label`，因为不要求一眼读出 |
+| `dimmed` | 1.25 | 停用内容比次要文字低多少：同一表面上两者对比度之比不小于它，免得被当成次要文字 |
 
 求解时每个令牌比下限多留 0.06，舍入 alpha 或通道值不会把它拉回线下。
 
@@ -468,6 +473,7 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 | `wallpaper` | 壁纸网格渐变的九个控制色，`MeshGradient.meshColors` 要的形式 |
 | `primaryText` | 主文字 |
 | `secondaryText` | 次要文字：主文字色加 alpha，在每个放文字的表面上都达到 `text` |
+| `disabledOpacity` | 停用控件的内容（标签、图标、填充、旋钮）画成多不透明，一个数。起点 0.38；主文字在这个不透明度下，在每个放控件的表面上达到 `disabled`，并比次要文字低 `dimmed`。深色主题就是 0.38；浅色主题要更高（库的浅色主题 0.588），因为引擎在线性光里混合，亮底上半透明的深色远比 alpha 说的弱 |
 | `surfaceTint` | 大块玻璃表面（卡片）的色调 |
 | `trackFill` | 凹陷轨道的填充：分段控件、数值条的空白部分 |
 | `railFill` | 旋钮骑着的细轨的填充，也是关着的开关的填充；它显示这种控件在哪里 |
@@ -563,7 +569,7 @@ const theme = makeGlassTheme(seed);
 
 `auditGlassTheme(theme, seed)` 只凭令牌把主题放在一起的每一对颜色重新量一遍，返回 `GlassThemeCheck[]`：`pair`（什么画在什么上）、`backdrop`（`'middle' | 'hardest'`）、`foreground`、`ground`（两个渲染后的颜色）、`contrast`、`floor`、`passes`。因为它不用求解过程里的中间量，手写的主题也能判。
 
-它量的是：各种文字在卡片、平台、轨道、界面框架、面板（最亮与最暗两种）、控件、强调色薄层、聚焦的文本框上；四种彩色文字在各表面上；`on*Tint` 在各自色调上（壁纸上与卡片上各一次）；`on*` 在各自不透明填充上；选中胶囊的文字与胶囊相对轨道、界面框架的边界；关着的开关、拇指对轨、轨对卡片、强调色填充对卡片与轨道、平台 / 轨道 / 控件 / 细线对卡片；以及页面大形状透过面板的鬼影不超过 `ghost`。
+它量的是：停用内容在每个放控件的表面上（下限 `disabled`）以及相对次要文字（上限）；各种文字在卡片、平台、轨道、界面框架、面板（最亮与最暗两种）、控件、强调色薄层、聚焦的文本框上；四种彩色文字在各表面上；`on*Tint` 在各自色调上（壁纸上与卡片上各一次）；`on*` 在各自不透明填充上；选中胶囊的文字与胶囊相对轨道、界面框架的边界；关着的开关、拇指对轨、轨对卡片、强调色填充对卡片与轨道、平台 / 轨道 / 控件 / 细线对卡片；以及页面大形状透过面板的鬼影不超过 `ghost`。
 
 规格保证的（`glass_kit/test/GlassTheme.spec.ts`、`valdi_tsx_app/test/GalleryThemes.spec.ts`）：
 
@@ -824,6 +830,7 @@ class Drawer extends StatefulComponent<{}, { offset: number }> {
 - `onDragBegin(sample)`：手指落下。在按压动画里运行。返回拖动开始时的状态。
 - `onDragMove(sample)`：手指移动。不带动画，自己调 `setState`。
 - `onDragEnd(release)`：手指抬起或触摸被取消。在停稳动画里运行。返回停下时的状态。
+- `dragEnabled()`（可选覆盖）：此刻手指能否开始拖；能停用的元素覆盖它。已经开始的拖动不受影响，照常结束。
 - `dragAxis()`（可选覆盖）：元素被拖的轴。声明了轴的元素，被反方向滚动拿走的触摸会进 `onDragCancel`；默认不声明，每次结束都是 `onDragEnd`。
 - `onDragCancel(release)`（可选覆盖）：周围的滚动拿走了触摸。有值的元素把手指落下时的值放回去（在 `onDragBegin` 里记下），不报告选择。默认转给 `onDragEnd`。
 

@@ -20,7 +20,7 @@ const TABS_FIVE: GlassTabBarItem[] = [
   { label: '控件', icon: 'layers' },
   { label: '弹窗', icon: 'bolt' },
   { label: '列表', icon: 'target' },
-  { label: '互动', icon: 'record' },
+  { label: '互动', icon: 'record', enabled: false },
 ];
 
 export const GLASS_TAB_BAR_SPECIMEN_HEIGHT = rowsHeight(TAB_BAR_HEIGHT, TAB_BAR_HEIGHT, TAB_BAR_HEIGHT);
@@ -33,7 +33,7 @@ interface TabBarSpecimenState {
 }
 
 /**
- * The tab bar with three items, one of them badged, with five, and minimized to the pill of its
+ * The tab bar with three items, one of them badged, with five, one of them out of use, and minimized to the pill of its
  * selected item. The last expands when its pill is tapped and minimizes again when an item is chosen.
  */
 export class GlassTabBarSpecimen extends StatefulComponent<{}, TabBarSpecimenState> {
@@ -64,7 +64,7 @@ export class GlassTabBarSpecimen extends StatefulComponent<{}, TabBarSpecimenSta
       </SpecimenCase>
     </SpecimenRow>;
     <SpecimenRow height={TAB_BAR_HEIGHT}>
-      <SpecimenCase caption="5 项" height={TAB_BAR_HEIGHT} last={true}>
+      <SpecimenCase caption="5 项 · 第五项 enabled=false" height={TAB_BAR_HEIGHT} last={true}>
         <GlassTabBar items={TABS_FIVE} selectedIndex={five} onChange={this.onFive} minimized={false} />
       </SpecimenCase>
     </SpecimenRow>;

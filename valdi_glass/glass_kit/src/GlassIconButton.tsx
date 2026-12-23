@@ -20,6 +20,8 @@ export interface GlassIconButtonViewModel {
   role?: GlassRole;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
+  /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
+  enabled?: boolean;
   /** Diameter in points. Defaults to 44. */
   size?: number;
   /** Glass surfaces sharing a merge group fuse into one liquid shape when close. */
@@ -37,7 +39,8 @@ export class GlassIconButton extends Component<GlassIconButtonViewModel> {
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const size = this.viewModel.size ?? DEFAULT_SIZE;
     // A button without a role is chrome, which has a tint of its own.
-    const colors = role === undefined || role === 'normal' ? undefined : glassRoleColors(theme, role);
+    const disabled = this.viewModel.enabled === false;
+    const colors = disabled || role === undefined || role === 'normal' ? undefined : glassRoleColors(theme, role);
     <LiquidGlass
       {...GlassMaterials.chrome}
       width={size}
@@ -50,9 +53,10 @@ export class GlassIconButton extends Component<GlassIconButtonViewModel> {
       alignItems="center"
       accessibilityCategory="button"
       accessibilityLabel={accessibilityLabel}
-      onTap={this.viewModel.onTap}
+      accessibilityStateDisabled={disabled ? true : undefined}
+      onTap={disabled ? undefined : this.viewModel.onTap}
     >
-      <GlassIcon name={icon} size={size * 0.46} color={colors?.onTint ?? theme.primaryText} />
+      <GlassIcon name={icon} size={size * 0.46} color={colors?.onTint ?? theme.primaryText} opacity={disabled ? theme.disabledOpacity : undefined} />
     </LiquidGlass>;
   }
 }

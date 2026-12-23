@@ -21,6 +21,8 @@ export interface GlassToggleViewModel {
   theme?: GlassTheme;
   /** What a screen reader says: the control has no text of its own. */
   accessibilityLabel: string;
+  /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
+  enabled?: boolean;
 }
 
 /** A capsule switch. The knob stretches under the finger and springs between its two positions. */
@@ -28,9 +30,9 @@ export class GlassToggle extends Component<GlassToggleViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
   onRender(): void {
-    const { value, accessibilityLabel } = this.viewModel;
+    const { value, accessibilityLabel, enabled } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
-    <GlassToggleSwitch value={value} theme={theme} accessibilityLabel={accessibilityLabel} onTap={this.onTap} />;
+    <GlassToggleSwitch value={value} theme={theme} accessibilityLabel={accessibilityLabel} enabled={enabled !== false} onTap={this.onTap} />;
   }
 
   /** Runs inside the tap animation of the switch, so the knob springs across. */
@@ -43,12 +45,17 @@ interface GlassToggleSwitchViewModel {
   value: boolean;
   theme: GlassTheme;
   accessibilityLabel: string;
+  enabled: boolean;
   onTap: () => void;
 }
 
 class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
+  protected get pressEnabled(): boolean {
+    return this.viewModel.enabled;
+  }
+
   onRender(): void {
-    const { value, theme, accessibilityLabel } = this.viewModel;
+    const { value, theme, accessibilityLabel, enabled } = this.viewModel;
     const knobWidth = this.state.pressed ? PRESSED_KNOB_WIDTH : KNOB_SIZE;
     <view
       width={TRACK_WIDTH}
@@ -60,9 +67,11 @@ class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
       accessibilityCategory="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityStateSelected={value}
-      onTouchStart={this.onPressStart}
-      onTouchEnd={this.onPressEnd}
-      onTap={this.onPressTap}
+      accessibilityStateDisabled={enabled ? undefined : true}
+      opacity={enabled ? undefined : theme.disabledOpacity}
+      onTouchStart={enabled ? this.onPressStart : undefined}
+      onTouchEnd={enabled ? this.onPressEnd : undefined}
+      onTap={enabled ? this.onPressTap : undefined}
     >
       <OpticalView
         position="absolute"

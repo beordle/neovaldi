@@ -543,7 +543,17 @@ export abstract class DraggableComponent<ViewModel, State extends DragState> ext
     }
   };
 
+  /**
+   * Whether a finger can start dragging the element now. An element that can be disabled
+   * overrides it; a drag already under way runs to its end whatever this says.
+   */
+  protected dragEnabled(): boolean {
+    return true;
+  }
+
   protected onDragTouch = (event: TouchEvent): void => {
-    this.drag.handlers.onTouch?.(event);
+    if (this.dragEnabled() || this.drag.dragging) {
+      this.drag.handlers.onTouch?.(event);
+    }
   };
 }

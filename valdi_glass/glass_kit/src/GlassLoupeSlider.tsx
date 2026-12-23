@@ -26,6 +26,8 @@ export interface GlassLoupeSliderViewModel {
   tickCount?: number;
   /** What a screen reader says: the control has no text of its own. */
   accessibilityLabel: string;
+  /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
+  enabled?: boolean;
 }
 
 interface GlassLoupeSliderState extends DragState {
@@ -50,6 +52,7 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
   onRender(): void {
     const { accessibilityLabel } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
+    const disabled = this.viewModel.enabled === false;
     const { track, dragging } = this.state;
     const value = this.liveValue();
     const thumb = dragging ? THUMB_LIFTED : THUMB_REST;
@@ -64,8 +67,10 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
       accessibilityCategory="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={`${Math.round(value * 100)}%`}
+      accessibilityStateDisabled={disabled ? true : undefined}
+      opacity={disabled ? theme.disabledOpacity : undefined}
       onLayout={this.onTrackLayout}
-      onTouch={this.onDragTouch}
+      onTouch={disabled ? undefined : this.onDragTouch}
     >
       <view height={TRACK_HEIGHT} borderRadius={TRACK_HEIGHT / 2} backgroundColor={theme.railFill}>
         <OpticalView
@@ -147,6 +152,10 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
 
   protected dragAxis(): DragAxis {
     return 'horizontal';
+  }
+
+  protected dragEnabled(): boolean {
+    return this.viewModel.enabled !== false;
   }
 
   protected onDragBegin(sample: DragSample): Partial<GlassLoupeSliderState> {

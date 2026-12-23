@@ -21,6 +21,8 @@ export interface GlassPillButtonViewModel extends SurfaceViewAttributes {
    * toggle that is on. Defaults to `normal`, a neutral fill.
    */
   role?: GlassRole;
+  /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
+  enabled?: boolean;
   /** Replaces the fill and the colour of the label, for a pill on a coloured surface. */
   fillColor?: string;
   contentColor?: string;

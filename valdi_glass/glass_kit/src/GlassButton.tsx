@@ -17,6 +17,8 @@ export interface GlassButtonViewModel {
   role?: GlassRole;
   /** What a screen reader says. Defaults to the label. */
   accessibilityLabel?: string;
+  /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
+  enabled?: boolean;
   /** Height in points. Defaults to 44. */
   height?: number;
 }
@@ -32,7 +34,9 @@ export class GlassButton extends Component<GlassButtonViewModel> {
   onRender(): void {
     const { label } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
-    const colors = glassRoleColors(theme, this.viewModel.role);
+    const disabled = this.viewModel.enabled === false;
+    // A button that cannot be used is no one's main action: it loses its role's colour with its use.
+    const colors = glassRoleColors(theme, disabled ? 'normal' : this.viewModel.role);
     const height = this.viewModel.height ?? DEFAULT_HEIGHT;
 
     <LiquidGlass
@@ -43,13 +47,15 @@ export class GlassButton extends Component<GlassButtonViewModel> {
       justifyContent="center"
       accessibilityCategory="button"
       accessibilityLabel={this.viewModel.accessibilityLabel ?? label}
-      onTap={this.viewModel.onTap}
+      accessibilityStateDisabled={disabled ? true : undefined}
+      onTap={disabled ? undefined : this.viewModel.onTap}
     >
       <label
         {...GLASS_METRICS.type.title}
         value={label}
         textAlign="center"
         color={colors.onTint}
+        opacity={disabled ? theme.disabledOpacity : undefined}
       />
     </LiquidGlass>;
   }

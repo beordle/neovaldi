@@ -22,6 +22,8 @@ export interface GlassTabBarItem {
   icon?: GlassIconName;
   /** Shows an unread dot while the tab is not selected. */
   badged?: boolean;
+  /** False leaves the tab in the bar and takes it out of use: dimmed, and deaf to taps. Defaults to true. */
+  enabled?: boolean;
 }
 
 export interface GlassTabBarViewModel {
@@ -177,6 +179,7 @@ class GlassTab extends Component<GlassTabViewModel> {
       touchAreaExtensionBottom={TOUCH_EXTENSION}
       accessibilityLabel={item.label}
       accessibilityStateSelected={selected}
+      enabled={item.enabled}
       onTap={this.onTap}
     >
       <label

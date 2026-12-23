@@ -26,6 +26,8 @@ export interface GlassSegmentedControlViewModel {
   theme?: GlassTheme;
   /** What a screen reader says of the control as a whole; each segment says its own label. */
   accessibilityLabel?: string;
+  /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
+  enabled?: boolean;
   /** Track height in points. Defaults to 40. */
   height?: number;
 }
@@ -56,6 +58,7 @@ export class GlassSegmentedControl extends DraggableComponent<
   onRender(): void {
     const { labels, selectedIndex } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
+    const disabled = this.viewModel.enabled === false;
     const { dragPosition } = this.state;
     const height = this.viewModel.height ?? DEFAULT_HEIGHT;
     const lifted = dragPosition !== undefined;
@@ -75,8 +78,10 @@ export class GlassSegmentedControl extends DraggableComponent<
       touchAreaExtensionTop={TOUCH_EXTENSION}
       touchAreaExtensionBottom={TOUCH_EXTENSION}
       accessibilityLabel={this.viewModel.accessibilityLabel}
+      accessibilityStateDisabled={disabled ? true : undefined}
+      opacity={disabled ? theme.disabledOpacity : undefined}
       onLayout={this.onTrackLayout}
-      onTouch={this.onDragTouch}
+      onTouch={disabled ? undefined : this.onDragTouch}
     >
       {segmentWidth > 0 ? (
         <LiquidGlass
@@ -100,6 +105,7 @@ export class GlassSegmentedControl extends DraggableComponent<
           highlighted={index === highlighted}
           compact={height < DEFAULT_HEIGHT}
           onLens={lifted && !theme.isLight}
+          enabled={!disabled}
           theme={theme}
           onSelect={this.onSelect}
         />;
@@ -132,6 +138,10 @@ export class GlassSegmentedControl extends DraggableComponent<
       this.viewModel.onChange(index);
     }
   };
+
+  protected dragEnabled(): boolean {
+    return this.viewModel.enabled !== false;
+  }
 
   /** Grabs the pill when the finger lands on it; a touch elsewhere is left to the segments. */
   protected onDragBegin(sample: DragSample): Partial<GlassSegmentedControlState> {
@@ -174,6 +184,8 @@ interface GlassSegmentViewModel {
   compact: boolean;
   /** Whether the pill over this segment is a clear lens, which takes the text colour of the track under it. */
   onLens: boolean;
+  /** Whether the control can be used; the track dims as a whole, so a segment only stops taking taps. */
+  enabled: boolean;
   theme: GlassTheme;
   onSelect: (index: number) => void;
 }
@@ -184,8 +196,8 @@ interface GlassSegmentViewModel {
  */
 class GlassSegment extends Component<GlassSegmentViewModel> {
   onRender(): void {
-    const { label, selected } = this.viewModel;
-    if (selected) {
+    const { label, selected, enabled } = this.viewModel;
+    if (selected || !enabled) {
       <view
         flexGrow={1}
         flexShrink={1}
@@ -193,7 +205,7 @@ class GlassSegment extends Component<GlassSegmentViewModel> {
         justifyContent="center"
         accessibilityCategory="button"
         accessibilityLabel={label}
-        accessibilityStateSelected={true}
+        accessibilityStateSelected={selected}
       >
         {this.renderLabel()}
       </view>;

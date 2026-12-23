@@ -33,7 +33,7 @@ export interface GlassTextFieldViewModel {
    * `GlassKeyboardProvider` around the app.
    */
   avoidsKeyboard?: boolean;
-  /** False shows the text without letting it be edited. */
+  /** False shows the text, at the theme's `disabledOpacity`, without letting it be edited. Defaults to true. */
   enabled?: boolean;
   glassMaterial?: GlassMaterial;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
@@ -150,6 +150,8 @@ export class GlassTextField extends StatefulComponent<GlassTextFieldViewModel, G
         contentType={secure ? 'password' : 'default'}
         tintColor={theme.accent}
         enabled={enabled}
+        opacity={enabled === false ? theme.disabledOpacity : undefined}
+        accessibilityStateDisabled={enabled === false ? true : undefined}
         font={systemFont(15)}
         color={theme.primaryText}
         flexGrow={1}
