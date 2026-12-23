@@ -89,6 +89,15 @@ public:
     void setFrame(const Rect& frame);
     const Rect& getFrame() const;
 
+    /**
+     * The size layout has given the layer, which its frame is at once or is carried to by an animation.
+     * The layer's children are placed for that size from the start, so until the frame has reached it a touch
+     * is tested against the larger of the two: a child that shows past the edge the animation has reached
+     * can be touched where it shows. A layer that clips to its bounds shows nothing there, and is tested
+     * against its frame alone.
+     */
+    void setLayoutSize(const Size& layoutSize);
+
     void setBackgroundColor(Color backgroundColor);
     Color getBackgroundColor() const;
 
@@ -288,6 +297,7 @@ private:
     Ref<RefCountable> _attachedData;
     LayerId _layerId = kLayerIdNone;
     Rect _frame;
+    Size _layoutSize;
     Rect _visualFrame;
     Scalar _touchAreaExtensionLeft = 0;
     Scalar _touchAreaExtensionRight = 0;

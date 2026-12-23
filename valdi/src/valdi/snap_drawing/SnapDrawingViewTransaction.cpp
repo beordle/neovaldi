@@ -120,6 +120,8 @@ void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
         return;
     }
     auto frame = makeViewFrame(newFrame, layer->getResources()->getDisplayScale());
+    // Whether or not an animation carries the frame there: the children are laid out for this size already.
+    layer->setLayoutSize(Size::make(frame.width(), frame.height()));
 
     auto typedAnimator =
         Valdi::castOrNull<ValdiAnimator>(animator != nullptr ? animator->getNativeAnimator() : nullptr);

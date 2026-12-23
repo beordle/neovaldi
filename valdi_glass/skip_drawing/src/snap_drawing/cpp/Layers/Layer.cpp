@@ -25,6 +25,7 @@
 
 #include "include/core/SkBlendMode.h"
 
+#include <algorithm>
 #include <iostream>
 
 namespace snap::drawing {
@@ -334,11 +335,20 @@ bool Layer::hitTest(const Point& point) const {
         return false;
     }
 
-    if (point.x > (_frame.width() + _touchAreaExtensionRight)) {
+    auto width = _frame.width();
+    auto height = _frame.height();
+    if (!_clipsToBounds) {
+        // What is inside the layer is placed for the size layout gave it, which the frame may still be on
+        // its way to.
+        width = std::max(width, _layoutSize.width);
+        height = std::max(height, _layoutSize.height);
+    }
+
+    if (point.x > (width + _touchAreaExtensionRight)) {
         return false;
     }
 
-    if (point.y > (_frame.height() + _touchAreaExtensionBottom)) {
+    if (point.y > (height + _touchAreaExtensionBottom)) {
         return false;
     }
 
@@ -633,6 +643,13 @@ void Layer::setFrame(const Rect& frame) {
 
 const Rect& Layer::getFrame() const {
     return _frame;
+}
+
+void Layer::setLayoutSize(const Size& layoutSize) {
+    if (_layoutSize != layoutSize) {
+        _layoutSize = layoutSize;
+        onHitTestChanged();
+    }
 }
 
 void Layer::setNeedsDisplay() {
@@ -1278,6 +1295,7 @@ void Layer::outputDebugDescription(std::string& out, int indent, bool recursive)
 }
 
 bool Layer::prepareForReuse() {
+    _layoutSize = Size::makeEmpty();
     _optical = SkipOpticalState{};
     _optical.kind = defaultOpticalKind();
     return true;
