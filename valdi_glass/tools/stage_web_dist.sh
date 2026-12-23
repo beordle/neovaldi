@@ -49,7 +49,7 @@ for required in \
 done
 
 # Stamp the service worker with this build: an id hashed from every staged file, and the list of
-# those files. The worker fetches the list into one cache named after the id, so a deploy is
+# the files it serves. The worker fetches the list into one cache named after the id, so a deploy is
 # installed and served as a whole (see web/sw.js).
 if command -v sha256sum >/dev/null 2>&1; then
   sha256() { sha256sum "$@"; }
@@ -61,7 +61,10 @@ if printf '%s' "${SHELL_FILES}" | grep -q "[^A-Za-z0-9._/-]"; then
   echo "ERROR: a staged file name has characters the service worker file list cannot carry" >&2
   exit 1
 fi
-BUILD_ID="$(cd "${OUT_DIR}" && printf '%s\n' "${SHELL_FILES}" | while IFS= read -r f; do sha256 "${f}"; done | sha256 | cut -c1-16)"
+# The worker's own source (sw.js as copied, before it is stamped) is part of the id: a change to
+# the worker alone is then a new build with its own cache, never a second worker writing to a
+# cache the first one is serving.
+BUILD_ID="$(cd "${OUT_DIR}" && printf '%s\n' "${SHELL_FILES}" sw.js | while IFS= read -r f; do sha256 "${f}"; done | sha256 | cut -c1-16)"
 SHELL_LIST="$(printf '%s\n' "${SHELL_FILES}" | sed 's|.*|"&"|' | paste -sd, -)"
 awk -v id="${BUILD_ID}" -v list="${SHELL_LIST}" '
   /^const BUILD_ID = / { print "const BUILD_ID = \047" id "\047;"; ids++; next }
