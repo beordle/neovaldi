@@ -71,7 +71,8 @@ export const GlassMaterials: Readonly<Record<GlassMaterialName, Readonly<LiquidG
   },
   /**
    * A slider thumb at rest: barely frosted, and said to be frosted, since so small a blur would
-   * otherwise make it a lens. Its tint is the theme's `thumbFill`, and it carries `KNOB_SHADOW`.
+   * otherwise make it a lens. Its tint is the theme's `thumbFill`, and it carries the theme's
+   * `knobShadow`.
    */
   thumb: {
     glassMode: 'frosted',
@@ -83,21 +84,14 @@ export const GlassMaterials: Readonly<Record<GlassMaterialName, Readonly<LiquidG
   },
   /**
    * A clear magnifying droplet, as a held thumb turns into. `glassMode` is what makes it a lens;
-   * its blur only says how sharp the backdrop stays.
+   * its blur only says how sharp the backdrop stays. Its tint is the theme's `lensTint`.
    */
   lens: {
     glassMode: 'lens',
     glassBlurRadius: 0.06,
-    glassTint: 'rgba(255,255,255,0.12)',
     bevelWidth: 16,
     refractStrength: 28,
     rimIntensity: 1.55,
     edrSpecularGain: 2.75,
   },
 };
-
-/**
- * The shadow under a knob that rides on a track: a slider's thumb, a toggle's knob. It is what
- * separates a white knob from a light surface.
- */
-export const KNOB_SHADOW = '0 1 4 rgba(0,0,0,0.24)';

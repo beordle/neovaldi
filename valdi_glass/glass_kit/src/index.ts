@@ -93,6 +93,7 @@ export {
   blurredColor,
   contrast,
   glassOver,
+  lightness,
   luminance,
   mixColors,
   opaque,
@@ -105,6 +106,7 @@ export {
 export {
   DARK_GLASS_SEED,
   GLASS_CONTRAST,
+  GLASS_DIMMING,
   LIGHT_GLASS_SEED,
   darkGlassTheme,
   glassBackdrops,

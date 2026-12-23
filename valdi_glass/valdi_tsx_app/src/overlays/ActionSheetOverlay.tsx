@@ -4,7 +4,7 @@ import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
-import { MenuRow, MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { MenuRow, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { radius, spacing, type } = GLASS_METRICS;
 
@@ -46,7 +46,7 @@ export class ActionSheetOverlay extends PresentedOverlay<ActionSheetViewModel> {
     const theme = this.themeSource.resolve();
     const { panelTint, secondaryText } = theme;
     const { activeMaterial } = this.opticsSource.resolve();
-    <GlassOverlay open={open} onDismiss={onDismiss} placement="bottom" scrimColor={MODAL_SCRIM} edgeInset={24 + bottomInset}>
+    <GlassOverlay open={open} onDismiss={onDismiss} placement="bottom" scrimColor={theme.modalScrim} edgeInset={24 + bottomInset}>
       <LiquidGlass
         {...GlassMaterials.sheet}
         width="92%"

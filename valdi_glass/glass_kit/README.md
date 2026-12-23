@@ -122,10 +122,10 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `chrome` | 浮动的界面框架：标签栏、工具栏按钮，色调用 `theme.chromeTint` |
 | `control` | 表面上的按钮或其他控件，色调用 `theme.controlFill` 或某个角色色 |
 | `selection` | 标签栏或分段控件里标出选中项的胶囊，色调用 `theme.selectionTint` |
-| `thumb` | 静止的滑块拇指，色调用 `theme.thumbFill` |
-| `lens` | 清澈的放大水滴，被按住的拇指变成它 |
+| `thumb` | 静止的滑块拇指，色调用 `theme.thumbFill`，阴影用 `theme.knobShadow` |
+| `lens` | 清澈的放大水滴，被按住的拇指变成它；色调用 `theme.lensTint` |
 
-要点：预设只在色调两种主题下都相同时才自带色调（只有 `lens`），其余的色调取自主题；预设没写的光学量保持引擎默认值；玻璃里的凹陷是 `GlassPlatter`，不是材质。
+要点：预设不带色调，色调都取自主题（库里没有写死的颜色）；预设没写的光学量保持引擎默认值；玻璃里的凹陷是 `GlassPlatter`，不是材质。
 
 ## 4. 表面原语
 
@@ -354,7 +354,7 @@ class Key extends PressableComponent<TappableViewModel> {
 - `placement`（`GlassOverlayPlacement`）：`center`（默认）居中；`bottom` / `top` / `left` / `right` 贴那条边，沿边居中，除非内容自己的 `alignSelf` 另说；`free` 把定位交给内容自己，用于挂在别的元素上的表面。
 - `modal`：是否占据屏幕（外面的触摸到不了下面，点外面关闭）。横幅和提示条设为 `false`，浮在仍可用的屏幕上。默认 `true`。
 - `anchored`：内容是否挂在某个元素上（位置由呈现时那个元素的位置算出，见下面的 `hangFrom`）。为真时，浮层打开期间自己的尺寸一变（窗口缩放、转屏），那个元素已经不在原处，浮层就以 `GlassMotion.dismiss` 调 `onDismiss`，和平台菜单在窗口变化时收起一样。默认 `false`。
-- `scrimColor`：模态浮层后面压暗用的颜色；不给就不压暗。
+- `scrimColor`：模态浮层后面压暗用的颜色；不给就不压暗。用主题的 `modalScrim`（提示框、菜单、选择器）或 `sheetScrim`（面板、侧栏），不要自己写一个 `rgba`：引擎在线性光里混合，凭 sRGB 感觉调的 alpha 只有预想的一半效果。
 - `edgeInset`：内容与所贴边之间留的空。
 - `transition`（`GlassOverlayTransition`）：`fade`（默认）在一小段位移上淡入淡出；`slide` 从所贴边之外整个移入。
 - `travel`：内容移动的距离。滑动的表面给自己的尺寸加边距，正好移出屏幕；不给时滑动走过整个浮层。
@@ -420,6 +420,17 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 
 求解时每个令牌比下限多留 0.06，舍入 alpha 或通道值不会把它拉回线下。
 
+### `GLASS_DIMMING`：压暗的目标
+
+压暗不是对比度，是页面在遮罩后面保留多少**明度**（`lightness(hex)`：呈现后的 CIE L*，0 到 100，等步长看起来等距）：
+
+| 键 | 值 | 管什么 |
+|---|---|---|
+| `modal` | 0.68 | 提示框、菜单、选择器后面：页面退后，但还是那一页 |
+| `sheet` | 0.76 | 面板、侧栏后面：页面仍然在读 |
+
+遮罩的 alpha 不等于这个数：引擎在线性光里混合，黑 0.32 只让卡片保留约 0.82 的明度，而不是按 sRGB 数值混合时的 0.68。所以每个主题的 `modalScrim` / `sheetScrim` 都对着它自己的卡片求解（深色主题约 0.45 到 0.54 / 0.36 到 0.42，浅色约 0.62 / 0.50）。审计还检查面板后的页面文字仍达到 `text`，以及面板在压暗后的页面上显示的最亮、最暗两端。
+
 ### `GlassTheme`：全部令牌
 
 | 令牌 | 含义 |
@@ -441,7 +452,11 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 | `chromeTint` | 浮动界面框架（标签栏）的色调 |
 | `panelTint` | 浮在页面上并带文字的面板的色调：面板、提示框、菜单、提示条 |
 | `separator` | 同一表面上两样东西之间的细线 |
-| `thumbFill` | 骑在轨道上的旋钮的填充（白色；它带阴影，浅色表面上靠阴影显出来） |
+| `thumbFill` | 骑在轨道上的旋钮的填充（白色；它带 `knobShadow`，浅色表面上靠阴影显出来） |
+| `knobShadow` | 旋钮（滑块拇指、开关旋钮）下的阴影，`boxShadow` 要的形式。起点是黑 0.24；浅色卡片上旋钮与卡片同色，阴影最浓处相对卡片要达到 `step`，不够才加深 |
+| `lensTint` | 清澈放大水滴（`GlassMaterials.lens`）的色调：一层白，起点 0.12。深色卡片上它相对卡片达到 `step`（水滴靠它显出来），最多 0.3 以保持清澈；浅色卡片上任何提亮都显不出来，水滴靠边缘高光和折射 |
+| `modalScrim` | 占据屏幕的浮层（提示框、菜单、选择器）后面的压暗。黑色，alpha 按主题求解：页面上的卡片在它后面保留 `GLASS_DIMMING.modal` 的明度 |
+| `sheetScrim` | 面板、侧栏后面较轻的压暗，页面仍然可读：保留 `GLASS_DIMMING.sheet` 的明度 |
 | `accent` | 开着的、选中的、主动作的颜色，作不透明填充。是种子的强调色，只移动到能从卡片上显出来为止 |
 | `onAccent` | `accent` 填充上的文字与图标 |
 | `accentText` | 强调色作为玻璃表面上的文字或图标色：数值、链接、选中行的标记。深色玻璃上比 `accent` 亮 |
@@ -541,6 +556,7 @@ const theme = makeGlassTheme(seed);
 | `glassOver(tint, backdrop)` | 带色调的玻璃在它模糊的背景上显示成的颜色 |
 | `contrast(a, b)` | 两个不透明色呈现后的 WCAG 对比度，1 到 21 |
 | `luminance(hex)` | WCAG 相对亮度，0 到 1 |
+| `lightness(hex)` | 呈现后的明度（CIE L*），0 到 100；压暗用它量 |
 | `readableOn(hex, floor = 3)` | 该填充上的文字色：白色达到 `floor` 就用白，否则用 `INK`。`hex` 是渲染后的填充；半透明玻璃要先传它的 `renderedOver` 合成色，而不是色调 |
 | `INK` | 白字读不出时用的深色墨（`#10131A`，近黑而非纯黑） |
 | `mixColors(from, to, amount)` | 在线性光里从 `from` 向 `to` 混合 `amount`（0 到 1） |

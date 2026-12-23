@@ -7,7 +7,7 @@ import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { MENU_CHOICES, PullMenuSource } from '../stores/PullMenuStore';
-import { MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
@@ -55,7 +55,7 @@ export class PullMenuOverlay extends PresentedOverlay<PullMenuViewModel> {
   onRender(): void {
     const { open, anchor, bounds, gap, onDismiss } = this.viewModel;
     const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, MENU_HEIGHT, bounds, gap);
-    const { panelTint, secondaryText, accentText, destructiveText } = this.themeSource.resolve();
+    const { panelTint, secondaryText, accentText, destructiveText, modalScrim } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     const { choice: menuChoice, badgeCount } = this.pullMenuSource.resolve();
     <GlassOverlay
@@ -63,7 +63,7 @@ export class PullMenuOverlay extends PresentedOverlay<PullMenuViewModel> {
       onDismiss={onDismiss}
       placement={place === undefined ? 'center' : 'free'}
       anchored={place !== undefined}
-      scrimColor={MODAL_SCRIM}
+      scrimColor={modalScrim}
     >
       <LiquidGlass
         {...GlassMaterials.menu}

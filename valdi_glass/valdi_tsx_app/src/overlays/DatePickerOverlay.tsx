@@ -5,7 +5,7 @@ import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { DateSelectionSource } from '../stores/DateSelectionStore';
-import { MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
+import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
@@ -40,10 +40,10 @@ export class DatePickerOverlay extends PresentedOverlay<OverlayViewModel> {
 
   onRender(): void {
     const { open, onDismiss } = this.viewModel;
-    const { panelTint, primaryText, secondaryText, accent, onAccent } = this.themeSource.resolve();
+    const { panelTint, primaryText, secondaryText, accent, onAccent, modalScrim } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     const selectedDay = this.dateSource.resolve();
-    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={MODAL_SCRIM}>
+    <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={modalScrim}>
       <LiquidGlass
         {...GlassMaterials.modal}
         width={316}
