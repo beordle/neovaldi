@@ -47,6 +47,16 @@ export type { GlassMetrics, GlassMetricsBase, GlassTextStyle } from './GlassMetr
 export { GlassMotion } from './GlassMotion';
 export { GlassOverlay } from './GlassOverlay';
 export type { GlassOverlayPlacement, GlassOverlayTransition, GlassOverlayViewModel } from './GlassOverlay';
+export { GlassPager } from './GlassPager';
+export type { GlassPagerViewModel } from './GlassPager';
+export {
+  GlassPagePrebuild,
+  GlassPagePresence,
+  PAGE_PREBUILD_INTERVAL_MS,
+  nextPageToBuild,
+  pagesBuiltWith,
+} from './GlassPages';
+export type { GlassPagePrebuildConfig, GlassPageTimers } from './GlassPages';
 export { GlassPlatter } from './GlassPlatter';
 export type { GlassPlatterViewModel } from './GlassPlatter';
 export { GlassPillButton } from './GlassPillButton';
