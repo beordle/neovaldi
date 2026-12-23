@@ -184,6 +184,121 @@ TEST(GlassSceneBackgroundHash, ABackgroundDrawnAfterOtherLayersIsNotReusable) {
     EXPECT_EQ(scene.background_hash(), 0u);
 }
 
+// A mesh gradient over the whole surface with one colour at every point: any point of it is that colour.
+MeshGradientInstance flatWallpaper(const GlassScene& scene, Vec4 linear) {
+    MeshGradientInstance mg{};
+    mg.w = scene.viewport_w;
+    mg.h = scene.viewport_h;
+    for (auto& c : mg.colors) {
+        c[0] = linear.r;
+        c[1] = linear.g;
+        c[2] = linear.b;
+        c[3] = 1.0f;
+    }
+    return mg;
+}
+
+QuadInstance plainQuad(float x, float y, float w, float h, Vec4 linear) {
+    QuadInstance q{};
+    q.x = x;
+    q.y = y;
+    q.w = w;
+    q.h = h;
+    q.fill_r = q.fill2_r = linear.r;
+    q.fill_g = q.fill2_g = linear.g;
+    q.fill_b = q.fill2_b = linear.b;
+    q.fill_a = q.fill2_a = linear.a;
+    return q;
+}
+
+void expectSrgb(Vec4 color, float r, float g, float b) {
+    EXPECT_NEAR(color.r * 255.0f, r, 0.6f);
+    EXPECT_NEAR(color.g * 255.0f, g, 0.6f);
+    EXPECT_NEAR(color.b * 255.0f, b, 0.6f);
+}
+
+TEST(GlassSceneEdgeColors, AnEmptySceneShowsItsClearColour) {
+    GlassScene scene;
+    scene.reset(400.0f, 800.0f, 1.0f, hex_to_linear(0x204060));
+
+    const SurfaceEdgeColors edges = scene.edge_colors();
+    expectSrgb(edges.top, 0x20, 0x40, 0x60);
+    expectSrgb(edges.bottom, 0x20, 0x40, 0x60);
+}
+
+TEST(GlassSceneEdgeColors, TheWallpaperIsPresentedInSrgb) {
+    GlassScene scene = emptyScene();
+    scene.push_mesh_gradient(flatWallpaper(scene, hex_to_linear(0x7C3AED)));
+
+    const SurfaceEdgeColors edges = scene.edge_colors();
+    expectSrgb(edges.top, 0x7C, 0x3A, 0xED);
+    expectSrgb(edges.bottom, 0x7C, 0x3A, 0xED);
+}
+
+// The two rows of a mesh differ, so do the two edges; each is near the mean of its row.
+TEST(GlassSceneEdgeColors, EachEdgeHasItsOwnColour) {
+    GlassScene scene = emptyScene();
+    MeshGradientInstance mg = flatWallpaper(scene, hex_to_linear(0x808080));
+    for (int i = 6; i < 9; ++i) {
+        mg.colors[i][0] = mg.colors[i][1] = mg.colors[i][2] = 0.0f;
+    }
+    scene.push_mesh_gradient(mg);
+
+    const SurfaceEdgeColors edges = scene.edge_colors();
+    expectSrgb(edges.top, 0x80, 0x80, 0x80);
+    EXPECT_LT(edges.bottom.r * 255.0f, 24.0f);
+}
+
+// A scrim over the whole surface dims its edges: blended in linear light, as the renderer does.
+TEST(GlassSceneEdgeColors, AScrimOverTheWholeSurfaceCounts) {
+    GlassScene scene = emptyScene();
+    scene.push_mesh_gradient(flatWallpaper(scene, {0.5f, 0.5f, 0.5f, 1.0f}));
+    scene.active_layer = CompositorLayer::Overlay;
+    scene.push_quad(plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 0.5f}));
+
+    // Linear 0.25 is sRGB 137.
+    expectSrgb(scene.edge_colors().top, 137.0f, 137.0f, 137.0f);
+    expectSrgb(scene.edge_colors().bottom, 137.0f, 137.0f, 137.0f);
+}
+
+// What only passes an edge, is rounded, or is glass does not change the colour beside the surface.
+TEST(GlassSceneEdgeColors, ContentAtAnEdgeDoesNotCount) {
+    GlassScene scene = emptyScene();
+    scene.push_mesh_gradient(flatWallpaper(scene, hex_to_linear(0x7C3AED)));
+    scene.push_glass_bg(glassAt(0.0f, -10.0f, 400.0f, 100.0f));
+    scene.push_quad(plainQuad(16.0f, -10.0f, 368.0f, 100.0f, {0.0f, 0.0f, 0.0f, 1.0f}));
+    QuadInstance rounded = plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 1.0f});
+    rounded.r0 = rounded.r1 = rounded.r2 = rounded.r3 = 24.0f;
+    scene.push_quad(rounded);
+    const uint32_t clip = scene.push_clip({0.0f, 100.0f, 400.0f, 600.0f});
+    QuadInstance clipped = plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 1.0f});
+    clipped.clip_id = clip;
+    scene.push_quad(clipped);
+
+    expectSrgb(scene.edge_colors().top, 0x7C, 0x3A, 0xED);
+    expectSrgb(scene.edge_colors().bottom, 0x7C, 0x3A, 0xED);
+}
+
+// Layers are drawn in their order, not in the order of the tree.
+TEST(GlassSceneEdgeColors, ABackgroundPushedLateIsStillBehind) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Overlay;
+    scene.push_quad(plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 1.0f}));
+    scene.active_layer = CompositorLayer::Background;
+    scene.push_mesh_gradient(flatWallpaper(scene, hex_to_linear(0x7C3AED)));
+
+    expectSrgb(scene.edge_colors().top, 0.0f, 0.0f, 0.0f);
+}
+
+// Light above the knee of the SDR present pass is compressed, not clipped.
+TEST(GlassSceneEdgeColors, BrightLightGoesThroughThePresentKnee) {
+    GlassScene scene;
+    scene.reset(400.0f, 800.0f, 1.0f, {1.0f, 1.0f, 1.0f, 1.0f});
+
+    // 0.88 + (0.12 / (1 + 0.12 * 2.2)) * 0.24 = 0.9028 linear, sRGB 244.
+    expectSrgb(scene.edge_colors().top, 244.0f, 244.0f, 244.0f);
+}
+
 TEST(GlassFlags, PackKeepsEachFieldInItsBits) {
     const uint32_t material = make_glass_material_flags(GlassProfile::Vinyl, 6, true);
     const uint32_t flags = pack_glass_flags(material, GlassSurfaceMode::Platter, true, 0xABCD);

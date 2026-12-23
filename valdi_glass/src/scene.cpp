@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 
 namespace valdi_glass {
 
@@ -453,6 +454,159 @@ uint64_t GlassScene::background_hash() const {
         }
     }
     return h.state == 0 ? 1 : h.state;
+}
+
+namespace {
+
+// Colour math of shaders/valdi_glass.wgsl, for GlassScene::edge_colors. Linear sRGB unless named.
+struct Rgb {
+    float r = 0.0f;
+    float g = 0.0f;
+    float b = 0.0f;
+};
+
+Rgb mix(Rgb a, Rgb b, float t) {
+    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
+}
+
+float smooth01(float t) {
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// linear_srgb_to_oklab
+Rgb to_oklab(Rgb c) {
+    const float l = std::cbrt(std::max(0.4122214708f * c.r + 0.5363325363f * c.g + 0.0514459929f * c.b, 0.0f));
+    const float m = std::cbrt(std::max(0.2119034982f * c.r + 0.6806995451f * c.g + 0.1073969566f * c.b, 0.0f));
+    const float s = std::cbrt(std::max(0.0883024619f * c.r + 0.2817188376f * c.g + 0.6299787005f * c.b, 0.0f));
+    return {0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s,
+            1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s,
+            0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s};
+}
+
+// oklab_to_linear_srgb, with the floor both callers put under it
+Rgb from_oklab(Rgb lab) {
+    const float l_ = lab.r + 0.3963377774f * lab.g + 0.2158037573f * lab.b;
+    const float m_ = lab.r - 0.1055613458f * lab.g - 0.0638541728f * lab.b;
+    const float s_ = lab.r - 0.0894841775f * lab.g - 1.2914855480f * lab.b;
+    const float l = l_ * l_ * l_;
+    const float m = m_ * m_ * m_;
+    const float s = s_ * s_ * s_;
+    return {std::max(4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s, -0.75f),
+            std::max(-1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s, -0.75f),
+            std::max(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s, -0.75f)};
+}
+
+// mesh_fs at `u`, `v` of the gradient's rectangle, without its dither. `corners` are the
+// gradient's nine colours in OKLab.
+Rgb mesh_color(const MeshGradientInstance& mg, const Rgb corners[9], float u, float v) {
+    const float t = mg.time_sec;
+    const float px =
+        std::clamp(u + 0.055f * std::sin(v * 3.6f + t * 0.72f) + 0.025f * std::cos(u * 4.2f - t * 0.58f), 0.0f, 1.0f);
+    const float py =
+        std::clamp(v + 0.055f * std::cos(u * 3.4f - t * 0.66f) + 0.025f * std::sin(v * 4.0f + t * 0.84f), 0.0f, 1.0f);
+    const float gx = std::clamp(px * 2.0f, 0.0f, 1.9999f);
+    const float gy = std::clamp(py * 2.0f, 0.0f, 1.9999f);
+    const int ix = gx >= 1.0f ? 1 : 0;
+    const int iy = gy >= 1.0f ? 1 : 0;
+    const float sx = smooth01(gx - static_cast<float>(ix));
+    const float sy = smooth01(gy - static_cast<float>(iy));
+    const Rgb* c = corners + iy * 3 + ix;
+    return from_oklab(mix(mix(c[0], c[1], sx), mix(c[3], c[4], sx), sy));
+}
+
+// The fill of quad_fs at `u`, `v` of a rectangle that has no corner, border or glow: colour and alpha
+Vec4 plain_quad_color(const QuadInstance& q, float u, float v) {
+    const Rgb fill{q.fill_r, q.fill_g, q.fill_b};
+    const Rgb fill2{q.fill2_r, q.fill2_g, q.fill2_b};
+    const float t = smooth01(q.grad_angle > 0.5f ? std::clamp((u + v) * 0.5f, 0.0f, 1.0f) : std::clamp(v, 0.0f, 1.0f));
+    const Rgb d{fill.r - fill2.r, fill.g - fill2.g, fill.b - fill2.b};
+    const Rgb c = d.r * d.r + d.g * d.g + d.b * d.b > 1e-4f ? from_oklab(mix(to_oklab(fill), to_oklab(fill2), t))
+                                                           : mix(fill, fill2, t);
+    return {c.r, c.g, c.b, q.fill_a + (q.fill2_a - q.fill_a) * t};
+}
+
+// A rectangle the shader draws as its fill and nothing else: no rounded corner (a rotation hides
+// in the radii too), no border, no glow or aura.
+bool is_plain_quad(const QuadInstance& q) {
+    return q.r0 == 0.0f && q.r1 == 0.0f && q.r2 == 0.0f && q.r3 == 0.0f && q.grad_angle >= -0.5f &&
+           (std::fabs(q.border_width) <= 0.01f || q.border_a <= 0.001f);
+}
+
+// present_sdr_fs, without its dither
+float present_channel(float c) {
+    constexpr float kKnee = 0.88f;
+    c = std::max(c, 0.0f);
+    if (c > kKnee) {
+        const float over = c - kKnee;
+        c = kKnee + (over / (1.0f + over * 2.2f)) * 0.24f;
+    }
+    const float srgb = c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+    return std::clamp(srgb, 0.0f, 1.0f);
+}
+
+} // namespace
+
+SurfaceEdgeColors GlassScene::edge_colors() const {
+    // The backdrop is smooth along an edge, so a few samples give its mean.
+    constexpr int kSamples = 16;
+    constexpr float kSlack = 0.5f;
+
+    const auto edge = [this](float y) {
+        const auto spans = [this, y](const Rect& r) {
+            return r.x <= kSlack && r.x + r.w >= viewport_w - kSlack && r.y <= y && r.y + r.h >= y;
+        };
+        const auto covers = [this, &spans](const auto& instance) {
+            return instance.w > 0.0f && instance.h > 0.0f && spans({instance.x, instance.y, instance.w, instance.h}) &&
+                   spans(clip_bounds(instance.clip_id));
+        };
+
+        Rgb colors[kSamples];
+        std::fill(std::begin(colors), std::end(colors), Rgb{clear_color.r, clear_color.g, clear_color.b});
+        const auto at = [this](int i) { return (static_cast<float>(i) + 0.5f) / kSamples * viewport_w; };
+
+        const auto draw = [&](const DrawBatch& b) {
+            if (b.kind == BatchKind::MeshGradient) {
+                for (uint32_t k = b.offset; k < b.offset + b.count && k < mesh_grads.size(); ++k) {
+                    const MeshGradientInstance& mg = mesh_grads[k];
+                    if (!covers(mg)) continue;
+                    Rgb corners[9];
+                    for (int i = 0; i < 9; ++i) {
+                        corners[i] = to_oklab({mg.colors[i][0], mg.colors[i][1], mg.colors[i][2]});
+                    }
+                    for (int i = 0; i < kSamples; ++i) {
+                        colors[i] = mesh_color(mg, corners, (at(i) - mg.x) / mg.w, (y - mg.y) / mg.h);
+                    }
+                }
+            } else if (b.kind == BatchKind::Quad) {
+                for (uint32_t k = b.offset; k < b.offset + b.count && k < quads.size(); ++k) {
+                    const QuadInstance& q = quads[k];
+                    if (!is_plain_quad(q) || !covers(q)) continue;
+                    for (int i = 0; i < kSamples; ++i) {
+                        const Vec4 c = plain_quad_color(q, (at(i) - q.x) / q.w, (y - q.y) / q.h);
+                        colors[i] = mix(colors[i], {c.r, c.g, c.b}, std::clamp(c.a, 0.0f, 1.0f));
+                    }
+                }
+            }
+        };
+        // Batches are in the order of the tree; a renderer draws them layer by layer.
+        for (const CompositorLayer layer :
+             {CompositorLayer::Background, CompositorLayer::Content, CompositorLayer::Overlay}) {
+            for (const DrawBatch& b : batches) {
+                if (b.layer == layer) draw(b);
+            }
+        }
+
+        Vec4 mean{0.0f, 0.0f, 0.0f, 1.0f};
+        for (const Rgb& c : colors) {
+            mean.r += present_channel(c.r) / kSamples;
+            mean.g += present_channel(c.g) / kSamples;
+            mean.b += present_channel(c.b) / kSamples;
+        }
+        return mean;
+    };
+
+    const float inset = std::min(kSurfaceEdgeInset, viewport_h * 0.5f);
+    return {edge(inset), edge(viewport_h - inset)};
 }
 
 uint64_t GlassScene::instance_hash(BatchKind kind, uint32_t index) const {

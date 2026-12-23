@@ -222,6 +222,9 @@ struct SpringState {
     bool is_settled(float eps = 0.01f) const;
 };
 
+// How far in from an edge of the surface GlassScene::edge_colors samples, in points.
+inline constexpr float kSurfaceEdgeInset = 2.0f;
+
 // One run of instances of one kind, in painter's order.
 struct DrawBatch {
     BatchKind kind;
@@ -229,6 +232,14 @@ struct DrawBatch {
     uint32_t count;
     uint64_t texture_id = 0; // Optional ExternalTexture ID for BatchKind::PolySprite
     CompositorLayer layer = CompositorLayer::Content;
+};
+
+// The colour of the surface along its top and its bottom edge, for what a host paints beside the
+// surface in one flat colour: a status bar, a navigation bar, the page around a canvas. sRGB as
+// presented (the SDR present pass of shaders/valdi_glass.wgsl), 0 to 1, opaque.
+struct SurfaceEdgeColors {
+    Vec4 top;
+    Vec4 bottom;
 };
 
 // Immutable per-frame flat scene submitted to the GPU backend.
@@ -310,6 +321,15 @@ struct GlassScene {
     // non-zero hash, over the same picture beneath it, can keep it (FramePlanner).
     uint64_t content_layer_hash() const;
     uint64_t overlay_layer_hash() const;
+
+    // What the surface shows along its top and bottom edges, behind its content: the clear
+    // colour, under each mesh gradient and each plain rectangle that spans the whole edge, in
+    // painter's order. That is the wallpaper and whatever dims all of it, such as the scrim of a
+    // sheet. What only passes an edge (a card scrolled under it) or shows the same backdrop
+    // through itself (glass, blur) is left out, so the colour holds still while content moves.
+    // Each is the mean along the line kSurfaceEdgeInset points in from the edge, worked out from
+    // the instances the way the shaders draw them; no pixel is read. A few microseconds.
+    SurfaceEdgeColors edge_colors() const;
 
 private:
     uint64_t layer_hash(CompositorLayer layer) const;
