@@ -9,6 +9,7 @@
 #include "snap_drawing/cpp/Layers/SkipGlassGeometry.hpp"
 #include "snap_drawing/cpp/Layers/SpinnerLayer.hpp"
 #include "snap_drawing/cpp/Layers/TextLayer.hpp"
+#include "snap_drawing/cpp/Text/EmojiAttachment.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -855,6 +856,27 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
             if (!cacheValid) {
                 run.cachedAtlasEpoch = atlas.reset_epoch();
             }
+        }
+    }
+
+    // Emoji the host platform drew: one sprite of the colour atlas for each cluster the layout
+    // reserved room for, from the pen position on the baseline. The text's opacity applies, and
+    // its colour's alpha, as it would to a glyph; its colour does not.
+    if (_emojiSprites != nullptr) {
+        const float emojiOpacity = opacity * (static_cast<float>(defColor.getAlpha()) / 255.0f);
+        for (const auto& attachment : layout.getAttachments()) {
+            const auto* emoji = dynamic_cast<const EmojiAttachment*>(attachment.attachment.get());
+            if (emoji == nullptr || emojiOpacity <= 0.001f) continue;
+            const auto sprite = _emojiSprites->sprite(emoji->getCluster(), emoji->getPixelSize(), atlas);
+            if (!sprite) continue;
+            valdi_glass::push_emoji_sprite(outScene,
+                                           *sprite,
+                                           absX * displayScale + attachment.bounds.left,
+                                           (absY + vOffsetPts) * displayScale + attachment.bounds.bottom,
+                                           displayScale,
+                                           emojiOpacity,
+                                           clipId,
+                                           snapToDevicePx);
         }
     }
 

@@ -17,6 +17,7 @@
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
 #include "snap_drawing/cpp/Resources.hpp"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
+#include "snap_drawing/cpp/Text/GlassFontManager.hpp"
 #include "snap_drawing/cpp/Touches/TouchEvent.hpp"
 #include "valdi/snap_drawing/SnapDrawingViewManager.hpp"
 #include "valdi/snap_drawing/Utils/ValdiUtils.hpp"
@@ -226,6 +227,19 @@ private:
     Valdi::Ref<snap::drawing::TextInputSession> _session;
 };
 
+// How the cache of emoji pictures asks the platform to draw one.
+class EngineSession::EmojiAdapter final : public EmojiRasterizer {
+public:
+    explicit EmojiAdapter(IHostPlatform* platform) : _platform(platform) {}
+
+    bool rasterize_emoji(std::string_view utf8Cluster, float pixelSize, EmojiBitmap& out) override {
+        return _platform->rasterizeEmoji(utf8Cluster, pixelSize, out);
+    }
+
+private:
+    IHostPlatform* _platform;
+};
+
 std::unique_ptr<EngineSession> EngineSession::create(std::shared_ptr<IHostPlatform> platform,
                                                      RootSpec root,
                                                      const SurfaceMetrics& metrics) {
@@ -278,7 +292,14 @@ bool EngineSession::boot() {
         return false;
     }
 
-    _fontManager = Valdi::makeShared<snap::drawing::FontManager>(*_logger, /*enableTextShaperCache=*/true);
+    // Emoji: the platform draws them, text layouts find them through the font manager and the
+    // scene builder draws them from the same cache.
+    _emojiAdapter = std::make_unique<EmojiAdapter>(_platform.get());
+    _emojiSprites = std::make_shared<EmojiSprites>();
+    _emojiSprites->set_rasterizer(_emojiAdapter.get());
+    _sceneBuilder.setEmojiSprites(_emojiSprites);
+    _fontManager = Valdi::makeShared<snap::drawing::GlassFontManager>(
+        *_logger, /*enableTextShaperCache=*/true, _emojiSprites);
     _fontManager->load();
     _resources = Valdi::makeShared<snap::drawing::Resources>(_fontManager, _metrics.density, *_logger);
     _viewManager =
@@ -346,6 +367,10 @@ void EngineSession::teardown() {
     }
     if (_runtimeManager != nullptr) {
         _runtimeManager->fullTeardown();
+    }
+    // A text layout that outlives the session finds no platform to draw emoji with.
+    if (_emojiSprites != nullptr) {
+        _emojiSprites->set_rasterizer(nullptr);
     }
     _platform->shutdownDispatcher();
 
@@ -635,9 +660,15 @@ FrameResult EngineSession::stepAndBuild() {
     }
 
     _atlas.begin_frame();
+    _emojiSprites->begin_frame();
     _sceneBuilder.setPointerNormalized(_lightU, _lightV);
     _sceneBuilder.buildScene(
         *_layerRoot, _scene, _atlas, _metrics.widthPts, _metrics.heightPts, _metrics.density);
+    // An emoji whose size is changing was drawn from the picture of another size: the scene is
+    // built again next frame, until the platform has drawn the size it settles at.
+    if (_emojiSprites->wants_frame()) {
+        _frameDirty = true;
+    }
 
     // Many steps change nothing on screen: a finger resting on the glass, a gesture still being
     // recognised, a state change that renders the same tree. A host presents only a scene that

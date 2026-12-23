@@ -1,8 +1,12 @@
 #pragma once
 
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
+#include "valdi_glass/emoji_sprites.hpp"
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass/text_atlas.hpp"
+
+#include <memory>
+#include <utility>
 
 namespace snap::drawing {
 
@@ -19,6 +23,12 @@ public:
     void setPointerNormalized(float normX, float normY) {
         _pointerX = normX;
         _pointerY = normY;
+    }
+
+    // The pictures the host platform draws of emoji clusters, which text layouts made with the
+    // same object (GlassFontManager) reserve room for. Without it no layout has any.
+    void setEmojiSprites(std::shared_ptr<valdi_glass::EmojiSprites> emojiSprites) {
+        _emojiSprites = std::move(emojiSprites);
     }
 
     void buildScene(LayerRoot& root,
@@ -71,6 +81,7 @@ private:
 
     float _pointerX = 0.28f;
     float _pointerY = 0.22f;
+    std::shared_ptr<valdi_glass::EmojiSprites> _emojiSprites;
 };
 
 } // namespace snap::drawing
