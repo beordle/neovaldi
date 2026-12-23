@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false,
+    "incremental": false,
+    "skipLibCheck": true,
+    "noUnusedLocals": true
+  },
+  "include": [
+    "../../glass_kit/src/**/*",
+    "../../glass_kit/test/**/*",
+    "../../valdi_tsx_app/src/**/*",
+    "../../valdi_tsx_app/test/**/*"
+  ]
+}
