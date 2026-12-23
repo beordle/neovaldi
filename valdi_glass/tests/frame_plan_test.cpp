@@ -2365,8 +2365,33 @@ TEST(FramePlanRetained, AThousandMovedInstancesAreMergedInOnePassOverThem) {
     // Pair by pair over 2000 rectangles would be millions of comparisons; they are gathered
     // into kMaxDamageRectsToMerge first.
     const size_t n = FramePlanner::kMaxDamageRectsToMerge;
-    EXPECT_LE(planner.damage_comparisons(), n * n * n / 2);
+    EXPECT_LE(planner.damage_comparisons(), n * n);
     EXPECT_GT(planner.damage_comparisons(), 0u);
+}
+
+TEST(FramePlanRetained, MergingDamageIsBoundedWhenNothingIsNearAnythingElse) {
+    // The most work merging can be: one small quad in each cell of the grid, each too far from
+    // the next to be merged with it for nearness, so they are merged two at a time by cost.
+    const auto scene = [](float fill) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        for (int i = 0; i < 64 * 3; ++i) {
+            // Three in each cell of 50 x 100 points, on top of one another.
+            QuadInstance q = quadAt(23.0f + static_cast<float>((i / 3) % 8) * 50.0f, 48.0f + static_cast<float>((i / 3) / 8) * 100.0f, 4, 4);
+            q.fill_r = q.fill2_r = fill + static_cast<float>(i % 3) * 0.01f;
+            s.push_quad(q);
+        }
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(0.1f), keeping());
+    const Lines plan = planOf(planner, scene(0.9f), keeping());
+    EXPECT_LE(countOf(plan, "damage"), FramePlanner::kMaxDamageRects);
+    const size_t n = FramePlanner::kMaxDamageRectsToMerge;
+    // n rectangles after the grid; each of at most n merges looks at every pair at most twice.
+    EXPECT_GT(planner.damage_comparisons(), n * n);
+    EXPECT_LE(planner.damage_comparisons(), n * n * n);
 }
 
 TEST(FramePlanRetained, ManyRectanglesInOnePlaceAreStillRedrawnInPart) {
