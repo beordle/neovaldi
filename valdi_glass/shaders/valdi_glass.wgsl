@@ -15,6 +15,26 @@
 // ============================================================================
 
 // @common-begin
+// The scene ABI, as abi/scene_abi.json has it: the structs below that are bound as buffers, and
+// these constants. tools/gen_scene_abi.mjs checks both, and refuses a literal where one of the
+// constants belongs. A constant the shader does not use need not be declared.
+const GLASS_FLAG_NESTED_BIT: u32 = 1u;
+const GLASS_FLAG_PROFILE_SHIFT: u32 = 1u;
+const GLASS_FLAG_PROFILE_MASK: u32 = 7u;
+const GLASS_FLAG_FROST_GRAIN_SHIFT: u32 = 4u;
+const GLASS_FLAG_FROST_GRAIN_MASK: u32 = 15u;
+const GLASS_FLAG_ZERO_DISPERSION_SHIFT: u32 = 8u;
+const GLASS_FLAG_ZERO_DISPERSION_MASK: u32 = 1u;
+const GLASS_FLAG_CLIP_ID_SHIFT: u32 = 16u;
+const GLASS_PROFILE_LIQUID: u32 = 0u;
+const GLASS_PROFILE_CRYSTAL: u32 = 1u;
+const GLASS_PROFILE_OPAL: u32 = 2u;
+const GLASS_PROFILE_ACRYLIC: u32 = 3u;
+const GLASS_PROFILE_VINYL: u32 = 4u;
+const JFA_SHAPE_GLYPH_MASK: u32 = 0u;
+const SPRITE_VIBRANCY_NONE: u32 = 0u;
+const SPRITE_VIBRANCY_AFFORDANCE: u32 = 2u;
+
 struct FrameUniforms {
     viewport_pts: vec2<f32>,
     inv_viewport_pts: vec2<f32>,
@@ -59,7 +79,7 @@ struct ClipRect {
     _pad1: u32,
 };
 
-// valdi_glass::kMaxClipChainDepth.
+// valdi_glass::kMaxClipChainDepth (MaxClipChainDepth in abi/scene_abi.json).
 const CLIP_CHAIN_MAX: u32 = 6u;
 
 struct QuadInstance {
@@ -719,9 +739,9 @@ fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
     let a = cov * in.color.a * clip_cov;
     if (a <= 0.002) { discard; }
     var rgb = in.color.rgb;
-    if (in.vibrancy != 0u) {
+    if (in.vibrancy != SPRITE_VIBRANCY_NONE) {
         let bg = textureSampleLevel(t_tex1, s_linear, clamp(in.screen_uv, vec2<f32>(0.0), vec2<f32>(1.0)), 2.5).rgb;
-        if (in.vibrancy == 2u) {
+        if (in.vibrancy == SPRITE_VIBRANCY_AFFORDANCE) {
             // Apple home_affordance_base_lph: luminance-inverted premultiplied Overlay (Grabber / Home Bar)
             rgb = eval_adaptive_affordance(bg, 0.65, 0.55);
         } else {
@@ -1159,7 +1179,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     var bmax = vec2<f32>(-1e9);
     for (var i = 0u; i < u_glass.batch_count; i++) {
         let g = s_glasses[base_offset + i];
-        let has_sh = ((g.is_nested & 1u) == 0u) && (g.blur_lod >= 0.45);
+        let has_sh = ((g.is_nested & GLASS_FLAG_NESTED_BIT) == 0u) && (g.blur_lod >= 0.45);
         let pad_min = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 12.0), has_sh);
         let pad_max = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 24.0), has_sh);
         bmin = min(bmin, g.bounds.xy - pad_min);
@@ -1168,7 +1188,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
     bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
     let g0 = s_glasses[base_offset];
-    let clip_box = clip_chain_box(g0.is_nested >> 16u);
+    let clip_box = clip_chain_box(g0.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT);
     bmin = max(bmin, clip_box.outer.xy);
     bmax = min(bmax, clip_box.outer.zw);
     if (bmax.x <= bmin.x || bmax.y <= bmin.y) {
@@ -1233,7 +1253,7 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
     let base_offset = u_glass.batch_offset + iid;
     if (u_glass.batch_count == 1u) {
         let g = s_glasses[base_offset];
-        let clip_box = clip_chain_box(g.is_nested >> 16u);
+        let clip_box = clip_chain_box(g.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT);
         let press_pulse = clamp((g.edr_specular_gain - 1.95) * 0.95, 0.0, 1.0);
         let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
         let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
@@ -1267,7 +1287,7 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
 @fragment
 fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
     let g = s_glasses[in.inst_idx];
-    let frost_grain = f32((g.is_nested >> 4u) & 15u) * 0.0028;
+    let frost_grain = f32((g.is_nested >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028;
     let uv_min = u_glass.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
     let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
@@ -1310,7 +1330,7 @@ fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
     bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
     let g0 = s_glasses[base_offset];
-    let clip_box = clip_chain_box(g0.is_nested >> 16u);
+    let clip_box = clip_chain_box(g0.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT);
     bmin = max(bmin, clip_box.outer.xy);
     bmax = min(bmax, clip_box.outer.zw);
     if (bmax.x <= bmin.x || bmax.y <= bmin.y) {
@@ -1430,19 +1450,19 @@ fn eval_apple_transmissive_shadow(
 // 0 = Liquid Arc (surface-tension droplet), 1 = Faceted Crystal (2-stage linear bevel),
 // 2 = Frosted Opal (broad subsurface ramp), 3 = Precision Acrylic (sharp narrow chamfer),
 // 4 = Soft Vinyl Macaron (LightVela acrylic showcase x fine matte soft vinyl puffy dome)
-fn eval_bevel_profile(t_in: f32, mode: u32) -> f32 {
+fn eval_bevel_profile(t_in: f32, profile_mode: u32) -> f32 {
     let t = clamp(t_in, 0.0, 1.0);
-    if (mode == 1u) {
+    if (profile_mode == GLASS_PROFILE_CRYSTAL) {
         // t=0 -> 1.0, t=0.35 -> 0.482, t=1.0 -> 0.0 (C0-continuous two-stage faceted bevel)
         return select(max(0.0, (1.0 - t) * 0.7415), 1.0 - t * 1.48, t < 0.35);
     }
-    if (mode == 2u) {
+    if (profile_mode == GLASS_PROFILE_OPAL) {
         return pow(1.0 - t, 1.35) * 0.62;
     }
-    if (mode == 3u) {
+    if (profile_mode == GLASS_PROFILE_ACRYLIC) {
         return pow(clamp(1.0 - t * 2.8, 0.0, 1.0), 1.2) * 0.85;
     }
-    if (mode == 4u) {
+    if (profile_mode == GLASS_PROFILE_VINYL) {
         return pow(1.0 - t, 1.55) * 0.72;
     }
     return bevel_arc(t);
@@ -1479,14 +1499,14 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     }
     // Analytic physical-pixel AA (eliminates mobile 2x2 coarse fwidth() stairstepping on curved glass rims!)
     let aa = max(u_glass.inv_scale, 0.25);
-    let clip_cov = clip_coverage(g.is_nested >> 16u, in.world_pt, aa * 0.5);
+    let clip_cov = clip_coverage(g.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT, in.world_pt, aa * 0.5);
     if (clip_cov <= 0.001) { discard; }
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
     if (dist > 24.0) { discard; }
-    let is_nested_flag = (g.is_nested & 1u) != 0u;
-    let profile_mode = select(0u, (g.is_nested >> 1u) & 7u, OPT_GLASS_EXTENDED);
-    let frost_grain = select(0.0, f32((g.is_nested >> 4u) & 15u) * 0.0028, OPT_GLASS_EXTENDED);
-    let zero_disp = ((g.is_nested >> 8u) & 1u) != 0u;
+    let is_nested_flag = (g.is_nested & GLASS_FLAG_NESTED_BIT) != 0u;
+    let profile_mode = select(GLASS_PROFILE_LIQUID, (g.is_nested >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK, OPT_GLASS_EXTENDED);
+    let frost_grain = select(0.0, f32((g.is_nested >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028, OPT_GLASS_EXTENDED);
+    let zero_disp = ((g.is_nested >> GLASS_FLAG_ZERO_DISPERSION_SHIFT) & GLASS_FLAG_ZERO_DISPERSION_MASK) != 0u;
     let uv_min = u_glass.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
     if (cov <= 0.001) {
@@ -1566,8 +1586,8 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let c_in = raw_in.rgb / max(raw_in.a, 1e-4);
         let is_small_pill = OPT_GLASS_EXTENDED && ((min(g.bounds.z, g.bounds.w) <= 84.0) || (g.blur_lod < 0.45));
         var c_out: vec3<f32>;
-        if ((is_small_pill || profile_mode == 1u) && !zero_disp) {
-            let disp = select(0.08, 0.055, profile_mode == 1u) * bend_outer * refract_scale;
+        if ((is_small_pill || profile_mode == GLASS_PROFILE_CRYSTAL) && !zero_disp) {
+            let disp = select(0.08, 0.055, profile_mode == GLASS_PROFILE_CRYSTAL) * bend_outer * refract_scale;
             let uv_r = clamp(base_uv + off_out * (1.0 + disp) - snap_out, uv_min, uv_max);
             let uv_g = clamp(base_uv + off_out                - snap_out, uv_min, uv_max);
             let uv_b = clamp(base_uv + off_out * (1.0 - disp) - snap_out, uv_min, uv_max);
@@ -1608,9 +1628,9 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let shoulder = smoothstep(0.0, 0.30, t_outer) * (1.0 - smoothstep(0.30, 0.92, t_outer));
         glass_rgb += vec3<f32>(1.0) * (shoulder * (0.006 + 0.018 * clamp(dot(normal_f, key_dir), 0.0, 1.0)) * g.rim_intensity);
     }
-    // LightVela Soft Vinyl Macaron (profile_mode == 4u):
+    // LightVela Soft Vinyl Macaron (profile_mode == GLASS_PROFILE_VINYL):
     // Large containers stay crisp clear-acrylic showcases; compact pills/controls gain puffy dome Wrap-SSS matte vinyl shading!
-    if (OPT_GLASS_EXTENDED && profile_mode == 4u) {
+    if (OPT_GLASS_EXTENDED && profile_mode == GLASS_PROFILE_VINYL) {
         let is_toy_pill = min(g.bounds.z, g.bounds.w) <= 84.0;
         let vinyl_w = select(0.08, 0.20, is_toy_pill);
         let dome_t = clamp(-dist / max(min(g.bounds.z, g.bounds.w) * 0.18, 4.5), 0.0, 1.0);
@@ -1663,7 +1683,7 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     // Analytic physical-pixel AA (zero 2x2 fwidth blockiness on curved pills & circles)
     let aa = max(u_glass.inv_scale, 0.25);
     if (dist > 1.25) { discard; }
-    let clip_cov = clip_coverage(g.is_nested >> 16u, in.world_pt, aa * 0.5);
+    let clip_cov = clip_coverage(g.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT, in.world_pt, aa * 0.5);
     if (clip_cov <= 0.001) { discard; }
     let inward = max(-dist, 0.0);
     let inner_bevel = max(g.inner_bevel_width, 1.0);
@@ -1671,18 +1691,18 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     if (inward > inner_bevel * 1.45 && press_bloom < 0.005) { discard; }
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
     if (cov <= 0.001) { discard; }
-    let profile_mode = select(0u, (g.is_nested >> 1u) & 7u, OPT_GLASS_EXTENDED);
-    let zero_disp = ((g.is_nested >> 8u) & 1u) != 0u;
+    let profile_mode = select(GLASS_PROFILE_LIQUID, (g.is_nested >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK, OPT_GLASS_EXTENDED);
+    let zero_disp = ((g.is_nested >> GLASS_FLAG_ZERO_DISPERSION_SHIFT) & GLASS_FLAG_ZERO_DISPERSION_MASK) != 0u;
     let inner_arc = select(bevel_arc(clamp(inward / inner_bevel, 0.0, 1.0)), eval_bevel_profile(clamp(inward / inner_bevel, 0.0, 1.0), profile_mode), OPT_GLASS_EXTENDED);
     let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.75, vec2<f32>(-0.46, -0.89));
     let key_ndl = clamp(dot(normal, key_dir), 0.0, 1.0);
     let fill_ndl = clamp(dot(normal, -key_dir), 0.0, 1.0);
-    let spec_pow = select(select(1.5, 0.85, profile_mode == 2u || profile_mode == 4u), 2.8, profile_mode == 1u || profile_mode == 3u);
+    let spec_pow = select(select(1.5, 0.85, profile_mode == GLASS_PROFILE_OPAL || profile_mode == GLASS_PROFILE_VINYL), 2.8, profile_mode == GLASS_PROFILE_CRYSTAL || profile_mode == GLASS_PROFILE_ACRYLIC);
     let key_spec = select(key_ndl * sqrt(max(key_ndl, 1e-4)), pow(max(key_ndl, 1e-4), spec_pow), OPT_GLASS_EXTENDED);
-    let fill_spec = fill_ndl * fill_ndl * select(0.46, 0.30, profile_mode == 3u);
+    let fill_spec = fill_ndl * fill_ndl * select(0.46, 0.30, profile_mode == GLASS_PROFILE_ACRYLIC);
     // Apple edge_start/edge_end rim taper: peak ~0.65px inside edge so bright 1px highlight never aliases on silhouette!
     let rim_outer_taper = smoothstep(0.0, 0.65 * aa, inward);
-    let contour_1px = smoothstep(select(select(1.45, 1.75, profile_mode == 4u), 1.15, profile_mode == 3u), 0.15 * aa, inward) * rim_outer_taper;
+    let contour_1px = smoothstep(select(select(1.45, 1.75, profile_mode == GLASS_PROFILE_VINYL), 1.15, profile_mode == GLASS_PROFILE_ACRYLIC), 0.15 * aa, inward) * rim_outer_taper;
     let spec_mask = (0.14 + 0.86 * (key_spec + fill_spec)) * (contour_1px * 0.85 + inner_arc * inner_arc * 0.34);
     var touch_glow = 0.0;
     var rim_touch = 0.0;
@@ -1698,7 +1718,7 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     let env_max = max(max(env_bg.r, env_bg.g), max(env_bg.b, 0.15));
     let env_hue = clamp(env_bg / env_max, vec3<f32>(0.65), vec3<f32>(1.0));
     let prism_tint = select(mix(vec3<f32>(0.92, 0.97, 1.04), vec3<f32>(1.04, 0.99, 0.94), contour_1px), vec3<f32>(1.0), zero_disp);
-    let spec_tint = mix(prism_tint, vec3<f32>(1.0), key_spec * 0.65) * mix(vec3<f32>(1.0), env_hue, select(0.18, 0.08, profile_mode == 3u));
+    let spec_tint = mix(prism_tint, vec3<f32>(1.0), key_spec * 0.65) * mix(vec3<f32>(1.0), env_hue, select(0.18, 0.08, profile_mode == GLASS_PROFILE_ACRYLIC));
     let spec_rgb = spec_tint * ((spec_mask * g.rim_intensity * 0.58 + rim_touch) * max(g.edr_specular_gain, 1.0))
                  + vec3<f32>(0.94, 0.97, 1.0) * (touch_glow * 0.24);
     // Early-out: skip 7-tap spectral dispersion fetches when inner_arc contribution is invisible (< 0.0005 alpha)
@@ -1771,7 +1791,7 @@ fn jfa_init_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
     let luv = v_uv * 2.0 - vec2<f32>(0.5);
     var alpha = 0.0;
     if (luv.x >= 0.0 && luv.x <= 1.0 && luv.y >= 0.0 && luv.y <= 1.0) {
-        if (jg.shape_kind == 0u) {
+        if (jg.shape_kind == JFA_SHAPE_GLYPH_MASK) {
             alpha = textureSampleLevel(t_tex0, s_linear, mix(jg.uv.xy, jg.uv.zw, luv), 0.0).r;
         } else {
             let ap = abs(luv * 2.0 - vec2<f32>(1.0));
@@ -1857,7 +1877,7 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
     let px_to_pts = max(jg.bounds.z, jg.bounds.w) * 2.0 / max(u_jfa.tex_size.x, 1.0);
     var dist = jfa_sd(jfa_uv) * px_to_pts;
     // Subpixel boundary refinement (brim_outline_lph): exact C-infinity smooth silhouette with zero JFA staircasing!
-    if (jg.shape_kind != 0u) {
+    if (jg.shape_kind != JFA_SHAPE_GLYPH_MASK) {
         let ap = abs(luv * 2.0 - vec2<f32>(1.0));
         let ax = sqrt(ap.x * ap.x + 1e-4);
         let ay = sqrt(ap.y * ap.y + 1e-4);

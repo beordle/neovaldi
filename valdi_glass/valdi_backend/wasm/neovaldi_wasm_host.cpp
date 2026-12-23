@@ -135,69 +135,11 @@ private:
     Valdi::FlatMap<Valdi::StringBox, Valdi::StaticResourceRegistry::Resource> resources_;
 };
 
-// Packed 16-byte batch descriptor exported directly to JS TypedArray (Uint32Array):
-struct WasmBatchDesc {
-    uint32_t kind;   // BatchKind (0..8)
-    uint32_t offset;
-    uint32_t count;
-    uint32_t layer;  // CompositorLayer (0..3)
-};
-
-// Flat 44-word (176-byte) header read directly via Uint32Array / Float32Array in JS:
-struct alignas(8) WasmSceneHeader {
-    float viewport_w;           // [0]
-    float viewport_h;           // [1]
-    float scale_factor;         // [2]
-    float pointer_x;            // [3]
-    float pointer_y;            // [4]
-    float clear_r;              // [5]
-    float clear_g;              // [6]
-    float clear_b;              // [7]
-    float clear_a;              // [8]
-    float last_build_ms;        // [9]
-
-    uint32_t clips_ptr;         // [10]
-    uint32_t clips_count;       // [11]
-    uint32_t shadows_ptr;       // [12]
-    uint32_t shadows_count;     // [13]
-    uint32_t quads_ptr;         // [14]
-    uint32_t quads_count;       // [15]
-    uint32_t sprites_ptr;       // [16]
-    uint32_t sprites_count;     // [17]
-    uint32_t polys_ptr;         // [18]
-    uint32_t polys_count;       // [19]
-    uint32_t glasses_ptr;       // [20]
-    uint32_t glasses_count;     // [21]
-    uint32_t jfas_ptr;          // [22]
-    uint32_t jfas_count;        // [23]
-    uint32_t var_blurs_ptr;     // [24]
-    uint32_t var_blurs_count;   // [25]
-    uint32_t meshes_ptr;        // [26]
-    uint32_t meshes_count;      // [27]
-    uint32_t batches_ptr;       // [28]
-    uint32_t batches_count;     // [29]
-
-    uint32_t atlas_ptr;         // [30]
-    uint32_t atlas_size;        // [31]
-    uint32_t atlas_dirty;       // [32]
-    uint32_t atlas_dirty_y0;    // [33]
-    uint32_t atlas_dirty_y1;    // [34]
-    uint32_t atlas_epoch;       // [35]
-
-    uint32_t color_atlas_ptr;   // [36]
-    uint32_t color_atlas_size;  // [37]
-    uint32_t color_atlas_dirty; // [38]
-    uint32_t frame_seq;         // [39]
-
-    // GlassScene::background_hash(), split in two words; both zero when not reusable.
-    uint32_t background_hash_lo; // [40]
-    uint32_t background_hash_hi; // [41]
-};
-// web/rhi_webgpu.mjs reads this header by word index.
-static_assert(sizeof(WasmSceneHeader) == 42 * 4, "update the header indices in web/rhi_webgpu.mjs");
-static_assert(offsetof(WasmSceneHeader, clips_ptr) == 10 * 4 && offsetof(WasmSceneHeader, atlas_ptr) == 30 * 4 &&
-                  offsetof(WasmSceneHeader, background_hash_lo) == 40 * 4,
-              "update the header indices in web/rhi_webgpu.mjs");
+// What the page reads out of Wasm memory each frame: one WasmSceneHeader, which points at the
+// scene's instance arrays and at an array of WasmBatchDesc. Both are generated from
+// valdi_glass/abi/scene_abi.json, as are the word indices web/rhi_webgpu.mjs reads them by.
+using valdi_glass::WasmBatchDesc;
+using valdi_glass::WasmSceneHeader;
 
 // The page's side of text input: it keeps a DOM <input> over the focused field for the keyboard,
 // the input method and the system's edit menu, and hands back what the input holds through

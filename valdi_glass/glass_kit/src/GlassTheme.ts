@@ -44,6 +44,8 @@ export interface GlassTheme {
   accentTint: string;
   /** The colour of an action that deletes or cannot be undone. The same in every theme. */
   destructive: string;
+  /** `destructive` as the colour of text or an icon on a glass surface: lighter on dark glass, where the fill colour does not read. */
+  destructiveText: string;
   /** The colour of something that went well or is ready. The same in every theme. */
   positive: string;
   /** The colour of something that needs attention. The same in every theme. */
@@ -144,6 +146,7 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
     accentText: accentAsText(seed.accent, seed.isLight),
     accentTint: withAlpha(seed.accent, 0.62),
     destructive: DESTRUCTIVE,
+    destructiveText: seed.isLight ? shade(DESTRUCTIVE, 0.85) : lighten(DESTRUCTIVE, 0.45),
     positive: POSITIVE,
     warning: WARNING,
     onStatus: '#FFFFFF',

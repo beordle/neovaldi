@@ -193,9 +193,10 @@ TEST(GlassFlags, PackKeepsEachFieldInItsBits) {
     EXPECT_EQ(pack_glass_flags(material, false, 0) & 1u, 0u);
 }
 
-// The shader decodes the flags with literal shifts. This fails when the layout constants move
-// and the shader is not changed with them.
-TEST(GlassFlags, ShaderDecodesTheSameLayout) {
+// The shader names the flag layout in constants of its own. tools/gen_scene_abi.mjs --check holds
+// them, and the rest of what the shader shares with the scene, to abi/scene_abi.json; this
+// repeats the check for the flags where only the C++ tests run.
+TEST(GlassFlags, ShaderDeclaresTheSameLayout) {
     const char* srcdir = std::getenv("TEST_SRCDIR");
     const char* workspace = std::getenv("TEST_WORKSPACE");
     ASSERT_NE(srcdir, nullptr);
@@ -206,14 +207,21 @@ TEST(GlassFlags, ShaderDecodesTheSameLayout) {
     buffer << file.rdbuf();
     const std::string shader = buffer.str();
 
-    auto decodes = [&shader](uint32_t shift, uint32_t mask) {
-        return shader.find(".is_nested >> " + std::to_string(shift) + "u) & " + std::to_string(mask) + "u") != std::string::npos;
+    auto declares = [&shader](const std::string& name, uint32_t value) {
+        return shader.find("const " + name + ": u32 = " + std::to_string(value) + "u;") != std::string::npos;
     };
-    EXPECT_TRUE(decodes(kGlassProfileShift, kGlassProfileMask));
-    EXPECT_TRUE(decodes(kGlassFrostGrainShift, kGlassFrostGrainMask));
-    EXPECT_TRUE(decodes(kGlassZeroDispersionShift, 1u));
-    EXPECT_NE(shader.find(".is_nested >> " + std::to_string(kGlassClipIdShift) + "u"), std::string::npos);
-    EXPECT_NE(shader.find(".is_nested & 1u"), std::string::npos);
+    EXPECT_TRUE(declares("GLASS_FLAG_NESTED_BIT", kGlassNestedBit));
+    EXPECT_TRUE(declares("GLASS_FLAG_PROFILE_SHIFT", kGlassProfileShift));
+    EXPECT_TRUE(declares("GLASS_FLAG_PROFILE_MASK", kGlassProfileMask));
+    EXPECT_TRUE(declares("GLASS_FLAG_FROST_GRAIN_SHIFT", kGlassFrostGrainShift));
+    EXPECT_TRUE(declares("GLASS_FLAG_FROST_GRAIN_MASK", kGlassFrostGrainMask));
+    EXPECT_TRUE(declares("GLASS_FLAG_ZERO_DISPERSION_SHIFT", kGlassZeroDispersionShift));
+    EXPECT_TRUE(declares("GLASS_FLAG_ZERO_DISPERSION_MASK", kGlassZeroDispersionMask));
+    EXPECT_TRUE(declares("GLASS_FLAG_CLIP_ID_SHIFT", kGlassClipIdShift));
+    EXPECT_TRUE(declares("CLIP_CHAIN_MAX", kMaxClipChainDepth));
+    // No decode is left that spells a shift out.
+    EXPECT_EQ(shader.find(".is_nested >> 1"), std::string::npos);
+    EXPECT_EQ(shader.find(".is_nested & 1"), std::string::npos);
 }
 
 }  // namespace

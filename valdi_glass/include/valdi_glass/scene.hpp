@@ -4,6 +4,10 @@
 #include <string>
 #include <vector>
 
+// The enums, flag bits and limits the scene shares with the shader, the Web compositor and the
+// component library. Generated from abi/scene_abi.json; see tools/gen_scene_abi.mjs.
+#include "valdi_glass/scene_abi.hpp"
+
 namespace valdi_glass {
 
 struct Vec2 {
@@ -30,6 +34,11 @@ Vec4 srgb_to_linear(float r, float g, float b, float a = 1.0f);
 Vec4 hex_to_linear(uint32_t rgb_hex, float a = 1.0f);
 
 // GPU-aligned (16-byte) instanced primitives inspired by Zed GPUI & Apple RenderBox.
+//
+// The shader declares each of these structs again and the Web compositor reads them out of Wasm
+// memory, so their layout is part of abi/scene_abi.json: to add, move or retype a member, change
+// it here, there and in shaders/valdi_glass.wgsl, then run tools/gen_scene_abi.mjs. The build
+// fails on a struct that does not match (scene_abi_check.hpp, included at the end of this file).
 struct alignas(16) QuadInstance {
     float x, y, w, h;                  // bounds in logical points
     float r0, r1, r2, r3;              // corner radii (TL, TR, BR, BL)
@@ -61,7 +70,7 @@ struct alignas(16) MonoSpriteInstance {
     float color_r, color_g, color_b, color_a;
     uint32_t clip_id;
     float rotation = 0.0f;
-    uint32_t vibrancy = 0;
+    uint32_t vibrancy = kSpriteVibrancyNone;
     uint32_t _pad2 = 0;
 };
 
@@ -103,22 +112,6 @@ struct alignas(16) GlassInstance {
     uint32_t is_nested;                // bit field, see pack_glass_flags (the name predates the other bits)
 };
 
-// Layout of GlassInstance::is_nested, as shaders/valdi_glass.wgsl decodes it:
-//   bit 0        nested inside another glass or variable blur
-//   bits 1..3    material profile
-//   bits 4..7    frost grain level, 0 (none) to 15
-//   bit 8        zero dispersion
-//   bits 16..31  clip id
-enum class GlassProfile : uint32_t { Liquid = 0, Crystal = 1, Opal = 2, Acrylic = 3, Vinyl = 4 };
-constexpr uint32_t kGlassNestedBit = 1u;
-constexpr uint32_t kGlassProfileShift = 1;
-constexpr uint32_t kGlassProfileMask = 7u;
-constexpr uint32_t kGlassFrostGrainShift = 4;
-constexpr uint32_t kGlassFrostGrainMask = 15u;
-constexpr uint32_t kGlassZeroDispersionShift = 8;
-constexpr uint32_t kGlassClipIdShift = 16;
-constexpr uint32_t kGlassMaterialMask = 0xFFFEu;
-
 // The material part of the flags: what a glass is made of, without where it sits.
 constexpr uint32_t make_glass_material_flags(GlassProfile profile, uint32_t frost_grain_level = 0, bool zero_dispersion = false) {
     return (static_cast<uint32_t>(profile) << kGlassProfileShift) |
@@ -127,7 +120,7 @@ constexpr uint32_t make_glass_material_flags(GlassProfile profile, uint32_t fros
 }
 
 constexpr uint32_t pack_glass_flags(uint32_t material_flags, bool nested, uint32_t clip_id) {
-    return (nested ? kGlassNestedBit : 0u) | (material_flags & kGlassMaterialMask) | ((clip_id & 0xFFFFu) << kGlassClipIdShift);
+    return (nested ? kGlassNestedBit : 0u) | (material_flags & kGlassMaterialMask) | ((clip_id & kGlassClipIdMask) << kGlassClipIdShift);
 }
 
 // Arbitrary-shape Liquid Glass powered by Jump Flooding Algorithm (JFA):
@@ -143,7 +136,7 @@ struct alignas(16) JfaGlassInstance {
     float saturation;
     float edr_specular_gain;
     float vibrancy_lift;
-    uint32_t shape_kind;               // 0 = glyph atlas mask, 1 = procedural 4-point star, 2 = procedural heart/drop
+    uint32_t shape_kind;               // kJfaShape*: glyph atlas mask, or a procedural shape
 };
 
 // Progressive Variable Blur region (Apple 26 scroll-edge blur under toolbars/headers).
@@ -171,8 +164,8 @@ struct alignas(16) MeshGradientInstance {
 
 // One clip of a chain. A point is inside clip `i` when it is inside the rounded rectangle of
 // `i` and of every clip reached by following `parent`; clip 0 is the viewport and ends the chain.
-// The shader follows at most kMaxClipChainDepth links (CLIP_CHAIN_MAX in valdi_glass.wgsl), and
-// GlassScene::push_child_clip never builds a longer chain.
+// The shader follows at most kMaxClipChainDepth links, and GlassScene::push_child_clip never
+// builds a longer chain.
 struct alignas(16) ClipRect {
     float x, y, w, h;
     float radius = 0.0f;
@@ -181,22 +174,7 @@ struct alignas(16) ClipRect {
     uint32_t _pad1 = 0;
 };
 
-constexpr uint32_t kMaxClipChainDepth = 6;
-
 // Damped spring animator (matches Valdi IViewManager::createAnimator stiffness/damping).
-// The Web compositor reads these arrays straight out of Wasm memory at fixed strides
-// (web/rhi_webgpu.mjs), and the shader declares the same layouts. A size change here must be
-// made in all three.
-static_assert(sizeof(ClipRect) == 32);
-static_assert(sizeof(ShadowInstance) == 64);
-static_assert(sizeof(QuadInstance) == 96);
-static_assert(sizeof(MonoSpriteInstance) == 64);
-static_assert(sizeof(PolySpriteInstance) == 64);
-static_assert(sizeof(GlassInstance) == 96);
-static_assert(sizeof(JfaGlassInstance) == 80);
-static_assert(sizeof(VariableBlurInstance) == 64);
-static_assert(sizeof(MeshGradientInstance) == 256);
-
 struct SpringState {
     float value = 0.0f;
     float velocity = 0.0f;
@@ -208,30 +186,7 @@ struct SpringState {
     bool is_settled(float eps = 0.01f) const;
 };
 
-// Draw batch command preserving exact painter's Z-order across all primitives.
-enum class BatchKind : uint32_t {
-    Shadow = 0,
-    Quad = 1,
-    MonoSprite = 2,
-    PolySprite = 3,
-    GlassBg = 4,
-    GlassFg = 5,
-    VariableBlur = 6,
-    JfaGlass = 7,
-    MeshGradient = 8,
-};
-
-// Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
-//   Background: Wallpaper / MeshGradient / background ribbons -> cached in rt_bg_mip_ (4-Mip pyramid, immutable mid-frame!)
-//   Content:    Main page cards & controls -> samples rt_bg_mip_, composited & cached in rt_content_
-//   Overlay:    Floating Dock, Sheet, Modals, Banners, NavStack -> samples rt_overlay_mip_ (tight ROI blur of rt_content_)
-enum class CompositorLayer : uint8_t {
-    Auto = 0,
-    Background = 1,
-    Content = 2,
-    Overlay = 3,
-};
-
+// One run of instances of one kind, in painter's order.
 struct DrawBatch {
     BatchKind kind;
     uint32_t offset;
@@ -308,3 +263,5 @@ struct GlassScene {
 };
 
 } // namespace valdi_glass
+
+#include "valdi_glass/scene_abi_check.hpp"

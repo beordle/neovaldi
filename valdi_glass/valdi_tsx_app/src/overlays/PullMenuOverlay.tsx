@@ -34,7 +34,7 @@ export class PullMenuOverlay extends PresentedOverlay<OverlayViewModel> {
 
   onRender(): void {
     const { open, onDismiss } = this.viewModel;
-    const { panelTint, secondaryText, accent, destructive, accentText } = this.themeSource.resolve();
+    const { panelTint, secondaryText, accent, destructive, accentText, destructiveText } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     const { choice: menuChoice, badgeCount } = this.pullMenuSource.resolve();
     <GlassOverlay open={open} onDismiss={onDismiss} placement="center" scrimColor={MODAL_SCRIM}>
@@ -49,7 +49,7 @@ export class PullMenuOverlay extends PresentedOverlay<OverlayViewModel> {
       >
         <view flexDirection="row" justifyContent="space-between" alignItems="center" height={24} marginBottom={spacing.gap}>
           <label {...type.bodyStrong} value="SwiftUI.Menu 声场选项" color={secondaryText} width={160} />
-          <label {...type.labelStrong} value={`未读 ${badgeCount}`} textAlign="right" color={destructive} width={64} />
+          <label {...type.labelStrong} value={`未读 ${badgeCount}`} textAlign="right" color={destructiveText} width={64} />
         </view>
         {MENU_CHOICES.forEach((mc, mi) => {
           <GlassMenuRow

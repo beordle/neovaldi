@@ -453,7 +453,7 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
         makeUntypedAttribute(
             [](const Valdi::Ref<Layer>& view, const Valdi::Value& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
                 if (v.isBool()) {
-                    view->optical().vibrancy = v.toBool() ? 1u : 0u;
+                    view->optical().vibrancy = v.toBool() ? valdi_glass::kSpriteVibrancyAdaptive : valdi_glass::kSpriteVibrancyNone;
                 } else {
                     view->optical().vibrancy = static_cast<uint32_t>(std::max<int64_t>(0, v.toLong()));
                 }
@@ -461,7 +461,7 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().vibrancy = 0u;
+                view->optical().vibrancy = valdi_glass::kSpriteVibrancyNone;
                 view->setNeedsDisplay();
             }));
 
@@ -721,7 +721,7 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->optical().requests.jfa_shape_kind = false;
-                view->optical().jfa_shape_kind = 1u;
+                view->optical().jfa_shape_kind = valdi_glass::kJfaShapeStar;
                 resolveOptical(*view);
             }));
 }

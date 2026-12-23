@@ -9,6 +9,9 @@ cc_library(
     hdrs = [
         "include/valdi_glass/external_texture.hpp",
         "include/valdi_glass/scene.hpp",
+        # Generated from abi/scene_abi.json by tools/gen_scene_abi.mjs.
+        "include/valdi_glass/scene_abi.hpp",
+        "include/valdi_glass/scene_abi_check.hpp",
         "include/valdi_glass/text_atlas.hpp",
     ],
     includes = ["include"],

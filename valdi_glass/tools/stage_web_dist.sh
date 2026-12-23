@@ -6,6 +6,10 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 WEB_SRC="${REPO_ROOT}/valdi_glass/web"
 OUT_DIR="${1:-${REPO_ROOT}/.cloudflare/web-dist}"
 
+# The page reads the scene out of Wasm memory by the layout in abi/scene_abi.json. Nothing is
+# staged while the compositor, the shader or the engine sources disagree with it.
+node "${SCRIPT_DIR}/gen_scene_abi.mjs" --check
+
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
 
@@ -22,6 +26,7 @@ for required in \
   "icons/icon-512.png" \
   "icons/apple-touch-icon.png" \
   "rhi_webgpu.mjs" \
+  "scene_abi.mjs" \
   "valdi_glass.wgsl" \
   "wasm/neovaldi_wasm_bin.js" \
   "wasm/neovaldi_wasm_bin.wasm" \

@@ -47,7 +47,7 @@ struct SkipOpticalState {
     SkipOpticalRequests requests;
 
     // 1. Generic Layer Optical Extensions (Vibrancy, AI Aura, Continuous Squircle / PBT Keycap, Dual Shadow, Compositor3L)
-    uint32_t vibrancy = 0;          // MonoSpriteInstance.vibrancy (samples backdropMip for adaptive contrast)
+    uint32_t vibrancy = valdi_glass::kSpriteVibrancyNone; // MonoSpriteInstance.vibrancy (samples backdropMip for adaptive contrast)
     float squircle_n = 4.0f;        // 2.0=circle, 4.0=Apple continuous squircle, 4.5=matte Vinyl/PBT keycap; derived by resolve()
     bool has_bg_end = false;
     valdi_glass::Vec4 bg_color_end = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -88,7 +88,7 @@ struct SkipOpticalState {
     float var_blur_max_lod = 1.85f;
 
     // 4. JfaGlassLayer (JfaGlassInstance: Jump Flooding Algorithm arbitrary-shape SDF refraction)
-    uint32_t jfa_shape_kind = 1;    // 0 = glyph/SVG atlas mask, 1 = 4-point star, 2 = water drop / heart
+    uint32_t jfa_shape_kind = valdi_glass::kJfaShapeStar; // one of valdi_glass::kJfaShape*
     float image_u0 = 0.0f;
     float image_v0 = 0.0f;
     float image_u1 = 1.0f;

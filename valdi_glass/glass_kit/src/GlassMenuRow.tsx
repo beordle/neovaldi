@@ -43,7 +43,7 @@ export class GlassMenuRow extends Component<GlassMenuRowViewModel> {
       : role === 'accent'
         ? theme.accentText
         : role === 'destructive'
-          ? theme.destructive
+          ? theme.destructiveText
           : theme.primaryText;
     <GlassPlatter
       width="100%"

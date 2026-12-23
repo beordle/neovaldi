@@ -1,0 +1,348 @@
+{
+  "about": [
+    "The binary contract between the scene builder (C++), the Wasm host, the WebGPU compositor (JS),",
+    "the shader (WGSL) and the component library (TS). This file is the one place it is written down.",
+    "tools/gen_scene_abi.mjs generates the constants each language uses from it and checks the",
+    "declarations that stay hand-written (C++ instance structs, WGSL structs) against it.",
+    "After any edit: node valdi_glass/tools/gen_scene_abi.mjs",
+    "",
+    "Field types: f32, u32, vec2f, vec4f, array<T,N>. Offsets are not written here: they follow from",
+    "the field order by the WGSL layout rules, and each struct states its total size as a cross-check.",
+    "`cpp` names the C++ members a field covers (one float each) when C++ spells a vector out;",
+    "without it the C++ member has the field's name.",
+    "Roles: `instance` structs are declared by hand in scene.hpp and in the shader, and checked;",
+    "`uniform` structs are declared by hand in the shader, and checked; `wasm_export` structs are",
+    "generated for C++. `wgsl_operands` names the shader values that hold an enum, so the tool can",
+    "refuse a comparison of one with a literal."
+  ],
+
+  "constants": [
+    {
+      "name": "MaxClipChainDepth", "value": 6, "wgsl": "CLIP_CHAIN_MAX",
+      "doc": "How many links of a clip chain the shader follows; GlassScene::push_child_clip never builds a longer chain."
+    }
+  ],
+
+  "enums": [
+    {
+      "name": "BatchKind", "cpp": { "underlying": "uint32_t" },
+      "doc": "Draw batch command preserving exact painter's Z-order across all primitives.",
+      "values": [
+        { "name": "Shadow", "value": 0 },
+        { "name": "Quad", "value": 1 },
+        { "name": "MonoSprite", "value": 2 },
+        { "name": "PolySprite", "value": 3 },
+        { "name": "GlassBg", "value": 4 },
+        { "name": "GlassFg", "value": 5 },
+        { "name": "VariableBlur", "value": 6 },
+        { "name": "JfaGlass", "value": 7 },
+        { "name": "MeshGradient", "value": 8 }
+      ]
+    },
+    {
+      "name": "CompositorLayer", "cpp": { "underlying": "uint8_t" },
+      "doc": [
+        "Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:",
+        "  Background: Wallpaper / MeshGradient / background ribbons -> cached in rt_bg_mip_ (4-Mip pyramid, immutable mid-frame!)",
+        "  Content:    Main page cards & controls -> samples rt_bg_mip_, composited & cached in rt_content_",
+        "  Overlay:    Floating Dock, Sheet, Modals, Banners, NavStack -> samples rt_overlay_mip_ (tight ROI blur of rt_content_)",
+        "Auto never reaches a batch: the scene resolves it to one of the other three."
+      ],
+      "values": [
+        { "name": "Auto", "value": 0 },
+        { "name": "Background", "value": 1 },
+        { "name": "Content", "value": 2 },
+        { "name": "Overlay", "value": 3 }
+      ]
+    },
+    {
+      "name": "GlassProfile", "cpp": { "underlying": "uint32_t" }, "wgsl_prefix": "GLASS_PROFILE", "wgsl_operands": ["profile_mode"], "ts_material_names": true,
+      "doc": "The material profile of a glass, in the Profile bits of its flags. The lower-case name is the `glassMaterial` attribute value.",
+      "values": [
+        { "name": "Liquid", "value": 0 },
+        { "name": "Crystal", "value": 1 },
+        { "name": "Opal", "value": 2 },
+        { "name": "Acrylic", "value": 3 },
+        { "name": "Vinyl", "value": 4 }
+      ]
+    },
+    {
+      "name": "JfaShapeKind", "cpp": { "constants": "kJfaShape" }, "wgsl_prefix": "JFA_SHAPE", "wgsl_operands": ["shape_kind"],
+      "doc": "JfaGlassInstance::shape_kind: where the shape of a JFA glass comes from.",
+      "values": [
+        { "name": "GlyphMask", "value": 0, "doc": "an alpha mask in the glyph atlas" },
+        { "name": "Star", "value": 1, "doc": "procedural 4-point star" },
+        { "name": "Heart", "value": 2, "doc": "procedural heart / drop" }
+      ]
+    },
+    {
+      "name": "SpriteVibrancy", "cpp": { "constants": "kSpriteVibrancy" }, "wgsl_prefix": "SPRITE_VIBRANCY", "wgsl_operands": ["vibrancy"],
+      "doc": "MonoSpriteInstance::vibrancy: how a glyph takes its colour from the backdrop under it.",
+      "values": [
+        { "name": "None", "value": 0, "doc": "its own colour" },
+        { "name": "Adaptive", "value": 1, "doc": "plus-lighter on dark glass, plus-darker on light glass" },
+        { "name": "Affordance", "value": 2, "doc": "luminance-inverted overlay (grabber, home bar)" }
+      ]
+    }
+  ],
+
+  "bitfields": [
+    {
+      "name": "GlassFlags", "carrier": "GlassInstance.is_nested", "cpp_prefix": "kGlass", "wgsl_prefix": "GLASS_FLAG",
+      "doc": "Layout of GlassInstance::is_nested (the name predates the other bits).",
+      "fields": [
+        { "name": "Nested", "shift": 0, "bits": 1, "doc": "nested inside another glass or variable blur" },
+        { "name": "Profile", "shift": 1, "bits": 3, "enum": "GlassProfile", "doc": "material profile" },
+        { "name": "FrostGrain", "shift": 4, "bits": 4, "doc": "frost grain level, 0 (none) to 15" },
+        { "name": "ZeroDispersion", "shift": 8, "bits": 1, "doc": "zero dispersion" },
+        { "name": "ClipId", "shift": 16, "bits": 16, "doc": "clip id" }
+      ],
+      "masks": [
+        { "name": "Material", "first_bit": 1, "last_bit": 15, "doc": "what a glass is made of, without where it sits (the `materialFlags` attribute)" }
+      ]
+    }
+  ],
+
+  "structs": [
+    {
+      "name": "ClipRect", "role": "instance", "size": 32,
+      "fields": [
+        { "name": "rect", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "radius", "type": "f32" },
+        { "name": "squircle_n", "type": "f32" },
+        { "name": "parent", "type": "u32" },
+        { "name": "_pad1", "type": "u32" }
+      ]
+    },
+    {
+      "name": "QuadInstance", "role": "instance", "size": 96,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "radii", "type": "vec4f", "cpp": ["r0", "r1", "r2", "r3"] },
+        { "name": "fill", "type": "vec4f", "cpp": ["fill_r", "fill_g", "fill_b", "fill_a"] },
+        { "name": "fill2", "type": "vec4f", "cpp": ["fill2_r", "fill2_g", "fill2_b", "fill2_a"] },
+        { "name": "border_color", "type": "vec4f", "cpp": ["border_r", "border_g", "border_b", "border_a"] },
+        { "name": "border_width", "type": "f32" },
+        { "name": "squircle_n", "type": "f32" },
+        { "name": "grad_angle", "type": "f32" },
+        { "name": "clip_id", "type": "u32" }
+      ]
+    },
+    {
+      "name": "ShadowInstance", "role": "instance", "size": 64,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "radius", "type": "f32" },
+        { "name": "blur", "type": "f32" },
+        { "name": "offset_x", "type": "f32" },
+        { "name": "offset_y", "type": "f32" },
+        { "name": "color", "type": "vec4f", "cpp": ["color_r", "color_g", "color_b", "color_a"] },
+        { "name": "spread", "type": "f32" },
+        { "name": "squircle_n", "type": "f32" },
+        { "name": "clip_id", "type": "u32" },
+        { "name": "rotation", "type": "f32" }
+      ]
+    },
+    {
+      "name": "MonoSpriteInstance", "role": "instance", "size": 64,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "uv", "type": "vec4f", "cpp": ["u0", "v0", "u1", "v1"] },
+        { "name": "color", "type": "vec4f", "cpp": ["color_r", "color_g", "color_b", "color_a"] },
+        { "name": "clip_id", "type": "u32" },
+        { "name": "rotation", "type": "f32" },
+        { "name": "vibrancy", "type": "u32" },
+        { "name": "_pad2", "type": "u32" }
+      ]
+    },
+    {
+      "name": "PolySpriteInstance", "role": "instance", "size": 64,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "uv", "type": "vec4f", "cpp": ["u0", "v0", "u1", "v1"] },
+        { "name": "opacity", "type": "f32" },
+        { "name": "radius", "type": "f32" },
+        { "name": "squircle_n", "type": "f32" },
+        { "name": "clip_id", "type": "u32" },
+        { "name": "rotation", "type": "f32" },
+        { "name": "_pad0", "type": "u32" },
+        { "name": "_pad1", "type": "u32" },
+        { "name": "_pad2", "type": "u32" }
+      ]
+    },
+    {
+      "name": "GlassInstance", "role": "instance", "size": 96,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "radius", "type": "f32" },
+        { "name": "bevel_width", "type": "f32" },
+        { "name": "refract_strength", "type": "f32" },
+        { "name": "blur_lod", "type": "f32" },
+        { "name": "tint", "type": "vec4f", "cpp": ["tint_r", "tint_g", "tint_b", "tint_a"] },
+        { "name": "rim_intensity", "type": "f32" },
+        { "name": "saturation", "type": "f32" },
+        { "name": "squircle_n", "type": "f32" },
+        { "name": "merge_group", "type": "u32" },
+        { "name": "inner_bevel_width", "type": "f32" },
+        { "name": "vibrancy_lift", "type": "f32" },
+        { "name": "edr_specular_gain", "type": "f32" },
+        { "name": "inner_shadow_strength", "type": "f32" },
+        { "name": "outer_stroke_alpha", "type": "f32" },
+        { "name": "vel_x", "type": "f32" },
+        { "name": "vel_y", "type": "f32" },
+        { "name": "is_nested", "type": "u32" }
+      ]
+    },
+    {
+      "name": "JfaGlassInstance", "role": "instance", "size": 80,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "uv", "type": "vec4f", "cpp": ["u0", "v0", "u1", "v1"] },
+        { "name": "bevel_width", "type": "f32" },
+        { "name": "refract_strength", "type": "f32" },
+        { "name": "blur_lod", "type": "f32" },
+        { "name": "rim_intensity", "type": "f32" },
+        { "name": "tint", "type": "vec4f", "cpp": ["tint_r", "tint_g", "tint_b", "tint_a"] },
+        { "name": "saturation", "type": "f32" },
+        { "name": "edr_specular_gain", "type": "f32" },
+        { "name": "vibrancy_lift", "type": "f32" },
+        { "name": "shape_kind", "type": "u32" }
+      ]
+    },
+    {
+      "name": "VariableBlurInstance", "role": "instance", "size": 64,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "grad_start", "type": "vec2f", "cpp": ["grad_x0", "grad_y0"] },
+        { "name": "grad_end", "type": "vec2f", "cpp": ["grad_x1", "grad_y1"] },
+        { "name": "tint", "type": "vec4f", "cpp": ["tint_r", "tint_g", "tint_b", "tint_a"] },
+        { "name": "max_blur_lod", "type": "f32" },
+        { "name": "radius", "type": "f32" },
+        { "name": "squircle_n", "type": "f32" },
+        { "name": "clip_id", "type": "u32" }
+      ]
+    },
+    {
+      "name": "MeshGradientInstance", "role": "instance", "size": 256,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "colors", "type": "array<vec4f,9>" },
+        { "name": "points", "type": "array<vec2f,9>" },
+        { "name": "radius", "type": "f32" },
+        { "name": "squircle_n", "type": "f32" },
+        { "name": "time_sec", "type": "f32" },
+        { "name": "clip_id", "type": "u32" }
+      ]
+    },
+
+    {
+      "name": "FrameUniforms", "role": "uniform", "size": 32,
+      "fields": [
+        { "name": "viewport_pts", "type": "vec2f" },
+        { "name": "inv_viewport_pts", "type": "vec2f" },
+        { "name": "scale_factor", "type": "f32" },
+        { "name": "time_sec", "type": "f32" },
+        { "name": "pointer_uv", "type": "vec2f" }
+      ]
+    },
+    {
+      "name": "BlurParams", "role": "uniform", "size": 16,
+      "fields": [
+        { "name": "texel_size", "type": "vec2f" },
+        { "name": "offset", "type": "f32" },
+        { "name": "snap_y_uv", "type": "f32" }
+      ]
+    },
+    {
+      "name": "GlassBatchUniforms", "role": "uniform", "size": 40,
+      "fields": [
+        { "name": "viewport_pts", "type": "vec2f" },
+        { "name": "inv_viewport_pts", "type": "vec2f" },
+        { "name": "batch_offset", "type": "u32" },
+        { "name": "batch_count", "type": "u32" },
+        { "name": "pointer_uv", "type": "vec2f" },
+        { "name": "inv_scale", "type": "f32" },
+        { "name": "blur_snap_y_uv", "type": "f32" }
+      ]
+    },
+    {
+      "name": "JfaUniforms", "role": "uniform", "size": 48,
+      "fields": [
+        { "name": "tex_size", "type": "vec2f" },
+        { "name": "inv_tex_size", "type": "vec2f" },
+        { "name": "viewport_pts", "type": "vec2f" },
+        { "name": "inv_viewport_pts", "type": "vec2f" },
+        { "name": "pointer_uv", "type": "vec2f" },
+        { "name": "jump_step", "type": "f32" },
+        { "name": "inst_index", "type": "u32" }
+      ]
+    },
+
+    {
+      "name": "WasmBatchDesc", "role": "wasm_export", "js": "BatchDesc", "size": 16,
+      "doc": [
+        "One DrawBatch as the Web compositor reads it.",
+        "DrawBatch::texture_id is not exported: the Wasm host has no external textures, and the Web",
+        "compositor draws every PolySprite batch from the colour atlas."
+      ],
+      "fields": [
+        { "name": "kind", "type": "u32", "doc": "BatchKind" },
+        { "name": "offset", "type": "u32" },
+        { "name": "count", "type": "u32" },
+        { "name": "layer", "type": "u32", "doc": "CompositorLayer" }
+      ]
+    },
+    {
+      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 168, "cpp_alignas": 8,
+      "doc": "The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.",
+      "fields": [
+        { "name": "viewport_w", "type": "f32" },
+        { "name": "viewport_h", "type": "f32" },
+        { "name": "scale_factor", "type": "f32" },
+        { "name": "pointer_x", "type": "f32" },
+        { "name": "pointer_y", "type": "f32" },
+        { "name": "clear_r", "type": "f32" },
+        { "name": "clear_g", "type": "f32" },
+        { "name": "clear_b", "type": "f32" },
+        { "name": "clear_a", "type": "f32" },
+        { "name": "last_build_ms", "type": "f32" },
+
+        { "name": "clips_ptr", "type": "u32", "doc": "ClipRect[]" },
+        { "name": "clips_count", "type": "u32" },
+        { "name": "shadows_ptr", "type": "u32", "doc": "ShadowInstance[]" },
+        { "name": "shadows_count", "type": "u32" },
+        { "name": "quads_ptr", "type": "u32", "doc": "QuadInstance[]" },
+        { "name": "quads_count", "type": "u32" },
+        { "name": "sprites_ptr", "type": "u32", "doc": "MonoSpriteInstance[]" },
+        { "name": "sprites_count", "type": "u32" },
+        { "name": "polys_ptr", "type": "u32", "doc": "PolySpriteInstance[]" },
+        { "name": "polys_count", "type": "u32" },
+        { "name": "glasses_ptr", "type": "u32", "doc": "GlassInstance[]" },
+        { "name": "glasses_count", "type": "u32" },
+        { "name": "jfas_ptr", "type": "u32", "doc": "JfaGlassInstance[]" },
+        { "name": "jfas_count", "type": "u32" },
+        { "name": "var_blurs_ptr", "type": "u32", "doc": "VariableBlurInstance[]" },
+        { "name": "var_blurs_count", "type": "u32" },
+        { "name": "meshes_ptr", "type": "u32", "doc": "MeshGradientInstance[]" },
+        { "name": "meshes_count", "type": "u32" },
+        { "name": "batches_ptr", "type": "u32", "doc": "WasmBatchDesc[]" },
+        { "name": "batches_count", "type": "u32" },
+
+        { "name": "atlas_ptr", "type": "u32", "doc": "R8 glyph atlas pixels" },
+        { "name": "atlas_size", "type": "u32" },
+        { "name": "atlas_dirty", "type": "u32" },
+        { "name": "atlas_dirty_y0", "type": "u32" },
+        { "name": "atlas_dirty_y1", "type": "u32" },
+        { "name": "atlas_epoch", "type": "u32" },
+
+        { "name": "color_atlas_ptr", "type": "u32", "doc": "RGBA8 colour atlas pixels" },
+        { "name": "color_atlas_size", "type": "u32" },
+        { "name": "color_atlas_dirty", "type": "u32" },
+        { "name": "frame_seq", "type": "u32" },
+
+        { "name": "background_hash_lo", "type": "u32", "doc": "GlassScene::background_hash(), low word; both words zero when not reusable" },
+        { "name": "background_hash_hi", "type": "u32" }
+      ]
+    }
+  ]
+}

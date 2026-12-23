@@ -124,6 +124,7 @@
 
   <script type="module">
     import { WebGpuGlassRhi } from './rhi_webgpu.mjs';
+    import { SceneHeader } from './scene_abi.mjs';
     import createNeoValdiModule from './wasm/neovaldi_wasm_bin.js';
 
     const canvas = document.getElementById('gpu-canvas');
@@ -559,11 +560,11 @@
               gpuDraws++;
               edgeColorsStale = true;
               const hIdx = hPtr >>> 2;
-              lastBuildMs = mod.HEAPF32[hIdx + 9];
+              lastBuildMs = mod.HEAPF32[hIdx + SceneHeader.LAST_BUILD_MS];
               lastCounts = {
-                quads: mod.HEAPU32[hIdx + 15],
-                glasses: mod.HEAPU32[hIdx + 21],
-                glyphs: mod.HEAPU32[hIdx + 17],
+                quads: mod.HEAPU32[hIdx + SceneHeader.QUADS_COUNT],
+                glasses: mod.HEAPU32[hIdx + SceneHeader.GLASSES_COUNT],
+                glyphs: mod.HEAPU32[hIdx + SceneHeader.SPRITES_COUNT],
               };
             }
           } else if (edgeColorsStale) {

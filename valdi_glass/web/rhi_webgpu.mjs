@@ -2,6 +2,29 @@
 // Consumes the EXACT SINGLE SOURCE OF TRUTH shader: shaders/valdi_glass.wgsl
 // (identical binding contract 0..5 across Vulkan 1.1, Apple Metal, and WebGPU!).
 
+// Where everything lies in Wasm memory and in the uniform blocks: word offsets, strides, batch
+// kinds, layers and flag bits. Generated from abi/scene_abi.json; nothing here indexes that
+// memory with a number of its own (tools/gen_scene_abi.mjs --check refuses it).
+import {
+  BatchDesc, BatchKind, BlurParams, ClipRect, CompositorLayer, FrameUniforms, GlassBatchUniforms,
+  GlassInstance, GlassProfile, InstanceBounds, JfaGlassInstance, JfaShapeKind, JfaUniforms,
+  MeshGradientInstance, MonoSpriteInstance, PolySpriteInstance, QuadInstance, SceneHeader,
+  ShadowInstance, SpriteVibrancy, VariableBlurInstance,
+  glassFlagsFrostGrain, glassFlagsNested, glassFlagsProfile,
+} from './scene_abi.mjs';
+
+// Writes the two components of a vec2 at word `i` of a uniform block.
+const put2 = (words, i, x, y) => { words[i] = x; words[i + 1] = y; };
+
+// Clip 0, the viewport, for a scene that brings no clips.
+function viewportClipRect(vpW, vpH) {
+  const clip = new Float32Array(ClipRect.WORDS);
+  clip[ClipRect.W] = vpW;
+  clip[ClipRect.H] = vpH;
+  clip[ClipRect.SQUIRCLE_N] = 4;
+  return clip;
+}
+
 // The fragment variants of the glass stage. Each is the stage's code with some of its `OPT_*`
 // constants turned off, so a batch that cannot use a feature does not pay for it. This is the
 // one table of them: tools/compile_shaders.mjs builds the native SPIR-V variants from it, and
@@ -25,9 +48,6 @@ export function specializeWgsl(code, options) {
   }
   return out;
 }
-
-// Words of a GlassInstance (24 words) that the compositor reads.
-const GLASS_WORDS = 24, GLASS_BLUR_LOD = 7, GLASS_MERGE_GROUP = 15, GLASS_SPECULAR_GAIN = 18, GLASS_FLAGS = 23;
 
 // How far beyond the region being captured each blur pass renders, in texels of its own target.
 // The scratch targets are cleared, so a pass must only ever read texels the pass before it
@@ -65,8 +85,9 @@ export class WebGpuGlassRhi {
     // gone (targets, atlases, the held background), so the caller must have the engine present
     // its scene and upload both atlases again in full.
     this.onDeviceRestored = null;
-    this._blurUniformScratch = new Float32Array(4);
-    this._gbuScratchBuf = new ArrayBuffer(48);
+    this._blurUniformScratch = new Float32Array(BlurParams.WORDS);
+    // A uniform block is allocated in multiples of 16 bytes.
+    this._gbuScratchBuf = new ArrayBuffer(Math.ceil(GlassBatchUniforms.BYTES / 16) * 16);
     this._gbuScratchF32 = new Float32Array(this._gbuScratchBuf);
     this._gbuScratchU32 = new Uint32Array(this._gbuScratchBuf);
   }
@@ -443,7 +464,9 @@ export class WebGpuGlassRhi {
   // BLUR_ROI_PAD.
   _runBlurPass(enc, pso, src, dst, offset, rect = null) {
     const bu = this._blurUniformScratch;
-    bu[0] = 1 / src.w; bu[1] = 1 / src.h; bu[2] = offset; bu[3] = 0.0;
+    put2(bu, BlurParams.TEXEL_SIZE, 1 / src.w, 1 / src.h);
+    bu[BlurParams.OFFSET] = offset;
+    bu[BlurParams.SNAP_Y_UV] = 0.0;
     const uRes = this._allocRing(bu, false);
     const bg = this.device.createBindGroup({
       layout: this._layoutOf(pso),
@@ -526,24 +549,25 @@ export class WebGpuGlassRhi {
     const hu = mod.HEAPU32;
     const hb = mod.HEAPU8;
     const h = headerPtr >>> 2;
+    const H = SceneHeader, B = BatchDesc, R = InstanceBounds;
 
-    const vpW = Math.max(1, hf[h + 0]);
-    const vpH = Math.max(1, hf[h + 1]);
-    const scale = Math.max(1, hf[h + 2]);
-    const ptrX = hf[h + 3];
-    const ptrY = hf[h + 4];
-    const clearColor = { r: hf[h + 5], g: hf[h + 6], b: hf[h + 7], a: hf[h + 8] };
+    const vpW = Math.max(1, hf[h + H.VIEWPORT_W]);
+    const vpH = Math.max(1, hf[h + H.VIEWPORT_H]);
+    const scale = Math.max(1, hf[h + H.SCALE_FACTOR]);
+    const ptrX = hf[h + H.POINTER_X];
+    const ptrY = hf[h + H.POINTER_Y];
+    const clearColor = { r: hf[h + H.CLEAR_R], g: hf[h + H.CLEAR_G], b: hf[h + H.CLEAR_B], a: hf[h + H.CLEAR_A] };
 
     const pxW = Math.max(1, Math.round(vpW * scale));
     const pxH = Math.max(1, Math.round(vpH * scale));
     this.ensureTargets(pxW, pxH);
 
     // 1. Incremental dirty-row upload of FreeType 2 + HarfBuzz 12.2 R8 & RGBA8 glyph atlases
-    const atlasPtr = hu[h + 30], atlasSize = hu[h + 31], atlasDirty = hu[h + 32];
+    const atlasPtr = hu[h + H.ATLAS_PTR], atlasSize = hu[h + H.ATLAS_SIZE], atlasDirty = hu[h + H.ATLAS_DIRTY];
     if (atlasDirty || !this.wasmR8AtlasView) {
-      this.uploadWasmR8Atlas(hb, atlasPtr, atlasSize, hu[h + 33], hu[h + 34]);
+      this.uploadWasmR8Atlas(hb, atlasPtr, atlasSize, hu[h + H.ATLAS_DIRTY_Y0], hu[h + H.ATLAS_DIRTY_Y1]);
     }
-    const colAtlasPtr = hu[h + 36], colAtlasSize = hu[h + 37], colAtlasDirty = hu[h + 38];
+    const colAtlasPtr = hu[h + H.COLOR_ATLAS_PTR], colAtlasSize = hu[h + H.COLOR_ATLAS_SIZE], colAtlasDirty = hu[h + H.COLOR_ATLAS_DIRTY];
     if (colAtlasDirty) {
       this.uploadWasmColorAtlas(hb, colAtlasPtr, colAtlasSize);
     }
@@ -555,28 +579,33 @@ export class WebGpuGlassRhi {
     this._uniRings[this._ringSlot].cursor = 0;
     this._stoRings[this._ringSlot].cursor = 0;
 
-    const sliceBytes = (ptr, count, stride, minBytes) =>
-      (ptr && count > 0) ? hb.subarray(ptr, ptr + count * stride) : new Uint8Array(minBytes);
+    // The bytes of an instance array, or one zeroed instance when the scene has none.
+    const sliceBytes = (ptr, count, stride) =>
+      (ptr && count > 0) ? hb.subarray(ptr, ptr + count * stride) : new Uint8Array(stride);
 
-    const clipsPtr = hu[h + 10], clipsCnt = hu[h + 11];
+    const clipsPtr = hu[h + H.CLIPS_PTR], clipsCnt = hu[h + H.CLIPS_COUNT];
     const clipRes = (clipsPtr && clipsCnt > 0)
-      ? this._allocRing(hb.subarray(clipsPtr, clipsPtr + clipsCnt * 32), true)
-      : this._allocRing(new Float32Array([0, 0, vpW, vpH, 0, 4, 0, 0]), true);
+      ? this._allocRing(hb.subarray(clipsPtr, clipsPtr + clipsCnt * ClipRect.BYTES), true)
+      : this._allocRing(viewportClipRect(vpW, vpH), true);
 
-    const shadowRes = this._allocRing(sliceBytes(hu[h + 12], hu[h + 13], 64,  64),  true);
-    const quadRes   = this._allocRing(sliceBytes(hu[h + 14], hu[h + 15], 96,  96),  true);
-    const spriteRes = this._allocRing(sliceBytes(hu[h + 16], hu[h + 17], 64,  64),  true);
-    const polyRes   = this._allocRing(sliceBytes(hu[h + 18], hu[h + 19], 64,  64),  true);
-    const glassesPtr = hu[h + 20], glassesCnt = hu[h + 21];
-    const glassRes  = this._allocRing(sliceBytes(glassesPtr, glassesCnt, 96,  96),  true);
-    const jfasPtr   = hu[h + 22], jfasCnt    = hu[h + 23];
-    const jfaRes    = this._allocRing(sliceBytes(jfasPtr,    jfasCnt,    80,  80),  true);
-    const vbRes     = this._allocRing(sliceBytes(hu[h + 24], hu[h + 25], 64,  64),  true);
-    const meshRes   = this._allocRing(sliceBytes(hu[h + 26], hu[h + 27], 256, 256), true);
+    const shadowRes = this._allocRing(sliceBytes(hu[h + H.SHADOWS_PTR], hu[h + H.SHADOWS_COUNT], ShadowInstance.BYTES), true);
+    const quadRes   = this._allocRing(sliceBytes(hu[h + H.QUADS_PTR], hu[h + H.QUADS_COUNT], QuadInstance.BYTES), true);
+    const spriteRes = this._allocRing(sliceBytes(hu[h + H.SPRITES_PTR], hu[h + H.SPRITES_COUNT], MonoSpriteInstance.BYTES), true);
+    const polyRes   = this._allocRing(sliceBytes(hu[h + H.POLYS_PTR], hu[h + H.POLYS_COUNT], PolySpriteInstance.BYTES), true);
+    const glassesPtr = hu[h + H.GLASSES_PTR], glassesCnt = hu[h + H.GLASSES_COUNT];
+    const glassRes  = this._allocRing(sliceBytes(glassesPtr, glassesCnt, GlassInstance.BYTES), true);
+    const jfasPtr   = hu[h + H.JFAS_PTR], jfasCnt    = hu[h + H.JFAS_COUNT];
+    const jfaRes    = this._allocRing(sliceBytes(jfasPtr,    jfasCnt, JfaGlassInstance.BYTES), true);
+    const vbRes     = this._allocRing(sliceBytes(hu[h + H.VAR_BLURS_PTR], hu[h + H.VAR_BLURS_COUNT], VariableBlurInstance.BYTES), true);
+    const meshRes   = this._allocRing(sliceBytes(hu[h + H.MESHES_PTR], hu[h + H.MESHES_COUNT], MeshGradientInstance.BYTES), true);
 
-    const frameRes = this._allocRing(new Float32Array([
-      vpW, vpH, 1 / vpW, 1 / vpH, scale, 0.0, ptrX, ptrY,
-    ]), false);
+    const frameUniforms = new Float32Array(FrameUniforms.WORDS);
+    put2(frameUniforms, FrameUniforms.VIEWPORT_PTS, vpW, vpH);
+    put2(frameUniforms, FrameUniforms.INV_VIEWPORT_PTS, 1 / vpW, 1 / vpH);
+    frameUniforms[FrameUniforms.SCALE_FACTOR] = scale;
+    frameUniforms[FrameUniforms.TIME_SEC] = 0.0;
+    put2(frameUniforms, FrameUniforms.POINTER_UV, ptrX, ptrY);
+    const frameRes = this._allocRing(frameUniforms, false);
 
     const enc = this.device.createCommandEncoder();
     const t = this.targets;
@@ -586,7 +615,7 @@ export class WebGpuGlassRhi {
     // The wallpaper rarely changes while everything above it animates. When the background is
     // the one whose picture and blur pyramid are still held, the frame starts from that picture
     // instead of drawing and blurring it again.
-    const backgroundKey = hu[h + 40] + ':' + hu[h + 41];
+    const backgroundKey = hu[h + H.BACKGROUND_HASH_LO] + ':' + hu[h + H.BACKGROUND_HASH_HI];
     const reuseBackground = backgroundKey !== '0:0' && this._heldBackgroundKey === backgroundKey;
     let scenePass = null;
     if (reuseBackground) {
@@ -611,14 +640,30 @@ export class WebGpuGlassRhi {
       if (scenePass) { scenePass.end(); scenePass = null; }
     };
 
-    const batchesPtr = hu[h + 28] >>> 2;
-    const batchesCnt = hu[h + 29];
+    const batchesPtr = hu[h + H.BATCHES_PTR] >>> 2;
+    const batchesCnt = hu[h + H.BATCHES_COUNT];
     const gBaseU32 = glassesPtr >>> 2;
     const jBaseU32 = jfasPtr >>> 2;
-    const sBaseU32 = hu[h + 16] >>> 2;
-    const vBaseU32 = hu[h + 24] >>> 2;
-    const atlasEpoch = hu[h + 35];
-    const isNestedGlassBatch = (offset) => (hu[gBaseU32 + offset * GLASS_WORDS + GLASS_FLAGS] & 1) !== 0;
+    const sBaseU32 = hu[h + H.SPRITES_PTR] >>> 2;
+    const vBaseU32 = hu[h + H.VAR_BLURS_PTR] >>> 2;
+    const atlasEpoch = hu[h + H.ATLAS_EPOCH];
+    const isNestedGlassBatch = (offset) => glassFlagsNested(hu[gBaseU32 + offset * GlassInstance.WORDS + GlassInstance.IS_NESTED]);
+    // The x, y, w, h of the instance at word `i`, of whatever kind.
+    const rectAt = (i) => [hf[i + R.X], hf[i + R.Y], hf[i + R.W], hf[i + R.H]];
+    // The uniforms of a glass batch that starts at instance `offset`; `batchCount` is 1 unless
+    // the batch is one merged group.
+    const glassBatchUniforms = (offset, batchCount) => {
+      const f32 = this._gbuScratchF32;
+      const u32 = this._gbuScratchU32;
+      put2(f32, GlassBatchUniforms.VIEWPORT_PTS, vpW, vpH);
+      put2(f32, GlassBatchUniforms.INV_VIEWPORT_PTS, 1 / vpW, 1 / vpH);
+      u32[GlassBatchUniforms.BATCH_OFFSET] = offset;
+      u32[GlassBatchUniforms.BATCH_COUNT] = batchCount;
+      put2(f32, GlassBatchUniforms.POINTER_UV, ptrX, ptrY);
+      f32[GlassBatchUniforms.INV_SCALE] = invScale;
+      f32[GlassBatchUniforms.BLUR_SNAP_Y_UV] = 0.0;
+      return this._allocRing(new Uint8Array(this._gbuScratchBuf), false);
+    };
 
     // The part of the screen, in scene pixels, where batches [first, end) of `layer` read the
     // backdrop: glass and variable blur around themselves, vibrant text under itself. Null when
@@ -626,27 +671,29 @@ export class WebGpuGlassRhi {
     const backdropReadRoi = (first, end, layer) => {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       const add = (i, pad) => {
-        const ax0 = Math.max(0, hf[i] - pad), ay0 = Math.max(0, hf[i + 1] - pad);
-        const ax1 = Math.min(vpW, hf[i] + hf[i + 2] + pad), ay1 = Math.min(vpH, hf[i + 1] + hf[i + 3] + pad);
+        const ax0 = Math.max(0, hf[i + R.X] - pad), ay0 = Math.max(0, hf[i + R.Y] - pad);
+        const ax1 = Math.min(vpW, hf[i + R.X] + hf[i + R.W] + pad), ay1 = Math.min(vpH, hf[i + R.Y] + hf[i + R.H] + pad);
         if (ax1 <= ax0 || ay1 <= ay0) return; // Off screen: parked, or scrolled away.
         x0 = Math.min(x0, ax0); y0 = Math.min(y0, ay0);
         x1 = Math.max(x1, ax1); y1 = Math.max(y1, ay1);
       };
       for (let i = first; i < end; i++) {
-        const w = batchesPtr + i * 4;
-        const kind = hu[w], offset = hu[w + 1], count = hu[w + 2];
-        if (hu[w + 3] !== layer) continue;
+        const w = batchesPtr + i * B.WORDS;
+        const kind = hu[w + B.KIND], offset = hu[w + B.OFFSET], count = hu[w + B.COUNT];
+        if (hu[w + B.LAYER] !== layer) continue;
         for (let k = offset; k < offset + count; k++) {
-          if (kind === 4 || kind === 5) {
-            add(gBaseU32 + k * GLASS_WORDS, BACKDROP_READ_PAD_PTS);
-          } else if (kind === 7) {
-            add(jBaseU32 + k * 20, BACKDROP_READ_PAD_PTS);
-          } else if (kind === 6) {
-            add(vBaseU32 + k * 16, BACKDROP_READ_PAD_PTS);
-          } else if (kind === 2 && hu[sBaseU32 + k * 16 + 14] !== 0) {
+          if (kind === BatchKind.GlassBg || kind === BatchKind.GlassFg) {
+            add(gBaseU32 + k * GlassInstance.WORDS, BACKDROP_READ_PAD_PTS);
+          } else if (kind === BatchKind.JfaGlass) {
+            add(jBaseU32 + k * JfaGlassInstance.WORDS, BACKDROP_READ_PAD_PTS);
+          } else if (kind === BatchKind.VariableBlur) {
+            add(vBaseU32 + k * VariableBlurInstance.WORDS, BACKDROP_READ_PAD_PTS);
+          } else if (kind === BatchKind.MonoSprite) {
+            const si = sBaseU32 + k * MonoSpriteInstance.WORDS;
+            if (hu[si + MonoSpriteInstance.VIBRANCY] === SpriteVibrancy.None) continue;
             // A sprite may be rotated about its centre; half its diagonal covers any angle.
-            const si = sBaseU32 + k * 16;
-            add(si, hf[si + 13] === 0 ? 0 : Math.hypot(hf[si + 2], hf[si + 3]) * 0.5);
+            add(si, hf[si + MonoSpriteInstance.ROTATION] === 0
+              ? 0 : Math.hypot(hf[si + MonoSpriteInstance.W], hf[si + MonoSpriteInstance.H]) * 0.5);
           }
         }
       }
@@ -661,16 +708,16 @@ export class WebGpuGlassRhi {
     // the foreground batch of the same glasses, or before the next separate glass. Matches the
     // isolated overlap span of execute_layer_batches in src/glass_renderer.cpp.
     const overlapSpanEnd = (first) => {
-      const w0 = batchesPtr + first * 4;
-      const fgEnd = hu[w0 + 1] + hu[w0 + 2];
+      const w0 = batchesPtr + first * B.WORDS;
+      const fgEnd = hu[w0 + B.OFFSET] + hu[w0 + B.COUNT];
       let end = first + 1;
       for (; end < batchesCnt; end++) {
-        const w = batchesPtr + end * 4;
-        const kind = hu[w], offset = hu[w + 1], count = hu[w + 2];
-        if (hu[w + 3] !== 2) break;
+        const w = batchesPtr + end * B.WORDS;
+        const kind = hu[w + B.KIND], offset = hu[w + B.OFFSET], count = hu[w + B.COUNT];
+        if (hu[w + B.LAYER] !== CompositorLayer.Content) break;
         if (count === 0) continue;
-        if (kind === 7 || (kind === 4 && !isNestedGlassBatch(offset))) break;
-        if (kind === 5 && offset + count === fgEnd) { end++; break; }
+        if (kind === BatchKind.JfaGlass || (kind === BatchKind.GlassBg && !isNestedGlassBatch(offset))) break;
+        if (kind === BatchKind.GlassFg && offset + count === fgEnd) { end++; break; }
       }
       return end;
     };
@@ -691,27 +738,27 @@ export class WebGpuGlassRhi {
     let overlapSpanEndIndex = -1;
 
     for (let bi = 0; bi < batchesCnt; bi++) {
-      const bw = batchesPtr + bi * 4;
-      const kind   = hu[bw + 0];
-      const offset = hu[bw + 1];
-      const count  = hu[bw + 2];
-      const layer  = hu[bw + 3]; // 1 = Background, 2 = Content, 3 = Overlay
+      const bw = batchesPtr + bi * B.WORDS;
+      const kind   = hu[bw + B.KIND];
+      const offset = hu[bw + B.OFFSET];
+      const count  = hu[bw + B.COUNT];
+      const layer  = hu[bw + B.LAYER];
       if (bi === overlapSpanEndIndex) {
         activeBackdropView = layerBackdropView;
         overlapSpanEndIndex = -1;
       }
       if (count === 0) continue;
-      if (layer === 1 && reuseBackground) continue;
+      if (layer === CompositorLayer.Background && reuseBackground) continue;
 
       // 3-Layer Optical Transitions (matching Compositor3L in glass_renderer.cpp 1:1!)
-      if (layer >= 2 && !bgCaptured) {
+      if (layer >= CompositorLayer.Content && !bgCaptured) {
         endScenePass();
         this._captureAndBlurInto(enc, t.bgMip);
         this._heldBackgroundKey = backgroundKey;
         bgCaptured = true;
         layerBackdropView = activeBackdropView = t.bgMip.view;
       }
-      if (layer === 3 && !overlayCaptured) {
+      if (layer === CompositorLayer.Overlay && !overlayCaptured) {
         // The overlay reads the finished content as its backdrop, but only where something of
         // it reads a backdrop at all; with nothing of the kind on screen there is no capture.
         const roi = backdropReadRoi(bi, batchesCnt, 3);
@@ -725,7 +772,7 @@ export class WebGpuGlassRhi {
         overlapSpanEndIndex = -1;
       }
 
-      if (kind === 0) { // Shadow
+      if (kind === BatchKind.Shadow) { // Shadow
         if (!shadowBg) {
           shadowBg = this.device.createBindGroup({
             layout: this._layoutOf(this.pipelines.shadow),
@@ -740,7 +787,7 @@ export class WebGpuGlassRhi {
         pass.setPipeline(this.pipelines.shadow);
         pass.setBindGroup(0, shadowBg);
         pass.draw(6, count, 0, offset);
-      } else if (kind === 1) { // Quad
+      } else if (kind === BatchKind.Quad) { // Quad
         if (!quadBg) {
           quadBg = this.device.createBindGroup({
             layout: this._layoutOf(this.pipelines.quad),
@@ -755,7 +802,7 @@ export class WebGpuGlassRhi {
         pass.setPipeline(this.pipelines.quad);
         pass.setBindGroup(0, quadBg);
         pass.draw(6, count, 0, offset);
-      } else if (kind === 2) { // MonoSprite (FreeType + HarfBuzz R8 Atlas + Vibrancy!)
+      } else if (kind === BatchKind.MonoSprite) { // MonoSprite (FreeType + HarfBuzz R8 Atlas + Vibrancy!)
         const atlasView = this.wasmR8AtlasView;
         if (!atlasView) continue;
         // Text batches differ only in the backdrop they sample for vibrancy.
@@ -778,7 +825,7 @@ export class WebGpuGlassRhi {
         pass.setPipeline(this.pipelines.sprite);
         pass.setBindGroup(0, spBg);
         pass.draw(6, count, 0, offset);
-      } else if (kind === 3) { // PolySprite
+      } else if (kind === BatchKind.PolySprite) { // PolySprite
         const texView = this.wasmColorAtlasView || this.polyTexView;
         if (!texView) continue;
         if (!polyBg) {
@@ -797,15 +844,14 @@ export class WebGpuGlassRhi {
         pass.setPipeline(this.pipelines.poly);
         pass.setBindGroup(0, polyBg);
         pass.draw(6, count, 0, offset);
-      } else if (kind === 4) { // GlassBg (Disjoint Hardware Instancing OR Metaball merge_group!)
-        const g0Idx = gBaseU32 + offset * GLASS_WORDS;
-        const mergeGroup = hu[g0Idx + GLASS_MERGE_GROUP];
+      } else if (kind === BatchKind.GlassBg) { // GlassBg (Disjoint Hardware Instancing OR Metaball merge_group!)
+        const g0Idx = gBaseU32 + offset * GlassInstance.WORDS;
+        const mergeGroup = hu[g0Idx + GlassInstance.MERGE_GROUP];
 
-        if (layer === 2 && !isNestedGlassBatch(offset)) {
+        if (layer === CompositorLayer.Content && !isNestedGlassBatch(offset)) {
           let overlaps = false;
           for (let k = 0; k < count && !overlaps; k++) {
-            const gk = gBaseU32 + (offset + k) * GLASS_WORDS;
-            const r = [hf[gk], hf[gk + 1], hf[gk + 2], hf[gk + 3]];
+            const r = rectAt(gBaseU32 + (offset + k) * GlassInstance.WORDS);
             for (const prev of drawnContentGlass) {
               if (rectsOverlap(r, prev)) { overlaps = true; break; }
             }
@@ -815,7 +861,7 @@ export class WebGpuGlassRhi {
             // drawn so far is captured, only where the batches up to this glass's foreground
             // read it, and those batches read the capture instead of the layer's backdrop.
             overlapSpanEndIndex = overlapSpanEnd(bi);
-            const roi = backdropReadRoi(bi, overlapSpanEndIndex, 2);
+            const roi = backdropReadRoi(bi, overlapSpanEndIndex, CompositorLayer.Content);
             if (roi) {
               endScenePass();
               this._captureAndBlurInto(enc, t.backdropMip, roi);
@@ -823,8 +869,7 @@ export class WebGpuGlassRhi {
             activeBackdropView = t.backdropMip.view;
           }
           for (let k = 0; k < count; k++) {
-            const gk = gBaseU32 + (offset + k) * GLASS_WORDS;
-            drawnContentGlass.push([hf[gk], hf[gk + 1], hf[gk + 2], hf[gk + 3]]);
+            drawnContentGlass.push(rectAt(gBaseU32 + (offset + k) * GlassInstance.WORDS));
           }
         }
 
@@ -836,29 +881,20 @@ export class WebGpuGlassRhi {
         if (!isMerged) {
           let allStandardLarge = true;
           for (let k = 0; k < count; k++) {
-            const gk = gBaseU32 + (offset + k) * GLASS_WORDS;
-            const flags = hu[gk + GLASS_FLAGS];
-            const profile = (flags >>> 1) & 7, grain = (flags >>> 4) & 15;
-            const blurLod = hf[gk + GLASS_BLUR_LOD];
-            const minSide = Math.min(hf[gk + 2], hf[gk + 3]);
-            if (!(profile === 0 && grain === 0 && blurLod >= 0.45 &&
-                  hf[gk + GLASS_SPECULAR_GAIN] <= 1.95 && minSide > 84.0)) {
+            const gk = gBaseU32 + (offset + k) * GlassInstance.WORDS;
+            const flags = hu[gk + GlassInstance.IS_NESTED];
+            const profile = glassFlagsProfile(flags), grain = glassFlagsFrostGrain(flags);
+            const blurLod = hf[gk + GlassInstance.BLUR_LOD];
+            const minSide = Math.min(hf[gk + GlassInstance.W], hf[gk + GlassInstance.H]);
+            if (!(profile === GlassProfile.Liquid && grain === 0 && blurLod >= 0.45 &&
+                  hf[gk + GlassInstance.EDR_SPECULAR_GAIN] <= 1.95 && minSide > 84.0)) {
               allStandardLarge = false;
             }
             if (blurLod >= 0.45 && minSide > 16.0) anyInterior = true;
           }
           bgPso = allStandardLarge ? this.pipelines.glassBgRim : this.pipelines.glassBgSingle;
         }
-        const f32 = this._gbuScratchF32;
-        const u32 = this._gbuScratchU32;
-        f32[0] = vpW; f32[1] = vpH;
-        f32[2] = 1 / vpW; f32[3] = 1 / vpH;
-        u32[4] = offset;
-        u32[5] = isMerged ? count : 1;
-        f32[6] = ptrX; f32[7] = ptrY;
-        f32[8] = invScale;
-        f32[9] = 0.0;
-        const gbuRes = this._allocRing(new Uint8Array(this._gbuScratchBuf), false);
+        const gbuRes = glassBatchUniforms(offset, isMerged ? count : 1);
         const entries = [
           { binding: 0, resource: gbuRes },
           { binding: 1, resource: glassRes },
@@ -880,29 +916,20 @@ export class WebGpuGlassRhi {
           pass.setBindGroup(0, bgInt);
           pass.draw(6, count, 0, 0);
         }
-      } else if (kind === 5) { // GlassFg
-        const g0Idx = gBaseU32 + offset * GLASS_WORDS;
-        const mergeGroup = hu[g0Idx + GLASS_MERGE_GROUP];
+      } else if (kind === BatchKind.GlassFg) { // GlassFg
+        const g0Idx = gBaseU32 + offset * GlassInstance.WORDS;
+        const mergeGroup = hu[g0Idx + GlassInstance.MERGE_GROUP];
         const isMerged = (count > 1 && mergeGroup !== 0);
         let fgPso = this.pipelines.glassFg;
         if (!isMerged) {
           let allStandard = true;
           for (let k = 0; k < count && allStandard; k++) {
-            const gk = gBaseU32 + (offset + k) * GLASS_WORDS;
-            allStandard = ((hu[gk + GLASS_FLAGS] >>> 1) & 7) === 0 && hf[gk + GLASS_SPECULAR_GAIN] <= 1.95;
+            const gk = gBaseU32 + (offset + k) * GlassInstance.WORDS;
+            allStandard = glassFlagsProfile(hu[gk + GlassInstance.IS_NESTED]) === GlassProfile.Liquid && hf[gk + GlassInstance.EDR_SPECULAR_GAIN] <= 1.95;
           }
           if (allStandard) fgPso = this.pipelines.glassFgSingle;
         }
-        const f32 = this._gbuScratchF32;
-        const u32 = this._gbuScratchU32;
-        f32[0] = vpW; f32[1] = vpH;
-        f32[2] = 1 / vpW; f32[3] = 1 / vpH;
-        u32[4] = offset;
-        u32[5] = isMerged ? count : 1;
-        f32[6] = ptrX; f32[7] = ptrY;
-        f32[8] = invScale;
-        f32[9] = 0.0;
-        const gbuRes = this._allocRing(new Uint8Array(this._gbuScratchBuf), false);
+        const gbuRes = glassBatchUniforms(offset, isMerged ? count : 1);
         const fgBg = this.device.createBindGroup({
           layout: this._layoutOf(fgPso),
           entries: [
@@ -917,7 +944,7 @@ export class WebGpuGlassRhi {
         pass.setPipeline(fgPso);
         pass.setBindGroup(0, fgBg);
         pass.draw(24, isMerged ? 1 : count, 0, 0);
-      } else if (kind === 6) { // VariableBlur
+      } else if (kind === BatchKind.VariableBlur) { // VariableBlur
         const vBg = this.device.createBindGroup({
           layout: this._layoutOf(this.pipelines.varBlur),
           entries: [
@@ -932,22 +959,27 @@ export class WebGpuGlassRhi {
         pass.setPipeline(this.pipelines.varBlur);
         pass.setBindGroup(0, vBg);
         pass.draw(6, count, 0, offset);
-      } else if (kind === 7) { // JfaGlass
+      } else if (kind === BatchKind.JfaGlass) { // JfaGlass
         const texFallback = this.wasmR8AtlasView || this.polyTexView;
         for (let ji = 0; ji < count; ji++) {
           const instIdx = offset + ji;
-          const jBase = jBaseU32 + instIdx * 20;
-          const shapeKind = hu[jBase + 19];
-          const fieldKey = shapeKind === 0
-            ? `glyph:${hf[jBase + 4]},${hf[jBase + 5]},${hf[jBase + 6]},${hf[jBase + 7]}:${atlasEpoch}`
+          const J = JfaGlassInstance;
+          const jBase = jBaseU32 + instIdx * J.WORDS;
+          const shapeKind = hu[jBase + J.SHAPE_KIND];
+          const fieldKey = shapeKind === JfaShapeKind.GlyphMask
+            ? `glyph:${hf[jBase + J.U0]},${hf[jBase + J.V0]},${hf[jBase + J.U1]},${hf[jBase + J.V1]}:${atlasEpoch}`
             : `shape:${shapeKind}`;
           const makeJfaU = (step) => {
-            const ub = new ArrayBuffer(48);
+            const ub = new ArrayBuffer(JfaUniforms.BYTES);
             const uf = new Float32Array(ub);
             const uu = new Uint32Array(ub);
-            uf.set([JFA_FIELD_SIZE, JFA_FIELD_SIZE, 1 / JFA_FIELD_SIZE, 1 / JFA_FIELD_SIZE,
-                    vpW, vpH, 1 / vpW, 1 / vpH, ptrX, ptrY, step, 0]);
-            uu[11] = instIdx;
+            put2(uf, JfaUniforms.TEX_SIZE, JFA_FIELD_SIZE, JFA_FIELD_SIZE);
+            put2(uf, JfaUniforms.INV_TEX_SIZE, 1 / JFA_FIELD_SIZE, 1 / JFA_FIELD_SIZE);
+            put2(uf, JfaUniforms.VIEWPORT_PTS, vpW, vpH);
+            put2(uf, JfaUniforms.INV_VIEWPORT_PTS, 1 / vpW, 1 / vpH);
+            put2(uf, JfaUniforms.POINTER_UV, ptrX, ptrY);
+            uf[JfaUniforms.JUMP_STEP] = step;
+            uu[JfaUniforms.INST_INDEX] = instIdx;
             return this._allocRing(new Uint8Array(ub), false);
           };
           if (!this._jfa.fields.has(fieldKey)) endScenePass();
@@ -971,7 +1003,7 @@ export class WebGpuGlassRhi {
           pass.setBindGroup(0, compBg);
           pass.draw(6);
         }
-      } else if (kind === 8) { // MeshGradient
+      } else if (kind === BatchKind.MeshGradient) { // MeshGradient
         if (!meshBg) {
           meshBg = this.device.createBindGroup({
             layout: this._layoutOf(this.pipelines.mesh),

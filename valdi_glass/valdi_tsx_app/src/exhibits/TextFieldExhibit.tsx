@@ -70,7 +70,7 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
         accessibilityLabel="清空"
         onTap={this.onClear}
       >
-        <GlassIcon name="close" size={16} color={theme.destructive} />
+        <GlassIcon name="close" size={16} color={theme.destructiveText} />
       </GlassPressable>
     </GlassTextField>;
   }

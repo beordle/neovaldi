@@ -28,10 +28,14 @@ jobs:
         run: bazelisk test --test_output=errors //valdi_glass:scene_test
 
   contract:
-    name: Attribute contract
+    name: Attribute and scene ABI contracts
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: Check TS attributes against the C++ binder
         run: node valdi_glass/tools/check_glass_attributes.mjs
+      # The layout of the scene as C++ builds it, the shader declares it, the Web compositor
+      # reads it and the component library names it, against valdi_glass/abi/scene_abi.json.
+      - name: Check the scene ABI in every language against scene_abi.json
+        run: node valdi_glass/tools/gen_scene_abi.mjs --check

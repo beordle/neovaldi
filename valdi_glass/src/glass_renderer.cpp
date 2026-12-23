@@ -511,7 +511,7 @@ private:
             case BatchKind::GlassFg:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& g = scene.glasses[b.offset + k];
-                    Rect r = clamp_rect_to_clip({g.x - 28.0f, g.y - 28.0f, g.w + 56.0f, g.h + 56.0f}, g.is_nested >> 16u, scene.clips);
+                    Rect r = clamp_rect_to_clip({g.x - 28.0f, g.y - 28.0f, g.w + 56.0f, g.h + 56.0f}, g.is_nested >> kGlassClipIdShift, scene.clips);
                     if (r.w > 0.0f && rect_overlaps(r, target)) return true;
                 }
                 return false;
@@ -546,7 +546,7 @@ private:
                     seen.push_back(r);
                 }
             } else if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size()) {
-                if ((scene.glasses[b.offset].is_nested & 1u) != 0u) continue;
+                if ((scene.glasses[b.offset].is_nested & kGlassNestedBit) != 0u) continue;
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& gi = scene.glasses[b.offset + k];
                     Rect r{gi.x, gi.y, gi.w, gi.h};
@@ -678,8 +678,8 @@ private:
                  [](PolySpriteInstance p) { p.clip_id = 0; return p; });
         diff_vec(prev.shadows, cur.shadows, 36.0f, [](const ShadowInstance& s)     { return s.clip_id; },
                  [](ShadowInstance s)     { s.clip_id = 0; return s; });
-        diff_vec(prev.glasses, cur.glasses, 32.0f, [](const GlassInstance& g)      { return g.is_nested >> 16u; },
-                 [](GlassInstance g)      { g.is_nested &= 0xFFFFu; return g; });
+        diff_vec(prev.glasses, cur.glasses, 32.0f, [](const GlassInstance& g)      { return g.is_nested >> kGlassClipIdShift; },
+                 [](GlassInstance g)      { g.is_nested &= ~(kGlassClipIdMask << kGlassClipIdShift); return g; });
         diff_vec(prev.jfas,    cur.jfas,    32.0f, [](const JfaGlassInstance&)     { return 0u; },
                  [](JfaGlassInstance j)   { return j; });
         return true;
@@ -1073,7 +1073,7 @@ private:
 
             if (!use_scoped && batches[bi].kind == BatchKind::GlassBg && batches[bi].offset < scene.glasses.size()) {
                 const auto& gb = batches[bi];
-                if ((scene.glasses[gb.offset].is_nested & 1u) == 0u) {
+                if ((scene.glasses[gb.offset].is_nested & kGlassNestedBit) == 0u) {
                     bool overlaps_earlier = false;
                     for (uint32_t k = 0; k < gb.count && (gb.offset + k) < scene.glasses.size(); ++k) {
                         const auto& gi = scene.glasses[gb.offset + k];
@@ -1100,7 +1100,7 @@ private:
             while (run_end < batches.size()) {
                 const DrawBatch& b = batches[run_end];
                 if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size()) {
-                    if ((scene.glasses[b.offset].is_nested & 1u) == 0u) {
+                    if ((scene.glasses[b.offset].is_nested & kGlassNestedBit) == 0u) {
                         if (isolated_overlap_span && run_end > run_start) {
                             // End isolated overlap run before any subsequent sibling GlassBg so siblings use `base_backdrop_mip`!
                             break;
@@ -1144,7 +1144,7 @@ private:
                 if (b.kind == BatchKind::GlassBg) {
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                         const auto& gi = scene.glasses[b.offset + k];
-                        if ((gi.is_nested & 1u) == 0u) all_drawn_glass_in_layer.push_back({gi.x, gi.y, gi.w, gi.h});
+                        if ((gi.is_nested & kGlassNestedBit) == 0u) all_drawn_glass_in_layer.push_back({gi.x, gi.y, gi.w, gi.h});
                     }
                 } else if (b.kind == BatchKind::JfaGlass) {
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.jfa_glasses.size(); ++k) {
@@ -1197,9 +1197,9 @@ private:
                             bool all_std_large_rim = true;
                             for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                                 const auto& gi = scene.glasses[b.offset + k];
-                                uint32_t prof = (gi.is_nested >> 1u) & 7u;
-                                uint32_t grain = (gi.is_nested >> 4u) & 15u;
-                                if (!(prof == 0u && grain == 0u && gi.blur_lod >= 0.45f &&
+                                uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
+                                uint32_t grain = (gi.is_nested >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
+                                if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && gi.blur_lod >= 0.45f &&
                                       gi.edr_specular_gain <= 1.95f && std::min(gi.w, gi.h) > 84.0f)) {
                                     all_std_large_rim = false;
                                 }
@@ -1298,8 +1298,8 @@ private:
                             bool all_std_fg = true;
                             for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                                 const auto& gi = scene.glasses[b.offset + k];
-                                uint32_t prof = (gi.is_nested >> 1u) & 7u;
-                                if (!(prof == 0u && gi.edr_specular_gain <= 1.95f)) {
+                                uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
+                                if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && gi.edr_specular_gain <= 1.95f)) {
                                     all_std_fg = false;
                                     break;
                                 }
