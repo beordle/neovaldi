@@ -94,6 +94,12 @@ build:glass_wasm --copt=-Wno-ignored-attributes
 build:glass_wasm --per_file_copt=.*Future_c\\.cpp\$@-fexceptions
 build:glass_wasm --per_file_copt=.*Logger\\.cpp\$@-fexceptions
 build:glass_wasm --valdi_drawing_backend=glass
+# The Wasm that ships is optimised: without this the runtime, the drawing library and HarfBuzz
+# compile at -O0 and the link keeps the glue's assertions. For a build with assertions and
+# faster compiles, use glass_wasm_dbg.
+build:glass_wasm --compilation_mode=opt
+build:glass_wasm_dbg --config=glass_wasm
+build:glass_wasm_dbg --compilation_mode=fastbuild
 
 common --@aspect_rules_ts//ts:skipLibCheck=always
 
