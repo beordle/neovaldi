@@ -1,4 +1,4 @@
-import { DraggableComponent, DragSample, DragState } from './GlassDrag';
+import { DragAxis, DraggableComponent, DragSample, DragState } from './GlassDrag';
 import { clamp, SLIDER_HEIGHT, SLIDER_THUMB_REST, SLIDER_TRACK_HEIGHT, Track } from './GlassGeometry';
 import { GlassMaterials, KNOB_SHADOW } from './GlassMaterials';
 import { LiquidGlass, OpticalView } from './GlassSurface';
@@ -42,6 +42,9 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
   state: GlassLoupeSliderState = { dragging: false, track: new Track() };
 
   private readonly themeSource = new GlassThemeSource(this);
+
+  /** The value the owner had when the finger landed, which a touch taken by a scroll goes back to. */
+  private valueAtTouch?: number;
 
   onRender(): void {
     const { accessibilityLabel } = this.viewModel;
@@ -141,7 +144,12 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
     return track.measured ? this.show(track.valueAt(x)) : {};
   }
 
+  protected dragAxis(): DragAxis {
+    return 'horizontal';
+  }
+
   protected onDragBegin(sample: DragSample): Partial<GlassLoupeSliderState> {
+    this.valueAtTouch = this.liveValue();
     return this.follow(sample.x);
   }
 
@@ -154,6 +162,14 @@ export class GlassLoupeSlider extends DraggableComponent<GlassLoupeSliderViewMod
     const value = this.snapped(this.liveValue());
     this.show(value);
     this.viewModel.onCommit?.(value);
+    return { heldValue: undefined };
+  }
+
+  /** The page scrolled away with the finger: the value goes back, and nothing is committed. */
+  protected onDragCancel(): Partial<GlassLoupeSliderState> {
+    if (this.valueAtTouch !== undefined) {
+      this.show(this.valueAtTouch);
+    }
     return { heldValue: undefined };
   }
 }

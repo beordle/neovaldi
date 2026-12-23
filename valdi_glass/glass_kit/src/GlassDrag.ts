@@ -9,8 +9,25 @@ import { GlassMotion } from './GlassMotion';
 const VELOCITY_WINDOW = 0.08;
 /** A finger that stayed still for this long before lifting releases with no velocity, in seconds. */
 const REST_DURATION = 0.12;
+/**
+ * A finger that moves again after resting is taken to have set off this long before the report
+ * of the move, one display frame, in seconds: the report says where it is now, not when it left.
+ */
+const RESUME_INTERVAL = 1 / 60;
 /** How far ahead a flick carries a released element, in seconds of its velocity. */
 const FLICK_PROJECTION = 0.12;
+/**
+ * The shortest stretch a release velocity is measured over, in seconds. Two reports closer than
+ * this are a clock too coarse to tell them apart, not a finger that fast.
+ */
+const MIN_VELOCITY_ELAPSED = 0.004;
+/** No release is reported faster than this, in points per second; a hard flick is about half of it. */
+const MAX_RELEASE_VELOCITY = 8000;
+/**
+ * The travel at which a scroll takes a touch, in points: the engine's `dragTouchSlop`, less the
+ * rounding of a position converted between coordinate spaces.
+ */
+const SCROLL_SLOP = 10 - 0.5;
 
 export interface DragState {
   /** Whether a finger is on the element. */
@@ -44,6 +61,59 @@ export interface DragRelease extends DragSample {
 
 export type DragAxis = 'horizontal' | 'vertical';
 
+/** The way a finger sets off, on screen. */
+export type DragDirection = 'up' | 'down' | 'left' | 'right';
+
+/** A setting given as a value, or as a function for one that depends on the component's state. */
+type Setting<T> = T | (() => T | undefined);
+
+function resolve<T extends string>(setting: Setting<T> | undefined): T | undefined {
+  return typeof setting === 'function' ? setting() : setting;
+}
+
+/**
+ * Whether a finger that has travelled `deltaX`, `deltaY` from where it landed starts a drag held
+ * to `axis`, to `direction`, or to both: it has to be going mostly along the axis, and mostly
+ * and actually in the direction.
+ */
+export function dragBeginsAlong(
+  axis: DragAxis | undefined,
+  direction: DragDirection | undefined,
+  deltaX: number,
+  deltaY: number,
+): boolean {
+  const alongX = Math.abs(deltaX);
+  const alongY = Math.abs(deltaY);
+  if (axis !== undefined && (axis === 'horizontal' ? alongX < alongY : alongY < alongX)) {
+    return false;
+  }
+  switch (direction) {
+    case 'left':
+      return deltaX < 0 && alongX >= alongY;
+    case 'right':
+      return deltaX > 0 && alongX >= alongY;
+    case 'up':
+      return deltaY < 0 && alongY >= alongX;
+    case 'down':
+      return deltaY > 0 && alongY >= alongX;
+    default:
+      return true;
+  }
+}
+
+/**
+ * Whether a touch that ended `deltaX`, `deltaY` from where it landed, on an element dragged along
+ * `axis`, was taken by a scroll going the other way rather than lifted. This is the test the
+ * engine's scroll starts on: the finger at least the scroll slop from where it landed, and
+ * further across the element's axis than along it. A touch taken away ends where the scroll
+ * started, so it ends there; a drag along the element ends further along it than across.
+ */
+export function dragTakenByScroll(axis: DragAxis, deltaX: number, deltaY: number): boolean {
+  const along = Math.abs(axis === 'horizontal' ? deltaX : deltaY);
+  const across = Math.abs(axis === 'horizontal' ? deltaY : deltaX);
+  return across > along && Math.hypot(deltaX, deltaY) >= SCROLL_SLOP;
+}
+
 export interface DragGestureConfig {
   /**
    * When the drag starts. `touch`, the default, starts it the moment the finger lands, for a
@@ -53,11 +123,27 @@ export interface DragGestureConfig {
    */
   begins?: 'touch' | 'move';
   /**
-   * The axis an element whose drag begins on `move` travels along. A finger setting off mostly
-   * across it does not start the drag, so a scroll around the element takes that touch instead.
-   * Leave out for an element dragged both ways.
+   * The axis the element travels along. Leave out for an element dragged both ways.
+   *
+   * With a drag that begins on `move`, a finger setting off mostly across the axis does not start
+   * the drag, so a scroll around the element takes that touch instead.
+   *
+   * With a drag that begins on `touch` and does not claim the scroll, a touch the scroll around
+   * the element takes away is told from a finger lifting, and ends in `onCancel` instead of `onEnd`.
    */
-  axis?: DragAxis;
+  axis?: Setting<DragAxis>;
+  /**
+   * The one way a finger has to set off to start a drag that begins on `move`, for an element
+   * that does nothing when dragged the other way: a scroll around the element keeps the touches
+   * the element has no use for. Implies the axis. Given as a function, it is asked each time a
+   * drag is about to start, and undefined then means either way.
+   */
+  direction?: Setting<DragDirection>;
+  /**
+   * Whether a drag that begins on `move` may start right now; asked each time one is about to.
+   * False leaves the touch to a scroll around the element. Defaults to always.
+   */
+  enabled?: () => boolean;
   /**
    * Whether a drag that begins on `touch` also keeps a scroll around the element from moving
    * once the finger travels. An element dragged along the direction its page scrolls in needs it.
@@ -79,6 +165,12 @@ export interface DragGestureConfig {
    * state set here is where the element springs to rest.
    */
   onEnd: (release: DragRelease) => void;
+  /**
+   * The touch of a drag that begins on `touch` was taken by a scroll around the element; see
+   * `axis`. Runs inside the settle animation in place of `onEnd`: the element goes back to how
+   * it was before the finger landed and reports nothing as chosen. Left out, `onEnd` runs.
+   */
+  onCancel?: (release: DragRelease) => void;
 }
 
 /** The handlers a dragged element is rendered with: `<view {...this.drag.handlers} />`. */
@@ -116,6 +208,9 @@ export class DragGesture {
   private downKnown = false;
   private downX = 0;
   private downY = 0;
+  // Where on screen the finger landed, for a drag that begins on touch.
+  private downScreenX = 0;
+  private downScreenY = 0;
   // Position within the element as of the newest event.
   private x = 0;
   private y = 0;
@@ -137,7 +232,10 @@ export class DragGesture {
         onTouchStart: this.onTouchStart,
         onTouchEnd: this.onTouchEnd,
         onDrag: this.onDrag,
-        onDragPredicate: config.axis !== undefined ? this.shouldBegin : undefined,
+        onDragPredicate:
+          config.axis !== undefined || config.direction !== undefined || config.enabled !== undefined
+            ? this.shouldBegin
+            : undefined,
       };
     } else {
       this.handlers = { onTouch: this.onTouch, onDrag: config.claimsScroll ? ignoreDrag : undefined };
@@ -163,6 +261,8 @@ export class DragGesture {
       }
       this.downX = event.x;
       this.downY = event.y;
+      this.downScreenX = event.absoluteX;
+      this.downScreenY = event.absoluteY;
       this.config.onPress?.(true);
       this.begin(event.x, event.y, time);
       return;
@@ -178,7 +278,7 @@ export class DragGesture {
     } else {
       // Ended, or a failed touch, which arrives without a state.
       this.track(event.x - this.downX, event.y - this.downY, time, false);
-      this.end(time);
+      this.end(time, this.takenByScroll(event));
       this.config.onPress?.(false);
     }
   };
@@ -210,15 +310,39 @@ export class DragGesture {
     this.config.onPress?.(false);
   };
 
+  /**
+   * Whether the end of a touch is a scroll around the element taking it. The engine reports that
+   * exactly as it reports a finger lifting, so it is told by where the touch ended. Measured on
+   * screen: the element may be scaled while held. A drag that claims the scroll keeps it still,
+   * so its touch is never taken.
+   */
+  private takenByScroll(event: TouchEvent): boolean {
+    const axis = this.config.claimsScroll ? undefined : resolve(this.config.axis);
+    return (
+      axis !== undefined &&
+      dragTakenByScroll(axis, event.absoluteX - this.downScreenX, event.absoluteY - this.downScreenY)
+    );
+  }
+
   /** Asked by the system, as the finger passes the drag distance, whether this element takes the drag. */
   private shouldBegin = (event: DragEvent): boolean => {
-    if (!this.downKnown) {
-      // Without the place the finger landed there is no telling which way it set off.
-      return true;
+    if (this.config.enabled?.() === false) {
+      return false;
     }
-    const alongX = Math.abs(event.absoluteX - this.downX);
-    const alongY = Math.abs(event.absoluteY - this.downY);
-    return this.config.axis === 'horizontal' ? alongX >= alongY : alongY >= alongX;
+    if (!this.downKnown) {
+      // Without the place the finger landed there is no telling which way it set off, and the
+      // event does not say: its travel is counted from here. The finger landing is reported
+      // before any move, so this is a touch whose start this element was not there for, such as
+      // handlers attached under a finger already down. It is left to the scroll, which loses
+      // nothing by it, where taking it could start a drag across the element's axis.
+      return false;
+    }
+    return dragBeginsAlong(
+      resolve(this.config.axis),
+      resolve(this.config.direction),
+      event.absoluteX - this.downX,
+      event.absoluteY - this.downY,
+    );
   };
 
   private onDrag = (event: DragEvent): void => {
@@ -266,7 +390,13 @@ export class DragGesture {
   /** Records the travel so far. The report of a lift is not a movement and leaves the clock alone. */
   private track(deltaX: number, deltaY: number, time: number, moved: boolean): void {
     if (moved) {
-      if (this.lastTime - this.recentTime >= VELOCITY_WINDOW) {
+      if (time - this.lastTime >= REST_DURATION) {
+        // The finger rested and set off again. What came before the rest is no part of how fast
+        // it goes now, and neither is the rest: measure from where it rested, as of just now.
+        this.recentX = this.anchorX = this.lastX;
+        this.recentY = this.anchorY = this.lastY;
+        this.recentTime = this.anchorTime = Math.max(this.lastTime, time - RESUME_INTERVAL);
+      } else if (this.lastTime - this.recentTime >= VELOCITY_WINDOW) {
         this.anchorX = this.recentX;
         this.anchorY = this.recentY;
         this.anchorTime = this.recentTime;
@@ -285,12 +415,13 @@ export class DragGesture {
     this.config.onMove(this.sample());
   }
 
-  private end(time: number): void {
+  private end(time: number, cancelled = false): void {
     this.active = false;
-    const elapsed = this.lastTime - this.anchorTime;
-    const moving = elapsed > 0 && time - this.lastTime < REST_DURATION;
-    const velocityX = moving ? (this.lastX - this.anchorX) / elapsed : 0;
-    const velocityY = moving ? (this.lastY - this.anchorY) / elapsed : 0;
+    // Reports closer together than the clock can tell apart would give any speed at all.
+    const elapsed = Math.max(this.lastTime - this.anchorTime, MIN_VELOCITY_ELAPSED);
+    const moving = !cancelled && time - this.lastTime < REST_DURATION;
+    const velocityX = moving ? releaseVelocity(this.lastX - this.anchorX, elapsed) : 0;
+    const velocityY = moving ? releaseVelocity(this.lastY - this.anchorY, elapsed) : 0;
     const release: DragRelease = {
       ...this.sample(),
       velocityX,
@@ -298,10 +429,25 @@ export class DragGesture {
       flickX: velocityX * FLICK_PROJECTION,
       flickY: velocityY * FLICK_PROJECTION,
     };
-    this.owner.animate(this.config.settle ?? GlassMotion.settle, () => this.config.onEnd(release));
+    const finish = cancelled ? this.config.onCancel ?? this.config.onEnd : this.config.onEnd;
+    this.owner.animate(this.config.settle ?? GlassMotion.settle, () => finish(release));
   }
 }
 
+function releaseVelocity(travel: number, elapsed: number): number {
+  return Math.max(-MAX_RELEASE_VELOCITY, Math.min(MAX_RELEASE_VELOCITY, travel / elapsed));
+}
+
+/**
+ * When the event happened, in seconds.
+ *
+ * TODO: the glass engine does not fill in `eventTime` yet (`populateTouchEvent` and
+ * `populateDragEvent` in its `LayerClass.cpp`), so this is the time the event reached the
+ * component: late by however long delivery took, and the same for events delivered together.
+ * The floor on the stretch a velocity is measured over and the cap on the velocity are what
+ * keep a release sane meanwhile; once the engine reports the time, velocities get exact and
+ * neither bound should be reached.
+ */
 function eventTime(event: TouchEvent): number {
   return event.eventTime ?? Date.now() / 1000;
 }
@@ -324,18 +470,30 @@ export abstract class DraggableComponent<ViewModel, State extends DragState> ext
   abstract state: State;
 
   private readonly drag = new DragGesture(this, {
+    axis: () => this.dragAxis(),
     onBegin: sample => {
       this.setState({ ...this.onDragBegin(sample), dragging: true });
     },
     onMove: sample => this.onDragMove(sample),
-    onEnd: release => {
-      const resting = this.onDragEnd(release);
-      // What the owner does with the release may remove this element.
-      if (!this.isDestroyed()) {
-        this.setState({ ...resting, dragging: false });
-      }
-    },
+    onEnd: release => this.rest(this.onDragEnd(release)),
+    onCancel: release => this.rest(this.onDragCancel(release)),
   });
+
+  private rest(resting: Partial<State>): void {
+    // What the owner does with the release may remove this element.
+    if (!this.isDestroyed()) {
+      this.setState({ ...resting, dragging: false });
+    }
+  }
+
+  /**
+   * The axis the element is dragged along. An element that declares it has a touch taken by a
+   * scroll going the other way end in `onDragCancel`; one that does not, the default, is given
+   * every end of a touch as `onDragEnd`.
+   */
+  protected dragAxis(): DragAxis | undefined {
+    return undefined;
+  }
 
   /**
    * The finger landed. Runs inside the press animation, so what it changes springs into place.
@@ -351,6 +509,16 @@ export abstract class DraggableComponent<ViewModel, State extends DragState> ext
    * state the element comes to rest in.
    */
   protected abstract onDragEnd(release: DragRelease): Partial<State>;
+
+  /**
+   * A scroll around the element took the touch; only for an element that declares `dragAxis`.
+   * Runs inside the settle animation in place of `onDragEnd`. An element with a value puts back
+   * the one it had when the finger landed, which it noted in `onDragBegin`, and does not report
+   * a choice. Returns the state the element comes to rest in.
+   */
+  protected onDragCancel(release: DragRelease): Partial<State> {
+    return this.onDragEnd(release);
+  }
 
   protected onTrackLayout = (frame: ElementFrame): void => {
     const { track } = this.state;

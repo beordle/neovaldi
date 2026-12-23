@@ -33,6 +33,8 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
 
   private readonly drag = new DragGesture(this, {
     begins: 'move',
+    // Either way along the row: closed, a pull to the right stretches it, which says it has an
+    // edge there, and the page it sits in scrolls the other way, so no touch is kept from it.
     axis: 'horizontal',
     onBegin: () => {
       this.dragBaseX = this.state.swipeOffset;

@@ -1,4 +1,4 @@
-import { DraggableComponent, DragSample, DragState } from './GlassDrag';
+import { DragAxis, DraggableComponent, DragSample, DragState } from './GlassDrag';
 import { clamp, rubberBand, Track } from './GlassGeometry';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
@@ -43,6 +43,9 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
   state: GlassSliderState = { dragging: false, track: new Track(), overshoot: 0 };
 
   private readonly themeSource = new GlassThemeSource(this);
+
+  /** The value the owner had when the finger landed, which a touch taken by a scroll goes back to. */
+  private valueAtTouch?: number;
 
   onRender(): void {
     const { accessibilityLabel } = this.viewModel;
@@ -96,7 +99,12 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
     };
   }
 
+  protected dragAxis(): DragAxis {
+    return 'horizontal';
+  }
+
   protected onDragBegin(sample: DragSample): Partial<GlassSliderState> {
+    this.valueAtTouch = this.liveValue();
     return this.follow(sample.x);
   }
 
@@ -107,6 +115,15 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
   protected onDragEnd(): Partial<GlassSliderState> {
     const value = this.liveValue();
     this.viewModel.onCommit?.(value);
+    return { heldValue: undefined, overshoot: 0 };
+  }
+
+  /** The page scrolled away with the finger: the value goes back, and nothing is committed. */
+  protected onDragCancel(): Partial<GlassSliderState> {
+    const value = this.valueAtTouch;
+    if (value !== undefined && value !== this.liveValue()) {
+      this.viewModel.onChange(value);
+    }
     return { heldValue: undefined, overshoot: 0 };
   }
 }

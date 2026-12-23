@@ -36,7 +36,9 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
 
   private readonly drag = new DragGesture(this, {
     begins: 'move',
-    axis: 'vertical',
+    // Only a pull down does anything, and none does during a refresh: the page scrolls otherwise.
+    direction: 'down',
+    enabled: () => !this.state.ptrRefreshing,
     onMove: sample => this.onDragMove(sample),
     onEnd: () => this.onDragEnd(),
   });

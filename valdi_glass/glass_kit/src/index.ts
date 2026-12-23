@@ -20,7 +20,7 @@ export type {
 export { GlassButton } from './GlassButton';
 export type { GlassButtonRole, GlassButtonViewModel } from './GlassButton';
 export { DragGesture, DraggableComponent } from './GlassDrag';
-export type { DragAxis, DragGestureConfig, DragHandlers, DragRelease, DragSample, DragState } from './GlassDrag';
+export type { DragAxis, DragDirection, DragGestureConfig, DragHandlers, DragRelease, DragSample, DragState } from './GlassDrag';
 export { RUBBER_BAND_LIMIT, Track, clamp, rubberBand, rubberBandClamp } from './GlassGeometry';
 export { GlassIcon } from './GlassIcon';
 export type { GlassIconName, GlassIconViewModel } from './GlassIcon';

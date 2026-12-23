@@ -1,4 +1,4 @@
-import { DraggableComponent, DragSample, DragState } from './GlassDrag';
+import { DragAxis, DraggableComponent, DragSample, DragState } from './GlassDrag';
 import { clamp, SLIDER_HEIGHT, SLIDER_THUMB_REST, SLIDER_TRACK_HEIGHT, Track } from './GlassGeometry';
 import { GlassMaterials, KNOB_SHADOW } from './GlassMaterials';
 import { LiquidGlass, OpticalView } from './GlassSurface';
@@ -51,6 +51,9 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
   state: GlassRangeSliderState = { dragging: false, track: new Track() };
 
   private readonly themeSource = new GlassThemeSource(this);
+
+  /** The range the owner had when the finger landed, which a touch taken by a scroll goes back to. */
+  private rangeAtTouch?: Range;
 
   onRender(): void {
     const { accessibilityLabel } = this.viewModel;
@@ -130,12 +133,17 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
     return this.viewModel.lower === lower && this.viewModel.upper === upper ? undefined : { lower, upper };
   }
 
+  protected dragAxis(): DragAxis {
+    return 'horizontal';
+  }
+
   protected onDragBegin(sample: DragSample): Partial<GlassRangeSliderState> {
     const { track } = this.state;
     if (!track.measured) {
       return {};
     }
     const { lower, upper } = this.liveRange();
+    this.rangeAtTouch = { lower, upper };
     const value = track.valueAt(sample.x);
     const heldThumb = Math.abs(value - lower) <= Math.abs(value - upper) ? 'lower' : 'upper';
     return { heldThumb, heldRange: this.follow(heldThumb, sample.x) };
@@ -152,6 +160,18 @@ export class GlassRangeSlider extends DraggableComponent<GlassRangeSliderViewMod
     if (this.state.heldThumb !== undefined) {
       const { lower, upper } = this.liveRange();
       this.viewModel.onCommit?.(lower, upper);
+    }
+    return { heldThumb: undefined, heldRange: undefined };
+  }
+
+  /** The page scrolled away with the finger: the range goes back, and nothing is committed. */
+  protected onDragCancel(): Partial<GlassRangeSliderState> {
+    const before = this.rangeAtTouch;
+    if (this.state.heldThumb !== undefined && before !== undefined) {
+      const { lower, upper } = this.liveRange();
+      if (lower !== before.lower || upper !== before.upper) {
+        this.viewModel.onChange(before.lower, before.upper);
+      }
     }
     return { heldThumb: undefined, heldRange: undefined };
   }

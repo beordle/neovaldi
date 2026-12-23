@@ -31,6 +31,7 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
 
   private readonly drag = new DragGesture(this, {
     begins: 'move',
+    // Either way on every page: past the first or the last the card stretches and springs back.
     axis: 'horizontal',
     onMove: sample => {
       this.setState({ carouselDragX: rubberBand(sample.deltaX, MAX_DRAG_OFFSET) });

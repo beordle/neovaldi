@@ -86,6 +86,10 @@ export class GlassOverlay extends StatefulComponent<GlassOverlayViewModel, Glass
 
   private readonly drag = new DragGesture(this, {
     begins: 'move',
+    // Along the content's travel only: a control dragged across it inside the content, or a
+    // scroll going across it, keeps its touch. Both ways along it, since the content stretches
+    // when pulled away from its edge.
+    axis: () => (this.horizontal ? 'horizontal' : 'vertical'),
     onMove: sample => this.onDragMove(sample),
     onEnd: release => this.onDragEnd(release),
   });
@@ -137,6 +141,7 @@ export class GlassOverlay extends StatefulComponent<GlassOverlayViewModel, Glass
       onTouchStart={dragToDismiss ? this.drag.handlers.onTouchStart : undefined}
       onTouchEnd={dragToDismiss ? this.drag.handlers.onTouchEnd : undefined}
       onDrag={dragToDismiss ? this.drag.handlers.onDrag : undefined}
+      onDragPredicate={dragToDismiss ? this.drag.handlers.onDragPredicate : undefined}
     >
       {modal ? (
         <view

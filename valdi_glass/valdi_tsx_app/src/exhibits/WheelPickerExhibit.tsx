@@ -28,6 +28,8 @@ export class WheelPickerExhibit extends Component {
   private readonly drag = new DragGesture(this, {
     begins: 'move',
     axis: 'vertical',
+    // At either end the wheel turns one way only; a finger going the other way scrolls the page.
+    direction: () => (this.index === 0 ? 'up' : this.index === PICKER_MODES.length - 1 ? 'down' : undefined),
     onBegin: () => {
       this.dragBaseIndex = this.index;
     },

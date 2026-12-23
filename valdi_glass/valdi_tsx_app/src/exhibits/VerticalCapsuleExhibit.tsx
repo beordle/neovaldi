@@ -41,7 +41,9 @@ export class VerticalCapsuleExhibit extends Exhibit<VerticalCapsuleViewModel, Ve
     return { over: 0 };
   }
 
-  // The capsule lies along the page's scroll, so its drag keeps the page still.
+  // The capsule lies along the page's scroll, so its drag keeps the page still: giving the page
+  // the touches along its axis would leave the capsule with none. A touch that keeps the page
+  // still is never taken by it, so this drag has no cancel.
   private readonly drag = new DragGesture(this, {
     claimsScroll: true,
     onBegin: sample => this.follow(sample),
