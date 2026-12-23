@@ -18,9 +18,8 @@
 //   - the page logs an error, throws, or logs a line matching BAD_LOG (smoke_lib.mjs) meanwhile.
 //
 // Controls are found by their accessible names in the page's accessibility mirror, never by a
-// coordinate written here; see smoke_lib.mjs. A control that has no name is found by its place
-// in reading order (the star of the merging pills), and the run ends with a list of every
-// control it saw without one.
+// coordinate written here; see smoke_lib.mjs. A control without a name fails the step that
+// reads every page, and the run ends with a list of every control it saw without one.
 //
 // Rendering is on SwiftShader and slow, so every check waits for the picture to stop changing
 // (two identical screenshots) instead of for a fixed time. The checks of timers read the
@@ -30,7 +29,7 @@
 // What it does not cover: drags of sliders and sheets, the keyboard and focus order, text
 // entry beyond a few letters, and anything that needs a real GPU or a real finger.
 import fs from 'node:fs';
-import { DESKTOP, PHONE, Report, Session, checkOpensAndCloses, checkShowsAndGoes, launchBrowser, named, sleep } from './smoke_lib.mjs';
+import { DESKTOP, PHONE, Report, Session, checkOpensAndCloses, checkShowsAndGoes, launchBrowser, sleep } from './smoke_lib.mjs';
 
 const args = process.argv.slice(2);
 const option = name => {
@@ -52,15 +51,8 @@ const unnamedControls = new Set();
 const report = new Report();
 const browser = await launchBrowser();
 
-/** The element after the one called `name` in reading order. */
-async function elementAfter(session, name) {
-  const tree = await session.tree();
-  const index = tree.findIndex(node => named(node, name));
-  if (index < 0 || index + 1 >= tree.length) {
-    throw new Error(`no element after ${name}`);
-  }
-  return tree[index + 1];
-}
+/** The star of the merging pills, which opens the material sheet where there is one. */
+const STAR = /^星形玻璃/;
 
 /** Taps a tab of the dock or a segment of a segmented control, and checks that it is then the selected one. */
 async function select(session, name) {
@@ -96,8 +88,8 @@ const PHONE_DOCK = [
   opens('material-sheet-by-star', session => ({
     open: async () => {
       // The star is under the dock until the page is scrolled.
-      await session.reveal('拉断液桥');
-      await session.tap(await elementAfter(session, '拉断液桥'));
+      await session.reveal(STAR);
+      await session.tap(STAR);
     },
     expect: ['Apple Glass 材质实验室', '完成'],
     close: () => session.tap('完成'),
@@ -119,6 +111,21 @@ const PHONE_CONTROLS = [
     expect: ['关闭浮层菜单', '打开材质实验室', '切换至暗夜主题'],
     close: () => session.tap('关闭浮层菜单'),
   })),
+  ['popover-menu-clear-of-the-dock', async (session, id) => {
+    const dockTop = Math.min(...(await session.tree()).filter(node => ['控制', '控件', '弹窗', '列表', '互动'].includes(node.name) && node.role === 'radio').map(node => node.y));
+    await session.tap(MENU_CARD);
+    await session.waitFor(() => session.has('关闭浮层菜单'), 15000, 300, 'the popover menu');
+    await session.settle(`${id}-open`);
+    const items = (await session.tree()).filter(node => ['切换至极光主题', '切换至暗夜主题', '打开材质实验室', '关闭浮层菜单'].includes(node.name));
+    const top = Math.min(...items.map(node => node.y)), bottom = Math.max(...items.map(node => node.y + node.h));
+    await session.tap('关闭浮层菜单');
+    await session.waitFor(async () => !(await session.has('关闭浮层菜单')), 15000, 300, 'the menu to go');
+    await session.settle();
+    if (items.length !== 4 || bottom > dockTop || top < 0) {
+      throw new Error(`the menu's ${items.length} rows reach from ${top.toFixed(0)} to ${bottom.toFixed(0)}; the dock starts at ${dockTop.toFixed(0)}`);
+    }
+    return `the menu's rows reach from ${top.toFixed(0)} to ${bottom.toFixed(0)}; the dock starts at ${dockTop.toFixed(0)}`;
+  }],
   opens('popover-menu-tap-outside', session => ({
     open: () => session.tap(MENU_CARD),
     expect: ['关闭浮层菜单'],
@@ -444,7 +451,7 @@ async function starRecord(session) {
 
 const MERGE_PILLS = [
   ['star-pulse-ends', async session => {
-    const star = await elementAfter(session, '拉断液桥');
+    const star = await session.find(STAR);
     await watchStar(session);
     await session.tap(star);
     await sleep(2000);
@@ -459,7 +466,7 @@ const MERGE_PILLS = [
     return `the star (70 → 84 points) came back ${lasted.toFixed(0)} ms after the tap`;
   }],
   ['star-pulse-restarts', async session => {
-    const star = await elementAfter(session, '拉断液桥');
+    const star = await session.find(STAR);
     const x = star.x + star.w / 2, y = star.y + star.h / 2;
     await session.page.mouse.click(x, y);
     await sleep(70);
@@ -483,26 +490,11 @@ const MERGE_PILLS = [
 ];
 
 /**
- * Deferred building. What is built shows in the mirror only after the next frame that changes
- * the picture, and an idle page has none; so a count is taken right after a theme is tapped,
- * which draws everything again. The tap is itself a touch, after which nothing is built for
- * 200 ms (INTERACTION_QUIET_MS), and the count is read inside that time: it is what was built
- * before the tap.
+ * Deferred building. The mirror follows the engine's tree, so what is built out of sight is in
+ * it without a frame that changes the picture, and a count touches nothing.
  */
 async function builtCount(session, spec) {
-  const themes = spec.themes;
-  if ((await session.all(themes[0])).length === 0) {
-    // The page was scrolled and took its header along. A wheel builds nothing either.
-    await session.wheel(session.viewport.width / 2, session.viewport.height / 2, -4000);
-  }
-  const other = (await session.find(themes[0])).selected ? themes[1] : themes[0];
-  await session.tap(other);
-  let count = 0;
-  for (let i = 0; i < 3; i++) {
-    await sleep(50);
-    count = Math.max(count, spec.count(await session.tree()));
-  }
-  return count;
+  return spec.count(await session.tree());
 }
 
 /**
@@ -534,7 +526,7 @@ const deferredSteps = spec => [
   ['builds-by-itself-while-idle', async (session, id) => {
     await spec.remake(session);
     const early = spec.count(await session.tree());
-    // Nothing is touched between the counts but the theme, which a count needs.
+    // Nothing is touched between the counts, and the picture does not change for what is built out of sight.
     const counts = await countUntilBuilt(session, spec, { forMs: 30000 });
     const built = counts[counts.length - 1];
     await session.shot(`${id}-built`);
@@ -572,7 +564,6 @@ const deferredSteps = spec => [
 
 const BENCH_ROW = /^(隔空投送与接力|外观与液态材质|显示器与刷新率|调度中心与台前调度|空间音频与声场|隐私与硬件安全)/;
 const BENCH = {
-  themes: ['极光', '暗夜'],
   counts: node => BENCH_ROW.test(node.name),
   count: tree => tree.filter(node => BENCH_ROW.test(node.name)).length,
   holdOn: '全部',
@@ -584,15 +575,62 @@ const BENCH = {
 };
 const DEFERRED_BENCH = [
   ...deferredSteps(BENCH),
+  ['mirror-follows-what-is-built-out-of-sight', async (session, id) => {
+    await BENCH.remake(session);
+    const before = await session.settle(`${id}-0-at-rest`);
+    const outOfSight = async () => (await session.tree()).filter(node => BENCH.counts(node) && !session.onScreen(node)).length;
+    const first = await outOfSight();
+    let last = first;
+    // Rows go on being built below the fold: none of them changes a pixel.
+    for (let i = 0; i < 8 && last < 40; i++) {
+      await sleep(2500);
+      last = await outOfSight();
+    }
+    const same = before.png.equals(await session.page.screenshot());
+    if (last < 40) {
+      throw new Error(`${last} rows below the fold are in the mirror 20 s after the list was made, with nothing touched (${first} when the picture came to rest)`);
+    }
+    if (!same) {
+      throw new Error('the picture changed while nothing was touched: the step cannot tell a mirror that follows the tree from one that follows the picture');
+    }
+    return `${last} rows below the fold in the mirror with nothing touched and no pixel changed since the list came to rest`;
+  }],
+  ['fresh-list-scrolls-under-an-immediate-drag', async session => {
+    await select(session, '表单与菜单');
+    const segment = await session.find(/^访达与监视器/);
+    const x = session.viewport.width / 2;
+    const top = (await session.find('Liquid Glass')).y;
+    // The list is made by the tap; the finger is down on its lower part two frames later and
+    // drags up at once, while the page around the list is still growing to the list's height.
+    await session.touchesInPage([
+      ['down', segment.x + segment.w / 2, segment.y + segment.h / 2],
+      ['up', segment.x + segment.w / 2, segment.y + segment.h / 2],
+      ['down', x, 700],
+      ...[1, 2, 3, 4, 5].map(i => ['move', x, 700 - 30 * i]),
+    ]);
+    await sleep(1500);
+    const tree = await session.tree();
+    const header = tree.find(node => node.name === 'Liquid Glass');
+    // The list's first line; its rows are not built while a finger is down.
+    const firstLine = tree.find(node => node.name === '访达文稿大纲');
+    const filter = tree.find(node => node.name === '全部');
+    await session.touchesInPage([['up', x, 550]]);
+    await session.settle();
+    if (!header || Math.abs(header.y - top) > 1) {
+      throw new Error(`the drag moved the page, not the list: the header went from ${top.toFixed(0)} to ${header ? header.y.toFixed(0) : 'out of the mirror'}`);
+    }
+    if (!firstLine || !filter || firstLine.y > filter.y) {
+      throw new Error(`the list did not scroll under the drag: its first line is at ${firstLine?.y.toFixed(0)}, the bar above it at ${filter?.y.toFixed(0)}`);
+    }
+    return `a drag begun two frames after the list was made scrolled it (first line at ${firstLine.y.toFixed(0)}, above the bar at ${filter.y.toFixed(0)}); the page stayed (header at ${header.y.toFixed(0)})`;
+  }],
   ['scrolled-into-view-under-a-finger-is-built', async (session, id) => {
     await BENCH.remake(session);
     // A finger lands on the list at once, so that nothing is built for being due (the step
     // before), then drags the list up and stays down: the rows that come into view have to be
-    // built all the same. It waits before it moves: a list made a moment ago does not scroll
-    // yet, and the drag would go to the page around it.
+    // built all the same.
     const x = session.viewport.width / 2;
     await session.press(x, 650);
-    await sleep(1500);
     for (let i = 1; i <= 20; i++) {
       await sleep(40);
       await session.moveTo(x, 650 - 20 * i);
@@ -604,19 +642,15 @@ const DEFERRED_BENCH = [
     if (inView.length < 3) {
       throw new Error(`${inView.length} rows of the list were on screen after it was dragged 400 points up`);
     }
-    // The mirror lists the rows that are out of view only while the list is at its top.
-    await session.tap('置顶');
-    await sleep(1500);
     const counts = await countUntilBuilt(session, BENCH, { enough: inView.length + RESUMED });
     if (counts[counts.length - 1] < inView.length + RESUMED) {
       throw new Error(`building did not go on after the release: ${inView.length} rows were in view, then ${counts.join(', ')} built (5 s apart)`);
     }
-    return `${inView.length} rows in view and drawn with the finger still down (first: ${inView[0].name.slice(0, 12)}); after the release and back at the top ${counts.join(', ')} built (5 s apart)`;
+    return `${inView.length} rows in view and drawn with the finger still down (first: ${inView[0].name.slice(0, 12)}); after the release ${counts.join(', ')} built (5 s apart)`;
   }],
 ];
 
 const CATALOGUE = {
-  themes: ['Tahoe Aurora', 'Midnight Glass'],
   counts: node => node.x > 260 && node.y > 215,
   // Everything in the pane under the catalogue's own header: what its entries have built.
   count: tree => tree.filter(node => node.x > 260 && (node.y > 215 || node.w <= 1)).length,
@@ -686,7 +720,140 @@ const NAMES_PHONE = [
     for (const category of ['表面', '按钮', '输入', '导航', '内容', '容器', '索引']) {
       await select(session, category);
     }
-    return `${session.unnamed.size} control(s) without a name; they are listed at the end`;
+    if (session.unnamed.size > 0) {
+      throw new Error(`${session.unnamed.size} control(s) without a name: ${[...session.unnamed].join('; ')}`);
+    }
+    return 'every control on every page has a name';
+  }],
+];
+const NAMES_DESKTOP = [
+  ['read-every-page', async session => {
+    await select(session, '组件目录');
+    for (const category of ['表面', '按钮', '输入', '导航', '内容', '容器', '索引']) {
+      await select(session, category);
+    }
+    await select(session, '展馆');
+    if (session.unnamed.size > 0) {
+      throw new Error(`${session.unnamed.size} control(s) without a name: ${[...session.unnamed].join('; ')}`);
+    }
+    return 'every control of both panes has a name';
+  }],
+];
+
+/**
+ * Where a button in the middle of the page is, which scrolls with the page: how far the page
+ * has scrolled. The button is the first with a name of its own between the header and the
+ * dock, and is remembered, so that every reading is of the same one.
+ */
+async function pageTop(session) {
+  const tree = await session.tree();
+  session.pageMarker ??= tree.find(
+    node => node.role === 'button' && session.onScreen(node) && node.y > 300 && node.y < 560 && tree.filter(other => other.name === node.name).length === 1,
+  )?.name;
+  const marker = tree.find(node => node.name === session.pageMarker);
+  if (!marker) {
+    throw new Error(`no button to tell the page's place by (looked for ${session.pageMarker ?? 'one in the middle of the page'})`);
+  }
+  return marker.y;
+}
+
+/** How far the steps turn the wheel over a page: less than the first page has to scroll. */
+const WHEEL_TURN = 80;
+
+/** Turns the wheel over `point` and back, and says how far the header went meanwhile. */
+async function wheelMoves(session, point) {
+  const before = await pageTop(session);
+  await session.wheel(point.x, point.y, WHEEL_TURN);
+  await sleep(1500);
+  const after = await pageTop(session);
+  await session.wheel(point.x, point.y, -WHEEL_TURN);
+  await sleep(1500);
+  return { moved: before - after, back: (await pageTop(session)) - before };
+}
+
+const WHEEL_PHONE = [
+  ['over-a-control-scrolls-the-page', async session => {
+    const centre = node => ({ x: node.x + node.w / 2, y: node.y + node.h / 2 });
+    // A control of the page, a tab of the dock that floats over the page, and the page's margin.
+    const places = [
+      ['the theme 深海', centre(await session.find('深海'))],
+      ['the dock tab 弹窗', centre(await session.find('弹窗'))],
+      ['the search button of the dock', centre(await session.find('搜索'))],
+      ['the right margin', { x: session.viewport.width - 4, y: session.viewport.height / 2 }],
+    ];
+    const moved = [];
+    for (const [name, point] of places) {
+      const result = await wheelMoves(session, point);
+      if (!(Math.abs(result.moved - WHEEL_TURN) <= 2 && Math.abs(result.back) <= 2)) {
+        throw new Error(`a wheel of ${WHEEL_TURN} over ${name} moved the page by ${result.moved.toFixed(0)}, and the wheel back left it ${result.back.toFixed(0)} off`);
+      }
+      moved.push(`${name}: ${result.moved.toFixed(0)}`);
+    }
+    return `a wheel of ${WHEEL_TURN} moved the page by: ${moved.join(', ')}`;
+  }],
+  ['over-what-does-not-scroll-goes-to-the-nearest-list', async session => {
+    await select(session, '列表');
+    const rowTop = async () => (await session.tree()).find(node => BENCH.counts(node))?.y;
+    const moved = [];
+    // The bar over the list and the page's margin beside it: the page has nowhere to go, the list does.
+    for (const [name, point] of [
+      ['the bar over the list', await session.find('全部').then(node => ({ x: node.x + node.w / 2, y: node.y + node.h / 2 }))],
+      ['the margin beside the list', { x: session.viewport.width - 4, y: session.viewport.height / 2 }],
+    ]) {
+      const before = await rowTop();
+      await session.wheel(point.x, point.y, 120);
+      await sleep(1500);
+      const after = await rowTop();
+      await session.wheel(point.x, point.y, -120);
+      await sleep(1500);
+      if (!(Math.abs(before - after - 120) <= 2 && Math.abs((await rowTop()) - before) <= 2)) {
+        throw new Error(`a wheel of 120 over ${name} moved the list by ${(before - after).toFixed(0)}`);
+      }
+      moved.push(`${name}: ${(before - after).toFixed(0)}`);
+    }
+    return `a wheel of 120 moved the list by: ${moved.join(', ')}`;
+  }],
+  ['under-a-modal-scrolls-nothing', async session => {
+    await select(session, '控制');
+    const before = await pageTop(session);
+    const dock = await session.find('弹窗');
+    await session.tap('材质面板');
+    await session.waitFor(() => session.has('完成'), 15000, 300, 'the material sheet');
+    await session.settle();
+    // Over the scrim, where the page shows through: the sheet is modal and the page stays.
+    await session.wheel(session.viewport.width / 2, 60, 120);
+    await sleep(1500);
+    await session.tap('完成');
+    await session.waitFor(async () => !(await session.has('完成')), 15000, 300, 'the sheet to go');
+    await session.settle();
+    const after = await pageTop(session);
+    if (!(Math.abs(after - before) <= 1)) {
+      throw new Error(`a wheel over the scrim of the material sheet scrolled the page under it by ${(before - after).toFixed(0)}`);
+    }
+    return `the page stayed at ${after.toFixed(0)} under the material sheet (dock tab at ${dock.y.toFixed(0)})`;
+  }],
+];
+const WHEEL_DESKTOP = [
+  ['over-the-sidebar-scrolls-the-catalogue', async session => {
+    // The exhibits fit the pane; the catalogue is the list that has somewhere to go.
+    await select(session, '组件目录');
+    const theme = await session.find('Moss');
+    const point = { x: theme.x + theme.w / 2, y: theme.y + theme.h / 2 };
+    // The first thing in the list with a name of its own: where it is says how far the list has scrolled.
+    const tree = await session.tree();
+    const marker = tree.find(node => node.x > 260 && node.y > 215 && session.onScreen(node) && tree.filter(other => other.name === node.name).length === 1);
+    const top = async () => (await session.tree()).find(node => node.name === marker.name)?.y;
+    const before = await top();
+    await session.wheel(point.x, point.y, WHEEL_TURN);
+    await sleep(1500);
+    const after = await top();
+    await session.wheel(point.x, point.y, -WHEEL_TURN);
+    await sleep(1500);
+    const back = await top();
+    if (!(Math.abs(before - after - WHEEL_TURN) <= 2 && Math.abs(back - before) <= 2)) {
+      throw new Error(`a wheel of ${WHEEL_TURN} over the sidebar's theme Moss moved the catalogue by ${(before - after).toFixed(0)} (${marker.name.slice(0, 16)} from ${before} to ${after}, then ${back} with the wheel back)`);
+    }
+    return `a wheel of ${WHEEL_TURN} over the sidebar moved the catalogue beside it by ${(before - after).toFixed(0)}, and back`;
   }],
 ];
 
@@ -727,12 +894,15 @@ const GROUPS = {
     { name: 'text-field', enter: session => select(session, '互动'), steps: TEXT_FIELD_PHONE },
     { name: 'deferred', enter: session => select(session, '列表'), steps: DEFERRED_BENCH },
     { name: 'names', enter: async () => {}, steps: NAMES_PHONE },
+    { name: 'wheel', enter: async () => {}, steps: WHEEL_PHONE },
   ],
   desktop: [
     { name: 'catalogue', enter: toCatalogue.desktop, steps: CATALOGUE_OVERLAYS },
     { name: 'merge-pills', enter: async () => {}, steps: MERGE_PILLS },
     { name: 'deferred', enter: async () => {}, steps: deferredSteps(CATALOGUE) },
     { name: 'text-field', enter: session => select(session, '组件目录'), steps: TEXT_FIELD_DESKTOP },
+    { name: 'names', enter: async () => {}, steps: NAMES_DESKTOP },
+    { name: 'wheel', enter: async () => {}, steps: WHEEL_DESKTOP },
   ],
 };
 
