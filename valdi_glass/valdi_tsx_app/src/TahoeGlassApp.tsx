@@ -169,7 +169,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       inset > 0 && this.rootHeight > 0
         ? { top: this.rootHeight - inset, fieldBottom: this.viewModel?.editingFieldBottom ?? 0 }
         : undefined;
-    this.animate(GlassMotion.settle, () => this.keyboardStore.report(keyboard));
+    this.keyboardStore.report(keyboard);
   }
 
   onViewModelUpdate(previous?: TahoeGlassViewModel): void {

@@ -1,19 +1,71 @@
+import { AnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { Component } from 'valdi_core/src/Component';
 import { IComponent } from 'valdi_core/src/IComponent';
+import { IRenderer } from 'valdi_core/src/IRenderer';
 import { createProviderComponentWithKeyName } from 'valdi_core/src/provider/createProvider';
 import { IProviderSource } from 'valdi_core/src/provider/IProviderSource';
 import { ProviderComponent } from 'valdi_core/src/provider/ProviderComponent';
+
+/**
+ * The controls a change to a store renders again with an animation. They are rendered together,
+ * inside one `animate` of their renderer, once the renderer is free: at once when the store is
+ * set from a handler or a timer, and after the render pass when it is set during one.
+ */
+export class GlassAnimatedRenders {
+  private readonly owners = new Map<IRenderer, Component<any, any>[]>();
+
+  constructor(private readonly animation: AnimationOptions) {}
+
+  /** Has `owner` rendered again with the animation. */
+  add(owner: Component<any, any>): void {
+    const owners = this.owners.get(owner.renderer);
+    if (owners === undefined) {
+      this.owners.set(owner.renderer, [owner]);
+    } else {
+      owners.push(owner);
+    }
+  }
+
+  /** Renders what was added. Called once, when every listener has been told. */
+  flush(): void {
+    this.owners.forEach((owners, renderer) => {
+      // While a component renders, a render that is asked for waits for the end of the pass,
+      // by when an `animate` around the request has ended and the render would change its
+      // elements unanimated. So the animation is entered when the renderer is free, around
+      // the renders themselves.
+      renderer.onRenderComplete(() => {
+        renderer.animate(this.animation, () => {
+          for (const owner of owners) {
+            if (!owner.isDestroyed()) {
+              owner.scheduleRender();
+            }
+          }
+        });
+      });
+    });
+  }
+}
+
+/**
+ * Told when a store changes. `animated` is there when the change is to be animated: a listener
+ * that renders a control adds the control to it instead of asking for the render itself.
+ */
+export type GlassStoreListener = (animated?: GlassAnimatedRenders) => void;
 
 /**
  * A value that lives outside any one control and tells its readers when it changes.
  *
  * An app creates the store once and provides it once; the provider's value is the store, which
  * stays the same object for the life of the app, because a provider re-creates everything
- * inside it when its value changes. Calling `set` inside `animate` makes the readers change
- * with that animation.
+ * inside it when its value changes.
+ *
+ * To have the readers change with an animation, hand the animation to `set`:
+ * `store.set(value, GlassMotion.settle)`. That holds wherever `set` is called from. An `animate`
+ * around the call is not the way: it reaches the readers only when no component is rendering,
+ * and a `set` made from `onViewModelUpdate` or `onRender` would change them unanimated.
  */
 export class GlassStore<T> {
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<GlassStoreListener>();
 
   constructor(private value: T) {}
 
@@ -21,17 +73,20 @@ export class GlassStore<T> {
     return this.value;
   }
 
-  set(value: T): void {
+  /** Changes the value and tells the readers, which change with `animation` if one is given. */
+  set(value: T, animation?: AnimationOptions): void {
     if (value === this.value) {
       return;
     }
     this.value = value;
+    const animated = animation === undefined ? undefined : new GlassAnimatedRenders(animation);
     // A listener may unsubscribe while being told, so the set is copied first.
-    Array.from(this.listeners).forEach(listener => listener());
+    Array.from(this.listeners).forEach(listener => listener(animated));
+    animated?.flush();
   }
 
   /** Returns the function that ends the subscription. */
-  subscribe(listener: () => void): () => void {
+  subscribe(listener: GlassStoreListener): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -111,13 +166,17 @@ export class GlassStoreReader<T, Store extends GlassStore<T> = GlassStore<T>> {
     return this.found;
   }
 
-  private onStoreChanged = (): void => {
+  private onStoreChanged = (animated?: GlassAnimatedRenders): void => {
     if (this.presence !== undefined && !this.presence.current) {
       // Nobody sees the control: it is rendered with the value when it comes back.
       this.stale = true;
       return;
     }
-    this.owner.scheduleRender();
+    if (animated !== undefined) {
+      animated.add(this.owner);
+    } else {
+      this.owner.scheduleRender();
+    }
   };
 
   private onPresenceChanged = (): void => {

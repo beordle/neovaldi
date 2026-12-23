@@ -18,9 +18,30 @@ function createProviderComponentWithKeyName(keyName) {
   return { getProviderKey: () => key };
 }
 
+/** The members a runtime may leave out: with none of them it records no traces, and code that is traced runs as it is. */
+const OPTIONAL_TRACING = ['trace', 'beginTrace', 'endTrace', 'instantTrace', 'makeTraceProxy'];
+
+/**
+ * The runtime the host installs, as far as Valdi's own renderer needs it to render components
+ * that emit no elements: one that does not trace. Asking it for anything else fails with the
+ * member's name, so that a spec does not pass over a runtime that is not there.
+ */
+const runtimeWithoutTracing = new Proxy(
+  {},
+  {
+    get(_target, member) {
+      if (OPTIONAL_TRACING.includes(member)) {
+        return undefined;
+      }
+      throw new Error(`The Valdi runtime is not there in node: runtime.${String(member)} was asked for.`);
+    },
+  },
+);
+
 module.exports = {
   // The specs import it for its types. describe, it and expect are set up by run_specs.cjs from
   // the jasmine-core that this module vendors.
   'jasmine/src/jasmine': {},
   'valdi_core/src/provider/createProvider': { createProviderComponentWithKeyName },
+  'valdi_core/src/ValdiRuntimeProvider': { getValdiRuntime: () => runtimeWithoutTracing },
 };

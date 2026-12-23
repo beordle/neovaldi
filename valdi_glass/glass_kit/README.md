@@ -463,7 +463,7 @@ class Badge extends Component<{ text: string; theme?: GlassTheme }> {
 }
 ```
 
-要点：Provider 的 `value` 是仓库本身，应用存活期间必须是同一个对象，因为 Provider 的值一变，它里面的一切都会重建。换主题是 `store.set(theme)`，不是换一个仓库。在 `animate` 里调 `set`，读者随那段动画一起变。
+要点：Provider 的 `value` 是仓库本身，应用存活期间必须是同一个对象，因为 Provider 的值一变，它里面的一切都会重建。换主题是 `store.set(theme)`，不是换一个仓库。要带动画，把动画交给 `set`（`store.set(theme, animation)`，见第 11 节）。
 
 ### 怎么加一个主题
 
@@ -637,9 +637,9 @@ this.animate(GlassMotion.open, () => {
 
 ### `GlassStore<T>`
 
-活在任何一个控件之外、变了会告诉读者的值。`current` 读值；`set(value)` 写值（与当前值 `===` 时什么都不做）；`subscribe(listener)` 返回结束订阅的函数。
+活在任何一个控件之外、变了会告诉读者的值。`current` 读值；`set(value, animation?)` 写值（与当前值 `===` 时什么都不做），给了 `animation` 读者就随那段动画一起变；`subscribe(listener)` 返回结束订阅的函数。
 
-要点：应用创建仓库一次、提供一次；Provider 的值就是仓库，应用存活期间是同一个对象（Provider 的值变了，它里面的一切都会重建）。在 `animate` 里调 `set`，读者随那段动画一起变。
+要点：应用创建仓库一次、提供一次；Provider 的值就是仓库，应用存活期间是同一个对象（Provider 的值变了，它里面的一切都会重建）。要让读者带动画地变，把动画交给 `set`：`store.set(value, GlassMotion.settle)`，在哪里调都成立（处理器、定时器、`onViewModelUpdate`、`onRender`）：仓库等渲染器空下来，在同一个 `animate` 里把读者一起渲染。只在外面包一层 `animate` 不行：在渲染过程中（`onViewModelUpdate`、`onRender`）调 `set` 时，读者的渲染要排到这一轮之后，那时外面的 `animate` 已经结束，读者会不带动画地跳变。
 
 ### `GlassStoreReader<T, Store>`
 
@@ -665,7 +665,7 @@ class CounterLabel extends Component {
 
 ### `GlassKeyboard`、`GlassKeyboardStore`、`GlassKeyboardProvider`
 
-`GlassKeyboard`：屏幕键盘和它正在输入的文本框，按宿主报告的：`top`（键盘上沿，自应用根的顶部向下量）、`fieldBottom`（被编辑文本框布局位置的下沿，同一坐标；按当前滚动算，但不含文本框自己的避让位移）。`GlassKeyboardStore` 在键盘弹起时装着它，收起时是 `undefined`；`report(keyboard)` 设置它，内容没变时保持原值。`GlassKeyboardProvider` 在应用外层提供一次。
+`GlassKeyboard`：屏幕键盘和它正在输入的文本框，按宿主报告的：`top`（键盘上沿，自应用根的顶部向下量）、`fieldBottom`（被编辑文本框布局位置的下沿，同一坐标；按当前滚动算，但不含文本框自己的避让位移）。`GlassKeyboardStore` 在键盘弹起时装着它，收起时是 `undefined`；`report(keyboard)` 设置它，内容没变时保持原值；被编辑的文本框以 `GlassMotion.settle` 让开键盘和回位，在哪里调 `report` 都一样（包括 `onViewModelUpdate`）。`GlassKeyboardProvider` 在应用外层提供一次。
 
 ```tsx
 <GlassKeyboardProvider value={this.keyboardStore}>
