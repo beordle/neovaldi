@@ -363,6 +363,28 @@ struct ContentHasher {
     }
 };
 
+// The clips an instance is drawn through, from `clip` up its chain, by value: a clip id is a
+// position in `clips`, which shifts when another layer adds or drops a clip.
+void hash_clip_chain(ContentHasher& h, const std::vector<ClipRect>& clips, uint32_t clip) {
+    uint32_t links = 0;
+    for (; clip != 0 && clip < clips.size() && links < kMaxClipChainDepth; ++links) {
+        ClipRect link = clips[clip];
+        clip = link.parent;
+        link.parent = 0;
+        h.value(link);
+    }
+    h.value(links);
+}
+
+// An instance with a clip_id member, and its clips in place of the id.
+template <typename Instance>
+void hash_clipped(ContentHasher& h, const std::vector<ClipRect>& clips, Instance instance) {
+    const uint32_t clip = instance.clip_id;
+    instance.clip_id = 0;
+    h.value(instance);
+    hash_clip_chain(h, clips, clip);
+}
+
 } // namespace
 
 uint64_t GlassScene::content_hash() const {
@@ -404,22 +426,10 @@ uint64_t GlassScene::background_hash() const {
     // threw the cached wallpaper away on every hover.
     h.value(clear_color);
 
-    // An instance is hashed with the clips it is drawn through in place of its clip id: the id
-    // is a position in `clips`, which shifts when another layer adds or drops a clip.
+    // An instance is hashed with the clips it is drawn through in place of its clip id.
     auto hash_range = [&h, this](const auto& instances, const DrawBatch& b) {
         for (uint32_t i = b.offset; i < b.offset + b.count && i < instances.size(); ++i) {
-            auto instance = instances[i];
-            uint32_t clip = instance.clip_id;
-            instance.clip_id = 0;
-            h.value(instance);
-            uint32_t links = 0;
-            for (; clip != 0 && clip < clips.size() && links < kMaxClipChainDepth; ++links) {
-                ClipRect link = clips[clip];
-                clip = link.parent;
-                link.parent = 0;
-                h.value(link);
-            }
-            h.value(links);
+            hash_clipped(h, clips, instances[i]);
         }
     };
 
@@ -443,6 +453,75 @@ uint64_t GlassScene::background_hash() const {
         }
     }
     return h.state == 0 ? 1 : h.state;
+}
+
+uint64_t GlassScene::instance_hash(BatchKind kind, uint32_t index) const {
+    ContentHasher h;
+    h.value(static_cast<uint32_t>(kind));
+    const auto clipped = [&h, this, index](const auto& instances) {
+        if (index >= instances.size()) return false;
+        hash_clipped(h, clips, instances[index]);
+        return true;
+    };
+    bool found = false;
+    switch (kind) {
+        case BatchKind::Shadow: found = clipped(shadows); break;
+        case BatchKind::Quad: found = clipped(quads); break;
+        case BatchKind::MonoSprite: found = clipped(mono_sprites); break;
+        case BatchKind::PolySprite: found = clipped(poly_sprites); break;
+        case BatchKind::VariableBlur: found = clipped(var_blurs); break;
+        case BatchKind::MeshGradient: found = clipped(mesh_grads); break;
+        case BatchKind::GlassBg:
+        case BatchKind::GlassFg: {
+            if (index >= glasses.size()) break;
+            // A glass keeps its clip id in its flags word.
+            GlassInstance g = glasses[index];
+            const uint32_t clip = (g.is_nested >> kGlassClipIdShift) & kGlassClipIdMask;
+            g.is_nested &= ~(kGlassClipIdMask << kGlassClipIdShift);
+            h.value(g);
+            hash_clip_chain(h, clips, clip);
+            h.value(pointer_x);
+            h.value(pointer_y);
+            found = true;
+            break;
+        }
+        case BatchKind::JfaGlass:
+            if (index >= jfa_glasses.size()) break;
+            h.value(jfa_glasses[index]); // Not clipped.
+            h.value(pointer_x);
+            h.value(pointer_y);
+            found = true;
+            break;
+    }
+    if (!found) return 0;
+    return h.state == 0 ? 1 : h.state;
+}
+
+uint64_t GlassScene::layer_hash(CompositorLayer layer) const {
+    ContentHasher h;
+    h.value(viewport_w);
+    h.value(viewport_h);
+    h.value(scale_factor);
+    for (const DrawBatch& b : batches) {
+        if (b.layer != layer) continue;
+        if (b.texture_id != 0) return 0;
+        h.value(static_cast<uint32_t>(b.kind));
+        h.value(b.count);
+        for (uint32_t i = 0; i < b.count; ++i) {
+            const uint64_t instance = instance_hash(b.kind, b.offset + i);
+            if (instance == 0) break; // The batch names more instances than there are.
+            h.value(instance);
+        }
+    }
+    return h.state == 0 ? 1 : h.state;
+}
+
+uint64_t GlassScene::content_layer_hash() const {
+    return layer_hash(CompositorLayer::Content);
+}
+
+uint64_t GlassScene::overlay_layer_hash() const {
+    return layer_hash(CompositorLayer::Overlay);
 }
 
 } // namespace valdi_glass

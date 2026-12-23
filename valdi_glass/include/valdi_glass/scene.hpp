@@ -296,6 +296,23 @@ struct GlassScene {
     // Clips count by value and only where a background instance is drawn through them, so a
     // clip that moves in another layer leaves the hash alone.
     uint64_t background_hash() const;
+
+    // A hash of everything instance `index` of a batch of kind `kind` is drawn from, or 0 when
+    // there is no such instance: its fields, the clips it is drawn through by value (as in
+    // background_hash), and for a glass or JFA glass the pointer, which lights it wherever it is.
+    uint64_t instance_hash(BatchKind kind, uint32_t index) const;
+
+    // A hash of what the Content layer draws over the background, and of what the Overlay layer
+    // draws over that, by the rules of background_hash: the instances of the layer's batches in
+    // order with their clips by value, the viewport and the scale factor; the pointer only when
+    // the layer has a glass. 0 when the layer cannot be told to be unchanged, because one of its
+    // batches shows an external texture. A renderer that kept a layer's picture for the same
+    // non-zero hash, over the same picture beneath it, can keep it (FramePlanner).
+    uint64_t content_layer_hash() const;
+    uint64_t overlay_layer_hash() const;
+
+private:
+    uint64_t layer_hash(CompositorLayer layer) const;
 };
 
 } // namespace valdi_glass
