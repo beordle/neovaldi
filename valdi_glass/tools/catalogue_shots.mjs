@@ -17,7 +17,8 @@
 //
 // CATALOGUE_CONTENT_TOP overrides the top inset of the phone layout (42 where the host reports
 // no safe area).
-import { chromium } from 'playwright';
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
 import fs from 'node:fs';
 
 const [url, out, query = 'debug'] = process.argv.slice(2);
