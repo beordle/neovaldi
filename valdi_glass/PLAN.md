@@ -1,0 +1,387 @@
+# Valdi-Glass 后续工程规划
+
+本文是给接手团队的工作说明，覆盖两件在云端容器里无法编译验证的事：
+
+- **A. 原生渲染器改用帧规划器**（Android Vulkan、macOS Metal）
+- **B. 收回 `skip_drawing` 分叉、宿主共用核心**
+
+行号取自撰写时的工作区，可能有几行偏移。标注「推断」的结论来自读代码时的推理，没有运行验证，动手前请先复核。路径均相对 `valdi_glass/`，以 `/` 开头的相对仓库根。
+
+## 0. 已经定下的方向
+
+- 持续跟随 Snap 上游 Valdi。`skip_drawing` 要并回上游目录，由构建配置切换后端，不做成独立替代品。
+- 只保留官方运行时这条线：TSX 展馆 → Valdi 运行时 → 图层树 → `SkipGlassSceneBuilder` → `GlassScene` → 渲染器。更早的桥接实现删除，不维护。
+- 同一个决定只写一处。出现两份实现时，选单一来源那条路。
+- 视觉不妥协：任何阶段都要有像素对比作为验收。
+
+## 1. 现状速览
+
+| 层 | 位置 | 状态 |
+|---|---|---|
+| 内存布局、枚举、标志位 | `abi/scene_abi.json` + `tools/gen_scene_abi.mjs` | 单一来源，`--check` 在 CI 里 |
+| 帧的编排 | `src/frame_plan.cpp`、`include/valdi_glass/frame_plan.hpp`（`FramePlanner`） | Web 已使用；原生已链接但**从不调用** |
+| Web 合成器 | `web/rhi_webgpu.mjs` | 只执行计划 |
+| 原生渲染器 | `src/glass_renderer.cpp`（1732 行） | 自己做全部决定，`encode_scene` 上方的注释列了重复项 |
+| 测试 | `tests/scene_test.cpp`、`tests/frame_plan_test.cpp` | 只测 CPU 逻辑；**渲染器和两个 RHI 后端没有任何测试，仓库里没有基准图** |
+
+---
+
+# A. 原生渲染器改用帧规划器
+
+## A1. 原生端清单
+
+| 文件 | 行数 | 作用 | 使用方 |
+|---|---|---|---|
+| `src/glass_renderer.cpp` | 1732 | `RhiGlassRenderer`。`encode_scene`（1423–1663）做所有帧决定；`execute_layer_batches`（983–1328）画一层；`capture_and_blur_into`（316–380）；`present_final_texture`（1331–1402） | Android、macOS |
+| `include/valdi_glass/rhi.hpp` | 191 | `IRhiDevice` / `IRhiCommandEncoder`，20 条管线 | 渲染器与后端 |
+| `src/rhi_vulkan.cpp` | 1805 | Vulkan 1.1：交换链、增量呈现（505–565）、离屏 PNG（576–625）、GPU 时间戳 | 目前只有 Android 构建它 |
+| `src/rhi_metal.mm` | 561 | Metal：RGBA16F EDR、离屏 PNG（240–296）。没有呈现脏区，`render_area` 只是裁剪矩形 | macOS |
+| `tools/compile_shaders.mjs` | 207 | WGSL →（`naga`）SPIR-V 与 MSL | Android、macOS |
+
+没有 GLES 后端，没有 iOS 宿主。`rhi.hpp` 和 `SPEC.md` 提到的其他平台没有对应代码。
+
+宿主：
+
+| 宿主 | 入口 | 是否在官方线上 | 备注 |
+|---|---|---|---|
+| Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）+ `android/app/java/com/valdiglass/` | 是 | 唯一在官方线上的原生宿主。保留层、脏区、增量呈现只在这里真正运行 |
+| Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp` + `web/rhi_webgpu.mjs` | 是 | 已用规划器 |
+| macOS | `valdi_backend/demo/official_valdi_metal_host.mm`（688 行） | **否** | 走旧桥（`src/valdi_bridge.cpp`、`valdi_backend/src/ValdiGlassView*.cpp`），只画**一帧**静态画面。有 `--headless <png>` |
+
+构建：只有 Bazel。Android 打包脚本 `android/build_official_valdi_apk.sh` 写死了 macOS 上的 NDK 路径。`rhi_vulkan.cpp` 没有非 Android 的构建目标。
+
+## A2. 原生与计划的差异
+
+计划等于线上 Web 的行为，已经过像素验证。下表每条都已在两侧代码里核实。
+
+| # | 差异 | 原生（`glass_renderer.cpp`） | 计划（`frame_plan.cpp`） | 用户可见的后果 | 结论 |
+|---|---|---|---|---|---|
+| 1 | 绘制顺序 | 先按层分成三组再画（1434–1450） | 保持场景顺序（341） | 层按 背景→内容→浮层 出现时相同；交错时原生把浮层提到最上，Web 让后面的内容盖住它 | 以计划为准，另见决定 E1 |
+| 2 | 屏外剔除 | `batch_is_visible`（412–466） | 没有 | 像素相同，原生省绘制 | **搬进规划器**，Web 一并受益。阴影按真实范围剔除，不用固定的 64 点 |
+| 3 | 截取范围 | 36 点留边；只算 GlassBg / JFA / VarBlur；对齐 16 像素（825–865） | 40 点；另含 GlassFg 和活力文字（95–154） | 见下 | 以计划为准；16 像素对齐可留在执行端做向外取整 |
+| 4 | 模糊留边 | 16/16/12/8（328–367） | 16/50/23/9/6/2，由卷积核作用范围推出（`frame_plan.hpp:49–61`） | 局部截取边缘约 24 像素宽的一圈可能带着上一帧的模糊（推断，未观察） | 以计划为准 |
+| 5 | 重叠玻璃的截取 | 每层都做，范围只含那一块（1074–1095） | 只在内容层，范围含整段读取者（372–393） | 见下 | 先以计划为准，再把「浮层内重叠」做成规划器功能，见 E2 |
+| 6 | 着色器变体的选择 | 模式位 | 模式位 | 无 | 已不是差异。`glass_renderer.cpp:1416` 的注释过时 |
+| 7 | 背景复用的键 | `hash_layer_batches`（759–823） | `GlassScene::background_hash()`（`scene.cpp:398–446`） | 原生不含裁剪矩形：背景的裁剪变了仍用旧壁纸。原生不含纹理内容：背景里的视频会冻结 | 以计划为准 |
+| 8 | 距离场缓存 | 1 格，键为（宽，高，类型）（942） | 8 格，键含字形 UV 与图集版本（269–307） | 两个同尺寸的字形玻璃共用一个场，第二个画成第一个的形状 | 以计划为准。8 格约 2.1 MB |
+| 9 | 原生独有的能力 | 见 A3 | — | — | 见 A3 |
+
+**第 3 条在原生上的三个后果**
+
+- 浮层只有活力文字、没有玻璃时，文字读的是壁纸金字塔（1593），被壁纸而不是下方内容着色。**已确认是缺陷。**
+- 有玻璃时，玻璃 36 点范围之外的浮层活力文字读到的是没刷新的区域（推断）。
+- 36 与 40 点之间的折射和阴影读取落在旧像素上。
+
+**第 5 条在原生上的后果**
+
+- 截取范围只含重叠的那一块，范围外的嵌套玻璃、活力文字读同一个金字塔的旧内容。
+- 浮层里截取的目标就是该层自己的背景金字塔，之后的浮层批次读到的背景里混进了前面的浮层玻璃（推断）。
+- Web 的规则由 `frame_plan_test.cpp:495` 钉住：浮层玻璃压着另一块浮层玻璃时看不到它。磨砂玻璃几乎看不出，透镜压在面板或底栏上能看出来。
+
+**顺带发现，需要单独处理**
+
+- **Metal 上着色器变体全是空壳**：`rhi_metal.mm:379–391` 把 `GlassBgSingle`、`GlassBgRim`、`GlassFgSingle`、`QuadSimple` 都映射到未特化的入口，因为 `compile_shaders.mjs` 没有对 MSL 做特化。BgRim 会把玻璃内部画两遍。
+- **QuadSimple 的判定漏了透明度**：原生只比较 RGB（1257–1259），同色但透明度渐变的矩形会被画成纯色。多半只影响 Android（推断）。
+- **规划器可能的缺陷**：浮层截取之后 `layer_backdrop` 停在 `Local`（`frame_plan.cpp:362`），如果之后还有内容层玻璃，会读到浮层的局部截取。现有应用不会触发，没有测试覆盖（推断）。定下 E1 时一并修。
+- **Android 的模糊金字塔只有下采样**（338–363）：第 1、2 级比 Web 和 macOS 糊得轻、更块状（推断，未测）。这是观感差异，不是执行端可以私下决定的优化，见 E4。
+- CI 没有跑 `//valdi_glass:frame_plan_test`，也不构建任何原生目标、不编译着色器。
+
+## A3. 原生独有的能力怎么进计划
+
+| 能力 | 位置 | 省什么 | 放哪 |
+|---|---|---|---|
+| 无变化帧直接跳过 | 1471–1477 | 全部 GPU 工作 | 规划器必须知道 |
+| 保留的内容层 / 合成层目标 | 1535–1640 | 只有浮层动时不重画内容；内容没变时不重做浮层模糊 | 计划 |
+| 脏区 | 564–757 | 分块渲染的 GPU 只加载和写回脏的块 | 计划：绘制步骤带矩形 |
+| 增量呈现 | 1331–1402，`rhi_vulkan.cpp:540–561` | 全屏呈现拷贝 | 执行端，由计划提供本帧脏区 |
+| 四分之一分辨率壁纸 | 1002–1022 | 壁纸片元减少 16 倍 | 规划器按能力位置标志 |
+| 只下采样的金字塔 | 338–363 | 每次截取少 2 次模糊、3 次拷贝 | 需要决定（E4） |
+| QuadSimple | 1254–1264 | 更便宜的矩形着色器 | 计划里的变体，判定要含透明度 |
+| 浮层紧致绘制范围 | 868–935 | 浮层通道只覆盖包围盒 | 绘制步骤的矩形 |
+
+**保留层和脏区为什么不能留在执行端**
+
+- 规划器记着渲染器手里有什么（现有的 `held_background_`、距离场槽位）。执行端如果私自跳过规划器以为执行了的步骤，这份记录就错了，违反 `frame_plan.hpp:34–36` 的约定。
+- 脏区必须和截取范围一致（原生的 `content_touched_overlay_blur`，1573–1582）。两处各管一半，正是规划器要消灭的那类问题。
+- 原生现有的层哈希有和第 7 条相同的漏洞。
+
+**计划需要新增**
+
+- `FrameTarget` 增加 `Content`、`Composite`；`DrawBatch` / `DrawJfaGlass` 增加目标与矩形。
+- 新步骤 `CopyTarget`（带矩形）；`Present` 带来源和脏区。
+- 规划器状态：持有的内容层哈希、浮层哈希、浮层截取矩形；`FrameResourceLoss` 增加对应位。
+- `GlassScene::content_hash()` / `overlay_hash()`，规则与 `background_hash()` 一致（裁剪按值计入，有纹理则拒绝复用）。
+- 快照比对（564–757）搬进规划器或同库的 `FrameDamage`，可在 CPU 上单测。
+- Web 执行端遇到未知步骤会抛错（`rhi_webgpu.mjs:817`），至少要能接受新步骤，可以忽略矩形整块画。
+
+## A4. 分阶段迁移
+
+每个阶段结束时原生都能发布。旧路径用运行时开关保留到阶段 5。
+
+**阶段 0：原生基准图工具（中）**
+- 新增一个测试程序：用 `GlassScene` 的 push 接口造固定场景（`frame_plan_test.cpp:13–60` 的辅助函数可以起步），经 `render_to_png` 在 Metal 离屏和 Vulkan 离屏（lavapipe 或 SwiftShader）出图。
+- 要有多帧模式：同一个渲染器连续渲染 N 个场景并逐帧导出，否则保留层和脏区覆盖不到。
+- 基准状态：Web 用过的 10 个（五个页面、材质面板、提示框、弹出菜单、滚动后、桌面布局），加上每条差异一个合成场景：只有活力文字的浮层；浮层玻璃压浮层玻璃；内容玻璃压内容玻璃且含嵌套；两个同尺寸字形玻璃；透明度渐变矩形；带裁剪的背景。
+- 把 `frame_plan_test` 加进 CI。
+- 风险：`rhi_vulkan.cpp` 从未在 Android 之外构建过；Linux 上的文字图集要走 Wasm 那条 FreeType 路径。
+- Web 侧可复用的对比脚本见 A6。
+
+**阶段 1：规划器决定顺序、变体、剔除（中）**
+- `glass_renderer.cpp` 新增 `execute_plan`，与 `encode_scene` 并存，开关切换。规划器加剔除和矩形变体，ABI 同步。
+- 验收：层按序的场景与旧原生像素一致；像 Web 的 `Plan steps/captures`（`web/index.html:588`）那样输出步骤数和截取数。
+- 风险：Vulkan 上按步骤开关渲染通道。执行端要像 Web 的 `ensureScenePass`（`rhi_webgpu.mjs:564`）那样让连续绘制共用一个通道。
+
+**阶段 2：截取、范围、留边（中）**
+- 从计划路径删掉 `compute_glass_roi_px`、重叠逻辑（1067–1140）。RHI 不动。
+- 修掉第 3、5 条在原生上的缺陷。
+- 验收：合成场景与 Web 在容差内一致；用 Vulkan 的 GPU 时间戳（`rhi_vulkan.cpp:1592` 的 `rp_*` 标签）看截取成本变化。
+- 风险：留边变大后 Adreno 上变慢。16 像素向外取整留在执行端。
+
+**阶段 3：背景复用与距离场槽位（小）**
+- 删 `bg_hash`、`ensure_jfa_sdf`、`jfa_cached_*`；建 8 张场纹理；`destroy_targets`（186–214）上报资源丢失。
+- 验收：双字形与背景裁剪的基准图；滚动 300 帧，热身后 `BuildJfaField` 应为 0。
+- 风险：改尺寸时漏报丢失，导致恢复出旧画面。
+
+**阶段 4：保留层、脏区、呈现脏区进计划（大）**
+- 涉及 `frame_plan.*`、`scene.*`、ABI 与生成器、`rhi_webgpu.mjs`、`glass_renderer.cpp`、`frame_plan_test.cpp`。
+- **在此之前，计划路径在 Android 上每帧全量重画**，所以阶段 1–3 在 Android 上应默认关闭，见 E3。
+- 验收：多帧基准图满足「经脏区得到的第 N 帧 = 从零画的第 N 帧」；`Compositor3L: hits(...)`（1652）与 `VG_TRACE … gpu=`（jni:838）在滚动和静止场景下前后对比。
+- 风险最高，残影类问题都出在这里。回退：计划输入 `retain=0` 即阶段 3 的行为。
+
+**阶段 5：删除重复的决定代码（小到中）**
+- 删 `encode_scene` 旧实现、`execute_layer_batches`、哈希、快照和开关。预计 1732 行里去掉约 900 行（估计）。
+
+**并行的一条线：把 macOS 宿主迁到图层树路径。** 不做这件事，Metal 永远只能在旧桥的单帧场景上验证。它同时属于 B 部分。
+
+## A5. 开工前需要定的事
+
+| # | 问题 | 建议 |
+|---|---|---|
+| E1 | 层交错时按场景顺序还是按层顺序？ | 场景构建器保证批次按层有序，规划器断言，并在层回落时重置背景来源。成本最低，与现有应用在两端的表现一致 |
+| E2 | 浮层玻璃压浮层玻璃，上面那块要不要看到下面那块？ | 先采用 Web 的规则求一致；之后把「浮层内重叠截取」做成所有平台共有的规划器功能 |
+| E3 | 阶段 1–4 之间能否接受 Android 暂时变慢？ | 不接受。用系统属性开关，默认关，阶段 4 完成后打开 |
+| E4 | Android 较弱的只下采样模糊：保留还是与 Web 对齐？ | 先在目标 Adreno 上测多出的两次模糊。负担得起就对齐；否则作为规划器输入里的显式能力，不用 `#ifdef` |
+| E5 | 四分之一分辨率壁纸和 QuadSimple 是否保留？ | QuadSimple 保留，做成计划变体并修透明度判定；低分辨率壁纸做成规划器标志，基准图对背景放宽容差 |
+| E6 | 基准图以谁为准、容差多少？ | 观感以 Web（SwiftShader）为准；每个后端各有一套基准图，允许很小的单通道最大差（Android 是 RGBA8 sRGB，其余是 RGBA16F，不可能逐位相同） |
+| E7 | macOS 在这项工作之前还是期间迁移？ | 阶段 2 之前 |
+| E8 | Metal 要不要真正的着色器变体？ | 要，改动小：在 `compile_shaders.mjs` 的 MSL 步骤里按入口特化 |
+
+## A6. 现成的验证资源
+
+- **Metal 离屏**：`official_valdi_metal_host --headless out.png`（旧桥场景，单帧）；`render_to_png` 可用空图层。
+- **Vulkan 离屏**：`begin_offscreen_frame` / `end_offscreen_frame_to_png` 和一个不依赖外部库的 PNG 写入器已存在，设备可接受空表面。缺的是非 Android 的构建目标和软件 Vulkan 的接线。
+- **Web 像素对比**：仓库里没有。做帧计划时用过一对脚本（Playwright 截 10 个状态并等待动画稳定；numpy 逐通道最大差，屏蔽底栏抖动的几行），当时只存在会话的临时目录里，阶段 0 需要按这个思路在仓库里重建一份。
+- **性能计数**：Android 的 `VG_TRACE`（`build=` / `gpu=` 毫秒）、`Compositor3L: hits(...)`、Vulkan 每通道 GPU 时间戳、ATrace 段 `VG.BuildScene` / `VG.VulkanSubmitPresent`；Web 的 `?debug` 显示 `Plan steps/captures`。
+- **CI**：`/.github/workflows/glass-checks.yml` 跑 `scene_test`、`check_glass_attributes.mjs`、`gen_scene_abi.mjs --check`。
+
+---
+
+# B. 收回分叉、宿主共用核心
+
+## B1. 分叉的真实形状
+
+| 分叉目录 | 对应上游 | 文件数（分叉 / 上游） | 完全相同 | 有差异 | 仅分叉 | 仅上游 |
+|---|---|---|---|---|---|---|
+| `skip_drawing/src/snap_drawing/` | `/snap_drawing/src/snap_drawing/` | 276 / 305 | 246 | 28 | 2 | 31 |
+| `skip_drawing/src/valdi/snap_drawing/` | `/valdi/src/valdi/snap_drawing/` | 71 / 75 | 60 | 7 | 4（`Glass/`） | 8（`Modules/`） |
+| `skip_drawing/skia_shim/` | 替代 `@skia` | 47 个头文件 + 1 个 cpp，4018 行 | — | — | — | — |
+
+要点：
+
+- **347 个分叉文件里 306 个与上游逐字节相同。** 全部差异是 35 个文件、1306 行 diff 输出。
+- 垫片的头文件放在**与真 Skia 相同的相对路径**上（`include/core/SkPath.h` 等），所以那 306 个文件不改就能编译。这也意味着后端可以用 Bazel `select()` 切换，不需要源码副本。
+- 垫片不只是空实现：`SkCanvas` / `SkPicture` 录制命令列表供场景构建器回放；`skia_shim.cpp`（855 行）在 FreeType 上实现字体；路径、矩阵、轮廓测量在头文件里实现。
+- 仅分叉的文件共 2350 行，全是玻璃专属：`SkipGlassOptical.hpp`、`SkipGlassGeometry.hpp`、`Glass/SkipGlassLayers.*`、`Glass/SkipGlassSceneBuilder.*`。
+
+35 个差异文件按性质分四类：
+
+| 类别 | 约行数 | 文件 | 处理 |
+|---|---|---|---|
+| 垫片缺 Skia 模块 | 330 | `Utils/SVGUtils.cpp`（162）、`Utils/Image.cpp`（74）、`Utils/AnimatedImage.cpp`（54）、`Text/SkFontMgrSingleton.cpp`（41） | 做成 `_glass.cpp` 同级文件，由构建选择，上游文件不动 |
+| 玻璃钩子与访问器 | 300 | `Layers/LayerRoot.{cpp,hpp}`（130 / 13）、`Layers/Layer.{cpp,hpp}`（68 / 24）、`Layers/Classes/LayerClass.{cpp,hpp}`、`SnapDrawingViewManager.cpp`、`SnapDrawingViewTransaction.cpp` 的一部分，以及 `ImageLayer` / `BoxShadow` / `LinearGradient` / `TextLayer` 的只读访问器 | 见 B3 |
+| **与 Skia 和玻璃都无关的行为改动** | 600 | `Layers/ScrollLayer.{cpp,hpp}`（126 / 20）、`Scroll/SpringScrollPhysics.cpp`（101）、`Utils/VelocityTracker.cpp`（86）、`Animations/SpringAnimation.{cpp,hpp}`（58 / 19）、`Scroll/IOSScroller.cpp`（24）、`Text/TextLayoutBuilder.cpp`（18）、`Classes/ScrollLayerClass.cpp`（48）等 14 个文件 | 最难的一块，见 F1 |
+| 可以直接提给上游的修复 | 60 | `SpringForce`（时间用 `long` 改 `double`）、`FontManager.cpp`（对非字面量用了字面量构造）、`LayerClass.cpp:478` 空指针保护与 `:111` 函数值属性、`IOSScroller` 被忽略的 `fast` 参数、`TouchDispatcher.cpp:117` 下标 | 带测试进上游目录 |
+
+两处**静默的行为分叉**，回收时要显式处理：
+
+- `TextLayer.hpp:201`：默认垂直对齐从 Top 改成了 Center。
+- `SnapDrawingViewManager.cpp:362`：所有平台强制使用 iOS 风格的滚动器。
+
+已经手工同步进两棵树、目前两边相同的：`EditableTextLayer.*`、`ITextInputHost.hpp`、`TextLayer.*`、`TouchDispatcher.cpp` 的「更深的手势优先」规则、`EditableTextLayerClass.*`、`ValdiUtils.cpp` 的 `quadTo` 参数顺序。对应测试只在上游目录里。
+
+为 Wasm 改过的其他上游文件：`/valdi/BUILD.bazel`、`/valdi_core/BUILD.bazel`、`/valdi_protobuf/BUILD.bazel`、`third-party/{quickjs,djinni-support-lib,boost}`（`//bzl/conditions:wasm` 下的异常开关与宏）、`ThreadedDispatchQueue.*`（`wasmFlushAllQueues`）。
+
+## B2. 上游目前是怎么同步的
+
+- 仓库第一个提交 `779b17e0` 是 Valdi 连同分叉的一次性平铺导入（8903 个文件）。
+- **没有上游远端、没有 subtree 元数据、没有合并历史、没有同步脚本、没有记录导入自哪个上游提交。**
+- 后果：现在要更新上游，只能在没有共同基点的情况下手工三方合并，而且镜像目录要做两遍。
+
+「持续跟随上游」在机制上要成立，必须先补这一步（阶段 S0）。
+
+## B3. 玻璃钩子的接缝
+
+目标是上游目录里的永久差异降到 150–200 行加 BUILD 里的 `select`（现在是约 1300 行 diff，外加手工镜像的 600 多行）。玻璃专属文件搬出上游源码目录，例如 `valdi_glass/drawing/`。
+
+| 钩子 | 位置 | 建议的接缝 | 上游永久差异 |
+|---|---|---|---|
+| 每层的光学状态 `Layer::optical()` | `Layer.hpp:255,327`，回收时重置 `Layer.cpp:1281` | `Layer` 上一个不透明槽位（`Ref<RefCountable>`，回收时清空），玻璃状态是 `valdi_glass` 自己的子类。同时去掉「绘图库依赖玻璃场景库」这条反向依赖（`SkipGlassOptical.hpp:3-4`） | 约 10 行 |
+| 按光学类型穿透点击 | `Layer.cpp:368-379` 与 `TouchDispatcher.cpp:145-161`，**同一规则两份** | 通用的 `Layer::setHitTestPassthrough(bool)`，由玻璃图层类设置；只留一份实现。「透明的普通图层穿透触摸」现在对所有图层生效，要改成显式开启 | 约 15 行 |
+| 不绘制的帧推进 `stepFrameDirect`、`acknowledgeDisplay` | `LayerRoot.cpp:400-436`、`Layer.cpp:654` | 改成中性名字 `LayerRoot::processFrameWithoutDrawing()`。除了调用玻璃形变那一行，里面没有玻璃的东西 | 约 45 行 |
+| 玻璃形变推进 `advanceGlassMotion`、`_glassInMotion` | `LayerRoot.cpp:33-95, 482-500` | 树遍历搬进玻璃扩展，由宿主核心在推进和构建之间调用；「还在动」改为宿主侧的标志 | 0 |
+| 只读访问器 | 多处 | 保留为普通访问器 | 约 40 行 |
+| 注册玻璃图层类 | `SnapDrawingViewManager.cpp:370` | `registerLayerClass` 本来就是公开的（`SnapDrawingViewManager.hpp:63`），由宿主核心在构造后调用 | 0 |
+| 基类附加光学属性 | `LayerClass.cpp:197` + `friend` | 视图管理器上一个「附加基础属性绑定器」回调列表 | 约 12 行 |
+| 首帧不做动画的判断 | `SnapDrawingViewTransaction.cpp:126-168`，依赖 `optical().has_layout_frame` | 不依赖光学状态：`Layer` 上一个中性的「已布局过」标志，或把规则本身提给上游 | 约 15 行 |
+
+## B4. 构建：后端由配置选择
+
+仓库里已有先例：`//bzl/valdi:js_engine`（`--valdi_js_engine`）、`lottie_enabled`、`//bzl/conditions:wasm`。
+
+- 新增 `string_flag //bzl/valdi:drawing_backend`，取值 `skia`（默认）和 `glass`，别名 `--valdi_drawing_backend`。
+- `/snap_drawing/BUILD.bazel` 的 `snap_drawing_cc`（36–103）：`deps` 在 glass 下换成垫片，`srcs` 在 glass 下排除 18 个仅上游的文件并加入 `_glass.cpp` 同级文件，定义 `SNAP_DRAWING_BACKEND_GLASS`。
+- 外层按平台的 `select` 在 glass 下必须一律走 `:snap_drawing_cc`（Android / Apple 的变体需要真 Skia 的 GPU 上下文）。
+- `/valdi/BUILD.bazel` 的 `valdi_snap_drawing`（185–201）同样处理；`Modules/` 的 8 个文件要么能在垫片上编译，要么排除。
+- 默认值不变，所以上游的 Skia 目标和测试不受影响。
+- 分叉现在用 `-fno-exceptions`，Wasm 构建又靠命令行上两个 `--per_file_copt` 打开异常，且每次构建后都要还原 `MODULE.bazel.lock`。把这些折进 BUILD 的 `select`，让构建命令不带特殊参数。
+- 新增一个用 glass 后端构建的 `cc_test`，跑上游同一批测试源（去掉 Skia 光栅相关的）。现在没有任何测试让垫片接受上游的手势、滚动、文本测试。
+
+## B5. 分叉回收的阶段
+
+| 阶段 | 内容 | 规模 | 风险 | 验收 |
+|---|---|---|---|---|
+| S0 | 盘点与防漂移：脚本跑两次 `diff -rq`，对照入库的白名单，新增差异或已列差异变大即失败，接入 `glass-checks.yml`。找出导入所基于的上游提交，把 Snap 仓库加为远端，重建为「上游快照分支 → 合入 main」，记录基点 | 小 | 无 | 在当前提交上得到与 B1 一致的数字 |
+| S1a | 可提给上游的修复进上游目录，逐个带测试，再从分叉差异里删除 | 小 | 低 | `bazel test //snap_drawing:test //valdi:test_snap_drawing`（Linux 与 macOS） |
+| S1b | 600 行行为改动逐项定夺（F1） | 大 | **高**：改变所有 Valdi 使用方的滚动手感 | 上游测试，加上展馆滚动在改动前后的轨迹与像素对比 |
+| S2 | 后端由构建配置选择（B4），删除 306 个相同副本，宿主依赖改指上游目标 | 中 | 中 | 默认配置下上游测试不变；glass 配置下 `scene_test`、`frame_plan_test`、Wasm 构建、展馆像素对比、Android `.so` 能链接 |
+| S3 | 玻璃钩子换成 B3 的接缝，玻璃文件搬到 `valdi_glass/drawing/` | 中到大 | 中：场景构建器大量使用 `optical()`，回收重置的语义要保住 | 同 S2，另加穿透标志与无绘制帧推进的上游测试 |
+| S4 | 删除 `skip_drawing/`，防漂移检查改为「该目录不得存在」，更新 `README.md` 与 `SPEC.md` | 小 | 低 | 全量 CI |
+
+供参考：`//snap_drawing:test` 在云端容器里构建并通过过，手势、文本、滚动相关的 101 个用例全过。`valdi/test/snap_drawing/` 下的监听器测试没有跑过。
+
+## B6. 宿主现状
+
+| 宿主 | 文件 | 结论 |
+|---|---|---|
+| Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp`（825 行） | 保留 |
+| Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）、`android/app/java/com/valdiglass/ValdiGlassSurfaceView.java`（296 行） | 保留 |
+| macOS | `valdi_backend/demo/official_valdi_metal_host.mm`（688 行） | 旧线：不显示 TSX 展馆，界面是 C++ 里搭的。核心建好后重写 |
+| 旧桥 | `src/valdi_bridge.cpp`（1027）、`include/valdi_glass/valdi_bridge.hpp`（250）、`valdi_backend/src/ValdiGlassView*.cpp`（795）及头文件 | 只被 macOS 宿主使用，没有测试引用，共约 2800 行。随 macOS 宿主一起删 |
+
+Web 与 Android 两个宿主逐项对比（W / A 后是各自文件的行号）：
+
+| 职责 | Web | Android | 说明 |
+|---|---|---|---|
+| 模块加载器 | W107-137 | A233-266 | 除日志外完全相同 |
+| 运行时启动 | W480-501 | A464-485 | 逐个参数相同 |
+| 字体、资源、视图管理器 | W447-451 | A422-427 | 重复。**Web 注册成了 Android 平台（W451）** |
+| JS 引擎 | QuickJS，有空指针检查（W442） | Hermes，无检查（A419） | 不一致 |
+| 运行时监听器 | 回调里同步重新布局（W458-478） | 推迟到主队列并去重（A432-462） | 不一致；两边都捕获裸的会话指针 |
+| 根视图模型 | 标题、紧凑、安全区、键盘高度、输入框底边（W308-316） | 标题、紧凑、安全区（A307-313） | **Android 从不上报键盘高度和输入框位置** |
+| 视口与密度 | W507-536 | A509-545 | 密度存在五处。**两个宿主在改尺寸时都不更新运行时的密度。** Android 在取锁前写 `density` / `width_pts`（A513-515） |
+| 触摸转事件 | W625-693 | A573-705，帧里还有一份 A755-788 | 时钟偏移与位移的计算**共有 5 份** |
+| 滚轮 | W696-731 | **没有** | 缺口 |
+| 文本输入 | `WasmTextInputHost`（W164-226） | **没有**：`nativeIme*`、`nativeEditCommand` 是空函数（A707-717） | 缺口：Android 上输入框无法输入 |
+| 帧推进 | W737-762 | A792-814 | 结构相同 |
+| 无变化跳过 | 场景哈希加图集脏标记（W771-776） | 宿主里没有 | 不一致 |
+| 帧规划 | 宿主里调用规划器（W807-813） | 没有 | 即 A 部分 |
+| 设备丢失恢复 | `neovaldi_invalidate_presentation`（W794-800） | 没有 | 缺口 |
+| 销毁 | **没有**：再次初始化直接替换会话，不销毁 | 析构 A344-364 | 见下 |
+
+Android 的线程与销毁（读代码得出的推断，需上机确认）：
+
+- 所有 JNI 入口都来自 UI 线程，排队的任务也在 UI 线程的 looper 上执行。`tree_mutex` 唯一的跨线程用途是 A213-215「正在销毁时在调用线程上内联执行」这个分支。
+- 先检查后入队的竞争：线程在 A213 读到「未在销毁」，在析构函数唯一一次排空（A349）之后才入队（A219），之后会永远阻塞在 A223；`fullTeardown()`（A355）又在等这个线程。
+- `wake_fd_` 在 UI 线程关闭（A144），`signalWake`（A195-199）可能在别的线程读它，有描述符被复用的隐患。
+- 每次 `surfaceCreated` / `surfaceDestroyed` 都会重建整个运行时（Java 122-203）。
+
+## B7. 宿主核心的设计
+
+新建平台无关的库 `valdi_glass/host/`（依赖运行时、绘图、场景；不含 JNI，不含 Emscripten），核心类型暂名 `EngineSession`。
+
+**进核心的**
+
+- 模块加载器、日志适配、运行时启动。
+- 运行时监听器，统一一种策略：重新布局一律推迟到主队列。
+- 根组件挂载。
+- 视口、密度、安全区、键盘合成**一个** `SurfaceMetrics`，由唯一的 `apply()` 推给资源、图层根、视图树，并在密度变化时更新运行时。
+- 指针管线：`pointer(action, x, y, timeMs)`、`wheel(...)`、`hover(u, v)`，时钟偏移和位移只实现一次。
+- 实现 `ITextInputHost` 的适配器，持有唯一的活动输入会话（W164-226 几乎原样搬过来）。
+- 脏标记，以及 `stepAndBuild(now)`，返回「是否变化、场景、图集」，含场景哈希跳过。
+- 调用帧规划器；`invalidatePresentation()`。
+- 有序销毁：停止接收、排空、销毁图层根、`fullTeardown()`、释放队列。
+
+**平台接口 `IHostPlatform`（要窄）**
+
+- 主线程调度器与排空
+- JS 引擎类型
+- 平台类型（显式选择，修掉 Web 注册成 Android 的问题）
+- 时钟
+- 文本输入：开始、结束、设置选区、设置文本
+- 请求下一帧（可选）
+
+呈现留在宿主：拿到帧结果后，Web 导出头部给页面，Android 调渲染器。
+
+**所有权与线程**
+
+- 会话按约定单线程，创建它的线程即引擎线程，每个公开方法断言线程。
+- 其他线程只能经调度器进入。Android 的调度器保留 eventfd 与 ALooper，去掉「销毁时内联执行」分支。
+- 销毁由会话自己完成，期间持续排空自己的队列直到运行时关闭。竞争随之消失，`tree_mutex` 可以删除。
+- 监听器不捕获裸的会话指针，用弱引用或在销毁时取消。
+
+**展馆不进核心**
+
+- 会话接收 `RootSpec { 组件路径, 由 SurfaceMetrics 生成视图模型的函数 }`。
+- `valdi_backend/include/valdi_glass_host/GalleryRoot.hpp` 留在原处提供这个函数。核心不知道「紧凑」「标题」这些键名。
+
+## B8. 宿主核心的阶段
+
+| 阶段 | 内容 | 规模 | 风险 | 验收 |
+|---|---|---|---|---|
+| H0 | 锁定现有行为：一个脱离 Emscripten 链接会话代码的无头测试（Wasm 宿主本来就能不带 Emscripten 编译，W39-44），喂入固定的输入序列，记录每帧的场景哈希；另存一组当前 Wasm 构建的软件渲染截图 | 中 | 低 | 基准连续 3 次运行稳定 |
+| H1 | 从 Wasm 宿主抽出核心。Wasm 文件只剩导出函数、文本输入的 JS 胶水、头部同步、计划导出（估计从 825 行降到约 300 行） | 中 | 中：排空时机、挂载顺序 | H0 的哈希序列不变；截图逐像素不变；页面里走一遍文本输入、滚轮、键盘高度、设备丢失 |
+| H2 | 在核心里一次性修：显式平台类型、密度更新、Wasm 销毁、推迟布局 | 小 | 低到中：平台类型会影响滚动器与类名解析（`SnapDrawingViewManager.cpp:378`） | 同一组基准，逐项审查预期内的差异 |
+| H3 | Android 接入核心。JNI 文件只剩表面与渲染器、调度器、像素到点的换算、移动事件合并（估计从 850 行降到约 350 行）；删 `tree_mutex` | 中 | **高：必须有 NDK 和真机** | `.so` 能构建；真机上用 systrace 的 `VG.*` 段；表面销毁重建 50 次、负载下旋转，验证销毁竞争；前后帧耗时对比 |
+| H4 | 补 Android 的缺口：文本输入（Java `InputConnection` ↔ `nativeIme*`）、键盘高度（`WindowInsets`）、滚轮与悬停、哈希跳过、帧规划器（依赖 A 部分） | 中到大 | 中 | 手工输入法测试（中文组字、密文）、输入框避让键盘 |
+| H5 | macOS 宿主基于核心和 `rhi_metal.mm` 重写；删除旧宿主与旧桥（约 2800 行）；更新 `README.md:92`、`SPEC.md:52` | 中 | 低 | macOS 上运行；与 Wasm 软件渲染截图做像素对比 |
+
+H0–H2 不依赖分叉回收，可以并行。H1 里对 `snap_drawing/...` 头文件只按路径包含（两个宿主现在就是这样），这样 S2 换依赖时宿主只需改 BUILD。
+
+## B9. 开工前需要定的事
+
+| # | 问题 | 建议 |
+|---|---|---|
+| F1 | 600 行滚动、弹簧、速度、文本排版的行为改动：改上游默认值、做成可选档位、还是放弃？ | 做成宿主选择的运行时档位，默认是上游行为；其中 Snap 可能接受的单项另行提给上游。否则每次合并上游都要重打一遍，上游的滚动测试也无法作为验收 |
+| F2 | 缺 Skia 模块的四个文件：在上游文件里加 `#if`，还是 `_glass.cpp` 同级文件？ | 同级文件，上游源码零差异 |
+| F3 | 每层的玻璃状态：不透明槽位、`#if` 成员、还是旁路表？ | 不透明槽位 |
+| F4 | glass 配置下图片解码、SVG、Lottie 是否永久关闭？ | S2 之前必须定，它决定同级文件要做多少。展馆至少需要 PNG / JPEG 解码 |
+| F5 | Web 的平台类型：Android（现状）、iOS、还是新增？ | 先传 iOS（与强制 iOS 滚动器、macOS 的惯例一致），并去掉写死的滚动器选择。新增平台类型是上游范围的改动 |
+| F6 | 是否重建上游历史（快照分支加记录基点）？ | 是，放在 S0。没有基点，跟随上游在机制上做不到 |
+| F7 | Android 宿主是产品还是演示？ | 是产品则 H3、H4 都必须做；是演示则只做 H3，把 H4 列为已知缺口 |
+| F8 | macOS 旧宿主在替代品出来之前就删吗？ | 建议现在删。这是唯一会去掉一个可运行目标的决定，需要明确同意 |
+| F9 | 防漂移检查（S0）是否立刻拦截合并？ | 是 |
+
+---
+
+# C. 建议的总顺序
+
+1. **S0 与 H0、阶段 0 同时做。** 三者都是「先能量，再动手」：防漂移检查与上游基点、宿主行为基准、原生基准图。
+2. **H1、H2**（Web 宿主抽核心）与 **S1a**（上游修复）并行，都能在没有真机的环境里验证。
+3. **H5（macOS 迁到图层树路径）** 提前到 A 部分阶段 2 之前，否则 Metal 没有真实场景可测。
+4. **A 部分阶段 1–3** 在 Android 上默认关闭地推进。
+5. **S2、S3** 回收分叉。F1 定不下来不影响 S2，但会让 S4 删不掉目录。
+6. **H3、H4** 与 **A 部分阶段 4** 需要真机，放在一起做。
+7. **A 部分阶段 5、S4** 收尾删除。
+
+---
+
+# D. 其他已知遗留（规模较小，可穿插）
+
+- **矩形的模式仍藏在浮点数里**（`shaders/valdi_glass.wgsl:519–583`、`SkipGlassSceneBuilder.cpp:437`）：光晕靠 `grad_angle < -0.5`，辉光靠负的 `border_width`，旋转藏在 `radii` 里，键帽靠 `squircle_n ≈ 4.5`。玻璃实例已经改成显式模式位，矩形没有：`QuadInstance` 没有标志字，要改就得在着色器、原生渲染器、场景三处重排 `clip_id`。建议和 A 部分的 QuadSimple 变体一起做。
+- **距离场玻璃不受裁剪**：`JfaGlassInstance` 没有裁剪编号。
+- **玻璃的裁剪编号只有 16 位。**
+- **图集淘汰是整体重置**，大于 512 像素的图片直接丢弃。
+- **场景构建器自己算光标和滚动条的几何**，应由图层提供。
+- **页面为了给系统栏取色而回读像素**（`web/index.html`），应由引擎直接报告边缘颜色。
+- **材质面板打开到约 24% 之前是透镜**（`valdi_tsx_app/src/overlays/MaterialSheet.tsx:70`，模糊值随进度从 0.15 起），看起来是无意的。显式声明为磨砂会改变打开过程的观感，需要在真机上看过再定。
+- 多行输入框的光标定位、长文本在输入框里的横向滚动。
