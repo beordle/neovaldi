@@ -69,7 +69,8 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
             // The chosen theme sits under the selection pill a tab bar and a segmented control use.
             <LiquidGlass
               {...GlassMaterials.selection}
-              key={label}
+              // Not the key of the plain row this label has while another theme is chosen: the two are different components.
+              key={`chosen-${label}`}
               height={height.menuRow}
               borderRadius={radius.row}
               glassTint={selectionTint}
