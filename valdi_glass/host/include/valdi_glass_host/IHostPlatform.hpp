@@ -1,0 +1,75 @@
+#pragma once
+
+#include "valdi_core/JavaScriptEngineType.hpp"
+#include "valdi_core/cpp/Context/PlatformType.hpp"
+#include "valdi_core/cpp/Interfaces/ILogger.hpp"
+#include "valdi_core/cpp/Interfaces/IMainThreadDispatcher.hpp"
+#include "valdi_core/cpp/Utils/Shared.hpp"
+#include "valdi_core/cpp/Utils/StringBox.hpp"
+#include "valdi_core/cpp/Utils/TimePoint.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+namespace valdi_glass::host {
+
+// A range of a field's text in UTF-16 code units. With start == end it is a caret.
+struct TextRange {
+    int32_t start = 0;
+    int32_t end = 0;
+};
+
+// What an EngineSession needs from the platform it runs on, and nothing more: presenting a
+// frame, the surface and the event sources stay with the host. Every call comes from the
+// engine thread, the one that created the session.
+class IHostPlatform {
+public:
+    virtual ~IHostPlatform() = default;
+
+    // --- The engine thread's queue ---------------------------------------------------------
+
+    // How the runtime's other threads get work onto the engine thread. Asked for once.
+    virtual Valdi::Ref<Valdi::IMainThreadDispatcher> mainThreadDispatcher() = 0;
+    // Runs what is queued for the engine thread now and returns how many tasks ran. A platform
+    // without threads also runs the runtime's own queues here. The session calls this until it
+    // returns zero.
+    virtual size_t drain() = 0;
+    // The session is gone: the queue takes no more work and drops what it holds.
+    virtual void shutdownDispatcher() = 0;
+
+    // --- What the runtime is created with ---------------------------------------------------
+
+    virtual snap::valdi_core::JavaScriptEngineType javaScriptEngine() const = 0;
+    // Which platform's view classes, scroll physics and module variants the runtime uses.
+    virtual Valdi::PlatformType platformType() const = 0;
+
+    // --- Clock and log ----------------------------------------------------------------------
+
+    // The clock pointer events are placed on and the layer tree is stepped by.
+    virtual Valdi::TimePoint now() const {
+        return Valdi::TimePoint::now();
+    }
+    virtual bool isLogEnabled(Valdi::LogType /*type*/) const {
+        return true;
+    }
+    virtual void log(Valdi::LogType type, const std::string& message) = 0;
+
+    // --- The platform's input method --------------------------------------------------------
+    // One field edits at a time; the session keeps track of which. What the input method then
+    // holds comes back through EngineSession::textInputUpdate / Commit / Cancel.
+
+    virtual void beginTextInput(const Valdi::StringBox& text, TextRange selection, bool secure) = 0;
+    virtual void endTextInput() = 0;
+    // The field moved its selection itself.
+    virtual void setTextInputSelection(TextRange selection) = 0;
+    // The field's owner replaced its text while it was being edited.
+    virtual void setTextInputText(const Valdi::StringBox& text, TextRange selection) = 0;
+
+    // --- Optional ---------------------------------------------------------------------------
+
+    // Something changed outside a frame: a host that does not render continuously schedules one.
+    virtual void requestFrame() {}
+};
+
+} // namespace valdi_glass::host

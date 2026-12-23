@@ -264,7 +264,7 @@
 
 | 宿主 | 文件 | 结论 |
 |---|---|---|
-| Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp`（825 行） | 保留 |
+| Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp`（H1 前 825 行，现 418 行；下表 W 行号指 H1 前的版本）、核心 `host/`（`EngineSession.cpp` 651 行，头文件 394 行） | 保留 |
 | Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）、`android/app/java/com/valdiglass/ValdiGlassSurfaceView.java`（296 行） | 保留 |
 | macOS | `valdi_backend/demo/official_valdi_metal_host.mm`（688 行） | 旧线：不显示 TSX 展馆，界面是 C++ 里搭的。核心建好后重写 |
 | 旧桥 | `src/valdi_bridge.cpp`（1027）、`include/valdi_glass/valdi_bridge.hpp`（250）、`valdi_backend/src/ValdiGlassView*.cpp`（795）及头文件 | 只被 macOS 宿主使用，没有测试引用，共约 2800 行。随 macOS 宿主一起删 |
@@ -345,6 +345,21 @@ Android 的线程与销毁（读代码得出的推断，需上机确认）：
 | H3 | Android 接入核心。JNI 文件只剩表面与渲染器、调度器、像素到点的换算、移动事件合并（估计从 850 行降到约 350 行）；删 `tree_mutex` | 中 | **高：必须有 NDK 和真机** | `.so` 能构建；真机上用 systrace 的 `VG.*` 段；表面销毁重建 50 次、负载下旋转，验证销毁竞争；前后帧耗时对比 |
 | H4 | 补 Android 的缺口：文本输入（Java `InputConnection` ↔ `nativeIme*`）、键盘高度（`WindowInsets`）、滚轮与悬停、哈希跳过、帧规划器（依赖 A 部分） | 中到大 | 中 | 手工输入法测试（中文组字、密文）、输入框避让键盘 |
 | H5 | macOS 宿主基于核心和 `rhi_metal.mm` 重写；删除旧宿主与旧桥（约 2800 行）；更新 `README.md:92`、`SPEC.md:52` | 中 | 低 | macOS 上运行；与 Wasm 软件渲染截图做像素对比 |
+| | *H0 部分完成*：`//valdi_glass/host:host_types_test` 覆盖指针时钟偏移、位移与 `SurfaceMetrics`；13 个页面状态的软件渲染截图基准连续两次逐像素一致。脱离 Emscripten 的会话无头测试未做（原生链接整套运行时在云端容器里要重建约一万个动作） | | | |
+| | *H1 已完成*：`host/` 下的 `EngineSession` 与 `IHostPlatform`，Wasm 宿主 825 → 418 行（比估计多出的是场景头部同步和调度队列）；13 个页面状态与抽取前逐像素相同 | | | |
+| | *H2 部分完成*：Wasm 有了有序销毁（再次 `neovaldi_init` 先销毁旧会话）；平台类型成为 `IHostPlatform::platformType()` 的显式选择，取值未变（等 F5）。密度更新与推迟布局未做：监听器回调发生在视图事务结束之前，推迟会把布局移出该事务，静态截图证明不了逐帧相同 | | | |
+
+**H1 做完后已知、H3 必须处理的不合之处**（核心现在的行为沿用 Web 宿主）：
+
+1. 重新布局的时机：Android 推迟并合并，核心在回调里同步布局。`onContextLayoutBecameDirty` 在视图事务结束前触发，推迟会把布局移出创建视图的那个事务。H3 要么选定一种策略，要么上机验证。
+2. 销毁：核心在 `fullTeardown()` 期间不排空队列。去掉「销毁时内联执行」分支后，此刻正在做同步派发的 JS 线程仍会死锁。B7 里「持续排空直到运行时关闭」还没有实现。
+3. 核心在每个指针事件之后排空队列，Android 现在只在之前排空，输入回调里的工作会变多。
+4. 哈希跳过对 Android 是新行为：表面或渲染器重建后必须调用 `invalidatePresentation()`。
+5. 根未挂载时 Android 提前返回，核心照常推进。
+6. 线程断言是普通 `assert`，发布构建里不生效。
+7. 密度在改尺寸时仍不更新运行时（`boot()` 里有待办）。
+
+留在 JNI 里且与接口相容的：像素到点的换算、移动事件合并（在 `stepAndBuild` 前用一次 `pointer(Move)` 冲刷）、动作 6 映射为抬起、陀螺仪死区、线程工厂。
 
 H0–H2 不依赖分叉回收，可以并行。H1 里对 `snap_drawing/...` 头文件只按路径包含（两个宿主现在就是这样），这样 S2 换依赖时宿主只需改 BUILD。
 

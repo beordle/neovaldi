@@ -8,7 +8,11 @@ cc_library(
     hdrs = ["include/valdi_glass_host/GalleryRoot.hpp"],
     includes = ["include"],
     visibility = ["//visibility:public"],
-    deps = ["//valdi_core:valdi_core_cc"],
+    deps = [
+        "//valdi_core:valdi_core_cc",
+        "//valdi_glass/host:host_types",
+        "//valdi_glass/host:root_spec",
+    ],
 )
 
 cc_library(
@@ -110,6 +114,7 @@ cc_binary(
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_scene",
         "//valdi_glass:valdi_glass_wasm",
+        "//valdi_glass/host:host_core",
         "//valdi_glass/skip_drawing:skip_drawing",
         "//valdi_glass/skip_drawing:valdi_skip_drawing",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",

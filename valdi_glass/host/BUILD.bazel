@@ -1,0 +1,59 @@
+# The platform-neutral host core: one running Valdi app drawn as a Glass scene. No Emscripten,
+# no JNI; a host supplies an IHostPlatform and presents the frames. See PLAN.md B7.
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+
+# Surface metrics and the pointer clock: plain arithmetic, no runtime behind it.
+cc_library(
+    name = "host_types",
+    hdrs = [
+        "include/valdi_glass_host/PointerTimeline.hpp",
+        "include/valdi_glass_host/SurfaceMetrics.hpp",
+    ],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+)
+
+# What a session mounts. Separate so that a root's own contract (GalleryRoot.hpp) can name it
+# without depending on the engine.
+cc_library(
+    name = "root_spec",
+    hdrs = ["include/valdi_glass_host/RootSpec.hpp"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":host_types",
+        "//valdi_core:valdi_core_cc",
+    ],
+)
+
+cc_library(
+    name = "host_core",
+    srcs = ["src/EngineSession.cpp"],
+    hdrs = [
+        "include/valdi_glass_host/EngineSession.hpp",
+        "include/valdi_glass_host/IHostPlatform.hpp",
+    ],
+    copts = ["-std=c++20", "-O2", "-fexceptions"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":host_types",
+        ":root_spec",
+        "//valdi:valdi_runtime_with_vm",
+        "//valdi_core:valdi_core_cc",
+        "//valdi_glass:valdi_glass_scene",
+        "//valdi_glass/skip_drawing:skip_drawing",
+        "//valdi_glass/skip_drawing:valdi_skip_drawing",
+    ],
+)
+
+cc_test(
+    name = "host_types_test",
+    size = "small",
+    srcs = ["tests/host_types_test.cpp"],
+    copts = ["-std=c++20"],
+    deps = [
+        ":host_types",
+        "@gtest//:gtest_main",
+    ],
+)

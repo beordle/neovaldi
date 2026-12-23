@@ -1,0 +1,118 @@
+#include "valdi_glass_host/PointerTimeline.hpp"
+#include "valdi_glass_host/SurfaceMetrics.hpp"
+
+#include <gtest/gtest.h>
+
+using valdi_glass::host::PointerTimeline;
+using valdi_glass::host::SurfaceMetrics;
+
+// --- PointerTimeline: event clock -----------------------------------------------------------
+
+TEST(PointerTimeline, UnstampedEventHappensNow) {
+    PointerTimeline timeline;
+    EXPECT_EQ(timeline.engineSeconds(12.5, 0.0, true), 12.5);
+    EXPECT_EQ(timeline.engineSeconds(13.0, -1.0, false), 13.0);
+    // An unstamped event measures no offset: the next stamped one still does.
+    EXPECT_DOUBLE_EQ(timeline.engineSeconds(20.0, 5000.0, false), 20.0);
+}
+
+TEST(PointerTimeline, FirstStampedEventIsPlacedAtNow) {
+    PointerTimeline timeline;
+    EXPECT_DOUBLE_EQ(timeline.engineSeconds(100.0, 4000.0, false), 100.0);
+}
+
+TEST(PointerTimeline, EventsOfAGestureKeepThePlatformsSpacing) {
+    PointerTimeline timeline;
+    EXPECT_DOUBLE_EQ(timeline.engineSeconds(100.0, 4000.0, true), 100.0);
+    // Delivered 50 ms late, stamped 16 ms after the down: it happened 16 ms after the down.
+    EXPECT_DOUBLE_EQ(timeline.engineSeconds(100.050, 4016.0, false), 100.016);
+    EXPECT_DOUBLE_EQ(timeline.engineSeconds(100.300, 4032.0, false), 100.032);
+}
+
+TEST(PointerTimeline, AGestureStartMeasuresTheOffsetAgain) {
+    PointerTimeline timeline;
+    timeline.engineSeconds(100.0, 4000.0, true);
+    // The clocks drifted apart by 0.5 s between gestures.
+    EXPECT_DOUBLE_EQ(timeline.engineSeconds(110.5, 14000.0, true), 110.5);
+    EXPECT_DOUBLE_EQ(timeline.engineSeconds(110.6, 14010.0, false), 110.51);
+}
+
+TEST(PointerTimeline, AWheelDoesNotMeasureTheOffsetAgain) {
+    PointerTimeline timeline;
+    timeline.engineSeconds(100.0, 4000.0, true);
+    // A wheel event never starts a gesture: it stays on the offset of the last one.
+    EXPECT_DOUBLE_EQ(timeline.engineSeconds(107.0, 9000.0, false), 105.0);
+}
+
+// --- PointerTimeline: movement ---------------------------------------------------------------
+
+TEST(PointerTimeline, AGestureStartMovesNothing) {
+    PointerTimeline timeline;
+    timeline.advance(10.0f, 10.0f, true);
+    timeline.advance(40.0f, 50.0f, false);
+    const auto delta = timeline.advance(200.0f, 300.0f, true);
+    EXPECT_EQ(delta.dx, 0.0f);
+    EXPECT_EQ(delta.dy, 0.0f);
+}
+
+TEST(PointerTimeline, MovesAreMeasuredFromTheEventBefore) {
+    PointerTimeline timeline;
+    timeline.advance(10.0f, 20.0f, true);
+    auto delta = timeline.advance(13.0f, 18.0f, false);
+    EXPECT_EQ(delta.dx, 3.0f);
+    EXPECT_EQ(delta.dy, -2.0f);
+    delta = timeline.advance(13.0f, 28.0f, false);
+    EXPECT_EQ(delta.dx, 0.0f);
+    EXPECT_EQ(delta.dy, 10.0f);
+    // The up is an event like any other: where the finger lifts counts from the last move.
+    delta = timeline.advance(14.0f, 28.0f, false);
+    EXPECT_EQ(delta.dx, 1.0f);
+    EXPECT_EQ(delta.dy, 0.0f);
+}
+
+// --- SurfaceMetrics --------------------------------------------------------------------------
+
+TEST(SurfaceMetrics, SanitizedClampsWhatTheEngineCannotLayOut) {
+    SurfaceMetrics metrics;
+    metrics.widthPts = 0.0f;
+    metrics.heightPts = -5.0f;
+    metrics.density = 0.5f;
+    metrics.safeArea = {-1.0f, 2.0f, -3.0f, 4.0f};
+    metrics.keyboardInset = -10.0f;
+    metrics.editingFieldBottom = 123.0f;
+    const auto out = metrics.sanitized();
+    EXPECT_EQ(out.widthPts, 1.0f);
+    EXPECT_EQ(out.heightPts, 1.0f);
+    EXPECT_EQ(out.density, 1.0f);
+    EXPECT_EQ(out.safeArea, (valdi_glass::host::SafeArea{0.0f, 2.0f, 0.0f, 4.0f}));
+    EXPECT_EQ(out.keyboardInset, 0.0f);
+    EXPECT_EQ(out.editingFieldBottom, 123.0f);
+}
+
+TEST(SurfaceMetrics, SanitizedLeavesValidMetricsAlone) {
+    SurfaceMetrics metrics;
+    metrics.widthPts = 393.0f;
+    metrics.heightPts = 852.0f;
+    metrics.density = 3.0f;
+    metrics.safeArea = {47.0f, 0.0f, 34.0f, 0.0f};
+    metrics.keyboardInset = 340.0f;
+    metrics.editingFieldBottom = 627.5f;
+    EXPECT_EQ(metrics.sanitized(), metrics);
+}
+
+TEST(SurfaceMetrics, SameSurfaceIgnoresInsets) {
+    SurfaceMetrics a;
+    a.widthPts = 393.0f;
+    a.heightPts = 852.0f;
+    a.density = 3.0f;
+    SurfaceMetrics b = a;
+    b.safeArea.top = 47.0f;
+    b.keyboardInset = 340.0f;
+    EXPECT_TRUE(a.sameSurface(b));
+    EXPECT_NE(a, b);
+    b.density = 2.0f;
+    EXPECT_FALSE(a.sameSurface(b));
+    b = a;
+    b.widthPts = 600.0f;
+    EXPECT_FALSE(a.sameSurface(b));
+}

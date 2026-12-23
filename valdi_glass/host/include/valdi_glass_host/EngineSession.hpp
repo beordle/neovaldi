@@ -1,0 +1,194 @@
+#pragma once
+
+#include "valdi_glass/frame_plan.hpp"
+#include "valdi_glass/scene.hpp"
+#include "valdi_glass/text_atlas.hpp"
+#include "valdi_glass_host/IHostPlatform.hpp"
+#include "valdi_glass_host/PointerTimeline.hpp"
+#include "valdi_glass_host/RootSpec.hpp"
+#include "valdi_glass_host/SurfaceMetrics.hpp"
+
+#include "snap_drawing/cpp/Utils/Geometry.hpp"
+#include "valdi/snap_drawing/Glass/SkipGlassSceneBuilder.hpp"
+#include "valdi_core/cpp/Utils/Shared.hpp"
+#include "valdi_core/cpp/Utils/Value.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace Valdi {
+class IResourceLoader;
+class IRuntimeListener;
+class Runtime;
+class RuntimeManager;
+class ViewManagerContext;
+class ViewNodeTree;
+} // namespace Valdi
+
+namespace snap::drawing {
+class FontManager;
+class LayerRoot;
+class Resources;
+class SnapDrawingViewManager;
+} // namespace snap::drawing
+
+namespace valdi_glass::host {
+
+enum class PointerAction { Down, Up, Move, Cancel };
+
+// What one step of the session produced. The scene and the atlas are the session's and stay
+// valid until its next step; a host presents them only when `changed` is set.
+struct FrameResult {
+    bool changed = false;
+    const GlassScene* scene = nullptr;
+    TextAtlas* atlas = nullptr;
+    // How long the step and the scene build took, for a host's diagnostics.
+    float buildMs = 0.0f;
+};
+
+// One running Valdi app drawn as a Glass scene: the runtime, its root component, the layer tree
+// it renders into, and the scene built from that tree each frame. A host owns one, feeds it the
+// surface's metrics and input, steps it once per frame and presents what comes back.
+//
+// Single-threaded by contract: the thread that creates a session is its engine thread, and every
+// method, the destructor included, is called on it. Other threads reach the session only through
+// the platform's main-thread dispatcher.
+class EngineSession final {
+public:
+    // Boots the runtime and mounts `root`. Null when the platform's JavaScript engine is not
+    // linked in.
+    static std::unique_ptr<EngineSession> create(std::shared_ptr<IHostPlatform> platform,
+                                                 RootSpec root,
+                                                 const SurfaceMetrics& metrics);
+    // Tears down in order; see teardown().
+    ~EngineSession();
+
+    EngineSession(const EngineSession&) = delete;
+    EngineSession& operator=(const EngineSession&) = delete;
+
+    // --- Surface --------------------------------------------------------------------------
+
+    const SurfaceMetrics& metrics() const {
+        return _metrics;
+    }
+    // The one way metrics reach the engine: the drawing resources, the layer root, the view
+    // tree's viewport and layout, and the root component's view model when RootSpec makes a
+    // different one from them. Also the way to have the view model made again after something
+    // else it depends on changed.
+    void apply(const SurfaceMetrics& metrics);
+    // apply() with the keyboard covering `bottomPts` of the surface, and with the bottom of the
+    // field being edited as it is laid out now.
+    void setKeyboardInset(float bottomPts);
+
+    // --- Pointer --------------------------------------------------------------------------
+    // Positions are in points. `eventTimeMs` is the platform's stamp of the event on any
+    // monotonic clock, or zero for "now".
+
+    void pointer(PointerAction action, float xPts, float yPts, double eventTimeMs);
+    void wheel(float xPts, float yPts, float dxPts, float dyPts, double eventTimeMs);
+    // Where the light the glass reflects comes from, as a fraction of the surface. Not a touch.
+    void hover(float u, float v);
+
+    // --- Text input: what the platform's input method reports back -------------------------
+
+    // What the input method holds now. An empty composing range means nothing is being composed.
+    void textInputUpdate(std::string_view utf8Text, TextRange selection, TextRange composing);
+    void textInputCommit();
+    void textInputCancel();
+    // The focused field's frame in points; empty when no field is focused.
+    snap::drawing::Rect textInputFieldFrame() const;
+    // The text offset of the focused field nearest to a point of the surface.
+    int32_t textInputOffsetAt(float xPts, float yPts) const;
+
+    // --- Frames ---------------------------------------------------------------------------
+
+    // Runs what is queued, steps the layer tree to the platform's clock and builds the scene if
+    // anything may have changed. `changed` is set only when the scene differs from the one last
+    // handed out, or glyphs still need uploading.
+    FrameResult stepAndBuild();
+    // The steps that render the current scene. The list lasts until the next call.
+    const std::vector<FramePlanStep>& planFrame(const FramePlanInputs& inputs);
+    // The host lost what it was last given (a lost GPU device): the next step hands the scene
+    // out again and both atlases whole.
+    void invalidatePresentation();
+
+    const GlassScene& scene() const {
+        return _scene;
+    }
+    TextAtlas& atlas() {
+        return _atlas;
+    }
+
+    // Stops listening, runs what is queued, destroys the layer root, tears the runtime down and
+    // shuts the platform's queue, in that order. After it every method does nothing. The
+    // destructor calls it.
+    void teardown();
+
+private:
+    struct Link;
+    class LoggerAdapter;
+    class LayerListener;
+    class RuntimeListener;
+    class TextInputAdapter;
+
+    EngineSession(std::shared_ptr<IHostPlatform> platform, RootSpec root, const SurfaceMetrics& metrics);
+
+    bool boot();
+    void assertEngineThread() const;
+    void drain();
+    void markDirty();
+    void ensureRootLayerAttached();
+    void layoutTree();
+    void mountRoot();
+    bool syncRootViewModel();
+    void onContextRendered();
+    void onContextLayoutBecameDirty();
+    void onNeedsProcessFrame();
+
+    std::shared_ptr<IHostPlatform> _platform;
+    RootSpec _root;
+    SurfaceMetrics _metrics;
+    std::thread::id _engineThread;
+    // What listeners and queued tasks hold instead of the session; cleared on teardown.
+    std::shared_ptr<Link> _link;
+
+    TextAtlas _atlas;
+    GlassScene _scene;
+    FramePlanner _framePlanner;
+    snap::drawing::SkipGlassSceneBuilder _sceneBuilder;
+
+    Valdi::Ref<LoggerAdapter> _logger;
+    Valdi::Ref<Valdi::IMainThreadDispatcher> _dispatcher;
+    Valdi::Shared<Valdi::IResourceLoader> _resourceLoader;
+    Valdi::Ref<snap::drawing::FontManager> _fontManager;
+    Valdi::Ref<snap::drawing::Resources> _resources;
+    Valdi::Ref<snap::drawing::SnapDrawingViewManager> _viewManager;
+    Valdi::Ref<snap::drawing::LayerRoot> _layerRoot;
+    std::unique_ptr<LayerListener> _layerListener;
+    Valdi::Ref<TextInputAdapter> _textInput;
+
+    Valdi::Ref<Valdi::RuntimeManager> _runtimeManager;
+    Valdi::Ref<Valdi::ViewManagerContext> _viewManagerContext;
+    Valdi::Ref<Valdi::Runtime> _runtime;
+    std::shared_ptr<Valdi::IRuntimeListener> _runtimeListener;
+    Valdi::Ref<Valdi::ViewNodeTree> _viewNodeTree;
+    // The value of the view model the root component was last given.
+    Valdi::Value _rootViewModel;
+
+    PointerTimeline _pointerTimeline;
+    float _lightU = 0.28f;
+    float _lightV = 0.22f;
+    bool _treeDirty = true;
+    bool _frameDirty = true;
+    bool _rootAttached = false;
+    bool _tornDown = false;
+    // Hash of the scene last handed out, to tell a step that changed nothing. Empty until a
+    // scene has been handed out, and again once the host asks to be given it anew.
+    std::optional<uint64_t> _presentedSceneHash;
+};
+
+} // namespace valdi_glass::host

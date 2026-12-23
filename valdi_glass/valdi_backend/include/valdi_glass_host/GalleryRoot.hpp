@@ -2,7 +2,10 @@
 
 #include "valdi_core/cpp/Utils/StringCache.hpp"
 #include "valdi_core/cpp/Utils/ValueMap.hpp"
+#include "valdi_glass_host/RootSpec.hpp"
+#include "valdi_glass_host/SurfaceMetrics.hpp"
 
+#include <string>
 #include <string_view>
 
 // What every host tells the gallery's root component, and how. A host owns its surface, input
@@ -19,16 +22,6 @@ inline constexpr float kCompactMaxWidthPts = 600.0f;
 inline bool isCompactWidth(float widthPts) {
     return widthPts < kCompactMaxWidthPts;
 }
-
-// The edges of the surface that system UI covers, in points.
-struct SafeArea {
-    float top = 0.0f;
-    float right = 0.0f;
-    float bottom = 0.0f;
-    float left = 0.0f;
-
-    bool operator==(const SafeArea&) const = default;
-};
 
 struct GalleryRootMetrics {
     std::string_view title;
@@ -62,6 +55,24 @@ inline Valdi::Shared<Valdi::ValueConvertible> makeGalleryRootViewModel(const Gal
     (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(metrics.keyboardInset));
     (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(metrics.editingFieldBottom));
     return Valdi::makeShared<ViewModel>(Valdi::Value(map));
+}
+
+// The gallery as the root of an EngineSession (valdi_glass/host). `isCompact` decides the phone
+// layout from the metrics; without one the width decides.
+inline RootSpec galleryRootSpec(std::string title,
+                                Valdi::Function<bool(const SurfaceMetrics&)> isCompact = {}) {
+    return RootSpec{
+        galleryRootComponentPath(),
+        [title = std::move(title), isCompact = std::move(isCompact)](const SurfaceMetrics& metrics) {
+            return makeGalleryRootViewModel({
+                .title = title,
+                .compact = isCompact ? isCompact(metrics) : isCompactWidth(metrics.widthPts),
+                .safeArea = metrics.safeArea,
+                .keyboardInset = metrics.keyboardInset,
+                .editingFieldBottom = metrics.editingFieldBottom,
+            });
+        },
+    };
 }
 
 } // namespace valdi_glass::host
