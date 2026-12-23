@@ -74,6 +74,63 @@ struct ScopedArea {
     Rect pt;
 };
 
+// Passes every command on to the encoder of the frame and counts what it was asked for
+// (IGlassRenderer::set_measure_frame_work).
+class CountingEncoder final : public IRhiCommandEncoder {
+public:
+    CountingEncoder(IRhiCommandEncoder& enc, FrameWork& work) : enc_(enc), work_(work) {}
+
+    void begin_render_pass(RhiTextureHandle target, RhiLoadAction load_action, Vec4 clear_color, RhiRect render_area) override {
+        ++work_.passes;
+        uint64_t w = target.width, h = target.height;
+        if (render_area.valid()) {
+            const uint32_t x = std::min(render_area.x, target.width), y = std::min(render_area.y, target.height);
+            w = std::min(render_area.width, target.width - x);
+            h = std::min(render_area.height, target.height - y);
+        }
+        work_.pass_px += w * h;
+        enc_.begin_render_pass(target, load_action, clear_color, render_area);
+    }
+    void set_pipeline(RhiPipelineHandle pso) override { enc_.set_pipeline(pso); }
+    void set_vertex_bytes(uint32_t slot, const void* data, size_t bytes) override { enc_.set_vertex_bytes(slot, data, bytes); }
+    void set_vertex_buffer(uint32_t slot, RhiBufferHandle buf, size_t offset) override { enc_.set_vertex_buffer(slot, buf, offset); }
+    void set_fragment_bytes(uint32_t slot, const void* data, size_t bytes) override { enc_.set_fragment_bytes(slot, data, bytes); }
+    void set_fragment_buffer(uint32_t slot, RhiBufferHandle buf, size_t offset) override { enc_.set_fragment_buffer(slot, buf, offset); }
+    void set_fragment_texture(uint32_t slot, RhiTextureHandle tex) override { enc_.set_fragment_texture(slot, tex); }
+    void draw(uint32_t vertex_count, uint32_t instance_count, uint32_t first_instance) override {
+        ++work_.draw_calls;
+        enc_.draw(vertex_count, instance_count, first_instance);
+    }
+    void set_scissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override { enc_.set_scissor(x, y, width, height); }
+    void end_render_pass() override { enc_.end_render_pass(); }
+    void blit_texture(RhiTextureHandle src, uint32_t src_mip, RhiTextureHandle dst, uint32_t dst_mip, uint32_t width, uint32_t height) override {
+        copied(width, height);
+        enc_.blit_texture(src, src_mip, dst, dst_mip, width, height);
+    }
+    void blit_texture_region(RhiTextureHandle src, uint32_t src_mip, RhiTextureHandle dst, uint32_t dst_mip,
+                             uint32_t x, uint32_t y, uint32_t width, uint32_t height) override {
+        copied(width, height);
+        enc_.blit_texture_region(src, src_mip, dst, dst_mip, x, y, width, height);
+    }
+    void blit_texture_linear(RhiTextureHandle src, RhiTextureHandle dst) override {
+        copied(dst.width, dst.height);
+        enc_.blit_texture_linear(src, dst);
+    }
+    bool supports_inline_upload() const override { return enc_.supports_inline_upload(); }
+    void upload_texture_rows(RhiTextureHandle tex, const void* all_pixels, uint32_t bytes_per_row, uint32_t y0, uint32_t row_count) override {
+        enc_.upload_texture_rows(tex, all_pixels, bytes_per_row, y0, row_count);
+    }
+
+private:
+    void copied(uint32_t width, uint32_t height) {
+        ++work_.copies;
+        work_.copy_px += static_cast<uint64_t>(width) * height;
+    }
+
+    IRhiCommandEncoder& enc_;
+    FrameWork& work_;
+};
+
 // Snapshot of a single Compositor Layer's visible primitives for exact per-layer damage diffing.
 struct LayerSnapshot {
     bool valid = false;
@@ -105,6 +162,9 @@ public:
         // Read once: see IGlassRenderer::set_use_frame_plan.
         const char* env = std::getenv("VALDI_GLASS_FRAME_PLAN");
         use_plan_ = env != nullptr && env[0] == '1' && env[1] == '\0';
+        // Read once: see IGlassRenderer::set_frame_plan_retained.
+        const char* retain = std::getenv("VALDI_GLASS_FRAME_PLAN_RETAIN");
+        plan_retained_ = !(retain != nullptr && retain[0] == '0' && retain[1] == '\0');
     }
 
     ~RhiGlassRenderer() override {
@@ -153,6 +213,11 @@ public:
     }
     bool uses_frame_plan() const override { return use_plan_; }
     FramePlanStats last_frame_plan_stats() const override { return plan_stats_; }
+    // The planner forgets what it kept when the capability changes (FramePlanInputs).
+    void set_frame_plan_retained(bool on) override { plan_retained_ = on; }
+    bool frame_plan_retained() const override { return plan_retained_; }
+    void set_measure_frame_work(bool on) override { measure_work_ = on; }
+    FrameWork last_frame_work() const override { return work_; }
 
     uint64_t register_external_texture(const ExternalTextureDescriptor& desc) override {
         if (!dev_ || !dev_->is_valid()) return 0;
@@ -192,6 +257,22 @@ private:
                       uint32_t px_h,
                       RhiTextureHandle present_tex,
                       bool edr_passthrough) {
+        work_ = {};
+        if (measure_work_) {
+            CountingEncoder counting(enc, work_);
+            encode_frame_on_path(counting, scene, atlas, px_w, px_h, present_tex, edr_passthrough);
+        } else {
+            encode_frame_on_path(enc, scene, atlas, px_w, px_h, present_tex, edr_passthrough);
+        }
+    }
+
+    void encode_frame_on_path(IRhiCommandEncoder& enc,
+                              const GlassScene& scene,
+                              TextAtlas& atlas,
+                              uint32_t px_w,
+                              uint32_t px_h,
+                              RhiTextureHandle present_tex,
+                              bool edr_passthrough) {
         if (use_plan_) {
             execute_plan(enc, scene, atlas, px_w, px_h, present_tex, edr_passthrough);
         } else {
@@ -202,7 +283,7 @@ private:
     // A frame the device did not finish leaves the targets in an unknown state: the planner is
     // told that nothing it counted on is there.
     bool frame_ended(bool ok) {
-        if (!ok) plan_lost_ = kFrameLostPyramids | kFrameLostJfaFields;
+        if (!ok) plan_lost_ = kFrameLostAll;
         return ok;
     }
 
@@ -217,7 +298,7 @@ private:
         prev_overlay_snap_.valid = false;
         swap_initialized_.clear();
         swap_damage_.clear();
-        plan_lost_ |= kFrameLostPyramids;
+        plan_lost_ |= kFrameLostPyramids | kFrameLostLayers;
     }
 
     void init_demo_color_atlas() {
@@ -354,6 +435,7 @@ private:
                        float offset,
                        float snap_y_uv = 0.0f,
                        RhiRect roi = {}) {
+        ++work_.blur_passes;
         enc.begin_render_pass(dst, RhiLoadAction::DontCare, {0.0f, 0.0f, 0.0f, 1.0f}, roi);
         enc.set_pipeline(dev_->get_pipeline(shader_id));
         RhiBlurParams bp{1.0f / static_cast<float>(src.width), 1.0f / static_cast<float>(src.height), offset, snap_y_uv};
@@ -385,6 +467,7 @@ private:
                                float snap_y_uv,
                                RhiRect roi = {},
                                bool full_mip0 = true) {
+        ++work_.captures;
         const bool use_roi = roi.valid() &&
                              (static_cast<uint64_t>(roi.width) * roi.height * 100 <
                               static_cast<uint64_t>(px_w) * px_h * 75);
@@ -1064,21 +1147,6 @@ private:
         return d;
     }
 
-    // Whether every quad of the batch can take the cheaper pipeline that has no gradient, glow
-    // border or keycap shading. Not a decision of the plan yet (PLAN.md A3). A gradient is one
-    // of colour or of alpha alone: a quad that only fades out is not simple.
-    static bool quad_batch_is_simple(const DrawBatch& b, const GlassScene& scene) {
-        for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.quads.size(); ++k) {
-            const auto& q = scene.quads[b.offset + k];
-            float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b, da = q.fill_a - q.fill2_a;
-            if (q.border_width < -0.01f || std::fabs(q.squircle_n - 4.5f) < 0.06f ||
-                (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     // JFA glass `inst_index`, shaped by the distance field in `field`, into the open pass.
     void draw_jfa_glass(IRhiCommandEncoder& enc,
                         const GlassScene& scene,
@@ -1086,6 +1154,7 @@ private:
                         uint32_t inst_index,
                         RhiTextureHandle field,
                         RhiTextureHandle backdrop) {
+        ++work_.batch_draws;
         float jw = static_cast<float>(rt_jfa_a_.width);
         float jh = static_cast<float>(rt_jfa_a_.height);
         RhiJfaUniforms ju{
@@ -1118,6 +1187,7 @@ private:
                     RhiTextureHandle backdrop,
                     RhiTextureHandle jfa_field,
                     const GlassBatchDraw* glass = nullptr) {
+        if (b.kind != BatchKind::JfaGlass) ++work_.batch_draws; // draw_jfa_glass counts its own.
         if (b.kind == BatchKind::GlassBg || b.kind == BatchKind::GlassFg) {
             const GlassBatchDraw gd = glass ? *glass : choose_glass_draw(b, scene);
             RhiGlassBatchUniforms gbu{
@@ -1153,7 +1223,7 @@ private:
             enc.set_vertex_buffer(1, bufs.shadows, 0);
             enc.draw(6, b.count, b.offset);
         } else if (b.kind == BatchKind::Quad) {
-            enc.set_pipeline(dev_->get_pipeline(quad_batch_is_simple(b, scene) ? RhiShaderId::QuadSimple : RhiShaderId::Quad));
+            enc.set_pipeline(dev_->get_pipeline(FramePlanner::quad_batch_is_simple(scene, b) ? RhiShaderId::QuadSimple : RhiShaderId::Quad));
             enc.set_vertex_buffer(1, bufs.quads, 0);
             enc.draw(6, b.count, b.offset);
         } else if (b.kind == BatchKind::MonoSprite) {
@@ -1229,6 +1299,7 @@ private:
         enc.draw(6, 1, b.offset);
         enc.end_render_pass();
         enc.blit_texture_linear(rt_qtr_, target);
+        ++work_.batch_draws;
         return true;
     }
 
@@ -1556,9 +1627,10 @@ private:
     //   - whether the background is drawn again (hash_layer_batches here, GlassScene::background_hash there);
     //   - which JFA fields are kept (one, keyed by size and kind; the plan: kJfaFieldSlots, keyed
     //     by glyph and atlas packing).
-    // What this renderer adds on top (off-screen culling, retained content and overlay targets,
-    // damage areas, incremental present, the quarter-resolution mesh background, QuadSimple) is
-    // not in the plan.
+    // What this path adds on top by its own rules: off-screen culling, and its own retained
+    // content and overlay targets, layer hashes, damage areas and incremental present. The
+    // plan has the last four as the planner's decisions (FramePlanInputs::retained_layers);
+    // the ones below are what stage 5 of PLAN.md A4 deletes.
     void encode_scene(IRhiCommandEncoder& enc,
                       const GlassScene& scene,
                       TextAtlas& atlas,
@@ -1786,16 +1858,22 @@ private:
     }
 
     // ---------------------------------------------------------------------------------------
-    // The frame plan path (PLAN.md A4 stages 1-3). The FramePlanner decides the frame; this
+    // The frame plan path (PLAN.md A4 stages 1-4). The FramePlanner decides the frame; this
     // executes its steps in order and decides only what a GPU resource is. It is off unless
-    // IGlassRenderer::set_use_frame_plan turns it on, because it draws every frame in full:
-    // the retained content and overlay targets, the damage areas and the incremental present
-    // of encode_scene are not in the plan yet (stage 4).
+    // IGlassRenderer::set_use_frame_plan turns it on.
     //
-    // Three things here are still this renderer's own and not the plan's, each a draw the plan
+    // What is kept from frame to frame, what is redrawn and what part of the presented picture
+    // changed are the plan's too (FramePlanInputs::retained_layers): this renderer says that it
+    // has the Content and Composite targets, and does what the steps say with them. Nothing
+    // here hashes or compares a scene.
+    //
+    // Three things are still this renderer's own and not the plan's, each a draw the plan
     // names done more cheaply with the same result (PLAN.md A3): the quarter-resolution
-    // wallpaper, the QuadSimple pipeline, and on the down-only profile rendering the blur
-    // passes straight into the pyramid's levels instead of copying them there.
+    // wallpaper, the QuadSimple pipeline (by the planner's rule, FramePlanner::
+    // quad_batch_is_simple), and on the down-only profile rendering the blur passes straight
+    // into the pyramid's levels instead of copying them there. And one that is a matter of
+    // resources, not of the frame: which swapchain image is how many frames behind
+    // (present_final_texture), given the plan's Damage steps.
     // ---------------------------------------------------------------------------------------
 
 #if defined(__ANDROID__) || defined(VALDI_GLASS_MOBILE_PROFILE)
@@ -1806,6 +1884,7 @@ private:
 #else
     static constexpr bool kDownOnlyPyramid = false;
 #endif
+    static constexpr uint32_t kFrameLostAll = kFrameLostPyramids | kFrameLostJfaFields | kFrameLostLayers;
 
     static RhiRect rect_of_step(const FramePlanStep& st) {
         return {st.x0, st.y0, st.x1 > st.x0 ? st.x1 - st.x0 : 0u, st.y1 > st.y0 ? st.y1 - st.y0 : 0u};
@@ -1824,9 +1903,11 @@ private:
         return (views[1] && views[2] && views[3]) ? views : nullptr;
     }
 
-    // The texture a plan target is. On the down-only profile Half, Quarter and Eighth are the
-    // levels 1..3 of the pyramid being captured (`direct`), so the blur passes land where the
-    // plan's copies would put them.
+    // The texture a plan target is. The scene target of a plan without retained layers and the
+    // Composite target of one with them are the same texture: the planner keeps nothing across
+    // a change from one kind of plan to the other. On the down-only profile Half, Quarter and
+    // Eighth are the levels 1..3 of the pyramid being captured (`direct`), so the blur passes
+    // land where the plan's copies would put them.
     RhiTextureHandle plan_target(uint32_t target, const RhiTextureHandle* direct) const {
         switch (static_cast<FrameTarget>(target)) {
             case FrameTarget::Scene: return rt_scene_;
@@ -1835,6 +1916,8 @@ private:
             case FrameTarget::Eighth: return direct ? direct[3] : rt_eighth_;
             case FrameTarget::Blur2: return rt_blur2_;
             case FrameTarget::Blur1: return rt_blur1_;
+            case FrameTarget::Content: return rt_content_;
+            case FrameTarget::Composite: return rt_scene_;
         }
         return {};
     }
@@ -1857,7 +1940,7 @@ private:
                       uint32_t px_h,
                       RhiTextureHandle present_tex,
                       bool edr_passthrough) {
-        ensure_targets(px_w, px_h); // Reports new pyramids in plan_lost_.
+        ensure_targets(px_w, px_h); // Reports new targets in plan_lost_.
         ensure_atlas(enc, atlas);
         if (kDownOnlyPyramid && !plan_direct_levels(0)) {
             // A backend that cannot alias a pyramid level: the plan's targets, and its copies.
@@ -1869,9 +1952,10 @@ private:
         inputs.atlas_epoch = static_cast<uint32_t>(atlas_gen_);
         inputs.lost = plan_lost_;
         inputs.down_only_pyramid = kDownOnlyPyramid;
+        inputs.retained_layers = plan_retained_;
         const std::vector<FramePlanStep>& steps = planner_.plan(scene, inputs);
         // Until the whole plan has been executed, nothing it promises to leave behind is there.
-        plan_lost_ = kFrameLostPyramids | kFrameLostJfaFields;
+        plan_lost_ = kFrameLostAll;
 
         RhiFrameUniforms fu{
             scene.viewport_w, scene.viewport_h,
@@ -1886,55 +1970,76 @@ private:
         FramePlanStats stats;
         stats.steps = static_cast<uint32_t>(steps.size());
 
-        // The pass that draws into the scene target stays open across consecutive draws and is
-        // closed by the steps that read the scene target or render elsewhere.
-        bool scene_pass_open = false;
-        const auto begin_scene_pass = [&](RhiLoadAction load) {
-            enc.begin_render_pass(rt_scene_, load, scene.clear_color);
+        // The pass that draws into a target stays open across consecutive draws into the same
+        // part of it, and is closed by the steps that read a target or render elsewhere.
+        bool pass_open = false;
+        uint32_t pass_target = 0;
+        RhiRect pass_rect{};
+        const auto end_pass = [&]() {
+            if (pass_open) {
+                enc.end_render_pass();
+                pass_open = false;
+            }
+        };
+        const auto begin_pass = [&](RhiTextureHandle target, RhiRect rect, RhiLoadAction load) {
+            end_pass();
+            enc.begin_render_pass(target, load, scene.clear_color, rect);
             bind_frame_state(enc, fu, bufs);
-            scene_pass_open = true;
+            pass_open = true;
+            pass_target = target.id;
+            pass_rect = rect;
             ++stats.scene_passes;
         };
-        const auto ensure_scene_pass = [&]() {
-            if (!scene_pass_open) begin_scene_pass(RhiLoadAction::Load);
-        };
-        const auto end_scene_pass = [&]() {
-            if (scene_pass_open) {
-                enc.end_render_pass();
-                scene_pass_open = false;
+        // The pass a draw step draws in: into its target, inside its rectangle when it has one.
+        const auto ensure_pass = [&](const FramePlanStep& st) {
+            const RhiTextureHandle target = plan_target(st.dst, nullptr);
+            const RhiRect rect = rect_of_step(st);
+            if (pass_open && pass_target == target.id && pass_rect.x == rect.x && pass_rect.y == rect.y &&
+                pass_rect.width == rect.width && pass_rect.height == rect.height) {
+                return;
             }
+            begin_pass(target, rect, RhiLoadAction::Load);
         };
         // `rect` of level `src_level` of `src` to the same place in level `dst_level` of `dst`.
         const auto copy_rect = [&](RhiTextureHandle src, uint32_t src_level, RhiTextureHandle dst, uint32_t dst_level, RhiRect rect) {
             if (!rect.valid()) return;
             enc.blit_texture_region(src, src_level, dst, dst_level, rect.x, rect.y, rect.width, rect.height);
         };
+        const auto is_whole = [&](RhiRect rect) { return rect.x == 0 && rect.y == 0 && rect.width >= px_w && rect.height >= px_h; };
         // The pyramid whose levels the blur passes of the capture in progress build.
         uint32_t capture_pyramid = static_cast<uint32_t>(FramePyramid::Background);
+        // The Damage steps of the plan.
+        std::vector<RhiRect> damage;
 
         for (size_t si = 0; si < steps.size(); ++si) {
             const FramePlanStep& st = steps[si];
             switch (static_cast<FrameStepKind>(st.kind)) {
                 case FrameStepKind::ClearScene: {
-                    end_scene_pass();
+                    end_pass();
+                    const RhiTextureHandle target = plan_target(st.dst, nullptr);
                     // The wallpaper fast path stands in for the clear and the draw that follows it.
                     if (si + 1 < steps.size() && static_cast<FrameStepKind>(steps[si + 1].kind) == FrameStepKind::DrawBatch &&
-                        steps[si + 1].batch < scene.batches.size()) {
+                        steps[si + 1].batch < scene.batches.size() && steps[si + 1].dst == st.dst &&
+                        !rect_of_step(steps[si + 1]).valid()) {
                         const DrawBatch& first = scene.batches[steps[si + 1].batch];
                         if (first.layer == CompositorLayer::Background &&
-                            draw_quarter_res_wallpaper(enc, rt_scene_, first, scene, fu, bufs)) {
+                            draw_quarter_res_wallpaper(enc, target, first, scene, fu, bufs)) {
                             ++stats.draws;
                             ++si;
                             break;
                         }
                     }
-                    begin_scene_pass(RhiLoadAction::Clear);
+                    begin_pass(target, {}, RhiLoadAction::Clear);
                     break;
                 }
                 case FrameStepKind::RestoreBackground:
-                    end_scene_pass();
-                    copy_rect(plan_pyramid(st.pyramid), 0, rt_scene_, 0, rect_of_step(st));
-                    stats.background_kept = true;
+                    end_pass();
+                    copy_rect(plan_pyramid(st.pyramid), 0, plan_target(st.dst, nullptr), 0, rect_of_step(st));
+                    if (is_whole(rect_of_step(st))) {
+                        stats.background_kept = true;
+                    } else {
+                        ++stats.target_copies;
+                    }
                     break;
                 case FrameStepKind::DrawBatch: {
                     if (st.batch >= scene.batches.size()) break;
@@ -1943,14 +2048,14 @@ private:
                     glass.pso = glass_variant_pipeline(st.variant);
                     glass.merged = st.merged != 0u;
                     glass.interior = st.interior != 0u;
-                    ensure_scene_pass();
+                    ensure_pass(st);
                     draw_batch(enc, b, scene, atlas, fu, bufs, inv_scale, snap_y_uv, plan_pyramid(st.pyramid), {}, &glass);
                     ++stats.draws;
                     break;
                 }
                 case FrameStepKind::BuildJfaField: {
                     if (st.slot >= kJfaFieldSlots || st.batch >= scene.jfa_glasses.size()) break;
-                    end_scene_pass();
+                    end_pass();
                     RhiTextureHandle& field = jfa_fields_[st.slot];
                     if (!field) field = dev_->create_texture(rt_jfa_a_.width, rt_jfa_a_.height, RhiPixelFormat::RGBA32Float);
                     build_jfa_field(enc, st.batch, scene, bufs.jfas, field);
@@ -1959,26 +2064,27 @@ private:
                 }
                 case FrameStepKind::DrawJfaGlass:
                     if (st.slot >= kJfaFieldSlots || st.batch >= scene.jfa_glasses.size()) break;
-                    ensure_scene_pass();
+                    ensure_pass(st);
                     draw_jfa_glass(enc, scene, bufs, st.batch, jfa_fields_[st.slot], plan_pyramid(st.pyramid));
                     bind_frame_state(enc, fu, bufs);
                     ++stats.draws;
                     break;
                 case FrameStepKind::CopyToPyramid: {
-                    end_scene_pass();
+                    end_pass();
                     if (st.level == 0) {
                         ++stats.captures;
+                        ++work_.captures;
                         capture_pyramid = st.pyramid;
                     }
                     const RhiTextureHandle* direct = plan_direct_levels(st.pyramid);
                     // Rendered in place by the blur pass that built it.
-                    if (direct && st.level >= 1 && static_cast<FrameTarget>(st.src) != FrameTarget::Scene) break;
+                    if (direct && st.level >= 1) break;
                     copy_rect(plan_target(st.src, direct), 0, plan_pyramid(st.pyramid), st.level, rect_of_step(st));
                     break;
                 }
                 case FrameStepKind::BlurDown:
                 case FrameStepKind::BlurUp: {
-                    end_scene_pass();
+                    end_pass();
                     const RhiTextureHandle* direct = plan_direct_levels(capture_pyramid);
                     const RhiTextureHandle src = plan_target(st.src, direct);
                     const RhiTextureHandle dst = plan_target(st.dst, direct);
@@ -1992,14 +2098,35 @@ private:
                     ++stats.blur_passes;
                     break;
                 }
-                case FrameStepKind::Present:
-                    end_scene_pass();
-                    present_final_texture(enc, rt_scene_, present_tex, px_w, px_h, edr_passthrough,
-                                          /*use_incremental=*/false, std::vector<RhiRect>{});
+                case FrameStepKind::CopyTarget:
+                    end_pass();
+                    copy_rect(plan_target(st.src, nullptr), 0, plan_target(st.dst, nullptr), 0, rect_of_step(st));
+                    ++stats.target_copies;
                     break;
+                case FrameStepKind::Damage: {
+                    const RhiRect rect = rect_of_step(st);
+                    if (!rect.valid()) break;
+                    damage.push_back(rect);
+                    ++stats.damage_rects;
+                    stats.damage_px += static_cast<uint64_t>(rect.width) * rect.height;
+                    break;
+                }
+                case FrameStepKind::Present: {
+                    end_pass();
+                    stats.presented = st.src;
+                    // The scene target may differ anywhere from what was shown; a kept target
+                    // differs inside the plan's Damage steps.
+                    bool in_part = static_cast<FrameTarget>(st.src) != FrameTarget::Scene;
+                    for (const RhiRect& rect : damage) {
+                        if (is_whole(rect)) in_part = false;
+                    }
+                    if (!in_part) damage.clear();
+                    present_final_texture(enc, plan_target(st.src, nullptr), present_tex, px_w, px_h, edr_passthrough, in_part, damage);
+                    break;
+                }
             }
         }
-        end_scene_pass();
+        end_pass();
         plan_stats_ = stats;
         plan_lost_ = 0;
 
@@ -2008,9 +2135,11 @@ private:
             static int s_dbg = 0;
             if (++s_dbg <= 12 || (s_dbg % 20 == 0)) {
                 __android_log_print(ANDROID_LOG_INFO, "ValdiGlassOfficial",
-                                    "FramePlan: steps=%u draws=%u captures=%u blurs=%u jfa_fields=%u passes=%u bg_kept=%d",
+                                    "FramePlan: steps=%u draws=%u captures=%u blurs=%u jfa_fields=%u passes=%u bg_kept=%d "
+                                    "copies=%u damage=%u/%llupx shown=%u",
                                     stats.steps, stats.draws, stats.captures, stats.blur_passes, stats.jfa_fields,
-                                    stats.scene_passes, stats.background_kept ? 1 : 0);
+                                    stats.scene_passes, stats.background_kept ? 1 : 0, stats.target_copies, stats.damage_rects,
+                                    static_cast<unsigned long long>(stats.damage_px), stats.presented);
             }
         }
 #endif
@@ -2065,9 +2194,12 @@ private:
 
     // The frame plan path.
     bool use_plan_ = false;
+    bool plan_retained_ = true;
+    bool measure_work_ = false;
+    FrameWork work_{};
     FramePlanner planner_;
     // kFrameLost* bits to report with the next plan: all of it before the first planned frame.
-    uint32_t plan_lost_ = kFrameLostPyramids | kFrameLostJfaFields;
+    uint32_t plan_lost_ = kFrameLostPyramids | kFrameLostJfaFields | kFrameLostLayers;
     RhiTextureHandle jfa_fields_[kJfaFieldSlots]{};
     RhiPixelFormat scene_fmt_ = RhiPixelFormat::RGBA16Float;
     FramePlanStats plan_stats_{};
