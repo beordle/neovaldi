@@ -26,6 +26,7 @@ for required in \
   "icons/icon-512.png" \
   "icons/apple-touch-icon.png" \
   "rhi_webgpu.mjs" \
+  "emoji_raster.mjs" \
   "scene_abi.mjs" \
   "valdi_glass.wgsl" \
   "wasm/neovaldi_wasm_bin.js" \

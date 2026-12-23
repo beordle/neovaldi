@@ -124,6 +124,7 @@
 
   <script type="module">
     import { WebGpuGlassRhi } from './rhi_webgpu.mjs';
+    import { createEmojiRasterizer } from './emoji_raster.mjs';
     import { SceneHeader } from './scene_abi.mjs';
     import createNeoValdiModule from './wasm/neovaldi_wasm_bin.js';
 
@@ -239,6 +240,8 @@
           Promise.all(FONTS.map((font) => fetchFont(font.url))),
         ]);
         FONTS.forEach((font, i) => registerFont(mod, fontBytes[i], font.family));
+        // Colour emoji: the browser draws each one once, the engine keeps and draws the picture.
+        mod.emojiRaster = createEmojiRasterizer();
 
         // A negative layout mode lets the engine pick the phone or desktop layout from the width.
         const AUTO_LAYOUT = -1;
