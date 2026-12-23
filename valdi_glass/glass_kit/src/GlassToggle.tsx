@@ -1,9 +1,13 @@
 import { Component } from 'valdi_core/src/Component';
+import { GlassFocusKeys } from './GlassFocusKeys';
+import { GlassKeyPress } from './GlassKeys';
+import { GlassMotion } from './GlassMotion';
 import { PressableComponent } from './GlassPress';
 import { GLASS_CONTROL_SIZES, touchExtension } from './GlassMetrics';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
+import { toggleAfter } from './GlassValueKeys';
 
 const { width: TRACK_WIDTH, height: TRACK_HEIGHT, knobInset: KNOB_INSET } = GLASS_CONTROL_SIZES.toggle;
 const KNOB_SIZE = TRACK_HEIGHT - KNOB_INSET * 2;
@@ -23,7 +27,11 @@ export interface GlassToggleViewModel {
   enabled?: boolean;
 }
 
-/** A capsule switch. The knob stretches under the finger and springs between its two positions. */
+/**
+ * A capsule switch. The knob stretches under the finger and springs between its two positions.
+ * With keyboard focus, Enter and the space bar flip it, and the arrows set it: the one that
+ * points the way the layout runs, or up, turns it on, the other two off.
+ */
 export class GlassToggle extends Component<GlassToggleViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
@@ -52,6 +60,25 @@ class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
     return this.viewModel.enabled;
   }
 
+  private readonly keys = new GlassFocusKeys(press => this.onKey(press));
+
+  /** A key pressed while the switch has keyboard focus. */
+  private onKey(press: GlassKeyPress): boolean {
+    if (this.isDestroyed() || !this.viewModel.enabled) {
+      return false;
+    }
+    const on = toggleAfter(press);
+    if (on === undefined) {
+      return false;
+    }
+    if (on !== this.viewModel.value) {
+      this.animate(GlassMotion.select, () => {
+        this.viewModel.onTap();
+      });
+    }
+    return true;
+  }
+
   onRender(): void {
     const { value, theme, accessibilityLabel, enabled } = this.viewModel;
     const knobWidth = this.state.pressed ? PRESSED_KNOB_WIDTH : KNOB_SIZE;
@@ -62,7 +89,8 @@ class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
       backgroundColor={value ? theme.accent : theme.railFill}
       touchAreaExtensionTop={TOUCH_EXTENSION}
       touchAreaExtensionBottom={TOUCH_EXTENSION}
-      accessibilityCategory="button"
+      ref={this.keys}
+      accessibilityCategory="checkbox"
       accessibilityLabel={accessibilityLabel}
       accessibilityStateSelected={value}
       accessibilityStateDisabled={enabled ? undefined : true}

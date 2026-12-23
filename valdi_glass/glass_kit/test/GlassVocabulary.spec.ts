@@ -19,8 +19,10 @@ describe('a role', () => {
         expect(glassRoleColors(theme, role)).toEqual({
           tint: tokens[`${role}Tint`],
           onTint: tokens[`on${capital}Tint`],
+          tintHover: tokens[`${role}TintHover`],
           fill: tokens[role],
           onFill: tokens[`on${capital}`],
+          fillHover: tokens[`${role}Hover`],
           text: tokens[`${role}Text`],
         });
       }
@@ -32,6 +34,7 @@ describe('a role', () => {
       const neutral = {
         tint: theme.controlTint,
         onTint: theme.primaryText,
+        tintHover: theme.controlTintHover,
         fill: theme.controlFill,
         onFill: theme.primaryText,
         text: theme.primaryText,

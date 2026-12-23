@@ -31,6 +31,8 @@ enum class Key : uint8_t {
     ArrowRight = 5,
     ArrowUp = 6,
     ArrowDown = 7,
+    Home = 8,
+    End = 9,
 };
 
 struct KeyEvent {
@@ -55,11 +57,16 @@ enum class AccessibilityRole : uint8_t {
     CheckBox = 9,
     Radio = 10,
     KeyboardKey = 11,
+    // Not one of the runtime's: an `input` that edits no text. Valdi has no category for a
+    // control that holds a value, a slider, and `input` is the one it gives a value to; the
+    // session tells the two apart by whether the element is a text field.
+    Slider = 12,
 };
 
-// Whether a press on an element of this role does something: the roles keyboard focus stops at.
+// Whether an element of this role is one keyboard focus stops at.
 constexpr bool isInteractiveRole(AccessibilityRole role) {
     switch (role) {
+        case AccessibilityRole::Slider:
         case AccessibilityRole::Button:
         case AccessibilityRole::ImageButton:
         case AccessibilityRole::Input:
@@ -73,12 +80,21 @@ constexpr bool isInteractiveRole(AccessibilityRole role) {
     }
 }
 
+// Whether a press in the middle of an element of this role is how it is used. A slider is not:
+// a touch there would set it to its middle. Its keys go to the control that draws it.
+constexpr bool isPressedRole(AccessibilityRole role) {
+    return isInteractiveRole(role) && role != AccessibilityRole::Slider;
+}
+
 // One element of the accessibility tree, as the runtime's own walk of it yields them
 // (Valdi::ViewNode::getAccessibilityChildrenRecursive): in reading order, flattened.
 struct AccessibilityNode {
     // The runtime's id of the element. Stable for as long as the element lives.
     int32_t id = 0;
     AccessibilityRole role = AccessibilityRole::View;
+    // The runtime's id of the element's parent, 0 when it has none: radios with the same
+    // parent are one group.
+    int32_t group = 0;
     std::string label;
     std::string value;
     std::string hint;
@@ -129,6 +145,75 @@ inline int nextFocusIndex(std::span<const AccessibilityNode> nodes, int32_t curr
         }
     }
     return -1;
+}
+
+// Where focus goes from the radio `currentId` on an arrow key, Home or End: to another radio of
+// its group, the nodes around it with the same parent, and never around the ends. Left and
+// right go by where the radios are on screen, so they hold in a right-to-left layout as they
+// are; up and down are the one before and the one after in reading order; Home and End the
+// first and the last. Returns the index into `nodes`, or -1 when there is nowhere to go: the
+// key is not one of these, `currentId` is not a radio, or it is already at that end.
+inline int radioNeighbourIndex(std::span<const AccessibilityNode> nodes, int32_t currentId, Key key) {
+    const int count = static_cast<int>(nodes.size());
+    int current = -1;
+    for (int i = 0; i < count; ++i) {
+        if (nodes[static_cast<size_t>(i)].id == currentId) {
+            current = i;
+            break;
+        }
+    }
+    if (current < 0 || nodes[static_cast<size_t>(current)].role != AccessibilityRole::Radio) {
+        return -1;
+    }
+    const auto& from = nodes[static_cast<size_t>(current)];
+    const float fromX = from.x + from.width * 0.5f;
+    int best = -1;
+    for (int i = 0; i < count; ++i) {
+        const auto& node = nodes[static_cast<size_t>(i)];
+        if (i == current || node.role != AccessibilityRole::Radio || node.group != from.group || !node.focusable) {
+            continue;
+        }
+        const float x = node.x + node.width * 0.5f;
+        const auto& chosen = nodes[static_cast<size_t>(best < 0 ? i : best)];
+        const float chosenX = chosen.x + chosen.width * 0.5f;
+        switch (key) {
+            case Key::ArrowLeft:
+                // The nearest one to the left.
+                if (x < fromX && (best < 0 || x > chosenX)) {
+                    best = i;
+                }
+                break;
+            case Key::ArrowRight:
+                if (x > fromX && (best < 0 || x < chosenX)) {
+                    best = i;
+                }
+                break;
+            case Key::ArrowUp:
+                // The last one before it.
+                if (i < current) {
+                    best = i;
+                }
+                break;
+            case Key::ArrowDown:
+                if (i > current && best < 0) {
+                    best = i;
+                }
+                break;
+            case Key::Home:
+                if (i < current && best < 0) {
+                    best = i;
+                }
+                break;
+            case Key::End:
+                if (i > current) {
+                    best = i;
+                }
+                break;
+            default:
+                return -1;
+        }
+    }
+    return best;
 }
 
 // The ring drawn around the element that has keyboard focus.

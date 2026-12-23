@@ -1,13 +1,17 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { GlassMaterial, GlassMode } from './GlassAttributes';
 import { DragGesture, DragHandlers, DragSample } from './GlassDrag';
+import { GlassFocusKeys } from './GlassFocusKeys';
 import { rubberBand, uprightOverdrag, uprightValueAt } from './GlassGeometry';
 import { GlassIcon, GlassIconName } from './GlassIcon';
+import { GlassKeyPress } from './GlassKeys';
 import { GlassMaterials } from './GlassMaterials';
 import { GLASS_METRICS } from './GlassMetrics';
+import { GlassMotion } from './GlassMotion';
 import { LiquidGlass } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
+import { sliderValueAfter } from './GlassValueKeys';
 
 const DEFAULT_WIDTH = GLASS_METRICS.space(16);
 const DEFAULT_HEIGHT = GLASS_METRICS.space(40);
@@ -97,6 +101,26 @@ export class GlassCapsuleSlider extends StatefulComponent<GlassCapsuleSliderView
     this.setState({ over: rubberBand(uprightOverdrag(sample.y, length), STRETCH_LENGTHENING) / STRETCH_LENGTHENING });
   }
 
+  private readonly keys = new GlassFocusKeys(press => this.onKey(press));
+
+  /** A key pressed while the capsule has keyboard focus: the fill moves a twentieth of its height, or to an end. */
+  private onKey(press: GlassKeyPress): boolean {
+    if (this.isDestroyed() || this.viewModel.enabled === false || this.drag.dragging) {
+      return false;
+    }
+    const value = sliderValueAfter(press, this.viewModel.value);
+    if (value === undefined) {
+      return false;
+    }
+    if (value !== this.viewModel.value) {
+      this.animate(GlassMotion.select, () => {
+        this.viewModel.onChange(value);
+      });
+      this.viewModel.onCommit?.(value);
+    }
+    return true;
+  }
+
   onRender(): void {
     const { value, icon, accessibilityLabel, glassMaterial, glassMode, glassBlurRadius } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
@@ -120,7 +144,8 @@ export class GlassCapsuleSlider extends StatefulComponent<GlassCapsuleSliderView
       alignItems="center"
       touchAreaExtensionLeft={SIDE_REACH}
       touchAreaExtensionRight={SIDE_REACH}
-      accessibilityCategory="button"
+      elementRef={this.keys}
+      accessibilityCategory="input"
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={`${Math.round(value * 100)}%`}
       accessibilityStateDisabled={disabled ? true : undefined}

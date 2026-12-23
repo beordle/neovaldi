@@ -59,6 +59,7 @@ export class GlassChip extends Component<GlassChipViewModel> {
       paddingRight={PADDING}
       {...attributes}
       glassTint={look.glassTint}
+      hoveredGlassTint={look.hoveredGlassTint}
       refractStrength={look.refractStrength}
       rimIntensity={look.rimIntensity}
       glassMaterial={glassMaterial}

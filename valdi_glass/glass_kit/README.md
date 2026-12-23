@@ -159,6 +159,11 @@ export class SaveBar extends Component<SaveBarViewModel> {
 
 要点：模糊小或会变的表面写明 `glassMode`；不要在玻璃里嵌套磨砂玻璃（见第 1 节）；没有 `onTap` 时不挂任何触摸处理。
 
+可点的玻璃另收两个不属于图层的字段（`JfaGlass` 相同）：
+
+- `hoveredGlassTint`（`GlassHoverLook`）：鼠标在上面时换成的色调，取主题的悬停色调（`controlTintHover`、`accentTintHover` 等各角色的，或 `glassRoleColors(...).tintHover`）。不给，玻璃只用光学量回应指针，那在壁纸上看得见，压在另一块玻璃上看不见（那里它被画成色调）；所以可能放进卡片的着色控件都该给。
+- `elementRef`（`GlassElementRef`）：跟住它背后的那个元素，等于直接写在元素上的 `ref`（组件自己的 `ref` 得到的是组件）。`GlassFocusKeys` 就是这样交给它的，见第 16 节。
+
 ### `JfaGlass`
 
 内置轮廓形状的液态玻璃，而不是圆角矩形。viewModel：`JfaGlassViewModel`（多一个 `jfaShapeKind`，取 `GLASS_JFA_SHAPES` 里的值）。给了 `onTap`，它和 `LiquidGlass` 一样显示按压反馈（折射加强、高光提亮）。
@@ -210,7 +215,7 @@ class Key extends PressableComponent<TappableViewModel> {
 
 ### `GlassPressable`、`GlassPressableViewModel`
 
-可点的 `<view>`，手指在上面时变暗；鼠标在上面时，内容下面垫一层主题的 `hoverWash`（只在悬停时才有这个元素，静止时画面不变）。接受视图的全部属性（`SurfaceViewAttributes`），所以可以原地替换一个 `<view>`；另有 `enabled`（见第 6 节「一套词汇与停用」）。
+可点的 `<view>`，手指在上面时变暗；鼠标在上面时，内容下面垫一层主题的 `hoverWash`（只在悬停时才有这个元素，静止时画面不变）。接受视图的全部属性（`SurfaceViewAttributes`），所以可以原地替换一个 `<view>`；另有 `enabled`（见第 6 节「一套词汇与停用」）、`hoverFill`（悬停时的 `backgroundColor`：填充是主题里求解过悬停色的那几种时给它，如 `accentHover`，给了就换填充而不垫蒙层）、`elementRef`（跟住它的那个 `<view>`，见 `LiquidGlass`）。
 
 ```tsx
 <GlassPressable height={44} justifyContent="center" onTap={this.onOpen}>
@@ -245,7 +250,9 @@ class Key extends PressableComponent<TappableViewModel> {
 | 字段 | 用在 | `accent` 时 | `normal` 时 |
 |---|---|---|---|
 | `tint` / `onTint` | 自己是玻璃的控件（`GlassButton`、`GlassIconButton`） | `accentTint` / `onAccentTint` | `controlTint` / `primaryText` |
+| `tintHover` | 同上，鼠标悬停时的色调（给 `hoveredGlassTint`） | `accentTintHover` | `controlTintHover` |
 | `fill` / `onFill` | 画在玻璃表面上的扁平控件（`GlassPillButton`） | `accent` / `onAccent` | `controlFill` / `primaryText` |
+| `fillHover` | 同上，鼠标悬停时的填充（给 `GlassPressable` 的 `hoverFill`） | `accentHover` | 没有：中性填充垫 `hoverWash` |
 | `text` | 直接写在玻璃表面上的文字与图标（`GlassMenuRow`） | `accentText` | `primaryText` |
 
 ```tsx
@@ -258,6 +265,7 @@ const colors = glassRoleColors(theme, 'destructive');
 胶囊玻璃按钮，在列里占满父元素的宽度。字段：`label`、`onTap`、`role`（`GlassRole`，默认 `normal`；玻璃取该角色的色调）、`height`（默认 44）、`accessibilityLabel`（默认读 `label`）、`enabled`、`glassMaterial`、`optics`、`pressedOptics`，以及视图的全部属性（在行里用 `flexGrow` 等分宽度时用）。
 
 - `optics`（`GlassButtonOptics`：`LiquidGlassOptics` 去掉色调与材质档）：替换按钮玻璃的光学量，默认是 `GlassMaterials.control`。
+- 悬停：鼠标在上面时玻璃换成该角色的悬停色调（`tintHover`），所以放在卡片里、被画成色调的按钮也看得出指针到了。
 - `pressedOptics`：手指在按钮上时玻璃先换成这组量，再加上每块被按的玻璃都有的弯曲与提亮（见 `LiquidGlass`）。给了它，按钮在手指下还会矮一个单位，松手弹回；因为它会变矮，父元素要有自己的高度并把它居中。不给，按钮大小不变，只有玻璃自己的按压反馈（默认，也是原来的样子）。
 
 ```tsx
@@ -293,7 +301,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassPillButton label="完成" role="accent" onTap={this.onDone} />;
 ```
 
-要点：宽度随标签，除非给了宽度或让它伸展；高 28 点（`height.pill`），触摸区域上下各补到 44 点。
+要点：宽度随标签，除非给了宽度或让它伸展；高 28 点（`height.pill`），触摸区域上下各补到 44 点。鼠标悬停时，带角色的胶囊换成该角色的悬停填充（`fillHover`）；中性的和自己给了 `fillColor` 的垫 `hoverWash`。
 
 ### `GlassToggle`、`GlassToggleViewModel`
 
@@ -305,6 +313,8 @@ const colors = glassRoleColors(theme, 'destructive');
 
 要点：受控组件，拥有者必须在 `onChange` 里更新 `value`；`onChange` 在点击动画里运行，所以旋钮会弹过去。尺寸固定 52×30（`GLASS_CONTROL_SIZES.toggle`）。停用的开关仍显示它的值。
 
+键盘与读屏：角色是 `checkbox`，选中与否就是开关。有键盘焦点时，Enter 和空格翻转它；方向键直接设定它：朝布局方向的那个（从左到右的布局里是右）和上是开，另两个是关，Home 关、End 开。
+
 ### `GlassSlider`、`GlassSliderViewModel`
 
 胶囊滑块：手指落下时填充到手指处，一比一跟随，拖过远端时橡皮筋。占满父宽。字段：`value`（0 到 1）、`onChange(value)`（变化时连续调用）、`onCommit(value)`（手指抬起时一次）、`step`（把取值限制为该分数的倍数；默认连续）、`accessibilityLabel`（必填）、`enabled`。
@@ -315,13 +325,17 @@ const colors = glassRoleColors(theme, 'destructive');
 
 要点：拥有者不必每次都把值喂回来，滑块在拥有者跟不上时自己保持手指下的值；触摸被周围的滚动拿走时，值回到手指落下时的值，不调用 `onCommit`（见第 12 节）。
 
+键盘与读屏（四种滑块相同）：角色是 `input`，值是 `accessibilityValue`（百分数）；宿主把不编辑文字的 `input` 当作滑块（见第 16 节）。有键盘焦点时，上和朝布局方向的方向键加一步，另两个减一步，Home 到 0、End 到 1；一步是滑块自己的 `step`，没有就是轨道的二十分之一（`SLIDER_KEY_STEP`）。每次按键像一次抬手：先 `onChange` 再 `onCommit`。Enter 和空格对滑块不起作用。
+
 ### `GlassRangeSlider`、`GlassRangeSliderViewModel`
 
-两个玻璃拇指选一段范围。触摸抓住较近的拇指，它到手指处并在按住时变成清澈水滴。占满父宽。字段：`lower`、`upper`（0 到 1）、`onChange(lower, upper)`、`onCommit(lower, upper)`、`minimumSpan`（两端最小间距，默认 0.12）、`accessibilityLabel`（必填）、`enabled`。
+两个玻璃拇指选一段范围。触摸抓住较近的拇指，它到手指处并在按住时变成清澈水滴。占满父宽。字段：`lower`、`upper`（0 到 1）、`onChange(lower, upper)`、`onCommit(lower, upper)`、`minimumSpan`（两端最小间距，默认 0.12）、`accessibilityLabel`（必填）、`lowerAccessibilityLabel` / `upperAccessibilityLabel`（两个拇指各自读什么，默认都读 `accessibilityLabel`，只靠各自的值区分）、`enabled`。
 
 ```tsx
 <GlassRangeSlider lower={this.state.from} upper={this.state.to} onChange={this.onRange} />;
 ```
+
+要点：两个拇指各是一个键盘焦点的停靠点和一个读屏元素（各有各的值），方向键只动有焦点的那个，Home 和 End 把它送到它能到的尽头：离另一个拇指 `minimumSpan` 处，或轨道的一端。
 
 ### `GlassLoupeSlider`、`GlassLoupeSliderViewModel`
 
@@ -331,7 +345,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassLoupeSlider value={this.state.zoom} tickCount={5} onChange={this.onZoom} />;
 ```
 
-要点：有刻度时，松手处离某个刻度不到轨道的 4.5% 就吸附上去，吸附后的值经 `onChange` 和 `onCommit` 报出。
+要点：有刻度时，松手处离某个刻度不到轨道的 4.5% 就吸附上去，吸附后的值经 `onChange` 和 `onCommit` 报出；方向键则从一个刻度走到下一个。
 
 ### `GlassCapsuleSlider`、`GlassCapsuleSliderViewModel`
 
@@ -351,7 +365,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassStepper value={this.state.level} onChange={this.onLevel} max={10} decrementLabel="降低等级" incrementLabel="提高等级" />;
 ```
 
-要点：受控；值到了一端，会越界的那一半自己停用（变淡、不接点击）。下一个值由 `steppedValue` 算，落在从 `min` 数起的步格上，所以 0.1 加十次正好是 1。尺寸 89×36（两个 `height.control` 宽的半边加一条线，高 `height.compact`），触摸区域补到 44。
+要点：受控；值到了一端，会越界的那一半自己停用（变淡、不接点击）。键盘焦点在任一半上时，方向键两个方向都能走（上和朝布局方向的加，另两个减），Home 到 `min`、End 到 `max`，所以焦点所在的那一半因为到头而停用之后，还能用方向键走回来；两半都把当前值报给读屏（`accessibilityValue`）。下一个值由 `steppedValue` 算，落在从 `min` 数起的步格上，所以 0.1 加十次正好是 1。尺寸 89×36（两个 `height.control` 宽的半边加一条线，高 `height.compact`），触摸区域补到 44。
 
 ### `GlassChip`、`GlassChipViewModel`
 
@@ -371,7 +385,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassSegmentedControl labels={['日', '周', '月']} selectedIndex={this.state.range} onChange={this.onRangeChange} />;
 ```
 
-要点：受控；拖动期间不报选择，松手时才调用 `onChange`；轨道低于 40 时标签小一号；触摸区域上下补到 44 点。
+要点：受控；拖动期间不报选择，松手时才调用 `onChange`；轨道低于 40 时标签小一号；触摸区域上下补到 44 点。每个分段的角色是 `radio`：键盘焦点在某个分段上时，左右方向键把焦点移到屏幕上相邻的分段并选中它（上下是前一个、后一个），Home 和 End 到两端，到头不绕回。这是宿主对同一个父元素下的 `radio` 做的，控件不用写（见第 16 节）。
 
 ### `GlassTabBar`、`GlassTabBarViewModel`、`GlassTabBarItem`
 
@@ -381,7 +395,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassTabBar items={TABS} selectedIndex={this.state.tab} onChange={this.onTabChange} />;
 ```
 
-要点：栏高 48（`GLASS_CONTROL_SIZES.tabBar.height`）。标签的触摸区域上下补到 44 点，两端的标签向外伸到栏的边缘（栏的内边距里点不空）。只有栏自己的透镜走弹簧；拥有者在 `onChange` 里做的事（比如换页）不在那段动画里，换页是立即的。`items` 为空或 `selectedIndex` 越界时什么都不画。
+要点：栏高 48（`GLASS_CONTROL_SIZES.tabBar.height`）。标签的触摸区域上下补到 44 点，两端的标签向外伸到栏的边缘（栏的内边距里点不空）。只有栏自己的透镜走弹簧；拥有者在 `onChange` 里做的事（比如换页）不在那段动画里，换页是立即的。`items` 为空或 `selectedIndex` 越界时什么都不画。展开时每个标签的角色是 `radio`（Valdi 没有「标签页」这个类别，几个里选一个的就是它），所以方向键、Home、End 在标签之间移动并选中，和分段控件一样。
 
 ### `GlassTextField`、`GlassTextFieldViewModel`
 
@@ -423,7 +437,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassPlatter`、`GlassPlatterViewModel`
 
-玻璃表面里的凹陷区域：磁贴、按键、行。它是画在父玻璃上的一层淡填充，没有自己的背景、折射和边。字段：视图的全部属性，加 `light`（所在玻璃是否为浅色，决定用哪种填充；默认取周围主题）、`fillColor`（替换中性填充，用于带颜色的选中或着色状态）、`flat`（手指落上之前不填充，用于已有细线分隔的行；默认否）。给了 `onTap` 就显示按压反馈：中性填充加深，自带的填充变暗。
+玻璃表面里的凹陷区域：磁贴、按键、行。它是画在父玻璃上的一层淡填充，没有自己的背景、折射和边。字段：视图的全部属性，加 `light`（所在玻璃是否为浅色，决定用哪种填充；默认取周围主题）、`fillColor`（替换中性填充，用于带颜色的选中或着色状态）、`flat`（手指落上之前不填充，用于已有细线分隔的行；默认否）。给了 `onTap` 就显示按压反馈：中性填充加深，自带的填充变暗。鼠标悬停时：中性填充加深一步（`platterHoverFill`），扁平的显出 `platterFill`，自带填充的在内容下面垫一层 `hoverWash`。
 
 ```tsx
 <GlassPlatter height={44} borderRadius={GLASS_METRICS.radius.inset} justifyContent="center" onTap={this.onPick}>
@@ -553,7 +567,7 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 | `boundary` | 3 | 显示控件在哪里、处于什么状态的边：轨、填充、旋钮 |
 | `step` | 1.12 | 凹陷相对所在表面：看得见，仅此而已 |
 | `raised` | 1.45 | 控件填充相对它所立的表面 |
-| `hover` | 1.06 | 鼠标悬停的蒙层相对卡片：指针一到就看得出，又远不到 `step`，不会被当成一块凹陷 |
+| `hover` | 1.1 | 控件在鼠标下变了多少：蒙层相对卡片，凹陷、色调、填充相对它自己静止时。指针一到就看得出（明度 L* 上约三级；1.06 时不到两级，实测看不出来），又不到 `step`，不会被当成一块凹陷 |
 | `tinted` | 1.8 | 浅色底上的选中胶囊（亮底上的着色玻璃达不到 `boundary` 还保持通透；色相也在区分它） |
 | `ghost` | 1.5 | 页面上的大形状透过带文字的面板最多能显出多少（上限，不是下限） |
 | `disabled` | 2 | 停用控件的内容相对它所在的表面：认得出，并且看得出是停用的。低于 `label`，因为不要求一眼读出 |
@@ -586,11 +600,13 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 | `railFill` | 旋钮骑着的细轨的填充，也是关着的开关的填充；它显示这种控件在哪里 |
 | `controlFill` | 扁平次要控件（如步进按钮）的填充 |
 | `controlTint` | 自己就是玻璃的次要控件的色调：玻璃按钮、壁纸上的胶囊 |
+| `surfaceTintHover` / `chromeTintHover` | `surfaceTint`、`chromeTint` 做成的控件（未选中的 `GlassChip`、中性的 `GlassIconButton`）在鼠标悬停时的色调，解法同 `controlTintHover` |
+| `controlTintHover` | 同上，鼠标悬停时：颜色从卡片再抬起一步（深色玻璃上更亮，浅色玻璃上更暗），相对静止时在壁纸上、卡片上都达到 `hover`，主文字仍达到 `text` |
 | `trackTint` | 自己就是玻璃的凹陷轨道的色调，在壁纸上而不在卡片上 |
 | `platterFill` | 画在玻璃表面上的凹陷（磁贴、按键）的填充 |
-| `platterPressedFill` | 同上，手指按着时 |
-| `platterHoverFill` | 同上，鼠标悬停时：静止与按下的正中间 |
-| `hoverWash` | 自己没有填充的可点元素（`GlassPressable`）悬停时垫的一层黑：alpha 按主题求解，相对卡片在壁纸两端都达到 `hover` |
+| `platterPressedFill` | 同上，手指按着时：比悬停时再深一个 `hover`，不浅于原来的样子（静止加 0.14，浅色加 0.08），所以在悬停的凹陷上按下也看得出 |
+| `platterHoverFill` | 同上，鼠标悬停时：加深到相对静止时达到 `hover` |
+| `hoverWash` | 自己没有填充、或填充是主题没有求解过的颜色的可点元素（`GlassPressable`、带 `fillColor` 的 `GlassPlatter`）悬停时垫的一层黑：alpha 按主题求解，相对卡片在壁纸两端都达到 `hover` |
 | `focusRing` | 键盘焦点环的颜色：强调色，往文字色移到在卡片、界面框架和玻璃所见的壁纸上都达到 `boundary` 为止；对壁纸最难的一端保 `tinted` |
 | `selectionTint` | 凸起的玻璃选中胶囊的色调 |
 | `selectionText` | 选中胶囊上的文字与图标 |
@@ -604,19 +620,32 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 | `sheetScrim` | 面板、侧栏后面较轻的压暗，页面仍然可读：保留 `GLASS_DIMMING.sheet` 的明度 |
 | `accent` | 开着的、选中的、主动作的颜色，作不透明填充。是种子的强调色，只移动到能从卡片上显出来为止 |
 | `onAccent` | `accent` 填充上的文字与图标 |
+| `accentHover` | `accent` 填充在鼠标悬停时：同一个颜色移开一步（相对静止时达到 `hover`），`onAccent` 在它上面仍达到 `label` |
 | `accentText` | 强调色作为玻璃表面上的文字或图标色：数值、链接、选中行的标记。深色玻璃上比 `accent` 亮 |
 | `accentTint` | 承载主动作或选中状态的玻璃的色调：突出按钮、选中的筛选项 |
 | `onAccentTint` | `accentTint` 玻璃上的文字与图标。不总是 `onAccent`：浅色壁纸上半透明的强调色是粉彩，要配深色字 |
+| `accentTintHover` | `accentTint` 玻璃在鼠标悬停时的色调：相对静止时在壁纸上、卡片上都达到 `hover`，`onAccentTint` 仍达到 `text`。方向见下面「悬停色怎么解」 |
 | `accentTintRecess` | `accentTint` 玻璃上的凹陷的填充，如强调色卡片上的胶囊 |
 | `accentWash` | 标出选中行的淡淡一层强调色；其上的文字仍是 `primaryText` 与 `secondaryText` |
 | `focusTint` | 有焦点的、或几个里被选中的玻璃表面的色调：`surfaceTint` 上洗一层强调色 |
 | `destructive` / `onDestructive` | 删除或不可撤销的动作的颜色（不透明填充）及其上的文字。每个主题相同 |
 | `destructiveText` | `destructive` 作为玻璃表面上的文字或图标色 |
 | `destructiveTint` / `onDestructiveTint` | 承载破坏性动作的玻璃的色调，及其上的文字 |
+| `destructiveHover` / `destructiveTintHover` | 破坏性的填充、色调在鼠标悬停时，解法同 `accentHover` / `accentTintHover` |
 | `positive` / `onPositive` / `positiveText` / `positiveTint` / `onPositiveTint` | 顺利、就绪的颜色，同样五种形态。每个主题相同 |
+| `positiveHover` / `positiveTintHover` | 同上两种悬停形态 |
 | `warning` / `onWarning` / `warningText` / `warningTint` / `onWarningTint` | 需要注意的颜色，同样五种形态。每个主题相同 |
+| `warningHover` / `warningTintHover` | 同上两种悬停形态 |
 
-选色的口诀：**不透明填充**用 `accent` + `onAccent`；**玻璃**用 `accentTint` + `onAccentTint`；**玻璃表面上的彩色文字**用 `accentText`。三者不能混用，混用正是审计会抓到的错误。
+选色的口诀：**不透明填充**用 `accent` + `onAccent`；**玻璃**用 `accentTint` + `onAccentTint`；**玻璃表面上的彩色文字**用 `accentText`。三者不能混用，混用正是审计会抓到的错误。悬停时各换各的：填充换 `accentHover`，玻璃换 `accentTintHover`。
+
+悬停色怎么解：压在另一块玻璃上的玻璃被引擎画成它的色调，光学上的变化在那里看不出来，能回应指针的只有色调本身；往上垫一层黑又会把深色字压到 `text` 以下。所以每个角色（连同中性的 `controlTint`、`surfaceTint`、`chromeTint`）各解一个悬停色调，每个不透明填充各解一个悬停填充：
+
+1. 颜色往「从卡片抬起」的方向移（深色玻璃上变亮，浅色玻璃上向黑，和控件静止时从卡片抬起是同一个方向）。变亮先是保持色相与饱和度地加光，最强的通道已满、加不动了才掺白，因为掺白会把颜色洗淡。取刚好让它在每个画它的地方（壁纸中段与最难一端上的玻璃、卡片上）相对静止时达到 `hover` 的最小移动量；alpha 不动，玻璃一样通透。浅色玻璃上的彩色色调是粉彩，掺黑会发灰，所以那里先试「多一点它自己」：alpha 最多加 0.12 就够的（蓝、红这类深一些的颜色）用这个，颜色不变、只是更实；不够的（绿、橙这类亮色，和没有颜色可加的白）仍旧向黑移。
+2. 这样移之后它上面的字达不到下限（色调是 `text`，填充是 `label`），就改往反方向移同样的一步：深色主题里配白字的红色、蓝色色调就是变暗的那一类。
+3. 两个方向都不行的（白字下的纯黑色调），在仍算玻璃的范围内加大 alpha。
+
+悬停只改色调（颜色，或上面说的那一点 alpha），不改任何别的光学量；静止时的令牌一个都没有因为它而变。
 
 ### `glassThemeOf(seed)`、`darkGlassTheme()`、`lightGlassTheme()`、`DARK_GLASS_SEED`、`LIGHT_GLASS_SEED`
 
@@ -679,7 +708,7 @@ const theme = makeGlassTheme(seed);
 
 `auditGlassTheme(theme, seed)` 只凭令牌把主题放在一起的每一对颜色重新量一遍，返回 `GlassThemeCheck[]`：`pair`（什么画在什么上）、`backdrop`（`'middle' | 'hardest'`）、`foreground`、`ground`（两个渲染后的颜色）、`contrast`、`floor`、`passes`。因为它不用求解过程里的中间量，手写的主题也能判。
 
-它量的是：停用内容在每个放控件的表面上（下限 `disabled`）以及相对次要文字（上限）；各种文字在卡片、平台、轨道、界面框架、面板（最亮与最暗两种）、控件、强调色薄层、聚焦的文本框上；四种彩色文字在各表面上；`on*Tint` 在各自色调上（壁纸上与卡片上各一次）；`on*` 在各自不透明填充上；选中胶囊的文字与胶囊相对轨道、界面框架的边界；关着的开关、拇指对轨、轨对卡片、强调色填充对卡片与轨道、平台 / 轨道 / 控件 / 细线对卡片；以及页面大形状透过面板的鬼影不超过 `ghost`。
+它量的是：停用内容在每个放控件的表面上（下限 `disabled`）以及相对次要文字（上限）；各种文字在卡片、平台、轨道、界面框架、面板（最亮与最暗两种）、控件、强调色薄层、聚焦的文本框上；四种彩色文字在各表面上；`on*Tint` 在各自色调上（壁纸上与卡片上各一次）；`on*` 在各自不透明填充上；悬停的蒙层相对卡片、悬停的凹陷相对静止的凹陷、按下的凹陷相对悬停的凹陷（都是 `hover`）；七个悬停色调各自相对静止的色调（壁纸上与卡片上各一次，`hover`）及其上的文字（`text`）；四个悬停填充相对静止的填充（`hover`）及其上的 `on*`（`label`）；选中胶囊的文字与胶囊相对轨道、界面框架的边界；关着的开关、拇指对轨、轨对卡片、强调色填充对卡片与轨道、平台 / 轨道 / 控件 / 细线对卡片；以及页面大形状透过面板的鬼影不超过 `ghost`。
 
 规格保证的（`glass_kit/test/GlassTheme.spec.ts`、`valdi_tsx_app/test/GalleryThemes.spec.ts`）：
 
@@ -1208,15 +1237,26 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 |---|---|---|
 | 悬停 | 宿主把不按键的指针移动交给引擎，Valdi 自己的 `onHoverChange` 送到元素 | `PressableComponent` 的子类给元素 `onHoverChange={this.onPressHover}`；`GlassPressable`、`GlassPlatter`、可点的 `LiquidGlass` 与 `JfaGlass` 已经给了 |
 | 指针形状 | 宿主核心看指针下面是什么：可按的是手形，文本框是 I 形 | 不用写 |
-| 焦点顺序 | 无障碍树的顺序。只算此刻点得到的控件：被模态浮层盖住的、关着的浮层里的、分页器里不在场的页上的都不算 | 声明角色与标签；停用的控件自动跳过 |
+| 焦点顺序 | 无障碍树的顺序。只算此刻点得到的控件：被模态浮层盖住的、关着的浮层里的、分页器里不在场的页上的都不算 | 声明角色与标签；停用的控件自动跳过；焦点所在的控件变成停用时焦点留在它上面（和浏览器里的按钮一样：不能按它，但它的控件的方向键照常收到，Tab 从它那里接着走） |
 | Tab / Shift+Tab | 宿主核心移动焦点，把控件滚进可见范围 | 不用写 |
 | Enter / 空格 | 宿主核心在有焦点的控件正中合成一次点击，走的就是手指走的那条路 | 不用写：`onTap` 照常被调用 |
+| 方向键、Home、End：几个里选一个 | 宿主核心：焦点在一个 `radio` 上时，把焦点移到同一个父元素下相邻的 `radio` 并点它。左右按它们在屏幕上的位置（所以从右到左的布局里不用另作处理），上下是前一个、后一个，Home / End 是两端，到头不绕回 | 每个选项声明 `accessibilityCategory="radio"`，并且是同一个父元素的子元素；`GlassSegmentedControl`、`GlassTabBar` 已经是 |
+| 方向键、Home、End：调一个值 | 宿主核心把按键连同有焦点的元素、它的布局方向交给库，库先问那个元素的控件 | 控件存一个 `GlassFocusKeys`，交给它那个可聚焦的元素；库的滑块、开关、步进器已经做了 |
 | Escape | 交给 `glassKeys`；最上面的模态 `GlassOverlay` 调它的 `onDismiss` | 用库的浮层就不用写 |
 | 读屏 | 宿主把无障碍树交给平台（Web 上是画布上方一棵看不见的真实 DOM 元素树），平台的聚焦与激活回到同一条路 | 声明角色与标签 |
 
 文本框属于同一个模型：点进文本框，焦点就在它上面；Tab 走到文本框就开始编辑，再按 Tab 结束编辑并走到下一个控件；编辑时 Escape 只结束编辑。
 
-悬停时各自怎么变：`GlassPressable` 在内容下面垫一层 `hoverWash`；`GlassPlatter` 的凹陷加深到 `platterHoverFill`（扁平的显出 `platterFill`）；可点的玻璃表面是光而不是颜色——折射略增、高光略抬，上面的字照旧可读。
+悬停时各自怎么变：`GlassPressable` 在内容下面垫一层 `hoverWash`，填充有悬停色的（带角色的 `GlassPillButton`）换成那个填充；`GlassPlatter` 的凹陷加深到 `platterHoverFill`（扁平的显出 `platterFill`，自带填充的垫 `hoverWash`）；可点的玻璃表面先是光——折射略增、高光略抬——给了 `hoveredGlassTint` 的再换成悬停色调（`GlassButton`、`GlassIconButton`、`GlassChip` 都给了），所以压在卡片上、被画成色调的那些也有回应。每一种变化相对静止时都达到 `GLASS_CONTRAST.hover`，其上的字仍达到各自的下限，都在审计里（见第 8 节）。
+
+角色怎么选（Valdi 的 `accessibilityCategory` 就这些，没有的不另造）：
+
+| 控件 | 类别 | 读屏得到什么 |
+|---|---|---|
+| 滑块（四种） | `input`，带 `accessibilityValue` | Valdi 没有「可调的值」这个类别，带值的只有 `input`。宿主核心把不是文本框的 `input` 认作滑块：能聚焦，Enter、空格和读屏的「激活」都不去点它（在它正中点一下会把值设到一半）。Web 上是 `role="slider"`，值是 `aria-valuetext`，是百分数时另有 `aria-valuenow` |
+| `GlassToggle` | `checkbox` | 选中与否就是开关 |
+| 分段、标签页 | `radio` | 几个里选中的那一个；方向键在它们之间移动 |
+| `GlassStepper` 的两半 | `button`，带 `accessibilityValue` | 各读各的标签和当前值 |
 
 ### `GlassFocusRing`、`GlassFocusRingViewModel`
 
@@ -1241,9 +1281,11 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 
 ### `glassKeys`、`GlassKeys`、`GlassKey`、`GlassKeyPress`、`GlassKeyHandler`
 
-宿主没有自己处理掉的按键。`GlassKey` 是 `'Tab' | 'Enter' | 'Space' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'`（文字不在其中，它走平台的输入法）；`GlassKeyPress` 是 `{ key, shift, modified }`，`modified` 表示按着 Control、Alt 或平台的命令键。`GlassKeyHandler` 收到一次按键，返回自己是否处理了。
+宿主没有自己处理掉的按键。`GlassKey` 是 `'Tab' | 'Enter' | 'Space' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End'`（文字不在其中，它走平台的输入法）；`GlassKeyPress` 是 `{ key, shift, modified, focus?, rightToLeft? }`，`modified` 表示按着 Control、Alt 或平台的命令键，`focus` 是此刻有键盘焦点的元素的 id（没有焦点时没有），`rightToLeft` 是那个元素是否按从右到左排。`GlassKeyHandler` 收到一次按键，返回自己是否处理了。
 
 `GlassKeys` 是处理器的栈：`handle(handler)` 把处理器加到栈顶，返回把它取出来的函数；`dispatch(press)` 从栈顶往下问，问到有人处理为止，返回是否有人处理；`depth` 是处理器的个数。后加的先问，所以最后打开的浮层先收到 Escape，它下面的页面的快捷键不会穿过它被触发。`glassKeys` 是本应用的那一个，也是唯一连到宿主的（第一次 `handle` 时才连）；自己 `new GlassKeys()` 得到的只收到交给它 `dispatch` 的按键。
+
+栈之外还有一类处理器：`handleFocused(owns, handler)` 登记「焦点在我的元素上时」的处理器，`owns(id)` 说某个元素是不是它的。按键带着 `focus` 来时先问它们，没人处理再问栈；它们不算进 `depth`。所以有焦点的滑块先拿到方向键，页面在栈里登记的方向键快捷键拿不走；滑块不管的键（如 Escape）照旧往下走。一般不直接用它，用下面的 `GlassFocusKeys`。
 
 ```ts
 onCreate(): void {
@@ -1259,12 +1301,49 @@ onCreate(): void {
 }
 ```
 
-要点：Tab 以及有焦点时的 Enter、空格由宿主处理，到不了这里；处理器里改组件状态前照常检查 `isDestroyed()`。
+要点：Tab、有焦点时的 Enter 与空格（滑块除外）、`radio` 上的方向键由宿主处理，到不了这里；处理器里改组件状态前照常检查 `isDestroyed()`。
+
+### `GlassFocusKeys`、`GlassElementRef`
+
+一个控件在有键盘焦点时自己的按键。它是一个元素持有者（`IRenderedElementHolder`）：存成组件的字段，当作 `ref` 交给那个声明了角色、能得到焦点的元素；元素在，它就登记在 `glassKeys` 里，元素没了就退出，不用自己注册和注销。几个元素可以共用一个（步进器的两半）。构造：`new GlassFocusKeys(handler, keys = glassKeys)`。
+
+```tsx
+class Dial extends Component<DialViewModel> {
+  private keys = new GlassFocusKeys(press => this.onKey(press));
+
+  onRender(): void {
+    <view ref={this.keys} accessibilityCategory="input" accessibilityLabel="音量" accessibilityValue={percent(this.viewModel.value)} />;
+  }
+
+  private onKey(press: GlassKeyPress): boolean {
+    const next = sliderValueAfter(press, this.viewModel.value);
+    if (next === undefined) {
+      return false;
+    }
+    this.viewModel.onChange(next);
+    return true;
+  }
+}
+```
+
+那个元素在库的组件里面时（`LiquidGlass`、`JfaGlass`、`GlassPressable`），交给它的 `elementRef`（`GlassElementRef` 就是这一个字段）：组件自己的 `ref` 得到的是组件，不是元素。
+
+要点：处理器只在焦点在它的元素上时被问到，所以不用自己判断焦点；不是自己的键返回 `false`，让它继续往下走。
+
+### 值的按键：`valueMoveOf`、`movedValue`、`sliderValueAfter`、`rangeAfter`、`toggleAfter`、`GlassValueMove`、`SLIDER_KEY_STEP`
+
+「一次按键要一个值怎么动」的纯函数，库的控件都用它们，自己写的带值控件也该用，这样所有控件的方向一致：
+
+- `valueMoveOf(press)` 返回 `GlassValueMove`：`1` 或 `-1`（几步），`'least'` / `'most'`（Home / End），或 `undefined`（不是调值的键，或带着修饰键：那是快捷键）。上和朝布局方向的方向键是加，下和反方向的是减；`press.rightToLeft` 为真时左右对调，上下不变。
+- `movedValue(value, move, min, max, step)`：值这样动之后是多少，落在从 `min` 数起的步格上并夹在两端之间（走的是 `steppedValue`）。
+- `sliderValueAfter(press, value, step = SLIDER_KEY_STEP)`：0 到 1 的滑块之后的值；不是它的键返回 `undefined`。`SLIDER_KEY_STEP` 是 0.05。
+- `rangeAfter(press, thumb, lower, upper, gap, step?)`：双滑块里 `thumb`（`'lower'` 或 `'upper'`）动了之后的 `{ lower, upper }`，它停在离另一个拇指 `gap` 处。
+- `toggleAfter(press)`：开关之后是开（`true`）是关（`false`），不是它的键返回 `undefined`。
 
 ### 宿主一侧的约定（`GlassHostBridge.d.ts`）
 
-`glass_kit/src/GlassHostBridge` 是一个原生模块，和 Valdi 自己的 `valdi_core/src/DeviceBridge` 同一种做法，由宿主核心在它运行的每个平台上提供，库之外不直接用它。两个函数都可以没有：`observeKeys(observer)` 设置按键的唯一观察者，`observeFocusIndicator(observer)` 设置焦点环位置的唯一观察者（设置时如果已有焦点，立刻告知一次）。没有它们的宿主上，库照常运行，只是没有按键可听、没有焦点环可画。
+`glass_kit/src/GlassHostBridge` 是一个原生模块，和 Valdi 自己的 `valdi_core/src/DeviceBridge` 同一种做法，由宿主核心在它运行的每个平台上提供，库之外不直接用它。两个函数都可以没有：`observeKeys(observer)` 设置按键的唯一观察者（观察者得到 `key`、`shift`、`modified`，有键盘焦点时另有那个元素的 id 和它是否从右到左排），`observeFocusIndicator(observer)` 设置焦点环位置的唯一观察者（设置时如果已有焦点，立刻告知一次）。没有它们的宿主上，库照常运行，只是没有按键可听、没有焦点环可画。
 
 ### 还没有的
 
-压在另一块玻璃上的着色玻璃控件（卡片上的 `GlassButton` 等）的悬停态：这种玻璃被画成它的色调，光学上的变化看不出来，垫黑又会压低深色字的对比度，需要按角色各解一个悬停色调（往远离其上文字的方向移）并进审计，现在它们悬停时只有指针形状会变；滑块上的方向键调值、`glassKeys` 之外的快捷键登记表、Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
+读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。

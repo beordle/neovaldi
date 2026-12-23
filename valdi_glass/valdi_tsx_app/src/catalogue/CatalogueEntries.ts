@@ -108,7 +108,7 @@ function indexed(
 export const COMPONENT_ENTRIES = [
   // 表面原语
   component('OpticalView', 'surface', '普通容器：渐变、阴影、合成层路由', 'OpticalViewModel', 'OpticalAttributes', 'CompositorLayer', 'SurfaceViewAttributes'),
-  component('LiquidGlass', 'surface', '折射的液态玻璃表面，可点时有按压反馈', 'LiquidGlassViewModel', 'LiquidGlassOptics', 'GlassMode', 'GlassMaterial'),
+  component('LiquidGlass', 'surface', '折射的液态玻璃表面，可点时有按压反馈', 'LiquidGlassViewModel', 'LiquidGlassOptics', 'GlassMode', 'GlassMaterial', 'GlassHoverLook'),
   component('JfaGlass', 'surface', '内置轮廓形状的液态玻璃', 'JfaGlassViewModel', 'GlassJfaShapeKind'),
   component('VariableBlur', 'surface', '背景模糊沿渐变加深的带子', 'VariableBlurViewModel'),
   component('MeshGradient', 'surface', '九个控制色的网格渐变，常作壁纸', 'MeshGradientViewModel'),
@@ -235,6 +235,13 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('FOCUS_RING_WIDTH', 'constant', 'focus', '焦点环多粗'),
   indexed('glassKeys', 'constant', 'focus', '本应用的按键：浮层的 Escape 与快捷键'),
   indexed('GlassKeys', 'class', 'focus', '按键处理器的栈，后加的先问', 'GlassKey', 'GlassKeyPress', 'GlassKeyHandler'),
+  indexed('GlassFocusKeys', 'class', 'focus', '有键盘焦点的控件自己的按键', 'GlassElementRef'),
+  indexed('valueMoveOf', 'function', 'focus', '一次按键要一个值怎么动：几步，或到哪一端', 'GlassValueMove'),
+  indexed('movedValue', 'function', 'focus', '一个值这样动之后是多少'),
+  indexed('sliderValueAfter', 'function', 'focus', '0 到 1 的滑块在一次按键之后的值'),
+  indexed('rangeAfter', 'function', 'focus', '双滑块的一个拇指在一次按键之后的区间'),
+  indexed('toggleAfter', 'function', 'focus', '开关在一次按键之后是开是关'),
+  indexed('SLIDER_KEY_STEP', 'constant', 'focus', '没有步长的滑块一次方向键走轨道的多少'),
   // 手势
   indexed('DragGesture', 'class', 'gesture', '一根手指拖一个元素：开始、跟随、松手', 'DragGestureConfig', 'DragHandlers', 'DragSample', 'DragRelease', 'DragAxis', 'DragDirection'),
   indexed('DraggableComponent', 'base', 'gesture', '沿轨道被拖的元素的基类', 'DragState'),

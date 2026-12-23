@@ -3,6 +3,8 @@ import { GlassTheme } from './GlassTheme';
 /** What a chip is drawn with, by whether it is chosen and whether it can be used. */
 export interface GlassChipLook {
   glassTint: string;
+  /** The tint under a pointer, for a chip whose tint is a colour; undefined leaves the pointer to the glass's optics. */
+  hoveredGlassTint: string | undefined;
   /** Colour of the label and of the check. */
   content: string;
   /** How opaque the label and the check are drawn; undefined is fully. */
@@ -26,6 +28,7 @@ export function glassChipLook(theme: GlassTheme, selected: boolean, enabled: boo
   const accented = selected && enabled;
   return {
     glassTint: accented ? theme.accentTint : theme.surfaceTint,
+    hoveredGlassTint: accented ? theme.accentTintHover : enabled ? theme.surfaceTintHover : undefined,
     content: accented ? theme.onAccentTint : theme.primaryText,
     contentOpacity: enabled ? undefined : theme.disabledOpacity,
     marked: selected,

@@ -83,6 +83,7 @@ export class GlassButton extends StatefulComponent<GlassButtonViewModel, GlassBu
       height={pressed ? height - PRESS_SQUASH : height}
       borderRadius={pillRadius(height)}
       glassTint={colors.tint}
+      hoveredGlassTint={colors.tintHover}
       glassMaterial={glassMaterial}
       justifyContent="center"
       accessibilityCategory="button"

@@ -204,6 +204,21 @@ export function atLuminance(hex: string, target: number): string {
 }
 
 /**
+ * `hex` with more light and the hue and saturation it has: 0 is the colour itself, 1 the
+ * brightest colour of that hue, where its strongest channel is full. A colour whose strongest
+ * channel is full already has nowhere to go this way, and comes back as it is.
+ */
+export function brightened(hex: string, amount: number): string {
+  const rgb = parse(hex).rgb;
+  const strongest = Math.max(rgb[0], rgb[1], rgb[2]);
+  if (strongest <= 0) {
+    return opaque(hex);
+  }
+  const scale = 1 + amount * (1 / strongest - 1);
+  return toHex([rgb[0] * scale, rgb[1] * scale, rgb[2] * scale]);
+}
+
+/**
  * The smallest value from `low` to `high` that `passes`, to `steps` halvings, given that every
  * value above one that passes also does. `high` when none passes.
  */

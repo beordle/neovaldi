@@ -37,7 +37,8 @@ interface GlassSegmentedControlState extends DragState {
 /**
  * A row of mutually exclusive segments with a glass selection pill. A touch on the pill lifts it
  * into a droplet that follows the finger and springs to the nearest segment on release; a tap on
- * another segment selects it.
+ * another segment selects it. Each segment is a `radio`: with keyboard focus on one, the host
+ * moves focus to its neighbour on the arrows, or to an end on Home and End, and selects it.
  *
  * Fills the width of its parent.
  */
@@ -205,7 +206,7 @@ class GlassSegment extends Component<GlassSegmentViewModel> {
         flexShrink={1}
         flexBasis={0}
         justifyContent="center"
-        accessibilityCategory="button"
+        accessibilityCategory="radio"
         accessibilityLabel={label}
         accessibilityStateSelected={selected}
       >
@@ -220,6 +221,7 @@ class GlassSegment extends Component<GlassSegmentViewModel> {
       justifyContent="center"
       touchAreaExtensionTop={this.viewModel.touchReach}
       touchAreaExtensionBottom={this.viewModel.touchReach}
+      accessibilityCategory="radio"
       accessibilityLabel={label}
       accessibilityStateSelected={false}
       onTap={this.onTap}

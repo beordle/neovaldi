@@ -28,7 +28,8 @@ export interface GlassPlatterViewModel extends SurfaceViewAttributes {
  * rather than its parent, and reads as a patch. A platter is a faint fill drawn on the parent's
  * glass instead: it has no backdrop, bend or rim of its own. Given an `onTap`, it shows press
  * feedback: the neutral fill deepens, a fill of its own dims. Under a mouse the neutral fill
- * deepens half as far (`platterHoverFill`), and a flat platter shows its recess.
+ * deepens a step (`platterHoverFill`), a flat platter shows its recess, and a fill of its own
+ * takes the theme's `hoverWash` under what the platter shows.
  */
 export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
@@ -38,7 +39,7 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
     const theme = this.themeSource.resolve(
       lightOverride === undefined ? undefined : lightOverride ? lightGlassTheme() : darkGlassTheme(),
     );
-    // Under a pointer a recess deepens, half as far as under a finger; a flat one shows as a recess.
+    // Under a pointer a recess deepens, less far than under a finger; a flat one shows as a recess.
     const neutral = this.state.pressed
       ? theme.platterPressedFill
       : this.hovered
@@ -64,6 +65,21 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
       onTap={this.onPressTap}
       onHoverChange={this.onPressHover}
     >
+      {fillColor !== undefined && this.hovered ? (
+        // A fill of the owner's has no deeper fill to change to. There only while hovered.
+        <view
+          key="hover"
+          position="absolute"
+          left={0}
+          top={0}
+          width="100%"
+          height="100%"
+          borderRadius={attributes.borderRadius}
+          backgroundColor={theme.hoverWash}
+          touchEnabled={false}
+          accessibilityNavigation="ignored"
+        />
+      ) : undefined}
       <slot />
     </view>;
   }

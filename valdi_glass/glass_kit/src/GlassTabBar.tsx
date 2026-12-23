@@ -196,6 +196,9 @@ class GlassTab extends Component<GlassTabViewModel> {
       touchAreaExtensionBottom={TOUCH_EXTENSION}
       touchAreaExtensionLeft={first ? BAR_PADDING : undefined}
       touchAreaExtensionRight={last ? BAR_PADDING : undefined}
+      // One of several, of which one is chosen: with keyboard focus on a tab, the host moves it
+      // to the next on the arrows and chooses that one.
+      accessibilityCategory="radio"
       accessibilityLabel={item.label}
       accessibilityStateSelected={selected}
       enabled={item.enabled}
