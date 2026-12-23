@@ -170,7 +170,7 @@
 
 - **Metal 离屏**：`official_valdi_metal_host --headless out.png`（旧桥场景，单帧）；`render_to_png` 可用空图层。
 - **Vulkan 离屏**：`begin_offscreen_frame` / `end_offscreen_frame_to_png` 和一个不依赖外部库的 PNG 写入器已存在，设备可接受空表面。缺的是非 Android 的构建目标和软件 Vulkan 的接线。
-- **Web 像素对比**：仓库里没有。做帧计划时用过一对脚本（Playwright 截 10 个状态并等待动画稳定；numpy 逐通道最大差，屏蔽底栏抖动的几行），当时只存在会话的临时目录里，阶段 0 需要按这个思路在仓库里重建一份。
+- **Web 像素对比**：`tools/visual/`（`shots.js` 用 Playwright 截 10 个状态并等待动画稳定；`compare.py` 逐通道最大差，另给出屏蔽底栏抖动几行后的结果）。用法见该目录的 README。
 - **性能计数**：Android 的 `VG_TRACE`（`build=` / `gpu=` 毫秒）、`Compositor3L: hits(...)`、Vulkan 每通道 GPU 时间戳、ATrace 段 `VG.BuildScene` / `VG.VulkanSubmitPresent`；Web 的 `?debug` 显示 `Plan steps/captures`。
 - **CI**：`/.github/workflows/glass-checks.yml` 跑 `scene_test`、`check_glass_attributes.mjs`、`gen_scene_abi.mjs --check`。
 
