@@ -1,4 +1,4 @@
-import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GLASS_METRICS, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
@@ -8,6 +8,8 @@ import { ExhibitCard } from './ExhibitCard';
 const { spacing, type } = GLASS_METRICS;
 
 const THEME_DOT_NAME = '主题色';
+/** Diameter of a dot with its selection ring, where the row has room for it. */
+const DOT_SIZE = 40;
 
 /**
  * Row of accent colours; the selected one sits in a ring. The first dot is the theme's own
@@ -22,10 +24,14 @@ export class ColorPickerExhibit extends Component {
   private readonly swatchHandlers = SWATCH_COLORS.map((_, index) => () => this.swatchSource.store?.set(index));
 
   private renderDot(name: string, color: string, selected: boolean, ringColor: string, onTap: () => void): void {
+    // A dot is as large as the row lets it be, up to its full size: seven share a narrow screen.
     <GlassPressable
-      width={40}
-      height={40}
-      borderRadius={20}
+      flexShrink={1}
+      flexBasis={DOT_SIZE}
+      maxWidth={DOT_SIZE}
+      aspectRatio={1}
+      borderRadius={DOT_SIZE / 2}
+      {...touchArea(DOT_SIZE, DOT_SIZE)}
       backgroundColor={selected ? ringColor : 'rgba(0,0,0,0)'}
       justifyContent="center"
       alignItems="center"
@@ -33,7 +39,7 @@ export class ColorPickerExhibit extends Component {
       accessibilityStateSelected={selected}
       onTap={onTap}
     >
-      <view width={selected ? 32 : 34} height={selected ? 32 : 34} borderRadius={17} backgroundColor={color} />
+      <view width={selected ? '80%' : '85%'} height={selected ? '80%' : '85%'} borderRadius={DOT_SIZE / 2} backgroundColor={color} />
     </GlassPressable>;
   }
 
@@ -45,7 +51,6 @@ export class ColorPickerExhibit extends Component {
     <ExhibitCard
       material="row"
       width="100%"
-      height={92}
       marginBottom={spacing.gap}
       flexDirection="column"
     >
@@ -53,7 +58,7 @@ export class ColorPickerExhibit extends Component {
         <label {...type.title} value="ColorPicker · 液态调色盘" color={primaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
         <label {...type.title} value={picked === undefined ? THEME_DOT_NAME : SWATCH_COLORS[picked].name} textAlign="right" color={accentText} width={80} />
       </view>
-      <view flexDirection="row" alignItems="center" justifyContent="space-between" height={42}>
+      <view flexDirection="row" alignItems="center" justifyContent="space-between" height={DOT_SIZE}>
         {this.renderDot(THEME_DOT_NAME, themeAccent, picked === undefined, primaryText, this.themeHandler)}
         {SWATCH_COLORS.forEach((sw, si) => {
           this.renderDot(sw.name, sw.hex, picked === si, primaryText, this.swatchHandlers[si]);

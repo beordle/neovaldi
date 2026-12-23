@@ -1,7 +1,8 @@
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
-import { MeshGradient } from 'glass_kit/src/GlassSurface';
+import { LiquidGlass, MeshGradient } from 'glass_kit/src/GlassSurface';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
@@ -39,7 +40,7 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
 
   onRender(): void {
     const { title, memory, themeIndex, customRecipe, onChangeCustomRecipe } = this.viewModel;
-    const { wallpaper, primaryText, secondaryText, accent, onAccent } = this.themeSource.resolve();
+    const { wallpaper, primaryText, secondaryText, selectionTint, selectionText } = this.themeSource.resolve();
     <view width="100%" height="100%" flexDirection="row" padding={16}>
       <MeshGradient
         position="absolute"
@@ -60,26 +61,42 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
         clipToBounds={true}
       >
         <label value="Valdi TSX" font={systemBoldFont(20)} color={primaryText} height={28} marginBottom={4} />
-        <label {...type.label} value="Hermes · C++ Yoga · Metal" color={secondaryText} marginBottom={18} />
+        <label {...type.label} value="TSX · C++ Yoga · Liquid Glass" color={secondaryText} marginBottom={18} />
 
         {SIDEBAR_THEME_LABELS.forEach((label, idx) => {
           const active = idx === themeIndex;
+          if (active) {
+            // The chosen theme sits under the selection pill a tab bar and a segmented control use.
+            <LiquidGlass
+              {...GlassMaterials.selection}
+              key={label}
+              height={height.menuRow}
+              borderRadius={radius.row}
+              glassTint={selectionTint}
+              justifyContent="center"
+              paddingLeft={spacing.tilePadding}
+              marginBottom={spacing.rowGap}
+              accessibilityCategory="button"
+              accessibilityLabel={label}
+              accessibilityStateSelected={true}
+            >
+              <label {...type.title} value={label} color={selectionText} />
+            </LiquidGlass>;
+            return;
+          }
           <GlassPlatter
+            key={label}
+            flat
             height={height.menuRow}
             borderRadius={radius.row}
-            fillColor={active ? accent : undefined}
             justifyContent="center"
             paddingLeft={spacing.tilePadding}
             marginBottom={spacing.rowGap}
             accessibilityLabel={label}
-            accessibilityStateSelected={active}
+            accessibilityStateSelected={false}
             onTap={this.themeHandlers[idx]}
           >
-            <label
-              {...(active ? type.title : type.item)}
-              value={label}
-              color={active ? onAccent : primaryText}
-            />
+            <label {...type.item} value={label} color={primaryText} />
           </GlassPlatter>;
         })}
       </ExhibitCard>
@@ -88,7 +105,7 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
         <label value={title} font={systemBoldFont(26)} color={primaryText} height={34} marginBottom={4} />
         <label
           {...type.label}
-          value="TahoeGlassApp.tsx -> .valdimodule -> Hermes -> C++ Yoga -> ValdiGlassViewManager -> Apple Metal"
+          value="TahoeGlassApp.tsx -> .valdimodule -> C++ Yoga -> ValdiGlassViewManager"
           color={secondaryText}
           marginBottom={18}
         />

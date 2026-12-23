@@ -26,7 +26,6 @@ export class LoupeSliderExhibit extends Component {
     <ExhibitCard
       material="stage"
       width="100%"
-      height={146}
       marginBottom={spacing.cardGap}
       flexDirection="column"
     >

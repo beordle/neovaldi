@@ -1,11 +1,11 @@
-import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
 
-const { spacing, type } = GLASS_METRICS;
+const { bar, spacing, type } = GLASS_METRICS;
 
 const HEADER_HEIGHT = type.title.height + type.caption.height;
 
@@ -36,12 +36,11 @@ export class ProgressExhibit extends Exhibit<ExhibitViewModel, ProgressState> {
     <ExhibitCard
       material="row"
       width="100%"
-      height={94}
       marginBottom={spacing.gap}
       flexDirection="column"
     >
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={HEADER_HEIGHT} marginBottom={spacing.cardPadding}>
-        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={HEADER_HEIGHT}>
+        <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={HEADER_HEIGHT} marginRight={spacing.gap}>
           <label {...type.title} value="ProgressView · 液态进度" color={primaryText} />
           <layout flexDirection="row" alignItems="center" height={type.caption.height}>
             <label {...type.caption} value={done ? '着色器管线已就绪' : `实时同步主色 · ${Math.round(progressVal * 100)}%`} color={secondaryText} />
@@ -53,11 +52,11 @@ export class ProgressExhibit extends Exhibit<ExhibitViewModel, ProgressState> {
           <GlassPillButton label="重置" onTap={this.onReset} />
         </view>
       </view>
-      <view width="100%" height={12} borderRadius={6} backgroundColor={trackFill}>
+      <view width="100%" height={bar.gauge} borderRadius={pillRadius(bar.gauge)} backgroundColor={trackFill}>
         <OpticalView
           width={`${Math.max(4, Math.round(progressVal * 100))}%`}
-          height={12}
-          borderRadius={6}
+          height={bar.gauge}
+          borderRadius={pillRadius(bar.gauge)}
           backgroundColor={done ? positive : accent}
         />
       </view>

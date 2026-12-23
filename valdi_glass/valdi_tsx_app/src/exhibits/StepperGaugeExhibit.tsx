@@ -1,4 +1,4 @@
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
+import { GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
@@ -9,7 +9,7 @@ import { Component } from 'valdi_core/src/Component';
 import { DisplaySettingsSource, MAX_REFRACTION_LEVEL } from '../stores/DisplaySettingsStore';
 import { ExhibitCard } from './ExhibitCard';
 
-const { height, spacing, type } = GLASS_METRICS;
+const { bar, height, spacing, type } = GLASS_METRICS;
 
 /**
  * Stepper pill driving a linear gauge. The level it steps is the display settings' refraction
@@ -37,7 +37,6 @@ export class StepperGaugeExhibit extends Component {
     <ExhibitCard
       material="stage"
       width="100%"
-      height={118}
       marginBottom={spacing.cardGap}
       flexDirection="column"
     >
@@ -54,20 +53,20 @@ export class StepperGaugeExhibit extends Component {
           flexDirection="row"
           alignItems="center"
         >
-          <GlassPressable width={height.control} height={height.compact} justifyContent="center" alignItems="center" accessibilityLabel="降低折射等级" onTap={this.onStepDown}>
+          <GlassPressable width={height.control} height={height.compact} {...touchArea(height.control, height.compact)} justifyContent="center" alignItems="center" accessibilityLabel="降低折射等级" onTap={this.onStepDown}>
             <GlassIcon name="minus" size={20} color={primaryText} />
           </GlassPressable>
           <view width={1} height={20} backgroundColor={theme.separator} />
-          <GlassPressable width={height.control} height={height.compact} justifyContent="center" alignItems="center" accessibilityLabel="提高折射等级" onTap={this.onStepUp}>
+          <GlassPressable width={height.control} height={height.compact} {...touchArea(height.control, height.compact)} justifyContent="center" alignItems="center" accessibilityLabel="提高折射等级" onTap={this.onStepUp}>
             <GlassIcon name="plus" size={20} color={primaryText} />
           </GlassPressable>
         </GlassPlatter>
       </view>
-      <view width="100%" height={12} borderRadius={6} backgroundColor={theme.trackFill}>
+      <view width="100%" height={bar.gauge} borderRadius={pillRadius(bar.gauge)} backgroundColor={theme.trackFill}>
         <OpticalView
           width={`${Math.max(4, value * 10)}%`}
-          height={12}
-          borderRadius={6}
+          height={bar.gauge}
+          borderRadius={pillRadius(bar.gauge)}
           backgroundColor={theme.accent}
         />
       </view>

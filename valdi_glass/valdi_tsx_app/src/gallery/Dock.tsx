@@ -1,4 +1,4 @@
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
+import { GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
@@ -129,6 +129,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
             width={32}
             height={32}
             borderRadius={pillRadius(32)}
+            {...touchArea(32, 32)}
             backgroundColor={controlFill}
             justifyContent="center"
             alignItems="center"

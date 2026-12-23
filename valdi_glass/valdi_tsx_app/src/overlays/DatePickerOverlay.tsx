@@ -1,4 +1,4 @@
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
+import { GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassOverlay } from 'glass_kit/src/GlassOverlay';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
@@ -8,6 +8,9 @@ import { DateSelectionSource } from '../stores/DateSelectionStore';
 import { MODAL_SCRIM, OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
+
+/** Diameter of a day's cell. */
+const DAY_SIZE = 38;
 
 const WEEKDAY_LABELS: string[] = ['日', '一', '二', '三', '四', '五', '六'];
 // Dec 2026 calendar rows (Sun..Sat; Dec 1 = Tue). 0 marks a cell outside the month.
@@ -58,7 +61,7 @@ export class DatePickerOverlay extends PresentedOverlay<OverlayViewModel> {
         </view>
         <view flexDirection="row" justifyContent="space-between" height={22} marginBottom={spacing.gap}>
           {WEEKDAY_LABELS.forEach(wd => {
-            <label {...type.captionStrong} value={wd} textAlign="center" color={secondaryText} width={38} />;
+            <label {...type.captionStrong} value={wd} textAlign="center" color={secondaryText} width={DAY_SIZE} />;
           })}
         </view>
         {CAL_WEEKS.forEach((wk, wi) => {
@@ -66,14 +69,15 @@ export class DatePickerOverlay extends PresentedOverlay<OverlayViewModel> {
             {wk.forEach(d => {
               if (d === 0) {
                 // A cell outside the month only keeps the days in their columns.
-                <view width={38} height={38} />;
+                <view width={DAY_SIZE} height={DAY_SIZE} />;
                 return;
               }
               const isSel = d === selectedDay;
               <GlassPressable
-                width={38}
-                height={38}
-                borderRadius={pillRadius(38)}
+                width={DAY_SIZE}
+                height={DAY_SIZE}
+                borderRadius={pillRadius(DAY_SIZE)}
+                {...touchArea(DAY_SIZE, DAY_SIZE)}
                 backgroundColor={isSel ? accent : 'rgba(0,0,0,0)'}
                 justifyContent="center"
                 alignItems="center"
