@@ -55,8 +55,20 @@ export const GlassMaterials: Readonly<Record<GlassMaterialName, Readonly<LiquidG
   chrome: { glassBlurRadius: 1.45, bevelWidth: 10, refractStrength: 10, rimIntensity: 0.85 },
   /** A button or another control sitting on a surface. Tinted with `theme.controlFill` or a role color. */
   control: { glassBlurRadius: 1.0, bevelWidth: 14, refractStrength: 12, edrSpecularGain: 1.4 },
-  /** A pill marking the selected item of a bar or a segmented control. Tinted with `theme.selectionTint`. */
-  selection: { glassBlurRadius: 0.75, bevelWidth: 6, refractStrength: 9, rimIntensity: 0.95, edrSpecularGain: 1.55 },
+  /**
+   * A pill marking the selected item of a bar or a segmented control. Tinted with
+   * `theme.selectionTint`. It says it is frosted, which its blur would make it anyway: a pill
+   * that turns into a `lens` while held and back has to state the mode it comes back to, since
+   * a component keeps an attribute it is no longer given.
+   */
+  selection: {
+    glassMode: 'frosted',
+    glassBlurRadius: 0.75,
+    bevelWidth: 6,
+    refractStrength: 9,
+    rimIntensity: 0.95,
+    edrSpecularGain: 1.55,
+  },
   /**
    * A slider thumb at rest: barely frosted, and said to be frosted, since so small a blur would
    * otherwise make it a lens. Its tint is the theme's `thumbFill`, and it carries `KNOB_SHADOW`.
