@@ -122,17 +122,19 @@ class StreamRowSlot extends StatefulComponent<StreamRowSlotViewModel, StreamRowS
     }
   };
 
-  private renderRow(): void {
-    if (this.state.built) {
-      <slot />;
-    }
-  }
-
   onRender(): void {
     // The slot's size does not depend on the row, so the row is laid out apart from the list.
-    <layout width="100%" height={this.viewModel.height} lazyLayout={true} onVisibilityChanged={this.onVisibilityChanged}>
-      {this.renderRow()}
-    </layout>;
+    const { height } = this.viewModel;
+    if (this.state.built) {
+      <layout key="row" width="100%" height={height} lazyLayout={true}>
+        <slot />
+      </layout>;
+    } else {
+      // Only a place that still waits for its row asks to be told when it shows. An element
+      // that asks is watched for as long as it lives, and each scroll that moves one across the
+      // edge of the list is a call into the app; so the built row is another element.
+      <layout key="place" width="100%" height={height} lazyLayout={true} onVisibilityChanged={this.onVisibilityChanged} />;
+    }
   }
 }
 
