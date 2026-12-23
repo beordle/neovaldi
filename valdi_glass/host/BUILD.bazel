@@ -44,6 +44,7 @@ cc_library(
         "//snap_drawing:snap_drawing_cc",
         "//valdi:valdi_runtime_with_vm",
         "//valdi:valdi_snap_drawing",
+        "//valdi:valdi_standalone_device_module",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_scene",
     ],

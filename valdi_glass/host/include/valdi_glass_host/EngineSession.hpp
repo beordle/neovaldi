@@ -23,6 +23,7 @@
 namespace Valdi {
 class IResourceLoader;
 class IRuntimeListener;
+class DeviceModule;
 class Runtime;
 class RuntimeManager;
 class ViewManagerContext;
@@ -192,6 +193,7 @@ private:
     void markDirty();
     void ensureRootLayerAttached();
     void layoutTree();
+    void syncDeviceModule();
     void mountRoot();
     bool syncRootViewModel();
     void syncKeyboardMetrics();
@@ -250,6 +252,7 @@ private:
 
     // The kit's side of the input model: who in the app listens for keys and for the focus ring.
     Valdi::Ref<HostBridge> _hostBridge;
+    Valdi::Ref<Valdi::DeviceModule> _deviceModule;
 
     // Where the hovering pointer is, while there is one.
     std::optional<snap::drawing::Point> _hoverPoint;

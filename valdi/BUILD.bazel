@@ -734,18 +734,40 @@ kt_jvm_test(
     ],
 )
 
+STANDALONE_DEVICE_MODULE_SRCS = ["src/valdi/standalone_runtime/BridgeModules/DeviceModule.cpp"]
+
+STANDALONE_DEVICE_MODULE_HDRS = ["src/valdi/standalone_runtime/BridgeModules/DeviceModule.hpp"]
+
+# The `valdi_core/src/DeviceBridge` native module for hosts without a platform integration. On its
+# own so that a host that brings its own runtime setup can still give TypeScript a Device.
+cc_library(
+    name = "valdi_standalone_device_module",
+    srcs = STANDALONE_DEVICE_MODULE_SRCS,
+    hdrs = STANDALONE_DEVICE_MODULE_HDRS,
+    copts = CC_COMPILER_FLAGS,
+    strip_include_prefix = "src",
+    visibility = ["//visibility:public"],
+    deps = ["//valdi_core:valdi_core_cc"],
+)
+
 # Allows to use Valdi in headless mode without UI, without
 # a platform specific integration.
 cc_library(
     name = "valdi_standalone_runtime",
-    srcs = glob([
-        "src/valdi/standalone_runtime/**/*.c",
-        "src/valdi/standalone_runtime/**/*.cpp",
-    ]),
-    hdrs = glob([
-        "src/valdi/standalone_runtime/**/*.h",
-        "src/valdi/standalone_runtime/**/*.hpp",
-    ]),
+    srcs = glob(
+        [
+            "src/valdi/standalone_runtime/**/*.c",
+            "src/valdi/standalone_runtime/**/*.cpp",
+        ],
+        exclude = STANDALONE_DEVICE_MODULE_SRCS,
+    ),
+    hdrs = glob(
+        [
+            "src/valdi/standalone_runtime/**/*.h",
+            "src/valdi/standalone_runtime/**/*.hpp",
+        ],
+        exclude = STANDALONE_DEVICE_MODULE_HDRS,
+    ),
     copts = CC_COMPILER_FLAGS,
     defines = SNAP_DRAWING_ENABLED_DEFINES,
     strip_include_prefix = "src",
@@ -753,6 +775,7 @@ cc_library(
     deps = [
         ":valdi_runtime",
         ":valdi_snap_drawing",
+        ":valdi_standalone_device_module",
     ] + select({
         # backward-cpp needs glibc's <execinfo.h>; see SignalHandler.cpp.
         "//bzl/toolbox:is_musl": [],

@@ -10,6 +10,7 @@
 #include "valdi/runtime/Resources/ZStdUtils.hpp"
 #include "valdi/runtime/Runtime.hpp"
 #include "valdi/runtime/RuntimeManager.hpp"
+#include "valdi/standalone_runtime/BridgeModules/DeviceModule.hpp"
 #include "valdi_core/cpp/Resources/StaticResourceRegistry.hpp"
 #include "valdi_core/cpp/Utils/FlatMap.hpp"
 #include "valdi_core/cpp/Utils/Mutex.hpp"
@@ -488,6 +489,11 @@ bool EngineSession::boot() {
     // Before the root mounts: the kit imports the bridge as it loads.
     _hostBridge = Valdi::makeShared<HostBridge>();
     _runtime->registerNativeModuleFactory(_hostBridge.toShared());
+    // `valdi_core/src/Device`: this host has no platform integration to supply it, so it is
+    // upstream's own module for such hosts, told the surface's size as it changes.
+    _deviceModule = Valdi::makeShared<Valdi::DeviceModule>();
+    syncDeviceModule();
+    _runtime->registerNativeModuleFactory(_deviceModule.toShared());
     if (_runtime->getJavaScriptRuntime() != nullptr) {
         _runtime->getJavaScriptRuntime()->setDefaultViewManagerContext(_viewManagerContext);
     }
@@ -536,6 +542,7 @@ void EngineSession::teardown() {
 
     _viewNodeTree = nullptr;
     _hostBridge = nullptr;
+    _deviceModule = nullptr;
     _runtime = nullptr;
     _runtimeListener = nullptr;
     _viewManagerContext = nullptr;
@@ -577,7 +584,18 @@ void EngineSession::ensureRootLayerAttached() {
     }
 }
 
+void EngineSession::syncDeviceModule() {
+    if (_deviceModule == nullptr) {
+        return;
+    }
+    _deviceModule->setDisplaySize(static_cast<double>(_metrics.widthPts),
+                                  static_cast<double>(_metrics.heightPts),
+                                  static_cast<double>(_metrics.density));
+    _deviceModule->setWindowSize(static_cast<double>(_metrics.widthPts), static_cast<double>(_metrics.heightPts));
+}
+
 void EngineSession::layoutTree() {
+    syncDeviceModule();
     _viewNodeTree->setViewport(Valdi::Frame(0.0f, 0.0f, _metrics.widthPts, _metrics.heightPts));
     _viewNodeTree->setLayoutSpecs(Valdi::Size(_metrics.widthPts, _metrics.heightPts), Valdi::LayoutDirectionLTR);
 }
