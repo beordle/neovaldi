@@ -9,8 +9,11 @@ import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemePro
 import { AnimationCurve, PresetCurveAnimationOptions, SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
+import { CatalogueActions } from './catalogue/CatalogueActions';
+import { CataloguePage } from './catalogue/CataloguePage';
+import { CATALOGUE_SWITCH_HEIGHT, CatalogueSwitch } from './catalogue/CatalogueSwitch';
 import { ExhibitMemory } from './exhibits/Exhibit';
-import { GalleryHeader, GalleryWallpaper } from './gallery/Chrome';
+import { GALLERY_HEADER_HEIGHT, GalleryHeader, GalleryWallpaper } from './gallery/Chrome';
 import { GalleryDock } from './gallery/Dock';
 import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN, computeLayoutInsets } from './gallery/LayoutInsets';
 import { GalleryOverlays } from './gallery/Overlays';
@@ -71,6 +74,8 @@ interface TahoeGlassState {
   customRecipe: GlassThemeRecipe;
   // Navigation and dock
   activeTab: number; // into PAGES
+  /** Whether the controls tab shows the catalogue of the kit in place of its exhibits. */
+  catalogueOpen: boolean;
   tabMinimized: boolean;
   searchExpanded: boolean;
   // Overlays
@@ -101,6 +106,16 @@ const OVERLAY_ARRIVAL: Partial<Record<OverlayId, SpringAnimationOptions>> = {
  * keeps its exhibits and its scroll while another shows.
  */
 const PAGES: readonly string[] = ['controlCenter', 'controls', 'modals', 'list', 'interactive'];
+/** The tab that has a second page. */
+const CONTROLS_TAB = PAGES.indexOf('controls');
+/**
+ * The catalogue of the kit: the second page of the controls tab, which the switch under that
+ * tab's header shows in place of the exhibits. The dock has no tab for it: a sixth would leave
+ * each tab 30 points wide on a 320 point screen.
+ */
+const CATALOGUE_PAGE = 'catalogue';
+/** The pages the pager keeps alive, in the order it builds them ahead: the catalogue, the heaviest, last. */
+const PAGER_PAGES: readonly string[] = [...PAGES, CATALOGUE_PAGE];
 
 /** Space kept between the end of a page and the top of the dock when the page is scrolled to its end. */
 const DOCK_CLEARANCE_GAP = 12;
@@ -127,6 +142,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     rootWidth: 0,
     rootHeight: 0,
     activeTab: 0,
+    catalogueOpen: false,
     tabMinimized: false,
     searchExpanded: false,
     bannerOpen: false,
@@ -151,6 +167,12 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private rootHeight = 0;
   /** How far each page is scrolled. Kept out of the state: only the popover menu's anchor follows it, when the menu is presented. */
   private readonly pageScrollY: { [page: string]: number | undefined } = {};
+
+  /** The page showing: the active tab's, or the catalogue while the controls tab shows it. */
+  private activePage(): string {
+    const { activeTab, catalogueOpen } = this.state;
+    return activeTab === CONTROLS_TAB && catalogueOpen ? CATALOGUE_PAGE : PAGES[activeTab];
+  }
 
   private onPageScroll = (page: string, y: number): void => {
     this.pageScrollY[page] = y;
@@ -320,6 +342,21 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.setState({ activeTab: index });
   };
 
+  private onChangeCatalogueOpen = (catalogueOpen: boolean): void => {
+    if (this.state.presentedOverlay === 'menu') {
+      this.dismiss(GlassMotion.select);
+    }
+    // The page changes at once, as it does for a tab.
+    this.setState({ catalogueOpen });
+  };
+
+  /** What the catalogue's specimens ask of the gallery. One object, so the catalogue is not rendered again for it. */
+  private readonly catalogueActions: CatalogueActions = {
+    present: (overlay, anchor) => this.present(overlay, undefined, anchor),
+    toggleBanner: () => this.onToggleBanner(),
+    showToast: message => this.showUndoToast(message),
+  };
+
   private onExpandTabBar = (): void => {
     this.setState({ tabMinimized: false });
   };
@@ -393,8 +430,10 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       memory={this.exhibitMemory}
       themeIndex={s.themeIndex}
       customRecipe={s.customRecipe}
+      catalogueOpen={s.catalogueOpen}
       onSelectTheme={this.onSelectTheme}
       onChangeCustomRecipe={this.onChangeCustomRecipe}
+      onChangeCatalogueOpen={this.onChangeCatalogueOpen}
     />;
   }
 
@@ -443,7 +482,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       />
       <GalleryOverlays
         insets={insets}
-        pageScrollY={this.pageScrollY[PAGES[s.activeTab]] ?? 0}
+        pageScrollY={this.pageScrollY[this.activePage()] ?? 0}
         presented={s.presentedOverlay}
         anchors={s.overlayAnchors}
         rootWidth={s.rootWidth}
@@ -470,9 +509,11 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private renderPages(insets: LayoutInsets): void {
     const s = this.state;
     const memory = this.exhibitMemory;
+    // What a page shows above the dock when it is scrolled to its top.
+    const pageHeight = s.rootHeight - insets.contentTop - insets.dockBottom - DOCK_HEIGHT - DOCK_CLEARANCE_GAP;
     <GlassPager
-      pages={PAGES}
-      activePage={PAGES[s.activeTab]}
+      pages={PAGER_PAGES}
+      activePage={this.activePage()}
       paddingLeft={PAGE_MARGIN}
       paddingRight={PAGE_MARGIN}
       paddingBottom={insets.dockBottom + DOCK_HEIGHT + DOCK_CLEARANCE_GAP}
@@ -490,6 +531,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       </slotted>
       <slotted slot="controls">
         <GalleryHeader onSelectTheme={this.onSelectTheme} />
+        <CatalogueSwitch catalogueOpen={s.catalogueOpen} onChange={this.onChangeCatalogueOpen} />
         <ControlsTab
           memory={memory}
           actionToast={s.actionToast}
@@ -508,7 +550,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         <GalleryHeader onSelectTheme={this.onSelectTheme} />
         <ListTab
           memory={memory}
-          pageHeight={s.rootHeight - insets.contentTop - insets.dockBottom - DOCK_HEIGHT - DOCK_CLEARANCE_GAP}
+          pageHeight={pageHeight}
           onPresent={this.present}
           showUndoToast={this.showUndoToast}
         />
@@ -516,6 +558,14 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       <slotted slot="interactive">
         <GalleryHeader onSelectTheme={this.onSelectTheme} />
         <InteractiveTab memory={memory} showUndoToast={this.showUndoToast} />
+      </slotted>
+      <slotted slot={CATALOGUE_PAGE}>
+        <GalleryHeader onSelectTheme={this.onSelectTheme} />
+        <CatalogueSwitch catalogueOpen={s.catalogueOpen} onChange={this.onChangeCatalogueOpen} />
+        <CataloguePage
+          availableHeight={pageHeight - GALLERY_HEADER_HEIGHT - CATALOGUE_SWITCH_HEIGHT}
+          actions={this.catalogueActions}
+        />
       </slotted>
     </GlassPager>;
   }
