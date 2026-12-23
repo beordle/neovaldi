@@ -1,0 +1,223 @@
+import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
+import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
+import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
+import { Component, StatefulComponent } from 'valdi_core/src/Component';
+import { SPECIMEN_ROW_GAP, SpecimenCase, SpecimenRow, rowsHeight } from './Specimen';
+
+const { height, radius, spacing, type } = GLASS_METRICS;
+
+// --- GlassIcon ---
+
+/**
+ * Every icon of the kit's set. It names each `GlassIconName`, so an icon added to the kit does
+ * not compile here until it is listed, and the specimen shows the whole set.
+ */
+const ICONS: Record<GlassIconName, true> = {
+  plus: true,
+  minus: true,
+  close: true,
+  check: true,
+  chevronDown: true,
+  chevronUp: true,
+  chevronLeft: true,
+  chevronRight: true,
+  arrowDown: true,
+  arrowUp: true,
+  arrowLeft: true,
+  swap: true,
+  search: true,
+  star: true,
+  heart: true,
+  bolt: true,
+  sparkle: true,
+  sun: true,
+  moon: true,
+  music: true,
+  play: true,
+  pause: true,
+  wifi: true,
+  target: true,
+  layers: true,
+  refresh: true,
+  mail: true,
+  shield: true,
+  contrast: true,
+  smile: true,
+  thumbsUp: true,
+  flame: true,
+  record: true,
+};
+
+/** Two to a row: the longest names do not fit three to a row on a narrow phone. */
+const ICONS_PER_ROW = 2;
+const ICON_ROWS: GlassIconName[][] = [];
+(Object.keys(ICONS) as GlassIconName[]).forEach((name, index) => {
+  if (index % ICONS_PER_ROW === 0) {
+    ICON_ROWS.push([]);
+  }
+  ICON_ROWS[ICON_ROWS.length - 1].push(name);
+});
+
+/** Height of a row of the set, and the default size of an icon. */
+const ICON_ROW_HEIGHT = height.pill;
+const ICON_DEFAULT_SIZE = 20;
+const ICON_SIZES = [14, ICON_DEFAULT_SIZE, height.well];
+
+/** The places of a row of the set, of which the last row may leave some empty. */
+const ICON_ROW_SLOTS = Array.from({ length: ICONS_PER_ROW }, (_, index) => index);
+
+export const GLASS_ICON_SPECIMEN_HEIGHT =
+  ICON_ROWS.length * (ICON_ROW_HEIGHT + spacing.rowGap) + SPECIMEN_ROW_GAP + rowsHeight(height.well, height.well);
+
+/** The whole icon set by name, then one icon at three sizes and in the theme's text colours. */
+export class GlassIconSpecimen extends Component {
+  private readonly themeSource = new GlassThemeSource(this);
+
+  onRender(): void {
+    const theme = this.themeSource.resolve();
+    const colours = [
+      { caption: 'primaryText', color: theme.primaryText },
+      { caption: 'accentText', color: theme.accentText },
+      { caption: 'destructive', color: theme.destructiveText },
+    ];
+    ICON_ROWS.forEach(row => {
+      <layout flexDirection="row" width="100%" height={ICON_ROW_HEIGHT} marginBottom={spacing.rowGap}>
+        {ICON_ROW_SLOTS.forEach(slot => {
+          const name = row[slot];
+          <layout flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="row" alignItems="center" height={ICON_ROW_HEIGHT}>
+            {name !== undefined ? <GlassIcon name={name} size={ICON_DEFAULT_SIZE} color={theme.primaryText} marginRight={spacing.rowGap} /> : undefined}
+            {name !== undefined ? (
+              <label {...type.caption} value={name} color={theme.secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
+            ) : undefined}
+          </layout>;
+        })}
+      </layout>;
+    });
+    <layout height={SPECIMEN_ROW_GAP} />;
+    <SpecimenRow height={height.well}>
+      {ICON_SIZES.forEach((size, index) => {
+        <SpecimenCase
+          caption={size === ICON_DEFAULT_SIZE ? `${size} 默认` : `${size}`}
+          height={height.well}
+          align="flex-start"
+          last={index === ICON_SIZES.length - 1}
+        >
+          <GlassIcon name="sparkle" size={size} color={theme.primaryText} />
+        </SpecimenCase>;
+      })}
+    </SpecimenRow>;
+    <SpecimenRow height={height.well} last={true}>
+      {colours.forEach((item, index) => {
+        <SpecimenCase caption={item.caption} height={height.well} align="flex-start" last={index === colours.length - 1}>
+          <GlassIcon name="heart" size={ICON_DEFAULT_SIZE} color={item.color} />
+        </SpecimenCase>;
+      })}
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassPlatter ---
+
+export const GLASS_PLATTER_SPECIMEN_HEIGHT = rowsHeight(height.control);
+
+interface PlatterSpecimenState {
+  taps: number;
+}
+
+/** The recess: filled, flat until pressed, carrying a colour, and not tappable. */
+export class GlassPlatterSpecimen extends StatefulComponent<{}, PlatterSpecimenState> {
+  state: PlatterSpecimenState = { taps: 0 };
+
+  private readonly themeSource = new GlassThemeSource(this);
+
+  private onTap = (): void => {
+    this.setState({ taps: this.state.taps + 1 });
+  };
+
+  onRender(): void {
+    const theme = this.themeSource.resolve();
+    <SpecimenRow height={height.control} last={true}>
+      <SpecimenCase caption="默认" height={height.control}>
+        <GlassPlatter height={height.control} borderRadius={radius.inset} justifyContent="center" accessibilityLabel="凹陷" onTap={this.onTap}>
+          <label {...type.body} value={`${this.state.taps}`} textAlign="center" color={theme.primaryText} />
+        </GlassPlatter>
+      </SpecimenCase>
+      <SpecimenCase caption="flat" height={height.control}>
+        <GlassPlatter
+          flat={true}
+          height={height.control}
+          borderRadius={radius.inset}
+          justifyContent="center"
+          accessibilityLabel="按下才显出的凹陷"
+          onTap={this.onTap}
+        >
+          <label {...type.body} value="按住" textAlign="center" color={theme.primaryText} />
+        </GlassPlatter>
+      </SpecimenCase>
+      <SpecimenCase caption="fillColor" height={height.control}>
+        <GlassPlatter
+          fillColor={theme.accentWash}
+          height={height.control}
+          borderRadius={radius.inset}
+          justifyContent="center"
+          accessibilityLabel="带颜色的凹陷"
+          onTap={this.onTap}
+        >
+          <label {...type.body} value="选中" textAlign="center" color={theme.primaryText} />
+        </GlassPlatter>
+      </SpecimenCase>
+      <SpecimenCase caption="无 onTap" height={height.control} last={true}>
+        <GlassPlatter height={height.control} borderRadius={radius.inset} justifyContent="center">
+          <label {...type.body} value="静止" textAlign="center" color={theme.secondaryText} />
+        </GlassPlatter>
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassMenuRow ---
+
+/** The rows that are actions: one of each role, and one centred. */
+const ACTION_ROW_COUNT = 4;
+const CHOICES = ['选项甲（selected）', '选项乙（selected）'];
+const MENU_ROW_COUNT = ACTION_ROW_COUNT + CHOICES.length;
+
+export const GLASS_MENU_ROW_SPECIMEN_HEIGHT = MENU_ROW_COUNT * height.menuRow + (MENU_ROW_COUNT - 1) * spacing.rowGap;
+
+interface MenuRowSpecimenState {
+  /** Which of the two single-choice rows is chosen. */
+  choice: number;
+  taps: number;
+}
+
+/** The menu row in its three roles, centred, and as the two rows of a single choice. It has no disabled state. */
+export class GlassMenuRowSpecimen extends StatefulComponent<{}, MenuRowSpecimenState> {
+  state: MenuRowSpecimenState = { choice: 0, taps: 0 };
+
+  private onTap = (): void => {
+    this.setState({ taps: this.state.taps + 1 });
+  };
+
+  private readonly choiceHandlers = CHOICES.map((_, index) => () => this.setState({ choice: index }));
+
+  onRender(): void {
+    const { choice, taps } = this.state;
+    <GlassMenuRow title={`role=normal · 带图标 · 点按 ${taps}`} icon="layers" role="normal" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
+    <GlassMenuRow title="role=accent" icon="sparkle" role="accent" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
+    <GlassMenuRow title="role=destructive" icon="close" role="destructive" divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
+    <GlassMenuRow title="centered" role="normal" centered={true} divided={true} marginBottom={spacing.rowGap} onTap={this.onTap} />;
+    CHOICES.forEach((title, index) => {
+      const last = index === CHOICES.length - 1;
+      <GlassMenuRow
+        title={title}
+        role="normal"
+        selected={choice === index}
+        divided={!last}
+        marginBottom={last ? 0 : spacing.rowGap}
+        onTap={this.choiceHandlers[index]}
+      />;
+    });
+  }
+}

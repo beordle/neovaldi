@@ -1,0 +1,175 @@
+import { GlassAnchor, anchorOfTap } from 'glass_kit/src/GlassAnchor';
+import { GlassDeferred } from 'glass_kit/src/GlassDeferred';
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
+import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
+import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
+import { Component, StatefulComponent } from 'valdi_core/src/Component';
+import { ElementFrame } from 'valdi_tsx/src/Geometry';
+import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
+import { CatalogueActions } from '../CatalogueActions';
+import { SPECIMEN_ROW_GAP, SpecimenCase, SpecimenNote, SpecimenRow, rowsHeight } from './Specimen';
+
+const { height, radius, spacing, type } = GLASS_METRICS;
+
+// --- GlassOverlay ---
+
+/**
+ * The gallery's overlays, each named by what it sets on `GlassOverlay`. A trigger that is
+ * `anchored` hands over where it was tapped, and its overlay hangs from it.
+ */
+interface OverlayTrigger {
+  title: string;
+  /** The placement, the transition and what else the overlay sets. */
+  caption: string;
+  anchored?: boolean;
+  open: (actions: CatalogueActions, anchor?: GlassAnchor) => void;
+}
+
+const OVERLAY_TRIGGERS: OverlayTrigger[] = [
+  { title: '提示框', caption: 'center · 压暗', open: actions => actions.present('alert') },
+  { title: '材质面板', caption: 'bottom · 可拖走', open: actions => actions.present('sheet') },
+  { title: '操作列表', caption: 'bottom · 压暗', open: actions => actions.present('actionSheet') },
+  { title: '推入页', caption: 'right · slide', open: actions => actions.present('navDetail') },
+  { title: '下拉菜单', caption: 'free · 压暗', anchored: true, open: (actions, anchor) => actions.present('pullMenu', anchor) },
+  { title: '气泡菜单', caption: 'free · 挂在按钮上', anchored: true, open: (actions, anchor) => actions.present('menu', anchor) },
+  { title: '横幅', caption: 'top · 非模态', open: actions => actions.toggleBanner() },
+  { title: '提示条', caption: 'bottom · 非模态', open: actions => actions.showToast('组件目录：这是一条提示') },
+];
+
+const TRIGGERS_PER_ROW = 2;
+const TRIGGER_ROW_COUNT = Math.ceil(OVERLAY_TRIGGERS.length / TRIGGERS_PER_ROW);
+const TRIGGER_ROWS = Array.from({ length: TRIGGER_ROW_COUNT }, (_, row) => row);
+const TRIGGER_HEIGHT = height.control;
+
+const NO_OVERLAYS_NOTE = [
+  '宽屏布局没有挂浮层，这里无物可开。',
+  '手机布局里这一格是八个按钮，',
+  '各打开展馆的一个浮层。',
+];
+
+export const GLASS_OVERLAY_SPECIMEN_HEIGHT = TRIGGER_ROW_COUNT * TRIGGER_HEIGHT + (TRIGGER_ROW_COUNT - 1) * spacing.gap;
+
+export interface GlassOverlaySpecimenViewModel {
+  /** The gallery's overlays, where the layout mounts them. */
+  actions?: CatalogueActions;
+}
+
+/**
+ * The overlay, shown by the gallery's own: each button presents one of them through the gallery
+ * root, as the gallery's pages do. Nothing is mounted here.
+ */
+export class GlassOverlaySpecimen extends Component<GlassOverlaySpecimenViewModel> {
+  private readonly themeSource = new GlassThemeSource(this);
+
+  /** The size of each trigger, which an anchored overlay hangs from. */
+  private readonly sizes = OVERLAY_TRIGGERS.map(() => ({ width: 0, height: TRIGGER_HEIGHT }));
+  private readonly layoutHandlers = OVERLAY_TRIGGERS.map((_, index) => (frame: ElementFrame): void => {
+    this.sizes[index] = { width: frame.width, height: frame.height };
+  });
+  private readonly tapHandlers = OVERLAY_TRIGGERS.map((trigger, index) => (event: TouchEvent): void => {
+    const { actions } = this.viewModel;
+    if (actions !== undefined) {
+      trigger.open(actions, trigger.anchored ? anchorOfTap(event, this.sizes[index]) : undefined);
+    }
+  });
+
+  onRender(): void {
+    const theme = this.themeSource.resolve();
+    if (this.viewModel.actions === undefined) {
+      <SpecimenNote key="note" lines={NO_OVERLAYS_NOTE} />;
+      return;
+    }
+    TRIGGER_ROWS.forEach(row => {
+      const lastRow = row === TRIGGER_ROW_COUNT - 1;
+      <layout key={`triggers${row}`} flexDirection="row" width="100%" height={TRIGGER_HEIGHT} marginBottom={lastRow ? 0 : spacing.gap}>
+        {OVERLAY_TRIGGERS.forEach((trigger, index) => {
+          if (Math.floor(index / TRIGGERS_PER_ROW) !== row) {
+            return;
+          }
+          const lastOfRow = index % TRIGGERS_PER_ROW === TRIGGERS_PER_ROW - 1;
+          <GlassPlatter
+            key={`trigger${index}`}
+            flexGrow={1}
+            flexShrink={1}
+            flexBasis={0}
+            height={TRIGGER_HEIGHT}
+            borderRadius={radius.inset}
+            marginRight={lastOfRow ? 0 : spacing.gap}
+            paddingLeft={spacing.tilePadding}
+            paddingRight={spacing.tilePadding}
+            flexDirection="column"
+            justifyContent="center"
+            accessibilityLabel={`打开${trigger.title}`}
+            onLayout={this.layoutHandlers[index]}
+            onTap={this.tapHandlers[index]}
+          >
+            <label {...type.labelStrong} value={trigger.title} color={theme.primaryText} />
+            <label {...type.caption} value={trigger.caption} color={theme.secondaryText} />
+          </GlassPlatter>;
+        })}
+      </layout>;
+    });
+  }
+}
+
+// --- GlassDeferred ---
+
+/** The places shown, by how long each waits before it is built without having been seen. */
+const DEFERRED_PLACES: Array<{ caption: string; buildAfterMs?: number }> = [
+  { caption: '见到就建' },
+  { caption: '1.5 秒后', buildAfterMs: 1500 },
+  { caption: '4 秒后', buildAfterMs: 4000 },
+];
+const PLACE_HEIGHT = height.control;
+
+export const GLASS_DEFERRED_SPECIMEN_HEIGHT = rowsHeight(PLACE_HEIGHT) + SPECIMEN_ROW_GAP + height.compact;
+
+interface DeferredSpecimenState {
+  /** How many times the places have been made again. */
+  run: number;
+}
+
+/**
+ * Three places of a known height: the recess is the place, the label its content. The first is
+ * built when it is seen, the others when their time has passed and nobody is touching anything.
+ * "重来" makes the three again.
+ */
+export class GlassDeferredSpecimen extends StatefulComponent<{}, DeferredSpecimenState> {
+  state: DeferredSpecimenState = { run: 0 };
+
+  private readonly themeSource = new GlassThemeSource(this);
+
+  private onAgain = (): void => {
+    this.setState({ run: this.state.run + 1 });
+  };
+
+  onRender(): void {
+    const theme = this.themeSource.resolve();
+    const { run } = this.state;
+    <SpecimenRow height={PLACE_HEIGHT}>
+      {DEFERRED_PLACES.forEach((place, index) => {
+        <SpecimenCase caption={place.caption} height={PLACE_HEIGHT} well={true} last={index === DEFERRED_PLACES.length - 1}>
+          {/* A place is made again by a key it has not had. */}
+          <GlassDeferred key={`run${run}`} height={PLACE_HEIGHT} buildAfterMs={place.buildAfterMs}>
+            <layout width="100%" height={PLACE_HEIGHT} justifyContent="center">
+              <label {...type.body} value="已构建" textAlign="center" color={theme.primaryText} />
+            </layout>
+          </GlassDeferred>
+        </SpecimenCase>;
+      })}
+    </SpecimenRow>;
+    <layout flexDirection="row" alignItems="center" height={height.compact}>
+      <GlassPillButton label="重来" icon="refresh" prominent={false} onTap={this.onAgain} />
+      <label
+        {...type.caption}
+        value={`第 ${run + 1} 轮 · buildAfterMs`}
+        color={theme.secondaryText}
+        marginLeft={spacing.gap}
+        flexGrow={1}
+        flexShrink={1}
+        flexBasis={0}
+      />
+    </layout>;
+  }
+}

@@ -1,0 +1,235 @@
+import { CatalogueActions } from './CatalogueActions';
+import { ComponentName } from './CatalogueEntries';
+import {
+  GLASS_BUTTON_SPECIMEN_HEIGHT,
+  GLASS_ICON_BUTTON_SPECIMEN_HEIGHT,
+  GLASS_PILL_BUTTON_SPECIMEN_HEIGHT,
+  GLASS_PRESSABLE_SPECIMEN_HEIGHT,
+  GlassButtonSpecimen,
+  GlassIconButtonSpecimen,
+  GlassPillButtonSpecimen,
+  GlassPressableSpecimen,
+} from './specimens/ButtonSpecimens';
+import {
+  GLASS_DEFERRED_SPECIMEN_HEIGHT,
+  GLASS_OVERLAY_SPECIMEN_HEIGHT,
+  GlassDeferredSpecimen,
+  GlassOverlaySpecimen,
+} from './specimens/ContainerSpecimens';
+import {
+  GLASS_ICON_SPECIMEN_HEIGHT,
+  GLASS_MENU_ROW_SPECIMEN_HEIGHT,
+  GLASS_PLATTER_SPECIMEN_HEIGHT,
+  GlassIconSpecimen,
+  GlassMenuRowSpecimen,
+  GlassPlatterSpecimen,
+} from './specimens/ContentSpecimens';
+import {
+  GLASS_LOUPE_SLIDER_SPECIMEN_HEIGHT,
+  GLASS_RANGE_SLIDER_SPECIMEN_HEIGHT,
+  GLASS_SEGMENTED_CONTROL_SPECIMEN_HEIGHT,
+  GLASS_SLIDER_SPECIMEN_HEIGHT,
+  GLASS_TEXT_FIELD_SPECIMEN_HEIGHT,
+  GLASS_TOGGLE_SPECIMEN_HEIGHT,
+  GlassLoupeSliderSpecimen,
+  GlassRangeSliderSpecimen,
+  GlassSegmentedControlSpecimen,
+  GlassSliderSpecimen,
+  GlassTextFieldSpecimen,
+  GlassToggleSpecimen,
+} from './specimens/InputSpecimens';
+import {
+  GLASS_PAGER_SPECIMEN_HEIGHT,
+  GLASS_TAB_BAR_SPECIMEN_HEIGHT,
+  GlassPagerSpecimen,
+  GlassTabBarSpecimen,
+} from './specimens/NavigationSpecimens';
+import {
+  JFA_GLASS_SPECIMEN_HEIGHT,
+  JfaGlassSpecimen,
+  LIQUID_GLASS_SPECIMEN_HEIGHT,
+  LiquidGlassSpecimen,
+  MESH_GRADIENT_SPECIMEN_HEIGHT,
+  MeshGradientSpecimen,
+  OPTICAL_VIEW_SPECIMEN_HEIGHT,
+  OpticalViewSpecimen,
+  VARIABLE_BLUR_SPECIMEN_HEIGHT,
+  VariableBlurSpecimen,
+} from './specimens/SurfaceSpecimens';
+
+/** The live specimen of a component: what the catalogue page shows under the component's entry. */
+export interface Specimen {
+  /** Height of the specimen, which is known before it is built. */
+  height: number;
+  /**
+   * Whether the specimen stands on the wallpaper, under the entry's card, rather than in it.
+   * True for a component that is glass or blurs what is behind it: glass does not sample glass,
+   * so inside the card it would show as a tint and not as itself.
+   */
+  onWallpaper: boolean;
+  /** Renders the specimen. `actions` is what the gallery around the catalogue offers, if it offers anything. */
+  render: (actions?: CatalogueActions) => void;
+}
+
+/**
+ * The specimen of every component of the registry. It names each `ComponentName`, so a component
+ * entered in `CatalogueEntries.ts` does not compile until it has a specimen here, and a specimen
+ * of something that is not entered does not compile either.
+ */
+export const SPECIMENS: Record<ComponentName, Specimen> = {
+  OpticalView: {
+    height: OPTICAL_VIEW_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <OpticalViewSpecimen />;
+    },
+  },
+  LiquidGlass: {
+    height: LIQUID_GLASS_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <LiquidGlassSpecimen />;
+    },
+  },
+  JfaGlass: {
+    height: JFA_GLASS_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <JfaGlassSpecimen />;
+    },
+  },
+  VariableBlur: {
+    height: VARIABLE_BLUR_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <VariableBlurSpecimen />;
+    },
+  },
+  MeshGradient: {
+    height: MESH_GRADIENT_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <MeshGradientSpecimen />;
+    },
+  },
+  GlassPressable: {
+    height: GLASS_PRESSABLE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassPressableSpecimen />;
+    },
+  },
+  GlassButton: {
+    height: GLASS_BUTTON_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassButtonSpecimen />;
+    },
+  },
+  GlassIconButton: {
+    height: GLASS_ICON_BUTTON_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassIconButtonSpecimen />;
+    },
+  },
+  GlassPillButton: {
+    height: GLASS_PILL_BUTTON_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassPillButtonSpecimen />;
+    },
+  },
+  GlassToggle: {
+    height: GLASS_TOGGLE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassToggleSpecimen />;
+    },
+  },
+  GlassSlider: {
+    height: GLASS_SLIDER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassSliderSpecimen />;
+    },
+  },
+  // The thumbs of the two sliders below and the pill of the segmented control are glass.
+  GlassRangeSlider: {
+    height: GLASS_RANGE_SLIDER_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassRangeSliderSpecimen />;
+    },
+  },
+  GlassLoupeSlider: {
+    height: GLASS_LOUPE_SLIDER_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassLoupeSliderSpecimen />;
+    },
+  },
+  GlassSegmentedControl: {
+    height: GLASS_SEGMENTED_CONTROL_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassSegmentedControlSpecimen />;
+    },
+  },
+  GlassTextField: {
+    height: GLASS_TEXT_FIELD_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassTextFieldSpecimen />;
+    },
+  },
+  GlassTabBar: {
+    height: GLASS_TAB_BAR_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassTabBarSpecimen />;
+    },
+  },
+  GlassPager: {
+    height: GLASS_PAGER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassPagerSpecimen />;
+    },
+  },
+  GlassIcon: {
+    height: GLASS_ICON_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassIconSpecimen />;
+    },
+  },
+  GlassPlatter: {
+    height: GLASS_PLATTER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassPlatterSpecimen />;
+    },
+  },
+  GlassMenuRow: {
+    height: GLASS_MENU_ROW_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassMenuRowSpecimen />;
+    },
+  },
+  GlassOverlay: {
+    height: GLASS_OVERLAY_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: actions => {
+      <GlassOverlaySpecimen actions={actions} />;
+    },
+  },
+  GlassDeferred: {
+    height: GLASS_DEFERRED_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassDeferredSpecimen />;
+    },
+  },
+};
