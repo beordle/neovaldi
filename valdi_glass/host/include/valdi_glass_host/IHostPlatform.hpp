@@ -8,9 +8,12 @@
 #include "valdi_core/cpp/Utils/StringBox.hpp"
 #include "valdi_core/cpp/Utils/TimePoint.hpp"
 
+#include "valdi_glass/emoji_sprites.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace valdi_glass::host {
 
@@ -23,7 +26,8 @@ struct TextRange {
 // What an EngineSession needs from the platform it runs on, and nothing more: presenting a
 // frame, the surface and the event sources stay with the host. Every call comes from the
 // engine thread, the one that created the session, except isLogEnabled() and log(): the runtime
-// logs from its own threads too, so those two can be called from any thread, at any time.
+// logs from its own threads too, so those two can be called from any thread, at any time; and
+// except rasterizeEmoji(), which comes from whichever thread lays text out.
 class IHostPlatform {
 public:
     virtual ~IHostPlatform() = default;
@@ -67,6 +71,27 @@ public:
     virtual void setTextInputSelection(TextRange selection) = 0;
     // The field's owner replaced its text while it was being edited.
     virtual void setTextInputText(const Valdi::StringBox& text, TextRange selection) = 0;
+
+    // --- Colour emoji -----------------------------------------------------------------------
+    // The engine's fonts have no colour glyphs. A platform that has an emoji font draws each
+    // emoji cluster once, off screen, and the engine keeps the picture in its colour atlas and
+    // draws it itself from then on, as a sprite like any other: no platform text is on screen.
+
+    // Draws the emoji `utf8Cluster` (one grapheme cluster: a single emoji, a flag, a joined
+    // sequence, a keycap) with the platform's emoji font at `pixelSize` pixels per em, cropped
+    // to what was drawn. `out` takes the picture as straight-alpha sRGB RGBA8, rows top to
+    // bottom, with the advance and where the picture lies from the pen position on the
+    // baseline, all in pixels; see valdi_glass::EmojiBitmap. A platform whose bitmaps are
+    // premultiplied divides the colour by the alpha first.
+    //
+    // Returns false when the platform has no colour picture for the cluster: no emoji font, a
+    // glyph it would draw as a box, or one it draws in a single colour as text. The engine then
+    // treats the cluster as ordinary text, as it does on a platform that does not override this.
+    // Asked once per cluster and size; called synchronously while text is laid out or drawn, on
+    // the thread doing so, which on a platform with threads need not be the engine thread.
+    virtual bool rasterizeEmoji(std::string_view /*utf8Cluster*/, float /*pixelSize*/, EmojiBitmap& /*out*/) {
+        return false;
+    }
 
     // --- Optional ---------------------------------------------------------------------------
 
