@@ -136,7 +136,7 @@ export const GlassSurfaceMode = Object.freeze({
 export const JfaShapeKind = Object.freeze({
   GlyphMask: 0, // an alpha mask in the glyph atlas
   Star: 1, // procedural 4-point star
-  Heart: 2, // procedural heart / drop
+  Heart: 2, // procedural heart
 });
 
 // MonoSpriteInstance::vibrancy: how a glyph takes its colour from the backdrop under it.

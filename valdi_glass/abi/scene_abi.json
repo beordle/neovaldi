@@ -214,7 +214,7 @@
       "values": [
         { "name": "GlyphMask", "value": 0, "doc": "an alpha mask in the glyph atlas" },
         { "name": "Star", "value": 1, "doc": "procedural 4-point star" },
-        { "name": "Heart", "value": 2, "doc": "procedural heart / drop" }
+        { "name": "Heart", "value": 2, "doc": "procedural heart" }
       ]
     },
     {

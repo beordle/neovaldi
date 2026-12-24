@@ -1181,6 +1181,18 @@ void EngineSession::onTextInputBegan() {
     }
 }
 
+// Whether the focused element can be used now: it is among what the accessibility tree offers,
+// which leaves out what is under a modal surface or on a page that is away.
+bool EngineSession::focusIsReached() {
+    if (!_hasFocus) {
+        return false;
+    }
+    refreshAccessibility();
+    return std::any_of(_accessibility.begin(), _accessibility.end(), [this](const AccessibilityNode& entry) {
+        return entry.id == _focusId && entry.focusable;
+    });
+}
+
 bool EngineSession::key(const KeyEvent& event) {
     assertEngineThread();
     if (_tornDown || _viewNodeTree == nullptr) {
@@ -1191,6 +1203,9 @@ bool EngineSession::key(const KeyEvent& event) {
         onTextInputBegan();
     }
     const bool editing = _textInput->session() != nullptr;
+    // Focus stays on a control that a modal surface has covered, to be there when the surface
+    // goes, but no key acts on it meanwhile: the surface's own handlers are asked instead.
+    const bool focusReached = !editing && focusIsReached();
     if (!event.modified) {
         switch (event.key) {
             case Key::Tab: {
@@ -1205,7 +1220,7 @@ bool EngineSession::key(const KeyEvent& event) {
             case Key::Enter:
             case Key::Space:
                 // In a field these are text, and the input method's.
-                if (_hasFocus && !editing) {
+                if (focusReached) {
                     _focusIndicated = true;
                     auto focused = _viewNodeTree->getViewNode(_focusId);
                     if (focused != nullptr && !isPressedRole(roleOf(*focused))) {
@@ -1227,7 +1242,7 @@ bool EngineSession::key(const KeyEvent& event) {
                 // Among radios that share a parent, the arrows move the choice, as they do in a
                 // group of radio buttons on every platform: focus goes to the neighbour and
                 // presses it. At the end of the group the key does nothing, and is not the app's.
-                if (_hasFocus && !editing) {
+                if (focusReached) {
                     auto focused = _viewNodeTree->getViewNode(_focusId);
                     if (focused != nullptr && roleOf(*focused) == AccessibilityRole::Radio) {
                         refreshAccessibility();
@@ -1267,7 +1282,7 @@ bool EngineSession::key(const KeyEvent& event) {
     if (!editing || claimed) {
         std::optional<int32_t> focusId;
         bool rightToLeft = false;
-        if (_hasFocus) {
+        if (focusReached || (editing && _hasFocus)) {
             if (auto focused = _viewNodeTree->getViewNode(_focusId); focused != nullptr) {
                 focusId = _focusId;
                 rightToLeft = focused->isRightToLeft();

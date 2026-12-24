@@ -40,6 +40,7 @@ const GLASS_PROFILE_OPAL: u32 = 2u;
 const GLASS_PROFILE_ACRYLIC: u32 = 3u;
 const GLASS_PROFILE_VINYL: u32 = 4u;
 const JFA_SHAPE_GLYPH_MASK: u32 = 0u;
+const JFA_SHAPE_HEART: u32 = 2u;
 // QuadInstance.flags (QuadFlags in abi/scene_abi.json): what a quad draws is stated there by the
 // scene builder, never read off a width, a curvature or an angle.
 const QUAD_FLAG_MODE_SHIFT: u32 = 0u;
@@ -1838,6 +1839,42 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
 @group(0) @binding(4) var t_tex1: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
 
+// The procedural shapes, each a function of `q`, which runs from -1 to 1 across the glass with y
+// down: negative inside, zero on the outline.
+fn jfa_shape_value(kind: u32, q: vec2<f32>) -> f32 {
+    if (kind == JFA_SHAPE_HEART) {
+        // A right-angled tip under two arcs: the exact distance, after Inigo Quilez's sdHeart, with
+        // the tip at the origin and y up; centred, and 0.85 of the width across.
+        let p = vec2<f32>(abs(q.x), 0.7773 - q.y) * 0.71;
+        if (p.x + p.y > 1.0) {
+            return length(p - vec2<f32>(0.25, 0.75)) - 0.35355;
+        }
+        let to_cleft = p - vec2<f32>(0.0, 1.0);
+        let to_side = p - vec2<f32>(0.5 * max(p.x + p.y, 0.0));
+        return sqrt(min(dot(to_cleft, to_cleft), dot(to_side, to_side))) * sign(p.x - p.y);
+    }
+    let ap = abs(q);
+    let ax = sqrt(ap.x * ap.x + 1e-4);
+    let ay = sqrt(ap.y * ap.y + 1e-4);
+    return pow(ax, 0.62) + pow(ay, 0.62) - 0.88;
+}
+
+// How fast jfa_shape_value changes along each axis of `q`; only its length is used, so the signs
+// the star's symmetry drops do not matter.
+fn jfa_shape_gradient(kind: u32, q: vec2<f32>) -> vec2<f32> {
+    if (kind == JFA_SHAPE_HEART) {
+        let e = 0.004;
+        return vec2<f32>(
+            jfa_shape_value(kind, q + vec2<f32>(e, 0.0)) - jfa_shape_value(kind, q - vec2<f32>(e, 0.0)),
+            jfa_shape_value(kind, q + vec2<f32>(0.0, e)) - jfa_shape_value(kind, q - vec2<f32>(0.0, e))
+        ) / (2.0 * e);
+    }
+    let ap = abs(q);
+    let ax = sqrt(ap.x * ap.x + 1e-4);
+    let ay = sqrt(ap.y * ap.y + 1e-4);
+    return vec2<f32>(0.62 * pow(ax, -1.38) * ap.x, 0.62 * pow(ay, -1.38) * ap.y);
+}
+
 @fragment
 fn jfa_init_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
     let jg = s_jfas[u_jfa.inst_index];
@@ -1849,10 +1886,7 @@ fn jfa_init_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
         if (jg.shape_kind == JFA_SHAPE_GLYPH_MASK) {
             alpha = textureSampleLevel(t_tex0, s_linear, mix(jg.uv.xy, jg.uv.zw, luv), 0.0).r;
         } else {
-            let ap = abs(luv * 2.0 - vec2<f32>(1.0));
-            let ax = sqrt(ap.x * ap.x + 1e-4);
-            let ay = sqrt(ap.y * ap.y + 1e-4);
-            alpha = 1.0 - smoothstep(-0.02, 0.02, pow(ax, 0.62) + pow(ay, 0.62) - 0.88);
+            alpha = 1.0 - smoothstep(-0.02, 0.02, jfa_shape_value(jg.shape_kind, luv * 2.0 - vec2<f32>(1.0)));
         }
     }
     let px = v_uv * u_jfa.tex_size;
@@ -1947,11 +1981,9 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
     var dist = jfa_sd(jfa_uv) * px_to_pts;
     // Subpixel boundary refinement (brim_outline_lph): exact C-infinity smooth silhouette with zero JFA staircasing!
     if (jg.shape_kind != JFA_SHAPE_GLYPH_MASK) {
-        let ap = abs(luv * 2.0 - vec2<f32>(1.0));
-        let ax = sqrt(ap.x * ap.x + 1e-4);
-        let ay = sqrt(ap.y * ap.y + 1e-4);
-        let f = pow(ax, 0.62) + pow(ay, 0.62) - 0.88;
-        let grad_f = vec2<f32>(0.62 * pow(ax, -1.38) * ap.x, 0.62 * pow(ay, -1.38) * ap.y) * (2.0 / max(jg.bounds.zw, vec2<f32>(1.0)));
+        let q = luv * 2.0 - vec2<f32>(1.0);
+        let f = jfa_shape_value(jg.shape_kind, q);
+        let grad_f = jfa_shape_gradient(jg.shape_kind, q) * (2.0 / max(jg.bounds.zw, vec2<f32>(1.0)));
         let exact_d = f / max(length(grad_f), 1e-4);
         let blend_edge = 1.0 - smoothstep(2.0, 5.0, abs(dist));
         dist = mix(dist, exact_d, blend_edge);

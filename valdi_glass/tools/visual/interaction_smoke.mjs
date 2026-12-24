@@ -711,6 +711,106 @@ const TEXT_FIELD_DESKTOP = [
   }],
 ];
 
+/** What a control says its value is, however its role carries it. */
+const said = node => node.valueText || node.value || node.description;
+
+async function saysOf(session, name, wanted) {
+  let last = '';
+  await session.waitFor(async () => {
+    last = said((await session.all(name))[0] ?? {}) ?? '';
+    return wanted.test(last);
+  }, 6000, 150, `${name} to say ${wanted}`).catch(error => {
+    throw new Error(`${error.message}; it says "${last}"`);
+  });
+}
+
+/** The controls that are worked from the keyboard, in the catalogue of the wide layout. */
+const REACH = { top: 260, bottom: 560 };
+const KEYBOARD_CONTROLS = [
+  ['select-arrows-and-letters', async (session, id) => {
+    await select(session, '输入');
+    const field = '目录样品：刷新率';
+    await session.tap(await session.reveal(field, REACH));
+    await session.waitFor(() => session.has(/^240 Hz/), 4000, 100, 'the list to open');
+    await session.shot(`${id}-1-open`);
+    await session.page.keyboard.press('End');
+    await session.page.keyboard.press('Home');
+    await session.page.keyboard.press('Enter');
+    await session.waitFor(async () => !(await session.has(/^240 Hz/)), 4000, 100, 'the list to close');
+    const first = said(await session.find(field));
+    const city = '目录样品：城市';
+    await session.tap(city);
+    await session.waitFor(() => session.has('Athens'), 4000, 100, 'the cities to open');
+    await session.page.keyboard.press('ArrowDown');
+    await session.page.keyboard.type('Ch');
+    await sleep(600);
+    await session.shot(`${id}-2-typed`);
+    await session.page.keyboard.press('Enter');
+    await saysOf(session, city, /Chicago/);
+    return `Home and Enter chose "${first}"; typing Ch found Chicago`;
+  }],
+  ['select-escape-keeps-the-value', async session => {
+    const field = '目录样品：刷新率';
+    const before = said(await session.find(field));
+    await session.tap(field);
+    await session.waitFor(() => session.has(/^240 Hz/), 4000, 100, 'the list to open');
+    await session.page.keyboard.press('ArrowDown');
+    await session.page.keyboard.press('Escape');
+    await session.waitFor(async () => !(await session.has(/^240 Hz/)), 4000, 100, 'the list to close');
+    await saysOf(session, field, new RegExp(before));
+    return `Escape closed the list; the value is still "${before}"`;
+  }],
+  ['calendar-crosses-the-year', async (session, id) => {
+    const calendar = '目录样品：日期';
+    await session.reveal(calendar, REACH);
+    // Where it is once the scroll has come to rest.
+    await session.settle(`${id}-0-rest`);
+    const node = await session.find(calendar);
+    // The 31st, which is chosen, in the last of December's five weeks: the grid is one stop, and a day of it takes the focus there.
+    await session.tapAt(node.x + (node.w * 3.5) / 7, node.y + (node.h * 4.5) / 5);
+    await session.page.keyboard.press('ArrowRight');
+    await saysOf(session, calendar, /2027/);
+    await session.shot(`${id}-1-next-year`);
+    return `one day on from the last of December: ${said(await session.find(calendar))}`;
+  }],
+  ['table-sorts-and-goes-to-the-end', async (session, id) => {
+    await select(session, '内容');
+    const table = '目录样品：渲染通道';
+    await session.reveal(table, REACH);
+    await session.tap('GPU');
+    await saysOf(session, 'GPU', /从小到大/);
+    await session.tap('GPU');
+    await saysOf(session, 'GPU', /从大到小/);
+    await session.tap(table);
+    const middle = said(await session.find(table));
+    await session.page.keyboard.press('End');
+    await saysOf(session, table, / 0\.00 ms|\b0\.00/);
+    await session.settle(`${id}-1-end`);
+    return `sorted both ways; from "${middle}" End went to "${said(await session.find(table))}"`;
+  }],
+  ['palette-arrows-while-typing', async (session, id) => {
+    await select(session, '容器');
+    await session.tap(await session.reveal('打开命令面板', { top: 250, bottom: 680 }));
+    await session.waitFor(() => isEditing(session), 6000, 100, 'the caret to be in the field');
+    await session.page.keyboard.type('主题');
+    await session.waitFor(async () => !(await session.has('打开提示框')) || !(await session.has('打开日历')), 4000, 100, 'the list to narrow');
+    await sleep(800);
+    await session.shot(`${id}-1-typed`);
+    await session.page.keyboard.press('ArrowDown');
+    await session.page.keyboard.press('ArrowDown');
+    await sleep(800);
+    await session.shot(`${id}-2-down-twice`);
+    if (!(await isEditing(session))) {
+      throw new Error('the arrows took the caret out of the field');
+    }
+    await session.page.keyboard.press('Enter');
+    await session.waitFor(async () => !(await session.has('搜索命令')), 6000, 100, 'the palette to close');
+    // The third theme.
+    await session.waitFor(async () => (await session.find('Morning Mist')).selected, 6000, 200, 'the third theme to be chosen');
+    return 'typed, went down two rows with the caret in the field, and Enter ran the third theme';
+  }],
+];
+
 /** Reads every page of the gallery, so that the list of controls without a name covers them all. */
 const NAMES_PHONE = [
   ['read-every-page', async session => {
@@ -951,6 +1051,7 @@ const GROUPS = {
     { name: 'merge-pills', enter: async () => {}, steps: MERGE_PILLS },
     { name: 'deferred', enter: async () => {}, steps: deferredSteps(CATALOGUE) },
     { name: 'text-field', enter: session => select(session, '组件目录'), steps: TEXT_FIELD_DESKTOP },
+    { name: 'keyboard', enter: session => select(session, '组件目录'), steps: KEYBOARD_CONTROLS },
     { name: 'names', enter: async () => {}, steps: NAMES_DESKTOP },
     { name: 'wheel', enter: async () => {}, steps: WHEEL_DESKTOP },
   ],

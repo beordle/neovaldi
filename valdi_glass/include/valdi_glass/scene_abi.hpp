@@ -149,7 +149,7 @@ enum class GlassSurfaceMode : uint32_t {
 // JfaGlassInstance::shape_kind: where the shape of a JFA glass comes from.
 constexpr uint32_t kJfaShapeGlyphMask = 0u; // an alpha mask in the glyph atlas
 constexpr uint32_t kJfaShapeStar = 1u; // procedural 4-point star
-constexpr uint32_t kJfaShapeHeart = 2u; // procedural heart / drop
+constexpr uint32_t kJfaShapeHeart = 2u; // procedural heart
 
 // MonoSpriteInstance::vibrancy: how a glyph takes its colour from the backdrop under it.
 constexpr uint32_t kSpriteVibrancyNone = 0u; // its own colour

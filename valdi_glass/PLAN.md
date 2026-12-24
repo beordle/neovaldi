@@ -19,10 +19,12 @@
 | 层 | 位置 | 状态 |
 |---|---|---|
 | 内存布局、枚举、标志位 | `abi/scene_abi.json` + `tools/gen_scene_abi.mjs` | 单一来源，`--check` 在 CI 里 |
-| 帧的编排 | `src/frame_plan.cpp`、`include/valdi_glass/frame_plan.hpp`（`FramePlanner`） | Web 已使用；原生已链接但**从不调用** |
+| 帧的编排 | `src/frame_plan.cpp`、`include/valdi_glass/frame_plan.hpp`（`FramePlanner`） | Web 与原生都由它决定；原生的旧路径还在，默认关闭，等真机确认后删除 |
 | Web 合成器 | `web/rhi_webgpu.mjs` | 只执行计划 |
-| 原生渲染器 | `src/glass_renderer.cpp`（1732 行） | 自己做全部决定，`encode_scene` 上方的注释列了重复项 |
-| 测试 | `tests/scene_test.cpp`、`tests/frame_plan_test.cpp` | 只测 CPU 逻辑；**渲染器和两个 RHI 后端没有任何测试，仓库里没有基准图** |
+| 原生渲染器 | `src/glass_renderer.cpp`（2245 行） | 默认执行计划（`execute_plan`）；旧路径 `encode_scene` 仍在同一文件里。下面 A1、A2 的行号与「原生」一栏说的是旧路径 |
+| 坐标换算 | `docs/coordinates.md` | 哪几个坐标系、谁负责换算、上游哪处还不对 |
+| 字形与图片图集 | `src/text_atlas.cpp` | 一份实现，淘汰最久没用的；各平台文件只负责光栅化 |
+| 测试 | `tests/`（CPU 逻辑）、`tools/native_golden/`（原生渲染器，软件 Vulkan 离屏）、`tools/visual/`（浏览器里的交互与截图） | **真机、Metal 后端与动效没有自动检查** |
 
 ---
 

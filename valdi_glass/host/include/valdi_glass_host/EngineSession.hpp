@@ -205,6 +205,7 @@ private:
 
     void updateCursor();
     void refreshAccessibility();
+    bool focusIsReached();
     void reportNamelessControls();
     void syncAccessibility();
     void setFocus(int32_t nodeId, bool showIndicator);

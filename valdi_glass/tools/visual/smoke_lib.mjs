@@ -211,6 +211,7 @@ export class Session {
           role: el.getAttribute('role') ?? (el.tagName === 'BUTTON' ? 'button' : el.tagName === 'INPUT' ? 'textbox' : 'text'),
           name: el.getAttribute('aria-label') ?? el.textContent ?? '',
           value: el.value ?? '',
+          valueText: el.getAttribute('aria-valuetext') ?? '',
           description: el.getAttribute('aria-description') ?? '',
           selected: (el.getAttribute('aria-pressed') ?? el.getAttribute('aria-checked')) === 'true',
           disabled: el.getAttribute('aria-disabled') === 'true',

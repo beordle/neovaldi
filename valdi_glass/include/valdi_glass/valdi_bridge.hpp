@@ -80,7 +80,7 @@ struct GlassNode {
     float image_u0 = 0.0f, image_v0 = 0.0f, image_u1 = 1.0f, image_v1 = 1.0f;
     float image_opacity = 1.0f;
 
-    // JFA arbitrary-shape Liquid Glass attributes (0=atlas, 1=4-point star, 2=water drop/heart)
+    // JFA arbitrary-shape Liquid Glass attributes (0=atlas, 1=4-point star, 2=heart)
     uint32_t jfa_shape_kind = 1;
 
     // 3x3 Bicubic MeshGradient attributes (<mesh-gradient-view>)

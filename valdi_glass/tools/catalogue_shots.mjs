@@ -84,7 +84,9 @@ async function walk(session, prefix) {
   const top = first.y + first.h + 8;
   const dock = (await session.all('材质面板'))[0];
   const bottom = dock ? dock.y - 12 : session.viewport.height - 24;
-  const point = { x: (first.x + last.x + last.w) / 2, y: (top + bottom) / 2 };
+  // At the edge of the list, clear of the specimens that scroll by themselves: the wheel over the
+  // table would go down its five thousand rows.
+  const point = { x: first.x + 2, y: (top + bottom) / 2 };
   const step = Math.max(120, Math.round((bottom - top) * 0.8));
   let previous = await settle(session, `${prefix}-scroll-00`);
   // The list ends where a scroll changes nothing. 80 screenfuls is far more than it has.
