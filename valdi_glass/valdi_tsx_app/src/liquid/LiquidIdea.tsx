@@ -1,3 +1,4 @@
+import { animateChange } from 'glass_kit/src/GlassAnimatedChange';
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
@@ -95,7 +96,7 @@ export abstract class LiquidIdea<
   /** Changes the state so that the drops flow to where it puts them. */
   protected flow(change: Partial<State>, spring: SpringAnimationOptions = GlassMotion.settle): void {
     const { slowness } = this.viewModel;
-    this.animate(slowness === 1 ? spring : slowed(spring, slowness), () => this.setState(change as State));
+    animateChange(this, slowness === 1 ? spring : slowed(spring, slowness), () => this.setState(change as State));
   }
 
   /** Changes the state at once, as following a finger wants. */

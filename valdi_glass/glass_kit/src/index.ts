@@ -193,6 +193,7 @@ export type { GlassThemeCheck } from './GlassThemeAudit';
 export type { GlassTheme, GlassThemeSeed } from './GlassTheme';
 export { GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
 export type { GlassKeyboard } from './GlassKeyboard';
+export { animateChange, GlassAnimatedOwner } from './GlassAnimatedChange';
 export { GlassAnimatedRenders, GlassPresenceProvider, GlassPresenceStore, GlassStore, GlassStoreReader, watchPartAway } from './GlassStore';
 export type { GlassStoreListener } from './GlassStore';
 export { GlassThemeProvider, GlassThemeSource, GlassThemeStore } from './GlassThemeProvider';

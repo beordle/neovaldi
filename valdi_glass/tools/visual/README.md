@@ -60,6 +60,8 @@ node tools/visual/interaction_smoke.mjs http://localhost:8792 --out /tmp/smoke -
 node tools/visual/console_smoke.mjs http://localhost:8792 /tmp/shots-console
 ```
 
+`passage_smoke.mjs` 看控制台一行和两行之间的切换是否平滑：手动拨页面的时钟，用手指滚动触发，从引擎的场景里逐帧读出输入框的位置，任何一帧走得太远就报错。它不画图，和机器快慢无关。
+
 ## 表情输入
 
 `emoji_input.js` 在第五个页面的输入框里输入「哈哈😂👨‍👩‍👧‍👦🇨🇳ok」，截图，再逐个向左移动光标、从末尾逐个退格，检查光标与退格都不会落在一个表情中间，并检查引擎只向浏览器要了这三个表情的位图。表情画得对不对要看截图。

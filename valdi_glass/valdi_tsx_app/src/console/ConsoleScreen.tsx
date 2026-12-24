@@ -1,3 +1,4 @@
+import { animateChange } from 'glass_kit/src/GlassAnimatedChange';
 import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
@@ -108,7 +109,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
   onViewModelUpdate(): void {
     const keyboardInset = this.viewModel?.keyboardInset ?? 0;
     if (keyboardInset !== this.state.keyboardInset) {
-      this.animate(GlassMotion.settle, () => this.setState({ keyboardInset }));
+      animateChange(this, GlassMotion.settle, () => this.setState({ keyboardInset }));
     }
   }
 
