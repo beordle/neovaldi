@@ -667,7 +667,7 @@ const CATALOGUE = {
 };
 
 /** Whether the page's <input>, which owns the keyboard while a field is edited, has the focus. */
-const isEditing = session => session.page.evaluate(() => document.activeElement?.id === 'text-input');
+const isEditing = session => session.page.evaluate(() => document.activeElement?.matches('#text-input, #text-area') ?? false);
 
 const TEXT_FIELD_PHONE = [
   ['tab-switch-ends-editing', async (session, id) => {

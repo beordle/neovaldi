@@ -8,12 +8,12 @@
 // it (which is also what Enter, Space and a screen reader's activation give) presses it there.
 // Both go through the same calls a key press ends up in.
 //
-//   createAccessibilityMirror({ mod, root, inputEl }) -> { sync() }
+//   createAccessibilityMirror({ mod, root, textInput }) -> { sync() }
 //     asks the engine to keep its tree, and builds the mirror in `root`. sync() brings it up to
 //     date; the frame loop calls it after each step. It costs two calls into the engine unless
 //     the tree's revision or the focused element changed, and then touches only the elements
-//     that differ. `inputEl` is the <input> behind the text field being edited, whose focus the
-//     mirror never takes.
+//     that differ. `textInput` (page_text_input.mjs) knows the control behind the text field
+//     being edited, whose focus the mirror never takes.
 
 // The values of host::AccessibilityRole.
 const ROLE_VIEW = 1, ROLE_TEXT = 2, ROLE_BUTTON = 3, ROLE_IMAGE = 4, ROLE_IMAGE_BUTTON = 5, ROLE_INPUT = 6,
@@ -134,7 +134,7 @@ function updateElement(el, node, previous) {
   }
 }
 
-export function createAccessibilityMirror({ mod, root, inputEl }) {
+export function createAccessibilityMirror({ mod, root, textInput }) {
   // Node id -> { el, node }, for the nodes of the tree last read.
   const shown = new Map();
   let shownRevision = -1;
@@ -211,7 +211,7 @@ export function createAccessibilityMirror({ mod, root, inputEl }) {
   const followFocus = (focused) => {
     const active = document.activeElement;
     // The field being edited keeps the browser's focus: it is the engine's focused element.
-    if (active === inputEl) return;
+    if (textInput.owns(active)) return;
     const entry = shown.get(focused);
     followingFocus = true;
     try {

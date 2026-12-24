@@ -145,12 +145,19 @@ public:
 
     // What the input method holds now. An empty composing range means nothing is being composed.
     void textInputUpdate(std::string_view utf8Text, TextRange selection, TextRange composing);
-    void textInputCommit();
+    // The return key. Returns whether it also types a newline: the input method then adds one to
+    // the text it holds and reports that, as it does anything typed.
+    bool textInputCommit();
     void textInputCancel();
     // The focused field's frame in points; empty when no field is focused.
     snap::drawing::Rect textInputFieldFrame() const;
     // The text offset of the focused field nearest to a point of the surface.
     int32_t textInputOffsetAt(float xPts, float yPts) const;
+    // Where the caret goes from a text offset by the lines the focused field shows, which the
+    // input method does not know: see TextInputSession::getOffsetAfterMotion.
+    int32_t textInputOffsetAfter(int32_t offset, snap::drawing::TextCaretMotion motion) const;
+    // Scrolls the text of the focused field, as a wheel over it does. Returns whether it moved.
+    bool textInputScroll(float deltaXPts, float deltaYPts);
 
     // --- Frames ---------------------------------------------------------------------------
 

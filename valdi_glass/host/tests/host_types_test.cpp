@@ -108,6 +108,16 @@ TEST(SurfaceMetrics, SanitizedLeavesValidMetricsAlone) {
     EXPECT_EQ(metrics.sanitized(), metrics);
 }
 
+TEST(SurfaceMetrics, KeyboardKeepsClearOfTheFieldOrOfTheCaretInATallOne) {
+    SurfaceMetrics metrics;
+    metrics.heightPts = 800.0f;
+    metrics.safeArea.top = 50.0f;
+    metrics.keyboardInset = 350.0f;
+    EXPECT_EQ(valdi_glass::host::bottomToKeepClear(metrics, 44.0f, 700.0f, 690.0f), 700.0f);
+    EXPECT_EQ(valdi_glass::host::bottomToKeepClear(metrics, 400.0f, 700.0f, 420.0f), 700.0f);
+    EXPECT_EQ(valdi_glass::host::bottomToKeepClear(metrics, 401.0f, 700.0f, 420.0f), 420.0f);
+}
+
 TEST(SurfaceMetrics, SameSurfaceIgnoresInsets) {
     SurfaceMetrics a;
     a.widthPts = 393.0f;

@@ -24,6 +24,15 @@ struct TextRange {
     int32_t end = 0;
 };
 
+// What a field that begins editing holds.
+enum class TextInputKind : uint8_t {
+    SingleLine = 0,
+    // Hidden as it is typed. Always on a single line.
+    Password = 1,
+    // Wraps, and may hold newlines.
+    Multiline = 2,
+};
+
 // What an EngineSession needs from the platform it runs on, and nothing more: presenting a
 // frame, the surface and the event sources stay with the host. Every call comes from the
 // engine thread, the one that created the session, except isLogEnabled() and log(): the runtime
@@ -66,7 +75,8 @@ public:
     // One field edits at a time; the session keeps track of which. What the input method then
     // holds comes back through EngineSession::textInputUpdate / Commit / Cancel.
 
-    virtual void beginTextInput(const Valdi::StringBox& text, TextRange selection, bool secure) = 0;
+    // `kind` says what the field holds, for the platform to pick its control and keyboard by.
+    virtual void beginTextInput(const Valdi::StringBox& text, TextRange selection, TextInputKind kind) = 0;
     virtual void endTextInput() = 0;
     // The field moved its selection itself.
     virtual void setTextInputSelection(TextRange selection) = 0;
