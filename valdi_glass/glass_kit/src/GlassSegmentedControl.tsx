@@ -1,5 +1,5 @@
 import { Component } from 'valdi_core/src/Component';
-import { DraggableComponent, DragRelease, DragSample, DragState } from './GlassDrag';
+import { DragAxis, DraggableComponent, DragRelease, DragSample, DragState } from './GlassDrag';
 import { clamp, rubberBand, Track } from './GlassGeometry';
 import { GlassMaterials } from './GlassMaterials';
 import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius, touchExtension } from './GlassMetrics';
@@ -140,6 +140,10 @@ export class GlassSegmentedControl extends DraggableComponent<
     }
   };
 
+  protected dragAxis(): DragAxis {
+    return 'horizontal';
+  }
+
   protected dragEnabled(): boolean {
     return this.viewModel.enabled !== false;
   }
@@ -170,6 +174,11 @@ export class GlassSegmentedControl extends DraggableComponent<
       const flick = clamp((release.velocityX * FLICK_PROJECTION) / this.segmentWidth(), -0.5, 0.5);
       this.onSelect(clamp(Math.round(dragPosition + flick), 0, this.lastIndex()));
     }
+    return { dragPosition: undefined };
+  }
+
+  /** The page scrolled away with the finger: the pill goes back, and nothing is chosen. */
+  protected onDragCancel(): Partial<GlassSegmentedControlState> {
     return { dragPosition: undefined };
   }
 }

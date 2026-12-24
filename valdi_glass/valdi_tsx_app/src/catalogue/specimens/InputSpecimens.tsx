@@ -16,6 +16,7 @@ import { GlassTextArea } from 'glass_kit/src/GlassTextArea';
 import { GlassTextField } from 'glass_kit/src/GlassTextField';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { GlassToggle } from 'glass_kit/src/GlassToggle';
+import { GlassWheelPicker } from 'glass_kit/src/GlassWheelPicker';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { SpecimenCase, SpecimenRow, rowsHeight } from './Specimen';
 
@@ -735,6 +736,42 @@ export class GlassTextAreaSpecimen extends StatefulComponent<{}, TextAreaSpecime
           accessibilityLabel="目录样品：不可编辑的多行文本框"
           onChange={this.onReadOnly}
         />
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassWheelPicker ---
+
+/** Three rows of the wheel. */
+const WHEEL_HEIGHT = GLASS_METRICS.space(24);
+
+export const GLASS_WHEEL_PICKER_SPECIMEN_HEIGHT = rowsHeight(WHEEL_HEIGHT);
+
+const WHEEL_OPTIONS = ['24 帧', '30 帧', '60 帧', '90 帧', '120 帧'];
+
+interface WheelPickerSpecimenState {
+  index: number;
+}
+
+/** The wheel in use, and one taken out of use. */
+export class GlassWheelPickerSpecimen extends StatefulComponent<{}, WheelPickerSpecimenState> {
+  state: WheelPickerSpecimenState = { index: 2 };
+
+  private onChange = (index: number): void => {
+    this.setState({ index });
+  };
+
+  private ignore = (): void => {};
+
+  onRender(): void {
+    const { index } = this.state;
+    <SpecimenRow height={WHEEL_HEIGHT} last={true}>
+      <SpecimenCase caption={WHEEL_OPTIONS[index]} height={WHEEL_HEIGHT}>
+        <GlassWheelPicker options={WHEEL_OPTIONS} selectedIndex={index} onChange={this.onChange} accessibilityLabel="目录样品：滚轮" />
+      </SpecimenCase>
+      <SpecimenCase caption="enabled=false" height={WHEEL_HEIGHT} last={true}>
+        <GlassWheelPicker options={WHEEL_OPTIONS} selectedIndex={1} enabled={false} onChange={this.ignore} accessibilityLabel="目录样品：停用的滚轮" />
       </SpecimenCase>
     </SpecimenRow>;
   }

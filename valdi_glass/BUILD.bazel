@@ -103,18 +103,6 @@ cc_library(
     deps = [":valdi_glass_scene"],
 )
 
-# The element tree of the IViewManager bridge the macOS host still uses. Hosts on the layer
-# tree (Android, Web) do not link it.
-cc_library(
-    name = "valdi_glass_legacy_bridge",
-    srcs = ["src/valdi_bridge.cpp"],
-    hdrs = ["include/valdi_glass/valdi_bridge.hpp"],
-    includes = ["include"],
-    copts = ["-std=c++20", "-O2"],
-    visibility = ["//visibility:public"],
-    deps = [":valdi_glass_scene"],
-)
-
 cc_library(
     name = "valdi_glass_wasm",
     srcs = ["src/text_atlas_wasm.cpp"],

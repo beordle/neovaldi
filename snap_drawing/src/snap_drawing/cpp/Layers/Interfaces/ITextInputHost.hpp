@@ -10,6 +10,8 @@
 #include "valdi_core/cpp/Utils/Shared.hpp"
 #include "valdi_core/cpp/Utils/StringBox.hpp"
 
+#include <cstdint>
+
 namespace snap::drawing {
 
 class EditableTextLayer;
@@ -35,6 +37,48 @@ struct TextInputRange {
     }
 };
 
+/** What a field's text is, with the names of valdi_tsx's TextFieldContentType, for an input method to pick a keyboard by. */
+enum class TextInputContent : uint8_t {
+    Default = 0,
+    PhoneNumber = 1,
+    Email = 2,
+    Password = 3,
+    Url = 4,
+    Number = 5,
+    NumberDecimal = 6,
+    NumberDecimalSigned = 7,
+    PasswordNumber = 8,
+    PasswordVisible = 9,
+    NoSuggestions = 10,
+};
+
+/** What the return key says it does, with the names of valdi_tsx's TextFieldReturnKeyText. */
+enum class TextInputReturnKey : uint8_t {
+    Default = 0,
+    Done = 1,
+    Go = 2,
+    Join = 3,
+    Next = 4,
+    Search = 5,
+    Send = 6,
+    Continue = 7,
+};
+
+/** How a field asks to be typed into. */
+struct TextInputTraits {
+    TextInputContent content = TextInputContent::Default;
+    TextInputReturnKey returnKey = TextInputReturnKey::Default;
+
+    /** Whether the field hides what is typed. */
+    constexpr bool isSecure() const {
+        return content == TextInputContent::Password || content == TextInputContent::PasswordNumber;
+    }
+
+    constexpr bool operator==(const TextInputTraits& other) const {
+        return content == other.content && returnKey == other.returnKey;
+    }
+};
+
 /**
  * One focus of an editable text layer, which the root's ITextInputHost feeds with what its input method types. Every
  * call must come from the thread the layer tree runs on, and does nothing once the session ended: when the field
@@ -46,7 +90,7 @@ public:
     TextInputSession(const Valdi::Weak<EditableTextLayer>& layer,
                      const Valdi::StringBox& text,
                      TextInputRange selection,
-                     bool secure,
+                     TextInputTraits traits,
                      bool multiline);
     ~TextInputSession() override;
 
@@ -55,8 +99,8 @@ public:
 
     /** The field's selection when it took focus. */
     TextInputRange getInitialSelection() const;
-    /** Whether the field hides what is typed, as a password field does. */
-    bool isSecure() const;
+    /** How the field asks to be typed into now: the host is told when it changes. */
+    const TextInputTraits& getTraits() const;
     /** Whether the field's text wraps, so that an offset is found by both x and y and the text may hold newlines. */
     bool isMultiline() const;
 
@@ -73,6 +117,8 @@ public:
      * session ended.
      */
     Rect getFieldFrame() const;
+    /** The field itself, for a host that asks what a touch landed beside. Null once the session ended. */
+    Valdi::Ref<EditableTextLayer> getFieldLayer() const;
     /**
      * Where the field is laid out in its root's coordinates, scrolled as it is but leaving out any transform on
      * the field or the layers around it. A host reports this with the keyboard, so that a field which moves itself
@@ -112,7 +158,7 @@ private:
     Valdi::Weak<EditableTextLayer> _layer;
     Valdi::StringBox _initialText;
     TextInputRange _initialSelection;
-    bool _secure;
+    TextInputTraits _traits;
     bool _multiline;
     bool _active = true;
 
@@ -141,6 +187,8 @@ public:
     virtual void setText(const Valdi::Ref<TextInputSession>& session,
                          const Valdi::StringBox& text,
                          TextInputRange selection) = 0;
+    /** `session`'s field changed its traits while being edited, as a password field that shows its text does. */
+    virtual void setTraits(const Valdi::Ref<TextInputSession>& /*session*/) {}
 };
 
 } // namespace snap::drawing

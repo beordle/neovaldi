@@ -1,4 +1,5 @@
 import { createProviderComponentWithKeyName } from 'valdi_core/src/provider/createProvider';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
 import { GlassStore } from './GlassStore';
 
@@ -12,6 +13,19 @@ export interface GlassKeyboard {
    * above the keyboard, the bottom of the line its caret is on.
    */
   fieldBottom: number;
+  /** How much of the app's root the keyboard covers, up from its bottom edge. */
+  cover: number;
+}
+
+/** The space kept between the keyboard and what stays clear of it. */
+export const KEYBOARD_GAP = GLASS_METRICS.space(3);
+
+/**
+ * How far above the bottom edge something that floats there has to be to show while the keyboard
+ * is up: over the keyboard, and over a field of one line that floats there itself. 0 without one.
+ */
+export function clearOfKeyboard(keyboard: GlassKeyboard | undefined): number {
+  return keyboard === undefined ? 0 : keyboard.cover + GLASS_CONTROL_SIZES.textField.height + 2 * KEYBOARD_GAP;
 }
 
 /**
@@ -33,6 +47,7 @@ export class GlassKeyboardStore extends GlassStore<GlassKeyboard | undefined> {
       keyboard !== undefined &&
       current !== undefined &&
       keyboard.top === current.top &&
+      keyboard.cover === current.cover &&
       keyboard.fieldBottom === current.fieldBottom
     ) {
       return;

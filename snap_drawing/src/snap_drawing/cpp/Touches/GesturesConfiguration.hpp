@@ -10,6 +10,8 @@
 #include "snap_drawing/cpp/Utils/Duration.hpp"
 #include "snap_drawing/cpp/Utils/Scalar.hpp"
 
+#include <optional>
+
 namespace snap::drawing {
 
 struct GesturesConfiguration {
@@ -23,6 +25,12 @@ struct GesturesConfiguration {
      after a single tap.
      */
     Duration doubleTapTimeout;
+
+    /**
+     Defines how long a press may last and still be a single tap. Defaults to doubleTapTimeout.
+     Without one a press of any length is a tap, as long as no other gesture took it.
+     */
+    std::optional<Duration> singleTapTimeout;
 
     /**
      Defines the drag distance before a gesture is considered a drag.
@@ -58,6 +66,7 @@ struct GesturesConfiguration {
                                     bool debugGestures)
         : longPressTimeout(longPressTimeout),
           doubleTapTimeout(doubleTapTimeout),
+          singleTapTimeout(doubleTapTimeout),
           dragTouchSlop(dragTouchSlop),
           touchTolerance(touchTolerance),
           scrollFriction(scrollFriction),

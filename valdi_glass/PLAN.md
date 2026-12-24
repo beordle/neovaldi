@@ -20,7 +20,7 @@
 |---|---|---|
 | 内存布局、枚举、标志位 | `abi/scene_abi.json` + `tools/gen_scene_abi.mjs` | 单一来源，`--check` 在 CI 里 |
 | 帧的编排 | `src/frame_plan.cpp`、`include/valdi_glass/frame_plan.hpp`（`FramePlanner`） | Web 与原生都由它决定；原生的旧路径还在，默认关闭，等真机确认后删除 |
-| Web 合成器 | `web/rhi_webgpu.mjs` | 只执行计划 |
+| Web 合成器 | `web/scene_compositor.mjs` | 只执行计划 |
 | 原生渲染器 | `src/glass_renderer.cpp`（2245 行） | 默认执行计划（`execute_plan`）；旧路径 `encode_scene` 仍在同一文件里。下面 A1、A2 的行号与「原生」一栏说的是旧路径 |
 | 坐标换算 | `docs/coordinates.md` | 哪几个坐标系、谁负责换算、上游哪处还不对 |
 | 字形与图片图集 | `src/text_atlas.cpp`、`src/image_textures.cpp` | 一份实现，淘汰最久没用的；大图片各有纹理，合计有上限；各平台文件只负责光栅化 |
@@ -47,8 +47,8 @@
 | 宿主 | 入口 | 是否在官方线上 | 备注 |
 |---|---|---|---|
 | Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）+ `android/app/java/com/valdiglass/` | 是 | 唯一在官方线上的原生宿主。保留层、脏区、增量呈现只在这里真正运行 |
-| Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp` + `web/rhi_webgpu.mjs` | 是 | 已用规划器 |
-| macOS | `valdi_backend/demo/official_valdi_metal_host.mm`（688 行） | **否** | 走旧桥（`src/valdi_bridge.cpp`、`valdi_backend/src/ValdiGlassView*.cpp`），只画**一帧**静态画面。有 `--headless <png>` |
+| Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp` + `web/scene_compositor.mjs` | 是 | 已用规划器 |
+| macOS | 无 | — | 旧宿主（走旧桥，只画一帧静态画面）已删除，待基于核心重写 |
 
 构建：只有 Bazel。Android 打包脚本 `android/build_official_valdi_apk.sh` 写死了 macOS 上的 NDK 路径。`rhi_vulkan.cpp` 没有非 Android 的构建目标。
 
@@ -114,7 +114,7 @@
 - 规划器状态：持有的内容层哈希、浮层哈希、浮层截取矩形；`FrameResourceLoss` 增加对应位。
 - `GlassScene::content_hash()` / `overlay_hash()`，规则与 `background_hash()` 一致（裁剪按值计入，有纹理则拒绝复用）。
 - 快照比对（564–757）搬进规划器或同库的 `FrameDamage`，可在 CPU 上单测。
-- Web 执行端遇到未知步骤会抛错（`rhi_webgpu.mjs:817`），至少要能接受新步骤，可以忽略矩形整块画。
+- Web 执行端遇到未知步骤会抛错（`scene_compositor.mjs`），至少要能接受新步骤，可以忽略矩形整块画。
 
 ## A4. 分阶段迁移
 
@@ -134,7 +134,7 @@
 **阶段 1：规划器决定顺序、变体、剔除（中）**
 - `glass_renderer.cpp` 新增 `execute_plan`，与 `encode_scene` 并存，开关切换。规划器加剔除和矩形变体，ABI 同步。
 - 验收：层按序的场景与旧原生像素一致；像 Web 的 `Plan steps/captures`（`web/page_debug.mjs:41`，`?debug` 面板）那样输出步骤数和截取数。
-- 风险：Vulkan 上按步骤开关渲染通道。执行端要像 Web 的 `ensureScenePass`（`rhi_webgpu.mjs:564`）那样让连续绘制共用一个通道。
+- 风险：Vulkan 上按步骤开关渲染通道。执行端要像 Web 的 `ensureScenePass`（`scene_compositor.mjs`）那样让连续绘制共用一个通道。
 
 **阶段 2：截取、范围、留边（中）**
 - 从计划路径删掉 `compute_glass_roi_px`、重叠逻辑（1067–1140）。RHI 不动。
@@ -148,7 +148,7 @@
 - 风险：改尺寸时漏报丢失，导致恢复出旧画面。
 
 **阶段 4：保留层、脏区、呈现脏区进计划（大）**
-- 涉及 `frame_plan.*`、`scene.*`、ABI 与生成器、`rhi_webgpu.mjs`、`glass_renderer.cpp`、`frame_plan_test.cpp`。
+- 涉及 `frame_plan.*`、`scene.*`、ABI 与生成器、`scene_compositor.mjs`、`glass_renderer.cpp`、`frame_plan_test.cpp`。
 - **在此之前，计划路径在 Android 上每帧全量重画**，所以阶段 1–3 在 Android 上应默认关闭，见 E3。
 - 验收：多帧基准图满足「经脏区得到的第 N 帧 = 从零画的第 N 帧」；`Compositor3L: hits(...)`（1652）与 `VG_TRACE … gpu=`（jni:838）在滚动和静止场景下前后对比。
 - 风险最高，残影类问题都出在这里。回退：计划输入 `retain=0` 即阶段 3 的行为。
@@ -180,7 +180,7 @@
 
 ## A6. 现成的验证资源
 
-- **Metal 离屏**：`official_valdi_metal_host --headless out.png`（旧桥场景，单帧）；`render_to_png` 可用空图层。
+- **Metal 离屏**：`RhiMetal` 的 `render_to_png`，可用空图层；旧宿主的 `--headless` 已随它删除。
 - **Vulkan 离屏**：`tools/native_golden/`（用法见该目录的 README）在 Linux 上用 SwiftShader 跑通，`rhi_vulkan.cpp` 不用改就能在 Android 之外编译，RGBA16F / RGBA32F 目标可用。`end_offscreen_frame_to_png` 在非 Apple 平台写出的是 `<路径>.ppm`，不是 PNG，工具自己转。没有 Bazel 目标（仓库里没有可依赖的 Vulkan 头文件），用 `build.sh`。
 - **Web 像素对比**：`tools/visual/`（`shots.js` 用 Playwright 截 10 个状态并等待动画稳定；`compare.py` 逐通道最大差，另给出屏蔽底栏抖动几行后的结果）。用法见该目录的 README。
 - **性能计数**：Android 的 `VG_TRACE`（`build=` / `gpu=` 毫秒）、`Compositor3L: hits(...)`、Vulkan 每通道 GPU 时间戳、ATrace 段 `VG.BuildScene` / `VG.VulkanSubmitPresent`；Web 的 `?debug` 显示 `Plan steps/captures`。
@@ -281,8 +281,8 @@
 |---|---|---|
 | Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp`（H1 前 825 行，现 418 行；下表 W 行号指 H1 前的版本）、核心 `host/`（`EngineSession.cpp` 651 行，头文件 394 行） | 保留 |
 | Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）、`android/app/java/com/valdiglass/ValdiGlassSurfaceView.java`（296 行） | 保留 |
-| macOS | `valdi_backend/demo/official_valdi_metal_host.mm`（688 行） | 旧线：不显示 TSX 展馆，界面是 C++ 里搭的。核心建好后重写 |
-| 旧桥 | `src/valdi_bridge.cpp`（1027）、`include/valdi_glass/valdi_bridge.hpp`（250）、`valdi_backend/src/ValdiGlassView*.cpp`（795）及头文件 | 只被 macOS 宿主使用，没有测试引用，共约 2800 行。随 macOS 宿主一起删 |
+| macOS | 无 | 旧宿主不显示 TSX 展馆，已删除；基于核心重写（H5） |
+| 旧桥 | — | 只被 macOS 旧宿主使用，已随它一起删除 |
 
 Web 与 Android 两个宿主逐项对比（W / A 后是各自文件的行号）：
 
@@ -359,7 +359,7 @@ Android 的线程与销毁（读代码得出的推断，需上机确认）：
 | H2 | 在核心里一次性修：显式平台类型、密度更新、Wasm 销毁、推迟布局 | 小 | 低到中：平台类型会影响滚动器与类名解析（`SnapDrawingViewManager.cpp:378`） | 同一组基准，逐项审查预期内的差异 |
 | H3 | Android 接入核心。JNI 文件只剩表面与渲染器、调度器、像素到点的换算、移动事件合并（估计从 850 行降到约 350 行）；删 `tree_mutex` | 中 | **高：必须有 NDK 和真机** | `.so` 能构建；真机上用 systrace 的 `VG.*` 段；表面销毁重建 50 次、负载下旋转，验证销毁竞争；前后帧耗时对比 |
 | H4 | 补 Android 的缺口：文本输入（Java `InputConnection` ↔ `nativeIme*`）、键盘高度（`WindowInsets`）、滚轮与悬停、哈希跳过、帧规划器（依赖 A 部分）、系统栏颜色（现在写死 `#F2F2F7`；改为每帧变化时取 `GlassScene::edge_colors()`，Web 页面已经这样做） | 中到大 | 中 | 手工输入法测试（中文组字、密文）、输入框避让键盘 |
-| H5 | macOS 宿主基于核心和 `rhi_metal.mm` 重写；删除旧宿主与旧桥（约 2800 行）；更新 `README.md:92`、`SPEC.md:52` | 中 | 低 | macOS 上运行；与 Wasm 软件渲染截图做像素对比 |
+| H5 | macOS 宿主基于核心和 `rhi_metal.mm` 重写；~~删除旧宿主与旧桥~~（已做） | 中 | 低 | macOS 上运行；与 Wasm 软件渲染截图做像素对比 |
 | | *H0 部分完成*：`//valdi_glass/host:host_types_test` 覆盖指针时钟偏移、位移与 `SurfaceMetrics`；13 个页面状态的软件渲染截图基准连续两次逐像素一致。脱离 Emscripten 的会话无头测试未做（原生链接整套运行时在云端容器里要重建约一万个动作） | | | |
 | | *H1 已完成*：`host/` 下的 `EngineSession` 与 `IHostPlatform`，Wasm 宿主 825 → 418 行（比估计多出的是场景头部同步和调度队列）；13 个页面状态与抽取前逐像素相同 | | | |
 | | *H2 部分完成*：Wasm 有了有序销毁（再次 `neovaldi_init` 先销毁旧会话）；平台类型成为 `IHostPlatform::platformType()` 的显式选择，取值未变（等 F5）。密度更新与推迟布局未做：监听器回调发生在视图事务结束之前，推迟会把布局移出该事务，静态截图证明不了逐帧相同 | | | |
@@ -389,7 +389,7 @@ H0–H2 不依赖分叉回收，可以并行。H1 里对 `snap_drawing/...` 头�
 | F5 | Web 的平台类型：Android（现状）、iOS、还是新增？ | 先传 iOS（与强制 iOS 滚动器、macOS 的惯例一致），并去掉写死的滚动器选择。新增平台类型是上游范围的改动 |
 | F6 | 是否重建上游历史（快照分支加记录基点）？ | 是，放在 S0。没有基点，跟随上游在机制上做不到 |
 | F7 | Android 宿主是产品还是演示？ | 是产品则 H3、H4 都必须做；是演示则只做 H3，把 H4 列为已知缺口 |
-| F8 | macOS 旧宿主在替代品出来之前就删吗？ | 建议现在删。这是唯一会去掉一个可运行目标的决定，需要明确同意 |
+| F8 | ~~macOS 旧宿主在替代品出来之前就删吗？~~ | 已定：删，已删 |
 | F9 | 防漂移检查（S0）是否立刻拦截合并？ | 是 |
 
 ---
@@ -409,7 +409,7 @@ H0–H2 不依赖分叉回收，可以并行。H1 里对 `snap_drawing/...` 头�
 # D. 其他已知遗留（规模较小，可穿插）
 
 - **矩形只有一个圆角半径。** `QuadInstance.radius` 是一个数，和阴影、裁剪、玻璃、精灵一样；场景构建器取图层四个角里最大的那个。四个角各自的半径目前没有任何图元能画，要支持就得矩形、裁剪、阴影一起加。
-- **`aiAura` 在图层路径上从未画出流光。** 着色器的 `Glow`、`Aura` 两种矩形模式（`QuadMode`）只有 macOS 旧桥接（`src/valdi_bridge.cpp`）会产生：它把负的 `borderWidth`、小于 −0.5 的 `gradAngle` 这些旧属性约定在自己那一处翻译成模式和字段。图层路径上 `aiAura` 只让图层在背景透明时也画出背景矩形，因为没有属性给流光宽度。要么给它一个宽度属性并画成 `Aura`，要么删掉这个属性；旧桥接随 H5 删除时，那段翻译一起删。
+- **`aiAura` 在图层路径上从未画出流光。** 它只让图层在背景透明时也画出背景矩形，因为没有属性给流光宽度。要么给它一个宽度属性并画成 `Aura`，要么删掉这个属性。着色器的 `Glow`、`Aura` 两种矩形模式（`QuadMode`）原来只有 macOS 旧桥会产生，旧桥删除后没有任何代码产生它们；不用的话应连同 ABI 里的枚举一起删。
 - **`gradAngle` 只有两个方向。** 大于 0.5 的任何值都是对角渐变（展馆写的是 45、90），其余是竖直。要按角度画需要着色器支持。
 - **~~长边超过 512 像素的图片缩到 508 像素画，显示得更大时发软~~（已做）。** 显示得比图集里的精灵大的图片有自己的纹理：`TextAtlas::place_image` 按显示的像素大小决定，`ImageTextures`（`include/valdi_glass/image_textures.hpp`）管细节、上限（合计 64 MB）和淘汰，批次的 `DrawBatch::image_texture` 点名，原生与 Web 执行端按 id 建、传、删。剩下三处：
   - **~~上游加载器给的源图可能已经糙了~~（已做）。** `SkImage::scalePixels` 改为按预乘颜色做 Mitchell 插值，缩小时把核放宽到覆盖全部源像素。变换放大的图片，细节仍以加载器给的为限（它不知道变换）。
@@ -421,3 +421,45 @@ H0–H2 不依赖分叉回收，可以并行。H1 里对 `snap_drawing/...` 头�
 - **材质面板打开到约 24% 之前是透镜**（`valdi_tsx_app/src/overlays/MaterialSheet.tsx:70`，模糊值随进度从 0.15 起），看起来是无意的。显式声明为磨砂会改变打开过程的观感，需要在真机上看过再定。
 - 多行输入框的光标定位、长文本在输入框里的横向滚动。
 - **内容层的重叠截取没有上限**（`src/frame_plan.cpp` 的 `plan()`）：内容层里每一块压在更早玻璃上的玻璃都各截取一次（区域截取，5 个模糊通道加 4 次拷贝），浮层每次在别的层之后重新出现也截取一次，一帧里的次数只取决于场景。今天的页面每帧 0–2 次；一列互相层叠的玻璃卡片会让它随卡片数增长。要限制就得定超出之后读什么（上一次截取，还是背景），规划器测试里目前没有这种场景。
+
+# E. 对照 Skia：还没有的能力
+
+按 `SkipGlassSceneBuilder` 与垫片的实际代码核对（2026-12-24）。前两组是**会画错**的，应当先做；后两组是没有这项能力。
+
+**第一组：画得和 Skia 不一样，而且不报错**
+
+| | 现在 | Skia | 怎么做 |
+|---|---|---|---|
+| 整组透明度 | `SaveLayer` 把透明度分别乘到每个图元上，重叠的子元素会透出彼此 | 先合成一张再整体变淡 | 帧规划器给「有重叠、透明度小于 1」的组一个离屏目标；没有重叠的组照旧直接乘，不付代价 |
+| 录制内容里的裁剪 | `emitRecordedPictureCommands` 落进 `default`，`ClipRect`、`ClipPath` 都不生效 | 任意路径裁剪 | 矩形与圆角矩形走已有的 `push_child_clip`；任意路径用图集里的覆盖率蒙版 |
+| 路径上的渐变 | 只取画笔颜色，着色器丢掉，画成纯色 | 线性、径向、扫描渐变 | 渐变色带进一张小纹理，矩形与路径图元共用一个「颜色来源」 |
+| 混合模式 | `SkPaint` 收下混合模式，没有人读 | 29 种 | 先做加亮、正片叠底、滤色三种固定管线能表达的；其余要读背景，随离屏目标一起做 |
+| 文字阴影、文字渐变 | 属性绑定了，`emitTextLayer` 不读 | 有 | 阴影是同一批字形偏移后再画一遍（带模糊要字形模糊图集）；渐变用上一行的颜色来源 |
+
+**第二组：已有图元的精度**
+
+- 四个角各自的半径（见 D 节第一条）。
+- 渐变的角度与多于两个的色标（见 D 节 `gradAngle`）。
+- 放大中的文字：字形按固定字号栅格化，动画放大时发软。Skia 对变换中的字用距离场或路径；可以在动画停下后按新字号重取，大字直接按路径画。
+- 图片缩略图没有 mip（见 D 节）。
+
+**第三组：没有的内容类型**
+
+- 运行时 SVG：`SVGUtils_glass.cpp` 直接返回错误，图标都是构建时转好的路径。路径栅格化已经有了，缺的是解析。
+- Lottie 与动图：`AnimatedImage_glass.cpp` 直接返回错误。动图（GIF、动态 WebP）可由平台解码成帧；Lottie 需要第一组的裁剪、渐变和离屏合成先齐。
+- 广色域：画布与图集都是 sRGB。
+
+**第四组：需要时再说**
+
+- 透视变换（卡片翻转）：`LayerSpace` 只有平移、缩放、旋转。
+- 对任意内容加滤镜（模糊、颜色矩阵），应用自写的着色器，路径布尔运算。
+
+建议顺序：离屏合成（整组透明度）→ 录制内容的裁剪 → 统一的颜色来源（渐变、文字渐变）→ 四角半径 → SVG → 动图。离屏合成放在最前，因为混合模式、Lottie、滤镜都建在它上面。
+
+# F. 输入法：Web 之外还没接的
+
+输入框的特征（内容类型、回车键标签）只有一份：`snap::drawing::TextInputTraits`，由 `IHostPlatform::beginTextInput` 和 `setTextInputField` 交给平台。Web 都用上了。Android 与 iOS 目前只读 `TextInputField::kind`：键盘不随内容类型变，编辑中切换密文时系统键盘不跟着换。两处各是一张映射表加一次重设。
+
+Web 上还剩两件：候选词窗口跟着浏览器控件自己的光标，控件与引擎的字体不同，长文本里两者会有几个点的偏差；iOS Safari 为露出控件可能自己平移可视区域，需要在真机上看。
+
+抓住还在弹簧途中的元素（滑动行、轮播、滚轮、浮层）时，它会先跳到目标位置再跟手：组件拿不到元素此刻画在哪里。要由引擎在手势开始时把动画中的当前值交给组件。

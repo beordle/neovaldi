@@ -91,10 +91,9 @@ void TextLayer::onDraw(DrawingContext& drawingContext) {
     Layer::onDraw(drawingContext);
 
     auto displayScale = getResources()->getDisplayScale();
-    auto layerSize = Size::make(getFrame().width(), getFrame().height());
-    auto& layout = getTextLayout(layerSize, *getResources());
-    auto offsetY = getTextVerticalOffset(layerSize, layout, displayScale);
-    drawingContext.concat(Matrix::makeScaleTranslate(1.0f / displayScale, 1.0f / displayScale, 0.0f, offsetY));
+    auto origin = Point::makeEmpty();
+    auto& layout = resolveTextLayout(origin);
+    drawingContext.concat(Matrix::makeScaleTranslate(1.0f / displayScale, 1.0f / displayScale, origin.x, origin.y));
 
     if (hasTextShadow()) {
         // Draw all of the shadows first
@@ -140,9 +139,8 @@ void TextLayer::onLayout() {
 
 void TextLayer::layoutInlineChildrenInLayer(Layer& childrenLayer) {
     auto displayScale = getResources()->getDisplayScale();
-    auto layerSize = Size::make(getFrame().width(), getFrame().height());
-    auto& layout = getTextLayout(layerSize, *getResources());
-    auto offsetY = getTextVerticalOffset(layerSize, layout, displayScale);
+    auto origin = Point::makeEmpty();
+    auto& layout = resolveTextLayout(origin);
     auto childrenSize = childrenLayer.getChildrenSize();
     struct InlineChildLayout {
         Ref<Valdi::TextInlineAttachment> attachment;
@@ -173,8 +171,8 @@ void TextLayer::layoutInlineChildrenInLayer(Layer& childrenLayer) {
 
         auto bounds = inlineChildLayout.bounds;
         childrenLayer.getChild(childIndex)
-            ->setFrame(Rect::makeXYWH(bounds.x() / displayScale,
-                                      (bounds.y() / displayScale) + offsetY,
+            ->setFrame(Rect::makeXYWH((bounds.x() / displayScale) + origin.x,
+                                      (bounds.y() / displayScale) + origin.y,
                                       bounds.width() / displayScale,
                                       bounds.height() / displayScale));
     }
@@ -693,61 +691,66 @@ Size TextLayer::measureWholeText(std::optional<Scalar> maxWidth) const {
 }
 
 Rect TextLayer::getCaretRect(int32_t offset) {
-    Scalar offsetY = 0;
-    const auto& frame = getFrame();
-    const auto& caretMap = resolveTextLayoutForGlass(Size::make(frame.width(), frame.height()), offsetY).getCaretMap();
+    auto origin = Point::makeEmpty();
+    const auto& caretMap = resolveTextLayout(origin).getCaretMap();
     if (caretMap == nullptr) {
         return Rect::makeEmpty();
     }
-    return toLayerCoordinates(caretMap->getCaretRect(offset), offsetY);
+    return toLayerCoordinates(caretMap->getCaretRect(offset), origin);
 }
 
 std::vector<Rect> TextLayer::getTextRangeRects(int32_t start, int32_t end) {
-    Scalar offsetY = 0;
-    const auto& frame = getFrame();
-    const auto& caretMap = resolveTextLayoutForGlass(Size::make(frame.width(), frame.height()), offsetY).getCaretMap();
+    auto origin = Point::makeEmpty();
+    const auto& caretMap = resolveTextLayout(origin).getCaretMap();
     if (caretMap == nullptr) {
         return {};
     }
     auto rects = caretMap->getRangeRects(start, end);
     for (auto& rect : rects) {
-        rect = toLayerCoordinates(rect, offsetY);
+        rect = toLayerCoordinates(rect, origin);
     }
     return rects;
 }
 
 int32_t TextLayer::getTextOffsetAtPoint(Point point) {
-    Scalar offsetY = 0;
-    const auto& frame = getFrame();
-    const auto& caretMap = resolveTextLayoutForGlass(Size::make(frame.width(), frame.height()), offsetY).getCaretMap();
+    auto origin = Point::makeEmpty();
+    const auto& caretMap = resolveTextLayout(origin).getCaretMap();
     if (caretMap == nullptr) {
         return 0;
     }
     const auto displayScale = getResources()->getDisplayScale();
-    return caretMap->getOffsetAtPoint(Point::make(point.x * displayScale, (point.y - offsetY) * displayScale));
+    return caretMap->getOffsetAtPoint(Point::make((point.x - origin.x) * displayScale, (point.y - origin.y) * displayScale));
 }
 
 int32_t TextLayer::getTextOffsetAfterMotion(int32_t offset, TextCaretMotion motion, Scalar x) {
-    Scalar offsetY = 0;
-    const auto& frame = getFrame();
-    const auto& caretMap = resolveTextLayoutForGlass(Size::make(frame.width(), frame.height()), offsetY).getCaretMap();
+    auto origin = Point::makeEmpty();
+    const auto& caretMap = resolveTextLayout(origin).getCaretMap();
     if (caretMap == nullptr) {
         return offset;
     }
-    return caretMap->getOffsetAfterMotion(offset, motion, x * getResources()->getDisplayScale());
+    return caretMap->getOffsetAfterMotion(offset, motion, (x - origin.x) * getResources()->getDisplayScale());
 }
 
-Rect TextLayer::toLayerCoordinates(const Rect& layoutRect, Scalar offsetY) const {
+Rect TextLayer::toLayerCoordinates(const Rect& layoutRect, Point origin) const {
     const auto displayScale = getResources()->getDisplayScale();
-    return Rect::makeLTRB(layoutRect.left / displayScale,
-                          layoutRect.top / displayScale + offsetY,
-                          layoutRect.right / displayScale,
-                          layoutRect.bottom / displayScale + offsetY);
+    return Rect::makeLTRB(layoutRect.left / displayScale + origin.x,
+                          layoutRect.top / displayScale + origin.y,
+                          layoutRect.right / displayScale + origin.x,
+                          layoutRect.bottom / displayScale + origin.y);
 }
 
-TextLayout& TextLayer::resolveTextLayoutForGlass(Size layerSize, Scalar& outVerticalOffsetPts) {
-    auto& layout = getTextLayout(layerSize, *getResources());
-    outVerticalOffsetPts = getTextVerticalOffset(layerSize, layout, getResources()->getDisplayScale());
+TextLayout& TextLayer::resolveTextLayout(Point& outOrigin) {
+    const auto frameSize = Size::make(getFrame().width(), getFrame().height());
+    const auto size = getLayoutSize() == Size::makeEmpty() ? frameSize : getLayoutSize();
+    auto& layout = getTextLayout(size, *getResources());
+
+    outOrigin.x = 0;
+    if (_textAlign == TextAlignCenter) {
+        outOrigin.x = (frameSize.width - size.width) / 2;
+    } else if (_textAlign == TextAlignRight) {
+        outOrigin.x = frameSize.width - size.width;
+    }
+    outOrigin.y = getTextVerticalOffset(frameSize, layout, getResources()->getDisplayScale());
     return layout;
 }
 

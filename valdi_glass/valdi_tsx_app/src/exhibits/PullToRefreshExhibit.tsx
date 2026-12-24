@@ -1,10 +1,11 @@
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { DragGesture, DragSample } from 'glass_kit/src/GlassDrag';
-import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
+import { clamp, rubberBandClamp } from 'glass_kit/src/GlassGeometry';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassSpinner } from 'glass_kit/src/GlassSpinner';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 import { ExhibitCard } from './ExhibitCard';
@@ -114,7 +115,7 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         alignItems="center"
       >
         <layout flexDirection="row" alignItems="center">
-          {s.ptrRefreshing ? <GlassIcon name="refresh" size={13} color={primaryText} marginRight={4} /> : undefined}
+          {s.ptrRefreshing ? <GlassSpinner size={13} color={primaryText} marginRight={4} /> : undefined}
           <label {...type.captionStrong} value={s.ptrRefreshing ? '液态水滴刷新中…' : `refreshable · 已刷新 ${s.ptrCount} 次`} color={primaryText} />
         </layout>
       </LiquidGlass>
@@ -134,7 +135,12 @@ export class PullToRefreshExhibit extends Exhibit<ExhibitViewModel, PullToRefres
         justifyContent="center"
         alignItems="center"
       >
-        <GlassIcon name={s.ptrRefreshing ? 'check' : 'arrowDown'} size={17} color={s.ptrRefreshing ? theme.onPositiveTint : theme.onAccentTint} />
+        {s.ptrRefreshing ? (
+          <GlassSpinner size={17} color={theme.onPositiveTint} />
+        ) : (
+          // The arrow turns over as the pull nears where letting go refreshes.
+          <GlassIcon name="arrowDown" size={17} color={theme.onAccentTint} rotation={Math.PI * clamp(s.ptrPullY / TRIGGER_PULL, 0, 1)} />
+        )}
       </LiquidGlass>
       {/* Content card that is pulled down */}
       <ExhibitCard

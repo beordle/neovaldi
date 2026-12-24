@@ -23,7 +23,8 @@ export interface CommandPaletteOverlayViewModel extends OverlayViewModel {
   top: number;
   bottom: number;
   onSelectTheme: (index: number) => void;
-  onSelectTab: (index: number) => void;
+  /** Goes to a page itself, out of whatever that tab shows in its place. */
+  onGoToPage: (index: number) => void;
   onPresent: (overlay: OverlayId) => void;
   onToggleBanner: () => void;
 }
@@ -44,7 +45,7 @@ export class CommandPaletteOverlay extends PresentedOverlay<CommandPaletteOverla
         group: '页面',
         icon: 'grid',
         keywords: ['go', PAGE_KEYWORDS[index]],
-        onRun: () => this.viewModel.onSelectTab(index),
+        onRun: () => this.viewModel.onGoToPage(index),
       }));
       const themes = GALLERY_THEMES.map((theme, index): GlassCommand => ({
         id: `theme${index}`,

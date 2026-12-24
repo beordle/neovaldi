@@ -4,20 +4,22 @@ import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 export interface NotificationBannerViewModel extends OverlayViewModel {
   /** Top of the banner while showing, clear of system UI. */
   top: number;
+  /** What it reports. */
+  title: string;
 }
 
-/** The gallery's banner: the kit's, saying the glass is ready, in the material the visitor chose. */
+/** The gallery's banner: the kit's, saying what was done, in the material the visitor chose. */
 export class NotificationBanner extends PresentedOverlay<NotificationBannerViewModel> {
   onRender(): void {
-    const { open, top, onDismiss } = this.viewModel;
+    const { open, top, title, onDismiss } = this.viewModel;
     <GlassBanner
       open={open}
       onDismiss={onDismiss}
       top={top}
       icon="check"
       role="positive"
-      title="AirDrop · Liquid Glass 已就绪"
-      message="点击横幅由 C++ AppleSpring 弹性收起"
+      title={title}
+      message="点一下或向上轻扫收起"
       glassMaterial={this.opticsSource.resolve().activeMaterial}
     />;
   }

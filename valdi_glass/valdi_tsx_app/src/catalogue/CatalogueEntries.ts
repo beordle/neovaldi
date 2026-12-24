@@ -127,6 +127,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassSegmentedControl', 'input', '互斥分段，带玻璃选中胶囊', 'GlassSegmentedControlViewModel'),
   component('GlassCapsuleSlider', 'input', '竖立的玻璃胶囊滑块，过端会拉长', 'GlassCapsuleSliderViewModel'),
   component('GlassStepper', 'input', '两半的胶囊，一步步减或加一个值', 'GlassStepperViewModel'),
+  component('GlassWheelPicker', 'input', '几行选项的滚轮，跟着手指转，停在一行上', 'GlassWheelPickerViewModel'),
   component('GlassChip', 'input', '选中或不选中的玻璃小胶囊', 'GlassChipViewModel'),
   component('GlassTextField', 'input', '玻璃胶囊里的单行文本框', 'GlassTextFieldViewModel'),
   component('GlassTextArea', 'input', '随文字长高的多行文本框，到上限后滚动', 'GlassTextAreaViewModel'),
@@ -140,6 +141,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassIcon', 'content', '库内图标集里的线条图标', 'GlassIconViewModel', 'GlassIconName'),
   component('GlassPlatter', 'content', '玻璃表面里的凹陷区域：磁贴、按键、行', 'GlassPlatterViewModel'),
   component('GlassGauge', 'content', '只显示一个值的量条：进度、刻度', 'GlassGaugeViewModel'),
+  component('GlassSpinner', 'content', '转动的开口圆环：不知要多久的事正在进行', 'GlassSpinnerViewModel'),
   component('GlassMenuRow', 'content', '菜单、气泡或操作列表里的一行', 'GlassMenuRowViewModel'),
   component('GlassTable', 'content', '可排序、可选行的表格，只构建露出的行', 'GlassTableViewModel', 'GlassTableColumn'),
   // 浮层与延迟构建
@@ -217,6 +219,9 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('touchExtension', 'function', 'metrics', '触摸区域要向两边各伸出多少才到 44 点'),
   indexed('touchArea', 'function', 'metrics', '补足触摸目标的四个触摸区属性'),
   // 动效与几何
+  indexed('glassReducedMotion', 'constant', 'motion', '系统是否设了减弱动态效果，由宿主报告'),
+  indexed('followHostReducedMotion', 'function', 'motion', '让宿主把这项设置报告给 glassReducedMotion'),
+  indexed('GlassReducedMotionStore', 'class', 'motion', 'glassReducedMotion 的类型'),
   indexed('GlassMotion', 'constant', 'motion', '每个玻璃控件用的七个弹簧'),
   indexed('clamp', 'function', 'motion', '把值夹在两端之间'),
   indexed('steppedValue', 'function', 'motion', '把值移动若干步并夹在两端之间'),

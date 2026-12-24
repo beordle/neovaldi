@@ -35,6 +35,8 @@ import {
   GLASS_GAUGE_SPECIMEN_HEIGHT,
   GLASS_TABLE_SPECIMEN_HEIGHT,
   GlassGaugeSpecimen,
+  GLASS_SPINNER_SPECIMEN_HEIGHT,
+  GlassSpinnerSpecimen,
   GlassTableSpecimen,
 } from './specimens/ContentSpecimens';
 import {
@@ -62,6 +64,8 @@ import {
   GlassCalendarSpecimen,
   GlassSelectSpecimen,
   GlassStepperSpecimen,
+  GLASS_WHEEL_PICKER_SPECIMEN_HEIGHT,
+  GlassWheelPickerSpecimen,
 } from './specimens/InputSpecimens';
 import {
   GLASS_FOCUS_RING_SPECIMEN_HEIGHT,
@@ -217,6 +221,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
       <GlassStepperSpecimen />;
     },
   },
+  GlassWheelPicker: {
+    height: GLASS_WHEEL_PICKER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassWheelPickerSpecimen />;
+    },
+  },
   GlassChip: {
     height: GLASS_CHIP_SPECIMEN_HEIGHT,
     onWallpaper: true,
@@ -292,6 +303,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <GlassGaugeSpecimen />;
+    },
+  },
+  GlassSpinner: {
+    height: GLASS_SPINNER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassSpinnerSpecimen />;
     },
   },
   GlassMenuRow: {

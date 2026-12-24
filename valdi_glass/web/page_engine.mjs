@@ -1,14 +1,15 @@
-// Loads what the page runs: the WebGPU compositor, the engine's Wasm module and its fonts.
+// Loads what the page runs: the compositor, the engine's Wasm module and its fonts.
 //
 //   loadEngine(canvas) -> Promise<{ rhi, mod }>
-//     rhi  the compositor (rhi_webgpu.mjs), drawing to `canvas`
+//     rhi  the compositor (scene_compositor.mjs), drawing to `canvas`
 //     mod  the Emscripten module, fonts registered and the emoji rasterizer attached, engine
 //          not yet initialised
 //   allocCString(mod, str) -> pointer the caller frees with mod._free
 //
 // The shader and the fonts are fetched from beside this module, as the Wasm module is from
 // beside its script: all of one build, wherever the document that started it is.
-import { WebGpuGlassRhi } from './rhi_webgpu.mjs';
+import { WebGpuDevice } from './rhi_webgpu.mjs';
+import { SceneCompositor } from './scene_compositor.mjs';
 import { createEmojiRasterizer } from './emoji_raster.mjs';
 import { connectNetwork } from './page_network.mjs';
 import createNeoValdiModule from './wasm/neovaldi_wasm_bin.js';
@@ -44,9 +45,23 @@ const FONTS = [
   { url: beside('./fonts/NotoSymbols.ttf'), family: 'Noto Sans Symbols 2' },
 ];
 
+// WebGPU where there is one, WebGL 2 otherwise: the same frame plans and the same shader source,
+// so the same picture. `?gpu=webgl2` takes the second in any browser. Its code is fetched only
+// when it is used.
+async function openCompositor(canvas) {
+  const forced = new URLSearchParams(location.search).get('gpu');
+  let device = forced === 'webgl2' ? null : await WebGpuDevice.open(canvas, beside('./valdi_glass.wgsl'));
+  if (!device && forced !== 'webgpu') {
+    const { WebGl2Device } = await import('./rhi_webgl2.mjs');
+    device = await WebGl2Device.open(canvas);
+  }
+  if (!device) throw new Error('This browser has neither WebGPU nor a WebGL 2 that draws into half-float textures.');
+  return new SceneCompositor(canvas, device);
+}
+
 export async function loadEngine(canvas) {
   const [rhi, mod, fontBytes] = await Promise.all([
-    WebGpuGlassRhi.create(canvas, beside('./valdi_glass.wgsl')),
+    openCompositor(canvas),
     createNeoValdiModule(),
     Promise.all(FONTS.map((font) => fetchFont(font.url))),
   ]);

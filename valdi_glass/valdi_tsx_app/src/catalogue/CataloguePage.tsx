@@ -323,9 +323,17 @@ export class CataloguePage extends StatefulComponent<CataloguePageViewModel, Cat
     list.setAttributes({ contentOffsetX: 0, contentOffsetY: offset, contentOffsetAnimated: false });
   }
 
+  /** The categories the filter leaves something of, in order. */
+  private shownSections(): string[] {
+    const { sections } = this.currentPlan();
+    const shown = SECTION_IDS.filter(id => sectionTop(sections, id) !== undefined);
+    // Nothing matches: the index stays whole rather than vanish.
+    return shown.length > 0 ? shown : SECTION_IDS;
+  }
+
   // The segmented control animates its own pill.
   private onSelectSection = (index: number): void => {
-    const section = SECTION_IDS[index];
+    const section = this.shownSections()[index];
     const top = sectionTop(this.currentPlan().sections, section);
     if (top === undefined) {
       // The filter leaves nothing of this category.
@@ -385,6 +393,7 @@ export class CataloguePage extends StatefulComponent<CataloguePageViewModel, Cat
   onRender(): void {
     const { availableHeight, actions } = this.viewModel;
     const { filter, section } = this.state;
+    const shownSections = this.shownSections();
     const theme = this.themeSource.resolve();
     const plan = this.currentPlan();
     const total = CATALOGUE_ENTRIES.length;
@@ -404,7 +413,7 @@ export class CataloguePage extends StatefulComponent<CataloguePageViewModel, Cat
       flexBasis={availableHeight === undefined ? 0 : undefined}
     >
       <label {...type.caption} value={summary} color={theme.secondaryText} marginBottom={spacing.gap} accessibilityLabel={summary} />
-      <GlassTextField value={filter} placeholder="按名字筛选，如 Slider" accessibilityLabel="按名字筛选组件" onChange={this.onFilter}>
+      <GlassTextField value={filter} placeholder="按名字筛选，如 Slider" accessibilityLabel="按名字筛选组件" returnKeyText="search" onChange={this.onFilter}>
         <GlassPressable
           width={height.pill}
           height={height.pill}
@@ -422,8 +431,8 @@ export class CataloguePage extends StatefulComponent<CataloguePageViewModel, Cat
       </GlassTextField>
       <layout marginTop={spacing.gap} marginBottom={spacing.gap}>
         <GlassSegmentedControl
-          labels={SECTION_LABELS}
-          selectedIndex={Math.max(0, SECTION_IDS.indexOf(section))}
+          labels={shownSections.map(id => SECTION_LABELS[SECTION_IDS.indexOf(id)])}
+          selectedIndex={Math.max(0, shownSections.indexOf(section))}
           onChange={this.onSelectSection}
           height={height.compact}
         />

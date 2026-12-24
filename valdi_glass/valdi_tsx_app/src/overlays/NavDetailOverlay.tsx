@@ -37,6 +37,7 @@ export class NavDetailOverlay extends PresentedOverlay<NavDetailViewModel> {
       scrimColor={sheetScrim}
       edgeInset={SIDE_MARGIN}
       transition="slide"
+      dragToDismiss={true}
     >
       <LiquidGlass
         {...GlassMaterials.modal}

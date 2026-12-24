@@ -1,6 +1,6 @@
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { DragGesture, DragRelease, DragSample } from 'glass_kit/src/GlassDrag';
-import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
+import { clamp, rubberBandClamp } from 'glass_kit/src/GlassGeometry';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
@@ -15,6 +15,9 @@ const REVEALED_OFFSET = -128;
 /** A release past this offset, or flicked past it, leaves the actions revealed. */
 const REVEAL_THRESHOLD = -52;
 
+/** How far the row goes on to the left as it is archived. */
+const ARCHIVED_TRAVEL = 240;
+
 export interface SwipeRowViewModel extends ExhibitViewModel {
   showUndoToast: (message: string, undo?: () => void) => void;
 }
@@ -22,11 +25,12 @@ export interface SwipeRowViewModel extends ExhibitViewModel {
 interface SwipeRowState {
   swipeOffset: number; // 0 (closed) .. REVEALED_OFFSET
   swipePinned: boolean;
+  archived: boolean;
 }
 
 /** List row that slides left to reveal trailing action pills. */
 export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
-  state: SwipeRowState = { swipeOffset: 0, swipePinned: false };
+  state: SwipeRowState = { swipeOffset: 0, swipePinned: false, archived: false };
 
   private dragBaseX = 0;
 
@@ -69,8 +73,12 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
   };
 
   private onArchive = (): void => {
-    this.animateSpring({ swipeOffset: 0 });
-    this.viewModel.showUndoToast('已归档 1 条消息');
+    this.animateSpring({ swipeOffset: 0, archived: true });
+    this.viewModel.showUndoToast('已归档 1 条消息', this.onUnarchive);
+  };
+
+  private onUnarchive = (): void => {
+    this.restoreState({ archived: false });
   };
 
   private onToggleRevealed = (): void => {
@@ -85,8 +93,8 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
       {/* Trailing action pills under the row. They stay mounted so they fade as the row closes. */}
       <view
         position="absolute"
-        opacity={s.swipeOffset < -2 ? 1 : 0}
-        touchEnabled={s.swipeOffset < -2}
+        opacity={clamp(s.swipeOffset / REVEAL_THRESHOLD, 0, 1)}
+        touchEnabled={s.swipeOffset < -2 && !s.archived}
         right={0}
         top={4}
         width={122}
@@ -121,13 +129,31 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
           <label {...type.labelStrong} value="归档" textAlign="center" color={onDestructiveTint} width={48} />
         </LiquidGlass>
       </view>
+      {/* What is left in the row's place, so that it can be had back after the undo toast is gone. */}
+      <view
+        position="absolute"
+        left={0}
+        top={0}
+        width="100%"
+        height="100%"
+        justifyContent="center"
+        alignItems="center"
+        opacity={s.archived ? 1 : 0}
+        touchEnabled={s.archived}
+        accessibilityNavigation={s.archived ? undefined : 'ignored'}
+      >
+        <GlassPillButton label="移回已归档的消息" onTap={this.onUnarchive} />
+      </view>
       {/* The row itself */}
       <ExhibitCard
         material="row"
         position="absolute"
         left={0}
         top={0}
-        translationX={s.swipeOffset}
+        translationX={s.archived ? -ARCHIVED_TRAVEL : s.swipeOffset}
+        opacity={s.archived ? 0 : 1}
+        touchEnabled={!s.archived}
+        accessibilityNavigation={s.archived ? 'ignored' : undefined}
         width="100%"
         height={72}
         flexDirection="row"

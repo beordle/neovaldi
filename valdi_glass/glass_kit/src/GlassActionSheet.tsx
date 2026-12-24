@@ -1,4 +1,5 @@
-import { Component } from 'valdi_core/src/Component';
+import { StatefulComponent } from 'valdi_core/src/Component';
+import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { GlassAction } from './GlassAction';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassMaterials } from './GlassMaterials';
@@ -12,6 +13,8 @@ import { GlassThemeSource } from './GlassThemeProvider';
 const CANCEL_HEIGHT = GLASS_CONTROL_SIZES.actionSheet.cancelHeight;
 /** Between the cancel pill and the bottom of the screen, above what the system covers. */
 const EDGE_GAP = GLASS_METRICS.space(6);
+/** How far beyond the screen edge the closed sheet travels, past its own height. */
+const PARKED_MARGIN = GLASS_METRICS.space(8);
 /** The share of the screen's width the sheet takes. */
 const WIDTH = '92%';
 
@@ -32,24 +35,41 @@ export interface GlassActionSheetViewModel {
   theme?: GlassTheme;
 }
 
+interface GlassActionSheetState {
+  /** Height of the list, which is as long as its actions; 0 until it is laid out. */
+  listHeight: number;
+}
+
 /**
  * A list of actions rising from the bottom of a dimmed screen, with a pill under it that cancels.
- * It follows `open`; change it inside `animate` to have it fade in and out. Place it as
+ * It follows `open`; change it inside `animate` to have it slide. Place it as
  * `GlassOverlay` is placed.
  */
-export class GlassActionSheet extends Component<GlassActionSheetViewModel> {
+export class GlassActionSheet extends StatefulComponent<GlassActionSheetViewModel, GlassActionSheetState> {
+  state: GlassActionSheetState = { listHeight: 0 };
+
   private readonly themeSource = new GlassThemeSource(this);
+
+  private onListLayout = (frame: ElementFrame): void => {
+    if (frame.height !== this.state.listHeight) {
+      this.setState({ listHeight: frame.height });
+    }
+  };
 
   onRender(): void {
     const { open, onDismiss, title, actions, cancelLabel, glassMaterial } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const { radius, spacing, type } = GLASS_METRICS;
+    const { listHeight } = this.state;
+    const edgeInset = EDGE_GAP + (this.viewModel.bottomInset ?? 0);
     <GlassOverlay
       open={open}
       onDismiss={onDismiss}
       placement="bottom"
       scrimColor={theme.modalScrim}
-      edgeInset={EDGE_GAP + (this.viewModel.bottomInset ?? 0)}
+      edgeInset={edgeInset}
+      transition="slide"
+      travel={listHeight > 0 ? listHeight + spacing.gap + CANCEL_HEIGHT + edgeInset + PARKED_MARGIN : undefined}
     >
       <LiquidGlass
         {...GlassMaterials.sheet}
@@ -60,6 +80,7 @@ export class GlassActionSheet extends Component<GlassActionSheetViewModel> {
         glassMaterial={glassMaterial}
         flexDirection="column"
         padding={spacing.menuPadding}
+        onLayout={this.onListLayout}
       >
         {title !== undefined ? (
           <label {...type.label} value={title} textAlign="center" color={theme.secondaryText} width="100%" marginBottom={spacing.gap} />

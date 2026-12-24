@@ -14,7 +14,7 @@
 // Checked, not written:
 //   include/valdi_glass/scene.hpp            instance structs: members, types and order
 //   shaders/valdi_glass.wgsl                 buffer structs and the ABI constants it declares
-//   web/rhi_webgpu.mjs, web/page_*.mjs       read Wasm memory through the generated names only
+//   web/scene_compositor.mjs, web/page_*.mjs     read Wasm memory through the generated names only
 //   glass_kit, valdi_tsx_app                 material names and hand-written flag values
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -524,7 +524,7 @@ function checkWgsl() {
 // The compositor and the page's modules that read the scene out of Wasm memory do so through the
 // generated names.
 function checkWebConsumers() {
-  for (const rel of ['web/rhi_webgpu.mjs', 'web/page_appearance.mjs', 'web/page_debug.mjs']) {
+  for (const rel of ['web/scene_compositor.mjs', 'web/page_appearance.mjs', 'web/page_debug.mjs']) {
     const code = stripComments(read(rel).replace(/https?:\/\//g, ''));
     if (!/from\s+'\.\/scene_abi\.mjs'/.test(code)) problem(rel, 'does not import ./scene_abi.mjs');
     for (const m of code.matchAll(/\b(?:hu|hf|HEAPU32|HEAPF32)\s*\[[^\]]*[+*]\s*\d+\s*\]/g)) {

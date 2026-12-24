@@ -158,7 +158,13 @@ export class GlassSelect extends Component<GlassSelectViewModel> {
         flexGrow={1}
         flexShrink={1}
       />
-      <GlassIcon name="chevronDown" size={ICON_SIZE} color={theme.secondaryText} marginLeft={spacing.gap} />
+      <GlassIcon
+        name="chevronDown"
+        size={ICON_SIZE}
+        color={theme.secondaryText}
+        marginLeft={spacing.gap}
+        rotation={list !== undefined ? Math.PI : 0}
+      />
     </GlassPressable>;
   }
 }

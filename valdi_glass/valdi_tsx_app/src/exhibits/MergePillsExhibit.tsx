@@ -36,7 +36,7 @@ export interface MergePillsViewModel extends ExhibitViewModel {
 interface MergePillsState {
   merged: boolean;
   mergeClicks: number;
-  mergeBloom: number;   // 0..1 light pulse while a finger is on the pills
+  mergeBloom: number;   // 0..1 light pulse while a finger is on the right pill
   starPulse: number;    // 0..1 swell of the star after a tap
   mergeDragGap: number; // gap under the finger; negative while no drag is in progress
   mergeDragging: boolean;
@@ -60,7 +60,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
   /** How long the star stays lit after a tap. */
   private readonly starPulse = new GlassTask(this);
 
-  // Either pill drags the gap. A drag is released with the same snap a tap gives.
+  // The right pill drags the gap, being the one that moves. A drag is released with the same snap a tap gives.
   private readonly drag = new DragGesture(this, {
     begins: 'move',
     axis: 'horizontal',
@@ -81,7 +81,7 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
     return { mergeBloom: 0, starPulse: 0, mergeDragGap: -1, mergeDragging: false };
   }
 
-  /** The pills light up while a finger is on them, whether it goes on to drag or lifts as a tap. */
+  /** The pills light up while a finger is on the right one, whether it goes on to drag or lifts as a tap. */
   private onPress(pressed: boolean): void {
     if (pressed) {
       this.animateSpring({ mergeBloom: 1.0 }, GlassMotion.press);
@@ -149,7 +149,6 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         marginRight={gap}
         touchAreaExtensionTop={8}
         touchAreaExtensionBottom={8}
-        {...this.drag.handlers}
         accessibilityLabel={mergeLabelFor(s.merged, s.mergeClicks)}
         onTap={this.onToggleMerge}
       >

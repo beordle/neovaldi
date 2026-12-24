@@ -66,3 +66,9 @@ export const observeKeys: ((observer: HostKeyObserver | undefined) => void) | un
  * set while something shows focus is told of it at once.
  */
 export const observeFocusIndicator: ((observer: HostFocusIndicatorObserver | undefined) => void) | undefined;
+
+/**
+ * Sets the one observer of whether the system is set to show less motion, or with `undefined`
+ * removes it. An observer is told at once if it is.
+ */
+export const observeReducedMotion: ((observer: ((reduced: boolean) => void) | undefined) => void) | undefined;

@@ -6,14 +6,13 @@
 // on the field the paste menu. Every change is sent whole: text, selection, and the range the
 // input method is still composing.
 //
-//   createTextInput({ mod, inputEl, textareaEl, viewport }) -> { place(), owns(el), moveCaretByLine(ev) }
-//     installs `mod.textInput` (begin, select, setText, end), which the engine calls as a field
-//     takes and loses focus, and listens on the two controls, the document's selection and the
-//     visual viewport. place() moves the control over the field being edited; the frame loop calls
+//   createTextInput({ mod, inputEl, textareaEl, keyboard }) -> { place(), owns(el), moveCaretByLine(ev) }
+//     installs `mod.textInput` (begin, setField, select, setText, end), which the engine calls as a field
+//     takes and loses focus, and listens on the two controls and the document's selection. place() moves the control over the field being edited; the frame loop calls
 //     it after a step that changed the scene. owns() says whether an element is one of the
 //     controls. moveCaretByLine() acts on a keydown in a field of several lines that moves by the
-//     lines on screen, which are the engine's and not the control's. `viewport.h` is what the
-//     keyboard's cover is measured against.
+//     lines on screen, which are the engine's and not the control's. `keyboard.setEditing(editing)`
+//     is told when a field begins and stops being edited (followViewport).
 import { allocCString } from './page_engine.mjs';
 
 // A press on the field shorter than this is a tap; a longer one asks for the system's edit menu.
@@ -22,6 +21,11 @@ const LONG_PRESS_MS = 400;
 const TOUCH_SLOP = 10;
 // The values of host::TextInputKind.
 const KIND_PASSWORD = 1, KIND_MULTILINE = 2;
+// The keyboard for each snap::drawing::TextInputContent, where it is not the plain one. A signed
+// number has no keyboard of its own: the number ones of iOS have no minus.
+const INPUT_MODES = { 1: 'tel', 2: 'email', 4: 'url', 5: 'numeric', 6: 'decimal', 8: 'numeric' };
+// The label of the return key for each snap::drawing::TextInputReturnKey, of those a browser has.
+const RETURN_KEYS = { 1: 'done', 2: 'go', 3: 'go', 4: 'next', 5: 'search', 6: 'send', 7: 'next' };
 // The values of snap::drawing::TextCaretMotion.
 const PREVIOUS_LINE = 0, NEXT_LINE = 1, LINE_START = 2, LINE_END = 3;
 
@@ -33,7 +37,7 @@ function lineMotionOf(ev) {
   return { ArrowUp: PREVIOUS_LINE, ArrowDown: NEXT_LINE, Home: LINE_START, End: LINE_END }[ev.key];
 }
 
-export function createTextInput({ mod, inputEl, textareaEl, viewport }) {
+export function createTextInput({ mod, inputEl, textareaEl, keyboard }) {
   const controls = [inputEl, textareaEl];
   const fieldFramePtr = mod._malloc(16);
   // The control of the field being edited, null while none is.
@@ -63,19 +67,6 @@ export function createTextInput({ mod, inputEl, textareaEl, viewport }) {
     (active.selectionDirection === 'backward' ? active.selectionEnd : active.selectionStart);
   const selectionHead = () =>
     (active.selectionDirection === 'backward' ? active.selectionStart : active.selectionEnd);
-  // The keyboard covers the bottom of the page without resizing it: only the visual viewport
-  // shrinks. The engine is told how much is covered, and the field being edited moves clear.
-  // `?keyboard=<points>` stands in for a keyboard on a desktop.
-  const keyboardOverride = Number(new URLSearchParams(location.search).get('keyboard')) || 0;
-  const reportKeyboard = () => {
-    const visible = window.visualViewport;
-    let inset = 0;
-    if (active) {
-      inset = keyboardOverride ||
-        (visible ? Math.max(0, viewport.h - visible.offsetTop - visible.height) : 0);
-    }
-    mod._neovaldi_set_keyboard_inset(Math.round(inset));
-  };
   const placeTextInput = () => {
     if (!active || !mod._neovaldi_text_input_frame(fieldFramePtr)) return;
     const [x, y, w, h] = mod.HEAPF32.subarray(fieldFramePtr >> 2, (fieldFramePtr >> 2) + 4);
@@ -89,12 +80,29 @@ export function createTextInput({ mod, inputEl, textareaEl, viewport }) {
     control.blur();
     control.value = '';
   };
+  // Asks for the keyboard the field wants.
+  const configure = (control, kind, content, returnKey) => {
+    if (control === inputEl) inputEl.type = kind === KIND_PASSWORD ? 'password' : 'text';
+    control.inputMode = INPUT_MODES[content] ?? '';
+    control.enterKeyHint = RETURN_KEYS[returnKey] ?? (control === textareaEl ? 'enter' : 'done');
+  };
+  // Ends what the input method is composing, which belongs to the field being left: it would
+  // otherwise go on in the next one, or be put there when it ends. Its text is already in the
+  // field, with the last input event.
+  const endComposition = () => {
+    if (composingStart < 0) return;
+    const control = active;
+    active = null;
+    control.blur();
+    composingStart = -1;
+  };
   mod.textInput = {
-    begin(text, selectionStart, selectionEnd, kind) {
+    begin(text, selectionStart, selectionEnd, kind, content, returnKey) {
       const previous = active;
+      endComposition();
       active = kind === KIND_MULTILINE ? textareaEl : inputEl;
       composingStart = -1;
-      if (active === inputEl) inputEl.type = kind === KIND_PASSWORD ? 'password' : 'text';
+      configure(active, kind, content, returnKey);
       active.value = text;
       active.classList.add('active');
       placeTextInput();
@@ -102,7 +110,15 @@ export function createTextInput({ mod, inputEl, textareaEl, viewport }) {
       active.setSelectionRange(selectionStart, selectionEnd);
       // After the new one has the focus, so that the keyboard stays up from field to field.
       if (previous && previous !== active) release(previous);
-      reportKeyboard();
+      keyboard.setEditing(true);
+    },
+    // The field being edited changed what it asks for: a password is shown, or hidden again.
+    setField(kind, content, returnKey) {
+      if (!active) return;
+      const { selectionStart, selectionEnd, selectionDirection } = active;
+      configure(active, kind, content, returnKey);
+      // A control that changes its type puts the caret at an end.
+      active.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
     },
     select(selectionStart, selectionEnd) {
       active?.setSelectionRange(selectionStart, selectionEnd);
@@ -118,14 +134,10 @@ export function createTextInput({ mod, inputEl, textareaEl, viewport }) {
       const ended = active;
       active = null;
       composingStart = -1;
-      reportKeyboard();
+      keyboard.setEditing(false);
       if (ended) release(ended);
     },
   };
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', reportKeyboard);
-    window.visualViewport.addEventListener('scroll', reportKeyboard);
-  }
   document.addEventListener('selectionchange', () => {
     if (active && document.activeElement === active) sendTextInput();
   });

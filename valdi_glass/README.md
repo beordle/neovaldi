@@ -16,7 +16,7 @@ TSX（valdi_tsx_app + glass_kit）
   → 上游 snap_drawing 图层树，以 glass 绘图后端构建
   → SkipGlassSceneBuilder 每帧把图层树拍扁成一份 GlassScene
   → FramePlanner 把场景排成一串步骤（FramePlan）
-  → 渲染器执行：Web 是 web/rhi_webgpu.mjs（WebGPU），原生是 src/glass_renderer.cpp + RHI（Metal / Vulkan）
+  → 渲染器执行：Web 是 web/scene_compositor.mjs（WebGPU，没有时用 WebGL 2），原生是 src/glass_renderer.cpp + RHI（Metal / Vulkan）
 ```
 
 场景、帧计划和着色器之间的二进制布局只写在一处：`abi/scene_abi.json`。
@@ -26,11 +26,11 @@ TSX（valdi_tsx_app + glass_kit）
 | 路径 | 内容 |
 |---|---|
 | `abi/scene_abi.json` | 场景 ABI 的唯一来源：实例结构、枚举、标志位、Wasm 导出的头。C++、WGSL、JS、TS 各自用的常量由它生成或对它核对 |
-| `include/valdi_glass/`、`src/` | 引擎核心。`scene.hpp` / `scene.cpp`：场景（实例、批次、内容哈希）；`layer_space.hpp`：图层的缩放与旋转怎样落到实例上（见 `docs/coordinates.md`）；`frame_plan.hpp` / `frame_plan.cpp`：帧规划器；`renderer.hpp` / `glass_renderer.cpp`：原生渲染器；`rhi.hpp`、`rhi_metal.mm`、`rhi_vulkan.cpp`：RHI；`text_atlas.hpp`、`text_atlas.cpp`：字形与图片的图集（条目、位置、淘汰），`image_textures.*`：自己有纹理的大图片，`text_atlas_macos.mm`、`text_atlas_wasm.cpp`：各平台自己的文字光栅化；`emoji_clusters.*`、`emoji_sprites.*`：彩色表情（哪些字符簇是表情，以及平台画出的位图的缓存，见下）；`scene_abi.hpp`、`scene_abi_check.hpp`：生成的 ABI 常量与静态断言；`valdi_bridge.*`：只有 macOS 宿主还在用的旧桥 |
+| `include/valdi_glass/`、`src/` | 引擎核心。`scene.hpp` / `scene.cpp`：场景（实例、批次、内容哈希）；`layer_space.hpp`：图层的缩放与旋转怎样落到实例上（见 `docs/coordinates.md`）；`frame_plan.hpp` / `frame_plan.cpp`：帧规划器；`renderer.hpp` / `glass_renderer.cpp`：原生渲染器；`rhi.hpp`、`rhi_metal.mm`、`rhi_vulkan.cpp`：RHI；`text_atlas.hpp`、`text_atlas.cpp`：字形与图片的图集（条目、位置、淘汰），`image_textures.*`：自己有纹理的大图片，`text_atlas_macos.mm`、`text_atlas_wasm.cpp`：各平台自己的文字光栅化；`emoji_clusters.*`、`emoji_sprites.*`：彩色表情（哪些字符簇是表情，以及平台画出的位图的缓存，见下）；`scene_abi.hpp`、`scene_abi_check.hpp`：生成的 ABI 常量与静态断言 |
 | `tests/` | `scene_test.cpp`、`frame_plan_test.cpp`、`emoji_test.cpp` |
 | `shaders/valdi_glass.wgsl` | 着色器的唯一来源。`web/valdi_glass.wgsl` 是指向它的符号链接 |
 | `host/` | 与平台无关的宿主核心：`EngineSession`（一个运行中的 Valdi 应用，画成 Glass 场景）、`IHostPlatform`（会话对平台的全部要求）、`SurfaceMetrics`、`PointerTimeline`、`RootSpec`。没有 Emscripten，没有 JNI。目前 Web 宿主建在它上面 |
-| `valdi_backend/` | 各平台宿主。`wasm/neovaldi_wasm_host.cpp`：Web 宿主（经 `EngineSession`）；`android/official_valdi_android_jni.cpp`：Android 宿主；`demo/official_valdi_metal_host.mm` 与 `src/ValdiGlassView*`：macOS 宿主，仍走旧的 `IViewManager` 桥，不显示 TSX 展馆；`include/valdi_glass_host/GalleryRoot.hpp`：宿主与展馆根组件之间的约定 |
+| `valdi_backend/` | 各平台宿主。`wasm/neovaldi_wasm_host.cpp`：Web 宿主（经 `EngineSession`）；`android/official_valdi_android_jni.cpp`：Android 宿主；`include/valdi_glass_host/GalleryRoot.hpp`：宿主与展馆根组件之间的约定 |
 | `skip_drawing/` | 分叉剩下的部分：`skia_shim/`（Skia 垫片）、`src/`（玻璃专属文件，以及替换上游同名文件的覆盖文件）、`glass_backend.bzl`（告诉上游 BUILD 文件 glass 后端下换掉哪些文件） |
 | `glass_kit/` | 组件库（Valdi 模块 `//valdi_glass/glass_kit`），规格在 `test/` |
 | `valdi_tsx_app/` | 展馆应用（Valdi 模块 `//valdi_glass/valdi_tsx_app`），根组件 `src/TahoeGlassApp.tsx`，规格在 `test/`。另有三个根组件：`src/play/PlayScreen.tsx`（`?screen=play`，六种离开输入框的手势）、`src/liquid/LiquidScreen.tsx`（`?screen=liquid`）并排比较六种用玻璃融合做的 agent 交互，`src/console/ConsoleScreen.tsx`（`?screen=console`）是手机上的 agent 控制台：权限、力度、审批、停止等控件都从输入框长出来，标签栏在往回翻时融进输入框（名字表在 `web/main.mjs` 的 `SCREENS`） |
@@ -40,7 +40,7 @@ TSX（valdi_tsx_app + glass_kit）
 | `tools/` | 构建、生成与检查脚本，见下 |
 | `package.json`、`package-lock.json` | 钉住检查用的 TypeScript（5.8.3）；`npm ci` 只装它 |
 | `tsconfig.base.json` | 两个 TS 模块共用的编译选项与路径映射 |
-| `BUILD.bazel` | 引擎核心的目标：`:valdi_glass_scene`、`:valdi_glass_renderer`、`:valdi_glass_wasm`、`:valdi_glass_android_vulkan`、`:valdi_glass_apple`、`:valdi_glass_legacy_bridge`，测试 `:scene_test`、`:frame_plan_test`、`:emoji_test` |
+| `BUILD.bazel` | 引擎核心的目标：`:valdi_glass_scene`、`:valdi_glass_renderer`、`:valdi_glass_wasm`、`:valdi_glass_android_vulkan`、`:valdi_glass_apple`，测试 `:scene_test`、`:frame_plan_test`、`:emoji_test` |
 
 ### 引擎里的几个部件
 
@@ -71,7 +71,7 @@ TSX（valdi_tsx_app + glass_kit）
 #    用环境变量 BAZEL 指定 bazel 可执行文件。
 bash valdi_glass/tools/build_wasm_webgpu.sh
 
-# 2. 本地起服务（不缓存），用支持 WebGPU 的浏览器打开；加 ?debug 显示帧统计
+# 2. 本地起服务（不缓存），用浏览器打开；加 ?gpu=webgl2 强制用 WebGL 2；加 ?debug 显示帧统计
 python3 valdi_glass/tools/serve_webgpu.py                 # 默认 valdi_glass/web，端口 8765
 python3 valdi_glass/tools/serve_webgpu.py <目录> <端口>
 
@@ -106,12 +106,13 @@ _headers                                   缓存时长（Cloudflare 的格式�
 # Android：交叉编译 .so（--config=android --valdi_drawing_backend=glass）、编译着色器、打包签名 APK 并安装
 ANDROID_SERIAL=<设备序列号> bash valdi_glass/android/build_official_valdi_apk.sh
 
-# macOS（旧线宿主）：
-node valdi_glass/tools/compile_shaders.mjs
-bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
 ```
 
-`tools/compile_shaders.mjs` 用 `naga` 把 `shaders/valdi_glass.wgsl` 编成 Vulkan SPIR-V（`build/spv/`）和 Metal MSL（`build/valdi_glass.metal`）。Web 直接用 WGSL，不需要这一步。
+iOS 宿主在 `ios/`（`NeoValdiMetalView`）。macOS 目前没有宿主：旧的那个只画一帧静态画面，已删除，待基于 `host/` 重写（`PLAN.md` 的 H5）。
+
+`tools/compile_shaders.mjs` 用 `naga` 把 `shaders/valdi_glass.wgsl` 编成 Vulkan SPIR-V（`build/spv/`）和 Metal MSL（`build/valdi_glass.metal`）。WebGPU 直接用 WGSL，不需要这一步。
+
+`tools/gen_webgl_shaders.mjs` 用同一个 `naga` 把同一份 WGSL 译成 WebGL 2 的 GLSL，写进 `web/shaders_webgl2.mjs`（提交进仓库，不要手改）。改了 WGSL 或 `web/shader_stages.mjs` 后要重跑；`--check` 不需要 `naga`，只核对它是不是由现在的源码生成的，发布脚本和 CI 都会查。
 
 ## 检查
 
@@ -119,6 +120,7 @@ bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
 |---|---|---|---|
 | 场景、帧规划、图集、表情、宿主类型的单元测试 | `bazel test //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass:text_atlas_test //valdi_glass:emoji_test //valdi_glass/host:host_types_test //valdi_glass/host:engine_thread_queue_test` | 是 | 场景的批次与哈希、规划器的步骤、图集里谁让位给谁与放不下时的记录、哪些图片有自己的纹理、表情簇的划分与位图缓存、表面度量与指针时钟 |
 | 属性契约 | `node valdi_glass/tools/check_glass_attributes.mjs` | 是 | `glass_kit/src/GlassAttributes.ts` 声明的属性名与 `SkipGlassLayers.cpp` 绑定的一致 |
+| WebGL 着色器 | `node valdi_glass/tools/gen_webgl_shaders.mjs --check` | 是 | `web/shaders_webgl2.mjs` 由现在的 WGSL 译出 |
 | 场景 ABI | `node valdi_glass/tools/gen_scene_abi.mjs --check` | 是 | 生成的文件没有过期；手写的声明（C++ 实例结构、WGSL 结构）与 `scene_abi.json` 一致 |
 | 分叉防漂移 | `valdi_glass/tools/check_skip_drawing_drift.sh` | 是 | `skip_drawing/src/` 里的文件与 `tools/skip_drawing_drift.allowlist` 记录的一致：不得有与上游相同的副本，覆盖文件与上游的差的大小也在记录里，变了就报。有意改动分叉时用 `--update` 重写记录 |
 | 组件库类型 | `valdi_glass/tools/check_kit_types.sh` | 是 | `glass_kit` 与 `valdi_tsx_app` 的源码和规格通过类型检查，含 `noUnusedLocals` |

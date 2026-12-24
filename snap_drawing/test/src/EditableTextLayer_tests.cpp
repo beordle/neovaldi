@@ -35,6 +35,10 @@ public:
         calls.emplace_back("text:" + std::string(text.toStringView()));
     }
 
+    void setTraits(const Ref<TextInputSession>& session) override {
+        calls.emplace_back(session->getTraits().isSecure() ? "traits:secure" : "traits:shown");
+    }
+
     std::vector<Ref<TextInputSession>> sessions;
     std::vector<std::string> calls;
 };
@@ -170,6 +174,24 @@ TEST_F(EditableTextLayerTests, selectionSetOnTheFieldReachesTheInputMethodClampe
 
     ASSERT_EQ((TextInputRange{2, 5}), _field->getSelection());
     ASSERT_EQ(std::vector<std::string>({"begin:hello", "select:2-5"}), _host->calls);
+}
+
+TEST_F(EditableTextLayerTests, traitsReachTheInputMethodAlsoWhileEditing) {
+    attach();
+    TextInputTraits traits;
+    traits.content = TextInputContent::Email;
+    traits.returnKey = TextInputReturnKey::Send;
+    _field->setTraits(traits);
+    _field->setFocused(true);
+    ASSERT_TRUE(traits == _host->sessions.back()->getTraits());
+    ASSERT_EQ(std::vector<std::string>({"begin:"}), _host->calls);
+
+    traits.content = TextInputContent::Password;
+    _field->setTraits(traits);
+    _field->setTraits(traits);
+
+    ASSERT_TRUE(_host->sessions.back()->getTraits().isSecure());
+    ASSERT_EQ(std::vector<std::string>({"begin:", "traits:secure"}), _host->calls);
 }
 
 TEST_F(EditableTextLayerTests, commitReturnsAndEndsTextField) {

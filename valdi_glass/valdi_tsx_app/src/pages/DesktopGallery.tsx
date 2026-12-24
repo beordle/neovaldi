@@ -91,50 +91,44 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
           />
         </layout>
 
-        {SIDEBAR_THEME_LABELS.forEach((label, idx) => {
-          const active = idx === themeIndex;
-          if (active) {
-            // The chosen theme sits under the selection pill a tab bar and a segmented control use.
-            <LiquidGlass
-              {...GlassMaterials.selection}
-              // Not the key of the plain row this label has while another theme is chosen: the two are different components.
-              key={`chosen-${label}`}
+        <view flexDirection="column">
+          {/* The chosen theme sits under the selection pill a tab bar uses: one, which slides from row to row. */}
+          <LiquidGlass
+            {...GlassMaterials.selection}
+            position="absolute"
+            left={0}
+            top={themeIndex * (height.menuRow + spacing.rowGap)}
+            width="100%"
+            height={height.menuRow}
+            borderRadius={radius.row}
+            glassTint={selectionTint}
+          />
+          {SIDEBAR_THEME_LABELS.forEach((label, idx) => {
+            const active = idx === themeIndex;
+            <GlassPlatter
+              key={label}
+              flat
               height={height.menuRow}
               borderRadius={radius.row}
-              glassTint={selectionTint}
               justifyContent="center"
               paddingLeft={spacing.tilePadding}
               marginBottom={spacing.rowGap}
-              accessibilityCategory="button"
+              accessibilityCategory="radio"
               accessibilityLabel={label}
-              accessibilityStateSelected={true}
+              accessibilityStateSelected={active}
+              onTap={active ? undefined : this.themeHandlers[idx]}
             >
-              <label {...type.title} value={label} color={selectionText} />
-            </LiquidGlass>;
-            return;
-          }
-          <GlassPlatter
-            key={label}
-            flat
-            height={height.menuRow}
-            borderRadius={radius.row}
-            justifyContent="center"
-            paddingLeft={spacing.tilePadding}
-            marginBottom={spacing.rowGap}
-            accessibilityLabel={label}
-            accessibilityStateSelected={false}
-            onTap={this.themeHandlers[idx]}
-          >
-            <label {...type.item} value={label} color={primaryText} />
-          </GlassPlatter>;
-        })}
+              <label {...(active ? type.title : type.item)} value={label} color={active ? selectionText : primaryText} />
+            </GlassPlatter>;
+          })}
+        </view>
       </ExhibitCard>
 
       <view flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="column" padding={8}>
         <label value={title} font={systemBoldFont(26)} color={primaryText} height={34} marginBottom={4} />
         <label
           {...type.label}
-          value="TahoeGlassApp.tsx -> .valdimodule -> C++ Yoga -> ValdiGlassViewManager"
+          value="TahoeGlassApp.tsx -> .valdimodule -> C++ Yoga -> Layer Tree -> GlassScene"
           color={secondaryText}
           marginBottom={18}
         />
@@ -144,7 +138,8 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
             <CataloguePage actions={catalogueActions} />
           </layout>
         ) : (
-          <view key="exhibits" flexDirection="column" width="100%">
+          // Reaching into the pane's padding, so that a card's shadow is not cut at its edge.
+          <scroll key="exhibits" flexGrow={1} flexShrink={1} flexBasis={0} marginLeft={-8} marginRight={-8} paddingLeft={8} paddingRight={8}>
             <view flexDirection="row" alignItems="flex-start" marginBottom={12}>
               <layout flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="column" marginRight={18}>
                 <ControlCardExhibit memory={memory} />
@@ -160,7 +155,7 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
             </view>
 
             <MergePillsExhibit memory={memory} />
-          </view>
+          </scroll>
         )}
       </view>
     </view>;

@@ -9,8 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-// The glass fragment variants are listed once, next to the WebGPU compositor that also builds them.
-import { GLASS_FRAGMENT_VARIANTS, specializeWgsl } from '../web/rhi_webgpu.mjs';
+// The glass fragment variants are listed once, for every renderer.
+import { GLASS_FRAGMENT_VARIANTS, specializeWgsl } from '../web/shader_stages.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');

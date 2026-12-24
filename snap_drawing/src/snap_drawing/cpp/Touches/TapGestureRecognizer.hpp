@@ -55,7 +55,7 @@ private:
     ShouldBeginListener _shouldBeginListener;
 
     size_t _numberOfTapsRequired;
-    Duration _pressTimeout;
+    std::optional<Duration> _pressTimeout;
     Scalar _tapShiftTolerance;
 
     Listener _listener;

@@ -277,7 +277,8 @@ export class DangerPanel extends StatefulComponent<
 > {
   state = { travel: 0 };
   private readonly drag = new DragGesture(this, {
-    begins: 'move',
+    // From where the finger landed: a drag that begins on a move leaves out what a quick one went before it.
+    begins: 'touch',
     axis: 'horizontal',
     onMove: sample => this.setState({ travel: clamp(sample.deltaX, 0, this.reach) }),
     // Where the finger was lifted, which a quick one reaches before any move tells of it.

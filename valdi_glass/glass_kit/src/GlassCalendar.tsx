@@ -16,7 +16,10 @@ import {
 import { GlassFocusKeys } from './GlassFocusKeys';
 import { GlassIcon } from './GlassIcon';
 import { GlassKeyPress } from './GlassKeys';
+import { GlassTask } from './GlassLifetime';
 import { GLASS_METRICS, pillRadius, touchArea } from './GlassMetrics';
+import { GlassMotion } from './GlassMotion';
+import { followHostReducedMotion } from './GlassReducedMotion';
 import { GlassPressable } from './GlassPressable';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -32,6 +35,8 @@ const HEADER_HEIGHT = height.pill;
 const ICON_SIZE = 18;
 const DAYS_IN_WEEK = 7;
 /** The most weeks a month is drawn in. */
+/** How far to the side the days of a month just turned to start, in points. */
+const TURN_TRAVEL = GLASS_METRICS.space(8);
 const MAX_WEEKS = 6;
 const CLEAR = 'rgba(0,0,0,0)';
 
@@ -69,6 +74,8 @@ export interface GlassCalendarViewModel extends GlassDateLimits {
 interface GlassCalendarState {
   /** The month the header's buttons went to, and the day picked then: another pick shows its own month. */
   browsed?: { month: GlassMonth; from: GlassDate | undefined };
+  /** Which side a month just turned to comes in from: 1 the following one's, -1 the preceding one's, 0 once in place. */
+  turned: number;
 }
 
 /** The height of a calendar that shows `weeks` weeks, and a header if it has one. */
@@ -86,7 +93,9 @@ export function calendarHeight(weeks: number, header = false): number {
  * a month, past the days out of use and into the next month when they get there.
  */
 export class GlassCalendar extends StatefulComponent<GlassCalendarViewModel, GlassCalendarState> {
-  state: GlassCalendarState = {};
+  state: GlassCalendarState = { turned: 0 };
+
+  private readonly turning = new GlassTask(this);
 
   private readonly themeSource = new GlassThemeSource(this);
   private readonly keys = new GlassFocusKeys(press => this.onKey(press));
@@ -121,12 +130,27 @@ export class GlassCalendar extends StatefulComponent<GlassCalendarViewModel, Gla
 
   private pick(date: GlassDate): void {
     if (!sameDate(date, this.viewModel.value)) {
-      this.viewModel.onChange(date);
+      this.animate(GlassMotion.select, () => {
+        this.viewModel.onChange(date);
+      });
     }
   }
 
+  /**
+   * Turns to another month, whose days slide in from the side it lies on. A button calls this
+   * inside its tap animation, where the days would spring to that side first; so the turn waits
+   * until the tap is over, puts them there at once and lets them in from there.
+   */
   private browse(months: number): void {
-    this.setState({ browsed: { month: addToMonth(this.shownMonth(), months), from: this.viewModel.value } });
+    this.turning.after(0, () => {
+      this.setState({
+        browsed: { month: addToMonth(this.shownMonth(), months), from: this.viewModel.value },
+        turned: Math.sign(months),
+      });
+      this.animate(GlassMotion.open, () => {
+        this.setState({ turned: 0 });
+      });
+    });
   }
 
   private onPrevious = (): void => this.browse(-1);
@@ -192,25 +216,32 @@ export class GlassCalendar extends StatefulComponent<GlassCalendarViewModel, Gla
         accessibilityValue={value === undefined ? '' : describeDate(value)}
         accessibilityStateDisabled={disabled ? true : undefined}
       >
-        {weeks.forEach((week, index) => {
-          <view
-            // The weeks of another month are other elements, so that no fill moves from day to day.
-            key={`${shown.year}-${shown.month}-${index}`}
-            flexDirection="row"
-            justifyContent="space-between"
-            height={WEEK_HEIGHT}
-            marginBottom={index < weeks.length - 1 ? spacing.rowGap : 0}
-          >
-            {week.forEach((date, column) => {
-              if (date === undefined) {
-                // A place outside the month only keeps the days in their columns.
-                <view key={`place${column}`} width={DAY_SIZE} height={DAY_SIZE} />;
-                return;
-              }
-              this.renderDay(date, index * DAYS_IN_WEEK + column, theme);
-            })}
-          </view>;
-        })}
+        <view
+          flexDirection="column"
+          width="100%"
+          translationX={followHostReducedMotion().current ? 0 : this.state.turned * TURN_TRAVEL}
+          opacity={this.state.turned === 0 ? 1 : 0}
+        >
+          {weeks.forEach((week, index) => {
+            <view
+              // The weeks of another month are other elements, so that no fill moves from day to day.
+              key={`${shown.year}-${shown.month}-${index}`}
+              flexDirection="row"
+              justifyContent="space-between"
+              height={WEEK_HEIGHT}
+              marginBottom={index < weeks.length - 1 ? spacing.rowGap : 0}
+            >
+              {week.forEach((date, column) => {
+                if (date === undefined) {
+                  // A place outside the month only keeps the days in their columns.
+                  <view key={`place${column}`} width={DAY_SIZE} height={DAY_SIZE} />;
+                  return;
+                }
+                this.renderDay(date, index * DAYS_IN_WEEK + column, theme);
+              })}
+            </view>;
+          })}
+        </view>
       </view>
     </view>;
   }

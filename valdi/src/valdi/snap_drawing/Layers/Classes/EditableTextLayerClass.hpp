@@ -119,6 +119,7 @@ public:
     DECLARE_BOOLEAN_ATTRIBUTE(EditableTextLayer, closesWhenReturnKeyPressed)
 
     DECLARE_STRING_ATTRIBUTE(EditableTextLayer, returnType)
+    DECLARE_STRING_ATTRIBUTE(EditableTextLayer, returnKeyText)
 
     DECLARE_STRING_ATTRIBUTE(EditableTextLayer, textGravity)
 

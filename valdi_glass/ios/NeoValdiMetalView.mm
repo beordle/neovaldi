@@ -25,6 +25,7 @@ using valdi_glass::host::IHostPlatform;
 using valdi_glass::host::PointerAction;
 using valdi_glass::host::RootSpec;
 using valdi_glass::host::SurfaceMetrics;
+using valdi_glass::host::TextInputField;
 using valdi_glass::host::TextInputKind;
 using valdi_glass::host::TextRange;
 
@@ -73,11 +74,11 @@ public:
         }
     }
 
-    void beginTextInput(const Valdi::StringBox& text, TextRange selection, TextInputKind kind) override {
+    void beginTextInput(const Valdi::StringBox& text, TextRange selection, const TextInputField& field) override {
         NeoValdiMetalView* strongView = _view;
         if (!strongView) return;
         NSString* nsText = [NSString stringWithUTF8String:text.getCStr()] ?: @"";
-        [strongView hostBeginTextInput:nsText selection:selection kind:kind];
+        [strongView hostBeginTextInput:nsText selection:selection kind:field.kind];
     }
 
     void endTextInput() override {
@@ -298,6 +299,10 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
                                                  selector:@selector(onKeyboardWillHide:)
                                                      name:UIKeyboardWillHideNotification
                                                    object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(reportReducedMotion)
+                                                     name:UIAccessibilityReduceMotionStatusDidChangeNotification
+                                                   object:nil];
 
         [self bootEngineIfNeeded];
     }
@@ -363,6 +368,13 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 
     _session = EngineSession::create(_platform, std::move(spec), [self currentMetrics]);
     _needsStep = YES;
+    [self reportReducedMotion];
+}
+
+- (void)reportReducedMotion {
+    if (_session) {
+        _session->setReducedMotion(UIAccessibilityIsReduceMotionEnabled());
+    }
 }
 
 - (void)didMoveToWindow {

@@ -23,9 +23,9 @@
 // --out is where the pictures of a step that differs are written (with --save-all, of every
 // step). It prints, for each step, what the frames of that step asked of the GPU in each run (frames
 // rendered, plan steps, draws, backdrop captures, blur passes, target copies), from
-// WebGpuGlassRhi.lastPlan.
+// SceneCompositor.lastPlan.
 //
-// The two switches it uses are web/rhi_webgpu.mjs's: `canvas.valdiGlassRhi` (the compositor of
+// The two switches it uses are web/scene_compositor.mjs's: `canvas.valdiGlassRhi` (the compositor of
 // a canvas) and its `retainedLayers`. The script sets `retainedLayers` itself, so it does not
 // depend on the page reading `?retain=0`; it passes the flag in the URL all the same.
 //

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "snap_drawing/cpp/Layers/Interfaces/ITextInputHost.hpp"
 #include "valdi_core/HTTPRequestManager.hpp"
 #include "valdi_core/JavaScriptEngineType.hpp"
 #include "valdi_core/cpp/Context/PlatformType.hpp"
@@ -37,6 +38,12 @@ enum class TextInputKind : uint8_t {
     Password = 1,
     // Wraps, and may hold newlines.
     Multiline = 2,
+};
+
+// The field being edited, for the platform to pick its control and keyboard by.
+struct TextInputField {
+    TextInputKind kind = TextInputKind::SingleLine;
+    snap::drawing::TextInputTraits traits;
 };
 
 // What an EngineSession needs from the platform it runs on, and nothing more: presenting a
@@ -81,8 +88,10 @@ public:
     // One field edits at a time; the session keeps track of which. What the input method then
     // holds comes back through EngineSession::textInputUpdate / Commit / Cancel.
 
-    // `kind` says what the field holds, for the platform to pick its control and keyboard by.
-    virtual void beginTextInput(const Valdi::StringBox& text, TextRange selection, TextInputKind kind) = 0;
+    virtual void beginTextInput(const Valdi::StringBox& text, TextRange selection, const TextInputField& field) = 0;
+    // The field changed while it is being edited, as one that shows its password does. The text
+    // and the selection stay.
+    virtual void setTextInputField(const TextInputField& /*field*/) {}
     virtual void endTextInput() = 0;
     // The field moved its selection itself.
     virtual void setTextInputSelection(TextRange selection) = 0;

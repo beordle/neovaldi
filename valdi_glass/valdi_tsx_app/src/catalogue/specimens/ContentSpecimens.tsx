@@ -2,7 +2,9 @@ import { GlassGauge } from 'glass_kit/src/GlassGauge';
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
+import { GlassSpinner } from 'glass_kit/src/GlassSpinner';
 import { GlassTable } from 'glass_kit/src/GlassTable';
 import { GlassTableColumn, GlassTableSort, sortedRows } from 'glass_kit/src/GlassTableRows';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
@@ -45,6 +47,7 @@ const ICONS: Record<GlassIconName, true> = {
   wifi: true,
   target: true,
   layers: true,
+  spinner: true,
   refresh: true,
   mail: true,
   shield: true,
@@ -264,6 +267,40 @@ export class GlassGaugeSpecimen extends Component {
       </SpecimenCase>
       <SpecimenCase caption="destructive" height={GAUGE_HEIGHT} last={true}>
         <GlassGauge value={0.95} role="destructive" />
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassSpinner ---
+
+export const GLASS_SPINNER_SPECIMEN_HEIGHT = rowsHeight(height.pill);
+
+interface SpinnerSpecimenState {
+  running: boolean;
+}
+
+/** Still until it is asked for: a ring that turns keeps the whole screen drawing. */
+export class GlassSpinnerSpecimen extends StatefulComponent<{}, SpinnerSpecimenState> {
+  state: SpinnerSpecimenState = { running: false };
+
+  private onToggle = (): void => {
+    this.setState({ running: !this.state.running });
+  };
+
+  onRender(): void {
+    const { running } = this.state;
+    <SpecimenRow height={height.pill} last={true}>
+      <SpecimenCase caption="用时才渲染" height={height.pill} align="flex-start">
+        <GlassPillButton label={running ? '停止' : '开始转动'} onTap={this.onToggle} />
+      </SpecimenCase>
+      <SpecimenCase caption="默认 · 14" height={height.pill} align="flex-start" last={true}>
+        {running ? (
+          <layout flexDirection="row" alignItems="center" height={height.pill}>
+            <GlassSpinner marginRight={spacing.gap} />
+            <GlassSpinner size={14} />
+          </layout>
+        ) : undefined}
       </SpecimenCase>
     </SpecimenRow>;
   }

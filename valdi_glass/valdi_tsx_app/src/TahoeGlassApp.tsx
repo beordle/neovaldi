@@ -94,13 +94,12 @@ interface TahoeGlassState {
   rootHeight: number;
   // The banner and the undo toast float beside whatever is presented, so each has its own flag.
   bannerOpen: boolean;
+  bannerTitle: string;
   undoToastOpen: boolean;
   /** The command palette, which comes over whatever is presented. */
   paletteOpen: boolean;
   undoToastMsg: string;
   undoToastCanUndo: boolean; // false when the toast only reports something
-  /** The status line under the button styles exhibit. */
-  actionToast: string;
 }
 
 /** The spring an overlay arrives on if it is not `GlassMotion.open`. */
@@ -130,6 +129,10 @@ const DOCK_CLEARANCE_GAP = 12;
 
 /** How long the undo toast stays before it dismisses itself. */
 const UNDO_TOAST_DURATION_MS = 4000;
+/** How long the banner stays: it has more to read. */
+const BANNER_DURATION_MS = 6000;
+/** What the banner says when it is asked for by itself. */
+const BANNER_TITLE = 'AirDrop · Liquid Glass 已就绪';
 
 /** A theme change is a change of ambience, not a control's motion: a plain ease, no spring. */
 const THEME_TRANSITION: PresetCurveAnimationOptions = { duration: 0.35, curve: AnimationCurve.EaseInOut };
@@ -154,11 +157,11 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     tabMinimized: false,
     searchExpanded: false,
     bannerOpen: false,
+    bannerTitle: BANNER_TITLE,
     undoToastOpen: false,
     paletteOpen: false,
     undoToastMsg: '',
     undoToastCanUndo: false,
-    actionToast: '点击或拖拽体验 iOS 26 原生控件',
   };
 
   private readonly exhibitMemory = new ExhibitMemory();
@@ -201,7 +204,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     const inset = this.viewModel?.keyboardInset ?? 0;
     const keyboard =
       inset > 0 && this.rootHeight > 0
-        ? { top: this.rootHeight - inset, fieldBottom: this.viewModel?.editingFieldBottom ?? 0 }
+        ? { top: this.rootHeight - inset, fieldBottom: this.viewModel?.editingFieldBottom ?? 0, cover: inset }
         : undefined;
     this.keyboardStore.report(keyboard);
   }
@@ -216,6 +219,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   }
   /** The wait after which the undo toast dismisses itself. */
   private readonly undoToastHiding = new GlassTask(this);
+  /** The same for the banner. */
+  private readonly bannerHiding = new GlassTask(this);
   private undoAction?: () => void;
   // Handed to the dock and the overlays; replaced only when a value in it changes, so a
   // component whose other inputs are unchanged is not rendered again.
@@ -273,11 +278,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     });
   };
 
-  /** Replaces the status line under the button styles exhibit. */
-  private showActionToast = (message: string): void => {
-    this.setState({ actionToast: message });
-  };
-
   // --- Undo toast ---
   /** Shows the undo toast, with its undo button if `undo` is given, which then runs when it is tapped. It dismisses itself. */
   private showUndoToast = (message: string, undo?: () => void): void => {
@@ -287,6 +287,12 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.undoToastHiding.after(UNDO_TOAST_DURATION_MS, () => {
       this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
     });
+  };
+
+  private onDismissUndoToast = (): void => {
+    this.undoToastHiding.cancel();
+    this.undoAction = undefined;
+    this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
   };
 
   private onUndo = (): void => {
@@ -333,16 +339,23 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.toggle('sheet');
   };
 
-  /** Drops the banner in, dismissing the presented overlay as it does. */
-  private showBanner = (): void => {
-    this.animateSpring({ presentedOverlay: undefined, bannerOpen: true }, GlassMotion.open);
+  /** Drops the banner in with `title`, dismissing the presented overlay as it does. */
+  private showBanner = (title: string): void => {
+    this.animateSpring({ presentedOverlay: undefined, bannerOpen: true, bannerTitle: title }, GlassMotion.open);
+    this.bannerHiding.after(BANNER_DURATION_MS, this.onDismissBanner);
   };
 
   private onToggleBanner = (): void => {
-    this.animateSpring({ bannerOpen: !this.state.bannerOpen });
+    if (this.state.bannerOpen) {
+      this.onDismissBanner();
+      return;
+    }
+    this.animateSpring({ bannerOpen: true, bannerTitle: BANNER_TITLE }, GlassMotion.open);
+    this.bannerHiding.after(BANNER_DURATION_MS, this.onDismissBanner);
   };
 
   private onDismissBanner = (): void => {
+    this.bannerHiding.cancel();
     this.animateSpring({ bannerOpen: false }, GlassMotion.dismiss);
   };
 
@@ -359,6 +372,20 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     }
     // The page changes at once: only the dock's lens travels.
     this.setState({ activeTab: index });
+  };
+
+  /** Goes to a tab's own page, which for the controls tab is not the catalogue. */
+  private onGoToPage = (index: number): void => {
+    this.onSelectTab(index);
+    if (index === CONTROLS_TAB) {
+      this.setState({ catalogueOpen: false });
+    }
+  };
+
+  private onReselectTab = (index: number): void => {
+    if (index === CONTROLS_TAB && this.state.catalogueOpen) {
+      this.onChangeCatalogueOpen(false);
+    }
   };
 
   private onChangeCatalogueOpen = (catalogueOpen: boolean): void => {
@@ -473,6 +500,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       rootWidth={s.rootWidth}
       rootHeight={s.rootHeight}
       bannerOpen={s.bannerOpen}
+      bannerTitle={s.bannerTitle}
       undoToastOpen={s.undoToastOpen}
       undoToastMsg={s.undoToastMsg}
       undoToastCanUndo={s.undoToastCanUndo}
@@ -484,6 +512,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       onSelectTheme={this.onSelectTheme}
       onResetOptics={this.onResetOptics}
       onUndo={this.onUndo}
+      onDismissUndoToast={this.onDismissUndoToast}
     />;
     const { top, bottom, side } = anchoredMenuBounds(insets, s.rootWidth, s.rootHeight, docked);
     // Over the overlays: a select may sit in one, and a palette comes over whatever is there.
@@ -495,7 +524,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         bottom={insets.dockBottom}
         onDismiss={this.onDismissPalette}
         onSelectTheme={this.onSelectTheme}
-        onSelectTab={this.onSelectTab}
+        onGoToPage={this.onGoToPage}
         onPresent={this.present}
         onToggleBanner={this.onToggleBanner}
       />
@@ -544,7 +573,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         onOpenSearch={this.onOpenSearch}
         onCloseSearch={this.onCloseSearch}
         onToggleSheet={this.onToggleSheet}
-        showActionToast={this.showActionToast}
+        onReselectTab={this.onReselectTab}
       />
       {this.renderOverlays(insets, this.pageScrollY[this.activePage()] ?? 0, true)}
       <GlassFocusRing />
@@ -583,10 +612,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         <CatalogueSwitch catalogueOpen={s.catalogueOpen} onChange={this.onChangeCatalogueOpen} />
         <ControlsTab
           memory={memory}
-          actionToast={s.actionToast}
           tabMinimized={s.tabMinimized}
           menuOpen={s.presentedOverlay === 'menu'}
-          showActionToast={this.showActionToast}
           onToggleDockMinimized={this.onToggleDockMinimized}
           onToggleOverlay={this.toggle}
         />

@@ -71,7 +71,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
-| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassWheelPicker`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassSpinner`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
 | 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
@@ -306,7 +306,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassToggle`、`GlassToggleViewModel`
 
-胶囊开关，旋钮在手指下拉长，在两个位置间走弹簧。字段：`value`、`onChange(value)`、`accessibilityLabel`（必填）、`enabled`。
+胶囊开关，旋钮在手指下拉长，在两个位置间走弹簧；也可以按住横着拖，过了中点轨道变色，松手停在近的一边。字段：`value`、`onChange(value)`、`accessibilityLabel`（必填）、`enabled`。
 
 ```tsx
 <GlassToggle value={this.state.wifi} onChange={this.onWifiChange} accessibilityLabel="无线局域网" />;
@@ -324,7 +324,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassSlider value={this.state.volume} onChange={this.onVolume} onCommit={this.onVolumeCommit} />;
 ```
 
-要点：拥有者不必每次都把值喂回来，滑块在拥有者跟不上时自己保持手指下的值；触摸被周围的滚动拿走时，值回到手指落下时的值，不调用 `onCommit`（见第 12 节）。
+要点：拥有者不必每次都把值喂回来，滑块在拥有者跟不上时自己保持手指下的值；触摸被周围的滚动拿走时，值回到手指落下时的值，不调用 `onCommit`，改调 `onCancel`：自己另存着手指下那个值的拥有者在这里放掉它（见第 12 节）。
 
 键盘与读屏（四种滑块相同）：角色是 `input`，值是 `accessibilityValue`（百分数）；宿主把不编辑文字的 `input` 当作滑块（见第 16 节）。有键盘焦点时，上和朝布局方向的方向键加一步，另两个减一步，Home 到 0、End 到 1；一步是滑块自己的 `step`，没有就是轨道的二十分之一（`SLIDER_KEY_STEP`）。每次按键像一次抬手：先 `onChange` 再 `onCommit`。Enter 和空格对滑块不起作用。
 
@@ -368,6 +368,16 @@ const colors = glassRoleColors(theme, 'destructive');
 
 要点：受控；值到了一端，会越界的那一半自己停用（变淡、不接点击）。键盘焦点在任一半上时，方向键两个方向都能走（上和朝布局方向的加，另两个减），Home 到 `min`、End 到 `max`，所以焦点所在的那一半因为到头而停用之后，还能用方向键走回来；两半都把当前值报给读屏（`accessibilityValue`）。下一个值由 `steppedValue` 算，落在从 `min` 数起的步格上，所以 0.1 加十次正好是 1。尺寸 89×36（两个 `height.control` 宽的半边加一条线，高 `height.compact`），触摸区域补到 44。
 
+### `GlassWheelPicker`、`GlassWheelPickerViewModel`
+
+几行选项的滚轮，选中的一行停在中间的带子里。字段：`options`（文字）、`selectedIndex`、`onChange(index)`、`accessibilityLabel`（必填）、`enabled`。宽随父元素，高三行（96）。
+
+```tsx
+<GlassWheelPicker options={MODES} selectedIndex={this.state.mode} onChange={this.onMode} accessibilityLabel="刷新模式" />;
+```
+
+要点：受控。拖动时滚轮跟着手指，松手后（带一点甩动）弹到最近的一行，这时才调用 `onChange`；点上下两行、方向键、Home、End 也能换。它顺着页面滚动的方向：在第一行时向下的拖动、在最后一行时向上的拖动都留给页面。每个选项都是真的元素，适合十来项；再多用 `GlassSelect`。
+
 ### `GlassChip`、`GlassChipViewModel`
 
 选中或不选中的玻璃小胶囊：筛选、标签、互不排斥的选项。立在壁纸上。字段：`label`、`selected`、`onChange(selected)`（点击时以相反的状态调用）、`enabled`、`height`（默认 40）、`glassMaterial`、`accessibilityLabel`（默认读 `label`），以及视图的全部属性。
@@ -390,7 +400,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassTabBar`、`GlassTabBarViewModel`、`GlassTabBarItem`
 
-浮动玻璃标签栏，玻璃透镜滑到选中的标签。占满父宽，各标签平分宽度。字段：`items`（`GlassTabBarItem`：`label`、`icon`（收起时显示在标签前；栏 `showsIcons` 时展开也显示）、`badged`（未选中时显示未读点）、`enabled`（`false` 时这一项变淡、不接点击））、`selectedIndex`、`onChange(index)`、`showsIcons`（展开的栏也在每个标签前画它的图标，与收起的胶囊同样的排法；默认 `false`，展开时只有文字）、`minimized`（收成只显示选中项的一个胶囊）、`onExpand`（点收起的胶囊）、`mergeGroup`、`glassMaterial`、`accessibilityLabel`（整个栏的；每个标签读自己的）。
+浮动玻璃标签栏，玻璃透镜滑到选中的标签。占满父宽，各标签平分宽度。字段：`onReselect(index)`（再点一次选中的标签，用来回到那一页的根）、`items`（`GlassTabBarItem`：`label`、`icon`（收起时显示在标签前；栏 `showsIcons` 时展开也显示）、`badged`（未选中时显示未读点）、`enabled`（`false` 时这一项变淡、不接点击））、`selectedIndex`、`onChange(index)`、`showsIcons`（展开的栏也在每个标签前画它的图标，与收起的胶囊同样的排法；默认 `false`，展开时只有文字）、`minimized`（收成只显示选中项的一个胶囊）、`onExpand`（点收起的胶囊）、`mergeGroup`、`glassMaterial`、`accessibilityLabel`（整个栏的；每个标签读自己的）。
 
 ```tsx
 <GlassTabBar items={TABS} selectedIndex={this.state.tab} onChange={this.onTabChange} />;
@@ -400,13 +410,15 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassTextField`、`GlassTextFieldViewModel`
 
-玻璃胶囊里的单行文本框，用平台的键盘和输入法：点哪里光标到哪里，组合中的文字带下划线显示。文字比框宽时横向滚动，光标总在视野里；编辑结束后回到开头。字段：`value`、`onChange(text)`、`onReturn(text)`（回车，之后停止编辑）、`onFocusChange(focused)`、`placeholder`、`secure`（每个字符显示圆点）、`avoidsKeyboard`（编辑时若键盘会盖住它，胶囊离位浮到键盘上方；默认开）、`enabled`、`glassMaterial`、`width`（默认 `'100%'`）、`marginTop`、`accessibilityLabel`（默认读 `placeholder`）；子元素是文字后的附件，如清除按钮。
+玻璃胶囊里的单行文本框，用平台的键盘和输入法：点哪里光标到哪里，组合中的文字带下划线显示。文字比框宽时横向滚动，光标总在视野里；编辑结束后回到开头。字段：`value`、`onChange(text)`、`onReturn(text)`（回车，之后停止编辑）、`onFocusChange(focused)`、`placeholder`、`secure`（每个字符显示圆点）、`contentType`（内容是什么，决定弹出哪种屏幕键盘：数字、邮箱、网址……）、`returnKeyText`（屏幕键盘回车键上写什么，如 `'search'`）、`avoidsKeyboard`（编辑时若键盘会盖住它，胶囊离位浮到键盘上方；默认开）、`enabled`、`glassMaterial`、`width`（默认 `'100%'`）、`marginTop`、`accessibilityLabel`（默认读 `placeholder`）；子元素是文字后的附件，如清除按钮。
 
 ```tsx
 <GlassTextField value={this.state.query} placeholder="搜索" onChange={this.onQueryChange} />;
 ```
 
 要点：胶囊高 50（`GLASS_CONTROL_SIZES.textField.height`）。避让键盘需要应用外层有 `GlassKeyboardProvider`，并由宿主上报键盘位置（见第 11 节）；没有它，`avoidsKeyboard` 不起作用。受控：`onChange` 里要更新 `value`。文本框所在的那部分离开屏幕时（`GlassPager` 换到别的页，或应用自己把外面的 `GlassPresenceStore` 设为假），编辑自动结束、键盘收起，`onFocusChange(false)` 照常报出；应用不用自己去结束它。
+
+点框里的附属按钮（清空、显示密文）不会结束编辑，键盘留着；点框外才结束。
 
 ### `GlassTextArea`、`GlassTextAreaViewModel`
 
@@ -459,6 +471,8 @@ private readonly selectStore = new GlassSelectStore();
 - `monthTitle(month)`：给了它，顶上有月份名和前后翻月的两个按钮（读屏用 `previousMonthLabel` / `nextMonthLabel`），并且总留六周的高度，翻月时大小不变。不给就没有这一行，显示 `value` 所在的月，有几周就多高。
 - `today`：标成强调色文字的那一天。库不自己去问今天是几号：`localDate(new Date())`。
 - `accessibilityLabel`（必填）、`describeDate(date)`（必填，读屏怎么念一天）、`enabled`、`theme`。
+
+翻月时新的一月从翻去的方向滑入。
 
 ```tsx
 <GlassCalendar
@@ -529,6 +543,16 @@ private onSort = (sort: GlassTableSort): void => {
 
 表格用的纯函数。`sortedRows(rows, columns, sort)`：按那一列的 `compare` 排好的新数组，相等的行两个方向都保持原来的先后；没有 `sort` 或那一列没有 `compare` 时就是 `rows` 自己。`nextSort(current, column)`：点一下列头之后的排序，新的一列从小到大，已经是这一列就反过来。`rowWindow(offset, viewport, rowHeight, count)`：滚到 `offset` 时该建的行 `{ first, end }`（不含 `end`），大小只取决于露出多高、与 `count` 无关，每滚四行才变一次；自己写的等高长列表也能用。
 
+### `GlassSpinner`、`GlassSpinnerViewModel`
+
+一直在转的开口圆环：有事正在进行，但不知道要多久。知道进度的用 `GlassGauge`。字段：`size`（默认 20）、`color`、`theme`、`marginLeft` / `marginRight`。
+
+```tsx
+{this.state.loading ? <GlassSpinner size={14} marginRight={4} /> : undefined};
+```
+
+要点：它一出现，屏幕就每帧都在画，所以只在真的在等的时候渲染它。读屏读不到它，旁边要有文字说明在等什么。
+
 ### `GlassGauge`、`GlassGaugeViewModel`
 
 只显示一个值、不接触摸的量条：进度、刻度。占满父宽。字段：`value`（0 到 1）、`role`（`GlassRole`，默认 `accent`；完成时用 `positive`）、`accessibilityLabel`（给了它，量条还会读出百分比）。
@@ -547,7 +571,9 @@ private onSort = (sort: GlassTableSort): void => {
 <GlassIcon name="check" size={18} color={theme.accentText} />;
 ```
 
-`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record` `grid` `chat` `checklist` `cards` `mic` `waveform` `list`。加图标是在 `GlassIconOutlines.ts` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
+`rotation`（弧度）让图标转过去，在 `animate` 里改就有动画：展开的箭头、加号变叉都用它，不要换一个图标名。
+
+`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `spinner` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record` `grid` `chat` `checklist` `cards` `mic` `waveform` `list`。加图标是在 `GlassIconOutlines.ts` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
 
 ### `GlassPlatter`、`GlassPlatterViewModel`
 
@@ -576,7 +602,7 @@ private onSort = (sort: GlassTableSort): void => {
 - `edgeInset`：内容与所贴边之间留的空。
 - `transition`（`GlassOverlayTransition`）：`fade`（默认）在一小段位移上淡入淡出；`slide` 从所贴边之外整个移入。
 - `travel`：内容移动的距离。滑动的表面给自己的尺寸加边距，正好移出屏幕；不给时滑动走过整个浮层。
-- `dragToDismiss`：朝来的那条边拖，内容跟手，放得够远（75 点）或朝那边甩就关闭；反方向拖只拉伸一点再弹回。拖动在浮层任何位置都接。
+- `dragToDismiss`：朝来的那条边拖，内容跟手，放得够远（75 点）或朝那边甩就关闭；反方向拖只拉伸一点再弹回。模态浮层在任何位置都接拖动；非模态的只在内容上接，扫 24 点就关闭。
 - `onDragOffsetChange(offset)`：内容朝它的边被拖了多远，反向拉伸时为负。
 
 ```tsx
@@ -627,13 +653,13 @@ private onSort = (sort: GlassTableSort): void => {
 
 ### `GlassBanner`、`GlassBannerViewModel`
 
-从屏幕上方落下的一条消息，不占屏幕：下面的界面照常使用，点一下它就回去。字段：`open`、`onDismiss`（被点时）、`title`、`message`（标题下的一行）、`icon`（画在一个圆形凹陷里，凹陷取 `role` 的颜色；不给就没有凹陷）、`role`（默认 `accent`；事情办成了用 `positive`）、`top`（显示时的上边距，让开系统界面）。
+从屏幕上方落下的一条消息，不占屏幕：下面的界面照常使用，点一下它就回去。字段：`open`、`onDismiss`（被点时，或被向上扫走时）、`title`、`message`（标题下的一行）、`icon`（画在一个圆形凹陷里，凹陷取 `role` 的颜色；不给就没有凹陷）、`role`（默认 `accent`；事情办成了用 `positive`）、`top`（显示时的上边距，让开系统界面）。
 
 ### `GlassToast`、`GlassToastViewModel`
 
-从底边升起、报告一件事的胶囊，不占屏幕。字段：`open`、`message`、`action`（`GlassAction`，消息后面的小胶囊，如“撤销”；角色默认 `accent`）、`bottom`（离屏幕底边多远，放在停靠栏或标签栏上方）。
+从底边升起、报告一件事的胶囊，不占屏幕。字段：`open`、`onDismiss`（被向下扫走时；不给就不接拖动）、`message`、`action`（`GlassAction`，消息后面的小胶囊，如“撤销”；角色默认 `accent`）、`bottom`（离屏幕底边多远，放在停靠栏或标签栏上方）。
 
-要点：它不会自己离开，由拥有者在一段时间后或动作被选后关掉。消息区宽 180，提示条只说一件短事。
+要点：它不会自己离开，由拥有者在一段时间后或动作被选后关掉。消息区宽 180，提示条只说一件短事。外面有 `GlassKeyboardProvider` 时，屏幕键盘弹起，提示条改停在键盘和正在编辑的文本框之上。
 
 ### `GlassAnchor`、`GlassAnchorBounds`、`anchorOfTap`、`hangFrom`、`GlassAnchors`、`anchorsPresenting`、`resizeDismisses`
 
@@ -1026,6 +1052,10 @@ this.animate(GlassMotion.open, () => {
 });
 ```
 
+### `glassReducedMotion`、`followHostReducedMotion`、`GlassReducedMotionStore`
+
+系统设了「减弱动态效果」时 `glassReducedMotion.current` 为真，由宿主报告（网页 `prefers-reduced-motion`、iOS「减弱动态效果」、Android「动画时长缩放」为关闭）。这时 `GlassMotion` 的弹簧不再过冲，浮层原地淡入淡出，日历翻月不滑动；跟手的移动不变。用令牌和 `GlassOverlay` 就自动遵守，应用自己写的位移要读它：先调一次 `followHostReducedMotion()`，它返回 `glassReducedMotion`。
+
 ### `clamp`、`steppedValue`、`gaugeFill`、`rubberBand`、`rubberBandClamp`、`RUBBER_BAND_LIMIT`
 
 - `clamp(value, min, max)`。
@@ -1137,7 +1167,7 @@ class CounterLabel extends Component {
 
 ### `GlassKeyboard`、`GlassKeyboardStore`、`GlassKeyboardProvider`
 
-`GlassKeyboard`：屏幕键盘和它正在输入的文本框，按宿主报告的：`top`（键盘上沿，自应用根的顶部向下量）、`fieldBottom`（被编辑文本框布局位置的下沿，同一坐标；按当前滚动算，但不含文本框自己的避让位移；文本框高到放不进键盘上方时，是光标那一行的下沿）。`GlassKeyboardStore` 在键盘弹起时装着它，收起时是 `undefined`；`report(keyboard)` 设置它，内容没变时保持原值；被编辑的文本框以 `GlassMotion.settle` 让开键盘和回位，在哪里调 `report` 都一样（包括 `onViewModelUpdate`）。`GlassKeyboardProvider` 在应用外层提供一次。
+`GlassKeyboard`：屏幕键盘和它正在输入的文本框，按宿主报告的：`top`（键盘上沿，自应用根的顶部向下量）、`fieldBottom`（被编辑文本框布局位置的下沿，同一坐标；按当前滚动算，但不含文本框自己的避让位移；文本框高到放不进键盘上方时，是光标那一行的下沿）、`cover`（键盘自根的底边向上盖住多高）。`GlassKeyboardStore` 在键盘弹起时装着它，收起时是 `undefined`；`report(keyboard)` 设置它，内容没变时保持原值；被编辑的文本框以 `GlassMotion.settle` 让开键盘和回位，在哪里调 `report` 都一样（包括 `onViewModelUpdate`）。`GlassKeyboardProvider` 在应用外层提供一次。
 
 ```tsx
 <GlassKeyboardProvider value={this.keyboardStore}>
@@ -1427,6 +1457,7 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 | `GlassToggle` | `checkbox` | 选中与否就是开关 |
 | 分段、标签页 | `radio` | 几个里选中的那一个；方向键在它们之间移动 |
 | `GlassCalendar` 的整片日期 | `input`，带 `accessibilityValue` | 标签与选中的那一天；各天不单独出现 |
+| `GlassWheelPicker` | `input`，带 `accessibilityValue` | 标签与停在的那一项；上下两行不单独出现 |
 | `GlassTable` 能选的行 | 整体一个 `input`，带 `accessibilityValue` | 标签与选中的那一行；各行不单独出现。列头是 `button` |
 | `GlassSelect` | `button`，带 `accessibilityValue`；列表打开时是 `input` | 标签与当前选择；打开时是高亮的那一项 |
 | `GlassStepper` 的两半 | `button`，带 `accessibilityValue` | 各读各的标签和当前值 |

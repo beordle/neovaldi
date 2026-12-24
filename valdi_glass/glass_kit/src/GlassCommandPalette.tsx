@@ -318,6 +318,8 @@ class CommandPanel extends StatefulComponent<CommandPanelViewModel, CommandPanel
         flexShrink={1}
         flexBasis={0}
         height={FIELD_HEIGHT}
+        contentType="noSuggestions"
+        returnKeyText="go"
         accessibilityLabel={palette.placeholder}
         // The palette closes when a command runs; where none answers, the person types on.
         closesWhenReturnKeyPressed={false}

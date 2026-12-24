@@ -24,6 +24,11 @@ export interface GlassSliderViewModel {
   onChange: (value: number) => void;
   /** Called once with the final value when the finger lifts. */
   onCommit?: (value: number) => void;
+  /**
+   * Called when a scroll took the touch, after `onChange` with the value from before it. An owner that
+   * holds the value under the finger apart from the committed one lets go of it here.
+   */
+  onCancel?: () => void;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
   /** Restricts the value to multiples of this fraction of the track. Defaults to continuous. */
@@ -161,6 +166,7 @@ export class GlassSlider extends DraggableComponent<GlassSliderViewModel, GlassS
     if (value !== undefined && value !== this.liveValue()) {
       this.viewModel.onChange(value);
     }
+    this.viewModel.onCancel?.();
     return { heldValue: undefined, overshoot: 0 };
   }
 }

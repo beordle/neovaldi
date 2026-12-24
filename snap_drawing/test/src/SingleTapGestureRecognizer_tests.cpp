@@ -124,4 +124,27 @@ TEST(SingleTapGestureRecognizer, canHandleSingleTapWithFailedDoubleTap) {
     ASSERT_TRUE(container->root->getTouchDispatcher().isEmpty());
 }
 
+static GestureRecognizerState stateAfterHeldPress(const GesturesConfiguration& configuration) {
+    auto container = makeContainer(0, 0, 100, 100);
+    auto childView = createView(25, 25, 25, 25);
+    container->view->addChild(childView);
+
+    auto taps = 0;
+    auto tap = makeShared<SingleTapGestureRecognizer>(configuration);
+    tap->setListener([&taps](const auto& /*gesture*/, auto /*state*/, const auto& /*location*/) { taps++; });
+    childView->addGestureRecognizer(tap);
+
+    container->dispatchEvent(TouchEventTypeDown, 30, 35);
+    container->dispatchEvent(TouchEventTypeUp, 30, 35, 0, 0, 1, Duration::fromSeconds(2));
+    return taps == 1 ? GestureRecognizerStateEnded : GestureRecognizerStateFailed;
+}
+
+TEST(SingleTapGestureRecognizer, heldPressIsATapOnlyWithoutATimeout) {
+    auto configuration = GesturesConfiguration::getDefault();
+    ASSERT_EQ(GestureRecognizerStateFailed, stateAfterHeldPress(configuration));
+
+    configuration.singleTapTimeout = std::nullopt;
+    ASSERT_EQ(GestureRecognizerStateEnded, stateAfterHeldPress(configuration));
+}
+
 } // namespace snap::drawing

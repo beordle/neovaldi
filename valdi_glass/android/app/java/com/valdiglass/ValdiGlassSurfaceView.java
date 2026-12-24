@@ -13,6 +13,7 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Build;
 import android.os.Trace;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -281,6 +282,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
             );
             lastFrameNanos = 0L;
             reportInsets(getRootWindowInsets());
+            reportReducedMotion();
             if (nativeHandle != 0L) {
                 Choreographer.getInstance().postFrameCallback(this);
                 sensorManager = (SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE);
@@ -309,6 +311,21 @@ public class ValdiGlassSurfaceView extends SurfaceView
                          getResources().getDisplayMetrics().density);
             reportInsets(getRootWindowInsets());
         }
+    }
+
+    /** Reports whether animations are turned off in the system's settings, which is how Android says "less motion". */
+    private void reportReducedMotion() {
+        if (nativeHandle == 0L) return;
+        float scale = Settings.Global.getFloat(
+            getContext().getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f);
+        nativeSetReducedMotion(nativeHandle, scale == 0.0f);
+    }
+
+    /** The setting is changed in another app, so it can only be new when this window has focus again. */
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus) reportReducedMotion();
     }
 
     /** Reports both system bar safe area and live software keyboard inset to EngineSession. */
@@ -442,6 +459,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
     private native void nativeResize(long handle, int pxW, int pxH, float density);
     private native void nativeSetSafeArea(long handle, int pxTop, int pxRight, int pxBottom, int pxLeft);
     private native void nativeSetKeyboardInset(long handle, int pxBottom);
+    private native void nativeSetReducedMotion(long handle, boolean reduced);
     private native void nativeTouch(long handle, int action, float pxX, float pxY, long eventTimeMs);
     private native void nativeTextInputUpdate(long handle, String text, int selStart, int selEnd, int compStart, int compEnd);
     private native boolean nativeTextInputCommit(long handle);

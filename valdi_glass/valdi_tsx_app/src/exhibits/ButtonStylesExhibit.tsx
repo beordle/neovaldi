@@ -5,10 +5,9 @@ import { ExhibitCard } from './ExhibitCard';
 
 const { spacing, type } = GLASS_METRICS;
 
-export interface ButtonStylesViewModel extends ExhibitViewModel {
-  /** Status line under the title; the other exhibits on the page write to it too. */
-  actionToast: string;
-  showActionToast: (message: string) => void;
+interface ButtonStylesState {
+  /** Status line under the title: which button was tapped last. */
+  status: string;
 }
 
 /** The optics of the two styles at rest and under the finger: sharper and shallower than the kit's own button. */
@@ -19,16 +18,16 @@ const PROMINENT_STYLE_PRESSED = { refractStrength: 20, edrSpecularGain: 2.7 };
 const BUTTON_HEIGHT = GLASS_METRICS.height.bar;
 
 /** The `.glass` and `.glassProminent` button styles: the kit's button, squashing and brightening under the finger. */
-export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, {}> {
-  state = {};
+export class ButtonStylesExhibit extends Exhibit<ExhibitViewModel, ButtonStylesState> {
+  state: ButtonStylesState = { status: '点击或拖拽体验 iOS 26 原生控件' };
 
   protected memoryKey(): string {
     return 'buttonStyles';
   }
 
-  private onGlassTap = (): void => this.viewModel.showActionToast('已触发 .glass 轻盈液态按钮！');
+  private onGlassTap = (): void => this.setState({ status: '已触发 .glass 轻盈液态按钮！' });
 
-  private onProminentTap = (): void => this.viewModel.showActionToast('已触发 .glassProminent 高亮主按钮！');
+  private onProminentTap = (): void => this.setState({ status: '已触发 .glassProminent 高亮主按钮！' });
 
   onRender(): void {
     const theme = this.themeSource.resolve();
@@ -42,7 +41,7 @@ export class ButtonStylesExhibit extends Exhibit<ButtonStylesViewModel, {}> {
       flexDirection="column"
     >
       <label {...type.title} value="GlassButtonStyle · .glass / .glassProminent" color={primaryText} marginBottom={4} />
-      <label {...type.caption} value={this.viewModel.actionToast} color={secondaryText} marginBottom={14} />
+      <label {...type.caption} value={this.state.status} color={secondaryText} marginBottom={14} />
       <view flexDirection="row" alignItems="center" height={BUTTON_HEIGHT}>
         <GlassButton
           label=".glass 按钮"

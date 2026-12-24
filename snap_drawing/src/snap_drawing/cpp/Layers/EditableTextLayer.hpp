@@ -76,9 +76,9 @@ public:
     /** The range the input method is still composing, empty when it composes nothing. */
     TextInputRange getComposingRange() const;
 
-    /** A secure field shows a bullet for each character, as a password field does. */
-    void setSecure(bool secure);
-    bool isSecure() const;
+    /** What the input method is told of the field. One with a secure content shows a bullet for each character. */
+    void setTraits(TextInputTraits traits);
+    const TextInputTraits& getTraits() const;
 
     /** The colour of the caret and, dimmed, of the selection. Without one, whoever draws them picks. */
     void setCaretColor(std::optional<Color> caretColor);
@@ -131,7 +131,7 @@ private:
     bool _enabled = true;
     bool _closesWhenReturnKeyPressed = true;
     bool _focusPending = false;
-    bool _secure = false;
+    TextInputTraits _traits;
     TextInputRange _selection;
     TextInputRange _composing;
     std::optional<Color> _caretColor;

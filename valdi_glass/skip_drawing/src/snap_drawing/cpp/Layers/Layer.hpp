@@ -97,6 +97,8 @@ public:
      * against its frame alone.
      */
     void setLayoutSize(const Size& layoutSize);
+    /** The size last given to setLayoutSize(), or empty for a layer that something else than layout places. */
+    const Size& getLayoutSize() const;
 
     void setBackgroundColor(Color backgroundColor);
     Color getBackgroundColor() const;

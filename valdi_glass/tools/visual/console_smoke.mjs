@@ -104,12 +104,12 @@ try {
   await step('another-tab', seen('回去派活'));
   await s.tap('回去派活');
   await step('back', seen('发送'));
-  await s.tap(/切换到深色/);
+  await s.tap('切换到浅色');
   await s.tap('工具');
-  await step('dark', seen('权限'));
+  await step('light', seen('权限'));
   await s.tap('磨砂');
   await sleep(700);
-  await step('dark-ground', seen('权限'));
+  await step('light-ground', seen('权限'));
 } catch (error) {
   failures.push(`${last}: ${error.message}`);
   console.log('FAIL', last, error.message);

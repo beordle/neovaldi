@@ -196,8 +196,13 @@ public:
     int32_t getTextOffsetAtPoint(Point point);
     int32_t getTextOffsetAfterMotion(int32_t offset, TextCaretMotion motion, Scalar x);
 
-    /** The layout for `layerSize`, in pixels, and where it starts in the layer, for what draws it without a canvas. */
-    TextLayout& resolveTextLayoutForGlass(Size layerSize, Scalar& outVerticalOffsetPts);
+    /**
+     * The layout the layer shows, in pixels, and where it starts in the layer, in points. The lines are
+     * broken for the size layout has given the layer, not for each size an animation takes its frame
+     * through: they hold still, no line is cut short on the way to a width it fits in, and the text is
+     * laid out once. `outOrigin` keeps them aligned within the frame meanwhile.
+     */
+    TextLayout& resolveTextLayout(Point& outOrigin);
 
 protected:
     void onDraw(DrawingContext& drawingContext) override;
@@ -236,7 +241,7 @@ private:
 
     Scalar getTextVerticalOffset(const Size& layerSize, const TextLayout& layout, Scalar displayScale) const;
     TextLayoutLineHeight resolveLineHeight(Scalar displayScale) const;
-    Rect toLayerCoordinates(const Rect& layoutRect, Scalar offsetY) const;
+    Rect toLayerCoordinates(const Rect& layoutRect, Point origin) const;
 
     void setNeedsTextLayout();
 

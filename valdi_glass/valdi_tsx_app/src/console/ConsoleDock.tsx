@@ -98,13 +98,14 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
       // Said while it works: it hears it, and goes on.
       return;
     }
-    this.flow({ tool: 'none', tabsOpen: false, plan: planRun(this.state.access), step: 0 }, GlassMotion.bouncy);
-    this.goOn();
+    const plan = planRun(this.state.access);
+    this.flow({ tool: 'none', tabsOpen: false, plan, step: 0 }, GlassMotion.bouncy);
+    this.goOn(plan[0]);
   }
 
   /** Waits out a step of work. A step that asks waits for the person instead. */
-  private goOn(): void {
-    if (this.running?.kind === 'work') {
+  private goOn(step: RunStep): void {
+    if (step.kind === 'work') {
       // Deeper thought takes longer.
       this.clock.after(WORK_MS * (0.7 + this.state.effort * 0.6) * this.viewModel.slowness, this.next);
     }
@@ -117,7 +118,7 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
       return;
     }
     this.flow({ step: step + 1, level: Math.min(0.97, level + 0.07), tool: 'none' }, GlassMotion.bouncy);
-    this.goOn();
+    this.goOn(plan[step + 1]);
   };
 
   private finish(text: string): void {

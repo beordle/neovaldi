@@ -744,14 +744,14 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
                                           valdi_glass::GlassScene& outScene,
                                           valdi_glass::TextAtlas& atlas) {
     // Laid out at the layer's own size, whatever transform is on it: the lines hold still, and
-    // what is scaled is the drawn glyphs.
+    // what is scaled is the drawn glyphs. An animated frame does not lay them out anew either.
     const float w = static_cast<float>(textLayer.getFrame().width());
     const float h = static_cast<float>(textLayer.getFrame().height());
     if (w <= 0.1f || h <= 0.1f) return;
     if (textLayer.getText().isEmpty() && textLayer.getAttributedText() == nullptr) return;
 
-    Scalar vOffsetPts = 0.0f;
-    auto& layout = textLayer.resolveTextLayoutForGlass(Size::make(w, h), vOffsetPts);
+    auto origin = Point::makeEmpty();
+    auto& layout = textLayer.resolveTextLayout(origin);
     const float displayScale = std::max(1.0f, textLayer.getResources()->getDisplayScale());
     const float invScale = 1.0f / displayScale;
     const Color defColor = textLayer.getTextColor();
@@ -762,8 +762,8 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
             Color vc = ve.color.value_or(defColor);
             if (vc.getAlpha() == 0) continue;
             auto lin = snapColorToLinear(vc, opacity);
-            Rect ptsRect = Rect::makeXYWH(ve.bounds.x() * invScale,
-                                          ve.bounds.y() * invScale + vOffsetPts,
+            Rect ptsRect = Rect::makeXYWH(ve.bounds.x() * invScale + origin.x,
+                                          ve.bounds.y() * invScale + origin.y,
                                           ve.bounds.width() * invScale,
                                           std::max(1.0f, ve.bounds.height() * invScale));
             float vr[4] = {0, 0, 0, 0};
@@ -785,7 +785,7 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
 
     // Subpixel y inside active scrolling clip prevents 1px vertical step-jitter during slow overscroll!
     // Under a transform a glyph is no longer the size it was rasterised at and has no pixels to fall on.
-    const auto textSpace = space.moved({0.0f, vOffsetPts});
+    const auto textSpace = space.moved({origin.x, origin.y});
     const bool transformed = textSpace.is_transformed();
     const bool snapToDevicePx = (clipId == 0) && !transformed;
 

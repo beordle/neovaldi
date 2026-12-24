@@ -4,7 +4,7 @@ import { GlassIcon } from './GlassIcon';
 import { GlassKeyPress } from './GlassKeys';
 import { listMoveOf, movedHighlight } from './GlassListKeys';
 import { GlassListScroll } from './GlassListScroll';
-import { GLASS_METRICS } from './GlassMetrics';
+import { GLASS_METRICS, touchExtension } from './GlassMetrics';
 import { GlassPressable } from './GlassPressable';
 import { GlassRowWindow, GlassTableColumn, GlassTableSort, nextSort, rowWindow } from './GlassTableRows';
 import { GlassTheme } from './GlassTheme';
@@ -223,6 +223,8 @@ export class GlassTable<Row = any> extends StatefulComponent<GlassTableViewModel
       {...cellLayout(column, last)}
       height={HEADER_HEIGHT}
       borderRadius={radius.well}
+      touchAreaExtensionTop={touchExtension(HEADER_HEIGHT)}
+      touchAreaExtensionBottom={touchExtension(HEADER_HEIGHT)}
       accessibilityLabel={column.title}
       accessibilityValue={sorted ? (sort.descending ? descendingLabel : ascendingLabel) ?? '' : ''}
       onTap={() => onSort(nextSort(this.viewModel.sort, column.id))}

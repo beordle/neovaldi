@@ -60,7 +60,11 @@ export abstract class LiquidDrops<State extends object, ViewModel extends Liquid
 > {
   abstract state: State;
 
-  /** Changes the state so that the drops flow to where it puts them. */
+  /**
+   * Changes the state so that the drops flow to where it puts them. The change waits for a render
+   * that is due, so `state` may still be the old one when this returns: what goes on from the new
+   * state is told it, and does not read it back.
+   */
   protected flow(change: Partial<State>, spring: SpringAnimationOptions = GlassMotion.settle): void {
     const { slowness } = this.viewModel;
     animateChange(this, slowness === 1 ? spring : slowed(spring, slowness), () => this.setState(change as State));

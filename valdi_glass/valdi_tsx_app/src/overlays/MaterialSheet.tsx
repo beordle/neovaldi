@@ -56,6 +56,9 @@ export class MaterialSheet extends Component<MaterialSheetViewModel> {
             backgroundColor={materialIndex === mi ? accent : controlFill}
             justifyContent="center"
             alignItems="center"
+            accessibilityCategory="radio"
+            accessibilityLabel={m.label}
+            accessibilityStateSelected={materialIndex === mi}
             onTap={this.materialHandlers[mi]}
           >
             <label

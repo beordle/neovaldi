@@ -1,4 +1,4 @@
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
+import { GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
@@ -17,6 +17,13 @@ const TILE_HEIGHT = spacing.tilePadding * 2 + height.well + spacing.rowGap + typ
 const STEP_RATIOS = [0.06, 0.28, 0.52, 0.76, 1.0];
 /** Two values closer than this count as the same step. */
 const STEP_TOLERANCE = 0.005;
+
+/** The nearest step below (`direction` -1) or above (1) `current`, if there is one. */
+function stepFrom(current: number, direction: -1 | 1): number | undefined {
+  return direction > 0
+    ? STEP_RATIOS.find(step => step > current + STEP_TOLERANCE)
+    : [...STEP_RATIOS].reverse().find(step => step < current - STEP_TOLERANCE);
+}
 
 interface ControlCardState {
   wifiOn: boolean;
@@ -61,6 +68,11 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
     this.setState({ heldRefraction: value });
   };
 
+  // The page took the touch: what the slider shows is the page's own value again.
+  private onSliderCancel = (): void => {
+    this.setState({ heldRefraction: undefined });
+  };
+
   private onSliderCommit = (value: number): void => {
     this.opticsSource.store?.setRefraction(value);
     this.setState({ heldRefraction: undefined });
@@ -68,11 +80,7 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
 
   /** Moves to the nearest step below (`direction` -1) or above (1) the current value, if there is one. */
   private stepSlider(direction: -1 | 1): void {
-    const current = this.opticsSource.resolve().refraction;
-    const next =
-      direction > 0
-        ? STEP_RATIOS.find(step => step > current + STEP_TOLERANCE)
-        : [...STEP_RATIOS].reverse().find(step => step < current - STEP_TOLERANCE);
+    const next = stepFrom(this.opticsSource.resolve().refraction, direction);
     if (next !== undefined) {
       this.animate(GlassMotion.select, () => this.opticsSource.store?.setRefraction(next));
     }
@@ -104,6 +112,7 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
           borderRadius={radius.inset}
           flexDirection="column"
           padding={spacing.tilePadding}
+          accessibilityStateSelected={s.wifiOn}
           onTap={this.onToggleWifi}
         >
           <view
@@ -128,6 +137,7 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
           borderRadius={radius.inset}
           flexDirection="column"
           padding={spacing.tilePadding}
+          accessibilityStateSelected={s.airdropOn}
           onTap={this.onToggleAirdrop}
         >
           <view
@@ -162,6 +172,8 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
           alignItems="center"
           marginRight={spacing.gap}
           accessibilityLabel="减弱折射"
+          enabled={stepFrom(refraction, -1) !== undefined}
+          {...touchArea(height.control, height.compact)}
           onTap={this.onStepDown}
         >
           <GlassIcon name="minus" size={20} color={primaryText} />
@@ -172,6 +184,7 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
             value={refraction}
             onChange={this.onSliderChange}
             onCommit={this.onSliderCommit}
+            onCancel={this.onSliderCancel}
             accessibilityLabel="液态折射强度"
           />
         </layout>
@@ -184,6 +197,8 @@ export class ControlCardExhibit extends Exhibit<ExhibitViewModel, ControlCardSta
           justifyContent="center"
           alignItems="center"
           accessibilityLabel="增强折射"
+          enabled={stepFrom(refraction, 1) !== undefined}
+          {...touchArea(height.control, height.compact)}
           onTap={this.onStepUp}
         >
           <GlassIcon name="plus" size={20} color={primaryText} />

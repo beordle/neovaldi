@@ -31,6 +31,7 @@
 #include "snap_drawing/cpp/Layers/Interfaces/ITextInputHost.hpp"
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
 #include "snap_drawing/cpp/Resources.hpp"
+#include "snap_drawing/cpp/Touches/GesturesConfiguration.hpp"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
 #include "snap_drawing/cpp/Text/GlassFontManager.hpp"
 #include "snap_drawing/cpp/Touches/TouchEvent.hpp"
@@ -311,7 +312,7 @@ public:
         if (_platform != nullptr) {
             const auto selection = session->getInitialSelection();
             _platform->beginTextInput(
-                session->getInitialText(), {selection.start, selection.end}, kindOf(*session));
+                session->getInitialText(), {selection.start, selection.end}, fieldOf(*session));
         }
     }
 
@@ -341,6 +342,12 @@ public:
         }
     }
 
+    void setTraits(const Valdi::Ref<snap::drawing::TextInputSession>& session) override {
+        if (_session == session && _platform != nullptr) {
+            _platform->setTextInputField(fieldOf(*session));
+        }
+    }
+
     const Valdi::Ref<snap::drawing::TextInputSession>& session() const {
         return _session;
     }
@@ -361,11 +368,12 @@ public:
     }
 
 private:
-    static TextInputKind kindOf(const snap::drawing::TextInputSession& session) {
-        if (session.isSecure()) {
-            return TextInputKind::Password;
-        }
-        return session.isMultiline() ? TextInputKind::Multiline : TextInputKind::SingleLine;
+    static TextInputField fieldOf(const snap::drawing::TextInputSession& session) {
+        const auto& traits = session.getTraits();
+        const auto kind = traits.isSecure()      ? TextInputKind::Password :
+                          session.isMultiline() ? TextInputKind::Multiline :
+                                                  TextInputKind::SingleLine;
+        return {kind, traits};
     }
 
     // Which field is edited is part of the metrics (SurfaceMetrics::editingFieldBottom). They
@@ -383,7 +391,8 @@ private:
 };
 
 // What the kit asks of whichever host runs it, as the native module `glass_kit/src/GlassHostBridge`:
-// to be told of the keys the session did not act on itself, and of where the focus ring goes. The
+// to be told of the keys the session did not act on itself, of where the focus ring goes, and of
+// whether the system is set to show less motion. The
 // kit registers one observer for each; the session calls them from the engine thread, never
 // synchronously across threads. It outlives the session, as the runtime holds it.
 class EngineSession::HostBridge final : public Valdi::SharedPtrRefCountable, public snap::valdi_core::ModuleFactory {
@@ -394,9 +403,10 @@ public:
 
     Valdi::Value loadModule() override {
         Valdi::Value module;
-        module.setMapValue("observeKeys", observerSetter(&HostBridge::_keyObserver, /*replaysFocus=*/false));
+        module.setMapValue("observeKeys", observerSetter(&HostBridge::_keyObserver));
         module.setMapValue("observeFocusIndicator",
-                           observerSetter(&HostBridge::_focusObserver, /*replaysFocus=*/true));
+                           observerSetter(&HostBridge::_focusObserver));
+        module.setMapValue("observeReducedMotion", observerSetter(&HostBridge::_reducedMotionObserver));
         module.setMapValue("claimKeysWhileEditing",
                            Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
                                [weakSelf = Valdi::weakRef(this)](
@@ -459,6 +469,19 @@ public:
         }
     }
 
+    void sendReducedMotion(bool reduced) {
+        {
+            std::lock_guard<Valdi::Mutex> guard(_mutex);
+            if (_reducedMotion == reduced) {
+                return;
+            }
+            _reducedMotion = reduced;
+        }
+        if (auto motionObserver = observer(&HostBridge::_reducedMotionObserver); motionObserver != nullptr) {
+            (*motionObserver)(Valdi::ValueFunctionFlagsNeverCallSync, {Valdi::Value(reduced)});
+        }
+    }
+
 private:
     using Observer = Valdi::Ref<Valdi::ValueFunction>;
 
@@ -478,9 +501,9 @@ private:
     }
 
     // The exported function that sets, or with no function clears, one of the observers.
-    Valdi::Value observerSetter(Observer HostBridge::*slot, bool replaysFocus) {
+    Valdi::Value observerSetter(Observer HostBridge::*slot) {
         return Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
-            [weakSelf = Valdi::weakRef(this), slot, replaysFocus](
+            [weakSelf = Valdi::weakRef(this), slot](
                 const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
                 auto self = weakSelf.lock();
                 if (self == nullptr) {
@@ -489,14 +512,19 @@ private:
                 const auto& parameter = callContext.getParameter(0);
                 Observer next = parameter.isFunction() ? parameter.getFunctionRef() : nullptr;
                 FocusIndicator indicator;
+                bool reducedMotion = false;
                 {
                     std::lock_guard<Valdi::Mutex> guard(self->_mutex);
                     self.get()->*slot = next;
                     indicator = self->_indicator;
+                    reducedMotion = self->_reducedMotion;
                 }
                 // A ring that mounts while something is focused draws at once.
-                if (replaysFocus && next != nullptr && indicator.visible) {
+                if (next != nullptr && slot == &HostBridge::_focusObserver && indicator.visible) {
                     callFocusObserver(*next, indicator);
+                }
+                if (next != nullptr && slot == &HostBridge::_reducedMotionObserver && reducedMotion) {
+                    (*next)(Valdi::ValueFunctionFlagsNeverCallSync, {Valdi::Value(true)});
                 }
                 return Valdi::Value();
             }));
@@ -505,7 +533,9 @@ private:
     Valdi::Mutex _mutex;
     Observer _keyObserver;
     Observer _focusObserver;
+    Observer _reducedMotionObserver;
     FocusIndicator _indicator;
+    bool _reducedMotion = false;
     Valdi::Function<void(int32_t)> _focusMover;
     std::atomic<bool> _claimsKeysWhileEditing = false;
 };
@@ -653,7 +683,10 @@ bool EngineSession::boot() {
     _fontManager = Valdi::makeShared<snap::drawing::GlassFontManager>(
         *_logger, /*enableTextShaperCache=*/true, _emojiSprites);
     _fontManager->load();
-    _resources = Valdi::makeShared<snap::drawing::Resources>(_fontManager, _metrics.density, *_logger);
+    // A press is a tap however long it is held, as it is for a system button.
+    auto gestures = snap::drawing::GesturesConfiguration::getDefault();
+    gestures.singleTapTimeout = std::nullopt;
+    _resources = Valdi::makeShared<snap::drawing::Resources>(_fontManager, _metrics.density, gestures, *_logger);
     _viewManager =
         Valdi::makeShared<snap::drawing::SnapDrawingViewManager>(_resources, _platform->platformType());
     _layerRoot = snap::drawing::makeLayer<snap::drawing::LayerRoot>(_resources);
@@ -961,6 +994,13 @@ void EngineSession::placeViewsOnPixelGrid() {
     markDirty();
 }
 
+void EngineSession::setReducedMotion(bool reduced) {
+    assertEngineThread();
+    if (!_tornDown) {
+        _hostBridge->sendReducedMotion(reduced);
+    }
+}
+
 void EngineSession::setKeyboardInset(float bottomPts) {
     assertEngineThread();
     if (_tornDown) {
@@ -1110,6 +1150,25 @@ Valdi::Ref<Valdi::ViewNode> pressableAt(snap::drawing::LayerRoot& layerRoot, con
     return nullptr;
 }
 
+// Whether a press at `point` would act on something beside `field` in the element holding both.
+bool pressesBeside(snap::drawing::LayerRoot& layerRoot,
+                   const snap::drawing::Point& point,
+                   const Valdi::Ref<snap::drawing::Layer>& field) {
+    auto pressed = pressableAt(layerRoot, point);
+    if (pressed == nullptr || field == nullptr) {
+        return false;
+    }
+    const auto holder = Valdi::castOrNull<snap::drawing::Layer>(field->getParent());
+    // From the layer touched up: the pressable one has to come before the holder.
+    auto layer = layerRoot.getContentLayer()->getLayerAtPoint(point);
+    auto passedPressable = false;
+    while (layer != nullptr && layer != holder) {
+        passedPressable = passedPressable || snap::drawing::valdiViewNodeFromLayer(*layer) == pressed;
+        layer = Valdi::castOrNull<snap::drawing::Layer>(layer->getParent());
+    }
+    return layer != nullptr && passedPressable;
+}
+
 // Whether a touch at `point` lands on `target`, on something inside it, or on something beside
 // it in the same parent: a control's own lens or thumb lying over one of its parts does not put
 // the part out of reach, where a sheet or a scrim over the page does.
@@ -1158,8 +1217,14 @@ void EngineSession::onPointerDown(float xPts, float yPts) {
     _focusRequest = std::nullopt;
     const auto point = snap::drawing::Point::make(xPts, yPts);
     // A press outside the field being edited ends the editing, and with it the on-screen keyboard.
+    // One on a button in the same capsule, which clears the text or shows it, does not.
     if (const auto session = _textInput->session(); session != nullptr) {
         const auto fieldFrame = session->getFieldFrame();
+        if (!fieldFrame.isEmpty() && !fieldFrame.contains(point) &&
+            pressesBeside(*_layerRoot, point, session->getFieldLayer())) {
+            // The field keeps the focus too: a platform's control that lost it would end the editing.
+            return;
+        }
         if (fieldFrame.isEmpty() || !fieldFrame.contains(point)) {
             session->cancel();
         }
