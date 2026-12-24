@@ -134,7 +134,7 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
         <label value={title} font={systemBoldFont(26)} color={primaryText} height={34} marginBottom={4} />
         <label
           {...type.label}
-          value="TahoeGlassApp.tsx -> .valdimodule -> C++ Yoga -> ValdiGlassViewManager"
+          value="TahoeGlassApp.tsx -> .valdimodule -> C++ Yoga -> Layer Tree -> GlassScene"
           color={secondaryText}
           marginBottom={18}
         />

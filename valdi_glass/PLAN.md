@@ -48,7 +48,7 @@
 |---|---|---|---|
 | Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）+ `android/app/java/com/valdiglass/` | 是 | 唯一在官方线上的原生宿主。保留层、脏区、增量呈现只在这里真正运行 |
 | Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp` + `web/rhi_webgpu.mjs` | 是 | 已用规划器 |
-| macOS | `valdi_backend/demo/official_valdi_metal_host.mm`（688 行） | **否** | 走旧桥（`src/valdi_bridge.cpp`、`valdi_backend/src/ValdiGlassView*.cpp`），只画**一帧**静态画面。有 `--headless <png>` |
+| macOS | 无 | — | 旧宿主（走旧桥，只画一帧静态画面）已删除，待基于核心重写 |
 
 构建：只有 Bazel。Android 打包脚本 `android/build_official_valdi_apk.sh` 写死了 macOS 上的 NDK 路径。`rhi_vulkan.cpp` 没有非 Android 的构建目标。
 
@@ -180,7 +180,7 @@
 
 ## A6. 现成的验证资源
 
-- **Metal 离屏**：`official_valdi_metal_host --headless out.png`（旧桥场景，单帧）；`render_to_png` 可用空图层。
+- **Metal 离屏**：`RhiMetal` 的 `render_to_png`，可用空图层；旧宿主的 `--headless` 已随它删除。
 - **Vulkan 离屏**：`tools/native_golden/`（用法见该目录的 README）在 Linux 上用 SwiftShader 跑通，`rhi_vulkan.cpp` 不用改就能在 Android 之外编译，RGBA16F / RGBA32F 目标可用。`end_offscreen_frame_to_png` 在非 Apple 平台写出的是 `<路径>.ppm`，不是 PNG，工具自己转。没有 Bazel 目标（仓库里没有可依赖的 Vulkan 头文件），用 `build.sh`。
 - **Web 像素对比**：`tools/visual/`（`shots.js` 用 Playwright 截 10 个状态并等待动画稳定；`compare.py` 逐通道最大差，另给出屏蔽底栏抖动几行后的结果）。用法见该目录的 README。
 - **性能计数**：Android 的 `VG_TRACE`（`build=` / `gpu=` 毫秒）、`Compositor3L: hits(...)`、Vulkan 每通道 GPU 时间戳、ATrace 段 `VG.BuildScene` / `VG.VulkanSubmitPresent`；Web 的 `?debug` 显示 `Plan steps/captures`。
@@ -281,8 +281,8 @@
 |---|---|---|
 | Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp`（H1 前 825 行，现 418 行；下表 W 行号指 H1 前的版本）、核心 `host/`（`EngineSession.cpp` 651 行，头文件 394 行） | 保留 |
 | Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）、`android/app/java/com/valdiglass/ValdiGlassSurfaceView.java`（296 行） | 保留 |
-| macOS | `valdi_backend/demo/official_valdi_metal_host.mm`（688 行） | 旧线：不显示 TSX 展馆，界面是 C++ 里搭的。核心建好后重写 |
-| 旧桥 | `src/valdi_bridge.cpp`（1027）、`include/valdi_glass/valdi_bridge.hpp`（250）、`valdi_backend/src/ValdiGlassView*.cpp`（795）及头文件 | 只被 macOS 宿主使用，没有测试引用，共约 2800 行。随 macOS 宿主一起删 |
+| macOS | 无 | 旧宿主不显示 TSX 展馆，已删除；基于核心重写（H5） |
+| 旧桥 | — | 只被 macOS 旧宿主使用，已随它一起删除 |
 
 Web 与 Android 两个宿主逐项对比（W / A 后是各自文件的行号）：
 
@@ -359,7 +359,7 @@ Android 的线程与销毁（读代码得出的推断，需上机确认）：
 | H2 | 在核心里一次性修：显式平台类型、密度更新、Wasm 销毁、推迟布局 | 小 | 低到中：平台类型会影响滚动器与类名解析（`SnapDrawingViewManager.cpp:378`） | 同一组基准，逐项审查预期内的差异 |
 | H3 | Android 接入核心。JNI 文件只剩表面与渲染器、调度器、像素到点的换算、移动事件合并（估计从 850 行降到约 350 行）；删 `tree_mutex` | 中 | **高：必须有 NDK 和真机** | `.so` 能构建；真机上用 systrace 的 `VG.*` 段；表面销毁重建 50 次、负载下旋转，验证销毁竞争；前后帧耗时对比 |
 | H4 | 补 Android 的缺口：文本输入（Java `InputConnection` ↔ `nativeIme*`）、键盘高度（`WindowInsets`）、滚轮与悬停、哈希跳过、帧规划器（依赖 A 部分）、系统栏颜色（现在写死 `#F2F2F7`；改为每帧变化时取 `GlassScene::edge_colors()`，Web 页面已经这样做） | 中到大 | 中 | 手工输入法测试（中文组字、密文）、输入框避让键盘 |
-| H5 | macOS 宿主基于核心和 `rhi_metal.mm` 重写；删除旧宿主与旧桥（约 2800 行）；更新 `README.md:92`、`SPEC.md:52` | 中 | 低 | macOS 上运行；与 Wasm 软件渲染截图做像素对比 |
+| H5 | macOS 宿主基于核心和 `rhi_metal.mm` 重写；~~删除旧宿主与旧桥~~（已做） | 中 | 低 | macOS 上运行；与 Wasm 软件渲染截图做像素对比 |
 | | *H0 部分完成*：`//valdi_glass/host:host_types_test` 覆盖指针时钟偏移、位移与 `SurfaceMetrics`；13 个页面状态的软件渲染截图基准连续两次逐像素一致。脱离 Emscripten 的会话无头测试未做（原生链接整套运行时在云端容器里要重建约一万个动作） | | | |
 | | *H1 已完成*：`host/` 下的 `EngineSession` 与 `IHostPlatform`，Wasm 宿主 825 → 418 行（比估计多出的是场景头部同步和调度队列）；13 个页面状态与抽取前逐像素相同 | | | |
 | | *H2 部分完成*：Wasm 有了有序销毁（再次 `neovaldi_init` 先销毁旧会话）；平台类型成为 `IHostPlatform::platformType()` 的显式选择，取值未变（等 F5）。密度更新与推迟布局未做：监听器回调发生在视图事务结束之前，推迟会把布局移出该事务，静态截图证明不了逐帧相同 | | | |
@@ -389,7 +389,7 @@ H0–H2 不依赖分叉回收，可以并行。H1 里对 `snap_drawing/...` 头�
 | F5 | Web 的平台类型：Android（现状）、iOS、还是新增？ | 先传 iOS（与强制 iOS 滚动器、macOS 的惯例一致），并去掉写死的滚动器选择。新增平台类型是上游范围的改动 |
 | F6 | 是否重建上游历史（快照分支加记录基点）？ | 是，放在 S0。没有基点，跟随上游在机制上做不到 |
 | F7 | Android 宿主是产品还是演示？ | 是产品则 H3、H4 都必须做；是演示则只做 H3，把 H4 列为已知缺口 |
-| F8 | macOS 旧宿主在替代品出来之前就删吗？ | 建议现在删。这是唯一会去掉一个可运行目标的决定，需要明确同意 |
+| F8 | ~~macOS 旧宿主在替代品出来之前就删吗？~~ | 已定：删，已删 |
 | F9 | 防漂移检查（S0）是否立刻拦截合并？ | 是 |
 
 ---
@@ -409,7 +409,7 @@ H0–H2 不依赖分叉回收，可以并行。H1 里对 `snap_drawing/...` 头�
 # D. 其他已知遗留（规模较小，可穿插）
 
 - **矩形只有一个圆角半径。** `QuadInstance.radius` 是一个数，和阴影、裁剪、玻璃、精灵一样；场景构建器取图层四个角里最大的那个。四个角各自的半径目前没有任何图元能画，要支持就得矩形、裁剪、阴影一起加。
-- **`aiAura` 在图层路径上从未画出流光。** 着色器的 `Glow`、`Aura` 两种矩形模式（`QuadMode`）只有 macOS 旧桥接（`src/valdi_bridge.cpp`）会产生：它把负的 `borderWidth`、小于 −0.5 的 `gradAngle` 这些旧属性约定在自己那一处翻译成模式和字段。图层路径上 `aiAura` 只让图层在背景透明时也画出背景矩形，因为没有属性给流光宽度。要么给它一个宽度属性并画成 `Aura`，要么删掉这个属性；旧桥接随 H5 删除时，那段翻译一起删。
+- **`aiAura` 在图层路径上从未画出流光。** 它只让图层在背景透明时也画出背景矩形，因为没有属性给流光宽度。要么给它一个宽度属性并画成 `Aura`，要么删掉这个属性。着色器的 `Glow`、`Aura` 两种矩形模式（`QuadMode`）原来只有 macOS 旧桥会产生，旧桥删除后没有任何代码产生它们；不用的话应连同 ABI 里的枚举一起删。
 - **`gradAngle` 只有两个方向。** 大于 0.5 的任何值都是对角渐变（展馆写的是 45、90），其余是竖直。要按角度画需要着色器支持。
 - **~~长边超过 512 像素的图片缩到 508 像素画，显示得更大时发软~~（已做）。** 显示得比图集里的精灵大的图片有自己的纹理：`TextAtlas::place_image` 按显示的像素大小决定，`ImageTextures`（`include/valdi_glass/image_textures.hpp`）管细节、上限（合计 64 MB）和淘汰，批次的 `DrawBatch::image_texture` 点名，原生与 Web 执行端按 id 建、传、删。剩下三处：
   - **~~上游加载器给的源图可能已经糙了~~（已做）。** `SkImage::scalePixels` 改为按预乘颜色做 Mitchell 插值，缩小时把核放宽到覆盖全部源像素。变换放大的图片，细节仍以加载器给的为限（它不知道变换）。
