@@ -36,4 +36,4 @@ override valdi_glass/skip_drawing/src/valdi/snap_drawing/Utils/AttributesBinderU
 sibling valdi_glass/skip_drawing/src/snap_drawing/cpp/Text/SkFontMgrSingleton_glass.cpp 41
 sibling valdi_glass/skip_drawing/src/snap_drawing/cpp/Utils/AnimatedImage_glass.cpp 54
 sibling valdi_glass/skip_drawing/src/snap_drawing/cpp/Utils/Image_glass.cpp 74
-sibling valdi_glass/skip_drawing/src/snap_drawing/cpp/Utils/SVGUtils_glass.cpp 162
+sibling valdi_glass/skip_drawing/src/snap_drawing/cpp/Utils/SVGUtils_glass.cpp 191
