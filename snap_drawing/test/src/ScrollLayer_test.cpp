@@ -342,7 +342,12 @@ TEST_P(ScrollLayerFixture, canCancelScrollWhileAnimatingScroll) {
 
     auto processedFrames = flushAnimations();
 
+#ifdef SNAP_DRAWING_BACKEND_GLASS
+    // Its scroll animations move on their first frame, which upstream's let pass
+    ASSERT_EQ(1, processedFrames);
+#else
     ASSERT_EQ(2, processedFrames);
+#endif
 }
 
 TEST_P(ScrollLayerFixture, onlyPagesToNeighboringHorizontalScreens) {

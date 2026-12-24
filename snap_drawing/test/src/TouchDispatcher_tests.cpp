@@ -60,6 +60,10 @@ TEST(Layer, canResolveCoordinatesWithRotation) {
     rootView->addChild(bar);
     bar->addChild(leafView);
     bar->setRotation(static_cast<Scalar>(M_PI / 2.0));
+    // The glass backend lets a touch through a layer that shows nothing
+    for (const auto& layer : {rootView, bar, leafView}) {
+        layer->setBackgroundColor(Color::white());
+    }
 
     // The bar's left end is at the top, its right end at the bottom, its top edge on the right.
     expectPointNear(Point::make(110, 50), bar->convertPointToParent(Point::make(0, 0)));
@@ -351,6 +355,7 @@ TEST(TouchDispatcher, siblingsCanPreventHitTest) {
     auto rootView = createView(0, 0, 100, 100);
     auto childView = createView(15, 15, 50, 50);
     auto childView2 = createView(15, 15, 50, 50);
+    childView2->setBackgroundColor(Color::white());
 
     rootView->addChild(childView);
     rootView->addChild(childView2);

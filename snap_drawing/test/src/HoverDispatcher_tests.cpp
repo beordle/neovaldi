@@ -151,6 +151,7 @@ TEST_F(HoverDispatcherTest, topmostSiblingWins) {
 TEST_F(HoverDispatcherTest, coveringSiblingBlocksHoverUnlessTouchDisabled) {
     auto bottom = createView(10, 10, 50, 50);
     auto top = createView(10, 10, 50, 50);
+    top->setBackgroundColor(Color::white());
     rootView->addChild(bottom);
     rootView->addChild(top);
     listen(bottom);

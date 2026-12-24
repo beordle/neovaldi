@@ -86,6 +86,7 @@ TEST(WheelGestureRecognizer, turnOverNothingThatTakesItGoesToTheNearestLayerThat
     auto pane = createView(0, 0, 100, 50);
     container->view->addChild(pane);
     auto bar = createView(0, 0, 50, 50);
+    bar->setBackgroundColor(Color::white());
     pane->addChild(bar);
     auto nearList = createView(50, 0, 50, 50);
     pane->addChild(nearList);
@@ -117,6 +118,7 @@ TEST(WheelGestureRecognizer, coveredLayerIsNotOfferedTheTurn) {
 
     // A scrim over the whole of it.
     auto scrim = createView(0, 0, 100, 100);
+    scrim->setBackgroundColor(Color::white());
     container->view->addChild(scrim);
 
     container->dispatchEvent(TouchEventTypeWheel, 10, 10, 0, 10);

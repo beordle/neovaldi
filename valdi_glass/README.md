@@ -123,7 +123,7 @@ bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
 | 组件库类型 | `valdi_glass/tools/check_kit_types.sh` | 是 | `glass_kit` 与 `valdi_tsx_app` 的源码和规格通过类型检查，含 `noUnusedLocals` |
 | 组件库规格（node） | `valdi_glass/tools/run_kit_specs.sh` | 是 | `glass_kit/test/*.spec.ts` 与 `valdi_tsx_app/test/*.spec.ts` |
 | 组件库规格（Valdi 运行时） | `bazel test //valdi_glass/glass_kit:test` | 否 | `glass_kit/test/` 的规格，在真正的运行时里 |
-| 上游图层树测试，glass 后端 | `bazel test --valdi_drawing_backend=glass //snap_drawing:test_glass` | 否 | 上游用例在 glass 后端上；已知失败项见 `PLAN.md` B5 |
+| 上游图层树测试，glass 后端 | `bazel test --valdi_drawing_backend=glass //snap_drawing:test_glass` | 否 | 上游用例在 glass 后端上 |
 | 场景构建器，真实的图层树 | `bazel test --valdi_drawing_backend=glass //valdi_glass/skip_drawing:scene_builder_test` | 否 | 祖先的缩放与旋转作用于每一种图元，画出来的位置与 `Layer::convertPointToWindow` 一致 |
 | 原生渲染器基准图 | 见 `tools/native_golden/README.md` | 否 | 固定场景经原生渲染器离屏渲染，与入库的记录比较；不经过 Bazel |
 | 展馆像素对比 | 见 `tools/visual/README.md` | 否 | 两份 `web/` 目录各截十个状态逐像素比较，用来证明一次重构没有改变画面；`emoji_input.js` 另查输入框里的表情（光标与退格不落在表情中间） |

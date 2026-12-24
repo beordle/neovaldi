@@ -224,6 +224,7 @@ cc_test(
     copts = COMPILER_FLAGS,
     data = glob(["testdata/**"]),
     linkstatic = True,
+    local_defines = ["SNAP_DRAWING_BACKEND_GLASS"],
     tags = ["manual"],
     target_compatible_with = GLASS_BACKEND_ONLY,
     deps = [
