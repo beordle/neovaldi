@@ -3,12 +3,14 @@ import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
+import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { systemFont } from 'valdi_core/src/SystemFont';
 import { DockScrollLatch } from '../chat/DockForm';
-import { insideOf, Rect } from '../liquid/LiquidGeometry';
+import { insideOf, motherRect, Rect } from '../liquid/LiquidGeometry';
 import { LiquidIdea, LiquidIdeaState, LiquidIdeaViewModel } from '../liquid/LiquidIdea';
 import { Access, planRun, RunStep } from './AgentRun';
 import { consoleLayout, ConsolePanel, ConsoleRows, effortKnob } from './ConsoleLayout';
+import { PassageStyle, rowPassage, RowPose, TAB_SLOT, TabFace } from './RowPassage';
 import { AccessSwitch, AskPanel, ConsoleTool, ContextTank, DangerPanel, EffortSlider, PanelContent, ToolRow } from './ConsolePanels';
 
 export interface ConsoleTab {
@@ -21,6 +23,8 @@ export interface ConsoleDockViewModel extends LiquidIdeaViewModel {
   /** The first tab is the talk with the agent, which the composer belongs to. */
   tab: number;
   onTab: (tab: number) => void;
+  /** How the tab bar goes into the composer and comes out. Changed, the new way is shown once. */
+  passage: PassageStyle;
 }
 
 interface ConsoleDockState extends LiquidIdeaState {
@@ -28,6 +32,8 @@ interface ConsoleDockState extends LiquidIdeaState {
   quiet: boolean;
   /** The tab bar was opened from its disc, whatever else is going on. */
   tabsOpen: boolean;
+  /** Where the rows are on the way from one to two or back. */
+  pose?: RowPose;
   /** A tool the person has out. What the agent asks takes its place. */
   tool: 'none' | 'tools' | ConsoleTool;
   plan: readonly RunStep[];
@@ -71,11 +77,17 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
   private readonly latch = new DockScrollLatch();
   private readonly clock = new GlassTask(this);
   private readonly voice = new GlassTask(this);
+  private readonly passing = new GlassTask(this);
+  private readonly showing = new GlassTask(this);
 
   // --- What the agent does ---
 
   private get running(): RunStep | undefined {
-    return this.state.plan[this.state.step];
+    return this.runningIn(this.state);
+  }
+
+  private runningIn(state: ConsoleDockState): RunStep | undefined {
+    return state.plan[state.step];
   }
 
   protected onSend(text: string): void {
@@ -137,6 +149,9 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
     const { offset, maxOffset, tab } = this.viewModel;
     if (previous === undefined || tab !== 0) {
       return;
+    }
+    if (previous.passage !== this.viewModel.passage) {
+      this.showPassage();
     }
     if (previous.offset !== offset) {
       const quiet = this.latch.moved(offset, maxOffset) === 'merged';
@@ -201,23 +216,50 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
 
   // --- The picture ---
 
-  private get panel(): ConsolePanel {
-    const step = this.running;
+  private panelIn(state: ConsoleDockState): ConsolePanel {
+    const step = this.runningIn(state);
     if (step?.kind === 'ask') {
       return step.danger ? 'danger' : 'ask';
     }
-    return step?.kind === 'changes' ? 'changes' : this.state.tool;
+    return step?.kind === 'changes' ? 'changes' : state.tool;
   }
 
-  private rowsFor(panel: ConsolePanel): ConsoleRows {
-    const { quiet, editing, tabsOpen } = this.state;
+  private rowsIn(state: ConsoleDockState): ConsoleRows {
+    const { quiet, editing, tabsOpen } = state;
     if (this.viewModel.tab !== 0) {
       return 'tabs';
     }
     if (tabsOpen && !editing) {
       return 'both';
     }
-    return quiet || editing || panel !== 'none' || this.running !== undefined ? 'composer' : 'both';
+    return quiet || editing || this.panelIn(state) !== 'none' || this.runningIn(state) !== undefined ? 'composer' : 'both';
+  }
+
+  /** A change that makes one row of two, or two of one, takes the rows there by way of the passage. */
+  protected flow(change: Partial<ConsoleDockState>, spring?: SpringAnimationOptions): void {
+    const from = this.rowsIn(this.state);
+    const to = this.rowsIn({ ...this.state, ...change });
+    if (from === to || from === 'tabs' || to === 'tabs') {
+      super.flow(change, spring);
+      return;
+    }
+    const [first, ...rest] = rowPassage(this.viewModel.passage, to === 'composer', motherRect(this.viewModel.stage));
+    this.passing.cancel();
+    super.flow({ ...change, pose: first.pose }, first.spring);
+    this.play(this.passing, rest.map(step => [step.after, () => super.flow({ pose: step.pose }, step.spring)] as const));
+  }
+
+  /** Goes the new way once, there and back. */
+  private showPassage(): void {
+    if (this.panelIn(this.state) !== 'none' || this.running !== undefined || this.state.editing) {
+      return;
+    }
+    const asIs = { quiet: this.state.quiet, tabsOpen: this.state.tabsOpen };
+    const two = this.rowsIn(this.state) === 'both';
+    this.play(this.showing, [
+      [120, () => this.flow({ quiet: two, tabsOpen: !two })],
+      [1300, () => this.flow(asIs)],
+    ]);
   }
 
   private get placeholder(): string {
@@ -237,17 +279,23 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
   onRender(): void {
     const { stage, tab, palette } = this.viewModel;
     const { editing, loudness, effortHeld, effort } = this.state;
-    const rows = this.rowsFor(this.panel);
+    const rows = this.rowsIn(this.state);
     // On another tab what the agent asks waits, told by the mark on the composer's disc.
-    const panel = rows === 'tabs' ? 'none' : this.panel;
+    const panel = rows === 'tabs' ? 'none' : this.panelIn(this.state);
     const step = this.running;
     const working = step?.kind === 'work' && panel !== 'voice';
-    const layout = consoleLayout({ rows, panel, working, editing }, stage);
+    const layout = consoleLayout({ rows, panel, working, editing, style: this.viewModel.passage, pose: this.state.pose }, stage);
     const voice = panel === 'voice';
     const disc = rows === 'tabs';
+    // The chosen tab's icon is at the start of the composer.
+    const tucked = rows === 'composer' && !editing;
 
+    // Under the composer: what goes into it must not cover what is written on it.
+    const barRole = rows === 'composer' ? 'read' : 'handled';
+    this.renderDrop('tabs', layout.tabs, { role: barRole });
+    layout.beads.forEach((bead, index) => this.renderDrop(`bead-${index}`, bead, { role: barRole }));
     this.renderMother(layout.composer, voice || disc ? '' : this.placeholder, {
-      lead: 50,
+      lead: tucked ? 50 + TAB_SLOT - 6 : 50,
       whole: voice ? '说完了' : disc ? '回到对话' : undefined,
       onTap: voice ? this.onHeard : disc ? this.onComposerDisc : undefined,
       icon: voice || disc ? 'waveform' : undefined,
@@ -282,7 +330,7 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
         : undefined,
     });
     if (!voice && !disc) {
-      this.renderPlus(layout.composer);
+      this.renderPlus(layout.composer, tucked ? TAB_SLOT - 6 : 0);
     }
     if (disc && step !== undefined && step.kind !== 'work') {
       <view
@@ -297,7 +345,7 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
         touchEnabled={false}
       />;
     }
-    this.renderTabs(layout.tabs, rows, tab, editing);
+    this.renderTabs(layout.face, tab);
   }
 
   private swollen(rect: Rect, by: number): Rect {
@@ -305,13 +353,13 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
     return { left: rect.left + by - more / 2, top: rect.top - more / 2, width: rect.width + more, height: rect.height + more };
   }
 
-  private renderPlus(composer: Rect): void {
+  private renderPlus(composer: Rect, after: number): void {
     const { palette } = this.viewModel;
     const open = this.state.tool !== 'none';
     <GlassPressable
       key="plus"
       position="absolute"
-      left={composer.left + 4}
+      left={composer.left + 4 + after}
       top={composer.top + 4}
       width={44}
       height={44}
@@ -346,39 +394,34 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
     </PanelContent>;
   }
 
-  private renderTabs(bar: Rect, rows: ConsoleRows, chosen: number, editing: boolean): void {
+  /** The icons, apart from the glass under them, which is in pieces or in the composer at times. */
+  private renderTabs({ rect, whole, shown: faceShown }: TabFace, chosen: number): void {
     const { palette, tabs } = this.viewModel;
-    const whole = rows !== 'composer';
-    const step = bar.width / tabs.length;
-    this.renderDrop('tabs', bar, {
-      role: 'handled',
-      content: editing
-        ? undefined
-        : () => {
-            tabs.forEach((tab, index) => {
-              const shown = whole || index === chosen;
-              const color = index === chosen ? palette.mark : palette.ink;
-              <GlassPressable
-                key={tab.label}
-                position="absolute"
-                left={whole ? index * step : 0}
-                top={0}
-                width={whole ? step : bar.width}
-                height={bar.height}
-                borderRadius={pillRadius(bar.height)}
-                justifyContent="center"
-                alignItems="center"
-                opacity={shown ? 1 : 0}
-                touchEnabled={shown}
-                accessibilityLabel={whole ? tab.label : '展开标签栏'}
-                accessibilityStateSelected={index === chosen}
-                onTap={() => this.onTabTap(index, whole)}
-              >
-                <GlassIcon name={tab.icon} size={21} color={color} />
-                {whole ? <label value={tab.label} font={systemFont(10)} color={color} marginTop={2} /> : undefined}
-              </GlassPressable>;
-            });
-          },
-    });
+    const step = rect.width / tabs.length;
+    <view key="tab-face" position="absolute" {...rect} opacity={faceShown ? 1 : 0} touchEnabled={faceShown}>
+      {tabs.forEach((tab, index) => {
+        const shown = whole || index === chosen;
+        const color = index === chosen ? palette.mark : palette.ink;
+        <GlassPressable
+          key={tab.label}
+          position="absolute"
+          left={whole ? index * step : 0}
+          top={0}
+          width={whole ? step : rect.width}
+          height={rect.height}
+          borderRadius={pillRadius(rect.height)}
+          justifyContent="center"
+          alignItems="center"
+          opacity={shown ? 1 : 0}
+          touchEnabled={shown}
+          accessibilityLabel={whole ? tab.label : '展开标签栏'}
+          accessibilityStateSelected={index === chosen}
+          onTap={() => this.onTabTap(index, whole)}
+        >
+          <GlassIcon name={tab.icon} size={21} color={color} />
+          {whole ? <label value={tab.label} font={systemFont(10)} color={color} marginTop={2} /> : undefined}
+        </GlassPressable>;
+      })}
+    </view>;
   }
 }

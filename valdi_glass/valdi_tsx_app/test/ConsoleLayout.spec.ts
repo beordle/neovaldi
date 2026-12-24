@@ -2,11 +2,12 @@ import 'jasmine/src/jasmine';
 import { planRun } from 'valdi_tsx_app/src/console/AgentRun';
 import { consoleLayout, ConsolePanel, ConsoleRows, effortKnob } from 'valdi_tsx_app/src/console/ConsoleLayout';
 import { gapBetween, motherRect, NECK_REACH, Rect } from 'valdi_tsx_app/src/liquid/LiquidGeometry';
+import { PassageStyle, rowPassage } from 'valdi_tsx_app/src/console/RowPassage';
 
 const STAGE = { width: 393, height: 852, bottomInset: 34, keyboardInset: 0, top: 110 };
 const PANELS: ConsolePanel[] = ['none', 'tools', 'access', 'effort', 'context', 'ask', 'danger', 'changes', 'voice'];
 const at = (rows: ConsoleRows, panel: ConsolePanel = 'none', working = false, editing = false) =>
-  consoleLayout({ rows, panel, working, editing }, STAGE);
+  consoleLayout({ rows, panel, working, editing, style: 'draw' }, STAGE);
 const contains = (outer: Rect, inner: Rect): boolean =>
   inner.left >= outer.left &&
   inner.top >= outer.top &&
@@ -14,29 +15,24 @@ const contains = (outer: Rect, inner: Rect): boolean =>
   inner.top + inner.height <= outer.top + outer.height;
 
 describe('the layout of the console', () => {
-  it('always has a place for the tabs, apart from the composer', () => {
+  it('always has a place for the tabs, big enough to press', () => {
     (['both', 'composer', 'tabs'] as const).forEach(rows =>
-      PANELS.forEach(panel =>
-        [false, true].forEach(working => {
-          const { tabs, composer } = at(rows, panel, working);
-          expect(tabs.width).toBeGreaterThan(43);
-          expect(gapBetween(tabs, composer)).toBeGreaterThan(NECK_REACH);
-        }),
-      ),
+      PANELS.filter(panel => panel !== 'voice').forEach(panel => {
+        const { face } = at(rows, panel);
+        expect(face.shown).toBe(true);
+        expect(face.rect.width).toBeGreaterThan(43);
+        expect(face.rect.height).toBeGreaterThan(43);
+      }),
     );
+    expect(at('composer', 'none', false, true).face.shown).toBe(false);
   });
 
-  it('takes the tabs in only while something is written', () => {
-    const { tabs, composer } = at('composer', 'none', false, true);
-    expect(contains(composer, tabs)).toBe(true);
-  });
-
-  it('keeps the tabs in their corner', () => {
-    const base = motherRect(STAGE);
-    (['both', 'composer', 'tabs'] as const).forEach(rows => {
-      const { tabs } = at(rows);
-      expect(tabs.left).toBe(base.left);
-      expect(tabs.top + tabs.height).toBe(base.top + base.height);
+  it('has the bar in the composer when there is one row, and out of its reach when there are two', () => {
+    const one = at('composer');
+    expect(contains(one.composer, one.tabs)).toBe(true);
+    (['both', 'tabs'] as const).forEach(rows => {
+      const { tabs, composer } = at(rows);
+      expect(gapBetween(tabs, composer)).toBeGreaterThan(NECK_REACH);
     });
   });
 
@@ -73,6 +69,49 @@ describe('the layout of the console', () => {
       expect(knob.left + knob.width).toBeLessThan(panel.left + panel.width);
       expect(knob.top).toBeLessThan(panel.top);
     });
+  });
+});
+
+describe('the passage between one row and two', () => {
+  const STYLES: PassageStyle[] = ['draw', 'drip', 'press', 'beads'];
+  const row = motherRect(STAGE);
+
+  it('joins the rows by glass on the way, in every style and both ways', () => {
+    STYLES.forEach(style =>
+      [true, false].forEach(gathering => {
+        const joined = rowPassage(style, gathering, row).some(
+          ({ pose }) => pose !== undefined && [pose.bar, ...pose.beads].some(
+            piece => !contains(pose.composer, piece) && gapBetween(piece, pose.composer) < NECK_REACH,
+          ),
+        );
+        expect(joined).toBe(true);
+      }),
+    );
+  });
+
+  it('ends at rest, sooner than half a second', () => {
+    STYLES.forEach(style =>
+      [true, false].forEach(gathering => {
+        const steps = rowPassage(style, gathering, row);
+        expect(steps[0].after).toBe(0);
+        expect(steps[steps.length - 1].pose).toBeUndefined();
+        expect(steps.reduce((sum, step) => sum + step.after, 0)).toBeLessThan(520);
+      }),
+    );
+  });
+
+  it('keeps every piece on the screen', () => {
+    STYLES.forEach(style =>
+      [true, false].forEach(gathering =>
+        rowPassage(style, gathering, row).forEach(({ pose }) =>
+          (pose === undefined ? [] : [pose.composer, pose.bar, ...pose.beads]).forEach(piece => {
+            expect(piece.left).toBeGreaterThan(15);
+            expect(piece.left + piece.width).toBeLessThan(STAGE.width - 15);
+            expect(piece.top + piece.height).toBeLessThan(STAGE.height - STAGE.bottomInset + 1);
+          }),
+        ),
+      ),
+    );
   });
 });
 

@@ -1,12 +1,12 @@
-import { bumpOn, insideOf, LiquidStage, motherRect, moved, Rect, rectAt } from '../liquid/LiquidGeometry';
+import { bumpOn, insideOf, LiquidStage, motherRect, Rect, rectAt } from '../liquid/LiquidGeometry';
+import { oneRow, PassageStyle, RowPose, TabFace, twoRows } from './RowPassage';
 
 /**
- * Who has the bottom of the screen. The tab bar and the composer are both always there; the one
- * that is not needed is a disc, the tabs' at the left and the composer's at the right.
+ * Who has the bottom of the screen. The tab bar and the composer can both always be reached.
  *
  * - `both`: two rows, the composer over the whole tab bar.
- * - `composer`: one row, the tabs a disc.
- * - `tabs`: one row, the composer a disc.
+ * - `composer`: one row. The tab bar is in the composer, which shows the chosen tab's icon.
+ * - `tabs`: one row, the composer a disc at the right.
  */
 export type ConsoleRows = 'both' | 'composer' | 'tabs';
 
@@ -17,12 +17,18 @@ export interface ConsoleSituation {
   panel: ConsolePanel;
   /** At work, which parts the stop button from the composer. */
   working: boolean;
-  /** While something is written the tabs are out of the way, inside the composer. */
+  /** While something is written the tabs' icon is out of the way too. */
   editing: boolean;
+  style: PassageStyle;
+  /** Between one row and two, where the rows are; at rest, where they belong. */
+  pose?: RowPose;
 }
 
 export interface ConsoleLayout {
+  /** The glass of the tab bar, its pieces, and where its icons are. */
   tabs: Rect;
+  beads: readonly Rect[];
+  face: TabFace;
   composer: Rect;
   stop: Rect;
   /** What has grown out of the composer; inside it while nothing has. */
@@ -33,9 +39,7 @@ export interface ConsoleLayout {
 }
 
 const DISC = 52;
-const BAR_HEIGHT = 56;
-/** Between rows, and between discs and what is beside them: out of the reach of a neck. */
-const ROW_GAP = 14;
+/** Between a disc and what is beside it: out of the reach of a neck. */
 const APART = 12;
 /** Between the composer and its stop button: well within it. */
 const JOINED = 5;
@@ -55,27 +59,21 @@ const PANEL_HEIGHTS: Record<ConsolePanel, number> = {
 };
 
 export function consoleLayout(situation: ConsoleSituation, stage: LiquidStage): ConsoleLayout {
-  const { rows, working, editing } = situation;
+  const { rows, working, editing, style } = situation;
   // A composer that is a disc has no room for a panel to grow from.
   const panel = rows === 'tabs' ? 'none' : situation.panel;
   const row = motherRect(stage);
   const end = row.left + row.width;
   const disc = (left: number): Rect => ({ left, top: row.top, width: DISC, height: DISC });
 
-  let tabs = disc(row.left);
-  let composer: Rect;
+  let { composer, bar: tabs, beads, face } = situation.pose ?? (rows === 'both' ? twoRows(row) : oneRow(row, style));
   if (rows === 'tabs') {
     composer = disc(end - DISC);
     tabs = { ...row, width: row.width - DISC - APART };
-  } else if (rows === 'both') {
-    composer = moved(row, 0, -BAR_HEIGHT - ROW_GAP);
-    tabs = { ...row, top: row.top + row.height - BAR_HEIGHT, height: BAR_HEIGHT };
-  } else if (editing) {
-    composer = row;
-    tabs = insideOf(row, row.left, 36);
-  } else {
-    const left = row.left + DISC + APART;
-    composer = { ...row, left, width: end - left };
+    beads = beads.map(() => insideOf(tabs));
+    face = { rect: tabs, whole: true, shown: true };
+  } else if (editing || panel === 'voice') {
+    face = { ...face, shown: false };
   }
 
   if (panel === 'voice') {
@@ -83,7 +81,9 @@ export function consoleLayout(situation: ConsoleSituation, stage: LiquidStage): 
     const middle = { x: composer.left + composer.width / 2, y: composer.top + composer.height - 48 };
     const drop = rectAt(middle.x, middle.y, 96, 96);
     return {
-      tabs,
+      tabs: insideOf(drop),
+      beads: beads.map(() => insideOf(drop)),
+      face,
       composer: drop,
       stop: insideOf(drop),
       panel: insideOf(drop),
@@ -112,7 +112,7 @@ export function consoleLayout(situation: ConsoleSituation, stage: LiquidStage): 
     grown = { ...over, width: over.width - taking - JOINED };
     second = { ...over, left: over.left + over.width - taking, width: taking };
   }
-  return { tabs, composer, stop, panel: grown, second, third: hidden };
+  return { tabs, beads, face, composer, stop, panel: grown, second, third: hidden };
 }
 
 /** The swelling of the effort panel under the knob, `value` of the way along it. */

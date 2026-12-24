@@ -120,8 +120,8 @@ export abstract class LiquidIdea<
   protected abstract onSend(text: string): void;
 
   private onDraftChange = (event: EditTextEvent): void => this.setState({ draft: event.text } as State);
-  private onEditBegin = (): void => this.setState({ editing: true } as State);
-  private onEditEnd = (): void => this.setState({ editing: false } as State);
+  private onEditBegin = (): void => this.flow({ editing: true } as Partial<State>);
+  private onEditEnd = (): void => this.flow({ editing: false } as Partial<State>);
 
   protected send = (): void => {
     const text = this.state.draft.trim() || this.sample;

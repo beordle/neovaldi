@@ -14,6 +14,7 @@ import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosit
 import { LiquidStage, MARGIN, motherRect } from '../liquid/LiquidGeometry';
 import { liquidSurfaces, SurfaceKind } from '../liquid/LiquidSurface';
 import { CONSOLE_TALK, MINE } from './ConsoleContent';
+import { PassageStyle } from './RowPassage';
 import { ConsoleDock, ConsoleTab } from './ConsoleDock';
 
 export interface ConsoleScreenViewModel {
@@ -30,6 +31,7 @@ interface ConsoleScreenState {
   dark: boolean;
   slow: boolean;
   surface: SurfaceKind;
+  passage: PassageStyle;
   position: ConversationPosition;
   said: readonly ChatEntry[];
 }
@@ -44,6 +46,13 @@ const SURFACES: readonly { kind: SurfaceKind; label: string }[] = [
   { kind: 'ground', label: '磨砂' },
   { kind: 'glass', label: '玻璃' },
   { kind: 'solid', label: '实底' },
+];
+
+const PASSAGES: readonly { style: PassageStyle; label: string }[] = [
+  { style: 'draw', label: '吸入' },
+  { style: 'drip', label: '垂滴' },
+  { style: 'press', label: '合流' },
+  { style: 'beads', label: '珠串' },
 ];
 
 const COLUMN_WIDTH = 430;
@@ -65,6 +74,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
     dark: false,
     slow: false,
     surface: 'mixed',
+    passage: 'draw',
     position: CONVERSATION_START,
     said: CONSOLE_TALK,
   };
@@ -83,12 +93,13 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
   private takePulls = (): void => undefined;
   private onTab = (tab: number): void => {
     if (tab !== this.state.tab) {
-      this.animate(GlassMotion.bouncy, () => this.setState({ tab }));
+      this.animate(GlassMotion.settle, () => this.setState({ tab }));
     }
   };
   private onToggleSlow = (): void => this.setState({ slow: !this.state.slow });
   private onSurface = (index: number): void =>
     this.animate(GlassMotion.settle, () => this.setState({ surface: SURFACES[index].kind }));
+  private onPassage = (index: number): void => this.setState({ passage: PASSAGES[index].style });
   private onToggleDark = (): void => {
     const dark = !this.state.dark;
     this.setState({ dark });
@@ -106,7 +117,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
     const { width, height, tab, dark, slow, surface, said, position, keyboardInset } = this.state;
     const palette = chatPalette(dark);
     const top = Math.max(12, (this.viewModel?.safeAreaTop ?? 0) + 6);
-    const headerEnd = top + HEADER_HEIGHT;
+    const headerEnd = top + HEADER_HEIGHT * 2 + 8;
     const stage: LiquidStage = {
       width: Math.min(width, COLUMN_WIDTH),
       height,
@@ -153,6 +164,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
                 tabs={TABS}
                 tab={tab}
                 onTab={this.onTab}
+                passage={this.state.passage}
               />
             ) : undefined}
             {this.renderHeader(top)}
@@ -164,7 +176,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
   }
 
   private renderHeader(top: number): void {
-    const { dark, slow, surface } = this.state;
+    const { dark, slow, surface, passage } = this.state;
     const palette = chatPalette(dark);
     const button = {
       ...GlassMaterials.chrome,
@@ -198,6 +210,16 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
       <LiquidGlass {...button} accessibilityLabel={dark ? '切换到浅色' : '切换到深色'} onTap={this.onToggleDark}>
         <label value={dark ? '亮' : '暗'} font={systemBoldFont(13)} color={palette.ink} />
       </LiquidGlass>
+    </layout>;
+    <layout position="absolute" left={0} right={0} top={top + HEADER_HEIGHT + 8} alignItems="center">
+      <layout width={224}>
+        <GlassSegmentedControl
+          labels={PASSAGES.map(({ label }) => label)}
+          selectedIndex={PASSAGES.findIndex(({ style }) => style === passage)}
+          onChange={this.onPassage}
+          accessibilityLabel="一行和两行的切换"
+        />
+      </layout>
     </layout>;
   }
 }
