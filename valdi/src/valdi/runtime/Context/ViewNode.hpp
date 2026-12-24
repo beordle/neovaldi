@@ -202,27 +202,39 @@ public:
     /**
      * Given a position in this ViewNode's coordinate space,
      * returns the position from the root as if the ViewNode was in LTR.
+     * The layout frames are summed: scroll offsets, translations and scales on the way are left
+     * out, so this is a place in the layout, not where the point shows. For that, use
+     * convertSelfVisualToRootVisual, then convertRootVisualToDirectionAgnostic.
      */
     Point convertPointToAbsoluteDirectionAgnostic(const Point& directionDependentPoint) const;
 
     /**
+     * Given a position as it visually appears from the root, counted from the left (see
+     * convertSelfVisualToRootVisual), returns it counted from the leading edge of the root in
+     * this ViewNode's direction: from the right for a right-to-left ViewNode, as
+     * convertPointToRelativeDirectionAgnostic counts inside the ViewNode itself.
+     */
+    Point convertRootVisualToDirectionAgnostic(const Point& rootDirectionDependentVisual) const;
+
+    /**
      * Given a position in this ViewNode's coordinate space,
      * returns the position as it visually appears in its parent,
-     * taking in account LTR or RTL direction, translations and scroll offsets.
+     * taking in account LTR or RTL direction, translations, scales and scroll offsets.
      */
     Point convertSelfVisualToParentVisual(const Point& directionDependentVisual) const;
 
     /**
      * Given a position in the ViewNode's parent coordinate space,
      * returns the same position in the current ViewNode's coordinate space,
-     * taking in account LTR or RTL direction, translations and scroll offsets.
+     * taking in account LTR or RTL direction, translations, scales and scroll offsets.
      */
     Point convertParentVisualToSelfVisual(const Point& directionDependentVisual) const;
 
     /**
      * Given a position in this ViewNode's coordinate space,
      * returns the visual position as it visually appears from the root,
-     * taking in account LTR or RTL direction, translations and scroll offsets.
+     * taking in account LTR or RTL direction, translations, scales and scroll offsets.
+     * Rotation is not known to the ViewNode and is left out.
      */
     Point convertSelfVisualToRootVisual(const Point& directionDependentVisual) const;
 

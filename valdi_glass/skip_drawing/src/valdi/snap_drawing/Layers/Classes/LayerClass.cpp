@@ -447,6 +447,14 @@ static void populatePoint(const Point& point, const String& xKey, const String& 
     value.setMapValue(yKey, Valdi::Value(static_cast<double>(point.y)));
 }
 
+// The absolute position an event reports for a point of the window: where it is on screen, which the layer
+// tree knows through every scroll offset, transform and frame in flight on the way up, counted from the
+// leading edge of the root like every position TypeScript is given. Never summed from layout frames.
+static Point absolutePoint(const Valdi::ViewNode& viewNode, const Point& pointInWindow) {
+    auto absolute = viewNode.convertRootVisualToDirectionAgnostic(Valdi::Point(pointInWindow.x, pointInWindow.y));
+    return Point::make(absolute.x, absolute.y);
+}
+
 static void populateTouchEvent(const GestureRecognizer& gestureRecognizer, Valdi::Value& value) {
     static auto kState = STRING_LITERAL("state");
     static auto kX = STRING_LITERAL("x");
@@ -480,10 +488,7 @@ static void populateTouchEvent(const GestureRecognizer& gestureRecognizer, Valdi
             auto valdiPoint = Valdi::Point(location.x, location.y);
             auto adjustedLocation = viewNode->convertPointToRelativeDirectionAgnostic(valdiPoint);
             location = Point(adjustedLocation.x, adjustedLocation.y);
-            // The absolute point stays the gesture's own location in the window, which counts from
-            // the left in either direction. Summing layout frames up the tree instead would leave
-            // out every scroll offset and transform on the way, so inside a scrolled list it names
-            // a place in the content, not where the finger is on screen.
+            locationInWindow = absolutePoint(*viewNode, locationInWindow);
         }
     }
 
@@ -821,15 +826,6 @@ void LayerClass::reset_onTouchEnd(Layer& view, const AttributeContext& /*context
     removeGestureRecognizerIfNeeded<TouchGestureRecognizer>(view, touchGesture);
 }
 
-// Where a point of `layer` is in the window, through every scroll offset and transform on the way up.
-static Point pointInWindow(Layer& layer, Point point) {
-    for (auto current = Valdi::strongSmallRef(&layer); current != nullptr;
-         current = Valdi::castOrNull<Layer>(current->getParent())) {
-        point = current->convertPointToParent(point);
-    }
-    return point;
-}
-
 static void populateHoverEvent(Layer& layer,
                                const Valdi::ViewNode& viewNode,
                                const HoverEvent& event,
@@ -845,9 +841,7 @@ static void populateHoverEvent(Layer& layer,
     auto valdiPoint = Valdi::Point(event.location.x, event.location.y);
     auto relative = viewNode.convertPointToRelativeDirectionAgnostic(valdiPoint);
     populatePoint(Point(relative.x, relative.y), kX, kY, value);
-    // Where the pointer is on screen, as a touch reports it: counted from the left in either direction, and
-    // not summed from layout frames, which would leave out the scroll offsets on the way.
-    populatePoint(pointInWindow(layer, event.location), kAbsoluteX, kAbsoluteY, value);
+    populatePoint(absolutePoint(viewNode, layer.convertPointToWindow(event.location)), kAbsoluteX, kAbsoluteY, value);
 }
 
 static void populateDetachedHoverExit(Valdi::Value& value) {

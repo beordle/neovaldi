@@ -2,6 +2,8 @@
 
 #include "TestGestureUtils.hpp"
 
+#include <cmath>
+
 using namespace Valdi;
 
 namespace snap::drawing {
@@ -41,6 +43,89 @@ TEST(Layer, canResolveCoordinates) {
     result = middleView->convertPointToLayer(Point::make(-3, 10), leafView);
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(Point::make(-10, 1), result.value());
+}
+
+static void expectPointNear(const Point& expected, const Point& actual) {
+    EXPECT_NEAR(expected.x, actual.x, 0.001f);
+    EXPECT_NEAR(expected.y, actual.y, 0.001f);
+}
+
+TEST(Layer, canResolveCoordinatesWithRotation) {
+    auto rootView = createView(0, 0, 200, 200);
+    // A bar 100 wide and 20 high whose centre is at (100, 100), turned a quarter turn clockwise: on screen it
+    // covers 90..110 across and 50..150 down.
+    auto bar = createView(50, 90, 100, 20);
+    auto leafView = createView(80, 5, 10, 10);
+
+    rootView->addChild(bar);
+    bar->addChild(leafView);
+    bar->setRotation(static_cast<Scalar>(M_PI / 2.0));
+
+    // The bar's left end is at the top, its right end at the bottom, its top edge on the right.
+    expectPointNear(Point::make(110, 50), bar->convertPointToParent(Point::make(0, 0)));
+    expectPointNear(Point::make(110, 150), bar->convertPointToParent(Point::make(100, 0)));
+    expectPointNear(Point::make(90, 50), bar->convertPointToParent(Point::make(0, 20)));
+    expectPointNear(Point::make(100, 100), bar->convertPointToParent(Point::make(50, 10)));
+
+    expectPointNear(Point::make(0, 0), bar->convertPointFromParent(Point::make(110, 50)));
+    expectPointNear(Point::make(50, 10), bar->convertPointFromParent(Point::make(100, 100)));
+
+    auto frame = bar->getVisualFrame();
+    EXPECT_NEAR(90, frame.left, 0.001f);
+    EXPECT_NEAR(50, frame.top, 0.001f);
+    EXPECT_NEAR(110, frame.right, 0.001f);
+    EXPECT_NEAR(150, frame.bottom, 0.001f);
+
+    // The leaf's corner (80, 5) in the bar is 80 down the bar and 5 in from its right edge.
+    expectPointNear(Point::make(105, 130), leafView->convertPointToWindow(Point::make(0, 0)));
+    expectPointNear(Point::make(3, 4), leafView->convertPointFromWindow(leafView->convertPointToWindow(Point::make(3, 4))));
+
+    // A touch lands on the bar where it shows, and not where it would lie unturned.
+    EXPECT_EQ(bar, rootView->getLayerAtPoint(Point::make(100, 60)));
+    EXPECT_EQ(rootView, rootView->getLayerAtPoint(Point::make(60, 100)));
+    EXPECT_EQ(leafView, rootView->getLayerAtPoint(Point::make(100, 135)));
+}
+
+TEST(Layer, aConversionToALayerElsewhereLeavesNothingBehind) {
+    auto rootView = createView(0, 0, 100, 100);
+    auto child = createView(10, 10, 50, 50);
+    rootView->addChild(child);
+    auto elsewhere = createView(40, 40, 50, 50);
+    auto elsewhereChild = createView(5, 5, 10, 10);
+    elsewhere->addChild(elsewhereChild);
+
+    // As for a view taken out of the tree while a finger is on it.
+    ASSERT_FALSE(rootView->convertPointToLayer(Point::make(30, 30), elsewhereChild).has_value());
+
+    auto result = rootView->convertPointToLayer(Point::make(30, 30), child);
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(Point::make(20, 20), result.value());
+}
+
+TEST(Layer, canResolveCoordinatesToAndFromTheWindow) {
+    auto rootView = createView(25, 25, 400, 400);
+    auto middleView = createView(20, 30, 300, 300);
+    auto leafView = createView(100, 20, 50, 50);
+
+    rootView->addChild(middleView);
+    middleView->addChild(leafView);
+
+    middleView->setTranslationX(10);
+    middleView->setTranslationY(5);
+    middleView->setScaleX(0.5f);
+    middleView->setScaleY(0.5f);
+    leafView->setRotation(static_cast<Scalar>(M_PI));
+
+    // The leaf's centre (125, 45) in the middle view; scaled by a half about the middle view's centre
+    // (150, 150) that is (137.5, 97.5); moved by its frame and translation, (167.5, 132.5); in the window,
+    // (192.5, 157.5). Turned half a turn, the leaf's corner is 12.5 beyond its centre on both axes.
+    expectPointNear(Point::make(192.5f, 157.5f), leafView->convertPointToWindow(Point::make(25, 25)));
+    expectPointNear(Point::make(205, 170), leafView->convertPointToWindow(Point::make(0, 0)));
+    expectPointNear(Point::make(0, 0), leafView->convertPointFromWindow(Point::make(205, 170)));
+
+    auto inLeaf = rootView->convertPointToLayer(Point::make(205 - 25, 170 - 25), leafView);
+    ASSERT_TRUE(inLeaf.has_value());
+    expectPointNear(Point::make(0, 0), inLeaf.value());
 }
 
 TEST(Layer, canResolveCoordinatesWithTranslate) {

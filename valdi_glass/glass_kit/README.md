@@ -629,13 +629,13 @@ private onSort = (sort: GlassTableSort): void => {
 
 挂在别的元素上的表面（菜单、气泡）放在哪里。
 
-- `GlassAnchor`：被挂元素的位置（`x`、`y`、`width`、`height`，自浮层左上角量）。`anchorOfTap(tap, size)` 由一次点击算出它：触摸在元素内和在根内的坐标之差是元素的原点，`size` 是元素 `onLayout` 报的尺寸。
-- `hangFrom(anchor, width, height, bounds, gap, rightToLeft = false)`：`width`×`height` 的表面挂在锚点下方、尾边对齐（从左到右的布局里是右边），只挪动到留在 `bounds`（`GlassAnchorBounds`：`width`、`height` 和要留的 `top`、`bottom`、`side` 边距）之内为止；下方放不下就挂到上方。返回 `{ left, top }`，给 `placement="free"` 的浮层里绝对定位的内容用。**布局方向**：锚点用的是触摸的坐标，任何布局方向下都从屏幕左边量；`left` 属性不是，从右到左的布局里它从右边量。所以从右到左时传 `rightToLeft`（一般是 `Device.isRTL()`；浮层外面设了 `direction` 的话按那个）：函数在屏幕上找好位置，再换成那种布局读得懂的 `left`，并改成左边对齐。`bounds.width` 必须是浮层自己的宽度。
+- `GlassAnchor`：被挂元素的位置（`x`、`y`、`width`、`height`），用布局自己的坐标：自根的顶边和**起始边**量，从左到右的布局里是左边，从右到左的布局里是右边。元素被告知的位置（触摸的 `x`、`absoluteX`，`onLayout` 的帧）和它设置的位置（`left`）全都这样量，所以锚点从前者到后者不用换算（各个坐标空间见 [`docs/coordinates.md`](../docs/coordinates.md)）。`anchorOfTap(tap, size)` 由一次点击算出它：触摸在元素内和在根内的坐标之差是元素的原点，`size` 是元素 `onLayout` 报的尺寸。
+- `hangFrom(anchor, width, height, bounds, gap)`：`width`×`height` 的表面挂在锚点下方、尾边对齐（从左到右的布局里是右边，从右到左的布局里是左边），只挪动到留在 `bounds`（`GlassAnchorBounds`：`width`、`height` 和要留的 `top`、`bottom`、`side` 边距）之内为止；下方放不下就挂到上方。返回 `{ left, top }`，给 `placement="free"` 的浮层里绝对定位的内容用。`left` 和锚点一样自起始边量，两种布局方向用同一套算术，不需要告诉它方向。浮层要盖满根，`bounds.width` 必须是浮层自己的宽度。
 - `GlassAnchors<Id>`、`anchorsPresenting(anchors, id, anchor)`：一组呈现各自上次呈现时的锚点。锚点从呈现起属于那次呈现，直到它再次被呈现：离场途中位置不变（不管后面又呈现了什么），不带锚点再呈现时不会沿用旧位置。应用把这张表放在状态里，呈现前用 `anchorsPresenting` 更新它。
 - `resizeDismisses(open, anchored, previous, next)`：`GlassOverlay` 的 `anchored` 用的判断，第一次量到尺寸不算变化。
 
 ```tsx
-const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, MENU_HEIGHT, bounds, 8, Device.isRTL());
+const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, MENU_HEIGHT, bounds, 8);
 <GlassOverlay open={open} onDismiss={onDismiss} placement={place === undefined ? 'center' : 'free'} anchored={place !== undefined}>
   <LiquidGlass {...GlassMaterials.menu} position={place === undefined ? undefined : 'absolute'} left={place?.left} top={place?.top} width={MENU_WIDTH} />
 </GlassOverlay>;
@@ -1182,7 +1182,7 @@ class Drawer extends StatefulComponent<{}, { offset: number }> {
 |---|---|
 | `begins` | `'touch'`（默认）：手指落下的瞬间开始，给跑到手指处的拇指或填充用。`'move'`：手指走过系统的拖动距离后才开始；不动的触摸留给同一元素或其内部元素的 `onTap`，并从周围的滚动手里拿走这次触摸 |
 | `axis` | 元素行进的轴（`DragAxis`：`'horizontal' \| 'vertical'`），可以是值或函数。不给则两个方向都拖 |
-| `direction` | 只对 `begins: 'move'`：手指必须朝这个方向出发才开始拖（`DragDirection`：`'up' \| 'down' \| 'left' \| 'right'`），给反方向拖没有用处的元素。隐含了轴。给函数时每次要开始拖之前问一次，返回 `undefined` 表示哪边都行 |
+| `direction` | 只对 `begins: 'move'`：手指必须朝这个方向出发才开始拖（`DragDirection`：`'up' \| 'down' \| 'left' \| 'right'`），给反方向拖没有用处的元素。`'left'`、`'right'` 是布局的左右，和 `left` 属性、`deltaX` 一样：从右到左的布局里 `'left'` 朝屏幕右边。隐含了轴。给函数时每次要开始拖之前问一次，返回 `undefined` 表示哪边都行 |
 | `enabled` | 只对 `begins: 'move'`：此刻能否开始拖，每次要开始时问。返回 `false` 把触摸留给周围的滚动。默认总是可以 |
 | `claimsScroll` | 只对 `begins: 'touch'`：手指一走，是否同时不让周围的滚动动。沿页面滚动方向拖的元素需要它 |
 | `settle` | `onEnd` 所在的弹簧，默认 `GlassMotion.settle` |

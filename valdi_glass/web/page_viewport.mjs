@@ -6,8 +6,9 @@
 //     viewport.refresh()        reads the window again; true when w, h or dpr changed
 //     viewport.applyToCanvas()  sizes the canvas backing store to w × h × dpr
 //     viewport.readSafeArea()   { top, right, bottom, left } in points
-//   followViewport(mod, viewport)
-//     tells the engine its safe area, then keeps the engine and the canvas at the window's size
+//   followViewport(mod, viewport) -> { sync() }
+//     tells the engine its safe area, then keeps the engine and the canvas at the window's
+//     size. The frame loop calls sync() before each step: it catches a change of density alone
 
 // A negative layout mode lets the engine pick the phone or desktop layout from the width.
 export const AUTO_LAYOUT = -1;
@@ -105,4 +106,16 @@ export function followViewport(mod, viewport) {
   window.addEventListener('orientationchange', onViewportChanged);
   // Nothing should be able to scroll the page, but a stray scroll would misplace every touch.
   window.addEventListener('scroll', () => window.scrollTo(0, 0));
+
+  // The density can change alone, as when the window is dragged to another display, and then no
+  // event need come of it: not `resize`, and a `resolution` media query is not told by every
+  // way a browser has to change it. Reading it costs nothing, so it is read each frame.
+  let density = window.devicePixelRatio;
+  return {
+    sync() {
+      if (window.devicePixelRatio === density) return;
+      density = window.devicePixelRatio;
+      onViewportChanged();
+    },
+  };
 }

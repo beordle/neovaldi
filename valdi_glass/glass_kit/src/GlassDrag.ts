@@ -62,7 +62,11 @@ export interface DragRelease extends DragSample {
 
 export type DragAxis = 'horizontal' | 'vertical';
 
-/** The way a finger sets off, on screen. */
+/**
+ * The way a finger sets off. `left` and `right` are layout's, like the `left` attribute and
+ * every `x` and `deltaX` an element is given: in a right-to-left layout `left` is toward the
+ * right of the screen.
+ */
 export type DragDirection = 'up' | 'down' | 'left' | 'right';
 
 /** A setting given as a value, or as a function for one that depends on the component's state. */
@@ -301,7 +305,7 @@ export class DragGesture {
   };
 
   // A drag that begins once the finger has moved: the touch reports the finger landing and
-  // leaving, the drag recogniser everything between, measured on screen from where it took over.
+  // leaving, the drag recogniser everything between, measured in the root from where it took over.
   private onTouchStart = (event: TouchEvent): void => {
     if (this.owner.isDestroyed()) {
       return;
@@ -335,8 +339,8 @@ export class DragGesture {
 
   /**
    * Whether the end of a touch is a scroll around the element taking it. The engine reports that
-   * exactly as it reports a finger lifting, so it is told by where the touch ended. Measured on
-   * screen: the element may be scaled while held. A drag that claims the scroll keeps it still,
+   * exactly as it reports a finger lifting, so it is told by where the touch ended. Measured in
+   * the root: the element may be scaled while held. A drag that claims the scroll keeps it still,
    * so its touch is never taken.
    */
   private takenByScroll(event: TouchEvent): boolean {

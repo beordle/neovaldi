@@ -26,6 +26,7 @@
 #include "include/core/SkBlendMode.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 
 namespace snap::drawing {
@@ -898,6 +899,7 @@ std::optional<Point> Layer::convertPointToLayer(Point point, const Valdi::Ref<La
         }
 
         if (current == nullptr) {
+            descendants.clear();
             return std::nullopt;
         }
 
@@ -915,13 +917,28 @@ std::optional<Point> Layer::convertPointToLayer(Point point, const Valdi::Ref<La
     return point;
 }
 
+// Turns `point` about `center` by `radians`, the way updateMatrix turns what the layer draws.
+static Point rotateAbout(const Point& point, const Point& center, Scalar radians) {
+    auto sine = std::sin(radians);
+    auto cosine = std::cos(radians);
+    auto dx = point.x - center.x;
+    auto dy = point.y - center.y;
+    return Point::make(center.x + dx * cosine - dy * sine, center.y + dx * sine + dy * cosine);
+}
+
+Point Layer::getCenterInParent() const {
+    return Point::make(_frame.left + _frame.width() / 2.0f + _translation.width,
+                       _frame.top + _frame.height() / 2.0f + _translation.height);
+}
+
 Point Layer::convertPointFromParent(const Point& point) {
-    // TODO(simon): Take in account rotation
+    // The inverse of what updateMatrix applies: the rotation comes off first, then translation and scale.
+    auto unrotated = _rotation != 0.0f ? rotateAbout(point, getCenterInParent(), -_rotation) : point;
 
     if (_hasScale) {
         auto offset = getOffsetInParent();
 
-        auto convertedPoint = point.makeOffset(-offset.x, -offset.y);
+        auto convertedPoint = unrotated.makeOffset(-offset.x, -offset.y);
 
         if (_scaleX != 0.0f) {
             convertedPoint.x /= _scaleX;
@@ -937,8 +954,22 @@ Point Layer::convertPointFromParent(const Point& point) {
 
         return convertedPoint;
     } else {
-        return point.makeOffset(-(_frame.left + _translation.width), -(_frame.top + _translation.height));
+        return unrotated.makeOffset(-(_frame.left + _translation.width), -(_frame.top + _translation.height));
     }
+}
+
+Point Layer::convertPointToWindow(const Point& point) {
+    auto converted = point;
+    for (auto current = Valdi::strongSmallRef(this); current != nullptr;
+         current = Valdi::castOrNull<Layer>(current->getParent())) {
+        converted = current->convertPointToParent(converted);
+    }
+    return converted;
+}
+
+Point Layer::convertPointFromWindow(const Point& point) {
+    auto parent = Valdi::castOrNull<Layer>(getParent());
+    return convertPointFromParent(parent != nullptr ? parent->convertPointFromWindow(point) : point);
 }
 
 const Rect& Layer::getVisualFrame() {
@@ -964,7 +995,17 @@ Point Layer::getOffsetInParent() const {
 }
 
 Rect Layer::convertRectToParent(const Rect& rect) {
-    // TODO(simon): Take in account rotation
+    if (_rotation != 0.0f) {
+        // A turned rect is no rect: what is returned is the box around its four corners.
+        auto topLeft = convertPointToParent(Point::make(rect.left, rect.top));
+        auto topRight = convertPointToParent(Point::make(rect.right, rect.top));
+        auto bottomLeft = convertPointToParent(Point::make(rect.left, rect.bottom));
+        auto bottomRight = convertPointToParent(Point::make(rect.right, rect.bottom));
+        return Rect::makeLTRB(std::min({topLeft.x, topRight.x, bottomLeft.x, bottomRight.x}),
+                              std::min({topLeft.y, topRight.y, bottomLeft.y, bottomRight.y}),
+                              std::max({topLeft.x, topRight.x, bottomLeft.x, bottomRight.x}),
+                              std::max({topLeft.y, topRight.y, bottomLeft.y, bottomRight.y}));
+    }
 
     if (_hasScale) {
         auto convertedRect =
@@ -978,16 +1019,14 @@ Rect Layer::convertRectToParent(const Rect& rect) {
 }
 
 Point Layer::convertPointToParent(const Point& point) {
-    // TODO(simon): Take in account rotation
+    // What updateMatrix applies to what the layer draws: scale about the centre, translation, then rotation
+    // about the centre.
+    auto origin = _hasScale ? getOffsetInParent() :
+                              Point::make(_frame.left + _translation.width, _frame.top + _translation.height);
+    auto convertedPoint = _hasScale ? Point::make(point.x * _scaleX, point.y * _scaleY).makeOffset(origin.x, origin.y) :
+                                      point.makeOffset(origin.x, origin.y);
 
-    if (_hasScale) {
-        auto convertedPoint = Point::make(point.x * _scaleX, point.y * _scaleY);
-
-        auto offset = getOffsetInParent();
-        return convertedPoint.makeOffset(offset.x, offset.y);
-    } else {
-        return point.makeOffset(_frame.left + _translation.width, _frame.top + _translation.height);
-    }
+    return _rotation != 0.0f ? rotateAbout(convertedPoint, getCenterInParent(), _rotation) : convertedPoint;
 }
 
 void Layer::setVisualFrameDirty() {

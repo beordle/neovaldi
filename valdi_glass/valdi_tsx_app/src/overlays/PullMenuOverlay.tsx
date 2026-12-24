@@ -1,4 +1,3 @@
-import { Device } from 'valdi_core/src/Device';
 import { GlassAnchor, GlassAnchorBounds, hangFrom } from 'glass_kit/src/GlassAnchor';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
@@ -55,7 +54,7 @@ export class PullMenuOverlay extends PresentedOverlay<PullMenuViewModel> {
 
   onRender(): void {
     const { open, anchor, bounds, gap, onDismiss } = this.viewModel;
-    const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, MENU_HEIGHT, bounds, gap, Device.isRTL());
+    const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, MENU_HEIGHT, bounds, gap);
     const { panelTint, secondaryText, accentText, destructiveText, modalScrim } = this.themeSource.resolve();
     const { activeMaterial } = this.opticsSource.resolve();
     const { choice: menuChoice, badgeCount } = this.pullMenuSource.resolve();

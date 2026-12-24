@@ -3193,6 +3193,155 @@ TEST(ViewNode, canResolveVisualPoints) {
     ASSERT_EQ(Point(2, 0), scrollContainer->convertSelfVisualToParentVisual(scrollContainer->getBoundsOriginPoint()));
 }
 
+// A target inside a horizontal scroll, inside a page that is translated and scaled, inside a vertical scroll:
+// every kind of thing that moves a node without changing a layout frame, on one path to the root.
+struct NestedCoordinateSpaces {
+    ViewNodeTestsDependencies utils;
+    Ref<ViewNode> root = utils.createRootView();
+    Ref<ViewNode> outer = utils.createScroll();
+    Ref<ViewNode> page = utils.createLayout();
+    Ref<ViewNode> inner = utils.createScroll();
+    Ref<ViewNode> strip = utils.createLayout();
+    Ref<ViewNode> target = utils.createLayout();
+
+    explicit NestedCoordinateSpaces(LayoutDirection direction) {
+        utils.setViewNodeFrame(outer, 20, 30, 300, 300);
+        utils.setViewNodeAttribute(outer, "flexDirection", Value(STRING_LITERAL("column")));
+        utils.setViewNodeAttribute(page, "width", Value(300.0));
+        utils.setViewNodeAttribute(page, "height", Value(1000.0));
+        utils.setViewNodeFrame(inner, 40, 200, 200, 200);
+        utils.setViewNodeAttribute(inner, "flexDirection", Value(STRING_LITERAL("row")));
+        utils.setViewNodeAttribute(strip, "width", Value(800.0));
+        utils.setViewNodeAttribute(strip, "height", Value(200.0));
+        utils.setViewNodeFrame(target, 100, 20, 50, 50);
+
+        root->appendChild(utils.getViewTransactionScope(), outer);
+        outer->appendChild(utils.getViewTransactionScope(), page);
+        page->appendChild(utils.getViewTransactionScope(), inner);
+        inner->appendChild(utils.getViewTransactionScope(), strip);
+        strip->appendChild(utils.getViewTransactionScope(), target);
+
+        root->performLayout(utils.getViewTransactionScope(), Size(400, 400), direction);
+
+        outer->setScrollContentOffset(utils.getViewTransactionScope(), Point(0, 100), false);
+        inner->setScrollContentOffset(utils.getViewTransactionScope(), Point(60, 0), false);
+        page->setTranslationX(10, false);
+        page->setTranslationY(5, false);
+        page->setScaleX(0.5f);
+        page->setScaleY(0.5f);
+    }
+};
+
+static void assertPointNear(const Point& expected, const Point& actual) {
+    ASSERT_NEAR(expected.x, actual.x, 0.001f);
+    ASSERT_NEAR(expected.y, actual.y, 0.001f);
+}
+
+// Where the point (10, 15) of the target shows, worked out by hand from the leading edge of the root:
+//   in the strip        (100 + 10, 20 + 15)                             = (110, 35)
+//   in the inner scroll scrolled by 60                                  = (50, 35)
+//   in the page         (40 + 50, 200 + 35)                             = (90, 235)
+//   scaled by a half about the page's centre (150, 500)                 = (120, 367.5)
+//   translated by (10, 5), in the outer scroll's content                = (130, 372.5)
+//   in the outer scroll scrolled by 100                                 = (130, 272.5)
+//   in the root         (20 + 130, 30 + 272.5)                          = (150, 302.5)
+TEST(ViewNode, visualPointGoesThroughScrollOffsetsTranslationAndScale) {
+    NestedCoordinateSpaces tree(LayoutDirectionLTR);
+
+    ASSERT_EQ(Frame(100, 20, 50, 50), tree.target->getDirectionAgnosticFrame());
+    ASSERT_EQ(Point(0, 100), tree.outer->getDirectionAgnosticScrollContentOffset());
+    ASSERT_EQ(Point(60, 0), tree.inner->getDirectionAgnosticScrollContentOffset());
+
+    assertPointNear(Point(150, 302.5f), tree.target->convertSelfVisualToRootVisual(Point(10, 15)));
+    // Which is how a left-to-right node counts it too.
+    assertPointNear(Point(150, 302.5f), tree.target->convertRootVisualToDirectionAgnostic(Point(150, 302.5f)));
+}
+
+TEST(ViewNode, absolutePointIsCountedFromTheLeadingEdgeInRTL) {
+    NestedCoordinateSpaces tree(LayoutDirectionRTL);
+
+    ASSERT_EQ(Frame(100, 20, 50, 50), tree.target->getDirectionAgnosticFrame());
+    ASSERT_EQ(Point(0, 100), tree.outer->getDirectionAgnosticScrollContentOffset());
+    ASSERT_EQ(Point(60, 0), tree.inner->getDirectionAgnosticScrollContentOffset());
+
+    // The mirror image of the left-to-right tree: the same point is 10 from the target's right edge, and shows
+    // 150 from the root's right edge, which is 250 from its left.
+    auto pointInTarget = Point(50 - 10, 15);
+    assertPointNear(Point(10, 15), tree.target->convertPointToRelativeDirectionAgnostic(pointInTarget));
+    assertPointNear(Point(400 - 150, 302.5f), tree.target->convertSelfVisualToRootVisual(pointInTarget));
+    assertPointNear(Point(150, 302.5f), tree.target->convertRootVisualToDirectionAgnostic(Point(250, 302.5f)));
+}
+
+// Only a part of the tree is right to left: its nodes count from the right, inside themselves and in the root
+// alike, so the difference of the two is still where the node starts.
+TEST(ViewNode, absolutePointFollowsTheDirectionOfTheNodeNotOfTheRoot) {
+    ViewNodeTestsDependencies utils;
+    auto root = utils.createRootView();
+    auto wrapper = utils.createLayout();
+    auto target = utils.createLayout();
+    utils.setViewNodeFrame(wrapper, 0, 0, 400, 400);
+    utils.setViewNodeAttribute(wrapper, "direction", Value(STRING_LITERAL("rtl")));
+    utils.setViewNodeFrame(target, 100, 20, 50, 50);
+    root->appendChild(utils.getViewTransactionScope(), wrapper);
+    wrapper->appendChild(utils.getViewTransactionScope(), target);
+    root->performLayout(utils.getViewTransactionScope(), Size(400, 400), LayoutDirectionLTR);
+
+    ASSERT_FALSE(root->isRightToLeft());
+    ASSERT_TRUE(target->isRightToLeft());
+
+    auto pointInTarget = Point(50 - 10, 15);
+    assertPointNear(Point(10, 15), target->convertPointToRelativeDirectionAgnostic(pointInTarget));
+    auto inRoot = target->convertSelfVisualToRootVisual(pointInTarget);
+    assertPointNear(Point(400 - 100 - 10, 35), inRoot);
+    assertPointNear(Point(100 + 10, 35), target->convertRootVisualToDirectionAgnostic(inRoot));
+    // Where nothing scrolls or is transformed, the sum of the layout frames says the same.
+    assertPointNear(Point(100 + 10, 35), target->convertPointToAbsoluteDirectionAgnostic(pointInTarget));
+}
+
+TEST(ViewNode, visualPointOfAScrollIsCountedFromTheOriginOfItsBounds) {
+    NestedCoordinateSpaces tree(LayoutDirectionLTR);
+
+    // A scrolling node counts its own points from the origin of its bounds, which moves as it scrolls. The
+    // corner of the scroll itself stays where it is laid out.
+    assertPointNear(Point(20, 30),
+                    tree.outer->convertSelfVisualToRootVisual(tree.outer->getBoundsOriginPoint()));
+    assertPointNear(Point(20, 130), tree.outer->convertSelfVisualToRootVisual(Point(0, 200)));
+}
+
+TEST(ViewNode, visualConversionsAreInversesThroughScaleAndScroll) {
+    NestedCoordinateSpaces tree(LayoutDirectionLTR);
+
+    for (const auto& node : {tree.outer, tree.page, tree.inner, tree.strip, tree.target}) {
+        auto inParent = node->convertSelfVisualToParentVisual(Point(12, 34));
+        assertPointNear(Point(12, 34), node->convertParentVisualToSelfVisual(inParent));
+    }
+    // The page's centre is where it was laid out, moved by the translation only.
+    assertPointNear(Point(150 + 10, 500 + 5), tree.page->convertSelfVisualToParentVisual(Point(150, 500)));
+    assertPointNear(Point(0 + 75 + 10, 0 + 250 + 5), tree.page->convertSelfVisualToParentVisual(Point(0, 0)));
+}
+
+TEST(ViewNode, visualFrameInRootIsAsLargeAsItShows) {
+    // The target's corner (100, 20) by the same steps as the point above: (40, 20) in the inner scroll,
+    // (80, 220) in the page, (115, 360) scaled, (125, 365) translated, (125, 265) scrolled, (145, 295) in the root.
+    NestedCoordinateSpaces ltr(LayoutDirectionLTR);
+    auto frame = ltr.target->computeVisualFrameInRoot();
+    assertPointNear(Point(145, 295), frame.location());
+    ASSERT_NEAR(25, frame.width, 0.001f);
+    ASSERT_NEAR(25, frame.height, 0.001f);
+
+    NestedCoordinateSpaces rtl(LayoutDirectionRTL);
+    frame = rtl.target->computeVisualFrameInRoot();
+    assertPointNear(Point(400 - 145 - 25, 295), frame.location());
+    ASSERT_NEAR(25, frame.width, 0.001f);
+    ASSERT_NEAR(25, frame.height, 0.001f);
+
+    // The page itself: 300 by 1000 shown at half size about its centre, then translated and scrolled.
+    frame = ltr.page->computeVisualFrameInRoot();
+    assertPointNear(Point(20 + 75 + 10, 30 + 250 + 5 - 100), frame.location());
+    ASSERT_NEAR(150, frame.width, 0.001f);
+    ASSERT_NEAR(500, frame.height, 0.001f);
+}
+
 TEST(ViewNode, canResolveDirectionUnawareCoordinatesInScrollElement) {
     ViewNodeTestsDependencies utils;
 

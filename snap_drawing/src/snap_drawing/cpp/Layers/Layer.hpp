@@ -180,19 +180,34 @@ public:
     std::optional<Point> convertPointToLayer(Point point, const Valdi::Ref<Layer>& childLayer) const;
 
     /**
-     Convert the given point in the parent's coordinates to this layer's coordinates.
+     Convert the given point in the parent's coordinates to this layer's coordinates,
+     taking in account the layer's frame as it is now, its translation, scale and rotation.
      */
     Point convertPointFromParent(const Point& point);
 
     /**
-     Convert a rect from this layer's coordinates to the parent's coordinates
+     Convert a rect from this layer's coordinates to the parent's coordinates.
+     For a rotated layer, this is the box around the rect's corners.
      */
     Rect convertRectToParent(const Rect& rect);
 
     /**
-     Convert a point from this layer's coordinates to the parent's coordinates
+     Convert a point from this layer's coordinates to the parent's coordinates,
+     taking in account the layer's frame as it is now, its translation, scale and rotation.
      */
     Point convertPointToParent(const Point& point);
+
+    /**
+     Convert a point from this layer's coordinates to the window's: the coordinates of the
+     outermost layer's parent, which touch events call their location in window. Goes through
+     every frame, scroll offset, translation, scale and rotation on the way up.
+     */
+    Point convertPointToWindow(const Point& point);
+
+    /**
+     Convert a point from the window's coordinates to this layer's. The inverse of convertPointToWindow.
+     */
+    Point convertPointFromWindow(const Point& point);
 
     /**
      Returns the actual frame that this layer represents, taking in account
@@ -321,6 +336,7 @@ private:
     EventId onNextFrame(EventCallback&& eventCallback);
 
     Point getOffsetInParent() const;
+    Point getCenterInParent() const;
 
     void removeFromParent(bool shouldNotify);
     void removeChild(Layer* childLayer, bool shouldNotify);

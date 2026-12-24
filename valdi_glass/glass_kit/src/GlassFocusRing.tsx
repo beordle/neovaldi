@@ -62,24 +62,28 @@ export class GlassFocusRing extends StatefulComponent<GlassFocusRingViewModel, G
       return;
     }
     const ring = focusRingGeometry(frame);
-    <OpticalView
-      compositorLayer={this.viewModel.compositorLayer ?? 'overlay'}
-      position="absolute"
-      left={ring.left}
-      top={ring.top}
-      width={ring.width}
-      height={ring.height}
-      touchEnabled={false}
-      accessibilityNavigation="ignored"
-    >
-      <view
-        width="100%"
-        height="100%"
-        borderRadius={ring.borderRadius}
-        borderWidth={FOCUS_RING_WIDTH}
-        borderColor={this.themeSource.resolve(this.viewModel.theme).focusRing}
+    // The host says where the control is counted from the left; in a right-to-left app `left`
+    // would count from the right.
+    <layout direction="ltr" position="absolute" left={0} top={0} width="100%" height="100%">
+      <OpticalView
+        compositorLayer={this.viewModel.compositorLayer ?? 'overlay'}
+        position="absolute"
+        left={ring.left}
+        top={ring.top}
+        width={ring.width}
+        height={ring.height}
         touchEnabled={false}
-      />
-    </OpticalView>;
+        accessibilityNavigation="ignored"
+      >
+        <view
+          width="100%"
+          height="100%"
+          borderRadius={ring.borderRadius}
+          borderWidth={FOCUS_RING_WIDTH}
+          borderColor={this.themeSource.resolve(this.viewModel.theme).focusRing}
+          touchEnabled={false}
+        />
+      </OpticalView>
+    </layout>;
   }
 }

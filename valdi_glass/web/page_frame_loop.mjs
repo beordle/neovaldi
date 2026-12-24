@@ -1,10 +1,11 @@
 // The frame loop: once per animation frame, held input is delivered, the engine steps, and a
 // scene that changed is drawn.
 //
-//   startFrameLoop({ mod, rhi, input, textInput, accessibility, appearance, debug, onEngineStopped })
+//   startFrameLoop({ mod, rhi, viewport, input, textInput, accessibility, appearance, debug, onEngineStopped })
 //     mod         the engine; its exports are looked up on `mod` at each call, so a harness that
 //                 replaced one before the loop started is the one called
 //     rhi         the compositor: ready, renderWasmScene, presentLastFrame, onDeviceRestored (set here)
+//     viewport    { sync() }                called before each step
 //     input       { flush(), discardWheel() }  held moves and wheel, delivered before the step;
 //                                           the wheel is dropped while there is no GPU device
 //     textInput   { place() }               called after a step that changed the scene
@@ -13,7 +14,7 @@
 //     debug       { frame(), drawn(hIdx), report() }
 //     onEngineStopped(reason)               called once if the engine aborts, traps or exits;
 //                                           the loop has ended and asks for no more frames
-export function startFrameLoop({ mod, rhi, input, textInput, accessibility, appearance, debug, onEngineStopped }) {
+export function startFrameLoop({ mod, rhi, viewport, input, textInput, accessibility, appearance, debug, onEngineStopped }) {
   let lastTs = 0;
 
   // The engine renders only when something changed, so the canvas would otherwise keep
@@ -94,6 +95,7 @@ export function startFrameLoop({ mod, rhi, input, textInput, accessibility, appe
       return;
     }
 
+    viewport.sync();
     input.flush();
     const changed = mod._neovaldi_step_frame(dt);
     if (changed) {
