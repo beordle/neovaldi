@@ -72,6 +72,7 @@ public:
 // generated from valdi_glass/abi/scene_abi.json, as are the word indices web/rhi_webgpu.mjs
 // reads them by.
 using valdi_glass::WasmBatchDesc;
+using valdi_glass::WasmImageTexture;
 using valdi_glass::WasmSceneHeader;
 
 // The page's side of text input: it keeps a DOM <input>, or a <textarea> when `kind` is
@@ -211,6 +212,7 @@ bool g_retained_layers = true;
 struct WasmHost {
     std::unique_ptr<host::EngineSession> session;
     std::vector<WasmBatchDesc> exported_batches;
+    std::vector<WasmImageTexture> exported_image_textures;
     WasmSceneHeader header{};
     uint32_t frame_seq = 0;
     // The page's choice of layout: phone (1), desktop (0), or by width (negative).
@@ -229,8 +231,20 @@ struct WasmHost {
                 b.offset,
                 b.count,
                 static_cast<uint32_t>(b.layer),
+                b.image_texture,
             };
         }
+        exported_image_textures.clear();
+        for (const auto& t : atlas.image_textures().all()) {
+            exported_image_textures.push_back({
+                t.id,
+                t.width,
+                t.height,
+                t.pixels.empty() ? 0u : static_cast<uint32_t>(reinterpret_cast<uintptr_t>(t.pixels.data())),
+            });
+        }
+        header.image_textures_ptr = reinterpret_cast<uintptr_t>(exported_image_textures.data());
+        header.image_textures_count = static_cast<uint32_t>(exported_image_textures.size());
 
         header.viewport_w = scene.viewport_w;
         header.viewport_h = scene.viewport_h;
@@ -637,6 +651,7 @@ void neovaldi_clear_atlas_dirty() {
     s->atlas().clear_color_dirty();
     g_host->header.atlas_dirty_y0 = g_host->header.atlas_dirty_y1 = 0;
     g_host->header.color_atlas_dirty_y0 = g_host->header.color_atlas_dirty_y1 = 0;
+    for (auto& t : g_host->exported_image_textures) t.pixels_ptr = 0;
 }
 
 } // extern "C"

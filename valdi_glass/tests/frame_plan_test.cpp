@@ -1622,6 +1622,28 @@ TEST(FramePlanRetained, AnExternalTextureIsDamageEveryFrame) {
     }
 }
 
+// The picture an image texture holds never changes, so unlike a video it is kept, and drawn
+// again only where it is given another one.
+TEST(FramePlanRetained, AnImageWithATextureOfItsOwnIsKept) {
+    const auto scene = [](uint32_t texture, CompositorLayer layer = CompositorLayer::Content) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = layer;
+        PolySpriteInstance photo{};
+        photo.x = 100; photo.y = 300; photo.w = 200; photo.h = 100;
+        s.push_image_sprite(photo, texture);
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(5), keeping());
+    EXPECT_EQ(planOf(planner, scene(5), keeping()), (Lines{"present Content"}));
+    EXPECT_EQ(only(planOf(planner, scene(6), keeping()), {"damage"}), (Lines{"damage [99,299 301,401]"}));
+
+    // In the background too.
+    EXPECT_NE(scene(5, CompositorLayer::Background).background_hash(), 0u);
+    EXPECT_NE(scene(5, CompositorLayer::Background).background_hash(), scene(6, CompositorLayer::Background).background_hash());
+}
+
 TEST(FramePlanRetained, OverlappingContentGlassesAreDrawnWholeWhenTheContentChanges) {
     // The second glass reads a capture of the content under it, which cannot be taken from a
     // target that already holds what is drawn over it.

@@ -644,6 +644,59 @@ GlassScene scene_glass_in_turned_clip(float turn) {
     return s;
 }
 
+// (ae) A picture of 1200 x 1200 pixels, larger than a sprite of the atlas holds, over `side` points:
+// a chequerboard of 8 pixels in its middle, rings of a few pixels around it and a fine frame, on
+// transparent corners. What is lost of it by reducing shows at once.
+void push_large_picture(GlassScene& s, TextAtlas& atlas, uint32_t id, float x, float y, float side) {
+    constexpr int kSide = 1200;
+    std::vector<uint8_t> px(size_t(kSide) * kSide * 4);
+    for (int py = 0; py < kSide; ++py) {
+        for (int qx = 0; qx < kSide; ++qx) {
+            uint8_t* p = &px[(size_t(py) * kSide + qx) * 4];
+            const float r = std::hypot(qx + 0.5f - kSide / 2, py + 0.5f - kSide / 2);
+            const bool frame = std::min({qx, py, kSide - 1 - qx, kSide - 1 - py}) < 4;
+            const bool ink = r < 150.0f ? ((qx / 8 + py / 8) & 1) != 0 : std::fmod(r, 24.0f) < 6.0f;
+            p[0] = ink ? 20 : static_cast<uint8_t>(90 + id * 70 % 160);
+            p[1] = ink ? 20 : static_cast<uint8_t>(90 + id * 40 % 160);
+            p[2] = ink ? 40 : static_cast<uint8_t>(90 + id * 110 % 160);
+            p[3] = r < 640.0f || frame ? 255 : 0;
+        }
+    }
+    const ImageSource image{TextAtlas::image_key(id), kSide, kSide, px.data(), size_t(kSide) * 4};
+    const auto place = atlas.place_image(image, side * s.scale_factor, side * s.scale_factor);
+    if (!place) return;
+    PolySpriteInstance ps{};
+    ps.x = x; ps.y = y; ps.w = side; ps.h = side;
+    ps.opacity = 1.0f;
+    ps.squircle_n = 2.0f;
+    set_atlas_place(ps, *place);
+    s.push_image_sprite(ps, place->texture);
+}
+
+// One picture `side` points wide with glass over it, and the same picture as a thumbnail.
+GlassScene scene_large_picture(TextAtlas& atlas, float side) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    push_large_picture(s, atlas, 1, 30, 30, side);
+    push_large_picture(s, atlas, 1, 30, 540, 80);
+    const uint32_t g = s.push_glass_bg(glass(60, 230, 240, 64, 26));
+    s.push_glass_fg(g);
+    return s;
+}
+
+// Two pictures where the bound leaves room for one in full: the other is drawn with what is left.
+// With `other`, a third takes the place of the first.
+GlassScene scene_large_pictures_bounded(TextAtlas& atlas, bool other) {
+    atlas.set_max_image_texture_bytes(size_t(8) << 20);
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    push_large_picture(s, atlas, other ? 3 : 1, 25, 10, 310);
+    push_large_picture(s, atlas, 2, 25, 325, 310);
+    return s;
+}
+
 // (g) Two quads whose alpha runs from 1 at the top to 0 at the bottom. The left one has the same
 // RGB at both ends; the right one differs by just enough to count as a colour gradient.
 GlassScene scene_alpha_gradient(bool with_quads) {
@@ -1409,6 +1462,20 @@ std::vector<Sequence> all_sequences() {
     s.push_back({"ad_seq_clip_turns",
                  {{"f1", scene_glass_in_turned_clip(0.0f)}, {"f2_turned", scene_glass_in_turned_clip(0.6f)},
                   {"f3_same", scene_glass_in_turned_clip(0.6f)}, {"f4_back", scene_glass_in_turned_clip(0.0f)}}});
+    const auto large_picture = [](float side) {
+        return [=](TextAtlas& atlas) { return scene_large_picture(atlas, side); };
+    };
+    const auto large_pictures = [](bool other) {
+        return [=](TextAtlas& atlas) { return scene_large_pictures_bounded(atlas, other); };
+    };
+    // Grows past the size a sprite of the atlas is enough for, and shrinks again.
+    s.push_back({"ae_seq_large_picture",
+                 {{"f1_sprite", {}, Before::Nothing, large_picture(250)}, {"f2_own_texture", {}, Before::Nothing, large_picture(300)},
+                  {"f3_same", {}, Before::Nothing, large_picture(300)}, {"f4_sprite_again", {}, Before::Nothing, large_picture(250)},
+                  {"f5_lost_textures", {}, Before::RepackAtlas, large_picture(300)}}});
+    s.push_back({"ae_seq_large_pictures_bounded",
+                 {{"f1", {}, Before::Nothing, large_pictures(false)}, {"f2_other", {}, Before::Nothing, large_pictures(true)},
+                  {"f3_same", {}, Before::Nothing, large_pictures(true)}}});
     return s;
 }
 

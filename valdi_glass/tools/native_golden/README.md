@@ -48,7 +48,7 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngpm --plann
 
 ### 默认路径与计划路径逐帧的差（`old_vs_planned_*.txt`）
 
-两个文件由 `--versus-old` 写出，入库。下表是其中不为 `identical` 的行，以及是 PLAN.md A2 的哪一条造成的；其余 89 帧（桌面）/ 92 帧（Android 档）逐位相同。表里没有列的还有 `z_seq_first_colour_glyph.f2–f4`（见「后加的场景」：旧路径在第一个彩色字形出现后沿用旧画面），和桌面档的 `t_seq_atlas_repacked.f4`（一个像素差 1：字形换了条目时旧路径现在也只重画脏框，不再整帧重画），以及 `ac_seq_atlas_evicts.f2–f4`（见「后加的场景」）。数字是桌面档，Android 档的框和计数略有出入，条目相同。
+两个文件由 `--versus-old` 写出，入库。下表是其中不为 `identical` 的行，以及是 PLAN.md A2 的哪一条造成的；其余 102 帧（桌面）/ 105 帧（Android 档）逐位相同。表里没有列的还有 `z_seq_first_colour_glyph.f2–f4`（见「后加的场景」：旧路径在第一个彩色字形出现后沿用旧画面），和桌面档的 `t_seq_atlas_repacked.f4`（一个像素差 1：字形换了条目时旧路径现在也只重画脏框，不再整帧重画），以及 `ac_seq_atlas_evicts.f2–f4`（见「后加的场景」）。数字是桌面档，Android 档的框和计数略有出入，条目相同。
 
 | 帧 | 差 | 原因 |
 |---|---|---|
@@ -123,6 +123,8 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngrm --retai
 | `f_jfa_clipped` | 两块距离场玻璃：一块被裁剪从中间切断，一块整个在圆角裁剪之内 | 三条路径都只画裁剪之内的部分，玻璃、边缘和软阴影一起断在裁剪边上 |
 | `ac_seq_atlas_evicts`（5 帧） | 图集真的满了：四张图片占满彩色纹理（其中一张 2000 像素宽，被缩小），十六个掩码占满单色纹理；换掉一张图片、一个掩码，再换回来。新的占了旧的位置，画在同一处，实例只差 `atlas_serial`。场景由 `Frame::build` 在每个渲染器自己的图集里建 | 计划路径（两种）各帧与从零画相同，只重画 18–36 万像素，没变的一帧什么都不画；旧路径 f3、f4 的距离场玻璃仍是旧掩码的形状（A2 #8） |
 | `ad_transformed_cards`、`ad_seq_clip_turns`（4 帧） | 同一张卡片经 `LayerSpace` 画六次：原样、缩小、旋转、镜像加旋转、两个方向不同的放大、转 90°；每张有阴影、边框、「文字」和一个圆角裁剪。另一组是磨砂玻璃在一个转动的裁剪里 | 裁剪与内容一起转，玻璃保持正的、角被裁掉；各帧与从零画相同 |
+| `ae_seq_large_picture`（5 帧） | 1200 像素的图片（中间 8 像素的棋盘格，外面是细环）从 250 点长到 300 点再缩回，上面压一块玻璃，旁边有同一张的缩略图。最后一帧之前渲染器的纹理全部作废 | 250 点（500 像素）是图集里的精灵，300 点（600 像素）换成自己的 600² 纹理，棋盘格逐像素清楚；没变的一帧保留；各帧与从零画相同 |
+| `ae_seq_large_pictures_bounded`（3 帧） | 上限设为 8 MB，两张图片都要 1200² 的纹理，只够一张；然后第一张换成另一张 | 第二张用剩下的地方画成 600²；换掉的让位，留着的不动；各帧与从零画相同 |
 
 `t_seq_atlas_repacked` 之外没有单独加「背景里有字形、它的位置换了主人」的序列：规则由 `frame_plan_test` 的 `FramePlanAtlas.*` 覆盖。
 

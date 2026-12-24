@@ -470,3 +470,35 @@ ad_seq_clip_turns.f4_back work default steps=- batch_draws=3 captures=0 blur_pas
 ad_seq_clip_turns.f4_back work planned-full steps=5 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=5 copies=1 copy_px=921600
 ad_seq_clip_turns.f4_back work planned-retained steps=6 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1241812 draw_calls=5 copies=1 copy_px=320212
 ad_seq_clip_turns.f4_back work planned-retained-vs-planned-full identical
+ae_seq_large_picture.f1_sprite work default steps=- batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=10 copies=3 copy_px=2764800
+ae_seq_large_picture.f1_sprite work planned-full steps=10 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=10 copies=2 copy_px=1843200
+ae_seq_large_picture.f1_sprite work planned-retained steps=11 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=10 copies=2 copy_px=1843200
+ae_seq_large_picture.f1_sprite work planned-retained-vs-planned-full identical
+ae_seq_large_picture.f2_own_texture work default steps=- batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1310976 draw_calls=5 copies=1 copy_px=389376
+ae_seq_large_picture.f2_own_texture work planned-full steps=6 batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=6 copies=1 copy_px=921600
+ae_seq_large_picture.f2_own_texture work planned-retained steps=6 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1284004 draw_calls=5 copies=1 copy_px=362404
+ae_seq_large_picture.f2_own_texture work planned-retained-vs-planned-full identical
+ae_seq_large_picture.f3_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+ae_seq_large_picture.f3_same work planned-full steps=6 batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=6 copies=1 copy_px=921600
+ae_seq_large_picture.f3_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+ae_seq_large_picture.f3_same work planned-retained-vs-planned-full identical
+ae_seq_large_picture.f4_sprite_again work default steps=- batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1310976 draw_calls=5 copies=1 copy_px=389376
+ae_seq_large_picture.f4_sprite_again work planned-full steps=5 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=5 copies=1 copy_px=921600
+ae_seq_large_picture.f4_sprite_again work planned-retained steps=6 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1284004 draw_calls=5 copies=1 copy_px=362404
+ae_seq_large_picture.f4_sprite_again work planned-retained-vs-planned-full identical
+ae_seq_large_picture.f5_lost_textures work default steps=- batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1310976 draw_calls=5 copies=1 copy_px=389376
+ae_seq_large_picture.f5_lost_textures work planned-full steps=6 batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=6 copies=1 copy_px=921600
+ae_seq_large_picture.f5_lost_textures work planned-retained steps=6 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1284004 draw_calls=5 copies=1 copy_px=362404
+ae_seq_large_picture.f5_lost_textures work planned-retained-vs-planned-full identical
+ae_seq_large_pictures_bounded.f1 work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=8 copies=3 copy_px=2764800
+ae_seq_large_pictures_bounded.f1 work planned-full steps=9 batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=8 copies=2 copy_px=1843200
+ae_seq_large_pictures_bounded.f1 work planned-retained steps=10 batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=8 copies=2 copy_px=1843200
+ae_seq_large_pictures_bounded.f1 work planned-retained-vs-planned-full identical
+ae_seq_large_pictures_bounded.f2_other work default steps=- batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1351936 draw_calls=3 copies=1 copy_px=430336
+ae_seq_large_pictures_bounded.f2_other work planned-full steps=4 batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=3 copies=1 copy_px=921600
+ae_seq_large_pictures_bounded.f2_other work planned-retained steps=4 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=1308484 draw_calls=2 copies=1 copy_px=386884
+ae_seq_large_pictures_bounded.f2_other work planned-retained-vs-planned-full identical
+ae_seq_large_pictures_bounded.f3_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+ae_seq_large_pictures_bounded.f3_same work planned-full steps=4 batch_draws=2 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=3 copies=1 copy_px=921600
+ae_seq_large_pictures_bounded.f3_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+ae_seq_large_pictures_bounded.f3_same work planned-retained-vs-planned-full identical

@@ -5,7 +5,6 @@
 #include "valdi_glass/text_atlas.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -201,83 +200,6 @@ uint64_t AtlasPacker::texels_used_since(uint64_t frame) const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Reducing an image
-// ---------------------------------------------------------------------------------------------
-
-namespace {
-
-const std::array<float, 256>& srgb_decode_table() {
-    static const std::array<float, 256> table = [] {
-        std::array<float, 256> t{};
-        for (size_t i = 0; i < t.size(); ++i) {
-            const float c = static_cast<float>(i) / 255.0f;
-            t[i] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
-        }
-        return t;
-    }();
-    return table;
-}
-
-uint8_t srgb_encode(float linear) {
-    const float c = std::clamp(linear, 0.0f, 1.0f);
-    const float s = c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
-    return static_cast<uint8_t>(std::lround(s * 255.0f));
-}
-
-// `src` (w x h, sRGB with straight alpha) as dst_w x dst_h, neither larger: each pixel is the mean
-// of the light of the area it covers, weighted by alpha. Holds one row of the source's light at a
-// time besides the result.
-std::vector<uint8_t> reduced_image(const uint8_t* src, uint32_t w, uint32_t h, size_t row_bytes, uint32_t dst_w, uint32_t dst_h) {
-    const std::array<float, 256>& decode = srgb_decode_table();
-    std::vector<uint8_t> out(size_t(dst_w) * dst_h * 4u);
-    // Light and alpha summed over the part of the source rows seen so far that dst row y covers.
-    std::vector<float> row(size_t(dst_w) * 4u);
-    std::vector<float> sum(size_t(dst_w) * 4u, 0.0f);
-    const double step_x = static_cast<double>(w) / dst_w;
-    const double step_y = static_cast<double>(h) / dst_h;
-    const auto reduce_row = [&](const uint8_t* p) {
-        std::fill(row.begin(), row.end(), 0.0f);
-        for (uint32_t x = 0; x < dst_w; ++x) {
-            const double x0 = x * step_x, x1 = std::min((x + 1) * step_x, static_cast<double>(w));
-            float* to = &row[size_t(x) * 4u];
-            for (uint32_t sx = static_cast<uint32_t>(x0); sx < w && sx < x1; ++sx) {
-                const float cover = static_cast<float>(std::min(x1, sx + 1.0) - std::max(x0, static_cast<double>(sx)));
-                const uint8_t* s = p + size_t(sx) * 4u;
-                const float a = cover * static_cast<float>(s[3]) / 255.0f;
-                to[0] += decode[s[0]] * a;
-                to[1] += decode[s[1]] * a;
-                to[2] += decode[s[2]] * a;
-                to[3] += a;
-            }
-        }
-    };
-    const float area = static_cast<float>(step_x * step_y);
-    uint32_t reduced = h; // The source row `row` holds; h for none.
-    for (uint32_t y = 0; y < dst_h; ++y) {
-        const double y0 = y * step_y, y1 = std::min((y + 1) * step_y, static_cast<double>(h));
-        std::fill(sum.begin(), sum.end(), 0.0f);
-        for (uint32_t sy = static_cast<uint32_t>(y0); sy < h && sy < y1; ++sy) {
-            if (reduced != sy) {
-                reduce_row(src + size_t(sy) * row_bytes);
-                reduced = sy;
-            }
-            const float cover = static_cast<float>(std::min(y1, sy + 1.0) - std::max(y0, static_cast<double>(sy)));
-            for (size_t i = 0; i < row.size(); ++i) sum[i] += row[i] * cover;
-        }
-        uint8_t* to = &out[size_t(y) * dst_w * 4u];
-        for (uint32_t x = 0; x < dst_w; ++x) {
-            const float* s = &sum[size_t(x) * 4u];
-            const float a = s[3];
-            for (int c = 0; c < 3; ++c) to[size_t(x) * 4u + c] = a > 0.0f ? srgb_encode(s[c] / a) : 0;
-            to[size_t(x) * 4u + 3] = static_cast<uint8_t>(std::lround(std::clamp(a / area, 0.0f, 1.0f) * 255.0f));
-        }
-    }
-    return out;
-}
-
-} // namespace
-
-// ---------------------------------------------------------------------------------------------
 // TextAtlas
 // ---------------------------------------------------------------------------------------------
 
@@ -311,6 +233,7 @@ void TextAtlas::begin_page(Page& page) {
 void TextAtlas::begin_frame() {
     begin_page(mono_);
     begin_page(color_);
+    images_.begin_frame();
     shortfall_ = {};
     if (blank_entries_ > kMaxBlankEntries) {
         const size_t dropped = std::erase_if(entries_, [this](const auto& item) {
@@ -325,6 +248,7 @@ void TextAtlas::begin_frame() {
 void TextAtlas::mark_all_dirty() {
     mono_.dirty = {0, kAtlasSize};
     if (has_color_glyphs_) color_.dirty = {0, kColorAtlasSize};
+    images_.clear();
 }
 
 const GlyphEntry* TextAtlas::use(uint64_t key) {
@@ -431,6 +355,27 @@ const GlyphEntry* TextAtlas::insert_rgba_sprite(uint64_t key, int w, int h, cons
         color_.dirty = {0, kColorAtlasSize};
     }
     return stored;
+}
+
+std::optional<ImagePlace> TextAtlas::place_image(const ImageSource& image, float shown_w_px, float shown_h_px) {
+    const uint32_t side = std::max(image.width, image.height);
+    if (side > kMaxImageSide) {
+        const float detail = std::max(shown_w_px / static_cast<float>(std::max(image.width, 1u)),
+                                      shown_h_px / static_cast<float>(std::max(image.height, 1u)));
+        if (detail * static_cast<float>(side) > kReducedImageSide * ImageTextures::kDetailSlack) {
+            if (const ImageTextures::Texture* own = images_.use(image, detail, kReducedImageSide, last_serial_)) {
+                return ImagePlace{0.0f, 0.0f, 1.0f, 1.0f, own->id, own->id};
+            }
+        }
+    }
+    const GlyphEntry* sprite = use(image.key);
+    if (!sprite) {
+        sprite = insert_rgba_sprite(image.key, static_cast<int>(image.width), static_cast<int>(image.height), image.rgba, image.row_bytes);
+    }
+    if (!sprite) return std::nullopt;
+    ImagePlace place;
+    set_atlas_place(place, *sprite);
+    return place;
 }
 
 } // namespace valdi_glass

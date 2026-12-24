@@ -187,6 +187,7 @@ public:
             if (kv.second) dev_->destroy_texture(kv.second);
         }
         ext_textures_.clear();
+        for (auto& kv : image_textures_) dev_->destroy_texture(kv.second);
     }
 
     bool render_to_surface(const GlassScene& scene, TextAtlas& atlas, double present_target_ts = 0.0) override {
@@ -416,7 +417,33 @@ private:
             }
             upload_atlas_rows(enc, color_atlas_tex_, atlas.color_pixels(), atlas.color_size(), atlas.color_size() * 4,
                               atlas.color_dirty_rows());
-            atlas.clear_color_dirty();
+        }
+        sync_image_textures(enc, atlas.image_textures());
+        atlas.clear_color_dirty();
+    }
+
+    // Makes the textures of single images the ones the atlas lists: those it no longer lists are
+    // destroyed, those with pixels are created and filled.
+    void sync_image_textures(IRhiCommandEncoder& enc, const ImageTextures& images) {
+        const auto& listed = images.all();
+        for (auto it = image_textures_.begin(); it != image_textures_.end();) {
+            const uint32_t id = it->first;
+            if (std::any_of(listed.begin(), listed.end(), [id](const auto& t) { return t.id == id; })) {
+                ++it;
+                continue;
+            }
+            dev_->destroy_texture(it->second);
+            it = image_textures_.erase(it);
+        }
+        for (const ImageTextures::Texture& t : listed) {
+            if (t.pixels.empty() || image_textures_.contains(t.id)) continue;
+            const RhiTextureHandle tex = dev_->create_texture(t.width, t.height, RhiPixelFormat::RGBA8Unorm_sRGB, 1, false, true);
+            if (enc.supports_inline_upload()) {
+                enc.upload_texture_rows(tex, t.pixels.data(), t.width * 4u, 0, t.height);
+            } else {
+                dev_->upload_texture(tex, t.pixels.data(), t.width * 4u);
+            }
+            image_textures_.emplace(t.id, tex);
         }
     }
 
@@ -1246,6 +1273,12 @@ private:
             if (b.texture_id != 0) {
                 auto eit = ext_textures_.find(b.texture_id);
                 if (eit != ext_textures_.end()) tex = eit->second;
+            } else if (b.image_texture != 0) {
+                // A scene is drawn with the atlas it was built with, which lists every texture the
+                // scene names.
+                auto iit = image_textures_.find(b.image_texture);
+                if (iit == image_textures_.end()) return;
+                tex = iit->second;
             }
             enc.set_fragment_texture(0, tex);
             enc.draw(6, b.count, b.offset);
@@ -2221,6 +2254,7 @@ private:
     RhiPixelFormat scene_fmt_ = RhiPixelFormat::RGBA16Float;
     FramePlanStats plan_stats_{};
     std::unordered_map<uint64_t, RhiTextureHandle> ext_textures_;
+    std::unordered_map<uint32_t, RhiTextureHandle> image_textures_; // By ImageTextures::Texture::id.
 };
 
 } // namespace

@@ -191,6 +191,20 @@ ad_seq_clip_turns.f3_same 720x1280 mean=148.10,121.23,172.66 hash=0d115adf4969a1
 ad_seq_clip_turns.f3_same retained-vs-fresh identical
 ad_seq_clip_turns.f4_back 720x1280 mean=148.57,121.98,173.23 hash=3c23fea79c4f8561
 ad_seq_clip_turns.f4_back retained-vs-fresh identical
+ae_seq_large_picture.f1_sprite 720x1280 mean=142.07,113.98,165.23 hash=9ed1dc3cf64c347d
+ae_seq_large_picture.f2_own_texture 720x1280 mean=136.65,114.04,162.45 hash=9ae349722ed31656
+ae_seq_large_picture.f2_own_texture retained-vs-fresh identical
+ae_seq_large_picture.f3_same 720x1280 mean=136.65,114.04,162.45 hash=9ae349722ed31656
+ae_seq_large_picture.f3_same retained-vs-fresh identical
+ae_seq_large_picture.f4_sprite_again 720x1280 mean=142.07,113.98,165.23 hash=9ed1dc3cf64c347d
+ae_seq_large_picture.f4_sprite_again retained-vs-fresh identical
+ae_seq_large_picture.f5_lost_textures 720x1280 mean=136.65,114.04,162.45 hash=9ae349722ed31656
+ae_seq_large_picture.f5_lost_textures retained-vs-fresh identical
+ae_seq_large_pictures_bounded.f1 720x1280 mean=150.89,118.41,146.00 hash=f0bfbae340220896
+ae_seq_large_pictures_bounded.f2_other 720x1280 mean=145.39,140.41,118.63 hash=ef48806ed836e7f2
+ae_seq_large_pictures_bounded.f2_other retained-vs-fresh identical
+ae_seq_large_pictures_bounded.f3_same 720x1280 mean=145.39,140.41,118.63 hash=ef48806ed836e7f2
+ae_seq_large_pictures_bounded.f3_same retained-vs-fresh identical
 i_seq_dock_moves f3-vs-f1 identical
 finding A2#1-overlay-lifted-above-later-content OBSERVED | where a later blue Content quad overlaps an earlier red Overlay quad the frame is (244,0,0) (blue in scene order)
 finding A2#3-overlay-vibrant-text-without-glass OBSERVED | affordance bar on a white panel: no overlay glass (140,141,144), glass right above it (226,226,226) (the bar should be the same in both)

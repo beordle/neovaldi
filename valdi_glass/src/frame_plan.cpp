@@ -598,7 +598,7 @@ bool FramePlanner::is_quarter_res_wallpaper(const GlassScene& scene, const DrawB
 // Whether a layer has poly sprites that are drawn from the renderer's own texture.
 bool FramePlanner::uses_default_sprite_texture(const GlassScene& scene, CompositorLayer layer) {
     return std::any_of(scene.batches.begin(), scene.batches.end(), [layer](const DrawBatch& b) {
-        return b.layer == layer && is_drawn_batch(b) && b.kind == BatchKind::PolySprite && b.texture_id == 0;
+        return b.layer == layer && is_drawn_batch(b) && b.kind == BatchKind::PolySprite && b.texture_id == 0 && b.image_texture == 0;
     });
 }
 
