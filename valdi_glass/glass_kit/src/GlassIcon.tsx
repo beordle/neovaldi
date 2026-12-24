@@ -1,5 +1,5 @@
 import { Component } from 'valdi_core/src/Component';
-import { GeometricPath, GeometricPathBuilder, GeometricPathScaleType } from 'valdi_core/src/utils/GeometricPathBuilder';
+import { GeometricPath, GeometricPathBuilder, GeometricPathScaleType } from 'valdi_core/src/GeometricPath';
 import { GlassIconName, ICON_OUTLINES } from './GlassIconOutlines';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -24,20 +24,12 @@ function buildPath(outline: string): GeometricPath {
       case 'L':
         builder.lineTo(next(), next());
         break;
-      case 'Q': {
-        const controlX = next();
-        const controlY = next();
-        builder.quadTo(next(), next(), controlX, controlY);
+      case 'Q':
+        builder.quadTo(next(), next(), next(), next());
         break;
-      }
-      case 'C': {
-        const control1X = next();
-        const control1Y = next();
-        const control2X = next();
-        const control2Y = next();
-        builder.cubicTo(next(), next(), control1X, control1Y, control2X, control2Y);
+      case 'C':
+        builder.cubicTo(next(), next(), next(), next(), next(), next());
         break;
-      }
       case 'Z':
         builder.close();
         break;
