@@ -88,6 +88,8 @@ export class ChatDockScreen extends StatefulComponent<ChatDockScreenViewModel, C
   private readonly activity = new GlassScrollActivity(this);
   private readonly reply = new GlassTask(this);
   private readonly scroll = new ElementRef<ScrollViewInteractive>();
+  /** The reader is taken along to what comes next: from sending something until they scroll. */
+  private following = false;
   private latch = new DockScrollLatch();
   // Where the conversation is, which no part of the picture is drawn from.
   private viewportHeight = 0;
@@ -173,6 +175,11 @@ export class ChatDockScreen extends StatefulComponent<ChatDockScreenViewModel, C
     element?.setAttributes({ contentOffsetX: 0, contentOffsetY, contentOffsetAnimated: animated });
   }
 
+  private onDragStart = (): void => {
+    this.following = false;
+    this.activity.onDragStart();
+  };
+
   private onJumpToEnd = (): void => this.scrollTo(this.maxOffset, true);
 
   private onViewportLayout = (frame: ElementFrame): void => {
@@ -186,7 +193,7 @@ export class ChatDockScreen extends StatefulComponent<ChatDockScreenViewModel, C
     this.contentHeight = size.height;
     if (this.opening) {
       this.settleOpening();
-    } else if (grew && wasAtEnd) {
+    } else if (grew && (this.following || wasAtEnd)) {
       this.scrollTo(this.maxOffset, true);
     }
   };
@@ -216,6 +223,7 @@ export class ChatDockScreen extends StatefulComponent<ChatDockScreenViewModel, C
   };
 
   private onSend = (text: string): void => {
+    this.following = true;
     this.say({ kind: 'sent', text });
     this.reply.after(REPLY_DELAY_MS, () => this.say(demoReply()));
   };
@@ -290,7 +298,7 @@ export class ChatDockScreen extends StatefulComponent<ChatDockScreenViewModel, C
               cancelsTouchesOnScroll={true}
               onLayout={this.onViewportLayout}
               onContentSizeChange={this.onContentSizeChange}
-              onDragStart={this.activity.onDragStart}
+              onDragStart={this.onDragStart}
               onScroll={this.onScroll}
               onScrollEnd={this.onScrollEnd}
             >

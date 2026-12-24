@@ -35,7 +35,7 @@ export const CONSOLE_TALK: readonly ChatEntry[] = [
     blocks: [
       { kind: 'point', title: '点加号', text: '权限、力度、上下文和语音，都从输入框里长出来，用完缩回去。' },
       { kind: 'point', title: '点右边的黑色按钮', text: '派一个活给它。它会先干活，再鼓出来问你，最后把改动交给你收下。' },
-      { kind: 'point', title: '玻璃和实底', text: '顶部中间切换。形状和动画完全一样，只换表面。' },
+      { kind: 'point', title: '四种表面', text: '顶部中间切换，只换表面，形状不变。混搭是要读的用磨砂，要按的用清玻璃。' },
     ],
   },
 ];

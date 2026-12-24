@@ -99,6 +99,8 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     g.edr_specular_gain = opt.edr_specular_gain;
     g.inner_shadow_strength = opt.inner_shadow_strength * effOpacity;
     g.outer_stroke_alpha = opt.outer_stroke_alpha * effOpacity;
+    g.roughness = std::clamp(opt.roughness, 0.0f, 1.0f) * effOpacity;
+    g.body_inset = space.length(std::max(opt.body_inset, 0.0f));
     g.vel_x = opt.vel_x;
     g.vel_y = opt.vel_y;
     // What a glass is made of follows the size it was laid out at, so that it does not turn into

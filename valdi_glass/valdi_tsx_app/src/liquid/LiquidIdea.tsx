@@ -1,6 +1,5 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
-import { LiquidGlassOptics } from 'glass_kit/src/GlassAttributes';
 import { pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
@@ -16,13 +15,14 @@ import { PassagePulls } from '../chat/ChatPassage';
 import { ChatPalette } from '../chat/ChatPalette';
 import { Passage } from '../chat/ReadingMap';
 import { LiquidStage, motherRect, Rect } from './LiquidGeometry';
+import { DropRole, LiquidSurfaces } from './LiquidSurface';
 
 /** What an idea is given: the page it floats over, and what it can do to it. */
 export interface LiquidIdeaViewModel {
   stage: LiquidStage;
   palette: ChatPalette;
-  /** What every drop is made of. */
-  surface: LiquidGlassOptics;
+  /** What the drops are made of. */
+  surfaces: LiquidSurfaces;
   /** Animations run this many times as slow. */
   slowness: number;
   /** How far the page is scrolled, and how far it can be. */
@@ -48,7 +48,12 @@ export interface DropOptions {
   label?: string;
   color?: string;
   fontSize?: number;
-  /** Tapped or dragged; a drop with neither lets the touch through. */
+  /** What it is for, which its surface goes by. A drop hidden in the mother is `read`, as she is. */
+  role?: DropRole;
+  /**
+   * Tapped or dragged; a drop with neither lets the touch through. Giving or taking one away ends
+   * the touch that is on the drop, so a drop that changes while it is dragged keeps both.
+   */
   onTap?: () => void;
   handlers?: DragHandlers;
   accessibilityLabel?: string;
@@ -132,19 +137,20 @@ export abstract class LiquidIdea<
    * The composer. `lead` is room kept before its text; `open` false leaves its round button alone.
    * Given `whole`, the composer is one button of that name, with no text and no round button.
    */
-  protected renderMother(rect: Rect, placeholder: string, { lead = 18, whole, open = whole === undefined, onTap = this.send, icon }: {
+  protected renderMother(rect: Rect, placeholder: string, { lead = 18, whole, open = whole === undefined, onTap = this.send, icon, role = 'read' }: {
     lead?: number;
     whole?: string;
     open?: boolean;
     onTap?: () => void;
     icon?: 'arrowUp' | 'waveform' | 'plus';
+    role?: DropRole;
   } = {}): void {
-    const { palette, surface } = this.viewModel;
+    const { palette, surfaces } = this.viewModel;
     const written = this.state.draft.trim().length > 0;
     const action = whole === undefined ? { width: ACTION_SIZE, height: ACTION_SIZE } : rect;
     <LiquidGlass
       key="mother"
-      {...surface}
+      {...surfaces[role]}
       mergeGroup={DROPS}
       position="absolute"
       {...rect}
@@ -192,12 +198,12 @@ export abstract class LiquidIdea<
   }
 
   protected renderDrop(key: string, rect: Rect, options: DropOptions = {}): void {
-    const { palette, surface } = this.viewModel;
-    const { label, color, fontSize = 15, onTap, handlers, accessibilityLabel, content } = options;
+    const { palette, surfaces } = this.viewModel;
+    const { role = 'read', label, color, fontSize = 15, onTap, handlers, accessibilityLabel, content } = options;
     const active = onTap !== undefined || handlers !== undefined || content !== undefined;
     <LiquidGlass
       key={key}
-      {...surface}
+      {...surfaces[role]}
       mergeGroup={DROPS}
       position="absolute"
       {...rect}

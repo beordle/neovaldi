@@ -120,11 +120,11 @@ export class SwallowIdea extends LiquidIdea<SwallowState> {
   }
 
   private renderBar(bar: Rect, shown: Depth, chosen: number): void {
-    const { palette, surface } = this.viewModel;
+    const { palette, surfaces } = this.viewModel;
     const step = bar.width / CHAT_TABS.length;
     <LiquidGlass
       key="bar"
-      {...surface}
+      {...surfaces.read}
       mergeGroup={1}
       position="absolute"
       {...bar}

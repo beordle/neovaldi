@@ -108,6 +108,12 @@ export class TetherIdea extends LiquidIdea<TetherState> {
     }
   }
 
+  private onTap = (): void => {
+    if (this.state.tie === 'torn' || this.state.tie === 'aside') {
+      this.rejoin();
+    }
+  };
+
   private rejoin = (): void => {
     this.flow({ tie: 'joined', dragging: false, dx: 0, dy: 0 }, GlassMotion.bouncy);
     this.tick();
@@ -148,7 +154,7 @@ export class TetherIdea extends LiquidIdea<TetherState> {
       label: tie === 'idle' ? undefined : tie === 'torn' ? '▶' : percent,
       fontSize: 13,
       color: tie === 'torn' ? palette.mark : undefined,
-      onTap: tie === 'torn' || tie === 'aside' ? this.rejoin : undefined,
+      onTap: tie === 'idle' ? undefined : this.onTap,
       handlers: tie === 'idle' ? undefined : this.drag.handlers,
       accessibilityLabel: tie === 'torn' ? '接着做' : '进行中的任务',
     });

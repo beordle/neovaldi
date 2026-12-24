@@ -772,6 +772,10 @@ TEST(FramePlanVariant, AGlassBatchUsesTheLeastVariantThatDrawsAllOfIt) {
     // Frost grain is not in the rim variant.
     scene.push_glass_fg(scene.push_glass_bg(
         stated(glassAt(200, 400, 100, 100), make_glass_material_flags(GlassProfile::Liquid, 3))));
+    // Nor is ground glass.
+    GlassInstance ground = glassAt(0, 600, 100, 100);
+    ground.roughness = 0.5f;
+    scene.push_glass_fg(scene.push_glass_bg(stated(ground, 0)));
 
     const Lines plan = planOf(scene);
     const Lines draws(plan.begin() + 10, plan.end() - 1);
@@ -782,6 +786,7 @@ TEST(FramePlanVariant, AGlassBatchUsesTheLeastVariantThatDrawsAllOfIt) {
         "glass BgSingle #3x1 +interior reads Background", "glass Fg #3x1 reads Background",
         "glass BgSingle #4x1 +interior reads Background", "glass Fg #4x1 reads Background",
         "glass BgSingle #5x1 +interior reads Background", "glass FgSingle #5x1 reads Background",
+        "glass BgSingle #6x1 +interior reads Background", "glass FgSingle #6x1 reads Background",
     }));
 }
 

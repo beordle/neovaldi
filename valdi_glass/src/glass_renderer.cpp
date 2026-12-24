@@ -1146,7 +1146,7 @@ private:
                     uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
                     uint32_t grain = (gi.is_nested >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
                     const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens;
-                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && has_body &&
+                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && gi.roughness <= 0.0f && gi.body_inset <= 0.0f && has_body &&
                           (gi.is_nested & (kGlassPressBloomBit | kGlassCompactBit)) == 0u)) {
                         all_std_large_rim = false;
                     }

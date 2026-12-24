@@ -10,6 +10,8 @@ export interface ChatPalette {
   card: string;
   /** A bar that lets nothing behind it through. */
   solid: string;
+  /** The body of ground glass: light enough on it that text reads over any picture. */
+  ground: string;
   bubble: string;
   ink: string;
   dimInk: string;
@@ -44,6 +46,7 @@ export function chatPalette(dark: boolean): ChatPalette {
         pageClear: 'rgba(28,27,25,0)',
         card: '#2B2927',
         solid: '#353230',
+        ground: 'rgba(53,50,48,0.62)',
         bubble: '#3A3734',
         ink: '#F3F1ED',
         dimInk: '#A8A39B',
@@ -61,6 +64,7 @@ export function chatPalette(dark: boolean): ChatPalette {
         pageClear: 'rgba(246,245,242,0)',
         card: '#EEEAE8',
         solid: '#FFFFFF',
+        ground: 'rgba(255,255,255,0.5)',
         bubble: '#E2DDD8',
         ink: '#141413',
         dimInk: '#6E6A64',

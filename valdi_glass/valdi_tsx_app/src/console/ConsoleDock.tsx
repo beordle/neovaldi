@@ -44,6 +44,9 @@ interface ConsoleDockState extends LiquidIdeaState {
 const WORK_MS = 2400;
 const PANEL_RADIUS = 26;
 
+/** Panels whose words are only names of what is pressed; the others ask something to be read. */
+const HANDLED_PANELS: ReadonlySet<ConsolePanel> = new Set<ConsolePanel>(['tools', 'access', 'effort', 'context']);
+
 /**
  * The person's side of an agent, on one piece of glass. Everything that has to be decided grows
  * out of the composer and goes back into it, and the tab bar keeps its corner throughout.
@@ -248,8 +251,10 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
       whole: voice ? '说完了' : disc ? '回到对话' : undefined,
       onTap: voice ? this.onHeard : disc ? this.onComposerDisc : undefined,
       icon: voice || disc ? 'waveform' : undefined,
+      role: disc ? 'handled' : 'read',
     });
     this.renderDrop('panel', layout.panel, {
+      role: HANDLED_PANELS.has(panel) ? 'handled' : 'read',
       borderRadius: Math.min(PANEL_RADIUS, layout.panel.height / 2, layout.panel.width / 2),
       content: panel === 'none' || voice ? undefined : () => this.renderPanel(panel, layout.panel),
     });
@@ -260,6 +265,7 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
     this.renderDrop('third', this.swollen(layout.third, voice ? loudness : 0));
     this.renderDrop('knob', panel === 'effort' && effortHeld ? effortKnob(layout.panel, effort) : insideOf(layout.composer));
     this.renderDrop('stop', layout.stop, {
+      role: working ? 'handled' : 'read',
       content: working
         ? () => {
             <view width={14} height={14} borderRadius={3} backgroundColor={palette.ink} touchEnabled={false} />;
@@ -345,6 +351,7 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
     const whole = rows !== 'composer';
     const step = bar.width / tabs.length;
     this.renderDrop('tabs', bar, {
+      role: 'handled',
       content: editing
         ? undefined
         : () => {

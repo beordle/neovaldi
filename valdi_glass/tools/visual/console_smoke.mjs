@@ -35,9 +35,12 @@ try {
 
   await s.tap('工具');
   await step('tools', seen('权限'));
-  await s.tap('实底');
-  await step('tools-solid', seen('权限'));
-  await s.tap('玻璃');
+  for (const [surface, name] of [['磨砂', 'ground'], ['玻璃', 'glass'], ['实底', 'solid']]) {
+    await s.tap(surface);
+    await sleep(700);
+    await step(`tools-${name}`, seen('权限'));
+  }
+  await s.tap('混搭');
   await sleep(300);
   await s.tap('权限');
   await step('access', seen('放手'));
@@ -65,12 +68,16 @@ try {
   await step('squeezed', seen(/^上下文 18%/));
   await s.tap('收起工具');
 
+  // The work is over in less time than a picture takes on the software renderer.
+  await s.tap('慢放动画');
   await s.tap('试一下');
   await step('working', seen('停止'));
+  await s.tap('恢复原速');
   await step('ask', seen('允许', 15000));
-  await s.tap('实底');
-  await step('ask-solid', seen('允许'));
-  await s.tap('玻璃');
+  await s.tap('磨砂');
+  await sleep(700);
+  await step('ask-ground', seen('允许'));
+  await s.tap('混搭');
   await s.tap('允许');
   await s.find('删除滑块，拖到底才删除', { withinMs: 15000 });
   await step('danger');
@@ -100,8 +107,9 @@ try {
   await s.tap(/切换到深色/);
   await s.tap('工具');
   await step('dark', seen('权限'));
-  await s.tap('实底');
-  await step('dark-solid', seen('权限'));
+  await s.tap('磨砂');
+  await sleep(700);
+  await step('dark-ground', seen('权限'));
 } catch (error) {
   failures.push(`${last}: ${error.message}`);
   console.log('FAIL', last, error.message);

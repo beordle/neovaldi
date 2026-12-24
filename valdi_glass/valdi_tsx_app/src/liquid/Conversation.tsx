@@ -49,6 +49,11 @@ const OPENING_DISTANCE = 460;
 /** Within this of the end, a new message is scrolled to. */
 const NEAR_END = 90;
 
+/** Whether what was added holds something the reader said. */
+export function readerSpoke(before: readonly ChatEntry[], after: readonly ChatEntry[]): boolean {
+  return after.slice(before.length).some(entry => entry.kind === 'sent');
+}
+
 /** The page of messages, on the content layer, telling its owner where the reader is. */
 export class Conversation extends Component<ConversationViewModel> {
   private readonly activity = new GlassScrollActivity(this);
@@ -58,6 +63,8 @@ export class Conversation extends Component<ConversationViewModel> {
   private offset = 0;
   private maxOffset = 0;
   private opening = true;
+  /** The reader is taken along to what comes next: from sending something until they scroll. */
+  private following = false;
 
   onCreate(): void {
     if (this.viewModel.handle) {
@@ -65,6 +72,10 @@ export class Conversation extends Component<ConversationViewModel> {
     }
   }
 
+  private onDragStart = (): void => {
+    this.following = false;
+    this.activity.onDragStart();
+  };
   private onScroll = (event: { y: number }): void => {
     this.activity.onScroll();
     this.moved(event.y);
@@ -95,6 +106,9 @@ export class Conversation extends Component<ConversationViewModel> {
   }
 
   onViewModelUpdate(previous?: ConversationViewModel): void {
+    if (previous !== undefined && readerSpoke(previous.entries, this.viewModel.entries)) {
+      this.following = true;
+    }
     if (previous?.height !== this.viewModel.height) {
       this.measure();
     }
@@ -119,7 +133,7 @@ export class Conversation extends Component<ConversationViewModel> {
       this.tell();
     } else if (this.maxOffset !== before) {
       this.tell();
-      if (this.maxOffset > before && before - this.offset < NEAR_END) {
+      if (this.maxOffset > before && (this.following || before - this.offset < NEAR_END)) {
         this.scrollTo(this.maxOffset, true);
       }
     }
@@ -142,7 +156,7 @@ export class Conversation extends Component<ConversationViewModel> {
         bounces={true}
         cancelsTouchesOnScroll={true}
         onContentSizeChange={this.onContentSizeChange}
-        onDragStart={this.activity.onDragStart}
+        onDragStart={this.onDragStart}
         onScroll={this.onScroll}
         onScrollEnd={this.onScrollEnd}
       >

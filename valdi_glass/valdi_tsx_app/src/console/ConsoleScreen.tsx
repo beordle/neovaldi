@@ -12,7 +12,7 @@ import { CHAT_TABS, ChatEntry } from '../chat/ChatContent';
 import { chatPalette } from '../chat/ChatPalette';
 import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosition } from '../liquid/Conversation';
 import { LiquidStage, MARGIN, motherRect } from '../liquid/LiquidGeometry';
-import { liquidSurface, SurfaceKind } from '../liquid/LiquidSurface';
+import { liquidSurfaces, SurfaceKind } from '../liquid/LiquidSurface';
 import { CONSOLE_TALK, MINE } from './ConsoleContent';
 import { ConsoleDock, ConsoleTab } from './ConsoleDock';
 
@@ -40,6 +40,8 @@ const TABS: readonly ConsoleTab[] = [
 ];
 
 const SURFACES: readonly { kind: SurfaceKind; label: string }[] = [
+  { kind: 'mixed', label: '混搭' },
+  { kind: 'ground', label: '磨砂' },
   { kind: 'glass', label: '玻璃' },
   { kind: 'solid', label: '实底' },
 ];
@@ -62,7 +64,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
     tab: 0,
     dark: false,
     slow: false,
-    surface: 'glass',
+    surface: 'mixed',
     position: CONVERSATION_START,
     said: CONSOLE_TALK,
   };
@@ -85,7 +87,8 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
     }
   };
   private onToggleSlow = (): void => this.setState({ slow: !this.state.slow });
-  private onSurface = (index: number): void => this.setState({ surface: SURFACES[index].kind });
+  private onSurface = (index: number): void =>
+    this.animate(GlassMotion.settle, () => this.setState({ surface: SURFACES[index].kind }));
   private onToggleDark = (): void => {
     const dark = !this.state.dark;
     this.setState({ dark });
@@ -141,7 +144,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
               <ConsoleDock
                 stage={stage}
                 palette={palette}
-                surface={liquidSurface(surface, palette)}
+                surfaces={liquidSurfaces(surface, palette)}
                 slowness={slow ? SLOWNESS : 1}
                 {...position}
                 say={this.say}
@@ -184,7 +187,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
       <LiquidGlass {...button} accessibilityLabel={slow ? '恢复原速' : '慢放动画'} onTap={this.onToggleSlow}>
         <label value={slow ? '¼×' : '1×'} font={systemBoldFont(13)} color={slow ? palette.mark : palette.ink} />
       </LiquidGlass>
-      <layout width={160}>
+      <layout width={224}>
         <GlassSegmentedControl
           labels={SURFACES.map(({ label }) => label)}
           selectedIndex={SURFACES.findIndex(({ kind }) => kind === surface)}

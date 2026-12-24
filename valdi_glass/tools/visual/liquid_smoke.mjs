@@ -34,13 +34,18 @@ const ideas = {
     await s.tap('攒一滴');
     await sleep(500);
     await step('saved', () => undefined);
+    // The drop hangs for two seconds, less than a picture takes on the software renderer.
+    await s.tap('慢放动画');
     await s.tap('试一下');
     await sleep(250);
     await step('neck', () => undefined);
     const drop = await s.find('刚发出的消息', { withinMs: 8000 });
+    // It is named where it is going, and rises there slowly.
+    await sleep(1500);
     await step('free', () => undefined);
     await s.drag(...centre(drop), drop.x + drop.w / 2, drop.y + drop.h / 2 + 70, { steps: 5, stepMs: 30 });
     await step('taken-back', () => s.find('发送', { withinMs: 8000 }));
+    await s.tap('恢复原速');
     await s.tap('发送');
     await step('answered', () => s.waitFor(() => s.has('收到'), 20000, 300, 'the answer'));
   },
@@ -71,6 +76,8 @@ const ideas = {
     await step('answered', () => s.waitFor(() => s.has('收到'), 10000, 300, 'the answer'));
   },
   分身: async (s, step) => {
+    // The jobs run on while the pictures are taken.
+    await s.tap('慢放动画');
     await s.tap('试一下');
     await sleep(300);
     await step('budding', () => undefined);
@@ -81,6 +88,7 @@ const ideas = {
     const target = await s.find('任务 写稿');
     await s.drag(...centre(two ?? one), ...centre(target), { steps: 5, stepMs: 30 });
     await step('joined', () => s.find(/^任务 .*＋/, { withinMs: 8000 }));
+    await s.tap('恢复原速');
     await step('asking', () => s.find('同意发出', { withinMs: 20000 }));
     await s.tap('同意发出');
     await step('done', () => s.waitFor(() => s.has('几滴都流回来了'), 30000, 400, 'the report'));
