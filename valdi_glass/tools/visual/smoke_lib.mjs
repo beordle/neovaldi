@@ -165,6 +165,10 @@ export class Session {
       deviceScaleFactor: 1,
       hasTouch: viewport.touch,
     });
+    // The engine itself, for the steps that put a touch in from inside the page (touchesInPage).
+    await context.addInitScript(() => {
+      window.__neovaldiHooks = { engineLoaded({ mod }) { window.__smokeEngine = mod; } };
+    });
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     const session = new Session(context, page, cdp, viewport, outDir);
@@ -242,8 +246,8 @@ export class Session {
 
   /**
    * The `index`th element on screen called `name`; throws, naming what is there, if there is
-   * none within `withinMs`. It waits that long because the mirror follows the picture: an
-   * element is not in it until the frame that draws it.
+   * none within `withinMs`. It waits that long because the mirror follows the engine's tree a
+   * moment behind: the tree is read at most every 120 ms.
    */
   async find(name, { index = 0, tree, withinMs = 3000 } = {}) {
     const start = Date.now();
@@ -371,6 +375,23 @@ export class Session {
     }
     await sleep(stepMs * 2);
     await this.release();
+  }
+
+  /**
+   * Gives the engine a row of touch events from inside the page, a frame apart: each is
+   * [action, x, y] with action 'down', 'move' or 'up'. An event the browser delivers takes
+   * hundreds of milliseconds on a software renderer; this is for what a finger does in the
+   * moment after a tap, which those cannot show. Leaves the finger as the last event leaves it.
+   */
+  async touchesInPage(events) {
+    await this.page.evaluate(async events => {
+      const engine = window.__smokeEngine;
+      const ACTION = { down: 0, up: 1, move: 2 };
+      for (const [action, x, y] of events) {
+        engine._neovaldi_pointer_event(ACTION[action], x, y, performance.now());
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+    }, events);
   }
 
   /** Turns the wheel by `dy` over a point. The page takes a wheel in a touch viewport too. */

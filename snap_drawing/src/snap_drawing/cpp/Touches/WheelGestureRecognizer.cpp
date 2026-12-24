@@ -1,7 +1,5 @@
 #include "snap_drawing/cpp/Touches/WheelGestureRecognizer.hpp"
 
-#include <iostream>
-
 namespace snap::drawing {
 
 WheelGestureRecognizer::WheelGestureRecognizer(WheelGestureRecognizerListener&& listener)
@@ -9,20 +7,36 @@ WheelGestureRecognizer::WheelGestureRecognizer(WheelGestureRecognizerListener&& 
 
 WheelGestureRecognizer::~WheelGestureRecognizer() = default;
 
-bool WheelGestureRecognizer::canRecognizeSimultaneously(const GestureRecognizer& /*other*/) const {
+bool WheelGestureRecognizer::canRecognizeSimultaneously(const GestureRecognizer& other) const {
+    return dynamic_cast<const WheelGestureRecognizer*>(&other) == nullptr;
+}
+
+void WheelGestureRecognizer::setShouldBeginListener(WheelGestureRecognizerShouldBeginListener&& shouldBeginListener) {
+    _shouldBeginListener = std::move(shouldBeginListener);
+}
+
+WheelScrollEvent WheelGestureRecognizer::makeScrollEvent(const TouchEvent& event) {
+    WheelScrollEvent scrollEvent;
+    scrollEvent.direction = event.getDirection();
+    scrollEvent.location = event.getLocation();
+    return scrollEvent;
+}
+
+bool WheelGestureRecognizer::takes(const TouchEvent& event) const {
+    if (_shouldBeginListener) {
+        return _shouldBeginListener(*this, makeScrollEvent(event));
+    }
     return true;
 }
 
-void WheelGestureRecognizer::onProcess() {
-    if (!_listener) {
-        return;
-    }
+bool WheelGestureRecognizer::shouldBegin() {
+    return takes(*getLastEvent());
+}
 
-    const auto* event = getLastEvent();
-    WheelScrollEvent scrollEvent;
-    scrollEvent.direction = event->getDirection();
-    scrollEvent.location = event->getLocation();
-    _listener(*this, getState(), scrollEvent);
+void WheelGestureRecognizer::onProcess() {
+    if (_listener) {
+        _listener(*this, getState(), makeScrollEvent(*getLastEvent()));
+    }
     transitionToState(GestureRecognizerStateEnded);
 }
 

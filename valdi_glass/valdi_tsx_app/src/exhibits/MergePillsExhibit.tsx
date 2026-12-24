@@ -186,6 +186,8 @@ export class MergePillsExhibit extends Exhibit<MergePillsViewModel, MergePillsSt
         refractStrength={14 + pulse * 14}
         rimIntensity={1.15 + pulse * 0.55}
         edrSpecularGain={1.45 + pulse * 1.35}
+        // A silhouette holds no text to be called by.
+        accessibilityLabel={this.viewModel.onToggleSheet === undefined ? '星形玻璃' : '星形玻璃 · 材质面板'}
         onTap={this.onTapStar}
       />
     </view>;

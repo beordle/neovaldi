@@ -1,4 +1,4 @@
-import { GlassAnchorBounds, GlassAnchors, hangFrom } from 'glass_kit/src/GlassAnchor';
+import { GlassAnchors, hangFrom } from 'glass_kit/src/GlassAnchor';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
@@ -15,10 +15,8 @@ import { POPOVER_MENU_HEIGHT, POPOVER_MENU_PAGE_OFFSET, POPOVER_MENU_WIDTH, Popo
 import { PreviewMenuOverlay } from '../overlays/PreviewMenuOverlay';
 import { PullMenuOverlay } from '../overlays/PullMenuOverlay';
 import { UndoToast } from '../overlays/UndoToast';
-import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN } from './LayoutInsets';
+import { anchoredMenuBounds, DOCK_FLOAT_GAP, DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN } from './LayoutInsets';
 
-/** Gap between the top of the dock and the undo toast above it. */
-const TOAST_DOCK_GAP = 8;
 /** Gap between a menu and the card it hangs from. */
 const ANCHOR_GAP = 8;
 /** How far inside the page margin the popover menu's right edge sits. */
@@ -78,14 +76,8 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
   onRender(): void {
     const vm = this.viewModel;
     const { insets, presented, anchors } = vm;
-    // A menu stays clear of the system UI and of the page margin, wherever its card is.
-    const bounds: GlassAnchorBounds = {
-      width: vm.rootWidth,
-      height: vm.rootHeight,
-      top: insets.contentTop,
-      bottom: insets.dockBottom,
-      side: PAGE_MARGIN + Math.max(insets.leftInset, insets.rightInset),
-    };
+    const docked = vm.docked !== false;
+    const bounds = anchoredMenuBounds(insets, vm.rootWidth, vm.rootHeight, docked);
     // An anchor places nothing until the screen is measured.
     const menuAnchor = vm.rootWidth > 0 ? anchors.menu : undefined;
     const pullMenuAnchor = vm.rootWidth > 0 ? anchors.pullMenu : undefined;
@@ -148,7 +140,7 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
         open={vm.undoToastOpen}
         message={vm.undoToastMsg}
         canUndo={vm.undoToastCanUndo}
-        bottom={vm.docked === false ? insets.dockBottom : insets.dockBottom + DOCK_HEIGHT + TOAST_DOCK_GAP}
+        bottom={docked ? insets.dockBottom + DOCK_HEIGHT + DOCK_FLOAT_GAP : insets.dockBottom}
         onUndo={vm.onUndo}
       />
     </OpticalView>;

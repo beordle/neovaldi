@@ -154,6 +154,8 @@ public:
     void log(Valdi::LogType type, const std::string& message) override {
         if (type == Valdi::LogTypeError) {
             std::fprintf(stderr, "[NeoValdi Wasm ERROR] %s\n", message.c_str());
+        } else if (type == Valdi::LogTypeWarn) {
+            std::printf("[NeoValdi Wasm WARN] %s\n", message.c_str());
         } else {
             std::printf("[NeoValdi Wasm] %s\n", message.c_str());
         }

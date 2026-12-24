@@ -899,6 +899,39 @@ TEST(ViewNodeAccessibility, computeVisualFrameInRootRTL) {
     ASSERT_EQ(layout2->computeVisualFrameInRoot(), Frame(20, 20, 20, 20));
 }
 
+TEST(ViewNodeAccessibility, computeVisualFrameInRootOfScrolledScroll) {
+    ViewNodeTestsDependencies utils;
+
+    auto root = utils.createLayout();
+    auto scrollVertical = utils.createScroll();
+    auto layout1 = utils.createLayout();
+    auto layout2 = utils.createLayout();
+    auto layout3 = utils.createLayout();
+
+    utils.setViewNodeMarginAndSize(root, 0, 100, 100);
+    utils.setViewNodeMarginAndSize(scrollVertical, 10, 80, 80);
+    utils.setViewNodeMarginAndSize(layout1, 10, 20, 20);
+    utils.setViewNodeMarginAndSize(layout2, 10, 20, 20);
+    utils.setViewNodeMarginAndSize(layout3, 10, 20, 20);
+
+    root->appendChild(utils.getViewTransactionScope(), scrollVertical);
+    scrollVertical->appendChild(utils.getViewTransactionScope(), layout1);
+    scrollVertical->appendChild(utils.getViewTransactionScope(), layout2);
+    scrollVertical->appendChild(utils.getViewTransactionScope(), layout3);
+
+    root->performLayout(utils.getViewTransactionScope(), Size(100, 100), LayoutDirectionLTR);
+
+    ASSERT_EQ(scrollVertical->computeVisualFrameInRoot(), Frame(10, 10, 80, 80));
+    ASSERT_EQ(layout3->computeVisualFrameInRoot(), Frame(20, 100, 20, 20));
+
+    layout3->ensureFrameIsVisibleWithinParentScrolls(utils.getViewTransactionScope(), false);
+    ASSERT_EQ(scrollVertical->getDirectionAgnosticScrollContentOffset(), Point(0, 30));
+
+    // What is inside the scroll moved by what was scrolled; the scroll itself is where it was.
+    ASSERT_EQ(scrollVertical->computeVisualFrameInRoot(), Frame(10, 10, 80, 80));
+    ASSERT_EQ(layout3->computeVisualFrameInRoot(), Frame(20, 70, 20, 20));
+}
+
 TEST(ViewNodeAccessibility, ensureFrameIsVisibleWithinParentScrollsSimpleVertical) {
     ViewNodeTestsDependencies utils;
 

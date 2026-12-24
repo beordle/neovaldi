@@ -45,6 +45,10 @@ void ScrollLayer::onInitialize() {
 
     _wheelGestureRecognizer = Valdi::makeShared<WheelGestureRecognizer>(
         [=](const auto& /*gesture*/, auto state, const auto& wheelEvent) { this->onScrollWheel(state, wheelEvent); });
+    // A turn that would not move this layer, at its end or across its axis, is left to the layers around it.
+    _wheelGestureRecognizer->setShouldBeginListener([=](const auto& /*gesture*/, const auto& wheelEvent) {
+        return this->contentOffsetAfterWheel(wheelEvent) != _contentOffset;
+    });
     addGestureRecognizer(_wheelGestureRecognizer);
 
     setClipsToBounds(getClipsToBoundsDefaultValue());
@@ -187,6 +191,11 @@ void ScrollLayer::onScrollWheel(GestureRecognizerState /*state*/, const WheelScr
     auto desiredContentOffset = getContentOffset().makeOffset(scrollEvent.direction.dx, scrollEvent.direction.dy);
     auto finalContentOffset = targetOffsetForInteractiveOffset(desiredContentOffset);
     onScrollEnded(finalContentOffset, scrollEvent.direction);
+}
+
+Point ScrollLayer::contentOffsetAfterWheel(const WheelScrollEvent& scrollEvent) const {
+    return Point::make(clampContentOffsetX(_contentOffset.x + scrollEvent.direction.dx),
+                       clampContentOffsetY(_contentOffset.y + scrollEvent.direction.dy));
 }
 
 Point ScrollLayer::targetOffsetForInteractiveOffset(const Point& interactiveOffset) {

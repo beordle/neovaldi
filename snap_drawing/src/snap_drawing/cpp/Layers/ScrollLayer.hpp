@@ -154,6 +154,8 @@ private:
 
     void onScrollDrag(GestureRecognizerState state, const DragEvent& event);
     void onScrollWheel(GestureRecognizerState state, const WheelScrollEvent& scrollEvent);
+    /** Where a turn of the wheel takes the content: by the turn's distance, as far as the content goes. */
+    Point contentOffsetAfterWheel(const WheelScrollEvent& scrollEvent) const;
 
     Point targetOffsetForInteractiveOffset(const Point& interactiveOffset);
     void onScrollEnded(const Point& contentOffset, const Vector& velocity);

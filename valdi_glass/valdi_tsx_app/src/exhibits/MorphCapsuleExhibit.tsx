@@ -62,6 +62,8 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
           alignItems="center"
           paddingLeft={14}
           paddingRight={14}
+          // Closed, the capsule holds an icon alone; open, the buttons inside it are not its name.
+          accessibilityLabel={s.toolbarExpanded ? '收起工具栏' : '展开工具栏'}
           onTap={this.onToggle}
         >
           <GlassIcon name={s.toolbarExpanded ? 'close' : 'plus'} size={22} color={primaryText} marginLeft={2} marginRight={2} />

@@ -43,9 +43,29 @@ private:
     bool _dispatchingEvent = false;
     bool _enableLogging = false;
 
+    /**
+     * Collects the gesture recognizers of the layers `event` lands on. With `hitLayers`, the layers it lands on
+     * are appended to it too, the root first and the deepest last.
+     */
     bool captureCandidates(const TouchEvent& event,
                            const Valdi::Ref<Layer>& layer,
-                           std::vector<Valdi::Ref<GestureRecognizer>>& candidateGestureRecognizers) const;
+                           std::vector<Valdi::Ref<GestureRecognizer>>& candidateGestureRecognizers,
+                           std::vector<Valdi::Ref<Layer>>* hitLayers = nullptr) const;
+
+    /**
+     * A turn of the wheel goes to the layers under the pointer, like a touch. When none of them takes it,
+     * because the pointer is over something that does not scroll or over a scroll already at its end, it goes
+     * to the nearest layer around the pointer that does: one inside the deepest layer the pointer is over,
+     * else inside that layer's parent, and so on out to the root. A layer the pointer could not reach, because
+     * another covers it, is not offered the turn.
+     */
+    void captureNearestWheelCandidate(const TouchEvent& event,
+                                      const Valdi::Ref<Layer>& rootLayer,
+                                      std::vector<Valdi::Ref<GestureRecognizer>>& candidateGestureRecognizers) const;
+    Valdi::Ref<GestureRecognizer> findWheelCandidate(const TouchEvent& event,
+                                                     const Valdi::Ref<Layer>& rootLayer,
+                                                     const Valdi::Ref<Layer>& layer,
+                                                     const Valdi::Ref<Layer>& searchedChild) const;
 
     static bool containsGestureRecognizer(const Valdi::Ref<GestureRecognizer>& gestureRecognizer,
                                           const std::vector<Valdi::Ref<GestureRecognizer>>& gestureRecognizers);

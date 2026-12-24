@@ -203,6 +203,7 @@ private:
 
     void updateCursor();
     void refreshAccessibility();
+    void reportNamelessControls();
     void syncAccessibility();
     void setFocus(int32_t nodeId, bool showIndicator);
     void clearFocus();
@@ -261,9 +262,11 @@ private:
     std::vector<AccessibilityNode> _accessibility;
     uint32_t _accessibilityRevision = 0;
     bool _accessibilityObserved = false;
-    // The scene changed since the tree was last walked.
+    // The app rendered, the tree was laid out or the scene changed since the tree was last walked.
     bool _accessibilityStale = true;
     double _accessibilityWalkedAt = -1.0;
+    // The controls already logged as having no name.
+    std::vector<int32_t> _namelessReported;
 
     int32_t _focusId = 0;
     bool _hasFocus = false;

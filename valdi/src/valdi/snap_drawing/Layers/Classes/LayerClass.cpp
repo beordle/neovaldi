@@ -815,7 +815,19 @@ void LayerClass::reset_onTouchEnd(Layer& view, const AttributeContext& /*context
     removeGestureRecognizerIfNeeded<TouchGestureRecognizer>(view, touchGesture);
 }
 
-static void populateHoverEvent(const Valdi::ViewNode& viewNode, const HoverEvent& event, Valdi::Value& value) {
+// Where a point of `layer` is in the window, through every scroll offset and transform on the way up.
+static Point pointInWindow(Layer& layer, Point point) {
+    for (auto current = Valdi::strongSmallRef(&layer); current != nullptr;
+         current = Valdi::castOrNull<Layer>(current->getParent())) {
+        point = current->convertPointToParent(point);
+    }
+    return point;
+}
+
+static void populateHoverEvent(Layer& layer,
+                               const Valdi::ViewNode& viewNode,
+                               const HoverEvent& event,
+                               Valdi::Value& value) {
     static auto kHovered = STRING_LITERAL("hovered");
     static auto kX = STRING_LITERAL("x");
     static auto kY = STRING_LITERAL("y");
@@ -826,9 +838,10 @@ static void populateHoverEvent(const Valdi::ViewNode& viewNode, const HoverEvent
 
     auto valdiPoint = Valdi::Point(event.location.x, event.location.y);
     auto relative = viewNode.convertPointToRelativeDirectionAgnostic(valdiPoint);
-    auto absolute = viewNode.convertPointToAbsoluteDirectionAgnostic(valdiPoint);
     populatePoint(Point(relative.x, relative.y), kX, kY, value);
-    populatePoint(Point(absolute.x, absolute.y), kAbsoluteX, kAbsoluteY, value);
+    // Where the pointer is on screen, as a touch reports it: counted from the left in either direction, and
+    // not summed from layout frames, which would leave out the scroll offsets on the way.
+    populatePoint(pointInWindow(layer, event.location), kAbsoluteX, kAbsoluteY, value);
 }
 
 static void populateDetachedHoverExit(Valdi::Value& value) {
@@ -849,7 +862,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_onHoverChange(Layer& view,
         data = Valdi::makeShared<ValdiLayerData>();
         view.setAttachedData(data);
     }
-    view.setHoverListener([value, data](Layer& /*layer*/, const HoverEvent& event) {
+    view.setHoverListener([value, data](Layer& layer, const HoverEvent& event) {
         // Only the changes: a call per pointer move would re-render whatever the handler updates on every move.
         if (event.type == HoverEventTypeMoved) {
             return;
@@ -861,7 +874,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_onHoverChange(Layer& view,
                 return;
             }
             data->deliveredHoverEnter = true;
-            populateHoverEvent(*viewNode, event, jsEvent);
+            populateHoverEvent(layer, *viewNode, event, jsEvent);
         } else {
             if (!std::exchange(data->deliveredHoverEnter, false)) {
                 return;
@@ -869,7 +882,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_onHoverChange(Layer& view,
             if (event.detached || viewNode == nullptr) {
                 populateDetachedHoverExit(jsEvent);
             } else {
-                populateHoverEvent(*viewNode, event, jsEvent);
+                populateHoverEvent(layer, *viewNode, event, jsEvent);
             }
         }
         callEventHandler(value, jsEvent);
