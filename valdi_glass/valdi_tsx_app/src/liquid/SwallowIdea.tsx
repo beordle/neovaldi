@@ -23,7 +23,7 @@ interface SwallowState extends LiquidIdeaState {
 const BAR_HEIGHT = 56;
 const BAR_GAP = 14;
 /** Reading on for this long after the tab bar went, the composer goes too. */
-const DEEP_READING = 420;
+const DEEP_READING = 260;
 const AWAY = 80;
 
 /** A: whatever is not needed is swallowed by the composer, and comes back out of it. */
