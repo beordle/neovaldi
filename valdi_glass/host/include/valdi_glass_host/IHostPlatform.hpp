@@ -104,6 +104,30 @@ public:
         return false;
     }
 
+    // --- Bitmap image decoding (optional) ---------------------------------------------------
+    // Decodes encoded image bytes (JPEG, WebP, HEIF, AVIF, PNG, etc.) into straight-alpha
+    // RGBA8 pixels using the platform's built-in codec (BitmapFactory / ImageIO / ImageBitmap)
+    // with zero third-party binary bloat. Returns false to fall back to built-in PNG/SVG decode.
+    struct DecodedImageBitmap {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        std::vector<uint8_t> rgba;
+    };
+
+    virtual bool decodeImageBytes(const uint8_t* /*bytes*/,
+                                  size_t /*len*/,
+                                  int32_t /*preferredWidth*/,
+                                  int32_t /*preferredHeight*/,
+                                  DecodedImageBitmap& /*out*/) {
+        return false;
+    }
+
+    // Optional synchronous HTTP/HTTPS byte fetch called from a background worker thread
+    // for remote `<image src="https://...">` assets. Uses the platform's native HTTP stack.
+    virtual bool fetchUrlBytes(const std::string& /*url*/, std::vector<uint8_t>& /*out*/) {
+        return false;
+    }
+
     // --- Pointer and accessibility ------------------------------------------------------------
     // Both optional: a platform without a pointer, or one that has not yet connected its
     // accessibility service, leaves them as they are and loses nothing else.
