@@ -172,6 +172,7 @@ export abstract class LiquidIdea<
         onReturn={this.send}
       />
       <GlassPressable
+        key={whole === undefined ? 'action' : 'whole'}
         position="absolute"
         right={whole === undefined ? 8 : 0}
         bottom={whole === undefined ? 8 : 0}
@@ -179,7 +180,7 @@ export abstract class LiquidIdea<
         height={action.height}
         borderRadius={pillRadius(Math.min(action.width, action.height))}
         {...touchArea(action.width, action.height)}
-        backgroundColor={whole === undefined ? palette.action : 'clear'}
+        backgroundColor={whole === undefined ? palette.action : undefined}
         justifyContent="center"
         alignItems="center"
         accessibilityLabel={whole ?? (!open ? '展开' : written ? '发送' : '试一下')}
