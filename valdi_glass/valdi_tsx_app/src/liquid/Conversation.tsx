@@ -1,0 +1,172 @@
+import { GlassScrollActivity } from 'glass_kit/src/GlassInteraction';
+import { OpticalView } from 'glass_kit/src/GlassSurface';
+import { Component } from 'valdi_core/src/Component';
+import { ElementRef } from 'valdi_core/src/ElementRef';
+import { ScrollViewInteractive } from 'valdi_tsx/src/NativeTemplateElements';
+import { ChatEntry } from '../chat/ChatContent';
+import { ChatFeed } from '../chat/ChatFeed';
+import { PassagePulls } from '../chat/ChatPassage';
+import { ChatPalette } from '../chat/ChatPalette';
+import { Passage, ReadingMap } from '../chat/ReadingMap';
+import { MARGIN } from './LiquidGeometry';
+
+/** Where the reader is in the conversation. */
+export interface ConversationPosition {
+  offset: number;
+  maxOffset: number;
+  /** The passages of the page, from the top of the conversation. */
+  passages: readonly Passage[];
+  /** The passage under the eye. */
+  read?: Passage;
+}
+
+export const CONVERSATION_START: ConversationPosition = { offset: 0, maxOffset: 0, passages: [] };
+
+/** What the owner of a conversation can have it do; filled in while it is shown. */
+export interface ConversationHandle {
+  jumpToEnd?: () => void;
+}
+
+export interface ConversationViewModel {
+  /** Replaced, not changed, when a message is added. */
+  entries: readonly ChatEntry[];
+  palette: ChatPalette;
+  height: number;
+  /** Where the header ends, which the page fades under. */
+  top: number;
+  /** Room after the last message, for what floats over it. */
+  contentEnd: number;
+  /** Opens at its first message instead of near its last. */
+  fromTop?: boolean;
+  pulls?: PassagePulls;
+  handle?: ConversationHandle;
+  onMoved: (position: ConversationPosition) => void;
+}
+
+const FADE_HEIGHT = 22;
+/** How far above the newest message it opens, so that it can be moved both ways. */
+const OPENING_DISTANCE = 460;
+/** Within this of the end, a new message is scrolled to. */
+const NEAR_END = 90;
+
+/** The page of messages, on the content layer, telling its owner where the reader is. */
+export class Conversation extends Component<ConversationViewModel> {
+  private readonly activity = new GlassScrollActivity(this);
+  private readonly scroll = new ElementRef<ScrollViewInteractive>();
+  private readonly map = new ReadingMap();
+  private contentHeight = 0;
+  private offset = 0;
+  private maxOffset = 0;
+  private opening = true;
+
+  onCreate(): void {
+    if (this.viewModel.handle) {
+      this.viewModel.handle.jumpToEnd = () => this.scrollTo(this.maxOffset, true);
+    }
+  }
+
+  private onScroll = (event: { y: number }): void => {
+    this.activity.onScroll();
+    this.moved(event.y);
+  };
+  private onScrollEnd = (event: { y: number }): void => {
+    this.activity.onScrollEnd();
+    this.moved(event.y);
+  };
+
+  private moved(offset: number): void {
+    if (!this.opening && offset !== this.offset) {
+      this.offset = offset;
+      this.tell();
+    }
+  }
+
+  private tell(): void {
+    const { height, onMoved } = this.viewModel;
+    const { offset, maxOffset } = this;
+    onMoved({ offset, maxOffset, passages: this.map.all, read: this.map.readAt(offset, height) });
+  }
+
+  private scrollTo(y: number, animated: boolean): void {
+    const element = this.scroll.single();
+    // The offset it was last given is ignored, though the person may have scrolled away since.
+    const contentOffsetY = element?.getAttribute('contentOffsetY') === y ? y + 0.01 : y;
+    element?.setAttributes({ contentOffsetX: 0, contentOffsetY, contentOffsetAnimated: animated });
+  }
+
+  onViewModelUpdate(previous?: ConversationViewModel): void {
+    if (previous?.height !== this.viewModel.height) {
+      this.measure();
+    }
+  }
+
+  private onContentSizeChange = (size: { height: number }): void => {
+    this.contentHeight = size.height;
+    this.measure();
+  };
+
+  private measure(): void {
+    const { height, fromTop } = this.viewModel;
+    if (height <= 0 || this.contentHeight <= 0) {
+      return;
+    }
+    const before = this.maxOffset;
+    this.maxOffset = Math.max(0, this.contentHeight - height);
+    if (this.opening) {
+      this.opening = false;
+      this.offset = fromTop ? 0 : Math.max(0, this.maxOffset - OPENING_DISTANCE);
+      this.scrollTo(this.offset, false);
+      this.tell();
+    } else if (this.maxOffset !== before) {
+      this.tell();
+      if (this.maxOffset > before && before - this.offset < NEAR_END) {
+        this.scrollTo(this.maxOffset, true);
+      }
+    }
+  }
+
+  private onPassage = (passage: Passage): void => this.map.place(passage);
+
+  onRender(): void {
+    const { entries, palette, top, contentEnd, pulls } = this.viewModel;
+    <OpticalView compositorLayer="content" position="absolute" left={0} top={0} width="100%" height="100%">
+      <scroll
+        ref={this.scroll}
+        width="100%"
+        height="100%"
+        paddingTop={top + 16}
+        paddingLeft={MARGIN}
+        paddingRight={MARGIN}
+        paddingBottom={contentEnd}
+        showsVerticalScrollIndicator={false}
+        bounces={true}
+        cancelsTouchesOnScroll={true}
+        onContentSizeChange={this.onContentSizeChange}
+        onDragStart={this.activity.onDragStart}
+        onScroll={this.onScroll}
+        onScrollEnd={this.onScrollEnd}
+      >
+        <ChatFeed entries={entries} palette={palette} onPassage={this.onPassage} pulls={pulls} />
+      </scroll>
+      <view
+        position="absolute"
+        left={0}
+        top={0}
+        width="100%"
+        height={top}
+        backgroundColor={palette.pageFaded}
+        touchEnabled={false}
+      />
+      <OpticalView
+        position="absolute"
+        left={0}
+        top={top}
+        width="100%"
+        height={FADE_HEIGHT}
+        backgroundColor={palette.pageFaded}
+        backgroundColorEnd={palette.pageClear}
+        touchEnabled={false}
+      />
+    </OpticalView>;
+  }
+}

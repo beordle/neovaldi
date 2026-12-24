@@ -1,0 +1,191 @@
+import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
+import { pillRadius } from 'glass_kit/src/GlassMetrics';
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
+import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
+import { StatefulComponent } from 'valdi_core/src/Component';
+import { systemBoldFont } from 'valdi_core/src/SystemFont';
+import { ElementFrame } from 'valdi_tsx/src/Geometry';
+import { CHAT_TABS, ChatEntry } from '../chat/ChatContent';
+import { chatPalette } from '../chat/ChatPalette';
+import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosition } from '../liquid/Conversation';
+import { LiquidStage, MARGIN, motherRect } from '../liquid/LiquidGeometry';
+import { ConsoleDock, ConsoleTab } from './ConsoleDock';
+
+export interface ConsoleScreenViewModel {
+  safeAreaTop?: number;
+  safeAreaBottom?: number;
+  keyboardInset?: number;
+}
+
+interface ConsoleScreenState {
+  width: number;
+  height: number;
+  keyboardInset: number;
+  tab: number;
+  dark: boolean;
+  slow: boolean;
+  position: ConversationPosition;
+  said: readonly ChatEntry[];
+}
+
+const MINE: readonly ChatEntry[] = [
+  { kind: 'time', text: '我的' },
+  {
+    kind: 'card',
+    icon: 'smile',
+    title: '这一页是演示',
+    blocks: [{ kind: 'text', text: '标签栏展开时，输入框缩成右边一颗；点它，随时回到对话里说话。' }],
+  },
+];
+
+const TABS: readonly ConsoleTab[] = [
+  ...CHAT_TABS.map(({ label, icon }) => ({ label, icon })),
+  { label: '我的', icon: 'smile' },
+];
+
+const COLUMN_WIDTH = 430;
+const HEADER_HEIGHT = 40;
+const SLOWNESS = 4;
+
+/**
+ * An agent's console on a phone: a conversation, a tab bar as an app has one, and every control
+ * of the agent on the glass of the composer.
+ *
+ * @Component
+ */
+export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, ConsoleScreenState> {
+  state: ConsoleScreenState = {
+    width: 0,
+    height: 0,
+    keyboardInset: 0,
+    tab: 0,
+    dark: false,
+    slow: false,
+    position: CONVERSATION_START,
+    said: CHAT_TABS[0].entries,
+  };
+
+  private readonly themeStore = new GlassThemeStore(chatPalette(false).theme);
+  private readonly handle: ConversationHandle = {};
+
+  private onRootLayout = (frame: ElementFrame): void => {
+    if (frame.width !== this.state.width || frame.height !== this.state.height) {
+      this.setState({ width: frame.width, height: frame.height });
+    }
+  };
+  private onMoved = (position: ConversationPosition): void => this.setState({ position });
+  private say = (entry: ChatEntry): void => this.setState({ said: [...this.state.said, entry] });
+  private jumpToEnd = (): void => this.handle.jumpToEnd?.();
+  private takePulls = (): void => undefined;
+  private onTab = (tab: number): void => {
+    if (tab !== this.state.tab) {
+      this.animate(GlassMotion.bouncy, () => this.setState({ tab }));
+    }
+  };
+  private onToggleSlow = (): void => this.setState({ slow: !this.state.slow });
+  private onToggleDark = (): void => {
+    const dark = !this.state.dark;
+    this.setState({ dark });
+    this.themeStore.set(chatPalette(dark).theme);
+  };
+
+  onViewModelUpdate(): void {
+    const keyboardInset = this.viewModel?.keyboardInset ?? 0;
+    if (keyboardInset !== this.state.keyboardInset) {
+      this.animate(GlassMotion.settle, () => this.setState({ keyboardInset }));
+    }
+  }
+
+  onRender(): void {
+    const { width, height, tab, dark, slow, said, position, keyboardInset } = this.state;
+    const palette = chatPalette(dark);
+    const top = Math.max(12, (this.viewModel?.safeAreaTop ?? 0) + 6);
+    const headerEnd = top + HEADER_HEIGHT;
+    const stage: LiquidStage = {
+      width: Math.min(width, COLUMN_WIDTH),
+      height,
+      bottomInset: this.viewModel?.safeAreaBottom ?? 0,
+      keyboardInset,
+      top: headerEnd,
+    };
+    // Room for both rows, whichever are out, so the page's length never depends on them.
+    const contentEnd = height - motherRect({ ...stage, keyboardInset: 0 }).top + 92;
+    <GlassThemeProvider value={this.themeStore}>
+      <view width="100%" height="100%" alignItems="center" onLayout={this.onRootLayout}>
+        <MeshGradient
+          compositorLayer="background"
+          position="absolute"
+          left={0}
+          top={0}
+          width="100%"
+          height="100%"
+          meshColors={palette.theme.wallpaper}
+        />
+        <layout width="100%" maxWidth={COLUMN_WIDTH} height="100%">
+          <Conversation
+            key={`tab-${tab}`}
+            entries={tab === 0 ? said : tab < CHAT_TABS.length ? CHAT_TABS[tab].entries : MINE}
+            palette={palette}
+            height={height}
+            top={headerEnd}
+            contentEnd={contentEnd}
+            fromTop={tab !== 0}
+            handle={this.handle}
+            onMoved={this.onMoved}
+          />
+          <OpticalView compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
+            {width > 0 && height > 0 ? (
+              <ConsoleDock
+                stage={stage}
+                palette={palette}
+                slowness={slow ? SLOWNESS : 1}
+                {...position}
+                say={this.say}
+                jumpToEnd={this.jumpToEnd}
+                takePulls={this.takePulls}
+                tabs={TABS}
+                tab={tab}
+                onTab={this.onTab}
+              />
+            ) : undefined}
+            {this.renderHeader(top)}
+          </OpticalView>
+        </layout>
+        <GlassFocusRing />
+      </view>
+    </GlassThemeProvider>;
+  }
+
+  private renderHeader(top: number): void {
+    const { dark, slow, tab } = this.state;
+    const palette = chatPalette(dark);
+    const button = {
+      ...GlassMaterials.chrome,
+      glassTint: palette.theme.chromeTint,
+      width: 46,
+      height: HEADER_HEIGHT,
+      borderRadius: pillRadius(HEADER_HEIGHT),
+      justifyContent: 'center' as const,
+      alignItems: 'center' as const,
+    };
+    <layout
+      position="absolute"
+      left={MARGIN}
+      right={MARGIN}
+      top={top}
+      flexDirection="row"
+      alignItems="center"
+      justifyContent="space-between"
+    >
+      <LiquidGlass {...button} accessibilityLabel={slow ? '恢复原速' : '慢放动画'} onTap={this.onToggleSlow}>
+        <label value={slow ? '¼×' : '1×'} font={systemBoldFont(13)} color={slow ? palette.mark : palette.ink} />
+      </LiquidGlass>
+      <label value={tab === 0 ? '控制台' : TABS[tab].label} font={systemBoldFont(17)} color={palette.ink} />
+      <LiquidGlass {...button} accessibilityLabel={dark ? '切换到浅色' : '切换到深色'} onTap={this.onToggleDark}>
+        <label value={dark ? '亮' : '暗'} font={systemBoldFont(13)} color={palette.ink} />
+      </LiquidGlass>
+    </layout>;
+  }
+}

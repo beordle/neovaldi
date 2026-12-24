@@ -1,5 +1,4 @@
 import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
-import { GlassScrollActivity } from 'glass_kit/src/GlassInteraction';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { pillRadius } from 'glass_kit/src/GlassMetrics';
@@ -7,18 +6,15 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
 import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { ElementRef } from 'valdi_core/src/ElementRef';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
-import { ScrollViewInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 import { CHAT_TABS, ChatEntry } from '../chat/ChatContent';
-import { ChatFeed } from '../chat/ChatFeed';
 import { PassagePulls } from '../chat/ChatPassage';
 import { chatPalette } from '../chat/ChatPalette';
-import { Passage, ReadingMap } from '../chat/ReadingMap';
+import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosition } from './Conversation';
 import { DripIdea } from './DripIdea';
 import { FeedIdea } from './FeedIdea';
-import { LiquidStage, MARGIN, motherRect } from './LiquidGeometry';
+import { LiquidStage, motherRect } from './LiquidGeometry';
 import { LiquidIdeaViewModel } from './LiquidIdea';
 import { PointIdea } from './PointIdea';
 import { SplitIdea } from './SplitIdea';
@@ -38,8 +34,7 @@ interface LiquidScreenState {
   idea: number;
   dark: boolean;
   slow: boolean;
-  offset: number;
-  maxOffset: number;
+  position: ConversationPosition;
   said: readonly ChatEntry[];
 }
 
@@ -56,9 +51,6 @@ const IDEAS: readonly { label: string; hint: string }[] = [
 const COLUMN_WIDTH = 430;
 const HEADER_HEIGHT = 40;
 const HINT_HEIGHT = 26;
-const FADE_HEIGHT = 44;
-const OPENING_DISTANCE = 460;
-const NEAR_END = 90;
 const SLOWNESS = 4;
 
 /**
@@ -76,17 +68,11 @@ export class LiquidScreen extends StatefulComponent<LiquidScreenViewModel, Liqui
     idea: 0,
     dark: false,
     slow: false,
-    offset: 0,
-    maxOffset: 0,
+    position: CONVERSATION_START,
     said: CHAT_TABS[0].entries,
   };
 
   private readonly themeStore = new GlassThemeStore(chatPalette(false).theme);
-  private readonly activity = new GlassScrollActivity(this);
-  private readonly scroll = new ElementRef<ScrollViewInteractive>();
-  private readonly map = new ReadingMap();
-  private contentHeight = 0;
-  private opening = true;
 
   /** Who takes what is pulled out of the page now. The page always has the same handlers. */
   private taker?: PassagePulls;
@@ -100,66 +86,16 @@ export class LiquidScreen extends StatefulComponent<LiquidScreenViewModel, Liqui
     this.taker = pulls;
   };
 
-  private onScroll = (event: { y: number }): void => {
-    this.activity.onScroll();
-    this.moved(event.y);
-  };
-  private onScrollEnd = (event: { y: number }): void => {
-    this.activity.onScrollEnd();
-    this.moved(event.y);
-  };
-
-  private moved(offset: number): void {
-    if (!this.opening && offset !== this.state.offset) {
-      this.setState({ offset });
-    }
-  }
-
-  private scrollTo(y: number, animated: boolean): void {
-    const element = this.scroll.single();
-    // The offset it was last given is ignored, though the person may have scrolled away since.
-    const contentOffsetY = element?.getAttribute('contentOffsetY') === y ? y + 0.01 : y;
-    element?.setAttributes({ contentOffsetX: 0, contentOffsetY, contentOffsetAnimated: animated });
-  }
-
-  private jumpToEnd = (): void => this.scrollTo(this.state.maxOffset, true);
+  private readonly handle: ConversationHandle = {};
+  private jumpToEnd = (): void => this.handle.jumpToEnd?.();
+  private onMoved = (position: ConversationPosition): void => this.setState({ position });
 
   private onRootLayout = (frame: ElementFrame): void => {
     if (frame.width !== this.state.width || frame.height !== this.state.height) {
       this.setState({ width: frame.width, height: frame.height });
-      this.measure();
     }
   };
 
-  private onContentSizeChange = (size: { height: number }): void => {
-    this.contentHeight = size.height;
-    this.measure();
-  };
-
-  private measure(): void {
-    const { height, offset } = this.state;
-    if (height <= 0 || this.contentHeight <= 0) {
-      return;
-    }
-    const maxOffset = Math.max(0, this.contentHeight - height);
-    const grew = maxOffset > this.state.maxOffset;
-    const wasAtEnd = this.state.maxOffset - offset < NEAR_END;
-    if (this.opening) {
-      this.opening = false;
-      const y = Math.max(0, maxOffset - OPENING_DISTANCE);
-      this.setState({ maxOffset, offset: y });
-      this.scrollTo(y, false);
-      return;
-    }
-    if (maxOffset !== this.state.maxOffset) {
-      this.setState({ maxOffset });
-      if (grew && wasAtEnd) {
-        this.scrollTo(maxOffset, true);
-      }
-    }
-  }
-
-  private onPassage = (passage: Passage): void => this.map.place(passage);
   private say = (entry: ChatEntry): void => this.setState({ said: [...this.state.said, entry] });
   private onIdea = (idea: number): void => this.setState({ idea });
   private onToggleSlow = (): void => this.setState({ slow: !this.state.slow });
@@ -177,7 +113,7 @@ export class LiquidScreen extends StatefulComponent<LiquidScreenViewModel, Liqui
   }
 
   onRender(): void {
-    const { width, height, idea, dark, slow, said, offset, maxOffset, keyboardInset } = this.state;
+    const { width, height, idea, dark, slow, said, position, keyboardInset } = this.state;
     const palette = chatPalette(dark);
     const top = Math.max(12, (this.viewModel?.safeAreaTop ?? 0) + 6);
     const headerEnd = top + HEADER_HEIGHT + HINT_HEIGHT;
@@ -203,55 +139,23 @@ export class LiquidScreen extends StatefulComponent<LiquidScreenViewModel, Liqui
           meshColors={palette.theme.wallpaper}
         />
         <layout width="100%" maxWidth={COLUMN_WIDTH} height="100%">
-          <OpticalView compositorLayer="content" position="absolute" left={0} top={0} width="100%" height="100%">
-            <scroll
-              ref={this.scroll}
-              width="100%"
-              height="100%"
-              paddingTop={headerEnd + 16}
-              paddingLeft={MARGIN}
-              paddingRight={MARGIN}
-              paddingBottom={contentEnd}
-              showsVerticalScrollIndicator={false}
-              bounces={true}
-              cancelsTouchesOnScroll={true}
-              onContentSizeChange={this.onContentSizeChange}
-              onDragStart={this.activity.onDragStart}
-              onScroll={this.onScroll}
-              onScrollEnd={this.onScrollEnd}
-            >
-              <ChatFeed entries={said} palette={palette} onPassage={this.onPassage} pulls={this.pulls} />
-            </scroll>
-            <view
-              position="absolute"
-              left={0}
-              top={0}
-              width="100%"
-              height={headerEnd}
-              backgroundColor={palette.pageFaded}
-              touchEnabled={false}
-            />
-            <OpticalView
-              position="absolute"
-              left={0}
-              top={headerEnd}
-              width="100%"
-              height={FADE_HEIGHT / 2}
-              backgroundColor={palette.pageFaded}
-              backgroundColorEnd={palette.pageClear}
-              touchEnabled={false}
-            />
-          </OpticalView>
+          <Conversation
+            entries={said}
+            palette={palette}
+            height={height}
+            top={headerEnd}
+            contentEnd={contentEnd}
+            pulls={this.pulls}
+            handle={this.handle}
+            onMoved={this.onMoved}
+          />
           <OpticalView compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
             {width > 0 && height > 0
               ? this.renderIdea(idea, {
                   stage,
                   palette,
                   slowness: slow ? SLOWNESS : 1,
-                  offset,
-                  maxOffset,
-                  passages: this.map.all,
-                  read: this.map.readAt(offset, height),
+                  ...position,
                   say: this.say,
                   jumpToEnd: this.jumpToEnd,
                   takePulls: this.takePulls,

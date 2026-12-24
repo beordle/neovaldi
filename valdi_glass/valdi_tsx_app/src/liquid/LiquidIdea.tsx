@@ -50,6 +50,10 @@ export interface DropOptions {
   onTap?: () => void;
   handlers?: DragHandlers;
   accessibilityLabel?: string;
+  /** Drawn on the drop in place of a label. */
+  content?: () => void;
+  /** Half the shorter side unless given. */
+  borderRadius?: number;
 }
 
 /** The drops are one merge group, so any two of them fuse. */
@@ -69,7 +73,10 @@ function slowed(spring: SpringAnimationOptions, slowness: number): SpringAnimati
  * A drop is hidden by putting it inside the mother, never by fading: glass has no part-way
  * transparency, and a drop inside another adds nothing to the outline.
  */
-export abstract class LiquidIdea<State extends LiquidIdeaState> extends StatefulComponent<LiquidIdeaViewModel, State> {
+export abstract class LiquidIdea<
+  State extends LiquidIdeaState,
+  ViewModel extends LiquidIdeaViewModel = LiquidIdeaViewModel,
+> extends StatefulComponent<ViewModel, State> {
   abstract state: State;
 
   private readonly input = new ElementRef<TextFieldInteractive>();
@@ -119,15 +126,20 @@ export abstract class LiquidIdea<State extends LiquidIdeaState> extends Stateful
 
   protected focus = (): void => this.input.setAttribute('focused', true);
 
-  /** The composer. `lead` is room kept before its text; `open` false leaves its round button alone. */
-  protected renderMother(rect: Rect, placeholder: string, { lead = 18, open = true, onTap = this.send, icon }: {
+  /**
+   * The composer. `lead` is room kept before its text; `open` false leaves its round button alone.
+   * Given `whole`, the composer is one button of that name, with no text and no round button.
+   */
+  protected renderMother(rect: Rect, placeholder: string, { lead = 18, whole, open = whole === undefined, onTap = this.send, icon }: {
     lead?: number;
+    whole?: string;
     open?: boolean;
     onTap?: () => void;
     icon?: 'arrowUp' | 'waveform' | 'plus';
   } = {}): void {
     const { palette } = this.viewModel;
     const written = this.state.draft.trim().length > 0;
+    const action = whole === undefined ? { width: ACTION_SIZE, height: ACTION_SIZE } : rect;
     <LiquidGlass
       key="mother"
       {...GlassMaterials.chrome}
@@ -160,45 +172,46 @@ export abstract class LiquidIdea<State extends LiquidIdeaState> extends Stateful
       />
       <GlassPressable
         position="absolute"
-        right={8}
-        bottom={8}
-        width={ACTION_SIZE}
-        height={ACTION_SIZE}
-        borderRadius={pillRadius(ACTION_SIZE)}
-        {...touchArea(ACTION_SIZE, ACTION_SIZE)}
-        backgroundColor={palette.action}
+        right={whole === undefined ? 8 : 0}
+        bottom={whole === undefined ? 8 : 0}
+        width={action.width}
+        height={action.height}
+        borderRadius={pillRadius(Math.min(action.width, action.height))}
+        {...touchArea(action.width, action.height)}
+        backgroundColor={whole === undefined ? palette.action : 'clear'}
         justifyContent="center"
         alignItems="center"
-        accessibilityLabel={!open ? '展开' : written ? '发送' : '试一下'}
+        accessibilityLabel={whole ?? (!open ? '展开' : written ? '发送' : '试一下')}
         onTap={onTap}
       >
-        <GlassIcon name={icon ?? (written ? 'arrowUp' : 'waveform')} size={20} color={palette.onAction} />
+        <GlassIcon name={icon ?? (written ? 'arrowUp' : 'waveform')} size={whole === undefined ? 20 : 24} color={whole === undefined ? palette.onAction : palette.ink} />
       </GlassPressable>
     </LiquidGlass>;
   }
 
   protected renderDrop(key: string, rect: Rect, options: DropOptions = {}): void {
     const { palette } = this.viewModel;
-    const { label, color, fontSize = 15, onTap, handlers, accessibilityLabel } = options;
-    const active = onTap !== undefined || handlers !== undefined;
+    const { label, color, fontSize = 15, onTap, handlers, accessibilityLabel, content } = options;
+    const active = onTap !== undefined || handlers !== undefined || content !== undefined;
     <LiquidGlass
       key={key}
       {...GlassMaterials.chrome}
       mergeGroup={DROPS}
       position="absolute"
       {...rect}
-      borderRadius={pillRadius(Math.min(rect.height, rect.width))}
+      borderRadius={options.borderRadius ?? pillRadius(Math.min(rect.height, rect.width))}
       glassTint={palette.theme.chromeTint}
       justifyContent="center"
       alignItems="center"
       touchEnabled={active}
       onTap={onTap}
-      accessibilityLabel={active ? accessibilityLabel ?? label : undefined}
+      accessibilityLabel={active && content === undefined ? accessibilityLabel ?? label : undefined}
       {...handlers}
     >
       {label !== undefined && label.length > 0 ? (
         <label value={label} font={systemFont(fontSize)} color={color ?? palette.ink} />
       ) : undefined}
+      {content?.()}
     </LiquidGlass>;
   }
 }
