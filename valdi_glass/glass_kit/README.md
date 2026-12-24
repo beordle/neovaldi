@@ -71,7 +71,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
-| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
 | 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
@@ -400,13 +400,23 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassTextField`、`GlassTextFieldViewModel`
 
-玻璃胶囊里的单行文本框，用平台的键盘和输入法：点哪里光标到哪里，组合中的文字带下划线显示。字段：`value`、`onChange(text)`、`onReturn(text)`（回车，之后停止编辑）、`onFocusChange(focused)`、`placeholder`、`secure`（每个字符显示圆点）、`avoidsKeyboard`（编辑时若键盘会盖住它，胶囊离位浮到键盘上方；默认开）、`enabled`、`glassMaterial`、`width`（默认 `'100%'`）、`marginTop`、`accessibilityLabel`（默认读 `placeholder`）；子元素是文字后的附件，如清除按钮。
+玻璃胶囊里的单行文本框，用平台的键盘和输入法：点哪里光标到哪里，组合中的文字带下划线显示。文字比框宽时横向滚动，光标总在视野里；编辑结束后回到开头。字段：`value`、`onChange(text)`、`onReturn(text)`（回车，之后停止编辑）、`onFocusChange(focused)`、`placeholder`、`secure`（每个字符显示圆点）、`avoidsKeyboard`（编辑时若键盘会盖住它，胶囊离位浮到键盘上方；默认开）、`enabled`、`glassMaterial`、`width`（默认 `'100%'`）、`marginTop`、`accessibilityLabel`（默认读 `placeholder`）；子元素是文字后的附件，如清除按钮。
 
 ```tsx
 <GlassTextField value={this.state.query} placeholder="搜索" onChange={this.onQueryChange} />;
 ```
 
 要点：胶囊高 50（`GLASS_CONTROL_SIZES.textField.height`）。避让键盘需要应用外层有 `GlassKeyboardProvider`，并由宿主上报键盘位置（见第 11 节）；没有它，`avoidsKeyboard` 不起作用。受控：`onChange` 里要更新 `value`。文本框所在的那部分离开屏幕时（`GlassPager` 换到别的页，或应用自己把外面的 `GlassPresenceStore` 设为假），编辑自动结束、键盘收起，`onFocusChange(false)` 照常报出；应用不用自己去结束它。
+
+### `GlassTextArea`、`GlassTextAreaViewModel`
+
+玻璃里的多行文本框，和 `GlassTextField` 共用一套编辑逻辑（焦点、避让键盘、所在部分离开时结束编辑、主题、禁用，都在 `GlassTextEditing.ts` 的基类里）。它随文字长高：至少 `minLines` 行（默认 3），至多 `maxLines` 行（默认 8），再多就滚动到光标处；编辑结束后回到开头。光标、选区（每行一条）和组合中的下划线都落在换行后的位置上。字段：`value`、`onChange(text)`、`minLines`、`maxLines`、`closesOnReturn`（回车结束编辑而不是换行，用于「回车发送」；默认否）、`onReturn(text)`（按下回车，`text` 里还没有这次的换行），其余（`onFocusChange`、`placeholder`、`avoidsKeyboard`、`enabled`、`glassMaterial`、`theme`、`width`、`marginTop`、`accessibilityLabel`、子元素）与 `GlassTextField` 相同。
+
+```tsx
+<GlassTextArea value={this.state.note} minLines={1} maxLines={5} placeholder="备注" onChange={this.onNoteChange} />;
+```
+
+要点：一行时高 50，与 `GlassTextField` 一样，之后每行加 `GLASS_METRICS.type.input.height`；圆角不变。高度由文字决定，不要给它定高，给外面留出 `maxLines` 行的位置。子元素贴着最后一行。框太高、放不进键盘上方时，避让的是光标所在的那一行。中文在字与字之间换行，标点不落在行首；比一行还长的词会被断开。
 
 ### `GlassSelect`、`GlassSelectViewModel`、`GlassSelectOption`
 
@@ -1119,11 +1129,11 @@ class CounterLabel extends Component {
 
 树的某一部分是否在屏幕上（一个 `GlassStore<boolean>`，默认 `true`）。把某部分留着不销毁的应用（别的标签显示时的标签页）为它建一个，在那部分外面提供它，并在它离开和回来时设置。为假期间，里面的仓库读取器在仓库变化时**不**重新渲染各自的控件；变回真时才渲染一次（仓库没变过就不渲染）。外面没有在场仓库的部分视为在屏幕上。`GlassPager` 替你做了这些。
 
-`watchPartAway(component, onAway)`：组件所在的那部分每次离开时调 `onAway`，直到组件销毁；给不该在没人看见的地方继续的事用（`GlassTextField` 用它结束编辑）。组件进了树之后调一次；外面没有在场仓库时什么都不做。
+`watchPartAway(component, onAway)`：组件所在的那部分每次离开时调 `onAway`，直到组件销毁；给不该在没人看见的地方继续的事用（`GlassTextField` 与 `GlassTextArea` 用它结束编辑）。组件进了树之后调一次；外面没有在场仓库时什么都不做。
 
 ### `GlassKeyboard`、`GlassKeyboardStore`、`GlassKeyboardProvider`
 
-`GlassKeyboard`：屏幕键盘和它正在输入的文本框，按宿主报告的：`top`（键盘上沿，自应用根的顶部向下量）、`fieldBottom`（被编辑文本框布局位置的下沿，同一坐标；按当前滚动算，但不含文本框自己的避让位移）。`GlassKeyboardStore` 在键盘弹起时装着它，收起时是 `undefined`；`report(keyboard)` 设置它，内容没变时保持原值；被编辑的文本框以 `GlassMotion.settle` 让开键盘和回位，在哪里调 `report` 都一样（包括 `onViewModelUpdate`）。`GlassKeyboardProvider` 在应用外层提供一次。
+`GlassKeyboard`：屏幕键盘和它正在输入的文本框，按宿主报告的：`top`（键盘上沿，自应用根的顶部向下量）、`fieldBottom`（被编辑文本框布局位置的下沿，同一坐标；按当前滚动算，但不含文本框自己的避让位移；文本框高到放不进键盘上方时，是光标那一行的下沿）。`GlassKeyboardStore` 在键盘弹起时装着它，收起时是 `undefined`；`report(keyboard)` 设置它，内容没变时保持原值；被编辑的文本框以 `GlassMotion.settle` 让开键盘和回位，在哪里调 `report` 都一样（包括 `onViewModelUpdate`）。`GlassKeyboardProvider` 在应用外层提供一次。
 
 ```tsx
 <GlassKeyboardProvider value={this.keyboardStore}>
@@ -1509,10 +1519,14 @@ class Dial extends Component<DialViewModel> {
 - `new GlassListScroll(owner, onMoved?)`：这样一个列表的滚动，组件存成字段，把它的 `ref` 和 `{...handlers}` 交给 `<scroll>`。`show(top, height)` 把一项滚进可见范围（列表还没布局就等布局完），`scrollTo(offset)` 立刻滚到某处，`offset` 与 `viewport` 是滚到哪、露出多高，`onMoved` 在人滚动它或它的高度变了时调用；`reset()` 说 `<scroll>` 就要换成另一个元素了。它也向 `glassInteraction` 报告滚动。
 - `new GlassTypeAhead(now?)` 的 `find(text, titles, current, usable)`：把 `text` 接到正在打的词上，返回以这个词开头的项（不分大小写），没有就是 `undefined`；反复打同一个字母依次走过以它开头的各项；停 `TYPE_AHEAD_PAUSE_MS`（1000 毫秒）之后算新词。
 
+### `GlassFocusGroup`
+
+一组逐项得到键盘焦点、并在彼此之间传递它的元素：列表的各行。`new GlassFocusGroup((index, press) => boolean, keys = glassKeys)`，存成组件的字段，把 `item(index)` 当作第 `index` 项的 `ref` 或 `elementRef`（每次是同一个，不会因此重新渲染）；某一项有焦点时的按键先给处理器，`focus(index)` 把焦点移到另一项并滚进可见范围，`indexOf(element)` 说一个元素是第几项。下拉列表与命令面板用它：Tab 进到某一行之后，方向键带着焦点和高亮一起走，回车按的就是高亮的那一行。整组只该停一次 Tab 的（日历、表格），用 `GlassFocusKeys`。
+
 ### 宿主一侧的约定（`GlassHostBridge.d.ts`）
 
-`glass_kit/src/GlassHostBridge` 是一个原生模块，和 Valdi 自己的 `valdi_core/src/DeviceBridge` 同一种做法，由宿主核心在它运行的每个平台上提供，库之外不直接用它。两个函数都可以没有：`observeKeys(observer)` 设置按键的唯一观察者（观察者得到 `key`、`shift`、`modified`，有键盘焦点时另有那个元素的 id 和它是否从右到左排），`observeFocusIndicator(observer)` 设置焦点环位置的唯一观察者（设置时如果已有焦点，立刻告知一次）。没有它们的宿主上，库照常运行，只是没有按键可听、没有焦点环可画。
+`glass_kit/src/GlassHostBridge` 是一个原生模块，和 Valdi 自己的 `valdi_core/src/DeviceBridge` 同一种做法，由宿主核心在它运行的每个平台上提供，库之外不直接用它。四个函数都可以没有：`observeKeys(observer)` 设置按键的唯一观察者（观察者得到 `key`、`shift`、`modified`，有键盘焦点时另有那个元素的 id 和它是否从右到左排），`observeFocusIndicator(observer)` 设置焦点环位置的唯一观察者（设置时如果已有焦点，立刻告知一次），`claimKeysWhileEditing(claimed)` 说有没有谁要编辑文字时的上下方向键，`moveFocus(element)` 把键盘焦点移到一个元素上并滚进可见范围。没有它们的宿主上，库照常运行，只是没有按键可听、没有焦点环可画。
 
 ### 还没有的
 
-库自己移动键盘焦点：没有这个能力，所以列表、日历与表格用高亮和值代替；Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
+日历与能选行的表格是一个焦点加高亮和值，不是逐格移动焦点：格子多，而且表格只渲染看得见的行。Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。

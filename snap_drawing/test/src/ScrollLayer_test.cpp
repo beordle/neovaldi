@@ -141,6 +141,94 @@ protected:
     TimeInterval _currentTime = 0.0;
 };
 
+// A list inside a page that scrolls the same way, driven by touches as a finger gives them.
+struct NestedScrolls {
+    Ref<LayerRoot> root;
+    Ref<ScrollLayer> page;
+    Ref<ScrollLayer> list;
+    double time = 1.0;
+
+    explicit NestedScrolls(bool listIsHorizontal = false) {
+        auto resources = makeShared<Resources>(nullptr, 1.0f, ConsoleLogger::getLogger());
+        page = makeLayer<ScrollLayer>(resources);
+        page->setContentSize(Size(400, 2000));
+        list = makeLayer<ScrollLayer>(resources);
+        list->setHorizontal(listIsHorizontal);
+        list->setFrame(Rect::makeXYWH(0, 0, 400, 400));
+        list->setContentSize(listIsHorizontal ? Size(1000, 400) : Size(400, 1000));
+        page->getContentLayer()->addChild(list);
+        root = makeLayer<LayerRoot>(resources);
+        root->setContentLayer(page, ContentLayerSizingModeMatchSize);
+        root->setSize(Size(400, 800), 1.0f);
+        root->processFrame(TimePoint::fromSeconds(0.0));
+    }
+
+    void touch(TouchEventType type, Scalar x, Scalar y, Vector direction = Vector::makeEmpty()) {
+        time += 0.1;
+        const auto at = Point::make(x, y);
+        TouchEvent::PointerLocations pointers;
+        pointers.push_back(at);
+        root->dispatchTouchEvent(TouchEvent(
+            type, at, at, direction, 1, 0, pointers, TimePoint::fromSeconds(time), Duration(), nullptr));
+    }
+
+    void drag(Scalar fromX, Scalar fromY, Scalar dx, Scalar dy) {
+        touch(TouchEventTypeDown, fromX, fromY);
+        for (int step = 1; step <= 4; step++) {
+            touch(TouchEventTypeMoved, fromX + dx * step / 4, fromY + dy * step / 4);
+        }
+    }
+};
+
+TEST(NestedScroll, dragMovesTheListWhileItHasFurtherToGo) {
+    NestedScrolls scrolls;
+    scrolls.drag(200, 300, 0, -200);
+    ASSERT_GT(scrolls.list->getContentOffset().y, 0);
+    ASSERT_EQ(0, scrolls.page->getContentOffset().y);
+}
+
+TEST(NestedScroll, dragThatBeginsAtTheEndOfTheListMovesThePage) {
+    NestedScrolls scrolls;
+    scrolls.list->setContentOffset(Point(0, 600), Vector::makeEmpty(), false);
+    scrolls.drag(200, 300, 0, -200);
+    ASSERT_EQ(600, scrolls.list->getContentOffset().y);
+    ASSERT_GT(scrolls.page->getContentOffset().y, 0);
+}
+
+TEST(NestedScroll, dragBackFromTheEndOfTheListMovesTheList) {
+    NestedScrolls scrolls;
+    scrolls.page->setContentOffset(Point(0, 100), Vector::makeEmpty(), false);
+    scrolls.list->setContentOffset(Point(0, 600), Vector::makeEmpty(), false);
+    scrolls.drag(200, 100, 0, 200);
+    ASSERT_LT(scrolls.list->getContentOffset().y, 600);
+    ASSERT_EQ(100, scrolls.page->getContentOffset().y);
+}
+
+TEST(NestedScroll, listKeepsTheDragWhereThePageCannotFollowItEither) {
+    NestedScrolls scrolls;
+    // Both at their tops: the list, which is under the finger, bounces.
+    scrolls.drag(200, 100, 0, 200);
+    ASSERT_LT(scrolls.list->getContentOffset().y, 0);
+    ASSERT_EQ(0, scrolls.page->getContentOffset().y);
+}
+
+TEST(NestedScroll, turnThatIsMostlyVerticalGoesPastAHorizontalList) {
+    NestedScrolls scrolls(/*listIsHorizontal=*/true);
+    scrolls.touch(TouchEventTypeWheel, 200, 200, Vector::make(3, 60));
+    ASSERT_EQ(0, scrolls.list->getContentOffset().x);
+    ASSERT_GT(scrolls.page->getContentOffset().y, 0);
+    const auto pageOffset = scrolls.page->getContentOffset().y;
+    scrolls.touch(TouchEventTypeWheel, 200, 200, Vector::make(60, 3));
+    ASSERT_GT(scrolls.list->getContentOffset().x, 0);
+    ASSERT_EQ(pageOffset, scrolls.page->getContentOffset().y);
+}
+
+TEST(NestedScroll, wheelLeavesNoCandidateBehind) {
+    NestedScrolls scrolls;
+    scrolls.touch(TouchEventTypeWheel, 200, 200, Vector::make(0, 60));
+    ASSERT_TRUE(scrolls.root->getTouchDispatcher().isEmpty());
+}
+
 TEST(ScrollLayer, reportsContentLayerAsChildInsertionLayer) {
     auto resources = makeShared<Resources>(nullptr, 1.0f, ConsoleLogger::getLogger());
     auto scrollLayer = makeLayer<ScrollLayer>(resources);

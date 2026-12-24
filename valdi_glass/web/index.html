@@ -46,7 +46,7 @@
     }
     /* Lies over the focused field and paints nothing, not even what the input method marks: the
        engine draws the text, the caret and the selection. 16px keeps iOS from zooming the page when it takes focus. */
-    #text-input {
+    #text-input, #text-area {
       position: fixed;
       left: 0;
       top: 0;
@@ -65,8 +65,11 @@
       font-size: 16px;
       opacity: 0;
       pointer-events: none;
+      touch-action: none;
+      resize: none;
+      overflow: hidden;
     }
-    #text-input.active { pointer-events: auto; }
+    #text-input.active, #text-area.active { pointer-events: auto; }
     /* The accessibility mirror: one real element over each thing the canvas draws, for screen
        readers and the browser's focus. They paint nothing and take no pointer: the canvas is
        what is seen and touched. The focus ring is the engine's, drawn on the canvas. */
@@ -169,9 +172,12 @@
   <div id="safe-area-probe"></div>
   <div id="status">正在加载 NeoValdi…</div>
   <button id="reload" type="button" hidden>重新加载</button>
-  <!-- Owns the keyboard, the input method and the edit menu for the engine's focused text field -->
+  <!-- Own the keyboard, the input method and the edit menu for the engine's focused text field: the
+       first for one line, the second for text with several -->
   <input id="text-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
          enterkeyhint="done" aria-hidden="true" tabindex="-1">
+  <textarea id="text-area" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+            enterkeyhint="enter" aria-hidden="true" tabindex="-1"></textarea>
   <!-- Frame statistics; shown when the page is opened with ?debug -->
   <div id="telemetry" hidden>-- FPS</div>
 

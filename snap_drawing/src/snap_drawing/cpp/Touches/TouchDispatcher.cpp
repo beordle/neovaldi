@@ -196,7 +196,9 @@ void TouchDispatcher::captureNearestWheelCandidate(
     }
 
     for (auto& gestureRecognizer : underPointer) {
-        if (!containsGestureRecognizer(gestureRecognizer, candidateGestureRecognizers)) {
+        // The others under the pointer have nothing to do with a wheel, and would stay candidates.
+        if (Valdi::castOrNull<WheelGestureRecognizer>(gestureRecognizer) != nullptr &&
+            !containsGestureRecognizer(gestureRecognizer, candidateGestureRecognizers)) {
             candidateGestureRecognizers.emplace_back(std::move(gestureRecognizer));
         }
     }

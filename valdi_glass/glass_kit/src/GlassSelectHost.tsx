@@ -2,7 +2,7 @@ import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { GlassAnchorBounds, hangFrom } from './GlassAnchor';
 import { GlassMaterial } from './GlassAttributes';
-import { GlassFocusKeys } from './GlassFocusKeys';
+import { GlassFocusGroup } from './GlassFocusGroup';
 import { listMoveOf } from './GlassListKeys';
 import { GlassListScroll } from './GlassListScroll';
 import { GlassMaterials } from './GlassMaterials';
@@ -62,11 +62,18 @@ export class GlassSelectHost extends StatefulComponent<GlassSelectHostViewModel,
   private shownHighlight = -1;
   private readonly tapHandlers: Array<() => void> = [];
 
-  /**
-   * Keyboard focus that Tab has taken into the list is on a row, and Enter then presses that
-   * row. The arrows cannot take the focus along, so they do not move the highlight away from it.
-   */
-  private readonly rowKeys = new GlassFocusKeys(press => listMoveOf(press) !== undefined);
+  /** Keyboard focus that Tab has taken into the list is on a row; the arrows take it, and the highlight, to another. */
+  private readonly rows: GlassFocusGroup = new GlassFocusGroup((index, press) => {
+    const move = listMoveOf(press);
+    if (move === undefined) {
+      return false;
+    }
+    const next = this.lists.store?.moveHighlight(move, index);
+    if (next !== undefined && next >= 0) {
+      this.rows.focus(next);
+    }
+    return true;
+  });
 
   private onLayout = (frame: ElementFrame): void => {
     if (frame.width !== this.state.width || frame.height !== this.state.height) {
@@ -168,7 +175,7 @@ export class GlassSelectHost extends StatefulComponent<GlassSelectHostViewModel,
             highlighted={index === highlighted}
             divided={!last}
             marginBottom={last ? 0 : spacing.rowGap}
-            elementRef={this.rowKeys}
+            elementRef={this.rows.item(index)}
             theme={this.viewModel.theme}
             onTap={this.tapHandler(index)}
           />;

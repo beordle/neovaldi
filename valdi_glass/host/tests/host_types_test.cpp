@@ -108,6 +108,16 @@ TEST(SurfaceMetrics, SanitizedLeavesValidMetricsAlone) {
     EXPECT_EQ(metrics.sanitized(), metrics);
 }
 
+TEST(SurfaceMetrics, KeyboardKeepsClearOfTheFieldOrOfTheCaretInATallOne) {
+    SurfaceMetrics metrics;
+    metrics.heightPts = 800.0f;
+    metrics.safeArea.top = 50.0f;
+    metrics.keyboardInset = 350.0f;
+    EXPECT_EQ(valdi_glass::host::bottomToKeepClear(metrics, 44.0f, 700.0f, 690.0f), 700.0f);
+    EXPECT_EQ(valdi_glass::host::bottomToKeepClear(metrics, 400.0f, 700.0f, 420.0f), 700.0f);
+    EXPECT_EQ(valdi_glass::host::bottomToKeepClear(metrics, 401.0f, 700.0f, 420.0f), 420.0f);
+}
+
 TEST(SurfaceMetrics, SameSurfaceIgnoresInsets) {
     SurfaceMetrics a;
     a.widthPts = 393.0f;
@@ -256,4 +266,15 @@ TEST(Roles, ASliderTakesFocusAndIsNotPressed) {
     EXPECT_FALSE(valdi_glass::host::isPressedRole(AccessibilityRole::Slider));
     EXPECT_TRUE(valdi_glass::host::isPressedRole(AccessibilityRole::Radio));
     EXPECT_FALSE(valdi_glass::host::isPressedRole(AccessibilityRole::Text));
+}
+
+TEST(Focus, AControlTheTreeLeavesOutGetsNoKey) {
+    using valdi_glass::host::offersFocusTo;
+    const std::vector<AccessibilityNode> page = {node(1, true), node(2, false), node(3, true)};
+    EXPECT_TRUE(offersFocusTo(page, 3));
+    EXPECT_FALSE(offersFocusTo(page, 2));
+    // A sheet over the page: the tree has only what is on the sheet.
+    const std::vector<AccessibilityNode> sheet = {node(9, true)};
+    EXPECT_FALSE(offersFocusTo(sheet, 3));
+    EXPECT_FALSE(offersFocusTo({}, 3));
 }

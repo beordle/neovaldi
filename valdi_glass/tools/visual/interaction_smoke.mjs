@@ -28,8 +28,8 @@
 // mirror, which costs a few milliseconds, not screenshots, and take their times from the wall
 // clock: they need the machine to itself, so do not run two of these at once.
 //
-// What it does not cover: drags of sliders and sheets, the keyboard and focus order, text
-// entry beyond a few letters, and anything that needs a real GPU or a real finger.
+// What it does not cover: drags of sliders and sheets, the keyboard and focus order, a real
+// input method, and anything that needs a real GPU or a real finger.
 import fs from 'node:fs';
 import {
   DESKTOP, PHONE, Report, Session, changedShare, checkOpensAndCloses, checkShowsAndGoes, decodePng, launchBrowser, sleep,
@@ -667,7 +667,7 @@ const CATALOGUE = {
 };
 
 /** Whether the page's <input>, which owns the keyboard while a field is edited, has the focus. */
-const isEditing = session => session.page.evaluate(() => document.activeElement?.id === 'text-input');
+const isEditing = session => session.page.evaluate(() => document.activeElement?.matches('#text-input, #text-area') ?? false);
 
 const TEXT_FIELD_PHONE = [
   ['tab-switch-ends-editing', async (session, id) => {
@@ -708,6 +708,156 @@ const TEXT_FIELD_DESKTOP = [
     await select(session, '组件目录');
     const value = (await session.find('按名字筛选组件')).value;
     return `editing ended when the catalogue was destroyed; the field made again holds "${value}"`;
+  }],
+];
+
+/** The control of the page behind the field being edited: its text, its selection and where it lies. */
+const editor = session => session.page.evaluate(() => {
+  const el = document.activeElement;
+  const { x, y, width: w, height: h } = el.getBoundingClientRect();
+  return { id: el.id, value: el.value, start: el.selectionStart, end: el.selectionEnd, x, y, w, h };
+});
+/** The text offset the engine shows at a point: which part of the text is in sight, and on which line. */
+const offsetAt = (session, x, y) =>
+  session.page.evaluate(([px, py]) => window.__smokeEngine._neovaldi_text_input_offset_at(px, py), [x, y]);
+/** The height of a line of a GlassTextArea: GLASS_METRICS.type.input.height. */
+const TEXT_LINE = 22;
+
+async function edit(session, name) {
+  await session.tap(await session.reveal(name, REACH));
+  await session.waitFor(() => isEditing(session), 4000, 100, `${name} to be edited`);
+}
+
+async function selects(session, start, end, what) {
+  let last;
+  await session.waitFor(async () => {
+    last = await editor(session);
+    return last.start === start && last.end === end;
+  }, 4000, 100, what).catch(error => {
+    throw new Error(`${error.message}; ${last.start} to ${last.end} is selected`);
+  });
+}
+
+async function stopEditing(session) {
+  await session.page.keyboard.press('Escape');
+  await session.waitFor(async () => !(await isEditing(session)), 4000, 100, 'the editing to end');
+}
+
+/**
+ * Text that has more than its field shows, and text on several lines. What the engine shows is
+ * asked of it (`offsetAt`); whether the caret and the selection are drawn there is for whoever
+ * looks at the pictures.
+ */
+const TEXT_EDITING = [
+  ['long-text-on-one-line', async (session, id) => {
+    const text = 'The quick brown fox jumps over the lazy dog, then over the fence, then over the river, and then it sleeps until the morning';
+    await select(session, '输入');
+    await edit(session, '目录样品：文本框');
+    await session.page.keyboard.type(text);
+    await session.waitFor(async () => (await editor(session)).value === text, 20000, 200, 'the text to be typed');
+    await session.settle(`${id}-1-caret-at-the-end`);
+    const { x, y, w, h } = await editor(session);
+    const middle = y + h / 2;
+    const atEnd = await offsetAt(session, x + 2, middle);
+    if (atEnd === 0 || (await offsetAt(session, x + w - 2, middle)) !== text.length) {
+      throw new Error(`the field shows the text from ${atEnd} to ${await offsetAt(session, x + w - 2, middle)}, not up to its end`);
+    }
+    await session.page.keyboard.press('Home');
+    await selects(session, 0, 0, 'the caret to go to the start');
+    await session.settle(`${id}-2-caret-at-the-start`);
+    if ((await offsetAt(session, x, middle)) !== 0) {
+      throw new Error('the field does not show the start of the text with the caret there');
+    }
+    await session.press(x + 40, middle);
+    for (let i = 1; i <= 12; i++) {
+      await session.moveTo(x + 40 + ((w + 60 - 40) * i) / 12, middle);
+      await sleep(80);
+    }
+    await session.shot(`${id}-3-selecting-past-the-edge`);
+    const selected = await editor(session);
+    await session.release();
+    await session.page.keyboard.press('End');
+    await selects(session, text.length, text.length, 'the caret to go to the end');
+    await stopEditing(session);
+    await session.settle(`${id}-4-after-editing`);
+    return `at the end the field shows the text from ${atEnd}; a drag past the edge selected ${selected.start} to ${selected.end}`;
+  }],
+  ['return-types-a-newline', async (session, id) => {
+    const area = '目录样品：多行文本框';
+    await edit(session, area);
+    const before = await editor(session);
+    await session.page.keyboard.type('first line');
+    await session.page.keyboard.press('Enter');
+    await session.page.keyboard.type('second');
+    await session.waitFor(async () => (await editor(session)).value === 'first line\nsecond', 6000, 100, 'both lines to be typed');
+    await session.settle(`${id}-1-two-lines`);
+    const after = await editor(session);
+    if (Math.abs(after.h - before.h - TEXT_LINE) > 1) {
+      throw new Error(`the area went from ${before.h} to ${after.h} points high with a second line`);
+    }
+    return `${before.h} points high with one line, ${after.h} with two`;
+  }],
+  ['tap-on-the-second-line', async (session, id) => {
+    const { x, y } = await editor(session);
+    await session.tapAt(x + 1, y + TEXT_LINE * 1.5);
+    await selects(session, 11, 11, 'the caret to go to the start of the second line');
+    await session.settle(`${id}-1-start-of-the-second-line`);
+    await session.page.keyboard.press('ArrowUp');
+    await selects(session, 0, 0, 'the caret to go up a line');
+    await session.page.keyboard.press('End');
+    await selects(session, 10, 10, 'the caret to go to the end of the line');
+    await session.settle(`${id}-2-end-of-the-first-line`);
+    return 'tapped to 11, up to 0, End to 10';
+  }],
+  ['chinese-text-and-a-selection-over-a-wrap', async (session, id) => {
+    const text = '液态玻璃把背后的内容折射进边缘，文字仍然清晰。输入一段没有空格的中文，它应该在字与字之间换行，标点不落在行首，光标跟着走到下一行；再长一些，这个框就会继续长高，直到四行为止，然后开始滚动，光标仍在视野里。最后一句放在这里，看它是不是还看得见。为了在宽的版面里也写满四行，再补上几句话：山高月小，水落石出，清风徐来，水波不兴。';
+    await session.page.keyboard.press('ControlOrMeta+a');
+    await session.page.keyboard.insertText(text);
+    await session.waitFor(async () => (await editor(session)).value === text, 6000, 100, 'the text to be put in');
+    await session.settle(`${id}-1-chinese`);
+    const { x, y, w } = await editor(session);
+    await session.press(x + w * 0.6, y + TEXT_LINE * 0.5);
+    for (let i = 1; i <= 6; i++) {
+      await session.moveTo(x + w * (0.6 - 0.05 * i), y + TEXT_LINE * (0.5 + i / 6));
+      await sleep(80);
+    }
+    await sleep(500);
+    await session.shot(`${id}-2-selected-over-a-wrap`);
+    const { start, end } = await editor(session);
+    const secondLine = await offsetAt(session, x, y + TEXT_LINE * 1.5);
+    await session.release();
+    if (!(start < secondLine && secondLine < end)) {
+      throw new Error(`${start} to ${end} is selected; the second line on screen starts at ${secondLine}`);
+    }
+    await stopEditing(session);
+    await session.settle(`${id}-3-after-editing`);
+    return `${start} to ${end} selected, over the line that starts at ${secondLine}`;
+  }],
+  ['more-lines-than-shown', async (session, id) => {
+    await edit(session, '目录样品：长文本框');
+    const length = (await editor(session)).value.length;
+    const { x, y } = await editor(session);
+    await session.page.keyboard.press('ControlOrMeta+Home');
+    await selects(session, 0, 0, 'the caret to go to the start');
+    await session.settle(`${id}-1-start`);
+    const top = await offsetAt(session, x, y + 2);
+    for (let i = 0; i < 12; i++) {
+      await session.page.keyboard.press('ArrowDown');
+    }
+    await selects(session, length, length, 'the caret to go down to the end');
+    await session.settle(`${id}-2-end`);
+    const scrolled = await offsetAt(session, x, y + 2);
+    await stopEditing(session);
+    return `the first line in sight starts at ${top}, and at ${scrolled} with the caret at the end (${length})`;
+  }],
+  ['return-that-sends', async (session, id) => {
+    await edit(session, '目录样品：回车发送的文本框');
+    await session.page.keyboard.type('hello');
+    await session.page.keyboard.press('Enter');
+    await session.waitFor(async () => !(await isEditing(session)), 4000, 100, 'the editing to end');
+    await session.waitFor(() => session.has(/已发送：hello$/), 4000, 100, 'the text to be sent');
+    await session.settle(`${id}-1-sent`);
+    return 'return sent the text, typed no newline and ended the editing';
   }],
 ];
 
@@ -759,6 +909,20 @@ const KEYBOARD_CONTROLS = [
     await session.waitFor(async () => !(await session.has(/^240 Hz/)), 4000, 100, 'the list to close');
     await saysOf(session, field, new RegExp(before));
     return `Escape closed the list; the value is still "${before}"`;
+  }],
+  ['select-focus-goes-with-the-arrows', async (session, id) => {
+    const city = '目录样品：城市';
+    await session.tap(city);
+    await session.waitFor(() => session.has('Athens'), 4000, 100, 'the cities to open');
+    // Tab goes to the first row, and Return then presses the row that has the focus.
+    await session.page.keyboard.press('Tab');
+    await session.page.keyboard.press('ArrowDown');
+    await session.page.keyboard.press('ArrowDown');
+    await sleep(800);
+    await session.shot(`${id}-1-third-row`);
+    await session.page.keyboard.press('Enter');
+    await saysOf(session, city, /Bangkok/);
+    return 'Tab went into the list, the arrows took the focus to the third row, and Enter chose it';
   }],
   ['calendar-crosses-the-year', async (session, id) => {
     const calendar = '目录样品：日期';
@@ -1051,6 +1215,7 @@ const GROUPS = {
     { name: 'merge-pills', enter: async () => {}, steps: MERGE_PILLS },
     { name: 'deferred', enter: async () => {}, steps: deferredSteps(CATALOGUE) },
     { name: 'text-field', enter: session => select(session, '组件目录'), steps: TEXT_FIELD_DESKTOP },
+    { name: 'text-editing', enter: session => select(session, '组件目录'), steps: TEXT_EDITING },
     { name: 'keyboard', enter: session => select(session, '组件目录'), steps: KEYBOARD_CONTROLS },
     { name: 'names', enter: async () => {}, steps: NAMES_DESKTOP },
     { name: 'wheel', enter: async () => {}, steps: WHEEL_DESKTOP },

@@ -145,12 +145,19 @@ public:
 
     // What the input method holds now. An empty composing range means nothing is being composed.
     void textInputUpdate(std::string_view utf8Text, TextRange selection, TextRange composing);
-    void textInputCommit();
+    // The return key. Returns whether it also types a newline: the input method then adds one to
+    // the text it holds and reports that, as it does anything typed.
+    bool textInputCommit();
     void textInputCancel();
     // The focused field's frame in points; empty when no field is focused.
     snap::drawing::Rect textInputFieldFrame() const;
     // The text offset of the focused field nearest to a point of the surface.
     int32_t textInputOffsetAt(float xPts, float yPts) const;
+    // Where the caret goes from a text offset by the lines the focused field shows, which the
+    // input method does not know: see TextInputSession::getOffsetAfterMotion.
+    int32_t textInputOffsetAfter(int32_t offset, snap::drawing::TextCaretMotion motion) const;
+    // Scrolls the text of the focused field, as a wheel over it does. Returns whether it moved.
+    bool textInputScroll(float deltaXPts, float deltaYPts);
 
     // --- Frames ---------------------------------------------------------------------------
 
@@ -210,6 +217,7 @@ private:
     void syncAccessibility();
     void setFocus(int32_t nodeId, bool showIndicator);
     void clearFocus();
+    void applyFocusRequest();
     void syncFocusIndicator();
     void reportAtlasShortfall();
     void rememberFocus();
@@ -257,6 +265,10 @@ private:
 
     // The kit's side of the input model: who in the app listens for keys and for the focus ring.
     Valdi::Ref<HostBridge> _hostBridge;
+    // The element the app asked focus to be moved to, until the next step or key moves it.
+    std::optional<int32_t> _focusRequest;
+    // Whether the person last used a key, not the pointer: a focus the app moves then shows.
+    bool _keysInUse = false;
     Valdi::Ref<Valdi::DeviceModule> _deviceModule;
 
     // Where the hovering pointer is, while there is one.

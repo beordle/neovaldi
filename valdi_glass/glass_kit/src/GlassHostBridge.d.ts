@@ -51,6 +51,13 @@ export type HostFocusIndicatorObserver = (
  */
 export const claimKeysWhileEditing: ((claimed: boolean) => void) | undefined;
 
+/**
+ * Moves keyboard focus to a control, by the `id` of its rendered element, and scrolls it into
+ * sight. Focus goes there with the host's next step, or before the next key is acted on, and shows
+ * a ring if a key was what the person last used. Does nothing for an element that is no control in use.
+ */
+export const moveFocus: ((element: number) => void) | undefined;
+
 /** Sets the one observer of key presses, or with `undefined` removes it. */
 export const observeKeys: ((observer: HostKeyObserver | undefined) => void) | undefined;
 

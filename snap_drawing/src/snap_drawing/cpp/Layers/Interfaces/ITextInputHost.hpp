@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "snap_drawing/cpp/Text/TextCaretMap.hpp"
 #include "snap_drawing/cpp/Utils/Geometry.hpp"
 #include "valdi_core/cpp/Utils/Shared.hpp"
 #include "valdi_core/cpp/Utils/StringBox.hpp"
@@ -45,7 +46,8 @@ public:
     TextInputSession(const Valdi::Weak<EditableTextLayer>& layer,
                      const Valdi::StringBox& text,
                      TextInputRange selection,
-                     bool secure);
+                     bool secure,
+                     bool multiline);
     ~TextInputSession() override;
 
     /** The field's text when it took focus. */
@@ -55,6 +57,8 @@ public:
     TextInputRange getInitialSelection() const;
     /** Whether the field hides what is typed, as a password field does. */
     bool isSecure() const;
+    /** Whether the field's text wraps, so that an offset is found by both x and y and the text may hold newlines. */
+    bool isMultiline() const;
 
     /**
      * What the input method holds now: the whole text, the selection, and the range it is still composing, which is
@@ -76,10 +80,29 @@ public:
      * session ended.
      */
     Rect getFieldLayoutFrame() const;
-    /** The text offset nearest to `point`, which is in the root's coordinates. */
+    /** Where getFieldLayoutFrame has the line the caret is on, as much of it as is in sight. */
+    Rect getCaretLayoutFrame() const;
+    /**
+     * The text offset nearest to `point`, which is in the root's coordinates. A point outside the field finds an offset
+     * just out of sight, so that selecting on past an edge brings the text along.
+     */
     int32_t getOffsetAtPoint(Point point) const;
-    /** The return key: ends the session when the field closes on return, which a textfield does by default. */
-    void commit();
+    /**
+     * Where the caret goes from `offset` by the lines the field shows, which only the field knows: the input method
+     * wraps the text in its own font, if at all. Asked again from the offset it answered last, it keeps to the column
+     * the first move started in, also past shorter lines.
+     */
+    int32_t getOffsetAfterMotion(int32_t offset, TextCaretMotion motion) const;
+    /**
+     * Moves text that has more than the field shows, as a wheel does. Returns whether it moved. The text goes back to
+     * the caret with the next edit or change of the selection.
+     */
+    bool scrollBy(Scalar deltaX, Scalar deltaY);
+    /**
+     * The return key: ends the session when the field closes on return, which a textfield does by default. Returns
+     * whether the key also types a newline, which is then for the input method to add with the next update().
+     */
+    bool commit();
     /** The input method went away without a return: ends the session. */
     void cancel();
 
@@ -90,6 +113,7 @@ private:
     Valdi::StringBox _initialText;
     TextInputRange _initialSelection;
     bool _secure;
+    bool _multiline;
     bool _active = true;
 
     Valdi::Ref<EditableTextLayer> activeLayer() const;

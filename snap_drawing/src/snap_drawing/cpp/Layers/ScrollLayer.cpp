@@ -41,6 +41,8 @@ void ScrollLayer::onInitialize() {
     _scrollGestureRecognizer = Valdi::makeShared<ScrollGestureRecognizer>(getResources()->getGesturesConfiguration());
     _scrollGestureRecognizer->setListener(
         [=](const auto& /*gesture*/, auto state, const auto& event) { this->onScrollDrag(state, event); });
+    _scrollGestureRecognizer->setYieldsDragListener(
+        [=](const Vector& distance) { return this->yieldsDrag(distance); });
     addGestureRecognizer(_scrollGestureRecognizer);
 
     _wheelGestureRecognizer = Valdi::makeShared<WheelGestureRecognizer>(
@@ -193,7 +195,35 @@ void ScrollLayer::onScrollWheel(GestureRecognizerState /*state*/, const WheelScr
     onScrollEnded(finalContentOffset, scrollEvent.direction);
 }
 
+bool ScrollLayer::canScrollAgainst(const Vector& distance) const {
+    // The content goes where the finger does, so the offset goes the other way.
+    if (_horizontal) {
+        return distance.dx > 0 ? _contentOffset.x > getMinContentOffsetX() + 0.5f :
+                                 _contentOffset.x < getMaxContentOffsetX() - 0.5f;
+    }
+    return distance.dy > 0 ? _contentOffset.y > getMinContentOffsetY() + 0.5f :
+                             _contentOffset.y < getMaxContentOffsetY() - 0.5f;
+}
+
+bool ScrollLayer::yieldsDrag(const Vector& distance) const {
+    if (canScrollAgainst(distance)) {
+        return false;
+    }
+    for (auto parent = getParent(); parent != nullptr; parent = parent->getParent()) {
+        auto scroll = Valdi::castOrNull<ScrollLayer>(parent);
+        if (scroll != nullptr && scroll->_horizontal == _horizontal && scroll->isTouchEnabled() &&
+            scroll->canScrollAgainst(distance)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Point ScrollLayer::contentOffsetAfterWheel(const WheelScrollEvent& scrollEvent) const {
+    // A turn that is mostly up or down is the page's, though a trackpad gives it a little sideways too.
+    if (_horizontal && std::abs(scrollEvent.direction.dx) <= std::abs(scrollEvent.direction.dy)) {
+        return _contentOffset;
+    }
     return Point::make(clampContentOffsetX(_contentOffset.x + scrollEvent.direction.dx),
                        clampContentOffsetY(_contentOffset.y + scrollEvent.direction.dy));
 }

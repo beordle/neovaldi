@@ -22,6 +22,7 @@
 #include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
 #include "valdi_core/ModuleFactory.hpp"
 
+#include "snap_drawing/cpp/Layers/EditableTextLayer.hpp"
 #include "snap_drawing/cpp/Layers/Interfaces/ITextInputHost.hpp"
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
 #include "snap_drawing/cpp/Resources.hpp"
@@ -303,7 +304,7 @@ public:
         if (_platform != nullptr) {
             const auto selection = session->getInitialSelection();
             _platform->beginTextInput(
-                session->getInitialText(), {selection.start, selection.end}, session->isSecure());
+                session->getInitialText(), {selection.start, selection.end}, kindOf(*session));
         }
     }
 
@@ -353,6 +354,13 @@ public:
     }
 
 private:
+    static TextInputKind kindOf(const snap::drawing::TextInputSession& session) {
+        if (session.isSecure()) {
+            return TextInputKind::Password;
+        }
+        return session.isMultiline() ? TextInputKind::Multiline : TextInputKind::SingleLine;
+    }
+
     // Which field is edited is part of the metrics (SurfaceMetrics::editingFieldBottom). They
     // are not touched from here, inside the field's own call: the next step works them out.
     void editedFieldChanged() {
@@ -391,7 +399,25 @@ public:
                                    }
                                    return Valdi::Value();
                                })));
+        module.setMapValue("moveFocus",
+                           Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+                               [weakSelf = Valdi::weakRef(this)](
+                                   const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                                   if (auto self = weakSelf.lock(); self != nullptr) {
+                                       std::lock_guard<Valdi::Mutex> guard(self->_mutex);
+                                       if (self->_focusMover) {
+                                           self->_focusMover(callContext.getParameter(0).toInt());
+                                       }
+                                   }
+                                   return Valdi::Value();
+                               })));
         return module;
+    }
+
+    // What `moveFocus` hands the element it is given to, called on whichever thread the app runs on.
+    void setFocusMover(Valdi::Function<void(int32_t)>&& mover) {
+        std::lock_guard<Valdi::Mutex> guard(_mutex);
+        _focusMover = std::move(mover);
     }
 
     // Whether something of the kit acts on the vertical arrows while a field is edited.
@@ -473,6 +499,7 @@ private:
     Observer _keyObserver;
     Observer _focusObserver;
     FocusIndicator _indicator;
+    Valdi::Function<void(int32_t)> _focusMover;
     std::atomic<bool> _claimsKeysWhileEditing = false;
 };
 
@@ -584,6 +611,16 @@ bool EngineSession::boot() {
     _runtime->setListener(_runtimeListener);
     // Before the root mounts: the kit imports the bridge as it loads.
     _hostBridge = Valdi::makeShared<HostBridge>();
+    _hostBridge->setFocusMover([dispatcher = _dispatcher, link = _link](int32_t nodeId) {
+        // Kept for the next step or key instead of done here: the app may be in the middle of a render.
+        dispatcher->dispatch(new Valdi::DispatchFunction([link, nodeId]() {
+                                 if (auto* session = link->session) {
+                                     session->_focusRequest = nodeId;
+                                     session->onNeedsProcessFrame();
+                                 }
+                             }),
+                             false);
+    });
     _runtime->registerNativeModuleFactory(_hostBridge.toShared());
     // `valdi_core/src/Device`: this host has no platform integration to supply it, so it is
     // upstream's own module for such hosts, told the surface's size as it changes.
@@ -615,6 +652,9 @@ void EngineSession::teardown() {
     }
     if (_textInput != nullptr) {
         _textInput->detach();
+    }
+    if (_hostBridge != nullptr) {
+        _hostBridge->setFocusMover({});
     }
     if (_cursor != CursorShape::Default) {
         _cursor = CursorShape::Default;
@@ -822,9 +862,10 @@ void EngineSession::setKeyboardInset(float bottomPts) {
 }
 
 // Brings the keyboard part of the metrics up to date: the inset last reported, and the bottom of
-// the field being edited as it is laid out now. Run by every step, so the bottom follows the
-// field when the page scrolls or is laid out again, or when another field takes over. The
-// metrics are applied only when one of the two changed.
+// what has to stay clear of it in the field being edited, as it is laid out now. Run by every
+// step, so the bottom follows the field when the page scrolls or is laid out again, the caret in
+// a field too tall to show whole, and another field that takes over. The metrics are applied only
+// when one of the two changed.
 void EngineSession::syncKeyboardMetrics() {
     SurfaceMetrics next = _metrics;
     if (_pendingKeyboardInset.has_value()) {
@@ -832,8 +873,12 @@ void EngineSession::syncKeyboardMetrics() {
         _pendingKeyboardInset.reset();
     }
     const auto& editing = _textInput->session();
-    next.editingFieldBottom =
-        next.keyboardInset > 0.0f && editing != nullptr ? editing->getFieldLayoutFrame().bottom : 0.0f;
+    next.editingFieldBottom = 0.0f;
+    if (next.keyboardInset > 0.0f && editing != nullptr) {
+        const auto field = editing->getFieldLayoutFrame();
+        next.editingFieldBottom = bottomToKeepClear(
+            next, field.height(), field.bottom, editing->getCaretLayoutFrame().bottom);
+    }
     if (!(next == _metrics)) {
         apply(next);
     }
@@ -996,6 +1041,8 @@ void EngineSession::updateCursor() {
 // A press of the pointer moves focus to what it lands on, without showing it: the next Tab
 // goes on from there, and a ring appears only once a key is used.
 void EngineSession::onPointerDown(float xPts, float yPts) {
+    _keysInUse = false;
+    _focusRequest = std::nullopt;
     auto node = pressableAt(*_layerRoot, snap::drawing::Point::make(xPts, yPts));
     if (node == nullptr) {
         clearFocus();
@@ -1005,6 +1052,13 @@ void EngineSession::onPointerDown(float xPts, float yPts) {
     _hasFocus = true;
     _focusIndicated = false;
     syncFocusIndicator();
+}
+
+// Moves focus where the app asked for it since the last step or key.
+void EngineSession::applyFocusRequest() {
+    if (auto nodeId = std::exchange(_focusRequest, std::nullopt); nodeId.has_value()) {
+        setFocus(*nodeId, /*showIndicator=*/_keysInUse);
+    }
 }
 
 void EngineSession::clearFocus() {
@@ -1153,7 +1207,17 @@ void EngineSession::tapNode(int32_t nodeId) {
     }
     const float x = visible.x + visible.width * 0.5f;
     const float y = visible.y + visible.height * 0.5f;
-    if (!touchReaches(*_layerRoot, snap::drawing::Point::make(x, y), snap::drawing::valdiViewToLayer(node->getView()))) {
+    const auto layer = snap::drawing::valdiViewToLayer(node->getView());
+    if (!touchReaches(*_layerRoot, snap::drawing::Point::make(x, y), layer)) {
+        return;
+    }
+    if (auto field = Valdi::castOrNull<snap::drawing::EditableTextLayer>(layer); field != nullptr) {
+        // A finger puts the caret where it taps; this press is nowhere in the text, so the caret
+        // stays where it was left.
+        field->setFocused(true);
+        drain();
+        _frameDirty = true;
+        _platform->requestFrame();
         return;
     }
     const auto up = _layerRoot->resolveTouchTime(_platform->now());
@@ -1188,9 +1252,7 @@ bool EngineSession::focusIsReached() {
         return false;
     }
     refreshAccessibility();
-    return std::any_of(_accessibility.begin(), _accessibility.end(), [this](const AccessibilityNode& entry) {
-        return entry.id == _focusId && entry.focusable;
-    });
+    return offersFocusTo(_accessibility, _focusId);
 }
 
 bool EngineSession::key(const KeyEvent& event) {
@@ -1199,6 +1261,8 @@ bool EngineSession::key(const KeyEvent& event) {
         return false;
     }
     drain();
+    applyFocusRequest();
+    _keysInUse = true;
     if (_textInput->takeBegan()) {
         onTextInputBegan();
     }
@@ -1564,16 +1628,21 @@ void EngineSession::textInputUpdate(std::string_view utf8Text, TextRange selecti
     _frameDirty = true;
 }
 
-void EngineSession::textInputCommit() {
+bool EngineSession::textInputCommit() {
     assertEngineThread();
     if (_tornDown) {
-        return;
+        return false;
     }
+    bool typesNewline = false;
     if (auto session = _textInput->session(); session != nullptr) {
-        session->commit();
+        typesNewline = session->commit();
+        // The app hears of the return key in the drain, and may end the editing there.
+        drain();
+        typesNewline = typesNewline && _textInput->session() == session;
     }
     drain();
     _frameDirty = true;
+    return typesNewline;
 }
 
 void EngineSession::textInputCancel() {
@@ -1604,6 +1673,24 @@ int32_t EngineSession::textInputOffsetAt(float xPts, float yPts) const {
     return _textInput->session()->getOffsetAtPoint(snap::drawing::Point::make(xPts, yPts));
 }
 
+int32_t EngineSession::textInputOffsetAfter(int32_t offset, snap::drawing::TextCaretMotion motion) const {
+    assertEngineThread();
+    if (_tornDown || _textInput->session() == nullptr) {
+        return offset;
+    }
+    return _textInput->session()->getOffsetAfterMotion(offset, motion);
+}
+
+bool EngineSession::textInputScroll(float deltaXPts, float deltaYPts) {
+    assertEngineThread();
+    if (_tornDown || _textInput->session() == nullptr || !_textInput->session()->scrollBy(deltaXPts, deltaYPts)) {
+        return false;
+    }
+    _frameDirty = true;
+    _platform->requestFrame();
+    return true;
+}
+
 FrameResult EngineSession::stepAndBuild() {
     assertEngineThread();
     FrameResult result{false, &_scene, &_atlas, 0.0f};
@@ -1620,6 +1707,7 @@ FrameResult EngineSession::stepAndBuild() {
     }
     // After what was queued has run and been laid out, so the field is where this frame has it.
     syncKeyboardMetrics();
+    applyFocusRequest();
     if (_textInput->takeBegan()) {
         onTextInputBegan();
     }

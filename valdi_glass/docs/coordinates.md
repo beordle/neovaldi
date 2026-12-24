@@ -59,9 +59,11 @@
 | 同上，`absoluteX/Y` | 表面 → 布局 | ✓ | ✓ | ✓ | ✓ | — | 只经 `absolutePoint` 一个函数 |
 | `LayerClass`：离开时元素已不在树上的悬停事件 | — | — | — | — | — | — | 报 `(0, 0)`：没有位置可报 |
 | `ScrollLayerClass` 的滚动事件 | 图层 → 布局 | ✓ | — | ✓ | ✓ | — | 内容偏移，由 `ViewNodeScrollState` 换方向 |
-| `EditableTextLayer::getFrameInRoot`（输入框的位置） | 图层 → 表面 | ✓ | ✓ | — | ✓ | — | 盖在上面的 `<input>` 与屏幕所见一样大 |
+| `EditableTextLayer::getFrameInRoot`（输入框的位置） | 图层 → 表面 | ✓ | ✓ | — | ✓ | — | 盖在上面的 `<input>` 或 `<textarea>` 与屏幕所见一样大 |
 | `EditableTextLayer::getLayoutFrameInRoot`（避让键盘） | 图层 → 表面 | ✓ | ✗ | — | ✓ | — | 有意不计变换：避让本身是用变换做的，计入就会追着自己跑 |
-| `TextInputSession::getOffsetAtPoint`（点到光标） | 表面 → 图层 | ✓ | ✓ | — | ✓ | ✓ | 与命中测试同一条路 |
+| `EditableTextLayer::getCaretLayoutFrameInRoot`（避让键盘） | 图层 → 表面 | ✓ | ✗ | — | ✓ | — | 光标所在的那一行，截在输入框之内；输入框高过键盘上方的空间时用它代替整个框 |
+| `TextInputSession::getOffsetAtPoint`（点到光标） | 表面 → 图层 | ✓ | ✓ | — | ✓ | ✓ | 与命中测试同一条路，`x`、`y` 都算；文字自己滚动的距离在 `EditableTextLayer` 里减去 |
+| `TextCaretMap`（光标、选区、点到光标） | 像素 | — | — | — | — | — | 与 `TextLayout` 同一坐标；`TextLayer` 换成点，并加上竖直对齐的偏移 |
 | `TextLayer`、`TextLayoutBuilder` | 点 → 像素 | — | — | ✓ | — | ✓ | 排版在像素里做，画时除回来 |
 | `SkipGlassSceneBuilder`、`LayerRoot` 的玻璃速度 | 图层 → 表面 | ✓ | ✓ | — | ✓ | ✓ | 两者共用 `skipLayerSpace`，沿树往下传一个 `LayerSpace`。见「变换怎样画出来」 |
 
@@ -73,7 +75,7 @@
 | 焦点环 | 节点 → 表面 | ✓ | ✓ | ✓ | ✓ | — | 宿主从左边报；`GlassFocusRing` 把自己放在 `direction="ltr"` 里读它 |
 | 无障碍按下、键盘按下（合成的点按） | 节点 → 表面 | ✓ | ✓ | — | ✓ | — | 落在露出部分的中央，先验证触摸确实到得了 |
 | 光标形状、按下时移动焦点 | 表面 → 图层 | ✓ | ✓ | — | ✓ | — | 命中测试 |
-| `editingFieldBottom`（键盘避让） | 图层 → 表面 | ✓ | ✗ | — | ✓ | — | `getLayoutFrameInRoot`，理由同上 |
+| `editingFieldBottom`（键盘避让） | 图层 → 表面 | ✓ | ✗ | — | ✓ | — | `getLayoutFrameInRoot`，理由同上；框太高、放不进键盘上方时改用光标那一行（`bottomToKeepClear`） |
 | Android 的触摸、安全区 | 像素 → 表面 | — | — | — | — | ✓ | 除以密度。清单文件没有声明处理密度变化，变了 Activity 会重建 |
 
 ### 组件库与展馆

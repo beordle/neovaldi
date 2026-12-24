@@ -55,7 +55,8 @@ export interface TahoeGlassViewModel {
   keyboardInset?: number;
   /**
    * The bottom edge of the field being edited, where it is laid out, measured down from the top of
-   * the surface. Only meaningful while the keyboard is up.
+   * the surface; of a field too tall to show above the keyboard, the bottom of the caret's line.
+   * Only meaningful while the keyboard is up.
    */
   editingFieldBottom?: number;
 }
