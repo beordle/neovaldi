@@ -46,7 +46,6 @@ import { registerServiceWorker } from './page_service_worker.mjs';
 // The screens beside the gallery, each a root component of valdi_tsx_app. The gallery's own path
 // is the engine's to know (GalleryRoot.hpp), so it has no entry.
 const SCREENS = {
-  'chat-dock': 'ChatDockScreen@valdi_tsx_app/src/chat/ChatDockScreen',
   console: 'ConsoleScreen@valdi_tsx_app/src/console/ConsoleScreen',
   liquid: 'LiquidScreen@valdi_tsx_app/src/liquid/LiquidScreen',
 };

@@ -1,78 +1,55 @@
-import { GlassTheme, GlassThemeSeed, glassThemeOf } from 'glass_kit/src/GlassTheme';
+import { opaque, withAlpha } from 'glass_kit/src/GlassColor';
+import { GlassTheme, glassThemeOf } from 'glass_kit/src/GlassTheme';
+import { GALLERY_THEMES, GalleryTheme } from '../theme/themes';
 
-/** The colours of the chat screen: the theme its glass is made with, and what the page itself is painted with. */
+/** The colours of a talk with an agent. Every one of them is the theme's, named for what it is used for here. */
 export interface ChatPalette {
   theme: GlassTheme;
-  /** The page behind the messages, which the conversation fades into under the bars. */
-  page: string;
-  pageFaded: string;
-  pageClear: string;
-  card: string;
   /** A bar that lets nothing behind it through. */
   solid: string;
-  /** The body of ground glass: light enough on it that text reads over any picture. */
+  /** The body of ground glass. */
   ground: string;
-  bubble: string;
   ink: string;
   dimInk: string;
-  /** The mark of what is new: the divider and the count. */
+  /** What is chosen, new or going on, as text or an icon. */
   mark: string;
-  markLine: string;
-  onMark: string;
-  /** The one opaque button of the composer. */
+  /** The same as a fill: the main action, and what the person said. */
   action: string;
   onAction: string;
-  /** Behind the chosen tab. */
+  /** What cannot be undone. */
+  danger: string;
+  onDanger: string;
+  /** What is allowed with care. */
+  care: string;
+  onCare: string;
+  /** A recess in the glass: a track, a plain button. */
   chosen: string;
 }
 
-const LIGHT_SEED: GlassThemeSeed = {
-  isLight: true,
-  wallpaper: ['#F6F5F2', '#F6F5F2', '#F6F5F2', '#F6F5F2', '#F6F5F2', '#F6F5F2', '#F6F5F2', '#F6F5F2', '#F6F5F2'],
-  accent: '#B5462B',
-};
-const DARK_SEED: GlassThemeSeed = {
-  isLight: false,
-  wallpaper: ['#1C1B19', '#1C1B19', '#1C1B19', '#1C1B19', '#1C1B19', '#1C1B19', '#1C1B19', '#1C1B19', '#1C1B19'],
-  accent: '#E0785A',
-};
+/**
+ * How much of ground glass is its own colour. Less than a panel's: its roughness leaves nothing
+ * behind it to be read, so the colours there may come through.
+ */
+const GROUND_BODY = 0.56;
 
+const named = (label: string): GalleryTheme => GALLERY_THEMES.find(theme => theme.shortLabel === label) ?? GALLERY_THEMES[0];
+
+/** The gallery's aurora in the dark, and its morning mist in the light. */
 export function chatPalette(dark: boolean): ChatPalette {
-  return dark
-    ? {
-        theme: glassThemeOf(DARK_SEED),
-        page: '#1C1B19',
-        pageFaded: 'rgba(28,27,25,0.86)',
-        pageClear: 'rgba(28,27,25,0)',
-        card: '#2B2927',
-        solid: '#353230',
-        ground: 'rgba(53,50,48,0.62)',
-        bubble: '#3A3734',
-        ink: '#F3F1ED',
-        dimInk: '#A8A39B',
-        mark: '#E0785A',
-        markLine: 'rgba(224,120,90,0.5)',
-        onMark: '#1C1B19',
-        action: '#F3F1ED',
-        onAction: '#151412',
-        chosen: 'rgba(255,255,255,0.13)',
-      }
-    : {
-        theme: glassThemeOf(LIGHT_SEED),
-        page: '#F6F5F2',
-        pageFaded: 'rgba(246,245,242,0.86)',
-        pageClear: 'rgba(246,245,242,0)',
-        card: '#EEEAE8',
-        solid: '#FFFFFF',
-        ground: 'rgba(255,255,255,0.5)',
-        bubble: '#E2DDD8',
-        ink: '#141413',
-        dimInk: '#6E6A64',
-        mark: '#B5462B',
-        markLine: 'rgba(181,70,43,0.4)',
-        onMark: '#FFFFFF',
-        action: '#0E0E0D',
-        onAction: '#FFFFFF',
-        chosen: 'rgba(20,20,19,0.08)',
-      };
+  const theme = glassThemeOf(named(dark ? '极光' : '晨雾').seed);
+  return {
+    theme,
+    solid: opaque(theme.panelTint),
+    ground: withAlpha(opaque(theme.panelTint), GROUND_BODY),
+    ink: theme.primaryText,
+    dimInk: theme.secondaryText,
+    mark: theme.accentText,
+    action: theme.accent,
+    onAction: theme.onAccent,
+    danger: theme.destructive,
+    onDanger: theme.onDestructive,
+    care: theme.warning,
+    onCare: theme.onWarning,
+    chosen: theme.platterFill,
+  };
 }

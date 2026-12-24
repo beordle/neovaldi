@@ -5,7 +5,7 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { CHAT_TABS, demoReply } from '../chat/ChatContent';
-import { DockScrollLatch } from '../chat/DockForm';
+import { DockScrollLatch } from '../chat/DockScrollLatch';
 import { bumpOn, insideOf, moved, Rect } from './LiquidGeometry';
 import { LiquidIdea, LiquidIdeaState, LiquidIdeaViewModel } from './LiquidIdea';
 
@@ -103,7 +103,7 @@ export class SwallowIdea extends LiquidIdea<SwallowState> {
       shown === 0
         ? { left: rest.left, top: rest.top + rest.height - BAR_HEIGHT, width: rest.width, height: BAR_HEIGHT }
         : { ...insideOf(mother, shown === 1 ? rest.left : undefined, 44) };
-    this.renderMother(mother, shown === 0 ? '给 NeoValdi 发消息' : '消息', {
+    this.renderMother(mother, shown === 0 ? '有什么要办？' : '接着说', {
       lead: shown === 1 && !editing ? 56 : 18,
       open: shown !== 2,
       onTap: shown === 2 ? this.onOpen : undefined,

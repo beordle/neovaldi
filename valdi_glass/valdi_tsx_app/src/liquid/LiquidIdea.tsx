@@ -1,4 +1,4 @@
-import { GlassIcon } from 'glass_kit/src/GlassIcon';
+import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
@@ -142,7 +142,7 @@ export abstract class LiquidIdea<
     whole?: string;
     open?: boolean;
     onTap?: () => void;
-    icon?: 'arrowUp' | 'waveform' | 'plus';
+    icon?: GlassIconName;
     role?: DropRole;
   } = {}): void {
     const { palette, surfaces } = this.viewModel;
@@ -171,7 +171,7 @@ export abstract class LiquidIdea<
         tintColor={palette.theme.accent}
         color={palette.ink}
         font={systemFont(17)}
-        accessibilityLabel="消息"
+        accessibilityLabel="要说的话"
         onChange={this.onDraftChange}
         onEditBegin={this.onEditBegin}
         onEditEnd={this.onEditEnd}
@@ -192,7 +192,7 @@ export abstract class LiquidIdea<
         accessibilityLabel={whole ?? (!open ? '展开' : written ? '发送' : '试一下')}
         onTap={onTap}
       >
-        <GlassIcon name={icon ?? (written ? 'arrowUp' : 'waveform')} size={whole === undefined ? 20 : 24} color={whole === undefined ? palette.onAction : palette.ink} />
+        <GlassIcon name={icon ?? (written ? 'arrowUp' : 'play')} size={whole === undefined ? 20 : 24} color={whole === undefined ? palette.onAction : palette.ink} />
       </GlassPressable>
     </LiquidGlass>;
   }

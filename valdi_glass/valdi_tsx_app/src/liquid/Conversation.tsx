@@ -32,7 +32,7 @@ export interface ConversationViewModel {
   entries: readonly ChatEntry[];
   palette: ChatPalette;
   height: number;
-  /** Where the header ends, which the page fades under. */
+  /** Where the header ends, which the page starts under. */
   top: number;
   /** Room after the last message, for what floats over it. */
   contentEnd: number;
@@ -43,7 +43,6 @@ export interface ConversationViewModel {
   onMoved: (position: ConversationPosition) => void;
 }
 
-const FADE_HEIGHT = 22;
 /** How far above the newest message it opens, so that it can be moved both ways. */
 const OPENING_DISTANCE = 460;
 /** Within this of the end, a new message is scrolled to. */
@@ -162,25 +161,6 @@ export class Conversation extends Component<ConversationViewModel> {
       >
         <ChatFeed entries={entries} palette={palette} onPassage={this.onPassage} pulls={pulls} />
       </scroll>
-      <view
-        position="absolute"
-        left={0}
-        top={0}
-        width="100%"
-        height={top}
-        backgroundColor={palette.pageFaded}
-        touchEnabled={false}
-      />
-      <OpticalView
-        position="absolute"
-        left={0}
-        top={top}
-        width="100%"
-        height={FADE_HEIGHT}
-        backgroundColor={palette.pageFaded}
-        backgroundColorEnd={palette.pageClear}
-        touchEnabled={false}
-      />
     </OpticalView>;
   }
 }

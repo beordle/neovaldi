@@ -39,7 +39,7 @@ export type ConsoleTool = 'access' | 'effort' | 'context' | 'voice';
 const TOOLS: readonly { tool: ConsoleTool; icon: GlassIconName; label: string }[] = [
   { tool: 'access', icon: 'shield', label: '权限' },
   { tool: 'effort', icon: 'bolt', label: '力度' },
-  { tool: 'context', icon: 'layers', label: '上下文' },
+  { tool: 'context', icon: 'layers', label: '记忆' },
   { tool: 'voice', icon: 'mic', label: '语音' },
 ];
 
@@ -112,7 +112,7 @@ export class AccessSwitch extends StatefulComponent<
       width={step * (Math.abs(to - from) + 1)}
       height={patch}
       borderRadius={pillRadius(patch)}
-      backgroundColor={to === 2 ? palette.mark : palette.action}
+      backgroundColor={to === 2 ? palette.care : palette.action}
       touchEnabled={false}
     />;
     ACCESS.forEach(({ label }, index) => {
@@ -130,7 +130,7 @@ export class AccessSwitch extends StatefulComponent<
         accessibilityStateSelected={index === to}
         onTap={() => this.choose(index)}
       >
-        <label value={label} font={systemBoldFont(14)} color={index === to ? palette.onAction : palette.ink} />
+        <label value={label} font={systemBoldFont(14)} color={index !== to ? palette.ink : to === 2 ? palette.onCare : palette.onAction} />
       </GlassPressable>;
     });
   }
@@ -179,7 +179,7 @@ export class EffortSlider extends Component<
       width={this.travel * value}
       height={6}
       borderRadius={3}
-      backgroundColor={palette.mark}
+      backgroundColor={palette.action}
     />;
     <view
       position="absolute"
@@ -188,7 +188,7 @@ export class EffortSlider extends Component<
       width={30}
       height={30}
       borderRadius={15}
-      backgroundColor={palette.mark}
+      backgroundColor={palette.action}
     />;
     <view
       position="absolute"
@@ -217,7 +217,7 @@ export class ContextTank extends Component<PanelViewModel & { level: number; onS
       top={0}
       width={width}
       height={height}
-      accessibilityLabel={`上下文 ${Math.round(level * 100)}%，点按压缩`}
+      accessibilityLabel={`记忆 ${Math.round(level * 100)}%，点按收紧`}
       onTap={onSqueeze}
     >
       <view
@@ -227,14 +227,14 @@ export class ContextTank extends Component<PanelViewModel & { level: number; onS
         width={inner}
         height={water}
         borderRadius={pillRadius(Math.min(inner, water))}
-        backgroundColor={palette.mark}
+        backgroundColor={palette.action}
         opacity={0.35 + level * 0.5}
       />
       <layout position="absolute" left={0} top={14} width={width} alignItems="center">
         <label value={`${Math.round(level * 100)}%`} font={systemBoldFont(13)} color={palette.ink} />
       </layout>
       <layout position="absolute" left={0} top={height - 40} width={width} alignItems="center">
-        <label value="压缩" font={systemFont(12)} color={palette.ink} />
+        <label value="收紧" font={systemFont(12)} color={palette.ink} />
       </layout>
     </GlassPressable>;
   }
@@ -331,11 +331,11 @@ export class DangerPanel extends StatefulComponent<
         width={BUTTON_HEIGHT + travel}
         height={BUTTON_HEIGHT}
         borderRadius={pillRadius(BUTTON_HEIGHT)}
-        backgroundColor={palette.mark}
+        backgroundColor={palette.danger}
         touchEnabled={false}
       />
       <layout position="absolute" left={travel + 10} top={10}>
-        <GlassIcon name="chevronRight" size={20} color={palette.onMark} />
+        <GlassIcon name="chevronRight" size={20} color={palette.onDanger} />
       </layout>
     </view>;
   }

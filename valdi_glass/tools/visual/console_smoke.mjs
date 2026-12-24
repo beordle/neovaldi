@@ -27,11 +27,11 @@ async function step(what, check = () => undefined) {
 const seen = (label, withinMs = 8000) => () => s.find(label, { withinMs });
 
 try {
-  await step('both-rows', seen('我的'));
+  await step('both-rows', seen('我'));
   await s.wheel(...middle, -160);
   await step('reading', seen('展开标签栏'));
   await s.tap('展开标签栏');
-  await step('tabs-opened', seen('我的'));
+  await step('tabs-opened', seen('我'));
 
   await s.tap('工具');
   await step('tools', seen('权限'));
@@ -62,10 +62,10 @@ try {
   await s.tap('收起工具');
 
   await s.tap('工具');
-  await s.tap('上下文');
-  await step('context', seen(/^上下文 42%/));
-  await s.tap(/^上下文 42%/);
-  await step('squeezed', seen(/^上下文 18%/));
+  await s.tap('记忆');
+  await step('context', seen(/^记忆 42%/));
+  await s.tap(/^记忆 42%/);
+  await step('squeezed', seen(/^记忆 18%/));
   await s.tap('收起工具');
 
   // The work is over in less time than a picture takes on the software renderer.
@@ -100,9 +100,9 @@ try {
     await s.tap('展开标签栏');
     await sleep(700);
   }
-  await s.tap('任务');
-  await step('another-tab', seen('回到对话'));
-  await s.tap('回到对话');
+  await s.tap('进行');
+  await step('another-tab', seen('回去派活'));
+  await s.tap('回去派活');
   await step('back', seen('发送'));
   await s.tap(/切换到深色/);
   await s.tap('工具');

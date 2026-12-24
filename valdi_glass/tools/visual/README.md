@@ -54,13 +54,11 @@ node tools/visual/interaction_smoke.mjs http://localhost:8792 --out /tmp/smoke -
 
 ## 对话底栏
 
-`chat_dock_smoke.mjs` 打开独立屏幕 `?screen=chat-dock`（`valdi_tsx_app/src/chat/`），用滚动、点击和输入把底栏带过三种形态（两行、一行、编辑中），按无障碍镜像里各控件的位置判断形态，每一步留一张截图：
+`liquid_smoke.mjs`（`?screen=liquid`，六种液态交互逐个试）和 `console_smoke.mjs`（`?screen=console`，把控制台的每个控件和一整轮任务走一遍）打开各自的独立屏幕，每一步留一张截图：
 
 ```bash
-node tools/visual/chat_dock_smoke.mjs http://localhost:8792 /tmp/shots-chat
+node tools/visual/console_smoke.mjs http://localhost:8792 /tmp/shots-console
 ```
-
-`liquid_smoke.mjs`（`?screen=liquid`，六种液态交互逐个试）和 `console_smoke.mjs`（`?screen=console`，把控制台的每个控件和一整轮任务走一遍）用法相同。
 
 ## 表情输入
 

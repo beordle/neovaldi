@@ -1,21 +1,19 @@
 import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
-import { pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
-import { LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
+import { MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
 import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
-import { CHAT_TABS, ChatEntry } from '../chat/ChatContent';
+import { ChatEntry } from '../chat/ChatContent';
 import { chatPalette } from '../chat/ChatPalette';
 import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosition } from '../liquid/Conversation';
-import { LiquidStage, MARGIN, motherRect } from '../liquid/LiquidGeometry';
+import { HEADER_HEIGHT, LiquidHeader } from '../liquid/LiquidHeader';
+import { LiquidStage, motherRect } from '../liquid/LiquidGeometry';
 import { liquidSurfaces, SurfaceKind } from '../liquid/LiquidSurface';
-import { CONSOLE_TALK, MINE } from './ConsoleContent';
+import { CONSOLE_TABS } from './ConsoleContent';
 import { PassageStyle } from './RowPassage';
-import { ConsoleDock, ConsoleTab } from './ConsoleDock';
+import { ConsoleDock } from './ConsoleDock';
 
 export interface ConsoleScreenViewModel {
   safeAreaTop?: number;
@@ -32,14 +30,11 @@ interface ConsoleScreenState {
   slow: boolean;
   surface: SurfaceKind;
   passage: PassageStyle;
+  /** The header shows what can be tried out. */
+  trying: boolean;
   position: ConversationPosition;
   said: readonly ChatEntry[];
 }
-
-const TABS: readonly ConsoleTab[] = [
-  ...CHAT_TABS.map(({ label, icon }) => ({ label, icon })),
-  { label: '我的', icon: 'smile' },
-];
 
 const SURFACES: readonly { kind: SurfaceKind; label: string }[] = [
   { kind: 'mixed', label: '混搭' },
@@ -56,7 +51,8 @@ const PASSAGES: readonly { style: PassageStyle; label: string }[] = [
 ];
 
 const COLUMN_WIDTH = 430;
-const HEADER_HEIGHT = 40;
+/** The two rows of what is tried out. */
+const TRIALS_HEIGHT = 98;
 const SLOWNESS = 4;
 
 /**
@@ -71,15 +67,16 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
     height: 0,
     keyboardInset: 0,
     tab: 0,
-    dark: false,
+    dark: true,
     slow: false,
     surface: 'mixed',
     passage: 'draw',
     position: CONVERSATION_START,
-    said: CONSOLE_TALK,
+    trying: true,
+    said: CONSOLE_TABS[0].entries,
   };
 
-  private readonly themeStore = new GlassThemeStore(chatPalette(false).theme);
+  private readonly themeStore = new GlassThemeStore(chatPalette(true).theme);
   private readonly handle: ConversationHandle = {};
 
   private onRootLayout = (frame: ElementFrame): void => {
@@ -100,6 +97,8 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
   private onSurface = (index: number): void =>
     this.animate(GlassMotion.settle, () => this.setState({ surface: SURFACES[index].kind }));
   private onPassage = (index: number): void => this.setState({ passage: PASSAGES[index].style });
+  private onToggleTrying = (): void =>
+    this.animate(GlassMotion.settle, () => this.setState({ trying: !this.state.trying }));
   private onToggleDark = (): void => {
     const dark = !this.state.dark;
     this.setState({ dark });
@@ -117,7 +116,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
     const { width, height, tab, dark, slow, surface, said, position, keyboardInset } = this.state;
     const palette = chatPalette(dark);
     const top = Math.max(12, (this.viewModel?.safeAreaTop ?? 0) + 6);
-    const headerEnd = top + HEADER_HEIGHT * 2 + 8;
+    const headerEnd = top + HEADER_HEIGHT + TRIALS_HEIGHT;
     const stage: LiquidStage = {
       width: Math.min(width, COLUMN_WIDTH),
       height,
@@ -141,7 +140,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
         <layout width="100%" maxWidth={COLUMN_WIDTH} height="100%">
           <Conversation
             key={`tab-${tab}`}
-            entries={tab === 0 ? said : tab < CHAT_TABS.length ? CHAT_TABS[tab].entries : MINE}
+            entries={tab === 0 ? said : CONSOLE_TABS[tab].entries}
             palette={palette}
             height={height}
             top={headerEnd}
@@ -161,7 +160,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
                 say={this.say}
                 jumpToEnd={this.jumpToEnd}
                 takePulls={this.takePulls}
-                tabs={TABS}
+                tabs={CONSOLE_TABS}
                 tab={tab}
                 onTab={this.onTab}
                 passage={this.state.passage}
@@ -176,50 +175,33 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
   }
 
   private renderHeader(top: number): void {
-    const { dark, slow, surface, passage } = this.state;
+    const { dark, slow, surface, passage, trying } = this.state;
     const palette = chatPalette(dark);
-    const button = {
-      ...GlassMaterials.chrome,
-      glassTint: palette.theme.chromeTint,
-      width: 46,
-      height: HEADER_HEIGHT,
-      borderRadius: pillRadius(HEADER_HEIGHT),
-      justifyContent: 'center' as const,
-      alignItems: 'center' as const,
-    };
-    <layout
-      position="absolute"
-      left={MARGIN}
-      right={MARGIN}
+    <LiquidHeader
+      title="控制台"
       top={top}
-      flexDirection="row"
-      alignItems="center"
-      justifyContent="space-between"
+      palette={palette}
+      dark={dark}
+      slow={slow}
+      onToggleDark={this.onToggleDark}
+      onToggleSlow={this.onToggleSlow}
+      open={trying}
+      onToggleOpen={this.onToggleTrying}
+      bodyHeight={TRIALS_HEIGHT}
     >
-      <LiquidGlass {...button} accessibilityLabel={slow ? '恢复原速' : '慢放动画'} onTap={this.onToggleSlow}>
-        <label value={slow ? '¼×' : '1×'} font={systemBoldFont(13)} color={slow ? palette.mark : palette.ink} />
-      </LiquidGlass>
-      <layout width={224}>
-        <GlassSegmentedControl
-          labels={SURFACES.map(({ label }) => label)}
-          selectedIndex={SURFACES.findIndex(({ kind }) => kind === surface)}
-          onChange={this.onSurface}
-          accessibilityLabel="表面"
-        />
-      </layout>
-      <LiquidGlass {...button} accessibilityLabel={dark ? '切换到浅色' : '切换到深色'} onTap={this.onToggleDark}>
-        <label value={dark ? '亮' : '暗'} font={systemBoldFont(13)} color={palette.ink} />
-      </LiquidGlass>
-    </layout>;
-    <layout position="absolute" left={0} right={0} top={top + HEADER_HEIGHT + 8} alignItems="center">
-      <layout width={224}>
-        <GlassSegmentedControl
-          labels={PASSAGES.map(({ label }) => label)}
-          selectedIndex={PASSAGES.findIndex(({ style }) => style === passage)}
-          onChange={this.onPassage}
-          accessibilityLabel="一行和两行的切换"
-        />
-      </layout>
-    </layout>;
+      <GlassSegmentedControl
+        labels={PASSAGES.map(({ label }) => label)}
+        selectedIndex={PASSAGES.findIndex(({ style }) => style === passage)}
+        onChange={this.onPassage}
+        accessibilityLabel="一行和两行的切换"
+      />
+      <layout height={8} />
+      <GlassSegmentedControl
+        labels={SURFACES.map(({ label }) => label)}
+        selectedIndex={SURFACES.findIndex(({ kind }) => kind === surface)}
+        onChange={this.onSurface}
+        accessibilityLabel="表面"
+      />
+    </LiquidHeader>;
   }
 }

@@ -5,7 +5,7 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { systemFont } from 'valdi_core/src/SystemFont';
-import { DockScrollLatch } from '../chat/DockForm';
+import { DockScrollLatch } from '../chat/DockScrollLatch';
 import { insideOf, motherRect, Rect } from '../liquid/LiquidGeometry';
 import { LiquidIdea, LiquidIdeaState, LiquidIdeaViewModel } from '../liquid/LiquidIdea';
 import { Access, planRun, RunStep } from './AgentRun';
@@ -49,6 +49,8 @@ interface ConsoleDockState extends LiquidIdeaState {
 
 const WORK_MS = 2400;
 const PANEL_RADIUS = 26;
+/** Around the patch under the chosen tab. */
+const PATCH_INSET = 4;
 
 /** Panels whose words are only names of what is pressed; the others ask something to be read. */
 const HANDLED_PANELS: ReadonlySet<ConsolePanel> = new Set<ConsolePanel>(['tools', 'access', 'effort', 'context']);
@@ -187,7 +189,7 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
 
   private onSqueeze = (): void => {
     this.flow({ level: 0.18 }, GlassMotion.bouncy);
-    this.viewModel.say({ kind: 'time', text: '较早的内容已压缩' });
+    this.viewModel.say({ kind: 'time', text: '前面的内容已收紧' });
   };
 
   private onEffort = (effort: number, effortHeld: boolean): void => {
@@ -268,11 +270,11 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
       case 'work':
         return step.text;
       case 'ask':
-        return '或者说说怎么改';
+        return '不行？换个做法';
       case 'changes':
-        return '还想改哪里？';
+        return '还差哪里？';
       default:
-        return this.state.quiet ? '消息' : '让它做点什么…';
+        return this.state.quiet ? '接着派' : '派件活给它';
     }
   }
 
@@ -296,9 +298,9 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
     layout.beads.forEach((bead, index) => this.renderDrop(`bead-${index}`, bead, { role: barRole }));
     this.renderMother(layout.composer, voice || disc ? '' : this.placeholder, {
       lead: tucked ? 50 + TAB_SLOT - 6 : 50,
-      whole: voice ? '说完了' : disc ? '回到对话' : undefined,
+      whole: voice ? '说完了' : disc ? '回去派活' : undefined,
       onTap: voice ? this.onHeard : disc ? this.onComposerDisc : undefined,
-      icon: voice || disc ? 'waveform' : undefined,
+      icon: voice ? 'waveform' : disc ? 'sparkle' : undefined,
       role: disc ? 'handled' : 'read',
     });
     this.renderDrop('panel', layout.panel, {
@@ -369,7 +371,7 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
       accessibilityLabel={open ? '收起工具' : '工具'}
       onTap={this.onPlus}
     >
-      <GlassIcon name={open ? 'close' : 'plus'} size={22} color={palette.ink} />
+      <GlassIcon name={open ? 'chevronDown' : 'chevronUp'} size={22} color={palette.ink} />
     </GlassPressable>;
   }
 
@@ -399,9 +401,20 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
     const { palette, tabs } = this.viewModel;
     const step = rect.width / tabs.length;
     <view key="tab-face" position="absolute" {...rect} opacity={faceShown ? 1 : 0} touchEnabled={faceShown}>
+      <view
+        position="absolute"
+        left={whole ? chosen * step + PATCH_INSET : 0}
+        top={PATCH_INSET}
+        width={whole ? step - PATCH_INSET * 2 : rect.width}
+        height={rect.height - PATCH_INSET * 2}
+        borderRadius={pillRadius(rect.height - PATCH_INSET * 2)}
+        backgroundColor={palette.action}
+        opacity={whole ? 1 : 0}
+        touchEnabled={false}
+      />
       {tabs.forEach((tab, index) => {
         const shown = whole || index === chosen;
-        const color = index === chosen ? palette.mark : palette.ink;
+        const color = index !== chosen ? palette.ink : whole ? palette.onAction : palette.mark;
         <GlassPressable
           key={tab.label}
           position="absolute"

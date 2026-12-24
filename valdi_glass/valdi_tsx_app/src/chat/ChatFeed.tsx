@@ -1,7 +1,9 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
-import { OpticalView } from 'glass_kit/src/GlassSurface';
+import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
+import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
-import { GeometricPath, GeometricPathBuilder, GeometricPathScaleType } from 'valdi_core/src/GeometricPath';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { ChatBlock, ChatEntry } from './ChatContent';
@@ -9,29 +11,12 @@ import { ChatPalette } from './ChatPalette';
 import { Passage } from './ReadingMap';
 import { ChatPassage, PassagePulls } from './ChatPassage';
 
-const TEXT_FONT = systemFont(16);
-const STRONG_FONT = systemBoldFont(16);
-const LINE_HEIGHT = 1.22;
+const TEXT_FONT = systemFont(15);
+const STRONG_FONT = systemBoldFont(15);
+const LINE_HEIGHT = 1.28;
+const BADGE = 36;
 
-const PICTURE_HEIGHT = 170;
-
-const WAVE_LENGTH = 11;
-const WAVE_COUNT = 13;
-const WAVE_HEIGHT = 6;
-
-/** The wavy rule beside "new replies". */
-function buildWave(): GeometricPath {
-  const builder = new GeometricPathBuilder(WAVE_LENGTH * WAVE_COUNT, WAVE_HEIGHT, GeometricPathScaleType.Contain);
-  const middle = WAVE_HEIGHT / 2;
-  builder.moveTo(0, middle);
-  for (let i = 0; i < WAVE_COUNT * 2; i++) {
-    const x = (i * WAVE_LENGTH) / 2;
-    builder.quadTo(x + WAVE_LENGTH / 4, i % 2 === 0 ? -1 : WAVE_HEIGHT + 1, x + WAVE_LENGTH / 2, middle);
-  }
-  return builder.build();
-}
-
-let wave: GeometricPath | undefined;
+const PICTURE_HEIGHT = 168;
 
 export interface ChatFeedViewModel {
   /** Replaced, not changed, when a message is added. */
@@ -85,69 +70,98 @@ export class ChatFeed extends Component<ChatFeedViewModel> {
     const { palette } = this.viewModel;
     switch (entry.kind) {
       case 'time':
-        <label value={entry.text} font={systemFont(12)} color={palette.dimInk} alignSelf="center" marginTop={14} marginBottom={22} />;
-        return;
-      case 'divider':
-        <layout flexDirection="row" alignItems="center" justifyContent="center" marginTop={18} marginBottom={8}>
-          {this.renderWave()}
-          <label value={entry.text} font={systemBoldFont(12)} color={palette.mark} marginLeft={8} marginRight={8} />
-          {this.renderWave()}
-        </layout>;
+        <label value={entry.text} font={systemBoldFont(13)} color={palette.dimInk} marginLeft={6} marginTop={10} marginBottom={10} />;
         return;
       case 'sent':
         <view
           alignSelf="flex-end"
           maxWidth="80%"
-          backgroundColor={palette.bubble}
-          borderRadius={20}
-          padding={12}
-          paddingLeft={16}
-          paddingRight={16}
+          backgroundColor={palette.action}
+          borderRadius={21}
+          padding={11}
+          paddingLeft={17}
+          paddingRight={17}
           marginBottom={14}
         >
           {entry.about !== undefined ? (
-            <label value={`关于「${entry.about}」`} font={systemFont(13)} color={palette.dimInk} marginBottom={4} />
+            <label value={`↳ ${entry.about}`} font={systemFont(12)} color={palette.onAction} marginBottom={3} />
           ) : undefined}
-          <label value={entry.text} font={TEXT_FONT} lineHeight={LINE_HEIGHT} numberOfLines={0} color={palette.ink} />
+          <label value={entry.text} font={STRONG_FONT} lineHeight={LINE_HEIGHT} numberOfLines={0} color={palette.onAction} />
         </view>;
         return;
       case 'picture':
-        <view width="100%" marginBottom={14}>
-          <OpticalView
-            width="100%"
-            height={PICTURE_HEIGHT}
-            borderRadius={22}
-            slowClipping={true}
-            backgroundColor="#F3B27A"
-            backgroundColorEnd="#D8604A"
-            gradAngle={90}
-            accessibilityLabel={entry.caption}
-          >
-            <view position="absolute" left="62%" top={34} width={50} height={50} borderRadius={25} backgroundColor="#FFE6B8" />
-            <view position="absolute" left="-20%" top={88} width="85%" height={320} borderRadius={160} backgroundColor="#A8485A" />
-            <view position="absolute" left="35%" top={106} width="95%" height={320} borderRadius={160} backgroundColor="#5D3560" />
-          </OpticalView>
-          <label value={entry.caption} font={systemFont(13)} color={palette.dimInk} marginTop={8} marginLeft={4} />
-        </view>;
+        this.renderPicture(entry.caption);
         return;
       case 'card':
-        <view width="100%" backgroundColor={palette.card} borderRadius={22} padding={16} paddingTop={18} marginBottom={14}>
-          <GlassIcon name={entry.icon} size={32} color={palette.ink} marginBottom={12} />
-          <label value={entry.title} font={STRONG_FONT} color={palette.ink} marginBottom={8} />
-          {entry.blocks.forEach((block, index) => 
+        <LiquidGlass
+          {...GlassMaterials.card}
+          glassTint={palette.theme.surfaceTint}
+          width="100%"
+          borderRadius={GLASS_METRICS.radius.card}
+          padding={12}
+          marginBottom={14}
+        >
+          <layout flexDirection="row" alignItems="center" marginBottom={10}>
+            <view width={BADGE} height={BADGE} borderRadius={11} backgroundColor={palette.action} justifyContent="center" alignItems="center">
+              <GlassIcon name={entry.icon} size={20} color={palette.onAction} />
+            </view>
+            <layout flexGrow={1} flexShrink={1} flexBasis={0} marginLeft={11}>
+              <label value={entry.title} font={systemBoldFont(17)} numberOfLines={0} color={palette.ink} />
+              {entry.meta !== undefined ? (
+                <label value={entry.meta} font={systemFont(12)} color={palette.dimInk} marginTop={2} />
+              ) : undefined}
+            </layout>
+          </layout>
+          {entry.blocks.forEach((block, index) =>
             this.renderBlock(block, index === entry.blocks.length - 1, entryIndex, `${entryIndex}-${index}`),
           )}
-        </view>;
+        </LiquidGlass>;
         return;
     }
+  }
+
+  /** Three drops over an aurora, the last two about to meet. */
+  private renderPicture(caption: string): void {
+    const { palette } = this.viewModel;
+    const drop = (left: `${number}%`, top: number, size: number, color: string): void => {
+      <view position="absolute" left={left} top={top} width={size} height={size} borderRadius={size / 2} backgroundColor={color} />;
+    };
+    <view width="100%" marginBottom={14}>
+      <OpticalView
+        width="100%"
+        height={PICTURE_HEIGHT}
+        borderRadius={GLASS_METRICS.radius.card}
+        slowClipping={true}
+        backgroundColor="#1B2A7A"
+        backgroundColorEnd="#7A2E9E"
+        gradAngle={60}
+        accessibilityLabel={caption}
+      >
+        {drop('-12%', 70, 220, '#2E6BF0')}
+        {drop('48%', -90, 230, '#E0507F')}
+        {drop('18%', 52, 74, '#5EEAD4')}
+        {drop('43%', 40, 98, '#B8F7EA')}
+        {drop('69%', 84, 46, '#5EEAD4')}
+      </OpticalView>
+      <label value={caption} font={systemFont(12)} color={palette.dimInk} marginTop={7} marginLeft={6} />
+    </view>;
   }
 
   private renderBlock(block: ChatBlock, last: boolean, entryIndex: number, key: string): void {
     const { palette, readKey } = this.viewModel;
     const { ink } = palette;
-    const marginBottom = last ? 0 : 12;
+    const marginBottom = last ? 0 : 8;
     if (block.kind === 'text') {
-      <label value={block.text} font={TEXT_FONT} lineHeight={LINE_HEIGHT} numberOfLines={0} color={ink} marginBottom={marginBottom} />;
+      <label
+        value={block.text}
+        font={TEXT_FONT}
+        lineHeight={LINE_HEIGHT}
+        numberOfLines={0}
+        color={ink}
+        marginLeft={4}
+        marginRight={4}
+        marginBottom={last ? 4 : 12}
+      />;
       return;
     }
     <ChatPassage
@@ -160,24 +174,10 @@ export class ChatFeed extends Component<ChatFeedViewModel> {
       pulls={this.viewModel.pulls}
       onLayout={frame => this.onBlockLayout(entryIndex, key, block.title, frame)}
     >
-      <view width={6} height={6} borderRadius={3} backgroundColor={ink} marginLeft={9} marginRight={9} marginTop={7} />
-      <layout flexGrow={1} flexShrink={1} flexBasis={0}>
-        <label value={block.title} font={STRONG_FONT} lineHeight={LINE_HEIGHT} numberOfLines={0} color={ink} />
+      <GlassPlatter flexGrow={1} flexShrink={1} flexBasis={0} borderRadius={GLASS_METRICS.radius.tile} padding={12} paddingTop={10} paddingBottom={11}>
+        <label value={block.title} font={STRONG_FONT} lineHeight={LINE_HEIGHT} numberOfLines={0} color={ink} marginBottom={2} />
         <label value={block.text} font={TEXT_FONT} lineHeight={LINE_HEIGHT} numberOfLines={0} color={ink} />
-      </layout>
+      </GlassPlatter>
     </ChatPassage>;
-  }
-
-  private renderWave(): void {
-    wave = wave ?? buildWave();
-    <shape
-      path={wave}
-      width={WAVE_LENGTH * WAVE_COUNT}
-      height={WAVE_HEIGHT}
-      flexShrink={1}
-      strokeColor={this.viewModel.palette.markLine}
-      strokeWidth={1.2}
-      strokeCap="round"
-    />;
   }
 }

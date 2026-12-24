@@ -17,13 +17,13 @@ const centre = node => [node.x + node.w / 2, node.y + node.h / 2];
 
 const ideas = {
   吞并: async (s, step) => {
-    await step('two-rows', () => s.find('任务'));
+    await step('two-rows', () => s.find('进行'));
     await s.wheel(...middle, -120);
-    await step('swallowed', () => s.waitFor(async () => !(await s.has('任务')), 8000, 300, 'the tab bar to go'));
+    await step('swallowed', () => s.waitFor(async () => !(await s.has('进行')), 8000, 300, 'the tab bar to go'));
     await s.wheel(...middle, -700);
     await step('bead', () => s.find('展开', { withinMs: 8000 }));
     await s.tap('展开');
-    await step('out-again', () => s.find('任务', { withinMs: 8000 }));
+    await step('out-again', () => s.find('进行', { withinMs: 8000 }));
     await s.tap('试一下');
     await sleep(900);
     await step('thinking', () => undefined);
@@ -52,7 +52,7 @@ const ideas = {
   喂它: async (s, step) => {
     const passages = async () => (await s.all(/^段落 /)).filter(node => node.y > 130 && node.y < 600);
     const [first] = await passages();
-    const composer = await s.find('消息');
+    const composer = await s.find('要说的话');
     const from = [first.x + 80, first.y + 14];
     await s.press(...from);
     for (let i = 1; i <= 5; i++) {
