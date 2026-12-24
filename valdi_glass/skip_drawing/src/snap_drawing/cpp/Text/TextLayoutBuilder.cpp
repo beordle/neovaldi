@@ -10,6 +10,7 @@
 #include "snap_drawing/cpp/Text/EmojiAttachment.hpp"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
 #include "snap_drawing/cpp/Text/GlassFontManager.hpp"
+#include "snap_drawing/cpp/Text/TextLineBreaker.hpp"
 #include "snap_drawing/cpp/Text/TextShaper.hpp"
 #include "snap_drawing/cpp/Text/Unicode.hpp"
 
@@ -145,78 +146,6 @@ static void forEachSegmentsLine(TextLayoutBuilderSegment* begin, TextLayoutBuild
     if (itStartForCurrentLine != nullptr) {
         cb(lastLineNumber, itStartForCurrentLine, it);
     }
-}
-
-struct LineBreakResult {
-    const ShapedGlyph* end;
-    const ShapedGlyph* next;
-    bool reachedEndLine;
-    bool brokenByNewLineCharacter;
-
-    constexpr LineBreakResult(const ShapedGlyph* end,
-                              const ShapedGlyph* next,
-                              bool reachedEndLine,
-                              bool brokenByNewLineCharacter)
-        : end(end), next(next), reachedEndLine(reachedEndLine), brokenByNewLineCharacter(brokenByNewLineCharacter) {}
-};
-
-static LineBreakResult lineBreak(const ShapedGlyph* begin,
-                                 const ShapedGlyph* end,
-                                 LineBreakStrategy strategy,
-                                 Scalar containerWidth,
-                                 Scalar accumulatedWidth) {
-    const auto* it = begin;
-    // The last iterator that we can safely break on
-    const auto* lastSafeBreakIt = it;
-    auto prevWasWhitespace = false;
-
-    while (it < end) {
-        if (Unicode::isNewline(it->character())) {
-            return LineBreakResult(it, it + 1, true, true);
-        }
-
-        accumulatedWidth += it->advanceX;
-
-        auto isWhitespace = Unicode::isBreakingWhitespace(it->character());
-
-        switch (strategy) {
-            case LineBreakStrategy::ByWord:
-                if (isWhitespace && !prevWasWhitespace) {
-                    lastSafeBreakIt = it;
-                }
-                break;
-            case LineBreakStrategy::ByCharacter:
-                if (!it->unsafeToBreak() && !prevWasWhitespace) {
-                    lastSafeBreakIt = it;
-                }
-                break;
-        }
-
-        if (accumulatedWidth > containerWidth) {
-            // Reached the end of our container
-
-            if (!isWhitespace) {
-                // If we are not in a whitespace, we move back the iterator
-                // down to our first safe breaking point in order to consume
-                // all the breaking whitespaces that might be there.
-                // This is to set our next iterator on the first word instead
-                // of having leading whitespaces.
-                it = lastSafeBreakIt;
-            }
-
-            // Eat up all the trailing whitespaces
-            while (it < end && Unicode::isBreakingWhitespace(it->character())) {
-                it++;
-            }
-
-            return LineBreakResult(lastSafeBreakIt, it, true, false);
-        }
-
-        prevWasWhitespace = isWhitespace;
-        it++;
-    }
-
-    return LineBreakResult(it, it, false, false);
 }
 
 static Scalar computeAdvance(const ShapedGlyph* shapedGlyphs, size_t length) {
@@ -453,7 +382,7 @@ bool TextLayoutBuilder::removeCharactersUntilSizeFit(Size size) {
         const auto* glyphsEnd = glyphsStart + lastSegment.glyphsCount;
 
         // Do a line break to compute how much characters of this segment we can fit
-        auto lineBreakResult = lineBreak(glyphsStart,
+        auto lineBreakResult = breakLine(glyphsStart,
                                          glyphsEnd,
                                          LineBreakStrategy::ByCharacter,
                                          _maxSize.width,
@@ -592,6 +521,9 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
     auto shapeResult = isHostEmoji ? ShapeResult(_glyphs.data() + (_glyphs.size() - charactersLength),
                                                  _glyphs.data() + _glyphs.size()) :
                                      shape(specs, characters, charactersLength, script, isRTL);
+    if (_includeCaretMap) {
+        appendShapedRunForCaretMap(characters, charactersLength, shapeResult);
+    }
     if (specs.replacementSize) {
         auto glyphStartIndex = shapeResult.glyphsStart - _glyphs.data();
         auto glyphEndIndex = shapeResult.glyphsEnd - _glyphs.data();
@@ -618,7 +550,7 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
         }
 
         // Consume the unicode string until we reach the max size or a new line character
-        auto result = lineBreak(shapedGlyphIt,
+        auto result = breakLine(shapedGlyphIt,
                                 shapeResult.glyphsEnd,
                                 _lineBreakStrategy,
                                 _maxSize.width,
@@ -630,7 +562,7 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
             // In this case we actually want to break by character so that we can remove
             // the trailing characters to fit the ellipsis.
             shouldProcessEllipsis = true;
-            result = lineBreak(shapedGlyphIt,
+            result = breakLine(shapedGlyphIt,
                                shapeResult.glyphsEnd,
                                LineBreakStrategy::ByCharacter,
                                _maxSize.width,
@@ -1624,8 +1556,14 @@ Ref<TextLayout> TextLayoutBuilder::build() {
         layoutEntry.bounds = entryBounds;
     }
 
-    return Valdi::makeShared<TextLayout>(
+    auto textLayout = Valdi::makeShared<TextLayout>(
         _maxSize, std::move(entries), std::move(visualEntries), std::move(attachments), !_reachedMaxLines);
+    if (_includeCaretMap) {
+        textLayout->setCaretMap(makeCaretMap(containerWidth, [&](size_t lineNumber) {
+            return lineNumber <= lineOffsets.size() ? lineOffsets[lineNumber - 1].horizontalOffset : 0;
+        }));
+    }
+    return textLayout;
 }
 
 } // namespace snap::drawing

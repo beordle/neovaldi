@@ -92,6 +92,13 @@ Valdi::Ref<Layer> TextLayerClass::instantiate() {
 }
 
 Size TextLayerClass::onMeasure(const Valdi::Value& attributes, Size maxSize, bool isRightToLeft) {
+    return measureText(attributes, maxSize, isRightToLeft, TextEditingLayoutOptions());
+}
+
+Size TextLayerClass::measureText(const Valdi::Value& attributes,
+                                 Size maxSize,
+                                 bool /*isRightToLeft*/,
+                                 const TextEditingLayoutOptions& editingOptions) {
     // Interned once: getMapValue(const char*) would hash the key and take the global
     // StringCache lock on every measure, which Yoga calls for each dirty text node.
     static const auto kValue = STRING_LITERAL("value");
@@ -169,7 +176,8 @@ Size TextLayerClass::onMeasure(const Valdi::Value& attributes, Size maxSize, boo
                                            displayScale,
                                            dynamicTypeScale,
                                            fontManager,
-                                           std::nullopt);
+                                           std::nullopt,
+                                           editingOptions);
 
     return Size::make(textSize.width / displayScale, textSize.height / displayScale);
 }

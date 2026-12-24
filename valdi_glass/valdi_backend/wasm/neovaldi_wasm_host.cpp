@@ -74,11 +74,12 @@ public:
 using valdi_glass::WasmBatchDesc;
 using valdi_glass::WasmSceneHeader;
 
-// The page's side of text input: it keeps a DOM <input> over the focused field for the keyboard,
-// the input method and the system's edit menu, and hands back what the input holds through
-// neovaldi_text_input_*. Offsets are UTF-16 code units, as the input's own selection is.
-EM_JS(void, neovaldi_js_begin_text_input, (const char* utf8_text, int selection_start, int selection_end, int secure), {
-    if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text), selection_start, selection_end, !!secure);
+// The page's side of text input: it keeps a DOM <input>, or a <textarea> when `kind` is
+// host::TextInputKind::Multiline, over the focused field for the keyboard, the input method and
+// the system's edit menu, and hands back what the control holds through neovaldi_text_input_*.
+// Offsets are UTF-16 code units, as the control's own selection is.
+EM_JS(void, neovaldi_js_begin_text_input, (const char* utf8_text, int selection_start, int selection_end, int kind), {
+    if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text), selection_start, selection_end, kind);
 });
 EM_JS(void, neovaldi_js_select_text_input, (int selection_start, int selection_end), {
     if (Module.textInput) Module.textInput.select(selection_start, selection_end);
@@ -161,8 +162,8 @@ public:
         }
     }
 
-    void beginTextInput(const Valdi::StringBox& text, host::TextRange selection, bool secure) override {
-        neovaldi_js_begin_text_input(text.getCStr(), selection.start, selection.end, secure ? 1 : 0);
+    void beginTextInput(const Valdi::StringBox& text, host::TextRange selection, host::TextInputKind kind) override {
+        neovaldi_js_begin_text_input(text.getCStr(), selection.start, selection.end, static_cast<int>(kind));
     }
     void endTextInput() override {
         neovaldi_js_end_text_input();
@@ -439,9 +440,26 @@ int neovaldi_text_input_offset_at(float x, float y) {
     return s ? s->textInputOffsetAt(x, y) : 0;
 }
 
+// Where the caret goes from `offset` by the lines the focused field shows. `motion` is a
+// snap::drawing::TextCaretMotion.
 EMSCRIPTEN_KEEPALIVE
-void neovaldi_text_input_commit() {
-    if (auto* s = session()) s->textInputCommit();
+int neovaldi_text_input_offset_after(int offset, int motion) {
+    auto* s = session();
+    return s ? s->textInputOffsetAfter(offset, static_cast<snap::drawing::TextCaretMotion>(motion)) : offset;
+}
+
+// Scrolls the text of the focused field. Returns whether it moved.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_text_input_scroll(float delta_x, float delta_y) {
+    auto* s = session();
+    return s && s->textInputScroll(delta_x, delta_y) ? 1 : 0;
+}
+
+// The return key. Returns whether the page's control is to add a newline, and report it, itself.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_text_input_commit() {
+    auto* s = session();
+    return s && s->textInputCommit() ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE

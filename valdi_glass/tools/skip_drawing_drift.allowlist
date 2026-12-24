@@ -21,7 +21,6 @@ override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Scroll/SpringFling
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Scroll/SpringScrollPhysics.cpp 101
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/ScrollLayer.cpp 121
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/ScrollLayer.hpp 20
-override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/TextLayer.hpp 15
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Text/TextLayoutBuilder.cpp 189
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Touches/ScrollGestureRecognizer.cpp 7
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Touches/ScrollGestureRecognizer.hpp 2

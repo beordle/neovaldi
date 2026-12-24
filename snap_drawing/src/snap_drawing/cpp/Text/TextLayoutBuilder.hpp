@@ -8,6 +8,7 @@
 #pragma once
 
 #include "snap_drawing/cpp/Text/Font.hpp"
+#include "snap_drawing/cpp/Text/TextCaretMap.hpp"
 #include "snap_drawing/cpp/Text/TextLayout.hpp"
 #include "snap_drawing/cpp/Text/TextShaper.hpp"
 #include "snap_drawing/cpp/Utils/Aliases.hpp"
@@ -17,6 +18,7 @@
 
 #include "include/core/SkTextBlob.h"
 #include "valdi_core/cpp/Attributes/TextAttributeValue.hpp"
+#include "valdi_core/cpp/Utils/Function.hpp"
 
 #include <memory>
 #include <optional>
@@ -80,6 +82,14 @@ struct TextLayoutSpecs {
           backgroundStyleIndex(backgroundStyleIndex) {}
 
     TextLayoutSpecs withFont(const Ref<Font>& newFont) const;
+};
+
+/** Which glyphs a run of characters was shaped into, both in logical order. */
+struct TextLayoutBuilderShapedRun {
+    size_t charactersStart;
+    size_t charactersEnd;
+    size_t glyphsStart;
+    size_t glyphsEnd;
 };
 
 struct TextLayoutBuilderEntry {
@@ -188,21 +198,6 @@ struct TextLayoutBuilderResolvedShapeableSegments {
     std::vector<TextLayoutBuilderShapeableSegment> shapeableSegments;
 };
 
-/**
- This defines the strategy to use to break sentences into multiple lines.
- */
-enum class LineBreakStrategy {
-    /**
-     Line break will happen between word boundaries.
-     */
-    ByWord,
-    /**
-     Line break will happen between any safe to break character.
-     */
-    ByCharacter
-
-};
-
 class TextLayoutBuilder {
 public:
     TextLayoutBuilder(TextAlign textAlign,
@@ -244,6 +239,12 @@ public:
     void setLineBreakStrategy(LineBreakStrategy lineBreakStrategy);
 
     /**
+     Whether the output TextLayout should include a TextCaretMap, which only text
+     that is edited needs.
+     */
+    void setIncludeCaretMap(bool includeCaretMap);
+
+    /**
      * Resolves the Shapeable text segments by processing the entries that were
      * added to the builder. Each shapeable segment defines a set of characters
      * associated with a single font in a single direction (LTR or RTL).
@@ -263,6 +264,7 @@ private:
     bool _reachedMaxLines = false;
     bool _includeSegments = false;
     bool _includeTextBlob = false;
+    bool _includeCaretMap = false;
     bool _isRightToLeft;
     bool _prioritizeFewerFonts;
     Scalar _displayScale;
@@ -278,6 +280,8 @@ private:
     // The resolved segments, there will be one segment per
     // directional run, resolved font, line number and decoration
     std::vector<TextLayoutBuilderSegment> _segments;
+    // The shaped runs, collected for the caret map only
+    std::vector<TextLayoutBuilderShapedRun> _shapedRuns;
     // The list of colors used for the append calls.
     // There will be one entry per unique color, as each color
     // needs to be drawn individually.
@@ -315,6 +319,13 @@ private:
                                   size_t charactersLength,
                                   TextScript script,
                                   bool isRTL);
+
+    // Implemented in TextLayoutBuilderCaretMap.cpp
+    void appendShapedRunForCaretMap(const Character* characters,
+                                    size_t charactersLength,
+                                    const ShapeResult& shapeResult);
+    Ref<TextCaretMap> makeCaretMap(Scalar containerWidth,
+                                   const Valdi::Function<Scalar(size_t)>& getLineHorizontalOffset) const;
 
     void buildSegments();
     void doJustify(Scalar containerWidth);

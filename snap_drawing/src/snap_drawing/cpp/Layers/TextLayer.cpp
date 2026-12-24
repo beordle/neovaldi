@@ -14,6 +14,7 @@
 #include "include/core/SkMaskFilter.h"
 #include "include/effects/SkGradientShader.h"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
+#include "snap_drawing/cpp/Text/TextCaretMap.hpp"
 #include "snap_drawing/cpp/Text/TextLayoutBuilder.hpp"
 #include "snap_drawing/cpp/Touches/AttributedTextOnTapGestureRecognizer.hpp"
 #include "snap_drawing/cpp/Utils/GradientWrapper.hpp"
@@ -72,6 +73,9 @@ static void drawTextDecoration(DrawingContext& drawingContext,
 TextLayer::TextLayer(const Ref<Resources>& resources) : Layer(resources) {
     _textPaint.setAntiAlias(true);
     _gradientWrapper = GradientWrapper();
+#ifdef SNAP_DRAWING_BACKEND_GLASS
+    _textVerticalAlignment = TextVerticalAlignmentCenter;
+#endif
 }
 
 TextLayer::~TextLayer() = default;
@@ -375,12 +379,18 @@ TextVerticalAlignment TextLayer::getTextVerticalAlignment() const {
 }
 
 Scalar TextLayer::getTextVerticalOffset(const Size& layerSize, const TextLayout& layout, Scalar displayScale) const {
-    if (_textVerticalAlignment == TextVerticalAlignmentCenter) {
-        auto layoutHeight = layout.getBounds().height() / displayScale;
-        return std::max<Scalar>((layerSize.height - layoutHeight) / 2.0f, 0.0f);
+    if (_textVerticalAlignment == TextVerticalAlignmentTop) {
+        return 0.0f;
     }
 
-    return 0.0f;
+    auto layoutHeight = layout.getBounds().height() / displayScale;
+    if (layoutHeight == 0 && layout.getCaretMap() != nullptr) {
+        // Text without characters takes the line its caret stands on
+        layoutHeight = layout.getCaretMap()->getHeight() / displayScale;
+    }
+    auto room = std::max<Scalar>(layerSize.height - layoutHeight, 0.0f);
+
+    return _textVerticalAlignment == TextVerticalAlignmentCenter ? room / 2.0f : room;
 }
 
 void TextLayer::setTextDecoration(TextDecoration textDecoration) {
@@ -593,7 +603,8 @@ TextLayout& TextLayer::getTextLayout(Size size, bool respectDynamicType, Scalar 
                                                 displayScale,
                                                 dynamicTypeScale,
                                                 getResources()->getFontManager(),
-                                                _customUnderlineStyle);
+                                                _customUnderlineStyle,
+                                                _editingOptions);
 
         if (hasOnTapAttributeInTextLayout(*_textLayout)) {
             addOnTapGestureRecognizer();
@@ -636,40 +647,108 @@ void TextLayer::onRightToLeftChanged() {
     setNeedsTextLayout();
 }
 
-Scalar TextLayer::getTextBoundaryX(size_t utf8Length) {
+void TextLayer::setLineBreakStrategy(LineBreakStrategy lineBreakStrategy) {
+    if (_editingOptions.lineBreakStrategy != lineBreakStrategy) {
+        _editingOptions.lineBreakStrategy = lineBreakStrategy;
+        setNeedsTextLayout();
+    }
+}
+
+void TextLayer::setIncludesCaretMap(bool includesCaretMap) {
+    if (_editingOptions.includeCaretMap != includesCaretMap) {
+        _editingOptions.includeCaretMap = includesCaretMap;
+        setNeedsTextLayout();
+    }
+}
+
+bool TextLayer::textFitsIn(Size size) {
+    return getTextLayout(size, *getResources()).fitsInMaxSize();
+}
+
+Size TextLayer::measureWholeText(std::optional<Scalar> maxWidth) const {
+    constexpr Scalar kUnbounded = 1e7f;
     const auto& resources = *getResources();
     const auto displayScale = resources.getDisplayScale();
+    // From the left, as where a line starts doesn't change its size
+    const auto size = measureText(Size::make(maxWidth ? ceilf(*maxWidth * displayScale) : kUnbounded, kUnbounded),
+                                  _text,
+                                  _attributedText,
+                                  _textFont,
+                                  TextAlignLeft,
+                                  _textDecoration,
+                                  TextOverflowClip,
+                                  maxWidth ? 0 : 1,
+                                  resolveLineHeight(displayScale),
+                                  _letterSpacing,
+                                  isRightToLeft(),
+                                  false,
+                                  1.0,
+                                  resources.getRespectDynamicType(),
+                                  displayScale,
+                                  resources.getDynamicTypeScale(),
+                                  resources.getFontManager(),
+                                  _customUnderlineStyle,
+                                  _editingOptions);
+    return Size::make(size.width / displayScale, size.height / displayScale);
+}
+
+Rect TextLayer::getCaretRect(int32_t offset) {
+    Scalar offsetY = 0;
     const auto& frame = getFrame();
-    const auto& bounds = getTextLayout(Size::make(frame.width(), frame.height()), resources).getBounds();
-    if (_numberOfLines != 1) {
-        return bounds.right / displayScale;
+    const auto& caretMap = resolveTextLayoutForGlass(Size::make(frame.width(), frame.height()), offsetY).getCaretMap();
+    if (caretMap == nullptr) {
+        return Rect::makeEmpty();
     }
-    const auto text = _text.toStringView();
-    const auto prefix = text.substr(0, std::min(utf8Length, text.size()));
-    if (prefix.empty()) {
-        return bounds.left / displayScale;
+    return toLayerCoordinates(caretMap->getCaretRect(offset), offsetY);
+}
+
+std::vector<Rect> TextLayer::getTextRangeRects(int32_t start, int32_t end) {
+    Scalar offsetY = 0;
+    const auto& frame = getFrame();
+    const auto& caretMap = resolveTextLayoutForGlass(Size::make(frame.width(), frame.height()), offsetY).getCaretMap();
+    if (caretMap == nullptr) {
+        return {};
     }
-    // The prefix laid out by itself: its width is where the boundary falls after the text's left edge.
-    constexpr Scalar kUnbounded = 1e7f;
-    const auto prefixSize = measureText(Size::make(kUnbounded, kUnbounded),
-                                        Valdi::StringCache::getGlobal().makeString(prefix.data(), prefix.size()),
-                                        nullptr,
-                                        _textFont,
-                                        TextAlignLeft,
-                                        _textDecoration,
-                                        TextOverflowClip,
-                                        1,
-                                        resolveLineHeight(displayScale),
-                                        _letterSpacing,
-                                        isRightToLeft(),
-                                        false,
-                                        1.0,
-                                        resources.getRespectDynamicType(),
-                                        displayScale,
-                                        resources.getDynamicTypeScale(),
-                                        resources.getFontManager(),
-                                        _customUnderlineStyle);
-    return (bounds.left + prefixSize.width) / displayScale;
+    auto rects = caretMap->getRangeRects(start, end);
+    for (auto& rect : rects) {
+        rect = toLayerCoordinates(rect, offsetY);
+    }
+    return rects;
+}
+
+int32_t TextLayer::getTextOffsetAtPoint(Point point) {
+    Scalar offsetY = 0;
+    const auto& frame = getFrame();
+    const auto& caretMap = resolveTextLayoutForGlass(Size::make(frame.width(), frame.height()), offsetY).getCaretMap();
+    if (caretMap == nullptr) {
+        return 0;
+    }
+    const auto displayScale = getResources()->getDisplayScale();
+    return caretMap->getOffsetAtPoint(Point::make(point.x * displayScale, (point.y - offsetY) * displayScale));
+}
+
+int32_t TextLayer::getTextOffsetAfterMotion(int32_t offset, TextCaretMotion motion, Scalar x) {
+    Scalar offsetY = 0;
+    const auto& frame = getFrame();
+    const auto& caretMap = resolveTextLayoutForGlass(Size::make(frame.width(), frame.height()), offsetY).getCaretMap();
+    if (caretMap == nullptr) {
+        return offset;
+    }
+    return caretMap->getOffsetAfterMotion(offset, motion, x * getResources()->getDisplayScale());
+}
+
+Rect TextLayer::toLayerCoordinates(const Rect& layoutRect, Scalar offsetY) const {
+    const auto displayScale = getResources()->getDisplayScale();
+    return Rect::makeLTRB(layoutRect.left / displayScale,
+                          layoutRect.top / displayScale + offsetY,
+                          layoutRect.right / displayScale,
+                          layoutRect.bottom / displayScale + offsetY);
+}
+
+TextLayout& TextLayer::resolveTextLayoutForGlass(Size layerSize, Scalar& outVerticalOffsetPts) {
+    auto& layout = getTextLayout(layerSize, *getResources());
+    outVerticalOffsetPts = getTextVerticalOffset(layerSize, layout, getResources()->getDisplayScale());
+    return layout;
 }
 
 Size TextLayer::measureText(Size maxSize,
@@ -689,7 +768,8 @@ Size TextLayer::measureText(Size maxSize,
                             Scalar displayScale,
                             Scalar dynamicTypeScale,
                             const Ref<FontManager>& fontManager,
-                            std::optional<TextCustomUnderlineStyle> customUnderlineStyle) {
+                            std::optional<TextCustomUnderlineStyle> customUnderlineStyle,
+                            const TextEditingLayoutOptions& editingOptions) {
     auto textLayout = makeTextLayout(maxSize,
                                      text,
                                      attributedText,
@@ -708,7 +788,8 @@ Size TextLayer::measureText(Size maxSize,
                                      displayScale,
                                      dynamicTypeScale,
                                      fontManager,
-                                     customUnderlineStyle);
+                                     customUnderlineStyle,
+                                     editingOptions);
 
     return textLayout->getBounds().size();
 }
@@ -731,7 +812,8 @@ Ref<TextLayout> TextLayer::makeTextLayout(Size maxSize,
                                           Scalar displayScale,
                                           Scalar dynamicTypeScale,
                                           const Ref<FontManager>& fontManager,
-                                          std::optional<TextCustomUnderlineStyle> customUnderlineStyle) {
+                                          std::optional<TextCustomUnderlineStyle> customUnderlineStyle,
+                                          const TextEditingLayoutOptions& editingOptions) {
     if (!adjustsFontSizeToFitWidth || numberOfLines != 1) {
         return makeTextLayoutUnscaled(maxSize,
                                       text,
@@ -750,7 +832,8 @@ Ref<TextLayout> TextLayer::makeTextLayout(Size maxSize,
                                       displayScale,
                                       dynamicTypeScale,
                                       fontManager,
-                                      customUnderlineStyle);
+                                      customUnderlineStyle,
+                                      editingOptions);
     }
 
     auto currentScale = 1.0;
@@ -774,7 +857,8 @@ Ref<TextLayout> TextLayer::makeTextLayout(Size maxSize,
                                              displayScale,
                                              dynamicTypeScale,
                                              fontManager,
-                                             customUnderlineStyle);
+                                             customUnderlineStyle,
+                                             editingOptions);
 
         if (layout->fitsInMaxSize() || currentScale <= minimumScaleFactor) {
             return layout;
@@ -811,10 +895,22 @@ Ref<TextLayout> TextLayer::makeTextLayoutUnscaled(Size maxSize,
                                                   Scalar displayScale,
                                                   Scalar dynamicTypeScale,
                                                   const Ref<FontManager>& fontManager,
-                                                  std::optional<TextCustomUnderlineStyle> customUnderlineStyle) {
+                                                  std::optional<TextCustomUnderlineStyle> customUnderlineStyle,
+                                                  const TextEditingLayoutOptions& editingOptions) {
+    if (fontManager == nullptr) {
+        // Nothing to shape text with
+        return Valdi::makeShared<TextLayout>(maxSize,
+                                             std::vector<TextLayoutEntry>(),
+                                             std::vector<TextLayoutVisualEntry>(),
+                                             std::vector<TextLayoutAttachment>(),
+                                             true);
+    }
+
     TextLayoutBuilder builder(
         textAlign, textOverflow, maxSize, numberOfLines, fontManager, isRightToLeft, displayScale, false);
     builder.setIncludeTextBlob(includeTextBlob);
+    builder.setLineBreakStrategy(editingOptions.lineBreakStrategy);
+    builder.setIncludeCaretMap(editingOptions.includeCaretMap);
 
     auto textFont = font;
     if (textFont == nullptr && fontManager != nullptr) {
@@ -879,7 +975,14 @@ Ref<TextLayout> TextLayer::makeTextLayoutUnscaled(Size maxSize,
                        customUnderlineStyle);
     }
 
-    return builder.build();
+    auto textLayout = builder.build();
+    if (editingOptions.includeCaretMap && textFont != nullptr && attributedText == nullptr && text.isEmpty()) {
+        const auto scaledFont = textFont->withScale(
+            resolveFontScale(textFont, fontScale, respectDynamicType, displayScale, dynamicTypeScale));
+        textLayout->setCaretMap(
+            TextCaretMap::makeForEmptyText(textAlign, maxSize.width, lineHeight.getLineMetrics(scaledFont->metrics())));
+    }
+    return textLayout;
 }
 
 } // namespace snap::drawing

@@ -42,12 +42,14 @@ import {
   GLASS_RANGE_SLIDER_SPECIMEN_HEIGHT,
   GLASS_SEGMENTED_CONTROL_SPECIMEN_HEIGHT,
   GLASS_SLIDER_SPECIMEN_HEIGHT,
+  GLASS_TEXT_AREA_SPECIMEN_HEIGHT,
   GLASS_TEXT_FIELD_SPECIMEN_HEIGHT,
   GLASS_TOGGLE_SPECIMEN_HEIGHT,
   GlassLoupeSliderSpecimen,
   GlassRangeSliderSpecimen,
   GlassSegmentedControlSpecimen,
   GlassSliderSpecimen,
+  GlassTextAreaSpecimen,
   GlassTextFieldSpecimen,
   GlassToggleSpecimen,
   GLASS_CAPSULE_SLIDER_SPECIMEN_HEIGHT,
@@ -227,6 +229,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: true,
     render: () => {
       <GlassTextFieldSpecimen />;
+    },
+  },
+  GlassTextArea: {
+    height: GLASS_TEXT_AREA_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassTextAreaSpecimen />;
     },
   },
   GlassSelect: {

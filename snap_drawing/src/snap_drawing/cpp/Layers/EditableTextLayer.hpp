@@ -85,12 +85,21 @@ public:
     const std::optional<Color>& getCaretColor() const;
 
     /**
-     * Where the boundary before text offset `offset` is, in points from the layer's left edge. A field that wraps
-     * answers with the right edge of its text.
+     * What to draw over the text of a focused field, in points from the layer's top left corner and within its bounds:
+     * the caret, unless a range is selected or the caret is scrolled out of sight; the selected range, one rectangle a
+     * line; and the underline of what the input method is composing, one a line too.
      */
-    Scalar getOffsetX(int32_t offset);
-    /** The text offset whose boundary is nearest to `x`, in points from the layer's left edge. */
-    int32_t getOffsetAtX(Scalar x);
+    std::optional<Rect> getCaretRect();
+    std::vector<Rect> getSelectionRects();
+    std::vector<Rect> getComposingUnderlineRects();
+
+    /**
+     * How many lines the text is laid out on, 0 for as many as it needs. With any number but 1 the text wraps. While a
+     * wrapping field is edited, the lines past that number scroll.
+     */
+    void setNumberOfLines(int numberOfLines);
+    /** Whether a field that wraps takes newlines, from the return key or pasted. It does by default. */
+    void setAcceptsNewlines(bool acceptsNewlines);
 
     /** A disabled field blurs, and ignores taps and setFocused(true). */
     void setEnabled(bool enabled);
@@ -109,6 +118,8 @@ protected:
 private:
     friend TextInputSession;
 
+    // Clips the text layer, which is larger than the field and moved while the text scrolls.
+    Ref<Layer> _viewport;
     Ref<TextLayer> _textLayer;
     Valdi::StringBox _value;
     Valdi::Ref<AttributedText> _attributedValue;
@@ -124,8 +135,21 @@ private:
     TextInputRange _selection;
     TextInputRange _composing;
     std::optional<Color> _caretColor;
-    // getOffsetX's answers for the displayed text, by offset; NaN where not measured yet.
-    std::vector<Scalar> _offsetXs;
+    int _numberOfLines = 1;
+    bool _acceptsNewlines = true;
+    // How far the text is scrolled while it is edited and has more than the field shows. At rest it isn't.
+    Point _scrollOffset = Point::makeEmpty();
+    bool _overflows = false;
+    // Whether the caret is kept in sight, until the user scrolls away from it.
+    bool _followsCaret = true;
+    // Whether the selection was last moved by its start, which is then the end that is kept in sight.
+    bool _followsSelectionStart = false;
+    // The column a move to another line keeps to, for as long as the next one starts where it ended.
+    struct LineMotion {
+        int32_t offset = 0;
+        Scalar x = 0;
+    };
+    std::optional<LineMotion> _lastLineMotion;
     Ref<TextInputSession> _session;
     // The host the session was opened with, which it ends with even after the field left the tree.
     Ref<ITextInputHost> _sessionHost;
@@ -133,8 +157,17 @@ private:
     Ref<EditableTextLayerListener> _listener;
 
     bool hasValue() const;
+    bool wraps() const;
+    bool takesNewlines() const;
     void updateDisplayedText();
+    void updateSelection(TextInputRange selection);
     void layoutTextLayer();
+    void setScrollOffset(Point offset);
+    void scrollToCaret();
+    bool scrollBy(Scalar deltaX, Scalar deltaY);
+    Rect getCaretRectAt(int32_t offset);
+    int32_t getOffsetAtPoint(Point point);
+    int32_t getOffsetAfterMotion(int32_t offset, TextCaretMotion motion);
 
     void beginEditing();
     void endEditing(EditTextEndReason reason);
@@ -142,7 +175,9 @@ private:
     void onSessionUpdate(const Valdi::StringBox& text, TextInputRange selection, TextInputRange composing);
     Rect getFrameInRoot() const;
     Rect getLayoutFrameInRoot() const;
-    void onSessionCommit();
+    Rect getCaretLayoutFrameInRoot();
+    void onFocusTap(Point location);
+    bool onSessionCommit();
 };
 
 } // namespace snap::drawing

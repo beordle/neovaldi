@@ -200,6 +200,8 @@ export { GlassToast } from './GlassToast';
 export type { GlassToastViewModel } from './GlassToast';
 export { GlassToggle } from './GlassToggle';
 export type { GlassToggleViewModel } from './GlassToggle';
+export { GlassTextArea } from './GlassTextArea';
+export type { GlassTextAreaViewModel } from './GlassTextArea';
 export { GlassTextField } from './GlassTextField';
 export type { GlassTextFieldViewModel } from './GlassTextField';
 export { DEFAULT_THEME_RECIPE, generateGlassThemeSeed, oklchToHex } from './GlassThemeGenerator';

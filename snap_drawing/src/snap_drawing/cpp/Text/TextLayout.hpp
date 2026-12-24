@@ -42,6 +42,26 @@ enum TextDecoration {
 
 enum TextOverflow { TextOverflowEllipsis, TextOverflowClip };
 
+/**
+ This defines the strategy to use to break sentences into multiple lines.
+ */
+enum class LineBreakStrategy {
+    /**
+     Line break will happen between word boundaries.
+     */
+    ByWord,
+    /**
+     Line break will happen between any safe to break character.
+     */
+    ByCharacter,
+    /**
+     Line break will happen between words, between the characters of scripts
+     written without spaces, and inside a word that is longer than a whole line,
+     so that all of the text has a place. What an editable text needs.
+     */
+    ByWordOrCharacter,
+};
+
 struct LineMetrics {
     Scalar ascent = 0;
     Scalar descent = 0;
@@ -204,6 +224,8 @@ struct TextLayoutAttachment {
         : bounds(bounds), attachment(attachment), replacementSize(replacementSize) {}
 };
 
+class TextCaretMap;
+
 class TextLayout : public Valdi::SimpleRefCountable {
 public:
     TextLayout(Size maxSize,
@@ -227,6 +249,10 @@ public:
 
     Ref<Valdi::RefCountable> getAttachmentAtPoint(Point location, Scalar tolerance) const;
 
+    /** Where the text's offsets are, null unless the layout was asked to include it. */
+    const Ref<TextCaretMap>& getCaretMap() const;
+    void setCaretMap(const Ref<TextCaretMap>& caretMap);
+
 private:
     Size _maxSize;
     bool _fitsInMaxSize;
@@ -234,6 +260,7 @@ private:
     std::vector<TextLayoutEntry> _entries;
     std::vector<TextLayoutVisualEntry> _visualEntries;
     std::vector<TextLayoutAttachment> _attachments;
+    Ref<TextCaretMap> _caretMap;
     Rect _bounds = Rect::makeEmpty();
 };
 

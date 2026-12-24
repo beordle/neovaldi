@@ -8,7 +8,8 @@ export interface GlassKeyboard {
   top: number;
   /**
    * The bottom edge of the field being edited where it is laid out, in the same coordinates:
-   * scrolled as it is, but not moved by the field's own avoidance.
+   * scrolled as it is, but not moved by the field's own avoidance. Of a field too tall to show
+   * above the keyboard, the bottom of the line its caret is on.
    */
   fieldBottom: number;
 }

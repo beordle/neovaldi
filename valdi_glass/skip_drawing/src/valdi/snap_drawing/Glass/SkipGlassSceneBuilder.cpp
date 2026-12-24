@@ -548,18 +548,12 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
 
     // 5. A focused field's selection, the underline of what its input method is composing, and its caret.
     if (drawsOwnPrimitives && editableTextLayer != nullptr && editableTextLayer->isFocused()) {
-        const float lineH = std::clamp(h * 0.68f, 14.0f, 24.0f);
-        const float lineY = absY + (h - lineH) * 0.5f;
-        const float maxX = absX + std::max(2.0f, w - 3.0f);
-        const auto offsetX = [&](int32_t offset) {
-            return std::min(absX + static_cast<float>(editableTextLayer->getOffsetX(offset)), maxX);
-        };
-        const auto pushBar = [&](float x, float y, float barW, float barH, float radius, Color color, float alpha) {
+        const auto pushBar = [&](const Rect& rect, float radius, Color color, float alpha) {
             valdi_glass::QuadInstance bar{};
-            bar.x = x;
-            bar.y = y;
-            bar.w = barW;
-            bar.h = barH;
+            bar.x = absX + rect.x();
+            bar.y = absY + rect.y();
+            bar.w = rect.width();
+            bar.h = rect.height();
             bar.radius = radius;
             auto fill = snapColorToLinear(color, effOpacity * alpha);
             bar.fill_r = bar.fill2_r = fill.r;
@@ -571,18 +565,14 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
             outScene.push_quad(bar);
         };
         const Color caretColor = editableTextLayer->getCaretColor().value_or(Color::makeARGB(0xFF, 0x0A, 0x84, 0xFF));
-        const auto selection = editableTextLayer->getSelection();
-        const auto composing = editableTextLayer->getComposingRange();
-        if (!composing.isEmpty()) {
-            const float left = offsetX(composing.start);
-            pushBar(left, lineY + lineH - 1.0f, std::max(0.0f, offsetX(composing.end) - left), 1.5f, 0.75f,
-                    editableTextLayer->getTextLayer().getTextColor(), 0.9f);
+        for (const auto& rect : editableTextLayer->getComposingUnderlineRects()) {
+            pushBar(rect, 0.75f, editableTextLayer->getTextLayer().getTextColor(), 0.9f);
         }
-        if (selection.isEmpty()) {
-            pushBar(offsetX(selection.end) + 0.5f, lineY, 2.0f, lineH, 1.0f, caretColor, 1.0f);
-        } else {
-            const float left = offsetX(selection.start);
-            pushBar(left, lineY, std::max(0.0f, offsetX(selection.end) - left), lineH, 3.0f, caretColor, 0.32f);
+        for (const auto& rect : editableTextLayer->getSelectionRects()) {
+            pushBar(rect, 3.0f, caretColor, 0.32f);
+        }
+        if (const auto caret = editableTextLayer->getCaretRect()) {
+            pushBar(*caret, 1.0f, caretColor, 1.0f);
         }
     }
 

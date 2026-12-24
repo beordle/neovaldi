@@ -86,7 +86,7 @@ bool EditableTextLayerClass::managesChildFrames() const {
 
 Valdi::Ref<Layer> EditableTextLayerClass::instantiate() {
     auto layer = snap::drawing::makeLayer<snap::drawing::EditableTextLayer>(getResources());
-    layer->getTextLayer().setNumberOfLines(_defaultNumberOfLines);
+    layer->setNumberOfLines(_defaultNumberOfLines);
     layer->getTextLayer().setTextVerticalAlignment(_textVerticalAlignment);
     layer->setClosesWhenReturnKeyPressed(closesWhenReturnKeyPressedByDefault());
     layer->setListener(Valdi::makeShared<EditableTextLayerListenerImpl>());
@@ -103,8 +103,12 @@ Size EditableTextLayerClass::onMeasure(const Valdi::Value& attributes, Size maxS
     auto numberOfLines = attributes.getMapValue(kNumberOfLines);
     auto valueHasContent = textValueHasContent(value);
 
+    // Broken into lines as EditableTextLayer breaks them
+    TextEditingLayoutOptions editingOptions;
+    editingOptions.lineBreakStrategy = LineBreakStrategy::ByWordOrCharacter;
+
     if (valueHasContent && numberOfLines.isNumber()) {
-        return _textLayerClass->onMeasure(attributes, maxSize, isRightToLeft);
+        return _textLayerClass->measureText(attributes, maxSize, isRightToLeft, editingOptions);
     }
 
     auto newMap = Valdi::makeShared<Valdi::ValueMap>();
@@ -123,7 +127,7 @@ Size EditableTextLayerClass::onMeasure(const Valdi::Value& attributes, Size maxS
         measureAttributes.setMapValue(kNumberOfLines, Valdi::Value(static_cast<int32_t>(_defaultNumberOfLines)));
     }
 
-    return _textLayerClass->onMeasure(measureAttributes, maxSize, isRightToLeft);
+    return _textLayerClass->measureText(measureAttributes, maxSize, isRightToLeft, editingOptions);
 }
 
 void EditableTextLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
@@ -165,6 +169,8 @@ void EditableTextLayerClass::bindAttributes(Valdi::AttributesBindingContext& bin
     BIND_BOOLEAN_ATTRIBUTE(EditableTextLayer, focused, false);
     BIND_BOOLEAN_ATTRIBUTE(EditableTextLayer, enabled, false);
     BIND_BOOLEAN_ATTRIBUTE(EditableTextLayer, closesWhenReturnKeyPressed, false);
+    BIND_STRING_ATTRIBUTE(EditableTextLayer, returnType, false);
+    BIND_STRING_ATTRIBUTE(EditableTextLayer, textGravity, false);
     BIND_FUNCTION_ATTRIBUTE(EditableTextLayer, onChange);
     BIND_FUNCTION_ATTRIBUTE(EditableTextLayer, onEditBegin);
     BIND_FUNCTION_ATTRIBUTE(EditableTextLayer, onEditEnd);
@@ -245,8 +251,11 @@ IMPLEMENT_STRING_ATTRIBUTE(
 IMPLEMENT_INT_ATTRIBUTE(
     EditableTextLayer,
     numberOfLines,
-    { return _textLayerClass->applyNumberOfLinesAttribute(view.getTextLayer(), value); },
-    { view.getTextLayer().setNumberOfLines(_defaultNumberOfLines); })
+    {
+        view.setNumberOfLines(static_cast<int>(value));
+        return Valdi::Void();
+    },
+    { view.setNumberOfLines(_defaultNumberOfLines); })
 
 IMPLEMENT_BOOLEAN_ATTRIBUTE(
     EditableTextLayer,
@@ -369,6 +378,34 @@ IMPLEMENT_BOOLEAN_ATTRIBUTE(
         return Valdi::Void();
     },
     { view.setClosesWhenReturnKeyPressed(closesWhenReturnKeyPressedByDefault()); })
+
+// What the return key is called is up to the text input host's keyboard. Here it says whether a textview takes newlines;
+// a textfield never does.
+IMPLEMENT_STRING_ATTRIBUTE(
+    EditableTextLayer,
+    returnType,
+    {
+        view.setAcceptsNewlines(value == "linereturn");
+        return Valdi::Void();
+    },
+    { view.setAcceptsNewlines(true); })
+
+IMPLEMENT_STRING_ATTRIBUTE(
+    EditableTextLayer,
+    textGravity,
+    {
+        if (value == "top") {
+            view.getTextLayer().setTextVerticalAlignment(TextVerticalAlignmentTop);
+        } else if (value == "center") {
+            view.getTextLayer().setTextVerticalAlignment(TextVerticalAlignmentCenter);
+        } else if (value == "bottom") {
+            view.getTextLayer().setTextVerticalAlignment(TextVerticalAlignmentBottom);
+        } else {
+            return Valdi::Error("textGravity should be 'top', 'center' or 'bottom'");
+        }
+        return Valdi::Void();
+    },
+    { view.getTextLayer().setTextVerticalAlignment(_textVerticalAlignment); })
 
 bool EditableTextLayerClass::closesWhenReturnKeyPressedByDefault() const {
     return _defaultNumberOfLines == kTextFieldDefaultNumberOfLines;

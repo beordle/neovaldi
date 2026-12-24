@@ -129,6 +129,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassStepper', 'input', '两半的胶囊，一步步减或加一个值', 'GlassStepperViewModel'),
   component('GlassChip', 'input', '选中或不选中的玻璃小胶囊', 'GlassChipViewModel'),
   component('GlassTextField', 'input', '玻璃胶囊里的单行文本框', 'GlassTextFieldViewModel'),
+  component('GlassTextArea', 'input', '随文字长高的多行文本框，到上限后滚动', 'GlassTextAreaViewModel'),
   component('GlassSelect', 'input', '显示当前选择、点开一列选项的字段', 'GlassSelectViewModel', 'GlassSelectOption'),
   component('GlassCalendar', 'input', '一个月的日期，选中一天', 'GlassCalendarViewModel'),
   // 导航

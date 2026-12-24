@@ -23,6 +23,13 @@ public:
     bool managesChildFrames() const override;
 
     Size onMeasure(const Valdi::Value& attributes, Size maxSize, bool isRightToLeft) override;
+    /**
+     * onMeasure for text that is laid out with `editingOptions`, as TextLayer lays out the text of an editable layer.
+     */
+    Size measureText(const Valdi::Value& attributes,
+                     Size maxSize,
+                     bool isRightToLeft,
+                     const TextEditingLayoutOptions& editingOptions);
 
     void bindAttributes(Valdi::AttributesBindingContext& binder) override;
 

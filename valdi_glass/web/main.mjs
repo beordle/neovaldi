@@ -60,12 +60,16 @@ async function boot(showFailure) {
   document.getElementById('status').hidden = true;
 
   const viewportFollower = followViewport(mod, viewport);
-  const inputEl = document.getElementById('text-input');
   const mirrorRoot = document.getElementById('accessibility');
-  const textInput = createTextInput({ mod, inputEl, viewport });
+  const textInput = createTextInput({
+    mod,
+    inputEl: document.getElementById('text-input'),
+    textareaEl: document.getElementById('text-area'),
+    viewport,
+  });
   const input = createPointerInput({ mod, canvas, viewport });
-  createKeyboardInput({ mod, inputEl, mirrorRoot });
-  const accessibility = createAccessibilityMirror({ mod, root: mirrorRoot, inputEl });
+  createKeyboardInput({ mod, textInput, mirrorRoot });
+  const accessibility = createAccessibilityMirror({ mod, root: mirrorRoot, textInput });
   const appearance = createPageAppearance({
     mod,
     themeColorMeta: document.querySelector('meta[name="theme-color"]'),
