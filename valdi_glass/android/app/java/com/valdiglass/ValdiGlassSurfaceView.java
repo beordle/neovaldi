@@ -4,18 +4,30 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.os.Build;
 import android.os.Trace;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Choreographer;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.WindowInsets;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.TextView;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -42,11 +54,127 @@ public class ValdiGlassSurfaceView extends SurfaceView
     private int activePointerId = MotionEvent.INVALID_POINTER_ID;
     private long lastTouchReleaseMs = 0L;
 
+    private EditText imeProxy = null;
+    private boolean syncingIme = false;
+
     public ValdiGlassSurfaceView(Context context) {
         super(context);
         getHolder().addCallback(this);
         setFocusable(true);
         setFocusableInTouchMode(true);
+    }
+
+    public void attachImeProxy(EditText editText) {
+        this.imeProxy = editText;
+        if (editText == null) return;
+        editText.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        editText.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (syncingIme || nativeHandle == 0L) return;
+                String text = s != null ? s.toString() : "";
+                int selStart = Math.max(0, editText.getSelectionStart());
+                int selEnd = Math.max(selStart, editText.getSelectionEnd());
+                int compStart = s != null ? BaseInputConnection.getComposingSpanStart(s) : -1;
+                int compEnd = s != null ? BaseInputConnection.getComposingSpanEnd(s) : -1;
+                if (compStart < 0 || compEnd < compStart) {
+                    compStart = 0;
+                    compEnd = 0;
+                }
+                nativeTextInputUpdate(nativeHandle, text, selStart, selEnd, compStart, compEnd);
+            }
+        });
+        editText.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (nativeHandle != 0L &&
+                    (actionId == EditorInfo.IME_ACTION_DONE ||
+                     actionId == EditorInfo.IME_ACTION_GO ||
+                     actionId == EditorInfo.IME_ACTION_SEND ||
+                     actionId == EditorInfo.IME_ACTION_SEARCH ||
+                     (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN))) {
+                    nativeTextInputCommit(nativeHandle);
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    // Called from C++ AndroidHostPlatform::beginTextInput via JNI.
+    public void hostBeginTextInput(final String text, final int selStart, final int selEnd, final boolean secure) {
+        post(() -> {
+            if (imeProxy == null) return;
+            syncingIme = true;
+            try {
+                imeProxy.setInputType(secure
+                    ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
+                    : InputType.TYPE_CLASS_TEXT);
+                String safeText = text != null ? text : "";
+                imeProxy.setText(safeText);
+                int len = safeText.length();
+                int s = Math.max(0, Math.min(selStart, len));
+                int e = Math.max(s, Math.min(selEnd, len));
+                imeProxy.setSelection(s, e);
+            } finally {
+                syncingIme = false;
+            }
+            imeProxy.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(imeProxy, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
+    }
+
+    // Called from C++ AndroidHostPlatform::endTextInput via JNI.
+    public void hostEndTextInput() {
+        post(() -> {
+            if (imeProxy == null) return;
+            InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(imeProxy.getWindowToken(), 0);
+            }
+            imeProxy.clearFocus();
+            requestFocus();
+        });
+    }
+
+    // Called from C++ AndroidHostPlatform::setTextInputSelection via JNI.
+    public void hostSetTextInputSelection(final int selStart, final int selEnd) {
+        post(() -> {
+            if (imeProxy == null) return;
+            syncingIme = true;
+            try {
+                int len = imeProxy.getText() != null ? imeProxy.getText().length() : 0;
+                int s = Math.max(0, Math.min(selStart, len));
+                int e = Math.max(s, Math.min(selEnd, len));
+                imeProxy.setSelection(s, e);
+            } finally {
+                syncingIme = false;
+            }
+        });
+    }
+
+    // Called from C++ AndroidHostPlatform::setTextInputText via JNI.
+    public void hostSetTextInputText(final String text, final int selStart, final int selEnd) {
+        post(() -> {
+            if (imeProxy == null) return;
+            syncingIme = true;
+            try {
+                String safeText = text != null ? text : "";
+                imeProxy.setText(safeText);
+                int len = safeText.length();
+                int s = Math.max(0, Math.min(selStart, len));
+                int e = Math.max(s, Math.min(selEnd, len));
+                imeProxy.setSelection(s, e);
+            } finally {
+                syncingIme = false;
+            }
+        });
     }
 
     // Exact Android Paint.measureText() for Roboto + Noto Sans CJK (called via JNI & cached in C++).
@@ -124,7 +252,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
             String spvDir = ensureSpvAssetsExtracted();
             String jsBundle = loadJsBundleAsset();
             float density = getResources().getDisplayMetrics().density;
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
+            if (Build.VERSION.SDK_INT >= 30) {
                 try {
                     holder.getSurface().setFrameRate(120.0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
                 } catch (Throwable ignored) {}
@@ -134,7 +262,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
                 Math.max(1, getWidth()), Math.max(1, getHeight()), density
             );
             lastFrameNanos = 0L;
-            reportSafeArea();
+            reportInsets(getRootWindowInsets());
             if (nativeHandle != 0L) {
                 Choreographer.getInstance().postFrameCallback(this);
                 sensorManager = (SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE);
@@ -153,7 +281,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        if (android.os.Build.VERSION.SDK_INT >= 30 && holder != null && holder.getSurface() != null) {
+        if (Build.VERSION.SDK_INT >= 30 && holder != null && holder.getSurface() != null) {
             try {
                 holder.getSurface().setFrameRate(120.0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
             } catch (Throwable ignored) {}
@@ -161,31 +289,43 @@ public class ValdiGlassSurfaceView extends SurfaceView
         if (nativeHandle != 0L) {
             nativeResize(nativeHandle, Math.max(1, width), Math.max(1, height),
                          getResources().getDisplayMetrics().density);
-            reportSafeArea();
+            reportInsets(getRootWindowInsets());
         }
     }
 
-    /** Tells the engine which edges of this view the system bars and cutouts cover. */
-    private void reportSafeArea() {
-        android.view.WindowInsets insets = getRootWindowInsets();
+    /** Reports both system bar safe area and live software keyboard inset to EngineSession. */
+    private void reportInsets(WindowInsets insets) {
         if (nativeHandle == 0L || insets == null) return;
         int[] origin = new int[2];
         getLocationInWindow(origin);
         android.view.View root = getRootView();
         int rightGap = root.getWidth() - (origin[0] + getWidth());
         int bottomGap = root.getHeight() - (origin[1] + getHeight());
-        nativeSetSafeArea(
-            nativeHandle,
-            Math.max(0, insets.getSystemWindowInsetTop() - origin[1]),
-            Math.max(0, insets.getSystemWindowInsetRight() - rightGap),
-            Math.max(0, insets.getSystemWindowInsetBottom() - bottomGap),
-            Math.max(0, insets.getSystemWindowInsetLeft() - origin[0]));
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets sys = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            nativeSetSafeArea(
+                nativeHandle,
+                Math.max(0, sys.top - origin[1]),
+                Math.max(0, sys.right - rightGap),
+                Math.max(0, sys.bottom - bottomGap),
+                Math.max(0, sys.left - origin[0]));
+            nativeSetKeyboardInset(nativeHandle, Math.max(0, ime.bottom - bottomGap));
+        } else {
+            nativeSetSafeArea(
+                nativeHandle,
+                Math.max(0, insets.getSystemWindowInsetTop() - origin[1]),
+                Math.max(0, insets.getSystemWindowInsetRight() - rightGap),
+                Math.max(0, insets.getSystemWindowInsetBottom() - bottomGap),
+                Math.max(0, insets.getSystemWindowInsetLeft() - origin[0]));
+        }
     }
 
     @Override
-    public android.view.WindowInsets onApplyWindowInsets(android.view.WindowInsets insets) {
-        android.view.WindowInsets applied = super.onApplyWindowInsets(insets);
-        reportSafeArea();
+    public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        WindowInsets applied = super.onApplyWindowInsets(insets);
+        reportInsets(insets);
         return applied;
     }
 
@@ -218,11 +358,9 @@ public class ValdiGlassSurfaceView extends SurfaceView
     @Override
     public void onSensorChanged(SensorEvent event) {
         if (nativeHandle == 0L || event.values == null || event.values.length < 2) return;
-        // Pause gyro injection during active touch drag & inertial scroll cooldown so hand tremor never breaks Compositor3L!
         if (activePointerId != MotionEvent.INVALID_POINTER_ID) return;
         if (android.os.SystemClock.uptimeMillis() - lastTouchReleaseMs < 550L) return;
 
-        // Normalized Gyroscope / Gravity -> Global Specular Light Source (pointer_uv) with deadzone & 1/256 quantization
         float nx = Math.max(0.05f, Math.min(0.95f, 0.5f - (event.values[0] / 9.81f) * 0.45f));
         float ny = Math.max(0.05f, Math.min(0.95f, 0.5f + ((event.values[1] - 4.5f) / 9.81f) * 0.45f));
         gyroLightX += (nx - gyroLightX) * 0.12f;
@@ -245,38 +383,36 @@ public class ValdiGlassSurfaceView extends SurfaceView
         if (nativeHandle != 0L) {
             Trace.beginSection("VG.OnTouchEvent");
             try {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                activePointerId = event.getPointerId(0);
-                nativeTouch(nativeHandle, MotionEvent.ACTION_DOWN, event.getX(0), event.getY(0), event.getEventTime());
-            } else if (action == MotionEvent.ACTION_MOVE) {
-                int idx = event.findPointerIndex(activePointerId);
-                if (idx < 0) idx = 0;
-                // Coalesce high-rate (240Hz~360Hz) touch move bursts to latest hardware-timestamped sample:
-                // prevents 6-10x per-frame Yoga/JS queue flooding while preserving exact kernel getEventTime()!
-                nativeTouch(nativeHandle, MotionEvent.ACTION_MOVE,
-                            event.getX(idx), event.getY(idx), event.getEventTime());
-            } else if (action == MotionEvent.ACTION_POINTER_UP) {
-                int actionIdx = event.getActionIndex();
-                if (event.getPointerId(actionIdx) == activePointerId) {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    activePointerId = event.getPointerId(0);
+                    nativeTouch(nativeHandle, MotionEvent.ACTION_DOWN, event.getX(0), event.getY(0), event.getEventTime());
+                } else if (action == MotionEvent.ACTION_MOVE) {
+                    int idx = event.findPointerIndex(activePointerId);
+                    if (idx < 0) idx = 0;
+                    nativeTouch(nativeHandle, MotionEvent.ACTION_MOVE,
+                                event.getX(idx), event.getY(idx), event.getEventTime());
+                } else if (action == MotionEvent.ACTION_POINTER_UP) {
+                    int actionIdx = event.getActionIndex();
+                    if (event.getPointerId(actionIdx) == activePointerId) {
+                        nativeTouch(nativeHandle, MotionEvent.ACTION_UP,
+                                    event.getX(actionIdx), event.getY(actionIdx), event.getEventTime());
+                        activePointerId = MotionEvent.INVALID_POINTER_ID;
+                        lastTouchReleaseMs = android.os.SystemClock.uptimeMillis();
+                    }
+                } else if (action == MotionEvent.ACTION_UP) {
+                    int idx = event.findPointerIndex(activePointerId);
+                    if (idx < 0) idx = 0;
                     nativeTouch(nativeHandle, MotionEvent.ACTION_UP,
-                                event.getX(actionIdx), event.getY(actionIdx), event.getEventTime());
+                                event.getX(idx), event.getY(idx), event.getEventTime());
+                    activePointerId = MotionEvent.INVALID_POINTER_ID;
+                    lastTouchReleaseMs = android.os.SystemClock.uptimeMillis();
+                } else if (action == MotionEvent.ACTION_CANCEL) {
+                    nativeTouch(nativeHandle, MotionEvent.ACTION_CANCEL, event.getX(), event.getY(), event.getEventTime());
                     activePointerId = MotionEvent.INVALID_POINTER_ID;
                     lastTouchReleaseMs = android.os.SystemClock.uptimeMillis();
                 }
-            } else if (action == MotionEvent.ACTION_UP) {
-                int idx = event.findPointerIndex(activePointerId);
-                if (idx < 0) idx = 0;
-                nativeTouch(nativeHandle, MotionEvent.ACTION_UP,
-                            event.getX(idx), event.getY(idx), event.getEventTime());
-                activePointerId = MotionEvent.INVALID_POINTER_ID;
-                lastTouchReleaseMs = android.os.SystemClock.uptimeMillis();
-            } else if (action == MotionEvent.ACTION_CANCEL) {
-                nativeTouch(nativeHandle, MotionEvent.ACTION_CANCEL, event.getX(), event.getY(), event.getEventTime());
-                activePointerId = MotionEvent.INVALID_POINTER_ID;
-                lastTouchReleaseMs = android.os.SystemClock.uptimeMillis();
-            }
-            return true;
+                return true;
             } finally {
                 Trace.endSection();
             }
@@ -287,10 +423,11 @@ public class ValdiGlassSurfaceView extends SurfaceView
     private native long nativeCreate(Surface surface, String spvDir, String jsBundle, int pxW, int pxH, float density);
     private native void nativeResize(long handle, int pxW, int pxH, float density);
     private native void nativeSetSafeArea(long handle, int pxTop, int pxRight, int pxBottom, int pxLeft);
+    private native void nativeSetKeyboardInset(long handle, int pxBottom);
     private native void nativeTouch(long handle, int action, float pxX, float pxY, long eventTimeMs);
-    private native void nativeImeCommit(long handle, String text);
-    private native void nativeImeMarked(long handle, String text);
-    private native void nativeEditCommand(long handle, String cmd, String payload);
+    private native void nativeTextInputUpdate(long handle, String text, int selStart, int selEnd, int compStart, int compEnd);
+    private native void nativeTextInputCommit(long handle);
+    private native void nativeTextInputCancel(long handle);
     private native void nativeRenderFrame(long handle, float dtSec);
     private native void nativeDestroy(long handle);
 }

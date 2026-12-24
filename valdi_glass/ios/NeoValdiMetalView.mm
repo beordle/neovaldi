@@ -224,12 +224,12 @@ public:
                 }
             }
 
-            out.width = w;
-            out.height = h;
-            out.bearingX = static_cast<float>(minX);
-            out.bearingY = static_cast<float>(maxY);
+            out.width = static_cast<int>(w);
+            out.height = static_cast<int>(h);
+            out.left = static_cast<float>(minX);
+            out.top = static_cast<float>(maxY);
             out.advance = static_cast<float>(advance);
-            out.pixels = std::move(rgba);
+            out.rgba = std::move(rgba);
             return true;
         }
     }
@@ -294,18 +294,24 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
-                 metallibPath:(NSString *)metallibPath
+                 metallibPath:(nullable NSString *)metallibPath
                         title:(nullable NSString *)title {
     NSString* defaultRoot = [NSString stringWithUTF8String:valdi_glass::host::kGalleryRootComponent.data()];
     return [self initWithFrame:frame metallibPath:metallibPath rootComponentPath:defaultRoot title:title];
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
-                 metallibPath:(NSString *)metallibPath
+                 metallibPath:(nullable NSString *)metallibPath
             rootComponentPath:(NSString *)rootComponentPath
                         title:(nullable NSString *)title {
     if ((self = [super initWithFrame:frame])) {
-        _metallibPath = [metallibPath copy];
+        if (metallibPath.length > 0) {
+            _metallibPath = [metallibPath copy];
+        } else {
+            NSBundle* fwBundle = [NSBundle bundleForClass:[NeoValdiMetalView class]];
+            _metallibPath = [[fwBundle pathForResource:@"valdi_glass_ios" ofType:@"metallib"] copy]
+                ?: [[[NSBundle mainBundle] pathForResource:@"valdi_glass_ios" ofType:@"metallib"] copy];
+        }
         _rootComponentPath = [rootComponentPath copy];
         _title = [title copy] ?: @"NeoValdi";
         _needsStep = YES;

@@ -5,9 +5,13 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 
 public class MainActivity extends Activity {
     private ValdiGlassSurfaceView glassView;
@@ -21,9 +25,30 @@ public class MainActivity extends Activity {
         w.getDecorView().setSystemUiVisibility(
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         );
+        // EngineSession drives keyboard avoidance via WindowInsets.Type.ime() -> setKeyboardInset().
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING |
+                           WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         requestHighRefreshDisplayMode(w);
+
+        FrameLayout root = new FrameLayout(this);
         glassView = new ValdiGlassSurfaceView(this);
-        setContentView(glassView);
+        root.addView(glassView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        // Single hidden OS IME proxy owned by the unified host.
+        EditText imeProxy = new EditText(this);
+        imeProxy.setAlpha(0.0f);
+        imeProxy.setBackground(null);
+        imeProxy.setSingleLine(true);
+        FrameLayout.LayoutParams imeLp = new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START);
+        imeLp.leftMargin = -100;
+        imeLp.topMargin = -100;
+        root.addView(imeProxy, imeLp);
+
+        glassView.attachImeProxy(imeProxy);
+        setContentView(root);
     }
 
     @Override

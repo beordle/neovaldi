@@ -24,6 +24,8 @@ mkdir -p "$OUT_DIR" "$APK_STAGE"
 echo "[1/5] Bazel cross-compiling Official Snapchat Valdi + QuickJS + Yoga + TahoeGlassApp.tsx + Vulkan 1.1 (arm64-v8a)..."
 (cd "$REPO_ROOT" && ANDROID_HOME="$SDK" ANDROID_NDK_HOME="$NDK" \
     "$BAZEL" build --config=android --platforms=@snap_platforms//os:android_arm64 \
+    --compilation_mode=opt \
+    --valdi_js_engine=quickjs \
     --valdi_drawing_backend=glass \
     --linkopt="-L$NDK/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/aarch64-linux-android/29" \
     //valdi_glass/valdi_backend:libvaldi_glass_android.so)

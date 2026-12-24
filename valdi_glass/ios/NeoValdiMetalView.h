@@ -11,16 +11,17 @@ NS_ASSUME_NONNULL_BEGIN
  * so the wallpaper, text, lists, and Liquid Glass surfaces render inside a single GPU pass
  * with true Snell refraction, chromatic dispersion, and unified IME / keyboard avoidance.
  */
+__attribute__((visibility("default")))
 @interface NeoValdiMetalView : UIView
 
-/** Initialize with the built-in TahoeGlassApp gallery root component. */
+/** Initialize with the built-in TahoeGlassApp gallery root component (auto-locates bundled metallib when nil). */
 - (instancetype)initWithFrame:(CGRect)frame
-                 metallibPath:(NSString *)metallibPath
+                 metallibPath:(nullable NSString *)metallibPath
                         title:(nullable NSString *)title;
 
 /** Initialize with a custom Valdi root component path (e.g. "App@my_module/src/App"). */
 - (instancetype)initWithFrame:(CGRect)frame
-                 metallibPath:(NSString *)metallibPath
+                 metallibPath:(nullable NSString *)metallibPath
             rootComponentPath:(NSString *)rootComponentPath
                         title:(nullable NSString *)title NS_DESIGNATED_INITIALIZER;
 
