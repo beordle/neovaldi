@@ -1,3 +1,4 @@
+import { GlassAppearance } from 'glass_kit/src/GlassAppearance';
 import { GlassCommandPalette } from 'glass_kit/src/GlassCommandPalette';
 import { GlassCommand } from 'glass_kit/src/GlassCommands';
 import { GALLERY_THEMES } from '../theme/themes';
@@ -16,6 +17,12 @@ const PRESENTED: Array<{ id: OverlayId; title: string; keywords: string[] }> = [
   { id: 'navDetail', title: '打开推入页', keywords: ['push', 'detail'] },
 ];
 
+const APPEARANCES: Array<{ appearance: GlassAppearance; title: string; keywords: string[] }> = [
+  { appearance: 'system', title: '外观：跟随系统', keywords: ['system', 'auto'] },
+  { appearance: 'light', title: '外观：浅色', keywords: ['light', 'day'] },
+  { appearance: 'dark', title: '外观：深色', keywords: ['dark', 'night'] },
+];
+
 export interface CommandPaletteOverlayViewModel extends OverlayViewModel {
   /** Whether the layout has the dock and its pages. */
   docked: boolean;
@@ -23,6 +30,7 @@ export interface CommandPaletteOverlayViewModel extends OverlayViewModel {
   top: number;
   bottom: number;
   onSelectTheme: (index: number) => void;
+  onChangeAppearance: (appearance: GlassAppearance) => void;
   /** Goes to a page itself, out of whatever that tab shows in its place. */
   onGoToPage: (index: number) => void;
   onPresent: (overlay: OverlayId) => void;
@@ -56,6 +64,14 @@ export class CommandPaletteOverlay extends PresentedOverlay<CommandPaletteOverla
         keywords: ['theme', theme.label],
         onRun: () => this.viewModel.onSelectTheme(index),
       }));
+      const appearances = APPEARANCES.map(({ appearance, title, keywords }): GlassCommand => ({
+        id: `appearance-${appearance}`,
+        title,
+        group: '主题',
+        icon: 'moon',
+        keywords: ['appearance', ...keywords],
+        onRun: () => this.viewModel.onChangeAppearance(appearance),
+      }));
       const surfaces = PRESENTED.map(({ id, title, keywords }): GlassCommand => ({
         id,
         title,
@@ -72,7 +88,7 @@ export class CommandPaletteOverlay extends PresentedOverlay<CommandPaletteOverla
         keywords: ['banner'],
         onRun: () => this.viewModel.onToggleBanner(),
       };
-      this.commands = [...pages, ...themes, ...surfaces, banner];
+      this.commands = [...pages, ...themes, ...appearances, ...surfaces, banner];
     }
     return this.commands;
   }

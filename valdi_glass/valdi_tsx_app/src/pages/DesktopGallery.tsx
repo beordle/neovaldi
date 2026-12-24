@@ -1,3 +1,4 @@
+import { GlassAppearance } from 'glass_kit/src/GlassAppearance';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
@@ -30,6 +31,8 @@ export interface DesktopGalleryViewModel {
   title: string;
   memory: ExhibitMemory;
   themeIndex: number;
+  /** Whether the theme shows light, dark, or as the system is set. */
+  appearance: GlassAppearance;
   /** The recipe of the custom theme, which the lab edits. */
   customRecipe: GlassThemeRecipe;
   /** Whether the pane shows the catalogue of the kit in place of the exhibits. */
@@ -37,6 +40,7 @@ export interface DesktopGalleryViewModel {
   /** What the catalogue's specimens ask of the gallery: its overlays, which the app mounts over this layout. */
   catalogueActions?: CatalogueActions;
   onSelectTheme: (index: number) => void;
+  onChangeAppearance: (appearance: GlassAppearance) => void;
   onChangeCustomRecipe: (recipe: GlassThemeRecipe) => void;
   onChangeCatalogueOpen: (catalogueOpen: boolean) => void;
 }
@@ -58,7 +62,8 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
   };
 
   onRender(): void {
-    const { title, memory, themeIndex, customRecipe, catalogueOpen, catalogueActions, onChangeCustomRecipe } = this.viewModel;
+    const { title, memory, themeIndex, appearance, customRecipe, catalogueOpen, catalogueActions } = this.viewModel;
+    const { onChangeAppearance, onChangeCustomRecipe } = this.viewModel;
     const { wallpaper, primaryText, secondaryText, selectionTint, selectionText } = this.themeSource.resolve();
     <view width="100%" height="100%" flexDirection="row" padding={16}>
       <MeshGradient
@@ -144,8 +149,10 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
               <layout flexGrow={1} flexShrink={1} flexBasis={0} flexDirection="column" marginRight={18}>
                 <ControlCardExhibit memory={memory} />
                 <ThemeLabExhibit
+                  appearance={appearance}
                   recipe={customRecipe}
                   applied={themeIndex === CUSTOM_THEME_INDEX}
+                  onChangeAppearance={onChangeAppearance}
                   onChangeRecipe={onChangeCustomRecipe}
                 />
               </layout>

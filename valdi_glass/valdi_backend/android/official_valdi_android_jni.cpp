@@ -352,6 +352,17 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetReducedMotion(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetDarkMode(
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle,
+    jboolean dark) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    host->session->setDarkMode(dark == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_valdiglass_ValdiGlassSurfaceView_nativeTouch(
     JNIEnv* /*env*/,
     jobject /*thiz*/,

@@ -1001,6 +1001,26 @@ void EngineSession::setReducedMotion(bool reduced) {
     }
 }
 
+void EngineSession::setDarkMode(bool dark) {
+    assertEngineThread();
+    if (_tornDown || _deviceModule == nullptr) {
+        return;
+    }
+    auto* jsRuntime = _runtime->getJavaScriptRuntime();
+    if (jsRuntime == nullptr) {
+        _deviceModule->setDarkMode(dark);
+        return;
+    }
+    // On the JavaScript queue, as upstream's standalone runtime does it: the app subscribes and
+    // cancels there, so one that has cancelled by then is not called.
+    jsRuntime->getJsDispatchQueue()->async([device = Valdi::weakRef(_deviceModule.get()), dark]() {
+        if (auto module = device.lock()) {
+            module->setDarkMode(dark);
+        }
+    });
+    _platform->requestFrame();
+}
+
 void EngineSession::setKeyboardInset(float bottomPts) {
     assertEngineThread();
     if (_tornDown) {

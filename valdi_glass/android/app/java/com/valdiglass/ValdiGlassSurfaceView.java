@@ -1,6 +1,7 @@
 package com.valdiglass;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -283,6 +284,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
             lastFrameNanos = 0L;
             reportInsets(getRootWindowInsets());
             reportReducedMotion();
+            reportDarkMode(getResources().getConfiguration());
             if (nativeHandle != 0L) {
                 Choreographer.getInstance().postFrameCallback(this);
                 sensorManager = (SensorManager) getContext().getSystemService(Context.SENSOR_SERVICE);
@@ -326,6 +328,19 @@ public class ValdiGlassSurfaceView extends SurfaceView
     public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
         if (hasWindowFocus) reportReducedMotion();
+    }
+
+    /** Reports whether the system is set to dark. */
+    private void reportDarkMode(Configuration configuration) {
+        if (nativeHandle == 0L) return;
+        int night = configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        nativeSetDarkMode(nativeHandle, night == Configuration.UI_MODE_NIGHT_YES);
+    }
+
+    @Override
+    protected void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        reportDarkMode(newConfig);
     }
 
     /** Reports both system bar safe area and live software keyboard inset to EngineSession. */
@@ -460,6 +475,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
     private native void nativeSetSafeArea(long handle, int pxTop, int pxRight, int pxBottom, int pxLeft);
     private native void nativeSetKeyboardInset(long handle, int pxBottom);
     private native void nativeSetReducedMotion(long handle, boolean reduced);
+    private native void nativeSetDarkMode(long handle, boolean dark);
     private native void nativeTouch(long handle, int action, float pxX, float pxY, long eventTimeMs);
     private native void nativeTextInputUpdate(long handle, String text, int selStart, int selEnd, int compStart, int compEnd);
     private native boolean nativeTextInputCommit(long handle);

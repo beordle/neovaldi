@@ -569,6 +569,11 @@ void neovaldi_set_reduced_motion(int reduced) {
 }
 
 EMSCRIPTEN_KEEPALIVE
+void neovaldi_set_dark_mode(int dark) {
+    if (auto* s = session()) s->setDarkMode(dark != 0);
+}
+
+EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_keyboard_inset(float bottom_pts) {
     if (auto* s = session()) s->setKeyboardInset(bottom_pts);
 }

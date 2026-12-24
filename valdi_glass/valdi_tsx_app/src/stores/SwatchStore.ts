@@ -1,4 +1,5 @@
 import { GlassStore } from 'glass_kit/src/GlassStore';
+import { GlassThemePair } from 'glass_kit/src/GlassTheme';
 import { Component } from 'valdi_core/src/Component';
 import { createProviderComponentWithKeyName } from 'valdi_core/src/provider/createProvider';
 import { StoreSource } from './StoreSource';
@@ -21,14 +22,14 @@ export const SWATCH_COLORS: Array<{ name: string; hex: string }> = [
  */
 export class SwatchStore extends GlassStore<number | undefined> {
   /**
-   * The accent the selected theme has when no swatch is picked, for the picker's "theme" dot.
-   * The gallery root keeps it current as it replaces the theme, which is what renders the picker again.
+   * The selected theme as it is when no swatch is picked, for the picker's "theme" dot. The
+   * gallery root keeps it current as it replaces the theme, which is what renders the picker again.
    */
-  themeAccent: string;
+  ownTheme: GlassThemePair;
 
-  constructor(themeAccent: string) {
+  constructor(ownTheme: GlassThemePair) {
     super(undefined);
-    this.themeAccent = themeAccent;
+    this.ownTheme = ownTheme;
   }
 }
 

@@ -369,6 +369,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     _session = EngineSession::create(_platform, std::move(spec), [self currentMetrics]);
     _needsStep = YES;
     [self reportReducedMotion];
+    [self reportDarkMode];
 }
 
 - (void)reportReducedMotion {
@@ -377,9 +378,24 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     }
 }
 
+- (void)reportDarkMode {
+    if (_session) {
+        _session->setDarkMode(self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    }
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if (previousTraitCollection.userInterfaceStyle != self.traitCollection.userInterfaceStyle) {
+        [self reportDarkMode];
+    }
+}
+
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     if (self.window) {
+        // In the window the view has the style of what is around it, which can differ from the system's.
+        [self reportDarkMode];
         [self updateSurfaceMetrics];
         if (!_displayLink) {
             _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(onDisplayLinkTick:)];

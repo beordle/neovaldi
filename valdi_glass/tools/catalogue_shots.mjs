@@ -1,5 +1,5 @@
 // Screenshots of the gallery's component catalogue, category by category, in the theme the
-// gallery opens with and in the light one, at a phone's size, a narrow phone's and the wide
+// gallery opens with, on a dark system and on a light one, at a phone's size, a narrow phone's and the wide
 // layout's. It exits with 1 if the page logs an error at any point (a duplicate key, for one,
 // throws at render and shows nowhere else), if it could not get where a picture is taken, or if
 // a viewport ends with fewer pictures than its two walks must take.
@@ -39,10 +39,10 @@ const CATEGORIES = [
   ['container', '容器'],
   ['index', '索引'],
 ];
-/** What the layouts call the same things: the way into the catalogue, and the light theme. */
+/** What the layouts call the way into the catalogue. */
 const NAMES = {
-  phone: { open: ['控件', '组件目录'], lightTheme: '晨雾' },
-  desktop: { open: ['组件目录'], lightTheme: 'Morning Mist' },
+  phone: { open: ['控件', '组件目录'] },
+  desktop: { open: ['组件目录'] },
 };
 /** The catalogue's filter field: on screen only while the catalogue is. */
 const FILTER_FIELD = '按名字筛选组件';
@@ -111,8 +111,12 @@ for (const viewport of VIEWPORTS) {
     }
     // The switch being selected is not the page being there.
     await session.waitFor(() => session.has(FILTER_FIELD), 15000, 300, 'the catalogue page');
-    await walk(session, `${viewport.name}-default`);
-    await select(session, names.lightTheme);
+    // The gallery follows the system's appearance.
+    await session.page.emulateMedia({ colorScheme: 'dark' });
+    await sleep(1000);
+    await walk(session, `${viewport.name}-dark`);
+    await session.page.emulateMedia({ colorScheme: 'light' });
+    await sleep(1000);
     await walk(session, `${viewport.name}-light`);
   } catch (error) {
     errors.push(`${viewport.name}: ${String(error.message ?? error)}`);

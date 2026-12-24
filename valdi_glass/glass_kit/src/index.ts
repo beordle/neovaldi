@@ -172,6 +172,8 @@ export {
   lightness,
   luminance,
   mixColors,
+  oklchOf,
+  oklchToHex,
   opaque,
   readableOn,
   renderedOver,
@@ -179,10 +181,14 @@ export {
   shade,
   withAlpha,
 } from './GlassColor';
+export type { Oklch } from './GlassColor';
+export { GlassThemeController, followSystemDark, glassSystemDark } from './GlassAppearance';
+export type { GlassAppearance } from './GlassAppearance';
 export {
   DARK_GLASS_SEED,
   GLASS_CONTRAST,
   GLASS_DIMMING,
+  GLASS_THEME_PAIR,
   LIGHT_GLASS_SEED,
   darkGlassTheme,
   glassBackdrops,
@@ -193,7 +199,7 @@ export {
 } from './GlassTheme';
 export { auditGlassTheme } from './GlassThemeAudit';
 export type { GlassThemeCheck } from './GlassThemeAudit';
-export type { GlassTheme, GlassThemeSeed } from './GlassTheme';
+export type { GlassTheme, GlassThemePair, GlassThemeSeed } from './GlassTheme';
 export { GlassKeyboardProvider, GlassKeyboardStore } from './GlassKeyboard';
 export type { GlassKeyboard } from './GlassKeyboard';
 export { GlassAnimatedRenders, GlassPresenceProvider, GlassPresenceStore, GlassStore, GlassStoreReader, watchPartAway } from './GlassStore';
@@ -207,7 +213,7 @@ export { GlassTextArea } from './GlassTextArea';
 export type { GlassTextAreaViewModel } from './GlassTextArea';
 export { GlassTextField } from './GlassTextField';
 export type { GlassTextFieldViewModel } from './GlassTextField';
-export { DEFAULT_THEME_RECIPE, generateGlassThemeSeed, oklchToHex } from './GlassThemeGenerator';
+export { DEFAULT_THEME_RECIPE, generateGlassThemePair, generateGlassThemeSeed } from './GlassThemeGenerator';
 export type { GlassThemeRecipe } from './GlassThemeGenerator';
 export { GlassWheelPicker } from './GlassWheelPicker';
 export type { GlassWheelPickerViewModel } from './GlassWheelPicker';

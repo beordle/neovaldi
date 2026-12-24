@@ -45,9 +45,10 @@ export class ColorPickerExhibit extends Component {
 
   onRender(): void {
     const picked = this.swatchSource.resolve();
-    const { primaryText, accent, accentText } = this.themeSource.resolve();
+    const { isLight, primaryText, accent, accentText } = this.themeSource.resolve();
     // Outside the gallery root there is no store, and the theme's accent is its own.
-    const themeAccent = this.swatchSource.store?.themeAccent ?? accent;
+    const ownTheme = this.swatchSource.store?.ownTheme;
+    const themeAccent = ownTheme === undefined ? accent : (isLight ? ownTheme.light : ownTheme.dark).accent;
     <ExhibitCard
       material="row"
       width="100%"

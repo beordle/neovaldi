@@ -1,4 +1,5 @@
-import { GlassThemeSeed } from './GlassTheme';
+import { oklchToHex } from './GlassColor';
+import { GlassThemePair, GlassThemeSeed } from './GlassTheme';
 
 /**
  * Generates themes from a seed.
@@ -11,11 +12,13 @@ import { GlassThemeSeed } from './GlassTheme';
  * because similar hues are the combinations people prefer most.
  *
  * Colours are chosen in OKLCH, where equal steps of hue, lightness and chroma look equal.
+ *
+ * A recipe says nothing of light or dark: it makes a seed for either, with the same hues in the
+ * same places, so the two are one theme seen by day and by night.
  */
 export interface GlassThemeRecipe {
   /** Picks the hues, the direction the wallpaper flows in and its small variations. The same seed gives the same theme. */
   seed: number;
-  isLight: boolean;
   /** 0 to 1: how far apart the hues may fall, from one hue (0) to anywhere on the wheel (1). */
   hueSpread: number;
   /** 0 (muted) to 1 (saturated). */
@@ -30,7 +33,6 @@ export interface GlassThemeRecipe {
 
 /** A recipe with neighbouring hues, the kind that most reliably looks good. */
 export const DEFAULT_THEME_RECIPE: Omit<GlassThemeRecipe, 'seed'> = {
-  isLight: false,
   hueSpread: 0.25,
   vividness: 0.65,
   depth: 0.4,
@@ -52,38 +54,8 @@ function randomSource(seed: number): () => number {
   };
 }
 
-function oklchToLinearRgb(lightness: number, chroma: number, hueDegrees: number): [number, number, number] {
-  const hue = (hueDegrees * Math.PI) / 180;
-  const a = chroma * Math.cos(hue);
-  const b = chroma * Math.sin(hue);
-  const l = Math.pow(lightness + 0.3963377774 * a + 0.2158037573 * b, 3);
-  const m = Math.pow(lightness - 0.1055613458 * a - 0.0638541728 * b, 3);
-  const s = Math.pow(lightness - 0.0894841775 * a - 1.291485548 * b, 3);
-  return [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ];
-}
-
-function hexByte(linear: number): string {
-  const encoded = linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
-  const byte = Math.round(Math.max(0, Math.min(1, encoded)) * 255);
-  return (byte < 16 ? '0' : '') + byte.toString(16).toUpperCase();
-}
-
-/** An OKLCH colour as `#RRGGBB`. A colour a screen cannot show keeps its hue and lightness and gives up chroma. */
-export function oklchToHex(lightness: number, chroma: number, hueDegrees: number): string {
-  let c = chroma;
-  let rgb = oklchToLinearRgb(lightness, c, hueDegrees);
-  for (let i = 0; i < 24 && rgb.some(v => v < -0.0005 || v > 1.0005); i++) {
-    c *= 0.92;
-    rgb = oklchToLinearRgb(lightness, c, hueDegrees);
-  }
-  return `#${hexByte(rgb[0])}${hexByte(rgb[1])}${hexByte(rgb[2])}`;
-}
-
-export function generateGlassThemeSeed(recipe: GlassThemeRecipe): GlassThemeSeed {
+/** The light or the dark seed of the theme `recipe` describes. */
+export function generateGlassThemeSeed(recipe: GlassThemeRecipe, isLight: boolean): GlassThemeSeed {
   const random = randomSource(recipe.seed);
   const vividness = Math.max(0, Math.min(1, recipe.vividness));
   const depth = Math.max(0, Math.min(1, recipe.depth));
@@ -109,9 +81,9 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe): GlassThemeSeed
   const glow = ranked[8].point;
   const glowDistance = (point: number): number =>
     Math.hypot((point % 3) - (glow % 3), Math.floor(point / 3) - Math.floor(glow / 3)) / Math.hypot(2, 2);
-  const baseLightness = recipe.isLight ? 0.95 - 0.1 * depth : 0.12 + 0.16 * depth;
-  const glowLift = recipe.isLight ? -0.05 : 0.2;
-  const baseChroma = recipe.isLight ? 0.02 + 0.07 * vividness : 0.05 + 0.13 * vividness;
+  const baseLightness = isLight ? 0.95 - 0.1 * depth : 0.12 + 0.16 * depth;
+  const glowLift = isLight ? -0.05 : 0.2;
+  const baseChroma = isLight ? 0.02 + 0.07 * vividness : 0.05 + 0.13 * vividness;
   const wallpaper: string[] = new Array<string>(9);
   ranked.forEach(({ point }, rank) => {
     const role = rank < DOMINANT_POINTS ? 0 : rank < DOMINANT_POINTS + SECONDARY_POINTS ? 1 : 2;
@@ -125,9 +97,14 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe): GlassThemeSeed
   // Unless the recipe names one, the accent shares the spark's hue. What makes it stand out is
   // its lightness and chroma against the wallpaper, which hold whatever the hue.
   const accentHue = recipe.accentHue ?? hues[2];
-  const accent = recipe.isLight ? oklchToHex(0.56, 0.19, accentHue) : oklchToHex(0.85, 0.15, accentHue);
+  const accent = isLight ? oklchToHex(0.56, 0.19, accentHue) : oklchToHex(0.85, 0.15, accentHue);
   // Cards take the dominant hue, a step lighter than the wallpaper's dark end so they read as
   // coloured glass rather than as holes.
   const surface = oklchToHex(0.3, baseChroma * 0.9, root);
-  return { isLight: recipe.isLight, wallpaper, accent, surface };
+  return { isLight, wallpaper, accent, surface };
+}
+
+/** Both seeds of the theme `recipe` describes. */
+export function generateGlassThemePair(recipe: GlassThemeRecipe): GlassThemePair {
+  return { light: generateGlassThemeSeed(recipe, true), dark: generateGlassThemeSeed(recipe, false) };
 }

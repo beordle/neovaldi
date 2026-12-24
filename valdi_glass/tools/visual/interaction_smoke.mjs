@@ -114,7 +114,7 @@ const PHONE_DOCK = [
 const PHONE_CONTROLS = [
   opens('popover-menu', session => ({
     open: () => session.tap(MENU_CARD),
-    expect: ['关闭浮层菜单', '打开材质实验室', '切换至暗夜主题'],
+    expect: ['关闭浮层菜单', '打开材质实验室', '切换至经典主题'],
     close: () => session.tap('关闭浮层菜单'),
   })),
   ['popover-menu-clear-of-the-dock', async (session, id) => {
@@ -122,7 +122,7 @@ const PHONE_CONTROLS = [
     await session.tap(MENU_CARD);
     await session.waitFor(() => session.has('关闭浮层菜单'), 15000, 300, 'the popover menu');
     await session.settle(`${id}-open`);
-    const items = (await session.tree()).filter(node => ['切换至极光主题', '切换至暗夜主题', '打开材质实验室', '关闭浮层菜单'].includes(node.name));
+    const items = (await session.tree()).filter(node => ['切换至极光主题', '切换至经典主题', '打开材质实验室', '关闭浮层菜单'].includes(node.name));
     const top = Math.min(...items.map(node => node.y)), bottom = Math.max(...items.map(node => node.y + node.h));
     await session.tap('关闭浮层菜单');
     await session.waitFor(async () => !(await session.has('关闭浮层菜单')), 15000, 300, 'the menu to go');
@@ -992,7 +992,7 @@ const KEYBOARD_CONTROLS = [
     await session.page.keyboard.press('Enter');
     await session.waitFor(async () => !(await session.has('搜索命令')), 6000, 100, 'the palette to close');
     // The third theme.
-    await session.waitFor(async () => (await session.find('Morning Mist')).selected, 6000, 200, 'the third theme to be chosen');
+    await session.waitFor(async () => (await session.find('Abyss')).selected, 6000, 200, 'the third theme to be chosen');
     return 'typed, went down two rows with the caret in the field, and Enter ran the third theme';
   }],
 ];

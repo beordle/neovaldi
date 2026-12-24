@@ -96,6 +96,15 @@ export function followReducedMotion(mod) {
   query.addEventListener('change', report);
 }
 
+/** Tells the engine whether the system is set to dark, now and whenever that changes. */
+export function followDarkMode(mod) {
+  const query = window.matchMedia('(prefers-color-scheme: dark)');
+  // A Wasm module built before this export has no appearance to follow.
+  const report = () => mod._neovaldi_set_dark_mode?.(query.matches ? 1 : 0);
+  report();
+  query.addEventListener('change', report);
+}
+
 export function followViewport(mod, viewport) {
   const applySafeArea = () => {
     const safe = viewport.readSafeArea();

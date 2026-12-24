@@ -92,6 +92,9 @@ public:
     // Whether the system is set to show less motion, which the kit is told of. A host reports it
     // when it has a session and whenever the setting changes.
     void setReducedMotion(bool reduced);
+    // Whether the system is set to dark, which the app reads through Valdi's own
+    // `Device.observeDarkMode`. Reported as reduced motion is. Light until a host says otherwise.
+    void setDarkMode(bool dark);
 
     // --- Pointer --------------------------------------------------------------------------
     // Positions are in points. `eventTimeMs` is the platform's stamp of the event on any

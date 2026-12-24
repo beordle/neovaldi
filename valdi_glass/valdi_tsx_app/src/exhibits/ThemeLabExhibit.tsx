@@ -1,14 +1,19 @@
+import { GlassAppearance } from 'glass_kit/src/GlassAppearance';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassButton } from 'glass_kit/src/GlassButton';
+import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { GlassSlider } from 'glass_kit/src/GlassSlider';
 import { GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
-import { GlassToggle } from 'glass_kit/src/GlassToggle';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { newThemeSeed } from '../theme/themes';
 import { ExhibitCard } from './ExhibitCard';
 
 const { spacing, type } = GLASS_METRICS;
+
+/** The appearances the lab offers, in the order of `APPEARANCE_LABELS`. */
+const APPEARANCES: readonly GlassAppearance[] = ['system', 'light', 'dark'];
+const APPEARANCE_LABELS = ['跟随系统', '浅色', '深色'];
 
 /** What the hue spread slider's position means, in words. */
 function describeSpread(hueSpread: number): string {
@@ -20,10 +25,13 @@ function describeSpread(hueSpread: number): string {
 }
 
 export interface ThemeLabViewModel {
+  /** Whether the gallery's theme, whichever it is, shows light, dark, or as the system is set. */
+  appearance: GlassAppearance;
   /** The custom theme's recipe, which the lab shows. */
   recipe: GlassThemeRecipe;
   /** Whether the gallery is showing the theme the recipe generates. */
   applied: boolean;
+  onChangeAppearance: (appearance: GlassAppearance) => void;
   /** Called with the edited recipe; the gallery then shows its theme. */
   onChangeRecipe: (recipe: GlassThemeRecipe) => void;
 }
@@ -35,16 +43,17 @@ interface ThemeLabState {
 
 /**
  * The recipe written out, so a theme worth keeping can be noted down and added to the catalog:
- * the same five values always generate the same theme.
+ * the same four values always generate the same theme.
  */
 function recipeCode(recipe: GlassThemeRecipe): string {
   const percent = (value: number): number => Math.round(value * 100);
-  return `配方 ${recipe.seed} · 色相 ${percent(recipe.hueSpread)} · 鲜艳 ${percent(recipe.vividness)} · 深浅 ${percent(recipe.depth)} · ${recipe.isLight ? '浅色' : '深色'}`;
+  return `配方 ${recipe.seed} · 色相 ${percent(recipe.hueSpread)} · 鲜艳 ${percent(recipe.vividness)} · 深浅 ${percent(recipe.depth)}`;
 }
 
 /**
  * Edits the custom theme's recipe: shuffle its seed, and tune how far apart the hues fall, how
- * vivid and how deep. The gallery root owns the recipe and generates the theme from it.
+ * vivid and how deep. A recipe makes the theme's light side and its dark one; which of them shows
+ * is the appearance, chosen here for every theme. The gallery root owns both.
  */
 export class ThemeLabExhibit extends StatefulComponent<ThemeLabViewModel, ThemeLabState> {
   private readonly themeSource = new GlassThemeSource(this);
@@ -62,7 +71,7 @@ export class ThemeLabExhibit extends StatefulComponent<ThemeLabViewModel, ThemeL
   }
 
   private onShuffle = (): void => this.apply({ seed: newThemeSeed() });
-  private onLight = (isLight: boolean): void => this.apply({ isLight });
+  private onSelectAppearance = (index: number): void => this.viewModel.onChangeAppearance(APPEARANCES[index]);
   // The wallpaper follows when the finger lifts; while it moves only the slider does.
   private onVividness = (vividness: number): void => this.hold({ vividness });
   private onVividnessCommit = (vividness: number): void => this.apply({ vividness });
@@ -113,11 +122,18 @@ export class ThemeLabExhibit extends StatefulComponent<ThemeLabViewModel, ThemeL
         marginTop={4}
       />
       <layout flexDirection="row" alignItems="center" height={44} marginTop={8}>
-        <label {...type.label} value="浅色" color={secondaryText} width={34} />
-        <GlassToggle value={s.isLight} onChange={this.onLight} accessibilityLabel="浅色主题" />
-        <layout flexGrow={1} flexShrink={1} flexBasis={0} marginLeft={14}>
-          <GlassButton label="随机一套" role="accent" onTap={this.onShuffle} />
+        <label {...type.label} value="外观" color={secondaryText} width={34} />
+        <layout flexGrow={1} flexShrink={1} flexBasis={0}>
+          <GlassSegmentedControl
+            labels={APPEARANCE_LABELS}
+            selectedIndex={APPEARANCES.indexOf(this.viewModel.appearance)}
+            onChange={this.onSelectAppearance}
+            accessibilityLabel="外观"
+          />
         </layout>
+      </layout>
+      <layout marginTop={8}>
+        <GlassButton label="随机一套" role="accent" onTap={this.onShuffle} />
       </layout>
     </ExhibitCard>;
   }

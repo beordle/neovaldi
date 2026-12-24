@@ -31,7 +31,7 @@
 // (for example its device queue's submit): every module here looks them up at the call, so the
 // replacements are what run. The page sets nothing on `window` itself.
 import { SceneHeader } from './scene_abi.mjs';
-import { AUTO_LAYOUT, createViewport, followReducedMotion, followViewport } from './page_viewport.mjs';
+import { AUTO_LAYOUT, createViewport, followDarkMode, followReducedMotion, followViewport } from './page_viewport.mjs';
 import { loadEngine } from './page_engine.mjs';
 import { blockPageZoom, createPointerInput } from './page_input.mjs';
 import { createTextInput } from './page_text_input.mjs';
@@ -62,6 +62,7 @@ async function boot(showFailure) {
 
   const viewportFollower = followViewport(mod, viewport);
   followReducedMotion(mod);
+  followDarkMode(mod);
   const mirrorRoot = document.getElementById('accessibility');
   const textInput = createTextInput({
     mod,

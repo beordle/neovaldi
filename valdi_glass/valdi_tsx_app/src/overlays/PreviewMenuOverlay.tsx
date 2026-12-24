@@ -1,4 +1,5 @@
 import { GlassAction } from 'glass_kit/src/GlassAction';
+import { GlassAppearance } from 'glass_kit/src/GlassAppearance';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
@@ -10,13 +11,10 @@ import { OverlayViewModel, PresentedOverlay } from './PresentedOverlay';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
-/** Index in `GALLERY_THEMES` of the light theme the menu's second row switches to. */
-const LIGHT_THEME_INDEX = 2;
-
 export interface PreviewMenuViewModel extends OverlayViewModel {
   /** What the "apply" row does. */
   onApply: () => void;
-  onSelectTheme: (index: number) => void;
+  onChangeAppearance: (appearance: GlassAppearance) => void;
 }
 
 /** Context menu with a preview card lifted above it; the card names the mode the wheel picker has picked. */
@@ -27,9 +25,9 @@ export class PreviewMenuOverlay extends PresentedOverlay<PreviewMenuViewModel> {
     { icon: 'sparkle', title: '应用至全局渲染器', onTap: () => this.viewModel.onApply() },
     {
       icon: 'layers',
-      title: '切换至晨雾浅色主题',
+      title: '切换至浅色外观',
       onTap: () => {
-        this.viewModel.onSelectTheme(LIGHT_THEME_INDEX);
+        this.viewModel.onChangeAppearance('light');
         this.viewModel.onDismiss();
       },
     },

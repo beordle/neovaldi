@@ -10,6 +10,8 @@ import {
   lightness,
   luminance,
   mixColors,
+  oklchOf,
+  oklchToHex,
   opaque,
   readableOn,
   renderedOver,
@@ -200,6 +202,15 @@ export interface GlassThemeSeed {
   surface?: string;
 }
 
+/**
+ * One theme by day and by night: a seed for a light system and one for a dark one. What an app
+ * offers as a theme is a pair, so that whichever the system asks for, there is one to show.
+ */
+export interface GlassThemePair {
+  readonly light: GlassThemeSeed;
+  readonly dark: GlassThemeSeed;
+}
+
 const DESTRUCTIVE = '#FF453A';
 const POSITIVE = '#30D158';
 const WARNING = '#FF9F0A';
@@ -348,12 +359,15 @@ function firstAlpha(color: string, from: number, to: number, score: (fill: strin
 }
 
 /**
- * `color` moved toward white (on a dark theme) or black (on a light one) by the least that makes
- * it reach `target` against every one of `grounds`.
+ * `color` made lighter (on a dark theme) or darker (on a light one) by the least that makes it
+ * reach `target` against every one of `grounds`. Only its lightness moves: mixed toward white
+ * instead, a violet ends as a grey with a hint of violet. It gives up chroma only where a screen
+ * has no colour of that hue as light or as dark.
  */
 function legibleOn(color: string, grounds: readonly string[], isLight: boolean, target: number): string {
-  const toward = isLight ? '#000000' : WHITE;
-  const at = (amount: number): string => mixColors(color, toward, amount);
+  const { lightness: own, chroma, hue } = oklchOf(color);
+  const at = (amount: number): string =>
+    amount === 0 ? opaque(color) : oklchToHex(own + ((isLight ? 0 : 1) - own) * amount, chroma, hue);
   return at(leastPassing(0, 1, amount => least(grounds.map(ground => contrast(at(amount), ground))) >= target));
 }
 
@@ -724,6 +738,9 @@ export const LIGHT_GLASS_SEED: GlassThemeSeed = {
   wallpaper: ['#F2D9E0', '#D6E6FC', '#CCEDFA', '#F7E3CC', '#E0DBFA', '#C2E0FC', '#E6DBF5', '#D6EBFA', '#E0D1F2'],
   accent: SYSTEM_BLUE,
 };
+
+/** The kit's own theme, light and dark. */
+export const GLASS_THEME_PAIR: GlassThemePair = { light: LIGHT_GLASS_SEED, dark: DARK_GLASS_SEED };
 
 const themesBySeed = new WeakMap<GlassThemeSeed, GlassTheme>();
 

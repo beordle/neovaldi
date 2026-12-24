@@ -1,4 +1,5 @@
 import { GlassAnchors, hangFrom } from 'glass_kit/src/GlassAnchor';
+import { GlassAppearance } from 'glass_kit/src/GlassAppearance';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
@@ -47,6 +48,7 @@ export interface GalleryOverlaysViewModel {
   onShowBanner: (title: string) => void;
   onDismissBanner: () => void;
   onSelectTheme: (index: number) => void;
+  onChangeAppearance: (appearance: GlassAppearance) => void;
   /** Dismisses the presented overlay and puts every optical setting back to its default. */
   onResetOptics: () => void;
   onUndo: () => void;
@@ -126,7 +128,7 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
         open={presented === 'previewMenu'}
         onDismiss={this.onDismiss}
         onApply={this.onApplyPreview}
-        onSelectTheme={vm.onSelectTheme}
+        onChangeAppearance={vm.onChangeAppearance}
       />
       <NavDetailOverlay
         open={presented === 'navDetail'}
