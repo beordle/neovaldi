@@ -839,11 +839,12 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 
 - `GlassThemePair`：一个主题的浅色与深色两个种子（`light`、`dark`）。应用提供的主题是一对，所以系统要哪一面都有。`GLASS_THEME_PAIR` 是库自带的那一对。
 - `GlassAppearance`：`'system' | 'light' | 'dark'`，显示哪一面。
-- `GlassThemeController(owner, pair, appearance = 'system')`：决定显示哪个主题、哪一面，并跟随系统。`store` 交给 `GlassThemeProvider`，只由它来设；`setPair(pair, animation?)` 换主题，`setAppearance(appearance, animation?)` 换面，`seed` 是正在显示的种子。`owner` 销毁时停止跟随。
+- `GlassThemeController(pair, appearance = 'system')`：决定显示哪个主题、哪一面。`store` 交给 `GlassThemeProvider`，只由它来设；`setPair(pair, animation?)` 换主题，`setAppearance(appearance, animation?)` 换面，`seed` 是正在显示的种子。`follow()` 开始跟随系统并返回停止它的函数，根组件在 `onCreate` 里登记；构造组件时还不能登记。
 - `followSystemDark()` 让宿主把系统的深浅报告给 `glassSystemDark`（经 Valdi 的 `Device.observeDarkMode`）并返回它。宿主没有报告时是浅色。
 
 ```tsx
-private readonly themes = new GlassThemeController(this, GLASS_THEME_PAIR);
+private readonly themes = new GlassThemeController(GLASS_THEME_PAIR);
+// onCreate() { this.registerDisposable(this.themes.follow()); }
 // <GlassThemeProvider value={this.themes.store}>
 ```
 

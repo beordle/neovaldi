@@ -169,7 +169,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   private readonly exhibitMemory = new ExhibitMemory();
   // The stores, each created once: a provider re-creates everything inside it when its value changes.
-  private readonly themes = new GlassThemeController(this, GALLERY_THEMES[0].pair);
+  private readonly themes = new GlassThemeController(GALLERY_THEMES[0].pair);
   private readonly themeResolver = new GalleryThemeResolver();
   private readonly themeSelectionStore = new ThemeSelectionStore();
   private readonly keyboardStore = new GlassKeyboardStore();
@@ -433,6 +433,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   onCreate(): void {
     console.log('[TahoeGlassApp.tsx] Single-Ownership Valdi TSX Component mounted!');
+    this.registerDisposable(this.themes.follow());
     this.registerDisposable(this.swatchStore.subscribe(this.onAccentPicked));
   }
 

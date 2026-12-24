@@ -1,6 +1,5 @@
 import { AnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { Device } from 'valdi_core/src/Device';
-import { GlassOwner } from './GlassLifetime';
 import { GlassStore } from './GlassStore';
 import { GlassThemePair, GlassThemeSeed, glassThemeOf } from './GlassTheme';
 import { GlassThemeStore } from './GlassThemeProvider';
@@ -26,10 +25,11 @@ export function followSystemDark(): GlassStore<boolean> {
 /**
  * Decides which theme an app shows, and is the only one to set the theme store it gives its
  * `GlassThemeProvider`. The app says what the theme is (a pair of seeds) and which side of it is
- * wanted (an appearance); the controller follows the system from there. A root component keeps
- * one as a field:
+ * wanted (an appearance). A root component keeps one as a field, and has it follow the system for
+ * as long as the component is in the tree:
  *
- *     private readonly themes = new GlassThemeController(this, GLASS_THEME_PAIR);
+ *     private readonly themes = new GlassThemeController(GLASS_THEME_PAIR);
+ *     onCreate() { this.registerDisposable(this.themes.follow()); }
  *     // <GlassThemeProvider value={this.themes.store}>
  */
 export class GlassThemeController {
@@ -38,13 +38,24 @@ export class GlassThemeController {
   private shownAppearance: GlassAppearance;
   private readonly systemDark: GlassStore<boolean>;
 
-  constructor(owner: GlassOwner, pair: GlassThemePair, appearance: GlassAppearance = 'system', systemDark = followSystemDark()) {
+  constructor(pair: GlassThemePair, appearance: GlassAppearance = 'system', systemDark = followSystemDark()) {
     this.shownPair = pair;
     this.shownAppearance = appearance;
     this.systemDark = systemDark;
     this.store = new GlassThemeStore(glassThemeOf(this.seed));
+  }
+
+  /**
+   * Shows what the system is set to from now on, while the appearance is the system's. Returns the
+   * function that ends it, which a component registers with itself in `onCreate`: a component that
+   * is still being constructed has no lifetime to register anything with.
+   */
+  follow(): () => void {
     // The system changes as a whole, all its apps at once: this one does not lag behind it.
-    owner.registerDisposable(systemDark.subscribe(() => this.update()));
+    const stop = this.systemDark.subscribe(() => this.update());
+    // It may have changed since the controller was made.
+    this.update();
+    return stop;
   }
 
   get pair(): GlassThemePair {
