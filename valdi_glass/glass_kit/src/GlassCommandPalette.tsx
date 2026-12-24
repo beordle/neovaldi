@@ -130,7 +130,7 @@ class CommandPanel extends StatefulComponent<CommandPanelViewModel, CommandPanel
 
   onCreate(): void {
     // Each panel is one time the palette is open, and an overlay's keys are asked for as it opens.
-    this.registerDisposable(glassKeys.handle(this.onKey));
+    this.registerDisposable(glassKeys.handle(this.onKey, { whileEditing: true }));
   }
 
   onViewModelUpdate(): void {

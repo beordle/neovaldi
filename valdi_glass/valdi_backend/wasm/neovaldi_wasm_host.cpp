@@ -499,13 +499,14 @@ void neovaldi_pointer_event(int action, float pt_x, float pt_y, double event_tim
 // command key. Returns whether the engine acted on it, in which case the page keeps the browser
 // from acting on it too.
 EMSCRIPTEN_KEEPALIVE
-int neovaldi_key_event(int key, int modifiers) {
+int neovaldi_key_event(int key, int modifiers, int character) {
     auto* s = session();
-    if (!s || key < 0 || key > static_cast<int>(host::Key::End)) return 0;
+    if (!s || key < 0 || key > static_cast<int>(host::Key::Text)) return 0;
     host::KeyEvent event;
     event.key = static_cast<host::Key>(key);
     event.shift = (modifiers & 1) != 0;
     event.modified = (modifiers & 2) != 0;
+    event.character = static_cast<char32_t>(character);
     return s->key(event) ? 1 : 0;
 }
 

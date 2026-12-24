@@ -33,6 +33,9 @@ enum class Key : uint8_t {
     ArrowDown = 7,
     Home = 8,
     End = 9,
+    // A key that types a character while no field is edited: KeyEvent::character says which.
+    // What is typed into a field is the input method's and does not come as a key.
+    Text = 10,
 };
 
 struct KeyEvent {
@@ -41,6 +44,8 @@ struct KeyEvent {
     // Control, Alt or the platform's command key is held. Such a press is a shortcut: it never
     // moves focus or activates, and goes to the app as it is.
     bool modified = false;
+    // The Unicode code point a Text key types; 0 with every other key.
+    char32_t character = 0;
 };
 
 // What an element is, in the words of Valdi's `accessibilityCategory`. The values are the

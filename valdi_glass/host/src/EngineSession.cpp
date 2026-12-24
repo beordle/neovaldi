@@ -28,6 +28,7 @@
 #include "valdi/snap_drawing/SnapDrawingViewManager.hpp"
 #include "valdi/snap_drawing/Utils/ValdiUtils.hpp"
 
+#include <atomic>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -130,8 +131,33 @@ const char* keyName(Key key) {
             return "Home";
         case Key::End:
             return "End";
+        case Key::Text:
+            return "Text";
     }
     return "";
+}
+
+std::string utf8Of(char32_t codePoint) {
+    if (codePoint == 0 || codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
+        return {};
+    }
+    std::string out;
+    if (codePoint < 0x80) {
+        out += static_cast<char>(codePoint);
+    } else if (codePoint < 0x800) {
+        out += static_cast<char>(0xC0 | (codePoint >> 6));
+        out += static_cast<char>(0x80 | (codePoint & 0x3F));
+    } else if (codePoint < 0x10000) {
+        out += static_cast<char>(0xE0 | (codePoint >> 12));
+        out += static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (codePoint & 0x3F));
+    } else {
+        out += static_cast<char>(0xF0 | (codePoint >> 18));
+        out += static_cast<char>(0x80 | ((codePoint >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (codePoint & 0x3F));
+    }
+    return out;
 }
 
 // Whether an element of this class edits text: Valdi's own text field and text view, under the
@@ -338,19 +364,37 @@ public:
         module.setMapValue("observeKeys", observerSetter(&HostBridge::_keyObserver, /*replaysFocus=*/false));
         module.setMapValue("observeFocusIndicator",
                            observerSetter(&HostBridge::_focusObserver, /*replaysFocus=*/true));
+        module.setMapValue("claimKeysWhileEditing",
+                           Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+                               [weakSelf = Valdi::weakRef(this)](
+                                   const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                                   if (auto self = weakSelf.lock(); self != nullptr) {
+                                       self->_claimsKeysWhileEditing = callContext.getParameter(0).toBool();
+                                   }
+                                   return Valdi::Value();
+                               })));
         return module;
+    }
+
+    // Whether something of the kit acts on the vertical arrows while a field is edited.
+    bool claimsKeysWhileEditing() const {
+        return _claimsKeysWhileEditing;
     }
 
     // `focusId` is the element that has keyboard focus, and `rightToLeft` how it is laid out;
     // with no focus the observer is given neither.
-    void sendKey(const KeyEvent& event, std::optional<int32_t> focusId, bool rightToLeft) {
+    void sendKey(const KeyEvent& event, std::optional<int32_t> focusId, bool rightToLeft, bool editing) {
         if (auto keyObserver = observer(&HostBridge::_keyObserver); keyObserver != nullptr) {
             (*keyObserver)(Valdi::ValueFunctionFlagsNeverCallSync,
                         {Valdi::Value(STRING_LITERAL(keyName(event.key))),
                          Valdi::Value(event.shift),
                          Valdi::Value(event.modified),
                          focusId.has_value() ? Valdi::Value(static_cast<double>(*focusId)) : Valdi::Value(),
-                         focusId.has_value() ? Valdi::Value(rightToLeft) : Valdi::Value()});
+                         focusId.has_value() ? Valdi::Value(rightToLeft) : Valdi::Value(),
+                         event.key == Key::Text ?
+                             Valdi::Value(Valdi::StringCache::getGlobal().makeString(utf8Of(event.character))) :
+                             Valdi::Value(),
+                         Valdi::Value(editing)});
         }
     }
 
@@ -411,6 +455,7 @@ private:
     Observer _keyObserver;
     Observer _focusObserver;
     FocusIndicator _indicator;
+    std::atomic<bool> _claimsKeysWhileEditing = false;
 };
 
 // How the cache of emoji pictures asks the platform to draw one.
@@ -1148,8 +1193,13 @@ bool EngineSession::key(const KeyEvent& event) {
                 break;
         }
     }
-    // Not the session's: the app's, through the kit, with the element that has focus.
-    if (!editing) {
+    // Not the session's: the app's, through the kit, with the element that has focus. The keys of
+    // a field being edited are the field's, except for the vertical arrows when what is open says
+    // it acts on them: a list that narrows as its field is typed in.
+    const bool claimed = editing && !event.modified && !event.shift &&
+                         (event.key == Key::ArrowUp || event.key == Key::ArrowDown) &&
+                         _hostBridge->claimsKeysWhileEditing();
+    if (!editing || claimed) {
         std::optional<int32_t> focusId;
         bool rightToLeft = false;
         if (_hasFocus) {
@@ -1158,12 +1208,12 @@ bool EngineSession::key(const KeyEvent& event) {
                 rightToLeft = focused->isRightToLeft();
             }
         }
-        _hostBridge->sendKey(event, focusId, rightToLeft);
+        _hostBridge->sendKey(event, focusId, rightToLeft, editing);
         drain();
         _frameDirty = true;
         _platform->requestFrame();
     }
-    return false;
+    return claimed;
 }
 
 void EngineSession::accessibilityFocus(int32_t nodeId, bool showIndicator) {

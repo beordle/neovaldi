@@ -438,7 +438,6 @@ private readonly selectStore = new GlassSelectStore();
 - 字段所在的页离开屏幕、字段停用或被销毁时，列表自己关闭。打开期间 `options` 变了，高亮留在原来那一项上。
 - 打开期间字段的角色从 `button` 变成 `input`、值读作高亮的那一项。宿主会自己处理有焦点的 `button` 上的 Enter，而被列表盖住的按钮按不动，按键就丢了；`input` 的按键才会交给库。
 - 用 Tab 走进列表后焦点环在某一行上，Enter 按的是那一行；库移不动键盘焦点，所以这时方向键不动高亮，免得两处不一致。
-- 打字查找的逻辑和测试都在，但宿主目前不报告文本框之外打的字（按键 `Text`），所以在真机上还不起作用，见第 16 节「还没有的」。
 
 ### `GlassCalendar`、`GlassCalendarViewModel`、`calendarHeight`
 
@@ -662,14 +661,13 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 />;
 ```
 
-按键：打字筛选；上、下方向键移动高亮，Home / End 到两端，跳过停用的命令；回车执行；Escape 先结束编辑，再按一次关闭；Tab 走进列表，Enter 执行焦点环所在的那一行。
+按键：打字筛选；上、下方向键移动高亮（光标在框里时也行），跳过停用的命令；结束编辑后 Home / End 到两端；回车执行；Escape 先结束编辑，再按一次关闭；Tab 走进列表，Enter 执行焦点环所在的那一行。
 
 要点：
 - 像别的浮层那样在 `animate` 里改 `open`，放在要盖住的元素的最后。每次打开都从空白开始。
 - 先关闭再执行，所以命令里可以接着打开别的浮层。
 - `commands` 换成另一个数组就重新排序，所以把它存成字段，不要每次渲染都新建。
 - 文本框是面板玻璃上的凹陷，不是 `GlassTextField`（那个自己是玻璃）。外面有 `GlassKeyboardProvider` 时，面板收矮到屏幕键盘之上。
-- 目前宿主在编辑文本框时不把方向键交给库，所以光标在框里时方向键还移不动高亮：继续打字缩小范围后回车，或者用 Tab 走到那一行。按一次 Escape 结束编辑后方向键就到得了。见第 16 节「还没有的」。
 
 ### `rankCommands`、`commandScore`、`GlassCommandGroup`、`placeCommands`、`GlassCommandPlace`
 
@@ -1444,7 +1442,7 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 
 宿主没有自己处理掉的按键。`GlassKey` 是 `'Tab' | 'Enter' | 'Space' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End' | 'Text'`（`Text` 是没有在编辑文本框时打出字来的键，打的字在 `text` 里；文本框里的文字不在其中，它走平台的输入法）；`GlassKeyPress` 是 `{ key, shift, modified, focus?, rightToLeft?, text? }`，`modified` 表示按着 Control、Alt 或平台的命令键，`focus` 是此刻有键盘焦点的元素的 id（没有焦点时没有），`rightToLeft` 是那个元素是否按从右到左排。`GlassKeyHandler` 收到一次按键，返回自己是否处理了。
 
-`GlassKeys` 是处理器的栈：`handle(handler)` 把处理器加到栈顶，返回把它取出来的函数；`dispatch(press)` 从栈顶往下问，问到有人处理为止，返回是否有人处理；`depth` 是处理器的个数。后加的先问，所以最后打开的浮层先收到 Escape，它下面的页面的快捷键不会穿过它被触发。`glassKeys` 是本应用的那一个，也是唯一连到宿主的（第一次 `handle` 时才连）；自己 `new GlassKeys()` 得到的只收到交给它 `dispatch` 的按键。
+`GlassKeys` 是处理器的栈：`handle(handler)` 把处理器加到栈顶，返回把它取出来的函数；`dispatch(press)` 从栈顶往下问，问到有人处理为止，返回是否有人处理；`depth` 是处理器的个数。后加的先问，所以最后打开的浮层先收到 Escape，它下面的页面的快捷键不会穿过它被触发。`glassKeys` 是本应用的那一个，也是唯一连到宿主的（第一次 `handle` 时才连）；自己 `new GlassKeys()` 得到的只收到交给它 `dispatch` 的按键。正在编辑的文本框的键归文本框；`handle(handler, { whileEditing: true })` 是例外：这样的处理器在栈里时，上、下方向键改交给它，文本框不再处理，命令面板就是这样在打字时移动高亮的。
 
 栈之外还有一类处理器：`handleFocused(owns, handler)` 登记「焦点在我的元素上时」的处理器，`owns(id)` 说某个元素是不是它的。按键带着 `focus` 来时先问它们，没人处理再问栈；它们不算进 `depth`。所以有焦点的滑块先拿到方向键，页面在栈里登记的方向键快捷键拿不走；滑块不管的键（如 Escape）照旧往下走。一般不直接用它，用下面的 `GlassFocusKeys`。
 
@@ -1517,4 +1515,4 @@ class Dial extends Component<DialViewModel> {
 
 ### 还没有的
 
-文本框之外打的字：`GlassHostBridge.d.ts` 给 `observeKeys` 的观察者留了按键 `Text` 和参数 `text`，宿主核心还不发，所以列表里打字查找还用不了。编辑单行文本框时的上、下方向键：宿主不交给库，所以命令面板的高亮在光标还在框里时不动。库自己移动键盘焦点：没有这个能力，所以列表、日历与表格用高亮和值代替；Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
+库自己移动键盘焦点：没有这个能力，所以列表、日历与表格用高亮和值代替；Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。

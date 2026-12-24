@@ -1,4 +1,4 @@
-import { observeKeys } from 'glass_kit/src/GlassHostBridge';
+import { claimKeysWhileEditing, observeKeys } from 'glass_kit/src/GlassHostBridge';
 
 /**
  * The keys a host reports. `Text` is a key that types something while no text field is being
@@ -33,6 +33,8 @@ export interface GlassKeyPress {
   rightToLeft?: boolean;
   /** What a `Text` key types. */
   text?: string;
+  /** The press came while a text field is edited: only handlers added with `whileEditing` are asked. */
+  editing?: boolean;
 }
 
 /** Returns whether it acted on the press. One that did not leaves it to the handlers under it. */
@@ -56,30 +58,49 @@ export type GlassKeyHandler = (press: GlassKeyPress) => boolean;
  * shortcuts with `glassKeys.handle`, and removes them with what that returns.
  */
 export class GlassKeys {
-  private readonly handlers: GlassKeyHandler[] = [];
+  private readonly handlers: Array<{ handler: GlassKeyHandler; whileEditing: boolean }> = [];
   private readonly focusHandlers: Array<{ owns: (element: number) => boolean; handler: GlassKeyHandler }> = [];
   private connected = false;
+  private claiming = false;
 
   /**
    * `connect` is called once, when the first handler is added, with the function presses are
    * to be given to. Without one, the keys get only the presses handed to `dispatch`. The host
-   * has one observer of its keys, which `glassKeys` is connected to.
+   * has one observer of its keys, which `glassKeys` is connected to. `claimWhileEditing` is told
+   * whether any handler asks for the keys of an edited field.
    */
-  constructor(private readonly connect?: (dispatch: (press: GlassKeyPress) => void) => void) {}
+  constructor(
+    private readonly connect?: (dispatch: (press: GlassKeyPress) => void) => void,
+    private readonly claimWhileEditing?: (claimed: boolean) => void,
+  ) {}
 
-  /** Adds `handler` on top of the stack. Returns the function that takes it out again. */
-  handle(handler: GlassKeyHandler): () => void {
-    this.handlers.push(handler);
+  /**
+   * Adds `handler` on top of the stack. Returns the function that takes it out again.
+   *
+   * With `whileEditing` the handler is also asked about the up and down arrows while a text
+   * field is edited, which the field then does not get: for a list worked from the field that
+   * narrows it. Without, the keys of an edited field never reach it.
+   */
+  handle(handler: GlassKeyHandler, options?: { whileEditing?: boolean }): () => void {
+    const entry = { handler, whileEditing: options?.whileEditing === true };
+    this.handlers.push(entry);
     this.listen();
-    let handling = true;
+    this.updateClaim();
     return () => {
-      // Once only, so that a handler that is in twice is not taken out twice by one of its removers.
-      const index = handling ? this.handlers.lastIndexOf(handler) : -1;
-      handling = false;
+      const index = this.handlers.indexOf(entry);
       if (index >= 0) {
         this.handlers.splice(index, 1);
+        this.updateClaim();
       }
     };
+  }
+
+  private updateClaim(): void {
+    const claimed = this.handlers.some(entry => entry.whileEditing);
+    if (claimed !== this.claiming) {
+      this.claiming = claimed;
+      this.claimWhileEditing?.(claimed);
+    }
   }
 
   /**
@@ -113,8 +134,9 @@ export class GlassKeys {
    * until one acts. Returns whether one did.
    */
   dispatch(press: GlassKeyPress): boolean {
+    const editing = press.editing === true;
     const focus = press.focus;
-    if (focus !== undefined) {
+    if (focus !== undefined && !editing) {
       for (const entry of this.focusHandlers.slice()) {
         if (entry.owns(focus) && entry.handler(press)) {
           return true;
@@ -124,7 +146,7 @@ export class GlassKeys {
     // A handler may add or remove handlers as it acts, so the stack is copied first.
     const handlers = this.handlers.slice();
     for (let index = handlers.length - 1; index >= 0; index--) {
-      if (handlers[index](press)) {
+      if ((!editing || handlers[index].whileEditing) && handlers[index].handler(press)) {
         return true;
       }
     }
@@ -138,10 +160,18 @@ export class GlassKeys {
 }
 
 function connectToHost(dispatch: (press: GlassKeyPress) => void): void {
-  observeKeys?.((key, shift, modified, focus, rightToLeft, text) =>
-    dispatch({ key: key as GlassKey, shift, modified, focus: focus ?? undefined, rightToLeft: rightToLeft === true, text: text ?? undefined }),
+  observeKeys?.((key, shift, modified, focus, rightToLeft, text, editing) =>
+    dispatch({
+      key: key as GlassKey,
+      shift,
+      modified,
+      focus: focus ?? undefined,
+      rightToLeft: rightToLeft === true,
+      text: text ?? undefined,
+      editing: editing === true,
+    }),
   );
 }
 
 /** The keys of this app: one, since there is one keyboard. */
-export const glassKeys = new GlassKeys(connectToHost);
+export const glassKeys = new GlassKeys(connectToHost, claimed => claimKeysWhileEditing?.(claimed));

@@ -135,6 +135,33 @@ describe('GlassKeys', () => {
     expect(keys.depth).toBe(1);
   });
 
+  it('asks only those who asked for it about a press that comes while a field is edited', () => {
+    const keys = new GlassKeys();
+    const asked: string[] = [];
+    keys.handle(() => asked.push('palette') > 0, { whileEditing: true });
+    keys.handle(() => asked.push('page') > 0);
+    keys.handleFocused(() => true, () => asked.push('focused') > 0);
+    const down: GlassKeyPress = { key: 'ArrowDown', shift: false, modified: false, focus: 1 };
+    expect(keys.dispatch({ ...down, editing: true })).toBe(true);
+    expect(asked).toEqual(['palette']);
+    keys.dispatch(down);
+    expect(asked).toEqual(['palette', 'focused']);
+  });
+
+  it('claims the keys of an edited field while any handler asks for them', () => {
+    const claims: boolean[] = [];
+    const keys = new GlassKeys(undefined, claimed => claims.push(claimed));
+    keys.handle(() => false);
+    expect(claims).toEqual([]);
+    const first = keys.handle(() => false, { whileEditing: true });
+    const second = keys.handle(() => false, { whileEditing: true });
+    first();
+    first();
+    expect(claims).toEqual([true]);
+    second();
+    expect(claims).toEqual([true, false]);
+  });
+
   it('connects to the host once, when the first handler is added, and is given its presses', () => {
     let connections = 0;
     let fromHost: ((press: GlassKeyPress) => void) | undefined;

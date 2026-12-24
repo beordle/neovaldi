@@ -17,8 +17,8 @@
  * A key press the host did not act on itself. `key` is a `GlassKey`. `focus` is the element
  * that has keyboard focus, as the `id` of its rendered element, and `rightToLeft` whether that
  * element is laid out right to left; both are left out while nothing has focus. `text` comes with
- * the key `Text`, which a host that reports typing outside a text field sends; the host core does
- * not yet.
+ * the key `Text`: the character typed while no text field is edited. `editing` says the press came
+ * while one is, which only the keys of `claimKeysWhileEditing` do.
  */
 export type HostKeyObserver = (
   key: string,
@@ -27,6 +27,7 @@ export type HostKeyObserver = (
   focus?: number,
   rightToLeft?: boolean,
   text?: string,
+  editing?: boolean,
 ) => void;
 
 /**
@@ -42,6 +43,13 @@ export type HostFocusIndicatorObserver = (
   height: number,
   cornerRadius: number,
 ) => void;
+
+/**
+ * Says whether something in the app acts on the up and down arrows while a text field is edited.
+ * While it does they come to the observer, with `editing`, and the field does not act on them;
+ * otherwise every key of an edited field but Tab and Escape is the field's.
+ */
+export const claimKeysWhileEditing: ((claimed: boolean) => void) | undefined;
 
 /** Sets the one observer of key presses, or with `undefined` removes it. */
 export const observeKeys: ((observer: HostKeyObserver | undefined) => void) | undefined;
