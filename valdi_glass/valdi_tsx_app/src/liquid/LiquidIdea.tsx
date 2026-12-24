@@ -7,20 +7,15 @@ import { systemFont } from 'valdi_core/src/SystemFont';
 import { EditTextEvent, TextFieldInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 import { ChatEntry } from '../chat/ChatContent';
 import { PassagePulls } from '../chat/ChatPassage';
-import { Passage } from '../chat/ReadingMap';
+import { ConversationPlace, ConversationPosition } from './Conversation';
 import { DROPS, LiquidDrops, LiquidDropsViewModel } from './LiquidDrops';
 import { motherRect, Rect } from './LiquidGeometry';
 import { DropRole } from './LiquidSurface';
 
 /** What an idea is given: the page it floats over, and what it can do to it. */
 export interface LiquidIdeaViewModel extends LiquidDropsViewModel {
-  /** How far the page is scrolled, and how far it can be. */
-  offset: number;
-  maxOffset: number;
-  /** The passages of the page, from the top of the conversation. */
-  passages: readonly Passage[];
-  /** The passage under the eye. */
-  read?: Passage;
+  /** Where the reader is in the page: the same store for as long as the idea is shown. */
+  place: ConversationPlace;
   say: (entry: ChatEntry) => void;
   jumpToEnd: () => void;
   /** Takes what is pulled out of the page, for as long as the idea is shown. */
@@ -44,6 +39,25 @@ export abstract class LiquidIdea<
   ViewModel extends LiquidIdeaViewModel = LiquidIdeaViewModel,
 > extends LiquidDrops<State, ViewModel> {
   private readonly input = new ElementRef<TextFieldInteractive>();
+
+  onCreate(): void {
+    const { place } = this.viewModel;
+    let last: ConversationPosition | undefined;
+    const tell = (): void => {
+      const before = last;
+      last = place.current;
+      this.onRead(last, before);
+    };
+    this.registerDisposable(place.subscribe(tell));
+    tell();
+  }
+
+  /**
+   * The reader is somewhere else in the page, or the page is longer. Called once without `before`
+   * as the idea is created, so that it knows where a movement starts, and then in every frame of a
+   * scroll. Renders nothing by itself: an idea changes its state when there is something to show.
+   */
+  protected onRead(_now: ConversationPosition, _before?: ConversationPosition): void {}
 
   protected get mother(): Rect {
     return motherRect(this.viewModel.stage);

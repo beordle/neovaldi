@@ -34,8 +34,7 @@ const GROUND_BODY = 0.56;
 
 const named = (label: string): GalleryTheme => GALLERY_THEMES.find(theme => theme.shortLabel === label) ?? GALLERY_THEMES[0];
 
-/** The gallery's aurora in the dark, and its morning mist in the light. */
-export function chatPalette(dark: boolean): ChatPalette {
+function paletteOf(dark: boolean): ChatPalette {
   const theme = glassThemeOf(named(dark ? '极光' : '晨雾').seed);
   return {
     theme,
@@ -53,3 +52,12 @@ export function chatPalette(dark: boolean): ChatPalette {
     chosen: theme.platterFill,
   };
 }
+
+const DARK = paletteOf(true);
+const LIGHT = paletteOf(false);
+
+/**
+ * The gallery's aurora in the dark, and its morning mist in the light. The same object every time:
+ * it is handed down through every component, and a new one would have all of them render again.
+ */
+export const chatPalette = (dark: boolean): ChatPalette => (dark ? DARK : LIGHT);
