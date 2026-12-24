@@ -641,3 +641,49 @@ export class Report {
     }
   }
 }
+
+// --- Screens of sections ---
+
+/**
+ * Tries a screen that has a segmented control of sections, each section in a page of its own.
+ * `sections` holds, by the label that chooses it and in the control's order, what to do there:
+ * `(session, step)`, where `step(what, check)` runs the check and leaves a picture. `only`, if it
+ * has any, are the ones to try. Ends the process with 1 if any step fails.
+ */
+export async function trySections(script, sections, { baseUrl, outDir, screen, only }) {
+  const failures = [];
+  const browser = await launchBrowser();
+  // One at a time: the software renderer takes every core there is.
+  for (const [index, name] of Object.keys(sections).entries()) {
+    if (only.length > 0 && !only.includes(name)) {
+      continue;
+    }
+    const session = await Session.open(browser, baseUrl, PHONE, { outDir, query: `screen=${screen}`, frameMs: 34 });
+    let count = 0;
+    let last = 'opening';
+    try {
+      if (index > 0) {
+        await session.tap(name);
+        await sleep(700);
+      }
+      await sections[name](session, async (what, check) => {
+        last = what;
+        await check?.();
+        await session.shot(`${index + 1}-${++count}-${what}`);
+        console.log('ok  ', name, what);
+      });
+    } catch (error) {
+      failures.push(`${name}, ${last}: ${error.message}`);
+      console.log('FAIL', name, last, error.message);
+      await session.shot(`${index + 1}-FAILED-${last}`);
+    }
+    failures.push(...session.badLogs().map(line => `${name}: ${line}`));
+    await session.close();
+  }
+  await browser.close();
+  if (failures.length > 0) {
+    console.error(failures.join('\n'));
+    process.exit(1);
+  }
+  console.log(`${script}: OK`);
+}

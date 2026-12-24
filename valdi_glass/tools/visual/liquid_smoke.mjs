@@ -4,7 +4,7 @@
 // the hint under the header says and checks what the accessibility mirror then holds. A picture
 // is left in <outDir> at every step. Names of ideas after <outDir> run those alone. Exits with 1
 // if any step fails.
-import { launchBrowser, PHONE, Session, sleep } from './smoke_lib.mjs';
+import { PHONE, sleep, trySections } from './smoke_lib.mjs';
 
 const [baseUrl, outDir, ...only] = process.argv.slice(2);
 if (!baseUrl || !outDir) {
@@ -142,40 +142,4 @@ const ideas = {
   },
 };
 
-const failures = [];
-const browser = await launchBrowser();
-async function run(name, index) {
-  const session = await Session.open(browser, baseUrl, PHONE, { outDir, query: 'screen=liquid', frameMs: 34 });
-  let count = 0;
-  let last = 'opening';
-  try {
-    if (index > 0) {
-      await session.tap(name);
-      await sleep(700);
-    }
-    await ideas[name](session, async (what, check) => {
-      last = what;
-      await check();
-      await session.shot(`${index + 1}-${++count}-${what}`);
-      console.log('ok  ', name, what);
-    });
-  } catch (error) {
-    failures.push(`${name}, ${last}: ${error.message}`);
-    console.log('FAIL', name, last, error.message);
-    await session.shot(`${index + 1}-FAILED-${last}`);
-  }
-  failures.push(...session.badLogs().map(line => `${name}: ${line}`));
-  await session.close();
-}
-// One at a time: the software renderer takes every core there is.
-for (const [index, name] of Object.keys(ideas).entries()) {
-  if (only.length === 0 || only.includes(name)) {
-    await run(name, index);
-  }
-}
-await browser.close();
-if (failures.length > 0) {
-  console.error(failures.join('\n'));
-  process.exit(1);
-}
-console.log('liquid_smoke: OK');
+await trySections('liquid_smoke', ideas, { baseUrl, outDir, screen: 'liquid', only });
