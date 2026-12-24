@@ -8,7 +8,7 @@
 import {
   BatchDesc, BatchKind, BlurParams, ClipRect, FramePyramid, FrameResourceLoss, FrameStepKind,
   FrameTarget, FrameUniforms, GlassBatchUniforms, GlassInstance, GlassVariant, JFA_FIELD_SLOTS,
-  JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
+  ImageTexture, JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
   PolySpriteInstance, QuadInstance, SceneHeader, ShadowInstance, VariableBlurInstance,
 } from './scene_abi.mjs';
 
@@ -164,6 +164,8 @@ export class WebGpuGlassRhi {
     // { tex, view } of the engine's R8 glyph atlas and its colour atlas, once uploaded.
     this._glyphAtlas = null;
     this._colorAtlas = null;
+    // WasmImageTexture::id -> { tex, view }: images that have a texture of their own.
+    this._imageTextures = new Map();
     this._createSunsetArtworkTexture();
 
     const jfaScratch = () => this._makeRt(JFA_FIELD_SIZE, JFA_FIELD_SIZE, 'rgba32float');
@@ -476,6 +478,37 @@ export class WebGpuGlassRhi {
     return atlas;
   }
 
+  // Makes the textures of single images the ones the header lists: those it no longer lists are
+  // destroyed, those with pixels are created and filled. Returns whether there were any pixels.
+  _syncImageTextures(heapU8, heapU32, ptr, count) {
+    const listed = new Set();
+    let uploaded = false;
+    for (let i = 0; i < count; ++i) {
+      const w = (ptr >>> 2) + i * ImageTexture.WORDS;
+      const id = heapU32[w + ImageTexture.ID];
+      const pixels = heapU32[w + ImageTexture.PIXELS_PTR];
+      listed.add(id);
+      if (!pixels) continue;
+      uploaded = true;
+      if (this._imageTextures.has(id)) continue;
+      const width = heapU32[w + ImageTexture.WIDTH], height = heapU32[w + ImageTexture.HEIGHT];
+      const tex = this.device.createTexture({
+        size: [width, height],
+        format: 'rgba8unorm-srgb',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+      this.device.queue.writeTexture(
+        { texture: tex }, heapU8, { offset: pixels, bytesPerRow: width * 4, rowsPerImage: height }, [width, height, 1]);
+      this._imageTextures.set(id, { tex, view: tex.createView() });
+    }
+    for (const [id, held] of this._imageTextures) {
+      if (listed.has(id)) continue;
+      held.tex.destroy(); // What was submitted with it still draws.
+      this._imageTextures.delete(id);
+    }
+    return uploaded;
+  }
+
   // Blurs `src` into `rect` of `dst` (in texels of `dst`). The texels of `dst` outside the rect
   // are left cleared.
   _runBlurPass(enc, pso, src, dst, offset, rect) {
@@ -599,7 +632,8 @@ export class WebGpuGlassRhi {
     // The colour atlas has no texture until something is in it: poly sprites are drawn from the
     // placeholder until then.
     if (colorRows.y1 > colorRows.y0) this._colorAtlas = this._uploadAtlasRows(this._colorAtlas, hb, colorRows);
-    if (glyphRows.y1 > glyphRows.y0 || colorRows.y1 > colorRows.y0) mod._neovaldi_clear_atlas_dirty();
+    const newImages = this._syncImageTextures(hb, hu, hu[h + H.IMAGE_TEXTURES_PTR], hu[h + H.IMAGE_TEXTURES_COUNT]);
+    if (glyphRows.y1 > glyphRows.y0 || colorRows.y1 > colorRows.y0 || newImages) mod._neovaldi_clear_atlas_dirty();
 
     this._ringSlot = (this._frameCounter++) % 3;
     this._uniRings[this._ringSlot].cursor = 0;
@@ -697,8 +731,9 @@ export class WebGpuGlassRhi {
     };
 
     // Bind groups that do not change from batch to batch are made once a frame.
-    let shadowBg = null, quadBg = null, meshBg = null, polyBg = null;
+    let shadowBg = null, quadBg = null, meshBg = null;
     const spriteBgs = new Map();
+    const polyBgs = new Map(); // By the texture the sprites are drawn from.
     const instancedBindGroup = (pipeline, instances) => this.device.createBindGroup({
       layout: this._layoutOf(pipeline),
       entries: [
@@ -755,8 +790,11 @@ export class WebGpuGlassRhi {
         pass.setBindGroup(0, spBg);
         pass.draw(6, count, 0, offset);
       } else if (kind === BatchKind.PolySprite) {
-        const texView = this._colorAtlas ? this._colorAtlas.view : this.polyTexView;
+        const imageId = hu[bw + B.IMAGE_TEXTURE];
+        const own = imageId !== 0 ? this._imageTextures.get(imageId) : this._colorAtlas;
+        const texView = own ? own.view : imageId !== 0 ? null : this.polyTexView;
         if (!texView) return;
+        let polyBg = polyBgs.get(texView);
         if (!polyBg) {
           polyBg = this.device.createBindGroup({
             layout: this._layoutOf(this.pipelines.poly),
@@ -768,6 +806,7 @@ export class WebGpuGlassRhi {
               { binding: 5, resource: this.linearSampler },
             ],
           });
+          polyBgs.set(texView, polyBg);
         }
         const pass = ensureScenePass(step);
         pass.setPipeline(this.pipelines.poly);

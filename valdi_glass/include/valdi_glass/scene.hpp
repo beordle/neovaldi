@@ -110,7 +110,7 @@ struct alignas(16) PolySpriteInstance {
     float squircle_n;
     uint32_t clip_id;
     float rotation = 0.0f;
-    uint32_t atlas_serial = 0;         // as on MonoSpriteInstance; 0 with an external texture
+    uint32_t atlas_serial = 0;         // as on MonoSpriteInstance, or the id of an image texture; 0 with an external texture
     uint32_t _pad0 = 0, _pad1 = 0;
 };
 
@@ -265,6 +265,10 @@ struct DrawBatch {
     uint32_t count;
     uint64_t texture_id = 0; // Optional ExternalTexture ID for BatchKind::PolySprite
     CompositorLayer layer = CompositorLayer::Content;
+    // For BatchKind::PolySprite: the texture of a single image (ImageTextures::Texture::id), 0 for
+    // the colour atlas. Unlike an external texture it never changes, and its instances state it as
+    // their atlas_serial, so what was drawn from it can be kept.
+    uint32_t image_texture = 0;
 };
 
 // The colour of the surface along its top and its bottom edge, for what a host paints beside the
@@ -323,6 +327,9 @@ struct GlassScene {
     void push_quad(const QuadInstance& q);
     void push_mono_sprite(const MonoSpriteInstance& sp);
     void push_poly_sprite(const PolySpriteInstance& sp, uint64_t external_tex_id = 0);
+    // A sprite of the image texture `image_texture`, or of the colour atlas when that is 0
+    // (TextAtlas::place_image).
+    void push_image_sprite(const PolySpriteInstance& sp, uint32_t image_texture);
     // Returns the index in `glasses` so a matching GlassFg batch can be emitted after children.
     uint32_t push_glass_bg(const GlassInstance& g);
     void push_glass_fg(uint32_t glass_offset, uint32_t glass_count = 1);

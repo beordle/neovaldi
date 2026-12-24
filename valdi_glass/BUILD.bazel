@@ -10,6 +10,7 @@ cc_library(
         "src/emoji_clusters.cpp",
         "src/emoji_sprites.cpp",
         "src/frame_plan.cpp",
+        "src/image_textures.cpp",
         "src/scene.cpp",
         "src/text_atlas.cpp",
     ],
@@ -18,6 +19,7 @@ cc_library(
         "include/valdi_glass/emoji_sprites.hpp",
         "include/valdi_glass/external_texture.hpp",
         "include/valdi_glass/frame_plan.hpp",
+        "include/valdi_glass/image_textures.hpp",
         "include/valdi_glass/layer_space.hpp",
         "include/valdi_glass/scene.hpp",
         # Generated from abi/scene_abi.json by tools/gen_scene_abi.mjs.

@@ -782,5 +782,33 @@ TEST(GlassSceneBatching, ATurnedInstanceKeepsItsPlaceOverWhatItReaches) {
     EXPECT_EQ(batchesWith(kPi / 2), 3u);
 }
 
+TEST(ImageSprites, AreBatchedByTheTextureTheyAreDrawnFrom) {
+    GlassScene scene;
+    PolySpriteInstance sprite{};
+    sprite.w = sprite.h = 10.0f;
+    sprite.atlas_serial = 3;
+    scene.push_image_sprite(sprite, 0);
+    scene.push_poly_sprite(sprite);
+    scene.push_image_sprite(sprite, 8);
+    scene.push_image_sprite(sprite, 8);
+    scene.push_image_sprite(sprite, 9);
+    ASSERT_EQ(scene.batches.size(), 3u);
+    EXPECT_EQ(scene.batches[0].count, 2u); // One batch of the atlas, however they were pushed.
+    EXPECT_EQ(scene.batches[0].image_texture, 0u);
+    EXPECT_EQ(scene.batches[1].count, 2u);
+    EXPECT_EQ(scene.batches[1].image_texture, 8u);
+    EXPECT_EQ(scene.batches[2].image_texture, 9u);
+    // What identifies the picture to whoever keeps pixels is on the instance.
+    EXPECT_EQ(scene.poly_sprites[0].atlas_serial, 3u);
+    EXPECT_EQ(scene.poly_sprites[2].atlas_serial, 8u);
+
+    scene.coalesce_disjoint_batches();
+    for (const DrawBatch& b : scene.batches) {
+        for (uint32_t i = b.offset; i < b.offset + b.count; ++i) {
+            EXPECT_EQ(scene.poly_sprites[i].atlas_serial, b.image_texture == 0 ? 3u : b.image_texture);
+        }
+    }
+}
+
 }  // namespace
 }  // namespace valdi_glass

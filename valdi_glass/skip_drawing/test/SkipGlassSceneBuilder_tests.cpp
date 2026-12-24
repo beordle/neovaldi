@@ -86,7 +86,35 @@ protected:
         return layer;
     }
 
+    // A picture of pixelWidth x pixelHeight pixels.
+    Ref<ImageLayer> picture(const Ref<Layer>& parent, float x, float y, float w, float h, int pixelWidth, int pixelHeight) {
+        std::vector<uint8_t> pixels(static_cast<size_t>(pixelWidth) * pixelHeight * 4, 0xFF);
+        auto image = Image::makeFromPixelsData(
+            Valdi::BitmapInfo(pixelWidth, pixelHeight, Valdi::ColorTypeRGBA8888, Valdi::AlphaTypeOpaque, pixelWidth * 4),
+            Valdi::makeShared<Valdi::ByteBuffer>(pixels.data(), pixels.data() + pixels.size())->toBytesView(),
+            true);
+        EXPECT_TRUE(image.success()) << image.description();
+        auto layer = makeLayer<ImageLayer>(_resources);
+        layer->setFrame(Rect::makeXYWH(x, y, w, h));
+        layer->setImage(image.value());
+        parent->addChild(layer);
+        return layer;
+    }
+
+    // How wide the texture is that a scene's one picture is drawn from; 0 for the atlas.
+    uint32_t textureWidth(const GlassScene& scene) const {
+        for (const auto& batch : scene.batches) {
+            for (const auto& texture : _atlas.image_textures().all()) {
+                if (batch.kind == valdi_glass::BatchKind::PolySprite && batch.image_texture == texture.id) {
+                    return texture.width;
+                }
+            }
+        }
+        return 0;
+    }
+
     GlassScene build() {
+        _atlas.begin_frame();
         GlassScene scene;
         _builder.buildScene(*_root, scene, _atlas, 400, 800, kDisplayScale);
         return scene;
@@ -371,17 +399,8 @@ TEST_F(SkipGlassSceneBuilderTests, FusedGlassAndItsContentTakeTheTransform) {
 }
 
 TEST_F(SkipGlassSceneBuilderTests, APictureTurnsAndIsMirroredWithItsLayer) {
-    std::vector<uint8_t> pixels(4 * 4 * 4, 0xFF);
-    auto image = Image::makeFromPixelsData(
-        Valdi::BitmapInfo(4, 4, Valdi::ColorTypeRGBA8888, Valdi::AlphaTypeOpaque, 16),
-        Valdi::makeShared<Valdi::ByteBuffer>(pixels.data(), pixels.data() + pixels.size())->toBytesView(),
-        true);
-    ASSERT_TRUE(image.success()) << image.description();
     auto holder = box(_content, 100, 100, 200, 200, Color::transparent());
-    auto layer = makeLayer<ImageLayer>(_resources);
-    layer->setFrame(Rect::makeXYWH(30, 40, 60, 60));
-    layer->setImage(image.value());
-    holder->addChild(layer);
+    auto layer = picture(holder, 30, 40, 60, 60, 4, 4);
     const auto before = build().poly_sprites.at(0);
 
     holder->setRotation(0.7f);
@@ -390,6 +409,30 @@ TEST_F(SkipGlassSceneBuilderTests, APictureTurnsAndIsMirroredWithItsLayer) {
     expectDrawnWhereTheLayerIs(placeOf(after), layer);
     EXPECT_NE(after.u0 > after.u1, before.u0 > before.u1);
     EXPECT_EQ(after.v0 > after.v1, before.v0 > before.v1);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, ALargePictureHasTheDetailItIsShownWith) {
+    auto holder = box(_content, 0, 0, 400, 400, Color::transparent());
+    auto layer = picture(holder, 0, 0, 100, 100, 1600, 1600);
+    EXPECT_EQ(textureWidth(build()), 0u); // A thumbnail.
+
+    layer->setFrame(Rect::makeXYWH(0, 0, 350, 350));
+    auto scene = build();
+    EXPECT_EQ(textureWidth(scene), kDisplayScale * 350 > 800 ? 1600u : 800u);
+    ASSERT_EQ(scene.poly_sprites.size(), 1u);
+    EXPECT_EQ(scene.poly_sprites[0].u1 - scene.poly_sprites[0].u0, 1.0f);
+
+    // A transform that enlarges it asks for as much as a larger frame would.
+    layer->setFrame(Rect::makeXYWH(0, 0, 100, 100));
+    EXPECT_EQ(textureWidth(build()), 0u);
+    holder->setScaleX(3.5f);
+    holder->setScaleY(3.5f);
+    EXPECT_EQ(textureWidth(build()), kDisplayScale * 350 > 800 ? 1600u : 800u);
+
+    // One the atlas holds all of has nothing to gain.
+    layer->removeFromParent();
+    picture(holder, 0, 0, 100, 100, 512, 512);
+    EXPECT_EQ(textureWidth(build()), 0u);
 }
 
 } // namespace

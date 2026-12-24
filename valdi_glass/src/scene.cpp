@@ -138,14 +138,16 @@ static void append_batch(std::vector<DrawBatch>& batches,
                          BatchKind kind,
                          uint32_t index,
                          CompositorLayer layer,
-                         uint64_t tex_id = 0) {
+                         uint64_t tex_id = 0,
+                         uint32_t image_texture = 0) {
     if (!batches.empty() && batches.back().kind == kind &&
         batches.back().layer == layer &&
         batches.back().texture_id == tex_id &&
+        batches.back().image_texture == image_texture &&
         batches.back().offset + batches.back().count == index) {
         batches.back().count++;
     } else {
-        batches.push_back({kind, index, 1, tex_id, layer});
+        batches.push_back({kind, index, 1, tex_id, layer, image_texture});
     }
 }
 
@@ -171,6 +173,14 @@ void GlassScene::push_poly_sprite(const PolySpriteInstance& sp, uint64_t externa
     uint32_t idx = static_cast<uint32_t>(poly_sprites.size());
     poly_sprites.push_back(sp);
     append_batch(batches, BatchKind::PolySprite, idx, resolve_batch_layer(*this, BatchKind::PolySprite), external_tex_id);
+}
+
+void GlassScene::push_image_sprite(const PolySpriteInstance& sp, uint32_t image_texture) {
+    uint32_t idx = static_cast<uint32_t>(poly_sprites.size());
+    poly_sprites.push_back(sp);
+    // Whatever is kept of a layer is recognised by its instances.
+    if (image_texture != 0) poly_sprites.back().atlas_serial = image_texture;
+    append_batch(batches, BatchKind::PolySprite, idx, resolve_batch_layer(*this, BatchKind::PolySprite), 0, image_texture);
 }
 
 namespace {
@@ -297,7 +307,7 @@ void GlassScene::coalesce_disjoint_batches() {
     };
 
     auto can_merge = [&](const DrawBatch& a, const DrawBatch& b) -> bool {
-        if (a.kind != b.kind || a.layer != b.layer || a.texture_id != b.texture_id) return false;
+        if (a.kind != b.kind || a.layer != b.layer || a.texture_id != b.texture_id || a.image_texture != b.image_texture) return false;
         if (a.offset + a.count != b.offset) return false;
         if ((a.kind == BatchKind::GlassBg || a.kind == BatchKind::GlassFg) &&
             a.offset < glasses.size() && b.offset < glasses.size()) {
@@ -423,6 +433,7 @@ uint64_t GlassScene::content_hash() const {
         h.value(b.offset);
         h.value(b.count);
         h.value(b.texture_id);
+        h.value(b.image_texture);
         h.value(static_cast<uint32_t>(b.layer));
     }
     return h.state;

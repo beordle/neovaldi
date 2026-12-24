@@ -204,16 +204,27 @@ constexpr uint32_t kQuadKeycapMask = 0x1u;
 // word indices). Every member is one 32-bit word.
 
 // One DrawBatch as the Web compositor reads it.
-// DrawBatch::texture_id is not exported: the Wasm host has no external textures, and the Web
-// compositor draws every PolySprite batch from the colour atlas.
+// DrawBatch::texture_id is not exported: the Wasm host has no external textures.
 struct WasmBatchDesc {
     uint32_t kind;                  // [0] BatchKind
     uint32_t offset;                // [1]
     uint32_t count;                 // [2]
     uint32_t layer;                 // [3] CompositorLayer
+    uint32_t image_texture;         // [4] PolySprite: WasmImageTexture::id it is drawn from; 0 for the colour atlas
 };
-static_assert(sizeof(WasmBatchDesc) == 16, "WasmBatchDesc is not the 4 words of abi/scene_abi.json");
-static_assert(offsetof(WasmBatchDesc, layer) == 12, "WasmBatchDesc has padding between its words");
+static_assert(sizeof(WasmBatchDesc) == 20, "WasmBatchDesc is not the 5 words of abi/scene_abi.json");
+static_assert(offsetof(WasmBatchDesc, image_texture) == 16, "WasmBatchDesc has padding between its words");
+
+// One image with a texture of its own (ImageTextures::Texture). The renderer holds a texture for
+// each one listed and for no other; an id is never used again for another picture.
+struct WasmImageTexture {
+    uint32_t id;                    // [0]
+    uint32_t width;                 // [1]
+    uint32_t height;                // [2]
+    uint32_t pixels_ptr;            // [3] RGBA8, sRGB, straight alpha, tightly packed; 0 once neovaldi_clear_atlas_dirty has said they are uploaded
+};
+static_assert(sizeof(WasmImageTexture) == 16, "WasmImageTexture is not the 4 words of abi/scene_abi.json");
+static_assert(offsetof(WasmImageTexture, pixels_ptr) == 12, "WasmImageTexture has padding between its words");
 
 // One step of a frame plan. `kind` says which of the other members mean something; the rest are zero.
 // Rectangles are in texels of the target the step writes, x1 and y1 exclusive. A draw with an empty
@@ -291,9 +302,11 @@ struct alignas(8) WasmSceneHeader {
     float edge_bottom_r;            // [48] the same along the bottom edge
     float edge_bottom_g;            // [49]
     float edge_bottom_b;            // [50]
-    uint32_t _pad0;                 // [51]
+    uint32_t image_textures_ptr;    // [51] WasmImageTexture[]
+    uint32_t image_textures_count;  // [52]
+    uint32_t _pad0;                 // [53]
 };
-static_assert(sizeof(WasmSceneHeader) == 208, "WasmSceneHeader is not the 52 words of abi/scene_abi.json");
-static_assert(offsetof(WasmSceneHeader, _pad0) == 204, "WasmSceneHeader has padding between its words");
+static_assert(sizeof(WasmSceneHeader) == 216, "WasmSceneHeader is not the 54 words of abi/scene_abi.json");
+static_assert(offsetof(WasmSceneHeader, _pad0) == 212, "WasmSceneHeader has padding between its words");
 
 } // namespace valdi_glass

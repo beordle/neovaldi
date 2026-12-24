@@ -1,5 +1,6 @@
 #pragma once
 
+#include "valdi_glass/image_textures.hpp"
 #include "valdi_glass/scene.hpp"
 
 #include <cstddef>
@@ -41,6 +42,13 @@ struct GlyphEntry {
     // The frame it was last used in: the atlas's bookkeeping, which using an entry changes and
     // the entry's users do not read.
     mutable uint64_t last_used_frame = 0;
+};
+
+// Where the picture of an image is (TextAtlas::place_image).
+struct ImagePlace {
+    float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+    uint32_t atlas_serial = 0; // For the instance.
+    uint32_t texture = 0;      // For GlassScene::push_image_sprite: 0 for the colour atlas.
 };
 
 // How a texture of the atlas is divided: into shelves from top to bottom, and each shelf into
@@ -138,6 +146,8 @@ struct AtlasShortfall {
 //   1. monochrome R8 (2048x2048, 4 MB): glyphs, with 4-phase horizontal subpixel caching where
 //      the platform rasterises them so, and vector paths;
 //   2. colour RGBA8 sRGB, straight alpha (1024x1024, 4 MB): images and colour emoji.
+// An image that is shown larger than the sprite it would have there gets a texture of its own
+// (place_image, ImageTextures), within a bound for all of those together.
 //
 // Entries are cached by key and stay until their place is needed for something else; then those
 // unused for longest go (AtlasPacker). Every use of an entry in a frame must be told to the
@@ -145,7 +155,7 @@ struct AtlasShortfall {
 // scene being built points at it. A renderer may keep pixels it drew from an entry that has been
 // evicted since; it recognises a place that has changed hands by the serial in the instance.
 //
-// What is larger than the atlas takes in is reduced (images: insert_rgba_sprite) or refused, and
+// What is larger than the atlas takes in is reduced (insert_rgba_sprite) or refused, and
 // what finds no room because this frame already uses all of it is refused. Refusals are counted
 // in shortfall(), for the host to report.
 class TextAtlas {
@@ -210,6 +220,14 @@ public:
     // entry's width and height are those of the picture in the atlas. Null when there is no room.
     const GlyphEntry* insert_rgba_sprite(uint64_t key, int w, int h, const uint8_t* rgba_pixels, size_t src_row_bytes,
                                          float bearing_x = 0.0f, float bearing_y = 0.0f);
+    // Where to draw `image` from when all of it covers shown_w_px x shown_h_px pixels on screen:
+    // the one place that says whether an image is a sprite of the atlas or has a texture of its
+    // own. An image up to kMaxImageSide, and any that is shown no larger than its reduced sprite,
+    // is in the atlas; so is one there is no room for otherwise. None when it has no pixels or
+    // there is no room in the atlas either.
+    std::optional<ImagePlace> place_image(const ImageSource& image, float shown_w_px, float shown_h_px);
+    // What all textures of single images may take together.
+    void set_max_image_texture_bytes(size_t bytes) { images_.set_max_bytes(bytes); }
 
     // What this frame asked for and did not get.
     const AtlasShortfall& shortfall() const { return shortfall_; }
@@ -228,14 +246,21 @@ public:
 
     const uint8_t* color_pixels() const { return color_.pixels.data(); }
     uint32_t color_size() const { return kColorAtlasSize; }
-    bool is_color_dirty() const { return color_.dirty.any(); }
+    // Whether there are colour pixels to upload: rows of the colour texture, or a single image's.
+    bool is_color_dirty() const { return color_.dirty.any() || images_.has_uploads(); }
     const AtlasDirtyRows& color_dirty_rows() const { return color_.dirty; }
-    void clear_color_dirty() { color_.dirty = {}; }
+    const ImageTextures& image_textures() const { return images_; }
+    // The renderer has uploaded the rows and the single images.
+    void clear_color_dirty() {
+        color_.dirty = {};
+        images_.uploaded();
+    }
     // Whether the colour texture has ever held anything. A renderer draws from another until then.
     bool has_color_glyphs() const { return has_color_glyphs_; }
 
-    // Both textures are to be uploaded whole again, as they are: for a renderer that lost them.
-    // Nothing moves, so entries stay as they are.
+    // For a renderer that lost its textures. Both atlas textures are to be uploaded whole again, as
+    // they are: nothing moves, so entries stay as they are. The textures of single images are
+    // forgotten, and the scene has to be built again before it is drawn.
     void mark_all_dirty();
 
 private:
@@ -266,6 +291,7 @@ private:
 
     Page mono_{kAtlasSize, 1};
     Page color_{kColorAtlasSize, 4};
+    ImageTextures images_;
     std::unordered_map<uint64_t, GlyphEntry> entries_;
     size_t blank_entries_ = 0;
     std::vector<uint64_t> evicted_; // Storage of insert().
@@ -285,6 +311,15 @@ void set_atlas_place(Instance& instance, const GlyphEntry& entry) {
     instance.u1 = static_cast<float>(entry.atlas_x + entry.width) * inv;
     instance.v1 = static_cast<float>(entry.atlas_y + entry.height) * inv;
     instance.atlas_serial = entry.serial;
+}
+
+template <typename Instance>
+void set_atlas_place(Instance& instance, const ImagePlace& place) {
+    instance.u0 = place.u0;
+    instance.v0 = place.v0;
+    instance.u1 = place.u1;
+    instance.v1 = place.v1;
+    instance.atlas_serial = place.atlas_serial;
 }
 
 } // namespace valdi_glass

@@ -409,5 +409,209 @@ TEST(TextAtlasImages, AVeryLongOneKeepsAtLeastOnePixel) {
     EXPECT_EQ(putImage(atlas, 2, 0, 10), nullptr);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Images with a texture of their own
+// ---------------------------------------------------------------------------------------------
+
+struct OwnedImage {
+    OwnedImage(uint32_t id, uint32_t w, uint32_t h) : pixels(size_t(w) * h * 4u, 200) {
+        source = {TextAtlas::image_key(id), w, h, pixels.data(), size_t(w) * 4u};
+    }
+    std::vector<uint8_t> pixels;
+    ImageSource source;
+};
+
+// The texture `image` is drawn from when its longer side covers `side` pixels, or null when it is
+// a sprite of the atlas.
+const ImageTextures::Texture* textureFor(TextAtlas& atlas, const OwnedImage& image, float side) {
+    const float scale = side / static_cast<float>(std::max(image.source.width, image.source.height));
+    const auto place = atlas.place_image(image.source, image.source.width * scale, image.source.height * scale);
+    EXPECT_TRUE(place.has_value());
+    if (!place || place->texture == 0) return nullptr;
+    EXPECT_EQ(place->atlas_serial, place->texture);
+    EXPECT_EQ(place->u1 - place->u0, 1.0f);
+    for (const auto& t : atlas.image_textures().all()) {
+        if (t.id == place->texture) return &t;
+    }
+    ADD_FAILURE() << "the texture is not among those the renderer is told of";
+    return nullptr;
+}
+
+size_t megabytes(size_t n) { return n << 20; }
+
+TEST(ImageTextures, WhatTheAtlasHoldsWellEnoughStaysThere) {
+    TextAtlas atlas;
+    const OwnedImage fits(1, 512, 512), large(2, 2000, 1000);
+    EXPECT_EQ(textureFor(atlas, fits, 5000), nullptr); // Enlarged, but the atlas has all of it.
+    EXPECT_EQ(textureFor(atlas, large, 80), nullptr);
+    EXPECT_EQ(textureFor(atlas, large, 508), nullptr);
+    EXPECT_EQ(atlas.image_textures().bytes(), 0u);
+
+    // And is the sprite it always was.
+    TextAtlas other;
+    const GlyphEntry* sprite = other.insert_rgba_sprite(large.source.key, 2000, 1000, large.pixels.data(), 8000);
+    const GlyphEntry* placed = atlas.use(large.source.key);
+    ASSERT_NE(placed, nullptr);
+    EXPECT_EQ(placed->width, sprite->width);
+    EXPECT_EQ(placed->height, sprite->height);
+}
+
+TEST(ImageTextures, TheTextureIsAsDetailedAsTheImageIsShown) {
+    TextAtlas atlas;
+    const OwnedImage image(1, 4000, 2000);
+    const auto* own = textureFor(atlas, image, 600);
+    ASSERT_NE(own, nullptr);
+    EXPECT_EQ(own->width, 1000u); // Not the 4000 it has: 2 MB instead of 32.
+    EXPECT_EQ(own->height, 500u);
+    EXPECT_EQ(own->pixels.size(), own->bytes());
+
+    own = textureFor(atlas, image, 1001);
+    EXPECT_EQ(own->width, 1000u); // Enlarged by a thousandth: not worth another texture.
+    own = textureFor(atlas, image, 1500);
+    EXPECT_EQ(own->width, 2000u);
+    own = textureFor(atlas, image, 9000);
+    EXPECT_EQ(own->width, 4000u);
+    EXPECT_EQ(own->height, 2000u);
+}
+
+TEST(ImageTextures, AStretchedImageIsAsDetailedAsItsMostStretchedSideNeeds) {
+    TextAtlas atlas;
+    const OwnedImage image(1, 2000, 1000);
+    const auto place = atlas.place_image(image.source, 400, 900); // The width alone would do as a sprite.
+    ASSERT_TRUE(place.has_value());
+    EXPECT_NE(place->texture, 0u);
+    EXPECT_EQ(atlas.image_textures().all().at(0).width, 2000u);
+}
+
+TEST(ImageTextures, NoSideIsLongerThanADeviceTakes) {
+    TextAtlas atlas;
+    const OwnedImage panorama(1, 10000, 20);
+    const auto* own = textureFor(atlas, panorama, 10000);
+    ASSERT_NE(own, nullptr);
+    EXPECT_EQ(own->width, 2500u);
+    EXPECT_EQ(own->height, 5u);
+}
+
+TEST(ImageTextures, AFrameLikeTheLastUploadsNothing) {
+    TextAtlas atlas;
+    const OwnedImage image(1, 1200, 900);
+    const uint32_t id = textureFor(atlas, image, 1200)->id;
+    EXPECT_TRUE(atlas.is_color_dirty());
+    atlas.clear_color_dirty();
+    EXPECT_FALSE(atlas.is_color_dirty());
+    EXPECT_TRUE(atlas.image_textures().all().at(0).pixels.empty()); // Held by the GPU alone.
+    for (int frame = 0; frame < 3; ++frame) {
+        atlas.begin_frame();
+        EXPECT_EQ(textureFor(atlas, image, 1200)->id, id);
+        EXPECT_FALSE(atlas.is_color_dirty());
+    }
+}
+
+// An image that grows and shrinks about a size at which another texture would do.
+TEST(ImageTextures, AnAnimatedSizeDoesNotMakeATextureAFrame) {
+    TextAtlas atlas;
+    const OwnedImage image(1, 4000, 4000);
+    std::map<uint32_t, int> ids;
+    for (int frame = 0; frame < 200; ++frame) {
+        atlas.begin_frame();
+        ids[textureFor(atlas, image, 2000.0f + 150.0f * std::sin(frame * 0.3f))->id]++;
+    }
+    EXPECT_LE(ids.size(), 2u);
+
+    // All the way in from a thumbnail: a texture for each doubling.
+    TextAtlas zoomed;
+    std::map<uint32_t, int> steps;
+    for (float side = 100; side < 4000; side *= 1.03f) {
+        zoomed.begin_frame();
+        if (const auto* own = textureFor(zoomed, image, side)) steps[own->id]++;
+    }
+    EXPECT_EQ(steps.size(), 3u); // 1000, 2000, 4000
+}
+
+TEST(ImageTextures, WhatWasUnusedForLongestGoesAndTheBoundHolds) {
+    TextAtlas atlas;
+    atlas.set_max_image_texture_bytes(megabytes(12)); // Three of 1024 x 1024.
+    std::vector<OwnedImage> images;
+    for (uint32_t i = 1; i <= 4; ++i) images.emplace_back(i, 1024, 1024);
+    std::vector<uint32_t> ids;
+    for (int i = 0; i < 3; ++i) {
+        atlas.begin_frame();
+        ids.push_back(textureFor(atlas, images[i], 1024)->id);
+    }
+    atlas.begin_frame();
+    EXPECT_EQ(textureFor(atlas, images[0], 1024)->id, ids[0]);
+    atlas.begin_frame();
+    EXPECT_NE(textureFor(atlas, images[3], 1024), nullptr); // In place of the second.
+    EXPECT_EQ(atlas.image_textures().bytes(), megabytes(12));
+    EXPECT_EQ(textureFor(atlas, images[0], 1024)->id, ids[0]);
+    EXPECT_EQ(textureFor(atlas, images[2], 1024)->id, ids[2]);
+
+    // Back again it is another texture, by another id.
+    atlas.begin_frame();
+    const uint32_t again = textureFor(atlas, images[1], 1024)->id;
+    EXPECT_GT(again, ids[2]);
+    EXPECT_LE(atlas.image_textures().bytes(), megabytes(12));
+}
+
+TEST(ImageTextures, WhatThisFrameUsesStaysAndTheRestIsDrawnWithLessDetail) {
+    TextAtlas atlas;
+    atlas.set_max_image_texture_bytes(megabytes(20));
+    const OwnedImage first(1, 2048, 2048), second(2, 2048, 2048), third(3, 1024, 1024);
+    std::vector<uint32_t> before;
+    for (int frame = 0; frame < 4; ++frame) {
+        atlas.begin_frame();
+        const auto* a = textureFor(atlas, first, 2048);
+        ASSERT_NE(a, nullptr);
+        EXPECT_EQ(a->width, 2048u); // 16 MB.
+        const uint32_t a_id = a->id;
+        const auto* b = textureFor(atlas, second, 2048);
+        ASSERT_NE(b, nullptr);
+        EXPECT_EQ(b->width, 1024u); // The 4 MB left.
+        const uint32_t b_id = b->id;
+        EXPECT_EQ(textureFor(atlas, third, 1024), nullptr); // Nothing left: the atlas's sprite.
+        EXPECT_EQ(atlas.image_textures().bytes(), megabytes(20));
+        EXPECT_EQ(atlas.shortfall().count, 0u);
+        // And it settles: the next frame draws the same again and uploads nothing.
+        if (frame > 0) {
+            EXPECT_EQ((std::vector<uint32_t>{a_id, b_id}), before);
+            EXPECT_FALSE(atlas.is_color_dirty());
+        }
+        before = {a_id, b_id};
+        atlas.clear_color_dirty();
+    }
+}
+
+TEST(ImageTextures, OneImageShownAtTwoSizesHasATextureForEach) {
+    TextAtlas atlas;
+    const OwnedImage image(1, 3000, 3000);
+    const auto* large = textureFor(atlas, image, 3000);
+    EXPECT_EQ(large->width, 3000u);
+    const uint32_t large_id = large->id;
+    const auto* small = textureFor(atlas, image, 600);
+    ASSERT_NE(small, nullptr);
+    EXPECT_EQ(small->width, 750u); // Sampling the large one five to one would shimmer.
+    EXPECT_EQ(textureFor(atlas, image, 3000)->id, large_id);
+}
+
+TEST(ImageTextures, ARendererThatLostThemGetsThemAnew) {
+    TextAtlas atlas;
+    const OwnedImage image(1, 1200, 900);
+    const uint32_t id = textureFor(atlas, image, 1200)->id;
+    atlas.clear_color_dirty();
+    atlas.mark_all_dirty();
+    atlas.begin_frame();
+    const auto* own = textureFor(atlas, image, 1200);
+    ASSERT_NE(own, nullptr);
+    EXPECT_NE(own->id, id);
+    EXPECT_FALSE(own->pixels.empty());
+}
+
+TEST(ImageTextures, WithoutPixelsThereIsNothingToDraw) {
+    TextAtlas atlas;
+    ImageSource image{TextAtlas::image_key(1), 1200, 900, nullptr, 0};
+    EXPECT_FALSE(atlas.place_image(image, 1200, 900).has_value());
+    EXPECT_FALSE(atlas.place_image({}, 0, 0).has_value());
+}
+
 } // namespace
 } // namespace valdi_glass

@@ -194,15 +194,25 @@ export const quadFlagsKeycap = flags => ((flags >>> 3) & 0x1) !== 0;
 // What the Wasm host exports: the frame header and one batch descriptor.
 
 // One DrawBatch as the Web compositor reads it.
-// DrawBatch::texture_id is not exported: the Wasm host has no external textures, and the Web
-// compositor draws every PolySprite batch from the colour atlas.
+// DrawBatch::texture_id is not exported: the Wasm host has no external textures.
 export const BatchDesc = Object.freeze({
-  BYTES: 16,
-  WORDS: 4,
+  BYTES: 20,
+  WORDS: 5,
   KIND: 0, // BatchKind
   OFFSET: 1,
   COUNT: 2,
   LAYER: 3, // CompositorLayer
+  IMAGE_TEXTURE: 4, // PolySprite: WasmImageTexture::id it is drawn from; 0 for the colour atlas
+});
+// One image with a texture of its own (ImageTextures::Texture). The renderer holds a texture for
+// each one listed and for no other; an id is never used again for another picture.
+export const ImageTexture = Object.freeze({
+  BYTES: 16,
+  WORDS: 4,
+  ID: 0,
+  WIDTH: 1,
+  HEIGHT: 2,
+  PIXELS_PTR: 3, // RGBA8, sRGB, straight alpha, tightly packed; 0 once neovaldi_clear_atlas_dirty has said they are uploaded
 });
 // One step of a frame plan. `kind` says which of the other members mean something; the rest are zero.
 // Rectangles are in texels of the target the step writes, x1 and y1 exclusive. A draw with an empty
@@ -228,8 +238,8 @@ export const PlanStep = Object.freeze({
 });
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
 export const SceneHeader = Object.freeze({
-  BYTES: 208,
-  WORDS: 52,
+  BYTES: 216,
+  WORDS: 54,
   VIEWPORT_W: 0,
   VIEWPORT_H: 1,
   SCALE_FACTOR: 2,
@@ -281,6 +291,8 @@ export const SceneHeader = Object.freeze({
   EDGE_BOTTOM_R: 48, // the same along the bottom edge
   EDGE_BOTTOM_G: 49,
   EDGE_BOTTOM_B: 50,
+  IMAGE_TEXTURES_PTR: 51, // WasmImageTexture[]
+  IMAGE_TEXTURES_COUNT: 52,
 });
 
 // The instance arrays, as the scene builder fills them and the shader reads them.

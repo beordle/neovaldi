@@ -501,31 +501,34 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
         emitTextLayer(*textLayer, space, effOpacity, clipId, effVibrancy, outScene, atlas);
     } else if (imageLayer != nullptr && imageLayer->getImage() != nullptr && imageLayer->getImage()->getSkValue() != nullptr) {
         const auto& skImg = *imageLayer->getImage()->getSkValue();
-        const uint64_t spriteKey = valdi_glass::TextAtlas::image_key(skImg.uniqueID());
-        const valdi_glass::GlyphEntry* ge = atlas.use(spriteKey);
-        if (!ge && skImg.pixelData() != nullptr) {
-            ge = atlas.insert_rgba_sprite(spriteKey, skImg.width(), skImg.height(), skImg.pixelData()->bytes(), skImg.rowBytes());
-        }
-        if (ge != nullptr && ge->width > 0 && ge->height > 0) {
-            Rect localBounds = Rect::makeXYWH(0, 0, w, h);
-            Rect fit = localBounds.makeFittingSize(
-                Size::make(static_cast<Scalar>(skImg.width()), static_cast<Scalar>(skImg.height())),
-                imageLayer->getFittingSizeMode());
+        Rect localBounds = Rect::makeXYWH(0, 0, w, h);
+        Rect fit = localBounds.makeFittingSize(
+            Size::make(static_cast<Scalar>(skImg.width()), static_cast<Scalar>(skImg.height())),
+            imageLayer->getFittingSizeMode());
+        const auto shown = space.place({fit.x(), fit.y(), fit.width(), fit.height()});
+        const valdi_glass::ImageSource source{
+            valdi_glass::TextAtlas::image_key(skImg.uniqueID()),
+            static_cast<uint32_t>(std::max(skImg.width(), 0)),
+            static_cast<uint32_t>(std::max(skImg.height(), 0)),
+            skImg.pixelData() != nullptr ? skImg.pixelData()->bytes() : nullptr,
+            skImg.rowBytes(),
+        };
+        if (const auto picture = atlas.place_image(source, shown.box.w * outScene.scale_factor, shown.box.h * outScene.scale_factor)) {
             const auto placed = space.place(bounds);
             uint32_t imgClip = clipId;
             if (fit.x() < 0.0f || fit.y() < 0.0f || fit.width() > w || fit.height() > h) {
                 imgClip = outScene.push_child_clip(clipId, placed.box, uniformRadius, opt.squircle_n, placed.rotation);
             }
             valdi_glass::PolySpriteInstance ps{};
-            valdi_glass::set_place(ps, space.place({fit.x(), fit.y(), fit.width(), fit.height()}));
-            valdi_glass::set_atlas_place(ps, *ge);
+            valdi_glass::set_place(ps, shown);
+            valdi_glass::set_atlas_place(ps, *picture);
             if (imageLayer->shouldFlip()) std::swap(ps.u0, ps.u1);
             valdi_glass::mirror_picture(ps, space);
             ps.opacity = effOpacity;
             ps.radius = uniformRadius;
             ps.squircle_n = opt.squircle_n;
             ps.clip_id = imgClip;
-            outScene.push_poly_sprite(ps, 0);
+            outScene.push_image_sprite(ps, picture->texture);
         }
     } else if (shapeLayer != nullptr || spinnerLayer != nullptr) {
         const auto& content = layer.ensureAndGetCachedContent();
