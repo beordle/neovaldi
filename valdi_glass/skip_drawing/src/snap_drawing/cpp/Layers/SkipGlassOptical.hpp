@@ -81,6 +81,8 @@ struct SkipOpticalState {
     float edr_specular_gain = 1.35f;
     float inner_shadow_strength = 0.06f;
     float outer_stroke_alpha = 0.0f;
+    float roughness = 0.0f;         // of the face: 0 polished, 1 ground glass
+    float body_inset = 0.0f;        // pt the tint, blur and roughness take to come in from the edge
     // Velocity of the surface across the screen (pt/s), which the shader turns into a squish.
     // LayerRoot filters it once per frame step; the velX and velY attributes set it directly.
     float vel_x = 0.0f;

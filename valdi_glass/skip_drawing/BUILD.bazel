@@ -84,9 +84,9 @@ cc_test(
     name = "scene_builder_test",
     size = "small",
     srcs = [
-        "test/CarriedSpring_tests.cpp",
         "test/ImageScaling_tests.cpp",
         "test/SkipGlassSceneBuilder_tests.cpp",
+        "test/SpringAnimation_tests.cpp",
     ],
     copts = SKIP_COMPILER_FLAGS + COMMON_COMPILE_FLAGS,
     data = ["//snap_drawing:testdata/montserrat_regular.ttf"],

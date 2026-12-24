@@ -1,8 +1,9 @@
 // The page's script: puts the engine on the canvas and connects it to the browser.
 //
-//   start({ showFailure }) -> Promise
+//   start({ showFailure, screen }) -> Promise
 //     resolves once the engine runs, rejects with why it could not start. `showFailure(text)`
-//     is how the page says that it has stopped; index.html owns it, and calls start.
+//     is how the page says that it has stopped; index.html owns it, and calls start. `screen`
+//     names what is shown (SCREENS below); the gallery unless given.
 //
 // Every file is asked for relative to the module that needs it, never to the document: the
 // modules, the Wasm module, the shader and the fonts of a staged build all live in that build's
@@ -32,7 +33,7 @@
 // replacements are what run. The page sets nothing on `window` itself.
 import { SceneHeader } from './scene_abi.mjs';
 import { AUTO_LAYOUT, createViewport, followReducedMotion, followViewport } from './page_viewport.mjs';
-import { loadEngine } from './page_engine.mjs';
+import { allocCString, loadEngine } from './page_engine.mjs';
 import { blockPageZoom, createPointerInput } from './page_input.mjs';
 import { createTextInput } from './page_text_input.mjs';
 import { createKeyboardInput } from './page_keyboard.mjs';
@@ -42,6 +43,14 @@ import { createDebugPanel, showDebugPanelIfAsked } from './page_debug.mjs';
 import { startFrameLoop } from './page_frame_loop.mjs';
 import { registerServiceWorker } from './page_service_worker.mjs';
 
+// The screens beside the gallery, each a root component of valdi_tsx_app. The gallery's own path
+// is the engine's to know (GalleryRoot.hpp), so it has no entry.
+const SCREENS = {
+  console: 'ConsoleScreen@valdi_tsx_app/src/console/ConsoleScreen',
+  liquid: 'LiquidScreen@valdi_tsx_app/src/liquid/LiquidScreen',
+  play: 'PlayScreen@valdi_tsx_app/src/play/PlayScreen',
+};
+
 const canvas = document.getElementById('gpu-canvas');
 const telemetryEl = document.getElementById('telemetry');
 showDebugPanelIfAsked(telemetryEl);
@@ -50,13 +59,15 @@ const viewport = createViewport(canvas, document.getElementById('safe-area-probe
 viewport.applyToCanvas();
 blockPageZoom();
 
-async function boot(showFailure) {
+async function boot(showFailure, screen) {
   const { rhi, mod } = await loadEngine(canvas);
   window.__neovaldiHooks?.engineLoaded?.({ mod, rhi, SceneHeader });
 
   viewport.refresh();
   viewport.applyToCanvas();
-  const ok = mod._neovaldi_init(viewport.w, viewport.h, viewport.dpr, AUTO_LAYOUT);
+  const root = allocCString(mod, SCREENS[screen] ?? '');
+  const ok = mod._neovaldi_init(viewport.w, viewport.h, viewport.dpr, AUTO_LAYOUT, root);
+  mod._free(root);
   if (!ok) throw new Error('neovaldi_init returned 0');
   document.getElementById('status').hidden = true;
 
@@ -89,7 +100,7 @@ async function boot(showFailure) {
   });
 }
 
-export async function start({ showFailure }) {
+export async function start({ showFailure, screen }) {
   registerServiceWorker();
-  await boot(showFailure);
+  await boot(showFailure, screen);
 }

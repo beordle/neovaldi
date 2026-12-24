@@ -743,11 +743,11 @@ void Layer::layoutIfNeeded() {
 }
 
 void Layer::addAnimation(const String& key, const Ref<IAnimation>& animation) {
-    // Preserve C^1 physical velocity across interrupted/retargeted SpringAnimations on the same property key!
+    // A value that gets a new target on its way goes on at the velocity it has.
     if (auto* newSpring = dynamic_cast<SpringAnimation*>(animation.get())) {
         auto existing = getAnimation(key);
         if (auto* oldSpring = dynamic_cast<SpringAnimation*>(existing.get())) {
-            newSpring->inheritPhysicalVelocity(oldSpring->getPhysicalVelocity());
+            newSpring->continueFrom(*oldSpring);
         }
     }
     removeAnimation(key);

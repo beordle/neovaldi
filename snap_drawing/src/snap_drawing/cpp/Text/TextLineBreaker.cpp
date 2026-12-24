@@ -140,7 +140,12 @@ LineBreakResult breakLine(const ShapedGlyph* begin,
 
         switch (strategy) {
             case LineBreakStrategy::ByWord:
-                if (isWhitespace && !prevWasWhitespace) {
+                if (isWhitespace) {
+                    if (!prevWasWhitespace) {
+                        lastSafeBreakIt = it;
+                    }
+                } else if (it != begin && !prevWasWhitespace && !it->unsafeToBreak() && it->advanceX > 0 &&
+                           canBreakBetween((it - 1)->character(), it->character())) {
                     lastSafeBreakIt = it;
                 }
                 break;

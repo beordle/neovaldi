@@ -6,22 +6,63 @@
 
 #include "snap_drawing/cpp/Animations/Animation.hpp"
 #include "snap_drawing/cpp/Layers/Layer.hpp"
-#include "valdi_core/cpp/Utils/ConsoleLogger.hpp"
 
 #include <algorithm>
-#include <cmath>
-#include <float.h>
-#include <limits>
-
-static constexpr double kMax = std::numeric_limits<double>::max();
-static constexpr double kMin = std::numeric_limits<double>::lowest();
 
 namespace snap::drawing {
 
 SpringAnimation::SpringAnimation(double stiffness, double damping, double minVisibleChange, AnimationApplier&& applier)
-    : _applier(applier), _spring(damping, stiffness, minVisibleChange) {}
+    : SpringAnimation(stiffness,
+                      damping,
+                      minVisibleChange,
+                      {0.0},
+                      {1.0},
+                      [applier = std::move(applier)](Layer& layer, const SpringValues& values) {
+                          applier(layer, values[0]);
+                      }) {
+    _hasValues = false;
+}
+
+SpringAnimation::SpringAnimation(double stiffness,
+                                 double damping,
+                                 double minVisibleChange,
+                                 const SpringValues& from,
+                                 const SpringValues& to,
+                                 SpringValuesApplier&& applier)
+    : _spring(damping, stiffness, minVisibleChange), _to(to), _applier(std::move(applier)), _hasValues(true) {
+    _spring.setFinalPosition(0.0);
+    for (size_t i = 0; i < _offsets.size(); ++i) {
+        _offsets[i].value = from[i] - to[i];
+    }
+}
 
 SpringAnimation::~SpringAnimation() = default;
+
+void SpringAnimation::continueFrom(const SpringAnimation& previous) {
+    if (!_hasValues || !previous._hasValues) {
+        return;
+    }
+    for (size_t i = 0; i < _offsets.size(); ++i) {
+        _offsets[i].velocity = previous._offsets[i].velocity;
+    }
+}
+
+bool SpringAnimation::carry(Layer& layer, const String& key, const SpringValues& to) {
+    auto animation = layer.getAnimation(key);
+    auto* spring = dynamic_cast<SpringAnimation*>(animation.get());
+    if (spring == nullptr || !spring->_hasValues || !spring->_applier) {
+        return false;
+    }
+    if (spring->_to != to) {
+        spring->_to = to;
+        SpringValues values = to;
+        for (size_t i = 0; i < values.size(); ++i) {
+            values[i] += spring->_offsets[i].value;
+        }
+        spring->_applier(layer, values);
+    }
+    return true;
+}
 
 bool SpringAnimation::run(Layer& layer, Duration delta) {
     // Advance immediately on the very first VSync tick (zero 1-frame dead stall!):
@@ -35,34 +76,17 @@ bool SpringAnimation::run(Layer& layer, Duration delta) {
         dtMs = std::clamp(dtMs, 0.2, 50.0);
     }
 
-    if (_endRequested) {
-        if (_pendingPosition != kMax) {
-            _spring.setFinalPosition(_pendingPosition);
-            _pendingPosition = kMax;
-        }
-        _value = _spring.getFinalPosition();
-        _velocity = 0.0;
-        _endRequested = false;
-        return true;
-    }
-    if (_pendingPosition != kMax) {
-        _spring.setFinalPosition(_pendingPosition);
-        _pendingPosition = kMax;
+    bool atRest = true;
+    SpringValues values = _to;
+    for (size_t i = 0; i < _offsets.size(); ++i) {
+        auto& offset = _offsets[i];
+        offset = _spring.updateValues(offset.value, offset.velocity, dtMs);
+        atRest = atRest && _spring.isAtEquilibrium(offset.value, offset.velocity);
+        values[i] += offset.value;
     }
 
-    MassState massState = _spring.updateValues(_value, _velocity, dtMs);
-    _value = std::clamp(massState.value, kMin, kMax);
-    _velocity = massState.velocity;
-
-    if (_spring.isAtEquilibrium(_value, _velocity)) {
-        _value = _spring.getFinalPosition();
-        _velocity = 0.0;
-        _applier(layer, _value);
-        return true;
-    }
-
-    _applier(layer, _value);
-    return false;
+    _applier(layer, atRest ? _to : values);
+    return atRest;
 }
 
 void SpringAnimation::cancel(Layer& layer) {
@@ -76,11 +100,11 @@ void SpringAnimation::complete(Layer& layer) {
 void SpringAnimation::finish(Layer& layer, bool didComplete) {
     auto applier = std::move(_applier);
     _applier = nullptr;
-    // CRITICAL: Only snap to final target (1.0) on natural completion!
+    // CRITICAL: Only snap to the target on natural completion!
     // On interruption/cancel(), leave `layer` at its exact in-flight value so retargeted animations
     // (`beginFromCurrentState`) never teleport forward and backward!
     if (didComplete && applier) {
-        applier(layer, 1.0);
+        applier(layer, _to);
     }
 
     for (const auto& completion : _completions) {

@@ -44,6 +44,16 @@ export interface LiquidGlassOptics {
    */
   glassMode?: GlassMode;
   glassTint?: string;
+  /**
+   * How rough the face is, 0 (polished) to 1: ground glass scatters what is behind it until only
+   * its colors are left, and shows a fine grain. For glass that text is read on.
+   */
+  glassRoughness?: number;
+  /**
+   * Leaves the edge bare: the body of the glass, its tint, blur and roughness, comes in over this
+   * many points from it, at most the bevel's width. 0 has the body reach the edge.
+   */
+  glassBodyInset?: number;
   bevelWidth?: number;
   innerBevelWidth?: number;
   refractStrength?: number;

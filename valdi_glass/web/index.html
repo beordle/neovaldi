@@ -12,6 +12,9 @@
        are the ones beside this document. tools/stage_web_dist.sh writes the build's id here, and
        the page's files are then the ones under ./b/<id>/ and no others (see the script below). -->
   <meta name="neovaldi-build" content="dev" />
+  <!-- What the page shows when its address does not say (`?screen=`): empty is the gallery, any
+       other a name in main.mjs. A copy of the page can so be one screen of its own. -->
+  <meta name="neovaldi-screen" content="" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
@@ -234,8 +237,10 @@
       showFailure(`启动失败: ${err && err.message ? err.message : err}`);
     }
 
+    const screen = new URLSearchParams(location.search).get('screen')
+      ?? document.querySelector('meta[name="neovaldi-screen"]').content;
     import(`${buildDir}main.mjs`)
-      .then((main) => main.start({ showFailure }))
+      .then((main) => main.start({ showFailure, screen }))
       .then(() => session.clear(), startFailed);
   </script>
 </body>

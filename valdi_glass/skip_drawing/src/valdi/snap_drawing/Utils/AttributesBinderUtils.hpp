@@ -17,7 +17,7 @@
 #include "valdi/runtime/Attributes/AttributePreprocessor.hpp"
 
 #include "snap_drawing/cpp/Animations/Animation.hpp"
-#include "snap_drawing/cpp/Animations/CarriedSpringAnimation.hpp"
+#include "snap_drawing/cpp/Animations/SpringAnimation.hpp"
 #include "snap_drawing/cpp/Animations/ValueInterpolators.hpp"
 #include "snap_drawing/cpp/Utils/BorderRadius.hpp"
 
@@ -48,6 +48,12 @@ public:
                                 V value,
                                 Interpolator interpolator) const {
         if (animator == nullptr) {
+            if constexpr (std::is_arithmetic_v<V>) {
+                // A finger that takes hold of a layer still springing takes it from where it is drawn.
+                if (SpringAnimation::carry(view, attributeName, {static_cast<double>(value)})) {
+                    return;
+                }
+            }
             view.removeAnimation(attributeName);
             (view.*setter)(value);
             return;
@@ -58,6 +64,23 @@ public:
         if (from == to) {
             view.removeAnimation(attributeName);
             return;
+        }
+
+        if constexpr (std::is_arithmetic_v<V>) {
+            if (animator->isSpringAnimation()) {
+                animator->appendAnimation(
+                    Valdi::strongSmallRef(static_cast<Layer*>(&view)),
+                    Valdi::makeShared<SpringAnimation>(animator->getStiffness(),
+                                                       animator->getDamping(),
+                                                       minVisibleChange,
+                                                       SpringValues{static_cast<double>(from)},
+                                                       SpringValues{static_cast<double>(to)},
+                                                       [setter](Layer& view, const SpringValues& values) {
+                                                           (dynamic_cast<T&>(view).*setter)(static_cast<V>(values[0]));
+                                                       }),
+                    attributeName);
+                return;
+            }
         }
 
         animator->createAndAppendAnimation(
@@ -72,28 +95,6 @@ public:
     template<typename T, typename V>
     void setAnimatableAttribute(
         T& view, V (T::*getter)() const, void (T::*setter)(V), double minVisibleChange, V value) const {
-        if constexpr (std::is_same_v<V, Scalar>) {
-            const auto from = (view.*getter)();
-            if (animator == nullptr) {
-                // A finger that takes hold of a layer still springing takes it from where it is drawn.
-                if (CarriedSpringAnimation<V>::carry(view, attributeName, value)) {
-                    return;
-                }
-            } else if (animator->isSpringAnimation() && from != value) {
-                animator->appendAnimation(Valdi::strongSmallRef(static_cast<Layer*>(&view)),
-                                          CarriedSpringAnimation<V>::make(
-                                              animator->getStiffness(),
-                                              animator->getDamping(),
-                                              minVisibleChange,
-                                              from,
-                                              value,
-                                              [setter](Layer& layer, const V& held) {
-                                                  (dynamic_cast<T&>(layer).*setter)(held);
-                                              }),
-                                          attributeName);
-                return;
-            }
-        }
         setAnimatableAttribute(view,
                                getter,
                                setter,

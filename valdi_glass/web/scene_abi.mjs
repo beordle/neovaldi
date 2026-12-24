@@ -450,7 +450,9 @@ export const GlassInstance = Object.freeze({
   VEL_Y: 22,
   IS_NESTED: 23,
   CLIP_ID: 24,
-  CORNERS: 25,
+  ROUGHNESS: 25,
+  BODY_INSET: 26,
+  CORNERS: 27,
 });
 export const JfaGlassInstance = Object.freeze({
   BYTES: 96,

@@ -173,8 +173,9 @@ struct alignas(16) GlassInstance {
     float vel_x, vel_y;                // spring velocity for subtle liquid squish deformation
     uint32_t is_nested;                // bit field, see pack_glass_flags (the name predates the other bits)
     uint32_t clip_id = 0;              // a whole word, as on every other instance: a scene has as many clips as it needs
+    float roughness = 0.0f;            // of the face: 0 polished, 1 ground glass, which scatters what is behind it and shows its grain
+    float body_inset = 0.0f;           // its body (tint, blur, roughness) comes in over this many points from the edge, which is left bare
     uint32_t corners = 0;
-    uint32_t _pad0 = 0, _pad1 = 0;
 };
 
 // The material part of the flags: what a glass is made of, without where it sits.

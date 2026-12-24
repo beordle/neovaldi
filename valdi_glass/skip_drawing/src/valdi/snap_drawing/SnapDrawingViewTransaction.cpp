@@ -18,7 +18,7 @@
 #include "valdi/snap_drawing/Layers/BridgeLayer.hpp"
 
 #include "snap_drawing/cpp/Animations/Animation.hpp"
-#include "snap_drawing/cpp/Animations/CarriedSpringAnimation.hpp"
+#include "snap_drawing/cpp/Animations/SpringAnimation.hpp"
 #include "snap_drawing/cpp/Animations/ValueInterpolators.hpp"
 #include "valdi/snap_drawing/Animations/ValdiAnimator.hpp"
 #include "valdi/snap_drawing/Glass/SkipGlassLayers.hpp"
@@ -111,6 +111,13 @@ static Rect makeViewFrame(const Valdi::Frame& frame, Scalar displayScale) {
     return Rect::makeXYWH(x, y, width, height);
 }
 
+static SpringValues valuesOf(const Rect& rect) {
+    return {static_cast<double>(rect.x()),
+            static_cast<double>(rect.y()),
+            static_cast<double>(rect.width()),
+            static_cast<double>(rect.height())};
+}
+
 void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
                                               const Frame& newFrame,
                                               bool isRightToLeft,
@@ -129,13 +136,21 @@ void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
         auto fromFrame = layer->getFrame();
         Ref<IAnimation> animation;
         if (typedAnimator->isSpringAnimation()) {
-            animation = CarriedSpringAnimation<Rect>::make(
+            // Below a quarter of a pixel on the densest screens.
+            constexpr double kMinVisiblePoints = 0.05;
+            animation = Valdi::makeShared<SpringAnimation>(
                 typedAnimator->getStiffness(),
                 typedAnimator->getDamping(),
-                MIN_VISIBLE_CHANGE_PIXEL,
-                fromFrame,
-                frame,
-                [](Layer& view, const Rect& held) { view.setFrame(held); });
+                kMinVisiblePoints,
+                valuesOf(fromFrame),
+                valuesOf(frame),
+                [](Layer& view, const SpringValues& values) {
+                    // A spring passes its target, and a size has no less than nothing to go to.
+                    view.setFrame(Rect::makeXYWH(static_cast<Scalar>(values[0]),
+                                                 static_cast<Scalar>(values[1]),
+                                                 static_cast<Scalar>(std::max(values[2], 0.0)),
+                                                 static_cast<Scalar>(std::max(values[3], 0.0))));
+                });
         } else {
             animation = Valdi::makeShared<Animation>(typedAnimator->getDuration(),
                                                      typedAnimator->getInterpolationFunction(),
@@ -146,7 +161,7 @@ void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
 
         typedAnimator->appendAnimation(layer, animation, STRING_LITERAL("frame"));
     } else {
-        if (typedAnimator != nullptr || !CarriedSpringAnimation<Rect>::carry(*layer, STRING_LITERAL("frame"), frame)) {
+        if (typedAnimator != nullptr || !SpringAnimation::carry(*layer, STRING_LITERAL("frame"), valuesOf(frame))) {
             layer->removeAnimation(STRING_LITERAL("frame"));
             layer->setFrame(frame);
         }

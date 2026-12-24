@@ -94,6 +94,10 @@ build:glass_wasm --copt=-Wno-ignored-attributes
 build:glass_wasm --per_file_copt=.*Future_c\\.cpp\$@-fexceptions
 build:glass_wasm --per_file_copt=.*Logger\\.cpp\$@-fexceptions
 build:glass_wasm --valdi_drawing_backend=glass
+# bzl/valdi/common.bazelrc turns this off, which gives an archive the linker's files for its tools.
+# Emscripten's archiver is a script of its own (emar.sh) that is not among them, so in a sandbox
+# every archive fails with "emar.sh: No such file or directory".
+build:glass_wasm --incompatible_use_specific_tool_files
 # The Wasm that ships is optimised: without this the runtime, the drawing library and HarfBuzz
 # compile at -O0 and the link keeps the glue's assertions. For a build with assertions and
 # faster compiles, use glass_wasm_dbg.

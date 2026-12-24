@@ -360,12 +360,12 @@ void FramePlanner::draw_glass(const GlassScene& scene, uint32_t batch_index, Fra
     bool any_interior = false;
     if (!merged) {
         bool all_standard = true;       // GlassFg: every glass is standard Liquid.
-        bool all_standard_large = true; // GlassBg: and has no grain, a blurred body and is not compact.
+        bool all_standard_large = true; // GlassBg: and is polished, with no grain, a blurred body and is not compact.
         for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < scene.glasses.size(); ++k) {
             const GlassInstance& g = scene.glasses[k];
             const double min_side = std::min(static_cast<double>(g.w), static_cast<double>(g.h));
             if (!is_standard_liquid(g)) all_standard = false;
-            if (!(is_standard_liquid(g) && glass_frost_grain(g) == 0u && has_blurred_body(g) && !is_compact(g))) {
+            if (!(is_standard_liquid(g) && glass_frost_grain(g) == 0u && g.roughness <= 0.0f && g.body_inset <= 0.0f && has_blurred_body(g) && !is_compact(g))) {
                 all_standard_large = false;
             }
             // Geometry, not a mode: an interior draw of a glass this small covers nothing (the

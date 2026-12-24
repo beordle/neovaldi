@@ -92,7 +92,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `SurfaceViewAttributes` | 表面转发给底层图层的普通视图属性：`View` 去掉 `ref` 与 `key` |
 | `OpticalAttributes` | 每个光学图层都接受的：`squircleN`（超椭圆指数）、`backgroundColorEnd` 与 `gradAngle`（两色渐变）、`aiAura`（焦点流光）、`hasShadow` / `shadowBlur` / `shadowOffsetY` / `shadowColor`、`compositorLayer`、`clipToBounds` |
 | `CompositorLayer` | `'background' \| 'content' \| 'overlay'`：元素进合成器三层中的哪一层 |
-| `LiquidGlassOptics` | 玻璃的光学参数：`glassBlurRadius`（共享模糊金字塔的级别，0 为清晰）、`glassMode`、`glassTint`、`bevelWidth`、`innerBevelWidth`、`refractStrength`、`rimIntensity`、`edrSpecularGain`（高光高出 SDR 白的增益）、`saturation`、`vibrancyLift`、`innerShadowStrength`、`outerStrokeAlpha`、`mergeGroup`（同一非零组号的表面靠近时融成一滴）、`glassMaterial`、`materialFlags`（原始位域，只在 `glassMaterial` 叫不出名字时用）、`velX` / `velY`（速度，点每秒，用来沿运动方向拉伸） |
+| `LiquidGlassOptics` | 玻璃的光学参数：`glassBlurRadius`（共享模糊金字塔的级别，0 为清晰）、`glassMode`、`glassTint`、`glassRoughness`（表面粗糙度，0 光滑，1 为颗粒磨砂：背后只剩颜色，适合垫在要读的字下面）、`glassBodyInset`（染色、模糊和磨砂从边缘起经过多少点才到齐，边上留一圈清玻璃）、`bevelWidth`、`innerBevelWidth`、`refractStrength`、`rimIntensity`、`edrSpecularGain`（高光高出 SDR 白的增益）、`saturation`、`vibrancyLift`、`innerShadowStrength`、`outerStrokeAlpha`、`mergeGroup`（同一非零组号的表面靠近时融成一滴）、`glassMaterial`、`materialFlags`（原始位域，只在 `glassMaterial` 叫不出名字时用）、`velX` / `velY`（速度，点每秒，用来沿运动方向拉伸） |
 | `GlassMode` | `'frosted' \| 'lens'`：磨砂，或把背景清晰放大的透镜 |
 | `GlassMaterial` | `'liquid' \| 'crystal' \| 'opal' \| 'acrylic' \| 'vinyl'`：引擎的材质档，由场景 ABI 生成 |
 | `OpticalViewModel` | `SurfaceViewAttributes` + `OpticalAttributes` |
@@ -565,7 +565,7 @@ private onSort = (sort: GlassTableSort): void => {
 
 ### `GlassIcon`、`GlassIconViewModel`、`GlassIconName`
 
-库内图标集里的线条图标，画成矢量，任何尺寸都清晰。字段：`name`、`size`（所在正方形的边长，默认 20）、`color`（默认主题的 `primaryText`）、`opacity`、四个 `margin*`。
+库内图标集里的线条图标，画成矢量，任何尺寸都清晰。字段：`name`、`size`（所在正方形的边长，默认 20）、`color`（默认主题的 `primaryText`）、`fillColor`（把轮廓里面也填上，如选中标签的实心图标；默认不填）、`opacity`、四个 `margin*`。
 
 ```tsx
 <GlassIcon name="check" size={18} color={theme.accentText} />;
@@ -573,7 +573,7 @@ private onSort = (sort: GlassTableSort): void => {
 
 `rotation`（弧度）让图标转过去，在 `animate` 里改就有动画：展开的箭头、加号变叉都用它，不要换一个图标名。
 
-`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `spinner` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record` `grid` `list`。加图标是在 `GlassIconOutlines.ts` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
+`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `spinner` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record` `grid` `chat` `checklist` `cards` `mic` `waveform` `list`。加图标是在 `GlassIconOutlines.ts` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
 
 ### `GlassPlatter`、`GlassPlatterViewModel`
 
@@ -1130,6 +1130,10 @@ class Toast extends StatefulComponent<ToastViewModel, ToastState> {
 活在任何一个控件之外、变了会告诉读者的值。`current` 读值；`set(value, animation?)` 写值（与当前值 `===` 时什么都不做），给了 `animation` 读者就随那段动画一起变；`subscribe(listener)` 返回结束订阅的函数，结束之后监听器不再被调用；组件订阅时把它交给自己：`this.registerDisposable(store.subscribe(listener))`。
 
 要点：应用创建仓库一次、提供一次；Provider 的值就是仓库，应用存活期间是同一个对象（Provider 的值变了，它里面的一切都会重建）。要让读者带动画地变，把动画交给 `set`：`store.set(value, GlassMotion.settle)`，在哪里调都成立（处理器、定时器、`onViewModelUpdate`、`onRender`）：仓库等渲染器空下来，在同一个 `animate` 里把读者一起渲染。只在外面包一层 `animate` 不行：在渲染过程中（`onViewModelUpdate`、`onRender`）调 `set` 时，读者的渲染要排到这一轮之后，那时外面的 `animate` 已经结束，读者会不带动画地跳变。
+
+### `animateChange`、`GlassAnimatedOwner`
+
+`animateChange(owner, animation, change)` 带动画地执行 `change`（`owner` 的一次 `setState`），在哪里调都有效。组件自己的 `animate` 只在事件处理和定时器里有效：在 `onViewModelUpdate` 里调它时，正在进行的那次重画会把新位置直接写死，元素就瞬移过去了。跟着属性变（滚动位置、键盘高度）而动的组件用这个函数。`owner` 只要有 `renderer` 和 `isDestroyed()`（`GlassAnimatedOwner`），每个组件都满足。
 
 ### `GlassStoreListener`、`GlassAnimatedRenders`
 
