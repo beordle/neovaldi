@@ -71,12 +71,13 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
-| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassSelect`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
 | 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
 | 状态与生命周期 | `GlassStore.ts`、`GlassKeyboard.ts`、`GlassLifetime.ts` | 控件之外的值与它的读者；随组件结束的定时器、排队与 Promise |
+| 日期 | `GlassDate.ts` | 没有时间和时区的日期与它的运算 |
 | 手势 | `GlassDrag.ts` | 一根手指拖一个元素 |
 | 交互与构建 | `GlassInteraction.ts` | 人是否正在触摸或滚动，以及等他停下才做的构建 |
 
@@ -438,6 +439,38 @@ private readonly selectStore = new GlassSelectStore();
 - 打开期间字段的角色从 `button` 变成 `input`、值读作高亮的那一项。宿主会自己处理有焦点的 `button` 上的 Enter，而被列表盖住的按钮按不动，按键就丢了；`input` 的按键才会交给库。
 - 用 Tab 走进列表后焦点环在某一行上，Enter 按的是那一行；库移不动键盘焦点，所以这时方向键不动高亮，免得两处不一致。
 - 打字查找的逻辑和测试都在，但宿主目前不报告文本框之外打的字（按键 `Text`），所以在真机上还不起作用，见第 16 节「还没有的」。
+
+### `GlassCalendar`、`GlassCalendarViewModel`、`calendarHeight`
+
+一个月的日期，选中的一天填强调色。扁平，用在玻璃表面里；占满父宽，最窄 266 点。日期是 `GlassDate`（`{ year, month, day }`，月从 1 数起），不是 `Date`，见第 11 节末尾。字段：
+
+- `value`、`onChange(date)`（只在选了另一天时调用，受控）。
+- `min` / `max`（两端都可选）、`isDisabled(date)`（两端之间单独停用的天）。
+- `weekdayLabels`（七个，总是从星期日给起）、`weekStart`（一周从哪天开始：0 星期日，默认；1 星期一……）。
+- `monthTitle(month)`：给了它，顶上有月份名和前后翻月的两个按钮（读屏用 `previousMonthLabel` / `nextMonthLabel`），并且总留六周的高度，翻月时大小不变。不给就没有这一行，显示 `value` 所在的月，有几周就多高。
+- `today`：标成强调色文字的那一天。库不自己去问今天是几号：`localDate(new Date())`。
+- `accessibilityLabel`（必填）、`describeDate(date)`（必填，读屏怎么念一天）、`enabled`、`theme`。
+
+```tsx
+<GlassCalendar
+  value={this.state.date}
+  onChange={this.onDate}
+  weekStart={1}
+  weekdayLabels={['日', '一', '二', '三', '四', '五', '六']}
+  monthTitle={({ year, month }) => `${year} 年 ${month} 月`}
+  previousMonthLabel="上个月"
+  nextMonthLabel="下个月"
+  accessibilityLabel="出发日期"
+  describeDate={({ year, month, day }) => `${year} 年 ${month} 月 ${day} 日`}
+/>;
+```
+
+按键（`dateAfterKey`）：左右一天（从右到左的布局里对调），上下一周，Shift 加上下一个月（宿主不报告 Page Up / Page Down），Home / End 到这一周的两端。停用的天跳过去，往同一个方向接着找；再往前没有能选的就不动。走出这个月就换到那个月。
+
+要点：
+- 整个月是一个带值的控件，和滑块一样：Tab 只停一次，焦点环围着整片日期，按键直接移动选中的那一天，读屏听到的值是 `describeDate` 的话。库移不动键盘焦点，所以不能让焦点一天一天地走；三十个 Tab 站也没人想要。
+- 翻月只是看，不改 `value`；下一次选中（或 `value` 从外面变了）之后又显示选中那天的月份。整个月都在两端之外时，朝那边翻的按钮停用。
+- `calendarHeight(weeks, header?)` 是显示 `weeks` 周的日历的高度，给要先知道高度的面板用。
 
 ### `GlassMenuRow`、`GlassMenuRowViewModel`
 
@@ -1029,6 +1062,18 @@ class CounterLabel extends Component {
 
 要点：仓库的值由应用根据宿主上报的键盘高度和文本框位置来维持（展馆在 `TahoeGlassApp` 里做）；库不自己探测键盘。
 
+### 日期：`GlassDate`、`GlassMonth`、`GlassWeekday`、`GlassDateLimits` 与它们的运算
+
+`GlassDate` 是 `{ year, month, day }`（月 1 到 12），没有时间也没有时区：人选的一天在哪里看都是同一天，而一个时刻（`Date`）不是——一个时区的零点在另一个时区是前一天，有夏令时的地方一天也不总是 24 小时。运算都在公历上做，不经过 `Date`，所以与时区和夏令时无关；只有下面头两个函数认识时刻。
+
+- `localDate(instant)`：一个 `Date` 在本机所在的时区是哪一天；`localDate(new Date())` 就是今天。`dateAt(ms, offsetMinutes)`：同一件事，时区由调用者给（东八区是 480）。
+- `addDays(date, days)`、`addMonths(date, months)`（那个月没有这一天就取月末：1 月 31 日加一个月是 2 月 28 或 29 日）、`addToMonth(month, months)`（`GlassMonth`，`{ year, month }`）。
+- `dayNumberOf(date)`、`dateOfDayNumber(n)`：日期与“1970 年 1 月 1 日起第几天”互换；两个日期相差几天就是两数之差，存盘也可以存它。
+- `compareDates(a, b)`（可直接给 `sort`）、`sameDate(a, b)`（都是 `undefined` 也算同）、`weekdayOf(date)`（`GlassWeekday`，0 是星期日）、`isLeapYear(year)`、`daysInMonth(year, month)`。
+- `weeksOfMonth(month, weekStart?)`：一个月排成的四到六周，每周七格，月外的格子是 `undefined`。
+- `GlassDateLimits`（`{ min?, max?, isDisabled? }`）：哪些天能选；`isDateUsable(date, limits)`、`isMonthInLimits(month, limits)`（只看两端）。
+- `dateAfterKey(press, date, limits?, weekStart?)`：日历的一次按键之后是哪一天；不是日历的键返回 `undefined`。
+
 ## 12. 手势
 
 ### `DragGesture`
@@ -1207,7 +1252,7 @@ private onScroll = (event: ScrollEvent): void => {
 
 | 位置 | 内容 |
 |---|---|
-| `TahoeGlassApp.tsx` | 展馆的根。拥有主题选择、当前标签、哪个浮层在呈现、横幅和撤销提示；创建并提供所有仓库（主题、键盘、光学设置、色样、日期、下拉菜单、显示设置、放大镜、主题选择）；宿主给的 `compact` 为真时用 `GlassPager` 渲染六页（五个标签的页和组件目录），否则渲染宽屏布局 `DesktopGallery`；两种布局最后都挂同一个浮层宿主 `GalleryOverlays` |
+| `TahoeGlassApp.tsx` | 展馆的根。拥有主题选择、当前标签、哪个浮层在呈现、横幅和撤销提示；创建并提供所有仓库（主题、键盘、光学设置、色样、日期、下拉菜单、显示设置、放大镜、主题选择）；宿主给的 `compact` 为真时用 `GlassPager` 渲染六页（五个标签的页和组件目录），否则渲染宽屏布局 `DesktopGallery`；两种布局最后都挂同一个浮层宿主 `GalleryOverlays`，再上面是选择框的 `GlassSelectHost` |
 | `catalogue/` | 组件目录页：登记表、样品和页面，见下面「组件目录页」 |
 | `pages/` | 每个标签一页（`ControlCenterTab`、`ControlsTab`、`ModalsTab`、`ListTab`、`InteractiveTab`），以及宽屏布局 `DesktopGallery`。页只是把展品排起来，把根给的回调分下去 |
 | `exhibits/` | 展品，一种材质或一种控件一个。`Exhibit.ts` 是拥有自己状态的展品的基类和 `ExhibitMemory`；`ExhibitCard.tsx` 是展品所在的玻璃卡片 |
@@ -1296,6 +1341,7 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 | 滑块（四种） | `input`，带 `accessibilityValue` | Valdi 没有「可调的值」这个类别，带值的只有 `input`。宿主核心把不是文本框的 `input` 认作滑块：能聚焦，Enter、空格和读屏的「激活」都不去点它（在它正中点一下会把值设到一半）。Web 上是 `role="slider"`，值是 `aria-valuetext`，是百分数时另有 `aria-valuenow` |
 | `GlassToggle` | `checkbox` | 选中与否就是开关 |
 | 分段、标签页 | `radio` | 几个里选中的那一个；方向键在它们之间移动 |
+| `GlassCalendar` 的整片日期 | `input`，带 `accessibilityValue` | 标签与选中的那一天；各天不单独出现 |
 | `GlassSelect` | `button`，带 `accessibilityValue`；列表打开时是 `input` | 标签与当前选择；打开时是高亮的那一项 |
 | `GlassStepper` 的两半 | `button`，带 `accessibilityValue` | 各读各的标签和当前值 |
 

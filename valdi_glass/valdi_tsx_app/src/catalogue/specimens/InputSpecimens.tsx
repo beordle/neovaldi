@@ -1,5 +1,7 @@
+import { GlassCalendar, calendarHeight } from 'glass_kit/src/GlassCalendar';
 import { GlassCapsuleSlider } from 'glass_kit/src/GlassCapsuleSlider';
 import { GlassChip } from 'glass_kit/src/GlassChip';
+import { GlassDate, GlassMonth, weekdayOf } from 'glass_kit/src/GlassDate';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassLoupeSlider } from 'glass_kit/src/GlassLoupeSlider';
 import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
@@ -573,6 +575,60 @@ export class GlassSelectSpecimen extends StatefulComponent<{}, SelectSpecimenSta
       </SpecimenCase>
       <SpecimenCase caption="没有选项" height={CONTROL_ROW_HEIGHT} last={true}>
         <GlassSelect options={NO_OPTIONS} onChange={this.ignore} placeholder="点了不打开" accessibilityLabel="目录样品：没有选项的选择框" />
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassCalendar ---
+
+const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+const CALENDAR_TODAY: GlassDate = { year: 2026, month: 12, day: 24 };
+const CALENDAR_MIN: GlassDate = { year: 2026, month: 11, day: 9 };
+const CALENDAR_MAX: GlassDate = { year: 2027, month: 2, day: 19 };
+/** Wide enough for its days, and no wider than a panel that holds one. */
+const CALENDAR_MAX_WIDTH = 320;
+const CALENDAR_HEIGHT = calendarHeight(6, true);
+
+export const GLASS_CALENDAR_SPECIMEN_HEIGHT = rowsHeight(CALENDAR_HEIGHT);
+
+interface CalendarSpecimenState {
+  date: GlassDate;
+}
+
+/** The calendar with a header: weeks from Monday, weekends out of use, today marked, and an end to both sides. */
+export class GlassCalendarSpecimen extends StatefulComponent<{}, CalendarSpecimenState> {
+  state: CalendarSpecimenState = { date: { year: 2026, month: 12, day: 31 } };
+
+  private onDate = (date: GlassDate): void => {
+    this.setState({ date });
+  };
+
+  private isWeekend = (date: GlassDate): boolean => weekdayOf(date) === 0 || weekdayOf(date) === 6;
+  private monthTitle = ({ year, month }: GlassMonth): string => `${year} 年 ${month} 月`;
+  private describe = ({ year, month, day }: GlassDate): string => `${year} 年 ${month} 月 ${day} 日`;
+
+  onRender(): void {
+    const { date } = this.state;
+    <SpecimenRow height={CALENDAR_HEIGHT} last={true}>
+      <SpecimenCase caption={`周一起 · 周末停用 · ${this.describe(date)}`} height={CALENDAR_HEIGHT} align="flex-start" last={true}>
+        <layout width="100%" maxWidth={CALENDAR_MAX_WIDTH}>
+          <GlassCalendar
+            value={date}
+            onChange={this.onDate}
+            today={CALENDAR_TODAY}
+            min={CALENDAR_MIN}
+            max={CALENDAR_MAX}
+            isDisabled={this.isWeekend}
+            weekStart={1}
+            weekdayLabels={WEEKDAYS}
+            monthTitle={this.monthTitle}
+            previousMonthLabel="目录样品：上个月"
+            nextMonthLabel="目录样品：下个月"
+            accessibilityLabel="目录样品：日期"
+            describeDate={this.describe}
+          />
+        </layout>
       </SpecimenCase>
     </SpecimenRow>;
   }

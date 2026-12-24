@@ -49,10 +49,12 @@ import {
   GlassToggleSpecimen,
   GLASS_CAPSULE_SLIDER_SPECIMEN_HEIGHT,
   GLASS_CHIP_SPECIMEN_HEIGHT,
+  GLASS_CALENDAR_SPECIMEN_HEIGHT,
   GLASS_SELECT_SPECIMEN_HEIGHT,
   GLASS_STEPPER_SPECIMEN_HEIGHT,
   GlassCapsuleSliderSpecimen,
   GlassChipSpecimen,
+  GlassCalendarSpecimen,
   GlassSelectSpecimen,
   GlassStepperSpecimen,
 } from './specimens/InputSpecimens';
@@ -229,6 +231,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <GlassSelectSpecimen />;
+    },
+  },
+  GlassCalendar: {
+    height: GLASS_CALENDAR_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassCalendarSpecimen />;
     },
   },
   GlassTabBar: {

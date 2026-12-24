@@ -36,7 +36,7 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
   };
 
   onRender(): void {
-    const selectedDay = this.dateSource.resolve();
+    const { year, month, day } = this.dateSource.resolve();
     const { choice: menuChoice, badgeCount } = this.pullMenuSource.resolve();
     const theme = this.themeSource.resolve();
     const { primaryText, secondaryText } = theme;
@@ -55,7 +55,7 @@ export class PickerTriggersExhibit extends Component<PickerTriggersViewModel> {
       >
         <label {...type.title} value="DatePicker · 日历" color={primaryText} />
         <layout flexDirection="row" alignItems="center" height={type.caption.height}>
-          <label {...type.caption} value={`2026年12月${selectedDay}日`} color={theme.accentText} />
+          <label {...type.caption} value={`${year}年${month}月${day}日`} color={theme.accentText} />
           <GlassIcon name="chevronDown" size={11} color={theme.accentText} marginLeft={2} />
         </layout>
       </ExhibitCard>

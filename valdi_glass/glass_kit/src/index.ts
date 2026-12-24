@@ -30,10 +30,31 @@ export { GlassBanner } from './GlassBanner';
 export type { GlassBannerViewModel } from './GlassBanner';
 export { GlassButton } from './GlassButton';
 export type { GlassButtonOptics, GlassButtonViewModel } from './GlassButton';
+export { GlassCalendar, calendarHeight } from './GlassCalendar';
+export type { GlassCalendarViewModel } from './GlassCalendar';
 export { GlassCapsuleSlider } from './GlassCapsuleSlider';
 export type { GlassCapsuleSliderViewModel } from './GlassCapsuleSlider';
 export { GlassChip } from './GlassChip';
 export type { GlassChipViewModel } from './GlassChip';
+export {
+  addDays,
+  addMonths,
+  addToMonth,
+  compareDates,
+  dateAfterKey,
+  dateAt,
+  dateOfDayNumber,
+  dayNumberOf,
+  daysInMonth,
+  isDateUsable,
+  isLeapYear,
+  isMonthInLimits,
+  localDate,
+  sameDate,
+  weekdayOf,
+  weeksOfMonth,
+} from './GlassDate';
+export type { GlassDate, GlassDateLimits, GlassMonth, GlassWeekday } from './GlassDate';
 export { GlassDeferred } from './GlassDeferred';
 export type { GlassDeferredViewModel } from './GlassDeferred';
 export { DragGesture, DraggableComponent } from './GlassDrag';
