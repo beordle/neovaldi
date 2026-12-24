@@ -7,9 +7,11 @@
 #include "valdi/runtime/IRuntimeListener.hpp"
 #include "valdi/runtime/Interfaces/IDiskCache.hpp"
 #include "valdi/runtime/Interfaces/IResourceLoader.hpp"
+#include "valdi/runtime/Interfaces/IViewTransaction.hpp"
 #include "valdi/runtime/Resources/ZStdUtils.hpp"
 #include "valdi/runtime/Runtime.hpp"
 #include "valdi/runtime/RuntimeManager.hpp"
+#include "valdi/runtime/Views/ViewTransactionScope.hpp"
 #include "valdi/standalone_runtime/BridgeModules/DeviceModule.hpp"
 #include "valdi_core/cpp/Resources/StaticResourceRegistry.hpp"
 #include "valdi_core/cpp/Utils/FlatMap.hpp"
@@ -170,8 +172,6 @@ bool holdsFocus(Valdi::ViewNode& node) {
     return node.isAccessibilityFocusable() && isInteractiveRole(roleOf(node));
 }
 
-Valdi::Frame clippedTo(const Valdi::Frame& frame, float width, float height) {
-    const float left = std::max(frame.x, 0.0f);
 // Where `node` shows on the surface now, in points from its top left: what the focus ring and a
 // synthetic press go by. A node with a view is where its layer is, which has every scroll offset
 // and transform on the way up, rotation too, and a frame that is being animated as far as it
@@ -187,6 +187,8 @@ Valdi::Frame visualFrameInRoot(const Valdi::ViewNode& node) {
     return node.computeVisualFrameInRoot();
 }
 
+Valdi::Frame clippedTo(const Valdi::Frame& frame, float width, float height) {
+    const float left = std::max(frame.x, 0.0f);
     const float top = std::max(frame.y, 0.0f);
     const float right = std::min(frame.x + frame.width, width);
     const float bottom = std::min(frame.y + frame.height, height);
@@ -529,8 +531,9 @@ bool EngineSession::boot() {
     _runtimeManager->postInit();
 
     _viewManagerContext = _runtimeManager->createViewManagerContext(*_viewManager, false);
-    // TODO(PLAN.md B8 H2): the runtime keeps the density it is created with; apply() does not
-    // update it when the surface's density changes.
+    // The runtime uses this only to choose among the density variants of a module's images, once
+    // per module, and has no way to change it. Everything drawn at the surface's density follows
+    // apply() instead; see relayoutForDensity().
     _runtime = _runtimeManager->createRuntime(_resourceLoader, static_cast<double>(_metrics.density));
     _runtime->setListener(_runtimeListener);
     // Before the root mounts: the kit imports the bridge as it loads.
@@ -693,6 +696,7 @@ void EngineSession::apply(const SurfaceMetrics& metrics) {
     }
     const SurfaceMetrics next = metrics.sanitized();
     const bool surfaceChanged = !next.sameSurface(_metrics);
+    const bool densityChanged = next.density != _metrics.density;
     _metrics = next;
 
     if (surfaceChanged) {
@@ -705,12 +709,57 @@ void EngineSession::apply(const SurfaceMetrics& metrics) {
         // Mounting laid the tree out already.
         return;
     }
+    if (densityChanged) {
+        relayoutForDensity();
+    }
     if (surfaceChanged) {
         layoutTree();
         drain();
         ensureRootLayerAttached();
         markDirty();
     }
+    if (densityChanged) {
+        placeViewsOnPixelGrid();
+    }
+}
+
+// Has everything measured or resolved in pixels done again at the density in force, by the layout
+// that follows: text is measured with fonts of whole pixels, and a text shadow is kept in pixels.
+// Glyphs and emoji need nothing: both are kept by the pixel size they were drawn at, so the new
+// density asks for new ones.
+void EngineSession::relayoutForDensity() {
+    static const std::vector<Valdi::StringBox> kResolvedInPixels = {STRING_LITERAL("textShadow")};
+    _viewNodeTree->scheduleReapplyAttributesRecursive(kResolvedInPixels, /* invalidateMeasure */ true);
+}
+
+namespace {
+
+// Gives the view of every node under `parent` its frame again. The rules are those by which the
+// runtime itself hands a view its frame.
+void placeViews(Valdi::ViewNode& parent, Valdi::ViewTransactionScope& scope) {
+    for (auto* child : parent) {
+        if (child->hasView() && !child->parentManagesChildFrames()) {
+            scope.transaction().setViewFrame(
+                child->getView(), child->getViewFrame(), child->isRightToLeft(), nullptr);
+        }
+        placeViews(*child, scope);
+    }
+}
+
+} // namespace
+
+// A view's frame is rounded to whole pixels when it is given to the view, and the runtime gives
+// it again only when the layout changed, which another density alone does not do: an edge that
+// was on a pixel would stay between two. A frame being animated goes to where it was headed.
+void EngineSession::placeViewsOnPixelGrid() {
+    _viewNodeTree->scheduleExclusiveUpdate([this]() {
+        auto root = _viewNodeTree->getRootViewNode();
+        if (root != nullptr) {
+            placeViews(*root, _viewNodeTree->getCurrentViewTransactionScope());
+        }
+    });
+    drain();
+    markDirty();
 }
 
 void EngineSession::setKeyboardInset(float bottomPts) {

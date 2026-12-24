@@ -196,6 +196,8 @@ private:
     void syncDeviceModule();
     void mountRoot();
     bool syncRootViewModel();
+    void relayoutForDensity();
+    void placeViewsOnPixelGrid();
     void syncKeyboardMetrics();
     void onContextRendered();
     void onContextLayoutBecameDirty();

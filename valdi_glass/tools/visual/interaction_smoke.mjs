@@ -31,7 +31,9 @@
 // What it does not cover: drags of sliders and sheets, the keyboard and focus order, text
 // entry beyond a few letters, and anything that needs a real GPU or a real finger.
 import fs from 'node:fs';
-import { DESKTOP, PHONE, Report, Session, checkOpensAndCloses, checkShowsAndGoes, launchBrowser, sleep } from './smoke_lib.mjs';
+import {
+  DESKTOP, PHONE, Report, Session, changedShare, checkOpensAndCloses, checkShowsAndGoes, decodePng, launchBrowser, sleep,
+} from './smoke_lib.mjs';
 
 const args = process.argv.slice(2);
 const option = name => {
@@ -879,6 +881,55 @@ const toCatalogue = {
   },
 };
 
+// --- The density of the screen ---
+
+/**
+ * The page's density changed under the running engine, as when a window is dragged to another
+ * display, and changed back. The canvas must follow at once, and what is left at the end must be
+ * the very picture of the start: whatever kept its old density, text that was not measured again
+ * or an edge that was not put back on a pixel, shows there.
+ */
+const DENSITY = [
+  ['changes-while-running-and-back', async (session, id) => {
+    const { width, height } = session.viewport;
+    // Straight from the browser: a screenshot of the page object's puts its own density back.
+    const picture = async name => {
+      const capture = async () => Buffer.from((await session.cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
+      let previous = await capture();
+      for (let attempt = 0; attempt < 20; attempt++) {
+        await sleep(1200);
+        const current = await capture();
+        const same = current.equals(previous);
+        previous = current;
+        if (same) break;
+      }
+      fs.writeFileSync(`${session.outDir}/${id}-${name}.png`, previous);
+      return decodePng(previous);
+    };
+    const showAt = async (deviceScaleFactor, canvasWidth) => {
+      await session.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
+      await session.waitFor(
+        async () => (await session.page.evaluate(() => document.getElementById('gpu-canvas').width)) === canvasWidth,
+        10000, 300, `a canvas ${canvasWidth} pixels wide at density ${deviceScaleFactor}`);
+    };
+    await showAt(2, width * 2);
+    const before = await picture('0-before');
+    const namesBefore = (await session.tree()).map(node => node.name).join('|');
+    await showAt(3, width * 3);
+    const denser = await picture('1-denser');
+    await showAt(2, width * 2);
+    const after = await picture('2-back');
+    const share = changedShare(before, after);
+    if (share > 0) {
+      throw new Error(`${(share * 100).toFixed(2)}% of the picture is not what it was before the density changed and came back`);
+    }
+    if ((await session.tree()).map(node => node.name).join('|') !== namesBefore) {
+      throw new Error('the page does not have the elements it had');
+    }
+    return `drawn at ${denser.width} by ${denser.height} pixels in between, and the same picture after`;
+  }],
+];
+
 /**
  * The groups of each viewport: a name, how to get from a newly loaded page to where its steps
  * start, and the steps. Each group has a page of its own, and a step that fails gets the
@@ -897,6 +948,7 @@ const GROUPS = {
     { name: 'deferred', enter: session => select(session, '列表'), steps: DEFERRED_BENCH },
     { name: 'names', enter: async () => {}, steps: NAMES_PHONE },
     { name: 'wheel', enter: async () => {}, steps: WHEEL_PHONE },
+    { name: 'density', enter: async () => {}, steps: DENSITY },
   ],
   desktop: [
     { name: 'catalogue', enter: toCatalogue.desktop, steps: CATALOGUE_OVERLAYS },

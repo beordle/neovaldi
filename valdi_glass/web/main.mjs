@@ -59,7 +59,7 @@ async function boot(showFailure) {
   if (!ok) throw new Error('neovaldi_init returned 0');
   document.getElementById('status').hidden = true;
 
-  followViewport(mod, viewport);
+  const viewportFollower = followViewport(mod, viewport);
   const inputEl = document.getElementById('text-input');
   const mirrorRoot = document.getElementById('accessibility');
   const textInput = createTextInput({ mod, inputEl, viewport });
@@ -73,7 +73,7 @@ async function boot(showFailure) {
   });
   const debug = createDebugPanel({ mod, rhi, viewport, panel: telemetryEl });
   startFrameLoop({
-    mod, rhi, input, textInput, accessibility, appearance, debug,
+    mod, rhi, viewport: viewportFollower, input, textInput, accessibility, appearance, debug,
     // The engine is gone and the canvas keeps its last picture. The page says so, and input
     // no longer reaches the canvas, whose handlers would call the engine.
     onEngineStopped() {
