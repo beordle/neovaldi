@@ -16,6 +16,7 @@
 #include "valdi/standalone_runtime/BridgeModules/DeviceModule.hpp"
 #include "valdi/standalone_runtime/InMemoryDiskCache.hpp"
 #include "valdi_core/cpp/Interfaces/IBitmap.hpp"
+#include "valdi_core/cpp/Utils/ValueTypedArray.hpp"
 #include "valdi_core/cpp/Resources/StaticResourceRegistry.hpp"
 #include "valdi_core/cpp/Threading/DispatchQueue.hpp"
 #include "valdi_core/cpp/Utils/DiskUtils.hpp"
@@ -392,7 +393,7 @@ private:
 
 // What the kit asks of whichever host runs it, as the native module `glass_kit/src/GlassHostBridge`:
 // to be told of the keys the session did not act on itself, of where the focus ring goes, and of
-// whether the system is set to show less motion. The
+// whether the system is set to show less motion; and to read the colours of an image. The
 // kit registers one observer for each; the session calls them from the engine thread, never
 // synchronously across threads. It outlives the session, as the runtime holds it.
 class EngineSession::HostBridge final : public Valdi::SharedPtrRefCountable, public snap::valdi_core::ModuleFactory {
@@ -428,6 +429,23 @@ public:
                                    }
                                    return Valdi::Value();
                                })));
+        module.setMapValue("sampleImage",
+                           Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+                               [weakSelf = Valdi::weakRef(this)](
+                                   const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                                   auto done = callContext.getParameter(2).getFunctionRef();
+                                   auto self = weakSelf.lock();
+                                   if (self == nullptr || done == nullptr) {
+                                       return Valdi::Value();
+                                   }
+                                   std::lock_guard<Valdi::Mutex> guard(self->_mutex);
+                                   if (self->_imageSampler) {
+                                       self->_imageSampler(callContext.getParameter(0).getTypedRef<snap::drawing::Image>(),
+                                                           callContext.getParameter(1).toInt(),
+                                                           done);
+                                   }
+                                   return Valdi::Value();
+                               })));
         return module;
     }
 
@@ -435,6 +453,15 @@ public:
     void setFocusMover(Valdi::Function<void(int32_t)>&& mover) {
         std::lock_guard<Valdi::Mutex> guard(_mutex);
         _focusMover = std::move(mover);
+    }
+
+    // What `sampleImage` hands an image, a side in pixels and who is told, called on whichever thread
+    // the app runs on. The image is null when what the app gave is none.
+    using ImageSampler =
+        Valdi::Function<void(const Valdi::Ref<snap::drawing::Image>&, int32_t, const Valdi::Ref<Valdi::ValueFunction>&)>;
+    void setImageSampler(ImageSampler&& sampler) {
+        std::lock_guard<Valdi::Mutex> guard(_mutex);
+        _imageSampler = std::move(sampler);
     }
 
     // Whether something of the kit acts on the vertical arrows while a field is edited.
@@ -537,6 +564,7 @@ private:
     FocusIndicator _indicator;
     bool _reducedMotion = false;
     Valdi::Function<void(int32_t)> _focusMover;
+    ImageSampler _imageSampler;
     std::atomic<bool> _claimsKeysWhileEditing = false;
 };
 
@@ -605,6 +633,35 @@ Valdi::Result<Valdi::Ref<snap::drawing::Image>> imageFromPixels(IHostPlatform::D
                                  Valdi::AlphaType::AlphaTypeUnpremul,
                                  rowBytes);
     return snap::drawing::Image::makeFromPixelsData(info, Valdi::BytesView(pixels), /* shouldCopy */ false);
+}
+
+// The most pixels each way an app may ask to read an image as: it is for an image's colours.
+constexpr int32_t kMaxSampleSide = 256;
+
+// `image` squeezed into `side` by `side` pixels, as a Uint8Array of RGBA; undefined when it has none.
+Valdi::Value sampledPixels(snap::drawing::Image* image, int32_t side) {
+    if (image == nullptr || side <= 0) {
+        return Valdi::Value::undefined();
+    }
+    side = std::min(side, kMaxSampleSide);
+    const size_t rowBytes = static_cast<size_t>(side) * 4u;
+    auto bitmap = image->toConvertedBitmap(Valdi::BitmapInfo(
+        side, side, Valdi::ColorType::ColorTypeRGBA8888, Valdi::AlphaType::AlphaTypeUnpremul, rowBytes));
+    const auto* from = bitmap != nullptr ? static_cast<const Valdi::Byte*>(bitmap->lockBytes()) : nullptr;
+    if (from == nullptr) {
+        return Valdi::Value::undefined();
+    }
+    const size_t fromRowBytes = bitmap->getInfo().rowBytes;
+    std::vector<Valdi::Byte> rgba;
+    rgba.reserve(rowBytes * static_cast<size_t>(side));
+    for (int32_t row = 0; row < side; row++) {
+        const auto* line = from + static_cast<size_t>(row) * fromRowBytes;
+        rgba.insert(rgba.end(), line, line + rowBytes);
+    }
+    bitmap->unlockBytes();
+    auto bytes = Valdi::makeShared<Valdi::Bytes>();
+    bytes->assignVec(std::move(rgba));
+    return Valdi::Value(Valdi::makeShared<Valdi::ValueTypedArray>(Valdi::TypedArrayType::Uint8Array, Valdi::BytesView(bytes)));
 }
 
 } // namespace
@@ -732,6 +789,13 @@ bool EngineSession::boot() {
                              }),
                              false);
     });
+    _hostBridge->setImageSampler([queue = _imageQueue](const Valdi::Ref<snap::drawing::Image>& image,
+                                                       int32_t side,
+                                                       const Valdi::Ref<Valdi::ValueFunction>& done) {
+        queue->async([image, side, done]() {
+            (*done)(Valdi::ValueFunctionFlagsNeverCallSync, {sampledPixels(image.get(), side)});
+        });
+    });
     _runtime->registerNativeModuleFactory(_hostBridge.toShared());
     // `valdi_core/src/Device`: this host has no platform integration to supply it, so it is
     // upstream's own module for such hosts, told the surface's size as it changes.
@@ -796,6 +860,7 @@ void EngineSession::teardown() {
     }
     if (_hostBridge != nullptr) {
         _hostBridge->setFocusMover({});
+        _hostBridge->setImageSampler({});
     }
     if (_cursor != CursorShape::Default) {
         _cursor = CursorShape::Default;

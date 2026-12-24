@@ -173,6 +173,22 @@ describe('an accent used as text', () => {
   }
 });
 
+describe('an accent as glass on a light theme', () => {
+  it('keeps the hue of the accent and is no greyer than white glass has to make it', () => {
+    for (const accent of ['#1D8678', '#34C759', '#6750A4', '#FF9500', '#FF2D55']) {
+      const seed = { ...LIGHT_SEED, accent };
+      const theme = makeGlassTheme(seed);
+      const card = glassOver(theme.surfaceTint, glassBackdrops(seed).middle);
+      const before = oklchOf(renderedOver(withAlpha(theme.accent, 0.62), card)).chroma;
+      for (const tint of [theme.accentTint, theme.selectionTint]) {
+        const seen = oklchOf(renderedOver(tint, card));
+        expect(seen.chroma).toBeGreaterThan(before * 1.3);
+        expect(Math.abs(((seen.hue - oklchOf(accent).hue + 540) % 360) - 180)).toBeLessThan(25);
+      }
+    }
+  });
+});
+
 describe('a scrim', () => {
   const themes = [
     { name: 'dark', seed: DARK_GLASS_SEED },

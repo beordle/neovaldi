@@ -878,6 +878,18 @@ class Badge extends Component<{ text: string; theme?: GlassTheme }> {
 3. 在展馆里加一个常驻主题：往 `valdi_tsx_app/src/theme/themes.ts` 的 `GALLERY_THEMES` 加一条 `{ label, shortLabel, pair }` 或 `generated(名字, 两字短名, recipe)`。`valdi_tsx_app/test/GalleryThemes.spec.ts` 会自动审计它。
 4. 手写 `GlassTheme`（不经 `makeGlassTheme`）也可以，但要自己用 `auditGlassTheme` 过一遍。
 
+### 自动取色：`findSourceColors`、`sourceColorsOf`、`themeRecipeOf`
+
+- `findSourceColors(picture, onColors)`：取出一张图片的主色（最多三个，最强的在前，色相各不相同）。`picture` 是 `<image>` 能显示的任何来源。加载与缩小都不在应用线程上做；返回取消函数，配合 `GlassTask.wait` 使用。加载失败时给出空数组。没有颜色的图片给出一个灰色。
+- `sourceColorsOf(rgba, most = 3)`：同一算法的纯计算部分，输入是每像素四字节的像素。
+- `themeRecipeOf(color, accent = color)`：由一个颜色得到主题配方，交给 `generateGlassThemePair` 就是深浅一对。灰色得到灰色主题。
+
+```ts
+this.reading.wait(done => findSourceColors(url, found => { colors = found; done(); }), () => {
+  if (colors.length > 0) this.themes.setPair(generateGlassThemePair(themeRecipeOf(colors[0], colors[1])));
+});
+```
+
 ### 随机配方生成器：`generateGlassThemePair`、`generateGlassThemeSeed`、`GlassThemeRecipe`、`DEFAULT_THEME_RECIPE`
 
 `generateGlassThemePair(recipe)` 由配方生成深浅一对种子，两面色相与布局相同；`generateGlassThemeSeed(recipe, isLight)` 只生成其中一面。`GlassThemeRecipe` 的字段：`seed`（整数；同一个数给出同一个主题）、`hueSpread`（0 到 1：色相可以散多开，0 是单色相，1 是色轮任意处）、`vividness`（0 柔和到 1 饱和）、`depth`（0 到 1：壁纸离本模式的极端多远、多靠近中间调）、可选的 `hue`（主色相，OKLCH 度数：30 红、70 橙、145 绿、200 青、265 蓝、330 品红）和 `accentHue`。`DEFAULT_THEME_RECIPE` 是邻近色相的配方（`hueSpread` 0.25、`vividness` 0.65、`depth` 0.4），不含 `seed`。

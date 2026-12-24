@@ -214,6 +214,7 @@ export type { GlassTextAreaViewModel } from './GlassTextArea';
 export { GlassTextField } from './GlassTextField';
 export type { GlassTextFieldViewModel } from './GlassTextField';
 export { DEFAULT_THEME_RECIPE, generateGlassThemePair, generateGlassThemeSeed } from './GlassThemeGenerator';
+export { findSourceColors, sourceColorsOf, themeRecipeOf } from './GlassSourceColor';
 export type { GlassThemeRecipe } from './GlassThemeGenerator';
 export { GlassWheelPicker } from './GlassWheelPicker';
 export type { GlassWheelPickerViewModel } from './GlassWheelPicker';

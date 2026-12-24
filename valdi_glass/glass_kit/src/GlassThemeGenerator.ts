@@ -29,6 +29,11 @@ export interface GlassThemeRecipe {
   hue?: number;
   /** The accent's hue, in OKLCH degrees. The spark's hue when absent. */
   accentHue?: number;
+  /**
+   * The most chroma the accent has, in OKLCH: 0 makes a grey theme. The wallpaper never has more
+   * than it. As much as looks right in either mode when absent.
+   */
+  accentChroma?: number;
 }
 
 /** A recipe with neighbouring hues, the kind that most reliably looks good. */
@@ -83,7 +88,8 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe, isLight: boolea
     Math.hypot((point % 3) - (glow % 3), Math.floor(point / 3) - Math.floor(glow / 3)) / Math.hypot(2, 2);
   const baseLightness = isLight ? 0.95 - 0.1 * depth : 0.12 + 0.16 * depth;
   const glowLift = isLight ? -0.05 : 0.2;
-  const baseChroma = isLight ? 0.02 + 0.07 * vividness : 0.05 + 0.13 * vividness;
+  const mostChroma = recipe.accentChroma ?? Infinity;
+  const baseChroma = Math.min(mostChroma, isLight ? 0.02 + 0.07 * vividness : 0.05 + 0.13 * vividness);
   const wallpaper: string[] = new Array<string>(9);
   ranked.forEach(({ point }, rank) => {
     const role = rank < DOMINANT_POINTS ? 0 : rank < DOMINANT_POINTS + SECONDARY_POINTS ? 1 : 2;
@@ -97,7 +103,7 @@ export function generateGlassThemeSeed(recipe: GlassThemeRecipe, isLight: boolea
   // Unless the recipe names one, the accent shares the spark's hue. What makes it stand out is
   // its lightness and chroma against the wallpaper, which hold whatever the hue.
   const accentHue = recipe.accentHue ?? hues[2];
-  const accent = isLight ? oklchToHex(0.56, 0.19, accentHue) : oklchToHex(0.85, 0.15, accentHue);
+  const accent = isLight ? oklchToHex(0.56, Math.min(mostChroma, 0.19), accentHue) : oklchToHex(0.85, Math.min(mostChroma, 0.15), accentHue);
   // Cards take the dominant hue, a step lighter than the wallpaper's dark end so they read as
   // coloured glass rather than as holes.
   const surface = oklchToHex(0.3, baseChroma * 0.9, root);

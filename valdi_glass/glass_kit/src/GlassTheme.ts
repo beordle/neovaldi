@@ -287,6 +287,8 @@ const CARD_ALPHA = 0.44;
 const CHROME_ALPHA = 0.6;
 const PANEL_ALPHA = 0.84;
 const TINT_ALPHA = 0.62;
+/** A light theme's tints: denser, since what shows through is white, which takes the colour out of them. */
+const LIGHT_TINT_ALPHA = 0.78;
 const SELECTION_ALPHA = 0.25;
 /** The alpha of white that secondary text on dark glass starts from. */
 const SECONDARY_ALPHA = 0.62;
@@ -469,6 +471,34 @@ function tintFor(color: string, backdrops: readonly string[], grounds: readonly 
   return best;
 }
 
+/**
+ * A tint of `color` for glass on a light theme that carries dark ink, `alpha` dense.
+ *
+ * An accent dark enough to be a fill on a light card is a grey once white shows through it, so
+ * the tint is the same hue made lighter, as far as the glass gains colour by it. `shown` gives
+ * what a tint shows as, each beside the ground it has to stay `apart` from. The colour is kept
+ * as it is where nothing lighter holds.
+ */
+function lightTintFor(color: string, alpha: number, shown: (tint: string) => readonly { glass: string; ground: string }[], apart: number): string {
+  const { lightness: own, chroma, hue } = oklchOf(color);
+  let best = withAlpha(opaque(color), alpha);
+  let bestChroma = -1;
+  for (let lighter = own; lighter < 1; lighter += 0.01) {
+    // White takes a share of the chroma, so the tint is given that much more, up to what a screen has.
+    const tint = withAlpha(oklchToHex(lighter, chroma / alpha, hue), alpha);
+    const seen = shown(tint);
+    const reached = oklchOf(seen[0].glass).chroma;
+    if (
+      reached > bestChroma &&
+      seen.every(({ glass, ground }) => contrast(INK, glass) >= GLASS_CONTRAST.text + MARGIN && contrast(glass, ground) >= apart + MARGIN / 4)
+    ) {
+      best = tint;
+      bestChroma = reached;
+    }
+  }
+  return best;
+}
+
 export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
   const { isLight } = seed;
   const { middle, hardest } = backdropsOf(seed);
@@ -610,7 +640,18 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
 
   const backdrops = [middle, hardest];
   const grounds = [card, hardCard];
-  const accentTint = tintFor(accent, backdrops, grounds);
+  const roleTint = (color: string): Tint => {
+    const tint = tintFor(color, backdrops, grounds);
+    if (!isLight || tint.on === WHITE) {
+      return tint;
+    }
+    const onGrounds = (candidate: string) => [
+      ...grounds.map(ground => ({ glass: renderedOver(candidate, ground), ground })),
+      ...backdrops.map(ground => ({ glass: glassOver(candidate, ground), ground })),
+    ];
+    return { tint: lightTintFor(color, LIGHT_TINT_ALPHA, onGrounds, GLASS_CONTRAST.raised), on: INK };
+  };
+  const accentTint = roleTint(accent);
   const accentGlass = [...backdrops.map(b => glassOver(accentTint.tint, b)), ...grounds.map(g => renderedOver(accentTint.tint, g))];
   // A recess on tinted glass moves away from the text on it, so the text only gains: darker under white, lighter under ink.
   const accentTintRecess = firstAlpha(
@@ -624,13 +665,20 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
   // stand out from the two grounds it rides on, a track and the chrome.
   const selectionGrounds = [renderedOver(trackFill, card), chrome];
   const selectionScore = (tint: string): number => least(selectionGrounds.map(ground => contrast(renderedOver(tint, ground), ground)));
-  const selectionTint = firstAlpha(accent, SELECTION_ALPHA, isLight ? MOST_SELECTION_ALPHA : MOST_TINT_ALPHA, selectionScore, GLASS_CONTRAST.boundary + MARGIN);
+  const selectionTint = isLight
+    ? lightTintFor(
+        accent,
+        MOST_SELECTION_ALPHA,
+        tint => [...selectionGrounds, hardTrack, hardChrome].map(ground => ({ glass: renderedOver(tint, ground), ground })),
+        GLASS_CONTRAST.tinted,
+      )
+    : firstAlpha(accent, SELECTION_ALPHA, MOST_TINT_ALPHA, selectionScore, GLASS_CONTRAST.boundary + MARGIN);
   const pills = [hardTrack, hardChrome, ...selectionGrounds].map(ground => renderedOver(selectionTint, ground));
   const selectionText = least(pills.map(pill => contrast(WHITE, pill))) >= GLASS_CONTRAST.label ? WHITE : INK;
 
-  const destructiveTint = tintFor(DESTRUCTIVE, backdrops, grounds);
-  const positiveTint = tintFor(POSITIVE, backdrops, grounds);
-  const warningTint = tintFor(WARNING, backdrops, grounds);
+  const destructiveTint = roleTint(DESTRUCTIVE);
+  const positiveTint = roleTint(POSITIVE);
+  const warningTint = roleTint(WARNING);
   // Under the pointer a tint or a fill is raised a step further from the card, as a control is
   // raised from it at rest, or sunk a step where what is written on it would not read raised.
   const raised = isLight ? '#000000' : WHITE;

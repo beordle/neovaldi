@@ -72,3 +72,11 @@ export const observeFocusIndicator: ((observer: HostFocusIndicatorObserver | und
  * removes it. An observer is told at once if it is.
  */
 export const observeReducedMotion: ((observer: ((reduced: boolean) => void) | undefined) => void) | undefined;
+
+/**
+ * Reads a loaded image, as an asset load observer is given it, squeezed into `side` by `side`
+ * pixels: `done` is called once, later, with four bytes a pixel (red, green, blue and alpha, not
+ * premultiplied, sRGB), or with nothing when the image has no pixels to read. The work is done
+ * where images are loaded, not on the thread the app runs on.
+ */
+export const sampleImage: ((image: unknown, side: number, done: (rgba: Uint8Array | undefined) => void) => void) | undefined;

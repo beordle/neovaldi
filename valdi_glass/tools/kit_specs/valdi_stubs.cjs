@@ -46,6 +46,8 @@ module.exports = {
   'valdi_core/src/ValdiRuntimeProvider': { getValdiRuntime: () => runtimeWithoutTracing },
   // The device reports nothing here: a spec that needs a system setting to change hands in its own store.
   'valdi_core/src/Device': { Device: { observeDarkMode: () => ({ cancel() {} }) } },
+  // Nothing loads images here: what is made of an image's pixels is tested on pixels.
+  'valdi_core/src/Asset': {},
   // The host's side of the kit: a native module, which node has none of. With neither function
   // there, the kit observes no keys and no focus, as on a host that provides neither.
   'glass_kit/src/GlassHostBridge': {},
