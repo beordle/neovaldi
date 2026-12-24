@@ -66,7 +66,11 @@ cc_binary(
 
 cc_binary(
     name = "libvaldi_glass_android.so",
-    srcs = ["android/official_valdi_android_jni.cpp"],
+    srcs = [
+        "android/AndroidPlatformServices.cpp",
+        "android/AndroidPlatformServices.hpp",
+        "android/official_valdi_android_jni.cpp",
+    ],
     copts = ["-std=c++20", "-O2", "-fexceptions"],
     linkopts = [
         "-lvulkan",
@@ -86,6 +90,7 @@ cc_binary(
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_android_vulkan",
         "//valdi_glass:valdi_glass_renderer",
+        "//valdi_glass/host:engine_thread_queue",
         "//valdi_glass/host:host_core",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
     ],
@@ -106,7 +111,7 @@ cc_binary(
         "-sALLOW_MEMORY_GROWTH=1",
         "-sINITIAL_MEMORY=67108864",
         "-sNO_EXIT_RUNTIME=1",
-        "-sEXPORTED_FUNCTIONS=['_malloc','_free','_neovaldi_register_font','_neovaldi_init','_neovaldi_set_viewport','_neovaldi_set_safe_area','_neovaldi_set_keyboard_inset','_neovaldi_pointer_event','_neovaldi_text_input_update','_neovaldi_text_input_frame','_neovaldi_text_input_offset_at','_neovaldi_text_input_offset_after','_neovaldi_text_input_scroll','_neovaldi_text_input_commit','_neovaldi_text_input_cancel','_neovaldi_wheel_event','_neovaldi_step_frame','_neovaldi_get_header_ptr','_neovaldi_plan_frame','_neovaldi_set_retained_layers','_neovaldi_clear_atlas_dirty','_neovaldi_invalidate_presentation','_neovaldi_key_event','_neovaldi_set_accessibility_observed','_neovaldi_accessibility_revision','_neovaldi_accessibility_json','_neovaldi_accessibility_focus','_neovaldi_accessibility_activate','_neovaldi_focused_node']",
+        "-sEXPORTED_FUNCTIONS=['_malloc','_free','_neovaldi_register_font','_neovaldi_init','_neovaldi_set_viewport','_neovaldi_set_safe_area','_neovaldi_set_keyboard_inset','_neovaldi_pointer_event','_neovaldi_text_input_update','_neovaldi_text_input_frame','_neovaldi_text_input_offset_at','_neovaldi_text_input_offset_after','_neovaldi_text_input_scroll','_neovaldi_text_input_commit','_neovaldi_text_input_cancel','_neovaldi_wheel_event','_neovaldi_step_frame','_neovaldi_get_header_ptr','_neovaldi_plan_frame','_neovaldi_set_retained_layers','_neovaldi_clear_atlas_dirty','_neovaldi_invalidate_presentation','_neovaldi_key_event','_neovaldi_set_accessibility_observed','_neovaldi_accessibility_revision','_neovaldi_accessibility_json','_neovaldi_accessibility_focus','_neovaldi_accessibility_activate','_neovaldi_focused_node','_neovaldi_http_response','_neovaldi_http_failure','_neovaldi_image_decoded']",
         "-sEXPORTED_RUNTIME_METHODS=['HEAPU8','HEAPU32','HEAPF32','stringToUTF8','lengthBytesUTF8']",
     ],
     tags = ["manual"],
@@ -121,6 +126,7 @@ cc_binary(
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_scene",
         "//valdi_glass:valdi_glass_wasm",
+        "//valdi_glass/host:engine_thread_queue",
         "//valdi_glass/host:host_core",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
     ],

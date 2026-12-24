@@ -1,9 +1,13 @@
 #pragma once
 
+#include "valdi_core/HTTPRequestManager.hpp"
 #include "valdi_core/JavaScriptEngineType.hpp"
 #include "valdi_core/cpp/Context/PlatformType.hpp"
 #include "valdi_core/cpp/Interfaces/ILogger.hpp"
 #include "valdi_core/cpp/Interfaces/IMainThreadDispatcher.hpp"
+#include "valdi_core/cpp/Utils/Bytes.hpp"
+#include "valdi_core/cpp/Utils/Function.hpp"
+#include "valdi_core/cpp/Utils/Result.hpp"
 #include "valdi_core/cpp/Utils/Shared.hpp"
 #include "valdi_core/cpp/Utils/StringBox.hpp"
 #include "valdi_core/cpp/Utils/TimePoint.hpp"
@@ -13,8 +17,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace valdi_glass::host {
 
@@ -104,28 +110,32 @@ public:
         return false;
     }
 
-    // --- Bitmap image decoding (optional) ---------------------------------------------------
-    // Decodes encoded image bytes (JPEG, WebP, HEIF, AVIF, PNG, etc.) into straight-alpha
-    // RGBA8 pixels using the platform's built-in codec (BitmapFactory / ImageIO / ImageBitmap)
-    // with zero third-party binary bloat. Returns false to fall back to built-in PNG/SVG decode.
-    struct DecodedImageBitmap {
+    // --- Images and requests ------------------------------------------------------------------
+    // Both optional. The engine itself decodes PNG, and has nothing for SVG.
+
+    // Pixels as straight-alpha sRGB RGBA8, rows top to bottom with nothing between them, turned
+    // the way the image's metadata says it is to be seen.
+    struct DecodedImage {
         uint32_t width = 0;
         uint32_t height = 0;
         std::vector<uint8_t> rgba;
     };
 
-    virtual bool decodeImageBytes(const uint8_t* /*bytes*/,
-                                  size_t /*len*/,
-                                  int32_t /*preferredWidth*/,
-                                  int32_t /*preferredHeight*/,
-                                  DecodedImageBitmap& /*out*/) {
-        return false;
+    // Decodes an image (JPEG, WebP, HEIF, AVIF: whatever the operating system has a codec for),
+    // reduced to fit within `maxSide` pixels each way. Called on the queue images are loaded on,
+    // which may be kept busy with it; `completion` is called once, from any thread. It may be
+    // called after the session is gone.
+    virtual void decodeImage(const Valdi::BytesView& /*bytes*/,
+                             uint32_t /*maxSide*/,
+                             Valdi::Function<void(Valdi::Result<DecodedImage>)> completion) {
+        completion(Valdi::Error("This platform decodes no image formats of its own"));
     }
 
-    // Optional synchronous HTTP/HTTPS byte fetch called from a background worker thread
-    // for remote `<image src="https://...">` assets. Uses the platform's native HTTP stack.
-    virtual bool fetchUrlBytes(const std::string& /*url*/, std::vector<uint8_t>& /*out*/) {
-        return false;
+    // What makes the runtime's HTTP requests: remote images, and the app's own through the
+    // `valdi_http` module. Null for none. Asked for once. It bounds how many it makes at a time,
+    // and must not make its owner wait for one that is under way when it is destroyed.
+    virtual std::shared_ptr<snap::valdi_core::HTTPRequestManager> httpRequestManager() {
+        return nullptr;
     }
 
     // --- Pointer and accessibility ------------------------------------------------------------

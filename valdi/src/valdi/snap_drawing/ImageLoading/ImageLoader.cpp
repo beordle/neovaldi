@@ -44,8 +44,14 @@ private:
 ImageLoader::ImageLoader(const Valdi::Ref<Valdi::DispatchQueue>& queue,
                          Valdi::ILogger& logger,
                          size_t maxSize,
-                         bool decodesOnLoad)
-    : _queue(queue), _logger(logger), _cache(logger, maxSize), _decodesOnLoad(decodesOnLoad), _reclamationInterval(0) {}
+                         bool decodesOnLoad,
+                         FallbackDecoder fallbackDecoder)
+    : _queue(queue),
+      _logger(logger),
+      _cache(logger, maxSize),
+      _decodesOnLoad(decodesOnLoad),
+      _fallbackDecoder(std::move(fallbackDecoder)),
+      _reclamationInterval(0) {}
 
 ImageLoader::~ImageLoader() = default;
 
@@ -148,6 +154,23 @@ void ImageLoader::loadImageFromBytes(const Ref<ImageLoaderTask>& task, const Val
     }
 
     auto result = Image::make(bytes);
+    if (!result && _fallbackDecoder && !Image::isSVG(bytes)) {
+        _fallbackDecoder(bytes, [task, queue = _queue](Valdi::Result<Ref<Image>> decoded) {
+            queue->async([task, decoded = std::move(decoded)]() {
+                if (auto strongThis = task->getImageLoader().lock()) {
+                    strongThis->handleDecodeResult(task, decoded);
+                }
+            });
+        });
+        return;
+    }
+    handleDecodeResult(task, result);
+}
+
+void ImageLoader::handleDecodeResult(const Ref<ImageLoaderTask>& task, const Valdi::Result<Ref<Image>>& result) {
+    if (task->wasCanceled()) {
+        return;
+    }
     if (!result) {
         // flatten() rather than getMessage(): the SVG rasterization path rethrows with a cause, and
         // getMessage() returns only the outermost message, which would drop why the bitmap failed.
@@ -165,10 +188,9 @@ void ImageLoader::loadImageFromBytes(const Ref<ImageLoaderTask>& task, const Val
         image = image->decoded();
     }
 
-    imgResult = _cache.setCachedItemAndGetResizedImage(
-        task->getUrl(), image, task->getPreferredWidth(), task->getPreferredHeight());
-
-    handleImageLoadResult(task, imgResult);
+    handleImageLoadResult(task,
+                          _cache.setCachedItemAndGetResizedImage(
+                              task->getUrl(), image, task->getPreferredWidth(), task->getPreferredHeight()));
 }
 
 void ImageLoader::setReclamationInterval(size_t expirationTime) {

@@ -64,6 +64,7 @@ for required in \
   "page_input.mjs" \
   "page_text_input.mjs" \
   "page_keyboard.mjs" \
+  "page_network.mjs" \
   "page_accessibility.mjs" \
   "page_appearance.mjs" \
   "page_debug.mjs" \

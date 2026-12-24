@@ -8,20 +8,17 @@
 #include "valdi/runtime/Interfaces/IDiskCache.hpp"
 #include "valdi/runtime/Interfaces/IResourceLoader.hpp"
 #include "valdi/runtime/Interfaces/IViewTransaction.hpp"
-#include "valdi/runtime/Resources/AssetLoader.hpp"
-#include "valdi/runtime/Resources/AssetLoaderCompletion.hpp"
 #include "valdi/runtime/Resources/AssetLoaderManager.hpp"
 #include "valdi/runtime/Resources/ZStdUtils.hpp"
 #include "valdi/runtime/Runtime.hpp"
 #include "valdi/runtime/RuntimeManager.hpp"
 #include "valdi/runtime/Views/ViewTransactionScope.hpp"
 #include "valdi/standalone_runtime/BridgeModules/DeviceModule.hpp"
-#include "snap_drawing/cpp/Utils/Image.hpp"
-#include <fstream>
-#include <mutex>
-#include <thread>
-#include <unordered_map>
+#include "valdi/standalone_runtime/InMemoryDiskCache.hpp"
+#include "valdi_core/cpp/Interfaces/IBitmap.hpp"
 #include "valdi_core/cpp/Resources/StaticResourceRegistry.hpp"
+#include "valdi_core/cpp/Threading/DispatchQueue.hpp"
+#include "valdi_core/cpp/Utils/DiskUtils.hpp"
 #include "valdi_core/cpp/Utils/FlatMap.hpp"
 #include "valdi_core/cpp/Utils/LoggerUtils.hpp"
 #include "valdi_core/cpp/Utils/Mutex.hpp"
@@ -37,6 +34,8 @@
 #include "snap_drawing/cpp/Text/FontManager.hpp"
 #include "snap_drawing/cpp/Text/GlassFontManager.hpp"
 #include "snap_drawing/cpp/Touches/TouchEvent.hpp"
+#include "snap_drawing/cpp/Utils/Image.hpp"
+#include "valdi/snap_drawing/ImageLoading/ImageLoader.hpp"
 #include "valdi/snap_drawing/SnapDrawingViewManager.hpp"
 #include "valdi/snap_drawing/Utils/ValdiUtils.hpp"
 
@@ -511,6 +510,75 @@ private:
     std::atomic<bool> _claimsKeysWhileEditing = false;
 };
 
+namespace {
+
+// The most the decoded images nothing on screen uses may take, together with those that are used.
+constexpr size_t kImageCacheBytes = 64u * 1024u * 1024u;
+// How long an image nothing uses is kept.
+constexpr size_t kUnusedImageSeconds = 120;
+
+// What a `file://` URL reads: a file of the session, which the runtime unpacked from a module, or
+// else one of the device. What the loader downloads is offered here to be kept, and is not: the
+// image cache has the decoded image, which is bounded.
+class ReadableFiles final : public Valdi::IDiskCache {
+public:
+    explicit ReadableFiles(Valdi::Ref<Valdi::IDiskCache> sessionFiles) : _sessionFiles(std::move(sessionFiles)) {}
+
+    bool exists(const Valdi::Path& path) override {
+        return _sessionFiles->exists(path) || Valdi::DiskUtils::isFile(path);
+    }
+    Valdi::Result<Valdi::BytesView> load(const Valdi::Path& path) override {
+        if (_sessionFiles->exists(path)) {
+            return _sessionFiles->load(path);
+        }
+        if (!path.isAbsolute()) {
+            return Valdi::Error("No such file");
+        }
+        return Valdi::DiskUtils::load(path);
+    }
+    Valdi::Result<Valdi::BytesView> loadForAbsoluteURL(const Valdi::StringBox& url) override {
+        return _sessionFiles->loadForAbsoluteURL(url);
+    }
+    Valdi::Result<Valdi::Void> store(const Valdi::Path& /*path*/, const Valdi::BytesView& /*bytes*/) override {
+        return Valdi::Void();
+    }
+    Valdi::Ref<Valdi::IDiskCache> scopedCache(const Valdi::Path& path, bool allowsReadOutsideOfScope) const override {
+        return Valdi::makeShared<ReadableFiles>(_sessionFiles->scopedCache(path, allowsReadOutsideOfScope));
+    }
+    std::vector<Valdi::Path> list(const Valdi::Path& path) const override {
+        return _sessionFiles->list(path);
+    }
+    bool remove(const Valdi::Path& /*path*/) override {
+        return false;
+    }
+    Valdi::Path getRootPath() const override {
+        return _sessionFiles->getRootPath();
+    }
+    Valdi::StringBox getAbsoluteURL(const Valdi::Path& path) const override {
+        return _sessionFiles->getAbsoluteURL(path);
+    }
+
+private:
+    Valdi::Ref<Valdi::IDiskCache> _sessionFiles;
+};
+
+Valdi::Result<Valdi::Ref<snap::drawing::Image>> imageFromPixels(IHostPlatform::DecodedImage decoded) {
+    const size_t rowBytes = static_cast<size_t>(decoded.width) * 4u;
+    if (decoded.width == 0 || decoded.height == 0 || decoded.rgba.size() != rowBytes * decoded.height) {
+        return Valdi::Error("The platform decoded an image to pixels that do not match its size");
+    }
+    auto pixels = Valdi::makeShared<Valdi::Bytes>();
+    pixels->assignVec(std::move(decoded.rgba));
+    const Valdi::BitmapInfo info(static_cast<int>(decoded.width),
+                                 static_cast<int>(decoded.height),
+                                 Valdi::ColorType::ColorTypeRGBA8888,
+                                 Valdi::AlphaType::AlphaTypeUnpremul,
+                                 rowBytes);
+    return snap::drawing::Image::makeFromPixelsData(info, Valdi::BytesView(pixels), /* shouldCopy */ false);
+}
+
+} // namespace
+
 // How the cache of emoji pictures asks the platform to draw one.
 class EngineSession::EmojiAdapter final : public EmojiRasterizer {
 public:
@@ -597,291 +665,7 @@ bool EngineSession::boot() {
 
     _runtimeListener = std::make_shared<RuntimeListener>(_link);
 
-    class SessionMemoryDiskCache final : public Valdi::IDiskCache {
-    public:
-        explicit SessionMemoryDiskCache(Valdi::Path root = Valdi::Path("valdi_glass"))
-            : _root(std::move(root)), _entries(std::make_shared<Store>()) {}
-
-        bool exists(const Valdi::Path& path) override {
-            std::lock_guard<std::mutex> lock(_entries->mutex);
-            return _entries->files.find(resolveKey(path)) != _entries->files.end();
-        }
-
-        Valdi::Result<Valdi::BytesView> load(const Valdi::Path& path) override {
-            std::lock_guard<std::mutex> lock(_entries->mutex);
-            auto it = _entries->files.find(resolveKey(path));
-            if (it == _entries->files.end()) {
-                return Valdi::Error("Not found in SessionMemoryDiskCache");
-            }
-            return it->second;
-        }
-
-        Valdi::Result<Valdi::BytesView> loadForAbsoluteURL(const Valdi::StringBox& url) override {
-            std::string key = url.slowToString();
-            if (key.rfind("mem://", 0) == 0) {
-                key = key.substr(6);
-            }
-            std::lock_guard<std::mutex> lock(_entries->mutex);
-            auto it = _entries->files.find(key);
-            if (it == _entries->files.end()) {
-                return Valdi::Error("Not found in SessionMemoryDiskCache");
-            }
-            return it->second;
-        }
-
-        Valdi::Result<Valdi::Void> store(const Valdi::Path& path, const Valdi::BytesView& bytes) override {
-            std::lock_guard<std::mutex> lock(_entries->mutex);
-            _entries->files[resolveKey(path)] = bytes;
-            return Valdi::Void();
-        }
-
-        Valdi::Ref<Valdi::IDiskCache> scopedCache(const Valdi::Path& path, bool /*allowsReadOutsideOfScope*/) const override {
-            auto sub = Valdi::makeShared<SessionMemoryDiskCache>(_root.appending(path));
-            sub->_entries = _entries;
-            return sub;
-        }
-
-        std::vector<Valdi::Path> list(const Valdi::Path& /*path*/) const override {
-            return {};
-        }
-
-        bool remove(const Valdi::Path& path) override {
-            std::lock_guard<std::mutex> lock(_entries->mutex);
-            return _entries->files.erase(resolveKey(path)) > 0;
-        }
-
-        Valdi::Path getRootPath() const override { return _root; }
-
-        Valdi::StringBox getAbsoluteURL(const Valdi::Path& path) const override {
-            return Valdi::StringCache::getGlobal().makeString("mem://" + resolveKey(path));
-        }
-
-    private:
-        struct Store {
-            std::mutex mutex;
-            std::unordered_map<std::string, Valdi::BytesView> files;
-        };
-
-        std::string resolveKey(const Valdi::Path& path) const {
-            return _root.appending(path).toString();
-        }
-
-        Valdi::Path _root;
-        std::shared_ptr<Store> _entries;
-    };
-
-    class SessionImageAssetLoader final : public Valdi::AssetLoader {
-    public:
-        SessionImageAssetLoader(Valdi::Ref<Valdi::IDiskCache> diskCache, std::shared_ptr<IHostPlatform> platform)
-            : Valdi::AssetLoader({
-                  STRING_LITERAL("mem"),
-                  STRING_LITERAL("data"),
-                  STRING_LITERAL("file"),
-                  STRING_LITERAL("http"),
-                  STRING_LITERAL("https"),
-              }),
-              _diskCache(std::move(diskCache)),
-              _platform(std::move(platform)) {}
-
-        snap::valdi_core::AssetOutputType getOutputType() const override {
-            return snap::valdi_core::AssetOutputType::ImageSnapDrawing;
-        }
-
-        Valdi::Result<Valdi::Value> requestPayloadFromURL(const Valdi::StringBox& url) override {
-            return Valdi::Value(url);
-        }
-
-        Valdi::Shared<snap::valdi_core::Cancelable> loadAsset(
-            const Valdi::Value& requestPayload,
-            int32_t preferredWidth,
-            int32_t preferredHeight,
-            const Valdi::Value& /*associatedData*/,
-            const Valdi::Ref<Valdi::AssetLoaderCompletion>& completion) override {
-            const std::string url = requestPayload.isString() ? requestPayload.toStringBox().slowToString() : "";
-            if (url.empty()) {
-                completion->onLoadComplete(Valdi::Error("Empty image URL"));
-                return nullptr;
-            }
-
-            Valdi::BytesView rawBytes;
-            if (url.rfind("mem://", 0) == 0) {
-                auto loaded = _diskCache->loadForAbsoluteURL(Valdi::StringCache::getGlobal().makeString(url));
-                if (!loaded) {
-                    const std::string prefix = "mem://valdi_glass/";
-                    if (url.rfind(prefix, 0) == 0) {
-                        loaded = _diskCache->load(Valdi::Path(url.substr(prefix.size())));
-                    }
-                }
-                if (!loaded) {
-                    completion->onLoadComplete(loaded.moveError());
-                    return nullptr;
-                }
-                rawBytes = loaded.moveValue();
-            } else if (url.rfind("data:", 0) == 0) {
-                auto decoded = decodeDataUrl(url);
-                if (!decoded) {
-                    completion->onLoadComplete(decoded.moveError());
-                    return nullptr;
-                }
-                rawBytes = decoded.moveValue();
-            } else if (url.rfind("file://", 0) == 0) {
-                const std::string filePath = url.substr(7);
-                std::ifstream ifs(filePath, std::ios::binary | std::ios::ate);
-                if (!ifs) {
-                    completion->onLoadComplete(Valdi::Error("Failed to open image file"));
-                    return nullptr;
-                }
-                const auto size = ifs.tellg();
-                if (size <= 0) {
-                    completion->onLoadComplete(Valdi::Error("Empty image file"));
-                    return nullptr;
-                }
-                ifs.seekg(0, std::ios::beg);
-                auto buf = Valdi::makeShared<Valdi::Bytes>();
-                buf->resize(static_cast<size_t>(size));
-                ifs.read(reinterpret_cast<char*>(buf->data()), size);
-                rawBytes = Valdi::BytesView(buf);
-            } else if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) {
-                auto platform = _platform;
-                auto diskCache = _diskCache;
-                std::thread([platform, diskCache, url, preferredWidth, preferredHeight, completion]() {
-                    std::vector<uint8_t> fetched;
-                    if (!platform || !platform->fetchUrlBytes(url, fetched) || fetched.empty()) {
-                        completion->onLoadComplete(Valdi::Error("Failed to fetch remote image"));
-                        return;
-                    }
-                    auto buf = Valdi::makeShared<Valdi::Bytes>();
-                    buf->assign(fetched.begin(), fetched.end());
-                    Valdi::BytesView remoteBytes(buf);
-                    auto builtIn = snap::drawing::Image::make(remoteBytes);
-                    if (builtIn) {
-                        completion->onLoadComplete(Valdi::Ref<Valdi::LoadedAsset>(builtIn.moveValue()));
-                        return;
-                    }
-                    IHostPlatform::DecodedImageBitmap bmp;
-                    if (platform->decodeImageBytes(remoteBytes.data(), remoteBytes.size(), preferredWidth, preferredHeight, bmp) &&
-                        bmp.width > 0 && bmp.height > 0 && bmp.rgba.size() == static_cast<size_t>(bmp.width) * bmp.height * 4) {
-                        auto pixelBuf = Valdi::makeShared<Valdi::Bytes>();
-                        pixelBuf->assign(bmp.rgba.begin(), bmp.rgba.end());
-                        Valdi::BitmapInfo info(
-                            static_cast<int>(bmp.width),
-                            static_cast<int>(bmp.height),
-                            Valdi::ColorType::ColorTypeRGBA8888,
-                            Valdi::AlphaType::AlphaTypeUnpremul,
-                            static_cast<size_t>(bmp.width) * 4);
-                        auto img = snap::drawing::Image::makeFromPixelsData(info, Valdi::BytesView(pixelBuf), true);
-                        if (img) {
-                            completion->onLoadComplete(Valdi::Ref<Valdi::LoadedAsset>(img.moveValue()));
-                            return;
-                        }
-                    }
-                    completion->onLoadComplete(builtIn.moveError());
-                }).detach();
-                return nullptr;
-            } else {
-                completion->onLoadComplete(Valdi::Error("Unsupported image URL scheme"));
-                return nullptr;
-            }
-
-            // 1. Try built-in PNG / SVG decode first (cross-platform: Android + iOS + Web).
-            auto builtIn = snap::drawing::Image::make(rawBytes);
-            if (builtIn) {
-                completion->onLoadComplete(Valdi::Ref<Valdi::LoadedAsset>(builtIn.moveValue()));
-                return nullptr;
-            }
-
-            // 2. Fall back to zero-bloat OS codec (BitmapFactory / ImageIO) for JPEG / WebP / HEIF / AVIF.
-            if (_platform) {
-                IHostPlatform::DecodedImageBitmap bmp;
-                if (_platform->decodeImageBytes(rawBytes.data(), rawBytes.size(), preferredWidth, preferredHeight, bmp) &&
-                    bmp.width > 0 && bmp.height > 0 && bmp.rgba.size() == static_cast<size_t>(bmp.width) * bmp.height * 4) {
-                    auto pixelBuf = Valdi::makeShared<Valdi::Bytes>();
-                    pixelBuf->assign(bmp.rgba.begin(), bmp.rgba.end());
-                    Valdi::BitmapInfo info(
-                        static_cast<int>(bmp.width),
-                        static_cast<int>(bmp.height),
-                        Valdi::ColorType::ColorTypeRGBA8888,
-                        Valdi::AlphaType::AlphaTypeUnpremul,
-                        static_cast<size_t>(bmp.width) * 4);
-                    auto img = snap::drawing::Image::makeFromPixelsData(info, Valdi::BytesView(pixelBuf), true);
-                    if (img) {
-                        completion->onLoadComplete(Valdi::Ref<Valdi::LoadedAsset>(img.moveValue()));
-                        return nullptr;
-                    }
-                }
-            }
-
-            completion->onLoadComplete(builtIn.moveError());
-            return nullptr;
-        }
-
-    private:
-        static Valdi::Result<Valdi::BytesView> decodeDataUrl(const std::string& url) {
-            const size_t comma = url.find(',');
-            if (comma == std::string::npos) {
-                return Valdi::Error("Malformed data URL");
-            }
-            const std::string_view header(url.data(), comma);
-            const std::string_view payload(url.data() + comma + 1, url.size() - comma - 1);
-            const bool isBase64 = header.find(";base64") != std::string_view::npos;
-            auto buf = Valdi::makeShared<Valdi::Bytes>();
-            if (!isBase64) {
-                // Simple percent-decoding (for data:image/svg+xml,...)
-                buf->reserve(payload.size());
-                for (size_t i = 0; i < payload.size(); ++i) {
-                    if (payload[i] == '%' && i + 2 < payload.size()) {
-                        auto hex = [](char c) -> int {
-                            if (c >= '0' && c <= '9') return c - '0';
-                            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-                            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-                            return -1;
-                        };
-                        int hi = hex(payload[i + 1]);
-                        int lo = hex(payload[i + 2]);
-                        if (hi >= 0 && lo >= 0) {
-                            buf->push_back(static_cast<Valdi::Byte>((hi << 4) | lo));
-                            i += 2;
-                            continue;
-                        }
-                    }
-                    buf->push_back(static_cast<Valdi::Byte>(payload[i]));
-                }
-                return Valdi::BytesView(buf);
-            }
-
-            // Standard Base64 decode
-            static constexpr int8_t kDec[256] = {
-                -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-                -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,52,53,54,55,56,57,58,59,60,61,-1,-1,-1,-1,-1,-1,
-                -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,-1,-1,-1,-1,-1,
-                -1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,-1,-1,-1,-1,-1,
-                -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-                -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-                -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
-                -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
-            };
-            buf->reserve((payload.size() * 3) / 4);
-            uint32_t val = 0;
-            int valb = -8;
-            for (unsigned char c : payload) {
-                if (c == '=') break;
-                int8_t d = kDec[c];
-                if (d == -1) continue;
-                val = (val << 6) | static_cast<uint32_t>(d);
-                valb += 6;
-                if (valb >= 0) {
-                    buf->push_back(static_cast<Valdi::Byte>((val >> valb) & 0xFF));
-                    valb -= 8;
-                }
-            }
-            return Valdi::BytesView(buf);
-        }
-
-        Valdi::Ref<Valdi::IDiskCache> _diskCache;
-        std::shared_ptr<IHostPlatform> _platform;
-    };
-
-    auto diskCache = Valdi::makeShared<SessionMemoryDiskCache>();
+    auto diskCache = Valdi::makeShared<Valdi::InMemoryDiskCache>();
     _runtimeManager = Valdi::makeShared<Valdi::RuntimeManager>(_dispatcher,
                                                                jsBridge,
                                                                diskCache,
@@ -895,8 +679,7 @@ bool EngineSession::boot() {
                                                                /* isStandalone */ true,
                                                                std::nullopt);
     _runtimeManager->postInit();
-    _runtimeManager->getAssetLoaderManager()->registerAssetLoader(
-        Valdi::makeShared<SessionImageAssetLoader>(diskCache, _platform));
+    registerImageLoading(diskCache);
 
     _viewManagerContext = _runtimeManager->createViewManagerContext(*_viewManager, false);
     // The runtime uses this only to choose among the density variants of a module's images, once
@@ -928,6 +711,36 @@ bool EngineSession::boot() {
     _runtimeManager->applicationDidResume();
     mountRoot();
     return true;
+}
+
+// `<image>` sources: the app's own files, `file://`, `data:` and, where the platform makes requests,
+// `http(s)://`. Upstream's loader does the work on a queue of its own and keeps what it decoded
+// within a bound.
+void EngineSession::registerImageLoading(const Valdi::Ref<Valdi::IDiskCache>& sessionFiles) {
+    _runtimeManager->setRequestManager(_platform->httpRequestManager());
+    _runtimeManager->registerBytesAssetLoader(Valdi::makeShared<ReadableFiles>(sessionFiles));
+
+    _imageQueue = Valdi::DispatchQueue::create(STRING_LITERAL("NeoValdi Images"), Valdi::ThreadQoSClassNormal);
+    auto imageLoader = Valdi::makeShared<snap::drawing::ImageLoader>(
+        _imageQueue,
+        *_logger,
+        kImageCacheBytes,
+        /* decodesOnLoad */ false,
+        [platform = _platform](const Valdi::BytesView& bytes,
+                               Valdi::Function<void(Valdi::Result<Valdi::Ref<snap::drawing::Image>>)> completion) {
+            platform->decodeImage(
+                bytes,
+                ImageTextures::kMaxSide,
+                [completion = std::move(completion)](Valdi::Result<IHostPlatform::DecodedImage> decoded) {
+                    if (decoded) {
+                        completion(imageFromPixels(decoded.moveValue()));
+                    } else {
+                        completion(decoded.moveError());
+                    }
+                });
+        });
+    imageLoader->setReclamationInterval(kUnusedImageSeconds);
+    _runtimeManager->getAssetLoaderManager()->registerAssetLoaderFactory(imageLoader);
 }
 
 void EngineSession::teardown() {
@@ -962,14 +775,19 @@ void EngineSession::teardown() {
     if (_layerRoot != nullptr) {
         _layerRoot->destroy();
     }
+    // Before the runtime, whose teardown waits for its threads: one of them may itself be waiting
+    // for this one.
+    _platform->shutdownDispatcher();
     if (_runtimeManager != nullptr) {
         _runtimeManager->fullTeardown();
+    }
+    if (_imageQueue != nullptr) {
+        _imageQueue->fullTeardown();
     }
     // A text layout that outlives the session finds no platform to draw emoji with.
     if (_emojiSprites != nullptr) {
         _emojiSprites->set_rasterizer(nullptr);
     }
-    _platform->shutdownDispatcher();
 
     _viewNodeTree = nullptr;
     _hostBridge = nullptr;

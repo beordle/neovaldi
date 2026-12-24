@@ -10,6 +10,7 @@
 // beside its script: all of one build, wherever the document that started it is.
 import { WebGpuGlassRhi } from './rhi_webgpu.mjs';
 import { createEmojiRasterizer } from './emoji_raster.mjs';
+import { connectNetwork } from './page_network.mjs';
 import createNeoValdiModule from './wasm/neovaldi_wasm_bin.js';
 
 export function allocCString(mod, str) {
@@ -55,5 +56,6 @@ export async function loadEngine(canvas) {
   FONTS.forEach((font, i) => registerFont(mod, fontBytes[i], font.family));
   // Colour emoji: the browser draws each one once, the engine keeps and draws the picture.
   mod.emojiRaster = createEmojiRasterizer();
+  connectNetwork(mod);
   return { rhi, mod };
 }

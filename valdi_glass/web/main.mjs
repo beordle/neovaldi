@@ -13,6 +13,7 @@
 //   page_text_input.mjs      the hidden <input> behind the engine's focused text field
 //   page_input.mjs           pointer, hover and wheel, held and delivered once per frame; the cursor
 //   page_keyboard.mjs        keys for the engine's focus: Tab, Enter, Space, Escape, arrows
+//   page_network.mjs         HTTP requests and image decoding for the engine
 //   page_accessibility.mjs   the engine's accessibility tree as real elements over the canvas
 //   page_appearance.mjs      page background, theme color and top fade from the scene's edge colours
 //   page_debug.mjs           the ?debug read-out

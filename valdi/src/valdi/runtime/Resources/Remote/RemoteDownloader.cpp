@@ -215,12 +215,48 @@ void RemoteDownloader::loadFileUrl(const Shared<RemoteDownloaderTask>& task) {
     loadCompleted(task, transformedResult, true);
 }
 
+static int hexDigit(char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    const char lower = static_cast<char>(c | 0x20);
+    return lower >= 'a' && lower <= 'f' ? lower - 'a' + 10 : -1;
+}
+
+// data:image/svg+xml,%3Csvg... : the payload of a data URL that does not say it is base64.
+void RemoteDownloader::loadPercentEncodedData(const Shared<RemoteDownloaderTask>& task) {
+    const auto url = task->getUrl().toStringView();
+    const auto comma = url.find(',');
+    if (comma == std::string_view::npos) {
+        loadCompleted(task, Error("Invalid data URL"), true);
+        return;
+    }
+
+    const auto payload = url.substr(comma + 1);
+    auto out = makeShared<Bytes>();
+    out->reserve(payload.size());
+    for (size_t i = 0; i < payload.size(); i++) {
+        if (payload[i] == '%' && i + 2 < payload.size()) {
+            const int high = hexDigit(payload[i + 1]);
+            const int low = hexDigit(payload[i + 2]);
+            if (high >= 0 && low >= 0) {
+                out->push_back(static_cast<Byte>(high * 16 + low));
+                i += 2;
+                continue;
+            }
+        }
+        out->push_back(static_cast<Byte>(payload[i]));
+    }
+
+    loadCompleted(task, transformLoadResult(task, BytesView(out)), true);
+}
+
 void RemoteDownloader::loadBase64Data(const Shared<RemoteDownloaderTask>& task) {
     std::string_view prefixToFind = ";base64,";
 
     auto index = task->getUrl().find(prefixToFind);
     if (!index) {
-        loadCompleted(task, Error("Invalid base64"), true);
+        loadPercentEncodedData(task);
         return;
     }
 

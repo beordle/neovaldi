@@ -18,6 +18,7 @@
 
 #include <atomic>
 #include <gtest/gtest.h>
+#include <thread>
 
 using namespace Valdi;
 using namespace snap::drawing;
@@ -290,6 +291,53 @@ TEST_F(ImageLoaderTests, decodingOnLoadLeavesTheOriginalOfAResizedImageLazy) {
 
     EXPECT_EQ(_downloader->getDownloadRequests(), 1ull);
     EXPECT_TRUE(original.value()->getSkValue()->isLazyGenerated());
+}
+
+// What a host gives a build that has no decoder of its own for a format.
+class FallbackDecoderTests : public ImageLoaderTests {
+protected:
+    void useDecoder(ImageLoader::FallbackDecoder decoder) {
+        _imageLoader = makeShared<ImageLoader>(_queue, ConsoleLogger::getLogger(), 0, false, std::move(decoder));
+        _assetLoader = _imageLoader->createAssetLoader({}, _downloader);
+        auto bytes = makeShared<Bytes>();
+        bytes->assign(64, 0x5A);
+        _downloader->setDataResponse(_unknownFormatUrl, BytesView(bytes));
+    }
+
+    StringBox _unknownFormatUrl = STRING_LITERAL("asset://module/unknown-format");
+};
+
+TEST_F(FallbackDecoderTests, decodesWhatTheBuildCannot) {
+    auto decoded = Image::makeFromBitmap(createTestBitmap(), true).value();
+    std::atomic<size_t> decodes = 0;
+    std::thread other;
+    useDecoder([&](const BytesView& bytes, Function<void(Result<Valdi::Ref<Image>>)> completion) {
+        EXPECT_EQ(bytes.size(), 64u);
+        decodes++;
+        // Answered from another thread, as an operating system's decoder may.
+        other = std::thread([completion = std::move(completion), decoded] { completion(decoded); });
+    });
+
+    auto image = loadImage(_unknownFormatUrl, 0, 0);
+    other.join();
+    ASSERT_TRUE(image.success()) << image.description();
+    EXPECT_EQ(image.value()->width(), getWidth());
+    EXPECT_EQ(image.value()->height(), getHeight());
+
+    // The second time it comes from the cache, and a format the build knows never gets here.
+    EXPECT_TRUE(loadImage(_unknownFormatUrl, 0, 0).success());
+    EXPECT_TRUE(loadImage(_url, 0, 0).success());
+    EXPECT_EQ(decodes.load(), 1u);
+}
+
+TEST_F(FallbackDecoderTests, reportsItsFailure) {
+    useDecoder([](const BytesView& /*bytes*/, Function<void(Result<Valdi::Ref<Image>>)> completion) {
+        completion(Error("no such codec"));
+    });
+
+    auto image = loadImage(_unknownFormatUrl, 0, 0);
+    ASSERT_FALSE(image.success());
+    EXPECT_NE(image.error().toString().find("no such codec"), std::string::npos) << image.error().toString();
 }
 
 } // namespace ValdiTest

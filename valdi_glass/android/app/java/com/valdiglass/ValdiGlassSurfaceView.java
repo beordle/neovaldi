@@ -14,6 +14,7 @@ import android.hardware.SensorManager;
 import android.os.Build;
 import android.os.Trace;
 import android.text.Editable;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Choreographer;
@@ -36,6 +37,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 public class ValdiGlassSurfaceView extends SurfaceView
         implements SurfaceHolder.Callback, Choreographer.FrameCallback, SensorEventListener {
@@ -54,7 +56,12 @@ public class ValdiGlassSurfaceView extends SurfaceView
     private int activePointerId = MotionEvent.INVALID_POINTER_ID;
     private long lastTouchReleaseMs = 0L;
 
+    // valdi_glass::host::TextInputKind.
+    private static final int TEXT_INPUT_PASSWORD = 1;
+    private static final int TEXT_INPUT_MULTILINE = 2;
+
     private EditText imeProxy = null;
+    private int imeKind = 0;
     private boolean syncingIme = false;
 
     public ValdiGlassSurfaceView(Context context) {
@@ -87,9 +94,19 @@ public class ValdiGlassSurfaceView extends SurfaceView
                 nativeTextInputUpdate(nativeHandle, text, selStart, selEnd, compStart, compEnd);
             }
         });
+        // The return key of a field of several lines arrives as a newline that is typed. The engine
+        // hears of it first and says whether it is: it may stand for something else, as sending.
+        InputFilter[] filters = Arrays.copyOf(editText.getFilters(), editText.getFilters().length + 1);
+        filters[filters.length - 1] = (source, start, end, dest, dstart, dend) -> {
+            boolean returnKey = !syncingIme && nativeHandle != 0L && imeKind == TEXT_INPUT_MULTILINE
+                && end - start == 1 && source.charAt(start) == '\n';
+            return returnKey && !nativeTextInputCommit(nativeHandle) ? "" : null;
+        };
+        editText.setFilters(filters);
         editText.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override
             public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (imeKind == TEXT_INPUT_MULTILINE) return false; // Goes on to type the newline.
                 if (nativeHandle != 0L &&
                     (actionId == EditorInfo.IME_ACTION_DONE ||
                      actionId == EditorInfo.IME_ACTION_GO ||
@@ -105,14 +122,15 @@ public class ValdiGlassSurfaceView extends SurfaceView
     }
 
     // Called from C++ AndroidHostPlatform::beginTextInput via JNI.
-    public void hostBeginTextInput(final String text, final int selStart, final int selEnd, final boolean secure) {
+    public void hostBeginTextInput(final String text, final int selStart, final int selEnd, final int kind) {
         post(() -> {
             if (imeProxy == null) return;
             syncingIme = true;
+            imeKind = kind;
             try {
-                imeProxy.setInputType(secure
-                    ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
-                    : InputType.TYPE_CLASS_TEXT);
+                int variation = kind == TEXT_INPUT_PASSWORD ? InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    : kind == TEXT_INPUT_MULTILINE ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0;
+                imeProxy.setInputType(InputType.TYPE_CLASS_TEXT | variation);
                 String safeText = text != null ? text : "";
                 imeProxy.setText(safeText);
                 int len = safeText.length();
@@ -426,7 +444,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
     private native void nativeSetKeyboardInset(long handle, int pxBottom);
     private native void nativeTouch(long handle, int action, float pxX, float pxY, long eventTimeMs);
     private native void nativeTextInputUpdate(long handle, String text, int selStart, int selEnd, int compStart, int compEnd);
-    private native void nativeTextInputCommit(long handle);
+    private native boolean nativeTextInputCommit(long handle);
     private native void nativeTextInputCancel(long handle);
     private native void nativeRenderFrame(long handle, float dtSec);
     private native void nativeDestroy(long handle);

@@ -5,22 +5,22 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 
-#include "valdi_core/cpp/Interfaces/IMainThreadDispatcher.hpp"
+#include "NeoValdiPlatformServices.h"
 #include "valdi_core/cpp/Utils/StringCache.hpp"
 #include "valdi_glass/renderer.hpp"
 #include "valdi_glass_host/EngineSession.hpp"
+#include "valdi_glass_host/EngineThreadQueue.hpp"
 #include "valdi_glass_host/GalleryRoot.hpp"
 #include "valdi_glass_host/IHostPlatform.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <deque>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
 using valdi_glass::host::EngineSession;
+using valdi_glass::host::EngineThreadQueue;
 using valdi_glass::host::IHostPlatform;
 using valdi_glass::host::PointerAction;
 using valdi_glass::host::RootSpec;
@@ -38,74 +38,14 @@ using valdi_glass::host::TextRange;
 
 namespace {
 
-class IosMainThreadDispatcher final : public Valdi::IMainThreadDispatcher {
-public:
-    explicit IosMainThreadDispatcher(__weak NeoValdiMetalView* view) : _view(view) {}
-
-    void dispatch(Valdi::DispatchFunction* function, bool sync) override {
-        if (!function) return;
-        if (sync && [NSThread isMainThread]) {
-            (*function)();
-            delete function;
-            return;
-        }
-        {
-            std::lock_guard<std::mutex> lock(_mu);
-            if (_shutdown) {
-                delete function;
-                return;
-            }
-            _queue.push_back(function);
-        }
-        __weak NeoValdiMetalView* weakView = _view;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NeoValdiMetalView* strongView = weakView;
-            if (strongView) {
-                [strongView hostRequestFrame];
-            }
-        });
-    }
-
-    size_t drain() {
-        std::deque<Valdi::DispatchFunction*> batch;
-        {
-            std::lock_guard<std::mutex> lock(_mu);
-            batch.swap(_queue);
-        }
-        size_t ran = 0;
-        for (Valdi::DispatchFunction* fn : batch) {
-            if (fn) {
-                (*fn)();
-                delete fn;
-                ++ran;
-            }
-        }
-        return ran;
-    }
-
-    void shutdown() {
-        std::deque<Valdi::DispatchFunction*> dropped;
-        {
-            std::lock_guard<std::mutex> lock(_mu);
-            _shutdown = true;
-            dropped.swap(_queue);
-        }
-        for (Valdi::DispatchFunction* fn : dropped) {
-            delete fn;
-        }
-    }
-
-private:
-    __weak NeoValdiMetalView* _view;
-    std::mutex _mu;
-    std::deque<Valdi::DispatchFunction*> _queue;
-    bool _shutdown = false;
-};
-
 class IosHostPlatform final : public IHostPlatform {
 public:
     explicit IosHostPlatform(__weak NeoValdiMetalView* view)
-        : _view(view), _dispatcher(Valdi::makeShared<IosMainThreadDispatcher>(view)) {}
+        : _view(view), _dispatcher(Valdi::makeShared<EngineThreadQueue>([view] {
+              dispatch_async(dispatch_get_main_queue(), ^{
+                  [view hostRequestFrame];
+              });
+          })) {}
 
     Valdi::Ref<Valdi::IMainThreadDispatcher> mainThreadDispatcher() override {
         return _dispatcher;
@@ -234,6 +174,16 @@ public:
         }
     }
 
+    void decodeImage(const Valdi::BytesView& bytes,
+                     uint32_t maxSide,
+                     Valdi::Function<void(Valdi::Result<DecodedImage>)> completion) override {
+        completion(valdi_glass::ios::decodeImage(bytes, maxSide));
+    }
+
+    std::shared_ptr<snap::valdi_core::HTTPRequestManager> httpRequestManager() override {
+        return valdi_glass::ios::makeHttpRequestManager();
+    }
+
     void requestFrame() override {
         NeoValdiMetalView* strongView = _view;
         if (strongView) {
@@ -243,7 +193,7 @@ public:
 
 private:
     __weak NeoValdiMetalView* _view;
-    Valdi::Ref<IosMainThreadDispatcher> _dispatcher;
+    Valdi::Ref<EngineThreadQueue> _dispatcher;
 };
 
 static TextRange rangeFromTextInput(id<UITextInput> field, UITextRange* range) {

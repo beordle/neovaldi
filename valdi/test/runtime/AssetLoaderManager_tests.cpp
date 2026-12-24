@@ -1,3 +1,4 @@
+#include "BlockingAssetCompletionHandler.hpp"
 #include "MockAssetLoader.hpp"
 #include "MockAssetLoaderFactory.hpp"
 #include "MockDownloader.hpp"
@@ -6,9 +7,11 @@
 #include "valdi/runtime/Interfaces/IRemoteDownloader.hpp"
 #include "valdi/runtime/Resources/AssetLoaderFactory.hpp"
 #include "valdi/runtime/Resources/AssetLoaderManager.hpp"
+#include "valdi/runtime/Resources/BytesAsset.hpp"
 #include "valdi/runtime/Resources/BytesAssetLoader.hpp"
 #include "valdi/standalone_runtime/InMemoryDiskCache.hpp"
 #include "valdi_core/cpp/Utils/ConsoleLogger.hpp"
+#include "valdi_core/cpp/Utils/StringCache.hpp"
 #include <gtest/gtest.h>
 
 using namespace Valdi;
@@ -237,6 +240,29 @@ TEST_F(AssetLoaderManagerTests, canUsePregisteredDownloader) {
 
     ASSERT_TRUE(castedAssetLoader != nullptr);
     ASSERT_EQ(downloader, castedAssetLoader->downloader);
+}
+
+TEST_F(AssetLoaderManagerTests, bytesAssetLoaderReadsDataUrlsOfBothKinds) {
+    auto queue = DispatchQueue::create(STRING_LITERAL("Data URLs"), ThreadQoSClassNormal);
+    auto loader = makeShared<BytesAssetLoader>(
+        nullptr, Holder<Shared<snap::valdi_core::HTTPRequestManager>>(), queue, ConsoleLogger::getLogger());
+
+    auto load = [&](const char* url) -> std::string {
+        auto completion = makeShared<BlockingAssetCompletionHandler>().toShared();
+        loader->loadAsset(Value(StringCache::getGlobal().makeString(std::string_view(url))), 0, 0, Value(), completion);
+        auto result = completion->getResult();
+        if (!result) {
+            return "failed";
+        }
+        auto bytes = castOrNull<BytesAsset>(result.value())->getBytesContent().moveValue();
+        return std::string(bytes.asStringView());
+    };
+
+    EXPECT_EQ(load("data:image/svg+xml;base64,PHN2Zy8+"), "<svg/>");
+    EXPECT_EQ(load("data:image/svg+xml,%3Csvg%20a='100%'/%3e"), "<svg a='100%'/>");
+    EXPECT_EQ(load("data:image/svg+xml"), "failed");
+
+    queue->fullTeardown();
 }
 
 } // namespace ValdiTest

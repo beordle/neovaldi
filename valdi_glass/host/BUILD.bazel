@@ -28,6 +28,17 @@ cc_library(
     ],
 )
 
+# The engine thread's queue, for hosts whose platform brings none.
+cc_library(
+    name = "engine_thread_queue",
+    srcs = ["src/EngineThreadQueue.cpp"],
+    hdrs = ["include/valdi_glass_host/EngineThreadQueue.hpp"],
+    copts = ["-std=c++20"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+    deps = ["//valdi_core:valdi_core_cc"],
+)
+
 cc_library(
     name = "host_core",
     srcs = ["src/EngineSession.cpp"],
@@ -44,6 +55,7 @@ cc_library(
         "//snap_drawing:snap_drawing_cc",
         "//valdi:valdi_runtime_with_vm",
         "//valdi:valdi_snap_drawing",
+        "//valdi:valdi_in_memory_disk_cache",
         "//valdi:valdi_standalone_device_module",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_scene",
@@ -57,6 +69,19 @@ cc_test(
     copts = ["-std=c++20"],
     deps = [
         ":host_types",
+        "@gtest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "engine_thread_queue_test",
+    size = "small",
+    srcs = ["tests/engine_thread_queue_test.cpp"],
+    copts = ["-std=c++20"],
+    deps = [
+        ":engine_thread_queue",
+        # The handlers an optimised build's non-fatal assertions report to.
+        "//libs/utils:utils_oss_cc",
         "@gtest//:gtest_main",
     ],
 )

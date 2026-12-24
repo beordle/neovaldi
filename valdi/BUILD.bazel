@@ -750,6 +750,21 @@ cc_library(
     deps = ["//valdi_core:valdi_core_cc"],
 )
 
+IN_MEMORY_DISK_CACHE_SRCS = ["src/valdi/standalone_runtime/InMemoryDiskCache.cpp"]
+
+IN_MEMORY_DISK_CACHE_HDRS = ["src/valdi/standalone_runtime/InMemoryDiskCache.hpp"]
+
+# A disk cache for hosts without a place on disk to give the runtime. On its own for the same reason.
+cc_library(
+    name = "valdi_in_memory_disk_cache",
+    srcs = IN_MEMORY_DISK_CACHE_SRCS,
+    hdrs = IN_MEMORY_DISK_CACHE_HDRS,
+    copts = CC_COMPILER_FLAGS,
+    strip_include_prefix = "src",
+    visibility = ["//visibility:public"],
+    deps = [":valdi_runtime"],
+)
+
 # Allows to use Valdi in headless mode without UI, without
 # a platform specific integration.
 cc_library(
@@ -759,14 +774,14 @@ cc_library(
             "src/valdi/standalone_runtime/**/*.c",
             "src/valdi/standalone_runtime/**/*.cpp",
         ],
-        exclude = STANDALONE_DEVICE_MODULE_SRCS,
+        exclude = STANDALONE_DEVICE_MODULE_SRCS + IN_MEMORY_DISK_CACHE_SRCS,
     ),
     hdrs = glob(
         [
             "src/valdi/standalone_runtime/**/*.h",
             "src/valdi/standalone_runtime/**/*.hpp",
         ],
-        exclude = STANDALONE_DEVICE_MODULE_HDRS,
+        exclude = STANDALONE_DEVICE_MODULE_HDRS + IN_MEMORY_DISK_CACHE_HDRS,
     ),
     copts = CC_COMPILER_FLAGS,
     defines = SNAP_DRAWING_ENABLED_DEFINES,
@@ -775,6 +790,7 @@ cc_library(
     deps = [
         ":valdi_runtime",
         ":valdi_snap_drawing",
+        ":valdi_in_memory_disk_cache",
         ":valdi_standalone_device_module",
     ] + select({
         # backward-cpp needs glibc's <execinfo.h>; see SignalHandler.cpp.

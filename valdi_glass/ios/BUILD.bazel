@@ -6,7 +6,11 @@ load("@rules_cc//cc:defs.bzl", "objc_library")
 # so iOS, Android, macOS, and Web share one engine and one WGSL shader SSOT.
 objc_library(
     name = "neovaldi_ios_host",
-    srcs = ["NeoValdiMetalView.mm"],
+    srcs = [
+        "NeoValdiMetalView.mm",
+        "NeoValdiPlatformServices.h",
+        "NeoValdiPlatformServices.mm",
+    ],
     hdrs = ["NeoValdiMetalView.h"],
     alwayslink = True,
     copts = [
@@ -18,6 +22,7 @@ objc_library(
         "CoreGraphics",
         "CoreText",
         "Foundation",
+        "ImageIO",
         "Metal",
         "QuartzCore",
         "UIKit",
@@ -29,6 +34,7 @@ objc_library(
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_apple",
         "//valdi_glass:valdi_glass_renderer",
+        "//valdi_glass/host:engine_thread_queue",
         "//valdi_glass/host:host_core",
         "//valdi_glass/valdi_backend:gallery_root",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",

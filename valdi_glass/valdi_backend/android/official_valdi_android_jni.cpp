@@ -7,21 +7,19 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 
-#include "valdi_core/cpp/Interfaces/IMainThreadDispatcher.hpp"
-#include "valdi_core/cpp/Text/UTF16Utils.hpp"
+#include "AndroidPlatformServices.hpp"
 #include "valdi_core/cpp/Threading/Thread.hpp"
 #include "valdi_core/cpp/Utils/StringCache.hpp"
 #include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
 #include "valdi_core/cpp/Utils/ValueMap.hpp"
 #include "valdi_glass/renderer.hpp"
 #include "valdi_glass_host/EngineSession.hpp"
+#include "valdi_glass_host/EngineThreadQueue.hpp"
 #include "valdi_glass_host/GalleryRoot.hpp"
 #include "valdi_glass_host/IHostPlatform.hpp"
 
 #include <algorithm>
-#include <deque>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -35,30 +33,15 @@ void android_text_atlas_init_jni(JNIEnv* env, jclass view_class);
 
 namespace {
 
+using valdi_glass::android::jstringToUtf8;
+using valdi_glass::android::utf8ToJstring;
 using valdi_glass::host::EngineSession;
+using valdi_glass::host::EngineThreadQueue;
 using valdi_glass::host::IHostPlatform;
 using valdi_glass::host::PointerAction;
 using valdi_glass::host::SurfaceMetrics;
 using valdi_glass::host::TextInputKind;
 using valdi_glass::host::TextRange;
-
-// Strings cross as UTF-16. The UTF functions of JNI use a modified UTF-8 of their own, in which an
-// emoji is not what it is in the engine's UTF-8.
-static std::string jstringToUtf8(JNIEnv* env, jstring jstr) {
-    if (!env || !jstr) return {};
-    const jsize length = env->GetStringLength(jstr);
-    const jchar* chars = env->GetStringChars(jstr, nullptr);
-    if (!chars) return {};
-    const auto utf8 = Valdi::utf16ToUtf8(reinterpret_cast<const char16_t*>(chars), static_cast<size_t>(length));
-    std::string out(utf8.first, utf8.second);
-    env->ReleaseStringChars(jstr, chars);
-    return out;
-}
-
-static jstring utf8ToJstring(JNIEnv* env, std::string_view text) {
-    const auto utf16 = Valdi::utf8ToUtf16(text.data(), text.size());
-    return env->NewString(reinterpret_cast<const jchar*>(utf16.first), static_cast<jsize>(utf16.second));
-}
 
 class StdPlatformThreadFactory final : public Valdi::PlatformThreadFactory {
 public:
@@ -80,74 +63,20 @@ public:
 
 static StdPlatformThreadFactory g_android_thread_factory;
 
-class AndroidMainThreadDispatcher final : public Valdi::IMainThreadDispatcher {
-public:
-    void dispatch(Valdi::DispatchFunction* function, bool sync) override {
-        if (!function) return;
-        if (sync) {
-            (*function)();
-            delete function;
-            return;
-        }
-        std::lock_guard<std::mutex> lock(_mu);
-        if (_shutdown) {
-            delete function;
-            return;
-        }
-        _queue.push_back(function);
-    }
-
-    size_t drain() {
-        std::deque<Valdi::DispatchFunction*> batch;
-        {
-            std::lock_guard<std::mutex> lock(_mu);
-            batch.swap(_queue);
-        }
-        size_t ran = 0;
-        for (Valdi::DispatchFunction* fn : batch) {
-            if (fn) {
-                (*fn)();
-                delete fn;
-                ++ran;
-            }
-        }
-        return ran;
-    }
-
-    void shutdown() {
-        std::deque<Valdi::DispatchFunction*> dropped;
-        {
-            std::lock_guard<std::mutex> lock(_mu);
-            _shutdown = true;
-            dropped.swap(_queue);
-        }
-        for (Valdi::DispatchFunction* fn : dropped) {
-            delete fn;
-        }
-    }
-
-private:
-    std::mutex _mu;
-    std::deque<Valdi::DispatchFunction*> _queue;
-    bool _shutdown = false;
-};
-
 class AndroidHostPlatform final : public IHostPlatform {
 public:
     AndroidHostPlatform(JavaVM* jvm, jobject viewRef, jclass viewCls)
         : _jvm(jvm),
           _viewRef(viewRef),
-          _dispatcher(Valdi::makeShared<AndroidMainThreadDispatcher>()) {
+          _dispatcher(Valdi::makeShared<EngineThreadQueue>()) {
         JNIEnv* env = getEnv();
         if (env && viewCls) {
-            _beginTextMid = env->GetMethodID(viewCls, "hostBeginTextInput", "(Ljava/lang/String;IIZ)V");
-            _endTextMid = env->GetMethodID(viewCls, "hostEndTextInput", "()V");
-            _setSelMid = env->GetMethodID(viewCls, "hostSetTextInputSelection", "(II)V");
-            _setTextMid = env->GetMethodID(viewCls, "hostSetTextInputText", "(Ljava/lang/String;II)V");
-            _onEventMid = env->GetMethodID(viewCls, "hostOnEvent", "(Ljava/lang/String;Ljava/lang/String;)V");
-            if (env->ExceptionCheck()) {
-                env->ExceptionClear();
-            }
+            // The last argument is the field's TextInputKind.
+            _beginTextMid = viewMethod(env, viewCls, "hostBeginTextInput", "(Ljava/lang/String;III)V");
+            _endTextMid = viewMethod(env, viewCls, "hostEndTextInput", "()V");
+            _setSelMid = viewMethod(env, viewCls, "hostSetTextInputSelection", "(II)V");
+            _setTextMid = viewMethod(env, viewCls, "hostSetTextInputText", "(Ljava/lang/String;II)V");
+            _onEventMid = viewMethod(env, viewCls, "hostOnEvent", "(Ljava/lang/String;Ljava/lang/String;)V");
         }
     }
 
@@ -192,8 +121,7 @@ public:
         JNIEnv* env = getEnv();
         if (!env || !_viewRef || !_beginTextMid) return;
         jstring jText = utf8ToJstring(env, text.toStringView());
-        const jboolean secure = (kind == TextInputKind::Password) ? JNI_TRUE : JNI_FALSE;
-        env->CallVoidMethod(_viewRef, _beginTextMid, jText, selection.start, selection.end, secure);
+        env->CallVoidMethod(_viewRef, _beginTextMid, jText, selection.start, selection.end, static_cast<jint>(kind));
         if (jText) env->DeleteLocalRef(jText);
         if (env->ExceptionCheck()) env->ExceptionClear();
     }
@@ -232,7 +160,28 @@ public:
         if (env->ExceptionCheck()) env->ExceptionClear();
     }
 
+    void decodeImage(const Valdi::BytesView& bytes,
+                     uint32_t maxSide,
+                     Valdi::Function<void(Valdi::Result<DecodedImage>)> completion) override {
+        completion(valdi_glass::android::decodeImage(_jvm, bytes, maxSide));
+    }
+
+    std::shared_ptr<snap::valdi_core::HTTPRequestManager> httpRequestManager() override {
+        return valdi_glass::android::makeHttpRequestManager(_jvm);
+    }
+
 private:
+    // Says so when the view lacks one: what needs it then does nothing.
+    static jmethodID viewMethod(JNIEnv* env, jclass viewCls, const char* name, const char* signature) {
+        jmethodID method = env->GetMethodID(viewCls, name, signature);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            LOGE("The view has no method %s%s", name, signature);
+            return nullptr;
+        }
+        return method;
+    }
+
     JNIEnv* getEnv() const {
         if (!_jvm) return nullptr;
         JNIEnv* env = nullptr;
@@ -249,7 +198,7 @@ private:
     jmethodID _setSelMid = nullptr;
     jmethodID _setTextMid = nullptr;
     jmethodID _onEventMid = nullptr;
-    Valdi::Ref<AndroidMainThreadDispatcher> _dispatcher;
+    Valdi::Ref<EngineThreadQueue> _dispatcher;
 };
 
 struct AndroidGlassHost {
@@ -436,14 +385,15 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputUpdate(
     host->session->textInputUpdate(text, {selStart, selEnd}, {compStart, compEnd});
 }
 
-extern "C" JNIEXPORT void JNICALL
+// Returns whether the return key also types a newline.
+extern "C" JNIEXPORT jboolean JNICALL
 Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputCommit(
     JNIEnv* /*env*/,
     jobject /*thiz*/,
     jlong handle) {
     auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
-    if (!host || !host->session) return;
-    host->session->textInputCommit();
+    if (!host || !host->session) return JNI_FALSE;
+    return host->session->textInputCommit() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -610,10 +560,10 @@ Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTextInputUpdate(
     Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputUpdate(env, thiz, handle, jText, selStart, selEnd, compStart, compEnd);
 }
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTextInputCommit(
     JNIEnv* env, jobject thiz, jlong handle) {
-    Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputCommit(env, thiz, handle);
+    return Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputCommit(env, thiz, handle);
 }
 
 extern "C" JNIEXPORT void JNICALL

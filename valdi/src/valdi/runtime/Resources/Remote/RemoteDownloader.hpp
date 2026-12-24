@@ -102,6 +102,7 @@ private:
     void loadRemote(const Shared<RemoteDownloaderTask>& task);
     void loadFileUrl(const Shared<RemoteDownloaderTask>& task);
     void loadBase64Data(const Shared<RemoteDownloaderTask>& task);
+    void loadPercentEncodedData(const Shared<RemoteDownloaderTask>& task);
 
     void loadCompleted(const Shared<RemoteDownloaderTask>& task,
                        const Result<Value>& transformedResult,

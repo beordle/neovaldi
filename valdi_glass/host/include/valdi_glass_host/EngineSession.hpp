@@ -21,6 +21,8 @@
 #include <vector>
 
 namespace Valdi {
+class DispatchQueue;
+class IDiskCache;
 class IResourceLoader;
 class IRuntimeListener;
 class DeviceModule;
@@ -195,6 +197,7 @@ private:
     EngineSession(std::shared_ptr<IHostPlatform> platform, RootSpec root, const SurfaceMetrics& metrics);
 
     bool boot();
+    void registerImageLoading(const Valdi::Ref<Valdi::IDiskCache>& sessionFiles);
     void assertEngineThread() const;
     void drain();
     void markDirty();
@@ -248,6 +251,8 @@ private:
     Valdi::Ref<LoggerAdapter> _logger;
     Valdi::Ref<Valdi::IMainThreadDispatcher> _dispatcher;
     Valdi::Shared<Valdi::IResourceLoader> _resourceLoader;
+    // Where images are decoded.
+    Valdi::Ref<Valdi::DispatchQueue> _imageQueue;
     Valdi::Ref<snap::drawing::FontManager> _fontManager;
     Valdi::Ref<snap::drawing::Resources> _resources;
     Valdi::Ref<snap::drawing::SnapDrawingViewManager> _viewManager;

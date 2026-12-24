@@ -168,24 +168,125 @@ bool SkImage::readPixels(const SkImageInfo& dstInfo, void* dstPixels, size_t dst
     return true;
 }
 
+namespace {
+
+// What each pixel of a scaled row or column is made of: `count` source pixels from `first` on,
+// their weights beginning at `weights` and adding up to one.
+struct ScaleSpan {
+    int first;
+    int count;
+    size_t weights;
+};
+
+struct ScaleKernel {
+    std::vector<ScaleSpan> spans;
+    std::vector<float> weights;
+};
+
+// Mitchell and Netravali's cubic with B = C = 1/3: Skia's SkCubicResampler::Mitchell, which is
+// what the callers ask for.
+float mitchell(float x) {
+    x = std::fabs(x);
+    if (x < 1.0f) return (7.0f * x * x * x - 12.0f * x * x + 16.0f / 3.0f) / 6.0f;
+    if (x < 2.0f) return (-7.0f / 3.0f * x * x * x + 12.0f * x * x - 20.0f * x + 32.0f / 3.0f) / 6.0f;
+    return 0.0f;
+}
+
+// Going down, the cubic is widened to cover every source pixel a result stands for. Skia, which
+// does this on the GPU, reads a mipmap instead: taking only the pixels near the centre leaves
+// thin lines out.
+ScaleKernel scale_kernel(int src, int dst) {
+    ScaleKernel kernel;
+    kernel.spans.reserve(static_cast<size_t>(dst));
+    const float step = static_cast<float>(src) / static_cast<float>(dst);
+    const float widen = std::max(1.0f, step);
+    for (int i = 0; i < dst; ++i) {
+        if (src == dst) { // The cubic would soften even a copy.
+            kernel.spans.push_back({i, 1, kernel.weights.size()});
+            kernel.weights.push_back(1.0f);
+            continue;
+        }
+        const float center = (static_cast<float>(i) + 0.5f) * step - 0.5f;
+        const int first = std::max(0, static_cast<int>(std::ceil(center - 2.0f * widen)));
+        const int last = std::min(src - 1, static_cast<int>(std::floor(center + 2.0f * widen)));
+        const size_t at = kernel.weights.size();
+        float total = 0.0f;
+        for (int s = first; s <= last; ++s) {
+            const float weight = mitchell((static_cast<float>(s) - center) / widen);
+            kernel.weights.push_back(weight);
+            total += weight;
+        }
+        for (size_t w = at; w < kernel.weights.size(); ++w) kernel.weights[w] /= total;
+        kernel.spans.push_back({first, last - first + 1, at});
+    }
+    return kernel;
+}
+
+} // namespace
+
+// Like Skia, scales premultiplied colour, so that what is under a transparent pixel does not
+// bleed into its neighbours, and leaves the sRGB curve in place.
 bool SkImage::scalePixels(const SkPixmap& dst, const SkSamplingOptions& /*sampling*/) const {
     if (!_pixels || !dst.writable_addr() || dst.width() <= 0 || dst.height() <= 0) return false;
     if (_info.width() <= 0 || _info.height() <= 0) return false;
-    int srcW = _info.width(), srcH = _info.height();
-    int dstW = dst.width(), dstH = dst.height();
-    int bpp = _info.bytesPerPixel();
-    if (bpp != 4 || dst.info().bytesPerPixel() != 4) {
+    const int srcW = _info.width(), srcH = _info.height();
+    const int dstW = dst.width(), dstH = dst.height();
+    const bool sameSize = srcW == dstW && srcH == dstH;
+    if (_info.bytesPerPixel() != 4 || dst.info().bytesPerPixel() != 4 || (sameSize && _info.alphaType() == dst.info().alphaType())) {
         return readPixels(dst.info(), dst.writable_addr(), dst.rowBytes(), 0, 0);
     }
-    const uint8_t* srcBuf = _pixels->bytes();
-    auto* dstBuf = static_cast<uint8_t*>(dst.writable_addr());
-    for (int dy = 0; dy < dstH; ++dy) {
-        int sy = std::clamp((dy * srcH) / dstH, 0, srcH - 1);
-        const uint8_t* srow = srcBuf + static_cast<size_t>(sy) * _rowBytes;
-        uint8_t* drow = dstBuf + static_cast<size_t>(dy) * dst.rowBytes();
-        for (int dx = 0; dx < dstW; ++dx) {
-            int sx = std::clamp((dx * srcW) / dstW, 0, srcW - 1);
-            std::memcpy(drow + dx * 4, srow + sx * 4, 4);
+    const bool premultiply = _info.alphaType() == kUnpremul_SkAlphaType;
+    const bool unpremultiply = dst.info().alphaType() == kUnpremul_SkAlphaType;
+    const ScaleKernel across = scale_kernel(srcW, dstW), down = scale_kernel(srcH, dstH);
+
+    // The source rows the current result row is made of, already scaled across. Consecutive
+    // result rows share most of them, so they are kept by source row modulo the most one needs.
+    int rowsHeld = 1;
+    for (const ScaleSpan& span : down.spans) rowsHeld = std::max(rowsHeld, span.count);
+    const size_t rowFloats = static_cast<size_t>(dstW) * 4u;
+    std::vector<float> rows(rowFloats * static_cast<size_t>(rowsHeld));
+    std::vector<float> srcRow(static_cast<size_t>(srcW) * 4u);
+    std::vector<float> sum(rowFloats);
+    const auto heldRow = [&](int y) { return rows.data() + rowFloats * static_cast<size_t>(y % rowsHeld); };
+    const auto scaleAcross = [&](int y) {
+        const uint8_t* s = _pixels->bytes() + static_cast<size_t>(y) * _rowBytes;
+        for (int x = 0; x < srcW; ++x, s += 4) {
+            float* to = &srcRow[static_cast<size_t>(x) * 4u];
+            const float scale = premultiply ? static_cast<float>(s[3]) / 255.0f : 1.0f;
+            for (int c = 0; c < 3; ++c) to[c] = static_cast<float>(s[c]) * scale;
+            to[3] = static_cast<float>(s[3]);
+        }
+        float* to = heldRow(y);
+        for (const ScaleSpan& span : across.spans) {
+            float pixel[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            const float* from = &srcRow[static_cast<size_t>(span.first) * 4u];
+            for (int k = 0; k < span.count; ++k, from += 4) {
+                const float weight = across.weights[span.weights + static_cast<size_t>(k)];
+                for (int c = 0; c < 4; ++c) pixel[c] += from[c] * weight;
+            }
+            for (int c = 0; c < 4; ++c) *to++ = pixel[c];
+        }
+    };
+
+    int scaled = 0; // The first source row not scaled across yet.
+    for (int y = 0; y < dstH; ++y) {
+        const ScaleSpan& span = down.spans[static_cast<size_t>(y)];
+        for (scaled = std::max(scaled, span.first); scaled < span.first + span.count; ++scaled) scaleAcross(scaled);
+        std::fill(sum.begin(), sum.end(), 0.0f);
+        for (int k = 0; k < span.count; ++k) {
+            const float weight = down.weights[span.weights + static_cast<size_t>(k)];
+            const float* from = heldRow(span.first + k);
+            for (size_t i = 0; i < rowFloats; ++i) sum[i] += from[i] * weight;
+        }
+        uint8_t* to = static_cast<uint8_t*>(dst.writable_addr()) + static_cast<size_t>(y) * dst.rowBytes();
+        for (size_t i = 0; i < rowFloats; i += 4, to += 4) {
+            // The cubic dips below nothing and above everything beside a hard edge.
+            const float alpha = std::clamp(sum[i + 3], 0.0f, 255.0f);
+            for (size_t c = 0; c < 3; ++c) {
+                const float color = std::clamp(sum[i + c], 0.0f, alpha);
+                to[c] = static_cast<uint8_t>(std::lround(unpremultiply ? (alpha > 0.0f ? color * 255.0f / alpha : 0.0f) : color));
+            }
+            to[3] = static_cast<uint8_t>(std::lround(alpha));
         }
     }
     return true;

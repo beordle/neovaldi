@@ -5,14 +5,20 @@
 // page's one thread), and the scene header and frame plan the page's WebGPU RHI
 // (web/rhi_webgpu.mjs) reads straight out of Wasm memory.
 
-#include "valdi_core/cpp/Interfaces/IMainThreadDispatcher.hpp"
-#include "valdi_core/cpp/Threading/TaskQueue.hpp"
+#include "valdi_core/Cancelable.hpp"
+#include "valdi_core/HTTPRequest.hpp"
+#include "valdi_core/HTTPRequestManager.hpp"
+#include "valdi_core/HTTPRequestManagerCompletion.hpp"
+#include "valdi_core/HTTPResponse.hpp"
 #include "valdi_core/cpp/Threading/ThreadedDispatchQueue.hpp"
+#include "valdi_core/cpp/Utils/StringCache.hpp"
+#include "valdi_core/cpp/Utils/ValueMap.hpp"
 
 #include "valdi_glass/frame_plan.hpp"
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass/text_atlas.hpp"
 #include "valdi_glass_host/EngineSession.hpp"
+#include "valdi_glass_host/EngineThreadQueue.hpp"
 #include "valdi_glass_host/GalleryRoot.hpp"
 
 #ifdef __EMSCRIPTEN__
@@ -28,6 +34,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 extern "C" void skip_register_memory_font(const uint8_t* bytes,
@@ -38,33 +46,6 @@ extern "C" void skip_register_memory_font(const uint8_t* bytes,
 namespace {
 
 using namespace valdi_glass;
-
-// The page has one thread, so "the main thread's queue" is a list the session drains.
-class WasmMainQueue final : public Valdi::TaskQueue {
-public:
-    class Dispatcher final : public Valdi::IMainThreadDispatcher {
-    public:
-        explicit Dispatcher(Valdi::Weak<WasmMainQueue> q) : q_(std::move(q)) {}
-        void dispatch(Valdi::DispatchFunction* fn, bool sync) override {
-            auto q = q_.lock();
-            if (q != nullptr && !q->isDisposed()) {
-                if (sync) {
-                    (*fn)();
-                } else {
-                    q->enqueue(std::move(*fn));
-                }
-            }
-            delete fn;
-        }
-
-    private:
-        Valdi::Weak<WasmMainQueue> q_;
-    };
-
-    Valdi::Ref<Valdi::IMainThreadDispatcher> createDispatcher() {
-        return Valdi::makeShared<Dispatcher>(Valdi::weakRef(this));
-    }
-};
 
 // What the page reads out of Wasm memory each frame: one WasmSceneHeader, which points at the
 // scene's instance arrays, at an array of WasmBatchDesc and, once the page has asked for it
@@ -116,10 +97,80 @@ EM_JS(void, neovaldi_js_set_cursor, (int shape), {
     if (Module.setCursor) Module.setCursor(shape);
 });
 
+// The page's side of requests and image decoding: web/page_network.mjs. Both answer later, by the
+// id given here, through neovaldi_http_response / _failure and neovaldi_image_decoded. The bytes
+// passed are the page's only until the call returns.
+EM_JS(void, neovaldi_js_http_request, (int id, const char* url, const char* method, const char* headers, const uint8_t* body, int body_size), {
+    Module.httpRequest(id, UTF8ToString(url), UTF8ToString(method), UTF8ToString(headers),
+                       body ? HEAPU8.slice(body, body + body_size) : null);
+});
+EM_JS(void, neovaldi_js_http_cancel, (int id), { Module.httpCancel(id); });
+EM_JS(void, neovaldi_js_decode_image, (int id, const uint8_t* bytes, int size, int max_side), {
+    Module.decodeImage(id, HEAPU8.slice(bytes, bytes + size), max_side);
+});
+
+// What the page has been asked for and not answered yet, by id. Of the page, not of a session:
+// an answer that comes after its session is gone finds a completion that knows as much.
+template<typename Completion>
+class PageRequests {
+public:
+    int add(Completion completion) {
+        _waiting.emplace(++_lastId, std::move(completion));
+        return _lastId;
+    }
+    // The completion, which is then no longer waited for; an empty one when it was cancelled.
+    Completion take(int id) {
+        auto it = _waiting.find(id);
+        if (it == _waiting.end()) return {};
+        Completion completion = std::move(it->second);
+        _waiting.erase(it);
+        return completion;
+    }
+
+private:
+    std::unordered_map<int, Completion> _waiting;
+    int _lastId = 0;
+};
+
+PageRequests<std::shared_ptr<snap::valdi_core::HTTPRequestManagerCompletion>> g_http_requests;
+PageRequests<Valdi::Function<void(Valdi::Result<host::IHostPlatform::DecodedImage>)>> g_image_decodes;
+
+// The browser bounds how many requests it makes at a time.
+class PageHttpRequestManager final : public snap::valdi_core::HTTPRequestManager {
+public:
+    std::shared_ptr<snap::valdi_core::Cancelable> performRequest(
+        const snap::valdi_core::HTTPRequest& request,
+        const std::shared_ptr<snap::valdi_core::HTTPRequestManagerCompletion>& completion) override {
+        std::string headers; // "name: value" lines.
+        if (request.headers.isMap()) {
+            for (const auto& it : *request.headers.getMap()) {
+                headers += it.first.slowToString() + ": " + it.second.toString() + "\n";
+            }
+        }
+        const int id = g_http_requests.add(completion);
+        neovaldi_js_http_request(id, request.url.getCStr(), request.method.getCStr(), headers.c_str(),
+                                 request.body ? request.body->data() : nullptr,
+                                 request.body ? static_cast<int>(request.body->size()) : 0);
+        return std::make_shared<Request>(id);
+    }
+
+private:
+    class Request final : public snap::valdi_core::Cancelable {
+    public:
+        explicit Request(int id) : _id(id) {}
+        void cancel() override {
+            if (g_http_requests.take(_id) != nullptr) neovaldi_js_http_cancel(_id);
+        }
+
+    private:
+        int _id;
+    };
+};
+
 class WasmPlatform final : public host::IHostPlatform {
 public:
     Valdi::Ref<Valdi::IMainThreadDispatcher> mainThreadDispatcher() override {
-        return _mainQueue->createDispatcher();
+        return _mainQueue;
     }
 
     // Without threads nothing else runs the runtime's own queues (JS, workers): they are run
@@ -129,14 +180,12 @@ public:
 #ifdef __EMSCRIPTEN__
         ran += Valdi::ThreadedDispatchQueue::wasmFlushAllQueues();
 #endif
-        if (!_mainQueue->isDisposed()) {
-            ran += _mainQueue->flushUpToNow();
-        }
+        ran += _mainQueue->drain();
         return ran;
     }
 
     void shutdownDispatcher() override {
-        _mainQueue->dispose();
+        _mainQueue->shutdown();
     }
 
     snap::valdi_core::JavaScriptEngineType javaScriptEngine() const override {
@@ -201,8 +250,19 @@ public:
         return neovaldi_js_read_emoji_pixels(out.rgba.data(), static_cast<int>(out.rgba.size())) != 0;
     }
 
+    void decodeImage(const Valdi::BytesView& bytes,
+                     uint32_t maxSide,
+                     Valdi::Function<void(Valdi::Result<DecodedImage>)> completion) override {
+        neovaldi_js_decode_image(g_image_decodes.add(std::move(completion)), bytes.data(),
+                                 static_cast<int>(bytes.size()), static_cast<int>(maxSide));
+    }
+
+    std::shared_ptr<snap::valdi_core::HTTPRequestManager> httpRequestManager() override {
+        return std::make_shared<PageHttpRequestManager>();
+    }
+
 private:
-    Valdi::Ref<WasmMainQueue> _mainQueue = Valdi::makeShared<WasmMainQueue>();
+    Valdi::Ref<host::EngineThreadQueue> _mainQueue = Valdi::makeShared<host::EngineThreadQueue>();
 };
 
 // The page's engine and what the page is shown of it.
@@ -585,6 +645,47 @@ EMSCRIPTEN_KEEPALIVE
 int neovaldi_focused_node() {
     auto* s = session();
     return s ? s->focusedNode() : -1;
+}
+
+// The answers to Module.httpRequest and Module.decodeImage. What is pointed to stays the page's.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_http_response(int id, int status, const char* headers, const uint8_t* body, int body_size) {
+    auto completion = g_http_requests.take(id);
+    if (completion == nullptr) return;
+    auto map = Valdi::makeShared<Valdi::ValueMap>();
+    std::string_view lines(headers);
+    while (!lines.empty()) {
+        const auto line = lines.substr(0, lines.find('\n'));
+        lines.remove_prefix(std::min(lines.size(), line.size() + 1));
+        const auto colon = line.find(": ");
+        if (colon == std::string_view::npos) continue;
+        auto& strings = Valdi::StringCache::getGlobal();
+        (*map)[strings.makeString(line.substr(0, colon))] = Valdi::Value(strings.makeString(line.substr(colon + 2)));
+    }
+    auto bytes = Valdi::makeShared<Valdi::Bytes>();
+    bytes->assignData(body, static_cast<size_t>(body_size));
+    completion->onComplete(snap::valdi_core::HTTPResponse(status, Valdi::Value(map), Valdi::BytesView(bytes)));
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_http_failure(int id, const char* message) {
+    if (auto completion = g_http_requests.take(id)) completion->onFail(message);
+}
+
+// Null pixels for an image the browser cannot decode.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_image_decoded(int id, int width, int height, const uint8_t* rgba) {
+    auto completion = g_image_decodes.take(id);
+    if (!completion) return;
+    if (rgba == nullptr) {
+        completion(Valdi::Error("The browser cannot decode this image"));
+        return;
+    }
+    host::IHostPlatform::DecodedImage image;
+    image.width = static_cast<uint32_t>(width);
+    image.height = static_cast<uint32_t>(height);
+    image.rgba.assign(rgba, rgba + static_cast<size_t>(width) * static_cast<size_t>(height) * 4u);
+    completion(std::move(image));
 }
 
 EMSCRIPTEN_KEEPALIVE
