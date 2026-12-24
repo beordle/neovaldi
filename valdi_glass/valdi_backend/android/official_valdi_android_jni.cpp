@@ -8,6 +8,7 @@
 #include <jni.h>
 
 #include "valdi_core/cpp/Interfaces/IMainThreadDispatcher.hpp"
+#include "valdi_core/cpp/Threading/Thread.hpp"
 #include "valdi_glass/renderer.hpp"
 #include "valdi_glass_host/EngineSession.hpp"
 #include "valdi_glass_host/GalleryRoot.hpp"
@@ -18,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "ValdiGlassAndroid", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "ValdiGlassAndroid", __VA_ARGS__)
@@ -32,7 +34,28 @@ using valdi_glass::host::EngineSession;
 using valdi_glass::host::IHostPlatform;
 using valdi_glass::host::PointerAction;
 using valdi_glass::host::SurfaceMetrics;
+using valdi_glass::host::TextInputKind;
 using valdi_glass::host::TextRange;
+
+class StdPlatformThreadFactory final : public Valdi::PlatformThreadFactory {
+public:
+    Valdi::PlatformThread* create(const Valdi::StringBox& /*name*/,
+                                  Valdi::ThreadQoSClass /*qosClass*/,
+                                  Valdi::Thread* handler) override {
+        auto* t = new std::thread([handler]() { handler->handler(); });
+        return reinterpret_cast<Valdi::PlatformThread*>(t);
+    }
+    void destroy(Valdi::PlatformThread* thread) override {
+        auto* t = reinterpret_cast<std::thread*>(thread);
+        if (t) {
+            if (t->joinable()) t->join();
+            delete t;
+        }
+    }
+    void setQoSClass(Valdi::PlatformThread* /*thread*/, Valdi::ThreadQoSClass /*qosClass*/) override {}
+};
+
+static StdPlatformThreadFactory g_android_thread_factory;
 
 class AndroidMainThreadDispatcher final : public Valdi::IMainThreadDispatcher {
 public:
@@ -141,12 +164,12 @@ public:
         }
     }
 
-    void beginTextInput(const Valdi::StringBox& text, TextRange selection, bool secure) override {
+    void beginTextInput(const Valdi::StringBox& text, TextRange selection, TextInputKind kind) override {
         JNIEnv* env = getEnv();
         if (!env || !_viewRef || !_beginTextMid) return;
         jstring jText = env->NewStringUTF(text.getCStr());
-        env->CallVoidMethod(_viewRef, _beginTextMid, jText, selection.start, selection.end,
-                            secure ? JNI_TRUE : JNI_FALSE);
+        const jboolean secure = (kind == TextInputKind::Password) ? JNI_TRUE : JNI_FALSE;
+        env->CallVoidMethod(_viewRef, _beginTextMid, jText, selection.start, selection.end, secure);
         if (jText) env->DeleteLocalRef(jText);
         if (env->ExceptionCheck()) env->ExceptionClear();
     }
@@ -220,6 +243,11 @@ static std::string jstringToUtf8(JNIEnv* env, jstring jstr) {
 }
 
 } // namespace
+
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /*vm*/, void* /*reserved*/) {
+    Valdi::PlatformThreadFactory::set(&g_android_thread_factory);
+    return JNI_VERSION_1_6;
+}
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_valdiglass_ValdiGlassSurfaceView_nativeCreate(
