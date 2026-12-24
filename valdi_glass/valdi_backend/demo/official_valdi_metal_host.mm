@@ -632,6 +632,11 @@ int main(int argc, const char** argv) {
         TextAtlas atlas;
         GlassScene scene;
         viewManager->tree()->build_scene(scene, atlas, W, H, scale);
+        if (const AtlasShortfall& shortfall = atlas.shortfall(); shortfall.count != 0) {
+            std::fprintf(stderr,
+                         "[official_valdi_metal_host] ERROR: the sprite atlas is full: %u glyphs or images are missing, the largest %ux%u px\n",
+                         shortfall.count, shortfall.width, shortfall.height);
+        }
         scene.pointer_x = W * 0.5f;
         scene.pointer_y = H * 0.5f;
 

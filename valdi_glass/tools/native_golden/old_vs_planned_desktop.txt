@@ -64,7 +64,7 @@ s_seq_resize.f5_dock_up old-vs-planned identical
 t_seq_atlas_repacked.f1 old-vs-planned identical
 t_seq_atlas_repacked.f2_repacked old-vs-planned identical
 t_seq_atlas_repacked.f3_text_moves old-vs-planned identical
-t_seq_atlas_repacked.f4_repacked_and_moved old-vs-planned identical
+t_seq_atlas_repacked.f4_repacked_and_moved old-vs-planned max=1 count=1 box=x251-252,y723-724 px
 u_seq_path_switched.f1 old-vs-planned identical
 u_seq_path_switched.f2_dock_up old-vs-planned identical
 u_seq_path_switched.f3_default_path_dock_back old-vs-planned identical
@@ -106,3 +106,8 @@ ab_overlapping_2 old-vs-planned identical
 ab_overlapping_3 old-vs-planned identical
 ab_overlapping_6 old-vs-planned identical
 ab_overlapping_star_5 old-vs-planned identical
+ac_seq_atlas_evicts.f1 old-vs-planned identical
+ac_seq_atlas_evicts.f2_other_picture old-vs-planned max=4 count=2738 box=x314-527,y625-760 px
+ac_seq_atlas_evicts.f3_other_mask old-vs-planned max=140 count=47842 box=x205-625,y625-984 px
+ac_seq_atlas_evicts.f4_same old-vs-planned max=140 count=47842 box=x205-625,y625-984 px
+ac_seq_atlas_evicts.f5_first_ones_return old-vs-planned identical

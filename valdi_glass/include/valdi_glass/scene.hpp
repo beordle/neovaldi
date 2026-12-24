@@ -87,7 +87,7 @@ struct alignas(16) MonoSpriteInstance {
     uint32_t clip_id;
     float rotation = 0.0f;
     uint32_t vibrancy = kSpriteVibrancyNone;
-    uint32_t _pad2 = 0;
+    uint32_t atlas_serial = 0;         // which picture is at u0..v1 (GlyphEntry::serial, set_atlas_place); no shader reads it
 };
 
 // Full-color RGBA sprite (photos, avatars, app icons, color emoji) with analytic Squircle clipping.
@@ -99,7 +99,8 @@ struct alignas(16) PolySpriteInstance {
     float squircle_n;
     uint32_t clip_id;
     float rotation = 0.0f;
-    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
+    uint32_t atlas_serial = 0;         // as on MonoSpriteInstance; 0 with an external texture
+    uint32_t _pad0 = 0, _pad1 = 0;
 };
 
 // Liquid Glass region rendered via the Apple 26 Two-Layer Sandwich RGBA16F pipeline:
@@ -192,7 +193,8 @@ struct alignas(16) JfaGlassInstance {
     float vibrancy_lift;
     uint32_t shape_kind;               // kJfaShape*: glyph atlas mask, or a procedural shape
     uint32_t clip_id = 0;              // what it draws, its soft shadow included, is clipped like any other instance
-    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
+    uint32_t atlas_serial = 0;         // for a glyph mask, as on MonoSpriteInstance; 0 for a procedural shape
+    uint32_t _pad0 = 0, _pad1 = 0;
 };
 
 // Progressive Variable Blur region (Apple 26 scroll-edge blur under toolbars/headers).

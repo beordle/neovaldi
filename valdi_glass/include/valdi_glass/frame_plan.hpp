@@ -9,9 +9,6 @@ namespace valdi_glass {
 
 // What a renderer tells the planner about itself before each frame.
 struct FramePlanInputs {
-    // TextAtlas::reset_epoch(): which packing of the glyph atlas the scene's atlas coordinates
-    // are in. A field built from a glyph mask is only good for the packing it was built from.
-    uint32_t atlas_epoch = 0;
     // kFrameLost* bits: what the renderer no longer holds of the frames it executed before.
     uint32_t lost = 0;
     // The renderer's backdrop pyramids are built by downsampling alone: levels 1..3 are the
@@ -227,10 +224,10 @@ private:
     };
 
     // What a JFA distance field depends on: for a glyph mask, where the glyph is in the atlas
-    // and which packing of the atlas that is; for a procedural shape, its kind alone.
+    // and which of the glyphs that have been there it is; for a procedural shape, its kind alone.
     struct JfaFieldKey {
         uint32_t shape_kind = 0;
-        uint32_t atlas_epoch = 0;
+        uint32_t atlas_serial = 0;
         float uv[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         bool operator==(const JfaFieldKey& o) const;
     };
@@ -269,20 +266,20 @@ private:
     void note_content_glasses(const GlassScene& scene, const DrawBatch& batch);
     void capture(FramePyramid pyramid, const PixelRect* region, FrameTarget src = FrameTarget::Scene);
     void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
-    void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, uint32_t atlas_epoch, const DrawInto& into);
-    bool draw_batch(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, uint32_t atlas_epoch, const DrawInto& into);
+    void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, const DrawInto& into);
+    bool draw_batch(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
     PixelRect instance_bounds(const GlassScene& scene, BatchKind kind, uint32_t index) const;
     bool batch_reaches_target(const GlassScene& scene, const DrawBatch& batch) const;
     void find_batches_that_draw(const GlassScene& scene);
     bool is_quarter_res_wallpaper(const GlassScene& scene, const DrawBatch& batch) const;
-    static uint32_t atlas_use(const GlassScene& scene, CompositorLayer layer);
+    static bool uses_default_sprite_texture(const GlassScene& scene, CompositorLayer layer);
     uint32_t jfa_slot_for(const JfaFieldKey& key, bool& build);
     bool draw_in_order(const GlassScene& scene, const FramePlanInputs& inputs, size_t end, FrameTarget target, uint64_t background);
 
     // Retained layers.
     void plan_retained(const GlassScene& scene, const FramePlanInputs& inputs, size_t overlay_first);
     void forget_layers();
-    void hold_background(const GlassScene& scene, uint64_t background, uint32_t atlas_epoch);
+    void hold_background(const GlassScene& scene, uint64_t background);
     PixelRect pixel_rect(const GlassScene& scene, const RectD& r, double pad_x, double pad_y) const;
     void collect_items(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer, std::vector<LayerItem>& items) const;
     static bool diff_items(const std::vector<LayerItem>& before, const std::vector<LayerItem>& now, std::vector<PixelRect>& damage);
@@ -290,7 +287,7 @@ private:
     bool layer_draws(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer) const;
     bool content_reads_own_captures(const GlassScene& scene, size_t end);
     void redraw(const GlassScene& scene, const std::vector<LayerItem>& items, size_t first, size_t end, CompositorLayer layer,
-                FramePyramid backdrop, uint32_t atlas_epoch, const DrawInto& into);
+                FramePyramid backdrop, const DrawInto& into);
 
     std::vector<FramePlanStep> steps_;
     FrameTargetSize target_;
@@ -306,10 +303,8 @@ private:
     // The background_hash() of the scene whose background the renderer's Background pyramid
     // holds, or 0 when it holds none that can be reused.
     uint64_t held_background_ = 0;
-    // What that background was drawn from besides the scene (kAtlasUse*), and the packing of
-    // the atlas it was drawn with.
-    uint32_t held_background_atlas_use_ = 0;
-    uint32_t held_background_atlas_epoch_ = 0;
+    // That background has poly sprites of the renderer's own texture in it.
+    bool held_background_uses_sprite_texture_ = false;
     // The fields the renderer holds, least recently used first.
     std::vector<JfaField> jfa_fields_;
     // A plan with more distinct fields than there are slots builds those that do not fit into
@@ -338,8 +333,7 @@ private:
     PixelRect local_capture_;
     // What the last plan presented: Content or Composite; Scene when neither can be built on.
     FrameTarget shown_ = FrameTarget::Scene;
-    // The atlas packing and target size the kept layers were drawn with.
-    uint32_t layers_atlas_epoch_ = 0;
+    // The target size the kept layers were drawn with.
     FrameTargetSize layers_target_;
     // Storage of the plan being made.
     std::vector<LayerItem> items_scratch_;

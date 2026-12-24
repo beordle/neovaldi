@@ -106,3 +106,8 @@ ab_overlapping_2 old-vs-planned identical
 ab_overlapping_3 old-vs-planned identical
 ab_overlapping_6 old-vs-planned identical
 ab_overlapping_star_5 old-vs-planned identical
+ac_seq_atlas_evicts.f1 old-vs-planned identical
+ac_seq_atlas_evicts.f2_other_picture old-vs-planned max=1 count=1 box=x504-505,y724-725 px
+ac_seq_atlas_evicts.f3_other_mask old-vs-planned max=141 count=41618 box=x381-619,y724-978 px
+ac_seq_atlas_evicts.f4_same old-vs-planned max=141 count=41618 box=x381-619,y724-978 px
+ac_seq_atlas_evicts.f5_first_ones_return old-vs-planned identical

@@ -262,26 +262,25 @@ export const SceneHeader = Object.freeze({
   BATCHES_COUNT: 29,
   ATLAS_PTR: 30, // R8 glyph atlas pixels
   ATLAS_SIZE: 31,
-  ATLAS_DIRTY: 32,
-  ATLAS_DIRTY_Y0: 33,
-  ATLAS_DIRTY_Y1: 34,
-  ATLAS_EPOCH: 35,
-  COLOR_ATLAS_PTR: 36, // RGBA8 colour atlas pixels
-  COLOR_ATLAS_SIZE: 37,
-  COLOR_ATLAS_DIRTY: 38,
-  FRAME_SEQ: 39,
-  BACKGROUND_HASH_LO: 40, // GlassScene::background_hash(), low word; both words zero when not reusable
-  BACKGROUND_HASH_HI: 41,
-  TARGET_W: 42, // FramePlanner::target_size: the scene target in pixels
-  TARGET_H: 43,
-  PLAN_PTR: 44, // FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned
-  PLAN_COUNT: 45,
-  EDGE_TOP_R: 46, // GlassScene::edge_colors(): the surface along its top edge behind its content, sRGB as presented, 0 to 1
-  EDGE_TOP_G: 47,
-  EDGE_TOP_B: 48,
-  EDGE_BOTTOM_R: 49, // the same along the bottom edge
-  EDGE_BOTTOM_G: 50,
-  EDGE_BOTTOM_B: 51,
+  ATLAS_DIRTY_Y0: 32, // rows [y0, y1) differ from what was last uploaded; none when y1 is y0
+  ATLAS_DIRTY_Y1: 33,
+  COLOR_ATLAS_PTR: 34, // RGBA8 colour atlas pixels
+  COLOR_ATLAS_SIZE: 35,
+  COLOR_ATLAS_DIRTY_Y0: 36,
+  COLOR_ATLAS_DIRTY_Y1: 37,
+  FRAME_SEQ: 38,
+  BACKGROUND_HASH_LO: 39, // GlassScene::background_hash(), low word; both words zero when not reusable
+  BACKGROUND_HASH_HI: 40,
+  TARGET_W: 41, // FramePlanner::target_size: the scene target in pixels
+  TARGET_H: 42,
+  PLAN_PTR: 43, // FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned
+  PLAN_COUNT: 44,
+  EDGE_TOP_R: 45, // GlassScene::edge_colors(): the surface along its top edge behind its content, sRGB as presented, 0 to 1
+  EDGE_TOP_G: 46,
+  EDGE_TOP_B: 47,
+  EDGE_BOTTOM_R: 48, // the same along the bottom edge
+  EDGE_BOTTOM_G: 49,
+  EDGE_BOTTOM_B: 50,
 });
 
 // The instance arrays, as the scene builder fills them and the shader reads them.
@@ -365,6 +364,7 @@ export const MonoSpriteInstance = Object.freeze({
   CLIP_ID: 12,
   ROTATION: 13,
   VIBRANCY: 14,
+  ATLAS_SERIAL: 15,
 });
 export const PolySpriteInstance = Object.freeze({
   BYTES: 64,
@@ -382,6 +382,7 @@ export const PolySpriteInstance = Object.freeze({
   SQUIRCLE_N: 10,
   CLIP_ID: 11,
   ROTATION: 12,
+  ATLAS_SERIAL: 13,
 });
 export const GlassInstance = Object.freeze({
   BYTES: 112,
@@ -436,6 +437,7 @@ export const JfaGlassInstance = Object.freeze({
   VIBRANCY_LIFT: 18,
   SHAPE_KIND: 19,
   CLIP_ID: 20,
+  ATLAS_SERIAL: 21,
 });
 export const VariableBlurInstance = Object.freeze({
   BYTES: 64,

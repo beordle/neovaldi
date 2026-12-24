@@ -208,6 +208,7 @@ private:
     void setFocus(int32_t nodeId, bool showIndicator);
     void clearFocus();
     void syncFocusIndicator();
+    void reportAtlasShortfall();
     void rememberFocus();
     bool refocusAfterRebuild();
     void tapNode(int32_t nodeId);
@@ -289,6 +290,7 @@ private:
     // Hash of the scene last handed out, to tell a step that changed nothing. Empty until a
     // scene has been handed out, and again once the host asks to be given it anew.
     std::optional<uint64_t> _presentedSceneHash;
+    bool _atlasShortfallReported = false;
 };
 
 } // namespace valdi_glass::host

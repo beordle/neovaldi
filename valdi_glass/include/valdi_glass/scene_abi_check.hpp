@@ -90,7 +90,7 @@ VALDI_GLASS_ABI_MEMBER(MonoSpriteInstance, color_a, float, 44);
 VALDI_GLASS_ABI_MEMBER(MonoSpriteInstance, clip_id, uint32_t, 48);
 VALDI_GLASS_ABI_MEMBER(MonoSpriteInstance, rotation, float, 52);
 VALDI_GLASS_ABI_MEMBER(MonoSpriteInstance, vibrancy, uint32_t, 56);
-VALDI_GLASS_ABI_MEMBER(MonoSpriteInstance, _pad2, uint32_t, 60);
+VALDI_GLASS_ABI_MEMBER(MonoSpriteInstance, atlas_serial, uint32_t, 60);
 
 VALDI_GLASS_ABI_STRUCT(PolySpriteInstance, 64);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, x, float, 0);
@@ -106,9 +106,9 @@ VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, radius, float, 36);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, squircle_n, float, 40);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, clip_id, uint32_t, 44);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, rotation, float, 48);
-VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad0, uint32_t, 52);
-VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad1, uint32_t, 56);
-VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad2, uint32_t, 60);
+VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, atlas_serial, uint32_t, 52);
+VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad0, uint32_t, 56);
+VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad1, uint32_t, 60);
 
 VALDI_GLASS_ABI_STRUCT(GlassInstance, 112);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, x, float, 0);
@@ -162,9 +162,9 @@ VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, edr_specular_gain, float, 68);
 VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, vibrancy_lift, float, 72);
 VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, shape_kind, uint32_t, 76);
 VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, clip_id, uint32_t, 80);
-VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, _pad0, uint32_t, 84);
-VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, _pad1, uint32_t, 88);
-VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, _pad2, uint32_t, 92);
+VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, atlas_serial, uint32_t, 84);
+VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, _pad0, uint32_t, 88);
+VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, _pad1, uint32_t, 92);
 
 VALDI_GLASS_ABI_STRUCT(VariableBlurInstance, 64);
 VALDI_GLASS_ABI_MEMBER(VariableBlurInstance, x, float, 0);

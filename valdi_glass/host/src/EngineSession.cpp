@@ -13,6 +13,7 @@
 #include "valdi/standalone_runtime/BridgeModules/DeviceModule.hpp"
 #include "valdi_core/cpp/Resources/StaticResourceRegistry.hpp"
 #include "valdi_core/cpp/Utils/FlatMap.hpp"
+#include "valdi_core/cpp/Utils/LoggerUtils.hpp"
 #include "valdi_core/cpp/Utils/Mutex.hpp"
 #include "valdi_core/cpp/Utils/StringCache.hpp"
 #include "valdi_core/cpp/Utils/ValueFunction.hpp"
@@ -1525,6 +1526,7 @@ FrameResult EngineSession::stepAndBuild() {
     if (_emojiSprites->wants_frame()) {
         _frameDirty = true;
     }
+    reportAtlasShortfall();
 
     // Many steps change nothing on screen: a finger resting on the glass, a gesture still being
     // recognised, a state change that renders the same tree. A host presents only a scene that
@@ -1544,6 +1546,23 @@ FrameResult EngineSession::stepAndBuild() {
     result.buildMs = static_cast<float>(
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     return result;
+}
+
+// Says so when glyphs or images are missing from the frame just built because the atlas has no
+// room for them; once, until there has been room for everything again.
+void EngineSession::reportAtlasShortfall() {
+    if (_atlas.wants_frame()) {
+        // The atlas can put it right by packing again, which takes another frame.
+        _frameDirty = true;
+        return;
+    }
+    const AtlasShortfall& shortfall = _atlas.shortfall();
+    if (shortfall.count != 0 && !_atlasShortfallReported) {
+        VALDI_ERROR(*_logger,
+                    "The sprite atlas is full: {} glyphs or images are missing from this frame, the largest {}x{} px",
+                    shortfall.count, shortfall.width, shortfall.height);
+    }
+    _atlasShortfallReported = shortfall.count != 0;
 }
 
 const std::vector<FramePlanStep>& EngineSession::planFrame(const FramePlanInputs& inputs) {

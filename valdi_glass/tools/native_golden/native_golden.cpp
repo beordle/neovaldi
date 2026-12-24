@@ -252,6 +252,7 @@ double intersection_over_union(const std::vector<uint8_t>& a, const std::vector<
 
 struct AtlasUv {
     float u0, v0, u1, v1;
+    uint32_t serial; // GlyphEntry::serial
 };
 
 enum GlyphId : int { kGlyphBar = 0, kGlyphText, kGlyphRing, kGlyphCross, kGlyphCount };
@@ -297,7 +298,7 @@ struct Glyphs {
             std::exit(2);
         }
         const float s = 1.0f / static_cast<float>(TextAtlas::kAtlasSize);
-        uv[id] = {ge->atlas_x * s, ge->atlas_y * s, (ge->atlas_x + ge->width) * s, (ge->atlas_y + ge->height) * s};
+        uv[id] = {ge->atlas_x * s, ge->atlas_y * s, (ge->atlas_x + ge->width) * s, (ge->atlas_y + ge->height) * s, ge->serial};
     }
 };
 
@@ -353,6 +354,7 @@ MonoSpriteInstance sprite(GlyphId id, float x, float y, float w, float h, uint32
     MonoSpriteInstance sp{};
     sp.x = x; sp.y = y; sp.w = w; sp.h = h;
     sp.u0 = uv.u0; sp.v0 = uv.v0; sp.u1 = uv.u1; sp.v1 = uv.v1;
+    sp.atlas_serial = uv.serial;
     const Vec4 c = hex_to_linear(hex, 1.0f);
     sp.color_r = c.r; sp.color_g = c.g; sp.color_b = c.b; sp.color_a = 1.0f;
     sp.vibrancy = vibrancy;
@@ -364,6 +366,7 @@ JfaGlassInstance jfa_glyph(GlyphId id, float x, float y, float side) {
     JfaGlassInstance jg{};
     jg.x = x; jg.y = y; jg.w = side; jg.h = side;
     jg.u0 = uv.u0; jg.v0 = uv.v0; jg.u1 = uv.u1; jg.v1 = uv.v1;
+    jg.atlas_serial = uv.serial;
     jg.bevel_width = 10.0f;
     jg.refract_strength = 10.0f;
     jg.blur_lod = 1.5f;
@@ -681,6 +684,90 @@ GlassScene scene_glyphs(float text_x) {
     return s;
 }
 
+// `scene` as it is after every glyph was evicted from the atlas and put back `times` times: at the
+// same places, each a new entry with a new serial.
+GlassScene repacked(GlassScene scene, uint32_t times) {
+    for (MonoSpriteInstance& sp : scene.mono_sprites) sp.atlas_serial += times * kGlyphCount;
+    for (JfaGlassInstance& jg : scene.jfa_glasses) {
+        if (jg.shape_kind == kJfaShapeGlyphMask) jg.atlas_serial += times * kGlyphCount;
+    }
+    return scene;
+}
+
+// (ac) Pictures and masks that need all of both atlas textures: four pictures, the last of which
+// is `picture`, and sixteen masks, the last of which is `mask`. Another picture or mask takes the
+// place of the one that is no longer drawn, and is drawn where that was: its instance differs in
+// nothing but atlas_serial. The first picture is 2000 pixels wide and is reduced.
+GlassScene scene_full_atlas(TextAtlas& atlas, uint32_t picture, uint32_t mask) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    s.push_quad(quad(20, 40, 320, 560, 0xF8FAFC, 1.0f, 24));
+    const auto draw_picture = [&](uint32_t id, float x, float y) {
+        const uint64_t key = TextAtlas::image_key(id);
+        const GlyphEntry* entry = atlas.use(key);
+        if (!entry) {
+            const int w = id == 1 ? 2000 : 500, h = id == 1 ? 2000 : 500;
+            std::vector<uint8_t> px(size_t(w) * h * 4);
+            for (int py = 0; py < h; ++py) {
+                for (int qx = 0; qx < w; ++qx) {
+                    uint8_t* p = &px[(size_t(py) * w + qx) * 4];
+                    const float u = (qx + 0.5f) / w - 0.5f, v = (py + 0.5f) / h - 0.5f;
+                    // Rings, as many as the picture's number, over a colour of its own.
+                    const bool ring = std::fmod(std::hypot(u, v) * 2.0f * (id + 1.0f), 1.0f) < 0.4f;
+                    p[0] = ring ? 255 : static_cast<uint8_t>(40 + id * 90 % 200);
+                    p[1] = ring ? 255 : static_cast<uint8_t>(40 + id * 50 % 200);
+                    p[2] = ring ? 255 : static_cast<uint8_t>(40 + id * 130 % 200);
+                    p[3] = 255;
+                }
+            }
+            entry = atlas.insert_rgba_sprite(key, w, h, px.data(), size_t(w) * 4);
+        }
+        if (!entry) return;
+        PolySpriteInstance ps{};
+        ps.x = x; ps.y = y; ps.w = 140; ps.h = 140;
+        ps.opacity = 1.0f;
+        ps.radius = 16.0f;
+        ps.squircle_n = 4.0f;
+        set_atlas_place(ps, *entry);
+        s.push_poly_sprite(ps);
+    };
+    draw_picture(1, 32, 56);
+    draw_picture(2, 188, 56);
+    draw_picture(3, 32, 208);
+    draw_picture(picture, 188, 208);
+
+    const auto use_mask = [&](uint32_t id) {
+        const uint64_t key = TextAtlas::hashed_key(id);
+        const GlyphEntry* entry = atlas.use(key);
+        if (!entry) {
+            // Vertical bars, as many as the mask's number says.
+            constexpr int kSide = 500;
+            std::vector<uint8_t> px(size_t(kSide) * kSide);
+            for (int py = 0; py < kSide; ++py) {
+                for (int qx = 0; qx < kSide; ++qx) {
+                    const float t = std::fmod((qx + 0.5f) / kSide * (id % 4 + 1.0f), 1.0f);
+                    px[size_t(py) * kSide + qx] = t > 0.2f && t < 0.8f && py > 40 && py < kSide - 40 ? 255 : 0;
+                }
+            }
+            entry = atlas.insert_r8_glyph(key, kSide, kSide, 0, 0, 0, px.data());
+        }
+        return entry;
+    };
+    for (uint32_t id = 100; id < 115; ++id) use_mask(id);
+    if (const GlyphEntry* entry = use_mask(mask)) {
+        MonoSpriteInstance sp = sprite(kGlyphBar, 32, 372, 100, 100, 0x0F172A, kSpriteVibrancyNone);
+        set_atlas_place(sp, *entry);
+        s.push_mono_sprite(sp);
+        JfaGlassInstance jg = jfa_glyph(kGlyphRing, 200, 372, 100);
+        set_atlas_place(jg, *entry);
+        s.push_jfa_glass(jg);
+    }
+    s.active_layer = CompositorLayer::Overlay;
+    s.push_glass_fg(s.push_glass_bg(glass(100, 320, 160, 48, 24)));
+    return s;
+}
+
 // (y) A long list scrolled by `scroll` points under the dock: 40 rows, each a shadow, a card
 // with a thumbnail and a line of text (three batches a row), of which about seven are on screen.
 // Off the screen as well: a frosted card and a JFA glyph glass in the list, 2000 points down,
@@ -827,7 +914,7 @@ struct Options {
 // What is done to the renderer of a sequence before a frame.
 enum class Before {
     Nothing,
-    // Every glyph is packed into the atlas again: TextAtlas::reset_epoch moves on.
+    // The whole atlas is uploaded again, as after every glyph was put into it anew (repacked()).
     RepackAtlas,
     // The renderer is switched to its default path, or back to the frame plan
     // (IGlassRenderer::set_use_frame_plan). Only for the renderer under test of a planned run.
@@ -842,6 +929,9 @@ struct Frame {
     std::string name;
     GlassScene scene;
     Before before = Before::Nothing;
+    // Builds the scene in the atlas of the renderer it is drawn by, as a host does, instead of
+    // `scene`: what is evicted and what takes its place is then the atlas's own doing.
+    std::function<GlassScene(TextAtlas&)> build;
 };
 
 struct Sequence {
@@ -881,6 +971,22 @@ struct Runner {
         return s;
     }
 
+    static GlassScene scene_of(const Frame& frame, Session& session) {
+        if (!frame.build) return frame.scene;
+        session.glyphs.atlas.begin_frame();
+        GlassScene scene = frame.build(session.glyphs.atlas);
+        if (session.glyphs.atlas.wants_frame()) {
+            // A host builds another frame then; here that is the one that is drawn.
+            session.glyphs.atlas.begin_frame();
+            scene = frame.build(session.glyphs.atlas);
+        }
+        if (session.glyphs.atlas.shortfall().count != 0) {
+            std::fprintf(stderr, "%s: the atlas has no room for what the frame draws\n", frame.name.c_str());
+            std::exit(2);
+        }
+        return scene;
+    }
+
     Image render(Session& session, const GlassScene& scene, const std::string& name) {
         const std::string png = opt.out_dir + "/" + name + ".png";
         if (!session.renderer->render_to_png(scene, session.glyphs.atlas, png)) {
@@ -909,7 +1015,6 @@ struct Runner {
 
     static std::string plan_summary(FramePlanner& planner, const GlassScene& scene, bool first) {
         FramePlanInputs in;
-        in.atlas_epoch = 1;
         in.lost = first ? (kFrameLostPyramids | kFrameLostJfaFields) : 0u;
         const auto& steps = planner.plan(scene, in);
         int captures = 0, fields = 0, draws = 0, restored = 0;
@@ -931,7 +1036,7 @@ struct Runner {
     static void apply(Before before, Session& session, bool under_test) {
         switch (before) {
             case Before::Nothing: break;
-            case Before::RepackAtlas: session.glyphs.atlas.mark_full_reset(); break;
+            case Before::RepackAtlas: session.glyphs.atlas.mark_all_dirty(); break;
             case Before::UseDefaultPath: if (under_test) session.renderer->set_use_frame_plan(false); break;
             case Before::UseFramePlan: if (under_test) session.renderer->set_use_frame_plan(true); break;
             case Before::AddColourGlyph: {
@@ -987,7 +1092,8 @@ struct Runner {
             const Frame& f = seq.frames[i];
             const std::string name = seq.frames.size() == 1 ? seq.name : seq.name + "." + f.name;
             apply(f.before, *session, opt.planned);
-            const Image img = render(*session, f.scene, name);
+            const GlassScene scene = scene_of(f, *session);
+            const Image img = render(*session, scene, name);
             record(name, img);
             if (opt.planned && session->renderer->uses_frame_plan()) {
                 const FramePlanStats st = session->renderer->last_frame_plan_stats();
@@ -1009,11 +1115,11 @@ struct Runner {
                 stat_lines.push_back(name + " executed by the default path");
                 std::printf("    executed by the default path\n");
             } else {
-                std::printf("    %s\n", plan_summary(planner, f.scene, i == 0).c_str());
+                std::printf("    %s\n", plan_summary(planner, scene, i == 0).c_str());
             }
             if (old_path) {
                 apply(f.before, *old_path, false);
-                const Image old_img = render(*old_path, f.scene, name + ".old");
+                const Image old_img = render(*old_path, scene_of(f, *old_path), name + ".old");
                 const Diff d = diff_of(img, old_img);
                 std::printf("    old vs planned: %s\n", describe(d).c_str());
                 versus_lines.push_back(name + " old-vs-planned " + describe(d));
@@ -1024,7 +1130,7 @@ struct Runner {
                 Image kept_img, full_img;
                 for (const auto& [label, s] : paths) {
                     apply(f.before, *s, false);
-                    const Image w = render(*s, f.scene, name + ".work");
+                    const Image w = render(*s, scene_of(f, *s), name + ".work");
                     std::remove((opt.out_dir + "/" + name + ".work.png").c_str());
                     work_line(name, label, *s);
                     if (s == work_full.get()) full_img = w;
@@ -1041,7 +1147,7 @@ struct Runner {
                 const Before b = seq.frames[k].before;
                 if (b == Before::AddColourGlyph || (k == i && b == Before::RepackAtlas)) apply(b, *fresh, false);
             }
-            const Image ref = render(*fresh, f.scene, name + ".fresh");
+            const Image ref = render(*fresh, scene_of(f, *fresh), name + ".fresh");
             const Diff d = diff_of(img, ref);
             std::printf("    retained vs fresh: %s\n", describe(d).c_str());
             char buf[240];
@@ -1193,8 +1299,8 @@ std::vector<Sequence> all_sequences() {
                  {{"f1", scene_dock()}, {"f2_smaller", resized(scene_dock(), 300, 560)}, {"f3_smaller_thumb", resized(scene_dock(0.0f, 0xDC2626), 300, 560)},
                   {"f4_back", scene_dock(0.0f, 0xDC2626)}, {"f5_dock_up", scene_dock(-40.0f, 0xDC2626)}}});
     s.push_back({"t_seq_atlas_repacked",
-                 {{"f1", scene_glyphs(100)}, {"f2_repacked", scene_glyphs(100), Before::RepackAtlas}, {"f3_text_moves", scene_glyphs(60)},
-                  {"f4_repacked_and_moved", scene_glyphs(140), Before::RepackAtlas}}});
+                 {{"f1", scene_glyphs(100)}, {"f2_repacked", repacked(scene_glyphs(100), 1), Before::RepackAtlas}, {"f3_text_moves", repacked(scene_glyphs(60), 1)},
+                  {"f4_repacked_and_moved", repacked(scene_glyphs(140), 2), Before::RepackAtlas}}});
     s.push_back({"u_seq_path_switched",
                  {{"f1", scene_dock()}, {"f2_dock_up", scene_dock(-40.0f)}, {"f3_default_path_dock_back", scene_dock(), Before::UseDefaultPath},
                   {"f4_default_path_thumb", scene_dock(0.0f, 0xDC2626)}, {"f5_frame_plan_dock_up", scene_dock(-40.0f, 0xDC2626), Before::UseFramePlan},
@@ -1228,6 +1334,14 @@ std::vector<Sequence> all_sequences() {
     s.push_back({"ab_overlapping_3", {{"f1", scene_overlapping_glasses(3)}}});
     s.push_back({"ab_overlapping_6", {{"f1", scene_overlapping_glasses(6)}}});
     s.push_back({"ab_overlapping_star_5", {{"f1", scene_overlapping_glasses(5, /*star=*/true)}}});
+    // The atlas's own eviction: a place changes hands under an instance that is otherwise the same.
+    const auto full_atlas = [](uint32_t picture, uint32_t mask) {
+        return [=](TextAtlas& atlas) { return scene_full_atlas(atlas, picture, mask); };
+    };
+    s.push_back({"ac_seq_atlas_evicts",
+                 {{"f1", {}, Before::Nothing, full_atlas(4, 200)}, {"f2_other_picture", {}, Before::Nothing, full_atlas(5, 200)},
+                  {"f3_other_mask", {}, Before::Nothing, full_atlas(5, 201)}, {"f4_same", {}, Before::Nothing, full_atlas(5, 201)},
+                  {"f5_first_ones_return", {}, Before::Nothing, full_atlas(4, 200)}}});
     return s;
 }
 

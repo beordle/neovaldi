@@ -275,14 +275,13 @@ struct WasmHost {
 
         header.atlas_ptr = reinterpret_cast<uintptr_t>(atlas.pixels());
         header.atlas_size = atlas.size();
-        header.atlas_dirty = atlas.is_dirty() ? 1u : 0u;
-        header.atlas_dirty_y0 = atlas.dirty_y0();
-        header.atlas_dirty_y1 = atlas.dirty_y1();
-        header.atlas_epoch = static_cast<uint32_t>(atlas.reset_epoch());
+        header.atlas_dirty_y0 = atlas.dirty_rows().y0;
+        header.atlas_dirty_y1 = atlas.dirty_rows().y1;
 
         header.color_atlas_ptr = reinterpret_cast<uintptr_t>(atlas.color_pixels());
         header.color_atlas_size = atlas.color_size();
-        header.color_atlas_dirty = atlas.is_color_dirty() ? 1u : 0u;
+        header.color_atlas_dirty_y0 = atlas.color_dirty_rows().y0;
+        header.color_atlas_dirty_y1 = atlas.color_dirty_rows().y1;
         header.frame_seq = ++frame_seq;
 
         const valdi_glass::FrameTargetSize target = valdi_glass::FramePlanner::target_size(scene);
@@ -604,7 +603,6 @@ void neovaldi_plan_frame(uint32_t lost_resources) {
     auto* s = session();
     if (!s) return;
     valdi_glass::FramePlanInputs inputs;
-    inputs.atlas_epoch = g_host->header.atlas_epoch;
     inputs.lost = lost_resources;
     inputs.retained_layers = g_retained_layers;
     const auto& steps = s->planFrame(inputs);
@@ -618,8 +616,8 @@ void neovaldi_clear_atlas_dirty() {
     if (!s) return;
     s->atlas().clear_dirty();
     s->atlas().clear_color_dirty();
-    g_host->header.atlas_dirty = 0;
-    g_host->header.color_atlas_dirty = 0;
+    g_host->header.atlas_dirty_y0 = g_host->header.atlas_dirty_y1 = 0;
+    g_host->header.color_atlas_dirty_y0 = g_host->header.color_atlas_dirty_y1 = 0;
 }
 
 } // extern "C"

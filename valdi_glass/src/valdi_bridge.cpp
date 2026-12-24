@@ -821,6 +821,11 @@ void ValdiGlassTree::emit_node(uint64_t id,
         jg.v0 = n.image_v0;
         jg.u1 = n.image_u1;
         jg.v1 = n.image_v1;
+        if (n.jfa_shape_kind == kJfaShapeGlyphMask) {
+            // The attributes name a place in the atlas, not a picture: what is there now is what is meant.
+            const GlyphEntry* mask = atlas.use_glyph_at((jg.u0 + jg.u1) * 0.5f, (jg.v0 + jg.v1) * 0.5f);
+            jg.atlas_serial = mask != nullptr ? mask->serial : 0u;
+        }
         jg.bevel_width = n.bevel_width;
         jg.refract_strength = n.refract_strength;
         jg.blur_lod = n.blur_lod;

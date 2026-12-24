@@ -138,7 +138,6 @@ struct LayerSnapshot {
     bool valid = false;
     float pointer_x = 0.0f;
     float pointer_y = 0.0f;
-    uint64_t atlas_gen = 0;
     std::vector<ClipRect> clips;
     std::vector<ShadowInstance> shadows;
     std::vector<QuadInstance> quads;
@@ -401,25 +400,12 @@ private:
     }
 
     void ensure_atlas(IRhiCommandEncoder& enc, TextAtlas& atlas) {
-        atlas_gen_ = atlas.reset_epoch();
         if (!atlas_tex_) {
             atlas_tex_ = dev_->create_texture(atlas.size(), atlas.size(),
                                               RhiPixelFormat::R8Unorm, 1, false, true);
         }
-        if (atlas.is_dirty()) {
-            if (enc.supports_inline_upload()) {
-                uint32_t y0 = atlas.dirty_y0();
-                uint32_t y1 = atlas.dirty_y1();
-                if (y1 <= y0 || y1 > atlas.size()) {
-                    y0 = 0;
-                    y1 = atlas.size();
-                }
-                enc.upload_texture_rows(atlas_tex_, atlas.pixels(), atlas.size(), y0, y1 - y0);
-            } else {
-                dev_->upload_texture(atlas_tex_, atlas.pixels(), atlas.size());
-            }
-            atlas.clear_dirty();
-        }
+        upload_atlas_rows(enc, atlas_tex_, atlas.pixels(), atlas.size(), atlas.size(), atlas.dirty_rows());
+        atlas.clear_dirty();
         if (atlas.has_color_glyphs()) {
             if (!color_atlas_tex_) {
                 color_atlas_tex_ = dev_->create_texture(atlas.color_size(), atlas.color_size(),
@@ -428,14 +414,19 @@ private:
                 // (draw_batch): what was drawn from the other is not what a frame would draw now.
                 plan_lost_ |= kFrameLostSpriteTexture;
             }
-            if (atlas.is_color_dirty()) {
-                if (enc.supports_inline_upload()) {
-                    enc.upload_texture_rows(color_atlas_tex_, atlas.color_pixels(), atlas.color_size() * 4, 0, atlas.color_size());
-                } else {
-                    dev_->upload_texture(color_atlas_tex_, atlas.color_pixels(), atlas.color_size() * 4);
-                }
-                atlas.clear_color_dirty();
-            }
+            upload_atlas_rows(enc, color_atlas_tex_, atlas.color_pixels(), atlas.color_size(), atlas.color_size() * 4,
+                              atlas.color_dirty_rows());
+            atlas.clear_color_dirty();
+        }
+    }
+
+    void upload_atlas_rows(IRhiCommandEncoder& enc, RhiTextureHandle tex, const uint8_t* pixels, uint32_t size,
+                           uint32_t bytes_per_row, const AtlasDirtyRows& rows) {
+        if (!rows.any()) return;
+        if (enc.supports_inline_upload()) {
+            enc.upload_texture_rows(tex, pixels, bytes_per_row, rows.y0, std::min(rows.y1, size) - rows.y0);
+        } else {
+            dev_->upload_texture(tex, pixels, bytes_per_row);
         }
     }
 
@@ -722,12 +713,10 @@ private:
 
     static void fill_layer_snapshot(LayerSnapshot& snap,
                                     const std::vector<DrawBatch>& batches,
-                                    const GlassScene& scene,
-                                    uint64_t atlas_gen) {
+                                    const GlassScene& scene) {
         snap.valid = true;
         snap.pointer_x = scene.pointer_x;
         snap.pointer_y = scene.pointer_y;
-        snap.atlas_gen = atlas_gen;
         snap.clips = scene.clips;
         snap.shadows.clear();
         snap.quads.clear();
@@ -781,7 +770,7 @@ private:
                                  float vp_w,
                                  float vp_h,
                                  std::vector<RawBox>& out_boxes) {
-        if (!prev.valid || prev.atlas_gen != cur.atlas_gen) return false;
+        if (!prev.valid) return false;
         if ((!cur.glasses.empty() || !cur.jfas.empty()) &&
             (prev.pointer_x != cur.pointer_x || prev.pointer_y != cur.pointer_y)) {
             return false;
@@ -918,14 +907,12 @@ private:
     static uint64_t hash_layer_batches(uint64_t seed,
                                        const std::vector<DrawBatch>& batches,
                                        const GlassScene& scene,
-                                       uint64_t atlas_gen,
                                        bool include_pointer_and_clips,
                                        bool include_pointer = true) {
         uint64_t h = seed;
         uint32_t cnt = static_cast<uint32_t>(batches.size());
         hash_bytes(h, &cnt, sizeof(cnt));
         if (include_pointer_and_clips) {
-            hash_bytes(h, &atlas_gen, sizeof(atlas_gen));
             hash_bytes(h, &scene.scale_factor, sizeof(scene.scale_factor));
             if (!scene.clips.empty()) {
                 hash_bytes(h, scene.clips.data(), scene.clips.size() * sizeof(ClipRect));
@@ -1698,18 +1685,18 @@ private:
         hash_bytes(seed, &px_w, sizeof(px_w));
         hash_bytes(seed, &px_h, sizeof(px_h));
 
-        const uint64_t bg_hash        = hash_layer_batches(seed, bg_batches, scene, atlas_gen_, false, true);
-        const uint64_t content_geom_h = hash_layer_batches(bg_hash, content_batches, scene, atlas_gen_, true, false);
-        const uint64_t content_hash   = hash_layer_batches(bg_hash, content_batches, scene, atlas_gen_, true, true);
-        const uint64_t overlay_only_hash = hash_layer_batches(seed, overlay_batches, scene, atlas_gen_, true, true);
+        const uint64_t bg_hash        = hash_layer_batches(seed, bg_batches, scene, false, true);
+        const uint64_t content_geom_h = hash_layer_batches(bg_hash, content_batches, scene, true, false);
+        const uint64_t content_hash   = hash_layer_batches(bg_hash, content_batches, scene, true, true);
+        const uint64_t overlay_only_hash = hash_layer_batches(seed, overlay_batches, scene, true, true);
 
         const bool bg_hit            = bg_cache_valid_ && (bg_hash == cached_bg_hash_);
         const bool content_geom_same = bg_hit && content_cache_valid_ && (content_geom_h == cached_content_geom_hash_);
         const bool content_hit       = bg_hit && content_cache_valid_ && (content_hash == cached_content_hash_);
         const bool overlay_same      = (overlay_only_hash == cached_overlay_only_hash_);
 
-        fill_layer_snapshot(cur_content_snap_, content_batches, scene, atlas_gen_);
-        fill_layer_snapshot(cur_overlay_snap_, overlay_batches, scene, atlas_gen_);
+        fill_layer_snapshot(cur_content_snap_, content_batches, scene);
+        fill_layer_snapshot(cur_overlay_snap_, overlay_batches, scene);
 
         if (content_hit && overlay_same && (!overlay_batches.empty() == rt_scene_has_overlay_)) {
             // Zero-change frame across all 3 layers: 0 draw calls, 0 blits to cached swapchain images!
@@ -1987,7 +1974,6 @@ private:
         }
 
         FramePlanInputs inputs;
-        inputs.atlas_epoch = static_cast<uint32_t>(atlas_gen_);
         inputs.lost = plan_lost_;
         inputs.down_only_pyramid = kDownOnlyPyramid;
         inputs.retained_layers = plan_retained_;
@@ -2196,7 +2182,6 @@ private:
     RhiTextureHandle color_atlas_tex_{};
     RhiTextureHandle poly_tex_{};
 
-    uint64_t atlas_gen_ = 1;
     bool bg_cache_valid_ = false;
     bool content_cache_valid_ = false;
     bool overlay_mip_valid_ = false;

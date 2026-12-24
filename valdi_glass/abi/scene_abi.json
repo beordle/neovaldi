@@ -311,7 +311,7 @@
         { "name": "clip_id", "type": "u32" },
         { "name": "rotation", "type": "f32" },
         { "name": "vibrancy", "type": "u32" },
-        { "name": "_pad2", "type": "u32" }
+        { "name": "atlas_serial", "type": "u32" }
       ]
     },
     {
@@ -324,9 +324,9 @@
         { "name": "squircle_n", "type": "f32" },
         { "name": "clip_id", "type": "u32" },
         { "name": "rotation", "type": "f32" },
+        { "name": "atlas_serial", "type": "u32" },
         { "name": "_pad0", "type": "u32" },
-        { "name": "_pad1", "type": "u32" },
-        { "name": "_pad2", "type": "u32" }
+        { "name": "_pad1", "type": "u32" }
       ]
     },
     {
@@ -371,9 +371,9 @@
         { "name": "vibrancy_lift", "type": "f32" },
         { "name": "shape_kind", "type": "u32" },
         { "name": "clip_id", "type": "u32" },
+        { "name": "atlas_serial", "type": "u32" },
         { "name": "_pad0", "type": "u32" },
-        { "name": "_pad1", "type": "u32" },
-        { "name": "_pad2", "type": "u32" }
+        { "name": "_pad1", "type": "u32" }
       ]
     },
     {
@@ -524,14 +524,13 @@
 
         { "name": "atlas_ptr", "type": "u32", "doc": "R8 glyph atlas pixels" },
         { "name": "atlas_size", "type": "u32" },
-        { "name": "atlas_dirty", "type": "u32" },
-        { "name": "atlas_dirty_y0", "type": "u32" },
+        { "name": "atlas_dirty_y0", "type": "u32", "doc": "rows [y0, y1) differ from what was last uploaded; none when y1 is y0" },
         { "name": "atlas_dirty_y1", "type": "u32" },
-        { "name": "atlas_epoch", "type": "u32" },
 
         { "name": "color_atlas_ptr", "type": "u32", "doc": "RGBA8 colour atlas pixels" },
         { "name": "color_atlas_size", "type": "u32" },
-        { "name": "color_atlas_dirty", "type": "u32" },
+        { "name": "color_atlas_dirty_y0", "type": "u32" },
+        { "name": "color_atlas_dirty_y1", "type": "u32" },
         { "name": "frame_seq", "type": "u32" },
 
         { "name": "background_hash_lo", "type": "u32", "doc": "GlassScene::background_hash(), low word; both words zero when not reusable" },
@@ -547,7 +546,8 @@
         { "name": "edge_top_b", "type": "f32" },
         { "name": "edge_bottom_r", "type": "f32", "doc": "the same along the bottom edge" },
         { "name": "edge_bottom_g", "type": "f32" },
-        { "name": "edge_bottom_b", "type": "f32" }
+        { "name": "edge_bottom_b", "type": "f32" },
+        { "name": "_pad0", "type": "u32" }
       ]
     }
   ]

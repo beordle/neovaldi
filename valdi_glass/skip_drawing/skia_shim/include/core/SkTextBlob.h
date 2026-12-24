@@ -13,7 +13,9 @@ public:
         std::vector<SkGlyphID> glyphs;
         std::vector<SkPoint> points;
         SkRect bounds = SkRect::MakeEmpty();
-        mutable uint64_t cachedAtlasEpoch = ~0ULL;
+        // The glyph atlas's entries for `glyphs`, good while its eviction_epoch() is
+        // cachedAtlasEpoch (which is never 0).
+        mutable uint64_t cachedAtlasEpoch = 0;
         mutable std::vector<const void*> cachedGlyphEntries;
     };
 

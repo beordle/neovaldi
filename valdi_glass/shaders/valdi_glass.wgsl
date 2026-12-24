@@ -138,7 +138,7 @@ struct MonoSpriteInstance {
     clip_id: u32,
     rotation: f32,
     vibrancy: u32,
-    _pad2: u32,
+    atlas_serial: u32,
 };
 
 struct PolySpriteInstance {
@@ -149,9 +149,9 @@ struct PolySpriteInstance {
     squircle_n: f32,
     clip_id: u32,
     rotation: f32,
+    atlas_serial: u32,
     _pad0: u32,
     _pad1: u32,
-    _pad2: u32,
 };
 
 struct GlassInstance {
@@ -192,9 +192,9 @@ struct JfaGlassInstance {
     vibrancy_lift: f32,
     shape_kind: u32,
     clip_id: u32,
+    atlas_serial: u32,
     _pad0: u32,
     _pad1: u32,
-    _pad2: u32,
 };
 
 struct VariableBlurInstance {

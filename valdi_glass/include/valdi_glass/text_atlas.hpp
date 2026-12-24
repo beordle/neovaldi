@@ -2,8 +2,9 @@
 
 #include "valdi_glass/scene.hpp"
 
-#include <cstring>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -19,6 +20,7 @@ struct TextStyle {
     int number_of_lines = 1; // 1 = single line + ellipsis, 0 = unlimited multiline wrap
 };
 
+// One picture in the atlas: a glyph, a rasterised path, an image, an emoji.
 struct GlyphEntry {
     uint16_t atlas_x = 0;
     uint16_t atlas_y = 0;
@@ -27,23 +29,142 @@ struct GlyphEntry {
     float bearing_x = 0.0f;
     float bearing_y = 0.0f;
     float advance = 0.0f;
-    float text_width_pts = 0.0f;
-    float text_height_pts = 0.0f;
+    // Pixels of the picture as it was given per texel here, along either side: more than 1 when
+    // it was reduced to fit (TextAtlas::insert_rgba_sprite).
+    float reduction = 1.0f;
     bool is_color = false;
+    // Which picture this is, among all that were ever put into this atlas; never 0. A place in
+    // the atlas is reused, a serial is not. An instance states it beside its atlas coordinates
+    // (set_atlas_place), so that what a renderer kept from the place's last occupant does not
+    // pass for this one.
+    uint32_t serial = 0;
+    // The frame it was last used in: the atlas's bookkeeping, which using an entry changes and
+    // the entry's users do not read.
+    mutable uint64_t last_used_frame = 0;
 };
 
-// Host OS text rasterizer + Dual Glyph Atlas:
-//   1. Monochrome R8 Atlas (2048x2048) with 4-phase horizontal subpixel caching
-//   2. Color RGBA8_sRGB Atlas (1024x1024) for Apple Color Emoji / color glyphs!
+// How a texture of the atlas is divided: into shelves from top to bottom, and each shelf into
+// places from left to right. Bookkeeping only, without pixels.
+//
+// A shelf is as high as what it was opened for and takes pictures up to that height. When there
+// is no free place, the run of neighbouring places, or the run of whole shelves, that has gone
+// unused for longest gives way: as many as the new picture needs and no more. What was used in
+// the current frame never does.
+class AtlasPacker {
+public:
+    // Between two pictures, and around the edge of the texture: linear filtering reads one texel
+    // past a picture.
+    static constexpr uint32_t kGap = 2;
+
+    explicit AtlasPacker(uint32_t size) : size_(size) { clear(); }
+
+    struct Place {
+        uint32_t x = 0;
+        uint32_t y = 0;
+        // Rows [clear_y, clear_y + clear_h), columns [clear_x, clear_x + clear_w): what has to be
+        // blank before the picture is written, so that nothing of an earlier one is left beside it.
+        uint32_t clear_x = 0, clear_y = 0, clear_w = 0, clear_h = 0;
+    };
+
+    // A place for `entry`, which is width x height, in frame `frame`; or none when everything that
+    // would have to give way is in use in this frame, or the picture is larger than the texture.
+    // The keys of what gave way are added to `evicted`. `entry` is kept and read until its key is
+    // reported evicted or clear() is called.
+    std::optional<Place> place(uint64_t key, const GlyphEntry& entry, uint64_t frame, std::vector<uint64_t>& evicted);
+
+    // Every place is free again.
+    void clear();
+
+    // The entry that covers texel (x, y), if any.
+    const GlyphEntry* at(uint32_t x, uint32_t y) const;
+
+    // Texels in places used in `frame` or later, gaps included, and the texels there are.
+    uint64_t texels_used_since(uint64_t frame) const;
+    uint64_t texels() const { return uint64_t(usable()) * usable(); }
+
+private:
+    struct Slot {
+        uint32_t x = 0;
+        uint32_t w = 0;
+        uint64_t key = 0;
+        const GlyphEntry* entry = nullptr; // Null: free.
+    };
+    struct Shelf {
+        uint32_t y = 0;
+        uint32_t h = 0;
+        std::vector<Slot> slots; // Left to right, over the whole width. Empty: the shelf is free.
+    };
+    // Neighbours that could give way together: [first, end) and the latest use of any of them.
+    struct Run {
+        size_t first = 0;
+        size_t end = 0;
+        uint64_t last_used = 0;
+    };
+
+    uint32_t usable() const { return size_ - kGap; }
+    static uint64_t last_used(const Slot& slot) { return slot.entry ? slot.entry->last_used_frame : 0; }
+    static uint64_t last_used(const Shelf& shelf);
+    template <typename Item, typename Extent>
+    static std::optional<Run> oldest_run(const std::vector<Item>& items, Extent extent, uint32_t need, uint64_t frame);
+
+    size_t open_shelf(const Run& run, uint32_t h, std::vector<uint64_t>& evicted);
+    Place take(Shelf& shelf, const Run& run, uint64_t key, const GlyphEntry& entry, std::vector<uint64_t>& evicted);
+
+    uint32_t size_;
+    std::vector<Shelf> shelves_; // Top to bottom, over the whole height.
+};
+
+// The rows of a texture that differ from what was last uploaded.
+struct AtlasDirtyRows {
+    uint32_t y0 = 0;
+    uint32_t y1 = 0; // y1 <= y0: none.
+    bool any() const { return y1 > y0; }
+    void add(uint32_t first, uint32_t end) {
+        if (end <= first) return;
+        y0 = any() ? (first < y0 ? first : y0) : first;
+        y1 = end > y1 ? end : y1;
+    }
+};
+
+// What did not fit into the atlas in a frame and so is missing from that frame's picture.
+struct AtlasShortfall {
+    uint32_t count = 0;
+    // The largest of them, in pixels.
+    uint32_t width = 0;
+    uint32_t height = 0;
+};
+
+// The pictures sprites are drawn from, in two textures of fixed size:
+//   1. monochrome R8 (2048x2048, 4 MB): glyphs, with 4-phase horizontal subpixel caching where
+//      the platform rasterises them so, and vector paths;
+//   2. colour RGBA8 sRGB, straight alpha (1024x1024, 4 MB): images and colour emoji.
+//
+// Entries are cached by key and stay until their place is needed for something else; then those
+// unused for longest go (AtlasPacker). Every use of an entry in a frame must be told to the
+// atlas, by use() or touch(): what was used since begin_frame() is not evicted, because the
+// scene being built points at it. A renderer may keep pixels it drew from an entry that has been
+// evicted since; it recognises a place that has changed hands by the serial in the instance.
+//
+// What is larger than the atlas takes in is reduced (images: insert_rgba_sprite) or refused, and
+// what finds no room because this frame already uses all of it is refused. Refusals are counted
+// in shortfall(), for the host to report.
 class TextAtlas {
 public:
     static constexpr uint32_t kAtlasSize = 2048;
     static constexpr uint32_t kColorAtlasSize = 1024;
+    // An image with a longer side than this is reduced to kReducedImageSide on that side, so
+    // that four such images fit beside each other in the colour texture.
+    static constexpr uint32_t kMaxImageSide = 512;
+    static constexpr uint32_t kReducedImageSide = 508;
+    // Entries without pixels (a space, a glyph with no outline) take no place, so no place running
+    // out evicts them. More than this many are dropped when they have gone unused.
+    static constexpr size_t kMaxBlankEntries = 4096;
 
     TextAtlas();
     ~TextAtlas();
 
-    // Evict stale entries at frame boundary if atlas > 78% full (never mid-frame!).
+    // Once per frame, before the scene is built. No entry obtained in the frame before may be
+    // used after it without use() or touch().
     void begin_frame();
 
     // Rasterize a UTF-8 text run (cached per-glyph) and emit MonoSprite / PolySprite (Color Emoji) into scene.
@@ -62,135 +183,108 @@ public:
                        float scale_factor,
                        uint32_t clip_id = 0);
 
-    // Raw R8 mono atlas & RGBA8_sRGB color emoji atlas buffers and dirty flags.
-    const uint8_t* pixels() const { return pixels_.data(); }
+    // --- Keys. The top bits say what an entry is, so that the kinds cannot meet. ---
+    // A glyph of a typeface at a size in quarter pixels.
+    static constexpr uint64_t glyph_key(uint32_t typeface, uint32_t size_q2, uint32_t glyph) {
+        return (uint64_t(typeface & 0x1FFFFFFFu) << 32) | (uint64_t(size_q2 & 0xFFFFu) << 16) | (glyph & 0xFFFFu);
+    }
+    static constexpr uint64_t image_key(uint32_t image) { return (2ULL << 61) | image; }
+    static constexpr uint64_t emoji_key(uint64_t picture) { return (3ULL << 61) | (picture & ((1ULL << 61) - 1)); }
+    // Anything named by a hash of its own.
+    static constexpr uint64_t hashed_key(uint64_t hash) { return (1ULL << 63) | hash; }
+
+    // --- Entries ---
+    // The entry of `key`, now used in this frame, or null when there is none.
+    const GlyphEntry* use(uint64_t key);
+    // The entry that covers the texel at (u, v) of the R8 texture, now used in this frame.
+    const GlyphEntry* use_glyph_at(float u, float v);
+    // Notes that `entry` is used in this frame, for one who kept the pointer. A pointer is good
+    // as long as eviction_epoch() is what it was when it was obtained.
+    void touch(const GlyphEntry& entry) const { entry.last_used_frame = frame_; }
+    uint64_t eviction_epoch() const { return eviction_epoch_; }
+
+    // Puts a coverage mask into the R8 texture. Null when it does not fit (see shortfall()).
+    const GlyphEntry* insert_r8_glyph(uint64_t key, int w, int h, float bearing_x, float bearing_y, float advance,
+                                      const uint8_t* r8_pixels);
+    // Puts an image into the colour texture, reduced if it is larger than kMaxImageSide: the
+    // entry's width and height are those of the picture in the atlas. Null when there is no room.
+    const GlyphEntry* insert_rgba_sprite(uint64_t key, int w, int h, const uint8_t* rgba_pixels, size_t src_row_bytes,
+                                         float bearing_x = 0.0f, float bearing_y = 0.0f);
+
+    // What this frame asked for and did not get.
+    const AtlasShortfall& shortfall() const { return shortfall_; }
+    // Whether the next frame may put right what is missing from this one: by its area everything in
+    // use would fit, and it may be only how it lies that prevents it. begin_frame() then lets go
+    // of all of it and the frame puts what it uses back side by side. That is tried once, until
+    // there has been a frame with room for everything. The host should build another frame.
+    bool wants_frame() const { return mono_.wants_repack(frame_) || color_.wants_repack(frame_); }
+
+    // --- What a renderer uploads ---
+    const uint8_t* pixels() const { return mono_.pixels.data(); }
     uint32_t size() const { return kAtlasSize; }
-    bool is_dirty() const { return dirty_; }
-    uint32_t dirty_y0() const { return dirty_y0_; }
-    uint32_t dirty_y1() const { return dirty_y1_; }
-    uint64_t reset_epoch() const { return reset_epoch_; }
-    void clear_dirty() {
-        dirty_ = false;
-        dirty_y0_ = kAtlasSize;
-        dirty_y1_ = 0;
-    }
-    void mark_dirty_rows(uint32_t y0, uint32_t h) {
-        dirty_y0_ = (y0 < dirty_y0_) ? y0 : dirty_y0_;
-        uint32_t y1 = y0 + h + 1u;
-        if (y1 > kAtlasSize) y1 = kAtlasSize;
-        dirty_y1_ = (y1 > dirty_y1_) ? y1 : dirty_y1_;
-        dirty_ = true;
-    }
-    // Both atlases are to be uploaded whole again, as they are: for a renderer that lost its
-    // textures. Nothing in the atlas moves, so cached glyph entries stay valid.
-    void mark_all_dirty() {
-        dirty_y0_ = 0;
-        dirty_y1_ = kAtlasSize;
-        dirty_ = true;
-        color_dirty_ = true;
-    }
-    void mark_full_reset() {
-        dirty_y0_ = 0;
-        dirty_y1_ = kAtlasSize;
-        dirty_ = true;
-        fast_glyph_cache_.clear();
-        ++reset_epoch_;
-    }
+    bool is_dirty() const { return mono_.dirty.any(); }
+    const AtlasDirtyRows& dirty_rows() const { return mono_.dirty; }
+    void clear_dirty() { mono_.dirty = {}; }
 
-    // Zero-JNI / Zero-Skia O(1) integer-keyed FreeType R8 glyph cache:
-    const GlyphEntry* find_r8_glyph(uint64_t glyph_key) const {
-        auto it = fast_glyph_cache_.find(glyph_key);
-        return (it != fast_glyph_cache_.end()) ? &it->second : nullptr;
-    }
-
-    const GlyphEntry* insert_r8_glyph(uint64_t glyph_key,
-                                      int w,
-                                      int h,
-                                      float bearing_x,
-                                      float bearing_y,
-                                      float advance,
-                                      const uint8_t* r8_pixels) {
-        GlyphEntry ge{};
-        ge.bearing_x = bearing_x;
-        ge.bearing_y = bearing_y;
-        ge.advance = advance;
-        ge.is_color = false;
-        if (w > 0 && h > 0 && r8_pixels != nullptr) {
-            uint16_t ax = 0, ay = 0;
-            if (!allocate_rect(static_cast<uint32_t>(w), static_cast<uint32_t>(h), ax, ay)) {
-                return nullptr;
-            }
-            ge.atlas_x = ax;
-            ge.atlas_y = ay;
-            ge.width = static_cast<uint16_t>(w);
-            ge.height = static_cast<uint16_t>(h);
-            for (int r = 0; r < h; ++r) {
-                uint8_t* dst = pixels_.data() + static_cast<size_t>(ay + r) * kAtlasSize + ax;
-                const uint8_t* src = r8_pixels + static_cast<size_t>(r * w);
-                for (int c = 0; c < w; ++c) dst[c] = src[c];
-            }
-        }
-        auto [it, _] = fast_glyph_cache_.emplace(glyph_key, ge);
-        return &it->second;
-    }
-
-    const GlyphEntry* insert_rgba_sprite(uint64_t sprite_key,
-                                         int w,
-                                         int h,
-                                         const uint8_t* rgba_pixels,
-                                         size_t src_row_bytes) {
-        if (w <= 0 || h <= 0 || rgba_pixels == nullptr) return nullptr;
-        uint16_t ax = 0, ay = 0;
-        if (!allocate_color_rect(static_cast<uint32_t>(w), static_cast<uint32_t>(h), ax, ay)) {
-            return nullptr;
-        }
-        for (int r = 0; r < h; ++r) {
-            uint8_t* dst = color_pixels_.data() + (static_cast<size_t>(ay + r) * kColorAtlasSize + ax) * 4u;
-            const uint8_t* src = rgba_pixels + static_cast<size_t>(r) * src_row_bytes;
-            std::memcpy(dst, src, static_cast<size_t>(w) * 4u);
-        }
-        color_dirty_ = true;
-        has_color_glyphs_ = true;
-        GlyphEntry ge{};
-        ge.atlas_x = ax;
-        ge.atlas_y = ay;
-        ge.width = static_cast<uint16_t>(w);
-        ge.height = static_cast<uint16_t>(h);
-        ge.is_color = true;
-        auto [it, _] = fast_glyph_cache_.emplace(sprite_key, ge);
-        return &it->second;
-    }
-
-    const uint8_t* color_pixels() const { return color_pixels_.data(); }
+    const uint8_t* color_pixels() const { return color_.pixels.data(); }
     uint32_t color_size() const { return kColorAtlasSize; }
-    bool is_color_dirty() const { return color_dirty_; }
-    void clear_color_dirty() { color_dirty_ = false; }
+    bool is_color_dirty() const { return color_.dirty.any(); }
+    const AtlasDirtyRows& color_dirty_rows() const { return color_.dirty; }
+    void clear_color_dirty() { color_.dirty = {}; }
+    // Whether the colour texture has ever held anything. A renderer draws from another until then.
     bool has_color_glyphs() const { return has_color_glyphs_; }
 
-private:
-    bool allocate_rect(uint32_t w, uint32_t h, uint16_t& out_x, uint16_t& out_y);
-    bool allocate_color_rect(uint32_t w, uint32_t h, uint16_t& out_x, uint16_t& out_y);
-    const GlyphEntry* rasterize_run_os(const std::string& key,
-                                       const std::string& text,
-                                       const TextStyle& style,
-                                       float scale_factor);
+    // Both textures are to be uploaded whole again, as they are: for a renderer that lost them.
+    // Nothing moves, so entries stay as they are.
+    void mark_all_dirty();
 
-    std::vector<uint8_t> pixels_;
-    std::vector<uint8_t> color_pixels_;
-    std::unordered_map<std::string, GlyphEntry> cache_;
-    std::unordered_map<uint64_t, GlyphEntry> fast_glyph_cache_;
-    uint32_t cursor_x_ = 2;
-    uint32_t cursor_y_ = 2;
-    uint32_t row_h_ = 0;
-    uint32_t color_cx_ = 2;
-    uint32_t color_cy_ = 2;
-    uint32_t color_row_h_ = 0;
-    bool dirty_ = true;
-    uint32_t dirty_y0_ = 0;
-    uint32_t dirty_y1_ = kAtlasSize;
-    uint64_t reset_epoch_ = 1;
-    bool color_dirty_ = false;
+private:
+    // One texture.
+    struct Page {
+        Page(uint32_t page_size, uint32_t bytes) : size(page_size), bytes_per_pixel(bytes), packer(page_size) {}
+
+        bool wants_repack(uint64_t frame) const;
+
+        uint32_t size;
+        uint32_t bytes_per_pixel;
+        AtlasPacker packer;
+        std::vector<uint8_t> pixels = std::vector<uint8_t>(size_t(size) * size * bytes_per_pixel, 0);
+        AtlasDirtyRows dirty;
+        // Texels this frame asked for and did not get, though each would fit an empty texture.
+        uint64_t refused_texels = 0;
+        // The texture was packed again and things did not fit all the same. Not tried again until
+        // a frame has gone by with room for all.
+        bool repack_failed = false;
+        bool repacked = false;
+    };
+
+    // The entry of `key`, `entry` with a place in `page` and `src` (rows of `src_row_bytes`)
+    // written to it. Null when there is no place.
+    const GlyphEntry* insert(Page& page, uint64_t key, GlyphEntry entry, const uint8_t* src, size_t src_row_bytes);
+    void begin_page(Page& page);
+    void forget(const std::vector<uint64_t>& keys);
+
+    Page mono_{kAtlasSize, 1};
+    Page color_{kColorAtlasSize, 4};
+    std::unordered_map<uint64_t, GlyphEntry> entries_;
+    size_t blank_entries_ = 0;
+    std::vector<uint64_t> evicted_; // Storage of insert().
+    uint64_t frame_ = 1;
+    uint32_t last_serial_ = 0;
+    uint64_t eviction_epoch_ = 1;
+    AtlasShortfall shortfall_;
     bool has_color_glyphs_ = false;
 };
+
+// Where `entry` is, on an instance that has atlas coordinates: the coordinates and the serial.
+template <typename Instance>
+void set_atlas_place(Instance& instance, const GlyphEntry& entry) {
+    const float inv = 1.0f / static_cast<float>(entry.is_color ? TextAtlas::kColorAtlasSize : TextAtlas::kAtlasSize);
+    instance.u0 = static_cast<float>(entry.atlas_x) * inv;
+    instance.v0 = static_cast<float>(entry.atlas_y) * inv;
+    instance.u1 = static_cast<float>(entry.atlas_x + entry.width) * inv;
+    instance.v1 = static_cast<float>(entry.atlas_y + entry.height) * inv;
+    instance.atlas_serial = entry.serial;
+}
 
 } // namespace valdi_glass

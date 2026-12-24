@@ -130,8 +130,11 @@ uint64_t hashVectorPath(const SkPath& path, float strokeW, bool isStroke, int px
             mix(static_cast<uint64_t>(static_cast<int32_t>(std::round(pts[i].fY * 8.0f))));
         }
     }
-    return h | (1ULL << 63); // top bit distinguishes vector paths from FreeType glyphs
+    return valdi_glass::TextAtlas::hashed_key(h);
 }
+
+// The longest side, in pixels, a vector path is rasterised at.
+constexpr float kMaxPathMaskSide = 512.0f;
 
 const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
                                                         const SkPaint& paint,
@@ -142,15 +145,17 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
     bool isStroke = paint.getStyle() != SkPaint::kFill_Style;
     float halfStroke = isStroke ? std::max(0.5f, paint.getStrokeWidth() * 0.5f) : 0.0f;
     b.outset(halfStroke + 1.0f, halfStroke + 1.0f);
-    if (b.isEmpty() || b.width() > 512.0f || b.height() > 512.0f) return nullptr;
+    if (b.isEmpty()) return nullptr;
     outLocalBoundsPts = b;
+    // The rasteriser below visits every segment for every pixel, so what it draws is bounded: a
+    // larger path is drawn at a lower resolution and scaled up as a sprite.
+    scaleFactor = std::min(scaleFactor, kMaxPathMaskSide / std::max(b.width(), b.height()));
 
     int pxW = std::max(1, static_cast<int>(std::ceil(b.width() * scaleFactor)));
     int pxH = std::max(1, static_cast<int>(std::ceil(b.height() * scaleFactor)));
-    if (pxW > 512 || pxH > 512) return nullptr;
 
     uint64_t key = hashVectorPath(path, paint.getStrokeWidth() * scaleFactor, isStroke, pxW, pxH);
-    if (const auto* cached = atlas.find_r8_glyph(key)) {
+    if (const auto* cached = atlas.use(key)) {
         return cached;
     }
 
@@ -381,6 +386,11 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
         valdi_glass::JfaGlassInstance jg{};
         jg.x = absX; jg.y = absY; jg.w = w; jg.h = h;
         jg.u0 = opt.image_u0; jg.v0 = opt.image_v0; jg.u1 = opt.image_u1; jg.v1 = opt.image_v1;
+        if (opt.jfa_shape_kind == valdi_glass::kJfaShapeGlyphMask) {
+            // The attributes name a place in the atlas, not a picture: what is there now is what is meant.
+            const auto* mask = atlas.use_glyph_at((jg.u0 + jg.u1) * 0.5f, (jg.v0 + jg.v1) * 0.5f);
+            jg.atlas_serial = mask != nullptr ? mask->serial : 0u;
+        }
         jg.bevel_width = opt.bevel_width;
         jg.refract_strength = opt.refract_strength * effOpacity;
         jg.blur_lod = opt.blur_lod;
@@ -484,13 +494,12 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
         emitTextLayer(*textLayer, absX, absY, w, h, effOpacity, clipId, effVibrancy, outScene, atlas);
     } else if (imageLayer != nullptr && imageLayer->getImage() != nullptr && imageLayer->getImage()->getSkValue() != nullptr) {
         const auto& skImg = *imageLayer->getImage()->getSkValue();
-        uint64_t spriteKey = (2ULL << 61) | static_cast<uint64_t>(skImg.uniqueID());
-        const valdi_glass::GlyphEntry* ge = atlas.find_r8_glyph(spriteKey);
-        if (!ge && skImg.pixelData() != nullptr && skImg.width() <= 512 && skImg.height() <= 512) {
+        const uint64_t spriteKey = valdi_glass::TextAtlas::image_key(skImg.uniqueID());
+        const valdi_glass::GlyphEntry* ge = atlas.use(spriteKey);
+        if (!ge && skImg.pixelData() != nullptr) {
             ge = atlas.insert_rgba_sprite(spriteKey, skImg.width(), skImg.height(), skImg.pixelData()->bytes(), skImg.rowBytes());
         }
         if (ge != nullptr && ge->width > 0 && ge->height > 0) {
-            const float invColorAtlas = 1.0f / static_cast<float>(valdi_glass::TextAtlas::kColorAtlasSize);
             Rect localBounds = Rect::makeXYWH(0, 0, w, h);
             Rect fit = localBounds.makeFittingSize(
                 Size::make(static_cast<Scalar>(skImg.width()), static_cast<Scalar>(skImg.height())),
@@ -499,19 +508,13 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
             if (fit.x() < 0.0f || fit.y() < 0.0f || fit.width() > w || fit.height() > h) {
                 imgClip = outScene.push_child_clip(clipId, {absX, absY, w, h}, uniformRadius, opt.squircle_n);
             }
-            float uL = static_cast<float>(ge->atlas_x) * invColorAtlas;
-            float uR = static_cast<float>(ge->atlas_x + ge->width) * invColorAtlas;
-            float vT = static_cast<float>(ge->atlas_y) * invColorAtlas;
-            float vB = static_cast<float>(ge->atlas_y + ge->height) * invColorAtlas;
             valdi_glass::PolySpriteInstance ps{};
             ps.x = absX + fit.x();
             ps.y = absY + fit.y();
             ps.w = fit.width();
             ps.h = fit.height();
-            ps.u0 = imageLayer->shouldFlip() ? uR : uL;
-            ps.v0 = vT;
-            ps.u1 = imageLayer->shouldFlip() ? uL : uR;
-            ps.v1 = vB;
+            valdi_glass::set_atlas_place(ps, *ge);
+            if (imageLayer->shouldFlip()) std::swap(ps.u0, ps.u1);
             ps.opacity = effOpacity;
             ps.radius = uniformRadius;
             ps.squircle_n = opt.squircle_n;
@@ -788,11 +791,8 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
 
     emitVisualEntries(true);
 
-    const float invAtlas = 1.0f / static_cast<float>(valdi_glass::TextAtlas::kAtlasSize);
     // Subpixel y inside active scrolling clip prevents 1px vertical step-jitter during slow overscroll!
     const bool snapToDevicePx = (clipId == 0);
-
-    const uint64_t curAtlasEpoch = atlas.reset_epoch();
 
     for (const auto& entry : layout.getEntries()) {
         if (entry.textBlob == nullptr) continue;
@@ -805,22 +805,28 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
             if (!tf) continue;
             float pxSize = run.font.getSize();
             uint32_t pxSizeQ2 = static_cast<uint32_t>(std::clamp(static_cast<int>(std::round(pxSize * 4.0f)), 1, 65535));
-            uint64_t keyPrefix = (static_cast<uint64_t>(tf->uniqueID()) << 32) | (static_cast<uint64_t>(pxSizeQ2) << 16);
 
             size_t count = std::min(run.glyphs.size(), run.points.size());
-            const bool cacheValid = (run.cachedAtlasEpoch == curAtlasEpoch && run.cachedGlyphEntries.size() == count);
+            // The entries this run was last drawn with, unless one of the atlas's has gone since.
+            // Asked for each run anew: a glyph of the run before may have taken the place of one of
+            // this run's, which this frame has not used yet.
+            const bool cacheValid = (run.cachedAtlasEpoch == atlas.eviction_epoch() && run.cachedGlyphEntries.size() == count);
             if (!cacheValid) {
                 run.cachedGlyphEntries.assign(count, nullptr);
             }
+            // The atlas had no room for a glyph of this run: it is asked for again next frame.
+            bool refused = false;
 
             for (size_t i = 0; i < count; ++i) {
                 SkGlyphID gid = run.glyphs[i];
                 if (gid == 0) continue;
                 const valdi_glass::GlyphEntry* ge =
                     cacheValid ? static_cast<const valdi_glass::GlyphEntry*>(run.cachedGlyphEntries[i]) : nullptr;
-                if (!ge && !cacheValid) {
-                    uint64_t gkey = keyPrefix | static_cast<uint64_t>(gid);
-                    ge = atlas.find_r8_glyph(gkey);
+                if (ge) {
+                    atlas.touch(*ge);
+                } else if (!cacheValid) {
+                    const uint64_t gkey = valdi_glass::TextAtlas::glyph_key(tf->uniqueID(), pxSizeQ2, gid);
+                    ge = atlas.use(gkey);
                     if (!ge) {
                         SkipRasterizedGlyph rast;
                         if (tf->rasterizeGlyph(gid, pxSize, rast)) {
@@ -832,6 +838,7 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
                                 static_cast<float>(rast.bearingY),
                                 0.0f,
                                 rast.alpha.empty() ? nullptr : rast.alpha.data());
+                            refused = refused || ge == nullptr;
                         }
                     }
                     run.cachedGlyphEntries[i] = ge;
@@ -851,10 +858,7 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
                 ms.y = gyPx * invScale;
                 ms.w = static_cast<float>(ge->width) * invScale;
                 ms.h = static_cast<float>(ge->height) * invScale;
-                ms.u0 = static_cast<float>(ge->atlas_x) * invAtlas;
-                ms.v0 = static_cast<float>(ge->atlas_y) * invAtlas;
-                ms.u1 = static_cast<float>(ge->atlas_x + ge->width) * invAtlas;
-                ms.v1 = static_cast<float>(ge->atlas_y + ge->height) * invAtlas;
+                valdi_glass::set_atlas_place(ms, *ge);
                 ms.color_r = linColor.r;
                 ms.color_g = linColor.g;
                 ms.color_b = linColor.b;
@@ -864,7 +868,7 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
                 outScene.push_mono_sprite(ms);
             }
             if (!cacheValid) {
-                run.cachedAtlasEpoch = atlas.reset_epoch();
+                run.cachedAtlasEpoch = refused ? 0 : atlas.eviction_epoch();
             }
         }
     }
@@ -908,8 +912,6 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
     };
     std::vector<State> stack;
     stack.push_back({SkMatrix::I(), opacity});
-
-    const float invAtlas = 1.0f / static_cast<float>(valdi_glass::TextAtlas::kAtlasSize);
 
     for (const auto& cmd : pic.commands()) {
         switch (cmd.kind) {
@@ -982,10 +984,7 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                         ms.y = absY + localB.fTop;
                         ms.w = localB.width();
                         ms.h = localB.height();
-                        ms.u0 = static_cast<float>(ge->atlas_x) * invAtlas;
-                        ms.v0 = static_cast<float>(ge->atlas_y) * invAtlas;
-                        ms.u1 = static_cast<float>(ge->atlas_x + ge->width) * invAtlas;
-                        ms.v1 = static_cast<float>(ge->atlas_y + ge->height) * invAtlas;
+                        valdi_glass::set_atlas_place(ms, *ge);
                         ms.color_r = col.r; ms.color_g = col.g; ms.color_b = col.b; ms.color_a = col.a;
                         ms.clip_id = clipId;
                         outScene.push_mono_sprite(ms);
