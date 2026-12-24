@@ -27,9 +27,9 @@ struct GeometricPathVisitor {
 
     virtual void moveTo(double x, double y) = 0;
     virtual void lineTo(double x, double y) = 0;
-    virtual void quadTo(double x, double y, double controlX, double controlY) = 0;
+    virtual void quadTo(double controlX, double controlY, double x, double y) = 0;
     virtual void cubicTo(
-        double x, double y, double controlX1, double controlY1, double controlX2, double controlY2) = 0;
+        double controlX1, double controlY1, double controlX2, double controlY2, double x, double y) = 0;
     virtual void roundRectTo(double x, double y, double width, double height, double radiusX, double radiusY) = 0;
     virtual void arcTo(
         double centerX, double centerY, double radiusX, double radiusY, double startAngle, double sweepAngle) = 0;

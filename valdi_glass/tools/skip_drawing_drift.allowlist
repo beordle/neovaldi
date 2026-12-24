@@ -30,7 +30,7 @@ override valdi_glass/skip_drawing/src/valdi/snap_drawing/Layers/Classes/LayerCla
 override valdi_glass/skip_drawing/src/valdi/snap_drawing/Layers/Classes/LayerClass.hpp 2
 override valdi_glass/skip_drawing/src/valdi/snap_drawing/Layers/Classes/ScrollLayerClass.cpp 52
 override valdi_glass/skip_drawing/src/valdi/snap_drawing/SnapDrawingLayerHolder.cpp 2
-override valdi_glass/skip_drawing/src/valdi/snap_drawing/SnapDrawingViewManager.cpp 12
+override valdi_glass/skip_drawing/src/valdi/snap_drawing/SnapDrawingViewManager.cpp 16
 override valdi_glass/skip_drawing/src/valdi/snap_drawing/SnapDrawingViewTransaction.cpp 76
 override valdi_glass/skip_drawing/src/valdi/snap_drawing/Utils/AttributesBinderUtils.hpp 10
 sibling valdi_glass/skip_drawing/src/snap_drawing/cpp/Text/SkFontMgrSingleton_glass.cpp 41
