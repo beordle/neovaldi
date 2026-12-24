@@ -5,7 +5,7 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { systemFont } from 'valdi_core/src/SystemFont';
 import { DockScrollLatch } from '../chat/DockForm';
-import { Rect } from '../liquid/LiquidGeometry';
+import { insideOf, Rect } from '../liquid/LiquidGeometry';
 import { LiquidIdea, LiquidIdeaState, LiquidIdeaViewModel } from '../liquid/LiquidIdea';
 import { Access, planRun, RunStep } from './AgentRun';
 import { consoleLayout, ConsolePanel, ConsoleRows, effortKnob } from './ConsoleLayout';
@@ -258,7 +258,7 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
       onTap: panel === 'changes' ? this.next : undefined,
     });
     this.renderDrop('third', this.swollen(layout.third, voice ? loudness : 0));
-    this.renderDrop('knob', panel === 'effort' && effortHeld ? effortKnob(layout.panel, effort) : layout.composer);
+    this.renderDrop('knob', panel === 'effort' && effortHeld ? effortKnob(layout.panel, effort) : insideOf(layout.composer));
     this.renderDrop('stop', layout.stop, {
       content: working
         ? () => {

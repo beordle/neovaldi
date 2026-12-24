@@ -286,7 +286,7 @@ TEST_F(EditableTextLayoutTests, whitespaceBeforeANewlineTakesNoLineOfItsOwn) {
 
 TEST_F(EditableTextLayoutTests, textWithoutSpacesBreaksBetweenCharactersAndKeepsPunctuation) {
     // The test font has no ideographs, so the glyphs are made up: each is 10 wide
-    const auto lineLengths = [](const std::string& text, Scalar width) {
+    const auto lineLengths = [](const std::string& text, Scalar width, LineBreakStrategy strategy) {
         std::vector<Character> characters;
         utf8ToUnicode(text, characters);
         std::vector<ShapedGlyph> glyphs(characters.size());
@@ -301,21 +301,30 @@ TEST_F(EditableTextLayoutTests, textWithoutSpacesBreaksBetweenCharactersAndKeeps
         const auto* it = glyphs.data();
         const auto* end = it + glyphs.size();
         while (it < end) {
-            const auto line = breakLine(it, end, LineBreakStrategy::ByWordOrCharacter, width, 0);
+            const auto line = breakLine(it, end, strategy, width, 0);
+            if (line.next == it) {
+                break;
+            }
             lengths.emplace_back(line.end - it);
             it = line.next;
         }
         return lengths;
     };
 
-    ASSERT_EQ(std::vector<size_t>({3, 3, 1}), lineLengths("一二三四五六七", 35));
-    // A full stop doesn't start a line, and an opening quote doesn't end one
-    ASSERT_EQ(std::vector<size_t>({2, 3}), lineLengths("一二三。四", 30));
-    ASSERT_EQ(std::vector<size_t>({2, 3}), lineLengths("一二「三四", 30));
-    // A word among them stays whole
-    ASSERT_EQ(std::vector<size_t>({2, 4, 1}), lineLengths("一二word三", 45));
-    // Where there is nothing but closing punctuation, it breaks all the same
-    ASSERT_EQ(std::vector<size_t>({3, 1}), lineLengths("。。。。", 30));
+    // The same in a label, which breaks by word, as in a field
+    for (const auto strategy : {LineBreakStrategy::ByWord, LineBreakStrategy::ByWordOrCharacter}) {
+        ASSERT_EQ(std::vector<size_t>({3, 3, 1}), lineLengths("一二三四五六七", 35, strategy));
+        // A full stop doesn't start a line, and an opening quote doesn't end one
+        ASSERT_EQ(std::vector<size_t>({2, 3}), lineLengths("一二三。四", 30, strategy));
+        ASSERT_EQ(std::vector<size_t>({2, 3}), lineLengths("一二「三四", 30, strategy));
+        // A word among them stays whole
+        ASSERT_EQ(std::vector<size_t>({2, 4, 1}), lineLengths("一二word三", 45, strategy));
+    }
+    // A label still has no place to break in a word longer than its line; a field cuts it
+    ASSERT_EQ(std::vector<size_t>(), lineLengths("words", 30, LineBreakStrategy::ByWord));
+    ASSERT_EQ(std::vector<size_t>({3, 2}), lineLengths("words", 30, LineBreakStrategy::ByWordOrCharacter));
+    // Where there is nothing but closing punctuation, a field breaks all the same
+    ASSERT_EQ(std::vector<size_t>({3, 1}), lineLengths("。。。。", 30, LineBreakStrategy::ByWordOrCharacter));
 }
 
 TEST_F(EditableTextLayoutTests, textThatFitsStaysWhereItIsAtRest) {

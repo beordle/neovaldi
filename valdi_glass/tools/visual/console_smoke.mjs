@@ -72,11 +72,12 @@ try {
   await step('ask-solid', seen('允许'));
   await s.tap('玻璃');
   await s.tap('允许');
-  const track = await s.find('拖到底才删除', { withinMs: 15000 });
+  await s.find('删除滑块，拖到底才删除', { withinMs: 15000 });
   await step('danger');
+  const track = await s.find('删除滑块，拖到底才删除');
   const y = track.y + track.h / 2;
   await s.drag(track.x + 20, y, track.x + track.w / 2, y, { steps: 5, stepMs: 30 });
-  await step('danger-half-way', seen('拖到底才删除'));
+  await step('danger-half-way', seen('删除滑块，拖到底才删除'));
   await s.drag(track.x + 20, y, track.x + track.w + 10, y, { steps: 8, stepMs: 30 });
   await step('changes', seen('收下', 15000));
   await s.tap('收下');

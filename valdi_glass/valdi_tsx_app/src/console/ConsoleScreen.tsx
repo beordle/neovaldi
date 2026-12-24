@@ -13,6 +13,7 @@ import { chatPalette } from '../chat/ChatPalette';
 import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosition } from '../liquid/Conversation';
 import { LiquidStage, MARGIN, motherRect } from '../liquid/LiquidGeometry';
 import { liquidSurface, SurfaceKind } from '../liquid/LiquidSurface';
+import { CONSOLE_TALK, MINE } from './ConsoleContent';
 import { ConsoleDock, ConsoleTab } from './ConsoleDock';
 
 export interface ConsoleScreenViewModel {
@@ -32,16 +33,6 @@ interface ConsoleScreenState {
   position: ConversationPosition;
   said: readonly ChatEntry[];
 }
-
-const MINE: readonly ChatEntry[] = [
-  { kind: 'time', text: '我的' },
-  {
-    kind: 'card',
-    icon: 'smile',
-    title: '这一页是演示',
-    blocks: [{ kind: 'text', text: '标签栏展开时，输入框缩成右边一颗；点它，随时回到对话里说话。' }],
-  },
-];
 
 const TABS: readonly ConsoleTab[] = [
   ...CHAT_TABS.map(({ label, icon }) => ({ label, icon })),
@@ -73,7 +64,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
     slow: false,
     surface: 'glass',
     position: CONVERSATION_START,
-    said: CHAT_TABS[0].entries,
+    said: CONSOLE_TALK,
   };
 
   private readonly themeStore = new GlassThemeStore(chatPalette(false).theme);

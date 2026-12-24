@@ -47,7 +47,8 @@ enum TextOverflow { TextOverflowEllipsis, TextOverflowClip };
  */
 enum class LineBreakStrategy {
     /**
-     Line break will happen between word boundaries.
+     Line break will happen between word boundaries, which in a script written without spaces
+     are between its characters.
      */
     ByWord,
     /**

@@ -57,8 +57,8 @@ export const centreOf = (rect: Rect): Point => ({ x: rect.left + rect.width / 2,
 
 export const moved = (rect: Rect, dx: number, dy: number): Rect => ({ ...rect, left: rect.left + dx, top: rect.top + dy });
 
-/** A drop out of sight: wholly inside `host`, near `x`, where it adds nothing to the outline. */
-export function insideOf(host: Rect, x = host.left + host.width / 2, size = 32): Rect {
+/** A drop out of sight: wholly inside `host`, near `x`, so far that it adds nothing one can see to the outline. */
+export function insideOf(host: Rect, x = host.left + host.width / 2, size = 12): Rect {
   const room = Math.min(size, host.height - 8, host.width - 8);
   const reach = Math.max(0, host.width / 2 - host.height / 2);
   const middle = centreOf(host);

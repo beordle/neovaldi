@@ -320,7 +320,7 @@ export class DangerPanel extends StatefulComponent<
       backgroundColor={palette.chosen}
       justifyContent="center"
       alignItems="center"
-      accessibilityLabel="拖到底才删除"
+      accessibilityLabel="删除滑块，拖到底才删除"
       {...this.drag.handlers}
     >
       <label value="拖到底才删除" font={systemFont(14)} color={palette.dimInk} />

@@ -7,6 +7,8 @@ export type ChatBlock =
 export type ChatEntry =
   | { kind: 'time'; text: string }
   | { kind: 'divider'; text: string }
+  /** A painted landscape, for the glass to have colour behind it. */
+  | { kind: 'picture'; caption: string }
   | { kind: 'card'; icon: GlassIconName; title: string; blocks: readonly ChatBlock[] }
   | { kind: 'sent'; text: string; /** The title of the passage it asks about. */ about?: string };
 

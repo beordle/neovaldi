@@ -1,4 +1,5 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
+import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
 import { GeometricPath, GeometricPathBuilder, GeometricPathScaleType } from 'valdi_core/src/GeometricPath';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
@@ -11,6 +12,8 @@ import { ChatPassage, PassagePulls } from './ChatPassage';
 const TEXT_FONT = systemFont(16);
 const STRONG_FONT = systemBoldFont(16);
 const LINE_HEIGHT = 1.22;
+
+const PICTURE_HEIGHT = 170;
 
 const WAVE_LENGTH = 11;
 const WAVE_COUNT = 13;
@@ -106,6 +109,25 @@ export class ChatFeed extends Component<ChatFeedViewModel> {
             <label value={`关于「${entry.about}」`} font={systemFont(13)} color={palette.dimInk} marginBottom={4} />
           ) : undefined}
           <label value={entry.text} font={TEXT_FONT} lineHeight={LINE_HEIGHT} numberOfLines={0} color={palette.ink} />
+        </view>;
+        return;
+      case 'picture':
+        <view width="100%" marginBottom={14}>
+          <OpticalView
+            width="100%"
+            height={PICTURE_HEIGHT}
+            borderRadius={22}
+            slowClipping={true}
+            backgroundColor="#F3B27A"
+            backgroundColorEnd="#D8604A"
+            gradAngle={90}
+            accessibilityLabel={entry.caption}
+          >
+            <view position="absolute" left="62%" top={34} width={50} height={50} borderRadius={25} backgroundColor="#FFE6B8" />
+            <view position="absolute" left="-20%" top={88} width="85%" height={320} borderRadius={160} backgroundColor="#A8485A" />
+            <view position="absolute" left="35%" top={106} width="95%" height={320} borderRadius={160} backgroundColor="#5D3560" />
+          </OpticalView>
+          <label value={entry.caption} font={systemFont(13)} color={palette.dimInk} marginTop={8} marginLeft={4} />
         </view>;
         return;
       case 'card':
