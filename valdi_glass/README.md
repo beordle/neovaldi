@@ -6,6 +6,7 @@ Valdi 运行时之上的液态玻璃渲染后端、它的组件库和展馆应�
 - [`PLAN.md`](./PLAN.md)：进行中的迁移（帧规划进原生渲染器、`skip_drawing` 分叉回收、宿主核心）。
 - [`STYLE_CONSTITUTION.md`](./STYLE_CONSTITUTION.md)：光学上的不变量。
 - [`glass_kit/README.md`](./glass_kit/README.md)：组件库的使用指南，要写新界面的人从这里开始。
+- [`docs/coordinates.md`](./docs/coordinates.md)：坐标空间，两个空间之间唯一的换算，以及每一处用到坐标的地方。
 
 ## 一帧是怎么来的
 
