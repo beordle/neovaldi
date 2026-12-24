@@ -420,6 +420,21 @@ TEST_F(EditableTextLayoutTests, tallTextScrollsToTheCaretsLine) {
     ASSERT_EQ(Rect::makeXYWH(0, 0, 200, 60), _field->getTextLayer().getFrame());
 }
 
+TEST_F(EditableTextLayoutTests, aFieldAsHighAsItsLinesDoesNotScroll) {
+    makeTextView(200, 22);
+    _field->getTextLayer().setLineHeightAbsolute(22);
+    _field->setFocused(true);
+    std::string text = "1";
+    for (int lines = 1; lines <= 12; lines++) {
+        _field->setFrame(Rect::makeXYWH(0, 0, 200, 22.0f * static_cast<Scalar>(lines)));
+        const auto end = static_cast<int32_t>(text.size());
+        edit(text, end, end);
+        ASSERT_EQ(0, _field->getTextLayer().getFrame().top) << lines;
+        ASSERT_EQ(22.0f * static_cast<Scalar>(lines), _field->getTextLayer().getFrame().height()) << lines;
+        text += "\n1";
+    }
+}
+
 TEST_F(EditableTextLayoutTests, scrollingAwayFromTheCaretLastsUntilTheNextEdit) {
     makeTextView(200, 60);
     _field->setFocused(true);

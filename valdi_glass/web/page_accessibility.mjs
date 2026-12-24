@@ -41,7 +41,7 @@ function createElement(role) {
       return el;
     }
     case ROLE_INPUT: {
-      // Stands for the field until it is edited; the edit itself happens in the page's one <input>.
+      // Stands for the field until it is edited; the edit itself happens in a control of page_text_input.mjs.
       const el = document.createElement('input');
       el.type = 'text';
       el.readOnly = true;
@@ -107,7 +107,9 @@ function updateElement(el, node, previous) {
     setAttribute(el, 'aria-label', node[LABEL]);
   }
   if (role === ROLE_INPUT) {
-    if (el.value !== node[VALUE]) el.value = node[VALUE];
+    // An <input> drops newlines, which would run the words around one together.
+    const value = node[VALUE].replace(/\r\n|\r|\n/g, ' ');
+    if (el.value !== value) el.value = value;
     setAttribute(el, 'aria-description', node[HINT]);
   } else if (role === ROLE_SLIDER) {
     // What the control says its value is, and as a number where it says a percentage.
