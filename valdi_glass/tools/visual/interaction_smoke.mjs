@@ -991,8 +991,9 @@ const KEYBOARD_CONTROLS = [
     }
     await session.page.keyboard.press('Enter');
     await session.waitFor(async () => !(await session.has('搜索命令')), 6000, 100, 'the palette to close');
-    // The third theme.
-    await session.waitFor(async () => (await session.find('Morning Mist')).selected, 6000, 200, 'the third theme to be chosen');
+    // The third theme. Its row is out of the tree until the frame that draws it anew is done, and a
+    // frame in which every colour changes takes seconds on a software renderer.
+    await session.waitFor(async () => (await session.all('Morning Mist')).some(row => row.selected), 20000, 200, 'the third theme to be chosen');
     return 'typed, went down two rows with the caret in the field, and Enter ran the third theme';
   }],
 ];
