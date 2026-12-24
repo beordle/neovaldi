@@ -1,6 +1,11 @@
 #include "valdi_glass/text_atlas.hpp"
 
+#import <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#import <UIKit/UIKit.h>
+#else
 #import <AppKit/AppKit.h>
+#endif
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
 
@@ -13,6 +18,15 @@
 
 namespace valdi_glass {
 
+#if TARGET_OS_IPHONE
+static UIFontWeight map_weight(int w) {
+    if (w >= 700) return UIFontWeightBold;
+    if (w >= 600) return UIFontWeightSemibold;
+    if (w >= 500) return UIFontWeightMedium;
+    if (w <= 300) return UIFontWeightLight;
+    return UIFontWeightRegular;
+}
+#else
 static NSFontWeight map_weight(int w) {
     if (w >= 700) return NSFontWeightBold;
     if (w >= 600) return NSFontWeightSemibold;
@@ -20,6 +34,7 @@ static NSFontWeight map_weight(int w) {
     if (w <= 300) return NSFontWeightLight;
     return NSFontWeightRegular;
 }
+#endif
 
 void TextAtlas::draw_svg_icon(GlassScene& scene,
                               const std::string& svg_data_uri,
@@ -57,8 +72,13 @@ void TextAtlas::draw_svg_icon(GlassScene& scene,
                 svg_data = [dec dataUsingEncoding:NSUTF8StringEncoding];
             }
             if (!svg_data) return;
+#if TARGET_OS_IPHONE
+            UIImage* img = [[UIImage alloc] initWithData:svg_data];
+            if (!img) return;
+#else
             NSImage* img = [[NSImage alloc] initWithData:svg_data];
             if (!img) return;
+#endif
 
             // Render SVG into RGBA bitmap, extract alpha channel into R8 atlas (for arbitrary GPU tinting!)
             std::vector<uint8_t> rgba(size_t(px_w) * px_h * 4, 0);
@@ -69,11 +89,17 @@ void TextAtlas::draw_svg_icon(GlassScene& scene,
             CGColorSpaceRelease(srgb);
             if (!ctx) return;
 
+#if TARGET_OS_IPHONE
+            UIGraphicsPushContext(ctx);
+            [img drawInRect:CGRectMake(0, 0, px_w, px_h)];
+            UIGraphicsPopContext();
+#else
             NSGraphicsContext* ns_ctx = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
             [NSGraphicsContext saveGraphicsState];
             [NSGraphicsContext setCurrentContext:ns_ctx];
             [img drawInRect:NSMakeRect(0, 0, px_w, px_h) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
             [NSGraphicsContext restoreGraphicsState];
+#endif
             CGContextRelease(ctx);
 
             std::vector<uint8_t> mask(size_t(px_w) * px_h);
@@ -112,11 +138,19 @@ void TextAtlas::draw_text(GlassScene& scene,
         NSString* ns_str = [NSString stringWithUTF8String:text.c_str()];
         if (!ns_str || ns_str.length == 0) return;
 
+#if TARGET_OS_IPHONE
+        UIFont* base_font = [UIFont systemFontOfSize:style.font_size weight:map_weight(style.font_weight)];
+        NSDictionary* attrs = @{
+            (__bridge NSString*)kCTFontAttributeName: base_font,
+            (__bridge NSString*)kCTForegroundColorAttributeName: (__bridge id)[UIColor whiteColor].CGColor,
+        };
+#else
         NSFont* base_font = [NSFont systemFontOfSize:style.font_size weight:map_weight(style.font_weight)];
         NSDictionary* attrs = @{
             (__bridge NSString*)kCTFontAttributeName: base_font,
             (__bridge NSString*)kCTForegroundColorAttributeName: (__bridge id)[NSColor whiteColor].CGColor,
         };
+#endif
         NSAttributedString* attr_str = [[NSAttributedString alloc] initWithString:ns_str attributes:attrs];
 
         // Build list of CTLineRefs: multiline CTFramesetter wrap when number_of_lines != 1,
