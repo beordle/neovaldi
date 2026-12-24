@@ -3,6 +3,8 @@ import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
+import { GlassTable } from 'glass_kit/src/GlassTable';
+import { GlassTableColumn, GlassTableSort, sortedRows } from 'glass_kit/src/GlassTableRows';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { SPECIMEN_ROW_GAP, SpecimenCase, SpecimenRow, rowsHeight } from './Specimen';
@@ -257,6 +259,90 @@ export class GlassGaugeSpecimen extends Component {
       </SpecimenCase>
       <SpecimenCase caption="destructive" height={GAUGE_HEIGHT} last={true}>
         <GlassGauge value={0.95} role="destructive" />
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassTable ---
+
+interface FrameRow {
+  id: string;
+  name: string;
+  gpuMs: number;
+  memoryMb: number;
+}
+
+const PASS_NAMES = ['壁纸模糊', '玻璃折射', '文字图集', '卡片阴影', '浮层合成', '焦点环'];
+const TABLE_ROW_COUNT = 5000;
+const TABLE_COLUMNS: GlassTableColumn<FrameRow>[] = [
+  { id: 'name', title: '通道', text: row => row.name },
+  { id: 'gpu', title: 'GPU', text: row => `${row.gpuMs.toFixed(2)} ms`, width: 72, align: 'end', secondary: true, compare: (a, b) => a.gpuMs - b.gpuMs },
+  { id: 'memory', title: '内存', text: row => `${row.memoryMb} MB`, width: 64, align: 'end', secondary: true, compare: (a, b) => a.memoryMb - b.memoryMb },
+];
+const TABLE_HEIGHT = 260;
+const EMPTY_TABLE_HEIGHT = 96;
+
+export const GLASS_TABLE_SPECIMEN_HEIGHT = rowsHeight(TABLE_HEIGHT, EMPTY_TABLE_HEIGHT);
+
+interface TableSpecimenState {
+  sort?: GlassTableSort;
+  rows: readonly FrameRow[];
+  selectedId?: string;
+}
+
+/** Five thousand rows, two of whose three columns sort, one row chosen; and a table without rows. */
+export class GlassTableSpecimen extends StatefulComponent<{}, TableSpecimenState> {
+  private readonly frames: readonly FrameRow[] = Array.from({ length: TABLE_ROW_COUNT }, (_, index) => ({
+    id: `${index}`,
+    name: `${PASS_NAMES[index % PASS_NAMES.length]} #${index + 1}`,
+    // Scattered over the range, the same on every run.
+    gpuMs: ((index * 7919) % 1000) / 100,
+    memoryMb: 1 + ((index * 104729) % 512),
+  }));
+  private readonly noFrames: readonly FrameRow[] = [];
+
+  state: TableSpecimenState = { rows: this.frames, selectedId: '2' };
+
+  private onSort = (sort: GlassTableSort): void => {
+    this.setState({ sort, rows: sortedRows(this.frames, TABLE_COLUMNS, sort) });
+  };
+
+  private onSelect = (selectedId: string): void => {
+    this.setState({ selectedId });
+  };
+
+  private rowId = (row: FrameRow): string => row.id;
+
+  onRender(): void {
+    const { rows, sort, selectedId } = this.state;
+    <SpecimenRow height={TABLE_HEIGHT}>
+      <SpecimenCase caption={`${TABLE_ROW_COUNT} 行 · 两列可排序 · 可选行`} height={TABLE_HEIGHT} last={true}>
+        <GlassTable
+          columns={TABLE_COLUMNS}
+          rows={rows}
+          rowId={this.rowId}
+          height={TABLE_HEIGHT}
+          sort={sort}
+          onSort={this.onSort}
+          ascendingLabel="从小到大"
+          descendingLabel="从大到小"
+          selectedId={selectedId}
+          onSelect={this.onSelect}
+          accessibilityLabel="目录样品：渲染通道"
+        />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={EMPTY_TABLE_HEIGHT} last={true}>
+      <SpecimenCase caption="没有行" height={EMPTY_TABLE_HEIGHT} last={true}>
+        <GlassTable
+          columns={TABLE_COLUMNS}
+          rows={this.noFrames}
+          rowId={this.rowId}
+          height={EMPTY_TABLE_HEIGHT}
+          accessibilityLabel="目录样品：空表格"
+          emptyMessage="没有通道"
+        />
       </SpecimenCase>
     </SpecimenRow>;
   }

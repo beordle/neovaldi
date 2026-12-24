@@ -33,7 +33,9 @@ import {
   GlassMenuRowSpecimen,
   GlassPlatterSpecimen,
   GLASS_GAUGE_SPECIMEN_HEIGHT,
+  GLASS_TABLE_SPECIMEN_HEIGHT,
   GlassGaugeSpecimen,
+  GlassTableSpecimen,
 } from './specimens/ContentSpecimens';
 import {
   GLASS_LOUPE_SLIDER_SPECIMEN_HEIGHT,
@@ -288,6 +290,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <GlassMenuRowSpecimen />;
+    },
+  },
+  GlassTable: {
+    height: GLASS_TABLE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassTableSpecimen />;
     },
   },
   GlassOverlay: {

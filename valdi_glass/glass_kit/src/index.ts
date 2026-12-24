@@ -154,6 +154,10 @@ export type { GlassStepperViewModel } from './GlassStepper';
 export type { GlassSliderViewModel } from './GlassSlider';
 export { JfaGlass, LiquidGlass, MeshGradient, OpticalView, VariableBlur } from './GlassSurface';
 export type { GlassHoverLook } from './GlassSurface';
+export { GlassTable } from './GlassTable';
+export type { GlassTableViewModel } from './GlassTable';
+export { nextSort, rowWindow, sortedRows } from './GlassTableRows';
+export type { GlassRowWindow, GlassTableColumn, GlassTableSort } from './GlassTableRows';
 export { GlassTabBar } from './GlassTabBar';
 export type { GlassTabBarItem, GlassTabBarViewModel } from './GlassTabBar';
 export {

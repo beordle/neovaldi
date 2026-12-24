@@ -71,7 +71,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
-| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
 | 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
@@ -479,6 +479,46 @@ private readonly selectStore = new GlassSelectStore();
 ```tsx
 <GlassMenuRow title="复制" icon="layers" divided marginBottom={GLASS_METRICS.spacing.rowGap} onTap={this.onCopy} />;
 ```
+
+### `GlassTable`、`GlassTableViewModel`、`GlassTableColumn`
+
+一行行文字排成几列，列头固定、行在下面滚动。扁平，用在玻璃表面里，占满父宽。只构建露出来的行和两边各一半的余量，所以十万行和二十行打开一样快；滚远了的行会被放掉。字段：
+
+- `columns`（`GlassTableColumn<Row>[]`）：`{ id, title, text(row), width?, flex?, align?, secondary?, compare? }`。给了 `width` 就是固定宽，没给的按 `flex`（默认 1）平分剩下的；`align: 'end'` 用于数字；`secondary` 用次要文字色；给了 `compare` 这一列才能点列头排序。
+- `rows`、`rowId(row)`：按要显示的顺序给。换成另一个数组才表示行变了，就地改同一个数组不会重画。
+- `height`（整个表格的高度，连列头）、`rowHeight`（默认 36）。
+- `sort`（`{ column, descending }`，列头画箭头）、`onSort(sort)`、`ascendingLabel` / `descendingLabel`（读屏怎么念排序的方向）。
+- `selectedId`、`onSelect(id, row)`（只在选了另一行时调用；不给就不能选行）。
+- `accessibilityLabel`（必填）、`emptyMessage`、`theme`。
+
+```tsx
+<GlassTable
+  columns={COLUMNS}
+  rows={this.state.rows}
+  rowId={this.rowId}
+  height={320}
+  sort={this.state.sort}
+  onSort={this.onSort}
+  selectedId={this.state.selectedId}
+  onSelect={this.onSelect}
+  accessibilityLabel="进程"
+/>;
+
+private onSort = (sort: GlassTableSort): void => {
+  this.setState({ sort, rows: sortedRows(this.processes, COLUMNS, sort) });
+};
+```
+
+按键：能选行的表格里，所有行是一个带值的控件，Tab 停一次；上、下方向键把选中的行移一行，按着 Shift 移一屏，Home / End 到两端，选中的行滚进可见范围；读屏听到的值是「列名 内容」逐列连起来。能排序的列头各是一个按钮。
+
+要点：
+- 排序和选择都受控：表格只报告，不自己改行的顺序。`columns` 存成常量或字段，另一个数组会让每一行重画。
+- 每行一样高，单元格只有一行文字，放不下就截断。各固定列加起来不要超过表格的宽度。
+- 它自己是一个竖向滚动，放在滚动的页面里时要给它比页面矮的 `height`。
+
+### `sortedRows`、`nextSort`、`GlassTableSort`、`rowWindow`、`GlassRowWindow`
+
+表格用的纯函数。`sortedRows(rows, columns, sort)`：按那一列的 `compare` 排好的新数组，相等的行两个方向都保持原来的先后；没有 `sort` 或那一列没有 `compare` 时就是 `rows` 自己。`nextSort(current, column)`：点一下列头之后的排序，新的一列从小到大，已经是这一列就反过来。`rowWindow(offset, viewport, rowHeight, count)`：滚到 `offset` 时该建的行 `{ first, end }`（不含 `end`），大小只取决于露出多高、与 `count` 无关，每滚四行才变一次；自己写的等高长列表也能用。
 
 ### `GlassGauge`、`GlassGaugeViewModel`
 
@@ -1375,6 +1415,7 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 | `GlassToggle` | `checkbox` | 选中与否就是开关 |
 | 分段、标签页 | `radio` | 几个里选中的那一个；方向键在它们之间移动 |
 | `GlassCalendar` 的整片日期 | `input`，带 `accessibilityValue` | 标签与选中的那一天；各天不单独出现 |
+| `GlassTable` 能选的行 | 整体一个 `input`，带 `accessibilityValue` | 标签与选中的那一行；各行不单独出现。列头是 `button` |
 | `GlassSelect` | `button`，带 `accessibilityValue`；列表打开时是 `input` | 标签与当前选择；打开时是高亮的那一项 |
 | `GlassStepper` 的两半 | `button`，带 `accessibilityValue` | 各读各的标签和当前值 |
 
@@ -1476,4 +1517,4 @@ class Dial extends Component<DialViewModel> {
 
 ### 还没有的
 
-文本框之外打的字：`GlassHostBridge.d.ts` 给 `observeKeys` 的观察者留了按键 `Text` 和参数 `text`，宿主核心还不发，所以列表里打字查找还用不了。编辑单行文本框时的上、下方向键：宿主不交给库，所以命令面板的高亮在光标还在框里时不动。库自己移动键盘焦点：没有这个能力，所以列表与日历用高亮和值代替。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
+文本框之外打的字：`GlassHostBridge.d.ts` 给 `observeKeys` 的观察者留了按键 `Text` 和参数 `text`，宿主核心还不发，所以列表里打字查找还用不了。编辑单行文本框时的上、下方向键：宿主不交给库，所以命令面板的高亮在光标还在框里时不动。库自己移动键盘焦点：没有这个能力，所以列表、日历与表格用高亮和值代替；Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。

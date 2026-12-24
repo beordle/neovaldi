@@ -57,7 +57,7 @@ export const INDEX_LAYERS = [
   layer('motion', '动效', '动效与几何'),
   layer('store', '仓库', '状态仓库与键盘'),
   layer('focus', '焦点', '键盘焦点与按键'),
-  layer('rank', '查找', '命令的查找与排序'),
+  layer('rank', '排序', '查找与排序'),
   layer('date', '日期', '日期运算'),
   layer('gesture', '手势', '手势'),
   layer('paging', '构建', '分页记账、交互与构建'),
@@ -140,6 +140,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassPlatter', 'content', '玻璃表面里的凹陷区域：磁贴、按键、行', 'GlassPlatterViewModel'),
   component('GlassGauge', 'content', '只显示一个值的量条：进度、刻度', 'GlassGaugeViewModel'),
   component('GlassMenuRow', 'content', '菜单、气泡或操作列表里的一行', 'GlassMenuRowViewModel'),
+  component('GlassTable', 'content', '可排序、可选行的表格，只构建露出的行', 'GlassTableViewModel', 'GlassTableColumn'),
   // 浮层与延迟构建
   component('GlassOverlay', 'container', '把内容呈现在其余内容之上的一层', 'GlassOverlayViewModel', 'GlassOverlayPlacement', 'GlassOverlayTransition'),
   component('GlassAlert', 'container', '屏幕中央问一件事的对话框', 'GlassAlertViewModel', 'GlassAction'),
@@ -257,10 +258,12 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('GlassListScroll', 'class', 'focus', '高亮由键盘移动的列表的滚动'),
   indexed('GlassTypeAhead', 'class', 'focus', '在列表里打字找到以它开头的那一项'),
   indexed('TYPE_AHEAD_PAUSE_MS', 'constant', 'focus', '停多久之后打的字算新的一个词'),
-  // 命令的查找与排序
+  // 查找与排序
   indexed('rankCommands', 'function', 'rank', '回答查询的命令，最好的在前，分组', 'GlassCommandGroup'),
   indexed('commandScore', 'function', 'rank', '一条命令有多符合查询'),
   indexed('placeCommands', 'function', 'rank', '各条命令在列表里的位置', 'GlassCommandPlace'),
+  indexed('sortedRows', 'function', 'rank', '按表格的一列排好的行，相等的保持原序'),
+  indexed('nextSort', 'function', 'rank', '点一下列头之后按哪一列、朝哪边排', 'GlassTableSort'),
   // 日期运算
   indexed('dayNumberOf', 'function', 'date', '日期是 1970-01-01 起的第几天', 'GlassDate'),
   indexed('dateOfDayNumber', 'function', 'date', '第几天是哪一天'),
@@ -294,6 +297,7 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('GlassScrollActivity', 'class', 'paging', '应用自己的滚动视图向交互报告用'),
   indexed('INTERACTION_QUIET_MS', 'constant', 'paging', '最后一次动作后仍算忙的毫秒数'),
   indexed('INTERACTION_HOLD_LIMIT_MS', 'constant', 'paging', '一次按住最长算多久'),
+  indexed('rowWindow', 'function', 'paging', '长列表滚到某处时该建哪些行', 'GlassRowWindow'),
   indexed('BUILD_STEP_MS', 'constant', 'paging', '排队的构建每件之间隔的毫秒数'),
 ];
 
