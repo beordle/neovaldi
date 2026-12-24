@@ -26,7 +26,7 @@ TSX（valdi_tsx_app + glass_kit）
 | 路径 | 内容 |
 |---|---|
 | `abi/scene_abi.json` | 场景 ABI 的唯一来源：实例结构、枚举、标志位、Wasm 导出的头。C++、WGSL、JS、TS 各自用的常量由它生成或对它核对 |
-| `include/valdi_glass/`、`src/` | 引擎核心。`scene.hpp` / `scene.cpp`：场景（实例、批次、内容哈希）；`frame_plan.hpp` / `frame_plan.cpp`：帧规划器；`renderer.hpp` / `glass_renderer.cpp`：原生渲染器；`rhi.hpp`、`rhi_metal.mm`、`rhi_vulkan.cpp`：RHI；`text_atlas.hpp`、`text_atlas.cpp`：字形与图片的图集（条目、位置、淘汰），`text_atlas_macos.mm`、`text_atlas_wasm.cpp`：各平台自己的文字光栅化；`emoji_clusters.*`、`emoji_sprites.*`：彩色表情（哪些字符簇是表情，以及平台画出的位图的缓存，见下）；`scene_abi.hpp`、`scene_abi_check.hpp`：生成的 ABI 常量与静态断言；`valdi_bridge.*`：只有 macOS 宿主还在用的旧桥 |
+| `include/valdi_glass/`、`src/` | 引擎核心。`scene.hpp` / `scene.cpp`：场景（实例、批次、内容哈希）；`layer_space.hpp`：图层的缩放与旋转怎样落到实例上（见 `docs/coordinates.md`）；`frame_plan.hpp` / `frame_plan.cpp`：帧规划器；`renderer.hpp` / `glass_renderer.cpp`：原生渲染器；`rhi.hpp`、`rhi_metal.mm`、`rhi_vulkan.cpp`：RHI；`text_atlas.hpp`、`text_atlas.cpp`：字形与图片的图集（条目、位置、淘汰），`text_atlas_macos.mm`、`text_atlas_wasm.cpp`：各平台自己的文字光栅化；`emoji_clusters.*`、`emoji_sprites.*`：彩色表情（哪些字符簇是表情，以及平台画出的位图的缓存，见下）；`scene_abi.hpp`、`scene_abi_check.hpp`：生成的 ABI 常量与静态断言；`valdi_bridge.*`：只有 macOS 宿主还在用的旧桥 |
 | `tests/` | `scene_test.cpp`、`frame_plan_test.cpp`、`emoji_test.cpp` |
 | `shaders/valdi_glass.wgsl` | 着色器的唯一来源。`web/valdi_glass.wgsl` 是指向它的符号链接 |
 | `host/` | 与平台无关的宿主核心：`EngineSession`（一个运行中的 Valdi 应用，画成 Glass 场景）、`IHostPlatform`（会话对平台的全部要求）、`SurfaceMetrics`、`PointerTimeline`、`RootSpec`。没有 Emscripten，没有 JNI。目前 Web 宿主建在它上面 |
@@ -123,6 +123,7 @@ bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
 | 组件库规格（node） | `valdi_glass/tools/run_kit_specs.sh` | 是 | `glass_kit/test/*.spec.ts` 与 `valdi_tsx_app/test/*.spec.ts` |
 | 组件库规格（Valdi 运行时） | `bazel test //valdi_glass/glass_kit:test` | 否 | `glass_kit/test/` 的规格，在真正的运行时里 |
 | 上游图层树测试，glass 后端 | `bazel test --valdi_drawing_backend=glass //snap_drawing:test_glass` | 否 | 上游用例在 glass 后端上；已知失败项见 `PLAN.md` B5 |
+| 场景构建器，真实的图层树 | `bazel test --valdi_drawing_backend=glass //valdi_glass/skip_drawing:scene_builder_test` | 否 | 祖先的缩放与旋转作用于每一种图元，画出来的位置与 `Layer::convertPointToWindow` 一致 |
 | 原生渲染器基准图 | 见 `tools/native_golden/README.md` | 否 | 固定场景经原生渲染器离屏渲染，与入库的记录比较；不经过 Bazel |
 | 展馆像素对比 | 见 `tools/visual/README.md` | 否 | 两份 `web/` 目录各截十个状态逐像素比较，用来证明一次重构没有改变画面；`emoji_input.js` 另查输入框里的表情（光标与退格不落在表情中间） |
 | Web 保留层 | `node valdi_glass/tools/web_retain_check.mjs <index.html 的地址>`（需要 Playwright，用法见文件头） | 否 | 同一串交互下，Web 合成器带保留层与每帧整帧重画（`?retain=0`）显示的像素相同 |

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "valdi_glass/layer_space.hpp"
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass/text_atlas.hpp"
 
@@ -156,12 +157,14 @@ private:
 // a picture drawn scaled does not darken along its edge. Alpha is left alone.
 void bleed_emoji_edges(EmojiBitmap& bitmap);
 
-// Draws a sprite into `scene`: the pen is at (`pen_x_px`, `baseline_y_px`) in pixels and
-// `scale_factor` is pixels per point. `opacity` is the text's; the text's colour is not applied.
+// Draws a sprite into `scene`: the pen is at (`pen_x_px`, `baseline_y_px`) from the origin of
+// `space`, in pixels before its transform, and `scale_factor` is pixels per point. `opacity` is
+// the text's; the text's colour is not applied.
 // With `snap_to_pixels` the picture lands on whole pixels, which a sprite at its own size needs
-// to stay sharp.
+// to stay sharp; it is not done under a transform, where the picture has another size.
 void push_emoji_sprite(GlassScene& scene,
                        const EmojiSprite& sprite,
+                       const LayerSpace& space,
                        float pen_x_px,
                        float baseline_y_px,
                        float scale_factor,

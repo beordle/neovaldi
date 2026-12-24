@@ -2,6 +2,7 @@
 
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
 #include "valdi_glass/emoji_sprites.hpp"
+#include "valdi_glass/layer_space.hpp"
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass/text_atlas.hpp"
 
@@ -39,9 +40,10 @@ public:
                     float scaleFactor);
 
 private:
+    // `parentSpace` is where the parent's coordinates land on the surface; each function below it
+    // takes the space of the layer it draws.
     void emitLayer(Layer& layer,
-                   float parentOriginX,
-                   float parentOriginY,
+                   const valdi_glass::LayerSpace& parentSpace,
                    float inheritedOpacity,
                    uint32_t clipId,
                    uint32_t glassDepth,
@@ -50,8 +52,7 @@ private:
                    valdi_glass::TextAtlas& atlas);
 
     void emitChildrenWithGlassFusion(Layer& parent,
-                                     float childOriginX,
-                                     float childOriginY,
+                                     const valdi_glass::LayerSpace& space,
                                      float childOpacity,
                                      uint32_t childClipId,
                                      uint32_t nextGlassDepth,
@@ -60,10 +61,7 @@ private:
                                      valdi_glass::TextAtlas& atlas);
 
     void emitTextLayer(TextLayer& textLayer,
-                       float absX,
-                       float absY,
-                       float w,
-                       float h,
+                       const valdi_glass::LayerSpace& space,
                        float opacity,
                        uint32_t clipId,
                        uint32_t vibrancy,
@@ -71,8 +69,7 @@ private:
                        valdi_glass::TextAtlas& atlas);
 
     void emitRecordedPictureCommands(const SkPicture& pic,
-                                     float absX,
-                                     float absY,
+                                     const valdi_glass::LayerSpace& space,
                                      float opacity,
                                      uint32_t clipId,
                                      float squircleN,

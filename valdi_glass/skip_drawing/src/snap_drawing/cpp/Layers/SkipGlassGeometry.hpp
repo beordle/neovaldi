@@ -1,27 +1,23 @@
 #pragma once
 
 #include "snap_drawing/cpp/Layers/Layer.hpp"
+#include "valdi_glass/layer_space.hpp"
 
 namespace snap::drawing {
 
-struct SkipLayerBox {
-    float x = 0.0f;
-    float y = 0.0f;
-    float w = 0.0f;
-    float h = 0.0f;
-};
-
-// Where a layer's box lands on screen, given where its parent's box starts: its frame, moved by
-// its translation and scaled about its centre. The scene builder places what it draws with this
-// and LayerRoot measures the velocity of a glass surface with it, so the two cannot disagree.
-// Rotation is left to the instance that carries it, and an ancestor's scale is not applied.
-inline SkipLayerBox skipLayerBoxInParent(const Layer& layer, float parentOriginX, float parentOriginY) {
+// Where a layer's own coordinates land on the surface, given its parent's: the forward transform
+// of Layer::convertPointToParent, carried down the tree instead of walked up it. The scene builder
+// places what it draws with this and LayerRoot measures the velocity of a glass surface with it,
+// so the two cannot disagree. What a transform does to an instance is LayerSpace's to say.
+inline valdi_glass::LayerSpace skipLayerSpace(const Layer& layer, const valdi_glass::LayerSpace& parent) {
     const Rect& f = layer.getFrame();
-    const float w = static_cast<float>(f.width() * layer.getScaleX());
-    const float h = static_cast<float>(f.height() * layer.getScaleY());
-    const float cx = parentOriginX + static_cast<float>(f.x() + layer.getTranslationX() + f.width() * 0.5f);
-    const float cy = parentOriginY + static_cast<float>(f.y() + layer.getTranslationY() + f.height() * 0.5f);
-    return {cx - w * 0.5f, cy - h * 0.5f, w, h};
+    return parent.child({static_cast<float>(f.x()),
+                         static_cast<float>(f.y()),
+                         static_cast<float>(f.width()),
+                         static_cast<float>(f.height())},
+                        {static_cast<float>(layer.getTranslationX()), static_cast<float>(layer.getTranslationY())},
+                        {static_cast<float>(layer.getScaleX()), static_cast<float>(layer.getScaleY())},
+                        static_cast<float>(layer.getRotation()));
 }
 
 } // namespace snap::drawing

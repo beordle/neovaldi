@@ -263,6 +263,7 @@ std::optional<EmojiSprite> EmojiSprites::sprite(std::string_view utf8_cluster, f
 
 void push_emoji_sprite(GlassScene& scene,
                        const EmojiSprite& sprite,
+                       const LayerSpace& space,
                        float pen_x_px,
                        float baseline_y_px,
                        float scale_factor,
@@ -273,18 +274,25 @@ void push_emoji_sprite(GlassScene& scene,
         return;
     }
     const float inv_scale = 1.0f / std::max(scale_factor, 0.01f);
-    float x_px = pen_x_px + sprite.metrics.left;
-    float y_px = baseline_y_px - sprite.metrics.top;
-    if (snap_to_pixels) {
-        x_px = std::round(x_px);
-        y_px = std::round(y_px);
-    }
     PolySpriteInstance instance{};
-    instance.x = x_px * inv_scale;
-    instance.y = y_px * inv_scale;
     instance.w = sprite.metrics.width * inv_scale;
     instance.h = sprite.metrics.height * inv_scale;
     set_atlas_place(instance, sprite.entry);
+    if (space.is_transformed()) {
+        const float x = (pen_x_px + sprite.metrics.left) * inv_scale;
+        const float y = (baseline_y_px - sprite.metrics.top) * inv_scale;
+        set_place(instance, space.place({x, y, instance.w, instance.h}));
+        mirror_picture(instance, space);
+    } else {
+        float x_px = space.x * scale_factor + pen_x_px + sprite.metrics.left;
+        float y_px = space.y * scale_factor + baseline_y_px - sprite.metrics.top;
+        if (snap_to_pixels) {
+            x_px = std::round(x_px);
+            y_px = std::round(y_px);
+        }
+        instance.x = x_px * inv_scale;
+        instance.y = y_px * inv_scale;
+    }
     instance.opacity = opacity;
     instance.radius = 0.0f;
     instance.squircle_n = 4.0f;

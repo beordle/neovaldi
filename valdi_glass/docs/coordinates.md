@@ -63,7 +63,7 @@
 | `EditableTextLayer::getLayoutFrameInRoot`（避让键盘） | 图层 → 表面 | ✓ | ✗ | — | ✓ | — | 有意不计变换：避让本身是用变换做的，计入就会追着自己跑 |
 | `TextInputSession::getOffsetAtPoint`（点到光标） | 表面 → 图层 | ✓ | ✓ | — | ✓ | ✓ | 与命中测试同一条路 |
 | `TextLayer`、`TextLayoutBuilder` | 点 → 像素 | — | — | ✓ | — | ✓ | 排版在像素里做，画时除回来 |
-| `SkipGlassSceneBuilder`、`LayerRoot` 的玻璃速度 | 图层 → 表面 | ✓ | ✗ | — | ✓ | ✓ | 两者共用 `skipLayerBoxInParent`。图层自己的平移、缩放计入；**祖先的缩放不作用于后代，旋转只作用于玻璃与阴影**。见「已知的限度」 |
+| `SkipGlassSceneBuilder`、`LayerRoot` 的玻璃速度 | 图层 → 表面 | ✓ | ✓ | — | ✓ | ✓ | 两者共用 `skipLayerSpace`，沿树往下传一个 `LayerSpace`。见「变换怎样画出来」 |
 
 ### 宿主（`host/`、`valdi_backend/`、`android/`）
 
@@ -94,6 +94,27 @@
 | `page_text_input.mjs` 的键盘高度 | visual viewport → 表面 | 画布高 − `offsetTop` − `height` |
 | `page_viewport.mjs` | 窗口 → 表面尺寸、密度、安全区 | 密度取 `devicePixelRatio`，夹在 2 到 3 之间。密度单独变化时不一定有任何事件，所以帧循环每帧读一次（`followViewport().sync()`） |
 
+## 变换怎样画出来
+
+一条规则：**图层的缩放与旋转作用于它自己画的一切，和它的所有后代。** 与 `Layer::convertPointToWindow`、命中测试、上游的 Skia 后端是同一个意思；`//valdi_glass/skip_drawing:scene_builder_test` 在真实的图层树上拿两边对照。
+
+场景的实例没有矩阵，只有一个框和（部分图元）一个绕中心的 `rotation`。`LayerSpace`（`include/valdi_glass/layer_space.hpp`）把沿途的变换合成为原点、两个方向的缩放、一个角度，每个图元按图层自己的坐标量好，再经它落到表面上。沿途没有变换时只是平移，结果与直接相加逐位相同。
+
+| 量 | 在变换过的图层里 |
+|---|---|
+| 矩形、阴影、文字、图片、裁剪 | 框按两个方向缩放，绕图层中心旋转。裁剪的角度是 `ClipRect.rotation`，转过的裁剪不与外层的直裁剪合并 |
+| 圆角 | 乘两个方向中较大的缩放，不超过短边的一半：胶囊仍是胶囊，圆仍是圆 |
+| 边框、模糊、斜面、折射的长度 | 乘两个方向缩放的几何平均 |
+| 阴影的偏移 | 随图层一起缩放、旋转 |
+| 文字、矢量图标、图片 | 按未变换的尺寸排版和光栅化，再当作贴图缩放。所以换行不变，放大很多时会发软 |
+| 镜像（负的缩放） | 框不变，贴图的 UV 翻过来 |
+| 玻璃的模糊级别、`Compact` 的判定 | 不变：那是材质，不是长度 |
+
+有两种情形画不出来，各有一个固定的退路：
+
+- **玻璃、字形玻璃、网格渐变、渐变模糊不能转。** 它们以同一中心正着画；转过 45° 之后长宽对调，所以在 90° 的整数倍上框是准的。它们的边框和阴影跟着这个正的框，里面的内容照常旋转。背景的取样、折射和高光都按屏幕方向计算，要转就得改每一条玻璃着色器。
+- **在两个方向缩放不同的图层里再旋转，会出现剪切。** 框加角度表达不了剪切，剪切被丢掉：保留中心、x 轴的方向和两条轴的长度。缩放均匀，或转角是 90° 的整数倍时没有剪切，是准的。
+
 ## 密度在运行中改变
 
 窗口被拖到另一块屏幕，或浏览器缩放，密度会在会话中途改变。`EngineSession::apply` 收到新的密度时：
@@ -108,7 +129,7 @@
 
 ## 已知的限度
 
-- **祖先的缩放与旋转不作用于画出来的后代**（`SkipGlassSceneBuilder`），而命中测试、事件与无障碍计入它们。场景的实例没有矩阵，要支持就得给每种图元加变换。组件库里只有 `GlassSlider` 按住时用到（轨道高 1.1 倍，里面的填充不跟着变高，差不到 2 点）；在给带内容的容器设大幅 `scale` 或 `rotation` 之前，先补上这一处。
+- **转过的玻璃画成正的，两个方向缩放不同的图层里再旋转会丢掉剪切**：见「变换怎样画出来」。命中测试按真实的形状算，这两种情形下看到的与点得到的因此略有出入。
 - **旋转不计入无障碍帧**：`ViewNode` 不知道旋转。组件库里没有旋转的控件。
 - **原生 iOS、Android 的 `absoluteX/Y`** 仍由 `convertPointToAbsoluteDirectionAgnostic` 把布局帧相加得出：滚动过的列表里报的是内容里的位置。要改须同时改两处：该函数改为 `convertRootVisualToDirectionAgnostic(convertSelfVisualToRootVisual(p))`，并让 `ValdiViewNode.kt` 以 `fromBoundsOrigin = true` 调用（Android 的触摸从视图的角量，iOS 的从 bounds 原点量）。只改其一会更错。这里没有原生平台可以验证，没有改。
 - `ViewNode::canScroll` 与 `hitTestAccessibilityChildren` 先以未变换的布局帧判断点是否在内；只有原生绑定调用。

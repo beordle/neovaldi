@@ -2,7 +2,7 @@
 # drawing backend compiles in place of, or next to, the upstream drawing sources. The libraries
 # themselves are the upstream targets //snap_drawing:snap_drawing_cc and //valdi:valdi_snap_drawing,
 # built with --valdi_drawing_backend=glass; see glass_backend.bzl.
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//bzl:valdi_library.bzl", "COMMON_COMPILE_FLAGS")
 load(":glass_backend.bzl", "GLASS_BACKEND_ONLY")
 
@@ -76,4 +76,25 @@ filegroup(
     name = "valdi_snap_drawing_glass_srcs",
     srcs = glob(["src/valdi/snap_drawing/**/*.cpp"]),
     visibility = ["//valdi:__pkg__"],
+)
+
+# What the scene builder draws of a layer tree with transforms in it:
+#   bazel test --valdi_drawing_backend=glass //valdi_glass/skip_drawing:scene_builder_test
+cc_test(
+    name = "scene_builder_test",
+    size = "small",
+    srcs = ["test/SkipGlassSceneBuilder_tests.cpp"],
+    copts = SKIP_COMPILER_FLAGS + COMMON_COMPILE_FLAGS,
+    data = ["//snap_drawing:testdata/montserrat_regular.ttf"],
+    linkstatic = True,
+    tags = ["manual"],
+    target_compatible_with = GLASS_BACKEND_ONLY,
+    deps = [
+        "//snap_drawing",
+        "//snap_drawing:test_utils",
+        "//valdi:valdi_snap_drawing",
+        "//valdi_glass:valdi_glass_scene",
+        "//valdi_glass:valdi_glass_wasm",
+        "@gtest//:gtest_main",
+    ],
 )

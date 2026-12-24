@@ -180,6 +180,9 @@ cc_library(
     ],
 )
 
+# Read by //valdi_glass/skip_drawing:scene_builder_test.
+exports_files(["testdata/montserrat_regular.ttf"])
+
 LINUX_TEST_EXCLUSIONS = ["test/src/TextLayout_Tests.cpp"]
 
 LOTTIE_TEST_EXCLUSIONS = ["test/src/LottieLayer_tests.cpp"]

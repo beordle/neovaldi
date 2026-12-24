@@ -651,7 +651,7 @@ TEST(EmojiScene, OneSpritePerClusterOnTheBaseline) {
     for (const char* cluster : {kJoy, kFamily, kFlagCN}) {
         const auto sprite = f.sprites.sprite(cluster, 32.0f, f.atlas);
         ASSERT_TRUE(sprite.has_value());
-        push_emoji_sprite(scene, *sprite, pen, 60.0f, 2.0f, 0.5f, clip, true);
+        push_emoji_sprite(scene, *sprite, LayerSpace{}, pen, 60.0f, 2.0f, 0.5f, clip, true);
         pen += sprite->metrics.advance;
     }
 
@@ -690,7 +690,7 @@ TEST(EmojiScene, TheSceneHashFollowsThePictureAndItsPlaceInTheAtlas) {
         scene.reset(400.0f, 800.0f, 2.0f);
         const auto sprite = f.sprites.sprite(cluster, 32.0f, f.atlas);
         EXPECT_TRUE(sprite.has_value());
-        if (sprite) push_emoji_sprite(scene, *sprite, 20.0f, 60.0f, 2.0f, opacity, 0, true);
+        if (sprite) push_emoji_sprite(scene, *sprite, LayerSpace{}, 20.0f, 60.0f, 2.0f, opacity, 0, true);
         return scene.content_hash();
     };
     const uint64_t joy = build(kJoy, 1.0f);
@@ -706,17 +706,42 @@ TEST(EmojiScene, SnappingAndScaling) {
     const auto sprite = f.sprites.sprite(kJoy, 24.0f, f.atlas);
     ASSERT_TRUE(sprite.has_value());
     // On whole pixels when asked to.
-    push_emoji_sprite(scene, *sprite, 10.4f, 50.6f, 3.0f, 1.0f, 0, true);
+    push_emoji_sprite(scene, *sprite, LayerSpace{}, 10.4f, 50.6f, 3.0f, 1.0f, 0, true);
     // And where it is, under a scroll.
-    push_emoji_sprite(scene, *sprite, 10.4f, 50.6f, 3.0f, 1.0f, 0, false);
+    push_emoji_sprite(scene, *sprite, LayerSpace{}, 10.4f, 50.6f, 3.0f, 1.0f, 0, false);
     // Nothing for a sprite that cannot be seen.
-    push_emoji_sprite(scene, *sprite, 10.4f, 50.6f, 3.0f, 0.0f, 0, true);
+    push_emoji_sprite(scene, *sprite, LayerSpace{}, 10.4f, 50.6f, 3.0f, 0.0f, 0, true);
     ASSERT_EQ(scene.poly_sprites.size(), 2u);
     EXPECT_FLOAT_EQ(scene.poly_sprites[0].x, std::round(10.4f + 3.0f) / 3.0f);
     EXPECT_FLOAT_EQ(scene.poly_sprites[0].y, std::round(50.6f - 21.0f) / 3.0f);
     EXPECT_FLOAT_EQ(scene.poly_sprites[1].x, (10.4f + 3.0f) / 3.0f);
     EXPECT_FLOAT_EQ(scene.poly_sprites[1].y, (50.6f - 21.0f) / 3.0f);
     EXPECT_FLOAT_EQ(scene.poly_sprites[0].w, 8.0f);
+}
+
+// Under a transform the picture is laid out where it was and then scaled and turned with the text.
+TEST(EmojiScene, ATransformCarriesThePictureWithTheText) {
+    SpriteFixture f;
+    GlassScene scene;
+    scene.reset(400.0f, 800.0f, 2.0f);
+    const auto sprite = f.sprites.sprite(kJoy, 32.0f, f.atlas);
+    ASSERT_TRUE(sprite.has_value());
+    push_emoji_sprite(scene, *sprite, LayerSpace{}, 20.0f, 60.0f, 2.0f, 1.0f, 0, true);
+    const Rect frame{0.0f, 0.0f, 100.0f, 40.0f};
+    push_emoji_sprite(scene, *sprite, LayerSpace{}.child(frame, {0, 0}, {2.0f, 2.0f}, 0.0f), 20.0f, 60.0f, 2.0f, 1.0f, 0, true);
+    push_emoji_sprite(scene, *sprite, LayerSpace{}.child(frame, {0, 0}, {-1.0f, 1.0f}, 0.0f), 20.0f, 60.0f, 2.0f, 1.0f, 0, true);
+
+    ASSERT_EQ(scene.poly_sprites.size(), 3u);
+    const auto& plain = scene.poly_sprites[0];
+    const auto& large = scene.poly_sprites[1];
+    const auto& mirrored = scene.poly_sprites[2];
+    EXPECT_FLOAT_EQ(large.w, plain.w * 2.0f);
+    EXPECT_FLOAT_EQ(large.x, 50.0f + (plain.x - 50.0f) * 2.0f);
+    EXPECT_FLOAT_EQ(large.y, 20.0f + (plain.y - 20.0f) * 2.0f);
+    EXPECT_EQ(large.u0, plain.u0);
+    EXPECT_FLOAT_EQ(mirrored.x, 100.0f - plain.x - plain.w);
+    EXPECT_EQ(mirrored.u0, plain.u1);
+    EXPECT_EQ(mirrored.v0, plain.v0);
 }
 
 } // namespace

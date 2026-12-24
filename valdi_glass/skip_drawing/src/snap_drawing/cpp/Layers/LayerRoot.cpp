@@ -46,15 +46,16 @@ constexpr float kMinMotionStepSeconds = 0.0005f;
 // Moves the velocity of every liquid glass under `layer` towards how fast its box crossed the
 // screen since the previous pass, or lets it decay when the box stood still. `dtSec` is zero
 // when there is no previous pass to measure from. Returns whether any surface has velocity left.
-bool advanceGlassMotionOfTree(Layer& layer, float parentOriginX, float parentOriginY, float dtSec, uint64_t pass) {
+bool advanceGlassMotionOfTree(Layer& layer, const valdi_glass::LayerSpace& parentSpace, float dtSec, uint64_t pass) {
     if (!layer.isVisible()) {
         return false;
     }
-    const auto box = skipLayerBoxInParent(layer, parentOriginX, parentOriginY);
+    const auto space = skipLayerSpace(layer, parentSpace);
     bool inMotion = false;
 
     auto& opt = layer.optical();
     if (opt.kind == SkipOpticalKind::LiquidGlass) {
+        const auto box = space.place({0.0f, 0.0f, layer.getFrame().width(), layer.getFrame().height()}).box;
         const bool seenLastPass = opt.motion_pass + 1 == pass;
         if (seenLastPass && dtSec > 0.0f) {
             const float instVx = (box.x - opt.prev_abs_x) / dtSec;
@@ -85,7 +86,7 @@ bool advanceGlassMotionOfTree(Layer& layer, float parentOriginX, float parentOri
     const size_t childrenSize = layer.getChildrenSize();
     for (size_t i = 0; i < childrenSize; ++i) {
         if (auto child = layer.getChild(i); child != nullptr) {
-            inMotion = advanceGlassMotionOfTree(*child, box.x, box.y, dtSec, pass) || inMotion;
+            inMotion = advanceGlassMotionOfTree(*child, space, dtSec, pass) || inMotion;
         }
     }
     return inMotion;
@@ -492,7 +493,7 @@ void LayerRoot::advanceGlassMotion(TimePoint frameTime) {
         }
     }
     _glassMotionTime = {frameTime};
-    _glassInMotion = advanceGlassMotionOfTree(*_contentLayer, 0.0f, 0.0f, dtSec, ++_glassMotionPass);
+    _glassInMotion = advanceGlassMotionOfTree(*_contentLayer, {}, dtSec, ++_glassMotionPass);
 }
 
 bool LayerRoot::needsProcessFrame() const {

@@ -1,0 +1,396 @@
+#include "TestFontUtils.hpp"
+#include "snap_drawing/cpp/Layers/ImageLayer.hpp"
+#include "snap_drawing/cpp/Layers/LayerRoot.hpp"
+#include "snap_drawing/cpp/Layers/TextLayer.hpp"
+#include "snap_drawing/cpp/Utils/Image.hpp"
+#include "valdi/snap_drawing/Glass/SkipGlassLayers.hpp"
+#include "valdi/snap_drawing/Glass/SkipGlassSceneBuilder.hpp"
+#include "valdi_core/cpp/Utils/ConsoleLogger.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+// What the scene builder draws of a layer tree that has transforms in it, on real layers. What a
+// transform does to one rectangle is LayerSpace's, held by //valdi_glass:scene_test; here it is
+// that every kind of layer goes through it, and that it agrees with Layer::convertPointToWindow,
+// which hit testing and every reported position are made of.
+namespace snap::drawing {
+namespace {
+
+using valdi_glass::BatchKind;
+using valdi_glass::GlassScene;
+using valdi_glass::PlacedRect;
+
+constexpr float kQuarterTurn = 1.5707963f;
+constexpr float kDisplayScale = 2.0f;
+
+template <typename Instance>
+PlacedRect placeOf(const Instance& i) {
+    return {{i.x, i.y, i.w, i.h}, i.rotation};
+}
+
+// The four corners an instance is drawn with, as its vertex stage turns them.
+std::vector<Point> cornersOf(const PlacedRect& placed) {
+    const auto& b = placed.box;
+    const float c = std::cos(placed.rotation);
+    const float s = std::sin(placed.rotation);
+    std::vector<Point> corners;
+    for (const auto [sx, sy] : {std::pair{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}}) {
+        const float dx = b.w * sx;
+        const float dy = b.h * sy;
+        corners.push_back(Point::make(b.x + b.w * 0.5f + dx * c - dy * s, b.y + b.h * 0.5f + dx * s + dy * c));
+    }
+    return corners;
+}
+
+class SkipGlassSceneBuilderTests : public ::testing::Test {
+protected:
+    void SetUp() override {
+        _fontManager = Valdi::makeShared<FontManager>(Valdi::ConsoleLogger::getLogger());
+        _fontManager->load();
+        _resources = Valdi::makeShared<Resources>(_fontManager, kDisplayScale, Valdi::ConsoleLogger::getLogger());
+        _root = makeLayer<LayerRoot>(_resources);
+        _content = makeLayer<Layer>(_resources);
+        _content->setFrame(Rect::makeXYWH(0, 0, 400, 800));
+        _root->setContentLayer(_content, ContentLayerSizingModeMatchSize);
+        _root->setSize(Size::make(400, 800), kDisplayScale);
+    }
+
+    Ref<Layer> box(const Ref<Layer>& parent, float x, float y, float w, float h, Color color = Color::red()) {
+        auto layer = makeLayer<Layer>(_resources);
+        layer->setFrame(Rect::makeXYWH(x, y, w, h));
+        layer->setBackgroundColor(color);
+        parent->addChild(layer);
+        return layer;
+    }
+
+    Ref<TextLayer> label(const Ref<Layer>& parent, float x, float y, float w, float h, const char* text) {
+        auto layer = makeLayer<TextLayer>(_resources);
+        layer->setTextFont(loadTestFont(
+            _fontManager, "Montserrat", FontStyle(FontWidthNormal, FontWeightNormal, FontSlantUpright), "montserrat_regular.ttf"));
+        layer->setNumberOfLines(0);
+        layer->setText(Valdi::StringBox::fromCString(text));
+        layer->setTextColor(Color::black());
+        layer->setFrame(Rect::makeXYWH(x, y, w, h));
+        parent->addChild(layer);
+        return layer;
+    }
+
+    Ref<LiquidGlassLayer> glass(const Ref<Layer>& parent, float x, float y, float w, float h) {
+        auto layer = makeLayer<LiquidGlassLayer>(_resources);
+        layer->setFrame(Rect::makeXYWH(x, y, w, h));
+        parent->addChild(layer);
+        return layer;
+    }
+
+    GlassScene build() {
+        GlassScene scene;
+        _builder.buildScene(*_root, scene, _atlas, 400, 800, kDisplayScale);
+        return scene;
+    }
+
+    // An instance is where the layer says its corners are. `mirrored` corners come in another order.
+    static void expectDrawnWhereTheLayerIs(const PlacedRect& placed, const Ref<Layer>& layer) {
+        const auto w = layer->getFrame().width();
+        const auto h = layer->getFrame().height();
+        const auto drawn = cornersOf(placed);
+        for (const auto& local : {Point::make(0, 0), Point::make(w, 0), Point::make(w, h), Point::make(0, h)}) {
+            const auto expected = layer->convertPointToWindow(local);
+            float nearest = 1e9f;
+            for (const auto& corner : drawn) {
+                nearest = std::min(nearest, std::hypot(corner.x - expected.x, corner.y - expected.y));
+            }
+            EXPECT_LT(nearest, 0.01f) << "no drawn corner at " << expected.x << ", " << expected.y;
+        }
+    }
+
+    Ref<FontManager> _fontManager;
+    Ref<Resources> _resources;
+    Ref<LayerRoot> _root;
+    Ref<Layer> _content;
+    valdi_glass::TextAtlas _atlas;
+    SkipGlassSceneBuilder _builder;
+};
+
+TEST_F(SkipGlassSceneBuilderTests, WithoutATransformBoxesAreTheFramesAddedUp) {
+    auto card = box(_content, 10.1f, 20.3f, 200, 100);
+    card->setBorderRadius(BorderRadius::makeOval(12, false));
+    card->setTranslationY(5.7f);
+    box(card, 7.7f, 8.9f, 50, 30);
+
+    const auto scene = build();
+    ASSERT_EQ(scene.quads.size(), 2u);
+    // To the bit: a frame that did not change must hash the same.
+    const float cardX = (10.1f + 200 * 0.5f) - 200 * 0.5f;
+    const float cardY = (20.3f + 5.7f + 100 * 0.5f) - 100 * 0.5f;
+    EXPECT_EQ(scene.quads[0].x, cardX);
+    EXPECT_EQ(scene.quads[0].y, cardY);
+    EXPECT_EQ(scene.quads[0].radius, 12.0f);
+    EXPECT_EQ(scene.quads[1].x, (cardX + (7.7f + 50 * 0.5f)) - 50 * 0.5f);
+    EXPECT_EQ(scene.quads[1].w, 50.0f);
+    EXPECT_EQ(scene.quads[1].rotation, 0.0f);
+}
+
+// GlassSlider: the track grows 1.1 times across while it is held, and the fill in it with it.
+TEST_F(SkipGlassSceneBuilderTests, TheFillOfAHeldSliderGrowsWithItsTrack) {
+    auto track = box(_content, 20, 100, 300, 6);
+    track->setBorderRadius(BorderRadius::makeOval(3, false));
+    auto fill = box(track, 0, 0, 120, 6, Color::blue());
+    fill->setBorderRadius(BorderRadius::makeOval(3, false));
+    track->setScaleY(1.1f);
+
+    const auto scene = build();
+    ASSERT_EQ(scene.quads.size(), 2u);
+    for (const auto& q : scene.quads) {
+        EXPECT_FLOAT_EQ(q.x, 20.0f);
+        EXPECT_NEAR(q.y, 99.7f, 1e-4f);
+        EXPECT_FLOAT_EQ(q.h, 6.6f);
+        // Still a capsule.
+        EXPECT_FLOAT_EQ(q.radius, 3.3f);
+    }
+    EXPECT_FLOAT_EQ(scene.quads[0].w, 300.0f);
+    EXPECT_FLOAT_EQ(scene.quads[1].w, 120.0f);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, DescendantsAreDrawnWhereTheirPointsConvertTo) {
+    auto outer = box(_content, 60, 100, 240, 300);
+    auto middle = box(outer, 30, 40, 160, 120);
+    auto inner = box(middle, 20, 10, 60, 40);
+    const std::vector<Ref<Layer>> layers = {outer, middle, inner};
+    const auto expectAll = [&](const char* what) {
+        SCOPED_TRACE(what);
+        const auto scene = build();
+        ASSERT_EQ(scene.quads.size(), layers.size());
+        for (size_t i = 0; i < layers.size(); ++i) {
+            expectDrawnWhereTheLayerIs(placeOf(scene.quads[i]), layers[i]);
+        }
+    };
+
+    outer->setScaleX(1.4f);
+    outer->setScaleY(0.6f);
+    middle->setTranslationX(12);
+    expectAll("scaled differently along x and y");
+
+    outer->setScaleY(1.4f);
+    outer->setRotation(0.5f);
+    middle->setRotation(-0.2f);
+    middle->setScaleX(0.8f);
+    inner->setScaleY(1.7f);
+    expectAll("turned inside turned, with a uniform scale around it");
+
+    outer->setScaleX(-1.4f);
+    expectAll("mirrored");
+
+    outer->setScaleX(2.0f);
+    outer->setScaleY(0.5f);
+    middle->setRotation(kQuarterTurn);
+    middle->setScaleX(1.0f);
+    expectAll("a quarter turn inside a stretch");
+}
+
+// The one combination a box and an angle cannot hold. The shear goes; the centre stays.
+TEST_F(SkipGlassSceneBuilderTests, ATurnInsideAStretchKeepsItsCentre) {
+    auto outer = box(_content, 60, 100, 240, 300);
+    auto inner = box(outer, 30, 40, 160, 120);
+    outer->setScaleX(1.5f);
+    inner->setRotation(0.6f);
+
+    const auto q = build().quads.at(1);
+    const auto center = inner->convertPointToWindow(Point::make(80, 60));
+    EXPECT_NEAR(q.x + q.w * 0.5f, center.x, 0.01f);
+    EXPECT_NEAR(q.y + q.h * 0.5f, center.y, 0.01f);
+    // The direction and the length of the layer's x axis are kept.
+    const auto left = inner->convertPointToWindow(Point::make(0, 60));
+    const auto right = inner->convertPointToWindow(Point::make(160, 60));
+    EXPECT_NEAR(q.w, std::hypot(right.x - left.x, right.y - left.y), 0.01f);
+    EXPECT_NEAR(q.rotation, std::atan2(right.y - left.y, right.x - left.x), 1e-4f);
+}
+
+// One rule for a layer and for what is in it.
+TEST_F(SkipGlassSceneBuilderTests, RadiusBorderAndShadowScaleOnTheLayerAndOnItsChild) {
+    auto outer = box(_content, 100, 100, 100, 100);
+    auto inner = box(outer, 10, 10, 50, 50);
+    for (const auto& layer : {outer, inner}) {
+        layer->setBorderRadius(BorderRadius::makeOval(8, false));
+        layer->setBorderWidth(2);
+        layer->setBorderColor(Color::black());
+        layer->setBoxShadow(3, 4, 5, Color::black());
+    }
+    outer->setScaleX(2);
+    outer->setScaleY(2);
+
+    auto scene = build();
+    ASSERT_EQ(scene.quads.size(), 2u);
+    ASSERT_EQ(scene.shadows.size(), 2u);
+    for (size_t i = 0; i < 2; ++i) {
+        EXPECT_FLOAT_EQ(scene.quads[i].radius, 16.0f);
+        EXPECT_FLOAT_EQ(scene.quads[i].edge_width, 4.0f);
+        EXPECT_FLOAT_EQ(scene.shadows[i].radius, 16.0f);
+        EXPECT_FLOAT_EQ(scene.shadows[i].blur, 20.0f);
+        EXPECT_FLOAT_EQ(scene.shadows[i].offset_x, 6.0f);
+        EXPECT_FLOAT_EQ(scene.shadows[i].offset_y, 8.0f);
+    }
+
+    // A shadow belongs to its layer and falls where the layer's own down is.
+    outer->setRotation(kQuarterTurn);
+    scene = build();
+    for (const auto& s : scene.shadows) {
+        EXPECT_NEAR(s.offset_x, -8.0f, 1e-3f);
+        EXPECT_NEAR(s.offset_y, 6.0f, 1e-3f);
+        EXPECT_NEAR(s.rotation, kQuarterTurn, 1e-5f);
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, TextKeepsItsLinesAndItsGlyphsAreScaled) {
+    auto holder = box(_content, 50, 100, 120, 100, Color::transparent());
+    auto text = label(holder, 0, 0, 120, 100, "Several words that wrap over a few lines");
+    const auto before = build();
+    ASSERT_GT(before.mono_sprites.size(), 20u);
+
+    const auto expectScaled = [&](float scale) {
+        const auto after = build();
+        ASSERT_EQ(after.mono_sprites.size(), before.mono_sprites.size());
+        for (size_t i = 0; i < before.mono_sprites.size(); ++i) {
+            const auto& b = before.mono_sprites[i];
+            const auto& a = after.mono_sprites[i];
+            // The same glyph of the atlas, not one rasterised again.
+            EXPECT_EQ(a.u0, b.u0);
+            EXPECT_EQ(a.atlas_serial, b.atlas_serial);
+            EXPECT_FLOAT_EQ(a.w, b.w * scale);
+            EXPECT_FLOAT_EQ(a.h, b.h * scale);
+            // About the centre of the layer, up to the snapping to pixels of the untransformed one.
+            EXPECT_NEAR(a.x, 110 + (b.x - 110) * scale, scale * 0.5f / kDisplayScale + 1e-3f);
+            EXPECT_NEAR(a.y, 150 + (b.y - 150) * scale, scale * 0.5f / kDisplayScale + 1e-3f);
+        }
+    };
+    text->setScaleX(1.5f);
+    text->setScaleY(1.5f);
+    expectScaled(1.5f);
+
+    text->setScaleX(1);
+    text->setScaleY(1);
+    holder->setScaleX(1.5f);
+    holder->setScaleY(1.5f);
+    expectScaled(1.5f);
+
+    holder->setScaleX(1);
+    holder->setScaleY(1);
+    holder->setRotation(0.3f);
+    for (const auto& sprite : build().mono_sprites) {
+        EXPECT_FLOAT_EQ(sprite.rotation, 0.3f);
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AClipTurnsWithItsLayer) {
+    auto card = box(_content, 100, 100, 200, 60);
+    card->setClipsToBounds(true);
+    box(card, 0, 0, 300, 60);
+    card->setRotation(0.4f);
+
+    const auto scene = build();
+    ASSERT_EQ(scene.quads.size(), 2u);
+    const auto& clip = scene.clips.at(scene.quads[1].clip_id);
+    expectDrawnWhereTheLayerIs({{clip.x, clip.y, clip.w, clip.h}, clip.rotation}, card);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, WhatATransformMovesIsCulledWhereItLands) {
+    auto holder = box(_content, 0, 0, 400, 800, Color::transparent());
+    box(holder, 0, 900, 50, 50);
+    EXPECT_TRUE(build().quads.empty());
+    holder->setScaleY(0.5f);
+    EXPECT_EQ(build().quads.size(), 1u);
+    holder->setScaleY(1.0f);
+    holder->setRotation(kQuarterTurn * 2);
+    EXPECT_TRUE(build().quads.empty());
+    box(holder, 0, -200, 50, 50);
+    holder->setRotation(0);
+    EXPECT_TRUE(build().quads.empty());
+}
+
+TEST_F(SkipGlassSceneBuilderTests, GlassInAScaledLayerGrowsAndStaysTheSameMaterial) {
+    auto holder = box(_content, 100, 100, 200, 200, Color::transparent());
+    auto pane = glass(holder, 20, 20, 100, 80);
+    pane->setBorderRadius(BorderRadius::makeOval(20, false));
+    const auto before = build().glasses.at(0);
+
+    holder->setScaleX(1.5f);
+    holder->setScaleY(1.5f);
+    const auto after = build().glasses.at(0);
+    EXPECT_FLOAT_EQ(after.w, 150.0f);
+    EXPECT_FLOAT_EQ(after.h, 120.0f);
+    EXPECT_FLOAT_EQ(after.radius, 30.0f);
+    EXPECT_FLOAT_EQ(after.bevel_width, before.bevel_width * 1.5f);
+    EXPECT_FLOAT_EQ(after.refract_strength, before.refract_strength * 1.5f);
+    EXPECT_FLOAT_EQ(after.blur_lod, before.blur_lod);
+    // 80 points across is compact and 120 is not: scaling must not cross over.
+    EXPECT_EQ(after.is_nested, before.is_nested);
+}
+
+// A glass instance has no rotation: it is drawn upright about its centre, on its side past 45 degrees.
+TEST_F(SkipGlassSceneBuilderTests, TurnedGlassIsDrawnUprightWithItsBorderAndShadow) {
+    auto pane = glass(_content, 100, 100, 200, 60);
+    pane->setBorderWidth(1);
+    pane->setBorderColor(Color::white());
+    pane->setBoxShadow(0, 4, 5, Color::black());
+
+    pane->setRotation(0.3f);
+    auto scene = build();
+    EXPECT_FLOAT_EQ(scene.glasses.at(0).w, 200.0f);
+    EXPECT_FLOAT_EQ(scene.quads.at(0).rotation, 0.0f);
+    EXPECT_FLOAT_EQ(scene.shadows.at(0).rotation, 0.0f);
+
+    pane->setRotation(kQuarterTurn);
+    scene = build();
+    const auto& g = scene.glasses.at(0);
+    expectDrawnWhereTheLayerIs({{g.x, g.y, g.w, g.h}, 0.0f}, pane);
+    expectDrawnWhereTheLayerIs(placeOf(scene.quads.at(0)), pane);
+    expectDrawnWhereTheLayerIs(placeOf(scene.shadows.at(0)), pane);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, FusedGlassAndItsContentTakeTheTransform) {
+    auto holder = box(_content, 100, 100, 200, 200, Color::transparent());
+    std::vector<Ref<Layer>> contents;
+    for (float x : {0.0f, 90.0f}) {
+        auto drop = glass(holder, x, 0, 80, 80);
+        drop->optical().merge_group = 3;
+        contents.push_back(box(drop, 10, 10, 20, 20));
+    }
+    holder->setScaleX(0.5f);
+    holder->setScaleY(0.5f);
+
+    const auto scene = build();
+    ASSERT_EQ(scene.glasses.size(), 2u);
+    EXPECT_FLOAT_EQ(scene.glasses[0].w, 40.0f);
+    ASSERT_EQ(scene.quads.size(), 2u);
+    for (size_t i = 0; i < 2; ++i) {
+        expectDrawnWhereTheLayerIs(placeOf(scene.quads[i]), contents[i]);
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, APictureTurnsAndIsMirroredWithItsLayer) {
+    std::vector<uint8_t> pixels(4 * 4 * 4, 0xFF);
+    auto image = Image::makeFromPixelsData(
+        Valdi::BitmapInfo(4, 4, Valdi::ColorTypeRGBA8888, Valdi::AlphaTypeOpaque, 16),
+        Valdi::makeShared<Valdi::ByteBuffer>(pixels.data(), pixels.data() + pixels.size())->toBytesView(),
+        true);
+    ASSERT_TRUE(image.success()) << image.description();
+    auto holder = box(_content, 100, 100, 200, 200, Color::transparent());
+    auto layer = makeLayer<ImageLayer>(_resources);
+    layer->setFrame(Rect::makeXYWH(30, 40, 60, 60));
+    layer->setImage(image.value());
+    holder->addChild(layer);
+    const auto before = build().poly_sprites.at(0);
+
+    holder->setRotation(0.7f);
+    holder->setScaleX(-1);
+    const auto after = build().poly_sprites.at(0);
+    expectDrawnWhereTheLayerIs(placeOf(after), layer);
+    EXPECT_NE(after.u0 > after.u1, before.u0 > before.u1);
+    EXPECT_EQ(after.v0 > after.v1, before.v0 > before.v1);
+}
+
+} // namespace
+} // namespace snap::drawing
