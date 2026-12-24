@@ -2053,7 +2053,8 @@ FrameResult EngineSession::stepAndBuild() {
     // differs from the one it was last given, or whose glyphs still need uploading.
     const uint64_t sceneHash = _scene.content_hash();
     const bool atlasChanged = _atlas.is_dirty() || _atlas.is_color_dirty();
-    if (_presentedSceneHash == sceneHash && !atlasChanged) {
+    const bool hashChanged = (_presentedSceneHash != sceneHash);
+    if (!hashChanged && !atlasChanged) {
         return result;
     }
     _presentedSceneHash = sceneHash;
@@ -2066,6 +2067,13 @@ FrameResult EngineSession::stepAndBuild() {
     result.buildMs = static_cast<float>(
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     return result;
+}
+
+bool EngineSession::needsFrame() const {
+    if (_tornDown) {
+        return false;
+    }
+    return _frameDirty || _treeDirty || (_layerRoot != nullptr && _layerRoot->needsProcessFrame());
 }
 
 // Says so when glyphs or images are missing from the frame just built because the atlas has no

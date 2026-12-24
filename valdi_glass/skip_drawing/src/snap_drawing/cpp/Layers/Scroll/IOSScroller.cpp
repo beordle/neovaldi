@@ -58,7 +58,7 @@ public:
     bool update(ScrollLayer& scrollLayer, Duration delta) override {
         _elapsed += delta;
 
-        if (_elapsed > _duration) {
+        if (!std::isfinite(_duration.seconds()) || _elapsed >= _duration || _elapsed.seconds() >= 2.5) {
             applyContentOffset(scrollLayer, _targetContentOffset);
             return true;
         }
@@ -105,7 +105,8 @@ public:
         auto duration =
             IOSScroller::computeDecelerationTimeAtTargetOffset(_offset, _velocity, clampedContentOffset, _fast);
 
-        if (duration) {
+        if (duration && std::isfinite(duration.value().seconds()) && duration.value() >= Duration::fromSeconds(0) &&
+            duration.value() <= elapsed) {
             startTime = elapsed - duration.value();
             resolvedVelocity = computeDecelerationVelocity(duration.value());
             resolvedSourceContentOffset = clampedContentOffset;
@@ -120,6 +121,12 @@ public:
     }
 
     bool onDecelerate(ScrollLayer& scrollLayer, Duration elapsed) final {
+        if (!std::isfinite(_velocity.dx) || !std::isfinite(_velocity.dy) || !std::isfinite(elapsed.seconds()) ||
+            elapsed.seconds() >= 6.0) {
+            _scroller->reset();
+            return true;
+        }
+
         auto deceleratedOffset = computeDecelerationOffset(elapsed);
         auto deceleratedVelocity = computeDecelerationVelocity(elapsed);
 

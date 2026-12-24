@@ -53,7 +53,7 @@ SpringScrollPhysics::SpringScrollPhysics(const SpringScrollPhysicsConfiguration*
 SpringScrollPhysicsResult SpringScrollPhysics::compute(Duration elapsed) const {
     SpringScrollPhysicsResult result;
 
-    if (elapsed < _duration) {
+    if (std::isfinite(elapsed.seconds()) && elapsed < _duration) {
         const Scalar beta = std::max(_configuration->getBeta(), 1.0f);
         const Scalar t = static_cast<Scalar>(std::max(0.0, elapsed.seconds()));
         const Scalar decay = std::exp(-beta * t);

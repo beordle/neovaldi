@@ -60,6 +60,12 @@ void ScrollLayer::onInitialize() {
 }
 
 void ScrollLayer::setContentOffset(Point contentOffset, const Vector& velocity, bool animated) {
+    if (!std::isfinite(contentOffset.x)) {
+        contentOffset.x = 0.0f;
+    }
+    if (!std::isfinite(contentOffset.y)) {
+        contentOffset.y = 0.0f;
+    }
     if (animated) {
         contentOffset.x = clampContentOffsetX(contentOffset.x);
         contentOffset.y = clampContentOffsetY(contentOffset.y);
