@@ -344,7 +344,7 @@ GlassInstance glass(float x, float y, float w, float h, float radius, GlassSurfa
     g.vibrancy_lift = 0.014f;
     g.edr_specular_gain = 1.35f;
     g.inner_shadow_strength = 0.06f;
-    set_glass_flags(g, 0, mode, nested, 0);
+    set_glass_flags(g, 0, mode, nested);
     return g;
 }
 
@@ -556,6 +556,22 @@ GlassScene scene_jfa(int which) {
     if (which & 1) s.push_jfa_glass(jfa_glyph(kGlyphRing, kJfaFirst.x, kJfaFirst.y, kJfaFirst.w));
     s.push_quad(quad(150, 250, 56, 36, 0xFFFFFF, 0.9f, 8));
     if (which & 2) s.push_jfa_glass(jfa_glyph(kGlyphCross, kJfaSecond.x, kJfaSecond.y, kJfaSecond.w));
+    return s;
+}
+
+// (f2) The ring of (f) inside a clip that ends halfway across it, as inside a scroll area whose
+// edge it straddles: the glass, its rim and its soft shadow stop at the clip. The second ring is
+// drawn through a clip it lies wholly inside, and is whole.
+GlassScene scene_jfa_clipped() {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    JfaGlassInstance cut = jfa_glyph(kGlyphRing, kJfaFirst.x, kJfaFirst.y, kJfaFirst.w);
+    cut.clip_id = s.push_clip({0.0f, 0.0f, kJfaFirst.x + kJfaFirst.w * 0.5f, kH}, 0.0f);
+    s.push_jfa_glass(cut);
+    JfaGlassInstance whole = jfa_glyph(kGlyphRing, kJfaSecond.x, kJfaSecond.y, kJfaSecond.w);
+    whole.clip_id = s.push_clip({kJfaSecond.x - 40.0f, kJfaSecond.y - 40.0f, kJfaSecond.w + 80.0f, kJfaSecond.h + 80.0f}, 24.0f);
+    s.push_jfa_glass(whole);
     return s;
 }
 
@@ -1142,6 +1158,7 @@ std::vector<Sequence> all_sequences() {
     s.push_back({"f_jfa_two_glyphs", {{"f1", scene_jfa(3)}}});
     s.push_back({"f_jfa_cross_alone", {{"f1", scene_jfa(2)}}});
     s.push_back({"f_jfa_none", {{"f1", scene_jfa(0)}}});
+    s.push_back({"f_jfa_clipped", {{"f1", scene_jfa_clipped()}}});
     s.push_back({"g_alpha_gradient", {{"f1", scene_alpha_gradient(true)}}});
     s.push_back({"g_alpha_gradient_none", {{"f1", scene_alpha_gradient(false)}}});
     s.push_back({"h_clipped_background", {{"f1", scene_clipped_background(40.0f)}}});

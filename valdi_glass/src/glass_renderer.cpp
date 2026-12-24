@@ -55,6 +55,8 @@ struct RhiJfaUniforms {
     float pointer_x, pointer_y;
     float jump_step;
     uint32_t inst_index;
+    float inv_scale;
+    uint32_t _pad0;
 };
 
 struct FrameBuffers {
@@ -667,14 +669,15 @@ private:
             case BatchKind::GlassFg:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& g = scene.glasses[b.offset + k];
-                    Rect r = clamp_rect_to_clip({g.x - 28.0f, g.y - 28.0f, g.w + 56.0f, g.h + 56.0f}, g.is_nested >> kGlassClipIdShift, scene.clips);
+                    Rect r = clamp_rect_to_clip({g.x - 28.0f, g.y - 28.0f, g.w + 56.0f, g.h + 56.0f}, g.clip_id, scene.clips);
                     if (r.w > 0.0f && rect_overlaps(r, target)) return true;
                 }
                 return false;
             case BatchKind::JfaGlass:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.jfa_glasses.size(); ++k) {
                     const auto& jg = scene.jfa_glasses[b.offset + k];
-                    if (rect_overlaps({jg.x - 28.0f, jg.y - 28.0f, jg.w + 56.0f, jg.h + 56.0f}, target)) return true;
+                    Rect r = clamp_rect_to_clip({jg.x - 28.0f, jg.y - 28.0f, jg.w + 56.0f, jg.h + 56.0f}, jg.clip_id, scene.clips);
+                    if (r.w > 0.0f && rect_overlaps(r, target)) return true;
                 }
                 return false;
             case BatchKind::VariableBlur:
@@ -834,10 +837,10 @@ private:
                  [](PolySpriteInstance p) { p.clip_id = 0; return p; });
         diff_vec(prev.shadows, cur.shadows, 36.0f, [](const ShadowInstance& s)     { return s.clip_id; },
                  [](ShadowInstance s)     { s.clip_id = 0; return s; });
-        diff_vec(prev.glasses, cur.glasses, 32.0f, [](const GlassInstance& g)      { return g.is_nested >> kGlassClipIdShift; },
-                 [](GlassInstance g)      { g.is_nested &= ~(kGlassClipIdMask << kGlassClipIdShift); return g; });
-        diff_vec(prev.jfas,    cur.jfas,    32.0f, [](const JfaGlassInstance&)     { return 0u; },
-                 [](JfaGlassInstance j)   { return j; });
+        diff_vec(prev.glasses, cur.glasses, 32.0f, [](const GlassInstance& g)      { return g.clip_id; },
+                 [](GlassInstance g)      { g.clip_id = 0; return g; });
+        diff_vec(prev.jfas,    cur.jfas,    32.0f, [](const JfaGlassInstance& j)   { return j.clip_id; },
+                 [](JfaGlassInstance j)   { j.clip_id = 0; return j; });
         return true;
     }
 
@@ -1170,13 +1173,15 @@ private:
             jw, jh, 1.0f / std::max(jw, 1.0f), 1.0f / std::max(jh, 1.0f),
             scene.viewport_w, scene.viewport_h,
             1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
-            scene.pointer_x, scene.pointer_y, 0.0f, inst_index
+            scene.pointer_x, scene.pointer_y, 0.0f, inst_index,
+            1.0f / std::max(scene.scale_factor, 1.0f), 0u
         };
         enc.set_pipeline(dev_->get_pipeline(RhiShaderId::JfaComp));
         enc.set_vertex_bytes(0, &ju, sizeof(ju));
         enc.set_vertex_buffer(1, bufs.jfas, 0);
         enc.set_fragment_bytes(0, &ju, sizeof(ju));
         enc.set_fragment_buffer(1, bufs.jfas, 0);
+        enc.set_fragment_buffer(2, bufs.clips, 0);
         enc.set_fragment_texture(0, field);
         enc.set_fragment_texture(1, backdrop);
         enc.draw(6);
@@ -1342,7 +1347,8 @@ private:
             jw, jh, 1.0f / std::max(jw, 1.0f), 1.0f / std::max(jh, 1.0f),
             scene.viewport_w, scene.viewport_h,
             1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
-            scene.pointer_x, scene.pointer_y, 0.0f, jidx
+            scene.pointer_x, scene.pointer_y, 0.0f, jidx,
+            1.0f / std::max(scene.scale_factor, 1.0f), 0u
         };
         enc.begin_render_pass(rt_jfa_a_, RhiLoadAction::DontCare);
         enc.set_pipeline(dev_->get_pipeline(RhiShaderId::JfaInit));

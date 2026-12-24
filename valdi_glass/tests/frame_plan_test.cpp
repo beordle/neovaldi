@@ -29,13 +29,13 @@ GlassInstance glassAt(float x, float y, float w, float h, uint32_t mergeGroup = 
     g.blur_lod = 1.0f;
     g.edr_specular_gain = 1.0f;
     g.merge_group = mergeGroup;
-    set_glass_flags(g, 0, GlassSurfaceMode::Frosted, /*nested=*/false, 0);
+    set_glass_flags(g, 0, GlassSurfaceMode::Frosted, /*nested=*/false);
     return g;
 }
 
 // `g` with its flags stated again, as a scene builder states them.
 GlassInstance stated(GlassInstance g, uint32_t materialFlags, GlassSurfaceMode mode = GlassSurfaceMode::Frosted, bool nested = false) {
-    set_glass_flags(g, materialFlags, mode, nested, 0);
+    set_glass_flags(g, materialFlags, mode, nested);
     return g;
 }
 
@@ -1798,19 +1798,68 @@ TEST(LayerHash, ClipsCountByValueAndOnlyWhereTheLayerIsDrawnThroughThem) {
     EXPECT_EQ(only(planOf(planner, scene(120, true), keeping()), {"damage"}), (Lines{"damage [97,97 303,303]"}));
 }
 
-TEST(LayerHash, AGlassClipIsInItsFlags) {
+TEST(LayerHash, AGlassIsHashedWithItsClipByValue) {
     const auto scene = [](float clipX) {
         GlassScene s = emptyScene();
         pushWallpaper(s);
         const uint32_t clip = s.push_clip({clipX, 100.0f, 200.0f, 200.0f});
         s.active_layer = CompositorLayer::Content;
         GlassInstance g = glassAt(100, 100, 200, 200);
-        set_glass_flags(g, 0, GlassSurfaceMode::Frosted, /*nested=*/false, clip);
+        g.clip_id = clip;
         s.push_glass_fg(s.push_glass_bg(g));
         return s;
     };
     EXPECT_EQ(scene(100).content_layer_hash(), scene(100).content_layer_hash());
     EXPECT_NE(scene(120).content_layer_hash(), scene(100).content_layer_hash());
+}
+
+// A JFA glass is clipped like every other instance, so its clip is part of what it is drawn
+// from: by value, since a clip's id is only its place among the scene's clips.
+TEST(LayerHash, AJfaGlassIsHashedWithItsClipByValue) {
+    const auto scene = [](float clipX, int clipsBefore) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        for (int i = 0; i < clipsBefore; ++i) s.push_clip({0.0f, 0.0f, 10.0f, 10.0f});
+        const uint32_t clip = s.push_clip({clipX, 0.0f, 200.0f, 800.0f});
+        s.active_layer = CompositorLayer::Content;
+        JfaGlassInstance jg = jfaAt(100, kJfaShapeStar);
+        jg.clip_id = clip;
+        s.push_jfa_glass(jg);
+        return s;
+    };
+    EXPECT_EQ(scene(100, 0).content_layer_hash(), scene(100, 0).content_layer_hash());
+    EXPECT_NE(scene(120, 0).content_layer_hash(), scene(100, 0).content_layer_hash());
+    // Another layer's clips move the id and nothing else.
+    EXPECT_EQ(scene(100, 3).content_layer_hash(), scene(100, 0).content_layer_hash());
+    // Retained: a clip that moves across the glass redraws it.
+    FramePlanner planner;
+    planOf(planner, scene(100, 0), keeping());
+    EXPECT_EQ(planOf(planner, scene(100, 3), keeping()), (Lines{"present Content"}));
+    EXPECT_FALSE(only(planOf(planner, scene(120, 0), keeping()), {"jfa"}).empty());
+}
+
+// A scene can hold more clips than 16 bits count. A glass in the 70000th is drawn through that
+// one: the id is a whole word on every instance, so there is nothing to wrap.
+TEST(LayerHash, AGlassClipIdIsAWholeWord) {
+    const auto scene = [](float lastClipX) {
+        GlassScene s = emptyScene();
+        uint32_t clip = 0;
+        for (int i = 0; i < 70000; ++i) clip = s.push_clip({i == 69999 ? lastClipX : 0.0f, 0.0f, 200.0f, 800.0f});
+        s.active_layer = CompositorLayer::Content;
+        GlassInstance g = glassAt(100, 100, 200, 200);
+        g.clip_id = clip;
+        s.push_glass_fg(s.push_glass_bg(g));
+        JfaGlassInstance jg = jfaAt(100, kJfaShapeStar);
+        jg.clip_id = clip;
+        s.push_jfa_glass(jg);
+        return s;
+    };
+    const GlassScene a = scene(100.0f);
+    ASSERT_EQ(a.glasses[0].clip_id, 70000u);
+    EXPECT_EQ(a.clip_bounds(a.glasses[0].clip_id).x, 100.0f);
+    // Clip 70000 - 65536 = 4464 is another clip; moving the real one is what changes the hash.
+    EXPECT_NE(scene(120.0f).content_layer_hash(), a.content_layer_hash());
+    EXPECT_NE(scene(120.0f).instance_hash(BatchKind::JfaGlass, 0), a.instance_hash(BatchKind::JfaGlass, 0));
 }
 
 TEST(LayerHash, PaintOrderAndBatchesCount) {

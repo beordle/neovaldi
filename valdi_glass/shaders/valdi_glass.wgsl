@@ -29,7 +29,6 @@ const GLASS_FLAG_SURFACE_MODE_SHIFT: u32 = 9u;
 const GLASS_FLAG_SURFACE_MODE_MASK: u32 = 3u;
 const GLASS_FLAG_PRESS_BLOOM_BIT: u32 = 2048u;
 const GLASS_FLAG_COMPACT_BIT: u32 = 4096u;
-const GLASS_FLAG_CLIP_ID_SHIFT: u32 = 16u;
 const GLASS_MODE_FROSTED: u32 = 0u;
 const GLASS_MODE_LENS: u32 = 1u;
 // The specular gain above which a glass shows its press bloom. The bloom grows with the excess;
@@ -84,6 +83,8 @@ struct JfaUniforms {
     pointer_uv: vec2<f32>,
     jump_step: f32,
     inst_index: u32,
+    inv_scale: f32,
+    _pad0: u32,
 };
 
 // One clip of a chain (valdi_glass::ClipRect): a point is inside when it is inside this rounded
@@ -172,6 +173,10 @@ struct GlassInstance {
     vel_x: f32,
     vel_y: f32,
     is_nested: u32,
+    clip_id: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 };
 
 struct JfaGlassInstance {
@@ -186,6 +191,10 @@ struct JfaGlassInstance {
     edr_specular_gain: f32,
     vibrancy_lift: f32,
     shape_kind: u32,
+    clip_id: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 };
 
 struct VariableBlurInstance {
@@ -1229,7 +1238,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
     bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
     let g0 = s_glasses[base_offset];
-    let clip_box = clip_chain_box(g0.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT);
+    let clip_box = clip_chain_box(g0.clip_id);
     bmin = max(bmin, clip_box.outer.xy);
     bmax = min(bmax, clip_box.outer.zw);
     if (bmax.x <= bmin.x || bmax.y <= bmin.y) {
@@ -1294,7 +1303,7 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
     let base_offset = u_glass.batch_offset + iid;
     if (u_glass.batch_count == 1u) {
         let g = s_glasses[base_offset];
-        let clip_box = clip_chain_box(g.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT);
+        let clip_box = clip_chain_box(g.clip_id);
         let press_pulse = clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
         let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
         let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
@@ -1371,7 +1380,7 @@ fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
     bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
     let g0 = s_glasses[base_offset];
-    let clip_box = clip_chain_box(g0.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT);
+    let clip_box = clip_chain_box(g0.clip_id);
     bmin = max(bmin, clip_box.outer.xy);
     bmax = min(bmax, clip_box.outer.zw);
     if (bmax.x <= bmin.x || bmax.y <= bmin.y) {
@@ -1540,7 +1549,7 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     }
     // Analytic physical-pixel AA (eliminates mobile 2x2 coarse fwidth() stairstepping on curved glass rims!)
     let aa = max(u_glass.inv_scale, 0.25);
-    let clip_cov = clip_coverage(g.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT, in.world_pt, aa * 0.5);
+    let clip_cov = clip_coverage(g.clip_id, in.world_pt, aa * 0.5);
     if (clip_cov <= 0.001) { discard; }
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
     if (dist > 24.0) { discard; }
@@ -1728,7 +1737,7 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     // Analytic physical-pixel AA (zero 2x2 fwidth blockiness on curved pills & circles)
     let aa = max(u_glass.inv_scale, 0.25);
     if (dist > 1.25) { discard; }
-    let clip_cov = clip_coverage(g.is_nested >> GLASS_FLAG_CLIP_ID_SHIFT, in.world_pt, aa * 0.5);
+    let clip_cov = clip_coverage(g.clip_id, in.world_pt, aa * 0.5);
     if (clip_cov <= 0.001) { discard; }
     let inward = max(-dist, 0.0);
     let inner_bevel = max(g.inner_bevel_width, 1.0);
@@ -1824,6 +1833,7 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
 // @stage jfa
 @group(0) @binding(0) var<uniform> u_jfa: JfaUniforms;
 @group(0) @binding(1) var<storage, read> s_jfas: array<JfaGlassInstance>;
+@group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
 @group(0) @binding(3) var t_tex0: texture_2d<f32>;
 @group(0) @binding(4) var t_tex1: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
@@ -1896,6 +1906,20 @@ fn jfa_sd(uv: vec2<f32>) -> f32 {
     );
 }
 
+// How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
+// that binds s_clips declares this same function, since a stage is compiled on its own.
+fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
+    var cov = 1.0;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        cov *= clip_rect_coverage(cr, pt, aa_half);
+        if (cov <= 0.001) { return 0.0; }
+        id = cr.parent;
+    }
+    return cov;
+}
+
 struct JfaCompOut {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -1935,6 +1959,9 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
     // Isotropic Euclidean AA width BEFORE discard (no L1 fwidth() 1.41x diagonal inflation!)
     let aa = clamp(length(vec2<f32>(dpdx(dist), dpdy(dist))), 0.35, 1.0);
     if (dist > 28.0) { discard; }
+    // The glass, its rim and its shadow are all inside the clips it is drawn through.
+    let clip_cov = clip_coverage(jg.clip_id, v_uv * u_jfa.viewport_pts, u_jfa.inv_scale * 0.5);
+    if (clip_cov <= 0.001) { discard; }
     // Apple sdf_gen_gradients_lph: continuous bilinear sub-texel gradient + soft-regularized normal
     // (eliminates 128x128 integer texel stripes & cusp-axis creases inside star tips!)
     let e1 = u_jfa.inv_tex_size * 2.0;
@@ -1954,7 +1981,7 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
     }
     if (cov <= 0.001) {
         if (sh_a <= 0.002) { discard; }
-        return vec4<f32>(0.0, 0.0, 0.0, sh_a);
+        return vec4<f32>(0.0, 0.0, 0.0, sh_a * clip_cov);
     }
     let uv_min = u_jfa.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
@@ -1980,7 +2007,7 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
              * (brim_sharp * 0.92 + brim_glow + inner_arc * inner_arc * 0.38);
     col += vec3<f32>(1.0) * (spec * jg.rim_intensity * 0.65 * max(jg.edr_specular_gain, 1.0));
     col = preserve_hue_clamp(col, 2.4) + tpdf_ign_dither(frag_pos.xy);
-    return vec4<f32>(col * cov, clamp(cov + sh_a, 0.0, 1.0));
+    return vec4<f32>(col * cov, clamp(cov + sh_a, 0.0, 1.0)) * clip_cov;
 }
 
 // @stage present

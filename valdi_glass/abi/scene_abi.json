@@ -239,8 +239,7 @@
         { "name": "ZeroDispersion", "shift": 8, "bits": 1, "doc": "zero dispersion" },
         { "name": "SurfaceMode", "shift": 9, "bits": 2, "enum": "GlassSurfaceMode", "doc": "how the glass shows its backdrop" },
         { "name": "PressBloom", "shift": 11, "bits": 1, "doc": "its specular gain is above PressBloomOnsetGain: it shows the press bloom" },
-        { "name": "Compact", "shift": 12, "bits": 1, "doc": "its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics" },
-        { "name": "ClipId", "shift": 16, "bits": 16, "doc": "clip id" }
+        { "name": "Compact", "shift": 12, "bits": 1, "doc": "its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics" }
       ],
       "masks": [
         { "name": "Material", "first_bit": 1, "last_bit": 8, "doc": "what a glass is made of, without where it sits (the `materialFlags` attribute)" }
@@ -331,7 +330,7 @@
       ]
     },
     {
-      "name": "GlassInstance", "role": "instance", "size": 96,
+      "name": "GlassInstance", "role": "instance", "size": 112,
       "fields": [
         { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
         { "name": "radius", "type": "f32" },
@@ -350,11 +349,15 @@
         { "name": "outer_stroke_alpha", "type": "f32" },
         { "name": "vel_x", "type": "f32" },
         { "name": "vel_y", "type": "f32" },
-        { "name": "is_nested", "type": "u32" }
+        { "name": "is_nested", "type": "u32" },
+        { "name": "clip_id", "type": "u32" },
+        { "name": "_pad0", "type": "u32" },
+        { "name": "_pad1", "type": "u32" },
+        { "name": "_pad2", "type": "u32" }
       ]
     },
     {
-      "name": "JfaGlassInstance", "role": "instance", "size": 80,
+      "name": "JfaGlassInstance", "role": "instance", "size": 96,
       "fields": [
         { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
         { "name": "uv", "type": "vec4f", "cpp": ["u0", "v0", "u1", "v1"] },
@@ -366,7 +369,11 @@
         { "name": "saturation", "type": "f32" },
         { "name": "edr_specular_gain", "type": "f32" },
         { "name": "vibrancy_lift", "type": "f32" },
-        { "name": "shape_kind", "type": "u32" }
+        { "name": "shape_kind", "type": "u32" },
+        { "name": "clip_id", "type": "u32" },
+        { "name": "_pad0", "type": "u32" },
+        { "name": "_pad1", "type": "u32" },
+        { "name": "_pad2", "type": "u32" }
       ]
     },
     {
@@ -426,7 +433,7 @@
       ]
     },
     {
-      "name": "JfaUniforms", "role": "uniform", "size": 48,
+      "name": "JfaUniforms", "role": "uniform", "size": 56,
       "fields": [
         { "name": "tex_size", "type": "vec2f" },
         { "name": "inv_tex_size", "type": "vec2f" },
@@ -434,7 +441,9 @@
         { "name": "inv_viewport_pts", "type": "vec2f" },
         { "name": "pointer_uv", "type": "vec2f" },
         { "name": "jump_step", "type": "f32" },
-        { "name": "inst_index", "type": "u32" }
+        { "name": "inst_index", "type": "u32" },
+        { "name": "inv_scale", "type": "f32", "doc": "points per pixel: the width a clip's rounded edge is softened over, as on every other instance" },
+        { "name": "_pad0", "type": "u32" }
       ]
     },
 

@@ -707,6 +707,7 @@ export class WebGpuGlassRhi {
       put2(uf, JfaUniforms.POINTER_UV, ptrX, ptrY);
       uf[JfaUniforms.JUMP_STEP] = jumpStep;
       uu[JfaUniforms.INST_INDEX] = instIdx;
+      uf[JfaUniforms.INV_SCALE] = invScale;
       return this._allocRing(new Uint8Array(ub), false);
     };
 
@@ -860,6 +861,7 @@ export class WebGpuGlassRhi {
             entries: [
               { binding: 0, resource: jfaUniforms(hu[step + P.BATCH], 0) },
               { binding: 1, resource: jfaRes },
+              { binding: 2, resource: clipRes },
               { binding: 3, resource: this._jfa.fields[hu[step + P.SLOT]].view },
               { binding: 4, resource: this._planPyramids[hu[step + P.PYRAMID]].view },
               { binding: 5, resource: this.linearSampler },

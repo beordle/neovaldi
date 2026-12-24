@@ -110,7 +110,7 @@ VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad0, uint32_t, 52);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad1, uint32_t, 56);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad2, uint32_t, 60);
 
-VALDI_GLASS_ABI_STRUCT(GlassInstance, 96);
+VALDI_GLASS_ABI_STRUCT(GlassInstance, 112);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, x, float, 0);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, y, float, 4);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, w, float, 8);
@@ -135,8 +135,12 @@ VALDI_GLASS_ABI_MEMBER(GlassInstance, outer_stroke_alpha, float, 80);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, vel_x, float, 84);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, vel_y, float, 88);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, is_nested, uint32_t, 92);
+VALDI_GLASS_ABI_MEMBER(GlassInstance, clip_id, uint32_t, 96);
+VALDI_GLASS_ABI_MEMBER(GlassInstance, _pad0, uint32_t, 100);
+VALDI_GLASS_ABI_MEMBER(GlassInstance, _pad1, uint32_t, 104);
+VALDI_GLASS_ABI_MEMBER(GlassInstance, _pad2, uint32_t, 108);
 
-VALDI_GLASS_ABI_STRUCT(JfaGlassInstance, 80);
+VALDI_GLASS_ABI_STRUCT(JfaGlassInstance, 96);
 VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, x, float, 0);
 VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, y, float, 4);
 VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, w, float, 8);
@@ -157,6 +161,10 @@ VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, saturation, float, 64);
 VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, edr_specular_gain, float, 68);
 VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, vibrancy_lift, float, 72);
 VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, shape_kind, uint32_t, 76);
+VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, clip_id, uint32_t, 80);
+VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, _pad0, uint32_t, 84);
+VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, _pad1, uint32_t, 88);
+VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, _pad2, uint32_t, 92);
 
 VALDI_GLASS_ABI_STRUCT(VariableBlurInstance, 64);
 VALDI_GLASS_ABI_MEMBER(VariableBlurInstance, x, float, 0);

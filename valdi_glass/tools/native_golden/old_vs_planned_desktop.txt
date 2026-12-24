@@ -9,6 +9,7 @@ e_overlay_vibrant_glass_near old-vs-planned max=9 count=8759 box=x200-513,y963-1
 f_jfa_two_glyphs old-vs-planned max=157 count=49149 box=x404-668,y431-679 px
 f_jfa_cross_alone old-vs-planned identical
 f_jfa_none old-vs-planned identical
+f_jfa_clipped old-vs-planned identical
 g_alpha_gradient old-vs-planned identical
 g_alpha_gradient_none old-vs-planned identical
 h_clipped_background old-vs-planned identical

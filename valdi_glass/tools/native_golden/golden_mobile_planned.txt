@@ -20,6 +20,8 @@ f_jfa_cross_alone 720x1280 mean=145.46,116.01,169.50 hash=00e585b99a51b39e
 f_jfa_cross_alone executed steps=10 draws=4 captures=1 blur_passes=3 jfa_fields=1 scene_passes=3 background=drawn
 f_jfa_none 720x1280 mean=145.26,115.57,169.19 hash=8e8d6d9f26f8254d
 f_jfa_none executed steps=8 draws=3 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=drawn
+f_jfa_clipped 720x1280 mean=145.05,114.99,169.46 hash=72b72a67126cc9b8
+f_jfa_clipped executed steps=10 draws=4 captures=1 blur_passes=3 jfa_fields=1 scene_passes=2 background=drawn
 g_alpha_gradient 720x1280 mean=130.44,105.30,151.54 hash=0b6bfcc4aaba101e
 g_alpha_gradient executed steps=10 draws=5 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=drawn
 g_alpha_gradient_none 720x1280 mean=144.46,113.99,169.07 hash=3f5e491b55d3b175

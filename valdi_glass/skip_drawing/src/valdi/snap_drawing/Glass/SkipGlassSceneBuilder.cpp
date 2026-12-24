@@ -105,7 +105,8 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     g.outer_stroke_alpha = opt.outer_stroke_alpha * effOpacity;
     g.vel_x = opt.vel_x;
     g.vel_y = opt.vel_y;
-    valdi_glass::set_glass_flags(g, opt.material_flags, mode, isNested, clipId);
+    valdi_glass::set_glass_flags(g, opt.material_flags, mode, isNested);
+    g.clip_id = clipId;
     return g;
 }
 
@@ -392,6 +393,7 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
         jg.edr_specular_gain = opt.edr_specular_gain;
         jg.vibrancy_lift = opt.vibrancy_lift;
         jg.shape_kind = opt.jfa_shape_kind;
+        jg.clip_id = clipId;
         outScene.push_jfa_glass(jg);
     } else if (opt.kind == SkipOpticalKind::MeshGradient) {
         valdi_glass::MeshGradientInstance mg{};

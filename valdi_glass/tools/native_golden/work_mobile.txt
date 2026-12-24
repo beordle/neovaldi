@@ -42,6 +42,10 @@ f_jfa_none work default steps=- batch_draws=3 captures=1 blur_passes=3 passes=7 
 f_jfa_none work planned-full steps=8 batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=2 copy_px=1843200
 f_jfa_none work planned-retained steps=9 batch_draws=3 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=7 copies=2 copy_px=1843200
 f_jfa_none work planned-retained-vs-planned-full identical
+f_jfa_clipped work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=24 pass_px=4308544 draw_calls=24 copies=3 copy_px=2764800
+f_jfa_clipped work planned-full steps=10 batch_draws=4 captures=1 blur_passes=3 passes=15 pass_px=3255872 draw_calls=16 copies=2 copy_px=1843200
+f_jfa_clipped work planned-retained steps=11 batch_draws=4 captures=1 blur_passes=3 passes=15 pass_px=3255872 draw_calls=16 copies=2 copy_px=1843200
+f_jfa_clipped work planned-retained-vs-planned-full identical
 g_alpha_gradient work default steps=- batch_draws=4 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=8 copies=3 copy_px=2764800
 g_alpha_gradient work planned-full steps=10 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=2 copy_px=1843200
 g_alpha_gradient work planned-retained steps=11 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=9 copies=2 copy_px=1843200

@@ -164,7 +164,6 @@ constexpr uint32_t kSpriteVibrancyAffordance = 2u; // luminance-inverted overlay
 //   bits 9..10   how the glass shows its backdrop
 //   bit 11       its specular gain is above PressBloomOnsetGain: it shows the press bloom
 //   bit 12       its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics
-//   bits 16..31  clip id
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kGlassNestedBit = 0x1u;
 constexpr uint32_t kGlassNestedShift = 0;
@@ -184,8 +183,6 @@ constexpr uint32_t kGlassPressBloomMask = 0x1u;
 constexpr uint32_t kGlassCompactBit = 0x1000u;
 constexpr uint32_t kGlassCompactShift = 12;
 constexpr uint32_t kGlassCompactMask = 0x1u;
-constexpr uint32_t kGlassClipIdShift = 16;
-constexpr uint32_t kGlassClipIdMask = 0xFFFFu;
 // In place, bits 1..8: what a glass is made of, without where it sits (the `materialFlags` attribute).
 constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 

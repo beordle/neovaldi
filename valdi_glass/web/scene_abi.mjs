@@ -166,8 +166,6 @@ export const GlassFlags = Object.freeze({
   COMPACT_BIT: 0x1000,
   COMPACT_SHIFT: 12,
   COMPACT_MASK: 0x1, // its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics
-  CLIP_ID_SHIFT: 16,
-  CLIP_ID_MASK: 0xFFFF, // clip id
   MATERIAL_MASK: 0x1FE, // in place: what a glass is made of, without where it sits (the `materialFlags` attribute)
 });
 export const glassFlagsNested = flags => (flags & 0x1) !== 0;
@@ -177,7 +175,6 @@ export const glassFlagsZeroDispersion = flags => ((flags >>> 8) & 0x1) !== 0;
 export const glassFlagsSurfaceMode = flags => (flags >>> 9) & 0x3;
 export const glassFlagsPressBloom = flags => ((flags >>> 11) & 0x1) !== 0;
 export const glassFlagsCompact = flags => ((flags >>> 12) & 0x1) !== 0;
-export const glassFlagsClipId = flags => (flags >>> 16) & 0xFFFF;
 
 // Layout of QuadInstance::flags.
 export const QuadFlags = Object.freeze({
@@ -387,8 +384,8 @@ export const PolySpriteInstance = Object.freeze({
   ROTATION: 12,
 });
 export const GlassInstance = Object.freeze({
-  BYTES: 96,
-  WORDS: 24,
+  BYTES: 112,
+  WORDS: 28,
   X: 0,
   Y: 1,
   W: 2,
@@ -413,10 +410,11 @@ export const GlassInstance = Object.freeze({
   VEL_X: 21,
   VEL_Y: 22,
   IS_NESTED: 23,
+  CLIP_ID: 24,
 });
 export const JfaGlassInstance = Object.freeze({
-  BYTES: 80,
-  WORDS: 20,
+  BYTES: 96,
+  WORDS: 24,
   X: 0,
   Y: 1,
   W: 2,
@@ -437,6 +435,7 @@ export const JfaGlassInstance = Object.freeze({
   EDR_SPECULAR_GAIN: 17,
   VIBRANCY_LIFT: 18,
   SHAPE_KIND: 19,
+  CLIP_ID: 20,
 });
 export const VariableBlurInstance = Object.freeze({
   BYTES: 64,
@@ -503,8 +502,8 @@ export const GlassBatchUniforms = Object.freeze({
   BLUR_SNAP_Y_UV: 9,
 });
 export const JfaUniforms = Object.freeze({
-  BYTES: 48,
-  WORDS: 12,
+  BYTES: 56,
+  WORDS: 14,
   TEX_SIZE: 0, // vec2<f32>
   INV_TEX_SIZE: 2, // vec2<f32>
   VIEWPORT_PTS: 4, // vec2<f32>
@@ -512,6 +511,7 @@ export const JfaUniforms = Object.freeze({
   POINTER_UV: 8, // vec2<f32>
   JUMP_STEP: 10,
   INST_INDEX: 11,
+  INV_SCALE: 12, // points per pixel: the width a clip's rounded edge is softened over, as on every other instance
 });
 
 // Every instance starts with its rectangle in points, so it can be read without knowing the

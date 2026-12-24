@@ -43,7 +43,7 @@ TSX（valdi_tsx_app + glass_kit）
 
 ### 引擎里的几个部件
 
-- **场景**（`:valdi_glass_scene`）：没有依赖的纯数据层。`scene.hpp` 里的实例结构是手写的，成员、类型和次序由 `gen_scene_abi.mjs --check` 对 `scene_abi.json` 核对。一个实例怎么画写在它的标志字里，由建场景的一方说一次：玻璃是 `GlassFlags`（材质、表面模式），矩形是 `QuadFlags`（`QuadMode`：填充、辉光、流光；对角渐变；键帽）。规划器、渲染器和着色器只读标志，不从宽度的正负、曲率或角度去猜；`--check` 会拒绝着色器里这样的比较。
+- **场景**（`:valdi_glass_scene`）：没有依赖的纯数据层。`scene.hpp` 里的实例结构是手写的，成员、类型和次序由 `gen_scene_abi.mjs --check` 对 `scene_abi.json` 核对。一个实例怎么画写在它的标志字里，由建场景的一方说一次：玻璃是 `GlassFlags`（材质、表面模式），矩形是 `QuadFlags`（`QuadMode`：填充、辉光、流光；对角渐变；键帽）。规划器、渲染器和着色器只读标志，不从宽度的正负、曲率或角度去猜；`--check` 会拒绝着色器里这样的比较。裁剪不在标志字里：八种实例各有一个 32 位的 `clip_id` 字段（0 是不裁剪，否则是 `clips` 里的下标加一），距离场玻璃也一样。
 - **帧规划器**（`FramePlanner`，`frame_plan.hpp`）：对每个渲染器只做一次的决定都在这里：批次的绘制次序，何时把已画的内容截取为后面玻璃的背景、截取屏幕的哪一部分，哪些模糊通道构成这次截取，哪个批次读哪次截取，背景是重画还是沿用上一帧，建哪些 JFA 距离场。结果是一串步骤，渲染器持有步骤里点名的 GPU 资源并按次序执行。Web 端的合成器每帧通过 Wasm 导出的 `neovaldi_plan_frame` 取得计划并执行；原生渲染器默认也执行计划（`execute_plan`）。两端默认都保留 `Content`、`Composite` 两层，只重画变了的部分；回退开关：原生 `VALDI_GLASS_FRAME_PLAN=0`（旧路径 `encode_scene`）、`VALDI_GLASS_FRAME_PLAN_RETAIN=0`（计划路径但每帧整帧重画），Web 页面加 `?retain=0`。见 `tools/native_golden/README.md` 与 `PLAN.md` A4。
 - **宿主核心**（`//valdi_glass/host:host_core`）：`EngineSession` 按约定是单线程的，创建它的线程就是它的引擎线程。宿主给它表面的尺寸和输入，每帧推进一次，把返回的场景呈现出来（`FrameResult::changed` 为假时不必呈现）。
 - **彩色表情**：平台实现 `IHostPlatform::rasterizeEmoji` 就有彩色表情（不实现时表情按普通文字处理）。排版把每个表情簇单独成段，场景把它画成彩色图集里的一个精灵，位图每个簇每个字号只向平台要一次。目前 Web 宿主实现了它（`web/emoji_raster.mjs`）。

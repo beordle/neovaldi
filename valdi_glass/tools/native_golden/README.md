@@ -14,7 +14,7 @@ export VK_ICD_FILENAMES=/opt/pw-browsers/chromium-1243/chrome-linux64/vk_swiftsh
 tools/native_golden/build.sh                               # 桌面档 -> build/native_golden/
 VALDI_GLASS_MOBILE_PROFILE=1 tools/native_golden/build.sh build/native_golden_mobile   # Android 档
 
-# 3. 渲染并与记录比较（旧路径；约 3 分钟，39 组场景、107 帧）
+# 3. 渲染并与记录比较（旧路径；约 3 分钟，40 组场景、108 帧）
 mkdir -p /tmp/ng && build/native_golden/native_golden --spv build/spv --out /tmp/ng \
     --check tools/native_golden/golden_desktop.txt
 mkdir -p /tmp/ngm && build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngm \
@@ -48,7 +48,7 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngpm --plann
 
 ### 默认路径与计划路径逐帧的差（`old_vs_planned_*.txt`）
 
-两个文件由 `--versus-old` 写出，入库。下表是其中不为 `identical` 的行，以及是 PLAN.md A2 的哪一条造成的；其余 87 帧（桌面）/ 89 帧（Android 档）逐位相同。表里没有列的还有 `z_seq_first_colour_glyph.f2–f4`（见「后加的场景」：旧路径在第一个彩色字形出现后沿用旧画面）。数字是桌面档，Android 档的框和计数略有出入，条目相同。
+两个文件由 `--versus-old` 写出，入库。下表是其中不为 `identical` 的行，以及是 PLAN.md A2 的哪一条造成的；其余 88 帧（桌面）/ 90 帧（Android 档）逐位相同。表里没有列的还有 `z_seq_first_colour_glyph.f2–f4`（见「后加的场景」：旧路径在第一个彩色字形出现后沿用旧画面）。数字是桌面档，Android 档的框和计数略有出入，条目相同。
 
 | 帧 | 差 | 原因 |
 |---|---|---|
@@ -120,6 +120,7 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngrm --retai
 | `z_seq_first_colour_glyph` | 壁纸和页面里各有一个没有外部纹理的彩色精灵；第 2 帧图集里出现第一个彩色字形，渲染器从占位图改用彩色图集，场景本身没变 | 计划路径（两种）第 2–4 帧与从零画相同（`kFrameLostSpriteTexture`）；旧路径三帧都沿用旧画面（`retained-vs-fresh` max=208），没有这个丢失位的规划器同样如此 |
 | `aa_seq_dock_over_wallpaper` | 底栏直接压在壁纸上，中间没有内容；页面出现又消失 | 浮层读背景金字塔，不再另做局部截取：5 帧的截取从 6 次降到 2 次（`--planned`），像素与改之前的规划器逐位相同 |
 | `ab_overlapping_2/3/6`、`ab_overlapping_star_5` | 内容层的磨砂玻璃一块压一块（链），以及四块压在同一块大玻璃上（星） | 每块压着更早玻璃的玻璃各一次截取：2 / 3 / 6 / 5 次（含背景那次）。没有设上限，共用截取何时逐位相同见 PLAN.md A4 |
+| `f_jfa_clipped` | 两块距离场玻璃：一块被裁剪从中间切断，一块整个在圆角裁剪之内 | 三条路径都只画裁剪之内的部分，玻璃、边缘和软阴影一起断在裁剪边上 |
 
 `t_seq_atlas_repacked` 之外没有单独加「背景里有字形、图集重排」的序列：规则由 `frame_plan_test` 的 `FramePlanAtlas.*` 覆盖。
 

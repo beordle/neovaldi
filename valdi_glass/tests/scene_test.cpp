@@ -275,7 +275,8 @@ TEST(GlassSceneEdgeColors, WhatIsClippedAwayDoesNotCount) {
     scene.push_quad(clipped);
     GlassInstance clippedGlass = glassAt(0.0f, 0.0f, 400.0f, 800.0f);
     clippedGlass.tint_a = 1.0f;
-    set_glass_flags(clippedGlass, 0, GlassSurfaceMode::Frosted, false, clip);
+    set_glass_flags(clippedGlass, 0, GlassSurfaceMode::Frosted, false);
+    clippedGlass.clip_id = clip;
     scene.push_glass_bg(clippedGlass);
 
     expectSrgb(scene.edge_colors().top, 0x7C, 0x3A, 0xED);
@@ -357,22 +358,23 @@ TEST(GlassSceneEdgeColors, BrightLightGoesThroughThePresentKnee) {
 
 TEST(GlassFlags, PackKeepsEachFieldInItsBits) {
     const uint32_t material = make_glass_material_flags(GlassProfile::Vinyl, 6, true);
-    const uint32_t flags = pack_glass_flags(material, GlassSurfaceMode::Platter, true, 0xABCD);
+    const uint32_t flags = pack_glass_flags(material, GlassSurfaceMode::Platter, true);
 
     EXPECT_EQ(flags & 1u, 1u);
     EXPECT_EQ((flags >> 1u) & 7u, 4u);
     EXPECT_EQ((flags >> 4u) & 15u, 6u);
     EXPECT_EQ((flags >> 8u) & 1u, 1u);
     EXPECT_EQ((flags >> 9u) & 3u, static_cast<uint32_t>(GlassSurfaceMode::Platter));
-    EXPECT_EQ(flags >> 16u, 0xABCDu);
-    EXPECT_EQ(pack_glass_flags(material, GlassSurfaceMode::Frosted, false, 0) & 1u, 0u);
+    // Nothing else lives in the word: a glass's clip is its clip_id member.
+    EXPECT_EQ(flags >> 13u, 0u);
+    EXPECT_EQ(pack_glass_flags(material, GlassSurfaceMode::Frosted, false) & 1u, 0u);
 }
 
 // `materialFlags` is what a glass is made of. It cannot state a mode or a magnitude bit: those
 // are the builder's to decide.
 TEST(GlassFlags, MaterialFlagsCannotStateTheModeOrAMagnitude) {
     const uint32_t everything = 0xFFFFFFFFu;
-    const uint32_t flags = pack_glass_flags(everything, GlassSurfaceMode::Frosted, false, 0);
+    const uint32_t flags = pack_glass_flags(everything, GlassSurfaceMode::Frosted, false);
 
     EXPECT_EQ(flags, kGlassMaterialMask);
     EXPECT_EQ(flags & ((kGlassSurfaceModeMask << kGlassSurfaceModeShift) | kGlassPressBloomBit | kGlassCompactBit), 0u);
@@ -426,14 +428,15 @@ TEST(GlassFlags, TheCompactBitIsSetUpToTheLimitOnTheShorterSide) {
 TEST(GlassFlags, SetGlassFlagsStatesEverythingFromTheInstance) {
     GlassInstance g = glassAt(0, 0, 60, 200);
     g.edr_specular_gain = 2.4f;
-    set_glass_flags(g, make_glass_material_flags(GlassProfile::Opal, 6), GlassSurfaceMode::Lens, true, 7);
+    g.clip_id = 70000; // More than the 16 bits the flags once kept for it.
+    set_glass_flags(g, make_glass_material_flags(GlassProfile::Opal, 6), GlassSurfaceMode::Lens, true);
 
     EXPECT_EQ(glass_surface_mode(g), GlassSurfaceMode::Lens);
     EXPECT_NE(g.is_nested & kGlassNestedBit, 0u);
     EXPECT_NE(g.is_nested & kGlassPressBloomBit, 0u);
     EXPECT_NE(g.is_nested & kGlassCompactBit, 0u);
     EXPECT_EQ((g.is_nested >> kGlassProfileShift) & kGlassProfileMask, static_cast<uint32_t>(GlassProfile::Opal));
-    EXPECT_EQ(g.is_nested >> kGlassClipIdShift, 7u);
+    EXPECT_EQ(g.clip_id, 70000u);
 }
 
 // What a layer's attributes ask for (SkipOpticalState), and what the scene builder makes of it
@@ -518,7 +521,6 @@ TEST(GlassFlags, ShaderDeclaresTheSameLayout) {
     EXPECT_TRUE(declares("GLASS_FLAG_COMPACT_BIT", kGlassCompactBit));
     EXPECT_TRUE(declares("GLASS_MODE_FROSTED", static_cast<uint32_t>(GlassSurfaceMode::Frosted)));
     EXPECT_TRUE(declares("GLASS_MODE_LENS", static_cast<uint32_t>(GlassSurfaceMode::Lens)));
-    EXPECT_TRUE(declares("GLASS_FLAG_CLIP_ID_SHIFT", kGlassClipIdShift));
     EXPECT_TRUE(declares("CLIP_CHAIN_MAX", kMaxClipChainDepth));
     // No decode is left that spells a shift out.
     EXPECT_EQ(shader.find(".is_nested >> 1"), std::string::npos);

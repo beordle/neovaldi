@@ -734,7 +734,8 @@ static GlassInstance make_glass_instance(const GlassNode& n, float abs_x, float 
     g.vel_x = n.vel_x;
     g.vel_y = n.vel_y;
     // This tree has no glassMode: every glass takes the legacy default, by its blur.
-    set_glass_flags(g, n.material_flags, place_glass_surface(legacy_glass_is_lens(n.blur_lod), is_nested), is_nested, clip_id);
+    set_glass_flags(g, n.material_flags, place_glass_surface(legacy_glass_is_lens(n.blur_lod), is_nested), is_nested);
+    g.clip_id = clip_id;
     return g;
 }
 
@@ -832,6 +833,7 @@ void ValdiGlassTree::emit_node(uint64_t id,
         jg.edr_specular_gain = n.edr_specular_gain;
         jg.vibrancy_lift = n.vibrancy_lift;
         jg.shape_kind = n.jfa_shape_kind;
+        jg.clip_id = clip_id;
         out_scene.push_jfa_glass(jg);
     } else if (n.kind == NodeKind::PolyImageView) {
         PolySpriteInstance ps{};

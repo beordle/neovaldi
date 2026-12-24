@@ -126,6 +126,8 @@ struct alignas(16) GlassInstance {
     float outer_stroke_alpha;          // Light-Mode subtle cool-grey hairline outer rim (e.g. 0.14 on white)
     float vel_x, vel_y;                // spring velocity for subtle liquid squish deformation
     uint32_t is_nested;                // bit field, see pack_glass_flags (the name predates the other bits)
+    uint32_t clip_id = 0;              // a whole word, as on every other instance: a scene has as many clips as it needs
+    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
 };
 
 // The material part of the flags: what a glass is made of, without where it sits.
@@ -160,15 +162,15 @@ constexpr uint32_t glass_magnitude_flags(float w, float h, float edr_specular_ga
            ((w < h ? w : h) <= kCompactGlassMaxSide ? kGlassCompactBit : 0u);
 }
 
-constexpr uint32_t pack_glass_flags(uint32_t material_flags, GlassSurfaceMode mode, bool nested, uint32_t clip_id) {
+constexpr uint32_t pack_glass_flags(uint32_t material_flags, GlassSurfaceMode mode, bool nested) {
     return (nested ? kGlassNestedBit : 0u) | (material_flags & kGlassMaterialMask) |
-           (static_cast<uint32_t>(mode) << kGlassSurfaceModeShift) |
-           ((clip_id & kGlassClipIdMask) << kGlassClipIdShift);
+           (static_cast<uint32_t>(mode) << kGlassSurfaceModeShift);
 }
 
-// Writes the flags of `g`, whose bounds and specular gain are already set.
-constexpr void set_glass_flags(GlassInstance& g, uint32_t material_flags, GlassSurfaceMode mode, bool nested, uint32_t clip_id) {
-    g.is_nested = pack_glass_flags(material_flags, mode, nested, clip_id) | glass_magnitude_flags(g.w, g.h, g.edr_specular_gain);
+// Writes the flags of `g`, whose bounds and specular gain are already set. Its clip is its
+// clip_id member, which this leaves alone.
+constexpr void set_glass_flags(GlassInstance& g, uint32_t material_flags, GlassSurfaceMode mode, bool nested) {
+    g.is_nested = pack_glass_flags(material_flags, mode, nested) | glass_magnitude_flags(g.w, g.h, g.edr_specular_gain);
 }
 
 constexpr GlassSurfaceMode glass_surface_mode(const GlassInstance& g) {
@@ -189,6 +191,8 @@ struct alignas(16) JfaGlassInstance {
     float edr_specular_gain;
     float vibrancy_lift;
     uint32_t shape_kind;               // kJfaShape*: glyph atlas mask, or a procedural shape
+    uint32_t clip_id = 0;              // what it draws, its soft shadow included, is clipped like any other instance
+    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
 };
 
 // Progressive Variable Blur region (Apple 26 scroll-edge blur under toolbars/headers).

@@ -9,6 +9,7 @@ e_overlay_vibrant_glass_near 720x1280 mean=93.40,98.77,116.58 hash=6ccaa915e50bd
 f_jfa_two_glyphs 720x1280 mean=146.10,117.07,169.61 hash=98598494806e8b30
 f_jfa_cross_alone 720x1280 mean=145.46,116.03,169.53 hash=38cdd37604a567db
 f_jfa_none 720x1280 mean=145.25,115.58,169.19 hash=af0bbbd5ceca2a68
+f_jfa_clipped 720x1280 mean=145.04,115.02,169.52 hash=73c28e507bdcf62e
 g_alpha_gradient 720x1280 mean=130.41,105.28,151.53 hash=5f8888434b420826
 g_alpha_gradient_none 720x1280 mean=144.46,114.00,169.08 hash=596a44b01c12ea35
 h_clipped_background 720x1280 mean=165.79,138.50,173.66 hash=6863fc4c86a1d9fe

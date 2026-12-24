@@ -636,7 +636,7 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
                 // The body of each glass; the GlassFg batch that follows draws only its rim.
                 for (uint32_t k = b.offset; k < b.offset + b.count && k < glasses.size(); ++k) {
                     const GlassInstance& g = glasses[k];
-                    const Rect clip = clip_bounds((g.is_nested >> kGlassClipIdShift) & kGlassClipIdMask);
+                    const Rect clip = clip_bounds(g.clip_id);
                     if (!counts(b.layer, {g.x, g.y, g.w, g.h}, clip)) continue;
                     for (int i = 0; i < kSamples; ++i) {
                         if (!within(i, clip) || !in_rounded_rect(at(i), y, g.x, g.y, g.w, g.h, g.radius)) continue;
@@ -682,26 +682,17 @@ uint64_t GlassScene::instance_hash(BatchKind kind, uint32_t index) const {
         case BatchKind::PolySprite: found = clipped(poly_sprites); break;
         case BatchKind::VariableBlur: found = clipped(var_blurs); break;
         case BatchKind::MeshGradient: found = clipped(mesh_grads); break;
+        // A glass is lit by the pointer wherever it is.
         case BatchKind::GlassBg:
-        case BatchKind::GlassFg: {
-            if (index >= glasses.size()) break;
-            // A glass keeps its clip id in its flags word.
-            GlassInstance g = glasses[index];
-            const uint32_t clip = (g.is_nested >> kGlassClipIdShift) & kGlassClipIdMask;
-            g.is_nested &= ~(kGlassClipIdMask << kGlassClipIdShift);
-            h.value(g);
-            hash_clip_chain(h, clips, clip);
+        case BatchKind::GlassFg:
+            found = clipped(glasses);
             h.value(pointer_x);
             h.value(pointer_y);
-            found = true;
             break;
-        }
         case BatchKind::JfaGlass:
-            if (index >= jfa_glasses.size()) break;
-            h.value(jfa_glasses[index]); // Not clipped.
+            found = clipped(jfa_glasses);
             h.value(pointer_x);
             h.value(pointer_y);
-            found = true;
             break;
     }
     if (!found) return 0;
