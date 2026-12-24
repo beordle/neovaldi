@@ -44,6 +44,7 @@ const glass = (variant, vertex) =>
 // into, whether it is blended over what is there (premultiplied), and the bindings it reads.
 export const PROGRAMS = {
   mesh:          instanced('mesh', [Uniforms, Instances, Clips]),
+  gradient:      instanced('gradient', [Uniforms, Instances, Clips, Texture0, Sampler]),
   quad:          instanced('quad', [Uniforms, Instances, Clips]),
   shadow:        instanced('shadow', [Uniforms, Instances, Clips]),
   sprite:        instanced('sprite', [Uniforms, Instances, Clips, Texture0, Texture1, Sampler]),
@@ -62,6 +63,7 @@ export const PROGRAMS = {
   jfaJump:       fullscreen('jfa', 'jfa_jump_fs', FIELD, [Uniforms, Texture0]),
   jfaComp:       program(['jfa', 'jfa_comp_vs'], ['jfa', 'jfa_comp_fs'], LAYER, true,
     [Uniforms, Instances, Clips, Texture0, Texture1, Sampler]),
+  group:         program(['fullscreen', 'fullscreen_vs'], ['group', 'group_fs'], LAYER, true, [Uniforms, Texture0, Sampler]),
   present:       fullscreen('present', 'present_sdr_fs', CANVAS, [Texture0, Sampler]),
 };
 

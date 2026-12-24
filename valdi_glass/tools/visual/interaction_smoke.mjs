@@ -74,8 +74,6 @@ const shows = (name, spec) => [name, (session, id) => checkShowsAndGoes(session,
 
 const bottomBand = session => ({ x: 0, y: session.viewport.height - 100, w: session.viewport.width, h: 100 });
 const BANNER = /^AirDrop · Liquid Glass 已就绪/;
-/** The banner that says the alert was confirmed. */
-const CONFIRMED_BANNER = /^演示：已确认启用材质/;
 const SECONDS = ms => `${(ms / 1000).toFixed(1)} s`;
 
 // --- The overlays ---
@@ -183,7 +181,7 @@ const PHONE_MODALS = [
       await session.settle();
       await session.tap('确认启用');
     },
-    expect: [CONFIRMED_BANNER],
+    expect: [/^演示：已确认启用材质/],
   })),
   shows('banner', session => ({
     open: () => session.tap(/^顶部灵动横幅/),
@@ -1017,8 +1015,9 @@ const KEYBOARD_CONTROLS = [
     }
     await session.page.keyboard.press('Enter');
     await session.waitFor(async () => !(await session.has('搜索命令')), 6000, 100, 'the palette to close');
-    // The third theme.
-    await session.waitFor(async () => (await session.find('Abyss')).selected, 6000, 200, 'the third theme to be chosen');
+    // The third theme. Its row is out of the tree until the frame that draws it anew is done, and a
+    // frame in which every colour changes takes seconds on a software renderer.
+    await session.waitFor(async () => (await session.all('Abyss')).some(row => row.selected), 20000, 200, 'the third theme to be chosen');
     return 'typed, went down two rows with the caret in the field, and Enter ran the third theme';
   }],
 ];

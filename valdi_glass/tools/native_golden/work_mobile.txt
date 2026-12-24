@@ -470,6 +470,26 @@ ad_seq_clip_turns.f4_back work default steps=- batch_draws=3 captures=0 blur_pas
 ad_seq_clip_turns.f4_back work planned-full steps=5 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=5 copies=1 copy_px=921600
 ad_seq_clip_turns.f4_back work planned-retained steps=6 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1241812 draw_calls=5 copies=1 copy_px=320212
 ad_seq_clip_turns.f4_back work planned-retained-vs-planned-full identical
+ag_gradients_and_corners work default steps=- batch_draws=7 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=12 copies=3 copy_px=2764800
+ag_gradients_and_corners work planned-full steps=12 batch_draws=7 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=12 copies=2 copy_px=1843200
+ag_gradients_and_corners work planned-retained steps=13 batch_draws=7 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=12 copies=2 copy_px=1843200
+ag_gradients_and_corners work planned-retained-vs-planned-full identical
+ah_seq_group_fades.f1 work default steps=- batch_draws=6 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=10 copies=3 copy_px=2764800
+ah_seq_group_fades.f1 work planned-full steps=13 batch_draws=6 captures=1 blur_passes=3 passes=9 pass_px=3586404 draw_calls=11 copies=2 copy_px=1843200
+ah_seq_group_fades.f1 work planned-retained steps=14 batch_draws=6 captures=1 blur_passes=3 passes=9 pass_px=3586404 draw_calls=11 copies=2 copy_px=1843200
+ah_seq_group_fades.f1 work planned-retained-vs-planned-full identical
+ah_seq_group_fades.f2_fainter work default steps=- batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1267200 draw_calls=5 copies=1 copy_px=345600
+ah_seq_group_fades.f2_fainter work planned-full steps=8 batch_draws=4 captures=0 blur_passes=0 passes=4 pass_px=2304804 draw_calls=6 copies=1 copy_px=921600
+ah_seq_group_fades.f2_fainter work planned-retained steps=9 batch_draws=4 captures=0 blur_passes=0 passes=4 pass_px=1770564 draw_calls=6 copies=1 copy_px=387360
+ah_seq_group_fades.f2_fainter work planned-retained-vs-planned-full identical
+ah_seq_group_fades.f3_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+ah_seq_group_fades.f3_same work planned-full steps=8 batch_draws=4 captures=0 blur_passes=0 passes=4 pass_px=2304804 draw_calls=6 copies=1 copy_px=921600
+ah_seq_group_fades.f3_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+ah_seq_group_fades.f3_same work planned-retained-vs-planned-full identical
+ah_seq_group_fades.f4_opaque work default steps=- batch_draws=4 captures=0 blur_passes=0 passes=2 pass_px=1267200 draw_calls=5 copies=1 copy_px=345600
+ah_seq_group_fades.f4_opaque work planned-full steps=8 batch_draws=4 captures=0 blur_passes=0 passes=4 pass_px=2304804 draw_calls=6 copies=1 copy_px=921600
+ah_seq_group_fades.f4_opaque work planned-retained steps=9 batch_draws=4 captures=0 blur_passes=0 passes=4 pass_px=1770564 draw_calls=6 copies=1 copy_px=387360
+ah_seq_group_fades.f4_opaque work planned-retained-vs-planned-full identical
 ae_seq_large_picture.f1_sprite work default steps=- batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=10 copies=3 copy_px=2764800
 ae_seq_large_picture.f1_sprite work planned-full steps=10 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=10 copies=2 copy_px=1843200
 ae_seq_large_picture.f1_sprite work planned-retained steps=11 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=10 copies=2 copy_px=1843200

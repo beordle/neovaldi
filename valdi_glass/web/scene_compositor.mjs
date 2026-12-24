@@ -35,7 +35,7 @@
 import {
   BatchDesc, BatchKind, BlurParams, ClipRect, FramePyramid, FrameResourceLoss, FrameStepKind,
   FrameTarget, FrameUniforms, GlassBatchUniforms, GlassInstance, GlassVariant, JFA_FIELD_SLOTS,
-  ImageTexture, JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
+  ImageTexture, GradientInstance, GroupParams, JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
   PolySpriteInstance, QuadInstance, SceneHeader, ShadowInstance, VariableBlurInstance,
 } from './scene_abi.mjs';
 import { GLASS_FRAGMENT_VARIANTS } from './shader_stages.mjs';
@@ -70,6 +70,7 @@ const GLASS_VARIANT_PROGRAM = Object.keys(GLASS_FRAGMENT_VARIANTS).reduce((byVar
 }, []);
 
 const OPAQUE_BLACK = [0, 0, 0, 1];
+const NOTHING = [0, 0, 0, 0];
 // No seed: what a texel of a distance field holds before anything is written to it.
 const NO_SEED = [-1, -1, -1, -1];
 
@@ -214,6 +215,14 @@ export class SceneCompositor {
     this._planTargets[FrameTarget.Content] = t.content;
     this._planTargets[FrameTarget.Composite] = t.composite;
     this._lostResources |= FrameResourceLoss.Layers;
+  }
+
+  // The Groups target, made when a plan first names it. It holds nothing between frames.
+  _ensureGroupsTarget() {
+    const t = this.targets;
+    if (t.groups) return;
+    t.groups = this.device.createTarget(this.rtW, this.rtH, { format: LAYER_FORMAT });
+    this._planTargets[FrameTarget.Groups] = t.groups;
   }
 
   // The target a plan step names. A plan names only what this compositor said it has.
@@ -376,6 +385,7 @@ export class SceneCompositor {
     const jfas    = instancesOf(hu[h + H.JFAS_PTR], hu[h + H.JFAS_COUNT], JfaGlassInstance);
     const varBlurs = instancesOf(hu[h + H.VAR_BLURS_PTR], hu[h + H.VAR_BLURS_COUNT], VariableBlurInstance);
     const meshes  = instancesOf(hu[h + H.MESHES_PTR], hu[h + H.MESHES_COUNT], MeshGradientInstance);
+    const gradients = instancesOf(hu[h + H.GRADIENTS_PTR], hu[h + H.GRADIENTS_COUNT], GradientInstance);
 
     const frameUniforms = new Float32Array(FrameUniforms.WORDS);
     put2(frameUniforms, FrameUniforms.VIEWPORT_PTS, vpW, vpH);
@@ -397,16 +407,16 @@ export class SceneCompositor {
       device.endPass();
       passTarget = -1;
     };
-    const beginScenePass = (targetId, clear) => {
+    const beginScenePass = (targetId, clear = null) => {
       endScenePass();
-      device.beginPass(this._planTarget(targetId), clear ? clearColor : null);
+      device.beginPass(this._planTarget(targetId), clear);
       passTarget = targetId;
       passScissor = '';
     };
     // Has the pass a draw step draws in open: into its target, inside its rectangle when it has one.
     const ensureScenePass = (step) => {
       const targetId = hu[step + P.DST];
-      if (passTarget !== targetId) beginScenePass(targetId, false);
+      if (passTarget !== targetId) beginScenePass(targetId);
       const r = rectOf(step);
       const whole = r.x1 <= r.x0 || r.y1 <= r.y0;
       const target = this._planTargets[targetId];
@@ -462,6 +472,8 @@ export class SceneCompositor {
         drawInstances('quad', { instances: quads });
       } else if (kind === BatchKind.MeshGradient) {
         drawInstances('mesh', { instances: meshes });
+      } else if (kind === BatchKind.Gradient) { // Only its masks read the atlas.
+        drawInstances('gradient', { instances: gradients, tex0: this._glyphAtlas || this._placeholder });
       } else if (kind === BatchKind.MonoSprite) { // FreeType + HarfBuzz R8 atlas, with vibrancy
         if (!this._glyphAtlas) return; // No atlas has been uploaded yet.
         drawInstances('sprite', { instances: sprites, tex0: this._glyphAtlas, tex1: backdrop });
@@ -489,8 +501,20 @@ export class SceneCompositor {
       const step = planPtr + si * P.WORDS;
       switch (hu[step + P.KIND]) {
         case FrameStepKind.ClearScene:
-          beginScenePass(hu[step + P.DST], true);
+          beginScenePass(hu[step + P.DST], clearColor);
           break;
+        case FrameStepKind.ClearGroups:
+          this._ensureGroupsTarget();
+          beginScenePass(hu[step + P.DST], NOTHING);
+          break;
+        case FrameStepKind.DrawGroup: {
+          ensureScenePass(step);
+          const params = new Float32Array(GroupParams.WORDS);
+          params[GroupParams.OPACITY] = hf[step + P.OPACITY];
+          device.draw('group', { uniforms: device.uniforms(params), tex0: this._planTarget(hu[step + P.SRC]) }, 6);
+          done.draws++;
+          break;
+        }
         case FrameStepKind.RestoreBackground:
           endScenePass();
           device.copy(this._planPyramids[hu[step + P.PYRAMID]], 0, this._planTarget(hu[step + P.DST]), 0, rectOf(step));

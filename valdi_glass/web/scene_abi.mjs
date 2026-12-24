@@ -26,6 +26,8 @@ export const FrameStepKind = Object.freeze({
   CopyTarget: 9, // copy `rect` of target `src` to the same place in target `dst`
   Damage: 10, // `rect` of the target this plan presents may differ from what the plan before presented
   DrawBatchQuarterRes: 11, // start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)
+  ClearGroups: 12, // start `rect` of target `dst` (Groups) from nothing: transparent
+  DrawGroup: 13, // draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity`
 });
 
 // The fragment variant a glass batch is drawn with: the one with the least in it that can still
@@ -79,6 +81,7 @@ export const FrameTarget = Object.freeze({
   PyramidLevel1: 8,
   PyramidLevel2: 9,
   PyramidLevel3: 10,
+  Groups: 11, // what fades as one, each group drawn at its place and at full strength before it is drawn over the target; the size of Scene. Holds nothing between frames, and only a plan of a scene with groups names it
 });
 
 // Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.
@@ -100,6 +103,7 @@ export const BatchKind = Object.freeze({
   VariableBlur: 6,
   JfaGlass: 7,
   MeshGradient: 8,
+  Gradient: 9,
 });
 
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
@@ -191,6 +195,21 @@ export const quadFlagsMode = flags => flags & 0x3;
 export const quadFlagsDiagonalGradient = flags => ((flags >>> 2) & 0x1) !== 0;
 export const quadFlagsKeycap = flags => ((flags >>> 3) & 0x1) !== 0;
 
+// Layout of GradientInstance::flags.
+export const GradientFlags = Object.freeze({
+  STOPS_SHIFT: 0,
+  STOPS_MASK: 0xF, // how many of its stops count, 1 to 8
+  RADIAL_BIT: 0x10,
+  RADIAL_SHIFT: 4,
+  RADIAL_MASK: 0x1, // runs outwards from a centre; without it, along a line
+  MASKED_BIT: 0x20,
+  MASKED_SHIFT: 5,
+  MASKED_MASK: 0x1, // fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle
+});
+export const gradientFlagsStops = flags => flags & 0xF;
+export const gradientFlagsRadial = flags => ((flags >>> 4) & 0x1) !== 0;
+export const gradientFlagsMasked = flags => ((flags >>> 5) & 0x1) !== 0;
+
 // What the Wasm host exports: the frame header and one batch descriptor.
 
 // One DrawBatch as the Web compositor reads it.
@@ -218,8 +237,8 @@ export const ImageTexture = Object.freeze({
 // Rectangles are in texels of the target the step writes, x1 and y1 exclusive. A draw with an empty
 // rectangle may write anywhere in its target; one with a rectangle writes nothing outside it.
 export const PlanStep = Object.freeze({
-  BYTES: 60,
-  WORDS: 15,
+  BYTES: 64,
+  WORDS: 16,
   KIND: 0, // FrameStepKind
   BATCH: 1, // DrawBatch: index of the batch. BuildJfaField, DrawJfaGlass: index of the JFA glass
   VARIANT: 2, // GlassVariant of a glass batch; QuadVariant of a Quad batch
@@ -235,11 +254,12 @@ export const PlanStep = Object.freeze({
   Y0: 12,
   X1: 13,
   Y1: 14,
+  OPACITY: 15, // DrawGroup: 0 to 1
 });
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
 export const SceneHeader = Object.freeze({
-  BYTES: 216,
-  WORDS: 54,
+  BYTES: 224,
+  WORDS: 56,
   VIEWPORT_W: 0,
   VIEWPORT_H: 1,
   SCALE_FACTOR: 2,
@@ -293,13 +313,15 @@ export const SceneHeader = Object.freeze({
   EDGE_BOTTOM_B: 50,
   IMAGE_TEXTURES_PTR: 51, // WasmImageTexture[]
   IMAGE_TEXTURES_COUNT: 52,
+  GRADIENTS_PTR: 53, // GradientInstance[]
+  GRADIENTS_COUNT: 54,
 });
 
 // The instance arrays, as the scene builder fills them and the shader reads them.
 
 export const ClipRect = Object.freeze({
-  BYTES: 32,
-  WORDS: 8,
+  BYTES: 48,
+  WORDS: 12,
   X: 0,
   Y: 1,
   W: 2,
@@ -308,6 +330,7 @@ export const ClipRect = Object.freeze({
   SQUIRCLE_N: 5,
   PARENT: 6,
   ROTATION: 7,
+  CORNERS: 8,
 });
 export const QuadInstance = Object.freeze({
   BYTES: 112,
@@ -338,6 +361,7 @@ export const QuadInstance = Object.freeze({
   AURA_POWER: 23,
   CLIP_ID: 24,
   FLAGS: 25,
+  CORNERS: 26,
 });
 export const ShadowInstance = Object.freeze({
   BYTES: 64,
@@ -354,7 +378,7 @@ export const ShadowInstance = Object.freeze({
   COLOR_G: 9,
   COLOR_B: 10,
   COLOR_A: 11,
-  SPREAD: 12,
+  CORNERS: 12,
   SQUIRCLE_N: 13,
   CLIP_ID: 14,
   ROTATION: 15,
@@ -396,6 +420,7 @@ export const PolySpriteInstance = Object.freeze({
   CLIP_ID: 11,
   ROTATION: 12,
   ATLAS_SERIAL: 13,
+  CORNERS: 14,
 });
 export const GlassInstance = Object.freeze({
   BYTES: 112,
@@ -427,6 +452,7 @@ export const GlassInstance = Object.freeze({
   CLIP_ID: 24,
   ROUGHNESS: 25,
   BODY_INSET: 26,
+  CORNERS: 27,
 });
 export const JfaGlassInstance = Object.freeze({
   BYTES: 96,
@@ -488,6 +514,32 @@ export const MeshGradientInstance = Object.freeze({
   TIME_SEC: 60,
   CLIP_ID: 61,
 });
+export const GradientInstance = Object.freeze({
+  BYTES: 240,
+  WORDS: 60,
+  X: 0,
+  Y: 1,
+  W: 2,
+  H: 3,
+  U0: 4,
+  V0: 5,
+  U1: 6,
+  V1: 7,
+  LINE_X0: 8,
+  LINE_Y0: 9,
+  LINE_X1: 10,
+  LINE_Y1: 11,
+  STOPS: 12, // array<vec4<f32>, 8>
+  POSITIONS: 44, // array<vec4<f32>, 2>
+  RADIUS: 52,
+  SQUIRCLE_N: 53,
+  ROTATION: 54,
+  OPACITY: 55,
+  CLIP_ID: 56,
+  FLAGS: 57,
+  CORNERS: 58,
+  ATLAS_SERIAL: 59,
+});
 
 // The uniform blocks the compositor fills for the shader.
 
@@ -506,6 +558,11 @@ export const BlurParams = Object.freeze({
   TEXEL_SIZE: 0, // vec2<f32>
   OFFSET: 2,
   SNAP_Y_UV: 3,
+});
+export const GroupParams = Object.freeze({
+  BYTES: 16,
+  WORDS: 4,
+  OPACITY: 0,
 });
 export const GlassBatchUniforms = Object.freeze({
   BYTES: 40,

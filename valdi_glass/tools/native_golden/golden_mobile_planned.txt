@@ -309,6 +309,19 @@ ad_seq_clip_turns.f3_same retained-vs-fresh identical
 ad_seq_clip_turns.f4_back 720x1280 mean=148.57,121.98,173.23 hash=3c23fea79c4f8561
 ad_seq_clip_turns.f4_back executed steps=5 draws=3 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=kept
 ad_seq_clip_turns.f4_back retained-vs-fresh identical
+ag_gradients_and_corners 720x1280 mean=145.03,135.88,162.29 hash=c3db31b62ee277ac
+ag_gradients_and_corners executed steps=12 draws=7 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=drawn
+ah_seq_group_fades.f1 720x1280 mean=148.99,126.66,171.57 hash=73b1bf4f8a83e593
+ah_seq_group_fades.f1 executed steps=13 draws=7 captures=1 blur_passes=3 jfa_fields=0 scene_passes=4 background=drawn
+ah_seq_group_fades.f2_fainter 720x1280 mean=147.41,122.34,171.08 hash=3aa1f3e5b8b7d0c5
+ah_seq_group_fades.f2_fainter executed steps=8 draws=5 captures=0 blur_passes=0 jfa_fields=0 scene_passes=3 background=kept
+ah_seq_group_fades.f2_fainter retained-vs-fresh identical
+ah_seq_group_fades.f3_same 720x1280 mean=147.41,122.34,171.08 hash=3aa1f3e5b8b7d0c5
+ah_seq_group_fades.f3_same executed steps=8 draws=5 captures=0 blur_passes=0 jfa_fields=0 scene_passes=3 background=kept
+ah_seq_group_fades.f3_same retained-vs-fresh identical
+ah_seq_group_fades.f4_opaque 720x1280 mean=146.48,128.18,167.00 hash=8717da795686243c
+ah_seq_group_fades.f4_opaque executed steps=8 draws=5 captures=0 blur_passes=0 jfa_fields=0 scene_passes=3 background=kept
+ah_seq_group_fades.f4_opaque retained-vs-fresh identical
 ae_seq_large_picture.f1_sprite 720x1280 mean=142.07,113.98,165.23 hash=9ed1dc3cf64c347d
 ae_seq_large_picture.f1_sprite executed steps=10 draws=5 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=drawn
 ae_seq_large_picture.f2_own_texture 720x1280 mean=136.65,114.04,162.45 hash=9ae349722ed31656

@@ -111,6 +111,13 @@ static Rect makeViewFrame(const Valdi::Frame& frame, Scalar displayScale) {
     return Rect::makeXYWH(x, y, width, height);
 }
 
+static SpringValues valuesOf(const Rect& rect) {
+    return {static_cast<double>(rect.x()),
+            static_cast<double>(rect.y()),
+            static_cast<double>(rect.width()),
+            static_cast<double>(rect.height())};
+}
+
 void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
                                               const Frame& newFrame,
                                               bool isRightToLeft,
@@ -131,12 +138,6 @@ void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
         if (typedAnimator->isSpringAnimation()) {
             // Below a quarter of a pixel on the densest screens.
             constexpr double kMinVisiblePoints = 0.05;
-            auto valuesOf = [](const Rect& rect) -> SpringValues {
-                return {static_cast<double>(rect.x()),
-                        static_cast<double>(rect.y()),
-                        static_cast<double>(rect.width()),
-                        static_cast<double>(rect.height())};
-            };
             animation = Valdi::makeShared<SpringAnimation>(
                 typedAnimator->getStiffness(),
                 typedAnimator->getDamping(),
@@ -160,8 +161,10 @@ void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
 
         typedAnimator->appendAnimation(layer, animation, STRING_LITERAL("frame"));
     } else {
-        layer->removeAnimation(STRING_LITERAL("frame"));
-        layer->setFrame(frame);
+        if (typedAnimator != nullptr || !SpringAnimation::carry(*layer, STRING_LITERAL("frame"), valuesOf(frame))) {
+            layer->removeAnimation(STRING_LITERAL("frame"));
+            layer->setFrame(frame);
+        }
         if (auto* p = dynamic_cast<ScrollLayer*>(layer->getParent().get())) {
             p->setNeedsLayout();
         } else if (layer->getParent() != nullptr) {
