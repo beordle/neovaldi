@@ -8,6 +8,7 @@
 #include <jni.h>
 
 #include "valdi_core/cpp/Interfaces/IMainThreadDispatcher.hpp"
+#include "valdi_core/cpp/Text/UTF16Utils.hpp"
 #include "valdi_core/cpp/Threading/Thread.hpp"
 #include "valdi_core/cpp/Utils/StringCache.hpp"
 #include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
@@ -22,6 +23,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "ValdiGlassAndroid", __VA_ARGS__)
@@ -39,6 +41,24 @@ using valdi_glass::host::PointerAction;
 using valdi_glass::host::SurfaceMetrics;
 using valdi_glass::host::TextInputKind;
 using valdi_glass::host::TextRange;
+
+// Strings cross as UTF-16. The UTF functions of JNI use a modified UTF-8 of their own, in which an
+// emoji is not what it is in the engine's UTF-8.
+static std::string jstringToUtf8(JNIEnv* env, jstring jstr) {
+    if (!env || !jstr) return {};
+    const jsize length = env->GetStringLength(jstr);
+    const jchar* chars = env->GetStringChars(jstr, nullptr);
+    if (!chars) return {};
+    const auto utf8 = Valdi::utf16ToUtf8(reinterpret_cast<const char16_t*>(chars), static_cast<size_t>(length));
+    std::string out(utf8.first, utf8.second);
+    env->ReleaseStringChars(jstr, chars);
+    return out;
+}
+
+static jstring utf8ToJstring(JNIEnv* env, std::string_view text) {
+    const auto utf16 = Valdi::utf8ToUtf16(text.data(), text.size());
+    return env->NewString(reinterpret_cast<const jchar*>(utf16.first), static_cast<jsize>(utf16.second));
+}
 
 class StdPlatformThreadFactory final : public Valdi::PlatformThreadFactory {
 public:
@@ -171,7 +191,7 @@ public:
     void beginTextInput(const Valdi::StringBox& text, TextRange selection, TextInputKind kind) override {
         JNIEnv* env = getEnv();
         if (!env || !_viewRef || !_beginTextMid) return;
-        jstring jText = env->NewStringUTF(text.getCStr());
+        jstring jText = utf8ToJstring(env, text.toStringView());
         const jboolean secure = (kind == TextInputKind::Password) ? JNI_TRUE : JNI_FALSE;
         env->CallVoidMethod(_viewRef, _beginTextMid, jText, selection.start, selection.end, secure);
         if (jText) env->DeleteLocalRef(jText);
@@ -195,7 +215,7 @@ public:
     void setTextInputText(const Valdi::StringBox& text, TextRange selection) override {
         JNIEnv* env = getEnv();
         if (!env || !_viewRef || !_setTextMid) return;
-        jstring jText = env->NewStringUTF(text.getCStr());
+        jstring jText = utf8ToJstring(env, text.toStringView());
         env->CallVoidMethod(_viewRef, _setTextMid, jText, selection.start, selection.end);
         if (jText) env->DeleteLocalRef(jText);
         if (env->ExceptionCheck()) env->ExceptionClear();
@@ -204,8 +224,8 @@ public:
     void emitHostEvent(const std::string& type, const std::string& value) {
         JNIEnv* env = getEnv();
         if (!env || !_viewRef || !_onEventMid) return;
-        jstring jType = env->NewStringUTF(type.c_str());
-        jstring jVal = env->NewStringUTF(value.c_str());
+        jstring jType = utf8ToJstring(env, type);
+        jstring jVal = utf8ToJstring(env, value);
         env->CallVoidMethod(_viewRef, _onEventMid, jType, jVal);
         if (jType) env->DeleteLocalRef(jType);
         if (jVal) env->DeleteLocalRef(jVal);
@@ -249,15 +269,14 @@ struct AndroidGlassHost {
             window = nullptr;
         }
     }
-};
 
-static std::string jstringToUtf8(JNIEnv* env, jstring jstr) {
-    if (!env || !jstr) return {};
-    const char* chars = env->GetStringUTFChars(jstr, nullptr);
-    std::string out(chars ? chars : "");
-    if (chars) env->ReleaseStringUTFChars(jstr, chars);
-    return out;
-}
+    // The keyboard's part of the metrics is the session's (setKeyboardInset), so it goes back as it is.
+    void applyMetrics() {
+        metrics.keyboardInset = session->metrics().keyboardInset;
+        metrics.editingFieldBottom = session->metrics().editingFieldBottom;
+        session->apply(metrics);
+    }
+};
 
 } // namespace
 
@@ -336,7 +355,7 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeResize(
     host->metrics.density = safeDensity;
     host->metrics.widthPts = std::max(1.0f, static_cast<float>(pxW) / safeDensity);
     host->metrics.heightPts = std::max(1.0f, static_cast<float>(pxH) / safeDensity);
-    host->session->apply(host->metrics);
+    host->applyMetrics();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -357,7 +376,7 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetSafeArea(
         std::max(0.0f, static_cast<float>(pxBottom) * invD),
         std::max(0.0f, static_cast<float>(pxLeft) * invD),
     };
-    host->session->apply(host->metrics);
+    host->applyMetrics();
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -558,7 +577,7 @@ Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeSetRootJson(
     auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
     if (!host || !host->session) return;
     *host->rootJson = jstringToUtf8(env, jRootJson);
-    host->session->apply(host->metrics);
+    host->applyMetrics();
 }
 
 extern "C" JNIEXPORT void JNICALL

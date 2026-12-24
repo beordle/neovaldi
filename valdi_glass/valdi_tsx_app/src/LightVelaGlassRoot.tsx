@@ -1,6 +1,6 @@
 import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
+import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { LiquidGlass, MeshGradient } from 'glass_kit/src/GlassSurface';
