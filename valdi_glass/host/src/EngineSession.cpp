@@ -34,6 +34,7 @@
 #include "snap_drawing/cpp/Resources.hpp"
 #include "snap_drawing/cpp/Touches/GesturesConfiguration.hpp"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
+#include "snap_drawing/cpp/Utils/SVGUtils.hpp"
 #include "snap_drawing/cpp/Text/GlassFontManager.hpp"
 #include "snap_drawing/cpp/Touches/TouchEvent.hpp"
 #include "snap_drawing/cpp/Utils/Image.hpp"
@@ -868,6 +869,18 @@ void EngineSession::registerImageLoading(const Valdi::Ref<Valdi::IDiskCache>& se
         /* decodesOnLoad */ false,
         [platform = _platform](const Valdi::BytesView& bytes,
                                Valdi::Function<void(Valdi::Result<Valdi::Ref<snap::drawing::Image>>)> completion) {
+            if (snap::drawing::Image::isSVG(bytes)) {
+                int svgW = 0;
+                int svgH = 0;
+                if (auto sz = snap::drawing::getSVGSize(bytes); sz && sz.value().first > 0 && sz.value().second > 0) {
+                    const int maxSide = std::max(sz.value().first, sz.value().second);
+                    const int mul = (maxSide <= 128) ? 3 : (maxSide <= 256 ? 2 : 1);
+                    svgW = sz.value().first * mul;
+                    svgH = sz.value().second * mul;
+                }
+                completion(snap::drawing::Image::makeFromSVG(bytes, svgW, svgH));
+                return;
+            }
             platform->decodeImage(
                 bytes,
                 ImageTextures::kMaxSide,

@@ -52,6 +52,18 @@ node tools/visual/interaction_smoke.mjs http://localhost:8792 --out /tmp/smoke -
 
 有一点要知道：屏幕外新建的内容要等下一次画面变化才进镜像，空闲的页面没有这样的帧。所以数 `GlassDeferred` 建了多少时，脚本先点一下主题让整页重画再数。
 
+## 对话底栏
+
+`liquid_smoke.mjs`（`?screen=liquid`，六种液态交互逐个试）和 `console_smoke.mjs`（`?screen=console`，把控制台的每个控件和一整轮任务走一遍）打开各自的独立屏幕，每一步留一张截图：
+
+```bash
+node tools/visual/console_smoke.mjs http://localhost:8792 /tmp/shots-console
+```
+
+`play_smoke.mjs`（`?screen=play`，六种离开输入框的手势逐个试）用法相同，后面可以跟玩法的名字只跑几种。
+
+`passage_smoke.mjs` 看控制台一行和两行之间的切换是否平滑：手动拨页面的时钟，用手指滚动触发，从引擎的场景里逐帧读出输入框的位置，任何一帧走得太远就报错。它不画图，和机器快慢无关。
+
 ## 表情输入
 
 `emoji_input.js` 在第五个页面的输入框里输入「哈哈😂👨‍👩‍👧‍👦🇨🇳ok」，截图，再逐个向左移动光标、从末尾逐个退格，检查光标与退格都不会落在一个表情中间，并检查引擎只向浏览器要了这三个表情的位图。表情画得对不对要看截图。

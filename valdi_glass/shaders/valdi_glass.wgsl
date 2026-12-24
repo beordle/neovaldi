@@ -175,9 +175,9 @@ struct GlassInstance {
     vel_y: f32,
     is_nested: u32,
     clip_id: u32,
+    roughness: f32,
+    body_inset: f32,
     _pad0: u32,
-    _pad1: u32,
-    _pad2: u32,
 };
 
 struct JfaGlassInstance {
@@ -1200,10 +1200,25 @@ struct GlassOut {
     @location(3) @interpolate(flat) inst_idx: u32,
 };
 
-fn eval_glass_sdf_and_normal(pt: vec2<f32>, offset: u32, count: u32) -> vec4<f32> {
+// A point of a merged group: its distance and normal, and the glasses whose material it shows.
+struct GlassGroupPoint {
+    dist: f32,
+    normal: vec2<f32>,
+    // The nearest glass of the group and the next one, and how much of the next one's material
+    // shows here: half where both are as near, none GLASS_MATERIAL_BLEND points further on.
+    nearest: u32,
+    next: u32,
+    next_share: f32,
+};
+
+const GLASS_MATERIAL_BLEND: f32 = 14.0;
+
+fn eval_glass_group(pt: vec2<f32>, offset: u32, count: u32) -> GlassGroupPoint {
     var best = vec3<f32>(1e6, 0.0, -1.0);
     var best_local = 0u;
     var best_raw_d = 1e6;
+    var next_local = 0u;
+    var next_raw_d = 1e6;
     let first_mg = s_glasses[offset].merge_group;
     for (var i = 0u; i < count; i++) {
         let g = s_glasses[offset + i];
@@ -1223,7 +1238,12 @@ fn eval_glass_sdf_and_normal(pt: vec2<f32>, offset: u32, count: u32) -> vec4<f32
         if (i == 0u) {
             best = dn; best_raw_d = dn.x; best_local = 0u;
         } else {
-            if (dn.x < best_raw_d) { best_raw_d = dn.x; best_local = i; }
+            if (dn.x < best_raw_d) {
+                next_raw_d = best_raw_d; next_local = best_local;
+                best_raw_d = dn.x; best_local = i;
+            } else if (dn.x < next_raw_d) {
+                next_raw_d = dn.x; next_local = i;
+            }
             if (g.merge_group != 0u && first_mg == g.merge_group) {
                 best = smin_cubic_grad(best, dn, 28.0);
             } else if (dn.x < best.x) {
@@ -1231,7 +1251,72 @@ fn eval_glass_sdf_and_normal(pt: vec2<f32>, offset: u32, count: u32) -> vec4<f32
             }
         }
     }
-    return vec4<f32>(best.x, best.y, best.z, f32(best_local));
+    let next_share = 0.5 - 0.5 * smoothstep(0.0, GLASS_MATERIAL_BLEND, next_raw_d - best_raw_d);
+    return GlassGroupPoint(best.x, best.yz, best_local, next_local, next_share);
+}
+
+// The glass at a point of a merged group: the nearest one's place and shape, its material
+// running into the next one's, so that two materials meet in the neck without a seam.
+fn glass_at_group_point(p: GlassGroupPoint, offset: u32) -> GlassInstance {
+    var g = s_glasses[offset + p.nearest];
+    if (p.next_share <= 0.001) { return g; }
+    let o = s_glasses[offset + p.next];
+    let w = p.next_share;
+    g.bevel_width = mix(g.bevel_width, o.bevel_width, w);
+    g.refract_strength = mix(g.refract_strength, o.refract_strength, w);
+    g.blur_lod = mix(g.blur_lod, o.blur_lod, w);
+    g.tint = mix(g.tint, o.tint, w);
+    g.rim_intensity = mix(g.rim_intensity, o.rim_intensity, w);
+    g.saturation = mix(g.saturation, o.saturation, w);
+    g.inner_bevel_width = mix(g.inner_bevel_width, o.inner_bevel_width, w);
+    g.vibrancy_lift = mix(g.vibrancy_lift, o.vibrancy_lift, w);
+    g.inner_shadow_strength = mix(g.inner_shadow_strength, o.inner_shadow_strength, w);
+    g.outer_stroke_alpha = mix(g.outer_stroke_alpha, o.outer_stroke_alpha, w);
+    g.roughness = mix(g.roughness, o.roughness, w);
+    g.body_inset = mix(g.body_inset, o.body_inset, w);
+    return g;
+}
+
+fn grain_hash(p: vec2<f32>) -> f32 {
+    var q = fract(vec3<f32>(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+// The grains of ground glass, a little over half a point wide.
+fn grain_cell(px: vec2<f32>) -> vec2<f32> {
+    return floor(px * u_glass.inv_scale * 1.6);
+}
+
+// What is behind ground glass: every grain of its face throws the light somewhere else, so the
+// backdrop is gathered from around each grain, from places that differ grain by grain.
+fn ground_backdrop(uv: vec2<f32>, px: vec2<f32>, lod: f32, roughness: f32, uv_min: vec2<f32>, uv_max: vec2<f32>) -> vec3<f32> {
+    let cell = grain_cell(px);
+    let a = grain_hash(cell);
+    let b = grain_hash(cell + vec2<f32>(71.3, 71.3));
+    let reach = 34.0 * roughness * u_glass.inv_viewport_pts;
+    let centre = uv + (vec2<f32>(a, b) - vec2<f32>(0.5)) * reach * 0.5;
+    var sum = vec4<f32>(0.0);
+    for (var i = 0u; i < 6u; i++) {
+        let turn = f32(i) * 2.39996 + a * 6.2832;
+        let at = centre + vec2<f32>(cos(turn), sin(turn)) * sqrt((f32(i) + 0.5) / 6.0) * reach;
+        sum += textureSampleLevel(t_tex0, s_linear, clamp(at, uv_min, uv_max), lod);
+    }
+    return sum.rgb / max(sum.a, 1e-4);
+}
+
+// How much of the polished backdrop the ground one replaces: a trace of roughness blurs less.
+fn ground_share(roughness: f32) -> f32 {
+    return smoothstep(0.0, 0.3, roughness);
+}
+
+// The light the grains themselves catch: each a little more or less, and a few of them a glint.
+fn ground_face(rgb: vec3<f32>, px: vec2<f32>, roughness: f32) -> vec3<f32> {
+    let cell = grain_cell(px);
+    let coarse = grain_hash(cell) - 0.5;
+    let fine = grain_hash(floor(px) + vec2<f32>(13.0, 13.0)) - 0.5;
+    let glint = smoothstep(0.94, 1.0, grain_hash(cell + vec2<f32>(29.7, 29.7)));
+    return max(rgb * (1.0 + (coarse + fine) * 0.30 * roughness) + vec3<f32>(glint * 0.10 * roughness), vec3<f32>(0.0));
 }
 
 // Hollow 4-strip ring vertex shader (24 verts = 8 tris) for GlassBg:
@@ -1365,8 +1450,15 @@ fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
     let lod = clamp(g.blur_lod, 0.0, 3.0);
     let uv_c = clamp(in.uv - vec2<f32>(0.0, u_glass.blur_snap_y_uv * clamp(lod, 0.0, 1.0)), uv_min, uv_max);
     let raw = textureSampleLevel(t_tex0, s_linear, uv_c, lod);
-    let bg = apply_vibrancy_matrix(raw.rgb / max(raw.a, 1e-4), adapt_sat, adapt_lift);
+    var behind = raw.rgb / max(raw.a, 1e-4);
+    if (g.roughness > 0.001) {
+        behind = mix(behind, ground_backdrop(in.uv, in.position.xy, lod, g.roughness, uv_min, uv_max), ground_share(g.roughness));
+    }
+    let bg = apply_vibrancy_matrix(behind, adapt_sat, adapt_lift);
     var glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
+    if (g.roughness > 0.001) {
+        glass_rgb = ground_face(glass_rgb, in.position.xy, g.roughness);
+    }
     if (frost_grain > 0.0001) {
         let g_noise = fract(52.9829189 * fract(dot(floor(in.position.xy), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
         glass_rgb = max(glass_rgb + vec3<f32>(g_noise * frost_grain), vec3<f32>(0.0));
@@ -1550,11 +1642,10 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     var normal_f: vec2<f32>;
     var g: GlassInstance;
     if (OPT_GLASS_MERGE) {
-        let sdf = eval_glass_sdf_and_normal(in.world_pt, in.inst_idx, u_glass.batch_count);
-        dist = sdf.r;
-        normal_f = sdf.gb;
-        let local_idx = clamp(u32(sdf.a), 0u, max(u_glass.batch_count, 1u) - 1u);
-        g = s_glasses[in.inst_idx + local_idx];
+        let at = eval_glass_group(in.world_pt, in.inst_idx, u_glass.batch_count);
+        dist = at.dist;
+        normal_f = at.normal;
+        g = glass_at_group_point(at, in.inst_idx);
     } else {
         g = s_glasses[in.inst_idx];
         let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
@@ -1630,12 +1721,24 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let mag = 1.0 + 0.075 * dome;
         base_uv = clamp(c_uv + (in.uv - c_uv) / mag, uv_min, uv_max);
     }
+    if (OPT_GLASS_EXTENDED && g.body_inset > 0.0) {
+        // Whole by the end of the bevel, where the interior draw takes over.
+        let body = smoothstep(0.0, min(g.body_inset, outer_bevel), -dist);
+        g.tint.a *= body;
+        g.blur_lod *= body;
+        g.roughness *= body;
+    }
+    let is_ground = OPT_GLASS_EXTENDED && g.roughness > 0.001;
     var glass_rgb: vec3<f32>;
     if (t_outer >= 0.999) {
         let lod = clamp(g.blur_lod, 0.0, 3.0);
         let uv_c = clamp(base_uv - vec2<f32>(0.0, u_glass.blur_snap_y_uv * clamp(lod, 0.0, 1.0)), uv_min, uv_max);
         let raw = textureSampleLevel(t_tex0, s_linear, uv_c, lod);
-        let bg = apply_vibrancy_matrix(raw.rgb / max(raw.a, 1e-4), adapt_sat, adapt_lift);
+        var behind = raw.rgb / max(raw.a, 1e-4);
+        if (is_ground) {
+            behind = mix(behind, ground_backdrop(base_uv, in.position.xy, lod, g.roughness, uv_min, uv_max), ground_share(g.roughness));
+        }
+        let bg = apply_vibrancy_matrix(behind, adapt_sat, adapt_lift);
         glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
     } else {
         let inner_bevel = max(g.inner_bevel_width, 1.0);
@@ -1676,6 +1779,10 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         }
         // A lens uses single-channel continuous refraction (zero double-vision!)
         var mixed_bg = select(mix(c_in, c_out, smoothstep(0.0, 0.85, bend_outer) * 0.78), c_in, is_lens);
+        if (is_ground) {
+            let ground_uv = base_uv - normal_f * disp_in * u_glass.inv_viewport_pts;
+            mixed_bg = mix(mixed_bg, ground_backdrop(ground_uv, in.position.xy, clod, g.roughness, uv_min, uv_max), ground_share(g.roughness));
+        }
         // Apple QuartzCore Edge Bleed (skip texture fetch when bleed weight is negligible!)
         let bleed_strength = select(0.085, 0.14, is_small_pill);
         let bleed_w = smoothstep(outer_bevel * 0.88, 0.0, max(-dist, 0.0)) * bleed_strength * (1.0 - bright_adapt * 0.45);
@@ -1716,6 +1823,9 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let vinyl_lit = glass_rgb * (0.90 + 0.14 * wrap_diff) + sss_col * (sss_band * 0.06);
         glass_rgb = mix(glass_rgb, vinyl_lit, vinyl_w);
     }
+    if (is_ground) {
+        glass_rgb = ground_face(glass_rgb, in.position.xy, g.roughness);
+    }
     // Optional zero-mean Frosted Opal / Soft Vinyl micro-grain (energy-conserving!)
     if (OPT_GLASS_EXTENDED && frost_grain > 0.0001) {
         let g_n = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
@@ -1738,11 +1848,10 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     var normal: vec2<f32>;
     var g: GlassInstance;
     if (OPT_GLASS_MERGE) {
-        let sdf = eval_glass_sdf_and_normal(in.world_pt, in.inst_idx, u_glass.batch_count);
-        dist = sdf.r;
-        normal = sdf.gb;
-        let local_idx = clamp(u32(sdf.a), 0u, max(u_glass.batch_count, 1u) - 1u);
-        g = s_glasses[in.inst_idx + local_idx];
+        let at = eval_glass_group(in.world_pt, in.inst_idx, u_glass.batch_count);
+        dist = at.dist;
+        normal = at.normal;
+        g = glass_at_group_point(at, in.inst_idx);
     } else {
         g = s_glasses[in.inst_idx];
         let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);

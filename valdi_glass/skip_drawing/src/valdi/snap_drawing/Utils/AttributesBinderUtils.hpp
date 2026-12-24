@@ -17,6 +17,7 @@
 #include "valdi/runtime/Attributes/AttributePreprocessor.hpp"
 
 #include "snap_drawing/cpp/Animations/Animation.hpp"
+#include "snap_drawing/cpp/Animations/SpringAnimation.hpp"
 #include "snap_drawing/cpp/Animations/ValueInterpolators.hpp"
 #include "snap_drawing/cpp/Utils/BorderRadius.hpp"
 
@@ -57,6 +58,23 @@ public:
         if (from == to) {
             view.removeAnimation(attributeName);
             return;
+        }
+
+        if constexpr (std::is_arithmetic_v<V>) {
+            if (animator->isSpringAnimation()) {
+                animator->appendAnimation(
+                    Valdi::strongSmallRef(static_cast<Layer*>(&view)),
+                    Valdi::makeShared<SpringAnimation>(animator->getStiffness(),
+                                                       animator->getDamping(),
+                                                       minVisibleChange,
+                                                       SpringValues{static_cast<double>(from)},
+                                                       SpringValues{static_cast<double>(to)},
+                                                       [setter](Layer& view, const SpringValues& values) {
+                                                           (dynamic_cast<T&>(view).*setter)(static_cast<V>(values[0]));
+                                                       }),
+                    attributeName);
+                return;
+            }
         }
 
         animator->createAndAppendAnimation(

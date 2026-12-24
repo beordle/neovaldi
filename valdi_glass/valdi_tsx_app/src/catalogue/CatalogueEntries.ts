@@ -245,6 +245,7 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('GlassStore', 'class', 'store', '活在控件之外、变了会告诉读者的值', 'GlassStoreListener'),
   indexed('GlassStoreReader', 'class', 'store', '控件对最近的被提供仓库的视图'),
   indexed('GlassAnimatedRenders', 'class', 'store', '仓库带动画地变时一起渲染的那批控件'),
+  indexed('animateChange', 'function', 'store', '带动画地改状态，正在重画时也有效', 'GlassAnimatedOwner'),
   indexed('GlassPresenceStore', 'class', 'store', '树的某一部分是否在屏幕上'),
   indexed('GlassPresenceProvider', 'provider', 'store', '在保活的那部分外面提供在场仓库'),
   indexed('watchPartAway', 'function', 'store', '组件所在的部分每次离开时调一次'),

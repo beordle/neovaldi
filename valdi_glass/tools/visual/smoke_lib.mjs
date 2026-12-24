@@ -26,6 +26,9 @@ export const CHROMIUM_ARGS = [
 export const PHONE = { name: 'phone', width: 393, height: 852, touch: true };
 export const DESKTOP = { name: 'desktop', width: 1100, height: 720, touch: false };
 
+/** A page whose time goes by its frames is given this much longer, in real time, before it is taken to have stopped. */
+const STALLED_MS = 300000;
+
 /** A line the page logs when something went wrong that it survived. */
 export const BAD_LOG = /Failed to render|destroyed component|Uncaught JS error/;
 
@@ -134,6 +137,37 @@ export const named = (node, name) => (typeof name === 'string' ? node.name === n
 
 // --- A page of the gallery ---
 
+/** Runs in the page before its own scripts: replaces its clock and timers by ones that go on with each frame. */
+function runByFrames(frameMs) {
+  const requestFrame = window.requestAnimationFrame.bind(window);
+  const epoch = Date.now();
+  let now = 0;
+  let last;
+  let nextId = 1;
+  const timers = new Map();
+  performance.now = () => now;
+  Date.now = () => epoch + now;
+  Object.defineProperty(Event.prototype, 'timeStamp', { get: () => now });
+  window.setTimeout = (work, delay = 0, ...args) => {
+    timers.set(nextId, { at: now + Math.max(0, delay), run: () => work(...args) });
+    return nextId++;
+  };
+  window.clearTimeout = id => timers.delete(id);
+  window.requestAnimationFrame = work => requestFrame(() => work(now));
+  const tick = real => {
+    requestFrame(tick);
+    now += Math.min(frameMs, real - (last ?? real));
+    last = real;
+    const due = [...timers].filter(([, timer]) => timer.at <= now).sort(([, a], [, b]) => a.at - b.at);
+    for (const [id, timer] of due) {
+      if (timers.delete(id)) {
+        timer.run();
+      }
+    }
+  };
+  requestFrame(tick);
+}
+
 /**
  * One page of the gallery in one viewport, with everything it logged.
  *
@@ -159,7 +193,12 @@ export class Session {
    * Opens the gallery and waits until it has drawn and stopped changing. `query` is the page's
    * query string. `settleName` names the screenshot of the page at rest, if one is wanted.
    */
-  static async open(browser, baseUrl, viewport, { outDir, query = '', settleName } = {}) {
+  /**
+   * With `frameMs`, the page's time goes by its frames, each at most that long, so that nothing is
+   * over before it could be seen however long a frame takes to draw. What is waited for is then
+   * waited for by the page's time too.
+   */
+  static async open(browser, baseUrl, viewport, { outDir, query = '', settleName, frameMs } = {}) {
     const context = await browser.newContext({
       viewport: { width: viewport.width, height: viewport.height },
       deviceScaleFactor: 1,
@@ -169,9 +208,13 @@ export class Session {
     await context.addInitScript(() => {
       window.__neovaldiHooks = { engineLoaded({ mod }) { window.__smokeEngine = mod; } };
     });
+    if (frameMs !== undefined) {
+      await context.addInitScript(runByFrames, frameMs);
+    }
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     const session = new Session(context, page, cdp, viewport, outDir);
+    session.byFrames = frameMs !== undefined;
     page.on('console', message => session.logs.push({ type: message.type(), text: message.text() }));
     page.on('pageerror', error => session.logs.push({ type: 'pageerror', text: String(error) }));
     await page.goto(`${baseUrl.replace(/\/$/, '')}/index.html${query ? `?${query}` : ''}`);
@@ -181,6 +224,17 @@ export class Session {
     await session.waitFor(async () => (await session.tree()).length > 0, 90000, 500, 'the page to draw its first frame');
     await session.settle(settleName, { atLeastMs: 4000 });
     return session;
+  }
+
+  /** Starts a wait, and returns whether `ms` of it have gone by, in the time the page goes by. */
+  async deadline(ms) {
+    const pageNow = () => this.page.evaluate(() => performance.now());
+    const real = Date.now();
+    const start = this.byFrames ? await pageNow() : real;
+    return async () =>
+      this.byFrames
+        ? (await pageNow()) - start > ms || Date.now() - real > ms + STALLED_MS
+        : Date.now() - real > ms;
   }
 
   async close() {
@@ -251,13 +305,13 @@ export class Session {
    * moment behind: the tree is read at most every 120 ms.
    */
   async find(name, { index = 0, tree, withinMs = 3000 } = {}) {
-    const start = Date.now();
+    const isOver = await this.deadline(withinMs);
     for (let nodes = tree ?? (await this.tree()); ; nodes = await this.tree()) {
       const found = await this.all(name, nodes);
       if (found.length > index) {
         return found[index];
       }
-      if (tree !== undefined || Date.now() - start > withinMs) {
+      if (tree !== undefined || (await isOver())) {
         const visible = nodes.filter(node => this.onScreen(node) && node.name !== '').map(node => node.name);
         throw new Error(`no element called ${name} on screen (index ${index}); on screen are: ${visible.join(' | ').slice(0, 400)}`);
       }
@@ -294,13 +348,13 @@ export class Session {
 
   /** Polls `condition` until it returns something truthy, which is returned; throws after `timeoutMs`. */
   async waitFor(condition, timeoutMs, intervalMs, what) {
-    const start = Date.now();
+    const isOver = await this.deadline(timeoutMs);
     for (;;) {
       const value = await condition();
       if (value) {
         return value;
       }
-      if (Date.now() - start > timeoutMs) {
+      if (await isOver()) {
         throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}`);
       }
       await sleep(intervalMs);
@@ -420,13 +474,13 @@ export class Session {
    * says whether it stopped; a caller that needs it to checks.
    */
   async settle(name, { everyMs = 900, timeoutMs = 30000, atLeastMs = 0 } = {}) {
-    const start = Date.now();
     if (atLeastMs > 0) {
       await sleep(atLeastMs);
     }
     let previous = await this.page.screenshot();
     let settled = false;
-    while (Date.now() - start < timeoutMs + atLeastMs) {
+    const isOver = await this.deadline(timeoutMs);
+    while (!(await isOver())) {
       await sleep(everyMs);
       const current = await this.page.screenshot();
       const same = current.equals(previous);
@@ -600,4 +654,50 @@ export class Report {
       console.log(`  FAIL ${row.viewport} / ${row.group} / ${row.name}: ${row.detail}`);
     }
   }
+}
+
+// --- Screens of sections ---
+
+/**
+ * Tries a screen that has a segmented control of sections, each section in a page of its own.
+ * `sections` holds, by the label that chooses it and in the control's order, what to do there:
+ * `(session, step)`, where `step(what, check)` runs the check and leaves a picture. `only`, if it
+ * has any, are the ones to try. Ends the process with 1 if any step fails.
+ */
+export async function trySections(script, sections, { baseUrl, outDir, screen, only }) {
+  const failures = [];
+  const browser = await launchBrowser();
+  // One at a time: the software renderer takes every core there is.
+  for (const [index, name] of Object.keys(sections).entries()) {
+    if (only.length > 0 && !only.includes(name)) {
+      continue;
+    }
+    const session = await Session.open(browser, baseUrl, PHONE, { outDir, query: `screen=${screen}`, frameMs: 34 });
+    let count = 0;
+    let last = 'opening';
+    try {
+      if (index > 0) {
+        await session.tap(name);
+        await sleep(700);
+      }
+      await sections[name](session, async (what, check) => {
+        last = what;
+        await check?.();
+        await session.shot(`${index + 1}-${++count}-${what}`);
+        console.log('ok  ', name, what);
+      });
+    } catch (error) {
+      failures.push(`${name}, ${last}: ${error.message}`);
+      console.log('FAIL', name, last, error.message);
+      await session.shot(`${index + 1}-FAILED-${last}`);
+    }
+    failures.push(...session.badLogs().map(line => `${name}: ${line}`));
+    await session.close();
+  }
+  await browser.close();
+  if (failures.length > 0) {
+    console.error(failures.join('\n'));
+    process.exit(1);
+  }
+  console.log(`${script}: OK`);
 }

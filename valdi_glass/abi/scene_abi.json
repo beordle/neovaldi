@@ -351,9 +351,9 @@
         { "name": "vel_y", "type": "f32" },
         { "name": "is_nested", "type": "u32" },
         { "name": "clip_id", "type": "u32" },
-        { "name": "_pad0", "type": "u32" },
-        { "name": "_pad1", "type": "u32" },
-        { "name": "_pad2", "type": "u32" }
+        { "name": "roughness", "type": "f32" },
+        { "name": "body_inset", "type": "f32" },
+        { "name": "_pad0", "type": "u32" }
       ]
     },
     {

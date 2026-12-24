@@ -59,12 +59,14 @@ inline Valdi::Shared<Valdi::ValueConvertible> makeGalleryRootViewModel(const Gal
     return Valdi::makeShared<ViewModel>(Valdi::Value(map));
 }
 
-// The gallery as the root of an EngineSession (valdi_glass/host). `isCompact` decides the phone
+// A screen of valdi_tsx_app as the root of an EngineSession (valdi_glass/host): the gallery, or
+// another root component that takes the gallery's view model. `isCompact` decides the phone
 // layout from the metrics; without one the width decides.
-inline RootSpec galleryRootSpec(std::string title,
-                                Valdi::Function<bool(const SurfaceMetrics&)> isCompact = {}) {
+inline RootSpec appRootSpec(Valdi::StringBox componentPath,
+                            std::string title,
+                            Valdi::Function<bool(const SurfaceMetrics&)> isCompact = {}) {
     return RootSpec{
-        galleryRootComponentPath(),
+        std::move(componentPath),
         [title = std::move(title), isCompact = std::move(isCompact)](const SurfaceMetrics& metrics) {
             return makeGalleryRootViewModel({
                 .title = title,
@@ -75,6 +77,11 @@ inline RootSpec galleryRootSpec(std::string title,
             });
         },
     };
+}
+
+inline RootSpec galleryRootSpec(std::string title,
+                                Valdi::Function<bool(const SurfaceMetrics&)> isCompact = {}) {
+    return appRootSpec(galleryRootComponentPath(), std::move(title), std::move(isCompact));
 }
 
 } // namespace valdi_glass::host

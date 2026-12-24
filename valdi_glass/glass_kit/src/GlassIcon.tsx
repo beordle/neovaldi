@@ -71,6 +71,8 @@ export interface GlassIconViewModel {
   size?: number;
   /** Defaults to the primary text colour of the surrounding theme. */
   color?: string;
+  /** Fills the inside of the outline too, as the chosen tab's icon is filled. Not filled unless given. */
+  fillColor?: string;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
   opacity?: number;
@@ -87,13 +89,14 @@ export class GlassIcon extends Component<GlassIconViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
   onRender(): void {
-    const { name, size = 20, color, theme, ...layout } = this.viewModel;
+    const { name, size = 20, color, fillColor, theme, ...layout } = this.viewModel;
     <shape
       {...layout}
       path={pathOf(name)}
       width={size}
       height={size}
       strokeColor={color ?? this.themeSource.resolve(theme).primaryText}
+      fillColor={fillColor}
       strokeWidth={(STROKE_ON_GRID * size) / GRID}
       strokeCap="round"
       strokeJoin="round"
