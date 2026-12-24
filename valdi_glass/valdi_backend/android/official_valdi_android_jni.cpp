@@ -1,90 +1,44 @@
-// Official Snapchat Valdi C++ Runtime + Hermes/QuickJS VM + Official C++ Yoga + skip_drawing
-// (Zero-Skia SnapDrawingViewManager + HarfBuzz 12.2 + FreeType 2 + 10-Gesture TouchDispatcher + Two-Way Scroll)
-// + Vulkan 1.1 RGBA16F RhiGlassRenderer JNI Host for Android 10+ (API 29+, arm64-v8a)!
-// ZERO Skia, ZERO 8-bit Bitmap Cache, ZERO WebView!
-// Pipeline:
-//   TahoeGlassApp.tsx -> .valdimodule (StaticResourceRegistry)
-//     -> Official Valdi::RuntimeManager + Hermes/QuickJS VM + Official C++ Yoga (with TextLayerClass::onMeasure!)
-//     -> skip_drawing (SnapDrawingViewManager + LayerRoot + TouchDispatcher + IOSScroller + 6 LiquidGlass Layers)
-//     -> SkipGlassSceneBuilder::buildScene() (Direct RGBA16F GPU primitives, GlassBg -> Children -> GlassFg sandwich)
-//     -> Vulkan 1.1 RhiGlassRenderer (SSOT shaders/valdi_glass.wgsl -> 23 .spv, Compositor3L TBDR dirty rects)
-
-#include "valdi/jsbridge/JavaScriptBridge.hpp"
-#include "valdi/runtime/Context/ViewManagerContext.hpp"
-#include "valdi/runtime/Context/ViewNodeTree.hpp"
-#include "valdi/runtime/IRuntimeListener.hpp"
-#include "valdi/runtime/Interfaces/IDiskCache.hpp"
-#include "valdi/runtime/Interfaces/IResourceLoader.hpp"
-#include "valdi/runtime/Resources/ZStdUtils.hpp"
-#include "valdi/runtime/Runtime.hpp"
-#include "valdi/runtime/RuntimeManager.hpp"
-#include "valdi_core/cpp/Interfaces/IMainThreadDispatcher.hpp"
-#include "valdi_core/cpp/Resources/StaticResourceRegistry.hpp"
-#include "valdi_core/cpp/Threading/TaskQueue.hpp"
-#include "valdi_core/cpp/Threading/Thread.hpp"
-#include "valdi_core/cpp/Utils/ConsoleLogger.hpp"
-#include "valdi_core/cpp/Utils/FlatMap.hpp"
-#include "valdi_core/cpp/Utils/StringCache.hpp"
-#include "valdi_core/cpp/Utils/ValueMap.hpp"
-
-#include "snap_drawing/cpp/Layers/LayerRoot.hpp"
-#include "snap_drawing/cpp/Resources.hpp"
-#include "snap_drawing/cpp/Text/FontManager.hpp"
-#include "snap_drawing/cpp/Touches/TouchEvent.hpp"
-#include "valdi/snap_drawing/Glass/SkipGlassSceneBuilder.hpp"
-#include "valdi/snap_drawing/SnapDrawingLayerHolder.hpp"
-#include "valdi/snap_drawing/SnapDrawingViewManager.hpp"
-#include "valdi/snap_drawing/Utils/ValdiUtils.hpp"
-
-#include "valdi_glass_host/GalleryRoot.hpp"
-#include "valdi_glass/renderer.hpp"
-#include "valdi_glass/scene.hpp"
-#include "valdi_glass/text_atlas.hpp"
+// Unified Android Vulkan 1.1 Host powered by `valdi_glass::host::EngineSession` + `IHostPlatform`.
+// Mirrors `valdi_glass/ios/NeoValdiMetalView.mm` 1:1 so iOS and Android share the exact same
+// EngineSession, IME lifecycle (including pointer-outside dismissal), keyboard avoidance, and WGSL shaders.
 
 #include <android/log.h>
-#include <android/looper.h>
+#include <android/native_window.h>
 #include <android/native_window_jni.h>
-#include <android/trace.h>
 #include <jni.h>
-#include <sys/eventfd.h>
-#include <unistd.h>
+
+#include "valdi_core/cpp/Interfaces/IMainThreadDispatcher.hpp"
+#include "valdi_core/cpp/Threading/Thread.hpp"
+#include "valdi_core/cpp/Utils/StringCache.hpp"
+#include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
+#include "valdi_core/cpp/Utils/ValueMap.hpp"
+#include "valdi_glass/renderer.hpp"
+#include "valdi_glass_host/EngineSession.hpp"
+#include "valdi_glass_host/GalleryRoot.hpp"
+#include "valdi_glass_host/IHostPlatform.hpp"
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
-#include <future>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "ValdiGlassOfficial", __VA_ARGS__)
-#define LOGT(...) __android_log_print(ANDROID_LOG_INFO, "ValdiGlassTrace", __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "ValdiGlassOfficial", __VA_ARGS__)
-
-struct ScopedATrace {
-    explicit ScopedATrace(const char* name) { ATrace_beginSection(name); }
-    ~ScopedATrace() { ATrace_endSection(); }
-};
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "ValdiGlassAndroid", __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "ValdiGlassAndroid", __VA_ARGS__)
 
 namespace valdi_glass {
 void android_text_atlas_init_jni(JNIEnv* env, jclass view_class);
-}
-
-using namespace valdi_glass;
+} // namespace valdi_glass
 
 namespace {
 
-class AndroidValdiLogger final : public Valdi::ILogger {
-public:
-    bool isEnabledForType(Valdi::LogType /*type*/) override { return true; }
-    void log(Valdi::LogType type, std::string message) override {
-        int prio = (type == Valdi::LogTypeError) ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO;
-        __android_log_print(prio, "ValdiGlassOfficial", "[SkipDrawing] %s", message.c_str());
-    }
-};
-
-static AndroidValdiLogger g_android_valdi_logger;
+using valdi_glass::host::EngineSession;
+using valdi_glass::host::IHostPlatform;
+using valdi_glass::host::PointerAction;
+using valdi_glass::host::SurfaceMetrics;
+using valdi_glass::host::TextInputKind;
+using valdi_glass::host::TextRange;
 
 class StdPlatformThreadFactory final : public Valdi::PlatformThreadFactory {
 public:
@@ -106,258 +60,190 @@ public:
 
 static StdPlatformThreadFactory g_android_thread_factory;
 
-class AndroidMainQueue;
-
 class AndroidMainThreadDispatcher final : public Valdi::IMainThreadDispatcher {
 public:
-    explicit AndroidMainThreadDispatcher(Valdi::Weak<AndroidMainQueue> q) : q_(std::move(q)) {}
-    void dispatch(Valdi::DispatchFunction* fn, bool sync) final;
-
-private:
-    Valdi::Weak<AndroidMainQueue> q_;
-};
-
-class AndroidMainQueue final : public Valdi::TaskQueue {
-public:
-    explicit AndroidMainQueue(std::recursive_mutex& treeMutex)
-        : tree_mutex_(treeMutex), ui_thread_id_(std::this_thread::get_id()) {
-        wake_fd_ = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-        ui_looper_ = ALooper_forThread();
-        if (ui_looper_ != nullptr && wake_fd_ >= 0) {
-            ALooper_acquire(ui_looper_);
-            ALooper_addFd(ui_looper_, wake_fd_, ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, &AndroidMainQueue::onLooperWake, this);
-        }
-    }
-
-    ~AndroidMainQueue() override {
-        detachLooper();
-    }
-
-    void detachLooper() {
-        tearing_down_.store(true, std::memory_order_release);
-        if (ui_looper_ != nullptr && wake_fd_ >= 0) {
-            ALooper_removeFd(ui_looper_, wake_fd_);
-            ALooper_release(ui_looper_);
-            ui_looper_ = nullptr;
-        }
-        if (wake_fd_ >= 0) {
-            ::close(wake_fd_);
-            wake_fd_ = -1;
-        }
-    }
-
-    Valdi::Ref<Valdi::IMainThreadDispatcher> createDispatcher() {
-        return Valdi::makeShared<AndroidMainThreadDispatcher>(Valdi::weakRef(this));
-    }
-
-    bool isUiThread() const {
-        return std::this_thread::get_id() == ui_thread_id_;
-    }
-
-    bool isTearingDown() const {
-        return tearing_down_.load(std::memory_order_acquire);
-    }
-
-    void enqueueOnUiLooper(Valdi::DispatchFunction fn) {
-        enqueue(std::move(fn));
-        signalWake();
-    }
-
-    size_t drainOnUiThreadLocked() {
-        if (isDisposed()) return 0;
-        if (wake_fd_ >= 0) {
-            uint64_t val = 0;
-            while (::read(wake_fd_, &val, sizeof(val)) > 0) {}
-        }
-        return flushUpToNow();
-    }
-
-    void stop() {
-        detachLooper();
-        dispose();
-    }
-
-    std::recursive_mutex& treeMutex() { return tree_mutex_; }
-
-private:
-    static int onLooperWake(int fd, int /*events*/, void* data) {
-        uint64_t val = 0;
-        while (::read(fd, &val, sizeof(val)) > 0) {}
-        auto* self = static_cast<AndroidMainQueue*>(data);
-        if (self != nullptr && !self->isDisposed()) {
-            ScopedATrace tr("VG.MainLooperFlush");
-            std::lock_guard<std::recursive_mutex> lk(self->tree_mutex_);
-            self->flushUpToNow();
-        }
-        return 1; // keep registered
-    }
-
-    void signalWake() {
-        if (wake_fd_ >= 0) {
-            uint64_t one = 1;
-            (void)::write(wake_fd_, &one, sizeof(one));
-        }
-    }
-
-    std::recursive_mutex& tree_mutex_;
-    std::thread::id ui_thread_id_;
-    ALooper* ui_looper_ = nullptr;
-    int wake_fd_ = -1;
-    std::atomic<bool> tearing_down_{false};
-};
-
-void AndroidMainThreadDispatcher::dispatch(Valdi::DispatchFunction* fn, bool sync) {
-    auto q = q_.lock();
-    if (q != nullptr && !q->isDisposed()) {
+    void dispatch(Valdi::DispatchFunction* function, bool sync) override {
+        if (!function) return;
         if (sync) {
-            if (q->isUiThread() || q->isTearingDown()) {
-                std::lock_guard<std::recursive_mutex> lk(q->treeMutex());
+            (*function)();
+            delete function;
+            return;
+        }
+        std::lock_guard<std::mutex> lock(_mu);
+        if (_shutdown) {
+            delete function;
+            return;
+        }
+        _queue.push_back(function);
+    }
+
+    size_t drain() {
+        std::deque<Valdi::DispatchFunction*> batch;
+        {
+            std::lock_guard<std::mutex> lock(_mu);
+            batch.swap(_queue);
+        }
+        size_t ran = 0;
+        for (Valdi::DispatchFunction* fn : batch) {
+            if (fn) {
                 (*fn)();
-            } else {
-                std::promise<void> p;
-                auto f = p.get_future();
-                q->enqueueOnUiLooper([&]() {
-                    (*fn)();
-                    p.set_value();
-                });
-                f.get();
+                delete fn;
+                ++ran;
             }
-        } else {
-            Valdi::DispatchFunction moved = std::move(*fn);
-            q->enqueueOnUiLooper(std::move(moved));
         }
-    }
-    delete fn;
-}
-
-class StaticModuleResourceLoader final : public Valdi::IResourceLoader {
-public:
-    StaticModuleResourceLoader() {
-        for (const auto& res : Valdi::StaticResourceRegistry::sharedInstance().getResources()) {
-            auto key = Valdi::StringCache::getGlobal().makeString(std::string_view(res.path));
-            resources_.try_emplace(key, res);
-            LOGI("  embedded module: '%s' (%zu bytes, zstd=%d)", res.path, res.length, res.requiresDecompression ? 1 : 0);
-        }
-        LOGI("StaticModuleResourceLoader registered %zu embedded .valdimodule resources", resources_.size());
+        return ran;
     }
 
-    Valdi::Result<Valdi::BytesView> loadModuleContent(const Valdi::StringBox& module) override {
-        auto it = resources_.find(module);
-        if (it == resources_.end()) {
-            LOGE("loadModuleContent('%s') -> NOT FOUND!", module.getCStr());
-            return Valdi::Error("Module not found in StaticResourceRegistry");
+    void shutdown() {
+        std::deque<Valdi::DispatchFunction*> dropped;
+        {
+            std::lock_guard<std::mutex> lock(_mu);
+            _shutdown = true;
+            dropped.swap(_queue);
         }
-        const auto& res = it->second;
-        if (res.requiresDecompression) {
-            auto dec = Valdi::ZStdUtils::decompress(res.bytes, res.length);
-            if (!dec) return dec.moveError();
-            return dec.value()->toBytesView();
+        for (Valdi::DispatchFunction* fn : dropped) {
+            delete fn;
         }
-        return Valdi::BytesView(nullptr, res.bytes, res.length);
-    }
-
-    Valdi::StringBox resolveLocalAssetURL(const Valdi::StringBox& /*moduleName*/,
-                                          const Valdi::StringBox& /*resourcePath*/) override {
-        return Valdi::StringBox();
     }
 
 private:
-    Valdi::FlatMap<Valdi::StringBox, Valdi::StaticResourceRegistry::Resource> resources_;
+    std::mutex _mu;
+    std::deque<Valdi::DispatchFunction*> _queue;
+    bool _shutdown = false;
 };
 
-struct OfficialAndroidValdiSession final : public snap::drawing::LayerRootListener {
-    std::recursive_mutex tree_mutex;
+class AndroidHostPlatform final : public IHostPlatform {
+public:
+    AndroidHostPlatform(JavaVM* jvm, jobject viewRef, jclass viewCls)
+        : _jvm(jvm),
+          _viewRef(viewRef),
+          _dispatcher(Valdi::makeShared<AndroidMainThreadDispatcher>()) {
+        JNIEnv* env = getEnv();
+        if (env && viewCls) {
+            _beginTextMid = env->GetMethodID(viewCls, "hostBeginTextInput", "(Ljava/lang/String;IIZ)V");
+            _endTextMid = env->GetMethodID(viewCls, "hostEndTextInput", "()V");
+            _setSelMid = env->GetMethodID(viewCls, "hostSetTextInputSelection", "(II)V");
+            _setTextMid = env->GetMethodID(viewCls, "hostSetTextInputText", "(Ljava/lang/String;II)V");
+            _onEventMid = env->GetMethodID(viewCls, "hostOnEvent", "(Ljava/lang/String;Ljava/lang/String;)V");
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+        }
+    }
+
+    ~AndroidHostPlatform() override {
+        if (_viewRef) {
+            if (JNIEnv* env = getEnv()) {
+                env->DeleteGlobalRef(_viewRef);
+            }
+            _viewRef = nullptr;
+        }
+    }
+
+    Valdi::Ref<Valdi::IMainThreadDispatcher> mainThreadDispatcher() override {
+        return _dispatcher;
+    }
+
+    size_t drain() override {
+        return _dispatcher->drain();
+    }
+
+    void shutdownDispatcher() override {
+        _dispatcher->shutdown();
+    }
+
+    snap::valdi_core::JavaScriptEngineType javaScriptEngine() const override {
+        return snap::valdi_core::JavaScriptEngineType::QuickJS;
+    }
+
+    Valdi::PlatformType platformType() const override {
+        return Valdi::PlatformTypeAndroid;
+    }
+
+    void log(Valdi::LogType type, const std::string& message) override {
+        if (type == Valdi::LogTypeError) {
+            LOGE("%s", message.c_str());
+        } else if (type == Valdi::LogTypeWarn) {
+            LOGI("[WARN] %s", message.c_str());
+        }
+    }
+
+    void beginTextInput(const Valdi::StringBox& text, TextRange selection, TextInputKind kind) override {
+        JNIEnv* env = getEnv();
+        if (!env || !_viewRef || !_beginTextMid) return;
+        jstring jText = env->NewStringUTF(text.getCStr());
+        const jboolean secure = (kind == TextInputKind::Password) ? JNI_TRUE : JNI_FALSE;
+        env->CallVoidMethod(_viewRef, _beginTextMid, jText, selection.start, selection.end, secure);
+        if (jText) env->DeleteLocalRef(jText);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+
+    void endTextInput() override {
+        JNIEnv* env = getEnv();
+        if (!env || !_viewRef || !_endTextMid) return;
+        env->CallVoidMethod(_viewRef, _endTextMid);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+
+    void setTextInputSelection(TextRange selection) override {
+        JNIEnv* env = getEnv();
+        if (!env || !_viewRef || !_setSelMid) return;
+        env->CallVoidMethod(_viewRef, _setSelMid, selection.start, selection.end);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+
+    void setTextInputText(const Valdi::StringBox& text, TextRange selection) override {
+        JNIEnv* env = getEnv();
+        if (!env || !_viewRef || !_setTextMid) return;
+        jstring jText = env->NewStringUTF(text.getCStr());
+        env->CallVoidMethod(_viewRef, _setTextMid, jText, selection.start, selection.end);
+        if (jText) env->DeleteLocalRef(jText);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+
+    void emitHostEvent(const std::string& type, const std::string& value) {
+        JNIEnv* env = getEnv();
+        if (!env || !_viewRef || !_onEventMid) return;
+        jstring jType = env->NewStringUTF(type.c_str());
+        jstring jVal = env->NewStringUTF(value.c_str());
+        env->CallVoidMethod(_viewRef, _onEventMid, jType, jVal);
+        if (jType) env->DeleteLocalRef(jType);
+        if (jVal) env->DeleteLocalRef(jVal);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+
+private:
+    JNIEnv* getEnv() const {
+        if (!_jvm) return nullptr;
+        JNIEnv* env = nullptr;
+        if (_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
+            return env;
+        }
+        return nullptr;
+    }
+
+    JavaVM* _jvm = nullptr;
+    jobject _viewRef = nullptr;
+    jmethodID _beginTextMid = nullptr;
+    jmethodID _endTextMid = nullptr;
+    jmethodID _setSelMid = nullptr;
+    jmethodID _setTextMid = nullptr;
+    jmethodID _onEventMid = nullptr;
+    Valdi::Ref<AndroidMainThreadDispatcher> _dispatcher;
+};
+
+struct AndroidGlassHost {
     ANativeWindow* window = nullptr;
-    std::unique_ptr<IGlassRenderer> renderer;
-    TextAtlas atlas;
-    GlassScene scene;
-    snap::drawing::SkipGlassSceneBuilder scene_builder;
+    std::shared_ptr<AndroidHostPlatform> platform;
+    std::unique_ptr<EngineSession> session;
+    std::unique_ptr<valdi_glass::IGlassRenderer> renderer;
+    SurfaceMetrics metrics;
+    std::shared_ptr<std::string> rootJson = std::make_shared<std::string>();
 
-    Valdi::Ref<AndroidMainQueue> main_queue;
-    Valdi::Ref<snap::drawing::FontManager> font_manager;
-    Valdi::Ref<snap::drawing::Resources> skip_resources;
-    Valdi::Ref<snap::drawing::SnapDrawingViewManager> view_manager;
-    Valdi::Ref<snap::drawing::LayerRoot> layer_root;
-
-    Valdi::Ref<Valdi::RuntimeManager> runtime_manager;
-    Valdi::Ref<Valdi::ViewManagerContext> view_manager_context;
-    Valdi::Ref<Valdi::Runtime> runtime;
-    std::shared_ptr<Valdi::IRuntimeListener> runtime_listener;
-    Valdi::SharedViewNodeTree view_node_tree;
-
-    std::thread main_queue_thread;
-    std::atomic<bool> tree_dirty{true};
-    std::atomic<bool> frame_dirty{true};
-    bool atlas_shortfall_reported = false; // Read and written where the scene is built.
-    std::atomic<bool> root_attached{false};
-    std::atomic<bool> layout_task_queued{false};
-    std::atomic<bool> move_task_queued{false};
-    std::atomic<float> pending_move_pt_x{0.0f};
-    std::atomic<float> pending_move_pt_y{0.0f};
-    std::atomic<int64_t> pending_move_time_ms{0};
-    std::atomic<bool> pending_move_valid{false};
-    std::atomic<uint32_t> coalesced_move_count{0};
-    std::chrono::steady_clock::time_point last_vsync_tp{};
-
-    float width_pts = 392.0f;
-    float height_pts = 800.0f;
-    float density = 2.75f;
-    bool is_compact = true;
-    valdi_glass::host::SafeArea safe_area;
-
-    Valdi::Shared<Valdi::ValueConvertible> makeRootViewModel() const {
-        return valdi_glass::host::makeGalleryRootViewModel({
-            .title = "skip_drawing · Zero-Skia Vulkan 1.1",
-            .compact = is_compact,
-            .safeArea = safe_area,
-        });
-    }
-    std::atomic<float> pointer_x{0.28f};
-    std::atomic<float> pointer_y{0.22f};
-    float gyro_x = 0.28f;
-    float gyro_y = 0.22f;
-    float prev_touch_x = 0.0f;
-    float prev_touch_y = 0.0f;
-    double touch_clock_offset_sec = 0.0;
-    bool has_touch_clock_offset = false;
-
-    void onNeedsProcessFrame(snap::drawing::LayerRoot& /*root*/) override {
-        frame_dirty.store(true, std::memory_order_release);
-    }
-
-    void onDidDraw(snap::drawing::LayerRoot& /*root*/,
-                   const Valdi::Ref<snap::drawing::DisplayList>& /*displayList*/,
-                   const snap::drawing::CompositorPlaneList* /*planeList*/) override {}
-
-    void ensureRootLayerAttachedLocked() {
-        if (view_node_tree == nullptr || layer_root == nullptr) return;
-        auto rootView = view_node_tree->getRootView();
-        auto rootLayer = snap::drawing::valdiViewToLayer(rootView);
-        if (rootLayer != nullptr && layer_root->getContentLayer() != rootLayer) {
-            layer_root->setContentLayer(rootLayer, snap::drawing::ContentLayerSizingModeMatchSize);
-            layer_root->setSize(snap::drawing::Size::make(width_pts, height_pts), density);
-            root_attached.store(true, std::memory_order_release);
-            frame_dirty.store(true, std::memory_order_release);
-            LOGI("Attached skip_drawing LayerRoot (%.1fx%.1f pt @ %.2fx)", width_pts, height_pts, density);
-        }
-    }
-
-    ~OfficialAndroidValdiSession() override {
-        if (main_queue != nullptr) {
-            main_queue->detachLooper();
-            {
-                std::lock_guard<std::recursive_mutex> lk(tree_mutex);
-                main_queue->drainOnUiThreadLocked();
-                if (layer_root != nullptr) {
-                    layer_root->destroy();
-                }
-            }
-            if (runtime_manager != nullptr) {
-                runtime_manager->fullTeardown();
-            }
-            main_queue->stop();
-        }
+    ~AndroidGlassHost() {
+        session.reset();
         renderer.reset();
+        platform.reset();
         if (window) {
             ANativeWindow_release(window);
             window = nullptr;
@@ -365,498 +251,366 @@ struct OfficialAndroidValdiSession final : public snap::drawing::LayerRootListen
     }
 };
 
-static std::string jstr_to_utf8(JNIEnv* env, jstring js) {
-    if (!js) return {};
-    const char* c = env->GetStringUTFChars(js, nullptr);
-    std::string out = c ? std::string(c) : std::string();
-    if (c) env->ReleaseStringUTFChars(js, c);
+static std::string jstringToUtf8(JNIEnv* env, jstring jstr) {
+    if (!env || !jstr) return {};
+    const char* chars = env->GetStringUTFChars(jstr, nullptr);
+    std::string out(chars ? chars : "");
+    if (chars) env->ReleaseStringUTFChars(jstr, chars);
     return out;
 }
 
 } // namespace
 
-extern "C" {
-
-JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /*vm*/, void* /*reserved*/) {
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /*vm*/, void* /*reserved*/) {
     Valdi::PlatformThreadFactory::set(&g_android_thread_factory);
     return JNI_VERSION_1_6;
 }
 
-JNIEXPORT jlong JNICALL
+extern "C" JNIEXPORT jlong JNICALL
 Java_com_valdiglass_ValdiGlassSurfaceView_nativeCreate(
-    JNIEnv* env, jobject thiz, jobject surface, jstring spv_dir_js, jstring /*js_bundle_js*/,
-    jint px_w, jint px_h, jfloat density) {
-    jclass view_cls = env->GetObjectClass(thiz);
-    android_text_atlas_init_jni(env, view_cls);
-    env->DeleteLocalRef(view_cls);
+    JNIEnv* env,
+    jobject thiz,
+    jobject jSurface,
+    jstring jSpvDir,
+    jstring /*jJsBundle*/,
+    jint pxW,
+    jint pxH,
+    jfloat density) {
+    jclass viewCls = env->GetObjectClass(thiz);
+    valdi_glass::android_text_atlas_init_jni(env, viewCls);
 
-    auto* s = new OfficialAndroidValdiSession();
-    s->window = ANativeWindow_fromSurface(env, surface);
-    if (!s->window) {
-        LOGE("ANativeWindow_fromSurface failed");
-        delete s;
+    ANativeWindow* window = ANativeWindow_fromSurface(env, jSurface);
+    if (!window) {
+        LOGE("ANativeWindow_fromSurface returned null");
         return 0;
     }
 
-    s->density = std::max(1.0f, static_cast<float>(density));
-    s->width_pts = std::max(1.0f, static_cast<float>(px_w) / s->density);
-    s->height_pts = std::max(1.0f, static_cast<float>(px_h) / s->density);
-    s->pointer_x.store(0.28f, std::memory_order_relaxed);
-    s->pointer_y.store(0.22f, std::memory_order_relaxed);
+    JavaVM* jvm = nullptr;
+    env->GetJavaVM(&jvm);
+    jobject globalView = env->NewGlobalRef(thiz);
 
-    std::string spv_dir = jstr_to_utf8(env, spv_dir_js);
-    LOGI("Booting Zero-Skia skip_drawing + HarfBuzz 12.2 + FreeType 2 + Valdi Yoga + Vulkan 1.1 (%dx%d @ %.2fx, %.1fx%.1fpt)",
-         px_w, px_h, s->density, s->width_pts, s->height_pts);
+    const std::string spvDir = jstringToUtf8(env, jSpvDir);
+    const float safeDensity = std::max(1.0f, static_cast<float>(density));
 
-    s->renderer = create_vulkan_renderer(spv_dir, static_cast<void*>(s->window));
-    if (!s->renderer) {
-        LOGE("create_vulkan_renderer failed!");
-        delete s;
+    auto* host = new AndroidGlassHost();
+    host->window = window;
+    host->metrics.density = safeDensity;
+    host->metrics.widthPts = std::max(1.0f, static_cast<float>(pxW) / safeDensity);
+    host->metrics.heightPts = std::max(1.0f, static_cast<float>(pxH) / safeDensity);
+
+    host->renderer = valdi_glass::create_vulkan_renderer(spvDir, static_cast<void*>(window));
+    if (!host->renderer) {
+        LOGE("create_vulkan_renderer failed (spvDir=%s)", spvDir.c_str());
+        delete host;
         return 0;
     }
 
-    s->main_queue = Valdi::makeShared<AndroidMainQueue>(s->tree_mutex);
-    auto resourceLoader = Valdi::makeShared<StaticModuleResourceLoader>();
-    auto* jsBridge = Valdi::JavaScriptBridge::get(snap::valdi_core::JavaScriptEngineType::Hermes);
+    host->platform = std::make_shared<AndroidHostPlatform>(jvm, globalView, viewCls);
+    host->session = EngineSession::create(
+        host->platform,
+        valdi_glass::host::galleryRootSpec("NeoValdi Android"),
+        host->metrics);
 
-    // Initialize Zero-Skia skip_drawing Resources, FreeType/HarfBuzz FontManager, SnapDrawingViewManager, and LayerRoot!
-    s->font_manager = Valdi::makeShared<snap::drawing::FontManager>(g_android_valdi_logger, /*enableTextShaperCache=*/true);
-    s->font_manager->load();
-    s->skip_resources = Valdi::makeShared<snap::drawing::Resources>(
-        s->font_manager, s->density, g_android_valdi_logger);
-    s->view_manager = Valdi::makeShared<snap::drawing::SnapDrawingViewManager>(
-        s->skip_resources, Valdi::PlatformTypeAndroid);
-    s->layer_root = snap::drawing::makeLayer<snap::drawing::LayerRoot>(s->skip_resources);
-    s->layer_root->setListener(s);
-    s->layer_root->setSize(snap::drawing::Size::make(s->width_pts, s->height_pts), s->density);
-
-    struct AndroidRuntimeListener final : public Valdi::IRuntimeListener {
-        OfficialAndroidValdiSession* s;
-        explicit AndroidRuntimeListener(OfficialAndroidValdiSession* session) : s(session) {}
-        void onContextCreated(Valdi::Runtime&, const Valdi::SharedContext&) override {}
-        void onContextDestroyed(Valdi::Runtime&, Valdi::Context&) override {}
-        void onAllContextsDestroyed(Valdi::Runtime&) override {}
-        void onContextRendered(Valdi::Runtime&, const Valdi::SharedContext&) override {
-            s->tree_dirty.store(true, std::memory_order_release);
-            s->frame_dirty.store(true, std::memory_order_release);
-        }
-        void onContextLayoutBecameDirty(Valdi::Runtime&, const Valdi::SharedContext&) override {
-            if (s->main_queue != nullptr && !s->layout_task_queued.exchange(true, std::memory_order_acq_rel)) {
-                s->main_queue->enqueueOnUiLooper([s = this->s]() {
-                    ScopedATrace tr("VG.YogaLayout");
-                    auto tl0 = std::chrono::steady_clock::now();
-                    s->layout_task_queued.store(false, std::memory_order_release);
-                    if (s->view_node_tree != nullptr) {
-                        s->view_node_tree->setLayoutSpecs(
-                            Valdi::Size(s->width_pts, s->height_pts), Valdi::LayoutDirectionLTR);
-                        s->ensureRootLayerAttachedLocked();
-                    }
-                    double layout_ms = std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - tl0).count();
-                    if (layout_ms >= 0.35) {
-                        LOGT("VG_TRACE [YogaLayout] %.2f ms", layout_ms);
-                    }
-                });
-            }
-        }
-    };
-    s->runtime_listener = std::make_shared<AndroidRuntimeListener>(s);
-
-    s->runtime_manager = Valdi::makeShared<Valdi::RuntimeManager>(
-        s->main_queue->createDispatcher(),
-        jsBridge,
-        nullptr,
-        nullptr,
-        nullptr,
-        s->view_manager->getPlatformType(),
-        Valdi::ThreadQoSClassMax,
-        Valdi::strongSmallRef(&g_android_valdi_logger),
-        /* enableDebuggerService */ false,
-        /* disableHotReloader */ true,
-        /* isStandalone */ true,
-        std::nullopt);
-    s->runtime_manager->postInit();
-
-    s->view_manager_context = s->runtime_manager->createViewManagerContext(*s->view_manager, false);
-    s->runtime = s->runtime_manager->createRuntime(resourceLoader, static_cast<double>(s->density));
-    s->runtime->setListener(s->runtime_listener);
-    if (s->runtime->getJavaScriptRuntime() != nullptr) {
-        s->runtime->getJavaScriptRuntime()->setDefaultViewManagerContext(s->view_manager_context);
-    }
-    s->runtime_manager->applicationDidResume();
-
-    float init_w = s->width_pts;
-    float init_h = s->height_pts;
-    s->is_compact = valdi_glass::host::isCompactWidth(init_w);
-    bool is_compact = s->is_compact;
-    {
-        std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
-        s->view_node_tree = s->runtime->createViewNodeTreeAndContext(
-            s->view_manager_context,
-            valdi_glass::host::galleryRootComponentPath(),
-            s->makeRootViewModel());
-        s->view_node_tree->setRootViewWithDefaultViewClass();
-        s->view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, init_w, init_h));
-        s->view_node_tree->setLayoutSpecs(Valdi::Size(init_w, init_h), Valdi::LayoutDirectionLTR);
-        s->main_queue->drainOnUiThreadLocked();
-        s->ensureRootLayerAttachedLocked();
-        LOGI("Mounted TahoeGlassApp via Official 2-Thread UI-MainLooper (compact=%d)", is_compact ? 1 : 0);
+    if (!host->session) {
+        LOGE("EngineSession::create failed");
+        delete host;
+        return 0;
     }
 
-    return reinterpret_cast<jlong>(s);
+    LOGI("Unified EngineSession + Vulkan 1.1 initialized (%.1fx%.1f @ %.2fx)",
+         host->metrics.widthPts, host->metrics.heightPts, safeDensity);
+    return reinterpret_cast<jlong>(host);
 }
 
-JNIEXPORT void JNICALL
+extern "C" JNIEXPORT void JNICALL
 Java_com_valdiglass_ValdiGlassSurfaceView_nativeResize(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint px_w, jint px_h, jfloat density) {
-    auto* s = reinterpret_cast<OfficialAndroidValdiSession*>(handle);
-    if (!s || px_w <= 0 || px_h <= 0) return;
-    s->density = std::max(1.0f, static_cast<float>(density));
-    s->width_pts = static_cast<float>(px_w) / s->density;
-    s->height_pts = static_cast<float>(px_h) / s->density;
-    float w = s->width_pts;
-    float h = s->height_pts;
-    float d = s->density;
-    std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
-    if (s->skip_resources != nullptr) {
-        s->skip_resources->setDisplayScale(d);
-    }
-    if (s->layer_root != nullptr) {
-        s->layer_root->setSize(snap::drawing::Size::make(w, h), d);
-    }
-    if (s->view_node_tree != nullptr) {
-        // A resize can cross the width at which the gallery changes layout (a fold, a split
-        // screen, a rotation).
-        const bool compact = valdi_glass::host::isCompactWidth(w);
-        if (compact != s->is_compact) {
-            s->is_compact = compact;
-            if (s->view_node_tree->getContext() != nullptr) {
-                s->view_node_tree->getContext()->setViewModel(s->makeRootViewModel());
-            }
-        }
-        s->view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, w, h));
-        s->view_node_tree->setLayoutSpecs(Valdi::Size(w, h), Valdi::LayoutDirectionLTR);
-        if (s->main_queue != nullptr) {
-            s->main_queue->drainOnUiThreadLocked();
-        }
-        s->ensureRootLayerAttachedLocked();
-        s->tree_dirty.store(true, std::memory_order_release);
-        s->frame_dirty.store(true, std::memory_order_release);
-    }
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle,
+    jint pxW,
+    jint pxH,
+    jfloat density) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    const float safeDensity = std::max(1.0f, static_cast<float>(density));
+    host->metrics.density = safeDensity;
+    host->metrics.widthPts = std::max(1.0f, static_cast<float>(pxW) / safeDensity);
+    host->metrics.heightPts = std::max(1.0f, static_cast<float>(pxH) / safeDensity);
+    host->session->apply(host->metrics);
 }
 
-// The edges of the surface that system bars and cutouts cover, in pixels.
-JNIEXPORT void JNICALL
+extern "C" JNIEXPORT void JNICALL
 Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetSafeArea(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint px_top, jint px_right, jint px_bottom, jint px_left) {
-    auto* s = reinterpret_cast<OfficialAndroidValdiSession*>(handle);
-    if (!s) return;
-    std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
-    const float d = std::max(1.0f, s->density);
-    const valdi_glass::host::SafeArea area{
-        std::max(0.0f, static_cast<float>(px_top) / d),
-        std::max(0.0f, static_cast<float>(px_right) / d),
-        std::max(0.0f, static_cast<float>(px_bottom) / d),
-        std::max(0.0f, static_cast<float>(px_left) / d),
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle,
+    jint pxTop,
+    jint pxRight,
+    jint pxBottom,
+    jint pxLeft) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    const float invD = 1.0f / std::max(1.0f, host->metrics.density);
+    host->metrics.safeArea = {
+        std::max(0.0f, static_cast<float>(pxTop) * invD),
+        std::max(0.0f, static_cast<float>(pxRight) * invD),
+        std::max(0.0f, static_cast<float>(pxBottom) * invD),
+        std::max(0.0f, static_cast<float>(pxLeft) * invD),
     };
-    if (area == s->safe_area) return;
-    s->safe_area = area;
-    if (s->view_node_tree == nullptr || s->view_node_tree->getContext() == nullptr) return;
-    s->view_node_tree->getContext()->setViewModel(s->makeRootViewModel());
-    if (s->main_queue != nullptr) {
-        s->main_queue->drainOnUiThreadLocked();
-    }
-    s->tree_dirty.store(true, std::memory_order_release);
-    s->frame_dirty.store(true, std::memory_order_release);
+    host->session->apply(host->metrics);
 }
 
-JNIEXPORT void JNICALL
+extern "C" JNIEXPORT void JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetKeyboardInset(
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle,
+    jint pxBottom) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    const float invD = 1.0f / std::max(1.0f, host->metrics.density);
+    host->session->setKeyboardInset(std::max(0.0f, static_cast<float>(pxBottom) * invD));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_valdiglass_ValdiGlassSurfaceView_nativeTouch(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jint action, jfloat px_x, jfloat px_y, jlong event_time_ms) {
-    auto* s = reinterpret_cast<OfficialAndroidValdiSession*>(handle);
-    if (!s) return;
-    float pt_x = px_x / s->density;
-    float pt_y = px_y / s->density;
-    float uv_x = std::clamp(pt_x / std::max(s->width_pts, 1.0f), 0.0f, 1.0f);
-    float uv_y = std::clamp(pt_y / std::max(s->height_pts, 1.0f), 0.0f, 1.0f);
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle,
+    jint action,
+    jfloat pxX,
+    jfloat pxY,
+    jlong eventTimeMs) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    const float invD = 1.0f / std::max(1.0f, host->metrics.density);
+    const float xPts = pxX * invD;
+    const float yPts = pxY * invD;
 
     if (action == 99) {
-        // Gyroscope ambient light update in normalized UV space
-        float dx = uv_x - s->gyro_x;
-        float dy = uv_y - s->gyro_y;
-        if (dx * dx + dy * dy > 0.0025f) {
-            s->gyro_x = uv_x;
-            s->gyro_y = uv_y;
-            s->pointer_x.store(uv_x, std::memory_order_release);
-            s->pointer_y.store(uv_y, std::memory_order_release);
-            s->frame_dirty.store(true, std::memory_order_release);
-        }
+        host->session->hover(xPts / std::max(1.0f, host->metrics.widthPts),
+                             yPts / std::max(1.0f, host->metrics.heightPts));
         return;
     }
 
-    // Single-Ownership Pointer Capture Specular Isolation:
-    // Global ambient Fresnel light (`pointer_x/y`) is owned exclusively by gyroscope (`action == 99`).
-    // Local widget touch/drag NEVER mutates global `pointer_x/y`, so dragging any slider/sheet/list
-    // hits 100% `rp_dirty` (~1.3ms) incremental TBDR tiles without ever invalidating all 16 glass cards!
-    s->frame_dirty.store(true, std::memory_order_release);
+    PointerAction pa = PointerAction::Move;
+    if (action == 0) pa = PointerAction::Down;
+    else if (action == 1) pa = PointerAction::Up;
+    else if (action == 2) pa = PointerAction::Move;
+    else if (action == 3) pa = PointerAction::Cancel;
+    host->session->pointer(pa, xPts, yPts, static_cast<double>(eventTimeMs));
+}
 
-    auto dispatchSingleTouchLocked = [](OfficialAndroidValdiSession* sess,
-                                        int act,
-                                        float tx,
-                                        float ty,
-                                        int64_t ev_ms,
-                                        snap::drawing::TimePoint wall_tp) {
-        if (sess->layer_root == nullptr) return;
-        sess->ensureRootLayerAttachedLocked();
+extern "C" JNIEXPORT void JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputUpdate(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jlong handle,
+    jstring jText,
+    jint selStart,
+    jint selEnd,
+    jint compStart,
+    jint compEnd) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    const std::string text = jstringToUtf8(env, jText);
+    host->session->textInputUpdate(text, {selStart, selEnd}, {compStart, compEnd});
+}
 
-        snap::drawing::TimePoint touchNow = wall_tp;
-        if (ev_ms > 0) {
-            double evSec = static_cast<double>(ev_ms) * 0.001;
-            if (!sess->has_touch_clock_offset || act == 0) {
-                sess->touch_clock_offset_sec = wall_tp.getTime() - evSec;
-                sess->has_touch_clock_offset = true;
-            }
-            touchNow = snap::drawing::TimePoint::fromSeconds(evSec + sess->touch_clock_offset_sec);
-        }
+extern "C" JNIEXPORT void JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputCommit(
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    host->session->textInputCommit();
+}
 
-        if (act == 3) {
-            sess->layer_root->getTouchDispatcher().cancelAllGestures();
-            sess->frame_dirty.store(true, std::memory_order_release);
-            return;
-        }
+extern "C" JNIEXPORT void JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputCancel(
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    host->session->textInputCancel();
+}
 
-        snap::drawing::TouchEventType evType = snap::drawing::TouchEventTypeMoved;
-        if (act == 0) {
-            evType = snap::drawing::TouchEventTypeDown;
-            sess->prev_touch_x = tx;
-            sess->prev_touch_y = ty;
-        } else if (act == 2) {
-            evType = snap::drawing::TouchEventTypeMoved;
-        } else if (act == 1 || act == 6) {
-            evType = snap::drawing::TouchEventTypeUp;
-        } else {
-            return;
-        }
+extern "C" JNIEXPORT void JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeRenderFrame(
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle,
+    jfloat /*dtSec*/) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session || !host->renderer) return;
+    auto frame = host->session->stepAndBuild();
+    if (frame.changed && frame.scene && frame.atlas) {
+        host->renderer->render_to_surface(*frame.scene, *frame.atlas, 0.0);
+    }
+}
 
-        float dx = tx - sess->prev_touch_x;
-        float dy = ty - sess->prev_touch_y;
-        sess->prev_touch_x = tx;
-        sess->prev_touch_y = ty;
+extern "C" JNIEXPORT void JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeDestroy(
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    delete host;
+}
 
-        auto loc = snap::drawing::Point::make(tx, ty);
-        snap::drawing::TouchEvent::PointerLocations pointers;
-        pointers.emplace_back(loc);
-        auto relTime = sess->layer_root->resolveTouchTime(touchNow);
+// =============================================================================
+// LightVela Embedded Unified Workbench Host (expo.modules.velaglass.NeoValdiWorkbenchView)
+// =============================================================================
 
-        snap::drawing::TouchEvent event(
-            evType,
-            loc,
-            loc,
-            snap::drawing::Vector::make(dx, dy),
-            1,
-            0,
-            pointers,
-            relTime,
-            snap::drawing::Duration(0.0),
-            nullptr);
+extern "C" JNIEXPORT jlong JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeCreateWorkbench(
+    JNIEnv* env,
+    jobject thiz,
+    jobject jSurface,
+    jstring jSpvDir,
+    jint pxW,
+    jint pxH,
+    jfloat density) {
+    jclass viewCls = env->GetObjectClass(thiz);
+    valdi_glass::android_text_atlas_init_jni(env, viewCls);
 
-        ScopedATrace trTouch(act == 2 ? "VG.TouchMove" : "VG.TouchDownUp");
-        sess->layer_root->dispatchTouchEvent(event);
-        sess->frame_dirty.store(true, std::memory_order_release);
+    ANativeWindow* window = ANativeWindow_fromSurface(env, jSurface);
+    if (!window) {
+        LOGE("NeoValdiWorkbenchView: ANativeWindow_fromSurface returned null");
+        return 0;
+    }
+
+    JavaVM* jvm = nullptr;
+    env->GetJavaVM(&jvm);
+    jobject globalView = env->NewGlobalRef(thiz);
+
+    const std::string spvDir = jstringToUtf8(env, jSpvDir);
+    const float safeDensity = std::max(1.0f, static_cast<float>(density));
+
+    auto* host = new AndroidGlassHost();
+    host->window = window;
+    host->metrics.density = safeDensity;
+    host->metrics.widthPts = std::max(1.0f, static_cast<float>(pxW) / safeDensity);
+    host->metrics.heightPts = std::max(1.0f, static_cast<float>(pxH) / safeDensity);
+
+    host->renderer = valdi_glass::create_vulkan_renderer(spvDir, static_cast<void*>(window));
+    if (!host->renderer) {
+        LOGE("NeoValdiWorkbenchView: create_vulkan_renderer failed (spvDir=%s)", spvDir.c_str());
+        delete host;
+        return 0;
+    }
+
+    host->platform = std::make_shared<AndroidHostPlatform>(jvm, globalView, viewCls);
+    auto rootJsonPtr = host->rootJson;
+    std::weak_ptr<AndroidHostPlatform> weakPlatform = host->platform;
+
+    auto onEventFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+        [weakPlatform](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+            auto p = weakPlatform.lock();
+            if (!p) return Valdi::Value::undefined();
+            std::string type = callContext.getParametersSize() > 0 ? callContext.getParameter(0).toString() : "";
+            std::string val = callContext.getParametersSize() > 1 ? callContext.getParameter(1).toString() : "";
+            p->emitHostEvent(type, val);
+            return Valdi::Value::undefined();
+        });
+
+    valdi_glass::host::RootSpec spec{
+        Valdi::StringCache::getGlobal().makeString(std::string_view("LightVelaGlassRoot@valdi_tsx_app/src/LightVelaGlassRoot")),
+        [rootJsonPtr, onEventFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
+            struct VM : public Valdi::ValueConvertible {
+                Valdi::Value value;
+                explicit VM(Valdi::Value v) : value(std::move(v)) {}
+                Valdi::Value toValue() override { return value; }
+            };
+            auto map = Valdi::makeShared<Valdi::ValueMap>();
+            (*map)[STRING_LITERAL("rootJson")] = Valdi::Value(Valdi::StringCache::getGlobal().makeString(*rootJsonPtr));
+            (*map)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(metrics.safeArea.top));
+            (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(metrics.safeArea.right));
+            (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(metrics.safeArea.bottom));
+            (*map)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(metrics.safeArea.left));
+            (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(metrics.keyboardInset));
+            (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(metrics.editingFieldBottom));
+            (*map)[STRING_LITERAL("onEvent")] = Valdi::Value(onEventFn);
+            return Valdi::makeShared<VM>(Valdi::Value(map));
+        },
     };
 
-    // Official Valdi SnapDrawingLayerRootHost MainThread Contract:
-    // Both `onTouchEvent` and `Choreographer.doFrame` run sequentially on the Android UI Looper Thread!
-    // Coalesce intra-frame 240~360Hz `ACTION_MOVE` bursts while flushing immediately before `DOWN`/`UP`/`CANCEL`
-    // so event ordering (`DOWN -> MOVE -> UP`) is 100% strictly FIFO by construction!
-    if (action == 2) {
-        s->pending_move_pt_x.store(pt_x, std::memory_order_relaxed);
-        s->pending_move_pt_y.store(pt_y, std::memory_order_relaxed);
-        s->pending_move_time_ms.store(static_cast<int64_t>(event_time_ms), std::memory_order_relaxed);
-        uint32_t prevCnt = s->coalesced_move_count.fetch_add(1, std::memory_order_relaxed);
-        s->pending_move_valid.store(true, std::memory_order_release);
-        // Dispatch the FIRST move of each VSync interval immediately on UI thread so Hermes JS thread starts
-        // computing `setState` ~6ms BEFORE VSync `doFrame` arrives (same-VSync zero-frame-lag response!),
-        // while coalescing trailing 240~360Hz micro-moves until VSync!
-        if (prevCnt == 0) {
-            std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
-            if (s->main_queue != nullptr) {
-                s->main_queue->drainOnUiThreadLocked();
-            }
-            if (s->pending_move_valid.exchange(false, std::memory_order_acq_rel)) {
-                dispatchSingleTouchLocked(s, 2, pt_x, pt_y, static_cast<int64_t>(event_time_ms), snap::drawing::TimePoint::now());
-            }
-        }
-    } else {
-        std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
-        if (s->main_queue != nullptr) {
-            s->main_queue->drainOnUiThreadLocked();
-        }
-        auto wallNow = snap::drawing::TimePoint::now();
-        if ((action == 1 || action == 6) && s->pending_move_valid.exchange(false, std::memory_order_acq_rel)) {
-            float mx = s->pending_move_pt_x.load(std::memory_order_relaxed);
-            float my = s->pending_move_pt_y.load(std::memory_order_relaxed);
-            int64_t mt = s->pending_move_time_ms.load(std::memory_order_relaxed);
-            dispatchSingleTouchLocked(s, 2, mx, my, mt, wallNow);
-        }
-        s->pending_move_valid.store(false, std::memory_order_release);
-        s->coalesced_move_count.store(0, std::memory_order_relaxed);
-        dispatchSingleTouchLocked(s, action, pt_x, pt_y, static_cast<int64_t>(event_time_ms), wallNow);
+    host->session = EngineSession::create(host->platform, std::move(spec), host->metrics);
+    if (!host->session) {
+        LOGE("NeoValdiWorkbenchView: EngineSession::create failed");
+        delete host;
+        return 0;
     }
+
+    LOGI("LightVela unified NeoValdi Vulkan workbench initialized (%.1fx%.1f @ %.2fx)",
+         host->metrics.widthPts, host->metrics.heightPts, safeDensity);
+    return reinterpret_cast<jlong>(host);
 }
 
-JNIEXPORT void JNICALL
-Java_com_valdiglass_ValdiGlassSurfaceView_nativeImeCommit(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong /*handle*/, jstring /*text*/) {}
-
-JNIEXPORT void JNICALL
-Java_com_valdiglass_ValdiGlassSurfaceView_nativeImeMarked(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong /*handle*/, jstring /*text*/) {}
-
-JNIEXPORT void JNICALL
-Java_com_valdiglass_ValdiGlassSurfaceView_nativeEditCommand(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong /*handle*/, jstring /*cmd*/, jstring /*payload*/) {}
-
-JNIEXPORT void JNICALL
-Java_com_valdiglass_ValdiGlassSurfaceView_nativeRenderFrame(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat /*dt_sec*/) {
-    auto* s = reinterpret_cast<OfficialAndroidValdiSession*>(handle);
-    if (!s || !s->renderer || s->layer_root == nullptr) return;
-    ScopedATrace trFrame("VG.NativeRenderFrame");
-
-    auto t_enter = std::chrono::steady_clock::now();
-    double vsync_dt_ms = 0.0;
-    if (s->last_vsync_tp.time_since_epoch().count() > 0) {
-        vsync_dt_ms = std::chrono::duration<double, std::milli>(t_enter - s->last_vsync_tp).count();
-    }
-    s->last_vsync_tp = t_enter;
-
-    double lock_ms = 0.0, touch_ms = 0.0, step_ms = 0.0, build_ms = 0.0;
-    uint32_t moves_consumed = 0;
-    bool has_work = false;
-    {
-        std::lock_guard<std::recursive_mutex> lk(s->tree_mutex);
-        auto t_locked = std::chrono::steady_clock::now();
-        lock_ms = std::chrono::duration<double, std::milli>(t_locked - t_enter).count();
-
-        if (s->main_queue != nullptr) {
-            s->main_queue->drainOnUiThreadLocked();
-        }
-        if (!s->root_attached.load(std::memory_order_acquire) && s->view_node_tree != nullptr) {
-            s->view_node_tree->setViewport(Valdi::Frame(0.0f, 0.0f, s->width_pts, s->height_pts));
-            s->view_node_tree->setLayoutSpecs(Valdi::Size(s->width_pts, s->height_pts), Valdi::LayoutDirectionLTR);
-            s->ensureRootLayerAttachedLocked();
-        }
-        if (!s->root_attached.load(std::memory_order_acquire)) {
-            return;
-        }
-
-        // Phase 1 (CALLBACK_INPUT): Reset per-VSync coalescing counter and consume any trailing sub-frame touch move!
-        moves_consumed = s->coalesced_move_count.exchange(0, std::memory_order_relaxed);
-        if (s->pending_move_valid.exchange(false, std::memory_order_acq_rel)) {
-            ScopedATrace trMove("VG.VSyncTouchMove");
-            float mx = s->pending_move_pt_x.load(std::memory_order_relaxed);
-            float my = s->pending_move_pt_y.load(std::memory_order_relaxed);
-            int64_t mt = s->pending_move_time_ms.load(std::memory_order_relaxed);
-
-            auto wallNow = snap::drawing::TimePoint::now();
-            snap::drawing::TimePoint touchNow = wallNow;
-            if (mt > 0) {
-                double evSec = static_cast<double>(mt) * 0.001;
-                if (!s->has_touch_clock_offset) {
-                    s->touch_clock_offset_sec = wallNow.getTime() - evSec;
-                    s->has_touch_clock_offset = true;
-                }
-                touchNow = snap::drawing::TimePoint::fromSeconds(evSec + s->touch_clock_offset_sec);
-            }
-            float dx = mx - s->prev_touch_x;
-            float dy = my - s->prev_touch_y;
-            s->prev_touch_x = mx;
-            s->prev_touch_y = my;
-            auto loc = snap::drawing::Point::make(mx, my);
-            snap::drawing::TouchEvent::PointerLocations pointers;
-            pointers.emplace_back(loc);
-            auto relTime = s->layer_root->resolveTouchTime(touchNow);
-            snap::drawing::TouchEvent ev(
-                snap::drawing::TouchEventTypeMoved,
-                loc, loc, snap::drawing::Vector::make(dx, dy),
-                1, 0, pointers, relTime, snap::drawing::Duration(0.0), nullptr);
-            s->layer_root->dispatchTouchEvent(ev);
-            if (s->main_queue != nullptr) {
-                s->main_queue->drainOnUiThreadLocked();
-            }
-            s->frame_dirty.store(true, std::memory_order_release);
-        }
-        auto t_after_touch = std::chrono::steady_clock::now();
-        touch_ms = std::chrono::duration<double, std::milli>(t_after_touch - t_locked).count();
-
-        const bool f_dirty = s->frame_dirty.exchange(false, std::memory_order_acq_rel);
-        const bool t_dirty = s->tree_dirty.exchange(false, std::memory_order_acq_rel);
-        const bool anim_pending = s->layer_root->needsProcessFrame();
-        if (!f_dirty && !t_dirty && !anim_pending) {
-            return;
-        }
-
-        // Phase 2 (CALLBACK_ANIMATION): Step springs, scroll physics, and layer animations
-        bool stepped_dirty = false;
-        {
-            ScopedATrace trStep("VG.StepAnimations");
-            stepped_dirty = s->layer_root->stepFrameDirect(snap::drawing::TimePoint::now());
-            if (s->layer_root->needsProcessFrame()) {
-                s->frame_dirty.store(true, std::memory_order_release);
-            }
-        }
-        auto t_after_step = std::chrono::steady_clock::now();
-        step_ms = std::chrono::duration<double, std::milli>(t_after_step - t_after_touch).count();
-
-        has_work = f_dirty || t_dirty || stepped_dirty || anim_pending;
-        if (!has_work) {
-            return;
-        }
-
-        // Phase 3 (SCENE_BUILD): Emit GlassScene + hardware-instanced spatial batches
-        {
-            ScopedATrace trBuild("VG.BuildScene");
-            s->atlas.begin_frame();
-            s->scene_builder.setPointerNormalized(
-                s->pointer_x.load(std::memory_order_acquire),
-                s->pointer_y.load(std::memory_order_acquire));
-            s->scene_builder.buildScene(
-                *s->layer_root, s->scene, s->atlas, s->width_pts, s->height_pts, s->density);
-            if (s->atlas.wants_frame()) {
-                // Something had no room in the atlas, and has once it is packed again.
-                s->frame_dirty.store(true, std::memory_order_release);
-            } else {
-                const AtlasShortfall& shortfall = s->atlas.shortfall();
-                if (shortfall.count != 0 && !s->atlas_shortfall_reported) {
-                    LOGE("The sprite atlas is full: %u glyphs or images are missing from this frame, the largest %ux%u px",
-                         shortfall.count, shortfall.width, shortfall.height);
-                }
-                s->atlas_shortfall_reported = shortfall.count != 0;
-            }
-        }
-        auto t_after_build = std::chrono::steady_clock::now();
-        build_ms = std::chrono::duration<double, std::milli>(t_after_build - t_after_step).count();
-    }
-
-    auto t_gpu0 = std::chrono::steady_clock::now();
-    {
-        ScopedATrace trGpu("VG.VulkanSubmitPresent");
-        s->renderer->render_to_surface(s->scene, s->atlas);
-    }
-    auto t_gpu1 = std::chrono::steady_clock::now();
-    double gpu_ms = std::chrono::duration<double, std::milli>(t_gpu1 - t_gpu0).count();
-    double fps_inst = (vsync_dt_ms > 0.5) ? (1000.0 / vsync_dt_ms) : 0.0;
-    LOGT("VG_TRACE vsync=%.2fms(%.0fHz) | lock=%.2f touch=%.2f(n=%u) anim=%.2f build=%.2f gpu=%.2fms | batches=%zu glass=%zu glyphs=%zu",
-         vsync_dt_ms, fps_inst, lock_ms, touch_ms, moves_consumed, step_ms, build_ms, gpu_ms,
-         s->scene.batches.size(), s->scene.glasses.size(), s->scene.mono_sprites.size());
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeSetRootJson(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jlong handle,
+    jstring jRootJson) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    *host->rootJson = jstringToUtf8(env, jRootJson);
+    host->session->apply(host->metrics);
 }
 
-JNIEXPORT void JNICALL
-Java_com_valdiglass_ValdiGlassSurfaceView_nativeDestroy(
-    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle) {
-    auto* s = reinterpret_cast<OfficialAndroidValdiSession*>(handle);
-    delete s;
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeResize(
+    JNIEnv* env, jobject thiz, jlong handle, jint pxW, jint pxH, jfloat density) {
+    Java_com_valdiglass_ValdiGlassSurfaceView_nativeResize(env, thiz, handle, pxW, pxH, density);
 }
 
-} // extern "C"
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeSetSafeArea(
+    JNIEnv* env, jobject thiz, jlong handle, jint pxTop, jint pxRight, jint pxBottom, jint pxLeft) {
+    Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetSafeArea(env, thiz, handle, pxTop, pxRight, pxBottom, pxLeft);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeSetKeyboardInset(
+    JNIEnv* env, jobject thiz, jlong handle, jint pxBottom) {
+    Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetKeyboardInset(env, thiz, handle, pxBottom);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTouch(
+    JNIEnv* env, jobject thiz, jlong handle, jint action, jfloat pxX, jfloat pxY, jlong eventTimeMs) {
+    Java_com_valdiglass_ValdiGlassSurfaceView_nativeTouch(env, thiz, handle, action, pxX, pxY, eventTimeMs);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTextInputUpdate(
+    JNIEnv* env, jobject thiz, jlong handle, jstring jText, jint selStart, jint selEnd, jint compStart, jint compEnd) {
+    Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputUpdate(env, thiz, handle, jText, selStart, selEnd, compStart, compEnd);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTextInputCommit(
+    JNIEnv* env, jobject thiz, jlong handle) {
+    Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputCommit(env, thiz, handle);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTextInputCancel(
+    JNIEnv* env, jobject thiz, jlong handle) {
+    Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputCancel(env, thiz, handle);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeRenderFrame(
+    JNIEnv* env, jobject thiz, jlong handle, jfloat dtSec) {
+    Java_com_valdiglass_ValdiGlassSurfaceView_nativeRenderFrame(env, thiz, handle, dtSec);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeDestroy(
+    JNIEnv* env, jobject thiz, jlong handle) {
+    Java_com_valdiglass_ValdiGlassSurfaceView_nativeDestroy(env, thiz, handle);
+}

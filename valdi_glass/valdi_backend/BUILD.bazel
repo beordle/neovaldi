@@ -67,7 +67,7 @@ cc_binary(
 cc_binary(
     name = "libvaldi_glass_android.so",
     srcs = ["android/official_valdi_android_jni.cpp"],
-    copts = ["-std=c++20", "-O2"],
+    copts = ["-std=c++20", "-O2", "-fexceptions"],
     linkopts = [
         "-lvulkan",
         "-landroid",
@@ -79,12 +79,14 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":gallery_root",
+        "//libs/utils:utils_oss_cc",
         "//snap_drawing:snap_drawing_cc",
         "//valdi:valdi_runtime_with_vm",
         "//valdi:valdi_snap_drawing",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_android_vulkan",
         "//valdi_glass:valdi_glass_renderer",
+        "//valdi_glass/host:host_core",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
     ],
 )

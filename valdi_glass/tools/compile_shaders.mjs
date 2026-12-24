@@ -177,9 +177,9 @@ for (const [group, inFile] of stageFiles.entries()) {
   // Wait: Metal allows vertex/fragment functions inside namespaces ONLY with qualified names,
   // so instead prefix internal helper identifiers with stage group name.
   const entryNames = entries.filter((e) => e[0] === group).map((e) => e[1]);
-  // Automatically extract every common struct & helper function name so adding new WGSL helpers never collides!
+  // Automatically extract every common struct, helper function & const name so adding new WGSL helpers never collides!
   const autoCommonNames = [
-    ...Array.from(commonCode.matchAll(/\b(?:struct|fn)\s+([A-Za-z_][A-Za-z0-9_]*)\b/g), (mm) => mm[1]),
+    ...Array.from(commonCode.matchAll(/\b(?:struct|fn|const)\s+([A-Za-z_][A-Za-z0-9_]*)\b/g), (mm) => mm[1]),
     '_mslBufferSizes',
     ...Array.from({ length: 24 }, (_, idx) => `type_${idx + 1}`),
   ];
@@ -200,6 +200,12 @@ if (process.platform === 'darwin') {
     execFileSync('xcrun', ['-sdk', 'macosx', 'metal', '-c', mslOutPath, '-o', airOut], { stdio: 'inherit' });
     execFileSync('xcrun', ['-sdk', 'macosx', 'metallib', airOut, '-o', metallibOut], { stdio: 'inherit' });
     console.log(`[compile_shaders] Verified & built Apple Metal library -> ${metallibOut} (0 errors!)`);
+
+    const iosAirOut = path.join(tmpDir, 'valdi_glass_ios.air');
+    const iosMetallibOut = path.join(rootDir, 'build', 'valdi_glass_ios.metallib');
+    execFileSync('xcrun', ['-sdk', 'iphoneos', 'metal', '-mios-version-min=16.0', '-c', mslOutPath, '-o', iosAirOut], { stdio: 'inherit' });
+    execFileSync('xcrun', ['-sdk', 'iphoneos', 'metallib', iosAirOut, '-o', iosMetallibOut], { stdio: 'inherit' });
+    console.log(`[compile_shaders] Verified & built iOS Metal library -> ${iosMetallibOut} (0 errors!)`);
   } catch (e) {
     console.error('[compile_shaders] Apple Metal validation failed!');
     process.exit(1);

@@ -1,3 +1,4 @@
+load("@build_bazel_rules_apple//apple:apple.bzl", "apple_xcframework")
 load("@rules_cc//cc:defs.bzl", "objc_library")
 
 # Unified single-framebuffer iOS Metal host for NeoValdi (`valdi_glass`).
@@ -7,6 +8,7 @@ objc_library(
     name = "neovaldi_ios_host",
     srcs = ["NeoValdiMetalView.mm"],
     hdrs = ["NeoValdiMetalView.h"],
+    alwayslink = True,
     copts = [
         "-std=c++20",
         "-fobjc-arc",
@@ -23,10 +25,37 @@ objc_library(
     target_compatible_with = ["@platforms//os:ios"],
     visibility = ["//visibility:public"],
     deps = [
+        "//libs/utils:utils_oss_cc",
         "//valdi_core:valdi_core_cc",
         "//valdi_glass:valdi_glass_apple",
         "//valdi_glass:valdi_glass_renderer",
         "//valdi_glass/host:host_core",
         "//valdi_glass/valdi_backend:gallery_root",
+        "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
     ],
+)
+
+apple_xcframework(
+    name = "NeoValdi",
+    bundle_id = "com.neovaldi.framework",
+    bundle_name = "NeoValdi",
+    data = ["valdi_glass_ios.metallib"],
+    families_required = {
+        "ios": [
+            "iphone",
+            "ipad",
+        ],
+    },
+    infoplists = [
+        "@valdi//bzl/valdi:Info.plist",
+    ],
+    ios = {
+        "device": ["arm64"],
+    },
+    minimum_os_versions = {
+        "ios": "16.0",
+    },
+    public_hdrs = ["NeoValdiMetalView.h"],
+    visibility = ["//visibility:public"],
+    deps = [":neovaldi_ios_host"],
 )
