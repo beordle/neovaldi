@@ -94,6 +94,11 @@ public:
     }
 
     LineMetrics getLineMetrics(const FontMetrics& fontMetrics) const;
+    /**
+     * Adds the metrics of a run to those of the line it is on. A line of runs with one absolute height keeps that
+     * height, also where their fonts divide it differently above and below the baseline.
+     */
+    void joinLineMetrics(LineMetrics& line, const LineMetrics& run) const;
 
 private:
     Kind _kind = Kind::Multiple;

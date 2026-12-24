@@ -222,7 +222,7 @@ bool TextLayoutBuilder::computeLineMetrics(const TextLayoutSpecs& specs,
         lineMetrics.descent += backgroundStyle->padding.bottom;
     }
 
-    output.join(lineMetrics);
+    specs.lineHeight.joinLineMetrics(output, lineMetrics);
     return fitsHeight(_position.y + output.height());
 }
 

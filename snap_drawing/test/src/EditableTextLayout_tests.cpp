@@ -482,6 +482,25 @@ TEST_F(EditableTextLayoutTests, aBoxMadeForItsLinesShowsAllOfThem) {
     }
 }
 
+TEST_F(EditableTextLayoutTests, runsOfOneAbsoluteHeightMakeALineOfThatHeight) {
+    const auto absolute = TextLayoutLineHeight::absolute(22);
+    LineMetrics line(-18, 4);
+    absolute.joinLineMetrics(line, LineMetrics(-17, 5));
+    EXPECT_FLOAT_EQ(22, line.height());
+    EXPECT_FLOAT_EQ(-18, line.ascent);
+    absolute.joinLineMetrics(line, LineMetrics(-19, 3));
+    EXPECT_FLOAT_EQ(22, line.height());
+    EXPECT_FLOAT_EQ(-19, line.ascent);
+
+    // Something taller, as an inline view, still makes the line taller
+    absolute.joinLineMetrics(line, LineMetrics(-40, 0));
+    EXPECT_FLOAT_EQ(43, line.height());
+
+    LineMetrics multiple(-18, 4);
+    TextLayoutLineHeight::multiple(1).joinLineMetrics(multiple, LineMetrics(-17, 5));
+    EXPECT_FLOAT_EQ(23, multiple.height());
+}
+
 TEST_F(EditableTextLayoutTests, scrollingAwayFromTheCaretLastsUntilTheNextEdit) {
     makeTextView(200, 60);
     _field->setFocused(true);

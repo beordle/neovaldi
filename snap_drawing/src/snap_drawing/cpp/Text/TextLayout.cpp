@@ -11,7 +11,19 @@
 
 #include "valdi_core/cpp/Utils/ValueArray.hpp"
 
+#include <algorithm>
+
 namespace snap::drawing {
+
+void TextLayoutLineHeight::joinLineMetrics(LineMetrics& line, const LineMetrics& run) const {
+    constexpr Scalar kRoundingError = 0.01f;
+    const auto keepsHeight = _kind == Kind::Absolute && std::max(line.height(), run.height()) <= _value + kRoundingError;
+    line.join(run);
+    if (keepsHeight && line.height() > _value) {
+        // The ascent is negative
+        line.descent = _value + line.ascent;
+    }
+}
 
 TextLayoutEntrySegment::TextLayoutEntrySegment() = default;
 TextLayoutEntrySegment::TextLayoutEntrySegment(const Rect& bounds, const Ref<Font>& font, const std::string& characters)
