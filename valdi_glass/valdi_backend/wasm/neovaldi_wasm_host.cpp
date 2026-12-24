@@ -112,6 +112,11 @@ EM_JS(void, neovaldi_js_decode_image, (int id, const uint8_t* bytes, int size, i
     Module.decodeImage(id, HEAPU8.slice(bytes, bytes + size), max_side);
 });
 
+// The page's side of choosing an image: web/page_image_picker.mjs, which answers through
+// neovaldi_image_picked.
+EM_JS(int, neovaldi_js_can_pick_image, (), { return Module.pickImage ? 1 : 0; });
+EM_JS(void, neovaldi_js_pick_image, (int id), { Module.pickImage(id); });
+
 // What the page has been asked for and not answered yet, by id. Of the page, not of a session:
 // an answer that comes after its session is gone finds a completion that knows as much.
 template<typename Completion>
@@ -137,6 +142,7 @@ private:
 
 PageRequests<std::shared_ptr<snap::valdi_core::HTTPRequestManagerCompletion>> g_http_requests;
 PageRequests<Valdi::Function<void(Valdi::Result<host::IHostPlatform::DecodedImage>)>> g_image_decodes;
+PageRequests<Valdi::Function<void(Valdi::StringBox)>> g_image_picks;
 
 // The browser bounds how many requests it makes at a time.
 class PageHttpRequestManager final : public snap::valdi_core::HTTPRequestManager {
@@ -268,6 +274,13 @@ public:
                      Valdi::Function<void(Valdi::Result<DecodedImage>)> completion) override {
         neovaldi_js_decode_image(g_image_decodes.add(std::move(completion)), bytes.data(),
                                  static_cast<int>(bytes.size()), static_cast<int>(maxSide));
+    }
+
+    bool canPickImage() const override {
+        return neovaldi_js_can_pick_image() != 0;
+    }
+    void pickImage(Valdi::Function<void(Valdi::StringBox)> completion) override {
+        neovaldi_js_pick_image(g_image_picks.add(std::move(completion)));
     }
 
     std::shared_ptr<snap::valdi_core::HTTPRequestManager> httpRequestManager() override {
@@ -709,6 +722,12 @@ void neovaldi_image_decoded(int id, int width, int height, const uint8_t* rgba) 
     image.height = static_cast<uint32_t>(height);
     image.rgba.assign(rgba, rgba + static_cast<size_t>(width) * static_cast<size_t>(height) * 4u);
     completion(std::move(image));
+}
+
+// The image the person chose for request `id`, as a URL; an empty one when they chose none.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_image_picked(int id, const char* url) {
+    if (auto completion = g_image_picks.take(id)) completion(Valdi::StringCache::getGlobal().makeString(std::string_view(url)));
 }
 
 EMSCRIPTEN_KEEPALIVE

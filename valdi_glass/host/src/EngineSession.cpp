@@ -393,7 +393,8 @@ private:
 
 // What the kit asks of whichever host runs it, as the native module `glass_kit/src/GlassHostBridge`:
 // to be told of the keys the session did not act on itself, of where the focus ring goes, and of
-// whether the system is set to show less motion; and to read the colours of an image. The
+// whether the system is set to show less motion; to read the colours of an image; and to have the
+// person choose one, where the platform can. The
 // kit registers one observer for each; the session calls them from the engine thread, never
 // synchronously across threads. It outlives the session, as the runtime holds it.
 class EngineSession::HostBridge final : public Valdi::SharedPtrRefCountable, public snap::valdi_core::ModuleFactory {
@@ -446,6 +447,24 @@ public:
                                    }
                                    return Valdi::Value();
                                })));
+        if (std::lock_guard<Valdi::Mutex> guard(_mutex); _imagePicker) {
+            // Left out where the platform cannot: the app then offers no way to choose.
+            module.setMapValue("pickImage",
+                               Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+                                   [weakSelf = Valdi::weakRef(this)](
+                                       const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                                       auto done = callContext.getParameter(0).getFunctionRef();
+                                       auto self = weakSelf.lock();
+                                       if (self == nullptr || done == nullptr) {
+                                           return Valdi::Value();
+                                       }
+                                       std::lock_guard<Valdi::Mutex> guard(self->_mutex);
+                                       if (self->_imagePicker) {
+                                           self->_imagePicker(done);
+                                       }
+                                       return Valdi::Value();
+                                   })));
+        }
         return module;
     }
 
@@ -462,6 +481,14 @@ public:
     void setImageSampler(ImageSampler&& sampler) {
         std::lock_guard<Valdi::Mutex> guard(_mutex);
         _imageSampler = std::move(sampler);
+    }
+
+    // What `pickImage` hands who is told, called on whichever thread the app runs on. Set before the
+    // app loads this module, or the app finds no `pickImage`.
+    using ImagePicker = Valdi::Function<void(const Valdi::Ref<Valdi::ValueFunction>&)>;
+    void setImagePicker(ImagePicker&& picker) {
+        std::lock_guard<Valdi::Mutex> guard(_mutex);
+        _imagePicker = std::move(picker);
     }
 
     // Whether something of the kit acts on the vertical arrows while a field is edited.
@@ -565,6 +592,7 @@ private:
     bool _reducedMotion = false;
     Valdi::Function<void(int32_t)> _focusMover;
     ImageSampler _imageSampler;
+    ImagePicker _imagePicker;
     std::atomic<bool> _claimsKeysWhileEditing = false;
 };
 
@@ -796,6 +824,21 @@ bool EngineSession::boot() {
             (*done)(Valdi::ValueFunctionFlagsNeverCallSync, {sampledPixels(image.get(), side)});
         });
     });
+    if (_platform->canPickImage()) {
+        _hostBridge->setImagePicker([dispatcher = _dispatcher, link = _link](const Valdi::Ref<Valdi::ValueFunction>& done) {
+            dispatcher->dispatch(new Valdi::DispatchFunction([link, done]() {
+                                     if (auto* session = link->session) {
+                                         session->_platform->pickImage([link, done](const Valdi::StringBox& url) {
+                                             if (link->session != nullptr) {
+                                                 (*done)(Valdi::ValueFunctionFlagsNeverCallSync,
+                                                         {url.isEmpty() ? Valdi::Value::undefined() : Valdi::Value(url)});
+                                             }
+                                         });
+                                     }
+                                 }),
+                                 false);
+        });
+    }
     _runtime->registerNativeModuleFactory(_hostBridge.toShared());
     // `valdi_core/src/Device`: this host has no platform integration to supply it, so it is
     // upstream's own module for such hosts, told the surface's size as it changes.
@@ -861,6 +904,7 @@ void EngineSession::teardown() {
     if (_hostBridge != nullptr) {
         _hostBridge->setFocusMover({});
         _hostBridge->setImageSampler({});
+        _hostBridge->setImagePicker({});
     }
     if (_cursor != CursorShape::Default) {
         _cursor = CursorShape::Default;

@@ -14,6 +14,7 @@
 //   page_input.mjs           pointer, hover and wheel, held and delivered once per frame; the cursor
 //   page_keyboard.mjs        keys for the engine's focus: Tab, Enter, Space, Escape, arrows
 //   page_network.mjs         HTTP requests and image decoding for the engine
+//   page_image_picker.mjs    the browser's chooser, for an image of the visitor's own
 //   page_accessibility.mjs   the engine's accessibility tree as real elements over the canvas
 //   page_appearance.mjs      page background, theme color and top fade from the scene's edge colours
 //   page_debug.mjs           the ?debug read-out

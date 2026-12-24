@@ -1,4 +1,4 @@
-import { sampleImage } from 'glass_kit/src/GlassHostBridge';
+import { pickImage, sampleImage } from 'glass_kit/src/GlassHostBridge';
 import { Asset, AssetOutputType, AssetSubscription, addAssetLoadObserver } from 'valdi_core/src/Asset';
 import { oklchOf, Oklch } from './GlassColor';
 import { DEFAULT_THEME_RECIPE, GlassThemeRecipe } from './GlassThemeGenerator';
@@ -151,6 +151,35 @@ export function findSourceColors(picture: string | Asset, onColors: (colors: str
   if (!wanted) {
     // It was over before there was a subscription to end.
     callOff();
+  }
+  return callOff;
+}
+
+/** Whether the platform has a way for the person to choose an image. Offer none where it has not. */
+export function canPickPicture(): boolean {
+  return pickImage !== undefined;
+}
+
+/**
+ * Lets the person choose an image, in the platform's own way, and calls `onPicked` with its URL,
+ * which an `<image>` and `findSourceColors` take, or with nothing when they chose none. Call it from
+ * a tap. Returns the function that calls it off: what is chosen after that is not told.
+ */
+export function pickPicture(onPicked: (url: string | undefined) => void): () => void {
+  let wanted = true;
+  const callOff = (): void => {
+    wanted = false;
+  };
+  const finish = (url: string | undefined): void => {
+    if (wanted) {
+      callOff();
+      onPicked(url);
+    }
+  };
+  if (pickImage === undefined) {
+    finish(undefined);
+  } else {
+    pickImage(finish);
   }
   return callOff;
 }

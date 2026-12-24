@@ -188,6 +188,8 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('glassColor', 'function', 'theme', '玻璃色调在该种子的壁纸上显示成的不透明色'),
   indexed('auditGlassTheme', 'function', 'theme', '只凭令牌把主题的每一对颜色重新量一遍', 'GlassThemeCheck'),
   indexed('generateGlassThemePair', 'function', 'theme', '由配方生成深浅一对主题种子', 'GlassThemeRecipe'),
+  indexed('canPickPicture', 'function', 'theme', '平台能不能让人选图'),
+  indexed('pickPicture', 'function', 'theme', '让人选一张图片'),
   indexed('findSourceColors', 'function', 'theme', '取出一张图片的主色'),
   indexed('sourceColorsOf', 'function', 'theme', '由像素算出图片的主色'),
   indexed('themeRecipeOf', 'function', 'theme', '由一个颜色得到主题配方'),

@@ -878,8 +878,9 @@ class Badge extends Component<{ text: string; theme?: GlassTheme }> {
 3. 在展馆里加一个常驻主题：往 `valdi_tsx_app/src/theme/themes.ts` 的 `GALLERY_THEMES` 加一条 `{ label, shortLabel, pair }` 或 `generated(名字, 两字短名, recipe)`。`valdi_tsx_app/test/GalleryThemes.spec.ts` 会自动审计它。
 4. 手写 `GlassTheme`（不经 `makeGlassTheme`）也可以，但要自己用 `auditGlassTheme` 过一遍。
 
-### 自动取色：`findSourceColors`、`sourceColorsOf`、`themeRecipeOf`
+### 自动取色：`pickPicture`、`canPickPicture`、`findSourceColors`、`sourceColorsOf`、`themeRecipeOf`
 
+- `pickPicture(onPicked)`：让人选一张自己的图片，给出 `<image>` 能显示的 URL，没选则为 `undefined`。选图界面由平台提供（宿主实现 `IHostPlatform::pickImage`）；`canPickPicture()` 为假的平台没有实现，不要显示入口。目前只有 Web 实现。
 - `findSourceColors(picture, onColors)`：取出一张图片的主色（最多三个，最强的在前，色相各不相同）。`picture` 是 `<image>` 能显示的任何来源。加载与缩小都不在应用线程上做；返回取消函数，配合 `GlassTask.wait` 使用。加载失败时给出空数组。没有颜色的图片给出一个灰色。
 - `sourceColorsOf(rgba, most = 3)`：同一算法的纯计算部分，输入是每像素四字节的像素。
 - `themeRecipeOf(color, accent = color)`：由一个颜色得到主题配方，交给 `generateGlassThemePair` 就是深浅一对。灰色得到灰色主题。

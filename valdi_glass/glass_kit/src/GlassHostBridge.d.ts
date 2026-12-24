@@ -80,3 +80,10 @@ export const observeReducedMotion: ((observer: ((reduced: boolean) => void) | un
  * where images are loaded, not on the thread the app runs on.
  */
 export const sampleImage: ((image: unknown, side: number, done: (rgba: Uint8Array | undefined) => void) => void) | undefined;
+
+/**
+ * Lets the person choose an image, in the platform's own way. `done` is called later with a URL an
+ * `<image>` can show, or with nothing when they chose none; where the platform cannot tell that
+ * they gave up, it is not called. Not there on a platform with no way to choose.
+ */
+export const pickImage: ((done: (url: string | undefined) => void) => void) | undefined;
