@@ -72,7 +72,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
 | 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
-| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
+| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
@@ -434,7 +434,7 @@ private readonly selectStore = new GlassSelectStore();
 
 要点：
 - 外面没有 `GlassSelectProvider` 时照样显示选择，但打不开。
-- 列表和字段一样宽，不窄于 160；最多露出七行半，再多就滚动；下面放不下就挂到上面。窗口尺寸一变就关闭。所有行在打开时一次建好，所以它适合几十项以内；上百项用可搜索的命令面板。
+- 列表和字段一样宽，不窄于 160；最多露出七行半，再多就滚动；下面放不下就挂到上面。窗口尺寸一变就关闭。所有行在打开时一次建好，所以它适合几十项以内；上百项用可搜索的 `GlassCommandPalette`。
 - 字段所在的页离开屏幕、字段停用或被销毁时，列表自己关闭。打开期间 `options` 变了，高亮留在原来那一项上。
 - 打开期间字段的角色从 `button` 变成 `input`、值读作高亮的那一项。宿主会自己处理有焦点的 `button` 上的 Enter，而被列表盖住的按钮按不动，按键就丢了；`input` 的按键才会交给库。
 - 用 Tab 走进列表后焦点环在某一行上，Enter 按的是那一行；库移不动键盘焦点，所以这时方向键不动高亮，免得两处不一致。
@@ -474,7 +474,7 @@ private readonly selectStore = new GlassSelectStore();
 
 ### `GlassMenuRow`、`GlassMenuRowViewModel`
 
-菜单、气泡或操作列表里的一行，可带图标。自己没有填充：菜单的玻璃透出来，细线把它与下一行分开，手指下才出现填充。占满父宽。字段：`title`、`onTap`、`icon`、`role`（`GlassRole`，给标题和图标着该角色的文字色）、`accessibilityLabel`（默认读 `title`）、`enabled`、`selected`（单选菜单的行：是否被选中，选中的行带强调色薄层和对勾；动作行不要给）、`highlighted`（方向键停在这一行：显出凹陷，已选中的行在自己的填充上加一层 `hoverWash`）、`elementRef`（可聚焦的那个元素的持有者，见 `GlassFocusKeys`）、`divided`（行下画细线，除最后一行外都给）、`centered`（标题居中，如操作列表）、`marginBottom`（除最后一行外给 `GLASS_METRICS.spacing.rowGap`）。
+菜单、气泡或操作列表里的一行，可带图标。自己没有填充：菜单的玻璃透出来，细线把它与下一行分开，手指下才出现填充。占满父宽。字段：`title`、`onTap`、`icon`、`role`（`GlassRole`，给标题和图标着该角色的文字色）、`accessibilityLabel`（默认读 `title`）、`enabled`、`selected`（单选菜单的行：是否被选中，选中的行带强调色薄层和对勾；动作行不要给）、`highlighted`（方向键停在这一行：显出凹陷，已选中的行在自己的填充上加一层 `hoverWash`）、`elementRef`（可聚焦的那个元素的持有者，见 `GlassFocusKeys`）、`divided`（行下画细线，除最后一行外都给）、`centered`（标题居中，如操作列表）、`marginBottom`（除最后一行外给 `GLASS_METRICS.spacing.rowGap`）、`detail`（行尾的次要文字：快捷键、当前值）。
 
 ```tsx
 <GlassMenuRow title="复制" icon="layers" divided marginBottom={GLASS_METRICS.spacing.rowGap} onTap={this.onCopy} />;
@@ -605,6 +605,39 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 要点：锚点是点击那一刻量的，之后不会跟着元素走；所以挂着的浮层要给 `anchored`，尺寸一变就收起，而不是留在旧位置。不要把算出的位置存在组件字段里：它由锚点表和当前边界每次算出。
 
 `GlassPager` 与 `GlassDeferred` 见第 13 节。
+
+### `GlassCommandPalette`、`GlassCommandPaletteViewModel`、`GlassCommand`
+
+应用能做的一切，一个搜索框就能找到：占据屏幕，一打开光标就在框里，下面按组列出符合的命令，最好的在前，回车执行高亮的那一条。字段：`open`、`onDismiss`（点外面、Escape、以及执行命令之前）、`commands`、`placeholder`（必填，也是读屏念的名字）、`emptyMessage`（必填，没有符合的命令时说的话）、`maxResults`（一次最多列几条，默认 50；其余的靠继续打字找到）、`top` / `bottom`（离屏幕上下边，默认 80 / 16）、`width` / `height`（默认 560×420，屏幕放不下就缩小）、`glassMaterial`、`theme`。
+
+`GlassCommand` 是 `{ id, title, group?, icon?, detail?, keywords?, enabled?, onRun }`：`detail` 是行尾的次要文字（快捷键、当前值），`keywords` 是另外能找到它的词（同义词、别的语言的名字）。
+
+```tsx
+<GlassCommandPalette
+  open={this.state.paletteOpen}
+  onDismiss={this.onDismissPalette}
+  commands={this.commands}
+  placeholder="搜索命令"
+  emptyMessage="没有这样的命令"
+/>;
+```
+
+按键：打字筛选；上、下方向键移动高亮，Home / End 到两端，跳过停用的命令；回车执行；Escape 先结束编辑，再按一次关闭；Tab 走进列表，Enter 执行焦点环所在的那一行。
+
+要点：
+- 像别的浮层那样在 `animate` 里改 `open`，放在要盖住的元素的最后。每次打开都从空白开始。
+- 先关闭再执行，所以命令里可以接着打开别的浮层。
+- `commands` 换成另一个数组就重新排序，所以把它存成字段，不要每次渲染都新建。
+- 文本框是面板玻璃上的凹陷，不是 `GlassTextField`（那个自己是玻璃）。外面有 `GlassKeyboardProvider` 时，面板收矮到屏幕键盘之上。
+- 目前宿主在编辑文本框时不把方向键交给库，所以光标在框里时方向键还移不动高亮：继续打字缩小范围后回车，或者用 Tab 走到那一行。按一次 Escape 结束编辑后方向键就到得了。见第 16 节「还没有的」。
+
+### `rankCommands`、`commandScore`、`GlassCommandGroup`、`placeCommands`、`GlassCommandPlace`
+
+命令面板的查找，纯函数，别的可搜索的列表也能用：
+
+- `rankCommands(commands, query, limit = 50)`：符合的命令里最好的 `limit` 条，分成 `GlassCommandGroup[]`（`{ title?, commands }`）。最好的命令所在的组排在最前，组内也是好的在前，一样好的保持给的顺序。查询为空时就是给的顺序。
+- `commandScore(command, query)`：有多符合，越大越好；不符合是 `undefined`。查询按空格拆成词，每个词都要找到，顺序和大小写不论，在标题、关键词（计七成）或组名（计四成）里。一个词的好坏依次是：等于整个标题、是标题的开头、是某个词的开头、在词的中间、各字母依次散在标题里（要从一个词的开头起，如 `gb` 找到 Go Back）；中文每个字都算一个词的开头。
+- `placeCommands(groups, headingHeight, rowStep)`：把各组排成一列之后每条命令的行顶在哪（`GlassCommandPlace`，`{ command, top }`）。
 
 ### `GlassSelectHost`、`GlassSelectHostViewModel`、`GlassSelectStore`、`GlassSelectProvider`、`GlassSelectPresentation`、`GlassSelectSource`、`selectListHeight`
 
@@ -1427,14 +1460,14 @@ class Dial extends Component<DialViewModel> {
 - `rangeAfter(press, thumb, lower, upper, gap, step?)`：双滑块里 `thumb`（`'lower'` 或 `'upper'`）动了之后的 `{ lower, upper }`，它停在离另一个拇指 `gap` 处。
 - `toggleAfter(press)`：开关之后是开（`true`）是关（`false`），不是它的键返回 `undefined`。
 
-### 列表的按键：`listMoveOf`、`GlassListMove`、`movedHighlight`、`scrollShowing`、`scrollListTo`、`GlassTypeAhead`、`TYPE_AHEAD_PAUSE_MS`
+### 列表的按键：`listMoveOf`、`GlassListMove`、`movedHighlight`、`scrollShowing`、`GlassListScroll`、`GlassTypeAhead`、`TYPE_AHEAD_PAUSE_MS`
 
-在一列东西上用键盘移动高亮，`GlassSelect` 用它们，自己写的列表也该用：
+在一列东西上用键盘移动高亮，`GlassSelect` 和 `GlassCommandPalette` 用它们，自己写的列表也该用：
 
 - `listMoveOf(press)` 返回 `GlassListMove`：几项（下是 1，上是 -1）、`'first'` / `'last'`（Home / End），不是这些键或带着修饰键时是 `undefined`。
 - `movedHighlight(current, move, count, usable)`：高亮之后在第几项。跳过 `usable` 说不行的项，到头停住不绕回；没有高亮（-1）时朝下从头、朝上从尾开始；一项都不能用时返回 -1。
 - `scrollShowing(offset, viewport, top, height)`：让从 `top` 起高 `height` 的一项完整露出来，最少要滚到哪；已经露着就不动。
-- `scrollListTo(ref, offset)`：把 `ref` 持有的竖向 `<scroll>` 立刻滚到 `offset`，即使人在它上次被设到同一处之后又滚走了。
+- `new GlassListScroll(owner, onMoved?)`：这样一个列表的滚动，组件存成字段，把它的 `ref` 和 `{...handlers}` 交给 `<scroll>`。`show(top, height)` 把一项滚进可见范围（列表还没布局就等布局完），`scrollTo(offset)` 立刻滚到某处，`offset` 与 `viewport` 是滚到哪、露出多高，`onMoved` 在人滚动它或它的高度变了时调用；`reset()` 说 `<scroll>` 就要换成另一个元素了。它也向 `glassInteraction` 报告滚动。
 - `new GlassTypeAhead(now?)` 的 `find(text, titles, current, usable)`：把 `text` 接到正在打的词上，返回以这个词开头的项（不分大小写），没有就是 `undefined`；反复打同一个字母依次走过以它开头的各项；停 `TYPE_AHEAD_PAUSE_MS`（1000 毫秒）之后算新词。
 
 ### 宿主一侧的约定（`GlassHostBridge.d.ts`）
@@ -1443,4 +1476,4 @@ class Dial extends Component<DialViewModel> {
 
 ### 还没有的
 
-文本框之外打的字：`GlassHostBridge.d.ts` 给 `observeKeys` 的观察者留了按键 `Text` 和参数 `text`，宿主核心还不发，所以列表里打字查找还用不了。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
+文本框之外打的字：`GlassHostBridge.d.ts` 给 `observeKeys` 的观察者留了按键 `Text` 和参数 `text`，宿主核心还不发，所以列表里打字查找还用不了。编辑单行文本框时的上、下方向键：宿主不交给库，所以命令面板的高亮在光标还在框里时不动。库自己移动键盘焦点：没有这个能力，所以列表与日历用高亮和值代替。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。

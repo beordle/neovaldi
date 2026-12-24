@@ -20,6 +20,7 @@ import {
   GLASS_ACTION_SHEET_TRIGGERS,
   GLASS_ALERT_TRIGGERS,
   GLASS_BANNER_TRIGGERS,
+  GLASS_COMMAND_PALETTE_TRIGGERS,
   GLASS_SHEET_TRIGGERS,
   GLASS_TOAST_TRIGGERS,
   SINGLE_TRIGGER_SPECIMEN_HEIGHT,
@@ -329,6 +330,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: actions => {
       <GlassOverlaySpecimen actions={actions} triggers={GLASS_TOAST_TRIGGERS} />;
+    },
+  },
+  GlassCommandPalette: {
+    height: SINGLE_TRIGGER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: actions => {
+      <GlassOverlaySpecimen actions={actions} triggers={GLASS_COMMAND_PALETTE_TRIGGERS} />;
     },
   },
   GlassSelectHost: {

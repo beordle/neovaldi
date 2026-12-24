@@ -15,6 +15,8 @@ export interface GlassMenuRowViewModel extends GlassElementRef {
   onTap: () => void;
   /** Drawn before the title. */
   icon?: GlassIconName;
+  /** Drawn at the end of the row in secondary text: a shortcut, a current value. */
+  detail?: string;
   /** Colours the title and the icon with the role's text colour. Defaults to `normal`. */
   role?: GlassRole;
   /** What a screen reader says. Defaults to the title. */
@@ -50,7 +52,7 @@ export class GlassMenuRow extends Component<GlassMenuRowViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
   onRender(): void {
-    const { title, icon, role, selected, highlighted, centered, divided, marginBottom } = this.viewModel;
+    const { title, icon, detail, role, selected, highlighted, centered, divided, marginBottom } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const { height, radius, spacing, type } = GLASS_METRICS;
     const disabled = this.viewModel.enabled === false;
@@ -99,6 +101,9 @@ export class GlassMenuRow extends Component<GlassMenuRowViewModel> {
         flexGrow={centered ? 0 : 1}
         flexShrink={1}
       />
+      {detail !== undefined ? (
+        <label {...type.label} value={detail} color={theme.secondaryText} opacity={contentOpacity} marginLeft={spacing.gap} />
+      ) : undefined}
       {selected ? <GlassIcon name="check" size={18} color={theme.accentText} opacity={contentOpacity} /> : undefined}
       {divided ? (
         <view

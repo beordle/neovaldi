@@ -11,6 +11,8 @@ export interface CatalogueActions {
   present: (overlay: OverlayId, anchor?: GlassAnchor) => void;
   /** Drops the notification banner in, or lifts it if it is down. */
   toggleBanner: () => void;
+  /** Opens the command palette over what the gallery can do. */
+  openCommandPalette: () => void;
   /** Raises the toast above the dock with `message`. */
   showToast: (message: string) => void;
 }

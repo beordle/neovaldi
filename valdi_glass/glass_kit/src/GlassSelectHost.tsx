@@ -1,12 +1,10 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { ElementRef } from 'valdi_core/src/ElementRef';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
-import { ScrollViewInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 import { GlassAnchorBounds, hangFrom } from './GlassAnchor';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassFocusKeys } from './GlassFocusKeys';
-import { GlassScrollActivity } from './GlassInteraction';
-import { listMoveOf, scrollListTo, scrollShowing } from './GlassListKeys';
+import { listMoveOf } from './GlassListKeys';
+import { GlassListScroll } from './GlassListScroll';
 import { GlassMaterials } from './GlassMaterials';
 import { GlassMenuRow } from './GlassMenuRow';
 import { GLASS_METRICS } from './GlassMetrics';
@@ -57,13 +55,9 @@ export class GlassSelectHost extends StatefulComponent<GlassSelectHostViewModel,
 
   private readonly themeSource = new GlassThemeSource(this);
   private readonly lists = new GlassStoreReader<GlassSelectPresentation | undefined, GlassSelectStore>(this, GlassSelectProvider);
-  private readonly scrollActivity = new GlassScrollActivity(this);
-  private readonly scroll = new ElementRef<ScrollViewInteractive>();
-  private scrollY = 0;
-  private viewport = 0;
-  /** The list the viewport was measured with. */
-  private laidOutSerial = -1;
-  /** The list and the highlight the scroll was last moved for. */
+  private readonly scroll = new GlassListScroll(this);
+  /** The list last rendered, and the list and the highlight the scroll was last moved for. */
+  private renderedSerial = -1;
   private shownSerial = -1;
   private shownHighlight = -1;
   private readonly tapHandlers: Array<() => void> = [];
@@ -82,23 +76,6 @@ export class GlassSelectHost extends StatefulComponent<GlassSelectHostViewModel,
 
   private onDismiss = (): void => this.lists.store?.dismiss();
 
-  private onScroll = (event: { y: number }): void => {
-    this.scrollActivity.onScroll();
-    this.scrollY = event.y;
-  };
-
-  private onScrollEnd = (event: { y: number }): void => {
-    this.scrollActivity.onScrollEnd();
-    this.scrollY = event.y;
-  };
-
-  /** The rows are laid out: the list opens on its highlighted row. */
-  private onListLayout = (frame: ElementFrame): void => {
-    this.viewport = frame.height;
-    this.laidOutSerial = this.lists.read()?.serial ?? -1;
-    this.showHighlighted();
-  };
-
   private tapHandler(index: number): () => void {
     let handler = this.tapHandlers[index];
     if (handler === undefined) {
@@ -111,22 +88,13 @@ export class GlassSelectHost extends StatefulComponent<GlassSelectHostViewModel,
   /** Scrolls the highlighted row into view, when the highlight has moved or the list is new. */
   private showHighlighted(): void {
     const list = this.lists.read();
-    if (this.isDestroyed() || list === undefined || !list.open || list.serial !== this.laidOutSerial) {
+    if (this.isDestroyed() || list === undefined || list.highlighted < 0) {
       return;
     }
-    if (list.serial !== this.shownSerial) {
+    if (list.serial !== this.shownSerial || list.highlighted !== this.shownHighlight) {
       this.shownSerial = list.serial;
-      this.shownHighlight = -1;
-      this.scrollY = 0;
-    }
-    if (list.highlighted < 0 || list.highlighted === this.shownHighlight) {
-      return;
-    }
-    this.shownHighlight = list.highlighted;
-    const offset = scrollShowing(this.scrollY, this.viewport, list.highlighted * ROW_STEP, height.menuRow);
-    if (offset !== this.scrollY) {
-      this.scrollY = offset;
-      scrollListTo(this.scroll, offset);
+      this.shownHighlight = list.highlighted;
+      this.scroll.show(list.highlighted * ROW_STEP, height.menuRow);
     }
   }
 
@@ -151,6 +119,10 @@ export class GlassSelectHost extends StatefulComponent<GlassSelectHostViewModel,
       side: side ?? spacing.gap * 2,
     };
     const { options, anchor, value, highlighted, serial } = list;
+    if (serial !== this.renderedSerial) {
+      this.renderedSerial = serial;
+      this.scroll.reset();
+    }
     const count = options.length;
     const rows = count * ROW_STEP - spacing.rowGap;
     const shown = Math.min(rows, MAX_ROWS_SHOWN * ROW_STEP);
@@ -176,17 +148,14 @@ export class GlassSelectHost extends StatefulComponent<GlassSelectHostViewModel,
       flexDirection="column"
     >
       <scroll
-        ref={this.scroll}
+        ref={this.scroll.ref}
+        {...this.scroll.handlers}
         width="100%"
         flexGrow={1}
         flexShrink={1}
         flexBasis={0}
         bounces={false}
         showsVerticalScrollIndicator={rows > listHeight - spacing.menuPadding * 2}
-        onLayout={this.onListLayout}
-        onDragStart={this.scrollActivity.onDragStart}
-        onScroll={this.onScroll}
-        onScrollEnd={this.onScrollEnd}
       >
         {options.forEach((option, index) => {
           const last = index === count - 1;

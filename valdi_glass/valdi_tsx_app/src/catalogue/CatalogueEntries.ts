@@ -57,6 +57,7 @@ export const INDEX_LAYERS = [
   layer('motion', '动效', '动效与几何'),
   layer('store', '仓库', '状态仓库与键盘'),
   layer('focus', '焦点', '键盘焦点与按键'),
+  layer('rank', '查找', '命令的查找与排序'),
   layer('date', '日期', '日期运算'),
   layer('gesture', '手势', '手势'),
   layer('paging', '构建', '分页记账、交互与构建'),
@@ -146,6 +147,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassSheet', 'container', '可拖走的底部面板，装给它的内容', 'GlassSheetViewModel'),
   component('GlassBanner', 'container', '从屏幕上方落下的一条消息', 'GlassBannerViewModel'),
   component('GlassToast', 'container', '底边升起、报告一件事的胶囊', 'GlassToastViewModel'),
+  component('GlassCommandPalette', 'container', '搜索并执行命令的模态面板', 'GlassCommandPaletteViewModel', 'GlassCommand'),
   component('GlassSelectHost', 'container', '在根上显示打开着的那列选项', 'GlassSelectHostViewModel'),
   component('GlassDeferred', 'container', '高度已知、内容稍后才构建的位置', 'GlassDeferredViewModel'),
 ];
@@ -252,9 +254,13 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('listMoveOf', 'function', 'focus', '一次按键要列表里的高亮怎么动', 'GlassListMove'),
   indexed('movedHighlight', 'function', 'focus', '高亮跳过停用的项、到头停住之后在哪'),
   indexed('scrollShowing', 'function', 'focus', '让一项完整露出来最少要滚到哪'),
-  indexed('scrollListTo', 'function', 'focus', '把竖向列表立刻滚到某处'),
+  indexed('GlassListScroll', 'class', 'focus', '高亮由键盘移动的列表的滚动'),
   indexed('GlassTypeAhead', 'class', 'focus', '在列表里打字找到以它开头的那一项'),
   indexed('TYPE_AHEAD_PAUSE_MS', 'constant', 'focus', '停多久之后打的字算新的一个词'),
+  // 命令的查找与排序
+  indexed('rankCommands', 'function', 'rank', '回答查询的命令，最好的在前，分组', 'GlassCommandGroup'),
+  indexed('commandScore', 'function', 'rank', '一条命令有多符合查询'),
+  indexed('placeCommands', 'function', 'rank', '各条命令在列表里的位置', 'GlassCommandPlace'),
   // 日期运算
   indexed('dayNumberOf', 'function', 'date', '日期是 1970-01-01 起的第几天', 'GlassDate'),
   indexed('dateOfDayNumber', 'function', 'date', '第几天是哪一天'),

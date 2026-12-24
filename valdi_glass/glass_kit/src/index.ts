@@ -55,6 +55,10 @@ export {
   weeksOfMonth,
 } from './GlassDate';
 export type { GlassDate, GlassDateLimits, GlassMonth, GlassWeekday } from './GlassDate';
+export { GlassCommandPalette } from './GlassCommandPalette';
+export type { GlassCommandPaletteViewModel } from './GlassCommandPalette';
+export { commandScore, placeCommands, rankCommands } from './GlassCommands';
+export type { GlassCommand, GlassCommandGroup, GlassCommandPlace } from './GlassCommands';
 export { GlassDeferred } from './GlassDeferred';
 export type { GlassDeferredViewModel } from './GlassDeferred';
 export { DragGesture, DraggableComponent } from './GlassDrag';
@@ -81,8 +85,9 @@ export { GlassIconButton } from './GlassIconButton';
 export type { GlassIconButtonViewModel } from './GlassIconButton';
 export { GlassLoupeSlider } from './GlassLoupeSlider';
 export type { GlassLoupeSliderViewModel } from './GlassLoupeSlider';
-export { GlassTypeAhead, TYPE_AHEAD_PAUSE_MS, listMoveOf, movedHighlight, scrollListTo, scrollShowing } from './GlassListKeys';
+export { GlassTypeAhead, TYPE_AHEAD_PAUSE_MS, listMoveOf, movedHighlight, scrollShowing } from './GlassListKeys';
 export type { GlassListMove } from './GlassListKeys';
+export { GlassListScroll } from './GlassListScroll';
 export { GlassMaterials } from './GlassMaterials';
 export type { GlassMaterialName } from './GlassMaterials';
 export { GlassMenuRow } from './GlassMenuRow';

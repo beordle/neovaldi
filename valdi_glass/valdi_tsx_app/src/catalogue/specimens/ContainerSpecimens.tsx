@@ -78,6 +78,9 @@ export const GLASS_BANNER_TRIGGERS: OverlayTrigger[] = [
 export const GLASS_TOAST_TRIGGERS: OverlayTrigger[] = [
   { title: '提示条', caption: '只有消息', open: actions => actions.showToast('组件目录：这是一条提示') },
 ];
+export const GLASS_COMMAND_PALETTE_TRIGGERS: OverlayTrigger[] = [
+  { title: '命令面板', caption: '展馆自己的命令 · 三组', open: actions => actions.openCommandPalette() },
+];
 export const SINGLE_TRIGGER_SPECIMEN_HEIGHT = triggersHeight(1);
 
 /**

@@ -21,6 +21,7 @@ import { GALLERY_HEADER_HEIGHT, GalleryHeader, GalleryWallpaper } from './galler
 import { GalleryDock } from './gallery/Dock';
 import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN, anchoredMenuBounds, computeLayoutInsets } from './gallery/LayoutInsets';
 import { GalleryOverlays } from './gallery/Overlays';
+import { CommandPaletteOverlay } from './overlays/CommandPaletteOverlay';
 import { OverlayId } from './overlays/OverlayId';
 import { ControlCenterTab } from './pages/ControlCenterTab';
 import { ControlsTab } from './pages/ControlsTab';
@@ -93,6 +94,8 @@ interface TahoeGlassState {
   // The banner and the undo toast float beside whatever is presented, so each has its own flag.
   bannerOpen: boolean;
   undoToastOpen: boolean;
+  /** The command palette, which comes over whatever is presented. */
+  paletteOpen: boolean;
   undoToastMsg: string;
   undoToastCanUndo: boolean; // false when the toast only reports something
   /** The status line under the button styles exhibit. */
@@ -151,6 +154,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     searchExpanded: false,
     bannerOpen: false,
     undoToastOpen: false,
+    paletteOpen: false,
     undoToastMsg: '',
     undoToastCanUndo: false,
     actionToast: '点击或拖拽体验 iOS 26 原生控件',
@@ -316,6 +320,14 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.animateSpring({ presentedOverlay: undefined }, motion);
   };
 
+  private onOpenPalette = (): void => {
+    this.animateSpring({ paletteOpen: true }, GlassMotion.open);
+  };
+
+  private onDismissPalette = (): void => {
+    this.animateSpring({ paletteOpen: false }, GlassMotion.dismiss);
+  };
+
   private onToggleSheet = (): void => {
     this.toggle('sheet');
   };
@@ -360,6 +372,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly catalogueActions: CatalogueActions = {
     present: (overlay, anchor) => this.present(overlay, undefined, anchor),
     toggleBanner: () => this.onToggleBanner(),
+    openCommandPalette: () => this.onOpenPalette(),
     showToast: message => this.showUndoToast(message),
   };
 
@@ -472,8 +485,19 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       onUndo={this.onUndo}
     />;
     const { top, bottom, side } = anchoredMenuBounds(insets, s.rootWidth, s.rootHeight, docked);
-    // Over the overlays, since a select may sit in one.
+    // Over the overlays: a select may sit in one, and a palette comes over whatever is there.
     <OpticalView key="pickers" compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
+      <CommandPaletteOverlay
+        open={s.paletteOpen}
+        docked={docked}
+        top={insets.contentTop}
+        bottom={insets.dockBottom}
+        onDismiss={this.onDismissPalette}
+        onSelectTheme={this.onSelectTheme}
+        onSelectTab={this.onSelectTab}
+        onPresent={this.present}
+        onToggleBanner={this.onToggleBanner}
+      />
       <GlassSelectHost top={top} bottom={bottom} side={side} />
     </OpticalView>;
   }

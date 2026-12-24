@@ -1,5 +1,3 @@
-import { ElementRef } from 'valdi_core/src/ElementRef';
-import { ScrollViewInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 import { GlassKeyPress } from './GlassKeys';
 
 /**
@@ -79,17 +77,6 @@ export function scrollShowing(offset: number, viewport: number, top: number, hei
     return top;
   }
   return Math.max(offset, top + height - viewport);
-}
-
-/** Scrolls the vertical list `ref` holds to `offset`, at once. Does nothing while there is no list. */
-export function scrollListTo(ref: ElementRef<ScrollViewInteractive>, offset: number): void {
-  const list = ref.single();
-  if (list === undefined) {
-    return;
-  }
-  // The offset it was last given is ignored, though the person may have scrolled away since.
-  const contentOffsetY = list.getAttribute('contentOffsetY') === offset ? offset + 0.01 : offset;
-  list.setAttributes({ contentOffsetX: 0, contentOffsetY, contentOffsetAnimated: false });
 }
 
 /** How long after the last character typing starts a new word. */
