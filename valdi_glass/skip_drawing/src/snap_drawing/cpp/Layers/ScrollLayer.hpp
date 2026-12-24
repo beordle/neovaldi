@@ -169,6 +169,10 @@ private:
     void updateEdgeGradient();
 
     void onScrollDrag(GestureRecognizerState state, const DragEvent& event);
+    /** Whether the content has further to go when a finger is dragged by `distance`. */
+    bool canScrollAgainst(const Vector& distance) const;
+    /** Whether a drag is left to a scroll around this one, which can follow it where this one is at its end. */
+    bool yieldsDrag(const Vector& distance) const;
     void onScrollWheel(GestureRecognizerState state, const WheelScrollEvent& scrollEvent);
     /** Where a turn of the wheel takes the content: by the turn's distance, as far as the content goes. */
     Point contentOffsetAfterWheel(const WheelScrollEvent& scrollEvent) const;

@@ -31,6 +31,10 @@ void ScrollGestureRecognizer::setAnimatingScroll(bool animatingScroll) {
     _animatingScroll = animatingScroll;
 }
 
+void ScrollGestureRecognizer::setYieldsDragListener(YieldsDragListener&& yieldsDragListener) {
+    _yieldsDragListener = std::move(yieldsDragListener);
+}
+
 bool ScrollGestureRecognizer::requiresFailureOf(const GestureRecognizer& /*other*/) const {
     return false;
 }
@@ -73,11 +77,9 @@ bool ScrollGestureRecognizer::shouldStartMove(const TouchEvent& event) const {
     auto diffX = testedLocationInWindow.x - startLocationInWindow.x;
     auto diffY = testedLocationInWindow.y - startLocationInWindow.y;
 
-    if (_isHorizontal) {
-        return std::fabs(diffX) > std::fabs(diffY);
-    } else {
-        return std::fabs(diffY) > std::fabs(diffX);
-    }
+    const bool alongAxis =
+        _isHorizontal ? std::fabs(diffX) > std::fabs(diffY) : std::fabs(diffY) > std::fabs(diffX);
+    return alongAxis && !(_yieldsDragListener && _yieldsDragListener(Vector::make(diffX, diffY)));
 }
 
 bool ScrollGestureRecognizer::shouldContinueMove(const TouchEvent& event) const {
