@@ -763,14 +763,21 @@ async function pageTop(session) {
 const WHEEL_TURN = 80;
 
 /** Turns the wheel over `point` and back, and says how far the header went meanwhile. */
-async function wheelMoves(session, point) {
-  const before = await pageTop(session);
-  await session.wheel(point.x, point.y, WHEEL_TURN);
-  await sleep(1500);
-  const after = await pageTop(session);
-  await session.wheel(point.x, point.y, -WHEEL_TURN);
-  await sleep(1500);
-  return { moved: before - after, back: (await pageTop(session)) - before };
+async function wheelMoves(session, point, read = () => pageTop(session), turn = WHEEL_TURN) {
+  // What was turned shows once the engine has drawn it and the tree is read anew, which on a busy
+  // machine takes seconds: wait for the place it should come to, and report where it is if it does not.
+  const comesTo = async target => {
+    let at;
+    await session
+      .waitFor(async () => Math.abs((at = await read()) - target) <= 2, 15000, 150, 'the wheel')
+      .catch(() => undefined);
+    return at;
+  };
+  const before = await read();
+  await session.wheel(point.x, point.y, turn);
+  const after = await comesTo(before - turn);
+  await session.wheel(point.x, point.y, -turn);
+  return { moved: before - after, back: (await comesTo(before)) - before };
 }
 
 const WHEEL_PHONE = [
@@ -802,16 +809,11 @@ const WHEEL_PHONE = [
       ['the bar over the list', await session.find('全部').then(node => ({ x: node.x + node.w / 2, y: node.y + node.h / 2 }))],
       ['the margin beside the list', { x: session.viewport.width - 4, y: session.viewport.height / 2 }],
     ]) {
-      const before = await rowTop();
-      await session.wheel(point.x, point.y, 120);
-      await sleep(1500);
-      const after = await rowTop();
-      await session.wheel(point.x, point.y, -120);
-      await sleep(1500);
-      if (!(Math.abs(before - after - 120) <= 2 && Math.abs((await rowTop()) - before) <= 2)) {
-        throw new Error(`a wheel of 120 over ${name} moved the list by ${(before - after).toFixed(0)}`);
+      const turn = await wheelMoves(session, point, rowTop, 120);
+      if (!(Math.abs(turn.moved - 120) <= 2 && Math.abs(turn.back) <= 2)) {
+        throw new Error(`a wheel of 120 over ${name} moved the list by ${turn.moved.toFixed(0)}, and back to ${turn.back.toFixed(0)} from where it was`);
       }
-      moved.push(`${name}: ${(before - after).toFixed(0)}`);
+      moved.push(`${name}: ${turn.moved.toFixed(0)}`);
     }
     return `a wheel of 120 moved the list by: ${moved.join(', ')}`;
   }],
@@ -845,17 +847,11 @@ const WHEEL_DESKTOP = [
     const tree = await session.tree();
     const marker = tree.find(node => node.x > 260 && node.y > 215 && session.onScreen(node) && tree.filter(other => other.name === node.name).length === 1);
     const top = async () => (await session.tree()).find(node => node.name === marker.name)?.y;
-    const before = await top();
-    await session.wheel(point.x, point.y, WHEEL_TURN);
-    await sleep(1500);
-    const after = await top();
-    await session.wheel(point.x, point.y, -WHEEL_TURN);
-    await sleep(1500);
-    const back = await top();
-    if (!(Math.abs(before - after - WHEEL_TURN) <= 2 && Math.abs(back - before) <= 2)) {
-      throw new Error(`a wheel of ${WHEEL_TURN} over the sidebar's theme Moss moved the catalogue by ${(before - after).toFixed(0)} (${marker.name.slice(0, 16)} from ${before} to ${after}, then ${back} with the wheel back)`);
+    const { moved, back } = await wheelMoves(session, point, top);
+    if (!(Math.abs(moved - WHEEL_TURN) <= 2 && Math.abs(back) <= 2)) {
+      throw new Error(`a wheel of ${WHEEL_TURN} over the sidebar's theme Moss moved the catalogue by ${moved.toFixed(0)} (told by ${marker.name.slice(0, 16)}), and back to ${back.toFixed(0)} from where it was`);
     }
-    return `a wheel of ${WHEEL_TURN} over the sidebar moved the catalogue beside it by ${(before - after).toFixed(0)}, and back`;
+    return `a wheel of ${WHEEL_TURN} over the sidebar moved the catalogue beside it by ${moved.toFixed(0)}, and back`;
   }],
 ];
 
