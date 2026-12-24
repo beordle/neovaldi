@@ -3,11 +3,11 @@ import { ElementRef } from 'valdi_core/src/ElementRef';
 import { EditTextEvent, TextFieldInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassCommand, GlassCommandGroup, GlassCommandPlace, placeCommands, rankCommands } from './GlassCommands';
-import { GlassFocusKeys } from './GlassFocusKeys';
+import { GlassFocusGroup } from './GlassFocusGroup';
 import { GlassIcon } from './GlassIcon';
 import { GlassKeyboard, GlassKeyboardProvider } from './GlassKeyboard';
 import { GlassKeyPress, glassKeys } from './GlassKeys';
-import { listMoveOf, movedHighlight } from './GlassListKeys';
+import { GlassListMove, listMoveOf, movedHighlight } from './GlassListKeys';
 import { GlassListScroll } from './GlassListScroll';
 import { GlassMaterials } from './GlassMaterials';
 import { GlassMenuRow } from './GlassMenuRow';
@@ -122,11 +122,18 @@ class CommandPanel extends StatefulComponent<CommandPanelViewModel, CommandPanel
   private groups: readonly GlassCommandGroup[] = [];
   private places: readonly GlassCommandPlace[] = [];
 
-  /**
-   * Keyboard focus that Tab has taken into the list is on a row, and Enter then presses that
-   * row. The arrows cannot take the focus along, so they do not move the highlight away from it.
-   */
-  private readonly rowKeys = new GlassFocusKeys(press => listMoveOf(press) !== undefined);
+  /** Keyboard focus that Tab has taken into the list is on a row; the arrows take it, and the highlight, to another. */
+  private readonly rows: GlassFocusGroup = new GlassFocusGroup((index, press) => {
+    const move = listMoveOf(press);
+    if (move === undefined) {
+      return false;
+    }
+    const next = this.moveHighlight(move, index);
+    if (next >= 0) {
+      this.rows.focus(next);
+    }
+    return true;
+  });
 
   onCreate(): void {
     // Each panel is one time the palette is open, and an overlay's keys are asked for as it opens.
@@ -182,19 +189,25 @@ class CommandPanel extends StatefulComponent<CommandPanelViewModel, CommandPanel
     }
   }
 
+  /** Moves the highlight from the command at the place `from`. Returns where it is, or -1 when none can be run. */
+  private moveHighlight(move: GlassListMove, from: number): number {
+    const next = movedHighlight(from, move, this.places.length, this.usable);
+    const place = this.places[next];
+    if (place !== undefined) {
+      this.setState({ highlighted: place.command.id });
+      // With the first row its heading comes into view.
+      this.scroll.show(next === 0 ? 0 : place.top, next === 0 ? place.top + height.menuRow : height.menuRow);
+    }
+    return next;
+  }
+
   private onKey = (press: GlassKeyPress): boolean => {
     if (this.isDestroyed() || !this.viewModel.palette.open || press.modified) {
       return false;
     }
     const move = listMoveOf(press);
     if (move !== undefined) {
-      const next = movedHighlight(this.highlightedPlace(), move, this.places.length, this.usable);
-      const place = this.places[next];
-      if (place !== undefined) {
-        this.setState({ highlighted: place.command.id });
-        // With the first row its heading comes into view.
-        this.scroll.show(next === 0 ? 0 : place.top, next === 0 ? place.top + height.menuRow : height.menuRow);
-      }
+      this.moveHighlight(move, this.highlightedPlace());
       return true;
     }
     if (press.key === 'Enter') {
@@ -315,6 +328,7 @@ class CommandPanel extends StatefulComponent<CommandPanelViewModel, CommandPanel
   }
 
   private renderResults(highlighted: GlassCommand | undefined, theme: GlassTheme): void {
+    let place = 0;
     this.groups.forEach(group => {
       if (group.title !== undefined) {
         <view key={`heading-${group.title}`} height={HEADING_HEIGHT} justifyContent="center" paddingLeft={spacing.tilePadding}>
@@ -330,7 +344,7 @@ class CommandPanel extends StatefulComponent<CommandPanelViewModel, CommandPanel
           enabled={command.enabled}
           highlighted={command === highlighted}
           marginBottom={spacing.rowGap}
-          elementRef={this.rowKeys}
+          elementRef={this.rows.item(place++)}
           theme={theme}
           onTap={() => this.run(command)}
         />;

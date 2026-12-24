@@ -2,7 +2,7 @@ import { createProviderComponentWithKeyName } from 'valdi_core/src/provider/crea
 import { GlassAnchor, GlassAnchorBounds } from './GlassAnchor';
 import { GlassIconName } from './GlassIconOutlines';
 import { GlassKeyPress, GlassKeys, glassKeys } from './GlassKeys';
-import { GlassTypeAhead, listMoveOf, movedHighlight } from './GlassListKeys';
+import { GlassListMove, GlassTypeAhead, listMoveOf, movedHighlight } from './GlassListKeys';
 import { GlassMotion } from './GlassMotion';
 import { GlassStore } from './GlassStore';
 
@@ -135,6 +135,17 @@ export class GlassSelectStore extends GlassStore<GlassSelectPresentation | undef
     }
   }
 
+  /** Moves the highlight from the option at `from`. Returns the option it is on, or -1 when none can be chosen. */
+  moveHighlight(move: GlassListMove, from: number): number {
+    const { current } = this;
+    if (current === undefined || !current.open) {
+      return -1;
+    }
+    const next = movedHighlight(from, move, current.options.length, usableOf(current.options));
+    this.highlight(next);
+    return next;
+  }
+
   private onKey = (press: GlassKeyPress): boolean => {
     const { current } = this;
     if (current === undefined || !current.open || press.modified) {
@@ -144,7 +155,7 @@ export class GlassSelectStore extends GlassStore<GlassSelectPresentation | undef
     const usable = usableOf(options);
     const move = listMoveOf(press);
     if (move !== undefined) {
-      this.highlight(movedHighlight(highlighted, move, options.length, usable));
+      this.moveHighlight(move, highlighted);
       return true;
     }
     if (press.key === 'Enter' || press.key === 'Space') {

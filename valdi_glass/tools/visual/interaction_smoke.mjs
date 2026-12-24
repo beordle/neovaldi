@@ -760,6 +760,20 @@ const KEYBOARD_CONTROLS = [
     await saysOf(session, field, new RegExp(before));
     return `Escape closed the list; the value is still "${before}"`;
   }],
+  ['select-focus-goes-with-the-arrows', async (session, id) => {
+    const city = '目录样品：城市';
+    await session.tap(city);
+    await session.waitFor(() => session.has('Athens'), 4000, 100, 'the cities to open');
+    // Tab goes to the first row, and Return then presses the row that has the focus.
+    await session.page.keyboard.press('Tab');
+    await session.page.keyboard.press('ArrowDown');
+    await session.page.keyboard.press('ArrowDown');
+    await sleep(800);
+    await session.shot(`${id}-1-third-row`);
+    await session.page.keyboard.press('Enter');
+    await saysOf(session, city, /Bangkok/);
+    return 'Tab went into the list, the arrows took the focus to the third row, and Enter chose it';
+  }],
   ['calendar-crosses-the-year', async (session, id) => {
     const calendar = '目录样品：日期';
     await session.reveal(calendar, REACH);

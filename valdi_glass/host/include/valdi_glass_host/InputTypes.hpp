@@ -119,6 +119,18 @@ struct AccessibilityNode {
     bool operator==(const AccessibilityNode&) const = default;
 };
 
+// Whether keyboard focus on the element `id` can be used now: `nodes`, what the accessibility tree
+// offers, has it as one that takes focus. The tree leaves out what is under a modal surface or on
+// a page that is away, so a control there keeps the focus and gets no key.
+inline bool offersFocusTo(std::span<const AccessibilityNode> nodes, int32_t id) {
+    for (const auto& node : nodes) {
+        if (node.id == id) {
+            return node.focusable;
+        }
+    }
+    return false;
+}
+
 // Where focus goes from `currentId` on Tab (`forward`) or Shift+Tab: the next focusable node in
 // reading order, around the ends. From no focus, or from an element that is gone, it is the
 // first focusable node going forward and the last going back; from one that is still there but

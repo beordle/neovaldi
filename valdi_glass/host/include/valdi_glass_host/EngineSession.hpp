@@ -210,6 +210,7 @@ private:
     void syncAccessibility();
     void setFocus(int32_t nodeId, bool showIndicator);
     void clearFocus();
+    void applyFocusRequest();
     void syncFocusIndicator();
     void reportAtlasShortfall();
     void rememberFocus();
@@ -257,6 +258,10 @@ private:
 
     // The kit's side of the input model: who in the app listens for keys and for the focus ring.
     Valdi::Ref<HostBridge> _hostBridge;
+    // The element the app asked focus to be moved to, until the next step or key moves it.
+    std::optional<int32_t> _focusRequest;
+    // Whether the person last used a key, not the pointer: a focus the app moves then shows.
+    bool _keysInUse = false;
     Valdi::Ref<Valdi::DeviceModule> _deviceModule;
 
     // Where the hovering pointer is, while there is one.

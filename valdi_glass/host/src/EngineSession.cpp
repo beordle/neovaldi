@@ -391,7 +391,25 @@ public:
                                    }
                                    return Valdi::Value();
                                })));
+        module.setMapValue("moveFocus",
+                           Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+                               [weakSelf = Valdi::weakRef(this)](
+                                   const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                                   if (auto self = weakSelf.lock(); self != nullptr) {
+                                       std::lock_guard<Valdi::Mutex> guard(self->_mutex);
+                                       if (self->_focusMover) {
+                                           self->_focusMover(callContext.getParameter(0).toInt());
+                                       }
+                                   }
+                                   return Valdi::Value();
+                               })));
         return module;
+    }
+
+    // What `moveFocus` hands the element it is given to, called on whichever thread the app runs on.
+    void setFocusMover(Valdi::Function<void(int32_t)>&& mover) {
+        std::lock_guard<Valdi::Mutex> guard(_mutex);
+        _focusMover = std::move(mover);
     }
 
     // Whether something of the kit acts on the vertical arrows while a field is edited.
@@ -473,6 +491,7 @@ private:
     Observer _keyObserver;
     Observer _focusObserver;
     FocusIndicator _indicator;
+    Valdi::Function<void(int32_t)> _focusMover;
     std::atomic<bool> _claimsKeysWhileEditing = false;
 };
 
@@ -584,6 +603,16 @@ bool EngineSession::boot() {
     _runtime->setListener(_runtimeListener);
     // Before the root mounts: the kit imports the bridge as it loads.
     _hostBridge = Valdi::makeShared<HostBridge>();
+    _hostBridge->setFocusMover([dispatcher = _dispatcher, link = _link](int32_t nodeId) {
+        // Kept for the next step or key instead of done here: the app may be in the middle of a render.
+        dispatcher->dispatch(new Valdi::DispatchFunction([link, nodeId]() {
+                                 if (auto* session = link->session) {
+                                     session->_focusRequest = nodeId;
+                                     session->onNeedsProcessFrame();
+                                 }
+                             }),
+                             false);
+    });
     _runtime->registerNativeModuleFactory(_hostBridge.toShared());
     // `valdi_core/src/Device`: this host has no platform integration to supply it, so it is
     // upstream's own module for such hosts, told the surface's size as it changes.
@@ -615,6 +644,9 @@ void EngineSession::teardown() {
     }
     if (_textInput != nullptr) {
         _textInput->detach();
+    }
+    if (_hostBridge != nullptr) {
+        _hostBridge->setFocusMover({});
     }
     if (_cursor != CursorShape::Default) {
         _cursor = CursorShape::Default;
@@ -996,6 +1028,8 @@ void EngineSession::updateCursor() {
 // A press of the pointer moves focus to what it lands on, without showing it: the next Tab
 // goes on from there, and a ring appears only once a key is used.
 void EngineSession::onPointerDown(float xPts, float yPts) {
+    _keysInUse = false;
+    _focusRequest = std::nullopt;
     auto node = pressableAt(*_layerRoot, snap::drawing::Point::make(xPts, yPts));
     if (node == nullptr) {
         clearFocus();
@@ -1005,6 +1039,13 @@ void EngineSession::onPointerDown(float xPts, float yPts) {
     _hasFocus = true;
     _focusIndicated = false;
     syncFocusIndicator();
+}
+
+// Moves focus where the app asked for it since the last step or key.
+void EngineSession::applyFocusRequest() {
+    if (auto nodeId = std::exchange(_focusRequest, std::nullopt); nodeId.has_value()) {
+        setFocus(*nodeId, /*showIndicator=*/_keysInUse);
+    }
 }
 
 void EngineSession::clearFocus() {
@@ -1188,9 +1229,7 @@ bool EngineSession::focusIsReached() {
         return false;
     }
     refreshAccessibility();
-    return std::any_of(_accessibility.begin(), _accessibility.end(), [this](const AccessibilityNode& entry) {
-        return entry.id == _focusId && entry.focusable;
-    });
+    return offersFocusTo(_accessibility, _focusId);
 }
 
 bool EngineSession::key(const KeyEvent& event) {
@@ -1199,6 +1238,8 @@ bool EngineSession::key(const KeyEvent& event) {
         return false;
     }
     drain();
+    applyFocusRequest();
+    _keysInUse = true;
     if (_textInput->takeBegan()) {
         onTextInputBegan();
     }
@@ -1620,6 +1661,7 @@ FrameResult EngineSession::stepAndBuild() {
     }
     // After what was queued has run and been laid out, so the field is where this frame has it.
     syncKeyboardMetrics();
+    applyFocusRequest();
     if (_textInput->takeBegan()) {
         onTextInputBegan();
     }

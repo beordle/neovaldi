@@ -1509,10 +1509,14 @@ class Dial extends Component<DialViewModel> {
 - `new GlassListScroll(owner, onMoved?)`：这样一个列表的滚动，组件存成字段，把它的 `ref` 和 `{...handlers}` 交给 `<scroll>`。`show(top, height)` 把一项滚进可见范围（列表还没布局就等布局完），`scrollTo(offset)` 立刻滚到某处，`offset` 与 `viewport` 是滚到哪、露出多高，`onMoved` 在人滚动它或它的高度变了时调用；`reset()` 说 `<scroll>` 就要换成另一个元素了。它也向 `glassInteraction` 报告滚动。
 - `new GlassTypeAhead(now?)` 的 `find(text, titles, current, usable)`：把 `text` 接到正在打的词上，返回以这个词开头的项（不分大小写），没有就是 `undefined`；反复打同一个字母依次走过以它开头的各项；停 `TYPE_AHEAD_PAUSE_MS`（1000 毫秒）之后算新词。
 
+### `GlassFocusGroup`
+
+一组逐项得到键盘焦点、并在彼此之间传递它的元素：列表的各行。`new GlassFocusGroup((index, press) => boolean, keys = glassKeys)`，存成组件的字段，把 `item(index)` 当作第 `index` 项的 `ref` 或 `elementRef`（每次是同一个，不会因此重新渲染）；某一项有焦点时的按键先给处理器，`focus(index)` 把焦点移到另一项并滚进可见范围，`indexOf(element)` 说一个元素是第几项。下拉列表与命令面板用它：Tab 进到某一行之后，方向键带着焦点和高亮一起走，回车按的就是高亮的那一行。整组只该停一次 Tab 的（日历、表格），用 `GlassFocusKeys`。
+
 ### 宿主一侧的约定（`GlassHostBridge.d.ts`）
 
-`glass_kit/src/GlassHostBridge` 是一个原生模块，和 Valdi 自己的 `valdi_core/src/DeviceBridge` 同一种做法，由宿主核心在它运行的每个平台上提供，库之外不直接用它。两个函数都可以没有：`observeKeys(observer)` 设置按键的唯一观察者（观察者得到 `key`、`shift`、`modified`，有键盘焦点时另有那个元素的 id 和它是否从右到左排），`observeFocusIndicator(observer)` 设置焦点环位置的唯一观察者（设置时如果已有焦点，立刻告知一次）。没有它们的宿主上，库照常运行，只是没有按键可听、没有焦点环可画。
+`glass_kit/src/GlassHostBridge` 是一个原生模块，和 Valdi 自己的 `valdi_core/src/DeviceBridge` 同一种做法，由宿主核心在它运行的每个平台上提供，库之外不直接用它。四个函数都可以没有：`observeKeys(observer)` 设置按键的唯一观察者（观察者得到 `key`、`shift`、`modified`，有键盘焦点时另有那个元素的 id 和它是否从右到左排），`observeFocusIndicator(observer)` 设置焦点环位置的唯一观察者（设置时如果已有焦点，立刻告知一次），`claimKeysWhileEditing(claimed)` 说有没有谁要编辑文字时的上下方向键，`moveFocus(element)` 把键盘焦点移到一个元素上并滚进可见范围。没有它们的宿主上，库照常运行，只是没有按键可听、没有焦点环可画。
 
 ### 还没有的
 
-库自己移动键盘焦点：没有这个能力，所以列表、日历与表格用高亮和值代替；Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
+日历与能选行的表格是一个焦点加高亮和值，不是逐格移动焦点：格子多，而且表格只渲染看得见的行。Valdi 也没有表格、网格、列表框这些类别，读屏在日历与能选行的表格里听到的是选中的那一项，不能逐格浏览。焦点在被模态浮层盖住的按钮上时按 Enter 或空格，宿主把它吞掉，也不交给库。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
