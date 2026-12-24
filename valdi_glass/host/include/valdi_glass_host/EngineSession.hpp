@@ -167,6 +167,10 @@ public:
     // anything may have changed. `changed` is set only when the scene differs from the one last
     // handed out, or glyphs still need uploading.
     FrameResult stepAndBuild();
+    // True when the session still has pending dirty state, layout, or active animations that
+    // require another VSync tick. Hosts can pause their VSync loop when this is false and
+    // resume when input arrives or the main-thread dispatcher receives new work.
+    bool needsFrame() const;
     // The steps that render the current scene. The list lasts until the next call.
     const std::vector<FramePlanStep>& planFrame(const FramePlanInputs& inputs);
     // The host lost what it was last given (a lost GPU device): the next step hands the scene
