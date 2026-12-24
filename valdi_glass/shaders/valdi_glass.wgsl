@@ -328,7 +328,12 @@ fn tpdf_ign_dither(pixel_pos: vec2<f32>) -> vec3<f32> {
 // Apple macOS 26 Tahoe QuartzCore bit-exact Continuous-Curvature Supercircle SDF + outward normal
 // Extends corner radius by 1.528665x with 4th-degree rational polynomial G2 continuity,
 // smoothly degenerating per-axis to circular arc as r approaches half-size (zero curvature kink!).
-fn sd_squircle_grad(p: vec2<f32>, hs: vec2<f32>, r_in: f32, n: f32) -> vec3<f32> {
+//
+// `corners_differ`: the continuous curve of a corner with little room is still turning where it
+// reaches the middle of a side. It meets its like there, but not a corner of another radius: the two
+// would leave a step in the side. So such a curve goes over to the arc, which is done turning by
+// then, a quarter of the way into the lack of room rather than at the end of it, and on both axes.
+fn sd_squircle_corner(p: vec2<f32>, hs: vec2<f32>, r_in: f32, n: f32, corners_differ: bool) -> vec3<f32> {
     let r = min(abs(r_in), min(hs.x, hs.y));
     let sp = vec2<f32>(select(-1.0, 1.0, p.x >= 0.0), select(-1.0, 1.0, p.y >= 0.0));
     let ap = abs(p);
@@ -357,7 +362,8 @@ fn sd_squircle_grad(p: vec2<f32>, hs: vec2<f32>, r_in: f32, n: f32) -> vec3<f32>
         let en = select(vec2<f32>(0.0, sp.y), vec2<f32>(sp.x, 0.0), q.x > q.y);
         return vec3<f32>(d, en.x, en.y);
     }
-    let corner_t = clamp((vec2<f32>(r_ext) - hs) / max(r * 0.5286650062, 1e-4), vec2<f32>(0.0), vec2<f32>(1.0));
+    let lack = (vec2<f32>(r_ext) - hs) / max(r * 0.5286650062, 1e-4);
+    let corner_t = clamp(select(lack, vec2<f32>(max(lack.x, lack.y) * 4.0), corners_differ), vec2<f32>(0.0), vec2<f32>(1.0));
     let r_blend = mix(r_ext, r, max(corner_t.x, corner_t.y));
     let q_edge = ap - hs + vec2<f32>(r_blend);
     let u = max(vec2<f32>(0.0), q_ext / r_ext);
@@ -382,20 +388,13 @@ fn sd_squircle_grad(p: vec2<f32>, hs: vec2<f32>, r_in: f32, n: f32) -> vec3<f32>
     return vec3<f32>(dist, n_out.x, n_out.y);
 }
 
-// The same for a box whose corners may each have a radius of their own. The continuous curve of a
-// corner with little room is still turning where it reaches the middle of a side. It meets its like
-// there, but not a corner of another radius: the two would leave a step in the side. So with
-// corners that differ, such a curve goes over to the arc, which is done turning by then.
+fn sd_squircle_grad(p: vec2<f32>, hs: vec2<f32>, r_in: f32, n: f32) -> vec3<f32> {
+    return sd_squircle_corner(p, hs, r_in, n, false);
+}
+
+// The same for a box whose corners may each have a radius of their own.
 fn sd_box_grad(p: vec2<f32>, hs: vec2<f32>, radius: f32, corners: u32, n: f32) -> vec3<f32> {
-    if (corners == 0u) { return sd_squircle_grad(p, hs, radius, n); }
-    let room = min(hs.x, hs.y);
-    let r = min(corner_radius(radius, corners, p), room);
-    let smooth_box = sd_squircle_grad(p, hs, r, n);
-    // Past a quarter of the way from where the room is short to where only the arc fits.
-    let arc = clamp((r * 1.5286649466 - room) / max(r * 0.1321662516, 1e-4), 0.0, 1.0);
-    if (arc <= 0.0) { return smooth_box; }
-    let round_box = sd_squircle_grad(p, hs, r, 2.0);
-    return vec3<f32>(mix(smooth_box.x, round_box.x, arc), safe_normalize(mix(smooth_box.yz, round_box.yz, arc), round_box.yz));
+    return sd_squircle_corner(p, hs, corner_radius(radius, corners, p), n, corners != 0u);
 }
 
 // Apple QuartzCore piecewise log2 mip mapping + refraction-coupled dynamic Blur LOD

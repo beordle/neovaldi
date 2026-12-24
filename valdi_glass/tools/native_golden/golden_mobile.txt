@@ -191,7 +191,7 @@ ad_seq_clip_turns.f3_same 720x1280 mean=148.10,121.23,172.66 hash=0d115adf4969a1
 ad_seq_clip_turns.f3_same retained-vs-fresh identical
 ad_seq_clip_turns.f4_back 720x1280 mean=148.57,121.98,173.23 hash=3c23fea79c4f8561
 ad_seq_clip_turns.f4_back retained-vs-fresh identical
-ag_gradients_and_corners 720x1280 mean=145.03,135.88,162.29 hash=dbb74b204505a9f6
+ag_gradients_and_corners 720x1280 mean=145.03,135.88,162.29 hash=c3db31b62ee277ac
 ah_seq_group_fades.f1 720x1280 mean=150.35,128.70,171.75 hash=56ac6f9681ef8256
 ah_seq_group_fades.f2_fainter 720x1280 mean=148.34,123.91,171.17 hash=b5376eb6627facd6
 ah_seq_group_fades.f2_fainter retained-vs-fresh identical
