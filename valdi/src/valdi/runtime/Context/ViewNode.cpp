@@ -1436,8 +1436,35 @@ Point ViewNode::convertPointToAbsoluteDirectionAgnostic(const Point& directionDe
     return absolutePoint;
 }
 
+Point ViewNode::convertRootVisualToDirectionAgnostic(const Point& rootDirectionDependentVisual) const {
+    if (!isRightToLeft()) {
+        return rootDirectionDependentVisual;
+    }
+    const auto* root = this;
+    for (auto parent = root->getParent(); parent != nullptr; parent = root->getParent()) {
+        root = parent.get();
+    }
+    // Counted from the root's right edge, as far from the root's own origin as it was from the left.
+    const auto& rootFrame = root->getCalculatedFrame();
+    return Point(2.0f * rootFrame.x + rootFrame.width - rootDirectionDependentVisual.x,
+                 rootDirectionDependentVisual.y);
+}
+
 Point ViewNode::convertSelfVisualToParentVisual(const Point& selfDirectionDependentVisual) const {
     auto parentDirectionDependentVisual = selfDirectionDependentVisual;
+    if (VALDI_UNLIKELY(_scaleX != 1.0f || _scaleY != 1.0f)) {
+        // Scaled about the centre of the frame, as calculateSelfViewport has it. The scale applies to
+        // the point where it is in the frame, so the scroll offset comes off first.
+        if (isInScrollMode()) {
+            parentDirectionDependentVisual -= _scrollState->getDirectionDependentContentOffset();
+        }
+        auto centerX = _calculatedFrame.width / 2.0f;
+        auto centerY = _calculatedFrame.height / 2.0f;
+        parentDirectionDependentVisual.x = centerX + (parentDirectionDependentVisual.x - centerX) * _scaleX;
+        parentDirectionDependentVisual.y = centerY + (parentDirectionDependentVisual.y - centerY) * _scaleY;
+        parentDirectionDependentVisual += getDirectionDependentTransform();
+        return parentDirectionDependentVisual;
+    }
     parentDirectionDependentVisual += getDirectionDependentTransform();
     if (isInScrollMode()) {
         parentDirectionDependentVisual -= _scrollState->getDirectionDependentContentOffset();
@@ -1448,6 +1475,15 @@ Point ViewNode::convertSelfVisualToParentVisual(const Point& selfDirectionDepend
 Point ViewNode::convertParentVisualToSelfVisual(const Point& parentDirectionDependentVisual) const {
     auto directionDependentVisual = parentDirectionDependentVisual;
     directionDependentVisual -= getDirectionDependentTransform();
+    if (VALDI_UNLIKELY(_scaleX != 1.0f || _scaleY != 1.0f)) {
+        // A node scaled to nothing shows no point of itself: every point of the parent is its centre.
+        auto centerX = _calculatedFrame.width / 2.0f;
+        auto centerY = _calculatedFrame.height / 2.0f;
+        directionDependentVisual.x =
+            _scaleX != 0.0f ? centerX + (directionDependentVisual.x - centerX) / _scaleX : centerX;
+        directionDependentVisual.y =
+            _scaleY != 0.0f ? centerY + (directionDependentVisual.y - centerY) / _scaleY : centerY;
+    }
     if (isInScrollMode()) {
         directionDependentVisual += _scrollState->getDirectionDependentContentOffset();
     }
@@ -2252,13 +2288,22 @@ Frame ViewNode::calculateSelfViewport() const {
 
 Frame ViewNode::computeVisualFrameInRoot() const {
     auto selfFrame = getCalculatedFrame();
-    auto rootVisual = convertSelfVisualToRootVisual(Point(0, 0));
-    if (isInScrollMode()) {
-        // The conversion takes a point of the node's content, which moves as the node scrolls.
-        // The node's own frame stays where it is.
-        rootVisual += _scrollState->getDirectionDependentContentOffset();
+    // The conversion takes a point of the node's content, which moves as the node scrolls.
+    // The node's own frame stays where it is, so it starts at the origin of its bounds.
+    auto rootVisual = convertSelfVisualToRootVisual(getBoundsOriginPoint());
+    auto scaleX = 1.0f;
+    auto scaleY = 1.0f;
+    for (const auto* current = this; current != nullptr; current = current->getParent().get()) {
+        scaleX *= current->_scaleX;
+        scaleY *= current->_scaleY;
     }
-    return Frame(rootVisual.x, rootVisual.y, selfFrame.width, selfFrame.height);
+    // A negative scale mirrors the node: the converted origin is then its far corner.
+    auto width = selfFrame.width * std::abs(scaleX);
+    auto height = selfFrame.height * std::abs(scaleY);
+    return Frame(scaleX < 0.0f ? rootVisual.x - width : rootVisual.x,
+                 scaleY < 0.0f ? rootVisual.y - height : rootVisual.y,
+                 width,
+                 height);
 }
 
 void ViewNode::ensureFrameIsVisibleWithinParentScrolls(ViewTransactionScope& viewTransactionScope,

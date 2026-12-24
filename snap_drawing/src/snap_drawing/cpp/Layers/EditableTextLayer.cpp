@@ -131,7 +131,9 @@ Rect TextInputSession::getFieldLayoutFrame() const {
 
 int32_t TextInputSession::getOffsetAtPoint(Point point) const {
     auto layer = activeLayer();
-    return layer != nullptr ? layer->getOffsetAtX(point.x - layer->getFrameInRoot().left) : 0;
+    // Into the field's own coordinates through the layer tree: subtracting where the field starts would leave
+    // out a scale on the field or on anything around it.
+    return layer != nullptr ? layer->getOffsetAtX(layer->convertPointFromWindow(point).x) : 0;
 }
 
 void TextInputSession::commit() {
@@ -505,13 +507,8 @@ void EditableTextLayer::onSessionUpdate(const Valdi::StringBox& text,
 }
 
 Rect EditableTextLayer::getFrameInRoot() const {
-    auto origin = Point::make(0, 0);
-    for (Valdi::Ref<Layer> layer(const_cast<EditableTextLayer*>(this)); layer != nullptr;
-         layer = Valdi::castOrNull<Layer>(layer->getParent())) {
-        origin = layer->convertPointToParent(origin);
-    }
-    const auto& frame = getFrame();
-    return Rect::makeXYWH(origin.x, origin.y, frame.width(), frame.height());
+    // As large as it shows: a scale on the field or around it scales the frame too.
+    return const_cast<EditableTextLayer*>(this)->getAbsoluteVisualFrame();
 }
 
 Rect EditableTextLayer::getLayoutFrameInRoot() const {
