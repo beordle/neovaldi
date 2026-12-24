@@ -374,14 +374,14 @@ TEST(EmojiSprites, MetricsAndPictureComeFromTheSameDrawing) {
     const auto sprite = f.sprites.sprite(kJoy, 32.0f, f.atlas);
     ASSERT_TRUE(sprite.has_value());
     EXPECT_EQ(f.rasterizer.calls, 1);
-    EXPECT_EQ(sprite->atlas_width, 32);
-    EXPECT_EQ(sprite->atlas_height, 32);
+    EXPECT_EQ(sprite->entry.width, 32);
+    EXPECT_EQ(sprite->entry.height, 32);
     EXPECT_FLOAT_EQ(sprite->metrics.advance, 40.0f);
     EXPECT_TRUE(f.atlas.is_color_dirty());
     EXPECT_FALSE(f.sprites.wants_frame());
 
     // The picture is in the colour atlas as it was drawn: straight alpha, untouched colour.
-    const uint8_t* px = atlasPixel(f.atlas, sprite->atlas_x + 5u, sprite->atlas_y + 7u);
+    const uint8_t* px = atlasPixel(f.atlas, sprite->entry.atlas_x + 5u, sprite->entry.atlas_y + 7u);
     EXPECT_EQ(px[0], 250);
     EXPECT_EQ(px[1], 200);
     EXPECT_EQ(px[2], 30);
@@ -399,8 +399,8 @@ TEST(EmojiSprites, ASecondBuildHitsTheCacheAndTheAtlas) {
         f.atlas.begin_frame();
         const auto again = f.sprites.sprite(kFamily, 40.0f, f.atlas);
         ASSERT_TRUE(again.has_value());
-        EXPECT_EQ(again->atlas_x, first->atlas_x);
-        EXPECT_EQ(again->atlas_y, first->atlas_y);
+        EXPECT_EQ(again->entry.atlas_x, first->entry.atlas_x);
+        EXPECT_EQ(again->entry.atlas_y, first->entry.atlas_y);
     }
     EXPECT_EQ(f.rasterizer.calls, 1);
     EXPECT_FALSE(f.atlas.is_color_dirty()); // nothing was put in again
@@ -413,7 +413,7 @@ TEST(EmojiSprites, EachClusterHasItsOwnPlace) {
     const auto b = f.sprites.sprite(kFlagCN, 32.0f, f.atlas);
     ASSERT_TRUE(a.has_value());
     ASSERT_TRUE(b.has_value());
-    EXPECT_TRUE(a->atlas_x != b->atlas_x || a->atlas_y != b->atlas_y);
+    EXPECT_TRUE(a->entry.atlas_x != b->entry.atlas_x || a->entry.atlas_y != b->entry.atlas_y);
     EXPECT_EQ(f.rasterizer.calls, 2);
     EXPECT_EQ(f.sprites.cluster_count(), 2u);
 }
@@ -424,7 +424,7 @@ TEST(EmojiSprites, ANewSizeIsDrawnAgainByThePlatform) {
     const auto larger = f.sprites.sprite(kJoy, 48.0f, f.atlas);
     ASSERT_TRUE(larger.has_value());
     EXPECT_EQ(f.rasterizer.calls, 2);
-    EXPECT_EQ(larger->atlas_width, 48);
+    EXPECT_EQ(larger->entry.width, 48);
     EXPECT_FLOAT_EQ(larger->metrics.advance, 60.0f);
     EXPECT_FALSE(f.sprites.wants_frame());
     // Both sizes stay, so going back costs nothing.
@@ -434,7 +434,7 @@ TEST(EmojiSprites, ANewSizeIsDrawnAgainByThePlatform) {
     const auto between = f.sprites.sprite(kJoy, 32.3f, f.atlas);
     ASSERT_TRUE(between.has_value());
     EXPECT_EQ(f.rasterizer.calls, 2);
-    EXPECT_EQ(between->atlas_width, 32);
+    EXPECT_EQ(between->entry.width, 32);
     EXPECT_NEAR(between->metrics.advance, 32.3f * 1.25f, 1e-3f);
 }
 
@@ -464,7 +464,7 @@ TEST(EmojiSprites, ASizeThatKeepsChangingUsesTheNearestPictureUntilItSettles) {
         f.sprites.begin_frame();
         const auto sprite = f.sprites.sprite(kJoy, 60.5f, f.atlas);
         ASSERT_TRUE(sprite.has_value());
-        exact = sprite->atlas_width == 61 || sprite->atlas_width == 60;
+        exact = sprite->entry.width == 61 || sprite->entry.width == 60;
         EXPECT_EQ(f.sprites.wants_frame(), !exact);
         ++frames;
     }
@@ -496,7 +496,7 @@ TEST(EmojiSprites, ASizeThatFailsIsNotAskedForAgainAndAsksForNoFrames) {
         f.sprites.begin_frame();
         const auto sprite = f.sprites.sprite(kJoy, 48.0f, f.atlas);
         ASSERT_TRUE(sprite.has_value());
-        EXPECT_EQ(sprite->atlas_width, 32); // the picture there is, scaled
+        EXPECT_EQ(sprite->entry.width, 32); // the picture there is, scaled
         EXPECT_FLOAT_EQ(sprite->metrics.width, 48.0f);
         EXPECT_FALSE(f.sprites.wants_frame());
     }
@@ -525,52 +525,58 @@ TEST(EmojiSprites, UnusablePicturesAreRefused) {
     EXPECT_FALSE(atlas.is_color_dirty());
 }
 
-TEST(EmojiSprites, PicturesSurviveAnAtlasReset) {
+TEST(EmojiSprites, APictureTheAtlasLetGoOfIsPutBack) {
     SpriteFixture f;
     const auto before = f.sprites.sprite(kJoy, 32.0f, f.atlas);
     ASSERT_TRUE(before.has_value());
-    const uint64_t epoch = f.atlas.reset_epoch();
 
-    // Fill the colour atlas past the point where the next frame resets it.
-    // Five sprites of 200 pixels fill a row, and the fifth row starts below 78% of the height.
-    std::vector<uint8_t> filler(200u * 200u * 4u, 9);
-    for (uint64_t key = 1; key <= 21; ++key) {
-        ASSERT_NE(f.atlas.insert_rgba_sprite((2ULL << 61) | key, 200, 200, filler.data(), 200u * 4u), nullptr);
+    // Images that need the whole colour atlas, in frames that do not draw the emoji. The emoji's
+    // shelf lies across the room for the last two at first, and the next frame packs again.
+    std::vector<uint8_t> filler(500u * 500u * 4u, 9);
+    for (const uint32_t missing : {2u, 0u}) {
+        f.sprites.begin_frame();
+        f.atlas.begin_frame();
+        for (uint32_t image = 1; image <= 4; ++image) {
+            f.atlas.insert_rgba_sprite(TextAtlas::image_key(image), 500, 500, filler.data(), 500u * 4u);
+        }
+        EXPECT_EQ(f.atlas.shortfall().count, missing);
+        EXPECT_EQ(f.atlas.wants_frame(), missing != 0);
     }
     f.sprites.begin_frame();
     f.atlas.begin_frame();
-    ASSERT_NE(f.atlas.reset_epoch(), epoch);
     f.atlas.clear_color_dirty();
-    // The reset cleared the pixels.
-    EXPECT_EQ(atlasPixel(f.atlas, before->atlas_x + 5u, before->atlas_y + 5u)[3], 0);
 
     const auto after = f.sprites.sprite(kJoy, 32.0f, f.atlas);
     ASSERT_TRUE(after.has_value());
+    EXPECT_NE(after->entry.serial, before->entry.serial);
     // Put back from the kept picture: the platform is not asked again, the atlas is uploaded.
     EXPECT_EQ(f.rasterizer.calls, 1);
     EXPECT_TRUE(f.atlas.is_color_dirty());
-    const uint8_t* px = atlasPixel(f.atlas, after->atlas_x + 5u, after->atlas_y + 5u);
+    const uint8_t* px = atlasPixel(f.atlas, after->entry.atlas_x + 5u, after->entry.atlas_y + 5u);
     EXPECT_EQ(px[0], 250);
     EXPECT_EQ(px[3], 255);
-    // And only once per reset.
+    // And only once.
     f.atlas.clear_color_dirty();
     ASSERT_TRUE(f.sprites.sprite(kJoy, 32.0f, f.atlas).has_value());
     EXPECT_FALSE(f.atlas.is_color_dirty());
 }
 
-TEST(EmojiSprites, AFullAtlasDrawsNothingThisFrame) {
+TEST(EmojiSprites, AnAtlasThisFrameUsesAllOfDrawsNoEmojiAndSaysSo) {
     SpriteFixture f;
     std::vector<uint8_t> filler(500u * 500u * 4u, 9);
-    for (uint64_t key = 1; key <= 4; ++key) {
-        f.atlas.insert_rgba_sprite((2ULL << 61) | key, 500, 500, filler.data(), 500u * 4u);
+    for (uint32_t image = 1; image <= 4; ++image) {
+        ASSERT_NE(f.atlas.insert_rgba_sprite(TextAtlas::image_key(image), 500, 500, filler.data(), 500u * 4u), nullptr);
     }
     EXPECT_FALSE(f.sprites.sprite(kJoy, 200.0f, f.atlas).has_value());
     EXPECT_FALSE(f.sprites.wants_frame());
-    // The picture is kept all the same: after the reset it goes in without another drawing.
+    EXPECT_EQ(f.atlas.shortfall().count, 1u);
+    // The picture is kept all the same: when an image is no longer drawn it goes in without
+    // another drawing.
     f.sprites.begin_frame();
     f.atlas.begin_frame();
     EXPECT_TRUE(f.sprites.sprite(kJoy, 200.0f, f.atlas).has_value());
     EXPECT_EQ(f.rasterizer.calls, 1);
+    EXPECT_EQ(f.atlas.shortfall().count, 0u);
 }
 
 TEST(EmojiSprites, TheCacheIsBounded) {
@@ -607,7 +613,7 @@ TEST(EmojiSprites, SizesOutOfRangeUseTheNearestSizeScaled) {
     SpriteFixture f;
     const auto huge = f.sprites.sprite(kJoy, 400.0f, f.atlas);
     ASSERT_TRUE(huge.has_value());
-    EXPECT_EQ(huge->atlas_width, 256);
+    EXPECT_EQ(huge->entry.width, 256);
     EXPECT_FLOAT_EQ(huge->metrics.width, 400.0f);
     EXPECT_FALSE(f.sprites.wants_frame());
     EXPECT_FALSE(f.sprites.measure(kJoy, 0.0f).has_value());

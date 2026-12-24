@@ -22,7 +22,7 @@ enum class SkipOpticalKind : uint8_t {
 // Preserves 100% of valdi_glass.wgsl's 7 core capabilities & 5 physical material tiers with ZERO 8-bit bitmap fallback.
 // Grain of frosted opal, in the shader's 0..15 levels.
 inline constexpr uint32_t kOpalFrostGrainLevel = 6;
-// The curvature of a matte vinyl keycap.
+// The curvature a vinyl layer has unless `squircleN` gives it another.
 inline constexpr float kVinylSquircleN = 4.5f;
 
 // What a layer's attributes ask for where several of them decide one optical property. Each is
@@ -49,10 +49,16 @@ struct SkipOpticalState {
 
     // 1. Generic Layer Optical Extensions (Vibrancy, AI Aura, Continuous Squircle / PBT Keycap, Dual Shadow, Compositor3L)
     uint32_t vibrancy = valdi_glass::kSpriteVibrancyNone; // MonoSpriteInstance.vibrancy (samples backdropMip for adaptive contrast)
-    float squircle_n = 4.0f;        // 2.0=circle, 4.0=Apple continuous squircle, 4.5=matte Vinyl/PBT keycap; derived by resolve()
+    float squircle_n = 4.0f;        // 2.0=circle, 4.0=Apple continuous squircle, kVinylSquircleN for vinyl; derived by resolve()
+    // The layer's rectangles are shaded as matte keycaps (valdi_glass::kQuadKeycapBit): the
+    // material is vinyl. Derived by resolve(); the curvature is a shape and says nothing about it.
+    bool keycap = false;
     bool has_bg_end = false;
     valdi_glass::Vec4 bg_color_end = {0.0f, 0.0f, 0.0f, 0.0f};
-    float grad_angle = 0.0f;        // < -0.5 triggers WGSL AI Aura / Focus outer shockwave glow!
+    // gradAngle: the gradient to backgroundColorEnd runs along the diagonal instead of downwards.
+    bool diagonal_gradient = false;
+    // aiAura. On this path it makes the layer draw its background rectangle even when that is
+    // transparent, and nothing else: an aura needs a reach, and no attribute here gives one.
     bool ai_aura = false;
 
     bool has_apple_shadow = false;  // derived by resolve()
@@ -157,6 +163,7 @@ struct SkipOpticalState {
         material_flags = requests.material_flags.value_or(valdi_glass::make_glass_material_flags(
             profile, profile == valdi_glass::GlassProfile::Opal ? kOpalFrostGrainLevel : 0u, vinyl));
         squircle_n = requests.squircle_n.value_or(vinyl ? kVinylSquircleN : 4.0f);
+        keycap = vinyl;
 
         // A shadow colour or blur asks for the shadow unless hasShadow says otherwise.
         has_apple_shadow = requests.has_shadow.value_or(requests.shadow_blur || requests.shadow_color);

@@ -288,6 +288,7 @@ struct OfficialAndroidValdiSession final : public snap::drawing::LayerRootListen
     std::thread main_queue_thread;
     std::atomic<bool> tree_dirty{true};
     std::atomic<bool> frame_dirty{true};
+    bool atlas_shortfall_reported = false; // Read and written where the scene is built.
     std::atomic<bool> root_attached{false};
     std::atomic<bool> layout_task_queued{false};
     std::atomic<bool> move_task_queued{false};
@@ -822,6 +823,17 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeRenderFrame(
                 s->pointer_y.load(std::memory_order_acquire));
             s->scene_builder.buildScene(
                 *s->layer_root, s->scene, s->atlas, s->width_pts, s->height_pts, s->density);
+            if (s->atlas.wants_frame()) {
+                // Something had no room in the atlas, and has once it is packed again.
+                s->frame_dirty.store(true, std::memory_order_release);
+            } else {
+                const AtlasShortfall& shortfall = s->atlas.shortfall();
+                if (shortfall.count != 0 && !s->atlas_shortfall_reported) {
+                    LOGE("The sprite atlas is full: %u glyphs or images are missing from this frame, the largest %ux%u px",
+                         shortfall.count, shortfall.width, shortfall.height);
+                }
+                s->atlas_shortfall_reported = shortfall.count != 0;
+            }
         }
         auto t_after_build = std::chrono::steady_clock::now();
         build_ms = std::chrono::duration<double, std::milli>(t_after_build - t_after_step).count();

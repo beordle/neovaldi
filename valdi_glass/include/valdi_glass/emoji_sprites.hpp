@@ -56,12 +56,9 @@ struct EmojiMetrics {
     float height = 0.0f;
 };
 
-// Where a cluster's picture is in the colour atlas and how large to draw it.
+// A cluster's picture in the colour atlas, as it is in this frame, and how large to draw it.
 struct EmojiSprite {
-    uint16_t atlas_x = 0;
-    uint16_t atlas_y = 0;
-    uint16_t atlas_width = 0;
-    uint16_t atlas_height = 0;
+    GlyphEntry entry;
     EmojiMetrics metrics;
 };
 
@@ -76,7 +73,7 @@ struct EmojiSprite {
 //
 // Bounded: at most kMaxClusters clusters, kMaxSizesPerCluster pictures of each and
 // kMaxBitmapBytes of pictures; the least recently used go first. Pictures are kept so that they
-// can be put back after the atlas is reset.
+// can be put back after the atlas has let go of them.
 //
 // Text is measured on whichever thread lays it out, so every method may be called from any
 // thread, and so may the rasteriser.
@@ -118,10 +115,8 @@ private:
     struct Picture {
         uint32_t pixel_size = 0;
         EmojiBitmap bitmap;
-        // The atlas reset this picture was last put in after; 0 for never.
-        uint64_t atlas_epoch = 0;
-        uint16_t atlas_x = 0;
-        uint16_t atlas_y = 0;
+        // What the atlas knows it by.
+        uint64_t atlas_key = 0;
         uint64_t last_used_frame = 0;
     };
     struct Cluster {

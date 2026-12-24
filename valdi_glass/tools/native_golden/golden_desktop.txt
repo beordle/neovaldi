@@ -9,6 +9,7 @@ e_overlay_vibrant_glass_near 720x1280 mean=93.40,98.77,116.58 hash=6ccaa915e50bd
 f_jfa_two_glyphs 720x1280 mean=146.10,117.07,169.61 hash=98598494806e8b30
 f_jfa_cross_alone 720x1280 mean=145.46,116.03,169.53 hash=38cdd37604a567db
 f_jfa_none 720x1280 mean=145.25,115.58,169.19 hash=af0bbbd5ceca2a68
+f_jfa_clipped 720x1280 mean=145.04,115.02,169.52 hash=73c28e507bdcf62e
 g_alpha_gradient 720x1280 mean=130.41,105.28,151.53 hash=5f8888434b420826
 g_alpha_gradient_none 720x1280 mean=144.46,114.00,169.08 hash=596a44b01c12ea35
 h_clipped_background 720x1280 mean=165.79,138.50,173.66 hash=6863fc4c86a1d9fe
@@ -101,8 +102,8 @@ t_seq_atlas_repacked.f2_repacked 720x1280 mean=175.77,169.41,190.96 hash=6a17d38
 t_seq_atlas_repacked.f2_repacked retained-vs-fresh identical
 t_seq_atlas_repacked.f3_text_moves 720x1280 mean=175.77,169.41,190.96 hash=0aaa864ded09cae9
 t_seq_atlas_repacked.f3_text_moves retained-vs-fresh identical
-t_seq_atlas_repacked.f4_repacked_and_moved 720x1280 mean=175.77,169.41,190.96 hash=460b995b1958f9d8
-t_seq_atlas_repacked.f4_repacked_and_moved retained-vs-fresh identical
+t_seq_atlas_repacked.f4_repacked_and_moved 720x1280 mean=175.77,169.41,190.96 hash=2259582523931d87
+t_seq_atlas_repacked.f4_repacked_and_moved retained-vs-fresh max=1 count=1 box=x251-252,y723-724 px
 u_seq_path_switched.f1 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
 u_seq_path_switched.f2_dock_up 720x1280 mean=180.18,174.71,194.00 hash=d60f10416a0d326c
 u_seq_path_switched.f2_dock_up retained-vs-fresh identical
@@ -173,6 +174,15 @@ ab_overlapping_2 720x1280 mean=151.82,123.26,171.06 hash=f80c83bd4e30f74a
 ab_overlapping_3 720x1280 mean=153.13,128.29,171.21 hash=4d046b877bf5fc86
 ab_overlapping_6 720x1280 mean=156.48,135.78,180.22 hash=1af95f7de9af6485
 ab_overlapping_star_5 720x1280 mean=165.17,141.33,184.57 hash=651f6dc3b4d972b1
+ac_seq_atlas_evicts.f1 720x1280 mean=195.54,182.68,201.98 hash=e1999da4ccd5189a
+ac_seq_atlas_evicts.f2_other_picture 720x1280 mean=190.24,184.97,198.62 hash=58283b9ed37e95f0
+ac_seq_atlas_evicts.f2_other_picture retained-vs-fresh max=4 count=2738 box=x314-527,y625-760 px
+ac_seq_atlas_evicts.f3_other_mask 720x1280 mean=190.24,184.97,198.62 hash=b8f1e7efb5f52cbe
+ac_seq_atlas_evicts.f3_other_mask retained-vs-fresh max=140 count=47842 box=x205-625,y625-984 px
+ac_seq_atlas_evicts.f4_same 720x1280 mean=190.24,184.97,198.62 hash=b8f1e7efb5f52cbe
+ac_seq_atlas_evicts.f4_same retained-vs-fresh max=140 count=47842 box=x205-625,y625-984 px
+ac_seq_atlas_evicts.f5_first_ones_return 720x1280 mean=195.54,182.68,201.98 hash=e1999da4ccd5189a
+ac_seq_atlas_evicts.f5_first_ones_return retained-vs-fresh identical
 i_seq_dock_moves f3-vs-f1 identical
 finding A2#1-overlay-lifted-above-later-content OBSERVED | where a later blue Content quad overlaps an earlier red Overlay quad the frame is (244,0,0) (blue in scene order)
 finding A2#3-overlay-vibrant-text-without-glass OBSERVED | affordance bar on a white panel: no overlay glass (140,141,144), glass right above it (226,226,226) (the bar should be the same in both)

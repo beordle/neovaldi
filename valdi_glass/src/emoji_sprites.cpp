@@ -7,10 +7,6 @@ namespace valdi_glass {
 
 namespace {
 
-// Keys of the atlas's entry cache that nothing else uses: glyph keys start with a typeface id,
-// vector paths set bit 63 and images bit 62 alone.
-constexpr uint64_t kEmojiAtlasKeySpace = 3ULL << 61;
-
 bool is_usable(const EmojiBitmap& bitmap) {
     return bitmap.width > 0 && bitmap.height > 0 && bitmap.width <= kMaxEmojiBitmapSide &&
            bitmap.height <= kMaxEmojiBitmapSide &&
@@ -122,6 +118,7 @@ EmojiSprites::Picture* EmojiSprites::rasterize(Cluster& cluster, std::string_vie
     bitmap_bytes_ += bitmap.rgba.size();
     auto& picture = cluster.pictures.emplace_back();
     picture.pixel_size = pixel_size;
+    picture.atlas_key = TextAtlas::emoji_key(next_atlas_key_++);
     picture.bitmap = std::move(bitmap);
     picture.last_used_frame = frame_;
     return &picture;
@@ -246,25 +243,20 @@ std::optional<EmojiSprite> EmojiSprites::sprite(std::string_view utf8_cluster, f
     if (resolved.stand_in) {
         wants_frame_ = true;
     }
-    if (picture.atlas_epoch != atlas.reset_epoch()) {
-        // Not in the atlas, or the atlas was reset since: put the kept picture in.
-        const auto* entry = atlas.insert_rgba_sprite(kEmojiAtlasKeySpace | next_atlas_key_++,
-                                                     picture.bitmap.width,
-                                                     picture.bitmap.height,
-                                                     picture.bitmap.rgba.data(),
-                                                     static_cast<size_t>(picture.bitmap.width) * 4u);
+    const GlyphEntry* entry = atlas.use(picture.atlas_key);
+    if (entry == nullptr) {
+        // Not in the atlas, or no longer: put the kept picture in.
+        entry = atlas.insert_rgba_sprite(picture.atlas_key,
+                                         picture.bitmap.width,
+                                         picture.bitmap.height,
+                                         picture.bitmap.rgba.data(),
+                                         static_cast<size_t>(picture.bitmap.width) * 4u);
         if (entry == nullptr) {
             return std::nullopt;
         }
-        picture.atlas_epoch = atlas.reset_epoch();
-        picture.atlas_x = entry->atlas_x;
-        picture.atlas_y = entry->atlas_y;
     }
     EmojiSprite sprite;
-    sprite.atlas_x = picture.atlas_x;
-    sprite.atlas_y = picture.atlas_y;
-    sprite.atlas_width = static_cast<uint16_t>(picture.bitmap.width);
-    sprite.atlas_height = static_cast<uint16_t>(picture.bitmap.height);
+    sprite.entry = *entry;
     sprite.metrics = scaled_metrics(picture, resolved.scale);
     return sprite;
 }
@@ -277,11 +269,10 @@ void push_emoji_sprite(GlassScene& scene,
                        float opacity,
                        uint32_t clip_id,
                        bool snap_to_pixels) {
-    if (sprite.atlas_width == 0 || sprite.atlas_height == 0 || opacity <= 0.0f) {
+    if (sprite.entry.width == 0 || sprite.entry.height == 0 || opacity <= 0.0f) {
         return;
     }
     const float inv_scale = 1.0f / std::max(scale_factor, 0.01f);
-    const float inv_atlas = 1.0f / static_cast<float>(TextAtlas::kColorAtlasSize);
     float x_px = pen_x_px + sprite.metrics.left;
     float y_px = baseline_y_px - sprite.metrics.top;
     if (snap_to_pixels) {
@@ -293,10 +284,7 @@ void push_emoji_sprite(GlassScene& scene,
     instance.y = y_px * inv_scale;
     instance.w = sprite.metrics.width * inv_scale;
     instance.h = sprite.metrics.height * inv_scale;
-    instance.u0 = static_cast<float>(sprite.atlas_x) * inv_atlas;
-    instance.v0 = static_cast<float>(sprite.atlas_y) * inv_atlas;
-    instance.u1 = static_cast<float>(sprite.atlas_x + sprite.atlas_width) * inv_atlas;
-    instance.v1 = static_cast<float>(sprite.atlas_y + sprite.atlas_height) * inv_atlas;
+    set_atlas_place(instance, sprite.entry);
     instance.opacity = opacity;
     instance.radius = 0.0f;
     instance.squircle_n = 4.0f;

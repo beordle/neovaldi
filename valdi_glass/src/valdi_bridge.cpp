@@ -734,7 +734,8 @@ static GlassInstance make_glass_instance(const GlassNode& n, float abs_x, float 
     g.vel_x = n.vel_x;
     g.vel_y = n.vel_y;
     // This tree has no glassMode: every glass takes the legacy default, by its blur.
-    set_glass_flags(g, n.material_flags, place_glass_surface(legacy_glass_is_lens(n.blur_lod), is_nested), is_nested, clip_id);
+    set_glass_flags(g, n.material_flags, place_glass_surface(legacy_glass_is_lens(n.blur_lod), is_nested), is_nested);
+    g.clip_id = clip_id;
     return g;
 }
 
@@ -820,6 +821,11 @@ void ValdiGlassTree::emit_node(uint64_t id,
         jg.v0 = n.image_v0;
         jg.u1 = n.image_u1;
         jg.v1 = n.image_v1;
+        if (n.jfa_shape_kind == kJfaShapeGlyphMask) {
+            // The attributes name a place in the atlas, not a picture: what is there now is what is meant.
+            const GlyphEntry* mask = atlas.use_glyph_at((jg.u0 + jg.u1) * 0.5f, (jg.v0 + jg.v1) * 0.5f);
+            jg.atlas_serial = mask != nullptr ? mask->serial : 0u;
+        }
         jg.bevel_width = n.bevel_width;
         jg.refract_strength = n.refract_strength;
         jg.blur_lod = n.blur_lod;
@@ -832,6 +838,7 @@ void ValdiGlassTree::emit_node(uint64_t id,
         jg.edr_specular_gain = n.edr_specular_gain;
         jg.vibrancy_lift = n.vibrancy_lift;
         jg.shape_kind = n.jfa_shape_kind;
+        jg.clip_id = clip_id;
         out_scene.push_jfa_glass(jg);
     } else if (n.kind == NodeKind::PolyImageView) {
         PolySpriteInstance ps{};
@@ -909,24 +916,45 @@ void ValdiGlassTree::emit_node(uint64_t id,
         q.y = abs_y;
         q.w = n.frame.w;
         q.h = n.frame.h;
-        q.r0 = q.r1 = q.r2 = q.r3 = n.corner_radius;
-        q.fill_r = n.background_color.r;
-        q.fill_g = n.background_color.g;
-        q.fill_b = n.background_color.b;
-        q.fill_a = n.background_color.a;
-        Vec4 c2 = n.has_gradient ? n.background_color_end : n.background_color;
-        q.fill2_r = c2.r;
-        q.fill2_g = c2.g;
-        q.fill2_b = c2.b;
-        q.fill2_a = c2.a;
-        q.border_r = n.border_color.r;
-        q.border_g = n.border_color.g;
-        q.border_b = n.border_color.b;
-        q.border_a = n.border_color.a;
-        q.border_width = n.border_width;
+        q.radius = n.corner_radius;
+        q.edge_r = n.border_color.r;
+        q.edge_g = n.border_color.g;
+        q.edge_b = n.border_color.b;
+        q.edge_a = n.border_color.a;
         q.squircle_n = n.squircle_n;
-        q.grad_angle = n.grad_angle;
         q.clip_id = clip_id;
+        // This bridge's attributes say what a rectangle is in their values, and this is the one
+        // place that reads them so: a negative `borderWidth` with a visible `borderColor` is a
+        // glow that wide; with a `gradAngle` below -0.5 as well, an aura of the power that angle
+        // lies past -1 by, whose ring comes from the red, green and blue of `backgroundColor`
+        // (radius, centre u, centre v). A `gradAngle` above 0.5 is the diagonal gradient, and a
+        // `squircleN` of 4.5 the keycap. The scene is told the result, not the encoding.
+        const bool glows = n.border_width < -0.01f && n.border_color.a > 0.001f;
+        if (glows) {
+            q.edge_width = -n.border_width;
+            if (n.grad_angle < -0.5f) {
+                set_quad_mode(q, QuadMode::Aura);
+                q.aura_power = std::clamp(-n.grad_angle - 1.0f, 0.0f, 1.0f);
+                q.aura_burst_radius = n.background_color.r;
+                q.aura_burst_u = n.background_color.g;
+                q.aura_burst_v = n.background_color.b;
+            } else {
+                set_quad_mode(q, QuadMode::Glow);
+            }
+        } else {
+            q.fill_r = n.background_color.r;
+            q.fill_g = n.background_color.g;
+            q.fill_b = n.background_color.b;
+            q.fill_a = n.background_color.a;
+            const Vec4 c2 = n.has_gradient ? n.background_color_end : n.background_color;
+            q.fill2_r = c2.r;
+            q.fill2_g = c2.g;
+            q.fill2_b = c2.b;
+            q.fill2_a = c2.a;
+            q.edge_width = std::max(n.border_width, 0.0f);
+            if (n.grad_angle > 0.5f) q.flags |= kQuadDiagonalGradientBit;
+            if (std::fabs(n.squircle_n - 4.5f) < 0.05f) q.flags |= kQuadKeycapBit;
+        }
         out_scene.push_quad(q);
     }
 
@@ -1012,7 +1040,7 @@ void ValdiGlassTree::emit_node(uint64_t id,
             sb.y = thumb_y;
             sb.w = 4.0f;
             sb.h = thumb_h;
-            sb.r0 = sb.r1 = sb.r2 = sb.r3 = 2.0f;
+            sb.radius = 2.0f;
             sb.fill_r = sb.fill2_r = 1.0f;
             sb.fill_g = sb.fill2_g = 1.0f;
             sb.fill_b = sb.fill2_b = 1.0f;

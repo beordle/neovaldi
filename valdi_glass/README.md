@@ -26,7 +26,7 @@ TSX（valdi_tsx_app + glass_kit）
 | 路径 | 内容 |
 |---|---|
 | `abi/scene_abi.json` | 场景 ABI 的唯一来源：实例结构、枚举、标志位、Wasm 导出的头。C++、WGSL、JS、TS 各自用的常量由它生成或对它核对 |
-| `include/valdi_glass/`、`src/` | 引擎核心。`scene.hpp` / `scene.cpp`：场景（实例、批次、内容哈希）；`frame_plan.hpp` / `frame_plan.cpp`：帧规划器；`renderer.hpp` / `glass_renderer.cpp`：原生渲染器；`rhi.hpp`、`rhi_metal.mm`、`rhi_vulkan.cpp`：RHI；`text_atlas.hpp`、`text_atlas_macos.mm`、`text_atlas_wasm.cpp`：字形图集；`emoji_clusters.*`、`emoji_sprites.*`：彩色表情（哪些字符簇是表情，以及平台画出的位图的缓存，见下）；`scene_abi.hpp`、`scene_abi_check.hpp`：生成的 ABI 常量与静态断言；`valdi_bridge.*`：只有 macOS 宿主还在用的旧桥 |
+| `include/valdi_glass/`、`src/` | 引擎核心。`scene.hpp` / `scene.cpp`：场景（实例、批次、内容哈希）；`frame_plan.hpp` / `frame_plan.cpp`：帧规划器；`renderer.hpp` / `glass_renderer.cpp`：原生渲染器；`rhi.hpp`、`rhi_metal.mm`、`rhi_vulkan.cpp`：RHI；`text_atlas.hpp`、`text_atlas.cpp`：字形与图片的图集（条目、位置、淘汰），`text_atlas_macos.mm`、`text_atlas_wasm.cpp`：各平台自己的文字光栅化；`emoji_clusters.*`、`emoji_sprites.*`：彩色表情（哪些字符簇是表情，以及平台画出的位图的缓存，见下）；`scene_abi.hpp`、`scene_abi_check.hpp`：生成的 ABI 常量与静态断言；`valdi_bridge.*`：只有 macOS 宿主还在用的旧桥 |
 | `tests/` | `scene_test.cpp`、`frame_plan_test.cpp`、`emoji_test.cpp` |
 | `shaders/valdi_glass.wgsl` | 着色器的唯一来源。`web/valdi_glass.wgsl` 是指向它的符号链接 |
 | `host/` | 与平台无关的宿主核心：`EngineSession`（一个运行中的 Valdi 应用，画成 Glass 场景）、`IHostPlatform`（会话对平台的全部要求）、`SurfaceMetrics`、`PointerTimeline`、`RootSpec`。没有 Emscripten，没有 JNI。目前 Web 宿主建在它上面 |
@@ -44,8 +44,9 @@ TSX（valdi_tsx_app + glass_kit）
 
 ### 引擎里的几个部件
 
-- **场景**（`:valdi_glass_scene`）：没有依赖的纯数据层。`scene.hpp` 里的实例结构是手写的，成员、类型和次序由 `gen_scene_abi.mjs --check` 对 `scene_abi.json` 核对。
+- **场景**（`:valdi_glass_scene`）：没有依赖的纯数据层。`scene.hpp` 里的实例结构是手写的，成员、类型和次序由 `gen_scene_abi.mjs --check` 对 `scene_abi.json` 核对。一个实例怎么画写在它的标志字里，由建场景的一方说一次：玻璃是 `GlassFlags`（材质、表面模式），矩形是 `QuadFlags`（`QuadMode`：填充、辉光、流光；对角渐变；键帽）。规划器、渲染器和着色器只读标志，不从宽度的正负、曲率或角度去猜；`--check` 会拒绝着色器里这样的比较。裁剪不在标志字里：八种实例各有一个 32 位的 `clip_id` 字段（0 是不裁剪，否则是 `clips` 里的下标加一），距离场玻璃也一样。
 - **帧规划器**（`FramePlanner`，`frame_plan.hpp`）：对每个渲染器只做一次的决定都在这里：批次的绘制次序，何时把已画的内容截取为后面玻璃的背景、截取屏幕的哪一部分，哪些模糊通道构成这次截取，哪个批次读哪次截取，背景是重画还是沿用上一帧，建哪些 JFA 距离场。结果是一串步骤，渲染器持有步骤里点名的 GPU 资源并按次序执行。Web 端的合成器每帧通过 Wasm 导出的 `neovaldi_plan_frame` 取得计划并执行；原生渲染器默认也执行计划（`execute_plan`）。两端默认都保留 `Content`、`Composite` 两层，只重画变了的部分；回退开关：原生 `VALDI_GLASS_FRAME_PLAN=0`（旧路径 `encode_scene`）、`VALDI_GLASS_FRAME_PLAN_RETAIN=0`（计划路径但每帧整帧重画），Web 页面加 `?retain=0`。见 `tools/native_golden/README.md` 与 `PLAN.md` A4。
+- **图集**（`TextAtlas`，`text_atlas.hpp`）：两张固定大小的纹理，单色 R8 2048²（字形、矢量路径）与彩色 RGBA8 1024²（图片、表情），各 4 MB，不会增长。纹理从上到下分成搁板，搁板从左到右分成位置；没有空位时，最久没用过的一段相邻位置或相邻搁板让出来，够用为止，本帧用过的永远不让。所以每次使用都要告诉图集（`use`、`touch`）；自己留着条目指针的，`eviction_epoch()` 变了就得重新取。位置会换主人，条目的序号（`serial`）不会重复：`set_atlas_place` 把坐标和序号一起写进实例的 `atlas_serial`，序号参与实例哈希，所以保留层、保留的背景和距离场里凡是画过旧主人的地方都会重画，别处不受影响。长边超过 512 像素的图片按光强平均缩到 508 像素。本帧要用的东西真的放不下时，缺了什么记在 `shortfall()` 里，由宿主报错；如果只是摆放零碎造成的（面积够），下一帧整张重排一次（`wants_frame()`）。
 - **宿主核心**（`//valdi_glass/host:host_core`）：`EngineSession` 按约定是单线程的，创建它的线程就是它的引擎线程。宿主给它表面的尺寸和输入，每帧推进一次，把返回的场景呈现出来（`FrameResult::changed` 为假时不必呈现）。
 - **彩色表情**：平台实现 `IHostPlatform::rasterizeEmoji` 就有彩色表情（不实现时表情按普通文字处理）。排版把每个表情簇单独成段，场景把它画成彩色图集里的一个精灵，位图每个簇每个字号只向平台要一次。目前 Web 宿主实现了它（`web/emoji_raster.mjs`）。
 - **绘图后端开关**：`--valdi_drawing_backend=glass`（`//bzl/valdi:drawing_backend`，默认 `skia`）让 `//snap_drawing:snap_drawing_cc` 与 `//valdi:valdi_snap_drawing` 把上游源码编译在 Skia 垫片上，并按 `skip_drawing/glass_backend.bzl` 换入 `skip_drawing/src/` 下的文件。
@@ -114,7 +115,7 @@ bazel run //valdi_glass/valdi_backend:valdi_glass_official_host
 
 | 检查 | 怎么跑（仓库根目录） | 在 CI 里 | 管什么 |
 |---|---|---|---|
-| 场景、帧规划、表情、宿主类型的单元测试 | `bazel test //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass:emoji_test //valdi_glass/host:host_types_test` | 是 | 场景的批次与哈希、规划器的步骤、表情簇的划分与位图缓存、表面度量与指针时钟 |
+| 场景、帧规划、图集、表情、宿主类型的单元测试 | `bazel test //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass:text_atlas_test //valdi_glass:emoji_test //valdi_glass/host:host_types_test` | 是 | 场景的批次与哈希、规划器的步骤、图集里谁让位给谁与放不下时的记录、表情簇的划分与位图缓存、表面度量与指针时钟 |
 | 属性契约 | `node valdi_glass/tools/check_glass_attributes.mjs` | 是 | `glass_kit/src/GlassAttributes.ts` 声明的属性名与 `SkipGlassLayers.cpp` 绑定的一致 |
 | 场景 ABI | `node valdi_glass/tools/gen_scene_abi.mjs --check` | 是 | 生成的文件没有过期；手写的声明（C++ 实例结构、WGSL 结构）与 `scene_abi.json` 一致 |
 | 分叉防漂移 | `valdi_glass/tools/check_skip_drawing_drift.sh` | 是 | `skip_drawing/src/` 里的文件与 `tools/skip_drawing_drift.allowlist` 记录的一致：不得有与上游相同的副本，覆盖文件与上游的差的大小也在记录里，变了就报。有意改动分叉时用 `--update` 重写记录 |

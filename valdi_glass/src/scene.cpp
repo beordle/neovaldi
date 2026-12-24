@@ -518,29 +518,28 @@ Rgb mesh_color(const MeshGradientInstance& mg, const Rgb corners[9], float u, fl
 Vec4 plain_quad_color(const QuadInstance& q, float u, float v) {
     const Rgb fill{q.fill_r, q.fill_g, q.fill_b};
     const Rgb fill2{q.fill2_r, q.fill2_g, q.fill2_b};
-    const float t = smooth01(q.grad_angle > 0.5f ? std::clamp((u + v) * 0.5f, 0.0f, 1.0f) : std::clamp(v, 0.0f, 1.0f));
+    const bool diagonal = (q.flags & kQuadDiagonalGradientBit) != 0u;
+    const float t = smooth01(diagonal ? std::clamp((u + v) * 0.5f, 0.0f, 1.0f) : std::clamp(v, 0.0f, 1.0f));
     const Rgb d{fill.r - fill2.r, fill.g - fill2.g, fill.b - fill2.b};
     const Rgb c = d.r * d.r + d.g * d.g + d.b * d.b > 1e-4f ? from_oklab(mix(to_oklab(fill), to_oklab(fill2), t))
                                                            : mix(fill, fill2, t);
     return {c.r, c.g, c.b, q.fill_a + (q.fill2_a - q.fill_a) * t};
 }
 
-// A rectangle the shader draws as its fill: no rotation (radii of (r, angle, 0, 0)), no border, no
-// glow or aura.
+// A rectangle the shader draws as its fill: a Fill that is not turned and has no border.
 bool is_plain_quad(const QuadInstance& q) {
-    const bool rotated = q.r1 != 0.0f && q.r2 == 0.0f && q.r3 == 0.0f;
-    return !rotated && q.grad_angle >= -0.5f && (std::fabs(q.border_width) <= 0.01f || q.border_a <= 0.001f);
+    return quad_mode(q) == QuadMode::Fill && q.rotation == 0.0f && (q.edge_width <= 0.01f || q.edge_a <= 0.001f);
 }
 
-// Whether `x`, `y` is inside the rectangle with the corner radii TL, TR, BR, BL. The corners are taken
-// as circles: a squircle differs from one by a point or so.
-bool in_rounded_rect(float x, float y, float rx, float ry, float rw, float rh, float tl, float tr, float br, float bl) {
+// Whether `x`, `y` is inside the rectangle with corners of `radius`. The corners are taken as
+// circles: a squircle differs from one by a point or so.
+bool in_rounded_rect(float x, float y, float rx, float ry, float rw, float rh, float radius) {
     const float lx = x - rx;
     const float ly = y - ry;
     if (lx < 0.0f || ly < 0.0f || lx > rw || ly > rh) return false;
     const bool left = lx < rw * 0.5f;
     const bool top = ly < rh * 0.5f;
-    const float r = std::min(std::max(top ? (left ? tl : tr) : (left ? bl : br), 0.0f), std::min(rw, rh) * 0.5f);
+    const float r = std::min(std::max(radius, 0.0f), std::min(rw, rh) * 0.5f);
     const float dx = r - (left ? lx : rw - lx);
     const float dy = r - (top ? ly : rh - ly);
     return dx <= 0.0f || dy <= 0.0f || dx * dx + dy * dy <= r * r;
@@ -628,7 +627,7 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
                     const Rect clip = clip_bounds(q.clip_id);
                     if (!is_plain_quad(q) || !counts(b.layer, {q.x, q.y, q.w, q.h}, clip)) continue;
                     for (int i = 0; i < kSamples; ++i) {
-                        if (!within(i, clip) || !in_rounded_rect(at(i), y, q.x, q.y, q.w, q.h, q.r0, q.r1, q.r2, q.r3)) continue;
+                        if (!within(i, clip) || !in_rounded_rect(at(i), y, q.x, q.y, q.w, q.h, q.radius)) continue;
                         const Vec4 c = plain_quad_color(q, (at(i) - q.x) / q.w, (y - q.y) / q.h);
                         colors[i] = mix(colors[i], {c.r, c.g, c.b}, std::clamp(c.a, 0.0f, 1.0f));
                     }
@@ -637,10 +636,10 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
                 // The body of each glass; the GlassFg batch that follows draws only its rim.
                 for (uint32_t k = b.offset; k < b.offset + b.count && k < glasses.size(); ++k) {
                     const GlassInstance& g = glasses[k];
-                    const Rect clip = clip_bounds((g.is_nested >> kGlassClipIdShift) & kGlassClipIdMask);
+                    const Rect clip = clip_bounds(g.clip_id);
                     if (!counts(b.layer, {g.x, g.y, g.w, g.h}, clip)) continue;
                     for (int i = 0; i < kSamples; ++i) {
-                        if (!within(i, clip) || !in_rounded_rect(at(i), y, g.x, g.y, g.w, g.h, g.radius, g.radius, g.radius, g.radius)) continue;
+                        if (!within(i, clip) || !in_rounded_rect(at(i), y, g.x, g.y, g.w, g.h, g.radius)) continue;
                         colors[i] = glass_body_color(g, colors[i], (y - g.y) / g.h);
                     }
                 }
@@ -683,26 +682,17 @@ uint64_t GlassScene::instance_hash(BatchKind kind, uint32_t index) const {
         case BatchKind::PolySprite: found = clipped(poly_sprites); break;
         case BatchKind::VariableBlur: found = clipped(var_blurs); break;
         case BatchKind::MeshGradient: found = clipped(mesh_grads); break;
+        // A glass is lit by the pointer wherever it is.
         case BatchKind::GlassBg:
-        case BatchKind::GlassFg: {
-            if (index >= glasses.size()) break;
-            // A glass keeps its clip id in its flags word.
-            GlassInstance g = glasses[index];
-            const uint32_t clip = (g.is_nested >> kGlassClipIdShift) & kGlassClipIdMask;
-            g.is_nested &= ~(kGlassClipIdMask << kGlassClipIdShift);
-            h.value(g);
-            hash_clip_chain(h, clips, clip);
+        case BatchKind::GlassFg:
+            found = clipped(glasses);
             h.value(pointer_x);
             h.value(pointer_y);
-            found = true;
             break;
-        }
         case BatchKind::JfaGlass:
-            if (index >= jfa_glasses.size()) break;
-            h.value(jfa_glasses[index]); // Not clipped.
+            found = clipped(jfa_glasses);
             h.value(pointer_x);
             h.value(pointer_y);
-            found = true;
             break;
     }
     if (!found) return 0;

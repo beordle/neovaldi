@@ -151,15 +151,10 @@ size_t instance_count(const GlassScene& scene, BatchKind kind) {
     return 0;
 }
 
-// What a layer's picture is drawn from besides the scene: the glyph atlas as it is packed, and
-// the texture the renderer draws poly sprites without an external texture from.
-constexpr uint32_t kAtlasUseGlyphs = 1u;
-constexpr uint32_t kAtlasUseDefaultSpriteTexture = 2u;
-
 } // namespace
 
 bool FramePlanner::JfaFieldKey::operator==(const JfaFieldKey& o) const {
-    return shape_kind == o.shape_kind && atlas_epoch == o.atlas_epoch && std::memcmp(uv, o.uv, sizeof(uv)) == 0;
+    return shape_kind == o.shape_kind && atlas_serial == o.atlas_serial && std::memcmp(uv, o.uv, sizeof(uv)) == 0;
 }
 
 namespace {
@@ -447,7 +442,6 @@ uint32_t FramePlanner::jfa_slot_for(const JfaFieldKey& key, bool& build) {
 void FramePlanner::draw_jfa(const GlassScene& scene,
                             const DrawBatch& batch,
                             FramePyramid backdrop,
-                            uint32_t atlas_epoch,
                             const DrawInto& into) {
     for (size_t k = batch.offset; k < static_cast<size_t>(batch.offset) + batch.count && k < scene.jfa_glasses.size(); ++k) {
         const JfaGlassInstance& jg = scene.jfa_glasses[k];
@@ -458,7 +452,7 @@ void FramePlanner::draw_jfa(const GlassScene& scene,
         JfaFieldKey key;
         key.shape_kind = jg.shape_kind;
         if (jg.shape_kind == kJfaShapeGlyphMask) {
-            key.atlas_epoch = atlas_epoch;
+            key.atlas_serial = jg.atlas_serial;
             key.uv[0] = jg.u0;
             key.uv[1] = jg.v0;
             key.uv[2] = jg.u1;
@@ -487,7 +481,6 @@ void FramePlanner::draw_jfa(const GlassScene& scene,
 bool FramePlanner::draw_batch(const GlassScene& scene,
                               uint32_t batch_index,
                               FramePyramid backdrop,
-                              uint32_t atlas_epoch,
                               const DrawInto& into) {
     const DrawBatch& b = scene.batches[batch_index];
     if (!batch_draws_[batch_index]) return false;
@@ -499,7 +492,7 @@ bool FramePlanner::draw_batch(const GlassScene& scene,
             draw_glass(scene, batch_index, backdrop, into);
             break;
         case BatchKind::JfaGlass:
-            draw_jfa(scene, b, backdrop, atlas_epoch, into);
+            draw_jfa(scene, b, backdrop, into);
             break;
         case BatchKind::Shadow:
         case BatchKind::Quad:
@@ -540,12 +533,11 @@ FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, B
             if (index >= scene.quads.size()) return {};
             const QuadInstance& q = scene.quads[index];
             double pad = kQuadDrawPadPts;
-            if (q.border_width < 0.0f) {
-                pad = -static_cast<double>(q.border_width) * (q.grad_angle < -0.5f ? 1.65 : 1.0) + kQuadGlowDrawPadPts;
+            const QuadMode mode = quad_mode(q);
+            if (mode != QuadMode::Fill) {
+                pad = static_cast<double>(q.edge_width) * (mode == QuadMode::Aura ? 1.65 : 1.0) + kQuadGlowDrawPadPts;
             }
-            // A quad whose last two radii are zero is turned by the second.
-            const bool is_turned = q.r2 == 0.0f && q.r3 == 0.0f && q.r1 != 0.0f;
-            return pixel_rect(scene, turned(padded(rect_of<RectD>(q), pad), is_turned), 0.0, 0.0);
+            return pixel_rect(scene, turned(padded(rect_of<RectD>(q), pad), q.rotation != 0.0f), 0.0, 0.0);
         }
         case BatchKind::Shadow: {
             if (index >= scene.shadows.size()) return {};
@@ -603,20 +595,11 @@ bool FramePlanner::is_quarter_res_wallpaper(const GlassScene& scene, const DrawB
     return mg.x <= 0.5f && mg.y <= 0.5f && mg.w >= scene.viewport_w - 0.5f && mg.h >= scene.viewport_h - 0.5f && mg.radius <= 0.5f;
 }
 
-// kAtlasUse* of what a layer draws.
-uint32_t FramePlanner::atlas_use(const GlassScene& scene, CompositorLayer layer) {
-    uint32_t use = 0;
-    for (const DrawBatch& b : scene.batches) {
-        if (b.layer != layer || !is_drawn_batch(b)) continue;
-        if (b.kind == BatchKind::MonoSprite) use |= kAtlasUseGlyphs;
-        if (b.kind == BatchKind::PolySprite && b.texture_id == 0) use |= kAtlasUseGlyphs | kAtlasUseDefaultSpriteTexture;
-        if (b.kind == BatchKind::JfaGlass) {
-            for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < scene.jfa_glasses.size(); ++k) {
-                if (scene.jfa_glasses[k].shape_kind == kJfaShapeGlyphMask) use |= kAtlasUseGlyphs;
-            }
-        }
-    }
-    return use;
+// Whether a layer has poly sprites that are drawn from the renderer's own texture.
+bool FramePlanner::uses_default_sprite_texture(const GlassScene& scene, CompositorLayer layer) {
+    return std::any_of(scene.batches.begin(), scene.batches.end(), [layer](const DrawBatch& b) {
+        return b.layer == layer && is_drawn_batch(b) && b.kind == BatchKind::PolySprite && b.texture_id == 0;
+    });
 }
 
 // Whether a glass of this Content batch lies over a content glass drawn before it.
@@ -704,7 +687,7 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
             // Everything above the background reads it, so it is captured whole, and kept: before
             // the first thing that is drawn over it.
             capture(FramePyramid::Background, nullptr, target);
-            hold_background(scene, background, inputs.atlas_epoch);
+            hold_background(scene, background);
             background_captured = true;
             drawn_over_background = false;
         }
@@ -754,7 +737,7 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
             start.dst = static_cast<uint32_t>(target);
             continue;
         }
-        if (draw_batch(scene, static_cast<uint32_t>(bi), backdrop, inputs.atlas_epoch, into)) drawn_over_background = true;
+        if (draw_batch(scene, static_cast<uint32_t>(bi), backdrop, into)) drawn_over_background = true;
     }
     return background_captured;
 }
@@ -776,11 +759,9 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
     quarter_res_wallpaper_ = inputs.quarter_res_wallpaper;
     pyramid_levels_are_targets_ = levels_are_targets;
     damage_tile_px_ = inputs.damage_tile_px;
-    // A kept background that was drawn from the glyph atlas is of the packing it was drawn
-    // with, and one with poly sprites of the renderer's own texture is of that texture.
-    if (held_background_ != 0 &&
-        ((held_background_atlas_use_ != 0 && held_background_atlas_epoch_ != inputs.atlas_epoch) ||
-         ((held_background_atlas_use_ & kAtlasUseDefaultSpriteTexture) != 0 && (inputs.lost & kFrameLostSpriteTexture) != 0))) {
+    // A kept background with poly sprites of the renderer's own texture is of that texture. (Which
+    // glyph or picture an instance shows is part of the instance: its atlas_serial.)
+    if (held_background_ != 0 && held_background_uses_sprite_texture_ && (inputs.lost & kFrameLostSpriteTexture) != 0) {
         held_background_ = 0;
         forget_layers();
     }
@@ -832,7 +813,7 @@ bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch
     for (uint32_t k = 0; k < batch.count && (batch.offset + k) < scene.quads.size(); ++k) {
         const QuadInstance& q = scene.quads[batch.offset + k];
         const float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b, da = q.fill_a - q.fill2_a;
-        if (q.border_width < -0.01f || std::fabs(q.squircle_n - 4.5f) < 0.06f || (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
+        if (quad_mode(q) != QuadMode::Fill || (q.flags & kQuadKeycapBit) != 0u || (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
             return false;
         }
     }
@@ -840,11 +821,10 @@ bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch
 }
 
 // The Background pyramid holds the background of `scene`, whose background_hash() is
-// `background`, drawn with the atlas packing `atlas_epoch`.
-void FramePlanner::hold_background(const GlassScene& scene, uint64_t background, uint32_t atlas_epoch) {
+// `background`.
+void FramePlanner::hold_background(const GlassScene& scene, uint64_t background) {
     held_background_ = background;
-    held_background_atlas_use_ = atlas_use(scene, CompositorLayer::Background);
-    held_background_atlas_epoch_ = atlas_epoch;
+    held_background_uses_sprite_texture_ = uses_default_sprite_texture(scene, CompositorLayer::Background);
 }
 
 void FramePlanner::forget_layers() {
@@ -1076,7 +1056,6 @@ void FramePlanner::redraw(const GlassScene& scene,
                           size_t end,
                           CompositorLayer layer,
                           FramePyramid backdrop,
-                          uint32_t atlas_epoch,
                           const DrawInto& into) {
     size_t next = 0;
     for (size_t bi = first; bi < end && bi < scene.batches.size(); ++bi) {
@@ -1087,7 +1066,7 @@ void FramePlanner::redraw(const GlassScene& scene,
         for (; next < items.size() && items[next].batch == bi; ++next) {
             if (pixels_intersect(items[next].bounds, into.rect)) reaches = true;
         }
-        if (reaches) draw_batch(scene, static_cast<uint32_t>(bi), backdrop, atlas_epoch, into);
+        if (reaches) draw_batch(scene, static_cast<uint32_t>(bi), backdrop, into);
     }
 }
 
@@ -1095,10 +1074,8 @@ void FramePlanner::redraw(const GlassScene& scene,
 // [0, overlay_first) are its Background and Content layers and the rest its Overlay layer.
 void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs& inputs, size_t overlay_first) {
     const size_t batch_count = scene.batches.size();
-    // A glyph instance means another glyph after the atlas was packed again, and a target of
-    // another size is another target.
-    if (layers_atlas_epoch_ != inputs.atlas_epoch || layers_target_.w != target_.w || layers_target_.h != target_.h) forget_layers();
-    layers_atlas_epoch_ = inputs.atlas_epoch;
+    // A target of another size is another target.
+    if (layers_target_.w != target_.w || layers_target_.h != target_.h) forget_layers();
     layers_target_ = target_;
 
     const PixelRect whole{0, 0, target_.w, target_.h, true};
@@ -1129,7 +1106,7 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
                 FramePlanStep& restore = step_with_rect(FrameStepKind::RestoreBackground, rect);
                 restore.pyramid = static_cast<uint32_t>(FramePyramid::Background);
                 restore.dst = static_cast<uint32_t>(FrameTarget::Content);
-                redraw(scene, items_scratch_, 0, overlay_first, CompositorLayer::Content, FramePyramid::Background, inputs.atlas_epoch,
+                redraw(scene, items_scratch_, 0, overlay_first, CompositorLayer::Content, FramePyramid::Background,
                        {FrameTarget::Content, rect});
             }
         } else {
@@ -1159,7 +1136,7 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
             // The overlay is the first thing to read the background: nothing of the Content
             // layer is drawn, so the Content target is the background.
             capture(FramePyramid::Background, nullptr, FrameTarget::Content);
-            hold_background(scene, background, inputs.atlas_epoch);
+            hold_background(scene, background);
         }
         const uint64_t overlay = scene.overlay_layer_hash();
         const bool overlay_changed = !(composite_held_ && overlay != 0 && held_overlay_ == overlay);
@@ -1230,7 +1207,7 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
                 PixelRect reach_of_overlay;
                 for (const LayerItem& item : items_scratch_) pixels_add(reach_of_overlay, item.bounds);
                 if (reach_of_overlay.any) {
-                    redraw(scene, items_scratch_, overlay_first, batch_count, CompositorLayer::Overlay, backdrop, inputs.atlas_epoch,
+                    redraw(scene, items_scratch_, overlay_first, batch_count, CompositorLayer::Overlay, backdrop,
                            {FrameTarget::Composite, reach_of_overlay});
                 }
                 composite_damage_.assign(1, whole);
@@ -1239,7 +1216,7 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
                     FramePlanStep& copy = step_with_rect(FrameStepKind::CopyTarget, rect);
                     copy.src = static_cast<uint32_t>(FrameTarget::Content);
                     copy.dst = static_cast<uint32_t>(FrameTarget::Composite);
-                    redraw(scene, items_scratch_, overlay_first, batch_count, CompositorLayer::Overlay, backdrop, inputs.atlas_epoch,
+                    redraw(scene, items_scratch_, overlay_first, batch_count, CompositorLayer::Overlay, backdrop,
                            {FrameTarget::Composite, rect});
                 }
             }

@@ -29,13 +29,13 @@ GlassInstance glassAt(float x, float y, float w, float h, uint32_t mergeGroup = 
     g.blur_lod = 1.0f;
     g.edr_specular_gain = 1.0f;
     g.merge_group = mergeGroup;
-    set_glass_flags(g, 0, GlassSurfaceMode::Frosted, /*nested=*/false, 0);
+    set_glass_flags(g, 0, GlassSurfaceMode::Frosted, /*nested=*/false);
     return g;
 }
 
 // `g` with its flags stated again, as a scene builder states them.
 GlassInstance stated(GlassInstance g, uint32_t materialFlags, GlassSurfaceMode mode = GlassSurfaceMode::Frosted, bool nested = false) {
-    set_glass_flags(g, materialFlags, mode, nested, 0);
+    set_glass_flags(g, materialFlags, mode, nested);
     return g;
 }
 
@@ -328,7 +328,7 @@ TEST(FramePlan, ABackgroundTheRendererLostIsDrawnAgain) {
 
     FramePlanner planner;
     planOf(planner, scene);
-    EXPECT_EQ(planOf(planner, scene, {0, kFrameLostPyramids})[0], "clear");
+    EXPECT_EQ(planOf(planner, scene, {kFrameLostPyramids})[0], "clear");
     // And is held again after that.
     EXPECT_EQ(planOf(planner, scene)[0], "restore Background [0,0 400,800]");
 }
@@ -882,23 +882,28 @@ TEST(FramePlanJfa, AFieldIsBuiltOnceAndKept) {
     EXPECT_EQ(countOf(second, "jfa #2 field 0"), 1u);
 
     // A renderer that lost its fields has them built again.
-    EXPECT_EQ(countOf(planOf(planner, scene, {0, kFrameLostJfaFields}), "field"), 2u);
+    EXPECT_EQ(countOf(planOf(planner, scene, {kFrameLostJfaFields}), "field"), 2u);
 }
 
-TEST(FramePlanJfa, AGlyphFieldBelongsToItsPlaceInOnePackingOfTheAtlas) {
-    GlassScene scene = emptyScene();
-    scene.active_layer = CompositorLayer::Content;
-    scene.push_jfa_glass(jfaAt(10, kJfaShapeGlyphMask, 0.1f));
-    scene.push_jfa_glass(jfaAt(110, kJfaShapeGlyphMask, 0.5f));
-    scene.push_jfa_glass(jfaAt(210, kJfaShapeStar));
-
+TEST(FramePlanJfa, AGlyphFieldBelongsToTheGlyphNotToItsPlaceInTheAtlas) {
+    const auto scene = [](uint32_t firstGlyph) {
+        GlassScene s = emptyScene();
+        s.active_layer = CompositorLayer::Content;
+        JfaGlassInstance first = jfaAt(10, kJfaShapeGlyphMask, 0.1f);
+        first.atlas_serial = firstGlyph;
+        s.push_jfa_glass(first);
+        JfaGlassInstance second = jfaAt(110, kJfaShapeGlyphMask, 0.5f);
+        second.atlas_serial = 8;
+        s.push_jfa_glass(second);
+        s.push_jfa_glass(jfaAt(210, kJfaShapeStar));
+        return s;
+    };
     FramePlanner planner;
-    EXPECT_EQ(countOf(planOf(planner, scene, {/*atlas_epoch=*/1, 0}), "field"), 3u);
-    EXPECT_EQ(countOf(planOf(planner, scene, {1, 0}), "field"), 0u);
-    // The atlas was packed anew: the glyph fields are stale, the star is not.
-    const Lines repacked = planOf(planner, scene, {2, 0});
-    EXPECT_EQ(countOf(repacked, "field"), 2u);
-    EXPECT_EQ(countOf(repacked, "jfa #2 field 2"), 1u);
+    EXPECT_EQ(countOf(planOf(planner, scene(7)), "field"), 3u);
+    EXPECT_EQ(countOf(planOf(planner, scene(7)), "field"), 0u);
+    // Another glyph has taken the first one's place: its field is stale, the others are not.
+    EXPECT_EQ(countOf(planOf(planner, scene(9)), "field"), 1u);
+    EXPECT_EQ(countOf(planOf(planner, scene(9)), "field"), 0u);
 }
 
 TEST(FramePlanJfa, TheLeastRecentlyUsedFieldGivesWay) {
@@ -908,14 +913,14 @@ TEST(FramePlanJfa, TheLeastRecentlyUsedFieldGivesWay) {
     for (uint32_t i = 0; i < kJfaFieldSlots; ++i) {
         scene.push_jfa_glass(jfaAt(10, kJfaShapeGlyphMask, 0.1f * static_cast<float>(i)));
     }
-    EXPECT_EQ(countOf(planOf(planner, scene, {1, 0}), "field"), kJfaFieldSlots);
+    EXPECT_EQ(countOf(planOf(planner, scene), "field"), kJfaFieldSlots);
 
     // Glyph 0 is used again, then a new glyph comes: glyph 1 is now the oldest, in slot 1.
     GlassScene next = emptyScene();
     next.active_layer = CompositorLayer::Content;
     next.push_jfa_glass(jfaAt(10, kJfaShapeGlyphMask, 0.0f));
     next.push_jfa_glass(jfaAt(10, kJfaShapeGlyphMask, 0.95f));
-    EXPECT_EQ(planOf(planner, next, {1, 0}), (Lines{
+    EXPECT_EQ(planOf(planner, next), (Lines{
         "restore Background [0,0 400,800]", // Neither scene draws a background: it is the same.
         "jfa #0 field 0 reads Background",
         "field 1 of jfa #1", "jfa #1 field 1 reads Background",
@@ -936,7 +941,7 @@ TEST(FramePlanJfa, MoreFieldsThanSlotsRebuildOnlyTheOnesThatDoNotFit) {
     }
     ASSERT_EQ(kJfaFieldSlots, 8u);
 
-    const Lines first = only(planOf(planner, scene, {1, 0}), {"field"});
+    const Lines first = only(planOf(planner, scene), {"field"});
     EXPECT_EQ(first, (Lines{
         "field 0 of jfa #0", "field 1 of jfa #1", "field 2 of jfa #2", "field 3 of jfa #3", "field 4 of jfa #4",
         "field 5 of jfa #5", "field 6 of jfa #6", "field 7 of jfa #7",
@@ -944,7 +949,7 @@ TEST(FramePlanJfa, MoreFieldsThanSlotsRebuildOnlyTheOnesThatDoNotFit) {
     }));
 
     for (int frame = 2; frame <= 3; ++frame) {
-        const Lines next = only(planOf(planner, scene, {1, 0}), {"field", "jfa"});
+        const Lines next = only(planOf(planner, scene), {"field", "jfa"});
         EXPECT_EQ(next, (Lines{
             "field 0 of jfa #0", "jfa #0 field 0 reads Background",
             "jfa #1 field 1 reads Background", "jfa #2 field 2 reads Background", "jfa #3 field 3 reads Background",
@@ -960,8 +965,8 @@ TEST(FramePlanJfa, MoreFieldsThanSlotsRebuildOnlyTheOnesThatDoNotFit) {
     for (uint32_t i = 0; i < kJfaFieldSlots; ++i) {
         fewer.push_jfa_glass(jfaAt(10, kJfaShapeGlyphMask, 0.1f * static_cast<float>(i)));
     }
-    EXPECT_EQ(only(planOf(planner, fewer, {1, 0}), {"field"}), (Lines{"field 0 of jfa #0"}));
-    EXPECT_EQ(countOf(planOf(planner, fewer, {1, 0}), "field"), 0u);
+    EXPECT_EQ(only(planOf(planner, fewer), {"field"}), (Lines{"field 0 of jfa #0"}));
+    EXPECT_EQ(countOf(planOf(planner, fewer), "field"), 0u);
 }
 
 // Every field that does not fit goes through the one slot, and one drawn twice running is
@@ -974,9 +979,9 @@ TEST(FramePlanJfa, TheFieldsThatDoNotFitShareOneSlot) {
         scene.push_jfa_glass(jfaAt(10, kJfaShapeGlyphMask, 0.1f * static_cast<float>(i)));
     }
     scene.push_jfa_glass(jfaAt(60, kJfaShapeGlyphMask, 0.1f * static_cast<float>(kJfaFieldSlots + 1)));
-    planOf(planner, scene, {1, 0});
+    planOf(planner, scene);
 
-    EXPECT_EQ(only(planOf(planner, scene, {1, 0}), {"field"}), (Lines{
+    EXPECT_EQ(only(planOf(planner, scene), {"field"}), (Lines{
         "field 0 of jfa #0", "field 0 of jfa #8", "field 0 of jfa #9",
     }));
 }
@@ -1007,9 +1012,8 @@ TEST(FramePlan, EveryPlanEndsWithPresentAndNamesOnlyBatchesOfTheScene) {
 // ---------------------------------------------------------------------------------------------
 
 // What a renderer that keeps the Content and Composite targets tells the planner.
-FramePlanInputs keeping(uint32_t lost = 0, uint32_t atlasEpoch = 1, bool downOnly = false) {
+FramePlanInputs keeping(uint32_t lost = 0, bool downOnly = false) {
     FramePlanInputs in;
-    in.atlas_epoch = atlasEpoch;
     in.lost = lost;
     in.down_only_pyramid = downOnly;
     in.retained_layers = true;
@@ -1071,7 +1075,7 @@ TEST(FramePlanRetained, WithoutTheCapabilityNothingOfItIsInThePlan) {
     const GlassScene scene = pageUnderBar();
     FramePlanner planner;
     for (int frame = 0; frame < 2; ++frame) {
-        for (const FramePlanStep& step : planner.plan(scene, {1, 0})) {
+        for (const FramePlanStep& step : planner.plan(scene)) {
             const FrameStepKind kind = static_cast<FrameStepKind>(step.kind);
             EXPECT_NE(kind, FrameStepKind::CopyTarget);
             EXPECT_NE(kind, FrameStepKind::Damage);
@@ -1222,8 +1226,8 @@ TEST(FramePlanRetained, AShorterBlurChainReachesLessFar) {
     Page with;
     with.extraQuadY = 545.0f; // Felt to y = 610 by the down-only chain: the bar does not read there.
     FramePlanner planner;
-    planOf(planner, pageUnderBar(), keeping(0, 1, /*downOnly=*/true));
-    const Lines plan = planOf(planner, pageUnderBar(with), keeping(0, 1, /*downOnly=*/true));
+    planOf(planner, pageUnderBar(), keeping(0, /*downOnly=*/true));
+    const Lines plan = planOf(planner, pageUnderBar(with), keeping(0, /*downOnly=*/true));
     EXPECT_EQ(countOf(plan, "glass"), 0u);
     EXPECT_EQ(countOf(plan, "copy Content>Local"), 0u);
     EXPECT_EQ(only(plan, {"damage"}), (Lines{"damage [177,542 223,558]"}));
@@ -1313,19 +1317,42 @@ TEST(FramePlanRetained, LostPyramidsTakeTheLayersWithThem) {
     EXPECT_EQ(only(plan, {"damage"}), (Lines{"damage [0,0 400,800]"}));
 }
 
-TEST(FramePlanRetained, AnotherAtlasPackingOrTargetSizeKeepsNoLayer) {
+TEST(FramePlanRetained, AnotherTargetSizeKeepsNoLayer) {
     FramePlanner planner;
-    planOf(planner, pageUnderBar(), keeping(0, /*atlasEpoch=*/1));
-    Lines plan = planOf(planner, pageUnderBar(), keeping(0, /*atlasEpoch=*/2));
-    EXPECT_EQ(plan[0], "restore Background [0,0 400,800] into Content"); // No glyph in the background.
-    EXPECT_EQ(only(plan, {"damage"}), (Lines{"damage [0,0 400,800]"}));
-    EXPECT_EQ(planOf(planner, pageUnderBar(), keeping(0, 2)), (Lines{"present Composite"}));
+    planOf(planner, pageUnderBar(), keeping());
+    EXPECT_EQ(planOf(planner, pageUnderBar(), keeping()), (Lines{"present Composite"}));
 
     GlassScene larger = pageUnderBar();
     larger.viewport_w = 500.0f;
-    plan = planOf(planner, larger, keeping(0, 2));
+    const Lines plan = planOf(planner, larger, keeping());
     EXPECT_EQ(plan[0], "clear into Content");
     EXPECT_EQ(only(plan, {"damage"}), (Lines{"damage [0,0 500,800]"}));
+}
+
+// An atlas place that changes hands between two frames: the instance is the same but for its
+// serial. Only where it is drawn is redrawn, whichever kind of sprite it is.
+TEST(FramePlanRetained, AnotherPictureInTheSameAtlasPlaceIsDrawnAgain) {
+    const auto scene = [](uint32_t glyph, uint32_t picture) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        MonoSpriteInstance text = spriteAt(20, 20, 20, 30, kSpriteVibrancyNone);
+        text.atlas_serial = glyph;
+        s.push_mono_sprite(text);
+        PolySpriteInstance emoji{};
+        emoji.x = 200; emoji.y = 200; emoji.w = 30; emoji.h = 30;
+        emoji.atlas_serial = picture;
+        s.push_poly_sprite(emoji);
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(1, 2), keeping());
+    EXPECT_EQ(planOf(planner, scene(1, 2), keeping()), (Lines{"present Content"}));
+    const Lines glyph = planOf(planner, scene(3, 2), keeping());
+    EXPECT_EQ(countOf(glyph, "damage"), 1u);
+    EXPECT_EQ(only(glyph, {"damage"}), (Lines{"damage [19,19 41,51]"}));
+    const Lines picture = planOf(planner, scene(3, 4), keeping());
+    EXPECT_EQ(only(picture, {"damage"}), (Lines{"damage [199,199 231,231]"}));
 }
 
 TEST(FramePlanRetained, AChangeOfCapabilityKeepsNoLayer) {
@@ -1334,14 +1361,14 @@ TEST(FramePlanRetained, AChangeOfCapabilityKeepsNoLayer) {
     planOf(planner, scene, keeping());
     // A plan without retained layers draws into the scene target, which may be the texture of a
     // kept layer.
-    EXPECT_EQ(planOf(planner, scene, {1, 0}).back(), "present");
+    EXPECT_EQ(planOf(planner, scene).back(), "present");
     const Lines plan = planOf(planner, scene, keeping());
     EXPECT_EQ(only(plan, {"damage"}), (Lines{"damage [0,0 400,800]"}));
     EXPECT_EQ(countOf(plan, "glass"), 2u);
 
-    planOf(planner, scene, keeping(0, 1, /*downOnly=*/true));
-    EXPECT_EQ(planOf(planner, scene, keeping(0, 1, true)), (Lines{"present Composite"}));
-    EXPECT_EQ(only(planOf(planner, scene, keeping(0, 1, false)), {"damage"}), (Lines{"damage [0,0 400,800]"}));
+    planOf(planner, scene, keeping(0, /*downOnly=*/true));
+    EXPECT_EQ(planOf(planner, scene, keeping(0, true)), (Lines{"present Composite"}));
+    EXPECT_EQ(only(planOf(planner, scene, keeping(0, false)), {"damage"}), (Lines{"damage [0,0 400,800]"}));
 }
 
 TEST(FramePlanRetained, ThePointerRedrawsGlassAndNothingElse) {
@@ -1471,13 +1498,37 @@ TEST(FramePlanRetained, AnInstanceIsDamagedAsFarAsItsShaderDraws) {
         sh.color_a = tone;
         s.push_shadow(sh);
     }), (Lines{"damage [45,55 255,265]"}));
-    // A quad with a glow border of 10 points: 12 points beyond itself.
+    // A glow of 10 points: 12 points beyond its quad.
     EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
         QuadInstance q = quadAt(100, 100, 100, 100);
-        q.border_width = -10.0f;
-        q.border_a = tone;
+        set_quad_mode(q, QuadMode::Glow);
+        q.edge_width = 10.0f;
+        q.edge_a = tone;
         s.push_quad(q);
     }), (Lines{"damage [87,87 213,213]"}));
+    // An aura of 10 points: its ring reaches 1.65 times that, and 2 points more.
+    EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
+        QuadInstance q = quadAt(100, 100, 100, 100);
+        set_quad_mode(q, QuadMode::Aura);
+        q.edge_width = 10.0f;
+        q.edge_a = tone;
+        s.push_quad(q);
+    }), (Lines{"damage [80,80 220,220]"}));
+    // A border is inside the quad: a Fill with one reaches no further than a Fill without.
+    EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
+        QuadInstance q = quadAt(100, 100, 100, 100);
+        q.edge_width = 10.0f;
+        q.edge_a = tone;
+        s.push_quad(q);
+    }), (Lines{"damage [97,97 203,203]"}));
+    // A quad turned about its centre: the square of its diagonal (100 x 0 -> 100 x 100), and
+    // the 1.5 points every Fill has.
+    EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
+        QuadInstance q = quadAt(100, 150, 100, 0);
+        q.rotation = 0.5f;
+        q.fill_r = q.fill2_r = tone;
+        s.push_quad(q);
+    }), (Lines{"damage [97,97 203,203]"}));
     // A sprite turned about its centre: the square of its diagonal (100 x 0 -> 100 x 100).
     EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
         MonoSpriteInstance sp = spriteAt(100, 150, 100, 0, kSpriteVibrancyNone);
@@ -1654,9 +1705,9 @@ TEST(FramePlanRetained, ASceneOutOfLayerOrderIsPlannedWithoutKeptLayers) {
     planOf(planner, pageUnderBar(), keeping());
     // The same as a planner that was never asked to keep layers; both hold this background.
     FramePlanner plain;
-    planOf(plain, pageUnderBar(), {1, 0});
+    planOf(plain, pageUnderBar());
     const Lines plan = planOf(planner, interleaved, keeping());
-    EXPECT_EQ(plan, planOf(plain, interleaved, {1, 0}));
+    EXPECT_EQ(plan, planOf(plain, interleaved));
     EXPECT_EQ(plan, (Lines{"restore Background [0,0 400,800]", "quad #1x1 reads Background", "quad #2x1 reads Background", "present"}));
     // The scene target may be a kept layer's texture: the next frame in order starts over.
     EXPECT_EQ(only(planOf(planner, pageUnderBar(), keeping()), {"damage"}), (Lines{"damage [0,0 400,800]"}));
@@ -1774,19 +1825,68 @@ TEST(LayerHash, ClipsCountByValueAndOnlyWhereTheLayerIsDrawnThroughThem) {
     EXPECT_EQ(only(planOf(planner, scene(120, true), keeping()), {"damage"}), (Lines{"damage [97,97 303,303]"}));
 }
 
-TEST(LayerHash, AGlassClipIsInItsFlags) {
+TEST(LayerHash, AGlassIsHashedWithItsClipByValue) {
     const auto scene = [](float clipX) {
         GlassScene s = emptyScene();
         pushWallpaper(s);
         const uint32_t clip = s.push_clip({clipX, 100.0f, 200.0f, 200.0f});
         s.active_layer = CompositorLayer::Content;
         GlassInstance g = glassAt(100, 100, 200, 200);
-        set_glass_flags(g, 0, GlassSurfaceMode::Frosted, /*nested=*/false, clip);
+        g.clip_id = clip;
         s.push_glass_fg(s.push_glass_bg(g));
         return s;
     };
     EXPECT_EQ(scene(100).content_layer_hash(), scene(100).content_layer_hash());
     EXPECT_NE(scene(120).content_layer_hash(), scene(100).content_layer_hash());
+}
+
+// A JFA glass is clipped like every other instance, so its clip is part of what it is drawn
+// from: by value, since a clip's id is only its place among the scene's clips.
+TEST(LayerHash, AJfaGlassIsHashedWithItsClipByValue) {
+    const auto scene = [](float clipX, int clipsBefore) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        for (int i = 0; i < clipsBefore; ++i) s.push_clip({0.0f, 0.0f, 10.0f, 10.0f});
+        const uint32_t clip = s.push_clip({clipX, 0.0f, 200.0f, 800.0f});
+        s.active_layer = CompositorLayer::Content;
+        JfaGlassInstance jg = jfaAt(100, kJfaShapeStar);
+        jg.clip_id = clip;
+        s.push_jfa_glass(jg);
+        return s;
+    };
+    EXPECT_EQ(scene(100, 0).content_layer_hash(), scene(100, 0).content_layer_hash());
+    EXPECT_NE(scene(120, 0).content_layer_hash(), scene(100, 0).content_layer_hash());
+    // Another layer's clips move the id and nothing else.
+    EXPECT_EQ(scene(100, 3).content_layer_hash(), scene(100, 0).content_layer_hash());
+    // Retained: a clip that moves across the glass redraws it.
+    FramePlanner planner;
+    planOf(planner, scene(100, 0), keeping());
+    EXPECT_EQ(planOf(planner, scene(100, 3), keeping()), (Lines{"present Content"}));
+    EXPECT_FALSE(only(planOf(planner, scene(120, 0), keeping()), {"jfa"}).empty());
+}
+
+// A scene can hold more clips than 16 bits count. A glass in the 70000th is drawn through that
+// one: the id is a whole word on every instance, so there is nothing to wrap.
+TEST(LayerHash, AGlassClipIdIsAWholeWord) {
+    const auto scene = [](float lastClipX) {
+        GlassScene s = emptyScene();
+        uint32_t clip = 0;
+        for (int i = 0; i < 70000; ++i) clip = s.push_clip({i == 69999 ? lastClipX : 0.0f, 0.0f, 200.0f, 800.0f});
+        s.active_layer = CompositorLayer::Content;
+        GlassInstance g = glassAt(100, 100, 200, 200);
+        g.clip_id = clip;
+        s.push_glass_fg(s.push_glass_bg(g));
+        JfaGlassInstance jg = jfaAt(100, kJfaShapeStar);
+        jg.clip_id = clip;
+        s.push_jfa_glass(jg);
+        return s;
+    };
+    const GlassScene a = scene(100.0f);
+    ASSERT_EQ(a.glasses[0].clip_id, 70000u);
+    EXPECT_EQ(a.clip_bounds(a.glasses[0].clip_id).x, 100.0f);
+    // Clip 70000 - 65536 = 4464 is another clip; moving the real one is what changes the hash.
+    EXPECT_NE(scene(120.0f).content_layer_hash(), a.content_layer_hash());
+    EXPECT_NE(scene(120.0f).instance_hash(BatchKind::JfaGlass, 0), a.instance_hash(BatchKind::JfaGlass, 0));
 }
 
 TEST(LayerHash, PaintOrderAndBatchesCount) {
@@ -1879,10 +1979,17 @@ TEST(FramePlanCull, AnInstanceIsOnTheTargetAsFarAsItsShaderDraws) {
     // for rounding).
     EXPECT_TRUE(drawn([](GlassScene& s) { s.push_quad(quadAt(-41, 100, 40, 40)); }));
     EXPECT_FALSE(drawn([](GlassScene& s) { s.push_quad(quadAt(-43, 100, 40, 40)); }));
-    // A glow border of 20 points reaches 22.
+    // A glow of 20 points reaches 22.
     EXPECT_TRUE(drawn([](GlassScene& s) {
         QuadInstance q = quadAt(-60, 100, 40, 40);
-        q.border_width = -20.0f;
+        set_quad_mode(q, QuadMode::Glow);
+        q.edge_width = 20.0f;
+        s.push_quad(q);
+    }));
+    // The same width as a border is inside the quad, which is off the screen.
+    EXPECT_FALSE(drawn([](GlassScene& s) {
+        QuadInstance q = quadAt(-60, 100, 40, 40);
+        q.edge_width = 20.0f;
         s.push_quad(q);
     }));
     // A shadow 100 points off the screen with a blur of 50 reaches 129: the native renderer's
@@ -2039,6 +2146,30 @@ TEST(FramePlanCapability, AQuadBatchSaysWhichPipelineDrawsItOnlyToARendererWithT
     for (const FramePlanStep& step : one.plan(scene)) EXPECT_EQ(step.variant, 0u);
 }
 
+// Which pipeline can draw a quad follows from its flags and its two fills. No width, curvature
+// or radius says anything about it.
+TEST(FramePlanCapability, AQuadIsSimpleByItsFlagsAndItsFills) {
+    const auto simple = [](const auto& change) {
+        GlassScene scene = emptyScene();
+        QuadInstance q = quadAt(20, 20, 40, 40);
+        change(q);
+        scene.push_quad(q);
+        return FramePlanner::quad_batch_is_simple(scene, scene.batches[0]);
+    };
+    EXPECT_TRUE(simple([](QuadInstance&) {}));
+    EXPECT_FALSE(simple([](QuadInstance& q) { set_quad_mode(q, QuadMode::Glow); }));
+    EXPECT_FALSE(simple([](QuadInstance& q) { set_quad_mode(q, QuadMode::Aura); }));
+    EXPECT_FALSE(simple([](QuadInstance& q) { q.flags |= kQuadKeycapBit; }));
+    EXPECT_FALSE(simple([](QuadInstance& q) { q.fill2_g = 1.0f; }));
+    // The direction of a gradient that is not there changes nothing, and a border is drawn by
+    // both pipelines.
+    EXPECT_TRUE(simple([](QuadInstance& q) { q.flags |= kQuadDiagonalGradientBit; }));
+    EXPECT_TRUE(simple([](QuadInstance& q) { q.edge_width = 2.0f; q.edge_a = 1.0f; }));
+    // What used to say "glow", "keycap" and "turned" in a number says nothing now.
+    EXPECT_TRUE(simple([](QuadInstance& q) { q.squircle_n = 4.5f; }));
+    EXPECT_TRUE(simple([](QuadInstance& q) { q.radius = 12.0f; q.rotation = 0.0f; }));
+}
+
 FramePlanInputs quarterRes() {
     FramePlanInputs in;
     in.quarter_res_wallpaper = true;
@@ -2166,30 +2297,22 @@ TEST(FramePlanCapability, AChangeOfCapabilityKeepsNothing) {
 // What a kept picture was drawn from besides the scene.
 // ---------------------------------------------------------------------------------------------
 
-TEST(FramePlanAtlas, ABackgroundWithGlyphsIsOfTheAtlasPackingItWasDrawnWith) {
-    const auto scene = [](bool glyphInBackground) {
+TEST(FramePlanAtlas, ABackgroundWithAGlyphIsOfThatGlyphNotOfItsPlaceInTheAtlas) {
+    const auto scene = [](uint32_t glyph) {
         GlassScene s = emptyScene();
         pushWallpaper(s);
-        if (glyphInBackground) s.push_mono_sprite(spriteAt(20, 20, 20, 30, kSpriteVibrancyNone));
+        MonoSpriteInstance text = spriteAt(20, 20, 20, 30, kSpriteVibrancyNone);
+        text.atlas_serial = glyph;
+        s.push_mono_sprite(text);
         s.active_layer = CompositorLayer::Content;
         s.push_quad(quadAt(100, 100, 40, 40));
         return s;
     };
-    const auto epoch = [](uint32_t e) {
-        FramePlanInputs in;
-        in.atlas_epoch = e;
-        return in;
-    };
-    // The same sprite, with the same atlas coordinates, is another glyph after a repacking.
     FramePlanner planner;
-    planOf(planner, scene(true), epoch(1));
-    EXPECT_EQ(planOf(planner, scene(true), epoch(1)).front(), "restore Background [0,0 400,800]");
-    EXPECT_EQ(planOf(planner, scene(true), epoch(2)).front(), "clear");
-    EXPECT_EQ(planOf(planner, scene(true), epoch(2)).front(), "restore Background [0,0 400,800]");
-    // A background drawn from the scene alone is kept across it.
-    FramePlanner plain;
-    planOf(plain, scene(false), epoch(1));
-    EXPECT_EQ(planOf(plain, scene(false), epoch(2)).front(), "restore Background [0,0 400,800]");
+    planOf(planner, scene(1));
+    EXPECT_EQ(planOf(planner, scene(1)).front(), "restore Background [0,0 400,800]");
+    EXPECT_EQ(planOf(planner, scene(2)).front(), "clear");
+    EXPECT_EQ(planOf(planner, scene(2)).front(), "restore Background [0,0 400,800]");
 }
 
 TEST(FramePlanAtlas, PolySpritesOfTheRenderersOwnTextureAreOfThatTexture) {

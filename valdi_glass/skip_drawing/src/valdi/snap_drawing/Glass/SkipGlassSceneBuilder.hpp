@@ -76,6 +76,7 @@ private:
                                      float opacity,
                                      uint32_t clipId,
                                      float squircleN,
+                                     uint32_t quadFlags,
                                      valdi_glass::GlassScene& outScene,
                                      valdi_glass::TextAtlas& atlas);
 

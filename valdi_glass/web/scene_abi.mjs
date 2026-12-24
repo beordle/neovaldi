@@ -46,6 +46,14 @@ export const QuadVariant = Object.freeze({
   Simple: 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
 });
 
+// What a quad draws, in the Mode bits of its flags. Whoever builds the scene says it; nothing downstream
+// works it out from a width, an angle or a curvature.
+export const QuadMode = Object.freeze({
+  Fill: 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
+  Glow: 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
+  Aura: 2, // a Glow in the moving colours of the aura, as strong as `aura_power`, with the ring `aura_burst_*` describes
+});
+
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
 export const FramePyramid = Object.freeze({
   Background: 0, // the finished Background layer; can outlive the frame
@@ -158,8 +166,6 @@ export const GlassFlags = Object.freeze({
   COMPACT_BIT: 0x1000,
   COMPACT_SHIFT: 12,
   COMPACT_MASK: 0x1, // its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics
-  CLIP_ID_SHIFT: 16,
-  CLIP_ID_MASK: 0xFFFF, // clip id
   MATERIAL_MASK: 0x1FE, // in place: what a glass is made of, without where it sits (the `materialFlags` attribute)
 });
 export const glassFlagsNested = flags => (flags & 0x1) !== 0;
@@ -169,7 +175,21 @@ export const glassFlagsZeroDispersion = flags => ((flags >>> 8) & 0x1) !== 0;
 export const glassFlagsSurfaceMode = flags => (flags >>> 9) & 0x3;
 export const glassFlagsPressBloom = flags => ((flags >>> 11) & 0x1) !== 0;
 export const glassFlagsCompact = flags => ((flags >>> 12) & 0x1) !== 0;
-export const glassFlagsClipId = flags => (flags >>> 16) & 0xFFFF;
+
+// Layout of QuadInstance::flags.
+export const QuadFlags = Object.freeze({
+  MODE_SHIFT: 0,
+  MODE_MASK: 0x3, // what the quad draws
+  DIAGONAL_GRADIENT_BIT: 0x4,
+  DIAGONAL_GRADIENT_SHIFT: 2,
+  DIAGONAL_GRADIENT_MASK: 0x1, // a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
+  KEYCAP_BIT: 0x8,
+  KEYCAP_SHIFT: 3,
+  KEYCAP_MASK: 0x1, // a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+});
+export const quadFlagsMode = flags => flags & 0x3;
+export const quadFlagsDiagonalGradient = flags => ((flags >>> 2) & 0x1) !== 0;
+export const quadFlagsKeycap = flags => ((flags >>> 3) & 0x1) !== 0;
 
 // What the Wasm host exports: the frame header and one batch descriptor.
 
@@ -242,26 +262,25 @@ export const SceneHeader = Object.freeze({
   BATCHES_COUNT: 29,
   ATLAS_PTR: 30, // R8 glyph atlas pixels
   ATLAS_SIZE: 31,
-  ATLAS_DIRTY: 32,
-  ATLAS_DIRTY_Y0: 33,
-  ATLAS_DIRTY_Y1: 34,
-  ATLAS_EPOCH: 35,
-  COLOR_ATLAS_PTR: 36, // RGBA8 colour atlas pixels
-  COLOR_ATLAS_SIZE: 37,
-  COLOR_ATLAS_DIRTY: 38,
-  FRAME_SEQ: 39,
-  BACKGROUND_HASH_LO: 40, // GlassScene::background_hash(), low word; both words zero when not reusable
-  BACKGROUND_HASH_HI: 41,
-  TARGET_W: 42, // FramePlanner::target_size: the scene target in pixels
-  TARGET_H: 43,
-  PLAN_PTR: 44, // FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned
-  PLAN_COUNT: 45,
-  EDGE_TOP_R: 46, // GlassScene::edge_colors(): the surface along its top edge behind its content, sRGB as presented, 0 to 1
-  EDGE_TOP_G: 47,
-  EDGE_TOP_B: 48,
-  EDGE_BOTTOM_R: 49, // the same along the bottom edge
-  EDGE_BOTTOM_G: 50,
-  EDGE_BOTTOM_B: 51,
+  ATLAS_DIRTY_Y0: 32, // rows [y0, y1) differ from what was last uploaded; none when y1 is y0
+  ATLAS_DIRTY_Y1: 33,
+  COLOR_ATLAS_PTR: 34, // RGBA8 colour atlas pixels
+  COLOR_ATLAS_SIZE: 35,
+  COLOR_ATLAS_DIRTY_Y0: 36,
+  COLOR_ATLAS_DIRTY_Y1: 37,
+  FRAME_SEQ: 38,
+  BACKGROUND_HASH_LO: 39, // GlassScene::background_hash(), low word; both words zero when not reusable
+  BACKGROUND_HASH_HI: 40,
+  TARGET_W: 41, // FramePlanner::target_size: the scene target in pixels
+  TARGET_H: 42,
+  PLAN_PTR: 43, // FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned
+  PLAN_COUNT: 44,
+  EDGE_TOP_R: 45, // GlassScene::edge_colors(): the surface along its top edge behind its content, sRGB as presented, 0 to 1
+  EDGE_TOP_G: 46,
+  EDGE_TOP_B: 47,
+  EDGE_BOTTOM_R: 48, // the same along the bottom edge
+  EDGE_BOTTOM_G: 49,
+  EDGE_BOTTOM_B: 50,
 });
 
 // The instance arrays, as the scene builder fills them and the shader reads them.
@@ -278,32 +297,34 @@ export const ClipRect = Object.freeze({
   PARENT: 6,
 });
 export const QuadInstance = Object.freeze({
-  BYTES: 96,
-  WORDS: 24,
+  BYTES: 112,
+  WORDS: 28,
   X: 0,
   Y: 1,
   W: 2,
   H: 3,
-  R0: 4,
-  R1: 5,
-  R2: 6,
-  R3: 7,
-  FILL_R: 8,
-  FILL_G: 9,
-  FILL_B: 10,
-  FILL_A: 11,
-  FILL2_R: 12,
-  FILL2_G: 13,
-  FILL2_B: 14,
-  FILL2_A: 15,
-  BORDER_R: 16,
-  BORDER_G: 17,
-  BORDER_B: 18,
-  BORDER_A: 19,
-  BORDER_WIDTH: 20,
-  SQUIRCLE_N: 21,
-  GRAD_ANGLE: 22,
-  CLIP_ID: 23,
+  FILL_R: 4,
+  FILL_G: 5,
+  FILL_B: 6,
+  FILL_A: 7,
+  FILL2_R: 8,
+  FILL2_G: 9,
+  FILL2_B: 10,
+  FILL2_A: 11,
+  EDGE_R: 12,
+  EDGE_G: 13,
+  EDGE_B: 14,
+  EDGE_A: 15,
+  RADIUS: 16,
+  SQUIRCLE_N: 17,
+  ROTATION: 18,
+  EDGE_WIDTH: 19,
+  AURA_BURST_U: 20,
+  AURA_BURST_V: 21,
+  AURA_BURST_RADIUS: 22,
+  AURA_POWER: 23,
+  CLIP_ID: 24,
+  FLAGS: 25,
 });
 export const ShadowInstance = Object.freeze({
   BYTES: 64,
@@ -343,6 +364,7 @@ export const MonoSpriteInstance = Object.freeze({
   CLIP_ID: 12,
   ROTATION: 13,
   VIBRANCY: 14,
+  ATLAS_SERIAL: 15,
 });
 export const PolySpriteInstance = Object.freeze({
   BYTES: 64,
@@ -360,10 +382,11 @@ export const PolySpriteInstance = Object.freeze({
   SQUIRCLE_N: 10,
   CLIP_ID: 11,
   ROTATION: 12,
+  ATLAS_SERIAL: 13,
 });
 export const GlassInstance = Object.freeze({
-  BYTES: 96,
-  WORDS: 24,
+  BYTES: 112,
+  WORDS: 28,
   X: 0,
   Y: 1,
   W: 2,
@@ -388,10 +411,11 @@ export const GlassInstance = Object.freeze({
   VEL_X: 21,
   VEL_Y: 22,
   IS_NESTED: 23,
+  CLIP_ID: 24,
 });
 export const JfaGlassInstance = Object.freeze({
-  BYTES: 80,
-  WORDS: 20,
+  BYTES: 96,
+  WORDS: 24,
   X: 0,
   Y: 1,
   W: 2,
@@ -412,6 +436,8 @@ export const JfaGlassInstance = Object.freeze({
   EDR_SPECULAR_GAIN: 17,
   VIBRANCY_LIFT: 18,
   SHAPE_KIND: 19,
+  CLIP_ID: 20,
+  ATLAS_SERIAL: 21,
 });
 export const VariableBlurInstance = Object.freeze({
   BYTES: 64,
@@ -478,8 +504,8 @@ export const GlassBatchUniforms = Object.freeze({
   BLUR_SNAP_Y_UV: 9,
 });
 export const JfaUniforms = Object.freeze({
-  BYTES: 48,
-  WORDS: 12,
+  BYTES: 56,
+  WORDS: 14,
   TEX_SIZE: 0, // vec2<f32>
   INV_TEX_SIZE: 2, // vec2<f32>
   VIEWPORT_PTS: 4, // vec2<f32>
@@ -487,6 +513,7 @@ export const JfaUniforms = Object.freeze({
   POINTER_UV: 8, // vec2<f32>
   JUMP_STEP: 10,
   INST_INDEX: 11,
+  INV_SCALE: 12, // points per pixel: the width a clip's rounded edge is softened over, as on every other instance
 });
 
 // Every instance starts with its rectangle in points, so it can be read without knowing the

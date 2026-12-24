@@ -9,6 +9,7 @@ e_overlay_vibrant_glass_near 720x1280 mean=93.38,98.76,116.57 hash=094d52e79164c
 f_jfa_two_glyphs 720x1280 mean=146.11,117.04,169.54 hash=913d9dfdf09ab2a2
 f_jfa_cross_alone 720x1280 mean=145.46,116.01,169.50 hash=00e585b99a51b39e
 f_jfa_none 720x1280 mean=145.26,115.57,169.19 hash=8e8d6d9f26f8254d
+f_jfa_clipped 720x1280 mean=145.05,114.99,169.46 hash=72b72a67126cc9b8
 g_alpha_gradient 720x1280 mean=130.44,105.30,151.54 hash=0b6bfcc4aaba101e
 g_alpha_gradient_none 720x1280 mean=144.46,113.99,169.07 hash=3f5e491b55d3b175
 h_clipped_background 720x1280 mean=165.46,138.44,173.48 hash=8a69defad9ddc108
@@ -173,6 +174,15 @@ ab_overlapping_2 720x1280 mean=151.37,122.94,168.74 hash=03a9e5ce25408437
 ab_overlapping_3 720x1280 mean=152.61,127.89,168.55 hash=33349445e7a9acc0
 ab_overlapping_6 720x1280 mean=155.19,135.28,176.91 hash=92259e8b623a589c
 ab_overlapping_star_5 720x1280 mean=163.58,140.62,179.80 hash=34959c64f7965eb6
+ac_seq_atlas_evicts.f1 720x1280 mean=195.34,182.45,201.83 hash=df36de99b8a9f7d7
+ac_seq_atlas_evicts.f2_other_picture 720x1280 mean=189.95,184.80,198.43 hash=c85249538e681ef8
+ac_seq_atlas_evicts.f2_other_picture retained-vs-fresh max=1 count=1 box=x504-505,y724-725 px
+ac_seq_atlas_evicts.f3_other_mask 720x1280 mean=189.95,184.80,198.43 hash=2aeb41aba4eec32b
+ac_seq_atlas_evicts.f3_other_mask retained-vs-fresh max=141 count=41618 box=x381-619,y724-978 px
+ac_seq_atlas_evicts.f4_same 720x1280 mean=189.95,184.80,198.43 hash=2aeb41aba4eec32b
+ac_seq_atlas_evicts.f4_same retained-vs-fresh max=141 count=41618 box=x381-619,y724-978 px
+ac_seq_atlas_evicts.f5_first_ones_return 720x1280 mean=195.34,182.45,201.83 hash=df36de99b8a9f7d7
+ac_seq_atlas_evicts.f5_first_ones_return retained-vs-fresh identical
 i_seq_dock_moves f3-vs-f1 identical
 finding A2#1-overlay-lifted-above-later-content OBSERVED | where a later blue Content quad overlaps an earlier red Overlay quad the frame is (244,0,0) (blue in scene order)
 finding A2#3-overlay-vibrant-text-without-glass OBSERVED | affordance bar on a white panel: no overlay glass (140,141,144), glass right above it (226,226,226) (the bar should be the same in both)

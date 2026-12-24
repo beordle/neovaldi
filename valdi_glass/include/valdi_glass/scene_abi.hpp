@@ -62,6 +62,14 @@ enum class QuadVariant : uint32_t {
     Simple = 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
 };
 
+// What a quad draws, in the Mode bits of its flags. Whoever builds the scene says it; nothing downstream
+// works it out from a width, an angle or a curvature.
+enum class QuadMode : uint32_t {
+    Fill = 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
+    Glow = 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
+    Aura = 2, // a Glow in the moving colours of the aura, as strong as `aura_power`, with the ring `aura_burst_*` describes
+};
+
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
 enum class FramePyramid : uint32_t {
     Background = 0, // the finished Background layer; can outlive the frame
@@ -156,7 +164,6 @@ constexpr uint32_t kSpriteVibrancyAffordance = 2u; // luminance-inverted overlay
 //   bits 9..10   how the glass shows its backdrop
 //   bit 11       its specular gain is above PressBloomOnsetGain: it shows the press bloom
 //   bit 12       its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics
-//   bits 16..31  clip id
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kGlassNestedBit = 0x1u;
 constexpr uint32_t kGlassNestedShift = 0;
@@ -176,10 +183,22 @@ constexpr uint32_t kGlassPressBloomMask = 0x1u;
 constexpr uint32_t kGlassCompactBit = 0x1000u;
 constexpr uint32_t kGlassCompactShift = 12;
 constexpr uint32_t kGlassCompactMask = 0x1u;
-constexpr uint32_t kGlassClipIdShift = 16;
-constexpr uint32_t kGlassClipIdMask = 0xFFFFu;
 // In place, bits 1..8: what a glass is made of, without where it sits (the `materialFlags` attribute).
 constexpr uint32_t kGlassMaterialMask = 0x1FEu;
+
+// Layout of QuadInstance::flags.
+//   bits 0..1    what the quad draws
+//   bit 2        a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
+//   bit 3        a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+// A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
+constexpr uint32_t kQuadModeShift = 0;
+constexpr uint32_t kQuadModeMask = 0x3u;
+constexpr uint32_t kQuadDiagonalGradientBit = 0x4u;
+constexpr uint32_t kQuadDiagonalGradientShift = 2;
+constexpr uint32_t kQuadDiagonalGradientMask = 0x1u;
+constexpr uint32_t kQuadKeycapBit = 0x8u;
+constexpr uint32_t kQuadKeycapShift = 3;
+constexpr uint32_t kQuadKeycapMask = 0x1u;
 
 // What the Wasm host exports to the Web compositor (web/scene_abi.mjs has the same layout as
 // word indices). Every member is one 32-bit word.
@@ -253,28 +272,28 @@ struct alignas(8) WasmSceneHeader {
     uint32_t batches_count;         // [29]
     uint32_t atlas_ptr;             // [30] R8 glyph atlas pixels
     uint32_t atlas_size;            // [31]
-    uint32_t atlas_dirty;           // [32]
-    uint32_t atlas_dirty_y0;        // [33]
-    uint32_t atlas_dirty_y1;        // [34]
-    uint32_t atlas_epoch;           // [35]
-    uint32_t color_atlas_ptr;       // [36] RGBA8 colour atlas pixels
-    uint32_t color_atlas_size;      // [37]
-    uint32_t color_atlas_dirty;     // [38]
-    uint32_t frame_seq;             // [39]
-    uint32_t background_hash_lo;    // [40] GlassScene::background_hash(), low word; both words zero when not reusable
-    uint32_t background_hash_hi;    // [41]
-    uint32_t target_w;              // [42] FramePlanner::target_size: the scene target in pixels
-    uint32_t target_h;              // [43]
-    uint32_t plan_ptr;              // [44] FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned
-    uint32_t plan_count;            // [45]
-    float edge_top_r;               // [46] GlassScene::edge_colors(): the surface along its top edge behind its content, sRGB as presented, 0 to 1
-    float edge_top_g;               // [47]
-    float edge_top_b;               // [48]
-    float edge_bottom_r;            // [49] the same along the bottom edge
-    float edge_bottom_g;            // [50]
-    float edge_bottom_b;            // [51]
+    uint32_t atlas_dirty_y0;        // [32] rows [y0, y1) differ from what was last uploaded; none when y1 is y0
+    uint32_t atlas_dirty_y1;        // [33]
+    uint32_t color_atlas_ptr;       // [34] RGBA8 colour atlas pixels
+    uint32_t color_atlas_size;      // [35]
+    uint32_t color_atlas_dirty_y0;  // [36]
+    uint32_t color_atlas_dirty_y1;  // [37]
+    uint32_t frame_seq;             // [38]
+    uint32_t background_hash_lo;    // [39] GlassScene::background_hash(), low word; both words zero when not reusable
+    uint32_t background_hash_hi;    // [40]
+    uint32_t target_w;              // [41] FramePlanner::target_size: the scene target in pixels
+    uint32_t target_h;              // [42]
+    uint32_t plan_ptr;              // [43] FramePlanStep[], valid after neovaldi_plan_frame until the next frame is built or planned
+    uint32_t plan_count;            // [44]
+    float edge_top_r;               // [45] GlassScene::edge_colors(): the surface along its top edge behind its content, sRGB as presented, 0 to 1
+    float edge_top_g;               // [46]
+    float edge_top_b;               // [47]
+    float edge_bottom_r;            // [48] the same along the bottom edge
+    float edge_bottom_g;            // [49]
+    float edge_bottom_b;            // [50]
+    uint32_t _pad0;                 // [51]
 };
 static_assert(sizeof(WasmSceneHeader) == 208, "WasmSceneHeader is not the 52 words of abi/scene_abi.json");
-static_assert(offsetof(WasmSceneHeader, edge_bottom_b) == 204, "WasmSceneHeader has padding between its words");
+static_assert(offsetof(WasmSceneHeader, _pad0) == 204, "WasmSceneHeader has padding between its words");
 
 } // namespace valdi_glass

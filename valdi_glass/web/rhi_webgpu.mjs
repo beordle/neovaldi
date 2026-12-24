@@ -161,10 +161,9 @@ export class WebGpuGlassRhi {
     // What the frame planner is told is gone (FrameResourceLoss) when the next frame is planned.
     this._lostResources = LOST_EVERYTHING;
     this._retainedLayersTold = null;
-    this.wasmR8AtlasTex = null;
-    this.wasmR8AtlasView = null;
-    this.wasmColorAtlasTex = null;
-    this.wasmColorAtlasView = null;
+    // { tex, view } of the engine's R8 glyph atlas and its colour atlas, once uploaded.
+    this._glyphAtlas = null;
+    this._colorAtlas = null;
     this._createSunsetArtworkTexture();
 
     const jfaScratch = () => this._makeRt(JFA_FIELD_SIZE, JFA_FIELD_SIZE, 'rgba32float');
@@ -449,49 +448,32 @@ export class WebGpuGlassRhi {
     this.polyTexView = tex.createView();
   }
 
-  uploadWasmR8Atlas(heapU8, ptr, size, y0, y1) {
-    if (!ptr || size <= 0) return;
-    if (!this.wasmR8AtlasTex || this.wasmR8AtlasTex.width !== size) {
-      if (this.wasmR8AtlasTex) this.wasmR8AtlasTex.destroy();
-      this.wasmR8AtlasTex = this.device.createTexture({
+  // Rows [y0, y1) of a square atlas texture from Wasm memory, where the whole of it starts at
+  // `ptr`; all of it into a texture that is new. `held` is what this returned the last time.
+  _uploadAtlasRows(held, heapU8, { ptr, size, y0, y1, format, bytesPerTexel }) {
+    if (!ptr || size <= 0) return held;
+    let atlas = held;
+    if (!atlas || atlas.tex.width !== size) {
+      if (atlas) atlas.tex.destroy();
+      const tex = this.device.createTexture({
         size: [size, size],
-        format: 'r8unorm',
+        format,
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
       });
-      this.wasmR8AtlasView = this.wasmR8AtlasTex.createView();
+      atlas = { tex, view: tex.createView() };
       y0 = 0;
       y1 = size;
     }
-    const rowStart = (y1 > y0 && y1 <= size) ? y0 : 0;
-    const rowEnd = (y1 > y0 && y1 <= size) ? y1 : size;
-    const rowCount = rowEnd - rowStart;
-    if (rowCount <= 0) return;
-    const byteOffset = ptr + rowStart * size;
-    this.device.queue.writeTexture(
-      { texture: this.wasmR8AtlasTex, origin: [0, rowStart, 0] },
-      heapU8,
-      { offset: byteOffset, bytesPerRow: size, rowsPerImage: rowCount },
-      [size, rowCount, 1]
-    );
-  }
-
-  uploadWasmColorAtlas(heapU8, ptr, size) {
-    if (!ptr || size <= 0) return;
-    if (!this.wasmColorAtlasTex || this.wasmColorAtlasTex.width !== size) {
-      if (this.wasmColorAtlasTex) this.wasmColorAtlasTex.destroy();
-      this.wasmColorAtlasTex = this.device.createTexture({
-        size: [size, size],
-        format: 'rgba8unorm-srgb',
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-      });
-      this.wasmColorAtlasView = this.wasmColorAtlasTex.createView();
+    if (y1 > y0) {
+      const bytesPerRow = size * bytesPerTexel;
+      this.device.queue.writeTexture(
+        { texture: atlas.tex, origin: [0, y0, 0] },
+        heapU8,
+        { offset: ptr + y0 * bytesPerRow, bytesPerRow, rowsPerImage: y1 - y0 },
+        [size, y1 - y0, 1]
+      );
     }
-    this.device.queue.writeTexture(
-      { texture: this.wasmColorAtlasTex },
-      heapU8,
-      { offset: ptr, bytesPerRow: size * 4, rowsPerImage: size },
-      [size, size, 1]
-    );
+    return atlas;
   }
 
   // Blurs `src` into `rect` of `dst` (in texels of `dst`). The texels of `dst` outside the rect
@@ -582,8 +564,7 @@ export class WebGpuGlassRhi {
     if (retained) this._ensureLayerTargets();
     // Poly sprites are drawn from the colour atlas once there is one, and from the placeholder
     // picture until then: what was drawn from the one is not a picture of the other.
-    if (!this.wasmColorAtlasView && mod.HEAPU32[h + H.COLOR_ATLAS_DIRTY] &&
-        mod.HEAPU32[h + H.COLOR_ATLAS_PTR] && mod.HEAPU32[h + H.COLOR_ATLAS_SIZE] > 0) {
+    if (!this._colorAtlas && mod.HEAPU32[h + H.COLOR_ATLAS_DIRTY_Y1] > mod.HEAPU32[h + H.COLOR_ATLAS_DIRTY_Y0]) {
       this._lostResources |= FrameResourceLoss.SpriteTexture;
     }
     // The plan counts on every step of it being executed, and is told what has been lost of
@@ -604,17 +585,21 @@ export class WebGpuGlassRhi {
     const clearColor = { r: hf[h + H.CLEAR_R], g: hf[h + H.CLEAR_G], b: hf[h + H.CLEAR_B], a: hf[h + H.CLEAR_A] };
 
     // 1. Incremental dirty-row upload of FreeType 2 + HarfBuzz 12.2 R8 & RGBA8 glyph atlases
-    const atlasPtr = hu[h + H.ATLAS_PTR], atlasSize = hu[h + H.ATLAS_SIZE], atlasDirty = hu[h + H.ATLAS_DIRTY];
-    if (atlasDirty || !this.wasmR8AtlasView) {
-      this.uploadWasmR8Atlas(hb, atlasPtr, atlasSize, hu[h + H.ATLAS_DIRTY_Y0], hu[h + H.ATLAS_DIRTY_Y1]);
-    }
-    const colAtlasPtr = hu[h + H.COLOR_ATLAS_PTR], colAtlasSize = hu[h + H.COLOR_ATLAS_SIZE], colAtlasDirty = hu[h + H.COLOR_ATLAS_DIRTY];
-    if (colAtlasDirty) {
-      this.uploadWasmColorAtlas(hb, colAtlasPtr, colAtlasSize);
-    }
-    if (atlasDirty || colAtlasDirty) {
-      mod._neovaldi_clear_atlas_dirty();
-    }
+    const glyphRows = {
+      ptr: hu[h + H.ATLAS_PTR], size: hu[h + H.ATLAS_SIZE],
+      y0: hu[h + H.ATLAS_DIRTY_Y0], y1: hu[h + H.ATLAS_DIRTY_Y1],
+      format: 'r8unorm', bytesPerTexel: 1,
+    };
+    const colorRows = {
+      ptr: hu[h + H.COLOR_ATLAS_PTR], size: hu[h + H.COLOR_ATLAS_SIZE],
+      y0: hu[h + H.COLOR_ATLAS_DIRTY_Y0], y1: hu[h + H.COLOR_ATLAS_DIRTY_Y1],
+      format: 'rgba8unorm-srgb', bytesPerTexel: 4,
+    };
+    this._glyphAtlas = this._uploadAtlasRows(this._glyphAtlas, hb, glyphRows);
+    // The colour atlas has no texture until something is in it: poly sprites are drawn from the
+    // placeholder until then.
+    if (colorRows.y1 > colorRows.y0) this._colorAtlas = this._uploadAtlasRows(this._colorAtlas, hb, colorRows);
+    if (glyphRows.y1 > glyphRows.y0 || colorRows.y1 > colorRows.y0) mod._neovaldi_clear_atlas_dirty();
 
     this._ringSlot = (this._frameCounter++) % 3;
     this._uniRings[this._ringSlot].cursor = 0;
@@ -707,6 +692,7 @@ export class WebGpuGlassRhi {
       put2(uf, JfaUniforms.POINTER_UV, ptrX, ptrY);
       uf[JfaUniforms.JUMP_STEP] = jumpStep;
       uu[JfaUniforms.INST_INDEX] = instIdx;
+      uf[JfaUniforms.INV_SCALE] = invScale;
       return this._allocRing(new Uint8Array(ub), false);
     };
 
@@ -746,7 +732,7 @@ export class WebGpuGlassRhi {
         pass.setBindGroup(0, meshBg);
         pass.draw(6, count, 0, offset);
       } else if (kind === BatchKind.MonoSprite) { // FreeType + HarfBuzz R8 atlas, with vibrancy
-        const atlasView = this.wasmR8AtlasView;
+        const atlasView = this._glyphAtlas && this._glyphAtlas.view;
         if (!atlasView) return; // No atlas has been uploaded yet.
         // Text batches differ only in the backdrop they sample for vibrancy.
         let spBg = spriteBgs.get(backdropView);
@@ -769,7 +755,7 @@ export class WebGpuGlassRhi {
         pass.setBindGroup(0, spBg);
         pass.draw(6, count, 0, offset);
       } else if (kind === BatchKind.PolySprite) {
-        const texView = this.wasmColorAtlasView || this.polyTexView;
+        const texView = this._colorAtlas ? this._colorAtlas.view : this.polyTexView;
         if (!texView) return;
         if (!polyBg) {
           polyBg = this.device.createBindGroup({
@@ -849,7 +835,7 @@ export class WebGpuGlassRhi {
           const instIdx = hu[step + P.BATCH];
           this._buildJfaField(enc, hu[step + P.SLOT], [
             { binding: 1, resource: jfaRes },
-            { binding: 3, resource: this.wasmR8AtlasView || this.polyTexView },
+            { binding: 3, resource: this._glyphAtlas ? this._glyphAtlas.view : this.polyTexView },
             { binding: 5, resource: this.linearSampler },
           ], (jumpStep) => jfaUniforms(instIdx, jumpStep));
           break;
@@ -860,6 +846,7 @@ export class WebGpuGlassRhi {
             entries: [
               { binding: 0, resource: jfaUniforms(hu[step + P.BATCH], 0) },
               { binding: 1, resource: jfaRes },
+              { binding: 2, resource: clipRes },
               { binding: 3, resource: this._jfa.fields[hu[step + P.SLOT]].view },
               { binding: 4, resource: this._planPyramids[hu[step + P.PYRAMID]].view },
               { binding: 5, resource: this.linearSampler },
