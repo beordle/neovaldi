@@ -49,6 +49,9 @@ const QUAD_FLAG_DIAGONAL_GRADIENT_BIT: u32 = 4u;
 const QUAD_FLAG_KEYCAP_BIT: u32 = 8u;
 const QUAD_MODE_FILL: u32 = 0u;
 const QUAD_MODE_AURA: u32 = 2u;
+const GRADIENT_FLAG_STOPS_MASK: u32 = 15u;
+const GRADIENT_FLAG_RADIAL_BIT: u32 = 16u;
+const GRADIENT_FLAG_MASKED_BIT: u32 = 32u;
 const SPRITE_VIBRANCY_NONE: u32 = 0u;
 const SPRITE_VIBRANCY_AFFORDANCE: u32 = 2u;
 
@@ -64,6 +67,13 @@ struct BlurParams {
     texel_size: vec2<f32>,
     offset: f32,
     snap_y_uv: f32,
+};
+
+struct GroupParams {
+    opacity: f32,
+    _pad0: f32,
+    _pad1: f32,
+    _pad2: f32,
 };
 
 struct GlassBatchUniforms {
@@ -95,7 +105,11 @@ struct ClipRect {
     radius: f32,
     squircle_n: f32,
     parent: u32,
-    rotation: f32, // radians about the centre of rect
+    rotation: f32,
+    corners: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 };
 
 // valdi_glass::kMaxClipChainDepth (MaxClipChainDepth in abi/scene_abi.json).
@@ -115,8 +129,8 @@ struct QuadInstance {
     aura_power: f32,
     clip_id: u32,
     flags: u32,
+    corners: u32,
     _pad0: u32,
-    _pad1: u32,
 };
 
 struct ShadowInstance {
@@ -126,7 +140,7 @@ struct ShadowInstance {
     offset_x: f32,
     offset_y: f32,
     color: vec4<f32>,
-    spread: f32,
+    corners: u32,
     squircle_n: f32,
     clip_id: u32,
     rotation: f32,
@@ -151,8 +165,8 @@ struct PolySpriteInstance {
     clip_id: u32,
     rotation: f32,
     atlas_serial: u32,
+    corners: u32,
     _pad0: u32,
-    _pad1: u32,
 };
 
 struct GlassInstance {
@@ -175,9 +189,9 @@ struct GlassInstance {
     vel_y: f32,
     is_nested: u32,
     clip_id: u32,
+    corners: u32,
     _pad0: u32,
     _pad1: u32,
-    _pad2: u32,
 };
 
 struct JfaGlassInstance {
@@ -219,6 +233,25 @@ struct MeshGradientInstance {
     clip_id: u32,
 };
 
+// A box, or a mask of the glyph atlas at `uv`, filled with a gradient. `line` counts from the top
+// left of the box before it is turned: start and end, or the centre and the radii of a radial one.
+// The stops are sRGB and not premultiplied: colours are mixed as they are written.
+struct GradientInstance {
+    bounds: vec4<f32>,
+    uv: vec4<f32>,
+    line: vec4<f32>,
+    stops: array<vec4<f32>, 8>,
+    positions: array<vec4<f32>, 2>,
+    radius: f32,
+    squircle_n: f32,
+    rotation: f32,
+    opacity: f32,
+    clip_id: u32,
+    flags: u32,
+    corners: u32,
+    atlas_serial: u32,
+};
+
 fn quad_corner(vid: u32) -> vec2<f32> {
     if (vid == 0u) { return vec2<f32>(0.0, 0.0); }
     if (vid == 1u) { return vec2<f32>(1.0, 0.0); }
@@ -239,6 +272,16 @@ fn safe_normalize(v: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
     let l2 = dot(v, v);
     if (l2 > 1e-8) { return v * inverseSqrt(l2); }
     return fallback;
+}
+
+// The radius of the corner on whose side `p` lies, measured from the middle of the box. `radius`
+// is that of the largest corner; `corners` holds how much smaller each one is, in 255ths of it, a
+// byte for each from the top left clockwise. 0: they are all alike.
+fn corner_radius(radius: f32, corners: u32, p: vec2<f32>) -> f32 {
+    if (corners == 0u) { return radius; }
+    let right = p.x >= 0.0;
+    let index = select(select(0u, 1u, right), select(3u, 2u, right), p.y >= 0.0);
+    return radius * (1.0 - f32((corners >> (index * 8u)) & 255u) / 255.0);
 }
 
 fn rot2(p: vec2<f32>, a: f32) -> vec2<f32> {
@@ -337,6 +380,22 @@ fn sd_squircle_grad(p: vec2<f32>, hs: vec2<f32>, r_in: f32, n: f32) -> vec3<f32>
     let corner_n = safe_normalize(q_pos, edge_n);
     let n_out = select(edge_n, corner_n, (q_pos.x + q_pos.y) > 0.0) * sp;
     return vec3<f32>(dist, n_out.x, n_out.y);
+}
+
+// The same for a box whose corners may each have a radius of their own. The continuous curve of a
+// corner with little room is still turning where it reaches the middle of a side. It meets its like
+// there, but not a corner of another radius: the two would leave a step in the side. So with
+// corners that differ, such a curve goes over to the arc, which is done turning by then.
+fn sd_box_grad(p: vec2<f32>, hs: vec2<f32>, radius: f32, corners: u32, n: f32) -> vec3<f32> {
+    if (corners == 0u) { return sd_squircle_grad(p, hs, radius, n); }
+    let room = min(hs.x, hs.y);
+    let r = min(corner_radius(radius, corners, p), room);
+    let smooth_box = sd_squircle_grad(p, hs, r, n);
+    // Past a quarter of the way from where the room is short to where only the arc fits.
+    let arc = clamp((r * 1.5286649466 - room) / max(r * 0.1321662516, 1e-4), 0.0, 1.0);
+    if (arc <= 0.0) { return smooth_box; }
+    let round_box = sd_squircle_grad(p, hs, r, 2.0);
+    return vec3<f32>(mix(smooth_box.x, round_box.x, arc), safe_normalize(mix(smooth_box.yz, round_box.yz, arc), round_box.yz));
 }
 
 // Apple QuartzCore piecewise log2 mip mapping + refraction-coupled dynamic Blur LOD
@@ -484,12 +543,13 @@ fn clip_rect_coverage(cr: ClipRect, pt: vec2<f32>, aa_half: f32) -> f32 {
         // The clip of a turned layer. No side of it runs along the pixels, so all of it is smoothed.
         let hs = cl.zw * 0.5;
         let turned_pt = rot2(pt - (cl.xy + hs), -cr.rotation);
-        return 1.0 - smoothstep(-aa_half, aa_half, sd_squircle_grad(turned_pt, hs, cr.radius, max(cr.squircle_n, 2.0)).x);
+        return 1.0 - smoothstep(-aa_half, aa_half, sd_box_grad(turned_pt, hs, cr.radius, cr.corners, max(cr.squircle_n, 2.0)).x);
     }
     if (pt.x < cl.x || pt.y < cl.y || pt.x > cl.x + cl.z || pt.y > cl.y + cl.w) { return 0.0; }
     if (cr.radius <= 0.5) { return 1.0; }
     let ch = cl.zw * 0.5;
-    let cd = sd_squircle_grad(pt - (cl.xy + ch), ch, cr.radius, max(cr.squircle_n, 2.0)).x;
+    let cp = pt - (cl.xy + ch);
+    let cd = sd_box_grad(cp, ch, cr.radius, cr.corners, max(cr.squircle_n, 2.0)).x;
     return 1.0 - smoothstep(-aa_half, aa_half, cd);
 }
 // @common-end
@@ -542,6 +602,7 @@ struct QuadOut {
     @location(8) @interpolate(flat) clip_id: u32,
     @location(9) @interpolate(flat) flags: u32,
     @location(10) @interpolate(flat) aura_burst: vec3<f32>,
+    @location(11) @interpolate(flat) corners: u32,
 };
 
 // What a quad draws (QUAD_MODE_*), from its flags.
@@ -573,6 +634,7 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     o.clip_id = q.clip_id;
     o.flags = q.flags;
     o.aura_burst = vec3<f32>(q.aura_burst_center, q.aura_burst_radius);
+    o.corners = q.corners;
     return o;
 }
 
@@ -580,7 +642,7 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, in.inv_scale * 0.5);
     if (clip_cov <= 0.001) { discard; }
-    let dn = sd_squircle_grad(in.local_pt, in.half_size, in.params.x, in.params.z);
+    let dn = sd_box_grad(in.local_pt, in.half_size, in.params.x, in.corners, in.params.z);
     let d = dn.x;
     let aa = in.inv_scale;
     let alpha = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
@@ -686,6 +748,7 @@ struct ShadowOut {
     @location(5) @interpolate(flat) clip_id: u32,
     @location(6) caster_pt: vec2<f32>,
     @location(7) caster_hs: vec2<f32>,
+    @location(8) @interpolate(flat) corners: u32,
 };
 
 @vertex
@@ -701,12 +764,13 @@ fn shadow_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
     var o: ShadowOut;
     o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
     o.local_pt = local;
-    o.half_size = s.bounds.zw * 0.5 + vec2<f32>(s.spread);
+    o.half_size = s.bounds.zw * 0.5;
     o.caster_pt = rot2(pos - caster_center, -s.rotation);
     o.caster_hs = s.bounds.zw * 0.5;
     o.world_pt = pos;
     o.color = s.color;
     o.params = vec3<f32>(s.radius, max(s.blur, 1.0), max(s.squircle_n, 2.0));
+    o.corners = s.corners;
     o.clip_id = s.clip_id;
     return o;
 }
@@ -716,10 +780,10 @@ fn shadow_fs(in: ShadowOut) -> @location(0) vec4<f32> {
     // One physical pixel of edge, as on quads and glass.
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
-    let d_caster = sd_squircle_grad(in.caster_pt, in.caster_hs, in.params.x, in.params.z).x;
+    let d_caster = sd_box_grad(in.caster_pt, in.caster_hs, in.params.x, in.corners, in.params.z).x;
     if (d_caster < -0.75) { discard; }
     let outside_mask = smoothstep(-0.75, 0.75, d_caster);
-    let d = sd_squircle_grad(in.local_pt, in.half_size, in.params.x, in.params.z).x;
+    let d = sd_box_grad(in.local_pt, in.half_size, in.params.x, in.corners, in.params.z).x;
     let g = gaussian_erfc_poly(d, in.params.y * 0.58);
     let out_a = in.color.a * g * outside_mask * clip_cov;
     if (out_a <= 0.001) { discard; }
@@ -836,6 +900,7 @@ struct PolyOut {
     @location(3) world_pt: vec2<f32>,
     @location(4) params: vec4<f32>,
     @location(5) @interpolate(flat) clip_id: u32,
+    @location(6) @interpolate(flat) corners: u32,
 };
 
 @vertex
@@ -853,6 +918,7 @@ fn poly_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     o.world_pt = pos;
     o.params = vec4<f32>(sp.opacity, sp.radius, max(sp.squircle_n, 2.0), 1.0 / max(u_frame.scale_factor, 1.0));
     o.clip_id = sp.clip_id;
+    o.corners = sp.corners;
     return o;
 }
 
@@ -862,7 +928,7 @@ fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
     if (clip_cov <= 0.001) { discard; }
     var cov = clip_cov;
     if (in.params.y > 0.01) {
-        let d = sd_squircle_grad(in.local_pt, in.half_size, in.params.y, in.params.z).x;
+        let d = sd_box_grad(in.local_pt, in.half_size, in.params.y, in.corners, in.params.z).x;
         let aa = in.params.w;
         cov = clip_cov * (1.0 - smoothstep(-aa * 0.5, aa * 0.5, d));
         if (cov <= 0.001) { discard; }
@@ -954,6 +1020,92 @@ fn mesh_fs(in: MeshOut) -> @location(0) vec4<f32> {
     let lab = mix(mix(c00, c10, sx), mix(c01, c11, sx), sy);
     let rgb = max(oklab_to_linear_srgb(lab), vec3<f32>(-0.75)) + tpdf_ign_dither(in.position.xy);
     return vec4<f32>(rgb * cov, cov);
+}
+
+// @stage gradient
+@group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
+@group(0) @binding(1) var<storage, read> s_gradients: array<GradientInstance>;
+@group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+@group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(5) var s_linear: sampler;
+
+// See clip_coverage in the quad stage.
+fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
+    var cov = 1.0;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        cov *= clip_rect_coverage(cr, pt, aa_half);
+        if (cov <= 0.001) { return 0.0; }
+        id = cr.parent;
+    }
+    return cov;
+}
+
+struct GradientOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) local_pt: vec2<f32>,
+    @location(1) world_pt: vec2<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) @interpolate(flat) inst_idx: u32,
+};
+
+@vertex
+fn gradient_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> GradientOut {
+    let g = s_gradients[iid];
+    let c = quad_corner(vid);
+    // A box is drawn with room for its smoothed edge; a mask holds its own.
+    let pad = select(1.5, 0.0, (g.flags & GRADIENT_FLAG_MASKED_BIT) != 0u);
+    let local = (c - vec2<f32>(0.5)) * (g.bounds.zw + vec2<f32>(pad * 2.0));
+    let pos = g.bounds.xy + g.bounds.zw * 0.5 + rot2(local, g.rotation);
+    var o: GradientOut;
+    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    o.local_pt = local;
+    o.world_pt = pos;
+    o.uv = mix(g.uv.xy, g.uv.zw, c);
+    o.inst_idx = iid;
+    return o;
+}
+
+fn srgb_channels_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let low = c / 12.92;
+    let high = pow((max(c, vec3<f32>(0.0)) + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+    return select(high, low, c <= vec3<f32>(0.04045));
+}
+
+@fragment
+fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
+    let g = s_gradients[in.inst_idx];
+    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    var cov = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0).r;
+    if ((g.flags & GRADIENT_FLAG_MASKED_BIT) == 0u) {
+        let d = sd_box_grad(in.local_pt, g.bounds.zw * 0.5, g.radius, g.corners, max(g.squircle_n, 2.0)).x;
+        cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+    }
+    cov *= clip_coverage(g.clip_id, in.world_pt, aa * 0.5) * g.opacity;
+    if (cov <= 0.001) { discard; }
+    // How far along the gradient this pixel is, 0 to 1.
+    let from_start = in.local_pt + g.bounds.zw * 0.5 - g.line.xy;
+    var t = 0.0;
+    if ((g.flags & GRADIENT_FLAG_RADIAL_BIT) != 0u) {
+        t = length(from_start / max(g.line.zw, vec2<f32>(1e-4)));
+    } else {
+        let along = g.line.zw - g.line.xy;
+        t = dot(from_start, along) / max(dot(along, along), 1e-6);
+    }
+    let count = g.flags & GRADIENT_FLAG_STOPS_MASK;
+    var col = g.stops[0];
+    var from_pos = g.positions[0].x;
+    for (var i = 1u; i < count; i++) {
+        let to_pos = g.positions[i / 4u][i % 4u];
+        // Two stops at one place are an edge between their colours.
+        let part = select(select(0.0, 1.0, t >= to_pos), clamp((t - from_pos) / max(to_pos - from_pos, 1e-6), 0.0, 1.0), to_pos > from_pos);
+        col = mix(col, g.stops[i], part);
+        from_pos = to_pos;
+    }
+    let rgb = srgb_channels_to_linear(col.rgb) + tpdf_ign_dither(in.position.xy);
+    let a = col.a * cov;
+    return vec4<f32>(rgb * a, a);
 }
 
 // @stage blur
@@ -1214,7 +1366,7 @@ fn eval_glass_sdf_and_normal(pt: vec2<f32>, offset: u32, count: u32) -> vec4<f32
         let rel = pt - center;
         let d_box = max(abs(rel.x) - hs.x, abs(rel.y) - hs.y);
         if (i > 0u && d_box >= best.x + 28.0) { continue; }
-        var dn = sd_squircle_grad(rel, hs, g.radius, max(g.squircle_n, 2.0));
+        var dn = sd_box_grad(rel, hs, g.radius, g.corners, max(g.squircle_n, 2.0));
         let aspect = hs.x / max(hs.y, 1.0);
         let dome_n = safe_normalize(vec2<f32>(rel.x, rel.y * aspect), dn.yz);
         let pill_factor = clamp(1.0 - min(hs.x, hs.y) / 140.0, 0.0, 1.0);
@@ -1464,7 +1616,7 @@ fn eval_glass_shadow_sdf(pt: vec2<f32>, offset: u32, count: u32) -> f32 {
         let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, 1.0 / sx);
         let d_box = max(abs(rel.x) - hs.x, abs(rel.y) - hs.y);
         if (i > 0u && d_box >= best + 28.0) { continue; }
-        let d = sd_round_box_fast(rel, hs, g.radius);
+        let d = sd_round_box_fast(rel, hs, corner_radius(g.radius, g.corners, rel));
         if (i == 0u) {
             best = d;
         } else if (g.merge_group != 0u && first_mg == g.merge_group) {
@@ -1495,7 +1647,7 @@ fn eval_apple_transmissive_shadow(
         let sh_center = g.bounds.xy + g.bounds.zw * 0.5 + vec2<f32>(0.0, 5.5);
         let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
         let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, 1.0 / sx);
-        sh_d = sd_round_box_fast(world_pt - sh_center, hs, g.radius);
+        sh_d = sd_round_box_fast(world_pt - sh_center, hs, corner_radius(g.radius, g.corners, world_pt - sh_center));
     }
     let raw_sh_a = gaussian_erfc_poly(sh_d, 8.5);
     if (raw_sh_a < 0.006) { return vec4<f32>(0.0); }
@@ -1560,7 +1712,7 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
         let sy = 1.0 / sx;
         let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, sy);
-        let dn = sd_squircle_grad(in.local_pt, hs, g.radius, max(g.squircle_n, 2.0));
+        let dn = sd_box_grad(in.local_pt, hs, g.radius, g.corners, max(g.squircle_n, 2.0));
         dist = dn.x;
         let dome_n = safe_normalize(in.local_pt / max(hs, vec2<f32>(1.0)), dn.yz);
         normal_f = safe_normalize(mix(dn.yz, dome_n, 0.05), dn.yz);
@@ -1590,7 +1742,8 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         }
         let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
         let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, 1.0 / sx);
-        let sh_d = sd_round_box_fast(in.local_pt - vec2<f32>(0.0, 5.5), hs, g.radius);
+        let sh_pt = in.local_pt - vec2<f32>(0.0, 5.5);
+        let sh_d = sd_round_box_fast(sh_pt, hs, corner_radius(g.radius, g.corners, sh_pt));
         let raw_sh_a = gaussian_erfc_poly(sh_d, 8.5);
         if (raw_sh_a < 0.006) { discard; }
         let sh_uv = clamp(in.uv - normal_f * (6.0 * u_glass.inv_viewport_pts), uv_min, uv_max);
@@ -1747,7 +1900,7 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         g = s_glasses[in.inst_idx];
         let sx = 1.0 + clamp(abs(g.vel_x) * 0.00016 - abs(g.vel_y) * 0.00008, -0.055, 0.065);
         let hs = g.bounds.zw * 0.5 * vec2<f32>(sx, 1.0 / sx);
-        let dn = sd_squircle_grad(in.local_pt, hs, g.radius, max(g.squircle_n, 2.0));
+        let dn = sd_box_grad(in.local_pt, hs, g.radius, g.corners, max(g.squircle_n, 2.0));
         dist = dn.x;
         let dome_n = safe_normalize(in.local_pt / max(hs, vec2<f32>(1.0)), dn.yz);
         normal = safe_normalize(mix(dn.yz, dome_n, 0.05), dn.yz);
@@ -2057,6 +2210,17 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
     col += vec3<f32>(1.0) * (spec * jg.rim_intensity * 0.65 * max(jg.edr_specular_gain, 1.0));
     col = preserve_hue_clamp(col, 2.4) + tpdf_ign_dither(frag_pos.xy);
     return vec4<f32>(col * cov, clamp(cov + sh_a, 0.0, 1.0)) * clip_cov;
+}
+
+// @stage group
+@group(0) @binding(0) var<uniform> u_group: GroupParams;
+@group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(5) var s_linear: sampler;
+
+// What fades as one, drawn over a target of the same size, texel on texel. It is premultiplied.
+@fragment
+fn group_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    return textureSampleLevel(t_tex0, s_linear, v_uv, 0.0) * u_group.opacity;
 }
 
 // @stage present

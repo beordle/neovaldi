@@ -147,6 +147,7 @@ size_t instance_count(const GlassScene& scene, BatchKind kind) {
         case BatchKind::JfaGlass: return scene.jfa_glasses.size();
         case BatchKind::VariableBlur: return scene.var_blurs.size();
         case BatchKind::MeshGradient: return scene.mesh_grads.size();
+        case BatchKind::Gradient: return scene.gradients.size();
     }
     return 0;
 }
@@ -499,7 +500,8 @@ bool FramePlanner::draw_batch(const GlassScene& scene,
         case BatchKind::MonoSprite:
         case BatchKind::PolySprite:
         case BatchKind::VariableBlur:
-        case BatchKind::MeshGradient: {
+        case BatchKind::MeshGradient:
+        case BatchKind::Gradient: {
             FramePlanStep step = make_step(FrameStepKind::DrawBatch);
             step.batch = batch_index;
             if (b.kind == BatchKind::Quad && simple_quad_pipeline_ && quad_batch_is_simple(scene, b)) {
@@ -512,6 +514,87 @@ bool FramePlanner::draw_batch(const GlassScene& scene,
         }
     }
     return steps_.size() != steps_before;
+}
+
+namespace {
+
+// The end of the run of batches that fade as one with batch `first`.
+size_t group_run_end(const GlassScene& scene, size_t first, size_t end) {
+    const DrawBatch& b = scene.batches[first];
+    size_t bi = first + 1;
+    while (bi < end && scene.batches[bi].group == b.group && scene.batches[bi].layer == b.layer) ++bi;
+    return bi;
+}
+
+} // namespace
+
+// Where batches [first, end) can draw inside `into`.
+FramePlanner::PixelRect FramePlanner::batches_bounds(const GlassScene& scene, size_t first, size_t end, const DrawInto& into) const {
+    PixelRect bounds;
+    for (size_t bi = first; bi < end; ++bi) {
+        const DrawBatch& b = scene.batches[bi];
+        for (uint32_t k = 0; k < b.count && batch_draws_[bi]; ++k) pixels_add(bounds, instance_bounds(scene, b.kind, b.offset + k));
+    }
+    if (bounds.any && into.rect.any) {
+        bounds.x0 = std::max(bounds.x0, into.rect.x0);
+        bounds.y0 = std::max(bounds.y0, into.rect.y0);
+        bounds.x1 = std::min(bounds.x1, into.rect.x1);
+        bounds.y1 = std::min(bounds.y1, into.rect.y1);
+        bounds.any = bounds.x1 > bounds.x0 && bounds.y1 > bounds.y0;
+    }
+    return bounds;
+}
+
+// Batch `batch_index` of a group, of the batches up to `end` that are drawn into `into` in order.
+// A group is drawn over the target where its first batch comes, from the Groups target, which by
+// then holds it. Changing targets is what costs, so the groups that follow are put there with it,
+// up to one that would land on another. Nothing in a group reads what is beneath it, so it can be
+// drawn there ahead of its turn.
+bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, const DrawInto& into) {
+    if (batch_index < group_drawn_end_) return false; // With the first of its run.
+    const size_t run_end = group_run_end(scene, batch_index, end);
+    group_drawn_end_ = run_end;
+    const PixelRect place = batches_bounds(scene, batch_index, run_end, into);
+    if (!place.any) return false;
+
+    if (batch_index >= groups_held_end_) {
+        group_runs_.clear();
+        PixelRect all;
+        size_t bi = batch_index;
+        while (bi < end) {
+            if (scene.batches[bi].group == 0 || !batch_draws_[bi]) {
+                ++bi;
+                continue;
+            }
+            const size_t next = group_run_end(scene, bi, end);
+            const PixelRect bounds = batches_bounds(scene, bi, next, into);
+            if (bounds.any) {
+                const bool taken = std::any_of(group_runs_.begin(), group_runs_.end(),
+                                               [&](const GroupRun& run) { return pixels_intersect(run.bounds, bounds); });
+                if (taken) break;
+                group_runs_.push_back({bi, next, bounds});
+                pixels_add(all, bounds);
+            }
+            bi = next;
+        }
+        groups_held_end_ = bi;
+
+        const DrawInto apart{FrameTarget::Groups, all};
+        FramePlanStep clear = make_step(FrameStepKind::ClearGroups);
+        set_into(clear, apart);
+        steps_.push_back(clear);
+        for (const GroupRun& run : group_runs_) {
+            for (size_t b = run.first; b < run.end; ++b) draw_batch(scene, static_cast<uint32_t>(b), FramePyramid::Background, apart);
+        }
+    }
+
+    FramePlanStep draw = make_step(FrameStepKind::DrawGroup);
+    draw.src = static_cast<uint32_t>(FrameTarget::Groups);
+    draw.dst = static_cast<uint32_t>(into.target);
+    draw.opacity = scene.group_opacity(scene.batches[batch_index].group);
+    set_rect(draw, place);
+    steps_.push_back(draw);
+    return true;
 }
 
 // Where instance `index` of a batch of kind `kind` can draw: its rectangle grown by what the
@@ -555,6 +638,11 @@ FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, B
         case BatchKind::MeshGradient:
             if (index >= scene.mesh_grads.size()) return {};
             return pixel_rect(scene, rect_of<RectD>(scene.mesh_grads[index]), 0.0, 0.0);
+        case BatchKind::Gradient: {
+            if (index >= scene.gradients.size()) return {};
+            const GradientInstance& g = scene.gradients[index];
+            return pixel_rect(scene, turned(padded(rect_of<RectD>(g), kQuadDrawPadPts), g.rotation != 0.0f), 0.0, 0.0);
+        }
     }
     return {};
 }
@@ -587,7 +675,7 @@ bool FramePlanner::layer_draws(const GlassScene& scene, size_t first, size_t end
 // A wallpaper: one mesh gradient of the Background layer over the whole screen, without rounded
 // corners. It has no detail that a quarter of the resolution loses.
 bool FramePlanner::is_quarter_res_wallpaper(const GlassScene& scene, const DrawBatch& batch) const {
-    if (batch.layer != CompositorLayer::Background || batch.kind != BatchKind::MeshGradient || batch.count != 1 ||
+    if (batch.layer != CompositorLayer::Background || batch.kind != BatchKind::MeshGradient || batch.count != 1 || batch.group != 0 ||
         batch.offset >= scene.mesh_grads.size()) {
         return false;
     }
@@ -630,6 +718,8 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
                                  uint64_t background) {
     const DrawInto into{target, {}};
     content_glasses_.clear();
+    group_drawn_end_ = 0;
+    groups_held_end_ = 0;
 
     // The wallpaper rarely changes while everything above it animates. When the background is
     // the one whose picture and blur pyramid the renderer still holds, the frame starts from
@@ -737,7 +827,9 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
             start.dst = static_cast<uint32_t>(target);
             continue;
         }
-        if (draw_batch(scene, static_cast<uint32_t>(bi), backdrop, into)) drawn_over_background = true;
+        const bool drawn = b.group != 0 ? draw_grouped(scene, bi, end, into)
+                                        : draw_batch(scene, static_cast<uint32_t>(bi), backdrop, into);
+        if (drawn) drawn_over_background = true;
     }
     return background_captured;
 }
@@ -867,11 +959,25 @@ void FramePlanner::collect_items(const GlassScene& scene,
                                  size_t end,
                                  CompositorLayer layer,
                                  std::vector<LayerItem>& items) const {
+    // What an instance of a group shares with the others of its run: how much the run is faded,
+    // and how many they are, by which a run is told from the two it falls into when something
+    // comes between.
+    uint64_t run_key = 0;
+    size_t run_end = 0;
     for (size_t bi = first; bi < end && bi < scene.batches.size(); ++bi) {
         const DrawBatch& b = scene.batches[bi];
         if (b.layer != layer || !is_drawn_batch(b)) continue;
         LayerItem item;
         item.batch = static_cast<uint32_t>(bi);
+        if (b.group != 0 && bi >= run_end) {
+            run_end = group_run_end(scene, bi, scene.batches.size());
+            uint32_t opacity_bits = 0;
+            const float opacity = scene.group_opacity(b.group);
+            std::memcpy(&opacity_bits, &opacity, sizeof(opacity_bits));
+            uint64_t instances = 0;
+            for (size_t k = bi; k < run_end; ++k) instances += scene.batches[k].count;
+            run_key = mix_key(opacity_bits + 1ull, instances);
+        }
         const auto reads_around = [&](const auto& instances, uint32_t k, double pad) {
             return pixel_rect(scene, rect_of<RectD>(instances[k]), pad, pad);
         };
@@ -891,6 +997,7 @@ void FramePlanner::collect_items(const GlassScene& scene,
         const bool simple = b.kind == BatchKind::Quad && simple_quad_pipeline_ && quad_batch_is_simple(scene, b);
         for (uint32_t k = b.offset; k < b.offset + b.count && k < instance_count(scene, b.kind); ++k) {
             item.key = mix_key(scene.instance_hash(b.kind, k), static_cast<uint64_t>(b.kind));
+            if (b.group != 0) item.key = mix_key(item.key, run_key);
             item.changes_always = false;
             item.bounds = instance_bounds(scene, b.kind, k);
             item.reads = {};
@@ -1057,6 +1164,8 @@ void FramePlanner::redraw(const GlassScene& scene,
                           CompositorLayer layer,
                           FramePyramid backdrop,
                           const DrawInto& into) {
+    group_drawn_end_ = 0;
+    groups_held_end_ = 0;
     size_t next = 0;
     for (size_t bi = first; bi < end && bi < scene.batches.size(); ++bi) {
         const DrawBatch& b = scene.batches[bi];
@@ -1066,7 +1175,12 @@ void FramePlanner::redraw(const GlassScene& scene,
         for (; next < items.size() && items[next].batch == bi; ++next) {
             if (pixels_intersect(items[next].bounds, into.rect)) reaches = true;
         }
-        if (reaches) draw_batch(scene, static_cast<uint32_t>(bi), backdrop, into);
+        if (!reaches) continue;
+        if (b.group != 0) {
+            draw_grouped(scene, bi, std::min(end, scene.batches.size()), into);
+        } else {
+            draw_batch(scene, static_cast<uint32_t>(bi), backdrop, into);
+        }
     }
 }
 

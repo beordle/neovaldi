@@ -42,6 +42,8 @@ enum class FrameStepKind : uint32_t {
     CopyTarget = 9, // copy `rect` of target `src` to the same place in target `dst`
     Damage = 10, // `rect` of the target this plan presents may differ from what the plan before presented
     DrawBatchQuarterRes = 11, // start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)
+    ClearGroups = 12, // start `rect` of target `dst` (Groups) from nothing: transparent
+    DrawGroup = 13, // draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity`
 };
 
 // The fragment variant a glass batch is drawn with: the one with the least in it that can still
@@ -95,6 +97,7 @@ enum class FrameTarget : uint32_t {
     PyramidLevel1 = 8,
     PyramidLevel2 = 9,
     PyramidLevel3 = 10,
+    Groups = 11, // what fades as one, each group drawn at its place and at full strength before it is drawn over the target; the size of Scene. Holds nothing between frames, and only a plan of a scene with groups names it
 };
 
 // Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.
@@ -114,6 +117,7 @@ enum class BatchKind : uint32_t {
     VariableBlur = 6,
     JfaGlass = 7,
     MeshGradient = 8,
+    Gradient = 9,
 };
 
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
@@ -200,6 +204,20 @@ constexpr uint32_t kQuadKeycapBit = 0x8u;
 constexpr uint32_t kQuadKeycapShift = 3;
 constexpr uint32_t kQuadKeycapMask = 0x1u;
 
+// Layout of GradientInstance::flags.
+//   bits 0..3    how many of its stops count, 1 to 8
+//   bit 4        runs outwards from a centre; without it, along a line
+//   bit 5        fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle
+// A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
+constexpr uint32_t kGradientStopsShift = 0;
+constexpr uint32_t kGradientStopsMask = 0xFu;
+constexpr uint32_t kGradientRadialBit = 0x10u;
+constexpr uint32_t kGradientRadialShift = 4;
+constexpr uint32_t kGradientRadialMask = 0x1u;
+constexpr uint32_t kGradientMaskedBit = 0x20u;
+constexpr uint32_t kGradientMaskedShift = 5;
+constexpr uint32_t kGradientMaskedMask = 0x1u;
+
 // What the Wasm host exports to the Web compositor (web/scene_abi.mjs has the same layout as
 // word indices). Every member is one 32-bit word.
 
@@ -245,9 +263,10 @@ struct FramePlanStep {
     uint32_t y0;                    // [12]
     uint32_t x1;                    // [13]
     uint32_t y1;                    // [14]
+    float opacity;                  // [15] DrawGroup: 0 to 1
 };
-static_assert(sizeof(FramePlanStep) == 60, "FramePlanStep is not the 15 words of abi/scene_abi.json");
-static_assert(offsetof(FramePlanStep, y1) == 56, "FramePlanStep has padding between its words");
+static_assert(sizeof(FramePlanStep) == 64, "FramePlanStep is not the 16 words of abi/scene_abi.json");
+static_assert(offsetof(FramePlanStep, opacity) == 60, "FramePlanStep has padding between its words");
 
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
 struct alignas(8) WasmSceneHeader {
@@ -304,9 +323,11 @@ struct alignas(8) WasmSceneHeader {
     float edge_bottom_b;            // [50]
     uint32_t image_textures_ptr;    // [51] WasmImageTexture[]
     uint32_t image_textures_count;  // [52]
-    uint32_t _pad0;                 // [53]
+    uint32_t gradients_ptr;         // [53] GradientInstance[]
+    uint32_t gradients_count;       // [54]
+    uint32_t _pad0;                 // [55]
 };
-static_assert(sizeof(WasmSceneHeader) == 216, "WasmSceneHeader is not the 54 words of abi/scene_abi.json");
-static_assert(offsetof(WasmSceneHeader, _pad0) == 212, "WasmSceneHeader has padding between its words");
+static_assert(sizeof(WasmSceneHeader) == 224, "WasmSceneHeader is not the 56 words of abi/scene_abi.json");
+static_assert(offsetof(WasmSceneHeader, _pad0) == 220, "WasmSceneHeader has padding between its words");
 
 } // namespace valdi_glass

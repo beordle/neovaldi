@@ -104,6 +104,7 @@ const char* targetName(uint32_t target) {
         case FrameTarget::Blur1: return "Blur1";
         case FrameTarget::Content: return "Content";
         case FrameTarget::Composite: return "Composite";
+        case FrameTarget::Groups: return "Groups";
         case FrameTarget::PyramidLevel1: return "Level1";
         case FrameTarget::PyramidLevel2: return "Level2";
         case FrameTarget::PyramidLevel3: return "Level3";
@@ -202,6 +203,12 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
             break;
         case FrameStepKind::Damage:
             out << "damage " << rectText(s);
+            break;
+        case FrameStepKind::ClearGroups:
+            out << "clear" << intoText(s, true);
+            break;
+        case FrameStepKind::DrawGroup:
+            out << "draw " << targetName(s.src) << " " << rectText(s) << " at " << s.opacity << intoText(s, false);
             break;
         case FrameStepKind::DrawBatchQuarterRes:
             out << "batch " << s.batch << " at quarter resolution in " << targetName(s.src) << intoText(s, false);
@@ -2639,6 +2646,76 @@ TEST(FramePlanReach, ContentWithinReachOfAStronglyRefractingGlassRedrawsIt) {
     EXPECT_FALSE(redrawsGlass(10.0f));
     EXPECT_FALSE(redrawsGlass(60.0f));
     EXPECT_TRUE(redrawsGlass(70.0f)); // 107.2 points: from 592.8
+}
+
+// Two quads, one over the other, that fade as one.
+void pushFadedCard(GlassScene& scene, float x, float y, float opacity) {
+    scene.begin_group(opacity);
+    scene.push_quad(quadAt(x, y, 100, 50));
+    scene.push_shadow(ShadowInstance{x + 10, y + 10, 20, 20});
+    scene.end_group();
+}
+
+// What fades as one is drawn apart, at full strength, and then over the target. Groups that do not
+// meet share one trip to the other target.
+TEST(FramePlan, WhatFadesAsOneIsDrawnApartAndThenFaded) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Content;
+    pushFadedCard(scene, 10, 10, 0.5f);
+    scene.push_quad(quadAt(200, 700, 10, 10));
+    pushFadedCard(scene, 10, 200, 0.25f);
+
+    const Lines plan = planOf(scene);
+    const Lines drawn(plan.end() - 9, plan.end());
+    EXPECT_EQ(drawn, (Lines{
+        "clear into Groups in [7,7 113,253]",
+        "quad #1x1 reads Background into Groups in [7,7 113,253]",
+        "shadow #0x1 reads Background into Groups in [7,7 113,253]",
+        "quad #3x1 reads Background into Groups in [7,7 113,253]",
+        "shadow #1x1 reads Background into Groups in [7,7 113,253]",
+        "draw Groups [7,7 113,63] at 0.5",
+        "quad #2x1 reads Background",
+        "draw Groups [7,197 113,253] at 0.25",
+        "present",
+    }));
+}
+
+TEST(FramePlan, AGroupThatMeetsAnotherIsDrawnApartAfterIt) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    pushFadedCard(scene, 10, 10, 0.5f);
+    pushFadedCard(scene, 50, 30, 0.5f);
+
+    const Lines plan = planOf(scene);
+    EXPECT_EQ(countOf(plan, "clear into Groups"), 2u);
+    EXPECT_EQ(countOf(plan, "draw Groups"), 2u);
+}
+
+// With kept layers a group is redrawn where it changed, and only there.
+TEST(FramePlan, AFadingGroupIsRedrawnWhereItIs) {
+    FramePlanInputs inputs;
+    inputs.retained_layers = true;
+    FramePlanner planner;
+    const auto sceneAt = [](float opacity) {
+        GlassScene scene = emptyScene();
+        pushWallpaper(scene);
+        scene.active_layer = CompositorLayer::Content;
+        scene.push_quad(quadAt(200, 700, 10, 10));
+        pushFadedCard(scene, 10, 10, opacity);
+        return scene;
+    };
+    planOf(planner, sceneAt(0.5f), inputs);
+    EXPECT_EQ(planOf(planner, sceneAt(0.5f), inputs), (Lines{"present Content"}));
+    EXPECT_EQ(planOf(planner, sceneAt(0.25f), inputs), (Lines{
+        "restore Background [7,7 113,63] into Content",
+        "clear into Groups in [7,7 113,63]",
+        "quad #2x1 reads Background into Groups in [7,7 113,63]",
+        "shadow #0x1 reads Background into Groups in [7,7 113,63]",
+        "draw Groups [7,7 113,63] at 0.25 into Content",
+        "damage [7,7 113,63]",
+        "present Content",
+    }));
 }
 
 } // namespace

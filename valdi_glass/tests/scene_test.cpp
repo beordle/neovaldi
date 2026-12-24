@@ -810,5 +810,78 @@ TEST(ImageSprites, AreBatchedByTheTextureTheyAreDrawnFrom) {
     }
 }
 
+// A group whose instances lie beside each other looks the same with the opacity on each of them;
+// one where they lie over each other does not, and stays a group.
+TEST(SceneGroups, OnlyWhatLiesOverSomethingStaysAGroup) {
+    GlassScene scene;
+    scene.reset(400, 800, 2);
+    const auto quad = [](float x, float alpha) {
+        QuadInstance q{};
+        q.x = x;
+        q.w = q.h = 20;
+        q.fill_a = q.fill2_a = alpha;
+        return q;
+    };
+    scene.begin_group(0.5f);
+    scene.push_quad(quad(0, 1.0f));
+    scene.push_quad(quad(20, 0.5f));
+    scene.end_group();
+    scene.push_quad(quad(100, 1.0f));
+    scene.begin_group(0.25f);
+    scene.push_quad(quad(200, 1.0f));
+    scene.push_quad(quad(210, 1.0f));
+    scene.end_group();
+
+    const uint64_t before = scene.content_hash();
+    scene.dissolve_groups();
+    EXPECT_NE(before, scene.content_hash());
+    ASSERT_EQ(3u, scene.batches.size());
+    EXPECT_EQ(0u, scene.batches[0].group);
+    EXPECT_FLOAT_EQ(0.5f, scene.quads[0].fill_a);
+    EXPECT_FLOAT_EQ(0.25f, scene.quads[1].fill_a);
+    EXPECT_FLOAT_EQ(1.0f, scene.quads[2].fill_a);
+    EXPECT_EQ(2u, scene.batches[2].group);
+    EXPECT_FLOAT_EQ(1.0f, scene.quads[4].fill_a);
+
+    scene.dissolve_groups(/*all=*/true);
+    EXPECT_EQ(0u, scene.batches[2].group);
+    EXPECT_FLOAT_EQ(0.25f, scene.quads[4].fill_a);
+}
+
+// A glyph that takes its colour from the backdrop cannot be drawn apart from it.
+TEST(SceneGroups, AVibrantGlyphIsFadedByItself) {
+    GlassScene scene;
+    scene.reset(400, 800, 2);
+    MonoSpriteInstance glyph{};
+    glyph.w = glyph.h = 10;
+    glyph.color_a = 1.0f;
+    glyph.vibrancy = kSpriteVibrancyAdaptive;
+    scene.begin_group(0.5f);
+    scene.push_mono_sprite(glyph);
+    scene.end_group();
+    EXPECT_EQ(0u, scene.batches.at(0).group);
+    EXPECT_FLOAT_EQ(0.5f, scene.mono_sprites[0].color_a);
+}
+
+// The corners of an instance that each have a radius of their own, through a mirror and a turn.
+TEST(LayerSpaceCorners, FollowTheLayer) {
+    const auto expect = [](const Corners& c, float tl, float tr, float br, float bl) {
+        EXPECT_NEAR(tl, c.at(0), 0.1f);
+        EXPECT_NEAR(tr, c.at(1), 0.1f);
+        EXPECT_NEAR(br, c.at(2), 0.1f);
+        EXPECT_NEAR(bl, c.at(3), 0.1f);
+    };
+    const Corners corners(20.0f, 10.0f, 5.0f, 0.0f);
+    LayerSpace space;
+    expect(space.corners(corners, 100, 100), 20, 10, 5, 0);
+    space.scale_x = -1.0f;
+    expect(space.corners(corners, 100, 100), 10, 20, 0, 5);
+    space.scale_x = 1.0f;
+    space.rotation = 1.5707963f;
+    // An instance with a rotation turns its corners itself; an upright one is given them turned.
+    expect(space.corners(corners, 100, 100), 20, 10, 5, 0);
+    expect(space.corners(corners, 100, 100, true), 0, 20, 10, 5);
+}
+
 }  // namespace
 }  // namespace valdi_glass

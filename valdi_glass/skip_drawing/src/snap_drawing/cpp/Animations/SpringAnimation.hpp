@@ -31,6 +31,12 @@ public:
         }
     }
 
+protected:
+    // Puts the layer where the spring is now.
+    void apply(Layer& layer) {
+        _applier(layer, _value);
+    }
+
 private:
     AnimationApplier _applier;
     std::vector<snap::drawing::AnimationCompletion> _completions;

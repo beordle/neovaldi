@@ -392,6 +392,8 @@ private:
         set(RhiShaderId::MonoSprite,   @"sprite_vs",     @"sprite_fs",      MTLPixelFormatRGBA16Float, true);
         set(RhiShaderId::PolySprite,   @"poly_vs",       @"poly_fs",        MTLPixelFormatRGBA16Float, true);
         set(RhiShaderId::MeshGradient, @"mesh_vs",       @"mesh_fs",        MTLPixelFormatRGBA16Float, true);
+        set(RhiShaderId::Gradient,     @"gradient_vs",   @"gradient_fs",    MTLPixelFormatRGBA16Float, true);
+        set(RhiShaderId::Group,        @"fullscreen_vs", @"group_fs",       MTLPixelFormatRGBA16Float, true);
         set(RhiShaderId::BlurDown,     @"fullscreen_vs", @"blur_down_fs",   MTLPixelFormatRGBA16Float, false);
         set(RhiShaderId::BlurUp,       @"fullscreen_vs", @"blur_up_fs",     MTLPixelFormatRGBA16Float, false);
         set(RhiShaderId::VarBlur,      @"var_blur_vs",   @"var_blur_fs",    MTLPixelFormatRGBA16Float, true);
@@ -415,7 +417,7 @@ private:
     id<MTLSamplerState> linear_sampler_ = nil;
     RhiCaps caps_{};
     bool valid_ = false;
-    std::array<id<MTLRenderPipelineState>, 20> pipelines_{};
+    std::array<id<MTLRenderPipelineState>, 22> pipelines_{};
     uint32_t next_id_ = 1;
     std::unordered_map<uint32_t, id<MTLBuffer>> buffers_;
     std::unordered_map<uint32_t, id<MTLTexture>> textures_;

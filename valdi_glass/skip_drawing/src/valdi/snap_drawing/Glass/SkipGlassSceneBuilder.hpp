@@ -68,7 +68,13 @@ private:
                        valdi_glass::GlassScene& outScene,
                        valdi_glass::TextAtlas& atlas);
 
+    // What a recorded picture can ask for that is not drawn as asked.
+    enum class Unsupported : uint32_t { ClipPath };
+    // Says so in the log, once for each kind.
+    void reportUnsupported(Valdi::ILogger& logger, Unsupported what, const char* description);
+
     void emitRecordedPictureCommands(const SkPicture& pic,
+                                     Valdi::ILogger& logger,
                                      const valdi_glass::LayerSpace& space,
                                      float opacity,
                                      uint32_t clipId,
@@ -79,6 +85,7 @@ private:
 
     float _pointerX = 0.28f;
     float _pointerY = 0.22f;
+    uint32_t _reported = 0; // Bits by Unsupported.
     std::shared_ptr<valdi_glass::EmojiSprites> _emojiSprites;
 };
 

@@ -358,6 +358,8 @@ struct WasmHost {
         header.var_blurs_count = static_cast<uint32_t>(scene.var_blurs.size());
         header.meshes_ptr = reinterpret_cast<uintptr_t>(scene.mesh_grads.data());
         header.meshes_count = static_cast<uint32_t>(scene.mesh_grads.size());
+        header.gradients_ptr = reinterpret_cast<uintptr_t>(scene.gradients.data());
+        header.gradients_count = static_cast<uint32_t>(scene.gradients.size());
         header.batches_ptr = reinterpret_cast<uintptr_t>(exported_batches.data());
         header.batches_count = static_cast<uint32_t>(exported_batches.size());
 

@@ -16,7 +16,7 @@
 
 namespace valdi_glass {
 
-VALDI_GLASS_ABI_STRUCT(ClipRect, 32);
+VALDI_GLASS_ABI_STRUCT(ClipRect, 48);
 VALDI_GLASS_ABI_MEMBER(ClipRect, x, float, 0);
 VALDI_GLASS_ABI_MEMBER(ClipRect, y, float, 4);
 VALDI_GLASS_ABI_MEMBER(ClipRect, w, float, 8);
@@ -25,6 +25,10 @@ VALDI_GLASS_ABI_MEMBER(ClipRect, radius, float, 16);
 VALDI_GLASS_ABI_MEMBER(ClipRect, squircle_n, float, 20);
 VALDI_GLASS_ABI_MEMBER(ClipRect, parent, uint32_t, 24);
 VALDI_GLASS_ABI_MEMBER(ClipRect, rotation, float, 28);
+VALDI_GLASS_ABI_MEMBER(ClipRect, corners, uint32_t, 32);
+VALDI_GLASS_ABI_MEMBER(ClipRect, _pad0, uint32_t, 36);
+VALDI_GLASS_ABI_MEMBER(ClipRect, _pad1, uint32_t, 40);
+VALDI_GLASS_ABI_MEMBER(ClipRect, _pad2, uint32_t, 44);
 
 VALDI_GLASS_ABI_STRUCT(QuadInstance, 112);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, x, float, 0);
@@ -53,8 +57,8 @@ VALDI_GLASS_ABI_MEMBER(QuadInstance, aura_burst_radius, float, 88);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, aura_power, float, 92);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, clip_id, uint32_t, 96);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, flags, uint32_t, 100);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, _pad0, uint32_t, 104);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, _pad1, uint32_t, 108);
+VALDI_GLASS_ABI_MEMBER(QuadInstance, corners, uint32_t, 104);
+VALDI_GLASS_ABI_MEMBER(QuadInstance, _pad0, uint32_t, 108);
 
 VALDI_GLASS_ABI_STRUCT(ShadowInstance, 64);
 VALDI_GLASS_ABI_MEMBER(ShadowInstance, x, float, 0);
@@ -69,7 +73,7 @@ VALDI_GLASS_ABI_MEMBER(ShadowInstance, color_r, float, 32);
 VALDI_GLASS_ABI_MEMBER(ShadowInstance, color_g, float, 36);
 VALDI_GLASS_ABI_MEMBER(ShadowInstance, color_b, float, 40);
 VALDI_GLASS_ABI_MEMBER(ShadowInstance, color_a, float, 44);
-VALDI_GLASS_ABI_MEMBER(ShadowInstance, spread, float, 48);
+VALDI_GLASS_ABI_MEMBER(ShadowInstance, corners, uint32_t, 48);
 VALDI_GLASS_ABI_MEMBER(ShadowInstance, squircle_n, float, 52);
 VALDI_GLASS_ABI_MEMBER(ShadowInstance, clip_id, uint32_t, 56);
 VALDI_GLASS_ABI_MEMBER(ShadowInstance, rotation, float, 60);
@@ -107,8 +111,8 @@ VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, squircle_n, float, 40);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, clip_id, uint32_t, 44);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, rotation, float, 48);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, atlas_serial, uint32_t, 52);
-VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad0, uint32_t, 56);
-VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad1, uint32_t, 60);
+VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, corners, uint32_t, 56);
+VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad0, uint32_t, 60);
 
 VALDI_GLASS_ABI_STRUCT(GlassInstance, 112);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, x, float, 0);
@@ -136,9 +140,9 @@ VALDI_GLASS_ABI_MEMBER(GlassInstance, vel_x, float, 84);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, vel_y, float, 88);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, is_nested, uint32_t, 92);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, clip_id, uint32_t, 96);
-VALDI_GLASS_ABI_MEMBER(GlassInstance, _pad0, uint32_t, 100);
-VALDI_GLASS_ABI_MEMBER(GlassInstance, _pad1, uint32_t, 104);
-VALDI_GLASS_ABI_MEMBER(GlassInstance, _pad2, uint32_t, 108);
+VALDI_GLASS_ABI_MEMBER(GlassInstance, corners, uint32_t, 100);
+VALDI_GLASS_ABI_MEMBER(GlassInstance, _pad0, uint32_t, 104);
+VALDI_GLASS_ABI_MEMBER(GlassInstance, _pad1, uint32_t, 108);
 
 VALDI_GLASS_ABI_STRUCT(JfaGlassInstance, 96);
 VALDI_GLASS_ABI_MEMBER(JfaGlassInstance, x, float, 0);
@@ -195,6 +199,30 @@ VALDI_GLASS_ABI_MEMBER(MeshGradientInstance, radius, float, 232);
 VALDI_GLASS_ABI_MEMBER(MeshGradientInstance, squircle_n, float, 236);
 VALDI_GLASS_ABI_MEMBER(MeshGradientInstance, time_sec, float, 240);
 VALDI_GLASS_ABI_MEMBER(MeshGradientInstance, clip_id, uint32_t, 244);
+
+VALDI_GLASS_ABI_STRUCT(GradientInstance, 240);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, x, float, 0);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, y, float, 4);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, w, float, 8);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, h, float, 12);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, u0, float, 16);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, v0, float, 20);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, u1, float, 24);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, v1, float, 28);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, line_x0, float, 32);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, line_y0, float, 36);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, line_x1, float, 40);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, line_y1, float, 44);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, stops, float[8][4], 48);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, positions, float[2][4], 176);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, radius, float, 208);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, squircle_n, float, 212);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, rotation, float, 216);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, opacity, float, 220);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, clip_id, uint32_t, 224);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, flags, uint32_t, 228);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, corners, uint32_t, 232);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, atlas_serial, uint32_t, 236);
 
 } // namespace valdi_glass
 

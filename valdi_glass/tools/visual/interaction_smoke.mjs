@@ -181,7 +181,7 @@ const PHONE_MODALS = [
       await session.settle();
       await session.tap('确认启用');
     },
-    expect: [BANNER],
+    expect: [/^演示：已确认启用材质/],
   })),
   shows('banner', session => ({
     open: () => session.tap(/^顶部灵动横幅/),

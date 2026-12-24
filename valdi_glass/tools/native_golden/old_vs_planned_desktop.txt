@@ -116,6 +116,11 @@ ad_seq_clip_turns.f1 old-vs-planned identical
 ad_seq_clip_turns.f2_turned old-vs-planned identical
 ad_seq_clip_turns.f3_same old-vs-planned identical
 ad_seq_clip_turns.f4_back old-vs-planned identical
+ag_gradients_and_corners old-vs-planned identical
+ah_seq_group_fades.f1 old-vs-planned max=98 count=24184 box=x0-388,y248-704 px
+ah_seq_group_fades.f2_fainter old-vs-planned max=78 count=24314 box=x0-386,y252-703 px
+ah_seq_group_fades.f3_same old-vs-planned max=78 count=24314 box=x0-386,y252-703 px
+ah_seq_group_fades.f4_opaque old-vs-planned max=1 count=336 box=x3-378,y300-669 px
 ae_seq_large_picture.f1_sprite old-vs-planned identical
 ae_seq_large_picture.f2_own_texture old-vs-planned identical
 ae_seq_large_picture.f3_same old-vs-planned identical

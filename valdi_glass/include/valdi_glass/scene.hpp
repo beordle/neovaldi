@@ -44,6 +44,38 @@ inline Rect turned_bounds(const Rect& r, float rotation) {
 Vec4 srgb_to_linear(float r, float g, float b, float a = 1.0f);
 Vec4 hex_to_linear(uint32_t rgb_hex, float a = 1.0f);
 
+// The corners of a rectangle: the radius of the largest and, in `shrink`, how much smaller each one
+// is, in 255ths of it, a byte for each from the top left clockwise. 0 when they are all alike,
+// which is what a plain radius converts to. corner_radius in shaders/valdi_glass.wgsl reads it.
+struct Corners {
+    float radius = 0.0f;
+    uint32_t shrink = 0;
+
+    constexpr Corners() = default;
+    constexpr Corners(float r) : radius(r) {} // NOLINT: a radius is the corners of a rectangle
+    // Top left, top right, bottom right, bottom left.
+    constexpr Corners(float tl, float tr, float br, float bl) {
+        const float each[4] = {tl, tr, br, bl};
+        for (float r : each) radius = r > radius ? r : radius;
+        if (radius <= 0.0f) return;
+        for (int i = 0; i < 4; ++i) {
+            const float kept = each[i] > 0.0f ? each[i] / radius : 0.0f;
+            shrink |= static_cast<uint32_t>((1.0f - kept) * 255.0f + 0.5f) << (i * 8);
+        }
+    }
+
+    constexpr float at(int corner) const {
+        return radius * (1.0f - static_cast<float>((shrink >> (corner * 8)) & 255u) / 255.0f);
+    }
+};
+
+// Writes the corners of an instance that has them.
+template <typename Instance>
+constexpr void set_corners(Instance& instance, const Corners& corners) {
+    instance.radius = corners.radius;
+    instance.corners = corners.shrink;
+}
+
 // GPU-aligned (16-byte) instanced primitives inspired by Zed GPUI & Apple RenderBox.
 //
 // The shader declares each of these structs again and the Web compositor reads them out of Wasm
@@ -55,7 +87,7 @@ struct alignas(16) QuadInstance {
     float fill_r, fill_g, fill_b, fill_a;
     float fill2_r, fill2_g, fill2_b, fill2_a; // bottom/end gradient color (same as fill if solid)
     float edge_r, edge_g, edge_b, edge_a;     // the border of a Fill; the glow of a Glow; an Aura takes its alpha only
-    float radius;                      // corner radius; every corner has the same
+    float radius;                      // with `corners`, see set_corners
     float squircle_n;                  // 2.0 = circular, ~4.0 = Apple continuous squircle
     float rotation = 0.0f;             // radians about the centre of the bounds
     float edge_width;                  // Fill: the border's width, inside the outline. Glow, Aura: how far the glow reaches outside it
@@ -64,7 +96,8 @@ struct alignas(16) QuadInstance {
     float aura_power = 0.0f;           // Aura: 0..1
     uint32_t clip_id;
     uint32_t flags = 0;                // bit field, see QuadFlags in scene_abi.hpp and quad_mode below
-    uint32_t _pad0 = 0, _pad1 = 0;
+    uint32_t corners = 0;
+    uint32_t _pad0 = 0;
 };
 
 // What a quad draws is stated once, by whoever builds the scene. The frame planner, the renderers
@@ -85,7 +118,7 @@ struct alignas(16) ShadowInstance {
     float offset_x;
     float offset_y;
     float color_r, color_g, color_b, color_a;
-    float spread;
+    uint32_t corners = 0;
     float squircle_n;
     uint32_t clip_id;
     float rotation = 0.0f;
@@ -111,7 +144,8 @@ struct alignas(16) PolySpriteInstance {
     uint32_t clip_id;
     float rotation = 0.0f;
     uint32_t atlas_serial = 0;         // as on MonoSpriteInstance, or the id of an image texture; 0 with an external texture
-    uint32_t _pad0 = 0, _pad1 = 0;
+    uint32_t corners = 0;
+    uint32_t _pad0 = 0;
 };
 
 // Liquid Glass region rendered via the Apple 26 Two-Layer Sandwich RGBA16F pipeline:
@@ -122,7 +156,7 @@ struct alignas(16) PolySpriteInstance {
 //                     with EDR (>1.0) headroom + subtle inner rim shadow + outer light-mode hairline (OVER children)
 struct alignas(16) GlassInstance {
     float x, y, w, h;
-    float radius;                      // uniform squircle radius
+    float radius;                      // squircle radius, with `corners`
     float bevel_width;                 // outer refractive bevel width in points (e.g. 18..28)
     float refract_strength;            // optical refraction displacement in points (e.g. 14..26)
     float blur_lod;                    // continuous blur mipmap LOD (0..2)
@@ -139,7 +173,8 @@ struct alignas(16) GlassInstance {
     float vel_x, vel_y;                // spring velocity for subtle liquid squish deformation
     uint32_t is_nested;                // bit field, see pack_glass_flags (the name predates the other bits)
     uint32_t clip_id = 0;              // a whole word, as on every other instance: a scene has as many clips as it needs
-    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
+    uint32_t corners = 0;
+    uint32_t _pad0 = 0, _pad1 = 0;
 };
 
 // The material part of the flags: what a glass is made of, without where it sits.
@@ -231,6 +266,28 @@ struct alignas(16) MeshGradientInstance {
     uint32_t clip_id;
 };
 
+// A box, or a mask of the glyph atlas (a glyph, a path), filled with a gradient. The colours are
+// sRGB, 0 to 1 and not premultiplied, and are mixed as such: what a design tool, CSS and Skia do.
+struct alignas(16) GradientInstance {
+    float x, y, w, h;
+    float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f; // of the mask
+    // In points from the top left of the box, before it is turned. Along a line: where it starts
+    // and where it ends. Radial: its centre, and its radii along x and y.
+    float line_x0, line_y0, line_x1, line_y1;
+    float stops[8][4];
+    float positions[2][4];             // 0 to 1, not decreasing
+    float radius = 0.0f;               // with `corners`, of a box
+    float squircle_n = 4.0f;
+    float rotation = 0.0f;             // radians about the centre of the bounds
+    float opacity = 1.0f;
+    uint32_t clip_id = 0;
+    uint32_t flags = 0;                // bit field, see GradientFlags in scene_abi.hpp
+    uint32_t corners = 0;
+    uint32_t atlas_serial = 0;         // of the mask, as on MonoSpriteInstance
+};
+
+inline constexpr uint32_t kMaxGradientStops = 8;
+
 // One clip of a chain. A point is inside clip `i` when it is inside the rounded rectangle of
 // `i` and of every clip reached by following `parent`; clip 0 is the viewport and ends the chain.
 // The shader follows at most kMaxClipChainDepth links, and GlassScene::push_child_clip never
@@ -241,6 +298,8 @@ struct alignas(16) ClipRect {
     float squircle_n = 4.0f;
     uint32_t parent = 0;
     float rotation = 0.0f;             // radians about the centre of the rectangle
+    uint32_t corners = 0;              // with `radius`
+    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
 };
 
 // Damped spring animator (matches Valdi IViewManager::createAnimator stiffness/damping).
@@ -269,6 +328,9 @@ struct DrawBatch {
     // the colour atlas. Unlike an external texture it never changes, and its instances state it as
     // their atlas_serial, so what was drawn from it can be kept.
     uint32_t image_texture = 0;
+    // What fades as one with the batches of the same group beside it, 0 for none
+    // (GlassScene::begin_group).
+    uint32_t group = 0;
 };
 
 // The colour of the surface along its top and its bottom edge, for what a host paints beside the
@@ -305,7 +367,11 @@ struct GlassScene {
     std::vector<JfaGlassInstance> jfa_glasses;
     std::vector<VariableBlurInstance> var_blurs;
     std::vector<MeshGradientInstance> mesh_grads;
+    std::vector<GradientInstance> gradients;
     std::vector<DrawBatch> batches;
+    // The opacity of each group; group g is entry g - 1.
+    std::vector<float> group_opacities;
+    uint32_t open_group = 0;
     CompositorLayer active_layer = CompositorLayer::Auto;
     bool seen_glass_in_auto = false;
 
@@ -316,10 +382,10 @@ struct GlassScene {
     // rest by their bounding rectangle, so far ancestors lose their rounded corners only.
     // `rotation` turns the rectangle about its centre; a turned clip dropped from a full chain is
     // replaced by the box around it, as a rounded one is.
-    uint32_t push_child_clip(uint32_t parent, Rect r, float radius = 0.0f, float squircle_n = 4.0f, float rotation = 0.0f);
+    uint32_t push_child_clip(uint32_t parent, Rect r, Corners corners = {}, float squircle_n = 4.0f, float rotation = 0.0f);
     // A clip nested in nothing but the viewport.
-    uint32_t push_clip(Rect r, float radius = 0.0f, float squircle_n = 4.0f) {
-        return push_child_clip(0, r, radius, squircle_n);
+    uint32_t push_clip(Rect r, Corners corners = {}, float squircle_n = 4.0f) {
+        return push_child_clip(0, r, corners, squircle_n);
     }
     // The upright rectangle that contains everything clip `clip_id` lets through.
     Rect clip_bounds(uint32_t clip_id) const;
@@ -336,6 +402,25 @@ struct GlassScene {
     void push_variable_blur(const VariableBlurInstance& vb);
     void push_jfa_glass(const JfaGlassInstance& jg);
     void push_mesh_gradient(const MeshGradientInstance& mg);
+    void push_gradient(const GradientInstance& g);
+    // What is pushed between the two fades as one: it is drawn as if it were opaque and the picture
+    // of it is what gets `opacity`, so that what lies under something in the group does not show
+    // through it. Whoever pushes leaves that opacity out of the instances. Groups do not nest.
+    //
+    // What reads the backdrop (a glass, a blur, a vibrant glyph) cannot be drawn apart from it and
+    // is never in a group: a glyph is given the opacity here, and for a glass, which fades in more
+    // than its alpha, whoever pushes it multiplies in open_group_opacity(). It parts what comes
+    // before it from what comes after: a group is as many pictures as it has runs of batches.
+    void begin_group(float opacity);
+    void end_group() { open_group = 0; }
+    float open_group_opacity() const { return group_opacity(open_group); }
+    float group_opacity(uint32_t group) const {
+        return group != 0 && group <= group_opacities.size() ? group_opacities[group - 1] : 1.0f;
+    }
+    // Gives the opacity of a group to the instances themselves in each run where that looks the
+    // same, because nothing in it lies over anything else, and saves a renderer the picture. With
+    // `all`, everywhere, for a renderer that cannot make one.
+    void dissolve_groups(bool all = false);
     // Universal spatial batch coalescer: merges non-overlapping consecutive batches of identical kind & layer.
     void coalesce_disjoint_batches();
 

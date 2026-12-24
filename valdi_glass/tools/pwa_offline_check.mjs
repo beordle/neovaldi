@@ -190,7 +190,13 @@ async function run(browser) {
     .filter((url) => !entryUrls.has(url) && !url.startsWith(buildDir.href));
   check(outside.length === 0, `offline: beyond the document, the page asked only for files of b/${buildId}/`, few(outside));
   const modules = shell.filter((path) => path.endsWith('.mjs') && !path.includes('/'));
-  const modulesServed = modules.filter((path) => served((p) => p.endsWith(`/${path}`)).length > 0);
+  // Some are imported only where they are needed (rhi_webgl2.mjs, without WebGPU): the page asks for
+  // those here, as it would have to there.
+  const unasked = modules.filter((path) => served((p) => p.endsWith(`/${path}`)).length === 0);
+  await page.evaluate((urls) => Promise.allSettled(urls.map((url) => fetch(url).then((r) => r.arrayBuffer()))),
+    unasked.map((path) => new URL(path, buildDir).href));
+  await page.waitForTimeout(500);
+  const modulesServed = modules.filter((path) => served((p) => p.endsWith(`/${path}`)).some((r) => r.fromWorker && r.status === 200));
   check(modules.length > 0 && modulesServed.length === modules.length, `offline: all ${modules.length} page modules came from the worker`,
     modules.filter((path) => !modulesServed.includes(path)).join(', '));
   check(served((p) => p.endsWith('.wasm')).length > 0, 'offline: the Wasm module came from the worker');

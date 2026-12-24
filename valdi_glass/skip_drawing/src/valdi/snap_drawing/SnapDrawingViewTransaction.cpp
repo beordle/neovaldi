@@ -18,7 +18,7 @@
 #include "valdi/snap_drawing/Layers/BridgeLayer.hpp"
 
 #include "snap_drawing/cpp/Animations/Animation.hpp"
-#include "snap_drawing/cpp/Animations/SpringAnimation.hpp"
+#include "snap_drawing/cpp/Animations/CarriedSpringAnimation.hpp"
 #include "snap_drawing/cpp/Animations/ValueInterpolators.hpp"
 #include "valdi/snap_drawing/Animations/ValdiAnimator.hpp"
 #include "valdi/snap_drawing/Glass/SkipGlassLayers.hpp"
@@ -127,26 +127,15 @@ void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
         Valdi::castOrNull<ValdiAnimator>(animator != nullptr ? animator->getNativeAnimator() : nullptr);
     if (typedAnimator != nullptr && layer->optical().has_layout_frame && layer->getFrame() != frame) {
         auto fromFrame = layer->getFrame();
-        double dx = static_cast<double>(frame.x() - fromFrame.x());
-        double dy = static_cast<double>(frame.y() - fromFrame.y());
-        double dw = static_cast<double>(frame.width() - fromFrame.width());
-        double dh = static_cast<double>(frame.height() - fromFrame.height());
-        double dominantSpan = dx;
-        if (std::abs(dy) > std::abs(dominantSpan)) dominantSpan = dy;
-        if (std::abs(dw) > std::abs(dominantSpan)) dominantSpan = dw;
-        if (std::abs(dh) > std::abs(dominantSpan)) dominantSpan = dh;
-
         Ref<IAnimation> animation;
         if (typedAnimator->isSpringAnimation()) {
-            auto springAnim = Valdi::makeShared<SpringAnimation>(
+            animation = CarriedSpringAnimation<Rect>::make(
                 typedAnimator->getStiffness(),
                 typedAnimator->getDamping(),
                 MIN_VISIBLE_CHANGE_PIXEL,
-                [frame, fromFrame](Layer& view, double ratio) {
-                    view.setFrame(interpolateValue(fromFrame, frame, ratio));
-                });
-            springAnim->setSpan(std::abs(dominantSpan) > 1e-4 ? dominantSpan : 1.0);
-            animation = springAnim;
+                fromFrame,
+                frame,
+                [](Layer& view, const Rect& held) { view.setFrame(held); });
         } else {
             animation = Valdi::makeShared<Animation>(typedAnimator->getDuration(),
                                                      typedAnimator->getInterpolationFunction(),
@@ -157,8 +146,10 @@ void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
 
         typedAnimator->appendAnimation(layer, animation, STRING_LITERAL("frame"));
     } else {
-        layer->removeAnimation(STRING_LITERAL("frame"));
-        layer->setFrame(frame);
+        if (typedAnimator != nullptr || !CarriedSpringAnimation<Rect>::carry(*layer, STRING_LITERAL("frame"), frame)) {
+            layer->removeAnimation(STRING_LITERAL("frame"));
+            layer->setFrame(frame);
+        }
         if (auto* p = dynamic_cast<ScrollLayer*>(layer->getParent().get())) {
             p->setNeedsLayout();
         } else if (layer->getParent() != nullptr) {

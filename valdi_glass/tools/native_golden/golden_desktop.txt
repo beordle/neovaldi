@@ -191,6 +191,14 @@ ad_seq_clip_turns.f3_same 720x1280 mean=148.32,121.38,172.95 hash=151277586a4515
 ad_seq_clip_turns.f3_same retained-vs-fresh identical
 ad_seq_clip_turns.f4_back 720x1280 mean=148.95,122.19,173.59 hash=280d9050cd9bae99
 ad_seq_clip_turns.f4_back retained-vs-fresh identical
+ag_gradients_and_corners 720x1280 mean=145.44,135.99,162.63 hash=5cff105eaa3f427a
+ah_seq_group_fades.f1 720x1280 mean=150.34,128.70,171.75 hash=be0adbcfab06e893
+ah_seq_group_fades.f2_fainter 720x1280 mean=148.34,123.91,171.21 hash=dfc7d5f176455364
+ah_seq_group_fades.f2_fainter retained-vs-fresh identical
+ah_seq_group_fades.f3_same 720x1280 mean=148.34,123.91,171.21 hash=dfc7d5f176455364
+ah_seq_group_fades.f3_same retained-vs-fresh identical
+ah_seq_group_fades.f4_opaque 720x1280 mean=146.47,128.18,166.99 hash=a798870518e453e7
+ah_seq_group_fades.f4_opaque retained-vs-fresh identical
 ae_seq_large_picture.f1_sprite 720x1280 mean=142.05,114.00,165.32 hash=2b68ddcc6783e4de
 ae_seq_large_picture.f2_own_texture 720x1280 mean=136.63,114.06,162.55 hash=4cb3404834758698
 ae_seq_large_picture.f2_own_texture retained-vs-fresh identical

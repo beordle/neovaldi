@@ -49,6 +49,8 @@ enum class RhiShaderId : uint32_t {
     GlassBgSingle = 17,
     GlassBgRim = 18,
     GlassFgSingle = 19,
+    Gradient = 20,
+    Group = 21,
 };
 
 struct RhiBufferHandle {

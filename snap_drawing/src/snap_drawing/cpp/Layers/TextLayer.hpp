@@ -109,6 +109,12 @@ public:
                                LinearGradientOrientation orientation);
     void setTextRadialGradient(std::vector<Scalar>&& locations, std::vector<Color>&& colors);
     void resetTextGradient();
+    /**
+     * The gradient the text is filled with in place of its color, over the bounds of its layout.
+     */
+    GradientWrapper& getTextGradient() {
+        return _gradientWrapper;
+    }
 
     static Size measureText(Size maxSize,
                             const String& text,

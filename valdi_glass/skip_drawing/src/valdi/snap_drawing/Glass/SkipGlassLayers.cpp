@@ -1,6 +1,6 @@
 #include "valdi/snap_drawing/Glass/SkipGlassLayers.hpp"
 
-#include "snap_drawing/cpp/Animations/SpringAnimation.hpp"
+#include "snap_drawing/cpp/Animations/CarriedSpringAnimation.hpp"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
 #include "snap_drawing/cpp/Touches/TouchGestureRecognizer.hpp"
 #include "valdi/runtime/Attributes/AttributesBindingContext.hpp"
@@ -101,33 +101,28 @@ void animateOrSetFloat(Layer& layer,
     auto& opt = layer.optical();
     float from = opt.*member;
     auto key = Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral);
-    if (ctx.animator != nullptr && std::fabs(from - target) > 1e-4f) {
-        double span = static_cast<double>(target - from);
-        if (ctx.animator->isSpringAnimation()) {
-            auto anim = Valdi::makeShared<SpringAnimation>(
-                ctx.animator->getStiffness(),
-                ctx.animator->getDamping(),
-                0.002,
-                [member, from, target](Layer& v, double ratio) {
-                    v.optical().*member = static_cast<float>(from + (target - from) * ratio);
-                    v.setNeedsDisplay();
-                });
-            anim->setSpan(span);
-            ctx.animator->appendAnimation(Valdi::strongSmallRef(&layer), anim, key);
-        } else {
-            ctx.animator->createAndAppendAnimation(
-                layer,
-                key,
-                0.002,
-                [member, from, target](Layer& v, double ratio) {
-                    v.optical().*member = static_cast<float>(from + (target - from) * ratio);
-                    v.setNeedsDisplay();
-                });
+    auto set = [member](Layer& v, float value) {
+        v.optical().*member = value;
+        v.setNeedsDisplay();
+    };
+    if (ctx.animator == nullptr) {
+        if (!CarriedSpringAnimation<Scalar>::carry(layer, key, target)) {
+            layer.removeAnimation(key);
+            set(layer, target);
         }
-    } else {
+    } else if (std::fabs(from - target) <= 1e-4f) {
         layer.removeAnimation(key);
-        opt.*member = target;
-        layer.setNeedsDisplay();
+        set(layer, target);
+    } else if (ctx.animator->isSpringAnimation()) {
+        ctx.animator->appendAnimation(
+            Valdi::strongSmallRef(&layer),
+            CarriedSpringAnimation<Scalar>::make(
+                ctx.animator->getStiffness(), ctx.animator->getDamping(), 0.002, from, target, set),
+            key);
+    } else {
+        ctx.animator->createAndAppendAnimation(layer, key, 0.002, [set, from, target](Layer& v, double ratio) {
+            set(v, static_cast<float>(from + (target - from) * ratio));
+        });
     }
 }
 

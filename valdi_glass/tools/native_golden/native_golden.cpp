@@ -988,6 +988,86 @@ GlassScene scene_page(uint32_t first_thumb = 0xF59E0B) {
     return s;
 }
 
+// (ag) Gradients and corners that differ: linear with three stops across and slanted, radial, on
+// boxes with a radius on some corners, turned, with a border over them, and a clip like that.
+GlassScene scene_gradients() {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    const auto gradient = [](float x, float y, float w, float h, Corners corners) {
+        GradientInstance g{};
+        g.x = x; g.y = y; g.w = w; g.h = h;
+        set_corners(g, corners);
+        g.squircle_n = 4.0f;
+        g.opacity = 1.0f;
+        const float stops[3][4] = {{1.0f, 0.2f, 0.2f, 1.0f}, {1.0f, 0.9f, 0.2f, 1.0f}, {0.1f, 0.3f, 1.0f, 1.0f}};
+        std::memcpy(g.stops, stops, sizeof(stops));
+        g.positions[0][1] = 0.3f;
+        g.positions[0][2] = 1.0f;
+        g.flags = 3u;
+        g.line_x1 = w;
+        return g;
+    };
+    s.push_gradient(gradient(30, 60, 300, 70, {30.0f, 0.0f, 30.0f, 0.0f}));
+    GradientInstance slanted = gradient(30, 150, 140, 90, {24.0f, 24.0f, 0.0f, 0.0f});
+    slanted.line_y1 = slanted.h;
+    slanted.rotation = 0.2f;
+    s.push_gradient(slanted);
+    GradientInstance radial = gradient(200, 150, 130, 90, {20.0f});
+    radial.flags |= kGradientRadialBit;
+    radial.line_x0 = 65; radial.line_y0 = 45; radial.line_x1 = 65; radial.line_y1 = 45;
+    radial.stops[2][3] = 0.0f;
+    s.push_gradient(radial);
+
+    ShadowInstance sh{};
+    sh.x = 30; sh.y = 270; sh.w = 130; sh.h = 90;
+    set_corners(sh, {40.0f, 6.0f, 40.0f, 6.0f});
+    sh.blur = 16; sh.offset_y = 8; sh.color_a = 0.5f; sh.squircle_n = 4.0f;
+    s.push_shadow(sh);
+    QuadInstance q = quad(30, 270, 130, 90, 0xFFFFFF, 0.9f, 0);
+    set_corners(q, {40.0f, 6.0f, 40.0f, 6.0f});
+    q.edge_width = 3.0f; q.edge_r = 0.9f; q.edge_a = 1.0f;
+    s.push_quad(q);
+    const uint32_t clip = s.push_clip({200, 270, 130, 90}, {0.0f, 45.0f, 0.0f, 45.0f});
+    QuadInstance cut = quad(190, 260, 150, 110, 0x10B981);
+    cut.clip_id = clip;
+    s.push_quad(cut);
+    GlassInstance corner_glass = glass(30, 390, 300, 110, 0);
+    set_corners(corner_glass, {50.0f, 12.0f, 50.0f, 12.0f});
+    s.push_glass_fg(s.push_glass_bg(corner_glass));
+    return s;
+}
+
+// (ah) Two cards that fade, each with a shadow, a panel and a bar on it: as one on the left, and
+// with the opacity on each thing on the right, where the panel shows through the bar.
+GlassScene scene_groups(float opacity) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    const auto card = [&s](float x) {
+        ShadowInstance sh{};
+        sh.x = x; sh.y = 150; sh.w = 130; sh.h = 160;
+        sh.radius = 24; sh.blur = 20; sh.offset_y = 8; sh.color_a = 0.6f; sh.squircle_n = 4.0f;
+        s.push_shadow(sh);
+        s.push_quad(quad(x, 150, 130, 160, 0xFFFFFF, 1.0f, 24));
+        s.push_quad(quad(x + 20, 200, 90, 60, 0x111827, 1.0f, 12));
+    };
+    s.begin_group(opacity);
+    card(30);
+    s.end_group();
+    GlassScene right = new_scene();
+    std::swap(right, s);
+    s.active_layer = CompositorLayer::Content;
+    s.begin_group(opacity);
+    card(200);
+    s.end_group();
+    s.dissolve_groups(/*all=*/true);
+    std::swap(right, s);
+    for (const auto& shadow : right.shadows) s.push_shadow(shadow);
+    for (const auto& q : right.quads) s.push_quad(q);
+    return s;
+}
+
 constexpr Rect kInterleavedOverlap = {150.0f, 290.0f, 60.0f, 60.0f};
 
 // (l) Layers out of order in the scene: a red Overlay quad, then a blue Content quad that
@@ -1462,6 +1542,9 @@ std::vector<Sequence> all_sequences() {
     s.push_back({"ad_seq_clip_turns",
                  {{"f1", scene_glass_in_turned_clip(0.0f)}, {"f2_turned", scene_glass_in_turned_clip(0.6f)},
                   {"f3_same", scene_glass_in_turned_clip(0.6f)}, {"f4_back", scene_glass_in_turned_clip(0.0f)}}});
+    s.push_back({"ag_gradients_and_corners", {{"f1", scene_gradients()}}});
+    s.push_back({"ah_seq_group_fades",
+                 {{"f1", scene_groups(0.5f)}, {"f2_fainter", scene_groups(0.25f)}, {"f3_same", scene_groups(0.25f)}, {"f4_opaque", scene_groups(1.0f)}}});
     const auto large_picture = [](float side) {
         return [=](TextAtlas& atlas) { return scene_large_picture(atlas, side); };
     };

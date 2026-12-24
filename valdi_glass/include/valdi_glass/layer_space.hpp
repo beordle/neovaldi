@@ -73,6 +73,29 @@ struct LayerSpace {
         return space;
     }
 
+    // The space of what is drawn under a further transform given as a matrix, column by column: its
+    // x axis, its y axis and where it puts the origin. A shear in it is dropped, as above.
+    LayerSpace under(Vec2 axis_x, Vec2 axis_y, Vec2 origin) const {
+        if (axis_x.y == 0.0f && axis_y.x == 0.0f) return child({}, origin, {axis_x.x, axis_y.y}, 0.0f);
+        const float length_x = std::hypot(axis_x.x, axis_x.y);
+        if (length_x <= 0.0f) return child({}, origin, {0.0f, 0.0f}, 0.0f);
+        const float area = axis_x.x * axis_y.y - axis_x.y * axis_y.x;
+        return child({}, origin, {length_x, area / length_x}, std::atan2(axis_x.y, axis_x.x));
+    }
+
+    // How finely a picture has to be rasterised to be sharp in this space, as a multiple of the
+    // density that is right without a transform. It moves in steps, so that a layer that is being
+    // scaled takes a new picture a few times on its way and not on every frame; what lies between
+    // the steps is left to filtering, which shows a picture up to 4% enlarged, or reduced by less
+    // than half, without visible loss.
+    float raster_scale() const {
+        const float s = std::max(std::fabs(scale_x), std::fabs(scale_y));
+        if (!(s > 0.0f)) return 1.0f;
+        if (s <= 1.04f) return s >= 0.5f ? 1.0f : std::max(0.125f, std::exp2(std::ceil(std::log2(s))));
+        constexpr float kStep = 1.25f;
+        return std::pow(kStep, std::ceil(std::log(s / 1.04f) / std::log(kStep)));
+    }
+
     // Whether a transform is in effect: without one, coordinates are only moved.
     bool is_transformed() const { return scale_x != 1.0f || scale_y != 1.0f || rotation != 0.0f; }
 
@@ -100,6 +123,37 @@ struct LayerSpace {
         const float sy = std::fabs(scale_y);
         if (sx == 1.0f && sy == 1.0f) return radius;
         return std::min(radius * std::max(sx, sy), 0.5f * std::max(0.0f, std::min(w * sx, h * sy)));
+    }
+
+    // The same for corners that each have a radius of their own, of an instance placed by place(),
+    // or by place_upright() when `upright`. Mirrored and turned with the layer.
+    Corners corners(const Corners& c, float w, float h, bool upright = false) const {
+        if (c.shrink == 0) return {corner_radius(c.radius, w, h)};
+        // Clockwise from the top left, as on the layer.
+        float r[4];
+        for (int i = 0; i < 4; ++i) r[i] = corner_radius(c.at(i), w, h);
+        if (scale_x < 0.0f) {
+            std::swap(r[0], r[1]);
+            std::swap(r[2], r[3]);
+        }
+        if (scale_y < 0.0f) {
+            std::swap(r[0], r[3]);
+            std::swap(r[1], r[2]);
+        }
+        int turns = 0;
+        if (upright && rotation != 0.0f) {
+            turns = static_cast<int>(std::lround(rotation / 1.57079632679f)) % 4;
+            if (turns < 0) turns += 4;
+        }
+        return {r[(4 - turns) % 4], r[(5 - turns) % 4], r[(6 - turns) % 4], r[(7 - turns) % 4]};
+    }
+
+    // A point of the rectangle `r` of the layer, counted from the top left of the box place(r)
+    // gives and along the sides of that box.
+    Vec2 in_box(const Rect& r, Vec2 p) const {
+        const float dx = scale_x < 0.0f ? r.x + r.w - p.x : p.x - r.x;
+        const float dy = scale_y < 0.0f ? r.y + r.h - p.y : p.y - r.y;
+        return {dx * std::fabs(scale_x), dy * std::fabs(scale_y)};
     }
 
     // A rectangle of the layer, for an instance that has a rotation.
