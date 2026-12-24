@@ -116,3 +116,11 @@ ad_seq_clip_turns.f1 old-vs-planned identical
 ad_seq_clip_turns.f2_turned old-vs-planned identical
 ad_seq_clip_turns.f3_same old-vs-planned identical
 ad_seq_clip_turns.f4_back old-vs-planned identical
+ae_seq_large_picture.f1_sprite old-vs-planned identical
+ae_seq_large_picture.f2_own_texture old-vs-planned identical
+ae_seq_large_picture.f3_same old-vs-planned identical
+ae_seq_large_picture.f4_sprite_again old-vs-planned identical
+ae_seq_large_picture.f5_lost_textures old-vs-planned identical
+ae_seq_large_pictures_bounded.f1 old-vs-planned identical
+ae_seq_large_pictures_bounded.f2_other old-vs-planned identical
+ae_seq_large_pictures_bounded.f3_same old-vs-planned identical

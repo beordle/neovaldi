@@ -309,6 +309,28 @@ ad_seq_clip_turns.f3_same retained-vs-fresh identical
 ad_seq_clip_turns.f4_back 720x1280 mean=148.95,122.19,173.59 hash=280d9050cd9bae99
 ad_seq_clip_turns.f4_back executed steps=5 draws=3 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=kept
 ad_seq_clip_turns.f4_back retained-vs-fresh identical
+ae_seq_large_picture.f1_sprite 720x1280 mean=142.05,114.00,165.32 hash=2b68ddcc6783e4de
+ae_seq_large_picture.f1_sprite executed steps=15 draws=5 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn
+ae_seq_large_picture.f2_own_texture 720x1280 mean=136.63,114.06,162.55 hash=4cb3404834758698
+ae_seq_large_picture.f2_own_texture executed steps=6 draws=4 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=kept
+ae_seq_large_picture.f2_own_texture retained-vs-fresh identical
+ae_seq_large_picture.f3_same 720x1280 mean=136.63,114.06,162.55 hash=4cb3404834758698
+ae_seq_large_picture.f3_same executed steps=6 draws=4 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=kept
+ae_seq_large_picture.f3_same retained-vs-fresh identical
+ae_seq_large_picture.f4_sprite_again 720x1280 mean=142.05,114.00,165.32 hash=2b68ddcc6783e4de
+ae_seq_large_picture.f4_sprite_again executed steps=5 draws=3 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=kept
+ae_seq_large_picture.f4_sprite_again retained-vs-fresh identical
+ae_seq_large_picture.f5_lost_textures 720x1280 mean=136.63,114.06,162.55 hash=4cb3404834758698
+ae_seq_large_picture.f5_lost_textures executed steps=6 draws=4 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=kept
+ae_seq_large_picture.f5_lost_textures retained-vs-fresh identical
+ae_seq_large_pictures_bounded.f1 720x1280 mean=150.89,118.41,146.00 hash=38cc1d64b14f5031
+ae_seq_large_pictures_bounded.f1 executed steps=14 draws=4 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn
+ae_seq_large_pictures_bounded.f2_other 720x1280 mean=145.40,140.41,118.63 hash=e1629218e68265f2
+ae_seq_large_pictures_bounded.f2_other executed steps=4 draws=2 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=kept
+ae_seq_large_pictures_bounded.f2_other retained-vs-fresh identical
+ae_seq_large_pictures_bounded.f3_same 720x1280 mean=145.40,140.41,118.63 hash=e1629218e68265f2
+ae_seq_large_pictures_bounded.f3_same executed steps=4 draws=2 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=kept
+ae_seq_large_pictures_bounded.f3_same retained-vs-fresh identical
 i_seq_dock_moves f3-vs-f1 identical
 finding A2#1-overlay-lifted-above-later-content not-observed | where a later blue Content quad overlaps an earlier red Overlay quad the frame is (0,0,244) (blue in scene order)
 finding A2#3-overlay-vibrant-text-without-glass not-observed | affordance bar on a white panel: no overlay glass (226,226,226), glass right above it (226,226,226) (the bar should be the same in both)
