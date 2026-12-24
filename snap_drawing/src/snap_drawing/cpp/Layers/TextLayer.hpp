@@ -10,6 +10,7 @@
 #include "snap_drawing/cpp/Layers/Layer.hpp"
 #include "snap_drawing/cpp/Text/AttributedText.hpp"
 #include "snap_drawing/cpp/Text/Font.hpp"
+#include "snap_drawing/cpp/Text/TextCaretMap.hpp"
 #include "snap_drawing/cpp/Text/TextLayout.hpp"
 
 #include "valdi_core/cpp/Utils/PlatformResult.hpp"
@@ -39,7 +40,13 @@ struct TextShadow {
     }
 };
 
-enum TextVerticalAlignment { TextVerticalAlignmentTop, TextVerticalAlignmentCenter };
+enum TextVerticalAlignment { TextVerticalAlignmentTop, TextVerticalAlignmentCenter, TextVerticalAlignmentBottom };
+
+/** What laying out text that can be edited asks for, beyond how the text looks. */
+struct TextEditingLayoutOptions {
+    LineBreakStrategy lineBreakStrategy = LineBreakStrategy::ByWord;
+    bool includeCaretMap = false;
+};
 
 class TextLayer : public Layer {
 public:
@@ -120,7 +127,8 @@ public:
                             Scalar displayScale,
                             Scalar dynamicTypeScale,
                             const Ref<FontManager>& fontManager,
-                            std::optional<TextCustomUnderlineStyle> customUnderlineStyle);
+                            std::optional<TextCustomUnderlineStyle> customUnderlineStyle,
+                            const TextEditingLayoutOptions& editingOptions = TextEditingLayoutOptions());
 
     static Ref<TextLayout> makeTextLayout(Size maxSize,
                                           const String& text,
@@ -140,7 +148,8 @@ public:
                                           Scalar displayScale,
                                           Scalar dynamicTypeScale,
                                           const Ref<FontManager>& fontManager,
-                                          std::optional<TextCustomUnderlineStyle> customUnderlineStyle);
+                                          std::optional<TextCustomUnderlineStyle> customUnderlineStyle,
+                                          const TextEditingLayoutOptions& editingOptions = TextEditingLayoutOptions());
 
     static Ref<TextLayout> makeTextLayoutUnscaled(Size maxSize,
                                                   const String& text,
@@ -159,15 +168,36 @@ public:
                                                   Scalar displayScale,
                                                   Scalar dynamicTypeScale,
                                                   const Ref<FontManager>& fontManager,
-                                                  std::optional<TextCustomUnderlineStyle> customUnderlineStyle);
+                                                  std::optional<TextCustomUnderlineStyle> customUnderlineStyle,
+                                                  const TextEditingLayoutOptions& editingOptions =
+                                                      TextEditingLayoutOptions());
 
     void layoutInlineChildrenInLayer(Layer& childrenLayer);
 
+    /** How the text breaks into lines. Text that is edited can't leave any of it out. */
+    void setLineBreakStrategy(LineBreakStrategy lineBreakStrategy);
+    /** Whether the layer can answer where its offsets are, with the three functions below. */
+    void setIncludesCaretMap(bool includesCaretMap);
+
+    /** Whether all of the text has room in `size`. */
+    bool textFitsIn(Size size);
     /**
-     * Where the boundary after the first `utf8Length` bytes of the plain text is, in points from the layer's left
-     * edge. Text that wraps has no such place on one line: it answers with the right edge of the text.
+     * What all of the text takes: on lines no wider than `maxWidth`, or on one line without it. Unlike sizeThatFits, a
+     * number of lines and shrinking to fit don't count.
      */
-    Scalar getTextBoundaryX(size_t utf8Length);
+    Size measureWholeText(std::optional<Scalar> maxWidth) const;
+
+    /**
+     * TextCaretMap's answers in points from the layer's top left corner. Without a font, or without
+     * setIncludesCaretMap(true), nothing has a place: they are empty and 0.
+     */
+    Rect getCaretRect(int32_t offset);
+    std::vector<Rect> getTextRangeRects(int32_t start, int32_t end);
+    int32_t getTextOffsetAtPoint(Point point);
+    int32_t getTextOffsetAfterMotion(int32_t offset, TextCaretMotion motion, Scalar x);
+
+    /** The layout for `layerSize`, in pixels, and where it starts in the layer, for what draws it without a canvas. */
+    TextLayout& resolveTextLayoutForGlass(Size layerSize, Scalar& outVerticalOffsetPts);
 
 protected:
     void onDraw(DrawingContext& drawingContext) override;
@@ -196,6 +226,7 @@ private:
     Scalar _lineHeight = 1.0f;
     Scalar _lineHeightAbsolute = 0.0f;
     Scalar _letterSpacing = 0.0f;
+    TextEditingLayoutOptions _editingOptions;
 
     Ref<TextLayout> _textLayout;
     GradientWrapper _gradientWrapper;
@@ -205,6 +236,7 @@ private:
 
     Scalar getTextVerticalOffset(const Size& layerSize, const TextLayout& layout, Scalar displayScale) const;
     TextLayoutLineHeight resolveLineHeight(Scalar displayScale) const;
+    Rect toLayerCoordinates(const Rect& layoutRect, Scalar offsetY) const;
 
     void setNeedsTextLayout();
 

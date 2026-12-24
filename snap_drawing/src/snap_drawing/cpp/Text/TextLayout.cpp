@@ -6,6 +6,7 @@
 //
 
 #include "snap_drawing/cpp/Text/TextLayout.hpp"
+#include "snap_drawing/cpp/Text/TextCaretMap.hpp"
 #include "snap_drawing/cpp/Utils/JSONUtils.hpp"
 
 #include "valdi_core/cpp/Utils/ValueArray.hpp"
@@ -64,6 +65,14 @@ const Size& TextLayout::getMaxSize() const {
 
 bool TextLayout::fitsInMaxSize() const {
     return _fitsInMaxSize;
+}
+
+const Ref<TextCaretMap>& TextLayout::getCaretMap() const {
+    return _caretMap;
+}
+
+void TextLayout::setCaretMap(const Ref<TextCaretMap>& caretMap) {
+    _caretMap = caretMap;
 }
 
 Valdi::Value TextLayout::toJSONValue() const {

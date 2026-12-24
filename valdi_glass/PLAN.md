@@ -211,13 +211,13 @@
 | 类别 | 约行数 | 文件 | 处理 |
 |---|---|---|---|
 | 垫片缺 Skia 模块 | 330 | `Utils/SVGUtils.cpp`（162）、`Utils/Image.cpp`（74）、`Utils/AnimatedImage.cpp`（54）、`Text/SkFontMgrSingleton.cpp`（41） | 做成 `_glass.cpp` 同级文件，由构建选择，上游文件不动 |
-| 玻璃钩子与访问器 | 300 | `Layers/LayerRoot.{cpp,hpp}`（130 / 13）、`Layers/Layer.{cpp,hpp}`（68 / 24）、`Layers/Classes/LayerClass.{cpp,hpp}`、`SnapDrawingViewManager.cpp`、`SnapDrawingViewTransaction.cpp` 的一部分，以及 `ImageLayer` / `BoxShadow` / `LinearGradient` / `TextLayer` 的只读访问器 | 见 B3 |
+| 玻璃钩子与访问器 | 300 | `Layers/LayerRoot.{cpp,hpp}`（130 / 13）、`Layers/Layer.{cpp,hpp}`（68 / 24）、`Layers/Classes/LayerClass.{cpp,hpp}`、`SnapDrawingViewManager.cpp`、`SnapDrawingViewTransaction.cpp` 的一部分，以及 `ImageLayer` / `BoxShadow` / `LinearGradient` 的只读访问器 | 见 B3 |
 | **与 Skia 和玻璃都无关的行为改动** | 600 | `Layers/ScrollLayer.{cpp,hpp}`（126 / 20）、`Scroll/SpringScrollPhysics.cpp`（101）、`Utils/VelocityTracker.cpp`（86）、`Animations/SpringAnimation.{cpp,hpp}`（58 / 19）、`Scroll/IOSScroller.cpp`（24）、`Text/TextLayoutBuilder.cpp`（18）、`Classes/ScrollLayerClass.cpp`（48）等 14 个文件 | 最难的一块，见 F1 |
 | 可以直接提给上游的修复 | 60 | `SpringForce`（时间用 `long` 改 `double`）、`FontManager.cpp`（对非字面量用了字面量构造）、`LayerClass.cpp:478` 空指针保护与 `:111` 函数值属性、`IOSScroller` 被忽略的 `fast` 参数、`TouchDispatcher.cpp:117` 下标 | 带测试进上游目录 |
 
 两处**静默的行为分叉**，回收时要显式处理：
 
-- `TextLayer.hpp:201`：默认垂直对齐从 Top 改成了 Center。
+- `TextLayer`：默认垂直对齐从 Top 改成了 Center（已收回上游，由 `TextLayer.cpp` 里的 `SNAP_DRAWING_BACKEND_GLASS` 分支设置，玻璃版的头文件不再单独存在）。
 - `SnapDrawingViewManager.cpp:362`：所有平台强制使用 iOS 风格的滚动器。
 
 已经手工同步进两棵树、目前两边相同的：`EditableTextLayer.*`、`ITextInputHost.hpp`、`TextLayer.*`、`TouchDispatcher.cpp` 的「更深的手势优先」规则、`EditableTextLayerClass.*`、`ValdiUtils.cpp` 的 `quadTo` 参数顺序。对应测试只在上游目录里。

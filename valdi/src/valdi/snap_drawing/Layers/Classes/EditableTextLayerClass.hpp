@@ -118,6 +118,10 @@ public:
 
     DECLARE_BOOLEAN_ATTRIBUTE(EditableTextLayer, closesWhenReturnKeyPressed)
 
+    DECLARE_STRING_ATTRIBUTE(EditableTextLayer, returnType)
+
+    DECLARE_STRING_ATTRIBUTE(EditableTextLayer, textGravity)
+
     // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
     Valdi::Result<Valdi::Void> apply_onChange(EditableTextLayer& editableTextLayer,
                                               const Valdi::Ref<Valdi::ValueFunction>& value,
