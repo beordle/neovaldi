@@ -655,7 +655,7 @@ export const GLASS_TEXT_AREA_SPECIMEN_HEIGHT = rowsHeight(
 );
 
 const SAMPLE_DRAFT =
-  '液态玻璃把背后的内容折射进边缘，文字仍然清晰。The text wraps by itself, 中英文混排也一样。\n第二段从新的一行开始。\n再多的行就滚动。';
+  '液态玻璃把背后的内容折射进边缘，文字仍然清晰。The text wraps by itself, 中英文混排也一样。\n第二段从新的一行开始。\n第三行刚好放满。\n再多的行就滚动。\n这是最后一行。';
 
 interface TextAreaSpecimenState {
   note: string;

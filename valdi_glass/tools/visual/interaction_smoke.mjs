@@ -847,6 +847,9 @@ const TEXT_EDITING = [
     await selects(session, length, length, 'the caret to go down to the end');
     await session.settle(`${id}-2-end`);
     const scrolled = await offsetAt(session, x, y + 2);
+    if (top !== 0 || scrolled <= top) {
+      throw new Error(`the text did not scroll to its caret: its first line in sight starts at ${top}, then at ${scrolled}`);
+    }
     await stopEditing(session);
     return `the first line in sight starts at ${top}, and at ${scrolled} with the caret at the end (${length})`;
   }],

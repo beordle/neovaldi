@@ -233,10 +233,8 @@ TEST_F(EditableTextLayoutTests, caretMapAlignsEmptyLinesAsTheirText) {
     ASSERT_EQ(100, layOut("a", 100, TextAlignRight)->getCaretRect(1).left);
 }
 
-TEST_F(EditableTextLayoutTests, caretMapFollowsRightToLeftText) {
-    // Three Hebrew letters: the caret starts at their right and moves left
-    auto map = layOut("\xD7\x90\xD7\x91\xD7\x92", 1000);
-
+/** The caret starts at the right of three right-to-left letters and moves left. */
+static void expectCaretMovesLeft(const Ref<TextCaretMap>& map) {
     const auto start = map->getCaretRect(0).left;
     const auto end = map->getCaretRect(3).left;
     ASSERT_GT(start, map->getCaretRect(1).left);
@@ -245,6 +243,29 @@ TEST_F(EditableTextLayoutTests, caretMapFollowsRightToLeftText) {
     ASSERT_EQ(0, map->getOffsetAtPoint(Point::make(start, 5)));
     ASSERT_EQ(3, map->getOffsetAtPoint(Point::make(0, 5)));
 }
+
+TEST_F(EditableTextLayoutTests, caretMapReadsRightToLeftClusters) {
+    std::vector<TextCaretCluster> clusters;
+    for (int32_t i = 0; i < 3; i++) {
+        auto& cluster = clusters.emplace_back();
+        cluster.start = i;
+        cluster.end = i + 1;
+        cluster.line = 0;
+        cluster.left = static_cast<Scalar>(20 - i * 10);
+        cluster.right = cluster.left + 10;
+        cluster.isRightToLeft = true;
+        cluster.isPlaced = true;
+    }
+    expectCaretMovesLeft(makeShared<TextCaretMap>(std::vector<TextCaretLine>{TextCaretLine{0, 20, 0}}, std::move(clusters)));
+}
+
+#ifdef SNAP_DRAWING_BACKEND_GLASS
+// Skia lays out no character that no font has, and the test font has no right-to-left script. The glass backend
+// gives such a character room.
+TEST_F(EditableTextLayoutTests, caretMapFollowsRightToLeftText) {
+    expectCaretMovesLeft(layOut("\xD7\x90\xD7\x91\xD7\x92", 1000));
+}
+#endif
 
 TEST_F(EditableTextLayoutTests, wordsLongerThanALineAreCutAndNothingIsLeftOut) {
     const std::string text = "ab aaaaaaaaaa";
@@ -432,6 +453,32 @@ TEST_F(EditableTextLayoutTests, aFieldAsHighAsItsLinesDoesNotScroll) {
         ASSERT_EQ(0, _field->getTextLayer().getFrame().top) << lines;
         ASSERT_EQ(22.0f * static_cast<Scalar>(lines), _field->getTextLayer().getFrame().height()) << lines;
         text += "\n1";
+    }
+}
+
+TEST_F(EditableTextLayoutTests, aBoxMadeForItsLinesShowsAllOfThem) {
+    // Some line heights add up to a little more than their multiple
+    for (int lineHeight = 14; lineHeight <= 40; lineHeight++) {
+        for (int lines = 1; lines <= 9; lines++) {
+            const auto build = [&](Scalar height) {
+                TextLayoutBuilder builder(
+                    TextAlignLeft, TextOverflowEllipsis, Size::make(400, height), 0, _fontManager, false, 1.0f);
+                builder.setIncludeSegments(true);
+                for (int i = 0; i < lines; i++) {
+                    builder.append(i == 0 ? "line" : "\nline",
+                                   _font,
+                                   TextLayoutLineHeight::absolute(static_cast<Scalar>(lineHeight)),
+                                   0,
+                                   TextDecorationNone);
+                }
+                return builder.build();
+            };
+            const auto height = static_cast<Scalar>(lineHeight * lines);
+            EXPECT_TRUE(build(height)->fitsInMaxSize()) << lines << " lines of " << lineHeight;
+            if (lines > 1) {
+                EXPECT_FALSE(build(height - 1)->fitsInMaxSize()) << lines << " lines of " << lineHeight;
+            }
+        }
     }
 }
 

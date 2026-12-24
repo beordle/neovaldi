@@ -336,6 +336,12 @@ private:
                                              const ShapedGlyph* end,
                                              const ShapedGlyph* next) const;
     bool shouldProcessEllipsisAfterLineHeightUpdate() const;
+    // Whether a line that ends at `bottom` is within the height the text was given. The heights of lines are sums that
+    // carry a rounding error, which must not cost a box made for exactly three lines its third one.
+    bool fitsHeight(Scalar bottom) const {
+        constexpr Scalar kRoundingError = 0.01f;
+        return bottom <= _maxSize.height + kRoundingError;
+    }
 
     ShapeResult shape(const TextLayoutSpecs& specs,
                       const Character* characters,

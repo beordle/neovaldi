@@ -298,7 +298,7 @@ bool TextLayoutBuilder::computeLineMetrics(const TextLayoutSpecs& specs,
     }
 
     output.join(lineMetrics);
-    return _currentNumberOfLines <= 1 || (_position.y + output.height() <= _maxSize.height);
+    return _currentNumberOfLines <= 1 || fitsHeight(_position.y + output.height());
 }
 
 Rect TextLayoutBuilder::computeChunkBounds(const TextLayoutSpecs& specs,
@@ -344,7 +344,7 @@ void TextLayoutBuilder::removeLastSegment() {
 
 bool TextLayoutBuilder::removeCharactersUntilSizeFit(Size size) {
     for (;;) {
-        const bool heightFits = (_currentNumberOfLines <= 1) || (_position.y + size.height <= _maxSize.height);
+        const bool heightFits = (_currentNumberOfLines <= 1) || fitsHeight(_position.y + size.height);
         if (_position.x + size.width <= _maxSize.width && heightFits) {
             // Our size now fits
             return true;
@@ -370,7 +370,7 @@ bool TextLayoutBuilder::removeCharactersUntilSizeFit(Size size) {
         }
 
         if (_currentNumberOfLines > 1 &&
-            _position.y + std::max(lastSegment.lineMetrics.height(), size.height) > _maxSize.height) {
+            !fitsHeight(_position.y + std::max(lastSegment.lineMetrics.height(), size.height))) {
             // The whole computed line height doesn't fit our container height.
             // We can remove the entire segment
             removeLastSegment();
@@ -493,7 +493,7 @@ bool TextLayoutBuilder::shouldProcessEllipsisAfterLineBreak(const ShapedGlyph* b
 }
 
 bool TextLayoutBuilder::shouldProcessEllipsisAfterLineHeightUpdate() const {
-    return _currentNumberOfLines > 1 && (_position.y + _currentLineMetrics.height() > _maxSize.height);
+    return _currentNumberOfLines > 1 && !fitsHeight(_position.y + _currentLineMetrics.height());
 }
 
 void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
