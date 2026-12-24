@@ -42,6 +42,8 @@ ENTRY_FILES=(
 # The page reads the scene out of Wasm memory by the layout in abi/scene_abi.json. Nothing is
 # staged while the compositor, the shader or the engine sources disagree with it.
 node "${SCRIPT_DIR}/gen_scene_abi.mjs" --check
+# Nor while the WebGL shaders are not those of the shader source.
+node "${SCRIPT_DIR}/gen_webgl_shaders.mjs" --check
 
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
@@ -70,7 +72,11 @@ for required in \
   "page_debug.mjs" \
   "page_frame_loop.mjs" \
   "page_service_worker.mjs" \
+  "scene_compositor.mjs" \
+  "shader_stages.mjs" \
   "rhi_webgpu.mjs" \
+  "rhi_webgl2.mjs" \
+  "shaders_webgl2.mjs" \
   "emoji_raster.mjs" \
   "scene_abi.mjs" \
   "valdi_glass.wgsl" \

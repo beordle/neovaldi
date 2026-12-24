@@ -43,9 +43,11 @@ const option = name => {
 const outRoot = option('--out');
 const onlyViewport = option('--viewport');
 const onlyGroup = option('--only');
+// The page's query string: `gpu=webgl2` runs everything on the WebGL compositor.
+const query = option('--query') ?? '';
 const baseUrl = args[0];
 if (!baseUrl || !outRoot) {
-  console.error('usage: node tools/visual/interaction_smoke.mjs <baseUrl> --out <dir> [--viewport phone|desktop] [--only <text>]');
+  console.error('usage: node tools/visual/interaction_smoke.mjs <baseUrl> --out <dir> [--viewport phone|desktop] [--only <text>] [--query <text>]');
   process.exit(2);
 }
 
@@ -172,7 +174,7 @@ const PHONE_MODALS = [
     expect: ['应用 Liquid Glass 材质？', '取消', '确认启用'],
     close: () => session.tap('取消'),
   })),
-  opens('alert-confirm-to-banner', session => ({
+  shows('alert-confirm-to-banner', session => ({
     open: async () => {
       await session.tap(/^液态弹窗/);
       await session.waitFor(() => session.has('确认启用'), 15000, 300, 'the alert');
@@ -180,19 +182,23 @@ const PHONE_MODALS = [
       await session.tap('确认启用');
     },
     expect: [BANNER],
-    close: () => session.tap(BANNER),
   })),
-  opens('banner', session => ({
+  shows('banner', session => ({
     open: () => session.tap(/^顶部灵动横幅/),
     expect: [BANNER],
-    close: () => session.tap(BANNER),
   })),
-  opens('banner-by-card', session => ({
-    open: () => session.tap(/^顶部灵动横幅/),
-    expect: [BANNER],
-    // The card toggles the banner it dropped.
-    close: () => session.tap(/^顶部灵动横幅/),
-  })),
+  // The card and the banner itself take it away before it goes by itself, after 6 s.
+  ...[['banner-by-card', /^顶部灵动横幅/], ['banner-by-tap', BANNER]].map(([name, dismiss]) => [name, async session => {
+    await session.tap(/^顶部灵动横幅/);
+    await session.waitFor(() => session.has(BANNER), 5000, 50, 'the banner to show');
+    const shownAt = Date.now();
+    await sleep(1200);
+    await session.tap(dismiss);
+    await session.waitFor(async () => !(await session.has(BANNER)), 3000, 50, 'the banner to go');
+    const stayed = Date.now() - shownAt;
+    if (stayed > 5500) throw new Error(`the banner went after ${SECONDS(stayed)}, which it does by itself`);
+    return `the banner went ${SECONDS(stayed)} after it showed`;
+  }]),
   opens('action-sheet', session => ({
     open: () => session.tap(/^操作表/),
     expect: ['Liquid Glass 渲染操作', '取消'],
@@ -275,10 +281,9 @@ const CATALOGUE_OVERLAYS = (() => {
       expect: ['关闭浮层菜单', '打开材质实验室'],
       close: () => session.tap('关闭浮层菜单'),
     })),
-    opens('banner', session => ({
+    shows('banner', session => ({
       open: opener(session, '打开横幅'),
       expect: [BANNER],
-      close: () => session.tap(BANNER),
     })),
     shows('toast', session => ({
       open: opener(session, '打开提示条'),
@@ -1277,7 +1282,7 @@ for (const { viewport, groups } of selected) {
       const id = `${group.name}-${stepName}`;
       if (!session) {
         try {
-          session = await Session.open(browser, baseUrl, viewport, { outDir });
+          session = await Session.open(browser, baseUrl, viewport, { outDir, query });
           const mark = session.logs.length;
           await group.enter(session);
           const bad = session.badLogs(mark);

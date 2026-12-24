@@ -54,6 +54,10 @@ jobs:
       - name: Check the scene ABI in every language against scene_abi.json
         run: node valdi_glass/tools/gen_scene_abi.mjs --check
 
+      # The WebGL 2 shaders are translated from the WGSL and committed.
+      - name: Check that the WebGL shaders were made from the shader source
+        run: node valdi_glass/tools/gen_webgl_shaders.mjs --check
+
       - name: Check the skip_drawing fork against its recorded difference from upstream
         run: valdi_glass/tools/check_skip_drawing_drift.sh
 

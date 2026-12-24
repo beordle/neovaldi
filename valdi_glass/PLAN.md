@@ -20,7 +20,7 @@
 |---|---|---|
 | 内存布局、枚举、标志位 | `abi/scene_abi.json` + `tools/gen_scene_abi.mjs` | 单一来源，`--check` 在 CI 里 |
 | 帧的编排 | `src/frame_plan.cpp`、`include/valdi_glass/frame_plan.hpp`（`FramePlanner`） | Web 与原生都由它决定；原生的旧路径还在，默认关闭，等真机确认后删除 |
-| Web 合成器 | `web/rhi_webgpu.mjs` | 只执行计划 |
+| Web 合成器 | `web/scene_compositor.mjs` | 只执行计划 |
 | 原生渲染器 | `src/glass_renderer.cpp`（2245 行） | 默认执行计划（`execute_plan`）；旧路径 `encode_scene` 仍在同一文件里。下面 A1、A2 的行号与「原生」一栏说的是旧路径 |
 | 坐标换算 | `docs/coordinates.md` | 哪几个坐标系、谁负责换算、上游哪处还不对 |
 | 字形与图片图集 | `src/text_atlas.cpp`、`src/image_textures.cpp` | 一份实现，淘汰最久没用的；大图片各有纹理，合计有上限；各平台文件只负责光栅化 |
@@ -47,7 +47,7 @@
 | 宿主 | 入口 | 是否在官方线上 | 备注 |
 |---|---|---|---|
 | Android | `valdi_backend/android/official_valdi_android_jni.cpp`（850 行）+ `android/app/java/com/valdiglass/` | 是 | 唯一在官方线上的原生宿主。保留层、脏区、增量呈现只在这里真正运行 |
-| Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp` + `web/rhi_webgpu.mjs` | 是 | 已用规划器 |
+| Web | `valdi_backend/wasm/neovaldi_wasm_host.cpp` + `web/scene_compositor.mjs` | 是 | 已用规划器 |
 | macOS | 无 | — | 旧宿主（走旧桥，只画一帧静态画面）已删除，待基于核心重写 |
 
 构建：只有 Bazel。Android 打包脚本 `android/build_official_valdi_apk.sh` 写死了 macOS 上的 NDK 路径。`rhi_vulkan.cpp` 没有非 Android 的构建目标。
@@ -114,7 +114,7 @@
 - 规划器状态：持有的内容层哈希、浮层哈希、浮层截取矩形；`FrameResourceLoss` 增加对应位。
 - `GlassScene::content_hash()` / `overlay_hash()`，规则与 `background_hash()` 一致（裁剪按值计入，有纹理则拒绝复用）。
 - 快照比对（564–757）搬进规划器或同库的 `FrameDamage`，可在 CPU 上单测。
-- Web 执行端遇到未知步骤会抛错（`rhi_webgpu.mjs:817`），至少要能接受新步骤，可以忽略矩形整块画。
+- Web 执行端遇到未知步骤会抛错（`scene_compositor.mjs`），至少要能接受新步骤，可以忽略矩形整块画。
 
 ## A4. 分阶段迁移
 
@@ -134,7 +134,7 @@
 **阶段 1：规划器决定顺序、变体、剔除（中）**
 - `glass_renderer.cpp` 新增 `execute_plan`，与 `encode_scene` 并存，开关切换。规划器加剔除和矩形变体，ABI 同步。
 - 验收：层按序的场景与旧原生像素一致；像 Web 的 `Plan steps/captures`（`web/page_debug.mjs:41`，`?debug` 面板）那样输出步骤数和截取数。
-- 风险：Vulkan 上按步骤开关渲染通道。执行端要像 Web 的 `ensureScenePass`（`rhi_webgpu.mjs:564`）那样让连续绘制共用一个通道。
+- 风险：Vulkan 上按步骤开关渲染通道。执行端要像 Web 的 `ensureScenePass`（`scene_compositor.mjs`）那样让连续绘制共用一个通道。
 
 **阶段 2：截取、范围、留边（中）**
 - 从计划路径删掉 `compute_glass_roi_px`、重叠逻辑（1067–1140）。RHI 不动。
@@ -148,7 +148,7 @@
 - 风险：改尺寸时漏报丢失，导致恢复出旧画面。
 
 **阶段 4：保留层、脏区、呈现脏区进计划（大）**
-- 涉及 `frame_plan.*`、`scene.*`、ABI 与生成器、`rhi_webgpu.mjs`、`glass_renderer.cpp`、`frame_plan_test.cpp`。
+- 涉及 `frame_plan.*`、`scene.*`、ABI 与生成器、`scene_compositor.mjs`、`glass_renderer.cpp`、`frame_plan_test.cpp`。
 - **在此之前，计划路径在 Android 上每帧全量重画**，所以阶段 1–3 在 Android 上应默认关闭，见 E3。
 - 验收：多帧基准图满足「经脏区得到的第 N 帧 = 从零画的第 N 帧」；`Compositor3L: hits(...)`（1652）与 `VG_TRACE … gpu=`（jni:838）在滚动和静止场景下前后对比。
 - 风险最高，残影类问题都出在这里。回退：计划输入 `retain=0` 即阶段 3 的行为。

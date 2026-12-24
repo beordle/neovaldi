@@ -1,7 +1,7 @@
 # Valdi-Glass 架构规格说明书（SPEC）
 
 > **定位**：基于 `Snapchat/Valdi`（TSX + C++ Yoga 布局 + 增量 Diff），打造一套**去 Skia 化**、融合 **Zed GPUI 极简实例化合批架构** 与 **Apple QuartzCore/RenderBox 物理级 Liquid Glass 管线** 的跨平台纯 GPU 自绘引擎。  
-> **目标平台**：macOS（Metal）、Android 10+（Vulkan 1.1）、浏览器（WebGPU）。
+> **目标平台**：macOS（Metal）、Android 10+（Vulkan 1.1）、浏览器（WebGPU，没有时用 WebGL 2）。
 >
 > 第 2 节描述当前实现；第 3 节起是最初的设计意图，其中的 `<glass-view>`、`ValdiGlassTree`、GLES / WebGL2 回退和包体目标与现状不符，以代码为准。
 
@@ -31,7 +31,7 @@ flowchart TD
     Layers --> Builder["SkipGlassSceneBuilder<br/>(每帧把图层树拍扁)"]
     Builder --> Scene["GlassScene<br/>(实例数组 + 按绘制顺序的批次 + 三个合成层)"]
     Scene --> Native["glass_renderer.cpp + RHI<br/>Metal / Vulkan"]
-    Scene --> Web["Wasm 宿主导出共享头<br/>web/rhi_webgpu.mjs 合成 (WebGPU)"]
+    Scene --> Web["Wasm 宿主导出共享头<br/>web/scene_compositor.mjs 合成 (WebGPU / WebGL 2)"]
 ```
 
 各层的归属：
@@ -49,7 +49,7 @@ flowchart TD
 ### 与 Valdi 的接缝
 - 保留 Valdi 的 TSX 编译器、JS 运行时与 Yoga 布局；玻璃组件是 `<custom-view>`，属性名定义在 `glass_kit/src/GlassAttributes.ts`，由 `skip_drawing/.../Glass/SkipGlassLayers.cpp` 绑定。
 - 不创建平台原生 View：整棵图层树每帧拍扁为一份 `GlassScene`，提交到单一全屏 GPU Surface。
-- Web 端只有 WebGPU 一条路径，没有 WebGL2 回退。
+- Web 端优先用 WebGPU；浏览器或显卡没有它时用 WebGL 2。两者执行同一份帧计划（`web/scene_compositor.mjs`），着色器同出 `shaders/valdi_glass.wgsl`：WebGPU 直接编译，WebGL 2 用 `tools/gen_webgl_shaders.mjs` 译出的 `web/shaders_webgl2.mjs`。各自的设备文件（`rhi_webgpu.mjs`、`rhi_webgl2.mjs`）只管建资源、上传、画和拷贝。`?gpu=webgl2` 可强制使用后者。
 - macOS 目前没有宿主。较早的那个走自己的 `IViewManager` 桥，已删除；新的要走与其他平台相同的图层树路径。
 - 绘图后端由构建配置选择：`--valdi_drawing_backend=glass`（`//bzl/valdi:drawing_backend`，默认 `skia`）让 `//snap_drawing:snap_drawing_cc` 与 `//valdi:valdi_snap_drawing` 把上游源码编译在 Skia 垫片上，并按 `skip_drawing/glass_backend.bzl` 的清单换入 `skip_drawing/src/` 下的文件。构建工具链的二进制始终用 Skia。
 - Wasm 构建的完整参数是 `.bazelrc` 里的 `glass_wasm` 配置：`bazel build --config=glass_wasm //valdi_glass/valdi_backend:neovaldi_wasm`（`tools/build_wasm_webgpu.sh` 即此命令加拷贝产物）。Android 的 `.so` 在原有参数上加 `--valdi_drawing_backend=glass`。

@@ -46,7 +46,7 @@ enum class FrameStepKind : uint32_t {
 
 // The fragment variant a glass batch is drawn with: the one with the least in it that can still
 // draw every glass of the batch. The names are those of GLASS_FRAGMENT_VARIANTS in
-// web/rhi_webgpu.mjs, without their `glass` prefix.
+// web/shader_stages.mjs, without their `glass` prefix.
 enum class GlassVariant : uint32_t {
     Bg = 0, // GlassBg, everything on: a merged group
     BgSingle = 1, // GlassBg without merging
