@@ -52,6 +52,14 @@ node tools/visual/interaction_smoke.mjs http://localhost:8792 --out /tmp/smoke -
 
 有一点要知道：屏幕外新建的内容要等下一次画面变化才进镜像，空闲的页面没有这样的帧。所以数 `GlassDeferred` 建了多少时，脚本先点一下主题让整页重画再数。
 
+## 对话底栏
+
+`chat_dock_smoke.mjs` 打开独立屏幕 `?screen=chat-dock`（`valdi_tsx_app/src/chat/`），用滚动、点击和输入把底栏带过三种形态（两行、一行、编辑中），按无障碍镜像里各控件的位置判断形态，每一步留一张截图：
+
+```bash
+node tools/visual/chat_dock_smoke.mjs http://localhost:8792 /tmp/shots-chat
+```
+
 ## 表情输入
 
 `emoji_input.js` 在第五个页面的输入框里输入「哈哈😂👨‍👩‍👧‍👦🇨🇳ok」，截图，再逐个向左移动光标、从末尾逐个退格，检查光标与退格都不会落在一个表情中间，并检查引擎只向浏览器要了这三个表情的位图。表情画得对不对要看截图。

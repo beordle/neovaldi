@@ -53,6 +53,11 @@ const ICONS: Record<GlassIconName, true> = {
   thumbsUp: true,
   flame: true,
   record: true,
+  chat: true,
+  checklist: true,
+  cards: true,
+  mic: true,
+  waveform: true,
 };
 
 /** Two to a row: the longest names do not fit three to a row on a narrow phone. */

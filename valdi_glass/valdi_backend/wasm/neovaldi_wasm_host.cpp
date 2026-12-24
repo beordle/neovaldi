@@ -453,9 +453,12 @@ void neovaldi_register_font(const uint8_t* bytes, uint32_t length, int ttc_index
     skip_register_memory_font(bytes, static_cast<size_t>(length), ttc_index, family_name);
 }
 
-// Starts the engine. Called again, it first tears the running engine down, in order.
+// Starts the engine on `root_component`, a root component of valdi_tsx_app that takes the
+// gallery's view model; null or empty is the gallery itself. Called again, it first tears the
+// running engine down, in order.
 EMSCRIPTEN_KEEPALIVE
-int neovaldi_init(float width_pts, float height_pts, float scale_factor, int compact_mode) {
+int neovaldi_init(
+    float width_pts, float height_pts, float scale_factor, int compact_mode, const char* root_component) {
     g_host.reset();
     g_host = std::make_unique<WasmHost>();
     g_host->compact_mode = compact_mode;
@@ -464,9 +467,13 @@ int neovaldi_init(float width_pts, float height_pts, float scale_factor, int com
     metrics.widthPts = width_pts;
     metrics.heightPts = height_pts;
     metrics.density = scale_factor;
+    const std::string_view root = root_component != nullptr ? root_component : "";
     g_host->session = host::EngineSession::create(
         std::make_shared<WasmPlatform>(),
-        host::galleryRootSpec("NeoValdi · Zero-Skia Wasm + WebGPU", wantsCompact),
+        host::appRootSpec(root.empty() ? host::galleryRootComponentPath()
+                                       : Valdi::StringCache::getGlobal().makeString(root),
+                          "NeoValdi · Zero-Skia Wasm + WebGPU",
+                          wantsCompact),
         metrics);
     return g_host->session != nullptr ? 1 : 0;
 }

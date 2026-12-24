@@ -541,13 +541,13 @@ private onSort = (sort: GlassTableSort): void => {
 
 ### `GlassIcon`、`GlassIconViewModel`、`GlassIconName`
 
-库内图标集里的线条图标，画成矢量，任何尺寸都清晰。字段：`name`、`size`（所在正方形的边长，默认 20）、`color`（默认主题的 `primaryText`）、`opacity`、四个 `margin*`。
+库内图标集里的线条图标，画成矢量，任何尺寸都清晰。字段：`name`、`size`（所在正方形的边长，默认 20）、`color`（默认主题的 `primaryText`）、`fillColor`（把轮廓里面也填上，如选中标签的实心图标；默认不填）、`opacity`、四个 `margin*`。
 
 ```tsx
 <GlassIcon name="check" size={18} color={theme.accentText} />;
 ```
 
-`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record` `grid` `list`。加图标是在 `GlassIconOutlines.ts` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
+`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record` `grid` `chat` `checklist` `cards` `mic` `waveform` `list`。加图标是在 `GlassIconOutlines.ts` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
 
 ### `GlassPlatter`、`GlassPlatterViewModel`
 
