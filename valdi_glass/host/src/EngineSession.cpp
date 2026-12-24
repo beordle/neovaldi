@@ -172,6 +172,21 @@ bool holdsFocus(Valdi::ViewNode& node) {
 
 Valdi::Frame clippedTo(const Valdi::Frame& frame, float width, float height) {
     const float left = std::max(frame.x, 0.0f);
+// Where `node` shows on the surface now, in points from its top left: what the focus ring and a
+// synthetic press go by. A node with a view is where its layer is, which has every scroll offset
+// and transform on the way up, rotation too, and a frame that is being animated as far as it
+// has come. One without a view has only its layout to go by.
+//
+// The accessibility tree does not use this: it says where an element settles, from
+// computeVisualFrameInRoot, so that an animation does not send a stream of trees.
+Valdi::Frame visualFrameInRoot(const Valdi::ViewNode& node) {
+    if (auto layer = snap::drawing::valdiViewToLayer(node.getView()); layer != nullptr && layer->getRoot() != nullptr) {
+        const auto frame = layer->getAbsoluteVisualFrame();
+        return Valdi::Frame(frame.x(), frame.y(), frame.width(), frame.height());
+    }
+    return node.computeVisualFrameInRoot();
+}
+
     const float top = std::max(frame.y, 0.0f);
     const float right = std::min(frame.x + frame.width, width);
     const float bottom = std::min(frame.y + frame.height, height);
@@ -922,7 +937,7 @@ void EngineSession::syncFocusIndicator() {
         }
         if (_hasFocus && _focusIndicated && node != nullptr && roleOf(*node) != AccessibilityRole::Input) {
             // A text field shows that it is being edited itself.
-            const auto frame = node->computeVisualFrameInRoot();
+            const auto frame = visualFrameInRoot(*node);
             next.visible = frame.width > 0.0f && frame.height > 0.0f;
             next.x = frame.x;
             next.y = frame.y;
@@ -1037,7 +1052,7 @@ void EngineSession::tapNode(int32_t nodeId) {
         // A touch in its middle would set it there.
         return;
     }
-    const auto visible = clippedTo(node->computeVisualFrameInRoot(), _metrics.widthPts, _metrics.heightPts);
+    const auto visible = clippedTo(visualFrameInRoot(*node), _metrics.widthPts, _metrics.heightPts);
     if (visible.width <= 0.0f || visible.height <= 0.0f) {
         return;
     }

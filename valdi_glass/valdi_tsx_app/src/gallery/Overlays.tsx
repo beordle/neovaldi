@@ -2,7 +2,6 @@ import { GlassAnchors, hangFrom } from 'glass_kit/src/GlassAnchor';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
-import { Device } from 'valdi_core/src/Device';
 import { Component } from 'valdi_core/src/Component';
 import { ActionSheetOverlay } from '../overlays/ActionSheetOverlay';
 import { AlertOverlay } from '../overlays/AlertOverlay';
@@ -84,7 +83,7 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
     // A popover presented without an anchor hangs where its card is on the controls page.
     const popover =
       menuAnchor !== undefined
-        ? hangFrom(menuAnchor, POPOVER_MENU_WIDTH, POPOVER_MENU_HEIGHT, bounds, ANCHOR_GAP, Device.isRTL())
+        ? hangFrom(menuAnchor, POPOVER_MENU_WIDTH, POPOVER_MENU_HEIGHT, bounds, ANCHOR_GAP)
         : {
             left: Math.max(0, vm.rootWidth - PAGE_MARGIN - insets.rightInset - POPOVER_MENU_INDENT - POPOVER_MENU_WIDTH),
             top: insets.contentTop + POPOVER_MENU_PAGE_OFFSET - vm.pageScrollY,

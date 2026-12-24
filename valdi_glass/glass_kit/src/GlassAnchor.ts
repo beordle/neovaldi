@@ -1,4 +1,10 @@
-/** Where the element a surface hangs from is, in points from the top left of the overlay. */
+/**
+ * Where the element a surface hangs from is, in points from the top leading corner of the root:
+ * the coordinates layout uses, in which `x` counts from the left of a left-to-right layout and
+ * from the right of a right-to-left one. Every position an element is told (a touch's `x` and
+ * `absoluteX`, an `onLayout` frame) and every position it sets (`left`) is counted this way, so
+ * an anchor needs no converting on its way from the one to the other.
+ */
 export interface GlassAnchor {
   x: number;
   y: number;
@@ -7,9 +13,10 @@ export interface GlassAnchor {
 }
 
 /**
- * The anchor a tap gives: the tapped element's frame on the screen. A touch reports where it is
- * inside its element and inside the root, and the difference of the two is the element's origin;
- * `size` is the element's, as its `onLayout` reported it.
+ * The anchor a tap gives: the tapped element's frame in the root. A touch reports where it is
+ * inside its element and inside the root, both counted from the leading edge, and the
+ * difference of the two is the element's origin; `size` is the element's, as its `onLayout`
+ * reported it.
  */
 export function anchorOfTap(
   tap: { x: number; y: number; absoluteX: number; absoluteY: number },
@@ -32,12 +39,9 @@ export interface GlassAnchorBounds {
  * anchor's, moved only as far as it takes to stay inside `bounds`. Above the anchor when there
  * is no room under it.
  *
- * `left` is the value of the surface's `left` attribute in an overlay as wide as `bounds`. An
- * anchor is in the coordinates of a touch, which count from the left of the screen in every
- * layout direction; the `left` attribute does not: in a right-to-left layout it is the distance
- * from the right. So the place is found on the screen and then, with `rightToLeft`, said the way
- * that layout reads it. Pass `Device.isRTL()`, or what the `direction` set around the overlay
- * makes it. In a right-to-left layout the trailing edge is the left one.
+ * `left` is the value of the surface's `left` attribute in an overlay that covers the root, as
+ * wide as `bounds`. It is counted as the anchor is, from the leading edge, so the same
+ * arithmetic serves both layout directions: the trailing edge is the far one in either.
  */
 export function hangFrom(
   anchor: GlassAnchor,
@@ -45,12 +49,9 @@ export function hangFrom(
   height: number,
   bounds: GlassAnchorBounds,
   gap: number,
-  rightToLeft = false,
 ): { left: number; top: number } {
-  // From the left of the screen, as the anchor is.
-  const aligned = rightToLeft ? anchor.x : anchor.x + anchor.width - width;
-  const onScreen = Math.max(bounds.side, Math.min(aligned, bounds.width - bounds.side - width));
-  const left = rightToLeft ? bounds.width - onScreen - width : onScreen;
+  const aligned = anchor.x + anchor.width - width;
+  const left = Math.max(bounds.side, Math.min(aligned, bounds.width - bounds.side - width));
   const under = anchor.y + anchor.height + gap;
   const fitsUnder = under + height <= bounds.height - bounds.bottom;
   const above = anchor.y - gap - height;
