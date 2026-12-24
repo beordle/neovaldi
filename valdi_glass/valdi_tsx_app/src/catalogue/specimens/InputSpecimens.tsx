@@ -12,6 +12,7 @@ import { GlassSelect } from 'glass_kit/src/GlassSelect';
 import { GlassSelectOption } from 'glass_kit/src/GlassSelectStore';
 import { GlassSlider } from 'glass_kit/src/GlassSlider';
 import { GlassStepper } from 'glass_kit/src/GlassStepper';
+import { GlassTextArea } from 'glass_kit/src/GlassTextArea';
 import { GlassTextField } from 'glass_kit/src/GlassTextField';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { GlassToggle } from 'glass_kit/src/GlassToggle';
@@ -629,6 +630,111 @@ export class GlassCalendarSpecimen extends StatefulComponent<{}, CalendarSpecime
             describeDate={this.describe}
           />
         </layout>
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassTextArea ---
+
+/** Height of a text area with room for `lines` lines: a text field's, and a line more for each after the first. */
+function textAreaHeight(lines: number): number {
+  return TEXT_FIELD_HEIGHT + (lines - 1) * GLASS_METRICS.type.input.height;
+}
+
+/** The most lines each area of the specimen has, for which its row keeps room. */
+const NOTE_LINES = 4;
+const DRAFT_LINES = 3;
+const REPLY_LINES = 3;
+
+export const GLASS_TEXT_AREA_SPECIMEN_HEIGHT = rowsHeight(
+  textAreaHeight(NOTE_LINES),
+  textAreaHeight(DRAFT_LINES),
+  textAreaHeight(REPLY_LINES),
+  textAreaHeight(2),
+);
+
+const SAMPLE_DRAFT =
+  '液态玻璃把背后的内容折射进边缘，文字仍然清晰。The text wraps by itself, 中英文混排也一样。\n第二段从新的一行开始。\n再多的行就滚动。';
+
+interface TextAreaSpecimenState {
+  note: string;
+  draft: string;
+  reply: string;
+  /** What the return key last sent. */
+  sent: string;
+}
+
+/** The text area: growing from one line, with more text than it shows, sending on return, and not editable. */
+export class GlassTextAreaSpecimen extends StatefulComponent<{}, TextAreaSpecimenState> {
+  state: TextAreaSpecimenState = { note: '', draft: SAMPLE_DRAFT, reply: '', sent: '' };
+
+  private onNote = (text: string): void => {
+    this.setState({ note: text });
+  };
+
+  private onDraft = (text: string): void => {
+    this.setState({ draft: text });
+  };
+
+  private onReply = (text: string): void => {
+    this.setState({ reply: text });
+  };
+
+  private onSend = (text: string): void => {
+    this.setState({ reply: '', sent: text });
+  };
+
+  private onReadOnly = (): void => {
+    // The area is not editable, so it reports no change.
+  };
+
+  onRender(): void {
+    const { note, draft, reply, sent } = this.state;
+    <SpecimenRow height={textAreaHeight(NOTE_LINES)}>
+      <SpecimenCase caption={`minLines=1 maxLines=${NOTE_LINES}：随文字长高`} height={textAreaHeight(NOTE_LINES)} last={true}>
+        <GlassTextArea
+          value={note}
+          minLines={1}
+          maxLines={NOTE_LINES}
+          placeholder="点这里输入，回车换行"
+          accessibilityLabel="目录样品：多行文本框"
+          onChange={this.onNote}
+        />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={textAreaHeight(DRAFT_LINES)}>
+      <SpecimenCase caption={`maxLines=${DRAFT_LINES}：多出的行滚动`} height={textAreaHeight(DRAFT_LINES)} last={true}>
+        <GlassTextArea value={draft} maxLines={DRAFT_LINES} accessibilityLabel="目录样品：长文本框" onChange={this.onDraft} />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={textAreaHeight(REPLY_LINES)}>
+      <SpecimenCase
+        caption={sent === '' ? 'closesOnReturn：回车发送' : `closesOnReturn · 已发送：${sent}`}
+        height={textAreaHeight(REPLY_LINES)}
+        last={true}
+      >
+        <GlassTextArea
+          value={reply}
+          minLines={1}
+          maxLines={REPLY_LINES}
+          closesOnReturn={true}
+          placeholder="回复"
+          accessibilityLabel="目录样品：回车发送的文本框"
+          onChange={this.onReply}
+          onReturn={this.onSend}
+        />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={textAreaHeight(2)} last={true}>
+      <SpecimenCase caption="enabled=false：只显示" height={textAreaHeight(2)} last={true}>
+        <GlassTextArea
+          value={'不可编辑的文字\n有两行'}
+          enabled={false}
+          minLines={2}
+          accessibilityLabel="目录样品：不可编辑的多行文本框"
+          onChange={this.onReadOnly}
+        />
       </SpecimenCase>
     </SpecimenRow>;
   }
