@@ -347,7 +347,8 @@ function generateTs() {
     out.push('};', '', `/** The values of the \`${a.name}\` attribute. */`,
       `export type ${a.type} = keyof typeof ${e.wgsl_prefix}_BY_NAME;`, '');
   }
-  for (const b of abi.bitfields) {
+  // Only a bit field with a mask the component library builds values for (`materialFlags`).
+  for (const b of abi.bitfields.filter(b => (b.masks || []).length > 0)) {
     const materialFields = b.fields.filter(f => (b.masks || []).some(m => f.shift >= m.first_bit && f.shift + f.bits - 1 <= m.last_bit));
     out.push('/**', ` * The fields of \`materialFlags\`: read one as \`(flags >> SHIFT) & MASK\`.`);
     for (const f of materialFields) out.push(` *   ${f.name}: ${f.doc}`);
@@ -480,6 +481,14 @@ function checkWgsl() {
   }
   for (const m of code.matchAll(/\.edr_specular_gain\s*-\s*[\d.]+/g)) {
     problem(rel, `"${m[0]}" spells out the press bloom onset; use PRESS_BLOOM_ONSET_GAIN`);
+  }
+  // What a quad draws is in its flags too. A width's sign, a curvature near some number or an
+  // angle below some number would be a second, unwritten way to say it.
+  for (const m of code.matchAll(/\b(?:q|in)\.(?:edge_width|squircle_n|rotation|radius|aura_power|params\.[xyzw])\s*<\s*-?[\d.]+/g)) {
+    problem(rel, `"${m[0]}" decides a quad's mode from a magnitude; read the Mode, DiagonalGradient or Keycap bits of its flags`);
+  }
+  for (const m of code.matchAll(/abs\(\s*(?:q|in)\.[\w.]+\s*-\s*[\d.]+\s*\)\s*<\s*[\d.]+/g)) {
+    problem(rel, `"${m[0]}" recognises a mode by a magic value of a field; read the flags`);
   }
   const constants = new Map();
   for (const m of code.matchAll(/\bconst\s+(\w+)\s*:\s*u32\s*=\s*([^;]+);/g)) {

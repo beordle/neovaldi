@@ -454,7 +454,7 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
 }
 
 void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::AttributesBindingContext& binder) {
-    // 1. Continuous Superellipse Curvature Exponent (squircle_n == 4.5 -> Matte PBT Keycap!)
+    // 1. Continuous Superellipse Curvature Exponent
     binder.bindDoubleAttribute(
         STRING_LITERAL("squircleN"),
         false,
@@ -488,7 +488,7 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                 view->setNeedsDisplay();
             }));
 
-    // 3. Quad Gradient End & AI Aura / Focus Shockwave Glow (gradAngle < -0.5 or aiAura={true})
+    // 3. Quad Gradient End, its direction, and aiAura
     binder.bindColorAttribute(
         STRING_LITERAL("backgroundColorEnd"),
         false,
@@ -509,12 +509,14 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
         false,
         makeDoubleAttribute(
             [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().grad_angle = static_cast<float>(v);
+                // The quad shader has two directions. Any angle above 0.5 has always meant the
+                // diagonal, and the gallery writes its angles in degrees.
+                view->optical().diagonal_gradient = v > 0.5;
                 view->setNeedsDisplay();
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().grad_angle = 0.0f;
+                view->optical().diagonal_gradient = false;
                 view->setNeedsDisplay();
             }));
 
@@ -524,15 +526,11 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
         makeBooleanAttribute(
             [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
                 view->optical().ai_aura = v;
-                if (v && view->optical().grad_angle >= -0.5f) {
-                    view->optical().grad_angle = -1.0f;
-                }
                 view->setNeedsDisplay();
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->optical().ai_aura = false;
-                if (view->optical().grad_angle < -0.5f) view->optical().grad_angle = 0.0f;
                 view->setNeedsDisplay();
             }));
 

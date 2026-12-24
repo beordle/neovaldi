@@ -347,6 +347,8 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     // parent's surface, with no backdrop, bend or rim of its own. The exception is a clear lens
     // (a selection droplet on a frosted track), which is meant to show the backdrop sharply.
     const bool isGlassLayer = (opt.kind == SkipOpticalKind::LiquidGlass);
+    // What the rectangles this layer draws as its own surface have in their flags.
+    const uint32_t surfaceQuadFlags = opt.keycap ? valdi_glass::kQuadKeycapBit : 0u;
     // This is where the mode of the glass is decided, from what the surface asked for and where
     // it sits. A platter that stands alone is the subdued fill.
     const auto surfaceMode = valdi_glass::place_glass_surface(opt.is_lens(), glassDepth > 0);
@@ -361,7 +363,9 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     } else if (isSubdued) {
         valdi_glass::QuadInstance q{};
         q.x = absX; q.y = absY; q.w = w; q.h = h;
-        q.r0 = uniformRadius; q.r1 = uniformRadius; q.r2 = uniformRadius; q.r3 = uniformRadius;
+        q.radius = uniformRadius;
+        q.rotation = layer.getRotation();
+        q.flags = surfaceQuadFlags;
         q.fill_r = opt.glass_tint.r; q.fill_g = opt.glass_tint.g; q.fill_b = opt.glass_tint.b;
         q.fill_a = opt.glass_tint.a * effOpacity;
         q.fill2_r = q.fill_r; q.fill2_g = q.fill_g; q.fill2_b = q.fill_b; q.fill2_a = q.fill_a;
@@ -436,20 +440,20 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     } else {
         // Standard Layer Background / LinearGradient / AI Aura / Border -> Direct GPU QuadInstance!
         auto& gw = layer.getGradientWrapper();
-        bool hasBg = layer.getBackgroundColor().getAlpha() > 0 || gw.hasGradient() || opt.ai_aura || opt.grad_angle < -0.5f;
+        bool hasBg = layer.getBackgroundColor().getAlpha() > 0 || gw.hasGradient() || opt.ai_aura;
         bool hasBorder = layer.getBorderWidth() > 0.001f && layer.getBorderColor().getAlpha() > 0;
         if (hasBg || hasBorder) {
             valdi_glass::Vec4 c1 = snapColorToLinear(layer.getBackgroundColor(), effOpacity);
             valdi_glass::Vec4 c2 = opt.has_bg_end ? opt.bg_color_end : c1;
             if (opt.has_bg_end) c2.a *= effOpacity;
-            float gradAngle = opt.grad_angle;
+            bool diagonalGradient = opt.diagonal_gradient;
             if (gw.hasGradient()) {
                 if (auto lg = gw.getLinearGradient(); lg != nullptr && !lg->getColors().empty()) {
                     c1 = snapColorToLinear(lg->getColors().front(), effOpacity);
                     c2 = snapColorToLinear(lg->getColors().back(), effOpacity);
                     auto ori = lg->getOrientation();
                     if (ori == LinearGradientOrientationLeftRight || ori == LinearGradientOrientationTopLeftBottomRight) {
-                        gradAngle = 1.0f;
+                        diagonalGradient = true;
                     }
                 }
             }
@@ -458,13 +462,14 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
 
             valdi_glass::QuadInstance q{};
             q.x = absX; q.y = absY; q.w = w; q.h = h;
-            q.r0 = radii[0]; q.r1 = radii[1]; q.r2 = radii[2]; q.r3 = radii[3];
+            q.radius = uniformRadius;
+            q.rotation = layer.getRotation();
             q.fill_r = c1.r; q.fill_g = c1.g; q.fill_b = c1.b; q.fill_a = c1.a;
             q.fill2_r = c2.r; q.fill2_g = c2.g; q.fill2_b = c2.b; q.fill2_a = c2.a;
-            q.border_r = bc.r; q.border_g = bc.g; q.border_b = bc.b; q.border_a = bc.a;
-            q.border_width = hasBorder ? static_cast<float>(layer.getBorderWidth()) : 0.0f;
+            q.edge_r = bc.r; q.edge_g = bc.g; q.edge_b = bc.b; q.edge_a = bc.a;
+            q.edge_width = hasBorder ? static_cast<float>(layer.getBorderWidth()) : 0.0f;
             q.squircle_n = opt.squircle_n;
-            q.grad_angle = gradAngle;
+            q.flags = surfaceQuadFlags | (diagonalGradient ? valdi_glass::kQuadDiagonalGradientBit : 0u);
             q.clip_id = clipId;
             outScene.push_quad(q);
         }
@@ -514,7 +519,8 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     } else if (shapeLayer != nullptr || spinnerLayer != nullptr) {
         const auto& content = layer.ensureAndGetCachedContent();
         if (content.picture != nullptr) {
-            emitRecordedPictureCommands(*content.picture, absX, absY, effOpacity, clipId, opt.squircle_n, outScene, atlas);
+            emitRecordedPictureCommands(
+                *content.picture, absX, absY, effOpacity, clipId, opt.squircle_n, surfaceQuadFlags, outScene, atlas);
         }
     }
 
@@ -549,7 +555,7 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
             bar.y = y;
             bar.w = barW;
             bar.h = barH;
-            bar.r0 = bar.r1 = bar.r2 = bar.r3 = radius;
+            bar.radius = radius;
             auto fill = snapColorToLinear(color, effOpacity * alpha);
             bar.fill_r = bar.fill2_r = fill.r;
             bar.fill_g = bar.fill2_g = fill.g;
@@ -582,10 +588,12 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
             auto bc = snapColorToLinear(layer.getBorderColor(), effOpacity);
             valdi_glass::QuadInstance bq{};
             bq.x = absX; bq.y = absY; bq.w = w; bq.h = h;
-            bq.r0 = radii[0]; bq.r1 = radii[1]; bq.r2 = radii[2]; bq.r3 = radii[3];
-            bq.border_r = bc.r; bq.border_g = bc.g; bq.border_b = bc.b; bq.border_a = bc.a;
-            bq.border_width = static_cast<float>(layer.getBorderWidth());
+            bq.radius = uniformRadius;
+            bq.rotation = layer.getRotation();
+            bq.edge_r = bc.r; bq.edge_g = bc.g; bq.edge_b = bc.b; bq.edge_a = bc.a;
+            bq.edge_width = static_cast<float>(layer.getBorderWidth());
             bq.squircle_n = opt.squircle_n;
+            bq.flags = surfaceQuadFlags;
             bq.clip_id = clipId;
             outScene.push_quad(bq);
         }
@@ -613,7 +621,7 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
                 sb.y = thumbY;
                 sb.w = 3.5f;
                 sb.h = thumbH;
-                sb.r0 = sb.r1 = sb.r2 = sb.r3 = 1.75f;
+                sb.radius = 1.75f;
                 sb.fill_r = sb.fill2_r = 1.0f;
                 sb.fill_g = sb.fill2_g = 1.0f;
                 sb.fill_b = sb.fill2_b = 1.0f;
@@ -640,7 +648,7 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
                 sb.y = absY + h - 7.0f;
                 sb.w = thumbW;
                 sb.h = 3.5f;
-                sb.r0 = sb.r1 = sb.r2 = sb.r3 = 1.75f;
+                sb.radius = 1.75f;
                 sb.fill_r = sb.fill2_r = 1.0f;
                 sb.fill_g = sb.fill2_g = 1.0f;
                 sb.fill_b = sb.fill2_b = 1.0f;
@@ -765,7 +773,7 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
             q.y = absY + ptsRect.y();
             q.w = ptsRect.width();
             q.h = ptsRect.height();
-            q.r0 = vr[0]; q.r1 = vr[1]; q.r2 = vr[2]; q.r3 = vr[3];
+            q.radius = std::max({vr[0], vr[1], vr[2], vr[3]});
             q.fill_r = q.fill2_r = lin.r;
             q.fill_g = q.fill2_g = lin.g;
             q.fill_b = q.fill2_b = lin.b;
@@ -889,6 +897,7 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                                                         float opacity,
                                                         uint32_t clipId,
                                                         float squircleN,
+                                                        uint32_t quadFlags,
                                                         valdi_glass::GlassScene& outScene,
                                                         valdi_glass::TextAtlas& atlas) {
     struct State {
@@ -924,8 +933,8 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                 valdi_glass::QuadInstance q{};
                 q.x = absX + r.fLeft; q.y = absY + r.fTop; q.w = r.width(); q.h = r.height();
                 if (isStroke) {
-                    q.border_r = col.r; q.border_g = col.g; q.border_b = col.b; q.border_a = col.a;
-                    q.border_width = cmd.paint.getStrokeWidth();
+                    q.edge_r = col.r; q.edge_g = col.g; q.edge_b = col.b; q.edge_a = col.a;
+                    q.edge_width = cmd.paint.getStrokeWidth();
                 } else {
                     q.fill_r = q.fill2_r = col.r;
                     q.fill_g = q.fill2_g = col.g;
@@ -933,6 +942,7 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                     q.fill_a = q.fill2_a = col.a;
                 }
                 q.squircle_n = squircleN;
+                q.flags = quadFlags;
                 q.clip_id = clipId;
                 outScene.push_quad(q);
                 break;
@@ -947,17 +957,19 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                     bool isStroke = cmd.paint.getStyle() == SkPaint::kStroke_Style;
                     valdi_glass::QuadInstance q{};
                     q.x = absX + r.fLeft; q.y = absY + r.fTop; q.w = r.width(); q.h = r.height();
-                    q.r0 = sr[0]; q.r1 = sr[2]; q.r2 = sr[4]; q.r3 = sr[6];
+                    q.radius = std::max({sr[0], sr[2], sr[4], sr[6]});
                     if (isStroke) {
-                        q.border_r = col.r; q.border_g = col.g; q.border_b = col.b; q.border_a = col.a;
-                        q.border_width = cmd.paint.getStrokeWidth();
+                        q.edge_r = col.r; q.edge_g = col.g; q.edge_b = col.b; q.edge_a = col.a;
+                        q.edge_width = cmd.paint.getStrokeWidth();
                     } else {
                         q.fill_r = q.fill2_r = col.r;
                         q.fill_g = q.fill2_g = col.g;
                         q.fill_b = q.fill2_b = col.b;
                         q.fill_a = q.fill2_a = col.a;
                     }
-                    q.squircle_n = (p.simpleShape() == SkPath::SimpleShape::Oval) ? 2.0f : squircleN;
+                    const bool oval = p.simpleShape() == SkPath::SimpleShape::Oval;
+                    q.squircle_n = oval ? 2.0f : squircleN;
+                    q.flags = oval ? 0u : quadFlags;
                     q.clip_id = clipId;
                     outScene.push_quad(q);
                 } else {

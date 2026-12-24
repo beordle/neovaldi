@@ -1471,13 +1471,37 @@ TEST(FramePlanRetained, AnInstanceIsDamagedAsFarAsItsShaderDraws) {
         sh.color_a = tone;
         s.push_shadow(sh);
     }), (Lines{"damage [45,55 255,265]"}));
-    // A quad with a glow border of 10 points: 12 points beyond itself.
+    // A glow of 10 points: 12 points beyond its quad.
     EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
         QuadInstance q = quadAt(100, 100, 100, 100);
-        q.border_width = -10.0f;
-        q.border_a = tone;
+        set_quad_mode(q, QuadMode::Glow);
+        q.edge_width = 10.0f;
+        q.edge_a = tone;
         s.push_quad(q);
     }), (Lines{"damage [87,87 213,213]"}));
+    // An aura of 10 points: its ring reaches 1.65 times that, and 2 points more.
+    EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
+        QuadInstance q = quadAt(100, 100, 100, 100);
+        set_quad_mode(q, QuadMode::Aura);
+        q.edge_width = 10.0f;
+        q.edge_a = tone;
+        s.push_quad(q);
+    }), (Lines{"damage [80,80 220,220]"}));
+    // A border is inside the quad: a Fill with one reaches no further than a Fill without.
+    EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
+        QuadInstance q = quadAt(100, 100, 100, 100);
+        q.edge_width = 10.0f;
+        q.edge_a = tone;
+        s.push_quad(q);
+    }), (Lines{"damage [97,97 203,203]"}));
+    // A quad turned about its centre: the square of its diagonal (100 x 0 -> 100 x 100), and
+    // the 1.5 points every Fill has.
+    EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
+        QuadInstance q = quadAt(100, 150, 100, 0);
+        q.rotation = 0.5f;
+        q.fill_r = q.fill2_r = tone;
+        s.push_quad(q);
+    }), (Lines{"damage [97,97 203,203]"}));
     // A sprite turned about its centre: the square of its diagonal (100 x 0 -> 100 x 100).
     EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
         MonoSpriteInstance sp = spriteAt(100, 150, 100, 0, kSpriteVibrancyNone);
@@ -1879,10 +1903,17 @@ TEST(FramePlanCull, AnInstanceIsOnTheTargetAsFarAsItsShaderDraws) {
     // for rounding).
     EXPECT_TRUE(drawn([](GlassScene& s) { s.push_quad(quadAt(-41, 100, 40, 40)); }));
     EXPECT_FALSE(drawn([](GlassScene& s) { s.push_quad(quadAt(-43, 100, 40, 40)); }));
-    // A glow border of 20 points reaches 22.
+    // A glow of 20 points reaches 22.
     EXPECT_TRUE(drawn([](GlassScene& s) {
         QuadInstance q = quadAt(-60, 100, 40, 40);
-        q.border_width = -20.0f;
+        set_quad_mode(q, QuadMode::Glow);
+        q.edge_width = 20.0f;
+        s.push_quad(q);
+    }));
+    // The same width as a border is inside the quad, which is off the screen.
+    EXPECT_FALSE(drawn([](GlassScene& s) {
+        QuadInstance q = quadAt(-60, 100, 40, 40);
+        q.edge_width = 20.0f;
         s.push_quad(q);
     }));
     // A shadow 100 points off the screen with a blur of 50 reaches 129: the native renderer's
@@ -2037,6 +2068,30 @@ TEST(FramePlanCapability, AQuadBatchSaysWhichPipelineDrawsItOnlyToARendererWithT
     EXPECT_EQ(only(planOf(scene), {"quad", "simple quad"}), (Lines{"quad #0x1 reads Background", "quad #1x1 reads Background"}));
     FramePlanner one;
     for (const FramePlanStep& step : one.plan(scene)) EXPECT_EQ(step.variant, 0u);
+}
+
+// Which pipeline can draw a quad follows from its flags and its two fills. No width, curvature
+// or radius says anything about it.
+TEST(FramePlanCapability, AQuadIsSimpleByItsFlagsAndItsFills) {
+    const auto simple = [](const auto& change) {
+        GlassScene scene = emptyScene();
+        QuadInstance q = quadAt(20, 20, 40, 40);
+        change(q);
+        scene.push_quad(q);
+        return FramePlanner::quad_batch_is_simple(scene, scene.batches[0]);
+    };
+    EXPECT_TRUE(simple([](QuadInstance&) {}));
+    EXPECT_FALSE(simple([](QuadInstance& q) { set_quad_mode(q, QuadMode::Glow); }));
+    EXPECT_FALSE(simple([](QuadInstance& q) { set_quad_mode(q, QuadMode::Aura); }));
+    EXPECT_FALSE(simple([](QuadInstance& q) { q.flags |= kQuadKeycapBit; }));
+    EXPECT_FALSE(simple([](QuadInstance& q) { q.fill2_g = 1.0f; }));
+    // The direction of a gradient that is not there changes nothing, and a border is drawn by
+    // both pipelines.
+    EXPECT_TRUE(simple([](QuadInstance& q) { q.flags |= kQuadDiagonalGradientBit; }));
+    EXPECT_TRUE(simple([](QuadInstance& q) { q.edge_width = 2.0f; q.edge_a = 1.0f; }));
+    // What used to say "glow", "keycap" and "turned" in a number says nothing now.
+    EXPECT_TRUE(simple([](QuadInstance& q) { q.squircle_n = 4.5f; }));
+    EXPECT_TRUE(simple([](QuadInstance& q) { q.radius = 12.0f; q.rotation = 0.0f; }));
 }
 
 FramePlanInputs quarterRes() {

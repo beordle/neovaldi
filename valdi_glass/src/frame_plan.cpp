@@ -540,12 +540,11 @@ FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, B
             if (index >= scene.quads.size()) return {};
             const QuadInstance& q = scene.quads[index];
             double pad = kQuadDrawPadPts;
-            if (q.border_width < 0.0f) {
-                pad = -static_cast<double>(q.border_width) * (q.grad_angle < -0.5f ? 1.65 : 1.0) + kQuadGlowDrawPadPts;
+            const QuadMode mode = quad_mode(q);
+            if (mode != QuadMode::Fill) {
+                pad = static_cast<double>(q.edge_width) * (mode == QuadMode::Aura ? 1.65 : 1.0) + kQuadGlowDrawPadPts;
             }
-            // A quad whose last two radii are zero is turned by the second.
-            const bool is_turned = q.r2 == 0.0f && q.r3 == 0.0f && q.r1 != 0.0f;
-            return pixel_rect(scene, turned(padded(rect_of<RectD>(q), pad), is_turned), 0.0, 0.0);
+            return pixel_rect(scene, turned(padded(rect_of<RectD>(q), pad), q.rotation != 0.0f), 0.0, 0.0);
         }
         case BatchKind::Shadow: {
             if (index >= scene.shadows.size()) return {};
@@ -832,7 +831,7 @@ bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch
     for (uint32_t k = 0; k < batch.count && (batch.offset + k) < scene.quads.size(); ++k) {
         const QuadInstance& q = scene.quads[batch.offset + k];
         const float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b, da = q.fill_a - q.fill2_a;
-        if (q.border_width < -0.01f || std::fabs(q.squircle_n - 4.5f) < 0.06f || (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
+        if (quad_mode(q) != QuadMode::Fill || (q.flags & kQuadKeycapBit) != 0u || (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
             return false;
         }
     }

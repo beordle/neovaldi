@@ -41,15 +41,31 @@ Vec4 hex_to_linear(uint32_t rgb_hex, float a = 1.0f);
 // fails on a struct that does not match (scene_abi_check.hpp, included at the end of this file).
 struct alignas(16) QuadInstance {
     float x, y, w, h;                  // bounds in logical points
-    float r0, r1, r2, r3;              // corner radii (TL, TR, BR, BL)
     float fill_r, fill_g, fill_b, fill_a;
     float fill2_r, fill2_g, fill2_b, fill2_a; // bottom/end gradient color (same as fill if solid)
-    float border_r, border_g, border_b, border_a;
-    float border_width;
+    float edge_r, edge_g, edge_b, edge_a;     // the border of a Fill; the glow of a Glow; an Aura takes its alpha only
+    float radius;                      // corner radius; every corner has the same
     float squircle_n;                  // 2.0 = circular, ~4.0 = Apple continuous squircle
-    float grad_angle;                  // 0 = vertical top->bottom, 1 = diagonal
+    float rotation = 0.0f;             // radians about the centre of the bounds
+    float edge_width;                  // Fill: the border's width, inside the outline. Glow, Aura: how far the glow reaches outside it
+    float aura_burst_u = 0.0f, aura_burst_v = 0.0f; // Aura: centre of the shockwave ring, 0..1 across the bounds
+    float aura_burst_radius = 0.0f;    // Aura: radius of the ring in the same units; 0 for none
+    float aura_power = 0.0f;           // Aura: 0..1
     uint32_t clip_id;
+    uint32_t flags = 0;                // bit field, see QuadFlags in scene_abi.hpp and quad_mode below
+    uint32_t _pad0 = 0, _pad1 = 0;
 };
+
+// What a quad draws is stated once, by whoever builds the scene. The frame planner, the renderers
+// and the shader read the flags; none of them looks at the sign of a width, at a curvature or at
+// an angle to work it out.
+constexpr QuadMode quad_mode(const QuadInstance& q) {
+    return static_cast<QuadMode>((q.flags >> kQuadModeShift) & kQuadModeMask);
+}
+
+constexpr void set_quad_mode(QuadInstance& q, QuadMode mode) {
+    q.flags = (q.flags & ~(kQuadModeMask << kQuadModeShift)) | (static_cast<uint32_t>(mode) << kQuadModeShift);
+}
 
 struct alignas(16) ShadowInstance {
     float x, y, w, h;

@@ -62,6 +62,14 @@ enum class QuadVariant : uint32_t {
     Simple = 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
 };
 
+// What a quad draws, in the Mode bits of its flags. Whoever builds the scene says it; nothing downstream
+// works it out from a width, an angle or a curvature.
+enum class QuadMode : uint32_t {
+    Fill = 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
+    Glow = 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
+    Aura = 2, // a Glow in the moving colours of the aura, as strong as `aura_power`, with the ring `aura_burst_*` describes
+};
+
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
 enum class FramePyramid : uint32_t {
     Background = 0, // the finished Background layer; can outlive the frame
@@ -180,6 +188,20 @@ constexpr uint32_t kGlassClipIdShift = 16;
 constexpr uint32_t kGlassClipIdMask = 0xFFFFu;
 // In place, bits 1..8: what a glass is made of, without where it sits (the `materialFlags` attribute).
 constexpr uint32_t kGlassMaterialMask = 0x1FEu;
+
+// Layout of QuadInstance::flags.
+//   bits 0..1    what the quad draws
+//   bit 2        a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
+//   bit 3        a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+// A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
+constexpr uint32_t kQuadModeShift = 0;
+constexpr uint32_t kQuadModeMask = 0x3u;
+constexpr uint32_t kQuadDiagonalGradientBit = 0x4u;
+constexpr uint32_t kQuadDiagonalGradientShift = 2;
+constexpr uint32_t kQuadDiagonalGradientMask = 0x1u;
+constexpr uint32_t kQuadKeycapBit = 0x8u;
+constexpr uint32_t kQuadKeycapShift = 3;
+constexpr uint32_t kQuadKeycapMask = 0x1u;
 
 // What the Wasm host exports to the Web compositor (web/scene_abi.mjs has the same layout as
 // word indices). Every member is one 32-bit word.

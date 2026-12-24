@@ -46,6 +46,14 @@ export const QuadVariant = Object.freeze({
   Simple: 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
 });
 
+// What a quad draws, in the Mode bits of its flags. Whoever builds the scene says it; nothing downstream
+// works it out from a width, an angle or a curvature.
+export const QuadMode = Object.freeze({
+  Fill: 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
+  Glow: 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
+  Aura: 2, // a Glow in the moving colours of the aura, as strong as `aura_power`, with the ring `aura_burst_*` describes
+});
+
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
 export const FramePyramid = Object.freeze({
   Background: 0, // the finished Background layer; can outlive the frame
@@ -171,6 +179,21 @@ export const glassFlagsPressBloom = flags => ((flags >>> 11) & 0x1) !== 0;
 export const glassFlagsCompact = flags => ((flags >>> 12) & 0x1) !== 0;
 export const glassFlagsClipId = flags => (flags >>> 16) & 0xFFFF;
 
+// Layout of QuadInstance::flags.
+export const QuadFlags = Object.freeze({
+  MODE_SHIFT: 0,
+  MODE_MASK: 0x3, // what the quad draws
+  DIAGONAL_GRADIENT_BIT: 0x4,
+  DIAGONAL_GRADIENT_SHIFT: 2,
+  DIAGONAL_GRADIENT_MASK: 0x1, // a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
+  KEYCAP_BIT: 0x8,
+  KEYCAP_SHIFT: 3,
+  KEYCAP_MASK: 0x1, // a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+});
+export const quadFlagsMode = flags => flags & 0x3;
+export const quadFlagsDiagonalGradient = flags => ((flags >>> 2) & 0x1) !== 0;
+export const quadFlagsKeycap = flags => ((flags >>> 3) & 0x1) !== 0;
+
 // What the Wasm host exports: the frame header and one batch descriptor.
 
 // One DrawBatch as the Web compositor reads it.
@@ -278,32 +301,34 @@ export const ClipRect = Object.freeze({
   PARENT: 6,
 });
 export const QuadInstance = Object.freeze({
-  BYTES: 96,
-  WORDS: 24,
+  BYTES: 112,
+  WORDS: 28,
   X: 0,
   Y: 1,
   W: 2,
   H: 3,
-  R0: 4,
-  R1: 5,
-  R2: 6,
-  R3: 7,
-  FILL_R: 8,
-  FILL_G: 9,
-  FILL_B: 10,
-  FILL_A: 11,
-  FILL2_R: 12,
-  FILL2_G: 13,
-  FILL2_B: 14,
-  FILL2_A: 15,
-  BORDER_R: 16,
-  BORDER_G: 17,
-  BORDER_B: 18,
-  BORDER_A: 19,
-  BORDER_WIDTH: 20,
-  SQUIRCLE_N: 21,
-  GRAD_ANGLE: 22,
-  CLIP_ID: 23,
+  FILL_R: 4,
+  FILL_G: 5,
+  FILL_B: 6,
+  FILL_A: 7,
+  FILL2_R: 8,
+  FILL2_G: 9,
+  FILL2_B: 10,
+  FILL2_A: 11,
+  EDGE_R: 12,
+  EDGE_G: 13,
+  EDGE_B: 14,
+  EDGE_A: 15,
+  RADIUS: 16,
+  SQUIRCLE_N: 17,
+  ROTATION: 18,
+  EDGE_WIDTH: 19,
+  AURA_BURST_U: 20,
+  AURA_BURST_V: 21,
+  AURA_BURST_RADIUS: 22,
+  AURA_POWER: 23,
+  CLIP_ID: 24,
+  FLAGS: 25,
 });
 export const ShadowInstance = Object.freeze({
   BYTES: 64,

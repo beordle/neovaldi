@@ -41,6 +41,14 @@ const GLASS_PROFILE_OPAL: u32 = 2u;
 const GLASS_PROFILE_ACRYLIC: u32 = 3u;
 const GLASS_PROFILE_VINYL: u32 = 4u;
 const JFA_SHAPE_GLYPH_MASK: u32 = 0u;
+// QuadInstance.flags (QuadFlags in abi/scene_abi.json): what a quad draws is stated there by the
+// scene builder, never read off a width, a curvature or an angle.
+const QUAD_FLAG_MODE_SHIFT: u32 = 0u;
+const QUAD_FLAG_MODE_MASK: u32 = 3u;
+const QUAD_FLAG_DIAGONAL_GRADIENT_BIT: u32 = 4u;
+const QUAD_FLAG_KEYCAP_BIT: u32 = 8u;
+const QUAD_MODE_FILL: u32 = 0u;
+const QUAD_MODE_AURA: u32 = 2u;
 const SPRITE_VIBRANCY_NONE: u32 = 0u;
 const SPRITE_VIBRANCY_AFFORDANCE: u32 = 2u;
 
@@ -93,14 +101,20 @@ const CLIP_CHAIN_MAX: u32 = 6u;
 
 struct QuadInstance {
     bounds: vec4<f32>,
-    radii: vec4<f32>,
     fill: vec4<f32>,
     fill2: vec4<f32>,
-    border_color: vec4<f32>,
-    border_width: f32,
+    edge_color: vec4<f32>,
+    radius: f32,
     squircle_n: f32,
-    grad_angle: f32,
+    rotation: f32,
+    edge_width: f32,
+    aura_burst_center: vec2<f32>,
+    aura_burst_radius: f32,
+    aura_power: f32,
     clip_id: u32,
+    flags: u32,
+    _pad0: u32,
+    _pad1: u32,
 };
 
 struct ShadowInstance {
@@ -506,22 +520,30 @@ struct QuadOut {
     @location(2) world_pt: vec2<f32>,
     @location(3) fill: vec4<f32>,
     @location(4) fill2: vec4<f32>,
-    @location(5) border_color: vec4<f32>,
+    @location(5) edge_color: vec4<f32>,
     @location(6) params: vec4<f32>,
     @location(7) inv_scale: f32,
     @location(8) @interpolate(flat) clip_id: u32,
+    @location(9) @interpolate(flat) flags: u32,
+    @location(10) @interpolate(flat) aura_burst: vec3<f32>,
 };
+
+// What a quad draws (QUAD_MODE_*), from its flags.
+fn quad_mode_of(flags: u32) -> u32 {
+    return (flags >> QUAD_FLAG_MODE_SHIFT) & QUAD_FLAG_MODE_MASK;
+}
 
 @vertex
 fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> QuadOut {
     let q = s_quads[iid];
     let c = quad_corner(vid);
-    let glow_mul = select(1.0, 1.65, q.grad_angle < -0.5);
-    let pad = select(1.5, -q.border_width * glow_mul + 2.0, q.border_width < 0.0);
+    // A fill reaches its outline; a glow reaches edge_width past it, an aura's ring 1.65 times that.
+    let quad_mode = quad_mode_of(q.flags);
+    let glow_mul = select(1.0, 1.65, quad_mode == QUAD_MODE_AURA);
+    let pad = select(q.edge_width * glow_mul + 2.0, 1.5, quad_mode == QUAD_MODE_FILL);
     let center = q.bounds.xy + q.bounds.zw * 0.5;
     let local = (c - vec2<f32>(0.5)) * (q.bounds.zw + vec2<f32>(pad * 2.0));
-    let rot = select(0.0, q.radii.y, q.radii.z == 0.0 && q.radii.w == 0.0); // optional 2D rotation when radii=(r,rot,0,0)
-    let pos = center + rot2(local, rot);
+    let pos = center + rot2(local, q.rotation);
     var o: QuadOut;
     o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
     o.local_pt = local;
@@ -529,10 +551,12 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     o.world_pt = pos;
     o.fill = q.fill;
     o.fill2 = q.fill2;
-    o.border_color = q.border_color;
-    o.params = vec4<f32>(q.radii.x, q.border_width, max(q.squircle_n, 2.0), q.grad_angle);
+    o.edge_color = q.edge_color;
+    o.params = vec4<f32>(q.radius, q.edge_width, max(q.squircle_n, 2.0), q.aura_power);
     o.inv_scale = 1.0 / max(u_frame.scale_factor, 1.0);
     o.clip_id = q.clip_id;
+    o.flags = q.flags;
+    o.aura_burst = vec3<f32>(q.aura_burst_center, q.aura_burst_radius);
     return o;
 }
 
@@ -544,31 +568,32 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
     let d = dn.x;
     let aa = in.inv_scale;
     let alpha = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
-    // Negative border_width => Apple rim_outline_lph zero-exp 7th-degree Gaussian outer glow + interior cutout!
-    // When grad_angle (params.w) < -0.5, activates Apple Intelligence 6-light plasma aura + EdgeLightFragment2 shockwave!
-    if (OPT_QUAD_FX && in.params.y < -0.01 && in.border_color.a > 0.001) {
-        if (in.params.w < -0.5) {
-            let power = clamp(-in.params.w - 1.0, 0.0, 1.0);
+    // A Glow: Apple rim_outline_lph zero-exp 7th-degree Gaussian outer glow, nothing inside the outline.
+    // An Aura: the Apple Intelligence 6-light plasma in its place, with the EdgeLightFragment2 shockwave ring.
+    let quad_mode = quad_mode_of(in.flags);
+    if (OPT_QUAD_FX && quad_mode != QUAD_MODE_FILL) {
+        if (quad_mode == QUAD_MODE_AURA) {
+            let power = clamp(in.params.w, 0.0, 1.0);
             let uv_box = clamp((in.local_pt + in.half_size) / max(in.half_size * 2.0, vec2<f32>(1.0)), vec2<f32>(0.0), vec2<f32>(1.0));
-            let burst_r = in.fill.r;
-            let shock = select(0.0, eval_edge_shockwave(uv_box, in.fill.gb, burst_r), burst_r > 0.001);
-            let eff_w = -in.params.y * (1.0 + shock * 0.65);
-            let rim_a = apple_soft_rim_alpha(max(d, 0.0), eff_w, alpha) * in.border_color.a * clip_cov;
+            let burst_r = in.aura_burst.z;
+            let shock = select(0.0, eval_edge_shockwave(uv_box, in.aura_burst.xy, burst_r), burst_r > 0.001);
+            let eff_w = in.params.y * (1.0 + shock * 0.65);
+            let rim_a = apple_soft_rim_alpha(max(d, 0.0), eff_w, alpha) * in.edge_color.a * clip_cov;
             if (rim_a <= 0.001) { discard; }
             let aura_rgb = eval_apple_intelligence_aura(uv_box, u_frame.time_sec, clamp(power + shock * 0.45, 0.0, 1.0)) * (1.0 + shock * 0.55);
             let rcol = aura_rgb + tpdf_ign_dither(in.position.xy);
             return vec4<f32>(rcol * rim_a, rim_a);
         }
-        let rim_a = apple_soft_rim_alpha(max(d, 0.0), -in.params.y, alpha) * in.border_color.a * clip_cov;
+        let rim_a = apple_soft_rim_alpha(max(d, 0.0), in.params.y, alpha) * in.edge_color.a * clip_cov;
         if (rim_a <= 0.001) { discard; }
-        let rcol = in.border_color.rgb + tpdf_ign_dither(in.position.xy);
+        let rcol = in.edge_color.rgb + tpdf_ign_dither(in.position.xy);
         return vec4<f32>(rcol * rim_a, rim_a);
     }
     if (alpha <= 0.001) { discard; }
     var col = in.fill;
     if (OPT_QUAD_FX) {
         let uv = (in.local_pt + in.half_size) / max(in.half_size * 2.0, vec2<f32>(1.0));
-        let t_lin = select(clamp(uv.y, 0.0, 1.0), clamp((uv.x + uv.y) * 0.5, 0.0, 1.0), in.params.w > 0.5);
+        let t_lin = select(clamp(uv.y, 0.0, 1.0), clamp((uv.x + uv.y) * 0.5, 0.0, 1.0), (in.flags & QUAD_FLAG_DIAGONAL_GRADIENT_BIT) != 0u);
         let t = t_lin * t_lin * (3.0 - 2.0 * t_lin);
         let diff = in.fill.rgb - in.fill2.rgb;
         if (dot(diff, diff) > 1e-4) {
@@ -578,9 +603,10 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
             col = mix(in.fill, in.fill2, t);
         }
     }
-    // LightVela Precision Matte PBT Keycap (squircleN == 4.5): crisp 3pt molded chamfer + subtle concave finger dish + tactile matte grain!
+    // LightVela Precision Matte PBT Keycap (the Keycap bit): crisp 3pt molded chamfer + subtle concave finger dish + tactile matte grain!
+    // The shading needs a corner to chamfer, a cap of a key's size and enough of a body to shade.
     let min_hs_q = min(in.half_size.x, in.half_size.y);
-    let is_vinyl_toy = OPT_QUAD_FX && abs(in.params.z - 4.5) < 0.05 && in.params.x >= 4.0 && col.a > 0.25 && min_hs_q >= 4.0 && min_hs_q <= 56.0;
+    let is_vinyl_toy = OPT_QUAD_FX && (in.flags & QUAD_FLAG_KEYCAP_BIT) != 0u && in.params.x >= 4.0 && col.a > 0.25 && min_hs_q >= 4.0 && min_hs_q <= 56.0;
     if (is_vinyl_toy) {
         let chamfer_w = min(min_hs_q * 0.24, 3.5);
         let t_chamfer = clamp(-d / max(chamfer_w, 1.0), 0.0, 1.0);
@@ -602,14 +628,14 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
         var v_rgb = col.rgb * (1.0 - bot_wall + dish_grad) + vec3<f32>(1.0, 0.994, 0.988) * top_bevel + vec3<f32>(pbt_grain);
         col = vec4<f32>(max(v_rgb, vec3<f32>(0.0)), col.a);
     }
-    if (in.params.y > 0.01 && in.border_color.a > 0.001) {
+    if (in.params.y > 0.01 && in.edge_color.a > 0.001) {
         let bw = max(in.params.y, aa); // Crisp 1-physical-pixel minimum hairline
         let border_mask = smoothstep(-aa * 0.5, aa * 0.5, d + bw);
         let n = dn.yz;
         let top_lit = clamp(dot(n, normalize(vec2<f32>(-0.32, -0.95))), 0.0, 1.0);
         let bot_lit = clamp(dot(n, normalize(vec2<f32>(0.32, 0.95))), 0.0, 1.0);
         let rim_mod = (0.28 + 0.72 * top_lit * sqrt(max(top_lit, 0.0)) + 0.18 * bot_lit * bot_lit) * select(1.0, 0.35, is_vinyl_toy);
-        col = mix(col, in.border_color, border_mask * in.border_color.a * rim_mod);
+        col = mix(col, in.edge_color, border_mask * in.edge_color.a * rim_mod);
     }
     col = vec4<f32>(col.rgb + tpdf_ign_dither(in.position.xy), col.a * alpha * clip_cov);
     return vec4<f32>(col.rgb * col.a, col.a);

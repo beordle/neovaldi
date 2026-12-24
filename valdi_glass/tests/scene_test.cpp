@@ -326,7 +326,7 @@ TEST(GlassSceneEdgeColors, ARoundedRectangleCountsWhereItCovers) {
     GlassScene scene = emptyScene();
     scene.push_mesh_gradient(flatWallpaper(scene, {1.0f, 1.0f, 1.0f, 1.0f}));
     QuadInstance rounded = plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 1.0f});
-    rounded.r0 = rounded.r1 = rounded.r2 = rounded.r3 = 24.0f;
+    rounded.radius = 24.0f;
     scene.push_quad(rounded);
 
     // Two of the sixteen places along the line are in a corner.
@@ -530,6 +530,72 @@ TEST(GlassFlags, ShaderDeclaresTheSameLayout) {
     EXPECT_EQ(shader.find(".edr_specular_gain <"), std::string::npos);
     EXPECT_EQ(shader.find(".edr_specular_gain >"), std::string::npos);
     EXPECT_NE(shader.find("const PRESS_BLOOM_ONSET_GAIN: f32 = 1.95;"), std::string::npos);
+}
+
+// The same for a quad: what it draws is in its flags, and the shader has no other way to tell.
+TEST(QuadFlags, ShaderReadsTheModeFromTheFlagsAlone) {
+    const char* srcdir = std::getenv("TEST_SRCDIR");
+    const char* workspace = std::getenv("TEST_WORKSPACE");
+    ASSERT_NE(srcdir, nullptr);
+    ASSERT_NE(workspace, nullptr);
+    std::ifstream file(std::string(srcdir) + "/" + workspace + "/valdi_glass/shaders/valdi_glass.wgsl");
+    ASSERT_TRUE(file.good());
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    const std::string shader = buffer.str();
+
+    auto declares = [&shader](const std::string& name, uint32_t value) {
+        return shader.find("const " + name + ": u32 = " + std::to_string(value) + "u;") != std::string::npos;
+    };
+    EXPECT_TRUE(declares("QUAD_FLAG_MODE_SHIFT", kQuadModeShift));
+    EXPECT_TRUE(declares("QUAD_FLAG_MODE_MASK", kQuadModeMask));
+    EXPECT_TRUE(declares("QUAD_FLAG_DIAGONAL_GRADIENT_BIT", kQuadDiagonalGradientBit));
+    EXPECT_TRUE(declares("QUAD_FLAG_KEYCAP_BIT", kQuadKeycapBit));
+    EXPECT_TRUE(declares("QUAD_MODE_FILL", static_cast<uint32_t>(QuadMode::Fill)));
+    EXPECT_TRUE(declares("QUAD_MODE_AURA", static_cast<uint32_t>(QuadMode::Aura)));
+
+    // The quad stage, from its marker to the next stage's.
+    const size_t start = shader.find("// @stage quad");
+    ASSERT_NE(start, std::string::npos);
+    const std::string quad = shader.substr(start, shader.find("// @stage ", start + 1) - start);
+    // The fields that used to carry a mode in their value are gone or read as what they are:
+    // no sign of a width, no curvature near 4.5, no angle, no rotation in a radius.
+    for (const char* gone : {"grad_angle", "radii", "border_width", "4.5", "< -0.5", "< -0.01", "< 0.0)"}) {
+        EXPECT_EQ(quad.find(gone), std::string::npos) << gone;
+    }
+    EXPECT_NE(quad.find("rot2(local, q.rotation)"), std::string::npos);
+    EXPECT_NE(quad.find("QUAD_FLAG_KEYCAP_BIT"), std::string::npos);
+    EXPECT_NE(quad.find("QUAD_FLAG_DIAGONAL_GRADIENT_BIT"), std::string::npos);
+}
+
+TEST(QuadFlags, ModeIsReadBackAndLeavesTheOtherBitsAlone) {
+    QuadInstance q{};
+    EXPECT_EQ(quad_mode(q), QuadMode::Fill);
+    q.flags = kQuadKeycapBit | kQuadDiagonalGradientBit;
+    set_quad_mode(q, QuadMode::Aura);
+    EXPECT_EQ(quad_mode(q), QuadMode::Aura);
+    EXPECT_EQ(q.flags & (kQuadKeycapBit | kQuadDiagonalGradientBit), kQuadKeycapBit | kQuadDiagonalGradientBit);
+    set_quad_mode(q, QuadMode::Fill);
+    EXPECT_EQ(q.flags, kQuadKeycapBit | kQuadDiagonalGradientBit);
+}
+
+// Only a Fill that is not turned and has no border is a plain colour along an edge.
+TEST(GlassSceneEdgeColors, AGlowOrATurnedQuadIsNotAFill) {
+    const auto top = [](const auto& change) {
+        GlassScene scene = emptyScene();
+        scene.push_mesh_gradient(flatWallpaper(scene, {1.0f, 1.0f, 1.0f, 1.0f}));
+        QuadInstance q = plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 1.0f});
+        if (!change(q)) return scene.edge_colors().top.r * 255.0f;
+        scene.push_quad(q);
+        return scene.edge_colors().top.r * 255.0f;
+    };
+    const float wallpaper = top([](QuadInstance&) { return false; });
+    EXPECT_GT(wallpaper, 200.0f);
+    EXPECT_NEAR(top([](QuadInstance&) { return true; }), 0.0f, 0.5f);
+    EXPECT_FLOAT_EQ(top([](QuadInstance& q) { set_quad_mode(q, QuadMode::Glow); return true; }), wallpaper);
+    EXPECT_FLOAT_EQ(top([](QuadInstance& q) { q.rotation = 0.3f; return true; }), wallpaper);
+    // A curvature is a shape. It used to be read as "keycap" at 4.5 and changes nothing here.
+    EXPECT_NEAR(top([](QuadInstance& q) { q.squircle_n = 4.5f; return true; }), 0.0f, 0.5f);
 }
 
 // The planner's pads and reach (frame_plan.hpp) are worked out from the shape of the two blur

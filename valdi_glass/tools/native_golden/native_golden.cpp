@@ -316,7 +316,7 @@ constexpr float kW = 360.0f, kH = 640.0f, kScale = 2.0f;
 QuadInstance quad(float x, float y, float w, float h, uint32_t hex, float a = 1.0f, float radius = 0.0f, uint32_t clip = 0) {
     QuadInstance q{};
     q.x = x; q.y = y; q.w = w; q.h = h;
-    q.r0 = q.r1 = q.r2 = q.r3 = radius;
+    q.radius = radius;
     const Vec4 c = hex_to_linear(hex, a);
     q.fill_r = q.fill2_r = c.r;
     q.fill_g = q.fill2_g = c.g;
@@ -456,9 +456,9 @@ GlassScene scene_card() {
     s.push_quad(quad(140, 158, 150, 14, 0xFFFFFF, 0.92f, 5));
     s.push_quad(quad(140, 186, 100, 10, 0xFFFFFF, 0.60f, 5));
     QuadInstance button = quad(60, 280, 240, 48, 0x111827, 0.85f, 24);
-    button.border_width = 1.0f;
-    button.border_r = button.border_g = button.border_b = 1.0f;
-    button.border_a = 0.35f;
+    button.edge_width = 1.0f;
+    button.edge_r = button.edge_g = button.edge_b = 1.0f;
+    button.edge_a = 0.35f;
     s.push_quad(button);
     s.push_glass_fg(g);
     return s;
