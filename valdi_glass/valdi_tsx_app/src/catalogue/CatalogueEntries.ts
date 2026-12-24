@@ -219,6 +219,9 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('touchExtension', 'function', 'metrics', '触摸区域要向两边各伸出多少才到 44 点'),
   indexed('touchArea', 'function', 'metrics', '补足触摸目标的四个触摸区属性'),
   // 动效与几何
+  indexed('glassReducedMotion', 'constant', 'motion', '系统是否设了减弱动态效果，由宿主报告'),
+  indexed('followHostReducedMotion', 'function', 'motion', '让宿主把这项设置报告给 glassReducedMotion'),
+  indexed('GlassReducedMotionStore', 'class', 'motion', 'glassReducedMotion 的类型'),
   indexed('GlassMotion', 'constant', 'motion', '每个玻璃控件用的七个弹簧'),
   indexed('clamp', 'function', 'motion', '把值夹在两端之间'),
   indexed('steppedValue', 'function', 'motion', '把值移动若干步并夹在两端之间'),

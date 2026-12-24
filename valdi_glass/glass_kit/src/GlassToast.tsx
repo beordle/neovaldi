@@ -17,6 +17,8 @@ const MESSAGE_WIDTH = GLASS_METRICS.space(45);
 
 export interface GlassToastViewModel {
   open: boolean;
+  /** Called when the toast is swept back down. Without it the toast takes no drag. */
+  onDismiss?: () => void;
   message: string;
   /** A pill after the message: what can still be done about what the toast reports, such as undoing it. */
   action?: GlassAction;
@@ -38,10 +40,10 @@ export class GlassToast extends Component<GlassToastViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
   onRender(): void {
-    const { open, message, action, glassMaterial } = this.viewModel;
+    const { open, onDismiss, message, action, glassMaterial } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const bottom = this.viewModel.bottom ?? 0;
-    <GlassOverlay open={open} placement="bottom" modal={false} edgeInset={bottom} transition="slide" travel={HEIGHT + bottom + PARKED_MARGIN}>
+    <GlassOverlay open={open} placement="bottom" modal={false} edgeInset={bottom} transition="slide" travel={HEIGHT + bottom + PARKED_MARGIN} onDismiss={onDismiss} dragToDismiss={onDismiss !== undefined}>
       <LiquidGlass
         {...GlassMaterials.menu}
         width="84%"

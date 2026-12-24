@@ -138,6 +138,7 @@ export { glassRoleColors } from './GlassRole';
 export type { GlassRole, GlassRoleColors } from './GlassRole';
 export { GlassRangeSlider } from './GlassRangeSlider';
 export type { GlassRangeSliderViewModel } from './GlassRangeSlider';
+export { GlassReducedMotionStore, followHostReducedMotion, glassReducedMotion } from './GlassReducedMotion';
 export { GlassSegmentedControl } from './GlassSegmentedControl';
 export type { GlassSegmentedControlViewModel } from './GlassSegmentedControl';
 export { GlassSelect } from './GlassSelect';

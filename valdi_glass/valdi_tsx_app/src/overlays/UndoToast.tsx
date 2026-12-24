@@ -11,6 +11,8 @@ export interface UndoToastViewModel {
   /** Distance from the bottom of the screen, which puts the toast above the dock. */
   bottom: number;
   onUndo: () => void;
+  /** The toast was swept away. */
+  onDismiss: () => void;
 }
 
 /** The gallery's toast: the kit's, with an undo action when there is something to undo. */
@@ -23,6 +25,7 @@ export class UndoToast extends Component<UndoToastViewModel> {
     const { open, message, canUndo, bottom } = this.viewModel;
     <GlassToast
       open={open}
+      onDismiss={this.viewModel.onDismiss}
       message={message || '操作已完成'}
       action={canUndo ? this.undo : undefined}
       bottom={bottom}

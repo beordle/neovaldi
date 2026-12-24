@@ -19,6 +19,7 @@ import { GlassKeyPress } from './GlassKeys';
 import { GlassTask } from './GlassLifetime';
 import { GLASS_METRICS, pillRadius, touchArea } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
+import { followHostReducedMotion } from './GlassReducedMotion';
 import { GlassPressable } from './GlassPressable';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
@@ -218,7 +219,7 @@ export class GlassCalendar extends StatefulComponent<GlassCalendarViewModel, Gla
         <view
           flexDirection="column"
           width="100%"
-          translationX={this.state.turned * TURN_TRAVEL}
+          translationX={followHostReducedMotion().current ? 0 : this.state.turned * TURN_TRAVEL}
           opacity={this.state.turned === 0 ? 1 : 0}
         >
           {weeks.forEach((week, index) => {

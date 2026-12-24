@@ -89,6 +89,10 @@ public:
     // of the session's calls to the platform.
     void setKeyboardInset(float bottomPts);
 
+    // Whether the system is set to show less motion, which the kit is told of. A host reports it
+    // when it has a session and whenever the setting changes.
+    void setReducedMotion(bool reduced);
+
     // --- Pointer --------------------------------------------------------------------------
     // Positions are in points. `eventTimeMs` is the platform's stamp of the event on any
     // monotonic clock, or zero for "now".

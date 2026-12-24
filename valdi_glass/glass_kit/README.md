@@ -600,7 +600,7 @@ private onSort = (sort: GlassTableSort): void => {
 - `edgeInset`：内容与所贴边之间留的空。
 - `transition`（`GlassOverlayTransition`）：`fade`（默认）在一小段位移上淡入淡出；`slide` 从所贴边之外整个移入。
 - `travel`：内容移动的距离。滑动的表面给自己的尺寸加边距，正好移出屏幕；不给时滑动走过整个浮层。
-- `dragToDismiss`：朝来的那条边拖，内容跟手，放得够远（75 点）或朝那边甩就关闭；反方向拖只拉伸一点再弹回。拖动在浮层任何位置都接。
+- `dragToDismiss`：朝来的那条边拖，内容跟手，放得够远（75 点）或朝那边甩就关闭；反方向拖只拉伸一点再弹回。模态浮层在任何位置都接拖动；非模态的只在内容上接，扫 24 点就关闭。
 - `onDragOffsetChange(offset)`：内容朝它的边被拖了多远，反向拉伸时为负。
 
 ```tsx
@@ -651,11 +651,11 @@ private onSort = (sort: GlassTableSort): void => {
 
 ### `GlassBanner`、`GlassBannerViewModel`
 
-从屏幕上方落下的一条消息，不占屏幕：下面的界面照常使用，点一下它就回去。字段：`open`、`onDismiss`（被点时）、`title`、`message`（标题下的一行）、`icon`（画在一个圆形凹陷里，凹陷取 `role` 的颜色；不给就没有凹陷）、`role`（默认 `accent`；事情办成了用 `positive`）、`top`（显示时的上边距，让开系统界面）。
+从屏幕上方落下的一条消息，不占屏幕：下面的界面照常使用，点一下它就回去。字段：`open`、`onDismiss`（被点时，或被向上扫走时）、`title`、`message`（标题下的一行）、`icon`（画在一个圆形凹陷里，凹陷取 `role` 的颜色；不给就没有凹陷）、`role`（默认 `accent`；事情办成了用 `positive`）、`top`（显示时的上边距，让开系统界面）。
 
 ### `GlassToast`、`GlassToastViewModel`
 
-从底边升起、报告一件事的胶囊，不占屏幕。字段：`open`、`message`、`action`（`GlassAction`，消息后面的小胶囊，如“撤销”；角色默认 `accent`）、`bottom`（离屏幕底边多远，放在停靠栏或标签栏上方）。
+从底边升起、报告一件事的胶囊，不占屏幕。字段：`open`、`onDismiss`（被向下扫走时；不给就不接拖动）、`message`、`action`（`GlassAction`，消息后面的小胶囊，如“撤销”；角色默认 `accent`）、`bottom`（离屏幕底边多远，放在停靠栏或标签栏上方）。
 
 要点：它不会自己离开，由拥有者在一段时间后或动作被选后关掉。消息区宽 180，提示条只说一件短事。
 
@@ -1049,6 +1049,10 @@ this.animate(GlassMotion.open, () => {
   this.setState({ sheetOpen: true });
 });
 ```
+
+### `glassReducedMotion`、`followHostReducedMotion`、`GlassReducedMotionStore`
+
+系统设了「减弱动态效果」时 `glassReducedMotion.current` 为真，由宿主报告（网页 `prefers-reduced-motion`、iOS「减弱动态效果」、Android「动画时长缩放」为关闭）。这时 `GlassMotion` 的弹簧不再过冲，浮层原地淡入淡出，日历翻月不滑动；跟手的移动不变。用令牌和 `GlassOverlay` 就自动遵守，应用自己写的位移要读它：先调一次 `followHostReducedMotion()`，它返回 `glassReducedMotion`。
 
 ### `clamp`、`steppedValue`、`gaugeFill`、`rubberBand`、`rubberBandClamp`、`RUBBER_BAND_LIMIT`
 

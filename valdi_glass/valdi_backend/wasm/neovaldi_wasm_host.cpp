@@ -551,6 +551,11 @@ void neovaldi_set_safe_area(float top_pts, float right_pts, float bottom_pts, fl
 }
 
 EMSCRIPTEN_KEEPALIVE
+void neovaldi_set_reduced_motion(int reduced) {
+    if (auto* s = session()) s->setReducedMotion(reduced != 0);
+}
+
+EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_keyboard_inset(float bottom_pts) {
     if (auto* s = session()) s->setKeyboardInset(bottom_pts);
 }

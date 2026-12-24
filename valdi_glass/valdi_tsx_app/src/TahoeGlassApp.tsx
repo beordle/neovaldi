@@ -289,6 +289,12 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     });
   };
 
+  private onDismissUndoToast = (): void => {
+    this.undoToastHiding.cancel();
+    this.undoAction = undefined;
+    this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
+  };
+
   private onUndo = (): void => {
     this.undoToastHiding.cancel();
     this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
@@ -484,6 +490,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       onSelectTheme={this.onSelectTheme}
       onResetOptics={this.onResetOptics}
       onUndo={this.onUndo}
+      onDismissUndoToast={this.onDismissUndoToast}
     />;
     const { top, bottom, side } = anchoredMenuBounds(insets, s.rootWidth, s.rootHeight, docked);
     // Over the overlays: a select may sit in one, and a palette comes over whatever is there.

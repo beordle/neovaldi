@@ -1,4 +1,5 @@
 import { Component, StatefulComponent } from 'valdi_core/src/Component';
+import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GlassMaterials } from './GlassMaterials';
@@ -43,7 +44,7 @@ export interface GlassTabBarViewModel {
    * Defaults to false: the open bar is labels only.
    */
   showsIcons?: boolean;
-  /** Collapses the bar to a single pill showing the selected tab. */
+  /** Collapses the bar to a single pill showing the selected tab. Change it inside `animate` to have the bar close over its tabs. */
   minimized?: boolean;
   /** Called when the minimized pill is tapped. */
   onExpand?: () => void;
@@ -61,23 +62,25 @@ export interface GlassTabBarViewModel {
 interface GlassTabBarState {
   /** The tab the lens is on: the selected one, which the lens travels to when a tab is tapped. */
   lensIndex: number;
+  /** Width of the row of tabs while the bar is open; 0 until it is known. */
+  openWidth: number;
 }
 
 export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTabBarState> {
-  state: GlassTabBarState = { lensIndex: 0 };
+  state: GlassTabBarState = { lensIndex: 0, openWidth: 0 };
 
   private readonly themeSource = new GlassThemeSource(this);
 
   onViewModelUpdate(): void {
     // A selection the owner made itself, or the one a tap already sent the lens to.
     if (this.state.lensIndex !== this.viewModel.selectedIndex) {
-      this.state = { lensIndex: this.viewModel.selectedIndex };
+      this.state = { ...this.state, lensIndex: this.viewModel.selectedIndex };
     }
   }
 
   onRender(): void {
     const { items, minimized, mergeGroup, glassMaterial } = this.viewModel;
-    const selectedIndex = this.state.lensIndex;
+    const { lensIndex: selectedIndex, openWidth } = this.state;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const selected = items[selectedIndex];
     if (!selected) {
@@ -96,12 +99,17 @@ export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTa
       justifyContent="center"
       accessibilityLabel={this.viewModel.accessibilityLabel}
     >
-      {minimized ? (
+      <layout flexDirection="row" height={LENS_HEIGHT} onLayout={this.onRowLayout}>
+        {/* One lens for both shapes of the bar: on a tab, or grown over the whole of the minimized one. */}
         <LiquidGlass
           {...GlassMaterials.selection}
-          // A lens rather than frosted, so the bar's own glass shows through the pill.
-          glassMode="lens"
-          glassBlurRadius={GlassMaterials.lens.glassBlurRadius}
+          // Over all of the bar it is a lens rather than frosted, so the bar's own glass shows through.
+          glassMode={minimized ? 'lens' : GlassMaterials.selection.glassMode}
+          glassBlurRadius={minimized ? GlassMaterials.lens.glassBlurRadius : GlassMaterials.selection.glassBlurRadius}
+          position="absolute"
+          left={minimized ? 0 : `${(selectedIndex * 100) / items.length}%`}
+          top={0}
+          width={minimized ? '100%' : `${100 / items.length}%`}
           height={LENS_HEIGHT}
           borderRadius={pillRadius(LENS_HEIGHT)}
           glassTint={theme.selectionTint}
@@ -111,46 +119,68 @@ export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTa
           // To the ends of the bar: its padding is not a place a tap can miss in.
           touchAreaExtensionLeft={BAR_PADDING}
           touchAreaExtensionRight={BAR_PADDING}
-          accessibilityCategory="button"
-          accessibilityLabel={selected.label}
-          onTap={this.onExpand}
+          accessibilityCategory={minimized ? 'button' : undefined}
+          accessibilityLabel={minimized ? selected.label : undefined}
+          onTap={minimized ? this.onExpand : undefined}
         >
-          <layout flexDirection="row" justifyContent="center" alignItems="center">
+          <view
+            flexDirection="row"
+            justifyContent="center"
+            alignItems="center"
+            opacity={minimized ? 1 : 0}
+            touchEnabled={false}
+            accessibilityNavigation="ignored"
+          >
             {selected.icon !== undefined ? (
               <GlassIcon name={selected.icon} size={ICON_SIZE} color={theme.selectionText} marginRight={ICON_GAP} />
             ) : undefined}
             <label {...GLASS_METRICS.type.labelStrong} value={selected.label} color={theme.selectionText} />
-          </layout>
+          </view>
         </LiquidGlass>
-      ) : (
-        <layout flexDirection="row" height={LENS_HEIGHT}>
-          <LiquidGlass
-            {...GlassMaterials.selection}
+        {/* The tabs stay where they are as the bar closes over them, and fade. */}
+        <view
+          position="absolute"
+          left={0}
+          top={0}
+          width="100%"
+          height="100%"
+          opacity={minimized ? 0 : 1}
+          touchEnabled={!minimized}
+          accessibilityNavigation={minimized ? 'ignored' : undefined}
+        >
+          <layout
+            flexDirection="row"
             position="absolute"
-            left={`${(selectedIndex * 100) / items.length}%`}
             top={0}
-            width={`${100 / items.length}%`}
-            height={LENS_HEIGHT}
-            borderRadius={pillRadius(LENS_HEIGHT)}
-            glassTint={theme.selectionTint}
-          />
-          {items.forEach((item, index) => {
-            <GlassTab
-              key={`tab-${index}`}
-              index={index}
-              item={item}
-              selected={index === selectedIndex}
-              first={index === 0}
-              last={index === items.length - 1}
-              showsIcon={this.viewModel.showsIcons === true}
-              theme={theme}
-              onSelect={this.onSelect}
-            />;
-          })}
-        </layout>
-      )}
+            height="100%"
+            {...(minimized && openWidth > 0
+              ? { left: '50%', width: openWidth, marginLeft: -openWidth / 2 }
+              : { left: 0, width: '100%', marginLeft: 0 })}
+          >
+            {items.forEach((item, index) => {
+              <GlassTab
+                key={`tab-${index}`}
+                index={index}
+                item={item}
+                selected={index === selectedIndex}
+                first={index === 0}
+                last={index === items.length - 1}
+                showsIcon={this.viewModel.showsIcons === true}
+                theme={theme}
+                onSelect={this.onSelect}
+              />;
+            })}
+          </layout>
+        </view>
+      </layout>
     </LiquidGlass>;
   }
+
+  private onRowLayout = (frame: ElementFrame): void => {
+    if (this.viewModel.minimized !== true && frame.width !== this.state.openWidth) {
+      this.setState({ openWidth: frame.width });
+    }
+  };
 
   private onSelect = (index: number): void => {
     if (index === this.viewModel.selectedIndex) {

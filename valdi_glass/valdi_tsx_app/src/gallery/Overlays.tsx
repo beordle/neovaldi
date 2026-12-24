@@ -49,6 +49,7 @@ export interface GalleryOverlaysViewModel {
   /** Dismisses the presented overlay and puts every optical setting back to its default. */
   onResetOptics: () => void;
   onUndo: () => void;
+  onDismissUndoToast: () => void;
 }
 
 /**
@@ -141,6 +142,7 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
         canUndo={vm.undoToastCanUndo}
         bottom={docked ? insets.dockBottom + DOCK_HEIGHT + DOCK_FLOAT_GAP : insets.dockBottom}
         onUndo={vm.onUndo}
+        onDismiss={vm.onDismissUndoToast}
       />
     </OpticalView>;
   }

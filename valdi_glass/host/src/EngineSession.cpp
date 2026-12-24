@@ -383,7 +383,8 @@ private:
 };
 
 // What the kit asks of whichever host runs it, as the native module `glass_kit/src/GlassHostBridge`:
-// to be told of the keys the session did not act on itself, and of where the focus ring goes. The
+// to be told of the keys the session did not act on itself, of where the focus ring goes, and of
+// whether the system is set to show less motion. The
 // kit registers one observer for each; the session calls them from the engine thread, never
 // synchronously across threads. It outlives the session, as the runtime holds it.
 class EngineSession::HostBridge final : public Valdi::SharedPtrRefCountable, public snap::valdi_core::ModuleFactory {
@@ -394,9 +395,10 @@ public:
 
     Valdi::Value loadModule() override {
         Valdi::Value module;
-        module.setMapValue("observeKeys", observerSetter(&HostBridge::_keyObserver, /*replaysFocus=*/false));
+        module.setMapValue("observeKeys", observerSetter(&HostBridge::_keyObserver));
         module.setMapValue("observeFocusIndicator",
-                           observerSetter(&HostBridge::_focusObserver, /*replaysFocus=*/true));
+                           observerSetter(&HostBridge::_focusObserver));
+        module.setMapValue("observeReducedMotion", observerSetter(&HostBridge::_reducedMotionObserver));
         module.setMapValue("claimKeysWhileEditing",
                            Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
                                [weakSelf = Valdi::weakRef(this)](
@@ -459,6 +461,19 @@ public:
         }
     }
 
+    void sendReducedMotion(bool reduced) {
+        {
+            std::lock_guard<Valdi::Mutex> guard(_mutex);
+            if (_reducedMotion == reduced) {
+                return;
+            }
+            _reducedMotion = reduced;
+        }
+        if (auto motionObserver = observer(&HostBridge::_reducedMotionObserver); motionObserver != nullptr) {
+            (*motionObserver)(Valdi::ValueFunctionFlagsNeverCallSync, {Valdi::Value(reduced)});
+        }
+    }
+
 private:
     using Observer = Valdi::Ref<Valdi::ValueFunction>;
 
@@ -478,9 +493,9 @@ private:
     }
 
     // The exported function that sets, or with no function clears, one of the observers.
-    Valdi::Value observerSetter(Observer HostBridge::*slot, bool replaysFocus) {
+    Valdi::Value observerSetter(Observer HostBridge::*slot) {
         return Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
-            [weakSelf = Valdi::weakRef(this), slot, replaysFocus](
+            [weakSelf = Valdi::weakRef(this), slot](
                 const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
                 auto self = weakSelf.lock();
                 if (self == nullptr) {
@@ -489,14 +504,19 @@ private:
                 const auto& parameter = callContext.getParameter(0);
                 Observer next = parameter.isFunction() ? parameter.getFunctionRef() : nullptr;
                 FocusIndicator indicator;
+                bool reducedMotion = false;
                 {
                     std::lock_guard<Valdi::Mutex> guard(self->_mutex);
                     self.get()->*slot = next;
                     indicator = self->_indicator;
+                    reducedMotion = self->_reducedMotion;
                 }
                 // A ring that mounts while something is focused draws at once.
-                if (replaysFocus && next != nullptr && indicator.visible) {
+                if (next != nullptr && slot == &HostBridge::_focusObserver && indicator.visible) {
                     callFocusObserver(*next, indicator);
+                }
+                if (next != nullptr && slot == &HostBridge::_reducedMotionObserver && reducedMotion) {
+                    (*next)(Valdi::ValueFunctionFlagsNeverCallSync, {Valdi::Value(true)});
                 }
                 return Valdi::Value();
             }));
@@ -505,7 +525,9 @@ private:
     Valdi::Mutex _mutex;
     Observer _keyObserver;
     Observer _focusObserver;
+    Observer _reducedMotionObserver;
     FocusIndicator _indicator;
+    bool _reducedMotion = false;
     Valdi::Function<void(int32_t)> _focusMover;
     std::atomic<bool> _claimsKeysWhileEditing = false;
 };
@@ -959,6 +981,13 @@ void EngineSession::placeViewsOnPixelGrid() {
     });
     drain();
     markDirty();
+}
+
+void EngineSession::setReducedMotion(bool reduced) {
+    assertEngineThread();
+    if (!_tornDown) {
+        _hostBridge->sendReducedMotion(reduced);
+    }
 }
 
 void EngineSession::setKeyboardInset(float bottomPts) {

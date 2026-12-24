@@ -8,7 +8,7 @@
 // modules, the Wasm module, the shader and the fonts of a staged build all live in that build's
 // own directory (see index.html and tools/stage_web_dist.sh).
 //
-//   page_viewport.mjs        canvas size, density and safe area; follows the window
+//   page_viewport.mjs        canvas size, density and safe area; follows the window and the motion setting
 //   page_engine.mjs          loads the compositor, the Wasm module and the fonts
 //   page_text_input.mjs      the hidden <input> behind the engine's focused text field
 //   page_input.mjs           pointer, hover and wheel, held and delivered once per frame; the cursor
@@ -31,7 +31,7 @@
 // (for example its device queue's submit): every module here looks them up at the call, so the
 // replacements are what run. The page sets nothing on `window` itself.
 import { SceneHeader } from './scene_abi.mjs';
-import { AUTO_LAYOUT, createViewport, followViewport } from './page_viewport.mjs';
+import { AUTO_LAYOUT, createViewport, followReducedMotion, followViewport } from './page_viewport.mjs';
 import { loadEngine } from './page_engine.mjs';
 import { blockPageZoom, createPointerInput } from './page_input.mjs';
 import { createTextInput } from './page_text_input.mjs';
@@ -61,6 +61,7 @@ async function boot(showFailure) {
   document.getElementById('status').hidden = true;
 
   const viewportFollower = followViewport(mod, viewport);
+  followReducedMotion(mod);
   const mirrorRoot = document.getElementById('accessibility');
   const textInput = createTextInput({
     mod,

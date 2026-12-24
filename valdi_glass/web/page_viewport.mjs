@@ -87,6 +87,14 @@ export function createViewport(canvas, safeAreaProbe) {
   return viewport;
 }
 
+/** Tells the engine whether the system is set to show less motion, now and whenever that changes. */
+export function followReducedMotion(mod) {
+  const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const report = () => mod._neovaldi_set_reduced_motion(query.matches ? 1 : 0);
+  report();
+  query.addEventListener('change', report);
+}
+
 export function followViewport(mod, viewport) {
   const applySafeArea = () => {
     const safe = viewport.readSafeArea();

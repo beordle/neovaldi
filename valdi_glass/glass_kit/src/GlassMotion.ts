@@ -1,12 +1,23 @@
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
+import { followHostReducedMotion } from './GlassReducedMotion';
 
 /**
  * The springs every glass control moves with. A change is animated by making it inside
  * `component.animate(GlassMotion.<token>, () => { ... })`; a change made outside one is instant,
- * which is what following a finger wants.
+ * which is what following a finger wants. Where the person asked for less motion, each comes to
+ * rest without passing its mark.
  */
 function spring(stiffness: number, damping: number): SpringAnimationOptions {
-  return { stiffness, damping, beginFromCurrentState: true };
+  // The least damping, at the mass of 1 these springs have, that does not overshoot.
+  const critical = 2 * Math.sqrt(stiffness);
+  return {
+    stiffness,
+    // Read as each animation starts, so a token kept in a constant follows the setting too.
+    get damping(): number {
+      return followHostReducedMotion().current ? Math.max(damping, critical) : damping;
+    },
+    beginFromCurrentState: true,
+  };
 }
 
 export const GlassMotion = {

@@ -298,6 +298,10 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
                                                  selector:@selector(onKeyboardWillHide:)
                                                      name:UIKeyboardWillHideNotification
                                                    object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(reportReducedMotion)
+                                                     name:UIAccessibilityReduceMotionStatusDidChangeNotification
+                                                   object:nil];
 
         [self bootEngineIfNeeded];
     }
@@ -363,6 +367,13 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 
     _session = EngineSession::create(_platform, std::move(spec), [self currentMetrics]);
     _needsStep = YES;
+    [self reportReducedMotion];
+}
+
+- (void)reportReducedMotion {
+    if (_session) {
+        _session->setReducedMotion(UIAccessibilityIsReduceMotionEnabled());
+    }
 }
 
 - (void)didMoveToWindow {

@@ -341,6 +341,17 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetKeyboardInset(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetReducedMotion(
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle,
+    jboolean reduced) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    host->session->setReducedMotion(reduced == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_valdiglass_ValdiGlassSurfaceView_nativeTouch(
     JNIEnv* /*env*/,
     jobject /*thiz*/,
@@ -546,6 +557,12 @@ extern "C" JNIEXPORT void JNICALL
 Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeSetKeyboardInset(
     JNIEnv* env, jobject thiz, jlong handle, jint pxBottom) {
     Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetKeyboardInset(env, thiz, handle, pxBottom);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeSetReducedMotion(
+    JNIEnv* env, jobject thiz, jlong handle, jboolean reduced) {
+    Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetReducedMotion(env, thiz, handle, reduced);
 }
 
 extern "C" JNIEXPORT void JNICALL

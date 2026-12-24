@@ -17,7 +17,7 @@ const PARKED_MARGIN = GLASS_METRICS.space(8);
 
 export interface GlassBannerViewModel {
   open: boolean;
-  /** Called when the banner is tapped. */
+  /** Called when the banner is tapped, and when it is swept back up. Without it the banner takes no drag. */
   onDismiss?: () => void;
   title: string;
   /** A line under the title. */
@@ -36,7 +36,7 @@ export interface GlassBannerViewModel {
 
 /**
  * A capsule that drops in from above the screen with a piece of news, beside whatever else is
- * showing: the screen stays in use. A tap sends it back. It follows `open`; change it inside
+ * showing: the screen stays in use. A tap, or a drag upward, sends it back. It follows `open`; change it inside
  * `animate` to have it slide. Place it as `GlassOverlay` is placed.
  */
 export class GlassBanner extends Component<GlassBannerViewModel> {
@@ -48,7 +48,7 @@ export class GlassBanner extends Component<GlassBannerViewModel> {
     const colors = glassRoleColors(theme, this.viewModel.role ?? 'accent');
     const top = this.viewModel.top ?? 0;
     const { type } = GLASS_METRICS;
-    <GlassOverlay open={open} placement="top" modal={false} edgeInset={top} transition="slide" travel={HEIGHT + top + PARKED_MARGIN}>
+    <GlassOverlay open={open} placement="top" modal={false} edgeInset={top} transition="slide" travel={HEIGHT + top + PARKED_MARGIN} onDismiss={onDismiss} dragToDismiss={onDismiss !== undefined}>
       <LiquidGlass
         {...GlassMaterials.sheet}
         width="92%"
