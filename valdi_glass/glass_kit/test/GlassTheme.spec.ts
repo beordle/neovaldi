@@ -329,15 +329,15 @@ describe('a control under the pointer', () => {
     }
   });
 
-  it('deepens a platter under the pointer, and again under a finger', () => {
+  it('deepens a platter under a finger, and half as far under the pointer', () => {
     for (const seed of [DARK_SEED, LIGHT_SEED]) {
       const theme = makeGlassTheme(seed);
       const card = glassOver(theme.surfaceTint, glassBackdrops(seed).middle);
       const rest = renderedOver(theme.platterFill, card);
       const hover = renderedOver(theme.platterHoverFill, card);
       const pressed = renderedOver(theme.platterPressedFill, card);
-      expect(contrast(hover, rest)).toBeGreaterThanOrEqual(GLASS_CONTRAST.hover);
-      expect(contrast(pressed, hover)).toBeGreaterThanOrEqual(GLASS_CONTRAST.hover);
+      expect(contrast(pressed, rest)).toBeGreaterThanOrEqual(GLASS_CONTRAST.press);
+      expect(alphaOf(theme.platterHoverFill)).toBeCloseTo((alphaOf(theme.platterFill) + alphaOf(theme.platterPressedFill)) / 2, 2);
       expect(alphaOf(theme.platterFill)).toBeLessThan(alphaOf(theme.platterHoverFill));
       expect(alphaOf(theme.platterHoverFill)).toBeLessThan(alphaOf(theme.platterPressedFill));
       expect(contrast(renderedOver(theme.primaryText, hover), hover)).toBeGreaterThanOrEqual(GLASS_CONTRAST.text);

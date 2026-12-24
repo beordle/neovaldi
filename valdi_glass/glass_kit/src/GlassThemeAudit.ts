@@ -132,9 +132,9 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
     add('hover wash against card', backdrop, hovered, card, GLASS_CONTRAST.hover);
     const hoveredPlatter = renderedOver(theme.platterHoverFill, card);
     text('primaryText', theme.primaryText, { 'hovered control': hovered, 'hovered platter': hoveredPlatter });
-    // A recess under the pointer is told from the recess at rest, and from the recess under a finger.
-    add('hovered platter against platter', backdrop, hoveredPlatter, platter, GLASS_CONTRAST.hover);
-    add('pressed platter against hovered platter', backdrop, renderedOver(theme.platterPressedFill, card), hoveredPlatter, GLASS_CONTRAST.hover);
+    // A recess under a finger is told from the recess at rest. Under the pointer it lies between
+    // the two (GlassTheme.spec holds that order); a press on a hovered recess shows by its scale.
+    add('pressed platter against platter', backdrop, renderedOver(theme.platterPressedFill, card), platter, GLASS_CONTRAST.press);
     // The focus ring stands out from whatever the focused control is on.
     add('focusRing against card', backdrop, theme.focusRing, card, GLASS_CONTRAST.boundary);
     add('focusRing against chrome', backdrop, theme.focusRing, chrome, GLASS_CONTRAST.boundary);

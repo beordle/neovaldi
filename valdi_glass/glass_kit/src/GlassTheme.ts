@@ -227,6 +227,11 @@ export const GLASS_CONTRAST = {
    * change was under two, and was missed.
    */
   hover: 1.1,
+  /**
+   * A recess under a finger against itself at rest. Less than `hover`: a press is felt as it is
+   * made and its control scales with it, so the fill only has to follow.
+   */
+  press: 1.06,
   /** A control's fill against the surface it stands on. */
   raised: 1.45,
   /**
@@ -483,16 +488,11 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
   const recess = (from: number, target: number): string =>
     firstAlpha('#000000', from, 0.7, fill => contrast(renderedOver(fill, card), card), target + MARGIN / 4);
   const platterFill = recess(isLight ? 0.055 : 0.24, GLASS_CONTRAST.step);
-  // Under the pointer a recess deepens by what a hover is seen by, and under a finger by as
-  // much again or by the look, whichever is deeper: a press on a hovered recess shows too.
-  const deeper = (fill: string): string => {
-    const shown = renderedOver(fill, card);
-    return firstAlpha('#000000', alphaOf(fill), 0.85, next => contrast(renderedOver(next, card), shown), GLASS_CONTRAST.hover + MARGIN / 4);
-  };
-  const platterHoverFill = deeper(platterFill);
-  const platterPressedFill = black(
-    Math.min(0.85, Math.max(alphaOf(deeper(platterHoverFill)), alphaOf(platterFill) + (isLight ? 0.08 : 0.14))),
-  );
+  // A recess under a finger is deeper than at rest by the look, whatever the input: a touch goes
+  // from rest straight to it. Under the pointer it sits half-way, so a hover is the lighter of
+  // the two and a press on a hovered recess still deepens; the rest of a press is its scale.
+  const platterPressedFill = black(Math.min(0.85, alphaOf(platterFill) + (isLight ? 0.08 : 0.14)));
+  const platterHoverFill = black((alphaOf(platterFill) + alphaOf(platterPressedFill)) / 2);
   const trackFill = recess(isLight ? 0.06 : 0.26, GLASS_CONTRAST.step);
   // A control's fill carries a label in primary text, which bounds how far it may leave the card.
   const raisedFrom = (fill: string): number => contrast(renderedOver(fill, card), card);

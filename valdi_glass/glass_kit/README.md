@@ -604,8 +604,8 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 | `controlTintHover` | 同上，鼠标悬停时：颜色从卡片再抬起一步（深色玻璃上更亮，浅色玻璃上更暗），相对静止时在壁纸上、卡片上都达到 `hover`，主文字仍达到 `text` |
 | `trackTint` | 自己就是玻璃的凹陷轨道的色调，在壁纸上而不在卡片上 |
 | `platterFill` | 画在玻璃表面上的凹陷（磁贴、按键）的填充 |
-| `platterPressedFill` | 同上，手指按着时：比悬停时再深一个 `hover`，不浅于原来的样子（静止加 0.14，浅色加 0.08），所以在悬停的凹陷上按下也看得出 |
-| `platterHoverFill` | 同上，鼠标悬停时：加深到相对静止时达到 `hover` |
+| `platterPressedFill` | 同上，按着时（手指或鼠标同一个值）：静止加 0.14，浅色加 0.08，相对静止不低于 `press` |
+| `platterHoverFill` | 同上，鼠标悬停时：静止与按着的正中间；悬停后再按下，其余由按压缩放表达 |
 | `hoverWash` | 自己没有填充、或填充是主题没有求解过的颜色的可点元素（`GlassPressable`、带 `fillColor` 的 `GlassPlatter`）悬停时垫的一层黑：alpha 按主题求解，相对卡片在壁纸两端都达到 `hover` |
 | `focusRing` | 键盘焦点环的颜色：强调色，往文字色移到在卡片、界面框架和玻璃所见的壁纸上都达到 `boundary` 为止；对壁纸最难的一端保 `tinted` |
 | `selectionTint` | 凸起的玻璃选中胶囊的色调 |
