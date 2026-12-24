@@ -1,6 +1,6 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
+import { LiquidGlassOptics } from 'glass_kit/src/GlassAttributes';
 import { pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
@@ -21,6 +21,8 @@ import { LiquidStage, motherRect, Rect } from './LiquidGeometry';
 export interface LiquidIdeaViewModel {
   stage: LiquidStage;
   palette: ChatPalette;
+  /** What every drop is made of. */
+  surface: LiquidGlassOptics;
   /** Animations run this many times as slow. */
   slowness: number;
   /** How far the page is scrolled, and how far it can be. */
@@ -137,17 +139,16 @@ export abstract class LiquidIdea<
     onTap?: () => void;
     icon?: 'arrowUp' | 'waveform' | 'plus';
   } = {}): void {
-    const { palette } = this.viewModel;
+    const { palette, surface } = this.viewModel;
     const written = this.state.draft.trim().length > 0;
     const action = whole === undefined ? { width: ACTION_SIZE, height: ACTION_SIZE } : rect;
     <LiquidGlass
       key="mother"
-      {...GlassMaterials.chrome}
+      {...surface}
       mergeGroup={DROPS}
       position="absolute"
       {...rect}
       borderRadius={pillRadius(rect.height)}
-      glassTint={palette.theme.chromeTint}
     >
       <textfield
         ref={this.input}
@@ -190,17 +191,16 @@ export abstract class LiquidIdea<
   }
 
   protected renderDrop(key: string, rect: Rect, options: DropOptions = {}): void {
-    const { palette } = this.viewModel;
+    const { palette, surface } = this.viewModel;
     const { label, color, fontSize = 15, onTap, handlers, accessibilityLabel, content } = options;
     const active = onTap !== undefined || handlers !== undefined || content !== undefined;
     <LiquidGlass
       key={key}
-      {...GlassMaterials.chrome}
+      {...surface}
       mergeGroup={DROPS}
       position="absolute"
       {...rect}
       borderRadius={options.borderRadius ?? pillRadius(Math.min(rect.height, rect.width))}
-      glassTint={palette.theme.chromeTint}
       justifyContent="center"
       alignItems="center"
       touchEnabled={active}

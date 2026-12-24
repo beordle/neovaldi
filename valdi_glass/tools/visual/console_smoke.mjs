@@ -35,6 +35,10 @@ try {
 
   await s.tap('工具');
   await step('tools', seen('权限'));
+  await s.tap('实底');
+  await step('tools-solid', seen('权限'));
+  await s.tap('玻璃');
+  await sleep(300);
   await s.tap('权限');
   await step('access', seen('放手'));
   await s.tap('放手');
@@ -64,6 +68,9 @@ try {
   await s.tap('试一下');
   await step('working', seen('停止'));
   await step('ask', seen('允许', 15000));
+  await s.tap('实底');
+  await step('ask-solid', seen('允许'));
+  await s.tap('玻璃');
   await s.tap('允许');
   const track = await s.find('拖到底才删除', { withinMs: 15000 });
   await step('danger');
@@ -92,6 +99,8 @@ try {
   await s.tap(/切换到深色/);
   await s.tap('工具');
   await step('dark', seen('权限'));
+  await s.tap('实底');
+  await step('dark-solid', seen('权限'));
 } catch (error) {
   failures.push(`${last}: ${error.message}`);
   console.log('FAIL', last, error.message);

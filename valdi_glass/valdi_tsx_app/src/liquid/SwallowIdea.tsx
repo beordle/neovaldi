@@ -1,6 +1,5 @@
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
-import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
@@ -121,16 +120,15 @@ export class SwallowIdea extends LiquidIdea<SwallowState> {
   }
 
   private renderBar(bar: Rect, shown: Depth, chosen: number): void {
-    const { palette } = this.viewModel;
+    const { palette, surface } = this.viewModel;
     const step = bar.width / CHAT_TABS.length;
     <LiquidGlass
       key="bar"
-      {...GlassMaterials.chrome}
+      {...surface}
       mergeGroup={1}
       position="absolute"
       {...bar}
       borderRadius={pillRadius(bar.height)}
-      glassTint={palette.theme.chromeTint}
       touchEnabled={shown !== 2}
     >
       {CHAT_TABS.forEach((tab, index) => {

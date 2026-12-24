@@ -8,6 +8,8 @@ export interface ChatPalette {
   pageFaded: string;
   pageClear: string;
   card: string;
+  /** A bar that lets nothing behind it through. */
+  solid: string;
   bubble: string;
   ink: string;
   dimInk: string;
@@ -41,6 +43,7 @@ export function chatPalette(dark: boolean): ChatPalette {
         pageFaded: 'rgba(28,27,25,0.86)',
         pageClear: 'rgba(28,27,25,0)',
         card: '#2B2927',
+        solid: '#353230',
         bubble: '#3A3734',
         ink: '#F3F1ED',
         dimInk: '#A8A39B',
@@ -57,6 +60,7 @@ export function chatPalette(dark: boolean): ChatPalette {
         pageFaded: 'rgba(246,245,242,0.86)',
         pageClear: 'rgba(246,245,242,0)',
         card: '#EEEAE8',
+        solid: '#FFFFFF',
         bubble: '#E2DDD8',
         ink: '#141413',
         dimInk: '#6E6A64',

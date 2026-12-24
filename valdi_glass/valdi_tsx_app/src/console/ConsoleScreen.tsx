@@ -2,6 +2,7 @@ import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { pillRadius } from 'glass_kit/src/GlassMetrics';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
 import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
@@ -11,6 +12,7 @@ import { CHAT_TABS, ChatEntry } from '../chat/ChatContent';
 import { chatPalette } from '../chat/ChatPalette';
 import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosition } from '../liquid/Conversation';
 import { LiquidStage, MARGIN, motherRect } from '../liquid/LiquidGeometry';
+import { liquidSurface, SurfaceKind } from '../liquid/LiquidSurface';
 import { ConsoleDock, ConsoleTab } from './ConsoleDock';
 
 export interface ConsoleScreenViewModel {
@@ -26,6 +28,7 @@ interface ConsoleScreenState {
   tab: number;
   dark: boolean;
   slow: boolean;
+  surface: SurfaceKind;
   position: ConversationPosition;
   said: readonly ChatEntry[];
 }
@@ -43,6 +46,11 @@ const MINE: readonly ChatEntry[] = [
 const TABS: readonly ConsoleTab[] = [
   ...CHAT_TABS.map(({ label, icon }) => ({ label, icon })),
   { label: '我的', icon: 'smile' },
+];
+
+const SURFACES: readonly { kind: SurfaceKind; label: string }[] = [
+  { kind: 'glass', label: '玻璃' },
+  { kind: 'solid', label: '实底' },
 ];
 
 const COLUMN_WIDTH = 430;
@@ -63,6 +71,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
     tab: 0,
     dark: false,
     slow: false,
+    surface: 'glass',
     position: CONVERSATION_START,
     said: CHAT_TABS[0].entries,
   };
@@ -85,6 +94,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
     }
   };
   private onToggleSlow = (): void => this.setState({ slow: !this.state.slow });
+  private onSurface = (index: number): void => this.setState({ surface: SURFACES[index].kind });
   private onToggleDark = (): void => {
     const dark = !this.state.dark;
     this.setState({ dark });
@@ -99,7 +109,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
   }
 
   onRender(): void {
-    const { width, height, tab, dark, slow, said, position, keyboardInset } = this.state;
+    const { width, height, tab, dark, slow, surface, said, position, keyboardInset } = this.state;
     const palette = chatPalette(dark);
     const top = Math.max(12, (this.viewModel?.safeAreaTop ?? 0) + 6);
     const headerEnd = top + HEADER_HEIGHT;
@@ -140,6 +150,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
               <ConsoleDock
                 stage={stage}
                 palette={palette}
+                surface={liquidSurface(surface, palette)}
                 slowness={slow ? SLOWNESS : 1}
                 {...position}
                 say={this.say}
@@ -159,7 +170,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
   }
 
   private renderHeader(top: number): void {
-    const { dark, slow, tab } = this.state;
+    const { dark, slow, surface } = this.state;
     const palette = chatPalette(dark);
     const button = {
       ...GlassMaterials.chrome,
@@ -182,7 +193,14 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
       <LiquidGlass {...button} accessibilityLabel={slow ? '恢复原速' : '慢放动画'} onTap={this.onToggleSlow}>
         <label value={slow ? '¼×' : '1×'} font={systemBoldFont(13)} color={slow ? palette.mark : palette.ink} />
       </LiquidGlass>
-      <label value={tab === 0 ? '控制台' : TABS[tab].label} font={systemBoldFont(17)} color={palette.ink} />
+      <layout width={160}>
+        <GlassSegmentedControl
+          labels={SURFACES.map(({ label }) => label)}
+          selectedIndex={SURFACES.findIndex(({ kind }) => kind === surface)}
+          onChange={this.onSurface}
+          accessibilityLabel="表面"
+        />
+      </layout>
       <LiquidGlass {...button} accessibilityLabel={dark ? '切换到浅色' : '切换到深色'} onTap={this.onToggleDark}>
         <label value={dark ? '亮' : '暗'} font={systemBoldFont(13)} color={palette.ink} />
       </LiquidGlass>

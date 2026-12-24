@@ -12,6 +12,7 @@ import { CHAT_TABS, ChatEntry } from '../chat/ChatContent';
 import { PassagePulls } from '../chat/ChatPassage';
 import { chatPalette } from '../chat/ChatPalette';
 import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosition } from './Conversation';
+import { liquidSurface } from './LiquidSurface';
 import { DripIdea } from './DripIdea';
 import { FeedIdea } from './FeedIdea';
 import { LiquidStage, motherRect } from './LiquidGeometry';
@@ -154,6 +155,7 @@ export class LiquidScreen extends StatefulComponent<LiquidScreenViewModel, Liqui
               ? this.renderIdea(idea, {
                   stage,
                   palette,
+                  surface: liquidSurface('glass', palette),
                   slowness: slow ? SLOWNESS : 1,
                   ...position,
                   say: this.say,
