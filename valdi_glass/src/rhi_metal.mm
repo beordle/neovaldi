@@ -1,6 +1,11 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
+#import <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#import <IOSurface/IOSurfaceRef.h>
+#else
 #import <IOSurface/IOSurface.h>
+#endif
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -104,7 +109,9 @@ public:
                 CGColorSpaceRelease(edr_cs);
             }
             layer_.framebufferOnly = YES;
+#if !TARGET_OS_IPHONE
             layer_.displaySyncEnabled = YES;
+#endif
             layer_.maximumDrawableCount = 3;
         }
         in_flight_sem_ = dispatch_semaphore_create(3);
@@ -175,7 +182,11 @@ public:
                                                                                          height:desc.height_px
                                                                                       mipmapped:NO];
             td.usage = MTLTextureUsageShaderRead;
+#if TARGET_OS_IPHONE
+            td.storageMode = MTLStorageModeShared;
+#else
             td.storageMode = MTLStorageModeManaged;
+#endif
             id<MTLTexture> t = [device_ newTextureWithDescriptor:td iosurface:surf plane:0];
             if (!t) return {};
             uint32_t id = next_id_++;

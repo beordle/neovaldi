@@ -1043,7 +1043,15 @@ void EngineSession::updateCursor() {
 void EngineSession::onPointerDown(float xPts, float yPts) {
     _keysInUse = false;
     _focusRequest = std::nullopt;
-    auto node = pressableAt(*_layerRoot, snap::drawing::Point::make(xPts, yPts));
+    const auto point = snap::drawing::Point::make(xPts, yPts);
+    // A press outside the field being edited ends the editing, and with it the on-screen keyboard.
+    if (const auto session = _textInput->session(); session != nullptr) {
+        const auto fieldFrame = session->getFieldFrame();
+        if (fieldFrame.isEmpty() || !fieldFrame.contains(point)) {
+            session->cancel();
+        }
+    }
+    auto node = pressableAt(*_layerRoot, point);
     if (node == nullptr) {
         clearFocus();
         return;

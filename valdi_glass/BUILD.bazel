@@ -146,14 +146,16 @@ objc_library(
     ],
     copts = ["-std=c++20", "-fobjc-arc"],
     sdk_frameworks = [
-        "AppKit",
         "CoreGraphics",
         "CoreText",
         "ImageIO",
         "Metal",
         "QuartzCore",
         "UniformTypeIdentifiers",
-    ],
+    ] + select({
+        "@platforms//os:ios": ["UIKit"],
+        "//conditions:default": ["AppKit"],
+    }),
     visibility = ["//visibility:public"],
     deps = [":valdi_glass_renderer"],
 )
