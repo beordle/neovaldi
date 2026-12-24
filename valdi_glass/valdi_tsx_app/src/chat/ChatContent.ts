@@ -8,7 +8,7 @@ export type ChatEntry =
   | { kind: 'time'; text: string }
   | { kind: 'divider'; text: string }
   | { kind: 'card'; icon: GlassIconName; title: string; blocks: readonly ChatBlock[] }
-  | { kind: 'sent'; text: string };
+  | { kind: 'sent'; text: string; /** The title of the passage it asks about. */ about?: string };
 
 const TALK: readonly ChatEntry[] = [
   { kind: 'time', text: '星期一 8:01' },
@@ -126,9 +126,12 @@ export const CHAT_TABS: readonly ChatTab[] = [
 ];
 
 /** What the demo answers, saying that it is one. */
-export const DEMO_REPLY: ChatEntry = {
-  kind: 'card',
-  icon: 'smile',
-  title: '收到',
-  blocks: [{ kind: 'text', text: '这是演示里写好的回复，没有连接任何模型。往上滚动，看底栏怎样合并。' }],
-};
+export function demoReply(about: string | undefined): ChatEntry {
+  const subject = about === undefined ? '' : `你问的是「${about}」，这个上下文是跟着消息一起发出的。`;
+  return {
+    kind: 'card',
+    icon: 'smile',
+    title: '收到',
+    blocks: [{ kind: 'text', text: `${subject}这是演示里写好的回复，没有连接任何模型。换一种底栏，再往上滚动试试。` }],
+  };
+}
