@@ -334,6 +334,38 @@ TEST_F(EditableTextLayoutTests, textThatFitsStaysWhereItIsAtRest) {
     ASSERT_NEAR(2, caret->width(), 0.01f);
 }
 
+/** A label on its way to the size layout gave it: its frame is short of the text, its lines are not. */
+TEST_F(EditableTextLayoutTests, textIsLaidOutForTheSizeAnAnimationIsTakingItTo) {
+    const auto text = STRING_LITERAL("Refreshed once");
+    for (auto textAlign : {TextAlignLeft, TextAlignCenter, TextAlignRight}) {
+        auto label = makeLayer<TextLayer>(_resources);
+        label->setTextFont(_font);
+        label->setText(text);
+        label->setTextAlign(textAlign);
+        label->setLayoutSize(Size::make(200, 40));
+
+        label->setFrame(Rect::makeXYWH(0, 0, 200, 40));
+        auto origin = Point::makeEmpty();
+        auto* atRest = &label->resolveTextLayout(origin);
+        EXPECT_FLOAT_EQ(0, origin.x);
+        EXPECT_TRUE(atRest->fitsInMaxSize());
+
+        label->setFrame(Rect::makeXYWH(0, 0, 30, 40));
+        auto* moving = &label->resolveTextLayout(origin);
+        EXPECT_EQ(atRest, moving) << "the text was laid out again for a frame on the way";
+        const Scalar room = 30 - 200;
+        EXPECT_FLOAT_EQ(textAlign == TextAlignLeft ? 0 : textAlign == TextAlignCenter ? room / 2 : room, origin.x);
+    }
+
+    // A layer that layout has not placed has its frame alone to go by.
+    auto label = makeLayer<TextLayer>(_resources);
+    label->setTextFont(_font);
+    label->setText(text);
+    label->setFrame(Rect::makeXYWH(0, 0, 30, 40));
+    auto origin = Point::makeEmpty();
+    EXPECT_FALSE(label->resolveTextLayout(origin).fitsInMaxSize());
+}
+
 TEST_F(EditableTextLayoutTests, singleLineScrollsSidewaysToTheCaretAndBackWhenEditingEnds) {
     _field->setFrame(Rect::makeXYWH(0, 0, 60, 30));
     _field->setFocused(true);

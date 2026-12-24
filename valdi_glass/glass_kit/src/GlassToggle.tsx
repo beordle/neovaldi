@@ -1,8 +1,11 @@
 import { Component } from 'valdi_core/src/Component';
+import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
+import { DragGesture, DragRelease, DragSample } from './GlassDrag';
 import { GlassFocusKeys } from './GlassFocusKeys';
+import { clamp } from './GlassGeometry';
 import { GlassKeyPress } from './GlassKeys';
 import { GlassMotion } from './GlassMotion';
-import { PressableComponent } from './GlassPress';
+import { PressState, PressableComponent } from './GlassPress';
 import { GLASS_CONTROL_SIZES, touchExtension } from './GlassMetrics';
 import { OpticalView } from './GlassSurface';
 import { GlassTheme } from './GlassTheme';
@@ -13,6 +16,8 @@ const { width: TRACK_WIDTH, height: TRACK_HEIGHT, knobInset: KNOB_INSET } = GLAS
 const KNOB_SIZE = TRACK_HEIGHT - KNOB_INSET * 2;
 /** Width of the knob while a finger is on the switch: it stretches toward the other side. */
 const PRESSED_KNOB_WIDTH = GLASS_CONTROL_SIZES.toggle.pressedKnobWidth;
+/** How far the finger drags the knob from one side to the other. */
+const KNOB_TRAVEL = TRACK_WIDTH - PRESSED_KNOB_WIDTH - KNOB_INSET * 2;
 /** The touch area reaches this far above and below the track, making it the smallest touch target high. */
 const TOUCH_EXTENSION = touchExtension(TRACK_HEIGHT);
 
@@ -28,7 +33,8 @@ export interface GlassToggleViewModel {
 }
 
 /**
- * A capsule switch. The knob stretches under the finger and springs between its two positions.
+ * A capsule switch. The knob stretches under the finger and springs between its two positions;
+ * dragged sideways it follows the finger, and goes on to the side it is left on.
  * With keyboard focus, Enter and the space bar flip it, and the arrows set it: the one that
  * points the way the layout runs, or up, turns it on, the other two off.
  */
@@ -55,7 +61,59 @@ interface GlassToggleSwitchViewModel {
   onTap: () => void;
 }
 
-class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
+interface ToggleSwitchState extends PressState {
+  /** Where the finger holds the knob, from 0 (off) to 1 (on); undefined while it rests. */
+  knob?: number;
+}
+
+class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel, ToggleSwitchState> {
+  /** Where the knob was when the drag began. */
+  private knobAtBegin = 0;
+
+  // Begins only once the finger moves sideways, so that a tap stays a tap and a page still scrolls.
+  private readonly drag = new DragGesture(this, {
+    begins: 'move',
+    axis: 'horizontal',
+    enabled: () => this.viewModel.enabled,
+    onBegin: () => {
+      this.knobAtBegin = this.viewModel.value ? 1 : 0;
+      this.setState({ knob: this.knobAtBegin });
+    },
+    onMove: sample => this.onDragMove(sample),
+    onEnd: release => this.onDragEnd(release),
+  });
+
+  private onDragMove(sample: DragSample): void {
+    const knob = clamp(this.knobAtBegin + sample.deltaX / KNOB_TRAVEL, 0, 1);
+    if (knob >= 0.5 !== (this.state.knob ?? this.knobAtBegin) >= 0.5) {
+      // The track changes colour as the knob crosses the middle; that springs, the knob follows on.
+      this.animate(GlassMotion.select, () => {
+        this.setState({ knob });
+      });
+    } else {
+      this.setState({ knob });
+    }
+  }
+
+  /** Runs inside the settle animation: the knob goes on to the side it was left on, or flicked to. */
+  private onDragEnd(release: DragRelease): void {
+    const { knob } = this.state;
+    this.setState({ knob: undefined });
+    if (knob !== undefined && knob + release.flickX / KNOB_TRAVEL >= 0.5 !== this.viewModel.value) {
+      this.viewModel.onTap();
+    }
+  }
+
+  private onSwitchTouchStart = (event: TouchEvent): void => {
+    this.drag.handlers.onTouchStart?.(event);
+    this.onPressStart(event);
+  };
+
+  private onSwitchTouchEnd = (event: TouchEvent): void => {
+    this.drag.handlers.onTouchEnd?.(event);
+    this.onPressEnd(event);
+  };
+
   protected get pressEnabled(): boolean {
     return this.viewModel.enabled;
   }
@@ -81,12 +139,15 @@ class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
 
   onRender(): void {
     const { value, theme, accessibilityLabel, enabled } = this.viewModel;
-    const knobWidth = this.state.pressed ? PRESSED_KNOB_WIDTH : KNOB_SIZE;
+    const { pressed, knob } = this.state;
+    const held = knob !== undefined;
+    const knobWidth = pressed || held ? PRESSED_KNOB_WIDTH : KNOB_SIZE;
+    const position = knob ?? (value ? 1 : 0);
     <view
       width={TRACK_WIDTH}
       height={TRACK_HEIGHT}
       borderRadius={TRACK_HEIGHT / 2}
-      backgroundColor={value ? theme.accent : theme.railFill}
+      backgroundColor={position >= 0.5 ? theme.accent : theme.railFill}
       touchAreaExtensionTop={TOUCH_EXTENSION}
       touchAreaExtensionBottom={TOUCH_EXTENSION}
       ref={this.keys}
@@ -95,13 +156,15 @@ class GlassToggleSwitch extends PressableComponent<GlassToggleSwitchViewModel> {
       accessibilityStateSelected={value}
       accessibilityStateDisabled={enabled ? undefined : true}
       opacity={enabled ? undefined : theme.disabledOpacity}
-      onTouchStart={enabled ? this.onPressStart : undefined}
-      onTouchEnd={enabled ? this.onPressEnd : undefined}
+      onTouchStart={enabled ? this.onSwitchTouchStart : undefined}
+      onTouchEnd={enabled ? this.onSwitchTouchEnd : undefined}
+      onDrag={enabled ? this.drag.handlers.onDrag : undefined}
+      onDragPredicate={enabled ? this.drag.handlers.onDragPredicate : undefined}
       onTap={enabled ? this.onPressTap : undefined}
     >
       <OpticalView
         position="absolute"
-        left={value ? TRACK_WIDTH - knobWidth - KNOB_INSET : KNOB_INSET}
+        left={KNOB_INSET + position * (TRACK_WIDTH - knobWidth - KNOB_INSET * 2)}
         top={KNOB_INSET}
         width={knobWidth}
         height={KNOB_SIZE}

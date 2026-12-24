@@ -4,6 +4,7 @@ import { steppedValue } from './GlassGeometry';
 import { GlassIcon } from './GlassIcon';
 import { GlassKeyPress } from './GlassKeys';
 import { GLASS_METRICS, pillRadius, touchArea } from './GlassMetrics';
+import { GlassMotion } from './GlassMotion';
 import { GlassPlatter } from './GlassPlatter';
 import { GlassPressable } from './GlassPressable';
 import { GlassTheme } from './GlassTheme';
@@ -70,7 +71,9 @@ export class GlassStepper extends Component<GlassStepperViewModel> {
     const { value, min, max, step } = this.viewModel;
     const next = movedValue(value, move, min ?? 0, max ?? 100, step ?? 1);
     if (next !== value) {
-      this.viewModel.onChange(next);
+      this.animate(GlassMotion.select, () => {
+        this.viewModel.onChange(next);
+      });
     }
     return true;
   }

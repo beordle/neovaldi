@@ -1,6 +1,6 @@
 import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
 import { DragGesture, DragRelease, DragSample } from 'glass_kit/src/GlassDrag';
-import { rubberBandClamp } from 'glass_kit/src/GlassGeometry';
+import { clamp, rubberBandClamp } from 'glass_kit/src/GlassGeometry';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
@@ -85,7 +85,7 @@ export class SwipeRowExhibit extends Exhibit<SwipeRowViewModel, SwipeRowState> {
       {/* Trailing action pills under the row. They stay mounted so they fade as the row closes. */}
       <view
         position="absolute"
-        opacity={s.swipeOffset < -2 ? 1 : 0}
+        opacity={clamp(s.swipeOffset / REVEAL_THRESHOLD, 0, 1)}
         touchEnabled={s.swipeOffset < -2}
         right={0}
         top={4}

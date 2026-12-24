@@ -7,6 +7,9 @@ import { Exhibit, ExhibitViewModel } from './Exhibit';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
+/** Height of a slide: its badge row and its two lines of text. */
+const SLIDE_HEIGHT = 82;
+
 const CAROUSEL_SLIDES: Array<{ title: string; sub: string; badge: string }> = [
   { title: 'Tahoe 26 · 光线折射内核', sub: 'WGSL SSOT · 4-Mip 共享模糊金字塔', badge: 'OPTICS' },
   { title: 'AppleSpring · 3 区间解析弹簧', sub: 'C++ VSync 零跨线程抖动 · 速度耦合挤压', badge: 'SPRING' },
@@ -16,12 +19,12 @@ const CAROUSEL_SLIDES: Array<{ title: string; sub: string; badge: string }> = [
 /** A release turns the page once the finger has travelled or is moving at least this much. */
 const PAGE_TURN_DISTANCE = 36;
 const PAGE_TURN_VELOCITY = 220;
-/** The card has nowhere to travel, so all of a drag stretches it, up to this far. */
-const MAX_DRAG_OFFSET = 48;
+/** Past its first and last slide the carousel stretches up to this far. */
+const MAX_OVERPULL = 48;
 
 interface CarouselState {
   carouselPage: number;
-  carouselDragX: number; // offset of the card under the finger
+  carouselDragX: number; // how far the finger has pulled the slides
 }
 
 /** Paged carousel card, tinted with the accent, with a page control: swipe it, or use the dots and the buttons. */
@@ -33,7 +36,9 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
     // Either way on every page: past the first or the last the card stretches and springs back.
     axis: 'horizontal',
     onMove: sample => {
-      this.setState({ carouselDragX: rubberBand(sample.deltaX, MAX_DRAG_OFFSET) });
+      const { carouselPage } = this.state;
+      const pastEnd = sample.deltaX > 0 ? carouselPage === 0 : carouselPage === CAROUSEL_SLIDES.length - 1;
+      this.setState({ carouselDragX: pastEnd ? rubberBand(sample.deltaX, MAX_OVERPULL) : sample.deltaX });
     },
     onEnd: release => this.onDragEnd(release),
   });
@@ -77,7 +82,6 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
     const { activeMaterial, cardBlur, cardMode } = this.opticsSource.resolve();
     // What sits on the accent-tinted card is drawn in that glass's own content colour, on its own recess.
     const { accentTint, onAccentTint: onAccent, accentTintRecess: onAccentFill } = this.themeSource.resolve();
-    const slide = CAROUSEL_SLIDES[carouselPage];
     <LiquidGlass
       width="100%"
       height={154}
@@ -92,18 +96,36 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
       flexDirection="column"
       justifyContent="space-between"
       padding={spacing.cardPadding}
-      translationX={carouselDragX}
+      clipToBounds={true}
       {...this.drag.handlers}
     >
-      <view flexDirection="row" justifyContent="space-between" alignItems="center" height={24}>
-        <view width={66} height={22} borderRadius={pillRadius(22)} backgroundColor={onAccentFill} justifyContent="center" alignItems="center">
-          <label {...type.captionStrong} value={slide.badge} textAlign="center" color={onAccent} width={58} />
-        </view>
-        <label {...type.caption} value={`PageTabViewStyle · ${carouselPage + 1} / ${CAROUSEL_SLIDES.length}`} textAlign="right" color={onAccent} width={150} />
-      </view>
-      <view flexDirection="column" height={50} justifyContent="center">
-        <label {...type.headline} value={slide.title} color={onAccent} marginBottom={4} />
-        <label {...type.label} value={slide.sub} color={onAccent} />
+      {/* The slides side by side: they follow the finger, and the page turn springs them on. */}
+      <view width="100%" height={SLIDE_HEIGHT} translationX={carouselDragX}>
+        {CAROUSEL_SLIDES.forEach((slide, index) => {
+          <view
+            key={slide.badge}
+            position="absolute"
+            left={`${(index - carouselPage) * 100}%`}
+            marginLeft={(index - carouselPage) * spacing.cardPadding * 2}
+            top={0}
+            width="100%"
+            height="100%"
+            flexDirection="column"
+            justifyContent="space-between"
+            accessibilityNavigation={index === carouselPage ? undefined : 'ignored'}
+          >
+            <view flexDirection="row" justifyContent="space-between" alignItems="center" height={24}>
+              <view width={66} height={22} borderRadius={pillRadius(22)} backgroundColor={onAccentFill} justifyContent="center" alignItems="center">
+                <label {...type.captionStrong} value={slide.badge} textAlign="center" color={onAccent} width={58} />
+              </view>
+              <label {...type.caption} value={`PageTabViewStyle · ${index + 1} / ${CAROUSEL_SLIDES.length}`} textAlign="right" color={onAccent} width={150} />
+            </view>
+            <view flexDirection="column" height={50} justifyContent="center">
+              <label {...type.headline} value={slide.title} color={onAccent} marginBottom={4} />
+              <label {...type.label} value={slide.sub} color={onAccent} />
+            </view>
+          </view>;
+        })}
       </view>
       {/* Page control dots between the previous and next buttons */}
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={height.pill}>

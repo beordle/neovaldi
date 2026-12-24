@@ -58,21 +58,26 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
           justifyContent="center"
           alignItems="center"
         >
-          <GlassIcon name={open ? 'chevronDown' : 'chevronRight'} size={18} color={primaryText} />
+          <GlassIcon name="chevronRight" size={18} color={primaryText} rotation={open ? Math.PI / 2 : 0} />
         </view>
       </GlassPressable>
-      {open ? (
-        <view flexDirection="column" marginTop={spacing.cardPadding}>
-          <view flexDirection="row" justifyContent="space-between" alignItems="center" height={DETAIL_ROW_HEIGHT} borderRadius={radius.inset} backgroundColor={platterFill} paddingLeft={spacing.tilePadding} paddingRight={spacing.tilePadding} marginBottom={spacing.rowGap}>
-            <label {...type.label} value="光学色散折射" color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
-            <label {...type.labelStrong} value="开启 · 3 通道微偏" textAlign="right" color={positiveText} width={140} />
-          </view>
-          <view flexDirection="row" justifyContent="space-between" alignItems="center" height={DETAIL_ROW_HEIGHT} borderRadius={radius.inset} backgroundColor={platterFill} paddingLeft={spacing.tilePadding} paddingRight={spacing.tilePadding}>
-            <label {...type.label} value="TBDR 脏矩形裁剪" color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
-            <label {...type.labelStrong} value="Vulkan 1.1 · 0 降级" textAlign="right" color={accentText} width={140} />
-          </view>
+      {/* The rows stay mounted, so that they fade as the card closes over them. */}
+      <view
+        flexDirection="column"
+        marginTop={spacing.cardPadding}
+        opacity={open ? 1 : 0}
+        touchEnabled={open}
+        accessibilityNavigation={open ? undefined : 'ignored'}
+      >
+        <view flexDirection="row" justifyContent="space-between" alignItems="center" height={DETAIL_ROW_HEIGHT} borderRadius={radius.inset} backgroundColor={platterFill} paddingLeft={spacing.tilePadding} paddingRight={spacing.tilePadding} marginBottom={spacing.rowGap}>
+          <label {...type.label} value="光学色散折射" color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
+          <label {...type.labelStrong} value="开启 · 3 通道微偏" textAlign="right" color={positiveText} width={140} />
         </view>
-      ) : undefined}
+        <view flexDirection="row" justifyContent="space-between" alignItems="center" height={DETAIL_ROW_HEIGHT} borderRadius={radius.inset} backgroundColor={platterFill} paddingLeft={spacing.tilePadding} paddingRight={spacing.tilePadding}>
+          <label {...type.label} value="TBDR 脏矩形裁剪" color={secondaryText} flexGrow={1} flexShrink={1} flexBasis={0} />
+          <label {...type.labelStrong} value="Vulkan 1.1 · 0 降级" textAlign="right" color={accentText} width={140} />
+        </view>
+      </view>
     </ExhibitCard>;
   }
 }

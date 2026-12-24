@@ -646,6 +646,10 @@ const Rect& Layer::getFrame() const {
     return _frame;
 }
 
+const Size& Layer::getLayoutSize() const {
+    return _layoutSize;
+}
+
 void Layer::setLayoutSize(const Size& layoutSize) {
     if (_layoutSize != layoutSize) {
         _layoutSize = layoutSize;

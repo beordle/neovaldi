@@ -18,6 +18,8 @@ const DEFAULT_HEIGHT = GLASS_METRICS.space(40);
 /** How much a full overstretch narrows and lengthens the capsule, in points. */
 const STRETCH_NARROWING = 6;
 const STRETCH_LENGTHENING = 10;
+/** How much the capsule swells while a finger is on it. */
+const HELD_SCALE = 1.04;
 /** The fill never gets shorter than a cap, so it stays visible at 0. */
 const MIN_FILL_HEIGHT = 14;
 const ICON_SIZE = 24;
@@ -58,6 +60,8 @@ export interface GlassCapsuleSliderViewModel {
 interface GlassCapsuleSliderState {
   /** Rubber-band overstretch past either end, from -1 to 1; a full one is never quite reached. */
   over: number;
+  /** Whether a finger is on the capsule, which swells under it. */
+  held: boolean;
 }
 
 /**
@@ -71,7 +75,7 @@ interface GlassCapsuleSliderState {
  * still is never taken by it, and this drag has no cancel.
  */
 export class GlassCapsuleSlider extends StatefulComponent<GlassCapsuleSliderViewModel, GlassCapsuleSliderState> {
-  state: GlassCapsuleSliderState = { over: 0 };
+  state: GlassCapsuleSliderState = { over: 0, held: false };
 
   private readonly themeSource = new GlassThemeSource(this);
 
@@ -81,10 +85,13 @@ export class GlassCapsuleSlider extends StatefulComponent<GlassCapsuleSliderView
 
   private readonly drag = new DragGesture(this, {
     claimsScroll: true,
-    onBegin: sample => this.follow(sample),
+    onBegin: sample => {
+      this.setState({ held: true });
+      this.follow(sample);
+    },
     onMove: sample => this.follow(sample),
     onEnd: () => {
-      this.setState({ over: 0 });
+      this.setState({ over: 0, held: false });
       this.viewModel.onCommit?.(this.viewModel.value);
     },
   });
@@ -140,6 +147,8 @@ export class GlassCapsuleSlider extends StatefulComponent<GlassCapsuleSliderView
       glassTint={theme.trackTint}
       glassMaterial={glassMaterial}
       clipToBounds={true}
+      scaleX={this.state.held ? HELD_SCALE : 1}
+      scaleY={this.state.held ? HELD_SCALE : 1}
       justifyContent="flex-end"
       alignItems="center"
       touchAreaExtensionLeft={SIDE_REACH}

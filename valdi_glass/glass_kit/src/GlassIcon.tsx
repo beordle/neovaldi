@@ -74,6 +74,8 @@ export interface GlassIconViewModel {
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
   opacity?: number;
+  /** Turns the icon about its centre, in radians. Change it inside an animation to have it turn. */
+  rotation?: number;
   marginLeft?: number;
   marginRight?: number;
   marginTop?: number;

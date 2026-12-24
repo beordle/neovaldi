@@ -39,11 +39,11 @@ let pressHolder: PressableComponent<any> | undefined;
  * `this.hovered` while a mouse or a pen is over it. Only a host with such a pointer reports
  * hover, and never for a finger, so nothing stays hovered where a finger tapped.
  */
-export abstract class PressableComponent<ViewModel extends TappableViewModel> extends StatefulComponent<
-  ViewModel,
-  PressState
-> {
-  state: PressState = { pressed: false };
+export abstract class PressableComponent<
+  ViewModel extends TappableViewModel,
+  State extends PressState = PressState,
+> extends StatefulComponent<ViewModel, State> {
+  state = { pressed: false } as State;
 
   /**
    * Says that a finger is on the element, so that building waits for it to lift. An element
@@ -72,7 +72,7 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
   private setPressed(pressed: boolean): void {
     if (this.state.pressed !== pressed) {
       this.animate(pressed ? GlassMotion.press : GlassMotion.release, () => {
-        this.setState({ pressed });
+        this.setState({ pressed } as Partial<State>);
       });
     }
   }
@@ -80,7 +80,7 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
   /** Gives the pressed state up to an element inside this one, at once: the press was never this element's. */
   private yieldPress(): void {
     if (this.state.pressed) {
-      this.setState({ pressed: false });
+      this.setState({ pressed: false } as Partial<State>);
     }
   }
 
@@ -96,7 +96,7 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
       return;
     }
     this.animate(event.hovered ? GlassMotion.press : GlassMotion.release, () => {
-      this.setState({ hovered: event.hovered });
+      this.setState({ hovered: event.hovered } as Partial<State>);
     });
   };
 
@@ -128,7 +128,7 @@ export abstract class PressableComponent<ViewModel extends TappableViewModel> ex
       return;
     }
     this.animate(GlassMotion.select, () => {
-      this.setState({ pressed: false });
+      this.setState({ pressed: false } as Partial<State>);
       this.viewModel.onTap?.(event);
     });
   };
