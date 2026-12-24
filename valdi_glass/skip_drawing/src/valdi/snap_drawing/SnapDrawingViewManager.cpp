@@ -562,6 +562,9 @@ float SnapDrawingViewManager::getPointScale() const {
     if (_hostViewManager != nullptr) {
         return _hostViewManager->getPointScale();
     }
+    if (_resources != nullptr) {
+        return _resources->getDisplayScale();
+    }
 
     return 1;
 }
