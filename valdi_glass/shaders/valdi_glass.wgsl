@@ -95,7 +95,7 @@ struct ClipRect {
     radius: f32,
     squircle_n: f32,
     parent: u32,
-    _pad1: u32,
+    rotation: f32, // radians about the centre of rect
 };
 
 // valdi_glass::kMaxClipChainDepth (MaxClipChainDepth in abi/scene_abi.json).
@@ -480,6 +480,12 @@ fn apple_subpixel_gauss_weight(dist: f32, inv_sigma: f32) -> f32 {
 // the rounded edge, in points; the straight sides cut hard.
 fn clip_rect_coverage(cr: ClipRect, pt: vec2<f32>, aa_half: f32) -> f32 {
     let cl = cr.rect;
+    if (cr.rotation != 0.0) {
+        // The clip of a turned layer. No side of it runs along the pixels, so all of it is smoothed.
+        let hs = cl.zw * 0.5;
+        let turned_pt = rot2(pt - (cl.xy + hs), -cr.rotation);
+        return 1.0 - smoothstep(-aa_half, aa_half, sd_squircle_grad(turned_pt, hs, cr.radius, max(cr.squircle_n, 2.0)).x);
+    }
     if (pt.x < cl.x || pt.y < cl.y || pt.x > cl.x + cl.z || pt.y > cl.y + cl.w) { return 0.0; }
     if (cr.radius <= 0.5) { return 1.0; }
     let ch = cl.zw * 0.5;
@@ -1165,9 +1171,20 @@ fn clip_chain_box(clip_id: u32) -> ClipChainBox {
     var id = clip_id;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        let lo = cr.rect.xy;
-        let hi = cr.rect.xy + cr.rect.zw;
-        let pad = vec2<f32>(max(cr.radius, 0.0) + 1.0);
+        var lo = cr.rect.xy;
+        var hi = cr.rect.xy + cr.rect.zw;
+        var pad = vec2<f32>(max(cr.radius, 0.0) + 1.0);
+        if (cr.rotation != 0.0) {
+            // The box around the turned rectangle. It may cut anywhere inside that box, so there is no inner part.
+            let c = (lo + hi) * 0.5;
+            let hs = cr.rect.zw * 0.5;
+            let cs = abs(cos(cr.rotation));
+            let sn = abs(sin(cr.rotation));
+            let reach = vec2<f32>(hs.x * cs + hs.y * sn, hs.x * sn + hs.y * cs) + vec2<f32>(1.0);
+            lo = c - reach;
+            hi = c + reach;
+            pad = reach;
+        }
         box.outer = vec4<f32>(max(box.outer.xy, lo), min(box.outer.zw, hi));
         box.inner = vec4<f32>(max(box.inner.xy, lo + pad), min(box.inner.zw, hi - pad));
         id = cr.parent;

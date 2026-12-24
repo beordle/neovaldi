@@ -450,3 +450,23 @@ ac_seq_atlas_evicts.f5_first_ones_return work default steps=- batch_draws=9 capt
 ac_seq_atlas_evicts.f5_first_ones_return work planned-full steps=13 batch_draws=6 captures=1 blur_passes=3 passes=15 pass_px=3879940 draw_calls=19 copies=2 copy_px=1069056
 ac_seq_atlas_evicts.f5_first_ones_return work planned-retained steps=17 batch_draws=7 captures=1 blur_passes=3 passes=16 pass_px=1905572 draw_calls=20 copies=4 copy_px=741868
 ac_seq_atlas_evicts.f5_first_ones_return work planned-retained-vs-planned-full identical
+ad_transformed_cards work default steps=- batch_draws=26 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=30 copies=3 copy_px=2764800
+ad_transformed_cards work planned-full steps=31 batch_draws=26 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=30 copies=2 copy_px=1843200
+ad_transformed_cards work planned-retained steps=32 batch_draws=26 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=30 copies=2 copy_px=1843200
+ad_transformed_cards work planned-retained-vs-planned-full identical
+ad_seq_clip_turns.f1 work default steps=- batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=10 copies=3 copy_px=2764800
+ad_seq_clip_turns.f1 work planned-full steps=10 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=10 copies=2 copy_px=1843200
+ad_seq_clip_turns.f1 work planned-retained steps=11 batch_draws=5 captures=1 blur_passes=3 passes=7 pass_px=3124800 draw_calls=10 copies=2 copy_px=1843200
+ad_seq_clip_turns.f1 work planned-retained-vs-planned-full identical
+ad_seq_clip_turns.f2_turned work default steps=- batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1310976 draw_calls=5 copies=1 copy_px=389376
+ad_seq_clip_turns.f2_turned work planned-full steps=5 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=5 copies=1 copy_px=921600
+ad_seq_clip_turns.f2_turned work planned-retained steps=6 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1241812 draw_calls=5 copies=1 copy_px=320212
+ad_seq_clip_turns.f2_turned work planned-retained-vs-planned-full identical
+ad_seq_clip_turns.f3_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+ad_seq_clip_turns.f3_same work planned-full steps=5 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=5 copies=1 copy_px=921600
+ad_seq_clip_turns.f3_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
+ad_seq_clip_turns.f3_same work planned-retained-vs-planned-full identical
+ad_seq_clip_turns.f4_back work default steps=- batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1310976 draw_calls=5 copies=1 copy_px=389376
+ad_seq_clip_turns.f4_back work planned-full steps=5 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=5 copies=1 copy_px=921600
+ad_seq_clip_turns.f4_back work planned-retained steps=6 batch_draws=3 captures=0 blur_passes=0 passes=2 pass_px=1241812 draw_calls=5 copies=1 copy_px=320212
+ad_seq_clip_turns.f4_back work planned-retained-vs-planned-full identical

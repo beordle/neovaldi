@@ -18,6 +18,7 @@ cc_library(
         "include/valdi_glass/emoji_sprites.hpp",
         "include/valdi_glass/external_texture.hpp",
         "include/valdi_glass/frame_plan.hpp",
+        "include/valdi_glass/layer_space.hpp",
         "include/valdi_glass/scene.hpp",
         # Generated from abi/scene_abi.json by tools/gen_scene_abi.mjs.
         "include/valdi_glass/scene_abi.hpp",

@@ -264,7 +264,7 @@
         { "name": "radius", "type": "f32" },
         { "name": "squircle_n", "type": "f32" },
         { "name": "parent", "type": "u32" },
-        { "name": "_pad1", "type": "u32" }
+        { "name": "rotation", "type": "f32" }
       ]
     },
     {

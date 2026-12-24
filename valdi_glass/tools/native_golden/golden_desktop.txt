@@ -183,6 +183,14 @@ ac_seq_atlas_evicts.f4_same 720x1280 mean=190.24,184.97,198.62 hash=b8f1e7efb5f5
 ac_seq_atlas_evicts.f4_same retained-vs-fresh max=140 count=47842 box=x205-625,y625-984 px
 ac_seq_atlas_evicts.f5_first_ones_return 720x1280 mean=195.54,182.68,201.98 hash=e1999da4ccd5189a
 ac_seq_atlas_evicts.f5_first_ones_return retained-vs-fresh identical
+ad_transformed_cards 720x1280 mean=175.90,153.54,181.18 hash=43f8937751016aaa
+ad_seq_clip_turns.f1 720x1280 mean=148.95,122.19,173.59 hash=280d9050cd9bae99
+ad_seq_clip_turns.f2_turned 720x1280 mean=148.32,121.38,172.95 hash=151277586a45157f
+ad_seq_clip_turns.f2_turned retained-vs-fresh identical
+ad_seq_clip_turns.f3_same 720x1280 mean=148.32,121.38,172.95 hash=151277586a45157f
+ad_seq_clip_turns.f3_same retained-vs-fresh identical
+ad_seq_clip_turns.f4_back 720x1280 mean=148.95,122.19,173.59 hash=280d9050cd9bae99
+ad_seq_clip_turns.f4_back retained-vs-fresh identical
 i_seq_dock_moves f3-vs-f1 identical
 finding A2#1-overlay-lifted-above-later-content OBSERVED | where a later blue Content quad overlaps an earlier red Overlay quad the frame is (244,0,0) (blue in scene order)
 finding A2#3-overlay-vibrant-text-without-glass OBSERVED | affordance bar on a white panel: no overlay glass (140,141,144), glass right above it (226,226,226) (the bar should be the same in both)

@@ -614,9 +614,12 @@ private:
         return true;
     }
 
+    // The upright box of one clip.
+    static Rect clip_box(const ClipRect& c) { return turned_bounds({c.x, c.y, c.w, c.h}, c.rotation); }
+
     static Rect clamp_rect_to_clip(Rect r, uint32_t clip_id, const std::vector<ClipRect>& clips) {
         if (clip_id == 0u || clip_id >= clips.size()) return r;
-        const ClipRect& cr = clips[clip_id];
+        const Rect cr = clip_box(clips[clip_id]);
         float x0 = std::max(r.x, cr.x - 1.0f);
         float y0 = std::max(r.y, cr.y - 1.0f);
         float x1 = std::min(r.x + r.w, cr.x + cr.w + 1.0f);
@@ -791,7 +794,7 @@ private:
             float x1 = std::clamp(x + w + pad, 0.0f, vp_w);
             float y1 = std::clamp(y + h + pad, 0.0f, vp_h);
             if (clip_id > 0u && clip_id < clips.size()) {
-                const ClipRect& cr = clips[clip_id];
+                const Rect cr = clip_box(clips[clip_id]);
                 x0 = std::max(x0, cr.x - 1.0f);
                 y0 = std::max(y0, cr.y - 1.0f);
                 x1 = std::min(x1, cr.x + cr.w + 1.0f);

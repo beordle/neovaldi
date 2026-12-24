@@ -295,6 +295,7 @@ export const ClipRect = Object.freeze({
   RADIUS: 4,
   SQUIRCLE_N: 5,
   PARENT: 6,
+  ROTATION: 7,
 });
 export const QuadInstance = Object.freeze({
   BYTES: 112,

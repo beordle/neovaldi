@@ -10,6 +10,7 @@
 // See README.md beside this file for how to build and run it.
 
 #include "valdi_glass/frame_plan.hpp"
+#include "valdi_glass/layer_space.hpp"
 #include "valdi_glass/renderer.hpp"
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass/text_atlas.hpp"
@@ -580,6 +581,68 @@ GlassScene scene_jfa_clipped() {
 
 constexpr Rect kFadeSameRgb = {40.0f, 200.0f, 120.0f, 240.0f};
 constexpr Rect kFadeNearRgb = {200.0f, 200.0f, 120.0f, 240.0f};
+
+// (ad) A card drawn through a LayerSpace, as the scene builder draws a layer under a transform: its
+// shadow, body, border and "text", and a rounded clip that cuts a red bar on its right side.
+void push_card_in(GlassScene& s, const LayerSpace& space) {
+    ShadowInstance sh{};
+    set_place(sh, space.place({0, 0, 160, 100}));
+    const Vec2 offset = space.vector({0, 8});
+    sh.offset_x = offset.x; sh.offset_y = offset.y;
+    sh.radius = space.corner_radius(16, 160, 100);
+    sh.blur = space.length(14);
+    sh.color_a = 0.35f;
+    sh.squircle_n = 4.0f;
+    s.push_shadow(sh);
+    const auto rect = [&](Rect r, uint32_t hex, float radius, uint32_t clip = 0) {
+        QuadInstance q = quad(0, 0, 0, 0, hex, 1.0f, space.corner_radius(radius, r.w, r.h), clip);
+        set_place(q, space.place(r));
+        return q;
+    };
+    QuadInstance body = rect({0, 0, 160, 100}, 0xF8FAFC, 16);
+    body.edge_a = 1.0f;
+    body.edge_width = space.length(1.5f);
+    s.push_quad(body);
+    s.push_quad(rect({12, 12, 36, 36}, 0x2563EB, 10));
+    MonoSpriteInstance text = sprite(kGlyphText, 0, 0, 0, 0, 0x0F172A, kSpriteVibrancyNone);
+    set_place(text, space.place({56, 14, 80, 16}));
+    mirror_picture(text, space);
+    s.push_mono_sprite(text);
+    const PlacedRect window = space.place({12, 58, 136, 30});
+    const uint32_t clip = s.push_child_clip(0, window.box, space.corner_radius(12, 136, 30), 4.0f, window.rotation);
+    s.push_quad(rect({12, 58, 136, 30}, 0xE2E8F0, 0, clip));
+    s.push_quad(rect({80, 50, 90, 50}, 0xEF4444, 0, clip));
+}
+
+GlassScene scene_transformed_cards() {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    const LayerSpace surface;
+    const Rect frame{0, 0, 160, 100};
+    push_card_in(s, surface.child(frame, {12, 16}, {1, 1}, 0));
+    push_card_in(s, surface.child(frame, {188, 30}, {0.7f, 0.7f}, 0));
+    push_card_in(s, surface.child(frame, {30, 180}, {1, 1}, 0.35f));
+    push_card_in(s, surface.child(frame, {186, 190}, {-1, 1}, 0.35f));
+    push_card_in(s, surface.child(frame, {90, 370}, {1.9f, 1.3f}, 0));
+    push_card_in(s, surface.child(frame, {20, 510}, {0.8f, 0.8f}, 1.5707963f));
+    return s;
+}
+
+// A frosted glass with a blue bar in it, in a clip turned by `turn`: the glass is upright
+// and the clip cuts its corners.
+GlassScene scene_glass_in_turned_clip(float turn) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    const uint32_t clip = s.push_child_clip(0, {60, 180, 240, 240}, 30, 4.0f, turn);
+    GlassInstance pane = glass(60, 180, 240, 240, 30);
+    pane.clip_id = clip;
+    const uint32_t g = s.push_glass_bg(pane);
+    s.push_quad(quad(80, 200, 200, 24, 0x1D4ED8, 1.0f, 6, clip));
+    s.push_glass_fg(g);
+    return s;
+}
 
 // (g) Two quads whose alpha runs from 1 at the top to 0 at the bottom. The left one has the same
 // RGB at both ends; the right one differs by just enough to count as a colour gradient.
@@ -1342,6 +1405,10 @@ std::vector<Sequence> all_sequences() {
                  {{"f1", {}, Before::Nothing, full_atlas(4, 200)}, {"f2_other_picture", {}, Before::Nothing, full_atlas(5, 200)},
                   {"f3_other_mask", {}, Before::Nothing, full_atlas(5, 201)}, {"f4_same", {}, Before::Nothing, full_atlas(5, 201)},
                   {"f5_first_ones_return", {}, Before::Nothing, full_atlas(4, 200)}}});
+    s.push_back({"ad_transformed_cards", {{"f1", scene_transformed_cards()}}});
+    s.push_back({"ad_seq_clip_turns",
+                 {{"f1", scene_glass_in_turned_clip(0.0f)}, {"f2_turned", scene_glass_in_turned_clip(0.6f)},
+                  {"f3_same", scene_glass_in_turned_clip(0.6f)}, {"f4_back", scene_glass_in_turned_clip(0.0f)}}});
     return s;
 }
 

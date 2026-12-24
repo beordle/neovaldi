@@ -24,7 +24,7 @@ VALDI_GLASS_ABI_MEMBER(ClipRect, h, float, 12);
 VALDI_GLASS_ABI_MEMBER(ClipRect, radius, float, 16);
 VALDI_GLASS_ABI_MEMBER(ClipRect, squircle_n, float, 20);
 VALDI_GLASS_ABI_MEMBER(ClipRect, parent, uint32_t, 24);
-VALDI_GLASS_ABI_MEMBER(ClipRect, _pad1, uint32_t, 28);
+VALDI_GLASS_ABI_MEMBER(ClipRect, rotation, float, 28);
 
 VALDI_GLASS_ABI_STRUCT(QuadInstance, 112);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, x, float, 0);

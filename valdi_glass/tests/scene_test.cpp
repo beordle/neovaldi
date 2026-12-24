@@ -1,4 +1,5 @@
 #include "valdi_glass/frame_plan.hpp"
+#include "valdi_glass/layer_space.hpp"
 #include "valdi_glass/scene.hpp"
 
 #include "snap_drawing/cpp/Layers/SkipGlassOptical.hpp"
@@ -668,6 +669,117 @@ TEST(BlurKernels, ShaderHasTheShapeThePlannerCountedWith) {
     EXPECT_NE(jfa.find("let refract_uv = -normal * (outer_bend * jg.refract_strength) * u_jfa.inv_viewport_pts;"), std::string::npos);
     EXPECT_NE(jfa.find("let disp = 0.11 * outer_bend;"), std::string::npos);
     EXPECT_DOUBLE_EQ(FramePlanner::kJfaRefractReachPerStrength, 1.11);
+}
+
+// LayerSpace: what a transform does to a rectangle, a length and a corner. That every layer goes
+// through it is held by //valdi_glass/skip_drawing:scene_builder_test, on real layers.
+constexpr float kPi = 3.14159265f;
+
+LayerSpace childSpace(const LayerSpace& parent, Rect frame, Vec2 scale, float turn) {
+    return parent.child(frame, {0.0f, 0.0f}, scale, turn);
+}
+
+void expectRect(const Rect& r, float x, float y, float w, float h) {
+    EXPECT_NEAR(r.x, x, 1e-3f);
+    EXPECT_NEAR(r.y, y, 1e-3f);
+    EXPECT_NEAR(r.w, w, 1e-3f);
+    EXPECT_NEAR(r.h, h, 1e-3f);
+}
+
+TEST(LayerSpaceTest, WithoutATransformItOnlyMoves) {
+    const LayerSpace space = LayerSpace{}.child({10, 20, 100, 50}, {3, 4}, {1, 1}, 0).child({5, 6, 20, 10}, {0, 0}, {1, 1}, 0);
+    EXPECT_FALSE(space.is_transformed());
+    const PlacedRect placed = space.place({1, 2, 3, 4});
+    expectRect(placed.box, 19, 32, 3, 4);
+    EXPECT_EQ(placed.rotation, 0.0f);
+    EXPECT_EQ(space.length(1.5f), 1.5f);
+    EXPECT_EQ(space.corner_radius(7.0f, 10, 10), 7.0f);
+}
+
+TEST(LayerSpaceTest, AScaleIsAboutTheCentreOfTheFrameAndReachesEveryDescendant) {
+    const LayerSpace outer = childSpace({}, {100, 100, 100, 100}, {2, 0.5f}, 0);
+    expectRect(outer.place({0, 0, 100, 100}).box, 50, 125, 200, 50);
+    const LayerSpace inner = childSpace(outer, {10, 20, 50, 40}, {1, 1}, 0);
+    expectRect(inner.place({0, 0, 50, 40}).box, 70, 135, 100, 20);
+    // And again: the scales multiply, each about its own centre.
+    expectRect(childSpace(outer, {10, 20, 50, 40}, {2, 2}, 0).place({0, 0, 50, 40}).box, 20, 125, 200, 40);
+}
+
+TEST(LayerSpaceTest, TurnsAddUpAndCarryWhatIsInsideAround) {
+    const LayerSpace outer = childSpace({}, {0, 0, 100, 100}, {1, 1}, kPi / 2);
+    const LayerSpace inner = childSpace(outer, {80, 0, 20, 20}, {1, 1}, 0.25f);
+    const PlacedRect placed = inner.place({0, 0, 20, 20});
+    // A quarter turn takes the top right corner to the bottom right.
+    expectRect(placed.box, 80, 80, 20, 20);
+    EXPECT_NEAR(placed.rotation, kPi / 2 + 0.25f, 1e-5f);
+}
+
+TEST(LayerSpaceTest, ACapsuleAndACircleStayRoundUnderAStretch) {
+    const LayerSpace track = childSpace({}, {0, 0, 300, 6}, {1, 1.1f}, 0);
+    EXPECT_FLOAT_EQ(track.corner_radius(3, 300, 6), 3.3f);
+    const LayerSpace wide = childSpace({}, {0, 0, 40, 40}, {2, 1}, 0);
+    EXPECT_FLOAT_EQ(wide.corner_radius(20, 40, 40), 20.0f);
+    EXPECT_FLOAT_EQ(wide.corner_radius(4, 40, 40), 8.0f);
+    EXPECT_FLOAT_EQ(wide.length(1), std::sqrt(2.0f));
+}
+
+TEST(LayerSpaceTest, MirroringTurnsThePictureOverAndNotTheBox) {
+    const LayerSpace space = childSpace({}, {0, 0, 100, 40}, {-1, 1}, 0.3f);
+    // About y only: its top stays its top.
+    EXPECT_LT(space.scale_x, 0.0f);
+    EXPECT_GT(space.scale_y, 0.0f);
+    EXPECT_NEAR(space.rotation, 0.3f, 1e-5f);
+    expectRect(space.place({0, 0, 100, 40}).box, 0, 0, 100, 40);
+    PolySpriteInstance sprite{};
+    sprite.u1 = sprite.v1 = 1.0f;
+    mirror_picture(sprite, space);
+    EXPECT_EQ(sprite.u0, 1.0f);
+    EXPECT_EQ(sprite.v0, 0.0f);
+}
+
+TEST(LayerSpaceTest, WhatCannotTurnIsUprightAndExactAtQuarterTurns) {
+    const Rect frame{0, 0, 200, 60};
+    expectRect(childSpace({}, frame, {1, 1}, 0.4f).place_upright(frame), 0, 0, 200, 60);
+    expectRect(childSpace({}, frame, {1, 1}, kPi / 2).place_upright(frame), 70, -70, 60, 200);
+    expectRect(childSpace({}, frame, {1, 1}, -kPi).place_upright(frame), 0, 0, 200, 60);
+    // Its box, for culling.
+    expectRect(childSpace({}, {0, 0, 100, 100}, {1, 1}, kPi / 4).bounds({0, 0, 100, 100}), -20.7107f, -20.7107f, 141.4214f, 141.4214f);
+}
+
+// A turned clip keeps a link of its own, like a rounded one: it is no part of a rectangle.
+TEST(GlassSceneClips, ATurnedClipIsNotFoldedIntoTheRectanglesAroundIt) {
+    GlassScene scene = emptyScene();
+    const uint32_t outer = scene.push_clip({0, 0, 200, 200});
+    const uint32_t turned = scene.push_child_clip(outer, {50, 50, 100, 100}, 0.0f, 4.0f, kPi / 4);
+    const uint32_t inner = scene.push_child_clip(turned, {0, 0, 100, 400});
+
+    EXPECT_FLOAT_EQ(scene.clips[turned].rotation, kPi / 4);
+    expectRect({scene.clips[turned].x, scene.clips[turned].y, scene.clips[turned].w, scene.clips[turned].h}, 50, 50, 100, 100);
+    EXPECT_EQ(scene.clips[inner].parent, turned);
+    EXPECT_EQ(scene.clips[inner].rotation, 0.0f);
+    // What it lets through is within the box around it, inside the clip above.
+    expectRect(scene.clip_bounds(turned), 29.2893f, 29.2893f, 141.4214f, 141.4214f);
+    expectRect(scene.clip_bounds(inner), 29.2893f, 29.2893f, 70.7107f, 141.4214f);
+}
+
+// Batches change places only when nothing they draw overlaps, and a turned bar reaches past its box.
+TEST(GlassSceneBatching, ATurnedInstanceKeepsItsPlaceOverWhatItReaches) {
+    const auto batchesWith = [](float rotation) {
+        GlassScene scene = emptyScene();
+        QuadInstance q{};
+        q.w = q.h = 10.0f;
+        scene.push_quad(q);
+        MonoSpriteInstance bar{};
+        bar.x = 100; bar.y = 200; bar.w = 200; bar.h = 10;
+        bar.rotation = rotation;
+        scene.push_mono_sprite(bar);
+        q.x = 195; q.y = 120;
+        scene.push_quad(q);
+        scene.coalesce_disjoint_batches();
+        return scene.batches.size();
+    };
+    EXPECT_EQ(batchesWith(0.0f), 2u);
+    EXPECT_EQ(batchesWith(kPi / 2), 3u);
 }
 
 }  // namespace

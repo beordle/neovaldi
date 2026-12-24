@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -28,6 +29,16 @@ struct Rect {
     float w = 0.0f;
     float h = 0.0f;
 };
+
+// The box around a rectangle turned by `rotation` radians about its centre.
+inline Rect turned_bounds(const Rect& r, float rotation) {
+    if (rotation == 0.0f) return r;
+    const float c = std::fabs(std::cos(rotation));
+    const float s = std::fabs(std::sin(rotation));
+    const float w = r.w * c + r.h * s;
+    const float h = r.w * s + r.h * c;
+    return {r.x + (r.w - w) * 0.5f, r.y + (r.h - h) * 0.5f, w, h};
+}
 
 // Linear RGBA color helper (converts sRGB 0..1 to linear light for RGBA16F compositing).
 Vec4 srgb_to_linear(float r, float g, float b, float a = 1.0f);
@@ -229,7 +240,7 @@ struct alignas(16) ClipRect {
     float radius = 0.0f;
     float squircle_n = 4.0f;
     uint32_t parent = 0;
-    uint32_t _pad1 = 0;
+    float rotation = 0.0f;             // radians about the centre of the rectangle
 };
 
 // Damped spring animator (matches Valdi IViewManager::createAnimator stiffness/damping).
@@ -299,12 +310,14 @@ struct GlassScene {
     // drawn with that id is clipped by the rectangle and by everything `parent` clips. A chain
     // that would grow past kMaxClipChainDepth keeps its nearest clips exact and replaces the
     // rest by their bounding rectangle, so far ancestors lose their rounded corners only.
-    uint32_t push_child_clip(uint32_t parent, Rect r, float radius = 0.0f, float squircle_n = 4.0f);
+    // `rotation` turns the rectangle about its centre; a turned clip dropped from a full chain is
+    // replaced by the box around it, as a rounded one is.
+    uint32_t push_child_clip(uint32_t parent, Rect r, float radius = 0.0f, float squircle_n = 4.0f, float rotation = 0.0f);
     // A clip nested in nothing but the viewport.
     uint32_t push_clip(Rect r, float radius = 0.0f, float squircle_n = 4.0f) {
         return push_child_clip(0, r, radius, squircle_n);
     }
-    // The rectangle that contains everything clip `clip_id` lets through.
+    // The upright rectangle that contains everything clip `clip_id` lets through.
     Rect clip_bounds(uint32_t clip_id) const;
     void push_shadow(const ShadowInstance& s);
     void push_quad(const QuadInstance& q);

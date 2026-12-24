@@ -296,6 +296,19 @@ ac_seq_atlas_evicts.f4_same retained-vs-fresh identical
 ac_seq_atlas_evicts.f5_first_ones_return 720x1280 mean=195.34,182.45,201.83 hash=df36de99b8a9f7d7
 ac_seq_atlas_evicts.f5_first_ones_return executed steps=17 draws=7 captures=1 blur_passes=3 jfa_fields=1 scene_passes=4 background=drawn target_copies=3 damage_rects=1 damage_px=357588 shown=composite
 ac_seq_atlas_evicts.f5_first_ones_return retained-vs-fresh identical
+ad_transformed_cards 720x1280 mean=175.91,153.55,181.19 hash=abcd8cb785ad5305
+ad_transformed_cards executed steps=32 draws=26 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=drawn target_copies=0 damage_rects=1 damage_px=921600 shown=content
+ad_seq_clip_turns.f1 720x1280 mean=148.57,121.98,173.23 hash=3c23fea79c4f8561
+ad_seq_clip_turns.f1 executed steps=11 draws=5 captures=1 blur_passes=3 jfa_fields=0 scene_passes=2 background=drawn target_copies=0 damage_rects=1 damage_px=921600 shown=content
+ad_seq_clip_turns.f2_turned 720x1280 mean=148.10,121.23,172.66 hash=0d115adf4969a196
+ad_seq_clip_turns.f2_turned executed steps=6 draws=3 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=320212 shown=content
+ad_seq_clip_turns.f2_turned retained-vs-fresh identical
+ad_seq_clip_turns.f3_same 720x1280 mean=148.10,121.23,172.66 hash=0d115adf4969a196
+ad_seq_clip_turns.f3_same executed steps=1 draws=0 captures=0 blur_passes=0 jfa_fields=0 scene_passes=0 background=drawn target_copies=0 damage_rects=0 damage_px=0 shown=content
+ad_seq_clip_turns.f3_same retained-vs-fresh identical
+ad_seq_clip_turns.f4_back 720x1280 mean=148.57,121.98,173.23 hash=3c23fea79c4f8561
+ad_seq_clip_turns.f4_back executed steps=6 draws=3 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=320212 shown=content
+ad_seq_clip_turns.f4_back retained-vs-fresh identical
 i_seq_dock_moves f3-vs-f1 identical
 finding A2#1-overlay-lifted-above-later-content not-observed | where a later blue Content quad overlaps an earlier red Overlay quad the frame is (0,0,244) (blue in scene order)
 finding A2#3-overlay-vibrant-text-without-glass not-observed | affordance bar on a white panel: no overlay glass (226,226,226), glass right above it (226,226,226) (the bar should be the same in both)

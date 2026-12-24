@@ -111,3 +111,8 @@ ac_seq_atlas_evicts.f2_other_picture old-vs-planned max=4 count=2738 box=x314-52
 ac_seq_atlas_evicts.f3_other_mask old-vs-planned max=140 count=47842 box=x205-625,y625-984 px
 ac_seq_atlas_evicts.f4_same old-vs-planned max=140 count=47842 box=x205-625,y625-984 px
 ac_seq_atlas_evicts.f5_first_ones_return old-vs-planned identical
+ad_transformed_cards old-vs-planned identical
+ad_seq_clip_turns.f1 old-vs-planned identical
+ad_seq_clip_turns.f2_turned old-vs-planned identical
+ad_seq_clip_turns.f3_same old-vs-planned identical
+ad_seq_clip_turns.f4_back old-vs-planned identical
