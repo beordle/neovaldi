@@ -1,5 +1,3 @@
-import { clamp } from 'glass_kit/src/GlassGeometry';
-
 /** A titled part of the conversation. */
 export interface Passage {
   key: string;
@@ -21,11 +19,6 @@ export class ReadingMap {
     this.ordered = undefined;
   }
 
-  clear(): void {
-    this.passages.clear();
-    this.ordered = undefined;
-  }
-
   /** From the oldest to the newest. */
   get all(): readonly Passage[] {
     this.ordered = this.ordered ?? Array.from(this.passages.values()).sort((a, b) => a.y - b.y);
@@ -43,10 +36,5 @@ export class ReadingMap {
       read = passage;
     }
     return read;
-  }
-
-  /** How far along the scrolling, 0 to 1, each passage comes under the eye. */
-  marks(maxOffset: number, height: number): number[] {
-    return maxOffset <= 0 ? [] : this.all.map(passage => clamp((passage.y - height * EYE) / maxOffset, 0, 1));
   }
 }

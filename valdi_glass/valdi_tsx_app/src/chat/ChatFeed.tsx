@@ -6,6 +6,7 @@ import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { ChatBlock, ChatEntry } from './ChatContent';
 import { ChatPalette } from './ChatPalette';
 import { Passage } from './ReadingMap';
+import { ChatPassage, PassagePulls } from './ChatPassage';
 
 const TEXT_FONT = systemFont(16);
 const STRONG_FONT = systemBoldFont(16);
@@ -34,9 +35,11 @@ export interface ChatFeedViewModel {
   entries: readonly ChatEntry[];
   palette: ChatPalette;
   /** The passage pointed out as the one being read. */
-  readKey: string | undefined;
+  readKey?: string;
   /** A passage was laid out, or moved. */
-  onPassage: (passage: Passage) => void;
+  onPassage?: (passage: Passage) => void;
+  /** Given, a passage can be pulled out of the page sideways, or picked with a tap. */
+  pulls?: PassagePulls;
 }
 
 /** The messages of a conversation, oldest first. */
@@ -63,7 +66,7 @@ export class ChatFeed extends Component<ChatFeedViewModel> {
     const block = this.blockTops.get(key);
     const entryTop = block && this.entryTops.get(block.entry);
     if (block !== undefined && entryTop !== undefined) {
-      this.viewModel.onPassage({ key, title: block.title, y: entryTop + block.top });
+      this.viewModel.onPassage?.({ key, title: block.title, y: entryTop + block.top });
     }
   }
 
@@ -125,29 +128,22 @@ export class ChatFeed extends Component<ChatFeedViewModel> {
       <label value={block.text} font={TEXT_FONT} lineHeight={LINE_HEIGHT} numberOfLines={0} color={ink} marginBottom={marginBottom} />;
       return;
     }
-    <layout
+    <ChatPassage
       key={key}
-      flexDirection="row"
-      width="100%"
+      passageKey={key}
+      title={block.title}
+      read={key === readKey}
+      mark={palette.mark}
       marginBottom={marginBottom}
+      pulls={this.viewModel.pulls}
       onLayout={frame => this.onBlockLayout(entryIndex, key, block.title, frame)}
     >
-      <view
-        position="absolute"
-        left={-6}
-        top={2}
-        bottom={2}
-        width={3}
-        borderRadius={1.5}
-        backgroundColor={palette.mark}
-        opacity={key === readKey ? 1 : 0}
-      />
       <view width={6} height={6} borderRadius={3} backgroundColor={ink} marginLeft={9} marginRight={9} marginTop={7} />
       <layout flexGrow={1} flexShrink={1} flexBasis={0}>
         <label value={block.title} font={STRONG_FONT} lineHeight={LINE_HEIGHT} numberOfLines={0} color={ink} />
         <label value={block.text} font={TEXT_FONT} lineHeight={LINE_HEIGHT} numberOfLines={0} color={ink} />
       </layout>
-    </layout>;
+    </ChatPassage>;
   }
 
   private renderWave(): void {

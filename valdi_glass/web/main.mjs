@@ -47,6 +47,7 @@ import { registerServiceWorker } from './page_service_worker.mjs';
 // is the engine's to know (GalleryRoot.hpp), so it has no entry.
 const SCREENS = {
   'chat-dock': 'ChatDockScreen@valdi_tsx_app/src/chat/ChatDockScreen',
+  liquid: 'LiquidScreen@valdi_tsx_app/src/liquid/LiquidScreen',
 };
 
 const canvas = document.getElementById('gpu-canvas');

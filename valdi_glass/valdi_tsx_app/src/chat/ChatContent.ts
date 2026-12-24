@@ -126,12 +126,12 @@ export const CHAT_TABS: readonly ChatTab[] = [
 ];
 
 /** What the demo answers, saying that it is one. */
-export function demoReply(about: string | undefined): ChatEntry {
+export function demoReply(about?: string): ChatEntry {
   const subject = about === undefined ? '' : `你问的是「${about}」，这个上下文是跟着消息一起发出的。`;
   return {
     kind: 'card',
     icon: 'smile',
     title: '收到',
-    blocks: [{ kind: 'text', text: `${subject}这是演示里写好的回复，没有连接任何模型。换一种底栏，再往上滚动试试。` }],
+    blocks: [{ kind: 'text', text: `${subject}这是演示里写好的回复，没有连接任何模型。` }],
   };
 }

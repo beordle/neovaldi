@@ -13,7 +13,7 @@ import { ElementRef } from 'valdi_core/src/ElementRef';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { ScrollViewInteractive } from 'valdi_tsx/src/NativeTemplateElements';
-import { CHAT_TABS, ChatEntry, DEMO_REPLY } from './ChatContent';
+import { CHAT_TABS, ChatEntry, demoReply } from './ChatContent';
 import { ChatDock } from './ChatDock';
 import { ChatFeed } from './ChatFeed';
 import { chatPalette } from './ChatPalette';
@@ -217,7 +217,7 @@ export class ChatDockScreen extends StatefulComponent<ChatDockScreenViewModel, C
 
   private onSend = (text: string): void => {
     this.say({ kind: 'sent', text });
-    this.reply.after(REPLY_DELAY_MS, () => this.say(DEMO_REPLY));
+    this.reply.after(REPLY_DELAY_MS, () => this.say(demoReply()));
   };
 
   private say(entry: ChatEntry): void {

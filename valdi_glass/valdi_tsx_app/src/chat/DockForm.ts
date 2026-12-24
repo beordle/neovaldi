@@ -1,3 +1,15 @@
+import { clamp } from 'glass_kit/src/GlassGeometry';
+
+/**
+ * What the bottom of the chat screen looks like:
+ *
+ * - `stacked`: the composer over the tab bar, two rows.
+ * - `merged`: one row. The tab bar has shrunk to a disc showing the chosen tab, and the composer
+ *   has come down beside it.
+ * - `editing`: the composer alone, across the screen and above the keyboard.
+ */
+export type DockForm = 'stacked' | 'merged' | 'editing';
+
 /** Where an element of the dock is: from the left and up from the bottom of the screen, in points. */
 export interface DockFrame {
   left: number;
@@ -6,237 +18,136 @@ export interface DockFrame {
   height: number;
 }
 
-/** Something inside the bar: from the bar's left and top edges, and how much of it is seen, 0 to 1. */
-export interface BarItem {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-  shown: number;
-}
-
-/**
- * Everything about the dock that changes with its form, as numbers alone. Every element has a
- * place in every pose, so going from one pose to another inside an animation carries each along,
- * and a pose between two others is their blend.
- */
-export interface DockPose {
+export interface DockLayout {
   composer: DockFrame;
-  /** How much of the composer is a field to write in: 1 all of it, 0 its round button alone. */
-  field: number;
   bar: DockFrame;
-  barShown: number;
-  tabs: readonly BarItem[];
-  /** The patch behind the chosen tab. */
-  chosen: BarItem;
-  /** How much the bar is a scale of the conversation. */
-  scale: number;
   /** The round button at the end of the tab bar's row. */
   accessory: DockFrame;
-  accessoryShown: number;
-  /** How high above the bottom the dock's top edge is, which what floats over it keeps clear of. */
+  /** How high above the bottom the dock's top edge is. */
   top: number;
-  /** How far up from the bottom the conversation is faded into the page, for the dock to read on. */
-  veil: number;
 }
 
-/** What the dock is laid out in, and the tabs it has. */
+/** What the dock is laid out in. */
 export interface DockSpace {
   width: number;
   /** The strip at the bottom that system UI covers. */
   bottomInset: number;
   /** How much of the bottom the keyboard covers; 0 while it is hidden. */
   keyboardInset: number;
-  tabCount: number;
-  /** The tab the bar points out; none, and it points out none. */
-  chosenTab: number | undefined;
 }
 
 export const DOCK_MARGIN = 16;
 /** The composer's height, and so the diameter of the disc that stands beside it. */
 export const COMPOSER_HEIGHT = 52;
-/** The height of one tab of the column that rises over the bead. */
-export const COLUMN_STEP = 52;
-export const COLUMN_GAP = 8;
-/** The scale's room before its first mark and after its last. */
-export const SCALE_PADDING = 18;
-const SCALE_WIDTH = 34;
-const SCALE_HEIGHT = 264;
-/** The scale stands above the button that goes to the newest message, which stands above the dock. */
-const SCALE_RISE = 64;
 const BAR_HEIGHT = 60;
-const BAR_PADDING = 5;
 const ROW_GAP = 11;
+const COLUMN_GAP = 8;
 const KEYBOARD_GAP = 8;
 const LEAST_BOTTOM = 20;
 
-const restOf = (space: DockSpace): number => Math.max(LEAST_BOTTOM, space.bottomInset);
-const endOf = (space: DockSpace): number => Math.max(DOCK_MARGIN, space.width - DOCK_MARGIN);
+/**
+ * The dock's frames in `form`. Every element has a frame in every form, so changing the form
+ * inside an animation carries each from one to the other. The edges that stay put are what
+ * makes it read as one thing changing shape: the bar keeps its left and bottom edges and the
+ * composer its right edge, while the composer's left edge gives way to the disc.
+ */
+export function dockLayout(form: DockForm, space: DockSpace): DockLayout {
+  const inner = Math.max(0, space.width - DOCK_MARGIN * 2);
+  const end = DOCK_MARGIN + inner;
+  const rest = Math.max(LEAST_BOTTOM, space.bottomInset);
 
-function tabsOf(space: DockSpace, place: (index: number) => BarItem): BarItem[] {
-  const tabs: BarItem[] = [];
-  for (let index = 0; index < space.tabCount; index++) {
-    tabs.push(place(index));
+  const disc: DockFrame = { left: DOCK_MARGIN, bottom: rest, width: COMPOSER_HEIGHT, height: COMPOSER_HEIGHT };
+  const parked: DockFrame = { ...disc, left: end - COMPOSER_HEIGHT };
+
+  if (form === 'stacked') {
+    const composerBottom = rest + BAR_HEIGHT + ROW_GAP;
+    return {
+      composer: { left: DOCK_MARGIN, bottom: composerBottom, width: inner, height: COMPOSER_HEIGHT },
+      bar: { left: DOCK_MARGIN, bottom: rest, width: inner - BAR_HEIGHT - COLUMN_GAP, height: BAR_HEIGHT },
+      accessory: { left: end - BAR_HEIGHT, bottom: rest, width: BAR_HEIGHT, height: BAR_HEIGHT },
+      top: composerBottom + COMPOSER_HEIGHT,
+    };
   }
-  return tabs;
+  if (form === 'merged') {
+    const left = DOCK_MARGIN + COMPOSER_HEIGHT + COLUMN_GAP;
+    return {
+      composer: { left, bottom: rest, width: end - left, height: COMPOSER_HEIGHT },
+      bar: disc,
+      accessory: parked,
+      top: rest + COMPOSER_HEIGHT,
+    };
+  }
+  const bottom = space.keyboardInset > 0 ? space.keyboardInset + KEYBOARD_GAP : rest;
+  return {
+    composer: { left: DOCK_MARGIN, bottom, width: inner, height: COMPOSER_HEIGHT },
+    bar: disc,
+    accessory: parked,
+    top: bottom + COMPOSER_HEIGHT,
+  };
 }
 
-/** The composer over the tab bar, two rows. */
-export function stackedPose(space: DockSpace): DockPose {
-  const rest = restOf(space);
-  const end = endOf(space);
-  const inner = end - DOCK_MARGIN;
-  const composerBottom = rest + BAR_HEIGHT + ROW_GAP;
-  const barWidth = Math.max(0, inner - BAR_HEIGHT - COLUMN_GAP);
-  const step = Math.max(0, barWidth - BAR_PADDING * 2) / Math.max(1, space.tabCount);
-  const top = composerBottom + COMPOSER_HEIGHT;
-  return {
-    composer: { left: DOCK_MARGIN, bottom: composerBottom, width: inner, height: COMPOSER_HEIGHT },
-    field: 1,
-    bar: { left: DOCK_MARGIN, bottom: rest, width: barWidth, height: BAR_HEIGHT },
-    barShown: 1,
-    tabs: tabsOf(space, index => ({ left: BAR_PADDING + index * step, top: 0, width: step, height: BAR_HEIGHT, shown: 1 })),
-    chosen: {
-      left: BAR_PADDING + (space.chosenTab ?? 0) * step,
-      top: BAR_PADDING,
-      width: step,
-      height: BAR_HEIGHT - BAR_PADDING * 2,
-      shown: 1,
-    },
-    scale: 0,
-    accessory: { left: end - BAR_HEIGHT, bottom: rest, width: BAR_HEIGHT, height: BAR_HEIGHT },
-    accessoryShown: 1,
-    top,
-    veil: top,
-  };
+/** A tab's place inside the bar. */
+export interface TabFrame {
+  left: number;
+  width: number;
 }
 
 /**
- * One row: the tab bar a disc showing the chosen tab, and the composer down beside it. The edges
- * that stay put are what makes it read as one thing changing shape: the bar keeps its left and
- * bottom edges and the composer its right edge, while its left edge gives way to the disc.
+ * Where tab `index` of `count` is in a bar `barWidth` wide. In the merged bar the chosen tab has
+ * the whole disc, and the others keep their share of what is left of the bar, so they are drawn
+ * in with its edge as they fade.
  */
-export function mergedPose(space: DockSpace): DockPose {
-  const rest = restOf(space);
-  const end = endOf(space);
-  const left = DOCK_MARGIN + COMPOSER_HEIGHT + COLUMN_GAP;
-  const whole = { left: 0, top: 0, width: COMPOSER_HEIGHT, height: COMPOSER_HEIGHT };
-  const top = rest + COMPOSER_HEIGHT;
-  return {
-    composer: { left, bottom: rest, width: Math.max(0, end - left), height: COMPOSER_HEIGHT },
-    field: 1,
-    bar: { left: DOCK_MARGIN, bottom: rest, width: COMPOSER_HEIGHT, height: COMPOSER_HEIGHT },
-    barShown: 1,
-    tabs: tabsOf(space, index => ({ ...whole, shown: index === space.chosenTab ? 1 : 0 })),
-    chosen: { ...whole, shown: 0 },
-    scale: 0,
-    accessory: { left: end - COMPOSER_HEIGHT, bottom: rest, width: COMPOSER_HEIGHT, height: COMPOSER_HEIGHT },
-    accessoryShown: 0,
-    top,
-    veil: top,
-  };
-}
-
-/** Everything drawn into the composer's round button, under the thumb: the page is all conversation. */
-export function beadPose(space: DockSpace): DockPose {
-  const merged = mergedPose(space);
-  const bead = merged.accessory;
-  return {
-    ...merged,
-    composer: bead,
-    field: 0,
-    bar: bead,
-    barShown: 0,
-    veil: 0,
-  };
-}
-
-/** The bead with the tabs risen over it in a column, to be picked by sliding on without lifting. */
-export function columnPose(space: DockSpace): DockPose {
-  const bead = beadPose(space);
-  const width = COMPOSER_HEIGHT;
-  const chosen = space.chosenTab;
-  const slot = (index: number) => ({ left: 0, top: index * COLUMN_STEP, width, height: COLUMN_STEP });
-  return {
-    ...bead,
-    bar: {
-      left: bead.composer.left,
-      bottom: bead.top + COLUMN_GAP,
-      width,
-      height: COLUMN_STEP * space.tabCount,
-    },
-    barShown: 1,
-    tabs: tabsOf(space, index => ({ ...slot(index), shown: 1 })),
-    chosen: {
-      left: 4,
-      top: (chosen ?? space.tabCount - 1) * COLUMN_STEP + 4,
-      width: width - 8,
-      height: COLUMN_STEP - 8,
-      shown: chosen === undefined ? 0 : 1,
-    },
-  };
-}
-
-/** The tab a finger that slid `rise` points up from the bead is on, or none below the column. */
-export function columnTabAt(rise: number, tabCount: number): number | undefined {
-  const fromBottom = Math.floor((rise - COMPOSER_HEIGHT / 2 - COLUMN_GAP) / COLUMN_STEP);
-  return fromBottom < 0 ? undefined : Math.max(0, tabCount - 1 - fromBottom);
-}
-
-/** The bead, and over it the tab bar stood on end as a scale of the whole conversation. */
-export function scalePose(space: DockSpace): DockPose {
-  const bead = beadPose(space);
-  const centre = { left: 0, top: (SCALE_HEIGHT - SCALE_WIDTH) / 2, width: SCALE_WIDTH, height: SCALE_WIDTH, shown: 0 };
-  return {
-    ...bead,
-    bar: {
-      left: bead.composer.left + (COMPOSER_HEIGHT - SCALE_WIDTH) / 2,
-      bottom: bead.top + SCALE_RISE,
-      width: SCALE_WIDTH,
-      height: SCALE_HEIGHT,
-    },
-    barShown: 1,
-    tabs: tabsOf(space, () => centre),
-    chosen: centre,
-    scale: 1,
-  };
-}
-
-/** The composer alone, across the screen and above the keyboard. */
-export function editingPose(space: DockSpace): DockPose {
-  const merged = mergedPose(space);
-  const bottom = space.keyboardInset > 0 ? space.keyboardInset + KEYBOARD_GAP : restOf(space);
-  const top = bottom + COMPOSER_HEIGHT;
-  return {
-    ...merged,
-    composer: { left: DOCK_MARGIN, bottom, width: endOf(space) - DOCK_MARGIN, height: COMPOSER_HEIGHT },
-    barShown: 0,
-    top,
-    veil: top,
-  };
-}
-
-/** What is `t` of the way from `a` to `b`, number by number; both have the same shape. */
-export function blend<T>(a: T, b: T, t: number): T {
-  if (t <= 0) {
-    return a;
+export function tabFrame(index: number, count: number, barWidth: number, padding: number, wholeBar: boolean): TabFrame {
+  if (wholeBar) {
+    return { left: 0, width: barWidth };
   }
-  if (t >= 1) {
-    return b;
-  }
-  return mix(a, b, t) as T;
+  const width = Math.max(0, barWidth - padding * 2) / count;
+  return { left: padding + index * width, width };
 }
 
-function mix(a: unknown, b: unknown, t: number): unknown {
-  if (typeof a === 'number') {
-    return a + ((b as number) - a) * t;
+/** How far the conversation is moved one way before the dock answers. */
+export const DOCK_SCROLL_THRESHOLD = 20;
+/** Within this of the newest message, the conversation is at its end. */
+const END_SLACK = 2;
+
+/**
+ * Turns scrolling into the dock's form: moved toward older messages the rows merge, moved toward
+ * newer ones, or at the newest, they stack again.
+ *
+ * The dock answers a deliberate movement and not a tremble: what counts is the distance from the
+ * furthest point reached in the direction the present form belongs to, however many events it
+ * takes. Stretching past an end is not movement, so the bounce back from it changes nothing.
+ */
+export class DockScrollLatch {
+  private anchor: number | undefined;
+  private position = 0;
+  private merged = false;
+
+  constructor(private readonly threshold = DOCK_SCROLL_THRESHOLD) {}
+
+  /** The conversation is at `y` of at most `maxY`. Returns the form that asks for. */
+  moved(y: number, maxY: number): 'stacked' | 'merged' {
+    const end = Math.max(0, maxY);
+    const position = clamp(y, 0, end);
+    this.position = position;
+    const anchor = this.anchor ?? position;
+    if (this.merged) {
+      this.anchor = Math.min(anchor, position);
+      if (position - this.anchor > this.threshold || position >= end - END_SLACK) {
+        this.settle(false);
+      }
+    } else {
+      this.anchor = Math.max(anchor, position);
+      if (this.anchor - position > this.threshold && position < end - END_SLACK) {
+        this.settle(true);
+      }
+    }
+    return this.merged ? 'merged' : 'stacked';
   }
-  if (Array.isArray(a)) {
-    return a.map((item, index) => mix(item, (b as unknown[])[index], t));
+
+  /** The form was changed by something other than scrolling: movement counts from here. */
+  settle(merged: boolean): void {
+    this.merged = merged;
+    this.anchor = this.position;
   }
-  const from = a as Record<string, unknown>;
-  const to = b as Record<string, unknown>;
-  const result: Record<string, unknown> = {};
-  Object.keys(from).forEach(key => (result[key] = mix(from[key], to[key], t)));
-  return result;
 }
