@@ -82,7 +82,7 @@ const ideas = {
     await sleep(300);
     await step('budding', () => undefined);
     await s.waitFor(async () => (await s.all(/^任务 /)).length === 3, 8000, 200, 'three jobs');
-    await sleep(500);
+    await sleep(2500);
     await step('working', () => undefined);
     const [one, two] = await s.all(/^任务 (查资料|配图)$/);
     const target = await s.find('任务 写稿');
@@ -111,6 +111,8 @@ const ideas = {
     }
     await s.release();
     await step('torn', () => s.find('接着做', { withinMs: 8000 }));
+    // It is named where it comes to rest, a moment before it is there.
+    await sleep(1500);
     await s.tap('接着做');
     await step('rejoined', () => s.find('进行中的任务', { withinMs: 8000 }));
     await sleep(600);
