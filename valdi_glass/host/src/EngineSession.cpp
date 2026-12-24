@@ -996,7 +996,16 @@ void EngineSession::updateCursor() {
 // A press of the pointer moves focus to what it lands on, without showing it: the next Tab
 // goes on from there, and a ring appears only once a key is used.
 void EngineSession::onPointerDown(float xPts, float yPts) {
-    auto node = pressableAt(*_layerRoot, snap::drawing::Point::make(xPts, yPts));
+    const auto pt = snap::drawing::Point::make(xPts, yPts);
+    if (_textInput != nullptr) {
+        if (auto session = _textInput->session(); session != nullptr) {
+            const auto fieldFrame = session->getFieldFrame();
+            if (fieldFrame.isEmpty() || !fieldFrame.contains(pt)) {
+                session->cancel();
+            }
+        }
+    }
+    auto node = pressableAt(*_layerRoot, pt);
     if (node == nullptr) {
         clearFocus();
         return;
