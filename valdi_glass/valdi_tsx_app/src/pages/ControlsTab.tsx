@@ -11,12 +11,8 @@ import { OverlayId } from '../overlays/OverlayId';
 
 export interface ControlsTabViewModel {
   memory: ExhibitMemory;
-  /** The status line under the button styles. */
-  actionToast: string;
   tabMinimized: boolean;
   menuOpen: boolean;
-  /** Replaces the status line. */
-  showActionToast: (message: string) => void;
   onToggleDockMinimized: () => void;
   /** Presents an overlay, or dismisses it if it is showing, on `motion` if given. */
   onToggleOverlay: (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: GlassAnchor) => void;
@@ -33,18 +29,18 @@ export class ControlsTab extends Component<ControlsTabViewModel> {
   };
 
   onRender(): void {
-    const { memory, actionToast, tabMinimized, menuOpen, showActionToast, onToggleDockMinimized } = this.viewModel;
+    const { memory, tabMinimized, menuOpen, onToggleDockMinimized } = this.viewModel;
     <view flexDirection="column" width="100%">
       <ScrollEdgeExhibit />
-      <ButtonStylesExhibit memory={memory} actionToast={actionToast} showActionToast={showActionToast} />
-      <MorphCapsuleExhibit memory={memory} showActionToast={showActionToast} onToggleSheet={this.onToggleSheet} />
+      <ButtonStylesExhibit memory={memory} />
+      <MorphCapsuleExhibit memory={memory} onToggleSheet={this.onToggleSheet} />
       <DockTriggersExhibit
         tabMinimized={tabMinimized}
         menuOpen={menuOpen}
         onToggleDockMinimized={onToggleDockMinimized}
         onToggleMenu={this.onToggleMenu}
       />
-      <NowPlayingExhibit memory={memory} showActionToast={showActionToast} />
+      <NowPlayingExhibit memory={memory} />
     </view>;
   }
 }

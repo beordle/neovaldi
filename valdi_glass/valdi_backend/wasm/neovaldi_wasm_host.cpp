@@ -60,8 +60,11 @@ using valdi_glass::WasmSceneHeader;
 // host::TextInputKind::Multiline, over the focused field for the keyboard, the input method and
 // the system's edit menu, and hands back what the control holds through neovaldi_text_input_*.
 // Offsets are UTF-16 code units, as the control's own selection is.
-EM_JS(void, neovaldi_js_begin_text_input, (const char* utf8_text, int selection_start, int selection_end, int kind), {
-    if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text), selection_start, selection_end, kind);
+EM_JS(void, neovaldi_js_begin_text_input, (const char* utf8_text, int selection_start, int selection_end, int kind, int content, int return_key), {
+    if (Module.textInput) Module.textInput.begin(UTF8ToString(utf8_text), selection_start, selection_end, kind, content, return_key);
+});
+EM_JS(void, neovaldi_js_set_text_input_field, (int kind, int content, int return_key), {
+    if (Module.textInput) Module.textInput.setField(kind, content, return_key);
 });
 EM_JS(void, neovaldi_js_select_text_input, (int selection_start, int selection_end), {
     if (Module.textInput) Module.textInput.select(selection_start, selection_end);
@@ -212,8 +215,18 @@ public:
         }
     }
 
-    void beginTextInput(const Valdi::StringBox& text, host::TextRange selection, host::TextInputKind kind) override {
-        neovaldi_js_begin_text_input(text.getCStr(), selection.start, selection.end, static_cast<int>(kind));
+    void beginTextInput(const Valdi::StringBox& text, host::TextRange selection, const host::TextInputField& field) override {
+        neovaldi_js_begin_text_input(text.getCStr(),
+                                     selection.start,
+                                     selection.end,
+                                     static_cast<int>(field.kind),
+                                     static_cast<int>(field.traits.content),
+                                     static_cast<int>(field.traits.returnKey));
+    }
+    void setTextInputField(const host::TextInputField& field) override {
+        neovaldi_js_set_text_input_field(static_cast<int>(field.kind),
+                                         static_cast<int>(field.traits.content),
+                                         static_cast<int>(field.traits.returnKey));
     }
     void endTextInput() override {
         neovaldi_js_end_text_input();

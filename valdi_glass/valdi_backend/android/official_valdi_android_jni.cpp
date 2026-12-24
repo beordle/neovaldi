@@ -40,7 +40,7 @@ using valdi_glass::host::EngineThreadQueue;
 using valdi_glass::host::IHostPlatform;
 using valdi_glass::host::PointerAction;
 using valdi_glass::host::SurfaceMetrics;
-using valdi_glass::host::TextInputKind;
+using valdi_glass::host::TextInputField;
 using valdi_glass::host::TextRange;
 
 class StdPlatformThreadFactory final : public Valdi::PlatformThreadFactory {
@@ -117,11 +117,11 @@ public:
         }
     }
 
-    void beginTextInput(const Valdi::StringBox& text, TextRange selection, TextInputKind kind) override {
+    void beginTextInput(const Valdi::StringBox& text, TextRange selection, const TextInputField& field) override {
         JNIEnv* env = getEnv();
         if (!env || !_viewRef || !_beginTextMid) return;
         jstring jText = utf8ToJstring(env, text.toStringView());
-        env->CallVoidMethod(_viewRef, _beginTextMid, jText, selection.start, selection.end, static_cast<jint>(kind));
+        env->CallVoidMethod(_viewRef, _beginTextMid, jText, selection.start, selection.end, static_cast<jint>(field.kind));
         if (jText) env->DeleteLocalRef(jText);
         if (env->ExceptionCheck()) env->ExceptionClear();
     }

@@ -44,6 +44,7 @@ export class DisclosureExhibit extends Exhibit<ExhibitViewModel, DisclosureState
         alignItems="center"
         justifyContent="space-between"
         height={HEADER_HEIGHT}
+        accessibilityValue={open ? '已展开' : '已收起'}
         onTap={this.onToggle}
       >
         <view flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0} height={HEADER_HEIGHT} justifyContent="center">

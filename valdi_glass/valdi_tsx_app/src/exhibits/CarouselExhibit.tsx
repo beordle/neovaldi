@@ -1,8 +1,9 @@
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
+import { GLASS_METRICS, pillRadius, touchExtension } from 'glass_kit/src/GlassMetrics';
 import { DragGesture, DragRelease } from 'glass_kit/src/GlassDrag';
 import { rubberBand } from 'glass_kit/src/GlassGeometry';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
-import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
+import { GlassPressable } from 'glass_kit/src/GlassPressable';
+import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
@@ -21,6 +22,9 @@ const PAGE_TURN_DISTANCE = 36;
 const PAGE_TURN_VELOCITY = 220;
 /** Past its first and last slide the carousel stretches up to this far. */
 const MAX_OVERPULL = 48;
+
+/** Gap between two dots, wide enough to tell a tap on one from a tap on the other. */
+const DOT_GAP = 14;
 
 interface CarouselState {
   carouselPage: number;
@@ -70,11 +74,11 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
   }
 
   private onPreviousPage = (): void => {
-    this.showPage((this.state.carouselPage + CAROUSEL_SLIDES.length - 1) % CAROUSEL_SLIDES.length);
+    this.showPage(Math.max(0, this.state.carouselPage - 1));
   };
 
   private onNextPage = (): void => {
-    this.showPage((this.state.carouselPage + 1) % CAROUSEL_SLIDES.length);
+    this.showPage(Math.min(CAROUSEL_SLIDES.length - 1, this.state.carouselPage + 1));
   };
 
   onRender(): void {
@@ -129,20 +133,29 @@ export class CarouselExhibit extends Exhibit<ExhibitViewModel, CarouselState> {
       </view>
       {/* Page control dots between the previous and next buttons */}
       <view flexDirection="row" justifyContent="space-between" alignItems="center" height={height.pill}>
-        <GlassPillButton label="上页" icon="chevronLeft" fillColor={onAccentFill} contentColor={onAccent} onTap={this.onPreviousPage} />
+        <GlassPillButton label="上页" enabled={carouselPage > 0} icon="chevronLeft" fillColor={onAccentFill} contentColor={onAccent} onTap={this.onPreviousPage} />
         <view flexDirection="row" alignItems="center" height={16}>
           {CAROUSEL_SLIDES.forEach((_, pi) => {
-            <OpticalView
+            <GlassPressable
+              key={`dot-${pi}`}
+              accessibilityCategory="radio"
+              accessibilityLabel={`第 ${pi + 1} 页`}
+              accessibilityStateSelected={carouselPage === pi}
+              touchAreaExtensionTop={touchExtension(8)}
+              touchAreaExtensionBottom={touchExtension(8)}
+              // Halfway to the next dot: any further would reach over it.
+              touchAreaExtensionLeft={DOT_GAP / 2}
+              touchAreaExtensionRight={DOT_GAP / 2}
               width={carouselPage === pi ? 28 : 8}
               height={8}
               borderRadius={4}
-              marginRight={pi < CAROUSEL_SLIDES.length - 1 ? 6 : 0}
+              marginRight={pi < CAROUSEL_SLIDES.length - 1 ? DOT_GAP : 0}
               backgroundColor={carouselPage === pi ? onAccent : onAccentFill}
               onTap={this.dotHandlers[pi]}
             />;
           })}
         </view>
-        <GlassPillButton label="下页" trailingIcon="chevronRight" fillColor={onAccentFill} contentColor={onAccent} onTap={this.onNextPage} />
+        <GlassPillButton label="下页" enabled={carouselPage < CAROUSEL_SLIDES.length - 1} trailingIcon="chevronRight" fillColor={onAccentFill} contentColor={onAccent} onTap={this.onNextPage} />
       </view>
     </LiquidGlass>;
   }

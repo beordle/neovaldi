@@ -62,16 +62,16 @@ class SpecControl extends EditingComponent<EditingViewModel, TextFieldInteractiv
 
 describe('the glass of a field being edited', () => {
   it('rises until the gap is between its bottom and the keyboard, and never sinks', () => {
-    expect(liftAbove({ top: 500, fieldBottom: 600 }, 0)).toBe(100 + GAP);
-    expect(liftAbove({ top: 500, fieldBottom: 600 }, 14)).toBe(114 + GAP);
-    expect(liftAbove({ top: 500, fieldBottom: 500 - GAP }, 0)).toBe(0);
-    expect(liftAbove({ top: 500, fieldBottom: 100 }, 14)).toBe(0);
+    expect(liftAbove({ top: 500, fieldBottom: 600, cover: 300 }, 0)).toBe(100 + GAP);
+    expect(liftAbove({ top: 500, fieldBottom: 600, cover: 300 }, 14)).toBe(114 + GAP);
+    expect(liftAbove({ top: 500, fieldBottom: 500 - GAP, cover: 300 }, 0)).toBe(0);
+    expect(liftAbove({ top: 500, fieldBottom: 100, cover: 300 }, 14)).toBe(0);
     expect(liftAbove(undefined, 14)).toBe(0);
   });
 
   it('stays where it is unless it is edited, and when it is told not to avoid the keyboard', () => {
     const control = new SpecControl();
-    control.keyboardStore.report({ top: 500, fieldBottom: 600 });
+    control.keyboardStore.report({ top: 500, fieldBottom: 600, cover: 300 });
     expect(control.surface().translationY).toBeCloseTo(0);
     control.element.onEditBegin();
     expect(control.surface().translationY).toBe(-100 - GAP);
@@ -79,7 +79,7 @@ describe('the glass of a field being edited', () => {
     expect(control.surface().translationY).toBeCloseTo(0);
 
     const still = new SpecControl({ avoidsKeyboard: false });
-    still.keyboardStore.report({ top: 500, fieldBottom: 600 });
+    still.keyboardStore.report({ top: 500, fieldBottom: 600, cover: 300 });
     still.element.onEditBegin();
     expect(still.surface().translationY).toBeCloseTo(0);
   });

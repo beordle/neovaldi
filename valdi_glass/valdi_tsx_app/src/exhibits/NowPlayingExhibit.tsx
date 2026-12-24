@@ -1,4 +1,4 @@
-import { GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
+import { GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
@@ -13,16 +13,12 @@ const { type } = GLASS_METRICS;
  */
 const ALBUM_ART = { from: '#FF5E62', to: '#FF9966', glyph: '#FFFFFF' };
 
-export interface NowPlayingViewModel extends ExhibitViewModel {
-  showActionToast: (message: string) => void;
-}
-
 interface NowPlayingState {
   isPlaying: boolean;
 }
 
 /** Mini player capsule, as a tab view's bottom accessory shows it. */
-export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingState> {
+export class NowPlayingExhibit extends Exhibit<ExhibitViewModel, NowPlayingState> {
   state: NowPlayingState = { isPlaying: true };
 
   protected memoryKey(): string {
@@ -30,9 +26,7 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
   }
 
   private onTogglePlaying = (): void => {
-    const playing = !this.state.isPlaying;
-    this.setState({ isPlaying: playing });
-    this.viewModel.showActionToast(playing ? '正在播放：Tahoe 26 Theme' : '播放已暂停');
+    this.setState({ isPlaying: !this.state.isPlaying });
   };
 
   onRender(): void {
@@ -73,6 +67,7 @@ export class NowPlayingExhibit extends Exhibit<NowPlayingViewModel, NowPlayingSt
       <GlassPressable
         width={38}
         height={38}
+        {...touchArea(38, 38)}
         borderRadius={pillRadius(38)}
         backgroundColor={s.isPlaying ? theme.accent : theme.controlFill}
         justifyContent="center"

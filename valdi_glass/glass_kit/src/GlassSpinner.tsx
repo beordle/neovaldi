@@ -36,10 +36,30 @@ export class GlassSpinner extends StatefulComponent<GlassSpinnerViewModel, Glass
 
   private readonly running = new GlassTask(this);
 
+  private turning = false;
+
   onCreate(): void {
+    this.start();
+  }
+
+  private start(): void {
+    this.turning = true;
     // The ring has to be on screen before there is anything to turn.
     this.running.after(0, this.run);
   }
+
+  // Out of sight the ring is taken down, and its turn with it; back in sight it starts another.
+  private onVisibilityChanged = (visible: boolean): void => {
+    if (visible === this.turning || this.isDestroyed()) {
+      return;
+    }
+    if (visible) {
+      this.start();
+    } else {
+      this.turning = false;
+      this.running.cancel();
+    }
+  };
 
   // Timed rather than chained to the animation's end: one that is skipped, as an element out of
   // view has its animations skipped, ends at once and would start the next without a pause.
@@ -51,6 +71,9 @@ export class GlassSpinner extends StatefulComponent<GlassSpinnerViewModel, Glass
   };
 
   onRender(): void {
-    <GlassIcon name="spinner" {...this.viewModel} rotation={this.state.turns * FULL_TURN} />;
+    const { marginLeft, marginRight, ...icon } = this.viewModel;
+    <layout marginLeft={marginLeft} marginRight={marginRight} onVisibilityChanged={this.onVisibilityChanged}>
+      <GlassIcon name="spinner" {...icon} rotation={this.state.turns * FULL_TURN} />
+    </layout>;
   }
 }

@@ -22,6 +22,8 @@ interface TextFieldState {
 export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState> {
   state: TextFieldState = { inputText: SAMPLE_TEXT, secure: false };
 
+  private clearedText = '';
+
   protected memoryKey(): string {
     return 'textField';
   }
@@ -34,10 +36,17 @@ export class TextFieldExhibit extends Exhibit<TextFieldViewModel, TextFieldState
     this.setState({ secure: !this.state.secure });
   };
 
+  /** Puts the cleared text back, before whatever was typed since. */
+  private onUndoClear = (): void => {
+    this.restoreState({ inputText: this.clearedText + this.state.inputText });
+    this.clearedText = '';
+  };
+
   private onClear = (): void => {
-    const previous = this.state.inputText;
+    // Tapped again on an empty field, it is still the text cleared last that undo brings back.
+    this.clearedText = this.state.inputText || this.clearedText;
     this.setState({ inputText: '' });
-    this.viewModel.showUndoToast('已清空输入框内容', () => this.restoreState({ inputText: previous }));
+    this.viewModel.showUndoToast('已清空输入框内容', this.onUndoClear);
   };
 
   onRender(): void {

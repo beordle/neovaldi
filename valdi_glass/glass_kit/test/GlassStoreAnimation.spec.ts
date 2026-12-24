@@ -176,11 +176,11 @@ describe('GlassKeyboardStore', () => {
     } as unknown as Component;
     new GlassStoreReader(owner, GlassKeyboardProvider).read();
 
-    keyboard.report({ top: 500, fieldBottom: 620 });
+    keyboard.report({ top: 500, fieldBottom: 620, cover: 300 });
     expect(animations).toEqual([GlassMotion.settle]);
     expect(renders).toBe(1);
     // The same keyboard reported again is no change.
-    keyboard.report({ top: 500, fieldBottom: 620 });
+    keyboard.report({ top: 500, fieldBottom: 620, cover: 300 });
     expect(renders).toBe(1);
     keyboard.report(undefined);
     expect(animations).toEqual([GlassMotion.settle, GlassMotion.settle]);

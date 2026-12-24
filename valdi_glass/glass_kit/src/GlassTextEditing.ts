@@ -2,7 +2,7 @@ import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementRef } from 'valdi_core/src/ElementRef';
 import { EditTextEvent, TextFieldInteractive, TextViewInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 import { GlassMaterial } from './GlassAttributes';
-import { GlassKeyboard, GlassKeyboardProvider } from './GlassKeyboard';
+import { GlassKeyboard, GlassKeyboardProvider, KEYBOARD_GAP } from './GlassKeyboard';
 import { GlassMaterials } from './GlassMaterials';
 import { GLASS_CONTROL_SIZES, GLASS_METRICS } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
@@ -10,8 +10,6 @@ import { GlassStoreReader, watchPartAway } from './GlassStore';
 import { GlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
-/** The space kept between a field being edited and the keyboard. */
-const KEYBOARD_GAP = GLASS_METRICS.space(3);
 /** The edge of the glass swells and brightens while the field is being edited. */
 const FOCUSED_OPTICS = { bevelWidth: 16, refractStrength: 18, rimIntensity: 1.45, edrSpecularGain: 2.1 };
 

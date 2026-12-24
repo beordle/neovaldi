@@ -40,12 +40,14 @@ interface ReactionBarState {
 export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarState> {
   state: ReactionBarState = { reactionIdx: 1, reactionHover: false, barWidth: 0 };
 
-  // Measured width of the bar; 0 until the first layout pass.
+  /** The emoji chosen when the finger landed, which a touch the page takes away goes back to. */
+  private indexAtTouch = 0;
 
-  // The bubble goes to the finger as it lands. The bar keeps the page still under a sliding finger.
+  // The bubble goes to the finger as it lands. A finger going up or down scrolls the page instead.
   private readonly drag = new DragGesture(this, {
-    claimsScroll: true,
+    axis: 'horizontal',
     onBegin: sample => {
+      this.indexAtTouch = this.state.reactionIdx;
       this.setState({ reactionIdx: this.emojiUnder(sample), reactionHover: true });
     },
     onMove: sample => {
@@ -57,6 +59,9 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
     },
     onEnd: () => {
       this.setState({ reactionHover: false });
+    },
+    onCancel: () => {
+      this.setState({ reactionHover: false, reactionIdx: this.indexAtTouch });
     },
   });
 
@@ -154,7 +159,7 @@ export class ReactionBarExhibit extends Exhibit<ExhibitViewModel, ReactionBarSta
             alignItems="center"
             scaleX={on ? SELECTED_SCALE : 1}
             scaleY={on ? SELECTED_SCALE : 1}
-            accessibilityCategory="button"
+            accessibilityCategory="radio"
             accessibilityLabel={em.name}
             accessibilityStateSelected={on}
             onTap={this.emojiHandlers[ei]}

@@ -8,12 +8,13 @@ import { ExhibitCard } from './ExhibitCard';
 const { spacing, type } = GLASS_METRICS;
 
 export interface MorphCapsuleViewModel extends ExhibitViewModel {
-  showActionToast: (message: string) => void;
   onToggleSheet: () => void;
 }
 
 interface MorphCapsuleState {
   toolbarExpanded: boolean;
+  /** What the last button tapped in the toolbar did. */
+  lastAction?: string;
 }
 
 /** A round button that grows into a toolbar and back, the way a matched glass effect morphs. */
@@ -25,13 +26,11 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
   }
 
   private onToggle = (): void => {
-    const expanded = !this.state.toolbarExpanded;
-    this.animateSpring({ toolbarExpanded: expanded });
-    this.viewModel.showActionToast(expanded ? '灵动胶囊已展开 (matchedGeometry)' : '灵动胶囊已收起');
+    this.animateSpring({ toolbarExpanded: !this.state.toolbarExpanded, lastAction: undefined });
   };
 
-  private onTapAurora = (): void => this.viewModel.showActionToast('动作：极光脉冲');
-  private onTapAirdrop = (): void => this.viewModel.showActionToast('动作：隔空投送');
+  private onTapAurora = (): void => this.setState({ lastAction: '动作：极光脉冲' });
+  private onTapAirdrop = (): void => this.setState({ lastAction: '动作：隔空投送' });
 
   onRender(): void {
     const s = this.state;
@@ -45,7 +44,7 @@ export class MorphCapsuleExhibit extends Exhibit<MorphCapsuleViewModel, MorphCap
       flexDirection="column"
     >
       <label {...type.title} value="glassEffectID · 灵动变形胶囊 (Icon ↔ Toolbar)" color={primaryText} marginBottom={4} />
-      <label {...type.caption} value="点击左侧圆形按钮，C++ AppleSpring 丝滑展开为工具栏" color={secondaryText} marginBottom={14} />
+      <label {...type.caption} value={s.lastAction ?? '点击左侧圆形按钮，C++ AppleSpring 丝滑展开为工具栏'} color={secondaryText} marginBottom={14} />
       <view flexDirection="row" alignItems="center" height={56}>
         <LiquidGlass
           width={s.toolbarExpanded ? 290 : 54}

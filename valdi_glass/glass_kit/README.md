@@ -324,7 +324,7 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassSlider value={this.state.volume} onChange={this.onVolume} onCommit={this.onVolumeCommit} />;
 ```
 
-要点：拥有者不必每次都把值喂回来，滑块在拥有者跟不上时自己保持手指下的值；触摸被周围的滚动拿走时，值回到手指落下时的值，不调用 `onCommit`（见第 12 节）。
+要点：拥有者不必每次都把值喂回来，滑块在拥有者跟不上时自己保持手指下的值；触摸被周围的滚动拿走时，值回到手指落下时的值，不调用 `onCommit`，改调 `onCancel`：自己另存着手指下那个值的拥有者在这里放掉它（见第 12 节）。
 
 键盘与读屏（四种滑块相同）：角色是 `input`，值是 `accessibilityValue`（百分数）；宿主把不编辑文字的 `input` 当作滑块（见第 16 节）。有键盘焦点时，上和朝布局方向的方向键加一步，另两个减一步，Home 到 0、End 到 1；一步是滑块自己的 `step`，没有就是轨道的二十分之一（`SLIDER_KEY_STEP`）。每次按键像一次抬手：先 `onChange` 再 `onCommit`。Enter 和空格对滑块不起作用。
 
@@ -400,7 +400,7 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassTabBar`、`GlassTabBarViewModel`、`GlassTabBarItem`
 
-浮动玻璃标签栏，玻璃透镜滑到选中的标签。占满父宽，各标签平分宽度。字段：`items`（`GlassTabBarItem`：`label`、`icon`（收起时显示在标签前；栏 `showsIcons` 时展开也显示）、`badged`（未选中时显示未读点）、`enabled`（`false` 时这一项变淡、不接点击））、`selectedIndex`、`onChange(index)`、`showsIcons`（展开的栏也在每个标签前画它的图标，与收起的胶囊同样的排法；默认 `false`，展开时只有文字）、`minimized`（收成只显示选中项的一个胶囊）、`onExpand`（点收起的胶囊）、`mergeGroup`、`glassMaterial`、`accessibilityLabel`（整个栏的；每个标签读自己的）。
+浮动玻璃标签栏，玻璃透镜滑到选中的标签。占满父宽，各标签平分宽度。字段：`onReselect(index)`（再点一次选中的标签，用来回到那一页的根）、`items`（`GlassTabBarItem`：`label`、`icon`（收起时显示在标签前；栏 `showsIcons` 时展开也显示）、`badged`（未选中时显示未读点）、`enabled`（`false` 时这一项变淡、不接点击））、`selectedIndex`、`onChange(index)`、`showsIcons`（展开的栏也在每个标签前画它的图标，与收起的胶囊同样的排法；默认 `false`，展开时只有文字）、`minimized`（收成只显示选中项的一个胶囊）、`onExpand`（点收起的胶囊）、`mergeGroup`、`glassMaterial`、`accessibilityLabel`（整个栏的；每个标签读自己的）。
 
 ```tsx
 <GlassTabBar items={TABS} selectedIndex={this.state.tab} onChange={this.onTabChange} />;
@@ -410,13 +410,15 @@ const colors = glassRoleColors(theme, 'destructive');
 
 ### `GlassTextField`、`GlassTextFieldViewModel`
 
-玻璃胶囊里的单行文本框，用平台的键盘和输入法：点哪里光标到哪里，组合中的文字带下划线显示。文字比框宽时横向滚动，光标总在视野里；编辑结束后回到开头。字段：`value`、`onChange(text)`、`onReturn(text)`（回车，之后停止编辑）、`onFocusChange(focused)`、`placeholder`、`secure`（每个字符显示圆点）、`avoidsKeyboard`（编辑时若键盘会盖住它，胶囊离位浮到键盘上方；默认开）、`enabled`、`glassMaterial`、`width`（默认 `'100%'`）、`marginTop`、`accessibilityLabel`（默认读 `placeholder`）；子元素是文字后的附件，如清除按钮。
+玻璃胶囊里的单行文本框，用平台的键盘和输入法：点哪里光标到哪里，组合中的文字带下划线显示。文字比框宽时横向滚动，光标总在视野里；编辑结束后回到开头。字段：`value`、`onChange(text)`、`onReturn(text)`（回车，之后停止编辑）、`onFocusChange(focused)`、`placeholder`、`secure`（每个字符显示圆点）、`contentType`（内容是什么，决定弹出哪种屏幕键盘：数字、邮箱、网址……）、`returnKeyText`（屏幕键盘回车键上写什么，如 `'search'`）、`avoidsKeyboard`（编辑时若键盘会盖住它，胶囊离位浮到键盘上方；默认开）、`enabled`、`glassMaterial`、`width`（默认 `'100%'`）、`marginTop`、`accessibilityLabel`（默认读 `placeholder`）；子元素是文字后的附件，如清除按钮。
 
 ```tsx
 <GlassTextField value={this.state.query} placeholder="搜索" onChange={this.onQueryChange} />;
 ```
 
 要点：胶囊高 50（`GLASS_CONTROL_SIZES.textField.height`）。避让键盘需要应用外层有 `GlassKeyboardProvider`，并由宿主上报键盘位置（见第 11 节）；没有它，`avoidsKeyboard` 不起作用。受控：`onChange` 里要更新 `value`。文本框所在的那部分离开屏幕时（`GlassPager` 换到别的页，或应用自己把外面的 `GlassPresenceStore` 设为假），编辑自动结束、键盘收起，`onFocusChange(false)` 照常报出；应用不用自己去结束它。
+
+点框里的附属按钮（清空、显示密文）不会结束编辑，键盘留着；点框外才结束。
 
 ### `GlassTextArea`、`GlassTextAreaViewModel`
 
@@ -657,7 +659,7 @@ private onSort = (sort: GlassTableSort): void => {
 
 从底边升起、报告一件事的胶囊，不占屏幕。字段：`open`、`onDismiss`（被向下扫走时；不给就不接拖动）、`message`、`action`（`GlassAction`，消息后面的小胶囊，如“撤销”；角色默认 `accent`）、`bottom`（离屏幕底边多远，放在停靠栏或标签栏上方）。
 
-要点：它不会自己离开，由拥有者在一段时间后或动作被选后关掉。消息区宽 180，提示条只说一件短事。
+要点：它不会自己离开，由拥有者在一段时间后或动作被选后关掉。消息区宽 180，提示条只说一件短事。外面有 `GlassKeyboardProvider` 时，屏幕键盘弹起，提示条改停在键盘和正在编辑的文本框之上。
 
 ### `GlassAnchor`、`GlassAnchorBounds`、`anchorOfTap`、`hangFrom`、`GlassAnchors`、`anchorsPresenting`、`resizeDismisses`
 
@@ -1161,7 +1163,7 @@ class CounterLabel extends Component {
 
 ### `GlassKeyboard`、`GlassKeyboardStore`、`GlassKeyboardProvider`
 
-`GlassKeyboard`：屏幕键盘和它正在输入的文本框，按宿主报告的：`top`（键盘上沿，自应用根的顶部向下量）、`fieldBottom`（被编辑文本框布局位置的下沿，同一坐标；按当前滚动算，但不含文本框自己的避让位移；文本框高到放不进键盘上方时，是光标那一行的下沿）。`GlassKeyboardStore` 在键盘弹起时装着它，收起时是 `undefined`；`report(keyboard)` 设置它，内容没变时保持原值；被编辑的文本框以 `GlassMotion.settle` 让开键盘和回位，在哪里调 `report` 都一样（包括 `onViewModelUpdate`）。`GlassKeyboardProvider` 在应用外层提供一次。
+`GlassKeyboard`：屏幕键盘和它正在输入的文本框，按宿主报告的：`top`（键盘上沿，自应用根的顶部向下量）、`fieldBottom`（被编辑文本框布局位置的下沿，同一坐标；按当前滚动算，但不含文本框自己的避让位移；文本框高到放不进键盘上方时，是光标那一行的下沿）、`cover`（键盘自根的底边向上盖住多高）。`GlassKeyboardStore` 在键盘弹起时装着它，收起时是 `undefined`；`report(keyboard)` 设置它，内容没变时保持原值；被编辑的文本框以 `GlassMotion.settle` 让开键盘和回位，在哪里调 `report` 都一样（包括 `onViewModelUpdate`）。`GlassKeyboardProvider` 在应用外层提供一次。
 
 ```tsx
 <GlassKeyboardProvider value={this.keyboardStore}>

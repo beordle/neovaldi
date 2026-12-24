@@ -16,6 +16,9 @@
 #include "valdi_core/cpp/Utils/LoggerUtils.hpp"
 #include "valdi_core/cpp/Utils/ValueMap.hpp"
 
+#include <string_view>
+#include <utility>
+
 namespace snap::drawing {
 
 static constexpr Color kDefaultPlaceholderColor = Color::makeARGB(0xFF, 0xB3, 0xB3, 0xB3);
@@ -170,6 +173,7 @@ void EditableTextLayerClass::bindAttributes(Valdi::AttributesBindingContext& bin
     BIND_BOOLEAN_ATTRIBUTE(EditableTextLayer, enabled, false);
     BIND_BOOLEAN_ATTRIBUTE(EditableTextLayer, closesWhenReturnKeyPressed, false);
     BIND_STRING_ATTRIBUTE(EditableTextLayer, returnType, false);
+    BIND_STRING_ATTRIBUTE(EditableTextLayer, returnKeyText, false);
     BIND_STRING_ATTRIBUTE(EditableTextLayer, textGravity, false);
     BIND_FUNCTION_ATTRIBUTE(EditableTextLayer, onChange);
     BIND_FUNCTION_ATTRIBUTE(EditableTextLayer, onEditBegin);
@@ -341,15 +345,66 @@ IMPLEMENT_COLOR_ATTRIBUTE(
     },
     { view.setCaretColor(std::nullopt); })
 
-// The password types hide what is typed. The others only pick a keyboard, which the text input host has no say in yet.
+// A name that is not one of them asks for nothing in particular.
+static TextInputContent inputContentOf(const Valdi::StringBox& name) {
+    static constexpr std::pair<std::string_view, TextInputContent> kNames[] = {
+        {"phoneNumber", TextInputContent::PhoneNumber},
+        {"email", TextInputContent::Email},
+        {"password", TextInputContent::Password},
+        {"url", TextInputContent::Url},
+        {"number", TextInputContent::Number},
+        {"numberDecimal", TextInputContent::NumberDecimal},
+        {"numberDecimalSigned", TextInputContent::NumberDecimalSigned},
+        {"passwordNumber", TextInputContent::PasswordNumber},
+        {"passwordVisible", TextInputContent::PasswordVisible},
+        {"noSuggestions", TextInputContent::NoSuggestions},
+    };
+    for (const auto& [known, content] : kNames) {
+        if (name.toStringView() == known) {
+            return content;
+        }
+    }
+    return TextInputContent::Default;
+}
+
+static TextInputReturnKey returnKeyOf(const Valdi::StringBox& name) {
+    static constexpr std::pair<std::string_view, TextInputReturnKey> kNames[] = {
+        {"done", TextInputReturnKey::Done},
+        {"go", TextInputReturnKey::Go},
+        {"join", TextInputReturnKey::Join},
+        {"next", TextInputReturnKey::Next},
+        {"search", TextInputReturnKey::Search},
+        {"send", TextInputReturnKey::Send},
+        {"continue", TextInputReturnKey::Continue},
+    };
+    for (const auto& [known, returnKey] : kNames) {
+        if (name.toStringView() == known) {
+            return returnKey;
+        }
+    }
+    return TextInputReturnKey::Default;
+}
+
+static void setInputContent(EditableTextLayer& view, TextInputContent content) {
+    auto traits = view.getTraits();
+    traits.content = content;
+    view.setTraits(traits);
+}
+
+static void setReturnKey(EditableTextLayer& view, TextInputReturnKey returnKey) {
+    auto traits = view.getTraits();
+    traits.returnKey = returnKey;
+    view.setTraits(traits);
+}
+
 IMPLEMENT_STRING_ATTRIBUTE(
     EditableTextLayer,
     contentType,
     {
-        view.setSecure(value == "password" || value == "passwordNumber");
+        setInputContent(view, inputContentOf(value));
         return Valdi::Void();
     },
-    { view.setSecure(false); })
+    { setInputContent(view, TextInputContent::Default); })
 
 // The field's own focus and edits fire these, which happens only under a root with a text input host.
 IMPLEMENT_BOOLEAN_ATTRIBUTE(
@@ -379,16 +434,28 @@ IMPLEMENT_BOOLEAN_ATTRIBUTE(
     },
     { view.setClosesWhenReturnKeyPressed(closesWhenReturnKeyPressedByDefault()); })
 
-// What the return key is called is up to the text input host's keyboard. Here it says whether a textview takes newlines;
-// a textfield never does.
+// A textview's: any but 'linereturn' names the return key, which then types no newline. A textfield never takes one.
 IMPLEMENT_STRING_ATTRIBUTE(
     EditableTextLayer,
     returnType,
     {
         view.setAcceptsNewlines(value == "linereturn");
+        setReturnKey(view, returnKeyOf(value));
         return Valdi::Void();
     },
-    { view.setAcceptsNewlines(true); })
+    {
+        view.setAcceptsNewlines(true);
+        setReturnKey(view, TextInputReturnKey::Default);
+    })
+
+IMPLEMENT_STRING_ATTRIBUTE(
+    EditableTextLayer,
+    returnKeyText,
+    {
+        setReturnKey(view, returnKeyOf(value));
+        return Valdi::Void();
+    },
+    { setReturnKey(view, TextInputReturnKey::Default); })
 
 IMPLEMENT_STRING_ATTRIBUTE(
     EditableTextLayer,

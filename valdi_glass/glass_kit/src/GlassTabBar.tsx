@@ -35,6 +35,8 @@ export interface GlassTabBarViewModel {
    * does in answer, such as showing another page, is not part of that motion.
    */
   onChange: (index: number) => void;
+  /** Called when the selected tab is tapped again, which goes back to the root of its page. */
+  onReselect?: (index: number) => void;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   theme?: GlassTheme;
   /** What a screen reader says of the bar as a whole; each tab says its own label. */
@@ -184,6 +186,7 @@ export class GlassTabBar extends StatefulComponent<GlassTabBarViewModel, GlassTa
 
   private onSelect = (index: number): void => {
     if (index === this.viewModel.selectedIndex) {
+      this.viewModel.onReselect?.(index);
       return;
     }
     this.animate(GlassMotion.select, () => {

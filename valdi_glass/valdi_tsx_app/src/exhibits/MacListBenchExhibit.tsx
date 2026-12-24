@@ -1,6 +1,7 @@
 import { GlassDeferred } from 'glass_kit/src/GlassDeferred';
 import { GlassScrollActivity } from 'glass_kit/src/GlassInteraction';
-import { concentricRadius, GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GlassTask } from 'glass_kit/src/GlassLifetime';
+import { concentricRadius, GLASS_METRICS, touchExtension } from 'glass_kit/src/GlassMetrics';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassIcon, GlassIconName } from 'glass_kit/src/GlassIcon';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
@@ -68,6 +69,8 @@ const SCOPE_CATEGORIES: Array<{ label: string; id: number }> = [
   { label: '核心', id: 2 },
 ];
 
+/** Height of a row inside an open folder of the outline. */
+const OUTLINE_CHILD_HEIGHT = 32;
 /** Rows in the settings stream below the outline and the table. */
 const STREAM_ROW_COUNT = 108;
 /** Row ids of the stream start above the table's, so one selection covers both lists. */
@@ -93,6 +96,8 @@ interface MacListBenchState {
   tableSelectedId: number;
   outlineOpenMask: number; // one bit per outline folder, set while it is open
   sidebarCat: number;      // 0=all, otherwise the category shown
+  /** Where the list was scrolled to when the exhibit left the screen. */
+  listY: number;
 }
 
 /**
@@ -111,14 +116,16 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
     tableSelectedId: 3,
     outlineOpenMask: 3,
     sidebarCat: 0,
+    listY: 0,
   };
 
   private readonly scrollRef = new ElementRef();
   private scrollY = 0;
+  private readonly returning = new GlassTask(this);
 
   private readonly categoryHandlers = SCOPE_CATEGORIES.map(cat => () => this.setState({ sidebarCat: cat.id }));
   private readonly folderHandlers = OUTLINE_FOLDERS.map((_, index) => () => {
-    this.setState({ outlineOpenMask: this.state.outlineOpenMask ^ (1 << index) });
+    this.animateSpring({ outlineOpenMask: this.state.outlineOpenMask ^ (1 << index) });
   });
   private readonly sortHandlers = [0, 1, 2].map(col => () => {
     if (this.state.tableSortCol === col) {
@@ -136,8 +143,20 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
     return 'macListBench';
   }
 
+  protected restingState(): Partial<MacListBenchState> {
+    return { listY: this.scrollY };
+  }
+
   onCreate(): void {
     super.onCreate();
+    const { listY } = this.state;
+    if (listY > 0) {
+      // Back where it was, once there is a list to scroll.
+      this.returning.after(0, () => {
+        this.scrollY = listY;
+        this.scrollRef.single()?.setAttributes({ contentOffsetX: 0, contentOffsetY: listY, contentOffsetAnimated: false });
+      });
+    }
     MAC_TABLE_ROWS.forEach(row => {
       this.tableRowHandlers[row.id] = () => this.setState({ tableSelectedId: row.id });
     });
@@ -181,6 +200,12 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
       contentOffsetAnimated: true,
     });
   };
+
+  /** What a screen reader says of a column's header: the way the table is sorted by it, if it is. */
+  private sortValue(col: number): string {
+    const { tableSortCol, tableSortAsc } = this.state;
+    return tableSortCol === col ? (tableSortAsc ? '升序' : '降序') : '';
+  }
 
   onRender(): void {
     const s = this.state;
@@ -267,6 +292,7 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
                   alignItems="center"
                   paddingLeft={12}
                   paddingRight={14}
+                  accessibilityValue={open ? '已展开' : '已收起'}
                   onTap={this.folderHandlers[fi]}
                 >
                   <view width={height.well} height={height.well} borderRadius={radius.well} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={10}>
@@ -277,15 +303,23 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
                     <label {...type.caption} value={folder.sub} color={secondaryText} width="100%" />
                   </view>
                   <label {...type.label} value={`${folder.children.length}`} textAlign="right" color={secondaryText} width={22} marginRight={6} />
-                  <GlassIcon name={open ? 'chevronDown' : 'chevronRight'} size={14} color={secondaryText} />
+                  <GlassIcon name="chevronRight" size={14} color={secondaryText} rotation={open ? Math.PI / 2 : 0} />
                 </GlassPressable>
 
-                {open ? (
-                  <view flexDirection="column" width="100%" paddingBottom={4}>
+                {/* The children stay mounted, so that they fade as the folder closes over them. */}
+                  <view
+                    flexDirection="column"
+                    width="100%"
+                    height={open ? folder.children.length * OUTLINE_CHILD_HEIGHT + 4 : 0}
+                    opacity={open ? 1 : 0}
+                    slowClipping={true}
+                    accessibilityNavigation={open ? undefined : 'ignored'}
+                  >
                     {folder.children.forEach((ch) => {
                       <view
                         width="100%"
-                        height={32}
+                        height={OUTLINE_CHILD_HEIGHT}
+                        flexShrink={0}
                         flexDirection="row"
                         alignItems="center"
                         paddingLeft={48}
@@ -296,7 +330,6 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
                       </view>;
                     })}
                   </view>
-                ) : undefined}
               </view>;
             })}
           </ExhibitCard>
@@ -325,19 +358,19 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
               paddingRight={10}
               marginBottom={2}
             >
-              <GlassPressable flexGrow={1} flexShrink={1} height={26} flexDirection="row" alignItems="center" onTap={this.sortHandlers[0]}>
+              <GlassPressable flexGrow={1} flexShrink={1} height={26} flexDirection="row" alignItems="center" touchAreaExtensionTop={touchExtension(26)} accessibilityValue={this.sortValue(0)} onTap={this.sortHandlers[0]}>
                 <label {...type.captionStrong} value="进程名称" color={s.tableSortCol === 0 ? primaryText : secondaryText} />
                 {s.tableSortCol === 0 ? (
                   <GlassIcon name={s.tableSortAsc ? 'arrowUp' : 'arrowDown'} size={13} color={primaryText} marginLeft={3} />
                 ) : undefined}
               </GlassPressable>
-              <GlassPressable width={64} height={26} flexDirection="row" justifyContent="flex-end" alignItems="center" marginRight={8} onTap={this.sortHandlers[1]}>
+              <GlassPressable width={64} height={26} flexDirection="row" justifyContent="flex-end" alignItems="center" marginRight={8} touchAreaExtensionTop={touchExtension(26)} accessibilityValue={this.sortValue(1)} onTap={this.sortHandlers[1]}>
                 <label {...type.captionStrong} value="GPU" color={s.tableSortCol === 1 ? primaryText : secondaryText} />
                 {s.tableSortCol === 1 ? (
                   <GlassIcon name={s.tableSortAsc ? 'arrowUp' : 'arrowDown'} size={13} color={primaryText} marginLeft={3} />
                 ) : undefined}
               </GlassPressable>
-              <GlassPressable width={58} height={26} flexDirection="row" justifyContent="flex-end" alignItems="center" onTap={this.sortHandlers[2]}>
+              <GlassPressable width={58} height={26} flexDirection="row" justifyContent="flex-end" alignItems="center" touchAreaExtensionTop={touchExtension(26)} accessibilityValue={this.sortValue(2)} onTap={this.sortHandlers[2]}>
                 <label {...type.captionStrong} value="内存" color={s.tableSortCol === 2 ? primaryText : secondaryText} />
                 {s.tableSortCol === 2 ? (
                   <GlassIcon name={s.tableSortAsc ? 'arrowUp' : 'arrowDown'} size={13} color={primaryText} marginLeft={3} />
@@ -405,6 +438,7 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
                   alignItems="center"
                   paddingLeft={12}
                   paddingRight={14}
+                  accessibilityStateSelected={isPicked}
                   onTap={this.streamRowHandlers[idx]}
                 >
                   <view width={height.well} height={height.well} borderRadius={radius.well} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={11}>
@@ -415,7 +449,9 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
                     <label {...type.caption} value={item.sub} color={secondaryText} width="100%" />
                   </view>
                   <label {...type.label} value={item.meta} textAlign="right" color={secondaryText} width={44} marginRight={4} />
-                  <GlassIcon name="chevronRight" size={14} color={secondaryText} marginRight={-4} />
+                  <layout width={14} marginRight={-4}>
+                    {isPicked ? <GlassIcon name="check" size={14} color={primaryText} /> : undefined}
+                  </layout>
                 </LiquidGlass>
               ) : (
                 <GlassPressable
@@ -428,6 +464,7 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
                   alignItems="center"
                   paddingLeft={12}
                   paddingRight={14}
+                  accessibilityStateSelected={isPicked}
                   onTap={this.streamRowHandlers[idx]}
                 >
                   <view width={height.well} height={height.well} borderRadius={radius.well} backgroundColor={platterFill} justifyContent="center" alignItems="center" marginRight={12}>
@@ -435,7 +472,9 @@ export class MacListBenchExhibit extends Exhibit<MacListBenchViewModel, MacListB
                   </view>
                   <label {...type.body} value={item.title} color={primaryText} flexGrow={1} flexShrink={1} />
                   <label {...type.caption} value={`#${rowNum}`} textAlign="right" color={secondaryText} width={36} marginRight={4} />
-                  <GlassIcon name="chevronRight" size={14} color={secondaryText} marginRight={-4} />
+                  <layout width={14} marginRight={-4}>
+                    {isPicked ? <GlassIcon name="check" size={14} color={primaryText} /> : undefined}
+                  </layout>
                 </GlassPressable>
               )}
             </GlassDeferred>;

@@ -33,6 +33,7 @@ export interface GalleryOverlaysViewModel {
   rootWidth: number;
   rootHeight: number;
   bannerOpen: boolean;
+  bannerTitle: string;
   undoToastOpen: boolean;
   undoToastMsg: string;
   undoToastCanUndo: boolean;
@@ -42,8 +43,8 @@ export interface GalleryOverlaysViewModel {
   onPresent: (overlay: OverlayId, motion?: SpringAnimationOptions) => void;
   /** Dismisses the presented overlay, on `motion` if given. */
   onDismiss: (motion?: SpringAnimationOptions) => void;
-  /** Drops the banner in, dismissing the presented overlay as it does. */
-  onShowBanner: () => void;
+  /** Drops the banner in with `title`, dismissing the presented overlay as it does. */
+  onShowBanner: (title: string) => void;
   onDismissBanner: () => void;
   onSelectTheme: (index: number) => void;
   /** Dismisses the presented overlay and puts every optical setting back to its default. */
@@ -72,6 +73,11 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
   private onOpenMaterialSheet = (): void => {
     this.viewModel.onPresent('sheet');
   };
+
+  // The gallery has nothing to enable, export or apply: the banner says which action was chosen.
+  private onConfirmAlert = (): void => this.viewModel.onShowBanner('演示：已确认启用材质');
+  private onExport = (): void => this.viewModel.onShowBanner('演示：选择了导出快照');
+  private onApplyPreview = (): void => this.viewModel.onShowBanner('演示：选择了应用至全局');
 
   onRender(): void {
     const vm = this.viewModel;
@@ -107,19 +113,19 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
         onOpenMaterialSheet={this.onOpenMaterialSheet}
       />
       <MaterialSheet open={presented === 'sheet'} bottomInset={insets.bottomInset} onDismiss={this.onDismissSheet} />
-      <NotificationBanner open={vm.bannerOpen} top={insets.bannerTop} onDismiss={vm.onDismissBanner} />
-      <AlertOverlay open={presented === 'alert'} onDismiss={this.onDismiss} onConfirm={vm.onShowBanner} />
+      <NotificationBanner open={vm.bannerOpen} title={vm.bannerTitle} top={insets.bannerTop} onDismiss={vm.onDismissBanner} />
+      <AlertOverlay open={presented === 'alert'} onDismiss={this.onDismiss} onConfirm={this.onConfirmAlert} />
       <ActionSheetOverlay
         open={presented === 'actionSheet'}
         bottomInset={insets.bottomInset}
         onDismiss={this.onDismiss}
-        onExport={vm.onShowBanner}
+        onExport={this.onExport}
         onResetOptics={vm.onResetOptics}
       />
       <PreviewMenuOverlay
         open={presented === 'previewMenu'}
         onDismiss={this.onDismiss}
-        onApply={vm.onShowBanner}
+        onApply={this.onApplyPreview}
         onSelectTheme={vm.onSelectTheme}
       />
       <NavDetailOverlay

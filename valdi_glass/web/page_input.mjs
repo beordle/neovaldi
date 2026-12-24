@@ -52,6 +52,11 @@ export function createPointerInput({ mod, canvas, viewport }) {
     mod._neovaldi_pointer_event(POINTER_DOWN, p.x, p.y, ev.timeStamp || performance.now());
   });
 
+  // The browser would take the focus from the control text is typed into, and put the keyboard
+  // away, at any press on the canvas, which has nothing to focus. Which presses end the editing
+  // is the engine's to say.
+  canvas.addEventListener('mousedown', (ev) => ev.preventDefault());
+
   // A touch panel reports moves faster than the screen refreshes, and each one handed to
   // the engine re-renders the app. Only the newest move matters for the next frame, so
   // moves are held and the latest is delivered once per frame, before the engine steps.

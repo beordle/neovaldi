@@ -12,7 +12,8 @@ namespace snap::drawing {
 TapGestureRecognizer::TapGestureRecognizer(size_t numberOfTapsRequired,
                                            const GesturesConfiguration& gesturesConfiguration)
     : _numberOfTapsRequired(numberOfTapsRequired),
-      _pressTimeout(gesturesConfiguration.doubleTapTimeout),
+      _pressTimeout(numberOfTapsRequired == 1 ? gesturesConfiguration.singleTapTimeout :
+                                                gesturesConfiguration.doubleTapTimeout),
       _tapShiftTolerance(gesturesConfiguration.dragTouchSlop) {}
 
 TapGestureRecognizer::~TapGestureRecognizer() = default;
@@ -36,7 +37,7 @@ void TapGestureRecognizer::onUpdate(const TouchEvent& event) {
             return;
         }
         auto duration = event.getTime().durationSince(firstEvent.getTime());
-        if (duration >= _pressTimeout) {
+        if (_pressTimeout.has_value() && duration >= *_pressTimeout) {
             transitionToState(GestureRecognizerStateFailed);
             return;
         }

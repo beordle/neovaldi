@@ -48,7 +48,7 @@ export class ProgressExhibit extends Exhibit<ExhibitViewModel, ProgressState> {
           </layout>
         </view>
         <view flexDirection="row" alignItems="center">
-          <GlassPillButton label="+25%" marginRight={spacing.rowGap} onTap={this.onAdvance} />
+          <GlassPillButton label="+25%" enabled={progressVal < 1} marginRight={spacing.rowGap} onTap={this.onAdvance} />
           <GlassPillButton label="重置" onTap={this.onReset} />
         </view>
       </view>

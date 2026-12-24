@@ -33,7 +33,6 @@ const DOCK_TABS_BADGED: GlassTabBarItem[] = DOCK_TABS.map((tab, index) => (index
 
 /** Search filters and the material each one switches the glass to. */
 const SEARCH_FILTERS: Array<{ tag: string; material: number }> = [
-  { tag: '全部', material: 0 },
   { tag: '液态', material: 0 },
   { tag: '晶体', material: 1 },
   { tag: '玉石', material: 2 },
@@ -51,12 +50,11 @@ export interface GalleryDockViewModel {
   onCloseSearch: () => void;
   /** Opens the material sheet, or closes it if it is open. */
   onToggleSheet: () => void;
-  /** Replaces the status line under the button styles exhibit. */
-  showActionToast: (message: string) => void;
+  /** The tab showing was tapped again. */
+  onReselectTab: (index: number) => void;
 }
 
 interface GalleryDockState {
-  searchFilter: string;
   /** Width of the dock, and where its search button is in it: what the search pill grows from. Zero until laid out. */
   rowWidth: number;
   searchButton: { x: number; width: number; height: number };
@@ -67,7 +65,7 @@ interface GalleryDockState {
  * buttons in one merge group, and the search pill that takes their place while searching.
  */
 export class GalleryDock extends StatefulComponent<GalleryDockViewModel, GalleryDockState> {
-  state: GalleryDockState = { searchFilter: SEARCH_FILTERS[0].tag, rowWidth: 0, searchButton: { x: 0, width: 0, height: 0 } };
+  state: GalleryDockState = { rowWidth: 0, searchButton: { x: 0, width: 0, height: 0 } };
 
   private readonly themeSource = new GlassThemeSource(this);
   private readonly opticsSource = new GalleryOpticsSource(this);
@@ -75,11 +73,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
   private readonly pullMenuSource = new PullMenuSource(this);
 
   private readonly filterHandlers = SEARCH_FILTERS.map(filter => () => {
-    this.animate(GlassMotion.settle, () => {
-      this.setState({ searchFilter: filter.tag });
-      this.opticsSource.store?.selectMaterial(filter.material);
-      this.viewModel.showActionToast(`搜索筛选：${filter.tag}`);
-    });
+    this.animate(GlassMotion.settle, () => this.opticsSource.store?.selectMaterial(filter.material));
   });
 
   private onRowLayout = (frame: ElementFrame): void => {
@@ -99,7 +93,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
     const { insets, activeTab, tabMinimized, searchExpanded } = this.viewModel;
     const theme = this.themeSource.resolve();
     const { controlFill, primaryText, secondaryText } = theme;
-    const { activeMaterial } = this.opticsSource.resolve();
+    const { activeMaterial, materialIndex } = this.opticsSource.resolve();
     const badged = this.pullMenuSource.resolve().badgeCount > 0;
     const { rowWidth, searchButton } = this.state;
     const openWidth = Math.min(rowWidth, SEARCH_WIDTH);
@@ -136,6 +130,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
             items={badged ? DOCK_TABS_BADGED : DOCK_TABS}
             selectedIndex={activeTab}
             onChange={this.viewModel.onSelectTab}
+            onReselect={this.viewModel.onReselectTab}
             minimized={tabMinimized}
             onExpand={this.viewModel.onExpandTabBar}
             mergeGroup={DOCK_MERGE_GROUP}
@@ -181,7 +176,7 @@ export class GalleryDock extends StatefulComponent<GalleryDockViewModel, Gallery
         <GlassIcon name="search" size={20} color={secondaryText} marginRight={8} />
         <view flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} flexBasis={0} height={height.pill}>
           {SEARCH_FILTERS.forEach((filter, fi) => {
-            const selected = this.state.searchFilter === filter.tag;
+            const selected = materialIndex === filter.material;
             <GlassPillButton
               label={filter.tag}
               role={selected ? 'accent' : 'normal'}

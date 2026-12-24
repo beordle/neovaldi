@@ -31,6 +31,7 @@
 #include "snap_drawing/cpp/Layers/Interfaces/ITextInputHost.hpp"
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
 #include "snap_drawing/cpp/Resources.hpp"
+#include "snap_drawing/cpp/Touches/GesturesConfiguration.hpp"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
 #include "snap_drawing/cpp/Text/GlassFontManager.hpp"
 #include "snap_drawing/cpp/Touches/TouchEvent.hpp"
@@ -311,7 +312,7 @@ public:
         if (_platform != nullptr) {
             const auto selection = session->getInitialSelection();
             _platform->beginTextInput(
-                session->getInitialText(), {selection.start, selection.end}, kindOf(*session));
+                session->getInitialText(), {selection.start, selection.end}, fieldOf(*session));
         }
     }
 
@@ -341,6 +342,12 @@ public:
         }
     }
 
+    void setTraits(const Valdi::Ref<snap::drawing::TextInputSession>& session) override {
+        if (_session == session && _platform != nullptr) {
+            _platform->setTextInputField(fieldOf(*session));
+        }
+    }
+
     const Valdi::Ref<snap::drawing::TextInputSession>& session() const {
         return _session;
     }
@@ -361,11 +368,12 @@ public:
     }
 
 private:
-    static TextInputKind kindOf(const snap::drawing::TextInputSession& session) {
-        if (session.isSecure()) {
-            return TextInputKind::Password;
-        }
-        return session.isMultiline() ? TextInputKind::Multiline : TextInputKind::SingleLine;
+    static TextInputField fieldOf(const snap::drawing::TextInputSession& session) {
+        const auto& traits = session.getTraits();
+        const auto kind = traits.isSecure()      ? TextInputKind::Password :
+                          session.isMultiline() ? TextInputKind::Multiline :
+                                                  TextInputKind::SingleLine;
+        return {kind, traits};
     }
 
     // Which field is edited is part of the metrics (SurfaceMetrics::editingFieldBottom). They
@@ -675,7 +683,10 @@ bool EngineSession::boot() {
     _fontManager = Valdi::makeShared<snap::drawing::GlassFontManager>(
         *_logger, /*enableTextShaperCache=*/true, _emojiSprites);
     _fontManager->load();
-    _resources = Valdi::makeShared<snap::drawing::Resources>(_fontManager, _metrics.density, *_logger);
+    // A press is a tap however long it is held, as it is for a system button.
+    auto gestures = snap::drawing::GesturesConfiguration::getDefault();
+    gestures.singleTapTimeout = std::nullopt;
+    _resources = Valdi::makeShared<snap::drawing::Resources>(_fontManager, _metrics.density, gestures, *_logger);
     _viewManager =
         Valdi::makeShared<snap::drawing::SnapDrawingViewManager>(_resources, _platform->platformType());
     _layerRoot = snap::drawing::makeLayer<snap::drawing::LayerRoot>(_resources);
@@ -1139,6 +1150,25 @@ Valdi::Ref<Valdi::ViewNode> pressableAt(snap::drawing::LayerRoot& layerRoot, con
     return nullptr;
 }
 
+// Whether a press at `point` would act on something beside `field` in the element holding both.
+bool pressesBeside(snap::drawing::LayerRoot& layerRoot,
+                   const snap::drawing::Point& point,
+                   const Valdi::Ref<snap::drawing::Layer>& field) {
+    auto pressed = pressableAt(layerRoot, point);
+    if (pressed == nullptr || field == nullptr) {
+        return false;
+    }
+    const auto holder = Valdi::castOrNull<snap::drawing::Layer>(field->getParent());
+    // From the layer touched up: the pressable one has to come before the holder.
+    auto layer = layerRoot.getContentLayer()->getLayerAtPoint(point);
+    auto passedPressable = false;
+    while (layer != nullptr && layer != holder) {
+        passedPressable = passedPressable || snap::drawing::valdiViewNodeFromLayer(*layer) == pressed;
+        layer = Valdi::castOrNull<snap::drawing::Layer>(layer->getParent());
+    }
+    return layer != nullptr && passedPressable;
+}
+
 // Whether a touch at `point` lands on `target`, on something inside it, or on something beside
 // it in the same parent: a control's own lens or thumb lying over one of its parts does not put
 // the part out of reach, where a sheet or a scrim over the page does.
@@ -1187,8 +1217,14 @@ void EngineSession::onPointerDown(float xPts, float yPts) {
     _focusRequest = std::nullopt;
     const auto point = snap::drawing::Point::make(xPts, yPts);
     // A press outside the field being edited ends the editing, and with it the on-screen keyboard.
+    // One on a button in the same capsule, which clears the text or shows it, does not.
     if (const auto session = _textInput->session(); session != nullptr) {
         const auto fieldFrame = session->getFieldFrame();
+        if (!fieldFrame.isEmpty() && !fieldFrame.contains(point) &&
+            pressesBeside(*_layerRoot, point, session->getFieldLayer())) {
+            // The field keeps the focus too: a platform's control that lost it would end the editing.
+            return;
+        }
         if (fieldFrame.isEmpty() || !fieldFrame.contains(point)) {
             session->cancel();
         }

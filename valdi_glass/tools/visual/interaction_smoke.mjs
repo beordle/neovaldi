@@ -670,6 +670,20 @@ const CATALOGUE = {
 const isEditing = session => session.page.evaluate(() => document.activeElement?.matches('#text-input, #text-area') ?? false);
 
 const TEXT_FIELD_PHONE = [
+  ['accessories-keep-editing', async session => {
+    const control = () => session.page.evaluate(() => ({ type: document.activeElement.type, hint: document.activeElement.enterKeyHint }));
+    await session.tap('文本输入');
+    await session.waitFor(() => isEditing(session), 4000, 100, 'the field to be edited');
+    for (const type of ['password', 'text']) {
+      await session.tap('密文');
+      await session.waitFor(async () => (await control()).type === type, 4000, 100, `the control to become a ${type} one`);
+    }
+    await session.tap('清空');
+    await session.waitFor(async () => (await session.find('文本输入')).value === '', 4000, 100, 'the field to be cleared');
+    await session.page.keyboard.type('ok');
+    await session.waitFor(async () => (await session.find('文本输入')).value === 'ok', 4000, 100, 'letters typed after clearing to reach the field');
+    return 'hiding, showing and clearing the text left the field being edited';
+  }],
   ['tab-switch-ends-editing', async (session, id) => {
     await session.tap('文本输入');
     await session.waitFor(() => isEditing(session), 4000, 100, 'the field to be edited');

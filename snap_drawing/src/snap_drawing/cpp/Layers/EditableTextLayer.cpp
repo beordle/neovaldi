@@ -89,12 +89,12 @@ TextInputRange clampRange(TextInputRange range, int32_t length) {
 TextInputSession::TextInputSession(const Valdi::Weak<EditableTextLayer>& layer,
                                    const Valdi::StringBox& text,
                                    TextInputRange selection,
-                                   bool secure,
+                                   TextInputTraits traits,
                                    bool multiline)
     : _layer(layer),
       _initialText(text),
       _initialSelection(selection),
-      _secure(secure),
+      _traits(traits),
       _multiline(multiline) {
 }
 
@@ -112,8 +112,8 @@ TextInputRange TextInputSession::getInitialSelection() const {
     return _initialSelection;
 }
 
-bool TextInputSession::isSecure() const {
-    return _secure;
+const TextInputTraits& TextInputSession::getTraits() const {
+    return _traits;
 }
 
 bool TextInputSession::isMultiline() const {
@@ -134,6 +134,10 @@ void TextInputSession::replaceText(const Valdi::StringBox& text) {
 Rect TextInputSession::getFieldFrame() const {
     auto layer = activeLayer();
     return layer != nullptr ? layer->getFrameInRoot() : Rect::makeEmpty();
+}
+
+Valdi::Ref<EditableTextLayer> TextInputSession::getFieldLayer() const {
+    return activeLayer();
 }
 
 Rect TextInputSession::getFieldLayoutFrame() const {
@@ -281,15 +285,23 @@ TextInputRange EditableTextLayer::getComposingRange() const {
     return _composing;
 }
 
-void EditableTextLayer::setSecure(bool secure) {
-    if (_secure != secure) {
-        _secure = secure;
+void EditableTextLayer::setTraits(TextInputTraits traits) {
+    if (_traits == traits) {
+        return;
+    }
+    const auto securityChanged = _traits.isSecure() != traits.isSecure();
+    _traits = traits;
+    if (securityChanged) {
         updateDisplayedText();
+    }
+    if (_session != nullptr) {
+        _session->_traits = traits;
+        _sessionHost->setTraits(_session);
     }
 }
 
-bool EditableTextLayer::isSecure() const {
-    return _secure;
+const TextInputTraits& EditableTextLayer::getTraits() const {
+    return _traits;
 }
 
 void EditableTextLayer::setCaretColor(std::optional<Color> caretColor) {
@@ -461,7 +473,7 @@ void EditableTextLayer::updateDisplayedText() {
         _textLayer->setTextColor(_textColor);
         if (_attributedValue != nullptr) {
             _textLayer->setAttributedText(_attributedValue);
-        } else if (_secure) {
+        } else if (_traits.isSecure()) {
             std::string bullets;
             const auto length = utf16Length(_value.toStringView());
             bullets.reserve(static_cast<size_t>(length) * kSecureBullet.size());
@@ -627,7 +639,7 @@ void EditableTextLayer::beginEditing() {
     }
     _focusPending = false;
     _selection = clampRange(_selection, utf16Length(_value.toStringView()));
-    _session = Valdi::makeShared<TextInputSession>(Valdi::weakRef(this), _value, _selection, _secure, wraps());
+    _session = Valdi::makeShared<TextInputSession>(Valdi::weakRef(this), _value, _selection, _traits, wraps());
     _sessionHost = Valdi::Ref<ITextInputHost>(host);
     _followsCaret = true;
     layoutTextLayer();

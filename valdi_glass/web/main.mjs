@@ -67,7 +67,7 @@ async function boot(showFailure) {
     mod,
     inputEl: document.getElementById('text-input'),
     textareaEl: document.getElementById('text-area'),
-    viewport,
+    keyboard: viewportFollower,
   });
   const input = createPointerInput({ mod, canvas, viewport });
   createKeyboardInput({ mod, textInput, mirrorRoot });

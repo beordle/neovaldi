@@ -1,4 +1,9 @@
-import { EditTextEvent, TextFieldInteractive } from 'valdi_tsx/src/NativeTemplateElements';
+import {
+  EditTextEvent,
+  TextFieldContentType,
+  TextFieldInteractive,
+  TextFieldReturnKeyText,
+} from 'valdi_tsx/src/NativeTemplateElements';
 import { GLASS_CONTROL_SIZES, pillRadius } from './GlassMetrics';
 import { LiquidGlass } from './GlassSurface';
 import { EditingComponent, EditingViewModel } from './GlassTextEditing';
@@ -10,6 +15,10 @@ export interface GlassTextFieldViewModel extends EditingViewModel {
   onReturn?: (text: string) => void;
   /** Shows a bullet for each character, as a password field does. */
   secure?: boolean;
+  /** What the text is, which picks the on-screen keyboard: digits, an address. Not used while `secure`. */
+  contentType?: TextFieldContentType;
+  /** What the return key of the on-screen keyboard says. */
+  returnKeyText?: TextFieldReturnKeyText;
 }
 
 /**
@@ -38,7 +47,8 @@ export class GlassTextField extends EditingComponent<GlassTextFieldViewModel, Te
       <textfield
         ref={this.input}
         {...this.textAttributes(theme)}
-        contentType={this.viewModel.secure ? 'password' : 'default'}
+        contentType={this.viewModel.secure ? 'password' : this.viewModel.contentType ?? 'default'}
+        returnKeyText={this.viewModel.returnKeyText}
         height={FIELD_HEIGHT}
         onReturn={this.onReturn}
       />
