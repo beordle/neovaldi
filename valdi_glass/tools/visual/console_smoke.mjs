@@ -13,7 +13,7 @@ if (!baseUrl || !outDir) {
 
 const middle = [PHONE.width / 2, PHONE.height / 2];
 const browser = await launchBrowser();
-const s = await Session.open(browser, baseUrl, PHONE, { outDir, query: 'screen=console' });
+const s = await Session.open(browser, baseUrl, PHONE, { outDir, query: 'screen=console', frameMs: 34 });
 const failures = [];
 let count = 0;
 let last = 'opening';

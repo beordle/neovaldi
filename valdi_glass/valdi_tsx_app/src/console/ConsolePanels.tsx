@@ -280,8 +280,9 @@ export class DangerPanel extends StatefulComponent<
     begins: 'move',
     axis: 'horizontal',
     onMove: sample => this.setState({ travel: clamp(sample.deltaX, 0, this.reach) }),
-    onEnd: () => {
-      if (this.state.travel >= this.reach - 2) {
+    // Where the finger was lifted, which a quick one reaches before any move tells of it.
+    onEnd: release => {
+      if (release.deltaX >= this.reach - 2) {
         this.viewModel.onAnswer(true);
       } else {
         this.setState({ travel: 0 });

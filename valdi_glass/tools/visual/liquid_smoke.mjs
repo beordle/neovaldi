@@ -27,6 +27,8 @@ const ideas = {
     await s.tap('试一下');
     await sleep(900);
     await step('thinking', () => undefined);
+    // The reader went along with what they sent; what comes while they read back is not seen.
+    await s.wheel(...middle, -200);
     await step('unseen', () => s.find('看新回复', { withinMs: 15000 }));
   },
   滴落: async (s, step) => {
@@ -50,7 +52,7 @@ const ideas = {
     await step('answered', () => s.waitFor(() => s.has('收到'), 20000, 300, 'the answer'));
   },
   喂它: async (s, step) => {
-    const passages = async () => (await s.all(/^段落 /)).filter(node => node.y > 130 && node.y < 600);
+    const passages = async () => (await s.all(/^段落 /)).filter(node => node.y > 160 && node.y < 690);
     const [first] = await passages();
     const composer = await s.find('要说的话');
     const from = [first.x + 80, first.y + 14];
@@ -143,7 +145,7 @@ const ideas = {
 const failures = [];
 const browser = await launchBrowser();
 async function run(name, index) {
-  const session = await Session.open(browser, baseUrl, PHONE, { outDir, query: 'screen=liquid' });
+  const session = await Session.open(browser, baseUrl, PHONE, { outDir, query: 'screen=liquid', frameMs: 34 });
   let count = 0;
   let last = 'opening';
   try {

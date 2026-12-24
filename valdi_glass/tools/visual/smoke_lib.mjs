@@ -134,6 +134,37 @@ export const named = (node, name) => (typeof name === 'string' ? node.name === n
 
 // --- A page of the gallery ---
 
+/** Runs in the page before its own scripts: replaces its clock and timers by ones that go on with each frame. */
+function runByFrames(frameMs) {
+  const requestFrame = window.requestAnimationFrame.bind(window);
+  const epoch = Date.now();
+  let now = 0;
+  let last;
+  let nextId = 1;
+  const timers = new Map();
+  performance.now = () => now;
+  Date.now = () => epoch + now;
+  Object.defineProperty(Event.prototype, 'timeStamp', { get: () => now });
+  window.setTimeout = (work, delay = 0, ...args) => {
+    timers.set(nextId, { at: now + Math.max(0, delay), run: () => work(...args) });
+    return nextId++;
+  };
+  window.clearTimeout = id => timers.delete(id);
+  window.requestAnimationFrame = work => requestFrame(() => work(now));
+  const tick = real => {
+    requestFrame(tick);
+    now += Math.min(frameMs, real - (last ?? real));
+    last = real;
+    const due = [...timers].filter(([, timer]) => timer.at <= now).sort(([, a], [, b]) => a.at - b.at);
+    for (const [id, timer] of due) {
+      if (timers.delete(id)) {
+        timer.run();
+      }
+    }
+  };
+  requestFrame(tick);
+}
+
 /**
  * One page of the gallery in one viewport, with everything it logged.
  *
@@ -159,7 +190,12 @@ export class Session {
    * Opens the gallery and waits until it has drawn and stopped changing. `query` is the page's
    * query string. `settleName` names the screenshot of the page at rest, if one is wanted.
    */
-  static async open(browser, baseUrl, viewport, { outDir, query = '', settleName } = {}) {
+  /**
+   * With `frameMs`, the page's time goes by its frames, each at most that long, so that nothing is
+   * over before it could be seen however long a frame takes to draw. What is waited for is then
+   * given that much more time.
+   */
+  static async open(browser, baseUrl, viewport, { outDir, query = '', settleName, frameMs } = {}) {
     const context = await browser.newContext({
       viewport: { width: viewport.width, height: viewport.height },
       deviceScaleFactor: 1,
@@ -169,9 +205,13 @@ export class Session {
     await context.addInitScript(() => {
       window.__neovaldiHooks = { engineLoaded({ mod }) { window.__smokeEngine = mod; } };
     });
+    if (frameMs !== undefined) {
+      await context.addInitScript(runByFrames, frameMs);
+    }
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     const session = new Session(context, page, cdp, viewport, outDir);
+    session.patience = frameMs === undefined ? 1 : 5;
     page.on('console', message => session.logs.push({ type: message.type(), text: message.text() }));
     page.on('pageerror', error => session.logs.push({ type: 'pageerror', text: String(error) }));
     await page.goto(`${baseUrl.replace(/\/$/, '')}/index.html${query ? `?${query}` : ''}`);
@@ -257,7 +297,7 @@ export class Session {
       if (found.length > index) {
         return found[index];
       }
-      if (tree !== undefined || Date.now() - start > withinMs) {
+      if (tree !== undefined || Date.now() - start > withinMs * this.patience) {
         const visible = nodes.filter(node => this.onScreen(node) && node.name !== '').map(node => node.name);
         throw new Error(`no element called ${name} on screen (index ${index}); on screen are: ${visible.join(' | ').slice(0, 400)}`);
       }
@@ -300,7 +340,7 @@ export class Session {
       if (value) {
         return value;
       }
-      if (Date.now() - start > timeoutMs) {
+      if (Date.now() - start > timeoutMs * this.patience) {
         throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}`);
       }
       await sleep(intervalMs);
@@ -426,7 +466,7 @@ export class Session {
     }
     let previous = await this.page.screenshot();
     let settled = false;
-    while (Date.now() - start < timeoutMs + atLeastMs) {
+    while (Date.now() - start < timeoutMs * this.patience + atLeastMs) {
       await sleep(everyMs);
       const current = await this.page.screenshot();
       const same = current.equals(previous);
