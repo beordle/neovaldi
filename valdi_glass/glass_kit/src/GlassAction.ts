@@ -1,4 +1,4 @@
-import { GlassIconName } from './GlassIcon';
+import { GlassIconName } from './GlassIconOutlines';
 import { GlassRole } from './GlassRole';
 
 /**

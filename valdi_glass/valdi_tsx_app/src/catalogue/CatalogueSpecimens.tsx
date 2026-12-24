@@ -13,7 +13,9 @@ import {
 import {
   GLASS_DEFERRED_SPECIMEN_HEIGHT,
   GLASS_OVERLAY_SPECIMEN_HEIGHT,
+  GLASS_SELECT_HOST_SPECIMEN_HEIGHT,
   GlassDeferredSpecimen,
+  GlassSelectHostSpecimen,
   GlassOverlaySpecimen,
   GLASS_ACTION_SHEET_TRIGGERS,
   GLASS_ALERT_TRIGGERS,
@@ -47,9 +49,11 @@ import {
   GlassToggleSpecimen,
   GLASS_CAPSULE_SLIDER_SPECIMEN_HEIGHT,
   GLASS_CHIP_SPECIMEN_HEIGHT,
+  GLASS_SELECT_SPECIMEN_HEIGHT,
   GLASS_STEPPER_SPECIMEN_HEIGHT,
   GlassCapsuleSliderSpecimen,
   GlassChipSpecimen,
+  GlassSelectSpecimen,
   GlassStepperSpecimen,
 } from './specimens/InputSpecimens';
 import {
@@ -220,6 +224,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
       <GlassTextFieldSpecimen />;
     },
   },
+  GlassSelect: {
+    height: GLASS_SELECT_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassSelectSpecimen />;
+    },
+  },
   GlassTabBar: {
     height: GLASS_TAB_BAR_SPECIMEN_HEIGHT,
     onWallpaper: true,
@@ -309,6 +320,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: actions => {
       <GlassOverlaySpecimen actions={actions} triggers={GLASS_TOAST_TRIGGERS} />;
+    },
+  },
+  GlassSelectHost: {
+    height: GLASS_SELECT_HOST_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassSelectHostSpecimen />;
     },
   },
   GlassDeferred: {

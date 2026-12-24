@@ -8,7 +8,7 @@ import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
 import { CatalogueActions } from '../CatalogueActions';
-import { SPECIMEN_ROW_GAP, SpecimenCase, SpecimenNote, SpecimenRow, rowsHeight } from './Specimen';
+import { SPECIMEN_ROW_GAP, SpecimenCase, SpecimenNote, SpecimenRow, noteHeight, rowsHeight } from './Specimen';
 
 const { height, radius, spacing, type } = GLASS_METRICS;
 
@@ -203,5 +203,18 @@ export class GlassDeferredSpecimen extends StatefulComponent<{}, DeferredSpecime
         flexBasis={0}
       />
     </layout>;
+  }
+}
+
+// --- GlassSelectHost ---
+
+const SELECT_HOST_NOTE = ['展馆的根上挂着一个，不在这一格里。', '「输入」类的 GlassSelect 打开的列表', '就是它显示的。'];
+
+export const GLASS_SELECT_HOST_SPECIMEN_HEIGHT = noteHeight(SELECT_HOST_NOTE.length);
+
+/** The host is one for the app, at its root, so here it is only said where to see it. */
+export class GlassSelectHostSpecimen extends Component<{}> {
+  onRender(): void {
+    <SpecimenNote lines={SELECT_HOST_NOTE} />;
   }
 }

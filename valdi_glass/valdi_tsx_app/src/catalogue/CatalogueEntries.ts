@@ -127,6 +127,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassStepper', 'input', '两半的胶囊，一步步减或加一个值', 'GlassStepperViewModel'),
   component('GlassChip', 'input', '选中或不选中的玻璃小胶囊', 'GlassChipViewModel'),
   component('GlassTextField', 'input', '玻璃胶囊里的单行文本框', 'GlassTextFieldViewModel'),
+  component('GlassSelect', 'input', '显示当前选择、点开一列选项的字段', 'GlassSelectViewModel', 'GlassSelectOption'),
   // 导航
   component('GlassTabBar', 'navigation', '浮动玻璃标签栏，透镜滑到选中项', 'GlassTabBarViewModel', 'GlassTabBarItem'),
   component('GlassPager', 'navigation', '并排常驻的若干页，显示其中一页', 'GlassPagerViewModel'),
@@ -143,6 +144,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassSheet', 'container', '可拖走的底部面板，装给它的内容', 'GlassSheetViewModel'),
   component('GlassBanner', 'container', '从屏幕上方落下的一条消息', 'GlassBannerViewModel'),
   component('GlassToast', 'container', '底边升起、报告一件事的胶囊', 'GlassToastViewModel'),
+  component('GlassSelectHost', 'container', '在根上显示打开着的那列选项', 'GlassSelectHostViewModel'),
   component('GlassDeferred', 'container', '高度已知、内容稍后才构建的位置', 'GlassDeferredViewModel'),
 ];
 
@@ -162,6 +164,7 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('anchorOfTap', 'function', 'anchor', '由一次点击算出被点元素的位置', 'GlassAnchor'),
   indexed('hangFrom', 'function', 'anchor', '表面挂在锚点下方并留在边界之内的位置', 'GlassAnchorBounds'),
   indexed('anchorsPresenting', 'function', 'anchor', '更新各次呈现的锚点表', 'GlassAnchors'),
+  indexed('selectListHeight', 'function', 'anchor', '一列选项挂在字段旁边时有多高'),
   indexed('resizeDismisses', 'function', 'anchor', '挂着的浮层尺寸变了是否该收起'),
   // 主题
   indexed('makeGlassTheme', 'function', 'theme', '由种子求出主题的每个令牌', 'GlassTheme', 'GlassThemeSeed'),
@@ -226,6 +229,8 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('GlassKeyboardStore', 'class', 'store', '屏幕键盘和它正在输入的文本框', 'GlassKeyboard'),
   indexed('GlassKeyboardProvider', 'provider', 'store', '在应用外层提供键盘仓库'),
   indexed('GlassTask', 'class', 'store', '组件在等的一件事，随组件销毁而取消', 'GlassOwner', 'GlassTimers', 'GlassWait'),
+  indexed('GlassSelectStore', 'class', 'store', '应用里打开着的那一列选项，和它的按键', 'GlassSelectPresentation', 'GlassSelectSource'),
+  indexed('GlassSelectProvider', 'provider', 'store', '把选项仓库提供给选择框和宿主'),
   // 键盘焦点与按键
   indexed('glassFocus', 'constant', 'focus', '本应用的键盘焦点：宿主报告、焦点环读取'),
   indexed('GlassFocusStore', 'class', 'focus', '显示键盘焦点的那个控件在哪、多圆', 'GlassFocusFrame'),
@@ -242,6 +247,12 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('rangeAfter', 'function', 'focus', '双滑块的一个拇指在一次按键之后的区间'),
   indexed('toggleAfter', 'function', 'focus', '开关在一次按键之后是开是关'),
   indexed('SLIDER_KEY_STEP', 'constant', 'focus', '没有步长的滑块一次方向键走轨道的多少'),
+  indexed('listMoveOf', 'function', 'focus', '一次按键要列表里的高亮怎么动', 'GlassListMove'),
+  indexed('movedHighlight', 'function', 'focus', '高亮跳过停用的项、到头停住之后在哪'),
+  indexed('scrollShowing', 'function', 'focus', '让一项完整露出来最少要滚到哪'),
+  indexed('scrollListTo', 'function', 'focus', '把竖向列表立刻滚到某处'),
+  indexed('GlassTypeAhead', 'class', 'focus', '在列表里打字找到以它开头的那一项'),
+  indexed('TYPE_AHEAD_PAUSE_MS', 'constant', 'focus', '停多久之后打的字算新的一个词'),
   // 手势
   indexed('DragGesture', 'class', 'gesture', '一根手指拖一个元素：开始、跟随、松手', 'DragGestureConfig', 'DragHandlers', 'DragSample', 'DragRelease', 'DragAxis', 'DragDirection'),
   indexed('DraggableComponent', 'base', 'gesture', '沿轨道被拖的元素的基类', 'DragState'),

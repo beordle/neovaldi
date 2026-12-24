@@ -4,6 +4,8 @@ import { GlassKeyboardProvider, GlassKeyboardStore } from 'glass_kit/src/GlassKe
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPager } from 'glass_kit/src/GlassPager';
+import { GlassSelectHost } from 'glass_kit/src/GlassSelectHost';
+import { GlassSelectProvider, GlassSelectStore } from 'glass_kit/src/GlassSelectStore';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { glassThemeOf } from 'glass_kit/src/GlassTheme';
 import { DEFAULT_THEME_RECIPE, GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
@@ -17,7 +19,7 @@ import { CATALOGUE_SWITCH_HEIGHT, CatalogueSwitch } from './catalogue/CatalogueS
 import { ExhibitMemory } from './exhibits/Exhibit';
 import { GALLERY_HEADER_HEIGHT, GalleryHeader, GalleryWallpaper } from './gallery/Chrome';
 import { GalleryDock } from './gallery/Dock';
-import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN, computeLayoutInsets } from './gallery/LayoutInsets';
+import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN, anchoredMenuBounds, computeLayoutInsets } from './gallery/LayoutInsets';
 import { GalleryOverlays } from './gallery/Overlays';
 import { OverlayId } from './overlays/OverlayId';
 import { ControlCenterTab } from './pages/ControlCenterTab';
@@ -166,6 +168,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly pullMenuStore = new PullMenuStore();
   private readonly displaySettingsStore = new DisplaySettingsStore();
   private readonly loupeStore = new LoupeStore();
+  private readonly selectStore = new GlassSelectStore();
   private rootHeight = 0;
   /** How far each page is scrolled. Kept out of the state: only the popover menu's anchor follows it, when the menu is presented. */
   private readonly pageScrollY: { [page: string]: number | undefined } = {};
@@ -410,7 +413,9 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
                 <DisplaySettingsProvider value={this.displaySettingsStore}>
                   <LoupeProvider value={this.loupeStore}>
                     <ThemeSelectionProvider value={this.themeSelectionStore}>
-                      {this.viewModel?.compact ? this.renderCompact() : this.renderDesktop()}
+                      <GlassSelectProvider value={this.selectStore}>
+                        {this.viewModel?.compact ? this.renderCompact() : this.renderDesktop()}
+                      </GlassSelectProvider>
                     </ThemeSelectionProvider>
                   </LoupeProvider>
                 </DisplaySettingsProvider>
@@ -466,6 +471,11 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       onResetOptics={this.onResetOptics}
       onUndo={this.onUndo}
     />;
+    const { top, bottom, side } = anchoredMenuBounds(insets, s.rootWidth, s.rootHeight, docked);
+    // Over the overlays, since a select may sit in one.
+    <OpticalView key="pickers" compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
+      <GlassSelectHost top={top} bottom={bottom} side={side} />
+    </OpticalView>;
   }
 
   private renderCompact(): void {

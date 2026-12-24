@@ -6,6 +6,8 @@ import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius, touchArea } from 'glass
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassRangeSlider } from 'glass_kit/src/GlassRangeSlider';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
+import { GlassSelect } from 'glass_kit/src/GlassSelect';
+import { GlassSelectOption } from 'glass_kit/src/GlassSelectStore';
 import { GlassSlider } from 'glass_kit/src/GlassSlider';
 import { GlassStepper } from 'glass_kit/src/GlassStepper';
 import { GlassTextField } from 'glass_kit/src/GlassTextField';
@@ -512,6 +514,65 @@ export class GlassChipSpecimen extends StatefulComponent<{}, ChipSpecimenState> 
       </SpecimenCase>
       <SpecimenCase caption="停用·已选" height={CHIP_HEIGHT} well={false} align="flex-start" last={true}>
         <GlassChip label="水滴桥" selected={true} enabled={false} onChange={this.ignore} />
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassSelect ---
+
+const REFRESH_RATES: GlassSelectOption[] = [
+  { id: 'auto', title: '自适应', icon: 'bolt' },
+  { id: '120', title: '120 Hz', icon: 'refresh' },
+  { id: '60', title: '60 Hz', icon: 'refresh' },
+  { id: '240', title: '240 Hz（此屏不支持）', icon: 'refresh', enabled: false },
+  { id: '30', title: '30 Hz', icon: 'refresh' },
+];
+/** More than the list shows at once, so it scrolls. */
+const CITIES: GlassSelectOption[] = [
+  'Amsterdam', 'Athens', 'Bangkok', 'Beijing', 'Berlin', 'Cairo', 'Chicago', 'Dubai', 'Helsinki', 'Istanbul', 'Lima', 'London',
+  'Madrid', 'Oslo', 'Paris', 'Seoul', 'Shanghai', 'Sydney', 'Tokyo', 'Toronto',
+].map(city => ({ id: city, title: city }));
+
+const NO_OPTIONS: GlassSelectOption[] = [];
+
+export const GLASS_SELECT_SPECIMEN_HEIGHT = rowsHeight(CONTROL_ROW_HEIGHT, CONTROL_ROW_HEIGHT);
+
+interface SelectSpecimenState {
+  rate: string;
+  city?: string;
+}
+
+/** The select over a few options, one of them out of use, over enough to scroll, and out of use itself. */
+export class GlassSelectSpecimen extends StatefulComponent<{}, SelectSpecimenState> {
+  state: SelectSpecimenState = { rate: '120' };
+
+  private onRate = (rate: string): void => {
+    this.setState({ rate });
+  };
+
+  private onCity = (city: string): void => {
+    this.setState({ city });
+  };
+
+  private ignore = (): void => {};
+
+  onRender(): void {
+    const { rate, city } = this.state;
+    <SpecimenRow height={CONTROL_ROW_HEIGHT}>
+      <SpecimenCase caption="一项停用" height={CONTROL_ROW_HEIGHT}>
+        <GlassSelect options={REFRESH_RATES} value={rate} onChange={this.onRate} accessibilityLabel="目录样品：刷新率" />
+      </SpecimenCase>
+      <SpecimenCase caption="长列表 · 未选" height={CONTROL_ROW_HEIGHT} last={true}>
+        <GlassSelect options={CITIES} value={city} onChange={this.onCity} placeholder="选个城市" accessibilityLabel="目录样品：城市" />
+      </SpecimenCase>
+    </SpecimenRow>;
+    <SpecimenRow height={CONTROL_ROW_HEIGHT} last={true}>
+      <SpecimenCase caption="enabled=false" height={CONTROL_ROW_HEIGHT}>
+        <GlassSelect options={REFRESH_RATES} value="auto" enabled={false} onChange={this.ignore} accessibilityLabel="目录样品：停用的选择框" />
+      </SpecimenCase>
+      <SpecimenCase caption="没有选项" height={CONTROL_ROW_HEIGHT} last={true}>
+        <GlassSelect options={NO_OPTIONS} onChange={this.ignore} placeholder="点了不打开" accessibilityLabel="目录样品：没有选项的选择框" />
       </SpecimenCase>
     </SpecimenRow>;
   }

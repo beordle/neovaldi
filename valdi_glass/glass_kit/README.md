@@ -71,8 +71,8 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
-| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
-| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassChip`、`GlassSelect`、`GlassTabBar`、`GlassTextField`、`GlassMenuRow`、`GlassGauge`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
@@ -407,9 +407,41 @@ const colors = glassRoleColors(theme, 'destructive');
 
 要点：胶囊高 50（`GLASS_CONTROL_SIZES.textField.height`）。避让键盘需要应用外层有 `GlassKeyboardProvider`，并由宿主上报键盘位置（见第 11 节）；没有它，`avoidsKeyboard` 不起作用。受控：`onChange` 里要更新 `value`。文本框所在的那部分离开屏幕时（`GlassPager` 换到别的页，或应用自己把外面的 `GlassPresenceStore` 设为假），编辑自动结束、键盘收起，`onFocusChange(false)` 照常报出；应用不用自己去结束它。
 
+### `GlassSelect`、`GlassSelectViewModel`、`GlassSelectOption`
+
+显示当前选择的字段，点开一列选项另选一个。字段本身是扁平的（高 44，`controlFill` 填充），用在玻璃表面里；列表是另一块玻璃，挂在字段下面、浮在整个屏幕之上。字段：`options`（`GlassSelectOption[]`：`{ id, title, icon?, enabled? }`）、`value`（选中项的 `id`，没选时不给）、`onChange(id)`（只在选了另一项时调用）、`placeholder`、`accessibilityLabel`（必填：字段上只有选中的值，没有它是什么）、`enabled`、`width`（默认 `'100%'`）、`theme`。
+
+```tsx
+<GlassSelect options={RATES} value={this.state.rate} onChange={this.onRate} accessibilityLabel="刷新率" />;
+```
+
+列表盖住整个屏幕，而字段在页面深处，所以列表由根上的一个宿主显示。应用要做三件事，各一次：
+
+```tsx
+private readonly selectStore = new GlassSelectStore();
+...
+<GlassSelectProvider value={this.selectStore}>
+  <view width="100%" height="100%">
+    ...应用与它的浮层...
+    <GlassSelectHost top={insets.top} bottom={insets.bottom} />
+    <GlassFocusRing />
+  </view>
+</GlassSelectProvider>;
+```
+
+按键：焦点在字段上时上、下方向键打开列表，Enter 和空格也打开。列表里上、下方向键移动高亮（跳过停用的项，到头停住），Home / End 到两端，Enter 或空格选中，Escape 关闭，打字找到以它开头的项（见下）。列表打开时停在选中的那一项，并把它滚进可见范围。
+
+要点：
+- 外面没有 `GlassSelectProvider` 时照样显示选择，但打不开。
+- 列表和字段一样宽，不窄于 160；最多露出七行半，再多就滚动；下面放不下就挂到上面。窗口尺寸一变就关闭。所有行在打开时一次建好，所以它适合几十项以内；上百项用可搜索的命令面板。
+- 字段所在的页离开屏幕、字段停用或被销毁时，列表自己关闭。打开期间 `options` 变了，高亮留在原来那一项上。
+- 打开期间字段的角色从 `button` 变成 `input`、值读作高亮的那一项。宿主会自己处理有焦点的 `button` 上的 Enter，而被列表盖住的按钮按不动，按键就丢了；`input` 的按键才会交给库。
+- 用 Tab 走进列表后焦点环在某一行上，Enter 按的是那一行；库移不动键盘焦点，所以这时方向键不动高亮，免得两处不一致。
+- 打字查找的逻辑和测试都在，但宿主目前不报告文本框之外打的字（按键 `Text`），所以在真机上还不起作用，见第 16 节「还没有的」。
+
 ### `GlassMenuRow`、`GlassMenuRowViewModel`
 
-菜单、气泡或操作列表里的一行，可带图标。自己没有填充：菜单的玻璃透出来，细线把它与下一行分开，手指下才出现填充。占满父宽。字段：`title`、`onTap`、`icon`、`role`（`GlassRole`，给标题和图标着该角色的文字色）、`accessibilityLabel`（默认读 `title`）、`enabled`、`selected`（单选菜单的行：是否被选中，选中的行带强调色薄层和对勾；动作行不要给）、`divided`（行下画细线，除最后一行外都给）、`centered`（标题居中，如操作列表）、`marginBottom`（除最后一行外给 `GLASS_METRICS.spacing.rowGap`）。
+菜单、气泡或操作列表里的一行，可带图标。自己没有填充：菜单的玻璃透出来，细线把它与下一行分开，手指下才出现填充。占满父宽。字段：`title`、`onTap`、`icon`、`role`（`GlassRole`，给标题和图标着该角色的文字色）、`accessibilityLabel`（默认读 `title`）、`enabled`、`selected`（单选菜单的行：是否被选中，选中的行带强调色薄层和对勾；动作行不要给）、`highlighted`（方向键停在这一行：显出凹陷，已选中的行在自己的填充上加一层 `hoverWash`）、`elementRef`（可聚焦的那个元素的持有者，见 `GlassFocusKeys`）、`divided`（行下画细线，除最后一行外都给）、`centered`（标题居中，如操作列表）、`marginBottom`（除最后一行外给 `GLASS_METRICS.spacing.rowGap`）。
 
 ```tsx
 <GlassMenuRow title="复制" icon="layers" divided marginBottom={GLASS_METRICS.spacing.rowGap} onTap={this.onCopy} />;
@@ -433,11 +465,11 @@ const colors = glassRoleColors(theme, 'destructive');
 <GlassIcon name="check" size={18} color={theme.accentText} />;
 ```
 
-`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record` `grid` `list`。加图标是在 `GlassIcon.tsx` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
+`GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record` `grid` `list`。加图标是在 `GlassIconOutlines.ts` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
 
 ### `GlassPlatter`、`GlassPlatterViewModel`
 
-玻璃表面里的凹陷区域：磁贴、按键、行。它是画在父玻璃上的一层淡填充，没有自己的背景、折射和边。字段：视图的全部属性，加 `light`（所在玻璃是否为浅色，决定用哪种填充；默认取周围主题）、`fillColor`（替换中性填充，用于带颜色的选中或着色状态）、`flat`（手指落上之前不填充，用于已有细线分隔的行；默认否）。给了 `onTap` 就显示按压反馈：中性填充加深，自带的填充变暗。鼠标悬停时：中性填充加深一步（`platterHoverFill`），扁平的显出 `platterFill`，自带填充的在内容下面垫一层 `hoverWash`。
+玻璃表面里的凹陷区域：磁贴、按键、行。它是画在父玻璃上的一层淡填充，没有自己的背景、折射和边。字段：视图的全部属性，加 `light`（所在玻璃是否为浅色，决定用哪种填充；默认取周围主题）、`fillColor`（替换中性填充，用于带颜色的选中或着色状态）、`flat`（手指落上之前不填充，用于已有细线分隔的行；默认否）、`elementRef`（跟住它的那个 `<view>`，见 `LiquidGlass`）。给了 `onTap` 就显示按压反馈：中性填充加深，自带的填充变暗。鼠标悬停时：中性填充加深一步（`platterHoverFill`），扁平的显出 `platterFill`，自带填充的在内容下面垫一层 `hoverWash`。
 
 ```tsx
 <GlassPlatter height={44} borderRadius={GLASS_METRICS.radius.inset} justifyContent="center" onTap={this.onPick}>
@@ -540,6 +572,14 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 要点：锚点是点击那一刻量的，之后不会跟着元素走；所以挂着的浮层要给 `anchored`，尺寸一变就收起，而不是留在旧位置。不要把算出的位置存在组件字段里：它由锚点表和当前边界每次算出。
 
 `GlassPager` 与 `GlassDeferred` 见第 13 节。
+
+### `GlassSelectHost`、`GlassSelectHostViewModel`、`GlassSelectStore`、`GlassSelectProvider`、`GlassSelectPresentation`、`GlassSelectSource`、`selectListHeight`
+
+`GlassSelect` 的列表显示在哪。整个应用一个 `GlassSelectHost`，在 `GlassSelectProvider` 里面，作为铺满根的那个元素的（除焦点环外）最后一个子元素。字段：`top` / `bottom` / `side`（列表离屏幕各边至少多远，默认 0 / 0 / 16；有停靠栏就把它算进 `bottom`）、`glassMaterial`、`theme`。没有列表打开时不接触摸。
+
+`GlassSelectStore` 是一个 `GlassStore<GlassSelectPresentation | undefined>`，装着打开着的（或正在离场的）那一列：属于哪个选择框（`source`，一个 `GlassSelectSource`）、`anchor`、`options`、`value`、`highlighted`、`open`，以及每次打开都不同的 `serial`。同一时刻只有一列开着，所以一个应用一个。它打开时把自己放上 `glassKeys` 的栈顶，关闭时取下。`present(source, anchor, options, value)` 打开，`update` 跟上选项的变化，`choose(index)` 选中并关闭，`highlight(index)`、`dismiss(source?)`、`isOpenFor(source)`。`GlassSelect` 已经用好了它；自己写一个样子不同的字段（比如工具栏里的图标）时，实现 `GlassSelectSource` 并调 `present` 就能用同一个列表。
+
+`selectListHeight(content, anchor, bounds, gap)`：内容高 `content` 的列表挂在 `anchor` 旁边时的高度，两边都放不下时是较宽裕那边的空间。
 
 ## 8. 主题
 
@@ -1256,6 +1296,7 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 | 滑块（四种） | `input`，带 `accessibilityValue` | Valdi 没有「可调的值」这个类别，带值的只有 `input`。宿主核心把不是文本框的 `input` 认作滑块：能聚焦，Enter、空格和读屏的「激活」都不去点它（在它正中点一下会把值设到一半）。Web 上是 `role="slider"`，值是 `aria-valuetext`，是百分数时另有 `aria-valuenow` |
 | `GlassToggle` | `checkbox` | 选中与否就是开关 |
 | 分段、标签页 | `radio` | 几个里选中的那一个；方向键在它们之间移动 |
+| `GlassSelect` | `button`，带 `accessibilityValue`；列表打开时是 `input` | 标签与当前选择；打开时是高亮的那一项 |
 | `GlassStepper` 的两半 | `button`，带 `accessibilityValue` | 各读各的标签和当前值 |
 
 ### `GlassFocusRing`、`GlassFocusRingViewModel`
@@ -1281,7 +1322,7 @@ node valdi_glass/tools/gen_scene_abi.mjs --check    # GlassAbi.generated.ts 与 
 
 ### `glassKeys`、`GlassKeys`、`GlassKey`、`GlassKeyPress`、`GlassKeyHandler`
 
-宿主没有自己处理掉的按键。`GlassKey` 是 `'Tab' | 'Enter' | 'Space' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End'`（文字不在其中，它走平台的输入法）；`GlassKeyPress` 是 `{ key, shift, modified, focus?, rightToLeft? }`，`modified` 表示按着 Control、Alt 或平台的命令键，`focus` 是此刻有键盘焦点的元素的 id（没有焦点时没有），`rightToLeft` 是那个元素是否按从右到左排。`GlassKeyHandler` 收到一次按键，返回自己是否处理了。
+宿主没有自己处理掉的按键。`GlassKey` 是 `'Tab' | 'Enter' | 'Space' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End' | 'Text'`（`Text` 是没有在编辑文本框时打出字来的键，打的字在 `text` 里；文本框里的文字不在其中，它走平台的输入法）；`GlassKeyPress` 是 `{ key, shift, modified, focus?, rightToLeft?, text? }`，`modified` 表示按着 Control、Alt 或平台的命令键，`focus` 是此刻有键盘焦点的元素的 id（没有焦点时没有），`rightToLeft` 是那个元素是否按从右到左排。`GlassKeyHandler` 收到一次按键，返回自己是否处理了。
 
 `GlassKeys` 是处理器的栈：`handle(handler)` 把处理器加到栈顶，返回把它取出来的函数；`dispatch(press)` 从栈顶往下问，问到有人处理为止，返回是否有人处理；`depth` 是处理器的个数。后加的先问，所以最后打开的浮层先收到 Escape，它下面的页面的快捷键不会穿过它被触发。`glassKeys` 是本应用的那一个，也是唯一连到宿主的（第一次 `handle` 时才连）；自己 `new GlassKeys()` 得到的只收到交给它 `dispatch` 的按键。
 
@@ -1340,10 +1381,20 @@ class Dial extends Component<DialViewModel> {
 - `rangeAfter(press, thumb, lower, upper, gap, step?)`：双滑块里 `thumb`（`'lower'` 或 `'upper'`）动了之后的 `{ lower, upper }`，它停在离另一个拇指 `gap` 处。
 - `toggleAfter(press)`：开关之后是开（`true`）是关（`false`），不是它的键返回 `undefined`。
 
+### 列表的按键：`listMoveOf`、`GlassListMove`、`movedHighlight`、`scrollShowing`、`scrollListTo`、`GlassTypeAhead`、`TYPE_AHEAD_PAUSE_MS`
+
+在一列东西上用键盘移动高亮，`GlassSelect` 用它们，自己写的列表也该用：
+
+- `listMoveOf(press)` 返回 `GlassListMove`：几项（下是 1，上是 -1）、`'first'` / `'last'`（Home / End），不是这些键或带着修饰键时是 `undefined`。
+- `movedHighlight(current, move, count, usable)`：高亮之后在第几项。跳过 `usable` 说不行的项，到头停住不绕回；没有高亮（-1）时朝下从头、朝上从尾开始；一项都不能用时返回 -1。
+- `scrollShowing(offset, viewport, top, height)`：让从 `top` 起高 `height` 的一项完整露出来，最少要滚到哪；已经露着就不动。
+- `scrollListTo(ref, offset)`：把 `ref` 持有的竖向 `<scroll>` 立刻滚到 `offset`，即使人在它上次被设到同一处之后又滚走了。
+- `new GlassTypeAhead(now?)` 的 `find(text, titles, current, usable)`：把 `text` 接到正在打的词上，返回以这个词开头的项（不分大小写），没有就是 `undefined`；反复打同一个字母依次走过以它开头的各项；停 `TYPE_AHEAD_PAUSE_MS`（1000 毫秒）之后算新词。
+
 ### 宿主一侧的约定（`GlassHostBridge.d.ts`）
 
 `glass_kit/src/GlassHostBridge` 是一个原生模块，和 Valdi 自己的 `valdi_core/src/DeviceBridge` 同一种做法，由宿主核心在它运行的每个平台上提供，库之外不直接用它。两个函数都可以没有：`observeKeys(observer)` 设置按键的唯一观察者（观察者得到 `key`、`shift`、`modified`，有键盘焦点时另有那个元素的 id 和它是否从右到左排），`observeFocusIndicator(observer)` 设置焦点环位置的唯一观察者（设置时如果已有焦点，立刻告知一次）。没有它们的宿主上，库照常运行，只是没有按键可听、没有焦点环可画。
 
 ### 还没有的
 
-读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。
+文本框之外打的字：`GlassHostBridge.d.ts` 给 `observeKeys` 的观察者留了按键 `Text` 和参数 `text`，宿主核心还不发，所以列表里打字查找还用不了。读屏对滑块的「增」「减」动作：Web 的镜像把滑块标成 `role="slider"` 并给出值，方向键也到得了控件，但读屏自己的调值手势（平台各有一套）还没有接到控件上。指针点到双滑块的拇指上并不把键盘焦点给那个拇指（单值的滑块会得到焦点），要用 Tab 走过去。`glassKeys` 之外的快捷键登记表。Android 与 iOS 宿主的接入（宿主核心的能力已经在 `IHostPlatform` 上，默认什么都不做，两个宿主尚未实现）。

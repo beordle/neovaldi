@@ -1,7 +1,23 @@
 import { observeKeys } from 'glass_kit/src/GlassHostBridge';
 
-/** The keys a host reports. Text is not among them: it goes through the platform's input method. */
-export type GlassKey = 'Tab' | 'Enter' | 'Space' | 'Escape' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End';
+/**
+ * The keys a host reports. `Text` is a key that types something while no text field is being
+ * edited, with what it types in the press's `text`: what finds an option of an open list by its
+ * first letters. The text of a field is not among them: it goes through the platform's input
+ * method.
+ */
+export type GlassKey =
+  | 'Tab'
+  | 'Enter'
+  | 'Space'
+  | 'Escape'
+  | 'ArrowLeft'
+  | 'ArrowRight'
+  | 'ArrowUp'
+  | 'ArrowDown'
+  | 'Home'
+  | 'End'
+  | 'Text';
 
 export interface GlassKeyPress {
   key: GlassKey;
@@ -15,6 +31,8 @@ export interface GlassKeyPress {
   focus?: number;
   /** Whether the focused element is laid out right to left, as its `direction` and the device's language make it. */
   rightToLeft?: boolean;
+  /** What a `Text` key types. */
+  text?: string;
 }
 
 /** Returns whether it acted on the press. One that did not leaves it to the handlers under it. */
@@ -120,8 +138,8 @@ export class GlassKeys {
 }
 
 function connectToHost(dispatch: (press: GlassKeyPress) => void): void {
-  observeKeys?.((key, shift, modified, focus, rightToLeft) =>
-    dispatch({ key: key as GlassKey, shift, modified, focus: focus ?? undefined, rightToLeft: rightToLeft === true }),
+  observeKeys?.((key, shift, modified, focus, rightToLeft, text) =>
+    dispatch({ key: key as GlassKey, shift, modified, focus: focus ?? undefined, rightToLeft: rightToLeft === true, text: text ?? undefined }),
   );
 }
 

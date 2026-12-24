@@ -1,11 +1,12 @@
 import { SurfaceViewAttributes } from './GlassAttributes';
+import { GlassElementRef } from './GlassFocusKeys';
 import { PRESSED_DIM, PressableComponent } from './GlassPress';
 import { darkGlassTheme, lightGlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
 const CLEAR = 'rgba(0,0,0,0)';
 
-export interface GlassPlatterViewModel extends SurfaceViewAttributes {
+export interface GlassPlatterViewModel extends SurfaceViewAttributes, GlassElementRef {
   /**
    * Whether the glass this platter sits on is light, which picks the fill that reads against it.
    * Defaults to the theme of the surrounding `GlassThemeProvider`.
@@ -35,7 +36,7 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
   onRender(): void {
-    const { children, light: lightOverride, fillColor, flat, onTap, onTouchStart, onTouchEnd, opacity, ...attributes } = this.viewModel;
+    const { children, light: lightOverride, fillColor, flat, elementRef, onTap, onTouchStart, onTouchEnd, opacity, ...attributes } = this.viewModel;
     const theme = this.themeSource.resolve(
       lightOverride === undefined ? undefined : lightOverride ? lightGlassTheme() : darkGlassTheme(),
     );
@@ -50,12 +51,13 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
       ? CLEAR
       : theme.platterFill;
     if (!this.tappable) {
-      <view {...attributes} opacity={opacity} backgroundColor={fillColor ?? neutral}>
+      <view ref={elementRef} {...attributes} opacity={opacity} backgroundColor={fillColor ?? neutral}>
         <slot />
       </view>;
       return;
     }
     <view
+      ref={elementRef}
       accessibilityCategory="button"
       {...attributes}
       backgroundColor={fillColor ?? neutral}

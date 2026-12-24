@@ -16,9 +16,18 @@
 /**
  * A key press the host did not act on itself. `key` is a `GlassKey`. `focus` is the element
  * that has keyboard focus, as the `id` of its rendered element, and `rightToLeft` whether that
- * element is laid out right to left; both are left out while nothing has focus.
+ * element is laid out right to left; both are left out while nothing has focus. `text` comes with
+ * the key `Text`, which a host that reports typing outside a text field sends; the host core does
+ * not yet.
  */
-export type HostKeyObserver = (key: string, shift: boolean, modified: boolean, focus?: number, rightToLeft?: boolean) => void;
+export type HostKeyObserver = (
+  key: string,
+  shift: boolean,
+  modified: boolean,
+  focus?: number,
+  rightToLeft?: boolean,
+  text?: string,
+) => void;
 
 /**
  * Where the focus ring goes: the frame of the control that has keyboard focus, in points from

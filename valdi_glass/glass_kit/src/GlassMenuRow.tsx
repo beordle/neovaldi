@@ -1,4 +1,5 @@
 import { Component } from 'valdi_core/src/Component';
+import { GlassElementRef } from './GlassFocusKeys';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GLASS_METRICS, touchExtension } from './GlassMetrics';
 import { GlassPlatter } from './GlassPlatter';
@@ -9,7 +10,7 @@ import { GlassThemeSource } from './GlassThemeProvider';
 /** Thickness of the line between two rows. */
 const HAIRLINE = 1;
 
-export interface GlassMenuRowViewModel {
+export interface GlassMenuRowViewModel extends GlassElementRef {
   title: string;
   onTap: () => void;
   /** Drawn before the title. */
@@ -23,6 +24,11 @@ export interface GlassMenuRowViewModel {
    * accent and marks it with a check. Leave out for a row that is an action.
    */
   selected?: boolean;
+  /**
+   * Whether the arrow keys are on the row, in a list whose highlight they move: the row then
+   * shows a recess, and a chosen row, which has a fill of its own, takes the `hoverWash` over it.
+   */
+  highlighted?: boolean;
   /** False takes the control out of use: it steps back to the theme's `disabledOpacity`, ignores the finger and says so to a screen reader. Defaults to true. */
   enabled?: boolean;
   /** Draws a hairline under the row, for every row of a menu but the last. Defaults to false. */
@@ -44,7 +50,7 @@ export class GlassMenuRow extends Component<GlassMenuRowViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
 
   onRender(): void {
-    const { title, icon, role, selected, centered, divided, marginBottom } = this.viewModel;
+    const { title, icon, role, selected, highlighted, centered, divided, marginBottom } = this.viewModel;
     const theme = this.themeSource.resolve(this.viewModel.theme);
     const { height, radius, spacing, type } = GLASS_METRICS;
     const disabled = this.viewModel.enabled === false;
@@ -55,10 +61,11 @@ export class GlassMenuRow extends Component<GlassMenuRowViewModel> {
       height={height.menuRow}
       borderRadius={radius.row}
       marginBottom={marginBottom}
+      elementRef={this.viewModel.elementRef}
       flat
       touchAreaExtensionTop={touchExtension(height.menuRow)}
       touchAreaExtensionBottom={touchExtension(height.menuRow)}
-      fillColor={selected ? theme.accentWash : undefined}
+      fillColor={selected ? theme.accentWash : highlighted ? theme.platterHoverFill : undefined}
       flexDirection="row"
       alignItems="center"
       justifyContent={centered ? 'center' : 'flex-start'}
@@ -69,6 +76,20 @@ export class GlassMenuRow extends Component<GlassMenuRowViewModel> {
       accessibilityStateDisabled={disabled ? true : undefined}
       onTap={disabled ? undefined : this.viewModel.onTap}
     >
+      {selected && highlighted ? (
+        <view
+          key="highlight"
+          position="absolute"
+          left={0}
+          top={0}
+          width="100%"
+          height="100%"
+          borderRadius={radius.row}
+          backgroundColor={theme.hoverWash}
+          touchEnabled={false}
+          accessibilityNavigation="ignored"
+        />
+      ) : undefined}
       {icon !== undefined ? <GlassIcon name={icon} size={16} color={color} opacity={contentOpacity} marginRight={spacing.rowGap} /> : undefined}
       <label
         {...(selected === false ? type.item : type.title)}
