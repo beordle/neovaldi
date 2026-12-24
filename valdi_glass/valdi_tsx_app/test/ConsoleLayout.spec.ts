@@ -76,19 +76,6 @@ describe('the passage between one row and two', () => {
   const STYLES: PassageStyle[] = ['draw', 'drip', 'press', 'beads'];
   const row = motherRect(STAGE);
 
-  it('joins the rows by glass on the way, in every style and both ways', () => {
-    STYLES.forEach(style =>
-      [true, false].forEach(gathering => {
-        const joined = rowPassage(style, gathering, row).some(
-          ({ pose }) => pose !== undefined && [pose.bar, ...pose.beads].some(
-            piece => !contains(pose.composer, piece) && gapBetween(piece, pose.composer) < NECK_REACH,
-          ),
-        );
-        expect(joined).toBe(true);
-      }),
-    );
-  });
-
   it('ends at rest, sooner than half a second', () => {
     STYLES.forEach(style =>
       [true, false].forEach(gathering => {

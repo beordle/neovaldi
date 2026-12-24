@@ -102,17 +102,17 @@ void animateOrSetFloat(Layer& layer,
     float from = opt.*member;
     auto key = Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral);
     if (ctx.animator != nullptr && std::fabs(from - target) > 1e-4f) {
-        double span = static_cast<double>(target - from);
         if (ctx.animator->isSpringAnimation()) {
             auto anim = Valdi::makeShared<SpringAnimation>(
                 ctx.animator->getStiffness(),
                 ctx.animator->getDamping(),
                 0.002,
-                [member, from, target](Layer& v, double ratio) {
-                    v.optical().*member = static_cast<float>(from + (target - from) * ratio);
+                SpringValues{from},
+                SpringValues{target},
+                [member](Layer& v, const SpringValues& values) {
+                    v.optical().*member = static_cast<float>(values[0]);
                     v.setNeedsDisplay();
                 });
-            anim->setSpan(span);
             ctx.animator->appendAnimation(Valdi::strongSmallRef(&layer), anim, key);
         } else {
             ctx.animator->createAndAppendAnimation(
@@ -141,7 +141,22 @@ void animateOrSetVec4(Layer& layer,
     float diff = std::fabs(from.r - target.r) + std::fabs(from.g - target.g) +
                  std::fabs(from.b - target.b) + std::fabs(from.a - target.a);
     auto key = Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral);
-    if (ctx.animator != nullptr && diff > 1e-4f) {
+    if (ctx.animator != nullptr && diff > 1e-4f && ctx.animator->isSpringAnimation()) {
+        auto anim = Valdi::makeShared<SpringAnimation>(
+            ctx.animator->getStiffness(),
+            ctx.animator->getDamping(),
+            0.002,
+            SpringValues{from.r, from.g, from.b, from.a},
+            SpringValues{target.r, target.g, target.b, target.a},
+            [member](Layer& v, const SpringValues& values) {
+                v.optical().*member = {static_cast<float>(values[0]),
+                                       static_cast<float>(values[1]),
+                                       static_cast<float>(values[2]),
+                                       static_cast<float>(values[3])};
+                v.setNeedsDisplay();
+            });
+        ctx.animator->appendAnimation(Valdi::strongSmallRef(&layer), anim, key);
+    } else if (ctx.animator != nullptr && diff > 1e-4f) {
         ctx.animator->createAndAppendAnimation(
             layer,
             key,

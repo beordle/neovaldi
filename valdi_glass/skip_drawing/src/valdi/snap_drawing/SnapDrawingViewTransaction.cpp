@@ -127,26 +127,29 @@ void SnapDrawingViewTransaction::setViewFrame(const Ref<View>& view,
         Valdi::castOrNull<ValdiAnimator>(animator != nullptr ? animator->getNativeAnimator() : nullptr);
     if (typedAnimator != nullptr && layer->optical().has_layout_frame && layer->getFrame() != frame) {
         auto fromFrame = layer->getFrame();
-        double dx = static_cast<double>(frame.x() - fromFrame.x());
-        double dy = static_cast<double>(frame.y() - fromFrame.y());
-        double dw = static_cast<double>(frame.width() - fromFrame.width());
-        double dh = static_cast<double>(frame.height() - fromFrame.height());
-        double dominantSpan = dx;
-        if (std::abs(dy) > std::abs(dominantSpan)) dominantSpan = dy;
-        if (std::abs(dw) > std::abs(dominantSpan)) dominantSpan = dw;
-        if (std::abs(dh) > std::abs(dominantSpan)) dominantSpan = dh;
-
         Ref<IAnimation> animation;
         if (typedAnimator->isSpringAnimation()) {
-            auto springAnim = Valdi::makeShared<SpringAnimation>(
+            // Below a quarter of a pixel on the densest screens.
+            constexpr double kMinVisiblePoints = 0.05;
+            auto valuesOf = [](const Rect& rect) -> SpringValues {
+                return {static_cast<double>(rect.x()),
+                        static_cast<double>(rect.y()),
+                        static_cast<double>(rect.width()),
+                        static_cast<double>(rect.height())};
+            };
+            animation = Valdi::makeShared<SpringAnimation>(
                 typedAnimator->getStiffness(),
                 typedAnimator->getDamping(),
-                MIN_VISIBLE_CHANGE_PIXEL,
-                [frame, fromFrame](Layer& view, double ratio) {
-                    view.setFrame(interpolateValue(fromFrame, frame, ratio));
+                kMinVisiblePoints,
+                valuesOf(fromFrame),
+                valuesOf(frame),
+                [](Layer& view, const SpringValues& values) {
+                    // A spring passes its target, and a size has no less than nothing to go to.
+                    view.setFrame(Rect::makeXYWH(static_cast<Scalar>(values[0]),
+                                                 static_cast<Scalar>(values[1]),
+                                                 static_cast<Scalar>(std::max(values[2], 0.0)),
+                                                 static_cast<Scalar>(std::max(values[3], 0.0))));
                 });
-            springAnim->setSpan(std::abs(dominantSpan) > 1e-4 ? dominantSpan : 1.0);
-            animation = springAnim;
         } else {
             animation = Valdi::makeShared<Animation>(typedAnimator->getDuration(),
                                                      typedAnimator->getInterpolationFunction(),
