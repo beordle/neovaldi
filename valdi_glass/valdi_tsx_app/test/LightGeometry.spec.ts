@@ -1,5 +1,5 @@
 import 'jasmine/src/jasmine';
-import { angleTo, around, crossed, cutApart, distanceTo, fibre, FIBRE_BREAK, nearestCut } from '../src/light/LightGeometry';
+import { angleTo, around, crossed, cutApart, nearestCut } from '../src/light/LightGeometry';
 
 describe('LightGeometry', () => {
   const whole = { left: 16, top: 100, width: 360, height: 120 };
@@ -7,14 +7,6 @@ describe('LightGeometry', () => {
   it('measures angles as a beam takes them', () => {
     expect(angleTo({ x: 0, y: 0 }, { x: 5, y: 0 })).toBeCloseTo(0);
     expect(angleTo({ x: 0, y: 0 }, { x: 0, y: 5 })).toBeCloseTo(90);
-  });
-
-  it('keeps the beads of a fibre so close that they are one rod, up to where it breaks', () => {
-    const beads = fibre({ x: 200, y: 700 }, { x: 200 + FIBRE_BREAK * 0.7, y: 700 - FIBRE_BREAK * 0.7 });
-    for (let i = 1; i < beads.length; i++) {
-      const gap = distanceTo({ x: beads[i].left, y: beads[i].top }, { x: beads[i - 1].left, y: beads[i - 1].top }) - beads[i].width;
-      expect(gap).toBeLessThan(28 / 3);
-    }
   });
 
   it('cuts into pieces that fill the whole but for the gaps', () => {

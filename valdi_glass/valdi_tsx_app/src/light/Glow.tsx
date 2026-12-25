@@ -1,6 +1,4 @@
 import { animateChange } from 'glass_kit/src/GlassAnimatedChange';
-import { LightBeamViewModel } from 'glass_kit/src/GlassAttributes';
-import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { LightBeam } from 'glass_kit/src/GlassSurface';
 import { AnimationCurve } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
@@ -14,49 +12,6 @@ export const lampAt = ({ x, y }: Point): { position: 'absolute'; left: number; t
   width: 2,
   height: 2,
 });
-
-export interface PulsesViewModel {
-  /** The beam, but for how far it has come. */
-  beam: LightBeamViewModel;
-  /** The optical path a pulse runs, in points, and how long it takes. */
-  path: number;
-  milliseconds: number;
-  count: number;
-}
-
-interface PulsesState {
-  reach: number;
-}
-
-/** A few pulses of light, one after another, and then none: a screen where nothing goes on is to draw no frames. */
-export class Pulses extends StatefulComponent<PulsesViewModel, PulsesState> {
-  state: PulsesState = { reach: 0 };
-
-  private readonly next = new GlassTask(this);
-
-  onCreate(): void {
-    this.run();
-  }
-
-  private sent = 0;
-
-  private run = (): void => {
-    const { path, milliseconds, count } = this.viewModel;
-    this.setState({ reach: 0 });
-    if (this.sent++ >= count) {
-      return;
-    }
-    // The start is drawn first, or the light would run back to it from where the last pulse ended.
-    this.next.after(16, () => {
-      animateChange(this, { duration: milliseconds / 1000, curve: AnimationCurve.Linear }, () => this.setState({ reach: path }));
-      this.next.after(milliseconds, this.run);
-    });
-  };
-
-  onRender(): void {
-    <LightBeam {...this.viewModel.beam} lightReach={this.state.reach} />;
-  }
-}
 
 export interface HeatViewModel {
   from: Point;

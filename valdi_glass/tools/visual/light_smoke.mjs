@@ -21,21 +21,23 @@ async function slide(s, [x0, y0], [x1, y1], steps = 6) {
   }
 }
 
+/** Throws unless something in the box is all but white: the beam, over a backdrop that is not. */
+async function beamIsSeen(s, [x0, y0, w, h]) {
+  const { width, channels, pixels } = await s.settle();
+  const scale = width / PHONE.width;
+  let bright = 0;
+  for (let y = Math.round(y0 * scale); y < (y0 + h) * scale; y++) {
+    for (let x = Math.round(x0 * scale); x < (x0 + w) * scale; x++) {
+      const at = (y * width + x) * channels;
+      bright += Math.min(pixels[at], pixels[at + 1], pixels[at + 2]) > 215 ? 1 : 0;
+    }
+  }
+  if (bright < 40) {
+    throw new Error(`no beam to be seen, ${bright} bright pixels`);
+  }
+}
+
 const plays = {
-  光纤: async (s, step) => {
-    const drop = centre(await s.find('光纤另一头'));
-    await sleep(1200);
-    await step('lit');
-    await s.press(...drop);
-    await slide(s, drop, [drop[0] + 60, drop[1] + 90]);
-    await sleep(500);
-    await step('bent');
-    await slide(s, [drop[0] + 60, drop[1] + 90], [60, 200], 8);
-    await step('broken', () => s.find('断了，活儿传不过去'));
-    await slide(s, [60, 200], drop, 8);
-    await s.release();
-    await step('mended', () => s.find('连着，活儿正从下面传上去'));
-  },
   切割: async (s, step) => {
     await step('whole', () => s.find('一件活，三样事'));
     await s.press(140, 210);
@@ -55,7 +57,10 @@ const plays = {
   },
   分光: async (s, step) => {
     const drop = centre(await s.find('水滴'));
-    await step('split', () => s.find('一束白光，拆成一道虹'));
+    await step('split', async () => {
+      await s.find('一束白光，拆成一道虹');
+      await beamIsSeen(s, [0, 190, 120, 130]);
+    });
     await s.press(...drop);
     await slide(s, drop, [drop[0], drop[1] + 45]);
     await step('grazing');
@@ -67,7 +72,8 @@ const plays = {
     const upper = centre(await s.find('上面那块玻璃'));
     await step('far', () => s.find('各忙各的'));
     await s.press(...upper);
-    await slide(s, upper, [upper[0], upper[1] + 86], 8);
+    // The first ten points start the drag and do not move the glass.
+    await slide(s, upper, [upper[0], upper[1] + 96], 8);
     await step('near', () => s.find('没碰到，活儿已经交过去了'));
     await s.release();
     await step('stays', () => s.find('没碰到，活儿已经交过去了'));

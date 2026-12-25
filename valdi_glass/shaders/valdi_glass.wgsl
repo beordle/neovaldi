@@ -1448,14 +1448,26 @@ fn ground_face(rgb: vec3<f32>, px: vec2<f32>, roughness: f32) -> vec3<f32> {
     return max(rgb * (1.0 + (coarse + fine) * 0.30 * roughness) + vec3<f32>(glint * 0.10 * roughness), vec3<f32>(0.0));
 }
 
-// ---- Ice: what is behind it, seen through one clear, cold slab.
+// ---- Ice: what is behind it, frozen into the underside of a sheet some millimetres thick.
 //
-// It is for backgrounds, so nothing in it asks to be looked at: no cracks, no edges. Its face is
-// melt-smooth and uneven, and shifts what is behind it by Snell's law; the air it froze around hangs
-// in it as a haze; the way through takes the red out of the light first (Beer and Lambert's law); and
-// its wet face mirrors a little of the sky, more where it leans (Fresnel's equations, Schlick's fit).
-const ICE_INDEX: f32 = 1.31;
-const ICE_ABSORBS: vec3<f32> = vec3<f32>(0.30, 0.075, 0.02);
+// Ice does not blur what is in it. It parts the light in two. What meets no bubble on its way comes
+// through sharp (Beer and Lambert's law, by the scattering of bubbly ice); what meets one, or more,
+// turns off by a small angle each time and lands beside where it came from, a glow around a sharp
+// picture (Henyey and Greenstein's phase function, drawn from as a Monte Carlo tracer does). A little
+// is turned back, and that is the white of cloudy ice (the two-stream solution for a slab).
+// Where the numbers are from:
+//   index and absorption       Warren & Brandt 2008, at 610, 550 and 465 nm
+//   scattering, 290 a metre    Dadic et al. 2013, as given in The Cryosphere Discuss. tc-2018-79
+//   clear ice first, then bubbles, once the water ahead of the front holds too much air
+//                              Madrazo et al. 2009
+// The evenness of the face and where the clear ice ends are not measured: those are drawn by eye.
+const ICE_INDEX: f32 = 1.311;
+const ICE_ABSORBS: vec3<f32> = vec3<f32>(0.1419, 0.0523, 0.0044); // a metre
+const ICE_SCATTERS: f32 = 0.29;                                   // a millimetre
+const ICE_FORWARD: f32 = 0.86;                                    // the mean cosine of one turn
+const ICE_THICK_MM: f32 = 14.0;
+const ICE_PT_PER_MM: f32 = 6.2;
+const ICE_TAPS: i32 = 11;
 
 fn ice_noise(p: vec2<f32>) -> f32 {
     let i = floor(p);
@@ -1471,48 +1483,76 @@ fn ice_swell(p: vec2<f32>) -> f32 {
     return ice_noise(p) * 0.68 + ice_noise(q) * 0.32;
 }
 
-// `frozen` is how much of it has turned to ice: it comes over the backdrop like breath on a pane.
+fn ice_backdrop(uv: vec2<f32>, lod: f32, uv_min: vec2<f32>, uv_max: vec2<f32>) -> vec3<f32> {
+    let raw = textureSampleLevel(t_tex0, s_linear, clamp(uv, uv_min, uv_max), lod);
+    return raw.rgb / max(raw.a, 1e-4);
+}
+
+// What reaches the eye here after turns whose mean cosine is `g`, in ice cloudy for `depth` points.
+// Every tap is a path: how far it turned, how deep in the cloud, and to which side.
+fn ice_glow(uv: vec2<f32>, depth: f32, g: f32, px_per_pt: f32, uv_min: vec2<f32>, uv_max: vec2<f32>) -> vec3<f32> {
+    // Turned about from pixel to pixel, or the few taps would show as copies of the picture.
+    let px = floor(uv / u_glass.inv_viewport_pts * px_per_pt);
+    let about = 6.2831853 * fract(52.9829189 * fract(dot(px, vec2<f32>(0.06711056, 0.00583715))));
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < ICE_TAPS; i++) {
+        // The widest twelfth turns past what a flat sheet lets out, and is in the white instead.
+        let chi = 1.0 - (f32(i) + 0.5) / f32(ICE_TAPS) * 0.92;
+        let k = (1.0 - g * g) / (1.0 - g + 2.0 * g * chi);
+        let cosine = clamp((1.0 + g * g - k * k) / (2.0 * g), 0.45, 1.0);
+        let up = fract(f32(i) * 0.618034 + 0.31) * depth;
+        let off = up * sqrt(1.0 - cosine * cosine) / cosine;
+        let side = f32(i) * 2.399963 + about;
+        // Each tap stands for the paths around it: as wide as the gap to the next.
+        let lod = clamp(log2(max(off * px_per_pt * 0.8, 1.0)), 0.0, 3.0);
+        sum += ice_backdrop(uv + vec2<f32>(cos(side), sin(side)) * off * u_glass.inv_viewport_pts, lod, uv_min, uv_max);
+    }
+    return sum / f32(ICE_TAPS);
+}
+
+// `frozen` is how far the front has got through the water: at 0 there is no ice.
 fn ice_body(uv: vec2<f32>, pt: vec2<f32>, frozen: f32, uv_min: vec2<f32>, uv_max: vec2<f32>) -> vec3<f32> {
-    let plain_raw = textureSampleLevel(t_tex0, s_linear, clamp(uv, uv_min, uv_max), 0.0);
-    let plain = plain_raw.rgb / max(plain_raw.a, 1e-4);
-    let here = smoothstep(0.0, 0.6, frozen * 1.6 - ice_swell(pt / 190.0 + vec2<f32>(40.0, 9.0)));
-    if (here <= 0.0) { return plain; }
+    let thick_mm = ICE_THICK_MM * clamp(frozen, 0.0, 1.0);
+    if (thick_mm <= 0.0) { return ice_backdrop(uv, 0.0, uv_min, uv_max); }
+    let px_per_pt = f32(textureDimensions(t_tex0).x) * u_glass.inv_viewport_pts.x;
+    let there = min(thick_mm, 1.0);
 
-    // The face, and how it leans.
-    let e = 4.0;
-    let face = pt / 170.0;
+    // The face, and the shift Snell's law gives for how it leans.
+    let e = 3.0;
+    let face = pt / 96.0;
     let h0 = ice_swell(face);
-    let lean = vec2<f32>(ice_swell(face + vec2<f32>(e / 170.0, 0.0)) - h0, ice_swell(face + vec2<f32>(0.0, e / 170.0)) - h0) * (170.0 / e) * 0.30;
-    let depth = 92.0 * (1.0 - 1.0 / ICE_INDEX) * here;
-    let at = clamp(uv + lean * depth * u_glass.inv_viewport_pts, uv_min, uv_max);
+    let lean = vec2<f32>(ice_swell(face + vec2<f32>(e / 96.0, 0.0)) - h0, ice_swell(face + vec2<f32>(0.0, e / 96.0)) - h0) * (15.0 / e) * there;
+    let at = uv + lean * thick_mm * ICE_PT_PER_MM * (1.0 - 1.0 / ICE_INDEX) * u_glass.inv_viewport_pts;
 
-    // The haze: drawn out one way, as the air was by the freezing.
-    let haze = smoothstep(0.30, 0.86, ice_swell(vec2<f32>(pt.x * 0.94 + pt.y * 0.34, (pt.y * 0.94 - pt.x * 0.34) * 0.45) / 120.0 + vec2<f32>(3.0, 71.0)));
+    // Clear down to where the bubbles begin, cloudy from there on.
+    let clear_mm = mix(3.0, 17.0, ice_swell(pt / 150.0 + vec2<f32>(3.0, 71.0)));
+    let past = thick_mm - clear_mm;
+    let cloudy_mm = 0.5 * (past + sqrt(past * past + 2.0));
+    let turns = ICE_SCATTERS * cloudy_mm * there;
 
-    // The hoar on it: needles finer than a point, lying the way the haze does and thickest over it.
-    // Each bends the light a little its own way, which leaves what is behind crisp, but frosted.
-    let lying = vec2<f32>(pt.x * 0.82 + pt.y * 0.57, pt.y * 0.82 - pt.x * 0.57);
-    let needle = ice_noise(lying / vec2<f32>(7.5, 1.25)) * 0.6 + ice_noise(vec2<f32>(lying.x * 0.5 - lying.y * 0.87, lying.x * 0.87 + lying.y * 0.5) / vec2<f32>(6.0, 1.1)) * 0.4 - 0.5;
-    let hoar = (0.35 + 0.65 * haze) * here;
-    let frosted = clamp(at + vec2<f32>(-0.57, 0.82) * needle * 7.5 * hoar * u_glass.inv_viewport_pts, uv_min, uv_max);
-    let near_raw = textureSampleLevel(t_tex0, s_linear, frosted, (0.6 + 0.8 * haze) * here);
-    let deep_raw = textureSampleLevel(t_tex0, s_linear, clamp(at + lean * depth * 0.8 * u_glass.inv_viewport_pts, uv_min, uv_max), 3.0);
-    let deep = deep_raw.rgb / max(deep_raw.a, 1e-4);
-    var rgb = mix(near_raw.rgb / max(near_raw.a, 1e-4), deep, 0.22 + 0.34 * haze);
-    rgb *= exp(-ICE_ABSORBS * (0.75 + 0.8 * h0));
+    // How many bubbles a path meets is Poisson's: none, one, or more.
+    let none = exp(-turns);
+    let one = turns * none;
+    let more = max(1.0 - none - one, 0.0);
+    let depth = cloudy_mm * ICE_PT_PER_MM;
+    var through = ice_backdrop(at, 0.0, uv_min, uv_max) * none;
+    if (turns > 0.004) {
+        through += ice_glow(at, depth, ICE_FORWARD, px_per_pt, uv_min, uv_max) * one
+                 + ice_glow(at, depth, ICE_FORWARD * ICE_FORWARD * ICE_FORWARD, px_per_pt, uv_min, uv_max) * more;
+    }
+    through *= exp(-ICE_ABSORBS * thick_mm * 0.001);
 
-    // What the haze scatters is the light that is about: the backdrop's own, and some of the sky's.
-    let about = dot(deep, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let lit = deep * 0.72 + vec3<f32>(0.56, 0.84, 1.0) * (0.06 + 0.62 * about);
-    rgb = mix(rgb, lit, 0.05 + 0.40 * haze + max(needle, 0.0) * 0.55 * hoar);
+    // The light of a cold sky, as bright as the backdrop lets one believe it is.
+    let about = dot(ice_backdrop(uv, 3.0, uv_min, uv_max), vec3<f32>(0.2126, 0.7152, 0.0722));
+    let sky = vec3<f32>(0.68, 0.87, 1.0) * (0.10 + 0.82 * sqrt(about));
+    let back = 0.866 * (1.0 - ICE_FORWARD) * turns;
+    let white = back / (1.0 + back);
 
-    // Wet: a broad sheen where the face leans to the sky, and a small bright one within it.
-    let n = normalize(vec3<f32>(-lean * 0.62, 1.0));
-    let facing = max(dot(n, normalize(vec3<f32>(-0.20, -0.34, 1.0))), 0.0);
-    let schlick = 0.018 + 0.982 * pow(1.0 - n.z, 5.0);
-    rgb += vec3<f32>(0.84, 0.94, 1.0) * ((pow(facing, 40.0) * 0.10 + pow(facing, 420.0) * 0.16) * (0.40 + about) + schlick * 0.35 * about);
-
-    return mix(plain, rgb, here);
+    // The wet face mirrors that sky, which is brighter overhead (Fresnel's equations, Schlick's fit).
+    let n = normalize(vec3<f32>(-lean, 1.0));
+    let mirrored = (0.0181 + 0.9819 * pow(1.0 - n.z, 5.0)) * there;
+    let overhead = 1.0 + 2.5 * smoothstep(-0.25, 0.25, -n.y);
+    return (through * (1.0 - white) + sky * white) * (1.0 - mirrored) + sky * mirrored * overhead;
 }
 
 fn is_ice(flags: u32) -> bool {

@@ -159,7 +159,7 @@ export interface AuroraViewModel extends OpticalViewModel {
 }
 
 export interface IceViewModel extends OpticalViewModel {
-  /** How much of it has frozen, 0 (nothing to see) to 1, which it is unless given. It comes over the backdrop in patches. */
+  /** How much of it has frozen, 0 (nothing to see) to 1, which it is unless given. It is clear while thin, and clouds as it thickens. */
   frozen?: number;
 }
 

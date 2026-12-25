@@ -194,7 +194,9 @@ export class SaveBar extends Component<SaveBarViewModel> {
 
 ### `IceSheet`
 
-盖在背景上的一层冰。viewModel：`IceViewModel`。放在要冻的背景后面渲染，默认就在 `background` 层：冰和背景一起画一次、留存，之后不再重画，上面的玻璃折射的就是冰面。给 `frozen` 做动画，冰会像呵气一样漫上来。
+盖在背景上的一层冰。viewModel：`IceViewModel`。放在要冻的背景后面渲染，默认就在 `background` 层：冰和背景一起画一次、留存，之后不再重画，上面的玻璃折射的就是冰面。给 `frozen` 做动画，冰会从薄变厚：先清透，再起雾。
+
+光按实测数据走，不是整体模糊：没碰到气泡的光笔直穿过，图仍然锐利；碰到的转一个小角度，在旁边散成光晕；少数折返，成为雾白。折射率和吸收取自 [Warren & Brandt 2008](https://atmos.uw.edu/ice_optical_constants/)，气泡的散射取自 [The Cryosphere Discussions, tc-2018-79](https://doi.org/10.5194/tc-2018-79)，先清后浊取自 [Madrazo 等 2009](https://art-science.org/journal/v8n1/v8n1pp35/artsci-v8n1pp35.pdf)。这么薄的冰几乎无色，冷意来自它映出的天光。
 
 ```tsx
 <IceSheet position="absolute" left={0} top={0} width="100%" height="100%" />;

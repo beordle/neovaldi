@@ -24,6 +24,8 @@ export class LeapPlay extends LiquidPlay<LeapState> {
   state: LeapState = { gap: FAR, pull: 0 };
 
   private readonly drag = new DragGesture(this, {
+    // The glass goes with the finger, so its travel is measured on the screen.
+    begins: 'move',
     axis: 'vertical',
     settle: GlassMotion.settle,
     onMove: ({ deltaY }) => this.put({ pull: deltaY }),

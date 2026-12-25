@@ -25,6 +25,8 @@ export class SplitPlay extends LiquidPlay<SplitState> {
   state: SplitState = { x: 0, y: 0, dragX: 0, dragY: 0, laser: false };
 
   private readonly drag = new DragGesture(this, {
+    // The drop goes with the finger, so its travel is measured on the screen.
+    begins: 'move',
     settle: GlassMotion.settle,
     onMove: ({ deltaX, deltaY }) => this.put({ dragX: deltaX, dragY: deltaY }),
     onEnd: ({ deltaX, deltaY }) => {
@@ -75,7 +77,7 @@ export class SplitPlay extends LiquidPlay<SplitState> {
     );
     <LightBeam
       key="light-beam"
-      {...lampAt({ x: -6, y: stage.top + 100 })}
+      {...lampAt({ x: 1, y: stage.top + 100 })}
       lightColor={laser ? palette.danger : '#ffffff'}
       lightAngle={12}
       lightAperture={5}
