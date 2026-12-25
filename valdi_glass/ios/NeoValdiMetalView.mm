@@ -1,6 +1,7 @@
 #import "NeoValdiMetalView.h"
 
 #import <CoreGraphics/CoreGraphics.h>
+#import <CoreMotion/CoreMotion.h>
 #import <CoreText/CoreText.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -250,6 +251,11 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     NSString* _title;
     std::shared_ptr<std::string> _rootJson;
     std::shared_ptr<std::string> _directDictationJson;
+    CMMotionManager* _motionManager;
+    float _gyroLightU;
+    float _gyroLightV;
+    float _lastSentLightU;
+    float _lastSentLightV;
 }
 
 + (Class)layerClass {
@@ -279,6 +285,10 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         _title = [title copy] ?: @"NeoValdi";
         _rootJson = std::make_shared<std::string>();
         _directDictationJson = std::make_shared<std::string>();
+        _gyroLightU = 0.28f;
+        _gyroLightV = 0.22f;
+        _lastSentLightU = 0.28f;
+        _lastSentLightV = 0.22f;
         _needsStep = YES;
 
         self.multipleTouchEnabled = NO;
@@ -330,6 +340,14 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
                                                  selector:@selector(reportReducedMotion)
                                                      name:UIAccessibilityReduceMotionStatusDidChangeNotification
                                                    object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(onAppDidBecomeActive)
+                                                     name:UIApplicationDidBecomeActiveNotification
+                                                   object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(onAppWillResignActive)
+                                                     name:UIApplicationWillResignActiveNotification
+                                                   object:nil];
 
         [self bootEngineIfNeeded];
     }
@@ -338,6 +356,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self stopGyroLighting];
     [_displayLink invalidate];
     _displayLink = nil;
     _session.reset();
@@ -457,9 +476,38 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     [self reportDarkMode];
 }
 
+- (void)startGyroLightingIfNeeded {
+    if (!self.window || UIAccessibilityIsReduceMotionEnabled()) return;
+    if (!_motionManager) {
+        _motionManager = [[CMMotionManager alloc] init];
+    }
+    if (!_motionManager.deviceMotionAvailable || _motionManager.deviceMotionActive) return;
+    _motionManager.deviceMotionUpdateInterval = 1.0 / 60.0;
+    [_motionManager startDeviceMotionUpdates];
+}
+
+- (void)stopGyroLighting {
+    if (_motionManager.deviceMotionActive) {
+        [_motionManager stopDeviceMotionUpdates];
+    }
+}
+
+- (void)onAppDidBecomeActive {
+    [self startGyroLightingIfNeeded];
+}
+
+- (void)onAppWillResignActive {
+    [self stopGyroLighting];
+}
+
 - (void)reportReducedMotion {
     if (_session) {
         _session->setReducedMotion(UIAccessibilityIsReduceMotionEnabled());
+    }
+    if (UIAccessibilityIsReduceMotionEnabled()) {
+        [self stopGyroLighting];
+    } else {
+        [self startGyroLightingIfNeeded];
     }
 }
 
@@ -489,7 +537,9 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
             }
             [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
         }
+        [self startGyroLightingIfNeeded];
     } else {
+        [self stopGyroLighting];
         [_displayLink invalidate];
         _displayLink = nil;
     }
@@ -524,6 +574,28 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 - (void)onDisplayLinkTick:(CADisplayLink*)link {
     if (!_session || !_renderer) return;
     if (self.bounds.size.width < 2.0 || self.bounds.size.height < 2.0) return;
+
+    if (_motionManager.deviceMotionActive) {
+        CMDeviceMotion* dm = _motionManager.deviceMotion;
+        if (dm) {
+            const CMAcceleration g = dm.gravity;
+            // Portrait handheld neutral pose sits around gravity (0, -0.65, -0.76).
+            // Map gentle wrist roll/pitch to normalized Metal specular light (u, v).
+            const float tiltX = std::clamp(static_cast<float>(g.x) * 1.45f, -1.0f, 1.0f);
+            const float tiltY = std::clamp(static_cast<float>(g.y + 0.65) * 1.35f, -1.0f, 1.0f);
+            const float targetU = std::clamp(0.50f + tiltX * 0.42f, 0.08f, 0.92f);
+            const float targetV = std::clamp(0.30f - tiltY * 0.28f, 0.06f, 0.86f);
+            const float alpha = 0.16f;
+            _gyroLightU += (targetU - _gyroLightU) * alpha;
+            _gyroLightV += (targetV - _gyroLightV) * alpha;
+            if (std::fabs(_gyroLightU - _lastSentLightU) > 0.0025f ||
+                std::fabs(_gyroLightV - _lastSentLightV) > 0.0025f) {
+                _lastSentLightU = _gyroLightU;
+                _lastSentLightV = _gyroLightV;
+                _session->hover(_gyroLightU, _gyroLightV);
+            }
+        }
+    }
 
     auto frame = _session->stepAndBuild();
     if (frame.changed && frame.scene && frame.atlas) {
