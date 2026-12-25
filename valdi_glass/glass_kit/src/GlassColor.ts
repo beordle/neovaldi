@@ -185,6 +185,65 @@ export function mixColors(from: string, to: string, amount: number): string {
   return renderedOver(withAlpha(opaque(to), amount), opaque(from));
 }
 
+// ---------------------------------------------------------------------------------------------
+// OKLCH: lightness (0 to 1), chroma (0 is grey) and hue (degrees), each of which can be moved
+// while the other two look the same. It is what a colour is moved in when it has to stay itself.
+// ---------------------------------------------------------------------------------------------
+
+export interface Oklch {
+  lightness: number;
+  chroma: number;
+  hue: number;
+}
+
+function oklchToLinear({ lightness, chroma, hue }: Oklch): Linear {
+  const angle = (hue * Math.PI) / 180;
+  const a = chroma * Math.cos(angle);
+  const b = chroma * Math.sin(angle);
+  const l = Math.pow(lightness + 0.3963377774 * a + 0.2158037573 * b, 3);
+  const m = Math.pow(lightness - 0.1055613458 * a - 0.0638541728 * b, 3);
+  const s = Math.pow(lightness - 0.0894841775 * a - 1.291485548 * b, 3);
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+/** Below this a chroma is no colour an eye can tell from grey. */
+const LEAST_CHROMA = 0.0005;
+
+/** An OKLCH colour as `#RRGGBB`. A colour a screen cannot show keeps its hue and lightness and gives up chroma. */
+export function oklchToHex(lightness: number, chroma: number, hue: number): string {
+  // At either end there is one colour, whatever the hue.
+  if (lightness <= 0 || lightness >= 1) {
+    return lightness <= 0 ? '#000000' : '#FFFFFF';
+  }
+  let shown = chroma;
+  let rgb = oklchToLinear({ lightness, chroma: shown, hue });
+  while (shown > LEAST_CHROMA && rgb.some(value => value < -0.0005 || value > 1.0005)) {
+    shown *= 0.92;
+    rgb = oklchToLinear({ lightness, chroma: shown, hue });
+  }
+  return toHex(rgb);
+}
+
+/** The opaque part of `color` in OKLCH. */
+export function oklchOf(color: string): Oklch {
+  const [red, green, blue] = parse(color).rgb;
+  const l = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue);
+  const m = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue);
+  const s = Math.cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  const hue = (Math.atan2(b, a) * 180) / Math.PI;
+  return {
+    lightness: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    chroma: Math.hypot(a, b),
+    hue: hue < 0 ? hue + 360 : hue,
+  };
+}
+
 /** The colour `colors` blur to: their mean in linear light, which is what a glass's blur takes. */
 export function blurredColor(colors: readonly string[]): string {
   const sum = [0, 0, 0];

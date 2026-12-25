@@ -1,4 +1,5 @@
 import { GlassAnchor, GlassAnchors, anchorsPresenting } from 'glass_kit/src/GlassAnchor';
+import { GlassAppearance, GlassThemeController } from 'glass_kit/src/GlassAppearance';
 import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
 import { GlassKeyboardProvider, GlassKeyboardStore } from 'glass_kit/src/GlassKeyboard';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
@@ -7,9 +8,8 @@ import { GlassPager } from 'glass_kit/src/GlassPager';
 import { GlassSelectHost } from 'glass_kit/src/GlassSelectHost';
 import { GlassSelectProvider, GlassSelectStore } from 'glass_kit/src/GlassSelectStore';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
-import { glassThemeOf } from 'glass_kit/src/GlassTheme';
 import { DEFAULT_THEME_RECIPE, GlassThemeRecipe } from 'glass_kit/src/GlassThemeGenerator';
-import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
+import { GlassThemeProvider } from 'glass_kit/src/GlassThemeProvider';
 import { AnimationCurve, PresetCurveAnimationOptions, SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
@@ -68,7 +68,7 @@ export interface TahoeGlassViewModel {
 export interface TahoeGlassContext {}
 
 /**
- * What the gallery root owns: which theme is selected, where the visitor is, which overlay is
+ * What the gallery root owns: which theme is selected and in which appearance, where the visitor is, which overlay is
  * presented, the banner and the undo toast, and the status line. The theme itself, the accent
  * the visitor picked in place of the theme's own, the optics and every value an exhibit shares
  * with an overlay live in the stores the root provides.
@@ -76,6 +76,8 @@ export interface TahoeGlassContext {}
 interface TahoeGlassState {
   // Theme selection
   themeIndex: number; // into GALLERY_THEMES; CUSTOM_THEME_INDEX shows the theme customRecipe generates
+  /** Whether the theme shows light, dark, or as the system is set. */
+  appearance: GlassAppearance;
   /** The recipe of the custom theme. The theme lab shows and edits it. */
   customRecipe: GlassThemeRecipe;
   // Navigation and dock
@@ -148,6 +150,7 @@ const THEME_TRANSITION: PresetCurveAnimationOptions = { duration: 0.35, curve: A
 export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeGlassState, TahoeGlassContext> {
   state: TahoeGlassState = {
     themeIndex: 0,
+    appearance: 'system',
     overlayAnchors: {},
     customRecipe: { ...DEFAULT_THEME_RECIPE, seed: newThemeSeed() },
     rootWidth: 0,
@@ -166,12 +169,12 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   private readonly exhibitMemory = new ExhibitMemory();
   // The stores, each created once: a provider re-creates everything inside it when its value changes.
-  private readonly glassThemeStore = new GlassThemeStore(glassThemeOf(GALLERY_THEMES[0].seed));
+  private readonly themes = new GlassThemeController(GALLERY_THEMES[0].pair);
   private readonly themeResolver = new GalleryThemeResolver();
   private readonly themeSelectionStore = new ThemeSelectionStore();
   private readonly keyboardStore = new GlassKeyboardStore();
   private readonly opticsStore = new GalleryOpticsStore();
-  private readonly swatchStore = new SwatchStore(GALLERY_THEMES[0].seed.accent);
+  private readonly swatchStore = new SwatchStore(GALLERY_THEMES[0].pair);
   private readonly dateSelectionStore = new DateSelectionStore();
   private readonly pullMenuStore = new PullMenuStore();
   private readonly displaySettingsStore = new DisplaySettingsStore();
@@ -234,15 +237,15 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   // --- Theme and global optics ---
   /**
-   * Puts the theme a selection shows in the theme store, which everything draws from, made
-   * with the colour the visitor picked as its accent if there is one.
+   * Shows the theme of a selection, with the colour the visitor picked as its accent if there
+   * is one.
    */
   private applyTheme(themeIndex: number, customRecipe: GlassThemeRecipe): void {
     const picked = this.swatchStore.current;
     const accent = picked === undefined ? undefined : SWATCH_COLORS[picked].hex;
-    const { theme, seed } = this.themeResolver.resolve(themeIndex, customRecipe, accent);
-    this.swatchStore.themeAccent = seed.accent;
-    this.glassThemeStore.set(theme);
+    const { pair, own } = this.themeResolver.resolve(themeIndex, customRecipe, accent);
+    this.swatchStore.ownTheme = own;
+    this.themes.setPair(pair);
   }
 
   /** Selects a theme and shows it; the wallpaper and glass tints blend over. */
@@ -261,6 +264,14 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   private onSelectTheme = (index: number): void => {
     this.showTheme(index);
+  };
+
+  /** Shows the selected theme light, dark, or as the system is set. */
+  private onChangeAppearance = (appearance: GlassAppearance): void => {
+    this.animate(THEME_TRANSITION, () => {
+      this.setState({ appearance });
+      this.themes.setAppearance(appearance);
+    });
   };
 
   /** Replaces the custom theme's recipe and shows the theme it generates. */
@@ -422,6 +433,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   onCreate(): void {
     console.log('[TahoeGlassApp.tsx] Single-Ownership Valdi TSX Component mounted!');
+    this.registerDisposable(this.themes.follow());
     this.registerDisposable(this.swatchStore.subscribe(this.onAccentPicked));
   }
 
@@ -445,7 +457,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   }
 
   onRender(): void {
-    <GlassThemeProvider value={this.glassThemeStore}>
+    <GlassThemeProvider value={this.themes.store}>
       <GlassKeyboardProvider value={this.keyboardStore}>
         <GalleryOpticsProvider value={this.opticsStore}>
           <SwatchProvider value={this.swatchStore}>
@@ -477,10 +489,12 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         title={this.viewModel?.title ?? 'Real TSX -> Official Valdi'}
         memory={this.exhibitMemory}
         themeIndex={s.themeIndex}
+        appearance={s.appearance}
         customRecipe={s.customRecipe}
         catalogueOpen={s.catalogueOpen}
         catalogueActions={this.catalogueActions}
         onSelectTheme={this.onSelectTheme}
+        onChangeAppearance={this.onChangeAppearance}
         onChangeCustomRecipe={this.onChangeCustomRecipe}
         onChangeCatalogueOpen={this.onChangeCatalogueOpen}
       />
@@ -510,6 +524,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       onShowBanner={this.showBanner}
       onDismissBanner={this.onDismissBanner}
       onSelectTheme={this.onSelectTheme}
+      onChangeAppearance={this.onChangeAppearance}
       onResetOptics={this.onResetOptics}
       onUndo={this.onUndo}
       onDismissUndoToast={this.onDismissUndoToast}
@@ -524,6 +539,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         bottom={insets.dockBottom}
         onDismiss={this.onDismissPalette}
         onSelectTheme={this.onSelectTheme}
+        onChangeAppearance={this.onChangeAppearance}
         onGoToPage={this.onGoToPage}
         onPresent={this.present}
         onToggleBanner={this.onToggleBanner}
@@ -601,8 +617,10 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         <GalleryHeader onSelectTheme={this.onSelectTheme} />
         <ControlCenterTab
           memory={memory}
+          appearance={s.appearance}
           customRecipe={s.customRecipe}
           customThemeApplied={s.themeIndex === CUSTOM_THEME_INDEX}
+          onChangeAppearance={this.onChangeAppearance}
           onChangeCustomRecipe={this.onChangeCustomRecipe}
           onToggleOverlay={this.toggle}
         />

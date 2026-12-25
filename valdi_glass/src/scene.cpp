@@ -52,7 +52,10 @@ void GlassScene::reset(float w, float h, float scale, Vec4 clear) {
     jfa_glasses.clear();
     var_blurs.clear();
     mesh_grads.clear();
+    gradients.clear();
     batches.clear();
+    group_opacities.clear();
+    open_group = 0;
     active_layer = CompositorLayer::Auto;
     seen_glass_in_auto = false;
     clip_chains.clear();
@@ -82,12 +85,12 @@ bool is_plain_clip(const ClipRect& clip) {
 
 }  // namespace
 
-uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, float radius, float squircle_n, float rotation) {
+uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, Corners corners, float squircle_n, float rotation) {
     if (parent >= clips.size()) parent = 0;
     const Rect bounds = intersect(turned_bounds(r, rotation), clip_chains[parent].bounds);
     const auto depth_under = [this](uint32_t link) { return link == 0 ? 1u : clip_chains[link].depth + 1u; };
 
-    if (radius > kMinRoundedClipRadius || rotation != 0.0f) {
+    if (corners.radius > kMinRoundedClipRadius || rotation != 0.0f) {
         if (depth_under(parent) > kMaxClipChainDepth) {
             // The chain is full: its bounding rectangle stands in for it.
             const Rect parent_bounds = clip_chains[parent].bounds;
@@ -98,7 +101,7 @@ uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, float radius, floa
         // The corners belong to the layer's own rectangle, so it is kept whole and the chain
         // does the cutting.
         const uint32_t id = static_cast<uint32_t>(clips.size());
-        clips.push_back({r.x, r.y, r.w, r.h, radius, squircle_n, parent, rotation});
+        clips.push_back({r.x, r.y, r.w, r.h, corners.radius, squircle_n, parent, rotation, corners.shrink});
         clip_chains.push_back({bounds, depth_under(parent)});
         return id;
     }
@@ -134,45 +137,51 @@ static CompositorLayer resolve_batch_layer(GlassScene& sc, BatchKind kind) {
     return sc.seen_glass_in_auto ? CompositorLayer::Content : CompositorLayer::Background;
 }
 
-static void append_batch(std::vector<DrawBatch>& batches,
+static void append_batch(GlassScene& scene,
                          BatchKind kind,
                          uint32_t index,
                          CompositorLayer layer,
                          uint64_t tex_id = 0,
                          uint32_t image_texture = 0) {
+    auto& batches = scene.batches;
+    const bool reads_backdrop = kind == BatchKind::VariableBlur || kind == BatchKind::JfaGlass ||
+                                (kind == BatchKind::MonoSprite && scene.mono_sprites[index].vibrancy != kSpriteVibrancyNone);
+    const uint32_t group = reads_backdrop ? 0u : scene.open_group;
     if (!batches.empty() && batches.back().kind == kind &&
         batches.back().layer == layer &&
         batches.back().texture_id == tex_id &&
         batches.back().image_texture == image_texture &&
+        batches.back().group == group &&
         batches.back().offset + batches.back().count == index) {
         batches.back().count++;
     } else {
-        batches.push_back({kind, index, 1, tex_id, layer, image_texture});
+        batches.push_back({kind, index, 1, tex_id, layer, image_texture, group});
     }
 }
 
 void GlassScene::push_shadow(const ShadowInstance& s) {
     uint32_t idx = static_cast<uint32_t>(shadows.size());
     shadows.push_back(s);
-    append_batch(batches, BatchKind::Shadow, idx, resolve_batch_layer(*this, BatchKind::Shadow));
+    append_batch(*this, BatchKind::Shadow, idx, resolve_batch_layer(*this, BatchKind::Shadow));
 }
 
 void GlassScene::push_quad(const QuadInstance& q) {
     uint32_t idx = static_cast<uint32_t>(quads.size());
     quads.push_back(q);
-    append_batch(batches, BatchKind::Quad, idx, resolve_batch_layer(*this, BatchKind::Quad));
+    append_batch(*this, BatchKind::Quad, idx, resolve_batch_layer(*this, BatchKind::Quad));
 }
 
 void GlassScene::push_mono_sprite(const MonoSpriteInstance& sp) {
     uint32_t idx = static_cast<uint32_t>(mono_sprites.size());
     mono_sprites.push_back(sp);
-    append_batch(batches, BatchKind::MonoSprite, idx, resolve_batch_layer(*this, BatchKind::MonoSprite));
+    if (sp.vibrancy != kSpriteVibrancyNone) mono_sprites.back().color_a *= open_group_opacity();
+    append_batch(*this, BatchKind::MonoSprite, idx, resolve_batch_layer(*this, BatchKind::MonoSprite));
 }
 
 void GlassScene::push_poly_sprite(const PolySpriteInstance& sp, uint64_t external_tex_id) {
     uint32_t idx = static_cast<uint32_t>(poly_sprites.size());
     poly_sprites.push_back(sp);
-    append_batch(batches, BatchKind::PolySprite, idx, resolve_batch_layer(*this, BatchKind::PolySprite), external_tex_id);
+    append_batch(*this, BatchKind::PolySprite, idx, resolve_batch_layer(*this, BatchKind::PolySprite), external_tex_id);
 }
 
 void GlassScene::push_image_sprite(const PolySpriteInstance& sp, uint32_t image_texture) {
@@ -180,7 +189,7 @@ void GlassScene::push_image_sprite(const PolySpriteInstance& sp, uint32_t image_
     poly_sprites.push_back(sp);
     // Whatever is kept of a layer is recognised by its instances.
     if (image_texture != 0) poly_sprites.back().atlas_serial = image_texture;
-    append_batch(batches, BatchKind::PolySprite, idx, resolve_batch_layer(*this, BatchKind::PolySprite), 0, image_texture);
+    append_batch(*this, BatchKind::PolySprite, idx, resolve_batch_layer(*this, BatchKind::PolySprite), 0, image_texture);
 }
 
 namespace {
@@ -234,13 +243,13 @@ void GlassScene::push_glass_fg(uint32_t glass_offset, uint32_t glass_count) {
 void GlassScene::push_variable_blur(const VariableBlurInstance& vb) {
     uint32_t idx = static_cast<uint32_t>(var_blurs.size());
     var_blurs.push_back(vb);
-    append_batch(batches, BatchKind::VariableBlur, idx, resolve_batch_layer(*this, BatchKind::VariableBlur));
+    append_batch(*this, BatchKind::VariableBlur, idx, resolve_batch_layer(*this, BatchKind::VariableBlur));
 }
 
 void GlassScene::push_jfa_glass(const JfaGlassInstance& jg) {
     uint32_t idx = static_cast<uint32_t>(jfa_glasses.size());
     jfa_glasses.push_back(jg);
-    append_batch(batches, BatchKind::JfaGlass, idx, resolve_batch_layer(*this, BatchKind::JfaGlass));
+    append_batch(*this, BatchKind::JfaGlass, idx, resolve_batch_layer(*this, BatchKind::JfaGlass));
 }
 
 void GlassScene::push_mesh_gradient(const MeshGradientInstance& mg) {
@@ -249,7 +258,115 @@ void GlassScene::push_mesh_gradient(const MeshGradientInstance& mg) {
     CompositorLayer layer = (active_layer == CompositorLayer::Auto)
                                 ? CompositorLayer::Background
                                 : active_layer;
-    append_batch(batches, BatchKind::MeshGradient, idx, layer);
+    append_batch(*this, BatchKind::MeshGradient, idx, layer);
+}
+
+void GlassScene::push_gradient(const GradientInstance& g) {
+    uint32_t idx = static_cast<uint32_t>(gradients.size());
+    gradients.push_back(g);
+    append_batch(*this, BatchKind::Gradient, idx, resolve_batch_layer(*this, BatchKind::Gradient));
+}
+
+void GlassScene::begin_group(float opacity) {
+    group_opacities.push_back(std::clamp(opacity, 0.0f, 1.0f));
+    open_group = static_cast<uint32_t>(group_opacities.size());
+}
+
+void GlassScene::dissolve_groups(bool all) {
+    // More pairs than this are not looked at: such a group is drawn as a picture.
+    constexpr size_t kMaxPairs = 4096;
+    // Neighbours that share an edge overlap in its antialiasing alone.
+    constexpr float kTouch = 0.5f;
+    struct Drawn {
+        Rect box;
+        bool glyph;
+    };
+    std::vector<Drawn> drawn;
+
+    const auto instance_box = [](const auto& i, float pad) {
+        return turned_bounds({i.x - pad, i.y - pad, i.w + pad * 2.0f, i.h + pad * 2.0f}, i.rotation);
+    };
+    const auto collect = [&](const DrawBatch& b) {
+        for (uint32_t i = b.offset; i < b.offset + b.count; ++i) {
+            switch (b.kind) {
+                case BatchKind::Shadow: {
+                    Rect box = instance_box(shadows[i], shadows[i].blur * 2.5f);
+                    box.x += shadows[i].offset_x;
+                    box.y += shadows[i].offset_y;
+                    drawn.push_back({box, false});
+                    break;
+                }
+                case BatchKind::Quad: {
+                    const QuadInstance& q = quads[i];
+                    drawn.push_back({instance_box(q, quad_mode(q) == QuadMode::Fill ? 0.0f : q.edge_width * 1.65f), false});
+                    break;
+                }
+                // Glyphs beside each other may touch, and no one sees where.
+                case BatchKind::MonoSprite: drawn.push_back({instance_box(mono_sprites[i], 0.0f), true}); break;
+                case BatchKind::PolySprite: drawn.push_back({instance_box(poly_sprites[i], 0.0f), false}); break;
+                case BatchKind::Gradient:
+                    drawn.push_back({instance_box(gradients[i], 0.0f), (gradients[i].flags & kGradientMaskedBit) != 0u});
+                    break;
+                case BatchKind::MeshGradient:
+                    drawn.push_back({{mesh_grads[i].x, mesh_grads[i].y, mesh_grads[i].w, mesh_grads[i].h}, false});
+                    break;
+                default: break;
+            }
+        }
+    };
+    const auto lies_over_itself = [&]() {
+        size_t pairs = 0;
+        for (size_t i = 0; i < drawn.size(); ++i) {
+            for (size_t j = 0; j < i; ++j) {
+                if (drawn[i].glyph && drawn[j].glyph) continue;
+                const Rect& a = drawn[i].box;
+                const Rect& b = drawn[j].box;
+                if (a.x + kTouch < b.x + b.w && b.x + kTouch < a.x + a.w && a.y + kTouch < b.y + b.h && b.y + kTouch < a.y + a.h) return true;
+                if (++pairs > kMaxPairs) return true;
+            }
+        }
+        return false;
+    };
+    const auto fade = [&](const DrawBatch& b, float opacity) {
+        for (uint32_t i = b.offset; i < b.offset + b.count; ++i) {
+            switch (b.kind) {
+                case BatchKind::Shadow: shadows[i].color_a *= opacity; break;
+                case BatchKind::Quad:
+                    quads[i].fill_a *= opacity;
+                    quads[i].fill2_a *= opacity;
+                    quads[i].edge_a *= opacity;
+                    break;
+                case BatchKind::MonoSprite: mono_sprites[i].color_a *= opacity; break;
+                case BatchKind::PolySprite: poly_sprites[i].opacity *= opacity; break;
+                case BatchKind::Gradient: gradients[i].opacity *= opacity; break;
+                case BatchKind::MeshGradient:
+                    for (auto& color : mesh_grads[i].colors) color[3] *= opacity;
+                    break;
+                default: break;
+            }
+        }
+    };
+
+    for (size_t first = 0; first < batches.size();) {
+        const uint32_t group = batches[first].group;
+        size_t end = first + 1;
+        if (group == 0) {
+            first = end;
+            continue;
+        }
+        while (end < batches.size() && batches[end].group == group && batches[end].layer == batches[first].layer) ++end;
+        bool keep = false;
+        if (!all) {
+            drawn.clear();
+            for (size_t bi = first; bi < end; ++bi) collect(batches[bi]);
+            keep = lies_over_itself();
+        }
+        for (size_t bi = first; bi < end && !keep; ++bi) {
+            fade(batches[bi], group_opacities[group - 1]);
+            batches[bi].group = 0;
+        }
+        first = end;
+    }
 }
 
 void GlassScene::coalesce_disjoint_batches() {
@@ -293,6 +410,11 @@ void GlassScene::coalesce_disjoint_batches() {
                     const auto& ps = poly_sprites[b.offset + k]; acc(ps.x, ps.y, ps.w, ps.h, 2.0f, ps.rotation);
                 }
                 break;
+            case BatchKind::Gradient:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < gradients.size(); ++k) {
+                    const auto& gr = gradients[b.offset + k]; acc(gr.x, gr.y, gr.w, gr.h, 2.0f, gr.rotation);
+                }
+                break;
             case BatchKind::GlassBg:
             case BatchKind::GlassFg:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < glasses.size(); ++k) {
@@ -307,7 +429,8 @@ void GlassScene::coalesce_disjoint_batches() {
     };
 
     auto can_merge = [&](const DrawBatch& a, const DrawBatch& b) -> bool {
-        if (a.kind != b.kind || a.layer != b.layer || a.texture_id != b.texture_id || a.image_texture != b.image_texture) return false;
+        if (a.kind != b.kind || a.layer != b.layer || a.texture_id != b.texture_id || a.image_texture != b.image_texture ||
+            a.group != b.group) return false;
         if (a.offset + a.count != b.offset) return false;
         if ((a.kind == BatchKind::GlassBg || a.kind == BatchKind::GlassFg) &&
             a.offset < glasses.size() && b.offset < glasses.size()) {
@@ -408,6 +531,17 @@ void hash_clipped(ContentHasher& h, const std::vector<ClipRect>& clips, Instance
 
 } // namespace
 
+namespace {
+
+// How a batch fades with the ones beside it. The number of a group is only its place in the scene.
+// A run of batches is told apart from two of them by the counts hashed with each.
+void hash_group(ContentHasher& h, const GlassScene& scene, const DrawBatch& b) {
+    h.value(b.group == 0 ? -1.0f : scene.group_opacity(b.group));
+    h.value(&b != scene.batches.data() && (&b)[-1].group == b.group);
+}
+
+} // namespace
+
 uint64_t GlassScene::content_hash() const {
     ContentHasher h;
     h.value(viewport_w);
@@ -426,6 +560,7 @@ uint64_t GlassScene::content_hash() const {
     h.array(jfa_glasses);
     h.array(var_blurs);
     h.array(mesh_grads);
+    h.array(gradients);
     // Batches are hashed field by field: the struct has padding.
     h.value(static_cast<uint64_t>(batches.size()));
     for (const DrawBatch& b : batches) {
@@ -435,6 +570,7 @@ uint64_t GlassScene::content_hash() const {
         h.value(b.texture_id);
         h.value(b.image_texture);
         h.value(static_cast<uint32_t>(b.layer));
+        hash_group(h, *this, b);
     }
     return h.state;
 }
@@ -462,6 +598,7 @@ uint64_t GlassScene::background_hash() const {
             continue;
         }
         if (background_ended || b.texture_id != 0) return 0;
+        hash_group(h, *this, b);
         h.value(static_cast<uint32_t>(b.kind));
         h.value(b.count);
         switch (b.kind) {
@@ -470,6 +607,7 @@ uint64_t GlassScene::background_hash() const {
             case BatchKind::MonoSprite: hash_range(mono_sprites, b); break;
             case BatchKind::PolySprite: hash_range(poly_sprites, b); break;
             case BatchKind::MeshGradient: hash_range(mesh_grads, b); break;
+            case BatchKind::Gradient: hash_range(gradients, b); break;
             // Glass and blur never resolve to the Background layer.
             default: return 0;
         }
@@ -650,7 +788,7 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
                     for (int i = 0; i < kSamples; ++i) {
                         if (!within(i, clip) || !in_rounded_rect(at(i), y, q.x, q.y, q.w, q.h, q.radius)) continue;
                         const Vec4 c = plain_quad_color(q, (at(i) - q.x) / q.w, (y - q.y) / q.h);
-                        colors[i] = mix(colors[i], {c.r, c.g, c.b}, std::clamp(c.a, 0.0f, 1.0f));
+                        colors[i] = mix(colors[i], {c.r, c.g, c.b}, std::clamp(c.a, 0.0f, 1.0f) * group_opacity(b.group));
                     }
                 }
             } else if (b.kind == BatchKind::GlassBg) {
@@ -703,6 +841,7 @@ uint64_t GlassScene::instance_hash(BatchKind kind, uint32_t index) const {
         case BatchKind::PolySprite: found = clipped(poly_sprites); break;
         case BatchKind::VariableBlur: found = clipped(var_blurs); break;
         case BatchKind::MeshGradient: found = clipped(mesh_grads); break;
+        case BatchKind::Gradient: found = clipped(gradients); break;
         // A glass is lit by the pointer wherever it is.
         case BatchKind::GlassBg:
         case BatchKind::GlassFg:
@@ -728,6 +867,7 @@ uint64_t GlassScene::layer_hash(CompositorLayer layer) const {
     for (const DrawBatch& b : batches) {
         if (b.layer != layer) continue;
         if (b.texture_id != 0) return 0;
+        hash_group(h, *this, b);
         h.value(static_cast<uint32_t>(b.kind));
         h.value(b.count);
         for (uint32_t i = 0; i < b.count; ++i) {

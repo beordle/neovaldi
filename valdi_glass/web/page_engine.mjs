@@ -11,6 +11,7 @@
 import { WebGpuDevice } from './rhi_webgpu.mjs';
 import { SceneCompositor } from './scene_compositor.mjs';
 import { createEmojiRasterizer } from './emoji_raster.mjs';
+import { connectImagePicker } from './page_image_picker.mjs';
 import { connectNetwork } from './page_network.mjs';
 import createNeoValdiModule from './wasm/neovaldi_wasm_bin.js';
 
@@ -72,5 +73,6 @@ export async function loadEngine(canvas) {
   // Colour emoji: the browser draws each one once, the engine keeps and draws the picture.
   mod.emojiRaster = createEmojiRasterizer();
   connectNetwork(mod);
+  connectImagePicker(mod);
   return { rhi, mod };
 }

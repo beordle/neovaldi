@@ -268,6 +268,14 @@ private:
     void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
     void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, const DrawInto& into);
     bool draw_batch(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
+    // Batches [first, end), which fade as one, and where they draw.
+    struct GroupRun {
+        size_t first = 0;
+        size_t end = 0;
+        PixelRect bounds;
+    };
+    bool draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, const DrawInto& into);
+    PixelRect batches_bounds(const GlassScene& scene, size_t first, size_t end, const DrawInto& into) const;
     PixelRect instance_bounds(const GlassScene& scene, BatchKind kind, uint32_t index) const;
     bool batch_reaches_target(const GlassScene& scene, const DrawBatch& batch) const;
     void find_batches_that_draw(const GlassScene& scene);
@@ -300,6 +308,11 @@ private:
     // For each batch of the scene being planned, whether an instance of it can draw in the
     // target.
     std::vector<uint8_t> batch_draws_;
+    // Of the batches being drawn in order: up to where their groups are in the Groups target, and
+    // up to where they have been drawn over the target. The runs are kept for their storage only.
+    size_t groups_held_end_ = 0;
+    size_t group_drawn_end_ = 0;
+    std::vector<GroupRun> group_runs_;
     // The background_hash() of the scene whose background the renderer's Background pyramid
     // holds, or 0 when it holds none that can be reused.
     uint64_t held_background_ = 0;

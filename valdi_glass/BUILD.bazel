@@ -12,6 +12,7 @@ cc_library(
         "src/frame_plan.cpp",
         "src/image_textures.cpp",
         "src/scene.cpp",
+        "src/svg_rasterizer.cpp",
         "src/text_atlas.cpp",
     ],
     hdrs = [
@@ -25,6 +26,7 @@ cc_library(
         # Generated from abi/scene_abi.json by tools/gen_scene_abi.mjs.
         "include/valdi_glass/scene_abi.hpp",
         "include/valdi_glass/scene_abi_check.hpp",
+        "include/valdi_glass/svg_rasterizer.hpp",
         "include/valdi_glass/text_atlas.hpp",
     ],
     includes = ["include"],

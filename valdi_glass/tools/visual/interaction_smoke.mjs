@@ -114,7 +114,7 @@ const PHONE_DOCK = [
 const PHONE_CONTROLS = [
   opens('popover-menu', session => ({
     open: () => session.tap(MENU_CARD),
-    expect: ['关闭浮层菜单', '打开材质实验室', '切换至暗夜主题'],
+    expect: ['关闭浮层菜单', '打开材质实验室', '切换至经典主题'],
     close: () => session.tap('关闭浮层菜单'),
   })),
   ['popover-menu-clear-of-the-dock', async (session, id) => {
@@ -122,7 +122,7 @@ const PHONE_CONTROLS = [
     await session.tap(MENU_CARD);
     await session.waitFor(() => session.has('关闭浮层菜单'), 15000, 300, 'the popover menu');
     await session.settle(`${id}-open`);
-    const items = (await session.tree()).filter(node => ['切换至极光主题', '切换至暗夜主题', '打开材质实验室', '关闭浮层菜单'].includes(node.name));
+    const items = (await session.tree()).filter(node => ['切换至极光主题', '切换至经典主题', '打开材质实验室', '关闭浮层菜单'].includes(node.name));
     const top = Math.min(...items.map(node => node.y)), bottom = Math.max(...items.map(node => node.y + node.h));
     await session.tap('关闭浮层菜单');
     await session.waitFor(async () => !(await session.has('关闭浮层菜单')), 15000, 300, 'the menu to go');
@@ -181,7 +181,7 @@ const PHONE_MODALS = [
       await session.settle();
       await session.tap('确认启用');
     },
-    expect: [BANNER],
+    expect: [/^演示：已确认启用材质/],
   })),
   shows('banner', session => ({
     open: () => session.tap(/^顶部灵动横幅/),
@@ -458,9 +458,12 @@ async function starRecord(session) {
   return { taps, swells: swollen.length, swollenAt: swollen[0]?.[0], restedAt: rested[rested.length - 1]?.[0], rested: rested.length };
 }
 
+/** The star is in the last card of the page, and no dock covers the bottom of the desktop's. */
+const revealStar = session => session.reveal(STAR, { bottom: session.viewport.height - 40 });
+
 const MERGE_PILLS = [
   ['star-pulse-ends', async session => {
-    const star = await session.find(STAR);
+    const star = await revealStar(session);
     await watchStar(session);
     await session.tap(star);
     await sleep(2000);
@@ -475,7 +478,7 @@ const MERGE_PILLS = [
     return `the star (70 → 84 points) came back ${lasted.toFixed(0)} ms after the tap`;
   }],
   ['star-pulse-restarts', async session => {
-    const star = await session.find(STAR);
+    const star = await revealStar(session);
     const x = star.x + star.w / 2, y = star.y + star.h / 2;
     await session.page.mouse.click(x, y);
     await sleep(70);
@@ -495,6 +498,27 @@ const MERGE_PILLS = [
       throw new Error(`the star came back ${record.rested} time(s), the last ${afterSecond.toFixed(0)} ms after the second tap: the first tap's wait cut the pulse short`);
     }
     return `taps ${apart.toFixed(0)} ms apart; the star came back once, ${afterSecond.toFixed(0)} ms after the second`;
+  }],
+];
+
+const THEME_PICTURE = [
+  ['chosen-picture-makes-the-theme', async session => {
+    const choose = async file => {
+      const [chooser] = await Promise.all([
+        session.page.waitForEvent('filechooser', { timeout: 5000 }), session.tap('选图取色')]);
+      await chooser.setFiles(file);
+    };
+    const chosen = { name: 'icon.png', mimeType: 'image/png', buffer: fs.readFileSync(new URL('../../web/icons/icon-192.png', import.meta.url)) };
+    await choose(chosen);
+    await session.find(/^取自「我的图片」/);
+    if (!(await session.find('取色：我的图片')).selected) {
+      throw new Error('the chosen picture is not marked as the one the theme is of');
+    }
+    await choose({ ...chosen, buffer: Buffer.from('not a picture') });
+    await session.find(/^读不出「我的图片」/);
+    await session.tap('取色：山林');
+    await session.find(/^取自「山林」/);
+    return 'a chosen picture gave its colours, an unreadable file was said to be one, and a sample worked after it';
   }],
 ];
 
@@ -991,8 +1015,9 @@ const KEYBOARD_CONTROLS = [
     }
     await session.page.keyboard.press('Enter');
     await session.waitFor(async () => !(await session.has('搜索命令')), 6000, 100, 'the palette to close');
-    // The third theme.
-    await session.waitFor(async () => (await session.find('Morning Mist')).selected, 6000, 200, 'the third theme to be chosen');
+    // The third theme. Its row is out of the tree until the frame that draws it anew is done, and a
+    // frame in which every colour changes takes seconds on a software renderer.
+    await session.waitFor(async () => (await session.all('Abyss')).some(row => row.selected), 20000, 200, 'the third theme to be chosen');
     return 'typed, went down two rows with the caret in the field, and Enter ran the third theme';
   }],
 ];
@@ -1231,6 +1256,7 @@ const GROUPS = {
     { name: 'names', enter: async () => {}, steps: NAMES_PHONE },
     { name: 'wheel', enter: async () => {}, steps: WHEEL_PHONE },
     { name: 'density', enter: async () => {}, steps: DENSITY },
+    { name: 'theme-picture', enter: async () => {}, steps: THEME_PICTURE },
   ],
   desktop: [
     { name: 'catalogue', enter: toCatalogue.desktop, steps: CATALOGUE_OVERLAYS },
@@ -1241,6 +1267,7 @@ const GROUPS = {
     { name: 'keyboard', enter: session => select(session, '组件目录'), steps: KEYBOARD_CONTROLS },
     { name: 'names', enter: async () => {}, steps: NAMES_DESKTOP },
     { name: 'wheel', enter: async () => {}, steps: WHEEL_DESKTOP },
+    { name: 'theme-picture', enter: async () => {}, steps: THEME_PICTURE },
   ],
 };
 

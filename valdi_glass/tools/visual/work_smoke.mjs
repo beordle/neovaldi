@@ -12,7 +12,7 @@ import { launchBrowser, Session } from './smoke_lib.mjs';
 
 const [baseUrl = 'http://localhost:8792'] = process.argv.slice(2);
 const PAGES = ['', 'screen=console', 'screen=liquid', 'screen=play'];
-/** The most in any one frame of a scroll. */
+/** The most in any one frame of a scroll, but for one that works out the shape of a glass. */
 const BUDGET = {
   // One for the content, one for what floats over it, five of blur, one to the canvas.
   passes: 8,
@@ -21,6 +21,11 @@ const BUDGET = {
   // The rectangles, letters and glasses of a frame, sent anew for each.
   instanceKB: 30,
 };
+/**
+ * How often the shape of a glass that is no rounded box may be worked out in the two scrolls: nine
+ * passes, once, when it first comes on screen. It is kept after that.
+ */
+const MOST_SHAPES = 2;
 /** A fling and the springs it sets off are over by then. */
 const FRAMES_TO_REST = 240;
 
@@ -93,7 +98,7 @@ async function count({ framesToRest }) {
   };
 
   await drawnIn(60);
-  const result = { atRest: await drawnIn(120), scrolled: 0, most: {}, afterwards: 0 };
+  const result = { atRest: await drawnIn(120), scrolled: 0, shapes: 0, most: {}, afterwards: 0 };
   for (const by of [6, -6]) {
     let y = by > 0 ? 400 : 640;
     engine._neovaldi_pointer_event(0, 196, y, now);
@@ -101,6 +106,9 @@ async function count({ framesToRest }) {
       const done = await frame();
       if (done) {
         result.scrolled++;
+        const { jfaFields } = compositor.lastPlan;
+        result.shapes += jfaFields;
+        if (jfaFields > 0) done.passes = 0;
         for (const [name, amount] of Object.entries(done)) result.most[name] = Math.max(result.most[name] ?? 0, amount);
       }
       y += by;
@@ -118,14 +126,15 @@ const browser = await launchBrowser();
 for (const query of PAGES) {
   const name = query || 'gallery';
   const session = await Session.open(browser, baseUrl, { width: 393, height: 852, touch: true }, { query });
-  const { atRest, scrolled, most, afterwards } = await session.page.evaluate(count, { framesToRest: FRAMES_TO_REST });
+  const { atRest, scrolled, shapes, most, afterwards } = await session.page.evaluate(count, { framesToRest: FRAMES_TO_REST });
   const wrong = [
     atRest > 0 && `${atRest} of 120 frames drawn at rest`,
     afterwards > 0 && `${afterwards} frames still drawn ${FRAMES_TO_REST} after a scroll`,
+    shapes > MOST_SHAPES && `${shapes} shapes worked out, over ${MOST_SHAPES}`,
     ...Object.keys(BUDGET).map(what => most[what] > BUDGET[what] && `${most[what].toFixed(0)} ${what} in a frame, over ${BUDGET[what]}`),
   ].filter(Boolean);
   const measured = Object.entries(most).map(([what, amount]) => `${amount.toFixed(0)} ${what}`).join(', ');
-  console.log(wrong.length === 0 ? 'ok  ' : 'FAIL', name, `at rest ${atRest}, scroll drew ${scrolled} frames, at most: ${measured || 'nothing'}`, wrong.join('; '));
+  console.log(wrong.length === 0 ? 'ok  ' : 'FAIL', name, `at rest ${atRest}, scroll drew ${scrolled} frames and ${shapes} shapes, at most: ${measured || 'nothing'}`, wrong.join('; '));
   failures.push(...wrong);
   await session.close();
 }

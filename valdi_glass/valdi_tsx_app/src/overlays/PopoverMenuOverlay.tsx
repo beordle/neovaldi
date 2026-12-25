@@ -32,7 +32,7 @@ export interface PopoverMenuViewModel extends OverlayViewModel {
 export class PopoverMenuOverlay extends PresentedOverlay<PopoverMenuViewModel> {
   private readonly rows: GlassAction[] = [
     { icon: 'sparkle', title: '切换至极光主题', onTap: () => this.selectTheme(0) },
-    { icon: 'moon',    title: '切换至暗夜主题', onTap: () => this.selectTheme(1) },
+    { icon: 'moon',    title: '切换至经典主题', onTap: () => this.selectTheme(1) },
     { icon: 'layers',  title: '打开材质实验室', onTap: () => this.viewModel.onOpenMaterialSheet() },
     { icon: 'close',   title: '关闭浮层菜单', role: 'destructive', onTap: () => this.viewModel.onDismiss() },
   ];

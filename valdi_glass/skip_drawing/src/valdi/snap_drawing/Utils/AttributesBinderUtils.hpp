@@ -48,6 +48,12 @@ public:
                                 V value,
                                 Interpolator interpolator) const {
         if (animator == nullptr) {
+            if constexpr (std::is_arithmetic_v<V>) {
+                // A finger that takes hold of a layer still springing takes it from where it is drawn.
+                if (SpringAnimation::carry(view, attributeName, {static_cast<double>(value)})) {
+                    return;
+                }
+            }
             view.removeAnimation(attributeName);
             (view.*setter)(value);
             return;

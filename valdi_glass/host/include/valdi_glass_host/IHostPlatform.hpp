@@ -147,6 +147,22 @@ public:
         return nullptr;
     }
 
+    // --- Choosing an image ----------------------------------------------------------------------
+    // Optional, both or neither. How a person chooses, from which library, and what they are asked
+    // for first is the platform's.
+
+    // Whether the platform lets the person choose an image. Asked for once, when a session starts.
+    virtual bool canPickImage() const {
+        return false;
+    }
+    // Lets the person choose one. `completion` is called on the engine thread with a URL an `<image>`
+    // can show (`file://` or `data:`), which stays good while the app runs, or with an empty string
+    // when they chose none. A platform that cannot tell that they gave up may leave it uncalled;
+    // it may be called after the session is gone.
+    virtual void pickImage(Valdi::Function<void(Valdi::StringBox)> completion) {
+        completion(Valdi::StringBox());
+    }
+
     // --- Pointer and accessibility ------------------------------------------------------------
     // Both optional: a platform without a pointer, or one that has not yet connected its
     // accessibility service, leaves them as they are and loses nothing else.

@@ -50,6 +50,8 @@ const entries = [
   ['poly',       'poly_fs',           'frag', 'poly_fs.spv'],
   ['mesh',       'mesh_vs',           'vert', 'mesh_vs.spv'],
   ['mesh',       'mesh_fs',           'frag', 'mesh_fs.spv'],
+  ['gradient',   'gradient_vs',       'vert', 'gradient_vs.spv'],
+  ['gradient',   'gradient_fs',       'frag', 'gradient_fs.spv'],
   ['blur',       'blur_down_fs',      'frag', 'blur_down_fs.spv'],
   ['blur',       'blur_up_fs',        'frag', 'blur_up_fs.spv'],
   ['var_blur',   'var_blur_vs',       'vert', 'var_blur_vs.spv'],
@@ -63,6 +65,7 @@ const entries = [
   ['jfa',        'jfa_jump_fs',    'frag', 'jfa_jump_fs.spv'],
   ['jfa',        'jfa_comp_vs',    'vert', 'jfa_comp_vs.spv'],
   ['jfa',        'jfa_comp_fs',    'frag', 'jfa_comp_fs.spv'],
+  ['group',      'group_fs',       'frag', 'group_fs.spv'],
   ['present',    'present_sdr_fs', 'frag', 'present_sdr_fs.spv'],
   ['present',    'present_edr_fs', 'frag', 'present_edr_fs.spv'],
 ];
@@ -125,6 +128,7 @@ console.log(`[compile_shaders] Compiled ${entries.length} Vulkan 1.1 SPIR-V modu
 const mslBindingMap = {
   u_frame:       '[[buffer(0)]]',
   u_blur:        '[[buffer(0)]]',
+  u_group:       '[[buffer(0)]]',
   u_glass:       '[[buffer(0)]]',
   u_jfa:         '[[buffer(0)]]',
   s_quads:       '[[buffer(1)]]',
@@ -132,6 +136,7 @@ const mslBindingMap = {
   s_sprites:     '[[buffer(1)]]',
   s_polys:       '[[buffer(1)]]',
   s_meshes:      '[[buffer(1)]]',
+  s_gradients:   '[[buffer(1)]]',
   s_var_blurs:   '[[buffer(1)]]',
   s_glasses:     '[[buffer(1)]]',
   s_jfas:        '[[buffer(1)]]',

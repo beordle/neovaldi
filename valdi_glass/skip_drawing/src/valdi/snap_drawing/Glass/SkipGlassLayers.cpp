@@ -101,33 +101,33 @@ void animateOrSetFloat(Layer& layer,
     auto& opt = layer.optical();
     float from = opt.*member;
     auto key = Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral);
-    if (ctx.animator != nullptr && std::fabs(from - target) > 1e-4f) {
-        if (ctx.animator->isSpringAnimation()) {
-            auto anim = Valdi::makeShared<SpringAnimation>(
+    auto set = [member](Layer& v, float value) {
+        v.optical().*member = value;
+        v.setNeedsDisplay();
+    };
+    if (ctx.animator == nullptr) {
+        if (!SpringAnimation::carry(layer, key, {target})) {
+            layer.removeAnimation(key);
+            set(layer, target);
+        }
+    } else if (std::fabs(from - target) <= 1e-4f) {
+        layer.removeAnimation(key);
+        set(layer, target);
+    } else if (ctx.animator->isSpringAnimation()) {
+        ctx.animator->appendAnimation(
+            Valdi::strongSmallRef(&layer),
+            Valdi::makeShared<SpringAnimation>(
                 ctx.animator->getStiffness(),
                 ctx.animator->getDamping(),
                 0.002,
                 SpringValues{from},
                 SpringValues{target},
-                [member](Layer& v, const SpringValues& values) {
-                    v.optical().*member = static_cast<float>(values[0]);
-                    v.setNeedsDisplay();
-                });
-            ctx.animator->appendAnimation(Valdi::strongSmallRef(&layer), anim, key);
-        } else {
-            ctx.animator->createAndAppendAnimation(
-                layer,
-                key,
-                0.002,
-                [member, from, target](Layer& v, double ratio) {
-                    v.optical().*member = static_cast<float>(from + (target - from) * ratio);
-                    v.setNeedsDisplay();
-                });
-        }
+                [set](Layer& v, const SpringValues& values) { set(v, static_cast<float>(values[0])); }),
+            key);
     } else {
-        layer.removeAnimation(key);
-        opt.*member = target;
-        layer.setNeedsDisplay();
+        ctx.animator->createAndAppendAnimation(layer, key, 0.002, [set, from, target](Layer& v, double ratio) {
+            set(v, static_cast<float>(from + (target - from) * ratio));
+        });
     }
 }
 

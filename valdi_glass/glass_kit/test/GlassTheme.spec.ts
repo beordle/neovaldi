@@ -1,4 +1,4 @@
-import { alphaOf, contrast, glassOver, lightness, renderedOver, withAlpha } from 'glass_kit/src/GlassColor';
+import { alphaOf, contrast, glassOver, lightness, oklchOf, oklchToHex, renderedOver, withAlpha } from 'glass_kit/src/GlassColor';
 import {
   DARK_GLASS_SEED,
   GLASS_CONTRAST,
@@ -44,12 +44,13 @@ function randomSource(seed: number): () => number {
   };
 }
 
-/** `count` recipes across everything the theme lab can ask for, half of them light. */
-function recipes(count: number): GlassThemeRecipe[] {
+/** The seeds of `count` recipes across everything the theme lab can ask for, half of them light. */
+function generatedSeeds(count: number): Array<{ recipe: GlassThemeRecipe; seed: GlassThemeSeed }> {
   const random = randomSource(20261223);
-  const made: GlassThemeRecipe[] = [];
+  const made: Array<{ recipe: GlassThemeRecipe; seed: GlassThemeSeed }> = [];
   for (let i = 0; i < count; i++) {
-    made.push({ seed: Math.floor(random() * 100000), isLight: i % 2 === 1, hueSpread: random(), vividness: random(), depth: random() });
+    const recipe = { seed: Math.floor(random() * 100000), hueSpread: random(), vividness: random(), depth: random() };
+    made.push({ recipe, seed: generateGlassThemeSeed(recipe, i % 2 === 1) });
   }
   return made;
 }
@@ -98,9 +99,9 @@ describe('a derived theme', () => {
 
   it('holds every pair for 200 generated themes', () => {
     const failing: string[] = [];
-    for (const recipe of recipes(200)) {
-      for (const failure of failures(generateGlassThemeSeed(recipe))) {
-        failing.push(`seed ${recipe.seed} ${recipe.isLight ? 'light' : 'dark'}: ${failure}`);
+    for (const { recipe, seed } of generatedSeeds(200)) {
+      for (const failure of failures(seed)) {
+        failing.push(`seed ${recipe.seed} ${seed.isLight ? 'light' : 'dark'}: ${failure}`);
       }
     }
     expect(failing).toEqual([]);
@@ -123,8 +124,8 @@ describe('a derived theme', () => {
     const alpha = (tint: string): number => Number(tint.slice(tint.lastIndexOf(',') + 1, -1));
     expect(alpha(darkGlassTheme().surfaceTint)).toBe(0.44);
     expect(alpha(lightGlassTheme().surfaceTint)).toBe(0.44);
-    for (const recipe of recipes(200)) {
-      const theme = makeGlassTheme(generateGlassThemeSeed(recipe));
+    for (const { seed } of generatedSeeds(200)) {
+      const theme = makeGlassTheme(seed);
       expect(alpha(theme.surfaceTint)).toBeLessThan(0.801);
       expect(alpha(theme.accentTint)).toBeLessThan(0.861);
     }
@@ -135,6 +136,56 @@ describe('a derived theme', () => {
     expect(darkGlassTheme().onAccentTint).toBe('#FFFFFF');
     expect(darkGlassTheme().onWarning).toBe('#10131A');
     expect(contrast(darkGlassTheme().onDestructive, darkGlassTheme().destructive)).toBeGreaterThan(GLASS_CONTRAST.label);
+  });
+});
+
+describe('OKLCH', () => {
+  it('is read from a colour and written back as the same one', () => {
+    for (const hex of ['#0A84FF', '#6750A4', '#FF453A', '#30D158', '#FFFFFF', '#000000', '#808080', '#16161E']) {
+      const { lightness: l, chroma, hue } = oklchOf(hex);
+      expect(distance(oklchToHex(l, chroma, hue), hex)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('ends in white and black, whatever the hue', () => {
+    for (let hue = 0; hue < 360; hue += 30) {
+      expect(oklchToHex(1, 0.2, hue)).toBe('#FFFFFF');
+      expect(oklchToHex(0, 0.2, hue)).toBe('#000000');
+    }
+  });
+});
+
+describe('an accent used as text', () => {
+  // Hues whose text on dark glass was a grey when it was mixed toward white to make it readable.
+  for (const accent of ['#6750A4', '#AF52DE', '#5C38D6', '#0A84FF']) {
+    it(`stays the colour it is: ${accent}`, () => {
+      const own = oklchOf(accent);
+      for (const seed of [DARK_SEED, LIGHT_SEED]) {
+        const { accentText } = makeGlassTheme({ ...seed, accent });
+        const text = oklchOf(accentText);
+        const turned = Math.abs(((text.hue - own.hue + 540) % 360) - 180);
+        expect(turned).toBeLessThan(4);
+        // As much chroma as it had, or what a screen has left at that lightness.
+        const most = oklchOf(oklchToHex(text.lightness, own.chroma, own.hue)).chroma;
+        expect(text.chroma).toBeGreaterThan(Math.min(own.chroma, most) * 0.9);
+      }
+    });
+  }
+});
+
+describe('an accent as glass on a light theme', () => {
+  it('keeps the hue of the accent and is no greyer than white glass has to make it', () => {
+    for (const accent of ['#1D8678', '#34C759', '#6750A4', '#FF9500', '#FF2D55']) {
+      const seed = { ...LIGHT_SEED, accent };
+      const theme = makeGlassTheme(seed);
+      const card = glassOver(theme.surfaceTint, glassBackdrops(seed).middle);
+      const before = oklchOf(renderedOver(withAlpha(theme.accent, 0.62), card)).chroma;
+      for (const tint of [theme.accentTint, theme.selectionTint]) {
+        const seen = oklchOf(renderedOver(tint, card));
+        expect(seen.chroma).toBeGreaterThan(before * 1.3);
+        expect(Math.abs(((seen.hue - oklchOf(accent).hue + 540) % 360) - 180)).toBeLessThan(25);
+      }
+    }
   });
 });
 
@@ -210,7 +261,7 @@ describe('the content of a disabled control', () => {
   });
 
   it('is made out, and is not taken for secondary text, in every theme', () => {
-    const seeds = [DARK_GLASS_SEED, LIGHT_GLASS_SEED, ...recipes(60).map(generateGlassThemeSeed)];
+    const seeds = [DARK_GLASS_SEED, LIGHT_GLASS_SEED, ...generatedSeeds(60).map(({ seed }) => seed)];
     for (const seed of seeds) {
       const theme = makeGlassTheme(seed);
       expect(theme.disabledOpacity).toBeLessThan(alphaOf(theme.secondaryText));
@@ -307,8 +358,8 @@ describe('a control under the pointer', () => {
         expect(alphaOf(theme[hover])).toBeLessThan(alphaOf(theme[rest]) + 0.121);
       }
     }
-    for (const recipe of recipes(200)) {
-      const theme = makeGlassTheme(generateGlassThemeSeed(recipe));
+    for (const { seed } of generatedSeeds(200)) {
+      const theme = makeGlassTheme(seed);
       for (const [, hover] of TINTS) {
         expect(alphaOf(theme[hover])).toBeLessThan(0.861);
       }

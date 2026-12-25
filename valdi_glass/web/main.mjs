@@ -15,6 +15,7 @@
 //   page_input.mjs           pointer, hover and wheel, held and delivered once per frame; the cursor
 //   page_keyboard.mjs        keys for the engine's focus: Tab, Enter, Space, Escape, arrows
 //   page_network.mjs         HTTP requests and image decoding for the engine
+//   page_image_picker.mjs    the browser's chooser, for an image of the visitor's own
 //   page_accessibility.mjs   the engine's accessibility tree as real elements over the canvas
 //   page_appearance.mjs      page background, theme color and top fade from the scene's edge colours
 //   page_debug.mjs           the ?debug read-out
@@ -32,7 +33,7 @@
 // (for example its device queue's submit): every module here looks them up at the call, so the
 // replacements are what run. The page sets nothing on `window` itself.
 import { SceneHeader } from './scene_abi.mjs';
-import { AUTO_LAYOUT, createViewport, followReducedMotion, followViewport } from './page_viewport.mjs';
+import { AUTO_LAYOUT, createViewport, followDarkMode, followReducedMotion, followViewport } from './page_viewport.mjs';
 import { allocCString, loadEngine } from './page_engine.mjs';
 import { blockPageZoom, createPointerInput } from './page_input.mjs';
 import { createTextInput } from './page_text_input.mjs';
@@ -73,6 +74,7 @@ async function boot(showFailure, screen) {
 
   const viewportFollower = followViewport(mod, viewport);
   followReducedMotion(mod);
+  followDarkMode(mod);
   const mirrorRoot = document.getElementById('accessibility');
   const textInput = createTextInput({
     mod,

@@ -46,6 +46,17 @@ public:
     /** Takes over the velocity of `previous`, which moved the same value until now. */
     void continueFrom(const SpringAnimation& previous);
 
+    /**
+     * Sets the value the spring at `key` comes to rest at, at once, and leaves the spring running with
+     * what the value still lacked of the old one. An element grabbed on its way back therefore follows
+     * the finger one for one from where it is drawn, where ending the spring would put it at the
+     * finger's place in one frame.
+     *
+     * False when no spring of a value is in flight there; the caller then sets the value itself. A
+     * timed curve is not carried: a value set over one ends it, as a spinner that stops expects.
+     */
+    static bool carry(Layer& layer, const String& key, const SpringValues& to);
+
 private:
     SpringForce _spring;
     /** How far each number still is from its target, and its velocity. */

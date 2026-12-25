@@ -68,7 +68,9 @@
         { "name": "Present", "value": 8, "doc": "show target `src`. Content and Composite are as the Present before left them except inside the Damage steps of this plan; the scene target may differ anywhere" },
         { "name": "CopyTarget", "value": 9, "doc": "copy `rect` of target `src` to the same place in target `dst`" },
         { "name": "Damage", "value": 10, "doc": "`rect` of the target this plan presents may differ from what the plan before presented" },
-        { "name": "DrawBatchQuarterRes", "value": 11, "doc": "start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)" }
+        { "name": "DrawBatchQuarterRes", "value": 11, "doc": "start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)" },
+        { "name": "ClearGroups", "value": 12, "doc": "start `rect` of target `dst` (Groups) from nothing: transparent" },
+        { "name": "DrawGroup", "value": 13, "doc": "draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity`" }
       ]
     },
     {
@@ -139,7 +141,8 @@
         { "name": "Composite", "value": 7, "doc": "Content with the Overlay layer drawn over it" },
         { "name": "PyramidLevel1", "value": 8 },
         { "name": "PyramidLevel2", "value": 9 },
-        { "name": "PyramidLevel3", "value": 10 }
+        { "name": "PyramidLevel3", "value": 10 },
+        { "name": "Groups", "value": 11, "doc": "what fades as one, each group drawn at its place and at full strength before it is drawn over the target; the size of Scene. Holds nothing between frames, and only a plan of a scene with groups names it" }
       ]
     },
     {
@@ -164,7 +167,8 @@
         { "name": "GlassFg", "value": 5 },
         { "name": "VariableBlur", "value": 6 },
         { "name": "JfaGlass", "value": 7 },
-        { "name": "MeshGradient", "value": 8 }
+        { "name": "MeshGradient", "value": 8 },
+        { "name": "Gradient", "value": 9 }
       ]
     },
     {
@@ -253,18 +257,31 @@
         { "name": "DiagonalGradient", "shift": 2, "bits": 1, "doc": "a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom" },
         { "name": "Keycap", "shift": 3, "bits": 1, "doc": "a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain" }
       ]
+    },
+    {
+      "name": "GradientFlags", "carrier": "GradientInstance.flags", "cpp_prefix": "kGradient", "wgsl_prefix": "GRADIENT_FLAG",
+      "doc": "Layout of GradientInstance::flags.",
+      "fields": [
+        { "name": "Stops", "shift": 0, "bits": 4, "doc": "how many of its stops count, 1 to 8" },
+        { "name": "Radial", "shift": 4, "bits": 1, "doc": "runs outwards from a centre; without it, along a line" },
+        { "name": "Masked", "shift": 5, "bits": 1, "doc": "fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle" }
+      ]
     }
   ],
 
   "structs": [
     {
-      "name": "ClipRect", "role": "instance", "size": 32,
+      "name": "ClipRect", "role": "instance", "size": 48,
       "fields": [
         { "name": "rect", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
         { "name": "radius", "type": "f32" },
         { "name": "squircle_n", "type": "f32" },
         { "name": "parent", "type": "u32" },
-        { "name": "rotation", "type": "f32" }
+        { "name": "rotation", "type": "f32" },
+        { "name": "corners", "type": "u32" },
+        { "name": "_pad0", "type": "u32" },
+        { "name": "_pad1", "type": "u32" },
+        { "name": "_pad2", "type": "u32" }
       ]
     },
     {
@@ -283,8 +300,8 @@
         { "name": "aura_power", "type": "f32" },
         { "name": "clip_id", "type": "u32" },
         { "name": "flags", "type": "u32" },
-        { "name": "_pad0", "type": "u32" },
-        { "name": "_pad1", "type": "u32" }
+        { "name": "corners", "type": "u32" },
+        { "name": "_pad0", "type": "u32" }
       ]
     },
     {
@@ -296,7 +313,7 @@
         { "name": "offset_x", "type": "f32" },
         { "name": "offset_y", "type": "f32" },
         { "name": "color", "type": "vec4f", "cpp": ["color_r", "color_g", "color_b", "color_a"] },
-        { "name": "spread", "type": "f32" },
+        { "name": "corners", "type": "u32" },
         { "name": "squircle_n", "type": "f32" },
         { "name": "clip_id", "type": "u32" },
         { "name": "rotation", "type": "f32" }
@@ -325,8 +342,8 @@
         { "name": "clip_id", "type": "u32" },
         { "name": "rotation", "type": "f32" },
         { "name": "atlas_serial", "type": "u32" },
-        { "name": "_pad0", "type": "u32" },
-        { "name": "_pad1", "type": "u32" }
+        { "name": "corners", "type": "u32" },
+        { "name": "_pad0", "type": "u32" }
       ]
     },
     {
@@ -353,7 +370,7 @@
         { "name": "clip_id", "type": "u32" },
         { "name": "roughness", "type": "f32" },
         { "name": "body_inset", "type": "f32" },
-        { "name": "_pad0", "type": "u32" }
+        { "name": "corners", "type": "u32" }
       ]
     },
     {
@@ -401,6 +418,24 @@
         { "name": "clip_id", "type": "u32" }
       ]
     },
+    {
+      "name": "GradientInstance", "role": "instance", "size": 240,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "uv", "type": "vec4f", "cpp": ["u0", "v0", "u1", "v1"] },
+        { "name": "line", "type": "vec4f", "cpp": ["line_x0", "line_y0", "line_x1", "line_y1"] },
+        { "name": "stops", "type": "array<vec4f,8>" },
+        { "name": "positions", "type": "array<vec4f,2>" },
+        { "name": "radius", "type": "f32" },
+        { "name": "squircle_n", "type": "f32" },
+        { "name": "rotation", "type": "f32" },
+        { "name": "opacity", "type": "f32" },
+        { "name": "clip_id", "type": "u32" },
+        { "name": "flags", "type": "u32" },
+        { "name": "corners", "type": "u32" },
+        { "name": "atlas_serial", "type": "u32" }
+      ]
+    },
 
     {
       "name": "FrameUniforms", "role": "uniform", "size": 32,
@@ -418,6 +453,15 @@
         { "name": "texel_size", "type": "vec2f" },
         { "name": "offset", "type": "f32" },
         { "name": "snap_y_uv", "type": "f32" }
+      ]
+    },
+    {
+      "name": "GroupParams", "role": "uniform", "size": 16,
+      "fields": [
+        { "name": "opacity", "type": "f32" },
+        { "name": "_pad0", "type": "f32" },
+        { "name": "_pad1", "type": "f32" },
+        { "name": "_pad2", "type": "f32" }
       ]
     },
     {
@@ -475,7 +519,7 @@
       ]
     },
     {
-      "name": "FramePlanStep", "role": "wasm_export", "js": "PlanStep", "size": 60,
+      "name": "FramePlanStep", "role": "wasm_export", "js": "PlanStep", "size": 64,
       "doc": [
         "One step of a frame plan. `kind` says which of the other members mean something; the rest are zero.",
         "Rectangles are in texels of the target the step writes, x1 and y1 exclusive. A draw with an empty",
@@ -496,11 +540,12 @@
         { "name": "x0", "type": "u32" },
         { "name": "y0", "type": "u32" },
         { "name": "x1", "type": "u32" },
-        { "name": "y1", "type": "u32" }
+        { "name": "y1", "type": "u32" },
+        { "name": "opacity", "type": "f32", "doc": "DrawGroup: 0 to 1" }
       ]
     },
     {
-      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 216, "cpp_alignas": 8,
+      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 224, "cpp_alignas": 8,
       "doc": "The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.",
       "fields": [
         { "name": "viewport_w", "type": "f32" },
@@ -563,6 +608,8 @@
 
         { "name": "image_textures_ptr", "type": "u32", "doc": "WasmImageTexture[]" },
         { "name": "image_textures_count", "type": "u32" },
+        { "name": "gradients_ptr", "type": "u32", "doc": "GradientInstance[]" },
+        { "name": "gradients_count", "type": "u32" },
         { "name": "_pad0", "type": "u32" }
       ]
     }

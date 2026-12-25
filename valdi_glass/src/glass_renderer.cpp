@@ -36,6 +36,10 @@ struct RhiBlurParams {
     float offset;
     float _pad0;
 };
+struct RhiGroupParams {
+    float opacity;
+    float _pad[3];
+};
 
 struct RhiGlassBatchUniforms {
     float vp_w, vp_h;
@@ -69,6 +73,7 @@ struct FrameBuffers {
     RhiBufferHandle jfas{};
     RhiBufferHandle var_blurs{};
     RhiBufferHandle meshes{};
+    RhiBufferHandle gradients{};
 };
 
 struct ScopedArea {
@@ -284,7 +289,15 @@ private:
         if (use_plan_) {
             execute_plan(enc, scene, atlas, px_w, px_h, present_tex, edr_passthrough);
         } else {
-            encode_scene(enc, scene, atlas, px_w, px_h, present_tex, edr_passthrough);
+            // This path has no target to draw a group in.
+            const bool has_groups = std::any_of(scene.batches.begin(), scene.batches.end(), [](const DrawBatch& b) { return b.group != 0; });
+            if (has_groups) {
+                GlassScene flat = scene;
+                flat.dissolve_groups(/*all=*/true);
+                encode_scene(enc, flat, atlas, px_w, px_h, present_tex, edr_passthrough);
+            } else {
+                encode_scene(enc, scene, atlas, px_w, px_h, present_tex, edr_passthrough);
+            }
         }
     }
 
@@ -353,6 +366,7 @@ private:
     }
     drop(rt_scene_);
         drop(rt_content_);
+        drop(rt_groups_);
         drop(rt_bg_mip_);
         drop(rt_overlay_mip_);
         drop(rt_jfa_a_);
@@ -606,6 +620,12 @@ private:
                     if (rect_onscreen(q.x, q.y, q.w, q.h, vw, vh)) return true;
                 }
                 return false;
+            case BatchKind::Gradient:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
+                    const auto& g = scene.gradients[b.offset + k];
+                    if (rect_onscreen(g.x, g.y, g.w, g.h, vw, vh)) return true;
+                }
+                return false;
             case BatchKind::MonoSprite:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.mono_sprites.size(); ++k) {
                     const auto& sp = scene.mono_sprites[b.offset + k];
@@ -669,6 +689,13 @@ private:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.quads.size(); ++k) {
                     const auto& q = scene.quads[b.offset + k];
                     Rect r = clamp_rect_to_clip({q.x - 6.0f, q.y - 6.0f, q.w + 12.0f, q.h + 12.0f}, q.clip_id, scene.clips);
+                    if (r.w > 0.0f && rect_overlaps(r, target)) return true;
+                }
+                return false;
+            case BatchKind::Gradient:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
+                    const auto& g = scene.gradients[b.offset + k];
+                    Rect r = clamp_rect_to_clip({g.x - 4.0f, g.y - 4.0f, g.w + 8.0f, g.h + 8.0f}, g.clip_id, scene.clips);
                     if (r.w > 0.0f && rect_overlaps(r, target)) return true;
                 }
                 return false;
@@ -966,6 +993,10 @@ private:
                     if (b.offset + b.count <= scene.quads.size())
                         hash_bytes(h, &scene.quads[b.offset], b.count * sizeof(QuadInstance));
                     break;
+                case BatchKind::Gradient:
+                    if (b.offset + b.count <= scene.gradients.size())
+                        hash_bytes(h, &scene.gradients[b.offset], b.count * sizeof(GradientInstance));
+                    break;
                 case BatchKind::MonoSprite:
                     if (b.offset + b.count <= scene.mono_sprites.size())
                         hash_bytes(h, &scene.mono_sprites[b.offset], b.count * sizeof(MonoSpriteInstance));
@@ -1067,6 +1098,11 @@ private:
                 case BatchKind::Quad:
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.quads.size(); ++k) {
                         const auto& q = scene.quads[b.offset + k]; acc(q.x, q.y, q.w, q.h, 6.0f);
+                    }
+                    break;
+                case BatchKind::Gradient:
+                    for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
+                        const auto& g = scene.gradients[b.offset + k]; acc(g.x, g.y, g.w, g.h, 4.0f);
                     }
                     break;
                 case BatchKind::MonoSprite:
@@ -1287,13 +1323,19 @@ private:
             enc.set_vertex_buffer(1, bufs.meshes, 0);
             enc.set_fragment_buffer(1, bufs.meshes, 0);
             enc.draw(6, b.count, b.offset);
+        } else if (b.kind == BatchKind::Gradient) {
+            enc.set_pipeline(dev_->get_pipeline(RhiShaderId::Gradient));
+            enc.set_vertex_buffer(1, bufs.gradients, 0);
+            enc.set_fragment_buffer(1, bufs.gradients, 0);
+            enc.set_fragment_texture(0, atlas_tex_);
+            enc.draw(6, b.count, b.offset);
         }
     }
 
     // The scene's instance arrays as GPU buffers for one frame. `owned` receives the handles to
     // destroy once the frame is recorded.
     FrameBuffers upload_frame_buffers(const GlassScene& scene, std::vector<RhiBufferHandle>& owned) {
-        owned.reserve(9);
+        owned.reserve(10);
         auto make_buf = [&](const void* data, size_t bytes) -> RhiBufferHandle {
             RhiBufferHandle h = dev_->create_buffer(data, bytes);
             owned.push_back(h);
@@ -1309,6 +1351,7 @@ private:
             make_buf(scene.jfa_glasses.data(),  scene.jfa_glasses.size() * sizeof(JfaGlassInstance)),
             make_buf(scene.var_blurs.data(),    scene.var_blurs.size() * sizeof(VariableBlurInstance)),
             make_buf(scene.mesh_grads.data(),   scene.mesh_grads.size() * sizeof(MeshGradientInstance)),
+            make_buf(scene.gradients.data(),    scene.gradients.size() * sizeof(GradientInstance)),
         };
     }
 
@@ -1976,6 +2019,7 @@ private:
             case FrameTarget::Blur1: return rt_blur1_;
             case FrameTarget::Content: return rt_content_;
             case FrameTarget::Composite: return rt_scene_;
+            case FrameTarget::Groups: return rt_groups_;
             case FrameTarget::PyramidLevel1: return levels[1];
             case FrameTarget::PyramidLevel2: return levels[2];
             case FrameTarget::PyramidLevel3: return levels[3];
@@ -2046,9 +2090,9 @@ private:
                 pass_open = false;
             }
         };
-        const auto begin_pass = [&](RhiTextureHandle target, RhiRect rect, RhiLoadAction load) {
+        const auto begin_pass = [&](RhiTextureHandle target, RhiRect rect, RhiLoadAction load, Vec4 clear) {
             end_pass();
-            enc.begin_render_pass(target, load, scene.clear_color, rect);
+            enc.begin_render_pass(target, load, clear, rect);
             bind_frame_state(enc, fu, bufs);
             pass_open = true;
             pass_target = target.id;
@@ -2063,7 +2107,7 @@ private:
                 pass_rect.width == rect.width && pass_rect.height == rect.height) {
                 return;
             }
-            begin_pass(target, rect, RhiLoadAction::Load);
+            begin_pass(target, rect, RhiLoadAction::Load, scene.clear_color);
         };
         // `rect` of level `src_level` of `src` to the same place in level `dst_level` of `dst`.
         const auto copy_rect = [&](RhiTextureHandle src, uint32_t src_level, RhiTextureHandle dst, uint32_t dst_level, RhiRect rect) {
@@ -2078,8 +2122,24 @@ private:
             const FramePlanStep& st = steps[si];
             switch (static_cast<FrameStepKind>(st.kind)) {
                 case FrameStepKind::ClearScene:
-                    begin_pass(plan_target(st.dst), {}, RhiLoadAction::Clear);
+                    begin_pass(plan_target(st.dst), {}, RhiLoadAction::Clear, scene.clear_color);
                     break;
+                case FrameStepKind::ClearGroups:
+                    end_pass();
+                    if (!rt_groups_) rt_groups_ = dev_->create_texture(px_w, px_h, scene_fmt_);
+                    begin_pass(rt_groups_, rect_of_step(st), RhiLoadAction::Clear, {0.0f, 0.0f, 0.0f, 0.0f});
+                    break;
+                case FrameStepKind::DrawGroup: {
+                    ensure_pass(st);
+                    const RhiGroupParams params{st.opacity, {}};
+                    enc.set_pipeline(dev_->get_pipeline(RhiShaderId::Group));
+                    enc.set_fragment_bytes(0, &params, sizeof(params));
+                    enc.set_fragment_texture(0, plan_target(st.src));
+                    enc.draw(6);
+                    bind_frame_state(enc, fu, bufs);
+                    ++stats.draws;
+                    break;
+                }
                 case FrameStepKind::DrawBatchQuarterRes:
                     if (st.batch >= scene.batches.size()) break;
                     end_pass();
@@ -2203,6 +2263,7 @@ private:
     uint32_t rt_w_ = 0, rt_h_ = 0;
     RhiTextureHandle rt_scene_{};
     RhiTextureHandle rt_content_{};
+    RhiTextureHandle rt_groups_{}; // Made when a plan first names it.
     RhiTextureHandle rt_bg_mip_{};
     RhiTextureHandle rt_overlay_mip_{};
     RhiTextureHandle rt_bg_mip_views_[4]{};

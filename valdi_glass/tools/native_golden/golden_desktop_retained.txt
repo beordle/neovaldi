@@ -309,6 +309,19 @@ ad_seq_clip_turns.f3_same retained-vs-fresh identical
 ad_seq_clip_turns.f4_back 720x1280 mean=148.95,122.19,173.59 hash=280d9050cd9bae99
 ad_seq_clip_turns.f4_back executed steps=6 draws=3 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=1 damage_rects=1 damage_px=320212 shown=content
 ad_seq_clip_turns.f4_back retained-vs-fresh identical
+ag_gradients_and_corners 720x1280 mean=145.44,135.99,162.63 hash=d0aaa74940615edd
+ag_gradients_and_corners executed steps=18 draws=7 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn target_copies=0 damage_rects=1 damage_px=921600 shown=content
+ah_seq_group_fades.f1 720x1280 mean=148.98,126.65,171.57 hash=523dab2c69ad0779
+ah_seq_group_fades.f1 executed steps=19 draws=7 captures=1 blur_passes=5 jfa_fields=0 scene_passes=4 background=drawn target_copies=0 damage_rects=1 damage_px=921600 shown=content
+ah_seq_group_fades.f2_fainter 720x1280 mean=147.40,122.33,171.10 hash=f5deb5fab91270f4
+ah_seq_group_fades.f2_fainter executed steps=9 draws=5 captures=0 blur_passes=0 jfa_fields=0 scene_passes=3 background=drawn target_copies=1 damage_rects=1 damage_px=387360 shown=content
+ah_seq_group_fades.f2_fainter retained-vs-fresh identical
+ah_seq_group_fades.f3_same 720x1280 mean=147.40,122.33,171.10 hash=f5deb5fab91270f4
+ah_seq_group_fades.f3_same executed steps=1 draws=0 captures=0 blur_passes=0 jfa_fields=0 scene_passes=0 background=drawn target_copies=0 damage_rects=0 damage_px=0 shown=content
+ah_seq_group_fades.f3_same retained-vs-fresh identical
+ah_seq_group_fades.f4_opaque 720x1280 mean=146.47,128.18,166.99 hash=469d84c0a00994dd
+ah_seq_group_fades.f4_opaque executed steps=9 draws=5 captures=0 blur_passes=0 jfa_fields=0 scene_passes=3 background=drawn target_copies=1 damage_rects=1 damage_px=387360 shown=content
+ah_seq_group_fades.f4_opaque retained-vs-fresh identical
 ae_seq_large_picture.f1_sprite 720x1280 mean=142.05,114.00,165.32 hash=2b68ddcc6783e4de
 ae_seq_large_picture.f1_sprite executed steps=16 draws=5 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn target_copies=0 damage_rects=1 damage_px=921600 shown=content
 ae_seq_large_picture.f2_own_texture 720x1280 mean=136.63,114.06,162.55 hash=4cb3404834758698

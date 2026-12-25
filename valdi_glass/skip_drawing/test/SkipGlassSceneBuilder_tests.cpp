@@ -1,6 +1,7 @@
 #include "TestFontUtils.hpp"
 #include "snap_drawing/cpp/Layers/ImageLayer.hpp"
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
+#include "snap_drawing/cpp/Layers/ShapeLayer.hpp"
 #include "snap_drawing/cpp/Layers/TextLayer.hpp"
 #include "snap_drawing/cpp/Utils/Image.hpp"
 #include "valdi/snap_drawing/Glass/SkipGlassLayers.hpp"
@@ -10,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -284,14 +286,14 @@ TEST_F(SkipGlassSceneBuilderTests, TextKeepsItsLinesAndItsGlyphsAreScaled) {
         for (size_t i = 0; i < before.mono_sprites.size(); ++i) {
             const auto& b = before.mono_sprites[i];
             const auto& a = after.mono_sprites[i];
-            // The same glyph of the atlas, not one rasterised again.
-            EXPECT_EQ(a.u0, b.u0);
-            EXPECT_EQ(a.atlas_serial, b.atlas_serial);
-            EXPECT_FLOAT_EQ(a.w, b.w * scale);
-            EXPECT_FLOAT_EQ(a.h, b.h * scale);
+            // Rasterised again at the size it is shown at, whose picture ends on whole pixels of
+            // its own: up to one on every side.
+            const float pixel = scale / kDisplayScale;
+            EXPECT_NEAR(a.w, b.w * scale, 2 * pixel);
+            EXPECT_NEAR(a.h, b.h * scale, 2 * pixel);
             // About the centre of the layer, up to the snapping to pixels of the untransformed one.
-            EXPECT_NEAR(a.x, 110 + (b.x - 110) * scale, scale * 0.5f / kDisplayScale + 1e-3f);
-            EXPECT_NEAR(a.y, 150 + (b.y - 150) * scale, scale * 0.5f / kDisplayScale + 1e-3f);
+            EXPECT_NEAR(a.x, 110 + (b.x - 110) * scale, 1.5f * pixel + 1e-3f);
+            EXPECT_NEAR(a.y, 150 + (b.y - 150) * scale, 1.5f * pixel + 1e-3f);
         }
     };
     text->setScaleX(1.5f);
@@ -433,6 +435,128 @@ TEST_F(SkipGlassSceneBuilderTests, ALargePictureHasTheDetailItIsShownWith) {
     layer->removeFromParent();
     picture(holder, 0, 0, 100, 100, 512, 512);
     EXPECT_EQ(textureWidth(build()), 0u);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, EveryCornerKeepsItsOwnRadius) {
+    auto card = box(_content, 10, 10, 100, 60);
+    card->setBorderRadius(BorderRadius(20, 10, 0, 5, false, false, false, false));
+    card->setClipsToBounds(true);
+    box(card, 0, 0, 100, 60);
+
+    const auto check = [this](const std::array<float, 4>& expected) {
+        const auto scene = build();
+        ASSERT_EQ(2u, scene.quads.size());
+        const auto& clip = scene.clips.at(scene.quads[1].clip_id);
+        for (int i = 0; i < 4; ++i) {
+            valdi_glass::Corners drawn;
+            drawn.radius = scene.quads[0].radius;
+            drawn.shrink = scene.quads[0].corners;
+            EXPECT_NEAR(expected[i], drawn.at(i), 0.1f) << i;
+            drawn.radius = clip.radius;
+            drawn.shrink = clip.corners;
+            EXPECT_NEAR(expected[i], drawn.at(i), 0.1f) << i;
+        }
+    };
+    check({20, 10, 0, 5});
+    // Mirrored, left and right change places; the box stays upright.
+    card->setScaleX(-1);
+    check({10, 20, 5, 0});
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AGradientRunsWhereItIsToldToAndKeepsEveryStop) {
+    auto card = box(_content, 10, 10, 100, 60);
+    card->setBackgroundLinearGradient(
+        {0.0f, 0.3f, 1.0f}, {Color::red(), Color::white(), Color::black()}, LinearGradientOrientationLeftRight);
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.gradients.size());
+    EXPECT_TRUE(scene.quads.empty());
+    const auto& g = scene.gradients[0];
+    EXPECT_EQ(3u, g.flags & valdi_glass::kGradientStopsMask);
+    EXPECT_FLOAT_EQ(0.3f, g.positions[0][1]);
+    EXPECT_FLOAT_EQ(0.0f, g.line_x0);
+    EXPECT_FLOAT_EQ(30.0f, g.line_y0);
+    EXPECT_FLOAT_EQ(100.0f, g.line_x1);
+    EXPECT_FLOAT_EQ(30.0f, g.line_y1);
+    EXPECT_FLOAT_EQ(1.0f, g.stops[0][0]);
+    EXPECT_FLOAT_EQ(0.0f, g.stops[0][1]);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, OneGradientRunsThroughAllOfAText) {
+    auto text = label(_content, 10, 10, 300, 40, "gradient");
+    text->setTextLinearGradient({0.0f, 1.0f}, {Color::red(), Color::black()}, LinearGradientOrientationLeftRight);
+    const auto scene = build();
+    EXPECT_TRUE(scene.mono_sprites.empty());
+    ASSERT_EQ(8u, scene.gradients.size());
+    const auto& first = scene.gradients[0];
+    for (const auto& g : scene.gradients) {
+        EXPECT_NE(0u, g.flags & valdi_glass::kGradientMaskedBit);
+        EXPECT_NE(0u, g.atlas_serial);
+        // Each glyph counts from its own corner; on the surface it is one line.
+        EXPECT_NEAR(first.x + first.line_x0, g.x + g.line_x0, 0.01f);
+        EXPECT_NEAR(first.x + first.line_x1, g.x + g.line_x1, 0.01f);
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, TheShadowOfATextIsItsGlyphsBlurredUnderAllOfIt) {
+    auto text = label(_content, 10, 10, 300, 40, "ab");
+    text->setTextShadow(Color::red(), 4, 0.5f, 6, 8);
+    const auto scene = build();
+    ASSERT_EQ(4u, scene.mono_sprites.size());
+    for (size_t i = 0; i < 2; ++i) {
+        const auto& shadow = scene.mono_sprites[i];
+        const auto& glyph = scene.mono_sprites[i + 2];
+        EXPECT_FLOAT_EQ(0.5f, shadow.color_a);
+        EXPECT_FLOAT_EQ(1.0f, glyph.color_a);
+        // 12 pixels of blur on every side, moved by 6 and 8 pixels.
+        EXPECT_NEAR(glyph.w + 24 / kDisplayScale, shadow.w, 0.01f);
+        EXPECT_NEAR(glyph.h + 24 / kDisplayScale, shadow.h, 0.01f);
+        EXPECT_NEAR(glyph.x + glyph.w * 0.5f + 6 / kDisplayScale, shadow.x + shadow.w * 0.5f, 0.51f);
+        EXPECT_NEAR(glyph.y + glyph.h * 0.5f + 8 / kDisplayScale, shadow.y + shadow.h * 0.5f, 0.51f);
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, EnlargedTextIsRasterisedAtTheSizeItIsShownAt) {
+    auto text = label(_content, 10, 10, 100, 40, "a");
+    const auto texels = [](const valdi_glass::MonoSpriteInstance& sprite) {
+        return (sprite.u1 - sprite.u0) * static_cast<float>(valdi_glass::TextAtlas::kAtlasSize);
+    };
+    const auto plain = build();
+    ASSERT_EQ(1u, plain.mono_sprites.size());
+    text->setScaleX(3);
+    text->setScaleY(3);
+    const auto scaled = build();
+    ASSERT_EQ(1u, scaled.mono_sprites.size());
+    const auto& glyph = scaled.mono_sprites[0];
+    EXPECT_NEAR(plain.mono_sprites[0].w * 3, glyph.w, 1.5f);
+    // Never less than 0.95 texels for a pixel.
+    EXPECT_GT(texels(glyph), glyph.w * kDisplayScale * 0.95f);
+    EXPECT_LT(texels(glyph), glyph.w * kDisplayScale * 1.3f);
+
+    // What is pressed a little smaller keeps its picture.
+    text->setScaleX(0.96f);
+    text->setScaleY(0.96f);
+    const auto pressed = build();
+    EXPECT_EQ(plain.mono_sprites[0].atlas_serial, pressed.mono_sprites.at(0).atlas_serial);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AShapeIsFilledWithItsGradient) {
+    auto shape = makeLayer<ShapeLayer>(_resources);
+    shape->setFrame(Rect::makeXYWH(20, 20, 40, 40));
+    Path path;
+    path.moveTo(0, 0);
+    path.lineTo(40, 0);
+    path.lineTo(20, 40);
+    path.close();
+    shape->setPath(std::move(path));
+    shape->setFillLinearGradient({0.0f, 1.0f}, {Color::red(), Color::black()}, LinearGradientOrientationTopBottom);
+    _content->addChild(shape);
+    const auto scene = build();
+    ASSERT_GE(scene.gradients.size(), 1u);
+    const auto& g = scene.gradients[0];
+    EXPECT_NE(0u, g.flags & valdi_glass::kGradientMaskedBit);
+    // The mask has room around the path; the gradient does not start until the path does.
+    EXPECT_NEAR(20.0f, g.y + g.line_y0, 0.01f);
+    EXPECT_NEAR(60.0f, g.y + g.line_y1, 0.01f);
 }
 
 } // namespace

@@ -16,6 +16,7 @@
 #include "valdi/standalone_runtime/BridgeModules/DeviceModule.hpp"
 #include "valdi/standalone_runtime/InMemoryDiskCache.hpp"
 #include "valdi_core/cpp/Interfaces/IBitmap.hpp"
+#include "valdi_core/cpp/Utils/ValueTypedArray.hpp"
 #include "valdi_core/cpp/Resources/StaticResourceRegistry.hpp"
 #include "valdi_core/cpp/Threading/DispatchQueue.hpp"
 #include "valdi_core/cpp/Utils/DiskUtils.hpp"
@@ -33,6 +34,7 @@
 #include "snap_drawing/cpp/Resources.hpp"
 #include "snap_drawing/cpp/Touches/GesturesConfiguration.hpp"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
+#include "snap_drawing/cpp/Utils/SVGUtils.hpp"
 #include "snap_drawing/cpp/Text/GlassFontManager.hpp"
 #include "snap_drawing/cpp/Touches/TouchEvent.hpp"
 #include "snap_drawing/cpp/Utils/Image.hpp"
@@ -392,7 +394,8 @@ private:
 
 // What the kit asks of whichever host runs it, as the native module `glass_kit/src/GlassHostBridge`:
 // to be told of the keys the session did not act on itself, of where the focus ring goes, and of
-// whether the system is set to show less motion. The
+// whether the system is set to show less motion; to read the colours of an image; and to have the
+// person choose one, where the platform can. The
 // kit registers one observer for each; the session calls them from the engine thread, never
 // synchronously across threads. It outlives the session, as the runtime holds it.
 class EngineSession::HostBridge final : public Valdi::SharedPtrRefCountable, public snap::valdi_core::ModuleFactory {
@@ -428,6 +431,41 @@ public:
                                    }
                                    return Valdi::Value();
                                })));
+        module.setMapValue("sampleImage",
+                           Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+                               [weakSelf = Valdi::weakRef(this)](
+                                   const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                                   auto done = callContext.getParameter(2).getFunctionRef();
+                                   auto self = weakSelf.lock();
+                                   if (self == nullptr || done == nullptr) {
+                                       return Valdi::Value();
+                                   }
+                                   std::lock_guard<Valdi::Mutex> guard(self->_mutex);
+                                   if (self->_imageSampler) {
+                                       self->_imageSampler(callContext.getParameter(0).getTypedRef<snap::drawing::Image>(),
+                                                           callContext.getParameter(1).toInt(),
+                                                           done);
+                                   }
+                                   return Valdi::Value();
+                               })));
+        if (std::lock_guard<Valdi::Mutex> guard(_mutex); _imagePicker) {
+            // Left out where the platform cannot: the app then offers no way to choose.
+            module.setMapValue("pickImage",
+                               Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+                                   [weakSelf = Valdi::weakRef(this)](
+                                       const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                                       auto done = callContext.getParameter(0).getFunctionRef();
+                                       auto self = weakSelf.lock();
+                                       if (self == nullptr || done == nullptr) {
+                                           return Valdi::Value();
+                                       }
+                                       std::lock_guard<Valdi::Mutex> guard(self->_mutex);
+                                       if (self->_imagePicker) {
+                                           self->_imagePicker(done);
+                                       }
+                                       return Valdi::Value();
+                                   })));
+        }
         return module;
     }
 
@@ -435,6 +473,23 @@ public:
     void setFocusMover(Valdi::Function<void(int32_t)>&& mover) {
         std::lock_guard<Valdi::Mutex> guard(_mutex);
         _focusMover = std::move(mover);
+    }
+
+    // What `sampleImage` hands an image, a side in pixels and who is told, called on whichever thread
+    // the app runs on. The image is null when what the app gave is none.
+    using ImageSampler =
+        Valdi::Function<void(const Valdi::Ref<snap::drawing::Image>&, int32_t, const Valdi::Ref<Valdi::ValueFunction>&)>;
+    void setImageSampler(ImageSampler&& sampler) {
+        std::lock_guard<Valdi::Mutex> guard(_mutex);
+        _imageSampler = std::move(sampler);
+    }
+
+    // What `pickImage` hands who is told, called on whichever thread the app runs on. Set before the
+    // app loads this module, or the app finds no `pickImage`.
+    using ImagePicker = Valdi::Function<void(const Valdi::Ref<Valdi::ValueFunction>&)>;
+    void setImagePicker(ImagePicker&& picker) {
+        std::lock_guard<Valdi::Mutex> guard(_mutex);
+        _imagePicker = std::move(picker);
     }
 
     // Whether something of the kit acts on the vertical arrows while a field is edited.
@@ -537,6 +592,8 @@ private:
     FocusIndicator _indicator;
     bool _reducedMotion = false;
     Valdi::Function<void(int32_t)> _focusMover;
+    ImageSampler _imageSampler;
+    ImagePicker _imagePicker;
     std::atomic<bool> _claimsKeysWhileEditing = false;
 };
 
@@ -605,6 +662,35 @@ Valdi::Result<Valdi::Ref<snap::drawing::Image>> imageFromPixels(IHostPlatform::D
                                  Valdi::AlphaType::AlphaTypeUnpremul,
                                  rowBytes);
     return snap::drawing::Image::makeFromPixelsData(info, Valdi::BytesView(pixels), /* shouldCopy */ false);
+}
+
+// The most pixels each way an app may ask to read an image as: it is for an image's colours.
+constexpr int32_t kMaxSampleSide = 256;
+
+// `image` squeezed into `side` by `side` pixels, as a Uint8Array of RGBA; undefined when it has none.
+Valdi::Value sampledPixels(snap::drawing::Image* image, int32_t side) {
+    if (image == nullptr || side <= 0) {
+        return Valdi::Value::undefined();
+    }
+    side = std::min(side, kMaxSampleSide);
+    const size_t rowBytes = static_cast<size_t>(side) * 4u;
+    auto bitmap = image->toConvertedBitmap(Valdi::BitmapInfo(
+        side, side, Valdi::ColorType::ColorTypeRGBA8888, Valdi::AlphaType::AlphaTypeUnpremul, rowBytes));
+    const auto* from = bitmap != nullptr ? static_cast<const Valdi::Byte*>(bitmap->lockBytes()) : nullptr;
+    if (from == nullptr) {
+        return Valdi::Value::undefined();
+    }
+    const size_t fromRowBytes = bitmap->getInfo().rowBytes;
+    std::vector<Valdi::Byte> rgba;
+    rgba.reserve(rowBytes * static_cast<size_t>(side));
+    for (int32_t row = 0; row < side; row++) {
+        const auto* line = from + static_cast<size_t>(row) * fromRowBytes;
+        rgba.insert(rgba.end(), line, line + rowBytes);
+    }
+    bitmap->unlockBytes();
+    auto bytes = Valdi::makeShared<Valdi::Bytes>();
+    bytes->assignVec(std::move(rgba));
+    return Valdi::Value(Valdi::makeShared<Valdi::ValueTypedArray>(Valdi::TypedArrayType::Uint8Array, Valdi::BytesView(bytes)));
 }
 
 } // namespace
@@ -732,6 +818,28 @@ bool EngineSession::boot() {
                              }),
                              false);
     });
+    _hostBridge->setImageSampler([queue = _imageQueue](const Valdi::Ref<snap::drawing::Image>& image,
+                                                       int32_t side,
+                                                       const Valdi::Ref<Valdi::ValueFunction>& done) {
+        queue->async([image, side, done]() {
+            (*done)(Valdi::ValueFunctionFlagsNeverCallSync, {sampledPixels(image.get(), side)});
+        });
+    });
+    if (_platform->canPickImage()) {
+        _hostBridge->setImagePicker([dispatcher = _dispatcher, link = _link](const Valdi::Ref<Valdi::ValueFunction>& done) {
+            dispatcher->dispatch(new Valdi::DispatchFunction([link, done]() {
+                                     if (auto* session = link->session) {
+                                         session->_platform->pickImage([link, done](const Valdi::StringBox& url) {
+                                             if (link->session != nullptr) {
+                                                 (*done)(Valdi::ValueFunctionFlagsNeverCallSync,
+                                                         {url.isEmpty() ? Valdi::Value::undefined() : Valdi::Value(url)});
+                                             }
+                                         });
+                                     }
+                                 }),
+                                 false);
+        });
+    }
     _runtime->registerNativeModuleFactory(_hostBridge.toShared());
     // `valdi_core/src/Device`: this host has no platform integration to supply it, so it is
     // upstream's own module for such hosts, told the surface's size as it changes.
@@ -761,6 +869,18 @@ void EngineSession::registerImageLoading(const Valdi::Ref<Valdi::IDiskCache>& se
         /* decodesOnLoad */ false,
         [platform = _platform](const Valdi::BytesView& bytes,
                                Valdi::Function<void(Valdi::Result<Valdi::Ref<snap::drawing::Image>>)> completion) {
+            if (snap::drawing::Image::isSVG(bytes)) {
+                int svgW = 0;
+                int svgH = 0;
+                if (auto sz = snap::drawing::getSVGSize(bytes); sz && sz.value().first > 0 && sz.value().second > 0) {
+                    const int maxSide = std::max(sz.value().first, sz.value().second);
+                    const int mul = (maxSide <= 128) ? 3 : (maxSide <= 256 ? 2 : 1);
+                    svgW = sz.value().first * mul;
+                    svgH = sz.value().second * mul;
+                }
+                completion(snap::drawing::Image::makeFromSVG(bytes, svgW, svgH));
+                return;
+            }
             platform->decodeImage(
                 bytes,
                 ImageTextures::kMaxSide,
@@ -796,6 +916,8 @@ void EngineSession::teardown() {
     }
     if (_hostBridge != nullptr) {
         _hostBridge->setFocusMover({});
+        _hostBridge->setImageSampler({});
+        _hostBridge->setImagePicker({});
     }
     if (_cursor != CursorShape::Default) {
         _cursor = CursorShape::Default;
@@ -999,6 +1121,26 @@ void EngineSession::setReducedMotion(bool reduced) {
     if (!_tornDown) {
         _hostBridge->sendReducedMotion(reduced);
     }
+}
+
+void EngineSession::setDarkMode(bool dark) {
+    assertEngineThread();
+    if (_tornDown || _deviceModule == nullptr) {
+        return;
+    }
+    auto* jsRuntime = _runtime->getJavaScriptRuntime();
+    if (jsRuntime == nullptr) {
+        _deviceModule->setDarkMode(dark);
+        return;
+    }
+    // On the JavaScript queue, as upstream's standalone runtime does it: the app subscribes and
+    // cancels there, so one that has cancelled by then is not called.
+    jsRuntime->getJsDispatchQueue()->async([device = Valdi::weakRef(_deviceModule.get()), dark]() {
+        if (auto module = device.lock()) {
+            module->setDarkMode(dark);
+        }
+    });
+    _platform->requestFrame();
 }
 
 void EngineSession::setKeyboardInset(float bottomPts) {

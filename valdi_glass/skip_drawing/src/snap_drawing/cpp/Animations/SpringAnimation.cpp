@@ -47,6 +47,23 @@ void SpringAnimation::continueFrom(const SpringAnimation& previous) {
     }
 }
 
+bool SpringAnimation::carry(Layer& layer, const String& key, const SpringValues& to) {
+    auto animation = layer.getAnimation(key);
+    auto* spring = dynamic_cast<SpringAnimation*>(animation.get());
+    if (spring == nullptr || !spring->_hasValues || !spring->_applier) {
+        return false;
+    }
+    if (spring->_to != to) {
+        spring->_to = to;
+        SpringValues values = to;
+        for (size_t i = 0; i < values.size(); ++i) {
+            values[i] += spring->_offsets[i].value;
+        }
+        spring->_applier(layer, values);
+    }
+    return true;
+}
+
 bool SpringAnimation::run(Layer& layer, Duration delta) {
     // Advance immediately on the very first VSync tick (zero 1-frame dead stall!):
     double dtMs = delta.milliseconds();

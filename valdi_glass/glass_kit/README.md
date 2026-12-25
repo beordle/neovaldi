@@ -835,6 +835,19 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 
 要点：求解一个主题在冷启动时要十几毫秒，所以不要在模块顶层调 `makeGlassTheme` 或 `glassThemeOf`；顶层只放种子。
 
+### 深浅与跟随系统：`GlassThemePair`、`GLASS_THEME_PAIR`、`GlassThemeController`、`GlassAppearance`、`glassSystemDark`、`followSystemDark`
+
+- `GlassThemePair`：一个主题的浅色与深色两个种子（`light`、`dark`）。应用提供的主题是一对，所以系统要哪一面都有。`GLASS_THEME_PAIR` 是库自带的那一对。
+- `GlassAppearance`：`'system' | 'light' | 'dark'`，显示哪一面。
+- `GlassThemeController(pair, appearance = 'system')`：决定显示哪个主题、哪一面。`store` 交给 `GlassThemeProvider`，只由它来设；`setPair(pair, animation?)` 换主题，`setAppearance(appearance, animation?)` 换面，`seed` 是正在显示的种子。`follow()` 开始跟随系统并返回停止它的函数，根组件在 `onCreate` 里登记；构造组件时还不能登记。
+- `followSystemDark()` 让宿主把系统的深浅报告给 `glassSystemDark`（经 Valdi 的 `Device.observeDarkMode`）并返回它。宿主没有报告时是浅色。
+
+```tsx
+private readonly themes = new GlassThemeController(GLASS_THEME_PAIR);
+// onCreate() { this.registerDisposable(this.themes.follow()); }
+// <GlassThemeProvider value={this.themes.store}>
+```
+
 ### `glassColor(tint, seed)`
 
 某个 `GlassTheme` 玻璃色调在该种子的壁纸模糊色上显示成的不透明颜色：做不了玻璃的色样或预览用它。
@@ -862,12 +875,25 @@ class Badge extends Component<{ text: string; theme?: GlassTheme }> {
 
 1. 写一个 `GlassThemeSeed`（九个壁纸色、强调色、深浅），或用生成器从配方得到一个。
 2. `makeGlassTheme(seed)` 得到主题；`store.set(theme)` 换上。
-3. 在展馆里加一个常驻主题：往 `valdi_tsx_app/src/theme/themes.ts` 的 `GALLERY_THEMES` 加一条 `seeded(名字, 两字短名, seed)` 或 `generated(名字, 两字短名, recipe)`。`valdi_tsx_app/test/GalleryThemes.spec.ts` 会自动审计它。
+3. 在展馆里加一个常驻主题：往 `valdi_tsx_app/src/theme/themes.ts` 的 `GALLERY_THEMES` 加一条 `{ label, shortLabel, pair }` 或 `generated(名字, 两字短名, recipe)`。`valdi_tsx_app/test/GalleryThemes.spec.ts` 会自动审计它。
 4. 手写 `GlassTheme`（不经 `makeGlassTheme`）也可以，但要自己用 `auditGlassTheme` 过一遍。
 
-### 随机配方生成器：`generateGlassThemeSeed`、`GlassThemeRecipe`、`DEFAULT_THEME_RECIPE`、`oklchToHex`
+### 自动取色：`pickPicture`、`canPickPicture`、`findSourceColors`、`sourceColorsOf`、`themeRecipeOf`
 
-`generateGlassThemeSeed(recipe)` 由配方生成一个种子。`GlassThemeRecipe` 的字段：`seed`（整数；同一个数给出同一个主题）、`isLight`、`hueSpread`（0 到 1：色相可以散多开，0 是单色相，1 是色轮任意处）、`vividness`（0 柔和到 1 饱和）、`depth`（0 到 1：壁纸离本模式的极端多远、多靠近中间调）、可选的 `hue`（主色相，OKLCH 度数：30 红、70 橙、145 绿、200 青、265 蓝、330 品红）和 `accentHue`。`DEFAULT_THEME_RECIPE` 是邻近色相的配方（`hueSpread` 0.25、`vividness` 0.65、`depth` 0.4、深色），不含 `seed`。
+- `pickPicture(onPicked)`：让人选一张自己的图片，给出 `<image>` 能显示的 URL，没选则为 `undefined`。选图界面由平台提供（宿主实现 `IHostPlatform::pickImage`）；`canPickPicture()` 为假的平台没有实现，不要显示入口。目前只有 Web 实现。
+- `findSourceColors(picture, onColors)`：取出一张图片的主色（最多三个，最强的在前，色相各不相同）。`picture` 是 `<image>` 能显示的任何来源。加载与缩小都不在应用线程上做；返回取消函数，配合 `GlassTask.wait` 使用。加载失败时给出空数组。没有颜色的图片给出一个灰色。
+- `sourceColorsOf(rgba, most = 3)`：同一算法的纯计算部分，输入是每像素四字节的像素。
+- `themeRecipeOf(color, accent = color)`：由一个颜色得到主题配方，交给 `generateGlassThemePair` 就是深浅一对。灰色得到灰色主题。
+
+```ts
+this.reading.wait(done => findSourceColors(url, found => { colors = found; done(); }), () => {
+  if (colors.length > 0) this.themes.setPair(generateGlassThemePair(themeRecipeOf(colors[0], colors[1])));
+});
+```
+
+### 随机配方生成器：`generateGlassThemePair`、`generateGlassThemeSeed`、`GlassThemeRecipe`、`DEFAULT_THEME_RECIPE`
+
+`generateGlassThemePair(recipe)` 由配方生成深浅一对种子，两面色相与布局相同；`generateGlassThemeSeed(recipe, isLight)` 只生成其中一面。`GlassThemeRecipe` 的字段：`seed`（整数；同一个数给出同一个主题）、`hueSpread`（0 到 1：色相可以散多开，0 是单色相，1 是色轮任意处）、`vividness`（0 柔和到 1 饱和）、`depth`（0 到 1：壁纸离本模式的极端多远、多靠近中间调）、可选的 `hue`（主色相，OKLCH 度数：30 红、70 橙、145 绿、200 青、265 蓝、330 品红）和 `accentHue`。`DEFAULT_THEME_RECIPE` 是邻近色相的配方（`hueSpread` 0.25、`vividness` 0.65、`depth` 0.4），不含 `seed`。
 
 它固定了让主题好看的那部分，只把色相夹角留给随机：
 
@@ -880,8 +906,8 @@ class Badge extends Component<{ text: string; theme?: GlassTheme }> {
 - 即使配方指定了 `hue`，随机数仍照常抽取，所以种子的其余选择不变。
 
 ```tsx
-const seed = generateGlassThemeSeed({ ...DEFAULT_THEME_RECIPE, seed: 42 });
-const theme = makeGlassTheme(seed);
+const pair = generateGlassThemePair({ ...DEFAULT_THEME_RECIPE, seed: 42 });
+this.themes.setPair(pair);
 ```
 
 ### 审计：`auditGlassTheme`、`GlassThemeCheck`
@@ -898,7 +924,7 @@ const theme = makeGlassTheme(seed);
 - 玻璃保持通透：库的两个主题的卡片色调 alpha 是 0.44，200 个生成主题里卡片色调不超过 0.8、强调色调不超过 0.86；
 - 粉彩色调配深色字、深色调配白字；
 - 渲染模型的预测与渲染器一致，且不是 sRGB 数值的混合；
-- 展馆目录里的七个主题每一对都通过。
+- 展馆目录里的六个主题，深浅两面每一对都通过。
 
 ### 颜色运算（`GlassColor.ts`）
 
@@ -920,6 +946,7 @@ const theme = makeGlassTheme(seed);
 | `withAlpha(hex, alpha)` | 该颜色在给定 alpha 下的 `rgba()` 字符串 |
 | `opaque(color)` | 颜色的不透明部分，`#RRGGBB` |
 | `rgbNumber(hex)` | 网格渐变要的 `0xRRGGBB` 数 |
+| `oklchOf(color)`、`oklchToHex(lightness, chroma, hue)` | 颜色与 OKLCH（`Oklch`：明度 0 到 1、彩度、色相度数）互转。要让一个颜色变亮或变暗又还是它自己，移动它的 `lightness`，不要掺白。屏幕显示不了的颜色保持色相和明度，让出彩度 |
 
 ## 9. 尺寸（metrics）
 
@@ -1374,7 +1401,7 @@ private onScroll = (event: ScrollEvent): void => {
 | `overlays/` | 浮在页面之上的表面（提示框、操作列表、面板、日期选择器、菜单、横幅、撤销提示……），都建在 `GlassOverlay` 上。`OverlayId.ts` 列出一次只呈现一个的浮层（锚点计算在库的 `GlassAnchor.ts`）；`PresentedOverlay.ts` 是它们的基类 |
 | `gallery/` | 展馆自己的界面框架：`Chrome.tsx`（壁纸与页头）、`Dock.tsx`（底栏：标签栏加搜索与面板按钮）、`Overlays.tsx`（所有浮层挂载的地方，在合成器的浮层上）、`LayoutInsets.ts`（避开系统界面的边距） |
 | `stores/` | 展馆的仓库，每个是一个 `GlassStore` 子类加它的 Provider 和 `StoreSource` 子类。`StoreSource.ts` 在 `GlassStoreReader` 上加了一个兜底值 |
-| `theme/` | `themes.ts`（主题目录 `GALLERY_THEMES` 与自定义主题的槽）、`GalleryThemeResolver.ts`（一个选择对应哪个主题，带缓存：选择、配方、强调色不变就返回同一个主题对象）、`GalleryOptics.ts`（访客选的材质、模糊、折射，以及卡片从中取什么） |
+| `theme/` | `themes.ts`（主题目录 `GALLERY_THEMES` 与自定义主题的槽）、`GalleryThemeResolver.ts`（一个选择对应哪个主题，带缓存：选择、配方、强调色不变就返回同一对种子）、`GalleryOptics.ts`（访客选的材质、模糊、折射，以及卡片从中取什么） |
 
 合成器的三层在展馆里的用法：壁纸在 `background`，页面在 `content`，底栏和浮层在 `overlay`，所以浮层动画不触动页面和壁纸。
 

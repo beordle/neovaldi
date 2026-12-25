@@ -1,31 +1,32 @@
-import { GlassTheme, GlassThemeSeed, glassThemeOf, makeGlassTheme } from 'glass_kit/src/GlassTheme';
-import { GlassThemeRecipe, generateGlassThemeSeed } from 'glass_kit/src/GlassThemeGenerator';
+import { GlassThemePair } from 'glass_kit/src/GlassTheme';
+import { GlassThemeRecipe, generateGlassThemePair } from 'glass_kit/src/GlassThemeGenerator';
 import { CUSTOM_THEME_INDEX, GALLERY_THEMES } from './themes';
 
-/** The theme a selection shows, and the seed it was made from, whose accent is the theme's own. */
+/** What a selection shows: the theme's pair of seeds, with its own accent and with the one picked in its place. */
 export interface ResolvedGalleryTheme {
-  theme: GlassTheme;
-  seed: GlassThemeSeed;
+  /** The seeds to show. The same as `own` when no accent was picked. */
+  pair: GlassThemePair;
+  /** The theme as it is by itself, whose accents are its own. */
+  own: GlassThemePair;
 }
 
 /**
  * Finds the theme a selection shows: the catalog's, or in the custom slot the one a recipe
- * generates, made again with the accent the visitor picked if there is one. The theme is the
- * same object until the selection, the recipe or the accent changes, so nothing that draws from
- * it is told of a change that is none.
+ * generates, with the accent the visitor picked if there is one. The seeds are the same objects
+ * until the selection, the recipe or the accent changes, so `glassThemeOf` solves each once and
+ * nothing that draws from a theme is told of a change that is none.
  */
 export class GalleryThemeResolver {
-  // The seed the custom recipe generates, kept until the recipe is replaced.
-  private customSeed?: { recipe: GlassThemeRecipe; seed: GlassThemeSeed };
-  // The last theme made here rather than taken from the catalog, kept until its seed or its accent changes.
-  private madeTheme?: { seed: GlassThemeSeed; accent: string | undefined; theme: GlassTheme };
+  // The pair the custom recipe generates, kept until the recipe is replaced.
+  private custom?: { recipe: GlassThemeRecipe; pair: GlassThemePair };
+  // The last pair given another accent, kept until its theme or its accent changes.
+  private accented?: { own: GlassThemePair; accent: string; pair: GlassThemePair };
 
-  /** The seed `customRecipe` generates, the same object for as long as the recipe is. */
-  private customSeedOf(customRecipe: GlassThemeRecipe): GlassThemeSeed {
-    if (this.customSeed?.recipe !== customRecipe) {
-      this.customSeed = { recipe: customRecipe, seed: generateGlassThemeSeed(customRecipe) };
+  private customPairOf(recipe: GlassThemeRecipe): GlassThemePair {
+    if (this.custom?.recipe !== recipe) {
+      this.custom = { recipe, pair: generateGlassThemePair(recipe) };
     }
-    return this.customSeed.seed;
+    return this.custom.pair;
   }
 
   /**
@@ -33,15 +34,14 @@ export class GalleryThemeResolver {
    * generates. `accent` is the colour picked in place of the theme's own, if any.
    */
   resolve(themeIndex: number, customRecipe: GlassThemeRecipe, accent: string | undefined): ResolvedGalleryTheme {
-    const entry = themeIndex === CUSTOM_THEME_INDEX ? undefined : GALLERY_THEMES[themeIndex] ?? GALLERY_THEMES[0];
-    const seed = entry?.seed ?? this.customSeedOf(customRecipe);
-    let theme = accent === undefined && entry !== undefined ? glassThemeOf(entry.seed) : undefined;
-    if (theme === undefined) {
-      if (this.madeTheme?.seed !== seed || this.madeTheme.accent !== accent) {
-        this.madeTheme = { seed, accent, theme: makeGlassTheme(accent === undefined ? seed : { ...seed, accent }) };
-      }
-      theme = this.madeTheme.theme;
+    const own =
+      themeIndex === CUSTOM_THEME_INDEX ? this.customPairOf(customRecipe) : (GALLERY_THEMES[themeIndex] ?? GALLERY_THEMES[0]).pair;
+    if (accent === undefined) {
+      return { pair: own, own };
     }
-    return { theme, seed };
+    if (this.accented?.own !== own || this.accented.accent !== accent) {
+      this.accented = { own, accent, pair: { light: { ...own.light, accent }, dark: { ...own.dark, accent } } };
+    }
+    return { pair: this.accented.pair, own };
   }
 }
