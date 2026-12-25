@@ -70,7 +70,7 @@
         { "name": "Damage", "value": 10, "doc": "`rect` of the target this plan presents may differ from what the plan before presented" },
         { "name": "DrawBatchQuarterRes", "value": 11, "doc": "start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)" },
         { "name": "ClearGroups", "value": 12, "doc": "start `rect` of target `dst` (Groups) from nothing: transparent" },
-        { "name": "DrawGroup", "value": 13, "doc": "draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity`" }
+        { "name": "DrawGroup", "value": 13, "doc": "draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity` and blurred over `blur_offset` texels" }
       ]
     },
     {
@@ -456,9 +456,9 @@
       "name": "GroupParams", "role": "uniform", "size": 16,
       "fields": [
         { "name": "opacity", "type": "f32" },
+        { "name": "blur", "type": "f32" },
         { "name": "_pad0", "type": "f32" },
-        { "name": "_pad1", "type": "f32" },
-        { "name": "_pad2", "type": "f32" }
+        { "name": "_pad1", "type": "f32" }
       ]
     },
     {
@@ -533,7 +533,7 @@
         { "name": "src", "type": "u32", "doc": "FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution" },
         { "name": "dst", "type": "u32", "doc": "FrameTarget written or drawn into" },
         { "name": "level", "type": "u32", "doc": "pyramid level written" },
-        { "name": "blur_offset", "type": "f32" },
+        { "name": "blur_offset", "type": "f32", "doc": "BlurDown, BlurUp: the offset of the taps. DrawGroup: how many texels the picture spreads, 0 for a sharp one" },
         { "name": "x0", "type": "u32" },
         { "name": "y0", "type": "u32" },
         { "name": "x1", "type": "u32" },

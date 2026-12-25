@@ -371,7 +371,6 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
               label="跳到最新"
               icon="chevronDown"
               role="accent"
-              mergeGroup={1}
               onTap={() => this.scrollToLatest(true)}
             />
           </view>

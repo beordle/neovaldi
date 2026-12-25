@@ -845,6 +845,23 @@ TEST(SceneGroups, OnlyWhatLiesOverSomethingStaysAGroup) {
     EXPECT_FLOAT_EQ(0.25f, scene.quads[4].fill_a);
 }
 
+// One quad alone would take an opacity itself, but not a blur.
+TEST(SceneGroups, ABlurredGroupStaysAGroup) {
+    GlassScene scene;
+    scene.reset(400, 800, 2);
+    QuadInstance q{};
+    q.w = q.h = 20;
+    q.fill_a = q.fill2_a = 1.0f;
+    scene.begin_group(1.0f, 4.0f);
+    scene.push_quad(q);
+    scene.end_group();
+    const uint64_t blurred = scene.content_hash();
+    scene.dissolve_groups();
+    EXPECT_EQ(1u, scene.batches.at(0).group);
+    scene.group_looks[0].blur = 2.0f;
+    EXPECT_NE(blurred, scene.content_hash());
+}
+
 // A glyph that takes its colour from the backdrop cannot be drawn apart from it.
 TEST(SceneGroups, AVibrantGlyphIsFadedByItself) {
     GlassScene scene;

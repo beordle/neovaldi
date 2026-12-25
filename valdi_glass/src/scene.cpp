@@ -39,7 +39,7 @@ void GlassScene::reset(float w, float h, float scale, Vec4 clear) {
     mesh_grads.clear();
     gradients.clear();
     batches.clear();
-    group_opacities.clear();
+    group_looks.clear();
     open_group = 0;
     active_layer = CompositorLayer::Auto;
     seen_glass_in_auto = false;
@@ -254,9 +254,9 @@ void GlassScene::push_gradient(const GradientInstance& g) {
     append_batch(*this, BatchKind::Gradient, idx, resolve_batch_layer(*this, BatchKind::Gradient));
 }
 
-void GlassScene::begin_group(float opacity) {
-    group_opacities.push_back(std::clamp(opacity, 0.0f, 1.0f));
-    open_group = static_cast<uint32_t>(group_opacities.size());
+void GlassScene::begin_group(float opacity, float blur) {
+    group_looks.push_back({std::clamp(opacity, 0.0f, 1.0f), std::max(blur, 0.0f)});
+    open_group = static_cast<uint32_t>(group_looks.size());
 }
 
 void GlassScene::dissolve_groups(bool all) {
@@ -342,14 +342,14 @@ void GlassScene::dissolve_groups(bool all) {
             continue;
         }
         while (end < batches.size() && batches[end].group == group && batches[end].layer == batches[first].layer) ++end;
-        bool keep = false;
-        if (!all) {
+        bool keep = !all && group_blur(group) > 0.0f;
+        if (!all && !keep) {
             drawn.clear();
             for (size_t bi = first; bi < end; ++bi) collect(batches[bi]);
             keep = lies_over_itself();
         }
         for (size_t bi = first; bi < end && !keep; ++bi) {
-            fade(batches[bi], group_opacities[group - 1]);
+            fade(batches[bi], group_opacity(group));
             batches[bi].group = 0;
         }
         first = end;
@@ -556,6 +556,7 @@ namespace {
 // A run of batches is told apart from two of them by the counts hashed with each.
 void hash_group(ContentHasher& h, const GlassScene& scene, const DrawBatch& b) {
     h.value(b.group == 0 ? -1.0f : scene.group_opacity(b.group));
+    h.value(scene.group_blur(b.group));
     h.value(&b != scene.batches.data() && (&b)[-1].group == b.group);
 }
 

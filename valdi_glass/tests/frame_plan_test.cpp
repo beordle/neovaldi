@@ -208,7 +208,9 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
             out << "clear" << intoText(s, true);
             break;
         case FrameStepKind::DrawGroup:
-            out << "draw " << targetName(s.src) << " " << rectText(s) << " at " << s.opacity << intoText(s, false);
+            out << "draw " << targetName(s.src) << " " << rectText(s) << " at " << s.opacity;
+            if (s.blur_offset > 0.0f) out << " blurred by " << s.blur_offset;
+            out << intoText(s, false);
             break;
         case FrameStepKind::DrawBatchQuarterRes:
             out << "batch " << s.batch << " at quarter resolution in " << targetName(s.src) << intoText(s, false);
@@ -2633,8 +2635,8 @@ TEST(FramePlanReach, ContentWithinReachOfAStronglyRefractingGlassRedrawsIt) {
 }
 
 // Two quads, one over the other, that fade as one.
-void pushFadedCard(GlassScene& scene, float x, float y, float opacity) {
-    scene.begin_group(opacity);
+void pushFadedCard(GlassScene& scene, float x, float y, float opacity, float blur = 0.0f) {
+    scene.begin_group(opacity, blur);
     scene.push_quad(quadAt(x, y, 100, 50));
     scene.push_shadow(ShadowInstance{x + 10, y + 10, 20, 20});
     scene.end_group();
@@ -2674,6 +2676,42 @@ TEST(FramePlan, AGroupThatMeetsAnotherIsDrawnApartAfterIt) {
     const Lines plan = planOf(scene);
     EXPECT_EQ(countOf(plan, "clear into Groups"), 2u);
     EXPECT_EQ(countOf(plan, "draw Groups"), 2u);
+}
+
+// A blurred picture lands around itself, so two that would not meet sharp do.
+TEST(FramePlan, ABlurredGroupIsDrawnAsFarAsItSpreads) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    pushFadedCard(scene, 20, 20, 1.0f, 8.0f);
+    pushFadedCard(scene, 20, 85, 1.0f, 8.0f);
+
+    const Lines plan = planOf(scene);
+    EXPECT_EQ(countOf(plan, "clear into Groups"), 2u);
+    EXPECT_EQ(countOf(plan, "draw Groups [9,9 131,81] at 1 blurred by 8"), 1u);
+}
+
+// With kept layers a change inside a blurred group shows as far as the blur carries it, and what is
+// put apart reaches as far again, since the pixels at the edge of the damage read that far.
+TEST(FramePlan, TheDamageOfABlurredGroupReachesAsFarAsItsBlur) {
+    FramePlanInputs inputs;
+    inputs.retained_layers = true;
+    FramePlanner planner;
+    const auto sceneWith = [](float alpha) {
+        GlassScene scene = emptyScene();
+        pushWallpaper(scene);
+        scene.active_layer = CompositorLayer::Content;
+        scene.begin_group(1.0f, 8.0f);
+        scene.push_quad(quadAt(20, 20, 300, 300));
+        QuadInstance small = quadAt(100, 100, 20, 20);
+        small.fill_a = small.fill2_a = alpha;
+        scene.push_quad(small);
+        scene.end_group();
+        return scene;
+    };
+    planOf(planner, sceneWith(1.0f), inputs);
+    const Lines plan = planOf(planner, sceneWith(0.5f), inputs);
+    EXPECT_EQ(countOf(plan, "draw Groups [89,89 131,131] at 1 blurred by 8 into Content"), 1u);
+    EXPECT_EQ(countOf(plan, "clear into Groups in [73,73 147,147]"), 1u);
 }
 
 // With kept layers a group is redrawn where it changed, and only there.

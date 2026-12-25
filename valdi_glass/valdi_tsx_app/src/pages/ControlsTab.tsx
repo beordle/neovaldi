@@ -1,4 +1,3 @@
-import { GlassAnchor } from 'glass_kit/src/GlassAnchor';
 import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { Component } from 'valdi_core/src/Component';
 import { ButtonStylesExhibit } from '../exhibits/ButtonStylesExhibit';
@@ -12,10 +11,10 @@ import { OverlayId } from '../overlays/OverlayId';
 export interface ControlsTabViewModel {
   memory: ExhibitMemory;
   tabMinimized: boolean;
-  menuOpen: boolean;
   onToggleDockMinimized: () => void;
   /** Presents an overlay, or dismisses it if it is showing, on `motion` if given. */
-  onToggleOverlay: (overlay: OverlayId, motion?: SpringAnimationOptions, anchor?: GlassAnchor) => void;
+  onToggleOverlay: (overlay: OverlayId, motion?: SpringAnimationOptions) => void;
+  onSelectTheme: (index: number) => void;
 }
 
 /** The second page: button styles, the morphing capsule, the dock triggers and the player. */
@@ -24,21 +23,17 @@ export class ControlsTab extends Component<ControlsTabViewModel> {
     this.viewModel.onToggleOverlay('sheet');
   };
 
-  private onToggleMenu = (anchor: GlassAnchor): void => {
-    this.viewModel.onToggleOverlay('menu', undefined, anchor);
-  };
-
   onRender(): void {
-    const { memory, tabMinimized, menuOpen, onToggleDockMinimized } = this.viewModel;
+    const { memory, tabMinimized, onToggleDockMinimized, onSelectTheme } = this.viewModel;
     <view flexDirection="column" width="100%">
       <ScrollEdgeExhibit />
       <ButtonStylesExhibit memory={memory} />
       <MorphCapsuleExhibit memory={memory} onToggleSheet={this.onToggleSheet} />
       <DockTriggersExhibit
         tabMinimized={tabMinimized}
-        menuOpen={menuOpen}
         onToggleDockMinimized={onToggleDockMinimized}
-        onToggleMenu={this.onToggleMenu}
+        onSelectTheme={onSelectTheme}
+        onOpenMaterialSheet={this.onToggleSheet}
       />
       <NowPlayingExhibit memory={memory} />
     </view>;

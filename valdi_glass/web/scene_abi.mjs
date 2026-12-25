@@ -27,7 +27,7 @@ export const FrameStepKind = Object.freeze({
   Damage: 10, // `rect` of the target this plan presents may differ from what the plan before presented
   DrawBatchQuarterRes: 11, // start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)
   ClearGroups: 12, // start `rect` of target `dst` (Groups) from nothing: transparent
-  DrawGroup: 13, // draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity`
+  DrawGroup: 13, // draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity` and blurred over `blur_offset` texels
 });
 
 // The fragment variant a glass batch is drawn with: the one with the least in it that can still
@@ -249,7 +249,7 @@ export const PlanStep = Object.freeze({
   SRC: 7, // FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution
   DST: 8, // FrameTarget written or drawn into
   LEVEL: 9, // pyramid level written
-  BLUR_OFFSET: 10,
+  BLUR_OFFSET: 10, // BlurDown, BlurUp: the offset of the taps. DrawGroup: how many texels the picture spreads, 0 for a sharp one
   X0: 11,
   Y0: 12,
   X1: 13,
@@ -557,6 +557,7 @@ export const GroupParams = Object.freeze({
   BYTES: 16,
   WORDS: 4,
   OPACITY: 0,
+  BLUR: 1,
 });
 export const GlassBatchUniforms = Object.freeze({
   BYTES: 40,

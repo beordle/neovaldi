@@ -38,7 +38,8 @@ struct RhiBlurParams {
 };
 struct RhiGroupParams {
     float opacity;
-    float _pad[3];
+    float blur;
+    float _pad[2];
 };
 
 struct RhiGlassBatchUniforms {
@@ -2088,7 +2089,7 @@ private:
                     break;
                 case FrameStepKind::DrawGroup: {
                     ensure_pass(st);
-                    const RhiGroupParams params{st.opacity, {}};
+                    const RhiGroupParams params{st.opacity, st.blur_offset, {}};
                     enc.set_pipeline(dev_->get_pipeline(RhiShaderId::Group));
                     enc.set_fragment_bytes(0, &params, sizeof(params));
                     enc.set_fragment_texture(0, plan_target(st.src));

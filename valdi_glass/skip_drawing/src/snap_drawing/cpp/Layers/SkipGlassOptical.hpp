@@ -60,6 +60,10 @@ struct SkipOpticalState {
     // gradAngle: the gradient to backgroundColorEnd runs along the diagonal instead of downwards.
     bool diagonal_gradient = false;
 
+    // How far out of focus the layer is drawn, with what is in it but the glasses, in points of the
+    // surface. Inside a layer that fades or is blurred itself, that one's look is the only one.
+    float content_blur = 0.0f;
+
     bool has_apple_shadow = false;  // derived by resolve()
     float shadow_blur = 20.0f;
     float shadow_offset_y = 8.0f;

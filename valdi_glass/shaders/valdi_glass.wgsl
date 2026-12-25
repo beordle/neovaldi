@@ -72,9 +72,9 @@ struct BlurParams {
 
 struct GroupParams {
     opacity: f32,
+    blur: f32,
     _pad0: f32,
     _pad1: f32,
-    _pad2: f32,
 };
 
 struct GlassBatchUniforms {
@@ -2437,9 +2437,27 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
 @group(0) @binding(5) var s_linear: sampler;
 
 // What fades as one, drawn over a target of the same size, texel on texel. It is premultiplied.
+// Out of focus, it is averaged over a disc `blur` texels wide each way: taps on a golden spiral,
+// turned from pixel to pixel so that their pattern does not show, as many as the disc has use for.
 @fragment
-fn group_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
-    return textureSampleLevel(t_tex0, s_linear, v_uv, 0.0) * u_group.opacity;
+fn group_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    if (u_group.blur < 0.5) {
+        return textureSampleLevel(t_tex0, s_linear, v_uv, 0.0) * u_group.opacity;
+    }
+    let texel = 1.0 / vec2<f32>(textureDimensions(t_tex0));
+    let taps = i32(clamp(6.0 + u_group.blur * 3.0, 8.0, 40.0));
+    let turn = 6.2831853 * fract(52.9829189 * fract(dot(frag_pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+    var sum = vec4<f32>(0.0);
+    var weights = 0.0;
+    for (var i = 0; i < taps; i++) {
+        let r2 = (f32(i) + 0.5) / f32(taps);
+        let angle = f32(i) * 2.3999632 + turn;
+        let at = v_uv + vec2<f32>(cos(angle), sin(angle)) * sqrt(r2) * u_group.blur * texel;
+        let weight = exp(-2.0 * r2);
+        sum += textureSampleLevel(t_tex0, s_linear, at, 0.0) * weight;
+        weights += weight;
+    }
+    return sum * (u_group.opacity / weights);
 }
 
 // @stage present

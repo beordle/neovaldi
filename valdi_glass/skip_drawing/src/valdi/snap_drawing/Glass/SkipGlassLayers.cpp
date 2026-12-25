@@ -426,6 +426,8 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                 resolveOptical(*view);
             }));
 
+    bindAnimatedFloat(binder, "contentBlur", &SkipOpticalState::content_blur);
+
     // 2. Vibrancy (MonoSpriteInstance.vibrancy -> samples backdropMip for adaptive contrast!)
     binder.bindUntypedAttribute(
         STRING_LITERAL("vibrancy"),

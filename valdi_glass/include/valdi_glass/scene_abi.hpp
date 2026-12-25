@@ -43,7 +43,7 @@ enum class FrameStepKind : uint32_t {
     Damage = 10, // `rect` of the target this plan presents may differ from what the plan before presented
     DrawBatchQuarterRes = 11, // start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)
     ClearGroups = 12, // start `rect` of target `dst` (Groups) from nothing: transparent
-    DrawGroup = 13, // draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity`
+    DrawGroup = 13, // draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity` and blurred over `blur_offset` texels
 };
 
 // The fragment variant a glass batch is drawn with: the one with the least in it that can still
@@ -258,7 +258,7 @@ struct FramePlanStep {
     uint32_t src;                   // [7] FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution
     uint32_t dst;                   // [8] FrameTarget written or drawn into
     uint32_t level;                 // [9] pyramid level written
-    float blur_offset;              // [10]
+    float blur_offset;              // [10] BlurDown, BlurUp: the offset of the taps. DrawGroup: how many texels the picture spreads, 0 for a sharp one
     uint32_t x0;                    // [11]
     uint32_t y0;                    // [12]
     uint32_t x1;                    // [13]

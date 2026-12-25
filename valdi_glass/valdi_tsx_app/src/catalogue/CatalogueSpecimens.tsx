@@ -15,6 +15,8 @@ import {
   GLASS_OVERLAY_SPECIMEN_HEIGHT,
   GLASS_SELECT_HOST_SPECIMEN_HEIGHT,
   GlassDeferredSpecimen,
+  GLASS_MENU_HOST_SPECIMEN_HEIGHT,
+  GlassMenuHostSpecimen,
   GlassSelectHostSpecimen,
   GlassOverlaySpecimen,
   GLASS_ACTION_SHEET_TRIGGERS,
@@ -70,6 +72,8 @@ import {
   GlassCapsuleSliderSpecimen,
   GlassChipSpecimen,
   GlassCalendarSpecimen,
+  GLASS_MENU_BUTTON_SPECIMEN_HEIGHT,
+  GlassMenuButtonSpecimen,
   GlassSelectSpecimen,
   GlassStepperSpecimen,
   GLASS_WHEEL_PICKER_SPECIMEN_HEIGHT,
@@ -285,6 +289,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
       <GlassSelectSpecimen />;
     },
   },
+  GlassMenuButton: {
+    height: GLASS_MENU_BUTTON_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassMenuButtonSpecimen />;
+    },
+  },
   GlassCalendar: {
     height: GLASS_CALENDAR_SPECIMEN_HEIGHT,
     onWallpaper: false,
@@ -402,6 +413,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: actions => {
       <GlassOverlaySpecimen actions={actions} triggers={GLASS_COMMAND_PALETTE_TRIGGERS} />;
+    },
+  },
+  GlassMenuHost: {
+    height: GLASS_MENU_HOST_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassMenuHostSpecimen />;
     },
   },
   GlassSelectHost: {

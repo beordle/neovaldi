@@ -5,6 +5,8 @@ import { GlassDate, GlassMonth, weekdayOf } from 'glass_kit/src/GlassDate';
 import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassLoupeSlider } from 'glass_kit/src/GlassLoupeSlider';
 import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius, touchArea } from 'glass_kit/src/GlassMetrics';
+import { GlassMenuButton } from 'glass_kit/src/GlassMenuButton';
+import { GlassMenuItem } from 'glass_kit/src/GlassMenuStore';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { GlassRangeSlider } from 'glass_kit/src/GlassRangeSlider';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
@@ -17,7 +19,7 @@ import { GlassTextField } from 'glass_kit/src/GlassTextField';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { GlassToggle } from 'glass_kit/src/GlassToggle';
 import { GlassWheelPicker } from 'glass_kit/src/GlassWheelPicker';
-import { StatefulComponent } from 'valdi_core/src/Component';
+import { Component, StatefulComponent } from 'valdi_core/src/Component';
 import { SpecimenCase, SpecimenRow, rowsHeight } from './Specimen';
 
 const { height } = GLASS_METRICS;
@@ -577,6 +579,37 @@ export class GlassSelectSpecimen extends StatefulComponent<{}, SelectSpecimenSta
       </SpecimenCase>
       <SpecimenCase caption="没有选项" height={CONTROL_ROW_HEIGHT} last={true}>
         <GlassSelect options={NO_OPTIONS} onChange={this.ignore} placeholder="点了不打开" accessibilityLabel="目录样品：没有选项的选择框" />
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassMenuButton ---
+
+const MENU_BUTTON_SIZE = height.control;
+
+export const GLASS_MENU_BUTTON_SPECIMEN_HEIGHT = rowsHeight(MENU_BUTTON_SIZE);
+
+const ignoreTap = (): void => {};
+const SHORT_MENU: GlassMenuItem[] = [
+  { icon: 'star', title: '收藏', onTap: ignoreTap },
+  { icon: 'layers', title: '停用的一项', enabled: false, onTap: ignoreTap },
+  { icon: 'close', title: '收起菜单', role: 'destructive', onTap: ignoreTap },
+];
+/** More than a phone is high, so the menu scrolls. */
+const LONG_MENU: GlassMenuItem[] = Array.from({ length: 24 }, (_, index) => ({ title: `第 ${index + 1} 项`, onTap: ignoreTap }));
+
+export class GlassMenuButtonSpecimen extends Component<{}> {
+  onRender(): void {
+    <SpecimenRow height={MENU_BUTTON_SIZE} last={true}>
+      <SpecimenCase caption="三项" height={MENU_BUTTON_SIZE}>
+        <GlassMenuButton icon="plus" accessibilityLabel="目录样品：打开菜单" items={SHORT_MENU} />
+      </SpecimenCase>
+      <SpecimenCase caption="长列表" height={MENU_BUTTON_SIZE}>
+        <GlassMenuButton icon="layers" accessibilityLabel="目录样品：打开长菜单" items={LONG_MENU} />
+      </SpecimenCase>
+      <SpecimenCase caption="enabled=false" height={MENU_BUTTON_SIZE} last={true}>
+        <GlassMenuButton icon="plus" accessibilityLabel="目录样品：停用的菜单按钮" items={SHORT_MENU} enabled={false} />
       </SpecimenCase>
     </SpecimenRow>;
   }
