@@ -110,6 +110,16 @@ export interface JfaGlassViewModel extends LiquidGlassViewModel {
 export interface VariableBlurViewModel extends OpticalViewModel {
   /** Blur pyramid level reached at the far edge of the gradient. */
   varBlurMaxLod?: number;
+  /** Normalized start X (0..1) where blur reaches `varBlurMaxLod`. */
+  varBlurGradX0?: number;
+  /** Normalized start Y (0..1) where blur reaches `varBlurMaxLod`. */
+  varBlurGradY0?: number;
+  /** Normalized end X (0..1) where blur tapers to 0. */
+  varBlurGradX1?: number;
+  /** Normalized end Y (0..1) where blur tapers to 0. */
+  varBlurGradY1?: number;
+  /** Progressive tint modulated by the variable blur mask. */
+  glassTint?: string;
 }
 
 /**

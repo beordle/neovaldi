@@ -60,6 +60,25 @@ export {
 export type { GlassDate, GlassDateLimits, GlassMonth, GlassWeekday } from './GlassDate';
 export { GlassCommandPalette } from './GlassCommandPalette';
 export type { GlassCommandPaletteViewModel } from './GlassCommandPalette';
+export { GlassCoverFlow } from './GlassCoverFlow';
+export type { GlassCoverFlowViewModel } from './GlassCoverFlow';
+export {
+  GLASS_COVER_FLOW_PALETTES,
+  computeCoverFlowLayout,
+  coverFlowCardPose,
+  coverFlowMonogram,
+  coverFlowNearestIndex,
+  coverFlowPaletteFor,
+  coverFlowProjectedIndex,
+} from './GlassCoverFlowMath';
+export type {
+  GlassCoverFlowItem,
+  GlassCoverFlowLayout,
+  GlassCoverFlowLayoutOptions,
+  GlassCoverFlowPalette,
+  GlassCoverFlowPose,
+  GlassCoverFlowPoseOptions,
+} from './GlassCoverFlowMath';
 export { commandScore, placeCommands, rankCommands } from './GlassCommands';
 export type { GlassCommand, GlassCommandGroup, GlassCommandPlace } from './GlassCommands';
 export { GlassDeferred } from './GlassDeferred';
@@ -93,6 +112,25 @@ export type { GlassListMove } from './GlassListKeys';
 export { GlassListScroll } from './GlassListScroll';
 export { GlassMaterials } from './GlassMaterials';
 export type { GlassMaterialName } from './GlassMaterials';
+export {
+  GlassGeometryNamespace,
+  MATCHED_SPRING_LIQUID,
+  MATCHED_SPRING_SNAPPY,
+  createRectSpring,
+  rectSpringSettled,
+  stepRectSpring,
+} from './GlassMatchedGeometry';
+export type {
+  ActiveMatchedFlight,
+  GeometryNamespaceSnapshot,
+  MatchedAnchor,
+  MatchedFlightRequest,
+  MatchedSpringConfig,
+  MatchedWaypoint,
+  RectSpringState,
+} from './GlassMatchedGeometry';
+export { GlassMatchedPortal } from './GlassMatchedPortal';
+export type { GlassMatchedPortalViewModel, MatchedPortalFrame } from './GlassMatchedPortal';
 export { GlassMenuRow } from './GlassMenuRow';
 export type { GlassMenuRowViewModel } from './GlassMenuRow';
 export {
@@ -125,6 +163,8 @@ export { GlassPlatter } from './GlassPlatter';
 export type { GlassPlatterViewModel } from './GlassPlatter';
 export { GlassPillButton } from './GlassPillButton';
 export type { GlassPillButtonViewModel } from './GlassPillButton';
+export { GlassPopover } from './GlassPopover';
+export type { GlassPopoverAnchorOrigin, GlassPopoverViewModel } from './GlassPopover';
 export { FOCUS_RING_GAP, FOCUS_RING_WIDTH, GlassFocusStore, focusRingGeometry, followHostFocus, glassFocus } from './GlassFocus';
 export type { GlassFocusFrame, GlassFocusRingGeometry } from './GlassFocus';
 export { GlassFocusRing } from './GlassFocusRing';
