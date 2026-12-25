@@ -2,9 +2,10 @@ import { StatefulComponent } from 'valdi_core/src/Component';
 import { setTimeoutInterruptible } from 'valdi_core/src/SetTimeout';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassMaterials } from './GlassMaterials';
+import { MORPH_ROUND_RADIUS } from './GlassMenuMorph';
 import { GLASS_METRICS } from './GlassMetrics';
 import { GlassMotion } from './GlassMotion';
-import { LiquidGlass } from './GlassSurface';
+import { LiquidGlass, OpticalView } from './GlassSurface';
 import { GlassTheme, darkGlassTheme, lightGlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
@@ -15,9 +16,9 @@ export interface GlassPopoverViewModel {
   readonly open: boolean;
   /** Width of the popover card in points. */
   readonly width: number;
-  /** Corner radius of the LiquidGlass card. Defaults to `GLASS_METRICS.radius.panel`. */
+  /** Corner radius of the LiquidGlass card when open. Defaults to `GLASS_METRICS.radius.panel`. */
   readonly borderRadius?: number;
-  /** Corner the popover grows from and recedes toward. Defaults to `bottom-left`. */
+  /** Corner the popover grows from and shrinks back toward. Defaults to `bottom-left`. */
   readonly anchorOrigin?: GlassPopoverAnchorOrigin;
   /**
    * Optional multi-page identifier. When `pageKey` changes while `open` is true,
@@ -33,7 +34,7 @@ export interface GlassPopoverViewModel {
   readonly dark?: boolean;
   /** Replaces the theme of the surrounding `GlassThemeProvider`. */
   readonly theme?: GlassTheme;
-  /** Fired once the exit spring completes and the popover unmounts. */
+  /** Fired once the shrink spring completes and the popover unmounts. */
   readonly onClosed?: () => void;
   readonly children?: unknown;
 }
@@ -44,37 +45,42 @@ interface GlassPopoverState {
   readonly phase: PopoverPhase;
   readonly pageOpacity: number;
   readonly pageOffsetX: number;
+  readonly pageBlur: number;
 }
 
-const EXIT_UNMOUNT_MS = 220;
+const EXIT_UNMOUNT_MS = 240;
 const FRAME_COMMIT_MS = 16;
+/** Out-of-focus blur in points while rows morph out of / back into the trigger button (matches GlassMenuMorph). */
+const ROWS_MORPH_BLUR = 5;
 
 function closedOffset(origin: GlassPopoverAnchorOrigin): { readonly x: number; readonly y: number } {
   switch (origin) {
     case 'bottom-right':
-      return { x: 8, y: 12 };
+      return { x: 18, y: 20 };
     case 'top-left':
-      return { x: -8, y: -12 };
+      return { x: -18, y: -20 };
     case 'top-right':
-      return { x: 8, y: -12 };
+      return { x: 18, y: -20 };
     case 'bottom-left':
     default:
-      return { x: -8, y: 12 };
+      return { x: -18, y: 20 };
   }
 }
 
 /**
- * Standard anchored Liquid Glass popover with unified open/dismiss opacity+scale physics
- * and built-in multi-page directional transitions (`pageKey` / `pageDirection`).
- *
- * The entire `LiquidGlass` card and its content animate together as one optical surface
- * on both enter and exit, so the card never flashes empty or shrinks as a blank shell.
+ * Standard anchored Liquid Glass popover powered by upstream `GlassMenuMorph` physics:
+ * - Grows from a round pill (`MORPH_ROUND_RADIUS`) into the menu card with `GlassMotion.grow`
+ *   and shrinks briskly back into its trigger with `GlassMotion.shrink`.
+ * - Content defocuses smoothly via GPU `OpticalView` (`contentBlur`) while scaling with the glass,
+ *   so the card never flashes empty or shrinks as a blank shell.
+ * - Supports multi-page directional transitions (`pageKey` / `pageDirection`) while anchored.
  */
 export class GlassPopover extends StatefulComponent<GlassPopoverViewModel, GlassPopoverState> {
   state: GlassPopoverState = {
     phase: 'closed',
     pageOpacity: 1,
     pageOffsetX: 0,
+    pageBlur: 0,
   };
 
   private readonly themeSource = new GlassThemeSource(this);
@@ -97,7 +103,7 @@ export class GlassPopover extends StatefulComponent<GlassPopoverViewModel, Glass
 
   onCreate(): void {
     if (this.viewModel.open) {
-      this.state = { phase: 'open', pageOpacity: 1, pageOffsetX: 0 };
+      this.state = { phase: 'open', pageOpacity: 1, pageOffsetX: 0, pageBlur: 0 };
     }
   }
 
@@ -109,15 +115,15 @@ export class GlassPopover extends StatefulComponent<GlassPopoverViewModel, Glass
       this.clearFrameTimer();
       this.clearExitTimer();
       if (this.state.phase === 'exiting' || this.state.phase === 'open') {
-        this.animate(GlassMotion.open, () => {
-          this.setState({ phase: 'open', pageOpacity: 1, pageOffsetX: 0 });
+        this.animate(GlassMotion.grow, () => {
+          this.setState({ phase: 'open', pageOpacity: 1, pageOffsetX: 0, pageBlur: 0 });
         });
       } else {
-        this.setState({ phase: 'entering', pageOpacity: 1, pageOffsetX: 0 });
+        this.setState({ phase: 'entering', pageOpacity: 1, pageOffsetX: 0, pageBlur: 0 });
         this.frameTimer = setTimeoutInterruptible(() => {
           this.frameTimer = null;
           if (this.isDestroyed() || !this.viewModel.open) return;
-          this.animate(GlassMotion.open, () => {
+          this.animate(GlassMotion.grow, () => {
             this.setState({ phase: 'open' });
           });
         }, FRAME_COMMIT_MS);
@@ -129,14 +135,14 @@ export class GlassPopover extends StatefulComponent<GlassPopoverViewModel, Glass
       this.clearFrameTimer();
       this.clearExitTimer();
       if (this.state.phase === 'closed') return;
-      // Keep pageOpacity=1 so the entire glass card + content fade and scale out together.
-      this.animate(GlassMotion.dismiss, () => {
-        this.setState({ phase: 'exiting', pageOpacity: 1, pageOffsetX: 0 });
+      // Keep pageOpacity=1 so the entire glass card + defocused rows shrink back together.
+      this.animate(GlassMotion.shrink, () => {
+        this.setState({ phase: 'exiting', pageOpacity: 1, pageOffsetX: 0, pageBlur: 0 });
       });
       this.exitTimer = setTimeoutInterruptible(() => {
         this.exitTimer = null;
         if (this.isDestroyed() || this.viewModel.open) return;
-        this.setState({ phase: 'closed', pageOpacity: 1, pageOffsetX: 0 });
+        this.setState({ phase: 'closed', pageOpacity: 1, pageOffsetX: 0, pageBlur: 0 });
         this.viewModel.onClosed?.();
       }, EXIT_UNMOUNT_MS);
       return;
@@ -152,12 +158,12 @@ export class GlassPopover extends StatefulComponent<GlassPopoverViewModel, Glass
     ) {
       this.clearFrameTimer();
       const dir = this.viewModel.pageDirection ?? 1;
-      this.setState({ pageOpacity: 0.01, pageOffsetX: dir * 12 });
+      this.setState({ pageOpacity: 0.01, pageOffsetX: dir * 12, pageBlur: 2.5 });
       this.frameTimer = setTimeoutInterruptible(() => {
         this.frameTimer = null;
         if (this.isDestroyed() || !this.viewModel.open) return;
         this.animate(GlassMotion.select, () => {
-          this.setState({ pageOpacity: 1, pageOffsetX: 0 });
+          this.setState({ pageOpacity: 1, pageOffsetX: 0, pageBlur: 0 });
         });
       }, FRAME_COMMIT_MS);
     }
@@ -169,7 +175,7 @@ export class GlassPopover extends StatefulComponent<GlassPopoverViewModel, Glass
   }
 
   onRender(): void {
-    const { phase, pageOpacity, pageOffsetX } = this.state;
+    const { phase, pageOpacity, pageOffsetX, pageBlur } = this.state;
     if (phase === 'closed') return;
 
     const {
@@ -189,27 +195,28 @@ export class GlassPopover extends StatefulComponent<GlassPopoverViewModel, Glass
       key="glass-popover-card"
       width={width}
       opacity={shown ? 1 : 0}
-      scaleX={shown ? 1 : 0.90}
-      scaleY={shown ? 1 : 0.88}
+      scaleX={shown ? 1 : 0.72}
+      scaleY={shown ? 1 : 0.72}
       translationX={shown ? 0 : closed.x}
       translationY={shown ? 0 : closed.y}
       touchEnabled={shown}
     >
       <LiquidGlass
-        {...GlassMaterials.sheet}
+        {...(shown ? GlassMaterials.sheet : { ...GlassMaterials.chrome, edrSpecularGain: 1.4 })}
         width="100%"
-        borderRadius={borderRadius}
-        glassTint={theme.panelTint}
+        borderRadius={shown ? borderRadius : MORPH_ROUND_RADIUS}
+        glassTint={shown ? theme.panelTint : theme.chromeTint}
         glassMaterial={glassMaterial}
         slowClipping={true}
       >
-        <view
+        <OpticalView
           width="100%"
-          opacity={pageOpacity}
+          opacity={shown ? pageOpacity : 0}
           translationX={pageOffsetX}
+          contentBlur={shown ? pageBlur : ROWS_MORPH_BLUR}
         >
           <slot />
-        </view>
+        </OpticalView>
       </LiquidGlass>
     </view>;
   }
