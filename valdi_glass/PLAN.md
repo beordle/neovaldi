@@ -362,7 +362,7 @@ Android 的线程与销毁（读代码得出的推断，需上机确认）：
 | H5 | macOS 宿主基于核心和 `rhi_metal.mm` 重写；~~删除旧宿主与旧桥~~（已做） | 中 | 低 | macOS 上运行；与 Wasm 软件渲染截图做像素对比 |
 | | *H0 部分完成*：`//valdi_glass/host:host_types_test` 覆盖指针时钟偏移、位移与 `SurfaceMetrics`；13 个页面状态的软件渲染截图基准连续两次逐像素一致。脱离 Emscripten 的会话无头测试未做（原生链接整套运行时在云端容器里要重建约一万个动作） | | | |
 | | *H1 已完成*：`host/` 下的 `EngineSession` 与 `IHostPlatform`，Wasm 宿主 825 → 418 行（比估计多出的是场景头部同步和调度队列）；13 个页面状态与抽取前逐像素相同 | | | |
-| | *H2 部分完成*：Wasm 有了有序销毁（再次 `neovaldi_init` 先销毁旧会话）；平台类型成为 `IHostPlatform::platformType()` 的显式选择，取值未变（等 F5）。密度更新与推迟布局未做：监听器回调发生在视图事务结束之前，推迟会把布局移出该事务，静态截图证明不了逐帧相同 | | | |
+| | *H2 部分完成*：Wasm 有了有序销毁（再次 `neovaldi_init` 先销毁旧会话）；平台类型成为 `IHostPlatform::platformType()` 的显式选择，取值未变（等 F5）。密度更新未做。推迟布局不再需要：树保留尺寸、自己排版（`setRetainsLayoutSpecsOnInvalidateLayout`，与上游的根视图相同），宿主不再在回调里排版 | | | |
 
 **H1 做完后已知、H3 必须处理的不合之处**（核心现在的行为沿用 Web 宿主）：
 
@@ -418,6 +418,7 @@ H0–H2 不依赖分叉回收，可以并行。H1 里对 `snap_drawing/...` 头�
 - **Metal 的图集上传不在命令流里**（`rhi_metal.mm` 的 `upload_texture_rows` 用 `replaceRegion`）：图集的位置现在会换主人，上一帧若还在 GPU 上执行，可能读到新主人的像素。Vulkan 与 WebGPU 按命令次序上传，没有这个问题。随 H5 改成 blit 拷贝，需要在 macOS 上验证。
 - **每个图层都带着七种光学图层的全部状态**（`SkipOpticalState`）：九个网格色、九个控制点、外部纹理、渐变模糊……一个普通矩形也有。应按种类分成各自的载荷；`LayerRoot` 的位移跟踪（`prev_abs_*`、`motion_pass`）和 `has_layout_frame` 也不属于光学状态。
 - **`EngineSession` 一个类管了会话、指针、焦点、无障碍树、文字输入和出帧**（`host/src/EngineSession.cpp`，2000 行）。先拆无障碍树的遍历与焦点（各自的状态已经成组），再拆 `HostBridge`：它现在是几件不相干的事共用的信箱。
+- **网页字库是常用字子集，缺的字画成空白**（例如「檐」）。表情已经由宿主画好再贴进图集（`EmojiAdapter`），缺字可以走同一条路，不必把字库做大。
 - **场景构建器自己算光标和滚动条的几何**，应由图层提供。
 - **材质面板打开到约 24% 之前是透镜**（`valdi_tsx_app/src/overlays/MaterialSheet.tsx:70`，模糊值随进度从 0.15 起），看起来是无意的。显式声明为磨砂会改变打开过程的观感，需要在真机上看过再定。
 - 多行输入框的光标定位、长文本在输入框里的横向滚动。

@@ -31,7 +31,7 @@ export const WORKBENCH_SNAPSHOT = {
   creativeItems: [
     { id: 'weekly', title: '周报草稿', subtitle: '本周做完的、下周要做的，各三条' },
     { id: 'poster', title: '读书会海报', subtitle: '竖版，留白多一点' },
-    { id: 'story', title: '睡前故事', subtitle: '一滴水从屋檐到海里' },
+    { id: 'story', title: '睡前故事', subtitle: '一滴水从屋顶到海里' },
   ],
   automations: [
     { id: 'morning', name: '早间摘要', schedule: '每天 08:00', paused: false },

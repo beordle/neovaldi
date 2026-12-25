@@ -41,9 +41,7 @@ export class PlayScreen extends LiquidPage<PlayScreenState> {
   }
 
   protected renderPage({ stage, palette, slowness }: LiquidPageFrame): void {
-    if (stage !== undefined) {
-      this.renderPlay(this.state.play, { stage, palette, surfaces: liquidSurfaces('glass', palette), slowness });
-    }
+    this.renderPlay(this.state.play, { stage, palette, surfaces: liquidSurfaces('glass', palette), slowness });
     <OpticalView key="header" compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
       {this.renderHeader()}
     </OpticalView>;

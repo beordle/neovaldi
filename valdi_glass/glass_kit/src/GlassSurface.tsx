@@ -55,19 +55,22 @@ export interface GlassHoverLook {
   hoveredGlassTint?: string;
 }
 
-/** What a glass surface is rendered with: its own attributes, under a finger the pressed optics, under a pointer the hovered ones. */
-function pressedGlassAttributes(
-  attributes: LiquidGlassViewModel,
+/** What a press and a pointer change of a glass surface: under a finger the pressed optics, under a pointer the hovered ones. */
+function pressedOptics(
+  { glassTint, refractStrength, edrSpecularGain }: LiquidGlassViewModel,
+  tappable: boolean,
   pressed: boolean,
   hovered: boolean,
   hoveredGlassTint: string | undefined,
-): LiquidGlassViewModel {
-  const restGain = attributes.edrSpecularGain ?? 1.4;
+): Pick<LiquidGlassViewModel, 'glassTint' | 'refractStrength' | 'edrSpecularGain'> {
+  if (!tappable) {
+    return { glassTint, refractStrength, edrSpecularGain };
+  }
+  const restGain = edrSpecularGain ?? 1.4;
   const hoveredGain = Math.max(restGain, Math.min(HOVERED_SPECULAR_CEILING, restGain + HOVERED_SPECULAR_BOOST));
   return {
-    ...attributes,
-    glassTint: hovered && hoveredGlassTint !== undefined ? hoveredGlassTint : attributes.glassTint,
-    refractStrength: (attributes.refractStrength ?? 12) + (pressed ? PRESSED_REFRACT_BOOST : hovered ? HOVERED_REFRACT_BOOST : 0),
+    glassTint: hovered && hoveredGlassTint !== undefined ? hoveredGlassTint : glassTint,
+    refractStrength: (refractStrength ?? 12) + (pressed ? PRESSED_REFRACT_BOOST : hovered ? HOVERED_REFRACT_BOOST : 0),
     edrSpecularGain: pressed ? Math.max(PRESSED_SPECULAR_FLOOR, restGain + PRESSED_SPECULAR_BOOST) : hovered ? hoveredGain : restGain,
   };
 }
@@ -79,29 +82,14 @@ function pressedGlassAttributes(
 export class LiquidGlass extends PressableComponent<LiquidGlassViewModel & GlassHoverLook & GlassElementRef> {
   onRender(): void {
     const { children, hoveredGlassTint, elementRef, ...attributes } = this.viewModel;
-    if (!this.tappable) {
-      <custom-view
-        iosClass={LIQUID_GLASS_CLASS}
-        androidClass={LIQUID_GLASS_CLASS}
-        macosClass={LIQUID_GLASS_CLASS}
-        ref={elementRef}
-        {...attributes}
-      >
-        <slot />
-      </custom-view>;
-      return;
-    }
     <custom-view
       iosClass={LIQUID_GLASS_CLASS}
       androidClass={LIQUID_GLASS_CLASS}
       macosClass={LIQUID_GLASS_CLASS}
       ref={elementRef}
-      accessibilityCategory="button"
-      {...pressedGlassAttributes(attributes, this.state.pressed, this.hovered, hoveredGlassTint)}
-      onTouchStart={this.onPressStart}
-      onTouchEnd={this.onPressEnd}
-      onTap={this.onPressTap}
-      onHoverChange={this.onPressHover}
+      {...attributes}
+      {...pressedOptics(attributes, this.tappable, this.state.pressed, this.hovered, hoveredGlassTint)}
+      {...this.pressAttributes(attributes.accessibilityCategory)}
     >
       <slot />
     </custom-view>;
@@ -115,23 +103,14 @@ export class LiquidGlass extends PressableComponent<LiquidGlassViewModel & Glass
 export class JfaGlass extends PressableComponent<JfaGlassViewModel & GlassHoverLook & GlassElementRef> {
   onRender(): void {
     const { children, hoveredGlassTint, elementRef, ...attributes } = this.viewModel;
-    if (!this.tappable) {
-      <custom-view iosClass={JFA_GLASS_CLASS} androidClass={JFA_GLASS_CLASS} macosClass={JFA_GLASS_CLASS} ref={elementRef} {...attributes}>
-        <slot />
-      </custom-view>;
-      return;
-    }
     <custom-view
       iosClass={JFA_GLASS_CLASS}
       androidClass={JFA_GLASS_CLASS}
       macosClass={JFA_GLASS_CLASS}
       ref={elementRef}
-      accessibilityCategory="button"
-      {...pressedGlassAttributes(attributes, this.state.pressed, this.hovered, hoveredGlassTint)}
-      onTouchStart={this.onPressStart}
-      onTouchEnd={this.onPressEnd}
-      onTap={this.onPressTap}
-      onHoverChange={this.onPressHover}
+      {...attributes}
+      {...pressedOptics(attributes, this.tappable, this.state.pressed, this.hovered, hoveredGlassTint)}
+      {...this.pressAttributes(attributes.accessibilityCategory)}
     >
       <slot />
     </custom-view>;

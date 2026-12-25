@@ -1018,6 +1018,11 @@ void EngineSession::mountRoot() {
     _rootViewModel = viewModel != nullptr ? viewModel->toValue() : Valdi::Value();
     _viewNodeTree = _runtime->createViewNodeTreeAndContext(_viewManagerContext, _root.componentPath, viewModel);
     _viewNodeTree->setRootViewWithDefaultViewClass();
+    // The surface has the size it has, so the tree lays itself out whenever its layout changes.
+    // Without this it asks to be given its size again, and says so to the listener only for a
+    // change made inside one of its own updates: text typed into a field changes the size of its
+    // element outside of any, and nothing would be laid out from then on.
+    _viewNodeTree->setRetainsLayoutSpecsOnInvalidateLayout(true);
     layoutTree();
     drain();
     layoutTree();
@@ -1953,7 +1958,7 @@ void EngineSession::textInputUpdate(std::string_view utf8Text, TextRange selecti
                         snap::drawing::TextInputRange{composing.start, composing.end});
     }
     drain();
-    _frameDirty = true;
+    markDirty();
 }
 
 bool EngineSession::textInputCommit() {
@@ -2135,15 +2140,9 @@ void EngineSession::onContextRendered() {
     _platform->requestFrame();
 }
 
-// Runs inside the runtime's callback, as the Web host always did. The callback comes from within
-// the tree's view transaction (ViewNodeTree::runUpdates, before it ends the transaction), so
-// laying out here puts the frames into the transaction that created the views. The Android host
-// defers this to its queue instead; unifying the two is PLAN.md B8 H2 and needs a frame-by-frame
-// comparison, which settled screenshots are not.
+// The tree has laid itself out by now, in the transaction that created the views.
 void EngineSession::onContextLayoutBecameDirty() {
     if (_viewNodeTree != nullptr) {
-        _viewNodeTree->setLayoutSpecs(
-            Valdi::Size(_metrics.widthPts, _metrics.heightPts), Valdi::LayoutDirectionLTR);
         ensureRootLayerAttached();
         markDirty();
         _platform->requestFrame();

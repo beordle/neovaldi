@@ -71,33 +71,31 @@ export class LiquidScreen extends LiquidPage<LiquidScreenState> {
     return { title: '六种液态', bodyHeight: BODY_HEIGHT };
   }
 
-  protected renderPage({ stage, headerEnd, height, palette, slowness }: LiquidPageFrame): void {
+  protected renderPage({ stage, palette, slowness }: LiquidPageFrame): void {
     const { idea, said } = this.state;
     // Room for the composer and the row of drops over it, the same for every idea.
-    const contentEnd = stage === undefined ? 0 : height - motherRect({ ...stage, keyboardInset: 0 }).top + 96;
+    const contentEnd = stage.height - motherRect({ ...stage, keyboardInset: 0 }).top + 96;
     <Conversation
       entries={said}
       palette={palette}
-      height={height}
-      top={headerEnd}
+      height={stage.height}
+      top={stage.top}
       contentEnd={contentEnd}
       pulls={this.pulls}
       handle={this.handle}
       place={this.place}
     />;
     <OpticalView compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
-      {stage !== undefined
-        ? this.renderIdea(idea, {
-            stage,
-            palette,
-            surfaces: liquidSurfaces('glass', palette),
-            slowness,
-            place: this.place,
-            say: this.say,
-            jumpToEnd: this.jumpToEnd,
-            takePulls: this.takePulls,
-          })
-        : undefined}
+      {this.renderIdea(idea, {
+        stage,
+        palette,
+        surfaces: liquidSurfaces('glass', palette),
+        slowness,
+        place: this.place,
+        say: this.say,
+        jumpToEnd: this.jumpToEnd,
+        takePulls: this.takePulls,
+      })}
       {this.renderHeader()}
     </OpticalView>;
   }

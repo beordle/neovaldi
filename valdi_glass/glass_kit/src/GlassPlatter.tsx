@@ -50,22 +50,12 @@ export class GlassPlatter extends PressableComponent<GlassPlatterViewModel> {
       : flat
       ? CLEAR
       : theme.platterFill;
-    if (!this.tappable) {
-      <view ref={elementRef} {...attributes} opacity={opacity} backgroundColor={fillColor ?? neutral}>
-        <slot />
-      </view>;
-      return;
-    }
     <view
       ref={elementRef}
-      accessibilityCategory="button"
       {...attributes}
+      {...this.pressAttributes(attributes.accessibilityCategory)}
       backgroundColor={fillColor ?? neutral}
       opacity={(opacity ?? 1) * (fillColor !== undefined && this.state.pressed ? PRESSED_DIM : 1)}
-      onTouchStart={this.onPressStart}
-      onTouchEnd={this.onPressEnd}
-      onTap={this.onPressTap}
-      onHoverChange={this.onPressHover}
     >
       {fillColor !== undefined && this.hovered ? (
         // A fill of the owner's has no deeper fill to change to. There only while hovered.

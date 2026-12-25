@@ -1,6 +1,6 @@
 import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
-import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { LiquidGlass, MeshGradient } from 'glass_kit/src/GlassSurface';
@@ -275,6 +275,7 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
 
           <LiquidGlass
             {...GlassMaterials.chip}
+            glassTint={theme.surfaceTint}
             height={42}
             flexShrink={1}
             borderRadius={21}
@@ -327,7 +328,7 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
               icon="arrowUp"
               accessibilityLabel="发送"
               role={this.state.draftText.trim().length > 0 ? 'accent' : 'normal'}
-              size={44}
+              size={GLASS_CONTROL_SIZES.textField.height}
               enabled={this.state.draftText.trim().length > 0}
               onTap={this.handleSend}
             />
@@ -338,7 +339,6 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
             left={16}
             right={16}
             bottom={safeBottom + 4}
-            alignItems="center"
           >
             <GlassTabBar
               items={TABS.map(t => t.item)}
@@ -385,6 +385,7 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
         {entries.length === 0 ? (
           <LiquidGlass
             {...GlassMaterials.card}
+            glassTint={theme.surfaceTint}
             width="100%"
             borderRadius={GLASS_METRICS.radius.card}
             padding={24}
@@ -405,6 +406,7 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
         ) : (
           <LiquidGlass
             {...GlassMaterials.card}
+            glassTint={theme.surfaceTint}
             width="100%"
             borderRadius={GLASS_METRICS.radius.card}
             paddingTop={6}
@@ -506,6 +508,7 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
               >
                 <LiquidGlass
                   {...(isUser ? GlassMaterials.chip : GlassMaterials.card)}
+                  glassTint={theme.surfaceTint}
                   maxWidth="86%"
                   borderRadius={20}
                   paddingLeft={15}
@@ -554,12 +557,12 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
       <view width="100%" paddingTop={topPad + 6} paddingBottom={bottomPad + 24} paddingLeft={16} paddingRight={16} gap={14}>
         <label value="伙伴动态" font={systemSemiboldFont(22)} color={ink} />
         {groups.length === 0 ? (
-          <LiquidGlass {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
+          <LiquidGlass {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
             <label value="暂无最新动态" font={systemFont(14)} color={secondary} />
           </LiquidGlass>
         ) : (
           groups.map((g, gi) => (
-            <LiquidGlass key={g.id || `hg-${gi}`} {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={14} gap={10}>
+            <LiquidGlass key={g.id || `hg-${gi}`} {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={14} gap={10}>
               {g.title ? <label value={g.title} font={systemSemiboldFont(15)} color={ink} /> : null}
               {(g.rows ?? []).map((r, ri) => (
                 <view key={r.id || `hr-${ri}`} gap={2}>
@@ -588,12 +591,12 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
       <view width="100%" paddingTop={topPad + 6} paddingBottom={bottomPad + 24} paddingLeft={16} paddingRight={16} gap={14}>
         <label value="创作空间" font={systemSemiboldFont(22)} color={ink} />
         {items.length === 0 ? (
-          <LiquidGlass {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
+          <LiquidGlass {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
             <label value="暂无创作作品" font={systemFont(14)} color={secondary} />
           </LiquidGlass>
         ) : (
           items.map((it, idx) => (
-            <LiquidGlass key={it.id || `cr-${idx}`} {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={16} gap={4}>
+            <LiquidGlass key={it.id || `cr-${idx}`} {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={16} gap={4}>
               <label value={it.title || '未命名作品'} font={systemSemiboldFont(15.5)} color={ink} numberOfLines={1} />
               {it.subtitle ? <label value={it.subtitle} font={systemFont(13)} color={muted} numberOfLines={2} /> : null}
             </LiquidGlass>
@@ -617,12 +620,12 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
       <view width="100%" paddingTop={topPad + 6} paddingBottom={bottomPad + 24} paddingLeft={16} paddingRight={16} gap={14}>
         <label value="定时任务" font={systemSemiboldFont(22)} color={ink} />
         {jobs.length === 0 ? (
-          <LiquidGlass {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
+          <LiquidGlass {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
             <label value="暂无定时任务" font={systemFont(14)} color={secondary} />
           </LiquidGlass>
         ) : (
           jobs.map((job, idx) => (
-            <LiquidGlass key={job.id || `auto-${idx}`} {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={16} gap={4}>
+            <LiquidGlass key={job.id || `auto-${idx}`} {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={16} gap={4}>
               <label value={job.name || '未命名任务'} font={systemSemiboldFont(15.5)} color={ink} numberOfLines={1} />
               <label value={`${job.schedule || ''} · ${job.paused ? '已暂停' : '运行中'}`} font={systemFont(13)} color={muted} />
             </LiquidGlass>

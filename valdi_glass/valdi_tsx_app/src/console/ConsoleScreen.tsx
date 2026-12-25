@@ -77,38 +77,36 @@ export class ConsoleScreen extends LiquidPage<ConsoleScreenState> {
     };
   }
 
-  protected renderPage({ stage, headerEnd, height, palette, slowness }: LiquidPageFrame): void {
+  protected renderPage({ stage, palette, slowness }: LiquidPageFrame): void {
     const { tab, surface, passage, said } = this.state;
     // Room for both rows, whichever are out, so the page's length never depends on them.
-    const contentEnd = stage === undefined ? 0 : height - motherRect({ ...stage, keyboardInset: 0 }).top + 92;
+    const contentEnd = stage.height - motherRect({ ...stage, keyboardInset: 0 }).top + 92;
     <Conversation
       key={`tab-${tab}`}
       entries={tab === 0 ? said : CONSOLE_TABS[tab].entries}
       palette={palette}
-      height={height}
-      top={headerEnd}
+      height={stage.height}
+      top={stage.top}
       contentEnd={contentEnd}
       fromTop={tab !== 0}
       handle={this.handle}
       place={this.place}
     />;
     <OpticalView compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
-      {stage !== undefined ? (
-        <ConsoleDock
-          stage={stage}
-          palette={palette}
-          surfaces={liquidSurfaces(surface, palette)}
-          slowness={slowness}
-          place={this.place}
-          say={this.say}
-          jumpToEnd={this.jumpToEnd}
-          takePulls={this.takePulls}
-          tabs={CONSOLE_TABS}
-          tab={tab}
-          onTab={this.onTab}
-          passage={passage}
-        />
-      ) : undefined}
+      <ConsoleDock
+        stage={stage}
+        palette={palette}
+        surfaces={liquidSurfaces(surface, palette)}
+        slowness={slowness}
+        place={this.place}
+        say={this.say}
+        jumpToEnd={this.jumpToEnd}
+        takePulls={this.takePulls}
+        tabs={CONSOLE_TABS}
+        tab={tab}
+        onTab={this.onTab}
+        passage={passage}
+      />
       {this.renderHeader()}
     </OpticalView>;
   }

@@ -31,11 +31,8 @@ export const LIQUID_PAGE_START: LiquidPageState = { width: 0, height: 0, keyboar
 
 /** What a screen draws its page with. */
 export interface LiquidPageFrame {
-  /** Where there is room; undefined until the screen has been laid out. */
-  stage?: LiquidStage;
-  /** Where the page starts, under the header with everything in it out. */
-  headerEnd: number;
-  height: number;
+  /** Where there is room. It starts under the header with everything in it out. */
+  stage: LiquidStage;
   palette: ChatPalette;
   slowness: number;
 }
@@ -95,24 +92,20 @@ export abstract class LiquidPage<State extends LiquidPageState> extends Stateful
     return Math.max(12, (this.viewModel?.safeAreaTop ?? 0) + 6);
   }
 
-  private frame(): LiquidPageFrame {
-    const { width, height, keyboardInset, dark, slow } = this.state;
-    const headerEnd = this.headerTop() + HEADER_HEIGHT + this.header().bodyHeight;
-    const bottomInset = this.viewModel?.safeAreaBottom ?? 0;
+  private stage(): LiquidStage {
+    const { width, height, keyboardInset } = this.state;
     return {
-      stage:
-        width > 0 && height > 0
-          ? { width: Math.min(width, COLUMN_WIDTH), height, bottomInset, keyboardInset, top: headerEnd }
-          : undefined,
-      headerEnd,
+      width: Math.min(width, COLUMN_WIDTH),
       height,
-      palette: chatPalette(dark),
-      slowness: slow ? SLOWNESS : 1,
+      bottomInset: this.viewModel?.safeAreaBottom ?? 0,
+      keyboardInset,
+      top: this.headerTop() + HEADER_HEIGHT + this.header().bodyHeight,
     };
   }
 
   onRender(): void {
-    const frame = this.frame();
+    const { width, height, dark, slow } = this.state;
+    const palette = chatPalette(dark);
     <GlassThemeProvider value={this.themeStore}>
       <view width="100%" height="100%" alignItems="center" onLayout={this.onRootLayout}>
         <MeshGradient
@@ -122,10 +115,13 @@ export abstract class LiquidPage<State extends LiquidPageState> extends Stateful
           top={0}
           width="100%"
           height="100%"
-          meshColors={frame.palette.theme.wallpaper}
+          meshColors={palette.theme.wallpaper}
         />
         <layout width="100%" maxWidth={COLUMN_WIDTH} height="100%">
-          {this.renderPage(frame)}
+          {/* Not before the screen has been laid out: a conversation opens where its length says. */}
+          {width > 0 && height > 0
+            ? this.renderPage({ stage: this.stage(), palette, slowness: slow ? SLOWNESS : 1 })
+            : undefined}
         </layout>
         <GlassFocusRing />
       </view>
