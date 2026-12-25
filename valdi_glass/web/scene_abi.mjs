@@ -44,7 +44,7 @@ export const GlassVariant = Object.freeze({
 // The pipeline a Quad batch is drawn with. Simple is only in a plan for a renderer that says it has
 // that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike.
 export const QuadVariant = Object.freeze({
-  Full: 0, // gradient, glow border and keycap shading
+  Full: 0, // gradient, glow, beam and keycap shading
   Simple: 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
 });
 
@@ -89,7 +89,6 @@ export const FrameResourceLoss = Object.freeze({
   Pyramids: 1, // the pyramids were created anew (first frame, resize, new device)
   JfaFields: 2, // the JFA fields were created anew (first frame, new device)
   Layers: 4, // the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)
-  SpriteTexture: 8, // the texture that poly sprites without an external texture are drawn from was replaced by another (the colour glyph atlas, when the first colour glyph arrives)
 });
 
 // Draw batch command preserving exact painter's Z-order across all primitives.
@@ -151,7 +150,7 @@ export const SpriteVibrancy = Object.freeze({
   Affordance: 2, // luminance-inverted overlay (grabber, home bar)
 });
 
-// Layout of GlassInstance::is_nested (the name predates the other bits).
+// Layout of GlassInstance::flags.
 export const GlassFlags = Object.freeze({
   NESTED_BIT: 0x1,
   NESTED_SHIFT: 0,
@@ -445,7 +444,7 @@ export const GlassInstance = Object.freeze({
   OUTER_STROKE_ALPHA: 20,
   VEL_X: 21,
   VEL_Y: 22,
-  IS_NESTED: 23,
+  FLAGS: 23,
   CLIP_ID: 24,
   ROUGHNESS: 25,
   BODY_INSET: 26,
@@ -546,7 +545,6 @@ export const FrameUniforms = Object.freeze({
   VIEWPORT_PTS: 0, // vec2<f32>
   INV_VIEWPORT_PTS: 2, // vec2<f32>
   SCALE_FACTOR: 4,
-  TIME_SEC: 5, // 0 on every renderer: a frame is a picture of its scene alone, which is what lets a plan keep layers. No stage reads it; a scene that animates states the time in its instances (MeshGradientInstance.time_sec)
   POINTER_UV: 6, // vec2<f32>
 });
 export const BlurParams = Object.freeze({
@@ -554,7 +552,6 @@ export const BlurParams = Object.freeze({
   WORDS: 4,
   TEXEL_SIZE: 0, // vec2<f32>
   OFFSET: 2,
-  SNAP_Y_UV: 3,
 });
 export const GroupParams = Object.freeze({
   BYTES: 16,
@@ -570,7 +567,6 @@ export const GlassBatchUniforms = Object.freeze({
   BATCH_COUNT: 5,
   POINTER_UV: 6, // vec2<f32>
   INV_SCALE: 8,
-  BLUR_SNAP_Y_UV: 9,
 });
 export const JfaUniforms = Object.freeze({
   BYTES: 56,

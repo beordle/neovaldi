@@ -27,7 +27,7 @@ struct RhiFrameUniforms {
     float vp_w, vp_h;
     float inv_vp_w, inv_vp_h;
     float scale_factor;
-    float time_sec;
+    float _pad0;
     float pointer_x, pointer_y;
 };
 
@@ -162,9 +162,6 @@ class RhiGlassRenderer final : public IGlassRenderer {
 public:
     explicit RhiGlassRenderer(std::unique_ptr<IRhiDevice> device)
         : dev_(std::move(device)) {
-        if (dev_ && dev_->is_valid()) {
-            init_demo_color_atlas();
-        }
         // Read once: see IGlassRenderer::set_use_frame_plan.
         const char* env = std::getenv("VALDI_GLASS_FRAME_PLAN");
         use_plan_ = !(env != nullptr && env[0] == '0' && env[1] == '\0');
@@ -187,7 +184,6 @@ public:
         }
         if (atlas_tex_) dev_->destroy_texture(atlas_tex_);
         if (color_atlas_tex_) dev_->destroy_texture(color_atlas_tex_);
-        if (poly_tex_) dev_->destroy_texture(poly_tex_);
         for (auto& kv : ext_textures_) {
             if (kv.second) dev_->destroy_texture(kv.second);
         }
@@ -322,40 +318,6 @@ private:
         plan_lost_ |= kFrameLostPyramids | kFrameLostLayers;
     }
 
-    void init_demo_color_atlas() {
-        constexpr uint32_t kSz = 256;
-        std::vector<uint8_t> rgba(kSz * kSz * 4);
-        for (uint32_t y = 0; y < kSz; ++y) {
-            float fy = static_cast<float>(y) / static_cast<float>(kSz - 1);
-            for (uint32_t x = 0; x < kSz; ++x) {
-                float fx = static_cast<float>(x) / static_cast<float>(kSz - 1);
-                float r = 0.14f + 0.82f * std::pow(fy, 0.75f);
-                float g = 0.22f + 0.42f * std::sin(fy * 3.14159f) + 0.18f * (1.0f - fx);
-                float b = 0.65f + 0.30f * (1.0f - fy);
-                float dx = fx - 0.66f, dy = fy - 0.34f;
-                float sun = std::exp(-(dx * dx + dy * dy) * 34.0f);
-                r += sun * 0.95f;
-                g += sun * 0.78f;
-                b += sun * 0.40f;
-                float ridge1 = 0.60f + 0.10f * std::sin(fx * 6.5f) + 0.05f * std::cos(fx * 15.0f);
-                float ridge2 = 0.72f + 0.08f * std::cos(fx * 8.2f + 1.0f);
-                if (fy > ridge1) {
-                    r = 0.16f + 0.10f * (1.0f - fy);
-                    g = 0.14f + 0.14f * (1.0f - fy);
-                    b = 0.34f + 0.18f * (1.0f - fy);
-                }
-                if (fy > ridge2) { r = 0.07f; g = 0.09f; b = 0.18f; }
-                size_t idx = (y * kSz + x) * 4;
-                rgba[idx + 0] = static_cast<uint8_t>(std::clamp(r, 0.0f, 1.0f) * 255.0f);
-                rgba[idx + 1] = static_cast<uint8_t>(std::clamp(g, 0.0f, 1.0f) * 255.0f);
-                rgba[idx + 2] = static_cast<uint8_t>(std::clamp(b, 0.0f, 1.0f) * 255.0f);
-                rgba[idx + 3] = 255;
-            }
-        }
-        poly_tex_ = dev_->create_texture(kSz, kSz, RhiPixelFormat::RGBA8Unorm_sRGB, 1, false, true);
-        dev_->upload_texture(poly_tex_, rgba.data(), kSz * 4);
-    }
-
     void destroy_targets() {
         auto drop = [&](RhiTextureHandle& t) {
             if (t) { dev_->destroy_texture(t); t = {}; }
@@ -425,9 +387,6 @@ private:
             if (!color_atlas_tex_) {
                 color_atlas_tex_ = dev_->create_texture(atlas.color_size(), atlas.color_size(),
                                                         RhiPixelFormat::RGBA8Unorm_sRGB, 1, false, true);
-                // From here on poly sprites without an external texture are drawn from this one
-                // (draw_batch): what was drawn from the other is not what a frame would draw now.
-                plan_lost_ |= kFrameLostSpriteTexture;
             }
             upload_atlas_rows(enc, color_atlas_tex_, atlas.color_pixels(), atlas.color_size(), atlas.color_size() * 4,
                               atlas.color_dirty_rows());
@@ -476,12 +435,11 @@ private:
                        RhiTextureHandle src,
                        RhiTextureHandle dst,
                        float offset,
-                       float snap_y_uv = 0.0f,
                        RhiRect roi = {}) {
         ++work_.blur_passes;
         enc.begin_render_pass(dst, RhiLoadAction::DontCare, {0.0f, 0.0f, 0.0f, 1.0f}, roi);
         enc.set_pipeline(dev_->get_pipeline(shader_id));
-        RhiBlurParams bp{1.0f / static_cast<float>(src.width), 1.0f / static_cast<float>(src.height), offset, snap_y_uv};
+        RhiBlurParams bp{1.0f / static_cast<float>(src.width), 1.0f / static_cast<float>(src.height), offset, 0.0f};
         enc.set_fragment_bytes(0, &bp, sizeof(bp));
         enc.set_fragment_texture(0, src);
         enc.draw(6);
@@ -507,7 +465,6 @@ private:
                                RhiTextureHandle dst_mip,
                                uint32_t px_w,
                                uint32_t px_h,
-                               float snap_y_uv,
                                RhiRect roi = {},
                                bool full_mip0 = true) {
         ++work_.captures;
@@ -534,16 +491,16 @@ private:
             RhiRect mr1 = use_roi ? scale_blur_roi(roi, mip_views[1].width, mip_views[1].height, 1, 16) : RhiRect{};
             RhiRect mr2 = use_roi ? scale_blur_roi(roi, mip_views[2].width, mip_views[2].height, 2, 12) : RhiRect{};
             RhiRect mr3 = use_roi ? scale_blur_roi(roi, mip_views[3].width, mip_views[3].height, 3,  8) : RhiRect{};
-            run_blur_pass(enc, RhiShaderId::BlurDown, src_tex,      mip_views[1], 1.5f, snap_y_uv, mr1);
-            run_blur_pass(enc, RhiShaderId::BlurDown, mip_views[1], mip_views[2], 2.2f, 0.0f,      mr2);
-            run_blur_pass(enc, RhiShaderId::BlurDown, mip_views[2], mip_views[3], 2.5f, 0.0f,      mr3);
+            run_blur_pass(enc, RhiShaderId::BlurDown, src_tex,      mip_views[1], 1.5f, mr1);
+            run_blur_pass(enc, RhiShaderId::BlurDown, mip_views[1], mip_views[2], 2.2f, mr2);
+            run_blur_pass(enc, RhiShaderId::BlurDown, mip_views[2], mip_views[3], 2.5f, mr3);
         } else {
             RhiRect r1 = use_roi ? scale_blur_roi(roi, rt_half_.width,   rt_half_.height,   1, 16) : RhiRect{};
             RhiRect r2 = use_roi ? scale_blur_roi(roi, rt_qtr_.width,    rt_qtr_.height,    2, 12) : RhiRect{};
             RhiRect r3 = use_roi ? scale_blur_roi(roi, rt_eighth_.width, rt_eighth_.height, 3,  8) : RhiRect{};
-            run_blur_pass(enc, RhiShaderId::BlurDown, src_tex,  rt_half_,   1.5f, snap_y_uv, r1);
-            run_blur_pass(enc, RhiShaderId::BlurDown, rt_half_, rt_qtr_,    2.2f, 0.0f, r2);
-            run_blur_pass(enc, RhiShaderId::BlurDown, rt_qtr_,  rt_eighth_, 2.5f, 0.0f, r3);
+            run_blur_pass(enc, RhiShaderId::BlurDown, src_tex,  rt_half_,   1.5f, r1);
+            run_blur_pass(enc, RhiShaderId::BlurDown, rt_half_, rt_qtr_,    2.2f, r2);
+            run_blur_pass(enc, RhiShaderId::BlurDown, rt_qtr_,  rt_eighth_, 2.5f, r3);
             if (r1.valid()) enc.blit_texture_region(rt_half_,   0, dst_mip, 1, r1.x, r1.y, r1.width, r1.height);
             else            enc.blit_texture(rt_half_,          0, dst_mip, 1, rt_half_.width, rt_half_.height);
             if (r2.valid()) enc.blit_texture_region(rt_qtr_,    0, dst_mip, 2, r2.x, r2.y, r2.width, r2.height);
@@ -555,11 +512,11 @@ private:
         RhiRect r1 = use_roi ? scale_blur_roi(roi, rt_half_.width,   rt_half_.height,   1, 16) : RhiRect{};
         RhiRect r2 = use_roi ? scale_blur_roi(roi, rt_qtr_.width,    rt_qtr_.height,    2, 12) : RhiRect{};
         RhiRect r3 = use_roi ? scale_blur_roi(roi, rt_eighth_.width, rt_eighth_.height, 3,  8) : RhiRect{};
-        run_blur_pass(enc, RhiShaderId::BlurDown, src_tex,    rt_half_,   1.5f, snap_y_uv, r1);
-        run_blur_pass(enc, RhiShaderId::BlurDown, rt_half_,   rt_qtr_,    2.2f, 0.0f, r2);
-        run_blur_pass(enc, RhiShaderId::BlurDown, rt_qtr_,    rt_eighth_, 2.5f, 0.0f, r3);
-        run_blur_pass(enc, RhiShaderId::BlurUp,   rt_eighth_, rt_blur2_,  2.2f, 0.0f, r2);
-        run_blur_pass(enc, RhiShaderId::BlurUp,   rt_blur2_,  rt_blur1_,  1.4f, 0.0f, r1);
+        run_blur_pass(enc, RhiShaderId::BlurDown, src_tex,    rt_half_,   1.5f, r1);
+        run_blur_pass(enc, RhiShaderId::BlurDown, rt_half_,   rt_qtr_,    2.2f, r2);
+        run_blur_pass(enc, RhiShaderId::BlurDown, rt_qtr_,    rt_eighth_, 2.5f, r3);
+        run_blur_pass(enc, RhiShaderId::BlurUp,   rt_eighth_, rt_blur2_,  2.2f, r2);
+        run_blur_pass(enc, RhiShaderId::BlurUp,   rt_blur2_,  rt_blur1_,  1.4f, r1);
         if (r1.valid()) enc.blit_texture_region(rt_blur1_,  0, dst_mip, 1, r1.x, r1.y, r1.width, r1.height);
         else            enc.blit_texture(rt_blur1_,         0, dst_mip, 1, rt_blur1_.width, rt_blur1_.height);
         if (r2.valid()) enc.blit_texture_region(rt_blur2_,  0, dst_mip, 2, r2.x, r2.y, r2.width, r2.height);
@@ -753,7 +710,7 @@ private:
                     seen.push_back(r);
                 }
             } else if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size()) {
-                if ((scene.glasses[b.offset].is_nested & kGlassNestedBit) != 0u) continue;
+                if ((scene.glasses[b.offset].flags & kGlassNestedBit) != 0u) continue;
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& gi = scene.glasses[b.offset + k];
                     Rect r{gi.x, gi.y, gi.w, gi.h};
@@ -1179,11 +1136,11 @@ private:
                 bool all_std_large_rim = true;
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& gi = scene.glasses[b.offset + k];
-                    uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
-                    uint32_t grain = (gi.is_nested >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
+                    uint32_t prof = (gi.flags >> kGlassProfileShift) & kGlassProfileMask;
+                    uint32_t grain = (gi.flags >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
                     const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens;
                     if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && gi.roughness <= 0.0f && gi.body_inset <= 0.0f && has_body &&
-                          (gi.is_nested & (kGlassPressBloomBit | kGlassCompactBit)) == 0u)) {
+                          (gi.flags & (kGlassPressBloomBit | kGlassCompactBit)) == 0u)) {
                         all_std_large_rim = false;
                     }
                     if (has_body && std::min(gi.w, gi.h) > 16.0f) {
@@ -1198,8 +1155,8 @@ private:
                 bool all_std_fg = true;
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& gi = scene.glasses[b.offset + k];
-                    uint32_t prof = (gi.is_nested >> kGlassProfileShift) & kGlassProfileMask;
-                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && (gi.is_nested & kGlassPressBloomBit) == 0u)) {
+                    uint32_t prof = (gi.flags >> kGlassProfileShift) & kGlassProfileMask;
+                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && (gi.flags & kGlassPressBloomBit) == 0u)) {
                         all_std_fg = false;
                         break;
                     }
@@ -1251,7 +1208,6 @@ private:
                     const RhiFrameUniforms& fu,
                     const FrameBuffers& bufs,
                     float inv_scale,
-                    float snap_y_uv,
                     RhiTextureHandle backdrop,
                     RhiTextureHandle jfa_field,
                     const GlassBatchDraw* glass = nullptr,
@@ -1263,7 +1219,7 @@ private:
                 scene.viewport_w, scene.viewport_h,
                 1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
                 b.offset, gd.merged ? b.count : 1u,
-                scene.pointer_x, scene.pointer_y, inv_scale, snap_y_uv
+                scene.pointer_x, scene.pointer_y, inv_scale, 0.0f
             };
             enc.set_vertex_bytes(0, &gbu, sizeof(gbu));
             enc.set_vertex_buffer(1, bufs.glasses, 0);
@@ -1303,12 +1259,12 @@ private:
             enc.set_fragment_texture(1, backdrop ? backdrop : atlas_tex_);
             enc.draw(6, b.count, b.offset);
         } else if (b.kind == BatchKind::PolySprite) {
-            enc.set_pipeline(dev_->get_pipeline(RhiShaderId::PolySprite));
-            enc.set_vertex_buffer(1, bufs.polys, 0);
-            RhiTextureHandle tex = (atlas.has_color_glyphs() && color_atlas_tex_) ? color_atlas_tex_ : poly_tex_;
+            // The colour atlas, unless the batch names a texture. A picture that is not there is not drawn.
+            RhiTextureHandle tex = color_atlas_tex_;
             if (b.texture_id != 0) {
                 auto eit = ext_textures_.find(b.texture_id);
-                if (eit != ext_textures_.end()) tex = eit->second;
+                if (eit == ext_textures_.end()) return;
+                tex = eit->second;
             } else if (b.image_texture != 0) {
                 // A scene is drawn with the atlas it was built with, which lists every texture the
                 // scene names.
@@ -1316,6 +1272,9 @@ private:
                 if (iit == image_textures_.end()) return;
                 tex = iit->second;
             }
+            if (!tex) return;
+            enc.set_pipeline(dev_->get_pipeline(RhiShaderId::PolySprite));
+            enc.set_vertex_buffer(1, bufs.polys, 0);
             enc.set_fragment_texture(0, tex);
             enc.draw(6, b.count, b.offset);
         } else if (b.kind == BatchKind::MeshGradient) {
@@ -1472,7 +1431,6 @@ private:
                                uint32_t px_w,
                                uint32_t px_h,
                                float inv_scale,
-                               float snap_y_uv,
                                const std::vector<ScopedArea>* scoped_areas = nullptr) {
         bool cleared = target_already_initialized;
         std::vector<Rect> all_drawn_glass_in_layer;
@@ -1524,7 +1482,7 @@ private:
 
             if (!use_scoped && batches[bi].kind == BatchKind::GlassBg && batches[bi].offset < scene.glasses.size()) {
                 const auto& gb = batches[bi];
-                if ((scene.glasses[gb.offset].is_nested & kGlassNestedBit) == 0u) {
+                if ((scene.glasses[gb.offset].flags & kGlassNestedBit) == 0u) {
                     bool overlaps_earlier = false;
                     for (uint32_t k = 0; k < gb.count && (gb.offset + k) < scene.glasses.size(); ++k) {
                         const auto& gi = scene.glasses[gb.offset + k];
@@ -1537,7 +1495,7 @@ private:
                     // So must a glass of the background itself, which has no captured background to read yet.
                     if ((overlaps_earlier || gb.layer == CompositorLayer::Background) && cleared) {
                         RhiRect local_roi = compute_glass_roi_px(batches, bi, bi + 1, scene, px_w, px_h);
-                        capture_and_blur_into(enc, target_rt, rt_overlay_mip_, px_w, px_h, snap_y_uv, local_roi, /*full_mip0=*/false);
+                        capture_and_blur_into(enc, target_rt, rt_overlay_mip_, px_w, px_h, local_roi, /*full_mip0=*/false);
                         overlay_mip_valid_ = false;
                         pass_backdrop = rt_overlay_mip_;
                         isolated_overlap_span = true;
@@ -1552,7 +1510,7 @@ private:
             while (run_end < batches.size()) {
                 const DrawBatch& b = batches[run_end];
                 if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size()) {
-                    if ((scene.glasses[b.offset].is_nested & kGlassNestedBit) == 0u) {
+                    if ((scene.glasses[b.offset].flags & kGlassNestedBit) == 0u) {
                         if (isolated_overlap_span && run_end > run_start) {
                             // End isolated overlap run before any subsequent sibling GlassBg so siblings use `base_backdrop_mip`!
                             break;
@@ -1596,7 +1554,7 @@ private:
                 if (b.kind == BatchKind::GlassBg) {
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                         const auto& gi = scene.glasses[b.offset + k];
-                        if ((gi.is_nested & kGlassNestedBit) == 0u) all_drawn_glass_in_layer.push_back({gi.x, gi.y, gi.w, gi.h});
+                        if ((gi.flags & kGlassNestedBit) == 0u) all_drawn_glass_in_layer.push_back({gi.x, gi.y, gi.w, gi.h});
                     }
                 } else if (b.kind == BatchKind::JfaGlass) {
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.jfa_glasses.size(); ++k) {
@@ -1626,7 +1584,7 @@ private:
                 for (size_t kbi = run_start; kbi < run_end; ++kbi) {
                     const DrawBatch& b = batches[kbi];
                     if (use_scoped && !batch_overlaps_pt(b, scene, rp_pt)) continue;
-                    draw_batch(enc, b, scene, atlas, fu, bufs, inv_scale, snap_y_uv, pass_backdrop, jfa_cached_tex_);
+                    draw_batch(enc, b, scene, atlas, fu, bufs, inv_scale, pass_backdrop, jfa_cached_tex_);
                 }
                 enc.end_render_pass();
             }
@@ -1810,13 +1768,12 @@ private:
         FrameBuffers bufs = upload_frame_buffers(scene, frame_bufs);
 
         const float inv_scale = 1.0f / std::max(scene.scale_factor, 1.0f);
-        const float snap_y_uv = 0.0f;
 
         // Stage 3: Layer 0 (Background) -> builds immutable 4-Mip `rt_bg_mip_` ONLY on theme change!
         if (!bg_hit) {
             execute_layer_batches(enc, rt_scene_, false, rt_bg_mip_,
-                                  bg_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale, snap_y_uv);
-            capture_and_blur_into(enc, rt_scene_, rt_bg_mip_, px_w, px_h, snap_y_uv, RhiRect{}, /*full_mip0=*/true);
+                                  bg_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale);
+            capture_and_blur_into(enc, rt_scene_, rt_bg_mip_, px_w, px_h, RhiRect{}, /*full_mip0=*/true);
             cached_bg_hash_ = bg_hash;
             bg_cache_valid_ = true;
             content_cache_valid_ = false;
@@ -1833,12 +1790,12 @@ private:
                     enc.blit_texture_region(rt_bg_mip_, 0, rt_content_, 0, ca.px.x, ca.px.y, ca.px.width, ca.px.height);
                 }
                 execute_layer_batches(enc, rt_content_, true, rt_bg_mip_,
-                                      content_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale, snap_y_uv, &content_areas);
+                                      content_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale, &content_areas);
             } else {
                 can_scope_content = false;
                 enc.blit_texture(rt_bg_mip_, 0, rt_content_, 0, px_w, px_h);
                 execute_layer_batches(enc, rt_content_, true, rt_bg_mip_,
-                                      content_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale, snap_y_uv);
+                                      content_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale);
             }
             cached_content_hash_ = content_hash;
             cached_content_geom_hash_ = content_geom_h;
@@ -1880,7 +1837,7 @@ private:
                                      (!overlay_mip_valid_ || content_touched_overlay_blur ||
                                       !rhi_rect_contains(cached_overlay_blur_roi_, overlay_glass_roi));
             if (need_overlay_blur) {
-                capture_and_blur_into(enc, rt_content_, rt_overlay_mip_, px_w, px_h, snap_y_uv, overlay_glass_roi, /*full_mip0=*/false);
+                capture_and_blur_into(enc, rt_content_, rt_overlay_mip_, px_w, px_h, overlay_glass_roi, /*full_mip0=*/false);
                 overlay_mip_valid_ = true;
                 cached_overlay_blur_roi_ = overlay_glass_roi;
             }
@@ -1910,7 +1867,7 @@ private:
                             frame_damage_px.push_back(sa.px);
                         }
                         execute_layer_batches(enc, rt_scene_, true, overlay_backdrop,
-                                              overlay_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale, snap_y_uv, &scene_areas);
+                                              overlay_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale, &scene_areas);
                         use_incremental_present = true;
                     }
                 }
@@ -1923,10 +1880,10 @@ private:
                 if (layer_supports_scoped_damage(overlay_batches, scene)) {
                     std::vector<ScopedArea> tight_overlay = {overlay_draw_area};
                     execute_layer_batches(enc, rt_scene_, true, overlay_backdrop,
-                                          overlay_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale, snap_y_uv, &tight_overlay);
+                                          overlay_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale, &tight_overlay);
                 } else {
                     execute_layer_batches(enc, rt_scene_, true, overlay_backdrop,
-                                          overlay_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale, snap_y_uv);
+                                          overlay_batches, scene, atlas, fu, bufs, px_w, px_h, inv_scale);
                 }
             }
             rt_scene_has_overlay_ = true;
@@ -1983,7 +1940,7 @@ private:
 #else
     static constexpr bool kDownOnlyPyramid = false;
 #endif
-    static constexpr uint32_t kFrameLostAll = kFrameLostPyramids | kFrameLostJfaFields | kFrameLostLayers | kFrameLostSpriteTexture;
+    static constexpr uint32_t kFrameLostAll = kFrameLostPyramids | kFrameLostJfaFields | kFrameLostLayers;
 
     static RhiRect rect_of_step(const FramePlanStep& st) {
         return {st.x0, st.y0, st.x1 > st.x0 ? st.x1 - st.x0 : 0u, st.y1 > st.y0 ? st.y1 - st.y0 : 0u};
@@ -2075,7 +2032,6 @@ private:
         std::vector<RhiBufferHandle> frame_bufs;
         const FrameBuffers bufs = upload_frame_buffers(scene, frame_bufs);
         const float inv_scale = 1.0f / std::max(scene.scale_factor, 1.0f);
-        const float snap_y_uv = 0.0f;
 
         FramePlanStats stats;
         stats.steps = static_cast<uint32_t>(steps.size());
@@ -2165,7 +2121,7 @@ private:
                     glass.interior = st.interior != 0u;
                     const bool quad_simple = static_cast<QuadVariant>(st.variant) == QuadVariant::Simple;
                     ensure_pass(st);
-                    draw_batch(enc, b, scene, atlas, fu, bufs, inv_scale, snap_y_uv, plan_pyramid(st.pyramid), {}, &glass, &quad_simple);
+                    draw_batch(enc, b, scene, atlas, fu, bufs, inv_scale, plan_pyramid(st.pyramid), {}, &glass, &quad_simple);
                     ++stats.draws;
                     break;
                 }
@@ -2205,7 +2161,7 @@ private:
                     if (rect.x == 0 && rect.y == 0 && rect.width >= dst.width && rect.height >= dst.height) rect = {};
                     run_blur_pass(enc,
                                   static_cast<FrameStepKind>(st.kind) == FrameStepKind::BlurDown ? RhiShaderId::BlurDown : RhiShaderId::BlurUp,
-                                  src, dst, st.blur_offset, snap_y_uv, rect);
+                                  src, dst, st.blur_offset, rect);
                     ++stats.blur_passes;
                     break;
                 }
@@ -2278,7 +2234,6 @@ private:
     RhiTextureHandle rt_blur2_{};
     RhiTextureHandle atlas_tex_{};
     RhiTextureHandle color_atlas_tex_{};
-    RhiTextureHandle poly_tex_{};
 
     bool bg_cache_valid_ = false;
     bool content_cache_valid_ = false;

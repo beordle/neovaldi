@@ -96,8 +96,6 @@ public:
         queue_ = [device_ newCommandQueue];
         caps_.backend_name = "Metal (macOS/iOS)";
         caps_.supports_edr = true;
-        caps_.supports_subpass_fetch = true;
-        caps_.texel_snap_align = 8;
 
         if (layer_) {
             layer_.device = device_;

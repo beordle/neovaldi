@@ -302,7 +302,7 @@ float cooled(float kelvin, float seconds) {
 GlassOutline::GlassOutline(std::span<const GlassInstance> glasses) {
     uint32_t group = 0;
     for (const GlassInstance& g : glasses) {
-        if ((g.is_nested & kGlassNestedBit) != 0u || g.w < 0.5f || g.h < 0.5f) continue;
+        if ((g.flags & kGlassNestedBit) != 0u || g.w < 0.5f || g.h < 0.5f) continue;
         const float sx = 1.0f + std::clamp(std::fabs(g.vel_x) * 0.00016f - std::fabs(g.vel_y) * 0.00008f, -0.055f, 0.065f);
         if (g.merge_group == 0 || g.merge_group != group || _shapes.empty()) {
             if (!_shapes.empty()) _group_ends.push_back(_shapes.size());

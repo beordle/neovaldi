@@ -60,7 +60,7 @@ enum class GlassVariant : uint32_t {
 // The pipeline a Quad batch is drawn with. Simple is only in a plan for a renderer that says it has
 // that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike.
 enum class QuadVariant : uint32_t {
-    Full = 0, // gradient, glow border and keycap shading
+    Full = 0, // gradient, glow, beam and keycap shading
     Simple = 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
 };
 
@@ -104,7 +104,6 @@ enum class FrameTarget : uint32_t {
 constexpr uint32_t kFrameLostPyramids = 1u; // the pyramids were created anew (first frame, resize, new device)
 constexpr uint32_t kFrameLostJfaFields = 2u; // the JFA fields were created anew (first frame, new device)
 constexpr uint32_t kFrameLostLayers = 4u; // the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)
-constexpr uint32_t kFrameLostSpriteTexture = 8u; // the texture that poly sprites without an external texture are drawn from was replaced by another (the colour glyph atlas, when the first colour glyph arrives)
 
 // Draw batch command preserving exact painter's Z-order across all primitives.
 enum class BatchKind : uint32_t {
@@ -161,7 +160,7 @@ constexpr uint32_t kSpriteVibrancyNone = 0u; // its own colour
 constexpr uint32_t kSpriteVibrancyAdaptive = 1u; // plus-lighter on dark glass, plus-darker on light glass
 constexpr uint32_t kSpriteVibrancyAffordance = 2u; // luminance-inverted overlay (grabber, home bar)
 
-// Layout of GlassInstance::is_nested (the name predates the other bits).
+// Layout of GlassInstance::flags.
 //   bit 0        nested inside another glass or variable blur
 //   bits 1..3    material profile
 //   bits 4..7    frost grain level, 0 (none) to 15

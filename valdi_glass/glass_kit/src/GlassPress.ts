@@ -69,6 +69,24 @@ export abstract class PressableComponent<
     return this.tappable;
   }
 
+  /**
+   * What the element is given to be pressed with. The element is one and the same whether it is
+   * tappable or not: rendered as another one, a button would lose the focus, and any animation
+   * it is in, at being enabled. So everything here is always named, which is what takes it back.
+   * A press that began is seen to its end even if the element stops being tappable meanwhile.
+   */
+  protected pressAttributes<Category extends string>(category: Category | undefined) {
+    const { tappable } = this;
+    const pressable = tappable || this.state.pressed;
+    return {
+      accessibilityCategory: category ?? (tappable ? ('button' as const) : undefined),
+      onTouchStart: pressable ? this.onPressStart : this.viewModel.onTouchStart,
+      onTouchEnd: pressable ? this.onPressEnd : this.viewModel.onTouchEnd,
+      onTap: pressable ? this.onPressTap : undefined,
+      onHoverChange: pressable ? this.onPressHover : undefined,
+    };
+  }
+
   private setPressed(pressed: boolean): void {
     if (this.state.pressed !== pressed) {
       this.animate(pressed ? GlassMotion.press : GlassMotion.release, () => {

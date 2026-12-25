@@ -30,20 +30,20 @@ double scale_of(const GlassScene& scene) {
 }
 
 bool is_nested(const GlassInstance& g) {
-    return (g.is_nested & kGlassNestedBit) != 0u;
+    return (g.flags & kGlassNestedBit) != 0u;
 }
 
 uint32_t glass_profile(const GlassInstance& g) {
-    return (g.is_nested >> kGlassProfileShift) & kGlassProfileMask;
+    return (g.flags >> kGlassProfileShift) & kGlassProfileMask;
 }
 
 uint32_t glass_frost_grain(const GlassInstance& g) {
-    return (g.is_nested >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
+    return (g.flags >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
 }
 
 // A glass the shader draws in its standard mode: the Liquid profile, without the press bloom.
 bool is_standard_liquid(const GlassInstance& g) {
-    return glass_profile(g) == static_cast<uint32_t>(GlassProfile::Liquid) && (g.is_nested & kGlassPressBloomBit) == 0u;
+    return glass_profile(g) == static_cast<uint32_t>(GlassProfile::Liquid) && (g.flags & kGlassPressBloomBit) == 0u;
 }
 
 // A glass with a blurred body apart from its rim: anything but a lens.
@@ -53,7 +53,7 @@ bool has_blurred_body(const GlassInstance& g) {
 
 // A pill or a control: the shader draws it with dispersion and caustics.
 bool is_compact(const GlassInstance& g) {
-    return (g.is_nested & kGlassCompactBit) != 0u;
+    return (g.flags & kGlassCompactBit) != 0u;
 }
 
 // The batch's glasses are one merged group, drawn as a single shape.
@@ -682,13 +682,6 @@ bool FramePlanner::is_quarter_res_wallpaper(const GlassScene& scene, const DrawB
     return mg.x <= 0.5f && mg.y <= 0.5f && mg.w >= scene.viewport_w - 0.5f && mg.h >= scene.viewport_h - 0.5f && mg.radius <= 0.5f;
 }
 
-// Whether a layer has poly sprites that are drawn from the renderer's own texture.
-bool FramePlanner::uses_default_sprite_texture(const GlassScene& scene, CompositorLayer layer) {
-    return std::any_of(scene.batches.begin(), scene.batches.end(), [layer](const DrawBatch& b) {
-        return b.layer == layer && is_drawn_batch(b) && b.kind == BatchKind::PolySprite && b.texture_id == 0 && b.image_texture == 0;
-    });
-}
-
 // Whether a glass of this Content batch lies over a content glass drawn before it.
 bool FramePlanner::overlaps_earlier_content_glass(const GlassScene& scene, const DrawBatch& batch) const {
     const size_t glasses_end = std::min(scene.glasses.size(), static_cast<size_t>(batch.offset) + batch.count);
@@ -776,7 +769,7 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
             // Everything above the background reads it, so it is captured whole, and kept: before
             // the first thing that is drawn over it.
             capture(FramePyramid::Background, nullptr, target);
-            hold_background(scene, background);
+            held_background_ = background;
             background_captured = true;
             drawn_over_background = false;
         }
@@ -858,13 +851,6 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
     quarter_res_wallpaper_ = inputs.quarter_res_wallpaper;
     pyramid_levels_are_targets_ = levels_are_targets;
     damage_tile_px_ = inputs.damage_tile_px;
-    // A kept background with poly sprites of the renderer's own texture is of that texture. (Which
-    // glyph or picture an instance shows is part of the instance: its atlas_serial.)
-    if (held_background_ != 0 && held_background_uses_sprite_texture_ && (inputs.lost & kFrameLostSpriteTexture) != 0) {
-        held_background_ = 0;
-        forget_layers();
-    }
-    if (inputs.lost & kFrameLostSpriteTexture) forget_layers();
     find_batches_that_draw(scene);
     if (inputs.lost & kFrameLostPyramids) {
         held_background_ = 0;
@@ -917,13 +903,6 @@ bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch
         }
     }
     return true;
-}
-
-// The Background pyramid holds the background of `scene`, whose background_hash() is
-// `background`.
-void FramePlanner::hold_background(const GlassScene& scene, uint64_t background) {
-    held_background_ = background;
-    held_background_uses_sprite_texture_ = uses_default_sprite_texture(scene, CompositorLayer::Background);
 }
 
 void FramePlanner::forget_layers() {
@@ -1257,7 +1236,7 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
             // The overlay is the first thing to read the background: nothing of the Content
             // layer is drawn, so the Content target is the background.
             capture(FramePyramid::Background, nullptr, FrameTarget::Content);
-            hold_background(scene, background);
+            held_background_ = background;
         }
         const uint64_t overlay = scene.overlay_layer_hash();
         const bool overlay_changed = !(composite_held_ && overlay != 0 && held_overlay_ == overlay);

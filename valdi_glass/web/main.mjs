@@ -52,6 +52,7 @@ const SCREENS = {
   ice: 'IceScreen@valdi_tsx_app/src/ice/IceScreen',
   light: 'LightScreen@valdi_tsx_app/src/light/LightScreen',
   play: 'PlayScreen@valdi_tsx_app/src/play/PlayScreen',
+  workbench: 'WorkbenchScreen@valdi_tsx_app/src/workbench/WorkbenchScreen',
 };
 
 const canvas = document.getElementById('gpu-canvas');

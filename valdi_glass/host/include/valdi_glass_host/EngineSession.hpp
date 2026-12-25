@@ -297,6 +297,8 @@ private:
     // The app rendered, the tree was laid out or the scene changed since the tree was last walked.
     bool _accessibilityStale = true;
     double _accessibilityWalkedAt = -1.0;
+    // When the scene last changed with a scroll moving in it.
+    double _scrollMovedAt = -1.0;
     // The controls already logged as having no name.
     std::vector<int32_t> _namelessReported;
 

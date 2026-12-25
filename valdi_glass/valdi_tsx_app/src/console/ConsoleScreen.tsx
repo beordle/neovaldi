@@ -1,34 +1,17 @@
-import { animateChange } from 'glass_kit/src/GlassAnimatedChange';
-import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
-import { MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
-import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
-import { StatefulComponent } from 'valdi_core/src/Component';
-import { ElementFrame } from 'valdi_tsx/src/Geometry';
+import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { ChatEntry } from '../chat/ChatContent';
-import { chatPalette } from '../chat/ChatPalette';
 import { Conversation, ConversationHandle, ConversationPlace } from '../liquid/Conversation';
-import { HEADER_HEIGHT, LiquidHeader } from '../liquid/LiquidHeader';
-import { LiquidStage, motherRect } from '../liquid/LiquidGeometry';
+import { motherRect } from '../liquid/LiquidGeometry';
+import { LIQUID_PAGE_START, LiquidPage, LiquidPageFrame, LiquidPageHeader, LiquidPageState } from '../liquid/LiquidPage';
 import { liquidSurfaces, SurfaceKind } from '../liquid/LiquidSurface';
 import { CONSOLE_TABS } from './ConsoleContent';
 import { PassageStyle } from './RowPassage';
 import { ConsoleDock } from './ConsoleDock';
 
-export interface ConsoleScreenViewModel {
-  safeAreaTop?: number;
-  safeAreaBottom?: number;
-  keyboardInset?: number;
-}
-
-interface ConsoleScreenState {
-  width: number;
-  height: number;
-  keyboardInset: number;
+interface ConsoleScreenState extends LiquidPageState {
   tab: number;
-  dark: boolean;
-  slow: boolean;
   surface: SurfaceKind;
   passage: PassageStyle;
   /** The header shows what can be tried out. */
@@ -50,10 +33,8 @@ const PASSAGES: readonly { style: PassageStyle; label: string }[] = [
   { style: 'beads', label: '珠串' },
 ];
 
-const COLUMN_WIDTH = 430;
 /** The two rows of what is tried out. */
 const TRIALS_HEIGHT = 98;
-const SLOWNESS = 4;
 
 /**
  * An agent's console on a phone: a conversation, a tab bar as an app has one, and every control
@@ -61,28 +42,18 @@ const SLOWNESS = 4;
  *
  * @Component
  */
-export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, ConsoleScreenState> {
+export class ConsoleScreen extends LiquidPage<ConsoleScreenState> {
   state: ConsoleScreenState = {
-    width: 0,
-    height: 0,
-    keyboardInset: 0,
+    ...LIQUID_PAGE_START,
     tab: 0,
-    dark: true,
-    slow: false,
     surface: 'mixed',
     passage: 'draw',
     trying: true,
     said: CONSOLE_TABS[0].entries,
   };
 
-  private readonly themeStore = new GlassThemeStore(chatPalette(true).theme);
   private readonly handle: ConversationHandle = {};
 
-  private onRootLayout = (frame: ElementFrame): void => {
-    if (frame.width !== this.state.width || frame.height !== this.state.height) {
-      this.setState({ width: frame.width, height: frame.height });
-    }
-  };
   private readonly place = new ConversationPlace();
   private say = (entry: ChatEntry): void => this.setState({ said: [...this.state.said, entry] });
   private jumpToEnd = (): void => this.handle.jumpToEnd?.();
@@ -92,115 +63,68 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
       this.animate(GlassMotion.settle, () => this.setState({ tab }));
     }
   };
-  private onToggleSlow = (): void => this.setState({ slow: !this.state.slow });
   private onSurface = (index: number): void =>
     this.animate(GlassMotion.settle, () => this.setState({ surface: SURFACES[index].kind }));
   private onPassage = (index: number): void => this.setState({ passage: PASSAGES[index].style });
   private onToggleTrying = (): void =>
     this.animate(GlassMotion.settle, () => this.setState({ trying: !this.state.trying }));
-  private onToggleDark = (): void => {
-    const dark = !this.state.dark;
-    this.setState({ dark });
-    this.themeStore.set(chatPalette(dark).theme);
-  };
 
-  onViewModelUpdate(): void {
-    const keyboardInset = this.viewModel?.keyboardInset ?? 0;
-    if (keyboardInset !== this.state.keyboardInset) {
-      animateChange(this, GlassMotion.settle, () => this.setState({ keyboardInset }));
-    }
-  }
-
-  onRender(): void {
-    const { width, height, tab, dark, slow, surface, said, keyboardInset } = this.state;
-    const palette = chatPalette(dark);
-    const top = Math.max(12, (this.viewModel?.safeAreaTop ?? 0) + 6);
-    const headerEnd = top + HEADER_HEIGHT + TRIALS_HEIGHT;
-    const stage: LiquidStage = {
-      width: Math.min(width, COLUMN_WIDTH),
-      height,
-      bottomInset: this.viewModel?.safeAreaBottom ?? 0,
-      keyboardInset,
-      top: headerEnd,
+  protected header(): LiquidPageHeader {
+    return {
+      title: '控制台',
+      bodyHeight: TRIALS_HEIGHT,
+      closing: { open: this.state.trying, onToggle: this.onToggleTrying },
     };
-    // Room for both rows, whichever are out, so the page's length never depends on them.
-    const contentEnd = height - motherRect({ ...stage, keyboardInset: 0 }).top + 92;
-    <GlassThemeProvider value={this.themeStore}>
-      <view width="100%" height="100%" alignItems="center" onLayout={this.onRootLayout}>
-        <MeshGradient
-          compositorLayer="background"
-          position="absolute"
-          left={0}
-          top={0}
-          width="100%"
-          height="100%"
-          meshColors={palette.theme.wallpaper}
-        />
-        <layout width="100%" maxWidth={COLUMN_WIDTH} height="100%">
-          <Conversation
-            key={`tab-${tab}`}
-            entries={tab === 0 ? said : CONSOLE_TABS[tab].entries}
-            palette={palette}
-            height={height}
-            top={headerEnd}
-            contentEnd={contentEnd}
-            fromTop={tab !== 0}
-            handle={this.handle}
-            place={this.place}
-          />
-          <OpticalView compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
-            {width > 0 && height > 0 ? (
-              <ConsoleDock
-                stage={stage}
-                palette={palette}
-                surfaces={liquidSurfaces(surface, palette)}
-                slowness={slow ? SLOWNESS : 1}
-                place={this.place}
-                say={this.say}
-                jumpToEnd={this.jumpToEnd}
-                takePulls={this.takePulls}
-                tabs={CONSOLE_TABS}
-                tab={tab}
-                onTab={this.onTab}
-                passage={this.state.passage}
-              />
-            ) : undefined}
-            {this.renderHeader(top)}
-          </OpticalView>
-        </layout>
-        <GlassFocusRing />
-      </view>
-    </GlassThemeProvider>;
   }
 
-  private renderHeader(top: number): void {
-    const { dark, slow, surface, passage, trying } = this.state;
-    const palette = chatPalette(dark);
-    <LiquidHeader
-      title="控制台"
-      top={top}
+  protected renderPage({ stage, palette, slowness }: LiquidPageFrame): void {
+    const { tab, surface, passage, said } = this.state;
+    // Room for both rows, whichever are out, so the page's length never depends on them.
+    const contentEnd = stage.height - motherRect({ ...stage, keyboardInset: 0 }).top + 92;
+    <Conversation
+      key={`tab-${tab}`}
+      entries={tab === 0 ? said : CONSOLE_TABS[tab].entries}
       palette={palette}
-      dark={dark}
-      slow={slow}
-      onToggleDark={this.onToggleDark}
-      onToggleSlow={this.onToggleSlow}
-      open={trying}
-      onToggleOpen={this.onToggleTrying}
-      bodyHeight={TRIALS_HEIGHT}
-    >
-      <GlassSegmentedControl
-        labels={PASSAGES.map(({ label }) => label)}
-        selectedIndex={PASSAGES.findIndex(({ style }) => style === passage)}
-        onChange={this.onPassage}
-        accessibilityLabel="一行和两行的切换"
+      height={stage.height}
+      top={stage.top}
+      contentEnd={contentEnd}
+      fromTop={tab !== 0}
+      handle={this.handle}
+      place={this.place}
+    />;
+    <OpticalView compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
+      <ConsoleDock
+        stage={stage}
+        palette={palette}
+        surfaces={liquidSurfaces(surface, palette)}
+        slowness={slowness}
+        place={this.place}
+        say={this.say}
+        jumpToEnd={this.jumpToEnd}
+        takePulls={this.takePulls}
+        tabs={CONSOLE_TABS}
+        tab={tab}
+        onTab={this.onTab}
+        passage={passage}
       />
-      <layout height={8} />
-      <GlassSegmentedControl
-        labels={SURFACES.map(({ label }) => label)}
-        selectedIndex={SURFACES.findIndex(({ kind }) => kind === surface)}
-        onChange={this.onSurface}
-        accessibilityLabel="表面"
-      />
-    </LiquidHeader>;
+      {this.renderHeader()}
+    </OpticalView>;
+  }
+
+  protected renderTrials(): void {
+    const { surface, passage } = this.state;
+    <GlassSegmentedControl
+      labels={PASSAGES.map(({ label }) => label)}
+      selectedIndex={PASSAGES.findIndex(({ style }) => style === passage)}
+      onChange={this.onPassage}
+      accessibilityLabel="一行和两行的切换"
+    />;
+    <layout height={8} />;
+    <GlassSegmentedControl
+      labels={SURFACES.map(({ label }) => label)}
+      selectedIndex={SURFACES.findIndex(({ kind }) => kind === surface)}
+      onChange={this.onSurface}
+      accessibilityLabel="表面"
+    />;
   }
 }

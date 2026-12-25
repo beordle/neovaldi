@@ -47,6 +47,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <unordered_map>
 #include <utility>
 
 namespace valdi_glass::host {
@@ -118,6 +119,12 @@ constexpr double kSyntheticTapSeconds = 0.05;
 // The accessibility tree is walked at most this often while the app keeps rendering or the
 // screen keeps changing.
 constexpr double kAccessibilityWalkIntervalSeconds = 0.12;
+// While a scroll moves, the walk waits until it has been still for this long: a walk is the work of
+// many frames, and one under the finger is a frame the finger waits for, to say where things were
+// in passing.
+constexpr double kScrollStillSeconds = 0.12;
+// But a scroll that never comes to rest, one that runs by itself say, puts it off no longer.
+constexpr double kAccessibilityMostWaitSeconds = 3.0;
 // The most elements a walk hands out. A screen with more is cut short, not walked for longer.
 constexpr size_t kMaxAccessibilityNodes = 800;
 // How many controls without a name are logged before the session stops saying so.
@@ -1018,6 +1025,11 @@ void EngineSession::mountRoot() {
     _rootViewModel = viewModel != nullptr ? viewModel->toValue() : Valdi::Value();
     _viewNodeTree = _runtime->createViewNodeTreeAndContext(_viewManagerContext, _root.componentPath, viewModel);
     _viewNodeTree->setRootViewWithDefaultViewClass();
+    // The surface has the size it has, so the tree lays itself out whenever its layout changes.
+    // Without this it asks to be given its size again, and says so to the listener only for a
+    // change made inside one of its own updates: text typed into a field changes the size of its
+    // element outside of any, and nothing would be laid out from then on.
+    _viewNodeTree->setRetainsLayoutSpecsOnInvalidateLayout(true);
     layoutTree();
     drain();
     layoutTree();
@@ -1738,6 +1750,8 @@ struct AccessibilityWalk {
     float surfaceWidth;
     float surfaceHeight;
     std::vector<AccessibilityNode>& out;
+    // What scrollReaches found of each element asked about: the rows of a list all ask the same.
+    std::unordered_map<Valdi::ViewNode*, bool> reachedByScroll = {};
 
     // Whether a touch lands on what shows of `node`.
     bool touched(Valdi::ViewNode& node, const Valdi::Frame& frame) const {
@@ -1753,17 +1767,23 @@ struct AccessibilityWalk {
 
     // Whether the nearest scroll around `node` can be reached by a touch, itself or by scrolling
     // the scrolls around it in turn. An element with no scroll around it is where it is.
-    bool scrollReaches(Valdi::ViewNode& node) const {
-        for (auto parent = node.getParent(); parent != nullptr; parent = parent->getParent()) {
-            const bool scrolls = parent->getCanScrollDistance(Valdi::ScrollDirectionTopToBottom) > 0.0f ||
-                                 parent->getCanScrollDistance(Valdi::ScrollDirectionBottomToTop) > 0.0f ||
-                                 parent->getCanScrollDistance(Valdi::ScrollDirectionLeftToRight) > 0.0f ||
-                                 parent->getCanScrollDistance(Valdi::ScrollDirectionRightToLeft) > 0.0f;
-            if (scrolls) {
-                return touched(*parent, parent->computeVisualFrameInRoot()) || scrollReaches(*parent);
-            }
+    bool scrollReaches(Valdi::ViewNode& node) {
+        const auto parent = node.getParent();
+        if (parent == nullptr) {
+            return false;
         }
-        return false;
+        const auto known = reachedByScroll.find(parent.get());
+        if (known != reachedByScroll.end()) {
+            return known->second;
+        }
+        const bool scrolls = parent->getCanScrollDistance(Valdi::ScrollDirectionTopToBottom) > 0.0f ||
+                             parent->getCanScrollDistance(Valdi::ScrollDirectionBottomToTop) > 0.0f ||
+                             parent->getCanScrollDistance(Valdi::ScrollDirectionLeftToRight) > 0.0f ||
+                             parent->getCanScrollDistance(Valdi::ScrollDirectionRightToLeft) > 0.0f;
+        const bool reached =
+            (scrolls && touched(*parent, parent->computeVisualFrameInRoot())) || scrollReaches(*parent);
+        reachedByScroll.emplace(parent.get(), reached);
+        return reached;
     }
 
     void walk(Valdi::ViewNode& parent) {
@@ -1823,15 +1843,15 @@ struct AccessibilityWalk {
         }
         const auto frame = node.computeVisualFrameInRoot();
         const bool interactive = isInteractiveRole(entry.role);
-        if (interactive && entry.label.empty()) {
-            appendContent(node, entry.label, 0);
-        }
         const bool onSurface = clippedTo(frame, surfaceWidth, surfaceHeight).width > 0.0f &&
                                clippedTo(frame, surfaceWidth, surfaceHeight).height > 0.0f;
         const bool reached = interactive ? (touched(node, frame) || scrollReaches(node)) : onSurface;
         if (!reached) {
-            // Not there for anyone: under a modal surface, on a page that is away, off the edge.
+            // Not there for anyone: under a modal surface, off the edge.
             return;
+        }
+        if (interactive && entry.label.empty()) {
+            appendContent(node, entry.label, 0);
         }
         entry.id = static_cast<int32_t>(node.getRawId());
         if (auto parent = node.getParent(); parent != nullptr) {
@@ -1927,14 +1947,17 @@ void EngineSession::refreshAccessibility() {
 }
 
 // Keeps the tree a platform observes up to date: walked again once the app has rendered, the
-// tree was laid out or the screen has changed, and no more often than every
-// kAccessibilityWalkIntervalSeconds however long that goes on. A step in which none of them
-// happened walks nothing.
+// tree was laid out or the screen has changed, no more often than every
+// kAccessibilityWalkIntervalSeconds however long that goes on, and not while a scroll moves. A
+// step in which none of them happened walks nothing.
 void EngineSession::syncAccessibility() {
     if (!_accessibilityObserved || !_accessibilityStale) {
         return;
     }
-    if (_platform->now().getTime() - _accessibilityWalkedAt < kAccessibilityWalkIntervalSeconds) {
+    const double now = _platform->now().getTime();
+    const double sinceWalk = now - _accessibilityWalkedAt;
+    const bool scrollMoves = now - _scrollMovedAt < kScrollStillSeconds && sinceWalk < kAccessibilityMostWaitSeconds;
+    if (sinceWalk < kAccessibilityWalkIntervalSeconds || scrollMoves) {
         // Not yet: a host that draws on demand is asked for the frame that will.
         _platform->requestFrame();
         return;
@@ -1953,7 +1976,7 @@ void EngineSession::textInputUpdate(std::string_view utf8Text, TextRange selecti
                         snap::drawing::TextInputRange{composing.start, composing.end});
     }
     drain();
-    _frameDirty = true;
+    markDirty();
 }
 
 bool EngineSession::textInputCommit() {
@@ -2086,6 +2109,9 @@ FrameResult EngineSession::stepAndBuild() {
     // What is on screen changed with no render behind it, as under a scroll or an animation:
     // elements are elsewhere, and what is under a still pointer may have changed.
     _accessibilityStale = true;
+    if (_sceneBuilder.scrollIsMoving()) {
+        _scrollMovedAt = _platform->now().getTime();
+    }
     updateCursor();
 
     result.changed = true;
@@ -2135,15 +2161,9 @@ void EngineSession::onContextRendered() {
     _platform->requestFrame();
 }
 
-// Runs inside the runtime's callback, as the Web host always did. The callback comes from within
-// the tree's view transaction (ViewNodeTree::runUpdates, before it ends the transaction), so
-// laying out here puts the frames into the transaction that created the views. The Android host
-// defers this to its queue instead; unifying the two is PLAN.md B8 H2 and needs a frame-by-frame
-// comparison, which settled screenshots are not.
+// The tree has laid itself out by now, in the transaction that created the views.
 void EngineSession::onContextLayoutBecameDirty() {
     if (_viewNodeTree != nullptr) {
-        _viewNodeTree->setLayoutSpecs(
-            Valdi::Size(_metrics.widthPts, _metrics.heightPts), Valdi::LayoutDirectionLTR);
         ensureRootLayerAttached();
         markDirty();
         _platform->requestFrame();

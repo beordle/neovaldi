@@ -134,7 +134,7 @@ VALDI_GLASS_ABI_MEMBER(GlassInstance, inner_shadow_strength, float, 76);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, outer_stroke_alpha, float, 80);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, vel_x, float, 84);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, vel_y, float, 88);
-VALDI_GLASS_ABI_MEMBER(GlassInstance, is_nested, uint32_t, 92);
+VALDI_GLASS_ABI_MEMBER(GlassInstance, flags, uint32_t, 92);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, clip_id, uint32_t, 96);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, roughness, float, 100);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, body_inset, float, 104);
