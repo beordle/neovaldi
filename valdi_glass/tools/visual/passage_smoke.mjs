@@ -11,9 +11,11 @@ const STYLES = ['吸入', '垂滴', '合流', '珠串'];
 /** The rows are this far apart. The composer goes there in no fewer frames than this distance over MOST_PER_FRAME. */
 const ROWS_APART = 70;
 const MOST_PER_FRAME = 16;
+/** A way that is chosen is shown once, and the scroll comes after that: 5 seconds, of the page's own time. */
+const SHOWN_FRAMES = 300;
 
 /** Runs in the page. Returns the composer's top in each frame of a scroll back and one onward. */
-async function scrollAndWatch() {
+async function scrollAndWatch(framesFirst) {
   const engine = window.__smokeEngine;
   const wait = window.setTimeout.bind(window);
   window.requestAnimationFrame = () => 0;
@@ -63,6 +65,10 @@ async function scrollAndWatch() {
     }
     return tops.splice(0);
   };
+  for (let i = 0; i < framesFirst; i++) {
+    await frame();
+  }
+  tops.splice(0);
   return [await scroll(300, 5), await scroll(500, -5)];
 }
 
@@ -72,16 +78,13 @@ for (const style of STYLES) {
   const session = await Session.open(browser, baseUrl, { width: 393, height: 852, touch: true }, { query: 'screen=console' });
   if (style !== STYLES[0]) {
     await session.tap(style);
-    // Shown once on being chosen; the scroll comes after that.
-    await new Promise(done => setTimeout(done, 5000));
   }
-  const ways = await session.page.evaluate(scrollAndWatch);
+  const ways = await session.page.evaluate(scrollAndWatch, SHOWN_FRAMES);
   ways.forEach((tops, index) => {
     const steps = tops.slice(1).map((top, i) => top - tops[i]);
     const most = Math.max(...steps.map(Math.abs));
     const travelled = Math.abs(tops[tops.length - 1] - tops[0]);
     const name = `${style} ${index === 0 ? 'to one row' : 'to two rows'}`;
-    // It may still be settling, by a point or so, from having been shown.
     const ok = most <= MOST_PER_FRAME && Math.abs(travelled - ROWS_APART) < 2;
     console.log(ok ? 'ok  ' : 'FAIL', name, `${travelled.toFixed(0)} points, at most ${most.toFixed(1)} in a frame:`, steps.filter(step => Math.abs(step) > 0.05).map(step => step.toFixed(1)).join(' '));
     if (!ok) failures.push(name);

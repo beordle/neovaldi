@@ -90,7 +90,7 @@ export class SceneCompositor {
     this._gbuScratchU32 = new Uint32Array(this._gbuScratchBuf);
     // The last frame plan executed, for the page's ?debug read-out and for
     // tools/web_retain_check.mjs: how long it was and what it asked of the GPU.
-    this.lastPlan = { steps: 0, captures: 0, draws: 0, blurPasses: 0, copies: 0, damageRects: 0, damagePx: 0, presented: 0, retained: false, frame: 0 };
+    this.lastPlan = { steps: 0, captures: 0, draws: 0, blurPasses: 0, jfaFields: 0, copies: 0, damageRects: 0, damagePx: 0, presented: 0, retained: false, frame: 0 };
     // Whether the planner is told that this compositor keeps the Content and Composite targets
     // between frames (FramePlanInputs::retained_layers), so that a frame redraws only what
     // changed. The page may turn it off at any time (`?retain=0`); the next frame is then
@@ -457,7 +457,7 @@ export class SceneCompositor {
 
     const planPtr = hu[h + H.PLAN_PTR] >>> 2;
     const planCnt = hu[h + H.PLAN_COUNT];
-    const done = { steps: planCnt, captures: 0, draws: 0, blurPasses: 0, copies: 0, damageRects: 0, damagePx: 0, presented: 0, retained, frame: this._frameCounter };
+    const done = { steps: planCnt, captures: 0, draws: 0, blurPasses: 0, jfaFields: 0, copies: 0, damageRects: 0, damagePx: 0, presented: 0, retained, frame: this._frameCounter };
     for (let si = 0; si < planCnt; si++) {
       const step = planPtr + si * P.WORDS;
       switch (hu[step + P.KIND]) {
@@ -490,6 +490,7 @@ export class SceneCompositor {
           const instIdx = hu[step + P.BATCH];
           this._buildJfaField(hu[step + P.SLOT], jfas, this._glyphAtlas || this._blank,
             (jumpStep) => jfaUniforms(instIdx, jumpStep));
+          done.jfaFields++;
           break;
         }
         case FrameStepKind.DrawJfaGlass:

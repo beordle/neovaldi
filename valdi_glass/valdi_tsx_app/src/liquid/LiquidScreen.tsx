@@ -4,7 +4,7 @@ import { systemFont } from 'valdi_core/src/SystemFont';
 import { CHAT_TABS, ChatEntry } from '../chat/ChatContent';
 import { PassagePulls } from '../chat/ChatPassage';
 import { ChatPalette } from '../chat/ChatPalette';
-import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosition } from './Conversation';
+import { Conversation, ConversationHandle, ConversationPlace } from './Conversation';
 import { liquidSurfaces } from './LiquidSurface';
 import { DripIdea } from './DripIdea';
 import { FeedIdea } from './FeedIdea';
@@ -18,7 +18,6 @@ import { TetherIdea } from './TetherIdea';
 
 interface LiquidScreenState extends LiquidPageState {
   idea: number;
-  position: ConversationPosition;
   said: readonly ChatEntry[];
 }
 
@@ -46,7 +45,6 @@ export class LiquidScreen extends LiquidPage<LiquidScreenState> {
   state: LiquidScreenState = {
     ...LIQUID_PAGE_START,
     idea: 0,
-    position: CONVERSATION_START,
     said: CHAT_TABS[0].entries,
   };
 
@@ -64,7 +62,7 @@ export class LiquidScreen extends LiquidPage<LiquidScreenState> {
 
   private readonly handle: ConversationHandle = {};
   private jumpToEnd = (): void => this.handle.jumpToEnd?.();
-  private onMoved = (position: ConversationPosition): void => this.setState({ position });
+  private readonly place = new ConversationPlace();
 
   private say = (entry: ChatEntry): void => this.setState({ said: [...this.state.said, entry] });
   private onIdea = (idea: number): void => this.setState({ idea });
@@ -74,7 +72,7 @@ export class LiquidScreen extends LiquidPage<LiquidScreenState> {
   }
 
   protected renderPage({ stage, headerEnd, height, palette, slowness }: LiquidPageFrame): void {
-    const { idea, said, position } = this.state;
+    const { idea, said } = this.state;
     // Room for the composer and the row of drops over it, the same for every idea.
     const contentEnd = stage === undefined ? 0 : height - motherRect({ ...stage, keyboardInset: 0 }).top + 96;
     <Conversation
@@ -85,7 +83,7 @@ export class LiquidScreen extends LiquidPage<LiquidScreenState> {
       contentEnd={contentEnd}
       pulls={this.pulls}
       handle={this.handle}
-      onMoved={this.onMoved}
+      place={this.place}
     />;
     <OpticalView compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
       {stage !== undefined
@@ -94,7 +92,7 @@ export class LiquidScreen extends LiquidPage<LiquidScreenState> {
             palette,
             surfaces: liquidSurfaces('glass', palette),
             slowness,
-            ...position,
+            place: this.place,
             say: this.say,
             jumpToEnd: this.jumpToEnd,
             takePulls: this.takePulls,

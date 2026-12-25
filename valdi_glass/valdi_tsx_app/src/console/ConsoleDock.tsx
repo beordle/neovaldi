@@ -7,6 +7,7 @@ import { SpringAnimationOptions } from 'valdi_core/src/AnimationOptions';
 import { systemFont } from 'valdi_core/src/SystemFont';
 import { DockScrollLatch } from '../chat/DockScrollLatch';
 import { insideOf, motherRect, Rect } from '../liquid/LiquidGeometry';
+import { ConversationPosition } from '../liquid/Conversation';
 import { LiquidIdea, LiquidIdeaState, LiquidIdeaViewModel } from '../liquid/LiquidIdea';
 import { Access, planRun, RunStep } from './AgentRun';
 import { consoleLayout, ConsolePanel, ConsoleRows, effortKnob } from './ConsoleLayout';
@@ -149,18 +150,18 @@ export class ConsoleDock extends LiquidIdea<ConsoleDockState, ConsoleDockViewMod
   // --- What the person has out ---
 
   onViewModelUpdate(previous?: ConsoleDockViewModel): void {
-    const { offset, maxOffset, tab } = this.viewModel;
-    if (previous === undefined || tab !== 0) {
-      return;
-    }
-    if (previous.passage !== this.viewModel.passage) {
+    if (previous !== undefined && this.viewModel.tab === 0 && previous.passage !== this.viewModel.passage) {
       this.showPassage();
     }
-    if (previous.offset !== offset) {
-      const quiet = this.latch.moved(offset, maxOffset) === 'merged';
-      if (quiet !== this.state.quiet) {
-        this.flow({ quiet, tabsOpen: false });
-      }
+  }
+
+  protected onRead({ offset, maxOffset }: ConversationPosition, before?: ConversationPosition): void {
+    if (this.viewModel.tab !== 0 || before?.offset === offset) {
+      return;
+    }
+    const quiet = this.latch.moved(offset, maxOffset) === 'merged';
+    if (quiet !== this.state.quiet) {
+      this.flow({ quiet, tabsOpen: false });
     }
   }
 

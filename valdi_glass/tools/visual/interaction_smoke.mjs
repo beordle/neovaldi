@@ -713,6 +713,25 @@ const TEXT_FIELD_PHONE = [
     await session.waitFor(async () => (await session.find('文本输入')).value === 'ok', 4000, 100, 'letters typed after clearing to reach the field');
     return 'hiding, showing and clearing the text left the field being edited';
   }],
+  ['typing-right-after-a-tap', async session => {
+    const { page } = session;
+    const field = await session.find('文本输入');
+    const before = field.value;
+    // The caret of a tap comes with the next frame; frames this late make sure letters come first.
+    await page.evaluate(() => {
+      const request = window.requestAnimationFrame;
+      window.__promptFrames = request;
+      window.requestAnimationFrame = work => request.call(window, () => setTimeout(() => work(performance.now()), 400));
+    });
+    try {
+      await session.tapAt(field.x + field.w * 0.6, field.y + field.h / 2);
+      await page.keyboard.type('xy', { delay: 700 });
+    } finally {
+      await page.evaluate(() => { window.requestAnimationFrame = window.__promptFrames; });
+    }
+    await session.waitFor(async () => (await session.find('文本输入')).value === `${before}xy`, 4000, 100, `the field to hold "${before}xy"`);
+    return 'letters typed before the tap had its frame kept their order';
+  }],
   ['tab-switch-ends-editing', async (session, id) => {
     await session.tap('文本输入');
     await session.waitFor(() => isEditing(session), 4000, 100, 'the field to be edited');

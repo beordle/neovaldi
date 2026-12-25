@@ -6,8 +6,9 @@ import { GlassPressable } from 'glass_kit/src/GlassPressable';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { CHAT_TABS, demoReply } from '../chat/ChatContent';
 import { DockScrollLatch } from '../chat/DockScrollLatch';
+import { ConversationPosition } from './Conversation';
 import { bumpOn, insideOf, moved, Rect } from './LiquidGeometry';
-import { LiquidIdea, LiquidIdeaState, LiquidIdeaViewModel } from './LiquidIdea';
+import { LiquidIdea, LiquidIdeaState } from './LiquidIdea';
 
 /** How much has been swallowed: nothing, the tab bar, or everything but the button. */
 type Depth = 0 | 1 | 2;
@@ -36,9 +37,8 @@ export class SwallowIdea extends LiquidIdea<SwallowState> {
   private readonly thinking = new GlassTask(this);
   private readonly answer = new GlassTask(this);
 
-  onViewModelUpdate(previous?: LiquidIdeaViewModel): void {
-    const { offset, maxOffset } = this.viewModel;
-    if (previous === undefined || previous.offset === offset) {
+  protected onRead({ offset, maxOffset }: ConversationPosition, before?: ConversationPosition): void {
+    if (before?.offset === offset) {
       return;
     }
     const quiet = this.latch.moved(offset, maxOffset) === 'merged';
@@ -68,7 +68,8 @@ export class SwallowIdea extends LiquidIdea<SwallowState> {
     this.wander();
     this.answer.after(4200 * this.viewModel.slowness, () => {
       this.thinking.cancel();
-      const away = this.viewModel.maxOffset - this.viewModel.offset > AWAY;
+      const { offset, maxOffset } = this.viewModel.place.current;
+      const away = maxOffset - offset > AWAY;
       this.flow({ thought: undefined, unseen: away ? this.state.unseen + 1 : 0 }, GlassMotion.bouncy);
       this.viewModel.say(demoReply());
     });
