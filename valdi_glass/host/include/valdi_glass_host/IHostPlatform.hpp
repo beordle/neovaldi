@@ -163,6 +163,11 @@ public:
         completion(Valdi::StringBox());
     }
 
+    // --- Where the app is ---------------------------------------------------------------------
+    // The app went to another of its screens, by the name the root is started with. For a platform
+    // that shows or keeps an address; called on the engine thread.
+    virtual void onPlaceChanged(const Valdi::StringBox& /*place*/) {}
+
     // --- Pointer and accessibility ------------------------------------------------------------
     // Both optional: a platform without a pointer, or one that has not yet connected its
     // accessibility service, leaves them as they are and loses nothing else.

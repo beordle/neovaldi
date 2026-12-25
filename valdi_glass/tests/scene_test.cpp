@@ -1,5 +1,6 @@
 #include "valdi_glass/frame_plan.hpp"
 #include "valdi_glass/layer_space.hpp"
+#include "valdi_glass/tilt.hpp"
 #include "valdi_glass/scene.hpp"
 
 #include "snap_drawing/cpp/Layers/SkipGlassOptical.hpp"
@@ -523,6 +524,8 @@ TEST(GlassFlags, ShaderDeclaresTheSameLayout) {
     EXPECT_TRUE(declares("GLASS_MODE_FROSTED", static_cast<uint32_t>(GlassSurfaceMode::Frosted)));
     EXPECT_TRUE(declares("GLASS_MODE_LENS", static_cast<uint32_t>(GlassSurfaceMode::Lens)));
     EXPECT_TRUE(declares("CLIP_CHAIN_MAX", kMaxClipChainDepth));
+    EXPECT_NE(shader.find("const EYE_DISTANCE: f32 = 900.0;"), std::string::npos);
+    EXPECT_FLOAT_EQ(kEyeDistance, 900.0f);
     // No decode is left that spells a shift out.
     EXPECT_EQ(shader.find(".is_nested >> 1"), std::string::npos);
     EXPECT_EQ(shader.find(".is_nested & 1"), std::string::npos);
@@ -760,6 +763,86 @@ TEST(GlassSceneClips, ATurnedClipIsNotFoldedIntoTheRectanglesAroundIt) {
     // What it lets through is within the box around it, inside the clip above.
     expectRect(scene.clip_bounds(turned), 29.2893f, 29.2893f, 141.4214f, 141.4214f);
     expectRect(scene.clip_bounds(inner), 29.2893f, 29.2893f, 70.7107f, 141.4214f);
+}
+
+TEST(TiltTest, TurnsAboutTheMiddleAndNarrowsWhatGoesAway) {
+    const Rect card{100, 100, 200, 200};
+    const Tilt right{{200, 200}, 0.0f, Tilt::sine(60)};
+    const Vec2 middle = right.seen({200, 200});
+    EXPECT_FLOAT_EQ(middle.x, 200);
+    EXPECT_FLOAT_EQ(middle.y, 200);
+    // The right side is further than the left, so it is shorter and nearer to the middle.
+    const float far = right.seen({300, 300}).y - right.seen({300, 100}).y;
+    const float near = right.seen({100, 300}).y - right.seen({100, 100}).y;
+    EXPECT_NEAR(far, 200 / (1 + 100 * std::sin(kPi / 3) / kEyeDistance), 0.01f);
+    EXPECT_NEAR(near, 200 / (1 - 100 * std::sin(kPi / 3) / kEyeDistance), 0.01f);
+    EXPECT_LT(right.seen({300, 200}).x - 200, 200 - right.seen({100, 200}).x);
+    expectRect(Tilt{{200, 200}}.bounds(card), 100, 100, 200, 200);
+    // The top goes away by a positive tilt about the horizontal.
+    const Tilt back{{200, 200}, Tilt::sine(30), 0.0f};
+    EXPECT_LT(back.seen({300, 100}).x, back.seen({300, 300}).x);
+}
+
+// A finger finds the point that is seen under it.
+TEST(TiltTest, WhatIsTouchedIsWhatIsSeen) {
+    const Tilt tilt{{200, 300}, Tilt::sine(-35), Tilt::sine(50)};
+    for (const Vec2 p : {Vec2{90, 180}, Vec2{310, 180}, Vec2{200, 300}, Vec2{120, 420}, Vec2{300, 410}}) {
+        const Vec2 back = tilt.touched(tilt.seen(p));
+        EXPECT_NEAR(back.x, p.x, 0.02f);
+        EXPECT_NEAR(back.y, p.y, 0.02f);
+    }
+}
+
+TEST(GlassScenePlanes, WhatIsNestedLiesInThePlaneAndThePlaneInWhatIsAboveIt) {
+    GlassScene scene = emptyScene();
+    EXPECT_EQ(scene.push_plane(0, {0, 0, 100, 100}, 0.0f, 0.0f), 0u);
+    const uint32_t outer = scene.push_clip({0, 0, 200, 200}, 20.0f);
+    const uint32_t plane = scene.push_plane(outer, {50, 50, 100, 100}, 0.0f, 0.5f);
+    EXPECT_EQ(scene.clips[plane].parent, outer);
+    EXPECT_FALSE(scene.in_plane(outer));
+    EXPECT_TRUE(scene.in_plane(plane));
+    // The rectangle of the plane is its own: it is not cut by the ones above, which are not in it.
+    const uint32_t inner = scene.push_child_clip(plane, {50, 50, 400, 100});
+    EXPECT_EQ(scene.clips[inner].parent, plane);
+    expectRect(scene.clip_bounds(inner), 50, 50, 400, 100);
+    // One plane at a time.
+    EXPECT_EQ(scene.push_plane(inner, {60, 60, 10, 10}, 0.3f, 0.0f), inner);
+}
+
+// However long the chain, what is in a plane never comes out of it.
+TEST(GlassScenePlanes, AFullChainKeepsThePlane) {
+    GlassScene scene = emptyScene();
+    uint32_t clip = 0;
+    for (uint32_t i = 0; i < kMaxClipChainDepth; ++i) clip = scene.push_child_clip(clip, {0, 0, 200, 200}, 20.0f);
+    const uint32_t plane = scene.push_plane(clip, {50, 50, 100, 100}, 0.2f, 0.0f);
+    clip = plane;
+    for (uint32_t i = 0; i < kMaxClipChainDepth * 2; ++i) {
+        clip = scene.push_child_clip(clip, {50, 50, 100, 100}, i % 3 == 0 ? 0.0f : 10.0f);
+        uint32_t links = 0;
+        bool found = false;
+        for (uint32_t link = clip; link != 0; link = scene.clips[link].parent) {
+            ++links;
+            found = found || link == plane;
+        }
+        EXPECT_LE(links, kMaxClipChainDepth);
+        EXPECT_TRUE(found);
+        EXPECT_EQ(scene.clips[clip].plane, plane);
+    }
+}
+
+// What is drawn is told apart by its tilt, and by nothing about where in the table the plane is.
+TEST(GlassScenePlanes, TheHashFollowsTheTilt) {
+    const auto hashOf = [](float tilt, bool another) {
+        GlassScene scene = emptyScene();
+        if (another) scene.push_clip({0, 0, 10, 10}, 4.0f);
+        QuadInstance q{};
+        q.w = q.h = 100.0f;
+        q.clip_id = scene.push_plane(0, {0, 0, 100, 100}, 0.0f, tilt);
+        scene.push_quad(q);
+        return scene.instance_hash(BatchKind::Quad, 0);
+    };
+    EXPECT_NE(hashOf(0.2f, false), hashOf(0.3f, false));
+    EXPECT_EQ(hashOf(0.2f, false), hashOf(0.2f, true));
 }
 
 // Batches change places only when nothing they draw overlaps, and a turned bar reaches past its box.

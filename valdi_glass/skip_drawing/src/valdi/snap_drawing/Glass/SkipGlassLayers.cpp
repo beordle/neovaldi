@@ -479,6 +479,20 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
             }));
 }
 
+static void bindAnimatedFloat(Valdi::AttributesBindingContext& binder, const char* name, float SkipOpticalState::*member) {
+    binder.bindDoubleAttribute(
+        Valdi::StringCache::getGlobal().makeStringFromLiteral(name),
+        false,
+        makeDoubleAttribute(
+            [name, member](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                animateOrSetFloat(*view, name, member, static_cast<float>(v), ctx);
+                return Valdi::Void();
+            },
+            [name, member](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
+                animateOrSetFloat(*view, name, member, SkipOpticalState().*member, ctx);
+            }));
+}
+
 void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::AttributesBindingContext& binder) {
     // 1. Continuous Superellipse Curvature Exponent
     binder.bindDoubleAttribute(
@@ -625,6 +639,10 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                 view->optical().compositor_layer = valdi_glass::CompositorLayer::Auto;
                 view->setNeedsDisplay();
             }));
+
+    // 5b. Turned out of the surface, in perspective
+    bindAnimatedFloat(binder, "tiltX", &SkipOpticalState::tilt_x);
+    bindAnimatedFloat(binder, "tiltY", &SkipOpticalState::tilt_y);
 
     // 6. Declarative C++ VSync AppleSpring Config
     binder.bindDoubleAttribute(
@@ -820,20 +838,6 @@ Valdi::Ref<Layer> MeshGradientLayerClass::instantiate() {
 void MeshGradientLayerClass::bindAttributes(Valdi::AttributesBindingContext& /*binder*/) {}
 
 // A number of an optical layer, which moves with the animation it is changed in.
-static void bindAnimatedFloat(Valdi::AttributesBindingContext& binder, const char* name, float SkipOpticalState::*member) {
-    binder.bindDoubleAttribute(
-        Valdi::StringCache::getGlobal().makeStringFromLiteral(name),
-        false,
-        makeDoubleAttribute(
-            [name, member](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
-                animateOrSetFloat(*view, name, member, static_cast<float>(v), ctx);
-                return Valdi::Void();
-            },
-            [name, member](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
-                animateOrSetFloat(*view, name, member, SkipOpticalState().*member, ctx);
-            }));
-}
-
 LightLayerClass::LightLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className)
     : ILayerClass(resources, className, className, parentClass, false) {}
 

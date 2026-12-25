@@ -332,6 +332,9 @@ export const ClipRect = Object.freeze({
   PARENT: 6,
   ROTATION: 7,
   CORNERS: 8,
+  PLANE: 9,
+  TILT_X: 10,
+  TILT_Y: 11,
 });
 export const QuadInstance = Object.freeze({
   BYTES: 96,

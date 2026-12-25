@@ -13,6 +13,7 @@
 
 #include "valdi_glass/aurora.hpp"
 #include "valdi_glass/light_transport.hpp"
+#include "valdi_glass/tilt.hpp"
 
 #include "valdi_core/cpp/Interfaces/ILogger.hpp"
 #include "valdi_core/cpp/Utils/LoggerUtils.hpp"
@@ -674,13 +675,21 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     auto* shapeLayer = dynamic_cast<ShapeLayer*>(&layer);
     auto* spinnerLayer = dynamic_cast<SpinnerLayer*>(&layer);
 
+    // A tilted layer lies, with everything in it, in a plane of its own.
+    const valdi_glass::Rect flat = space.bounds(bounds);
+    const uint32_t outerClip = clipId;
+    clipId = outScene.push_plane(clipId, flat, valdi_glass::Tilt::sine(opt.tilt_x), valdi_glass::Tilt::sine(opt.tilt_y));
+    const bool isTilted = outScene.in_plane(clipId);
+
     // 0. Cull what lies outside the active clip. Clip 0 is the viewport, so this also drops
     // layers parked off screen, such as a closed sheet or banner. A layer that clips holds its
     // whole subtree inside its box, so the subtree goes with it; under any other layer the
     // children may reach past the box, and only what the layer draws itself is dropped.
     bool drawsOwnPrimitives = true;
-    if (const auto box = space.bounds(bounds); box.w > 0.01f && box.h > 0.01f) {
-        const valdi_glass::Rect cr = outScene.clip_bounds(clipId);
+    // A plane has no bounds, so the one who is tilted is held against what the plane is in.
+    if (const auto box = clipId != outerClip ? valdi_glass::on_surface(outScene.clips, clipId, flat) : flat;
+        box.w > 0.01f && box.h > 0.01f) {
+        const valdi_glass::Rect cr = outScene.clip_bounds(outerClip);
         const float margin = std::max(kCullMargin, space.length(kCullMargin));
         if (box.x + box.w < cr.x - margin || box.x > cr.x + cr.w + margin ||
             box.y + box.h < cr.y - margin || box.y > cr.y + cr.h + margin) {
@@ -704,7 +713,8 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
     const valdi_glass::PlacedRect surface =
         isUpright ? valdi_glass::PlacedRect{space.place_upright(bounds), 0.0f} : space.place(bounds);
     const valdi_glass::Corners corners = space.corners(localCorners, w, h, isUpright);
-    uint32_t effVibrancy = opt.vibrancy != 0 ? opt.vibrancy : inheritedVibrancy;
+    // Text in a plane does not take its colour from what is behind it on the surface.
+    uint32_t effVibrancy = isTilted ? 0u : opt.vibrancy != 0 ? opt.vibrancy : inheritedVibrancy;
 
     // 1. Direct GPU Dual-Layer ShadowInstance (from Valdi boxShadow OR Apple hasShadow props)
     if (!drawsOwnPrimitives) {
@@ -1070,7 +1080,7 @@ void SkipGlassSceneBuilder::emitChildrenWithGlassFusion(Layer& parent,
         auto kid = parent.getChild(ci);
         if (kid != nullptr && kid->isVisible() &&
             kid->optical().kind == SkipOpticalKind::LiquidGlass &&
-            kid->optical().merge_group > 0) {
+            kid->optical().merge_group > 0 && !outScene.in_plane(childClipId)) {
             uint32_t mg = kid->optical().merge_group;
             auto mgCompLayer = kid->optical().compositor_layer;
             size_t groupStart = ci;

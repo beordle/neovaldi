@@ -27,6 +27,14 @@ export interface OpticalAttributes {
   shadowColor?: string;
   compositorLayer?: CompositorLayer;
   clipToBounds?: boolean;
+  /**
+   * Turns the element, with everything in it, out of the screen about its middle and shows it in
+   * perspective, in degrees up to 80: `tiltX` has the top go away, `tiltY` the right side. A touch
+   * finds what it sees. A tilt inside a tilted element does nothing. Glass keeps bending what is
+   * behind it, where it is seen. Animated like any number.
+   */
+  tiltX?: number;
+  tiltY?: number;
 }
 
 /** Refraction, blur and highlight parameters of a liquid glass surface. */

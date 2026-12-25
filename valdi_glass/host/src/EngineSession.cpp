@@ -394,8 +394,8 @@ private:
 
 // What the kit asks of whichever host runs it, as the native module `glass_kit/src/GlassHostBridge`:
 // to be told of the keys the session did not act on itself, of where the focus ring goes, and of
-// whether the system is set to show less motion; to read the colours of an image; and to have the
-// person choose one, where the platform can. The
+// whether the system is set to show less motion; to read the colours of an image; to have the
+// person choose one, where the platform can; and to be told which screen is up. The
 // kit registers one observer for each; the session calls them from the engine thread, never
 // synchronously across threads. It outlives the session, as the runtime holds it.
 class EngineSession::HostBridge final : public Valdi::SharedPtrRefCountable, public snap::valdi_core::ModuleFactory {
@@ -427,6 +427,18 @@ public:
                                        std::lock_guard<Valdi::Mutex> guard(self->_mutex);
                                        if (self->_focusMover) {
                                            self->_focusMover(callContext.getParameter(0).toInt());
+                                       }
+                                   }
+                                   return Valdi::Value();
+                               })));
+        module.setMapValue("announcePlace",
+                           Valdi::Value(Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+                               [weakSelf = Valdi::weakRef(this)](
+                                   const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                                   if (auto self = weakSelf.lock(); self != nullptr) {
+                                       std::lock_guard<Valdi::Mutex> guard(self->_mutex);
+                                       if (self->_placeListener) {
+                                           self->_placeListener(callContext.getParameter(0).toStringBox());
                                        }
                                    }
                                    return Valdi::Value();
@@ -473,6 +485,12 @@ public:
     void setFocusMover(Valdi::Function<void(int32_t)>&& mover) {
         std::lock_guard<Valdi::Mutex> guard(_mutex);
         _focusMover = std::move(mover);
+    }
+
+    // What `announcePlace` hands the name of the screen, called on whichever thread the app runs on.
+    void setPlaceListener(Valdi::Function<void(const Valdi::StringBox&)>&& listener) {
+        std::lock_guard<Valdi::Mutex> guard(_mutex);
+        _placeListener = std::move(listener);
     }
 
     // What `sampleImage` hands an image, a side in pixels and who is told, called on whichever thread
@@ -592,6 +610,7 @@ private:
     FocusIndicator _indicator;
     bool _reducedMotion = false;
     Valdi::Function<void(int32_t)> _focusMover;
+    Valdi::Function<void(const Valdi::StringBox&)> _placeListener;
     ImageSampler _imageSampler;
     ImagePicker _imagePicker;
     std::atomic<bool> _claimsKeysWhileEditing = false;
@@ -814,6 +833,14 @@ bool EngineSession::boot() {
                                  if (auto* session = link->session) {
                                      session->_focusRequest = nodeId;
                                      session->onNeedsProcessFrame();
+                                 }
+                             }),
+                             false);
+    });
+    _hostBridge->setPlaceListener([dispatcher = _dispatcher, link = _link](const Valdi::StringBox& place) {
+        dispatcher->dispatch(new Valdi::DispatchFunction([link, place]() {
+                                 if (auto* session = link->session) {
+                                     session->_platform->onPlaceChanged(place);
                                  }
                              }),
                              false);

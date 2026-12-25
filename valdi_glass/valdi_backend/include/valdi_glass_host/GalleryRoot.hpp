@@ -8,13 +8,13 @@
 #include <string>
 #include <string_view>
 
-// What every host tells the gallery's root component, and how. A host owns its surface, input
+// What every host tells the app's root component, and how. A host owns its surface, input
 // and window insets; the root component's path and the shape of its view model live here so the
 // hosts cannot drift apart.
 namespace valdi_glass::host {
 
-// The root component of valdi_tsx_app.
-inline constexpr std::string_view kGalleryRootComponent = "TahoeGlassApp@valdi_tsx_app/src/TahoeGlassApp";
+// The root component of valdi_tsx_app, which has the gallery and every other screen in it.
+inline constexpr std::string_view kGalleryRootComponent = "Showroom@valdi_tsx_app/src/showroom/Showroom";
 
 // A window narrower than this gets the phone layout. The desktop layout spends 596 points on its
 // sidebar, its fixed column and its gaps, and the column left over holds cards made for a phone,
@@ -27,6 +27,8 @@ inline bool isCompactWidth(float widthPts) {
 
 struct GalleryRootMetrics {
     std::string_view title;
+    // The screen to begin with, by its name in Showrooms.ts; empty is the gallery.
+    std::string_view screen;
     bool compact = true;
     SafeArea safeArea;
     // How much of the surface's bottom the on-screen keyboard covers, in points. Zero while hidden.
@@ -49,6 +51,7 @@ inline Valdi::Shared<Valdi::ValueConvertible> makeGalleryRootViewModel(const Gal
     };
     auto map = Valdi::makeShared<Valdi::ValueMap>();
     (*map)[STRING_LITERAL("title")] = Valdi::Value(Valdi::StringCache::getGlobal().makeString(metrics.title));
+    (*map)[STRING_LITERAL("screen")] = Valdi::Value(Valdi::StringCache::getGlobal().makeString(metrics.screen));
     (*map)[STRING_LITERAL("compact")] = Valdi::Value(metrics.compact);
     (*map)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(metrics.safeArea.top));
     (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(metrics.safeArea.right));
@@ -59,17 +62,17 @@ inline Valdi::Shared<Valdi::ValueConvertible> makeGalleryRootViewModel(const Gal
     return Valdi::makeShared<ViewModel>(Valdi::Value(map));
 }
 
-// A screen of valdi_tsx_app as the root of an EngineSession (valdi_glass/host): the gallery, or
-// another root component that takes the gallery's view model. `isCompact` decides the phone
+// valdi_tsx_app as the root of an EngineSession (valdi_glass/host). `isCompact` decides the phone
 // layout from the metrics; without one the width decides.
-inline RootSpec appRootSpec(Valdi::StringBox componentPath,
-                            std::string title,
-                            Valdi::Function<bool(const SurfaceMetrics&)> isCompact = {}) {
+inline RootSpec galleryRootSpec(std::string title,
+                                Valdi::Function<bool(const SurfaceMetrics&)> isCompact = {},
+                                std::string screen = {}) {
     return RootSpec{
-        std::move(componentPath),
-        [title = std::move(title), isCompact = std::move(isCompact)](const SurfaceMetrics& metrics) {
+        galleryRootComponentPath(),
+        [title = std::move(title), screen = std::move(screen), isCompact = std::move(isCompact)](const SurfaceMetrics& metrics) {
             return makeGalleryRootViewModel({
                 .title = title,
+                .screen = screen,
                 .compact = isCompact ? isCompact(metrics) : isCompactWidth(metrics.widthPts),
                 .safeArea = metrics.safeArea,
                 .keyboardInset = metrics.keyboardInset,
@@ -77,11 +80,6 @@ inline RootSpec appRootSpec(Valdi::StringBox componentPath,
             });
         },
     };
-}
-
-inline RootSpec galleryRootSpec(std::string title,
-                                Valdi::Function<bool(const SurfaceMetrics&)> isCompact = {}) {
-    return appRootSpec(galleryRootComponentPath(), std::move(title), std::move(isCompact));
 }
 
 } // namespace valdi_glass::host

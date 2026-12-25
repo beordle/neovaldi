@@ -1,4 +1,5 @@
 #include "valdi_glass/scene.hpp"
+#include "valdi_glass/tilt.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -80,28 +81,30 @@ constexpr float kMinRoundedClipRadius = 0.5f;
 // An upright rectangle without corners. Such clips intersect into one; any other keeps a link of
 // its own in the chain.
 bool is_plain_clip(const ClipRect& clip) {
-    return clip.radius <= kMinRoundedClipRadius && clip.rotation == 0.0f;
+    return clip.radius <= kMinRoundedClipRadius && clip.rotation == 0.0f && !is_plane(clip);
 }
+
+// What a plane lets through, being without an edge.
+constexpr Rect kEndless{-1e6f, -1e6f, 2e6f, 2e6f};
+
+// The links that have to be left below a plane: the clip that stands in for a full chain, and one more.
+constexpr uint32_t kLinksUnderPlane = 2;
 
 }  // namespace
 
 uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, Corners corners, float squircle_n, float rotation) {
     if (parent >= clips.size()) parent = 0;
     const Rect bounds = intersect(turned_bounds(r, rotation), clip_chains[parent].bounds);
-    const auto depth_under = [this](uint32_t link) { return link == 0 ? 1u : clip_chains[link].depth + 1u; };
+    const uint32_t plane = clips[parent].plane;
 
     if (corners.radius > kMinRoundedClipRadius || rotation != 0.0f) {
         if (depth_under(parent) > kMaxClipChainDepth) {
-            // The chain is full: its bounding rectangle stands in for it.
-            const Rect parent_bounds = clip_chains[parent].bounds;
-            parent = static_cast<uint32_t>(clips.size());
-            clips.push_back({parent_bounds.x, parent_bounds.y, parent_bounds.w, parent_bounds.h, 0.0f, 4.0f, 0u, 0.0f});
-            clip_chains.push_back({parent_bounds, 1u});
+            parent = push_stand_in(parent);
         }
         // The corners belong to the layer's own rectangle, so it is kept whole and the chain
         // does the cutting.
         const uint32_t id = static_cast<uint32_t>(clips.size());
-        clips.push_back({r.x, r.y, r.w, r.h, corners.radius, squircle_n, parent, rotation, corners.shrink});
+        clips.push_back({r.x, r.y, r.w, r.h, corners.radius, squircle_n, parent, rotation, corners.shrink, plane});
         clip_chains.push_back({bounds, depth_under(parent)});
         return id;
     }
@@ -110,10 +113,34 @@ uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, Corners corners, f
     // it and links to the nearest one that is not. `bounds` already holds the rectangle of the whole
     // chain, so a full chain is dropped without letting anything out of it.
     uint32_t link = is_plain_clip(clips[parent]) ? clips[parent].parent : parent;
-    if (depth_under(link) > kMaxClipChainDepth) link = 0;
+    if (depth_under(link) > kMaxClipChainDepth) link = plane;
     const uint32_t id = static_cast<uint32_t>(clips.size());
-    clips.push_back({bounds.x, bounds.y, bounds.w, bounds.h, 0.0f, squircle_n, link, 0.0f});
+    clips.push_back({bounds.x, bounds.y, bounds.w, bounds.h, 0.0f, squircle_n, link, 0.0f, 0u, plane});
     clip_chains.push_back({bounds, depth_under(link)});
+    return id;
+}
+
+uint32_t GlassScene::depth_under(uint32_t link) const {
+    return link == 0 ? 1u : clip_chains[link].depth + 1u;
+}
+
+// The chain is full: its bounding rectangle stands in for it, in the plane it lies in.
+uint32_t GlassScene::push_stand_in(uint32_t clip) {
+    const Rect bounds = clip_chains[clip].bounds;
+    const uint32_t plane = clips[clip].plane;
+    const uint32_t id = static_cast<uint32_t>(clips.size());
+    clips.push_back({bounds.x, bounds.y, bounds.w, bounds.h, 0.0f, 4.0f, plane, 0.0f, 0u, plane});
+    clip_chains.push_back({bounds, depth_under(plane)});
+    return id;
+}
+
+uint32_t GlassScene::push_plane(uint32_t parent, Rect r, float sin_x, float sin_y) {
+    if (parent >= clips.size()) parent = 0;
+    if ((sin_x == 0.0f && sin_y == 0.0f) || in_plane(parent)) return parent;
+    if (depth_under(parent) + kLinksUnderPlane > kMaxClipChainDepth) parent = push_stand_in(parent);
+    const uint32_t id = static_cast<uint32_t>(clips.size());
+    clips.push_back({r.x, r.y, r.w, r.h, 0.0f, 4.0f, parent, 0.0f, 0u, id, sin_x, sin_y});
+    clip_chains.push_back({kEndless, depth_under(parent)});
     return id;
 }
 
@@ -200,9 +227,10 @@ namespace {
 // glasses in it must not overlap: a glass drawn over another (a lens on its track, an overlay on
 // a card) would have its rim painted over by the body of the one beneath. Such a glass starts a
 // batch of its own, which keeps it in painter order.
-bool overlaps_any(const std::vector<GlassInstance>& glasses, const DrawBatch& batch, const GlassInstance& g) {
+bool overlaps_any(const GlassScene& scene, const DrawBatch& batch, const GlassInstance& glass) {
+    const Rect g = on_surface(scene.clips, glass);
     for (uint32_t i = batch.offset; i < batch.offset + batch.count; ++i) {
-        const GlassInstance& o = glasses[i];
+        const Rect o = on_surface(scene.clips, scene.glasses[i]);
         if (g.x < o.x + o.w && o.x < g.x + g.w && g.y < o.y + o.h && o.y < g.y + g.h) return true;
     }
     return false;
@@ -219,7 +247,7 @@ uint32_t GlassScene::push_glass_bg(const GlassInstance& g) {
         batches.back().offset + batches.back().count == idx &&
         batches.back().offset < glasses.size() &&
         glasses[batches.back().offset].merge_group == g.merge_group &&
-        (g.merge_group != 0 || !overlaps_any(glasses, batches.back(), g))) {
+        (g.merge_group != 0 || !overlaps_any(*this, batches.back(), g))) {
         batches.back().count++;
     } else {
         batches.push_back({BatchKind::GlassBg, idx, 1, 0, layer});
@@ -285,8 +313,8 @@ void GlassScene::dissolve_groups(bool all) {
     };
     std::vector<Drawn> drawn;
 
-    const auto instance_box = [](const auto& i, float pad) {
-        return turned_bounds({i.x - pad, i.y - pad, i.w + pad * 2.0f, i.h + pad * 2.0f}, i.rotation);
+    const auto instance_box = [this](const auto& i, float pad) {
+        return on_surface(clips, i.clip_id, turned_bounds({i.x - pad, i.y - pad, i.w + pad * 2.0f, i.h + pad * 2.0f}, i.rotation));
     };
     const auto collect = [&](const DrawBatch& b) {
         for (uint32_t i = b.offset; i < b.offset + b.count; ++i) {
@@ -383,9 +411,9 @@ void GlassScene::coalesce_disjoint_batches() {
             return {0.0f, 0.0f, viewport_w, viewport_h, true};
         }
         float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-        auto acc = [&](float x, float y, float w, float h, float pad, float rotation = 0.0f) {
-            if (rotation != 0.0f) {
-                const Rect box = turned_bounds({x, y, w, h}, rotation);
+        auto acc = [&](float x, float y, float w, float h, float pad, float rotation = 0.0f, uint32_t clip_id = 0) {
+            if (rotation != 0.0f || in_plane(clip_id)) {
+                const Rect box = on_surface(clips, clip_id, turned_bounds({x, y, w, h}, rotation));
                 x = box.x; y = box.y; w = box.w; h = box.h;
             }
             x0 = std::min(x0, x - pad); y0 = std::min(y0, y - pad);
@@ -394,33 +422,33 @@ void GlassScene::coalesce_disjoint_batches() {
         switch (b.kind) {
             case BatchKind::Shadow:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < shadows.size(); ++k) {
-                    const auto& s = shadows[b.offset + k]; acc(s.x, s.y, s.w, s.h, 36.0f, s.rotation);
+                    const auto& s = shadows[b.offset + k]; acc(s.x, s.y, s.w, s.h, 36.0f, s.rotation, s.clip_id);
                 }
                 break;
             case BatchKind::Quad:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < quads.size(); ++k) {
-                    const auto& q = quads[b.offset + k]; acc(q.x, q.y, q.w, q.h, 4.0f, q.rotation);
+                    const auto& q = quads[b.offset + k]; acc(q.x, q.y, q.w, q.h, 4.0f, q.rotation, q.clip_id);
                 }
                 break;
             case BatchKind::MonoSprite:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < mono_sprites.size(); ++k) {
-                    const auto& sp = mono_sprites[b.offset + k]; acc(sp.x, sp.y, sp.w, sp.h, 2.0f, sp.rotation);
+                    const auto& sp = mono_sprites[b.offset + k]; acc(sp.x, sp.y, sp.w, sp.h, 2.0f, sp.rotation, sp.clip_id);
                 }
                 break;
             case BatchKind::PolySprite:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < poly_sprites.size(); ++k) {
-                    const auto& ps = poly_sprites[b.offset + k]; acc(ps.x, ps.y, ps.w, ps.h, 2.0f, ps.rotation);
+                    const auto& ps = poly_sprites[b.offset + k]; acc(ps.x, ps.y, ps.w, ps.h, 2.0f, ps.rotation, ps.clip_id);
                 }
                 break;
             case BatchKind::Gradient:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < gradients.size(); ++k) {
-                    const auto& gr = gradients[b.offset + k]; acc(gr.x, gr.y, gr.w, gr.h, 2.0f, gr.rotation);
+                    const auto& gr = gradients[b.offset + k]; acc(gr.x, gr.y, gr.w, gr.h, 2.0f, gr.rotation, gr.clip_id);
                 }
                 break;
             case BatchKind::GlassBg:
             case BatchKind::GlassFg:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < glasses.size(); ++k) {
-                    const auto& g = glasses[b.offset + k]; acc(g.x, g.y, g.w, g.h, 24.0f);
+                    const auto& g = glasses[b.offset + k]; acc(g.x, g.y, g.w, g.h, 24.0f, 0.0f, g.clip_id);
                 }
                 break;
             default:
@@ -517,6 +545,7 @@ void hash_clip_chain(ContentHasher& h, const std::vector<ClipRect>& clips, uint3
         ClipRect link = clips[clip];
         clip = link.parent;
         link.parent = 0;
+        link.plane = 0;
         h.value(link);
     }
     h.value(links);
@@ -757,7 +786,7 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
             return r.x <= kSlack && r.x + r.w >= viewport_w - kSlack && r.y <= y && r.y + r.h >= y;
         };
         const auto covers = [this, &spans](const auto& instance) {
-            return instance.w > 0.0f && instance.h > 0.0f && spans({instance.x, instance.y, instance.w, instance.h}) &&
+            return instance.w > 0.0f && instance.h > 0.0f && !in_plane(instance.clip_id) && spans({instance.x, instance.y, instance.w, instance.h}) &&
                    spans(clip_bounds(instance.clip_id));
         };
         const auto at = [this](int i) { return (static_cast<float>(i) + 0.5f) / kSamples * viewport_w; };
@@ -790,7 +819,7 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
                 for (uint32_t k = b.offset; k < b.offset + b.count && k < quads.size(); ++k) {
                     const QuadInstance& q = quads[k];
                     const Rect clip = clip_bounds(q.clip_id);
-                    if (!is_plain_quad(q) || !counts(b.layer, {q.x, q.y, q.w, q.h}, clip)) continue;
+                    if (!is_plain_quad(q) || in_plane(q.clip_id) || !counts(b.layer, {q.x, q.y, q.w, q.h}, clip)) continue;
                     for (int i = 0; i < kSamples; ++i) {
                         if (!within(i, clip) || !in_rounded_rect(at(i), y, q.x, q.y, q.w, q.h, q.radius)) continue;
                         const Vec4 c = plain_quad_color(q, (at(i) - q.x) / q.w, (y - q.y) / q.h);
@@ -802,7 +831,7 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
                 for (uint32_t k = b.offset; k < b.offset + b.count && k < glasses.size(); ++k) {
                     const GlassInstance& g = glasses[k];
                     const Rect clip = clip_bounds(g.clip_id);
-                    if (!counts(b.layer, {g.x, g.y, g.w, g.h}, clip)) continue;
+                    if (in_plane(g.clip_id) || !counts(b.layer, {g.x, g.y, g.w, g.h}, clip)) continue;
                     for (int i = 0; i < kSamples; ++i) {
                         if (!within(i, clip) || !in_rounded_rect(at(i), y, g.x, g.y, g.w, g.h, g.radius)) continue;
                         colors[i] = glass_body_color(g, colors[i], (y - g.y) / g.h);
