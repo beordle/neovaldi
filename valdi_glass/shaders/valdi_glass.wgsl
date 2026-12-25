@@ -1560,6 +1560,19 @@ fn is_ice(flags: u32) -> bool {
     return ((flags >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK) == GLASS_PROFILE_ICE;
 }
 
+fn ice_strip_edge_fade(g: GlassInstance, world_pt: vec2<f32>) -> f32 {
+    // Full-bleed edge-to-edge ice strips (radius <= 0.5) feather smoothly into the backdrop
+    // whenever their top or bottom edge sits inside the viewport; full-screen IceSheets stay 1.0.
+    if (g.radius > 0.5) { return 1.0; }
+    let fade_pts = min(28.0, g.bounds.w * 0.35);
+    if (fade_pts <= 0.5) { return 1.0; }
+    let top_y = g.bounds.y;
+    let bot_y = g.bounds.y + g.bounds.w;
+    let top_fade = select(1.0, smoothstep(0.0, fade_pts, world_pt.y - top_y), top_y > 1.0);
+    let bot_fade = select(1.0, smoothstep(0.0, fade_pts, bot_y - world_pt.y), bot_y < u_glass.viewport_pts.y - 1.0);
+    return top_fade * bot_fade;
+}
+
 // Hollow 4-strip ring vertex shader (24 verts = 8 tris) for GlassBg:
 // Runs the full optical bevel/refraction/shadow shader ONLY on the outer rim of large panels,
 // while the flat interior core [hmin, hmax] is shaded by the ultra-lean ~2KB glass_interior_fs
@@ -1685,8 +1698,9 @@ fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
     let uv_min = u_glass.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
     if (is_ice(g.flags)) {
-        let ice = ice_body(in.uv, in.world_pt, g.roughness, uv_min, uv_max);
-        return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a) + tpdf_ign_dither(in.position.xy), 1.0);
+        let fade = ice_strip_edge_fade(g, in.world_pt);
+        let ice = ice_body(in.uv, in.world_pt, g.roughness * fade, uv_min, uv_max);
+        return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a * fade) + tpdf_ign_dither(in.position.xy), 1.0);
     }
     let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
@@ -1944,8 +1958,9 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         return vec4<f32>(trans_rgb * mix(0.68, 0.32, bright_sh) * sh_a, sh_a) * clip_cov;
     }
     if (OPT_GLASS_EXTENDED && profile_mode == GLASS_PROFILE_ICE) {
-        let ice = ice_body(in.uv, in.world_pt, g.roughness, uv_min, uv_max);
-        return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a) + tpdf_ign_dither(in.position.xy), 1.0) * (cov * clip_cov);
+        let fade = ice_strip_edge_fade(g, in.world_pt);
+        let ice = ice_body(in.uv, in.world_pt, g.roughness * fade, uv_min, uv_max);
+        return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a * fade) + tpdf_ign_dither(in.position.xy), 1.0) * (cov * clip_cov);
     }
     let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
