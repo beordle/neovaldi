@@ -9,7 +9,9 @@ import { GlassTextArea } from 'glass_kit/src/GlassTextArea';
 import { darkGlassTheme, GlassTheme, lightGlassTheme } from 'glass_kit/src/GlassTheme';
 import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
+import { ElementRef } from 'valdi_core/src/ElementRef';
 import { systemFont, systemMediumFont, systemSemiboldFont } from 'valdi_core/src/SystemFont';
+import type { ScrollViewInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 
 /**
  * @ViewModel
@@ -79,6 +81,7 @@ interface LightVelaState {
   activeTab: string;
   draftText: string;
   localChatId: string | null;
+  showJumpToLatest: boolean;
 }
 
 const TABS: Array<{ id: string; item: GlassTabBarItem }> = [
@@ -131,15 +134,74 @@ function parseRoot(raw?: string): ParsedRoot {
  */
 export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewModel, LightVelaState> {
   private readonly themeStore = new GlassThemeStore(lightGlassTheme());
+  private readonly chatScrollRef = new ElementRef<ScrollViewInteractive>();
   private currentTheme: GlassTheme = lightGlassTheme();
   private lastDark: boolean | null = null;
   private lastSnapshotChatId: string | null = null;
+  private chatViewportHeight = 0;
+  private chatContentHeight = 0;
+  private chatOffsetY = 0;
+  private chatFollowing = true;
 
   state: LightVelaState = {
     inConversation: false,
     activeTab: 'chat',
     draftText: '',
     localChatId: null,
+    showJumpToLatest: false,
+  };
+
+  private get maxChatOffset(): number {
+    return Math.max(0, this.chatContentHeight - this.chatViewportHeight);
+  }
+
+  private scrollToLatest(animated: boolean): void {
+    const el = this.chatScrollRef.single();
+    const y = this.maxChatOffset;
+    this.chatFollowing = true;
+    this.chatOffsetY = y;
+    if (this.state.showJumpToLatest) {
+      this.setState({ showJumpToLatest: false });
+    }
+    if (!el) return;
+    const targetY = el.getAttribute('contentOffsetY') === y ? y + 0.01 : y;
+    el.setAttributes({ contentOffsetX: 0, contentOffsetY: targetY, contentOffsetAnimated: animated });
+  }
+
+  private updateJumpState(): void {
+    const dist = this.maxChatOffset - this.chatOffsetY;
+    const show = this.maxChatOffset > 24 && dist > 80;
+    if (dist <= 80) this.chatFollowing = true;
+    if (show !== this.state.showJumpToLatest) {
+      this.setState({ showJumpToLatest: show });
+    }
+  }
+
+  private handleChatScroll = (event: { y: number }): void => {
+    const prevY = this.chatOffsetY;
+    this.chatOffsetY = event.y;
+    if (event.y < Math.min(prevY, this.maxChatOffset) - 4) {
+      this.chatFollowing = false;
+    }
+    this.updateJumpState();
+  };
+
+  private handleChatLayout = (frame: { height: number }): void => {
+    if (frame.height > 0 && frame.height !== this.chatViewportHeight) {
+      this.chatViewportHeight = frame.height;
+      if (this.chatFollowing) this.scrollToLatest(false);
+      else this.updateJumpState();
+    }
+  };
+
+  private handleChatContentSize = (size: { height: number }): void => {
+    const prevMax = this.maxChatOffset;
+    this.chatContentHeight = size.height;
+    if (this.maxChatOffset > 0 && (this.chatFollowing || prevMax - this.chatOffsetY <= 80)) {
+      this.scrollToLatest(prevMax > 0);
+    } else {
+      this.updateJumpState();
+    }
   };
 
   private emitCommand(cmd: Record<string, unknown>): void {
@@ -301,6 +363,19 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
             onTap={this.handleOpenSettings}
           />
         </view>
+
+        {/* 3.5 Floating Jump-to-Latest Liquid Glass Droplet fused with composer via mergeGroup=1 */}
+        {inConv && this.state.showJumpToLatest ? (
+          <view position="absolute" right={16} bottom={composerBottom + 60}>
+            <GlassPillButton
+              label="跳到最新"
+              icon="chevronDown"
+              role="accent"
+              mergeGroup={1}
+              onTap={() => this.scrollToLatest(true)}
+            />
+          </view>
+        ) : null}
 
         {/* 4. Floating Bottom Chrome: GlassTextArea Composer (in chat) or GlassTabBar (in top tabs) */}
         {inConv ? (
@@ -480,7 +555,17 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
     dark: boolean,
   ): void {
     const items = snap.chatItems ?? [];
-    <scroll width="100%" height="100%" showsVerticalScrollIndicator={false}>
+    <scroll
+      ref={this.chatScrollRef}
+      width="100%"
+      height="100%"
+      showsVerticalScrollIndicator={false}
+      bounces={true}
+      onLayout={this.handleChatLayout}
+      onContentSizeChange={this.handleChatContentSize}
+      onScroll={this.handleChatScroll}
+      onScrollEnd={this.handleChatScroll}
+    >
       <view
         width="100%"
         paddingTop={topPad + 8}
