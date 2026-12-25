@@ -60,6 +60,25 @@ export {
 export type { GlassDate, GlassDateLimits, GlassMonth, GlassWeekday } from './GlassDate';
 export { GlassCommandPalette } from './GlassCommandPalette';
 export type { GlassCommandPaletteViewModel } from './GlassCommandPalette';
+export { GlassCoverFlow } from './GlassCoverFlow';
+export type { GlassCoverFlowViewModel } from './GlassCoverFlow';
+export {
+  GLASS_COVER_FLOW_PALETTES,
+  computeCoverFlowLayout,
+  coverFlowCardPose,
+  coverFlowMonogram,
+  coverFlowNearestIndex,
+  coverFlowPaletteFor,
+  coverFlowProjectedIndex,
+} from './GlassCoverFlowMath';
+export type {
+  GlassCoverFlowItem,
+  GlassCoverFlowLayout,
+  GlassCoverFlowLayoutOptions,
+  GlassCoverFlowPalette,
+  GlassCoverFlowPose,
+  GlassCoverFlowPoseOptions,
+} from './GlassCoverFlowMath';
 export { commandScore, placeCommands, rankCommands } from './GlassCommands';
 export type { GlassCommand, GlassCommandGroup, GlassCommandPlace } from './GlassCommands';
 export { GlassDeferred } from './GlassDeferred';
