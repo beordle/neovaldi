@@ -18,6 +18,9 @@ Animation::Animation(Duration duration, InterpolationFunction&& interpolationFun
 Animation::~Animation() = default;
 
 bool Animation::run(Layer& layer, Duration delta) {
+    if (!_applier) {
+        return true;
+    }
     if (!_started) {
         _applier(layer, 0.0);
         _started = true;
