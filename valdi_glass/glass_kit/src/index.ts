@@ -112,6 +112,25 @@ export type { GlassListMove } from './GlassListKeys';
 export { GlassListScroll } from './GlassListScroll';
 export { GlassMaterials } from './GlassMaterials';
 export type { GlassMaterialName } from './GlassMaterials';
+export {
+  GlassGeometryNamespace,
+  MATCHED_SPRING_LIQUID,
+  MATCHED_SPRING_SNAPPY,
+  createRectSpring,
+  rectSpringSettled,
+  stepRectSpring,
+} from './GlassMatchedGeometry';
+export type {
+  ActiveMatchedFlight,
+  GeometryNamespaceSnapshot,
+  MatchedAnchor,
+  MatchedFlightRequest,
+  MatchedSpringConfig,
+  MatchedWaypoint,
+  RectSpringState,
+} from './GlassMatchedGeometry';
+export { GlassMatchedPortal } from './GlassMatchedPortal';
+export type { GlassMatchedPortalViewModel, MatchedPortalFrame } from './GlassMatchedPortal';
 export { GlassMenuRow } from './GlassMenuRow';
 export type { GlassMenuRowViewModel } from './GlassMenuRow';
 export {
