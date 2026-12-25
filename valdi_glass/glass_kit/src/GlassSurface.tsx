@@ -2,8 +2,11 @@ import { Component } from 'valdi_core/src/Component';
 import { GlassElementRef } from './GlassFocusKeys';
 import { PressableComponent } from './GlassPress';
 import {
+  AuroraViewModel,
+  IceViewModel,
   JfaGlassViewModel,
   LiquidGlassViewModel,
+  LightBeamViewModel,
   MeshGradientViewModel,
   OpticalViewModel,
   VariableBlurViewModel,
@@ -16,6 +19,8 @@ const LIQUID_GLASS_CLASS = 'LiquidGlassView';
 const JFA_GLASS_CLASS = 'JfaGlassView';
 const VARIABLE_BLUR_CLASS = 'ValdiVariableBlurView';
 const MESH_GRADIENT_CLASS = 'ValdiMeshGradientView';
+const LIGHT_BEAM_CLASS = 'ValdiLightView';
+const AURORA_CLASS = 'ValdiAuroraView';
 
 /** A plain container that can carry gradients, shadows and compositor layer routing. */
 export class OpticalView extends Component<OpticalViewModel> {
@@ -165,5 +170,51 @@ export class MeshGradient extends Component<MeshGradientViewModel> {
     >
       <slot />
     </custom-view>;
+  }
+}
+
+/** A beam of light that the glasses drawn before it bend, split and carry. It takes no touches. */
+export class LightBeam extends Component<LightBeamViewModel> {
+  onRender(): void {
+    const { children, ...attributes } = this.viewModel;
+    <custom-view
+      iosClass={LIGHT_BEAM_CLASS}
+      androidClass={LIGHT_BEAM_CLASS}
+      macosClass={LIGHT_BEAM_CLASS}
+      {...attributes}
+    />;
+  }
+}
+
+/** Northern lights over the whole element. It takes no touches. */
+export class Aurora extends Component<AuroraViewModel> {
+  onRender(): void {
+    const { children, ...attributes } = this.viewModel;
+    <custom-view iosClass={AURORA_CLASS} androidClass={AURORA_CLASS} macosClass={AURORA_CLASS} {...attributes} />;
+  }
+}
+
+/**
+ * A sheet of ice over whatever is drawn before it. It is for backgrounds: laid over one in the
+ * `background` layer it becomes a part of it, which is drawn once and kept, and the glass above
+ * bends and blurs the ice as it would any wallpaper.
+ */
+export class IceSheet extends Component<IceViewModel> {
+  onRender(): void {
+    const { children, frozen = 1, ...attributes } = this.viewModel;
+    <LiquidGlass
+      compositorLayer="background"
+      {...attributes}
+      glassMaterial="ice"
+      glassMode="frosted"
+      glassRoughness={frozen}
+      glassTint="#00000000"
+      refractStrength={0}
+      rimIntensity={0}
+      innerShadowStrength={0}
+      outerStrokeAlpha={0}
+      hasShadow={false}
+      touchEnabled={false}
+    />;
   }
 }

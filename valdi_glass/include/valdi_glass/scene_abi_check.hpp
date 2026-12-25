@@ -30,7 +30,7 @@ VALDI_GLASS_ABI_MEMBER(ClipRect, _pad0, uint32_t, 36);
 VALDI_GLASS_ABI_MEMBER(ClipRect, _pad1, uint32_t, 40);
 VALDI_GLASS_ABI_MEMBER(ClipRect, _pad2, uint32_t, 44);
 
-VALDI_GLASS_ABI_STRUCT(QuadInstance, 112);
+VALDI_GLASS_ABI_STRUCT(QuadInstance, 96);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, x, float, 0);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, y, float, 4);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, w, float, 8);
@@ -51,14 +51,10 @@ VALDI_GLASS_ABI_MEMBER(QuadInstance, radius, float, 64);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, squircle_n, float, 68);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, rotation, float, 72);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, edge_width, float, 76);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, aura_burst_u, float, 80);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, aura_burst_v, float, 84);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, aura_burst_radius, float, 88);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, aura_power, float, 92);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, clip_id, uint32_t, 96);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, flags, uint32_t, 100);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, corners, uint32_t, 104);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, _pad0, uint32_t, 108);
+VALDI_GLASS_ABI_MEMBER(QuadInstance, clip_id, uint32_t, 80);
+VALDI_GLASS_ABI_MEMBER(QuadInstance, flags, uint32_t, 84);
+VALDI_GLASS_ABI_MEMBER(QuadInstance, corners, uint32_t, 88);
+VALDI_GLASS_ABI_MEMBER(QuadInstance, _pad0, uint32_t, 92);
 
 VALDI_GLASS_ABI_STRUCT(ShadowInstance, 64);
 VALDI_GLASS_ABI_MEMBER(ShadowInstance, x, float, 0);

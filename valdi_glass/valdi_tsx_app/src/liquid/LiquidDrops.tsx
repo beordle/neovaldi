@@ -36,6 +36,8 @@ export interface DropOptions {
   accessibilityLabel?: string;
   /** Drawn on the drop in place of a label. */
   content?: () => void;
+  /** The drops it fuses with, if not with all the others. */
+  group?: number;
   /** Half the shorter side unless given. */
   borderRadius?: number;
 }
@@ -94,7 +96,7 @@ export abstract class LiquidDrops<State extends object, ViewModel extends Liquid
     <LiquidGlass
       key={key}
       {...surfaces[role]}
-      mergeGroup={DROPS}
+      mergeGroup={options.group ?? DROPS}
       position="absolute"
       {...rect}
       borderRadius={options.borderRadius ?? pillRadius(Math.min(rect.height, rect.width))}

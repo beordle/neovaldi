@@ -21,8 +21,6 @@ export interface OpticalAttributes {
   backgroundColorEnd?: string;
   /** Gradient angle in degrees. */
   gradAngle?: number;
-  /** Draws the animated focus glow around the element. */
-  aiAura?: boolean;
   hasShadow?: boolean;
   shadowBlur?: number;
   shadowOffsetY?: number;
@@ -99,6 +97,70 @@ export interface JfaGlassViewModel extends LiquidGlassViewModel {
 export interface VariableBlurViewModel extends OpticalViewModel {
   /** Blur pyramid level reached at the far edge of the gradient. */
   varBlurMaxLod?: number;
+}
+
+/**
+ * A beam of light that starts in the middle of the element and goes through the glasses drawn before
+ * it: it bends, is reflected, stays inside where it is too oblique to get out, and follows the necks
+ * between glasses that have fused. Lengths are in points, angles in degrees.
+ */
+export interface LightBeamViewModel extends OpticalViewModel {
+  lightColor?: string;
+  /** How bright the whole beam is, shared among its rays. */
+  lightPower?: number;
+  /** Where it goes: 0 to the right, 90 down. */
+  lightAngle?: number;
+  /** How wide it starts. */
+  lightAperture?: number;
+  /** The angle between its outermost rays. */
+  lightSpread?: number;
+  /** How wide one ray is drawn, to where it has faded to 1/e². */
+  lightWaist?: number;
+  lightRays?: number;
+  /** How many wavelengths it is made of; 1 is a laser, which glass does not fan out. */
+  lightBands?: number;
+  /** The refractive index of the glass, 1.5 unless given. */
+  lightIndex?: number;
+  /** How much the index differs from one wavelength to another: Cauchy's B, in µm². Flint glass has 0.013. */
+  lightDispersion?: number;
+  /** What the glass keeps of it over 100 points, as the exponent of Beer and Lambert's law. */
+  lightAbsorption?: number;
+  /** How far the light has come, as an optical path: a point of glass counts for as many as its index. */
+  lightReach?: number;
+  /** The length of a pulse that ends where the light has come to; 0 for a beam lit all the way. */
+  lightLength?: number;
+  /** Over what distance the beam widens by √2; 0 for one that does not. */
+  lightRayleigh?: number;
+  /** How much the light hides of what is behind it: 0 adds to it, which cannot be seen on white. */
+  lightCover?: number;
+  /** The light of a hot body, in kelvin, tinted by `lightColor`. */
+  lightTemperature?: number;
+  /** For how many seconds that body has been cooling. */
+  lightAge?: number;
+  /** Whether glass is in its way at all, which it is unless this is false. */
+  lightThroughGlass?: boolean;
+}
+
+/**
+ * Northern lights over the whole element, on whatever is behind it, which is best dark: rays of the
+ * lines oxygen and nitrogen shine in, each at the height it does. They stand still while
+ * `auroraTime` does, and cost nothing then.
+ */
+export interface AuroraViewModel extends OpticalViewModel {
+  /** In seconds; animate it linearly for the curtain to drift. */
+  auroraTime?: number;
+  /** 0 is a dark sky, 1 a storm, which reaches lower and has a violet hem. */
+  auroraEnergy?: number;
+  /** Where the field is disturbed, in points from the element's top left. */
+  auroraTouchX?: number;
+  auroraTouchY?: number;
+  /** How much it is, 0 to 1: the rays are drawn there and grow brighter. */
+  auroraPull?: number;
+}
+
+export interface IceViewModel extends OpticalViewModel {
+  /** How much of it has frozen, 0 (nothing to see) to 1, which it is unless given. It comes over the backdrop in patches. */
+  frozen?: number;
 }
 
 export interface MeshGradientViewModel extends OpticalViewModel {

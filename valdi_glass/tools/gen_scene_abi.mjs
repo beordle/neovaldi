@@ -484,7 +484,7 @@ function checkWgsl() {
   }
   // What a quad draws is in its flags too. A width's sign, a curvature near some number or an
   // angle below some number would be a second, unwritten way to say it.
-  for (const m of code.matchAll(/\b(?:q|in)\.(?:edge_width|squircle_n|rotation|radius|aura_power|params\.[xyzw])\s*<\s*-?[\d.]+/g)) {
+  for (const m of code.matchAll(/\b(?:q|in)\.(?:edge_width|squircle_n|rotation|radius|params\.[xyzw])\s*<\s*-?[\d.]+/g)) {
     problem(rel, `"${m[0]}" decides a quad's mode from a magnitude; read the Mode, DiagonalGradient or Keycap bits of its flags`);
   }
   for (const m of code.matchAll(/abs\(\s*(?:q|in)\.[\w.]+\s*-\s*[\d.]+\s*\)\s*<\s*[\d.]+/g)) {

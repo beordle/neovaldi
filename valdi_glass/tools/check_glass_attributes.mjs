@@ -13,8 +13,11 @@ const bound = readFileSync(join(root, 'skip_drawing/src/valdi/snap_drawing/Glass
 const declaredNames = new Set([...declared.matchAll(/^\s+([a-zA-Z]+)\??:/gm)].map(m => m[1]));
 const boundNames = new Set([
   ...[...bound.matchAll(/STRING_LITERAL\("([A-Za-z]+)"\)/g)].map(m => m[1]),
-  ...[...bound.matchAll(/bindAnimFloat\("([A-Za-z]+)"/g)].map(m => m[1]),
+  ...[...bound.matchAll(/bindAnim(?:atedFloat\(binder, |Float\()"([A-Za-z]+)"/g)].map(m => m[1]),
 ]);
+
+// Properties of a kit component that it turns into attributes itself.
+const COMPONENT_ONLY = new Set(['frozen']);
 
 // Bound by the engine and deliberately not part of the component library's attributes.
 const ENGINE_ONLY = new Set([
@@ -27,7 +30,7 @@ const ENGINE_ONLY = new Set([
   'springBounce',
 ]);
 
-const notBound = [...declaredNames].filter(name => !boundNames.has(name)).sort();
+const notBound = [...declaredNames].filter(name => !boundNames.has(name) && !COMPONENT_ONLY.has(name)).sort();
 const notDeclared = [...boundNames].filter(name => !declaredNames.has(name) && !ENGINE_ONLY.has(name)).sort();
 const staleExceptions = [...ENGINE_ONLY].filter(name => !boundNames.has(name) || declaredNames.has(name)).sort();
 

@@ -53,7 +53,7 @@ export const QuadVariant = Object.freeze({
 export const QuadMode = Object.freeze({
   Fill: 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
   Glow: 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
-  Aura: 2, // a Glow in the moving colours of the aura, as strong as `aura_power`, with the ring `aura_burst_*` describes
+  Beam: 2, // a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone
 });
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -125,6 +125,7 @@ export const GlassProfile = Object.freeze({
   Opal: 2,
   Acrylic: 3,
   Vinyl: 4,
+  Ice: 5,
 });
 
 // How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens
@@ -333,8 +334,8 @@ export const ClipRect = Object.freeze({
   CORNERS: 8,
 });
 export const QuadInstance = Object.freeze({
-  BYTES: 112,
-  WORDS: 28,
+  BYTES: 96,
+  WORDS: 24,
   X: 0,
   Y: 1,
   W: 2,
@@ -355,13 +356,9 @@ export const QuadInstance = Object.freeze({
   SQUIRCLE_N: 17,
   ROTATION: 18,
   EDGE_WIDTH: 19,
-  AURA_BURST_U: 20,
-  AURA_BURST_V: 21,
-  AURA_BURST_RADIUS: 22,
-  AURA_POWER: 23,
-  CLIP_ID: 24,
-  FLAGS: 25,
-  CORNERS: 26,
+  CLIP_ID: 20,
+  FLAGS: 21,
+  CORNERS: 22,
 });
 export const ShadowInstance = Object.freeze({
   BYTES: 64,
@@ -549,7 +546,7 @@ export const FrameUniforms = Object.freeze({
   VIEWPORT_PTS: 0, // vec2<f32>
   INV_VIEWPORT_PTS: 2, // vec2<f32>
   SCALE_FACTOR: 4,
-  TIME_SEC: 5, // 0 on every renderer: a frame is a picture of its scene alone, which is what lets a plan keep layers. Only the aura of quad_fs reads it; a scene that animates states the time in its instances (MeshGradientInstance.time_sec)
+  TIME_SEC: 5, // 0 on every renderer: a frame is a picture of its scene alone, which is what lets a plan keep layers. No stage reads it; a scene that animates states the time in its instances (MeshGradientInstance.time_sec)
   POINTER_UV: 6, // vec2<f32>
 });
 export const BlurParams = Object.freeze({

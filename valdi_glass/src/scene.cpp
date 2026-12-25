@@ -125,7 +125,9 @@ static CompositorLayer resolve_batch_layer(GlassScene& sc, BatchKind kind) {
     bool is_glass_like = (kind == BatchKind::GlassBg || kind == BatchKind::GlassFg ||
                           kind == BatchKind::JfaGlass || kind == BatchKind::VariableBlur);
     if (sc.active_layer != CompositorLayer::Auto) {
-        if (is_glass_like && sc.active_layer == CompositorLayer::Background) {
+        // Glass is made for what floats over a background; of the kinds of it, only a plain glass can
+        // be a part of one, and is when it is put there: a wallpaper under ice.
+        if (is_glass_like && sc.active_layer == CompositorLayer::Background && kind != BatchKind::GlassBg && kind != BatchKind::GlassFg) {
             return CompositorLayer::Content;
         }
         return sc.active_layer;
@@ -298,7 +300,7 @@ void GlassScene::dissolve_groups(bool all) {
                 }
                 case BatchKind::Quad: {
                     const QuadInstance& q = quads[i];
-                    drawn.push_back({instance_box(q, quad_mode(q) == QuadMode::Fill ? 0.0f : q.edge_width * 1.65f), false});
+                    drawn.push_back({instance_box(q, quad_mode(q) == QuadMode::Fill ? 0.0f : q.edge_width), false});
                     break;
                 }
                 // Glyphs beside each other may touch, and no one sees where.
@@ -608,7 +610,11 @@ uint64_t GlassScene::background_hash() const {
             case BatchKind::PolySprite: hash_range(poly_sprites, b); break;
             case BatchKind::MeshGradient: hash_range(mesh_grads, b); break;
             case BatchKind::Gradient: hash_range(gradients, b); break;
-            // Glass and blur never resolve to the Background layer.
+            // It reads only what is drawn before it, which is hashed here too. The pointer lights it as
+            // it was when the background was drawn: a background does not follow the pointer.
+            case BatchKind::GlassBg:
+            case BatchKind::GlassFg: hash_range(glasses, b); break;
+            // Blur and shaped glass never resolve to the Background layer.
             default: return 0;
         }
     }

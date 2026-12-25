@@ -1534,7 +1534,8 @@ private:
                         }
                         if (overlaps_earlier) break;
                     }
-                    if (overlaps_earlier && cleared) {
+                    // So must a glass of the background itself, which has no captured background to read yet.
+                    if ((overlaps_earlier || gb.layer == CompositorLayer::Background) && cleared) {
                         RhiRect local_roi = compute_glass_roi_px(batches, bi, bi + 1, scene, px_w, px_h);
                         capture_and_blur_into(enc, target_rt, rt_overlay_mip_, px_w, px_h, snap_y_uv, local_roi, /*full_mip0=*/false);
                         overlay_mip_valid_ = false;

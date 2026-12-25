@@ -11,6 +11,8 @@ cc_library(
         "src/emoji_sprites.cpp",
         "src/frame_plan.cpp",
         "src/image_textures.cpp",
+        "src/aurora.cpp",
+        "src/light_transport.cpp",
         "src/scene.cpp",
         "src/svg_rasterizer.cpp",
         "src/text_atlas.cpp",
@@ -22,6 +24,8 @@ cc_library(
         "include/valdi_glass/frame_plan.hpp",
         "include/valdi_glass/image_textures.hpp",
         "include/valdi_glass/layer_space.hpp",
+        "include/valdi_glass/aurora.hpp",
+        "include/valdi_glass/light_transport.hpp",
         "include/valdi_glass/scene.hpp",
         # Generated from abi/scene_abi.json by tools/gen_scene_abi.mjs.
         "include/valdi_glass/scene_abi.hpp",
@@ -43,6 +47,29 @@ cc_test(
     deps = [
         ":valdi_glass_scene",
         "//valdi_glass/skip_drawing:skip_glass_optical",
+        "@gtest//:gtest_main",
+    ],
+)
+
+# Light among glasses, held against the laws of optics.
+cc_test(
+    name = "aurora_test",
+    size = "small",
+    srcs = ["tests/aurora_test.cpp"],
+    copts = ["-std=c++20"],
+    deps = [
+        ":valdi_glass_scene",
+        "@gtest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "light_transport_test",
+    size = "small",
+    srcs = ["tests/light_transport_test.cpp"],
+    copts = ["-std=c++20"],
+    deps = [
+        ":valdi_glass_scene",
         "@gtest//:gtest_main",
     ],
 )

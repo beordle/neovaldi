@@ -39,6 +39,7 @@ const GLASS_PROFILE_CRYSTAL: u32 = 1u;
 const GLASS_PROFILE_OPAL: u32 = 2u;
 const GLASS_PROFILE_ACRYLIC: u32 = 3u;
 const GLASS_PROFILE_VINYL: u32 = 4u;
+const GLASS_PROFILE_ICE: u32 = 5u;
 const JFA_SHAPE_GLYPH_MASK: u32 = 0u;
 const JFA_SHAPE_HEART: u32 = 2u;
 // QuadInstance.flags (QuadFlags in abi/scene_abi.json): what a quad draws is stated there by the
@@ -48,7 +49,7 @@ const QUAD_FLAG_MODE_MASK: u32 = 3u;
 const QUAD_FLAG_DIAGONAL_GRADIENT_BIT: u32 = 4u;
 const QUAD_FLAG_KEYCAP_BIT: u32 = 8u;
 const QUAD_MODE_FILL: u32 = 0u;
-const QUAD_MODE_AURA: u32 = 2u;
+const QUAD_MODE_BEAM: u32 = 2u;
 const GRADIENT_FLAG_STOPS_MASK: u32 = 15u;
 const GRADIENT_FLAG_RADIAL_BIT: u32 = 16u;
 const GRADIENT_FLAG_MASKED_BIT: u32 = 32u;
@@ -124,9 +125,6 @@ struct QuadInstance {
     squircle_n: f32,
     rotation: f32,
     edge_width: f32,
-    aura_burst_center: vec2<f32>,
-    aura_burst_radius: f32,
-    aura_power: f32,
     clip_id: u32,
     flags: u32,
     corners: u32,
@@ -498,34 +496,22 @@ fn apple_soft_rim_alpha(dist_px: f32, rim_width: f32, body_alpha: f32) -> f32 {
     return soft_a * cutout;
 }
 
-// Apple SiriUICore IntelligentLightMacFrag: exact 6-light plasma aura (zero textures!)
-fn eval_apple_intelligence_aura(uv: vec2<f32>, time: f32, power: f32) -> vec3<f32> {
-    let p = uv * 2.0 - vec2<f32>(1.0);
-    let l0 = vec2<f32>(sin(time * 0.85) * 0.85,        cos(time * 0.63) * 0.85);
-    let l1 = vec2<f32>(cos(time * 0.71 + 2.1) * 0.85,  sin(time * 0.92 + 1.0) * 0.85);
-    let l2 = vec2<f32>(sin(time * 0.64 + 4.2) * 0.85,  cos(time * 0.78 + 3.1) * 0.85);
-    let l3 = -l0 * 0.9;
-    let l4 = -l1 * 0.9;
-    let l5 = -l2 * 0.9;
-    let d0 = vec3<f32>(length(l0 - p), length(l1 - p), length(l2 - p));
-    let d1 = vec3<f32>(length(l3 - p), length(l4 - p), length(l5 - p));
-    let e0 = pow(max(vec3<f32>(2.0) - d0, vec3<f32>(0.0)), vec3<f32>(2.0));
-    let e1 = pow(max(vec3<f32>(2.0) - d1, vec3<f32>(0.0)), vec3<f32>(2.0));
-    let e = (e0 + e1) * mix(2.5, 3.5, clamp(power, 0.0, 1.0));
-    var col = e.x * vec3<f32>(1.0, 0.176514, 0.333252)
-            + e.y * vec3<f32>(0.250977, 1.0, 0.639160)
-            + e.z * vec3<f32>(0.0, 0.478027, 1.0);
-    col = pow(max(col * 0.03, vec3<f32>(1e-5)), vec3<f32>(0.45459));
-    let luma = dot(col, vec3<f32>(0.2125, 0.7153, 0.0721));
-    col = mix(vec3<f32>(luma), col, 3.0);
-    return min(col, vec3<f32>(0.70)) + max(col - vec3<f32>(0.70), vec3<f32>(0.0)) * 0.30;
+// The share of a point `x` along a line of half length `hl` that a Gaussian of `sigma` lights: the
+// line smeared by it. Two lines that meet add up to one, so a joint is neither bright nor dark.
+fn lit_length(x: f32, hl: f32, sigma: f32) -> f32 {
+    return gaussian_erfc_poly(x - hl, sigma) - gaussian_erfc_poly(x + hl, sigma);
 }
 
-// Apple SiriUICore EdgeLightFragment2: quadratic-smooth expanding shockwave ring
-fn eval_edge_shockwave(uv: vec2<f32>, burst_center: vec2<f32>, radius: f32) -> f32 {
-    let q = 1.0 - pow(3.0 * (length(uv - burst_center) - radius), 2.0);
-    let m = max(0.0, q);
-    return m * m;
+// How bright a beam is at `p`, whose line runs along x for `hl` to both sides of the middle, and
+// which has faded out at `reach` from it: the Gaussian profile of a laser, and the wide faint one of
+// the light that scatters out of it.
+const BEAM_SCATTER: f32 = 0.09;
+fn beam_intensity(p: vec2<f32>, hl: f32, reach: f32) -> f32 {
+    let halo = reach / 3.0;
+    let core = halo * 0.25;
+    let sigma = vec2<f32>(core, halo);
+    let across = exp(-0.5 * p.y * p.y / (sigma * sigma));
+    return across.x * lit_length(p.x, hl, core) + BEAM_SCATTER * across.y * lit_length(p.x, hl, halo);
 }
 
 // Apple QuartzCore asg_frag_lph: zero-exp 7th-order even Horner subpixel Gaussian weight
@@ -596,12 +582,11 @@ struct QuadOut {
     @location(3) fill: vec4<f32>,
     @location(4) fill2: vec4<f32>,
     @location(5) edge_color: vec4<f32>,
-    @location(6) params: vec4<f32>,
+    @location(6) params: vec3<f32>,
     @location(7) inv_scale: f32,
     @location(8) @interpolate(flat) clip_id: u32,
     @location(9) @interpolate(flat) flags: u32,
-    @location(10) @interpolate(flat) aura_burst: vec3<f32>,
-    @location(11) @interpolate(flat) corners: u32,
+    @location(10) @interpolate(flat) corners: u32,
 };
 
 // What a quad draws (QUAD_MODE_*), from its flags.
@@ -613,10 +598,9 @@ fn quad_mode_of(flags: u32) -> u32 {
 fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> QuadOut {
     let q = s_quads[iid];
     let c = quad_corner(vid);
-    // A fill reaches its outline; a glow reaches edge_width past it, an aura's ring 1.65 times that.
+    // A fill reaches its outline; a glow and a beam reach edge_width past it.
     let quad_mode = quad_mode_of(q.flags);
-    let glow_mul = select(1.0, 1.65, quad_mode == QUAD_MODE_AURA);
-    let pad = select(q.edge_width * glow_mul + 2.0, 1.5, quad_mode == QUAD_MODE_FILL);
+    let pad = select(q.edge_width + 2.0, 1.5, quad_mode == QUAD_MODE_FILL);
     let center = q.bounds.xy + q.bounds.zw * 0.5;
     let local = (c - vec2<f32>(0.5)) * (q.bounds.zw + vec2<f32>(pad * 2.0));
     let pos = center + rot2(local, q.rotation);
@@ -628,11 +612,10 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     o.fill = q.fill;
     o.fill2 = q.fill2;
     o.edge_color = q.edge_color;
-    o.params = vec4<f32>(q.radius, q.edge_width, max(q.squircle_n, 2.0), q.aura_power);
+    o.params = vec3<f32>(q.radius, q.edge_width, max(q.squircle_n, 2.0));
     o.inv_scale = 1.0 / max(u_frame.scale_factor, 1.0);
     o.clip_id = q.clip_id;
     o.flags = q.flags;
-    o.aura_burst = vec3<f32>(q.aura_burst_center, q.aura_burst_radius);
     o.corners = q.corners;
     return o;
 }
@@ -646,20 +629,15 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
     let aa = in.inv_scale;
     let alpha = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
     // A Glow: Apple rim_outline_lph zero-exp 7th-degree Gaussian outer glow, nothing inside the outline.
-    // An Aura: the Apple Intelligence 6-light plasma in its place, with the EdgeLightFragment2 shockwave ring.
+    // A Beam: light added to what is behind it.
     let quad_mode = quad_mode_of(in.flags);
     if (OPT_QUAD_FX && quad_mode != QUAD_MODE_FILL) {
-        if (quad_mode == QUAD_MODE_AURA) {
-            let power = clamp(in.params.w, 0.0, 1.0);
-            let uv_box = clamp((in.local_pt + in.half_size) / max(in.half_size * 2.0, vec2<f32>(1.0)), vec2<f32>(0.0), vec2<f32>(1.0));
-            let burst_r = in.aura_burst.z;
-            let shock = select(0.0, eval_edge_shockwave(uv_box, in.aura_burst.xy, burst_r), burst_r > 0.001);
-            let eff_w = in.params.y * (1.0 + shock * 0.65);
-            let rim_a = apple_soft_rim_alpha(max(d, 0.0), eff_w, alpha) * in.edge_color.a * clip_cov;
-            if (rim_a <= 0.001) { discard; }
-            let aura_rgb = eval_apple_intelligence_aura(uv_box, u_frame.time_sec, clamp(power + shock * 0.45, 0.0, 1.0)) * (1.0 + shock * 0.55);
-            let rcol = aura_rgb + tpdf_ign_dither(in.position.xy);
-            return vec4<f32>(rcol * rim_a, rim_a);
+        if (quad_mode == QUAD_MODE_BEAM) {
+            let lit = beam_intensity(in.local_pt, in.half_size.x, in.params.y) * clip_cov;
+            if (lit <= 0.0005) { discard; }
+            let along = clamp(in.local_pt.x / max(in.half_size.x * 2.0, 0.001) + 0.5, 0.0, 1.0);
+            let light = mix(in.fill, in.fill2, along) * lit;
+            return vec4<f32>(light.rgb, min(light.a, 1.0));
         }
         let rim_a = apple_soft_rim_alpha(max(d, 0.0), in.params.y, alpha) * in.edge_color.a * clip_cov;
         if (rim_a <= 0.001) { discard; }
@@ -1470,6 +1448,77 @@ fn ground_face(rgb: vec3<f32>, px: vec2<f32>, roughness: f32) -> vec3<f32> {
     return max(rgb * (1.0 + (coarse + fine) * 0.30 * roughness) + vec3<f32>(glint * 0.10 * roughness), vec3<f32>(0.0));
 }
 
+// ---- Ice: what is behind it, seen through one clear, cold slab.
+//
+// It is for backgrounds, so nothing in it asks to be looked at: no cracks, no edges. Its face is
+// melt-smooth and uneven, and shifts what is behind it by Snell's law; the air it froze around hangs
+// in it as a haze; the way through takes the red out of the light first (Beer and Lambert's law); and
+// its wet face mirrors a little of the sky, more where it leans (Fresnel's equations, Schlick's fit).
+const ICE_INDEX: f32 = 1.31;
+const ICE_ABSORBS: vec3<f32> = vec3<f32>(0.30, 0.075, 0.02);
+
+fn ice_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * f * (f * (f * 6.0 - vec2<f32>(15.0)) + vec2<f32>(10.0));
+    return mix(mix(grain_hash(i), grain_hash(i + vec2<f32>(1.0, 0.0)), u.x),
+               mix(grain_hash(i + vec2<f32>(0.0, 1.0)), grain_hash(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+}
+
+// Octaves turned against each other, so that the lattice of the noise does not show.
+fn ice_swell(p: vec2<f32>) -> f32 {
+    let q = vec2<f32>(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * 2.1 + vec2<f32>(17.0, 5.0);
+    return ice_noise(p) * 0.68 + ice_noise(q) * 0.32;
+}
+
+// `frozen` is how much of it has turned to ice: it comes over the backdrop like breath on a pane.
+fn ice_body(uv: vec2<f32>, pt: vec2<f32>, frozen: f32, uv_min: vec2<f32>, uv_max: vec2<f32>) -> vec3<f32> {
+    let plain_raw = textureSampleLevel(t_tex0, s_linear, clamp(uv, uv_min, uv_max), 0.0);
+    let plain = plain_raw.rgb / max(plain_raw.a, 1e-4);
+    let here = smoothstep(0.0, 0.6, frozen * 1.6 - ice_swell(pt / 190.0 + vec2<f32>(40.0, 9.0)));
+    if (here <= 0.0) { return plain; }
+
+    // The face, and how it leans.
+    let e = 4.0;
+    let face = pt / 170.0;
+    let h0 = ice_swell(face);
+    let lean = vec2<f32>(ice_swell(face + vec2<f32>(e / 170.0, 0.0)) - h0, ice_swell(face + vec2<f32>(0.0, e / 170.0)) - h0) * (170.0 / e) * 0.30;
+    let depth = 92.0 * (1.0 - 1.0 / ICE_INDEX) * here;
+    let at = clamp(uv + lean * depth * u_glass.inv_viewport_pts, uv_min, uv_max);
+
+    // The haze: drawn out one way, as the air was by the freezing.
+    let haze = smoothstep(0.30, 0.86, ice_swell(vec2<f32>(pt.x * 0.94 + pt.y * 0.34, (pt.y * 0.94 - pt.x * 0.34) * 0.45) / 120.0 + vec2<f32>(3.0, 71.0)));
+
+    // The hoar on it: needles finer than a point, lying the way the haze does and thickest over it.
+    // Each bends the light a little its own way, which leaves what is behind crisp, but frosted.
+    let lying = vec2<f32>(pt.x * 0.82 + pt.y * 0.57, pt.y * 0.82 - pt.x * 0.57);
+    let needle = ice_noise(lying / vec2<f32>(7.5, 1.25)) * 0.6 + ice_noise(vec2<f32>(lying.x * 0.5 - lying.y * 0.87, lying.x * 0.87 + lying.y * 0.5) / vec2<f32>(6.0, 1.1)) * 0.4 - 0.5;
+    let hoar = (0.35 + 0.65 * haze) * here;
+    let frosted = clamp(at + vec2<f32>(-0.57, 0.82) * needle * 7.5 * hoar * u_glass.inv_viewport_pts, uv_min, uv_max);
+    let near_raw = textureSampleLevel(t_tex0, s_linear, frosted, (0.6 + 0.8 * haze) * here);
+    let deep_raw = textureSampleLevel(t_tex0, s_linear, clamp(at + lean * depth * 0.8 * u_glass.inv_viewport_pts, uv_min, uv_max), 3.0);
+    let deep = deep_raw.rgb / max(deep_raw.a, 1e-4);
+    var rgb = mix(near_raw.rgb / max(near_raw.a, 1e-4), deep, 0.22 + 0.34 * haze);
+    rgb *= exp(-ICE_ABSORBS * (0.75 + 0.8 * h0));
+
+    // What the haze scatters is the light that is about: the backdrop's own, and some of the sky's.
+    let about = dot(deep, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let lit = deep * 0.72 + vec3<f32>(0.56, 0.84, 1.0) * (0.06 + 0.62 * about);
+    rgb = mix(rgb, lit, 0.05 + 0.40 * haze + max(needle, 0.0) * 0.55 * hoar);
+
+    // Wet: a broad sheen where the face leans to the sky, and a small bright one within it.
+    let n = normalize(vec3<f32>(-lean * 0.62, 1.0));
+    let facing = max(dot(n, normalize(vec3<f32>(-0.20, -0.34, 1.0))), 0.0);
+    let schlick = 0.018 + 0.982 * pow(1.0 - n.z, 5.0);
+    rgb += vec3<f32>(0.84, 0.94, 1.0) * ((pow(facing, 40.0) * 0.10 + pow(facing, 420.0) * 0.16) * (0.40 + about) + schlick * 0.35 * about);
+
+    return mix(plain, rgb, here);
+}
+
+fn is_ice(flags: u32) -> bool {
+    return ((flags >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK) == GLASS_PROFILE_ICE;
+}
+
 // Hollow 4-strip ring vertex shader (24 verts = 8 tris) for GlassBg:
 // Runs the full optical bevel/refraction/shadow shader ONLY on the outer rim of large panels,
 // while the flat interior core [hmin, hmax] is shaded by the ultra-lean ~2KB glass_interior_fs
@@ -1594,6 +1643,10 @@ fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
     let frost_grain = f32((g.is_nested >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028;
     let uv_min = u_glass.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
+    if (is_ice(g.is_nested)) {
+        let ice = ice_body(in.uv, in.world_pt, g.roughness, uv_min, uv_max);
+        return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a) + tpdf_ign_dither(in.position.xy), 1.0);
+    }
     let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
     let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
@@ -1848,6 +1901,10 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
             vec4<f32>(-0.06, 0.36, -0.06, 0.01),
             vec4<f32>(-0.06, -0.06, 0.40, 0.02)), vec3<f32>(0.0));
         return vec4<f32>(trans_rgb * mix(0.68, 0.32, bright_sh) * sh_a, sh_a) * clip_cov;
+    }
+    if (OPT_GLASS_EXTENDED && profile_mode == GLASS_PROFILE_ICE) {
+        let ice = ice_body(in.uv, in.world_pt, g.roughness, uv_min, uv_max);
+        return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a) + tpdf_ign_dither(in.position.xy), 1.0) * (cov * clip_cov);
     }
     let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));

@@ -58,6 +58,28 @@ protected:
     std::string_view getClassName() const override { return "MeshGradientLayer"; }
 };
 
+// A beam of light that goes through the glasses drawn before it.
+class LightLayer : public Layer {
+public:
+    explicit LightLayer(const Ref<Resources>& resources);
+    ~LightLayer() override = default;
+    SkipOpticalKind defaultOpticalKind() const override { return SkipOpticalKind::Light; }
+
+protected:
+    std::string_view getClassName() const override { return "LightLayer"; }
+};
+
+// A curtain of northern lights over the whole layer.
+class AuroraLayer : public Layer {
+public:
+    explicit AuroraLayer(const Ref<Resources>& resources);
+    ~AuroraLayer() override = default;
+    SkipOpticalKind defaultOpticalKind() const override { return SkipOpticalKind::Aurora; }
+
+protected:
+    std::string_view getClassName() const override { return "AuroraLayer"; }
+};
+
 // 4. Apple 26 Progressive Kawase Mip Scroll-Edge VariableBlur Layer
 class VariableBlurLayer : public Layer {
 public:
@@ -122,6 +144,20 @@ public:
     void bindAttributes(Valdi::AttributesBindingContext& binder) override;
 };
 
+class LightLayerClass : public ILayerClass {
+public:
+    LightLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiLightView");
+    Valdi::Ref<Layer> instantiate() override;
+    void bindAttributes(Valdi::AttributesBindingContext& binder) override;
+};
+
+class AuroraLayerClass : public ILayerClass {
+public:
+    AuroraLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiAuroraView");
+    Valdi::Ref<Layer> instantiate() override;
+    void bindAttributes(Valdi::AttributesBindingContext& binder) override;
+};
+
 class VariableBlurLayerClass : public ILayerClass {
 public:
     VariableBlurLayerClass(const Ref<Resources>& resources,
@@ -149,7 +185,7 @@ public:
     void bindAttributes(Valdi::AttributesBindingContext& binder) override;
 };
 
-// Binds generic optical extensions (vibrancy, aiAura, gradAngle, squircleN, backgroundColorEnd,
+// Binds generic optical extensions (vibrancy, gradAngle, squircleN, backgroundColorEnd,
 // Apple dual shadow, compositorLayer, springDuration/springBounce, clipToBounds, onTouchMove,
 // plus liquid glass properties for custom-views using ValdiGlassView) onto base LayerClass.
 void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::AttributesBindingContext& binder);

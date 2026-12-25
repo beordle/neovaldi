@@ -69,7 +69,7 @@ enum class QuadVariant : uint32_t {
 enum class QuadMode : uint32_t {
     Fill = 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
     Glow = 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
-    Aura = 2, // a Glow in the moving colours of the aura, as strong as `aura_power`, with the ring `aura_burst_*` describes
+    Beam = 2, // a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone
 };
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -139,6 +139,7 @@ enum class GlassProfile : uint32_t {
     Opal = 2,
     Acrylic = 3,
     Vinyl = 4,
+    Ice = 5,
 };
 
 // How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens

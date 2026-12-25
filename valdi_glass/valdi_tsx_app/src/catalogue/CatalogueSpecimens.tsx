@@ -40,6 +40,14 @@ import {
   GlassTableSpecimen,
 } from './specimens/ContentSpecimens';
 import {
+  AURORA_SPECIMEN_HEIGHT,
+  AuroraSpecimen,
+  ICE_SHEET_SPECIMEN_HEIGHT,
+  IceSheetSpecimen,
+  LIGHT_BEAM_SPECIMEN_HEIGHT,
+  LightBeamSpecimen,
+} from './specimens/NatureSpecimens';
+import {
   GLASS_LOUPE_SLIDER_SPECIMEN_HEIGHT,
   GLASS_RANGE_SLIDER_SPECIMEN_HEIGHT,
   GLASS_SEGMENTED_CONTROL_SPECIMEN_HEIGHT,
@@ -141,6 +149,27 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <MeshGradientSpecimen />;
+    },
+  },
+  IceSheet: {
+    height: ICE_SHEET_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <IceSheetSpecimen />;
+    },
+  },
+  Aurora: {
+    height: AURORA_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <AuroraSpecimen />;
+    },
+  },
+  LightBeam: {
+    height: LIGHT_BEAM_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <LightBeamSpecimen />;
     },
   },
   GlassPressable: {

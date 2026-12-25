@@ -11,12 +11,16 @@
 #include "snap_drawing/cpp/Layers/TextLayer.hpp"
 #include "snap_drawing/cpp/Text/EmojiAttachment.hpp"
 
+#include "valdi_glass/aurora.hpp"
+#include "valdi_glass/light_transport.hpp"
+
 #include "valdi_core/cpp/Interfaces/ILogger.hpp"
 #include "valdi_core/cpp/Utils/LoggerUtils.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <span>
 
 namespace snap::drawing {
 
@@ -562,6 +566,55 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
 
 } // namespace
 
+namespace {
+
+// The light of a LightLayer among the glasses that are in the scene by now. It is traced here, on
+// the glasses of this very frame, so it keeps to them while they move, fuse and part.
+void emitLight(const SkipOpticalState& opt,
+               const valdi_glass::LayerSpace& space,
+               const valdi_glass::Rect& bounds,
+               float opacity,
+               uint32_t clipId,
+               valdi_glass::GlassScene& scene) {
+    constexpr float kDegree = 3.14159265358979f / 180.0f;
+    float power = opt.light_power * opacity;
+    valdi_glass::Vec4 color = opt.light_color;
+    if (opt.light_temperature > 0.0f) {
+        const float kelvin = valdi_glass::cooled(opt.light_temperature, opt.light_age);
+        const valdi_glass::Vec4 heat = valdi_glass::blackbody_color(kelvin);
+        color = {color.r * heat.r, color.g * heat.g, color.b * heat.b, color.a};
+        power *= valdi_glass::blackbody_brightness(kelvin);
+    }
+    if (power <= 0.002f || opt.light_reach <= 0.0f) return;
+
+    const float angle = opt.light_angle * kDegree;
+    const valdi_glass::Vec2 toward = space.vector({std::cos(angle), std::sin(angle)});
+    valdi_glass::LightSource source;
+    source.at = space.point({bounds.w * 0.5f, bounds.h * 0.5f});
+    source.angle = std::atan2(toward.y, toward.x);
+    source.aperture = space.length(opt.light_aperture);
+    source.spread = opt.light_spread * kDegree;
+    source.color = {color.r, color.g, color.b, opt.light_cover};
+    source.power = power;
+    source.rays = static_cast<uint32_t>(std::clamp(opt.light_rays, 1.0f, 64.0f));
+    source.bands = static_cast<uint32_t>(std::clamp(opt.light_bands, 1.0f, 32.0f));
+    source.index = std::clamp(opt.light_index, 1.0f, 3.0f);
+    source.dispersion = opt.light_dispersion;
+    source.absorption = opt.light_absorption * 0.01f / std::max(space.length(1.0f), 1e-3f);
+    source.reach = space.length(opt.light_reach);
+    source.length = space.length(opt.light_length);
+    source.rayleigh = space.length(opt.light_rayleigh);
+
+    constexpr float kBeyond = 40.0f;
+    const valdi_glass::Rect seen = scene.clip_bounds(0);
+    const valdi_glass::Rect region{seen.x - kBeyond, seen.y - kBeyond, seen.w + kBeyond * 2.0f, seen.h + kBeyond * 2.0f};
+    const valdi_glass::GlassOutline glasses(opt.light_through_glass ? std::span<const valdi_glass::GlassInstance>(scene.glasses)
+                                                                    : std::span<const valdi_glass::GlassInstance>());
+    valdi_glass::push_light(scene, valdi_glass::trace_light(source, glasses, region), space.length(opt.light_waist), clipId);
+}
+
+} // namespace
+
 void SkipGlassSceneBuilder::buildScene(LayerRoot& root,
                                        valdi_glass::GlassScene& outScene,
                                        valdi_glass::TextAtlas& atlas,
@@ -769,6 +822,16 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
         mg.time_sec = opt.mesh_time;
         mg.clip_id = cornerClip();
         outScene.push_mesh_gradient(mg);
+    } else if (opt.kind == SkipOpticalKind::Light) {
+        emitLight(opt, space, bounds, effOpacity, clipId, outScene);
+    } else if (opt.kind == SkipOpticalKind::Aurora) {
+        valdi_glass::Aurora aurora;
+        aurora.sky = space.place_upright(bounds);
+        aurora.time = opt.aurora_time;
+        aurora.energy = std::clamp(opt.aurora_energy, 0.0f, 1.0f) * effOpacity;
+        aurora.touch = space.point({opt.aurora_touch_x, opt.aurora_touch_y});
+        aurora.pull = std::clamp(opt.aurora_pull, 0.0f, 1.0f);
+        valdi_glass::push_light(outScene, valdi_glass::aurora_curtain(aurora), valdi_glass::aurora_waist(aurora), clipId);
     } else if (opt.kind == SkipOpticalKind::VariableBlur) {
         valdi_glass::VariableBlurInstance vb{};
         valdi_glass::set_bounds(vb, space.place_upright(bounds));
@@ -799,10 +862,10 @@ void SkipGlassSceneBuilder::emitLayer(Layer& layer,
         ps.clip_id = clipId;
         outScene.push_poly_sprite(ps, opt.external_texture.texture_id);
     } else {
-        // Background (a colour or a gradient), AI Aura, Border -> Direct GPU instances!
+        // Background (a colour or a gradient), Border -> Direct GPU instances!
         auto& gw = layer.getGradientWrapper();
         const bool hasGradient = gw.hasGradient();
-        const bool hasBg = !hasGradient && (layer.getBackgroundColor().getAlpha() > 0 || opt.ai_aura);
+        const bool hasBg = !hasGradient && layer.getBackgroundColor().getAlpha() > 0;
         const bool hasBorder = layer.getBorderWidth() > 0.001f && layer.getBorderColor().getAlpha() > 0;
         if (hasGradient) {
             // In place of the background colour.

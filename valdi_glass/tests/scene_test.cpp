@@ -555,7 +555,7 @@ TEST(QuadFlags, ShaderReadsTheModeFromTheFlagsAlone) {
     EXPECT_TRUE(declares("QUAD_FLAG_DIAGONAL_GRADIENT_BIT", kQuadDiagonalGradientBit));
     EXPECT_TRUE(declares("QUAD_FLAG_KEYCAP_BIT", kQuadKeycapBit));
     EXPECT_TRUE(declares("QUAD_MODE_FILL", static_cast<uint32_t>(QuadMode::Fill)));
-    EXPECT_TRUE(declares("QUAD_MODE_AURA", static_cast<uint32_t>(QuadMode::Aura)));
+    EXPECT_TRUE(declares("QUAD_MODE_BEAM", static_cast<uint32_t>(QuadMode::Beam)));
 
     // The quad stage, from its marker to the next stage's.
     const size_t start = shader.find("// @stage quad");
@@ -575,8 +575,8 @@ TEST(QuadFlags, ModeIsReadBackAndLeavesTheOtherBitsAlone) {
     QuadInstance q{};
     EXPECT_EQ(quad_mode(q), QuadMode::Fill);
     q.flags = kQuadKeycapBit | kQuadDiagonalGradientBit;
-    set_quad_mode(q, QuadMode::Aura);
-    EXPECT_EQ(quad_mode(q), QuadMode::Aura);
+    set_quad_mode(q, QuadMode::Beam);
+    EXPECT_EQ(quad_mode(q), QuadMode::Beam);
     EXPECT_EQ(q.flags & (kQuadKeycapBit | kQuadDiagonalGradientBit), kQuadKeycapBit | kQuadDiagonalGradientBit);
     set_quad_mode(q, QuadMode::Fill);
     EXPECT_EQ(q.flags, kQuadKeycapBit | kQuadDiagonalGradientBit);

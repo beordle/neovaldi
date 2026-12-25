@@ -165,7 +165,8 @@ bool TouchDispatcher::captureCandidates(const TouchEvent& event,
     // (e.g. full-screen compositorLayer="overlay" container, VariableBlur edge mask, MeshGradient wallpaper)
     // that have no gesture recognizers and no hit descendants, so siblings underneath receive input.
     const auto kind = layer->optical().kind;
-    if (kind == SkipOpticalKind::VariableBlur || kind == SkipOpticalKind::MeshGradient) {
+    if (kind == SkipOpticalKind::VariableBlur || kind == SkipOpticalKind::MeshGradient ||
+        kind == SkipOpticalKind::Light || kind == SkipOpticalKind::Aurora) {
         return false;
     }
     if (kind == SkipOpticalKind::Standard &&

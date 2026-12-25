@@ -86,14 +86,11 @@ struct alignas(16) QuadInstance {
     float x, y, w, h;                  // bounds in logical points
     float fill_r, fill_g, fill_b, fill_a;
     float fill2_r, fill2_g, fill2_b, fill2_a; // bottom/end gradient color (same as fill if solid)
-    float edge_r, edge_g, edge_b, edge_a;     // the border of a Fill; the glow of a Glow; an Aura takes its alpha only
+    float edge_r, edge_g, edge_b, edge_a;     // the border of a Fill; the glow of a Glow
     float radius;                      // with `corners`, see set_corners
     float squircle_n;                  // 2.0 = circular, ~4.0 = Apple continuous squircle
     float rotation = 0.0f;             // radians about the centre of the bounds
-    float edge_width;                  // Fill: the border's width, inside the outline. Glow, Aura: how far the glow reaches outside it
-    float aura_burst_u = 0.0f, aura_burst_v = 0.0f; // Aura: centre of the shockwave ring, 0..1 across the bounds
-    float aura_burst_radius = 0.0f;    // Aura: radius of the ring in the same units; 0 for none
-    float aura_power = 0.0f;           // Aura: 0..1
+    float edge_width;                  // Fill: the border's width, inside the outline. Glow, Beam: how far the light reaches outside it
     uint32_t clip_id;
     uint32_t flags = 0;                // bit field, see QuadFlags in scene_abi.hpp and quad_mode below
     uint32_t corners = 0;

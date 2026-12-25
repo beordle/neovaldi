@@ -16,6 +16,8 @@ enum class SkipOpticalKind : uint8_t {
     VariableBlur = 4,
     JfaGlass = 5,
     ExternalTexture = 6,
+    Light = 7,
+    Aurora = 8,
 };
 
 // Complete Valdi-Glass self-developed optical state attached to every snap::drawing::Layer:
@@ -47,7 +49,7 @@ struct SkipOpticalState {
     SkipOpticalKind kind = SkipOpticalKind::Standard;
     SkipOpticalRequests requests;
 
-    // 1. Generic Layer Optical Extensions (Vibrancy, AI Aura, Continuous Squircle / PBT Keycap, Dual Shadow, Compositor3L)
+    // 1. Generic Layer Optical Extensions (Vibrancy, Continuous Squircle / PBT Keycap, Dual Shadow, Compositor3L)
     uint32_t vibrancy = valdi_glass::kSpriteVibrancyNone; // MonoSpriteInstance.vibrancy (samples backdropMip for adaptive contrast)
     float squircle_n = 4.0f;        // 2.0=circle, 4.0=Apple continuous squircle, kVinylSquircleN for vinyl; derived by resolve()
     // The layer's rectangles are shaded as matte keycaps (valdi_glass::kQuadKeycapBit): the
@@ -57,9 +59,6 @@ struct SkipOpticalState {
     valdi_glass::Vec4 bg_color_end = {0.0f, 0.0f, 0.0f, 0.0f};
     // gradAngle: the gradient to backgroundColorEnd runs along the diagonal instead of downwards.
     bool diagonal_gradient = false;
-    // aiAura. On this path it makes the layer draw its background rectangle even when that is
-    // transparent, and nothing else: an aura needs a reach, and no attribute here gives one.
-    bool ai_aura = false;
 
     bool has_apple_shadow = false;  // derived by resolve()
     float shadow_blur = 20.0f;
@@ -118,6 +117,34 @@ struct SkipOpticalState {
 
     // 6. ExternalTextureLayer (zero-copy Video / Camera / WebView / MapView external GPU texture)
     valdi_glass::ExternalTextureDescriptor external_texture{};
+
+    // 6b. LightLayer: a beam that starts in the middle of the layer and goes through the glasses drawn
+    // before it (valdi_glass::LightSource). Lengths are points of the layer, angles are in degrees.
+    valdi_glass::Vec4 light_color = {1.0f, 1.0f, 1.0f, 1.0f};
+    float light_power = 1.0f;
+    float light_angle = 0.0f;
+    float light_aperture = 0.0f;
+    float light_spread = 0.0f;
+    float light_waist = 1.2f;
+    float light_rays = 1.0f;
+    float light_bands = 1.0f;
+    float light_index = 1.5f;
+    float light_dispersion = 0.0f;
+    float light_absorption = 0.0f;  // per 100 points of glass
+    float light_reach = 1e5f;
+    float light_length = 0.0f;
+    float light_rayleigh = 0.0f;
+    float light_cover = 0.0f;
+    float light_temperature = 0.0f; // kelvin it started to cool from; 0 for light that is not of heat
+    float light_age = 0.0f;         // seconds it has cooled for
+    bool light_through_glass = true;
+
+    // 6c. AuroraLayer: northern lights over the whole layer. It moves by its time, in seconds.
+    float aurora_time = 0.0f;
+    float aurora_energy = 0.5f;
+    float aurora_touch_x = 0.0f;
+    float aurora_touch_y = 0.0f;
+    float aurora_pull = 0.0f;
 
     // 7. Declarative C++ VSync AppleSpring config
     float spring_duration = 0.0f;

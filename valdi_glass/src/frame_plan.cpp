@@ -616,9 +616,8 @@ FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, B
             if (index >= scene.quads.size()) return {};
             const QuadInstance& q = scene.quads[index];
             double pad = kQuadDrawPadPts;
-            const QuadMode mode = quad_mode(q);
-            if (mode != QuadMode::Fill) {
-                pad = static_cast<double>(q.edge_width) * (mode == QuadMode::Aura ? 1.65 : 1.0) + kQuadGlowDrawPadPts;
+            if (quad_mode(q) != QuadMode::Fill) {
+                pad = static_cast<double>(q.edge_width) + kQuadGlowDrawPadPts;
             }
             return pixel_rect(scene, turned(padded(rect_of<RectD>(q), pad), q.rotation != 0.0f), 0.0, 0.0);
         }
@@ -798,8 +797,16 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
             overlay_backdrop = region.any ? capture_or_background(region) : FramePyramid::Background;
             overlay_capture_current = true;
         }
+        if (b.layer == CompositorLayer::Background && b.kind == BatchKind::GlassBg && batch_draws_[bi]) {
+            // Glass that is itself of the background reads what the background is so far. Its
+            // foreground, whose batch follows, reads the same capture.
+            const PixelRect region = backdrop_read_region(scene, bi, bi + 1, CompositorLayer::Background);
+            if (region.any) capture(FramePyramid::Local, &region, target);
+        }
         FramePyramid backdrop = in_overlap_span
                                     ? overlap_backdrop
+                                    : b.layer == CompositorLayer::Background && (b.kind == BatchKind::GlassBg || b.kind == BatchKind::GlassFg)
+                                          ? FramePyramid::Local
                                     : b.layer == CompositorLayer::Overlay ? overlay_backdrop : FramePyramid::Background;
 
         if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size() && b.layer == CompositorLayer::Content &&
