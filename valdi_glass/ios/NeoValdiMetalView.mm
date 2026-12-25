@@ -249,6 +249,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     NSString* _rootComponentPath;
     NSString* _title;
     std::shared_ptr<std::string> _rootJson;
+    std::shared_ptr<std::string> _directDictationJson;
 }
 
 + (Class)layerClass {
@@ -277,6 +278,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         _rootComponentPath = [rootComponentPath copy];
         _title = [title copy] ?: @"NeoValdi";
         _rootJson = std::make_shared<std::string>();
+        _directDictationJson = std::make_shared<std::string>();
         _needsStep = YES;
 
         self.multipleTouchEnabled = NO;
@@ -378,6 +380,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         spec = valdi_glass::host::galleryRootSpec(std::move(titleStr));
     } else {
         auto rootJsonPtr = _rootJson;
+        auto directDictationPtr = _directDictationJson;
         __weak NeoValdiMetalView* weakSelf = self;
         auto onEventFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
             [weakSelf](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
@@ -404,7 +407,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
             });
         spec = RootSpec{
             Valdi::StringCache::getGlobal().makeString(rootStr),
-            [rootJsonPtr, onEventFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
+            [rootJsonPtr, directDictationPtr, onEventFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
                 struct VM : public Valdi::ValueConvertible {
                     Valdi::Value value;
                     explicit VM(Valdi::Value v) : value(std::move(v)) {}
@@ -436,6 +439,12 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
                     (*map)[STRING_LITERAL("keyboardVisible")] = Valdi::Value(true);
                 }
                 (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(metrics.editingFieldBottom));
+                if (directDictationPtr && !directDictationPtr->empty()) {
+                    auto parsedDict = Valdi::jsonToValue(std::string_view(*directDictationPtr));
+                    if (parsedDict && parsedDict.value().isMap()) {
+                        (*map)[STRING_LITERAL("dictation")] = parsedDict.value();
+                    }
+                }
                 (*map)[STRING_LITERAL("onEvent")] = Valdi::Value(onEventFn);
                 return Valdi::makeShared<VM>(Valdi::Value(map));
             },
@@ -796,6 +805,19 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         _rootJson = std::make_shared<std::string>();
     }
     *_rootJson = rootJson ? std::string([rootJson UTF8String]) : "";
+    if (_session) {
+        _session->apply([self currentMetrics]);
+        _needsStep = YES;
+    }
+}
+
+- (void)setDirectDictationJson:(nullable NSString *)dictationJson {
+    if (!_directDictationJson) {
+        _directDictationJson = std::make_shared<std::string>();
+    }
+    *_directDictationJson = (dictationJson && dictationJson.length > 0)
+        ? std::string([dictationJson UTF8String])
+        : "";
     if (_session) {
         _session->apply([self currentMetrics]);
         _needsStep = YES;

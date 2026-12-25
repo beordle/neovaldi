@@ -28,6 +28,15 @@ __attribute__((visibility("default")))
 - (instancetype)initWithFrame:(CGRect)frame NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 
+/** Callback invoked when a custom Valdi root emits an event (type, value). */
+@property (nonatomic, copy, nullable) void (^onWorkbenchEvent)(NSString *type, NSString *value);
+
+/** Updates the JSON view-model payload for custom Valdi root components. */
+- (void)setRootJson:(NSString *)rootJson;
+
+/** Directly updates only the `dictation` field of the Valdi root view-model without touching React Native / Expo. */
+- (void)setDirectDictationJson:(nullable NSString *)dictationJson;
+
 /** Dismisses the active software keyboard and cancels the current text input session. */
 - (void)dismissKeyboard;
 
