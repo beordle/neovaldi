@@ -50,6 +50,7 @@ const SCREENS = {
   console: 'ConsoleScreen@valdi_tsx_app/src/console/ConsoleScreen',
   liquid: 'LiquidScreen@valdi_tsx_app/src/liquid/LiquidScreen',
   play: 'PlayScreen@valdi_tsx_app/src/play/PlayScreen',
+  workbench: 'WorkbenchScreen@valdi_tsx_app/src/workbench/WorkbenchScreen',
 };
 
 const canvas = document.getElementById('gpu-canvas');
