@@ -16,11 +16,14 @@ static constexpr double kMin = std::numeric_limits<double>::min();
 namespace snap::drawing {
 
 SpringAnimation::SpringAnimation(double stiffness, double damping, double minVisibleChange, AnimationApplier&& applier)
-    : _applier(applier), _spring(damping, stiffness, minVisibleChange) {}
+    : _applier(std::move(applier)), _spring(damping, stiffness, minVisibleChange) {}
 
 SpringAnimation::~SpringAnimation() = default;
 
 bool SpringAnimation::run(Layer& layer, Duration delta) {
+    if (!_applier) {
+        return true;
+    }
     if (!_started) {
         _applier(layer, 0.0);
         _started = true;
@@ -79,10 +82,11 @@ void SpringAnimation::finish(Layer& layer, bool didComplete) {
         applier(layer, 1.0);
     }
 
-    for (const auto& completion : _completions) {
+    auto completions = std::move(_completions);
+    _completions.clear();
+    for (const auto& completion : completions) {
         completion(didComplete);
     }
-    _completions.clear();
 }
 
 void SpringAnimation::addCompletion(AnimationCompletion&& completion) {

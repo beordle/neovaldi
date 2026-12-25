@@ -356,7 +356,7 @@ TEST_F(SkipGlassSceneBuilderTests, GlassInAScaledLayerGrowsAndStaysTheSameMateri
     EXPECT_FLOAT_EQ(after.refract_strength, before.refract_strength * 1.5f);
     EXPECT_FLOAT_EQ(after.blur_lod, before.blur_lod);
     // 80 points across is compact and 120 is not: scaling must not cross over.
-    EXPECT_EQ(after.is_nested, before.is_nested);
+    EXPECT_EQ(after.flags, before.flags);
 }
 
 // A glass instance has no rotation: it is drawn upright about its centre, on its side past 45 degrees.

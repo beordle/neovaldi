@@ -186,7 +186,7 @@ public:
 };
 
 // Binds generic optical extensions (vibrancy, gradAngle, squircleN, backgroundColorEnd,
-// Apple dual shadow, compositorLayer, springDuration/springBounce, clipToBounds, onTouchMove,
+// Apple dual shadow, compositorLayer, clipToBounds, onTouchMove,
 // plus liquid glass properties for custom-views using ValdiGlassView) onto base LayerClass.
 void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::AttributesBindingContext& binder);
 void bindSkipTextOpticalAttributes(Valdi::AttributesBindingContext& binder, const Ref<Resources>& resources);
@@ -195,8 +195,5 @@ void bindSkipTextOpticalAttributes(Valdi::AttributesBindingContext& binder, cons
 void registerSkipGlassLayerClasses(SnapDrawingViewManager& viewManager,
                                    const Ref<Resources>& resources,
                                    const Ref<LayerClass>& baseLayerClass);
-
-// Helper converting springDuration + springBounce to (stiffness, damping) for SpringAnimation.
-void computeAppleSpringStiffnessDamping(float durationSec, float bounce, double& outStiffness, double& outDamping);
 
 } // namespace snap::drawing

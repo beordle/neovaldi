@@ -434,10 +434,10 @@ TEST(GlassFlags, SetGlassFlagsStatesEverythingFromTheInstance) {
     set_glass_flags(g, make_glass_material_flags(GlassProfile::Opal, 6), GlassSurfaceMode::Lens, true);
 
     EXPECT_EQ(glass_surface_mode(g), GlassSurfaceMode::Lens);
-    EXPECT_NE(g.is_nested & kGlassNestedBit, 0u);
-    EXPECT_NE(g.is_nested & kGlassPressBloomBit, 0u);
-    EXPECT_NE(g.is_nested & kGlassCompactBit, 0u);
-    EXPECT_EQ((g.is_nested >> kGlassProfileShift) & kGlassProfileMask, static_cast<uint32_t>(GlassProfile::Opal));
+    EXPECT_NE(g.flags & kGlassNestedBit, 0u);
+    EXPECT_NE(g.flags & kGlassPressBloomBit, 0u);
+    EXPECT_NE(g.flags & kGlassCompactBit, 0u);
+    EXPECT_EQ((g.flags >> kGlassProfileShift) & kGlassProfileMask, static_cast<uint32_t>(GlassProfile::Opal));
     EXPECT_EQ(g.clip_id, 70000u);
 }
 
@@ -527,8 +527,8 @@ TEST(GlassFlags, ShaderDeclaresTheSameLayout) {
     EXPECT_NE(shader.find("const EYE_DISTANCE: f32 = 900.0;"), std::string::npos);
     EXPECT_FLOAT_EQ(kEyeDistance, 900.0f);
     // No decode is left that spells a shift out.
-    EXPECT_EQ(shader.find(".is_nested >> 1"), std::string::npos);
-    EXPECT_EQ(shader.find(".is_nested & 1"), std::string::npos);
+    EXPECT_EQ(shader.find(".flags >> 1"), std::string::npos);
+    EXPECT_EQ(shader.find(".flags & 1"), std::string::npos);
     // The shader takes the mode of a glass from its flags: no comparison of a blur or a gain
     // with a limit is left, and the bloom's onset is the one named constant.
     EXPECT_EQ(shader.find(".blur_lod <"), std::string::npos);
@@ -553,8 +553,6 @@ TEST(QuadFlags, ShaderReadsTheModeFromTheFlagsAlone) {
     auto declares = [&shader](const std::string& name, uint32_t value) {
         return shader.find("const " + name + ": u32 = " + std::to_string(value) + "u;") != std::string::npos;
     };
-    EXPECT_TRUE(declares("QUAD_FLAG_MODE_SHIFT", kQuadModeShift));
-    EXPECT_TRUE(declares("QUAD_FLAG_MODE_MASK", kQuadModeMask));
     EXPECT_TRUE(declares("QUAD_FLAG_DIAGONAL_GRADIENT_BIT", kQuadDiagonalGradientBit));
     EXPECT_TRUE(declares("QUAD_FLAG_KEYCAP_BIT", kQuadKeycapBit));
     EXPECT_TRUE(declares("QUAD_MODE_FILL", static_cast<uint32_t>(QuadMode::Fill)));
@@ -598,7 +596,6 @@ TEST(GlassSceneEdgeColors, AGlowOrATurnedQuadIsNotAFill) {
     const float wallpaper = top([](QuadInstance&) { return false; });
     EXPECT_GT(wallpaper, 200.0f);
     EXPECT_NEAR(top([](QuadInstance&) { return true; }), 0.0f, 0.5f);
-    EXPECT_FLOAT_EQ(top([](QuadInstance& q) { set_quad_mode(q, QuadMode::Glow); return true; }), wallpaper);
     EXPECT_FLOAT_EQ(top([](QuadInstance& q) { q.rotation = 0.3f; return true; }), wallpaper);
     // A curvature is a shape. It used to be read as "keycap" at 4.5 and changes nothing here.
     EXPECT_NEAR(top([](QuadInstance& q) { q.squircle_n = 4.5f; return true; }), 0.0f, 0.5f);

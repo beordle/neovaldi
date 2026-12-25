@@ -919,25 +919,6 @@ GlassScene scene_scrolled_list(float scroll, bool with_dock = true) {
     return s;
 }
 
-// (z) Poly sprites drawn from the renderer's own texture, one in the wallpaper and one in the
-// page, under the dock. The renderer draws them from its placeholder picture until the atlas
-// has a colour glyph, and from the colour atlas after that: the scene does not change.
-GlassScene scene_poly_sprites(uint32_t first_thumb = 0xF59E0B) {
-    GlassScene s = new_scene();
-    push_wallpaper(s);
-    PolySpriteInstance in_wallpaper{};
-    in_wallpaper.x = 230; in_wallpaper.y = 40; in_wallpaper.w = 96; in_wallpaper.h = 96;
-    in_wallpaper.u1 = 0.25f; in_wallpaper.v1 = 0.25f;
-    in_wallpaper.opacity = 1.0f; in_wallpaper.radius = 12; in_wallpaper.squircle_n = 4.0f;
-    s.push_poly_sprite(in_wallpaper);
-    push_page(s, first_thumb);
-    PolySpriteInstance in_page = in_wallpaper;
-    in_page.x = 240; in_page.y = 150; in_page.w = 64; in_page.h = 64;
-    s.push_poly_sprite(in_page);
-    push_dock(s);
-    return s;
-}
-
 // (aa) The dock over the wallpaper alone: nothing has been drawn over the background when the
 // overlay starts, so the overlay reads the Background pyramid and nothing more is captured for
 // it. `with_page` puts the page between them.
@@ -1116,9 +1097,6 @@ enum class Before {
     // (IGlassRenderer::set_use_frame_plan). Only for the renderer under test of a planned run.
     UseDefaultPath,
     UseFramePlan,
-    // The atlas gets its first colour glyph: from then on the renderer draws poly sprites
-    // without an external texture from the colour atlas.
-    AddColourGlyph,
 };
 
 struct Frame {
@@ -1235,23 +1213,6 @@ struct Runner {
             case Before::RepackAtlas: session.glyphs.atlas.mark_all_dirty(); break;
             case Before::UseDefaultPath: if (under_test) session.renderer->set_use_frame_plan(false); break;
             case Before::UseFramePlan: if (under_test) session.renderer->set_use_frame_plan(true); break;
-            case Before::AddColourGlyph: {
-                // Stripes, over the corner of the colour atlas the sprites of scene_poly_sprites show.
-                constexpr int kSide = 200;
-                std::vector<uint8_t> px(size_t(kSide) * kSide * 4);
-                for (int y = 0; y < kSide; ++y) {
-                    for (int x = 0; x < kSide; ++x) {
-                        uint8_t* p = &px[(size_t(y) * kSide + x) * 4];
-                        const bool stripe = ((x + y) / 20) % 2 == 0;
-                        p[0] = stripe ? 255 : 20; p[1] = stripe ? 40 : 200; p[2] = stripe ? 40 : 255; p[3] = 255;
-                    }
-                }
-                if (!session.glyphs.atlas.insert_rgba_sprite(0xC0104, kSide, kSide, px.data(), size_t(kSide) * 4)) {
-                    std::fprintf(stderr, "atlas: no room for the colour glyph\n");
-                    std::exit(2);
-                }
-                break;
-            }
         }
     }
 
@@ -1341,7 +1302,7 @@ struct Runner {
             // What was done to the atlas before this frame and the ones before it.
             for (size_t k = 0; k <= i; ++k) {
                 const Before b = seq.frames[k].before;
-                if (b == Before::AddColourGlyph || (k == i && b == Before::RepackAtlas)) apply(b, *fresh, false);
+                if (k == i && b == Before::RepackAtlas) apply(b, *fresh, false);
             }
             const Image ref = render(*fresh, scene_of(f, *fresh), name + ".fresh");
             const Diff d = diff_of(img, ref);
@@ -1516,10 +1477,6 @@ std::vector<Sequence> all_sequences() {
                  {{"f1_top", scene_scrolled_list(0)}, {"f2_300", scene_scrolled_list(300)}, {"f3_324", scene_scrolled_list(324)},
                   {"f4_1500", scene_scrolled_list(1500)}, {"f5_1500_same", scene_scrolled_list(1500)},
                   {"f6_glass_card_in_view", scene_scrolled_list(1700)}, {"f7_no_dock", scene_scrolled_list(1700, false)}}});
-    // What a kept picture was drawn from besides the scene: the texture of the poly sprites.
-    s.push_back({"z_seq_first_colour_glyph",
-                 {{"f1", scene_poly_sprites()}, {"f2_colour_glyph", scene_poly_sprites(), Before::AddColourGlyph},
-                  {"f3_same", scene_poly_sprites()}, {"f4_thumb", scene_poly_sprites(0xDC2626)}}});
     // An overlay over the bare background reads the Background pyramid.
     s.push_back({"aa_seq_dock_over_wallpaper",
                  {{"f1", scene_dock_over_wallpaper(false)}, {"f2_dock_up", scene_dock_over_wallpaper(false, -120.0f)},

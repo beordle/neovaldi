@@ -20,6 +20,7 @@ objc_library(
     ],
     sdk_frameworks = [
         "CoreGraphics",
+        "CoreMotion",
         "CoreText",
         "Foundation",
         "ImageIO",
@@ -38,6 +39,7 @@ objc_library(
         "//valdi_glass/host:host_core",
         "//valdi_glass/valdi_backend:gallery_root",
         "//valdi_glass/valdi_tsx_app:valdi_tsx_app_embedded",
+        "//apps/vela_model_picker:vela_model_picker_embedded",
     ],
 )
 
@@ -62,6 +64,7 @@ apple_xcframework(
         "ios": "16.0",
     },
     public_hdrs = ["NeoValdiMetalView.h"],
+    exported_symbols_lists = ["NeoValdi.exp"],
     visibility = ["//visibility:public"],
     deps = [":neovaldi_ios_host"],
 )

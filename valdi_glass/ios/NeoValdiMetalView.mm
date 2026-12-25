@@ -1,12 +1,16 @@
 #import "NeoValdiMetalView.h"
 
 #import <CoreGraphics/CoreGraphics.h>
+#import <CoreMotion/CoreMotion.h>
 #import <CoreText/CoreText.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 
 #include "NeoValdiPlatformServices.h"
 #include "valdi_core/cpp/Utils/StringCache.hpp"
+#include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
+#include "valdi_core/cpp/Utils/ValueMap.hpp"
+#include "valdi_core/cpp/Utils/ValueUtils.hpp"
 #include "valdi_glass/renderer.hpp"
 #include "valdi_glass_host/EngineSession.hpp"
 #include "valdi_glass_host/EngineThreadQueue.hpp"
@@ -29,7 +33,7 @@ using valdi_glass::host::TextInputField;
 using valdi_glass::host::TextInputKind;
 using valdi_glass::host::TextRange;
 
-@interface NeoValdiMetalView () <UITextFieldDelegate, UITextViewDelegate>
+@interface NeoValdiMetalView () <UITextFieldDelegate, UITextViewDelegate, UIEditMenuInteractionDelegate>
 - (void)hostRequestFrame;
 - (void)hostBeginTextInput:(NSString *)text selection:(TextRange)selection kind:(TextInputKind)kind;
 - (void)hostEndTextInput;
@@ -235,9 +239,23 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     BOOL _needsStep;
     BOOL _hasActiveTouch;
     UITouch* _activeTouch;
+    id _editMenuInteraction API_AVAILABLE(ios(16.0));
+    UILongPressGestureRecognizer* _textLongPress;
+    // 0 = none, 1 = dragging start handle, 2 = dragging end handle
+    int _draggingHandle;
+    int32_t _dragFixedOffset;
+    int32_t _lastDragTargetOffset;
+    UISelectionFeedbackGenerator* _selectionHaptic;
     NSString* _metallibPath;
     NSString* _rootComponentPath;
     NSString* _title;
+    std::shared_ptr<std::string> _rootJson;
+    std::shared_ptr<std::string> _directDictationJson;
+    CMMotionManager* _motionManager;
+    float _gyroLightU;
+    float _gyroLightV;
+    float _lastSentLightU;
+    float _lastSentLightV;
 }
 
 + (Class)layerClass {
@@ -265,6 +283,12 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         }
         _rootComponentPath = [rootComponentPath copy];
         _title = [title copy] ?: @"NeoValdi";
+        _rootJson = std::make_shared<std::string>();
+        _directDictationJson = std::make_shared<std::string>();
+        _gyroLightU = 0.28f;
+        _gyroLightV = 0.22f;
+        _lastSentLightU = 0.28f;
+        _lastSentLightV = 0.22f;
         _needsStep = YES;
 
         self.multipleTouchEnabled = NO;
@@ -291,6 +315,19 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         _imeTextView.delegate = self;
         [self addSubview:_imeTextView];
 
+        if (@available(iOS 16.0, *)) {
+            UIEditMenuInteraction* interaction = [[UIEditMenuInteraction alloc] initWithDelegate:self];
+            _editMenuInteraction = interaction;
+            [self addInteraction:interaction];
+        }
+        _textLongPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onTextLongPress:)];
+        _textLongPress.minimumPressDuration = 0.40;
+        _textLongPress.cancelsTouchesInView = NO;
+        _textLongPress.delaysTouchesBegan = NO;
+        _textLongPress.delaysTouchesEnded = NO;
+        [self addGestureRecognizer:_textLongPress];
+        _selectionHaptic = [[UISelectionFeedbackGenerator alloc] init];
+
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(onKeyboardWillChangeFrame:)
                                                      name:UIKeyboardWillChangeFrameNotification
@@ -303,6 +340,14 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
                                                  selector:@selector(reportReducedMotion)
                                                      name:UIAccessibilityReduceMotionStatusDidChangeNotification
                                                    object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(onAppDidBecomeActive)
+                                                     name:UIApplicationDidBecomeActiveNotification
+                                                   object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(onAppWillResignActive)
+                                                     name:UIApplicationWillResignActiveNotification
+                                                   object:nil];
 
         [self bootEngineIfNeeded];
     }
@@ -311,6 +356,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self stopGyroLighting];
     [_displayLink invalidate];
     _displayLink = nil;
     _session.reset();
@@ -352,16 +398,74 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     if (rootStr == valdi_glass::host::kGalleryRootComponent) {
         spec = valdi_glass::host::galleryRootSpec(std::move(titleStr));
     } else {
+        auto rootJsonPtr = _rootJson;
+        auto directDictationPtr = _directDictationJson;
+        __weak NeoValdiMetalView* weakSelf = self;
+        auto onEventFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+            [weakSelf](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                auto toPlainString = [](const Valdi::Value& v) -> std::string {
+                    if (v.isString()) return v.toStringBox().slowToString();
+                    if (v.isNullOrUndefined()) return "";
+                    return v.toString();
+                };
+                std::string type = callContext.getParametersSize() > 0 ? toPlainString(callContext.getParameter(0)) : "";
+                std::string val = callContext.getParametersSize() > 1 ? toPlainString(callContext.getParameter(1)) : "";
+                NSString* nsType = [NSString stringWithUTF8String:type.c_str()] ?: @"";
+                NSString* nsVal = [NSString stringWithUTF8String:val.c_str()] ?: @"";
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NeoValdiMetalView* strongSelf = weakSelf;
+                    if (!strongSelf) return;
+                    if ([nsType isEqualToString:@"dismissKeyboard"]) {
+                        [strongSelf dismissKeyboard];
+                    }
+                    if (strongSelf.onWorkbenchEvent) {
+                        strongSelf.onWorkbenchEvent(nsType, nsVal);
+                    }
+                });
+                return Valdi::Value::undefined();
+            });
         spec = RootSpec{
             Valdi::StringCache::getGlobal().makeString(rootStr),
-            [titleStr](const SurfaceMetrics& metrics) {
-                return valdi_glass::host::makeGalleryRootViewModel({
-                    .title = titleStr,
-                    .compact = valdi_glass::host::isCompactWidth(metrics.widthPts),
-                    .safeArea = metrics.safeArea,
-                    .keyboardInset = metrics.keyboardInset,
-                    .editingFieldBottom = metrics.editingFieldBottom,
-                });
+            [rootJsonPtr, directDictationPtr, onEventFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
+                struct VM : public Valdi::ValueConvertible {
+                    Valdi::Value value;
+                    explicit VM(Valdi::Value v) : value(std::move(v)) {}
+                    Valdi::Value toValue() override { return value; }
+                };
+                auto map = Valdi::makeShared<Valdi::ValueMap>();
+                if (rootJsonPtr && !rootJsonPtr->empty()) {
+                    auto parsed = Valdi::jsonToValue(std::string_view(*rootJsonPtr));
+                    if (parsed && parsed.value().isMap()) {
+                        const auto& parsedMap = parsed.value().getMapRef();
+                        if (parsedMap != nullptr) {
+                            for (const auto& entry : *parsedMap) {
+                                (*map)[entry.first] = entry.second;
+                            }
+                        }
+                    }
+                }
+                if (map->find(STRING_LITERAL("platform")) == map->end()) {
+                    (*map)[STRING_LITERAL("platform")] = Valdi::Value(STRING_LITERAL("ios"));
+                }
+                (*map)[STRING_LITERAL("initialViewportWidth")] = Valdi::Value(static_cast<double>(metrics.widthPts));
+                (*map)[STRING_LITERAL("viewportHeight")] = Valdi::Value(static_cast<double>(metrics.heightPts));
+                if (metrics.safeArea.top > 0.0f) (*map)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(metrics.safeArea.top));
+                if (metrics.safeArea.right > 0.0f) (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(metrics.safeArea.right));
+                if (metrics.safeArea.bottom > 0.0f) (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(metrics.safeArea.bottom));
+                if (metrics.safeArea.left > 0.0f) (*map)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(metrics.safeArea.left));
+                if (metrics.keyboardInset > 0.0f) {
+                    (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(metrics.keyboardInset));
+                    (*map)[STRING_LITERAL("keyboardVisible")] = Valdi::Value(true);
+                }
+                (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(metrics.editingFieldBottom));
+                if (directDictationPtr && !directDictationPtr->empty()) {
+                    auto parsedDict = Valdi::jsonToValue(std::string_view(*directDictationPtr));
+                    if (parsedDict && parsedDict.value().isMap()) {
+                        (*map)[STRING_LITERAL("dictation")] = parsedDict.value();
+                    }
+                }
+                (*map)[STRING_LITERAL("onEvent")] = Valdi::Value(onEventFn);
+                return Valdi::makeShared<VM>(Valdi::Value(map));
             },
         };
     }
@@ -372,9 +476,38 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     [self reportDarkMode];
 }
 
+- (void)startGyroLightingIfNeeded {
+    if (!self.window || UIAccessibilityIsReduceMotionEnabled()) return;
+    if (!_motionManager) {
+        _motionManager = [[CMMotionManager alloc] init];
+    }
+    if (!_motionManager.deviceMotionAvailable || _motionManager.deviceMotionActive) return;
+    _motionManager.deviceMotionUpdateInterval = 1.0 / 60.0;
+    [_motionManager startDeviceMotionUpdates];
+}
+
+- (void)stopGyroLighting {
+    if (_motionManager.deviceMotionActive) {
+        [_motionManager stopDeviceMotionUpdates];
+    }
+}
+
+- (void)onAppDidBecomeActive {
+    [self startGyroLightingIfNeeded];
+}
+
+- (void)onAppWillResignActive {
+    [self stopGyroLighting];
+}
+
 - (void)reportReducedMotion {
     if (_session) {
         _session->setReducedMotion(UIAccessibilityIsReduceMotionEnabled());
+    }
+    if (UIAccessibilityIsReduceMotionEnabled()) {
+        [self stopGyroLighting];
+    } else {
+        [self startGyroLightingIfNeeded];
     }
 }
 
@@ -404,7 +537,9 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
             }
             [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
         }
+        [self startGyroLightingIfNeeded];
     } else {
+        [self stopGyroLighting];
         [_displayLink invalidate];
         _displayLink = nil;
     }
@@ -440,6 +575,28 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     if (!_session || !_renderer) return;
     if (self.bounds.size.width < 2.0 || self.bounds.size.height < 2.0) return;
 
+    if (_motionManager.deviceMotionActive) {
+        CMDeviceMotion* dm = _motionManager.deviceMotion;
+        if (dm) {
+            const CMAcceleration g = dm.gravity;
+            // Portrait handheld neutral pose sits around gravity (0, -0.65, -0.76).
+            // Map gentle wrist roll/pitch to normalized Metal specular light (u, v).
+            const float tiltX = std::clamp(static_cast<float>(g.x) * 1.45f, -1.0f, 1.0f);
+            const float tiltY = std::clamp(static_cast<float>(g.y + 0.65) * 1.35f, -1.0f, 1.0f);
+            const float targetU = std::clamp(0.50f + tiltX * 0.42f, 0.08f, 0.92f);
+            const float targetV = std::clamp(0.30f - tiltY * 0.28f, 0.06f, 0.86f);
+            const float alpha = 0.16f;
+            _gyroLightU += (targetU - _gyroLightU) * alpha;
+            _gyroLightV += (targetV - _gyroLightV) * alpha;
+            if (std::fabs(_gyroLightU - _lastSentLightU) > 0.0025f ||
+                std::fabs(_gyroLightV - _lastSentLightV) > 0.0025f) {
+                _lastSentLightU = _gyroLightU;
+                _lastSentLightV = _gyroLightV;
+                _session->hover(_gyroLightU, _gyroLightV);
+            }
+        }
+    }
+
     auto frame = _session->stepAndBuild();
     if (frame.changed && frame.scene && frame.atlas) {
         _renderer->render_to_surface(*frame.scene, *frame.atlas, link.targetTimestamp);
@@ -447,14 +604,219 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     _needsStep = NO;
 }
 
+- (void)dismissEditMenu {
+    if (@available(iOS 16.0, *)) {
+        [(UIEditMenuInteraction*)_editMenuInteraction dismissMenu];
+    }
+}
+
+- (void)presentEditMenuForCurrentSelection {
+    if (!_session) return;
+    auto geom = _session->textInputSelectionGeometry();
+    if (!geom.active) return;
+    if (@available(iOS 16.0, *)) {
+        CGPoint source = CGPointMake((geom.anchorRect.left + geom.anchorRect.right) * 0.5, geom.anchorRect.top);
+        UIEditMenuConfiguration* config = [UIEditMenuConfiguration configurationWithIdentifier:nil sourcePoint:source];
+        [(UIEditMenuInteraction*)_editMenuInteraction presentEditMenuWithConfiguration:config];
+    }
+}
+
+- (void)applyHostText:(NSString*)text selection:(TextRange)selection {
+    if (!_session) return;
+    NSString* safeText = text ?: @"";
+    int32_t maxLen = static_cast<int32_t>(safeText.length);
+    TextRange clamped{
+        std::clamp(selection.start, 0, maxLen),
+        std::clamp(selection.end, 0, maxLen),
+    };
+    _syncingIme = YES;
+    [self setActiveImeText:safeText];
+    applySelectionToField([self activeImeControl], clamped);
+    _syncingIme = NO;
+    const char* utf8 = [safeText UTF8String] ?: "";
+    _session->textInputUpdate(utf8, clamped, TextRange{0, 0});
+    _needsStep = YES;
+}
+
+- (TextRange)wordRangeInText:(NSString*)text aroundOffset:(int32_t)offset {
+    NSUInteger len = text.length;
+    if (len == 0) return TextRange{0, 0};
+    NSUInteger clamped = static_cast<NSUInteger>(std::clamp<int32_t>(offset, 0, static_cast<int32_t>(len)));
+    __block NSRange found = NSMakeRange(NSNotFound, 0);
+    [text enumerateSubstringsInRange:NSMakeRange(0, len)
+                             options:NSStringEnumerationByWords | NSStringEnumerationSubstringNotRequired
+                          usingBlock:^(NSString* _Nullable substring, NSRange substringRange, NSRange enclosingRange, BOOL* stop) {
+                              if (clamped >= substringRange.location && clamped <= NSMaxRange(substringRange)) {
+                                  found = substringRange;
+                                  *stop = YES;
+                              }
+                          }];
+    if (found.location != NSNotFound && found.length > 0) {
+        return TextRange{static_cast<int32_t>(found.location), static_cast<int32_t>(NSMaxRange(found))};
+    }
+    // Fallback to a single character cluster if tapped on punctuation/whitespace.
+    NSUInteger idx = clamped < len ? clamped : len - 1;
+    NSRange charRange = [text rangeOfComposedCharacterSequenceAtIndex:idx];
+    return TextRange{static_cast<int32_t>(charRange.location), static_cast<int32_t>(NSMaxRange(charRange))};
+}
+
+- (void)onTextLongPress:(UILongPressGestureRecognizer*)gr {
+    if (gr.state != UIGestureRecognizerStateBegan || !_session || _draggingHandle != 0) return;
+    auto geom = _session->textInputSelectionGeometry();
+    if (!geom.active) return;
+    CGPoint pt = [gr locationInView:self];
+    CGRect fieldRect = CGRectMake(geom.fieldFrame.left, geom.fieldFrame.top,
+                                  geom.fieldFrame.width(), geom.fieldFrame.height());
+    if (!CGRectContainsPoint(CGRectInset(fieldRect, -12.0, -12.0), pt)) return;
+
+    // Cancel any in-flight Valdi pointer so lifting the finger does not fire a tap.
+    if (_hasActiveTouch) {
+        _session->pointer(PointerAction::Cancel, static_cast<float>(pt.x), static_cast<float>(pt.y), CACurrentMediaTime() * 1000.0);
+        _hasActiveTouch = NO;
+        _activeTouch = nil;
+    }
+
+    UIImpactFeedbackGenerator* impact = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [impact impactOccurred];
+
+    NSString* text = [self activeImeText];
+    int32_t offset = _session->textInputOffsetAt(static_cast<float>(pt.x), static_cast<float>(pt.y));
+    if (text.length > 0) {
+        TextRange nextSel = geom.selection;
+        if (!geom.hasSelection || offset < geom.selection.start || offset > geom.selection.end) {
+            nextSel = [self wordRangeInText:text aroundOffset:offset];
+        }
+        [self applyHostText:text selection:nextSel];
+    }
+    [self presentEditMenuForCurrentSelection];
+}
+
+- (BOOL)isChineseLocale {
+    NSString* lang = [NSLocale preferredLanguages].firstObject ?: @"";
+    return [lang hasPrefix:@"zh"];
+}
+
+- (nullable UIMenu*)editMenuInteraction:(UIEditMenuInteraction*)interaction
+                   menuForConfiguration:(UIEditMenuConfiguration*)configuration
+                       suggestedActions:(NSArray<UIMenuElement*>*)suggestedActions API_AVAILABLE(ios(16.0)) {
+    if (!_session) return nil;
+    auto geom = _session->textInputSelectionGeometry();
+    if (!geom.active) return nil;
+
+    NSString* text = [self activeImeText];
+    int32_t len = static_cast<int32_t>(text.length);
+    int32_t selStart = std::clamp(geom.selection.start, 0, len);
+    int32_t selEnd = std::clamp(geom.selection.end, 0, len);
+    if (selStart > selEnd) std::swap(selStart, selEnd);
+    BOOL hasSel = selEnd > selStart;
+    BOOL zh = [self isChineseLocale];
+    NSMutableArray<UIAction*>* actions = [NSMutableArray array];
+
+    __weak NeoValdiMetalView* weakSelf = self;
+    if (hasSel) {
+        [actions addObject:[UIAction actionWithTitle:(zh ? @"剪切" : @"Cut") image:nil identifier:nil handler:^(__kindof UIAction* action) {
+            NeoValdiMetalView* strongSelf = weakSelf;
+            if (!strongSelf) return;
+            NSString* cur = [strongSelf activeImeText];
+            int32_t curLen = static_cast<int32_t>(cur.length);
+            int32_t s = std::clamp(selStart, 0, curLen);
+            int32_t e = std::clamp(selEnd, s, curLen);
+            if (e > s) {
+                [UIPasteboard generalPasteboard].string = [cur substringWithRange:NSMakeRange(s, e - s)];
+                NSString* next = [cur stringByReplacingCharactersInRange:NSMakeRange(s, e - s) withString:@""];
+                [strongSelf applyHostText:next selection:TextRange{s, s}];
+            }
+        }]];
+        [actions addObject:[UIAction actionWithTitle:(zh ? @"拷贝" : @"Copy") image:nil identifier:nil handler:^(__kindof UIAction* action) {
+            NeoValdiMetalView* strongSelf = weakSelf;
+            if (!strongSelf) return;
+            NSString* cur = [strongSelf activeImeText];
+            int32_t curLen = static_cast<int32_t>(cur.length);
+            int32_t s = std::clamp(selStart, 0, curLen);
+            int32_t e = std::clamp(selEnd, s, curLen);
+            if (e > s) {
+                [UIPasteboard generalPasteboard].string = [cur substringWithRange:NSMakeRange(s, e - s)];
+            }
+        }]];
+    }
+
+    if ([UIPasteboard generalPasteboard].hasStrings) {
+        [actions addObject:[UIAction actionWithTitle:(zh ? @"粘贴" : @"Paste") image:nil identifier:nil handler:^(__kindof UIAction* action) {
+            NeoValdiMetalView* strongSelf = weakSelf;
+            if (!strongSelf) return;
+            NSString* paste = [UIPasteboard generalPasteboard].string;
+            if (paste.length == 0) return;
+            NSString* cur = [strongSelf activeImeText];
+            int32_t curLen = static_cast<int32_t>(cur.length);
+            int32_t s = std::clamp(selStart, 0, curLen);
+            int32_t e = std::clamp(selEnd, s, curLen);
+            NSString* next = [cur stringByReplacingCharactersInRange:NSMakeRange(s, e - s) withString:paste];
+            int32_t caret = s + static_cast<int32_t>(paste.length);
+            [strongSelf applyHostText:next selection:TextRange{caret, caret}];
+        }]];
+    }
+
+    if (len > 0 && !(selStart == 0 && selEnd == len)) {
+        [actions addObject:[UIAction actionWithTitle:(zh ? @"全选" : @"Select All") image:nil identifier:nil handler:^(__kindof UIAction* action) {
+            NeoValdiMetalView* strongSelf = weakSelf;
+            if (!strongSelf) return;
+            NSString* cur = [strongSelf activeImeText];
+            [strongSelf applyHostText:cur selection:TextRange{0, static_cast<int32_t>(cur.length)}];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [strongSelf presentEditMenuForCurrentSelection];
+            });
+        }]];
+    }
+
+    return actions.count > 0 ? [UIMenu menuWithChildren:actions] : nil;
+}
+
+- (CGRect)editMenuInteraction:(UIEditMenuInteraction*)interaction
+     targetRectForConfiguration:(UIEditMenuConfiguration*)configuration API_AVAILABLE(ios(16.0)) {
+    if (!_session) return CGRectNull;
+    auto geom = _session->textInputSelectionGeometry();
+    if (!geom.active) return CGRectNull;
+    return CGRectInset(CGRectMake(geom.anchorRect.left, geom.anchorRect.top,
+                                  std::max<float>(2.0f, geom.anchorRect.width()),
+                                  std::max<float>(16.0f, geom.anchorRect.height())),
+                       -4.0, -6.0);
+}
+
 #pragma mark - Unified Touch Routing
 
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
     UITouch* touch = [touches anyObject];
     if (!touch || !_session) return;
+    CGPoint pt = [touch locationInView:self];
+
+    auto geom = _session->textInputSelectionGeometry();
+    if (geom.active && geom.hasSelection) {
+        constexpr CGFloat kHitRadius = 24.0;
+        CGFloat dStart = hypot(pt.x - geom.startHandle.x, pt.y - (geom.startHandle.y - 4.0));
+        CGFloat dEnd = hypot(pt.x - geom.endHandle.x, pt.y - (geom.endHandle.y + 4.0));
+        if (dStart <= kHitRadius || dEnd <= kHitRadius) {
+            [self dismissEditMenu];
+            _activeTouch = touch;
+            _hasActiveTouch = YES;
+            if (dStart <= dEnd) {
+                _draggingHandle = 1;
+                _dragFixedOffset = geom.selection.end;
+                _lastDragTargetOffset = geom.selection.start;
+            } else {
+                _draggingHandle = 2;
+                _dragFixedOffset = geom.selection.start;
+                _lastDragTargetOffset = geom.selection.end;
+            }
+            [_selectionHaptic prepare];
+            [_selectionHaptic selectionChanged];
+            return;
+        }
+    }
+
+    [self dismissEditMenu];
+    _draggingHandle = 0;
     _activeTouch = touch;
     _hasActiveTouch = YES;
-    CGPoint pt = [touch locationInView:self];
     _session->pointer(PointerAction::Down, static_cast<float>(pt.x), static_cast<float>(pt.y), touch.timestamp * 1000.0);
     _needsStep = YES;
 }
@@ -462,6 +824,17 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 - (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
     if (!_hasActiveTouch || ![touches containsObject:_activeTouch] || !_session) return;
     CGPoint pt = [_activeTouch locationInView:self];
+    if (_draggingHandle != 0) {
+        int32_t target = _session->textInputOffsetAt(static_cast<float>(pt.x), static_cast<float>(pt.y));
+        if (target != _lastDragTargetOffset) {
+            _lastDragTargetOffset = target;
+            int32_t s = std::min(_dragFixedOffset, target);
+            int32_t e = std::max(_dragFixedOffset, target);
+            [self applyHostText:[self activeImeText] selection:TextRange{s, e}];
+            [_selectionHaptic selectionChanged];
+        }
+        return;
+    }
     _session->pointer(PointerAction::Move, static_cast<float>(pt.x), static_cast<float>(pt.y), _activeTouch.timestamp * 1000.0);
     _needsStep = YES;
 }
@@ -469,6 +842,13 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 - (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
     if (!_hasActiveTouch || ![touches containsObject:_activeTouch] || !_session) return;
     CGPoint pt = [_activeTouch locationInView:self];
+    if (_draggingHandle != 0) {
+        _draggingHandle = 0;
+        _hasActiveTouch = NO;
+        _activeTouch = nil;
+        [self presentEditMenuForCurrentSelection];
+        return;
+    }
     _session->pointer(PointerAction::Up, static_cast<float>(pt.x), static_cast<float>(pt.y), _activeTouch.timestamp * 1000.0);
     _hasActiveTouch = NO;
     _activeTouch = nil;
@@ -478,6 +858,12 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 - (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
     if (!_hasActiveTouch || !_session) return;
     CGPoint pt = [_activeTouch locationInView:self];
+    if (_draggingHandle != 0) {
+        _draggingHandle = 0;
+        _hasActiveTouch = NO;
+        _activeTouch = nil;
+        return;
+    }
     _session->pointer(PointerAction::Cancel, static_cast<float>(pt.x), static_cast<float>(pt.y), _activeTouch.timestamp * 1000.0);
     _hasActiveTouch = NO;
     _activeTouch = nil;
@@ -485,6 +871,30 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 }
 
 #pragma mark - Unified OS IME & Keyboard Avoidance
+
+- (void)setRootJson:(NSString *)rootJson {
+    if (!_rootJson) {
+        _rootJson = std::make_shared<std::string>();
+    }
+    *_rootJson = rootJson ? std::string([rootJson UTF8String]) : "";
+    if (_session) {
+        _session->apply([self currentMetrics]);
+        _needsStep = YES;
+    }
+}
+
+- (void)setDirectDictationJson:(nullable NSString *)dictationJson {
+    if (!_directDictationJson) {
+        _directDictationJson = std::make_shared<std::string>();
+    }
+    *_directDictationJson = (dictationJson && dictationJson.length > 0)
+        ? std::string([dictationJson UTF8String])
+        : "";
+    if (_session) {
+        _session->apply([self currentMetrics]);
+        _needsStep = YES;
+    }
+}
 
 - (void)dismissKeyboard {
     if (_session) {
@@ -523,6 +933,8 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 }
 
 - (void)hostEndTextInput {
+    [self dismissEditMenu];
+    _draggingHandle = 0;
     _syncingIme = YES;
     UIView<UITextInput>* control = [self activeImeControl];
     if ([control isFirstResponder]) {
@@ -548,6 +960,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 
 - (void)reportImeChange {
     if (_syncingIme || !_session) return;
+    [self dismissEditMenu];
     UIView<UITextInput>* control = [self activeImeControl];
     TextRange sel = rangeFromTextInput(control, control.selectedTextRange);
     TextRange composing =

@@ -159,8 +159,6 @@ public:
         (void)native_window;
         caps_.backend_name = "Vulkan 1.1 (SPIR-V)";
         caps_.supports_edr = false;
-        caps_.supports_subpass_fetch = false;
-        caps_.texel_snap_align = 8;
 
         if (!init_vulkan()) return;
         if (!init_descriptors_and_samplers()) return;

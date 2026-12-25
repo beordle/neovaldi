@@ -95,7 +95,7 @@
         "that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike."
       ],
       "values": [
-        { "name": "Full", "value": 0, "doc": "gradient, glow border and keycap shading" },
+        { "name": "Full", "value": 0, "doc": "gradient, glow, beam and keycap shading" },
         { "name": "Simple", "value": 1, "doc": "none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)" }
       ]
     },
@@ -151,8 +151,7 @@
       "values": [
         { "name": "Pyramids", "value": 1, "doc": "the pyramids were created anew (first frame, resize, new device)" },
         { "name": "JfaFields", "value": 2, "doc": "the JFA fields were created anew (first frame, new device)" },
-        { "name": "Layers", "value": 4, "doc": "the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)" },
-        { "name": "SpriteTexture", "value": 8, "doc": "the texture that poly sprites without an external texture are drawn from was replaced by another (the colour glyph atlas, when the first colour glyph arrives)" }
+        { "name": "Layers", "value": 4, "doc": "the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)" }
       ]
     },
     {
@@ -235,8 +234,8 @@
 
   "bitfields": [
     {
-      "name": "GlassFlags", "carrier": "GlassInstance.is_nested", "cpp_prefix": "kGlass", "wgsl_prefix": "GLASS_FLAG",
-      "doc": "Layout of GlassInstance::is_nested (the name predates the other bits).",
+      "name": "GlassFlags", "carrier": "GlassInstance.flags", "cpp_prefix": "kGlass", "wgsl_prefix": "GLASS_FLAG",
+      "doc": "Layout of GlassInstance::flags.",
       "fields": [
         { "name": "Nested", "shift": 0, "bits": 1, "doc": "nested inside another glass or variable blur" },
         { "name": "Profile", "shift": 1, "bits": 3, "enum": "GlassProfile", "doc": "material profile" },
@@ -364,7 +363,7 @@
         { "name": "outer_stroke_alpha", "type": "f32" },
         { "name": "vel_x", "type": "f32" },
         { "name": "vel_y", "type": "f32" },
-        { "name": "is_nested", "type": "u32" },
+        { "name": "flags", "type": "u32" },
         { "name": "clip_id", "type": "u32" },
         { "name": "roughness", "type": "f32" },
         { "name": "body_inset", "type": "f32" },
@@ -441,7 +440,7 @@
         { "name": "viewport_pts", "type": "vec2f" },
         { "name": "inv_viewport_pts", "type": "vec2f" },
         { "name": "scale_factor", "type": "f32" },
-        { "name": "time_sec", "type": "f32", "doc": "0 on every renderer: a frame is a picture of its scene alone, which is what lets a plan keep layers. No stage reads it; a scene that animates states the time in its instances (MeshGradientInstance.time_sec)" },
+        { "name": "_pad0", "type": "f32" },
         { "name": "pointer_uv", "type": "vec2f" }
       ]
     },
@@ -450,7 +449,7 @@
       "fields": [
         { "name": "texel_size", "type": "vec2f" },
         { "name": "offset", "type": "f32" },
-        { "name": "snap_y_uv", "type": "f32" }
+        { "name": "_pad0", "type": "f32" }
       ]
     },
     {
@@ -471,7 +470,7 @@
         { "name": "batch_count", "type": "u32" },
         { "name": "pointer_uv", "type": "vec2f" },
         { "name": "inv_scale", "type": "f32" },
-        { "name": "blur_snap_y_uv", "type": "f32" }
+        { "name": "_pad0", "type": "f32" }
       ]
     },
     {

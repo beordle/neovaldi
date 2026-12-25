@@ -43,6 +43,20 @@ valdi_glass::Vec4 skColorToLinear(SkColor c, float extraOpacity = 1.0f) {
     return valdi_glass::srgb_to_linear(r, g, b, a);
 }
 
+void setFill(valdi_glass::QuadInstance& q, const valdi_glass::Vec4& start, const valdi_glass::Vec4& end) {
+    q.fill_r = start.r; q.fill_g = start.g; q.fill_b = start.b; q.fill_a = start.a;
+    q.fill2_r = end.r; q.fill2_g = end.g; q.fill2_b = end.b; q.fill2_a = end.a;
+}
+
+void setFill(valdi_glass::QuadInstance& q, const valdi_glass::Vec4& color) {
+    setFill(q, color, color);
+}
+
+void setEdge(valdi_glass::QuadInstance& q, const valdi_glass::Vec4& color, float width) {
+    q.edge_r = color.r; q.edge_g = color.g; q.edge_b = color.b; q.edge_a = color.a;
+    q.edge_width = width;
+}
+
 void resolveBorderRadii(const BorderRadius& br, const Rect& bounds, float outR[4]) {
     if (br.isEmpty()) {
         outR[0] = outR[1] = outR[2] = outR[3] = 0.0f;
@@ -438,7 +452,7 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     g.vel_y = opt.vel_y;
     // What a glass is made of follows the size it was laid out at, so that it does not turn into
     // another material partway through being scaled.
-    g.is_nested = valdi_glass::pack_glass_flags(opt.material_flags, mode, isNested) |
+    g.flags = valdi_glass::pack_glass_flags(opt.material_flags, mode, isNested) |
                   valdi_glass::glass_magnitude_flags(bounds.w, bounds.h, g.edr_specular_gain);
     g.clip_id = clipId;
     return g;
@@ -565,10 +579,6 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
     return atlas.insert_r8_glyph(key, pxW, pxH, 0.0f, 0.0f, 0.0f, buf.data());
 }
 
-} // namespace
-
-namespace {
-
 // The light of a LightLayer among the glasses that are in the scene by now. It is traced here, on
 // the glasses of this very frame, so it keeps to them while they move, fuse and part.
 void emitLight(const SkipOpticalState& opt,
@@ -614,544 +624,600 @@ void emitLight(const SkipOpticalState& opt,
     valdi_glass::push_light(scene, valdi_glass::trace_light(source, glasses, region), space.length(opt.light_waist), clipId);
 }
 
-} // namespace
+// What a layer hands down to what is in it: the space its points are in, and what of the layers
+// above still applies there.
+struct Place {
+    valdi_glass::LayerSpace space;
+    // The opacity what is pushed has to have of its own (see FadingLayer).
+    float opacity = 1.0f;
+    uint32_t clip = 0;
+    // How many surfaces that show the backdrop this is on top of.
+    uint32_t glassDepth = 0;
+    uint32_t vibrancy = 0;
+};
 
-void SkipGlassSceneBuilder::buildScene(LayerRoot& root,
-                                       valdi_glass::GlassScene& outScene,
-                                       valdi_glass::TextAtlas& atlas,
-                                       float viewportW,
-                                       float viewportH,
-                                       float scaleFactor) {
-    outScene.reset(viewportW, viewportH, scaleFactor, {0.0f, 0.0f, 0.0f, 1.0f});
-    outScene.pointer_x = _pointerX;
-    outScene.pointer_y = _pointerY;
-
-    const auto& content = root.getContentLayer();
-    if (content != nullptr) {
-        emitLayer(*content, valdi_glass::LayerSpace{}, 1.0f, 0u, 0u, 0u, outScene, atlas);
-    }
-    outScene.dissolve_groups();
-    outScene.coalesce_disjoint_batches();
-}
-
-void SkipGlassSceneBuilder::emitLayer(Layer& layer,
-                                      const valdi_glass::LayerSpace& parentSpace,
-                                      float inheritedOpacity,
-                                      uint32_t clipId,
-                                      uint32_t glassDepth,
-                                      uint32_t inheritedVibrancy,
-                                      valdi_glass::GlassScene& outScene,
-                                      valdi_glass::TextAtlas& atlas) {
-    if (!layer.isVisible()) return;
-    const float own = layer.getOpacity();
-    if (inheritedOpacity * own * outScene.open_group_opacity() <= 0.001f) return;
-    // A layer that is faded fades as one with what is in it.
-    const FadingLayer fading(outScene, own, inheritedOpacity);
-    const float effOpacity = fading.content;
-    const float glassOpacity = effOpacity * outScene.open_group_opacity();
-
-    auto& opt = layer.optical();
-    const valdi_glass::CompositorLayer savedLayer = outScene.active_layer;
-    if (opt.compositor_layer != valdi_glass::CompositorLayer::Auto) {
-        outScene.active_layer = opt.compositor_layer;
-    }
-    struct LayerRestore {
-        valdi_glass::GlassScene& sc;
-        valdi_glass::CompositorLayer prev;
-        ~LayerRestore() { sc.active_layer = prev; }
-    } restore{outScene, savedLayer};
-
-    // `w`, `h` and everything else measured below are the layer's own points; `space` takes them
-    // to the surface.
-    const auto space = skipLayerSpace(layer, parentSpace);
-    const float w = static_cast<float>(layer.getFrame().width());
-    const float h = static_cast<float>(layer.getFrame().height());
-    const valdi_glass::Rect bounds{0.0f, 0.0f, w, h};
-
-    auto* scrollLayer = dynamic_cast<ScrollLayer*>(&layer);
-    auto* textLayer = dynamic_cast<TextLayer*>(&layer);
-    auto* editableTextLayer = dynamic_cast<EditableTextLayer*>(&layer);
-    auto* imageLayer = dynamic_cast<ImageLayer*>(&layer);
-    auto* shapeLayer = dynamic_cast<ShapeLayer*>(&layer);
-    auto* spinnerLayer = dynamic_cast<SpinnerLayer*>(&layer);
-
-    // A tilted layer lies, with everything in it, in a plane of its own.
-    const valdi_glass::Rect flat = space.bounds(bounds);
-    const uint32_t outerClip = clipId;
-    clipId = outScene.push_plane(clipId, flat, valdi_glass::Tilt::sine(opt.tilt_x), valdi_glass::Tilt::sine(opt.tilt_y));
-    const bool isTilted = outScene.in_plane(clipId);
-
-    // 0. Cull what lies outside the active clip. Clip 0 is the viewport, so this also drops
-    // layers parked off screen, such as a closed sheet or banner. A layer that clips holds its
-    // whole subtree inside its box, so the subtree goes with it; under any other layer the
-    // children may reach past the box, and only what the layer draws itself is dropped.
-    bool drawsOwnPrimitives = true;
-    // A plane has no bounds, so the one who is tilted is held against what the plane is in.
-    if (const auto box = clipId != outerClip ? valdi_glass::on_surface(outScene.clips, clipId, flat) : flat;
-        box.w > 0.01f && box.h > 0.01f) {
-        const valdi_glass::Rect cr = outScene.clip_bounds(outerClip);
-        const float margin = std::max(kCullMargin, space.length(kCullMargin));
-        if (box.x + box.w < cr.x - margin || box.x > cr.x + cr.w + margin ||
-            box.y + box.h < cr.y - margin || box.y > cr.y + cr.h + margin) {
-            if (layer.getChildrenSize() == 0 || layer.clipsToBounds() || scrollLayer != nullptr) {
-                return;
-            }
-            drawsOwnPrimitives = false;
-        }
+// One layer being drawn, measured once. `w`, `h` and `bounds` are in its own points; `surface` and
+// `corners` are where its box lands.
+struct DrawnLayer {
+    DrawnLayer(Layer& drawn, const Place& place, float openGroupOpacity)
+        : layer(drawn),
+          opt(drawn.optical()),
+          at(place),
+          w(static_cast<float>(drawn.getFrame().width())),
+          h(static_cast<float>(drawn.getFrame().height())),
+          bounds{0.0f, 0.0f, w, h},
+          localCorners(cornersOf(drawn)),
+          glassOpacity(place.opacity * openGroupOpacity),
+          isGlass(opt.kind == SkipOpticalKind::LiquidGlass),
+          // This is where the mode of the glass is decided, from what the surface asked for and
+          // where it sits.
+          mode(valdi_glass::place_glass_surface(opt.is_lens(), place.glassDepth > 0)),
+          quadFlags(opt.keycap ? valdi_glass::kQuadKeycapBit : 0u) {
+        // Glass, a mesh gradient and a progressive blur are drawn upright
+        // (LayerSpace::place_upright), and the shadow and the border of such a layer go with it.
+        const bool upright = drawsGlass() || opt.kind == SkipOpticalKind::JfaGlass ||
+                             opt.kind == SkipOpticalKind::MeshGradient || opt.kind == SkipOpticalKind::VariableBlur;
+        surface = upright ? valdi_glass::PlacedRect{at.space.place_upright(bounds), 0.0f} : at.space.place(bounds);
+        corners = at.space.corners(localCorners, w, h, upright);
     }
 
-    const valdi_glass::Corners localCorners = cornersOf(layer);
-    // Glass, a mesh gradient and a progressive blur are drawn upright (LayerSpace::place_upright),
-    // and the shadow and the border of such a layer go with it.
-    const bool isGlassLayer = (opt.kind == SkipOpticalKind::LiquidGlass);
-    // This is where the mode of the glass is decided, from what the surface asked for and where
-    // it sits.
-    const auto surfaceMode = valdi_glass::place_glass_surface(opt.is_lens(), glassDepth > 0);
-    const bool isUpright = (isGlassLayer && surfaceMode != valdi_glass::GlassSurfaceMode::Platter) ||
-                           opt.kind == SkipOpticalKind::JfaGlass || opt.kind == SkipOpticalKind::MeshGradient ||
-                           opt.kind == SkipOpticalKind::VariableBlur;
-    const valdi_glass::PlacedRect surface =
-        isUpright ? valdi_glass::PlacedRect{space.place_upright(bounds), 0.0f} : space.place(bounds);
-    const valdi_glass::Corners corners = space.corners(localCorners, w, h, isUpright);
-    // Text in a plane does not take its colour from what is behind it on the surface.
-    uint32_t effVibrancy = isTilted ? 0u : opt.vibrancy != 0 ? opt.vibrancy : inheritedVibrancy;
-
-    // 1. Direct GPU Dual-Layer ShadowInstance (from Valdi boxShadow OR Apple hasShadow props)
-    if (!drawsOwnPrimitives) {
-        // Culled: only the children are walked.
-    } else if (opt.has_apple_shadow && opt.shadow_color.a * effOpacity > 0.001f) {
-        valdi_glass::ShadowInstance ks{};
-        valdi_glass::set_place(ks, surface);
-        const valdi_glass::Vec2 offset = space.vector({0.0f, opt.shadow_offset_y});
-        valdi_glass::set_corners(ks, corners);
-        ks.blur = space.length(opt.shadow_blur);
-        ks.offset_x = offset.x;
-        ks.offset_y = offset.y;
-        ks.color_r = opt.shadow_color.r;
-        ks.color_g = opt.shadow_color.g;
-        ks.color_b = opt.shadow_color.b;
-        ks.color_a = opt.shadow_color.a * effOpacity;
-        ks.squircle_n = opt.squircle_n;
-        ks.clip_id = clipId;
-        outScene.push_shadow(ks);
-
-        valdi_glass::ShadowInstance as = ks;
-        as.blur = ks.blur * 0.28f;
-        as.offset_x = ks.offset_x * 0.25f;
-        as.offset_y = ks.offset_y * 0.25f;
-        as.color_a = ks.color_a * 0.45f;
-        outScene.push_shadow(as);
-    } else if (const auto& bs = layer.getBoxShadow(); bs != nullptr && bs->getColor().getAlpha() > 0) {
-        auto sc = snapColorToLinear(bs->getColor(), effOpacity);
-        valdi_glass::ShadowInstance ks{};
-        valdi_glass::set_place(ks, surface);
-        const valdi_glass::Vec2 offset = space.vector({bs->getOffset().width, bs->getOffset().height});
-        valdi_glass::set_corners(ks, corners);
-        ks.blur = std::max(1.0f, space.length(bs->getBlurAmount() * 2.0f));
-        ks.offset_x = offset.x;
-        ks.offset_y = offset.y;
-        ks.color_r = sc.r; ks.color_g = sc.g; ks.color_b = sc.b; ks.color_a = sc.a;
-        ks.squircle_n = opt.squircle_n;
-        ks.clip_id = clipId;
-        outScene.push_shadow(ks);
-    }
-
-    // 2. Primary Surface / Optical Primitive (BEFORE children -> Red Line #1 Sandwich!)
     // Glass does not sample other glass. A glass inside a glass would sample the wallpaper again
-    // and paint over its parent, so it is drawn subdued instead: its tint as a fill on the
-    // parent's surface, with no backdrop, bend or rim of its own. The exception is a clear lens
-    // (a selection droplet on a frosted track), which is meant to show the backdrop sharply.
-    // What the rectangles this layer draws as its own surface have in their flags.
-    const uint32_t surfaceQuadFlags = opt.keycap ? valdi_glass::kQuadKeycapBit : 0u;
-    // A platter that stands alone is the subdued fill.
-    const bool isSubdued = drawsOwnPrimitives && isGlassLayer && surfaceMode == valdi_glass::GlassSurfaceMode::Platter;
-    const bool isLiquidGlass = drawsOwnPrimitives && isGlassLayer && !isSubdued;
-    const bool isBlurParent = (isGlassLayer || opt.kind == SkipOpticalKind::VariableBlur);
-    const uint32_t nextGlassDepth = glassDepth + (isBlurParent ? 1u : 0u);
-    uint32_t glassIdx = 0;
+    // and paint over its parent, so it is a platter: its tint as a fill on the parent's surface,
+    // with no backdrop, bend or rim of its own. The exception is a clear lens (a selection droplet
+    // on a frosted track), which is meant to show the backdrop sharply.
+    bool drawsPlatter() const { return isGlass && mode == valdi_glass::GlassSurfaceMode::Platter; }
+    bool drawsGlass() const { return isGlass && !drawsPlatter(); }
 
-    // A mesh gradient and a progressive blur have one radius: corners that differ are cut by a clip.
-    const auto cornerClip = [&]() -> uint32_t {
-        if (corners.shrink == 0) return clipId;
-        return outScene.push_child_clip(clipId, surface.box, corners, opt.squircle_n);
-    };
+    bool hasBorder() const { return layer.getBorderWidth() > 0.001f && layer.getBorderColor().getAlpha() > 0; }
 
-    if (!drawsOwnPrimitives) {
-        // Culled: only the children are walked.
-    } else if (isSubdued) {
+    // Its box, with nothing in it yet.
+    valdi_glass::QuadInstance box() const {
         valdi_glass::QuadInstance q{};
         valdi_glass::set_place(q, surface);
         valdi_glass::set_corners(q, corners);
-        q.flags = surfaceQuadFlags;
-        q.fill_r = opt.glass_tint.r; q.fill_g = opt.glass_tint.g; q.fill_b = opt.glass_tint.b;
-        q.fill_a = opt.glass_tint.a * effOpacity;
-        q.fill2_r = q.fill_r; q.fill2_g = q.fill_g; q.fill2_b = q.fill_b; q.fill2_a = q.fill_a;
         q.squircle_n = opt.squircle_n;
-        q.clip_id = clipId;
-        outScene.push_quad(q);
-    } else if (isLiquidGlass) {
-        glassIdx = outScene.push_glass_bg(
-            makeGlassInstanceFromLayer(
-                layer, space, surfaceMode, glassDepth > 0, clipId, glassOpacity));
-    } else if (opt.kind == SkipOpticalKind::JfaGlass) {
-        valdi_glass::JfaGlassInstance jg{};
-        valdi_glass::set_bounds(jg, space.place_upright(bounds));
-        jg.u0 = opt.image_u0; jg.v0 = opt.image_v0; jg.u1 = opt.image_u1; jg.v1 = opt.image_v1;
-        if (opt.jfa_shape_kind == valdi_glass::kJfaShapeGlyphMask) {
-            // The attributes name a place in the atlas, not a picture: what is there now is what is meant.
-            const auto* mask = atlas.use_glyph_at((jg.u0 + jg.u1) * 0.5f, (jg.v0 + jg.v1) * 0.5f);
-            jg.atlas_serial = mask != nullptr ? mask->serial : 0u;
+        q.flags = quadFlags;
+        q.clip_id = at.clip;
+        return q;
+    }
+
+    void addBorder(valdi_glass::QuadInstance& q) const {
+        setEdge(q, snapColorToLinear(layer.getBorderColor(), at.opacity), at.space.length(static_cast<float>(layer.getBorderWidth())));
+    }
+
+    Layer& layer;
+    const SkipOpticalState& opt;
+    Place at;
+    float w;
+    float h;
+    valdi_glass::Rect bounds;
+    valdi_glass::Corners localCorners;
+    // Glass reads what is behind it, so it is never drawn in a group: the opacity of an open one is
+    // its own to apply.
+    float glassOpacity;
+    bool isGlass;
+    valdi_glass::GlassSurfaceMode mode;
+    // The flags of the rectangles it draws as its own surface.
+    uint32_t quadFlags;
+    valdi_glass::PlacedRect surface;
+    valdi_glass::Corners corners;
+};
+
+// Puts another compositor layer in force, if one is asked for, while this lives.
+struct InCompositorLayer {
+    InCompositorLayer(valdi_glass::GlassScene& scene, valdi_glass::CompositorLayer layer)
+        : _scene(scene), _before(scene.active_layer) {
+        if (layer != valdi_glass::CompositorLayer::Auto) scene.active_layer = layer;
+    }
+    ~InCompositorLayer() { _scene.active_layer = _before; }
+    InCompositorLayer(const InCompositorLayer&) = delete;
+    InCompositorLayer& operator=(const InCompositorLayer&) = delete;
+
+private:
+    valdi_glass::GlassScene& _scene;
+    valdi_glass::CompositorLayer _before;
+};
+
+// Writes one scene: walks a tree of layers and pushes what each draws, in painter's order.
+class SceneWriter {
+public:
+    SceneWriter(valdi_glass::GlassScene& scene, valdi_glass::TextAtlas& atlas, valdi_glass::EmojiSprites* emojiSprites, uint32_t& reported)
+        : _scene(scene), _atlas(atlas), _emojiSprites(emojiSprites), _reported(reported) {}
+
+    void drawLayer(Layer& layer, const Place& parent);
+
+    // Whether a scroll among the layers drawn was moving.
+    bool scrollIsMoving() const {
+        return _scrollIsMoving;
+    }
+
+private:
+    bool _scrollIsMoving = false;
+
+    void drawChildren(Layer& parent, const Place& inside);
+    void drawFusedGlass(Layer& parent, size_t first, size_t end, const Place& inside);
+
+    bool isOutsideClip(const DrawnLayer& d, uint32_t within) const;
+    uint32_t clipToBox(Layer& layer, const Place& at);
+
+    // What a layer draws itself, in the order it is drawn; drawChildren comes after drawContent.
+    void drawShadow(const DrawnLayer& d);
+    uint32_t drawSurface(const DrawnLayer& d);
+    void drawBox(const DrawnLayer& d);
+    void drawJfaGlass(const DrawnLayer& d);
+    void drawMeshGradient(const DrawnLayer& d);
+    void drawVariableBlur(const DrawnLayer& d);
+    void drawAurora(const DrawnLayer& d);
+    void drawExternalTexture(const DrawnLayer& d);
+    void drawContent(const DrawnLayer& d);
+    void drawImage(const DrawnLayer& d, const ImageLayer& imageLayer);
+    void drawText(TextLayer& textLayer, const Place& at);
+    void drawPicture(const SkPicture& picture, const DrawnLayer& d);
+    void drawEditing(EditableTextLayer& field, const Place& inside);
+    void drawScrollIndicator(ScrollLayer& scrollLayer, const DrawnLayer& d, uint32_t clip);
+
+    // What a recorded picture can ask for that is not drawn as asked.
+    enum class Unsupported : uint32_t { ClipPath };
+    // Says so in the log, once for each kind.
+    void reportUnsupported(Valdi::ILogger& logger, Unsupported what, const char* description);
+
+    valdi_glass::GlassScene& _scene;
+    valdi_glass::TextAtlas& _atlas;
+    valdi_glass::EmojiSprites* _emojiSprites;
+    uint32_t& _reported; // Bits by Unsupported.
+};
+
+void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
+    if (!layer.isVisible()) return;
+    const float own = layer.getOpacity();
+    if (parent.opacity * own * _scene.open_group_opacity() <= 0.001f) return;
+    // A layer that is faded fades as one with what is in it.
+    const FadingLayer fading(_scene, own, parent.opacity);
+    const InCompositorLayer in(_scene, layer.optical().compositor_layer);
+
+    Place at = parent;
+    at.space = skipLayerSpace(layer, parent.space);
+    at.opacity = fading.content;
+    if (layer.optical().vibrancy != 0) at.vibrancy = layer.optical().vibrancy;
+    // A tilted layer lies, with everything in it, in a plane of its own.
+    at.clip = _scene.push_plane(parent.clip,
+                                at.space.bounds({0.0f, 0.0f, layer.getFrame().width(), layer.getFrame().height()}),
+                                valdi_glass::Tilt::sine(layer.optical().tilt_x),
+                                valdi_glass::Tilt::sine(layer.optical().tilt_y));
+    // Text in a plane does not take its colour from what is behind it on the surface.
+    if (_scene.in_plane(at.clip)) at.vibrancy = 0;
+    const DrawnLayer d(layer, at, _scene.open_group_opacity());
+
+    auto* scrollLayer = dynamic_cast<ScrollLayer*>(&layer);
+    const bool clips = layer.clipsToBounds() || scrollLayer != nullptr;
+
+    // A layer that clips holds its whole subtree inside its box, so the subtree goes with it; under
+    // any other layer the children may reach past the box, and only what the layer draws itself is
+    // dropped.
+    const bool culled = isOutsideClip(d, parent.clip);
+    if (culled && (clips || layer.getChildrenSize() == 0)) return;
+    if (scrollLayer != nullptr && scrollLayer->isActivelyScrolling()) _scrollIsMoving = true;
+
+    uint32_t glass = 0;
+    if (!culled) {
+        drawShadow(d);
+        glass = drawSurface(d);
+        drawContent(d);
+    }
+
+    Place inside = at;
+    if (clips) inside.clip = clipToBox(layer, at);
+    if (d.isGlass || d.opt.kind == SkipOpticalKind::VariableBlur) ++inside.glassDepth;
+    drawChildren(layer, inside);
+
+    if (!culled) {
+        if (auto* field = dynamic_cast<EditableTextLayer*>(&layer); field != nullptr && field->isFocused()) {
+            drawEditing(*field, inside);
         }
-        jg.bevel_width = space.length(opt.bevel_width);
-        jg.refract_strength = space.length(opt.refract_strength) * glassOpacity;
-        jg.blur_lod = opt.blur_lod;
-        jg.rim_intensity = opt.rim_intensity * glassOpacity;
-        jg.tint_r = opt.glass_tint.r;
-        jg.tint_g = opt.glass_tint.g;
-        jg.tint_b = opt.glass_tint.b;
-        jg.tint_a = opt.glass_tint.a * glassOpacity;
-        jg.saturation = opt.saturation;
-        jg.edr_specular_gain = opt.edr_specular_gain;
-        jg.vibrancy_lift = opt.vibrancy_lift;
-        jg.shape_kind = opt.jfa_shape_kind;
-        jg.clip_id = clipId;
-        outScene.push_jfa_glass(jg);
-    } else if (opt.kind == SkipOpticalKind::MeshGradient) {
-        valdi_glass::MeshGradientInstance mg{};
-        valdi_glass::set_bounds(mg, space.place_upright(bounds));
-        for (int i = 0; i < 9; ++i) {
-            mg.colors[i][0] = opt.mesh_colors[i].r;
-            mg.colors[i][1] = opt.mesh_colors[i].g;
-            mg.colors[i][2] = opt.mesh_colors[i].b;
-            mg.colors[i][3] = opt.mesh_colors[i].a * effOpacity;
-            mg.points[i][0] = opt.mesh_points[i].x;
-            mg.points[i][1] = opt.mesh_points[i].y;
-        }
-        mg.radius = corners.radius;
-        mg.squircle_n = opt.squircle_n;
-        mg.time_sec = opt.mesh_time;
-        mg.clip_id = cornerClip();
-        outScene.push_mesh_gradient(mg);
-    } else if (opt.kind == SkipOpticalKind::Light) {
-        emitLight(opt, space, bounds, effOpacity, clipId, outScene);
-    } else if (opt.kind == SkipOpticalKind::Aurora) {
-        valdi_glass::Aurora aurora;
-        aurora.sky = space.place_upright(bounds);
-        aurora.time = opt.aurora_time;
-        aurora.energy = std::clamp(opt.aurora_energy, 0.0f, 1.0f) * effOpacity;
-        aurora.touch = space.point({opt.aurora_touch_x, opt.aurora_touch_y});
-        aurora.pull = std::clamp(opt.aurora_pull, 0.0f, 1.0f);
-        valdi_glass::push_light(outScene, valdi_glass::aurora_curtain(aurora), valdi_glass::aurora_waist(aurora), clipId);
-    } else if (opt.kind == SkipOpticalKind::VariableBlur) {
-        valdi_glass::VariableBlurInstance vb{};
-        valdi_glass::set_bounds(vb, space.place_upright(bounds));
-        vb.grad_x0 = opt.var_blur_grad_x0;
-        vb.grad_y0 = opt.var_blur_grad_y0;
-        vb.grad_x1 = opt.var_blur_grad_x1;
-        vb.grad_y1 = opt.var_blur_grad_y1;
-        vb.tint_r = opt.glass_tint.r;
-        vb.tint_g = opt.glass_tint.g;
-        vb.tint_b = opt.glass_tint.b;
-        vb.tint_a = opt.glass_tint.a * glassOpacity;
-        vb.max_blur_lod = opt.var_blur_max_lod;
-        vb.radius = corners.radius;
-        vb.squircle_n = opt.squircle_n;
-        vb.clip_id = cornerClip();
-        outScene.push_variable_blur(vb);
-    } else if (opt.kind == SkipOpticalKind::ExternalTexture) {
-        valdi_glass::PolySpriteInstance ps{};
-        valdi_glass::set_place(ps, surface);
-        ps.u0 = opt.external_texture.u0;
-        ps.v0 = opt.external_texture.flipped_y ? opt.external_texture.v1 : opt.external_texture.v0;
-        ps.u1 = opt.external_texture.u1;
-        ps.v1 = opt.external_texture.flipped_y ? opt.external_texture.v0 : opt.external_texture.v1;
-        valdi_glass::mirror_picture(ps, space);
-        ps.opacity = opt.external_texture.opacity * effOpacity;
-        valdi_glass::set_corners(ps, corners);
-        ps.squircle_n = opt.squircle_n;
-        ps.clip_id = clipId;
-        outScene.push_poly_sprite(ps, opt.external_texture.texture_id);
-    } else {
-        // Background (a colour or a gradient), Border -> Direct GPU instances!
-        auto& gw = layer.getGradientWrapper();
-        const bool hasGradient = gw.hasGradient();
-        const bool hasBg = !hasGradient && layer.getBackgroundColor().getAlpha() > 0;
-        const bool hasBorder = layer.getBorderWidth() > 0.001f && layer.getBorderColor().getAlpha() > 0;
-        if (hasGradient) {
-            // In place of the background colour.
-            Paint paint;
-            gw.update(Rect::makeXYWH(0, 0, w, h));
-            gw.applyToPaint(paint);
-            if (const SkShader* shader = gradientOf(paint.getSkValue())) {
-                auto g = makeGradient(*shader, SkMatrix::I(), space, bounds, effOpacity, clipId);
-                valdi_glass::set_corners(g, corners);
-                g.squircle_n = opt.squircle_n;
-                outScene.push_gradient(g);
+        // The rim and the highlights of a glass lie over what is in it, and its border over those.
+        if (d.drawsGlass()) {
+            _scene.push_glass_fg(glass, 1);
+            if (d.hasBorder()) {
+                auto border = d.box();
+                d.addBorder(border);
+                _scene.push_quad(border);
             }
         }
-        if (hasBg || hasBorder) {
-            valdi_glass::Vec4 c1 = hasBg ? snapColorToLinear(layer.getBackgroundColor(), effOpacity) : valdi_glass::Vec4{0, 0, 0, 0};
-            valdi_glass::Vec4 c2 = hasBg && opt.has_bg_end ? opt.bg_color_end : c1;
-            if (hasBg && opt.has_bg_end) c2.a *= effOpacity;
-            valdi_glass::Vec4 bc = hasBorder ? snapColorToLinear(layer.getBorderColor(), effOpacity)
-                                             : valdi_glass::Vec4{0, 0, 0, 0};
-
-            valdi_glass::QuadInstance q{};
-            valdi_glass::set_place(q, surface);
-            valdi_glass::set_corners(q, corners);
-            q.fill_r = c1.r; q.fill_g = c1.g; q.fill_b = c1.b; q.fill_a = c1.a;
-            q.fill2_r = c2.r; q.fill2_g = c2.g; q.fill2_b = c2.b; q.fill2_a = c2.a;
-            q.edge_r = bc.r; q.edge_g = bc.g; q.edge_b = bc.b; q.edge_a = bc.a;
-            q.edge_width = hasBorder ? space.length(static_cast<float>(layer.getBorderWidth())) : 0.0f;
-            q.squircle_n = opt.squircle_n;
-            q.flags = surfaceQuadFlags | (opt.diagonal_gradient ? valdi_glass::kQuadDiagonalGradientBit : 0u);
-            q.clip_id = clipId;
-            outScene.push_quad(q);
-        }
     }
+    if (scrollLayer != nullptr) drawScrollIndicator(*scrollLayer, d, inside.clip);
+}
 
-    // 3. Content of Specialized SnapDrawing Layers (TextLayer / ImageLayer / ShapeLayer / SpinnerLayer)
-    if (!drawsOwnPrimitives) {
-        // Culled: only the children are walked.
-    } else if (textLayer != nullptr) {
-        emitTextLayer(*textLayer, space, effOpacity, clipId, effVibrancy, outScene, atlas);
-    } else if (imageLayer != nullptr && imageLayer->getImage() != nullptr && imageLayer->getImage()->getSkValue() != nullptr) {
-        const auto& skImg = *imageLayer->getImage()->getSkValue();
-        Rect localBounds = Rect::makeXYWH(0, 0, w, h);
-        Rect fit = localBounds.makeFittingSize(
-            Size::make(static_cast<Scalar>(skImg.width()), static_cast<Scalar>(skImg.height())),
-            imageLayer->getFittingSizeMode());
-        const auto shown = space.place({fit.x(), fit.y(), fit.width(), fit.height()});
-        const valdi_glass::ImageSource source = imageSource(skImg);
-        if (const auto picture = atlas.place_image(source, shown.box.w * outScene.scale_factor, shown.box.h * outScene.scale_factor)) {
-            const auto placed = space.place(bounds);
-            uint32_t imgClip = clipId;
-            if (fit.x() < 0.0f || fit.y() < 0.0f || fit.width() > w || fit.height() > h) {
-                imgClip = outScene.push_child_clip(clipId, placed.box, space.corners(localCorners, w, h), opt.squircle_n, placed.rotation);
-            }
-            valdi_glass::PolySpriteInstance ps{};
-            valdi_glass::set_place(ps, shown);
-            valdi_glass::set_atlas_place(ps, *picture);
-            if (imageLayer->shouldFlip()) std::swap(ps.u0, ps.u1);
-            valdi_glass::mirror_picture(ps, space);
-            ps.opacity = effOpacity;
-            valdi_glass::set_corners(ps, corners);
-            ps.squircle_n = opt.squircle_n;
-            ps.clip_id = imgClip;
-            outScene.push_image_sprite(ps, picture->texture);
+// Glasses that share a merge group and follow one another are drawn as one, so that the shader can
+// fuse them.
+void SceneWriter::drawChildren(Layer& parent, const Place& inside) {
+    const bool tilted = _scene.in_plane(inside.clip);
+    const auto fuses = [tilted](Layer* kid) {
+        return !tilted && kid != nullptr && kid->isVisible() && kid->optical().kind == SkipOpticalKind::LiquidGlass && kid->optical().merge_group > 0;
+    };
+    const size_t count = parent.getChildrenSize();
+    for (size_t i = 0; i < count;) {
+        const auto kid = parent.getChild(i);
+        if (!fuses(kid.get())) {
+            if (kid != nullptr) drawLayer(*kid, inside);
+            ++i;
+            continue;
         }
-    } else if (shapeLayer != nullptr || spinnerLayer != nullptr) {
-        const auto& content = layer.ensureAndGetCachedContent();
-        if (content.picture != nullptr) {
-            emitRecordedPictureCommands(
-                *content.picture, layer.getLogger(), space, effOpacity, clipId, opt.squircle_n, surfaceQuadFlags, outScene, atlas);
-        }
-    }
-
-    // 4. Recurse Children (clipped to this layer's rounded box inside the clips above it, with
-    // LiquidGlass merge_group smin co-grouping!)
-    uint32_t childClip = clipId;
-    if (layer.clipsToBounds() || scrollLayer != nullptr) {
-        const auto placed = space.place(bounds);
-        childClip = outScene.push_child_clip(clipId, placed.box, space.corners(localCorners, w, h), opt.squircle_n, placed.rotation);
-    }
-
-    if (scrollLayer != nullptr) {
-        float syOff = scrollLayer->getContentOffset().y * space.scale_y;
-        if (std::fabs(syOff) > std::fabs(outScene.blur_scroll_y)) {
-            outScene.blur_scroll_y = syOff;
-        }
-    }
-
-    emitChildrenWithGlassFusion(
-        layer, space, effOpacity, childClip, nextGlassDepth, effVibrancy, outScene, atlas);
-
-    // 5. A focused field's selection, the underline of what its input method is composing, and its caret.
-    if (drawsOwnPrimitives && editableTextLayer != nullptr && editableTextLayer->isFocused()) {
-        const auto pushBar = [&](const Rect& rect, float radius, Color color, float alpha) {
-            valdi_glass::QuadInstance bar{};
-            valdi_glass::set_place(bar, space.place({rect.x(), rect.y(), rect.width(), rect.height()}));
-            bar.radius = space.length(radius);
-            auto fill = snapColorToLinear(color, effOpacity * alpha);
-            bar.fill_r = bar.fill2_r = fill.r;
-            bar.fill_g = bar.fill2_g = fill.g;
-            bar.fill_b = bar.fill2_b = fill.b;
-            bar.fill_a = bar.fill2_a = fill.a;
-            bar.squircle_n = 2.0f;
-            bar.clip_id = childClip;
-            outScene.push_quad(bar);
-        };
-        const Color caretColor = editableTextLayer->getCaretColor().value_or(Color::makeARGB(0xFF, 0x0A, 0x84, 0xFF));
-        for (const auto& rect : editableTextLayer->getComposingUnderlineRects()) {
-            pushBar(rect, 0.75f, editableTextLayer->getTextLayer().getTextColor(), 0.9f);
-        }
-        for (const auto& rect : editableTextLayer->getSelectionRects()) {
-            pushBar(rect, 3.0f, caretColor, 0.32f);
-        }
-        if (const auto caret = editableTextLayer->getCaretRect()) {
-            pushBar(*caret, 1.0f, caretColor, 1.0f);
-        }
-    }
-
-    // 6. Red Line #1 Sandwich Completion: Emit GlassFg OVER children!
-    if (isLiquidGlass) {
-        outScene.push_glass_fg(glassIdx, 1);
-        if (layer.getBorderWidth() > 0.001f && layer.getBorderColor().getAlpha() > 0) {
-            auto bc = snapColorToLinear(layer.getBorderColor(), effOpacity);
-            valdi_glass::QuadInstance bq{};
-            valdi_glass::set_place(bq, surface);
-            valdi_glass::set_corners(bq, corners);
-            bq.edge_r = bc.r; bq.edge_g = bc.g; bq.edge_b = bc.b; bq.edge_a = bc.a;
-            bq.edge_width = space.length(static_cast<float>(layer.getBorderWidth()));
-            bq.squircle_n = opt.squircle_n;
-            bq.flags = surfaceQuadFlags;
-            bq.clip_id = clipId;
-            outScene.push_quad(bq);
-        }
-    }
-
-    // 7. Official Valdi <scroll> Indicator (showsVerticalScrollIndicator / showsHorizontalScrollIndicator)
-    if (scrollLayer != nullptr) {
-        const float alpha = (scrollLayer->isActivelyScrolling() ? 0.44f : 0.16f) * effOpacity;
-        if (!scrollLayer->isHorizontal() && scrollLayer->showsVerticalScrollIndicator() && h > 28.0f) {
-            float maxS = scrollLayer->resolveMaxScrollY();
-            if (maxS > 4.0f) {
-                // Inset track ends past squircle corner arc so rounded clip never slices the pill diagonally!
-                float insetY = std::clamp(std::max(6.0f, localCorners.radius * 0.68f), 6.0f, h * 0.35f);
-                float trackH = std::max(12.0f, h - insetY * 2.0f);
-                float offY = scrollLayer->getContentOffset().y;
-                float visRatio = std::clamp(h / (h + maxS), 0.06f, 0.90f);
-                float thumbH = std::max(22.0f, trackH * visRatio);
-                float over = std::max(0.0f, std::max(-offY, offY - maxS));
-                thumbH = std::max(10.0f, thumbH - over * 0.35f);
-                float norm = std::clamp(offY / maxS, 0.0f, 1.0f);
-                float thumbY = norm * std::max(0.0f, trackH - thumbH);
-
-                valdi_glass::QuadInstance sb{};
-                valdi_glass::set_place(sb, space.moved({w, insetY}).place({-7.0f, thumbY, 3.5f, thumbH}));
-                sb.radius = space.length(1.75f);
-                sb.fill_r = sb.fill2_r = 1.0f;
-                sb.fill_g = sb.fill2_g = 1.0f;
-                sb.fill_b = sb.fill2_b = 1.0f;
-                sb.fill_a = sb.fill2_a = alpha;
-                sb.squircle_n = 2.0f;
-                sb.clip_id = childClip;
-                outScene.push_quad(sb);
-            }
-        } else if (scrollLayer->isHorizontal() && scrollLayer->showsHorizontalScrollIndicator() && w > 28.0f) {
-            float maxS = scrollLayer->resolveMaxScrollX();
-            if (maxS > 4.0f) {
-                float insetX = std::clamp(std::max(6.0f, localCorners.radius * 0.68f), 6.0f, w * 0.35f);
-                float trackW = std::max(12.0f, w - insetX * 2.0f);
-                float offX = scrollLayer->getContentOffset().x;
-                float visRatio = std::clamp(w / (w + maxS), 0.06f, 0.90f);
-                float thumbW = std::max(22.0f, trackW * visRatio);
-                float over = std::max(0.0f, std::max(-offX, offX - maxS));
-                thumbW = std::max(10.0f, thumbW - over * 0.35f);
-                float norm = std::clamp(offX / maxS, 0.0f, 1.0f);
-                float thumbX = norm * std::max(0.0f, trackW - thumbW);
-
-                valdi_glass::QuadInstance sb{};
-                valdi_glass::set_place(sb, space.moved({insetX, h}).place({thumbX, -7.0f, thumbW, 3.5f}));
-                sb.radius = space.length(1.75f);
-                sb.fill_r = sb.fill2_r = 1.0f;
-                sb.fill_g = sb.fill2_g = 1.0f;
-                sb.fill_b = sb.fill2_b = 1.0f;
-                sb.fill_a = sb.fill2_a = alpha;
-                sb.squircle_n = 2.0f;
-                sb.clip_id = childClip;
-                outScene.push_quad(sb);
+        size_t end = i + 1;
+        for (; end < count; ++end) {
+            const auto next = parent.getChild(end);
+            if (!fuses(next.get()) || next->optical().merge_group != kid->optical().merge_group ||
+                next->optical().compositor_layer != kid->optical().compositor_layer) {
+                break;
             }
         }
+        drawFusedGlass(parent, i, end, inside);
+        i = end;
     }
 }
 
-void SkipGlassSceneBuilder::emitChildrenWithGlassFusion(Layer& parent,
-                                                        const valdi_glass::LayerSpace& space,
-                                                        float childOpacity,
-                                                        uint32_t childClipId,
-                                                        uint32_t nextGlassDepth,
-                                                        uint32_t childVibrancy,
-                                                        valdi_glass::GlassScene& outScene,
-                                                        valdi_glass::TextAtlas& atlas) {
-    size_t nKids = parent.getChildrenSize();
-    size_t ci = 0;
-    while (ci < nKids) {
-        auto kid = parent.getChild(ci);
-        if (kid != nullptr && kid->isVisible() &&
-            kid->optical().kind == SkipOpticalKind::LiquidGlass &&
-            kid->optical().merge_group > 0 && !outScene.in_plane(childClipId)) {
-            uint32_t mg = kid->optical().merge_group;
-            auto mgCompLayer = kid->optical().compositor_layer;
-            size_t groupStart = ci;
-            while (ci < nKids) {
-                auto nk = parent.getChild(ci);
-                if (nk == nullptr || !nk->isVisible() ||
-                    nk->optical().kind != SkipOpticalKind::LiquidGlass ||
-                    nk->optical().merge_group != mg ||
-                    nk->optical().compositor_layer != mgCompLayer) {
-                    break;
-                }
-                ++ci;
-            }
-            const auto savedComp = outScene.active_layer;
-            if (mgCompLayer != valdi_glass::CompositorLayer::Auto) outScene.active_layer = mgCompLayer;
+void SceneWriter::drawFusedGlass(Layer& parent, size_t first, size_t end, const Place& inside) {
+    const InCompositorLayer in(_scene, parent.getChild(first)->optical().compositor_layer);
+    // A fused group on another glass stays glass, so that it can fuse: its frosted members are
+    // platters that keep their body, with a weaker bend and no shadow.
+    const bool nested = inside.glassDepth > 0;
+    uint32_t firstGlass = 0;
+    for (size_t i = first; i < end; ++i) {
+        const auto member = parent.getChild(i);
+        const uint32_t glass = _scene.push_glass_bg(
+            makeGlassInstanceFromLayer(*member,
+                                       skipLayerSpace(*member, inside.space),
+                                       valdi_glass::place_glass_surface(member->optical().is_lens(), nested),
+                                       nested,
+                                       inside.clip,
+                                       inside.opacity * member->getOpacity() * _scene.open_group_opacity()));
+        if (i == first) firstGlass = glass;
+    }
+    for (size_t i = first; i < end; ++i) {
+        const auto member = parent.getChild(i);
+        Place within = inside;
+        within.space = skipLayerSpace(*member, inside.space);
+        ++within.glassDepth;
+        if (member->clipsToBounds()) within.clip = clipToBox(*member, within);
+        if (member->optical().vibrancy != 0) within.vibrancy = member->optical().vibrancy;
+        const FadingLayer fading(_scene, member->getOpacity(), inside.opacity);
+        within.opacity = fading.content;
+        drawChildren(*member, within);
+    }
+    _scene.push_glass_fg(firstGlass, static_cast<uint32_t>(end - first));
+}
 
-            uint32_t firstGidx = 0;
-            uint32_t gcount = static_cast<uint32_t>(ci - groupStart);
-            // A fused group on another glass stays glass, so that it can fuse: its frosted members
-            // are platters that keep their body, with a weaker bend and no shadow.
-            const bool groupNested = nextGlassDepth > 0;
-            // Pass A: Emit all fused GlassBg instances in ONE contiguous DrawBatch so WGSL smin_cubic fuses them!
-            for (size_t k = groupStart; k < ci; ++k) {
-                auto gk = parent.getChild(k);
-                uint32_t idx = outScene.push_glass_bg(
-                    makeGlassInstanceFromLayer(
-                        *gk, skipLayerSpace(*gk, space),
-                        valdi_glass::place_glass_surface(gk->optical().is_lens(), groupNested), groupNested,
-                        childClipId, childOpacity * gk->getOpacity() * outScene.open_group_opacity()));
-                if (k == groupStart) firstGidx = idx;
-            }
-            // Pass B: Emit all interior children of the fused droplets!
-            for (size_t k = groupStart; k < ci; ++k) {
-                auto gk = parent.getChild(k);
-                const auto kidSpace = skipLayerSpace(*gk, space);
-                uint32_t gClip = childClipId;
-                if (gk->clipsToBounds()) {
-                    const float gw = static_cast<float>(gk->getFrame().width());
-                    const float gh = static_cast<float>(gk->getFrame().height());
-                    const auto placed = kidSpace.place({0.0f, 0.0f, gw, gh});
-                    gClip = outScene.push_child_clip(childClipId,
-                                                     placed.box,
-                                                     kidSpace.corners(cornersOf(*gk), gw, gh),
-                                                     gk->optical().squircle_n,
-                                                     placed.rotation);
-                }
-                uint32_t gVib = gk->optical().vibrancy != 0 ? gk->optical().vibrancy : childVibrancy;
-                const FadingLayer fading(outScene, gk->getOpacity(), childOpacity);
-                emitChildrenWithGlassFusion(*gk, kidSpace, fading.content, gClip,
-                                            nextGlassDepth + 1u, gVib, outScene, atlas);
-            }
-            // Pass C: Emit ONE fused GlassFg Fresnel specular & dispersion pass over all droplets!
-            outScene.push_glass_fg(firstGidx, gcount);
-            outScene.active_layer = savedComp;
-        } else {
-            if (kid != nullptr) {
-                emitLayer(*kid, space, childOpacity, childClipId,
-                          nextGlassDepth, childVibrancy, outScene, atlas);
-            }
-            ++ci;
-        }
+// Clip 0 is the viewport, so this also tells layers parked off screen, such as a closed sheet or
+// banner. `within` is the clip the layer is drawn in: a plane has no bounds, so a layer that is
+// tilted is held, where it is seen, against what its plane is in.
+bool SceneWriter::isOutsideClip(const DrawnLayer& d, uint32_t within) const {
+    const auto flat = d.at.space.bounds(d.bounds);
+    const auto box = d.at.clip != within ? valdi_glass::on_surface(_scene.clips, d.at.clip, flat) : flat;
+    if (box.w <= 0.01f || box.h <= 0.01f) return false;
+    const valdi_glass::Rect clip = _scene.clip_bounds(within);
+    const float margin = std::max(kCullMargin, d.at.space.length(kCullMargin));
+    return box.x + box.w < clip.x - margin || box.x > clip.x + clip.w + margin ||
+           box.y + box.h < clip.y - margin || box.y > clip.y + clip.h + margin;
+}
+
+// The clip that cuts to the layer's rounded box, inside the one in force. `at.space` is the layer's.
+uint32_t SceneWriter::clipToBox(Layer& layer, const Place& at) {
+    const float w = static_cast<float>(layer.getFrame().width());
+    const float h = static_cast<float>(layer.getFrame().height());
+    const auto placed = at.space.place({0.0f, 0.0f, w, h});
+    return _scene.push_child_clip(at.clip, placed.box, at.space.corners(cornersOf(layer), w, h), layer.optical().squircle_n, placed.rotation);
+}
+
+void SceneWriter::drawShadow(const DrawnLayer& d) {
+    const auto shadow = [&](valdi_glass::Vec4 color, valdi_glass::Vec2 offset, float blur) {
+        valdi_glass::ShadowInstance s{};
+        valdi_glass::set_place(s, d.surface);
+        valdi_glass::set_corners(s, d.corners);
+        const valdi_glass::Vec2 moved = d.at.space.vector(offset);
+        s.offset_x = moved.x;
+        s.offset_y = moved.y;
+        s.blur = blur;
+        s.color_r = color.r;
+        s.color_g = color.g;
+        s.color_b = color.b;
+        s.color_a = color.a;
+        s.squircle_n = d.opt.squircle_n;
+        s.clip_id = d.at.clip;
+        return s;
+    };
+    if (d.opt.has_apple_shadow && d.opt.shadow_color.a * d.at.opacity > 0.001f) {
+        // Two: a wide one, and a tight one close under the edge.
+        valdi_glass::Vec4 color = d.opt.shadow_color;
+        color.a *= d.at.opacity;
+        const auto wide = shadow(color, {0.0f, d.opt.shadow_offset_y}, d.at.space.length(d.opt.shadow_blur));
+        _scene.push_shadow(wide);
+        auto tight = wide;
+        tight.blur = wide.blur * 0.28f;
+        tight.offset_x = wide.offset_x * 0.25f;
+        tight.offset_y = wide.offset_y * 0.25f;
+        tight.color_a = wide.color_a * 0.45f;
+        _scene.push_shadow(tight);
+    } else if (const auto& box = d.layer.getBoxShadow(); box != nullptr && box->getColor().getAlpha() > 0) {
+        _scene.push_shadow(shadow(snapColorToLinear(box->getColor(), d.at.opacity),
+                                  {box->getOffset().width, box->getOffset().height},
+                                  std::max(1.0f, d.at.space.length(box->getBlurAmount() * 2.0f))));
     }
 }
 
-void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
-                                          const valdi_glass::LayerSpace& space,
-                                          float opacity,
-                                          uint32_t clipId,
-                                          uint32_t vibrancy,
-                                          valdi_glass::GlassScene& outScene,
-                                          valdi_glass::TextAtlas& atlas) {
+// The index of the glass, when that is what it draws.
+uint32_t SceneWriter::drawSurface(const DrawnLayer& d) {
+    switch (d.opt.kind) {
+        case SkipOpticalKind::LiquidGlass:
+            if (d.drawsGlass()) {
+                return _scene.push_glass_bg(
+                    makeGlassInstanceFromLayer(d.layer, d.at.space, d.mode, d.at.glassDepth > 0, d.at.clip, d.glassOpacity));
+            } else {
+                auto platter = d.box();
+                valdi_glass::Vec4 tint = d.opt.glass_tint;
+                tint.a *= d.at.opacity;
+                setFill(platter, tint);
+                _scene.push_quad(platter);
+            }
+            break;
+        case SkipOpticalKind::JfaGlass: drawJfaGlass(d); break;
+        case SkipOpticalKind::MeshGradient: drawMeshGradient(d); break;
+        case SkipOpticalKind::VariableBlur: drawVariableBlur(d); break;
+        case SkipOpticalKind::ExternalTexture: drawExternalTexture(d); break;
+        case SkipOpticalKind::Light: emitLight(d.opt, d.at.space, d.bounds, d.at.opacity, d.at.clip, _scene); break;
+        case SkipOpticalKind::Aurora: drawAurora(d); break;
+        default: drawBox(d); break;
+    }
+    return 0;
+}
+
+// The background, a colour or a gradient, and the border of a plain layer.
+void SceneWriter::drawBox(const DrawnLayer& d) {
+    Layer& layer = d.layer;
+    auto& gradient = layer.getGradientWrapper();
+    if (gradient.hasGradient()) {
+        // In place of the background colour.
+        Paint paint;
+        gradient.update(Rect::makeXYWH(0, 0, d.w, d.h));
+        gradient.applyToPaint(paint);
+        if (const SkShader* shader = gradientOf(paint.getSkValue())) {
+            auto g = makeGradient(*shader, SkMatrix::I(), d.at.space, d.bounds, d.at.opacity, d.at.clip);
+            valdi_glass::set_corners(g, d.corners);
+            g.squircle_n = d.opt.squircle_n;
+            _scene.push_gradient(g);
+        }
+    }
+    const bool hasFill = !gradient.hasGradient() && layer.getBackgroundColor().getAlpha() > 0;
+    if (!hasFill && !d.hasBorder()) return;
+    auto q = d.box();
+    if (d.opt.diagonal_gradient) q.flags |= valdi_glass::kQuadDiagonalGradientBit;
+    if (hasFill) {
+        const auto start = snapColorToLinear(layer.getBackgroundColor(), d.at.opacity);
+        auto end = start;
+        if (d.opt.has_bg_end) {
+            end = d.opt.bg_color_end;
+            end.a *= d.at.opacity;
+        }
+        setFill(q, start, end);
+    }
+    if (d.hasBorder()) d.addBorder(q);
+    _scene.push_quad(q);
+}
+
+void SceneWriter::drawAurora(const DrawnLayer& d) {
+    valdi_glass::Aurora aurora;
+    aurora.sky = d.at.space.place_upright(d.bounds);
+    aurora.time = d.opt.aurora_time;
+    aurora.energy = std::clamp(d.opt.aurora_energy, 0.0f, 1.0f) * d.at.opacity;
+    aurora.touch = d.at.space.point({d.opt.aurora_touch_x, d.opt.aurora_touch_y});
+    aurora.pull = std::clamp(d.opt.aurora_pull, 0.0f, 1.0f);
+    valdi_glass::push_light(_scene, valdi_glass::aurora_curtain(aurora), valdi_glass::aurora_waist(aurora), d.at.clip);
+}
+
+void SceneWriter::drawJfaGlass(const DrawnLayer& d) {
+    const auto& opt = d.opt;
+    valdi_glass::JfaGlassInstance jg{};
+    valdi_glass::set_bounds(jg, d.surface.box);
+    jg.u0 = opt.image_u0; jg.v0 = opt.image_v0; jg.u1 = opt.image_u1; jg.v1 = opt.image_v1;
+    if (opt.jfa_shape_kind == valdi_glass::kJfaShapeGlyphMask) {
+        // The attributes name a place in the atlas, not a picture: what is there now is what is meant.
+        const auto* mask = _atlas.use_glyph_at((jg.u0 + jg.u1) * 0.5f, (jg.v0 + jg.v1) * 0.5f);
+        jg.atlas_serial = mask != nullptr ? mask->serial : 0u;
+    }
+    jg.bevel_width = d.at.space.length(opt.bevel_width);
+    jg.refract_strength = d.at.space.length(opt.refract_strength) * d.glassOpacity;
+    jg.blur_lod = opt.blur_lod;
+    jg.rim_intensity = opt.rim_intensity * d.glassOpacity;
+    jg.tint_r = opt.glass_tint.r;
+    jg.tint_g = opt.glass_tint.g;
+    jg.tint_b = opt.glass_tint.b;
+    jg.tint_a = opt.glass_tint.a * d.glassOpacity;
+    jg.saturation = opt.saturation;
+    jg.edr_specular_gain = opt.edr_specular_gain;
+    jg.vibrancy_lift = opt.vibrancy_lift;
+    jg.shape_kind = opt.jfa_shape_kind;
+    jg.clip_id = d.at.clip;
+    _scene.push_jfa_glass(jg);
+}
+
+// A mesh gradient and a progressive blur have one radius: corners that differ are cut by a clip.
+uint32_t clipForCorners(valdi_glass::GlassScene& scene, const DrawnLayer& d) {
+    if (d.corners.shrink == 0) return d.at.clip;
+    return scene.push_child_clip(d.at.clip, d.surface.box, d.corners, d.opt.squircle_n);
+}
+
+void SceneWriter::drawMeshGradient(const DrawnLayer& d) {
+    const auto& opt = d.opt;
+    valdi_glass::MeshGradientInstance mg{};
+    valdi_glass::set_bounds(mg, d.surface.box);
+    for (int i = 0; i < 9; ++i) {
+        mg.colors[i][0] = opt.mesh_colors[i].r;
+        mg.colors[i][1] = opt.mesh_colors[i].g;
+        mg.colors[i][2] = opt.mesh_colors[i].b;
+        mg.colors[i][3] = opt.mesh_colors[i].a * d.at.opacity;
+        mg.points[i][0] = opt.mesh_points[i].x;
+        mg.points[i][1] = opt.mesh_points[i].y;
+    }
+    mg.radius = d.corners.radius;
+    mg.squircle_n = opt.squircle_n;
+    mg.time_sec = opt.mesh_time;
+    mg.clip_id = clipForCorners(_scene, d);
+    _scene.push_mesh_gradient(mg);
+}
+
+void SceneWriter::drawVariableBlur(const DrawnLayer& d) {
+    const auto& opt = d.opt;
+    valdi_glass::VariableBlurInstance vb{};
+    valdi_glass::set_bounds(vb, d.surface.box);
+    vb.grad_x0 = opt.var_blur_grad_x0;
+    vb.grad_y0 = opt.var_blur_grad_y0;
+    vb.grad_x1 = opt.var_blur_grad_x1;
+    vb.grad_y1 = opt.var_blur_grad_y1;
+    vb.tint_r = opt.glass_tint.r;
+    vb.tint_g = opt.glass_tint.g;
+    vb.tint_b = opt.glass_tint.b;
+    vb.tint_a = opt.glass_tint.a * d.glassOpacity;
+    vb.max_blur_lod = opt.var_blur_max_lod;
+    vb.radius = d.corners.radius;
+    vb.squircle_n = opt.squircle_n;
+    vb.clip_id = clipForCorners(_scene, d);
+    _scene.push_variable_blur(vb);
+}
+
+void SceneWriter::drawExternalTexture(const DrawnLayer& d) {
+    const auto& texture = d.opt.external_texture;
+    valdi_glass::PolySpriteInstance ps{};
+    valdi_glass::set_place(ps, d.surface);
+    valdi_glass::set_corners(ps, d.corners);
+    ps.u0 = texture.u0;
+    ps.v0 = texture.v0;
+    ps.u1 = texture.u1;
+    ps.v1 = texture.v1;
+    if (texture.flipped_y) std::swap(ps.v0, ps.v1);
+    valdi_glass::mirror_picture(ps, d.at.space);
+    ps.opacity = texture.opacity * d.at.opacity;
+    ps.squircle_n = d.opt.squircle_n;
+    ps.clip_id = d.at.clip;
+    _scene.push_poly_sprite(ps, texture.texture_id);
+}
+
+// What a layer of a kind of its own shows on its surface.
+void SceneWriter::drawContent(const DrawnLayer& d) {
+    if (auto* text = dynamic_cast<TextLayer*>(&d.layer)) {
+        drawText(*text, d.at);
+    } else if (auto* image = dynamic_cast<ImageLayer*>(&d.layer)) {
+        drawImage(d, *image);
+    } else if (dynamic_cast<ShapeLayer*>(&d.layer) != nullptr || dynamic_cast<SpinnerLayer*>(&d.layer) != nullptr) {
+        const auto& content = d.layer.ensureAndGetCachedContent();
+        if (content.picture != nullptr) drawPicture(*content.picture, d);
+    }
+}
+
+void SceneWriter::drawImage(const DrawnLayer& d, const ImageLayer& imageLayer) {
+    if (imageLayer.getImage() == nullptr || imageLayer.getImage()->getSkValue() == nullptr) return;
+    const auto& image = *imageLayer.getImage()->getSkValue();
+    const Rect fit = Rect::makeXYWH(0, 0, d.w, d.h)
+                         .makeFittingSize(Size::make(static_cast<Scalar>(image.width()), static_cast<Scalar>(image.height())),
+                                          imageLayer.getFittingSizeMode());
+    const auto shown = d.at.space.place({fit.x(), fit.y(), fit.width(), fit.height()});
+    const auto picture =
+        _atlas.place_image(imageSource(image), shown.box.w * _scene.scale_factor, shown.box.h * _scene.scale_factor);
+    if (!picture) return;
+    const bool overflows = fit.x() < 0.0f || fit.y() < 0.0f || fit.width() > d.w || fit.height() > d.h;
+    valdi_glass::PolySpriteInstance ps{};
+    valdi_glass::set_place(ps, shown);
+    valdi_glass::set_atlas_place(ps, *picture);
+    if (imageLayer.shouldFlip()) std::swap(ps.u0, ps.u1);
+    valdi_glass::mirror_picture(ps, d.at.space);
+    ps.opacity = d.at.opacity;
+    valdi_glass::set_corners(ps, d.corners);
+    ps.squircle_n = d.opt.squircle_n;
+    ps.clip_id = overflows ? clipToBox(d.layer, d.at) : d.at.clip;
+    _scene.push_image_sprite(ps, picture->texture);
+}
+
+// A focused field's selection, the underline of what its input method is composing, and its caret.
+void SceneWriter::drawEditing(EditableTextLayer& field, const Place& inside) {
+    const auto pushBar = [&](const Rect& rect, float radius, Color color, float alpha) {
+        valdi_glass::QuadInstance bar{};
+        valdi_glass::set_place(bar, inside.space.place({rect.x(), rect.y(), rect.width(), rect.height()}));
+        bar.radius = inside.space.length(radius);
+        setFill(bar, snapColorToLinear(color, inside.opacity * alpha));
+        bar.squircle_n = 2.0f;
+        bar.clip_id = inside.clip;
+        _scene.push_quad(bar);
+    };
+    const auto pushKnob = [&](float cx, float cy, float diameter, Color color) {
+        const float r = diameter * 0.5f;
+        valdi_glass::QuadInstance knob{};
+        valdi_glass::set_place(knob, inside.space.place({cx - r, cy - r, diameter, diameter}));
+        knob.radius = inside.space.length(r);
+        setFill(knob, snapColorToLinear(color, inside.opacity));
+        knob.squircle_n = 2.0f;
+        knob.clip_id = 0;
+        _scene.push_quad(knob);
+    };
+    const Color caretColor = field.getCaretColor().value_or(Color::makeARGB(0xFF, 0x0A, 0x84, 0xFF));
+    for (const auto& rect : field.getComposingUnderlineRects()) {
+        pushBar(rect, 0.75f, field.getTextLayer().getTextColor(), 0.9f);
+    }
+    const auto selectionRects = field.getSelectionRects();
+    for (const auto& rect : selectionRects) {
+        pushBar(rect, 3.0f, caretColor, 0.32f);
+    }
+    if (!selectionRects.empty()) {
+        constexpr float kStemW = 2.0f;
+        constexpr float kKnobD = 10.0f;
+        constexpr float kKnobR = kKnobD * 0.5f;
+        const Rect& first = selectionRects.front();
+        const Rect& last = selectionRects.back();
+        // Start stem + top lollipop knob
+        pushBar(Rect::makeXYWH(first.x() - kStemW * 0.5f, first.y(), kStemW, first.height()), 1.0f, caretColor, 1.0f);
+        pushKnob(first.x(), first.y() - kKnobR + 1.0f, kKnobD, caretColor);
+        // End stem + bottom lollipop knob
+        pushBar(Rect::makeXYWH(last.right - kStemW * 0.5f, last.y(), kStemW, last.height()), 1.0f, caretColor, 1.0f);
+        pushKnob(last.right, last.bottom + kKnobR - 1.0f, kKnobD, caretColor);
+    }
+    if (const auto caret = field.getCaretRect()) {
+        pushBar(*caret, 1.0f, caretColor, 1.0f);
+    }
+}
+
+// The bar at the right of what scrolls up and down, or at the bottom of what scrolls sideways.
+void SceneWriter::drawScrollIndicator(ScrollLayer& scrollLayer, const DrawnLayer& d, uint32_t clip) {
+    constexpr float kThickness = 3.5f;
+    constexpr float kFromEdge = 7.0f;
+    const bool sideways = scrollLayer.isHorizontal();
+    if (!(sideways ? scrollLayer.showsHorizontalScrollIndicator() : scrollLayer.showsVerticalScrollIndicator())) return;
+    const float length = sideways ? d.w : d.h;
+    if (length <= 28.0f) return;
+    const float range = sideways ? scrollLayer.resolveMaxScrollX() : scrollLayer.resolveMaxScrollY();
+    if (range <= 4.0f) return;
+    const float offset = sideways ? scrollLayer.getContentOffset().x : scrollLayer.getContentOffset().y;
+
+    // The track ends past the arc of the corners, so that the rounded clip never cuts the bar.
+    const float inset = std::clamp(std::max(6.0f, d.localCorners.radius * 0.68f), 6.0f, length * 0.35f);
+    const float track = std::max(12.0f, length - inset * 2.0f);
+    const float shown = std::clamp(length / (length + range), 0.06f, 0.90f);
+    // Past either end the bar is pressed together.
+    const float over = std::max(0.0f, std::max(-offset, offset - range));
+    const float bar = std::max(10.0f, std::max(22.0f, track * shown) - over * 0.35f);
+    const float along = std::clamp(offset / range, 0.0f, 1.0f) * std::max(0.0f, track - bar);
+
+    valdi_glass::QuadInstance q{};
+    valdi_glass::set_place(q,
+                           sideways ? d.at.space.moved({inset, d.h}).place({along, -kFromEdge, bar, kThickness})
+                                    : d.at.space.moved({d.w, inset}).place({-kFromEdge, along, kThickness, bar}));
+    q.radius = d.at.space.length(kThickness * 0.5f);
+    const float alpha = (scrollLayer.isActivelyScrolling() ? 0.44f : 0.16f) * d.at.opacity;
+    setFill(q, {1.0f, 1.0f, 1.0f, alpha});
+    q.squircle_n = 2.0f;
+    q.clip_id = clip;
+    _scene.push_quad(q);
+}
+
+void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
+    const auto& space = at.space;
+    const float opacity = at.opacity;
+    const uint32_t clipId = at.clip;
     // Laid out at the layer's own size, whatever transform is on it: the lines hold still, and
     // what is scaled is the drawn glyphs. An animated frame does not lay them out anew either.
     const float w = static_cast<float>(textLayer.getFrame().width());
@@ -1204,11 +1270,11 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
             line.color_a = style.color.a;
             line.squircle_n = 2.0f;
             line.clip_id = clipId;
-            outScene.push_shadow(line);
+            _scene.push_shadow(line);
         }
         for (const auto& entry : layout.getEntries()) {
             if (entry.textBlob != nullptr) {
-                pushTextBlob(*entry.textBlob, textSpace.moved(offset), displayScale, style, outScene, atlas);
+                pushTextBlob(*entry.textBlob, textSpace.moved(offset), displayScale, style, _scene, _atlas);
             }
         }
     }
@@ -1225,7 +1291,7 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
                                           ve.bounds.width() * invScale,
                                           std::max(1.0f, ve.bounds.height() * invScale));
             if (inGradient) {
-                outScene.push_gradient(makeGradient(*gradient,
+                _scene.push_gradient(makeGradient(*gradient,
                                                     unitsToText,
                                                     textSpace,
                                                     {ve.bounds.x() * invScale, ve.bounds.y() * invScale, ptsRect.width(), ptsRect.height()},
@@ -1236,13 +1302,10 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
             valdi_glass::QuadInstance q{};
             valdi_glass::set_place(q, space.place({ptsRect.x(), ptsRect.y(), ptsRect.width(), ptsRect.height()}));
             valdi_glass::set_corners(q, space.corners(cornersOf(ve.borderRadius, ptsRect), ptsRect.width(), ptsRect.height()));
-            q.fill_r = q.fill2_r = lin.r;
-            q.fill_g = q.fill2_g = lin.g;
-            q.fill_b = q.fill2_b = lin.b;
-            q.fill_a = q.fill2_a = lin.a;
+            setFill(q, lin);
             q.squircle_n = 4.0f;
             q.clip_id = clipId;
-            outScene.push_quad(q);
+            _scene.push_quad(q);
         }
     };
 
@@ -1259,14 +1322,14 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
         GlyphStyle style;
         style.color = snapColorToLinear(runColor, opacity);
         style.clipId = clipId;
-        style.vibrancy = vibrancy;
+        style.vibrancy = at.vibrancy;
         style.gradient = gradient;
         style.gradientOpacity = opacity;
         style.snapToPixels = snapToDevicePx;
-        pushTextBlob(*entry.textBlob, textSpace, displayScale, style, outScene, atlas);
+        pushTextBlob(*entry.textBlob, textSpace, displayScale, style, _scene, _atlas);
     }
 
-    // Emoji the host platform drew: one sprite of the colour atlas for each cluster the layout
+    // Emoji the host platform drew: one sprite of the colour _atlas for each cluster the layout
     // reserved room for, from the pen position on the baseline. The text's opacity applies, and
     // its colour's alpha, as it would to a glyph; its colour does not.
     if (_emojiSprites != nullptr) {
@@ -1274,9 +1337,9 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
         for (const auto& attachment : layout.getAttachments()) {
             const auto* emoji = dynamic_cast<const EmojiAttachment*>(attachment.attachment.get());
             if (emoji == nullptr || emojiOpacity <= 0.001f) continue;
-            const auto sprite = _emojiSprites->sprite(emoji->getCluster(), emoji->getPixelSize(), atlas);
+            const auto sprite = _emojiSprites->sprite(emoji->getCluster(), emoji->getPixelSize(), _atlas);
             if (!sprite) continue;
-            valdi_glass::push_emoji_sprite(outScene,
+            valdi_glass::push_emoji_sprite(_scene,
                                            *sprite,
                                            textSpace,
                                            attachment.bounds.left,
@@ -1291,29 +1354,23 @@ void SkipGlassSceneBuilder::emitTextLayer(TextLayer& textLayer,
     emitVisualEntries(false);
 }
 
-void SkipGlassSceneBuilder::reportUnsupported(Valdi::ILogger& logger, Unsupported what, const char* description) {
+void SceneWriter::reportUnsupported(Valdi::ILogger& logger, Unsupported what, const char* description) {
     const uint32_t bit = 1u << static_cast<uint32_t>(what);
     if ((_reported & bit) != 0) return;
     _reported |= bit;
     VALDI_WARN(logger, "Drawing: {}. This is said once.", description);
 }
 
-void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
-                                                        Valdi::ILogger& logger,
-                                                        const valdi_glass::LayerSpace& space,
-                                                        float opacity,
-                                                        uint32_t clipId,
-                                                        float squircleN,
-                                                        uint32_t quadFlags,
-                                                        valdi_glass::GlassScene& outScene,
-                                                        valdi_glass::TextAtlas& atlas) {
+void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
+    const auto& space = d.at.space;
+    const float squircleN = d.opt.squircle_n;
     struct State {
         SkMatrix mat;
         float alpha = 1.0f;
         uint32_t clip = 0;
     };
     std::vector<State> stack;
-    stack.push_back({SkMatrix::I(), opacity, clipId});
+    stack.push_back({SkMatrix::I(), d.at.opacity, d.at.clip});
 
     const auto cornersOfPath = [](const SkPath& path) -> valdi_glass::Corners {
         const auto& r = path.simpleRadii();
@@ -1335,7 +1392,7 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
             auto g = makeGradient(*gradient, paintToSpace, at, box, paint.getAlphaf() * state.alpha, state.clip);
             valdi_glass::set_corners(g, placed);
             g.squircle_n = curvature;
-            outScene.push_gradient(g);
+            _scene.push_gradient(g);
             return;
         }
         const auto col = skColorToLinear(paint.getColor(), state.alpha);
@@ -1343,21 +1400,17 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
         valdi_glass::set_place(q, at.place(box));
         valdi_glass::set_corners(q, placed);
         if (isStroke) {
-            q.edge_r = col.r; q.edge_g = col.g; q.edge_b = col.b; q.edge_a = col.a;
-            q.edge_width = at.length(paint.getStrokeWidth());
+            setEdge(q, col, at.length(paint.getStrokeWidth()));
         } else {
-            q.fill_r = q.fill2_r = col.r;
-            q.fill_g = q.fill2_g = col.g;
-            q.fill_b = q.fill2_b = col.b;
-            q.fill_a = q.fill2_a = col.a;
+            setFill(q, col);
         }
         q.squircle_n = curvature;
         q.flags = flags;
         q.clip_id = state.clip;
-        outScene.push_quad(q);
+        _scene.push_quad(q);
     };
 
-    for (const auto& cmd : pic.commands()) {
+    for (const auto& cmd : picture.commands()) {
         State& state = stack.back();
         switch (cmd.kind) {
             case SkipDrawOpKind::Save:
@@ -1377,7 +1430,7 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                 break;
             case SkipDrawOpKind::ClipRect: {
                 const auto placed = spaceUnder(space, state.mat).place({cmd.rect.fLeft, cmd.rect.fTop, cmd.rect.width(), cmd.rect.height()});
-                state.clip = outScene.push_child_clip(state.clip, placed.box, {}, 2.0f, placed.rotation);
+                state.clip = _scene.push_child_clip(state.clip, placed.box, {}, 2.0f, placed.rotation);
                 break;
             }
             case SkipDrawOpKind::ClipPath: {
@@ -1386,30 +1439,30 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                 const SkRect r = simple ? cmd.path.simpleRect() : cmd.path.getBounds();
                 const bool isOval = cmd.path.simpleShape() == SkPath::SimpleShape::Oval;
                 if (!simple || (isOval && std::fabs(r.width() - r.height()) > 0.5f)) {
-                    reportUnsupported(logger, Unsupported::ClipPath, "a clip that is neither a rounded rectangle nor a circle cuts to the box around it");
+                    reportUnsupported(d.layer.getLogger(), Unsupported::ClipPath, "a clip that is neither a rounded rectangle nor a circle cuts to the box around it");
                 }
                 const auto placed = at.place({r.fLeft, r.fTop, r.width(), r.height()});
                 const auto corners = simple ? at.corners(cornersOfPath(cmd.path), r.width(), r.height()) : valdi_glass::Corners{};
-                state.clip = outScene.push_child_clip(state.clip, placed.box, corners, isOval ? 2.0f : squircleN, placed.rotation);
+                state.clip = _scene.push_child_clip(state.clip, placed.box, corners, isOval ? 2.0f : squircleN, placed.rotation);
                 break;
             }
             case SkipDrawOpKind::DrawRect:
-                pushBox(state, spaceUnder(space, state.mat), SkMatrix::I(), cmd.rect, {}, squircleN, quadFlags, cmd.paint);
+                pushBox(state, spaceUnder(space, state.mat), SkMatrix::I(), cmd.rect, {}, squircleN, d.quadFlags, cmd.paint);
                 break;
             case SkipDrawOpKind::DrawPath: {
                 SkPath p = cmd.path;
                 p.transform(state.mat);
                 if (p.simpleShape() != SkPath::SimpleShape::None) {
                     const bool oval = p.simpleShape() == SkPath::SimpleShape::Oval;
-                    pushBox(state, space, state.mat, p.simpleRect(), cornersOfPath(p), oval ? 2.0f : squircleN, oval ? 0u : quadFlags, cmd.paint);
+                    pushBox(state, space, state.mat, p.simpleRect(), cornersOfPath(p), oval ? 2.0f : squircleN, oval ? 0u : d.quadFlags, cmd.paint);
                     break;
                 }
                 SkRect localB{};
-                const auto* mask = rasterizeOrGetVectorPath(p, cmd.paint, outScene.scale_factor * space.raster_scale(), localB, atlas);
+                const auto* mask = rasterizeOrGetVectorPath(p, cmd.paint, _scene.scale_factor * space.raster_scale(), localB, _atlas);
                 if (mask == nullptr) break;
                 const valdi_glass::Rect box{localB.fLeft, localB.fTop, localB.width(), localB.height()};
                 if (const SkShader* gradient = gradientOf(cmd.paint)) {
-                    pushMaskedGradient(outScene,
+                    pushMaskedGradient(_scene,
                                        makeGradient(*gradient, state.mat, space, box, cmd.paint.getAlphaf() * state.alpha, state.clip),
                                        *mask,
                                        space);
@@ -1422,7 +1475,7 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                 valdi_glass::mirror_picture(ms, space);
                 ms.color_r = col.r; ms.color_g = col.g; ms.color_b = col.b; ms.color_a = col.a;
                 ms.clip_id = state.clip;
-                outScene.push_mono_sprite(ms);
+                _scene.push_mono_sprite(ms);
                 break;
             }
             case SkipDrawOpKind::DrawImageRect: {
@@ -1434,12 +1487,12 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                 // All of the picture would be this much larger than the part of it that is shown.
                 const float whole_w = static_cast<float>(source.width) / src.width();
                 const float whole_h = static_cast<float>(source.height) / src.height();
-                const auto picture = atlas.place_image(
-                    source, shown.box.w * whole_w * outScene.scale_factor, shown.box.h * whole_h * outScene.scale_factor);
-                if (!picture) break;
+                const auto shownPicture = _atlas.place_image(
+                    source, shown.box.w * whole_w * _scene.scale_factor, shown.box.h * whole_h * _scene.scale_factor);
+                if (!shownPicture) break;
                 valdi_glass::PolySpriteInstance ps{};
                 valdi_glass::set_place(ps, shown);
-                valdi_glass::set_atlas_place(ps, *picture);
+                valdi_glass::set_atlas_place(ps, *shownPicture);
                 const auto within = [](float from, float to, float t) { return from + (to - from) * t; };
                 const float u0 = ps.u0, u1 = ps.u1, v0 = ps.v0, v1 = ps.v1;
                 ps.u0 = within(u0, u1, src.fLeft / static_cast<float>(source.width));
@@ -1450,7 +1503,7 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                 ps.opacity = state.alpha * (cmd.hasPaint ? cmd.paint.getAlphaf() : 1.0f);
                 ps.squircle_n = 2.0f;
                 ps.clip_id = state.clip;
-                outScene.push_image_sprite(ps, picture->texture);
+                _scene.push_image_sprite(ps, shownPicture->texture);
                 break;
             }
             case SkipDrawOpKind::DrawTextBlob: {
@@ -1461,11 +1514,34 @@ void SkipGlassSceneBuilder::emitRecordedPictureCommands(const SkPicture& pic,
                 style.gradient = gradientOf(cmd.paint);
                 style.gradientOpacity = cmd.paint.getAlphaf() * state.alpha;
                 if (const auto* blur = cmd.paint.getMaskFilter()) style.blurSigma = blur->sigma();
-                pushTextBlob(*cmd.textBlob, spaceUnder(space, state.mat).moved({cmd.point.fX, cmd.point.fY}), 1.0f, style, outScene, atlas);
+                pushTextBlob(*cmd.textBlob, spaceUnder(space, state.mat).moved({cmd.point.fX, cmd.point.fY}), 1.0f, style, _scene, _atlas);
                 break;
             }
         }
     }
+}
+
+} // namespace
+
+void SkipGlassSceneBuilder::buildScene(LayerRoot& root,
+                                       valdi_glass::GlassScene& outScene,
+                                       valdi_glass::TextAtlas& atlas,
+                                       float viewportW,
+                                       float viewportH,
+                                       float scaleFactor) {
+    outScene.reset(viewportW, viewportH, scaleFactor, {0.0f, 0.0f, 0.0f, 1.0f});
+    outScene.pointer_x = _pointerX;
+    outScene.pointer_y = _pointerY;
+
+    const auto& content = root.getContentLayer();
+    _scrollIsMoving = false;
+    if (content != nullptr) {
+        SceneWriter writer(outScene, atlas, _emojiSprites.get(), _reported);
+        writer.drawLayer(*content, Place{});
+        _scrollIsMoving = writer.scrollIsMoving();
+    }
+    outScene.dissolve_groups();
+    outScene.coalesce_disjoint_batches();
 }
 
 } // namespace snap::drawing

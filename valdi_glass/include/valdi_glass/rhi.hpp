@@ -81,9 +81,7 @@ struct RhiRect {
 struct RhiCaps {
     const char* backend_name = "unknown";
     bool supports_edr = false;           // True XDR RGBA16F linear surface output (>1.0 nits)
-    bool supports_subpass_fetch = false; // Apple Silicon / Android TBDR on-tile framebuffer fetch
     bool direct_srgb_present = false;    // Swapchain matches scene_fmt (R8G8B8A8_SRGB) -> zero PresentSdr pass!
-    uint32_t texel_snap_align = 8;       // Texel alignment for ROI blur capture (prevents texel swimming)
 };
 
 // Per-frame GPU command recorder (maps 1:1 to MTLCommandBuffer / VkCommandBuffer / WGPUCommandEncoder).

@@ -48,7 +48,6 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngpm --plann
 
 ### 默认路径与计划路径逐帧的差（`old_vs_planned_*.txt`）
 
-两个文件由 `--versus-old` 写出，入库。下表是其中不为 `identical` 的行，以及是 PLAN.md A2 的哪一条造成的；其余 102 帧（桌面）/ 105 帧（Android 档）逐位相同。表里没有列的还有 `z_seq_first_colour_glyph.f2–f4`（见「后加的场景」：旧路径在第一个彩色字形出现后沿用旧画面），和桌面档的 `t_seq_atlas_repacked.f4`（一个像素差 1：字形换了条目时旧路径现在也只重画脏框，不再整帧重画），以及 `ac_seq_atlas_evicts.f2–f4`（见「后加的场景」）。数字是桌面档，Android 档的框和计数略有出入，条目相同。
 
 | 帧 | 差 | 原因 |
 |---|---|---|
@@ -117,7 +116,6 @@ build/native_golden_mobile/native_golden --spv build/spv --out /tmp/ngrm --retai
 | 场景 | 看什么 | 结果 |
 |---|---|---|
 | `y_offscreen_list`、`y_seq_list_scrolls`（7 帧） | 40 行的长列表滚动（每行阴影、卡片、缩略图、文字），屏外还有一块磨砂卡片、一个 JFA 字形玻璃和停在屏幕下方的浮层面板。屏外批次不进计划 | 三条路径逐位相同。7 帧合计的批次绘制：不剔除的规划器 909（整帧）/ 637（保留层），现在 188 / 134；旧路径自己剔除后是 147（它给每个阴影固定留 64 点，多画了屏外的阴影） |
-| `z_seq_first_colour_glyph` | 壁纸和页面里各有一个没有外部纹理的彩色精灵；第 2 帧图集里出现第一个彩色字形，渲染器从占位图改用彩色图集，场景本身没变 | 计划路径（两种）第 2–4 帧与从零画相同（`kFrameLostSpriteTexture`）；旧路径三帧都沿用旧画面（`retained-vs-fresh` max=208），没有这个丢失位的规划器同样如此 |
 | `aa_seq_dock_over_wallpaper` | 底栏直接压在壁纸上，中间没有内容；页面出现又消失 | 浮层读背景金字塔，不再另做局部截取：5 帧的截取从 6 次降到 2 次（`--planned`），像素与改之前的规划器逐位相同 |
 | `ab_overlapping_2/3/6`、`ab_overlapping_star_5` | 内容层的磨砂玻璃一块压一块（链），以及四块压在同一块大玻璃上（星） | 每块压着更早玻璃的玻璃各一次截取：2 / 3 / 6 / 5 次（含背景那次）。没有设上限，共用截取何时逐位相同见 PLAN.md A4 |
 | `f_jfa_clipped` | 两块距离场玻璃：一块被裁剪从中间切断，一块整个在圆角裁剪之内 | 三条路径都只画裁剪之内的部分，玻璃、边缘和软阴影一起断在裁剪边上 |

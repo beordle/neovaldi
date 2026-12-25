@@ -62,6 +62,8 @@ interface GlassPagerState {
  *
  * - A page is built once, when it is first shown or when its turn to be built ahead comes, and
  *   is kept until the pager is destroyed: its content keeps its state.
+ * - A page that is away is no part of the accessibility tree: nothing in it is there to reach, and
+ *   nothing walks it.
  * - A page keeps its scroll position while it is away, since its scroll is never destroyed.
  * - A page that is away is not rendered again when a store changes: the pager provides a
  *   `GlassPresenceStore` around each page, and the store readers inside render once when the
@@ -162,6 +164,7 @@ export class GlassPager extends StatefulComponent<GlassPagerViewModel, GlassPage
         showsVerticalScrollIndicator={false}
         bounces={true}
         cancelsTouchesOnScroll={true}
+        accessibilityNavigation={offset === 0 ? undefined : 'ignored'}
         onDragStart={handlers.activity.onDragStart}
         onScroll={vm.onScroll === undefined ? undefined : handlers.onScroll}
         onScrollEnd={handlers.onScrollEnd}

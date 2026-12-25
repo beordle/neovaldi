@@ -18,6 +18,7 @@ export const SHOWROOMS = [
   { name: 'light', label: '光与玻璃', icon: 'bolt' },
   { name: 'wall', label: '磁力墙', icon: 'record' },
   { name: 'sites', label: '网站墙', icon: 'cards' },
+  { name: 'workbench', label: '工作台', icon: 'list' },
 ] as const satisfies readonly ShowroomEntry[];
 
 export type ShowroomName = (typeof SHOWROOMS)[number]['name'];

@@ -179,19 +179,60 @@ void animateOrSetVec4(Layer& layer,
     }
 }
 
-} // namespace
+// What every property is while no attribute sets it. An attribute that is reset goes back to this,
+// so a default is written once, in SkipOpticalState.
+const SkipOpticalState kUnset;
 
-void computeAppleSpringStiffnessDamping(float durationSec, float bounce, double& outStiffness, double& outDamping) {
-    double dur = std::clamp(static_cast<double>(durationSec), 0.04, 4.0);
-    double b = std::clamp(static_cast<double>(bounce), -0.95, 0.95);
-    constexpr double kTwoPi = 6.283185307179586;
-    double omega0 = kTwoPi / dur;
-    double zeta = (b >= 0.0) ? (1.0 - b) : (1.0 / (1.0 + b));
-    zeta = std::clamp(zeta, 0.05, 4.0);
-    // SnapDrawing SpringForce uses mass = 1.0 by default
-    outStiffness = omega0 * omega0;
-    outDamping = 2.0 * zeta * omega0;
+using ApplyFloat = void (*)(Layer& layer, const char* name, float SkipOpticalState::*member, float value, const AttributeContext& ctx);
+
+// `request`, when given, is the request the attribute makes while it is set.
+void bindFloatWith(ApplyFloat apply,
+                   Valdi::AttributesBindingContext& binder,
+                   const char* name,
+                   float SkipOpticalState::*member,
+                   bool SkipOpticalRequests::*request) {
+    auto ask = [request](Layer& layer, bool asked) {
+        if (request != nullptr) {
+            layer.optical().requests.*request = asked;
+            resolveOptical(layer);
+        }
+    };
+    binder.bindDoubleAttribute(
+        Valdi::StringCache::getGlobal().makeStringFromLiteral(name),
+        false,
+        makeDoubleAttribute(
+            [=](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                ask(*view, true);
+                apply(*view, name, member, static_cast<float>(v), ctx);
+                return Valdi::Void();
+            },
+            [=](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
+                ask(*view, false);
+                apply(*view, name, member, kUnset.*member, ctx);
+            }));
 }
+
+// Set at once, inside an animation too.
+void bindFloat(Valdi::AttributesBindingContext& binder,
+               const char* name,
+               float SkipOpticalState::*member,
+               bool SkipOpticalRequests::*request = nullptr) {
+    bindFloatWith(
+        [](Layer& layer, const char*, float SkipOpticalState::*property, float value, const AttributeContext&) {
+            layer.optical().*property = value;
+            layer.setNeedsDisplay();
+        },
+        binder, name, member, request);
+}
+
+void bindAnimatedFloat(Valdi::AttributesBindingContext& binder,
+                       const char* name,
+                       float SkipOpticalState::*member,
+                       bool SkipOpticalRequests::*request = nullptr) {
+    bindFloatWith(animateOrSetFloat, binder, name, member, request);
+}
+
+} // namespace
 
 // ============================================================================
 // Layer Subclass Implementations
@@ -270,40 +311,14 @@ ExternalTextureLayer::ExternalTextureLayer(const Ref<Resources>& resources) : La
 // ============================================================================
 
 static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder) {
-    // `request`, when given, is the request the attribute makes while it is set.
-    auto bindAnimFloat = [&](const char* name,
-                             float SkipOpticalState::*member,
-                             float defVal,
-                             bool SkipOpticalRequests::*request = nullptr) {
-        binder.bindDoubleAttribute(
-            Valdi::StringCache::getGlobal().makeStringFromLiteral(name),
-            false,
-            makeDoubleAttribute(
-                [name, member, request](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
-                    if (request != nullptr) {
-                        view->optical().requests.*request = true;
-                        resolveOptical(*view);
-                    }
-                    animateOrSetFloat(*view, name, member, static_cast<float>(v), ctx);
-                    return Valdi::Void();
-                },
-                [name, member, defVal, request](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
-                    if (request != nullptr) {
-                        view->optical().requests.*request = false;
-                        resolveOptical(*view);
-                    }
-                    animateOrSetFloat(*view, name, member, defVal, ctx);
-                }));
-    };
-
     // A plain layer that sets a blur radius is a liquid glass.
-    bindAnimFloat("glassBlurRadius", &SkipOpticalState::blur_lod, 1.5f, &SkipOpticalRequests::glass_blur_radius);
-    bindAnimFloat("bevelWidth", &SkipOpticalState::bevel_width, 10.0f);
-    bindAnimFloat("refractStrength", &SkipOpticalState::refract_strength, 10.0f);
-    bindAnimFloat("rimIntensity", &SkipOpticalState::rim_intensity, 0.80f);
-    bindAnimFloat("edrSpecularGain", &SkipOpticalState::edr_specular_gain, 1.35f);
-    bindAnimFloat("glassRoughness", &SkipOpticalState::roughness, 0.0f);
-    bindAnimFloat("glassBodyInset", &SkipOpticalState::body_inset, 0.0f);
+    bindAnimatedFloat(binder, "glassBlurRadius", &SkipOpticalState::blur_lod, &SkipOpticalRequests::glass_blur_radius);
+    bindAnimatedFloat(binder, "bevelWidth", &SkipOpticalState::bevel_width);
+    bindAnimatedFloat(binder, "refractStrength", &SkipOpticalState::refract_strength);
+    bindAnimatedFloat(binder, "rimIntensity", &SkipOpticalState::rim_intensity);
+    bindAnimatedFloat(binder, "edrSpecularGain", &SkipOpticalState::edr_specular_gain);
+    bindAnimatedFloat(binder, "glassRoughness", &SkipOpticalState::roughness);
+    bindAnimatedFloat(binder, "glassBodyInset", &SkipOpticalState::body_inset);
 
     binder.bindColorAttribute(
         STRING_LITERAL("glassTint"),
@@ -314,78 +329,18 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
-                animateOrSetVec4(*view, "glassTint", &SkipOpticalState::glass_tint, {1.0f, 1.0f, 1.0f, 0.12f}, ctx);
+                animateOrSetVec4(*view, "glassTint", &SkipOpticalState::glass_tint, kUnset.glass_tint, ctx);
             }));
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("saturation"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().saturation = static_cast<float>(v);
-                view->setNeedsDisplay();
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().saturation = 1.34f;
-                view->setNeedsDisplay();
-            }));
+    bindFloat(binder, "saturation", &SkipOpticalState::saturation);
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("innerBevelWidth"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().inner_bevel_width = static_cast<float>(v);
-                view->setNeedsDisplay();
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().inner_bevel_width = 2.8f;
-                view->setNeedsDisplay();
-            }));
+    bindFloat(binder, "innerBevelWidth", &SkipOpticalState::inner_bevel_width);
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("vibrancyLift"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().vibrancy_lift = static_cast<float>(v);
-                view->setNeedsDisplay();
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().vibrancy_lift = 0.014f;
-                view->setNeedsDisplay();
-            }));
+    bindFloat(binder, "vibrancyLift", &SkipOpticalState::vibrancy_lift);
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("innerShadowStrength"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().inner_shadow_strength = static_cast<float>(v);
-                view->setNeedsDisplay();
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().inner_shadow_strength = 0.06f;
-                view->setNeedsDisplay();
-            }));
+    bindFloat(binder, "innerShadowStrength", &SkipOpticalState::inner_shadow_strength);
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("outerStrokeAlpha"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().outer_stroke_alpha = static_cast<float>(v);
-                view->setNeedsDisplay();
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().outer_stroke_alpha = 0.0f;
-                view->setNeedsDisplay();
-            }));
+    bindFloat(binder, "outerStrokeAlpha", &SkipOpticalState::outer_stroke_alpha);
 
     binder.bindIntAttribute(
         STRING_LITERAL("mergeGroup"),
@@ -450,47 +405,9 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
                 resolveOptical(*view);
             }));
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("velX"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().vel_x = static_cast<float>(v);
-                view->setNeedsDisplay();
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().vel_x = 0.0f;
-                view->setNeedsDisplay();
-            }));
+    bindFloat(binder, "velX", &SkipOpticalState::vel_x);
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("velY"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().vel_y = static_cast<float>(v);
-                view->setNeedsDisplay();
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().vel_y = 0.0f;
-                view->setNeedsDisplay();
-            }));
-}
-
-static void bindAnimatedFloat(Valdi::AttributesBindingContext& binder, const char* name, float SkipOpticalState::*member) {
-    binder.bindDoubleAttribute(
-        Valdi::StringCache::getGlobal().makeStringFromLiteral(name),
-        false,
-        makeDoubleAttribute(
-            [name, member](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
-                animateOrSetFloat(*view, name, member, static_cast<float>(v), ctx);
-                return Valdi::Void();
-            },
-            [name, member](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
-                animateOrSetFloat(*view, name, member, SkipOpticalState().*member, ctx);
-            }));
+    bindFloat(binder, "velY", &SkipOpticalState::vel_y);
 }
 
 void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::AttributesBindingContext& binder) {
@@ -575,35 +492,9 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                 resolveOptical(*view);
             }));
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("shadowBlur"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().requests.shadow_blur = true;
-                view->optical().shadow_blur = static_cast<float>(v);
-                resolveOptical(*view);
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().requests.shadow_blur = false;
-                view->optical().shadow_blur = 20.0f;
-                resolveOptical(*view);
-            }));
+    bindFloat(binder, "shadowBlur", &SkipOpticalState::shadow_blur, &SkipOpticalRequests::shadow_blur);
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("shadowOffsetY"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().shadow_offset_y = static_cast<float>(v);
-                view->setNeedsDisplay();
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().shadow_offset_y = 8.0f;
-                view->setNeedsDisplay();
-            }));
+    bindFloat(binder, "shadowOffsetY", &SkipOpticalState::shadow_offset_y);
 
     binder.bindColorAttribute(
         STRING_LITERAL("shadowColor"),
@@ -617,7 +508,7 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->optical().requests.shadow_color = false;
-                view->optical().shadow_color = {0.0f, 0.0f, 0.0f, 0.25f};
+                view->optical().shadow_color = kUnset.shadow_color;
                 resolveOptical(*view);
             }));
 
@@ -640,34 +531,9 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                 view->setNeedsDisplay();
             }));
 
-    // 5b. Turned out of the surface, in perspective
+    // 6. Turned out of the surface, in perspective
     bindAnimatedFloat(binder, "tiltX", &SkipOpticalState::tilt_x);
     bindAnimatedFloat(binder, "tiltY", &SkipOpticalState::tilt_y);
-
-    // 6. Declarative C++ VSync AppleSpring Config
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("springDuration"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().spring_duration = static_cast<float>(v);
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().spring_duration = 0.0f;
-            }));
-
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("springBounce"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().spring_bounce = static_cast<float>(v);
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().spring_bounce = 0.15f;
-            }));
 
     // 7. Custom-view compatibility aliases (clipToBounds & onTouchMove + optical promotion on ValdiGlassView)
     binder.bindBooleanAttribute(
@@ -722,43 +588,16 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->removeAnimation(STRING_LITERAL("meshColors"));
-                const SkipOpticalState defaults;
                 for (size_t i = 0; i < kMeshColorCount; ++i) {
-                    view->optical().mesh_colors[i] = defaults.mesh_colors[i];
+                    view->optical().mesh_colors[i] = kUnset.mesh_colors[i];
                 }
                 view->optical().requests.mesh_colors = false;
                 resolveOptical(*view);
             }));
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("meshTime"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().mesh_time = static_cast<float>(v);
-                view->setNeedsDisplay();
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().mesh_time = 0.0f;
-                view->setNeedsDisplay();
-            }));
+    bindFloat(binder, "meshTime", &SkipOpticalState::mesh_time);
 
-    binder.bindDoubleAttribute(
-        STRING_LITERAL("varBlurMaxLod"),
-        false,
-        makeDoubleAttribute(
-            [](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().requests.var_blur_max_lod = true;
-                view->optical().var_blur_max_lod = static_cast<float>(v);
-                resolveOptical(*view);
-                return Valdi::Void();
-            },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().requests.var_blur_max_lod = false;
-                view->optical().var_blur_max_lod = 1.85f;
-                resolveOptical(*view);
-            }));
+    bindFloat(binder, "varBlurMaxLod", &SkipOpticalState::var_blur_max_lod, &SkipOpticalRequests::var_blur_max_lod);
 
     binder.bindIntAttribute(
         STRING_LITERAL("jfaShapeKind"),
@@ -772,7 +611,7 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->optical().requests.jfa_shape_kind = false;
-                view->optical().jfa_shape_kind = valdi_glass::kJfaShapeStar;
+                view->optical().jfa_shape_kind = kUnset.jfa_shape_kind;
                 resolveOptical(*view);
             }));
 }
@@ -837,7 +676,6 @@ Valdi::Ref<Layer> MeshGradientLayerClass::instantiate() {
 
 void MeshGradientLayerClass::bindAttributes(Valdi::AttributesBindingContext& /*binder*/) {}
 
-// A number of an optical layer, which moves with the animation it is changed in.
 LightLayerClass::LightLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className)
     : ILayerClass(resources, className, className, parentClass, false) {}
 
@@ -871,7 +709,7 @@ void LightLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
                 return Valdi::Void();
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
-                animateOrSetVec4(*view, "lightColor", &SkipOpticalState::light_color, SkipOpticalState().light_color, ctx);
+                animateOrSetVec4(*view, "lightColor", &SkipOpticalState::light_color, kUnset.light_color, ctx);
             }));
     binder.bindBooleanAttribute(
         STRING_LITERAL("lightThroughGlass"),
@@ -913,25 +751,10 @@ Valdi::Ref<Layer> VariableBlurLayerClass::instantiate() {
 }
 
 void VariableBlurLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
-    auto bindCoord = [&](const char* name, float SkipOpticalState::*member, float defVal) {
-        binder.bindDoubleAttribute(
-            Valdi::StringCache::getGlobal().makeStringFromLiteral(name),
-            false,
-            makeDoubleAttribute(
-                [member](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                    view->optical().*member = static_cast<float>(v);
-                    view->setNeedsDisplay();
-                    return Valdi::Void();
-                },
-                [member, defVal](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                    view->optical().*member = defVal;
-                    view->setNeedsDisplay();
-                }));
-    };
-    bindCoord("varBlurGradX0", &SkipOpticalState::var_blur_grad_x0, 0.0f);
-    bindCoord("varBlurGradY0", &SkipOpticalState::var_blur_grad_y0, 0.0f);
-    bindCoord("varBlurGradX1", &SkipOpticalState::var_blur_grad_x1, 0.0f);
-    bindCoord("varBlurGradY1", &SkipOpticalState::var_blur_grad_y1, 1.0f);
+    bindFloat(binder, "varBlurGradX0", &SkipOpticalState::var_blur_grad_x0);
+    bindFloat(binder, "varBlurGradY0", &SkipOpticalState::var_blur_grad_y0);
+    bindFloat(binder, "varBlurGradX1", &SkipOpticalState::var_blur_grad_x1);
+    bindFloat(binder, "varBlurGradY1", &SkipOpticalState::var_blur_grad_y1);
 }
 
 JfaGlassLayerClass::JfaGlassLayerClass(const Ref<Resources>& resources,

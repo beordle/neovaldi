@@ -23,6 +23,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -803,6 +806,19 @@ public:
         addSystemFontFile("/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf", 0, "Noto Sans Symbols 2", {});
         addSystemFontFile("/system/fonts/DroidSansMono.ttf", 0, "monospace", {"Menlo", "Courier"});
         addSystemFontFile("/system/fonts/NotoColorEmoji.ttf", 0, "Noto Color Emoji", {});
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+        addSystemFontFile("/System/Library/Fonts/CoreUI/SFUI.ttf", 0, "Helvetica",
+                          {"helvetica", "system", "sans-serif", "Roboto", "SF Pro", ".AppleSystemUIFont"});
+        addSystemFontFile("/System/Library/Fonts/Core/SFUI.ttf", 0, "Helvetica",
+                          {"helvetica", "system", "sans-serif", "Roboto", "SF Pro", ".AppleSystemUIFont"});
+        addSystemFontFile("/System/Library/Fonts/Core/HelveticaNeue.ttc", 0, "HelveticaNeue",
+                          {"helvetica", "Helvetica", "system", "sans-serif"});
+        addSystemFontFile("/System/Library/Fonts/Core/Helvetica.ttc", 0, "HelveticaFallback", {});
+        addSystemFontFile("/System/Library/Fonts/LanguageSupport/PingFang.ttc", 2, "PingFang SC", {"Noto Sans CJK SC"});
+        addSystemFontFile("/System/Library/Fonts/LanguageSupport/PingFang.ttc", 0, "PingFang SC Fallback", {});
+        addSystemFontFile("/System/Library/Fonts/Core/PingFang.ttc", 2, "PingFang SC Core", {"Noto Sans CJK SC"});
+        addSystemFontFile("/System/Library/Fonts/Core/AppleSymbols.ttf", 0, "Apple Symbols", {});
+        addSystemFontFile("/System/Library/Fonts/Core/Menlo.ttc", 0, "Menlo", {"monospace"});
 #elif defined(__APPLE__)
         addSystemFontFile("/System/Library/Fonts/SFNS.ttf", 0, "Helvetica",
                           {"helvetica", "system", "sans-serif", "Roboto", "SF Pro", ".AppleSystemUIFont"});

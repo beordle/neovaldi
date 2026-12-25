@@ -24,21 +24,6 @@ Vec4 hex_to_linear(uint32_t rgb_hex, float a) {
     return srgb_to_linear(r, g, b, a);
 }
 
-void SpringState::step(float dt) {
-    // Semi-implicit Euler with sub-stepping for unconditional stability at 60/120Hz.
-    constexpr int kSubSteps = 4;
-    float h = dt / static_cast<float>(kSubSteps);
-    for (int i = 0; i < kSubSteps; ++i) {
-        float force = -stiffness * (value - target) - damping * velocity;
-        velocity += force * h;
-        value += velocity * h;
-    }
-}
-
-bool SpringState::is_settled(float eps) const {
-    return std::fabs(value - target) < eps && std::fabs(velocity) < eps;
-}
-
 void GlassScene::reset(float w, float h, float scale, Vec4 clear) {
     viewport_w = w;
     viewport_h = h;
@@ -476,8 +461,15 @@ void GlassScene::coalesce_disjoint_batches() {
 
     for (const auto& cur : batches) {
         Box cb = compute_box(cur);
+        const bool is_fused_glass =
+            (cur.kind == BatchKind::GlassBg || cur.kind == BatchKind::GlassFg) &&
+            cur.offset < glasses.size() && glasses[cur.offset].merge_group != 0;
         if (!cb.barrier && !out.empty()) {
             // Walk backwards past spatially disjoint same-layer batches to find a contiguous-offset merge target!
+            // For `merge_group > 0` glasses (e.g. Liquid Dock tab bar + composer + jump-to-latest droplet
+            // wrapped in separate `<view>` containers), allow crossing overlapping children/GlassFg of the
+            // same group so all members fuse into one contiguous `GlassBg` (under children) and one
+            // contiguous `GlassFg` (over all children).
             int merge_idx = -1;
             for (int i = static_cast<int>(out.size()) - 1; i >= 0; --i) {
                 if (out[i].layer != cur.layer || out_boxes[i].barrier) break;
@@ -491,16 +483,41 @@ void GlassScene::coalesce_disjoint_batches() {
                     merge_idx = i;
                     break;
                 }
+                if (is_fused_glass) {
+                    // Stop if we hit a GlassBg/GlassFg from a different merge group whose box overlaps.
+                    if ((out[i].kind == BatchKind::GlassBg || out[i].kind == BatchKind::GlassFg) &&
+                        out[i].offset < glasses.size() &&
+                        glasses[out[i].offset].merge_group != glasses[cur.offset].merge_group &&
+                        box_overlaps(out_boxes[i], cb)) {
+                        break;
+                    }
+                    continue;
+                }
                 if (box_overlaps(out_boxes[i], cb)) {
                     break;
                 }
             }
             if (merge_idx >= 0) {
-                out[merge_idx].count += cur.count;
-                out_boxes[merge_idx].x0 = std::min(out_boxes[merge_idx].x0, cb.x0);
-                out_boxes[merge_idx].y0 = std::min(out_boxes[merge_idx].y0, cb.y0);
-                out_boxes[merge_idx].x1 = std::max(out_boxes[merge_idx].x1, cb.x1);
-                out_boxes[merge_idx].y1 = std::max(out_boxes[merge_idx].y1, cb.y1);
+                if (is_fused_glass && cur.kind == BatchKind::GlassFg) {
+                    // Keep fused GlassFg AFTER all children of the merged group.
+                    DrawBatch merged = out[merge_idx];
+                    merged.count += cur.count;
+                    Box merged_box = out_boxes[merge_idx];
+                    merged_box.x0 = std::min(merged_box.x0, cb.x0);
+                    merged_box.y0 = std::min(merged_box.y0, cb.y0);
+                    merged_box.x1 = std::max(merged_box.x1, cb.x1);
+                    merged_box.y1 = std::max(merged_box.y1, cb.y1);
+                    out.erase(out.begin() + merge_idx);
+                    out_boxes.erase(out_boxes.begin() + merge_idx);
+                    out.push_back(merged);
+                    out_boxes.push_back(merged_box);
+                } else {
+                    out[merge_idx].count += cur.count;
+                    out_boxes[merge_idx].x0 = std::min(out_boxes[merge_idx].x0, cb.x0);
+                    out_boxes[merge_idx].y0 = std::min(out_boxes[merge_idx].y0, cb.y0);
+                    out_boxes[merge_idx].x1 = std::max(out_boxes[merge_idx].x1, cb.x1);
+                    out_boxes[merge_idx].y1 = std::max(out_boxes[merge_idx].y1, cb.y1);
+                }
                 continue;
             }
         }
@@ -580,7 +597,6 @@ uint64_t GlassScene::content_hash() const {
     h.value(scale_factor);
     h.value(pointer_x);
     h.value(pointer_y);
-    h.value(blur_scroll_y);
     h.value(clear_color);
     h.array(clips);
     h.array(shadows);
@@ -708,7 +724,7 @@ Rgb mesh_color(const MeshGradientInstance& mg, const Rgb corners[9], float u, fl
     return from_oklab(mix(mix(c[0], c[1], sx), mix(c[3], c[4], sx), sy));
 }
 
-// The fill of quad_fs at `u`, `v` of a rectangle that has no corner, border or glow: colour and alpha
+// The fill of quad_fs at `u`, `v` of a rectangle that has no corner or border: colour and alpha
 Vec4 plain_quad_color(const QuadInstance& q, float u, float v) {
     const Rgb fill{q.fill_r, q.fill_g, q.fill_b};
     const Rgb fill2{q.fill2_r, q.fill2_g, q.fill2_b};

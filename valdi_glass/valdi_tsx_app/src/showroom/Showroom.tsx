@@ -8,6 +8,7 @@ import { PlayScreen } from '../play/PlayScreen';
 import { SitesScreen } from '../sites/SitesScreen';
 import { TahoeGlassApp, TahoeGlassViewModel } from '../TahoeGlassApp';
 import { WallScreen } from '../wall/WallScreen';
+import { WorkbenchScreen } from '../workbench/WorkbenchScreen';
 import { ShowroomName, showroomNamed } from './Showrooms';
 import { ShowroomSwitcher } from './ShowroomSwitcher';
 
@@ -85,6 +86,9 @@ export class Showroom extends StatefulComponent<ShowroomViewModel, ShowroomState
         return;
       case 'sites':
         <SitesScreen key="sites" {...host} />;
+        return;
+      case 'workbench':
+        <WorkbenchScreen key="workbench" {...host} />;
     }
   }
 }

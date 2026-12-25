@@ -65,6 +65,9 @@ bool SpringAnimation::carry(Layer& layer, const String& key, const SpringValues&
 }
 
 bool SpringAnimation::run(Layer& layer, Duration delta) {
+    if (!_applier) {
+        return true;
+    }
     // Advance immediately on the very first VSync tick (zero 1-frame dead stall!):
     double dtMs = delta.milliseconds();
     if (!_started) {
@@ -107,10 +110,11 @@ void SpringAnimation::finish(Layer& layer, bool didComplete) {
         applier(layer, _to);
     }
 
-    for (const auto& completion : _completions) {
+    auto completions = std::move(_completions);
+    _completions.clear();
+    for (const auto& completion : completions) {
         completion(didComplete);
     }
-    _completions.clear();
 }
 
 void SpringAnimation::addCompletion(AnimationCompletion&& completion) {

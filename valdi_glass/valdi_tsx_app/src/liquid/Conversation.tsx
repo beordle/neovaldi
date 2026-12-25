@@ -1,4 +1,5 @@
 import { GlassScrollActivity } from 'glass_kit/src/GlassInteraction';
+import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { GlassStore } from 'glass_kit/src/GlassStore';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
@@ -69,6 +70,7 @@ export class Conversation extends Component<ConversationViewModel> {
   private readonly activity = new GlassScrollActivity(this);
   private readonly scroll = new ElementRef<ScrollViewInteractive>();
   private readonly map = new ReadingMap();
+  private readonly tellSoon = new GlassTask(this);
   private contentHeight = 0;
   private offset = 0;
   private maxOffset = 0;
@@ -154,7 +156,11 @@ export class Conversation extends Component<ConversationViewModel> {
     }
   }
 
-  private onPassage = (passage: Passage): void => this.map.place(passage);
+  // The passages are laid out one after another, and as a rule after the page has said where it opens.
+  private onPassage = (passage: Passage): void => {
+    this.map.place(passage);
+    this.tellSoon.after(0, () => this.tell());
+  };
 
   onRender(): void {
     const { entries, palette, top, contentEnd, pulls } = this.viewModel;

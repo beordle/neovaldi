@@ -1,6 +1,6 @@
 import { GlassIconButton } from 'glass_kit/src/GlassIconButton';
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
-import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GLASS_CONTROL_SIZES, GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPlatter } from 'glass_kit/src/GlassPlatter';
 import { LiquidGlass, MeshGradient } from 'glass_kit/src/GlassSurface';
@@ -9,7 +9,9 @@ import { GlassTextArea } from 'glass_kit/src/GlassTextArea';
 import { darkGlassTheme, GlassTheme, lightGlassTheme } from 'glass_kit/src/GlassTheme';
 import { GlassThemeProvider, GlassThemeStore } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
+import { ElementRef } from 'valdi_core/src/ElementRef';
 import { systemFont, systemMediumFont, systemSemiboldFont } from 'valdi_core/src/SystemFont';
+import type { ScrollViewInteractive } from 'valdi_tsx/src/NativeTemplateElements';
 
 /**
  * @ViewModel
@@ -79,6 +81,7 @@ interface LightVelaState {
   activeTab: string;
   draftText: string;
   localChatId: string | null;
+  showJumpToLatest: boolean;
 }
 
 const TABS: Array<{ id: string; item: GlassTabBarItem }> = [
@@ -131,15 +134,74 @@ function parseRoot(raw?: string): ParsedRoot {
  */
 export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewModel, LightVelaState> {
   private readonly themeStore = new GlassThemeStore(lightGlassTheme());
+  private readonly chatScrollRef = new ElementRef<ScrollViewInteractive>();
   private currentTheme: GlassTheme = lightGlassTheme();
   private lastDark: boolean | null = null;
   private lastSnapshotChatId: string | null = null;
+  private chatViewportHeight = 0;
+  private chatContentHeight = 0;
+  private chatOffsetY = 0;
+  private chatFollowing = true;
 
   state: LightVelaState = {
     inConversation: false,
     activeTab: 'chat',
     draftText: '',
     localChatId: null,
+    showJumpToLatest: false,
+  };
+
+  private get maxChatOffset(): number {
+    return Math.max(0, this.chatContentHeight - this.chatViewportHeight);
+  }
+
+  private scrollToLatest(animated: boolean): void {
+    const el = this.chatScrollRef.single();
+    const y = this.maxChatOffset;
+    this.chatFollowing = true;
+    this.chatOffsetY = y;
+    if (this.state.showJumpToLatest) {
+      this.setState({ showJumpToLatest: false });
+    }
+    if (!el) return;
+    const targetY = el.getAttribute('contentOffsetY') === y ? y + 0.01 : y;
+    el.setAttributes({ contentOffsetX: 0, contentOffsetY: targetY, contentOffsetAnimated: animated });
+  }
+
+  private updateJumpState(): void {
+    const dist = this.maxChatOffset - this.chatOffsetY;
+    const show = this.maxChatOffset > 24 && dist > 80;
+    if (dist <= 80) this.chatFollowing = true;
+    if (show !== this.state.showJumpToLatest) {
+      this.setState({ showJumpToLatest: show });
+    }
+  }
+
+  private handleChatScroll = (event: { y: number }): void => {
+    const prevY = this.chatOffsetY;
+    this.chatOffsetY = event.y;
+    if (event.y < Math.min(prevY, this.maxChatOffset) - 4) {
+      this.chatFollowing = false;
+    }
+    this.updateJumpState();
+  };
+
+  private handleChatLayout = (frame: { height: number }): void => {
+    if (frame.height > 0 && frame.height !== this.chatViewportHeight) {
+      this.chatViewportHeight = frame.height;
+      if (this.chatFollowing) this.scrollToLatest(false);
+      else this.updateJumpState();
+    }
+  };
+
+  private handleChatContentSize = (size: { height: number }): void => {
+    const prevMax = this.maxChatOffset;
+    this.chatContentHeight = size.height;
+    if (this.maxChatOffset > 0 && (this.chatFollowing || prevMax - this.chatOffsetY <= 80)) {
+      this.scrollToLatest(prevMax > 0);
+    } else {
+      this.updateJumpState();
+    }
   };
 
   private emitCommand(cmd: Record<string, unknown>): void {
@@ -275,6 +337,7 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
 
           <LiquidGlass
             {...GlassMaterials.chip}
+            glassTint={theme.surfaceTint}
             height={42}
             flexShrink={1}
             borderRadius={21}
@@ -300,6 +363,18 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
             onTap={this.handleOpenSettings}
           />
         </view>
+
+        {/* 3.5 Jump to the latest message: a flat pill, floating over the composer */}
+        {inConv && this.state.showJumpToLatest ? (
+          <view position="absolute" right={16} bottom={composerBottom + 60}>
+            <GlassPillButton
+              label="跳到最新"
+              icon="chevronDown"
+              role="accent"
+              onTap={() => this.scrollToLatest(true)}
+            />
+          </view>
+        ) : null}
 
         {/* 4. Floating Bottom Chrome: GlassTextArea Composer (in chat) or GlassTabBar (in top tabs) */}
         {inConv ? (
@@ -327,7 +402,7 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
               icon="arrowUp"
               accessibilityLabel="发送"
               role={this.state.draftText.trim().length > 0 ? 'accent' : 'normal'}
-              size={44}
+              size={GLASS_CONTROL_SIZES.textField.height}
               enabled={this.state.draftText.trim().length > 0}
               onTap={this.handleSend}
             />
@@ -338,7 +413,6 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
             left={16}
             right={16}
             bottom={safeBottom + 4}
-            alignItems="center"
           >
             <GlassTabBar
               items={TABS.map(t => t.item)}
@@ -385,6 +459,7 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
         {entries.length === 0 ? (
           <LiquidGlass
             {...GlassMaterials.card}
+            glassTint={theme.surfaceTint}
             width="100%"
             borderRadius={GLASS_METRICS.radius.card}
             padding={24}
@@ -405,6 +480,7 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
         ) : (
           <LiquidGlass
             {...GlassMaterials.card}
+            glassTint={theme.surfaceTint}
             width="100%"
             borderRadius={GLASS_METRICS.radius.card}
             paddingTop={6}
@@ -478,7 +554,17 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
     dark: boolean,
   ): void {
     const items = snap.chatItems ?? [];
-    <scroll width="100%" height="100%" showsVerticalScrollIndicator={false}>
+    <scroll
+      ref={this.chatScrollRef}
+      width="100%"
+      height="100%"
+      showsVerticalScrollIndicator={false}
+      bounces={true}
+      onLayout={this.handleChatLayout}
+      onContentSizeChange={this.handleChatContentSize}
+      onScroll={this.handleChatScroll}
+      onScrollEnd={this.handleChatScroll}
+    >
       <view
         width="100%"
         paddingTop={topPad + 8}
@@ -506,6 +592,7 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
               >
                 <LiquidGlass
                   {...(isUser ? GlassMaterials.chip : GlassMaterials.card)}
+                  glassTint={theme.surfaceTint}
                   maxWidth="86%"
                   borderRadius={20}
                   paddingLeft={15}
@@ -554,12 +641,12 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
       <view width="100%" paddingTop={topPad + 6} paddingBottom={bottomPad + 24} paddingLeft={16} paddingRight={16} gap={14}>
         <label value="伙伴动态" font={systemSemiboldFont(22)} color={ink} />
         {groups.length === 0 ? (
-          <LiquidGlass {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
+          <LiquidGlass {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
             <label value="暂无最新动态" font={systemFont(14)} color={secondary} />
           </LiquidGlass>
         ) : (
           groups.map((g, gi) => (
-            <LiquidGlass key={g.id || `hg-${gi}`} {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={14} gap={10}>
+            <LiquidGlass key={g.id || `hg-${gi}`} {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={14} gap={10}>
               {g.title ? <label value={g.title} font={systemSemiboldFont(15)} color={ink} /> : null}
               {(g.rows ?? []).map((r, ri) => (
                 <view key={r.id || `hr-${ri}`} gap={2}>
@@ -588,12 +675,12 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
       <view width="100%" paddingTop={topPad + 6} paddingBottom={bottomPad + 24} paddingLeft={16} paddingRight={16} gap={14}>
         <label value="创作空间" font={systemSemiboldFont(22)} color={ink} />
         {items.length === 0 ? (
-          <LiquidGlass {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
+          <LiquidGlass {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
             <label value="暂无创作作品" font={systemFont(14)} color={secondary} />
           </LiquidGlass>
         ) : (
           items.map((it, idx) => (
-            <LiquidGlass key={it.id || `cr-${idx}`} {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={16} gap={4}>
+            <LiquidGlass key={it.id || `cr-${idx}`} {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={16} gap={4}>
               <label value={it.title || '未命名作品'} font={systemSemiboldFont(15.5)} color={ink} numberOfLines={1} />
               {it.subtitle ? <label value={it.subtitle} font={systemFont(13)} color={muted} numberOfLines={2} /> : null}
             </LiquidGlass>
@@ -617,12 +704,12 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
       <view width="100%" paddingTop={topPad + 6} paddingBottom={bottomPad + 24} paddingLeft={16} paddingRight={16} gap={14}>
         <label value="定时任务" font={systemSemiboldFont(22)} color={ink} />
         {jobs.length === 0 ? (
-          <LiquidGlass {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
+          <LiquidGlass {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={20}>
             <label value="暂无定时任务" font={systemFont(14)} color={secondary} />
           </LiquidGlass>
         ) : (
           jobs.map((job, idx) => (
-            <LiquidGlass key={job.id || `auto-${idx}`} {...GlassMaterials.card} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={16} gap={4}>
+            <LiquidGlass key={job.id || `auto-${idx}`} {...GlassMaterials.card} glassTint={theme.surfaceTint} width="100%" borderRadius={GLASS_METRICS.radius.card} padding={16} gap={4}>
               <label value={job.name || '未命名任务'} font={systemSemiboldFont(15.5)} color={ink} numberOfLines={1} />
               <label value={`${job.schedule || ''} · ${job.paused ? '已暂停' : '运行中'}`} font={systemFont(13)} color={muted} />
             </LiquidGlass>

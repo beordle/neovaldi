@@ -378,22 +378,6 @@ y_seq_list_scrolls.f7_no_dock work default steps=- batch_draws=0 captures=0 blur
 y_seq_list_scrolls.f7_no_dock work planned-full steps=28 batch_draws=26 captures=0 blur_passes=0 passes=2 pass_px=1843200 draw_calls=28 copies=1 copy_px=921600
 y_seq_list_scrolls.f7_no_dock work planned-retained steps=3 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=1 copy_px=157716
 y_seq_list_scrolls.f7_no_dock work planned-retained-vs-planned-full identical
-z_seq_first_colour_glyph.f1 work default steps=- batch_draws=8 captures=2 blur_passes=10 passes=15 pass_px=3746520 draw_calls=20 copies=11 copy_px=4284360
-z_seq_first_colour_glyph.f1 work planned-full steps=27 batch_draws=8 captures=2 blur_passes=10 passes=15 pass_px=4491990 draw_calls=20 copies=9 copy_px=2435130
-z_seq_first_colour_glyph.f1 work planned-retained steps=29 batch_draws=8 captures=2 blur_passes=10 passes=15 pass_px=3728106 draw_calls=20 copies=10 copy_px=3356730
-z_seq_first_colour_glyph.f1 work planned-retained-vs-planned-full identical
-z_seq_first_colour_glyph.f2_colour_glyph work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
-z_seq_first_colour_glyph.f2_colour_glyph work planned-full steps=27 batch_draws=8 captures=2 blur_passes=10 passes=15 pass_px=4491990 draw_calls=20 copies=9 copy_px=2435130
-z_seq_first_colour_glyph.f2_colour_glyph work planned-retained steps=29 batch_draws=8 captures=2 blur_passes=10 passes=15 pass_px=3728106 draw_calls=20 copies=10 copy_px=3356730
-z_seq_first_colour_glyph.f2_colour_glyph work planned-retained-vs-planned-full identical
-z_seq_first_colour_glyph.f3_same work default steps=- batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
-z_seq_first_colour_glyph.f3_same work planned-full steps=16 batch_draws=5 captures=1 blur_passes=5 passes=8 pass_px=2922390 draw_calls=12 copies=5 copy_px=1211130
-z_seq_first_colour_glyph.f3_same work planned-retained steps=1 batch_draws=0 captures=0 blur_passes=0 passes=1 pass_px=921600 draw_calls=1 copies=0 copy_px=0
-z_seq_first_colour_glyph.f3_same work planned-retained-vs-planned-full identical
-z_seq_first_colour_glyph.f4_thumb work default steps=- batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=944640 draw_calls=2 copies=2 copy_px=46080
-z_seq_first_colour_glyph.f4_thumb work planned-full steps=16 batch_draws=5 captures=1 blur_passes=5 passes=8 pass_px=2922390 draw_calls=12 copies=5 copy_px=1211130
-z_seq_first_colour_glyph.f4_thumb work planned-retained steps=5 batch_draws=1 captures=0 blur_passes=0 passes=2 pass_px=936000 draw_calls=2 copies=2 copy_px=28800
-z_seq_first_colour_glyph.f4_thumb work planned-retained-vs-planned-full identical
 aa_seq_dock_over_wallpaper.f1 work default steps=- batch_draws=5 captures=2 blur_passes=10 passes=14 pass_px=2824920 draw_calls=17 copies=11 copy_px=4284360
 aa_seq_dock_over_wallpaper.f1 work planned-full steps=15 batch_draws=5 captures=1 blur_passes=5 passes=9 pass_px=3412800 draw_calls=12 copies=5 copy_px=2145600
 aa_seq_dock_over_wallpaper.f1 work planned-retained steps=17 batch_draws=5 captures=1 blur_passes=5 passes=9 pass_px=2648916 draw_calls=12 copies=6 copy_px=3067200

@@ -158,8 +158,21 @@ public:
     // the text it holds and reports that, as it does anything typed.
     bool textInputCommit();
     void textInputCancel();
+    // Selection geometry of the focused text field in root points, for native selection handles and edit menus.
+    struct TextSelectionGeometry {
+        bool active = false;
+        bool hasSelection = false;
+        snap::drawing::Rect fieldFrame = snap::drawing::Rect::makeEmpty();
+        snap::drawing::Rect anchorRect = snap::drawing::Rect::makeEmpty();
+        snap::drawing::Point startHandle = snap::drawing::Point::makeEmpty();
+        snap::drawing::Point endHandle = snap::drawing::Point::makeEmpty();
+        TextRange selection{0, 0};
+    };
+
     // The focused field's frame in points; empty when no field is focused.
     snap::drawing::Rect textInputFieldFrame() const;
+    // Selection rects and handle anchors of the focused field in root points.
+    TextSelectionGeometry textInputSelectionGeometry() const;
     // The text offset of the focused field nearest to a point of the surface.
     int32_t textInputOffsetAt(float xPts, float yPts) const;
     // Where the caret goes from a text offset by the lines the focused field shows, which the
@@ -297,6 +310,8 @@ private:
     // The app rendered, the tree was laid out or the scene changed since the tree was last walked.
     bool _accessibilityStale = true;
     double _accessibilityWalkedAt = -1.0;
+    // When the scene last changed with a scroll moving in it.
+    double _scrollMovedAt = -1.0;
     // The controls already logged as having no name.
     std::vector<int32_t> _namelessReported;
 
