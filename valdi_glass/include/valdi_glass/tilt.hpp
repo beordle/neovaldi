@@ -81,4 +81,60 @@ inline Rect on_surface(const std::vector<ClipRect>& clips, const GlassInstance& 
     return on_surface(clips, g.clip_id, {g.x, g.y, g.w, g.h});
 }
 
+// What a box covers of the surface: an upright box, or the four-sided figure a tilted one is seen as.
+struct Footprint {
+    Rect bounds;
+    // In order around it, where it is tilted.
+    Vec2 corners[4] = {};
+    bool tilted = false;
+
+    static Footprint upright(const Rect& box) { return {box}; }
+    static Footprint of(const std::vector<ClipRect>& clips, const GlassInstance& g) {
+        const Rect r{g.x, g.y, g.w, g.h};
+        if (g.clip_id >= clips.size() || clips[g.clip_id].plane == 0) return upright(r);
+        const Tilt tilt = Tilt::of(clips[clips[g.clip_id].plane]);
+        return {tilt.bounds(r),
+                {tilt.seen({r.x, r.y}), tilt.seen({r.x + r.w, r.y}), tilt.seen({r.x + r.w, r.y + r.h}), tilt.seen({r.x, r.y + r.h})},
+                true};
+    }
+
+    Vec2 corner(int i) const {
+        if (tilted) return corners[i];
+        return {i == 0 || i == 3 ? bounds.x : bounds.x + bounds.w, i < 2 ? bounds.y : bounds.y + bounds.h};
+    }
+};
+
+// Whether two footprints cover a common part of the surface. Things side by side on a tilted wall
+// do not, though the upright boxes around them may.
+inline bool meet(const Footprint& a, const Footprint& b) {
+    // In double, as sums of floats round.
+    const auto apart = [](double low, double length, double other_low, double other_length) {
+        return low >= other_low + other_length || other_low >= low + length;
+    };
+    if (apart(a.bounds.x, a.bounds.w, b.bounds.x, b.bounds.w) || apart(a.bounds.y, a.bounds.h, b.bounds.y, b.bounds.h)) return false;
+    if (!a.tilted && !b.tilted) return true;
+    // Both are convex: they are apart if a line along a side of either has them on its two sides.
+    for (const Footprint* sides : {&a, &b}) {
+        for (int i = 0; i < 4; ++i) {
+            const Vec2 from = sides->corner(i);
+            const Vec2 to = sides->corner((i + 1) % 4);
+            const double nx = static_cast<double>(to.y) - from.y;
+            const double ny = static_cast<double>(from.x) - to.x;
+            double low_a = 0.0, high_a = 0.0, low_b = 0.0, high_b = 0.0;
+            for (int k = 0; k < 4; ++k) {
+                const Vec2 ca = a.corner(k);
+                const Vec2 cb = b.corner(k);
+                const double da = (ca.x - static_cast<double>(from.x)) * nx + (ca.y - static_cast<double>(from.y)) * ny;
+                const double db = (cb.x - static_cast<double>(from.x)) * nx + (cb.y - static_cast<double>(from.y)) * ny;
+                low_a = k == 0 ? da : std::min(low_a, da);
+                high_a = k == 0 ? da : std::max(high_a, da);
+                low_b = k == 0 ? db : std::min(low_b, db);
+                high_b = k == 0 ? db : std::max(high_b, db);
+            }
+            if (high_a <= low_b || high_b <= low_a) return false;
+        }
+    }
+    return true;
+}
+
 } // namespace valdi_glass

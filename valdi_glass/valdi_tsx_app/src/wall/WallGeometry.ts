@@ -11,13 +11,6 @@ export const FLAT: Pose = { tiltX: 0, tiltY: 0 };
 /** How far the eye is from the screen, in points: the engine's own (`kEyeDistance` in tilt.hpp). */
 export const EYE = 900;
 
-const radians = (degrees: number): number => (degrees * Math.PI) / 180;
-
-/** How far the back of a slab `thickness` deep is seen beside its front: the edge that shows. */
-export function backOf({ tiltX, tiltY }: Pose, thickness: number): Point {
-  return { x: -Math.sin(radians(tiltY)) * thickness, y: Math.sin(radians(tiltX)) * thickness };
-}
-
 /** How large something `away` points behind the screen looks. */
 export const sizeAt = (away: number): number => EYE / (EYE + away);
 
@@ -45,6 +38,41 @@ export function drawnTo(finger: Point, middle: Point, reach: number): Drawn {
     dx: dx * 0.3 * pull,
     dy: dy * 0.3 * pull,
     scale: 1 + 0.24 * pull,
+  };
+}
+
+/** How much larger what is in focus is than the rest. */
+export const FOCUS_GROWTH = 0.62;
+
+/** 1 at 0, falling evenly to 0 at a whole step away: of two next to each other, the two halves make one. */
+const nearness = (steps: number): number => 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, Math.abs(steps)));
+/** 1 as far as the next one, and 0 at the one after. */
+const beside = (steps: number): number => nearness(Math.max(0, Math.abs(steps) - 1));
+
+export interface Focused extends Pose {
+  /** Its middle, from the middle of the screen. */
+  x: number;
+  y: number;
+  scale: number;
+  lift: number;
+}
+
+/**
+ * Where a thing on a wall is that is `dx`, `dy` steps from the middle of the screen. The one in the
+ * middle grows, those around it move out by as much, so that no two overlap at any time, and the wall
+ * bends around who looks at it.
+ */
+export function inFocus(dx: number, dy: number, size: { width: number; height: number }, gap: number): Focused {
+  const lift = nearness(dx) * nearness(dy);
+  const room = FOCUS_GROWTH / 2;
+  return {
+    // Whole columns move, so that only those in one column can meet, and those move apart along it.
+    x: dx * (size.width + gap) + clamp(dx, -1, 1) * size.width * room,
+    y: dy * (size.height + gap) + clamp(dy, -1, 1) * beside(dx) * size.height * room,
+    scale: 1 + FOCUS_GROWTH * lift,
+    lift,
+    tiltX: clamp(dy * 8, -30, 30),
+    tiltY: clamp(-dx * 14, -30, 30),
   };
 }
 

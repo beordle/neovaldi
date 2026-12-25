@@ -13,7 +13,7 @@ const DISCS = [
 ];
 const RINGS = 9;
 
-/** What stands behind clear acrylic: shapes with edges, since bent light shows only where there is something to bend. */
+/** What stands behind clear glass: shapes with edges, since bent light shows only where there is something to bend. */
 export class WallBackdrop extends Component<WallBackdropViewModel> {
   onRender(): void {
     const { width, height } = this.viewModel;

@@ -213,10 +213,9 @@ namespace {
 // a card) would have its rim painted over by the body of the one beneath. Such a glass starts a
 // batch of its own, which keeps it in painter order.
 bool overlaps_any(const GlassScene& scene, const DrawBatch& batch, const GlassInstance& glass) {
-    const Rect g = on_surface(scene.clips, glass);
+    const Footprint seen = Footprint::of(scene.clips, glass);
     for (uint32_t i = batch.offset; i < batch.offset + batch.count; ++i) {
-        const Rect o = on_surface(scene.clips, scene.glasses[i]);
-        if (g.x < o.x + o.w && o.x < g.x + g.w && g.y < o.y + o.h && o.y < g.y + g.h) return true;
+        if (meet(seen, Footprint::of(scene.clips, scene.glasses[i]))) return true;
     }
     return false;
 }

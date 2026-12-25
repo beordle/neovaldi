@@ -68,34 +68,34 @@ const wall = {
 };
 
 const sites = {
-  斜墙: async (s, step) => {
+  焦点墙: async (s, step) => {
     await step('wall');
-    await drag(s, [200, 650], [200, 450]);
-    await step('slid');
-    await s.press(190, 420);
+    await s.press(196, 520);
+    await slide(s, [196, 520], [130, 470]);
+    await step('between');
     await s.release();
-    await step('open', () => s.find('放回墙上'));
-  },
-  环廊: async (s, step) => {
-    await step('ring');
-    await drag(s, [300, 480], [120, 480]);
-    await step('turned');
-  },
-  时光: async (s, step) => {
-    await step('now', () => s.find('正在用这版'));
-    await drag(s, [300, 480], [195, 480]);
-    await step('before', () => s.find('回到这一版'));
-    await s.tap('回到这一版');
-    await step('kept', () => s.find('正在用这版'));
-  },
-  手里: async (s, step) => {
-    await step('held');
-    await s.press(190, 480);
-    await slide(s, [190, 480], [310, 440]);
-    await step('turned');
+    await step('rests');
+    await s.press(196, 520);
     await s.release();
-    await s.tap('山野面包，点一下换下一个');
-    await step('next', () => s.find('小岛民宿，点一下换下一个'));
+    await step('taken', () => s.find(/点一下放回墙上/));
+    await s.tap(/点一下放回墙上/);
+    await step('back');
+  },
+  流动墙: async (s, step) => {
+    await step('drifts');
+    await s.press(196, 520);
+    await s.release();
+    await step('taken', () => s.find(/点一下放回墙上/));
+  },
+  流体壳: async (s, step) => {
+    await step('still');
+    await s.press(196, 520);
+    await slide(s, [196, 520], [330, 340]);
+    await step('flowed');
+    await s.release();
+    await s.press(330, 340);
+    await s.release();
+    await step('taken', () => s.find(/点一下放回墙上/));
   },
 };
 

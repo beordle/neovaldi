@@ -1448,7 +1448,7 @@ private:
                                float inv_scale,
                                const std::vector<ScopedArea>* scoped_areas = nullptr) {
         bool cleared = target_already_initialized;
-        std::vector<Rect> all_drawn_glass_in_layer;
+        std::vector<Footprint> all_drawn_glass_in_layer;
         size_t bi = 0;
         const bool use_scoped = (scoped_areas != nullptr && !scoped_areas->empty());
 
@@ -1481,7 +1481,7 @@ private:
                         draw_jfa_glass(enc, scene, bufs, jb.offset + ji, jfa_cached_tex_, base_backdrop_mip);
                         enc.end_render_pass();
                         const auto& jg = scene.jfa_glasses[jb.offset + ji];
-                        all_drawn_glass_in_layer.push_back({jg.x, jg.y, jg.w, jg.h});
+                        all_drawn_glass_in_layer.push_back(Footprint::upright({jg.x, jg.y, jg.w, jg.h}));
                     }
                     bi++;
                     continue;
@@ -1501,9 +1501,9 @@ private:
                     bool overlaps_earlier = false;
                     for (uint32_t k = 0; k < gb.count && (gb.offset + k) < scene.glasses.size(); ++k) {
                         const auto& gi = scene.glasses[gb.offset + k];
-                        const Rect r = on_surface(scene.clips, gi);
+                        const Footprint r = Footprint::of(scene.clips, gi);
                         for (const auto& prev : all_drawn_glass_in_layer) {
-                            if (rect_overlaps(r, prev)) { overlaps_earlier = true; break; }
+                            if (meet(r, prev)) { overlaps_earlier = true; break; }
                         }
                         if (overlaps_earlier) break;
                     }
@@ -1521,7 +1521,7 @@ private:
 
             size_t run_start = bi;
             size_t run_end = bi;
-            std::vector<Rect> lookahead_bounds = all_drawn_glass_in_layer;
+            std::vector<Footprint> lookahead_bounds = all_drawn_glass_in_layer;
             while (run_end < batches.size()) {
                 const DrawBatch& b = batches[run_end];
                 if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size()) {
@@ -1533,16 +1533,16 @@ private:
                         bool ov = false;
                         for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                             const auto& gi = scene.glasses[b.offset + k];
-                            const Rect r = on_surface(scene.clips, gi);
+                            const Footprint r = Footprint::of(scene.clips, gi);
                             for (const auto& prev : lookahead_bounds) {
-                                if (rect_overlaps(r, prev)) { ov = true; break; }
+                                if (meet(r, prev)) { ov = true; break; }
                             }
                             if (ov) break;
                         }
                         if (!use_scoped && ov && run_end > run_start) break;
                         for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                             const auto& gi = scene.glasses[b.offset + k];
-                            lookahead_bounds.push_back(on_surface(scene.clips, gi));
+                            lookahead_bounds.push_back(Footprint::of(scene.clips, gi));
                         }
                     }
                 } else if (b.kind == BatchKind::JfaGlass) {
@@ -1554,7 +1554,7 @@ private:
                     bool sdf_ready = (jfa_cache_valid_ && jfa_cached_w_ == jg.w &&
                                       jfa_cached_h_ == jg.h && jfa_cached_kind_ == jg.shape_kind);
                     if (!sdf_ready && run_end > run_start) break;
-                    lookahead_bounds.push_back({jg.x, jg.y, jg.w, jg.h});
+                    lookahead_bounds.push_back(Footprint::upright({jg.x, jg.y, jg.w, jg.h}));
                 }
                 run_end++;
                 if (isolated_overlap_span && b.kind == BatchKind::GlassFg &&
@@ -1569,12 +1569,12 @@ private:
                 if (b.kind == BatchKind::GlassBg) {
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                         const auto& gi = scene.glasses[b.offset + k];
-                        if ((gi.flags & kGlassNestedBit) == 0u) all_drawn_glass_in_layer.push_back(on_surface(scene.clips, gi));
+                        if ((gi.flags & kGlassNestedBit) == 0u) all_drawn_glass_in_layer.push_back(Footprint::of(scene.clips, gi));
                     }
                 } else if (b.kind == BatchKind::JfaGlass) {
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.jfa_glasses.size(); ++k) {
                         const auto& jg = scene.jfa_glasses[b.offset + k];
-                        all_drawn_glass_in_layer.push_back({jg.x, jg.y, jg.w, jg.h});
+                        all_drawn_glass_in_layer.push_back(Footprint::upright({jg.x, jg.y, jg.w, jg.h}));
                     }
                 }
             }

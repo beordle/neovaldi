@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "valdi_glass/scene.hpp"
+#include "valdi_glass/tilt.hpp"
 
 namespace valdi_glass {
 
@@ -325,7 +326,7 @@ private:
     JfaFieldKey jfa_spill_key_;
     // The glasses the plan being made has drawn so far in the Content layer that are not nested
     // in another. Kept between plans for its storage only.
-    std::vector<RectD> content_glasses_;
+    std::vector<Footprint> content_glasses_;
 
     // Retained layers. All of it is forgotten by a plan made without them.
     // The Content target holds the Background and Content layers of a scene with this

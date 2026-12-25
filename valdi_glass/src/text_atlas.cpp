@@ -359,20 +359,41 @@ const GlyphEntry* TextAtlas::insert_rgba_sprite(uint64_t key, int w, int h, cons
 
 std::optional<ImagePlace> TextAtlas::place_image(const ImageSource& image, float shown_w_px, float shown_h_px) {
     const uint32_t side = std::max(image.width, image.height);
-    if (side > kMaxImageSide) {
-        const float detail = std::max(shown_w_px / static_cast<float>(std::max(image.width, 1u)),
-                                      shown_h_px / static_cast<float>(std::max(image.height, 1u)));
-        if (detail * static_cast<float>(side) > kReducedImageSide * ImageTextures::kDetailSlack) {
-            if (const ImageTextures::Texture* own = images_.use(image, detail, kReducedImageSide, last_serial_)) {
-                return ImagePlace{0.0f, 0.0f, 1.0f, 1.0f, own->id, own->id};
-            }
-        }
+    const float detail = std::max(shown_w_px / static_cast<float>(std::max(image.width, 1u)),
+                                  shown_h_px / static_cast<float>(std::max(image.height, 1u)));
+    // Its own texture, if that is longer than `sprite_side`.
+    const auto own_place = [&](uint32_t sprite_side) -> std::optional<ImagePlace> {
+        const ImageTextures::Texture* own = images_.use(image, detail, sprite_side, last_serial_);
+        if (!own) return std::nullopt;
+        return ImagePlace{0.0f, 0.0f, 1.0f, 1.0f, own->id, own->id};
+    };
+    if (side > kMaxImageSide && detail * static_cast<float>(side) > kReducedImageSide * ImageTextures::kDetailSlack) {
+        if (const auto own = own_place(kReducedImageSide)) return own;
     }
     const GlyphEntry* sprite = use(image.key);
-    if (!sprite) {
-        sprite = insert_rgba_sprite(image.key, static_cast<int>(image.width), static_cast<int>(image.height), image.rgba, image.row_bytes);
+    // One the atlas had no room for is not tried again, which would reduce it anew in every frame,
+    // until its texture has gone.
+    if (!sprite && crowded_out_.contains(image.key)) {
+        if (images_.holds(image.key)) {
+            if (const auto own = own_place(1)) return own;
+        }
+        crowded_out_.erase(image.key);
     }
-    if (!sprite) return std::nullopt;
+    if (!sprite) {
+        const AtlasShortfall shortfall = shortfall_;
+        const uint64_t refused_texels = color_.refused_texels;
+        sprite = insert_rgba_sprite(image.key, static_cast<int>(image.width), static_cast<int>(image.height), image.rgba, image.row_bytes);
+        if (!sprite) {
+            const auto own = own_place(1);
+            if (own) {
+                // Then nothing is missing from the picture.
+                shortfall_ = shortfall;
+                color_.refused_texels = refused_texels;
+                crowded_out_.insert(image.key);
+            }
+            return own;
+        }
+    }
     ImagePlace place;
     set_atlas_place(place, *sprite);
     return place;

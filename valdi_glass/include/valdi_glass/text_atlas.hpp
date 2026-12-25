@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace valdi_glass {
@@ -223,8 +224,8 @@ public:
     // Where to draw `image` from when all of it covers shown_w_px x shown_h_px pixels on screen:
     // the one place that says whether an image is a sprite of the atlas or has a texture of its
     // own. An image up to kMaxImageSide, and any that is shown no larger than its reduced sprite,
-    // is in the atlas; so is one there is no room for otherwise. None when it has no pixels or
-    // there is no room in the atlas either.
+    // is in the atlas; each goes to the other place when its own has no room. None when it has no
+    // pixels or there is room in neither.
     std::optional<ImagePlace> place_image(const ImageSource& image, float shown_w_px, float shown_h_px);
     // What all textures of single images may take together.
     void set_max_image_texture_bytes(size_t bytes) { images_.set_max_bytes(bytes); }
@@ -291,6 +292,8 @@ private:
 
     Page mono_{kAtlasSize, 1};
     Page color_{kColorAtlasSize, 4};
+    // Images that have a texture because the colour texture had no room for them.
+    std::unordered_set<uint64_t> crowded_out_;
     ImageTextures images_;
     std::unordered_map<uint64_t, GlyphEntry> entries_;
     size_t blank_entries_ = 0;

@@ -1,5 +1,4 @@
 #include "valdi_glass/frame_plan.hpp"
-#include "valdi_glass/tilt.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -15,11 +14,6 @@ namespace {
 template <typename Rect, typename Instance>
 Rect rect_of(const Instance& i) {
     return {static_cast<double>(i.x), static_cast<double>(i.y), static_cast<double>(i.w), static_cast<double>(i.h)};
-}
-
-template <typename Rect>
-bool rects_overlap(const Rect& a, const Rect& b) {
-    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
 double viewport_side(float side) {
@@ -734,9 +728,9 @@ bool FramePlanner::is_quarter_res_wallpaper(const GlassScene& scene, const DrawB
 bool FramePlanner::overlaps_earlier_content_glass(const GlassScene& scene, const DrawBatch& batch) const {
     const size_t glasses_end = std::min(scene.glasses.size(), static_cast<size_t>(batch.offset) + batch.count);
     for (size_t k = batch.offset; k < glasses_end; ++k) {
-        const RectD r = seen_rect<RectD>(scene, scene.glasses[k]);
-        for (const RectD& earlier : content_glasses_) {
-            if (rects_overlap(r, earlier)) return true;
+        const Footprint seen = Footprint::of(scene.clips, scene.glasses[k]);
+        for (const Footprint& earlier : content_glasses_) {
+            if (meet(seen, earlier)) return true;
         }
     }
     return false;
@@ -744,7 +738,7 @@ bool FramePlanner::overlaps_earlier_content_glass(const GlassScene& scene, const
 
 void FramePlanner::note_content_glasses(const GlassScene& scene, const DrawBatch& batch) {
     const size_t glasses_end = std::min(scene.glasses.size(), static_cast<size_t>(batch.offset) + batch.count);
-    for (size_t k = batch.offset; k < glasses_end; ++k) content_glasses_.push_back(seen_rect<RectD>(scene, scene.glasses[k]));
+    for (size_t k = batch.offset; k < glasses_end; ++k) content_glasses_.push_back(Footprint::of(scene.clips, scene.glasses[k]));
 }
 
 // Batches [0, end) in scene order into `target`, whole: the frame of a renderer without retained

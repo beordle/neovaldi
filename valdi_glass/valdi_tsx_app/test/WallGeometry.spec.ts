@@ -1,11 +1,23 @@
 import 'jasmine/src/jasmine';
-import { backOf, chainOf, clinging, drawnTo, fieldAt, pullAt, snapped } from '../src/wall/WallGeometry';
+import { chainOf, clinging, drawnTo, fieldAt, FOCUS_GROWTH, inFocus, pullAt, snapped } from '../src/wall/WallGeometry';
 
 describe('WallGeometry', () => {
-  it('shows the edge of the side that is near', () => {
-    expect(backOf({ tiltX: 0, tiltY: 30 }, 10).x).toBeCloseTo(-5);
-    expect(backOf({ tiltX: 30, tiltY: 0 }, 10).y).toBeCloseTo(5);
-    expect(Math.abs(backOf({ tiltX: 0, tiltY: 0 }, 10).x)).toBe(0);
+  it('has what is in focus grow, and the rest make room for it all the way from one to the next', () => {
+    const size = { width: 126, height: 182 };
+    expect(inFocus(0, 0, size, 12)).toEqual(jasmine.objectContaining({ x: 0, y: 0, scale: 1 + FOCUS_GROWTH, lift: 1 }));
+    expect(inFocus(1, 0, size, 12).scale).toBeCloseTo(1);
+    for (let offX = 0; offX <= 1; offX += 0.125) {
+      for (let offY = 0; offY <= 1; offY += 0.125) {
+        const wall = Array.from({ length: 25 }, (_, i) => inFocus((i % 5) - 2 - offX, Math.floor(i / 5) - 2 - offY, size, 12));
+        wall.forEach((a, i) =>
+          wall.slice(i + 1).forEach(b => {
+            const reach = (a.scale + b.scale) / 2;
+            const apart = Math.max(Math.abs(a.x - b.x) - size.width * reach, Math.abs(a.y - b.y) - size.height * reach);
+            expect(apart).toBeGreaterThan(0);
+          }),
+        );
+      }
+    }
   });
 
   it('draws what is near more than what is far, and turns the side under the finger away', () => {

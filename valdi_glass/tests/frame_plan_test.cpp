@@ -2780,5 +2780,25 @@ TEST(FramePlan, ATiltedGlassReadsTheBackdropWhereItIsSeen) {
     EXPECT_TRUE(drawsGlass(linesAt(-110, 0.8f)));
 }
 
+TEST(FramePlan, GlassesSideBySideOnATiltedWallShareOneCapture) {
+    const auto captures = [](float gap) {
+        GlassScene scene = emptyScene();
+        pushWallpaper(scene);
+        scene.active_layer = CompositorLayer::Content;
+        const uint32_t wall = scene.push_plane(0, {0, 0, scene.viewport_w, scene.viewport_h}, 0.45f, -0.4f);
+        for (int i = 0; i < 4; ++i) {
+            GlassInstance g = glassAt(40 + (i % 2) * (100 + gap), 60 + (i / 2) * (100 + gap), 100, 100);
+            g.clip_id = wall;
+            pushGlassCard(scene, g);
+        }
+        FramePlanner planner;
+        const Lines lines = planOf(planner, scene, {});
+        return std::count_if(lines.begin(), lines.end(), [](const std::string& line) { return line.rfind("copy", 0) == 0; });
+    };
+    // The upright boxes around them meet; they do not.
+    EXPECT_GT(captures(-20), captures(8));
+    EXPECT_EQ(captures(8), captures(60));
+}
+
 } // namespace
 } // namespace valdi_glass

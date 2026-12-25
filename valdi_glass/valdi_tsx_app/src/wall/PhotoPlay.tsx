@@ -4,7 +4,7 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { LiquidPlay } from '../play/LiquidPlay';
 import { SAMPLE_PICTURES } from '../theme/samplePictures';
-import { AcrylicSlab } from './AcrylicSlab';
+import { GlassShell } from './GlassShell';
 import { WallBackdrop } from './WallBackdrop';
 import { clinging, sizeAt } from './WallGeometry';
 
@@ -14,12 +14,11 @@ interface PhotoState {
 }
 
 const PHOTOS = [0, 1, 2, 3, 2, 1, 0, 3].map((picture, i) => ({ picture, name: `${SAMPLE_PICTURES[picture].name} ${Math.floor(i / 4) + 1}` }));
-const EDGES = ['#ff9a6a', '#6ac6e8', '#6fd09a', '#c3cbd8'];
 /** A drag this long brings the next photo. */
 const REACH = 120;
 const TURN = 58;
 
-/** A row of photos in acrylic: the middle one faces you, the rest stand turned to it, and a finger feels each one catch. */
+/** A row of photos in glass: the middle one faces you, the rest stand turned to it, and a finger feels each one catch. */
 export class PhotoPlay extends LiquidPlay<PhotoState> {
   state: PhotoState = { at: 1, pull: 0 };
 
@@ -50,18 +49,17 @@ export class PhotoPlay extends LiquidPlay<PhotoState> {
       {PHOTOS.forEach(({ picture, name }, i) => {
         const off = i - at;
         const turned = clamp(off, -1, 1);
-        <AcrylicSlab
+        <GlassShell
           key={`photo-${i}`}
           zIndex={50 - Math.round(Math.abs(off) * 4)}
           rect={{ left: (stage.width - width) / 2 + turned * width * 0.52 + (off - turned) * 52, top, width, height }}
           pose={{ tiltX: 0, tiltY: -TURN * turned }}
           scale={sizeAt(Math.abs(turned) * 190)}
-          thickness={16}
-          borderRadius={20}
-          glow={EDGES[picture]}
+          borderRadius={24}
+          lift={1 - Math.abs(turned)}
           accessibilityLabel={name}
           onTap={this.bring[i]}
-          print={(w, h) => {
+          content={(w, h) => {
             <image src={SAMPLE_PICTURES[picture].url} width={w} height={h} objectFit="cover" />;
           }}
         />;

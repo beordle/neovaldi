@@ -20,7 +20,7 @@ struct ImageSource {
 };
 
 // Images that have a texture of their own, because they are shown larger than the sprite the
-// colour atlas would hold of them. Which image gets one is TextAtlas::place_image's to say; here
+// colour atlas would hold of them, or because it had no room for that. Which image gets one is TextAtlas::place_image's to say; here
 // is how detailed the texture is, how long it stays and what the renderer has to upload.
 //
 // A texture holds the image halved as often as leaves it no smaller than it is shown, so it is
@@ -66,6 +66,9 @@ public:
     // has no pixels. A new texture takes ++last_serial for its id. The pointer is good until the
     // next call.
     const Texture* use(const ImageSource& image, float detail, uint32_t sprite_side, uint32_t& last_serial);
+
+    // Whether there is a texture of the image called `key`, at any size.
+    bool holds(uint64_t key) const;
 
     // Every texture a scene may refer to: a renderer holds these and no others, and creates those
     // that have pixels.
