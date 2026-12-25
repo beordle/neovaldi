@@ -2740,5 +2740,45 @@ TEST(FramePlan, AFadingGroupIsRedrawnWhereItIs) {
     }));
 }
 
+// Laid out beside the screen, text of a plane that turns toward it is seen on it.
+TEST(FramePlan, WhatIsTiltedDrawsWhereItIsSeen) {
+    const auto linesAt = [](float tilt) {
+        GlassScene scene = emptyScene();
+        pushWallpaper(scene);
+        scene.active_layer = CompositorLayer::Content;
+        const uint32_t plane = scene.push_plane(0, {-300, 0, scene.viewport_w + 600, scene.viewport_h}, 0.0f, tilt);
+        MonoSpriteInstance sp = spriteAt(-60, 100, 10, 10, kSpriteVibrancyNone);
+        sp.clip_id = plane;
+        scene.push_mono_sprite(sp);
+        FramePlanner planner;
+        return planOf(planner, scene, {});
+    };
+    const auto draws = [](const Lines& lines) {
+        return std::any_of(lines.begin(), lines.end(), [](const std::string& line) { return line.find("sprite") != std::string::npos; });
+    };
+    EXPECT_FALSE(draws(linesAt(0.0f)));
+    EXPECT_TRUE(draws(linesAt(0.8f)));
+}
+
+// Glass bends the backdrop from where it is seen: one laid out off the screen that is seen on it
+// is drawn.
+TEST(FramePlan, ATiltedGlassReadsTheBackdropWhereItIsSeen) {
+    const auto linesAt = [](float x, float tilt) {
+        GlassScene scene = emptyScene();
+        pushWallpaper(scene);
+        scene.active_layer = CompositorLayer::Content;
+        GlassInstance g = glassAt(x, 100, 40, 40);
+        g.clip_id = scene.push_plane(0, {-300, 0, scene.viewport_w + 600, scene.viewport_h}, 0.0f, tilt);
+        pushGlassCard(scene, g);
+        FramePlanner planner;
+        return planOf(planner, scene, {});
+    };
+    const auto drawsGlass = [](const Lines& lines) {
+        return std::any_of(lines.begin(), lines.end(), [](const std::string& line) { return line.rfind("glass Bg", 0) == 0; });
+    };
+    EXPECT_FALSE(drawsGlass(linesAt(-110, 0.0f)));
+    EXPECT_TRUE(drawsGlass(linesAt(-110, 0.8f)));
+}
+
 } // namespace
 } // namespace valdi_glass

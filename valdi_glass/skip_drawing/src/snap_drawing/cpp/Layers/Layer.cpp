@@ -935,9 +935,26 @@ Point Layer::getCenterInParent() const {
                        _frame.top + _frame.height() / 2.0f + _translation.height);
 }
 
+bool Layer::isTilted() const {
+    return _optical.tilt_x != 0.0f || _optical.tilt_y != 0.0f;
+}
+
+valdi_glass::Tilt Layer::getTilt() const {
+    auto center = getCenterInParent();
+    return {{static_cast<float>(center.x), static_cast<float>(center.y)},
+            valdi_glass::Tilt::sine(_optical.tilt_x),
+            valdi_glass::Tilt::sine(_optical.tilt_y)};
+}
+
 Point Layer::convertPointFromParent(const Point& point) {
     // The inverse of what updateMatrix applies: the rotation comes off first, then translation and scale.
-    auto unrotated = _rotation != 0.0f ? rotateAbout(point, getCenterInParent(), -_rotation) : point;
+    // The tilt, which is applied after all of them, comes off before.
+    auto untilted = point;
+    if (isTilted()) {
+        auto touched = getTilt().touched({static_cast<float>(point.x), static_cast<float>(point.y)});
+        untilted = Point::make(touched.x, touched.y);
+    }
+    auto unrotated = _rotation != 0.0f ? rotateAbout(untilted, getCenterInParent(), -_rotation) : untilted;
 
     if (_hasScale) {
         auto offset = getOffsetInParent();
@@ -999,7 +1016,7 @@ Point Layer::getOffsetInParent() const {
 }
 
 Rect Layer::convertRectToParent(const Rect& rect) {
-    if (_rotation != 0.0f) {
+    if (_rotation != 0.0f || isTilted()) {
         // A turned rect is no rect: what is returned is the box around its four corners.
         auto topLeft = convertPointToParent(Point::make(rect.left, rect.top));
         auto topRight = convertPointToParent(Point::make(rect.right, rect.top));
@@ -1030,7 +1047,12 @@ Point Layer::convertPointToParent(const Point& point) {
     auto convertedPoint = _hasScale ? Point::make(point.x * _scaleX, point.y * _scaleY).makeOffset(origin.x, origin.y) :
                                       point.makeOffset(origin.x, origin.y);
 
-    return _rotation != 0.0f ? rotateAbout(convertedPoint, getCenterInParent(), _rotation) : convertedPoint;
+    auto turned = _rotation != 0.0f ? rotateAbout(convertedPoint, getCenterInParent(), _rotation) : convertedPoint;
+    if (!isTilted()) {
+        return turned;
+    }
+    auto seen = getTilt().seen({static_cast<float>(turned.x), static_cast<float>(turned.y)});
+    return Point::make(seen.x, seen.y);
 }
 
 void Layer::setVisualFrameDirty() {

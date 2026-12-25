@@ -69,6 +69,11 @@ struct SkipOpticalState {
     float shadow_offset_y = 8.0f;
     valdi_glass::Vec4 shadow_color = {0.0f, 0.0f, 0.0f, 0.25f};
 
+    // Turned out of the surface about the middle of the layer, in degrees, with everything in it
+    // (valdi_glass::Tilt): the top goes away from the eye, and the right side.
+    float tilt_x = 0.0f;
+    float tilt_y = 0.0f;
+
     valdi_glass::CompositorLayer compositor_layer = valdi_glass::CompositorLayer::Auto;
 
     // 2. LiquidGlassLayer (GlassInstance + 5 physical materials: 0=liquid, 1=crystal, 2=opal, 3=acrylic, 4=vinyl)

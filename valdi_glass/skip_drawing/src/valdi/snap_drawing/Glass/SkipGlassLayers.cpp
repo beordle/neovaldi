@@ -533,7 +533,11 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                 view->setNeedsDisplay();
             }));
 
-    // 6. Custom-view compatibility aliases (clipToBounds & onTouchMove + optical promotion on ValdiGlassView)
+    // 6. Turned out of the surface, in perspective
+    bindAnimatedFloat(binder, "tiltX", &SkipOpticalState::tilt_x);
+    bindAnimatedFloat(binder, "tiltY", &SkipOpticalState::tilt_y);
+
+    // 7. Custom-view compatibility aliases (clipToBounds & onTouchMove + optical promotion on ValdiGlassView)
     binder.bindBooleanAttribute(
         STRING_LITERAL("clipToBounds"),
         false,

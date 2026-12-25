@@ -11,8 +11,8 @@ override valdi_glass/skip_drawing/src/snap_drawing/cpp/Animations/SpringAnimatio
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Drawing/BoxShadow.hpp 5
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Drawing/LinearGradient.hpp 4
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/ImageLayer.hpp 5
-override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Layer.cpp 72
-override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Layer.hpp 28
+override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Layer.cpp 107
+override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Layer.hpp 34
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/LayerRoot.cpp 131
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/LayerRoot.hpp 13
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Scroll/BaseScrollLayerAnimation.cpp 12

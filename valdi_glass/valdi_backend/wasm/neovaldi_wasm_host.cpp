@@ -116,6 +116,9 @@ EM_JS(void, neovaldi_js_decode_image, (int id, const uint8_t* bytes, int size, i
 // neovaldi_image_picked.
 EM_JS(int, neovaldi_js_can_pick_image, (), { return Module.pickImage ? 1 : 0; });
 EM_JS(void, neovaldi_js_pick_image, (int id), { Module.pickImage(id); });
+EM_JS(void, neovaldi_js_place_changed, (const char* place), {
+    if (Module.placeChanged) Module.placeChanged(UTF8ToString(place));
+});
 
 // What the page has been asked for and not answered yet, by id. Of the page, not of a session:
 // an answer that comes after its session is gone finds a completion that knows as much.
@@ -281,6 +284,10 @@ public:
     }
     void pickImage(Valdi::Function<void(Valdi::StringBox)> completion) override {
         neovaldi_js_pick_image(g_image_picks.add(std::move(completion)));
+    }
+
+    void onPlaceChanged(const Valdi::StringBox& place) override {
+        neovaldi_js_place_changed(place.getCStr());
     }
 
     std::shared_ptr<snap::valdi_core::HTTPRequestManager> httpRequestManager() override {
@@ -481,12 +488,11 @@ void neovaldi_register_font(const uint8_t* bytes, uint32_t length, int ttc_index
     skip_register_memory_font(bytes, static_cast<size_t>(length), ttc_index, family_name);
 }
 
-// Starts the engine on `root_component`, a root component of valdi_tsx_app that takes the
-// gallery's view model; null or empty is the gallery itself. Called again, it first tears the
-// running engine down, in order.
+// Starts the engine on a screen of valdi_tsx_app, by its name in Showrooms.ts; null or empty is
+// the gallery. Called again, it first tears the running engine down, in order.
 EMSCRIPTEN_KEEPALIVE
 int neovaldi_init(
-    float width_pts, float height_pts, float scale_factor, int compact_mode, const char* root_component) {
+    float width_pts, float height_pts, float scale_factor, int compact_mode, const char* screen) {
     g_host.reset();
     g_host = std::make_unique<WasmHost>();
     g_host->compact_mode = compact_mode;
@@ -495,13 +501,9 @@ int neovaldi_init(
     metrics.widthPts = width_pts;
     metrics.heightPts = height_pts;
     metrics.density = scale_factor;
-    const std::string_view root = root_component != nullptr ? root_component : "";
     g_host->session = host::EngineSession::create(
         std::make_shared<WasmPlatform>(),
-        host::appRootSpec(root.empty() ? host::galleryRootComponentPath()
-                                       : Valdi::StringCache::getGlobal().makeString(root),
-                          "NeoValdi · Zero-Skia Wasm + WebGPU",
-                          wantsCompact),
+        host::galleryRootSpec("NeoValdi · Zero-Skia Wasm + WebGPU", wantsCompact, screen != nullptr ? screen : ""),
         metrics);
     return g_host->session != nullptr ? 1 : 0;
 }

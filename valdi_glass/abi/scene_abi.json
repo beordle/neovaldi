@@ -279,9 +279,9 @@
         { "name": "parent", "type": "u32" },
         { "name": "rotation", "type": "f32" },
         { "name": "corners", "type": "u32" },
-        { "name": "_pad0", "type": "u32" },
-        { "name": "_pad1", "type": "u32" },
-        { "name": "_pad2", "type": "u32" }
+        { "name": "plane", "type": "u32" },
+        { "name": "tilt_x", "type": "f32" },
+        { "name": "tilt_y", "type": "f32" }
       ]
     },
     {

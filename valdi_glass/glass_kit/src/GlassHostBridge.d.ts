@@ -74,6 +74,12 @@ export const observeFocusIndicator: ((observer: HostFocusIndicatorObserver | und
 export const observeReducedMotion: ((observer: ((reduced: boolean) => void) | undefined) => void) | undefined;
 
 /**
+ * Tells the host which of its screens the app shows, by a name the app can be started with, for a
+ * platform that has an address to keep it in.
+ */
+export const announcePlace: ((place: string) => void) | undefined;
+
+/**
  * Reads a loaded image, as an asset load observer is given it, squeezed into `side` by `side`
  * pixels: `done` is called once, later, with four bytes a pixel (red, green, blue and alpha, not
  * premultiplied, sRGB), or with nothing when the image has no pixels to read. The work is done

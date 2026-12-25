@@ -297,8 +297,15 @@ struct alignas(16) ClipRect {
     uint32_t parent = 0;
     float rotation = 0.0f;             // radians about the centre of the rectangle
     uint32_t corners = 0;              // with `radius`
-    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
+    // The link of the tilted plane this clip lies in, 0 for the surface itself. What is drawn with
+    // the clip lies in the same plane, and is placed as if there were no tilt.
+    uint32_t plane = 0;
+    // The sines of the tilt (valdi_glass::Tilt). A link that has one is a plane and clips nothing:
+    // the links under it are in the plane, the ones above it are not.
+    float tilt_x = 0.0f, tilt_y = 0.0f;
 };
+
+inline bool is_plane(const ClipRect& clip) { return clip.tilt_x != 0.0f || clip.tilt_y != 0.0f; }
 
 // How far in from an edge of the surface GlassScene::edge_colors samples, in points.
 inline constexpr float kSurfaceEdgeInset = 2.0f;
@@ -377,7 +384,14 @@ struct GlassScene {
     uint32_t push_clip(Rect r, Corners corners = {}, float squircle_n = 4.0f) {
         return push_child_clip(0, r, corners, squircle_n);
     }
-    // The upright rectangle that contains everything clip `clip_id` lets through.
+    // A plane tilted about the middle of `r` (valdi_glass::Tilt), inside clip `parent`: what is
+    // drawn with the id this returns, or with a clip nested in it, is tilted as one. There is one
+    // plane at a time: inside another, the tilt is dropped and `parent` returned.
+    uint32_t push_plane(uint32_t parent, Rect r, float sin_x, float sin_y);
+    // Whether what is drawn with clip `clip_id` lies in a tilted plane.
+    bool in_plane(uint32_t clip_id) const { return clip_id < clips.size() && clips[clip_id].plane != 0; }
+    // The upright rectangle that contains everything clip `clip_id` lets through, in the plane it
+    // lies in. A plane has no bounds of its own.
     Rect clip_bounds(uint32_t clip_id) const;
     void push_shadow(const ShadowInstance& s);
     void push_quad(const QuadInstance& q);
@@ -458,6 +472,10 @@ struct GlassScene {
 
 private:
     uint64_t layer_hash(CompositorLayer layer) const;
+
+private:
+    uint32_t depth_under(uint32_t link) const;
+    uint32_t push_stand_in(uint32_t clip);
 };
 
 } // namespace valdi_glass
