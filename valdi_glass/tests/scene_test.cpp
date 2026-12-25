@@ -552,6 +552,8 @@ TEST(QuadFlags, ShaderReadsTheModeFromTheFlagsAlone) {
     };
     EXPECT_TRUE(declares("QUAD_FLAG_DIAGONAL_GRADIENT_BIT", kQuadDiagonalGradientBit));
     EXPECT_TRUE(declares("QUAD_FLAG_KEYCAP_BIT", kQuadKeycapBit));
+    EXPECT_TRUE(declares("QUAD_MODE_FILL", static_cast<uint32_t>(QuadMode::Fill)));
+    EXPECT_TRUE(declares("QUAD_MODE_BEAM", static_cast<uint32_t>(QuadMode::Beam)));
 
     // The quad stage, from its marker to the next stage's.
     const size_t start = shader.find("// @stage quad");
@@ -567,8 +569,19 @@ TEST(QuadFlags, ShaderReadsTheModeFromTheFlagsAlone) {
     EXPECT_NE(quad.find("QUAD_FLAG_DIAGONAL_GRADIENT_BIT"), std::string::npos);
 }
 
-// Only a quad that is not turned and has no border is a plain colour along an edge.
-TEST(GlassSceneEdgeColors, ATurnedQuadIsNotAFill) {
+TEST(QuadFlags, ModeIsReadBackAndLeavesTheOtherBitsAlone) {
+    QuadInstance q{};
+    EXPECT_EQ(quad_mode(q), QuadMode::Fill);
+    q.flags = kQuadKeycapBit | kQuadDiagonalGradientBit;
+    set_quad_mode(q, QuadMode::Beam);
+    EXPECT_EQ(quad_mode(q), QuadMode::Beam);
+    EXPECT_EQ(q.flags & (kQuadKeycapBit | kQuadDiagonalGradientBit), kQuadKeycapBit | kQuadDiagonalGradientBit);
+    set_quad_mode(q, QuadMode::Fill);
+    EXPECT_EQ(q.flags, kQuadKeycapBit | kQuadDiagonalGradientBit);
+}
+
+// Only a Fill that is not turned and has no border is a plain colour along an edge.
+TEST(GlassSceneEdgeColors, AGlowOrATurnedQuadIsNotAFill) {
     const auto top = [](const auto& change) {
         GlassScene scene = emptyScene();
         scene.push_mesh_gradient(flatWallpaper(scene, {1.0f, 1.0f, 1.0f, 1.0f}));

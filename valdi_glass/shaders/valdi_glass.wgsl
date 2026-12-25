@@ -39,12 +39,17 @@ const GLASS_PROFILE_CRYSTAL: u32 = 1u;
 const GLASS_PROFILE_OPAL: u32 = 2u;
 const GLASS_PROFILE_ACRYLIC: u32 = 3u;
 const GLASS_PROFILE_VINYL: u32 = 4u;
+const GLASS_PROFILE_ICE: u32 = 5u;
 const JFA_SHAPE_GLYPH_MASK: u32 = 0u;
 const JFA_SHAPE_HEART: u32 = 2u;
 // QuadInstance.flags (QuadFlags in abi/scene_abi.json): what a quad draws is stated there by the
 // scene builder, never read off a width, a curvature or an angle.
-const QUAD_FLAG_DIAGONAL_GRADIENT_BIT: u32 = 1u;
-const QUAD_FLAG_KEYCAP_BIT: u32 = 2u;
+const QUAD_FLAG_MODE_SHIFT: u32 = 0u;
+const QUAD_FLAG_MODE_MASK: u32 = 3u;
+const QUAD_FLAG_DIAGONAL_GRADIENT_BIT: u32 = 4u;
+const QUAD_FLAG_KEYCAP_BIT: u32 = 8u;
+const QUAD_MODE_FILL: u32 = 0u;
+const QUAD_MODE_BEAM: u32 = 2u;
 const GRADIENT_FLAG_STOPS_MASK: u32 = 15u;
 const GRADIENT_FLAG_RADIAL_BIT: u32 = 16u;
 const GRADIENT_FLAG_MASKED_BIT: u32 = 32u;
@@ -476,6 +481,39 @@ fn eval_adaptive_affordance(bg_rgb: vec3<f32>, map_opacity: f32, overlay_opacity
     return clamp(mix(mapped, overlay_rgb, clamp(overlay_opacity, 0.0, 1.0)), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// Apple QuartzCore rim_outline_lph: zero-exp 7th-degree Horner Gaussian rim falloff + interior cutout.
+// dist_px: outward distance from edge (>= 0 outside), rim_width: glow radius in px, body_alpha: interior coverage [0,1].
+fn apple_soft_rim_alpha(dist_px: f32, rim_width: f32, body_alpha: f32) -> f32 {
+    let w = max(rim_width, 1.0);
+    let edge_fade = clamp(w + 1.0 - dist_px, 0.0, 1.0);
+    let t = clamp((dist_px - 1.0) / w, 0.0, 1.0);
+    let x = clamp(t * 0.5 + 0.5, 0.0, 1.0) * 4.0 - 2.0;
+    let x2 = x * x;
+    let poly = (((0.00295448 * x2 - 0.03445435) * x2 + 0.16821289) * x2 - 0.56054688) * x + 0.5;
+    let soft_a = edge_fade * 2.0 * clamp(poly, 0.0, 0.5);
+    // Exact interior cutout so glow hugs the outer rim without fogging interior glyphs
+    let cutout = clamp(1.0 - max(dist_px * dist_px, 1.0) * body_alpha, 0.0, 1.0);
+    return soft_a * cutout;
+}
+
+// The share of a point `x` along a line of half length `hl` that a Gaussian of `sigma` lights: the
+// line smeared by it. Two lines that meet add up to one, so a joint is neither bright nor dark.
+fn lit_length(x: f32, hl: f32, sigma: f32) -> f32 {
+    return gaussian_erfc_poly(x - hl, sigma) - gaussian_erfc_poly(x + hl, sigma);
+}
+
+// How bright a beam is at `p`, whose line runs along x for `hl` to both sides of the middle, and
+// which has faded out at `reach` from it: the Gaussian profile of a laser, and the wide faint one of
+// the light that scatters out of it.
+const BEAM_SCATTER: f32 = 0.09;
+fn beam_intensity(p: vec2<f32>, hl: f32, reach: f32) -> f32 {
+    let halo = reach / 3.0;
+    let core = halo * 0.25;
+    let sigma = vec2<f32>(core, halo);
+    let across = exp(-0.5 * p.y * p.y / (sigma * sigma));
+    return across.x * lit_length(p.x, hl, core) + BEAM_SCATTER * across.y * lit_length(p.x, hl, halo);
+}
+
 // Apple QuartzCore asg_frag_lph: zero-exp 7th-order even Horner subpixel Gaussian weight
 fn apple_subpixel_gauss_weight(dist: f32, inv_sigma: f32) -> f32 {
     let x = clamp(abs(dist) * inv_sigma, 0.0, 2.5);
@@ -551,11 +589,18 @@ struct QuadOut {
     @location(10) @interpolate(flat) corners: u32,
 };
 
+// What a quad draws (QUAD_MODE_*), from its flags.
+fn quad_mode_of(flags: u32) -> u32 {
+    return (flags >> QUAD_FLAG_MODE_SHIFT) & QUAD_FLAG_MODE_MASK;
+}
+
 @vertex
 fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> QuadOut {
     let q = s_quads[iid];
     let c = quad_corner(vid);
-    let pad = 1.5;
+    // A fill reaches its outline; a glow and a beam reach edge_width past it.
+    let quad_mode = quad_mode_of(q.flags);
+    let pad = select(q.edge_width + 2.0, 1.5, quad_mode == QUAD_MODE_FILL);
     let center = q.bounds.xy + q.bounds.zw * 0.5;
     let local = (c - vec2<f32>(0.5)) * (q.bounds.zw + vec2<f32>(pad * 2.0));
     let pos = center + rot2(local, q.rotation);
@@ -583,6 +628,22 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
     let d = dn.x;
     let aa = in.inv_scale;
     let alpha = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+    // A Glow: Apple rim_outline_lph zero-exp 7th-degree Gaussian outer glow, nothing inside the outline.
+    // A Beam: light added to what is behind it.
+    let quad_mode = quad_mode_of(in.flags);
+    if (OPT_QUAD_FX && quad_mode != QUAD_MODE_FILL) {
+        if (quad_mode == QUAD_MODE_BEAM) {
+            let lit = beam_intensity(in.local_pt, in.half_size.x, in.params.y) * clip_cov;
+            if (lit <= 0.0005) { discard; }
+            let along = clamp(in.local_pt.x / max(in.half_size.x * 2.0, 0.001) + 0.5, 0.0, 1.0);
+            let light = mix(in.fill, in.fill2, along) * lit;
+            return vec4<f32>(light.rgb, min(light.a, 1.0));
+        }
+        let rim_a = apple_soft_rim_alpha(max(d, 0.0), in.params.y, alpha) * in.edge_color.a * clip_cov;
+        if (rim_a <= 0.001) { discard; }
+        let rcol = in.edge_color.rgb + tpdf_ign_dither(in.position.xy);
+        return vec4<f32>(rcol * rim_a, rim_a);
+    }
     if (alpha <= 0.001) { discard; }
     var col = in.fill;
     if (OPT_QUAD_FX) {
@@ -1387,6 +1448,117 @@ fn ground_face(rgb: vec3<f32>, px: vec2<f32>, roughness: f32) -> vec3<f32> {
     return max(rgb * (1.0 + (coarse + fine) * 0.30 * roughness) + vec3<f32>(glint * 0.10 * roughness), vec3<f32>(0.0));
 }
 
+// ---- Ice: what is behind it, frozen into the underside of a sheet some millimetres thick.
+//
+// Ice does not blur what is in it. It parts the light in two. What meets no bubble on its way comes
+// through sharp (Beer and Lambert's law, by the scattering of bubbly ice); what meets one, or more,
+// turns off by a small angle each time and lands beside where it came from, a glow around a sharp
+// picture (Henyey and Greenstein's phase function, drawn from as a Monte Carlo tracer does). A little
+// is turned back, and that is the white of cloudy ice (the two-stream solution for a slab).
+// Where the numbers are from:
+//   index and absorption       Warren & Brandt 2008, at 610, 550 and 465 nm
+//   scattering, 290 a metre    Dadic et al. 2013, as given in The Cryosphere Discuss. tc-2018-79
+//   clear ice first, then bubbles, once the water ahead of the front holds too much air
+//                              Madrazo et al. 2009
+// The evenness of the face and where the clear ice ends are not measured: those are drawn by eye.
+const ICE_INDEX: f32 = 1.311;
+const ICE_ABSORBS: vec3<f32> = vec3<f32>(0.1419, 0.0523, 0.0044); // a metre
+const ICE_SCATTERS: f32 = 0.29;                                   // a millimetre
+const ICE_FORWARD: f32 = 0.86;                                    // the mean cosine of one turn
+const ICE_THICK_MM: f32 = 14.0;
+const ICE_PT_PER_MM: f32 = 6.2;
+const ICE_TAPS: i32 = 11;
+
+fn ice_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * f * (f * (f * 6.0 - vec2<f32>(15.0)) + vec2<f32>(10.0));
+    return mix(mix(grain_hash(i), grain_hash(i + vec2<f32>(1.0, 0.0)), u.x),
+               mix(grain_hash(i + vec2<f32>(0.0, 1.0)), grain_hash(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+}
+
+// Octaves turned against each other, so that the lattice of the noise does not show.
+fn ice_swell(p: vec2<f32>) -> f32 {
+    let q = vec2<f32>(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * 2.1 + vec2<f32>(17.0, 5.0);
+    return ice_noise(p) * 0.68 + ice_noise(q) * 0.32;
+}
+
+fn ice_backdrop(uv: vec2<f32>, lod: f32, uv_min: vec2<f32>, uv_max: vec2<f32>) -> vec3<f32> {
+    let raw = textureSampleLevel(t_tex0, s_linear, clamp(uv, uv_min, uv_max), lod);
+    return raw.rgb / max(raw.a, 1e-4);
+}
+
+// What reaches the eye here after turns whose mean cosine is `g`, in ice cloudy for `depth` points.
+// Every tap is a path: how far it turned, how deep in the cloud, and to which side.
+fn ice_glow(uv: vec2<f32>, depth: f32, g: f32, px_per_pt: f32, uv_min: vec2<f32>, uv_max: vec2<f32>) -> vec3<f32> {
+    // Turned about from pixel to pixel, or the few taps would show as copies of the picture.
+    let px = floor(uv / u_glass.inv_viewport_pts * px_per_pt);
+    let about = 6.2831853 * fract(52.9829189 * fract(dot(px, vec2<f32>(0.06711056, 0.00583715))));
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < ICE_TAPS; i++) {
+        // The widest twelfth turns past what a flat sheet lets out, and is in the white instead.
+        let chi = 1.0 - (f32(i) + 0.5) / f32(ICE_TAPS) * 0.92;
+        let k = (1.0 - g * g) / (1.0 - g + 2.0 * g * chi);
+        let cosine = clamp((1.0 + g * g - k * k) / (2.0 * g), 0.45, 1.0);
+        let up = fract(f32(i) * 0.618034 + 0.31) * depth;
+        let off = up * sqrt(1.0 - cosine * cosine) / cosine;
+        let side = f32(i) * 2.399963 + about;
+        // Each tap stands for the paths around it: as wide as the gap to the next.
+        let lod = clamp(log2(max(off * px_per_pt * 0.8, 1.0)), 0.0, 3.0);
+        sum += ice_backdrop(uv + vec2<f32>(cos(side), sin(side)) * off * u_glass.inv_viewport_pts, lod, uv_min, uv_max);
+    }
+    return sum / f32(ICE_TAPS);
+}
+
+// `frozen` is how far the front has got through the water: at 0 there is no ice.
+fn ice_body(uv: vec2<f32>, pt: vec2<f32>, frozen: f32, uv_min: vec2<f32>, uv_max: vec2<f32>) -> vec3<f32> {
+    let thick_mm = ICE_THICK_MM * clamp(frozen, 0.0, 1.0);
+    if (thick_mm <= 0.0) { return ice_backdrop(uv, 0.0, uv_min, uv_max); }
+    let px_per_pt = f32(textureDimensions(t_tex0).x) * u_glass.inv_viewport_pts.x;
+    let there = min(thick_mm, 1.0);
+
+    // The face, and the shift Snell's law gives for how it leans.
+    let e = 3.0;
+    let face = pt / 96.0;
+    let h0 = ice_swell(face);
+    let lean = vec2<f32>(ice_swell(face + vec2<f32>(e / 96.0, 0.0)) - h0, ice_swell(face + vec2<f32>(0.0, e / 96.0)) - h0) * (15.0 / e) * there;
+    let at = uv + lean * thick_mm * ICE_PT_PER_MM * (1.0 - 1.0 / ICE_INDEX) * u_glass.inv_viewport_pts;
+
+    // Clear down to where the bubbles begin, cloudy from there on.
+    let clear_mm = mix(3.0, 17.0, ice_swell(pt / 150.0 + vec2<f32>(3.0, 71.0)));
+    let past = thick_mm - clear_mm;
+    let cloudy_mm = 0.5 * (past + sqrt(past * past + 2.0));
+    let turns = ICE_SCATTERS * cloudy_mm * there;
+
+    // How many bubbles a path meets is Poisson's: none, one, or more.
+    let none = exp(-turns);
+    let one = turns * none;
+    let more = max(1.0 - none - one, 0.0);
+    let depth = cloudy_mm * ICE_PT_PER_MM;
+    var through = ice_backdrop(at, 0.0, uv_min, uv_max) * none;
+    if (turns > 0.004) {
+        through += ice_glow(at, depth, ICE_FORWARD, px_per_pt, uv_min, uv_max) * one
+                 + ice_glow(at, depth, ICE_FORWARD * ICE_FORWARD * ICE_FORWARD, px_per_pt, uv_min, uv_max) * more;
+    }
+    through *= exp(-ICE_ABSORBS * thick_mm * 0.001);
+
+    // The light of a cold sky, as bright as the backdrop lets one believe it is.
+    let about = dot(ice_backdrop(uv, 3.0, uv_min, uv_max), vec3<f32>(0.2126, 0.7152, 0.0722));
+    let sky = vec3<f32>(0.68, 0.87, 1.0) * (0.10 + 0.82 * sqrt(about));
+    let back = 0.866 * (1.0 - ICE_FORWARD) * turns;
+    let white = back / (1.0 + back);
+
+    // The wet face mirrors that sky, which is brighter overhead (Fresnel's equations, Schlick's fit).
+    let n = normalize(vec3<f32>(-lean, 1.0));
+    let mirrored = (0.0181 + 0.9819 * pow(1.0 - n.z, 5.0)) * there;
+    let overhead = 1.0 + 2.5 * smoothstep(-0.25, 0.25, -n.y);
+    return (through * (1.0 - white) + sky * white) * (1.0 - mirrored) + sky * mirrored * overhead;
+}
+
+fn is_ice(flags: u32) -> bool {
+    return ((flags >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK) == GLASS_PROFILE_ICE;
+}
+
 // Hollow 4-strip ring vertex shader (24 verts = 8 tris) for GlassBg:
 // Runs the full optical bevel/refraction/shadow shader ONLY on the outer rim of large panels,
 // while the flat interior core [hmin, hmax] is shaded by the ultra-lean ~2KB glass_interior_fs
@@ -1511,6 +1683,10 @@ fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
     let frost_grain = f32((g.flags >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028;
     let uv_min = u_glass.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
+    if (is_ice(g.flags)) {
+        let ice = ice_body(in.uv, in.world_pt, g.roughness, uv_min, uv_max);
+        return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a) + tpdf_ign_dither(in.position.xy), 1.0);
+    }
     let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
     let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
@@ -1765,6 +1941,10 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
             vec4<f32>(-0.06, 0.36, -0.06, 0.01),
             vec4<f32>(-0.06, -0.06, 0.40, 0.02)), vec3<f32>(0.0));
         return vec4<f32>(trans_rgb * mix(0.68, 0.32, bright_sh) * sh_a, sh_a) * clip_cov;
+    }
+    if (OPT_GLASS_EXTENDED && profile_mode == GLASS_PROFILE_ICE) {
+        let ice = ice_body(in.uv, in.world_pt, g.roughness, uv_min, uv_max);
+        return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a) + tpdf_ign_dither(in.position.xy), 1.0) * (cov * clip_cov);
     }
     let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));

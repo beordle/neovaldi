@@ -95,8 +95,20 @@
         "that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike."
       ],
       "values": [
-        { "name": "Full", "value": 0, "doc": "gradient and keycap shading" },
+        { "name": "Full", "value": 0, "doc": "gradient, glow, beam and keycap shading" },
         { "name": "Simple", "value": 1, "doc": "none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)" }
+      ]
+    },
+    {
+      "name": "QuadMode", "cpp": { "underlying": "uint32_t" }, "wgsl_prefix": "QUAD_MODE", "wgsl_operands": ["quad_mode"],
+      "doc": [
+        "What a quad draws, in the Mode bits of its flags. Whoever builds the scene says it; nothing downstream",
+        "works it out from a width, an angle or a curvature."
+      ],
+      "values": [
+        { "name": "Fill", "value": 0, "doc": "a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline" },
+        { "name": "Glow", "value": 1, "doc": "nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it" },
+        { "name": "Beam", "value": 2, "doc": "a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone" }
       ]
     },
     {
@@ -182,7 +194,8 @@
         { "name": "Crystal", "value": 1 },
         { "name": "Opal", "value": 2 },
         { "name": "Acrylic", "value": 3 },
-        { "name": "Vinyl", "value": 4 }
+        { "name": "Vinyl", "value": 4 },
+        { "name": "Ice", "value": 5 }
       ]
     },
     {
@@ -240,8 +253,9 @@
       "name": "QuadFlags", "carrier": "QuadInstance.flags", "cpp_prefix": "kQuad", "wgsl_prefix": "QUAD_FLAG",
       "doc": "Layout of QuadInstance::flags.",
       "fields": [
-        { "name": "DiagonalGradient", "shift": 0, "bits": 1, "doc": "the gradient runs from the top left corner to the bottom right; without it, from top to bottom" },
-        { "name": "Keycap", "shift": 1, "bits": 1, "doc": "shaded as a matte keycap: a moulded chamfer, a shallow dish and grain" }
+        { "name": "Mode", "shift": 0, "bits": 2, "enum": "QuadMode", "doc": "what the quad draws" },
+        { "name": "DiagonalGradient", "shift": 2, "bits": 1, "doc": "a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom" },
+        { "name": "Keycap", "shift": 3, "bits": 1, "doc": "a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain" }
       ]
     },
     {

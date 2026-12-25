@@ -49,6 +49,8 @@ import { registerServiceWorker } from './page_service_worker.mjs';
 const SCREENS = {
   console: 'ConsoleScreen@valdi_tsx_app/src/console/ConsoleScreen',
   liquid: 'LiquidScreen@valdi_tsx_app/src/liquid/LiquidScreen',
+  ice: 'IceScreen@valdi_tsx_app/src/ice/IceScreen',
+  light: 'LightScreen@valdi_tsx_app/src/light/LightScreen',
   play: 'PlayScreen@valdi_tsx_app/src/play/PlayScreen',
   workbench: 'WorkbenchScreen@valdi_tsx_app/src/workbench/WorkbenchScreen',
 };

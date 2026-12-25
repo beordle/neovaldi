@@ -16,6 +16,9 @@ const boundNames = new Set([
   ...[...bound.matchAll(/bind(?:Animated)?Float\(binder, "([A-Za-z]+)"/g)].map(m => m[1]),
 ]);
 
+// Properties of a kit component that it turns into attributes itself.
+const COMPONENT_ONLY = new Set(['frozen']);
+
 // Bound by the engine and deliberately not part of the component library's attributes.
 const ENGINE_ONLY = new Set([
   'fontSize', // a standard Valdi label attribute the engine also reads
@@ -25,7 +28,7 @@ const ENGINE_ONLY = new Set([
   'vibrancy', // set by the engine on text inside glass
 ]);
 
-const notBound = [...declaredNames].filter(name => !boundNames.has(name)).sort();
+const notBound = [...declaredNames].filter(name => !boundNames.has(name) && !COMPONENT_ONLY.has(name)).sort();
 const notDeclared = [...boundNames].filter(name => !declaredNames.has(name) && !ENGINE_ONLY.has(name)).sort();
 const staleExceptions = [...ENGINE_ONLY].filter(name => !boundNames.has(name) || declaredNames.has(name)).sort();
 

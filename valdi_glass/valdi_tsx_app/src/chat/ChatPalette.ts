@@ -5,6 +5,7 @@ import { GALLERY_THEMES, GalleryTheme } from '../theme/themes';
 /** The colours of a talk with an agent. Every one of them is the theme's, named for what it is used for here. */
 export interface ChatPalette {
   theme: GlassTheme;
+  dark: boolean;
   /** A bar that lets nothing behind it through. */
   solid: string;
   /** The body of ground glass. */
@@ -38,6 +39,7 @@ function paletteOf(dark: boolean): ChatPalette {
   const theme = glassThemeOf(dark ? named('极光').pair.dark : named('经典').pair.light);
   return {
     theme,
+    dark,
     solid: opaque(theme.panelTint),
     ground: withAlpha(opaque(theme.panelTint), GROUND_BODY),
     ink: theme.primaryText,

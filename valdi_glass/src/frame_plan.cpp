@@ -615,7 +615,11 @@ FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, B
         case BatchKind::Quad: {
             if (index >= scene.quads.size()) return {};
             const QuadInstance& q = scene.quads[index];
-            return pixel_rect(scene, turned(padded(rect_of<RectD>(q), kQuadDrawPadPts), q.rotation != 0.0f), 0.0, 0.0);
+            double pad = kQuadDrawPadPts;
+            if (quad_mode(q) != QuadMode::Fill) {
+                pad = static_cast<double>(q.edge_width) + kQuadGlowDrawPadPts;
+            }
+            return pixel_rect(scene, turned(padded(rect_of<RectD>(q), pad), q.rotation != 0.0f), 0.0, 0.0);
         }
         case BatchKind::Shadow: {
             if (index >= scene.shadows.size()) return {};
@@ -786,8 +790,16 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
             overlay_backdrop = region.any ? capture_or_background(region) : FramePyramid::Background;
             overlay_capture_current = true;
         }
+        if (b.layer == CompositorLayer::Background && b.kind == BatchKind::GlassBg && batch_draws_[bi]) {
+            // Glass that is itself of the background reads what the background is so far. Its
+            // foreground, whose batch follows, reads the same capture.
+            const PixelRect region = backdrop_read_region(scene, bi, bi + 1, CompositorLayer::Background);
+            if (region.any) capture(FramePyramid::Local, &region, target);
+        }
         FramePyramid backdrop = in_overlap_span
                                     ? overlap_backdrop
+                                    : b.layer == CompositorLayer::Background && (b.kind == BatchKind::GlassBg || b.kind == BatchKind::GlassFg)
+                                          ? FramePyramid::Local
                                     : b.layer == CompositorLayer::Overlay ? overlay_backdrop : FramePyramid::Background;
 
         if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size() && b.layer == CompositorLayer::Content &&
@@ -886,7 +898,7 @@ bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch
     for (uint32_t k = 0; k < batch.count && (batch.offset + k) < scene.quads.size(); ++k) {
         const QuadInstance& q = scene.quads[batch.offset + k];
         const float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b, da = q.fill_a - q.fill2_a;
-        if ((q.flags & kQuadKeycapBit) != 0u || (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
+        if (quad_mode(q) != QuadMode::Fill || (q.flags & kQuadKeycapBit) != 0u || (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
             return false;
         }
     }

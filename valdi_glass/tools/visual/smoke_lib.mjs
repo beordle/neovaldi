@@ -662,9 +662,10 @@ export class Report {
  * Tries a screen that has a segmented control of sections, each section in a page of its own.
  * `sections` holds, by the label that chooses it and in the control's order, what to do there:
  * `(session, step)`, where `step(what, check)` runs the check and leaves a picture. `only`, if it
- * has any, are the ones to try. Ends the process with 1 if any step fails.
+ * has any, are the ones to try. `frameMs` is the time the page thinks passes from frame to frame: a
+ * screen that takes long to draw is tried with fewer of them. Ends the process with 1 if any step fails.
  */
-export async function trySections(script, sections, { baseUrl, outDir, screen, only }) {
+export async function trySections(script, sections, { baseUrl, outDir, screen, only, frameMs = 34 }) {
   const failures = [];
   const browser = await launchBrowser();
   // One at a time: the software renderer takes every core there is.
@@ -672,7 +673,7 @@ export async function trySections(script, sections, { baseUrl, outDir, screen, o
     if (only.length > 0 && !only.includes(name)) {
       continue;
     }
-    const session = await Session.open(browser, baseUrl, PHONE, { outDir, query: `screen=${screen}`, frameMs: 34 });
+    const session = await Session.open(browser, baseUrl, PHONE, { outDir, query: `screen=${screen}`, frameMs });
     let count = 0;
     let last = 'opening';
     try {

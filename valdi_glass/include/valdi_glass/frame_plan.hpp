@@ -189,6 +189,7 @@ public:
     // stages of shaders/valdi_glass.wgsl (quad_vs, shadow_vs, glass_vs, glass_fg_vs,
     // jfa_comp_vs). A sprite, mesh gradient or variable blur stays inside its rectangle.
     static constexpr double kQuadDrawPadPts = 1.5;
+    static constexpr double kQuadGlowDrawPadPts = 2.0;   // Plus the glow: edge_width.
     static constexpr double kShadowDrawPadPts = 4.0;     // Plus 2.5 times the blur.
     static constexpr double kGlassDrawPadXPts = 18.0;    // A frosted glass and its shadow; 3 for the others.
     static constexpr double kGlassDrawPadYPts = 24.0;

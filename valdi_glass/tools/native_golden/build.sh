@@ -32,7 +32,7 @@ defs=(-DVALDI_GLASS_HAS_VULKAN=1)
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
   "${defs[@]}" -I"$root/include" "${inc[@]}" \
   "$here/native_golden.cpp" \
-  "$root/src/glass_renderer.cpp" "$root/src/rhi_vulkan.cpp" "$root/src/scene.cpp" "$root/src/frame_plan.cpp" \
+  "$root/src/glass_renderer.cpp" "$root/src/rhi_vulkan.cpp" "$root/src/scene.cpp" "$root/src/aurora.cpp" "$root/src/light_transport.cpp" "$root/src/frame_plan.cpp" \
   "$root/src/image_textures.cpp" "$root/src/text_atlas.cpp" "$root/src/text_atlas_wasm.cpp" \
   $vk_lib -o "$out/native_golden"
 

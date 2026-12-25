@@ -94,13 +94,16 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `CompositorLayer` | `'background' \| 'content' \| 'overlay'`：元素进合成器三层中的哪一层 |
 | `LiquidGlassOptics` | 玻璃的光学参数：`glassBlurRadius`（共享模糊金字塔的级别，0 为清晰）、`glassMode`、`glassTint`、`glassRoughness`（表面粗糙度，0 光滑，1 为颗粒磨砂：背后只剩颜色，适合垫在要读的字下面）、`glassBodyInset`（染色、模糊和磨砂从边缘起经过多少点才到齐，边上留一圈清玻璃）、`bevelWidth`、`innerBevelWidth`、`refractStrength`、`rimIntensity`、`edrSpecularGain`（高光高出 SDR 白的增益）、`saturation`、`vibrancyLift`、`innerShadowStrength`、`outerStrokeAlpha`、`mergeGroup`（同一非零组号的表面靠近时融成一滴）、`glassMaterial`、`materialFlags`（原始位域，只在 `glassMaterial` 叫不出名字时用）、`velX` / `velY`（速度，点每秒，用来沿运动方向拉伸） |
 | `GlassMode` | `'frosted' \| 'lens'`：磨砂，或把背景清晰放大的透镜 |
-| `GlassMaterial` | `'liquid' \| 'crystal' \| 'opal' \| 'acrylic' \| 'vinyl'`：引擎的材质档，由场景 ABI 生成 |
+| `GlassMaterial` | `'liquid' \| 'crystal' \| 'opal' \| 'acrylic' \| 'vinyl' \| 'ice'`：引擎的材质档，由场景 ABI 生成。冰用 `IceSheet`，它把 `glassRoughness` 当作冻了多少 |
 | `OpticalViewModel` | `SurfaceViewAttributes` + `OpticalAttributes` |
 | `LiquidGlassViewModel` | `OpticalViewModel` + `LiquidGlassOptics` |
 | `JfaGlassViewModel` | `LiquidGlassViewModel` + `jfaShapeKind`（内置轮廓，取值 `GlassJfaShapeKind`） |
 | `GLASS_JFA_SHAPES`、`GlassJfaShapeKind` | 引擎自己画的轮廓和它们在场景 ABI 里的序号：`GLASS_JFA_SHAPES.star`（1，四角星）、`GLASS_JFA_SHAPES.heart`（2，心）。ABI 的 0 是字形图集里的遮罩，由引擎给自己的文字用，属性给不了它，所以这里没有名字。规格 `GlassVocabulary.spec.ts` 对着 `abi/scene_abi.json` 核对这两个数 |
 | `VariableBlurViewModel` | `OpticalViewModel` + `varBlurMaxLod`（渐变远端达到的模糊级别） |
 | `MeshGradientViewModel` | `OpticalViewModel` + `meshColors`（九个 `0xRRGGBB` 数，自左上逐行）、`meshTime`（动画相位，秒） |
+| `IceViewModel` | `OpticalViewModel` + `frozen`（冻了多少，0 看不见，1 全冻，默认 1） |
+| `AuroraViewModel` | `OpticalViewModel` + `auroraTime`（秒，不变就静止）、`auroraEnergy`（0 到 1，越强光越低，底边泛紫）、`auroraTouchX` / `auroraTouchY` / `auroraPull`（把光幕牵向一点） |
+| `LightBeamViewModel` | `OpticalViewModel` + 光的参数：`lightAngle`（度，0 向右、90 向下）、`lightPower`、`lightColor`、`lightRays`、`lightAperture`、`lightSpread`、`lightWaist`、`lightBands`（几种波长，1 是激光）、`lightIndex`、`lightDispersion`、`lightAbsorption`、`lightReach` / `lightLength`（光程和脉冲长度）、`lightRayleigh`、`lightCover`（浅色背景上要遮住多少才看得见）、`lightTemperature` / `lightAge`（发热体的色温和已冷却秒数）、`lightThroughGlass` |
 
 ### `GlassMaterials`、`GlassMaterialName`
 
@@ -188,6 +191,24 @@ export class SaveBar extends Component<SaveBarViewModel> {
 ```tsx
 <MeshGradient compositorLayer="background" position="absolute" left={0} top={0} width="100%" height="100%" meshColors={theme.wallpaper} />;
 ```
+
+### `IceSheet`
+
+盖在背景上的一层冰。viewModel：`IceViewModel`。放在要冻的背景后面渲染，默认就在 `background` 层：冰和背景一起画一次、留存，之后不再重画，上面的玻璃折射的就是冰面。给 `frozen` 做动画，冰会从薄变厚：先清透，再起雾。
+
+光按实测数据走，不是整体模糊：没碰到气泡的光笔直穿过，图仍然锐利；碰到的转一个小角度，在旁边散成光晕；少数折返，成为雾白。折射率和吸收取自 [Warren & Brandt 2008](https://atmos.uw.edu/ice_optical_constants/)，气泡的散射取自 [The Cryosphere Discussions, tc-2018-79](https://doi.org/10.5194/tc-2018-79)，先清后浊取自 [Madrazo 等 2009](https://art-science.org/journal/v8n1/v8n1pp35/artsci-v8n1pp35.pdf)。这么薄的冰几乎无色，冷意来自它映出的天光。
+
+```tsx
+<IceSheet position="absolute" left={0} top={0} width="100%" height="100%" />;
+```
+
+### `Aurora`
+
+极光，画在暗的背景上。viewModel：`AuroraViewModel`。`auroraTime` 不变时不画新帧；要它飘动，就用线性动画推进这个数。
+
+### `LightBeam`
+
+从元素中心发出的一束光，会被在它之前渲染的玻璃折弯、反射、分色。viewModel：`LightBeamViewModel`。不收触摸。
 
 ## 5. 按压
 

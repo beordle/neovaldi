@@ -44,8 +44,16 @@ export const GlassVariant = Object.freeze({
 // The pipeline a Quad batch is drawn with. Simple is only in a plan for a renderer that says it has
 // that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike.
 export const QuadVariant = Object.freeze({
-  Full: 0, // gradient and keycap shading
+  Full: 0, // gradient, glow, beam and keycap shading
   Simple: 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
+});
+
+// What a quad draws, in the Mode bits of its flags. Whoever builds the scene says it; nothing downstream
+// works it out from a width, an angle or a curvature.
+export const QuadMode = Object.freeze({
+  Fill: 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
+  Glow: 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
+  Beam: 2, // a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone
 });
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -116,6 +124,7 @@ export const GlassProfile = Object.freeze({
   Opal: 2,
   Acrylic: 3,
   Vinyl: 4,
+  Ice: 5,
 });
 
 // How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens
@@ -173,15 +182,18 @@ export const glassFlagsCompact = flags => ((flags >>> 12) & 0x1) !== 0;
 
 // Layout of QuadInstance::flags.
 export const QuadFlags = Object.freeze({
-  DIAGONAL_GRADIENT_BIT: 0x1,
-  DIAGONAL_GRADIENT_SHIFT: 0,
-  DIAGONAL_GRADIENT_MASK: 0x1, // the gradient runs from the top left corner to the bottom right; without it, from top to bottom
-  KEYCAP_BIT: 0x2,
-  KEYCAP_SHIFT: 1,
-  KEYCAP_MASK: 0x1, // shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+  MODE_SHIFT: 0,
+  MODE_MASK: 0x3, // what the quad draws
+  DIAGONAL_GRADIENT_BIT: 0x4,
+  DIAGONAL_GRADIENT_SHIFT: 2,
+  DIAGONAL_GRADIENT_MASK: 0x1, // a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
+  KEYCAP_BIT: 0x8,
+  KEYCAP_SHIFT: 3,
+  KEYCAP_MASK: 0x1, // a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
 });
-export const quadFlagsDiagonalGradient = flags => (flags & 0x1) !== 0;
-export const quadFlagsKeycap = flags => ((flags >>> 1) & 0x1) !== 0;
+export const quadFlagsMode = flags => flags & 0x3;
+export const quadFlagsDiagonalGradient = flags => ((flags >>> 2) & 0x1) !== 0;
+export const quadFlagsKeycap = flags => ((flags >>> 3) & 0x1) !== 0;
 
 // Layout of GradientInstance::flags.
 export const GradientFlags = Object.freeze({

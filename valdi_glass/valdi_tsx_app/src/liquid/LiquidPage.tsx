@@ -97,6 +97,7 @@ export abstract class LiquidPage<State extends LiquidPageState> extends Stateful
     return {
       width: Math.min(width, COLUMN_WIDTH),
       height,
+      outset: Math.max(0, (width - COLUMN_WIDTH) / 2),
       bottomInset: this.viewModel?.safeAreaBottom ?? 0,
       keyboardInset,
       top: this.headerTop() + HEADER_HEIGHT + this.header().bodyHeight,

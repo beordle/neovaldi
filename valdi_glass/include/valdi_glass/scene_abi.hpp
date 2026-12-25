@@ -60,8 +60,16 @@ enum class GlassVariant : uint32_t {
 // The pipeline a Quad batch is drawn with. Simple is only in a plan for a renderer that says it has
 // that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike.
 enum class QuadVariant : uint32_t {
-    Full = 0, // gradient and keycap shading
+    Full = 0, // gradient, glow, beam and keycap shading
     Simple = 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
+};
+
+// What a quad draws, in the Mode bits of its flags. Whoever builds the scene says it; nothing downstream
+// works it out from a width, an angle or a curvature.
+enum class QuadMode : uint32_t {
+    Fill = 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
+    Glow = 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
+    Beam = 2, // a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone
 };
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -130,6 +138,7 @@ enum class GlassProfile : uint32_t {
     Opal = 2,
     Acrylic = 3,
     Vinyl = 4,
+    Ice = 5,
 };
 
 // How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens
@@ -182,14 +191,17 @@ constexpr uint32_t kGlassCompactMask = 0x1u;
 constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 
 // Layout of QuadInstance::flags.
-//   bit 0        the gradient runs from the top left corner to the bottom right; without it, from top to bottom
-//   bit 1        shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+//   bits 0..1    what the quad draws
+//   bit 2        a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
+//   bit 3        a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
-constexpr uint32_t kQuadDiagonalGradientBit = 0x1u;
-constexpr uint32_t kQuadDiagonalGradientShift = 0;
+constexpr uint32_t kQuadModeShift = 0;
+constexpr uint32_t kQuadModeMask = 0x3u;
+constexpr uint32_t kQuadDiagonalGradientBit = 0x4u;
+constexpr uint32_t kQuadDiagonalGradientShift = 2;
 constexpr uint32_t kQuadDiagonalGradientMask = 0x1u;
-constexpr uint32_t kQuadKeycapBit = 0x2u;
-constexpr uint32_t kQuadKeycapShift = 1;
+constexpr uint32_t kQuadKeycapBit = 0x8u;
+constexpr uint32_t kQuadKeycapShift = 3;
 constexpr uint32_t kQuadKeycapMask = 0x1u;
 
 // Layout of GradientInstance::flags.

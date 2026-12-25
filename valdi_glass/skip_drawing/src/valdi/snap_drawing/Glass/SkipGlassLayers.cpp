@@ -73,6 +73,7 @@ valdi_glass::GlassProfile glassProfileFromTierName(std::string_view tier) {
     if (tier == "crystal") return valdi_glass::GlassProfile::Crystal;
     if (tier == "opal") return valdi_glass::GlassProfile::Opal;
     if (tier == "acrylic" || tier == "clear") return valdi_glass::GlassProfile::Acrylic;
+    if (tier == "ice") return valdi_glass::GlassProfile::Ice;
     if (tier == "vinyl" || tier == "pbt") return valdi_glass::GlassProfile::Vinyl;
     return valdi_glass::GlassProfile::Liquid;
 }
@@ -283,6 +284,14 @@ void LiquidGlassGroupLayer::onChildInserted(Layer* childLayer, size_t index) {
 
 MeshGradientLayer::MeshGradientLayer(const Ref<Resources>& resources) : Layer(resources) {
     optical().kind = SkipOpticalKind::MeshGradient;
+}
+
+LightLayer::LightLayer(const Ref<Resources>& resources) : Layer(resources) {
+    optical().kind = SkipOpticalKind::Light;
+}
+
+AuroraLayer::AuroraLayer(const Ref<Resources>& resources) : Layer(resources) {
+    optical().kind = SkipOpticalKind::Aurora;
 }
 
 VariableBlurLayer::VariableBlurLayer(const Ref<Resources>& resources) : Layer(resources) {
@@ -663,6 +672,71 @@ Valdi::Ref<Layer> MeshGradientLayerClass::instantiate() {
 
 void MeshGradientLayerClass::bindAttributes(Valdi::AttributesBindingContext& /*binder*/) {}
 
+LightLayerClass::LightLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className)
+    : ILayerClass(resources, className, className, parentClass, false) {}
+
+Valdi::Ref<Layer> LightLayerClass::instantiate() {
+    return makeLayer<LightLayer>(getResources());
+}
+
+void LightLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
+    bindAnimatedFloat(binder, "lightPower", &SkipOpticalState::light_power);
+    bindAnimatedFloat(binder, "lightAngle", &SkipOpticalState::light_angle);
+    bindAnimatedFloat(binder, "lightAperture", &SkipOpticalState::light_aperture);
+    bindAnimatedFloat(binder, "lightSpread", &SkipOpticalState::light_spread);
+    bindAnimatedFloat(binder, "lightWaist", &SkipOpticalState::light_waist);
+    bindAnimatedFloat(binder, "lightRays", &SkipOpticalState::light_rays);
+    bindAnimatedFloat(binder, "lightBands", &SkipOpticalState::light_bands);
+    bindAnimatedFloat(binder, "lightIndex", &SkipOpticalState::light_index);
+    bindAnimatedFloat(binder, "lightDispersion", &SkipOpticalState::light_dispersion);
+    bindAnimatedFloat(binder, "lightAbsorption", &SkipOpticalState::light_absorption);
+    bindAnimatedFloat(binder, "lightReach", &SkipOpticalState::light_reach);
+    bindAnimatedFloat(binder, "lightLength", &SkipOpticalState::light_length);
+    bindAnimatedFloat(binder, "lightRayleigh", &SkipOpticalState::light_rayleigh);
+    bindAnimatedFloat(binder, "lightCover", &SkipOpticalState::light_cover);
+    bindAnimatedFloat(binder, "lightTemperature", &SkipOpticalState::light_temperature);
+    bindAnimatedFloat(binder, "lightAge", &SkipOpticalState::light_age);
+    binder.bindColorAttribute(
+        STRING_LITERAL("lightColor"),
+        false,
+        makeColorAttribute(
+            [](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                animateOrSetVec4(*view, "lightColor", &SkipOpticalState::light_color, valdiPackedColorToLinear(v), ctx);
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
+                animateOrSetVec4(*view, "lightColor", &SkipOpticalState::light_color, kUnset.light_color, ctx);
+            }));
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("lightThroughGlass"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().light_through_glass = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().light_through_glass = true;
+                view->setNeedsDisplay();
+            }));
+}
+
+AuroraLayerClass::AuroraLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className)
+    : ILayerClass(resources, className, className, parentClass, false) {}
+
+Valdi::Ref<Layer> AuroraLayerClass::instantiate() {
+    return makeLayer<AuroraLayer>(getResources());
+}
+
+void AuroraLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
+    bindAnimatedFloat(binder, "auroraTime", &SkipOpticalState::aurora_time);
+    bindAnimatedFloat(binder, "auroraEnergy", &SkipOpticalState::aurora_energy);
+    bindAnimatedFloat(binder, "auroraTouchX", &SkipOpticalState::aurora_touch_x);
+    bindAnimatedFloat(binder, "auroraTouchY", &SkipOpticalState::aurora_touch_y);
+    bindAnimatedFloat(binder, "auroraPull", &SkipOpticalState::aurora_pull);
+}
+
 VariableBlurLayerClass::VariableBlurLayerClass(const Ref<Resources>& resources,
                                                const Ref<LayerClass>& parentClass,
                                                const char* className)
@@ -768,6 +842,9 @@ void registerSkipGlassLayerClasses(SnapDrawingViewManager& viewManager,
     // 3. MeshGradientLayerClass (+ aliases)
     viewManager.registerLayerClass(Valdi::makeShared<MeshGradientLayerClass>(resources, baseLayerClass, "ValdiMeshGradientView"));
     viewManager.registerLayerClass(Valdi::makeShared<MeshGradientLayerClass>(resources, baseLayerClass, "MeshGradientView"));
+
+    viewManager.registerLayerClass(Valdi::makeShared<LightLayerClass>(resources, baseLayerClass, "ValdiLightView"));
+    viewManager.registerLayerClass(Valdi::makeShared<AuroraLayerClass>(resources, baseLayerClass, "ValdiAuroraView"));
 
     // 4. VariableBlurLayerClass (+ aliases)
     viewManager.registerLayerClass(Valdi::makeShared<VariableBlurLayerClass>(resources, baseLayerClass, "ValdiVariableBlurView"));

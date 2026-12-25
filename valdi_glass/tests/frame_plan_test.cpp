@@ -314,6 +314,31 @@ TEST(FramePlan, AnUnchangedBackgroundIsRestoredInsteadOfDrawnAndCaptured) {
     }));
 }
 
+// Ice over a wallpaper: a glass that is itself of the background reads the wallpaper under it, and
+// then the two are kept as one background, which is not drawn again while neither changes.
+TEST(FramePlan, AGlassOfTheBackgroundReadsWhatIsUnderItAndIsKeptWithIt) {
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Background;
+    scene.push_quad(quadAt(0, 0, 400, 800));
+    GlassInstance ice = stated(glassAt(0, 0, 400, 800), make_glass_material_flags(GlassProfile::Ice));
+    ice.roughness = 1.0f;
+    scene.push_glass_fg(scene.push_glass_bg(ice));
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_glass_fg(scene.push_glass_bg(glassAt(20, 600, 300, 100)));
+
+    ASSERT_NE(scene.background_hash(), 0u);
+    FramePlanner planner;
+    const Lines first = planOf(planner, scene);
+    EXPECT_EQ(countOf(first, "glass BgSingle #0x1 +interior reads Local"), 1u);
+    EXPECT_EQ(countOf(first, "copy Scene>Background.0"), 1u);
+    const Lines second = planOf(planner, scene);
+    EXPECT_EQ(second.front(), "restore Background [0,0 400,800]");
+    EXPECT_EQ(countOf(second, "glass BgSingle #0x1 +interior reads Local"), 0u);
+
+    scene.glasses[0].roughness = 0.5f;
+    EXPECT_EQ(countOf(planOf(planner, scene), "glass BgSingle #0x1 +interior reads Local"), 1u);
+}
+
 TEST(FramePlan, AChangedBackgroundIsDrawnAndCapturedAgain) {
     FramePlanner planner;
     for (float fill : {0.5f, 0.6f}) {
@@ -1510,7 +1535,23 @@ TEST(FramePlanRetained, AnInstanceIsDamagedAsFarAsItsShaderDraws) {
         sh.color_a = tone;
         s.push_shadow(sh);
     }), (Lines{"damage [45,55 255,265]"}));
-    // A border is inside the quad: a quad with one reaches no further than one without.
+    // A glow of 10 points: 12 points beyond its quad.
+    EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
+        QuadInstance q = quadAt(100, 100, 100, 100);
+        set_quad_mode(q, QuadMode::Glow);
+        q.edge_width = 10.0f;
+        q.edge_a = tone;
+        s.push_quad(q);
+    }), (Lines{"damage [87,87 213,213]"}));
+    // A beam that fades out 10 points from its line: 12 points beyond the line.
+    EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
+        QuadInstance q = quadAt(100, 100, 100, 0);
+        set_quad_mode(q, QuadMode::Beam);
+        q.edge_width = 10.0f;
+        q.fill_r = tone;
+        s.push_quad(q);
+    }), (Lines{"damage [87,87 213,113]"}));
+    // A border is inside the quad: a Fill with one reaches no further than a Fill without.
     EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
         QuadInstance q = quadAt(100, 100, 100, 100);
         q.edge_width = 10.0f;
@@ -2168,6 +2209,8 @@ TEST(FramePlanCapability, AQuadIsSimpleByItsFlagsAndItsFills) {
         return FramePlanner::quad_batch_is_simple(scene, scene.batches[0]);
     };
     EXPECT_TRUE(simple([](QuadInstance&) {}));
+    EXPECT_FALSE(simple([](QuadInstance& q) { set_quad_mode(q, QuadMode::Glow); }));
+    EXPECT_FALSE(simple([](QuadInstance& q) { set_quad_mode(q, QuadMode::Beam); }));
     EXPECT_FALSE(simple([](QuadInstance& q) { q.flags |= kQuadKeycapBit; }));
     EXPECT_FALSE(simple([](QuadInstance& q) { q.fill2_g = 1.0f; }));
     // The direction of a gradient that is not there changes nothing, and a border is drawn by

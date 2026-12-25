@@ -21,6 +21,8 @@ export interface LiquidStage {
   bottomInset: number;
   /** How much of the bottom the keyboard covers; 0 while it is hidden. */
   keyboardInset: number;
+  /** How far the window goes on beyond the stage on each side, where it is wider. */
+  outset?: number;
   /** Where the header ends. */
   top: number;
 }

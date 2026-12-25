@@ -5,13 +5,16 @@
  * as in `glass_kit/src/GlassButton`.
  */
 export type {
+  AuroraViewModel,
   CompositorLayer,
   GlassJfaShapeKind,
   GlassMaterial,
   GlassMode,
+  IceViewModel,
   JfaGlassViewModel,
   LiquidGlassOptics,
   LiquidGlassViewModel,
+  LightBeamViewModel,
   MeshGradientViewModel,
   OpticalAttributes,
   OpticalViewModel,
@@ -155,7 +158,7 @@ export type { GlassSpinnerViewModel } from './GlassSpinner';
 export { GlassStepper } from './GlassStepper';
 export type { GlassStepperViewModel } from './GlassStepper';
 export type { GlassSliderViewModel } from './GlassSlider';
-export { JfaGlass, LiquidGlass, MeshGradient, OpticalView, VariableBlur } from './GlassSurface';
+export { Aurora, IceSheet, JfaGlass, LightBeam, LiquidGlass, MeshGradient, OpticalView, VariableBlur } from './GlassSurface';
 export type { GlassHoverLook } from './GlassSurface';
 export { GlassTable } from './GlassTable';
 export type { GlassTableViewModel } from './GlassTable';

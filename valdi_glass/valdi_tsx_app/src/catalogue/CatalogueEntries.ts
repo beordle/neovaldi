@@ -114,6 +114,9 @@ export const COMPONENT_ENTRIES = [
   component('JfaGlass', 'surface', '内置轮廓形状的液态玻璃', 'JfaGlassViewModel', 'GlassJfaShapeKind'),
   component('VariableBlur', 'surface', '背景模糊沿渐变加深的带子', 'VariableBlurViewModel'),
   component('MeshGradient', 'surface', '九个控制色的网格渐变，常作壁纸', 'MeshGradientViewModel'),
+  component('IceSheet', 'surface', '盖在背景上的一层冰', 'IceViewModel'),
+  component('Aurora', 'surface', '极光光幕，会被手指牵动', 'AuroraViewModel'),
+  component('LightBeam', 'surface', '会被玻璃折弯、分色的一束光', 'LightBeamViewModel'),
   // 按压与按钮
   component('GlassPressable', 'button', '可点的视图：按下变暗，鼠标悬停蒙一层', 'GlassPressableViewModel'),
   component('GlassButton', 'button', '胶囊玻璃按钮，占满父宽', 'GlassButtonViewModel', 'GlassButtonOptics'),
