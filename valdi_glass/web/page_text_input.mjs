@@ -63,6 +63,25 @@ export function createTextInput({ mod, inputEl, textareaEl, keyboard }) {
                              head < anchor ? 'backward' : 'forward');
     sendTextInput();
   };
+  // Where a press put the selection, until it is made. The browser places its own caret once the
+  // press is over, so the engine's has to come after it, a frame later; what is typed before then
+  // must still go where the press was.
+  let placement = null;
+  const dropPlacement = () => {
+    if (placement) cancelAnimationFrame(placement.frame);
+    placement = null;
+  };
+  const settlePlacement = () => {
+    if (!placement) return;
+    const { anchor, head } = placement;
+    dropPlacement();
+    // Moving the caret would break off what the input method composes.
+    if (active && composingStart < 0) selectTo(anchor, head);
+  };
+  const placeLater = (anchor, head) => {
+    dropPlacement();
+    placement = { anchor, head, frame: requestAnimationFrame(settlePlacement) };
+  };
   const selectionAnchor = () =>
     (active.selectionDirection === 'backward' ? active.selectionEnd : active.selectionStart);
   const selectionHead = () =>
@@ -99,6 +118,7 @@ export function createTextInput({ mod, inputEl, textareaEl, keyboard }) {
   mod.textInput = {
     begin(text, selectionStart, selectionEnd, kind, content, returnKey) {
       const previous = active;
+      dropPlacement();
       endComposition();
       active = kind === KIND_MULTILINE ? textareaEl : inputEl;
       composingStart = -1;
@@ -121,17 +141,20 @@ export function createTextInput({ mod, inputEl, textareaEl, keyboard }) {
       active.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
     },
     select(selectionStart, selectionEnd) {
+      dropPlacement();
       active?.setSelectionRange(selectionStart, selectionEnd);
     },
     // The field's owner replaced the text while it is being edited.
     setText(text, selectionStart, selectionEnd) {
       if (!active) return;
+      dropPlacement();
       composingStart = -1;
       active.value = text;
       active.setSelectionRange(selectionStart, selectionEnd);
     },
     end() {
       const ended = active;
+      dropPlacement();
       active = null;
       composingStart = -1;
       keyboard.setEditing(false);
@@ -149,12 +172,9 @@ export function createTextInput({ mod, inputEl, textareaEl, keyboard }) {
   let fieldPress = null;
   const selectFromPress = (ev) => {
     if (!fieldPress || !active || composingStart >= 0) return;
-    const control = active;
     const head = mod._neovaldi_text_input_offset_at(ev.clientX, ev.clientY);
     const anchor = ev.shiftKey ? (selectionAnchor() ?? head) : fieldPress.anchor;
-    requestAnimationFrame(() => {
-      if (active === control) selectTo(anchor, head);
-    });
+    placeLater(anchor, head);
   };
   const scrollFromPress = (ev) => {
     if (!fieldPress.scrolls &&
@@ -175,8 +195,11 @@ export function createTextInput({ mod, inputEl, textareaEl, keyboard }) {
       composingStart = -1;
       sendTextInput();
     });
+    // Not every keyboard sends a keydown before what it types.
+    control.addEventListener('beforeinput', settlePlacement);
     control.addEventListener('input', sendTextInput);
     control.addEventListener('keydown', (ev) => {
+      settlePlacement();
       // While the input method is composing, Enter picks a candidate; it is not a return.
       if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229 || control !== active) return;
       // A return that types a newline is left to the control, which knows how to undo it.
