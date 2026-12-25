@@ -72,7 +72,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
 | 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassWheelPicker`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassSpinner`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
-| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
+| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassMenuHost.tsx`、`GlassMenuStore.ts`、`GlassMenuMorph.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
@@ -90,7 +90,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 类型 | 含义 |
 |---|---|
 | `SurfaceViewAttributes` | 表面转发给底层图层的普通视图属性：`View` 去掉 `ref` 与 `key` |
-| `OpticalAttributes` | 每个光学图层都接受的：`squircleN`（超椭圆指数）、`backgroundColorEnd` 与 `gradAngle`（两色渐变）、`hasShadow` / `shadowBlur` / `shadowOffsetY` / `shadowColor`、`compositorLayer`、`clipToBounds`、`tiltX` / `tiltY`（带透视的倾斜，里面的内容一起转） |
+| `OpticalAttributes` | 每个光学图层都接受的：`squircleN`（超椭圆指数）、`backgroundColorEnd` 与 `gradAngle`（两色渐变）、`hasShadow` / `shadowBlur` / `shadowOffsetY` / `shadowColor`、`compositorLayer`、`clipToBounds`、`tiltX` / `tiltY`（带透视的倾斜，里面的内容一起转）、`contentBlur`（元素连同内容一起失焦，单位点；里面的玻璃不受影响，可动画） |
 | `CompositorLayer` | `'background' \| 'content' \| 'overlay'`：元素进合成器三层中的哪一层 |
 | `LiquidGlassOptics` | 玻璃的光学参数：`glassBlurRadius`（共享模糊金字塔的级别，0 为清晰）、`glassMode`、`glassTint`、`glassRoughness`（表面粗糙度，0 光滑，1 为颗粒磨砂：背后只剩颜色，适合垫在要读的字下面）、`glassBodyInset`（染色、模糊和磨砂从边缘起经过多少点才到齐，边上留一圈清玻璃）、`bevelWidth`、`innerBevelWidth`、`refractStrength`、`rimIntensity`、`edrSpecularGain`（高光高出 SDR 白的增益）、`saturation`、`vibrancyLift`、`innerShadowStrength`、`outerStrokeAlpha`、`mergeGroup`（同一非零组号的表面靠近时融成一滴）、`glassMaterial`、`materialFlags`（原始位域，只在 `glassMaterial` 叫不出名字时用）、`velX` / `velY`（速度，点每秒，用来沿运动方向拉伸） |
 | `GlassMode` | `'frosted' \| 'lens'`：磨砂，或把背景清晰放大的透镜 |
@@ -621,7 +621,7 @@ private onSort = (sort: GlassTableSort): void => {
 - `anchored`：内容是否挂在某个元素上（位置由呈现时那个元素的位置算出，见下面的 `hangFrom`）。为真时，浮层打开期间自己的尺寸一变（窗口缩放、转屏），那个元素已经不在原处，浮层就以 `GlassMotion.dismiss` 调 `onDismiss`，和平台菜单在窗口变化时收起一样。默认 `false`。
 - `scrimColor`：模态浮层后面压暗用的颜色；不给就不压暗。用主题的 `modalScrim`（提示框、菜单、选择器）或 `sheetScrim`（面板、侧栏），不要自己写一个 `rgba`：引擎在线性光里混合，凭 sRGB 感觉调的 alpha 只有预想的一半效果。
 - `edgeInset`：内容与所贴边之间留的空。
-- `transition`（`GlassOverlayTransition`）：`fade`（默认）在一小段位移上淡入淡出；`slide` 从所贴边之外整个移入。
+- `transition`（`GlassOverlayTransition`）：`fade`（默认）在一小段位移上淡入淡出；`slide` 从所贴边之外整个移入；`none` 不动内容，进出场由内容自己演（`GlassMenuHost` 就是）。
 - `travel`：内容移动的距离。滑动的表面给自己的尺寸加边距，正好移出屏幕；不给时滑动走过整个浮层。
 - `dragToDismiss`：朝来的那条边拖，内容跟手，放得够远（75 点）或朝那边甩就关闭；反方向拖只拉伸一点再弹回。模态浮层在任何位置都接拖动；非模态的只在内容上接，扫 24 点就关闭。
 - `onDragOffsetChange(offset)`：内容朝它的边被拖了多远，反向拉伸时为负。
@@ -733,6 +733,23 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 - `rankCommands(commands, query, limit = 50)`：符合的命令里最好的 `limit` 条，分成 `GlassCommandGroup[]`（`{ title?, commands }`）。最好的命令所在的组排在最前，组内也是好的在前，一样好的保持给的顺序。查询为空时就是给的顺序。
 - `commandScore(command, query)`：有多符合，越大越好；不符合是 `undefined`。查询按空格拆成词，每个词都要找到，顺序和大小写不论，在标题、关键词（计七成）或组名（计四成）里。一个词的好坏依次是：等于整个标题、是标题的开头、是某个词的开头、在词的中间、各字母依次散在标题里（要从一个词的开头起，如 `gb` 找到 Go Back）；中文每个字都算一个词的开头。
 - `placeCommands(groups, headingHeight, rowStep)`：把各组排成一列之后每条命令的行顶在哪（`GlassCommandPlace`，`{ command, top }`）。
+
+### `GlassMenuButton`、`GlassMenuButtonViewModel`、`GlassMenuItem`、`GlassMenuHost`、`GlassMenuHostViewModel`、`GlassMenuStore`、`GlassMenuProvider`、`GlassMenuPresentation`、`GlassMenuFace`
+
+圆玻璃按钮，点开时**按钮自己的那块玻璃长成菜单**，关闭时原路收回成按钮。`GlassMenuButton` 的字段：`icon`、`accessibilityLabel`（必填）、`items`（`GlassMenuItem[]`：`{ title, icon?, detail?, role?, selected?, enabled?, onTap }`）、`size`（默认 44）、`enabled`、`glassMaterial`、`theme`。选了一项就先关菜单再调它的 `onTap`；没有项时点了不打开。
+
+```tsx
+<GlassMenuButton icon="plus" accessibilityLabel="添加" items={this.items} />;
+```
+
+和 `GlassSelect` 一样，菜单由根上的宿主画，各一次：`GlassMenuStore`（一个应用一个）、`GlassMenuProvider`、根的最后放一个 `GlassMenuHost`（`top` / `bottom` / `side` 同 `GlassSelectHost`）。
+
+要点：
+
+- 玻璃只有一块。菜单在外面时按钮不画自己；它回到按钮的样子后（动画走完）仓库的值才变回 `undefined`，按钮再出现。
+- 菜单盖住按钮的位置，一个角与按钮的同一个角重合，向有空间的一侧长（`growFrom`）；放不下全部项时菜单里滚动。
+- 尺寸、圆角、内容缩放、清晰度走同一根弹簧（`GlassMotion.grow` / `shrink`），所以任何时刻内容都与玻璃同宽。圆角从远大于按钮半径的值出发，中途玻璃比两头都圆，先鼓起来再成为卡片。
+- 图标随玻璃放大并失焦淡出，各行从失焦到清晰，用的是元素的 `contentBlur`。
 
 ### `GlassSelectHost`、`GlassSelectHostViewModel`、`GlassSelectStore`、`GlassSelectProvider`、`GlassSelectPresentation`、`GlassSelectSource`、`selectListHeight`
 

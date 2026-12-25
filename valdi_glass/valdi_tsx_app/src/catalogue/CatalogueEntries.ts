@@ -135,6 +135,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassTextField', 'input', '玻璃胶囊里的单行文本框', 'GlassTextFieldViewModel'),
   component('GlassTextArea', 'input', '随文字长高的多行文本框，到上限后滚动', 'GlassTextAreaViewModel'),
   component('GlassSelect', 'input', '显示当前选择、点开一列选项的字段', 'GlassSelectViewModel', 'GlassSelectOption'),
+  component('GlassMenuButton', 'input', '圆玻璃按钮，点开时自己长成菜单', 'GlassMenuButtonViewModel', 'GlassMenuItem'),
   component('GlassCalendar', 'input', '一个月的日期，选中一天', 'GlassCalendarViewModel'),
   // 导航
   component('GlassTabBar', 'navigation', '浮动玻璃标签栏，透镜滑到选中项', 'GlassTabBarViewModel', 'GlassTabBarItem'),
@@ -155,6 +156,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassBanner', 'container', '从屏幕上方落下的一条消息', 'GlassBannerViewModel'),
   component('GlassToast', 'container', '底边升起、报告一件事的胶囊', 'GlassToastViewModel'),
   component('GlassCommandPalette', 'container', '搜索并执行命令的模态面板', 'GlassCommandPaletteViewModel', 'GlassCommand'),
+  component('GlassMenuHost', 'container', '在根上画从按钮长出来的菜单', 'GlassMenuHostViewModel'),
   component('GlassSelectHost', 'container', '在根上显示打开着的那列选项', 'GlassSelectHostViewModel'),
   component('GlassDeferred', 'container', '高度已知、内容稍后才构建的位置', 'GlassDeferredViewModel'),
 ];
@@ -255,6 +257,8 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('GlassKeyboardStore', 'class', 'store', '屏幕键盘和它正在输入的文本框', 'GlassKeyboard'),
   indexed('GlassKeyboardProvider', 'provider', 'store', '在应用外层提供键盘仓库'),
   indexed('GlassTask', 'class', 'store', '组件在等的一件事，随组件销毁而取消', 'GlassOwner', 'GlassTimers', 'GlassWait'),
+  indexed('GlassMenuStore', 'class', 'store', '应用里从按钮长出来的那个菜单，和它的按键', 'GlassMenuPresentation', 'GlassMenuFace'),
+  indexed('GlassMenuProvider', 'provider', 'store', '把菜单仓库提供给菜单按钮和宿主'),
   indexed('GlassSelectStore', 'class', 'store', '应用里打开着的那一列选项，和它的按键', 'GlassSelectPresentation', 'GlassSelectSource'),
   indexed('GlassSelectProvider', 'provider', 'store', '把选项仓库提供给选择框和宿主'),
   // 键盘焦点与按键

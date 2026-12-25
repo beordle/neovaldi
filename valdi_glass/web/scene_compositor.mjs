@@ -472,6 +472,7 @@ export class SceneCompositor {
           ensureScenePass(step);
           const params = new Float32Array(GroupParams.WORDS);
           params[GroupParams.OPACITY] = hf[step + P.OPACITY];
+          params[GroupParams.BLUR] = hf[step + P.BLUR_OFFSET];
           device.draw('group', { uniforms: device.uniforms(params), tex0: this._planTarget(hu[step + P.SRC]) }, 6);
           done.draws++;
           break;

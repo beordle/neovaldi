@@ -35,6 +35,11 @@ export interface OpticalAttributes {
    */
   tiltX?: number;
   tiltY?: number;
+  /**
+   * Draws the element and what is in it out of focus, each point spread this many points. The
+   * glasses in it stay sharp. Inside an element that is faded or blurred itself it has no effect.
+   */
+  contentBlur?: number;
 }
 
 /** Refraction, blur and highlight parameters of a liquid glass surface. */

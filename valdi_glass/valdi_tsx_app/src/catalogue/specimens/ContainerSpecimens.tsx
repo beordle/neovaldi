@@ -32,7 +32,6 @@ const OVERLAY_TRIGGERS: OverlayTrigger[] = [
   { title: '操作列表', caption: 'bottom · 压暗', open: actions => actions.present('actionSheet') },
   { title: '推入页', caption: 'right · slide', open: actions => actions.present('navDetail') },
   { title: '下拉菜单', caption: 'free · 压暗', anchored: true, open: (actions, anchor) => actions.present('pullMenu', anchor) },
-  { title: '气泡菜单', caption: 'free · 挂在按钮上', anchored: true, open: (actions, anchor) => actions.present('menu', anchor) },
   { title: '横幅', caption: 'top · 非模态', open: actions => actions.toggleBanner() },
   { title: '提示条', caption: 'bottom · 非模态', open: actions => actions.showToast('组件目录：这是一条提示') },
 ];
@@ -206,6 +205,19 @@ export class GlassDeferredSpecimen extends StatefulComponent<{}, DeferredSpecime
         flexBasis={0}
       />
     </layout>;
+  }
+}
+
+// --- GlassMenuHost ---
+
+const MENU_HOST_NOTE = ['展馆的根上挂着一个，不在这一格里。', '「输入」类的 GlassMenuButton 长成的菜单', '就是它画的。'];
+
+export const GLASS_MENU_HOST_SPECIMEN_HEIGHT = noteHeight(MENU_HOST_NOTE.length);
+
+/** One for the app, as the select's is. */
+export class GlassMenuHostSpecimen extends Component<{}> {
+  onRender(): void {
+    <SpecimenNote lines={MENU_HOST_NOTE} />;
   }
 }
 

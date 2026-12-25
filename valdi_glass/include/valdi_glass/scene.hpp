@@ -361,8 +361,13 @@ struct GlassScene {
     std::vector<MeshGradientInstance> mesh_grads;
     std::vector<GradientInstance> gradients;
     std::vector<DrawBatch> batches;
-    // The opacity of each group; group g is entry g - 1.
-    std::vector<float> group_opacities;
+    // How the picture of a group is drawn: how opaque, and blurred over how many points (0: sharp).
+    struct GroupLook {
+        float opacity = 1.0f;
+        float blur = 0.0f;
+    };
+    // The look of each group; group g is entry g - 1.
+    std::vector<GroupLook> group_looks;
     uint32_t open_group = 0;
     CompositorLayer active_layer = CompositorLayer::Auto;
     bool seen_glass_in_auto = false;
@@ -410,15 +415,19 @@ struct GlassScene {
     // is never in a group: a glyph is given the opacity here, and for a glass, which fades in more
     // than its alpha, whoever pushes it multiplies in open_group_opacity(). It parts what comes
     // before it from what comes after: a group is as many pictures as it has runs of batches.
-    void begin_group(float opacity);
+    //
+    // With `blur`, the picture is drawn out of focus: each point of it spreads that many points.
+    void begin_group(float opacity, float blur = 0.0f);
     void end_group() { open_group = 0; }
     float open_group_opacity() const { return group_opacity(open_group); }
-    float group_opacity(uint32_t group) const {
-        return group != 0 && group <= group_opacities.size() ? group_opacities[group - 1] : 1.0f;
+    GroupLook group_look(uint32_t group) const {
+        return group != 0 && group <= group_looks.size() ? group_looks[group - 1] : GroupLook{};
     }
+    float group_opacity(uint32_t group) const { return group_look(group).opacity; }
+    float group_blur(uint32_t group) const { return group_look(group).blur; }
     // Gives the opacity of a group to the instances themselves in each run where that looks the
-    // same, because nothing in it lies over anything else, and saves a renderer the picture. With
-    // `all`, everywhere, for a renderer that cannot make one.
+    // same, because nothing in it lies over anything else and it is not blurred, and saves a
+    // renderer the picture. With `all`, everywhere, for a renderer that cannot make one.
     void dissolve_groups(bool all = false);
     // Universal spatial batch coalescer: merges non-overlapping consecutive batches of identical kind & layer.
     void coalesce_disjoint_batches();

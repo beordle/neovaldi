@@ -243,12 +243,12 @@ const valdi_glass::GlyphEntry* blurredGlyph(const SkTypeface& typeface,
                                  blurred.data());
 }
 
-// The group of the scene a faded layer and what is in it are pushed into, while this lives. Groups do
+// The group of the scene a faded or blurred layer and what is in it are pushed into, while this lives. Groups do
 // not nest: inside one, the opacity of a layer goes to each thing in it.
 struct FadingLayer {
-    FadingLayer(valdi_glass::GlassScene& scene, float own, float inherited) : _scene(scene) {
-        _opened = own < 0.999f && scene.open_group == 0;
-        if (_opened) scene.begin_group(own);
+    FadingLayer(valdi_glass::GlassScene& scene, float own, float inherited, float blur) : _scene(scene) {
+        _opened = (own < 0.999f || blur > 0.0f) && scene.open_group == 0;
+        if (_opened) scene.begin_group(own, blur);
         content = _opened ? inherited : inherited * own;
     }
     ~FadingLayer() {
@@ -772,7 +772,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     const float own = layer.getOpacity();
     if (parent.opacity * own * _scene.open_group_opacity() <= 0.001f) return;
     // A layer that is faded fades as one with what is in it.
-    const FadingLayer fading(_scene, own, parent.opacity);
+    const FadingLayer fading(_scene, own, parent.opacity, layer.optical().content_blur);
     const InCompositorLayer in(_scene, layer.optical().compositor_layer);
 
     Place at = parent;
@@ -879,7 +879,7 @@ void SceneWriter::drawFusedGlass(Layer& parent, size_t first, size_t end, const 
         ++within.glassDepth;
         if (member->clipsToBounds()) within.clip = clipToBox(*member, within);
         if (member->optical().vibrancy != 0) within.vibrancy = member->optical().vibrancy;
-        const FadingLayer fading(_scene, member->getOpacity(), inside.opacity);
+        const FadingLayer fading(_scene, member->getOpacity(), inside.opacity, member->optical().content_blur);
         within.opacity = fading.content;
         drawChildren(*member, within);
     }

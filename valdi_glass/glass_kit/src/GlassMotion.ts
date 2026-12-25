@@ -31,6 +31,10 @@ export const GlassMotion = {
   open: spring(380, 28),
   /** A sheet, menu or banner leaving; firmer, so it does not bounce on the way out. */
   dismiss: spring(360, 32),
+  /** A button's glass growing into its menu. */
+  grow: spring(340, 29),
+  /** The menu's glass shrinking back: quicker, and a little past the button before it is one again. */
+  shrink: spring(640, 38),
   /** A dragged element coming to rest after release. */
   settle: spring(380, 26),
   /** A playful snap with visible overshoot, for liquid merges and pulses. */

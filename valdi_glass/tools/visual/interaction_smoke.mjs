@@ -78,7 +78,7 @@ const SECONDS = ms => `${(ms / 1000).toFixed(1)} s`;
 
 // --- The overlays ---
 
-const MENU_CARD = /^液态菜单/;
+const MENU_BUTTON = '打开液态菜单';
 
 const PHONE_DOCK = [
   opens('material-sheet', session => ({
@@ -113,13 +113,13 @@ const PHONE_DOCK = [
 
 const PHONE_CONTROLS = [
   opens('popover-menu', session => ({
-    open: () => session.tap(MENU_CARD),
+    open: () => session.tap(MENU_BUTTON),
     expect: ['关闭浮层菜单', '打开材质实验室', '切换至经典主题'],
     close: () => session.tap('关闭浮层菜单'),
   })),
   ['popover-menu-clear-of-the-dock', async (session, id) => {
     const dockTop = Math.min(...(await session.tree()).filter(node => ['控制', '控件', '弹窗', '列表', '互动'].includes(node.name) && node.role === 'radio').map(node => node.y));
-    await session.tap(MENU_CARD);
+    await session.tap(MENU_BUTTON);
     await session.waitFor(() => session.has('关闭浮层菜单'), 15000, 300, 'the popover menu');
     await session.settle(`${id}-open`);
     const items = (await session.tree()).filter(node => ['切换至极光主题', '切换至经典主题', '打开材质实验室', '关闭浮层菜单'].includes(node.name));
@@ -133,13 +133,13 @@ const PHONE_CONTROLS = [
     return `the menu's rows reach from ${top.toFixed(0)} to ${bottom.toFixed(0)}; the dock starts at ${dockTop.toFixed(0)}`;
   }],
   opens('popover-menu-tap-outside', session => ({
-    open: () => session.tap(MENU_CARD),
+    open: () => session.tap(MENU_BUTTON),
     expect: ['关闭浮层菜单'],
     close: () => session.tap('Liquid Glass'),
   })),
   opens('popover-menu-to-sheet', session => ({
     open: async () => {
-      await session.tap(MENU_CARD);
+      await session.tap(MENU_BUTTON);
       await session.waitFor(() => session.has('打开材质实验室'), 15000, 300, 'the popover menu');
       await session.settle();
       await session.tap('打开材质实验室');
@@ -148,7 +148,7 @@ const PHONE_CONTROLS = [
     close: () => session.tap('完成'),
   })),
   opens('popover-menu-tab-switch', session => ({
-    open: () => session.tap(MENU_CARD),
+    open: () => session.tap(MENU_BUTTON),
     expect: ['关闭浮层菜单'],
     // The menu does not outlive the page it was opened over. The dock is under the menu's
     // layer, which takes no touches outside the menu, so the tab is tapped where it is.
@@ -157,7 +157,7 @@ const PHONE_CONTROLS = [
       await session.tapAt(tabs.modals.x, tabs.modals.y);
       await session.settle();
       await session.tapAt(tabs.controls.x, tabs.controls.y);
-      await session.waitFor(() => session.has(MENU_CARD), 15000, 300, 'the controls tab to come back');
+      await session.waitFor(() => session.has(MENU_BUTTON), 15000, 300, 'the controls tab to come back');
     },
   })),
   opens('dock-minimize', session => ({
@@ -277,9 +277,9 @@ const CATALOGUE_OVERLAYS = (() => {
       close: () => session.tap(session.viewport.touch ? 'Liquid Glass' : 'Valdi TSX'),
     })),
     opens('popover-menu', session => ({
-      open: opener(session, '打开气泡菜单'),
-      expect: ['关闭浮层菜单', '打开材质实验室'],
-      close: () => session.tap('关闭浮层菜单'),
+      open: opener(session, '目录样品：打开菜单'),
+      expect: ['收藏', '收起菜单'],
+      close: () => session.tap('收起菜单'),
     })),
     shows('banner', session => ({
       open: opener(session, '打开横幅'),

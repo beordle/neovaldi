@@ -275,6 +275,7 @@ private:
         PixelRect bounds;
     };
     bool draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, const DrawInto& into);
+    PixelRect spread(PixelRect rect, double pad) const;
     PixelRect batches_bounds(const GlassScene& scene, size_t first, size_t end, const DrawInto& into) const;
     PixelRect instance_bounds(const GlassScene& scene, BatchKind kind, uint32_t index) const;
     bool batch_reaches_target(const GlassScene& scene, const DrawBatch& batch) const;

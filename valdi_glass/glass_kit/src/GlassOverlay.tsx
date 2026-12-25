@@ -20,7 +20,7 @@ const REVERSE_DRAG_LIMIT = 60;
 
 export type GlassOverlayPlacement = 'center' | 'bottom' | 'top' | 'left' | 'right' | 'free';
 
-export type GlassOverlayTransition = 'fade' | 'slide';
+export type GlassOverlayTransition = 'fade' | 'slide' | 'none';
 
 export interface GlassOverlayViewModel {
   open: boolean;
@@ -55,7 +55,8 @@ export interface GlassOverlayViewModel {
   edgeInset?: number;
   /**
    * How the content arrives and leaves. `fade` fades it over a short travel. `slide` moves it in
-   * whole from beyond the edge it is placed against, as a sheet or a banner does. Defaults to
+   * whole from beyond the edge it is placed against, as a sheet or a banner does. `none` leaves
+   * it to the content, which stays in place and in sight for as long as it is given. Defaults to
    * `fade`.
    */
   transition?: GlassOverlayTransition;
@@ -172,7 +173,7 @@ export class GlassOverlay extends StatefulComponent<GlassOverlayViewModel, Glass
   /** How far the closed content sits from its place; undefined for a slide not yet measured. */
   private closedTravel(): number | undefined {
     const { travel, transition } = this.viewModel;
-    if (this.state.still) {
+    if (this.state.still || transition === 'none') {
       return 0;
     }
     if (travel !== undefined) {
@@ -192,7 +193,7 @@ export class GlassOverlay extends StatefulComponent<GlassOverlayViewModel, Glass
     const modal = this.viewModel.modal ?? true;
     const travel = this.closedTravel();
     const offset = (open ? this.state.dragOffset : travel ?? 0) * this.direction;
-    const visible = open || (this.viewModel.transition === 'slide' && travel !== undefined && !this.state.still);
+    const visible = open || this.viewModel.transition === 'none' || (this.viewModel.transition === 'slide' && travel !== undefined && !this.state.still);
     const handlers = dragToDismiss ? this.drag.handlers : undefined;
 
     <view

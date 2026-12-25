@@ -5,6 +5,8 @@ import { GlassKeyboardProvider, GlassKeyboardStore } from 'glass_kit/src/GlassKe
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { GlassPager } from 'glass_kit/src/GlassPager';
+import { GlassMenuHost } from 'glass_kit/src/GlassMenuHost';
+import { GlassMenuProvider, GlassMenuStore } from 'glass_kit/src/GlassMenuStore';
 import { GlassSelectHost } from 'glass_kit/src/GlassSelectHost';
 import { GlassSelectProvider, GlassSelectStore } from 'glass_kit/src/GlassSelectStore';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
@@ -104,7 +106,6 @@ interface TahoeGlassState {
 /** The spring an overlay arrives on if it is not `GlassMotion.open`. */
 const OVERLAY_ARRIVAL: Partial<Record<OverlayId, SpringAnimationOptions>> = {
   sheet: GlassMotion.settle,
-  menu: GlassMotion.select,
 };
 
 /**
@@ -174,18 +175,13 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly displaySettingsStore = new DisplaySettingsStore();
   private readonly loupeStore = new LoupeStore();
   private readonly selectStore = new GlassSelectStore();
-  /** How far each page is scrolled. Kept out of the state: only the popover menu's anchor follows it, when the menu is presented. */
-  private readonly pageScrollY: { [page: string]: number | undefined } = {};
+  private readonly menuStore = new GlassMenuStore();
 
   /** The page showing: the active tab's, or the catalogue while the controls tab shows it. */
   private activePage(): string {
     const { activeTab, catalogueOpen } = this.state;
     return activeTab === CONTROLS_TAB && catalogueOpen ? CATALOGUE_PAGE : PAGES[activeTab];
   }
-
-  private onPageScroll = (page: string, y: number): void => {
-    this.pageScrollY[page] = y;
-  };
 
   private onRootLayout = (frame: ElementFrame): void => {
     if (frame.width !== this.state.rootWidth || frame.height !== this.state.rootHeight) {
@@ -361,16 +357,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   };
 
   // --- Navigation and dock (the controls animate the change themselves) ---
-  /** The presented overlay, unless it is the popover menu, which does not outlive the page it was opened over. */
-  private presentedWithoutMenu(): OverlayId | undefined {
-    const { presentedOverlay } = this.state;
-    return presentedOverlay === 'menu' ? undefined : presentedOverlay;
-  }
-
   private onSelectTab = (index: number): void => {
-    if (this.state.presentedOverlay === 'menu') {
-      this.dismiss(GlassMotion.select);
-    }
     // The page changes at once: only the dock's lens travels.
     this.setState({ activeTab: index });
   };
@@ -390,9 +377,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   };
 
   private onChangeCatalogueOpen = (catalogueOpen: boolean): void => {
-    if (this.state.presentedOverlay === 'menu') {
-      this.dismiss(GlassMotion.select);
-    }
     // The page changes at once, as it does for a tab.
     this.setState({ catalogueOpen });
   };
@@ -414,7 +398,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   };
 
   private onOpenSearch = (): void => {
-    this.animateSpring({ searchExpanded: true, presentedOverlay: this.presentedWithoutMenu() }, GlassMotion.open);
+    this.animateSpring({ searchExpanded: true }, GlassMotion.open);
   };
 
   private onCloseSearch = (): void => {
@@ -457,7 +441,9 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
                   <LoupeProvider value={this.loupeStore}>
                     <ThemeSelectionProvider value={this.themeSelectionStore}>
                       <GlassSelectProvider value={this.selectStore}>
-                        {this.viewModel?.compact ? this.renderCompact() : this.renderDesktop()}
+                        <GlassMenuProvider value={this.menuStore}>
+                          {this.viewModel?.compact ? this.renderCompact() : this.renderDesktop()}
+                        </GlassMenuProvider>
                       </GlassSelectProvider>
                     </ThemeSelectionProvider>
                   </LoupeProvider>
@@ -488,17 +474,16 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         onChangeCustomRecipe={this.onChangeCustomRecipe}
         onChangeCatalogueOpen={this.onChangeCatalogueOpen}
       />
-      {this.renderOverlays(insets, 0, false)}
+      {this.renderOverlays(insets, false)}
       <GlassFocusRing />
     </view>;
   }
 
   /** The overlay host, which both layouts mount last so that it covers them. */
-  private renderOverlays(insets: LayoutInsets, pageScrollY: number, docked: boolean): void {
+  private renderOverlays(insets: LayoutInsets, docked: boolean): void {
     const s = this.state;
     <GalleryOverlays
       insets={insets}
-      pageScrollY={pageScrollY}
       presented={s.presentedOverlay}
       anchors={s.overlayAnchors}
       rootWidth={s.rootWidth}
@@ -506,7 +491,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       banner={s.banner}
       toast={s.toast}
       docked={docked}
-      onPresent={this.present}
       onDismiss={this.dismiss}
       onShowBanner={this.showBanner}
       onDismissBanner={this.onDismissBanner}
@@ -532,6 +516,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         onToggleBanner={this.onToggleBanner}
       />
       <GlassSelectHost top={top} bottom={bottom} side={side} />
+      <GlassMenuHost top={top} bottom={bottom} side={side} />
     </OpticalView>;
   }
 
@@ -578,7 +563,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         onToggleSheet={this.onToggleSheet}
         onReselectTab={this.onReselectTab}
       />
-      {this.renderOverlays(insets, this.pageScrollY[this.activePage()] ?? 0, true)}
+      {this.renderOverlays(insets, true)}
       <GlassFocusRing />
     </view>;
   }
@@ -598,7 +583,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       paddingLeft={PAGE_MARGIN}
       paddingRight={PAGE_MARGIN}
       paddingBottom={insets.dockBottom + DOCK_HEIGHT + DOCK_CLEARANCE_GAP}
-      onScroll={this.onPageScroll}
     >
       <slotted slot="controlCenter">
         <GalleryHeader onSelectTheme={this.onSelectTheme} />
@@ -618,9 +602,9 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
         <ControlsTab
           memory={memory}
           tabMinimized={s.tabMinimized}
-          menuOpen={s.presentedOverlay === 'menu'}
           onToggleDockMinimized={this.onToggleDockMinimized}
           onToggleOverlay={this.toggle}
+          onSelectTheme={this.onSelectTheme}
         />
       </slotted>
       <slotted slot="modals">
