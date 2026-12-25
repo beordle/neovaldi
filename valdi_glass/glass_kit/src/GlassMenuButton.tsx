@@ -36,7 +36,10 @@ export class GlassMenuButton extends Component<GlassMenuButtonViewModel> {
   }
 
   private onTap = (event: TouchEvent): void => {
-    const { icon, items } = this.viewModel;
+    const { icon, items, enabled } = this.viewModel;
+    if (enabled === false) {
+      return;
+    }
     const size = this.size;
     this.menus.store?.present(this, anchorOfTap(event, { width: size, height: size }), { icon, iconSize: iconButtonIconSize(size) }, items);
   };
@@ -52,9 +55,13 @@ export class GlassMenuButton extends Component<GlassMenuButtonViewModel> {
 
   onRender(): void {
     const { icon, accessibilityLabel, enabled, glassMaterial, theme } = this.viewModel;
-    this.menus.read();
-    <layout>
-      <view opacity={this.menus.store?.isOutFor(this) ? 0 : 1}>
+    const menu = this.menus.read();
+    const out = menu !== undefined && menu.source === this;
+    // The glass looks like the button again long before it has come to rest and the button is there
+    // in its place. A tap in that time finds nothing in here but this view, which turns the glass
+    // round. It is there at all times, so that no tap is lost with the change from one to the other.
+    <view accessibilityNavigation="passthrough" onTap={this.onTap}>
+      <view opacity={out ? 0 : 1}>
         <GlassIconButton
           icon={icon}
           size={this.size}
@@ -65,6 +72,6 @@ export class GlassMenuButton extends Component<GlassMenuButtonViewModel> {
           onTap={this.onTap}
         />
       </view>
-    </layout>;
+    </view>;
   }
 }
