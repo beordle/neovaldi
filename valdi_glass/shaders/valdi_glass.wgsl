@@ -1234,7 +1234,8 @@ fn var_blur_fs(in: VarBlurOut) -> @location(0) vec4<f32> {
     }
     let gdir = in.grad.zw - in.grad.xy;
     let proj = clamp(dot(in.local_uv - in.grad.xy, gdir) / max(dot(gdir, gdir), 1e-4), 0.0, 1.0);
-    let mask = pow(smoothstep(1.0, 0.0, proj), 1.35);
+    // MSL/WGSL smoothstep(edge0, edge1, x) is undefined when edge0 >= edge1 (Apple GPU collapses it to a hard 0/1 step).
+    let mask = pow(1.0 - smoothstep(0.0, 1.0, proj), 1.35);
     // 1) Exact piecewise inverse of apple_blur_radius_to_lod -> linear radius -> perceptual log2 LOD
     let max_lod = clamp(in.params.x, 0.0, 3.0);
     let base_r = select(pow(2.0, max_lod), (pow(2.0, max_lod) - 1.0) * 2.0, max_lod < 1.0);
