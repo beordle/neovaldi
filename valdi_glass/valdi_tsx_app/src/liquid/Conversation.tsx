@@ -9,6 +9,7 @@ import { PassagePulls } from '../chat/ChatPassage';
 import { ChatPalette } from '../chat/ChatPalette';
 import { Passage, ReadingMap } from '../chat/ReadingMap';
 import { MARGIN } from './LiquidGeometry';
+import { readerSpoke, readerTurnedBack } from './Reader';
 
 /** Where the reader is in the conversation. */
 export interface ConversationPosition {
@@ -48,11 +49,6 @@ const OPENING_DISTANCE = 460;
 /** Within this of the end, a new message is scrolled to. */
 const NEAR_END = 90;
 
-/** Whether what was added holds something the reader said. */
-export function readerSpoke(before: readonly ChatEntry[], after: readonly ChatEntry[]): boolean {
-  return after.slice(before.length).some(entry => entry.kind === 'sent');
-}
-
 /** The page of messages, on the content layer, telling its owner where the reader is. */
 export class Conversation extends Component<ConversationViewModel> {
   private readonly activity = new GlassScrollActivity(this);
@@ -86,6 +82,9 @@ export class Conversation extends Component<ConversationViewModel> {
 
   private moved(offset: number): void {
     if (!this.opening && offset !== this.offset) {
+      if (readerTurnedBack(this.offset, offset, this.maxOffset)) {
+        this.following = false;
+      }
       this.offset = offset;
       this.tell();
     }
