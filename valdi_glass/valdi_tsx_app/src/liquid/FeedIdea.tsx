@@ -58,6 +58,7 @@ export class FeedIdea extends LiquidIdea<FeedState> {
   };
 
   onCreate(): void {
+    super.onCreate();
     this.viewModel.takePulls(this.pulls);
   }
 
@@ -67,14 +68,15 @@ export class FeedIdea extends LiquidIdea<FeedState> {
 
   /** Makes a drop of the passage `key`, where it is on the page. */
   private condense(key: string): number | undefined {
-    const passage = this.viewModel.passages.find(candidate => candidate.key === key);
+    const { passages, offset } = this.viewModel.place.current;
+    const passage = passages.find(candidate => candidate.key === key);
     if (passage === undefined) {
       return undefined;
     }
     const id = this.nextId++;
     const titles = [passage.title];
     const width = dropWidth(shortened(passage.title, 6));
-    const rect = rectAt(56 + width / 2, passage.y - this.viewModel.offset + 14, width, HEIGHT);
+    const rect = rectAt(56 + width / 2, passage.y - offset + 14, width, HEIGHT);
     this.put({ morsels: [...this.state.morsels, { id, titles, rect, eaten: false }] });
     return id;
   }

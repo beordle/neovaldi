@@ -8,7 +8,7 @@ import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { ChatEntry } from '../chat/ChatContent';
 import { chatPalette } from '../chat/ChatPalette';
-import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosition } from '../liquid/Conversation';
+import { Conversation, ConversationHandle, ConversationPlace } from '../liquid/Conversation';
 import { HEADER_HEIGHT, LiquidHeader } from '../liquid/LiquidHeader';
 import { LiquidStage, motherRect } from '../liquid/LiquidGeometry';
 import { liquidSurfaces, SurfaceKind } from '../liquid/LiquidSurface';
@@ -33,7 +33,6 @@ interface ConsoleScreenState {
   passage: PassageStyle;
   /** The header shows what can be tried out. */
   trying: boolean;
-  position: ConversationPosition;
   said: readonly ChatEntry[];
 }
 
@@ -72,7 +71,6 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
     slow: false,
     surface: 'mixed',
     passage: 'draw',
-    position: CONVERSATION_START,
     trying: true,
     said: CONSOLE_TABS[0].entries,
   };
@@ -85,7 +83,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
       this.setState({ width: frame.width, height: frame.height });
     }
   };
-  private onMoved = (position: ConversationPosition): void => this.setState({ position });
+  private readonly place = new ConversationPlace();
   private say = (entry: ChatEntry): void => this.setState({ said: [...this.state.said, entry] });
   private jumpToEnd = (): void => this.handle.jumpToEnd?.();
   private takePulls = (): void => undefined;
@@ -114,7 +112,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
   }
 
   onRender(): void {
-    const { width, height, tab, dark, slow, surface, said, position, keyboardInset } = this.state;
+    const { width, height, tab, dark, slow, surface, said, keyboardInset } = this.state;
     const palette = chatPalette(dark);
     const top = Math.max(12, (this.viewModel?.safeAreaTop ?? 0) + 6);
     const headerEnd = top + HEADER_HEIGHT + TRIALS_HEIGHT;
@@ -148,7 +146,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
             contentEnd={contentEnd}
             fromTop={tab !== 0}
             handle={this.handle}
-            onMoved={this.onMoved}
+            place={this.place}
           />
           <OpticalView compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
             {width > 0 && height > 0 ? (
@@ -157,7 +155,7 @@ export class ConsoleScreen extends StatefulComponent<ConsoleScreenViewModel, Con
                 palette={palette}
                 surfaces={liquidSurfaces(surface, palette)}
                 slowness={slow ? SLOWNESS : 1}
-                {...position}
+                place={this.place}
                 say={this.say}
                 jumpToEnd={this.jumpToEnd}
                 takePulls={this.takePulls}

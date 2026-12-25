@@ -10,7 +10,7 @@ import { ElementFrame } from 'valdi_tsx/src/Geometry';
 import { CHAT_TABS, ChatEntry } from '../chat/ChatContent';
 import { PassagePulls } from '../chat/ChatPassage';
 import { chatPalette } from '../chat/ChatPalette';
-import { Conversation, CONVERSATION_START, ConversationHandle, ConversationPosition } from './Conversation';
+import { Conversation, ConversationHandle, ConversationPlace } from './Conversation';
 import { liquidSurfaces } from './LiquidSurface';
 import { DripIdea } from './DripIdea';
 import { FeedIdea } from './FeedIdea';
@@ -35,7 +35,6 @@ interface LiquidScreenState {
   idea: number;
   dark: boolean;
   slow: boolean;
-  position: ConversationPosition;
   said: readonly ChatEntry[];
 }
 
@@ -69,7 +68,6 @@ export class LiquidScreen extends StatefulComponent<LiquidScreenViewModel, Liqui
     idea: 0,
     dark: true,
     slow: false,
-    position: CONVERSATION_START,
     said: CHAT_TABS[0].entries,
   };
 
@@ -89,7 +87,7 @@ export class LiquidScreen extends StatefulComponent<LiquidScreenViewModel, Liqui
 
   private readonly handle: ConversationHandle = {};
   private jumpToEnd = (): void => this.handle.jumpToEnd?.();
-  private onMoved = (position: ConversationPosition): void => this.setState({ position });
+  private readonly place = new ConversationPlace();
 
   private onRootLayout = (frame: ElementFrame): void => {
     if (frame.width !== this.state.width || frame.height !== this.state.height) {
@@ -114,7 +112,7 @@ export class LiquidScreen extends StatefulComponent<LiquidScreenViewModel, Liqui
   }
 
   onRender(): void {
-    const { width, height, idea, dark, slow, said, position, keyboardInset } = this.state;
+    const { width, height, idea, dark, slow, said, keyboardInset } = this.state;
     const palette = chatPalette(dark);
     const top = Math.max(12, (this.viewModel?.safeAreaTop ?? 0) + 6);
     const headerEnd = top + HEADER_HEIGHT + BODY_HEIGHT;
@@ -148,7 +146,7 @@ export class LiquidScreen extends StatefulComponent<LiquidScreenViewModel, Liqui
             contentEnd={contentEnd}
             pulls={this.pulls}
             handle={this.handle}
-            onMoved={this.onMoved}
+            place={this.place}
           />
           <OpticalView compositorLayer="overlay" position="absolute" left={0} top={0} width="100%" height="100%">
             {width > 0 && height > 0
@@ -157,7 +155,7 @@ export class LiquidScreen extends StatefulComponent<LiquidScreenViewModel, Liqui
                   palette,
                   surfaces: liquidSurfaces('glass', palette),
                   slowness: slow ? SLOWNESS : 1,
-                  ...position,
+                  place: this.place,
                   say: this.say,
                   jumpToEnd: this.jumpToEnd,
                   takePulls: this.takePulls,

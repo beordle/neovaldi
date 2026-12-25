@@ -3,10 +3,13 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { demoReply } from '../chat/ChatContent';
 import { PassagePulls } from '../chat/ChatPassage';
 import { Passage } from '../chat/ReadingMap';
+import { ConversationPosition } from './Conversation';
 import { insideOf, MARGIN, Rect, shortened } from './LiquidGeometry';
-import { LiquidIdea, LiquidIdeaState, LiquidIdeaViewModel } from './LiquidIdea';
+import { LiquidIdea, LiquidIdeaState } from './LiquidIdea';
 
 interface PointState extends LiquidIdeaState {
+  /** Where the reader is, which the tentacles are drawn from. */
+  at?: ConversationPosition;
   /** What the left tentacle points at. */
   target?: string;
   /** A second passage, tapped to be compared with the first. */
@@ -37,17 +40,22 @@ export class PointIdea extends LiquidIdea<PointState> {
   };
 
   onCreate(): void {
+    super.onCreate();
     this.viewModel.takePulls(this.pulls);
-    this.put({ target: this.viewModel.read?.key });
   }
 
   onDestroy(): void {
     this.viewModel.takePulls(undefined);
   }
 
-  onViewModelUpdate(previous?: LiquidIdeaViewModel): void {
-    const key = this.viewModel.read?.key;
-    if (previous !== undefined && key !== undefined && key !== this.state.target) {
+  protected onRead(at: ConversationPosition, before?: ConversationPosition): void {
+    const key = at.read?.key;
+    if (before === undefined) {
+      this.put({ at, target: key });
+      return;
+    }
+    this.put({ at });
+    if (key !== undefined && key !== this.state.target) {
       this.flow({ target: key });
     }
   }
@@ -56,7 +64,7 @@ export class PointIdea extends LiquidIdea<PointState> {
     const { cut, target, second } = this.state;
     const about = cut ? undefined : [target, second].map(key => this.passage(key)?.title).filter(title => title !== undefined).join(' 和 ');
     // The agent reads what is on the screen, one passage after another, and shows where it is.
-    const visible = this.viewModel.passages.filter(passage => this.isVisible(passage));
+    const visible = this.viewModel.place.current.passages.filter(passage => this.isVisible(passage));
     this.play(this.agent, [
       ...visible.map((passage): readonly [number, () => void] => [
         800,
@@ -73,17 +81,18 @@ export class PointIdea extends LiquidIdea<PointState> {
   private onCut = (): void => this.flow({ cut: !this.state.cut, second: undefined }, GlassMotion.bouncy);
 
   private passage(key: string | undefined): Passage | undefined {
-    return key === undefined ? undefined : this.viewModel.passages.find(passage => passage.key === key);
+    return key === undefined ? undefined : this.state.at?.passages.find(passage => passage.key === key);
   }
 
   private isVisible(passage: Passage): boolean {
-    const y = passage.y - this.viewModel.offset;
+    const y = passage.y - this.viewModel.place.current.offset;
     return y > this.viewModel.stage.top && y < this.mother.top - 30;
   }
 
   /** From inside the composer up to the passage, or inside it if there is none to point at. */
   private tentacle(left: number, key: string | undefined): Rect {
-    const { stage, offset } = this.viewModel;
+    const { stage } = this.viewModel;
+    const offset = this.state.at?.offset ?? 0;
     const mother = this.mother;
     const passage = this.passage(key);
     const foot = mother.top + mother.height / 2;

@@ -1,4 +1,5 @@
 import { GlassScrollActivity } from 'glass_kit/src/GlassInteraction';
+import { GlassStore } from 'glass_kit/src/GlassStore';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
 import { ElementRef } from 'valdi_core/src/ElementRef';
@@ -9,7 +10,6 @@ import { PassagePulls } from '../chat/ChatPassage';
 import { ChatPalette } from '../chat/ChatPalette';
 import { Passage, ReadingMap } from '../chat/ReadingMap';
 import { MARGIN } from './LiquidGeometry';
-import { readerSpoke, readerTurnedBack } from './Reader';
 
 /** Where the reader is in the conversation. */
 export interface ConversationPosition {
@@ -21,7 +21,16 @@ export interface ConversationPosition {
   read?: Passage;
 }
 
-export const CONVERSATION_START: ConversationPosition = { offset: 0, maxOffset: 0, passages: [] };
+/**
+ * Where the reader is now. The conversation sets it and whoever goes by it subscribes. It changes
+ * with every frame of a scroll, so it is nobody's view model or state who does not draw it: the
+ * screen and all that floats over the page would render again for each of those frames.
+ */
+export class ConversationPlace extends GlassStore<ConversationPosition> {
+  constructor() {
+    super({ offset: 0, maxOffset: 0, passages: [] });
+  }
+}
 
 /** What the owner of a conversation can have it do; filled in while it is shown. */
 export interface ConversationHandle {
@@ -41,7 +50,8 @@ export interface ConversationViewModel {
   fromTop?: boolean;
   pulls?: PassagePulls;
   handle?: ConversationHandle;
-  onMoved: (position: ConversationPosition) => void;
+  /** Kept at where the reader is. */
+  place: ConversationPlace;
 }
 
 /** How far above the newest message it opens, so that it can be moved both ways. */
@@ -49,7 +59,12 @@ const OPENING_DISTANCE = 460;
 /** Within this of the end, a new message is scrolled to. */
 const NEAR_END = 90;
 
-/** The page of messages, on the content layer, telling its owner where the reader is. */
+/** Whether what was added holds something the reader said. */
+export function readerSpoke(before: readonly ChatEntry[], after: readonly ChatEntry[]): boolean {
+  return after.slice(before.length).some(entry => entry.kind === 'sent');
+}
+
+/** The page of messages, on the content layer, saying where the reader is. */
 export class Conversation extends Component<ConversationViewModel> {
   private readonly activity = new GlassScrollActivity(this);
   private readonly scroll = new ElementRef<ScrollViewInteractive>();
@@ -82,7 +97,9 @@ export class Conversation extends Component<ConversationViewModel> {
 
   private moved(offset: number): void {
     if (!this.opening && offset !== this.offset) {
-      if (readerTurnedBack(this.offset, offset, this.maxOffset)) {
+      // Being taken along only goes down, so going back up is the reader's, with a wheel as with a
+      // finger. Coming back from having been stretched past the end is not.
+      if (offset < Math.min(this.offset, this.maxOffset)) {
         this.following = false;
       }
       this.offset = offset;
@@ -91,9 +108,9 @@ export class Conversation extends Component<ConversationViewModel> {
   }
 
   private tell(): void {
-    const { height, onMoved } = this.viewModel;
+    const { height, place } = this.viewModel;
     const { offset, maxOffset } = this;
-    onMoved({ offset, maxOffset, passages: this.map.all, read: this.map.readAt(offset, height) });
+    place.set({ offset, maxOffset, passages: this.map.all, read: this.map.readAt(offset, height) });
   }
 
   private scrollTo(y: number, animated: boolean): void {

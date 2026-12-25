@@ -10,11 +10,23 @@ export type DropRole = 'read' | 'handled';
 
 export type LiquidSurfaces = Readonly<Record<DropRole, LiquidGlassOptics>>;
 
+const made = new Map<ChatPalette, Partial<Record<SurfaceKind, LiquidSurfaces>>>();
+
+/** What the drops of `kind` are made of. The same object every time, as the palette is, so that nothing renders for it. */
+export function liquidSurfaces(kind: SurfaceKind, palette: ChatPalette): LiquidSurfaces {
+  let ofPalette = made.get(palette);
+  if (ofPalette === undefined) {
+    ofPalette = {};
+    made.set(palette, ofPalette);
+  }
+  return (ofPalette[kind] ??= surfacesOf(kind, palette));
+}
+
 /**
  * Every surface gives a value to the same attributes, since a drop that changes surface keeps an
  * attribute it is no longer given.
  */
-export function liquidSurfaces(kind: SurfaceKind, palette: ChatPalette): LiquidSurfaces {
+function surfacesOf(kind: SurfaceKind, palette: ChatPalette): LiquidSurfaces {
   const glass: LiquidGlassOptics = {
     ...GlassMaterials.chrome,
     glassTint: palette.theme.chromeTint,

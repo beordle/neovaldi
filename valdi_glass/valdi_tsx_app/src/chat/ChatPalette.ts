@@ -34,8 +34,7 @@ const GROUND_BODY = 0.56;
 
 const named = (label: string): GalleryTheme => GALLERY_THEMES.find(theme => theme.shortLabel === label) ?? GALLERY_THEMES[0];
 
-/** The gallery's aurora in the dark, and the classic glass in the light. */
-export function chatPalette(dark: boolean): ChatPalette {
+function paletteOf(dark: boolean): ChatPalette {
   const theme = glassThemeOf(dark ? named('极光').pair.dark : named('经典').pair.light);
   return {
     theme,
@@ -52,4 +51,16 @@ export function chatPalette(dark: boolean): ChatPalette {
     onCare: theme.onWarning,
     chosen: theme.platterFill,
   };
+}
+
+let darkPalette: ChatPalette | undefined;
+let lightPalette: ChatPalette | undefined;
+
+/**
+ * The gallery's aurora in the dark, and the classic glass in the light. Made when first asked for,
+ * and the same object every time after: it is handed down through every component, and a new one
+ * would have all of them render again.
+ */
+export function chatPalette(dark: boolean): ChatPalette {
+  return dark ? (darkPalette ??= paletteOf(true)) : (lightPalette ??= paletteOf(false));
 }
