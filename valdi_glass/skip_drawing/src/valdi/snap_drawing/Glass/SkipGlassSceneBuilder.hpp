@@ -37,7 +37,13 @@ public:
                     float viewportH,
                     float scaleFactor);
 
+    // Whether a scroll that shows in the scene built last was being dragged or running on.
+    bool scrollIsMoving() const {
+        return _scrollIsMoving;
+    }
+
 private:
+    bool _scrollIsMoving = false;
     float _pointerX = 0.28f;
     float _pointerY = 0.22f;
     uint32_t _reported = 0; // What has been said once in the log: what a picture asked for and is not drawn as asked.

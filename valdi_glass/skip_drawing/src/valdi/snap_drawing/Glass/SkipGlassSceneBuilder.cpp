@@ -676,7 +676,14 @@ public:
 
     void drawLayer(Layer& layer, const Place& parent);
 
+    // Whether a scroll among the layers drawn was moving.
+    bool scrollIsMoving() const {
+        return _scrollIsMoving;
+    }
+
 private:
+    bool _scrollIsMoving = false;
+
     void drawChildren(Layer& parent, const Place& inside);
     void drawFusedGlass(Layer& parent, size_t first, size_t end, const Place& inside);
 
@@ -731,6 +738,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     // dropped.
     const bool culled = isOutsideClip(d);
     if (culled && (clips || layer.getChildrenSize() == 0)) return;
+    if (scrollLayer != nullptr && scrollLayer->isActivelyScrolling()) _scrollIsMoving = true;
 
     uint32_t glass = 0;
     if (!culled) {
@@ -1429,8 +1437,11 @@ void SkipGlassSceneBuilder::buildScene(LayerRoot& root,
     outScene.pointer_y = _pointerY;
 
     const auto& content = root.getContentLayer();
+    _scrollIsMoving = false;
     if (content != nullptr) {
-        SceneWriter(outScene, atlas, _emojiSprites.get(), _reported).drawLayer(*content, Place{});
+        SceneWriter writer(outScene, atlas, _emojiSprites.get(), _reported);
+        writer.drawLayer(*content, Place{});
+        _scrollIsMoving = writer.scrollIsMoving();
     }
     outScene.dissolve_groups();
     outScene.coalesce_disjoint_batches();
