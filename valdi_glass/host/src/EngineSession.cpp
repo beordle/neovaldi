@@ -2016,6 +2016,52 @@ snap::drawing::Rect EngineSession::textInputFieldFrame() const {
     return _textInput->session()->getFieldFrame();
 }
 
+EngineSession::TextSelectionGeometry EngineSession::textInputSelectionGeometry() const {
+    assertEngineThread();
+    TextSelectionGeometry geom;
+    if (_tornDown || _textInput->session() == nullptr) {
+        return geom;
+    }
+    const auto session = _textInput->session();
+    const auto field = session->getFieldLayer();
+    if (field == nullptr) {
+        return geom;
+    }
+    const auto frame = session->getFieldFrame();
+    if (frame.isEmpty()) {
+        return geom;
+    }
+    const auto sel = field->getSelection();
+    geom.active = true;
+    geom.hasSelection = !sel.isEmpty();
+    geom.fieldFrame = frame;
+    geom.selection = TextRange{sel.start, sel.end};
+
+    const auto rects = field->getSelectionRects();
+    if (!rects.empty()) {
+        float minX = rects.front().left;
+        float minY = rects.front().top;
+        float maxX = rects.front().right;
+        float maxY = rects.front().bottom;
+        for (const auto& r : rects) {
+            minX = std::min(minX, r.left);
+            minY = std::min(minY, r.top);
+            maxX = std::max(maxX, r.right);
+            maxY = std::max(maxY, r.bottom);
+        }
+        geom.anchorRect = snap::drawing::Rect::makeLTRB(
+            frame.left + minX, frame.top + minY, frame.left + maxX, frame.top + maxY);
+        geom.startHandle = snap::drawing::Point::make(frame.left + rects.front().left, frame.top + rects.front().top);
+        geom.endHandle = snap::drawing::Point::make(frame.left + rects.back().right, frame.top + rects.back().bottom);
+    } else if (const auto caret = field->getCaretRect()) {
+        geom.anchorRect = snap::drawing::Rect::makeLTRB(
+            frame.left + caret->left, frame.top + caret->top, frame.left + caret->right, frame.top + caret->bottom);
+    } else {
+        geom.anchorRect = frame;
+    }
+    return geom;
+}
+
 int32_t EngineSession::textInputOffsetAt(float xPts, float yPts) const {
     assertEngineThread();
     if (_tornDown || _textInput->session() == nullptr) {

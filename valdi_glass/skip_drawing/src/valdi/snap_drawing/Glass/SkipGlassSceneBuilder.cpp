@@ -1134,12 +1134,36 @@ void SceneWriter::drawEditing(EditableTextLayer& field, const Place& inside) {
         bar.clip_id = inside.clip;
         _scene.push_quad(bar);
     };
+    const auto pushKnob = [&](float cx, float cy, float diameter, Color color) {
+        const float r = diameter * 0.5f;
+        valdi_glass::QuadInstance knob{};
+        valdi_glass::set_place(knob, inside.space.place({cx - r, cy - r, diameter, diameter}));
+        knob.radius = inside.space.length(r);
+        setFill(knob, snapColorToLinear(color, inside.opacity));
+        knob.squircle_n = 2.0f;
+        knob.clip_id = 0;
+        _scene.push_quad(knob);
+    };
     const Color caretColor = field.getCaretColor().value_or(Color::makeARGB(0xFF, 0x0A, 0x84, 0xFF));
     for (const auto& rect : field.getComposingUnderlineRects()) {
         pushBar(rect, 0.75f, field.getTextLayer().getTextColor(), 0.9f);
     }
-    for (const auto& rect : field.getSelectionRects()) {
+    const auto selectionRects = field.getSelectionRects();
+    for (const auto& rect : selectionRects) {
         pushBar(rect, 3.0f, caretColor, 0.32f);
+    }
+    if (!selectionRects.empty()) {
+        constexpr float kStemW = 2.0f;
+        constexpr float kKnobD = 10.0f;
+        constexpr float kKnobR = kKnobD * 0.5f;
+        const Rect& first = selectionRects.front();
+        const Rect& last = selectionRects.back();
+        // Start stem + top lollipop knob
+        pushBar(Rect::makeXYWH(first.x() - kStemW * 0.5f, first.y(), kStemW, first.height()), 1.0f, caretColor, 1.0f);
+        pushKnob(first.x(), first.y() - kKnobR + 1.0f, kKnobD, caretColor);
+        // End stem + bottom lollipop knob
+        pushBar(Rect::makeXYWH(last.right - kStemW * 0.5f, last.y(), kStemW, last.height()), 1.0f, caretColor, 1.0f);
+        pushKnob(last.right, last.bottom + kKnobR - 1.0f, kKnobD, caretColor);
     }
     if (const auto caret = field.getCaretRect()) {
         pushBar(*caret, 1.0f, caretColor, 1.0f);
