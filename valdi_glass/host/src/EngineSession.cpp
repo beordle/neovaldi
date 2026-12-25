@@ -1843,15 +1843,15 @@ struct AccessibilityWalk {
         }
         const auto frame = node.computeVisualFrameInRoot();
         const bool interactive = isInteractiveRole(entry.role);
-        if (interactive && entry.label.empty()) {
-            appendContent(node, entry.label, 0);
-        }
         const bool onSurface = clippedTo(frame, surfaceWidth, surfaceHeight).width > 0.0f &&
                                clippedTo(frame, surfaceWidth, surfaceHeight).height > 0.0f;
         const bool reached = interactive ? (touched(node, frame) || scrollReaches(node)) : onSurface;
         if (!reached) {
-            // Not there for anyone: under a modal surface, on a page that is away, off the edge.
+            // Not there for anyone: under a modal surface, off the edge.
             return;
+        }
+        if (interactive && entry.label.empty()) {
+            appendContent(node, entry.label, 0);
         }
         entry.id = static_cast<int32_t>(node.getRawId());
         if (auto parent = node.getParent(); parent != nullptr) {
