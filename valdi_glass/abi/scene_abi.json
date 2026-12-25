@@ -95,20 +95,8 @@
         "that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike."
       ],
       "values": [
-        { "name": "Full", "value": 0, "doc": "gradient, glow border and keycap shading" },
+        { "name": "Full", "value": 0, "doc": "gradient and keycap shading" },
         { "name": "Simple", "value": 1, "doc": "none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)" }
-      ]
-    },
-    {
-      "name": "QuadMode", "cpp": { "underlying": "uint32_t" }, "wgsl_prefix": "QUAD_MODE", "wgsl_operands": ["quad_mode"],
-      "doc": [
-        "What a quad draws, in the Mode bits of its flags. Whoever builds the scene says it; nothing downstream",
-        "works it out from a width, an angle or a curvature."
-      ],
-      "values": [
-        { "name": "Fill", "value": 0, "doc": "a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline" },
-        { "name": "Glow", "value": 1, "doc": "nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it" },
-        { "name": "Aura", "value": 2, "doc": "a Glow in the moving colours of the aura, as strong as `aura_power`, with the ring `aura_burst_*` describes" }
       ]
     },
     {
@@ -151,8 +139,7 @@
       "values": [
         { "name": "Pyramids", "value": 1, "doc": "the pyramids were created anew (first frame, resize, new device)" },
         { "name": "JfaFields", "value": 2, "doc": "the JFA fields were created anew (first frame, new device)" },
-        { "name": "Layers", "value": 4, "doc": "the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)" },
-        { "name": "SpriteTexture", "value": 8, "doc": "the texture that poly sprites without an external texture are drawn from was replaced by another (the colour glyph atlas, when the first colour glyph arrives)" }
+        { "name": "Layers", "value": 4, "doc": "the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)" }
       ]
     },
     {
@@ -234,8 +221,8 @@
 
   "bitfields": [
     {
-      "name": "GlassFlags", "carrier": "GlassInstance.is_nested", "cpp_prefix": "kGlass", "wgsl_prefix": "GLASS_FLAG",
-      "doc": "Layout of GlassInstance::is_nested (the name predates the other bits).",
+      "name": "GlassFlags", "carrier": "GlassInstance.flags", "cpp_prefix": "kGlass", "wgsl_prefix": "GLASS_FLAG",
+      "doc": "Layout of GlassInstance::flags.",
       "fields": [
         { "name": "Nested", "shift": 0, "bits": 1, "doc": "nested inside another glass or variable blur" },
         { "name": "Profile", "shift": 1, "bits": 3, "enum": "GlassProfile", "doc": "material profile" },
@@ -253,9 +240,8 @@
       "name": "QuadFlags", "carrier": "QuadInstance.flags", "cpp_prefix": "kQuad", "wgsl_prefix": "QUAD_FLAG",
       "doc": "Layout of QuadInstance::flags.",
       "fields": [
-        { "name": "Mode", "shift": 0, "bits": 2, "enum": "QuadMode", "doc": "what the quad draws" },
-        { "name": "DiagonalGradient", "shift": 2, "bits": 1, "doc": "a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom" },
-        { "name": "Keycap", "shift": 3, "bits": 1, "doc": "a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain" }
+        { "name": "DiagonalGradient", "shift": 0, "bits": 1, "doc": "the gradient runs from the top left corner to the bottom right; without it, from top to bottom" },
+        { "name": "Keycap", "shift": 1, "bits": 1, "doc": "shaded as a matte keycap: a moulded chamfer, a shallow dish and grain" }
       ]
     },
     {
@@ -285,7 +271,7 @@
       ]
     },
     {
-      "name": "QuadInstance", "role": "instance", "size": 112,
+      "name": "QuadInstance", "role": "instance", "size": 96,
       "fields": [
         { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
         { "name": "fill", "type": "vec4f", "cpp": ["fill_r", "fill_g", "fill_b", "fill_a"] },
@@ -295,9 +281,6 @@
         { "name": "squircle_n", "type": "f32" },
         { "name": "rotation", "type": "f32" },
         { "name": "edge_width", "type": "f32" },
-        { "name": "aura_burst_center", "type": "vec2f", "cpp": ["aura_burst_u", "aura_burst_v"] },
-        { "name": "aura_burst_radius", "type": "f32" },
-        { "name": "aura_power", "type": "f32" },
         { "name": "clip_id", "type": "u32" },
         { "name": "flags", "type": "u32" },
         { "name": "corners", "type": "u32" },
@@ -366,7 +349,7 @@
         { "name": "outer_stroke_alpha", "type": "f32" },
         { "name": "vel_x", "type": "f32" },
         { "name": "vel_y", "type": "f32" },
-        { "name": "is_nested", "type": "u32" },
+        { "name": "flags", "type": "u32" },
         { "name": "clip_id", "type": "u32" },
         { "name": "roughness", "type": "f32" },
         { "name": "body_inset", "type": "f32" },
@@ -443,7 +426,7 @@
         { "name": "viewport_pts", "type": "vec2f" },
         { "name": "inv_viewport_pts", "type": "vec2f" },
         { "name": "scale_factor", "type": "f32" },
-        { "name": "time_sec", "type": "f32", "doc": "0 on every renderer: a frame is a picture of its scene alone, which is what lets a plan keep layers. Only the aura of quad_fs reads it; a scene that animates states the time in its instances (MeshGradientInstance.time_sec)" },
+        { "name": "_pad0", "type": "f32" },
         { "name": "pointer_uv", "type": "vec2f" }
       ]
     },
@@ -452,7 +435,7 @@
       "fields": [
         { "name": "texel_size", "type": "vec2f" },
         { "name": "offset", "type": "f32" },
-        { "name": "snap_y_uv", "type": "f32" }
+        { "name": "_pad0", "type": "f32" }
       ]
     },
     {
@@ -473,7 +456,7 @@
         { "name": "batch_count", "type": "u32" },
         { "name": "pointer_uv", "type": "vec2f" },
         { "name": "inv_scale", "type": "f32" },
-        { "name": "blur_snap_y_uv", "type": "f32" }
+        { "name": "_pad0", "type": "f32" }
       ]
     },
     {

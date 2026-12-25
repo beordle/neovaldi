@@ -1510,23 +1510,7 @@ TEST(FramePlanRetained, AnInstanceIsDamagedAsFarAsItsShaderDraws) {
         sh.color_a = tone;
         s.push_shadow(sh);
     }), (Lines{"damage [45,55 255,265]"}));
-    // A glow of 10 points: 12 points beyond its quad.
-    EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
-        QuadInstance q = quadAt(100, 100, 100, 100);
-        set_quad_mode(q, QuadMode::Glow);
-        q.edge_width = 10.0f;
-        q.edge_a = tone;
-        s.push_quad(q);
-    }), (Lines{"damage [87,87 213,213]"}));
-    // An aura of 10 points: its ring reaches 1.65 times that, and 2 points more.
-    EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
-        QuadInstance q = quadAt(100, 100, 100, 100);
-        set_quad_mode(q, QuadMode::Aura);
-        q.edge_width = 10.0f;
-        q.edge_a = tone;
-        s.push_quad(q);
-    }), (Lines{"damage [80,80 220,220]"}));
-    // A border is inside the quad: a Fill with one reaches no further than a Fill without.
+    // A border is inside the quad: a quad with one reaches no further than one without.
     EXPECT_EQ(damageOf([](GlassScene& s, float tone) {
         QuadInstance q = quadAt(100, 100, 100, 100);
         q.edge_width = 10.0f;
@@ -2001,7 +1985,7 @@ TEST(FramePlanCull, ABatchWithOneInstanceOnTheTargetIsDrawnWhole) {
 
 TEST(FramePlanCull, AnInstanceIsOnTheTargetAsFarAsItsShaderDraws) {
     // What each kind draws beyond its rectangle (FramePlanner::k*DrawPad*): 1.5 points for a
-    // quad, its glow for one with a glow border, 2.5 times its blur and 4 for a shadow, nothing
+    // quad, 2.5 times its blur and 4 for a shadow, nothing
     // for a sprite or a mesh gradient, 18 by 24 for a glass, 32 for a JFA glass.
     const auto drawn = [](const std::function<void(GlassScene&)>& push) {
         GlassScene scene = emptyScene();
@@ -2013,14 +1997,7 @@ TEST(FramePlanCull, AnInstanceIsOnTheTargetAsFarAsItsShaderDraws) {
     // for rounding).
     EXPECT_TRUE(drawn([](GlassScene& s) { s.push_quad(quadAt(-41, 100, 40, 40)); }));
     EXPECT_FALSE(drawn([](GlassScene& s) { s.push_quad(quadAt(-43, 100, 40, 40)); }));
-    // A glow of 20 points reaches 22.
-    EXPECT_TRUE(drawn([](GlassScene& s) {
-        QuadInstance q = quadAt(-60, 100, 40, 40);
-        set_quad_mode(q, QuadMode::Glow);
-        q.edge_width = 20.0f;
-        s.push_quad(q);
-    }));
-    // The same width as a border is inside the quad, which is off the screen.
+    // A border is inside the quad, which is off the screen.
     EXPECT_FALSE(drawn([](GlassScene& s) {
         QuadInstance q = quadAt(-60, 100, 40, 40);
         q.edge_width = 20.0f;
@@ -2191,15 +2168,13 @@ TEST(FramePlanCapability, AQuadIsSimpleByItsFlagsAndItsFills) {
         return FramePlanner::quad_batch_is_simple(scene, scene.batches[0]);
     };
     EXPECT_TRUE(simple([](QuadInstance&) {}));
-    EXPECT_FALSE(simple([](QuadInstance& q) { set_quad_mode(q, QuadMode::Glow); }));
-    EXPECT_FALSE(simple([](QuadInstance& q) { set_quad_mode(q, QuadMode::Aura); }));
     EXPECT_FALSE(simple([](QuadInstance& q) { q.flags |= kQuadKeycapBit; }));
     EXPECT_FALSE(simple([](QuadInstance& q) { q.fill2_g = 1.0f; }));
     // The direction of a gradient that is not there changes nothing, and a border is drawn by
     // both pipelines.
     EXPECT_TRUE(simple([](QuadInstance& q) { q.flags |= kQuadDiagonalGradientBit; }));
     EXPECT_TRUE(simple([](QuadInstance& q) { q.edge_width = 2.0f; q.edge_a = 1.0f; }));
-    // What used to say "glow", "keycap" and "turned" in a number says nothing now.
+    // What used to say "keycap" and "turned" in a number says nothing now.
     EXPECT_TRUE(simple([](QuadInstance& q) { q.squircle_n = 4.5f; }));
     EXPECT_TRUE(simple([](QuadInstance& q) { q.radius = 12.0f; q.rotation = 0.0f; }));
 }
@@ -2347,45 +2322,6 @@ TEST(FramePlanAtlas, ABackgroundWithAGlyphIsOfThatGlyphNotOfItsPlaceInTheAtlas) 
     EXPECT_EQ(planOf(planner, scene(1)).front(), "restore Background [0,0 400,800]");
     EXPECT_EQ(planOf(planner, scene(2)).front(), "clear");
     EXPECT_EQ(planOf(planner, scene(2)).front(), "restore Background [0,0 400,800]");
-}
-
-TEST(FramePlanAtlas, PolySpritesOfTheRenderersOwnTextureAreOfThatTexture) {
-    const auto scene = [](bool inBackground, uint64_t texture) {
-        GlassScene s = emptyScene();
-        pushWallpaper(s);
-        PolySpriteInstance emoji{};
-        emoji.x = 20; emoji.y = 20; emoji.w = 30; emoji.h = 30;
-        if (inBackground) s.push_poly_sprite(emoji, texture);
-        s.active_layer = CompositorLayer::Content;
-        if (!inBackground) s.push_poly_sprite(emoji, texture);
-        s.push_quad(quadAt(100, 100, 40, 40));
-        return s;
-    };
-    FramePlanInputs replaced;
-    replaced.lost = kFrameLostSpriteTexture;
-
-    // The renderer starts drawing them from another texture (the first colour glyph): a
-    // background that has one is drawn again.
-    FramePlanner planner;
-    planOf(planner, scene(true, 0));
-    EXPECT_EQ(planOf(planner, scene(true, 0)).front(), "restore Background [0,0 400,800]");
-    EXPECT_EQ(planOf(planner, scene(true, 0), replaced).front(), "clear");
-    EXPECT_EQ(planOf(planner, scene(true, 0)).front(), "restore Background [0,0 400,800]");
-    // One that has none is kept.
-    FramePlanner apart;
-    planOf(apart, scene(false, 0));
-    EXPECT_EQ(planOf(apart, scene(false, 0), replaced).front(), "restore Background [0,0 400,800]");
-
-    // Kept layers are drawn again, over the background when that is still good.
-    FramePlanner keeper;
-    planOf(keeper, scene(false, 0), keeping());
-    EXPECT_EQ(planOf(keeper, scene(false, 0), keeping()), (Lines{"present Content"}));
-    const Lines again = planOf(keeper, scene(false, 0), keeping(kFrameLostSpriteTexture));
-    EXPECT_EQ(again, (Lines{
-        "restore Background [0,0 400,800] into Content",
-        "poly #0x1 reads Background into Content", "quad #1x1 reads Background into Content",
-        "damage [0,0 400,800]", "present Content",
-    }));
 }
 
 // ---------------------------------------------------------------------------------------------

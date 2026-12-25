@@ -23,21 +23,6 @@ Vec4 hex_to_linear(uint32_t rgb_hex, float a) {
     return srgb_to_linear(r, g, b, a);
 }
 
-void SpringState::step(float dt) {
-    // Semi-implicit Euler with sub-stepping for unconditional stability at 60/120Hz.
-    constexpr int kSubSteps = 4;
-    float h = dt / static_cast<float>(kSubSteps);
-    for (int i = 0; i < kSubSteps; ++i) {
-        float force = -stiffness * (value - target) - damping * velocity;
-        velocity += force * h;
-        value += velocity * h;
-    }
-}
-
-bool SpringState::is_settled(float eps) const {
-    return std::fabs(value - target) < eps && std::fabs(velocity) < eps;
-}
-
 void GlassScene::reset(float w, float h, float scale, Vec4 clear) {
     viewport_w = w;
     viewport_h = h;
@@ -298,7 +283,7 @@ void GlassScene::dissolve_groups(bool all) {
                 }
                 case BatchKind::Quad: {
                     const QuadInstance& q = quads[i];
-                    drawn.push_back({instance_box(q, quad_mode(q) == QuadMode::Fill ? 0.0f : q.edge_width * 1.65f), false});
+                    drawn.push_back({instance_box(q, 0.0f), false});
                     break;
                 }
                 // Glyphs beside each other may touch, and no one sees where.
@@ -549,7 +534,6 @@ uint64_t GlassScene::content_hash() const {
     h.value(scale_factor);
     h.value(pointer_x);
     h.value(pointer_y);
-    h.value(blur_scroll_y);
     h.value(clear_color);
     h.array(clips);
     h.array(shadows);
@@ -673,7 +657,7 @@ Rgb mesh_color(const MeshGradientInstance& mg, const Rgb corners[9], float u, fl
     return from_oklab(mix(mix(c[0], c[1], sx), mix(c[3], c[4], sx), sy));
 }
 
-// The fill of quad_fs at `u`, `v` of a rectangle that has no corner, border or glow: colour and alpha
+// The fill of quad_fs at `u`, `v` of a rectangle that has no corner or border: colour and alpha
 Vec4 plain_quad_color(const QuadInstance& q, float u, float v) {
     const Rgb fill{q.fill_r, q.fill_g, q.fill_b};
     const Rgb fill2{q.fill2_r, q.fill2_g, q.fill2_b};
@@ -687,7 +671,7 @@ Vec4 plain_quad_color(const QuadInstance& q, float u, float v) {
 
 // A rectangle the shader draws as its fill: a Fill that is not turned and has no border.
 bool is_plain_quad(const QuadInstance& q) {
-    return quad_mode(q) == QuadMode::Fill && q.rotation == 0.0f && (q.edge_width <= 0.01f || q.edge_a <= 0.001f);
+    return q.rotation == 0.0f && (q.edge_width <= 0.01f || q.edge_a <= 0.001f);
 }
 
 // Whether `x`, `y` is inside the rectangle with corners of `radius`. The corners are taken as

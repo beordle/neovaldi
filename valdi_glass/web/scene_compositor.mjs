@@ -77,35 +77,6 @@ const NO_SEED = [-1, -1, -1, -1];
 const LAYER_FORMAT = 'rgba16float';
 const FIELD_FORMAT = 'rgba32float';
 
-// The picture poly sprites are drawn from until the colour atlas has something in it.
-const PLACEHOLDER_SIZE = 256;
-function placeholderPicture() {
-  const sz = PLACEHOLDER_SIZE;
-  const data = new Uint8Array(sz * sz * 4);
-  for (let y = 0; y < sz; y++) {
-    const fy = y / (sz - 1);
-    for (let x = 0; x < sz; x++) {
-      const fx = x / (sz - 1);
-      let r = 0.14 + 0.82 * Math.pow(fy, 0.75);
-      let g = 0.22 + 0.42 * Math.sin(fy * Math.PI) + 0.18 * (1 - fx);
-      let b = 0.65 + 0.30 * (1 - fy);
-      const dx = fx - 0.66, dy = fy - 0.34;
-      const sun = Math.exp(-(dx * dx + dy * dy) * 34.0);
-      r += sun * 0.95; g += sun * 0.78; b += sun * 0.40;
-      const r1 = 0.60 + 0.10 * Math.sin(fx * 6.5) + 0.05 * Math.cos(fx * 15.0);
-      const r2 = 0.72 + 0.08 * Math.cos(fx * 8.2 + 1.0);
-      if (fy > r1) { r = 0.16 + 0.10 * (1 - fy); g = 0.14 + 0.14 * (1 - fy); b = 0.34 + 0.18 * (1 - fy); }
-      if (fy > r2) { r = 0.07; g = 0.09; b = 0.18; }
-      const idx = (y * sz + x) * 4;
-      data[idx]     = Math.min(255, Math.max(0, Math.round(r * 255)));
-      data[idx + 1] = Math.min(255, Math.max(0, Math.round(g * 255)));
-      data[idx + 2] = Math.min(255, Math.max(0, Math.round(b * 255)));
-      data[idx + 3] = 255;
-    }
-  }
-  return data;
-}
-
 export class SceneCompositor {
   constructor(canvas, device) {
     this.device = device;
@@ -155,8 +126,9 @@ export class SceneCompositor {
     this._colorAtlas = null;
     // WasmImageTexture::id -> texture: images that have a texture of their own.
     this._imageTextures = new Map();
-    this._placeholder = this.device.createTexture(PLACEHOLDER_SIZE, PLACEHOLDER_SIZE, 'rgba8unorm-srgb');
-    this.device.writeTexture(this._placeholder, 0, PLACEHOLDER_SIZE, placeholderPicture(), 0);
+    // For a shader that has a mask to read and nothing to read it from yet: covers nothing.
+    this._blank = this.device.createTexture(1, 1, 'r8unorm');
+    this.device.writeTexture(this._blank, 0, 1, new Uint8Array(1), 0);
 
     const field = () => this.device.createTarget(JFA_FIELD_SIZE, JFA_FIELD_SIZE, { format: FIELD_FORMAT });
     // `fields` holds the finished distance fields by the slot the frame plan gives them, each
@@ -279,7 +251,6 @@ export class SceneCompositor {
     const bu = this._blurUniformScratch;
     put2(bu, BlurParams.TEXEL_SIZE, 1 / src.w, 1 / src.h);
     bu[BlurParams.OFFSET] = offset;
-    bu[BlurParams.SNAP_Y_UV] = 0.0;
     const { device } = this;
     const uniforms = device.uniforms(bu);
     device.beginPass(dst, OPAQUE_BLACK);
@@ -319,19 +290,12 @@ export class SceneCompositor {
     const H = SceneHeader, B = BatchDesc, P = PlanStep;
 
     this.ensureTargets(mod.HEAPU32[h + H.TARGET_W], mod.HEAPU32[h + H.TARGET_H]);
-    // An engine built before the switch existed plans every frame in full.
-    const canRetain = typeof mod._neovaldi_set_retained_layers === 'function';
-    const retained = this.retainedLayers && canRetain;
+    const retained = this.retainedLayers;
     if (retained !== this._retainedLayersTold) {
-      if (canRetain) mod._neovaldi_set_retained_layers(retained ? 1 : 0);
+      mod._neovaldi_set_retained_layers(retained ? 1 : 0);
       this._retainedLayersTold = retained;
     }
     if (retained) this._ensureLayerTargets();
-    // Poly sprites are drawn from the colour atlas once there is one, and from the placeholder
-    // picture until then: what was drawn from the one is not a picture of the other.
-    if (!this._colorAtlas && mod.HEAPU32[h + H.COLOR_ATLAS_DIRTY_Y1] > mod.HEAPU32[h + H.COLOR_ATLAS_DIRTY_Y0]) {
-      this._lostResources |= FrameResourceLoss.SpriteTexture;
-    }
     // The plan counts on every step of it being executed, and is told what has been lost of
     // what the frames before left behind. Planning can grow Wasm memory, so the views of it
     // are taken afterwards.
@@ -361,8 +325,7 @@ export class SceneCompositor {
       format: 'rgba8unorm-srgb',
     };
     this._glyphAtlas = this._uploadAtlasRows(this._glyphAtlas, hb, glyphRows);
-    // The colour atlas has no texture until something is in it: poly sprites are drawn from the
-    // placeholder until then.
+    // The colour atlas has no texture until something is in it.
     if (colorRows.y1 > colorRows.y0) this._colorAtlas = this._uploadAtlasRows(this._colorAtlas, hb, colorRows);
     const newImages = this._syncImageTextures(hb, hu, hu[h + H.IMAGE_TEXTURES_PTR], hu[h + H.IMAGE_TEXTURES_COUNT]);
     if (glyphRows.y1 > glyphRows.y0 || colorRows.y1 > colorRows.y0 || newImages) mod._neovaldi_clear_atlas_dirty();
@@ -391,7 +354,6 @@ export class SceneCompositor {
     put2(frameUniforms, FrameUniforms.VIEWPORT_PTS, vpW, vpH);
     put2(frameUniforms, FrameUniforms.INV_VIEWPORT_PTS, 1 / vpW, 1 / vpH);
     frameUniforms[FrameUniforms.SCALE_FACTOR] = scale;
-    frameUniforms[FrameUniforms.TIME_SEC] = 0.0;
     put2(frameUniforms, FrameUniforms.POINTER_UV, ptrX, ptrY);
     const frame = device.uniforms(frameUniforms);
 
@@ -439,7 +401,6 @@ export class SceneCompositor {
       u32[GlassBatchUniforms.BATCH_COUNT] = batchCount;
       put2(f32, GlassBatchUniforms.POINTER_UV, ptrX, ptrY);
       f32[GlassBatchUniforms.INV_SCALE] = invScale;
-      f32[GlassBatchUniforms.BLUR_SNAP_Y_UV] = 0.0;
       return device.uniforms(f32);
     };
     const jfaUniforms = (instIdx, jumpStep) => {
@@ -473,13 +434,13 @@ export class SceneCompositor {
       } else if (kind === BatchKind.MeshGradient) {
         drawInstances('mesh', { instances: meshes });
       } else if (kind === BatchKind.Gradient) { // Only its masks read the atlas.
-        drawInstances('gradient', { instances: gradients, tex0: this._glyphAtlas || this._placeholder });
+        drawInstances('gradient', { instances: gradients, tex0: this._glyphAtlas || this._blank });
       } else if (kind === BatchKind.MonoSprite) { // FreeType + HarfBuzz R8 atlas, with vibrancy
         if (!this._glyphAtlas) return; // No atlas has been uploaded yet.
         drawInstances('sprite', { instances: sprites, tex0: this._glyphAtlas, tex1: backdrop });
       } else if (kind === BatchKind.PolySprite) {
         const imageId = hu[bw + B.IMAGE_TEXTURE];
-        const picture = imageId !== 0 ? this._imageTextures.get(imageId) : this._colorAtlas || this._placeholder;
+        const picture = imageId !== 0 ? this._imageTextures.get(imageId) : this._colorAtlas;
         if (!picture) return;
         drawInstances('poly', { instances: polys, tex0: picture });
       } else if (kind === BatchKind.GlassBg || kind === BatchKind.GlassFg) {
@@ -527,7 +488,7 @@ export class SceneCompositor {
         case FrameStepKind.BuildJfaField: {
           endScenePass();
           const instIdx = hu[step + P.BATCH];
-          this._buildJfaField(hu[step + P.SLOT], jfas, this._glyphAtlas || this._placeholder,
+          this._buildJfaField(hu[step + P.SLOT], jfas, this._glyphAtlas || this._blank,
             (jumpStep) => jfaUniforms(instIdx, jumpStep));
           break;
         }

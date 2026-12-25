@@ -43,12 +43,8 @@ const JFA_SHAPE_GLYPH_MASK: u32 = 0u;
 const JFA_SHAPE_HEART: u32 = 2u;
 // QuadInstance.flags (QuadFlags in abi/scene_abi.json): what a quad draws is stated there by the
 // scene builder, never read off a width, a curvature or an angle.
-const QUAD_FLAG_MODE_SHIFT: u32 = 0u;
-const QUAD_FLAG_MODE_MASK: u32 = 3u;
-const QUAD_FLAG_DIAGONAL_GRADIENT_BIT: u32 = 4u;
-const QUAD_FLAG_KEYCAP_BIT: u32 = 8u;
-const QUAD_MODE_FILL: u32 = 0u;
-const QUAD_MODE_AURA: u32 = 2u;
+const QUAD_FLAG_DIAGONAL_GRADIENT_BIT: u32 = 1u;
+const QUAD_FLAG_KEYCAP_BIT: u32 = 2u;
 const GRADIENT_FLAG_STOPS_MASK: u32 = 15u;
 const GRADIENT_FLAG_RADIAL_BIT: u32 = 16u;
 const GRADIENT_FLAG_MASKED_BIT: u32 = 32u;
@@ -59,14 +55,14 @@ struct FrameUniforms {
     viewport_pts: vec2<f32>,
     inv_viewport_pts: vec2<f32>,
     scale_factor: f32,
-    time_sec: f32,
+    _pad0: f32,
     pointer_uv: vec2<f32>,
 };
 
 struct BlurParams {
     texel_size: vec2<f32>,
     offset: f32,
-    snap_y_uv: f32,
+    _pad0: f32,
 };
 
 struct GroupParams {
@@ -83,7 +79,7 @@ struct GlassBatchUniforms {
     batch_count: u32,
     pointer_uv: vec2<f32>,
     inv_scale: f32,
-    blur_snap_y_uv: f32,
+    _pad0: f32,
 };
 
 struct JfaUniforms {
@@ -124,9 +120,6 @@ struct QuadInstance {
     squircle_n: f32,
     rotation: f32,
     edge_width: f32,
-    aura_burst_center: vec2<f32>,
-    aura_burst_radius: f32,
-    aura_power: f32,
     clip_id: u32,
     flags: u32,
     corners: u32,
@@ -187,7 +180,7 @@ struct GlassInstance {
     outer_stroke_alpha: f32,
     vel_x: f32,
     vel_y: f32,
-    is_nested: u32,
+    flags: u32,
     clip_id: u32,
     roughness: f32,
     body_inset: f32,
@@ -483,51 +476,6 @@ fn eval_adaptive_affordance(bg_rgb: vec3<f32>, map_opacity: f32, overlay_opacity
     return clamp(mix(mapped, overlay_rgb, clamp(overlay_opacity, 0.0, 1.0)), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-// Apple QuartzCore rim_outline_lph: zero-exp 7th-degree Horner Gaussian rim falloff + interior cutout.
-// dist_px: outward distance from edge (>= 0 outside), rim_width: glow radius in px, body_alpha: interior coverage [0,1].
-fn apple_soft_rim_alpha(dist_px: f32, rim_width: f32, body_alpha: f32) -> f32 {
-    let w = max(rim_width, 1.0);
-    let edge_fade = clamp(w + 1.0 - dist_px, 0.0, 1.0);
-    let t = clamp((dist_px - 1.0) / w, 0.0, 1.0);
-    let x = clamp(t * 0.5 + 0.5, 0.0, 1.0) * 4.0 - 2.0;
-    let x2 = x * x;
-    let poly = (((0.00295448 * x2 - 0.03445435) * x2 + 0.16821289) * x2 - 0.56054688) * x + 0.5;
-    let soft_a = edge_fade * 2.0 * clamp(poly, 0.0, 0.5);
-    // Exact interior cutout so glow hugs the outer rim without fogging interior glyphs
-    let cutout = clamp(1.0 - max(dist_px * dist_px, 1.0) * body_alpha, 0.0, 1.0);
-    return soft_a * cutout;
-}
-
-// Apple SiriUICore IntelligentLightMacFrag: exact 6-light plasma aura (zero textures!)
-fn eval_apple_intelligence_aura(uv: vec2<f32>, time: f32, power: f32) -> vec3<f32> {
-    let p = uv * 2.0 - vec2<f32>(1.0);
-    let l0 = vec2<f32>(sin(time * 0.85) * 0.85,        cos(time * 0.63) * 0.85);
-    let l1 = vec2<f32>(cos(time * 0.71 + 2.1) * 0.85,  sin(time * 0.92 + 1.0) * 0.85);
-    let l2 = vec2<f32>(sin(time * 0.64 + 4.2) * 0.85,  cos(time * 0.78 + 3.1) * 0.85);
-    let l3 = -l0 * 0.9;
-    let l4 = -l1 * 0.9;
-    let l5 = -l2 * 0.9;
-    let d0 = vec3<f32>(length(l0 - p), length(l1 - p), length(l2 - p));
-    let d1 = vec3<f32>(length(l3 - p), length(l4 - p), length(l5 - p));
-    let e0 = pow(max(vec3<f32>(2.0) - d0, vec3<f32>(0.0)), vec3<f32>(2.0));
-    let e1 = pow(max(vec3<f32>(2.0) - d1, vec3<f32>(0.0)), vec3<f32>(2.0));
-    let e = (e0 + e1) * mix(2.5, 3.5, clamp(power, 0.0, 1.0));
-    var col = e.x * vec3<f32>(1.0, 0.176514, 0.333252)
-            + e.y * vec3<f32>(0.250977, 1.0, 0.639160)
-            + e.z * vec3<f32>(0.0, 0.478027, 1.0);
-    col = pow(max(col * 0.03, vec3<f32>(1e-5)), vec3<f32>(0.45459));
-    let luma = dot(col, vec3<f32>(0.2125, 0.7153, 0.0721));
-    col = mix(vec3<f32>(luma), col, 3.0);
-    return min(col, vec3<f32>(0.70)) + max(col - vec3<f32>(0.70), vec3<f32>(0.0)) * 0.30;
-}
-
-// Apple SiriUICore EdgeLightFragment2: quadratic-smooth expanding shockwave ring
-fn eval_edge_shockwave(uv: vec2<f32>, burst_center: vec2<f32>, radius: f32) -> f32 {
-    let q = 1.0 - pow(3.0 * (length(uv - burst_center) - radius), 2.0);
-    let m = max(0.0, q);
-    return m * m;
-}
-
 // Apple QuartzCore asg_frag_lph: zero-exp 7th-order even Horner subpixel Gaussian weight
 fn apple_subpixel_gauss_weight(dist: f32, inv_sigma: f32) -> f32 {
     let x = clamp(abs(dist) * inv_sigma, 0.0, 2.5);
@@ -596,27 +544,18 @@ struct QuadOut {
     @location(3) fill: vec4<f32>,
     @location(4) fill2: vec4<f32>,
     @location(5) edge_color: vec4<f32>,
-    @location(6) params: vec4<f32>,
+    @location(6) params: vec3<f32>,
     @location(7) inv_scale: f32,
     @location(8) @interpolate(flat) clip_id: u32,
     @location(9) @interpolate(flat) flags: u32,
-    @location(10) @interpolate(flat) aura_burst: vec3<f32>,
-    @location(11) @interpolate(flat) corners: u32,
+    @location(10) @interpolate(flat) corners: u32,
 };
-
-// What a quad draws (QUAD_MODE_*), from its flags.
-fn quad_mode_of(flags: u32) -> u32 {
-    return (flags >> QUAD_FLAG_MODE_SHIFT) & QUAD_FLAG_MODE_MASK;
-}
 
 @vertex
 fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> QuadOut {
     let q = s_quads[iid];
     let c = quad_corner(vid);
-    // A fill reaches its outline; a glow reaches edge_width past it, an aura's ring 1.65 times that.
-    let quad_mode = quad_mode_of(q.flags);
-    let glow_mul = select(1.0, 1.65, quad_mode == QUAD_MODE_AURA);
-    let pad = select(q.edge_width * glow_mul + 2.0, 1.5, quad_mode == QUAD_MODE_FILL);
+    let pad = 1.5;
     let center = q.bounds.xy + q.bounds.zw * 0.5;
     let local = (c - vec2<f32>(0.5)) * (q.bounds.zw + vec2<f32>(pad * 2.0));
     let pos = center + rot2(local, q.rotation);
@@ -628,11 +567,10 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     o.fill = q.fill;
     o.fill2 = q.fill2;
     o.edge_color = q.edge_color;
-    o.params = vec4<f32>(q.radius, q.edge_width, max(q.squircle_n, 2.0), q.aura_power);
+    o.params = vec3<f32>(q.radius, q.edge_width, max(q.squircle_n, 2.0));
     o.inv_scale = 1.0 / max(u_frame.scale_factor, 1.0);
     o.clip_id = q.clip_id;
     o.flags = q.flags;
-    o.aura_burst = vec3<f32>(q.aura_burst_center, q.aura_burst_radius);
     o.corners = q.corners;
     return o;
 }
@@ -645,27 +583,6 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
     let d = dn.x;
     let aa = in.inv_scale;
     let alpha = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
-    // A Glow: Apple rim_outline_lph zero-exp 7th-degree Gaussian outer glow, nothing inside the outline.
-    // An Aura: the Apple Intelligence 6-light plasma in its place, with the EdgeLightFragment2 shockwave ring.
-    let quad_mode = quad_mode_of(in.flags);
-    if (OPT_QUAD_FX && quad_mode != QUAD_MODE_FILL) {
-        if (quad_mode == QUAD_MODE_AURA) {
-            let power = clamp(in.params.w, 0.0, 1.0);
-            let uv_box = clamp((in.local_pt + in.half_size) / max(in.half_size * 2.0, vec2<f32>(1.0)), vec2<f32>(0.0), vec2<f32>(1.0));
-            let burst_r = in.aura_burst.z;
-            let shock = select(0.0, eval_edge_shockwave(uv_box, in.aura_burst.xy, burst_r), burst_r > 0.001);
-            let eff_w = in.params.y * (1.0 + shock * 0.65);
-            let rim_a = apple_soft_rim_alpha(max(d, 0.0), eff_w, alpha) * in.edge_color.a * clip_cov;
-            if (rim_a <= 0.001) { discard; }
-            let aura_rgb = eval_apple_intelligence_aura(uv_box, u_frame.time_sec, clamp(power + shock * 0.45, 0.0, 1.0)) * (1.0 + shock * 0.55);
-            let rcol = aura_rgb + tpdf_ign_dither(in.position.xy);
-            return vec4<f32>(rcol * rim_a, rim_a);
-        }
-        let rim_a = apple_soft_rim_alpha(max(d, 0.0), in.params.y, alpha) * in.edge_color.a * clip_cov;
-        if (rim_a <= 0.001) { discard; }
-        let rcol = in.edge_color.rgb + tpdf_ign_dither(in.position.xy);
-        return vec4<f32>(rcol * rim_a, rim_a);
-    }
     if (alpha <= 0.001) { discard; }
     var col = in.fill;
     if (OPT_QUAD_FX) {
@@ -1123,7 +1040,7 @@ fn karis_weight(c: vec4<f32>, k: f32) -> f32 {
 
 @fragment
 fn blur_down_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
-    let uv = clamp(v_uv + vec2<f32>(0.0, u_blur.snap_y_uv), vec2<f32>(0.0), vec2<f32>(1.0));
+    let uv = clamp(v_uv, vec2<f32>(0.0), vec2<f32>(1.0));
     // Higher mips (offset >= 1.8, already low-passed) use fast 5-tap Dual Kawase (62% fewer texture fetches, uniform branch!)
     if (u_blur.offset >= 1.8) {
         let hp = u_blur.texel_size * u_blur.offset;
@@ -1483,7 +1400,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     var bmax = vec2<f32>(-1e9);
     for (var i = 0u; i < u_glass.batch_count; i++) {
         let g = s_glasses[base_offset + i];
-        let has_sh = glass_surface_mode(g.is_nested) == GLASS_MODE_FROSTED;
+        let has_sh = glass_surface_mode(g.flags) == GLASS_MODE_FROSTED;
         let pad_min = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 12.0), has_sh);
         let pad_max = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 24.0), has_sh);
         bmin = min(bmin, g.bounds.xy - pad_min);
@@ -1520,7 +1437,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
         hmax = min(hmax, clip_box.inner.zw);
         hmin = clamp(hmin, bmin, bmax);
         hmax = clamp(hmax, bmin, bmax);
-        if (glass_surface_mode(g.is_nested) != GLASS_MODE_LENS && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
+        if (glass_surface_mode(g.flags) != GLASS_MODE_LENS && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
             use_hollow = true;
             if (strip == 0u) {
                 smin = bmin; smax = vec2<f32>(bmax.x, hmin.y);
@@ -1566,7 +1483,7 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
         var hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), vec2<f32>(0.0), u_glass.viewport_pts);
         hmin = max(hmin, clip_box.inner.xy);
         hmax = min(hmax, clip_box.inner.zw);
-        if (glass_surface_mode(g.is_nested) != GLASS_MODE_LENS && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
+        if (glass_surface_mode(g.flags) != GLASS_MODE_LENS && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
             let pos = mix(hmin, hmax, quad_corner(vid));
             var o: GlassOut;
             o.position = pts_to_ndc(pos, u_glass.inv_viewport_pts);
@@ -1591,7 +1508,7 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
 @fragment
 fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
     let g = s_glasses[in.inst_idx];
-    let frost_grain = f32((g.is_nested >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028;
+    let frost_grain = f32((g.flags >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028;
     let uv_min = u_glass.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
     let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
@@ -1599,7 +1516,7 @@ fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
     let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
     let adapt_lift = mix(g.vibrancy_lift + 0.014, g.vibrancy_lift * 0.55, bright_adapt);
     let lod = clamp(g.blur_lod, 0.0, 3.0);
-    let uv_c = clamp(in.uv - vec2<f32>(0.0, u_glass.blur_snap_y_uv * clamp(lod, 0.0, 1.0)), uv_min, uv_max);
+    let uv_c = clamp(in.uv, uv_min, uv_max);
     let raw = textureSampleLevel(t_tex0, s_linear, uv_c, lod);
     var behind = raw.rgb / max(raw.a, 1e-4);
     if (g.roughness > 0.001) {
@@ -1663,7 +1580,7 @@ fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
         let margin = g.radius * 0.34 + max(g.inner_bevel_width, 1.0) * 1.6 + 6.0;
         let hmin = clamp(g.bounds.xy + vec2<f32>(margin), bmin, bmax);
         let hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), bmin, bmax);
-        if ((g.is_nested & GLASS_FLAG_PRESS_BLOOM_BIT) == 0u && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
+        if ((g.flags & GLASS_FLAG_PRESS_BLOOM_BIT) == 0u && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
             use_hollow = true;
             if (strip == 0u) {
                 smin = bmin; smax = vec2<f32>(bmax.x, hmin.y); // top strip
@@ -1813,14 +1730,14 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     if (clip_cov <= 0.001) { discard; }
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
     if (dist > 24.0) { discard; }
-    let is_nested_flag = (g.is_nested & GLASS_FLAG_NESTED_BIT) != 0u;
+    let is_nested_flag = (g.flags & GLASS_FLAG_NESTED_BIT) != 0u;
     // How the glass shows its backdrop is stated in its flags; nothing here reads it off the blur.
-    let surface_mode = glass_surface_mode(g.is_nested);
+    let surface_mode = glass_surface_mode(g.flags);
     let is_lens = surface_mode == GLASS_MODE_LENS;
-    let is_compact = (g.is_nested & GLASS_FLAG_COMPACT_BIT) != 0u;
-    let profile_mode = select(GLASS_PROFILE_LIQUID, (g.is_nested >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK, OPT_GLASS_EXTENDED);
-    let frost_grain = select(0.0, f32((g.is_nested >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028, OPT_GLASS_EXTENDED);
-    let zero_disp = ((g.is_nested >> GLASS_FLAG_ZERO_DISPERSION_SHIFT) & GLASS_FLAG_ZERO_DISPERSION_MASK) != 0u;
+    let is_compact = (g.flags & GLASS_FLAG_COMPACT_BIT) != 0u;
+    let profile_mode = select(GLASS_PROFILE_LIQUID, (g.flags >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK, OPT_GLASS_EXTENDED);
+    let frost_grain = select(0.0, f32((g.flags >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028, OPT_GLASS_EXTENDED);
+    let zero_disp = ((g.flags >> GLASS_FLAG_ZERO_DISPERSION_SHIFT) & GLASS_FLAG_ZERO_DISPERSION_MASK) != 0u;
     let uv_min = u_glass.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
     if (cov <= 0.001) {
@@ -1884,7 +1801,7 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     var glass_rgb: vec3<f32>;
     if (t_outer >= 0.999) {
         let lod = clamp(g.blur_lod, 0.0, 3.0);
-        let uv_c = clamp(base_uv - vec2<f32>(0.0, u_glass.blur_snap_y_uv * clamp(lod, 0.0, 1.0)), uv_min, uv_max);
+        let uv_c = clamp(base_uv, uv_min, uv_max);
         let raw = textureSampleLevel(t_tex0, s_linear, uv_c, lod);
         var behind = raw.rgb / max(raw.a, 1e-4);
         if (is_ground) {
@@ -1905,9 +1822,7 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let base_blur_r = select(exp2(clod), (exp2(clod) - 1.0) * 2.0, clod < 1.0);
         let lod_in  = apple_refract_blur_lod(dist + disp_in,  base_blur_r, outer_bevel);
         let lod_out = apple_refract_blur_lod(dist + disp_out, base_blur_r, outer_bevel);
-        let snap_in  = vec2<f32>(0.0, u_glass.blur_snap_y_uv * clamp(lod_in,  0.0, 1.0));
-        let snap_out = vec2<f32>(0.0, u_glass.blur_snap_y_uv * clamp(lod_out, 0.0, 1.0));
-        let uv_in = clamp(base_uv - normal_f * disp_in * u_glass.inv_viewport_pts - snap_in, uv_min, uv_max);
+        let uv_in = clamp(base_uv - normal_f * disp_in * u_glass.inv_viewport_pts, uv_min, uv_max);
         let off_out = -normal_f * disp_out * u_glass.inv_viewport_pts;
         let raw_in = textureSampleLevel(t_tex0, s_linear, uv_in, lod_in);
         let c_in = raw_in.rgb / max(raw_in.a, 1e-4);
@@ -1915,9 +1830,9 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         var c_out: vec3<f32>;
         if ((is_small_pill || profile_mode == GLASS_PROFILE_CRYSTAL) && !zero_disp) {
             let disp = select(0.08, 0.055, profile_mode == GLASS_PROFILE_CRYSTAL) * bend_outer * refract_scale;
-            let uv_r = clamp(base_uv + off_out * (1.0 + disp) - snap_out, uv_min, uv_max);
-            let uv_g = clamp(base_uv + off_out                - snap_out, uv_min, uv_max);
-            let uv_b = clamp(base_uv + off_out * (1.0 - disp) - snap_out, uv_min, uv_max);
+            let uv_r = clamp(base_uv + off_out * (1.0 + disp), uv_min, uv_max);
+            let uv_g = clamp(base_uv + off_out, uv_min, uv_max);
+            let uv_b = clamp(base_uv + off_out * (1.0 - disp), uv_min, uv_max);
             let raw_g = textureSampleLevel(t_tex0, s_linear, uv_g, lod_out);
             let inv_a_out = 1.0 / max(raw_g.a, 1e-4);
             c_out = vec3<f32>(
@@ -1926,7 +1841,7 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
                 textureSampleLevel(t_tex0, s_linear, uv_b, lod_out).b
             ) * inv_a_out;
         } else {
-            let raw_out = textureSampleLevel(t_tex0, s_linear, clamp(base_uv + off_out - snap_out, uv_min, uv_max), lod_out);
+            let raw_out = textureSampleLevel(t_tex0, s_linear, clamp(base_uv + off_out, uv_min, uv_max), lod_out);
             c_out = raw_out.rgb / max(raw_out.a, 1e-4);
         }
         // A lens uses single-channel continuous refraction (zero double-vision!)
@@ -1939,7 +1854,7 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let bleed_strength = select(0.085, 0.14, is_small_pill);
         let bleed_w = smoothstep(outer_bevel * 0.88, 0.0, max(-dist, 0.0)) * bleed_strength * (1.0 - bright_adapt * 0.45);
         if (bleed_w > 0.002) {
-            let bleed_uv = clamp(in.uv + normal_f * (11.0 * refract_scale) * u_glass.inv_viewport_pts - vec2<f32>(0.0, u_glass.blur_snap_y_uv), uv_min, uv_max);
+            let bleed_uv = clamp(in.uv + normal_f * (11.0 * refract_scale) * u_glass.inv_viewport_pts, uv_min, uv_max);
             let bleed_raw = textureSampleLevel(t_tex0, s_linear, bleed_uv, min(g.blur_lod + 1.4, 3.0));
             let bleed_rgb = apply_vibrancy_matrix(bleed_raw.rgb / max(bleed_raw.a, 1e-4), 1.32, 0.0);
             mixed_bg = mix(mixed_bg, bleed_rgb, bleed_w);
@@ -2024,8 +1939,8 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
     if (inward > inner_bevel * 1.45 && press_bloom < 0.005) { discard; }
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
     if (cov <= 0.001) { discard; }
-    let profile_mode = select(GLASS_PROFILE_LIQUID, (g.is_nested >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK, OPT_GLASS_EXTENDED);
-    let zero_disp = ((g.is_nested >> GLASS_FLAG_ZERO_DISPERSION_SHIFT) & GLASS_FLAG_ZERO_DISPERSION_MASK) != 0u;
+    let profile_mode = select(GLASS_PROFILE_LIQUID, (g.flags >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK, OPT_GLASS_EXTENDED);
+    let zero_disp = ((g.flags >> GLASS_FLAG_ZERO_DISPERSION_SHIFT) & GLASS_FLAG_ZERO_DISPERSION_MASK) != 0u;
     let inner_arc = select(bevel_arc(clamp(inward / inner_bevel, 0.0, 1.0)), eval_bevel_profile(clamp(inward / inner_bevel, 0.0, 1.0), profile_mode), OPT_GLASS_EXTENDED);
     let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.75, vec2<f32>(-0.46, -0.89));
     let key_ndl = clamp(dot(normal, key_dir), 0.0, 1.0);

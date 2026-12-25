@@ -86,30 +86,16 @@ struct alignas(16) QuadInstance {
     float x, y, w, h;                  // bounds in logical points
     float fill_r, fill_g, fill_b, fill_a;
     float fill2_r, fill2_g, fill2_b, fill2_a; // bottom/end gradient color (same as fill if solid)
-    float edge_r, edge_g, edge_b, edge_a;     // the border of a Fill; the glow of a Glow; an Aura takes its alpha only
+    float edge_r, edge_g, edge_b, edge_a;     // the border
     float radius;                      // with `corners`, see set_corners
     float squircle_n;                  // 2.0 = circular, ~4.0 = Apple continuous squircle
     float rotation = 0.0f;             // radians about the centre of the bounds
-    float edge_width;                  // Fill: the border's width, inside the outline. Glow, Aura: how far the glow reaches outside it
-    float aura_burst_u = 0.0f, aura_burst_v = 0.0f; // Aura: centre of the shockwave ring, 0..1 across the bounds
-    float aura_burst_radius = 0.0f;    // Aura: radius of the ring in the same units; 0 for none
-    float aura_power = 0.0f;           // Aura: 0..1
+    float edge_width;                  // the border's width, inside the outline
     uint32_t clip_id;
-    uint32_t flags = 0;                // bit field, see QuadFlags in scene_abi.hpp and quad_mode below
+    uint32_t flags = 0;                // bit field, see QuadFlags in scene_abi.hpp
     uint32_t corners = 0;
     uint32_t _pad0 = 0;
 };
-
-// What a quad draws is stated once, by whoever builds the scene. The frame planner, the renderers
-// and the shader read the flags; none of them looks at the sign of a width, at a curvature or at
-// an angle to work it out.
-constexpr QuadMode quad_mode(const QuadInstance& q) {
-    return static_cast<QuadMode>((q.flags >> kQuadModeShift) & kQuadModeMask);
-}
-
-constexpr void set_quad_mode(QuadInstance& q, QuadMode mode) {
-    q.flags = (q.flags & ~(kQuadModeMask << kQuadModeShift)) | (static_cast<uint32_t>(mode) << kQuadModeShift);
-}
 
 struct alignas(16) ShadowInstance {
     float x, y, w, h;
@@ -171,7 +157,7 @@ struct alignas(16) GlassInstance {
     float inner_shadow_strength;       // subtle inner rim shadow for physical glass thickness
     float outer_stroke_alpha;          // Light-Mode subtle cool-grey hairline outer rim (e.g. 0.14 on white)
     float vel_x, vel_y;                // spring velocity for subtle liquid squish deformation
-    uint32_t is_nested;                // bit field, see pack_glass_flags (the name predates the other bits)
+    uint32_t flags;                    // bit field, see pack_glass_flags
     uint32_t clip_id = 0;              // a whole word, as on every other instance: a scene has as many clips as it needs
     float roughness = 0.0f;            // of the face: 0 polished, 1 ground glass, which scatters what is behind it and shows its grain
     float body_inset = 0.0f;           // its body (tint, blur, roughness) comes in over this many points from the edge, which is left bare
@@ -218,11 +204,11 @@ constexpr uint32_t pack_glass_flags(uint32_t material_flags, GlassSurfaceMode mo
 // Writes the flags of `g`, whose bounds and specular gain are already set. Its clip is its
 // clip_id member, which this leaves alone.
 constexpr void set_glass_flags(GlassInstance& g, uint32_t material_flags, GlassSurfaceMode mode, bool nested) {
-    g.is_nested = pack_glass_flags(material_flags, mode, nested) | glass_magnitude_flags(g.w, g.h, g.edr_specular_gain);
+    g.flags = pack_glass_flags(material_flags, mode, nested) | glass_magnitude_flags(g.w, g.h, g.edr_specular_gain);
 }
 
 constexpr GlassSurfaceMode glass_surface_mode(const GlassInstance& g) {
-    return static_cast<GlassSurfaceMode>((g.is_nested >> kGlassSurfaceModeShift) & kGlassSurfaceModeMask);
+    return static_cast<GlassSurfaceMode>((g.flags >> kGlassSurfaceModeShift) & kGlassSurfaceModeMask);
 }
 
 // Arbitrary-shape Liquid Glass powered by Jump Flooding Algorithm (JFA):
@@ -303,18 +289,6 @@ struct alignas(16) ClipRect {
     uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
 };
 
-// Damped spring animator (matches Valdi IViewManager::createAnimator stiffness/damping).
-struct SpringState {
-    float value = 0.0f;
-    float velocity = 0.0f;
-    float target = 0.0f;
-    float stiffness = 320.0f;
-    float damping = 28.0f;
-
-    void step(float dt);
-    bool is_settled(float eps = 0.01f) const;
-};
-
 // How far in from an edge of the surface GlassScene::edge_colors samples, in points.
 inline constexpr float kSurfaceEdgeInset = 2.0f;
 
@@ -349,7 +323,6 @@ struct GlassScene {
     float scale_factor = 2.0f;
     float pointer_x = 0.28f;           // normalized 0..1 pointer position for reactive specular light
     float pointer_y = 0.22f;
-    float blur_scroll_y = 0.0f;        // active scroll offset (pts) for 120Hz Kawase Texel Snapping
     Vec4 clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
 
     std::vector<ClipRect> clips;

@@ -44,16 +44,8 @@ export const GlassVariant = Object.freeze({
 // The pipeline a Quad batch is drawn with. Simple is only in a plan for a renderer that says it has
 // that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike.
 export const QuadVariant = Object.freeze({
-  Full: 0, // gradient, glow border and keycap shading
+  Full: 0, // gradient and keycap shading
   Simple: 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
-});
-
-// What a quad draws, in the Mode bits of its flags. Whoever builds the scene says it; nothing downstream
-// works it out from a width, an angle or a curvature.
-export const QuadMode = Object.freeze({
-  Fill: 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
-  Glow: 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
-  Aura: 2, // a Glow in the moving colours of the aura, as strong as `aura_power`, with the ring `aura_burst_*` describes
 });
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -89,7 +81,6 @@ export const FrameResourceLoss = Object.freeze({
   Pyramids: 1, // the pyramids were created anew (first frame, resize, new device)
   JfaFields: 2, // the JFA fields were created anew (first frame, new device)
   Layers: 4, // the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)
-  SpriteTexture: 8, // the texture that poly sprites without an external texture are drawn from was replaced by another (the colour glyph atlas, when the first colour glyph arrives)
 });
 
 // Draw batch command preserving exact painter's Z-order across all primitives.
@@ -150,7 +141,7 @@ export const SpriteVibrancy = Object.freeze({
   Affordance: 2, // luminance-inverted overlay (grabber, home bar)
 });
 
-// Layout of GlassInstance::is_nested (the name predates the other bits).
+// Layout of GlassInstance::flags.
 export const GlassFlags = Object.freeze({
   NESTED_BIT: 0x1,
   NESTED_SHIFT: 0,
@@ -182,18 +173,15 @@ export const glassFlagsCompact = flags => ((flags >>> 12) & 0x1) !== 0;
 
 // Layout of QuadInstance::flags.
 export const QuadFlags = Object.freeze({
-  MODE_SHIFT: 0,
-  MODE_MASK: 0x3, // what the quad draws
-  DIAGONAL_GRADIENT_BIT: 0x4,
-  DIAGONAL_GRADIENT_SHIFT: 2,
-  DIAGONAL_GRADIENT_MASK: 0x1, // a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
-  KEYCAP_BIT: 0x8,
-  KEYCAP_SHIFT: 3,
-  KEYCAP_MASK: 0x1, // a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+  DIAGONAL_GRADIENT_BIT: 0x1,
+  DIAGONAL_GRADIENT_SHIFT: 0,
+  DIAGONAL_GRADIENT_MASK: 0x1, // the gradient runs from the top left corner to the bottom right; without it, from top to bottom
+  KEYCAP_BIT: 0x2,
+  KEYCAP_SHIFT: 1,
+  KEYCAP_MASK: 0x1, // shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
 });
-export const quadFlagsMode = flags => flags & 0x3;
-export const quadFlagsDiagonalGradient = flags => ((flags >>> 2) & 0x1) !== 0;
-export const quadFlagsKeycap = flags => ((flags >>> 3) & 0x1) !== 0;
+export const quadFlagsDiagonalGradient = flags => (flags & 0x1) !== 0;
+export const quadFlagsKeycap = flags => ((flags >>> 1) & 0x1) !== 0;
 
 // Layout of GradientInstance::flags.
 export const GradientFlags = Object.freeze({
@@ -333,8 +321,8 @@ export const ClipRect = Object.freeze({
   CORNERS: 8,
 });
 export const QuadInstance = Object.freeze({
-  BYTES: 112,
-  WORDS: 28,
+  BYTES: 96,
+  WORDS: 24,
   X: 0,
   Y: 1,
   W: 2,
@@ -355,13 +343,9 @@ export const QuadInstance = Object.freeze({
   SQUIRCLE_N: 17,
   ROTATION: 18,
   EDGE_WIDTH: 19,
-  AURA_BURST_U: 20,
-  AURA_BURST_V: 21,
-  AURA_BURST_RADIUS: 22,
-  AURA_POWER: 23,
-  CLIP_ID: 24,
-  FLAGS: 25,
-  CORNERS: 26,
+  CLIP_ID: 20,
+  FLAGS: 21,
+  CORNERS: 22,
 });
 export const ShadowInstance = Object.freeze({
   BYTES: 64,
@@ -448,7 +432,7 @@ export const GlassInstance = Object.freeze({
   OUTER_STROKE_ALPHA: 20,
   VEL_X: 21,
   VEL_Y: 22,
-  IS_NESTED: 23,
+  FLAGS: 23,
   CLIP_ID: 24,
   ROUGHNESS: 25,
   BODY_INSET: 26,
@@ -549,7 +533,6 @@ export const FrameUniforms = Object.freeze({
   VIEWPORT_PTS: 0, // vec2<f32>
   INV_VIEWPORT_PTS: 2, // vec2<f32>
   SCALE_FACTOR: 4,
-  TIME_SEC: 5, // 0 on every renderer: a frame is a picture of its scene alone, which is what lets a plan keep layers. Only the aura of quad_fs reads it; a scene that animates states the time in its instances (MeshGradientInstance.time_sec)
   POINTER_UV: 6, // vec2<f32>
 });
 export const BlurParams = Object.freeze({
@@ -557,7 +540,6 @@ export const BlurParams = Object.freeze({
   WORDS: 4,
   TEXEL_SIZE: 0, // vec2<f32>
   OFFSET: 2,
-  SNAP_Y_UV: 3,
 });
 export const GroupParams = Object.freeze({
   BYTES: 16,
@@ -573,7 +555,6 @@ export const GlassBatchUniforms = Object.freeze({
   BATCH_COUNT: 5,
   POINTER_UV: 6, // vec2<f32>
   INV_SCALE: 8,
-  BLUR_SNAP_Y_UV: 9,
 });
 export const JfaUniforms = Object.freeze({
   BYTES: 56,

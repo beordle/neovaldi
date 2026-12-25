@@ -60,16 +60,8 @@ enum class GlassVariant : uint32_t {
 // The pipeline a Quad batch is drawn with. Simple is only in a plan for a renderer that says it has
 // that pipeline (FramePlanInputs::simple_quad_pipeline); the two draw a batch that can be Simple alike.
 enum class QuadVariant : uint32_t {
-    Full = 0, // gradient, glow border and keycap shading
+    Full = 0, // gradient and keycap shading
     Simple = 1, // none of them: every quad of the batch is one plain colour (FramePlanner::quad_batch_is_simple)
-};
-
-// What a quad draws, in the Mode bits of its flags. Whoever builds the scene says it; nothing downstream
-// works it out from a width, an angle or a curvature.
-enum class QuadMode : uint32_t {
-    Fill = 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
-    Glow = 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
-    Aura = 2, // a Glow in the moving colours of the aura, as strong as `aura_power`, with the ring `aura_burst_*` describes
 };
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -104,7 +96,6 @@ enum class FrameTarget : uint32_t {
 constexpr uint32_t kFrameLostPyramids = 1u; // the pyramids were created anew (first frame, resize, new device)
 constexpr uint32_t kFrameLostJfaFields = 2u; // the JFA fields were created anew (first frame, new device)
 constexpr uint32_t kFrameLostLayers = 4u; // the Content and Composite targets were created anew or drawn into by something other than a plan (first frame, resize, new device)
-constexpr uint32_t kFrameLostSpriteTexture = 8u; // the texture that poly sprites without an external texture are drawn from was replaced by another (the colour glyph atlas, when the first colour glyph arrives)
 
 // Draw batch command preserving exact painter's Z-order across all primitives.
 enum class BatchKind : uint32_t {
@@ -160,7 +151,7 @@ constexpr uint32_t kSpriteVibrancyNone = 0u; // its own colour
 constexpr uint32_t kSpriteVibrancyAdaptive = 1u; // plus-lighter on dark glass, plus-darker on light glass
 constexpr uint32_t kSpriteVibrancyAffordance = 2u; // luminance-inverted overlay (grabber, home bar)
 
-// Layout of GlassInstance::is_nested (the name predates the other bits).
+// Layout of GlassInstance::flags.
 //   bit 0        nested inside another glass or variable blur
 //   bits 1..3    material profile
 //   bits 4..7    frost grain level, 0 (none) to 15
@@ -191,17 +182,14 @@ constexpr uint32_t kGlassCompactMask = 0x1u;
 constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 
 // Layout of QuadInstance::flags.
-//   bits 0..1    what the quad draws
-//   bit 2        a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
-//   bit 3        a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+//   bit 0        the gradient runs from the top left corner to the bottom right; without it, from top to bottom
+//   bit 1        shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
-constexpr uint32_t kQuadModeShift = 0;
-constexpr uint32_t kQuadModeMask = 0x3u;
-constexpr uint32_t kQuadDiagonalGradientBit = 0x4u;
-constexpr uint32_t kQuadDiagonalGradientShift = 2;
+constexpr uint32_t kQuadDiagonalGradientBit = 0x1u;
+constexpr uint32_t kQuadDiagonalGradientShift = 0;
 constexpr uint32_t kQuadDiagonalGradientMask = 0x1u;
-constexpr uint32_t kQuadKeycapBit = 0x8u;
-constexpr uint32_t kQuadKeycapShift = 3;
+constexpr uint32_t kQuadKeycapBit = 0x2u;
+constexpr uint32_t kQuadKeycapShift = 1;
 constexpr uint32_t kQuadKeycapMask = 0x1u;
 
 // Layout of GradientInstance::flags.

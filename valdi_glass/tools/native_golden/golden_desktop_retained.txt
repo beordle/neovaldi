@@ -249,17 +249,6 @@ y_seq_list_scrolls.f6_glass_card_in_view retained-vs-fresh identical
 y_seq_list_scrolls.f7_no_dock 720x1280 mean=190.22,182.56,201.51 hash=5d185030fa35bf3c
 y_seq_list_scrolls.f7_no_dock executed steps=3 draws=0 captures=0 blur_passes=0 jfa_fields=0 scene_passes=0 background=drawn target_copies=1 damage_rects=1 damage_px=157716 shown=composite
 y_seq_list_scrolls.f7_no_dock retained-vs-fresh identical
-z_seq_first_colour_glyph.f1 720x1280 mean=177.65,172.93,193.93 hash=c628310972b13c05
-z_seq_first_colour_glyph.f1 executed steps=29 draws=8 captures=2 blur_passes=10 jfa_fields=0 scene_passes=3 background=drawn target_copies=1 damage_rects=1 damage_px=921600 shown=composite
-z_seq_first_colour_glyph.f2_colour_glyph 720x1280 mean=179.89,172.90,192.67 hash=f428e25879d99615
-z_seq_first_colour_glyph.f2_colour_glyph executed steps=29 draws=8 captures=2 blur_passes=10 jfa_fields=0 scene_passes=3 background=drawn target_copies=1 damage_rects=1 damage_px=921600 shown=composite
-z_seq_first_colour_glyph.f2_colour_glyph retained-vs-fresh identical
-z_seq_first_colour_glyph.f3_same 720x1280 mean=179.89,172.90,192.67 hash=f428e25879d99615
-z_seq_first_colour_glyph.f3_same executed steps=1 draws=0 captures=0 blur_passes=0 jfa_fields=0 scene_passes=0 background=drawn target_copies=0 damage_rects=0 damage_px=0 shown=composite
-z_seq_first_colour_glyph.f3_same retained-vs-fresh identical
-z_seq_first_colour_glyph.f4_thumb 720x1280 mean=179.60,171.34,193.01 hash=55c30e0a99047530
-z_seq_first_colour_glyph.f4_thumb executed steps=5 draws=1 captures=0 blur_passes=0 jfa_fields=0 scene_passes=1 background=drawn target_copies=2 damage_rects=1 damage_px=14400 shown=composite
-z_seq_first_colour_glyph.f4_thumb retained-vs-fresh identical
 aa_seq_dock_over_wallpaper.f1 720x1280 mean=147.23,113.55,169.52 hash=58059b633387e819
 aa_seq_dock_over_wallpaper.f1 executed steps=17 draws=5 captures=1 blur_passes=5 jfa_fields=0 scene_passes=2 background=drawn target_copies=1 damage_rects=1 damage_px=921600 shown=composite
 aa_seq_dock_over_wallpaper.f2_dock_up 720x1280 mean=145.22,116.32,170.39 hash=98acec3c604dfbda

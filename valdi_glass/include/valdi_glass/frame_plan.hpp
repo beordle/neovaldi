@@ -189,7 +189,6 @@ public:
     // stages of shaders/valdi_glass.wgsl (quad_vs, shadow_vs, glass_vs, glass_fg_vs,
     // jfa_comp_vs). A sprite, mesh gradient or variable blur stays inside its rectangle.
     static constexpr double kQuadDrawPadPts = 1.5;
-    static constexpr double kQuadGlowDrawPadPts = 2.0;   // Plus the glow: edge_width, 1.65 times for an aura.
     static constexpr double kShadowDrawPadPts = 4.0;     // Plus 2.5 times the blur.
     static constexpr double kGlassDrawPadXPts = 18.0;    // A frosted glass and its shadow; 3 for the others.
     static constexpr double kGlassDrawPadYPts = 24.0;
@@ -280,14 +279,12 @@ private:
     bool batch_reaches_target(const GlassScene& scene, const DrawBatch& batch) const;
     void find_batches_that_draw(const GlassScene& scene);
     bool is_quarter_res_wallpaper(const GlassScene& scene, const DrawBatch& batch) const;
-    static bool uses_default_sprite_texture(const GlassScene& scene, CompositorLayer layer);
     uint32_t jfa_slot_for(const JfaFieldKey& key, bool& build);
     bool draw_in_order(const GlassScene& scene, const FramePlanInputs& inputs, size_t end, FrameTarget target, uint64_t background);
 
     // Retained layers.
     void plan_retained(const GlassScene& scene, const FramePlanInputs& inputs, size_t overlay_first);
     void forget_layers();
-    void hold_background(const GlassScene& scene, uint64_t background);
     PixelRect pixel_rect(const GlassScene& scene, const RectD& r, double pad_x, double pad_y) const;
     void collect_items(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer, std::vector<LayerItem>& items) const;
     static bool diff_items(const std::vector<LayerItem>& before, const std::vector<LayerItem>& now, std::vector<PixelRect>& damage);
@@ -316,8 +313,6 @@ private:
     // The background_hash() of the scene whose background the renderer's Background pyramid
     // holds, or 0 when it holds none that can be reused.
     uint64_t held_background_ = 0;
-    // That background has poly sprites of the renderer's own texture in it.
-    bool held_background_uses_sprite_texture_ = false;
     // The fields the renderer holds, least recently used first.
     std::vector<JfaField> jfa_fields_;
     // A plan with more distinct fields than there are slots builds those that do not fit into

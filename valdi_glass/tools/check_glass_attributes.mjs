@@ -13,7 +13,7 @@ const bound = readFileSync(join(root, 'skip_drawing/src/valdi/snap_drawing/Glass
 const declaredNames = new Set([...declared.matchAll(/^\s+([a-zA-Z]+)\??:/gm)].map(m => m[1]));
 const boundNames = new Set([
   ...[...bound.matchAll(/STRING_LITERAL\("([A-Za-z]+)"\)/g)].map(m => m[1]),
-  ...[...bound.matchAll(/bindAnimFloat\("([A-Za-z]+)"/g)].map(m => m[1]),
+  ...[...bound.matchAll(/bind(?:Animated)?Float\(binder, "([A-Za-z]+)"/g)].map(m => m[1]),
 ]);
 
 // Bound by the engine and deliberately not part of the component library's attributes.
@@ -23,8 +23,6 @@ const ENGINE_ONLY = new Set([
   'externalTextureId', // ExternalTextureView, driven by native hosts
   'flippedY', // ExternalTextureView
   'vibrancy', // set by the engine on text inside glass
-  'springDuration', // per-view spring override, superseded by animate() options
-  'springBounce',
 ]);
 
 const notBound = [...declaredNames].filter(name => !boundNames.has(name)).sort();

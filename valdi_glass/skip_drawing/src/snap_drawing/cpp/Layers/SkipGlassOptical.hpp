@@ -57,9 +57,6 @@ struct SkipOpticalState {
     valdi_glass::Vec4 bg_color_end = {0.0f, 0.0f, 0.0f, 0.0f};
     // gradAngle: the gradient to backgroundColorEnd runs along the diagonal instead of downwards.
     bool diagonal_gradient = false;
-    // aiAura. On this path it makes the layer draw its background rectangle even when that is
-    // transparent, and nothing else: an aura needs a reach, and no attribute here gives one.
-    bool ai_aura = false;
 
     bool has_apple_shadow = false;  // derived by resolve()
     float shadow_blur = 20.0f;
@@ -119,11 +116,8 @@ struct SkipOpticalState {
     // 6. ExternalTextureLayer (zero-copy Video / Camera / WebView / MapView external GPU texture)
     valdi_glass::ExternalTextureDescriptor external_texture{};
 
-    // 7. Declarative C++ VSync AppleSpring config
-    float spring_duration = 0.0f;
-    float spring_bounce = 0.15f;
+    // 7. Whether the layer has been laid out: its first frame is not animated to.
     bool has_layout_frame = false;
-    float press_pulse = 0.0f;       // tactile water-drop press refraction inflation
 
     // 8. Where LayerRoot's motion pass last saw the surface, and in which pass. A layer the
     // previous pass did not see (hidden, or not in the tree) has no velocity to measure.

@@ -21,8 +21,6 @@ export interface OpticalAttributes {
   backgroundColorEnd?: string;
   /** Gradient angle in degrees. */
   gradAngle?: number;
-  /** Draws the animated focus glow around the element. */
-  aiAura?: boolean;
   hasShadow?: boolean;
   shadowBlur?: number;
   shadowOffsetY?: number;

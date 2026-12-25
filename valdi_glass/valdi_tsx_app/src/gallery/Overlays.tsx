@@ -22,6 +22,17 @@ const ANCHOR_GAP = 8;
 /** How far inside the page margin the popover menu's right edge sits. */
 const POPOVER_MENU_INDENT = 4;
 
+/** Something said over the page for a while. Closed, it keeps its words, which are read as it leaves. */
+export interface Notice {
+  open: boolean;
+  text: string;
+}
+
+/** One with an undo button, unless it has nothing to undo and only reports something. */
+export interface UndoNotice extends Notice {
+  undo?: () => void;
+}
+
 export interface GalleryOverlaysViewModel {
   insets: LayoutInsets;
   /** How far the page is scrolled, which moves the card the popover menu hangs under. */
@@ -33,11 +44,8 @@ export interface GalleryOverlaysViewModel {
   /** Size of the screen the overlays are laid out on. Zero until it is known. */
   rootWidth: number;
   rootHeight: number;
-  bannerOpen: boolean;
-  bannerTitle: string;
-  undoToastOpen: boolean;
-  undoToastMsg: string;
-  undoToastCanUndo: boolean;
+  banner: Notice;
+  toast: UndoNotice;
   /** Whether the layout has a dock, which the toast rises above. Defaults to true. */
   docked?: boolean;
   /** Presents an overlay in place of the one showing. */
@@ -115,7 +123,7 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
         onOpenMaterialSheet={this.onOpenMaterialSheet}
       />
       <MaterialSheet open={presented === 'sheet'} bottomInset={insets.bottomInset} onDismiss={this.onDismissSheet} />
-      <NotificationBanner open={vm.bannerOpen} title={vm.bannerTitle} top={insets.bannerTop} onDismiss={vm.onDismissBanner} />
+      <NotificationBanner open={vm.banner.open} title={vm.banner.text} top={insets.bannerTop} onDismiss={vm.onDismissBanner} />
       <AlertOverlay open={presented === 'alert'} onDismiss={this.onDismiss} onConfirm={this.onConfirmAlert} />
       <ActionSheetOverlay
         open={presented === 'actionSheet'}
@@ -145,9 +153,9 @@ export class GalleryOverlays extends Component<GalleryOverlaysViewModel> {
         onDismiss={this.onDismiss}
       />
       <UndoToast
-        open={vm.undoToastOpen}
-        message={vm.undoToastMsg}
-        canUndo={vm.undoToastCanUndo}
+        open={vm.toast.open}
+        message={vm.toast.text}
+        canUndo={vm.toast.undo !== undefined}
         bottom={docked ? insets.dockBottom + DOCK_HEIGHT + DOCK_FLOAT_GAP : insets.dockBottom}
         onUndo={vm.onUndo}
         onDismiss={vm.onDismissUndoToast}

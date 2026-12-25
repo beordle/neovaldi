@@ -20,7 +20,7 @@ import { ExhibitMemory } from './exhibits/Exhibit';
 import { GALLERY_HEADER_HEIGHT, GalleryHeader, GalleryWallpaper } from './gallery/Chrome';
 import { GalleryDock } from './gallery/Dock';
 import { DOCK_HEIGHT, LayoutInsets, PAGE_MARGIN, anchoredMenuBounds, computeLayoutInsets } from './gallery/LayoutInsets';
-import { GalleryOverlays } from './gallery/Overlays';
+import { GalleryOverlays, Notice, UndoNotice } from './gallery/Overlays';
 import { CommandPaletteOverlay } from './overlays/CommandPaletteOverlay';
 import { OverlayId } from './overlays/OverlayId';
 import { ControlCenterTab } from './pages/ControlCenterTab';
@@ -94,14 +94,11 @@ interface TahoeGlassState {
   /** Size of the root, which anchored overlays stay inside and the list page fills. Zero until it is laid out. */
   rootWidth: number;
   rootHeight: number;
-  // The banner and the undo toast float beside whatever is presented, so each has its own flag.
-  bannerOpen: boolean;
-  bannerTitle: string;
-  undoToastOpen: boolean;
+  // The banner and the undo toast float beside whatever is presented.
+  banner: Notice;
+  toast: UndoNotice;
   /** The command palette, which comes over whatever is presented. */
   paletteOpen: boolean;
-  undoToastMsg: string;
-  undoToastCanUndo: boolean; // false when the toast only reports something
 }
 
 /** The spring an overlay arrives on if it is not `GlassMotion.open`. */
@@ -159,12 +156,9 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     catalogueOpen: false,
     tabMinimized: false,
     searchExpanded: false,
-    bannerOpen: false,
-    bannerTitle: BANNER_TITLE,
-    undoToastOpen: false,
+    banner: { open: false, text: BANNER_TITLE },
+    toast: { open: false, text: '' },
     paletteOpen: false,
-    undoToastMsg: '',
-    undoToastCanUndo: false,
   };
 
   private readonly exhibitMemory = new ExhibitMemory();
@@ -180,7 +174,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly displaySettingsStore = new DisplaySettingsStore();
   private readonly loupeStore = new LoupeStore();
   private readonly selectStore = new GlassSelectStore();
-  private rootHeight = 0;
   /** How far each page is scrolled. Kept out of the state: only the popover menu's anchor follows it, when the menu is presented. */
   private readonly pageScrollY: { [page: string]: number | undefined } = {};
 
@@ -195,7 +188,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   };
 
   private onRootLayout = (frame: ElementFrame): void => {
-    this.rootHeight = frame.height;
     if (frame.width !== this.state.rootWidth || frame.height !== this.state.rootHeight) {
       this.setState({ rootWidth: frame.width, rootHeight: frame.height });
     }
@@ -206,8 +198,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private syncKeyboard(): void {
     const inset = this.viewModel?.keyboardInset ?? 0;
     const keyboard =
-      inset > 0 && this.rootHeight > 0
-        ? { top: this.rootHeight - inset, fieldBottom: this.viewModel?.editingFieldBottom ?? 0, cover: inset }
+      inset > 0 && this.state.rootHeight > 0
+        ? { top: this.state.rootHeight - inset, fieldBottom: this.viewModel?.editingFieldBottom ?? 0, cover: inset }
         : undefined;
     this.keyboardStore.report(keyboard);
   }
@@ -224,7 +216,6 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
   private readonly undoToastHiding = new GlassTask(this);
   /** The same for the banner. */
   private readonly bannerHiding = new GlassTask(this);
-  private undoAction?: () => void;
   // Handed to the dock and the overlays; replaced only when a value in it changes, so a
   // component whose other inputs are unchanged is not rendered again.
   private layoutInsets?: LayoutInsets;
@@ -291,26 +282,23 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
 
   // --- Undo toast ---
   /** Shows the undo toast, with its undo button if `undo` is given, which then runs when it is tapped. It dismisses itself. */
-  private showUndoToast = (message: string, undo?: () => void): void => {
-    this.undoAction = undo;
-    this.animateSpring({ undoToastOpen: true, undoToastMsg: message, undoToastCanUndo: undo !== undefined }, GlassMotion.open);
+  private showUndoToast = (text: string, undo?: () => void): void => {
+    this.animateSpring({ toast: { open: true, text, undo } }, GlassMotion.open);
     // Shown again, the toast stays its whole time again.
-    this.undoToastHiding.after(UNDO_TOAST_DURATION_MS, () => {
-      this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
-    });
+    this.undoToastHiding.after(UNDO_TOAST_DURATION_MS, this.onDismissUndoToast);
   };
 
   private onDismissUndoToast = (): void => {
     this.undoToastHiding.cancel();
-    this.undoAction = undefined;
-    this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
+    this.animateSpring({ toast: { ...this.state.toast, open: false } }, GlassMotion.dismiss);
   };
 
   private onUndo = (): void => {
-    this.undoToastHiding.cancel();
-    this.animateSpring({ undoToastOpen: false }, GlassMotion.dismiss);
-    this.undoAction?.();
-    this.undoAction = undefined;
+    const { open, undo } = this.state.toast;
+    if (open) {
+      this.onDismissUndoToast();
+      undo?.();
+    }
   };
 
   // --- Overlays (one presented at a time; the banner beside it) ---
@@ -350,24 +338,26 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
     this.toggle('sheet');
   };
 
-  /** Drops the banner in with `title`, dismissing the presented overlay as it does. */
-  private showBanner = (title: string): void => {
-    this.animateSpring({ presentedOverlay: undefined, bannerOpen: true, bannerTitle: title }, GlassMotion.open);
+  /** Drops the banner in with `text`. It dismisses itself. `also` changes with it. */
+  private dropBanner(text: string, also?: Partial<TahoeGlassState>): void {
+    this.animateSpring({ ...also, banner: { open: true, text } }, GlassMotion.open);
     this.bannerHiding.after(BANNER_DURATION_MS, this.onDismissBanner);
-  };
+  }
+
+  /** Drops the banner in, dismissing the presented overlay as it does. */
+  private showBanner = (title: string): void => this.dropBanner(title, { presentedOverlay: undefined });
 
   private onToggleBanner = (): void => {
-    if (this.state.bannerOpen) {
+    if (this.state.banner.open) {
       this.onDismissBanner();
-      return;
+    } else {
+      this.dropBanner(BANNER_TITLE);
     }
-    this.animateSpring({ bannerOpen: true, bannerTitle: BANNER_TITLE }, GlassMotion.open);
-    this.bannerHiding.after(BANNER_DURATION_MS, this.onDismissBanner);
   };
 
   private onDismissBanner = (): void => {
     this.bannerHiding.cancel();
-    this.animateSpring({ bannerOpen: false }, GlassMotion.dismiss);
+    this.animateSpring({ banner: { ...this.state.banner, open: false } }, GlassMotion.dismiss);
   };
 
   // --- Navigation and dock (the controls animate the change themselves) ---
@@ -513,11 +503,8 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       anchors={s.overlayAnchors}
       rootWidth={s.rootWidth}
       rootHeight={s.rootHeight}
-      bannerOpen={s.bannerOpen}
-      bannerTitle={s.bannerTitle}
-      undoToastOpen={s.undoToastOpen}
-      undoToastMsg={s.undoToastMsg}
-      undoToastCanUndo={s.undoToastCanUndo}
+      banner={s.banner}
+      toast={s.toast}
       docked={docked}
       onPresent={this.present}
       onDismiss={this.dismiss}
@@ -638,7 +625,7 @@ export class TahoeGlassApp extends StatefulComponent<TahoeGlassViewModel, TahoeG
       </slotted>
       <slotted slot="modals">
         <GalleryHeader onSelectTheme={this.onSelectTheme} />
-        <ModalsTab bannerOpen={s.bannerOpen} onPresent={this.present} onToggleBanner={this.onToggleBanner} />
+        <ModalsTab bannerOpen={s.banner.open} onPresent={this.present} onToggleBanner={this.onToggleBanner} />
       </slotted>
       <slotted slot="list">
         <GalleryHeader onSelectTheme={this.onSelectTheme} />
