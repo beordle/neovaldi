@@ -137,6 +137,18 @@ const PHONE_CONTROLS = [
     expect: ['关闭浮层菜单'],
     close: () => session.tap('Liquid Glass'),
   })),
+  // The glass looks like the button again well before its spring has come to rest.
+  ['popover-menu-again-at-once', async session => {
+    const { x, y, w, h } = await session.find(MENU_BUTTON);
+    for (let round = 1; round <= 3; round++) {
+      await session.tapAt(x + w / 2, y + h / 2);
+      await session.waitFor(() => session.has('关闭浮层菜单'), 15000, 50, `the menu to open, round ${round}`);
+      await session.settle();
+      await session.tap('Liquid Glass');
+    }
+    await session.settle();
+    return 'opened three times, each as soon as it was dismissed';
+  }],
   opens('popover-menu-to-sheet', session => ({
     open: async () => {
       await session.tap(MENU_BUTTON);
@@ -280,6 +292,8 @@ const CATALOGUE_OVERLAYS = (() => {
       open: opener(session, '目录样品：打开菜单'),
       expect: ['收藏', '收起菜单'],
       close: () => session.tap('收起菜单'),
+      // The button is in another section, so the page was scrolled to reach it.
+      sameAfter: false,
     })),
     shows('banner', session => ({
       open: opener(session, '打开横幅'),
