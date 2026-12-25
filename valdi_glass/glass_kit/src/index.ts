@@ -125,6 +125,8 @@ export { GlassPlatter } from './GlassPlatter';
 export type { GlassPlatterViewModel } from './GlassPlatter';
 export { GlassPillButton } from './GlassPillButton';
 export type { GlassPillButtonViewModel } from './GlassPillButton';
+export { GlassPopover } from './GlassPopover';
+export type { GlassPopoverAnchorOrigin, GlassPopoverViewModel } from './GlassPopover';
 export { FOCUS_RING_GAP, FOCUS_RING_WIDTH, GlassFocusStore, focusRingGeometry, followHostFocus, glassFocus } from './GlassFocus';
 export type { GlassFocusFrame, GlassFocusRingGeometry } from './GlassFocus';
 export { GlassFocusRing } from './GlassFocusRing';
