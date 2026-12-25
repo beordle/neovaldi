@@ -97,6 +97,16 @@ const sites = {
     await s.release();
     await step('taken', () => s.find(/点一下放回墙上/));
   },
+  封面流: async (s, step) => {
+    await step('first');
+    await drag(s, [300, 520], [80, 520]);
+    await step('turned');
+    await s.press(196, 520);
+    await s.release();
+    await step('taken', () => s.find(/点一下放回墙上/));
+    await s.tap(/点一下放回墙上/);
+    await step('back');
+  },
 };
 
 // From one screen to the others, which starts on any.

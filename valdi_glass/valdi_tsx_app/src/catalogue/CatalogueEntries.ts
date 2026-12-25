@@ -140,6 +140,7 @@ export const COMPONENT_ENTRIES = [
   // 导航
   component('GlassTabBar', 'navigation', '浮动玻璃标签栏，透镜滑到选中项', 'GlassTabBarViewModel', 'GlassTabBarItem'),
   component('GlassPager', 'navigation', '并排常驻的若干页，显示其中一页', 'GlassPagerViewModel'),
+  component('GlassCoverFlow', 'navigation', '一排封面左右翻，中间那张最大', 'GlassCoverFlowViewModel'),
   component('GlassFocusRing', 'navigation', '键盘焦点环：围着有焦点的控件，随它的形状', 'GlassFocusRingViewModel'),
   // 图标、凹陷与菜单行
   component('GlassIcon', 'content', '库内图标集里的线条图标', 'GlassIconViewModel', 'GlassIconName'),
@@ -150,6 +151,8 @@ export const COMPONENT_ENTRIES = [
   component('GlassTable', 'content', '可排序、可选行的表格，只构建露出的行', 'GlassTableViewModel', 'GlassTableColumn'),
   // 浮层与延迟构建
   component('GlassOverlay', 'container', '把内容呈现在其余内容之上的一层', 'GlassOverlayViewModel', 'GlassOverlayPlacement', 'GlassOverlayTransition'),
+  component('GlassPopover', 'container', '从按钮一角长出来的气泡，里面可以换页', 'GlassPopoverViewModel', 'GlassPopoverAnchorOrigin'),
+  component('GlassMatchedPortal', 'container', '画正从一处飞向另一处的元素的那一层', 'GlassMatchedPortalViewModel', 'MatchedPortalFrame'),
   component('GlassAlert', 'container', '屏幕中央问一件事的对话框', 'GlassAlertViewModel', 'GlassAction'),
   component('GlassActionSheet', 'container', '从底边升起的操作列表与取消胶囊', 'GlassActionSheetViewModel'),
   component('GlassSheet', 'container', '可拖走的底部面板，装给它的内容', 'GlassSheetViewModel'),
@@ -222,6 +225,8 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('shade', 'function', 'color', '亮度乘以一个因子，色相不变'),
   indexed('withAlpha', 'function', 'color', '该颜色在给定 alpha 下的 rgba() 串'),
   indexed('opaque', 'function', 'color', '颜色的不透明部分'),
+  indexed('GLASS_COVER_FLOW_PALETTES', 'constant', 'color', '封面流自带的八套配色', 'GlassCoverFlowPalette', 'GlassCoverFlowItem'),
+  indexed('coverFlowPaletteFor', 'function', 'color', '一张封面按名字固定分到的配色'),
   indexed('rgbNumber', 'function', 'color', '网格渐变要的 0xRRGGBB 数'),
   // 尺寸
   indexed('GLASS_METRICS', 'constant', 'metrics', '默认基数推出的整套尺寸，库和应用都用它'),
@@ -239,6 +244,15 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('followHostReducedMotion', 'function', 'motion', '让宿主把这项设置报告给 glassReducedMotion'),
   indexed('GlassReducedMotionStore', 'class', 'motion', 'glassReducedMotion 的类型'),
   indexed('GlassMotion', 'constant', 'motion', '每个玻璃控件用的七个弹簧'),
+  indexed('computeCoverFlowLayout', 'function', 'motion', '封面流在该宽度下每张多大、隔多远', 'GlassCoverFlowLayout', 'GlassCoverFlowLayoutOptions'),
+  indexed('coverFlowCardPose', 'function', 'motion', '一张封面离中间多远时的大小、斜度与明暗', 'GlassCoverFlowPose', 'GlassCoverFlowPoseOptions'),
+  indexed('coverFlowNearestIndex', 'function', 'motion', '滚到这里时最靠中间的是哪张封面'),
+  indexed('coverFlowProjectedIndex', 'function', 'motion', '带着这个速度松手后该停在哪张封面'),
+  indexed('createRectSpring', 'function', 'motion', '停在一处、可带初速度的矩形弹簧', 'RectSpringState'),
+  indexed('stepRectSpring', 'function', 'motion', '矩形弹簧朝目标走一小步', 'MatchedSpringConfig'),
+  indexed('rectSpringSettled', 'function', 'motion', '矩形弹簧是否已停在目标上'),
+  indexed('MATCHED_SPRING_LIQUID', 'constant', 'motion', '飞行默认的弹簧，略有过冲'),
+  indexed('MATCHED_SPRING_SNAPPY', 'constant', 'motion', '更硬、更快到位的飞行弹簧'),
   indexed('clamp', 'function', 'motion', '把值夹在两端之间'),
   indexed('steppedValue', 'function', 'motion', '把值移动若干步并夹在两端之间'),
   indexed('gaugeFill', 'function', 'motion', '量条填充的百分比，不小于一个下限'),
@@ -254,6 +268,7 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('GlassPresenceStore', 'class', 'store', '树的某一部分是否在屏幕上'),
   indexed('GlassPresenceProvider', 'provider', 'store', '在保活的那部分外面提供在场仓库'),
   indexed('watchPartAway', 'function', 'store', '组件所在的部分每次离开时调一次'),
+  indexed('GlassGeometryNamespace', 'class', 'store', '元素此刻各在哪、哪些正在飞', 'MatchedAnchor', 'MatchedWaypoint', 'MatchedFlightRequest', 'ActiveMatchedFlight', 'GeometryNamespaceSnapshot'),
   indexed('GlassKeyboardStore', 'class', 'store', '屏幕键盘和它正在输入的文本框', 'GlassKeyboard'),
   indexed('GlassKeyboardProvider', 'provider', 'store', '在应用外层提供键盘仓库'),
   indexed('GlassTask', 'class', 'store', '组件在等的一件事，随组件销毁而取消', 'GlassOwner', 'GlassTimers', 'GlassWait'),
@@ -285,6 +300,7 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('TYPE_AHEAD_PAUSE_MS', 'constant', 'focus', '停多久之后打的字算新的一个词'),
   // 查找与排序
   indexed('rankCommands', 'function', 'rank', '回答查询的命令，最好的在前，分组', 'GlassCommandGroup'),
+  indexed('coverFlowMonogram', 'function', 'rank', '没有图的封面中央写的一两个字'),
   indexed('commandScore', 'function', 'rank', '一条命令有多符合查询'),
   indexed('placeCommands', 'function', 'rank', '各条命令在列表里的位置', 'GlassCommandPlace'),
   indexed('sortedRows', 'function', 'rank', '按表格的一列排好的行，相等的保持原序'),

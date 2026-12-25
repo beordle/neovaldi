@@ -42,6 +42,14 @@ import {
   GlassTableSpecimen,
 } from './specimens/ContentSpecimens';
 import {
+  GLASS_COVER_FLOW_SPECIMEN_HEIGHT,
+  GLASS_MATCHED_PORTAL_SPECIMEN_HEIGHT,
+  GLASS_POPOVER_SPECIMEN_HEIGHT,
+  GlassCoverFlowSpecimen,
+  GlassMatchedPortalSpecimen,
+  GlassPopoverSpecimen,
+} from './specimens/MotionSpecimens';
+import {
   AURORA_SPECIMEN_HEIGHT,
   AuroraSpecimen,
   ICE_SHEET_SPECIMEN_HEIGHT,
@@ -317,6 +325,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
       <GlassPagerSpecimen />;
     },
   },
+  GlassCoverFlow: {
+    height: GLASS_COVER_FLOW_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassCoverFlowSpecimen />;
+    },
+  },
   GlassFocusRing: {
     height: GLASS_FOCUS_RING_SPECIMEN_HEIGHT,
     onWallpaper: false,
@@ -371,6 +386,20 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: actions => {
       <GlassOverlaySpecimen actions={actions} />;
+    },
+  },
+  GlassPopover: {
+    height: GLASS_POPOVER_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassPopoverSpecimen />;
+    },
+  },
+  GlassMatchedPortal: {
+    height: GLASS_MATCHED_PORTAL_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassMatchedPortalSpecimen />;
     },
   },
   GlassAlert: {

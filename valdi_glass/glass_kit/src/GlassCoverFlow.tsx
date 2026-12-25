@@ -15,7 +15,7 @@ import {
 } from './GlassCoverFlowMath';
 import { clamp } from './GlassGeometry';
 import { glassReducedMotion } from './GlassReducedMotion';
-import { LiquidGlass, MeshGradient, VariableBlur } from './GlassSurface';
+import { LiquidGlass, MeshGradient, OpticalView, VariableBlur } from './GlassSurface';
 import { GlassTheme, darkGlassTheme, lightGlassTheme } from './GlassTheme';
 import { GlassThemeSource } from './GlassThemeProvider';
 
@@ -64,6 +64,9 @@ export interface GlassCoverFlowViewModel {
   /** Optional custom footer slot rendered between the page dots and the optional shelf grid (e.g. action pills). */
   readonly renderFooter?: (activeItem: GlassCoverFlowItem, activeIndex: number) => void;
 }
+
+/** The edge of the coat that the caption's blur leaves in sight, in points. */
+const RIM = 1.5;
 
 interface GlassCoverFlowState {
   scrollX: number;
@@ -501,71 +504,83 @@ export class GlassCoverFlow extends StatefulComponent<GlassCoverFlowViewModel, G
                   </view>
                 ) : null}
 
-                {showCaptionScrim ? (
-                  <VariableBlur
-                    position="absolute"
-                    left={0}
-                    right={0}
-                    bottom={0}
-                    height={98}
-                    varBlurGradX0={0}
-                    varBlurGradY0={0.95}
-                    varBlurGradX1={0}
-                    varBlurGradY1={0.0}
-                    varBlurMaxLod={2.2}
-                    glassTint="rgba(10, 12, 18, 0.36)"
-                    touchEnabled={false}
-                    accessibilityNavigation="ignored"
-                  />
-                ) : null}
-
-                {showCaptionScrim ? (
-                  <view
-                    position="absolute"
-                    left={16}
-                    right={16}
-                    bottom={15}
-                    gap={3}
-                    touchEnabled={false}
-                  >
-                    <label
-                      value={item.title}
-                      font={systemSemiboldFont(18)}
-                      color="#FFFFFF"
-                      numberOfLines={1}
-                    />
-                    {item.subtitle ? (
-                      <label
-                        value={item.subtitle}
-                        font={systemFont(12)}
-                        color="rgba(255, 255, 255, 0.78)"
-                        numberOfLines={1}
-                      />
-                    ) : null}
-                  </view>
-                ) : null}
-
-                {/* Crystal specular coat: responds live to gyroscope / pointer reactive lighting */}
-                <LiquidGlass
+                {/* What shows the artwork through itself is of the overlay layer: in the content layer it would
+                    show the page's background instead. All of it reads the bare artwork, so the coat comes first
+                    and the caption lies on it. */}
+                <OpticalView
+                  compositorLayer="overlay"
                   position="absolute"
                   top={0}
                   left={0}
                   right={0}
                   bottom={0}
-                  borderRadius={cardRadius}
-                  glassMaterial="crystal"
-                  glassMode="lens"
-                  glassBlurRadius={0.04}
-                  glassTint="rgba(255, 255, 255, 0.04)"
-                  bevelWidth={16}
-                  refractStrength={10}
-                  rimIntensity={pose.rimIntensity}
-                  innerShadowStrength={0.14}
-                  outerStrokeAlpha={0.22}
-                  hasShadow={false}
                   touchEnabled={false}
-                  accessibilityNavigation="ignored"
-                />
+                >
+                  {/* Crystal specular coat: responds live to gyroscope / pointer reactive lighting */}
+                  <LiquidGlass
+                    position="absolute"
+                    top={0}
+                    left={0}
+                    right={0}
+                    bottom={0}
+                    borderRadius={cardRadius}
+                    glassMaterial="crystal"
+                    glassMode="lens"
+                    glassBlurRadius={0.04}
+                    glassTint="rgba(255, 255, 255, 0.04)"
+                    bevelWidth={16}
+                    refractStrength={10}
+                    rimIntensity={pose.rimIntensity}
+                    innerShadowStrength={0.14}
+                    outerStrokeAlpha={0.22}
+                    hasShadow={false}
+                    touchEnabled={false}
+                    accessibilityNavigation="ignored"
+                  />
+                  {showCaptionScrim ? (
+                    <VariableBlur
+                      position="absolute"
+                      left={RIM}
+                      right={RIM}
+                      bottom={RIM}
+                      height={98}
+                      varBlurGradX0={0}
+                      varBlurGradY0={0.95}
+                      varBlurGradX1={0}
+                      varBlurGradY1={0.0}
+                      varBlurMaxLod={2.2}
+                      glassTint="rgba(10, 12, 18, 0.36)"
+                      touchEnabled={false}
+                      accessibilityNavigation="ignored"
+                    />
+                  ) : null}
+
+                  {showCaptionScrim ? (
+                    <view
+                      position="absolute"
+                      left={16}
+                      right={16}
+                      bottom={15}
+                      gap={3}
+                      touchEnabled={false}
+                    >
+                      <label
+                        value={item.title}
+                        font={systemSemiboldFont(18)}
+                        color="#FFFFFF"
+                        numberOfLines={1}
+                      />
+                      {item.subtitle ? (
+                        <label
+                          value={item.subtitle}
+                          font={systemFont(12)}
+                          color="rgba(255, 255, 255, 0.78)"
+                          numberOfLines={1}
+                        />
+                      ) : null}
+                    </view>
+                  ) : null}
+                </OpticalView>
               </view>
             </view>;
           })}
@@ -638,6 +653,7 @@ export class GlassCoverFlow extends StatefulComponent<GlassCoverFlowViewModel, G
                 >
                   {this.renderVinylArtwork(item, palette, tileSize, true)}
                   <LiquidGlass
+                    compositorLayer="overlay"
                     position="absolute"
                     top={0}
                     left={0}
