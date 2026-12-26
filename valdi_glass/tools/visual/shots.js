@@ -67,7 +67,7 @@ if (!url || !out) {
   await onPage(PHONE, session => open(session, '材质面板', 'Apple Glass 材质实验室', 'sheet'));
   await onPage(PHONE, async session => {
     await tab(session, '控件', 'tab1');
-    await open(session, /^液态菜单/, '关闭浮层菜单', 'popover');
+    await open(session, '打开液态菜单', '关闭浮层菜单', 'popover');
   });
   await onPage(PHONE, async session => {
     await tab(session, '弹窗', 'tab2');

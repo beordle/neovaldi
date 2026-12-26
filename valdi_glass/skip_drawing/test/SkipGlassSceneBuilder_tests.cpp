@@ -490,6 +490,18 @@ TEST_F(SkipGlassSceneBuilderTests, AnEffectIsDrawnWhereItsLayerIsWithWhatItWasGi
     EXPECT_FLOAT_EQ(4.0f, e.params[5][3]);
 }
 
+TEST_F(SkipGlassSceneBuilderTests, AGlassOnAnEffectIsNotNestedInTheGlassTheEffectIsOn) {
+    auto card = glass(_content, 0, 0, 300, 300);
+    auto picture = effect(card, 20, 20, 200, 200);
+    glass(picture, 40, 40, 50, 50);
+    glass(card, 240, 240, 40, 40);
+    const auto scene = build();
+    // The frosted glass beside the effect, on the card alone, is a flat platter and not a glass.
+    ASSERT_EQ(2u, scene.glasses.size());
+    EXPECT_FLOAT_EQ(50.0f, scene.glasses[1].w);
+    EXPECT_EQ(0u, scene.glasses[1].flags & valdi_glass::kGlassNestedBit);
+}
+
 TEST_F(SkipGlassSceneBuilderTests, AnEffectMovesOnAndAsksForFramesOnlyWhileItCanBeSeen) {
     auto window = box(_content, 0, 0, 100, 100);
     window->setClipsToBounds(true);
@@ -520,6 +532,24 @@ TEST_F(SkipGlassSceneBuilderTests, AnEffectMovesOnAndAsksForFramesOnlyWhileItCan
     step(10.08);
     EXPECT_FALSE(step(10.09));
     EXPECT_NEAR(0.24f, opt.effect_time, 1e-4f);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AnEffectOnATiltedWallMovesOnWhereTheWallIsSeen) {
+    // The wall is far wider than the surface. Tilted, its end is drawn towards the middle, into sight.
+    auto wall = box(_content, -1000, 0, 2400, 800);
+    auto layer = effect(wall, 1450, 300, 100, 100);
+    const auto step = [this](double seconds) { return _root->stepFrameDirect(TimePoint(100.0 + seconds)); };
+    step(0.0);
+    step(0.01);
+    EXPECT_FALSE(step(0.02));
+    EXPECT_FLOAT_EQ(0.0f, layer->optical().effect_time);
+    wall->optical().tilt_y = 60.0f;
+    step(0.03);
+    EXPECT_TRUE(step(0.04));
+    EXPECT_NEAR(0.01f, layer->optical().effect_time, 1e-4f);
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.effects.size());
+    EXPECT_TRUE(scene.in_plane(scene.effects[0].clip_id));
 }
 
 TEST_F(SkipGlassSceneBuilderTests, AGradientRunsWhereItIsToldToAndKeepsEveryStop) {

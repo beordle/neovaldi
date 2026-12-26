@@ -11,7 +11,7 @@
 import { launchBrowser, Session } from './smoke_lib.mjs';
 
 const [baseUrl = 'http://localhost:8792'] = process.argv.slice(2);
-const PAGES = ['', 'screen=console', 'screen=liquid', 'screen=play', 'screen=ice', 'screen=light'];
+const PAGES = ['', 'screen=console', 'screen=liquid', 'screen=play', 'screen=ice', 'screen=light', 'screen=wall', 'screen=sites'];
 /** The most in any one frame of a scroll, but for one that works out the shape of a glass. */
 const BUDGET = {
   // One for the content, one for what floats over it, five of blur, one to the canvas.

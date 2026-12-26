@@ -185,7 +185,9 @@ for (const [group, inFile] of stageFiles.entries()) {
   // Automatically extract every common struct, helper function & const name so adding new WGSL helpers never collides!
   const autoCommonNames = [
     ...Array.from(commonCode.matchAll(/\b(?:struct|fn|const)\s+([A-Za-z_][A-Za-z0-9_]*)\b/g), (mm) => mm[1]),
+    ...Array.from(msl.matchAll(/\b(naga_[A-Za-z0-9_]+)\b/g), (mm) => mm[1]),
     '_mslBufferSizes',
+    'Seen',
     ...Array.from({ length: 24 }, (_, idx) => `type_${idx + 1}`),
   ];
   for (const sym of new Set(autoCommonNames)) {

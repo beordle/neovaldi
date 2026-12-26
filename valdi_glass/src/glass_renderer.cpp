@@ -1,6 +1,7 @@
 #include "valdi_glass/frame_plan.hpp"
 #include "valdi_glass/renderer.hpp"
 #include "valdi_glass/rhi.hpp"
+#include "valdi_glass/tilt.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -38,7 +39,8 @@ struct RhiBlurParams {
 };
 struct RhiGroupParams {
     float opacity;
-    float _pad[3];
+    float blur;
+    float _pad[2];
 };
 
 struct RhiGlassBatchUniforms {
@@ -558,23 +560,27 @@ private:
 
     static bool batch_is_visible(const DrawBatch& b, const GlassScene& scene) {
         const float vw = scene.viewport_w, vh = scene.viewport_h;
+        const auto on_screen = [&scene](const auto& i, float w, float h, float margin = 40.0f) {
+            const Rect box = on_surface(scene.clips, i.clip_id, {i.x, i.y, i.w, i.h});
+            return rect_onscreen(box.x, box.y, box.w, box.h, w, h, margin);
+        };
         switch (b.kind) {
             case BatchKind::MeshGradient:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.mesh_grads.size(); ++k) {
                     const auto& m = scene.mesh_grads[b.offset + k];
-                    if (rect_onscreen(m.x, m.y, m.w, m.h, vw, vh)) return true;
+                    if (on_screen(m, vw, vh)) return true;
                 }
                 return false;
             case BatchKind::Shadow:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.shadows.size(); ++k) {
                     const auto& s = scene.shadows[b.offset + k];
-                    if (rect_onscreen(s.x, s.y, s.w, s.h, vw, vh, 64.0f)) return true;
+                    if (on_screen(s, vw, vh, 64.0f)) return true;
                 }
                 return false;
             case BatchKind::Quad:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.quads.size(); ++k) {
                     const auto& q = scene.quads[b.offset + k];
-                    if (rect_onscreen(q.x, q.y, q.w, q.h, vw, vh)) return true;
+                    if (on_screen(q, vw, vh)) return true;
                 }
                 return false;
             // No pipeline draws an effect here yet (docs/effects.md, stage 3): see draw_batch.
@@ -582,26 +588,26 @@ private:
             case BatchKind::Gradient:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
                     const auto& g = scene.gradients[b.offset + k];
-                    if (rect_onscreen(g.x, g.y, g.w, g.h, vw, vh)) return true;
+                    if (on_screen(g, vw, vh)) return true;
                 }
                 return false;
             case BatchKind::MonoSprite:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.mono_sprites.size(); ++k) {
                     const auto& sp = scene.mono_sprites[b.offset + k];
-                    if (rect_onscreen(sp.x, sp.y, sp.w, sp.h, vw, vh)) return true;
+                    if (on_screen(sp, vw, vh)) return true;
                 }
                 return false;
             case BatchKind::PolySprite:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.poly_sprites.size(); ++k) {
                     const auto& ps = scene.poly_sprites[b.offset + k];
-                    if (rect_onscreen(ps.x, ps.y, ps.w, ps.h, vw, vh)) return true;
+                    if (on_screen(ps, vw, vh)) return true;
                 }
                 return false;
             case BatchKind::GlassBg:
             case BatchKind::GlassFg:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& g = scene.glasses[b.offset + k];
-                    if (rect_onscreen(g.x, g.y, g.w, g.h, vw, vh)) return true;
+                    if (on_screen(g, vw, vh)) return true;
                 }
                 return false;
             case BatchKind::JfaGlass:
@@ -625,13 +631,14 @@ private:
 
     static Rect clamp_rect_to_clip(Rect r, uint32_t clip_id, const std::vector<ClipRect>& clips) {
         if (clip_id == 0u || clip_id >= clips.size()) return r;
+        if (is_plane(clips[clip_id])) return on_surface(clips, clip_id, r);
         const Rect cr = clip_box(clips[clip_id]);
         float x0 = std::max(r.x, cr.x - 1.0f);
         float y0 = std::max(r.y, cr.y - 1.0f);
         float x1 = std::min(r.x + r.w, cr.x + cr.w + 1.0f);
         float y1 = std::min(r.y + r.h, cr.y + cr.h + 1.0f);
         if (x1 <= x0 || y1 <= y0) return {0.0f, 0.0f, 0.0f, 0.0f};
-        return {x0, y0, x1 - x0, y1 - y0};
+        return on_surface(clips, clip_id, {x0, y0, x1 - x0, y1 - y0});
     }
 
     static bool batch_overlaps_pt(const DrawBatch& b, const GlassScene& scene, const Rect& target) {
@@ -716,12 +723,12 @@ private:
                 if ((scene.glasses[b.offset].flags & kGlassNestedBit) != 0u) continue;
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& gi = scene.glasses[b.offset + k];
-                    Rect r{gi.x, gi.y, gi.w, gi.h};
+                    const Rect r = on_surface(scene.clips, gi);
                     for (const auto& p : seen) if (rect_overlaps(r, p)) return false;
                 }
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& gi = scene.glasses[b.offset + k];
-                    seen.push_back({gi.x, gi.y, gi.w, gi.h});
+                    seen.push_back(on_surface(scene.clips, gi));
                 }
             }
         }
@@ -799,10 +806,18 @@ private:
             const bool vb = (cb > 0u && cb < cur.clips.size());
             if (!va && !vb) return true;
             if (va != vb) return false;
-            return std::memcmp(&prev.clips[ca], &cur.clips[cb], sizeof(ClipRect)) == 0;
+            if (std::memcmp(&prev.clips[ca], &cur.clips[cb], sizeof(ClipRect)) != 0) return false;
+            const uint32_t plane = cur.clips[cb].plane;
+            return plane == 0 || std::memcmp(&prev.clips[plane], &cur.clips[plane], sizeof(ClipRect)) == 0;
         };
 
         auto add_box = [&](float x, float y, float w, float h, float pad, uint32_t clip_id, const std::vector<ClipRect>& clips) {
+            if (clip_id < clips.size() && clips[clip_id].plane != 0) {
+                const Rect box = clamp_rect_to_clip({x - pad, y - pad, w + pad * 2.0f, h + pad * 2.0f}, clip_id, clips);
+                x = box.x; y = box.y; w = box.w; h = box.h;
+                pad = 0.0f;
+                clip_id = 0;
+            }
             float x0 = std::clamp(x - pad, 0.0f, vp_w);
             float y0 = std::clamp(y - pad, 0.0f, vp_h);
             float x1 = std::clamp(x + w + pad, 0.0f, vp_w);
@@ -1007,7 +1022,7 @@ private:
             const auto& b = batches[i];
             if (b.kind == BatchKind::GlassBg) {
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
-                    const auto& g = scene.glasses[b.offset + k];
+                    const Rect g = on_surface(scene.clips, scene.glasses[b.offset + k]);
                     acc(g.x, g.y, g.w, g.h);
                 }
             } else if (b.kind == BatchKind::JfaGlass) {
@@ -1441,7 +1456,7 @@ private:
                                float inv_scale,
                                const std::vector<ScopedArea>* scoped_areas = nullptr) {
         bool cleared = target_already_initialized;
-        std::vector<Rect> all_drawn_glass_in_layer;
+        std::vector<Footprint> all_drawn_glass_in_layer;
         size_t bi = 0;
         const bool use_scoped = (scoped_areas != nullptr && !scoped_areas->empty());
 
@@ -1474,7 +1489,7 @@ private:
                         draw_jfa_glass(enc, scene, bufs, jb.offset + ji, jfa_cached_tex_, base_backdrop_mip);
                         enc.end_render_pass();
                         const auto& jg = scene.jfa_glasses[jb.offset + ji];
-                        all_drawn_glass_in_layer.push_back({jg.x, jg.y, jg.w, jg.h});
+                        all_drawn_glass_in_layer.push_back(Footprint::upright({jg.x, jg.y, jg.w, jg.h}));
                     }
                     bi++;
                     continue;
@@ -1494,9 +1509,9 @@ private:
                     bool overlaps_earlier = false;
                     for (uint32_t k = 0; k < gb.count && (gb.offset + k) < scene.glasses.size(); ++k) {
                         const auto& gi = scene.glasses[gb.offset + k];
-                        Rect r{gi.x, gi.y, gi.w, gi.h};
+                        const Footprint r = Footprint::of(scene.clips, gi);
                         for (const auto& prev : all_drawn_glass_in_layer) {
-                            if (rect_overlaps(r, prev)) { overlaps_earlier = true; break; }
+                            if (meet(r, prev)) { overlaps_earlier = true; break; }
                         }
                         if (overlaps_earlier) break;
                     }
@@ -1514,7 +1529,7 @@ private:
 
             size_t run_start = bi;
             size_t run_end = bi;
-            std::vector<Rect> lookahead_bounds = all_drawn_glass_in_layer;
+            std::vector<Footprint> lookahead_bounds = all_drawn_glass_in_layer;
             while (run_end < batches.size()) {
                 const DrawBatch& b = batches[run_end];
                 if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size()) {
@@ -1526,16 +1541,16 @@ private:
                         bool ov = false;
                         for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                             const auto& gi = scene.glasses[b.offset + k];
-                            Rect r{gi.x, gi.y, gi.w, gi.h};
+                            const Footprint r = Footprint::of(scene.clips, gi);
                             for (const auto& prev : lookahead_bounds) {
-                                if (rect_overlaps(r, prev)) { ov = true; break; }
+                                if (meet(r, prev)) { ov = true; break; }
                             }
                             if (ov) break;
                         }
                         if (!use_scoped && ov && run_end > run_start) break;
                         for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                             const auto& gi = scene.glasses[b.offset + k];
-                            lookahead_bounds.push_back({gi.x, gi.y, gi.w, gi.h});
+                            lookahead_bounds.push_back(Footprint::of(scene.clips, gi));
                         }
                     }
                 } else if (b.kind == BatchKind::JfaGlass) {
@@ -1547,7 +1562,7 @@ private:
                     bool sdf_ready = (jfa_cache_valid_ && jfa_cached_w_ == jg.w &&
                                       jfa_cached_h_ == jg.h && jfa_cached_kind_ == jg.shape_kind);
                     if (!sdf_ready && run_end > run_start) break;
-                    lookahead_bounds.push_back({jg.x, jg.y, jg.w, jg.h});
+                    lookahead_bounds.push_back(Footprint::upright({jg.x, jg.y, jg.w, jg.h}));
                 }
                 run_end++;
                 if (isolated_overlap_span && b.kind == BatchKind::GlassFg &&
@@ -1562,12 +1577,12 @@ private:
                 if (b.kind == BatchKind::GlassBg) {
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                         const auto& gi = scene.glasses[b.offset + k];
-                        if ((gi.flags & kGlassNestedBit) == 0u) all_drawn_glass_in_layer.push_back({gi.x, gi.y, gi.w, gi.h});
+                        if ((gi.flags & kGlassNestedBit) == 0u) all_drawn_glass_in_layer.push_back(Footprint::of(scene.clips, gi));
                     }
                 } else if (b.kind == BatchKind::JfaGlass) {
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.jfa_glasses.size(); ++k) {
                         const auto& jg = scene.jfa_glasses[b.offset + k];
-                        all_drawn_glass_in_layer.push_back({jg.x, jg.y, jg.w, jg.h});
+                        all_drawn_glass_in_layer.push_back(Footprint::upright({jg.x, jg.y, jg.w, jg.h}));
                     }
                 }
             }
@@ -2096,7 +2111,7 @@ private:
                     break;
                 case FrameStepKind::DrawGroup: {
                     ensure_pass(st);
-                    const RhiGroupParams params{st.opacity, {}};
+                    const RhiGroupParams params{st.opacity, st.blur_offset, {}};
                     enc.set_pipeline(dev_->get_pipeline(RhiShaderId::Group));
                     enc.set_fragment_bytes(0, &params, sizeof(params));
                     enc.set_fragment_texture(0, plan_target(st.src));

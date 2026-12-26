@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "valdi_glass/scene.hpp"
+#include "valdi_glass/tilt.hpp"
 
 namespace valdi_glass {
 
@@ -262,8 +263,8 @@ private:
 
     PixelRect backdrop_read_region(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer) const;
     size_t overlap_span_end(const GlassScene& scene, size_t first) const;
-    bool overlaps_earlier_content_glass(const GlassScene& scene, const DrawBatch& batch) const;
-    void note_content_glasses(const GlassScene& scene, const DrawBatch& batch);
+    bool overlaps_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch) const;
+    void note_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch);
     void capture(FramePyramid pyramid, const PixelRect* region, FrameTarget src = FrameTarget::Scene);
     void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
     void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, const DrawInto& into);
@@ -275,6 +276,7 @@ private:
         PixelRect bounds;
     };
     bool draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, const DrawInto& into);
+    PixelRect spread(PixelRect rect, double pad) const;
     PixelRect batches_bounds(const GlassScene& scene, size_t first, size_t end, const DrawInto& into) const;
     PixelRect instance_bounds(const GlassScene& scene, BatchKind kind, uint32_t index) const;
     bool batch_reaches_target(const GlassScene& scene, const DrawBatch& batch) const;
@@ -322,9 +324,9 @@ private:
     bool jfa_spill_ = false;
     uint32_t jfa_spill_slot_ = 0;
     JfaFieldKey jfa_spill_key_;
-    // The glasses the plan being made has drawn so far in the Content layer that are not nested
-    // in another. Kept between plans for its storage only.
-    std::vector<RectD> content_glasses_;
+    // The effects, and the glasses that are not nested in another, that the plan being made has drawn
+    // so far in the Content layer. Kept between plans for its storage only.
+    std::vector<Footprint> seen_through_glass_;
 
     // Retained layers. All of it is forgotten by a plan made without them.
     // The Content target holds the Background and Content layers of a scene with this

@@ -27,6 +27,7 @@ cc_library(
         "include/valdi_glass/aurora.hpp",
         "include/valdi_glass/light_transport.hpp",
         "include/valdi_glass/scene.hpp",
+        "include/valdi_glass/tilt.hpp",
         # Generated from abi/scene_abi.json by tools/gen_scene_abi.mjs.
         "include/valdi_glass/scene_abi.hpp",
         "include/valdi_glass/scene_abi_check.hpp",

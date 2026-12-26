@@ -43,6 +43,8 @@
 
 #include "utils/base/NonCopyable.hpp"
 
+#include "valdi_glass/tilt.hpp"
+
 namespace Valdi {
 class DispatchQueue;
 class ValueFunction;
@@ -357,6 +359,8 @@ private:
 
     Point getOffsetInParent() const;
     Point getCenterInParent() const;
+    bool isTilted() const;
+    valdi_glass::Tilt getTilt() const;
 
     void removeFromParent(bool shouldNotify);
     void removeChild(Layer* childLayer, bool shouldNotify);

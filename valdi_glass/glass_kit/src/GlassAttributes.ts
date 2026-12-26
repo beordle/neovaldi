@@ -27,6 +27,19 @@ export interface OpticalAttributes {
   shadowColor?: string;
   compositorLayer?: CompositorLayer;
   clipToBounds?: boolean;
+  /**
+   * Turns the element, with everything in it, out of the screen about its middle and shows it in
+   * perspective, in degrees up to 80: `tiltX` has the top go away, `tiltY` the right side. A touch
+   * finds what it sees. A tilt inside a tilted element does nothing. Glass keeps bending what is
+   * behind it, where it is seen. Animated like any number.
+   */
+  tiltX?: number;
+  tiltY?: number;
+  /**
+   * Draws the element and what is in it out of focus, each point spread this many points. The
+   * glasses in it stay sharp. Inside an element that is faded or blurred itself it has no effect.
+   */
+  contentBlur?: number;
 }
 
 /** Refraction, blur and highlight parameters of a liquid glass surface. */
@@ -97,6 +110,16 @@ export interface JfaGlassViewModel extends LiquidGlassViewModel {
 export interface VariableBlurViewModel extends OpticalViewModel {
   /** Blur pyramid level reached at the far edge of the gradient. */
   varBlurMaxLod?: number;
+  /** Normalized start X (0..1) where blur reaches `varBlurMaxLod`. */
+  varBlurGradX0?: number;
+  /** Normalized start Y (0..1) where blur reaches `varBlurMaxLod`. */
+  varBlurGradY0?: number;
+  /** Normalized end X (0..1) where blur tapers to 0. */
+  varBlurGradX1?: number;
+  /** Normalized end Y (0..1) where blur tapers to 0. */
+  varBlurGradY1?: number;
+  /** Progressive tint modulated by the variable blur mask. */
+  glassTint?: string;
 }
 
 /**

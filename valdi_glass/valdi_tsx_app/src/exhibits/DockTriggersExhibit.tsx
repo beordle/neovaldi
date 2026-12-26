@@ -1,41 +1,34 @@
-import { anchorOfTap, GlassAnchor } from 'glass_kit/src/GlassAnchor';
+import { GlassMenuButton } from 'glass_kit/src/GlassMenuButton';
+import { GlassMenuItem } from 'glass_kit/src/GlassMenuStore';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
-import { GlassIcon } from 'glass_kit/src/GlassIcon';
 import { GlassThemeSource } from 'glass_kit/src/GlassThemeProvider';
 import { Component } from 'valdi_core/src/Component';
-import { ElementFrame } from 'valdi_tsx/src/Geometry';
-import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
 import { ExhibitCard } from './ExhibitCard';
 
 const { height, spacing, type } = GLASS_METRICS;
 
 export interface DockTriggersViewModel {
   tabMinimized: boolean;
-  menuOpen: boolean;
   onToggleDockMinimized: () => void;
-  /** Opens the popover menu under the card that was tapped, or closes it. */
-  onToggleMenu: (anchor: GlassAnchor) => void;
+  onSelectTheme: (index: number) => void;
+  onOpenMaterialSheet: () => void;
 }
 
-/** Two cards: one shrinks the dock to its minimized form, one opens the popover menu. */
+/** Two cards: one shrinks the dock to its minimized form, one has a button that grows into a menu. */
 export class DockTriggersExhibit extends Component<DockTriggersViewModel> {
   private readonly themeSource = new GlassThemeSource(this);
-  /** The size of the card that opens the menu, which the menu hangs from. */
-  private menuCard = { width: 0, height: height.tile };
 
-  private onMenuCardLayout = (frame: ElementFrame): void => {
-    this.menuCard = { width: frame.width, height: frame.height };
-  };
-
-  private onTapMenuCard = (event: TouchEvent): void => {
-    this.viewModel.onToggleMenu(anchorOfTap(event, this.menuCard));
-  };
+  private readonly menu: GlassMenuItem[] = [
+    { icon: 'sparkle', title: '切换至极光主题', onTap: () => this.viewModel.onSelectTheme(0) },
+    { icon: 'moon', title: '切换至经典主题', onTap: () => this.viewModel.onSelectTheme(1) },
+    { icon: 'layers', title: '打开材质实验室', onTap: () => this.viewModel.onOpenMaterialSheet() },
+    // The menu closes for any item, which is all this one is for.
+    { icon: 'close', title: '关闭浮层菜单', role: 'destructive', onTap: () => {} },
+  ];
 
   onRender(): void {
-    const { tabMinimized, menuOpen } = this.viewModel;
-    const theme = this.themeSource.resolve();
-    const { primaryText, secondaryText } = theme;
-    const menuText = menuOpen ? theme.onAccentTint : primaryText;
+    const { tabMinimized } = this.viewModel;
+    const { primaryText, secondaryText } = this.themeSource.resolve();
     <view flexDirection="row" height={height.tile} marginBottom={spacing.cardGap}>
       <ExhibitCard
         material="tile"
@@ -58,19 +51,14 @@ export class DockTriggersExhibit extends Component<DockTriggersViewModel> {
         flexShrink={1}
         flexBasis={0}
         height={height.tile}
-        glassTint={menuOpen ? theme.accentTint : undefined}
-        refractStrength={menuOpen ? 22 : 14}
-        edrSpecularGain={menuOpen ? 2.1 : 1.5}
-        flexDirection="column"
-        justifyContent="center"
-        onLayout={this.onMenuCardLayout}
-        onTap={this.onTapMenuCard}
+        flexDirection="row"
+        alignItems="center"
       >
-        <layout flexDirection="row" alignItems="center" height={type.title.height}>
-          <label {...type.title} value="液态菜单" color={menuText} />
-          <GlassIcon name="chevronDown" size={14} color={menuText} marginLeft={2} />
+        <layout flexDirection="column" flexGrow={1} flexShrink={1} flexBasis={0}>
+          <label {...type.title} value="液态菜单" color={primaryText} />
+          <label {...type.caption} value="按钮长成菜单" color={secondaryText} />
         </layout>
-        <label {...type.caption} value="Glass Popover" color={menuOpen ? theme.onAccentTint : secondaryText} />
+        <GlassMenuButton icon="plus" accessibilityLabel="打开液态菜单" items={this.menu} />
       </ExhibitCard>
     </view>;
   }

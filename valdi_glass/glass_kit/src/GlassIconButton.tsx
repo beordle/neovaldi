@@ -1,4 +1,5 @@
 import { Component } from 'valdi_core/src/Component';
+import { TouchEvent } from 'valdi_tsx/src/GestureEvents';
 import { GlassMaterial } from './GlassAttributes';
 import { GlassIcon, GlassIconName } from './GlassIcon';
 import { GlassMaterials } from './GlassMaterials';
@@ -10,10 +11,15 @@ import { GlassThemeSource } from './GlassThemeProvider';
 
 const DEFAULT_SIZE = GLASS_METRICS.height.control;
 
+/** The size of the icon in a button of diameter `size`. */
+export function iconButtonIconSize(size: number): number {
+  return size * 0.46;
+}
+
 export interface GlassIconButtonViewModel {
   /** The icon drawn at the center of the button. */
   icon: GlassIconName;
-  onTap: () => void;
+  onTap: (event: TouchEvent) => void;
   /** What a screen reader says: the button has no text of its own. */
   accessibilityLabel: string;
   /** Tints the glass with the role's colour. Defaults to `normal`, the tint of floating chrome. */
@@ -58,7 +64,7 @@ export class GlassIconButton extends Component<GlassIconButtonViewModel> {
       accessibilityStateDisabled={disabled ? true : undefined}
       onTap={disabled ? undefined : this.viewModel.onTap}
     >
-      <GlassIcon name={icon} size={size * 0.46} color={colors?.onTint ?? theme.primaryText} opacity={disabled ? theme.disabledOpacity : undefined} />
+      <GlassIcon name={icon} size={iconButtonIconSize(size)} color={colors?.onTint ?? theme.primaryText} opacity={disabled ? theme.disabledOpacity : undefined} />
     </LiquidGlass>;
   }
 }

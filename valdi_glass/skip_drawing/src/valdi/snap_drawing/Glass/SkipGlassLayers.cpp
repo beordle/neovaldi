@@ -447,6 +447,8 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                 resolveOptical(*view);
             }));
 
+    bindAnimatedFloat(binder, "contentBlur", &SkipOpticalState::content_blur);
+
     // 2. Vibrancy (MonoSpriteInstance.vibrancy -> samples backdropMip for adaptive contrast!)
     binder.bindUntypedAttribute(
         STRING_LITERAL("vibrancy"),
@@ -552,7 +554,11 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
                 view->setNeedsDisplay();
             }));
 
-    // 6. Custom-view compatibility aliases (clipToBounds & onTouchMove + optical promotion on ValdiGlassView)
+    // 6. Turned out of the surface, in perspective
+    bindAnimatedFloat(binder, "tiltX", &SkipOpticalState::tilt_x);
+    bindAnimatedFloat(binder, "tiltY", &SkipOpticalState::tilt_y);
+
+    // 7. Custom-view compatibility aliases (clipToBounds & onTouchMove + optical promotion on ValdiGlassView)
     binder.bindBooleanAttribute(
         STRING_LITERAL("clipToBounds"),
         false,

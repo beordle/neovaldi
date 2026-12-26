@@ -364,14 +364,13 @@ export class LightVelaGlassRoot extends StatefulComponent<LightVelaGlassViewMode
           />
         </view>
 
-        {/* 3.5 Floating Jump-to-Latest Liquid Glass Droplet fused with composer via mergeGroup=1 */}
+        {/* 3.5 Jump to the latest message: a flat pill, floating over the composer */}
         {inConv && this.state.showJumpToLatest ? (
           <view position="absolute" right={16} bottom={composerBottom + 60}>
             <GlassPillButton
               label="跳到最新"
               icon="chevronDown"
               role="accent"
-              mergeGroup={1}
               onTap={() => this.scrollToLatest(true)}
             />
           </view>

@@ -314,8 +314,15 @@ struct alignas(16) ClipRect {
     uint32_t parent = 0;
     float rotation = 0.0f;             // radians about the centre of the rectangle
     uint32_t corners = 0;              // with `radius`
-    uint32_t _pad0 = 0, _pad1 = 0, _pad2 = 0;
+    // The link of the tilted plane this clip lies in, 0 for the surface itself. What is drawn with
+    // the clip lies in the same plane, and is placed as if there were no tilt.
+    uint32_t plane = 0;
+    // The sines of the tilt (valdi_glass::Tilt). A link that has one is a plane and clips nothing:
+    // the links under it are in the plane, the ones above it are not.
+    float tilt_x = 0.0f, tilt_y = 0.0f;
 };
+
+inline bool is_plane(const ClipRect& clip) { return clip.tilt_x != 0.0f || clip.tilt_y != 0.0f; }
 
 // How far in from an edge of the surface GlassScene::edge_colors samples, in points.
 inline constexpr float kSurfaceEdgeInset = 2.0f;
@@ -372,8 +379,13 @@ struct GlassScene {
     std::vector<GradientInstance> gradients;
     std::vector<EffectInstance> effects;
     std::vector<DrawBatch> batches;
-    // The opacity of each group; group g is entry g - 1.
-    std::vector<float> group_opacities;
+    // How the picture of a group is drawn: how opaque, and blurred over how many points (0: sharp).
+    struct GroupLook {
+        float opacity = 1.0f;
+        float blur = 0.0f;
+    };
+    // The look of each group; group g is entry g - 1.
+    std::vector<GroupLook> group_looks;
     uint32_t open_group = 0;
     CompositorLayer active_layer = CompositorLayer::Auto;
     bool seen_glass_in_auto = false;
@@ -390,7 +402,14 @@ struct GlassScene {
     uint32_t push_clip(Rect r, Corners corners = {}, float squircle_n = 4.0f) {
         return push_child_clip(0, r, corners, squircle_n);
     }
-    // The upright rectangle that contains everything clip `clip_id` lets through.
+    // A plane tilted about the middle of `r` (valdi_glass::Tilt), inside clip `parent`: what is
+    // drawn with the id this returns, or with a clip nested in it, is tilted as one. There is one
+    // plane at a time: inside another, the tilt is dropped and `parent` returned.
+    uint32_t push_plane(uint32_t parent, Rect r, float sin_x, float sin_y);
+    // Whether what is drawn with clip `clip_id` lies in a tilted plane.
+    bool in_plane(uint32_t clip_id) const { return clip_id < clips.size() && clips[clip_id].plane != 0; }
+    // The upright rectangle that contains everything clip `clip_id` lets through, in the plane it
+    // lies in. A plane has no bounds of its own.
     Rect clip_bounds(uint32_t clip_id) const;
     void push_shadow(const ShadowInstance& s);
     void push_quad(const QuadInstance& q);
@@ -415,15 +434,19 @@ struct GlassScene {
     // is never in a group: a glyph is given the opacity here, and for a glass, which fades in more
     // than its alpha, whoever pushes it multiplies in open_group_opacity(). It parts what comes
     // before it from what comes after: a group is as many pictures as it has runs of batches.
-    void begin_group(float opacity);
+    //
+    // With `blur`, the picture is drawn out of focus: each point of it spreads that many points.
+    void begin_group(float opacity, float blur = 0.0f);
     void end_group() { open_group = 0; }
     float open_group_opacity() const { return group_opacity(open_group); }
-    float group_opacity(uint32_t group) const {
-        return group != 0 && group <= group_opacities.size() ? group_opacities[group - 1] : 1.0f;
+    GroupLook group_look(uint32_t group) const {
+        return group != 0 && group <= group_looks.size() ? group_looks[group - 1] : GroupLook{};
     }
+    float group_opacity(uint32_t group) const { return group_look(group).opacity; }
+    float group_blur(uint32_t group) const { return group_look(group).blur; }
     // Gives the opacity of a group to the instances themselves in each run where that looks the
-    // same, because nothing in it lies over anything else, and saves a renderer the picture. With
-    // `all`, everywhere, for a renderer that cannot make one.
+    // same, because nothing in it lies over anything else and it is not blurred, and saves a
+    // renderer the picture. With `all`, everywhere, for a renderer that cannot make one.
     void dissolve_groups(bool all = false);
     // Universal spatial batch coalescer: merges non-overlapping consecutive batches of identical kind & layer.
     void coalesce_disjoint_batches();
@@ -468,6 +491,10 @@ struct GlassScene {
 
 private:
     uint64_t layer_hash(CompositorLayer layer) const;
+
+private:
+    uint32_t depth_under(uint32_t link) const;
+    uint32_t push_stand_in(uint32_t clip);
 };
 
 } // namespace valdi_glass

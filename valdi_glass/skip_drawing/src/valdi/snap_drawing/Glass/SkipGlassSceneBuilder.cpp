@@ -13,6 +13,7 @@
 
 #include "valdi_glass/aurora.hpp"
 #include "valdi_glass/light_transport.hpp"
+#include "valdi_glass/tilt.hpp"
 
 #include "valdi_core/cpp/Interfaces/ILogger.hpp"
 #include "valdi_core/cpp/Utils/LoggerUtils.hpp"
@@ -242,12 +243,12 @@ const valdi_glass::GlyphEntry* blurredGlyph(const SkTypeface& typeface,
                                  blurred.data());
 }
 
-// The group of the scene a faded layer and what is in it are pushed into, while this lives. Groups do
+// The group of the scene a faded or blurred layer and what is in it are pushed into, while this lives. Groups do
 // not nest: inside one, the opacity of a layer goes to each thing in it.
 struct FadingLayer {
-    FadingLayer(valdi_glass::GlassScene& scene, float own, float inherited) : _scene(scene) {
-        _opened = own < 0.999f && scene.open_group == 0;
-        if (_opened) scene.begin_group(own);
+    FadingLayer(valdi_glass::GlassScene& scene, float own, float inherited, float blur) : _scene(scene) {
+        _opened = (own < 0.999f || blur > 0.0f) && scene.open_group == 0;
+        if (_opened) scene.begin_group(own, blur);
         content = _opened ? inherited : inherited * own;
     }
     ~FadingLayer() {
@@ -736,7 +737,7 @@ private:
     void drawChildren(Layer& parent, const Place& inside);
     void drawFusedGlass(Layer& parent, size_t first, size_t end, const Place& inside);
 
-    bool isOutsideClip(const DrawnLayer& d) const;
+    bool isOutsideClip(const DrawnLayer& d, uint32_t within) const;
     uint32_t clipToBox(Layer& layer, const Place& at);
 
     // What a layer draws itself, in the order it is drawn; drawChildren comes after drawContent.
@@ -772,13 +773,20 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     const float own = layer.getOpacity();
     if (parent.opacity * own * _scene.open_group_opacity() <= 0.001f) return;
     // A layer that is faded fades as one with what is in it.
-    const FadingLayer fading(_scene, own, parent.opacity);
+    const FadingLayer fading(_scene, own, parent.opacity, layer.optical().content_blur);
     const InCompositorLayer in(_scene, layer.optical().compositor_layer);
 
     Place at = parent;
     at.space = skipLayerSpace(layer, parent.space);
     at.opacity = fading.content;
     if (layer.optical().vibrancy != 0) at.vibrancy = layer.optical().vibrancy;
+    // A tilted layer lies, with everything in it, in a plane of its own.
+    at.clip = _scene.push_plane(parent.clip,
+                                at.space.bounds({0.0f, 0.0f, layer.getFrame().width(), layer.getFrame().height()}),
+                                valdi_glass::Tilt::sine(layer.optical().tilt_x),
+                                valdi_glass::Tilt::sine(layer.optical().tilt_y));
+    // Text in a plane does not take its colour from what is behind it on the surface.
+    if (_scene.in_plane(at.clip)) at.vibrancy = 0;
     const DrawnLayer d(layer, at, _scene.open_group_opacity());
 
     auto* scrollLayer = dynamic_cast<ScrollLayer*>(&layer);
@@ -787,7 +795,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     // A layer that clips holds its whole subtree inside its box, so the subtree goes with it; under
     // any other layer the children may reach past the box, and only what the layer draws itself is
     // dropped.
-    const bool culled = isOutsideClip(d);
+    const bool culled = isOutsideClip(d, parent.clip);
     if (culled && (clips || layer.getChildrenSize() == 0)) return;
     if (scrollLayer != nullptr && scrollLayer->isActivelyScrolling()) _scrollIsMoving = true;
 
@@ -801,6 +809,8 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     Place inside = at;
     if (clips) inside.clip = clipToBox(layer, at);
     if (d.isGlass || d.opt.kind == SkipOpticalKind::VariableBlur) ++inside.glassDepth;
+    // A glass on an effect shows the effect, not what the glass the effect is on shows.
+    if (d.opt.kind == SkipOpticalKind::Effect) inside.glassDepth = 0;
     drawChildren(layer, inside);
 
     if (!culled) {
@@ -823,8 +833,9 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
 // Glasses that share a merge group and follow one another are drawn as one, so that the shader can
 // fuse them.
 void SceneWriter::drawChildren(Layer& parent, const Place& inside) {
-    const auto fuses = [](Layer* kid) {
-        return kid != nullptr && kid->isVisible() && kid->optical().kind == SkipOpticalKind::LiquidGlass && kid->optical().merge_group > 0;
+    const bool tilted = _scene.in_plane(inside.clip);
+    const auto fuses = [tilted](Layer* kid) {
+        return !tilted && kid != nullptr && kid->isVisible() && kid->optical().kind == SkipOpticalKind::LiquidGlass && kid->optical().merge_group > 0;
     };
     const size_t count = parent.getChildrenSize();
     for (size_t i = 0; i < count;) {
@@ -871,7 +882,7 @@ void SceneWriter::drawFusedGlass(Layer& parent, size_t first, size_t end, const 
         ++within.glassDepth;
         if (member->clipsToBounds()) within.clip = clipToBox(*member, within);
         if (member->optical().vibrancy != 0) within.vibrancy = member->optical().vibrancy;
-        const FadingLayer fading(_scene, member->getOpacity(), inside.opacity);
+        const FadingLayer fading(_scene, member->getOpacity(), inside.opacity, member->optical().content_blur);
         within.opacity = fading.content;
         drawChildren(*member, within);
     }
@@ -879,11 +890,13 @@ void SceneWriter::drawFusedGlass(Layer& parent, size_t first, size_t end, const 
 }
 
 // Clip 0 is the viewport, so this also tells layers parked off screen, such as a closed sheet or
-// banner.
-bool SceneWriter::isOutsideClip(const DrawnLayer& d) const {
-    const auto box = d.at.space.bounds(d.bounds);
+// banner. `within` is the clip the layer is drawn in: a plane has no bounds, so a layer that is
+// tilted is held, where it is seen, against what its plane is in.
+bool SceneWriter::isOutsideClip(const DrawnLayer& d, uint32_t within) const {
+    const auto flat = d.at.space.bounds(d.bounds);
+    const auto box = d.at.clip != within ? valdi_glass::on_surface(_scene.clips, d.at.clip, flat) : flat;
     if (box.w <= 0.01f || box.h <= 0.01f) return false;
-    const valdi_glass::Rect clip = _scene.clip_bounds(d.at.clip);
+    const valdi_glass::Rect clip = _scene.clip_bounds(within);
     const float margin = std::max(kCullMargin, d.at.space.length(kCullMargin));
     return box.x + box.w < clip.x - margin || box.x > clip.x + clip.w + margin ||
            box.y + box.h < clip.y - margin || box.y > clip.y + clip.h + margin;

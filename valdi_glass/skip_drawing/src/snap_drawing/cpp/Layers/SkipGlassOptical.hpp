@@ -61,10 +61,19 @@ struct SkipOpticalState {
     // gradAngle: the gradient to backgroundColorEnd runs along the diagonal instead of downwards.
     bool diagonal_gradient = false;
 
+    // How far out of focus the layer is drawn, with what is in it but the glasses, in points of the
+    // surface. Inside a layer that fades or is blurred itself, that one's look is the only one.
+    float content_blur = 0.0f;
+
     bool has_apple_shadow = false;  // derived by resolve()
     float shadow_blur = 20.0f;
     float shadow_offset_y = 8.0f;
     valdi_glass::Vec4 shadow_color = {0.0f, 0.0f, 0.0f, 0.25f};
+
+    // Turned out of the surface about the middle of the layer, in degrees, with everything in it
+    // (valdi_glass::Tilt): the top goes away from the eye, and the right side.
+    float tilt_x = 0.0f;
+    float tilt_y = 0.0f;
 
     valdi_glass::CompositorLayer compositor_layer = valdi_glass::CompositorLayer::Auto;
 

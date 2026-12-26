@@ -16,11 +16,6 @@ Rect rect_of(const Instance& i) {
     return {static_cast<double>(i.x), static_cast<double>(i.y), static_cast<double>(i.w), static_cast<double>(i.h)};
 }
 
-template <typename Rect>
-bool rects_overlap(const Rect& a, const Rect& b) {
-    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-}
-
 double viewport_side(float side) {
     return std::max(1.0, static_cast<double>(side));
 }
@@ -135,6 +130,12 @@ Rect padded(const Rect& r, double pad) {
     return Rect{r.x - pad, r.y - pad, r.w + 2.0 * pad, r.h + 2.0 * pad};
 }
 
+// Where a glass is seen: what it reads of the backdrop is around that, tilted or not.
+template <typename Rect>
+Rect seen_rect(const GlassScene& scene, const GlassInstance& g) {
+    return rect_of<Rect>(on_surface(scene.clips, g));
+}
+
 // How many instances of a kind the scene has.
 size_t instance_count(const GlassScene& scene, BatchKind kind) {
     switch (kind) {
@@ -218,7 +219,9 @@ FramePlanner::PixelRect FramePlanner::backdrop_read_region(const GlassScene& sce
         switch (b.kind) {
             case BatchKind::GlassBg:
             case BatchKind::GlassFg:
-                add_all(scene.glasses, b, [](const GlassInstance& g) { return backdrop_read_pad(g); });
+                for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < scene.glasses.size(); ++k) {
+                    add(seen_rect<RectD>(scene, scene.glasses[k]), backdrop_read_pad(scene.glasses[k]));
+                }
                 break;
             case BatchKind::JfaGlass:
                 // Each JFA glass is a draw of its own.
@@ -528,7 +531,23 @@ size_t group_run_end(const GlassScene& scene, size_t first, size_t end) {
     return bi;
 }
 
+// How far the blur of a group carries its picture, in pixels of the target.
+double group_spread(const GlassScene& scene, uint32_t group) {
+    return scene.group_blur(group) * scale_of(scene);
+}
+
 } // namespace
+
+// `rect` with `pad` more pixels on every side, inside the target.
+FramePlanner::PixelRect FramePlanner::spread(PixelRect rect, double pad) const {
+    if (!rect.any || pad <= 0.0) return rect;
+    const uint32_t by = static_cast<uint32_t>(std::ceil(pad));
+    rect.x0 -= std::min(rect.x0, by);
+    rect.y0 -= std::min(rect.y0, by);
+    rect.x1 = std::min(rect.x1 + by, target_.w);
+    rect.y1 = std::min(rect.y1 + by, target_.h);
+    return rect;
+}
 
 // Where batches [first, end) can draw inside `into`.
 FramePlanner::PixelRect FramePlanner::batches_bounds(const GlassScene& scene, size_t first, size_t end, const DrawInto& into) const {
@@ -551,12 +570,24 @@ FramePlanner::PixelRect FramePlanner::batches_bounds(const GlassScene& scene, si
 // A group is drawn over the target where its first batch comes, from the Groups target, which by
 // then holds it. Changing targets is what costs, so the groups that follow are put there with it,
 // up to one that would land on another. Nothing in a group reads what is beneath it, so it can be
-// drawn there ahead of its turn.
+// drawn there ahead of its turn. A blurred group reads around each pixel it draws, so what is
+// put there is the group as far as its blur reaches from `into`, and it lands as far around itself.
 bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, const DrawInto& into) {
     if (batch_index < group_drawn_end_) return false; // With the first of its run.
     const size_t run_end = group_run_end(scene, batch_index, end);
     group_drawn_end_ = run_end;
-    const PixelRect place = batches_bounds(scene, batch_index, run_end, into);
+    const auto held_bounds = [&](size_t first, size_t run) {
+        const double reach = group_spread(scene, scene.batches[first].group);
+        return spread(batches_bounds(scene, first, run, {into.target, spread(into.rect, reach)}), reach);
+    };
+    PixelRect place = held_bounds(batch_index, run_end);
+    if (place.any && into.rect.any) {
+        place.x0 = std::max(place.x0, into.rect.x0);
+        place.y0 = std::max(place.y0, into.rect.y0);
+        place.x1 = std::min(place.x1, into.rect.x1);
+        place.y1 = std::min(place.y1, into.rect.y1);
+        place.any = place.x1 > place.x0 && place.y1 > place.y0;
+    }
     if (!place.any) return false;
 
     if (batch_index >= groups_held_end_) {
@@ -569,7 +600,7 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
                 continue;
             }
             const size_t next = group_run_end(scene, bi, end);
-            const PixelRect bounds = batches_bounds(scene, bi, next, into);
+            const PixelRect bounds = held_bounds(bi, next);
             if (bounds.any) {
                 const bool taken = std::any_of(group_runs_.begin(), group_runs_.end(),
                                                [&](const GroupRun& run) { return pixels_intersect(run.bounds, bounds); });
@@ -594,6 +625,7 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
     draw.src = static_cast<uint32_t>(FrameTarget::Groups);
     draw.dst = static_cast<uint32_t>(into.target);
     draw.opacity = scene.group_opacity(scene.batches[batch_index].group);
+    draw.blur_offset = static_cast<float>(group_spread(scene, scene.batches[batch_index].group));
     set_rect(draw, place);
     steps_.push_back(draw);
     return true;
@@ -603,10 +635,20 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
 // vertex stage of its kind adds (the k*DrawPad* numbers), in pixels of the target; none when
 // that is off the target or there is no such instance.
 FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, BatchKind kind, uint32_t index) const {
+    // What lies in a tilted plane draws where the plane is seen.
+    const auto seen = [&scene](uint32_t clip_id, const RectD& r) -> RectD {
+        if (!scene.in_plane(clip_id)) return r;
+        const Rect box = on_surface(scene.clips, clip_id, {static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w), static_cast<float>(r.h)});
+        // An edge is smoothed over more of the plane where that is far away or steep.
+        return padded(rect_of<RectD>(box), kQuadDrawPadPts);
+    };
     switch (kind) {
         case BatchKind::GlassBg:
         case BatchKind::GlassFg:
             if (index >= scene.glasses.size()) return {};
+            if (const GlassInstance& g = scene.glasses[index]; scene.in_plane(g.clip_id)) {
+                return pixel_rect(scene, seen(g.clip_id, padded(rect_of<RectD>(g), std::max(kGlassDrawPadXPts, kGlassDrawPadYPts))), 0.0, 0.0);
+            }
             return pixel_rect(scene, rect_of<RectD>(scene.glasses[index]), kGlassDrawPadXPts, kGlassDrawPadYPts);
         case BatchKind::JfaGlass:
             if (index >= scene.jfa_glasses.size()) return {};
@@ -621,33 +663,33 @@ FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, B
             if (quad_mode(q) != QuadMode::Fill) {
                 pad = static_cast<double>(q.edge_width) + kQuadGlowDrawPadPts;
             }
-            return pixel_rect(scene, turned(padded(rect_of<RectD>(q), pad), q.rotation != 0.0f), 0.0, 0.0);
+            return pixel_rect(scene, seen(q.clip_id, turned(padded(rect_of<RectD>(q), pad), q.rotation != 0.0f)), 0.0, 0.0);
         }
         case BatchKind::Shadow: {
             if (index >= scene.shadows.size()) return {};
             const ShadowInstance& sh = scene.shadows[index];
             const RectD r = rect_of<RectD>(sh);
             const RectD cast = padded(RectD{r.x + sh.offset_x, r.y + sh.offset_y, r.w, r.h}, static_cast<double>(sh.blur) * 2.5 + kShadowDrawPadPts);
-            return pixel_rect(scene, turned(cast, sh.rotation != 0.0f), 0.0, 0.0);
+            return pixel_rect(scene, seen(sh.clip_id, turned(cast, sh.rotation != 0.0f)), 0.0, 0.0);
         }
         case BatchKind::MonoSprite:
             if (index >= scene.mono_sprites.size()) return {};
-            return pixel_rect(scene, turned(rect_of<RectD>(scene.mono_sprites[index]), scene.mono_sprites[index].rotation != 0.0f), 0.0, 0.0);
+            return pixel_rect(scene, seen(scene.mono_sprites[index].clip_id, turned(rect_of<RectD>(scene.mono_sprites[index]), scene.mono_sprites[index].rotation != 0.0f)), 0.0, 0.0);
         case BatchKind::PolySprite:
             if (index >= scene.poly_sprites.size()) return {};
-            return pixel_rect(scene, turned(rect_of<RectD>(scene.poly_sprites[index]), scene.poly_sprites[index].rotation != 0.0f), 0.0, 0.0);
+            return pixel_rect(scene, seen(scene.poly_sprites[index].clip_id, turned(rect_of<RectD>(scene.poly_sprites[index]), scene.poly_sprites[index].rotation != 0.0f)), 0.0, 0.0);
         case BatchKind::MeshGradient:
             if (index >= scene.mesh_grads.size()) return {};
-            return pixel_rect(scene, rect_of<RectD>(scene.mesh_grads[index]), 0.0, 0.0);
+            return pixel_rect(scene, seen(scene.mesh_grads[index].clip_id, rect_of<RectD>(scene.mesh_grads[index])), 0.0, 0.0);
         case BatchKind::Gradient: {
             if (index >= scene.gradients.size()) return {};
             const GradientInstance& g = scene.gradients[index];
-            return pixel_rect(scene, turned(padded(rect_of<RectD>(g), kQuadDrawPadPts), g.rotation != 0.0f), 0.0, 0.0);
+            return pixel_rect(scene, seen(g.clip_id, turned(padded(rect_of<RectD>(g), kQuadDrawPadPts), g.rotation != 0.0f)), 0.0, 0.0);
         }
         case BatchKind::Effect: {
             if (index >= scene.effects.size()) return {};
             const EffectInstance& e = scene.effects[index];
-            return pixel_rect(scene, turned(padded(rect_of<RectD>(e), kQuadDrawPadPts), e.rotation != 0.0f), 0.0, 0.0);
+            return pixel_rect(scene, seen(e.clip_id, turned(padded(rect_of<RectD>(e), kQuadDrawPadPts), e.rotation != 0.0f)), 0.0, 0.0);
         }
     }
     return {};
@@ -689,21 +731,29 @@ bool FramePlanner::is_quarter_res_wallpaper(const GlassScene& scene, const DrawB
     return mg.x <= 0.5f && mg.y <= 0.5f && mg.w >= scene.viewport_w - 0.5f && mg.h >= scene.viewport_h - 0.5f && mg.radius <= 0.5f;
 }
 
-// Whether a glass of this Content batch lies over a content glass drawn before it.
-bool FramePlanner::overlaps_earlier_content_glass(const GlassScene& scene, const DrawBatch& batch) const {
+// Whether a glass of this Content batch lies over a content glass or an effect drawn before it.
+bool FramePlanner::overlaps_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch) const {
     const size_t glasses_end = std::min(scene.glasses.size(), static_cast<size_t>(batch.offset) + batch.count);
     for (size_t k = batch.offset; k < glasses_end; ++k) {
-        const RectD r = rect_of<RectD>(scene.glasses[k]);
-        for (const RectD& earlier : content_glasses_) {
-            if (rects_overlap(r, earlier)) return true;
+        const Footprint seen = Footprint::of(scene.clips, scene.glasses[k]);
+        for (const Footprint& earlier : seen_through_glass_) {
+            if (meet(seen, earlier)) return true;
         }
     }
     return false;
 }
 
-void FramePlanner::note_content_glasses(const GlassScene& scene, const DrawBatch& batch) {
-    const size_t glasses_end = std::min(scene.glasses.size(), static_cast<size_t>(batch.offset) + batch.count);
-    for (size_t k = batch.offset; k < glasses_end; ++k) content_glasses_.push_back(rect_of<RectD>(scene.glasses[k]));
+// Keeps where a Content batch is, if it is of what a glass over it has to show: a glass that is not
+// nested, or an effect.
+void FramePlanner::note_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch) {
+    for (size_t k = batch.offset; k < static_cast<size_t>(batch.offset) + batch.count; ++k) {
+        if (batch.kind == BatchKind::GlassBg && k < scene.glasses.size()) {
+            seen_through_glass_.push_back(Footprint::of(scene.clips, scene.glasses[k]));
+        } else if (batch.kind == BatchKind::Effect && k < scene.effects.size()) {
+            const EffectInstance& e = scene.effects[k];
+            seen_through_glass_.push_back(Footprint::of(scene.clips, e.clip_id, turned_bounds({e.x, e.y, e.w, e.h}, e.rotation)));
+        }
+    }
 }
 
 // Batches [0, end) in scene order into `target`, whole: the frame of a renderer without retained
@@ -716,7 +766,7 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
                                  FrameTarget target,
                                  uint64_t background) {
     const DrawInto into{target, {}};
-    content_glasses_.clear();
+    seen_through_glass_.clear();
     group_drawn_end_ = 0;
     groups_held_end_ = 0;
 
@@ -811,8 +861,8 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
 
         if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size() && b.layer == CompositorLayer::Content &&
             !is_nested(scene.glasses[b.offset])) {
-            if (overlaps_earlier_content_glass(scene, b)) {
-                // This glass lies over one already drawn, so it must see that one: what has
+            if (overlaps_content_seen_through_glass(scene, b)) {
+                // This glass lies over one already drawn, or an effect, so it must see that: what has
                 // been drawn so far is captured, only where the batches up to this glass's
                 // foreground read it, and those batches read the capture instead of the
                 // layer's backdrop.
@@ -821,8 +871,9 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
                 overlap_backdrop = region.any ? capture_or_background(region) : FramePyramid::Local;
                 backdrop = overlap_backdrop;
             }
-            note_content_glasses(scene, b);
+            note_content_seen_through_glass(scene, b);
         }
+        if (b.kind == BatchKind::Effect && b.layer == CompositorLayer::Content) note_content_seen_through_glass(scene, b);
         if (!batch_draws_[bi]) continue;
         if (quarter_res_wallpaper_ && clear_step == steps_.size() - 1 && is_quarter_res_wallpaper(scene, b)) {
             // The frame starts from the wallpaper: drawn small and scaled up, in place of the
@@ -970,6 +1021,10 @@ void FramePlanner::collect_items(const GlassScene& scene,
             uint64_t instances = 0;
             for (size_t k = bi; k < run_end; ++k) instances += scene.batches[k].count;
             run_key = mix_key(opacity_bits + 1ull, instances);
+            uint32_t blur_bits = 0;
+            const float blur = scene.group_blur(b.group);
+            std::memcpy(&blur_bits, &blur, sizeof(blur_bits));
+            run_key = mix_key(run_key, blur_bits);
         }
         const auto reads_around = [&](const auto& instances, uint32_t k, double pad) {
             return pixel_rect(scene, rect_of<RectD>(instances[k]), pad, pad);
@@ -980,7 +1035,8 @@ void FramePlanner::collect_items(const GlassScene& scene,
             for (uint32_t k = b.offset; k < b.offset + b.count && k < scene.glasses.size(); ++k) {
                 item.key = mix_key(item.key, scene.instance_hash(b.kind, k));
                 pixels_add(item.bounds, instance_bounds(scene, b.kind, k));
-                pixels_add(item.reads, reads_around(scene.glasses, k, backdrop_read_pad(scene.glasses[k])));
+                const double pad = backdrop_read_pad(scene.glasses[k]);
+                pixels_add(item.reads, pixel_rect(scene, seen_rect<RectD>(scene, scene.glasses[k]), pad, pad));
             }
             items.push_back(item);
             continue;
@@ -992,7 +1048,7 @@ void FramePlanner::collect_items(const GlassScene& scene,
             item.key = mix_key(scene.instance_hash(b.kind, k), static_cast<uint64_t>(b.kind));
             if (b.group != 0) item.key = mix_key(item.key, run_key);
             item.changes_always = false;
-            item.bounds = instance_bounds(scene, b.kind, k);
+            item.bounds = spread(instance_bounds(scene, b.kind, k), group_spread(scene, b.group));
             item.reads = {};
             switch (b.kind) {
                 case BatchKind::JfaGlass:
@@ -1132,19 +1188,21 @@ bool FramePlanner::merge_damage(const GlassScene& scene, std::vector<PixelRect>&
     return area * 4u < static_cast<uint64_t>(target_.w) * target_.h * 3u;
 }
 
-// Whether a content glass of batches [0, end) lies over an earlier one, and so reads a capture
+// Whether a content glass of batches [0, end) lies over an earlier one or an effect, and so reads a capture
 // of the content beneath it (draw_in_order).
 bool FramePlanner::content_reads_own_captures(const GlassScene& scene, size_t end) {
-    content_glasses_.clear();
+    seen_through_glass_.clear();
     bool reads = false;
     for (size_t bi = 0; bi < end && !reads; ++bi) {
         const DrawBatch& b = scene.batches[bi];
-        if (!is_drawn_batch(b) || b.layer != CompositorLayer::Content || b.kind != BatchKind::GlassBg) continue;
+        if (!is_drawn_batch(b) || b.layer != CompositorLayer::Content) continue;
+        if (b.kind == BatchKind::Effect) note_content_seen_through_glass(scene, b);
+        if (b.kind != BatchKind::GlassBg) continue;
         if (b.offset >= scene.glasses.size() || is_nested(scene.glasses[b.offset])) continue;
-        reads = overlaps_earlier_content_glass(scene, b);
-        note_content_glasses(scene, b);
+        reads = overlaps_content_seen_through_glass(scene, b);
+        note_content_seen_through_glass(scene, b);
     }
-    content_glasses_.clear();
+    seen_through_glass_.clear();
     return reads;
 }
 

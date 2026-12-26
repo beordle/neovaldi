@@ -166,6 +166,10 @@ bool ImageTextures::make_room(size_t bytes) {
     return true;
 }
 
+bool ImageTextures::holds(uint64_t key) const {
+    return std::any_of(textures_.begin(), textures_.end(), [key](const Texture& t) { return t.key == key; });
+}
+
 bool ImageTextures::has_uploads() const {
     return std::any_of(textures_.begin(), textures_.end(), [](const Texture& t) { return !t.pixels.empty(); });
 }

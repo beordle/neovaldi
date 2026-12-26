@@ -606,6 +606,31 @@ TEST(ImageTextures, ARendererThatLostThemGetsThemAnew) {
     EXPECT_FALSE(own->pixels.empty());
 }
 
+TEST(ImageTextures, WhatTheAtlasHasNoRoomForIsDrawnFromATexture) {
+    TextAtlas atlas;
+    std::vector<OwnedImage> images;
+    for (uint32_t i = 1; i <= 12; ++i) images.emplace_back(i, 480, 480); // Four of them fill it.
+    std::vector<uint32_t> before;
+    for (int frame = 0; frame < 3; ++frame) {
+        atlas.begin_frame();
+        std::vector<uint32_t> now;
+        for (const auto& image : images) {
+            const auto place = atlas.place_image(image.source, 200, 200);
+            ASSERT_TRUE(place.has_value());
+            now.push_back(place->atlas_serial);
+        }
+        EXPECT_EQ(atlas.shortfall().count, 0u);
+        EXPECT_FALSE(atlas.wants_frame());
+        EXPECT_EQ(atlas.image_textures().all().size(), 8u);
+        if (frame > 0) {
+            EXPECT_EQ(now, before);
+            EXPECT_FALSE(atlas.is_color_dirty());
+        }
+        before = now;
+        atlas.clear_color_dirty();
+    }
+}
+
 TEST(ImageTextures, WithoutPixelsThereIsNothingToDraw) {
     TextAtlas atlas;
     ImageSource image{TextAtlas::image_key(1), 1200, 900, nullptr, 0};

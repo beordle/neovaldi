@@ -23,13 +23,22 @@ async function atRest(s, when) {
   if (frames !== 0) throw new Error(`${frames} frames in 1.5 s ${when}`);
 }
 
+// The page has only what is in sight or near it.
+async function bringIntoSight(s) {
+  await s.waitFor(async () => {
+    await s.wheel(PANE.x, PANE.y, 500);
+    return (await s.tree()).some((node) => node.name === TITLE);
+  }, 30000, 1000, 'the exhibit to be there');
+  await s.reveal(TITLE, { at: PANE, top: 100, bottom: 500 });
+}
+
 const failures = [];
 const pictures = {};
 const browser = await launchBrowser();
 for (const gpu of ['webgpu', 'webgl2']) {
   const s = await Session.open(browser, baseUrl, DESKTOP, { outDir, query: gpu === 'webgl2' ? 'gpu=webgl2' : '' });
   try {
-    await s.reveal(TITLE, { at: PANE, top: 100, bottom: 420 });
+    await bringIntoSight(s);
     await atRest(s, 'before it is played');
     const title = await s.find(TITLE);
     const area = boundsOf([{ x: title.x, y: title.y + 40, w: 400, h: 150 }]);
@@ -47,7 +56,7 @@ for (const gpu of ['webgpu', 'webgl2']) {
     await s.wheel(PANE.x, PANE.y, -3000);
     await sleep(1500);
     await atRest(s, 'while it plays out of sight');
-    await s.reveal(TITLE, { at: PANE, top: 100, bottom: 420 });
+    await bringIntoSight(s);
     if (await framesWithin(s, 1500) === 0) throw new Error('no frames once it is back in sight');
 
     await s.tap('暂停');

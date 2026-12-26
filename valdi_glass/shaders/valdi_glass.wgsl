@@ -72,9 +72,9 @@ struct BlurParams {
 
 struct GroupParams {
     opacity: f32,
+    blur: f32,
     _pad0: f32,
     _pad1: f32,
-    _pad2: f32,
 };
 
 struct GlassBatchUniforms {
@@ -101,6 +101,8 @@ struct JfaUniforms {
 
 // One clip of a chain (valdi_glass::ClipRect): a point is inside when it is inside this rounded
 // rectangle and every clip reached through `parent`. Clip 0 is the viewport and ends the chain.
+// A link with a tilt is a plane and clips nothing: the links under it, and what is drawn with them,
+// are placed as if there were no tilt. `plane` is that link, 0 on the surface itself.
 struct ClipRect {
     rect: vec4<f32>,
     radius: f32,
@@ -108,9 +110,9 @@ struct ClipRect {
     parent: u32,
     rotation: f32,
     corners: u32,
-    _pad0: u32,
-    _pad1: u32,
-    _pad2: u32,
+    plane: u32,
+    tilt_x: f32,
+    tilt_y: f32,
 };
 
 // valdi_glass::kMaxClipChainDepth (MaxClipChainDepth in abi/scene_abi.json).
@@ -534,6 +536,25 @@ fn apple_subpixel_gauss_weight(dist: f32, inv_sigma: f32) -> f32 {
     let x2 = x * x;
     return max(0.0, (((-0.00412 * x2 + 0.04166) * x2 - 0.1998) * x2 + 0.5) * 2.0 - x2 * 0.08);
 }
+// Where a point of a tilted plane is seen: its place on the surface times its distance from the eye,
+// and that distance, 1 at the surface (valdi_glass::Tilt).
+const EYE_DISTANCE: f32 = 900.0; // valdi_glass::kEyeDistance
+fn tilt_point(plane: ClipRect, pt: vec2<f32>) -> vec3<f32> {
+    let center = plane.rect.xy + plane.rect.zw * 0.5;
+    let p = pt - center;
+    let sn = vec2<f32>(plane.tilt_x, plane.tilt_y);
+    let cs = sqrt(max(vec2<f32>(1.0) - sn * sn, vec2<f32>(0.0)));
+    let w = max(0.05, 1.0 + (sn.y * p.x - sn.x * cs.y * p.y) / EYE_DISTANCE);
+    return vec3<f32>(center * w + vec2<f32>(cs.y * p.x + sn.x * sn.y * p.y, cs.x * p.y), w);
+}
+
+// How many points of a tilted plane the pixels cover, for one of the surface: what an edge is
+// smoothed over.
+fn tilt_stretch(plane: ClipRect, w: f32) -> f32 {
+    let sn = max(abs(plane.tilt_x), abs(plane.tilt_y));
+    return w / max(sqrt(max(1.0 - sn * sn, 0.0)), 0.17);
+}
+
 // How much of a pixel at `pt` one clip of a chain lets through. `aa_half` is half the width of
 // the rounded edge, in points; the straight sides cut hard.
 fn clip_rect_coverage(cr: ClipRect, pt: vec2<f32>, aa_half: f32) -> f32 {
@@ -579,13 +600,33 @@ const OPT_QUAD_FX: bool = true;
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;
     var id = clip_id;
+    var at = pt;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        cov *= clip_rect_coverage(cr, pt, aa_half);
-        if (cov <= 0.001) { return 0.0; }
+        if (cr.plane == id) {
+            let seen = tilt_point(cr, at);
+            at = seen.xy / seen.z;
+        } else {
+            cov *= clip_rect_coverage(cr, at, aa_half);
+            if (cov <= 0.001) { return 0.0; }
+        }
         id = cr.parent;
     }
     return cov;
+}
+
+// Where `pt`, drawn with clip `clip_id`, is seen, and over how many points an edge there is smoothed.
+struct Seen {
+    position: vec4<f32>,
+    aa: f32,
+};
+fn seen_at(clip_id: u32, pt: vec2<f32>) -> Seen {
+    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    let plane_id = s_clips[clip_id].plane;
+    if (plane_id == 0u) { return Seen(pts_to_ndc(pt, u_frame.inv_viewport_pts), aa); }
+    let plane = s_clips[plane_id];
+    let seen = tilt_point(plane, pt);
+    return Seen(pts_to_ndc(seen.xy / seen.z, u_frame.inv_viewport_pts) * seen.z, aa * tilt_stretch(plane, seen.z));
 }
 
 struct QuadOut {
@@ -619,7 +660,8 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     let local = (c - vec2<f32>(0.5)) * (q.bounds.zw + vec2<f32>(pad * 2.0));
     let pos = center + rot2(local, q.rotation);
     var o: QuadOut;
-    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    let seen = seen_at(q.clip_id, pos);
+    o.position = seen.position;
     o.local_pt = local;
     o.half_size = q.bounds.zw * 0.5;
     o.world_pt = pos;
@@ -627,7 +669,7 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     o.fill2 = q.fill2;
     o.edge_color = q.edge_color;
     o.params = vec3<f32>(q.radius, q.edge_width, max(q.squircle_n, 2.0));
-    o.inv_scale = 1.0 / max(u_frame.scale_factor, 1.0);
+    o.inv_scale = seen.aa;
     o.clip_id = q.clip_id;
     o.flags = q.flags;
     o.corners = q.corners;
@@ -720,13 +762,33 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;
     var id = clip_id;
+    var at = pt;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        cov *= clip_rect_coverage(cr, pt, aa_half);
-        if (cov <= 0.001) { return 0.0; }
+        if (cr.plane == id) {
+            let seen = tilt_point(cr, at);
+            at = seen.xy / seen.z;
+        } else {
+            cov *= clip_rect_coverage(cr, at, aa_half);
+            if (cov <= 0.001) { return 0.0; }
+        }
         id = cr.parent;
     }
     return cov;
+}
+
+// Where `pt`, drawn with clip `clip_id`, is seen, and over how many points an edge there is smoothed.
+struct Seen {
+    position: vec4<f32>,
+    aa: f32,
+};
+fn seen_at(clip_id: u32, pt: vec2<f32>) -> Seen {
+    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    let plane_id = s_clips[clip_id].plane;
+    if (plane_id == 0u) { return Seen(pts_to_ndc(pt, u_frame.inv_viewport_pts), aa); }
+    let plane = s_clips[plane_id];
+    let seen = tilt_point(plane, pt);
+    return Seen(pts_to_ndc(seen.xy / seen.z, u_frame.inv_viewport_pts) * seen.z, aa * tilt_stretch(plane, seen.z));
 }
 
 struct ShadowOut {
@@ -753,7 +815,8 @@ fn shadow_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
     let local = (c - vec2<f32>(0.5)) * (s.bounds.zw + vec2<f32>(expand * 2.0));
     let pos = center + rot2(local, s.rotation);
     var o: ShadowOut;
-    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    let seen = seen_at(s.clip_id, pos);
+    o.position = seen.position;
     o.local_pt = local;
     o.half_size = s.bounds.zw * 0.5;
     o.caster_pt = rot2(pos - caster_center, -s.rotation);
@@ -794,13 +857,33 @@ fn shadow_fs(in: ShadowOut) -> @location(0) vec4<f32> {
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;
     var id = clip_id;
+    var at = pt;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        cov *= clip_rect_coverage(cr, pt, aa_half);
-        if (cov <= 0.001) { return 0.0; }
+        if (cr.plane == id) {
+            let seen = tilt_point(cr, at);
+            at = seen.xy / seen.z;
+        } else {
+            cov *= clip_rect_coverage(cr, at, aa_half);
+            if (cov <= 0.001) { return 0.0; }
+        }
         id = cr.parent;
     }
     return cov;
+}
+
+// Where `pt`, drawn with clip `clip_id`, is seen, and over how many points an edge there is smoothed.
+struct Seen {
+    position: vec4<f32>,
+    aa: f32,
+};
+fn seen_at(clip_id: u32, pt: vec2<f32>) -> Seen {
+    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    let plane_id = s_clips[clip_id].plane;
+    if (plane_id == 0u) { return Seen(pts_to_ndc(pt, u_frame.inv_viewport_pts), aa); }
+    let plane = s_clips[plane_id];
+    let seen = tilt_point(plane, pt);
+    return Seen(pts_to_ndc(seen.xy / seen.z, u_frame.inv_viewport_pts) * seen.z, aa * tilt_stretch(plane, seen.z));
 }
 
 struct SpriteOut {
@@ -821,7 +904,8 @@ fn sprite_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
     let local = (c - vec2<f32>(0.5)) * sp.bounds.zw;
     let pos = center + rot2(local, sp.rotation);
     var o: SpriteOut;
-    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    let seen = seen_at(sp.clip_id, pos);
+    o.position = seen.position;
     o.uv = mix(sp.uv.xy, sp.uv.zw, c);
     o.world_pt = pos;
     o.color = sp.color;
@@ -874,13 +958,33 @@ fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;
     var id = clip_id;
+    var at = pt;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        cov *= clip_rect_coverage(cr, pt, aa_half);
-        if (cov <= 0.001) { return 0.0; }
+        if (cr.plane == id) {
+            let seen = tilt_point(cr, at);
+            at = seen.xy / seen.z;
+        } else {
+            cov *= clip_rect_coverage(cr, at, aa_half);
+            if (cov <= 0.001) { return 0.0; }
+        }
         id = cr.parent;
     }
     return cov;
+}
+
+// Where `pt`, drawn with clip `clip_id`, is seen, and over how many points an edge there is smoothed.
+struct Seen {
+    position: vec4<f32>,
+    aa: f32,
+};
+fn seen_at(clip_id: u32, pt: vec2<f32>) -> Seen {
+    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    let plane_id = s_clips[clip_id].plane;
+    if (plane_id == 0u) { return Seen(pts_to_ndc(pt, u_frame.inv_viewport_pts), aa); }
+    let plane = s_clips[plane_id];
+    let seen = tilt_point(plane, pt);
+    return Seen(pts_to_ndc(seen.xy / seen.z, u_frame.inv_viewport_pts) * seen.z, aa * tilt_stretch(plane, seen.z));
 }
 
 struct PolyOut {
@@ -902,12 +1006,13 @@ fn poly_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     let local = (c - vec2<f32>(0.5)) * sp.bounds.zw;
     let pos = center + rot2(local, sp.rotation);
     var o: PolyOut;
-    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    let seen = seen_at(sp.clip_id, pos);
+    o.position = seen.position;
     o.local_pt = local;
     o.half_size = sp.bounds.zw * 0.5;
     o.uv = mix(sp.uv.xy, sp.uv.zw, c);
     o.world_pt = pos;
-    o.params = vec4<f32>(sp.opacity, sp.radius, max(sp.squircle_n, 2.0), 1.0 / max(u_frame.scale_factor, 1.0));
+    o.params = vec4<f32>(sp.opacity, sp.radius, max(sp.squircle_n, 2.0), seen.aa);
     o.clip_id = sp.clip_id;
     o.corners = sp.corners;
     return o;
@@ -940,13 +1045,33 @@ fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;
     var id = clip_id;
+    var at = pt;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        cov *= clip_rect_coverage(cr, pt, aa_half);
-        if (cov <= 0.001) { return 0.0; }
+        if (cr.plane == id) {
+            let seen = tilt_point(cr, at);
+            at = seen.xy / seen.z;
+        } else {
+            cov *= clip_rect_coverage(cr, at, aa_half);
+            if (cov <= 0.001) { return 0.0; }
+        }
         id = cr.parent;
     }
     return cov;
+}
+
+// Where `pt`, drawn with clip `clip_id`, is seen, and over how many points an edge there is smoothed.
+struct Seen {
+    position: vec4<f32>,
+    aa: f32,
+};
+fn seen_at(clip_id: u32, pt: vec2<f32>) -> Seen {
+    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    let plane_id = s_clips[clip_id].plane;
+    if (plane_id == 0u) { return Seen(pts_to_ndc(pt, u_frame.inv_viewport_pts), aa); }
+    let plane = s_clips[plane_id];
+    let seen = tilt_point(plane, pt);
+    return Seen(pts_to_ndc(seen.xy / seen.z, u_frame.inv_viewport_pts) * seen.z, aa * tilt_stretch(plane, seen.z));
 }
 
 struct MeshOut {
@@ -967,12 +1092,13 @@ fn mesh_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     let pos = mg.bounds.xy + c * mg.bounds.zw;
     let center = mg.bounds.xy + mg.bounds.zw * 0.5;
     var o: MeshOut;
-    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    let seen = seen_at(mg.clip_id, pos);
+    o.position = seen.position;
     o.local_pt = pos - center;
     o.half_size = mg.bounds.zw * 0.5;
     o.uv = c;
     o.world_pt = pos;
-    o.params = vec3<f32>(mg.radius, max(mg.squircle_n, 2.0), 1.0 / max(u_frame.scale_factor, 1.0));
+    o.params = vec3<f32>(mg.radius, max(mg.squircle_n, 2.0), seen.aa);
     o.inst_id = iid;
     o.clip_id = mg.clip_id;
     return o;
@@ -1024,13 +1150,33 @@ fn mesh_fs(in: MeshOut) -> @location(0) vec4<f32> {
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;
     var id = clip_id;
+    var at = pt;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        cov *= clip_rect_coverage(cr, pt, aa_half);
-        if (cov <= 0.001) { return 0.0; }
+        if (cr.plane == id) {
+            let seen = tilt_point(cr, at);
+            at = seen.xy / seen.z;
+        } else {
+            cov *= clip_rect_coverage(cr, at, aa_half);
+            if (cov <= 0.001) { return 0.0; }
+        }
         id = cr.parent;
     }
     return cov;
+}
+
+// Where `pt`, drawn with clip `clip_id`, is seen, and over how many points an edge there is smoothed.
+struct Seen {
+    position: vec4<f32>,
+    aa: f32,
+};
+fn seen_at(clip_id: u32, pt: vec2<f32>) -> Seen {
+    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    let plane_id = s_clips[clip_id].plane;
+    if (plane_id == 0u) { return Seen(pts_to_ndc(pt, u_frame.inv_viewport_pts), aa); }
+    let plane = s_clips[plane_id];
+    let seen = tilt_point(plane, pt);
+    return Seen(pts_to_ndc(seen.xy / seen.z, u_frame.inv_viewport_pts) * seen.z, aa * tilt_stretch(plane, seen.z));
 }
 
 struct GradientOut {
@@ -1039,6 +1185,7 @@ struct GradientOut {
     @location(1) world_pt: vec2<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) @interpolate(flat) inst_idx: u32,
+    @location(4) aa: f32,
 };
 
 @vertex
@@ -1050,11 +1197,13 @@ fn gradient_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     let local = (c - vec2<f32>(0.5)) * (g.bounds.zw + vec2<f32>(pad * 2.0));
     let pos = g.bounds.xy + g.bounds.zw * 0.5 + rot2(local, g.rotation);
     var o: GradientOut;
-    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    let seen = seen_at(g.clip_id, pos);
+    o.position = seen.position;
     o.local_pt = local;
     o.world_pt = pos;
     o.uv = mix(g.uv.xy, g.uv.zw, c);
     o.inst_idx = iid;
+    o.aa = seen.aa;
     return o;
 }
 
@@ -1067,7 +1216,7 @@ fn srgb_channels_to_linear(c: vec3<f32>) -> vec3<f32> {
 @fragment
 fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
     let g = s_gradients[in.inst_idx];
-    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    let aa = in.aa;
     var cov = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0).r;
     if ((g.flags & GRADIENT_FLAG_MASKED_BIT) == 0u) {
         let d = sd_box_grad(in.local_pt, g.bounds.zw * 0.5, g.radius, g.corners, max(g.squircle_n, 2.0)).x;
@@ -1130,13 +1279,33 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;
     var id = clip_id;
+    var at = pt;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        cov *= clip_rect_coverage(cr, pt, aa_half);
-        if (cov <= 0.001) { return 0.0; }
+        if (cr.plane == id) {
+            let seen = tilt_point(cr, at);
+            at = seen.xy / seen.z;
+        } else {
+            cov *= clip_rect_coverage(cr, at, aa_half);
+            if (cov <= 0.001) { return 0.0; }
+        }
         id = cr.parent;
     }
     return cov;
+}
+
+// Where `pt`, drawn with clip `clip_id`, is seen, and over how many points an edge there is smoothed.
+struct Seen {
+    position: vec4<f32>,
+    aa: f32,
+};
+fn seen_at(clip_id: u32, pt: vec2<f32>) -> Seen {
+    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    let plane_id = s_clips[clip_id].plane;
+    if (plane_id == 0u) { return Seen(pts_to_ndc(pt, u_frame.inv_viewport_pts), aa); }
+    let plane = s_clips[plane_id];
+    let seen = tilt_point(plane, pt);
+    return Seen(pts_to_ndc(seen.xy / seen.z, u_frame.inv_viewport_pts) * seen.z, aa * tilt_stretch(plane, seen.z));
 }
 
 struct EffectOut {
@@ -1144,6 +1313,7 @@ struct EffectOut {
     @location(0) local_pt: vec2<f32>,
     @location(1) world_pt: vec2<f32>,
     @location(2) @interpolate(flat) inst_idx: u32,
+    @location(3) aa: f32,
 };
 
 @vertex
@@ -1153,17 +1323,19 @@ fn effect_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
     let local = (quad_corner(vid) - vec2<f32>(0.5)) * (e.bounds.zw + vec2<f32>(3.0));
     let pos = e.bounds.xy + e.bounds.zw * 0.5 + rot2(local, e.rotation);
     var o: EffectOut;
-    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    let seen = seen_at(e.clip_id, pos);
+    o.position = seen.position;
     o.local_pt = local;
     o.world_pt = pos;
     o.inst_idx = iid;
+    o.aa = seen.aa;
     return o;
 }
 
 @fragment
 fn effect_fs(in: EffectOut) -> @location(0) vec4<f32> {
     let e = s_effects[in.inst_idx];
-    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    let aa = in.aa;
     let d = sd_box_grad(in.local_pt, e.bounds.zw * 0.5, e.radius, e.corners, max(e.squircle_n, 2.0)).x;
     var cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
     cov *= clip_coverage(e.clip_id, in.world_pt, aa * 0.5) * e.opacity;
@@ -1274,10 +1446,16 @@ fn blur_up_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;
     var id = clip_id;
+    var at = pt;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        cov *= clip_rect_coverage(cr, pt, aa_half);
-        if (cov <= 0.001) { return 0.0; }
+        if (cr.plane == id) {
+            let seen = tilt_point(cr, at);
+            at = seen.xy / seen.z;
+        } else {
+            cov *= clip_rect_coverage(cr, at, aa_half);
+            if (cov <= 0.001) { return 0.0; }
+        }
         id = cr.parent;
     }
     return cov;
@@ -1371,10 +1549,16 @@ fn glass_surface_mode(flags: u32) -> u32 {
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;
     var id = clip_id;
+    var at = pt;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        cov *= clip_rect_coverage(cr, pt, aa_half);
-        if (cov <= 0.001) { return 0.0; }
+        if (cr.plane == id) {
+            let seen = tilt_point(cr, at);
+            at = seen.xy / seen.z;
+        } else {
+            cov *= clip_rect_coverage(cr, at, aa_half);
+            if (cov <= 0.001) { return 0.0; }
+        }
         id = cr.parent;
     }
     return cov;
@@ -1395,6 +1579,8 @@ fn clip_chain_box(clip_id: u32) -> ClipChainBox {
     var id = clip_id;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
+        // What a plane lies in is measured on the surface; clip_coverage holds the glass to it.
+        if (cr.plane == id) { break; }
         var lo = cr.rect.xy;
         var hi = cr.rect.xy + cr.rect.zw;
         var pad = vec2<f32>(max(cr.radius, 0.0) + 1.0);
@@ -1414,6 +1600,34 @@ fn clip_chain_box(clip_id: u32) -> ClipChainBox {
         id = cr.parent;
     }
     return box;
+}
+
+fn is_tilted(clip_id: u32) -> bool {
+    return s_clips[clip_id].plane != 0u;
+}
+
+// Where a corner of a glass goes.
+fn glass_position(clip_id: u32, pt: vec2<f32>) -> vec4<f32> {
+    let plane_id = s_clips[clip_id].plane;
+    if (plane_id == 0u) { return pts_to_ndc(pt, u_glass.inv_viewport_pts); }
+    let seen = tilt_point(s_clips[plane_id], pt);
+    return pts_to_ndc(seen.xy / seen.z, u_glass.inv_viewport_pts) * seen.z;
+}
+
+// Where on the backdrop a point of a glass is seen, and over how many points an edge there is
+// smoothed.
+struct GlassSeen {
+    uv: vec2<f32>,
+    aa: f32,
+};
+fn glass_seen(clip_id: u32, pt: vec2<f32>) -> GlassSeen {
+    // Analytic: fwidth() works on 2x2 blocks, which shows as steps along a curved rim.
+    let aa = max(u_glass.inv_scale, 0.25);
+    let plane_id = s_clips[clip_id].plane;
+    if (plane_id == 0u) { return GlassSeen(pt * u_glass.inv_viewport_pts, aa); }
+    let plane = s_clips[plane_id];
+    let seen = tilt_point(plane, pt);
+    return GlassSeen(seen.xy / seen.z * u_glass.inv_viewport_pts, aa * tilt_stretch(plane, seen.z));
 }
 
 struct GlassOut {
@@ -1686,9 +1900,13 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
         bmin = min(bmin, g.bounds.xy - pad_min);
         bmax = max(bmax, g.bounds.xy + g.bounds.zw + pad_max);
     }
-    bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
-    bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
     let g0 = s_glasses[base_offset];
+    // A tilted glass is one piece: where pieces meet at a slant, a pixel could fall between them.
+    let tilted = is_tilted(g0.clip_id);
+    if (!tilted) {
+        bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
+        bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
+    }
     let clip_box = clip_chain_box(g0.clip_id);
     bmin = max(bmin, clip_box.outer.xy);
     bmax = min(bmax, clip_box.outer.zw);
@@ -1705,7 +1923,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     var smin = bmin;
     var smax = bmax;
     var use_hollow = false;
-    if (u_glass.batch_count == 1u) {
+    if (u_glass.batch_count == 1u && !tilted) {
         let g = g0;
         let press_pulse = clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
         let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
@@ -1741,7 +1959,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     }
     let pos = mix(smin, smax, quad_corner(lvid));
     var o: GlassOut;
-    o.position = pts_to_ndc(pos, u_glass.inv_viewport_pts);
+    o.position = glass_position(g0.clip_id, pos);
     o.uv = pos * u_glass.inv_viewport_pts;
     o.world_pt = pos;
     o.local_pt = pos - (g0.bounds.xy + g0.bounds.zw * 0.5);
@@ -1752,7 +1970,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
 @vertex
 fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> GlassOut {
     let base_offset = u_glass.batch_offset + iid;
-    if (u_glass.batch_count == 1u) {
+    if (u_glass.batch_count == 1u && !is_tilted(s_glasses[base_offset].clip_id)) {
         let g = s_glasses[base_offset];
         let clip_box = clip_chain_box(g.clip_id);
         let press_pulse = clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
@@ -1840,9 +2058,13 @@ fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
         bmin = min(bmin, g.bounds.xy - pad);
         bmax = max(bmax, g.bounds.xy + g.bounds.zw + pad);
     }
-    bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
-    bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
     let g0 = s_glasses[base_offset];
+    // A tilted glass is one piece: where pieces meet at a slant, a pixel could fall between them.
+    let tilted = is_tilted(g0.clip_id);
+    if (!tilted) {
+        bmin = clamp(bmin, vec2<f32>(0.0), u_glass.viewport_pts);
+        bmax = clamp(bmax, vec2<f32>(0.0), u_glass.viewport_pts);
+    }
     let clip_box = clip_chain_box(g0.clip_id);
     bmin = max(bmin, clip_box.outer.xy);
     bmax = min(bmax, clip_box.outer.zw);
@@ -1859,7 +2081,7 @@ fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     var smin = bmin;
     var smax = bmax;
     var use_hollow = false;
-    if (u_glass.batch_count == 1u) {
+    if (u_glass.batch_count == 1u && !tilted) {
         let g = g0;
         // Safe interior cutout margin covering corner squircle curvature + inner_bevel * 1.55
         let margin = g.radius * 0.34 + max(g.inner_bevel_width, 1.0) * 1.6 + 6.0;
@@ -1890,7 +2112,7 @@ fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     }
     let pos = mix(smin, smax, quad_corner(lvid));
     var o: GlassOut;
-    o.position = pts_to_ndc(pos, u_glass.inv_viewport_pts);
+    o.position = glass_position(g0.clip_id, pos);
     o.uv = pos * u_glass.inv_viewport_pts;
     o.world_pt = pos;
     o.local_pt = pos - (g0.bounds.xy + g0.bounds.zw * 0.5);
@@ -1990,7 +2212,10 @@ fn sd_round_box_fast(p: vec2<f32>, hs: vec2<f32>, r_in: f32) -> f32 {
 }
 
 @fragment
-fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
+fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
+    let seen = glass_seen(s_glasses[at_vertex.inst_idx].clip_id, at_vertex.world_pt);
+    var in = at_vertex;
+    in.uv = seen.uv;
     var dist: f32;
     var normal_f: vec2<f32>;
     var g: GlassInstance;
@@ -2009,8 +2234,7 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let dome_n = safe_normalize(in.local_pt / max(hs, vec2<f32>(1.0)), dn.yz);
         normal_f = safe_normalize(mix(dn.yz, dome_n, 0.05), dn.yz);
     }
-    // Analytic physical-pixel AA (eliminates mobile 2x2 coarse fwidth() stairstepping on curved glass rims!)
-    let aa = max(u_glass.inv_scale, 0.25);
+    let aa = seen.aa;
     let clip_cov = clip_coverage(g.clip_id, in.world_pt, aa * 0.5);
     if (clip_cov <= 0.001) { discard; }
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
@@ -2200,7 +2424,10 @@ fn glass_bg_fs(in: GlassOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
+fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
+    let seen = glass_seen(s_glasses[at_vertex.inst_idx].clip_id, at_vertex.world_pt);
+    var in = at_vertex;
+    in.uv = seen.uv;
     var dist: f32;
     var normal: vec2<f32>;
     var g: GlassInstance;
@@ -2218,8 +2445,7 @@ fn glass_fg_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let dome_n = safe_normalize(in.local_pt / max(hs, vec2<f32>(1.0)), dn.yz);
         normal = safe_normalize(mix(dn.yz, dome_n, 0.05), dn.yz);
     }
-    // Analytic physical-pixel AA (zero 2x2 fwidth blockiness on curved pills & circles)
-    let aa = max(u_glass.inv_scale, 0.25);
+    let aa = seen.aa;
     if (dist > 1.25) { discard; }
     let clip_cov = clip_coverage(g.clip_id, in.world_pt, aa * 0.5);
     if (clip_cov <= 0.001) { discard; }
@@ -2428,10 +2654,16 @@ fn jfa_sd(uv: vec2<f32>) -> f32 {
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;
     var id = clip_id;
+    var at = pt;
     for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
         let cr = s_clips[id];
-        cov *= clip_rect_coverage(cr, pt, aa_half);
-        if (cov <= 0.001) { return 0.0; }
+        if (cr.plane == id) {
+            let seen = tilt_point(cr, at);
+            at = seen.xy / seen.z;
+        } else {
+            cov *= clip_rect_coverage(cr, at, aa_half);
+            if (cov <= 0.001) { return 0.0; }
+        }
         id = cr.parent;
     }
     return cov;
@@ -2531,9 +2763,27 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
 @group(0) @binding(5) var s_linear: sampler;
 
 // What fades as one, drawn over a target of the same size, texel on texel. It is premultiplied.
+// Out of focus, it is averaged over a disc `blur` texels wide each way: taps on a golden spiral,
+// turned from pixel to pixel so that their pattern does not show, as many as the disc has use for.
 @fragment
-fn group_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
-    return textureSampleLevel(t_tex0, s_linear, v_uv, 0.0) * u_group.opacity;
+fn group_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    if (u_group.blur < 0.5) {
+        return textureSampleLevel(t_tex0, s_linear, v_uv, 0.0) * u_group.opacity;
+    }
+    let texel = 1.0 / vec2<f32>(textureDimensions(t_tex0));
+    let taps = i32(clamp(6.0 + u_group.blur * 3.0, 8.0, 40.0));
+    let turn = 6.2831853 * fract(52.9829189 * fract(dot(frag_pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+    var sum = vec4<f32>(0.0);
+    var weights = 0.0;
+    for (var i = 0; i < taps; i++) {
+        let r2 = (f32(i) + 0.5) / f32(taps);
+        let angle = f32(i) * 2.3999632 + turn;
+        let at = v_uv + vec2<f32>(cos(angle), sin(angle)) * sqrt(r2) * u_group.blur * texel;
+        let weight = exp(-2.0 * r2);
+        sum += textureSampleLevel(t_tex0, s_linear, at, 0.0) * weight;
+        weights += weight;
+    }
+    return sum * (u_group.opacity / weights);
 }
 
 // @stage present
