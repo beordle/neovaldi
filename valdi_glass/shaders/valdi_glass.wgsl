@@ -264,6 +264,11 @@ struct EffectInstance {
     corners: u32,
     effect: u32,
     time_sec: f32,
+    image_places: array<vec4<f32>, 2>,
+    image_serial: u32,
+    image2_serial: u32,
+    _pad0: u32,
+    _pad1: u32,
 };
 
 fn quad_corner(vid: u32) -> vec2<f32> {
@@ -1251,7 +1256,8 @@ fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
 // @stage effect
 // The shell around the shader of an effect package (valdi_glass/effects). It is not a module by
 // itself: shaderModules in web/shader_stages.mjs puts the code of one package behind it, which has
-//   struct Params, fn effect_params(v: array<vec4<f32>, 8>) -> Params    written by tools/gen_effects.mjs
+//   struct Params, fn effect_params(v: array<vec4<f32>, 8>) -> Params    written by tools/gen_effects.mjs,
+//   and fn image(uv), fn image2(uv) with their textures, if it declares them
 //   fn effect(in: EffectInput, p: Params) -> vec4<f32>                   written by the author
 @group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
 @group(0) @binding(1) var<storage, read> s_effects: array<EffectInstance>;
@@ -1264,6 +1270,10 @@ struct EffectInput {
     time: f32,        // seconds
     pixel: vec2<f32>, // the size of a pixel of the screen, in uv
 };
+
+// Of the instance being drawn: where in their textures its images are, and whether each is there.
+var<private> effect_image_places: array<vec4<f32>, 2>;
+var<private> effect_has_image: vec2<bool>;
 
 fn to_srgb(c: vec3<f32>) -> vec3<f32> {
     let v = max(c, vec3<f32>(0.0));
@@ -1346,6 +1356,8 @@ fn effect_fs(in: EffectOut) -> @location(0) vec4<f32> {
     point.size = size;
     point.time = e.time_sec;
     point.pixel = vec2<f32>(aa) / size;
+    effect_image_places = e.image_places;
+    effect_has_image = vec2<bool>(e.image_serial != 0u, e.image2_serial != 0u);
     let col = effect(point, effect_params(e.params));
     let a = clamp(col.a, 0.0, 1.0) * cov;
     return vec4<f32>((max(col.rgb, vec3<f32>(0.0)) + tpdf_ign_dither(in.position.xy)) * a, a);

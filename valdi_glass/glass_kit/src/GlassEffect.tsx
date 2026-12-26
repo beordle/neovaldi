@@ -1,3 +1,4 @@
+import { Asset } from 'valdi_core/src/Asset';
 import { Component } from 'valdi_core/src/Component';
 import { EffectAttributes, SurfaceViewAttributes } from './GlassAttributes';
 import { followHostReducedMotion } from './GlassReducedMotion';
@@ -5,6 +6,10 @@ import { followHostReducedMotion } from './GlassReducedMotion';
 // What the components generated from the effect packages (GlassEffects.generated.tsx) stand on.
 
 const EFFECT_CLASS = 'ValdiEffectView';
+const IMAGE_CLASS = 'ValdiEffectImageView';
+
+/** An image an effect reads, whatever an `<image>` can show: a URL or an asset. */
+export type GlassEffectImage = string | Asset;
 
 /** An effect package, as its generated component names it. */
 export interface GlassEffectPackage {
@@ -33,7 +38,11 @@ export type Distinct<Names extends never> = Names;
 /** The numbers and colours of an effect by where they lie; the generated component fills them in. */
 type EffectSlots = { [slot in `effectParam${number}`]?: number } & { [slot in `effectColor${number}`]?: string };
 
-type GlassEffectSurfaceViewModel = GlassAnimatedEffectViewModel & EffectSlots & { effect: GlassEffectPackage };
+type GlassEffectSurfaceViewModel = GlassAnimatedEffectViewModel & EffectSlots & {
+  effect: GlassEffectPackage;
+  /** In the order of the package's `inputs`. */
+  images?: readonly (GlassEffectImage | undefined)[];
+};
 
 /**
  * The layer an effect is drawn in. It moves by itself while it can be seen, without rendering
@@ -56,8 +65,26 @@ export class GlassEffectSurface extends Component<GlassEffectSurfaceViewModel> {
   }
 
   onRender(): void {
-    const { children, effect, speed, time, ...attributes } = this.viewModel;
+    const { children, effect, images, speed, time, ...attributes } = this.viewModel;
     <custom-view iosClass={EFFECT_CLASS} androidClass={EFFECT_CLASS} macosClass={EFFECT_CLASS} {...attributes} {...this.playback()}>
+      {images?.forEach((src, slot) => {
+        if (src === undefined) {
+          return;
+        }
+        <custom-view
+          key={`image${slot}`}
+          iosClass={IMAGE_CLASS}
+          androidClass={IMAGE_CLASS}
+          macosClass={IMAGE_CLASS}
+          effectImageSlot={slot}
+          src={src}
+          position="absolute"
+          left={0}
+          top={0}
+          width="100%"
+          height="100%"
+        />;
+      })}
       <slot />
     </custom-view>;
   }

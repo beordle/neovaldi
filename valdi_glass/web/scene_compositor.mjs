@@ -446,7 +446,9 @@ export class SceneCompositor {
       } else if (kind === BatchKind.Effect) {
         const id = hu[(effectsPtr >>> 2) + offset * EffectInstance.WORDS + EffectInstance.EFFECT];
         if (EFFECT_PROGRAM.has(id)) {
-          drawInstances(EFFECT_PROGRAM.get(id), { instances: effects });
+          const image = (textureId) => (textureId !== 0 ? this._imageTextures.get(textureId) : this._colorAtlas) || this._blank;
+          drawInstances(EFFECT_PROGRAM.get(id),
+            { instances: effects, tex0: image(hu[bw + B.IMAGE_TEXTURE]), tex1: image(hu[bw + B.IMAGE2_TEXTURE]) });
         } else if (!reportedEffects.has(id)) {
           reportedEffects.add(id);
           console.error(`The scene has an effect ${id} that is not in this build (effects.generated.mjs)`);

@@ -12,6 +12,7 @@ import { CatalogueActions } from '../catalogue/CatalogueActions';
 import { CataloguePage } from '../catalogue/CataloguePage';
 import { CalculatorExhibit } from '../exhibits/CalculatorExhibit';
 import { ControlCardExhibit } from '../exhibits/ControlCardExhibit';
+import { DissolveExhibit } from '../exhibits/DissolveExhibit';
 import { ExhibitMemory } from '../exhibits/Exhibit';
 import { ExhibitCard } from '../exhibits/ExhibitCard';
 import { FluidGradientExhibit } from '../exhibits/FluidGradientExhibit';
@@ -164,6 +165,7 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
 
             <MergePillsExhibit memory={memory} />
             <FluidGradientExhibit memory={memory} />
+            <DissolveExhibit memory={memory} />
           </scroll>
         )}
       </view>

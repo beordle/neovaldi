@@ -1,6 +1,7 @@
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
 import { Component } from 'valdi_core/src/Component';
 import { CarouselExhibit } from '../exhibits/CarouselExhibit';
+import { DissolveExhibit } from '../exhibits/DissolveExhibit';
 import { ExhibitMemory } from '../exhibits/Exhibit';
 import { FluidGradientExhibit } from '../exhibits/FluidGradientExhibit';
 import { PullToRefreshExhibit } from '../exhibits/PullToRefreshExhibit';
@@ -43,6 +44,7 @@ export class InteractiveTab extends Component<InteractiveTabViewModel> {
       <TextFieldExhibit memory={memory} showUndoToast={showUndoToast} />
       <RangeSliderExhibit memory={memory} />
       <FluidGradientExhibit memory={memory} />
+      <DissolveExhibit memory={memory} />
     </view>;
   }
 }

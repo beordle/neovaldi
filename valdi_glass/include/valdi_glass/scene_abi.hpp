@@ -229,10 +229,11 @@ struct WasmBatchDesc {
     uint32_t offset;                // [1]
     uint32_t count;                 // [2]
     uint32_t layer;                 // [3] CompositorLayer
-    uint32_t image_texture;         // [4] PolySprite: WasmImageTexture::id it is drawn from; 0 for the colour atlas
+    uint32_t image_texture;         // [4] PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas
+    uint32_t image2_texture;        // [5] The same of the second image of an Effect
 };
-static_assert(sizeof(WasmBatchDesc) == 20, "WasmBatchDesc is not the 5 words of abi/scene_abi.json");
-static_assert(offsetof(WasmBatchDesc, image_texture) == 16, "WasmBatchDesc has padding between its words");
+static_assert(sizeof(WasmBatchDesc) == 24, "WasmBatchDesc is not the 6 words of abi/scene_abi.json");
+static_assert(offsetof(WasmBatchDesc, image2_texture) == 20, "WasmBatchDesc has padding between its words");
 
 // One image with a texture of its own (ImageTextures::Texture). The renderer holds a texture for
 // each one listed and for no other; an id is never used again for another picture.

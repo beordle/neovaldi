@@ -315,6 +315,16 @@ EffectLayer::EffectLayer(const Ref<Resources>& resources) : Layer(resources) {
     optical().kind = SkipOpticalKind::Effect;
 }
 
+EffectImageLayer::EffectImageLayer(const Ref<Resources>& resources) : ImageLayer(resources) {
+    setTouchEnabled(false);
+}
+
+void EffectImageLayer::setSlot(uint32_t slot) {
+    if (_slot == slot) return;
+    _slot = slot;
+    setNeedsDisplay();
+}
+
 VariableBlurLayer::VariableBlurLayer(const Ref<Resources>& resources) : Layer(resources) {
     optical().kind = SkipOpticalKind::VariableBlur;
 }
@@ -834,6 +844,27 @@ void EffectLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
     }
 }
 
+EffectImageLayerClass::EffectImageLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className)
+    : ILayerClass(resources, className, className, parentClass, false) {}
+
+Valdi::Ref<Layer> EffectImageLayerClass::instantiate() {
+    return makeLayer<EffectImageLayer>(getResources());
+}
+
+void EffectImageLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
+    binder.bindAssetAttributes(snap::valdi_core::AssetOutputType::ImageSnapDrawing);
+    binder.bindIntAttribute(
+        STRING_LITERAL("effectImageSlot"),
+        false,
+        makeIntAttribute(
+            [](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                if (v < 0 || v >= static_cast<int64_t>(valdi_glass::kEffectImages)) return Valdi::Error("An effect has no such image");
+                static_cast<EffectImageLayer&>(*view).setSlot(static_cast<uint32_t>(v));
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) { static_cast<EffectImageLayer&>(*view).setSlot(0); }));
+}
+
 VariableBlurLayerClass::VariableBlurLayerClass(const Ref<Resources>& resources,
                                                const Ref<LayerClass>& parentClass,
                                                const char* className)
@@ -943,6 +974,7 @@ void registerSkipGlassLayerClasses(SnapDrawingViewManager& viewManager,
     viewManager.registerLayerClass(Valdi::makeShared<LightLayerClass>(resources, baseLayerClass, "ValdiLightView"));
     viewManager.registerLayerClass(Valdi::makeShared<AuroraLayerClass>(resources, baseLayerClass, "ValdiAuroraView"));
     viewManager.registerLayerClass(Valdi::makeShared<EffectLayerClass>(resources, baseLayerClass, "ValdiEffectView"));
+    viewManager.registerLayerClass(Valdi::makeShared<EffectImageLayerClass>(resources, baseLayerClass, "ValdiEffectImageView"));
 
     // 4. VariableBlurLayerClass (+ aliases)
     viewManager.registerLayerClass(Valdi::makeShared<VariableBlurLayerClass>(resources, baseLayerClass, "ValdiVariableBlurView"));

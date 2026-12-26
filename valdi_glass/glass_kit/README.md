@@ -105,6 +105,8 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `AuroraViewModel` | `OpticalViewModel` + `auroraTime`（秒，不变就静止）、`auroraEnergy`（0 到 1，越强光越低，底边泛紫）、`auroraTouchX` / `auroraTouchY` / `auroraPull`（把光幕牵向一点） |
 | `GlassEffectViewModel`、`GlassAnimatedEffectViewModel` | 每个特效都收的：`SurfaceViewAttributes`；会自己动的另有 `speed`（默认 1，0 为静止）和 `time`（从第几秒开始） |
 | `FluidGradientViewModel`、`FluidGradientParams` | `GlassAnimatedEffectViewModel` + 特效自己的参数：`color1` 到 `color5`、`distortion`、`swirl`（0 到 1） |
+| `DissolveViewModel`、`DissolveParams` | `GlassEffectViewModel` + `image`、`image2`（`GlassEffectImage`）和特效自己的参数：`progress`（0 到 1，可放进动画）、`patches`（碎块多少）、`softness`、`glow`、`glowColor` |
+| `GlassEffectImage` | 特效读的图片，`<image>` 能显示的都行：URL 或资源 |
 | `LightBeamViewModel` | `OpticalViewModel` + 光的参数：`lightAngle`（度，0 向右、90 向下）、`lightPower`、`lightColor`、`lightRays`、`lightAperture`、`lightSpread`、`lightWaist`、`lightBands`（几种波长，1 是激光）、`lightIndex`、`lightDispersion`、`lightAbsorption`、`lightReach` / `lightLength`（光程和脉冲长度）、`lightRayleigh`、`lightCover`（浅色背景上要遮住多少才看得见）、`lightTemperature` / `lightAge`（发热体的色温和已冷却秒数）、`lightThroughGlass` |
 
 ### `GlassMaterials`、`GlassMaterialName`
@@ -219,6 +221,14 @@ export class SaveBar extends Component<SaveBarViewModel> {
 ```
 
 这个组件由 `tools/gen_effects.mjs` 从特效包生成；怎么加一个新的见 `docs/effects.md`。
+
+### `Dissolve`
+
+特效包 `effects/dissolve`：`image` 随 `progress` 从 0 到 1 烧成碎块散去，露出 `image2`；不给 `image2` 就露出背后的界面。viewModel：`DissolveViewModel`。图片铺满自己的框，多出的裁掉；没加载完时是透明的。它自己不动，把 `progress` 的改动放进 `animate` 就是转场。
+
+```tsx
+<Dissolve width="100%" height={200} borderRadius={24} image={before} image2={after} progress={this.state.done ? 1 : 0} />;
+```
 
 ### `LightBeam`
 

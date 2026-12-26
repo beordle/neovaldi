@@ -45,3 +45,9 @@ The effect package `valdi_glass/effects/fluid_gradient` contains a shader adapte
 | Project | Source | What is adapted | Where |
 |---------|--------|-----------------|-------|
 | Paper Shaders | https://github.com/paper-design/shaders | Mesh gradient fragment shader | `valdi_glass/effects/fluid_gradient/effect.wgsl` |
+
+The effect package `valdi_glass/effects/dissolve` contains a shader adapted from GL Transitions, distributed under the MIT License. The license is kept beside it, the source file names the author and says what was changed, and the same generated files carry it.
+
+| Project | Source | What is adapted | Where |
+|---------|--------|-----------------|-------|
+| GL Transitions | https://github.com/gl-transitions/gl-transitions | `PerlinDissolve` by Rich Harris | `valdi_glass/effects/dissolve/effect.wgsl` |

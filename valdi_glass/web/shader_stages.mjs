@@ -43,6 +43,11 @@ const glass = (variant, vertex) =>
 
 // The module, and the program, of an effect package.
 export const effectProgram = (name) => `effect/${name}`;
+export function effectProgramOf({ name, images }) {
+  const module = effectProgram(name);
+  const read = images === 0 ? [] : [Texture0, Texture1].slice(0, images).concat(Sampler);
+  return program([module, 'effect_vs'], [module, 'effect_fs'], LAYER, true, [Uniforms, Instances, Clips, ...read]);
+}
 
 // Everything a compositor draws with: the [module, entry point] of each stage, the format drawn
 // into, whether it is blended over what is there (premultiplied), and the bindings it reads.
@@ -69,8 +74,7 @@ export const PROGRAMS = {
     [Uniforms, Instances, Clips, Texture0, Texture1, Sampler]),
   group:         program(['fullscreen', 'fullscreen_vs'], ['group', 'group_fs'], LAYER, true, [Uniforms, Texture0, Sampler]),
   present:       fullscreen('present', 'present_sdr_fs', CANVAS, [Texture0, Sampler]),
-  ...Object.fromEntries(EFFECTS.map(({ name }) => [effectProgram(name),
-    program([effectProgram(name), 'effect_vs'], [effectProgram(name), 'effect_fs'], LAYER, true, [Uniforms, Instances, Clips])])),
+  ...Object.fromEntries(EFFECTS.map((effect) => [effectProgram(effect.name), effectProgramOf(effect)])),
 };
 
 // The code of every module PROGRAMS names, by name: each `@stage` of the source behind the

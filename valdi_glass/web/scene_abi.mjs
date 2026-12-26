@@ -216,13 +216,14 @@ export const gradientFlagsMasked = flags => ((flags >>> 5) & 0x1) !== 0;
 // One DrawBatch as the Web compositor reads it.
 // DrawBatch::texture_id is not exported: the Wasm host has no external textures.
 export const BatchDesc = Object.freeze({
-  BYTES: 20,
-  WORDS: 5,
+  BYTES: 24,
+  WORDS: 6,
   KIND: 0, // BatchKind
   OFFSET: 1,
   COUNT: 2,
   LAYER: 3, // CompositorLayer
-  IMAGE_TEXTURE: 4, // PolySprite: WasmImageTexture::id it is drawn from; 0 for the colour atlas
+  IMAGE_TEXTURE: 4, // PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas
+  IMAGE2_TEXTURE: 5, // The same of the second image of an Effect
 });
 // One image with a texture of its own (ImageTextures::Texture). The renderer holds a texture for
 // each one listed and for no other; an id is never used again for another picture.
@@ -543,8 +544,8 @@ export const GradientInstance = Object.freeze({
   ATLAS_SERIAL: 59,
 });
 export const EffectInstance = Object.freeze({
-  BYTES: 176,
-  WORDS: 44,
+  BYTES: 224,
+  WORDS: 56,
   X: 0,
   Y: 1,
   W: 2,
@@ -558,6 +559,9 @@ export const EffectInstance = Object.freeze({
   CORNERS: 41,
   EFFECT: 42,
   TIME_SEC: 43,
+  IMAGE_PLACES: 44, // array<vec4<f32>, 2>
+  IMAGE_SERIAL: 52,
+  IMAGE2_SERIAL: 53,
 });
 
 // The uniform blocks the compositor fills for the shader.

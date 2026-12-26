@@ -1,10 +1,12 @@
-import { FluidGradient } from 'glass_kit/src/GlassEffects.generated';
+import { Dissolve, FluidGradient } from 'glass_kit/src/GlassEffects.generated';
 import { Aurora, IceSheet, LightBeam, LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
+import { SAMPLE_PICTURES } from '../../theme/samplePictures';
 
 export const ICE_SHEET_SPECIMEN_HEIGHT = 150;
 export const AURORA_SPECIMEN_HEIGHT = 170;
 export const FLUID_GRADIENT_SPECIMEN_HEIGHT = 170;
+export const DISSOLVE_SPECIMEN_HEIGHT = 170;
 export const LIGHT_BEAM_SPECIMEN_HEIGHT = 120;
 
 export class IceSheetSpecimen extends Component {
@@ -37,6 +39,19 @@ export class FluidGradientSpecimen extends Component {
     <FluidGradient width="100%" height={FLUID_GRADIENT_SPECIMEN_HEIGHT} borderRadius={24} justifyContent="center" alignItems="center" speed={0}>
       <LiquidGlass width={96} height={96} borderRadius={48} glassMode="lens" glassBlurRadius={0} />
     </FluidGradient>;
+  }
+}
+
+export class DissolveSpecimen extends Component {
+  onRender(): void {
+    <Dissolve
+      width="100%"
+      height={DISSOLVE_SPECIMEN_HEIGHT}
+      borderRadius={24}
+      image={SAMPLE_PICTURES[0].url}
+      image2={SAMPLE_PICTURES[1].url}
+      progress={0.5}
+    />;
   }
 }
 

@@ -19,6 +19,7 @@
 #include "valdi_core/cpp/Utils/LoggerUtils.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <span>
@@ -837,9 +838,15 @@ void SceneWriter::drawChildren(Layer& parent, const Place& inside) {
     const auto fuses = [tilted](Layer* kid) {
         return !tilted && kid != nullptr && kid->isVisible() && kid->optical().kind == SkipOpticalKind::LiquidGlass && kid->optical().merge_group > 0;
     };
+    const bool inEffect = parent.optical().kind == SkipOpticalKind::Effect;
     const size_t count = parent.getChildrenSize();
     for (size_t i = 0; i < count;) {
         const auto kid = parent.getChild(i);
+        // Its images are for the effect to draw (drawEffect).
+        if (inEffect && dynamic_cast<const EffectImageLayer*>(kid.get()) != nullptr) {
+            ++i;
+            continue;
+        }
         if (!fuses(kid.get())) {
             if (kid != nullptr) drawLayer(*kid, inside);
             ++i;
@@ -1034,7 +1041,39 @@ void SceneWriter::drawEffect(const DrawnLayer& d) {
         e.params[i][2] = v.b;
         e.params[i][3] = v.a;
     }
-    _scene.push_effect(e);
+    std::array<uint32_t, valdi_glass::kEffectImages> textures{};
+    for (size_t i = 0; i < d.layer.getChildrenSize(); ++i) {
+        const auto child = d.layer.getChild(i);
+        const auto* source = dynamic_cast<const EffectImageLayer*>(child.get());
+        if (source == nullptr || source->getImage() == nullptr || source->getImage()->getSkValue() == nullptr) continue;
+        const auto& image = *source->getImage()->getSkValue();
+        // It covers the effect, cut where it reaches past it.
+        const Rect fit = Rect::makeXYWH(0, 0, d.w, d.h)
+                             .makeFittingSize(Size::make(static_cast<Scalar>(image.width()), static_cast<Scalar>(image.height())),
+                                              FittingSizeModeCenterScaleFill);
+        if (fit.width() <= 0.0f || fit.height() <= 0.0f) continue;
+        const auto shown = d.at.space.place({fit.x(), fit.y(), fit.width(), fit.height()});
+        auto picture =
+            _atlas.place_image(imageSource(image), shown.box.w * _scene.scale_factor, shown.box.h * _scene.scale_factor);
+        if (!picture) continue;
+        const float du = (picture->u1 - picture->u0) / fit.width(), dv = (picture->v1 - picture->v0) / fit.height();
+        const float left = picture->u0 - fit.x() * du, top = picture->v0 - fit.y() * dv;
+        picture->u0 = left;
+        picture->v0 = top;
+        picture->u1 = left + d.w * du;
+        picture->v1 = top + d.h * dv;
+        if (source->shouldFlip()) std::swap(picture->u0, picture->u1);
+        valdi_glass::mirror_picture(*picture, d.at.space);
+        const uint32_t slot = source->getSlot();
+        auto& place = e.image_places[slot];
+        place[0] = picture->u0;
+        place[1] = picture->v0;
+        place[2] = picture->u1;
+        place[3] = picture->v1;
+        (slot == 0 ? e.image_serial : e.image2_serial) = picture->atlas_serial;
+        textures[slot] = picture->texture;
+    }
+    _scene.push_effect(e, textures);
 }
 
 void SceneWriter::drawJfaGlass(const DrawnLayer& d) {

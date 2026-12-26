@@ -157,7 +157,8 @@ static void append_batch(GlassScene& scene,
                          uint32_t index,
                          CompositorLayer layer,
                          uint64_t tex_id = 0,
-                         uint32_t image_texture = 0) {
+                         uint32_t image_texture = 0,
+                         uint32_t image2_texture = 0) {
     auto& batches = scene.batches;
     const bool reads_backdrop = kind == BatchKind::VariableBlur || kind == BatchKind::JfaGlass ||
                                 (kind == BatchKind::MonoSprite && scene.mono_sprites[index].vibrancy != kSpriteVibrancyNone);
@@ -169,11 +170,12 @@ static void append_batch(GlassScene& scene,
         batches.back().layer == layer &&
         batches.back().texture_id == tex_id &&
         batches.back().image_texture == image_texture &&
+        batches.back().image2_texture == image2_texture &&
         batches.back().group == group &&
         batches.back().offset + batches.back().count == index) {
         batches.back().count++;
     } else {
-        batches.push_back({kind, index, 1, tex_id, layer, image_texture, group});
+        batches.push_back({kind, index, 1, tex_id, layer, image_texture, group, image2_texture});
     }
 }
 
@@ -285,10 +287,10 @@ void GlassScene::push_gradient(const GradientInstance& g) {
     append_batch(*this, BatchKind::Gradient, idx, resolve_batch_layer(*this, BatchKind::Gradient));
 }
 
-void GlassScene::push_effect(const EffectInstance& e) {
+void GlassScene::push_effect(const EffectInstance& e, const std::array<uint32_t, kEffectImages>& images) {
     uint32_t idx = static_cast<uint32_t>(effects.size());
     effects.push_back(e);
-    append_batch(*this, BatchKind::Effect, idx, resolve_batch_layer(*this, BatchKind::Effect));
+    append_batch(*this, BatchKind::Effect, idx, resolve_batch_layer(*this, BatchKind::Effect), 0, images[0], images[1]);
 }
 
 void GlassScene::begin_group(float opacity, float blur) {
@@ -461,6 +463,7 @@ void GlassScene::coalesce_disjoint_batches() {
 
     auto can_merge = [&](const DrawBatch& a, const DrawBatch& b) -> bool {
         if (a.kind != b.kind || a.layer != b.layer || a.texture_id != b.texture_id || a.image_texture != b.image_texture ||
+            a.image2_texture != b.image2_texture ||
             a.group != b.group) return false;
         if (a.offset + a.count != b.offset) return false;
         if (a.kind == BatchKind::Effect && effects[a.offset].effect != effects[b.offset].effect) return false;
@@ -635,6 +638,7 @@ uint64_t GlassScene::content_hash() const {
         h.value(b.count);
         h.value(b.texture_id);
         h.value(b.image_texture);
+        h.value(b.image2_texture);
         h.value(static_cast<uint32_t>(b.layer));
         hash_group(h, *this, b);
     }

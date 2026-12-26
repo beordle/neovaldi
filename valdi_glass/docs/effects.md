@@ -1,6 +1,6 @@
 # 特效包
 
-> 状态：阶段 1 已实现（Web 两个后端，特效「流体渐变」）。标着「阶段 2 / 3 / 4」的还没有；原生渲染器遇到特效会跳过不画。
+> 状态：阶段 1、2 已实现（Web 两个后端；特效「流体渐变」「溶解转场」；图片输入；调试页）。标着「阶段 3 / 4」的还没有；原生渲染器遇到特效会跳过不画。
 
 让业务方把一个着色器文件放进自己的模块，就能像内置控件一样使用；内置特效走的是同一条路。
 
@@ -29,7 +29,7 @@ effects/holo_card/
 
 加一个特效：放好这个目录，跑 `node valdi_glass/tools/gen_effects.mjs` 和 `node valdi_glass/tools/gen_webgl_shaders.mjs`（都需要 `naga`），再从 `glass_kit/src/index.ts` 导出生成的组件。目前包放在 `valdi_glass/effects/`；放在业务模块里是阶段 4。
 
-`effect.json`（`inputs` 目前只能是 `[]`，图片是阶段 2，触摸与倾斜是阶段 3）：
+`effect.json`（`inputs` 目前是 `[]`、`["image"]` 或 `["image", "image2"]`，触摸与倾斜是阶段 3）：
 
 ```json
 {
@@ -66,7 +66,7 @@ fn effect(in: EffectInput, p: Params) -> vec4<f32> {
 | `touch`（阶段 3） | `xy` 是图层内的 0 到 1，`z` 是按下的程度 |
 | `tilt`（阶段 3） | 设备倾斜，-1 到 1；没有传感器时为 0 |
 
-阶段 2 另有 `image(uv)`、`image2(uv)` 两个采样函数，只有在 `inputs` 里声明了才存在。
+另有 `image(uv)`、`image2(uv)` 两个采样函数，只有在 `inputs` 里声明了才存在。图片铺满特效的框、多出的裁掉，所以 `uv` 与 `in.uv` 同一个坐标；超出 0 到 1 取边上的颜色；没给图片或还没加载完时是全透明。
 
 颜色进出都是**线性、未预乘**，引擎负责预乘（`STYLE_CONSTITUTION.md` 第 2 条）。移植来的着色器大多按 sRGB 混色，用提供的 `to_srgb` / `to_linear` 换算。
 
@@ -94,7 +94,7 @@ flowchart LR
 | 场景 | `BatchKind::Effect` 和 `EffectInstance`（写进 `abi/scene_abi.json`）：位置、圆角、旋转、透明度、`clip_id`、时间、特效编号，以及 8 个 `vec4` 的参数。编号不同的不合批 |
 | 图层 | `EffectLayer`，注册为 `ValdiEffectView`。参数绑定到固定的 32 个浮点槽位（`effectParam0…31`，颜色是四个一组的 `effectColor0…7`），由生成的组件把名字对应到槽位；每个槽位可动画，所以 `GlassMotion` 的弹簧直接可用 |
 | 帧规划 | `Effect` 批次是普通的绘制，不读背景。它的绘制范围就是它的矩形，局部重绘照旧生效 |
-| 图片（阶段 2） | 用现有的 `ImageTextures`，最多两张，对应现有的 `Texture0`、`Texture1` 绑定 |
+| 图片 | 最多两张。每张是 `EffectLayer` 的一个子图层 `EffectImageLayer`，它像普通 `<image>` 那样加载，自己不画：运行时的一个元素只能带一个资源，这样不必另写一套加载。场景构建时向图集要它的位置（`TextAtlas::place_image`，与普通图片共用图集和独立纹理），位置写进实例，纹理编号写进批次；纹理不同的不合批。对应现有的 `Texture0`、`Texture1` 绑定 |
 | RHI（阶段 3） | 固定的 `RhiShaderId` 留给引擎自己；另加 `create_effect_pipeline(...)`，返回现有的 `RhiPipelineHandle`。所有特效共用同一套绑定，不需要新的管线布局 |
 | Web | `web/effects.generated.mjs` 是特效表；`shader_stages.mjs` 把每个特效放进 `PROGRAMS`，两个设备文件不用为它改 |
 
@@ -124,18 +124,28 @@ flowchart LR
 2. 使用了没有声明的输入，或自己声明了 `@group` 绑定。
 3. 参数超过 32 个浮点（颜色占 4 个）。
 4. 循环次数不是常数，或超过 256。写错的循环会让 GPU 失去响应，连累整个界面。
-5. 参数与每个特效都有的属性重名（类型检查报错）。
+5. 参数与每个特效都有的属性重名（类型检查报错），或与输入重名。
 
 `gen_effects.mjs --check` 不需要 `naga`，只核对生成的文件是不是由现在的特效包生成的，CI 和发布脚本都会查。
 
-性能不能靠静态检查保证，只能在真机上量，所以由调试页显示 GPU 耗时。
+性能不能靠静态检查保证，只能在真机上量。调试页显示的是打开它的那台电脑画一次的耗时，用来比较改动前后，不代表手机。
+
+### 调试页
+
+```bash
+node valdi_glass/tools/effect_lab.mjs     # 然后用新版 Chrome 或 Edge 打开 http://localhost:8790
+```
+
+选一个特效包，页面按 `effect.json` 列出滑杆和取色器，图片可以换成本地的；下面给出带着当前参数的 TSX，可以直接复制。它读的是特效包本身，不是生成出来的文件：保存 `effect.wgsl` 或 `effect.json` 后画面自动刷新，参数留在原处，写错了显示 `effect.wgsl` 里的行号。不需要 `naga`，也不需要编译引擎；但交付前仍要跑上面的生成器，它才会检查其余平台。
+
+画它的是引擎自己的 WebGPU 设备和着色器外壳，所以画面与 App 里一致。包的读取和检查在 `tools/effect_packages.mjs`，与生成器是同一份。
 
 ## 5. 分阶段
 
 | 阶段 | 内容 | 做完的标志 |
 |---|---|---|
 | **1**（已完成） | 特效包格式、生成器、场景、规划器、`EffectLayer`，Web 两个后端；特效「流体渐变」 | 展馆里能看到，WebGPU 与 WebGL 2 画面一致，静止时不出帧 |
-| **2** | 图片输入；特效「溶解转场」；带滑杆的调试页，滑杆由 `effect.json` 生成 | 改着色器后刷新即可看到 |
+| **2**（已完成） | 图片输入；特效「溶解转场」；带滑杆的调试页，滑杆由 `effect.json` 生成 | 改着色器后刷新即可看到 |
 | **3** | 触摸与倾斜；特效「全息卡片」；Vulkan、Metal | 三个特效在真机上可用，有实测耗时 |
 | **4** | `glass_effect()` Bazel 规则，业务模块可以带自己的特效包 | 引擎目录之外的一个模块用上自己的特效 |
 
@@ -151,7 +161,7 @@ flowchart LR
 | 特效 | 来源 | 许可证 |
 |---|---|---|
 | 流体渐变 | 移植 Paper Shaders | Apache 2.0，保留 LICENSE 与 NOTICE |
-| 溶解转场 | 移植 GL Transitions | MIT（其中两个是 BSD），移植前核对该文件的声明 |
+| 溶解转场 | 移植 GL Transitions | `PerlinDissolve`，作者 Rich Harris，MIT；噪声函数是自己写的，没有用原文件里的那份 |
 | 全息卡片 | 自己写 | pokemon-cards-css 是 GPL-3.0，不看、不抄它的代码 |
 
 移植的文件在开头写明出处，并记入仓库根目录的 `THIRD_PARTY_NOTICES.md`。

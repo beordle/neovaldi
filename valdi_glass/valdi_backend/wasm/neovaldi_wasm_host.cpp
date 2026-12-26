@@ -325,6 +325,7 @@ struct WasmHost {
                 b.count,
                 static_cast<uint32_t>(b.layer),
                 b.image_texture,
+                b.image2_texture,
             };
         }
         exported_image_textures.clear();

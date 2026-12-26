@@ -220,7 +220,7 @@ VALDI_GLASS_ABI_MEMBER(GradientInstance, flags, uint32_t, 228);
 VALDI_GLASS_ABI_MEMBER(GradientInstance, corners, uint32_t, 232);
 VALDI_GLASS_ABI_MEMBER(GradientInstance, atlas_serial, uint32_t, 236);
 
-VALDI_GLASS_ABI_STRUCT(EffectInstance, 176);
+VALDI_GLASS_ABI_STRUCT(EffectInstance, 224);
 VALDI_GLASS_ABI_MEMBER(EffectInstance, x, float, 0);
 VALDI_GLASS_ABI_MEMBER(EffectInstance, y, float, 4);
 VALDI_GLASS_ABI_MEMBER(EffectInstance, w, float, 8);
@@ -234,6 +234,11 @@ VALDI_GLASS_ABI_MEMBER(EffectInstance, clip_id, uint32_t, 160);
 VALDI_GLASS_ABI_MEMBER(EffectInstance, corners, uint32_t, 164);
 VALDI_GLASS_ABI_MEMBER(EffectInstance, effect, uint32_t, 168);
 VALDI_GLASS_ABI_MEMBER(EffectInstance, time_sec, float, 172);
+VALDI_GLASS_ABI_MEMBER(EffectInstance, image_places, float[2][4], 176);
+VALDI_GLASS_ABI_MEMBER(EffectInstance, image_serial, uint32_t, 208);
+VALDI_GLASS_ABI_MEMBER(EffectInstance, image2_serial, uint32_t, 212);
+VALDI_GLASS_ABI_MEMBER(EffectInstance, _pad0, uint32_t, 216);
+VALDI_GLASS_ABI_MEMBER(EffectInstance, _pad1, uint32_t, 220);
 
 } // namespace valdi_glass
 

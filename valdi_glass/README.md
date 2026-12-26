@@ -114,7 +114,7 @@ iOS 宿主在 `ios/`（`NeoValdiMetalView`）。macOS 目前没有宿主：旧�
 
 `tools/gen_webgl_shaders.mjs` 用同一个 `naga` 把同一份 WGSL 译成 WebGL 2 的 GLSL，写进 `web/shaders_webgl2.mjs`（提交进仓库，不要手改）。改了 WGSL 或 `web/shader_stages.mjs` 后要重跑；`--check` 不需要 `naga`，只核对它是不是由现在的源码生成的，发布脚本和 CI 都会查。
 
-特效包（`effects/`）改了以后，先跑 `tools/gen_effects.mjs` 再跑上面这个；格式见 `docs/effects.md`。
+特效包（`effects/`）改了以后，先跑 `tools/gen_effects.mjs` 再跑上面这个；格式见 `docs/effects.md`；边改边看用 `node valdi_glass/tools/effect_lab.mjs`。
 
 ## 检查
 

@@ -1,7 +1,8 @@
 /**
  * The effect packages in the gallery's exhibit, in the wide layout, with WebGPU and with WebGL 2:
  * the exhibit asks for no frames until it is played, moves while it is, and asks for none once it
- * is paused or scrolled out of sight; and the two draw the same picture.
+ * is paused or scrolled out of sight; the one that reads two pictures shows the first, a mixture
+ * and the second, and rests at each; and the two draw the same picture.
  *
  *   node tools/visual/effect_smoke.mjs [baseUrl] [outDir]
  */
@@ -9,6 +10,7 @@ import { boundsOf, changedShare, DESKTOP, launchBrowser, Session, sleep } from '
 
 const [baseUrl = 'http://localhost:8792', outDir = '/tmp/effect_smoke'] = process.argv.slice(2);
 const TITLE = 'Effect · 流体渐变';
+const DISSOLVE = 'Effect · 溶解转场';
 const PANE = { x: 700, y: 400 };
 
 const framesDrawn = (s) => s.page.evaluate(() => document.querySelector('canvas').valdiGlassRhi.lastPlan.frame);
@@ -24,16 +26,17 @@ async function atRest(s, when) {
 }
 
 // The page has only what is in sight or near it.
-async function bringIntoSight(s) {
+async function bringIntoSight(s, name = TITLE) {
   await s.waitFor(async () => {
     await s.wheel(PANE.x, PANE.y, 500);
-    return (await s.tree()).some((node) => node.name === TITLE);
+    return (await s.tree()).some((node) => node.name === name);
   }, 30000, 1000, 'the exhibit to be there');
-  await s.reveal(TITLE, { at: PANE, top: 100, bottom: 500 });
+  await s.reveal(name, { at: PANE, top: 100, bottom: 500 });
 }
 
 const failures = [];
 const pictures = {};
+const halves = {};
 const browser = await launchBrowser();
 for (const gpu of ['webgpu', 'webgl2']) {
   const s = await Session.open(browser, baseUrl, DESKTOP, { outDir, query: gpu === 'webgl2' ? 'gpu=webgl2' : '' });
@@ -61,6 +64,26 @@ for (const gpu of ['webgpu', 'webgl2']) {
 
     await s.tap('暂停');
     await atRest(s, 'after it was paused');
+
+    await bringIntoSight(s, DISSOLVE);
+    await atRest(s, 'before it dissolves');
+    const from = await s.shot(`${gpu}-3-first`);
+    const label = await s.find(DISSOLVE);
+    const picture = boundsOf([{ x: label.x, y: label.y + 40, w: 400, h: 150 }]);
+    const slider = await s.find('溶解进度');
+    await s.page.mouse.click(slider.x + slider.w / 2, slider.y + slider.h / 2);
+    await atRest(s, 'with the slider in the middle');
+    const half = await s.shot(`${gpu}-4-half`);
+    await s.tap('溶解');
+    await sleep(2500);
+    await atRest(s, 'after it dissolved');
+    const to = await s.shot(`${gpu}-5-after`);
+    for (const [what, a, b] of [['first and mixture', from, half], ['mixture and after', half, to]]) {
+      const changed = changedShare(a, b, picture);
+      if (changed < 0.1) throw new Error(`${what} differ in only ${(changed * 100).toFixed(1)}%`);
+    }
+    halves.area = picture; // The other effect was paused at a moment of its own.
+    halves[gpu] = half;
     console.log('ok  ', gpu);
   } catch (error) {
     failures.push(`${gpu}: ${error.message}`);
@@ -71,9 +94,10 @@ for (const gpu of ['webgpu', 'webgl2']) {
 }
 await browser.close();
 
-if (pictures.webgpu && pictures.webgl2) {
-  const differs = changedShare(pictures.webgpu, pictures.webgl2);
-  console.log(`WebGPU and WebGL 2 differ in ${(differs * 100).toFixed(3)}% of the page`);
+for (const { webgpu, webgl2, area } of [pictures, halves]) {
+  if (!webgpu || !webgl2) continue;
+  const differs = changedShare(webgpu, webgl2, area);
+  console.log(`WebGPU and WebGL 2 differ in ${(differs * 100).toFixed(3)}% of ${area ? 'the mixture' : 'the page'}`);
   if (differs > 0.001) failures.push('WebGPU and WebGL 2 draw different pictures');
 }
 if (failures.length > 0) {

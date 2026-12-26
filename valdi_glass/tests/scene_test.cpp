@@ -177,6 +177,21 @@ TEST(GlassSceneEffects, OnlyInstancesOfOneEffectShareABatch) {
     EXPECT_EQ(scene.batches[1].offset, 2u);
 }
 
+TEST(GlassSceneEffects, OnlyInstancesThatReadTheSameTexturesShareABatch) {
+    GlassScene scene;
+    scene.push_effect(effectAt(0, 0, 10, 10, 7), {3, 4});
+    scene.push_effect(effectAt(20, 0, 10, 10, 7), {3, 4});
+    scene.push_effect(effectAt(40, 0, 10, 10, 7), {3, 5});
+    scene.push_effect(effectAt(60, 0, 10, 10, 7), {6, 5});
+    scene.coalesce_disjoint_batches();
+    ASSERT_EQ(scene.batches.size(), 3u);
+    EXPECT_EQ(scene.batches[0].count, 2u);
+    EXPECT_EQ(scene.batches[0].image_texture, 3u);
+    EXPECT_EQ(scene.batches[0].image2_texture, 4u);
+    EXPECT_EQ(scene.batches[1].image2_texture, 5u);
+    EXPECT_EQ(scene.batches[2].image_texture, 6u);
+}
+
 TEST(GlassSceneEffects, EveryHashFollowsTheTimeAndTheParameters) {
     GlassScene still = emptyScene();
     still.push_effect(effectAt(0, 0, 10, 10, 7));
@@ -184,7 +199,9 @@ TEST(GlassSceneEffects, EveryHashFollowsTheTimeAndTheParameters) {
     later.time_sec = 0.016f;
     EffectInstance other = effectAt(0, 0, 10, 10, 7);
     other.params[7][3] = 1.0f;
-    for (const EffectInstance& e : {later, other}) {
+    EffectInstance picture = effectAt(0, 0, 10, 10, 7);
+    picture.image2_serial = 9;
+    for (const EffectInstance& e : {later, other, picture}) {
         GlassScene scene = emptyScene();
         scene.push_effect(e);
         EXPECT_NE(scene.content_hash(), still.content_hash());

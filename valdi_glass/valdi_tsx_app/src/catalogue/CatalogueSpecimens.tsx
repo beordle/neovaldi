@@ -44,6 +44,8 @@ import {
 import {
   AURORA_SPECIMEN_HEIGHT,
   AuroraSpecimen,
+  DISSOLVE_SPECIMEN_HEIGHT,
+  DissolveSpecimen,
   FLUID_GRADIENT_SPECIMEN_HEIGHT,
   FluidGradientSpecimen,
   ICE_SHEET_SPECIMEN_HEIGHT,
@@ -176,6 +178,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <FluidGradientSpecimen />;
+    },
+  },
+  Dissolve: {
+    height: DISSOLVE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <DissolveSpecimen />;
     },
   },
   LightBeam: {

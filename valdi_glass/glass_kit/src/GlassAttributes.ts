@@ -195,6 +195,12 @@ export interface EffectAttributes {
   effectSpeed?: number;
 }
 
+/** What the element of an image that an effect reads takes besides its `src`. */
+export interface EffectImageAttributes {
+  /** Which of the effect's images it is, from 0. */
+  effectImageSlot?: number;
+}
+
 export interface IceViewModel extends OpticalViewModel {
   /** How much of it has frozen, 0 (nothing to see) to 1, which it is unless given. It is clear while thin, and clouds as it thickens. */
   frozen?: number;

@@ -1,0 +1,13 @@
+{
+  "name": "dissolve",
+  "summary": "A picture that burns away in patches, to another one or to nothing",
+  "inputs": ["image", "image2"],
+  "params": {
+    "progress": { "type": "float", "default": 0, "min": 0, "max": 1, "label": "进度" },
+    "patches": { "type": "float", "default": 5, "min": 1, "max": 20, "label": "碎块多少" },
+    "softness": { "type": "float", "default": 0.04, "min": 0, "max": 0.3, "label": "边缘柔和" },
+    "glow": { "type": "float", "default": 0.7, "min": 0, "max": 1, "label": "边缘发光" },
+    "glowColor": { "type": "color", "default": "#FF9A3C", "label": "发光颜色" }
+  },
+  "animated": false
+}

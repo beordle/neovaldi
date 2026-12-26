@@ -103,6 +103,18 @@ protected:
         return layer;
     }
 
+    // An image for `effect` to read.
+    Ref<EffectImageLayer> effectImage(const Ref<Layer>& effect, uint32_t slot, int pixelWidth, int pixelHeight) {
+        const auto image = picture(effect, 0, 0, 1, 1, pixelWidth, pixelHeight);
+        image->removeFromParent();
+        auto layer = makeLayer<EffectImageLayer>(_resources);
+        layer->setFrame(Rect::makeXYWH(0, 0, 100, 50));
+        layer->setImage(image->getImage());
+        layer->setSlot(slot);
+        effect->addChild(layer);
+        return layer;
+    }
+
     // How wide the texture is that a scene's one picture is drawn from; 0 for the atlas.
     uint32_t textureWidth(const GlassScene& scene) const {
         for (const auto& batch : scene.batches) {
@@ -488,6 +500,44 @@ TEST_F(SkipGlassSceneBuilderTests, AnEffectIsDrawnWhereItsLayerIsWithWhatItWasGi
     EXPECT_FLOAT_EQ(0.5f, e.opacity);
     EXPECT_FLOAT_EQ(2.0f, e.params[5][1]);
     EXPECT_FLOAT_EQ(4.0f, e.params[5][3]);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AnEffectReadsItsImagesAndTheyAreNotDrawnBesides) {
+    auto layer = effect(_content, 0, 20, 400, 200);
+    // One is a square in the atlas, of which a band covers the effect; the other has a texture of its
+    // own, and what covers the effect is the middle of it.
+    effectImage(layer, 1, 64, 64);
+    effectImage(layer, 0, 1600, 400);
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.batches.size());
+    ASSERT_EQ(1u, scene.effects.size());
+    EXPECT_TRUE(scene.poly_sprites.empty());
+    const auto& e = scene.effects[0];
+    const auto& batch = scene.batches[0];
+    EXPECT_NE(0u, e.image_serial);
+    EXPECT_NE(0u, e.image2_serial);
+    EXPECT_NE(e.image_serial, e.image2_serial);
+
+    EXPECT_NE(0u, batch.image_texture);
+    EXPECT_FLOAT_EQ(0.25f, e.image_places[0][0]);
+    EXPECT_FLOAT_EQ(0.0f, e.image_places[0][1]);
+    EXPECT_FLOAT_EQ(0.75f, e.image_places[0][2]);
+    EXPECT_FLOAT_EQ(1.0f, e.image_places[0][3]);
+
+    EXPECT_EQ(0u, batch.image2_texture);
+    const float atlas = static_cast<float>(valdi_glass::TextAtlas::kColorAtlasSize);
+    EXPECT_NEAR(64.0f / atlas, e.image_places[1][2] - e.image_places[1][0], 1e-5f);
+    EXPECT_NEAR(32.0f / atlas, e.image_places[1][3] - e.image_places[1][1], 1e-5f);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AnEffectWithoutItsImageIsStillDrawn) {
+    auto layer = effect(_content, 10, 20, 100, 50);
+    auto empty = makeLayer<EffectImageLayer>(_resources);
+    empty->setFrame(Rect::makeXYWH(0, 0, 100, 50));
+    layer->addChild(empty);
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.effects.size());
+    EXPECT_EQ(0u, scene.effects[0].image_serial);
 }
 
 TEST_F(SkipGlassSceneBuilderTests, AGlassOnAnEffectIsNotNestedInTheGlassTheEffectIsOn) {

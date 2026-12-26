@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -299,9 +300,17 @@ struct alignas(16) EffectInstance {
     uint32_t corners = 0;
     uint32_t effect = 0;               // the id of the package, the hash of its name (tools/gen_effects.mjs)
     float time_sec = 0.0f;
+    // For each of its images, what of the texture covers the bounds: u0, v0, u1, v1.
+    float image_places[2][4];
+    // Which picture is there, as on PolySpriteInstance; 0 while there is none.
+    uint32_t image_serial = 0;
+    uint32_t image2_serial = 0;
+    uint32_t _pad0 = 0;
+    uint32_t _pad1 = 0;
 };
 
 inline constexpr uint32_t kEffectParamVectors = 8;
+inline constexpr uint32_t kEffectImages = 2;
 
 // One clip of a chain. A point is inside clip `i` when it is inside the rounded rectangle of
 // `i` and of every clip reached by following `parent`; clip 0 is the viewport and ends the chain.
@@ -334,13 +343,15 @@ struct DrawBatch {
     uint32_t count;
     uint64_t texture_id = 0; // Optional ExternalTexture ID for BatchKind::PolySprite
     CompositorLayer layer = CompositorLayer::Content;
-    // For BatchKind::PolySprite: the texture of a single image (ImageTextures::Texture::id), 0 for
+    // For BatchKind::PolySprite and the first image of BatchKind::Effect: the texture of a single image (ImageTextures::Texture::id), 0 for
     // the colour atlas. Unlike an external texture it never changes, and its instances state it as
     // their atlas_serial, so what was drawn from it can be kept.
     uint32_t image_texture = 0;
     // What fades as one with the batches of the same group beside it, 0 for none
     // (GlassScene::begin_group).
     uint32_t group = 0;
+    // The same as image_texture for the second image of BatchKind::Effect.
+    uint32_t image2_texture = 0;
 };
 
 // The colour of the surface along its top and its bottom edge, for what a host paints beside the
@@ -425,7 +436,8 @@ struct GlassScene {
     void push_jfa_glass(const JfaGlassInstance& jg);
     void push_mesh_gradient(const MeshGradientInstance& mg);
     void push_gradient(const GradientInstance& g);
-    void push_effect(const EffectInstance& e);
+    // `images` are the textures its images are in (ImagePlace::texture).
+    void push_effect(const EffectInstance& e, const std::array<uint32_t, kEffectImages>& images = {});
     // What is pushed between the two fades as one: it is drawn as if it were opaque and the picture
     // of it is what gets `opacity`, so that what lies under something in the group does not show
     // through it. Whoever pushes leaves that opacity out of the instances. Groups do not nest.

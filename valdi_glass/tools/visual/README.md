@@ -64,7 +64,9 @@ node tools/visual/console_smoke.mjs http://localhost:8792 /tmp/shots-console
 
 `workbench_smoke.mjs`（`?screen=workbench`，用示例数据显示的 `LightVelaGlassRoot`）走一遍四个标签和一轮对话，用法也相同。
 
-`effect_smoke.mjs` 看特效包的展品：没播放、暂停后、滚出屏幕时都不出帧，播放时画面在动，WebGPU 与 WebGL 2 的画面一致。用法是 `node tools/visual/effect_smoke.mjs [baseUrl] [outDir]`。
+`effect_smoke.mjs` 看特效包的展品：没播放、暂停后、滚出屏幕时都不出帧，播放时画面在动，读两张图的「溶解转场」在开头、中间、结尾各是各的画面且都能静止；WebGPU 与 WebGL 2 的画面一致。用法是 `node tools/visual/effect_smoke.mjs [baseUrl] [outDir]`。
+
+`effect_lab_check.mjs` 看特效调试页（`tools/effect_lab.mjs`）：每个特效包都能画、滑杆有效、保存着色器后画面自动更新、写错时报出作者文件里的行号。它在一份拷贝上改文件，不需要引擎构建。用法是 `node tools/visual/effect_lab_check.mjs [outDir]`。
 
 `passage_smoke.mjs` 看控制台一行和两行之间的切换是否平滑：手动拨页面的时钟，用手指滚动触发，从引擎的场景里逐帧读出输入框的位置，任何一帧走得太远就报错。它不画图，和机器快慢无关。
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "snap_drawing/cpp/Layers/ImageLayer.hpp"
 #include "snap_drawing/cpp/Layers/Layer.hpp"
 #include "snap_drawing/cpp/Layers/ScrollLayer.hpp"
 #include "snap_drawing/cpp/Layers/TextLayer.hpp"
@@ -92,6 +93,24 @@ protected:
     std::string_view getClassName() const override { return "EffectLayer"; }
 };
 
+// An image the EffectLayer it is a child of reads. It loads as any image does and shows nothing
+// itself. A child, since an element of the runtime holds one asset.
+class EffectImageLayer : public ImageLayer {
+public:
+    explicit EffectImageLayer(const Ref<Resources>& resources);
+    ~EffectImageLayer() override = default;
+
+    // Which of the effect's images it is, from 0.
+    uint32_t getSlot() const { return _slot; }
+    void setSlot(uint32_t slot);
+
+protected:
+    std::string_view getClassName() const override { return "EffectImageLayer"; }
+
+private:
+    uint32_t _slot = 0;
+};
+
 // 4. Apple 26 Progressive Kawase Mip Scroll-Edge VariableBlur Layer
 class VariableBlurLayer : public Layer {
 public:
@@ -173,6 +192,13 @@ public:
 class EffectLayerClass : public ILayerClass {
 public:
     EffectLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiEffectView");
+    Valdi::Ref<Layer> instantiate() override;
+    void bindAttributes(Valdi::AttributesBindingContext& binder) override;
+};
+
+class EffectImageLayerClass : public ILayerClass {
+public:
+    EffectImageLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiEffectImageView");
     Valdi::Ref<Layer> instantiate() override;
     void bindAttributes(Valdi::AttributesBindingContext& binder) override;
 };
