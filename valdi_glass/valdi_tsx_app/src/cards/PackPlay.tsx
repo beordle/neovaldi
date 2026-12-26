@@ -135,7 +135,8 @@ export class PackPlay extends CardPlay<PackState> {
       {...this.drag.handlers}
     >
       {cards.forEach((card, i) => {
-        if (taken?.card === card) {
+        // Nothing shows of what is in a sealed pack.
+        if (taken?.card === card || pack === 'sealed') {
           return;
         }
         const onTop = i === dealt && pack === 'gone';
@@ -145,6 +146,7 @@ export class PackPlay extends CardPlay<PackState> {
           card={card}
           place={place}
           faceDown={i > dealt || (i === dealt && !faceUp)}
+          covered={i > dealt + 1}
           pose={onTop ? pose : FLAT}
           lift={onTop ? 0.8 : 0}
           zIndex={i < dealt ? i : 20 - i}

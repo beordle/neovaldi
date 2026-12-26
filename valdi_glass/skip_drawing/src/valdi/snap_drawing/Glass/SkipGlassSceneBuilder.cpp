@@ -1011,7 +1011,9 @@ void SceneWriter::drawBox(const DrawnLayer& d) {
             _scene.push_gradient(g);
         }
     }
-    const bool hasFill = !gradient.hasGradient() && layer.getBackgroundColor().getAlpha() > 0;
+    // A fill may begin with nothing and end in a colour.
+    const bool endsInFill = d.opt.has_bg_end && d.opt.bg_color_end.a > 0.0f;
+    const bool hasFill = !gradient.hasGradient() && (layer.getBackgroundColor().getAlpha() > 0 || endsInFill);
     if (!hasFill && !d.hasBorder()) return;
     auto q = d.box();
     if (d.opt.diagonal_gradient) q.flags |= valdi_glass::kQuadDiagonalGradientBit;

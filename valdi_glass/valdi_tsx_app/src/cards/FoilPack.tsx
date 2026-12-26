@@ -97,10 +97,11 @@ export class FoilPack extends Component<FoilPackViewModel> {
       backgroundColor="#5b3fd6"
       backgroundColorEnd="#0c0a22"
       gradAngle={155}
+      borderRadius={4}
       hasShadow
-      shadowBlur={40}
-      shadowOffsetY={16}
-      shadowColor="rgba(80, 60, 220, 0.5)"
+      shadowBlur={26}
+      shadowOffsetY={14}
+      shadowColor="rgba(0, 0, 0, 0.55)"
     >
       <Foil key="clouds" position="absolute" left={0} top={0} width={PACK.width} height={height} foilPattern="cloud" foilGrain={96} foilStrength={0.85} foilSeed={foilSeed} />
       <layout key="words" position="absolute" left={0} top={0} width={PACK.width} height={height - 30} justifyContent="center" alignItems="center">
@@ -123,7 +124,6 @@ export class FoilPack extends Component<FoilPackViewModel> {
       height={SEAL}
       backgroundColor="#8d78f0"
       backgroundColorEnd="#3a2a9a"
-      gradAngle={180}
       hasShadow={loose}
       shadowBlur={14}
       shadowOffsetY={8}

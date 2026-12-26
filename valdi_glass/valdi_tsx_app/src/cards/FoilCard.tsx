@@ -13,6 +13,8 @@ export interface FoilCardViewModel {
   pose?: Pose;
   /** Its back is seen instead. */
   faceDown?: boolean;
+  /** Others lie on it, and no more than its edges show: it goes without its foil. */
+  covered?: boolean;
   /** How far it is off the table, from 0 to 1. */
   lift?: number;
   zIndex?: number;
@@ -27,7 +29,7 @@ const INSIDE = { width: CARD.width - RIM * 2, height: CARD.height - RIM * 2 };
 /** A card in a metal frame under a foil. It is one plane, and is drawn at any size as it is at its own. */
 export class FoilCard extends Component<FoilCardViewModel> {
   onRender(): void {
-    const { card, place, pose = FLAT, faceDown = false, lift = 0, zIndex, onTap } = this.viewModel;
+    const { card, place, pose = FLAT, faceDown = false, covered = false, lift = 0, zIndex, onTap } = this.viewModel;
     <view
       position="absolute"
       left={place.x - CARD.width / 2}
@@ -54,7 +56,7 @@ export class FoilCard extends Component<FoilCardViewModel> {
         shadowColor={lift > 0 ? withAlpha(card.light, 0.25 + lift * 0.25) : 'rgba(0, 0, 0, 0.45)'}
         touchEnabled={false}
       >
-        {faceDown ? this.renderBack() : this.renderFace(card)}
+        {covered ? undefined : faceDown ? this.renderBack() : this.renderFace(card)}
       </OpticalView>
     </view>;
   }
@@ -71,7 +73,6 @@ export class FoilCard extends Component<FoilCardViewModel> {
       borderRadius={CORNER - RIM}
       backgroundColor="rgba(8, 6, 14, 0)"
       backgroundColorEnd="rgba(8, 6, 14, 0.78)"
-      gradAngle={180}
     />;
     <Foil
       key="foil"

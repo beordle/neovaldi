@@ -397,6 +397,18 @@ TEST_F(SkipGlassSceneBuilderTests, TurnedGlassIsSeenTurnedWithItsBorderShadowAnd
     expectDrawnWhereTheLayerIs(placeOf(scene.shadows.at(0)), pane);
 }
 
+TEST_F(SkipGlassSceneBuilderTests, AFillMayBeginWithNothing) {
+    auto shade = makeLayer<Layer>(_resources);
+    shade->setFrame(Rect::makeXYWH(20, 20, 100, 40));
+    shade->optical().bg_color_end = {0.0f, 0.0f, 0.0f, 0.8f};
+    shade->optical().has_bg_end = true;
+    _content->addChild(shade);
+    const auto scene = build();
+    ASSERT_EQ(scene.quads.size(), 1u);
+    EXPECT_EQ(scene.quads[0].fill_a, 0.0f);
+    EXPECT_NEAR(scene.quads[0].fill2_a, 0.8f, 1e-4f);
+}
+
 TEST_F(SkipGlassSceneBuilderTests, AFoilLiesInThePlaneItsLayerIsTiltedIn) {
     auto foil = makeLayer<FoilLayer>(_resources);
     foil->setFrame(Rect::makeXYWH(20, 20, 100, 140));
