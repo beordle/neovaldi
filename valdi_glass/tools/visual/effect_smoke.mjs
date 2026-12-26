@@ -21,6 +21,11 @@ async function framesWithin(s, ms) {
   await sleep(ms);
   return (await framesDrawn(s)) - before;
 }
+// A software renderer can take seconds over one.
+async function moves(s, when) {
+  const before = await framesDrawn(s);
+  await s.waitFor(async () => (await framesDrawn(s)) > before + 1, 20000, 250, `a new frame ${when}`);
+}
 async function atRest(s, when) {
   await s.settle();
   const frames = await framesWithin(s, 1500);
@@ -54,7 +59,7 @@ for (const gpu of ['webgpu', 'webgl2']) {
     await s.tap('播放');
     await sleep(3000);
     const playing = await s.shot(`${gpu}-2-playing`);
-    if (await framesWithin(s, 1500) === 0) throw new Error('no frames while it plays');
+    await moves(s, 'while it plays');
     const moved = changedShare(still, playing, area);
     if (moved < 0.2) throw new Error(`only ${(moved * 100).toFixed(1)}% of it changed while it played`);
 
@@ -63,7 +68,7 @@ for (const gpu of ['webgpu', 'webgl2']) {
     await sleep(1500);
     await atRest(s, 'while it plays out of sight');
     await bringIntoSight(s);
-    if (await framesWithin(s, 1500) === 0) throw new Error('no frames once it is back in sight');
+    await moves(s, 'once it is back in sight');
 
     await s.tap('暂停');
     await atRest(s, 'after it was paused');

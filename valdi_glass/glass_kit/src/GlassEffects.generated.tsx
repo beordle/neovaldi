@@ -146,7 +146,7 @@ const HOLO_CARD_FINISH = ['aurora', 'shatter', 'galaxy', 'gold', 'prism'] as con
 export interface HoloCardParams {
   /** What it shows: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
   image?: GlassEffectImage;
-  /** 工艺: 极光, 碎镜, 星河, 鎏金, 棱镜; aurora unless given. */
+  /** 工艺: 极光, 碎镜, 星河, 黄金, 棱镜; aurora unless given. */
   finish?: 'aurora' | 'shatter' | 'galaxy' | 'gold' | 'prism';
   /** 闪光强度, 0 to 1; 0.8 unless given. */
   shine?: number;

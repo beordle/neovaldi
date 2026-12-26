@@ -6,7 +6,7 @@
     "finish": {
       "type": "choice",
       "default": "aurora",
-      "options": { "aurora": "极光", "shatter": "碎镜", "galaxy": "星河", "gold": "鎏金", "prism": "棱镜" },
+      "options": { "aurora": "极光", "shatter": "碎镜", "galaxy": "星河", "gold": "黄金", "prism": "棱镜" },
       "label": "工艺"
     },
     "shine": { "type": "float", "default": 0.8, "min": 0, "max": 1, "label": "闪光强度" },

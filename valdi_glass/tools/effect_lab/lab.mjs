@@ -265,6 +265,7 @@ class Lab {
     $('code').textContent = this.code();
     if (this.broken) return;
     this.wanted ??= requestAnimationFrame((now) => this.frame(now));
+    delete document.documentElement.dataset.measured;
     clearTimeout(this.measuring);
     this.measuring = setTimeout(() => this.measure(), 400);
   }
@@ -279,9 +280,9 @@ class Lab {
     this.draw();
   }
 
-  // What one drawing of it takes this GPU: the difference between one and many.
+  // What one drawing of it takes this GPU: the difference between one and many. The page then says
+  // `data-measured`: until something changes, what is shown stays.
   async measure() {
-    const MANY = 40;
     const { queue } = this.device.device;
     const took = async (times) => {
       await queue.onSubmittedWorkDone();
@@ -290,9 +291,12 @@ class Lab {
       await queue.onSubmittedWorkDone();
       return performance.now() - start;
     };
-    const one = await took(1), many = await took(1 + MANY);
-    const ms = Math.max(0, many - one) / MANY;
+    const one = await took(1);
+    // As many as take about half a second, however slow the GPU is.
+    const more = Math.min(40, Math.max(2, Math.floor(500 / one)));
+    const ms = Math.max(0, (await took(1 + more)) - one) / more;
     $('cost').textContent = `这台电脑上画一次约 ${ms.toFixed(2)} 毫秒（${this.width * SCALE}×${this.height * SCALE} 像素）；手机要以真机为准`;
+    if (this.wanted === null) document.documentElement.dataset.measured = '';
   }
 }
 

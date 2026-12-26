@@ -32,7 +32,11 @@ try {
   page.on('pageerror', (error) => failures.push(error.message));
   const ready = () => page.waitForSelector('html[data-ready]', { state: 'attached', timeout: 30000 });
   const problems = () => page.locator('#problems').textContent();
-  const picture = async () => { await sleep(300); return page.locator('#canvas').screenshot(); };
+  const picture = async () => {
+    await sleep(300);
+    await page.waitForSelector('html[data-measured]', { state: 'attached', timeout: 30000 });
+    return page.locator('#canvas').screenshot();
+  };
   await page.goto(`http://localhost:${PORT}`);
   await ready();
   for (const name of await page.locator('#effect option').evaluateAll((all) => all.map((o) => o.value))) {

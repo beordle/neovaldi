@@ -14,7 +14,7 @@ const FINISHES: readonly { label: string; finish: CardFinish; image: string }[] 
   { label: '极光', finish: 'aurora', image: CARD_PICTURES.groveRare },
   { label: '碎镜', finish: 'shatter', image: CARD_PICTURES.stormRare },
   { label: '星河', finish: 'galaxy', image: CARD_PICTURES.cosmosRare },
-  { label: '鎏金', finish: 'gold', image: CARD_PICTURES.emberRare },
+  { label: '黄金', finish: 'gold', image: CARD_PICTURES.emberRare },
   { label: '棱镜', finish: 'prism', image: CARD_PICTURES.tideRare },
 ];
 

@@ -39,7 +39,7 @@ effects/holo_card/
   "params": {
     "intensity": { "type": "float", "default": 0.6, "min": 0, "max": 1, "label": "强度" },
     "tint":      { "type": "color", "default": "#7C5CFF", "label": "主色" },
-    "finish":    { "type": "choice", "options": { "aurora": "极光", "gold": "鎏金" }, "default": "aurora", "label": "工艺" }
+    "finish":    { "type": "choice", "options": { "aurora": "极光", "gold": "黄金" }, "default": "aurora", "label": "工艺" }
   },
   "animated": false,
   "reducedMotion": { "time": 0 },
@@ -160,7 +160,7 @@ node valdi_glass/tools/effect_lab.mjs     # 然后用新版 Chrome 或 Edge 打�
 
 - Web 两个后端在页面里跑过（`tools/visual/packs_smoke.mjs`、`effect_smoke.mjs`）。
 - Vulkan 用 SwiftShader 离屏画过，场景是 `tools/native_golden` 的 `ai_seq_effects`。
-- Metal 着色器只由 `naga` 译出，没有用苹果的编译器编过；`rhi_metal.mm`、iOS 与 Android 的重力接入没有编译过。这几样要在 Mac 和真机上做。
+- Metal 着色器只由 `naga` 译出，没有用苹果的编译器编过；`rhi_metal.mm`、iOS 的重力接入和 Android 的 JNI 部分没有编译过（Android 的 Java 部分编译过）。这几样要在 Mac 和真机上做。
 - 没有任何真机耗时。
 
 「拆卡包」（`?screen=packs`，`valdi_tsx_app/src/packs/`）是三个特效合在一起的例子：手势推动 `card_pack` 的 `progress`，卡片是 `holo_card`，背后是 `light_burst`。换成别的卡，改 `Packs.ts` 里的图片和颜色就行；展馆用的图由 `tools/card_pictures/make_card_pictures.mjs` 画出来。
