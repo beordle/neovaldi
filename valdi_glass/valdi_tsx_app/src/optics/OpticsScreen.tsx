@@ -40,6 +40,7 @@ const OPTICS_WALLPAPERS = [
 ] as const;
 
 const TABS = [
+  { id: 'newcraft', label: '✨ 新增材质与滤镜' },
   { id: 'materials', label: '材质工坊' },
   { id: 'relief', label: 'CoreUI 浮雕' },
   { id: 'cinema', label: '光影剧场' },
@@ -85,7 +86,7 @@ export class OpticsScreen extends StatefulComponent<TahoeGlassViewModel, OpticsL
   private timerId: ReturnType<typeof setInterval> | undefined;
 
   state: OpticsLabState = {
-    tab: 'materials',
+    tab: 'newcraft',
     wallpaper: 0,
     animating: true,
     phase: 0.4,
@@ -516,6 +517,102 @@ export class OpticsScreen extends StatefulComponent<TahoeGlassViewModel, OpticsL
         >
           <label {...type.title} value={fold === 'curl' ? '物理翻页卷角' : '手风琴多折'} color="#0F172A" />
           <label {...type.caption} value="点击切换 curl / accordion" color="#475569" />
+        </OpticalView>
+      </view>
+    </view>;
+  }
+
+  private renderNewCraftTab(): void {
+    const { phase } = this.state;
+    <view flexDirection="column" width="100%">
+      {/* Hero Row A: GPU Image Filter Pipeline (Duotone Poster, 35mm Noir + Halation, Bloom + Sharpen + Glitch) */}
+      <view flexDirection="row" width="100%" height={164}>
+        <view flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10} borderRadius={22}>
+          <OpticalImage
+            position="absolute" left={0} top={0} width="100%" height="100%"
+            src={SAMPLE_PICTURES[0].url} objectFit="cover" borderRadius={22}
+            imageFilter="duotone" imageVignette={true} imageGrain={true}
+          />
+          <view width="100%" height="100%" padding={14} flexDirection="column" justifyContent="space-between">
+            <label {...type.title} value="Duotone 双色调海报" color="#FFFFFF" />
+            <label {...type.caption} value="imageFilter='duotone' · 歌单封面三段双色" color="rgba(255,255,255,0.92)" />
+          </view>
+        </view>
+
+        <view flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10} borderRadius={22}>
+          <OpticalImage
+            position="absolute" left={0} top={0} width="100%" height="100%"
+            src={SAMPLE_PICTURES[1 % SAMPLE_PICTURES.length].url} objectFit="cover" borderRadius={22}
+            imageFilter="noir" imageHalation={true} imageGrain={true} imageVignette={true}
+          />
+          <view width="100%" height="100%" padding={14} flexDirection="column" justifyContent="space-between">
+            <label {...type.title} value="35mm 黑白胶片光晕" color="#FFFFFF" />
+            <label {...type.caption} value="noir + imageHalation + imageGrain" color="rgba(255,255,255,0.90)" />
+          </view>
+        </view>
+
+        <view flexGrow={1} flexShrink={1} flexBasis={0} borderRadius={22}>
+          <OpticalImage
+            position="absolute" left={0} top={0} width="100%" height="100%"
+            src={SAMPLE_PICTURES[2 % SAMPLE_PICTURES.length].url} objectFit="cover" borderRadius={22}
+            imageBloom={true} imageSharpen={true} imageGlitch={true}
+          />
+          <view width="100%" height="100%" padding={14} flexDirection="column" justifyContent="space-between">
+            <label {...type.title} value="柔光晕 + 锐化 + 故障" color="#FFFFFF" />
+            <label {...type.caption} value="imageBloom + imageSharpen + imageGlitch" color="rgba(255,255,255,0.90)" />
+          </view>
+        </view>
+      </view>
+
+      {/* Hero Row B: Interactive Quad TapRipple + 3D Tilt Holographic Quartet */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={22} backgroundColor="#2563EB" backgroundColorEnd="#1D4ED8" borderColor="#93C5FD"
+          tapRipple={(phase * 0.35) % 1.0}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="全组件流体触控波纹" color="#FFFFFF" />
+          <label {...type.caption} value="tapRipple · 扩散波峰 + 边缘光传导" color="rgba(219,234,254,0.90)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={22} backgroundColor="#1E293B" backgroundColorEnd="#0F172A"
+          iridescentFoil={true}
+          tiltX={Math.sin(phase * 0.9) * 14}
+          tiltY={Math.cos(phase * 0.7) * 16}
+          edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="3D 倾斜全息虹彩" color="#FFFFFF" />
+          <label {...type.caption} value="tiltX/tiltY -> iridescentFoil" color="rgba(226,232,240,0.90)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={22} backgroundColor="#94A3B8" backgroundColorEnd="#E2E8F0"
+          liquidMercury={true}
+          tiltX={Math.cos(phase * 0.8) * 14}
+          tiltY={Math.sin(phase * 0.8) * 15}
+          edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="3D 倾斜液态镀铬" color="#0F172A" />
+          <label {...type.caption} value="tiltX/tiltY -> liquidMercury" color="#334155" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#312E81" backgroundColorEnd="#581C87"
+          prismCrystal={true}
+          tiltX={Math.sin(phase * 0.75 + 1.0) * 15}
+          tiltY={Math.cos(phase * 0.85 + 0.5) * 15}
+          edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="3D 倾斜钻石火彩" color="#FFFFFF" />
+          <label {...type.caption} value="tiltX/tiltY -> prismCrystal" color="rgba(233,213,255,0.90)" />
         </OpticalView>
       </view>
 
@@ -951,97 +1048,6 @@ export class OpticsScreen extends StatefulComponent<TahoeGlassViewModel, OpticsL
           <label {...type.caption} value="blueprintGrid" color="rgba(219,234,254,0.88)" />
         </OpticalView>
       </view>
-
-      {/* Row 16: Interactive Quad TapRipple + 3D Tilt Holographic Quartet */}
-      <view flexDirection="row" width="100%" height={148} marginTop={12}>
-        <OpticalView
-          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
-          borderRadius={22} backgroundColor="#2563EB" backgroundColorEnd="#1D4ED8" borderColor="#93C5FD"
-          tapRipple={(phase * 0.35) % 1.0}
-          padding={14} flexDirection="column" justifyContent="space-between"
-        >
-          <label {...type.title} value="全组件流体触控波纹" color="#FFFFFF" />
-          <label {...type.caption} value="tapRipple · 扩散波峰 + 边缘光传导" color="rgba(219,234,254,0.90)" />
-        </OpticalView>
-
-        <OpticalView
-          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
-          borderRadius={22} backgroundColor="#1E293B" backgroundColorEnd="#0F172A"
-          iridescentFoil={true}
-          tiltX={Math.sin(phase * 0.9) * 14}
-          tiltY={Math.cos(phase * 0.7) * 16}
-          edgeLightPhase={phase}
-          padding={14} flexDirection="column" justifyContent="space-between"
-        >
-          <label {...type.title} value="3D 倾斜全息虹彩" color="#FFFFFF" />
-          <label {...type.caption} value="tiltX/tiltY -> iridescentFoil" color="rgba(226,232,240,0.90)" />
-        </OpticalView>
-
-        <OpticalView
-          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
-          borderRadius={22} backgroundColor="#94A3B8" backgroundColorEnd="#E2E8F0"
-          liquidMercury={true}
-          tiltX={Math.cos(phase * 0.8) * 14}
-          tiltY={Math.sin(phase * 0.8) * 15}
-          edgeLightPhase={phase}
-          padding={14} flexDirection="column" justifyContent="space-between"
-        >
-          <label {...type.title} value="3D 倾斜液态镀铬" color="#0F172A" />
-          <label {...type.caption} value="tiltX/tiltY -> liquidMercury" color="#334155" />
-        </OpticalView>
-
-        <OpticalView
-          flexGrow={1} flexShrink={1} flexBasis={0}
-          borderRadius={22} backgroundColor="#312E81" backgroundColorEnd="#581C87"
-          prismCrystal={true}
-          tiltX={Math.sin(phase * 0.75 + 1.0) * 15}
-          tiltY={Math.cos(phase * 0.85 + 0.5) * 15}
-          edgeLightPhase={phase}
-          padding={14} flexDirection="column" justifyContent="space-between"
-        >
-          <label {...type.title} value="3D 倾斜钻石火彩" color="#FFFFFF" />
-          <label {...type.caption} value="tiltX/tiltY -> prismCrystal" color="rgba(233,213,255,0.90)" />
-        </OpticalView>
-      </view>
-
-      {/* Row 17: GPU Image Filter Pipeline (Duotone Poster, 35mm Noir + Halation, Bloom + Sharpen + Glitch) */}
-      <view flexDirection="row" width="100%" height={156} marginTop={12}>
-        <view flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10} borderRadius={22}>
-          <OpticalImage
-            position="absolute" left={0} top={0} width="100%" height="100%"
-            src={SAMPLE_PICTURES[0].url} objectFit="cover" borderRadius={22}
-            imageFilter="duotone" imageVignette={true} imageGrain={true}
-          />
-          <view width="100%" height="100%" padding={14} flexDirection="column" justifyContent="space-between">
-            <label {...type.title} value="Duotone 双色调海报" color="#FFFFFF" />
-            <label {...type.caption} value="imageFilter='duotone' · 歌单封面三段双色" color="rgba(255,255,255,0.92)" />
-          </view>
-        </view>
-
-        <view flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10} borderRadius={22}>
-          <OpticalImage
-            position="absolute" left={0} top={0} width="100%" height="100%"
-            src={SAMPLE_PICTURES[1 % SAMPLE_PICTURES.length].url} objectFit="cover" borderRadius={22}
-            imageFilter="noir" imageHalation={true} imageGrain={true} imageVignette={true}
-          />
-          <view width="100%" height="100%" padding={14} flexDirection="column" justifyContent="space-between">
-            <label {...type.title} value="35mm 黑白胶片光晕" color="#FFFFFF" />
-            <label {...type.caption} value="noir + imageHalation + imageGrain" color="rgba(255,255,255,0.90)" />
-          </view>
-        </view>
-
-        <view flexGrow={1} flexShrink={1} flexBasis={0} borderRadius={22}>
-          <OpticalImage
-            position="absolute" left={0} top={0} width="100%" height="100%"
-            src={SAMPLE_PICTURES[2 % SAMPLE_PICTURES.length].url} objectFit="cover" borderRadius={22}
-            imageBloom={true} imageSharpen={true} imageGlitch={true}
-          />
-          <view width="100%" height="100%" padding={14} flexDirection="column" justifyContent="space-between">
-            <label {...type.title} value="柔光晕 + 锐化 + 故障" color="#FFFFFF" />
-            <label {...type.caption} value="imageBloom + imageSharpen + imageGlitch" color="rgba(255,255,255,0.90)" />
-          </view>
-        </view>
-      </view>
     </view>;
   }
 
@@ -1091,6 +1097,7 @@ export class OpticsScreen extends StatefulComponent<TahoeGlassViewModel, OpticsL
               </view>
 
               {/* Active Stage */}
+              {tab === 'newcraft' ? this.renderNewCraftTab() : null}
               {tab === 'materials' ? this.renderMaterialsTab() : null}
               {tab === 'relief' ? this.renderReliefTab() : null}
               {tab === 'cinema' ? this.renderCinemaTab() : null}

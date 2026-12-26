@@ -1,5 +1,6 @@
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
-import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
+import { LiquidGlass, OpticalImage, OpticalView } from 'glass_kit/src/GlassSurface';
+import { SAMPLE_PICTURES } from '../theme/samplePictures';
 import { Exhibit, ExhibitViewModel } from './Exhibit';
 
 const { spacing, type } = GLASS_METRICS;
@@ -307,6 +308,124 @@ export class OpticalPrimitivesExhibit extends Exhibit<ExhibitViewModel, OpticalP
         >
           <label {...type.caption} value={fold === 'curl' ? '翻页卷角' : '手风琴折'} color="#0F172A" />
         </OpticalView>
+      </view>
+
+      {/* Row 6: New Architectural & Optical Glass (Fluted, Thermal, ChromaticRim, Noir) */}
+      <view flexDirection="row" width="100%" height={68} marginTop={8}>
+        <LiquidGlass
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={16} glassBlurRadius={0.35} bevelWidth={10} refractStrength={10}
+          glassFluted={true} glassTint="rgba(255,255,255,0.06)"
+          alignItems="center" justifyContent="center"
+        >
+          <label {...type.caption} value="长虹压花玻璃" color={primaryText} />
+        </LiquidGlass>
+
+        <LiquidGlass
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={16} glassBlurRadius={0.25} bevelWidth={10} refractStrength={8}
+          glassThermal={true} glassTint="rgba(0,0,0,0.02)"
+          alignItems="center" justifyContent="center"
+        >
+          <label {...type.caption} value="FLIR 红外热成像" color="#FFFFFF" />
+        </LiquidGlass>
+
+        <LiquidGlass
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={16} glassBlurRadius={0.5} bevelWidth={12} refractStrength={12}
+          glassChromaticRim={true} glassTint="rgba(255,255,255,0.08)"
+          alignItems="center" justifyContent="center"
+        >
+          <label {...type.caption} value="棱镜边缘色散" color={primaryText} />
+        </LiquidGlass>
+
+        <LiquidGlass
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={16} glassBlurRadius={0.35} bevelWidth={10} refractStrength={8}
+          glassNoir={true} glassTint="rgba(255,255,255,0.04)"
+          alignItems="center" justifyContent="center"
+        >
+          <label {...type.caption} value="黑白银盐玻璃" color="#FFFFFF" />
+        </LiquidGlass>
+      </view>
+
+      {/* Row 7: 3D Tilt Holographic Cards + Kintsugi Ceramic + Quad TapRipple */}
+      <view flexDirection="row" width="100%" height={76} marginTop={8}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={16} backgroundColor="#1E293B" backgroundColorEnd="#0F172A"
+          iridescentFoil={true} tiltX={10} tiltY={-12} edgeLightPhase={phase}
+          alignItems="center" justifyContent="center"
+          onTap={this.onRotatePhase}
+        >
+          <label {...type.caption} value="3D 全息虹彩" color="#FFFFFF" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={16} backgroundColor="#94A3B8" backgroundColorEnd="#E2E8F0"
+          liquidMercury={true} tiltX={-10} tiltY={12} edgeLightPhase={phase}
+          alignItems="center" justifyContent="center"
+          onTap={this.onRotatePhase}
+        >
+          <label {...type.caption} value="3D 液态镀铬" color="#0F172A" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={16} backgroundColor="#5F8D8B" backgroundColorEnd="#477270"
+          ceramicGlaze={true} goldLeaf={true} edgeLightPhase={phase}
+          alignItems="center" justifyContent="center"
+          onTap={this.onRotatePhase}
+        >
+          <label {...type.caption} value="汝窑金缮青瓷" color="#F0FDFA" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={16} backgroundColor="#2563EB" backgroundColorEnd="#1D4ED8" borderColor="#93C5FD"
+          tapRipple={ripple > 0.01 ? ripple : 0.42}
+          alignItems="center" justifyContent="center"
+          onTap={this.onTriggerRipple}
+        >
+          <label {...type.caption} value="点击水波纹" color="#FFFFFF" />
+        </OpticalView>
+      </view>
+
+      {/* Row 8: GPU Image Filter Pipeline (Duotone Poster, 35mm Noir + Halation, Bloom + Sharpen + Glitch) */}
+      <view flexDirection="row" width="100%" height={92} marginTop={8}>
+        <view flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8} borderRadius={16}>
+          <OpticalImage
+            position="absolute" left={0} top={0} width="100%" height="100%"
+            src={SAMPLE_PICTURES[0].url} objectFit="cover" borderRadius={16}
+            imageFilter="duotone" imageVignette={true} imageGrain={true}
+          />
+          <view width="100%" height="100%" alignItems="center" justifyContent="center">
+            <label {...type.caption} value="Duotone 双色调" color="#FFFFFF" />
+          </view>
+        </view>
+
+        <view flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8} borderRadius={16}>
+          <OpticalImage
+            position="absolute" left={0} top={0} width="100%" height="100%"
+            src={SAMPLE_PICTURES[1 % SAMPLE_PICTURES.length].url} objectFit="cover" borderRadius={16}
+            imageFilter="noir" imageHalation={true} imageGrain={true}
+          />
+          <view width="100%" height="100%" alignItems="center" justifyContent="center">
+            <label {...type.caption} value="35mm 黑白光晕" color="#FFFFFF" />
+          </view>
+        </view>
+
+        <view flexGrow={1} flexShrink={1} flexBasis={0} borderRadius={16}>
+          <OpticalImage
+            position="absolute" left={0} top={0} width="100%" height="100%"
+            src={SAMPLE_PICTURES[2 % SAMPLE_PICTURES.length].url} objectFit="cover" borderRadius={16}
+            imageBloom={true} imageSharpen={true} imageGlitch={true}
+          />
+          <view width="100%" height="100%" alignItems="center" justifyContent="center">
+            <label {...type.caption} value="柔光+锐化+故障" color="#FFFFFF" />
+          </view>
+        </view>
       </view>
     </OpticalView>;
   }
