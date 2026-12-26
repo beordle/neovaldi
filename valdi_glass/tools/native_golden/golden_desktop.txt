@@ -1,8 +1,8 @@
-a_card 720x1280 mean=144.49,121.21,168.41 hash=47dd4dad5b3af0ce
-b_content_over_content 720x1280 mean=155.15,131.23,178.64 hash=d3e577abfb2f0620
-c_dock 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
-d_overlay_lens 720x1280 mean=179.75,174.90,194.15 hash=595cb17fdc666224
-d2_overlay_lens_on_dock 720x1280 mean=180.67,173.78,193.35 hash=f480e56302dfd421
+a_card 720x1280 mean=144.49,121.21,168.41 hash=e0830479fac62829
+b_content_over_content 720x1280 mean=155.15,131.23,178.65 hash=889bed9d88de6685
+c_dock 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
+d_overlay_lens 720x1280 mean=179.76,174.90,194.15 hash=783938e4765d0a92
+d2_overlay_lens_on_dock 720x1280 mean=180.68,173.79,193.35 hash=8aae3a0ced32755e
 e_overlay_vibrant_only 720x1280 mean=92.75,98.12,115.96 hash=2b36fd965c0aef74
 e_overlay_vibrant_glass_far 720x1280 mean=93.92,99.21,116.86 hash=557b51043e3d5be7
 e_overlay_vibrant_glass_near 720x1280 mean=93.40,98.77,116.58 hash=6ccaa915e50bdaac
@@ -12,32 +12,32 @@ f_jfa_none 720x1280 mean=145.25,115.58,169.19 hash=af0bbbd5ceca2a68
 f_jfa_clipped 720x1280 mean=145.04,115.02,169.52 hash=73c28e507bdcf62e
 g_alpha_gradient 720x1280 mean=130.41,105.28,151.53 hash=5f8888434b420826
 g_alpha_gradient_none 720x1280 mean=144.46,114.00,169.08 hash=596a44b01c12ea35
-h_clipped_background 720x1280 mean=165.79,138.50,173.66 hash=6863fc4c86a1d9fe
+h_clipped_background 720x1280 mean=165.79,138.50,173.66 hash=f5b1fe3679c0a397
 l_interleaved_layers 720x1280 mean=144.08,98.89,151.04 hash=fdccab07cd9eb3da
-h_seq_background_clip_moves.f1_clip_left 720x1280 mean=165.79,138.50,173.66 hash=6863fc4c86a1d9fe
-h_seq_background_clip_moves.f2_clip_right 720x1280 mean=165.79,138.50,173.66 hash=6863fc4c86a1d9fe
+h_seq_background_clip_moves.f1_clip_left 720x1280 mean=165.79,138.50,173.66 hash=f5b1fe3679c0a397
+h_seq_background_clip_moves.f2_clip_right 720x1280 mean=165.79,138.50,173.66 hash=f5b1fe3679c0a397
 h_seq_background_clip_moves.f2_clip_right retained-vs-fresh max=230 count=257029 box=x80-640,y400-964 px
-i_seq_dock_moves.f1 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
-i_seq_dock_moves.f2_dock_up_40 720x1280 mean=180.18,174.71,194.00 hash=d60f10416a0d326c
+i_seq_dock_moves.f1 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
+i_seq_dock_moves.f2_dock_up_40 720x1280 mean=180.18,174.71,194.00 hash=87a1be1baac2b4a2
 i_seq_dock_moves.f2_dock_up_40 retained-vs-fresh identical
-i_seq_dock_moves.f3_back 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
+i_seq_dock_moves.f3_back 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
 i_seq_dock_moves.f3_back retained-vs-fresh identical
-j_seq_content_changes.f1 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
-j_seq_content_changes.f2_thumb_far_from_dock 720x1280 mean=180.29,172.19,193.65 hash=60e5db5a8072c7cb
+j_seq_content_changes.f1 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
+j_seq_content_changes.f2_thumb_far_from_dock 720x1280 mean=180.29,172.19,193.65 hash=e6449744274d4758
 j_seq_content_changes.f2_thumb_far_from_dock retained-vs-fresh identical
-j_seq_content_changes.f3_bar_under_dock 720x1280 mean=180.79,172.15,193.60 hash=ca03f0d32f28cb31
+j_seq_content_changes.f3_bar_under_dock 720x1280 mean=180.79,172.15,193.60 hash=d8aa7657e4dd286b
 j_seq_content_changes.f3_bar_under_dock retained-vs-fresh max=18 count=5575 box=x143-616,y1063-1178 px
-j_seq_content_changes.f4_unchanged 720x1280 mean=180.79,172.15,193.60 hash=ca03f0d32f28cb31
+j_seq_content_changes.f4_unchanged 720x1280 mean=180.79,172.15,193.60 hash=d8aa7657e4dd286b
 j_seq_content_changes.f4_unchanged retained-vs-fresh max=18 count=5575 box=x143-616,y1063-1178 px
 k_seq_jfa_glyph_changes.f1_ring 720x1280 mean=145.84,116.45,169.15 hash=0b275a7a79dda406
 k_seq_jfa_glyph_changes.f2_both 720x1280 mean=146.10,117.07,169.61 hash=98598494806e8b30
 k_seq_jfa_glyph_changes.f2_both retained-vs-fresh identical
 k_seq_jfa_glyph_changes.f3_cross 720x1280 mean=145.52,116.19,169.65 hash=00cbcb6541ea351a
 k_seq_jfa_glyph_changes.f3_cross retained-vs-fresh max=157 count=49149 box=x404-668,y431-679 px
-m_seq_nothing_changes.f1 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
-m_seq_nothing_changes.f2_same 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
+m_seq_nothing_changes.f1 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
+m_seq_nothing_changes.f2_same 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
 m_seq_nothing_changes.f2_same retained-vs-fresh identical
-m_seq_nothing_changes.f3_same 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
+m_seq_nothing_changes.f3_same 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
 m_seq_nothing_changes.f3_same retained-vs-fresh identical
 n_seq_page_alone.f1 720x1280 mean=179.49,174.66,193.91 hash=0b0c1e6a76c3530c
 n_seq_page_alone.f2_same 720x1280 mean=179.49,174.66,193.91 hash=0b0c1e6a76c3530c
@@ -46,56 +46,56 @@ n_seq_page_alone.f3_thumb 720x1280 mean=179.21,173.10,194.26 hash=06defd4ac3454b
 n_seq_page_alone.f3_thumb retained-vs-fresh identical
 n_seq_page_alone.f4_same 720x1280 mean=179.21,173.10,194.26 hash=06defd4ac3454bfd
 n_seq_page_alone.f4_same retained-vs-fresh identical
-o_seq_lens_crosses.f1_y520 720x1280 mean=179.71,174.88,194.12 hash=042fc8d03d3f7f13
-o_seq_lens_crosses.f2_y440 720x1280 mean=179.81,175.00,194.26 hash=a833925c20af050b
+o_seq_lens_crosses.f1_y520 720x1280 mean=179.71,174.88,194.12 hash=31158ca3b8ca87ff
+o_seq_lens_crosses.f2_y440 720x1280 mean=179.81,175.00,194.26 hash=83575c59304c5f98
 o_seq_lens_crosses.f2_y440 retained-vs-fresh identical
-o_seq_lens_crosses.f3_y360 720x1280 mean=179.60,174.75,194.13 hash=e93d680cd5868da9
+o_seq_lens_crosses.f3_y360 720x1280 mean=179.60,174.75,194.13 hash=1e374531547d2298
 o_seq_lens_crosses.f3_y360 retained-vs-fresh identical
-o_seq_lens_crosses.f4_y280 720x1280 mean=179.87,174.90,194.24 hash=1474e8b692783e7c
+o_seq_lens_crosses.f4_y280 720x1280 mean=179.87,174.90,194.24 hash=d1c3ecc720ed0870
 o_seq_lens_crosses.f4_y280 retained-vs-fresh identical
-o_seq_lens_crosses.f5_y200 720x1280 mean=179.85,174.93,194.19 hash=eb19dd6f3a600bba
+o_seq_lens_crosses.f5_y200 720x1280 mean=179.85,174.93,194.19 hash=c0b6a8195edb6e26
 o_seq_lens_crosses.f5_y200 retained-vs-fresh identical
 o_seq_lens_crosses.f6_y120 720x1280 mean=179.86,175.06,194.16 hash=3aa10a5889dd8972
 o_seq_lens_crosses.f6_y120 retained-vs-fresh identical
-o_seq_lens_crosses.f7_y40 720x1280 mean=179.72,174.88,194.13 hash=19c71b0893bcb49f
+o_seq_lens_crosses.f7_y40 720x1280 mean=179.72,174.88,194.13 hash=e3b286a5a29ebc57
 o_seq_lens_crosses.f7_y40 retained-vs-fresh identical
-o_seq_lens_crosses.f8_y40_same 720x1280 mean=179.72,174.88,194.13 hash=19c71b0893bcb49f
+o_seq_lens_crosses.f8_y40_same 720x1280 mean=179.72,174.88,194.13 hash=e3b286a5a29ebc57
 o_seq_lens_crosses.f8_y40_same retained-vs-fresh identical
-p_seq_lens_moves_dock_stays.f1_y60 720x1280 mean=180.88,174.05,193.58 hash=2e4c6edd23ae4336
-p_seq_lens_moves_dock_stays.f2_y180 720x1280 mean=180.93,173.99,193.63 hash=b6045fb52a121a43
+p_seq_lens_moves_dock_stays.f1_y60 720x1280 mean=180.88,174.05,193.58 hash=7ce95868972c99bb
+p_seq_lens_moves_dock_stays.f2_y180 720x1280 mean=180.93,173.99,193.63 hash=52bf3dcc11b9d269
 p_seq_lens_moves_dock_stays.f2_y180 retained-vs-fresh identical
-p_seq_lens_moves_dock_stays.f3_y300 720x1280 mean=180.95,174.05,193.59 hash=40b2229f566d4014
+p_seq_lens_moves_dock_stays.f3_y300 720x1280 mean=180.95,174.05,193.59 hash=761fe5e057adca6e
 p_seq_lens_moves_dock_stays.f3_y300 retained-vs-fresh identical
-p_seq_lens_moves_dock_stays.f4_y420_near_dock 720x1280 mean=180.84,174.03,193.53 hash=f4abe0ec94a0e4b7
+p_seq_lens_moves_dock_stays.f4_y420_near_dock 720x1280 mean=180.84,174.03,193.53 hash=5e81abf700bd6ecc
 p_seq_lens_moves_dock_stays.f4_y420_near_dock retained-vs-fresh identical
-p_seq_lens_moves_dock_stays.f5_y500_on_dock 720x1280 mean=180.60,173.96,193.46 hash=d6c3f915a566d31b
+p_seq_lens_moves_dock_stays.f5_y500_on_dock 720x1280 mean=180.61,173.96,193.47 hash=31ab571b2b361f5c
 p_seq_lens_moves_dock_stays.f5_y500_on_dock retained-vs-fresh identical
-q_seq_content_near_overlay.f1 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
-q_seq_content_near_overlay.f2_bar_far 720x1280 mean=180.34,171.73,191.46 hash=6fab18cd3050b6c0
+q_seq_content_near_overlay.f1 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
+q_seq_content_near_overlay.f2_bar_far 720x1280 mean=180.34,171.73,191.46 hash=df9e274835f0b5eb
 q_seq_content_near_overlay.f2_bar_far retained-vs-fresh identical
-q_seq_content_near_overlay.f3_bar_above_dock 720x1280 mean=181.42,172.90,192.24 hash=7e94b273b4911e1c
+q_seq_content_near_overlay.f3_bar_above_dock 720x1280 mean=181.42,172.90,192.24 hash=264328f63918382f
 q_seq_content_near_overlay.f3_bar_above_dock retained-vs-fresh max=3 count=7108 box=x92-613,y1056-1110 px
-q_seq_content_near_overlay.f4_bar_under_dock 720x1280 mean=180.69,173.51,193.06 hash=cd34b16dce1f8df4
-q_seq_content_near_overlay.f4_bar_under_dock retained-vs-fresh max=27 count=26839 box=x61-658,y1058-1216 px
-q_seq_content_near_overlay.f5_bar_below_dock 720x1280 mean=182.27,172.26,192.25 hash=af152d9cfa911662
-q_seq_content_near_overlay.f5_bar_below_dock retained-vs-fresh max=6 count=13111 box=x87-644,y1175-1241 px
-q_seq_content_near_overlay.f6_bar_gone 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
+q_seq_content_near_overlay.f4_bar_under_dock 720x1280 mean=180.69,173.51,193.06 hash=2b749263b3fc7f2a
+q_seq_content_near_overlay.f4_bar_under_dock retained-vs-fresh max=27 count=26844 box=x61-658,y1058-1216 px
+q_seq_content_near_overlay.f5_bar_below_dock 720x1280 mean=182.27,172.26,192.25 hash=e5eba0f8d3a7f509
+q_seq_content_near_overlay.f5_bar_below_dock retained-vs-fresh max=6 count=13112 box=x87-644,y1175-1241 px
+q_seq_content_near_overlay.f6_bar_gone 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
 q_seq_content_near_overlay.f6_bar_gone retained-vs-fresh identical
-r_seq_wallpaper_changes.f1 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
-r_seq_wallpaper_changes.f2_dark 720x1280 mean=141.12,144.01,154.88 hash=28dc7dad3b2fdcd4
+r_seq_wallpaper_changes.f1 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
+r_seq_wallpaper_changes.f2_dark 720x1280 mean=141.12,144.01,154.88 hash=8f284eb0b0b2add0
 r_seq_wallpaper_changes.f2_dark retained-vs-fresh identical
-r_seq_wallpaper_changes.f3_dark_same 720x1280 mean=141.12,144.01,154.88 hash=28dc7dad3b2fdcd4
+r_seq_wallpaper_changes.f3_dark_same 720x1280 mean=141.12,144.01,154.88 hash=8f284eb0b0b2add0
 r_seq_wallpaper_changes.f3_dark_same retained-vs-fresh identical
-r_seq_wallpaper_changes.f4_light_and_bar 720x1280 mean=180.34,171.73,191.46 hash=6fab18cd3050b6c0
+r_seq_wallpaper_changes.f4_light_and_bar 720x1280 mean=180.34,171.73,191.46 hash=df9e274835f0b5eb
 r_seq_wallpaper_changes.f4_light_and_bar retained-vs-fresh identical
-s_seq_resize.f1 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
-s_seq_resize.f2_smaller 600x1120 mean=177.57,172.29,205.50 hash=fbb7bdc7e1f0ac05
+s_seq_resize.f1 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
+s_seq_resize.f2_smaller 600x1120 mean=177.57,172.29,205.50 hash=36a523c101856598
 s_seq_resize.f2_smaller retained-vs-fresh identical
-s_seq_resize.f3_smaller_thumb 600x1120 mean=177.18,170.16,205.97 hash=32ffd00e2f370d83
+s_seq_resize.f3_smaller_thumb 600x1120 mean=177.18,170.16,205.97 hash=373e4067798b834a
 s_seq_resize.f3_smaller_thumb retained-vs-fresh identical
-s_seq_resize.f4_back 720x1280 mean=180.29,172.19,193.65 hash=60e5db5a8072c7cb
+s_seq_resize.f4_back 720x1280 mean=180.29,172.19,193.65 hash=e6449744274d4758
 s_seq_resize.f4_back retained-vs-fresh identical
-s_seq_resize.f5_dock_up 720x1280 mean=179.90,173.16,194.35 hash=9b4e3c24c4a45ac5
+s_seq_resize.f5_dock_up 720x1280 mean=179.90,173.16,194.35 hash=0d9b098f981547f3
 s_seq_resize.f5_dock_up retained-vs-fresh identical
 t_seq_atlas_repacked.f1 720x1280 mean=175.77,169.41,190.96 hash=6a17d387e92bbf89
 t_seq_atlas_repacked.f2_repacked 720x1280 mean=175.77,169.41,190.96 hash=6a17d387e92bbf89
@@ -104,87 +104,87 @@ t_seq_atlas_repacked.f3_text_moves 720x1280 mean=175.77,169.41,190.96 hash=0aaa8
 t_seq_atlas_repacked.f3_text_moves retained-vs-fresh identical
 t_seq_atlas_repacked.f4_repacked_and_moved 720x1280 mean=175.77,169.41,190.96 hash=2259582523931d87
 t_seq_atlas_repacked.f4_repacked_and_moved retained-vs-fresh max=1 count=1 box=x251-252,y723-724 px
-u_seq_path_switched.f1 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
-u_seq_path_switched.f2_dock_up 720x1280 mean=180.18,174.71,194.00 hash=d60f10416a0d326c
+u_seq_path_switched.f1 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
+u_seq_path_switched.f2_dock_up 720x1280 mean=180.18,174.71,194.00 hash=87a1be1baac2b4a2
 u_seq_path_switched.f2_dock_up retained-vs-fresh identical
-u_seq_path_switched.f3_default_path_dock_back 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
+u_seq_path_switched.f3_default_path_dock_back 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
 u_seq_path_switched.f3_default_path_dock_back retained-vs-fresh identical
-u_seq_path_switched.f4_default_path_thumb 720x1280 mean=180.29,172.19,193.65 hash=60e5db5a8072c7cb
+u_seq_path_switched.f4_default_path_thumb 720x1280 mean=180.29,172.19,193.65 hash=e6449744274d4758
 u_seq_path_switched.f4_default_path_thumb retained-vs-fresh identical
-u_seq_path_switched.f5_frame_plan_dock_up 720x1280 mean=179.90,173.16,194.35 hash=9b4e3c24c4a45ac5
+u_seq_path_switched.f5_frame_plan_dock_up 720x1280 mean=179.90,173.16,194.35 hash=0d9b098f981547f3
 u_seq_path_switched.f5_frame_plan_dock_up retained-vs-fresh identical
-u_seq_path_switched.f6_thumb_back 720x1280 mean=180.18,174.71,194.00 hash=d60f10416a0d326c
+u_seq_path_switched.f6_thumb_back 720x1280 mean=180.18,174.71,194.00 hash=87a1be1baac2b4a2
 u_seq_path_switched.f6_thumb_back retained-vs-fresh identical
-u_seq_path_switched.f7_same 720x1280 mean=180.18,174.71,194.00 hash=d60f10416a0d326c
+u_seq_path_switched.f7_same 720x1280 mean=180.18,174.71,194.00 hash=87a1be1baac2b4a2
 u_seq_path_switched.f7_same retained-vs-fresh identical
-v_seq_pointer_moves.f1 720x1280 mean=180.57,173.75,193.30 hash=1f49773a51ba51fe
-v_seq_pointer_moves.f2_pointer 720x1280 mean=180.58,173.76,193.31 hash=d1c517a68daecd20
+v_seq_pointer_moves.f1 720x1280 mean=180.57,173.75,193.30 hash=af3d126b4f6c3aa4
+v_seq_pointer_moves.f2_pointer 720x1280 mean=180.58,173.76,193.31 hash=b5769ef72287b5ff
 v_seq_pointer_moves.f2_pointer retained-vs-fresh identical
-v_seq_pointer_moves.f3_pointer_card 720x1280 mean=144.49,121.21,168.41 hash=e8900e38ab9bc2c7
+v_seq_pointer_moves.f3_pointer_card 720x1280 mean=144.49,121.21,168.41 hash=3a0d0db053cf27fe
 v_seq_pointer_moves.f3_pointer_card retained-vs-fresh identical
-v_seq_pointer_moves.f4_card_pointer 720x1280 mean=144.49,121.21,168.40 hash=1fe9ef05c6d4494e
+v_seq_pointer_moves.f4_card_pointer 720x1280 mean=144.49,121.21,168.40 hash=1a9d21ab80e0092c
 v_seq_pointer_moves.f4_card_pointer retained-vs-fresh identical
-w_seq_overlapping_content.f1 720x1280 mean=158.30,132.28,179.95 hash=f965d9d5902f4628
-w_seq_overlapping_content.f2_label 720x1280 mean=157.43,126.08,173.91 hash=48aad163b902bd7f
+w_seq_overlapping_content.f1 720x1280 mean=158.30,132.28,179.95 hash=695df22d39288c6b
+w_seq_overlapping_content.f2_label 720x1280 mean=157.43,126.08,173.91 hash=3cd35ba3dee38aa9
 w_seq_overlapping_content.f2_label retained-vs-fresh identical
-w_seq_overlapping_content.f3_same 720x1280 mean=157.43,126.08,173.91 hash=48aad163b902bd7f
+w_seq_overlapping_content.f3_same 720x1280 mean=157.43,126.08,173.91 hash=3cd35ba3dee38aa9
 w_seq_overlapping_content.f3_same retained-vs-fresh identical
 x_seq_overlay_comes_and_goes.f1_page 720x1280 mean=179.49,174.66,193.91 hash=0b0c1e6a76c3530c
-x_seq_overlay_comes_and_goes.f2_dock 720x1280 mean=180.57,173.75,193.30 hash=16fe19d3f2794ec2
+x_seq_overlay_comes_and_goes.f2_dock 720x1280 mean=180.57,173.75,193.30 hash=899a41ddcc0baa3d
 x_seq_overlay_comes_and_goes.f2_dock retained-vs-fresh identical
 x_seq_overlay_comes_and_goes.f3_page 720x1280 mean=179.49,174.66,193.91 hash=0b0c1e6a76c3530c
 x_seq_overlay_comes_and_goes.f3_page retained-vs-fresh identical
-x_seq_overlay_comes_and_goes.f4_dock_thumb 720x1280 mean=180.29,172.19,193.65 hash=60e5db5a8072c7cb
+x_seq_overlay_comes_and_goes.f4_dock_thumb 720x1280 mean=180.29,172.19,193.65 hash=e6449744274d4758
 x_seq_overlay_comes_and_goes.f4_dock_thumb retained-vs-fresh identical
 x_seq_overlay_comes_and_goes.f5_vibrant 720x1280 mean=93.44,98.80,116.62 hash=ccf88f53301344a1
 x_seq_overlay_comes_and_goes.f5_vibrant retained-vs-fresh max=13 count=6163 box=x200-513,y1022-1057 px
 x_seq_overlay_comes_and_goes.f6_vibrant_no_glass 720x1280 mean=93.03,98.40,116.23 hash=27dfaefa2c6a5608
 x_seq_overlay_comes_and_goes.f6_vibrant_no_glass retained-vs-fresh max=86 count=10469 box=x200-513,y959-1057 px
-y_offscreen_list 720x1280 mean=192.92,181.54,200.94 hash=713e3d1b3013f5e7
-y_seq_list_scrolls.f1_top 720x1280 mean=192.92,181.54,200.94 hash=713e3d1b3013f5e7
-y_seq_list_scrolls.f2_300 720x1280 mean=197.14,187.90,202.85 hash=6ed38030dc0dd9d3
+y_offscreen_list 720x1280 mean=192.92,181.54,200.94 hash=59ce9afe71a27ab4
+y_seq_list_scrolls.f1_top 720x1280 mean=192.92,181.54,200.94 hash=59ce9afe71a27ab4
+y_seq_list_scrolls.f2_300 720x1280 mean=197.14,187.90,202.85 hash=103118dc215fa14a
 y_seq_list_scrolls.f2_300 retained-vs-fresh identical
-y_seq_list_scrolls.f3_324 720x1280 mean=196.48,187.77,202.52 hash=077815b6f96cc2ba
+y_seq_list_scrolls.f3_324 720x1280 mean=196.48,187.77,202.52 hash=6a0bcd0a0424fb06
 y_seq_list_scrolls.f3_324 retained-vs-fresh identical
-y_seq_list_scrolls.f4_1500 720x1280 mean=190.22,186.03,197.38 hash=99c2023fc88b29cb
+y_seq_list_scrolls.f4_1500 720x1280 mean=190.22,186.03,197.38 hash=30a56ae19e08da12
 y_seq_list_scrolls.f4_1500 retained-vs-fresh identical
-y_seq_list_scrolls.f5_1500_same 720x1280 mean=190.22,186.03,197.38 hash=99c2023fc88b29cb
+y_seq_list_scrolls.f5_1500_same 720x1280 mean=190.22,186.03,197.38 hash=30a56ae19e08da12
 y_seq_list_scrolls.f5_1500_same retained-vs-fresh identical
-y_seq_list_scrolls.f6_glass_card_in_view 720x1280 mean=191.25,181.32,200.73 hash=d5754945f5744438
+y_seq_list_scrolls.f6_glass_card_in_view 720x1280 mean=191.25,181.32,200.73 hash=e3bf028af4d802a6
 y_seq_list_scrolls.f6_glass_card_in_view retained-vs-fresh identical
 y_seq_list_scrolls.f7_no_dock 720x1280 mean=190.22,182.56,201.51 hash=5d185030fa35bf3c
 y_seq_list_scrolls.f7_no_dock retained-vs-fresh identical
 aa_seq_dock_over_wallpaper.f1 720x1280 mean=147.23,113.55,169.52 hash=58059b633387e819
 aa_seq_dock_over_wallpaper.f2_dock_up 720x1280 mean=145.22,116.32,170.39 hash=98acec3c604dfbda
 aa_seq_dock_over_wallpaper.f2_dock_up retained-vs-fresh identical
-aa_seq_dock_over_wallpaper.f3_page_arrives 720x1280 mean=179.64,175.06,193.19 hash=1821cb7d445d4208
+aa_seq_dock_over_wallpaper.f3_page_arrives 720x1280 mean=179.64,175.06,193.19 hash=329280631c3a4cdc
 aa_seq_dock_over_wallpaper.f3_page_arrives retained-vs-fresh identical
 aa_seq_dock_over_wallpaper.f4_page_gone 720x1280 mean=145.22,116.32,170.39 hash=98acec3c604dfbda
 aa_seq_dock_over_wallpaper.f4_page_gone retained-vs-fresh identical
 aa_seq_dock_over_wallpaper.f5_dock_back 720x1280 mean=147.23,113.55,169.52 hash=58059b633387e819
 aa_seq_dock_over_wallpaper.f5_dock_back retained-vs-fresh identical
-ab_overlapping_2 720x1280 mean=151.82,123.26,171.06 hash=f80c83bd4e30f74a
-ab_overlapping_3 720x1280 mean=153.13,128.29,171.21 hash=4d046b877bf5fc86
-ab_overlapping_6 720x1280 mean=156.48,135.78,180.22 hash=1af95f7de9af6485
-ab_overlapping_star_5 720x1280 mean=165.17,141.33,184.57 hash=651f6dc3b4d972b1
-ac_seq_atlas_evicts.f1 720x1280 mean=195.54,182.68,201.98 hash=e1999da4ccd5189a
-ac_seq_atlas_evicts.f2_other_picture 720x1280 mean=190.24,184.97,198.62 hash=58283b9ed37e95f0
+ab_overlapping_2 720x1280 mean=151.82,123.26,171.07 hash=32ea68597f6542c2
+ab_overlapping_3 720x1280 mean=153.13,128.29,171.23 hash=ac798f0fa5944e87
+ab_overlapping_6 720x1280 mean=156.48,135.78,180.24 hash=6ed03d8dbecf2b7b
+ab_overlapping_star_5 720x1280 mean=165.17,141.33,184.59 hash=1c2acefe0816cff7
+ac_seq_atlas_evicts.f1 720x1280 mean=195.54,182.68,201.98 hash=2cd1ddbff230c0fb
+ac_seq_atlas_evicts.f2_other_picture 720x1280 mean=190.24,184.97,198.62 hash=bc988806de526231
 ac_seq_atlas_evicts.f2_other_picture retained-vs-fresh max=4 count=2738 box=x314-527,y625-760 px
-ac_seq_atlas_evicts.f3_other_mask 720x1280 mean=190.24,184.97,198.62 hash=b8f1e7efb5f52cbe
+ac_seq_atlas_evicts.f3_other_mask 720x1280 mean=190.24,184.97,198.62 hash=97d55bb115806583
 ac_seq_atlas_evicts.f3_other_mask retained-vs-fresh max=140 count=47842 box=x205-625,y625-984 px
-ac_seq_atlas_evicts.f4_same 720x1280 mean=190.24,184.97,198.62 hash=b8f1e7efb5f52cbe
+ac_seq_atlas_evicts.f4_same 720x1280 mean=190.24,184.97,198.62 hash=97d55bb115806583
 ac_seq_atlas_evicts.f4_same retained-vs-fresh max=140 count=47842 box=x205-625,y625-984 px
-ac_seq_atlas_evicts.f5_first_ones_return 720x1280 mean=195.54,182.68,201.98 hash=e1999da4ccd5189a
+ac_seq_atlas_evicts.f5_first_ones_return 720x1280 mean=195.54,182.68,201.98 hash=2cd1ddbff230c0fb
 ac_seq_atlas_evicts.f5_first_ones_return retained-vs-fresh identical
 ad_transformed_cards 720x1280 mean=175.90,153.54,181.18 hash=43f8937751016aaa
-ad_seq_clip_turns.f1 720x1280 mean=148.95,122.19,173.59 hash=280d9050cd9bae99
-ad_seq_clip_turns.f2_turned 720x1280 mean=148.32,121.38,172.95 hash=151277586a45157f
+ad_seq_clip_turns.f1 720x1280 mean=148.95,122.19,173.59 hash=195d5461cfe86f22
+ad_seq_clip_turns.f2_turned 720x1280 mean=148.32,121.38,172.95 hash=0fd2342a6391d9f0
 ad_seq_clip_turns.f2_turned retained-vs-fresh identical
-ad_seq_clip_turns.f3_same 720x1280 mean=148.32,121.38,172.95 hash=151277586a45157f
+ad_seq_clip_turns.f3_same 720x1280 mean=148.32,121.38,172.95 hash=0fd2342a6391d9f0
 ad_seq_clip_turns.f3_same retained-vs-fresh identical
-ad_seq_clip_turns.f4_back 720x1280 mean=148.95,122.19,173.59 hash=280d9050cd9bae99
+ad_seq_clip_turns.f4_back 720x1280 mean=148.95,122.19,173.59 hash=195d5461cfe86f22
 ad_seq_clip_turns.f4_back retained-vs-fresh identical
-ag_gradients_and_corners 720x1280 mean=145.44,135.99,162.63 hash=d0aaa74940615edd
+ag_gradients_and_corners 720x1280 mean=145.44,135.99,162.63 hash=d42f63b84e67c5f6
 ah_seq_group_fades.f1 720x1280 mean=150.34,128.70,171.75 hash=be0adbcfab06e893
 ah_seq_group_fades.f2_fainter 720x1280 mean=148.34,123.91,171.21 hash=dfc7d5f176455364
 ah_seq_group_fades.f2_fainter retained-vs-fresh identical
@@ -206,10 +206,15 @@ ae_seq_large_pictures_bounded.f2_other 720x1280 mean=145.40,140.41,118.63 hash=e
 ae_seq_large_pictures_bounded.f2_other retained-vs-fresh identical
 ae_seq_large_pictures_bounded.f3_same 720x1280 mean=145.40,140.41,118.63 hash=e1629218e68265f2
 ae_seq_large_pictures_bounded.f3_same retained-vs-fresh identical
+ai_seq_effects.f1 720x1280 mean=146.32,136.24,176.55 hash=fe070fb8426cefe9
+ai_seq_effects.f2_on 720x1280 mean=147.03,135.45,181.68 hash=24affa0a23ac31f9
+ai_seq_effects.f2_on retained-vs-fresh identical
+ai_seq_effects.f3_same 720x1280 mean=147.03,135.45,181.68 hash=24affa0a23ac31f9
+ai_seq_effects.f3_same retained-vs-fresh identical
 i_seq_dock_moves f3-vs-f1 identical
 finding A2#1-overlay-lifted-above-later-content OBSERVED | where a later blue Content quad overlaps an earlier red Overlay quad the frame is (244,0,0) (blue in scene order)
 finding A2#3-overlay-vibrant-text-without-glass OBSERVED | affordance bar on a white panel: no overlay glass (140,141,144), glass right above it (226,226,226) (the bar should be the same in both)
 finding A2#3-overlay-vibrant-text-outside-glass-range OBSERVED | same bar with an overlay glass 400 pt away (139,139,139) against glass right above it (226,226,226)
-finding A2#5-overlay-glass-sees-overlay-glass-beneath OBSERVED | middle of the lens: alone over the page (208,213,221), on the dock over its red icon (238,94,97) (equal under the plan's rule)
+finding A2#5-overlay-glass-sees-overlay-glass-beneath OBSERVED | middle of the lens: alone over the page (208,213,221), on the dock over its red icon (238,95,97) (equal under the plan's rule)
 finding A2#8-two-glyph-glasses-share-one-field OBSERVED | shape of the second (cross) glass: overlap with the ring 0.96, with the cross drawn alone 0.52 (IoU of footprints)
 finding QuadSimple-drops-alpha-gradient not-observed | how far the bottom 8% of a black quad fading to alpha 0 is from the wallpaper: same RGB 1.3, RGB off by 0.02 1.5 (of 255; both should be near 0)
