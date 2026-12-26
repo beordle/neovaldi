@@ -130,10 +130,10 @@ Rect padded(const Rect& r, double pad) {
     return Rect{r.x - pad, r.y - pad, r.w + 2.0 * pad, r.h + 2.0 * pad};
 }
 
-// Where a glass is seen: what it reads of the backdrop is around that, tilted or not.
-template <typename Rect>
-Rect seen_rect(const GlassScene& scene, const GlassInstance& g) {
-    return rect_of<Rect>(on_surface(scene.clips, g));
+// Where a glass or a progressive blur is seen: what it reads of the backdrop is around that, tilted or not.
+template <typename Rect, typename Instance>
+Rect seen_rect(const GlassScene& scene, const Instance& i) {
+    return rect_of<Rect>(on_surface(scene.clips, i.clip_id, {i.x, i.y, i.w, i.h}));
 }
 
 // How many instances of a kind the scene has.
@@ -206,11 +206,6 @@ FramePlanner::PixelRect FramePlanner::backdrop_read_region(const GlassScene& sce
         x1 = std::max(x1, ax1);
         y1 = std::max(y1, ay1);
     };
-    const auto add_all = [&](const auto& instances, const DrawBatch& b, const auto& pad_of) {
-        for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < instances.size(); ++k) {
-            add(rect_of<RectD>(instances[k]), pad_of(instances[k]));
-        }
-    };
     for (size_t i = first; i < end && i < scene.batches.size(); ++i) {
         const DrawBatch& b = scene.batches[i];
         // A batch that is not drawn reads nothing.
@@ -231,7 +226,9 @@ FramePlanner::PixelRect FramePlanner::backdrop_read_region(const GlassScene& sce
                 }
                 break;
             case BatchKind::VariableBlur:
-                add_all(scene.var_blurs, b, [](const VariableBlurInstance&) { return kBackdropReadPadPts; });
+                for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < scene.var_blurs.size(); ++k) {
+                    add(seen_rect<RectD>(scene, scene.var_blurs[k]), kBackdropReadPadPts);
+                }
                 break;
             case BatchKind::MonoSprite:
                 for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < scene.mono_sprites.size(); ++k) {
@@ -653,7 +650,7 @@ FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, B
             return pixel_rect(scene, rect_of<RectD>(scene.jfa_glasses[index]), kJfaDrawPadPts, kJfaDrawPadPts);
         case BatchKind::VariableBlur:
             if (index >= scene.var_blurs.size()) return {};
-            return pixel_rect(scene, rect_of<RectD>(scene.var_blurs[index]), 0.0, 0.0);
+            return pixel_rect(scene, seen(scene.var_blurs[index].clip_id, rect_of<RectD>(scene.var_blurs[index])), 0.0, 0.0);
         case BatchKind::Quad: {
             if (index >= scene.quads.size()) return {};
             const QuadInstance& q = scene.quads[index];
@@ -1039,7 +1036,7 @@ void FramePlanner::collect_items(const GlassScene& scene,
                     item.reads = reads_around(scene.jfa_glasses, k, backdrop_read_pad(scene.jfa_glasses[k]));
                     break;
                 case BatchKind::VariableBlur:
-                    item.reads = reads_around(scene.var_blurs, k, kBackdropReadPadPts);
+                    item.reads = pixel_rect(scene, seen_rect<RectD>(scene, scene.var_blurs[k]), kBackdropReadPadPts, kBackdropReadPadPts);
                     break;
                 case BatchKind::Quad:
                     item.key = mix_key(item.key, simple ? 1u : 2u);

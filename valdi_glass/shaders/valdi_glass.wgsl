@@ -101,7 +101,7 @@ struct JfaUniforms {
 
 // One clip of a chain (valdi_glass::ClipRect): a point is inside when it is inside this rounded
 // rectangle and every clip reached through `parent`. Clip 0 is the viewport and ends the chain.
-// A link with a tilt is a plane and clips nothing: the links under it, and what is drawn with them,
+// A link that is its own `plane` clips nothing: the links under it, and what is drawn with them,
 // are placed as if there were no tilt. `plane` is that link, 0 on the surface itself.
 struct ClipRect {
     rect: vec4<f32>,
@@ -527,7 +527,7 @@ fn apple_subpixel_gauss_weight(dist: f32, inv_sigma: f32) -> f32 {
 const EYE_DISTANCE: f32 = 900.0; // valdi_glass::kEyeDistance
 fn tilt_point(plane: ClipRect, pt: vec2<f32>) -> vec3<f32> {
     let center = plane.rect.xy + plane.rect.zw * 0.5;
-    let p = pt - center;
+    let p = rot2(pt - center, plane.rotation);
     let sn = vec2<f32>(plane.tilt_x, plane.tilt_y);
     let cs = sqrt(max(vec2<f32>(1.0) - sn * sn, vec2<f32>(0.0)));
     let w = max(0.05, 1.0 + (sn.y * p.x - sn.x * cs.y * p.y) / EYE_DISTANCE);
@@ -1349,7 +1349,8 @@ struct VarBlurOut {
     @location(0) local_pt: vec2<f32>,
     @location(1) half_size: vec2<f32>,
     @location(2) local_uv: vec2<f32>,
-    @location(3) screen_uv: vec2<f32>,
+    // The place on the screen times the distance from the eye, and that distance.
+    @location(3) screen: vec3<f32>,
     @location(4) world_pt: vec2<f32>,
     @location(5) grad: vec4<f32>,
     @location(6) tint: vec4<f32>,
@@ -1364,11 +1365,14 @@ fn var_blur_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     let pos = vb.bounds.xy + c * vb.bounds.zw;
     let center = vb.bounds.xy + vb.bounds.zw * 0.5;
     var o: VarBlurOut;
-    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    var seen = vec3<f32>(pos, 1.0);
+    let plane_id = s_clips[vb.clip_id].plane;
+    if (plane_id != 0u) { seen = tilt_point(s_clips[plane_id], pos); }
+    o.position = pts_to_ndc(seen.xy / seen.z, u_frame.inv_viewport_pts) * seen.z;
     o.local_pt = pos - center;
     o.half_size = vb.bounds.zw * 0.5;
     o.local_uv = c;
-    o.screen_uv = pos * u_frame.inv_viewport_pts;
+    o.screen = vec3<f32>(seen.xy * u_frame.inv_viewport_pts, seen.z);
     o.world_pt = pos;
     o.grad = vec4<f32>(vb.grad_start, vb.grad_end);
     o.tint = vb.tint;
@@ -1397,12 +1401,13 @@ fn var_blur_fs(in: VarBlurOut) -> @location(0) vec4<f32> {
     let lod = clamp(apple_blur_radius_to_lod(base_r * mask), 0.0, 3.0);
     // 2) Apple 4-tap diagonal reconstruction filter scaled by current LOD (eliminates mip blockiness)
     let off = u_frame.inv_viewport_pts * (lod * 1.15);
+    let screen_uv = in.screen.xy / in.screen.z;
     let uv_min = vec2<f32>(0.0);
     let uv_max = vec2<f32>(1.0);
-    let s0 = textureSampleLevel(t_tex0, s_linear, clamp(in.screen_uv + vec2<f32>( off.x,  off.y), uv_min, uv_max), lod);
-    let s1 = textureSampleLevel(t_tex0, s_linear, clamp(in.screen_uv + vec2<f32>( off.x, -off.y), uv_min, uv_max), lod);
-    let s2 = textureSampleLevel(t_tex0, s_linear, clamp(in.screen_uv + vec2<f32>(-off.x,  off.y), uv_min, uv_max), lod);
-    let s3 = textureSampleLevel(t_tex0, s_linear, clamp(in.screen_uv + vec2<f32>(-off.x, -off.y), uv_min, uv_max), lod);
+    let s0 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( off.x,  off.y), uv_min, uv_max), lod);
+    let s1 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( off.x, -off.y), uv_min, uv_max), lod);
+    let s2 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-off.x,  off.y), uv_min, uv_max), lod);
+    let s3 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-off.x, -off.y), uv_min, uv_max), lod);
     let sum = (s0 + s1 + s2 + s3) * 0.25;
     // 3) Premultiplied alpha normalization (prevents dark fringe near viewport edges)
     var col = sum.rgb / max(sum.a, 1e-4);
@@ -2181,7 +2186,7 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     // Apple iOS 26 Plano-Convex Liquid Lens Magnification (for a glass whose mode is Lens)
     var base_uv = in.uv;
     if (OPT_GLASS_EXTENDED && is_lens) {
-        let c_uv = (g.bounds.xy + g.bounds.zw * 0.5) * u_glass.inv_viewport_pts;
+        let c_uv = glass_seen(g.clip_id, g.bounds.xy + g.bounds.zw * 0.5).uv;
         let min_hs = max(min(g.bounds.z, g.bounds.w) * 0.5, 1.0);
         let dome = smoothstep(0.0, 0.45, clamp(-dist / min_hs, 0.0, 1.0));
         let mag = 1.0 + 0.075 * dome;

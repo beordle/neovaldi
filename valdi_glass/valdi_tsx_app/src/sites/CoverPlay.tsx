@@ -18,8 +18,7 @@ const ITEMS: readonly GlassCoverFlowItem[] = SITES.map(site => ({
   id: site.name,
   title: site.name,
   imageSrc: site.picture,
-  // No shadow: the row cuts it off above and below. The room behind lights the cover instead.
-  palette: { ...coverFlowPaletteFor(site.name), shadowColor: 'rgba(0, 0, 0, 0)' },
+  palette: { ...coverFlowPaletteFor(site.name), shadowColor: 'rgba(0, 0, 0, 0.5)' },
 }));
 
 /** The kit's cover flow, with sites for covers: one row to leaf through. */

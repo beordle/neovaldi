@@ -654,7 +654,8 @@ struct DrawnLayer {
           mode(valdi_glass::place_glass_surface(opt.is_lens(), place.glassDepth > 0)),
           quadFlags(opt.keycap ? valdi_glass::kQuadKeycapBit : 0u) {
         // Glass, a mesh gradient and a progressive blur are drawn upright
-        // (LayerSpace::place_upright), and the shadow and the border of such a layer go with it.
+        // (LayerSpace::place_upright), and the shadow and the border of such a layer go with it. Where
+        // it was turned, it is upright in a plane that is turned (SceneWriter::drawLayer).
         const bool upright = drawsGlass() || opt.kind == SkipOpticalKind::JfaGlass ||
                              opt.kind == SkipOpticalKind::MeshGradient || opt.kind == SkipOpticalKind::VariableBlur;
         surface = upright ? valdi_glass::PlacedRect{at.space.place_upright(bounds), 0.0f} : at.space.place(bounds);
@@ -767,6 +768,21 @@ private:
     uint32_t& _reported; // Bits by Unsupported.
 };
 
+// Whether what the layer draws itself with cannot be turned: a glass that is one, a progressive blur
+// and a mesh gradient are upright boxes.
+bool hasNoAngle(const Layer& layer, const Place& parent) {
+    const auto& opt = layer.optical();
+    switch (opt.kind) {
+        case SkipOpticalKind::LiquidGlass:
+            return valdi_glass::place_glass_surface(opt.is_lens(), parent.glassDepth > 0) != valdi_glass::GlassSurfaceMode::Platter;
+        case SkipOpticalKind::MeshGradient:
+        case SkipOpticalKind::VariableBlur:
+            return true;
+        default:
+            return false;
+    }
+}
+
 void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     if (!layer.isVisible()) return;
     const float own = layer.getOpacity();
@@ -779,11 +795,19 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     at.space = skipLayerSpace(layer, parent.space);
     at.opacity = fading.content;
     if (layer.optical().vibrancy != 0) at.vibrancy = layer.optical().vibrancy;
-    // A tilted layer lies, with everything in it, in a plane of its own.
+    // A tilted layer lies, with everything in it, in a plane of its own. So does a turned one whose
+    // instances have no angle: the plane is turned for it. At a quarter turn those are exact as they are.
+    const valdi_glass::Rect frame{0.0f, 0.0f, layer.getFrame().width(), layer.getFrame().height()};
+    float turn = 0.0f;
+    if (hasNoAngle(layer, parent) && !at.space.is_square_on() && !_scene.in_plane(parent.clip)) {
+        turn = at.space.rotation;
+        at.space = at.space.unturned(frame);
+    }
     at.clip = _scene.push_plane(parent.clip,
-                                at.space.bounds({0.0f, 0.0f, layer.getFrame().width(), layer.getFrame().height()}),
+                                at.space.bounds(frame),
                                 valdi_glass::Tilt::sine(layer.optical().tilt_x),
-                                valdi_glass::Tilt::sine(layer.optical().tilt_y));
+                                valdi_glass::Tilt::sine(layer.optical().tilt_y),
+                                turn);
     // Text in a plane does not take its colour from what is behind it on the surface.
     if (_scene.in_plane(at.clip)) at.vibrancy = 0;
     const DrawnLayer d(layer, at, _scene.open_group_opacity());

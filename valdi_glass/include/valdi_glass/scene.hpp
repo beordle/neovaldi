@@ -295,17 +295,17 @@ struct alignas(16) ClipRect {
     float radius = 0.0f;
     float squircle_n = 4.0f;
     uint32_t parent = 0;
-    float rotation = 0.0f;             // radians about the centre of the rectangle
+    float rotation = 0.0f;             // radians about the centre of the rectangle; of a plane, its turn
     uint32_t corners = 0;              // with `radius`
     // The link of the tilted plane this clip lies in, 0 for the surface itself. What is drawn with
     // the clip lies in the same plane, and is placed as if there were no tilt.
     uint32_t plane = 0;
-    // The sines of the tilt (valdi_glass::Tilt). A link that has one is a plane and clips nothing:
-    // the links under it are in the plane, the ones above it are not.
+    // The sines of the tilt (valdi_glass::Tilt). A link that is its own `plane` clips nothing: the
+    // links under it are in the plane, the ones above it are not.
     float tilt_x = 0.0f, tilt_y = 0.0f;
 };
 
-inline bool is_plane(const ClipRect& clip) { return clip.tilt_x != 0.0f || clip.tilt_y != 0.0f; }
+inline bool is_plane(const std::vector<ClipRect>& clips, uint32_t id) { return id != 0 && clips[id].plane == id; }
 
 // How far in from an edge of the surface GlassScene::edge_colors samples, in points.
 inline constexpr float kSurfaceEdgeInset = 2.0f;
@@ -384,10 +384,10 @@ struct GlassScene {
     uint32_t push_clip(Rect r, Corners corners = {}, float squircle_n = 4.0f) {
         return push_child_clip(0, r, corners, squircle_n);
     }
-    // A plane tilted about the middle of `r` (valdi_glass::Tilt), inside clip `parent`: what is
+    // A plane tilted, and turned by `turn`, about the middle of `r` (valdi_glass::Tilt), inside clip `parent`: what is
     // drawn with the id this returns, or with a clip nested in it, is tilted as one. There is one
     // plane at a time: inside another, the tilt is dropped and `parent` returned.
-    uint32_t push_plane(uint32_t parent, Rect r, float sin_x, float sin_y);
+    uint32_t push_plane(uint32_t parent, Rect r, float sin_x, float sin_y, float turn = 0.0f);
     // Whether what is drawn with clip `clip_id` lies in a tilted plane.
     bool in_plane(uint32_t clip_id) const { return clip_id < clips.size() && clips[clip_id].plane != 0; }
     // The upright rectangle that contains everything clip `clip_id` lets through, in the plane it

@@ -2,7 +2,7 @@ import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementRef } from 'valdi_core/src/ElementRef';
 import { systemFont, systemMediumFont, systemSemiboldFont } from 'valdi_core/src/SystemFont';
 import type { ScrollView } from 'valdi_tsx/src/NativeTemplateElements';
-import type { ScrollEvent } from 'valdi_tsx/src/GestureEvents';
+import type { ScrollDragEndingEvent, ScrollEvent, ScrollOffset } from 'valdi_tsx/src/GestureEvents';
 import {
   computeCoverFlowLayout,
   coverFlowCardPose,
@@ -65,6 +65,26 @@ export interface GlassCoverFlowViewModel {
   readonly renderFooter?: (activeItem: GlassCoverFlowItem, activeIndex: number) => void;
 }
 
+/** Room in the row for the shadow of the front cover, `0 16 32`, and for how far a side cover drops: a scroll cuts off what leaves it. */
+const ROOM = { above: 24, below: 66 };
+/** What of that room the row takes up in the page. */
+const ROW_PADDING = { above: 8, below: 22 };
+
+/**
+ * The glass on a cover: a lens without a tint or a lift of its own. Either is laid on in linear light,
+ * where a few percent of white turn a black cover gray.
+ */
+const CLEAR_COAT = {
+  glassMaterial: 'crystal',
+  glassMode: 'lens',
+  glassBlurRadius: 0.04,
+  glassTint: 'rgba(255, 255, 255, 0)',
+  vibrancyLift: 0,
+} as const;
+
+/** How long the row has to stand for it to be still, and not between two slow frames of a motion. */
+const STILL_MS = 250;
+
 /** The edge of the coat that the caption's blur leaves in sight, in points. */
 const RIM = 1.5;
 
@@ -106,10 +126,7 @@ export class GlassCoverFlow extends StatefulComponent<GlassCoverFlowViewModel, G
   }
 
   onDestroy(): void {
-    if (this.snapTimer !== null) {
-      clearTimeout(this.snapTimer);
-      this.snapTimer = null;
-    }
+    this.cancelSnap();
   }
 
   onViewModelUpdate(prev?: Readonly<GlassCoverFlowViewModel>): void {
@@ -159,11 +176,19 @@ export class GlassCoverFlow extends StatefulComponent<GlassCoverFlowViewModel, G
     }
   }
 
-  private scheduleSnap(delayMs: number): void {
+  private cancelSnap(): void {
     if (this.snapTimer !== null) {
       clearTimeout(this.snapTimer);
       this.snapTimer = null;
     }
+  }
+
+  /**
+   * Brings the row to a cover if it stands still between two: after a wheel, or a drag whose answer
+   * (`handleDragEnding`) came too late to be taken.
+   */
+  private scheduleSnap(): void {
+    this.cancelSnap();
     this.snapTimer = setTimeout(() => {
       this.snapTimer = null;
       if (this.isDestroyed() || this.isDragging) return;
@@ -173,7 +198,7 @@ export class GlassCoverFlow extends StatefulComponent<GlassCoverFlowViewModel, G
       if (Math.abs(targetX - this.lastScrollX) > 1.5) {
         this.snapToIndex(nearest, true);
       }
-    }, delayMs);
+    }, STILL_MS);
   }
 
   private readonly handleScroll = (event: ScrollEvent): void => {
@@ -192,28 +217,25 @@ export class GlassCoverFlow extends StatefulComponent<GlassCoverFlowViewModel, G
       this.setState({ scrollX: x });
     }
     if (!this.isDragging) {
-      this.scheduleSnap(110);
+      this.scheduleSnap();
     }
   };
 
   private readonly handleDragStart = (): void => {
     this.isDragging = true;
-    if (this.snapTimer !== null) {
-      clearTimeout(this.snapTimer);
-      this.snapTimer = null;
-    }
+    this.cancelSnap();
   };
 
-  private readonly handleDragEnd = (event: ScrollEvent): void => {
-    this.isDragging = false;
+  /** Tells the scroll where to come to rest, so that one motion takes it there from the finger's own speed. */
+  private readonly handleDragEnding = (event: ScrollDragEndingEvent): ScrollOffset => {
     const { stride } = this.layout();
-    const targetIdx = coverFlowProjectedIndex(
-      this.lastScrollX,
-      event.velocityX ?? 0,
-      stride,
-      this.viewModel.items.length,
-    );
-    this.snapToIndex(targetIdx, true);
+    const target = coverFlowProjectedIndex(event.x, event.velocityX ?? 0, stride, this.viewModel.items.length);
+    return { x: target * stride, y: 0 };
+  };
+
+  private readonly handleDragEnd = (): void => {
+    this.isDragging = false;
+    this.scheduleSnap();
   };
 
   private renderVinylArtwork(
@@ -411,9 +433,12 @@ export class GlassCoverFlow extends StatefulComponent<GlassCoverFlowViewModel, G
         showsHorizontalScrollIndicator={false}
         bouncesHorizontalWithSmallContent={true}
         width="100%"
-        height={cardHeight + 34}
+        height={cardHeight + ROOM.above + ROOM.below}
+        marginTop={ROW_PADDING.above - ROOM.above}
+        marginBottom={ROW_PADDING.below + 4 - ROOM.below}
         onScroll={this.handleScroll}
         onDragStart={this.handleDragStart}
+        onDragEnding={this.handleDragEnding}
         onDragEnd={this.handleDragEnd}
       >
         <view
@@ -421,8 +446,8 @@ export class GlassCoverFlow extends StatefulComponent<GlassCoverFlowViewModel, G
           alignItems="flex-start"
           paddingLeft={sidePadding}
           paddingRight={sidePadding}
-          paddingTop={8}
-          paddingBottom={22}
+          paddingTop={ROOM.above}
+          paddingBottom={ROOM.below}
           gap={gap}
         >
           {items.forEach((item, idx) => {
@@ -524,10 +549,7 @@ export class GlassCoverFlow extends StatefulComponent<GlassCoverFlowViewModel, G
                     right={0}
                     bottom={0}
                     borderRadius={cardRadius}
-                    glassMaterial="crystal"
-                    glassMode="lens"
-                    glassBlurRadius={0.04}
-                    glassTint="rgba(255, 255, 255, 0.04)"
+                    {...CLEAR_COAT}
                     bevelWidth={16}
                     refractStrength={10}
                     rimIntensity={pose.rimIntensity}
@@ -660,10 +682,7 @@ export class GlassCoverFlow extends StatefulComponent<GlassCoverFlowViewModel, G
                     right={0}
                     bottom={0}
                     borderRadius={18}
-                    glassMaterial="crystal"
-                    glassMode="lens"
-                    glassBlurRadius={0.04}
-                    glassTint="rgba(255, 255, 255, 0.03)"
+                    {...CLEAR_COAT}
                     bevelWidth={10}
                     refractStrength={7}
                     rimIntensity={isSelected ? 1.65 : 1.05}

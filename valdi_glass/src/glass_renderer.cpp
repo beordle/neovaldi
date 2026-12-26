@@ -629,7 +629,7 @@ private:
 
     static Rect clamp_rect_to_clip(Rect r, uint32_t clip_id, const std::vector<ClipRect>& clips) {
         if (clip_id == 0u || clip_id >= clips.size()) return r;
-        if (is_plane(clips[clip_id])) return on_surface(clips, clip_id, r);
+        if (is_plane(clips, clip_id)) return on_surface(clips, clip_id, r);
         const Rect cr = clip_box(clips[clip_id]);
         float x0 = std::max(r.x, cr.x - 1.0f);
         float y0 = std::max(r.y, cr.y - 1.0f);
@@ -1029,7 +1029,8 @@ private:
             } else if (b.kind == BatchKind::VariableBlur) {
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.var_blurs.size(); ++k) {
                     const auto& vb = scene.var_blurs[b.offset + k];
-                    acc(vb.x, vb.y, vb.w, vb.h);
+                    const Rect seen = on_surface(scene.clips, vb.clip_id, {vb.x, vb.y, vb.w, vb.h});
+                    acc(seen.x, seen.y, seen.w, seen.h);
                 }
             }
         }
