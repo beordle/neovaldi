@@ -7,7 +7,7 @@ import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { Point } from '../liquid/LiquidGeometry';
 import { LiquidPlay } from '../play/LiquidPlay';
 import { SiteGlow } from '../sites/SiteGlow';
-import { drawnTo, FLAT } from '../wall/WallGeometry';
+import { drawnTo } from '../wall/WallGeometry';
 import { SpillPlay } from './SpillPlay';
 import { onTable, POUCH, StickerPlace } from './StickerGeometry';
 import { StickerPack } from './StickerPack';
@@ -28,6 +28,9 @@ interface PackWallState {
 const BACK_MS = 280;
 const REACH = 150;
 const FOOT = 76;
+/** How far the packs sway, in degrees: on the table, and in the hand. */
+const TABLE_SWAY = 7;
+const HELD_SWAY = 10;
 
 /** A table full of packs: take one up, go through its volumes, and pour one out. */
 export class PackWallPlay extends LiquidPlay<PackWallState> {
@@ -121,7 +124,10 @@ export class PackWallPlay extends LiquidPlay<PackWallState> {
             series={series}
             volume={0}
             place={drawn === undefined ? place : { ...place, scale: place.scale * (1 + (drawn.scale - 1) * 0.6) }}
-            pose={drawn ?? FLAT}
+            pose={drawn}
+            sway={taken === undefined ? TABLE_SWAY : 0}
+            swayPhase={i}
+            piled
             lift={drawn === undefined ? 0 : (drawn.scale - 1) * 3}
             zIndex={drawn === undefined ? 0 : Math.round(drawn.scale * 100)}
             accessibilityLabel={`${series.title}，拿起来`}
@@ -153,7 +159,10 @@ export class PackWallPlay extends LiquidPlay<PackWallState> {
         series={SERIES[taken]}
         volume={volume}
         place={up ? near : table}
-        pose={{ tiltX: 0, tiltY: up ? clamp(-away * 30, -44, 44) : 0 }}
+        // Those at its sides are turned to it. The one that is looked at sways.
+        pose={up && Math.abs(away) < 0.01 ? undefined : { tiltX: 0, tiltY: up ? clamp(-away * 30, -44, 44) : 0 }}
+        sway={up ? HELD_SWAY : 0}
+        swayPhase={volume}
         lift={up ? 1 : 0}
         opacity={up || volume === 0 ? 1 : 0}
         zIndex={10 - Math.round(Math.abs(away))}

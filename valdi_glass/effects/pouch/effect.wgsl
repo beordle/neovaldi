@@ -78,7 +78,8 @@ fn effect(in: EffectInput, p: Params) -> vec4<f32> {
 
     let at = vec2<f32>(in.uv.x - 0.5, (in.uv.y - 0.5) * tall);
     var ink = mix(p.color.rgb, p.colorEnd.rgb, smoothstep(0.1, 0.95, in.uv.y));
-    ink = mix(ink, p.accent.rgb, film_print(u32(p.print + 0.5), at, soft) * p.accent.a * (1.0 - sealed));
+    let printed = film_print(u32(p.print + 0.5), at, soft) * p.accent.a * (1.0 - sealed);
+    ink = mix(ink, p.accent.rgb, printed);
     ink = mix(ink, p.accent.rgb, sealed * 0.75);
 
     // Film shines in long streaks: sharp ones on wide soft ones, a little off white where it is thin.
@@ -86,7 +87,15 @@ fn effect(in: EffectInput, p: Params) -> vec4<f32> {
     let streak = exp(-dot(off * vec2<f32>(1.0, 0.55), off * vec2<f32>(1.0, 0.55)) * 60.0);
     let tone = vec3<f32>(0.5) + 0.5 * cos(vec3<f32>(0.0, 2.1, 4.2) + (off.x * 2.0 + off.y + here * 9.0) * 5.0);
     var color = ink * (0.3 + 0.82 * across * across * across);
-    color += vec3<f32>(0.55) * smoothstep(0.45, 0.8, streak) + vec3<f32>(0.2) * streak + tone * 0.1 * streak;
+    // The film splits what it throws back a little, the more the further from the middle of a streak.
+    let split = mix(vec3<f32>(1.0), 0.35 + 1.1 * tone, 0.35 + 0.65 * (1.0 - streak));
+    color += (vec3<f32>(0.5) * smoothstep(0.45, 0.8, streak) + vec3<f32>(0.42) * streak * streak + vec3<f32>(0.1) * streak) * split;
+    // Flakes in the printed ink: each shines only when it lies as a mirror from the lamp to the eye.
+    let cell = floor(at * 74.0);
+    let lie = vec2<f32>(film_hash(cell), film_hash(cell + 41.0)) - 0.5;
+    let miss = off - lie * 1.1;
+    let flake = 1.0 - smoothstep(0.2, 0.42, length(fract(at * 74.0) - 0.5));
+    color += tone * flake * exp(-dot(miss, miss) * 90.0) * printed * 1.5;
     color = mix(color, vec3<f32>(0.9), white_edge * 0.85);
     return vec4<f32>(color, alpha);
 }
