@@ -452,8 +452,18 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     g.vel_y = opt.vel_y;
     // What a glass is made of follows the size it was laid out at, so that it does not turn into
     // another material partway through being scaled.
+    const uint32_t rippleQ = static_cast<uint32_t>(std::round(std::clamp(opt.glass_ripple, 0.0f, 1.0f) * 63.0f)) & valdi_glass::kGlassRippleMask;
+    const uint32_t bloomGloom = opt.glass_bloom ? 1u : (opt.glass_gloom ? 2u : 0u);
     g.flags = valdi_glass::pack_glass_flags(opt.material_flags, mode, isNested) |
-                  valdi_glass::glass_magnitude_flags(bounds.w, bounds.h, g.edr_specular_gain);
+                  valdi_glass::glass_magnitude_flags(bounds.w, bounds.h, g.edr_specular_gain) |
+                  (opt.glass_no_bleed ? valdi_glass::kGlassNoBleedBit : 0u) |
+                  (opt.glass_conic_specular ? valdi_glass::kGlassConicSpecularBit : 0u) |
+                  (opt.glass_motion_blur ? valdi_glass::kGlassMotionBlurBit : 0u) |
+                  (rippleQ << valdi_glass::kGlassRippleShift) |
+                  ((bloomGloom & valdi_glass::kGlassBloomGloomMask) << valdi_glass::kGlassBloomGloomShift) |
+                  ((opt.glass_distort & valdi_glass::kGlassDistortMask) << valdi_glass::kGlassDistortShift) |
+                  ((opt.glass_mosaic & valdi_glass::kGlassMosaicMask) << valdi_glass::kGlassMosaicShift) |
+                  (opt.glass_zoom_blur ? valdi_glass::kGlassZoomBlurBit : 0u);
     g.clip_id = clipId;
     return g;
 }
@@ -652,7 +662,22 @@ struct DrawnLayer {
           // This is where the mode of the glass is decided, from what the surface asked for and
           // where it sits.
           mode(valdi_glass::place_glass_surface(opt.is_lens(), place.glassDepth > 0)),
-          quadFlags(opt.keycap ? valdi_glass::kQuadKeycapBit : 0u) {
+          quadFlags((opt.keycap ? valdi_glass::kQuadKeycapBit : 0u) |
+                    (opt.inner_shadow ? valdi_glass::kQuadInnerShadowBit : 0u) |
+                    (opt.inner_glow ? valdi_glass::kQuadInnerGlowBit : 0u) |
+                    (opt.bevel_emboss ? valdi_glass::kQuadBevelEmbossBit : 0u) |
+                    (opt.smooth_emboss ? valdi_glass::kQuadSmoothEmbossBit : 0u) |
+                    (opt.inner_bevel_emboss ? valdi_glass::kQuadInnerBevelEmbossBit : 0u) |
+                    (opt.emboss_colorize ? valdi_glass::kQuadEmbossColorizeBit : 0u) |
+                    (opt.brushed_metal ? valdi_glass::kQuadBrushedMetalBit : 0u) |
+                    (opt.conic_gradient ? valdi_glass::kQuadConicGradientBit : 0u) |
+                    (opt.lens_flare ? valdi_glass::kQuadLensFlareBit : 0u) |
+                    (opt.spot_vignette ? valdi_glass::kQuadSpotVignetteBit : 0u) |
+                    (opt.atmosphere_glow ? valdi_glass::kQuadAtmosphereBit : 0u) |
+                    ((static_cast<uint32_t>(std::round(std::clamp(opt.dissolve, 0.0f, 1.0f) * 15.0f)) & valdi_glass::kQuadDissolveMask) << valdi_glass::kQuadDissolveShift) |
+                    ((opt.page_fold & valdi_glass::kQuadPageFoldMask) << valdi_glass::kQuadPageFoldShift) |
+                    (opt.sunbeams ? valdi_glass::kQuadSunbeamsBit : 0u) |
+                    (opt.edge_light ? (static_cast<uint32_t>(valdi_glass::QuadMode::EdgeLight) << valdi_glass::kQuadModeShift) : 0u)) {
         // Glass, a mesh gradient and a progressive blur are drawn upright
         // (LayerSpace::place_upright), and the shadow and the border of such a layer go with it. Where
         // it was turned, it is upright in a plane that is turned (SceneWriter::drawLayer).
@@ -1009,9 +1034,23 @@ void SceneWriter::drawBox(const DrawnLayer& d) {
             _scene.push_gradient(g);
         }
     }
+    // CoreUI CUIOuterGlowKernel: emit a Gaussian outer glow pass behind the fill/border when `outerGlow` is set.
+    if (d.opt.outer_glow) {
+        auto glow = d.box();
+        glow.flags = static_cast<uint32_t>(valdi_glass::QuadMode::Glow) << valdi_glass::kQuadModeShift;
+        if (d.hasBorder()) {
+            setEdge(glow, snapColorToLinear(layer.getBorderColor(), d.at.opacity),
+                    d.at.space.length(std::max(static_cast<float>(layer.getBorderWidth()) * 2.5f, 8.0f)));
+        } else {
+            setEdge(glow, {0.86f, 0.93f, 1.0f, 0.65f * d.at.opacity}, d.at.space.length(12.0f));
+        }
+        _scene.push_quad(glow);
+    }
     const bool hasFill = !gradient.hasGradient() && layer.getBackgroundColor().getAlpha() > 0;
-    if (!hasFill && !d.hasBorder()) return;
+    const bool isEdgeLight = d.opt.edge_light;
+    if (!hasFill && !d.hasBorder() && !isEdgeLight) return;
     auto q = d.box();
+    q.phase = d.opt.edge_light_phase;
     if (d.opt.diagonal_gradient) q.flags |= valdi_glass::kQuadDiagonalGradientBit;
     if (hasFill) {
         const auto start = snapColorToLinear(layer.getBackgroundColor(), d.at.opacity);
@@ -1021,8 +1060,19 @@ void SceneWriter::drawBox(const DrawnLayer& d) {
             end.a *= d.at.opacity;
         }
         setFill(q, start, end);
+    } else if (isEdgeLight) {
+        // Default Apple Intelligence tri-color ribbon (violet -> magenta -> cyan) when caller omits fill colors.
+        setFill(q, {0.26f, 0.11f, 0.92f, d.at.opacity}, {0.90f, 0.16f, 0.48f, d.at.opacity});
     }
-    if (d.hasBorder()) d.addBorder(q);
+    if (d.hasBorder()) {
+        d.addBorder(q);
+    } else if (layer.getBorderColor().getAlpha() > 0) {
+        // Carry borderColor as edge_color tint for optical shaders (conicGradient, embossColorize,
+        // innerGlow, dissolve, sunbeams) while keeping edge_width = 0 so no outline is stroked.
+        setEdge(q, snapColorToLinear(layer.getBorderColor(), d.at.opacity), 0.0f);
+    } else if (isEdgeLight) {
+        setEdge(q, {0.04f, 0.52f, 0.94f, d.at.opacity}, d.at.space.length(10.0f));
+    }
     _scene.push_quad(q);
 }
 

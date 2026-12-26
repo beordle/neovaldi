@@ -1154,9 +1154,18 @@ private:
                     const auto& gi = scene.glasses[b.offset + k];
                     uint32_t prof = (gi.flags >> kGlassProfileShift) & kGlassProfileMask;
                     uint32_t grain = (gi.flags >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
-                    const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens;
+                    constexpr uint32_t kExtBgFlags =
+                        kGlassPressBloomBit | kGlassCompactBit | kGlassNoBleedBit | kGlassConicSpecularBit |
+                        kGlassMotionBlurBit | (kGlassRippleMask << kGlassRippleShift) |
+                        (kGlassBloomGloomMask << kGlassBloomGloomShift) |
+                        (kGlassDistortMask << kGlassDistortShift) |
+                        (kGlassMosaicMask << kGlassMosaicShift) | kGlassZoomBlurBit;
+                    const bool ext_interior = prof == static_cast<uint32_t>(GlassProfile::Raindrop) ||
+                                              prof == static_cast<uint32_t>(GlassProfile::Frost) ||
+                                              (gi.flags & (kExtBgFlags & ~(kGlassPressBloomBit | kGlassCompactBit | kGlassConicSpecularBit))) != 0u;
+                    const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens && !ext_interior;
                     if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && gi.roughness <= 0.0f && gi.body_inset <= 0.0f && has_body &&
-                          (gi.flags & (kGlassPressBloomBit | kGlassCompactBit)) == 0u)) {
+                          (gi.flags & kExtBgFlags) == 0u)) {
                         all_std_large_rim = false;
                     }
                     if (has_body && std::min(gi.w, gi.h) > 16.0f) {
@@ -1172,7 +1181,8 @@ private:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& gi = scene.glasses[b.offset + k];
                     uint32_t prof = (gi.flags >> kGlassProfileShift) & kGlassProfileMask;
-                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && (gi.flags & kGlassPressBloomBit) == 0u)) {
+                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) &&
+                          (gi.flags & (kGlassPressBloomBit | kGlassConicSpecularBit)) == 0u)) {
                         all_std_fg = false;
                         break;
                     }

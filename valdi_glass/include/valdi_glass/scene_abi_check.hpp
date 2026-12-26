@@ -54,7 +54,7 @@ VALDI_GLASS_ABI_MEMBER(QuadInstance, edge_width, float, 76);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, clip_id, uint32_t, 80);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, flags, uint32_t, 84);
 VALDI_GLASS_ABI_MEMBER(QuadInstance, corners, uint32_t, 88);
-VALDI_GLASS_ABI_MEMBER(QuadInstance, _pad0, uint32_t, 92);
+VALDI_GLASS_ABI_MEMBER(QuadInstance, phase, float, 92);
 
 VALDI_GLASS_ABI_STRUCT(ShadowInstance, 64);
 VALDI_GLASS_ABI_MEMBER(ShadowInstance, x, float, 0);

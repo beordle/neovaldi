@@ -54,6 +54,7 @@ export const QuadMode = Object.freeze({
   Fill: 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
   Glow: 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
   Beam: 2, // a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone
+  EdgeLight: 3, // Apple Intelligence SiriUICore-style animated perimeter light ribbon with organic noise modulation along the squircle edge
 });
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -125,6 +126,8 @@ export const GlassProfile = Object.freeze({
   Acrylic: 3,
   Vinyl: 4,
   Ice: 5,
+  Raindrop: 6,
+  Frost: 7,
 });
 
 // How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens
@@ -170,6 +173,26 @@ export const GlassFlags = Object.freeze({
   COMPACT_BIT: 0x1000,
   COMPACT_SHIFT: 12,
   COMPACT_MASK: 0x1, // its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics
+  NO_BLEED_BIT: 0x2000,
+  NO_BLEED_SHIFT: 13,
+  NO_BLEED_MASK: 0x1, // QuartzCore no-bleed mode: clamps refraction inside the glass bounds and disables outer edge bleed sampling
+  CONIC_SPECULAR_BIT: 0x4000,
+  CONIC_SPECULAR_SHIFT: 14,
+  CONIC_SPECULAR_MASK: 0x1, // QuartzCore conic_shading mode: angular dual-lobe prismatic rim sweep coupled to pointer/gyroscope
+  MOTION_BLUR_BIT: 0x8000,
+  MOTION_BLUR_SHIFT: 15,
+  MOTION_BLUR_MASK: 0x1, // CoreImage motionBlur-style velocity-coupled directional backdrop blur along (vel_x, vel_y)
+  RIPPLE_SHIFT: 16,
+  RIPPLE_MASK: 0x3F, // CoreImage rippleTransition-style pointer-centered refractive wave progress, 0 (off) to 63
+  BLOOM_GLOOM_SHIFT: 22,
+  BLOOM_GLOOM_MASK: 0x3, // CoreImage filmic mood over backdrop pyramid: 0=off, 1=Bloom (bright highlight halo), 2=Gloom (soft dark veil)
+  DISTORT_SHIFT: 24,
+  DISTORT_MASK: 0x3, // CoreImage local optical distortion: 0=off, 1=Bump (convex magnify), 2=Pinch (inward pull), 3=Twirl (vortex)
+  MOSAIC_SHIFT: 26,
+  MOSAIC_MASK: 0x3, // CoreImage privacy/artistic mosaic over backdrop: 0=off, 1=Hexagonal pixellate, 2=Crystallize Voronoi facets, 3=Triangle Kaleidoscope
+  ZOOM_BLUR_BIT: 0x10000000,
+  ZOOM_BLUR_SHIFT: 28,
+  ZOOM_BLUR_MASK: 0x1, // CoreImage zoomBlur-style 5-tap radial zoom blur radiating from the glass center
   MATERIAL_MASK: 0x1FE, // in place: what a glass is made of, without where it sits (the `materialFlags` attribute)
 });
 export const glassFlagsNested = flags => (flags & 0x1) !== 0;
@@ -179,6 +202,14 @@ export const glassFlagsZeroDispersion = flags => ((flags >>> 8) & 0x1) !== 0;
 export const glassFlagsSurfaceMode = flags => (flags >>> 9) & 0x3;
 export const glassFlagsPressBloom = flags => ((flags >>> 11) & 0x1) !== 0;
 export const glassFlagsCompact = flags => ((flags >>> 12) & 0x1) !== 0;
+export const glassFlagsNoBleed = flags => ((flags >>> 13) & 0x1) !== 0;
+export const glassFlagsConicSpecular = flags => ((flags >>> 14) & 0x1) !== 0;
+export const glassFlagsMotionBlur = flags => ((flags >>> 15) & 0x1) !== 0;
+export const glassFlagsRipple = flags => (flags >>> 16) & 0x3F;
+export const glassFlagsBloomGloom = flags => (flags >>> 22) & 0x3;
+export const glassFlagsDistort = flags => (flags >>> 24) & 0x3;
+export const glassFlagsMosaic = flags => (flags >>> 26) & 0x3;
+export const glassFlagsZoomBlur = flags => ((flags >>> 28) & 0x1) !== 0;
 
 // Layout of QuadInstance::flags.
 export const QuadFlags = Object.freeze({
@@ -190,10 +221,64 @@ export const QuadFlags = Object.freeze({
   KEYCAP_BIT: 0x8,
   KEYCAP_SHIFT: 3,
   KEYCAP_MASK: 0x1, // a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+  INNER_SHADOW_BIT: 0x10,
+  INNER_SHADOW_SHIFT: 4,
+  INNER_SHADOW_MASK: 0x1, // CoreUI-style analytical SDF inner shadow along the upper-left inset rim
+  INNER_GLOW_BIT: 0x20,
+  INNER_GLOW_SHIFT: 5,
+  INNER_GLOW_MASK: 0x1, // CoreUI-style analytical SDF inner glow tinted by edge_color
+  BEVEL_EMBOSS_BIT: 0x40,
+  BEVEL_EMBOSS_SHIFT: 6,
+  BEVEL_EMBOSS_MASK: 0x1, // CoreUI CUIOuterBevelEmboss-style analytical SDF micro-bevel emboss (upper-left highlight, lower-right dark bevel)
+  SMOOTH_EMBOSS_BIT: 0x80,
+  SMOOTH_EMBOSS_SHIFT: 7,
+  SMOOTH_EMBOSS_MASK: 0x1, // CoreUI CUISmoothEmboss-style wide pillowy S-curve emboss across the interior rim
+  INNER_BEVEL_EMBOSS_BIT: 0x100,
+  INNER_BEVEL_EMBOSS_SHIFT: 8,
+  INNER_BEVEL_EMBOSS_MASK: 0x1, // CoreUI CUIInnerBevelEmboss-style recessed deboss bevel (inverted upper-left shadow, lower-right catchlight, multiply depth)
+  EMBOSS_COLORIZE_BIT: 0x200,
+  EMBOSS_COLORIZE_SHIFT: 9,
+  EMBOSS_COLORIZE_MASK: 0x1, // CoreUI CUIEmbossColorize-style tinted specular highlight and saturated shadow colorization for emboss shading
+  BRUSHED_METAL_BIT: 0x400,
+  BRUSHED_METAL_SHIFT: 10,
+  BRUSHED_METAL_MASK: 0x1, // CoreImage shadedmaterial-style anisotropic brushed titanium/satin sheen coupled to pointer/gyroscope
+  CONIC_GRADIENT_BIT: 0x800,
+  CONIC_GRADIENT_SHIFT: 11,
+  CONIC_GRADIENT_MASK: 0x1, // QuartzCore conic_shading-style angular OKLab gradient cycling fill -> fill2 -> edge_color around the center
+  LENS_FLARE_BIT: 0x1000,
+  LENS_FLARE_SHIFT: 12,
+  LENS_FLARE_MASK: 0x1, // CoreImage lenticularHalo/starshine-style chromatic lens ring and 6-ray starshine flare
+  SPOT_VIGNETTE_BIT: 0x2000,
+  SPOT_VIGNETTE_SHIFT: 13,
+  SPOT_VIGNETTE_MASK: 0x1, // CoreImage spotLight/vignetteeffect-style pointer-focused spotlight illumination with soft velvet vignette
+  ATMOSPHERE_BIT: 0x4000,
+  ATMOSPHERE_SHIFT: 14,
+  ATMOSPHERE_MASK: 0x1, // NanoUniverse calliope_atmosphere-style Rayleigh blue-to-amber planetary limb scattering halo
+  DISSOLVE_SHIFT: 15,
+  DISSOLVE_MASK: 0xF, // QuartzCore alpha_smooth_threshold / CoreImage disintegrate-style organic noise dissolve progress, 0 (solid) to 15
+  PAGE_FOLD_SHIFT: 19,
+  PAGE_FOLD_MASK: 0x3, // CoreImage pageCurl / accordionFold-style physical shading: 0=off, 1=PageCurl with back-curl shadow, 2=AccordionFold pleats
+  SUNBEAMS_BIT: 0x200000,
+  SUNBEAMS_SHIFT: 21,
+  SUNBEAMS_MASK: 0x1, // CoreImage sunbeams-style warm volumetric radial rays rotating with phase/pointer
 });
 export const quadFlagsMode = flags => flags & 0x3;
 export const quadFlagsDiagonalGradient = flags => ((flags >>> 2) & 0x1) !== 0;
 export const quadFlagsKeycap = flags => ((flags >>> 3) & 0x1) !== 0;
+export const quadFlagsInnerShadow = flags => ((flags >>> 4) & 0x1) !== 0;
+export const quadFlagsInnerGlow = flags => ((flags >>> 5) & 0x1) !== 0;
+export const quadFlagsBevelEmboss = flags => ((flags >>> 6) & 0x1) !== 0;
+export const quadFlagsSmoothEmboss = flags => ((flags >>> 7) & 0x1) !== 0;
+export const quadFlagsInnerBevelEmboss = flags => ((flags >>> 8) & 0x1) !== 0;
+export const quadFlagsEmbossColorize = flags => ((flags >>> 9) & 0x1) !== 0;
+export const quadFlagsBrushedMetal = flags => ((flags >>> 10) & 0x1) !== 0;
+export const quadFlagsConicGradient = flags => ((flags >>> 11) & 0x1) !== 0;
+export const quadFlagsLensFlare = flags => ((flags >>> 12) & 0x1) !== 0;
+export const quadFlagsSpotVignette = flags => ((flags >>> 13) & 0x1) !== 0;
+export const quadFlagsAtmosphere = flags => ((flags >>> 14) & 0x1) !== 0;
+export const quadFlagsDissolve = flags => (flags >>> 15) & 0xF;
+export const quadFlagsPageFold = flags => (flags >>> 19) & 0x3;
+export const quadFlagsSunbeams = flags => ((flags >>> 21) & 0x1) !== 0;
 
 // Layout of GradientInstance::flags.
 export const GradientFlags = Object.freeze({
@@ -205,10 +290,14 @@ export const GradientFlags = Object.freeze({
   MASKED_BIT: 0x20,
   MASKED_SHIFT: 5,
   MASKED_MASK: 0x1, // fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle
+  CONIC_BIT: 0x40,
+  CONIC_SHIFT: 6,
+  CONIC_MASK: 0x1, // runs around a centre by angle (SwiftUI AngularGradient / QuartzCore conic_shading)
 });
 export const gradientFlagsStops = flags => flags & 0xF;
 export const gradientFlagsRadial = flags => ((flags >>> 4) & 0x1) !== 0;
 export const gradientFlagsMasked = flags => ((flags >>> 5) & 0x1) !== 0;
+export const gradientFlagsConic = flags => ((flags >>> 6) & 0x1) !== 0;
 
 // What the Wasm host exports: the frame header and one batch descriptor.
 
@@ -361,6 +450,7 @@ export const QuadInstance = Object.freeze({
   CLIP_ID: 20,
   FLAGS: 21,
   CORNERS: 22,
+  PHASE: 23,
 });
 export const ShadowInstance = Object.freeze({
   BYTES: 64,

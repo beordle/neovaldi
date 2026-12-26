@@ -70,6 +70,7 @@ enum class QuadMode : uint32_t {
     Fill = 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
     Glow = 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
     Beam = 2, // a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone
+    EdgeLight = 3, // Apple Intelligence SiriUICore-style animated perimeter light ribbon with organic noise modulation along the squircle edge
 };
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -139,6 +140,8 @@ enum class GlassProfile : uint32_t {
     Acrylic = 3,
     Vinyl = 4,
     Ice = 5,
+    Raindrop = 6,
+    Frost = 7,
 };
 
 // How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens
@@ -168,6 +171,14 @@ constexpr uint32_t kSpriteVibrancyAffordance = 2u; // luminance-inverted overlay
 //   bits 9..10   how the glass shows its backdrop
 //   bit 11       its specular gain is above PressBloomOnsetGain: it shows the press bloom
 //   bit 12       its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics
+//   bit 13       QuartzCore no-bleed mode: clamps refraction inside the glass bounds and disables outer edge bleed sampling
+//   bit 14       QuartzCore conic_shading mode: angular dual-lobe prismatic rim sweep coupled to pointer/gyroscope
+//   bit 15       CoreImage motionBlur-style velocity-coupled directional backdrop blur along (vel_x, vel_y)
+//   bits 16..21  CoreImage rippleTransition-style pointer-centered refractive wave progress, 0 (off) to 63
+//   bits 22..23  CoreImage filmic mood over backdrop pyramid: 0=off, 1=Bloom (bright highlight halo), 2=Gloom (soft dark veil)
+//   bits 24..25  CoreImage local optical distortion: 0=off, 1=Bump (convex magnify), 2=Pinch (inward pull), 3=Twirl (vortex)
+//   bits 26..27  CoreImage privacy/artistic mosaic over backdrop: 0=off, 1=Hexagonal pixellate, 2=Crystallize Voronoi facets, 3=Triangle Kaleidoscope
+//   bit 28       CoreImage zoomBlur-style 5-tap radial zoom blur radiating from the glass center
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kGlassNestedBit = 0x1u;
 constexpr uint32_t kGlassNestedShift = 0;
@@ -187,6 +198,26 @@ constexpr uint32_t kGlassPressBloomMask = 0x1u;
 constexpr uint32_t kGlassCompactBit = 0x1000u;
 constexpr uint32_t kGlassCompactShift = 12;
 constexpr uint32_t kGlassCompactMask = 0x1u;
+constexpr uint32_t kGlassNoBleedBit = 0x2000u;
+constexpr uint32_t kGlassNoBleedShift = 13;
+constexpr uint32_t kGlassNoBleedMask = 0x1u;
+constexpr uint32_t kGlassConicSpecularBit = 0x4000u;
+constexpr uint32_t kGlassConicSpecularShift = 14;
+constexpr uint32_t kGlassConicSpecularMask = 0x1u;
+constexpr uint32_t kGlassMotionBlurBit = 0x8000u;
+constexpr uint32_t kGlassMotionBlurShift = 15;
+constexpr uint32_t kGlassMotionBlurMask = 0x1u;
+constexpr uint32_t kGlassRippleShift = 16;
+constexpr uint32_t kGlassRippleMask = 0x3Fu;
+constexpr uint32_t kGlassBloomGloomShift = 22;
+constexpr uint32_t kGlassBloomGloomMask = 0x3u;
+constexpr uint32_t kGlassDistortShift = 24;
+constexpr uint32_t kGlassDistortMask = 0x3u;
+constexpr uint32_t kGlassMosaicShift = 26;
+constexpr uint32_t kGlassMosaicMask = 0x3u;
+constexpr uint32_t kGlassZoomBlurBit = 0x10000000u;
+constexpr uint32_t kGlassZoomBlurShift = 28;
+constexpr uint32_t kGlassZoomBlurMask = 0x1u;
 // In place, bits 1..8: what a glass is made of, without where it sits (the `materialFlags` attribute).
 constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 
@@ -194,6 +225,20 @@ constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 //   bits 0..1    what the quad draws
 //   bit 2        a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
 //   bit 3        a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+//   bit 4        CoreUI-style analytical SDF inner shadow along the upper-left inset rim
+//   bit 5        CoreUI-style analytical SDF inner glow tinted by edge_color
+//   bit 6        CoreUI CUIOuterBevelEmboss-style analytical SDF micro-bevel emboss (upper-left highlight, lower-right dark bevel)
+//   bit 7        CoreUI CUISmoothEmboss-style wide pillowy S-curve emboss across the interior rim
+//   bit 8        CoreUI CUIInnerBevelEmboss-style recessed deboss bevel (inverted upper-left shadow, lower-right catchlight, multiply depth)
+//   bit 9        CoreUI CUIEmbossColorize-style tinted specular highlight and saturated shadow colorization for emboss shading
+//   bit 10       CoreImage shadedmaterial-style anisotropic brushed titanium/satin sheen coupled to pointer/gyroscope
+//   bit 11       QuartzCore conic_shading-style angular OKLab gradient cycling fill -> fill2 -> edge_color around the center
+//   bit 12       CoreImage lenticularHalo/starshine-style chromatic lens ring and 6-ray starshine flare
+//   bit 13       CoreImage spotLight/vignetteeffect-style pointer-focused spotlight illumination with soft velvet vignette
+//   bit 14       NanoUniverse calliope_atmosphere-style Rayleigh blue-to-amber planetary limb scattering halo
+//   bits 15..18  QuartzCore alpha_smooth_threshold / CoreImage disintegrate-style organic noise dissolve progress, 0 (solid) to 15
+//   bits 19..20  CoreImage pageCurl / accordionFold-style physical shading: 0=off, 1=PageCurl with back-curl shadow, 2=AccordionFold pleats
+//   bit 21       CoreImage sunbeams-style warm volumetric radial rays rotating with phase/pointer
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kQuadModeShift = 0;
 constexpr uint32_t kQuadModeMask = 0x3u;
@@ -203,11 +248,52 @@ constexpr uint32_t kQuadDiagonalGradientMask = 0x1u;
 constexpr uint32_t kQuadKeycapBit = 0x8u;
 constexpr uint32_t kQuadKeycapShift = 3;
 constexpr uint32_t kQuadKeycapMask = 0x1u;
+constexpr uint32_t kQuadInnerShadowBit = 0x10u;
+constexpr uint32_t kQuadInnerShadowShift = 4;
+constexpr uint32_t kQuadInnerShadowMask = 0x1u;
+constexpr uint32_t kQuadInnerGlowBit = 0x20u;
+constexpr uint32_t kQuadInnerGlowShift = 5;
+constexpr uint32_t kQuadInnerGlowMask = 0x1u;
+constexpr uint32_t kQuadBevelEmbossBit = 0x40u;
+constexpr uint32_t kQuadBevelEmbossShift = 6;
+constexpr uint32_t kQuadBevelEmbossMask = 0x1u;
+constexpr uint32_t kQuadSmoothEmbossBit = 0x80u;
+constexpr uint32_t kQuadSmoothEmbossShift = 7;
+constexpr uint32_t kQuadSmoothEmbossMask = 0x1u;
+constexpr uint32_t kQuadInnerBevelEmbossBit = 0x100u;
+constexpr uint32_t kQuadInnerBevelEmbossShift = 8;
+constexpr uint32_t kQuadInnerBevelEmbossMask = 0x1u;
+constexpr uint32_t kQuadEmbossColorizeBit = 0x200u;
+constexpr uint32_t kQuadEmbossColorizeShift = 9;
+constexpr uint32_t kQuadEmbossColorizeMask = 0x1u;
+constexpr uint32_t kQuadBrushedMetalBit = 0x400u;
+constexpr uint32_t kQuadBrushedMetalShift = 10;
+constexpr uint32_t kQuadBrushedMetalMask = 0x1u;
+constexpr uint32_t kQuadConicGradientBit = 0x800u;
+constexpr uint32_t kQuadConicGradientShift = 11;
+constexpr uint32_t kQuadConicGradientMask = 0x1u;
+constexpr uint32_t kQuadLensFlareBit = 0x1000u;
+constexpr uint32_t kQuadLensFlareShift = 12;
+constexpr uint32_t kQuadLensFlareMask = 0x1u;
+constexpr uint32_t kQuadSpotVignetteBit = 0x2000u;
+constexpr uint32_t kQuadSpotVignetteShift = 13;
+constexpr uint32_t kQuadSpotVignetteMask = 0x1u;
+constexpr uint32_t kQuadAtmosphereBit = 0x4000u;
+constexpr uint32_t kQuadAtmosphereShift = 14;
+constexpr uint32_t kQuadAtmosphereMask = 0x1u;
+constexpr uint32_t kQuadDissolveShift = 15;
+constexpr uint32_t kQuadDissolveMask = 0xFu;
+constexpr uint32_t kQuadPageFoldShift = 19;
+constexpr uint32_t kQuadPageFoldMask = 0x3u;
+constexpr uint32_t kQuadSunbeamsBit = 0x200000u;
+constexpr uint32_t kQuadSunbeamsShift = 21;
+constexpr uint32_t kQuadSunbeamsMask = 0x1u;
 
 // Layout of GradientInstance::flags.
 //   bits 0..3    how many of its stops count, 1 to 8
 //   bit 4        runs outwards from a centre; without it, along a line
 //   bit 5        fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle
+//   bit 6        runs around a centre by angle (SwiftUI AngularGradient / QuartzCore conic_shading)
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kGradientStopsShift = 0;
 constexpr uint32_t kGradientStopsMask = 0xFu;
@@ -217,6 +303,9 @@ constexpr uint32_t kGradientRadialMask = 0x1u;
 constexpr uint32_t kGradientMaskedBit = 0x20u;
 constexpr uint32_t kGradientMaskedShift = 5;
 constexpr uint32_t kGradientMaskedMask = 0x1u;
+constexpr uint32_t kGradientConicBit = 0x40u;
+constexpr uint32_t kGradientConicShift = 6;
+constexpr uint32_t kGradientConicMask = 0x1u;
 
 // What the Wasm host exports to the Web compositor (web/scene_abi.mjs has the same layout as
 // word indices). Every member is one 32-bit word.

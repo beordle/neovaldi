@@ -94,7 +94,7 @@ struct alignas(16) QuadInstance {
     uint32_t clip_id;
     uint32_t flags = 0;                // bit field, see QuadFlags in scene_abi.hpp
     uint32_t corners = 0;
-    uint32_t _pad0 = 0;
+    float phase = 0.0f;                // EdgeLight animation phase in radians (0 = pointer-coupled)
 };
 
 // What a quad draws is stated once, by whoever builds the scene. The frame planner, the renderers

@@ -36,14 +36,34 @@ uint32_t glass_frost_grain(const GlassInstance& g) {
     return (g.flags >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
 }
 
-// A glass the shader draws in its standard mode: the Liquid profile, without the press bloom.
+// A glass the shader draws in its standard mode: the Liquid profile, without the press bloom
+// or extended optical flags (no-bleed, conic specular).
 bool is_standard_liquid(const GlassInstance& g) {
-    return glass_profile(g) == static_cast<uint32_t>(GlassProfile::Liquid) && (g.flags & kGlassPressBloomBit) == 0u;
+    return glass_profile(g) == static_cast<uint32_t>(GlassProfile::Liquid) &&
+           (g.flags & (kGlassPressBloomBit | kGlassNoBleedBit | kGlassConicSpecularBit |
+                       kGlassMotionBlurBit | (kGlassRippleMask << kGlassRippleShift) |
+                       (kGlassBloomGloomMask << kGlassBloomGloomShift) |
+                       (kGlassDistortMask << kGlassDistortShift) |
+                       (kGlassMosaicMask << kGlassMosaicShift) |
+                       kGlassZoomBlurBit)) == 0u;
 }
 
-// A glass with a blurred body apart from its rim: anything but a lens.
+// A glass with a blurred body apart from its rim: anything but a lens or extended interior effects
+// (which run glass_bg_fs across the whole surface instead of splitting off glass_interior_fs).
 bool has_blurred_body(const GlassInstance& g) {
-    return glass_surface_mode(g) != GlassSurfaceMode::Lens;
+    if (glass_surface_mode(g) == GlassSurfaceMode::Lens) return false;
+    const uint32_t prof = glass_profile(g);
+    if (prof == static_cast<uint32_t>(GlassProfile::Raindrop) || prof == static_cast<uint32_t>(GlassProfile::Frost)) {
+        return false;
+    }
+    constexpr uint32_t kExtInteriorMask =
+        kGlassNoBleedBit | kGlassMotionBlurBit |
+        (kGlassRippleMask << kGlassRippleShift) |
+        (kGlassBloomGloomMask << kGlassBloomGloomShift) |
+        (kGlassDistortMask << kGlassDistortShift) |
+        (kGlassMosaicMask << kGlassMosaicShift) |
+        kGlassZoomBlurBit;
+    return (g.flags & kExtInteriorMask) == 0u;
 }
 
 // A pill or a control: the shader draws it with dispersion and caustics.
@@ -937,7 +957,15 @@ bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch
     for (uint32_t k = 0; k < batch.count && (batch.offset + k) < scene.quads.size(); ++k) {
         const QuadInstance& q = scene.quads[batch.offset + k];
         const float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b, da = q.fill_a - q.fill2_a;
-        if (quad_mode(q) != QuadMode::Fill || (q.flags & kQuadKeycapBit) != 0u || (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
+        if (quad_mode(q) != QuadMode::Fill ||
+            (q.flags & (kQuadKeycapBit | kQuadInnerShadowBit | kQuadInnerGlowBit | kQuadBevelEmbossBit |
+                        kQuadSmoothEmbossBit | kQuadInnerBevelEmbossBit | kQuadEmbossColorizeBit |
+                        kQuadBrushedMetalBit | kQuadConicGradientBit |
+                        kQuadLensFlareBit | kQuadSpotVignetteBit | kQuadAtmosphereBit |
+                        (kQuadDissolveMask << kQuadDissolveShift) |
+                        (kQuadPageFoldMask << kQuadPageFoldShift) |
+                        kQuadSunbeamsBit)) != 0u ||
+            (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
             return false;
         }
     }
