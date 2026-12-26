@@ -1,0 +1,22 @@
+{
+  "name": "card_pack",
+  "summary": "A foil pack that is torn, cut, blown apart, burned or peeled open",
+  "inputs": ["image", "touch", "tilt"],
+  "params": {
+    "opening": {
+      "type": "choice",
+      "default": "tear",
+      "options": { "tear": "撕开", "slash": "斩开", "burst": "爆开", "burn": "烧开", "peel": "剥开" },
+      "label": "打开方式"
+    },
+    "progress": { "type": "float", "default": 0, "min": 0, "max": 1, "label": "打开进度" },
+    "color": { "type": "color", "default": "#6A4CF0", "label": "包装颜色" },
+    "color2": { "type": "color", "default": "#FFD84A", "label": "透出的光" },
+    "room": { "type": "float", "default": 1.8, "min": 1, "max": 3, "label": "四周留空" },
+    "originX": { "type": "float", "default": 0.5, "min": 0, "max": 1, "label": "从哪里打开（横）" },
+    "originY": { "type": "float", "default": 0.5, "min": 0, "max": 1, "label": "从哪里打开（竖）" },
+    "angle": { "type": "float", "default": -0.6, "min": -3.15, "max": 3.15, "label": "斩开的角度" }
+  },
+  "animated": false,
+  "preview": { "size": [380, 570], "picture": "卡包" }
+}

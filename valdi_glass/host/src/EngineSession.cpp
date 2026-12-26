@@ -1235,7 +1235,7 @@ void EngineSession::pointer(PointerAction action, float xPts, float yPts, double
     }
 
     if (action == PointerAction::Cancel) {
-        _layerRoot->getTouchDispatcher().cancelAllGestures();
+        _layerRoot->cancelTouches();
         drain();
         return;
     }
@@ -1375,6 +1375,31 @@ bool touchReaches(snap::drawing::LayerRoot& layerRoot,
 }
 
 } // namespace
+
+void EngineSession::gravity(float x, float y, float z) {
+    assertEngineThread();
+    if (_tornDown || _layerRoot == nullptr) {
+        return;
+    }
+    if (_deviceTilt.gravity(x, y, z)) {
+        _layerRoot->setDeviceTilt(_deviceTilt.tilt());
+    }
+}
+
+void EngineSession::gravityStopped() {
+    assertEngineThread();
+    _deviceTilt.forget();
+    if (!_tornDown && _layerRoot != nullptr) {
+        _layerRoot->setDeviceTilt(_deviceTilt.tilt());
+    }
+}
+
+EngineSession::GravityWanted EngineSession::wantsGravity() const {
+    if (_tornDown || _layerRoot == nullptr || !_layerRoot->sensesDeviceTilt()) {
+        return GravityWanted::No;
+    }
+    return _layerRoot->isTouchedForDeviceTilt() ? GravityWanted::YesAndTouched : GravityWanted::Yes;
+}
 
 // The pointer's shape follows what is under it, as Valdi's macOS host has it follow the
 // gestures under it: text where a press would edit, a hand where it would activate.

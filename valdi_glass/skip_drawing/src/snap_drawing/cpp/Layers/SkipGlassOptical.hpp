@@ -208,6 +208,11 @@ struct SkipOpticalState {
     valdi_glass::Vec4 effect_params[valdi_glass::kEffectParamVectors] = {};
     float effect_time = 0.0f;
     float effect_speed = 0.0f;
+    // What it goes by (kEffectSenses...), and that as the pass has it follow the finger and the device.
+    uint32_t effect_senses = 0;
+    float effect_touch_on = 0.0f;
+    valdi_glass::Vec2 effect_touch{0.0f, 0.0f};
+    valdi_glass::Vec2 effect_tilt{0.0f, 0.0f};
 
     // 10. Whether the layer has been laid out: its first frame is not animated to.
     bool has_layout_frame = false;

@@ -408,6 +408,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
     @Override
     public void onSensorChanged(SensorEvent event) {
         if (nativeHandle == 0L || event.values == null || event.values.length < 2) return;
+        reportGravity(event.values);
         if (activePointerId != MotionEvent.INVALID_POINTER_ID) return;
         if (android.os.SystemClock.uptimeMillis() - lastTouchReleaseMs < 550L) return;
 
@@ -423,6 +424,22 @@ public class ValdiGlassSurfaceView extends SurfaceView
         sentGyroX = qx;
         sentGyroY = qy;
         nativeTouch(nativeHandle, 99, qx * Math.max(1, getWidth()), qy * Math.max(1, getHeight()), 0L);
+    }
+
+    /**
+     * The sensor gives what holds the device up, in its own axes: x right, y up, z out of the screen. The
+     * engine takes the pull of gravity, the opposite of that, in the axes of the screen as it is turned.
+     */
+    private void reportGravity(float[] up) {
+        if (up.length < 3 || getDisplay() == null) return;
+        float right, down;
+        switch (getDisplay().getRotation()) {
+            case Surface.ROTATION_90: right = up[1]; down = up[0]; break;
+            case Surface.ROTATION_180: right = up[0]; down = -up[1]; break;
+            case Surface.ROTATION_270: right = -up[1]; down = -up[0]; break;
+            default: right = -up[0]; down = up[1]; break;
+        }
+        nativeGravity(nativeHandle, right, down, up[2]);
     }
 
     @Override
@@ -476,6 +493,7 @@ public class ValdiGlassSurfaceView extends SurfaceView
     private native void nativeSetKeyboardInset(long handle, int pxBottom);
     private native void nativeSetReducedMotion(long handle, boolean reduced);
     private native void nativeSetDarkMode(long handle, boolean dark);
+    private native void nativeGravity(long handle, float x, float y, float z);
     private native void nativeTouch(long handle, int action, float pxX, float pxY, long eventTimeMs);
     private native void nativeTextInputUpdate(long handle, String text, int selStart, int selEnd, int compStart, int compEnd);
     private native boolean nativeTextInputCommit(long handle);

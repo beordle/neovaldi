@@ -2,7 +2,58 @@
 import { Component } from 'valdi_core/src/Component';
 import { Distinct, GlassAnimatedEffectViewModel, GlassEffectImage, GlassEffectPackage, GlassEffectSurface, GlassEffectViewModel } from './GlassEffect';
 
-const DISSOLVE: GlassEffectPackage = { id: 3517145194, animated: false, reducedMotionTime: 0 };
+const CARD_PACK: GlassEffectPackage = { id: 1566271793, animated: false, reducedMotionTime: 0, senses: 3 };
+const CARD_PACK_OPENING = ['tear', 'slash', 'burst', 'burn', 'peel'] as const;
+
+export interface CardPackParams {
+  /** What it shows: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
+  image?: GlassEffectImage;
+  /** 包装颜色; #6A4CF0 unless given. */
+  color?: string;
+  /** 透出的光; #FFD84A unless given. */
+  color2?: string;
+  /** 打开方式: 撕开, 斩开, 爆开, 烧开, 剥开; tear unless given. */
+  opening?: 'tear' | 'slash' | 'burst' | 'burn' | 'peel';
+  /** 打开进度, 0 to 1; 0 unless given. */
+  progress?: number;
+  /** 四周留空, 1 to 3; 1.8 unless given. */
+  room?: number;
+  /** 从哪里打开（横）, 0 to 1; 0.5 unless given. */
+  originX?: number;
+  /** 从哪里打开（竖）, 0 to 1; 0.5 unless given. */
+  originY?: number;
+  /** 斩开的角度, -3.15 to 3.15; -0.6 unless given. */
+  angle?: number;
+}
+
+export interface CardPackViewModel extends GlassEffectViewModel, CardPackParams {}
+
+/** That no parameter has the name of something every effect takes. */
+export type CardPackOwnNames = Distinct<Extract<keyof CardPackParams, keyof GlassEffectViewModel>>;
+
+/** A foil pack that is torn, cut, blown apart, burned or peeled open. */
+export class CardPack extends Component<CardPackViewModel> {
+  onRender(): void {
+    const { children, image, color = '#6A4CF0', color2 = '#FFD84A', opening = 'tear', progress = 0, room = 1.8, originX = 0.5, originY = 0.5, angle = -0.6, ...surface } = this.viewModel;
+    <GlassEffectSurface
+      {...surface}
+      effect={CARD_PACK}
+      images={[image]}
+      effectColor0={color}
+      effectColor1={color2}
+      effectParam8={CARD_PACK_OPENING.indexOf(opening)}
+      effectParam9={progress}
+      effectParam10={room}
+      effectParam11={originX}
+      effectParam12={originY}
+      effectParam13={angle}
+    >
+      <slot />
+    </GlassEffectSurface>;
+  }
+}
+
+const DISSOLVE: GlassEffectPackage = { id: 3517145194, animated: false, reducedMotionTime: 0, senses: 0 };
 
 export interface DissolveParams {
   /** What it shows: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
@@ -45,7 +96,7 @@ export class Dissolve extends Component<DissolveViewModel> {
   }
 }
 
-const FLUID_GRADIENT: GlassEffectPackage = { id: 1835774252, animated: true, reducedMotionTime: 0 };
+const FLUID_GRADIENT: GlassEffectPackage = { id: 1835774252, animated: true, reducedMotionTime: 0, senses: 0 };
 
 export interface FluidGradientParams {
   /** 颜色 1; #6B8CFF unless given. */
@@ -83,6 +134,80 @@ export class FluidGradient extends Component<FluidGradientViewModel> {
       effectColor4={color5}
       effectParam20={distortion}
       effectParam21={swirl}
+    >
+      <slot />
+    </GlassEffectSurface>;
+  }
+}
+
+const HOLO_CARD: GlassEffectPackage = { id: 573192936, animated: false, reducedMotionTime: 0, senses: 3 };
+const HOLO_CARD_FINISH = ['aurora', 'shatter', 'galaxy', 'gold', 'prism'] as const;
+
+export interface HoloCardParams {
+  /** What it shows: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
+  image?: GlassEffectImage;
+  /** 工艺: 极光, 碎镜, 星河, 鎏金, 棱镜; aurora unless given. */
+  finish?: 'aurora' | 'shatter' | 'galaxy' | 'gold' | 'prism';
+  /** 闪光强度, 0 to 1; 0.8 unless given. */
+  shine?: number;
+  /** 扫光, 0 to 1; 0 unless given. */
+  sweep?: number;
+}
+
+export interface HoloCardViewModel extends GlassEffectViewModel, HoloCardParams {}
+
+/** That no parameter has the name of something every effect takes. */
+export type HoloCardOwnNames = Distinct<Extract<keyof HoloCardParams, keyof GlassEffectViewModel>>;
+
+/** A picture printed on foil, whose colours run as the card is leaned or touched. */
+export class HoloCard extends Component<HoloCardViewModel> {
+  onRender(): void {
+    const { children, image, finish = 'aurora', shine = 0.8, sweep = 0, ...surface } = this.viewModel;
+    <GlassEffectSurface
+      {...surface}
+      effect={HOLO_CARD}
+      images={[image]}
+      effectParam0={HOLO_CARD_FINISH.indexOf(finish)}
+      effectParam1={shine}
+      effectParam2={sweep}
+    >
+      <slot />
+    </GlassEffectSurface>;
+  }
+}
+
+const LIGHT_BURST: GlassEffectPackage = { id: 2473630838, animated: true, reducedMotionTime: 2, senses: 0 };
+
+export interface LightBurstParams {
+  /** 光的颜色; #FFD36A unless given. */
+  color?: string;
+  /** 外圈颜色; #8F7BFF unless given. */
+  color2?: string;
+  /** 光芒, 0 to 1; 0.8 unless given. */
+  rays?: number;
+  /** 火花, 0 to 1; 0.8 unless given. */
+  sparks?: number;
+  /** 爆开, 0 to 1; 0 unless given. */
+  burst?: number;
+}
+
+export interface LightBurstViewModel extends GlassAnimatedEffectViewModel, LightBurstParams {}
+
+/** That no parameter has the name of something every effect takes. */
+export type LightBurstOwnNames = Distinct<Extract<keyof LightBurstParams, keyof GlassAnimatedEffectViewModel>>;
+
+/** Rays that turn behind something precious, a ring that bursts from it and sparks that rise. */
+export class LightBurst extends Component<LightBurstViewModel> {
+  onRender(): void {
+    const { children, color = '#FFD36A', color2 = '#8F7BFF', rays = 0.8, sparks = 0.8, burst = 0, ...surface } = this.viewModel;
+    <GlassEffectSurface
+      {...surface}
+      effect={LIGHT_BURST}
+      effectColor0={color}
+      effectColor1={color2}
+      effectParam8={rays}
+      effectParam9={sparks}
+      effectParam10={burst}
     >
       <slot />
     </GlassEffectSurface>;

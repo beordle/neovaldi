@@ -1117,6 +1117,11 @@ void SceneWriter::drawEffect(const DrawnLayer& d) {
     e.clip_id = d.at.clip;
     e.effect = opt.effect_id;
     e.time_sec = opt.effect_time;
+    e.touch_on = opt.effect_touch_on;
+    e.touch_x = opt.effect_touch.x;
+    e.touch_y = opt.effect_touch.y;
+    e.tilt_x = opt.effect_tilt.x;
+    e.tilt_y = opt.effect_tilt.y;
     for (uint32_t i = 0; i < valdi_glass::kEffectParamVectors; ++i) {
         const auto& v = opt.effect_params[i];
         e.params[i][0] = v.r;

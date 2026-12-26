@@ -665,7 +665,7 @@ export class Report {
  * has any, are the ones to try. `frameMs` is the time the page thinks passes from frame to frame: a
  * screen that takes long to draw is tried with fewer of them. Ends the process with 1 if any step fails.
  */
-export async function trySections(script, sections, { baseUrl, outDir, screen, only, frameMs = 34 }) {
+export async function trySections(script, sections, { baseUrl, outDir, screen, only, frameMs = 34, query = '' }) {
   const failures = [];
   const browser = await launchBrowser();
   // One at a time: the software renderer takes every core there is.
@@ -673,7 +673,7 @@ export async function trySections(script, sections, { baseUrl, outDir, screen, o
     if (only.length > 0 && !only.includes(name)) {
       continue;
     }
-    const session = await Session.open(browser, baseUrl, PHONE, { outDir, query: `screen=${screen}`, frameMs });
+    const session = await Session.open(browser, baseUrl, PHONE, { outDir, query: `screen=${screen}${query}`, frameMs });
     let count = 0;
     let last = 'opening';
     try {

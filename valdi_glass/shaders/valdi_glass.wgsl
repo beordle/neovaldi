@@ -318,8 +318,10 @@ struct EffectInstance {
     image_places: array<vec4<f32>, 2>,
     image_serial: u32,
     image2_serial: u32,
+    touch_on: f32,
     _pad0: u32,
-    _pad1: u32,
+    touch: vec2<f32>,
+    tilt: vec2<f32>,
 };
 
 fn quad_corner(vid: u32) -> vec2<f32> {
@@ -2266,6 +2268,8 @@ struct EffectInput {
     size: vec2<f32>,  // of the effect, in points
     time: f32,        // seconds
     pixel: vec2<f32>, // the size of a pixel of the screen, in uv
+    touch: vec3<f32>, // where a finger or the pointer is, or last was, in uv, and in z how much it is there: 0 to 1
+    tilt: vec2<f32>,  // how far the device leans, -1 to 1: positive where the right side, or the bottom, is lower
 };
 
 // Of the instance being drawn: where in their textures its images are, and whether each is there.
@@ -2353,6 +2357,8 @@ fn effect_fs(in: EffectOut) -> @location(0) vec4<f32> {
     point.size = size;
     point.time = e.time_sec;
     point.pixel = vec2<f32>(aa) / size;
+    point.touch = vec3<f32>(e.touch, e.touch_on);
+    point.tilt = e.tilt;
     effect_image_places = e.image_places;
     effect_has_image = vec2<bool>(e.image_serial != 0u, e.image2_serial != 0u);
     let col = effect(point, effect_params(e.params));

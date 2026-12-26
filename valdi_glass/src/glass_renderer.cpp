@@ -76,6 +76,7 @@ struct FrameBuffers {
     RhiBufferHandle var_blurs{};
     RhiBufferHandle meshes{};
     RhiBufferHandle gradients{};
+    RhiBufferHandle effects{};
 };
 
 struct ScopedArea {
@@ -583,8 +584,11 @@ private:
                     if (on_screen(q, vw, vh)) return true;
                 }
                 return false;
-            // No pipeline draws an effect here yet (docs/effects.md, stage 3): see draw_batch.
-            case BatchKind::Effect: return false;
+            case BatchKind::Effect:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.effects.size(); ++k) {
+                    if (on_screen(scene.effects[b.offset + k], vw, vh)) return true;
+                }
+                return false;
             case BatchKind::Gradient:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
                     const auto& g = scene.gradients[b.offset + k];
@@ -658,7 +662,13 @@ private:
                     if (r.w > 0.0f && rect_overlaps(r, target)) return true;
                 }
                 return false;
-            case BatchKind::Effect: return false;
+            case BatchKind::Effect:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.effects.size(); ++k) {
+                    const auto& e = scene.effects[b.offset + k];
+                    Rect r = clamp_rect_to_clip(turned_bounds({e.x, e.y, e.w, e.h}, e.rotation), e.clip_id, scene.clips);
+                    if (r.w > 0.0f && rect_overlaps(r, target)) return true;
+                }
+                return false;
             case BatchKind::Gradient:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
                     const auto& g = scene.gradients[b.offset + k];
@@ -968,7 +978,10 @@ private:
                     if (b.offset + b.count <= scene.quads.size())
                         hash_bytes(h, &scene.quads[b.offset], b.count * sizeof(QuadInstance));
                     break;
-                case BatchKind::Effect: break;
+                case BatchKind::Effect:
+                    if (b.offset + b.count <= scene.effects.size())
+                        hash_bytes(h, &scene.effects[b.offset], b.count * sizeof(EffectInstance));
+                    break;
                 case BatchKind::Gradient:
                     if (b.offset + b.count <= scene.gradients.size())
                         hash_bytes(h, &scene.gradients[b.offset], b.count * sizeof(GradientInstance));
@@ -1077,7 +1090,13 @@ private:
                         const auto& q = scene.quads[b.offset + k]; acc(q.x, q.y, q.w, q.h, 6.0f);
                     }
                     break;
-                case BatchKind::Effect: break;
+                case BatchKind::Effect:
+                    for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.effects.size(); ++k) {
+                        const auto& e = scene.effects[b.offset + k];
+                        const Rect r = turned_bounds({e.x, e.y, e.w, e.h}, e.rotation);
+                        acc(r.x, r.y, r.w, r.h, 4.0f);
+                    }
+                    break;
                 case BatchKind::Gradient:
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
                         const auto& g = scene.gradients[b.offset + k]; acc(g.x, g.y, g.w, g.h, 4.0f);
@@ -1320,16 +1339,36 @@ private:
             enc.set_fragment_buffer(1, bufs.gradients, 0);
             enc.set_fragment_texture(0, atlas_tex_);
             enc.draw(6, b.count, b.offset);
-        } else if (b.kind == BatchKind::Effect && !reported_effects_) {
-            reported_effects_ = true;
-            std::fprintf(stderr, "[valdi_glass] effect packages are not drawn by the native renderer yet\n");
+        } else if (b.kind == BatchKind::Effect) {
+            if (b.offset >= scene.effects.size()) return;
+            const uint32_t effect = scene.effects[b.offset].effect;
+            const RhiPipelineHandle pipeline = dev_->get_effect_pipeline(effect);
+            if (!pipeline) {
+                if (unknown_effects_.insert(effect).second) {
+                    std::fprintf(stderr, "[valdi_glass] the scene has effect %08x, which is not in this build\n", effect);
+                }
+                return;
+            }
+            enc.set_pipeline(pipeline);
+            enc.set_vertex_buffer(1, bufs.effects, 0);
+            enc.set_fragment_buffer(1, bufs.effects, 0);
+            // An image that has no texture has a place of no size, which the shader reads as clear.
+            enc.set_fragment_texture(0, effect_image(b.image_texture));
+            enc.set_fragment_texture(1, effect_image(b.image2_texture));
+            enc.draw(6, b.count, b.offset);
         }
+    }
+
+    // What an image of an effect is drawn from: its own texture, or the colour atlas.
+    RhiTextureHandle effect_image(uint32_t image_texture) const {
+        const auto found = image_textures_.find(image_texture);
+        return found == image_textures_.end() ? color_atlas_tex_ : found->second;
     }
 
     // The scene's instance arrays as GPU buffers for one frame. `owned` receives the handles to
     // destroy once the frame is recorded.
     FrameBuffers upload_frame_buffers(const GlassScene& scene, std::vector<RhiBufferHandle>& owned) {
-        owned.reserve(10);
+        owned.reserve(11);
         auto make_buf = [&](const void* data, size_t bytes) -> RhiBufferHandle {
             RhiBufferHandle h = dev_->create_buffer(data, bytes);
             owned.push_back(h);
@@ -1346,6 +1385,7 @@ private:
             make_buf(scene.var_blurs.data(),    scene.var_blurs.size() * sizeof(VariableBlurInstance)),
             make_buf(scene.mesh_grads.data(),   scene.mesh_grads.size() * sizeof(MeshGradientInstance)),
             make_buf(scene.gradients.data(),    scene.gradients.size() * sizeof(GradientInstance)),
+            make_buf(scene.effects.data(),      scene.effects.size() * sizeof(EffectInstance)),
         };
     }
 
@@ -2306,7 +2346,7 @@ private:
     RhiPixelFormat scene_fmt_ = RhiPixelFormat::RGBA16Float;
     FramePlanStats plan_stats_{};
     std::unordered_map<uint64_t, RhiTextureHandle> ext_textures_;
-    bool reported_effects_ = false;    // that a scene has effects, which are not drawn
+    std::unordered_set<uint32_t> unknown_effects_; // those a scene had that are not in this build, reported once
     std::unordered_map<uint32_t, RhiTextureHandle> image_textures_; // By ImageTextures::Texture::id.
 };
 

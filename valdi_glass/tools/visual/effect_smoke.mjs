@@ -2,7 +2,8 @@
  * The effect packages in the gallery's exhibit, in the wide layout, with WebGPU and with WebGL 2:
  * the exhibit asks for no frames until it is played, moves while it is, and asks for none once it
  * is paused or scrolled out of sight; the one that reads two pictures shows the first, a mixture
- * and the second, and rests at each; and the two draw the same picture.
+ * and the second, and rests at each; the card shines where the pointer is, and rests with it there;
+ * and the two draw the same picture.
  *
  *   node tools/visual/effect_smoke.mjs [baseUrl] [outDir]
  */
@@ -11,6 +12,7 @@ import { boundsOf, changedShare, DESKTOP, launchBrowser, Session, sleep } from '
 const [baseUrl = 'http://localhost:8792', outDir = '/tmp/effect_smoke'] = process.argv.slice(2);
 const TITLE = 'Effect · 流体渐变';
 const DISSOLVE = 'Effect · 溶解转场';
+const HOLO = 'Effect · 全息卡片';
 const PANE = { x: 700, y: 400 };
 
 const framesDrawn = (s) => s.page.evaluate(() => document.querySelector('canvas').valdiGlassRhi.lastPlan.frame);
@@ -37,6 +39,7 @@ async function bringIntoSight(s, name = TITLE) {
 const failures = [];
 const pictures = {};
 const halves = {};
+const cards = {};
 const browser = await launchBrowser();
 for (const gpu of ['webgpu', 'webgl2']) {
   const s = await Session.open(browser, baseUrl, DESKTOP, { outDir, query: gpu === 'webgl2' ? 'gpu=webgl2' : '' });
@@ -84,6 +87,21 @@ for (const gpu of ['webgpu', 'webgl2']) {
     }
     halves.area = picture; // The other effect was paused at a moment of its own.
     halves[gpu] = half;
+
+    await bringIntoSight(s, HOLO);
+    await s.tap('星河');
+    await atRest(s, 'before the card is touched');
+    const alone = await s.shot(`${gpu}-6-card`);
+    const above = await s.find('星河');
+    const card = boundsOf([{ x: PANE.x - 60, y: above.y + 60, w: 120, h: 180 }]);
+    await s.page.mouse.move(PANE.x + 40, above.y + 130);
+    await sleep(1500);
+    await atRest(s, 'with the pointer still on the card');
+    const lit = await s.shot(`${gpu}-7-card-lit`);
+    const shone = changedShare(alone, lit, card);
+    if (shone < 0.2) throw new Error(`only ${(shone * 100).toFixed(1)}% of the card changed under the pointer`);
+    cards.area = card;
+    cards[gpu] = lit;
     console.log('ok  ', gpu);
   } catch (error) {
     failures.push(`${gpu}: ${error.message}`);
@@ -94,10 +112,10 @@ for (const gpu of ['webgpu', 'webgl2']) {
 }
 await browser.close();
 
-for (const { webgpu, webgl2, area } of [pictures, halves]) {
+for (const { webgpu, webgl2, area } of [pictures, halves, cards]) {
   if (!webgpu || !webgl2) continue;
   const differs = changedShare(webgpu, webgl2, area);
-  console.log(`WebGPU and WebGL 2 differ in ${(differs * 100).toFixed(3)}% of ${area ? 'the mixture' : 'the page'}`);
+  console.log(`WebGPU and WebGL 2 differ in ${(differs * 100).toFixed(3)}% of ${area ? 'the effect' : 'the page'}`);
   if (differs > 0.001) failures.push('WebGPU and WebGL 2 draw different pictures');
 }
 if (failures.length > 0) {

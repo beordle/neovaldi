@@ -18,6 +18,7 @@ cc_library(
         "src/text_atlas.cpp",
     ],
     hdrs = [
+        "include/valdi_glass/device_tilt.hpp",
         "include/valdi_glass/emoji_clusters.hpp",
         "include/valdi_glass/emoji_sprites.hpp",
         "include/valdi_glass/external_texture.hpp",

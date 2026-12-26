@@ -5,7 +5,7 @@ import { ClipRect, EffectInstance, FrameUniforms } from '/engine/scene_abi.mjs';
 import { effectProgram } from '/engine/shader_stages.mjs';
 
 const $ = (id) => document.getElementById(id);
-const WIDTH = 360, HEIGHT = 240, RADIUS = 24, SCALE = 2; // points, and pixels to one
+const RADIUS = 24, SCALE = 2; // points, and pixels to one
 const PICTURE_SIDE = 1024;
 const json = async (url) => {
   const response = await fetch(url);
@@ -32,15 +32,32 @@ async function pixelsOf(url) {
 }
 
 class Lab {
-  constructor(device, pictures) {
+  constructor(device, pictures, canvas, [width, height]) {
     this.device = device;
+    this.width = width;
+    this.height = height;
     this.pictures = pictures;
     this.textures = [null, null];
     this.time = 0;
     this.playing = false;
-    this.target = device.createTarget(WIDTH * SCALE, HEIGHT * SCALE, { format: 'rgba16float' });
+    this.target = device.createTarget(width * SCALE, height * SCALE, { format: 'rgba16float' });
     this.blank = device.createTexture(1, 1, 'rgba8unorm-srgb');
     device.writeTexture(this.blank, 0, 1, new Uint8Array(4), 0);
+    // What the effect goes by: the pointer over it, and two sliders for how the device is held. The
+    // engine has it follow them by degrees; here it is there at once.
+    this.touch = [0.5, 0.5, 0];
+    this.tilt = [0, 0];
+    const at = (event) => {
+      const box = canvas.getBoundingClientRect();
+      this.touch = [(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, 1];
+      this.changed();
+    };
+    canvas.addEventListener('pointermove', at);
+    canvas.addEventListener('pointerdown', at);
+    canvas.addEventListener('pointerleave', () => {
+      this.touch[2] = 0;
+      this.changed();
+    });
   }
 
   get values() {
@@ -59,9 +76,14 @@ class Lab {
     this.lastFrame = null;
     $('summary').textContent = effect.about.summary;
     this.buildControls();
-    await Promise.all(effect.images.map((_, slot) => this.usePicture(slot, this.pictures[slot % this.pictures.length].url)));
+    await Promise.all(effect.images.map((_, slot) => this.usePicture(slot, this.pictures[this.firstPicture(slot)].url)));
     await this.reportCompilation();
     this.changed();
+  }
+
+  firstPicture(slot) {
+    const wanted = this.pictures.findIndex(({ name }) => slot === 0 && name === this.effect.about.preview?.picture);
+    return wanted >= 0 ? wanted : slot % this.pictures.length;
   }
 
   // The errors of the author's own file, by its lines.
@@ -83,8 +105,8 @@ class Lab {
     const texture = this.device.createTexture(width, height, 'rgba8unorm-srgb');
     this.device.writeTexture(texture, 0, height, bytes, 0);
     // It covers the effect, as in the engine (SceneWriter::drawEffect).
-    const scale = Math.max(WIDTH / width, HEIGHT / height);
-    const u = WIDTH / (width * scale) / 2, v = HEIGHT / (height * scale) / 2;
+    const scale = Math.max(this.width / width, this.height / height);
+    const u = this.width / (width * scale) / 2, v = this.height / (height * scale) / 2;
     this.textures[slot] = { texture, place: [0.5 - u, 0.5 - v, 0.5 + u, 0.5 + v] };
     this.changed();
   }
@@ -102,6 +124,19 @@ class Lab {
       controls.append(element);
     };
     for (const param of this.effect.params) {
+      if (param.type === 'choice') {
+        const select = document.createElement('select');
+        select.name = param.name;
+        for (const [option, label] of Object.entries(param.options)) select.add(new Option(label, option));
+        select.value = this.valueOf(param);
+        select.addEventListener('change', () => {
+          this.values[param.name] = select.value;
+          keep();
+          this.changed();
+        });
+        row(param.label, select);
+        continue;
+      }
       const input = document.createElement('input');
       const output = document.createElement('output');
       input.name = param.name;
@@ -125,7 +160,7 @@ class Lab {
       this.pictures.forEach((picture, i) => select.add(new Option(picture.name, String(i))));
       select.add(new Option('不放图片', 'none'));
       select.add(new Option('选择本地图片…', 'file'));
-      select.value = String(slot % this.pictures.length);
+      select.value = String(this.firstPicture(slot));
       select.addEventListener('change', () => {
         if (select.value === 'file') {
           const input = document.createElement('input');
@@ -142,6 +177,18 @@ class Lab {
       });
       row(slot === 0 ? '图片' : '第二张图片', select);
     });
+    if (this.effect.about.inputs.includes('tilt')) {
+      ['手机左右倾斜', '手机前后倾斜'].forEach((label, axis) => {
+        const input = document.createElement('input');
+        Object.assign(input, { type: 'range', name: `tilt${axis}`, min: -1, max: 1, step: 0.01 });
+        input.value = this.tilt[axis];
+        input.addEventListener('input', () => {
+          this.tilt[axis] = Number(input.value);
+          this.changed();
+        });
+        row(label, input);
+      });
+    }
     if (this.effect.about.animated) {
       const button = document.createElement('button');
       const say = () => (button.textContent = this.playing ? '暂停' : '播放');
@@ -160,23 +207,29 @@ class Lab {
     const { name, params, images } = this.effect;
     const title = name.replace(/(^|_)(\w)/g, (_, __, c) => c.toUpperCase());
     const set = params.filter((p) => this.valueOf(p) !== p.default)
-      .map((p) => (p.type === 'color' ? `${p.name}="${this.valueOf(p)}"` : `${p.name}={${this.valueOf(p)}}`));
-    return `<${[title, 'width="100%"', `height={${HEIGHT}}`, `borderRadius={${RADIUS}}`, ...images.map((image) => `${image}={${image}}`), ...set].join(' ')} />`;
+      .map((p) => (p.type !== 'float' ? `${p.name}="${this.valueOf(p)}"` : `${p.name}={${this.valueOf(p)}}`));
+    return `<${[title, 'width="100%"', `height={${this.height}}`, `borderRadius={${RADIUS}}`, ...images.map((image) => `${image}={${image}}`), ...set].join(' ')} />`;
   }
 
   instance() {
     const f32 = new Float32Array(EffectInstance.WORDS), u32 = new Uint32Array(f32.buffer);
-    f32.set([0, 0, WIDTH, HEIGHT]);
+    f32.set([0, 0, this.width, this.height]);
     for (const param of this.effect.params) {
       const value = this.valueOf(param);
       const at = EffectInstance.PARAMS + param.slot;
       if (param.type === 'color') f32.set([1, 3, 5].map((i) => linear(parseInt(value.slice(i, i + 2), 16) / 255)).concat(1), at);
-      else f32[at] = value;
+      else f32[at] = param.type === 'choice' ? Object.keys(param.options).indexOf(value) : value;
     }
     f32[EffectInstance.RADIUS] = RADIUS;
     f32[EffectInstance.SQUIRCLE_N] = 4;
     f32[EffectInstance.OPACITY] = 1;
     f32[EffectInstance.TIME_SEC] = this.time;
+    const { inputs } = this.effect.about;
+    if (inputs.includes('touch')) {
+      f32.set(this.touch.slice(0, 2), EffectInstance.TOUCH_X);
+      f32[EffectInstance.TOUCH_ON] = this.touch[2];
+    }
+    if (inputs.includes('tilt')) f32.set(this.tilt, EffectInstance.TILT_X);
     u32[EffectInstance.EFFECT] = this.effect.id;
     this.textures.forEach((picture, slot) => {
       if (!picture) return;
@@ -189,9 +242,9 @@ class Lab {
   draw(times = 1) {
     const { device } = this;
     const frame = new Float32Array(FrameUniforms.WORDS);
-    frame.set([WIDTH, HEIGHT, 1 / WIDTH, 1 / HEIGHT, SCALE]);
+    frame.set([this.width, this.height, 1 / this.width, 1 / this.height, SCALE]);
     const clip = new Float32Array(ClipRect.WORDS);
-    clip.set([0, 0, WIDTH, HEIGHT, 0, 4]);
+    clip.set([0, 0, this.width, this.height, 0, 4]);
     device.beginFrame();
     const bindings = {
       uniforms: device.uniforms(frame),
@@ -239,7 +292,7 @@ class Lab {
     };
     const one = await took(1), many = await took(1 + MANY);
     const ms = Math.max(0, many - one) / MANY;
-    $('cost').textContent = `这台电脑上画一次约 ${ms.toFixed(2)} 毫秒（${WIDTH * SCALE}×${HEIGHT * SCALE} 像素）；手机要以真机为准`;
+    $('cost').textContent = `这台电脑上画一次约 ${ms.toFixed(2)} 毫秒（${this.width * SCALE}×${this.height * SCALE} 像素）；手机要以真机为准`;
   }
 }
 
@@ -248,18 +301,19 @@ async function start() {
   const [{ packages, problems }, pictures] = await Promise.all([json('/packages.json'), json('/pictures.json')]);
   if (problems.length > 0) $('problems').append(`${problems.join('\n')}\n`);
   if (packages.length === 0) throw new Error('effects/ 里没有能读的特效包');
+  const first = packages.find(({ name }) => name === kept.effect) ?? packages[0];
+  const size = first.about.preview?.size ?? [360, 240];
   const canvas = $('canvas');
-  canvas.width = WIDTH * SCALE;
-  canvas.height = HEIGHT * SCALE;
-  canvas.style.width = `${WIDTH}px`;
+  canvas.width = size[0] * SCALE;
+  canvas.height = size[1] * SCALE;
+  canvas.style.width = `${size[0]}px`;
   const device = await WebGpuDevice.open(canvas, '/engine/valdi_glass.wgsl');
   if (!device) throw new Error('这个浏览器没有 WebGPU，请用新版 Chrome 或 Edge 打开');
 
   kept.values ??= {};
-  const lab = new Lab(device, pictures);
+  const lab = new Lab(device, pictures, canvas, size);
   const select = $('effect');
   for (const { name } of packages) select.add(new Option(name, name));
-  const first = packages.find(({ name }) => name === kept.effect) ?? packages[0];
   select.value = first.name;
   select.addEventListener('change', () => {
     kept.effect = select.value;

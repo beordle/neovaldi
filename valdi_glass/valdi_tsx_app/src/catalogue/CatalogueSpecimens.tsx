@@ -52,14 +52,20 @@ import {
 import {
   AURORA_SPECIMEN_HEIGHT,
   AuroraSpecimen,
+  CARD_PACK_SPECIMEN_HEIGHT,
+  CardPackSpecimen,
   DISSOLVE_SPECIMEN_HEIGHT,
   DissolveSpecimen,
   FLUID_GRADIENT_SPECIMEN_HEIGHT,
   FluidGradientSpecimen,
+  HOLO_CARD_SPECIMEN_HEIGHT,
+  HoloCardSpecimen,
   ICE_SHEET_SPECIMEN_HEIGHT,
   IceSheetSpecimen,
   LIGHT_BEAM_SPECIMEN_HEIGHT,
+  LIGHT_BURST_SPECIMEN_HEIGHT,
   LightBeamSpecimen,
+  LightBurstSpecimen,
 } from './specimens/NatureSpecimens';
 import {
   GLASS_LOUPE_SLIDER_SPECIMEN_HEIGHT,
@@ -193,6 +199,27 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <DissolveSpecimen />;
+    },
+  },
+  HoloCard: {
+    height: HOLO_CARD_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <HoloCardSpecimen />;
+    },
+  },
+  CardPack: {
+    height: CARD_PACK_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <CardPackSpecimen />;
+    },
+  },
+  LightBurst: {
+    height: LIGHT_BURST_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <LightBurstSpecimen />;
     },
   },
   LightBeam: {

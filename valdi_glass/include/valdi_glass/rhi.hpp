@@ -167,6 +167,10 @@ public:
     }
 
     virtual RhiPipelineHandle get_pipeline(RhiShaderId shader_id) = 0;
+    // The pipeline of the effect package with that id (EffectInstance::effect), made the first time it is asked
+    // for. It is found among the compiled shaders by its id (tools/compile_shaders.mjs), so a package needs no
+    // code here. Null when this build has no such package.
+    virtual RhiPipelineHandle get_effect_pipeline(uint32_t effect) = 0;
 
     // Frame lifecycle: live swapchain surface (EDR when supported) OR headless SDR PNG export.
     virtual IRhiCommandEncoder* begin_surface_frame(uint32_t px_w, uint32_t px_h, RhiTextureHandle& out_present_tex) = 0;

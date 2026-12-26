@@ -48,6 +48,9 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // What an effect can be given besides its parameters, by the names in "inputs".
 const IMAGES = ['image', 'image2'];
+const SENSES = { touch: 1, tilt: 2 }; // kEffectSenses... of scene.hpp
+
+const shouted = (name) => name.replace(/([A-Z])/g, '_$1').toUpperCase();
 
 function readPackage(root, dir, problems) {
   const report = (text) => problems.push(`effects/${dir}: ${text}`);
@@ -65,17 +68,24 @@ function readPackage(root, dir, problems) {
     report(`effect.json cannot be read: ${error.message}`);
     return null;
   }
-  const known = new Set(['name', 'summary', 'inputs', 'params', 'animated', 'reducedMotion']);
+  const known = new Set(['name', 'summary', 'inputs', 'params', 'animated', 'reducedMotion', 'preview']);
   for (const key of Object.keys(about)) if (!known.has(key)) report(`effect.json has an unknown member "${key}"`);
   if (about.name !== dir || !/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(dir)) report('"name" is the name of the directory, in snake_case');
   if (typeof about.summary !== 'string' || !about.summary || /\n|\*\//.test(about.summary)) report('"summary" says in one line what it looks like');
   const inputs = Array.isArray(about.inputs) ? about.inputs : [];
   const images = IMAGES.filter((name) => inputs.includes(name));
-  if (JSON.stringify(about.inputs) !== JSON.stringify(IMAGES.slice(0, images.length))) {
-    report('"inputs" is [], ["image"] or ["image", "image2"]: touch and tilt are not there yet');
+  const sensed = Object.keys(SENSES).filter((name) => inputs.includes(name));
+  if (JSON.stringify(about.inputs) !== JSON.stringify([...IMAGES.slice(0, images.length), ...sensed])) {
+    report('"inputs" lists what it goes by, of "image", "image2", "touch" and "tilt" and in that order; "image2" only after "image"');
   }
   if (typeof about.animated !== 'boolean') report('"animated" says whether it moves by itself');
   if (about.animated && !finite(about.reducedMotion?.time)) report('"reducedMotion.time" is the second it stands at when the person asked for less motion');
+
+  // How the lab shows it: the size in points, and which of its pictures.
+  const preview = about.preview ?? {};
+  if (preview.size !== undefined && !(Array.isArray(preview.size) && preview.size.length === 2 && preview.size.every((v) => finite(v) && v >= 40 && v <= 600))) {
+    report('"preview.size" is a width and a height in points, 40 to 600');
+  }
 
   // Colours take a vector each, numbers what is left behind them.
   const params = [];
@@ -94,8 +104,16 @@ function readPackage(root, dir, problems) {
       if (![min, max, value].every(finite) || min >= max || value < min || value > max) report(`parameter "${name}" needs numbers min <= default <= max`);
       params.push({ name, ...param, slot: next });
       next += 1;
+    } else if (param.type === 'choice') {
+      const options = Object.entries(param.options ?? {});
+      if (options.length < 2 || !options.every(([key, label]) => /^[a-z][a-zA-Z0-9]*$/.test(key) && typeof label === 'string' && label)) {
+        report(`parameter "${name}" needs "options", two or more, each a name in camelCase with its label`);
+      }
+      if (!(param.default in (param.options ?? {}))) report(`the default of "${name}" is not one of its options`);
+      params.push({ name, ...param, slot: next });
+      next += 1;
     } else {
-      report(`parameter "${name}" is neither a "float" nor a "color"`);
+      report(`parameter "${name}" is neither a "float", a "color" nor a "choice"`);
     }
   }
   if (next > PARAM_VECTORS * 4) report(`its parameters take ${next} numbers; ${PARAM_VECTORS * 4} is the most, and a colour takes 4`);
@@ -110,17 +128,29 @@ function readPackage(root, dir, problems) {
   for (const name of IMAGES) {
     if (!images.includes(name) && new RegExp(`\\b${name}\\s*\\(`).test(bare)) report(`effect.wgsl reads ${name}(), which "inputs" does not name`);
   }
+  for (const name of Object.keys(SENSES)) {
+    if (!sensed.includes(name) && new RegExp(`\\bin\\s*\\.\\s*${name}\\b`).test(bare)) report(`effect.wgsl reads in.${name}, which "inputs" does not name`);
+  }
   if (/\beffect_(?:params|vs|fs|image_places|has_image|picture\w*)\b/.test(bare)) report('effect.wgsl uses a name of the engine\'s own (effect_...)');
   checkLoops(bare, report);
-  return { name: dir, id: idOf(dir), about, params, images, source };
+  const senses = sensed.reduce((bits, name) => bits | SENSES[name], 0);
+  return { name: dir, id: idOf(dir), about, params, images, senses, source };
 }
 
-// `struct Params` and what fills it from the numbers of an instance.
+// `struct Params` and what fills it from the numbers of an instance; for a choice, the number of
+// the option, and a constant with that number for each: `finish` of "gold" is FINISH_GOLD.
+const TYPES = { color: 'vec4<f32>', float: 'f32', choice: 'u32' };
 function paramsCode({ params }) {
-  const members = params.map(({ name, type }) => `    ${name}: ${type === 'color' ? 'vec4<f32>' : 'f32'},`);
-  const values = params.map(({ type, slot }) => (type === 'color' ? `v[${slot / 4}]` : `v[${slot >> 2}].${'xyzw'[slot % 4]}`));
+  const members = params.map(({ name, type }) => `    ${name}: ${TYPES[type]},`);
+  const values = params.map(({ type, slot }) => {
+    if (type === 'color') return `v[${slot / 4}]`;
+    const number = `v[${slot >> 2}].${'xyzw'[slot % 4]}`;
+    return type === 'choice' ? `u32(${number} + 0.5)` : number;
+  });
+  const options = params.filter(({ type }) => type === 'choice').flatMap(({ name, options }) =>
+    Object.keys(options).map((option, i) => `const ${shouted(name)}_${shouted(option)}: u32 = ${i}u;`));
   return [
-    'struct Params {', ...(members.length ? members : ['    _none: f32,']), '};',
+    ...options, 'struct Params {', ...(members.length ? members : ['    _none: f32,']), '};',
     `fn effect_params(v: array<vec4<f32>, ${PARAM_VECTORS}>) -> Params { return Params(${values.length ? values.join(', ') : '0.0'}); }`,
   ].join('\n');
 }

@@ -1,6 +1,6 @@
 # 特效包
 
-> 状态：阶段 1、2 已实现（Web 两个后端；特效「流体渐变」「溶解转场」；图片输入；调试页）。标着「阶段 3 / 4」的还没有；原生渲染器遇到特效会跳过不画。
+> 状态：阶段 1、2、3 已实现（Web 两个后端、原生 Vulkan 与 Metal；图片、触摸、倾斜三类输入；五个内置特效；调试页）。Vulkan 用软件渲染验证过，Metal 和真机还没有跑过，见第 5 节。标着「阶段 4」的还没有。
 
 让业务方把一个着色器文件放进自己的模块，就能像内置控件一样使用；内置特效走的是同一条路。
 
@@ -29,7 +29,7 @@ effects/holo_card/
 
 加一个特效：放好这个目录，跑 `node valdi_glass/tools/gen_effects.mjs` 和 `node valdi_glass/tools/gen_webgl_shaders.mjs`（都需要 `naga`），再从 `glass_kit/src/index.ts` 导出生成的组件。目前包放在 `valdi_glass/effects/`；放在业务模块里是阶段 4。
 
-`effect.json`（`inputs` 目前是 `[]`、`["image"]` 或 `["image", "image2"]`，触摸与倾斜是阶段 3）：
+`effect.json`（`inputs` 依次可以有 `image`、`image2`、`touch`、`tilt`，用到哪个写哪个）：
 
 ```json
 {
@@ -38,12 +38,16 @@ effects/holo_card/
   "inputs": ["image", "touch", "tilt"],
   "params": {
     "intensity": { "type": "float", "default": 0.6, "min": 0, "max": 1, "label": "强度" },
-    "tint":      { "type": "color", "default": "#7C5CFF", "label": "主色" }
+    "tint":      { "type": "color", "default": "#7C5CFF", "label": "主色" },
+    "finish":    { "type": "choice", "options": { "aurora": "极光", "gold": "鎏金" }, "default": "aurora", "label": "工艺" }
   },
   "animated": false,
-  "reducedMotion": { "time": 0 }
+  "reducedMotion": { "time": 0 },
+  "preview": { "size": [270, 378], "picture": "闪卡" }
 }
 ```
+
+`choice` 是几个里选一个：TSX 里写名字（`finish="gold"`，写错编译失败），着色器里是 `u32`，和生成的常量比较（`p.finish == FINISH_GOLD`）。`preview` 只给调试页用：框多大、先放哪张图。
 
 `effect.wgsl` 只有一个入口，`Params` 由 `effect.json` 生成，不手写：
 
@@ -63,8 +67,8 @@ fn effect(in: EffectInput, p: Params) -> vec4<f32> {
 | `size` | 特效的大小，单位是点 |
 | `time` | 秒；不播放时不动 |
 | `pixel` | 一个设备像素有多大（以 `uv` 计），用于抗锯齿 |
-| `touch`（阶段 3） | `xy` 是图层内的 0 到 1，`z` 是按下的程度 |
-| `tilt`（阶段 3） | 设备倾斜，-1 到 1；没有传感器时为 0 |
+| `touch` | 手指或鼠标在哪里：`xy` 是图层内的 0 到 1，`z` 是在不在，0 到 1，来去都有过渡 |
+| `tilt` | 设备从拿着的姿势倾斜了多少，-1 到 1，对应 25 度；没有传感器时为 0 |
 
 另有 `image(uv)`、`image2(uv)` 两个采样函数，只有在 `inputs` 里声明了才存在。图片铺满特效的框、多出的裁掉，所以 `uv` 与 `in.uv` 同一个坐标；超出 0 到 1 取边上的颜色；没给图片或还没加载完时是全透明。
 
@@ -95,7 +99,8 @@ flowchart LR
 | 图层 | `EffectLayer`，注册为 `ValdiEffectView`。参数绑定到固定的 32 个浮点槽位（`effectParam0…31`，颜色是四个一组的 `effectColor0…7`），由生成的组件把名字对应到槽位；每个槽位可动画，所以 `GlassMotion` 的弹簧直接可用 |
 | 帧规划 | `Effect` 批次是普通的绘制，不读背景。它的绘制范围就是它的矩形，局部重绘照旧生效 |
 | 图片 | 最多两张。每张是 `EffectLayer` 的一个子图层 `EffectImageLayer`，它像普通 `<image>` 那样加载，自己不画：运行时的一个元素只能带一个资源，这样不必另写一套加载。场景构建时向图集要它的位置（`TextAtlas::place_image`，与普通图片共用图集和独立纹理），位置写进实例，纹理编号写进批次；纹理不同的不合批。对应现有的 `Texture0`、`Texture1` 绑定 |
-| RHI（阶段 3） | 固定的 `RhiShaderId` 留给引擎自己；另加 `create_effect_pipeline(...)`，返回现有的 `RhiPipelineHandle`。所有特效共用同一套绑定，不需要新的管线布局 |
+| 触摸与倾斜 | 都在 `LayerRoot` 的运动遍历里跟随，不经过 TSX，停稳了就不要新帧。只写给声明了它们的特效（`effectSenses`），所以别的特效不会因为手指动而重画 |
+| RHI | 固定的 `RhiShaderId` 留给引擎自己；特效用 `get_effect_pipeline(编号)`，第一次用到时才建管线。着色器文件按编号命名（`effect_<编号>_vs.spv`，Metal 里是同名函数），所以加一个特效不用改 C++。所有特效共用同一套绑定 |
 | Web | `web/effects.generated.mjs` 是特效表；`shader_stages.mjs` 把每个特效放进 `PROGRAMS`，两个设备文件不用为它改 |
 
 **编号是名字的哈希**（32 位 FNV-1a，由生成器算出并检查冲突）。组件直接写编号，渲染器在自己的表里查，所以引擎不需要登记处，业务模块也不用领号。表里没有的编号不画，并报告一次。
@@ -104,9 +109,11 @@ flowchart LR
 
 **时间和耗电。** 时间由 `LayerRoot` 的运动遍历推进，和液态玻璃的形变速度是同一趟，不经过 TSX。`animated: false`、`speed` 为 0、移出屏幕或被父级裁掉时不推进，也不要新帧；隔了一阵才有下一帧（例如 App 从后台回来），最多只前进 0.1 秒，画面接着原来的地方走。被别的不透明图层盖住时仍会推进。
 
-**减弱动态效果。** 时间停在 `reducedMotion.time`。
+**倾斜怎么来。** 平台只报重力在屏幕坐标里的方向（`EngineSession::gravity`），换算成倾斜归引擎（`device_tilt.hpp`）：没有固定的「端正」，以人拿着的姿势为准，倾得更远时跟着挪。`wantsGravity()` 说现在有没有看得见的特效需要它，没有就不报。Web 上 iOS 的 Safari 要人同意才给传感器，所以只在点到这样的特效时问一次。
 
-**管线创建。** 与引擎自己的管线一起在启动时建好。特效多起来以后要改成按需创建，否则会拖慢启动。
+**减弱动态效果。** 时间停在 `reducedMotion.time`；不随设备倾斜，触摸照常。
+
+**管线创建。** 原生在第一次画到时创建，不拖慢启动，代价是那一帧会长一些；WebGPU 与引擎自己的管线一起在启动时建好。
 
 **页面边缘的颜色。** `GlassScene::edge_colors` 不会运行着色器，所以全屏特效当背景时，浏览器地址栏旁边的颜色取自它下面的图层；给它垫一个相近的底色。
 
@@ -115,7 +122,7 @@ flowchart LR
 `tools/gen_effects.mjs` 把 `effect.wgsl` 套进引擎的外壳，再交给现有的翻译步骤，不另写一份：
 
 - WebGPU 用 WGSL 原文；WebGL 2 的 GLSL 由 `gen_webgl_shaders.mjs` 译出。
-- 生成时已经用 `naga` 试译 SPIR-V 和 MSL，但不留下产物；产物归阶段 3 的 `compile_shaders.mjs`。
+- 生成时已经用 `naga` 试译 SPIR-V 和 MSL，但不留下产物；产物由 `compile_shaders.mjs` 写进 `build/`，MSL 里特效自己声明的名字都加上编号作前缀，两个特效不会撞名。
 - iOS 从 MSL 再编成 `.metallib`，这一步需要 macOS。
 
 构建失败的条件：
@@ -136,7 +143,7 @@ flowchart LR
 node valdi_glass/tools/effect_lab.mjs     # 然后用新版 Chrome 或 Edge 打开 http://localhost:8790
 ```
 
-选一个特效包，页面按 `effect.json` 列出滑杆和取色器，图片可以换成本地的；下面给出带着当前参数的 TSX，可以直接复制。它读的是特效包本身，不是生成出来的文件：保存 `effect.wgsl` 或 `effect.json` 后画面自动刷新，参数留在原处，写错了显示 `effect.wgsl` 里的行号。不需要 `naga`，也不需要编译引擎；但交付前仍要跑上面的生成器，它才会检查其余平台。
+选一个特效包，页面按 `effect.json` 列出滑杆、选项和取色器，图片可以换成本地的；鼠标移到画面上就是触摸，倾斜有两根滑杆；下面给出带着当前参数的 TSX，可以直接复制。它读的是特效包本身，不是生成出来的文件：保存 `effect.wgsl` 或 `effect.json` 后画面自动刷新，参数留在原处，写错了显示 `effect.wgsl` 里的行号。不需要 `naga`，也不需要编译引擎；但交付前仍要跑上面的生成器，它才会检查其余平台。
 
 画它的是引擎自己的 WebGPU 设备和着色器外壳，所以画面与 App 里一致。包的读取和检查在 `tools/effect_packages.mjs`，与生成器是同一份。
 
@@ -146,10 +153,17 @@ node valdi_glass/tools/effect_lab.mjs     # 然后用新版 Chrome 或 Edge 打�
 |---|---|---|
 | **1**（已完成） | 特效包格式、生成器、场景、规划器、`EffectLayer`，Web 两个后端；特效「流体渐变」 | 展馆里能看到，WebGPU 与 WebGL 2 画面一致，静止时不出帧 |
 | **2**（已完成） | 图片输入；特效「溶解转场」；带滑杆的调试页，滑杆由 `effect.json` 生成 | 改着色器后刷新即可看到 |
-| **3** | 触摸与倾斜；特效「全息卡片」；Vulkan、Metal | 三个特效在真机上可用，有实测耗时 |
+| **3**（代码已完成，真机待测） | 触摸与倾斜；特效「全息卡片」「卡包」「爆光」；Vulkan、Metal；展馆里的「拆卡包」 | 特效在真机上可用，有实测耗时 |
 | **4** | `glass_effect()` Bazel 规则，业务模块可以带自己的特效包 | 引擎目录之外的一个模块用上自己的特效 |
 
-倾斜要单独接：现在 iOS 把陀螺仪换算成指针位置来移动高光（`NeoValdiMetalView.mm`），没有独立的倾斜数据；Android 与 Web 还没有接入。
+阶段 3 验证到哪里：
+
+- Web 两个后端在页面里跑过（`tools/visual/packs_smoke.mjs`、`effect_smoke.mjs`）。
+- Vulkan 用 SwiftShader 离屏画过，场景是 `tools/native_golden` 的 `ai_seq_effects`。
+- Metal 着色器只由 `naga` 译出，没有用苹果的编译器编过；`rhi_metal.mm`、iOS 与 Android 的重力接入没有编译过。这几样要在 Mac 和真机上做。
+- 没有任何真机耗时。
+
+「拆卡包」（`?screen=packs`，`valdi_tsx_app/src/packs/`）是三个特效合在一起的例子：手势推动 `card_pack` 的 `progress`，卡片是 `holo_card`，背后是 `light_burst`。换成别的卡，改 `Packs.ts` 里的图片和颜色就行；展馆用的图由 `tools/card_pictures/make_card_pictures.mjs` 画出来。
 
 ## 6. 这一版不做
 
@@ -163,6 +177,7 @@ node valdi_glass/tools/effect_lab.mjs     # 然后用新版 Chrome 或 Edge 打�
 | 流体渐变 | 移植 Paper Shaders | Apache 2.0，保留 LICENSE 与 NOTICE |
 | 溶解转场 | 移植 GL Transitions | `PerlinDissolve`，作者 Rich Harris，MIT；噪声函数是自己写的，没有用原文件里的那份 |
 | 全息卡片 | 自己写 | pokemon-cards-css 是 GPL-3.0，不看、不抄它的代码 |
+| 卡包、爆光 | 自己写 | 图案和角色都是自己画的 |
 
 移植的文件在开头写明出处，并记入仓库根目录的 `THIRD_PARTY_NOTICES.md`。
 

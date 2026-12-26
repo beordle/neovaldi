@@ -1,3 +1,4 @@
+#include "valdi_glass/device_tilt.hpp"
 #include "valdi_glass/frame_plan.hpp"
 #include "valdi_glass/layer_space.hpp"
 #include "valdi_glass/tilt.hpp"
@@ -1074,6 +1075,38 @@ TEST(LayerSpaceCorners, FollowTheLayer) {
     // An instance with a rotation turns its corners itself; an upright one is given them turned.
     expect(space.corners(corners, 100, 100), 20, 10, 5, 0);
     expect(space.corners(corners, 100, 100, true), 0, 20, 10, 5);
+}
+
+TEST(LayerSpaceTest, LocalUndoesPoint) {
+    const LayerSpace space = LayerSpace{}.child({10, 20, 100, 50}, {5, 6}, {-2.0f, 0.5f}, 0.7f);
+    const Vec2 back = space.local(space.point({30, 40}));
+    EXPECT_NEAR(30, back.x, 1e-3f);
+    EXPECT_NEAR(40, back.y, 1e-3f);
+}
+
+TEST(DeviceTiltTest, CountsFromHowTheDeviceIsHeld) {
+    const auto held = [](DeviceTilt& tilt, float degrees) {
+        const float a = degrees * kPi / 180;
+        return tilt.gravity(0, std::sin(a), std::cos(a));
+    };
+    DeviceTilt tilt;
+    EXPECT_TRUE(held(tilt, 50));
+    EXPECT_FLOAT_EQ(0, tilt.tilt().y);
+    EXPECT_FALSE(held(tilt, 50.1f)); // a hand is never still
+    EXPECT_TRUE(held(tilt, 62.5f));
+    EXPECT_NEAR(0.5f, tilt.tilt().y, 1e-3f);
+    // Further than it reads, it takes what is straight along: the way back starts at once.
+    held(tilt, 100);
+    EXPECT_NEAR(1, tilt.tilt().y, 1e-3f);
+    held(tilt, 75);
+    EXPECT_NEAR(0, tilt.tilt().y, 1e-3f);
+    EXPECT_NEAR(0, tilt.tilt().x, 1e-3f);
+
+    tilt.forget();
+    tilt.gravity(0, 1, 0);
+    tilt.gravity(std::sin(0.2f), std::cos(0.2f), 0);
+    EXPECT_GT(tilt.tilt().x, 0.4f); // the right side is lower
+    EXPECT_FALSE(tilt.gravity(0, 0, 0));
 }
 
 }  // namespace

@@ -173,6 +173,7 @@ public:
             for (auto& kv : framebuffers_) vkDestroyFramebuffer(device_, kv.second, nullptr);
             for (auto& kv : render_passes_) vkDestroyRenderPass(device_, kv.second, nullptr);
             for (VkPipeline p : pipelines_) if (p) vkDestroyPipeline(device_, p, nullptr);
+            for (VkPipeline p : effect_pipelines_) if (p) vkDestroyPipeline(device_, p, nullptr);
             if (pipeline_layout_) vkDestroyPipelineLayout(device_, pipeline_layout_, nullptr);
             if (desc_set_layout_) vkDestroyDescriptorSetLayout(device_, desc_set_layout_, nullptr);
             if (linear_sampler_) vkDestroySampler(device_, linear_sampler_, nullptr);
@@ -417,6 +418,21 @@ public:
         size_t idx = static_cast<size_t>(shader_id);
         if (idx >= pipelines_.size() || !pipelines_[idx]) return {0};
         return {static_cast<uint32_t>(idx + 1)};
+    }
+
+    // Effect pipelines take the handles behind those of `pipelines_`.
+    RhiPipelineHandle get_effect_pipeline(uint32_t effect) override {
+        const auto [found, is_new] = effect_handles_.try_emplace(effect);
+        if (is_new) {
+            char vs[40], fs[40];
+            std::snprintf(vs, sizeof(vs), "effect_%08x_vs.spv", effect);
+            std::snprintf(fs, sizeof(fs), "effect_%08x_fs.spv", effect);
+            if (VkPipeline pso = make_pso(spv_dir_, vs, "effect_vs", fs, "effect_fs", kSceneFormat, true)) {
+                effect_pipelines_.push_back(pso);
+                found->second = {static_cast<uint32_t>(pipelines_.size() + effect_pipelines_.size())};
+            }
+        }
+        return found->second;
     }
 
     IRhiCommandEncoder* begin_surface_frame(uint32_t px_w, uint32_t px_h, RhiTextureHandle& out_present_tex) override {
@@ -811,8 +827,8 @@ public:
     }
 
     VkPipeline get_vk_pso(RhiPipelineHandle ph) const {
-        if (ph.id == 0 || ph.id > pipelines_.size()) return VK_NULL_HANDLE;
-        return pipelines_[ph.id - 1];
+        if (ph.id == 0 || ph.id > pipelines_.size() + effect_pipelines_.size()) return VK_NULL_HANDLE;
+        return ph.id <= pipelines_.size() ? pipelines_[ph.id - 1] : effect_pipelines_[ph.id - 1 - pipelines_.size()];
     }
 
     VkPipelineLayout pipeline_layout() const { return pipeline_layout_; }
@@ -1415,17 +1431,20 @@ private:
         return pso;
     }
 
+#ifdef __ANDROID__
+    // Mobile TBDR fast-path: hardware sRGB 32-bit targets (linear-light blending in HW,
+    // 2x less bandwidth & 4x faster ROP fillrate on Adreno/Mali vs RGBA16F!).
+    static constexpr VkFormat kSceneFormat = VK_FORMAT_R8G8B8A8_SRGB;
+#else
+    static constexpr VkFormat kSceneFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+#endif
+
     bool init_pipelines(const std::string& spv_dir) {
         auto set = [&](RhiShaderId id, const char* vs, const char* vs_ep, const char* fs, const char* fs_ep, VkFormat fmt, bool blend) {
             pipelines_[static_cast<size_t>(id)] = make_pso(spv_dir, vs, vs_ep, fs, fs_ep, fmt, blend);
         };
-#ifdef __ANDROID__
-        // Mobile TBDR fast-path: hardware sRGB 32-bit targets (linear-light blending in HW,
-        // 2x less bandwidth & 4x faster ROP fillrate on Adreno/Mali vs RGBA16F!).
-        const VkFormat scene_fmt = VK_FORMAT_R8G8B8A8_SRGB;
-#else
-        const VkFormat scene_fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
-#endif
+        spv_dir_ = spv_dir;
+        const VkFormat scene_fmt = kSceneFormat;
         set(RhiShaderId::Quad,          "quad_vs.spv",           "quad_vs",           "quad_fs.spv",           "quad_fs",           scene_fmt, true);
         set(RhiShaderId::QuadSimple,    "quad_vs.spv",           "quad_vs",           "quad_simple_fs.spv",    "quad_fs",           scene_fmt, true);
         set(RhiShaderId::Shadow,        "shadow_vs.spv",         "shadow_vs",         "shadow_fs.spv",         "shadow_fs",         scene_fmt, true);
@@ -1544,6 +1563,9 @@ private:
     VkTexObj dummy_tex_{};
 
     std::array<VkPipeline, 22> pipelines_{};
+    std::string spv_dir_;
+    std::vector<VkPipeline> effect_pipelines_;
+    std::unordered_map<uint32_t, RhiPipelineHandle> effect_handles_; // by effect; null for one that is not there
     std::unordered_map<uint64_t, VkRenderPass> render_passes_;
     std::unordered_map<uint64_t, VkFramebuffer> framebuffers_;
 

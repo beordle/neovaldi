@@ -1,5 +1,6 @@
 #pragma once
 
+#include "valdi_glass/device_tilt.hpp"
 #include "valdi_glass/frame_plan.hpp"
 #include "valdi_glass/scene.hpp"
 #include "valdi_glass/text_atlas.hpp"
@@ -112,6 +113,20 @@ public:
     void pointerHover(float xPts, float yPts);
     // The hovering pointer left the surface, or stopped being one that hovers.
     void pointerLeft();
+
+    // Which way gravity pulls, in the axes of the screen as it is shown (valdi_glass::DeviceTilt),
+    // for the effects that go by how the device is held. A host reports it only while they ask
+    // for it, so that the sensor costs nothing the rest of the time, and says when it stops.
+    void gravity(float x, float y, float z);
+    void gravityStopped();
+    enum class GravityWanted : uint32_t {
+        No = 0,
+        Yes = 1,
+        // Something that goes by it is being touched: the moment to ask the person for leave,
+        // on a platform that wants it.
+        YesAndTouched = 2,
+    };
+    GravityWanted wantsGravity() const;
 
     // --- Keyboard and focus -----------------------------------------------------------------
     // One focus for the whole session, over the accessibility tree: the element a key acts on,
@@ -303,6 +318,7 @@ private:
     // Where the hovering pointer is, while there is one.
     std::optional<snap::drawing::Point> _hoverPoint;
     CursorShape _cursor = CursorShape::Default;
+    valdi_glass::DeviceTilt _deviceTilt;
 
     std::vector<AccessibilityNode> _accessibility;
     uint32_t _accessibilityRevision = 0;

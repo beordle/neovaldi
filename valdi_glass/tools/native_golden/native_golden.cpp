@@ -647,7 +647,7 @@ GlassScene scene_glass_in_turned_clip(float turn) {
 // (ae) A picture of 1200 x 1200 pixels, larger than a sprite of the atlas holds, over `side` points:
 // a chequerboard of 8 pixels in its middle, rings of a few pixels around it and a fine frame, on
 // transparent corners. What is lost of it by reducing shows at once.
-void push_large_picture(GlassScene& s, TextAtlas& atlas, uint32_t id, float x, float y, float side) {
+std::optional<ImagePlace> place_picture(const GlassScene& s, TextAtlas& atlas, uint32_t id, float side) {
     constexpr int kSide = 1200;
     std::vector<uint8_t> px(size_t(kSide) * kSide * 4);
     for (int py = 0; py < kSide; ++py) {
@@ -663,7 +663,11 @@ void push_large_picture(GlassScene& s, TextAtlas& atlas, uint32_t id, float x, f
         }
     }
     const ImageSource image{TextAtlas::image_key(id), kSide, kSide, px.data(), size_t(kSide) * 4};
-    const auto place = atlas.place_image(image, side * s.scale_factor, side * s.scale_factor);
+    return atlas.place_image(image, side * s.scale_factor, side * s.scale_factor);
+}
+
+void push_large_picture(GlassScene& s, TextAtlas& atlas, uint32_t id, float x, float y, float side) {
+    const auto place = place_picture(s, atlas, id, side);
     if (!place) return;
     PolySpriteInstance ps{};
     ps.x = x; ps.y = y; ps.w = side; ps.h = side;
@@ -671,6 +675,46 @@ void push_large_picture(GlassScene& s, TextAtlas& atlas, uint32_t id, float x, f
     ps.squircle_n = 2.0f;
     set_atlas_place(ps, *place);
     s.push_image_sprite(ps, place->texture);
+}
+
+// Effect packages (effects/*, each by its id): one alone, one that reads a picture, `progress` of the way
+// through, one turned and faded, one that is not in the build, and a lens over the first two.
+GlassScene scene_effects(TextAtlas& atlas, float progress) {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    const auto push = [&s](uint32_t effect, Rect at, std::initializer_list<uint32_t> colors, std::initializer_list<float> values,
+                           float radius, float rotation, float opacity, const ImagePlace* picture) {
+        EffectInstance e{};
+        e.x = at.x; e.y = at.y; e.w = at.w; e.h = at.h;
+        e.effect = effect;
+        e.radius = radius;
+        e.rotation = rotation;
+        e.opacity = opacity;
+        e.time_sec = 2.0f;
+        float* to = &e.params[0][0];
+        for (uint32_t c : colors) {
+            const Vec4 v = hex_to_linear(c, 1.0f);
+            *to++ = v.r; *to++ = v.g; *to++ = v.b; *to++ = 1.0f;
+        }
+        for (float v : values) *to++ = v;
+        std::array<uint32_t, kEffectImages> images{};
+        if (picture) {
+            const float uv[4] = {picture->u0, picture->v0, picture->u1, picture->v1};
+            std::memcpy(e.image_places[0], uv, sizeof(uv));
+            e.image_serial = picture->texture != 0 ? picture->texture : picture->atlas_serial;
+            images[0] = picture->texture;
+        }
+        s.push_effect(e, images);
+    };
+    const auto picture = place_picture(s, atlas, 1, 200.0f);
+    push(0x6d6bb12cu, {20, 20, 320, 190}, {0x6B8CFF, 0xFF7AC6, 0xFFD36B, 0x7CF5D6, 0x8B5CFF}, {0.6f, 0.3f}, 24, 0.0f, 1.0f, nullptr); // fluid_gradient
+    push(0xd1a3606au, {40, 230, 200, 200}, {0xFFB040}, {progress, 5.0f, 0.04f, 0.7f}, 20, 0.0f, 1.0f, picture ? &*picture : nullptr);   // dissolve
+    push(0x93709c76u, {190, 420, 150, 150}, {0xFFD84A, 0x8F7BFF}, {0.6f, 0.6f, 0.3f}, 0, 0.5f, 0.7f, nullptr);                          // light_burst
+    push(1u, {20, 460, 100, 100}, {}, {}, 0, 0.0f, 1.0f, nullptr);
+    const uint32_t g = s.push_glass_bg(glass(120, 160, 160, 110, 40));
+    s.push_glass_fg(g);
+    return s;
 }
 
 // One picture `side` points wide with glass over it, and the same picture as a thumbnail.
@@ -1516,6 +1560,11 @@ std::vector<Sequence> all_sequences() {
     s.push_back({"ae_seq_large_pictures_bounded",
                  {{"f1", {}, Before::Nothing, large_pictures(false)}, {"f2_other", {}, Before::Nothing, large_pictures(true)},
                   {"f3_same", {}, Before::Nothing, large_pictures(true)}}});
+    const auto effects = [](float progress) {
+        return [=](TextAtlas& atlas) { return scene_effects(atlas, progress); };
+    };
+    s.push_back({"ai_seq_effects",
+                 {{"f1", {}, Before::Nothing, effects(0.3f)}, {"f2_on", {}, Before::Nothing, effects(0.6f)}, {"f3_same", {}, Before::Nothing, effects(0.6f)}}});
     return s;
 }
 

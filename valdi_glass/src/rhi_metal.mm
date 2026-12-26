@@ -206,6 +206,21 @@ public:
         return {static_cast<uint32_t>(idx + 1)};
     }
 
+    // Effect pipelines take the handles behind those of `pipelines_`.
+    RhiPipelineHandle get_effect_pipeline(uint32_t effect) override {
+        const auto [found, is_new] = effect_handles_.try_emplace(effect);
+        if (is_new) {
+            NSString* vs = [NSString stringWithFormat:@"effect_%08x_vs", effect];
+            NSString* fs = [NSString stringWithFormat:@"effect_%08x_fs", effect];
+            const bool there = library_ && [library_.functionNames containsObject:vs] && [library_.functionNames containsObject:fs];
+            if (id<MTLRenderPipelineState> pso = there ? make_pso(library_, vs, fs, MTLPixelFormatRGBA16Float, true) : nil) {
+                effect_pipelines_.push_back(pso);
+                found->second = {static_cast<uint32_t>(pipelines_.size() + effect_pipelines_.size())};
+            }
+        }
+        return found->second;
+    }
+
     IRhiCommandEncoder* begin_surface_frame(uint32_t px_w, uint32_t px_h, RhiTextureHandle& out_present_tex) override {
         if (!layer_) return nullptr;
         dispatch_semaphore_wait(in_flight_sem_, DISPATCH_TIME_FOREVER);
@@ -316,8 +331,8 @@ public:
         return (it != textures_.end()) ? it->second : nil;
     }
     id<MTLRenderPipelineState> get_pso(RhiPipelineHandle h) const {
-        if (h.id == 0 || h.id > pipelines_.size()) return nil;
-        return pipelines_[h.id - 1];
+        if (h.id == 0 || h.id > pipelines_.size() + effect_pipelines_.size()) return nil;
+        return h.id <= pipelines_.size() ? pipelines_[h.id - 1] : effect_pipelines_[h.id - 1 - pipelines_.size()];
     }
     id<MTLSamplerState> linear_sampler() const { return linear_sampler_; }
 
@@ -373,6 +388,7 @@ private:
                 return;
             }
         }
+        library_ = lib;
         MTLSamplerDescriptor* sd = [[MTLSamplerDescriptor alloc] init];
         sd.minFilter = MTLSamplerMinMagFilterLinear;
         sd.magFilter = MTLSamplerMinMagFilterLinear;
@@ -416,6 +432,9 @@ private:
     RhiCaps caps_{};
     bool valid_ = false;
     std::array<id<MTLRenderPipelineState>, 22> pipelines_{};
+    id<MTLLibrary> library_ = nil;
+    std::vector<id<MTLRenderPipelineState>> effect_pipelines_;
+    std::unordered_map<uint32_t, RhiPipelineHandle> effect_handles_; // by effect; null for one that is not there
     uint32_t next_id_ = 1;
     std::unordered_map<uint32_t, id<MTLBuffer>> buffers_;
     std::unordered_map<uint32_t, id<MTLTexture>> textures_;

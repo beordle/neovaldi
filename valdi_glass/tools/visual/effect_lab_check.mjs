@@ -1,6 +1,6 @@
 /**
  * The effect lab (tools/effect_lab.mjs), on a copy of the packages' directory tree: every package
- * is drawn without a complaint, a slider changes the picture, and saving a shader shows it, or what
+ * is drawn without a complaint, a slider, a choice, the pointer and a tilt change the picture, and saving a shader shows it, or what
  * is wrong with it by the author's own lines, without anything being asked for.
  *
  *   node tools/visual/effect_lab_check.mjs [outDir]
@@ -17,7 +17,7 @@ const outDir = process.argv[2] ?? '/tmp/effect_lab_check';
 fs.mkdirSync(outDir, { recursive: true });
 // A copy, since the check edits a shader.
 const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'effect-lab-'));
-for (const part of ['effects', 'shaders', 'web', 'tools/effect_lab', 'tools/effect_lab.mjs', 'tools/effect_packages.mjs', 'valdi_tsx_app/src/theme/samplePictures.ts']) {
+for (const part of ['effects', 'shaders', 'web', 'tools/effect_lab', 'tools/effect_lab.mjs', 'tools/effect_packages.mjs', 'valdi_tsx_app/src/theme/samplePictures.ts', 'valdi_tsx_app/src/packs/cardPictures.ts']) {
   fs.cpSync(path.join(root, part), path.join(copy, part), { recursive: true, verbatimSymlinks: true, filter: (from) => !from.endsWith('/web/wasm') });
 }
 const PORT = 8794;
@@ -45,7 +45,23 @@ try {
     await page.screenshot({ path: path.join(outDir, `${name}.png`) });
   }
 
-  await Promise.all([page.waitForEvent('load'), page.selectOption('#effect', 'dissolve')]).catch(() => {});
+  await Promise.all([page.waitForEvent('load'), page.selectOption('#effect', 'holo_card')]);
+  await ready();
+  const card = await picture();
+  await page.locator('select[name=finish]').selectOption('gold');
+  const gold = await picture();
+  expect(!card.equals(gold), 'the choice changed nothing');
+  expect((await page.locator('#code').textContent()).includes('finish="gold"'), 'the code does not say what was chosen');
+  const box = await page.locator('#canvas').boundingBox();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+  expect(!gold.equals(await picture()), 'the pointer over it changed nothing');
+  await page.mouse.move(2, 2);
+  expect(gold.equals(await picture()), 'the pointer left and it is not as before');
+  await page.locator('input[name=tilt0]').fill('0.7');
+  expect(!gold.equals(await picture()), 'the tilt changed nothing');
+  await page.screenshot({ path: path.join(outDir, 'holo-gold.png') });
+
+  await Promise.all([page.waitForEvent('load'), page.selectOption('#effect', 'dissolve')]);
   await ready();
   const before = await picture();
   await page.locator('input[name=progress]').fill('0.5');

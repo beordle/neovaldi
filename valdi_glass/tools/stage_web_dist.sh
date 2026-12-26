@@ -66,6 +66,7 @@ for required in \
   "page_viewport.mjs" \
   "page_engine.mjs" \
   "page_input.mjs" \
+  "page_tilt.mjs" \
   "page_text_input.mjs" \
   "page_keyboard.mjs" \
   "page_network.mjs" \

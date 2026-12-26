@@ -206,8 +206,19 @@ export { GlassStepper } from './GlassStepper';
 export type { GlassStepperViewModel } from './GlassStepper';
 export type { GlassSliderViewModel } from './GlassSlider';
 export type { GlassAnimatedEffectViewModel, GlassEffectImage, GlassEffectViewModel } from './GlassEffect';
-export { Dissolve, FluidGradient } from './GlassEffects.generated';
-export type { DissolveParams, DissolveViewModel, FluidGradientParams, FluidGradientViewModel } from './GlassEffects.generated';
+export { CardPack, Dissolve, FluidGradient, HoloCard, LightBurst } from './GlassEffects.generated';
+export type {
+  CardPackParams,
+  CardPackViewModel,
+  DissolveParams,
+  DissolveViewModel,
+  FluidGradientParams,
+  FluidGradientViewModel,
+  HoloCardParams,
+  HoloCardViewModel,
+  LightBurstParams,
+  LightBurstViewModel,
+} from './GlassEffects.generated';
 export { Aurora, IceSheet, JfaGlass, LightBeam, LiquidGlass, MeshGradient, OpticalImage, OpticalView, VariableBlur } from './GlassSurface';
 export type { GlassHoverLook } from './GlassSurface';
 export { GlassTable } from './GlassTable';

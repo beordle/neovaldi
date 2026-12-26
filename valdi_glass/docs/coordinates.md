@@ -92,6 +92,7 @@
 | 地方 | 进 → 出 | 说明 |
 |---|---|---|
 | `page_input.mjs` | CSS → 表面 | `clientX/Y`。画布原点就是视口原点 |
+| `page_tilt.mjs` | 设备 → 屏幕 | 重力的方向：x 向右、y 向下、z 向屏幕里，随屏幕旋转；iOS、Android 的宿主同此 |
 | `page_accessibility.mjs`、`page_text_input.mjs` | 表面 → CSS | 元素以 `translate(x px, y px)` 摆放 |
 | `page_text_input.mjs` 的键盘高度 | visual viewport → 表面 | 画布高 − `offsetTop` − `height` |
 | `page_viewport.mjs` | 窗口 → 表面尺寸、密度、安全区 | 密度取 `devicePixelRatio`，夹在 2 到 3 之间。密度单独变化时不一定有任何事件，所以帧循环每帧读一次（`followViewport().sync()`） |

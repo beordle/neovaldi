@@ -1,12 +1,16 @@
-import { Dissolve, FluidGradient } from 'glass_kit/src/GlassEffects.generated';
+import { CardPack, Dissolve, FluidGradient, HoloCard, LightBurst } from 'glass_kit/src/GlassEffects.generated';
 import { Aurora, IceSheet, LightBeam, LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
+import { CARD_PICTURES } from '../../packs/cardPictures';
 import { SAMPLE_PICTURES } from '../../theme/samplePictures';
 
 export const ICE_SHEET_SPECIMEN_HEIGHT = 150;
 export const AURORA_SPECIMEN_HEIGHT = 170;
 export const FLUID_GRADIENT_SPECIMEN_HEIGHT = 170;
 export const DISSOLVE_SPECIMEN_HEIGHT = 170;
+export const HOLO_CARD_SPECIMEN_HEIGHT = 224;
+export const CARD_PACK_SPECIMEN_HEIGHT = 260;
+export const LIGHT_BURST_SPECIMEN_HEIGHT = 220;
 export const LIGHT_BEAM_SPECIMEN_HEIGHT = 120;
 
 export class IceSheetSpecimen extends Component {
@@ -52,6 +56,32 @@ export class DissolveSpecimen extends Component {
       image2={SAMPLE_PICTURES[1].url}
       progress={0.5}
     />;
+  }
+}
+
+export class HoloCardSpecimen extends Component {
+  onRender(): void {
+    <view width="100%" height={HOLO_CARD_SPECIMEN_HEIGHT} flexDirection="row" justifyContent="center" alignItems="center">
+      <HoloCard width={150} height={210} borderRadius={8} marginRight={14} image={CARD_PICTURES.cosmosRare} finish="galaxy" shine={1} />
+      <HoloCard width={150} height={210} borderRadius={8} image={CARD_PICTURES.stormRare} finish="shatter" shine={1} />
+    </view>;
+  }
+}
+
+export class CardPackSpecimen extends Component {
+  onRender(): void {
+    <view width="100%" height={CARD_PACK_SPECIMEN_HEIGHT} alignItems="center">
+      <CardPack width={173} height={CARD_PACK_SPECIMEN_HEIGHT} image={CARD_PICTURES.emberPack} opening="tear" progress={0.4} room={1.3} />
+    </view>;
+  }
+}
+
+export class LightBurstSpecimen extends Component {
+  onRender(): void {
+    // Standing still, so that a list of specimens asks for no frames.
+    <OpticalView width="100%" height={LIGHT_BURST_SPECIMEN_HEIGHT} borderRadius={24} backgroundColor="#0d0b1f" alignItems="center">
+      <LightBurst width={LIGHT_BURST_SPECIMEN_HEIGHT} height={LIGHT_BURST_SPECIMEN_HEIGHT} speed={0} time={2} />
+    </OpticalView>;
   }
 }
 
