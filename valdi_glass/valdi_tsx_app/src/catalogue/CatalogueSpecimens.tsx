@@ -52,6 +52,8 @@ import {
 import {
   AURORA_SPECIMEN_HEIGHT,
   AuroraSpecimen,
+  FOIL_SPECIMEN_HEIGHT,
+  FoilSpecimen,
   ICE_SHEET_SPECIMEN_HEIGHT,
   IceSheetSpecimen,
   LIGHT_BEAM_SPECIMEN_HEIGHT,
@@ -168,6 +170,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: true,
     render: () => {
       <IceSheetSpecimen />;
+    },
+  },
+  Foil: {
+    height: FOIL_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <FoilSpecimen />;
     },
   },
   Aurora: {

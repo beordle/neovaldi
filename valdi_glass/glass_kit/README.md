@@ -102,6 +102,8 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `VariableBlurViewModel` | `OpticalViewModel` + `varBlurMaxLod`（渐变远端达到的模糊级别） |
 | `MeshGradientViewModel` | `OpticalViewModel` + `meshColors`（九个 `0xRRGGBB` 数，自左上逐行）、`meshTime`（动画相位，秒） |
 | `IceViewModel` | `OpticalViewModel` + `frozen`（冻了多少，0 看不见，1 全冻，默认 1） |
+| `FoilViewModel` | `OpticalViewModel` + `foilPattern`、`foilStrength`（0 到 1）、`foilGrain`（云、碎片、亮片、棱锥、发丝的大小，点）、`foilSeed`（同一种箔要长得不一样时给不同的数）、`foilTint`（光乘上的颜色） |
+| `FoilPattern` | `'rainbow' \| 'cloud' \| 'shatter' \| 'glitter' \| 'rings' \| 'prism' \| 'film' \| 'brushed'`：箔上压了什么纹，由场景 ABI 生成 |
 | `AuroraViewModel` | `OpticalViewModel` + `auroraTime`（秒，不变就静止）、`auroraEnergy`（0 到 1，越强光越低，底边泛紫）、`auroraTouchX` / `auroraTouchY` / `auroraPull`（把光幕牵向一点） |
 | `LightBeamViewModel` | `OpticalViewModel` + 光的参数：`lightAngle`（度，0 向右、90 向下）、`lightPower`、`lightColor`、`lightRays`、`lightAperture`、`lightSpread`、`lightWaist`、`lightBands`（几种波长，1 是激光）、`lightIndex`、`lightDispersion`、`lightAbsorption`、`lightReach` / `lightLength`（光程和脉冲长度）、`lightRayleigh`、`lightCover`（浅色背景上要遮住多少才看得见）、`lightTemperature` / `lightAge`（发热体的色温和已冷却秒数）、`lightThroughGlass` |
 
@@ -200,6 +202,19 @@ export class SaveBar extends Component<SaveBarViewModel> {
 
 ```tsx
 <IceSheet position="absolute" left={0} top={0} width="100%" height="100%" />;
+```
+
+### `Foil`
+
+炫光箔，盖在它之前渲染的内容上。viewModel：`FoilViewModel`。不收触摸。
+
+颜色不是画上去的：屏幕上方有一盏灯，箔上的细槽按光栅方程 `d (sin i + sin o) = m λ` 把不同波长送到眼睛里，`film` 则按薄膜干涉算。所以它跟着自己或外层元素的 `tiltX` / `tiltY` 变色，不倾斜就静止，也不画新帧。
+
+```tsx
+<OpticalView width={240} height={336} borderRadius={18} tiltY={tilt}>
+  <image src={picture} width="100%" height="100%" borderRadius={18} />
+  <Foil position="absolute" left={0} top={0} width="100%" height="100%" borderRadius={18} foilPattern="cloud" foilGrain={120} foilStrength={0.7} />
+</OpticalView>;
 ```
 
 ### `Aurora`

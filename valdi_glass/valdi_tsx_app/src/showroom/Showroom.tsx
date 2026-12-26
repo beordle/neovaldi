@@ -1,5 +1,6 @@
 import { announcePlace } from 'glass_kit/src/GlassHostBridge';
 import { StatefulComponent } from 'valdi_core/src/Component';
+import { CardsScreen } from '../cards/CardsScreen';
 import { ConsoleScreen } from '../console/ConsoleScreen';
 import { IceScreen } from '../ice/IceScreen';
 import { LightScreen } from '../light/LightScreen';
@@ -86,6 +87,9 @@ export class Showroom extends StatefulComponent<ShowroomViewModel, ShowroomState
         return;
       case 'sites':
         <SitesScreen key="sites" {...host} />;
+        return;
+      case 'cards':
+        <CardsScreen key="cards" {...host} />;
         return;
       case 'workbench':
         <WorkbenchScreen key="workbench" {...host} />;

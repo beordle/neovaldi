@@ -81,6 +81,17 @@ valdi_glass::GlassProfile glassProfileFromTierName(std::string_view tier) {
 // The values of the `glassMode` attribute. A surface asks for frosted glass or for a lens; a
 // platter is where a frosted glass sits, which the scene builder decides. Any other value asks
 // for nothing, and the glass keeps the legacy default (SkipOpticalState::is_lens).
+valdi_glass::FoilPattern foilPatternFromName(std::string_view name) {
+    if (name == "cloud") return valdi_glass::FoilPattern::Cloud;
+    if (name == "shatter") return valdi_glass::FoilPattern::Shatter;
+    if (name == "glitter") return valdi_glass::FoilPattern::Glitter;
+    if (name == "rings") return valdi_glass::FoilPattern::Rings;
+    if (name == "prism") return valdi_glass::FoilPattern::Prism;
+    if (name == "film") return valdi_glass::FoilPattern::Film;
+    if (name == "brushed") return valdi_glass::FoilPattern::Brushed;
+    return valdi_glass::FoilPattern::Rainbow;
+}
+
 std::optional<valdi_glass::GlassSurfaceMode> glassSurfaceModeFromName(std::string_view name) {
     if (name == "frosted") return valdi_glass::GlassSurfaceMode::Frosted;
     if (name == "lens") return valdi_glass::GlassSurfaceMode::Lens;
@@ -292,6 +303,10 @@ LightLayer::LightLayer(const Ref<Resources>& resources) : Layer(resources) {
 
 AuroraLayer::AuroraLayer(const Ref<Resources>& resources) : Layer(resources) {
     optical().kind = SkipOpticalKind::Aurora;
+}
+
+FoilLayer::FoilLayer(const Ref<Resources>& resources) : Layer(resources) {
+    optical().kind = SkipOpticalKind::Foil;
 }
 
 VariableBlurLayer::VariableBlurLayer(const Ref<Resources>& resources) : Layer(resources) {
@@ -762,6 +777,43 @@ void AuroraLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
     bindAnimatedFloat(binder, "auroraPull", &SkipOpticalState::aurora_pull);
 }
 
+FoilLayerClass::FoilLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className)
+    : ILayerClass(resources, className, className, parentClass, false) {}
+
+Valdi::Ref<Layer> FoilLayerClass::instantiate() {
+    return makeLayer<FoilLayer>(getResources());
+}
+
+void FoilLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
+    bindAnimatedFloat(binder, "foilStrength", &SkipOpticalState::foil_strength);
+    bindAnimatedFloat(binder, "foilGrain", &SkipOpticalState::foil_grain);
+    bindFloat(binder, "foilSeed", &SkipOpticalState::foil_seed);
+    binder.bindStringAttribute(
+        STRING_LITERAL("foilPattern"),
+        false,
+        makeStringAttribute(
+            [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().foil_pattern = foilPatternFromName(v.toStringView());
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().foil_pattern = kUnset.foil_pattern;
+                view->setNeedsDisplay();
+            }));
+    binder.bindColorAttribute(
+        STRING_LITERAL("foilTint"),
+        false,
+        makeColorAttribute(
+            [](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                animateOrSetVec4(*view, "foilTint", &SkipOpticalState::foil_tint, valdiPackedColorToLinear(v), ctx);
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
+                animateOrSetVec4(*view, "foilTint", &SkipOpticalState::foil_tint, kUnset.foil_tint, ctx);
+            }));
+}
+
 VariableBlurLayerClass::VariableBlurLayerClass(const Ref<Resources>& resources,
                                                const Ref<LayerClass>& parentClass,
                                                const char* className)
@@ -870,6 +922,7 @@ void registerSkipGlassLayerClasses(SnapDrawingViewManager& viewManager,
 
     viewManager.registerLayerClass(Valdi::makeShared<LightLayerClass>(resources, baseLayerClass, "ValdiLightView"));
     viewManager.registerLayerClass(Valdi::makeShared<AuroraLayerClass>(resources, baseLayerClass, "ValdiAuroraView"));
+    viewManager.registerLayerClass(Valdi::makeShared<FoilLayerClass>(resources, baseLayerClass, "ValdiFoilView"));
 
     // 4. VariableBlurLayerClass (+ aliases)
     viewManager.registerLayerClass(Valdi::makeShared<VariableBlurLayerClass>(resources, baseLayerClass, "ValdiVariableBlurView"));

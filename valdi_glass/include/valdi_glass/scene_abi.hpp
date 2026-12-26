@@ -70,6 +70,19 @@ enum class QuadMode : uint32_t {
     Fill = 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
     Glow = 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
     Beam = 2, // a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone
+    Foil = 3, // the light a holographic foil over the box throws back to the eye, of the FoilPattern in its flags, by how its plane is tilted: `fill` is its tint and strength, `fill2` the size of its grain in points and a number that makes two of them differ
+};
+
+// What is pressed into a foil, in the Pattern bits of a Foil quad's flags. The lower-case name is the `foilPattern` attribute value.
+enum class FoilPattern : uint32_t {
+    Rainbow = 0, // straight grooves all over: broad bands of the rainbow
+    Cloud = 1, // grooves that wind like smoke: clouds of colour
+    Shatter = 2, // splinters, each with grooves of its own direction
+    Glitter = 3, // flakes that lie every way, of which few catch the light at a time
+    Rings = 4, // grooves in circles, as a disc has: rays from the middle
+    Prism = 5, // rows of small pyramids
+    Film = 6, // no grooves but a film of uneven thickness, as oil on water
+    Brushed = 7, // metal brushed one way: a streak of light in the colour of the tint
 };
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -194,6 +207,7 @@ constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 //   bits 0..1    what the quad draws
 //   bit 2        a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
 //   bit 3        a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+//   bits 4..6    what is pressed into a Foil
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kQuadModeShift = 0;
 constexpr uint32_t kQuadModeMask = 0x3u;
@@ -203,6 +217,8 @@ constexpr uint32_t kQuadDiagonalGradientMask = 0x1u;
 constexpr uint32_t kQuadKeycapBit = 0x8u;
 constexpr uint32_t kQuadKeycapShift = 3;
 constexpr uint32_t kQuadKeycapMask = 0x1u;
+constexpr uint32_t kQuadPatternShift = 4;
+constexpr uint32_t kQuadPatternMask = 0x7u;
 
 // Layout of GradientInstance::flags.
 //   bits 0..3    how many of its stops count, 1 to 8

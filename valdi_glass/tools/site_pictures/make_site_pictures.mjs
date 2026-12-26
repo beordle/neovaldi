@@ -3,10 +3,11 @@
 // Draws the pages of the made-up sites (`src/sites/Sites.ts`): a scene of `scenes.glsl` with a page
 // set over it, in Chromium. Writes them to `src/sites/sitePictures.ts`, as JPEGs in `data:` URLs;
 // with --preview, to PNGs in <dir> and only those named.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser } from '../visual/smoke_lib.mjs';
+import { drawScene } from './draw_scene.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -17,8 +18,6 @@ const WIDTH = 320;
 const HEIGHT = 480;
 /** Pixels to a point of the page. */
 const SCALE = 1.5;
-/** Pictures each scene is the average of. */
-const PASSES = 6;
 const QUALITY = 84;
 
 /** One page: its scene, what is written on it, and in which ink. */
@@ -47,48 +46,6 @@ const css = `
   .button { padding: 8px 16px; border-radius: 99px; font-weight: 600; font-size: 12px; margin-right: auto }
 `;
 
-/** Runs in the page: the scene, `passes` times with the pixel moved about, averaged into a canvas. */
-function draw({ source, scene, width, height, passes }) {
-  const gl = document.createElement('canvas').getContext('webgl2', { preserveDrawingBuffer: true });
-  gl.canvas.width = width;
-  gl.canvas.height = height;
-  const program = gl.createProgram();
-  const add = (type, text) => {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, text);
-    gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-    gl.attachShader(program, shader);
-  };
-  add(gl.VERTEX_SHADER, '#version 300 es\nvoid main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0, 1); }');
-  add(gl.FRAGMENT_SHADER, source);
-  gl.linkProgram(program);
-  gl.useProgram(program);
-  gl.viewport(0, 0, width, height);
-  gl.uniform2f(gl.getUniformLocation(program, 'uSize'), width, height);
-  gl.uniform1i(gl.getUniformLocation(program, 'uScene'), scene);
-  const sum = new Float32Array(width * height * 4);
-  const pixels = new Uint8Array(sum.length);
-  for (let i = 0; i < passes; i++) {
-    gl.uniform2f(gl.getUniformLocation(program, 'uShift'), (i + 0.5) / passes - 0.5, ((i * 0.618) % 1) - 0.5);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    for (let k = 0; k < sum.length; k++) sum[k] += pixels[k];
-  }
-  const canvas = document.querySelector('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const image = new ImageData(width, height);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width * 4; x++) {
-      // A little grain keeps the soft slopes from banding.
-      image.data[y * width * 4 + x] = sum[(height - 1 - y) * width * 4 + x] / passes + Math.random() - 0.5;
-    }
-  }
-  canvas.getContext('2d').putImageData(image, 0, 0);
-}
-
-const source = readFileSync(join(here, 'scenes.glsl'), 'utf8');
 const browser = await launchBrowser();
 const pictures = [];
 for (const page of PAGES.filter(({ name }) => only.length === 0 || only.includes(name))) {
@@ -99,7 +56,7 @@ for (const page of PAGES.filter(({ name }) => only.length === 0 || only.includes
     <nav><b>${page.small.split(/[ —·]/)[0]}</b><span>作品</span><span>故事</span><span>购买</span></nav>
     <h1>${page.head}</h1><p>${page.small}</p>
     <div class="row"><span class="button" style="background:${page.ink};color:${paper}">${page.button}</span><span>${page.foot[0]}</span><span>${page.foot[1]}</span></div>`);
-  await tab.evaluate(draw, { source, scene: page.scene, width: WIDTH * SCALE, height: HEIGHT * SCALE, passes: PASSES });
+  await drawScene(tab, { scene: page.scene, width: WIDTH * SCALE, height: HEIGHT * SCALE });
   if (preview !== undefined) {
     await tab.screenshot({ path: join(preview, `${page.name}.png`), timeout: 120000 });
   } else {

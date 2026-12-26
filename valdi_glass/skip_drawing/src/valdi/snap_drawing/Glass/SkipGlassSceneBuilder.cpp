@@ -749,6 +749,7 @@ private:
     void drawMeshGradient(const DrawnLayer& d);
     void drawVariableBlur(const DrawnLayer& d);
     void drawAurora(const DrawnLayer& d);
+    void drawFoil(const DrawnLayer& d);
     void drawExternalTexture(const DrawnLayer& d);
     void drawContent(const DrawnLayer& d);
     void drawImage(const DrawnLayer& d, const ImageLayer& imageLayer);
@@ -988,6 +989,7 @@ uint32_t SceneWriter::drawSurface(const DrawnLayer& d) {
         case SkipOpticalKind::ExternalTexture: drawExternalTexture(d); break;
         case SkipOpticalKind::Light: emitLight(d.opt, d.at.space, d.bounds, d.at.opacity, d.at.clip, _scene); break;
         case SkipOpticalKind::Aurora: drawAurora(d); break;
+        case SkipOpticalKind::Foil: drawFoil(d); break;
         default: drawBox(d); break;
     }
     return 0;
@@ -1104,6 +1106,16 @@ void SceneWriter::drawVariableBlur(const DrawnLayer& d) {
     vb.squircle_n = opt.squircle_n;
     vb.clip_id = clipForCorners(_scene, d);
     _scene.push_variable_blur(vb);
+}
+
+void SceneWriter::drawFoil(const DrawnLayer& d) {
+    auto foil = d.box();
+    valdi_glass::Vec4 tint = d.opt.foil_tint;
+    tint.a *= std::clamp(d.opt.foil_strength, 0.0f, 1.0f) * d.at.opacity;
+    if (tint.a <= 0.001f) return;
+    setFill(foil, tint);
+    valdi_glass::set_foil(foil, d.opt.foil_pattern, d.at.space.length(d.opt.foil_grain), d.opt.foil_seed);
+    _scene.push_quad(foil);
 }
 
 void SceneWriter::drawExternalTexture(const DrawnLayer& d) {

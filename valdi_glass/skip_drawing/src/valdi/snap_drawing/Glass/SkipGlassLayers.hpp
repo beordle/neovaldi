@@ -80,6 +80,17 @@ protected:
     std::string_view getClassName() const override { return "AuroraLayer"; }
 };
 
+// A holographic foil over the whole layer, which shines by how it is tilted.
+class FoilLayer : public Layer {
+public:
+    explicit FoilLayer(const Ref<Resources>& resources);
+    ~FoilLayer() override = default;
+    SkipOpticalKind defaultOpticalKind() const override { return SkipOpticalKind::Foil; }
+
+protected:
+    std::string_view getClassName() const override { return "FoilLayer"; }
+};
+
 // 4. Apple 26 Progressive Kawase Mip Scroll-Edge VariableBlur Layer
 class VariableBlurLayer : public Layer {
 public:
@@ -154,6 +165,13 @@ public:
 class AuroraLayerClass : public ILayerClass {
 public:
     AuroraLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiAuroraView");
+    Valdi::Ref<Layer> instantiate() override;
+    void bindAttributes(Valdi::AttributesBindingContext& binder) override;
+};
+
+class FoilLayerClass : public ILayerClass {
+public:
+    FoilLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiFoilView");
     Valdi::Ref<Layer> instantiate() override;
     void bindAttributes(Valdi::AttributesBindingContext& binder) override;
 };

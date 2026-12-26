@@ -3,6 +3,7 @@
 precision highp float;
 uniform vec2 uSize;
 uniform int uScene;
+uniform float uRise; // How far up the picture is moved, in its widths.
 uniform vec2 uShift; // Within a pixel, for the average of many frames.
 out vec4 outColor;
 
@@ -207,6 +208,7 @@ vec3 desert(vec2 uv) {
 
 void main() {
   vec2 uv = (gl_FragCoord.xy + uShift - 0.5 * uSize) / uSize.x;
+  uv.y -= uRise;
   vec3 c;
   if (uScene == 5) c = desert(uv + vec2(0, 0.18));
   else {

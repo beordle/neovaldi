@@ -115,6 +115,7 @@ export const COMPONENT_ENTRIES = [
   component('VariableBlur', 'surface', '背景模糊沿渐变加深的带子', 'VariableBlurViewModel'),
   component('MeshGradient', 'surface', '九个控制色的网格渐变，常作壁纸', 'MeshGradientViewModel'),
   component('IceSheet', 'surface', '盖在背景上的一层冰', 'IceViewModel'),
+  component('Foil', 'surface', '随倾斜变色的炫光箔，八种箔面', 'FoilViewModel', 'FoilPattern'),
   component('Aurora', 'surface', '极光光幕，会被手指牵动', 'AuroraViewModel'),
   component('LightBeam', 'surface', '会被玻璃折弯、分色的一束光', 'LightBeamViewModel'),
   // 按压与按钮

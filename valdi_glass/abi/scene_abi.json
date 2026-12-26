@@ -108,7 +108,23 @@
       "values": [
         { "name": "Fill", "value": 0, "doc": "a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline" },
         { "name": "Glow", "value": 1, "doc": "nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it" },
-        { "name": "Beam", "value": 2, "doc": "a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone" }
+        { "name": "Beam", "value": 2, "doc": "a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone" },
+        { "name": "Foil", "value": 3, "doc": "the light a holographic foil over the box throws back to the eye, of the FoilPattern in its flags, by how its plane is tilted: `fill` is its tint and strength, `fill2` the size of its grain in points and a number that makes two of them differ" }
+      ]
+    },
+    {
+      "name": "FoilPattern", "cpp": { "underlying": "uint32_t" }, "wgsl_prefix": "FOIL_PATTERN", "wgsl_operands": ["pattern"],
+      "ts_attribute": { "name": "foilPattern", "type": "FoilPattern", "values": ["Rainbow", "Cloud", "Shatter", "Glitter", "Rings", "Prism", "Film", "Brushed"] },
+      "doc": "What is pressed into a foil, in the Pattern bits of a Foil quad's flags. The lower-case name is the `foilPattern` attribute value.",
+      "values": [
+        { "name": "Rainbow", "value": 0, "doc": "straight grooves all over: broad bands of the rainbow" },
+        { "name": "Cloud", "value": 1, "doc": "grooves that wind like smoke: clouds of colour" },
+        { "name": "Shatter", "value": 2, "doc": "splinters, each with grooves of its own direction" },
+        { "name": "Glitter", "value": 3, "doc": "flakes that lie every way, of which few catch the light at a time" },
+        { "name": "Rings", "value": 4, "doc": "grooves in circles, as a disc has: rays from the middle" },
+        { "name": "Prism", "value": 5, "doc": "rows of small pyramids" },
+        { "name": "Film", "value": 6, "doc": "no grooves but a film of uneven thickness, as oil on water" },
+        { "name": "Brushed", "value": 7, "doc": "metal brushed one way: a streak of light in the colour of the tint" }
       ]
     },
     {
@@ -255,7 +271,8 @@
       "fields": [
         { "name": "Mode", "shift": 0, "bits": 2, "enum": "QuadMode", "doc": "what the quad draws" },
         { "name": "DiagonalGradient", "shift": 2, "bits": 1, "doc": "a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom" },
-        { "name": "Keycap", "shift": 3, "bits": 1, "doc": "a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain" }
+        { "name": "Keycap", "shift": 3, "bits": 1, "doc": "a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain" },
+        { "name": "Pattern", "shift": 4, "bits": 3, "enum": "FoilPattern", "doc": "what is pressed into a Foil" }
       ]
     },
     {

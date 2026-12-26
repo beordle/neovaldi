@@ -397,6 +397,24 @@ TEST_F(SkipGlassSceneBuilderTests, TurnedGlassIsSeenTurnedWithItsBorderShadowAnd
     expectDrawnWhereTheLayerIs(placeOf(scene.shadows.at(0)), pane);
 }
 
+TEST_F(SkipGlassSceneBuilderTests, AFoilLiesInThePlaneItsLayerIsTiltedIn) {
+    auto foil = makeLayer<FoilLayer>(_resources);
+    foil->setFrame(Rect::makeXYWH(20, 20, 100, 140));
+    foil->optical().tilt_y = 20.0f;
+    foil->optical().foil_pattern = valdi_glass::FoilPattern::Rings;
+    foil->optical().foil_strength = 0.5f;
+    _content->addChild(foil);
+    const auto scene = build();
+    ASSERT_EQ(scene.quads.size(), 1u);
+    const auto& q = scene.quads[0];
+    EXPECT_EQ(valdi_glass::quad_mode(q), valdi_glass::QuadMode::Foil);
+    EXPECT_EQ((q.flags >> valdi_glass::kQuadPatternShift) & valdi_glass::kQuadPatternMask, 4u);
+    EXPECT_NEAR(q.fill_a, 0.5f, 1e-4f);
+    EXPECT_TRUE(scene.in_plane(q.clip_id));
+    foil->optical().foil_strength = 0.0f;
+    EXPECT_TRUE(build().quads.empty());
+}
+
 // Glass stretches with the speed it crosses the screen at, unless it is rigid.
 TEST_F(SkipGlassSceneBuilderTests, RigidGlassKeepsItsShapeAsItMoves) {
     auto drop = glass(_content, 0, 100, 100, 60);

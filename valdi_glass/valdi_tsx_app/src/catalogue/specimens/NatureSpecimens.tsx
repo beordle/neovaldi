@@ -1,9 +1,39 @@
-import { Aurora, IceSheet, LightBeam, LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
-import { Component } from 'valdi_core/src/Component';
+import { FoilPattern } from 'glass_kit/src/GlassAttributes';
+import { DragGesture } from 'glass_kit/src/GlassDrag';
+import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { Aurora, Foil, IceSheet, LightBeam, LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
+import { Component, StatefulComponent } from 'valdi_core/src/Component';
 
 export const ICE_SHEET_SPECIMEN_HEIGHT = 150;
 export const AURORA_SPECIMEN_HEIGHT = 170;
 export const LIGHT_BEAM_SPECIMEN_HEIGHT = 120;
+export const FOIL_SPECIMEN_HEIGHT = 190;
+
+const FOILS: readonly FoilPattern[] = ['rainbow', 'cloud', 'shatter', 'glitter', 'rings', 'prism', 'film', 'brushed'];
+const FOIL_GRAINS: { [pattern in FoilPattern]?: number } = { cloud: 60, shatter: 20, glitter: 7, prism: 14, film: 80, brushed: 4 };
+
+/** The eight foils on dark tiles, which lean to a finger that goes over them. */
+export class FoilSpecimen extends StatefulComponent<{}, { tiltY: number }> {
+  state = { tiltY: 0 };
+
+  private readonly drag = new DragGesture(this, {
+    begins: 'move',
+    axis: 'horizontal',
+    settle: GlassMotion.bouncy,
+    onMove: ({ deltaX }) => this.setState({ tiltY: Math.max(-40, Math.min(40, deltaX / 3)) }),
+    onEnd: () => this.setState({ tiltY: 0 }),
+  });
+
+  onRender(): void {
+    <view width="100%" height={FOIL_SPECIMEN_HEIGHT} flexDirection="row" flexWrap="wrap" justifyContent="center" alignItems="center" {...this.drag.handlers}>
+      {FOILS.forEach(pattern => {
+        <OpticalView key={pattern} width={66} height={86} margin={4} borderRadius={12} backgroundColor="#2a2440" backgroundColorEnd="#0d0b16" tiltY={this.state.tiltY}>
+          <Foil width="100%" height="100%" borderRadius={12} foilPattern={pattern} foilGrain={FOIL_GRAINS[pattern]} />
+        </OpticalView>;
+      })}
+    </view>;
+  }
+}
 
 export class IceSheetSpecimen extends Component {
   onRender(): void {

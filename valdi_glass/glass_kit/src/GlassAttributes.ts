@@ -1,8 +1,8 @@
 import { View } from 'valdi_tsx/src/NativeTemplateElements';
-import { GlassMaterial, GlassMode } from './GlassAbi.generated';
+import { FoilPattern, GlassMaterial, GlassMode } from './GlassAbi.generated';
 
-// The values of `glassMaterial` and `glassMode` are those of the scene ABI.
-export type { GlassMaterial, GlassMode } from './GlassAbi.generated';
+// The values of `glassMaterial`, `glassMode` and `foilPattern` are those of the scene ABI.
+export type { FoilPattern, GlassMaterial, GlassMode } from './GlassAbi.generated';
 
 /**
  * Typed attribute contracts for the optical layer classes registered by the glass rendering
@@ -184,6 +184,23 @@ export interface AuroraViewModel extends OpticalViewModel {
   auroraTouchY?: number;
   /** How much it is, 0 to 1: the rays are drawn there and grow brighter. */
   auroraPull?: number;
+}
+
+/**
+ * A holographic foil. Its colours are not in it: they are the light of a lamp over the screen, split
+ * by the grooves pressed into it, so they move as the element, or one it is in, is tilted.
+ */
+export interface FoilViewModel extends OpticalViewModel {
+  /** What is pressed into it: `rainbow` unless given. */
+  foilPattern?: FoilPattern;
+  /** How much of its light it gives, 0 to 1. */
+  foilStrength?: number;
+  /** The size of its clouds, splinters, flakes, pyramids or hairs, in points. */
+  foilGrain?: number;
+  /** Two foils of one pattern that differ in this do not look alike. */
+  foilSeed?: number;
+  /** What its light is multiplied by. */
+  foilTint?: string;
 }
 
 export interface IceViewModel extends OpticalViewModel {

@@ -1,6 +1,6 @@
 // node tools/visual/wall_smoke.mjs <baseUrl> <outDir> [play...]
 //
-// Tries the plays of `?screen=wall` and `?screen=sites`, and the way from one screen to another,
+// Tries the plays of `?screen=wall`, `?screen=sites` and `?screen=cards`, and the way from one screen to another,
 // each in a page of its own, with a finger, and checks what the accessibility mirror then holds. A
 // picture is left in <outDir> at every step. Names after <outDir> run those alone. Exits with 1 if any fails.
 import { sleep, trySections } from './smoke_lib.mjs';
@@ -109,6 +109,64 @@ const sites = {
   },
 };
 
+const cards = {
+  拆包: async (s, step) => {
+    const [x, top] = centre(await s.find('撕开卡包'));
+    await step('sealed');
+    await s.press(x - 130, top - 60);
+    await slide(s, [x - 130, top - 60], [x - 30, top - 60]);
+    await step('tearing');
+    await slide(s, [x - 30, top - 60], [x + 120, top - 60]);
+    await s.release();
+    await step('open', () => s.find('翻开'));
+    await s.tap('翻开');
+    await step('turned', () => s.find(/，收下$/));
+    for (let i = 0; i < 4; i++) {
+      await s.tap(/，收下$/);
+      await s.tap('翻开');
+    }
+    await s.tap(/，收下$/);
+    await step('all', () => s.find('再拆一包'));
+    await s.tap(/，云光$/);
+    await step('taken', () => s.find(/点一下放回去/));
+    await s.tap(/点一下放回去/);
+    await s.tap('再拆一包');
+    await step('another', () => s.find('撕开卡包'));
+  },
+  箔面: async (s, step) => {
+    const at = centre(await s.find('盛放，云光'));
+    await step('still');
+    await s.press(...at);
+    await slide(s, at, [at[0] + 110, at[1] - 90]);
+    await step('leaning');
+    await s.release();
+    await s.tap('油膜');
+    await step('film', () => s.find('琥珀，油膜'));
+  },
+  手牌: async (s, step) => {
+    const at = centre(await s.find('一手牌'));
+    await step('hand');
+    await s.press(...at);
+    await slide(s, at, [at[0] + 80, at[1]]);
+    await step('picked');
+    await slide(s, [at[0] + 80, at[1]], [at[0] + 80, at[1] - 140]);
+    await s.release();
+    await step('drawn', () => s.find(/点一下放回去/));
+  },
+  卡册: async (s, step) => {
+    const at = centre(await s.find('暗涌，唱纹'));
+    await step('album');
+    await s.press(...at);
+    await slide(s, at, [at[0] + 60, at[1] - 60]);
+    await step('leaning');
+    await s.release();
+    await s.tap('暗涌，唱纹');
+    await step('taken', () => s.find(/点一下放回去/));
+    await s.tap(/点一下放回去/);
+    await step('back', () => s.find('暗涌，唱纹'));
+  },
+};
+
 // From one screen to the others, which starts on any.
 const switching = {
   换页: async (s, step) => {
@@ -129,7 +187,7 @@ const switching = {
 };
 
 const chosen = plays => only.filter(name => name in plays);
-for (const [screen, plays] of Object.entries({ wall, sites, console: switching })) {
+for (const [screen, plays] of Object.entries({ wall, sites, cards, console: switching })) {
   if (only.length === 0 || chosen(plays).length > 0) {
     await trySections(`${screen}_smoke`, plays, { baseUrl, outDir: `${outDir}/${screen}`, frameMs: 120, screen, only: chosen(plays) });
   }

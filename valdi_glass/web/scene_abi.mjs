@@ -54,6 +54,19 @@ export const QuadMode = Object.freeze({
   Fill: 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
   Glow: 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
   Beam: 2, // a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone
+  Foil: 3, // the light a holographic foil over the box throws back to the eye, of the FoilPattern in its flags, by how its plane is tilted: `fill` is its tint and strength, `fill2` the size of its grain in points and a number that makes two of them differ
+});
+
+// What is pressed into a foil, in the Pattern bits of a Foil quad's flags. The lower-case name is the `foilPattern` attribute value.
+export const FoilPattern = Object.freeze({
+  Rainbow: 0, // straight grooves all over: broad bands of the rainbow
+  Cloud: 1, // grooves that wind like smoke: clouds of colour
+  Shatter: 2, // splinters, each with grooves of its own direction
+  Glitter: 3, // flakes that lie every way, of which few catch the light at a time
+  Rings: 4, // grooves in circles, as a disc has: rays from the middle
+  Prism: 5, // rows of small pyramids
+  Film: 6, // no grooves but a film of uneven thickness, as oil on water
+  Brushed: 7, // metal brushed one way: a streak of light in the colour of the tint
 });
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -190,10 +203,13 @@ export const QuadFlags = Object.freeze({
   KEYCAP_BIT: 0x8,
   KEYCAP_SHIFT: 3,
   KEYCAP_MASK: 0x1, // a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
+  PATTERN_SHIFT: 4,
+  PATTERN_MASK: 0x7, // what is pressed into a Foil
 });
 export const quadFlagsMode = flags => flags & 0x3;
 export const quadFlagsDiagonalGradient = flags => ((flags >>> 2) & 0x1) !== 0;
 export const quadFlagsKeycap = flags => ((flags >>> 3) & 0x1) !== 0;
+export const quadFlagsPattern = flags => (flags >>> 4) & 0x7;
 
 // Layout of GradientInstance::flags.
 export const GradientFlags = Object.freeze({

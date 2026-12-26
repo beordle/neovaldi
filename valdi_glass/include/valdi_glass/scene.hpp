@@ -90,7 +90,7 @@ struct alignas(16) QuadInstance {
     float radius;                      // with `corners`, see set_corners
     float squircle_n;                  // 2.0 = circular, ~4.0 = Apple continuous squircle
     float rotation = 0.0f;             // radians about the centre of the bounds
-    float edge_width;                  // Fill: the border's width, inside the outline. Glow, Beam: how far the light reaches outside it
+    float edge_width;                  // Fill: the border's width, inside the outline. Glow, Beam: how far the light reaches outside it. Foil: 0
     uint32_t clip_id;
     uint32_t flags = 0;                // bit field, see QuadFlags in scene_abi.hpp
     uint32_t corners = 0;
@@ -106,6 +106,15 @@ constexpr QuadMode quad_mode(const QuadInstance& q) {
 
 constexpr void set_quad_mode(QuadInstance& q, QuadMode mode) {
     q.flags = (q.flags & ~(kQuadModeMask << kQuadModeShift)) | (static_cast<uint32_t>(mode) << kQuadModeShift);
+}
+
+// Makes the quad a foil of `pattern`, whose grain is `grain` points across.
+constexpr void set_foil(QuadInstance& q, FoilPattern pattern, float grain, float seed) {
+    set_quad_mode(q, QuadMode::Foil);
+    q.flags = (q.flags & ~(kQuadPatternMask << kQuadPatternShift)) | (static_cast<uint32_t>(pattern) << kQuadPatternShift);
+    q.fill2_r = grain;
+    q.fill2_g = seed;
+    q.edge_width = 0.0f;
 }
 
 struct alignas(16) ShadowInstance {

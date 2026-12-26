@@ -557,6 +557,8 @@ TEST(QuadFlags, ShaderReadsTheModeFromTheFlagsAlone) {
     EXPECT_TRUE(declares("QUAD_FLAG_KEYCAP_BIT", kQuadKeycapBit));
     EXPECT_TRUE(declares("QUAD_MODE_FILL", static_cast<uint32_t>(QuadMode::Fill)));
     EXPECT_TRUE(declares("QUAD_MODE_BEAM", static_cast<uint32_t>(QuadMode::Beam)));
+    EXPECT_TRUE(declares("QUAD_MODE_FOIL", static_cast<uint32_t>(QuadMode::Foil)));
+    EXPECT_TRUE(declares("FOIL_PATTERN_BRUSHED", static_cast<uint32_t>(FoilPattern::Brushed)));
 
     // The quad stage, from its marker to the next stage's.
     const size_t start = shader.find("// @stage quad");

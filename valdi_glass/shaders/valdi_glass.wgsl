@@ -48,8 +48,19 @@ const QUAD_FLAG_MODE_SHIFT: u32 = 0u;
 const QUAD_FLAG_MODE_MASK: u32 = 3u;
 const QUAD_FLAG_DIAGONAL_GRADIENT_BIT: u32 = 4u;
 const QUAD_FLAG_KEYCAP_BIT: u32 = 8u;
+const QUAD_FLAG_PATTERN_SHIFT: u32 = 4u;
+const QUAD_FLAG_PATTERN_MASK: u32 = 7u;
+const FOIL_PATTERN_RAINBOW: u32 = 0u;
+const FOIL_PATTERN_CLOUD: u32 = 1u;
+const FOIL_PATTERN_SHATTER: u32 = 2u;
+const FOIL_PATTERN_GLITTER: u32 = 3u;
+const FOIL_PATTERN_RINGS: u32 = 4u;
+const FOIL_PATTERN_PRISM: u32 = 5u;
+const FOIL_PATTERN_FILM: u32 = 6u;
+const FOIL_PATTERN_BRUSHED: u32 = 7u;
 const QUAD_MODE_FILL: u32 = 0u;
 const QUAD_MODE_BEAM: u32 = 2u;
+const QUAD_MODE_FOIL: u32 = 3u;
 const GRADIENT_FLAG_STOPS_MASK: u32 = 15u;
 const GRADIENT_FLAG_RADIAL_BIT: u32 = 16u;
 const GRADIENT_FLAG_MASKED_BIT: u32 = 32u;
@@ -623,7 +634,7 @@ struct QuadOut {
     @location(3) fill: vec4<f32>,
     @location(4) fill2: vec4<f32>,
     @location(5) edge_color: vec4<f32>,
-    @location(6) params: vec3<f32>,
+    @location(6) params: vec4<f32>,
     @location(7) inv_scale: f32,
     @location(8) @interpolate(flat) clip_id: u32,
     @location(9) @interpolate(flat) flags: u32,
@@ -633,6 +644,151 @@ struct QuadOut {
 // What a quad draws (QUAD_MODE_*), from its flags.
 fn quad_mode_of(flags: u32) -> u32 {
     return (flags >> QUAD_FLAG_MODE_SHIFT) & QUAD_FLAG_MODE_MASK;
+}
+
+// ---- Foil: what a holographic foil throws back to the eye.
+//
+// A point of it is lit by a lamp over the screen and seen from in front of it. `way` is the sum of
+// the directions to the two, in the foil's own frame: x and y along it, z off it. A mirror shines
+// where x and y are 0. Grooves `d` apart, across the direction g, send the wavelength
+// (d / m) * dot(way, g) to the eye, for each whole m: the grating equation, d (sin i + sin o) = m l.
+const FOIL_LAMP: vec3<f32> = vec3<f32>(-190.0, -470.0, 760.0); // from the middle of the screen, in points
+const FOIL_GROOVES: f32 = 1150.0; // nm from one to the next
+
+fn foil_way(clip_id: u32, pt: vec2<f32>, rotation: f32) -> vec3<f32> {
+    let screen = 0.5 / u_frame.inv_viewport_pts;
+    let plane_id = s_clips[clip_id].plane;
+    var right = vec3<f32>(1.0, 0.0, 0.0);
+    var down = vec3<f32>(0.0, 1.0, 0.0);
+    var at = vec3<f32>(pt, 0.0);
+    if (plane_id != 0u) {
+        // The plane as tilt_point has it, with z toward the eye.
+        let plane = s_clips[plane_id];
+        let sn = vec2<f32>(plane.tilt_x, plane.tilt_y);
+        let cs = sqrt(max(vec2<f32>(1.0) - sn * sn, vec2<f32>(0.0)));
+        right = vec3<f32>(cs.y, 0.0, -sn.y);
+        down = vec3<f32>(sn.x * sn.y, cs.x, sn.x * cs.y);
+        let center = plane.rect.xy + plane.rect.zw * 0.5;
+        let on_plane = rot2(pt - center, plane.rotation);
+        at = vec3<f32>(center, 0.0) + right * on_plane.x + down * on_plane.y;
+    }
+    let to_eye = normalize(vec3<f32>(screen, EYE_DISTANCE) - at);
+    let to_lamp = normalize(vec3<f32>(screen, 0.0) + FOIL_LAMP - at);
+    let way = to_eye + to_lamp;
+    let turned = rot2(vec2<f32>(dot(way, right), dot(way, down)), -(rotation + s_clips[plane_id].rotation * f32(plane_id != 0u)));
+    return vec3<f32>(turned, dot(way, cross(right, down)));
+}
+
+fn foil_hash(p: vec2<f32>) -> vec3<f32> {
+    var q = fract(vec3<f32>(p.xyx) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yxz + 33.33);
+    return fract((q.xxy + q.yzz) * q.zyx);
+}
+fn foil_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = p - i;
+    let u = f * f * (3.0 - 2.0 * f);
+    let top = mix(foil_hash(i).x, foil_hash(i + vec2<f32>(1.0, 0.0)).x, u.x);
+    let bottom = mix(foil_hash(i + vec2<f32>(0.0, 1.0)).x, foil_hash(i + vec2<f32>(1.0, 1.0)).x, u.x);
+    return mix(top, bottom, u.y);
+}
+fn foil_smoke(p: vec2<f32>) -> f32 {
+    return foil_noise(p) * 0.55 + foil_noise(p * 2.03 + 11.7) * 0.29 + foil_noise(p * 4.1 + 5.3) * 0.16;
+}
+
+// The colour of light of wavelength `nm`, black outside what is seen.
+fn foil_spectrum(nm: f32) -> vec3<f32> {
+    let from_peak = (vec3<f32>(nm) - vec3<f32>(612.0, 541.0, 455.0)) / vec3<f32>(44.0, 40.0, 30.0);
+    let violet = (nm - 415.0) / 22.0;
+    return exp(-0.5 * from_peak * from_peak) + vec3<f32>(0.22, 0.0, 0.2) * exp(-0.5 * violet * violet);
+}
+
+// What grooves across `angle` send to the eye. `loose` is how far off the plane across them light
+// is still scattered: a narrow streak for a disc, a wide one for a foil that was pressed softly.
+fn foil_grating(way: vec2<f32>, angle: f32, spacing: f32, loose: f32) -> vec3<f32> {
+    let across = vec2<f32>(cos(angle), sin(angle));
+    let path = abs(dot(way, across)) * spacing;
+    let off = dot(way, vec2<f32>(-across.y, across.x)) / loose;
+    let light = foil_spectrum(path) + foil_spectrum(path * 0.5) * 0.62 + foil_spectrum(path / 3.0) * 0.4;
+    return light * exp(-off * off);
+}
+
+fn foil_light(pattern: u32, way: vec3<f32>, p: vec2<f32>, hs: vec2<f32>, grain: f32, seed: f32) -> vec3<f32> {
+    let slope = way.xy / max(way.z, 0.2);
+    // The clear coat over it is a mirror, not quite even.
+    let coat = vec3<f32>(0.3 * exp(-dot(slope, slope) * 22.0));
+    let shift = vec2<f32>(seed * 17.31, seed * 9.73);
+    if (pattern == FOIL_PATTERN_RAINBOW) {
+        return coat + foil_grating(way.xy, 1.15, FOIL_GROOVES, 0.7) * 0.85;
+    }
+    if (pattern == FOIL_PATTERN_CLOUD) {
+        let q = p / grain + shift;
+        let bent = vec2<f32>(foil_smoke(q), foil_smoke(q + 19.1));
+        let smoke = foil_smoke(q + bent * 1.6);
+        let light = foil_grating(way.xy, 0.5 + bent.x * 2.2, FOIL_GROOVES * (0.8 + 1.1 * bent.y), 0.9);
+        // Where the smoke is thin the foil is all but bare.
+        return coat + light * (0.1 + 1.15 * smoothstep(0.34, 0.7, smoke));
+    }
+    if (pattern == FOIL_PATTERN_SHATTER) {
+        let q = p / grain + shift;
+        let cell = floor(q);
+        var nearest = 9.0;
+        var second = 9.0;
+        var id = vec2<f32>(0.0);
+        for (var y = -1; y <= 1; y++) {
+            for (var x = -1; x <= 1; x++) {
+                let c = cell + vec2<f32>(f32(x), f32(y));
+                let away = c + foil_hash(c).xy - q;
+                let far = dot(away, away);
+                if (far < nearest) { second = nearest; nearest = far; id = c; } else { second = min(second, far); }
+            }
+        }
+        let own = foil_hash(id + 71.0);
+        let leaning = way.xy + (own.xy - 0.5) * 0.5;
+        let crack = 1.0 - smoothstep(0.0, 0.07, sqrt(second) - sqrt(nearest));
+        return coat + foil_grating(leaning, own.z * 6.2832, FOIL_GROOVES, 0.6) * (0.35 + 0.8 * own.x) + vec3<f32>(crack * 0.22 * exp(-dot(slope, slope) * 2.0));
+    }
+    if (pattern == FOIL_PATTERN_GLITTER) {
+        let q = p / grain + shift;
+        let own = foil_hash(floor(q));
+        let size = 0.16 + 0.24 * own.z * own.z;
+        let within = length(fract(q) - 0.5 - (own.yx - 0.5) * (1.0 - 2.0 * size));
+        // A flake shines when it lies so that it is a mirror from the lamp to the eye.
+        let off = slope - (own.xy - 0.5) * 1.9;
+        let glint = exp(-dot(off, off) * 14.0) * (1.0 - smoothstep(size * 0.55, size, within));
+        let tone = foil_spectrum(430.0 + 210.0 * own.z) + 0.35;
+        return coat + tone * glint * 3.2 + foil_grating(way.xy, 0.9, FOIL_GROOVES, 0.8) * 0.2;
+    }
+    if (pattern == FOIL_PATTERN_RINGS) {
+        let q = p + vec2<f32>(0.0, hs.y * 0.12);
+        return coat + foil_grating(way.xy, atan2(q.y, q.x), FOIL_GROOVES * 1.25, 0.2) * 1.25;
+    }
+    if (pattern == FOIL_PATTERN_PRISM) {
+        // Four faces to a pyramid, on a lattice that stands on its corner.
+        let q = vec2<f32>(p.x + p.y, p.x - p.y) / (grain * 1.41421);
+        let f = fract(q) - 0.5;
+        let along_x = abs(f.x) > abs(f.y);
+        let face = select(vec2<f32>(0.0, sign(f.y)), vec2<f32>(sign(f.x), 0.0), along_x);
+        let lean = vec2<f32>(face.x + face.y, face.x - face.y) * 0.17;
+        let edge = smoothstep(0.0, 0.05, min(0.5 - max(abs(f.x), abs(f.y)), abs(abs(f.x) - abs(f.y))));
+        return coat + foil_grating(way.xy + lean, select(0.35, 1.92, along_x), FOIL_GROOVES, 0.75) * (0.35 + 0.65 * edge);
+    }
+    if (pattern == FOIL_PATTERN_FILM) {
+        // Light thrown back by the top of the film and by its bottom meets out of step, by twice
+        // its thickness times its index (1.4) and the cosine of the angle inside.
+        let q = p / grain + shift;
+        let bent = vec2<f32>(foil_smoke(q), foil_smoke(q + 7.7));
+        let thickness = 180.0 + 620.0 * foil_smoke(q * 0.7 + bent * 1.8);
+        let slant = 1.0 - way.z * way.z / max(dot(way, way), 0.0001);
+        let path = 2.8 * thickness * sqrt(max(1.0 - slant / 1.96, 0.0)) * (1.0 + 0.8 * length(way.xy));
+        let step = vec3<f32>(path) / vec3<f32>(612.0, 541.0, 455.0);
+        let thrown = 0.5 - 0.5 * cos(6.2832 * step);
+        return coat + thrown * thrown * (0.2 + 0.75 * smoothstep(0.3, 0.7, bent.y));
+    }
+    // Brushed: each hair is a mirror along itself, and none across.
+    let hair = foil_noise(vec2<f32>(p.x / (grain * 9.0) + seed, p.y / 0.8)) - 0.5 + (foil_noise(vec2<f32>(p.x / (grain * 30.0), p.y / 2.6 + seed)) - 0.5) * 0.7;
+    let off = slope.x + slope.y * 0.35 + hair * 0.34;
+    return coat + vec3<f32>(1.15 * exp(-off * off * 16.0) + 0.16);
 }
 
 @vertex
@@ -654,7 +810,7 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     o.fill = q.fill;
     o.fill2 = q.fill2;
     o.edge_color = q.edge_color;
-    o.params = vec3<f32>(q.radius, q.edge_width, max(q.squircle_n, 2.0));
+    o.params = vec4<f32>(q.radius, q.edge_width, max(q.squircle_n, 2.0), q.rotation);
     o.inv_scale = seen.aa;
     o.clip_id = q.clip_id;
     o.flags = q.flags;
@@ -680,6 +836,17 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
             let along = clamp(in.local_pt.x / max(in.half_size.x * 2.0, 0.001) + 0.5, 0.0, 1.0);
             let light = mix(in.fill, in.fill2, along) * lit;
             return vec4<f32>(light.rgb, min(light.a, 1.0));
+        }
+        if (quad_mode == QUAD_MODE_FOIL) {
+            let cover = alpha * clip_cov * in.fill.a;
+            if (cover <= 0.001) { discard; }
+            let pattern = (in.flags >> QUAD_FLAG_PATTERN_SHIFT) & QUAD_FLAG_PATTERN_MASK;
+            let way = foil_way(in.clip_id, in.world_pt, in.params.w);
+            let light = foil_light(pattern, way, in.local_pt, in.half_size, max(in.fill2.x, 1.0), in.fill2.y) * in.fill.rgb;
+            // It hides a part of the print under it where it shines, or the print would burn out.
+            let bright = max(light.r, max(light.g, light.b));
+            let shown = light / (1.0 + 0.45 * bright);
+            return vec4<f32>((shown + tpdf_ign_dither(in.position.xy)) * cover, clamp(bright * 0.5, 0.0, 0.8) * cover);
         }
         let rim_a = apple_soft_rim_alpha(max(d, 0.0), in.params.y, alpha) * in.edge_color.a * clip_cov;
         if (rim_a <= 0.001) { discard; }
