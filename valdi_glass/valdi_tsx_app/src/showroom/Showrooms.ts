@@ -16,6 +16,7 @@ export const SHOWROOMS = [
   { name: 'play', label: '新玩法', icon: 'smile' },
   { name: 'ice', label: '冰面', icon: 'layers' },
   { name: 'light', label: '光与玻璃', icon: 'bolt' },
+  { name: 'optics', label: '光学原语', icon: 'sparkle' },
   { name: 'wall', label: '磁力墙', icon: 'record' },
   { name: 'sites', label: '网站墙', icon: 'cards' },
   { name: 'workbench', label: '工作台', icon: 'list' },

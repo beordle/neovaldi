@@ -15,6 +15,7 @@ import { ControlCardExhibit } from '../exhibits/ControlCardExhibit';
 import { ExhibitMemory } from '../exhibits/Exhibit';
 import { ExhibitCard } from '../exhibits/ExhibitCard';
 import { MergePillsExhibit } from '../exhibits/MergePillsExhibit';
+import { OpticalPrimitivesExhibit } from '../exhibits/OpticalPrimitivesExhibit';
 import { ThemeLabExhibit } from '../exhibits/ThemeLabExhibit';
 import { CUSTOM_THEME_INDEX, GALLERY_THEMES } from '../theme/themes';
 
@@ -162,6 +163,7 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
             </view>
 
             <MergePillsExhibit memory={memory} />
+            <OpticalPrimitivesExhibit memory={memory} />
           </scroll>
         )}
       </view>
