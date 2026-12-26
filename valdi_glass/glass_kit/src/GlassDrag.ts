@@ -47,6 +47,16 @@ export interface DragSample {
   deltaY: number;
 }
 
+/** Where a drag started. */
+export interface DragStart extends DragSample {
+  /**
+   * Where the finger landed, in the element as `x` and `y` are. A drag that begins on `move` starts
+   * a little further on, and a fast finger much further: what it has hold of is what was here.
+   */
+  downX: number;
+  downY: number;
+}
+
 /** Where the finger was when it lifted, and how fast it was moving, in points per second. */
 export interface DragRelease extends DragSample {
   velocityX: number;
@@ -162,7 +172,7 @@ export interface DragGestureConfig {
    */
   onPress?: (pressed: boolean) => void;
   /** The drag started. Runs inside the press animation, so what it changes springs into place. */
-  onBegin?: (sample: DragSample) => void;
+  onBegin?: (start: DragStart) => void;
   /** The finger moved. Not animated: a state change made here follows the finger exactly. */
   onMove: (sample: DragSample) => void;
   /**
@@ -381,7 +391,9 @@ export class DragGesture {
       if (this.active) {
         this.end(time);
       }
-      this.begin(event.x, event.y, time);
+      const travelX = this.downKnown ? event.absoluteX - this.downX : 0;
+      const travelY = this.downKnown ? event.absoluteY - this.downY : 0;
+      this.begin(event.x, event.y, time, event.x - travelX, event.y - travelY);
       return;
     }
     if (!this.active) {
@@ -401,7 +413,7 @@ export class DragGesture {
     return { x: this.x, y: this.y, deltaX: this.lastX, deltaY: this.lastY };
   }
 
-  private begin(x: number, y: number, time: number): void {
+  private begin(x: number, y: number, time: number, downX = x, downY = y): void {
     this.active = true;
     this.x = x;
     this.y = y;
@@ -410,7 +422,7 @@ export class DragGesture {
     this.lastTime = this.recentTime = this.anchorTime = time;
     const { onBegin } = this.config;
     if (onBegin !== undefined) {
-      this.owner.animate(GlassMotion.press, () => onBegin(this.sample()));
+      this.owner.animate(GlassMotion.press, () => onBegin({ ...this.sample(), downX, downY }));
     }
   }
 

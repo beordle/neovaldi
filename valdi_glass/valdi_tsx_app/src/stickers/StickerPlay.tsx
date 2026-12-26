@@ -48,13 +48,13 @@ export abstract class StickerPlay<State extends StickerPlayState, ViewModel exte
   protected readonly drag = new DragGesture(this, {
     begins: 'move',
     settle: GlassMotion.bouncy,
-    onBegin: ({ x, y, deltaX, deltaY }) => {
-      this.from = { x: x - deltaX, y: y - deltaY };
-      this.last = { x: deltaX, y: deltaY };
+    onBegin: ({ x, y, downX, downY }) => {
+      this.from = { x: downX, y: downY };
+      this.last = { x: 0, y: 0 };
       const places = this.places();
       const index = topmostAt(this.from, places);
       const place = index === undefined ? undefined : places[index];
-      this.grabbed = index === undefined || place === undefined ? undefined : { index, at: { x: place.x, y: place.y } };
+      this.grabbed = index === undefined || place === undefined ? undefined : { index, at: { x: place.x + x - downX, y: place.y + y - downY } };
       if (this.grabbed !== undefined) {
         this.put({ held: this.grabbed } as Partial<State>);
       }

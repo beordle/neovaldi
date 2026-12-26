@@ -85,7 +85,7 @@ export type { GlassCommand, GlassCommandGroup, GlassCommandPlace } from './Glass
 export { GlassDeferred } from './GlassDeferred';
 export type { GlassDeferredViewModel } from './GlassDeferred';
 export { DragGesture, DraggableComponent } from './GlassDrag';
-export type { DragAxis, DragDirection, DragGestureConfig, DragHandlers, DragRelease, DragSample, DragState } from './GlassDrag';
+export type { DragAxis, DragDirection, DragGestureConfig, DragHandlers, DragRelease, DragSample, DragStart, DragState } from './GlassDrag';
 export { GlassGauge } from './GlassGauge';
 export type { GlassGaugeViewModel } from './GlassGauge';
 export { RUBBER_BAND_LIMIT, Track, clamp, gaugeFill, rubberBand, rubberBandClamp, steppedValue } from './GlassGeometry';

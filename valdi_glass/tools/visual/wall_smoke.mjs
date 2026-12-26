@@ -191,13 +191,14 @@ const stickers = {
   },
   拼贴: async (s, step) => {
     await step('sheet');
-    const loose = await s.find(/，放进去$/);
-    await drag(s, centre(loose), [196, 400]);
-    await step('dragged');
-    for (let i = 0; i < 6; i++) {
-      if ((await s.tree()).some(node => /，放进去$/.test(node.name))) {
-        await s.tap(/，放进去$/);
-      }
+    const flower = centre(await s.find('小花，放进去'));
+    // Its hollow is the first of the sheet.
+    await drag(s, flower, [75, 213], 8);
+    await step('dragged', () => s.find('小花'));
+    // Those that are left close up after each, so a tap may miss one that is still on its way.
+    for (let i = 0; i < 12 && (await s.tree()).some(node => /，放进去$/.test(node.name)); i++) {
+      await s.tap(/，放进去$/);
+      await sleep(700);
     }
     await step('full', () => s.find('再来一张'));
   },

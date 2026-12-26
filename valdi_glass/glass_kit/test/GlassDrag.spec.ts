@@ -1,4 +1,4 @@
-import { dragBeginsAlong, DragGesture, DragGestureConfig, DragRelease, dragTakenByScroll } from 'glass_kit/src/GlassDrag';
+import { dragBeginsAlong, DragGesture, DragGestureConfig, DragRelease, DragStart, dragTakenByScroll } from 'glass_kit/src/GlassDrag';
 import { INTERACTION_QUIET_MS, glassInteraction } from 'glass_kit/src/GlassInteraction';
 import 'jasmine/src/jasmine';
 import { Component } from 'valdi_core/src/Component';
@@ -202,6 +202,17 @@ describe('DragGesture', () => {
 
       handlers.onTouchEnd!(touch(TouchEventState.Ended, 0, 0, 1));
       expect(begins(102, 411)).toBe(false);
+    });
+
+    it('tells where the finger landed, however far it had gone when the drag started', () => {
+      const starts: DragStart[] = [];
+      const { handlers } = record({ begins: 'move', onBegin: start => starts.push(start) }).gesture;
+      handlers.onTouchStart!(touch(TouchEventState.Started, 0, 0, 0));
+      handlers.onDrag!({ ...dragEvent(TouchEventState.Started, 130, 340), x: 80, y: 90 });
+      expect(starts.length).toBe(1);
+      expect([starts[0].x, starts[0].y]).toEqual([80, 90]);
+      expect([starts[0].downX, starts[0].downY]).toEqual([50, 150]);
+      expect([starts[0].deltaX, starts[0].deltaY]).toEqual([0, 0]);
     });
 
     it('asks a direction given as a function each time', () => {

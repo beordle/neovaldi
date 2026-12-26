@@ -1405,10 +1405,12 @@ class Drawer extends StatefulComponent<{}, { offset: number }> {
 | `claimsScroll` | 只对 `begins: 'touch'`：手指一走，是否同时不让周围的滚动动。沿页面滚动方向拖的元素需要它 |
 | `settle` | `onEnd` 所在的弹簧，默认 `GlassMotion.settle` |
 | `onPress(pressed)` | 手指落到元素上或离开，不论后来有没有拖。给按压反馈用（点击也会显示）。不带动画 |
-| `onBegin(sample)` | 拖动开始。在按压动画里运行，它改的东西弹到位 |
+| `onBegin(start)` | 拖动开始。`start` 是 `DragStart`：`DragSample` 再加 `downX`、`downY`，手指落下的位置。在按压动画里运行，它改的东西弹到位 |
 | `onMove(sample)` | 手指移动（必填）。不带动画：这里改的状态精确跟手 |
 | `onEnd(release)` | 手指抬起或触摸被拿走（必填）。在停稳动画里运行，这里设的状态就是元素弹去停下的地方 |
 | `onCancel(release)` | 只对 `begins: 'touch'`：触摸被周围的滚动拿走。在停稳动画里代替 `onEnd` 运行：元素回到手指落下之前的样子，不报告任何选择。不给则运行 `onEnd` |
+
+`begins: 'move'` 的拖动要等手指走出一段才开始，找它按住了什么，要用 `downX`、`downY`，不能用 `x`、`y`。
 
 `DragSample`：`x`、`y`（在带着处理器的元素内的位置）、`deltaX`、`deltaY`（拖动开始以来的位移）。`DragRelease` 在其上加 `velocityX`、`velocityY`（点每秒）和 `flickX`、`flickY`（松手速度还会把元素带出多远，点；加到松手位置上就是这一甩瞄准的地方，在几个停靠位置间选择的松手按它决定）。`DragHandlers` 是展开到元素上的那组处理器。
 

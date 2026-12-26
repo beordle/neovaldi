@@ -330,7 +330,7 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('dateAfterKey', 'function', 'date', '日历在一次按键之后选中哪一天'),
   indexed('calendarHeight', 'function', 'date', '显示这么多周的日历有多高'),
   // 手势
-  indexed('DragGesture', 'class', 'gesture', '一根手指拖一个元素：开始、跟随、松手', 'DragGestureConfig', 'DragHandlers', 'DragSample', 'DragRelease', 'DragAxis', 'DragDirection'),
+  indexed('DragGesture', 'class', 'gesture', '一根手指拖一个元素：开始、跟随、松手', 'DragGestureConfig', 'DragHandlers', 'DragSample', 'DragStart', 'DragRelease', 'DragAxis', 'DragDirection'),
   indexed('DraggableComponent', 'base', 'gesture', '沿轨道被拖的元素的基类', 'DragState'),
   // 分页记账、交互与构建
   indexed('GlassPagePresence', 'class', 'paging', '一起保活的页里哪一页在显示'),
