@@ -631,7 +631,7 @@ private:
 
     static Rect clamp_rect_to_clip(Rect r, uint32_t clip_id, const std::vector<ClipRect>& clips) {
         if (clip_id == 0u || clip_id >= clips.size()) return r;
-        if (is_plane(clips[clip_id])) return on_surface(clips, clip_id, r);
+        if (is_plane(clips, clip_id)) return on_surface(clips, clip_id, r);
         const Rect cr = clip_box(clips[clip_id]);
         float x0 = std::max(r.x, cr.x - 1.0f);
         float y0 = std::max(r.y, cr.y - 1.0f);
@@ -1033,7 +1033,8 @@ private:
             } else if (b.kind == BatchKind::VariableBlur) {
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.var_blurs.size(); ++k) {
                     const auto& vb = scene.var_blurs[b.offset + k];
-                    acc(vb.x, vb.y, vb.w, vb.h);
+                    const Rect seen = on_surface(scene.clips, vb.clip_id, {vb.x, vb.y, vb.w, vb.h});
+                    acc(seen.x, seen.y, seen.w, seen.h);
                 }
             }
         }
@@ -1158,9 +1159,18 @@ private:
                     const auto& gi = scene.glasses[b.offset + k];
                     uint32_t prof = (gi.flags >> kGlassProfileShift) & kGlassProfileMask;
                     uint32_t grain = (gi.flags >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
-                    const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens;
+                    constexpr uint32_t kExtBgFlags =
+                        kGlassPressBloomBit | kGlassCompactBit | kGlassNoBleedBit | kGlassConicSpecularBit |
+                        kGlassMotionBlurBit | (kGlassRippleMask << kGlassRippleShift) |
+                        (kGlassBloomGloomMask << kGlassBloomGloomShift) |
+                        (kGlassDistortMask << kGlassDistortShift) |
+                        (kGlassMosaicMask << kGlassMosaicShift) | kGlassZoomBlurBit;
+                    const bool ext_interior = prof == static_cast<uint32_t>(GlassProfile::Raindrop) ||
+                                              prof == static_cast<uint32_t>(GlassProfile::Frost) ||
+                                              (gi.flags & (kExtBgFlags & ~(kGlassPressBloomBit | kGlassCompactBit | kGlassConicSpecularBit))) != 0u;
+                    const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens && !ext_interior;
                     if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && gi.roughness <= 0.0f && gi.body_inset <= 0.0f && has_body &&
-                          (gi.flags & (kGlassPressBloomBit | kGlassCompactBit)) == 0u)) {
+                          (gi.flags & kExtBgFlags) == 0u)) {
                         all_std_large_rim = false;
                     }
                     if (has_body && std::min(gi.w, gi.h) > 16.0f) {
@@ -1176,7 +1186,8 @@ private:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& gi = scene.glasses[b.offset + k];
                     uint32_t prof = (gi.flags >> kGlassProfileShift) & kGlassProfileMask;
-                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && (gi.flags & kGlassPressBloomBit) == 0u)) {
+                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) &&
+                          (gi.flags & (kGlassPressBloomBit | kGlassConicSpecularBit)) == 0u)) {
                         all_std_fg = false;
                         break;
                     }

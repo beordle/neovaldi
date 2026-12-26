@@ -845,9 +845,21 @@ TEST(TiltTest, TurnsAboutTheMiddleAndNarrowsWhatGoesAway) {
     EXPECT_LT(back.seen({300, 100}).x, back.seen({300, 300}).x);
 }
 
+// A turn on the surface is one: nothing narrows, and it comes before the tilt.
+TEST(TiltTest, TurnsOnTheSurface) {
+    const Vec2 right = Tilt{{200, 200}, 0.0f, 0.0f, kPi / 2}.seen({300, 200});
+    EXPECT_NEAR(right.x, 200, 0.01f);
+    EXPECT_NEAR(right.y, 300, 0.01f);
+    const float sine = Tilt::sine(30);
+    const Vec2 both = Tilt{{200, 200}, 0.0f, sine, kPi / 2}.seen({300, 200});
+    const Vec2 tilted = Tilt{{200, 200}, 0.0f, sine}.seen({200, 300});
+    EXPECT_NEAR(both.x, tilted.x, 0.01f);
+    EXPECT_NEAR(both.y, tilted.y, 0.01f);
+}
+
 // A finger finds the point that is seen under it.
 TEST(TiltTest, WhatIsTouchedIsWhatIsSeen) {
-    const Tilt tilt{{200, 300}, Tilt::sine(-35), Tilt::sine(50)};
+    const Tilt tilt{{200, 300}, Tilt::sine(-35), Tilt::sine(50), 0.7f};
     for (const Vec2 p : {Vec2{90, 180}, Vec2{310, 180}, Vec2{200, 300}, Vec2{120, 420}, Vec2{300, 410}}) {
         const Vec2 back = tilt.touched(tilt.seen(p));
         EXPECT_NEAR(back.x, p.x, 0.02f);
@@ -905,6 +917,25 @@ TEST(GlassScenePlanes, TheHashFollowsTheTilt) {
     };
     EXPECT_NE(hashOf(0.2f, false), hashOf(0.3f, false));
     EXPECT_EQ(hashOf(0.2f, false), hashOf(0.2f, true));
+}
+
+// A plane that is only turned is a plane, and not the clip of a turned layer.
+TEST(GlassScenePlanes, ATurnAloneMakesAPlane) {
+    GlassScene scene = emptyScene();
+    const uint32_t plane = scene.push_plane(0, {50, 50, 100, 100}, 0.0f, 0.0f, 0.4f);
+    EXPECT_TRUE(scene.in_plane(plane));
+    // What is in it is not cut to the box it is turned about.
+    const uint32_t inner = scene.push_child_clip(plane, {0, 0, 300, 300});
+    EXPECT_EQ(scene.clips[inner].parent, plane);
+    expectRect(scene.clip_bounds(inner), 0, 0, 300, 300);
+
+    QuadInstance q{};
+    q.w = q.h = 100.0f;
+    q.clip_id = plane;
+    scene.push_quad(q);
+    q.clip_id = scene.push_child_clip(0, {50, 50, 100, 100}, {}, 4.0f, 0.4f);
+    scene.push_quad(q);
+    EXPECT_NE(scene.instance_hash(BatchKind::Quad, 0), scene.instance_hash(BatchKind::Quad, 1));
 }
 
 // Batches change places only when nothing they draw overlaps, and a turned bar reaches past its box.

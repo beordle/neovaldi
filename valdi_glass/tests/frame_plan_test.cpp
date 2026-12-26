@@ -2855,5 +2855,61 @@ TEST(FramePlan, GlassesSideBySideOnATiltedWallShareOneCapture) {
     EXPECT_EQ(captures(8), captures(60));
 }
 
+TEST(FramePlan, ExtendedOpticalFlagsRouteToExtendedPipelines) {
+    // 1. Glass with NoBleed, ConicSpecular, Raindrop, or Frost must not take the BgRim/FgSingle standard-Liquid shortcut.
+    const auto glassVariantFor = [](uint32_t extra_flags, GlassProfile profile) {
+        GlassScene scene = emptyScene();
+        pushWallpaper(scene);
+        scene.active_layer = CompositorLayer::Content;
+        GlassInstance g = glassAt(20, 20, 200, 120);
+        g.flags = pack_glass_flags(make_glass_material_flags(profile, 0u, false), GlassSurfaceMode::Frosted, false) | extra_flags;
+        pushGlassCard(scene, g);
+        FramePlanner planner;
+        return planOf(planner, scene, {});
+    };
+    const auto usesBgSingle = [](const Lines& lines) {
+        return std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("glass BgSingle") != std::string::npos; });
+    };
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassNoBleedBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassConicSpecularBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassMotionBlurBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(16u << kGlassRippleShift, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(1u << kGlassBloomGloomShift, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(3u << kGlassDistortShift, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(2u << kGlassMosaicShift, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassZoomBlurBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(0u, GlassProfile::Raindrop)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(0u, GlassProfile::Frost)));
+
+    // 2. Quads with CoreUI SDF effects, Group A/B/C effects, or EdgeLight must stay on QuadVariant::Full (never QuadVariant::Simple).
+    const auto quadIsSimple = [](uint32_t flags) {
+        GlassScene scene = emptyScene();
+        QuadInstance q{};
+        q.x = 10; q.y = 10; q.w = 80; q.h = 40;
+        q.fill_r = 0.5f; q.fill_g = 0.5f; q.fill_b = 0.5f; q.fill_a = 1.0f;
+        q.fill2_r = 0.5f; q.fill2_g = 0.5f; q.fill2_b = 0.5f; q.fill2_a = 1.0f;
+        q.flags = flags;
+        scene.push_quad(q);
+        return FramePlanner::quad_batch_is_simple(scene, scene.batches.back());
+    };
+    EXPECT_TRUE(quadIsSimple(0u));
+    EXPECT_FALSE(quadIsSimple(kQuadInnerShadowBit));
+    EXPECT_FALSE(quadIsSimple(kQuadInnerGlowBit));
+    EXPECT_FALSE(quadIsSimple(kQuadBevelEmbossBit));
+    EXPECT_FALSE(quadIsSimple(kQuadSmoothEmbossBit));
+    EXPECT_FALSE(quadIsSimple(kQuadInnerBevelEmbossBit));
+    EXPECT_FALSE(quadIsSimple(kQuadEmbossColorizeBit));
+    EXPECT_FALSE(quadIsSimple(kQuadBrushedMetalBit));
+    EXPECT_FALSE(quadIsSimple(kQuadConicGradientBit));
+    EXPECT_FALSE(quadIsSimple(kQuadLensFlareBit));
+    EXPECT_FALSE(quadIsSimple(kQuadSpotVignetteBit));
+    EXPECT_FALSE(quadIsSimple(kQuadAtmosphereBit));
+    EXPECT_FALSE(quadIsSimple(7u << kQuadDissolveShift));
+    EXPECT_FALSE(quadIsSimple(1u << kQuadPageFoldShift));
+    EXPECT_FALSE(quadIsSimple(kQuadSunbeamsBit));
+    EXPECT_FALSE(quadIsSimple(static_cast<uint32_t>(QuadMode::Glow) << kQuadModeShift));
+    EXPECT_FALSE(quadIsSimple(static_cast<uint32_t>(QuadMode::EdgeLight) << kQuadModeShift));
+}
+
 } // namespace
 } // namespace valdi_glass

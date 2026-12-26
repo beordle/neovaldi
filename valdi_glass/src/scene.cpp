@@ -66,8 +66,8 @@ constexpr float kMinRoundedClipRadius = 0.5f;
 
 // An upright rectangle without corners. Such clips intersect into one; any other keeps a link of
 // its own in the chain.
-bool is_plain_clip(const ClipRect& clip) {
-    return clip.radius <= kMinRoundedClipRadius && clip.rotation == 0.0f && !is_plane(clip);
+bool is_plain_clip(const std::vector<ClipRect>& clips, uint32_t id) {
+    return clips[id].radius <= kMinRoundedClipRadius && clips[id].rotation == 0.0f && !is_plane(clips, id);
 }
 
 // What a plane lets through, being without an edge.
@@ -98,7 +98,7 @@ uint32_t GlassScene::push_child_clip(uint32_t parent, Rect r, Corners corners, f
     // Rectangles intersect into one rectangle, so a plain clip takes in the plain clips above
     // it and links to the nearest one that is not. `bounds` already holds the rectangle of the whole
     // chain, so a full chain is dropped without letting anything out of it.
-    uint32_t link = is_plain_clip(clips[parent]) ? clips[parent].parent : parent;
+    uint32_t link = is_plain_clip(clips, parent) ? clips[parent].parent : parent;
     if (depth_under(link) > kMaxClipChainDepth) link = plane;
     const uint32_t id = static_cast<uint32_t>(clips.size());
     clips.push_back({bounds.x, bounds.y, bounds.w, bounds.h, 0.0f, squircle_n, link, 0.0f, 0u, plane});
@@ -120,12 +120,12 @@ uint32_t GlassScene::push_stand_in(uint32_t clip) {
     return id;
 }
 
-uint32_t GlassScene::push_plane(uint32_t parent, Rect r, float sin_x, float sin_y) {
+uint32_t GlassScene::push_plane(uint32_t parent, Rect r, float sin_x, float sin_y, float turn) {
     if (parent >= clips.size()) parent = 0;
-    if ((sin_x == 0.0f && sin_y == 0.0f) || in_plane(parent)) return parent;
+    if ((sin_x == 0.0f && sin_y == 0.0f && turn == 0.0f) || in_plane(parent)) return parent;
     if (depth_under(parent) + kLinksUnderPlane > kMaxClipChainDepth) parent = push_stand_in(parent);
     const uint32_t id = static_cast<uint32_t>(clips.size());
-    clips.push_back({r.x, r.y, r.w, r.h, 0.0f, 4.0f, parent, 0.0f, 0u, id, sin_x, sin_y});
+    clips.push_back({r.x, r.y, r.w, r.h, 0.0f, 4.0f, parent, turn, 0u, id, sin_x, sin_y});
     clip_chains.push_back({kEndless, depth_under(parent)});
     return id;
 }
@@ -580,9 +580,10 @@ void hash_clip_chain(ContentHasher& h, const std::vector<ClipRect>& clips, uint3
     uint32_t links = 0;
     for (; clip != 0 && clip < clips.size() && links < kMaxClipChainDepth; ++links) {
         ClipRect link = clips[clip];
+        // Which link the plane is shows from the chain; that a link is one does not.
+        link.plane = is_plane(clips, clip) ? 1 : 0;
         clip = link.parent;
         link.parent = 0;
-        link.plane = 0;
         h.value(link);
     }
     h.value(links);

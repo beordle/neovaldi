@@ -71,8 +71,8 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | 材质 | `GlassMaterials.ts` | 按角色命名的光学预设 |
 | 表面原语 | `GlassSurface.tsx` | 五个 `<custom-view>` 包装 |
 | 按压 | `GlassPress.ts`、`GlassPressable.tsx` | 按下态的基类与可点的 `<view>` |
-| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassWheelPicker`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassSpinner`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
-| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassMenuHost.tsx`、`GlassMenuStore.ts`、`GlassMenuMorph.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
+| 控件 | `GlassButton`、`GlassIconButton`、`GlassPillButton`、`GlassToggle`、`GlassSlider`、`GlassRangeSlider`、`GlassLoupeSlider`、`GlassCapsuleSlider`、`GlassSegmentedControl`、`GlassStepper`、`GlassWheelPicker`、`GlassChip`、`GlassSelect`、`GlassCalendar`、`GlassTabBar`、`GlassCoverFlow`、`GlassTextField`、`GlassTextArea`、`GlassMenuRow`、`GlassTable`、`GlassGauge`、`GlassSpinner`、`GlassIcon`、`GlassPlatter` | 建在表面上的控件 |
+| 容器与浮层 | `GlassOverlay.tsx`、`GlassAlert.tsx`、`GlassActionSheet.tsx`、`GlassSheet.tsx`、`GlassBanner.tsx`、`GlassToast.tsx`、`GlassAction.ts`、`GlassAnchor.ts`、`GlassSelectHost.tsx`、`GlassSelectStore.ts`、`GlassMenuHost.tsx`、`GlassMenuStore.ts`、`GlassMenuMorph.ts`、`GlassPopover.tsx`、`GlassMatchedPortal.tsx`、`GlassMatchedGeometry.ts`、`GlassCommandPalette.tsx`、`GlassCommands.ts`、`GlassPager.tsx`、`GlassDeferred.tsx`、`GlassPages.ts` | 浮层、挂在元素上的表面的位置、常驻分页、延迟构建 |
 | 主题 | `GlassColor.ts`、`GlassTheme.ts`、`GlassThemeGenerator.ts`、`GlassThemeAudit.ts`、`GlassThemeProvider.ts` | 颜色运算、主题求解、生成、审计、提供 |
 | 尺寸 | `GlassMetrics.ts` | 间距、圆角、高度、字号 |
 | 动效与几何 | `GlassMotion.ts`、`GlassGeometry.ts` | 弹簧、橡皮筋、轨道 |
@@ -92,7 +92,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `SurfaceViewAttributes` | 表面转发给底层图层的普通视图属性：`View` 去掉 `ref` 与 `key` |
 | `OpticalAttributes` | 每个光学图层都接受的：`squircleN`（超椭圆指数）、`backgroundColorEnd` 与 `gradAngle`（两色渐变）、`hasShadow` / `shadowBlur` / `shadowOffsetY` / `shadowColor`、`compositorLayer`、`clipToBounds`、`tiltX` / `tiltY`（带透视的倾斜，里面的内容一起转）、`contentBlur`（元素连同内容一起失焦，单位点；里面的玻璃不受影响，可动画） |
 | `CompositorLayer` | `'background' \| 'content' \| 'overlay'`：元素进合成器三层中的哪一层 |
-| `LiquidGlassOptics` | 玻璃的光学参数：`glassBlurRadius`（共享模糊金字塔的级别，0 为清晰）、`glassMode`、`glassTint`、`glassRoughness`（表面粗糙度，0 光滑，1 为颗粒磨砂：背后只剩颜色，适合垫在要读的字下面）、`glassBodyInset`（染色、模糊和磨砂从边缘起经过多少点才到齐，边上留一圈清玻璃）、`bevelWidth`、`innerBevelWidth`、`refractStrength`、`rimIntensity`、`edrSpecularGain`（高光高出 SDR 白的增益）、`saturation`、`vibrancyLift`、`innerShadowStrength`、`outerStrokeAlpha`、`mergeGroup`（同一非零组号的表面靠近时融成一滴）、`glassMaterial`、`materialFlags`（原始位域，只在 `glassMaterial` 叫不出名字时用）、`velX` / `velY`（速度，点每秒，用来沿运动方向拉伸） |
+| `LiquidGlassOptics` | 玻璃的光学参数：`glassBlurRadius`（共享模糊金字塔的级别，0 为清晰）、`glassMode`、`glassTint`、`glassRoughness`（表面粗糙度，0 光滑，1 为颗粒磨砂：背后只剩颜色，适合垫在要读的字下面）、`glassBodyInset`（染色、模糊和磨砂从边缘起经过多少点才到齐，边上留一圈清玻璃）、`bevelWidth`、`innerBevelWidth`、`refractStrength`、`rimIntensity`、`edrSpecularGain`（高光高出 SDR 白的增益）、`saturation`、`vibrancyLift`、`innerShadowStrength`、`outerStrokeAlpha`、`mergeGroup`（同一非零组号的表面靠近时融成一滴）、`glassMaterial`、`materialFlags`（原始位域，只在 `glassMaterial` 叫不出名字时用）、`velX` / `velY`（速度，点每秒，用来沿运动方向拉伸）、`glassRigid`（移动时不拉伸；玻璃盖着或框着图片这类硬东西时要设，否则拉伸时底下的东西会露出来） |
 | `GlassMode` | `'frosted' \| 'lens'`：磨砂，或把背景清晰放大的透镜 |
 | `GlassMaterial` | `'liquid' \| 'crystal' \| 'opal' \| 'acrylic' \| 'vinyl' \| 'ice'`：引擎的材质档，由场景 ABI 生成。冰用 `IceSheet`，它把 `glassRoughness` 当作冻了多少 |
 | `OpticalViewModel` | `SurfaceViewAttributes` + `OpticalAttributes` |
@@ -620,6 +620,18 @@ private onSort = (sort: GlassTableSort): void => {
 
 `GlassIconName` 的全部取值：`plus` `minus` `close` `check` `chevronDown` `chevronUp` `chevronLeft` `chevronRight` `arrowDown` `arrowUp` `arrowLeft` `swap` `search` `star` `heart` `bolt` `sparkle` `sun` `moon` `music` `play` `pause` `wifi` `target` `layers` `spinner` `refresh` `mail` `shield` `contrast` `smile` `thumbsUp` `flame` `record` `grid` `chat` `checklist` `cards` `mic` `waveform` `list`。加图标是在 `GlassIconOutlines.ts` 的 `ICON_OUTLINES` 里加一条 24×24 网格上的路径（命令 `M L Q C Z`，另有 `O cx cy r` 圆和 `R x y w h r` 圆角矩形）。
 
+### `GlassCoverFlow`、`GlassCoverFlowViewModel`、`GlassCoverFlowItem`、`GlassCoverFlowPalette`
+
+一排封面左右翻，中间那张最大、最正、最亮，松手停在一张上。必填 `items`（`GlassCoverFlowItem[]`：`id`、`title`，可选 `subtitle`、`badge`、`badgeColor`、`imageSrc`、`monogram`、`palette`）和 `viewportWidth`（它所在的宽度，点）。常用字段：`cardWidth`、`cardAspectRatio`（高比宽，默认 1.12）、`gap`、`cardRadius`、`activeIndex`、`onActiveIndexChange`（中间换了一张）、`onSelectItem`（点了中间那张；点旁边的只是翻过去）、`showAmbientMesh`、`showCaptionScrim`、`showPageDots`、`showShelfGrid`、`renderCenterEmblem`、`renderFooter`。
+
+```tsx
+<GlassCoverFlow items={ALBUMS} viewportWidth={this.state.width} onSelectItem={this.onOpen} />;
+```
+
+要点：`items` 存成常量，不要每次渲染都新建。不给 `imageSrc` 时画一张唱片，中央的字由 `coverFlowMonogram(title, monogram?)` 给出。`palette`（`GlassCoverFlowPalette`）决定唱片、投影和背后光晕的颜色；不给就用 `coverFlowPaletteFor(id)`，同一个 `id` 总是 `GLASS_COVER_FLOW_PALETTES` 里的同一套。
+
+排法是纯函数，自己做样子不同的封面流时也能用：`computeCoverFlowLayout(viewportWidth, options?)`（`GlassCoverFlowLayoutOptions` → `GlassCoverFlowLayout`：每张的宽高、间距、步距、两边留空）、`coverFlowCardPose(index, scrollX, stride, pressed, options?)`（`GlassCoverFlowPoseOptions` → `GlassCoverFlowPose`：大小、斜度、下沉、不透明度、边缘亮度）、`coverFlowNearestIndex(scrollX, stride, count)`、`coverFlowProjectedIndex(scrollX, velocityX, stride, count)`（带速度松手后停在哪张）。
+
 ### `GlassPlatter`、`GlassPlatterViewModel`
 
 玻璃表面里的凹陷区域：磁贴、按键、行。它是画在父玻璃上的一层淡填充，没有自己的背景、折射和边。字段：视图的全部属性，加 `light`（所在玻璃是否为浅色，决定用哪种填充；默认取周围主题）、`fillColor`（替换中性填充，用于带颜色的选中或着色状态）、`flat`（手指落上之前不填充，用于已有细线分隔的行；默认否）、`elementRef`（跟住它的那个 `<view>`，见 `LiquidGlass`）。给了 `onTap` 就显示按压反馈：中性填充加深，自带的填充变暗。鼠标悬停时：中性填充加深一步（`platterHoverFill`），扁平的显出 `platterFill`，自带填充的在内容下面垫一层 `hoverWash`。
@@ -774,6 +786,35 @@ const place = anchor === undefined ? undefined : hangFrom(anchor, MENU_WIDTH, ME
 - 菜单盖住按钮的位置，一个角与按钮的同一个角重合，向有空间的一侧长（`growFrom`）；放不下全部项时菜单里滚动。
 - 尺寸、圆角、内容缩放、清晰度走同一根弹簧（`GlassMotion.grow` / `shrink`），所以任何时刻内容都与玻璃同宽。圆角从远大于按钮半径的值出发，中途玻璃比两头都圆，先鼓起来再成为卡片。
 - 图标随玻璃放大并失焦淡出，各行从失焦到清晰，用的是元素的 `contentBlur`。
+
+### `GlassPopover`、`GlassPopoverViewModel`、`GlassPopoverAnchorOrigin`
+
+从按钮一角长出来的玻璃气泡，装给它的内容，关闭时缩回那个角。必填 `open` 和 `width`。其余字段：`anchorOrigin`（从哪个角长，`GlassPopoverAnchorOrigin`，默认 `bottom-left`）、`borderRadius`、`pageKey` / `pageDirection`（打开时换了 `pageKey`，里面的内容朝这个方向滑动着换掉，外壳不动）、`onClosed`（缩回去之后）、`glassMaterial`、`dark`、`theme`。
+
+```tsx
+<GlassPopover open={this.state.open} width={220} anchorOrigin="bottom-left" onClosed={this.onClosed}>
+  <GlassMenuRow title="复制" icon="layers" onTap={this.onCopy} />
+</GlassPopover>;
+```
+
+要点：它画在写它的地方，位置由外面的元素定，也不管点外面关闭；一列命令用 `GlassMenuButton`。它自己带动画，所以改 `open` 用普通的 `setState`，不要再包 `animate`。
+
+### `GlassMatchedPortal`、`GlassMatchedPortalViewModel`、`MatchedPortalFrame`、`GlassGeometryNamespace`
+
+同一个元素从一处飞到另一处，如消息从输入框飞进对话、缩略图飞成大图。目的地就算还在滚动，也会落准。
+
+- `GlassGeometryNamespace`（一个 `GlassStore<GeometryNamespaceSnapshot>`）：目的地用 `reportAnchor(id, anchor)` 说自己此刻在哪（`MatchedAnchor`：`GlassAnchor` 加 `radius`），销毁时 `clearAnchor(id)`；`launch(request)` 起飞（`MatchedFlightRequest`：`id`、`from`、`payload`，可选 `fallbackTarget`、`initialVelocity`、`waypoints`（`MatchedWaypoint[]`，先经过的几处）、`spring`、`mergeGroup`、`maxDurationMs`）；`isInFlight(id)` 为真时目的地占着位置而不显示；还有 `activeFlights()`（`ActiveMatchedFlight[]`）、`complete`、`clearAllFlights`。
+- `GlassMatchedPortal`：画正在飞的元素的那一层。字段：`namespace`、`renderFlight(frame)`（`MatchedPortalFrame`：`flight`、此刻的 `rect`、`inWaypoints`、`progress`）、`reducedMotion`。
+
+```tsx
+this.places.launch({ id: message.id, from: composerRect, payload: message });
+// onRender 里，放在两处之上：
+<GlassMatchedPortal namespace={this.places} renderFlight={this.renderFlight} />;
+```
+
+要点：所有位置都用传送层所在元素的坐标。起飞和落地时命名空间会通知，目的地要订阅它才知道何时再显示。系统设了减弱动态效果时不飞，直接到位。
+
+弹簧也能单独用：`createRectSpring(anchor, velocity?)` 得到 `RectSpringState`，每帧 `stepRectSpring(state, target, dt, config?)`，到 `rectSpringSettled(state, target, config?)` 为止。`config` 是 `MatchedSpringConfig`：默认 `MATCHED_SPRING_LIQUID`，要更利落用 `MATCHED_SPRING_SNAPPY`。
 
 ### `GlassSelectHost`、`GlassSelectHostViewModel`、`GlassSelectStore`、`GlassSelectProvider`、`GlassSelectPresentation`、`GlassSelectSource`、`selectListHeight`
 

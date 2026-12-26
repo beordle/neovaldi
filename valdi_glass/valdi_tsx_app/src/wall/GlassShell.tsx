@@ -52,6 +52,7 @@ export class GlassShell extends Component<GlassShellViewModel> {
         height={rect.height}
         borderRadius={borderRadius}
         glassMode="frosted"
+        glassRigid
         glassMaterial="crystal"
         glassBlurRadius={0}
         glassTint="rgba(255, 255, 255, 0.05)"

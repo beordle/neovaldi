@@ -36,14 +36,34 @@ uint32_t glass_frost_grain(const GlassInstance& g) {
     return (g.flags >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
 }
 
-// A glass the shader draws in its standard mode: the Liquid profile, without the press bloom.
+// A glass the shader draws in its standard mode: the Liquid profile, without the press bloom
+// or extended optical flags (no-bleed, conic specular).
 bool is_standard_liquid(const GlassInstance& g) {
-    return glass_profile(g) == static_cast<uint32_t>(GlassProfile::Liquid) && (g.flags & kGlassPressBloomBit) == 0u;
+    return glass_profile(g) == static_cast<uint32_t>(GlassProfile::Liquid) &&
+           (g.flags & (kGlassPressBloomBit | kGlassNoBleedBit | kGlassConicSpecularBit |
+                       kGlassMotionBlurBit | (kGlassRippleMask << kGlassRippleShift) |
+                       (kGlassBloomGloomMask << kGlassBloomGloomShift) |
+                       (kGlassDistortMask << kGlassDistortShift) |
+                       (kGlassMosaicMask << kGlassMosaicShift) |
+                       kGlassZoomBlurBit)) == 0u;
 }
 
-// A glass with a blurred body apart from its rim: anything but a lens.
+// A glass with a blurred body apart from its rim: anything but a lens or extended interior effects
+// (which run glass_bg_fs across the whole surface instead of splitting off glass_interior_fs).
 bool has_blurred_body(const GlassInstance& g) {
-    return glass_surface_mode(g) != GlassSurfaceMode::Lens;
+    if (glass_surface_mode(g) == GlassSurfaceMode::Lens) return false;
+    const uint32_t prof = glass_profile(g);
+    if (prof == static_cast<uint32_t>(GlassProfile::Raindrop) || prof == static_cast<uint32_t>(GlassProfile::Frost)) {
+        return false;
+    }
+    constexpr uint32_t kExtInteriorMask =
+        kGlassNoBleedBit | kGlassMotionBlurBit |
+        (kGlassRippleMask << kGlassRippleShift) |
+        (kGlassBloomGloomMask << kGlassBloomGloomShift) |
+        (kGlassDistortMask << kGlassDistortShift) |
+        (kGlassMosaicMask << kGlassMosaicShift) |
+        kGlassZoomBlurBit;
+    return (g.flags & kExtInteriorMask) == 0u;
 }
 
 // A pill or a control: the shader draws it with dispersion and caustics.
@@ -130,10 +150,10 @@ Rect padded(const Rect& r, double pad) {
     return Rect{r.x - pad, r.y - pad, r.w + 2.0 * pad, r.h + 2.0 * pad};
 }
 
-// Where a glass is seen: what it reads of the backdrop is around that, tilted or not.
-template <typename Rect>
-Rect seen_rect(const GlassScene& scene, const GlassInstance& g) {
-    return rect_of<Rect>(on_surface(scene.clips, g));
+// Where a glass or a progressive blur is seen: what it reads of the backdrop is around that, tilted or not.
+template <typename Rect, typename Instance>
+Rect seen_rect(const GlassScene& scene, const Instance& i) {
+    return rect_of<Rect>(on_surface(scene.clips, i.clip_id, {i.x, i.y, i.w, i.h}));
 }
 
 // How many instances of a kind the scene has.
@@ -207,11 +227,6 @@ FramePlanner::PixelRect FramePlanner::backdrop_read_region(const GlassScene& sce
         x1 = std::max(x1, ax1);
         y1 = std::max(y1, ay1);
     };
-    const auto add_all = [&](const auto& instances, const DrawBatch& b, const auto& pad_of) {
-        for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < instances.size(); ++k) {
-            add(rect_of<RectD>(instances[k]), pad_of(instances[k]));
-        }
-    };
     for (size_t i = first; i < end && i < scene.batches.size(); ++i) {
         const DrawBatch& b = scene.batches[i];
         // A batch that is not drawn reads nothing.
@@ -232,7 +247,9 @@ FramePlanner::PixelRect FramePlanner::backdrop_read_region(const GlassScene& sce
                 }
                 break;
             case BatchKind::VariableBlur:
-                add_all(scene.var_blurs, b, [](const VariableBlurInstance&) { return kBackdropReadPadPts; });
+                for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < scene.var_blurs.size(); ++k) {
+                    add(seen_rect<RectD>(scene, scene.var_blurs[k]), kBackdropReadPadPts);
+                }
                 break;
             case BatchKind::MonoSprite:
                 for (size_t k = b.offset; k < static_cast<size_t>(b.offset) + b.count && k < scene.mono_sprites.size(); ++k) {
@@ -655,7 +672,7 @@ FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, B
             return pixel_rect(scene, rect_of<RectD>(scene.jfa_glasses[index]), kJfaDrawPadPts, kJfaDrawPadPts);
         case BatchKind::VariableBlur:
             if (index >= scene.var_blurs.size()) return {};
-            return pixel_rect(scene, rect_of<RectD>(scene.var_blurs[index]), 0.0, 0.0);
+            return pixel_rect(scene, seen(scene.var_blurs[index].clip_id, rect_of<RectD>(scene.var_blurs[index])), 0.0, 0.0);
         case BatchKind::Quad: {
             if (index >= scene.quads.size()) return {};
             const QuadInstance& q = scene.quads[index];
@@ -956,7 +973,15 @@ bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch
     for (uint32_t k = 0; k < batch.count && (batch.offset + k) < scene.quads.size(); ++k) {
         const QuadInstance& q = scene.quads[batch.offset + k];
         const float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b, da = q.fill_a - q.fill2_a;
-        if (quad_mode(q) != QuadMode::Fill || (q.flags & kQuadKeycapBit) != 0u || (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
+        if (quad_mode(q) != QuadMode::Fill ||
+            (q.flags & (kQuadKeycapBit | kQuadInnerShadowBit | kQuadInnerGlowBit | kQuadBevelEmbossBit |
+                        kQuadSmoothEmbossBit | kQuadInnerBevelEmbossBit | kQuadEmbossColorizeBit |
+                        kQuadBrushedMetalBit | kQuadConicGradientBit |
+                        kQuadLensFlareBit | kQuadSpotVignetteBit | kQuadAtmosphereBit |
+                        (kQuadDissolveMask << kQuadDissolveShift) |
+                        (kQuadPageFoldMask << kQuadPageFoldShift) |
+                        kQuadSunbeamsBit)) != 0u ||
+            (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
             return false;
         }
     }
@@ -1055,7 +1080,7 @@ void FramePlanner::collect_items(const GlassScene& scene,
                     item.reads = reads_around(scene.jfa_glasses, k, backdrop_read_pad(scene.jfa_glasses[k]));
                     break;
                 case BatchKind::VariableBlur:
-                    item.reads = reads_around(scene.var_blurs, k, kBackdropReadPadPts);
+                    item.reads = pixel_rect(scene, seen_rect<RectD>(scene, scene.var_blurs[k]), kBackdropReadPadPts, kBackdropReadPadPts);
                     break;
                 case BatchKind::Quad:
                     item.key = mix_key(item.key, simple ? 1u : 2u);

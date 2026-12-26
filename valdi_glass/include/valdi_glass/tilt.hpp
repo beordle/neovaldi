@@ -15,23 +15,25 @@ inline constexpr float kMaxTiltDegrees = 80.0f;
 
 // A plane that was turned out of the surface about the middle of a layer, seen in perspective.
 // `sin_x` turns it about the horizontal through the middle, its top going away; `sin_y` about the
-// vertical, its right side going away. A point is given where it would be without the tilt, and
+// vertical, its right side going away. Before either, `turn` turns it on the surface, in radians. A point is given where it would be without the tilt, and
 // comes out where it is seen; tilt_point in shaders/valdi_glass.wgsl is the same.
 struct Tilt {
     Vec2 center;
     float sin_x = 0.0f;
     float sin_y = 0.0f;
+    float turn = 0.0f;
 
     static float sine(float degrees) {
         return std::sin(std::clamp(degrees, -kMaxTiltDegrees, kMaxTiltDegrees) * 0.01745329252f);
     }
     static Tilt of(const ClipRect& plane) {
-        return {{plane.x + plane.w * 0.5f, plane.y + plane.h * 0.5f}, plane.tilt_x, plane.tilt_y};
+        return {{plane.x + plane.w * 0.5f, plane.y + plane.h * 0.5f}, plane.tilt_x, plane.tilt_y, plane.rotation};
     }
 
     Vec2 seen(Vec2 p) const {
-        const float x = p.x - center.x;
-        const float y = p.y - center.y;
+        const Vec2 on_plane = turned({p.x - center.x, p.y - center.y}, turn);
+        const float x = on_plane.x;
+        const float y = on_plane.y;
         const float w = std::max(0.05f, 1.0f + (sin_y * x - sin_x * cos_y() * y) / kEyeDistance);
         return {center.x + (cos_y() * x + sin_x * sin_y * y) / w, center.y + cos_x() * y / w};
     }
@@ -48,7 +50,8 @@ struct Tilt {
         const float d = cos_x() - y * h;
         const float det = a * d - b * c;
         if (std::fabs(det) < 1e-6f) return center;
-        return {center.x + (x * d - b * y) / det, center.y + (a * y - c * x) / det};
+        const Vec2 back = turned({(x * d - b * y) / det, (a * y - c * x) / det}, -turn);
+        return {center.x + back.x, center.y + back.y};
     }
 
     // The upright box around a box of the plane as it is seen.
@@ -65,6 +68,12 @@ struct Tilt {
     }
 
 private:
+    static Vec2 turned(Vec2 v, float angle) {
+        if (angle == 0.0f) return v;
+        const float c = std::cos(angle);
+        const float s = std::sin(angle);
+        return {v.x * c - v.y * s, v.x * s + v.y * c};
+    }
     float cos_x() const { return std::sqrt(std::max(0.0f, 1.0f - sin_x * sin_x)); }
     float cos_y() const { return std::sqrt(std::max(0.0f, 1.0f - sin_y * sin_y)); }
 };

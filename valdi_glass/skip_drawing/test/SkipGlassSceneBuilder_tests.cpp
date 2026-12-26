@@ -380,25 +380,57 @@ TEST_F(SkipGlassSceneBuilderTests, GlassInAScaledLayerGrowsAndStaysTheSameMateri
     EXPECT_EQ(after.flags, before.flags);
 }
 
-// A glass instance has no rotation: it is drawn upright about its centre, on its side past 45 degrees.
-TEST_F(SkipGlassSceneBuilderTests, TurnedGlassIsDrawnUprightWithItsBorderAndShadow) {
+// A glass instance has no rotation: it lies upright in a plane that is turned, with all that is its own
+// and all that is in it. At a quarter turn it is on its side, without a plane.
+TEST_F(SkipGlassSceneBuilderTests, TurnedGlassIsSeenTurnedWithItsBorderShadowAndContent) {
     auto pane = glass(_content, 100, 100, 200, 60);
     pane->setBorderWidth(1);
     pane->setBorderColor(Color::white());
     pane->setBoxShadow(0, 4, 5, Color::black());
 
+    auto dot = box(pane, 20, 10, 30, 40);
+    _content->setScaleX(0.9f);
+    _content->setScaleY(0.9f);
+    pane->setTranslationX(12);
+
     pane->setRotation(0.3f);
     auto scene = build();
-    EXPECT_FLOAT_EQ(scene.glasses.at(0).w, 200.0f);
-    EXPECT_FLOAT_EQ(scene.quads.at(0).rotation, 0.0f);
-    EXPECT_FLOAT_EQ(scene.shadows.at(0).rotation, 0.0f);
+    const auto& turned = scene.glasses.at(0);
+    ASSERT_TRUE(scene.in_plane(turned.clip_id));
+    // Where a box of the plane is seen.
+    const auto seen = [&](const auto& i) -> PlacedRect {
+        const auto tilt = valdi_glass::Tilt::of(scene.clips[scene.clips[i.clip_id].plane]);
+        const auto middle = tilt.seen({i.x + i.w * 0.5f, i.y + i.h * 0.5f});
+        return {{middle.x - i.w * 0.5f, middle.y - i.h * 0.5f, i.w, i.h}, tilt.turn};
+    };
+    expectDrawnWhereTheLayerIs(seen(turned), pane);
+    expectDrawnWhereTheLayerIs(seen(scene.shadows.at(0)), pane);
+    expectDrawnWhereTheLayerIs(seen(scene.quads.at(0)), dot);
+    expectDrawnWhereTheLayerIs(seen(scene.quads.at(1)), pane);
+    dot->removeFromParent();
 
     pane->setRotation(kQuarterTurn);
     scene = build();
+    EXPECT_FALSE(scene.in_plane(scene.glasses.at(0).clip_id));
     const auto& g = scene.glasses.at(0);
     expectDrawnWhereTheLayerIs({{g.x, g.y, g.w, g.h}, 0.0f}, pane);
     expectDrawnWhereTheLayerIs(placeOf(scene.quads.at(0)), pane);
     expectDrawnWhereTheLayerIs(placeOf(scene.shadows.at(0)), pane);
+}
+
+// Glass stretches with the speed it crosses the screen at, unless it is rigid.
+TEST_F(SkipGlassSceneBuilderTests, RigidGlassKeepsItsShapeAsItMoves) {
+    auto drop = glass(_content, 0, 100, 100, 60);
+    auto coat = glass(_content, 0, 300, 100, 60);
+    coat->optical().rigid = true;
+    for (int frame = 0; frame < 6; ++frame) {
+        drop->setTranslationX(frame * 5.0f);
+        coat->setTranslationX(frame * 5.0f);
+        _root->stepFrameDirect(TimePoint(1.0 + frame / 60.0));
+    }
+    const auto scene = build();
+    EXPECT_GT(scene.glasses.at(0).vel_x, 50.0f);
+    EXPECT_EQ(scene.glasses.at(1).vel_x, 0.0f);
 }
 
 TEST_F(SkipGlassSceneBuilderTests, FusedGlassAndItsContentTakeTheTransform) {

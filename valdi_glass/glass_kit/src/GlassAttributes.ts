@@ -40,6 +40,40 @@ export interface OpticalAttributes {
    * glasses in it stay sharp. Inside an element that is faded or blurred itself it has no effect.
    */
   contentBlur?: number;
+  /** CoreUI CUIInnerShadow-style analytical SDF inner shadow along the upper-left inset rim. */
+  innerShadow?: boolean;
+  /** CoreUI CUIInnerGlow-style analytical SDF inner glow tinted by borderColor. */
+  innerGlow?: boolean;
+  /** CoreUI CUIOuterGlow-style Gaussian outer glow emitted behind the surface (uses borderColor / default cool white). */
+  outerGlow?: boolean;
+  /** CoreUI CUIOuterBevelEmboss-style raised micro-bevel emboss (upper-left highlight, lower-right bevel). */
+  bevelEmboss?: boolean;
+  /** CoreUI CUISmoothEmboss-style wide pillowy S-curve relief emboss. */
+  smoothEmboss?: boolean;
+  /** CoreUI CUIInnerBevelEmboss-style recessed stamped/engraved bevel (inverted lighting + multiply depth). */
+  innerBevelEmboss?: boolean;
+  /** CoreUI CUIEmbossColorize-style hue-tinted highlight & saturated shadow colorization for emboss shading. */
+  embossColorize?: boolean;
+  /** Anisotropic brushed titanium / satin sheen coupled to pointer/gyroscope angle. */
+  brushedMetal?: boolean;
+  /** Angular OKLab conic gradient cycling backgroundColor -> backgroundColorEnd -> borderColor around the center. */
+  conicGradient?: boolean;
+  /** CoreImage lenticularHalo/starshine-style chromatic lens flare and 6-ray starshine. */
+  lensFlare?: boolean;
+  /** CoreImage spotLight/vignetteeffect-style focused spotlight with velvet edge vignette. */
+  spotVignette?: boolean;
+  /** NanoUniverse calliope_atmosphere-style Rayleigh blue-to-amber planetary limb glow. */
+  atmosphereGlow?: boolean;
+  /** QuartzCore alpha_smooth_threshold / CoreImage disintegrate organic dissolve progress, 0 (solid) to 1 (animatable). */
+  dissolve?: number;
+  /** CoreImage pageCurl / accordionFold physical paper fold shading. */
+  pageFold?: 'none' | 'curl' | 'accordion';
+  /** CoreImage sunbeams-style warm volumetric radial rays rotating with phase/pointer. */
+  sunbeams?: boolean;
+  /** Apple Intelligence-style perimeter light ribbon with organic wave modulation. */
+  edgeLight?: boolean;
+  /** Animation phase in radians for `edgeLight` (animatable). */
+  edgeLightPhase?: number;
 }
 
 /** Refraction, blur and highlight parameters of a liquid glass surface. */
@@ -83,6 +117,29 @@ export interface LiquidGlassOptics {
   /** Velocity in points per second, used to stretch the surface along its motion. */
   velX?: number;
   velY?: number;
+  /**
+   * Glass is a drop: it stretches a little along its way as it moves. This one keeps its shape, as
+   * glass has to that lies on something solid or frames it, which would come out from under it.
+   */
+  glassRigid?: boolean;
+  /** QuartzCore no-bleed mode: clamps refraction inside bounds and disables outer edge bleed. */
+  glassNoBleed?: boolean;
+  /** QuartzCore conic_shading mode: angular dual-lobe prismatic rim sweep coupled to pointer/gyroscope. */
+  glassConicSpecular?: boolean;
+  /** CoreImage motionBlur-style velocity-coupled directional backdrop blur along (velX, velY). */
+  glassMotionBlur?: boolean;
+  /** CoreImage rippleTransition-style pointer-centered refractive wave progress, 0 (off) to 1 (animatable). */
+  glassRipple?: number;
+  /** CoreImage filmic Bloom highlight halo over the shared backdrop pyramid. */
+  glassBloom?: boolean;
+  /** CoreImage filmic Gloom soft dark veil over the shared backdrop pyramid. */
+  glassGloom?: boolean;
+  /** CoreImage local optical distortion over the backdrop: convex bump, inward pinch, or vortex twirl. */
+  glassDistort?: 'none' | 'bump' | 'pinch' | 'twirl';
+  /** CoreImage privacy/artistic mosaic over the backdrop: hexagonal pixellate, Voronoi crystallize, or 6-fold kaleidoscope. */
+  glassMosaic?: 'none' | 'hex' | 'crystal' | 'kaleidoscope';
+  /** CoreImage zoomBlur-style 5-tap radial zoom blur radiating from the glass center. */
+  glassZoomBlur?: boolean;
 }
 
 /** View attributes a kit surface forwards to its backing layer. */

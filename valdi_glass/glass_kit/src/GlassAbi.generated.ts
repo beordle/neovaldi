@@ -10,6 +10,8 @@ export const GLASS_PROFILE_OPAL = 2;
 export const GLASS_PROFILE_ACRYLIC = 3;
 export const GLASS_PROFILE_VINYL = 4;
 export const GLASS_PROFILE_ICE = 5;
+export const GLASS_PROFILE_RAINDROP = 6;
+export const GLASS_PROFILE_FROST = 7;
 
 /** The profile of each `glassMaterial` name. */
 export const GLASS_PROFILE_BY_MATERIAL = {
@@ -19,6 +21,8 @@ export const GLASS_PROFILE_BY_MATERIAL = {
   acrylic: 3,
   vinyl: 4,
   ice: 5,
+  raindrop: 6,
+  frost: 7,
 };
 
 /** Named material tiers understood by the backend's `glassMaterial` attribute. */

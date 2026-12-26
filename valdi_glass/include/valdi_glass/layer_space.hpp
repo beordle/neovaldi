@@ -83,6 +83,22 @@ struct LayerSpace {
         return child({}, origin, {length_x, area / length_x}, std::atan2(axis_x.y, axis_x.x));
     }
 
+    // The same space without its turn, about the centre of `r`: how a layer lies in a plane that is
+    // turned for it (GlassScene::push_plane).
+    LayerSpace unturned(const Rect& r) const {
+        LayerSpace space = *this;
+        const Vec2 center = point({r.x + r.w * 0.5f, r.y + r.h * 0.5f});
+        space.rotation = 0.0f;
+        space.x = center.x - (r.x + r.w * 0.5f) * scale_x;
+        space.y = center.y - (r.y + r.h * 0.5f) * scale_y;
+        return space;
+    }
+
+    // Whether the axes run along those of the surface, whichever way round.
+    bool is_square_on() const {
+        return rotation == 0.0f || std::min(std::fabs(std::sin(rotation)), std::fabs(std::cos(rotation))) < 1e-4f;
+    }
+
     // How finely a picture has to be rasterised to be sharp in this space, as a multiple of the
     // density that is right without a transform. It moves in steps, so that a layer that is being
     // scaled takes a new picture a few times on its way and not on every frame; what lies between
