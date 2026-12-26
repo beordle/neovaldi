@@ -6,6 +6,7 @@ import { IceScreen } from '../ice/IceScreen';
 import { LightScreen } from '../light/LightScreen';
 import { LiquidScreen } from '../liquid/LiquidScreen';
 import { OpticsScreen } from '../optics/OpticsScreen';
+import { PacksScreen } from '../packs/PacksScreen';
 import { PlayScreen } from '../play/PlayScreen';
 import { SitesScreen } from '../sites/SitesScreen';
 import { StickersScreen } from '../stickers/StickersScreen';
@@ -86,6 +87,9 @@ export class Showroom extends StatefulComponent<ShowroomViewModel, ShowroomState
         return;
       case 'optics':
         <OpticsScreen key="optics" {...host} />;
+        return;
+      case 'packs':
+        <PacksScreen key="packs" {...host} />;
         return;
       case 'wall':
         <WallScreen key="wall" {...host} />;

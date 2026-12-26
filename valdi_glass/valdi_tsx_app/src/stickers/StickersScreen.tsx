@@ -9,7 +9,7 @@ import { ShakePlay } from './ShakePlay';
 export class StickersScreen extends PlayStage {
   protected readonly title = '泡泡贴纸';
   protected readonly tabs = [
-    { label: '卡包墙', hint: '点一包拿起来，左右翻弹数，再倒出来' },
+    { label: '卡包墙', hint: '任意一张图都能变成卡包，点一包拿起来' },
     { label: '摇一摇', hint: '按住卡包左右摇，贴纸会蹦出来' },
     { label: '拼贴', hint: '把下面的贴纸拖回自己的凹槽' },
     { label: '揭贴纸', hint: '从边上揭起一张，贴到网页上' },

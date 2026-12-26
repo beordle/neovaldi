@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 // The glass fragment variants are listed once, for every renderer.
 import { GLASS_FRAGMENT_VARIANTS, specializeWgsl } from '../web/shader_stages.mjs';
+import { EFFECTS } from '../web/effects.generated.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -69,6 +70,16 @@ const entries = [
   ['present',    'present_sdr_fs', 'frag', 'present_sdr_fs.spv'],
   ['present',    'present_edr_fs', 'frag', 'present_edr_fs.spv'],
 ];
+
+// Each effect package is a stage of its own, its code behind the shell in the `effect` stage. The renderers look it
+// up by the id its instances state (IRhiDevice::get_effect_pipeline), so its files are named by that.
+const effectShell = stageBlocks.get('effect');
+stageBlocks.delete('effect');
+for (const { id, code } of EFFECTS) {
+  const stage = `effect_${id.toString(16).padStart(8, '0')}`;
+  stageBlocks.set(stage, `${effectShell}\n${code}`);
+  entries.push([stage, 'effect_vs', 'vert', `${stage}_vs.spv`], [stage, 'effect_fs', 'frag', `${stage}_fs.spv`]);
+}
 
 // Write per-group temporary WGSL files (strictly generated from the single SSOT)
 const stageFiles = new Map();
@@ -137,11 +148,15 @@ const mslBindingMap = {
   s_polys:       '[[buffer(1)]]',
   s_meshes:      '[[buffer(1)]]',
   s_gradients:   '[[buffer(1)]]',
+  s_effects:     '[[buffer(1)]]',
   s_var_blurs:   '[[buffer(1)]]',
   s_glasses:     '[[buffer(1)]]',
   s_jfas:        '[[buffer(1)]]',
   s_clips:       '[[buffer(2)]]',
   t_tex0:        '[[texture(0)]]',
+  effect_picture0: '[[texture(0)]]',
+  effect_picture1: '[[texture(1)]]',
+  effect_picture_sampler: '[[sampler(0)]]',
   t_tex1:        '[[texture(1)]]',
   s_linear:      '[[sampler(0)]]',
   _buffer_sizes: '[[buffer(30)]]',
@@ -159,6 +174,23 @@ function patchMslBindings(msl, groupName) {
   return out;
 }
 
+// An effect's code is its author's, so whatever it declares gets the stage's name: `effect_vs` becomes
+// `<stage>_vs`, and the rest is prefixed. A name behind `metal::`, or a member, is no declaration's.
+function ownNames(msl, group) {
+  const declared = [
+    /^struct (\w+)/gm,
+    /^typedef [^;]*?(\w+)(?:\[[^\]]*\])*;/gm,
+    /^constant [\w:<> ]*?(\w+) = /gm,
+    /^(?!struct|typedef|constant)[\w:<>, ]*?(\w+)\(/gm,
+  ].flatMap((re) => Array.from(msl.matchAll(re), ([, name]) => name));
+  for (const name of new Set(declared)) {
+    if (name.startsWith('vg_')) continue;
+    const own = name === 'effect_vs' || name === 'effect_fs' ? name.replace('effect', group) : `vg_${group}_${name}`;
+    msl = msl.replace(new RegExp(`(?<!metal::|[.\\w])${name}\\b`, 'g'), own);
+  }
+  return msl;
+}
+
 const mslParts = [
   '// Auto-generated from shaders/valdi_glass.wgsl (SSOT) via naga --metal-version 2.4',
   '#include <metal_stdlib>',
@@ -168,8 +200,6 @@ const mslParts = [
 ];
 
 for (const [group, inFile] of stageFiles.entries()) {
-  // The `effect` stage in valdi_glass.wgsl is a template instantiated per effect package (not standalone).
-  if (group === 'effect') continue;
   const outMetal = path.join(tmpDir, `${group}.metal`);
   execFileSync('naga', ['--metal-version', '2.4', inFile, outMetal], { stdio: 'inherit' });
   let msl = fs.readFileSync(outMetal, 'utf8');
@@ -195,6 +225,7 @@ for (const [group, inFile] of stageFiles.entries()) {
   for (const sym of new Set(autoCommonNames)) {
     msl = msl.replace(new RegExp(`\\b${sym}(_?)\\b`, 'g'), `vg_${group}_${sym}$1`);
   }
+  if (group.startsWith('effect_')) msl = ownNames(msl, group);
   mslParts.push(`// ---- Stage: ${group} (${entryNames.join(', ')}) ----\n${msl}`);
 }
 

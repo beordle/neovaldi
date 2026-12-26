@@ -54,16 +54,77 @@ valdi_glass::Rect intersection(const valdi_glass::Rect& a, const valdi_glass::Re
 // frames or the app was away: the effect goes on from where it was seen last.
 constexpr float kMaxEffectStepSeconds = 0.1f;
 
+// How fast an effect takes up a finger and lets go of it, and the lean of the device.
+constexpr float kSenseFollowSeconds = 0.07f;
+
+// One pass over the tree, and what it finds.
+struct GlassMotionPass {
+    float dtSec = 0.0f;
+    uint64_t number = 0;
+    std::optional<valdi_glass::Vec2> touch; // on the surface
+    valdi_glass::Vec2 deviceTilt;
+    bool sensesTouch = false;
+    bool sensesTilt = false;
+    bool touchedForTilt = false;
+};
+
+// Moves `value` towards `target`, and onto it once it is as good as there. Returns whether it moved.
+bool follow(float& value, float target, float dtSec) {
+    if (value == target) return false;
+    value += (target - value) * (1.0f - std::exp(-dtSec / kSenseFollowSeconds));
+    if (std::fabs(target - value) < 0.002f) value = target;
+    return true;
+}
+
+// Has an effect that can be seen follow the finger and the lean of the device, as far as it goes by
+// them. Returns whether that changed what it shows.
+bool advanceSenses(Layer& layer, const valdi_glass::LayerSpace& space, const valdi_glass::Tilt* plane, valdi_glass::Rect visible, GlassMotionPass& pass) {
+    auto& opt = layer.optical();
+    const float w = layer.getFrame().width();
+    const float h = layer.getFrame().height();
+    if (opt.effect_senses == 0 || w <= 0.0f || h <= 0.0f) return false;
+
+    std::optional<valdi_glass::Vec2> touched;
+    if (pass.touch && pass.touch->x >= visible.x && pass.touch->x <= visible.x + visible.w && pass.touch->y >= visible.y &&
+        pass.touch->y <= visible.y + visible.h) {
+        const auto at = space.local(plane != nullptr ? plane->touched(*pass.touch) : *pass.touch);
+        if (at.x >= 0.0f && at.x <= w && at.y >= 0.0f && at.y <= h) {
+            touched = {space.scale_x < 0.0f ? 1.0f - at.x / w : at.x / w, space.scale_y < 0.0f ? 1.0f - at.y / h : at.y / h};
+        }
+    }
+
+    bool moved = false;
+    if ((opt.effect_senses & valdi_glass::kEffectSensesTouch) != 0) {
+        pass.sensesTouch = true;
+        if (touched) {
+            // A finger that comes down is there at once; one that moves is followed.
+            if (opt.effect_touch_on == 0.0f) opt.effect_touch = *touched;
+            moved = follow(opt.effect_touch.x, touched->x, pass.dtSec) || moved;
+            moved = follow(opt.effect_touch.y, touched->y, pass.dtSec) || moved;
+        }
+        moved = follow(opt.effect_touch_on, touched ? 1.0f : 0.0f, pass.dtSec) || moved;
+    }
+    if ((opt.effect_senses & valdi_glass::kEffectSensesTilt) != 0) {
+        pass.sensesTilt = true;
+        pass.touchedForTilt = pass.touchedForTilt || touched.has_value();
+        moved = follow(opt.effect_tilt.x, pass.deviceTilt.x, pass.dtSec) || moved;
+        moved = follow(opt.effect_tilt.y, pass.deviceTilt.y, pass.dtSec) || moved;
+    }
+    return moved;
+}
+
 // Moves the velocity of every liquid glass under `layer` towards how fast its box crossed the
 // screen since the previous pass, or lets it decay when the box stood still, and moves on the time
 // of every effect that can be seen in `visible`, a part of the surface; `plane` is the tilt the layer
 // lies in, if it lies in one. `dtSec` is zero when there is no previous pass to
 // measure from. Returns whether any surface has velocity left or any effect is playing.
 bool advanceGlassMotionOfTree(
-    Layer& layer, const valdi_glass::LayerSpace& parentSpace, const valdi_glass::Tilt* plane, valdi_glass::Rect visible, float dtSec, uint64_t pass) {
+    Layer& layer, const valdi_glass::LayerSpace& parentSpace, const valdi_glass::Tilt* plane, valdi_glass::Rect visible, GlassMotionPass& motion) {
     if (!layer.isVisible()) {
         return false;
     }
+    const float dtSec = motion.dtSec;
+    const uint64_t pass = motion.number;
     const auto space = skipLayerSpace(layer, parentSpace);
     bool inMotion = false;
 
@@ -109,10 +170,13 @@ bool advanceGlassMotionOfTree(
     }
 
     const bool playing = opt.kind == SkipOpticalKind::Effect && opt.effect_speed != 0.0f;
-    if (playing || layer.clipsToBounds()) {
+    const bool sensing = opt.kind == SkipOpticalKind::Effect && opt.effect_senses != 0;
+    if (playing || sensing || layer.clipsToBounds()) {
         const auto flat = space.bounds(bounds);
         const auto box = intersection(visible, plane != nullptr ? plane->bounds(flat) : flat);
-        if (playing && box.w > 0.0f && box.h > 0.0f && layer.getOpacity() > 0.0f) {
+        const bool seen = box.w > 0.0f && box.h > 0.0f && layer.getOpacity() > 0.0f;
+        if (sensing && seen) inMotion = advanceSenses(layer, space, plane, box, motion) || inMotion;
+        if (playing && seen) {
             // One that comes back into sight goes on from where it was.
             if (opt.motion_pass + 1 == pass) opt.effect_time += std::min(dtSec, kMaxEffectStepSeconds) * opt.effect_speed;
             opt.motion_pass = pass;
@@ -124,7 +188,7 @@ bool advanceGlassMotionOfTree(
     const size_t childrenSize = layer.getChildrenSize();
     for (size_t i = 0; i < childrenSize; ++i) {
         if (auto child = layer.getChild(i); child != nullptr) {
-            inMotion = advanceGlassMotionOfTree(*child, space, plane, visible, dtSec, pass) || inMotion;
+            inMotion = advanceGlassMotionOfTree(*child, space, plane, visible, motion) || inMotion;
         }
     }
     return inMotion;
@@ -151,7 +215,7 @@ LayerRootListener* LayerRoot::getListener() const {
 
 void LayerRoot::setContentLayer(const Valdi::Ref<Layer>& contentLayer, ContentLayerSizingMode sizingMode) {
     if (_contentLayer != contentLayer || _sizingMode != sizingMode) {
-        _touchDispatcher.cancelAllGestures();
+        cancelTouches();
 
         if (_contentLayer != nullptr) {
             _contentLayer->onParentChanged(nullptr);
@@ -299,6 +363,13 @@ bool LayerRoot::dispatchTouchEvent(const TouchEvent& event) {
         return false;
     }
 
+    if (event.getType() == TouchEventTypeDown || event.getType() == TouchEventTypeMoved) {
+        const auto at = event.getLocationInWindow();
+        setTouchPoint(_touchPoint, valdi_glass::Vec2{static_cast<float>(at.x), static_cast<float>(at.y)});
+    } else if (event.getType() == TouchEventTypeUp) {
+        setTouchPoint(_touchPoint, std::nullopt);
+    }
+
     auto processed = _touchDispatcher.dispatchEvent(event, _contentLayer);
 
     if (!_touchDispatcher.isEmpty()) {
@@ -308,7 +379,41 @@ bool LayerRoot::dispatchTouchEvent(const TouchEvent& event) {
     return processed;
 }
 
+void LayerRoot::cancelTouches() {
+    setTouchPoint(_touchPoint, std::nullopt);
+    _touchDispatcher.cancelAllGestures();
+}
+
+void LayerRoot::setTouchPoint(std::optional<valdi_glass::Vec2>& held, std::optional<valdi_glass::Vec2> point) {
+    if (held.has_value() == point.has_value() && (!held || (held->x == point->x && held->y == point->y))) {
+        return;
+    }
+    held = point;
+    if (_sensesTouch || _sensesTilt) {
+        wakeEffects();
+    }
+}
+
+void LayerRoot::setDeviceTilt(valdi_glass::Vec2 tilt) {
+    if (_deviceTilt.x == tilt.x && _deviceTilt.y == tilt.y) {
+        return;
+    }
+    _deviceTilt = tilt;
+    if (_sensesTilt) {
+        wakeEffects();
+    }
+}
+
+// The next frame has the effects follow what changed.
+void LayerRoot::wakeEffects() {
+    _glassInMotion = true;
+    enqueueFrame();
+}
+
 void LayerRoot::dispatchHoverEvent(std::optional<Point> location) {
+    setTouchPoint(_hoverPoint,
+                  location ? std::make_optional(valdi_glass::Vec2{static_cast<float>(location->x), static_cast<float>(location->y)}) :
+                             std::nullopt);
     _hoverDispatcher.dispatch(location, _contentLayer);
     if (_hoverDispatcher.hasPendingUpdate()) {
         setNeedsHoverUpdate();
@@ -532,7 +637,11 @@ void LayerRoot::advanceGlassMotion(TimePoint frameTime) {
     }
     _glassMotionTime = {frameTime};
     const valdi_glass::Rect surface{0.0f, 0.0f, static_cast<float>(_size.width), static_cast<float>(_size.height)};
-    _glassInMotion = advanceGlassMotionOfTree(*_contentLayer, {}, nullptr, surface, dtSec, ++_glassMotionPass);
+    GlassMotionPass pass{dtSec, ++_glassMotionPass, _touchPoint ? _touchPoint : _hoverPoint, _deviceTilt};
+    _glassInMotion = advanceGlassMotionOfTree(*_contentLayer, {}, nullptr, surface, pass);
+    _sensesTouch = pass.sensesTouch;
+    _sensesTilt = pass.sensesTilt;
+    _touchedForTilt = pass.touchedForTilt;
 }
 
 bool LayerRoot::needsProcessFrame() const {

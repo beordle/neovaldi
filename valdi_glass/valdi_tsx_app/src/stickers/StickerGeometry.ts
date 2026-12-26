@@ -9,8 +9,8 @@ export interface StickerPlace extends Point {
 
 /** A sticker at its own size, in points, with the room around it that its picture has. */
 export const STICKER = 120;
-/** A pack at its own size, in points. */
-export const POUCH = { width: 200, height: 286 };
+/** A pack at its own size, in points: as 2 to 3, which most pages and cards are printed in. */
+export const POUCH = { width: 200, height: 300 };
 
 /** Always the same number for `index`, anywhere from -1 to 1, with no pattern one can see. */
 export function jitter(index: number, salt = 0): number {

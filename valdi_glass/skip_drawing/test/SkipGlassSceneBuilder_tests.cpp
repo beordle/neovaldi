@@ -628,6 +628,49 @@ TEST_F(SkipGlassSceneBuilderTests, AnEffectMovesOnAndAsksForFramesOnlyWhileItCan
     EXPECT_NEAR(0.24f, opt.effect_time, 1e-4f);
 }
 
+TEST_F(SkipGlassSceneBuilderTests, AnEffectFollowsTheFingerAndTheDeviceAsFarAsItGoesByThem) {
+    auto layer = effect(_content, 100, 100, 200, 100);
+    auto deaf = effect(_content, 100, 100, 200, 100);
+    auto& opt = layer->optical();
+    opt.effect_speed = deaf->optical().effect_speed = 0.0f;
+    opt.effect_senses = valdi_glass::kEffectSensesTouch | valdi_glass::kEffectSensesTilt;
+    double at = 200.0;
+    const auto step = [&] { return _root->stepFrameDirect(TimePoint(at += 1.0 / 60)); };
+    const auto rest = [&] {
+        for (int i = 0; i < 120; ++i) {
+            if (!step()) return true;
+        }
+        return false;
+    };
+    step();
+    ASSERT_TRUE(rest());
+    EXPECT_FALSE(_root->needsProcessFrame());
+    EXPECT_TRUE(_root->sensesDeviceTilt());
+
+    _root->dispatchHoverEvent(Point::make(150, 175));
+    EXPECT_TRUE(_root->needsProcessFrame());
+    step();
+    EXPECT_FLOAT_EQ(0.25f, opt.effect_touch.x);
+    EXPECT_FLOAT_EQ(0.75f, opt.effect_touch.y);
+    EXPECT_GT(opt.effect_touch_on, 0.0f);
+    EXPECT_LT(opt.effect_touch_on, 1.0f);
+    ASSERT_TRUE(rest());
+    EXPECT_FLOAT_EQ(1.0f, opt.effect_touch_on);
+    EXPECT_TRUE(_root->isTouchedForDeviceTilt());
+
+    // Gone, it is let go of where it was last.
+    _root->dispatchHoverEvent(std::nullopt);
+    ASSERT_TRUE(rest());
+    EXPECT_FLOAT_EQ(0.0f, opt.effect_touch_on);
+    EXPECT_FLOAT_EQ(0.25f, opt.effect_touch.x);
+
+    _root->setDeviceTilt({0.5f, -1.0f});
+    ASSERT_TRUE(rest());
+    EXPECT_FLOAT_EQ(-1.0f, build().effects[0].tilt_y);
+    EXPECT_FLOAT_EQ(0.0f, deaf->optical().effect_tilt.x);
+    EXPECT_FLOAT_EQ(0.0f, deaf->optical().effect_touch_on);
+}
+
 TEST_F(SkipGlassSceneBuilderTests, AnEffectOnATiltedWallMovesOnWhereTheWallIsSeen) {
     // The wall is far wider than the surface. Tilted, its end is drawn towards the middle, into sight.
     auto wall = box(_content, -1000, 0, 2400, 800);

@@ -636,6 +636,23 @@ void neovaldi_pointer_event(int action, float pt_x, float pt_y, double event_tim
     }
 }
 
+// How the device is held: see EngineSession::gravity.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_gravity(float x, float y, float z) {
+    if (auto* s = session()) s->gravity(x, y, z);
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_gravity_stopped() {
+    if (auto* s = session()) s->gravityStopped();
+}
+
+EMSCRIPTEN_KEEPALIVE
+uint32_t neovaldi_wants_gravity() {
+    auto* s = session();
+    return s ? static_cast<uint32_t>(s->wantsGravity()) : 0;
+}
+
 // A key went down. `key` is a host::Key; `modifiers` is 1 for Shift, 2 for Control, Alt or the
 // command key. Returns whether the engine acted on it, in which case the page keeps the browser
 // from acting on it too.

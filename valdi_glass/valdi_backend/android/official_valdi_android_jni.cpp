@@ -362,6 +362,25 @@ Java_com_valdiglass_ValdiGlassSurfaceView_nativeSetDarkMode(
     host->session->setDarkMode(dark == JNI_TRUE);
 }
 
+// Which way gravity pulls, in the axes of the screen as it is shown: x right, y down, z into it.
+// Asked for by the effects that go by it alone (EngineSession::wantsGravity).
+extern "C" JNIEXPORT void JNICALL
+Java_com_valdiglass_ValdiGlassSurfaceView_nativeGravity(
+    JNIEnv* /*env*/,
+    jobject /*thiz*/,
+    jlong handle,
+    jfloat x,
+    jfloat y,
+    jfloat z) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session) return;
+    if (host->session->wantsGravity() == EngineSession::GravityWanted::No) {
+        host->session->gravityStopped();
+    } else {
+        host->session->gravity(x, y, z);
+    }
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_valdiglass_ValdiGlassSurfaceView_nativeTouch(
     JNIEnv* /*env*/,

@@ -6,8 +6,8 @@
 // the person's: the browser opens its own chooser for nothing else. The answer goes back with the
 // same id: a data: URL, or an empty string when nothing was chosen. The image stays on this device.
 
-/** The most pixels each way of what the engine is handed. The colours and a thumbnail need no more. */
-const MAX_SIDE = 512;
+/** The most pixels each way of what the engine is handed: sharp across a phone, and no more to hold. */
+const MAX_SIDE = 1024;
 
 async function shrunk(file) {
   // Turned the way its metadata says, which is what `from-image`, the default, does.

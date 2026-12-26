@@ -1,17 +1,17 @@
 import 'jasmine/src/jasmine';
 import { cellAt, onTable, peeledBy, POUCH, ShakeCounter, spilled, STICKER, topmostAt } from '../src/stickers/StickerGeometry';
-import { insideOfPack, SERIES, SPILLED, VOLUMES } from '../src/stickers/Stickers';
+import { insideOfPack, SERIES, SPILLED } from '../src/stickers/Stickers';
 
 const STAGE = { width: 393, height: 852, bottomInset: 0, keyboardInset: 0, top: 150 };
 
 describe('StickerGeometry', () => {
-  it('has as many stickers in every pack, no two alike, with the one on its front', () => {
+  it('has as many stickers in every pack, no two alike, with the first of its series', () => {
     for (const series of SERIES) {
-      for (let volume = 0; volume < VOLUMES; volume++) {
-        const inside = insideOfPack(series, volume);
+      for (let index = 0; index < 12; index++) {
+        const inside = insideOfPack(series, index);
         expect(inside.length).toBe(SPILLED);
         expect(new Set(inside).size).toBe(SPILLED);
-        expect(inside).toContain(series.heroes[volume]);
+        expect(inside.slice(0, 3)).toEqual([...series.first]);
       }
     }
   });

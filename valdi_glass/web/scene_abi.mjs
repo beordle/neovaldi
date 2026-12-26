@@ -705,8 +705,8 @@ export const GradientInstance = Object.freeze({
   ATLAS_SERIAL: 59,
 });
 export const EffectInstance = Object.freeze({
-  BYTES: 224,
-  WORDS: 56,
+  BYTES: 240,
+  WORDS: 60,
   X: 0,
   Y: 1,
   W: 2,
@@ -723,6 +723,11 @@ export const EffectInstance = Object.freeze({
   IMAGE_PLACES: 44, // array<vec4<f32>, 2>
   IMAGE_SERIAL: 52,
   IMAGE2_SERIAL: 53,
+  TOUCH_ON: 54,
+  TOUCH_X: 56,
+  TOUCH_Y: 57,
+  TILT_X: 58,
+  TILT_Y: 59,
 });
 
 // The uniform blocks the compositor fills for the shader.

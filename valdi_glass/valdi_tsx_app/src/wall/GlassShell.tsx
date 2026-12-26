@@ -3,7 +3,7 @@ import { mixColors, withAlpha } from 'glass_kit/src/GlassColor';
 import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
 import { Rect } from '../liquid/LiquidGeometry';
-import { FLAT, Pose } from './WallGeometry';
+import { FLAT, Pose, SHELL_RIM } from './WallGeometry';
 
 export interface GlassShellViewModel {
   rect: Rect;
@@ -23,8 +23,6 @@ export interface GlassShellViewModel {
 }
 
 const SHADE = '#000000';
-/** The glass that shows around what is in the shell. */
-export const SHELL_RIM = 7;
 
 /**
  * Something opaque in a shell of clear glass: its rim bends what is behind it, and light slides over

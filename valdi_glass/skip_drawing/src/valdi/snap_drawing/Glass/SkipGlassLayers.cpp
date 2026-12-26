@@ -1464,6 +1464,23 @@ void EffectLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
     bindFloat(binder, "effectTime", &SkipOpticalState::effect_time);
     bindAnimatedFloat(binder, "effectSpeed", &SkipOpticalState::effect_speed);
 
+    const auto setSenses = [](Layer& layer, uint32_t senses) {
+        auto& opt = layer.optical();
+        opt.effect_senses = senses;
+        if ((senses & valdi_glass::kEffectSensesTouch) == 0) opt.effect_touch_on = 0.0f;
+        if ((senses & valdi_glass::kEffectSensesTilt) == 0) opt.effect_tilt = {0.0f, 0.0f};
+        layer.setNeedsDisplay();
+    };
+    binder.bindIntAttribute(
+        STRING_LITERAL("effectSenses"),
+        false,
+        makeIntAttribute(
+            [setSenses](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                setSenses(*view, static_cast<uint32_t>(v));
+                return Valdi::Void();
+            },
+            [setSenses](const Valdi::Ref<Layer>& view, const AttributeContext&) { setSenses(*view, 0u); }));
+
     // The parameters by where they are, as numbers and as colours. Which name of a package is where
     // is known to the component generated for it (tools/gen_effects.mjs).
     auto& strings = Valdi::StringCache::getGlobal();

@@ -13,6 +13,7 @@
 //   page_engine.mjs          loads the compositor, the Wasm module and the fonts
 //   page_text_input.mjs      the hidden <input> behind the engine's focused text field
 //   page_input.mjs           pointer, hover and wheel, held and delivered once per frame; the cursor
+//   page_tilt.mjs           how the device is held, while something shown goes by it
 //   page_keyboard.mjs        keys for the engine's focus: Tab, Enter, Space, Escape, arrows
 //   page_network.mjs         HTTP requests and image decoding for the engine
 //   page_image_picker.mjs    the browser's chooser, for an image of the visitor's own
@@ -36,6 +37,7 @@ import { SceneHeader } from './scene_abi.mjs';
 import { AUTO_LAYOUT, createViewport, followDarkMode, followReducedMotion, followViewport } from './page_viewport.mjs';
 import { allocCString, loadEngine } from './page_engine.mjs';
 import { blockPageZoom, createPointerInput } from './page_input.mjs';
+import { createTiltInput } from './page_tilt.mjs';
 import { createTextInput } from './page_text_input.mjs';
 import { createKeyboardInput } from './page_keyboard.mjs';
 import { createAccessibilityMirror } from './page_accessibility.mjs';
@@ -86,6 +88,7 @@ async function boot(showFailure, screen, home) {
     keyboard: viewportFollower,
   });
   const input = createPointerInput({ mod, canvas, viewport });
+  const tilt = createTiltInput({ mod, canvas });
   createKeyboardInput({ mod, textInput, mirrorRoot });
   const accessibility = createAccessibilityMirror({ mod, root: mirrorRoot, textInput });
   const appearance = createPageAppearance({
@@ -95,7 +98,7 @@ async function boot(showFailure, screen, home) {
   });
   const debug = createDebugPanel({ mod, rhi, viewport, panel: telemetryEl });
   startFrameLoop({
-    mod, rhi, viewport: viewportFollower, input, textInput, accessibility, appearance, debug,
+    mod, rhi, viewport: viewportFollower, input, tilt, textInput, accessibility, appearance, debug,
     // The engine is gone and the canvas keeps its last picture. The page says so, and input
     // no longer reaches the canvas, whose handlers would call the engine.
     onEngineStopped() {

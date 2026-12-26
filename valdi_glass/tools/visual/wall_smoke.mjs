@@ -170,14 +170,15 @@ const cards = {
 const stickers = {
   卡包墙: async (s, step) => {
     await step('table');
-    await s.tap('太空，拿起来');
-    await step('taken', () => s.find('拆开倒出来'));
-    await drag(s, [300, 420], [90, 420]);
-    await step('second');
-    await s.tap('拆开倒出来');
+    await s.tap('Orbita，拿起来');
+    await step('taken', () => s.find('看原图'));
+    await s.tap('看原图');
+    await step('flat', () => s.find('变成卡包'));
+    await s.tap('变成卡包');
+    await s.tap('拆开');
     await step('poured', () => s.find('收起来'));
     await s.tap('收起来');
-    await step('back', () => s.find('太空，拿起来'));
+    await step('back', () => s.find('Orbita，拿起来'));
   },
   摇一摇: async (s, step) => {
     const at = centre(await s.find('抖一张出来'));

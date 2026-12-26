@@ -8,6 +8,8 @@ export interface Pose {
 }
 
 export const FLAT: Pose = { tiltX: 0, tiltY: 0 };
+/** The glass that shows around what is in a shell, in points. */
+export const SHELL_RIM = 7;
 /** How far the eye is from the screen, in points: the engine's own (`kEyeDistance` in tilt.hpp). */
 export const EYE = 900;
 

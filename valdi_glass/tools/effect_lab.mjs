@@ -29,10 +29,14 @@ const routes = {
   // In place of the generated file the engine's modules import.
   '/engine/effects.generated.mjs': () => ({ type: JS, body: tableCode(readPackages(PACKAGES).packages) }),
   '/packages.json': () => ({ type: JSON_TYPE, body: JSON.stringify(readPackages(PACKAGES)) }),
-  // The gallery's sample pictures.
+  // The gallery's sample pictures, and a card and a wrapper of its packs.
   '/pictures.json': () => {
     const code = fs.readFileSync(path.join(root, 'valdi_tsx_app/src/theme/samplePictures.ts'), 'utf8');
     const pictures = [...code.matchAll(/name: '([^']+)',\s*url: '(data:[^']+)'/g)].map(([, name, url]) => ({ name, url }));
+    const cards = fs.readFileSync(path.join(root, 'valdi_tsx_app/src/packs/cardPictures.ts'), 'utf8');
+    for (const [name, key] of [['闪卡', 'cosmosRare'], ['卡包', 'stormPack']]) {
+      pictures.push({ name, url: cards.match(new RegExp(`${key}: '(data:[^']+)'`))[1] });
+    }
     return { type: JSON_TYPE, body: JSON.stringify(pictures) };
   },
 };

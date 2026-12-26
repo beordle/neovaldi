@@ -1,7 +1,7 @@
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { LiquidDropsViewModel } from '../liquid/LiquidDrops';
 import { SpillPlay } from './SpillPlay';
-import { SERIES, VOLUMES } from './Stickers';
+import { SERIES } from './Stickers';
 
 /** One pack after another to shake empty. */
 export class ShakePlay extends StatefulComponent<LiquidDropsViewModel, { emptied: number }> {
@@ -15,7 +15,7 @@ export class ShakePlay extends StatefulComponent<LiquidDropsViewModel, { emptied
       key={`pack-${emptied}`}
       {...this.viewModel}
       series={SERIES[emptied % SERIES.length]}
-      volume={emptied % VOLUMES}
+      index={emptied}
       doneLabel="换一包"
       onDone={this.next}
     />;

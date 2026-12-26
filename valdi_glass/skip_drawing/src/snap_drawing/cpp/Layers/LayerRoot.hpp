@@ -76,6 +76,8 @@ public:
     const Valdi::Ref<Layer>& getContentLayer() const;
 
     bool dispatchTouchEvent(const TouchEvent& event);
+    // Takes the touch that is on away from everything that has it.
+    void cancelTouches();
     GestureTypes getGesturesTypesForTouchEvent(const TouchEvent& event) const;
     bool refreshTouches(const TimePoint& currentTime);
 
@@ -86,6 +88,12 @@ public:
      */
     void dispatchHoverEvent(std::optional<Point> location);
     void setNeedsHoverUpdate() override;
+
+    // How far the device leans (valdi_glass::DeviceTilt), for the effects that go by it.
+    void setDeviceTilt(valdi_glass::Vec2 tilt);
+    // Whether one of those was to be seen in the last frame, and whether it was being touched then.
+    bool sensesDeviceTilt() const { return _sensesTilt; }
+    bool isTouchedForDeviceTilt() const { return _touchedForTilt; }
 
     void setSize(Size size, Scalar scale);
 
@@ -174,6 +182,16 @@ private:
     std::optional<TimePoint> _glassMotionTime;
     uint64_t _glassMotionPass = 0;
     bool _glassInMotion = false;
+
+    // What the effects that sense something follow, and which of it any of them did in the last frame.
+    std::optional<valdi_glass::Vec2> _touchPoint;
+    std::optional<valdi_glass::Vec2> _hoverPoint;
+    valdi_glass::Vec2 _deviceTilt{0.0f, 0.0f};
+    bool _sensesTouch = false;
+    bool _sensesTilt = false;
+    bool _touchedForTilt = false;
+    void setTouchPoint(std::optional<valdi_glass::Vec2>& held, std::optional<valdi_glass::Vec2> point);
+    void wakeEffects();
 
     bool needsLayout() const;
 

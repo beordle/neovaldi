@@ -22,16 +22,21 @@ const PACKAGES = path.join(root, 'effects');
 const TABLE = 'web/effects.generated.mjs';
 const COMPONENTS = 'glass_kit/src/GlassEffects.generated.tsx';
 
-function componentCode({ name, id, about, params, images }) {
+function componentCode({ name, id, about, params, images, senses }) {
   const title = name.replace(/(^|_)(\w)/g, (_, __, c) => c.toUpperCase());
   const constant = name.toUpperCase();
   const base = about.animated ? 'GlassAnimatedEffectViewModel' : 'GlassEffectViewModel';
-  const props = params.map((p) => `  /** ${p.label}${p.type === 'float' ? `, ${p.min} to ${p.max}` : ''}; ${p.default} unless given. */\n  ${p.name}?: ${p.type === 'color' ? 'string' : 'number'};`);
+  const typeOf = (p) => ({ color: 'string', float: 'number', choice: Object.keys(p.options ?? {}).map((option) => `'${option}'`).join(' | ') })[p.type];
+  const said = (p) => ({ color: '', float: `, ${p.min} to ${p.max}`, choice: `: ${Object.values(p.options ?? {}).join(', ')}` })[p.type];
+  const props = params.map((p) => `  /** ${p.label}${said(p)}; ${p.default} unless given. */\n  ${p.name}?: ${typeOf(p)};`);
+  const choices = params.filter((p) => p.type === 'choice');
+  const listOf = (p) => `${constant}_${p.name.toUpperCase()}`;
+  const lists = choices.map((p) => `const ${listOf(p)} = [${Object.keys(p.options).map((option) => `'${option}'`).join(', ')}] as const;\n`).join('');
   const pictures = images.map((image, i) => `  /** What it shows${i === 0 ? '' : ' besides'}: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */\n  ${image}?: GlassEffectImage;`);
-  const taken = params.map((p) => `${p.name} = ${p.type === 'color' ? `'${p.default}'` : p.default}`);
-  const slots = params.map((p) => `      ${p.type === 'color' ? `effectColor${p.slot / 4}` : `effectParam${p.slot}`}={${p.name}}`);
-  return `const ${constant}: GlassEffectPackage = { id: ${id}, animated: ${about.animated}, reducedMotionTime: ${about.reducedMotion?.time ?? 0} };
-
+  const taken = params.map((p) => `${p.name} = ${p.type === 'float' ? p.default : `'${p.default}'`}`);
+  const slots = params.map((p) => `      ${p.type === 'color' ? `effectColor${p.slot / 4}` : `effectParam${p.slot}`}={${p.type === 'choice' ? `${listOf(p)}.indexOf(${p.name})` : p.name}}`);
+  return `const ${constant}: GlassEffectPackage = { id: ${id}, animated: ${about.animated}, reducedMotionTime: ${about.reducedMotion?.time ?? 0}, senses: ${senses} };
+${lists}
 export interface ${title}Params {
 ${[...pictures, ...props].join('\n')}
 }

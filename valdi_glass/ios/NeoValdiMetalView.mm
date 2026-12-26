@@ -489,7 +489,26 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 - (void)stopGyroLighting {
     if (_motionManager.deviceMotionActive) {
         [_motionManager stopDeviceMotionUpdates];
+        if (_session) _session->gravityStopped();
     }
+}
+
+// For the effects that go by how the device is held. Core Motion gives the pull of gravity in the axes
+// of the device, x right, y up, z out of the screen; the engine takes it in those of the screen as it
+// is turned, x right, y down, z into it.
+- (void)reportGravity:(CMAcceleration)g {
+    if (_session->wantsGravity() == EngineSession::GravityWanted::No) {
+        _session->gravityStopped();
+        return;
+    }
+    double right = g.x, down = -g.y;
+    switch (self.window.windowScene.interfaceOrientation) {
+        case UIInterfaceOrientationPortraitUpsideDown: right = -g.x; down = g.y; break;
+        case UIInterfaceOrientationLandscapeRight: right = -g.y; down = -g.x; break;
+        case UIInterfaceOrientationLandscapeLeft: right = g.y; down = g.x; break;
+        default: break;
+    }
+    _session->gravity(static_cast<float>(right), static_cast<float>(down), static_cast<float>(-g.z));
 }
 
 - (void)onAppDidBecomeActive {
@@ -579,6 +598,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         CMDeviceMotion* dm = _motionManager.deviceMotion;
         if (dm) {
             const CMAcceleration g = dm.gravity;
+            [self reportGravity:g];
             // Portrait handheld neutral pose sits around gravity (0, -0.65, -0.76).
             // Map gentle wrist roll/pitch to normalized Metal specular light (u, v).
             const float tiltX = std::clamp(static_cast<float>(g.x) * 1.45f, -1.0f, 1.0f);

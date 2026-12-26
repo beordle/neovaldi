@@ -305,12 +305,20 @@ struct alignas(16) EffectInstance {
     // Which picture is there, as on PolySpriteInstance; 0 while there is none.
     uint32_t image_serial = 0;
     uint32_t image2_serial = 0;
+    // Where it is touched, 0 to 1 across and down, and how much, 0 to 1; how far the device leans, -1
+    // to 1 each way (device_tilt.hpp). All 0 for an effect that does not go by them.
+    float touch_on = 0.0f;
     uint32_t _pad0 = 0;
-    uint32_t _pad1 = 0;
+    float touch_x = 0.0f, touch_y = 0.0f;
+    float tilt_x = 0.0f, tilt_y = 0.0f;
 };
 
 inline constexpr uint32_t kEffectParamVectors = 8;
 inline constexpr uint32_t kEffectImages = 2;
+
+// What an effect goes by besides its parameters, as bits: the `effectSenses` of its layer.
+inline constexpr uint32_t kEffectSensesTouch = 1u << 0;
+inline constexpr uint32_t kEffectSensesTilt = 1u << 1;
 
 // One clip of a chain. A point is inside clip `i` when it is inside the rounded rectangle of
 // `i` and of every clip reached by following `parent`; clip 0 is the viewport and ends the chain.

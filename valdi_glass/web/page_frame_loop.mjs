@@ -1,7 +1,7 @@
 // The frame loop: once per animation frame, held input is delivered, the engine steps, and a
 // scene that changed is drawn.
 //
-//   startFrameLoop({ mod, rhi, viewport, input, textInput, accessibility, appearance, debug, onEngineStopped })
+//   startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, accessibility, appearance, debug, onEngineStopped })
 //     mod         the engine; its exports are looked up on `mod` at each call, so a harness that
 //                 replaced one before the loop started is the one called
 //     rhi         the compositor: ready, renderWasmScene, presentLastFrame, onDeviceRestored (set here)
@@ -14,7 +14,7 @@
 //     debug       { frame(), drawn(hIdx), report() }
 //     onEngineStopped(reason)               called once if the engine aborts, traps or exits;
 //                                           the loop has ended and asks for no more frames
-export function startFrameLoop({ mod, rhi, viewport, input, textInput, accessibility, appearance, debug, onEngineStopped }) {
+export function startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, accessibility, appearance, debug, onEngineStopped }) {
   let lastTs = 0;
 
   // The engine renders only when something changed, so the canvas would otherwise keep
@@ -111,6 +111,7 @@ export function startFrameLoop({ mod, rhi, viewport, input, textInput, accessibi
       representFrames--;
       rhi.presentLastFrame();
     }
+    tilt.follow();
     accessibility.sync();
 
     debug.report();

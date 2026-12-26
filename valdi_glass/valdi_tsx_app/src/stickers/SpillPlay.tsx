@@ -14,7 +14,8 @@ import { insideOfPack, Series, SPILLED, STICKER_LABELS } from './Stickers';
 
 export interface SpillViewModel extends LiquidDropsViewModel {
   series: Series;
-  volume: number;
+  /** Which pack it is: what is in it, and how it is creased, go by this. */
+  index: number;
   /** Where the pack comes from, to pour itself out. Without it, it waits to be shaken. */
   from?: StickerPlace;
   doneLabel: string;
@@ -67,7 +68,7 @@ export class SpillPlay extends StickerPlay<SpillState, SpillViewModel> {
   }
 
   private get names() {
-    return insideOfPack(this.viewModel.series, this.viewModel.volume);
+    return insideOfPack(this.viewModel.series, this.viewModel.index);
   }
   private get pack(): StickerPlace {
     const { stage, from } = this.viewModel;
@@ -134,11 +135,11 @@ export class SpillPlay extends StickerPlay<SpillState, SpillViewModel> {
   private done = (): void => this.viewModel.onDone();
 
   protected renderPage(): void {
-    const { series, volume } = this.viewModel;
+    const { series, index } = this.viewModel;
     const { out, landed, torn, held, swing } = this.state;
     const { pack } = this;
     const mouth = pack.y - (POUCH.height * pack.scale) / 2;
-    <SiteGlow key="glow" light={series.color} tint={series.colorEnd} />;
+    <SiteGlow key="glow" light={series.light} tint={series.tint} />;
     <view key="table" position="absolute" left={0} top={0} width="100%" height="100%" {...this.drag.handlers}>
       {this.names.forEach((name, i) => {
         // Only the next one is there yet, behind the front of the pack.
@@ -164,8 +165,8 @@ export class SpillPlay extends StickerPlay<SpillState, SpillViewModel> {
       })}
       <StickerPack
         key="pack"
-        series={series}
-        volume={volume}
+        picture={series.picture}
+        seed={index}
         place={pack}
         pose={FLAT}
         torn={torn}

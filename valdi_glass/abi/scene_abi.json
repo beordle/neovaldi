@@ -484,7 +484,7 @@
       ]
     },
     {
-      "name": "EffectInstance", "role": "instance", "size": 224,
+      "name": "EffectInstance", "role": "instance", "size": 240,
       "fields": [
         { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
         { "name": "params", "type": "array<vec4f,8>" },
@@ -499,8 +499,10 @@
         { "name": "image_places", "type": "array<vec4f,2>" },
         { "name": "image_serial", "type": "u32" },
         { "name": "image2_serial", "type": "u32" },
+        { "name": "touch_on", "type": "f32" },
         { "name": "_pad0", "type": "u32" },
-        { "name": "_pad1", "type": "u32" }
+        { "name": "touch", "type": "vec2f", "cpp": ["touch_x", "touch_y"] },
+        { "name": "tilt", "type": "vec2f", "cpp": ["tilt_x", "tilt_y"] }
       ]
     },
 

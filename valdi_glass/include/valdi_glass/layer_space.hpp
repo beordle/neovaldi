@@ -120,6 +120,16 @@ struct LayerSpace {
         return {x + v.x, y + v.y};
     }
 
+    // The point of the layer that lands at `p` of the surface; the origin when the layer has no size.
+    Vec2 local(Vec2 p) const {
+        if (scale_x == 0.0f || scale_y == 0.0f) return {0.0f, 0.0f};
+        const float c = std::cos(rotation);
+        const float s = std::sin(rotation);
+        const float dx = p.x - x;
+        const float dy = p.y - y;
+        return {(dx * c + dy * s) / scale_x, (dy * c - dx * s) / scale_y};
+    }
+
     // A distance with a direction, such as the offset of a shadow.
     Vec2 vector(Vec2 v) const { return turned({v.x * scale_x, v.y * scale_y}); }
 

@@ -1,20 +1,20 @@
 import { animateChange } from 'glass_kit/src/GlassAnimatedChange';
-import { withAlpha } from 'glass_kit/src/GlassColor';
 import { Pouch } from 'glass_kit/src/GlassEffects.generated';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { followHostReducedMotion } from 'glass_kit/src/GlassReducedMotion';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { AnimationCurve } from 'valdi_core/src/AnimationOptions';
 import { StatefulComponent } from 'valdi_core/src/Component';
-import { systemBoldFont } from 'valdi_core/src/SystemFont';
 import { FLAT, Pose } from '../wall/WallGeometry';
-import { Sticker } from './Sticker';
 import { jitter, POUCH, StickerPlace } from './StickerGeometry';
-import { POUCH_PRINTS, Series, SERIES } from './Stickers';
 
 export interface StickerPackViewModel {
-  series: Series;
-  volume: number;
+  /** Any picture: it covers the pack, from seal to seal. */
+  picture: string;
+  /** No two packs that differ in this are creased alike. */
+  seed: number;
+  /** From the flat picture, 0, to the pack, 1. Left out, it is a pack. */
+  puff?: number;
   place: StickerPlace;
   /** How it is held; left out, it lies flat or sways. */
   pose?: Pose;
@@ -34,13 +34,10 @@ export interface StickerPackViewModel {
   onTap?: () => void;
 }
 
-const HERO: StickerPlace = { x: POUCH.width / 2, y: 118, scale: 1.36, rotation: -0.06 };
-const INK = '#17122e';
-
 /** One way across, in seconds. */
 const SWAY_SECONDS = 2.3;
 
-/** A blown-up pack of stickers, drawn at any size as it is at its own. */
+/** A picture made a blown-up pack, drawn at any size as it is at its own. */
 export class StickerPack extends StatefulComponent<StickerPackViewModel, { x: number; y: number }> {
   /** The side it goes to about each axis, -1 or 1. */
   state = { x: this.viewModel.swayPhase !== undefined && this.viewModel.swayPhase % 2 === 1 ? -1 : 1, y: 1 };
@@ -79,7 +76,7 @@ export class StickerPack extends StatefulComponent<StickerPackViewModel, { x: nu
   }
 
   onRender(): void {
-    const { series, volume, place, pose = this.swayed, piled = false, torn = 0, lift = 0, opacity = 1, zIndex, accessibilityLabel, onTap } = this.viewModel;
+    const { picture, seed, puff = 1, place, pose = this.swayed, piled = false, torn = 0, lift = 0, opacity = 1, zIndex, accessibilityLabel, onTap } = this.viewModel;
     <view
       position="absolute"
       left={place.x - POUCH.width / 2}
@@ -102,12 +99,9 @@ export class StickerPack extends StatefulComponent<StickerPackViewModel, { x: nu
           left={-3}
           top={-5}
           {...POUCH}
-          rotation={0.035 + 0.03 * jitter(SERIES.indexOf(series), 13)}
-          color={series.color}
-          colorEnd={series.colorEnd}
-          accent={series.accent}
-          print={POUCH_PRINTS[series.print]}
-          seed={SERIES.indexOf(series) * VOLUME_SEEDS + 5}
+          rotation={0.035 + 0.03 * jitter(seed, 13)}
+          image={picture}
+          seed={seed + 40}
         />
       ) : undefined}
       <OpticalView {...POUCH} {...pose} ignoreParentViewport touchEnabled={false}>
@@ -119,7 +113,7 @@ export class StickerPack extends StatefulComponent<StickerPackViewModel, { x: nu
           width={POUCH.width - 16}
           height={POUCH.height - 44}
           borderRadius={10}
-          backgroundColor={series.colorEnd}
+          backgroundColor="#14121c"
           hasShadow
           shadowBlur={16 + lift * 40}
           shadowOffsetY={9 + lift * 16}
@@ -131,26 +125,12 @@ export class StickerPack extends StatefulComponent<StickerPackViewModel, { x: nu
           left={0}
           top={0}
           {...POUCH}
-          color={series.color}
-          colorEnd={series.colorEnd}
-          accent={series.accent}
-          print={POUCH_PRINTS[series.print]}
+          image={picture}
+          puff={puff}
           torn={torn}
-          seed={SERIES.indexOf(series) * VOLUME_SEEDS + volume}
+          seed={seed}
         />
-        <Sticker key="hero" name={series.heroes[volume]} place={HERO} />
-        <OpticalView key="plate" position="absolute" left={14} top={204} width={POUCH.width - 28} height={48} borderRadius={12} backgroundColor="#ffffff">
-          <layout width="100%" height="100%" flexDirection="row" alignItems="center" padding={12}>
-            <layout flexGrow={1}>
-              <label value={series.title} font={systemBoldFont(27)} color={INK} />
-            </layout>
-            <label value={`第 ${volume + 1} 弹`} font={systemBoldFont(14)} color={withAlpha(INK, 0.62)} />
-          </layout>
-        </OpticalView>
       </OpticalView>
     </view>;
   }
 }
-
-/** No two packs are creased alike. */
-const VOLUME_SEEDS = 7;

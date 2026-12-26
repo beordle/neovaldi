@@ -19,7 +19,12 @@ export interface GlassEffectPackage {
   readonly animated: boolean;
   /** The second it stands at for a person who asked for less motion. */
   readonly reducedMotionTime: number;
+  /** What it goes by besides its parameters, as the bits of `effectSenses`. */
+  readonly senses: number;
 }
+
+/** The bit of `effectSenses` for how the device is held. */
+const SENSES_TILT = 2;
 
 /** What every effect takes: a box, which it fills to its corners, and what lies on it. */
 export interface GlassEffectViewModel extends SurfaceViewAttributes {}
@@ -57,11 +62,13 @@ export class GlassEffectSurface extends Component<GlassEffectSurfaceViewModel> {
 
   private playback(): EffectAttributes {
     const { effect, speed = 1, time = 0 } = this.viewModel;
-    if (!effect.animated) {
-      return { effectId: effect.id, effectTime: 0, effectSpeed: 0 };
-    }
     const reduced = this.reducedMotion.current;
-    return { effectId: effect.id, effectTime: reduced ? effect.reducedMotionTime : time, effectSpeed: reduced ? 0 : speed };
+    // A finger is answered whatever the person asked for: that is theirs, and no motion by itself.
+    const effectSenses = reduced ? effect.senses & ~SENSES_TILT : effect.senses;
+    if (!effect.animated) {
+      return { effectId: effect.id, effectSenses, effectTime: 0, effectSpeed: 0 };
+    }
+    return { effectId: effect.id, effectSenses, effectTime: reduced ? effect.reducedMotionTime : time, effectSpeed: reduced ? 0 : speed };
   }
 
   onRender(): void {

@@ -109,8 +109,11 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `GlassEffectViewModel`、`GlassAnimatedEffectViewModel` | 每个特效都收的：`SurfaceViewAttributes`；会自己动的另有 `speed`（默认 1，0 为静止）和 `time`（从第几秒开始） |
 | `FluidGradientViewModel`、`FluidGradientParams` | `GlassAnimatedEffectViewModel` + 特效自己的参数：`color1` 到 `color5`、`distortion`、`swirl`（0 到 1） |
 | `PuffyStickerViewModel`、`PuffyStickerParams` | `GlassEffectViewModel` + `image`（剪好的图，四周留空）、`image2`（浮雕：红绿是朝向，蓝是高度）和 `gloss`、`lift`、`fold`、`foldAngle`（弧度）、`hollow`、`gleam`，除角度外都是 0 到 1 |
-| `PouchViewModel`、`PouchParams` | `GlassEffectViewModel` + `color`、`colorEnd`、`accent`、`print`（0 圆点、1 斜条、2 放射、3 波浪）、`crimp`（封口宽度）、`torn`（0 到 1）、`seed` |
+| `PouchViewModel`、`PouchParams` | `GlassEffectViewModel` + `image`（任意一张图，铺满整个包）、`puff`（0 是平面原图，1 是卡包，可放进动画）、`foil`（烫印，0 到 1）、`crimp`（封口宽度）、`torn`（0 到 1）、`seed`（褶皱）、`color`（图片透明处的颜色） |
 | `DissolveViewModel`、`DissolveParams` | `GlassEffectViewModel` + `image`、`image2`（`GlassEffectImage`）和特效自己的参数：`progress`（0 到 1，可放进动画）、`patches`（碎块多少）、`softness`、`glow`、`glowColor` |
+| `HoloCardViewModel`、`HoloCardParams` | `GlassEffectViewModel` + `image`、`finish`（`aurora`、`shatter`、`galaxy`、`gold`、`prism`）、`shine`（反光强弱）、`sweep`（0 到 1，一道扫光走过） |
+| `CardPackViewModel`、`CardPackParams` | `GlassEffectViewModel` + `image`、`opening`（`tear`、`slash`、`burst`、`burn`、`peel`）、`progress`（0 到 1，可放进动画）、`color`、`color2`、`room`（框是卡包的几倍大，多出的给飞散的碎片）、`originX`、`originY`、`angle` |
+| `LightBurstViewModel`、`LightBurstParams` | `GlassAnimatedEffectViewModel` + `color`、`color2`、`rays`、`sparks`、`burst`（0 到 1，一圈光爆开的进度） |
 | `GlassEffectImage` | 特效读的图片，`<image>` 能显示的都行：URL 或资源 |
 | `LightBeamViewModel` | `OpticalViewModel` + 光的参数：`lightAngle`（度，0 向右、90 向下）、`lightPower`、`lightColor`、`lightRays`、`lightAperture`、`lightSpread`、`lightWaist`、`lightBands`（几种波长，1 是激光）、`lightIndex`、`lightDispersion`、`lightAbsorption`、`lightReach` / `lightLength`（光程和脉冲长度）、`lightRayleigh`、`lightCover`（浅色背景上要遮住多少才看得见）、`lightTemperature` / `lightAge`（发热体的色温和已冷却秒数）、`lightThroughGlass` |
 
@@ -244,10 +247,10 @@ export class SaveBar extends Component<SaveBarViewModel> {
 
 ### `Pouch`
 
-特效包 `effects/pouch`：印花薄膜做的充气卡包，两头压齿封口，`torn` 从左往右撕掉顶上。viewModel：`PouchViewModel`。褶皱和鼓包都是算出来的，换 `seed` 就换一种皱法。不收触摸，标题和图案由子元素或兄弟元素画在上面。
+特效包 `effects/pouch`：把任意一张平面图片变成充气卡包。viewModel：`PouchViewModel`。只要给一张图：图片从封口铺到封口，鼓包、褶皱和压齿是算出来的，印的东西跟着褶皱走；图里亮的地方像烫了箔，边缘略微凸起。`puff` 从 0 到 1，是平面图充气成卡包；`torn` 从左往右撕掉顶上。换 `seed` 就换一种皱法。不收触摸，要对着光转，就放进带 `tiltX`、`tiltY` 的 `OpticalView`。
 
 ```tsx
-<Pouch width={200} height={286} color="#5a3df0" colorEnd="#160c4a" accent="#7f63ff" print={2} />;
+<Pouch width={200} height={300} image={picture} puff={1} foil={0.6} />;
 ```
 
 ### `Aurora`
@@ -272,6 +275,30 @@ export class SaveBar extends Component<SaveBarViewModel> {
 
 ```tsx
 <Dissolve width="100%" height={200} borderRadius={24} image={before} image2={after} progress={this.state.done ? 1 : 0} />;
+```
+
+### `HoloCard`
+
+特效包 `effects/holo_card`：一张印在闪膜上的卡，五种工艺（`finish`）。手指按着或鼠标移到它上面时，反光跟着走；倾斜手机时也会变色，两者都不经过 TSX，停下就不要新帧。viewModel：`HoloCardViewModel`。它只管反光：要让卡片本身跟着倾，放进带 `tiltX`、`tiltY` 的 `OpticalView`。用户要求减弱动态效果时不随手机倾斜。
+
+```tsx
+<HoloCard width={200} height={280} borderRadius={10} image={card} finish="galaxy" shine={1} />;
+```
+
+### `CardPack`
+
+特效包 `effects/card_pack`：把一张图做成锡箔卡包，`progress` 从 0 到 1 把它打开，`opening` 选打开方式：沿封口撕开、一刀斩开、蓄力爆开、烧开、从右上角剥开。viewModel：`CardPackViewModel`。框要和卡包同样的长宽比，卡包占框的 `1 / room`；`originX`、`originY` 是从框里哪一点打开，`angle` 是斩开的方向（弧度）。它自己不动，由手势或 `animate` 推动 `progress`。
+
+```tsx
+<CardPack width={360} height={540} image={wrapper} opening="tear" progress={this.state.progress} />;
+```
+
+### `LightBurst`
+
+特效包 `effects/light_burst`：背后的光芒和火花，自己会动；`burst` 从 0 走到 1 时爆开一圈光。viewModel：`LightBurstViewModel`。
+
+```tsx
+<LightBurst width={360} height={360} color="#FFD84A" burst={this.state.burst} />;
 ```
 
 ### `LightBeam`

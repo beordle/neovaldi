@@ -351,6 +351,8 @@ export interface EffectAttributes {
   effectTime?: number;
   /** How many of its seconds go by in one: 0 stands still, and asks for no frames. */
   effectSpeed?: number;
+  /** What it follows by itself, without a render, as bits: 1 the finger or the pointer on it, 2 how the device is held. */
+  effectSenses?: number;
 }
 
 /** What the element of an image that an effect reads takes besides its `src`. */

@@ -1,4 +1,4 @@
-import { SHELL_RIM } from '../wall/GlassShell';
+import { SHELL_RIM } from '../wall/WallGeometry';
 import { SITE_PICTURES } from './sitePictures';
 
 /** A made-up site, as someone would build one. */

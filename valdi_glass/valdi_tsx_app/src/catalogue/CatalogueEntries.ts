@@ -121,7 +121,10 @@ export const COMPONENT_ENTRIES = [
   component('FluidGradient', 'surface', '特效包：五种颜色互相流动，玻璃会折射它', 'FluidGradientViewModel', 'FluidGradientParams', 'GlassAnimatedEffectViewModel', 'GlassEffectViewModel'),
   component('Dissolve', 'surface', '特效包：图片烧成碎块散去，露出另一张', 'DissolveViewModel', 'DissolveParams', 'GlassEffectImage'),
   component('PuffySticker', 'surface', '特效包：鼓起来的软胶贴纸，能从边上揭开', 'PuffyStickerViewModel', 'PuffyStickerParams'),
-  component('Pouch', 'surface', '特效包：印花薄膜做的充气卡包，顶上能撕开', 'PouchViewModel', 'PouchParams'),
+  component('Pouch', 'surface', '特效包：把任意一张图变成充气卡包，顶上能撕开', 'PouchViewModel', 'PouchParams'),
+  component('HoloCard', 'surface', '特效包：五种工艺的闪卡，随触摸和倾斜变色', 'HoloCardViewModel', 'HoloCardParams'),
+  component('CardPack', 'surface', '特效包：锡箔卡包，有五种打开方式', 'CardPackViewModel', 'CardPackParams'),
+  component('LightBurst', 'surface', '特效包：光芒、火花和一圈爆开的光', 'LightBurstViewModel', 'LightBurstParams'),
   component('LightBeam', 'surface', '会被玻璃折弯、分色的一束光', 'LightBeamViewModel'),
   // 按压与按钮
   component('GlassPressable', 'button', '可点的视图：按下变暗，鼠标悬停蒙一层', 'GlassPressableViewModel'),
