@@ -40,7 +40,7 @@ export function spilled(index: number, count: number, rect: Rect): StickerPlace 
   const columns = 3;
   const rows = Math.ceil(count / columns);
   // The first go to the far end, so that those after them do not fly over them.
-  const { x, y } = cellAt((index * 5) % (columns * rows), columns, rows, rect);
+  const { x, y } = cellAt((index * 5 + 3) % (columns * rows), columns, rows, rect);
   const scale = Math.min(1.1, rect.width / columns / STICKER, rect.height / rows / STICKER) * 1.02;
   return { x: x + jitter(index, 3) * 10, y: y + jitter(index, 4) * 12, scale, rotation: jitter(index, 5) * 0.5 };
 }

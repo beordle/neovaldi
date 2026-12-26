@@ -14,7 +14,9 @@ fn lit(uv: vec2<f32>, way: vec3<f32>, gloss: f32) -> vec4<f32> {
     // Vinyl lets light in, so its far side is dim and not dark.
     let shade = mix(1.0, 0.42 + 0.68 * across * across, gloss);
     // A window in it, sharp, and the glow of it around.
-    let shine = (0.95 * smoothstep(0.972, 0.99, across) + 0.32 * pow(across, 18.0)) * relief.z;
+    // What is flat would flash all at once, so it shines less than what is round.
+    let round = 0.3 + 0.7 * smoothstep(0.03, 0.2, length(lean));
+    let shine = (0.95 * round * smoothstep(0.972, 0.99, across) + 0.32 * pow(across, 18.0)) * relief.z;
     // The sky, at the edges that lean away.
     let rim = pow(1.0 - face.z, 2.0) * max(-face.y, 0.0) * 0.8;
     let color = art.rgb * shade + (vec3<f32>(1.0, 0.98, 0.94) * shine + vec3<f32>(0.55, 0.7, 1.0) * rim) * gloss;
@@ -30,7 +32,7 @@ fn effect(in: EffectInput, p: Params) -> vec4<f32> {
     // From the crease on, along `along`, the sticker is off and lies back over the rest.
     let along = vec2<f32>(cos(p.foldAngle), sin(p.foldAngle));
     let from_middle = dot(in.uv - vec2<f32>(0.5), along);
-    let crease = mix(0.71, -0.45, p.fold);
+    let crease = select(mix(0.46, -0.4, p.fold), 2.0, p.fold < 0.001);
     let past = crease - from_middle;
     let soft = 1.5 * max(in.pixel.x, in.pixel.y);
     let stays = smoothstep(-soft, soft, past);

@@ -24,7 +24,7 @@ interface PeelState extends StickerPlayState {
 const COLUMNS = 6;
 const SHEET_HEIGHT = 136;
 /** One in the hand is still bent a little by the air. */
-const FLUTTERS = 0.14;
+const FLUTTERS = 0.2;
 
 /** A sheet of stickers to peel off by their edge, and a page to stick them on. */
 export class PeelPlay extends StickerPlay<PeelState> {
@@ -115,7 +115,7 @@ export class PeelPlay extends StickerPlay<PeelState> {
         const order = stuck.findIndex(({ sticker }) => sticker === i);
         const place = this.placeOf(i);
         const carried = inHand && off;
-        if (order >= 0 || carried) {
+        if (order >= 0 || inHand) {
           <Sticker key={`hollow-${i}`} name={name} place={this.onSheet(i)} hollow />;
         }
         <Sticker

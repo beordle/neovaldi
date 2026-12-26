@@ -71,13 +71,13 @@ export class SpillPlay extends StickerPlay<SpillState, SpillViewModel> {
   }
   private get pack(): StickerPlace {
     const { stage, from } = this.viewModel;
-    const { ready, shake } = this.state;
+    const { ready, shake, landed } = this.state;
     if (!ready && from !== undefined) {
       return from;
     }
     return {
       x: stage.width / 2 + shake.x,
-      y: stage.height - POUCH.height * PACK_SCALE * (PACK_SHOWS - 0.5) + shake.y,
+      y: stage.height - POUCH.height * PACK_SCALE * (landed === SPILLED ? -0.6 : PACK_SHOWS - 0.5) + shake.y,
       scale: PACK_SCALE,
       rotation: shake.x * 0.003,
     };
@@ -141,6 +141,10 @@ export class SpillPlay extends StickerPlay<SpillState, SpillViewModel> {
     <SiteGlow key="glow" light={series.color} tint={series.colorEnd} />;
     <view key="table" position="absolute" left={0} top={0} width="100%" height="100%" {...this.drag.handlers}>
       {this.names.forEach((name, i) => {
+        // Only the next one is there yet, behind the front of the pack.
+        if (i > out) {
+          return;
+        }
         const inHand = held?.index === i;
         const place: StickerPlace =
           i < landed
@@ -148,14 +152,12 @@ export class SpillPlay extends StickerPlay<SpillState, SpillViewModel> {
             : i < out
               ? { x: pack.x + jitter(i, 6) * 60, y: mouth - 120, scale: 0.9, rotation: jitter(i, 7) * 0.9 }
               : { x: pack.x, y: mouth + 74, scale: 0.6, rotation: 0 };
-        // One that is still inside shows only as far as the top of the pack is off.
         <Sticker
           key={`sticker-${i}`}
           name={name}
           place={inHand ? { ...place, ...held.at, scale: place.scale * 1.18 } : place}
           pose={inHand ? swing : FLAT}
           lift={inHand || (i >= landed && i < out) ? 1 : 0}
-          opacity={i < out || i === out ? 1 : 0}
           zIndex={inHand ? 40 : i < landed ? i + 1 : 0}
           accessibilityLabel={i < landed ? STICKER_LABELS[name] : undefined}
         />;
