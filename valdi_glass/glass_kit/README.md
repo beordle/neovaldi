@@ -103,6 +103,8 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `MeshGradientViewModel` | `OpticalViewModel` + `meshColors`（九个 `0xRRGGBB` 数，自左上逐行）、`meshTime`（动画相位，秒） |
 | `IceViewModel` | `OpticalViewModel` + `frozen`（冻了多少，0 看不见，1 全冻，默认 1） |
 | `AuroraViewModel` | `OpticalViewModel` + `auroraTime`（秒，不变就静止）、`auroraEnergy`（0 到 1，越强光越低，底边泛紫）、`auroraTouchX` / `auroraTouchY` / `auroraPull`（把光幕牵向一点） |
+| `GlassEffectViewModel`、`GlassAnimatedEffectViewModel` | 每个特效都收的：`SurfaceViewAttributes`；会自己动的另有 `speed`（默认 1，0 为静止）和 `time`（从第几秒开始） |
+| `FluidGradientViewModel`、`FluidGradientParams` | `GlassAnimatedEffectViewModel` + 特效自己的参数：`color1` 到 `color5`、`distortion`、`swirl`（0 到 1） |
 | `LightBeamViewModel` | `OpticalViewModel` + 光的参数：`lightAngle`（度，0 向右、90 向下）、`lightPower`、`lightColor`、`lightRays`、`lightAperture`、`lightSpread`、`lightWaist`、`lightBands`（几种波长，1 是激光）、`lightIndex`、`lightDispersion`、`lightAbsorption`、`lightReach` / `lightLength`（光程和脉冲长度）、`lightRayleigh`、`lightCover`（浅色背景上要遮住多少才看得见）、`lightTemperature` / `lightAge`（发热体的色温和已冷却秒数）、`lightThroughGlass` |
 
 ### `GlassMaterials`、`GlassMaterialName`
@@ -205,6 +207,18 @@ export class SaveBar extends Component<SaveBarViewModel> {
 ### `Aurora`
 
 极光，画在暗的背景上。viewModel：`AuroraViewModel`。`auroraTime` 不变时不画新帧；要它飘动，就用线性动画推进这个数。
+
+### `FluidGradient`
+
+特效包 `effects/fluid_gradient`：五种颜色互相流动，填满自己的圆角矩形，子元素画在它上面，玻璃会折射它。viewModel：`FluidGradientViewModel`。它自己动，不经过 TSX；看不见时停下，`speed={0}` 时静止、不要新帧；用户要求减弱动态效果时也静止。不收触摸，子元素照常。
+
+```tsx
+<FluidGradient width="100%" height={200} borderRadius={24} color1="#6B8CFF" distortion={0.6}>
+  <label value="会员中心" />
+</FluidGradient>;
+```
+
+这个组件由 `tools/gen_effects.mjs` 从特效包生成；怎么加一个新的见 `docs/effects.md`。
 
 ### `LightBeam`
 

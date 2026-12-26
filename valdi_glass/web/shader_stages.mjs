@@ -1,6 +1,7 @@
 // How the one shader source, shaders/valdi_glass.wgsl, is taken apart and what is drawn with it.
 // Read by the WebGPU device (rhi_webgpu.mjs), which compiles the WGSL as it is, and by the tools
 // that translate it: compile_shaders.mjs (SPIR-V, Metal) and gen_webgl_shaders.mjs (GLSL).
+import { EFFECTS } from './effects.generated.mjs';
 
 // The fragment variants of the glass stage. Each is the stage's code with some of its `OPT_*`
 // constants turned off, so a batch that cannot use a feature does not pay for it. This is the
@@ -40,6 +41,9 @@ const glass = (variant, vertex) =>
   program(['glass', vertex], [`glass/${variant}`, GLASS_FRAGMENT_VARIANTS[variant].entryPoint], LAYER, true,
     [Uniforms, Instances, Clips, Texture0, Sampler]);
 
+// The module, and the program, of an effect package.
+export const effectProgram = (name) => `effect/${name}`;
+
 // Everything a compositor draws with: the [module, entry point] of each stage, the format drawn
 // into, whether it is blended over what is there (premultiplied), and the bindings it reads.
 export const PROGRAMS = {
@@ -65,11 +69,14 @@ export const PROGRAMS = {
     [Uniforms, Instances, Clips, Texture0, Texture1, Sampler]),
   group:         program(['fullscreen', 'fullscreen_vs'], ['group', 'group_fs'], LAYER, true, [Uniforms, Texture0, Sampler]),
   present:       fullscreen('present', 'present_sdr_fs', CANVAS, [Texture0, Sampler]),
+  ...Object.fromEntries(EFFECTS.map(({ name }) => [effectProgram(name),
+    program([effectProgram(name), 'effect_vs'], [effectProgram(name), 'effect_fs'], LAYER, true, [Uniforms, Instances, Clips])])),
 };
 
 // The code of every module PROGRAMS names, by name: each `@stage` of the source behind the
-// `@common` part, and `glass/<variant>` for the variants of the glass stage.
-export function shaderModules(source) {
+// `@common` part, `glass/<variant>` for the variants of the glass stage, and `effect/<name>` for
+// each effect package, whose code goes behind the effect stage.
+export function shaderModules(source, effects = EFFECTS) {
   const common = source.match(/\/\/ @common-begin([\s\S]*?)\/\/ @common-end/);
   if (!common) throw new Error('Invalid shaders/valdi_glass.wgsl: missing // @common-begin ... // @common-end');
   const modules = {};
@@ -79,5 +86,7 @@ export function shaderModules(source) {
   for (const [variant, { options }] of Object.entries(GLASS_FRAGMENT_VARIANTS)) {
     modules[`glass/${variant}`] = specializeWgsl(modules.glass, options);
   }
+  for (const { name, code } of effects) modules[effectProgram(name)] = `${modules.effect}\n${code}`;
+  delete modules.effect; // The shell alone is not a module.
   return modules;
 }

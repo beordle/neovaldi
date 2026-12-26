@@ -167,7 +167,8 @@
         { "name": "VariableBlur", "value": 6 },
         { "name": "JfaGlass", "value": 7 },
         { "name": "MeshGradient", "value": 8 },
-        { "name": "Gradient", "value": 9 }
+        { "name": "Gradient", "value": 9 },
+        { "name": "Effect", "value": 10, "doc": "effect packages (valdi_glass/effects); one batch holds instances of one effect" }
       ]
     },
     {
@@ -433,6 +434,21 @@
         { "name": "atlas_serial", "type": "u32" }
       ]
     },
+    {
+      "name": "EffectInstance", "role": "instance", "size": 176,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "params", "type": "array<vec4f,8>" },
+        { "name": "radius", "type": "f32" },
+        { "name": "squircle_n", "type": "f32" },
+        { "name": "rotation", "type": "f32" },
+        { "name": "opacity", "type": "f32" },
+        { "name": "clip_id", "type": "u32" },
+        { "name": "corners", "type": "u32" },
+        { "name": "effect", "type": "u32" },
+        { "name": "time_sec", "type": "f32" }
+      ]
+    },
 
     {
       "name": "FrameUniforms", "role": "uniform", "size": 32,
@@ -542,7 +558,7 @@
       ]
     },
     {
-      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 224, "cpp_alignas": 8,
+      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 232, "cpp_alignas": 8,
       "doc": "The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.",
       "fields": [
         { "name": "viewport_w", "type": "f32" },
@@ -607,6 +623,8 @@
         { "name": "image_textures_count", "type": "u32" },
         { "name": "gradients_ptr", "type": "u32", "doc": "GradientInstance[]" },
         { "name": "gradients_count", "type": "u32" },
+        { "name": "effects_ptr", "type": "u32", "doc": "EffectInstance[]" },
+        { "name": "effects_count", "type": "u32" },
         { "name": "_pad0", "type": "u32" }
       ]
     }

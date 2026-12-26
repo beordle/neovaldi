@@ -115,6 +115,15 @@ protected:
         return 0;
     }
 
+    Ref<EffectLayer> effect(const Ref<Layer>& parent, float x, float y, float w, float h) {
+        auto layer = makeLayer<EffectLayer>(_resources);
+        layer->setFrame(Rect::makeXYWH(x, y, w, h));
+        layer->optical().effect_id = 0xDEADBEEFu;
+        layer->optical().effect_speed = 1.0f;
+        parent->addChild(layer);
+        return layer;
+    }
+
     GlassScene build() {
         _atlas.begin_frame();
         GlassScene scene;
@@ -461,6 +470,56 @@ TEST_F(SkipGlassSceneBuilderTests, EveryCornerKeepsItsOwnRadius) {
     // Mirrored, left and right change places; the box stays upright.
     card->setScaleX(-1);
     check({10, 20, 5, 0});
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AnEffectIsDrawnWhereItsLayerIsWithWhatItWasGiven) {
+    auto turned = box(_content, 50, 60, 200, 200);
+    turned->setRotation(kQuarterTurn / 3.0f);
+    auto layer = effect(turned, 10, 20, 100, 50);
+    layer->setOpacity(0.5f);
+    layer->optical().effect_time = 3.0f;
+    layer->optical().effect_params[5] = {1.0f, 2.0f, 3.0f, 4.0f};
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.effects.size());
+    const auto& e = scene.effects[0];
+    expectDrawnWhereTheLayerIs(placeOf(e), layer);
+    EXPECT_EQ(0xDEADBEEFu, e.effect);
+    EXPECT_FLOAT_EQ(3.0f, e.time_sec);
+    EXPECT_FLOAT_EQ(0.5f, e.opacity);
+    EXPECT_FLOAT_EQ(2.0f, e.params[5][1]);
+    EXPECT_FLOAT_EQ(4.0f, e.params[5][3]);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AnEffectMovesOnAndAsksForFramesOnlyWhileItCanBeSeen) {
+    auto window = box(_content, 0, 0, 100, 100);
+    window->setClipsToBounds(true);
+    auto layer = effect(window, 0, 0, 50, 50);
+    auto& opt = layer->optical();
+    opt.effect_speed = 2.0f;
+    const auto step = [this](double seconds) { return _root->stepFrameDirect(TimePoint(100.0 + seconds)); };
+    step(0.0);
+    EXPECT_TRUE(step(0.01));
+    EXPECT_FLOAT_EQ(0.02f, opt.effect_time);
+    // Nothing drew for a while: it goes on from about where it was.
+    EXPECT_TRUE(step(10.0));
+    EXPECT_NEAR(0.22f, opt.effect_time, 1e-4f);
+
+    // Scrolled out of the box it is cut to, though still over the surface.
+    layer->setFrame(Rect::makeXYWH(120, 0, 50, 50));
+    step(10.02);
+    EXPECT_FALSE(step(10.04));
+    EXPECT_NEAR(0.22f, opt.effect_time, 1e-4f);
+
+    layer->setFrame(Rect::makeXYWH(0, 0, 50, 50));
+    EXPECT_TRUE(step(10.06));
+    EXPECT_NEAR(0.22f, opt.effect_time, 1e-4f);
+    EXPECT_TRUE(step(10.07));
+    EXPECT_NEAR(0.24f, opt.effect_time, 1e-4f);
+
+    opt.effect_speed = 0.0f;
+    step(10.08);
+    EXPECT_FALSE(step(10.09));
+    EXPECT_NEAR(0.24f, opt.effect_time, 1e-4f);
 }
 
 TEST_F(SkipGlassSceneBuilderTests, AGradientRunsWhereItIsToldToAndKeepsEveryStop) {

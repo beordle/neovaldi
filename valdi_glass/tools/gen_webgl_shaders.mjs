@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { PROGRAMS, shaderModules } from '../web/shader_stages.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SOURCES = ['shaders/valdi_glass.wgsl', 'web/shader_stages.mjs', 'tools/gen_webgl_shaders.mjs'];
+const SOURCES = ['shaders/valdi_glass.wgsl', 'web/shader_stages.mjs', 'web/effects.generated.mjs', 'tools/gen_webgl_shaders.mjs'];
 const OUTPUT = path.join(root, 'web', 'shaders_webgl2.mjs');
 const INSTANCES_PER_ROW = 64;
 
@@ -84,11 +84,13 @@ ${Array.from({ length: texels }, (_, i) => `    let t${i} = textureLoad(${variab
 // Module-scope order does not matter in WGSL, so the loaders go at the end.
 function withoutStorage(code) {
   let loaders = '';
+  const arrays = new Set();
   let out = code.replace(/var<storage, read> (\w+): array<(\w+)>;/g, (_, variable, struct) => {
     loaders += loaderOf(code, variable, struct);
+    arrays.add(variable);
     return `var ${variable}: texture_2d<u32>;`;
   });
-  out = out.replace(/\b(s_\w+)\[([^\[\]]+)\]/g, (_, variable, index) => `load_${variable}(${index})`);
+  out = out.replace(/\b(s_\w+)\[([^\[\]]+)\]/g, (read, variable, index) => (arrays.has(variable) ? `load_${variable}(${index})` : read));
   if (/var<storage/.test(out)) throw new Error('a storage buffer is declared in a way this tool does not know');
   return `${out}\n${loaders}`;
 }

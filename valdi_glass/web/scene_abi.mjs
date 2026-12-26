@@ -103,6 +103,7 @@ export const BatchKind = Object.freeze({
   JfaGlass: 7,
   MeshGradient: 8,
   Gradient: 9,
+  Effect: 10, // effect packages (valdi_glass/effects); one batch holds instances of one effect
 });
 
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
@@ -258,8 +259,8 @@ export const PlanStep = Object.freeze({
 });
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
 export const SceneHeader = Object.freeze({
-  BYTES: 224,
-  WORDS: 56,
+  BYTES: 232,
+  WORDS: 58,
   VIEWPORT_W: 0,
   VIEWPORT_H: 1,
   SCALE_FACTOR: 2,
@@ -315,6 +316,8 @@ export const SceneHeader = Object.freeze({
   IMAGE_TEXTURES_COUNT: 52,
   GRADIENTS_PTR: 53, // GradientInstance[]
   GRADIENTS_COUNT: 54,
+  EFFECTS_PTR: 55, // EffectInstance[]
+  EFFECTS_COUNT: 56,
 });
 
 // The instance arrays, as the scene builder fills them and the shader reads them.
@@ -535,6 +538,23 @@ export const GradientInstance = Object.freeze({
   FLAGS: 57,
   CORNERS: 58,
   ATLAS_SERIAL: 59,
+});
+export const EffectInstance = Object.freeze({
+  BYTES: 176,
+  WORDS: 44,
+  X: 0,
+  Y: 1,
+  W: 2,
+  H: 3,
+  PARAMS: 4, // array<vec4<f32>, 8>
+  RADIUS: 36,
+  SQUIRCLE_N: 37,
+  ROTATION: 38,
+  OPACITY: 39,
+  CLIP_ID: 40,
+  CORNERS: 41,
+  EFFECT: 42,
+  TIME_SEC: 43,
 });
 
 // The uniform blocks the compositor fills for the shader.

@@ -79,7 +79,7 @@ python3 valdi_glass/tools/serve_webgpu.py <目录> <端口>
 bash valdi_glass/tools/stage_web_dist.sh [输出目录] [web 源目录]
 ```
 
-`stage_web_dist.sh` 做的事：先跑 `gen_scene_abi.mjs --check`（合成器、着色器或引擎源码与 ABI 不一致时什么都不生成）；把 `web/` 拷出来并把符号链接换成实体文件；核对必需的文件都在且非空；算出本次构建的标识（所有文件的哈希），把整个构建放进 `b/<标识>/`，并给 `index.html` 和 `sw.js` 盖上这个标识。
+`stage_web_dist.sh` 做的事：先跑 `gen_scene_abi.mjs --check`、`gen_effects.mjs --check`（合成器、着色器或引擎源码与 ABI 不一致时什么都不生成）；把 `web/` 拷出来并把符号链接换成实体文件；核对必需的文件都在且非空；算出本次构建的标识（所有文件的哈希），把整个构建放进 `b/<标识>/`，并给 `index.html` 和 `sw.js` 盖上这个标识。
 
 生成的站点：
 
@@ -114,6 +114,8 @@ iOS 宿主在 `ios/`（`NeoValdiMetalView`）。macOS 目前没有宿主：旧�
 
 `tools/gen_webgl_shaders.mjs` 用同一个 `naga` 把同一份 WGSL 译成 WebGL 2 的 GLSL，写进 `web/shaders_webgl2.mjs`（提交进仓库，不要手改）。改了 WGSL 或 `web/shader_stages.mjs` 后要重跑；`--check` 不需要 `naga`，只核对它是不是由现在的源码生成的，发布脚本和 CI 都会查。
 
+特效包（`effects/`）改了以后，先跑 `tools/gen_effects.mjs` 再跑上面这个；格式见 `docs/effects.md`。
+
 ## 检查
 
 | 检查 | 怎么跑（仓库根目录） | 在 CI 里 | 管什么 |
@@ -121,6 +123,7 @@ iOS 宿主在 `ios/`（`NeoValdiMetalView`）。macOS 目前没有宿主：旧�
 | 场景、帧规划、图集、表情、宿主类型的单元测试 | `bazel test //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass:text_atlas_test //valdi_glass:emoji_test //valdi_glass/host:host_types_test //valdi_glass/host:engine_thread_queue_test` | 是 | 场景的批次与哈希、规划器的步骤、图集里谁让位给谁与放不下时的记录、哪些图片有自己的纹理、表情簇的划分与位图缓存、表面度量与指针时钟 |
 | 属性契约 | `node valdi_glass/tools/check_glass_attributes.mjs` | 是 | `glass_kit/src/GlassAttributes.ts` 声明的属性名与 `SkipGlassLayers.cpp` 绑定的一致 |
 | WebGL 着色器 | `node valdi_glass/tools/gen_webgl_shaders.mjs --check` | 是 | `web/shaders_webgl2.mjs` 由现在的 WGSL 译出 |
+| 特效包 | `node valdi_glass/tools/gen_effects.mjs --check` | 是 | 特效表和组件由现在的 `effects/` 生成；包的格式、参数和循环合规 |
 | 场景 ABI | `node valdi_glass/tools/gen_scene_abi.mjs --check` | 是 | 生成的文件没有过期；手写的声明（C++ 实例结构、WGSL 结构）与 `scene_abi.json` 一致 |
 | 分叉防漂移 | `valdi_glass/tools/check_skip_drawing_drift.sh` | 是 | `skip_drawing/src/` 里的文件与 `tools/skip_drawing_drift.allowlist` 记录的一致：不得有与上游相同的副本，覆盖文件与上游的差的大小也在记录里，变了就报。有意改动分叉时用 `--update` 重写记录 |
 | 组件库类型 | `valdi_glass/tools/check_kit_types.sh` | 是 | `glass_kit` 与 `valdi_tsx_app` 的源码和规格通过类型检查，含 `noUnusedLocals` |

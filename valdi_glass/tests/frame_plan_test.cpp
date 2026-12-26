@@ -1618,6 +1618,24 @@ TEST(FramePlanRetained, AQuadBatchThatChangesPipelineIsRedrawnWhole) {
     EXPECT_EQ(only(planOf(onePipeline, scene(1.0f), keeping()), {"damage"}), (Lines{"damage [297,597 343,643]"}));
 }
 
+TEST(FramePlanRetained, AnEffectThatMovesOnIsRedrawnWhereItIs) {
+    const auto scene = [](float time) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        EffectInstance e{};
+        e.x = 20.0f; e.y = 20.0f; e.w = 40.0f; e.h = 40.0f;
+        e.effect = 7;
+        e.time_sec = time;
+        s.push_effect(e);
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(0.0f), keeping());
+    EXPECT_EQ(only(planOf(planner, scene(0.0f), keeping()), {"damage"}), (Lines{}));
+    EXPECT_EQ(only(planOf(planner, scene(0.1f), keeping()), {"damage"}), (Lines{"damage [17,17 63,63]"}));
+}
+
 TEST(FramePlanRetained, AGlassBatchIsOneThingToRedraw) {
     // Two glasses in one merged batch; one changes, both are drawn again.
     const auto scene = [](float tint) {

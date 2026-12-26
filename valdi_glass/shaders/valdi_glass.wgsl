@@ -250,6 +250,20 @@ struct GradientInstance {
     atlas_serial: u32,
 };
 
+// A box filled by the shader of an effect package.
+struct EffectInstance {
+    bounds: vec4<f32>,
+    params: array<vec4<f32>, 8>,
+    radius: f32,
+    squircle_n: f32,
+    rotation: f32,
+    opacity: f32,
+    clip_id: u32,
+    corners: u32,
+    effect: u32,
+    time_sec: f32,
+};
+
 fn quad_corner(vid: u32) -> vec2<f32> {
     if (vid == 0u) { return vec2<f32>(0.0, 0.0); }
     if (vid == 1u) { return vec2<f32>(1.0, 0.0); }
@@ -1083,6 +1097,86 @@ fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
     let rgb = srgb_channels_to_linear(col.rgb) + tpdf_ign_dither(in.position.xy);
     let a = col.a * cov;
     return vec4<f32>(rgb * a, a);
+}
+
+// @stage effect
+// The shell around the shader of an effect package (valdi_glass/effects). It is not a module by
+// itself: shaderModules in web/shader_stages.mjs puts the code of one package behind it, which has
+//   struct Params, fn effect_params(v: array<vec4<f32>, 8>) -> Params    written by tools/gen_effects.mjs
+//   fn effect(in: EffectInput, p: Params) -> vec4<f32>                   written by the author
+@group(0) @binding(0) var<uniform> u_frame: FrameUniforms;
+@group(0) @binding(1) var<storage, read> s_effects: array<EffectInstance>;
+@group(0) @binding(2) var<storage, read> s_clips: array<ClipRect>;
+
+// What an effect is told of the point it colours. Members are only ever added.
+struct EffectInput {
+    uv: vec2<f32>,    // 0 to 1 from the top left
+    size: vec2<f32>,  // of the effect, in points
+    time: f32,        // seconds
+    pixel: vec2<f32>, // the size of a pixel of the screen, in uv
+};
+
+fn to_srgb(c: vec3<f32>) -> vec3<f32> {
+    let v = max(c, vec3<f32>(0.0));
+    return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), v * 12.92, v <= vec3<f32>(0.0031308));
+}
+
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+    let v = max(c, vec3<f32>(0.0));
+    return select(pow((v + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045));
+}
+
+// See clip_coverage in the quad stage.
+fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
+    var cov = 1.0;
+    var id = clip_id;
+    for (var depth = 0u; depth < CLIP_CHAIN_MAX && id != 0u; depth++) {
+        let cr = s_clips[id];
+        cov *= clip_rect_coverage(cr, pt, aa_half);
+        if (cov <= 0.001) { return 0.0; }
+        id = cr.parent;
+    }
+    return cov;
+}
+
+struct EffectOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) local_pt: vec2<f32>,
+    @location(1) world_pt: vec2<f32>,
+    @location(2) @interpolate(flat) inst_idx: u32,
+};
+
+@vertex
+fn effect_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> EffectOut {
+    let e = s_effects[iid];
+    // With room for the smoothed edge.
+    let local = (quad_corner(vid) - vec2<f32>(0.5)) * (e.bounds.zw + vec2<f32>(3.0));
+    let pos = e.bounds.xy + e.bounds.zw * 0.5 + rot2(local, e.rotation);
+    var o: EffectOut;
+    o.position = pts_to_ndc(pos, u_frame.inv_viewport_pts);
+    o.local_pt = local;
+    o.world_pt = pos;
+    o.inst_idx = iid;
+    return o;
+}
+
+@fragment
+fn effect_fs(in: EffectOut) -> @location(0) vec4<f32> {
+    let e = s_effects[in.inst_idx];
+    let aa = 1.0 / max(u_frame.scale_factor, 1.0);
+    let d = sd_box_grad(in.local_pt, e.bounds.zw * 0.5, e.radius, e.corners, max(e.squircle_n, 2.0)).x;
+    var cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+    cov *= clip_coverage(e.clip_id, in.world_pt, aa * 0.5) * e.opacity;
+    if (cov <= 0.001) { discard; }
+    let size = max(e.bounds.zw, vec2<f32>(1e-3));
+    var point: EffectInput;
+    point.uv = clamp(in.local_pt / size + vec2<f32>(0.5), vec2<f32>(0.0), vec2<f32>(1.0));
+    point.size = size;
+    point.time = e.time_sec;
+    point.pixel = vec2<f32>(aa) / size;
+    let col = effect(point, effect_params(e.params));
+    let a = clamp(col.a, 0.0, 1.0) * cov;
+    return vec4<f32>((max(col.rgb, vec3<f32>(0.0)) + tpdf_ign_dither(in.position.xy)) * a, a);
 }
 
 // @stage blur

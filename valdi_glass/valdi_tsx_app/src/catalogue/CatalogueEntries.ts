@@ -116,6 +116,7 @@ export const COMPONENT_ENTRIES = [
   component('MeshGradient', 'surface', '九个控制色的网格渐变，常作壁纸', 'MeshGradientViewModel'),
   component('IceSheet', 'surface', '盖在背景上的一层冰', 'IceViewModel'),
   component('Aurora', 'surface', '极光光幕，会被手指牵动', 'AuroraViewModel'),
+  component('FluidGradient', 'surface', '特效包：五种颜色互相流动，玻璃会折射它', 'FluidGradientViewModel', 'FluidGradientParams', 'GlassAnimatedEffectViewModel', 'GlassEffectViewModel'),
   component('LightBeam', 'surface', '会被玻璃折弯、分色的一束光', 'LightBeamViewModel'),
   // 按压与按钮
   component('GlassPressable', 'button', '可点的视图：按下变暗，鼠标悬停蒙一层', 'GlassPressableViewModel'),

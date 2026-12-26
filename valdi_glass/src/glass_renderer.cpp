@@ -577,6 +577,8 @@ private:
                     if (rect_onscreen(q.x, q.y, q.w, q.h, vw, vh)) return true;
                 }
                 return false;
+            // No pipeline draws an effect here yet (docs/effects.md, stage 3): see draw_batch.
+            case BatchKind::Effect: return false;
             case BatchKind::Gradient:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
                     const auto& g = scene.gradients[b.offset + k];
@@ -649,6 +651,7 @@ private:
                     if (r.w > 0.0f && rect_overlaps(r, target)) return true;
                 }
                 return false;
+            case BatchKind::Effect: return false;
             case BatchKind::Gradient:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
                     const auto& g = scene.gradients[b.offset + k];
@@ -950,6 +953,7 @@ private:
                     if (b.offset + b.count <= scene.quads.size())
                         hash_bytes(h, &scene.quads[b.offset], b.count * sizeof(QuadInstance));
                     break;
+                case BatchKind::Effect: break;
                 case BatchKind::Gradient:
                     if (b.offset + b.count <= scene.gradients.size())
                         hash_bytes(h, &scene.gradients[b.offset], b.count * sizeof(GradientInstance));
@@ -1057,6 +1061,7 @@ private:
                         const auto& q = scene.quads[b.offset + k]; acc(q.x, q.y, q.w, q.h, 6.0f);
                     }
                     break;
+                case BatchKind::Effect: break;
                 case BatchKind::Gradient:
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
                         const auto& g = scene.gradients[b.offset + k]; acc(g.x, g.y, g.w, g.h, 4.0f);
@@ -1288,6 +1293,9 @@ private:
             enc.set_fragment_buffer(1, bufs.gradients, 0);
             enc.set_fragment_texture(0, atlas_tex_);
             enc.draw(6, b.count, b.offset);
+        } else if (b.kind == BatchKind::Effect && !reported_effects_) {
+            reported_effects_ = true;
+            std::fprintf(stderr, "[valdi_glass] effect packages are not drawn by the native renderer yet\n");
         }
     }
 
@@ -2271,6 +2279,7 @@ private:
     RhiPixelFormat scene_fmt_ = RhiPixelFormat::RGBA16Float;
     FramePlanStats plan_stats_{};
     std::unordered_map<uint64_t, RhiTextureHandle> ext_textures_;
+    bool reported_effects_ = false;    // that a scene has effects, which are not drawn
     std::unordered_map<uint32_t, RhiTextureHandle> image_textures_; // By ImageTextures::Texture::id.
 };
 

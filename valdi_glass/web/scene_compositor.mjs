@@ -33,12 +33,13 @@
 // kinds, layers and flag bits. Generated from abi/scene_abi.json; nothing here indexes that
 // memory with a number of its own (tools/gen_scene_abi.mjs --check refuses it).
 import {
-  BatchDesc, BatchKind, BlurParams, ClipRect, FramePyramid, FrameResourceLoss, FrameStepKind,
+  BatchDesc, BatchKind, BlurParams, ClipRect, EffectInstance, FramePyramid, FrameResourceLoss, FrameStepKind,
   FrameTarget, FrameUniforms, GlassBatchUniforms, GlassInstance, GlassVariant, JFA_FIELD_SLOTS,
   ImageTexture, GradientInstance, GroupParams, JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
   PolySpriteInstance, QuadInstance, SceneHeader, ShadowInstance, VariableBlurInstance,
 } from './scene_abi.mjs';
-import { GLASS_FRAGMENT_VARIANTS } from './shader_stages.mjs';
+import { EFFECTS } from './effects.generated.mjs';
+import { effectProgram, GLASS_FRAGMENT_VARIANTS } from './shader_stages.mjs';
 
 // Writes the two components of a vec2 at word `i` of a uniform block.
 const put2 = (words, i, x, y) => { words[i] = x; words[i + 1] = y; };
@@ -68,6 +69,10 @@ const GLASS_VARIANT_PROGRAM = Object.keys(GLASS_FRAGMENT_VARIANTS).reduce((byVar
   byVariant[variant] = name;
   return byVariant;
 }, []);
+
+// The program of each effect package, by the id its instances state.
+const EFFECT_PROGRAM = new Map(EFFECTS.map(({ id, name }) => [id, effectProgram(name)]));
+const reportedEffects = new Set();
 
 const OPAQUE_BLACK = [0, 0, 0, 1];
 const NOTHING = [0, 0, 0, 0];
@@ -350,6 +355,9 @@ export class SceneCompositor {
     const meshes  = instancesOf(hu[h + H.MESHES_PTR], hu[h + H.MESHES_COUNT], MeshGradientInstance);
     const gradients = instancesOf(hu[h + H.GRADIENTS_PTR], hu[h + H.GRADIENTS_COUNT], GradientInstance);
 
+    const effectsPtr = hu[h + H.EFFECTS_PTR];
+    const effects = instancesOf(effectsPtr, hu[h + H.EFFECTS_COUNT], EffectInstance);
+
     const frameUniforms = new Float32Array(FrameUniforms.WORDS);
     put2(frameUniforms, FrameUniforms.VIEWPORT_PTS, vpW, vpH);
     put2(frameUniforms, FrameUniforms.INV_VIEWPORT_PTS, 1 / vpW, 1 / vpH);
@@ -435,6 +443,14 @@ export class SceneCompositor {
         drawInstances('mesh', { instances: meshes });
       } else if (kind === BatchKind.Gradient) { // Only its masks read the atlas.
         drawInstances('gradient', { instances: gradients, tex0: this._glyphAtlas || this._blank });
+      } else if (kind === BatchKind.Effect) {
+        const id = hu[(effectsPtr >>> 2) + offset * EffectInstance.WORDS + EffectInstance.EFFECT];
+        if (EFFECT_PROGRAM.has(id)) {
+          drawInstances(EFFECT_PROGRAM.get(id), { instances: effects });
+        } else if (!reportedEffects.has(id)) {
+          reportedEffects.add(id);
+          console.error(`The scene has an effect ${id} that is not in this build (effects.generated.mjs)`);
+        }
       } else if (kind === BatchKind.MonoSprite) { // FreeType + HarfBuzz R8 atlas, with vibrancy
         if (!this._glyphAtlas) return; // No atlas has been uploaded yet.
         drawInstances('sprite', { instances: sprites, tex0: this._glyphAtlas, tex1: backdrop });

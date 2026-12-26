@@ -158,6 +158,20 @@ export interface AuroraViewModel extends OpticalViewModel {
   auroraPull?: number;
 }
 
+/**
+ * What the layer of an effect package takes besides its parameters, which are the attributes
+ * `effectParam0` to `effectParam31` and `effectColor0` to `effectColor7`: the same 32 numbers, four
+ * to a colour. The generated components (`GlassEffects.generated.tsx`) set them all.
+ */
+export interface EffectAttributes {
+  /** Which package draws it. */
+  effectId?: number;
+  /** The second it is at; set again, it goes there. */
+  effectTime?: number;
+  /** How many of its seconds go by in one: 0 stands still, and asks for no frames. */
+  effectSpeed?: number;
+}
+
 export interface IceViewModel extends OpticalViewModel {
   /** How much of it has frozen, 0 (nothing to see) to 1, which it is unless given. It is clear while thin, and clouds as it thickens. */
   frozen?: number;

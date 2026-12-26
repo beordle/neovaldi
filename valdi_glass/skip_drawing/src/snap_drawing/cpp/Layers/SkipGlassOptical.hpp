@@ -18,6 +18,7 @@ enum class SkipOpticalKind : uint8_t {
     ExternalTexture = 6,
     Light = 7,
     Aurora = 8,
+    Effect = 9,
 };
 
 // Complete Valdi-Glass self-developed optical state attached to every snap::drawing::Layer:
@@ -146,10 +147,17 @@ struct SkipOpticalState {
     float aurora_touch_y = 0.0f;
     float aurora_pull = 0.0f;
 
-    // 9. Whether the layer has been laid out: its first frame is not animated to.
+    // 9. EffectLayer: an effect package (valdi_glass::EffectInstance). LayerRoot's motion pass
+    // moves its time on while the layer can be seen, `effect_speed` of its seconds to one.
+    uint32_t effect_id = 0;
+    valdi_glass::Vec4 effect_params[valdi_glass::kEffectParamVectors] = {};
+    float effect_time = 0.0f;
+    float effect_speed = 0.0f;
+
+    // 10. Whether the layer has been laid out: its first frame is not animated to.
     bool has_layout_frame = false;
 
-    // 8. Where LayerRoot's motion pass last saw the surface, and in which pass. A layer the
+    // 11. Where LayerRoot's motion pass last saw the surface, and in which pass. A layer the
     // previous pass did not see (hidden, or not in the tree) has no velocity to measure.
     float prev_abs_x = 0.0f;
     float prev_abs_y = 0.0f;

@@ -80,6 +80,18 @@ protected:
     std::string_view getClassName() const override { return "AuroraLayer"; }
 };
 
+// An effect package (valdi_glass/effects) over the whole layer, under what is in it. LayerRoot moves
+// its time on. It takes no touches.
+class EffectLayer : public Layer {
+public:
+    explicit EffectLayer(const Ref<Resources>& resources);
+    ~EffectLayer() override = default;
+    SkipOpticalKind defaultOpticalKind() const override { return SkipOpticalKind::Effect; }
+
+protected:
+    std::string_view getClassName() const override { return "EffectLayer"; }
+};
+
 // 4. Apple 26 Progressive Kawase Mip Scroll-Edge VariableBlur Layer
 class VariableBlurLayer : public Layer {
 public:
@@ -154,6 +166,13 @@ public:
 class AuroraLayerClass : public ILayerClass {
 public:
     AuroraLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiAuroraView");
+    Valdi::Ref<Layer> instantiate() override;
+    void bindAttributes(Valdi::AttributesBindingContext& binder) override;
+};
+
+class EffectLayerClass : public ILayerClass {
+public:
+    EffectLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiEffectView");
     Valdi::Ref<Layer> instantiate() override;
     void bindAttributes(Valdi::AttributesBindingContext& binder) override;
 };

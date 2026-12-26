@@ -43,10 +43,22 @@ constexpr float kRestSpeed = 1.0f;
 // Two steps closer together than this are one frame.
 constexpr float kMinMotionStepSeconds = 0.0005f;
 
+valdi_glass::Rect intersection(const valdi_glass::Rect& a, const valdi_glass::Rect& b) {
+    const float x = std::max(a.x, b.x);
+    const float y = std::max(a.y, b.y);
+    return {x, y, std::min(a.x + a.w, b.x + b.w) - x, std::min(a.y + a.h, b.y + b.h) - y};
+}
+
+// The most an effect moves on in one step. Longer than this between two steps, nothing asked for
+// frames or the app was away: the effect goes on from where it was seen last.
+constexpr float kMaxEffectStepSeconds = 0.1f;
+
 // Moves the velocity of every liquid glass under `layer` towards how fast its box crossed the
-// screen since the previous pass, or lets it decay when the box stood still. `dtSec` is zero
-// when there is no previous pass to measure from. Returns whether any surface has velocity left.
-bool advanceGlassMotionOfTree(Layer& layer, const valdi_glass::LayerSpace& parentSpace, float dtSec, uint64_t pass) {
+// screen since the previous pass, or lets it decay when the box stood still, and moves on the time
+// of every effect that can be seen in `visible`. `dtSec` is zero when there is no previous pass to
+// measure from. Returns whether any surface has velocity left or any effect is playing.
+bool advanceGlassMotionOfTree(
+    Layer& layer, const valdi_glass::LayerSpace& parentSpace, valdi_glass::Rect visible, float dtSec, uint64_t pass) {
     if (!layer.isVisible()) {
         return false;
     }
@@ -83,10 +95,23 @@ bool advanceGlassMotionOfTree(Layer& layer, const valdi_glass::LayerSpace& paren
         inMotion = opt.vel_x != 0.0f || opt.vel_y != 0.0f;
     }
 
+    const bool playing = opt.kind == SkipOpticalKind::Effect && opt.effect_speed != 0.0f;
+    if (playing || layer.clipsToBounds()) {
+        const auto placed = space.place({0.0f, 0.0f, layer.getFrame().width(), layer.getFrame().height()});
+        const auto box = intersection(visible, valdi_glass::turned_bounds(placed.box, placed.rotation));
+        if (playing && box.w > 0.0f && box.h > 0.0f && layer.getOpacity() > 0.0f) {
+            // One that comes back into sight goes on from where it was.
+            if (opt.motion_pass + 1 == pass) opt.effect_time += std::min(dtSec, kMaxEffectStepSeconds) * opt.effect_speed;
+            opt.motion_pass = pass;
+            inMotion = true;
+        }
+        if (layer.clipsToBounds()) visible = box;
+    }
+
     const size_t childrenSize = layer.getChildrenSize();
     for (size_t i = 0; i < childrenSize; ++i) {
         if (auto child = layer.getChild(i); child != nullptr) {
-            inMotion = advanceGlassMotionOfTree(*child, space, dtSec, pass) || inMotion;
+            inMotion = advanceGlassMotionOfTree(*child, space, visible, dtSec, pass) || inMotion;
         }
     }
     return inMotion;
@@ -493,7 +518,8 @@ void LayerRoot::advanceGlassMotion(TimePoint frameTime) {
         }
     }
     _glassMotionTime = {frameTime};
-    _glassInMotion = advanceGlassMotionOfTree(*_contentLayer, {}, dtSec, ++_glassMotionPass);
+    const valdi_glass::Rect surface{0.0f, 0.0f, static_cast<float>(_size.width), static_cast<float>(_size.height)};
+    _glassInMotion = advanceGlassMotionOfTree(*_contentLayer, {}, surface, dtSec, ++_glassMotionPass);
 }
 
 bool LayerRoot::needsProcessFrame() const {

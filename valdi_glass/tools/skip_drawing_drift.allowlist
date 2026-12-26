@@ -13,7 +13,7 @@ override valdi_glass/skip_drawing/src/snap_drawing/cpp/Drawing/LinearGradient.hp
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/ImageLayer.hpp 5
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Layer.cpp 72
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Layer.hpp 28
-override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/LayerRoot.cpp 131
+override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/LayerRoot.cpp 157
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/LayerRoot.hpp 13
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Scroll/BaseScrollLayerAnimation.cpp 12
 override valdi_glass/skip_drawing/src/snap_drawing/cpp/Layers/Scroll/IOSScroller.cpp 32

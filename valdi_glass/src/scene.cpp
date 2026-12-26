@@ -38,6 +38,7 @@ void GlassScene::reset(float w, float h, float scale, Vec4 clear) {
     var_blurs.clear();
     mesh_grads.clear();
     gradients.clear();
+    effects.clear();
     batches.clear();
     group_opacities.clear();
     open_group = 0;
@@ -134,7 +135,10 @@ static void append_batch(GlassScene& scene,
     const bool reads_backdrop = kind == BatchKind::VariableBlur || kind == BatchKind::JfaGlass ||
                                 (kind == BatchKind::MonoSprite && scene.mono_sprites[index].vibrancy != kSpriteVibrancyNone);
     const uint32_t group = reads_backdrop ? 0u : scene.open_group;
-    if (!batches.empty() && batches.back().kind == kind &&
+    // Each effect has a pipeline of its own.
+    const bool same_pipeline = kind != BatchKind::Effect || batches.empty() || batches.back().kind != kind ||
+                               scene.effects[batches.back().offset].effect == scene.effects[index].effect;
+    if (same_pipeline && !batches.empty() && batches.back().kind == kind &&
         batches.back().layer == layer &&
         batches.back().texture_id == tex_id &&
         batches.back().image_texture == image_texture &&
@@ -254,6 +258,12 @@ void GlassScene::push_gradient(const GradientInstance& g) {
     append_batch(*this, BatchKind::Gradient, idx, resolve_batch_layer(*this, BatchKind::Gradient));
 }
 
+void GlassScene::push_effect(const EffectInstance& e) {
+    uint32_t idx = static_cast<uint32_t>(effects.size());
+    effects.push_back(e);
+    append_batch(*this, BatchKind::Effect, idx, resolve_batch_layer(*this, BatchKind::Effect));
+}
+
 void GlassScene::begin_group(float opacity) {
     group_opacities.push_back(std::clamp(opacity, 0.0f, 1.0f));
     open_group = static_cast<uint32_t>(group_opacities.size());
@@ -294,6 +304,7 @@ void GlassScene::dissolve_groups(bool all) {
                 case BatchKind::Gradient:
                     drawn.push_back({instance_box(gradients[i], 0.0f), (gradients[i].flags & kGradientMaskedBit) != 0u});
                     break;
+                case BatchKind::Effect: drawn.push_back({instance_box(effects[i], 0.0f), false}); break;
                 case BatchKind::MeshGradient:
                     drawn.push_back({{mesh_grads[i].x, mesh_grads[i].y, mesh_grads[i].w, mesh_grads[i].h}, false});
                     break;
@@ -326,6 +337,7 @@ void GlassScene::dissolve_groups(bool all) {
                 case BatchKind::MonoSprite: mono_sprites[i].color_a *= opacity; break;
                 case BatchKind::PolySprite: poly_sprites[i].opacity *= opacity; break;
                 case BatchKind::Gradient: gradients[i].opacity *= opacity; break;
+                case BatchKind::Effect: effects[i].opacity *= opacity; break;
                 case BatchKind::MeshGradient:
                     for (auto& color : mesh_grads[i].colors) color[3] *= opacity;
                     break;
@@ -402,6 +414,11 @@ void GlassScene::coalesce_disjoint_batches() {
                     const auto& gr = gradients[b.offset + k]; acc(gr.x, gr.y, gr.w, gr.h, 2.0f, gr.rotation);
                 }
                 break;
+            case BatchKind::Effect:
+                for (uint32_t k = 0; k < b.count && (b.offset + k) < effects.size(); ++k) {
+                    const auto& e = effects[b.offset + k]; acc(e.x, e.y, e.w, e.h, 2.0f, e.rotation);
+                }
+                break;
             case BatchKind::GlassBg:
             case BatchKind::GlassFg:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < glasses.size(); ++k) {
@@ -419,6 +436,7 @@ void GlassScene::coalesce_disjoint_batches() {
         if (a.kind != b.kind || a.layer != b.layer || a.texture_id != b.texture_id || a.image_texture != b.image_texture ||
             a.group != b.group) return false;
         if (a.offset + a.count != b.offset) return false;
+        if (a.kind == BatchKind::Effect && effects[a.offset].effect != effects[b.offset].effect) return false;
         if ((a.kind == BatchKind::GlassBg || a.kind == BatchKind::GlassFg) &&
             a.offset < glasses.size() && b.offset < glasses.size()) {
             if (glasses[a.offset].merge_group != glasses[b.offset].merge_group) return false;
@@ -579,6 +597,7 @@ uint64_t GlassScene::content_hash() const {
     h.array(var_blurs);
     h.array(mesh_grads);
     h.array(gradients);
+    h.array(effects);
     // Batches are hashed field by field: the struct has padding.
     h.value(static_cast<uint64_t>(batches.size()));
     for (const DrawBatch& b : batches) {
@@ -626,6 +645,7 @@ uint64_t GlassScene::background_hash() const {
             case BatchKind::PolySprite: hash_range(poly_sprites, b); break;
             case BatchKind::MeshGradient: hash_range(mesh_grads, b); break;
             case BatchKind::Gradient: hash_range(gradients, b); break;
+            case BatchKind::Effect: hash_range(effects, b); break;
             // It reads only what is drawn before it, which is hashed here too. The pointer lights it as
             // it was when the background was drawn: a background does not follow the pointer.
             case BatchKind::GlassBg:
@@ -864,6 +884,7 @@ uint64_t GlassScene::instance_hash(BatchKind kind, uint32_t index) const {
         case BatchKind::VariableBlur: found = clipped(var_blurs); break;
         case BatchKind::MeshGradient: found = clipped(mesh_grads); break;
         case BatchKind::Gradient: found = clipped(gradients); break;
+        case BatchKind::Effect: found = clipped(effects); break;
         // A glass is lit by the pointer wherever it is.
         case BatchKind::GlassBg:
         case BatchKind::GlassFg:

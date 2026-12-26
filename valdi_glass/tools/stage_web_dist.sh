@@ -42,6 +42,8 @@ ENTRY_FILES=(
 # The page reads the scene out of Wasm memory by the layout in abi/scene_abi.json. Nothing is
 # staged while the compositor, the shader or the engine sources disagree with it.
 node "${SCRIPT_DIR}/gen_scene_abi.mjs" --check
+# Nor while what is generated from the effect packages is not of the packages as they are.
+node "${SCRIPT_DIR}/gen_effects.mjs" --check
 # Nor while the WebGL shaders are not those of the shader source.
 node "${SCRIPT_DIR}/gen_webgl_shaders.mjs" --check
 
@@ -77,6 +79,7 @@ for required in \
   "rhi_webgpu.mjs" \
   "rhi_webgl2.mjs" \
   "shaders_webgl2.mjs" \
+  "effects.generated.mjs" \
   "emoji_raster.mjs" \
   "scene_abi.mjs" \
   "valdi_glass.wgsl" \

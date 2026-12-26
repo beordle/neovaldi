@@ -94,16 +94,12 @@ void resolveOptical(Layer& layer) {
     layer.setNeedsDisplay();
 }
 
-void animateOrSetFloat(Layer& layer,
-                       const char* keyLiteral,
-                       float SkipOpticalState::*member,
-                       float target,
-                       const AttributeContext& ctx) {
-    auto& opt = layer.optical();
-    float from = opt.*member;
-    auto key = Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral);
-    auto set = [member](Layer& v, float value) {
-        v.optical().*member = value;
+// `at` says where the property is in the state: a function from a SkipOpticalState& to a float&.
+template <typename At>
+void animateOrSetFloatAt(Layer& layer, const Valdi::StringBox& key, At at, float target, const AttributeContext& ctx) {
+    float from = at(layer.optical());
+    auto set = [at](Layer& v, float value) {
+        at(v.optical()) = value;
         v.setNeedsDisplay();
     };
     if (ctx.animator == nullptr) {
@@ -132,16 +128,25 @@ void animateOrSetFloat(Layer& layer,
     }
 }
 
-void animateOrSetVec4(Layer& layer,
-                      const char* keyLiteral,
-                      valdi_glass::Vec4 SkipOpticalState::*member,
-                      valdi_glass::Vec4 target,
-                      const AttributeContext& ctx) {
-    auto& opt = layer.optical();
-    valdi_glass::Vec4 from = opt.*member;
+void animateOrSetFloat(Layer& layer,
+                       const char* keyLiteral,
+                       float SkipOpticalState::*member,
+                       float target,
+                       const AttributeContext& ctx) {
+    animateOrSetFloatAt(layer,
+                        Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral),
+                        [member](SkipOpticalState& opt) -> float& { return opt.*member; },
+                        target,
+                        ctx);
+}
+
+// The same for a valdi_glass::Vec4.
+template <typename At>
+void animateOrSetVec4At(
+    Layer& layer, const Valdi::StringBox& key, At at, valdi_glass::Vec4 target, const AttributeContext& ctx) {
+    valdi_glass::Vec4 from = at(layer.optical());
     float diff = std::fabs(from.r - target.r) + std::fabs(from.g - target.g) +
                  std::fabs(from.b - target.b) + std::fabs(from.a - target.a);
-    auto key = Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral);
     if (ctx.animator != nullptr && diff > 1e-4f && ctx.animator->isSpringAnimation()) {
         auto anim = Valdi::makeShared<SpringAnimation>(
             ctx.animator->getStiffness(),
@@ -149,11 +154,11 @@ void animateOrSetVec4(Layer& layer,
             0.002,
             SpringValues{from.r, from.g, from.b, from.a},
             SpringValues{target.r, target.g, target.b, target.a},
-            [member](Layer& v, const SpringValues& values) {
-                v.optical().*member = {static_cast<float>(values[0]),
-                                       static_cast<float>(values[1]),
-                                       static_cast<float>(values[2]),
-                                       static_cast<float>(values[3])};
+            [at](Layer& v, const SpringValues& values) {
+                at(v.optical()) = {static_cast<float>(values[0]),
+                                   static_cast<float>(values[1]),
+                                   static_cast<float>(values[2]),
+                                   static_cast<float>(values[3])};
                 v.setNeedsDisplay();
             });
         ctx.animator->appendAnimation(Valdi::strongSmallRef(&layer), anim, key);
@@ -162,9 +167,9 @@ void animateOrSetVec4(Layer& layer,
             layer,
             key,
             0.002,
-            [member, from, target](Layer& v, double ratio) {
+            [at, from, target](Layer& v, double ratio) {
                 float r = static_cast<float>(ratio);
-                v.optical().*member = {
+                at(v.optical()) = {
                     from.r + (target.r - from.r) * r,
                     from.g + (target.g - from.g) * r,
                     from.b + (target.b - from.b) * r,
@@ -174,9 +179,21 @@ void animateOrSetVec4(Layer& layer,
             });
     } else {
         layer.removeAnimation(key);
-        opt.*member = target;
+        at(layer.optical()) = target;
         layer.setNeedsDisplay();
     }
+}
+
+void animateOrSetVec4(Layer& layer,
+                      const char* keyLiteral,
+                      valdi_glass::Vec4 SkipOpticalState::*member,
+                      valdi_glass::Vec4 target,
+                      const AttributeContext& ctx) {
+    animateOrSetVec4At(layer,
+                       Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral),
+                       [member](SkipOpticalState& opt) -> valdi_glass::Vec4& { return opt.*member; },
+                       target,
+                       ctx);
 }
 
 // What every property is while no attribute sets it. An attribute that is reset goes back to this,
@@ -292,6 +309,10 @@ LightLayer::LightLayer(const Ref<Resources>& resources) : Layer(resources) {
 
 AuroraLayer::AuroraLayer(const Ref<Resources>& resources) : Layer(resources) {
     optical().kind = SkipOpticalKind::Aurora;
+}
+
+EffectLayer::EffectLayer(const Ref<Resources>& resources) : Layer(resources) {
+    optical().kind = SkipOpticalKind::Effect;
 }
 
 VariableBlurLayer::VariableBlurLayer(const Ref<Resources>& resources) : Layer(resources) {
@@ -737,6 +758,76 @@ void AuroraLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
     bindAnimatedFloat(binder, "auroraPull", &SkipOpticalState::aurora_pull);
 }
 
+EffectLayerClass::EffectLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className)
+    : ILayerClass(resources, className, className, parentClass, false) {}
+
+Valdi::Ref<Layer> EffectLayerClass::instantiate() {
+    return makeLayer<EffectLayer>(getResources());
+}
+
+void EffectLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
+    // An id has 32 bits, more than a float holds.
+    const auto setId = [](Layer& layer, uint32_t id) {
+        layer.optical().effect_id = id;
+        layer.setNeedsDisplay();
+    };
+    binder.bindDoubleAttribute(
+        STRING_LITERAL("effectId"),
+        false,
+        makeDoubleAttribute(
+            [setId](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                setId(*view, static_cast<uint32_t>(std::clamp(v, 0.0, 4294967295.0)));
+                return Valdi::Void();
+            },
+            [setId](const Valdi::Ref<Layer>& view, const AttributeContext&) { setId(*view, 0u); }));
+    bindFloat(binder, "effectTime", &SkipOpticalState::effect_time);
+    bindAnimatedFloat(binder, "effectSpeed", &SkipOpticalState::effect_speed);
+
+    // The parameters by where they are, as numbers and as colours. Which name of a package is where
+    // is known to the component generated for it (tools/gen_effects.mjs).
+    auto& strings = Valdi::StringCache::getGlobal();
+    for (uint32_t i = 0; i < valdi_glass::kEffectParamVectors * 4; ++i) {
+        const auto name = strings.makeString("effectParam" + std::to_string(i));
+        const auto apply = [name, i](Layer& layer, float value, const AttributeContext& ctx) {
+            const auto at = [i](SkipOpticalState& opt) -> float& {
+                auto& v = opt.effect_params[i / 4];
+                switch (i % 4) {
+                    case 0: return v.r;
+                    case 1: return v.g;
+                    case 2: return v.b;
+                    default: return v.a;
+                }
+            };
+            animateOrSetFloatAt(layer, name, at, value, ctx);
+        };
+        binder.bindDoubleAttribute(
+            name,
+            false,
+            makeDoubleAttribute(
+                [apply](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                    apply(*view, static_cast<float>(v), ctx);
+                    return Valdi::Void();
+                },
+                [apply](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) { apply(*view, 0.0f, ctx); }));
+    }
+    for (uint32_t i = 0; i < valdi_glass::kEffectParamVectors; ++i) {
+        const auto name = strings.makeString("effectColor" + std::to_string(i));
+        const auto apply = [name, i](Layer& layer, valdi_glass::Vec4 value, const AttributeContext& ctx) {
+            animateOrSetVec4At(
+                layer, name, [i](SkipOpticalState& opt) -> valdi_glass::Vec4& { return opt.effect_params[i]; }, value, ctx);
+        };
+        binder.bindColorAttribute(
+            name,
+            false,
+            makeColorAttribute(
+                [apply](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                    apply(*view, valdiPackedColorToLinear(v), ctx);
+                    return Valdi::Void();
+                },
+                [apply](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) { apply(*view, valdi_glass::Vec4{}, ctx); }));
+    }
+}
+
 VariableBlurLayerClass::VariableBlurLayerClass(const Ref<Resources>& resources,
                                                const Ref<LayerClass>& parentClass,
                                                const char* className)
@@ -845,6 +936,7 @@ void registerSkipGlassLayerClasses(SnapDrawingViewManager& viewManager,
 
     viewManager.registerLayerClass(Valdi::makeShared<LightLayerClass>(resources, baseLayerClass, "ValdiLightView"));
     viewManager.registerLayerClass(Valdi::makeShared<AuroraLayerClass>(resources, baseLayerClass, "ValdiAuroraView"));
+    viewManager.registerLayerClass(Valdi::makeShared<EffectLayerClass>(resources, baseLayerClass, "ValdiEffectView"));
 
     // 4. VariableBlurLayerClass (+ aliases)
     viewManager.registerLayerClass(Valdi::makeShared<VariableBlurLayerClass>(resources, baseLayerClass, "ValdiVariableBlurView"));

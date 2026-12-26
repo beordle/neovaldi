@@ -117,6 +117,7 @@ enum class BatchKind : uint32_t {
     JfaGlass = 7,
     MeshGradient = 8,
     Gradient = 9,
+    Effect = 10, // effect packages (valdi_glass/effects); one batch holds instances of one effect
 };
 
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
@@ -325,9 +326,11 @@ struct alignas(8) WasmSceneHeader {
     uint32_t image_textures_count;  // [52]
     uint32_t gradients_ptr;         // [53] GradientInstance[]
     uint32_t gradients_count;       // [54]
-    uint32_t _pad0;                 // [55]
+    uint32_t effects_ptr;           // [55] EffectInstance[]
+    uint32_t effects_count;         // [56]
+    uint32_t _pad0;                 // [57]
 };
-static_assert(sizeof(WasmSceneHeader) == 224, "WasmSceneHeader is not the 56 words of abi/scene_abi.json");
-static_assert(offsetof(WasmSceneHeader, _pad0) == 220, "WasmSceneHeader has padding between its words");
+static_assert(sizeof(WasmSceneHeader) == 232, "WasmSceneHeader is not the 58 words of abi/scene_abi.json");
+static_assert(offsetof(WasmSceneHeader, _pad0) == 228, "WasmSceneHeader has padding between its words");
 
 } // namespace valdi_glass

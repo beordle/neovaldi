@@ -286,6 +286,23 @@ struct alignas(16) GradientInstance {
 
 inline constexpr uint32_t kMaxGradientStops = 8;
 
+// A box filled by the shader of an effect package (valdi_glass/effects). The engine cuts it to its
+// corners and clips and fades it; the effect says only what colour a point of it is.
+struct alignas(16) EffectInstance {
+    float x, y, w, h;
+    float params[8][4];                // laid out as the package's generated code reads them
+    float radius = 0.0f;               // with `corners`
+    float squircle_n = 4.0f;
+    float rotation = 0.0f;             // radians about the centre of the bounds
+    float opacity = 1.0f;
+    uint32_t clip_id = 0;
+    uint32_t corners = 0;
+    uint32_t effect = 0;               // the id of the package, the hash of its name (tools/gen_effects.mjs)
+    float time_sec = 0.0f;
+};
+
+inline constexpr uint32_t kEffectParamVectors = 8;
+
 // One clip of a chain. A point is inside clip `i` when it is inside the rounded rectangle of
 // `i` and of every clip reached by following `parent`; clip 0 is the viewport and ends the chain.
 // The shader follows at most kMaxClipChainDepth links, and GlassScene::push_child_clip never
@@ -353,6 +370,7 @@ struct GlassScene {
     std::vector<VariableBlurInstance> var_blurs;
     std::vector<MeshGradientInstance> mesh_grads;
     std::vector<GradientInstance> gradients;
+    std::vector<EffectInstance> effects;
     std::vector<DrawBatch> batches;
     // The opacity of each group; group g is entry g - 1.
     std::vector<float> group_opacities;
@@ -388,6 +406,7 @@ struct GlassScene {
     void push_jfa_glass(const JfaGlassInstance& jg);
     void push_mesh_gradient(const MeshGradientInstance& mg);
     void push_gradient(const GradientInstance& g);
+    void push_effect(const EffectInstance& e);
     // What is pushed between the two fades as one: it is drawn as if it were opaque and the picture
     // of it is what gets `opacity`, so that what lies under something in the group does not show
     // through it. Whoever pushes leaves that opacity out of the instances. Groups do not nest.

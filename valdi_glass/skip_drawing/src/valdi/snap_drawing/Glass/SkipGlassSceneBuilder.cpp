@@ -747,6 +747,7 @@ private:
     void drawMeshGradient(const DrawnLayer& d);
     void drawVariableBlur(const DrawnLayer& d);
     void drawAurora(const DrawnLayer& d);
+    void drawEffect(const DrawnLayer& d);
     void drawExternalTexture(const DrawnLayer& d);
     void drawContent(const DrawnLayer& d);
     void drawImage(const DrawnLayer& d, const ImageLayer& imageLayer);
@@ -953,6 +954,7 @@ uint32_t SceneWriter::drawSurface(const DrawnLayer& d) {
         case SkipOpticalKind::ExternalTexture: drawExternalTexture(d); break;
         case SkipOpticalKind::Light: emitLight(d.opt, d.at.space, d.bounds, d.at.opacity, d.at.clip, _scene); break;
         case SkipOpticalKind::Aurora: drawAurora(d); break;
+        case SkipOpticalKind::Effect: drawEffect(d); break;
         default: drawBox(d); break;
     }
     return 0;
@@ -999,6 +1001,27 @@ void SceneWriter::drawAurora(const DrawnLayer& d) {
     aurora.touch = d.at.space.point({d.opt.aurora_touch_x, d.opt.aurora_touch_y});
     aurora.pull = std::clamp(d.opt.aurora_pull, 0.0f, 1.0f);
     valdi_glass::push_light(_scene, valdi_glass::aurora_curtain(aurora), valdi_glass::aurora_waist(aurora), d.at.clip);
+}
+
+void SceneWriter::drawEffect(const DrawnLayer& d) {
+    const auto& opt = d.opt;
+    if (opt.effect_id == 0) return;
+    valdi_glass::EffectInstance e{};
+    valdi_glass::set_place(e, d.surface);
+    valdi_glass::set_corners(e, d.corners);
+    e.squircle_n = opt.squircle_n;
+    e.opacity = d.at.opacity;
+    e.clip_id = d.at.clip;
+    e.effect = opt.effect_id;
+    e.time_sec = opt.effect_time;
+    for (uint32_t i = 0; i < valdi_glass::kEffectParamVectors; ++i) {
+        const auto& v = opt.effect_params[i];
+        e.params[i][0] = v.r;
+        e.params[i][1] = v.g;
+        e.params[i][2] = v.b;
+        e.params[i][3] = v.a;
+    }
+    _scene.push_effect(e);
 }
 
 void SceneWriter::drawJfaGlass(const DrawnLayer& d) {

@@ -1,0 +1,16 @@
+{
+  "name": "fluid_gradient",
+  "summary": "Five colours that flow into each other",
+  "inputs": [],
+  "params": {
+    "color1": { "type": "color", "default": "#6B8CFF", "label": "颜色 1" },
+    "color2": { "type": "color", "default": "#A06BFF", "label": "颜色 2" },
+    "color3": { "type": "color", "default": "#FF8FB8", "label": "颜色 3" },
+    "color4": { "type": "color", "default": "#FFC98A", "label": "颜色 4" },
+    "color5": { "type": "color", "default": "#5FD6E8", "label": "颜色 5" },
+    "distortion": { "type": "float", "default": 0.8, "min": 0, "max": 1, "label": "流动扭曲" },
+    "swirl": { "type": "float", "default": 0.1, "min": 0, "max": 1, "label": "漩涡" }
+  },
+  "animated": true,
+  "reducedMotion": { "time": 0 }
+}

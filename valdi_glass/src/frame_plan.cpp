@@ -148,6 +148,7 @@ size_t instance_count(const GlassScene& scene, BatchKind kind) {
         case BatchKind::VariableBlur: return scene.var_blurs.size();
         case BatchKind::MeshGradient: return scene.mesh_grads.size();
         case BatchKind::Gradient: return scene.gradients.size();
+        case BatchKind::Effect: return scene.effects.size();
     }
     return 0;
 }
@@ -501,7 +502,8 @@ bool FramePlanner::draw_batch(const GlassScene& scene,
         case BatchKind::PolySprite:
         case BatchKind::VariableBlur:
         case BatchKind::MeshGradient:
-        case BatchKind::Gradient: {
+        case BatchKind::Gradient:
+        case BatchKind::Effect: {
             FramePlanStep step = make_step(FrameStepKind::DrawBatch);
             step.batch = batch_index;
             if (b.kind == BatchKind::Quad && simple_quad_pipeline_ && quad_batch_is_simple(scene, b)) {
@@ -641,6 +643,11 @@ FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, B
             if (index >= scene.gradients.size()) return {};
             const GradientInstance& g = scene.gradients[index];
             return pixel_rect(scene, turned(padded(rect_of<RectD>(g), kQuadDrawPadPts), g.rotation != 0.0f), 0.0, 0.0);
+        }
+        case BatchKind::Effect: {
+            if (index >= scene.effects.size()) return {};
+            const EffectInstance& e = scene.effects[index];
+            return pixel_rect(scene, turned(padded(rect_of<RectD>(e), kQuadDrawPadPts), e.rotation != 0.0f), 0.0, 0.0);
         }
     }
     return {};
