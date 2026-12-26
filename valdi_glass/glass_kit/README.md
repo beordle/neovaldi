@@ -247,7 +247,7 @@ export class SaveBar extends Component<SaveBarViewModel> {
 
 ### `Pouch`
 
-特效包 `effects/pouch`：把任意一张平面图片变成充气卡包。viewModel：`PouchViewModel`。只要给一张图：图片从封口铺到封口，鼓包、褶皱和压齿是算出来的，印的东西跟着褶皱走；图里亮的地方像烫了箔，边缘略微凸起。`puff` 从 0 到 1，是平面图充气成卡包；`torn` 从左往右撕掉顶上。换 `seed` 就换一种皱法。不收触摸，要对着光转，就放进带 `tiltX`、`tiltY` 的 `OpticalView`。
+特效包 `effects/pouch`：把任意一张平面图片变成充气卡包。viewModel：`PouchViewModel`。只要给一张图：图片从封口铺到封口，鼓包、褶皱和封口的浅压纹是算出来的，印的东西跟着褶皱走；图里亮的地方像烫了箔，边缘略微凸起。`puff` 从 0 到 1，是平面图充气成卡包；`torn` 从左往右撕掉顶上。换 `seed` 就换一种皱法。不收触摸，要对着光转，就放进带 `tiltX`、`tiltY` 的 `OpticalView`。
 
 ```tsx
 <Pouch width={200} height={300} image={picture} puff={1} foil={0.6} />;

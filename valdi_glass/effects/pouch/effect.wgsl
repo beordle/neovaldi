@@ -15,14 +15,20 @@ fn film_noise(p: vec2<f32>) -> f32 {
                mix(film_hash(i + vec2<f32>(0.0, 1.0)), film_hash(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
 }
 
+// How many grooves a seal has.
+const RIDGES: f32 = 30.0;
+
 // How high the film is at `uv`, in widths of the pack.
 fn film_height(uv: vec2<f32>, crimp: f32, seed: f32, tall: f32) -> f32 {
     let body = clamp((uv.y - crimp) / (1.0 - 2.0 * crimp), 0.0, 1.0);
     let x = uv.x * 2.0 - 1.0;
     let y = body * 2.0 - 1.0;
-    let belly = pow(max((1.0 - pow(abs(x), 3.4)) * (1.0 - pow(abs(y), 5.0)), 0.0), 0.6);
+    // It rises out of the seals without an edge, and is nowhere quite flat: a flat part would shine
+    // all at once.
+    let along = 1.0 - y * y;
+    let belly = pow(max(1.0 - pow(abs(x), 3.4), 0.0), 0.6) * along * along * (3.0 - 2.0 * along);
     // Folds run from the seals into the belly, and die out there.
-    let gathered = exp(-(1.0 - abs(y)) * 5.0) * step(0.001, 1.0 - abs(y));
+    let gathered = exp(-(1.0 - abs(y)) * 5.0) * smoothstep(0.0, 0.12, 1.0 - abs(y));
     let folds = (film_noise(vec2<f32>(uv.x * 13.0 + x * y * 2.0, y * 1.3 + seed)) - 0.5) * gathered;
     // And a few long, shallow ones over the whole of it.
     let q = vec2<f32>(uv.x * 2.6 + uv.y * tall * 1.1, uv.y * tall * 1.7 - uv.x) + seed * 3.7;
@@ -40,13 +46,16 @@ fn effect(in: EffectInput, p: Params) -> vec4<f32> {
     let tall = in.size.y / in.size.x;
     let soft = 1.5 * in.pixel.x;
     let edge = min(in.uv.y, 1.0 - in.uv.y);
-    let sealed = (1.0 - smoothstep(p.crimp - in.pixel.y, p.crimp + in.pixel.y, edge)) * p.puff;
 
-    // Its outline: pinked ends, and sides drawn in a little where it is blown up.
-    let tooth = abs(fract(in.uv.x * 34.0) - 0.5) * 0.022 / tall * p.puff;
-    let drawn_in = 0.014 * (1.0 - pow(abs(in.uv.y * 2.0 - 1.0), 4.0)) * p.puff;
-    let side = min(in.uv.x, 1.0 - in.uv.x) - drawn_in;
-    var alpha = smoothstep(0.0, soft, side) * smoothstep(0.0, 1.5 * in.pixel.y, edge - tooth);
+    // Its outline: as good as straight, the corners a little round, the ends just rippled by the
+    // ridges, and the sides drawn in a little where it is blown up.
+    let ridge = in.uv.x * RIDGES;
+    let ripple = 0.0022 * (0.5 - 0.5 * cos(ridge * 6.28318)) * p.puff;
+    let drawn_in = 0.009 * (1.0 - pow(abs(in.uv.y * 2.0 - 1.0), 4.0)) * p.puff;
+    let round = 0.022 * p.puff;
+    let out = abs((in.uv - 0.5) * vec2<f32>(1.0, tall)) - vec2<f32>(0.5 - drawn_in, 0.5 * tall - ripple) + round;
+    let inside = round - length(max(out, vec2<f32>(0.0))) - min(max(out.x, out.y), 0.0);
+    var alpha = smoothstep(0.0, soft, inside);
 
     // Torn from the left, a little below the seal.
     let rip = p.crimp * 1.5 + (film_noise(vec2<f32>(in.uv.x * 16.0, p.seed)) - 0.5) * 0.022 + (film_noise(vec2<f32>(in.uv.x * 60.0, p.seed)) - 0.5) * 0.008;
@@ -59,8 +68,15 @@ fn effect(in: EffectInput, p: Params) -> vec4<f32> {
     let right = film_height(in.uv + vec2<f32>(e, 0.0), p.crimp, p.seed, tall);
     let down = film_height(in.uv + vec2<f32>(0.0, e / tall), p.crimp, p.seed, tall);
     var lean = vec2<f32>(here - right, here - down) / e;
-    // The seal is pressed into ridges.
-    lean = mix(lean, vec2<f32>(sin(in.uv.x * 6.28318 * 34.0) * 0.34, 0.0), sealed) * p.puff;
+    // The seal is the same film, pressed flat and into shallow grooves. Both die out into the belly:
+    // there is no line where the seal ends. The grooves are not all as deep or as long, and those at
+    // the foot are fainter.
+    lean *= smoothstep(p.crimp * 0.5, p.crimp * 2.4, edge);
+    let luck = film_hash(vec2<f32>(floor(ridge + 0.5), p.seed));
+    let reach = p.crimp * (1.0 + 0.35 * luck);
+    let pressed = smoothstep(reach, reach * 0.45, edge) * mix(1.0, 0.45, step(0.5, in.uv.y));
+    let groove = sin(ridge * 6.28318) * pow(0.5 + 0.5 * cos(ridge * 6.28318), 2.0);
+    lean = (lean + vec2<f32>(groove * pressed * (0.3 + 0.25 * luck), 0.0)) * p.puff;
 
     // What is printed goes with the film: a crease takes it along, the less the nearer to the seal,
     // where it is held.
@@ -94,8 +110,11 @@ fn effect(in: EffectInput, p: Params) -> vec4<f32> {
     let split = mix(vec3<f32>(1.0), 0.35 + 1.1 * tone, 0.35 + 0.65 * (1.0 - streak));
     // Where the film lies nearly flat a streak is wide, and as much weaker: it hides nothing.
     let bent = smoothstep(0.02, 0.22, length(lean));
-    color += (vec3<f32>(0.44) * smoothstep(0.45, 0.8, streak) + vec3<f32>(0.3) * streak * streak + vec3<f32>(0.08) * streak) * split * mix(0.3, 1.0, bent);
+    color += (vec3<f32>(0.44) * smoothstep(0.45, 0.8, streak) + vec3<f32>(0.3) * streak * streak + vec3<f32>(0.08) * streak) * split * mix(0.16, 1.0, bent) * (1.0 - 0.65 * pressed);
     color = mix(color, vec3<f32>(0.9), white_edge * 0.85);
+
+    // The cut edge of the film catches a little light.
+    color += vec3<f32>(0.13) * (1.0 - smoothstep(soft, soft * 2.2, inside));
 
     // Not blown up, it is the picture and nothing else.
     return vec4<f32>(mix(ink, color, smoothstep(0.0, 0.5, p.puff)), alpha * mix(picture.a, 1.0, p.puff));
