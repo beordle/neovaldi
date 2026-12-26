@@ -408,6 +408,25 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
     bindFloat(binder, "velX", &SkipOpticalState::vel_x);
 
     bindFloat(binder, "velY", &SkipOpticalState::vel_y);
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassRigid"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& value, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                auto& opt = view->optical();
+                if (opt.rigid != value) {
+                    opt.rigid = value;
+                    opt.vel_x = 0.0f;
+                    opt.vel_y = 0.0f;
+                    view->setNeedsDisplay();
+                }
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().rigid = false;
+                view->setNeedsDisplay();
+            }));
 }
 
 void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::AttributesBindingContext& binder) {

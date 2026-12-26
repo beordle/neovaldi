@@ -83,6 +83,11 @@ export interface LiquidGlassOptics {
   /** Velocity in points per second, used to stretch the surface along its motion. */
   velX?: number;
   velY?: number;
+  /**
+   * Glass is a drop: it stretches a little along its way as it moves. This one keeps its shape, as
+   * glass has to that lies on something solid or frames it, which would come out from under it.
+   */
+  glassRigid?: boolean;
 }
 
 /** View attributes a kit surface forwards to its backing layer. */

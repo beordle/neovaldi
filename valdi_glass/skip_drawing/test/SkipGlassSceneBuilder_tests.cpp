@@ -397,6 +397,21 @@ TEST_F(SkipGlassSceneBuilderTests, TurnedGlassIsSeenTurnedWithItsBorderShadowAnd
     expectDrawnWhereTheLayerIs(placeOf(scene.shadows.at(0)), pane);
 }
 
+// Glass stretches with the speed it crosses the screen at, unless it is rigid.
+TEST_F(SkipGlassSceneBuilderTests, RigidGlassKeepsItsShapeAsItMoves) {
+    auto drop = glass(_content, 0, 100, 100, 60);
+    auto coat = glass(_content, 0, 300, 100, 60);
+    coat->optical().rigid = true;
+    for (int frame = 0; frame < 6; ++frame) {
+        drop->setTranslationX(frame * 5.0f);
+        coat->setTranslationX(frame * 5.0f);
+        _root->stepFrameDirect(TimePoint(1.0 + frame / 60.0));
+    }
+    const auto scene = build();
+    EXPECT_GT(scene.glasses.at(0).vel_x, 50.0f);
+    EXPECT_EQ(scene.glasses.at(1).vel_x, 0.0f);
+}
+
 TEST_F(SkipGlassSceneBuilderTests, FusedGlassAndItsContentTakeTheTransform) {
     auto holder = box(_content, 100, 100, 200, 200, Color::transparent());
     std::vector<Ref<Layer>> contents;

@@ -95,6 +95,7 @@ struct SkipOpticalState {
     // LayerRoot filters it once per frame step; the velX and velY attributes set it directly.
     float vel_x = 0.0f;
     float vel_y = 0.0f;
+    bool rigid = false;             // keeps its shape as it moves: LayerRoot gives it no velocity
     uint32_t material_flags = 0;    // valdi_glass::make_glass_material_flags; derived by resolve()
 
     // 3. VariableBlurLayer (VariableBlurInstance: Apple 26 progressive Kawase Mip scroll-edge blur)

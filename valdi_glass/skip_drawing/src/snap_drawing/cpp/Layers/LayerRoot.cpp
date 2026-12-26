@@ -54,7 +54,7 @@ bool advanceGlassMotionOfTree(Layer& layer, const valdi_glass::LayerSpace& paren
     bool inMotion = false;
 
     auto& opt = layer.optical();
-    if (opt.kind == SkipOpticalKind::LiquidGlass) {
+    if (opt.kind == SkipOpticalKind::LiquidGlass && !opt.rigid) {
         const auto box = space.place({0.0f, 0.0f, layer.getFrame().width(), layer.getFrame().height()}).box;
         const bool seenLastPass = opt.motion_pass + 1 == pass;
         if (seenLastPass && dtSec > 0.0f) {

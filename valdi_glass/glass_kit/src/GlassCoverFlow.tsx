@@ -71,7 +71,7 @@ const ROOM = { above: 24, below: 66 };
 const ROW_PADDING = { above: 8, below: 22 };
 
 /**
- * The glass on a cover: a lens without a tint or a lift of its own. Either is laid on in linear light,
+ * The glass on a cover, as solid as the cover: a lens without a tint or a lift of its own. Either is laid on in linear light,
  * where a few percent of white turn a black cover gray.
  */
 const CLEAR_COAT = {
@@ -80,6 +80,7 @@ const CLEAR_COAT = {
   glassBlurRadius: 0.04,
   glassTint: 'rgba(255, 255, 255, 0)',
   vibrancyLift: 0,
+  glassRigid: true,
 } as const;
 
 /** How long the row has to stand for it to be still, and not between two slow frames of a motion. */
