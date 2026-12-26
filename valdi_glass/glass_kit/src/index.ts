@@ -209,8 +209,17 @@ export type { GlassAnimatedEffectViewModel, GlassEffectImage, GlassEffectViewMod
 export { Foil } from './GlassFoil';
 export type { FoilViewModel } from './GlassFoil';
 export type { FoilPattern } from './GlassFoilPattern';
-export { Dissolve, FluidGradient } from './GlassEffects.generated';
-export type { DissolveParams, DissolveViewModel, FluidGradientParams, FluidGradientViewModel } from './GlassEffects.generated';
+export { Dissolve, FluidGradient, Pouch, PuffySticker } from './GlassEffects.generated';
+export type {
+  DissolveParams,
+  DissolveViewModel,
+  FluidGradientParams,
+  FluidGradientViewModel,
+  PouchParams,
+  PouchViewModel,
+  PuffyStickerParams,
+  PuffyStickerViewModel,
+} from './GlassEffects.generated';
 export { Aurora, IceSheet, JfaGlass, LightBeam, LiquidGlass, MeshGradient, OpticalImage, OpticalView, VariableBlur } from './GlassSurface';
 export type { GlassHoverLook } from './GlassSurface';
 export { GlassTable } from './GlassTable';

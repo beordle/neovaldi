@@ -108,6 +108,8 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `AuroraViewModel` | `OpticalViewModel` + `auroraTime`（秒，不变就静止）、`auroraEnergy`（0 到 1，越强光越低，底边泛紫）、`auroraTouchX` / `auroraTouchY` / `auroraPull`（把光幕牵向一点） |
 | `GlassEffectViewModel`、`GlassAnimatedEffectViewModel` | 每个特效都收的：`SurfaceViewAttributes`；会自己动的另有 `speed`（默认 1，0 为静止）和 `time`（从第几秒开始） |
 | `FluidGradientViewModel`、`FluidGradientParams` | `GlassAnimatedEffectViewModel` + 特效自己的参数：`color1` 到 `color5`、`distortion`、`swirl`（0 到 1） |
+| `PuffyStickerViewModel`、`PuffyStickerParams` | `GlassEffectViewModel` + `image`（剪好的图，四周留空）、`image2`（浮雕：红绿是朝向，蓝是高度）和 `gloss`、`lift`、`fold`、`foldAngle`（弧度）、`hollow`、`gleam`，除角度外都是 0 到 1 |
+| `PouchViewModel`、`PouchParams` | `GlassEffectViewModel` + `color`、`colorEnd`、`accent`、`print`（0 圆点、1 斜条、2 放射、3 波浪）、`crimp`（封口宽度）、`torn`（0 到 1）、`seed` |
 | `DissolveViewModel`、`DissolveParams` | `GlassEffectViewModel` + `image`、`image2`（`GlassEffectImage`）和特效自己的参数：`progress`（0 到 1，可放进动画）、`patches`（碎块多少）、`softness`、`glow`、`glowColor` |
 | `GlassEffectImage` | 特效读的图片，`<image>` 能显示的都行：URL 或资源 |
 | `LightBeamViewModel` | `OpticalViewModel` + 光的参数：`lightAngle`（度，0 向右、90 向下）、`lightPower`、`lightColor`、`lightRays`、`lightAperture`、`lightSpread`、`lightWaist`、`lightBands`（几种波长，1 是激光）、`lightIndex`、`lightDispersion`、`lightAbsorption`、`lightReach` / `lightLength`（光程和脉冲长度）、`lightRayleigh`、`lightCover`（浅色背景上要遮住多少才看得见）、`lightTemperature` / `lightAge`（发热体的色温和已冷却秒数）、`lightThroughGlass` |
@@ -228,6 +230,24 @@ export class SaveBar extends Component<SaveBarViewModel> {
   <image src={picture} width="100%" height="100%" borderRadius={18} />
   <Foil position="absolute" left={0} top={0} width="100%" height="100%" borderRadius={18} foilPattern="cloud" foilGrain={120} foilStrength={0.7} />
 </OpticalView>;
+```
+
+### `PuffySticker`
+
+特效包 `effects/puffy_sticker`：鼓起来的软胶贴纸。viewModel：`PuffyStickerViewModel`。不收触摸。
+
+高光按 `image2` 里的浮雕算，所以贴纸在屏幕上移动、倾斜时，光会在鼓起的地方滑动。`fold` 从 `foldAngle` 那一边揭起来，露出背面；`gleam` 从 0 动到 1，光扫过一次；`hollow` 为 1 时只剩压出来的凹槽。图和浮雕由 `tools/stickers` 画。
+
+```tsx
+<PuffySticker width={120} height={120} image={art} image2={relief} fold={0.3} foldAngle={-0.8} />;
+```
+
+### `Pouch`
+
+特效包 `effects/pouch`：印花薄膜做的充气卡包，两头压齿封口，`torn` 从左往右撕掉顶上。viewModel：`PouchViewModel`。褶皱和鼓包都是算出来的，换 `seed` 就换一种皱法。不收触摸，标题和图案由子元素或兄弟元素画在上面。
+
+```tsx
+<Pouch width={200} height={286} color="#5a3df0" colorEnd="#160c4a" accent="#7f63ff" print={2} />;
 ```
 
 ### `Aurora`

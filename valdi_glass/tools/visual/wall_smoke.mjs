@@ -1,6 +1,6 @@
 // node tools/visual/wall_smoke.mjs <baseUrl> <outDir> [play...]
 //
-// Tries the plays of `?screen=wall`, `?screen=sites` and `?screen=cards`, and the way from one screen to another,
+// Tries the plays of `?screen=wall`, `?screen=sites`, `?screen=cards` and `?screen=stickers`, and the way from one screen to another,
 // each in a page of its own, with a finger, and checks what the accessibility mirror then holds. A
 // picture is left in <outDir> at every step. Names after <outDir> run those alone. Exits with 1 if any fails.
 import { sleep, trySections } from './smoke_lib.mjs';
@@ -167,6 +167,52 @@ const cards = {
   },
 };
 
+const stickers = {
+  卡包墙: async (s, step) => {
+    await step('table');
+    await s.tap('太空，拿起来');
+    await step('taken', () => s.find('拆开倒出来'));
+    await drag(s, [300, 420], [90, 420]);
+    await step('second');
+    await s.tap('拆开倒出来');
+    await step('poured', () => s.find('收起来'));
+    await s.tap('收起来');
+    await step('back', () => s.find('太空，拿起来'));
+  },
+  摇一摇: async (s, step) => {
+    const at = centre(await s.find('抖一张出来'));
+    await step('sealed');
+    await s.press(...at);
+    for (let i = 0; i < 4; i++) {
+      await slide(s, [at[0] + (i % 2 ? 50 : 0), at[1]], [at[0] + (i % 2 ? -50 : 50), at[1]], 3);
+    }
+    await s.release();
+    await step('shaken', () => s.find('小花'));
+  },
+  拼贴: async (s, step) => {
+    await step('sheet');
+    const loose = await s.find(/，放进去$/);
+    await drag(s, centre(loose), [196, 400]);
+    await step('dragged');
+    for (let i = 0; i < 6; i++) {
+      if ((await s.tree()).some(node => /，放进去$/.test(node.name))) {
+        await s.tap(/，放进去$/);
+      }
+    }
+    await step('full', () => s.find('再来一张'));
+  },
+  揭贴纸: async (s, step) => {
+    const at = centre(await s.find('太阳'));
+    await s.press(...at);
+    await slide(s, at, [at[0] - 8, at[1] - 26], 4);
+    await step('peeling');
+    await slide(s, [at[0] - 8, at[1] - 26], [190, 380]);
+    await step('carried');
+    await s.release();
+    await step('stuck', () => s.find('太阳，贴好了'));
+  },
+};
+
 // From one screen to the others, which starts on any.
 const switching = {
   换页: async (s, step) => {
@@ -187,7 +233,7 @@ const switching = {
 };
 
 const chosen = plays => only.filter(name => name in plays);
-for (const [screen, plays] of Object.entries({ wall, sites, cards, console: switching })) {
+for (const [screen, plays] of Object.entries({ wall, sites, cards, stickers, console: switching })) {
   if (only.length === 0 || chosen(plays).length > 0) {
     await trySections(`${screen}_smoke`, plays, { baseUrl, outDir: `${outDir}/${screen}`, frameMs: 120, screen, only: chosen(plays) });
   }

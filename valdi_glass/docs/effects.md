@@ -163,6 +163,7 @@ node valdi_glass/tools/effect_lab.mjs     # 然后用新版 Chrome 或 Edge 打�
 |---|---|---|
 | 流体渐变 | 移植 Paper Shaders | Apache 2.0，保留 LICENSE 与 NOTICE |
 | 炫光箔 | 自己写：光栅方程和薄膜干涉 | |
+| 泡泡贴纸、充气卡包 | 自己写：按浮雕和薄膜的朝向打光；图也是自己画的 | |
 | 溶解转场 | 移植 GL Transitions | `PerlinDissolve`，作者 Rich Harris，MIT；噪声函数是自己写的，没有用原文件里的那份 |
 | 全息卡片 | 自己写 | pokemon-cards-css 是 GPL-3.0，不看、不抄它的代码 |
 

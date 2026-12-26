@@ -1,0 +1,14 @@
+{
+  "name": "puffy_sticker",
+  "summary": "A blown-up vinyl sticker, lit by how its relief bulges, whose edge can be peeled off",
+  "inputs": ["image", "image2"],
+  "params": {
+    "gloss": { "type": "float", "default": 1, "min": 0, "max": 1, "label": "光泽" },
+    "lift": { "type": "float", "default": 0, "min": 0, "max": 1, "label": "离开底面" },
+    "fold": { "type": "float", "default": 0, "min": 0, "max": 1, "label": "揭起多少" },
+    "foldAngle": { "type": "float", "default": 0.8, "min": -7, "max": 7, "label": "从哪边揭" },
+    "hollow": { "type": "float", "default": 0, "min": 0, "max": 1, "label": "只剩凹槽" },
+    "gleam": { "type": "float", "default": 0, "min": 0, "max": 1, "label": "扫光" }
+  },
+  "animated": false
+}

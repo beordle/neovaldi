@@ -54,6 +54,10 @@ import {
   AuroraSpecimen,
   FOIL_SPECIMEN_HEIGHT,
   FoilSpecimen,
+  POUCH_SPECIMEN_HEIGHT,
+  PouchSpecimen,
+  PUFFY_STICKER_SPECIMEN_HEIGHT,
+  PuffyStickerSpecimen,
   DISSOLVE_SPECIMEN_HEIGHT,
   DissolveSpecimen,
   FLUID_GRADIENT_SPECIMEN_HEIGHT,
@@ -183,6 +187,20 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <FoilSpecimen />;
+    },
+  },
+  PuffySticker: {
+    height: PUFFY_STICKER_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <PuffyStickerSpecimen />;
+    },
+  },
+  Pouch: {
+    height: POUCH_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <PouchSpecimen />;
     },
   },
   Aurora: {

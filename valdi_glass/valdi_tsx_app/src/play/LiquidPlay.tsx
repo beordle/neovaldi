@@ -4,7 +4,7 @@ import { LiquidDrops, LiquidDropsViewModel } from '../liquid/LiquidDrops';
 import { Rect } from '../liquid/LiquidGeometry';
 
 /** One way to handle glass, with a page of its own under it: the page is drawn first, and the glass bends it. */
-export abstract class LiquidPlay<State extends object> extends LiquidDrops<State, LiquidDropsViewModel> {
+export abstract class LiquidPlay<State extends object, ViewModel extends LiquidDropsViewModel = LiquidDropsViewModel> extends LiquidDrops<State, ViewModel> {
   protected abstract renderPage(): void;
   protected abstract renderGlass(): void;
 

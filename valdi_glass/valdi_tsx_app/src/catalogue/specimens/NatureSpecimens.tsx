@@ -1,10 +1,11 @@
 import { DragGesture } from 'glass_kit/src/GlassDrag';
-import { Dissolve, FluidGradient } from 'glass_kit/src/GlassEffects.generated';
+import { Dissolve, FluidGradient, Pouch, PuffySticker } from 'glass_kit/src/GlassEffects.generated';
 import { Foil } from 'glass_kit/src/GlassFoil';
 import { FoilPattern } from 'glass_kit/src/GlassFoilPattern';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { Aurora, IceSheet, LightBeam, LiquidGlass, OpticalImage, OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component, StatefulComponent } from 'valdi_core/src/Component';
+import { STICKER_PICTURES } from '../../stickers/stickerPictures';
 import { SAMPLE_PICTURES } from '../../theme/samplePictures';
 
 export const ICE_SHEET_SPECIMEN_HEIGHT = 150;
@@ -14,6 +15,8 @@ export const DISSOLVE_SPECIMEN_HEIGHT = 170;
 export const OPTICAL_IMAGE_SPECIMEN_HEIGHT = 170;
 export const LIGHT_BEAM_SPECIMEN_HEIGHT = 120;
 export const FOIL_SPECIMEN_HEIGHT = 190;
+export const PUFFY_STICKER_SPECIMEN_HEIGHT = 170;
+export const POUCH_SPECIMEN_HEIGHT = 200;
 
 const FOILS: readonly FoilPattern[] = ['rainbow', 'cloud', 'shatter', 'glitter', 'rings', 'prism', 'film', 'brushed'];
 const FOIL_GRAINS: { [pattern in FoilPattern]?: number } = { cloud: 60, shatter: 20, glitter: 7, prism: 14, film: 80, brushed: 4 };
@@ -37,6 +40,42 @@ export class FoilSpecimen extends StatefulComponent<{}, { tiltY: number }> {
           <Foil width="100%" height="100%" borderRadius={12} foilPattern={pattern} foilGrain={FOIL_GRAINS[pattern]} />
         </OpticalView>;
       })}
+    </view>;
+  }
+}
+
+/** A sticker whose edge comes up as a finger pulls at it. */
+export class PuffyStickerSpecimen extends StatefulComponent<{}, { fold: number; foldAngle: number }> {
+  state = { fold: 0.2, foldAngle: -0.7 };
+
+  private readonly drag = new DragGesture(this, {
+    begins: 'move',
+    axis: 'horizontal',
+    settle: GlassMotion.bouncy,
+    onMove: ({ deltaX, deltaY }) =>
+      this.setState({ fold: Math.min(0.8, Math.hypot(deltaX, deltaY) / 150), foldAngle: Math.atan2(-deltaY, -deltaX) }),
+    onEnd: () => this.setState({ fold: 0 }),
+  });
+
+  onRender(): void {
+    const { art, relief } = STICKER_PICTURES.flower;
+    <view width="100%" height={PUFFY_STICKER_SPECIMEN_HEIGHT} justifyContent="center" alignItems="center" {...this.drag.handlers}>
+      <PuffySticker width={150} height={150} image={art} image2={relief} {...this.state} />
+    </view>;
+  }
+}
+
+/** A pack that tears open and closes again at a tap. */
+export class PouchSpecimen extends StatefulComponent<{}, { torn: number }> {
+  state = { torn: 0 };
+
+  private onTap = (): void => {
+    this.animate(GlassMotion.settle, () => this.setState({ torn: this.state.torn < 0.5 ? 1 : 0 }));
+  };
+
+  onRender(): void {
+    <view width="100%" height={POUCH_SPECIMEN_HEIGHT} justifyContent="center" alignItems="center" accessibilityLabel="撕开或合上" onTap={this.onTap}>
+      <Pouch width={126} height={180} torn={this.state.torn} print={2} color="#5a3df0" colorEnd="#160c4a" accent="#7f63ff" />
     </view>;
   }
 }

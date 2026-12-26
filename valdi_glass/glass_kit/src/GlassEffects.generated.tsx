@@ -126,3 +126,93 @@ export class Foil extends Component<FoilViewModel> {
     </GlassEffectSurface>;
   }
 }
+
+const POUCH: GlassEffectPackage = { id: 438634916, animated: false, reducedMotionTime: 0 };
+
+export interface PouchParams {
+  /** 底色; #7C5CFF unless given. */
+  color?: string;
+  /** 底部颜色; #2A1A78 unless given. */
+  colorEnd?: string;
+  /** 印花颜色; #FFD257 unless given. */
+  accent?: string;
+  /** 印花, 0 to 3; 0 unless given. */
+  print?: number;
+  /** 封口宽度, 0.02 to 0.2; 0.07 unless given. */
+  crimp?: number;
+  /** 撕开多少, 0 to 1; 0 unless given. */
+  torn?: number;
+  /** 褶皱, 0 to 100; 0 unless given. */
+  seed?: number;
+}
+
+export interface PouchViewModel extends GlassEffectViewModel, PouchParams {}
+
+/** That no parameter has the name of something every effect takes. */
+export type PouchOwnNames = Distinct<Extract<keyof PouchParams, keyof GlassEffectViewModel>>;
+
+/** A blown-up pack of printed film with crimped ends, whose top tears off. */
+export class Pouch extends Component<PouchViewModel> {
+  onRender(): void {
+    const { children, color = '#7C5CFF', colorEnd = '#2A1A78', accent = '#FFD257', print = 0, crimp = 0.07, torn = 0, seed = 0, ...surface } = this.viewModel;
+    <GlassEffectSurface
+      {...surface}
+      effect={POUCH}
+      effectColor0={color}
+      effectColor1={colorEnd}
+      effectColor2={accent}
+      effectParam12={print}
+      effectParam13={crimp}
+      effectParam14={torn}
+      effectParam15={seed}
+    >
+      <slot />
+    </GlassEffectSurface>;
+  }
+}
+
+const PUFFY_STICKER: GlassEffectPackage = { id: 3912245245, animated: false, reducedMotionTime: 0 };
+
+export interface PuffyStickerParams {
+  /** What it shows: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
+  image?: GlassEffectImage;
+  /** What it shows besides: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
+  image2?: GlassEffectImage;
+  /** 光泽, 0 to 1; 1 unless given. */
+  gloss?: number;
+  /** 离开底面, 0 to 1; 0 unless given. */
+  lift?: number;
+  /** 揭起多少, 0 to 1; 0 unless given. */
+  fold?: number;
+  /** 从哪边揭, -7 to 7; 0.8 unless given. */
+  foldAngle?: number;
+  /** 只剩凹槽, 0 to 1; 0 unless given. */
+  hollow?: number;
+  /** 扫光, 0 to 1; 0 unless given. */
+  gleam?: number;
+}
+
+export interface PuffyStickerViewModel extends GlassEffectViewModel, PuffyStickerParams {}
+
+/** That no parameter has the name of something every effect takes. */
+export type PuffyStickerOwnNames = Distinct<Extract<keyof PuffyStickerParams, keyof GlassEffectViewModel>>;
+
+/** A blown-up vinyl sticker, lit by how its relief bulges, whose edge can be peeled off. */
+export class PuffySticker extends Component<PuffyStickerViewModel> {
+  onRender(): void {
+    const { children, image, image2, gloss = 1, lift = 0, fold = 0, foldAngle = 0.8, hollow = 0, gleam = 0, ...surface } = this.viewModel;
+    <GlassEffectSurface
+      {...surface}
+      effect={PUFFY_STICKER}
+      images={[image, image2]}
+      effectParam0={gloss}
+      effectParam1={lift}
+      effectParam2={fold}
+      effectParam3={foldAngle}
+      effectParam4={hollow}
+      effectParam5={gleam}
+    >
+      <slot />
+    </GlassEffectSurface>;
+  }
+}

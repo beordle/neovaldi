@@ -8,6 +8,7 @@ import { LiquidScreen } from '../liquid/LiquidScreen';
 import { OpticsScreen } from '../optics/OpticsScreen';
 import { PlayScreen } from '../play/PlayScreen';
 import { SitesScreen } from '../sites/SitesScreen';
+import { StickersScreen } from '../stickers/StickersScreen';
 import { TahoeGlassApp, TahoeGlassViewModel } from '../TahoeGlassApp';
 import { WallScreen } from '../wall/WallScreen';
 import { WorkbenchScreen } from '../workbench/WorkbenchScreen';
@@ -94,6 +95,9 @@ export class Showroom extends StatefulComponent<ShowroomViewModel, ShowroomState
         return;
       case 'cards':
         <CardsScreen key="cards" {...host} />;
+        return;
+      case 'stickers':
+        <StickersScreen key="stickers" {...host} />;
         return;
       case 'workbench':
         <WorkbenchScreen key="workbench" {...host} />;

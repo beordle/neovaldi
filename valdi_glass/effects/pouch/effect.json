@@ -1,0 +1,15 @@
+{
+  "name": "pouch",
+  "summary": "A blown-up pack of printed film with crimped ends, whose top tears off",
+  "inputs": [],
+  "params": {
+    "color": { "type": "color", "default": "#7C5CFF", "label": "底色" },
+    "colorEnd": { "type": "color", "default": "#2A1A78", "label": "底部颜色" },
+    "accent": { "type": "color", "default": "#FFD257", "label": "印花颜色" },
+    "print": { "type": "float", "default": 0, "min": 0, "max": 3, "label": "印花" },
+    "crimp": { "type": "float", "default": 0.07, "min": 0.02, "max": 0.2, "label": "封口宽度" },
+    "torn": { "type": "float", "default": 0, "min": 0, "max": 1, "label": "撕开多少" },
+    "seed": { "type": "float", "default": 0, "min": 0, "max": 100, "label": "褶皱" }
+  },
+  "animated": false
+}
