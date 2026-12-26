@@ -108,7 +108,7 @@ VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, clip_id, uint32_t, 44);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, rotation, float, 48);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, atlas_serial, uint32_t, 52);
 VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, corners, uint32_t, 56);
-VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, _pad0, uint32_t, 60);
+VALDI_GLASS_ABI_MEMBER(PolySpriteInstance, flags, uint32_t, 60);
 
 VALDI_GLASS_ABI_STRUCT(GlassInstance, 112);
 VALDI_GLASS_ABI_MEMBER(GlassInstance, x, float, 0);

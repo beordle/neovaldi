@@ -2878,6 +2878,9 @@ TEST(FramePlan, ExtendedOpticalFlagsRouteToExtendedPipelines) {
     EXPECT_TRUE(usesBgSingle(glassVariantFor(3u << kGlassDistortShift, GlassProfile::Liquid)));
     EXPECT_TRUE(usesBgSingle(glassVariantFor(2u << kGlassMosaicShift, GlassProfile::Liquid)));
     EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassZoomBlurBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassChromaticRimBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassFlutedBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassThermalBit, GlassProfile::Liquid)));
     EXPECT_TRUE(usesBgSingle(glassVariantFor(0u, GlassProfile::Raindrop)));
     EXPECT_TRUE(usesBgSingle(glassVariantFor(0u, GlassProfile::Frost)));
 
@@ -2907,6 +2910,14 @@ TEST(FramePlan, ExtendedOpticalFlagsRouteToExtendedPipelines) {
     EXPECT_FALSE(quadIsSimple(7u << kQuadDissolveShift));
     EXPECT_FALSE(quadIsSimple(1u << kQuadPageFoldShift));
     EXPECT_FALSE(quadIsSimple(kQuadSunbeamsBit));
+    EXPECT_FALSE(quadIsSimple(1u << kQuadSurfaceMaterialShift));
+    EXPECT_FALSE(quadIsSimple(15u << kQuadSurfaceMaterialShift));
+    EXPECT_FALSE(quadIsSimple(31u << kQuadSurfaceMaterialShift));
+    EXPECT_FALSE(quadIsSimple(kQuadFilmHalationBit));
+    EXPECT_FALSE(quadIsSimple(kQuadCrtScanlineBit));
+    EXPECT_FALSE(quadIsSimple(kQuadHalftoneDotsBit));
+    EXPECT_FALSE(quadIsSimple(kQuadGlitchChromaBit));
+    EXPECT_FALSE(quadIsSimple(kQuadGoldLeafBit));
     EXPECT_FALSE(quadIsSimple(static_cast<uint32_t>(QuadMode::Glow) << kQuadModeShift));
     EXPECT_FALSE(quadIsSimple(static_cast<uint32_t>(QuadMode::EdgeLight) << kQuadModeShift));
 }

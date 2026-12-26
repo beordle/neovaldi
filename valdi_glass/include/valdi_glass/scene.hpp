@@ -143,7 +143,7 @@ struct alignas(16) PolySpriteInstance {
     float rotation = 0.0f;
     uint32_t atlas_serial = 0;         // as on MonoSpriteInstance, or the id of an image texture; 0 with an external texture
     uint32_t corners = 0;
-    uint32_t _pad0 = 0;
+    uint32_t flags = 0;
 };
 
 // Liquid Glass region rendered via the Apple 26 Two-Layer Sandwich RGBA16F pipeline:

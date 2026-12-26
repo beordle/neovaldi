@@ -70,7 +70,22 @@ struct SkipOpticalState {
     bool atmosphere_glow = false;
     float dissolve = 0.0f;          // 0..1 organic dissolve progress
     uint32_t page_fold = 0;         // 0=none, 1=curl, 2=accordion
+    float tap_ripple = 0.0f;        // 0..1 Material/Fluid touch ripple progress on any Quad
     bool sunbeams = false;
+    uint32_t surface_material = 0;  // 0=none, 1..31 procedural surface materials
+    bool film_halation = false;
+    bool crt_scanline = false;
+    bool halftone_dots = false;
+    bool glitch_chroma = false;
+    bool gold_leaf = false;
+    uint32_t image_filter = 0;      // 0=none, 1=noir, 2=sepia, 3=duotone, 4=thermal, 5=halftone, 6=pixelate, 7=posterize, 8=crt
+    bool image_vignette = false;
+    bool image_chroma = false;
+    bool image_grain = false;
+    bool image_halation = false;
+    bool image_bloom = false;
+    bool image_sharpen = false;
+    bool image_glitch = false;
     bool edge_light = false;
     float edge_light_phase = 0.0f;
     bool has_bg_end = false;
@@ -120,9 +135,13 @@ struct SkipOpticalState {
     float glass_ripple = 0.0f;
     bool glass_bloom = false;
     bool glass_gloom = false;
+    bool glass_noir = false;
     uint32_t glass_distort = 0;     // 0=none, 1=bump, 2=pinch, 3=twirl
     uint32_t glass_mosaic = 0;      // 0=none, 1=hex, 2=crystal, 3=kaleidoscope
     bool glass_zoom_blur = false;
+    bool glass_chromatic_rim = false;
+    bool glass_fluted = false;
+    bool glass_thermal = false;
     uint32_t material_flags = 0;    // valdi_glass::make_glass_material_flags; derived by resolve()
 
     // 3. VariableBlurLayer (VariableBlurInstance: Apple 26 progressive Kawase Mip scroll-edge blur)

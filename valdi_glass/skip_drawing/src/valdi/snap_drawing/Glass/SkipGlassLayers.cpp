@@ -533,6 +533,20 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
                 view->setNeedsDisplay();
             }));
 
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassNoir"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_noir = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_noir = false;
+                view->setNeedsDisplay();
+            }));
+
     binder.bindStringAttribute(
         STRING_LITERAL("glassDistort"),
         false,
@@ -582,6 +596,48 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->optical().glass_zoom_blur = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassChromaticRim"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_chromatic_rim = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_chromatic_rim = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassFluted"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_fluted = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_fluted = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassThermal"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_thermal = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_thermal = false;
                 view->setNeedsDisplay();
             }));
 }
@@ -773,6 +829,7 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
             }));
 
     bindAnimatedFloat(binder, "dissolve", &SkipOpticalState::dissolve);
+    bindAnimatedFloat(binder, "tapRipple", &SkipOpticalState::tap_ripple);
 
     binder.bindStringAttribute(
         STRING_LITERAL("pageFold"),
@@ -803,6 +860,251 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
             },
             [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
                 view->optical().sunbeams = false;
+                view->setNeedsDisplay();
+            }));
+
+    auto bindSurfaceMat = [&](const Valdi::StringBox& name, uint32_t matId) {
+        binder.bindBooleanAttribute(
+            name,
+            false,
+            makeBooleanAttribute(
+                [matId](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                    if (v) {
+                        view->optical().surface_material = matId;
+                    } else if (view->optical().surface_material == matId) {
+                        view->optical().surface_material = 0;
+                    }
+                    view->setNeedsDisplay();
+                    return Valdi::Void();
+                },
+                [matId](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                    if (view->optical().surface_material == matId) {
+                        view->optical().surface_material = 0;
+                    }
+                    view->setNeedsDisplay();
+                }));
+    };
+    bindSurfaceMat(STRING_LITERAL("iridescentFoil"), 1u);
+    bindSurfaceMat(STRING_LITERAL("carbonWeave"), 2u);
+    bindSurfaceMat(STRING_LITERAL("causticWater"), 3u);
+    bindSurfaceMat(STRING_LITERAL("auroraSilk"), 4u);
+    bindSurfaceMat(STRING_LITERAL("velvetSuede"), 5u);
+    bindSurfaceMat(STRING_LITERAL("liquidMercury"), 6u);
+    bindSurfaceMat(STRING_LITERAL("starfieldNebula"), 7u);
+    bindSurfaceMat(STRING_LITERAL("woodGrain"), 8u);
+    bindSurfaceMat(STRING_LITERAL("marbleVein"), 9u);
+    bindSurfaceMat(STRING_LITERAL("guilloche"), 10u);
+    bindSurfaceMat(STRING_LITERAL("brushedCopper"), 11u);
+    bindSurfaceMat(STRING_LITERAL("pearlescentShell"), 12u);
+    bindSurfaceMat(STRING_LITERAL("topoContour"), 13u);
+    bindSurfaceMat(STRING_LITERAL("leatherGrain"), 14u);
+    bindSurfaceMat(STRING_LITERAL("prismCrystal"), 15u);
+    bindSurfaceMat(STRING_LITERAL("terrazzo"), 16u);
+    bindSurfaceMat(STRING_LITERAL("ceramicGlaze"), 17u);
+    bindSurfaceMat(STRING_LITERAL("damascusSteel"), 18u);
+    bindSurfaceMat(STRING_LITERAL("hammeredMetal"), 19u);
+    bindSurfaceMat(STRING_LITERAL("washiPaper"), 20u);
+    bindSurfaceMat(STRING_LITERAL("linenFabric"), 21u);
+    bindSurfaceMat(STRING_LITERAL("oilSlick"), 22u);
+    bindSurfaceMat(STRING_LITERAL("sparkleGlitter"), 23u);
+    bindSurfaceMat(STRING_LITERAL("bokehLights"), 24u);
+    bindSurfaceMat(STRING_LITERAL("lavaMagma"), 25u);
+    bindSurfaceMat(STRING_LITERAL("stainedGlass"), 26u);
+    bindSurfaceMat(STRING_LITERAL("equalizerWave"), 27u);
+    bindSurfaceMat(STRING_LITERAL("circuitBoard"), 28u);
+    bindSurfaceMat(STRING_LITERAL("honeycombGrid"), 29u);
+    bindSurfaceMat(STRING_LITERAL("sonarRadar"), 30u);
+    bindSurfaceMat(STRING_LITERAL("blueprintGrid"), 31u);
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("filmHalation"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().film_halation = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().film_halation = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("crtScanline"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().crt_scanline = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().crt_scanline = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("halftoneDots"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().halftone_dots = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().halftone_dots = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glitchChroma"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glitch_chroma = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glitch_chroma = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("goldLeaf"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().gold_leaf = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().gold_leaf = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindStringAttribute(
+        STRING_LITERAL("imageFilter"),
+        false,
+        makeStringAttribute(
+            [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                const auto s = v.toStringView();
+                uint32_t m = 0;
+                if (s == "noir") m = 1;
+                else if (s == "sepia") m = 2;
+                else if (s == "duotone") m = 3;
+                else if (s == "thermal") m = 4;
+                else if (s == "halftone") m = 5;
+                else if (s == "pixelate") m = 6;
+                else if (s == "posterize") m = 7;
+                else if (s == "crt") m = 8;
+                view->optical().image_filter = m;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_filter = 0;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageVignette"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_vignette = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_vignette = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageChroma"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_chroma = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_chroma = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageGrain"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_grain = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_grain = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageHalation"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_halation = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_halation = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageBloom"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_bloom = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_bloom = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageSharpen"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_sharpen = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_sharpen = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageGlitch"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_glitch = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_glitch = false;
                 view->setNeedsDisplay();
             }));
 

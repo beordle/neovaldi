@@ -41,6 +41,9 @@ const GLASS_FLAG_DISTORT_MASK: u32 = 3u;
 const GLASS_FLAG_MOSAIC_SHIFT: u32 = 26u;
 const GLASS_FLAG_MOSAIC_MASK: u32 = 3u;
 const GLASS_FLAG_ZOOM_BLUR_BIT: u32 = 268435456u;
+const GLASS_FLAG_CHROMATIC_RIM_BIT: u32 = 536870912u;
+const GLASS_FLAG_FLUTED_BIT: u32 = 1073741824u;
+const GLASS_FLAG_THERMAL_BIT: u32 = 2147483648u;
 const GLASS_MODE_FROSTED: u32 = 0u;
 const GLASS_MODE_LENS: u32 = 1u;
 // The specular gain above which a glass shows its press bloom. The bloom grows with the excess;
@@ -78,6 +81,13 @@ const QUAD_FLAG_DISSOLVE_MASK: u32 = 15u;
 const QUAD_FLAG_PAGE_FOLD_SHIFT: u32 = 19u;
 const QUAD_FLAG_PAGE_FOLD_MASK: u32 = 3u;
 const QUAD_FLAG_SUNBEAMS_BIT: u32 = 2097152u;
+const QUAD_FLAG_SURFACE_MATERIAL_SHIFT: u32 = 22u;
+const QUAD_FLAG_SURFACE_MATERIAL_MASK: u32 = 31u;
+const QUAD_FLAG_FILM_HALATION_BIT: u32 = 134217728u;
+const QUAD_FLAG_CRT_SCANLINE_BIT: u32 = 268435456u;
+const QUAD_FLAG_HALFTONE_DOTS_BIT: u32 = 536870912u;
+const QUAD_FLAG_GLITCH_CHROMA_BIT: u32 = 1073741824u;
+const QUAD_FLAG_GOLD_LEAF_BIT: u32 = 2147483648u;
 const QUAD_MODE_FILL: u32 = 0u;
 const QUAD_MODE_BEAM: u32 = 2u;
 const QUAD_MODE_EDGE_LIGHT: u32 = 3u;
@@ -85,6 +95,15 @@ const GRADIENT_FLAG_STOPS_MASK: u32 = 15u;
 const GRADIENT_FLAG_RADIAL_BIT: u32 = 16u;
 const GRADIENT_FLAG_MASKED_BIT: u32 = 32u;
 const GRADIENT_FLAG_CONIC_BIT: u32 = 64u;
+const POLY_FLAG_FILTER_SHIFT: u32 = 0u;
+const POLY_FLAG_FILTER_MASK: u32 = 15u;
+const POLY_FLAG_VIGNETTE_BIT: u32 = 16u;
+const POLY_FLAG_CHROMA_BIT: u32 = 32u;
+const POLY_FLAG_GRAIN_BIT: u32 = 64u;
+const POLY_FLAG_HALATION_BIT: u32 = 128u;
+const POLY_FLAG_BLOOM_BIT: u32 = 256u;
+const POLY_FLAG_SHARPEN_BIT: u32 = 512u;
+const POLY_FLAG_GLITCH_BIT: u32 = 1024u;
 const SPRITE_VIBRANCY_NONE: u32 = 0u;
 const SPRITE_VIBRANCY_AFFORDANCE: u32 = 2u;
 
@@ -198,7 +217,7 @@ struct PolySpriteInstance {
     rotation: f32,
     atlas_serial: u32,
     corners: u32,
-    _pad0: u32,
+    flags: u32,
 };
 
 struct GlassInstance {
@@ -679,6 +698,7 @@ struct QuadOut {
     @location(8) @interpolate(flat) clip_id: u32,
     @location(9) @interpolate(flat) flags: u32,
     @location(10) @interpolate(flat) corners: u32,
+    @location(11) @interpolate(flat) tilt_shift: vec2<f32>,
 };
 
 // What a quad draws (QUAD_MODE_*), from its flags.
@@ -710,6 +730,13 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     o.clip_id = q.clip_id;
     o.flags = q.flags;
     o.corners = q.corners;
+    let plane_id = s_clips[q.clip_id].plane;
+    var t_shift = vec2<f32>(0.0);
+    if (plane_id != 0u) {
+        let pl = s_clips[plane_id];
+        t_shift = vec2<f32>(pl.tilt_y, -pl.tilt_x) * 1.15;
+    }
+    o.tilt_shift = t_shift;
     return o;
 }
 
@@ -998,6 +1025,581 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
             let slope_lit = select(1.0 + 0.18 * depth, 1.0 - 0.26 * depth, odd);
             let crease = exp(-min(pleat_f, 1.0 - pleat_f) * 16.0) * (0.18 * depth);
             col = vec4<f32>(max(col.rgb * (slope_lit - crease), vec3<f32>(0.0)), col.a);
+        } else if (fold_mode == 3u) {
+            // Material / Fluid Tap Ripple: expanding pointer-centered wave crest + press fill + edge conduction
+            let rp = clamp(in.params.w, 0.0, 1.0);
+            if (rp > 0.002 && rp < 0.998) {
+                let origin_pt = u_frame.pointer_uv * u_frame.viewport_pts;
+                let r_dist = length(in.world_pt - origin_pt);
+                let max_rad = max(length(in.half_size * 2.0), 60.0);
+                let wave_r = rp * max_rad * 1.12;
+                let band_w = max(14.0, max_rad * 0.14);
+                let ring_d = r_dist - wave_r;
+                let fade = (1.0 - rp) * smoothstep(0.0, 0.06, rp);
+                let crest = exp(-(ring_d * ring_d) / (band_w * band_w)) * fade;
+                let fill_disc = (1.0 - smoothstep(wave_r - band_w * 0.6, wave_r + band_w * 0.4, r_dist)) * (fade * 0.22);
+                let edge_cond = exp(-inward_q / max(min_hs_q * 0.18, 2.5)) * (crest * 0.55);
+                let rip_col = select(vec3<f32>(1.0, 0.98, 0.96), in.edge_color.rgb, in.edge_color.a > 0.01);
+                col = vec4<f32>(preserve_hue_clamp(col.rgb + rip_col * (fill_disc + crest * 0.34 + edge_cond), 2.1), col.a);
+            }
+        }
+        // 11) Procedural Surface Materials (5-bit SurfaceMaterial enum: 1..31; coupled to pointer_uv + 3D tiltX/tiltY!)
+        let surf_mat = (in.flags >> QUAD_FLAG_SURFACE_MATERIAL_SHIFT) & QUAD_FLAG_SURFACE_MATERIAL_MASK;
+        let holo_uv = (u_frame.pointer_uv - vec2<f32>(0.5)) + in.tilt_shift;
+        if (surf_mat > 0u) {
+            if (surf_mat == 1u) {
+                // 1: Thin-Film Optical Interference Iridescent Foil (Airy OPD + anisotropic micro-groove + 3D tilt sweep)
+                let uv_i = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let view_shift = holo_uv * 2.4;
+                let tilt_v = dot(uv_i, normalize(vec2<f32>(0.68, 0.73) + view_shift * 0.48));
+                let micro_groove = sin(dot(in.local_pt, vec2<f32>(0.82, -0.57)) * 1.45) * 0.14;
+                let opd = 2.8 + tilt_v * 3.8 + sin(uv_i.x * 3.1 - uv_i.y * 2.4 + in.params.w) * 0.65 + micro_groove;
+                let spec_rgb = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(opd * 2.0943951 + vec3<f32>(0.0, 2.0943951, 4.1887902));
+                let fresnel = pow(clamp(1.0 - abs(dot(normalize(vec3<f32>(uv_i * 0.58 - view_shift * 0.36, 1.0)), vec3<f32>(0.0, 0.0, 1.0))), 0.0, 1.0), 1.5);
+                let foil_band = exp(-pow((tilt_v - sin(in.params.w * 0.7) * 0.48) * 2.6, 2.0)) * 0.44;
+                let rim_foil = exp(-inward_q / max(min_hs_q * 0.22, 2.0)) * 0.26;
+                let foil_rgb = mix(col.rgb, col.rgb * (0.68 + 0.62 * spec_rgb) + spec_rgb * (0.15 + 0.34 * fresnel + foil_band + rim_foil), 0.82);
+                col = vec4<f32>(preserve_hue_clamp(max(foil_rgb, vec3<f32>(0.0)), 2.0), col.a);
+            } else if (surf_mat == 2u) {
+                // 2: 2x2 Twill Carbon-Fiber Weave (procedural normal field + crevice AO + dual-axis anisotropic sheen + clearcoat)
+                let cell = in.local_pt * 0.28;
+                let cell_i = vec2<i32>(floor(cell));
+                let cell_f = fract(cell);
+                let twill = ((cell_i.x + cell_i.y) & 3) < 2;
+                let fiber_u = select(cell_f.x, cell_f.y, twill);
+                let fiber_v = select(cell_f.y, cell_f.x, twill);
+                let arch = sin(fiber_u * 3.14159265);
+                let slope_c = cos(fiber_u * 3.14159265) * 0.65;
+                let strand = 0.86 + 0.14 * sin(fiber_v * 25.132741);
+                let crevice_ao = smoothstep(0.0, 0.16, fiber_u) * smoothstep(0.0, 0.16, 1.0 - fiber_u);
+                let n_carb = normalize(select(vec3<f32>(slope_c, 0.0, 1.0), vec3<f32>(0.0, slope_c, 1.0), twill));
+                let l_carb = normalize(vec3<f32>(holo_uv * 1.5 + vec2<f32>(-0.35, -0.55), 0.92));
+                let h_carb = normalize(l_carb + vec3<f32>(0.0, 0.0, 1.0));
+                let spec_c = pow(clamp(dot(n_carb, h_carb), 0.0, 1.0), 20.0) * (0.34 + 0.28 * arch);
+                let clearcoat = pow(clamp(dot(vec3<f32>(0.0, 0.0, 1.0), h_carb), 0.0, 1.0), 42.0) * 0.16;
+                let diff_c = (0.50 + 0.50 * arch * (0.72 + 0.28 * crevice_ao)) * strand;
+                col = vec4<f32>(preserve_hue_clamp(col.rgb * diff_c + vec3<f32>(0.90, 0.93, 0.98) * (spec_c + clearcoat), 1.9), col.a);
+            } else if (surf_mat == 3u) {
+                // 3: Dual-Layer Refractive Water Caustics (interference network + node bloom + chromatic dispersion)
+                let p_w = in.local_pt * 0.055;
+                let t_w = in.params.w * 0.85;
+                let w1 = sin(p_w.x * 2.1 + t_w + sin(p_w.y * 1.9 - t_w * 0.7));
+                let w2 = cos(p_w.y * 2.3 - t_w * 0.9 + cos(p_w.x * 1.7 + t_w * 0.6));
+                let w3 = sin((p_w.x + p_w.y) * 1.65 + t_w * 0.55);
+                let w4 = cos((p_w.x - p_w.y) * 2.45 - t_w * 0.72);
+                let c_r = pow(clamp(1.0 - abs(w1 + w2 * 0.72 + w3 * 0.35 + w4 * 0.20) * 0.54, 0.0, 1.0), 4.4);
+                let c_g = pow(clamp(1.0 - abs(w1 * 0.96 + w2 * 0.76 + w3 * 0.38 + w4 * 0.18) * 0.54, 0.0, 1.0), 4.4);
+                let c_b = pow(clamp(1.0 - abs(w1 * 0.92 + w2 * 0.80 + w3 * 0.42 + w4 * 0.16) * 0.54, 0.0, 1.0), 4.4);
+                let node_bloom = pow(clamp((c_r + c_g + c_b) * 0.333, 0.0, 1.0), 2.2) * 0.42;
+                let caust_tint = select(vec3<f32>(0.52, 0.90, 1.0), in.edge_color.rgb, in.edge_color.a > 0.01);
+                let caust_rgb = vec3<f32>(c_r, c_g, c_b) * caust_tint * 0.62 + vec3<f32>(0.85, 0.97, 1.0) * node_bloom;
+                col = vec4<f32>(preserve_hue_clamp(col.rgb + caust_rgb, 2.0), col.a);
+            } else if (surf_mat == 4u) {
+                // 4: 3-Layer Domain-Warped Aurora Silk Curtain (OKLab interpolation + vertical geomagnetic striations)
+                let uv_a = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let ph_a = in.params.w * 0.75 + (u_frame.pointer_uv.x - 0.5) * 1.8;
+                let w_a1 = sin(uv_a.x * 2.6 + ph_a + sin(uv_a.y * 2.1 - ph_a * 0.6) * 0.9);
+                let w_a2 = sin(uv_a.x * 4.1 - ph_a * 0.8 + cos(uv_a.y * 3.2 + ph_a * 0.5) * 0.75);
+                let w_a3 = cos(uv_a.x * 6.2 + ph_a * 1.15 - sin(uv_a.y * 2.7 + ph_a * 0.4) * 0.6);
+                let ribbon1 = exp(-pow((uv_a.y * 1.15 - w_a1 * 0.36) * 2.8, 2.0));
+                let ribbon2 = exp(-pow((uv_a.y * 1.15 + 0.16 - w_a2 * 0.30) * 3.4, 2.0));
+                let ribbon3 = exp(-pow((uv_a.y * 1.15 - 0.22 - w_a3 * 0.22) * 4.2, 2.0));
+                let striation = 0.78 + 0.22 * sin(uv_a.x * 26.0 + w_a1 * 3.5 + ph_a * 1.4);
+                let c1 = select(vec3<f32>(0.10, 0.90, 0.74), in.fill2.rgb, dot(in.fill2.rgb - in.fill.rgb, in.fill2.rgb - in.fill.rgb) > 1e-4);
+                let c2 = select(vec3<f32>(0.58, 0.32, 1.0), in.edge_color.rgb, in.edge_color.a > 0.01);
+                let lab_a = mix(linear_srgb_to_oklab(max(c1, vec3<f32>(0.0))), linear_srgb_to_oklab(max(c2, vec3<f32>(0.0))), clamp(0.5 + 0.5 * sin(uv_a.x * 1.8 + ph_a), 0.0, 1.0));
+                let silk_rgb = max(oklab_to_linear_srgb(lab_a), vec3<f32>(0.0)) * ((ribbon1 * 0.52 + ribbon2 * 0.36 + ribbon3 * 0.24) * striation);
+                col = vec4<f32>(preserve_hue_clamp(col.rgb + silk_rgb, 2.0), col.a);
+            } else if (surf_mat == 5u) {
+                // 5: Charlie-Sheen Grazing-Angle Microfiber Velvet / Suede (inverted Fresnel rim + directional nap)
+                let uv_v = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let nap_dir = normalize(holo_uv * 1.6 + vec2<f32>(0.25, -0.45));
+                let nap_n = fract(52.9829189 * fract(dot(floor(in.position.xy * 0.85), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+                let n_vel = normalize(vec3<f32>(uv_v * 0.65 + nap_dir * 0.25, 1.0));
+                let ndv = clamp(n_vel.z, 0.0, 1.0);
+                let sin2_h = max(1.0 - ndv * ndv, 0.0);
+                let charlie = pow(sin2_h, 0.85) * 0.65;
+                let edge_nap = exp(-inward_q / max(min_hs_q * 0.35, 3.0)) * 0.36;
+                let sheen_tint = mix(col.rgb, vec3<f32>(1.0, 0.96, 0.94), 0.55);
+                let vel_rgb = col.rgb * (0.72 + 0.14 * dot(uv_v, nap_dir) + nap_n * 0.06) + sheen_tint * (charlie + edge_nap);
+                col = vec4<f32>(preserve_hue_clamp(max(vel_rgb, vec3<f32>(0.0)), 1.9), col.a);
+            } else if (surf_mat == 6u) {
+                // 6: Liquid Mercury / Studio-Softbox Chrome Reflection (flowing normal ripples + 3D tilt studio env)
+                let uv_m = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let t_m = in.params.w * 0.9;
+                let gx = cos(uv_m.x * 3.4 + t_m + sin(uv_m.y * 2.8 - t_m * 0.6)) * 0.42;
+                let gy = sin(uv_m.y * 3.1 - t_m * 0.8 + cos(uv_m.x * 2.6 + t_m * 0.5)) * 0.42;
+                let n_m = normalize(vec3<f32>(gx + holo_uv.x * 0.95, gy + holo_uv.y * 0.95, 1.0));
+                let r_m = reflect(vec3<f32>(0.0, 0.0, -1.0), n_m);
+                let horizon = smoothstep(-0.18, 0.24, r_m.y);
+                let softbox1 = smoothstep(0.55, 0.88, dot(r_m, normalize(vec3<f32>(-0.45, -0.65, 0.60))));
+                let softbox2 = smoothstep(0.62, 0.92, dot(r_m, normalize(vec3<f32>(0.65, 0.35, 0.65))));
+                let env_base = mix(vec3<f32>(0.10, 0.12, 0.16), vec3<f32>(0.82, 0.86, 0.94), horizon);
+                let env_hi = vec3<f32>(1.25, 1.28, 1.35) * softbox1 + vec3<f32>(0.95, 0.88, 0.80) * (softbox2 * 0.72);
+                let chrome_tint = mix(vec3<f32>(0.88, 0.91, 0.96), col.rgb * 1.4, 0.35);
+                let merc_rgb = (env_base + env_hi) * chrome_tint;
+                col = vec4<f32>(preserve_hue_clamp(max(merc_rgb, vec3<f32>(0.0)), 2.2), col.a);
+            } else if (surf_mat == 7u) {
+                // 7: Dual-Layer Pointer & 3D-Tilt Parallax Starfield + Cosmic Nebula Clouds
+                let uv_s = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let par = holo_uv * 0.48;
+                let neb_p = uv_s * 2.2 + par * 0.8;
+                let neb_w = sin(neb_p.x * 1.9 + in.params.w * 0.35 + sin(neb_p.y * 2.3)) * cos(neb_p.y * 1.7 - in.params.w * 0.25);
+                let neb_m = smoothstep(-0.15, 0.85, neb_w) * 0.45;
+                let neb_c = mix(vec3<f32>(0.24, 0.12, 0.68), vec3<f32>(0.08, 0.62, 0.86), clamp(0.5 + 0.5 * uv_s.x, 0.0, 1.0));
+                var star_acc = vec3<f32>(0.0);
+                for (var layer = 0u; layer < 2u; layer++) {
+                    let scale_l = select(14.0, 24.0, layer == 1u);
+                    let shift_l = par * select(1.6, 0.7, layer == 1u) + vec2<f32>(f32(layer) * 19.3, f32(layer) * 7.1);
+                    let g_p = (uv_s + shift_l) * scale_l;
+                    let g_id = floor(g_p);
+                    let g_f = fract(g_p) - vec2<f32>(0.5);
+                    let h1 = fract(sin(dot(g_id, vec2<f32>(127.1, 311.7))) * 43758.5453);
+                    let h2 = fract(sin(dot(g_id, vec2<f32>(269.5, 183.3))) * 43758.5453);
+                    if (h1 > 0.78) {
+                        let jitter = (vec2<f32>(h1, h2) - vec2<f32>(0.5)) * 0.62;
+                        let d_star = length(g_f - jitter);
+                        let twinkle = 0.65 + 0.35 * sin(in.params.w * 2.6 + h1 * 40.0);
+                        let bright = exp(-d_star * d_star * select(42.0, 75.0, layer == 1u)) * twinkle;
+                        let s_col = mix(vec3<f32>(0.72, 0.86, 1.0), vec3<f32>(1.0, 0.88, 0.68), h2);
+                        star_acc += s_col * bright * select(1.15, 0.75, layer == 1u);
+                    }
+                }
+                col = vec4<f32>(preserve_hue_clamp(col.rgb + neb_c * neb_m + star_acc, 2.2), col.a);
+            } else if (surf_mat == 8u) {
+                // 8: Walnut / Oak Wood Grain (domain-warped growth rings + fine vessel pores + satin varnish sheen)
+                let p_wd = in.local_pt * vec2<f32>(0.025, 0.11);
+                let warp_w = sin(p_wd.x * 2.4 + cos(p_wd.y * 1.1)) * 0.85 + sin(p_wd.x * 5.7 - p_wd.y * 0.6) * 0.25;
+                let ring_v = fract((p_wd.y + warp_w) * 1.35);
+                let ring = smoothstep(0.0, 0.18, ring_v) * (1.0 - smoothstep(0.75, 1.0, ring_v));
+                let pore = 0.90 + 0.10 * sin(in.local_pt.x * 0.45 + sin(in.local_pt.y * 2.8) * 3.0);
+                let dark_wd = col.rgb * 0.56;
+                let light_wd = col.rgb * 1.24 + vec3<f32>(0.06, 0.03, 0.01);
+                let varnish = pow(clamp(1.0 - abs(in.local_pt.y / max(in.half_size.y, 1.0) - (u_frame.pointer_uv.y - 0.5) * 1.2), 0.0, 1.0), 6.0) * 0.14;
+                col = vec4<f32>(preserve_hue_clamp(mix(dark_wd, light_wd, ring) * pore + vec3<f32>(1.0, 0.95, 0.88) * varnish, 1.9), col.a);
+            } else if (surf_mat == 9u) {
+                // 9: Carrara / Nero Marquina Marble Vein (multi-octave domain-warped mineral veins + polished gloss)
+                let uv_mb = in.local_pt * 0.028;
+                let w_m1 = sin(uv_mb.x * 1.8 + cos(uv_mb.y * 2.1) * 1.3) + 0.5 * cos(uv_mb.y * 3.5 - uv_mb.x * 2.2);
+                let w_m2 = sin((uv_mb.x * 2.4 + uv_mb.y * 1.9 + w_m1 * 1.6) * 2.2);
+                let vein_main = pow(clamp(1.0 - abs(w_m2), 0.0, 1.0), 7.5);
+                let vein_fine = pow(clamp(1.0 - abs(sin((uv_mb.x * 4.2 - uv_mb.y * 3.8 + w_m1 * 2.4) * 2.0)), 0.0, 1.0), 12.0) * 0.55;
+                let vein_c = select(mix(vec3<f32>(0.36, 0.39, 0.44), vec3<f32>(0.85, 0.72, 0.42), clamp(1.0 - dot(col.rgb, vec3<f32>(0.333)) * 2.0, 0.0, 1.0)), in.edge_color.rgb, in.edge_color.a > 0.01);
+                let polish = pow(clamp(1.0 - length(in.local_pt / max(in.half_size, vec2<f32>(1.0)) - (u_frame.pointer_uv - vec2<f32>(0.5)) * 1.4), 0.0, 1.0), 4.0) * 0.14;
+                col = vec4<f32>(preserve_hue_clamp(mix(col.rgb, vein_c, clamp(vein_main * 0.72 + vein_fine, 0.0, 0.92)) + vec3<f32>(1.0) * polish, 2.0), col.a);
+            } else if (surf_mat == 10u) {
+                // 10: Luxury Watch Dial Guilloche Engraving (dual-frequency rose-engine lathe interference + metallic glint)
+                let p_g = in.local_pt / max(min_hs_q, 1.0);
+                let r_g = length(p_g);
+                let a_g = atan2(p_g.y, p_g.x);
+                let wave_g1 = sin(r_g * 34.0 + sin(a_g * 12.0 + in.params.w * 0.4) * 2.2);
+                let wave_g2 = sin(r_g * 34.0 - sin(a_g * 12.0 - in.params.w * 0.4) * 2.2);
+                let engrave = (wave_g1 + wave_g2) * 0.25 + 0.5;
+                let lathe_ang = a_g - atan2(u_frame.pointer_uv.y - 0.5, u_frame.pointer_uv.x - 0.5);
+                let glint = pow(abs(cos(lathe_ang * 2.0)), 6.0) * (0.22 + 0.32 * engrave);
+                col = vec4<f32>(preserve_hue_clamp(col.rgb * (0.76 + 0.34 * engrave) + vec3<f32>(0.96, 0.94, 0.90) * glint, 2.0), col.a);
+            } else if (surf_mat == 11u) {
+                // 11: Brushed Rose-Copper / Aged Patina (anisotropic hairline brush + warm copper Fresnel + rim patina)
+                let uv_cp = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let brush_n = sin(in.local_pt.y * 2.6 + sin(in.local_pt.x * 0.15) * 1.8) * 0.5 + 0.5;
+                let fine_n = fract(52.9829189 * fract(dot(vec2<f32>(floor(in.local_pt.x * 0.25), floor(in.local_pt.y * 1.5)), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+                let sweep = exp(-pow((uv_cp.x - (u_frame.pointer_uv.x - 0.5) * 1.6) * 2.2, 2.0));
+                let copper_base = mix(col.rgb, vec3<f32>(0.78, 0.42, 0.28), 0.55);
+                let patina = exp(-inward_q / max(min_hs_q * 0.25, 2.0)) * 0.32;
+                let patina_c = vec3<f32>(0.18, 0.54, 0.48);
+                let cop_rgb = mix(copper_base * (0.78 + 0.22 * brush_n + fine_n * 0.08) + vec3<f32>(1.0, 0.72, 0.56) * (sweep * 0.42), patina_c, patina);
+                col = vec4<f32>(preserve_hue_clamp(max(cop_rgb, vec3<f32>(0.0)), 2.0), col.a);
+            } else if (surf_mat == 12u) {
+                // 12: Mother-of-Pearl / Abalone Pearlescent Shell (organic warped nacre layers + milky opalescence)
+                let uv_pl = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let warp_p = sin(uv_pl.x * 3.2 + sin(uv_pl.y * 2.7 + in.params.w * 0.5)) + cos(uv_pl.y * 3.8 - uv_pl.x * 2.1);
+                let view_p = dot(uv_pl, holo_uv * 2.0);
+                let nacre_ph = warp_p * 1.8 + view_p * 2.5 + in.params.w * 0.4;
+                let pastel = vec3<f32>(0.76, 0.78, 0.82) + vec3<f32>(0.24, 0.22, 0.20) * cos(nacre_ph + vec3<f32>(0.2, 2.3, 4.3));
+                let luster = pow(clamp(1.0 - length(uv_pl - holo_uv * 0.9), 0.0, 1.0), 2.5) * 0.34;
+                col = vec4<f32>(preserve_hue_clamp(mix(col.rgb, pastel, 0.72) + vec3<f32>(1.0, 0.98, 0.96) * luster, 2.0), col.a);
+            } else if (surf_mat == 13u) {
+                // 13: Topographic Contour Elevation Map (smooth terrain field + crisp major/minor contour lines)
+                let p_tp = in.local_pt * 0.024 + (u_frame.pointer_uv - vec2<f32>(0.5)) * 0.6;
+                let elev = sin(p_tp.x * 1.7 + cos(p_tp.y * 1.4)) * cos(p_tp.y * 1.9 - sin(p_tp.x * 1.2))
+                         + 0.45 * sin(p_tp.x * 3.4 - p_tp.y * 2.9 + in.params.w * 0.25);
+                let band_minor = abs(fract(elev * 6.0) - 0.5);
+                let band_major = abs(fract(elev * 1.5) - 0.5);
+                let line_minor = 1.0 - smoothstep(0.03, 0.09, band_minor);
+                let line_major = 1.0 - smoothstep(0.025, 0.075, band_major);
+                let line_c = select(vec3<f32>(0.28, 0.92, 0.74), in.edge_color.rgb, in.edge_color.a > 0.01);
+                let elev_shade = 0.86 + 0.22 * clamp(elev * 0.5 + 0.5, 0.0, 1.0);
+                col = vec4<f32>(preserve_hue_clamp(col.rgb * elev_shade + line_c * (line_minor * 0.24 + line_major * 0.65), 2.0), col.a);
+            } else if (surf_mat == 14u) {
+                // 14: Pebbled Calfskin Leather Grain (Voronoi cell bump normals + matte pore sheen + stitched rim vignette)
+                let p_lt = in.local_pt * 0.22;
+                let id_lt = floor(p_lt);
+                let f_lt = fract(p_lt);
+                var d1_lt = 9.0;
+                var d2_lt = 9.0;
+                var best_v = vec2<f32>(0.0);
+                for (var oy = -1; oy <= 1; oy++) {
+                    for (var ox = -1; ox <= 1; ox++) {
+                        let nb = vec2<f32>(f32(ox), f32(oy));
+                        let cell_id = id_lt + nb;
+                        let rnd = vec2<f32>(
+                            fract(sin(dot(cell_id, vec2<f32>(127.1, 311.7))) * 43758.5453),
+                            fract(sin(dot(cell_id, vec2<f32>(269.5, 183.3))) * 43758.5453)
+                        );
+                        let diff = nb + rnd * 0.75 - f_lt;
+                        let dl = length(diff);
+                        if (dl < d1_lt) { d2_lt = d1_lt; d1_lt = dl; best_v = diff; } else if (dl < d2_lt) { d2_lt = dl; }
+                    }
+                }
+                let pebble = smoothstep(0.0, 0.14, d2_lt - d1_lt);
+                let n_lt = normalize(vec3<f32>(-best_v * 1.4, 1.0));
+                let l_lt = normalize(vec3<f32>((u_frame.pointer_uv - vec2<f32>(0.5)) * 1.2 + vec2<f32>(-0.3, -0.6), 1.0));
+                let spec_lt = pow(clamp(dot(n_lt, normalize(l_lt + vec3<f32>(0.0, 0.0, 1.0))), 0.0, 1.0), 14.0) * 0.22 * pebble;
+                let diff_lt = (0.70 + 0.34 * pebble) * clamp(dot(n_lt, l_lt) * 0.45 + 0.65, 0.5, 1.2);
+                col = vec4<f32>(preserve_hue_clamp(col.rgb * diff_lt + vec3<f32>(0.96, 0.92, 0.88) * spec_lt, 1.9), col.a);
+            } else if (surf_mat == 15u) {
+                // 15: Faceted Prism Crystal / Diamond Fire (Voronoi gem facets + pointer-coupled spectral fire)
+                let p_cr = in.local_pt * 0.045;
+                let id_cr = floor(p_cr);
+                let f_cr = fract(p_cr);
+                var best_d = 9.0;
+                var facet_id = vec2<f32>(0.0);
+                for (var oy = -1; oy <= 1; oy++) {
+                    for (var ox = -1; ox <= 1; ox++) {
+                        let nb = vec2<f32>(f32(ox), f32(oy));
+                        let cid = id_cr + nb;
+                        let rnd = vec2<f32>(
+                            fract(sin(dot(cid, vec2<f32>(127.1, 311.7))) * 43758.5453),
+                            fract(sin(dot(cid, vec2<f32>(269.5, 183.3))) * 43758.5453)
+                        );
+                        let dl = length(nb + rnd * 0.85 - f_cr);
+                        if (dl < best_d) { best_d = dl; facet_id = cid; }
+                    }
+                }
+                let f_ang = fract(sin(dot(facet_id, vec2<f32>(41.3, 289.1))) * 43758.5453) * 6.2831853;
+                let n_cr = normalize(vec3<f32>(cos(f_ang) * 0.55, sin(f_ang) * 0.55, 1.0));
+                let l_cr = normalize(vec3<f32>(holo_uv * 1.9 + vec2<f32>(cos(in.params.w * 0.6) * 0.35, sin(in.params.w * 0.6) * 0.35), 0.85));
+                let glint_cr = pow(clamp(dot(n_cr, normalize(l_cr + vec3<f32>(0.0, 0.0, 1.0))), 0.0, 1.0), 10.0);
+                let fire_rgb = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(f_ang * 2.0 + in.params.w + vec3<f32>(0.0, 2.0943951, 4.1887902));
+                let facet_shade = 0.72 + 0.36 * clamp(dot(n_cr, l_cr), 0.0, 1.0);
+                col = vec4<f32>(preserve_hue_clamp(col.rgb * facet_shade + mix(vec3<f32>(1.0), fire_rgb, 0.65) * (glint_cr * 0.85), 2.2), col.a);
+            } else if (surf_mat == 16u) {
+                // 16: Terrazzo Stone Aggregate (multi-color speckled mineral chips in matte cement matrix)
+                let p_tz = in.local_pt * 0.085;
+                let id_tz = floor(p_tz);
+                let f_tz = fract(p_tz);
+                var min_d = 9.0;
+                var chip_id = vec2<f32>(0.0);
+                for (var oy = -1; oy <= 1; oy++) {
+                    for (var ox = -1; ox <= 1; ox++) {
+                        let nb = vec2<f32>(f32(ox), f32(oy));
+                        let cid = id_tz + nb;
+                        let rnd = vec2<f32>(
+                            fract(sin(dot(cid, vec2<f32>(127.1, 311.7))) * 43758.5453),
+                            fract(sin(dot(cid, vec2<f32>(269.5, 183.3))) * 43758.5453)
+                        );
+                        let dl = length((nb + rnd * 0.8 - f_tz) * vec2<f32>(1.0 + (rnd.x - 0.5) * 0.5, 1.0 + (rnd.y - 0.5) * 0.5));
+                        if (dl < min_d) { min_d = dl; chip_id = cid; }
+                    }
+                }
+                let h_tz = fract(sin(dot(chip_id, vec2<f32>(41.3, 289.1))) * 43758.5453);
+                let is_chip = step(0.42, h_tz) * (1.0 - smoothstep(0.24, 0.30, min_d));
+                let chip_c = select(select(vec3<f32>(0.76, 0.42, 0.28), vec3<f32>(0.22, 0.38, 0.36), h_tz > 0.65), vec3<f32>(0.88, 0.74, 0.42), h_tz > 0.84);
+                let cement_n = (fract(52.9829189 * fract(dot(floor(in.position.xy * 0.7), vec2<f32>(0.06711056, 0.00583715)))) - 0.5) * 0.04;
+                col = vec4<f32>(preserve_hue_clamp(mix(col.rgb + vec3<f32>(cement_n), chip_c, is_chip * 0.88), 1.9), col.a);
+            } else if (surf_mat == 17u) {
+                // 17: Song Dynasty Celadon Ceramic Glaze (translucent jade depth + fine ice-crackle crazing)
+                let p_cg = in.local_pt * 0.052;
+                let id_cg = floor(p_cg);
+                let f_cg = fract(p_cg);
+                var d1_cg = 9.0;
+                var d2_cg = 9.0;
+                for (var oy = -1; oy <= 1; oy++) {
+                    for (var ox = -1; ox <= 1; ox++) {
+                        let nb = vec2<f32>(f32(ox), f32(oy));
+                        let cid = id_cg + nb;
+                        let rnd = vec2<f32>(
+                            fract(sin(dot(cid, vec2<f32>(127.1, 311.7))) * 43758.5453),
+                            fract(sin(dot(cid, vec2<f32>(269.5, 183.3))) * 43758.5453)
+                        );
+                        let dl = length(nb + rnd * 0.82 - f_cg);
+                        if (dl < d1_cg) { d2_cg = d1_cg; d1_cg = dl; } else if (dl < d2_cg) { d2_cg = dl; }
+                    }
+                }
+                let craze = 1.0 - smoothstep(0.012, 0.042, d2_cg - d1_cg);
+                let uv_cg = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let glaze_spec = pow(clamp(1.0 - length(uv_cg - (u_frame.pointer_uv - vec2<f32>(0.5)) * 1.1), 0.0, 1.0), 5.0) * 0.28;
+                let rim_pool = exp(-inward_q / max(min_hs_q * 0.35, 3.0)) * 0.16;
+                let celadon = mix(col.rgb, col.rgb * 0.68, craze * 0.45) + vec3<f32>(0.88, 0.98, 0.95) * (glaze_spec + rim_pool);
+                col = vec4<f32>(preserve_hue_clamp(celadon, 2.0), col.a);
+            } else if (surf_mat == 18u) {
+                // 18: Damascus Folded Forged Steel (high-frequency folded steel bands + sharp anisotropic metal sheen)
+                let p_dm = in.local_pt * 0.055;
+                let fold1 = sin(p_dm.x * 1.5 + sin(p_dm.y * 1.8) * 1.6) + 0.5 * cos(p_dm.y * 2.4 - p_dm.x * 1.3);
+                let bands = sin((p_dm.x * 3.8 + p_dm.y * 2.2 + fold1 * 2.8) * 3.4);
+                let steel_t = smoothstep(-0.35, 0.45, bands);
+                let uv_dm = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let sheen_dm = pow(clamp(1.0 - abs(dot(uv_dm, normalize(vec2<f32>(0.7, -0.7))) - (u_frame.pointer_uv.x - 0.5) * 1.6), 0.0, 1.0), 6.0) * (0.24 + 0.22 * steel_t);
+                let dark_st = col.rgb * 0.48;
+                let bright_st = col.rgb * 1.32 + vec3<f32>(0.10, 0.12, 0.15);
+                col = vec4<f32>(preserve_hue_clamp(mix(dark_st, bright_st, steel_t) + vec3<f32>(0.92, 0.95, 1.0) * sheen_dm, 2.0), col.a);
+            } else if (surf_mat == 19u) {
+                // 19: Hand-Hammered Silver / Brass Dimples (Voronoi concave dimple normals + warm metallic specular)
+                let p_hm = in.local_pt * 0.068;
+                let id_hm = floor(p_hm);
+                let f_hm = fract(p_hm);
+                var best_d = 9.0;
+                var best_v = vec2<f32>(0.0);
+                for (var oy = -1; oy <= 1; oy++) {
+                    for (var ox = -1; ox <= 1; ox++) {
+                        let nb = vec2<f32>(f32(ox), f32(oy));
+                        let cid = id_hm + nb;
+                        let rnd = vec2<f32>(
+                            fract(sin(dot(cid, vec2<f32>(127.1, 311.7))) * 43758.5453),
+                            fract(sin(dot(cid, vec2<f32>(269.5, 183.3))) * 43758.5453)
+                        );
+                        let diff = nb + rnd * 0.72 - f_hm;
+                        let dl = length(diff);
+                        if (dl < best_d) { best_d = dl; best_v = diff; }
+                    }
+                }
+                let n_hm = normalize(vec3<f32>(best_v * 1.35, 1.0));
+                let l_hm = normalize(vec3<f32>((u_frame.pointer_uv - vec2<f32>(0.5)) * 1.6 + vec2<f32>(-0.35, -0.5), 0.9));
+                let diff_hm = 0.64 + 0.48 * clamp(dot(n_hm, l_hm), 0.0, 1.0);
+                let spec_hm = pow(clamp(dot(n_hm, normalize(l_hm + vec3<f32>(0.0, 0.0, 1.0))), 0.0, 1.0), 22.0) * 0.52;
+                col = vec4<f32>(preserve_hue_clamp(col.rgb * diff_hm + mix(vec3<f32>(1.0), col.rgb * 1.4, 0.4) * spec_hm, 2.0), col.a);
+            } else if (surf_mat == 20u) {
+                // 20: Handmade Washi / Cotton Rag Paper (long organic kozo fibers + warm diffused scatter)
+                let f1 = sin(in.local_pt.x * 0.18 + sin(in.local_pt.y * 0.07) * 4.0) * cos(in.local_pt.y * 0.22 - cos(in.local_pt.x * 0.09) * 3.0);
+                let f2 = sin(in.local_pt.y * 0.35 + cos(in.local_pt.x * 0.14) * 2.5);
+                let fiber = smoothstep(0.55, 0.92, abs(f1)) * 0.09 + smoothstep(0.70, 0.98, abs(f2)) * 0.06;
+                let pulp = (fract(52.9829189 * fract(dot(floor(in.position.xy * 0.8), vec2<f32>(0.06711056, 0.00583715)))) - 0.5) * 0.045;
+                let warm_edge = exp(-inward_q / max(min_hs_q * 0.4, 4.0)) * 0.05;
+                col = vec4<f32>(preserve_hue_clamp(col.rgb * (0.96 + pulp - warm_edge) + vec3<f32>(0.98, 0.95, 0.88) * fiber, 1.9), col.a);
+            } else if (surf_mat == 21u) {
+                // 21: Woven Linen / Denim Fabric (organic irregular warp & weft threads + soft diffuse sheen)
+                let p_ln = in.local_pt * 0.72;
+                let wx = sin(p_ln.x * 3.14159265 + sin(p_ln.y * 0.25) * 0.6);
+                let wy = sin(p_ln.y * 3.14159265 + cos(p_ln.x * 0.25) * 0.6);
+                let slub_x = 0.88 + 0.12 * sin(p_ln.x * 0.31 + p_ln.y * 0.08);
+                let slub_y = 0.88 + 0.12 * cos(p_ln.y * 0.29 - p_ln.x * 0.07);
+                let weave_l = (0.5 + 0.5 * wx * wy) * 0.18 + (slub_x * slub_y - 0.82) * 0.22;
+                let uv_ln = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let fabric_lit = 0.88 + 0.18 * clamp(1.0 - length(uv_ln - (u_frame.pointer_uv - vec2<f32>(0.5)) * 0.8) * 0.5, 0.0, 1.0);
+                col = vec4<f32>(preserve_hue_clamp(col.rgb * (fabric_lit + weave_l), 1.9), col.a);
+            } else if (surf_mat == 22u) {
+                // 22: Liquid Oil Slick / Soap Bubble Film (organic domain-warped dark thin-film interference)
+                let uv_os = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let t_os = in.params.w * 0.65;
+                let q1 = vec2<f32>(sin(uv_os.y * 3.2 + t_os), cos(uv_os.x * 2.9 - t_os * 0.8));
+                let q2 = vec2<f32>(cos((uv_os.x + q1.x) * 3.5 - t_os * 0.6), sin((uv_os.y + q1.y) * 3.1 + t_os * 0.7));
+                let thickness = dot(q1, q2) * 2.8 + dot(uv_os, holo_uv * 3.4);
+                let oil_rgb = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(thickness * 2.6 + vec3<f32>(0.0, 2.0943951, 4.1887902));
+                let wet_hi = pow(clamp(abs(sin(thickness * 1.4)), 0.0, 1.0), 4.0) * 0.42;
+                col = vec4<f32>(preserve_hue_clamp(col.rgb * 0.35 + oil_rgb * (0.48 + wet_hi), 2.1), col.a);
+            } else if (surf_mat == 23u) {
+                // 23: Micro-Crystal Sparkle Glitter (discrete pointer + 3D-tilt coupled metallic micro-flakes)
+                let p_sp = in.local_pt * 0.42;
+                let id_sp = floor(p_sp);
+                let f_sp = fract(p_sp) - vec2<f32>(0.5);
+                let h_sp1 = fract(sin(dot(id_sp, vec2<f32>(127.1, 311.7))) * 43758.5453);
+                let h_sp2 = fract(sin(dot(id_sp, vec2<f32>(269.5, 183.3))) * 43758.5453);
+                let flake_dir = vec2<f32>(cos(h_sp1 * 6.2831853), sin(h_sp1 * 6.2831853));
+                let view_dir = normalize(holo_uv * 2.2 + vec2<f32>(cos(in.params.w * 0.7) * 0.35, sin(in.params.w * 0.7) * 0.35));
+                let align = pow(clamp(dot(flake_dir, view_dir), 0.0, 1.0), 14.0);
+                let dot_m = exp(-dot(f_sp, f_sp) * 18.0);
+                let flake_c = mix(vec3<f32>(1.0, 0.96, 0.88), vec3<f32>(0.78, 0.90, 1.0), h_sp2);
+                col = vec4<f32>(preserve_hue_clamp(col.rgb + flake_c * (align * dot_m * 1.65 * step(0.35, h_sp1)), 2.2), col.a);
+            } else if (surf_mat == 24u) {
+                // 24: Large-Aperture Bokeh Lights (multi-layer out-of-focus luminous aperture discs)
+                let uv_bk = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                var bk_acc = vec3<f32>(0.0);
+                for (var bi = 0u; bi < 6u; bi++) {
+                    let bf = f32(bi);
+                    let ang = bf * 1.0471975 + in.params.w * (0.18 + bf * 0.04);
+                    let rad = 0.25 + fract(bf * 0.37) * 0.55;
+                    let center_b = vec2<f32>(cos(ang) * rad, sin(ang * 0.85) * rad * 0.75) + (u_frame.pointer_uv - vec2<f32>(0.5)) * (0.15 + bf * 0.04);
+                    let r_b = 0.22 + fract(bf * 0.61) * 0.20;
+                    let d_b = length(uv_bk - center_b);
+                    let disc = (1.0 - smoothstep(r_b * 0.78, r_b, d_b)) * (0.65 + 0.35 * smoothstep(r_b * 0.45, r_b * 0.85, d_b));
+                    let tint_b = vec3<f32>(0.55) + vec3<f32>(0.45) * cos(bf * 1.3 + vec3<f32>(0.0, 1.8, 3.6));
+                    bk_acc += tint_b * (disc * 0.28);
+                }
+                col = vec4<f32>(preserve_hue_clamp(col.rgb + bk_acc, 2.2), col.a);
+            } else if (surf_mat == 25u) {
+                // 25: Volcanic Basalt Lava Magma (cooled dark rock crust + pulsing incandescent magma fissures)
+                let p_lv = in.local_pt * 0.036;
+                let t_lv = in.params.w * 0.75;
+                let w_l1 = sin(p_lv.x * 1.9 + sin(p_lv.y * 2.1 + t_lv * 0.4) * 1.2);
+                let w_l2 = cos(p_lv.y * 2.3 - cos(p_lv.x * 1.7 - t_lv * 0.3) * 1.2);
+                let fissure = pow(clamp(1.0 - abs(w_l1 + w_l2 * 0.85) * 0.65, 0.0, 1.0), 4.4);
+                let pulse = 0.78 + 0.22 * sin(t_lv * 2.2 + p_lv.x + p_lv.y);
+                let magma = mix(vec3<f32>(0.85, 0.12, 0.02), vec3<f32>(1.0, 0.86, 0.22), clamp(fissure * 1.4, 0.0, 1.0)) * (fissure * 1.45 * pulse);
+                let basalt = col.rgb * (0.28 + 0.14 * abs(w_l1));
+                col = vec4<f32>(preserve_hue_clamp(basalt + magma, 2.2), col.a);
+            } else if (surf_mat == 26u) {
+                // 26: Gothic Stained Glass (Voronoi translucent jewel panes + dark lead cames + backlit gradient)
+                let p_sg = in.local_pt * 0.042;
+                let id_sg = floor(p_sg);
+                let f_sg = fract(p_sg);
+                var d1_sg = 9.0;
+                var d2_sg = 9.0;
+                var pane_id = vec2<f32>(0.0);
+                for (var oy = -1; oy <= 1; oy++) {
+                    for (var ox = -1; ox <= 1; ox++) {
+                        let nb = vec2<f32>(f32(ox), f32(oy));
+                        let cid = id_sg + nb;
+                        let rnd = vec2<f32>(
+                            fract(sin(dot(cid, vec2<f32>(127.1, 311.7))) * 43758.5453),
+                            fract(sin(dot(cid, vec2<f32>(269.5, 183.3))) * 43758.5453)
+                        );
+                        let dl = length(nb + rnd * 0.82 - f_sg);
+                        if (dl < d1_sg) { d2_sg = d1_sg; d1_sg = dl; pane_id = cid; } else if (dl < d2_sg) { d2_sg = dl; }
+                    }
+                }
+                let lead = 1.0 - smoothstep(0.035, 0.075, d2_sg - d1_sg);
+                let h_sg = fract(sin(dot(pane_id, vec2<f32>(41.3, 289.1))) * 43758.5453);
+                let jewel = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(h_sg * 6.2831853 + vec3<f32>(0.0, 2.0943951, 4.1887902));
+                let backlit = 0.72 + 0.45 * (1.0 - clamp(d1_sg, 0.0, 1.0));
+                let glass_pane = mix(col.rgb, jewel, 0.72) * backlit;
+                col = vec4<f32>(preserve_hue_clamp(mix(glass_pane, vec3<f32>(0.06, 0.06, 0.08), lead * 0.92), 2.0), col.a);
+            } else if (surf_mat == 27u) {
+                // 27: Harmonic Audio Equalizer Wave (multi-harmonic Siri-style glowing acoustic ribbons)
+                let uv_eq = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+                let t_eq = in.params.w * 1.4;
+                let env_eq = exp(-uv_eq.x * uv_eq.x * 2.2);
+                let y1 = sin(uv_eq.x * 5.2 + t_eq) * 0.42 * env_eq;
+                let y2 = sin(uv_eq.x * 8.4 - t_eq * 1.3 + 1.1) * 0.30 * env_eq;
+                let y3 = cos(uv_eq.x * 11.6 + t_eq * 0.9) * 0.22 * env_eq;
+                let g1 = exp(-abs(uv_eq.y - y1) * 14.0);
+                let g2 = exp(-abs(uv_eq.y - y2) * 16.0);
+                let g3 = exp(-abs(uv_eq.y - y3) * 18.0);
+                let wave_rgb = vec3<f32>(0.18, 0.82, 1.0) * g1 + vec3<f32>(0.76, 0.32, 1.0) * g2 + vec3<f32>(1.0, 0.38, 0.62) * g3;
+                col = vec4<f32>(preserve_hue_clamp(col.rgb + wave_rgb * 0.85, 2.2), col.a);
+            } else if (surf_mat == 28u) {
+                // 28: Precision Gold-Plated PCB Circuit Board (orthogonal/45-deg copper traces + via pads + signal pulse)
+                let p_cb = in.local_pt * 0.095;
+                let id_cb = floor(p_cb);
+                let f_cb = fract(p_cb) - vec2<f32>(0.5);
+                let h_cb = fract(sin(dot(id_cb, vec2<f32>(127.1, 311.7))) * 43758.5453);
+                let trace_d = select(min(abs(f_cb.x), abs(f_cb.y)), abs(f_cb.x - f_cb.y) * 0.7071, h_cb > 0.55);
+                let trace_m = 1.0 - smoothstep(0.05, 0.10, trace_d);
+                let via_d = length(f_cb);
+                let via_m = (1.0 - smoothstep(0.14, 0.19, via_d)) * smoothstep(0.06, 0.10, via_d) * step(0.65, h_cb);
+                let pulse_c = pow(0.5 + 0.5 * sin(in.local_pt.x * 0.04 - in.params.w * 2.5 + h_cb * 6.28), 6.0);
+                let gold_t = vec3<f32>(0.92, 0.74, 0.28) * (0.75 + 0.55 * pulse_c);
+                col = vec4<f32>(preserve_hue_clamp(mix(col.rgb, gold_t, clamp(trace_m * 0.45 + via_m * 0.92, 0.0, 1.0)), 2.0), col.a);
+            } else if (surf_mat == 29u) {
+                // 29: Precision Acoustic Honeycomb Grid (machined hexagonal recesses + rim edge highlight)
+                let p_hc = in.local_pt / 11.0;
+                let r_hc = vec2<f32>(1.0, 1.7320508);
+                let h_hc = r_hc * 0.5;
+                let a_hc = p_hc - r_hc * floor(p_hc / r_hc) - h_hc;
+                let b_hc = (p_hc - h_hc) - r_hc * floor((p_hc - h_hc) / r_hc) - h_hc;
+                let gv_hc = select(b_hc, a_hc, dot(a_hc, a_hc) < dot(b_hc, b_hc));
+                let hex_d = max(dot(abs(gv_hc), normalize(vec2<f32>(1.0, 1.7320508))), abs(gv_hc.x));
+                let wall = smoothstep(0.39, 0.45, hex_d);
+                let bevel_h = exp(-abs(hex_d - 0.41) * 32.0) * 0.28;
+                let pit_ao = 0.52 + 0.48 * wall;
+                col = vec4<f32>(preserve_hue_clamp(col.rgb * pit_ao + vec3<f32>(0.85, 0.90, 0.96) * bevel_h, 2.0), col.a);
+            } else if (surf_mat == 30u) {
+                // 30: Sonar / Tactical Radar Sweep (concentric range rings + rotating phosphor sweep + target blips)
+                let p_rd = in.local_pt / max(min_hs_q, 1.0);
+                let r_rd = length(p_rd);
+                let a_rd = atan2(p_rd.y, p_rd.x);
+                let rings = 1.0 - smoothstep(0.015, 0.04, abs(fract(r_rd * 3.5) - 0.5));
+                let cross_l = (1.0 - smoothstep(0.008, 0.02, abs(p_rd.x))) + (1.0 - smoothstep(0.008, 0.02, abs(p_rd.y)));
+                let sweep_a = fract((a_rd - in.params.w * 1.15) * 0.15915494);
+                let sweep = pow(1.0 - sweep_a, 5.0) * smoothstep(1.05, 0.0, r_rd);
+                let blip = exp(-length(p_rd - vec2<f32>(0.38, -0.26)) * 18.0) * (0.5 + 0.5 * sin(in.params.w * 3.5));
+                let radar_c = select(vec3<f32>(0.12, 0.96, 0.52), in.edge_color.rgb, in.edge_color.a > 0.01);
+                col = vec4<f32>(preserve_hue_clamp(col.rgb + radar_c * (rings * 0.24 + cross_l * 0.12 + sweep * 0.65 + blip * 1.15), 2.2), col.a);
+            } else if (surf_mat == 31u) {
+                // 31: Engineering Blueprint Coordinate Grid (major/minor drafting lines + crosshair ticks)
+                let minor_x = 1.0 - smoothstep(0.4, 1.1, abs(fract(in.local_pt.x / 10.0 + 0.5) - 0.5) * 10.0);
+                let minor_y = 1.0 - smoothstep(0.4, 1.1, abs(fract(in.local_pt.y / 10.0 + 0.5) - 0.5) * 10.0);
+                let major_x = 1.0 - smoothstep(0.5, 1.3, abs(fract(in.local_pt.x / 50.0 + 0.5) - 0.5) * 50.0);
+                let major_y = 1.0 - smoothstep(0.5, 1.3, abs(fract(in.local_pt.y / 50.0 + 0.5) - 0.5) * 50.0);
+                let grid_l = max(minor_x, minor_y) * 0.16 + max(major_x, major_y) * 0.42;
+                let bp_line = select(vec3<f32>(0.76, 0.90, 1.0), in.edge_color.rgb, in.edge_color.a > 0.01);
+                col = vec4<f32>(preserve_hue_clamp(col.rgb + bp_line * grid_l, 2.0), col.a);
+            }
+        }
+        // 12) Combinable Post/Overlay FX (bits 27..31: stackable on top of any SurfaceMaterial!)
+        // 12a) 35mm Cinema Film Grain + Dual-Radius Red-Amber Halation + Kodak Shadow Toe
+        if ((in.flags & QUAD_FLAG_FILM_HALATION_BIT) != 0u) {
+            let luma_f = dot(col.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let mid_w = 4.0 * luma_f * (1.0 - clamp(luma_f, 0.0, 1.0));
+            let frame_s = floor(in.params.w * 24.0);
+            let grain_p = floor(in.position.xy * 0.75) + vec2<f32>(frame_s * 13.7, frame_s * 7.3);
+            let g_r = fract(52.9829189 * fract(dot(grain_p, vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+            let g_b = fract(52.9829189 * fract(dot(grain_p + vec2<f32>(17.0, 31.0), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+            let grain_rgb = vec3<f32>(g_r, (g_r + g_b) * 0.5, g_b) * (0.045 + 0.058 * mid_w);
+            let hi_l = max(luma_f - 0.48, 0.0);
+            let halation_in = vec3<f32>(1.0, 0.22, 0.05) * (hi_l * hi_l * 0.78);
+            let halation_out = vec3<f32>(1.0, 0.52, 0.18) * (pow(hi_l, 1.4) * 0.24);
+            let toe_lift = vec3<f32>(0.012, 0.020, 0.022) * clamp(1.0 - luma_f * 2.5, 0.0, 1.0);
+            let uv_f = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+            let film_vig = clamp(1.0 - dot(uv_f, uv_f) * 0.26, 0.62, 1.0);
+            col = vec4<f32>(preserve_hue_clamp(max((col.rgb + toe_lift + halation_in + halation_out) * film_vig + grain_rgb, vec3<f32>(0.0)), 2.0), col.a);
+        }
+        // 12b) Trinitron CRT Aperture-Grille RGB Phosphor Triad + Horizontal Scanlines + Tube Vignette
+        if ((in.flags & QUAD_FLAG_CRT_SCANLINE_BIT) != 0u) {
+            let px_c = floor(in.position.xy);
+            let triad = u32(px_c.x) % 3u;
+            let mask_rgb = select(select(vec3<f32>(0.76, 0.76, 1.18), vec3<f32>(0.76, 1.18, 0.76), triad == 1u), vec3<f32>(1.18, 0.76, 0.76), triad == 0u);
+            let scan = 0.76 + 0.24 * cos(in.position.y * 1.5707963);
+            let uv_crt = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+            let tube_vig = clamp(1.0 - dot(uv_crt * uv_crt, vec2<f32>(0.24, 0.28)), 0.58, 1.0);
+            let phos_glow = max(col.rgb - vec3<f32>(0.35), vec3<f32>(0.0)) * 0.22;
+            col = vec4<f32>(preserve_hue_clamp((col.rgb * mask_rgb * scan + phos_glow) * tube_vig, 2.0), col.a);
+        }
+        // 12c) CoreImage dotScreen / CMYK 45-Degree Anti-Aliased Pop-Art Halftone Dot Matrix
+        if ((in.flags & QUAD_FLAG_HALFTONE_DOTS_BIT) != 0u) {
+            let rot_ht = vec2<f32>(in.local_pt.x * 0.70710678 - in.local_pt.y * 0.70710678, in.local_pt.x * 0.70710678 + in.local_pt.y * 0.70710678) / 5.5;
+            let cell_ht = fract(rot_ht) - vec2<f32>(0.5);
+            let dist_ht = length(cell_ht);
+            let luma_ht = clamp(dot(col.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+            let dot_r = 0.14 + 0.34 * sqrt(1.0 - luma_ht);
+            let ink_mask = 1.0 - smoothstep(dot_r - 0.08, dot_r + 0.08, dist_ht);
+            let paper_rgb = mix(col.rgb, vec3<f32>(0.97, 0.95, 0.90), 0.32);
+            let ink_rgb = col.rgb * 0.36;
+            col = vec4<f32>(mix(paper_rgb, ink_rgb, ink_mask * 0.78), col.a);
+        }
+        // 12d) Cyberpunk Glitch Chromatic Shear + Scanline Tear Bands
+        if ((in.flags & QUAD_FLAG_GLITCH_CHROMA_BIT) != 0u) {
+            let slice_y = floor(in.local_pt.y * 0.16);
+            let tick_g = floor(in.params.w * 8.0);
+            let rnd_g = fract(sin(slice_y * 91.7 + tick_g * 17.3) * 43758.5453);
+            let tear = smoothstep(0.82, 0.96, rnd_g);
+            let glitch_tint = mix(vec3<f32>(0.0, 0.96, 1.0), vec3<f32>(1.0, 0.12, 0.56), step(0.90, rnd_g));
+            let scan_j = 0.92 + 0.08 * sin(in.position.y * 3.14159265 + in.params.w * 12.0);
+            let chroma_fringe = vec3<f32>(col.r * (1.0 + tear * 0.55), col.g * (1.0 - tear * 0.25), col.b * (1.0 + tear * 0.45));
+            col = vec4<f32>(preserve_hue_clamp(chroma_fringe * scan_j + glitch_tint * (tear * 0.45), 2.2), col.a);
+        }
+        // 12e) Kintsugi Gold Leaf Cracks (Voronoi crack veins filled with anisotropic specular metallic gold)
+        if ((in.flags & QUAD_FLAG_GOLD_LEAF_BIT) != 0u) {
+            let p_gl = in.local_pt * 0.038;
+            let id_gl = floor(p_gl);
+            let f_gl = fract(p_gl);
+            var d1_gl = 9.0;
+            var d2_gl = 9.0;
+            for (var oy = -1; oy <= 1; oy++) {
+                for (var ox = -1; ox <= 1; ox++) {
+                    let nb = vec2<f32>(f32(ox), f32(oy));
+                    let cid = id_gl + nb;
+                    let rnd = vec2<f32>(
+                        fract(sin(dot(cid, vec2<f32>(127.1, 311.7))) * 43758.5453),
+                        fract(sin(dot(cid, vec2<f32>(269.5, 183.3))) * 43758.5453)
+                    );
+                    let dl = length(nb + rnd * 0.8 - f_gl);
+                    if (dl < d1_gl) { d2_gl = d1_gl; d1_gl = dl; } else if (dl < d2_gl) { d2_gl = dl; }
+                }
+            }
+            let crack = 1.0 - smoothstep(0.015, 0.055, d2_gl - d1_gl);
+            let glint_g = 0.72 + 0.58 * pow(abs(sin(dot(in.local_pt * 0.04, normalize((u_frame.pointer_uv - vec2<f32>(0.5)) + vec2<f32>(0.4, 0.6))) + in.params.w * 0.8)), 4.0);
+            let gold_rgb = vec3<f32>(1.0, 0.78, 0.26) * glint_g;
+            col = vec4<f32>(preserve_hue_clamp(mix(col.rgb, gold_rgb, crack * 0.92), 2.2), col.a);
         }
     }
     if (in.params.y > 0.01 && in.edge_color.a > 0.001) {
@@ -1273,6 +1875,8 @@ struct PolyOut {
     @location(4) params: vec4<f32>,
     @location(5) @interpolate(flat) clip_id: u32,
     @location(6) @interpolate(flat) corners: u32,
+    @location(7) @interpolate(flat) flags: u32,
+    @location(8) @interpolate(flat) uv_bounds: vec4<f32>,
 };
 
 @vertex
@@ -1292,6 +1896,8 @@ fn poly_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
     o.params = vec4<f32>(sp.opacity, sp.radius, max(sp.squircle_n, 2.0), seen.aa);
     o.clip_id = sp.clip_id;
     o.corners = sp.corners;
+    o.flags = sp.flags;
+    o.uv_bounds = sp.uv;
     return o;
 }
 
@@ -1306,10 +1912,127 @@ fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
         cov = clip_cov * (1.0 - smoothstep(-aa * 0.5, aa * 0.5, d));
         if (cov <= 0.001) { discard; }
     }
-    let texel = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
-    let a = texel.a * in.params.x * cov;
+    if (in.flags == 0u) {
+        let texel = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
+        let a = texel.a * in.params.x * cov;
+        if (a <= 0.002) { discard; }
+        return vec4<f32>(texel.rgb * a, a);
+    }
+    let uv_lo = min(in.uv_bounds.xy, in.uv_bounds.zw);
+    let uv_hi = max(in.uv_bounds.xy, in.uv_bounds.zw);
+    let filter_id = (in.flags >> POLY_FLAG_FILTER_SHIFT) & POLY_FLAG_FILTER_MASK;
+    var sample_uv = in.uv;
+    if (filter_id == 6u) {
+        // Pixelate: snap to crisp 24x24 mosaic cells inside sprite UV bounds
+        let uv_span = max(uv_hi - uv_lo, vec2<f32>(1e-5));
+        let rel_uv = (in.uv - uv_lo) / uv_span;
+        let snapped = (floor(rel_uv * 24.0) + vec2<f32>(0.5)) / 24.0;
+        sample_uv = clamp(uv_lo + snapped * uv_span, uv_lo, uv_hi);
+    }
+    let base_tex = textureSampleLevel(t_tex0, s_linear, sample_uv, 0.0);
+    let a = base_tex.a * in.params.x * cov;
     if (a <= 0.002) { discard; }
-    return vec4<f32>(texel.rgb * a, a);
+    var rgb = base_tex.rgb;
+    let uv_span_p = max(uv_hi - uv_lo, vec2<f32>(1e-5));
+    // Unsharp Mask edge sharpening (5-tap cross kernel clamped inside sprite UV rect)
+    if ((in.flags & POLY_FLAG_SHARPEN_BIT) != 0u) {
+        let step_s = uv_span_p / max(in.half_size * 2.0, vec2<f32>(16.0));
+        let n_t = textureSampleLevel(t_tex0, s_linear, clamp(sample_uv + vec2<f32>(0.0, -step_s.y), uv_lo, uv_hi), 0.0).rgb;
+        let s_t = textureSampleLevel(t_tex0, s_linear, clamp(sample_uv + vec2<f32>(0.0, step_s.y), uv_lo, uv_hi), 0.0).rgb;
+        let e_t = textureSampleLevel(t_tex0, s_linear, clamp(sample_uv + vec2<f32>(step_s.x, 0.0), uv_lo, uv_hi), 0.0).rgb;
+        let w_t = textureSampleLevel(t_tex0, s_linear, clamp(sample_uv + vec2<f32>(-step_s.x, 0.0), uv_lo, uv_hi), 0.0).rgb;
+        let blur_s = (n_t + s_t + e_t + w_t) * 0.25;
+        rgb = max(rgb + (rgb - blur_s) * 1.15, vec3<f32>(0.0));
+    }
+    // RGB Chromatic Aberration & Cyberpunk Glitch Slice Shear
+    if ((in.flags & (POLY_FLAG_CHROMA_BIT | POLY_FLAG_GLITCH_BIT)) != 0u) {
+        var shift_x = select(0.0, 0.012, (in.flags & POLY_FLAG_CHROMA_BIT) != 0u);
+        var glitch_tear = 0.0;
+        if ((in.flags & POLY_FLAG_GLITCH_BIT) != 0u) {
+            let slice_id = floor(in.local_pt.y * 0.18);
+            let h_gl = fract(sin(slice_id * 91.7 + floor(u_frame.pointer_uv.x * 16.0) * 17.3) * 43758.5453);
+            glitch_tear = smoothstep(0.76, 0.94, h_gl);
+            shift_x += glitch_tear * select(-0.032, 0.032, h_gl > 0.86);
+        }
+        let shift_uv = vec2<f32>(uv_span_p.x * shift_x, 0.0);
+        let r_ch = textureSampleLevel(t_tex0, s_linear, clamp(sample_uv + shift_uv, uv_lo, uv_hi), 0.0).r;
+        let b_ch = textureSampleLevel(t_tex0, s_linear, clamp(sample_uv - shift_uv, uv_lo, uv_hi), 0.0).b;
+        rgb = vec3<f32>(r_ch, rgb.g, b_ch) + vec3<f32>(0.0, 0.72, 0.95) * (glitch_tear * 0.18);
+    }
+    // 5-Tap Portrait / Highlight Soft Bloom Halo
+    if ((in.flags & POLY_FLAG_BLOOM_BIT) != 0u) {
+        let step_b = uv_span_p * 0.018;
+        let b1 = textureSampleLevel(t_tex0, s_linear, clamp(sample_uv + vec2<f32>(step_b.x, step_b.y), uv_lo, uv_hi), 0.0).rgb;
+        let b2 = textureSampleLevel(t_tex0, s_linear, clamp(sample_uv + vec2<f32>(-step_b.x, step_b.y), uv_lo, uv_hi), 0.0).rgb;
+        let b3 = textureSampleLevel(t_tex0, s_linear, clamp(sample_uv + vec2<f32>(step_b.x, -step_b.y), uv_lo, uv_hi), 0.0).rgb;
+        let b4 = textureSampleLevel(t_tex0, s_linear, clamp(sample_uv + vec2<f32>(-step_b.x, -step_b.y), uv_lo, uv_hi), 0.0).rgb;
+        let b_avg = (rgb + b1 + b2 + b3 + b4) * 0.2;
+        let b_hi = max(b_avg - vec3<f32>(0.42), vec3<f32>(0.0));
+        rgb += b_hi * 0.85;
+    }
+    let luma = clamp(dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    if (filter_id == 1u) {
+        // Noir: high-contrast silver-gelatin monochrome
+        let s_n = pow(max(smoothstep(0.06, 0.94, luma), 1e-4), 1.18);
+        rgb = vec3<f32>(s_n) * vec3<f32>(0.98, 1.0, 1.02);
+    } else if (filter_id == 2u) {
+        // Sepia: warm archival photographic tone
+        rgb = vec3<f32>(
+            clamp(dot(rgb, vec3<f32>(0.393, 0.769, 0.189)), 0.0, 1.0),
+            clamp(dot(rgb, vec3<f32>(0.349, 0.686, 0.168)), 0.0, 1.0),
+            clamp(dot(rgb, vec3<f32>(0.272, 0.534, 0.131)), 0.0, 1.0)
+        );
+    } else if (filter_id == 3u) {
+        // Duotone: Spotify / Apple Music 3-stop editorial poster (deep indigo -> vibrant coral -> warm gold highlight)
+        let dt = smoothstep(0.06, 0.94, luma);
+        let dark_dt = vec3<f32>(0.07, 0.05, 0.25);
+        let mid_dt = vec3<f32>(0.98, 0.28, 0.36);
+        let hi_dt = vec3<f32>(1.00, 0.86, 0.32);
+        rgb = select(mix(mid_dt, hi_dt, (dt - 0.55) / 0.45), mix(dark_dt, mid_dt, dt / 0.55), dt < 0.55);
+    } else if (filter_id == 4u) {
+        // Thermal: FLIR ironbow false-color infrared
+        let c0 = vec3<f32>(0.05, 0.02, 0.18);
+        let c1 = vec3<f32>(0.38, 0.04, 0.56);
+        let c2 = vec3<f32>(0.88, 0.14, 0.18);
+        let c3 = vec3<f32>(1.00, 0.72, 0.08);
+        let c4 = vec3<f32>(1.00, 0.98, 0.90);
+        if (luma < 0.25) { rgb = mix(c0, c1, luma * 4.0); }
+        else if (luma < 0.50) { rgb = mix(c1, c2, (luma - 0.25) * 4.0); }
+        else if (luma < 0.75) { rgb = mix(c2, c3, (luma - 0.50) * 4.0); }
+        else { rgb = mix(c3, c4, (luma - 0.75) * 4.0); }
+    } else if (filter_id == 5u) {
+        // Halftone: 45-degree rotated pop-art print screen
+        let rot_p = vec2<f32>(in.local_pt.x * 0.70710678 - in.local_pt.y * 0.70710678, in.local_pt.x * 0.70710678 + in.local_pt.y * 0.70710678) / 5.0;
+        let dist_p = length(fract(rot_p) - vec2<f32>(0.5));
+        let dot_r = 0.12 + 0.36 * sqrt(1.0 - luma);
+        let ink = 1.0 - smoothstep(dot_r - 0.08, dot_r + 0.08, dist_p);
+        rgb = mix(mix(rgb, vec3<f32>(0.97, 0.95, 0.90), 0.35), rgb * 0.28, ink * 0.85);
+    } else if (filter_id == 7u) {
+        // Posterize: 5-level silk-screen color quantization
+        rgb = floor(rgb * 5.0 + vec3<f32>(0.5)) / 5.0;
+    } else if (filter_id == 8u) {
+        // CRT: aperture-grille phosphor triad + scanlines
+        let triad = u32(floor(in.position.x)) % 3u;
+        let mask_p = select(select(vec3<f32>(0.76, 0.76, 1.18), vec3<f32>(0.76, 1.18, 0.76), triad == 1u), vec3<f32>(1.18, 0.76, 0.76), triad == 0u);
+        let scan_p = 0.78 + 0.22 * cos(in.position.y * 1.5707963);
+        rgb = rgb * mask_p * scan_p;
+    }
+    if ((in.flags & POLY_FLAG_HALATION_BIT) != 0u) {
+        let hi_p = max(luma - 0.48, 0.0);
+        let hal_p = vec3<f32>(1.0, 0.24, 0.06) * (hi_p * hi_p * 0.85) + vec3<f32>(1.0, 0.54, 0.18) * (pow(hi_p, 1.4) * 0.25);
+        let toe_p = vec3<f32>(0.012, 0.020, 0.022) * clamp(1.0 - luma * 2.5, 0.0, 1.0);
+        rgb += hal_p + toe_p;
+    }
+    if ((in.flags & POLY_FLAG_VIGNETTE_BIT) != 0u) {
+        let uv_v = in.local_pt / max(in.half_size, vec2<f32>(1.0));
+        rgb *= clamp(1.0 - dot(uv_v, uv_v) * 0.38, 0.45, 1.0);
+    }
+    if ((in.flags & POLY_FLAG_GRAIN_BIT) != 0u) {
+        let mid_w = 4.0 * luma * (1.0 - luma);
+        let gn = fract(52.9829189 * fract(dot(floor(in.position.xy * 0.8), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
+        rgb = max(rgb + vec3<f32>(gn * (0.04 + 0.06 * mid_w)), vec3<f32>(0.0));
+    }
+    return vec4<f32>(preserve_hue_clamp(rgb, 2.0) * a, a);
 }
 
 // @stage mesh
@@ -2187,7 +2910,8 @@ fn glass_uses_hollow_interior(flags: u32) -> bool {
                    (GLASS_FLAG_BLOOM_GLOOM_MASK << GLASS_FLAG_BLOOM_GLOOM_SHIFT) |
                    (GLASS_FLAG_DISTORT_MASK << GLASS_FLAG_DISTORT_SHIFT) |
                    (GLASS_FLAG_MOSAIC_MASK << GLASS_FLAG_MOSAIC_SHIFT) |
-                   GLASS_FLAG_ZOOM_BLUR_BIT;
+                   GLASS_FLAG_ZOOM_BLUR_BIT |
+                   GLASS_FLAG_FLUTED_BIT | GLASS_FLAG_THERMAL_BIT;
     return (flags & ext_mask) == 0u;
 }
 
@@ -2774,6 +3498,18 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         base_uv = clamp(k_pt * u_glass.inv_viewport_pts, uv_min, uv_max);
         mosaic_facet = (0.5 - abs(a_k / (seg * 0.5) - 0.5)) * 0.05;
     }
+    // Architectural Fluted / Reeded Cylindrical Lens Glass: periodic horizontal lens refraction + ridge specular
+    var fluted_spec = 0.0;
+    var fluted_shade = 1.0;
+    if (OPT_GLASS_EXTENDED && ((g.flags & GLASS_FLAG_FLUTED_BIT) != 0u)) {
+        let reed_x = (in.world_pt.x - g.bounds.x) / 10.0;
+        let reed_f = fract(reed_x) * 2.0 - 1.0; // -1..1 across each vertical cylindrical flute
+        let flute_warp = sin(reed_f * 1.5707963) * (1.0 - reed_f * reed_f * 0.35);
+        base_uv = clamp(base_uv + vec2<f32>(flute_warp * 8.5 * u_glass.inv_viewport_pts.x, 0.0), uv_min, uv_max);
+        let ridge_l = clamp(dot(normalize(vec2<f32>(reed_f, 1.0)), normalize(vec2<f32>(-0.45 + (u_glass.pointer_uv.x - 0.5) * 0.9, 1.0))), 0.0, 1.0);
+        fluted_spec = pow(ridge_l, 12.0) * 0.14;
+        fluted_shade = 0.88 + 0.16 * (1.0 - reed_f * reed_f);
+    }
     if (OPT_GLASS_EXTENDED && g.body_inset > 0.0) {
         // Whole by the end of the bevel, where the interior draw takes over.
         let body = smoothstep(0.0, min(g.body_inset, outer_bevel), -dist);
@@ -2939,6 +3675,54 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         let mip_g = textureSampleLevel(t_tex0, s_linear, clamp(base_uv, uv_min, uv_max), 2.6).rgb;
         let gloom_rgb = glass_rgb * (0.62 + 0.38 * clamp(mip_g, vec3<f32>(0.0), vec3<f32>(1.0)));
         glass_rgb = mix(glass_rgb, gloom_rgb, 0.65);
+    } else if (bloom_gloom_mode == 3u) {
+        // CoreImage CIPhotoEffectNoir: high-contrast silver-gelatin monochrome cinema film with subtle silver grain
+        let l_noir = clamp(dot(glass_rgb, vec3<f32>(0.299, 0.587, 0.114)), 0.0, 1.0);
+        let s_curve = smoothstep(0.06, 0.94, l_noir);
+        let s_noir = pow(max(s_curve, 1e-4), 1.18);
+        let g_noir = (fract(52.9829189 * fract(dot(floor(in.position.xy * 0.85), vec2<f32>(0.06711056, 0.00583715)))) - 0.5) * 0.065;
+        glass_rgb = vec3<f32>(clamp(s_noir + g_noir, 0.0, 1.25)) * vec3<f32>(0.99, 1.0, 1.02);
+    }
+    // QuartzCore chromatic_aberration_map-style prismatic RGB spectral rim dispersion + corner caustic
+    if (OPT_GLASS_EXTENDED && ((g.flags & GLASS_FLAG_CHROMATIC_RIM_BIT) != 0u)) {
+        let rim_band = smoothstep(outer_bevel * 1.20, 0.0, max(-dist, 0.0));
+        if (rim_band > 0.01) {
+            let tangent_f = vec2<f32>(-normal_f.y, normal_f.x);
+            let disp_n = normal_f * (rim_band * 3.6) * u_glass.inv_viewport_pts;
+            let disp_t = tangent_f * (rim_band * 1.2) * u_glass.inv_viewport_pts;
+            let cr_r = textureSampleLevel(t_tex0, s_linear, clamp(base_uv + disp_n + disp_t, uv_min, uv_max), 0.35).r;
+            let cr_g = textureSampleLevel(t_tex0, s_linear, clamp(base_uv, uv_min, uv_max), 0.35).g;
+            let cr_b = textureSampleLevel(t_tex0, s_linear, clamp(base_uv - disp_n - disp_t, uv_min, uv_max), 0.35).b;
+            let prism_rgb = vec3<f32>(cr_r, cr_g, cr_b);
+            let corner_caustic = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(atan2(normal_f.y, normal_f.x) * 2.0 + vec3<f32>(0.0, 2.0943951, 4.1887902));
+            let rim_boost = abs(prism_rgb - glass_rgb) * 0.42 + corner_caustic * (rim_band * rim_band * 0.14);
+            glass_rgb = mix(glass_rgb, preserve_hue_clamp(mix(glass_rgb, prism_rgb, 0.65) + rim_boost, 2.2), rim_band * 0.88);
+        }
+    }
+    if (OPT_GLASS_EXTENDED && ((g.flags & GLASS_FLAG_FLUTED_BIT) != 0u)) {
+        glass_rgb = glass_rgb * fluted_shade + vec3<f32>(fluted_spec);
+    }
+    // CoreImage falseColor / FLIR Thermal Infrared Ironbow Colormap + Isotherm Contours
+    if (OPT_GLASS_EXTENDED && ((g.flags & GLASS_FLAG_THERMAL_BIT) != 0u)) {
+        let t_luma = clamp(dot(glass_rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) * 1.15, 0.0, 1.0);
+        let c_t0 = vec3<f32>(0.05, 0.02, 0.18);
+        let c_t1 = vec3<f32>(0.38, 0.04, 0.56);
+        let c_t2 = vec3<f32>(0.88, 0.14, 0.18);
+        let c_t3 = vec3<f32>(1.00, 0.72, 0.08);
+        let c_t4 = vec3<f32>(1.00, 0.98, 0.90);
+        var therm: vec3<f32>;
+        if (t_luma < 0.25) {
+            therm = mix(c_t0, c_t1, t_luma * 4.0);
+        } else if (t_luma < 0.50) {
+            therm = mix(c_t1, c_t2, (t_luma - 0.25) * 4.0);
+        } else if (t_luma < 0.75) {
+            therm = mix(c_t2, c_t3, (t_luma - 0.50) * 4.0);
+        } else {
+            therm = mix(c_t3, c_t4, (t_luma - 0.75) * 4.0);
+        }
+        let iso = smoothstep(0.92, 0.99, abs(sin(t_luma * 18.849556))) * 0.12;
+        let ir_scan = 0.94 + 0.06 * cos(in.position.y * 1.5707963);
+        glass_rgb = preserve_hue_clamp((therm + vec3<f32>(iso)) * ir_scan, 2.0);
     }
     // Apple iOS 26 Top Ambient Sky-Sheen + Ripple Crest + Mosaic Facet + QuartzCore Holding Tone
     let inv_y = 1.0 - clamp((in.world_pt.y - g.bounds.y) / max(g.bounds.w, 1.0), 0.0, 1.0);

@@ -1164,10 +1164,11 @@ private:
                         kGlassMotionBlurBit | (kGlassRippleMask << kGlassRippleShift) |
                         (kGlassBloomGloomMask << kGlassBloomGloomShift) |
                         (kGlassDistortMask << kGlassDistortShift) |
-                        (kGlassMosaicMask << kGlassMosaicShift) | kGlassZoomBlurBit;
+                        (kGlassMosaicMask << kGlassMosaicShift) | kGlassZoomBlurBit | kGlassChromaticRimBit |
+                        kGlassFlutedBit | kGlassThermalBit;
                     const bool ext_interior = prof == static_cast<uint32_t>(GlassProfile::Raindrop) ||
                                               prof == static_cast<uint32_t>(GlassProfile::Frost) ||
-                                              (gi.flags & (kExtBgFlags & ~(kGlassPressBloomBit | kGlassCompactBit | kGlassConicSpecularBit))) != 0u;
+                                              (gi.flags & (kExtBgFlags & ~(kGlassPressBloomBit | kGlassCompactBit | kGlassConicSpecularBit | kGlassChromaticRimBit))) != 0u;
                     const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens && !ext_interior;
                     if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && gi.roughness <= 0.0f && gi.body_inset <= 0.0f && has_body &&
                           (gi.flags & kExtBgFlags) == 0u)) {

@@ -1,4 +1,4 @@
-import { View } from 'valdi_tsx/src/NativeTemplateElements';
+import { ImageView, View } from 'valdi_tsx/src/NativeTemplateElements';
 import { GlassMaterial, GlassMode } from './GlassAbi.generated';
 
 // The values of `glassMaterial` and `glassMode` are those of the scene ABI.
@@ -68,8 +68,98 @@ export interface OpticalAttributes {
   dissolve?: number;
   /** CoreImage pageCurl / accordionFold physical paper fold shading. */
   pageFold?: 'none' | 'curl' | 'accordion';
+  /** Material / Fluid touch ripple progress (0..1, animatable) radiating from pointer_uv with edge conduction. */
+  tapRipple?: number;
   /** CoreImage sunbeams-style warm volumetric radial rays rotating with phase/pointer. */
   sunbeams?: boolean;
+  /** Thin-film optical interference pearlescent/holographic titanium foil coupled to pointer/gyroscope angle. */
+  iridescentFoil?: boolean;
+  /** 2x2 twill woven carbon fiber with dual-axis orthogonal anisotropic specular sheen. */
+  carbonWeave?: boolean;
+  /** Dual-layer refractive underwater caustic light network with subtle RGB dispersion. */
+  causticWater?: boolean;
+  /** 35mm cinema luminance-weighted film grain with warm highlight halation and subtle vignette. */
+  filmHalation?: boolean;
+  /** 3-layer domain-warped silk aurora curtain interpolated in perceptually uniform OKLab color space. */
+  auroraSilk?: boolean;
+  /** Trinitron CRT aperture-grille RGB phosphor triad mask, horizontal scanlines, and soft tube vignette. */
+  crtScanline?: boolean;
+  /** CoreImage dotScreen / CMYK halftone 45-degree anti-aliased print dot matrix modulated by luminance. */
+  halftoneDots?: boolean;
+  /** Charlie-sheen grazing-angle microfiber velvet/suede shading with pointer-coupled directional nap. */
+  velvetSuede?: boolean;
+  /** Procedural studio-softbox chrome / liquid mercury environment reflection with flowing normal ripples. */
+  liquidMercury?: boolean;
+  /** Dual-layer pointer-parallax cosmic starfield with color-temperature stars and soft nebula clouds. */
+  starfieldNebula?: boolean;
+  /** Walnut/oak organic domain-warped growth rings with vessel pores and satin varnish sheen. */
+  woodGrain?: boolean;
+  /** Carrara / Nero Marquina multi-octave domain-warped mineral marble veins with polished sheen. */
+  marbleVein?: boolean;
+  /** Luxury watch-dial rose-engine lathe guilloche engraving with metallic glint. */
+  guilloche?: boolean;
+  /** Anisotropic hairline brushed rose-copper with subtle verdigris rim patina. */
+  brushedCopper?: boolean;
+  /** Mother-of-pearl / abalone nacre organic opalescent luster. */
+  pearlescentShell?: boolean;
+  /** Topographic elevation map with crisp anti-aliased major and minor contour lines. */
+  topoContour?: boolean;
+  /** Pebbled calfskin leather Voronoi bump normal field with matte pore sheen. */
+  leatherGrain?: boolean;
+  /** Faceted Voronoi prism crystal with pointer-coupled diamond spectral fire. */
+  prismCrystal?: boolean;
+  /** Terrazzo stone aggregate with multi-color mineral chips in matte cement. */
+  terrazzo?: boolean;
+  /** Song Dynasty celadon ceramic glaze with fine ice-crackle crazing and translucent rim pool. */
+  ceramicGlaze?: boolean;
+  /** Damascus folded forged steel with high-frequency wavy steel bands and anisotropic sheen. */
+  damascusSteel?: boolean;
+  /** Hand-hammered silver/brass Voronoi dimple normal field with warm metallic specular. */
+  hammeredMetal?: boolean;
+  /** Handmade Japanese washi / cotton rag paper with organic long kozo fibers. */
+  washiPaper?: boolean;
+  /** Woven linen / denim fabric with irregular warp-and-weft slub threads. */
+  linenFabric?: boolean;
+  /** Organic domain-warped dark liquid oil slick / soap-bubble thin-film interference. */
+  oilSlick?: boolean;
+  /** Discrete pointer-coupled metallic micro-crystal sparkle glitter flakes. */
+  sparkleGlitter?: boolean;
+  /** Multi-layer large-aperture out-of-focus luminous bokeh light discs. */
+  bokehLights?: boolean;
+  /** Volcanic cooled basalt crust with pulsing incandescent lava magma fissures. */
+  lavaMagma?: boolean;
+  /** Gothic stained glass with Voronoi translucent jewel panes and dark lead cames. */
+  stainedGlass?: boolean;
+  /** Multi-harmonic Siri-style glowing acoustic equalizer wave ribbons. */
+  equalizerWave?: boolean;
+  /** Precision gold-plated PCB circuit board with 45-degree copper traces, vias, and signal pulses. */
+  circuitBoard?: boolean;
+  /** Precision machined hexagonal acoustic honeycomb recess grid. */
+  honeycombGrid?: boolean;
+  /** Tactical sonar / radar concentric range rings with rotating phosphor sweep and target blips. */
+  sonarRadar?: boolean;
+  /** Engineering blueprint coordinate grid with major/minor drafting lines. */
+  blueprintGrid?: boolean;
+  /** Cyberpunk RGB horizontal chromatic shear and animated scanline tear bands (stackable overlay). */
+  glitchChroma?: boolean;
+  /** Kintsugi gilded metallic gold-leaf Voronoi crack veins with specular sheen (stackable overlay). */
+  goldLeaf?: boolean;
+  /** Hardware GPU CoreImage-style filter applied to image and external video/camera textures. */
+  imageFilter?: 'none' | 'noir' | 'sepia' | 'duotone' | 'thermal' | 'halftone' | 'pixelate' | 'posterize' | 'crt';
+  /** Soft cinematic radial vignette applied to image and external textures. */
+  imageVignette?: boolean;
+  /** RGB horizontal chromatic aberration dispersion applied to image and external textures. */
+  imageChroma?: boolean;
+  /** 35mm luminance-weighted silver-halide film grain applied to image and external textures. */
+  imageGrain?: boolean;
+  /** 35mm warm red-amber highlight halation glow with Kodak shadow toe for images and video. */
+  imageHalation?: boolean;
+  /** 5-tap cross soft portrait/highlight bloom halo for images and video. */
+  imageBloom?: boolean;
+  /** 5-tap Unsharp Mask edge sharpening for images and video. */
+  imageSharpen?: boolean;
+  /** Cyberpunk horizontal scanline slice RGB shear and digital glitch tear for images and video. */
+  imageGlitch?: boolean;
   /** Apple Intelligence-style perimeter light ribbon with organic wave modulation. */
   edgeLight?: boolean;
   /** Animation phase in radians for `edgeLight` (animatable). */
@@ -134,18 +224,29 @@ export interface LiquidGlassOptics {
   glassBloom?: boolean;
   /** CoreImage filmic Gloom soft dark veil over the shared backdrop pyramid. */
   glassGloom?: boolean;
+  /** CoreImage PhotoEffectNoir high-contrast silver-gelatin monochrome cinema film over the backdrop. */
+  glassNoir?: boolean;
   /** CoreImage local optical distortion over the backdrop: convex bump, inward pinch, or vortex twirl. */
   glassDistort?: 'none' | 'bump' | 'pinch' | 'twirl';
   /** CoreImage privacy/artistic mosaic over the backdrop: hexagonal pixellate, Voronoi crystallize, or 6-fold kaleidoscope. */
   glassMosaic?: 'none' | 'hex' | 'crystal' | 'kaleidoscope';
   /** CoreImage zoomBlur-style 5-tap radial zoom blur radiating from the glass center. */
   glassZoomBlur?: boolean;
+  /** QuartzCore chromatic_aberration_map-style prismatic RGB spectral rim dispersion along the glass bevel. */
+  glassChromaticRim?: boolean;
+  /** Architectural reeded/fluted cylindrical lens glass with horizontal periodic refraction and ridge highlight. */
+  glassFluted?: boolean;
+  /** CoreImage falseColor / FLIR thermal infrared ironbow colormap with isotherm contour over the backdrop. */
+  glassThermal?: boolean;
 }
 
 /** View attributes a kit surface forwards to its backing layer. */
 export type SurfaceViewAttributes = Omit<View, 'ref' | 'key'>;
 
 export interface OpticalViewModel extends SurfaceViewAttributes, OpticalAttributes {}
+
+/** Image attributes combined with hardware GPU CoreImage-style optical filters (`imageFilter`, `imageHalation`, `imageBloom`, `imageSharpen`, `imageGlitch`, etc.). */
+export interface OpticalImageViewModel extends Omit<ImageView, 'ref' | 'key'>, OpticalAttributes {}
 
 export interface LiquidGlassViewModel extends OpticalViewModel, LiquidGlassOptics {}
 

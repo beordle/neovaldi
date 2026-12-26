@@ -45,7 +45,8 @@ bool is_standard_liquid(const GlassInstance& g) {
                        (kGlassBloomGloomMask << kGlassBloomGloomShift) |
                        (kGlassDistortMask << kGlassDistortShift) |
                        (kGlassMosaicMask << kGlassMosaicShift) |
-                       kGlassZoomBlurBit)) == 0u;
+                       kGlassZoomBlurBit | kGlassChromaticRimBit |
+                       kGlassFlutedBit | kGlassThermalBit)) == 0u;
 }
 
 // A glass with a blurred body apart from its rim: anything but a lens or extended interior effects
@@ -62,7 +63,7 @@ bool has_blurred_body(const GlassInstance& g) {
         (kGlassBloomGloomMask << kGlassBloomGloomShift) |
         (kGlassDistortMask << kGlassDistortShift) |
         (kGlassMosaicMask << kGlassMosaicShift) |
-        kGlassZoomBlurBit;
+        kGlassZoomBlurBit | kGlassFlutedBit | kGlassThermalBit;
     return (g.flags & kExtInteriorMask) == 0u;
 }
 
@@ -980,7 +981,10 @@ bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch
                         kQuadLensFlareBit | kQuadSpotVignetteBit | kQuadAtmosphereBit |
                         (kQuadDissolveMask << kQuadDissolveShift) |
                         (kQuadPageFoldMask << kQuadPageFoldShift) |
-                        kQuadSunbeamsBit)) != 0u ||
+                        kQuadSunbeamsBit |
+                        (kQuadSurfaceMaterialMask << kQuadSurfaceMaterialShift) |
+                        kQuadFilmHalationBit | kQuadCrtScanlineBit | kQuadHalftoneDotsBit |
+                        kQuadGlitchChromaBit | kQuadGoldLeafBit)) != 0u ||
             (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
             return false;
         }

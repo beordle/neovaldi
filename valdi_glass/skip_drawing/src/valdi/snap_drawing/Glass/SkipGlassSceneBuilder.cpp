@@ -454,7 +454,7 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     // What a glass is made of follows the size it was laid out at, so that it does not turn into
     // another material partway through being scaled.
     const uint32_t rippleQ = static_cast<uint32_t>(std::round(std::clamp(opt.glass_ripple, 0.0f, 1.0f) * 63.0f)) & valdi_glass::kGlassRippleMask;
-    const uint32_t bloomGloom = opt.glass_bloom ? 1u : (opt.glass_gloom ? 2u : 0u);
+    const uint32_t bloomGloom = opt.glass_noir ? 3u : (opt.glass_bloom ? 1u : (opt.glass_gloom ? 2u : 0u));
     g.flags = valdi_glass::pack_glass_flags(opt.material_flags, mode, isNested) |
                   valdi_glass::glass_magnitude_flags(bounds.w, bounds.h, g.edr_specular_gain) |
                   (opt.glass_no_bleed ? valdi_glass::kGlassNoBleedBit : 0u) |
@@ -464,7 +464,10 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
                   ((bloomGloom & valdi_glass::kGlassBloomGloomMask) << valdi_glass::kGlassBloomGloomShift) |
                   ((opt.glass_distort & valdi_glass::kGlassDistortMask) << valdi_glass::kGlassDistortShift) |
                   ((opt.glass_mosaic & valdi_glass::kGlassMosaicMask) << valdi_glass::kGlassMosaicShift) |
-                  (opt.glass_zoom_blur ? valdi_glass::kGlassZoomBlurBit : 0u);
+                  (opt.glass_zoom_blur ? valdi_glass::kGlassZoomBlurBit : 0u) |
+                  (opt.glass_chromatic_rim ? valdi_glass::kGlassChromaticRimBit : 0u) |
+                  (opt.glass_fluted ? valdi_glass::kGlassFlutedBit : 0u) |
+                  (opt.glass_thermal ? valdi_glass::kGlassThermalBit : 0u);
     g.clip_id = clipId;
     return g;
 }
@@ -676,8 +679,14 @@ struct DrawnLayer {
                     (opt.spot_vignette ? valdi_glass::kQuadSpotVignetteBit : 0u) |
                     (opt.atmosphere_glow ? valdi_glass::kQuadAtmosphereBit : 0u) |
                     ((static_cast<uint32_t>(std::round(std::clamp(opt.dissolve, 0.0f, 1.0f) * 15.0f)) & valdi_glass::kQuadDissolveMask) << valdi_glass::kQuadDissolveShift) |
-                    ((opt.page_fold & valdi_glass::kQuadPageFoldMask) << valdi_glass::kQuadPageFoldShift) |
+                    (((opt.page_fold != 0u ? opt.page_fold : (opt.tap_ripple > 0.001f ? 3u : 0u)) & valdi_glass::kQuadPageFoldMask) << valdi_glass::kQuadPageFoldShift) |
                     (opt.sunbeams ? valdi_glass::kQuadSunbeamsBit : 0u) |
+                    ((opt.surface_material & valdi_glass::kQuadSurfaceMaterialMask) << valdi_glass::kQuadSurfaceMaterialShift) |
+                    (opt.film_halation ? valdi_glass::kQuadFilmHalationBit : 0u) |
+                    (opt.crt_scanline ? valdi_glass::kQuadCrtScanlineBit : 0u) |
+                    (opt.halftone_dots ? valdi_glass::kQuadHalftoneDotsBit : 0u) |
+                    (opt.glitch_chroma ? valdi_glass::kQuadGlitchChromaBit : 0u) |
+                    (opt.gold_leaf ? valdi_glass::kQuadGoldLeafBit : 0u) |
                     (opt.edge_light ? (static_cast<uint32_t>(valdi_glass::QuadMode::EdgeLight) << valdi_glass::kQuadModeShift) : 0u)) {
         // Glass, a mesh gradient and a progressive blur are drawn upright
         // (LayerSpace::place_upright), and the shadow and the border of such a layer go with it. Where
@@ -1061,7 +1070,7 @@ void SceneWriter::drawBox(const DrawnLayer& d) {
     const bool isEdgeLight = d.opt.edge_light;
     if (!hasFill && !d.hasBorder() && !isEdgeLight) return;
     auto q = d.box();
-    q.phase = d.opt.edge_light_phase;
+    q.phase = (d.opt.page_fold == 0u && d.opt.tap_ripple > 0.001f) ? std::clamp(d.opt.tap_ripple, 0.0f, 1.0f) : d.opt.edge_light_phase;
     if (d.opt.diagonal_gradient) q.flags |= valdi_glass::kQuadDiagonalGradientBit;
     if (hasFill) {
         const auto start = snapColorToLinear(layer.getBackgroundColor(), d.at.opacity);
@@ -1234,6 +1243,14 @@ void SceneWriter::drawExternalTexture(const DrawnLayer& d) {
     ps.opacity = texture.opacity * d.at.opacity;
     ps.squircle_n = d.opt.squircle_n;
     ps.clip_id = d.at.clip;
+    ps.flags = ((d.opt.image_filter & valdi_glass::kPolySpriteFilterMask) << valdi_glass::kPolySpriteFilterShift) |
+               (d.opt.image_vignette ? valdi_glass::kPolySpriteVignetteBit : 0u) |
+               (d.opt.image_chroma ? valdi_glass::kPolySpriteChromaBit : 0u) |
+               (d.opt.image_grain ? valdi_glass::kPolySpriteGrainBit : 0u) |
+               (d.opt.image_halation ? valdi_glass::kPolySpriteHalationBit : 0u) |
+               (d.opt.image_bloom ? valdi_glass::kPolySpriteBloomBit : 0u) |
+               (d.opt.image_sharpen ? valdi_glass::kPolySpriteSharpenBit : 0u) |
+               (d.opt.image_glitch ? valdi_glass::kPolySpriteGlitchBit : 0u);
     _scene.push_poly_sprite(ps, texture.texture_id);
 }
 
@@ -1269,6 +1286,14 @@ void SceneWriter::drawImage(const DrawnLayer& d, const ImageLayer& imageLayer) {
     valdi_glass::set_corners(ps, d.corners);
     ps.squircle_n = d.opt.squircle_n;
     ps.clip_id = overflows ? clipToBox(d.layer, d.at) : d.at.clip;
+    ps.flags = ((d.opt.image_filter & valdi_glass::kPolySpriteFilterMask) << valdi_glass::kPolySpriteFilterShift) |
+               (d.opt.image_vignette ? valdi_glass::kPolySpriteVignetteBit : 0u) |
+               (d.opt.image_chroma ? valdi_glass::kPolySpriteChromaBit : 0u) |
+               (d.opt.image_grain ? valdi_glass::kPolySpriteGrainBit : 0u) |
+               (d.opt.image_halation ? valdi_glass::kPolySpriteHalationBit : 0u) |
+               (d.opt.image_bloom ? valdi_glass::kPolySpriteBloomBit : 0u) |
+               (d.opt.image_sharpen ? valdi_glass::kPolySpriteSharpenBit : 0u) |
+               (d.opt.image_glitch ? valdi_glass::kPolySpriteGlitchBit : 0u);
     _scene.push_image_sprite(ps, picture->texture);
 }
 

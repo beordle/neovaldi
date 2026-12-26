@@ -252,10 +252,13 @@
         { "name": "ConicSpecular", "shift": 14, "bits": 1, "doc": "QuartzCore conic_shading mode: angular dual-lobe prismatic rim sweep coupled to pointer/gyroscope" },
         { "name": "MotionBlur", "shift": 15, "bits": 1, "doc": "CoreImage motionBlur-style velocity-coupled directional backdrop blur along (vel_x, vel_y)" },
         { "name": "Ripple", "shift": 16, "bits": 6, "doc": "CoreImage rippleTransition-style pointer-centered refractive wave progress, 0 (off) to 63" },
-        { "name": "BloomGloom", "shift": 22, "bits": 2, "doc": "CoreImage filmic mood over backdrop pyramid: 0=off, 1=Bloom (bright highlight halo), 2=Gloom (soft dark veil)" },
+        { "name": "BloomGloom", "shift": 22, "bits": 2, "doc": "CoreImage filmic mood over backdrop pyramid: 0=off, 1=Bloom (bright highlight halo), 2=Gloom (soft dark veil), 3=Noir (high-contrast silver-gelatin monochrome cinema film)" },
         { "name": "Distort", "shift": 24, "bits": 2, "doc": "CoreImage local optical distortion: 0=off, 1=Bump (convex magnify), 2=Pinch (inward pull), 3=Twirl (vortex)" },
         { "name": "Mosaic", "shift": 26, "bits": 2, "doc": "CoreImage privacy/artistic mosaic over backdrop: 0=off, 1=Hexagonal pixellate, 2=Crystallize Voronoi facets, 3=Triangle Kaleidoscope" },
-        { "name": "ZoomBlur", "shift": 28, "bits": 1, "doc": "CoreImage zoomBlur-style 5-tap radial zoom blur radiating from the glass center" }
+        { "name": "ZoomBlur", "shift": 28, "bits": 1, "doc": "CoreImage zoomBlur-style 5-tap radial zoom blur radiating from the glass center" },
+        { "name": "ChromaticRim", "shift": 29, "bits": 1, "doc": "QuartzCore chromatic_aberration_map-style prismatic RGB spectral rim dispersion along the glass curvature band" },
+        { "name": "Fluted", "shift": 30, "bits": 1, "doc": "Architectural reeded/fluted cylindrical lens glass with horizontal periodic refraction, ridge specular, and groove shadow" },
+        { "name": "Thermal", "shift": 31, "bits": 1, "doc": "CoreImage falseColor / FLIR thermal infrared ironbow colormap with isotherm contour over the backdrop" }
       ],
       "masks": [
         { "name": "Material", "first_bit": 1, "last_bit": 8, "doc": "what a glass is made of, without where it sits (the `materialFlags` attribute)" }
@@ -280,8 +283,14 @@
         { "name": "SpotVignette", "shift": 13, "bits": 1, "doc": "CoreImage spotLight/vignetteeffect-style pointer-focused spotlight illumination with soft velvet vignette" },
         { "name": "Atmosphere", "shift": 14, "bits": 1, "doc": "NanoUniverse calliope_atmosphere-style Rayleigh blue-to-amber planetary limb scattering halo" },
         { "name": "Dissolve", "shift": 15, "bits": 4, "doc": "QuartzCore alpha_smooth_threshold / CoreImage disintegrate-style organic noise dissolve progress, 0 (solid) to 15" },
-        { "name": "PageFold", "shift": 19, "bits": 2, "doc": "CoreImage pageCurl / accordionFold-style physical shading: 0=off, 1=PageCurl with back-curl shadow, 2=AccordionFold pleats" },
-        { "name": "Sunbeams", "shift": 21, "bits": 1, "doc": "CoreImage sunbeams-style warm volumetric radial rays rotating with phase/pointer" }
+        { "name": "PageFold", "shift": 19, "bits": 2, "doc": "CoreImage pageCurl / accordionFold / Fluid TapRipple: 0=off, 1=PageCurl, 2=AccordionFold, 3=TapRipple (Material/Fluid touch wave driven by phase 0..1)" },
+        { "name": "Sunbeams", "shift": 21, "bits": 1, "doc": "CoreImage sunbeams-style warm volumetric radial rays rotating with phase/pointer" },
+        { "name": "SurfaceMaterial", "shift": 22, "bits": 5, "doc": "Procedural surface material ID: 0=none, 1=IridescentFoil, 2=CarbonWeave, 3=CausticWater, 4=AuroraSilk, 5=VelvetSuede, 6=LiquidMercury, 7=StarfieldNebula, 8=WoodGrain, 9=MarbleVein, 10=Guilloche, 11=BrushedCopper, 12=PearlescentShell, 13=TopoContour, 14=LeatherGrain, 15=PrismCrystal, 16=Terrazzo, 17=CeramicGlaze, 18=DamascusSteel, 19=HammeredMetal, 20=WashiPaper, 21=LinenFabric, 22=OilSlick, 23=SparkleGlitter, 24=BokehLights, 25=LavaMagma, 26=StainedGlass, 27=EqualizerWave, 28=CircuitBoard, 29=HoneycombGrid, 30=SonarRadar, 31=BlueprintGrid" },
+        { "name": "FilmHalation", "shift": 27, "bits": 1, "doc": "35mm cinema luminance-weighted organic film grain with dual-radius red-amber halation and shadow toe" },
+        { "name": "CrtScanline", "shift": 28, "bits": 1, "doc": "Trinitron CRT aperture-grille RGB phosphor triad mask, horizontal scanlines, and soft tube vignette" },
+        { "name": "HalftoneDots", "shift": 29, "bits": 1, "doc": "CoreImage dotScreen / CMYK halftone 45-degree anti-aliased print dot matrix modulated by luminance" },
+        { "name": "GlitchChroma", "shift": 30, "bits": 1, "doc": "Cyberpunk RGB horizontal chromatic shear, scanline tear bands, and animated micro-glitch blocks" },
+        { "name": "GoldLeaf", "shift": 31, "bits": 1, "doc": "Kintsugi gilded metallic gold-leaf crack veins with anisotropic specular sheen" }
       ]
     },
     {
@@ -292,6 +301,20 @@
         { "name": "Radial", "shift": 4, "bits": 1, "doc": "runs outwards from a centre; without it, along a line" },
         { "name": "Masked", "shift": 5, "bits": 1, "doc": "fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle" },
         { "name": "Conic", "shift": 6, "bits": 1, "doc": "runs around a centre by angle (SwiftUI AngularGradient / QuartzCore conic_shading)" }
+      ]
+    },
+    {
+      "name": "PolySpriteFlags", "carrier": "PolySpriteInstance.flags", "cpp_prefix": "kPolySprite", "wgsl_prefix": "POLY_FLAG",
+      "doc": "Layout of PolySpriteInstance::flags (hardware GPU CoreImage-style image/video filter pipeline).",
+      "fields": [
+        { "name": "Filter", "shift": 0, "bits": 4, "doc": "Primary image filter: 0=none, 1=Noir, 2=Sepia, 3=Duotone, 4=Thermal, 5=Halftone, 6=Pixelate, 7=Posterize, 8=CRT" },
+        { "name": "Vignette", "shift": 4, "bits": 1, "doc": "Cinematic soft radial edge vignette" },
+        { "name": "Chroma", "shift": 5, "bits": 1, "doc": "RGB horizontal chromatic aberration dispersion clamped to sprite UV rect" },
+        { "name": "Grain", "shift": 6, "bits": 1, "doc": "35mm luminance-weighted silver-halide film grain" },
+        { "name": "Halation", "shift": 7, "bits": 1, "doc": "35mm warm red-amber highlight halation glow with Kodak shadow toe" },
+        { "name": "Bloom", "shift": 8, "bits": 1, "doc": "5-tap cross soft portrait/highlight bloom halo clamped to sprite UV rect" },
+        { "name": "Sharpen", "shift": 9, "bits": 1, "doc": "5-tap Unsharp Mask edge sharpening clamped to sprite UV rect" },
+        { "name": "Glitch", "shift": 10, "bits": 1, "doc": "Cyberpunk horizontal scanline slice RGB shear and digital tear" }
       ]
     }
   ],
@@ -367,7 +390,7 @@
         { "name": "rotation", "type": "f32" },
         { "name": "atlas_serial", "type": "u32" },
         { "name": "corners", "type": "u32" },
-        { "name": "_pad0", "type": "u32" }
+        { "name": "flags", "type": "u32" }
       ]
     },
     {

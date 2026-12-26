@@ -8,6 +8,7 @@ import {
   LiquidGlassViewModel,
   LightBeamViewModel,
   MeshGradientViewModel,
+  OpticalImageViewModel,
   OpticalViewModel,
   VariableBlurViewModel,
 } from './GlassAttributes';
@@ -29,6 +30,13 @@ export class OpticalView extends Component<OpticalViewModel> {
     <custom-view iosClass={OPTICAL_CLASS} androidClass={OPTICAL_CLASS} macosClass={OPTICAL_CLASS} {...attributes}>
       <slot />
     </custom-view>;
+  }
+}
+
+/** An image view with hardware GPU CoreImage-style filters (`imageFilter`, `imageHalation`, `imageBloom`, `imageSharpen`, `imageGlitch`, `imageVignette`, `imageChroma`, `imageGrain`). */
+export class OpticalImage extends Component<OpticalImageViewModel> {
+  onRender(): void {
+    <image {...(this.viewModel as unknown as Record<string, unknown>)} />;
   }
 }
 

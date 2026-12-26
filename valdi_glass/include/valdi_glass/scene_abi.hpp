@@ -176,10 +176,13 @@ constexpr uint32_t kSpriteVibrancyAffordance = 2u; // luminance-inverted overlay
 //   bit 14       QuartzCore conic_shading mode: angular dual-lobe prismatic rim sweep coupled to pointer/gyroscope
 //   bit 15       CoreImage motionBlur-style velocity-coupled directional backdrop blur along (vel_x, vel_y)
 //   bits 16..21  CoreImage rippleTransition-style pointer-centered refractive wave progress, 0 (off) to 63
-//   bits 22..23  CoreImage filmic mood over backdrop pyramid: 0=off, 1=Bloom (bright highlight halo), 2=Gloom (soft dark veil)
+//   bits 22..23  CoreImage filmic mood over backdrop pyramid: 0=off, 1=Bloom (bright highlight halo), 2=Gloom (soft dark veil), 3=Noir (high-contrast silver-gelatin monochrome cinema film)
 //   bits 24..25  CoreImage local optical distortion: 0=off, 1=Bump (convex magnify), 2=Pinch (inward pull), 3=Twirl (vortex)
 //   bits 26..27  CoreImage privacy/artistic mosaic over backdrop: 0=off, 1=Hexagonal pixellate, 2=Crystallize Voronoi facets, 3=Triangle Kaleidoscope
 //   bit 28       CoreImage zoomBlur-style 5-tap radial zoom blur radiating from the glass center
+//   bit 29       QuartzCore chromatic_aberration_map-style prismatic RGB spectral rim dispersion along the glass curvature band
+//   bit 30       Architectural reeded/fluted cylindrical lens glass with horizontal periodic refraction, ridge specular, and groove shadow
+//   bit 31       CoreImage falseColor / FLIR thermal infrared ironbow colormap with isotherm contour over the backdrop
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kGlassNestedBit = 0x1u;
 constexpr uint32_t kGlassNestedShift = 0;
@@ -219,6 +222,15 @@ constexpr uint32_t kGlassMosaicMask = 0x3u;
 constexpr uint32_t kGlassZoomBlurBit = 0x10000000u;
 constexpr uint32_t kGlassZoomBlurShift = 28;
 constexpr uint32_t kGlassZoomBlurMask = 0x1u;
+constexpr uint32_t kGlassChromaticRimBit = 0x20000000u;
+constexpr uint32_t kGlassChromaticRimShift = 29;
+constexpr uint32_t kGlassChromaticRimMask = 0x1u;
+constexpr uint32_t kGlassFlutedBit = 0x40000000u;
+constexpr uint32_t kGlassFlutedShift = 30;
+constexpr uint32_t kGlassFlutedMask = 0x1u;
+constexpr uint32_t kGlassThermalBit = 0x80000000u;
+constexpr uint32_t kGlassThermalShift = 31;
+constexpr uint32_t kGlassThermalMask = 0x1u;
 // In place, bits 1..8: what a glass is made of, without where it sits (the `materialFlags` attribute).
 constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 
@@ -238,8 +250,14 @@ constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 //   bit 13       CoreImage spotLight/vignetteeffect-style pointer-focused spotlight illumination with soft velvet vignette
 //   bit 14       NanoUniverse calliope_atmosphere-style Rayleigh blue-to-amber planetary limb scattering halo
 //   bits 15..18  QuartzCore alpha_smooth_threshold / CoreImage disintegrate-style organic noise dissolve progress, 0 (solid) to 15
-//   bits 19..20  CoreImage pageCurl / accordionFold-style physical shading: 0=off, 1=PageCurl with back-curl shadow, 2=AccordionFold pleats
+//   bits 19..20  CoreImage pageCurl / accordionFold / Fluid TapRipple: 0=off, 1=PageCurl, 2=AccordionFold, 3=TapRipple (Material/Fluid touch wave driven by phase 0..1)
 //   bit 21       CoreImage sunbeams-style warm volumetric radial rays rotating with phase/pointer
+//   bits 22..26  Procedural surface material ID: 0=none, 1=IridescentFoil, 2=CarbonWeave, 3=CausticWater, 4=AuroraSilk, 5=VelvetSuede, 6=LiquidMercury, 7=StarfieldNebula, 8=WoodGrain, 9=MarbleVein, 10=Guilloche, 11=BrushedCopper, 12=PearlescentShell, 13=TopoContour, 14=LeatherGrain, 15=PrismCrystal, 16=Terrazzo, 17=CeramicGlaze, 18=DamascusSteel, 19=HammeredMetal, 20=WashiPaper, 21=LinenFabric, 22=OilSlick, 23=SparkleGlitter, 24=BokehLights, 25=LavaMagma, 26=StainedGlass, 27=EqualizerWave, 28=CircuitBoard, 29=HoneycombGrid, 30=SonarRadar, 31=BlueprintGrid
+//   bit 27       35mm cinema luminance-weighted organic film grain with dual-radius red-amber halation and shadow toe
+//   bit 28       Trinitron CRT aperture-grille RGB phosphor triad mask, horizontal scanlines, and soft tube vignette
+//   bit 29       CoreImage dotScreen / CMYK halftone 45-degree anti-aliased print dot matrix modulated by luminance
+//   bit 30       Cyberpunk RGB horizontal chromatic shear, scanline tear bands, and animated micro-glitch blocks
+//   bit 31       Kintsugi gilded metallic gold-leaf crack veins with anisotropic specular sheen
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kQuadModeShift = 0;
 constexpr uint32_t kQuadModeMask = 0x3u;
@@ -289,6 +307,23 @@ constexpr uint32_t kQuadPageFoldMask = 0x3u;
 constexpr uint32_t kQuadSunbeamsBit = 0x200000u;
 constexpr uint32_t kQuadSunbeamsShift = 21;
 constexpr uint32_t kQuadSunbeamsMask = 0x1u;
+constexpr uint32_t kQuadSurfaceMaterialShift = 22;
+constexpr uint32_t kQuadSurfaceMaterialMask = 0x1Fu;
+constexpr uint32_t kQuadFilmHalationBit = 0x8000000u;
+constexpr uint32_t kQuadFilmHalationShift = 27;
+constexpr uint32_t kQuadFilmHalationMask = 0x1u;
+constexpr uint32_t kQuadCrtScanlineBit = 0x10000000u;
+constexpr uint32_t kQuadCrtScanlineShift = 28;
+constexpr uint32_t kQuadCrtScanlineMask = 0x1u;
+constexpr uint32_t kQuadHalftoneDotsBit = 0x20000000u;
+constexpr uint32_t kQuadHalftoneDotsShift = 29;
+constexpr uint32_t kQuadHalftoneDotsMask = 0x1u;
+constexpr uint32_t kQuadGlitchChromaBit = 0x40000000u;
+constexpr uint32_t kQuadGlitchChromaShift = 30;
+constexpr uint32_t kQuadGlitchChromaMask = 0x1u;
+constexpr uint32_t kQuadGoldLeafBit = 0x80000000u;
+constexpr uint32_t kQuadGoldLeafShift = 31;
+constexpr uint32_t kQuadGoldLeafMask = 0x1u;
 
 // Layout of GradientInstance::flags.
 //   bits 0..3    how many of its stops count, 1 to 8
@@ -307,6 +342,40 @@ constexpr uint32_t kGradientMaskedMask = 0x1u;
 constexpr uint32_t kGradientConicBit = 0x40u;
 constexpr uint32_t kGradientConicShift = 6;
 constexpr uint32_t kGradientConicMask = 0x1u;
+
+// Layout of PolySpriteInstance::flags (hardware GPU CoreImage-style image/video filter pipeline).
+//   bits 0..3    Primary image filter: 0=none, 1=Noir, 2=Sepia, 3=Duotone, 4=Thermal, 5=Halftone, 6=Pixelate, 7=Posterize, 8=CRT
+//   bit 4        Cinematic soft radial edge vignette
+//   bit 5        RGB horizontal chromatic aberration dispersion clamped to sprite UV rect
+//   bit 6        35mm luminance-weighted silver-halide film grain
+//   bit 7        35mm warm red-amber highlight halation glow with Kodak shadow toe
+//   bit 8        5-tap cross soft portrait/highlight bloom halo clamped to sprite UV rect
+//   bit 9        5-tap Unsharp Mask edge sharpening clamped to sprite UV rect
+//   bit 10       Cyberpunk horizontal scanline slice RGB shear and digital tear
+// A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
+constexpr uint32_t kPolySpriteFilterShift = 0;
+constexpr uint32_t kPolySpriteFilterMask = 0xFu;
+constexpr uint32_t kPolySpriteVignetteBit = 0x10u;
+constexpr uint32_t kPolySpriteVignetteShift = 4;
+constexpr uint32_t kPolySpriteVignetteMask = 0x1u;
+constexpr uint32_t kPolySpriteChromaBit = 0x20u;
+constexpr uint32_t kPolySpriteChromaShift = 5;
+constexpr uint32_t kPolySpriteChromaMask = 0x1u;
+constexpr uint32_t kPolySpriteGrainBit = 0x40u;
+constexpr uint32_t kPolySpriteGrainShift = 6;
+constexpr uint32_t kPolySpriteGrainMask = 0x1u;
+constexpr uint32_t kPolySpriteHalationBit = 0x80u;
+constexpr uint32_t kPolySpriteHalationShift = 7;
+constexpr uint32_t kPolySpriteHalationMask = 0x1u;
+constexpr uint32_t kPolySpriteBloomBit = 0x100u;
+constexpr uint32_t kPolySpriteBloomShift = 8;
+constexpr uint32_t kPolySpriteBloomMask = 0x1u;
+constexpr uint32_t kPolySpriteSharpenBit = 0x200u;
+constexpr uint32_t kPolySpriteSharpenShift = 9;
+constexpr uint32_t kPolySpriteSharpenMask = 0x1u;
+constexpr uint32_t kPolySpriteGlitchBit = 0x400u;
+constexpr uint32_t kPolySpriteGlitchShift = 10;
+constexpr uint32_t kPolySpriteGlitchMask = 0x1u;
 
 // What the Wasm host exports to the Web compositor (web/scene_abi.mjs has the same layout as
 // word indices). Every member is one 32-bit word.

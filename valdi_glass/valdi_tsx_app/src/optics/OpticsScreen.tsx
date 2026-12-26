@@ -1,12 +1,13 @@
 import { GlassThemeController } from 'glass_kit/src/GlassAppearance';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
-import { LiquidGlass, MeshGradient, OpticalView } from 'glass_kit/src/GlassSurface';
+import { LiquidGlass, MeshGradient, OpticalImage, OpticalView } from 'glass_kit/src/GlassSurface';
 import { GlassThemeProvider } from 'glass_kit/src/GlassThemeProvider';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ExhibitMemory } from '../exhibits/Exhibit';
 import { OpticalPrimitivesExhibit } from '../exhibits/OpticalPrimitivesExhibit';
 import { TahoeGlassViewModel } from '../TahoeGlassApp';
 import { GalleryOpticsProvider, GalleryOpticsStore } from '../theme/GalleryOptics';
+import { SAMPLE_PICTURES } from '../theme/samplePictures';
 import { GALLERY_THEMES } from '../theme/themes';
 
 const { type } = GLASS_METRICS;
@@ -517,6 +518,530 @@ export class OpticsScreen extends StatefulComponent<TahoeGlassViewModel, OpticsL
           <label {...type.caption} value="点击切换 curl / accordion" color="#475569" />
         </OpticalView>
       </view>
+
+      {/* Row 3: ChromaticRim Glass, IridescentFoil, CarbonWeave */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <LiquidGlass
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} glassBlurRadius={0.6} bevelWidth={12} refractStrength={12}
+          glassChromaticRim={true}
+          glassTint="rgba(255,255,255,0.08)"
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="棱镜边缘色散" color="#FFFFFF" />
+          <label {...type.caption} value="glassChromaticRim · 倒角三通道 RGB 光学色散" color="rgba(255,255,255,0.85)" />
+        </LiquidGlass>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#1E293B" backgroundColorEnd="#334155"
+          iridescentFoil={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="薄膜干涉虹彩箔" color="#FFFFFF" />
+          <label {...type.caption} value="iridescentFoil · 全息钛金珠光干涉" color="rgba(255,255,255,0.85)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#111827" backgroundColorEnd="#1F2937"
+          carbonWeave={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="2×2 斜纹碳纤维" color="#F8FAFC" />
+          <label {...type.caption} value="carbonWeave · 双轴正交各向异性织纹" color="rgba(248,250,252,0.78)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 4: CausticWater, FilmHalation, AuroraSilk */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#0C4A6E" backgroundColorEnd="#0E7490"
+          causticWater={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="流体折射焦散水纹" color="#FFFFFF" />
+          <label {...type.caption} value="causticWater · 双层折射光网 + 微色散" color="rgba(224,242,254,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#27272A" backgroundColorEnd="#B45309"
+          filmHalation={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="35mm 胶片光晕" color="#FEF3C7" />
+          <label {...type.caption} value="filmHalation · 亮度加权银盐颗粒 + 暖红高光晕染" color="rgba(254,243,199,0.84)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#0F172A" backgroundColorEnd="#1E1B4B"
+          auroraSilk={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="OKLab 丝绸极光幕" color="#FFFFFF" />
+          <label {...type.caption} value="auroraSilk · 三层域扭曲柔光丝绸极光" color="rgba(224,231,255,0.88)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 5: Fluted Architectural Glass, Thermal Infrared Glass, CRT Scanline */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <LiquidGlass
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} glassBlurRadius={0.35} bevelWidth={10} refractStrength={10}
+          glassFluted={true}
+          glassTint="rgba(255,255,255,0.06)"
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="长虹压花玻璃" color="#FFFFFF" />
+          <label {...type.caption} value="glassFluted · 柱面透镜周期折射 + 脊线高光" color="rgba(255,255,255,0.86)" />
+        </LiquidGlass>
+
+        <LiquidGlass
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} glassBlurRadius={0.25} bevelWidth={10} refractStrength={8}
+          glassThermal={true}
+          glassTint="rgba(0,0,0,0.02)"
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="FLIR 红外热成像" color="#FFFFFF" />
+          <label {...type.caption} value="glassThermal · 5 段铁红热力图 + 等温线" color="rgba(254,243,199,0.88)" />
+        </LiquidGlass>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={20} backgroundColor="#064E3B" backgroundColorEnd="#10B981"
+          crtScanline={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="Trinitron CRT 磷光管" color="#ECFDF5" />
+          <label {...type.caption} value="crtScanline · RGB 三色栅格 + 扫描线" color="rgba(209,250,229,0.88)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 6: HalftoneDots, VelvetSuede, LiquidMercury */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#F43F5E" backgroundColorEnd="#F59E0B"
+          halftoneDots={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="波普半调网点" color="#FFFFFF" />
+          <label {...type.caption} value="halftoneDots · 45° 旋转抗锯齿印刷网点" color="rgba(255,255,255,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#4C1D95" backgroundColorEnd="#7C3AED"
+          velvetSuede={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="天鹅绒逆光绒面" color="#FFFFFF" />
+          <label {...type.caption} value="velvetSuede · Charlie 掠射绒光 + 随动绒毛" color="rgba(237,233,254,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#94A3B8" backgroundColorEnd="#E2E8F0"
+          liquidMercury={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="液态水银镀铬" color="#0F172A" />
+          <label {...type.caption} value="liquidMercury · 棚拍柔光箱反射 + 流动法线" color="#334155" />
+        </OpticalView>
+      </view>
+
+      {/* Row 7: StarfieldNebula + GlassNoir */}
+      <view flexDirection="row" width="100%" height={140} marginTop={12}>
+        <OpticalView
+          flexGrow={2} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#020617" backgroundColorEnd="#0F172A"
+          starfieldNebula={true} edgeLightPhase={phase}
+          padding={16} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="深空星云与视差星空" color="#FFFFFF" />
+          <label {...type.caption} value="starfieldNebula · 双层随动视差恒星 + 宇宙星云尘埃带" color="rgba(224,242,254,0.86)" />
+        </OpticalView>
+
+        <LiquidGlass
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} glassBlurRadius={0.35} bevelWidth={10} refractStrength={8}
+          glassNoir={true}
+          glassTint="rgba(255,255,255,0.04)"
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="黑白银盐电影" color="#FFFFFF" />
+          <label {...type.caption} value="glassNoir · 高反差黑白银盐" color="rgba(255,255,255,0.85)" />
+        </LiquidGlass>
+      </view>
+
+      {/* Row 8: WoodGrain, MarbleVein + GoldLeaf (Kintsugi), Guilloche */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#78350F" backgroundColorEnd="#451A03"
+          woodGrain={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="胡桃木年轮木纹" color="#FEF3C7" />
+          <label {...type.caption} value="woodGrain · 域扭曲年轮 + 清漆光泽" color="rgba(254,243,199,0.86)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#18181B" backgroundColorEnd="#27272A"
+          marbleVein={true} goldLeaf={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="黑金大理石 · 金缮" color="#FEF08A" />
+          <label {...type.caption} value="marbleVein + goldLeaf · 矿物脉络叠加金箔裂纹" color="rgba(254,240,138,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#1E3A8A" backgroundColorEnd="#172554"
+          guilloche={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="腕表矶镂雕纹" color="#FFFFFF" />
+          <label {...type.caption} value="guilloche · 玫瑰线车床双频干涉雕花" color="rgba(219,234,254,0.88)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 9: BrushedCopper, PearlescentShell, TopoContour */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#9A3412" backgroundColorEnd="#7C2D12"
+          brushedCopper={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="拉丝红铜包浆" color="#FFEDD5" />
+          <label {...type.caption} value="brushedCopper · 发丝拉丝 + 边缘铜绿包浆" color="rgba(255,237,213,0.86)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#E2E8F0" backgroundColorEnd="#F8FAFC"
+          pearlescentShell={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="天然贝母珠光" color="#0F172A" />
+          <label {...type.caption} value="pearlescentShell · 鲍鱼壳珍珠母柔和虹彩" color="#334155" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#064E3B" backgroundColorEnd="#022C22"
+          topoContour={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="等高线地形图" color="#ECFDF5" />
+          <label {...type.caption} value="topoContour · 主/次抗锯齿海拔等高线" color="rgba(167,243,208,0.88)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 10: LeatherGrain, PrismCrystal, GlitchChroma */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#451A03" backgroundColorEnd="#292524"
+          leatherGrain={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="荔枝纹小牛皮" color="#FEF3C7" />
+          <label {...type.caption} value="leatherGrain · Voronoi 皮革凹凸法线场" color="rgba(254,243,199,0.85)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#312E81" backgroundColorEnd="#581C87"
+          prismCrystal={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="多面体钻石火彩" color="#FFFFFF" />
+          <label {...type.caption} value="prismCrystal · 宝石切面法线 + 随动光谱火彩" color="rgba(233,213,255,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#0F172A" backgroundColorEnd="#3B0764"
+          crtScanline={true} glitchChroma={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="赛博故障错位" color="#FFFFFF" />
+          <label {...type.caption} value="glitchChroma + crtScanline · RGB 扫描撕裂" color="rgba(103,232,249,0.90)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 11: Terrazzo, CeramicGlaze + GoldLeaf, DamascusSteel */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#E7E5E4" backgroundColorEnd="#D6D3D1"
+          terrazzo={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="水磨石骨料" color="#1C1917" />
+          <label {...type.caption} value="terrazzo · 多色矿物碎石 + 哑光基体" color="#44403C" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#5F8D8B" backgroundColorEnd="#477270"
+          ceramicGlaze={true} goldLeaf={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="汝窑青瓷 · 金缮" color="#F0FDFA" />
+          <label {...type.caption} value="ceramicGlaze + goldLeaf · 冰裂开片" color="rgba(240,253,250,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#334155" backgroundColorEnd="#1E293B"
+          damascusSteel={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="大马士革锻造钢" color="#F8FAFC" />
+          <label {...type.caption} value="damascusSteel · 折叠钢带金属光" color="rgba(226,232,240,0.86)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 12: HammeredMetal, WashiPaper, LinenFabric */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#B45309" backgroundColorEnd="#92400E"
+          hammeredMetal={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="手工锤纹黄铜" color="#FEF3C7" />
+          <label {...type.caption} value="hammeredMetal · Voronoi 凹坑锤印" color="rgba(254,243,199,0.86)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#F5F0E6" backgroundColorEnd="#EAE2D3"
+          washiPaper={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="手工和纸宣纸" color="#292524" />
+          <label {...type.caption} value="washiPaper · 楮皮长纤维暖白散射" color="#57534E" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#1E3A5F" backgroundColorEnd="#172554"
+          linenFabric={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="亚麻丹宁织布" color="#EFF6FF" />
+          <label {...type.caption} value="linenFabric · 有机经纬粗细织纹" color="rgba(219,234,254,0.86)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 13: OilSlick, SparkleGlitter, BokehLights */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#09090B" backgroundColorEnd="#18181B"
+          oilSlick={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="液态油膜虹彩" color="#FFFFFF" />
+          <label {...type.caption} value="oilSlick · 黑底域扭曲肥皂泡干涉" color="rgba(255,255,255,0.86)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#1E1B4B" backgroundColorEnd="#312E81"
+          sparkleGlitter={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="微晶星砂闪粉" color="#FFFFFF" />
+          <label {...type.caption} value="sparkleGlitter · 随动离散微晶闪烁" color="rgba(224,231,255,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#0F172A" backgroundColorEnd="#1E1B4B"
+          bokehLights={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="大光圈散景光斑" color="#FFFFFF" />
+          <label {...type.caption} value="bokehLights · 多层景深柔焦光斑" color="rgba(241,245,249,0.86)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 14: LavaMagma, StainedGlass, EqualizerWave */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#1C1917" backgroundColorEnd="#292524"
+          lavaMagma={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="熔岩玄武岩裂隙" color="#FEF08A" />
+          <label {...type.caption} value="lavaMagma · 冷却岩壳 + 脉动炽热岩浆" color="rgba(254,240,138,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10}
+          borderRadius={22} backgroundColor="#1E293B" backgroundColorEnd="#334155"
+          stainedGlass={true}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="哥特彩绘玻璃" color="#FFFFFF" />
+          <label {...type.caption} value="stainedGlass · Voronoi 透光彩片 + 铅条" color="rgba(255,255,255,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#020617" backgroundColorEnd="#0F172A"
+          equalizerWave={true} edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="谐波声波共振" color="#FFFFFF" />
+          <label {...type.caption} value="equalizerWave · 多频发光声波丝带" color="rgba(224,242,254,0.88)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 15: CircuitBoard, HoneycombGrid, SonarRadar, BlueprintGrid */}
+      <view flexDirection="row" width="100%" height={140} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={20} backgroundColor="#064E3B" backgroundColorEnd="#022C22"
+          circuitBoard={true} edgeLightPhase={phase}
+          padding={12} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="镀金 PCB 电路" color="#ECFDF5" />
+          <label {...type.caption} value="circuitBoard" color="rgba(167,243,208,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={20} backgroundColor="#1E293B" backgroundColorEnd="#0F172A"
+          honeycombGrid={true}
+          padding={12} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="声学蜂巢网" color="#F8FAFC" />
+          <label {...type.caption} value="honeycombGrid" color="rgba(226,232,240,0.85)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={20} backgroundColor="#022C22" backgroundColorEnd="#052E16"
+          sonarRadar={true} edgeLightPhase={phase}
+          padding={12} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="声呐雷达波" color="#D1FAE5" />
+          <label {...type.caption} value="sonarRadar" color="rgba(167,243,208,0.88)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={20} backgroundColor="#1D4ED8" backgroundColorEnd="#1E3A8A"
+          blueprintGrid={true}
+          padding={12} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="工程蓝图网格" color="#EFF6FF" />
+          <label {...type.caption} value="blueprintGrid" color="rgba(219,234,254,0.88)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 16: Interactive Quad TapRipple + 3D Tilt Holographic Quartet */}
+      <view flexDirection="row" width="100%" height={148} marginTop={12}>
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={22} backgroundColor="#2563EB" backgroundColorEnd="#1D4ED8" borderColor="#93C5FD"
+          tapRipple={(phase * 0.35) % 1.0}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="全组件流体触控波纹" color="#FFFFFF" />
+          <label {...type.caption} value="tapRipple · 扩散波峰 + 边缘光传导" color="rgba(219,234,254,0.90)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={22} backgroundColor="#1E293B" backgroundColorEnd="#0F172A"
+          iridescentFoil={true}
+          tiltX={Math.sin(phase * 0.9) * 14}
+          tiltY={Math.cos(phase * 0.7) * 16}
+          edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="3D 倾斜全息虹彩" color="#FFFFFF" />
+          <label {...type.caption} value="tiltX/tiltY -> iridescentFoil" color="rgba(226,232,240,0.90)" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0} marginRight={8}
+          borderRadius={22} backgroundColor="#94A3B8" backgroundColorEnd="#E2E8F0"
+          liquidMercury={true}
+          tiltX={Math.cos(phase * 0.8) * 14}
+          tiltY={Math.sin(phase * 0.8) * 15}
+          edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="3D 倾斜液态镀铬" color="#0F172A" />
+          <label {...type.caption} value="tiltX/tiltY -> liquidMercury" color="#334155" />
+        </OpticalView>
+
+        <OpticalView
+          flexGrow={1} flexShrink={1} flexBasis={0}
+          borderRadius={22} backgroundColor="#312E81" backgroundColorEnd="#581C87"
+          prismCrystal={true}
+          tiltX={Math.sin(phase * 0.75 + 1.0) * 15}
+          tiltY={Math.cos(phase * 0.85 + 0.5) * 15}
+          edgeLightPhase={phase}
+          padding={14} flexDirection="column" justifyContent="space-between"
+        >
+          <label {...type.title} value="3D 倾斜钻石火彩" color="#FFFFFF" />
+          <label {...type.caption} value="tiltX/tiltY -> prismCrystal" color="rgba(233,213,255,0.90)" />
+        </OpticalView>
+      </view>
+
+      {/* Row 17: GPU Image Filter Pipeline (Duotone Poster, 35mm Noir + Halation, Bloom + Sharpen + Glitch) */}
+      <view flexDirection="row" width="100%" height={156} marginTop={12}>
+        <view flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10} borderRadius={22}>
+          <OpticalImage
+            position="absolute" left={0} top={0} width="100%" height="100%"
+            src={SAMPLE_PICTURES[0].url} objectFit="cover" borderRadius={22}
+            imageFilter="duotone" imageVignette={true} imageGrain={true}
+          />
+          <view width="100%" height="100%" padding={14} flexDirection="column" justifyContent="space-between">
+            <label {...type.title} value="Duotone 双色调海报" color="#FFFFFF" />
+            <label {...type.caption} value="imageFilter='duotone' · 歌单封面三段双色" color="rgba(255,255,255,0.92)" />
+          </view>
+        </view>
+
+        <view flexGrow={1} flexShrink={1} flexBasis={0} marginRight={10} borderRadius={22}>
+          <OpticalImage
+            position="absolute" left={0} top={0} width="100%" height="100%"
+            src={SAMPLE_PICTURES[1 % SAMPLE_PICTURES.length].url} objectFit="cover" borderRadius={22}
+            imageFilter="noir" imageHalation={true} imageGrain={true} imageVignette={true}
+          />
+          <view width="100%" height="100%" padding={14} flexDirection="column" justifyContent="space-between">
+            <label {...type.title} value="35mm 黑白胶片光晕" color="#FFFFFF" />
+            <label {...type.caption} value="noir + imageHalation + imageGrain" color="rgba(255,255,255,0.90)" />
+          </view>
+        </view>
+
+        <view flexGrow={1} flexShrink={1} flexBasis={0} borderRadius={22}>
+          <OpticalImage
+            position="absolute" left={0} top={0} width="100%" height="100%"
+            src={SAMPLE_PICTURES[2 % SAMPLE_PICTURES.length].url} objectFit="cover" borderRadius={22}
+            imageBloom={true} imageSharpen={true} imageGlitch={true}
+          />
+          <view width="100%" height="100%" padding={14} flexDirection="column" justifyContent="space-between">
+            <label {...type.title} value="柔光晕 + 锐化 + 故障" color="#FFFFFF" />
+            <label {...type.caption} value="imageBloom + imageSharpen + imageGlitch" color="rgba(255,255,255,0.90)" />
+          </view>
+        </view>
+      </view>
     </view>;
   }
 
@@ -551,7 +1076,7 @@ export class OpticsScreen extends StatefulComponent<TahoeGlassViewModel, OpticsL
               {/* Top Header + Controls */}
               <view flexDirection="row" justifyContent="space-between" alignItems="center" marginBottom={12} flexWrap="wrap">
                 <view flexDirection="column" marginBottom={6}>
-                  <label {...type.title} value="NeoValdi 光学实验室 · 27 项 iOS 26 / CoreUI / CoreImage 原语" color="#FFFFFF" marginBottom={2} />
+                  <label {...type.title} value="NeoValdi 光学实验室 · 67 项原语 + 图片 GPU 滤镜管线" color="#FFFFFF" marginBottom={2} />
                   <label {...type.caption} value={`当前壁纸：${wp.name} · 全部单一真源 WGSL 解析渲染（Vulkan / Metal / WebGPU / WebGL2）`} color="rgba(255,255,255,0.78)" />
                 </view>
                 <view flexDirection="row">
