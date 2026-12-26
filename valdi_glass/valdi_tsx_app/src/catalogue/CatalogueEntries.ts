@@ -110,6 +110,7 @@ function indexed(
 export const COMPONENT_ENTRIES = [
   // 表面原语
   component('OpticalView', 'surface', '普通容器：渐变、阴影、合成层路由', 'OpticalViewModel', 'OpticalAttributes', 'CompositorLayer', 'SurfaceViewAttributes'),
+  component('OpticalImage', 'surface', '带 GPU 滤镜的图片：黑白、双色调、颗粒、光晕', 'OpticalImageViewModel'),
   component('LiquidGlass', 'surface', '折射的液态玻璃表面，可点时有按压反馈', 'LiquidGlassViewModel', 'LiquidGlassOptics', 'GlassMode', 'GlassMaterial', 'GlassHoverLook'),
   component('JfaGlass', 'surface', '内置轮廓形状的液态玻璃', 'JfaGlassViewModel', 'GlassJfaShapeKind'),
   component('VariableBlur', 'surface', '背景模糊沿渐变加深的带子', 'VariableBlurViewModel'),
@@ -117,6 +118,8 @@ export const COMPONENT_ENTRIES = [
   component('IceSheet', 'surface', '盖在背景上的一层冰', 'IceViewModel'),
   component('Foil', 'surface', '随倾斜变色的炫光箔，八种箔面', 'FoilViewModel', 'FoilPattern'),
   component('Aurora', 'surface', '极光光幕，会被手指牵动', 'AuroraViewModel'),
+  component('FluidGradient', 'surface', '特效包：五种颜色互相流动，玻璃会折射它', 'FluidGradientViewModel', 'FluidGradientParams', 'GlassAnimatedEffectViewModel', 'GlassEffectViewModel'),
+  component('Dissolve', 'surface', '特效包：图片烧成碎块散去，露出另一张', 'DissolveViewModel', 'DissolveParams', 'GlassEffectImage'),
   component('LightBeam', 'surface', '会被玻璃折弯、分色的一束光', 'LightBeamViewModel'),
   // 按压与按钮
   component('GlassPressable', 'button', '可点的视图：按下变暗，鼠标悬停蒙一层', 'GlassPressableViewModel'),

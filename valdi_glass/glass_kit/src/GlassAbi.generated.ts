@@ -10,6 +10,8 @@ export const GLASS_PROFILE_OPAL = 2;
 export const GLASS_PROFILE_ACRYLIC = 3;
 export const GLASS_PROFILE_VINYL = 4;
 export const GLASS_PROFILE_ICE = 5;
+export const GLASS_PROFILE_RAINDROP = 6;
+export const GLASS_PROFILE_FROST = 7;
 
 /** The profile of each `glassMaterial` name. */
 export const GLASS_PROFILE_BY_MATERIAL = {
@@ -19,27 +21,12 @@ export const GLASS_PROFILE_BY_MATERIAL = {
   acrylic: 3,
   vinyl: 4,
   ice: 5,
+  raindrop: 6,
+  frost: 7,
 };
 
 /** Named material tiers understood by the backend's `glassMaterial` attribute. */
 export type GlassMaterial = keyof typeof GLASS_PROFILE_BY_MATERIAL;
-
-/**
- * What is pressed into a foil, in the Pattern bits of a Foil quad's flags. The lower-case name is the `foilPattern` attribute value.
- */
-export const FOIL_PATTERN_BY_NAME = {
-  rainbow: 0, // straight grooves all over: broad bands of the rainbow
-  cloud: 1, // grooves that wind like smoke: clouds of colour
-  shatter: 2, // splinters, each with grooves of its own direction
-  glitter: 3, // flakes that lie every way, of which few catch the light at a time
-  rings: 4, // grooves in circles, as a disc has: rays from the middle
-  prism: 5, // rows of small pyramids
-  film: 6, // no grooves but a film of uneven thickness, as oil on water
-  brushed: 7, // metal brushed one way: a streak of light in the colour of the tint
-};
-
-/** The values of the `foilPattern` attribute. */
-export type FoilPattern = keyof typeof FOIL_PATTERN_BY_NAME;
 
 /**
  * How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens

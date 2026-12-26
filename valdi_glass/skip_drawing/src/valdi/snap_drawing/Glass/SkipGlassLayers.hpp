@@ -1,5 +1,6 @@
 #pragma once
 
+#include "snap_drawing/cpp/Layers/ImageLayer.hpp"
 #include "snap_drawing/cpp/Layers/Layer.hpp"
 #include "snap_drawing/cpp/Layers/ScrollLayer.hpp"
 #include "snap_drawing/cpp/Layers/TextLayer.hpp"
@@ -80,15 +81,34 @@ protected:
     std::string_view getClassName() const override { return "AuroraLayer"; }
 };
 
-// A holographic foil over the whole layer, which shines by how it is tilted.
-class FoilLayer : public Layer {
+// An effect package (valdi_glass/effects) over the whole layer, under what is in it. LayerRoot moves
+// its time on. It takes no touches.
+class EffectLayer : public Layer {
 public:
-    explicit FoilLayer(const Ref<Resources>& resources);
-    ~FoilLayer() override = default;
-    SkipOpticalKind defaultOpticalKind() const override { return SkipOpticalKind::Foil; }
+    explicit EffectLayer(const Ref<Resources>& resources);
+    ~EffectLayer() override = default;
+    SkipOpticalKind defaultOpticalKind() const override { return SkipOpticalKind::Effect; }
 
 protected:
-    std::string_view getClassName() const override { return "FoilLayer"; }
+    std::string_view getClassName() const override { return "EffectLayer"; }
+};
+
+// An image the EffectLayer it is a child of reads. It loads as any image does and shows nothing
+// itself. A child, since an element of the runtime holds one asset.
+class EffectImageLayer : public ImageLayer {
+public:
+    explicit EffectImageLayer(const Ref<Resources>& resources);
+    ~EffectImageLayer() override = default;
+
+    // Which of the effect's images it is, from 0.
+    uint32_t getSlot() const { return _slot; }
+    void setSlot(uint32_t slot);
+
+protected:
+    std::string_view getClassName() const override { return "EffectImageLayer"; }
+
+private:
+    uint32_t _slot = 0;
 };
 
 // 4. Apple 26 Progressive Kawase Mip Scroll-Edge VariableBlur Layer
@@ -169,9 +189,16 @@ public:
     void bindAttributes(Valdi::AttributesBindingContext& binder) override;
 };
 
-class FoilLayerClass : public ILayerClass {
+class EffectLayerClass : public ILayerClass {
 public:
-    FoilLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiFoilView");
+    EffectLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiEffectView");
+    Valdi::Ref<Layer> instantiate() override;
+    void bindAttributes(Valdi::AttributesBindingContext& binder) override;
+};
+
+class EffectImageLayerClass : public ILayerClass {
+public:
+    EffectImageLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className = "ValdiEffectImageView");
     Valdi::Ref<Layer> instantiate() override;
     void bindAttributes(Valdi::AttributesBindingContext& binder) override;
 };

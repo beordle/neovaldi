@@ -99,9 +99,12 @@ struct Footprint {
 
     static Footprint upright(const Rect& box) { return {box}; }
     static Footprint of(const std::vector<ClipRect>& clips, const GlassInstance& g) {
-        const Rect r{g.x, g.y, g.w, g.h};
-        if (g.clip_id >= clips.size() || clips[g.clip_id].plane == 0) return upright(r);
-        const Tilt tilt = Tilt::of(clips[clips[g.clip_id].plane]);
+        return of(clips, g.clip_id, {g.x, g.y, g.w, g.h});
+    }
+    // Of a box drawn with clip `clip_id`.
+    static Footprint of(const std::vector<ClipRect>& clips, uint32_t clip_id, const Rect& r) {
+        if (clip_id >= clips.size() || clips[clip_id].plane == 0) return upright(r);
+        const Tilt tilt = Tilt::of(clips[clips[clip_id].plane]);
         return {tilt.bounds(r),
                 {tilt.seen({r.x, r.y}), tilt.seen({r.x + r.w, r.y}), tilt.seen({r.x + r.w, r.y + r.h}), tilt.seen({r.x, r.y + r.h})},
                 true};

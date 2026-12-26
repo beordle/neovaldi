@@ -583,6 +583,8 @@ private:
                     if (on_screen(q, vw, vh)) return true;
                 }
                 return false;
+            // No pipeline draws an effect here yet (docs/effects.md, stage 3): see draw_batch.
+            case BatchKind::Effect: return false;
             case BatchKind::Gradient:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
                     const auto& g = scene.gradients[b.offset + k];
@@ -656,6 +658,7 @@ private:
                     if (r.w > 0.0f && rect_overlaps(r, target)) return true;
                 }
                 return false;
+            case BatchKind::Effect: return false;
             case BatchKind::Gradient:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
                     const auto& g = scene.gradients[b.offset + k];
@@ -965,6 +968,7 @@ private:
                     if (b.offset + b.count <= scene.quads.size())
                         hash_bytes(h, &scene.quads[b.offset], b.count * sizeof(QuadInstance));
                     break;
+                case BatchKind::Effect: break;
                 case BatchKind::Gradient:
                     if (b.offset + b.count <= scene.gradients.size())
                         hash_bytes(h, &scene.gradients[b.offset], b.count * sizeof(GradientInstance));
@@ -1073,6 +1077,7 @@ private:
                         const auto& q = scene.quads[b.offset + k]; acc(q.x, q.y, q.w, q.h, 6.0f);
                     }
                     break;
+                case BatchKind::Effect: break;
                 case BatchKind::Gradient:
                     for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.gradients.size(); ++k) {
                         const auto& g = scene.gradients[b.offset + k]; acc(g.x, g.y, g.w, g.h, 4.0f);
@@ -1154,9 +1159,19 @@ private:
                     const auto& gi = scene.glasses[b.offset + k];
                     uint32_t prof = (gi.flags >> kGlassProfileShift) & kGlassProfileMask;
                     uint32_t grain = (gi.flags >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
-                    const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens;
+                    constexpr uint32_t kExtBgFlags =
+                        kGlassPressBloomBit | kGlassCompactBit | kGlassNoBleedBit | kGlassConicSpecularBit |
+                        kGlassMotionBlurBit | (kGlassRippleMask << kGlassRippleShift) |
+                        (kGlassBloomGloomMask << kGlassBloomGloomShift) |
+                        (kGlassDistortMask << kGlassDistortShift) |
+                        (kGlassMosaicMask << kGlassMosaicShift) | kGlassZoomBlurBit | kGlassChromaticRimBit |
+                        kGlassFlutedBit | kGlassThermalBit;
+                    const bool ext_interior = prof == static_cast<uint32_t>(GlassProfile::Raindrop) ||
+                                              prof == static_cast<uint32_t>(GlassProfile::Frost) ||
+                                              (gi.flags & (kExtBgFlags & ~(kGlassPressBloomBit | kGlassCompactBit | kGlassConicSpecularBit | kGlassChromaticRimBit))) != 0u;
+                    const bool has_body = glass_surface_mode(gi) != GlassSurfaceMode::Lens && !ext_interior;
                     if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && grain == 0u && gi.roughness <= 0.0f && gi.body_inset <= 0.0f && has_body &&
-                          (gi.flags & (kGlassPressBloomBit | kGlassCompactBit)) == 0u)) {
+                          (gi.flags & kExtBgFlags) == 0u)) {
                         all_std_large_rim = false;
                     }
                     if (has_body && std::min(gi.w, gi.h) > 16.0f) {
@@ -1172,7 +1187,8 @@ private:
                 for (uint32_t k = 0; k < b.count && (b.offset + k) < scene.glasses.size(); ++k) {
                     const auto& gi = scene.glasses[b.offset + k];
                     uint32_t prof = (gi.flags >> kGlassProfileShift) & kGlassProfileMask;
-                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) && (gi.flags & kGlassPressBloomBit) == 0u)) {
+                    if (!(prof == static_cast<uint32_t>(GlassProfile::Liquid) &&
+                          (gi.flags & (kGlassPressBloomBit | kGlassConicSpecularBit)) == 0u)) {
                         all_std_fg = false;
                         break;
                     }
@@ -1304,6 +1320,9 @@ private:
             enc.set_fragment_buffer(1, bufs.gradients, 0);
             enc.set_fragment_texture(0, atlas_tex_);
             enc.draw(6, b.count, b.offset);
+        } else if (b.kind == BatchKind::Effect && !reported_effects_) {
+            reported_effects_ = true;
+            std::fprintf(stderr, "[valdi_glass] effect packages are not drawn by the native renderer yet\n");
         }
     }
 
@@ -2287,6 +2306,7 @@ private:
     RhiPixelFormat scene_fmt_ = RhiPixelFormat::RGBA16Float;
     FramePlanStats plan_stats_{};
     std::unordered_map<uint64_t, RhiTextureHandle> ext_textures_;
+    bool reported_effects_ = false;    // that a scene has effects, which are not drawn
     std::unordered_map<uint32_t, RhiTextureHandle> image_textures_; // By ImageTextures::Texture::id.
 };
 

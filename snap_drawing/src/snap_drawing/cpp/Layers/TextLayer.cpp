@@ -6,6 +6,7 @@
 //
 
 #include "snap_drawing/cpp/Layers/TextLayer.hpp"
+#include <cmath>
 
 #include "valdi_core/cpp/Attributes/TextAttributeValue.hpp"
 #include "valdi_core/cpp/Utils/Trace.hpp"
@@ -83,8 +84,14 @@ TextLayer::~TextLayer() = default;
 Size TextLayer::sizeThatFits(Size maxSize) {
     auto displayScale = getResources()->getDisplayScale();
     auto& layout = getTextLayout(maxSize, *getResources());
-
-    return Size::make(layout.getBounds().width() / displayScale, layout.getBounds().height() / displayScale);
+    // Ceil to physical pixels with +1px horizontal slack so Yoga's pixel-grid rounding on
+    // sub-pixel borders (e.g. borderWidth=0.5 on 3x screens) never shrinks the laid-out text
+    // frame below its measured single-line advance and forces a spurious wrap.
+    const float rawW = layout.getBounds().width();
+    const float rawH = layout.getBounds().height();
+    const float widthPts = rawW > 0.0f ? std::ceil(rawW + 1.0f) / displayScale : 0.0f;
+    const float heightPts = rawH > 0.0f ? std::ceil(rawH) / displayScale : 0.0f;
+    return Size::make(widthPts, heightPts);
 }
 
 void TextLayer::onDraw(DrawingContext& drawingContext) {

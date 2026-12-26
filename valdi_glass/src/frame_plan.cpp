@@ -36,14 +36,35 @@ uint32_t glass_frost_grain(const GlassInstance& g) {
     return (g.flags >> kGlassFrostGrainShift) & kGlassFrostGrainMask;
 }
 
-// A glass the shader draws in its standard mode: the Liquid profile, without the press bloom.
+// A glass the shader draws in its standard mode: the Liquid profile, without the press bloom
+// or extended optical flags (no-bleed, conic specular).
 bool is_standard_liquid(const GlassInstance& g) {
-    return glass_profile(g) == static_cast<uint32_t>(GlassProfile::Liquid) && (g.flags & kGlassPressBloomBit) == 0u;
+    return glass_profile(g) == static_cast<uint32_t>(GlassProfile::Liquid) &&
+           (g.flags & (kGlassPressBloomBit | kGlassNoBleedBit | kGlassConicSpecularBit |
+                       kGlassMotionBlurBit | (kGlassRippleMask << kGlassRippleShift) |
+                       (kGlassBloomGloomMask << kGlassBloomGloomShift) |
+                       (kGlassDistortMask << kGlassDistortShift) |
+                       (kGlassMosaicMask << kGlassMosaicShift) |
+                       kGlassZoomBlurBit | kGlassChromaticRimBit |
+                       kGlassFlutedBit | kGlassThermalBit)) == 0u;
 }
 
-// A glass with a blurred body apart from its rim: anything but a lens.
+// A glass with a blurred body apart from its rim: anything but a lens or extended interior effects
+// (which run glass_bg_fs across the whole surface instead of splitting off glass_interior_fs).
 bool has_blurred_body(const GlassInstance& g) {
-    return glass_surface_mode(g) != GlassSurfaceMode::Lens;
+    if (glass_surface_mode(g) == GlassSurfaceMode::Lens) return false;
+    const uint32_t prof = glass_profile(g);
+    if (prof == static_cast<uint32_t>(GlassProfile::Raindrop) || prof == static_cast<uint32_t>(GlassProfile::Frost)) {
+        return false;
+    }
+    constexpr uint32_t kExtInteriorMask =
+        kGlassNoBleedBit | kGlassMotionBlurBit |
+        (kGlassRippleMask << kGlassRippleShift) |
+        (kGlassBloomGloomMask << kGlassBloomGloomShift) |
+        (kGlassDistortMask << kGlassDistortShift) |
+        (kGlassMosaicMask << kGlassMosaicShift) |
+        kGlassZoomBlurBit | kGlassFlutedBit | kGlassThermalBit;
+    return (g.flags & kExtInteriorMask) == 0u;
 }
 
 // A pill or a control: the shader draws it with dispersion and caustics.
@@ -149,6 +170,7 @@ size_t instance_count(const GlassScene& scene, BatchKind kind) {
         case BatchKind::VariableBlur: return scene.var_blurs.size();
         case BatchKind::MeshGradient: return scene.mesh_grads.size();
         case BatchKind::Gradient: return scene.gradients.size();
+        case BatchKind::Effect: return scene.effects.size();
     }
     return 0;
 }
@@ -501,7 +523,8 @@ bool FramePlanner::draw_batch(const GlassScene& scene,
         case BatchKind::PolySprite:
         case BatchKind::VariableBlur:
         case BatchKind::MeshGradient:
-        case BatchKind::Gradient: {
+        case BatchKind::Gradient:
+        case BatchKind::Effect: {
             FramePlanStep step = make_step(FrameStepKind::DrawBatch);
             step.batch = batch_index;
             if (b.kind == BatchKind::Quad && simple_quad_pipeline_ && quad_batch_is_simple(scene, b)) {
@@ -681,6 +704,11 @@ FramePlanner::PixelRect FramePlanner::instance_bounds(const GlassScene& scene, B
             const GradientInstance& g = scene.gradients[index];
             return pixel_rect(scene, seen(g.clip_id, turned(padded(rect_of<RectD>(g), kQuadDrawPadPts), g.rotation != 0.0f)), 0.0, 0.0);
         }
+        case BatchKind::Effect: {
+            if (index >= scene.effects.size()) return {};
+            const EffectInstance& e = scene.effects[index];
+            return pixel_rect(scene, seen(e.clip_id, turned(padded(rect_of<RectD>(e), kQuadDrawPadPts), e.rotation != 0.0f)), 0.0, 0.0);
+        }
     }
     return {};
 }
@@ -721,21 +749,29 @@ bool FramePlanner::is_quarter_res_wallpaper(const GlassScene& scene, const DrawB
     return mg.x <= 0.5f && mg.y <= 0.5f && mg.w >= scene.viewport_w - 0.5f && mg.h >= scene.viewport_h - 0.5f && mg.radius <= 0.5f;
 }
 
-// Whether a glass of this Content batch lies over a content glass drawn before it.
-bool FramePlanner::overlaps_earlier_content_glass(const GlassScene& scene, const DrawBatch& batch) const {
+// Whether a glass of this Content batch lies over a content glass or an effect drawn before it.
+bool FramePlanner::overlaps_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch) const {
     const size_t glasses_end = std::min(scene.glasses.size(), static_cast<size_t>(batch.offset) + batch.count);
     for (size_t k = batch.offset; k < glasses_end; ++k) {
         const Footprint seen = Footprint::of(scene.clips, scene.glasses[k]);
-        for (const Footprint& earlier : content_glasses_) {
+        for (const Footprint& earlier : seen_through_glass_) {
             if (meet(seen, earlier)) return true;
         }
     }
     return false;
 }
 
-void FramePlanner::note_content_glasses(const GlassScene& scene, const DrawBatch& batch) {
-    const size_t glasses_end = std::min(scene.glasses.size(), static_cast<size_t>(batch.offset) + batch.count);
-    for (size_t k = batch.offset; k < glasses_end; ++k) content_glasses_.push_back(Footprint::of(scene.clips, scene.glasses[k]));
+// Keeps where a Content batch is, if it is of what a glass over it has to show: a glass that is not
+// nested, or an effect.
+void FramePlanner::note_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch) {
+    for (size_t k = batch.offset; k < static_cast<size_t>(batch.offset) + batch.count; ++k) {
+        if (batch.kind == BatchKind::GlassBg && k < scene.glasses.size()) {
+            seen_through_glass_.push_back(Footprint::of(scene.clips, scene.glasses[k]));
+        } else if (batch.kind == BatchKind::Effect && k < scene.effects.size()) {
+            const EffectInstance& e = scene.effects[k];
+            seen_through_glass_.push_back(Footprint::of(scene.clips, e.clip_id, turned_bounds({e.x, e.y, e.w, e.h}, e.rotation)));
+        }
+    }
 }
 
 // Batches [0, end) in scene order into `target`, whole: the frame of a renderer without retained
@@ -748,7 +784,7 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
                                  FrameTarget target,
                                  uint64_t background) {
     const DrawInto into{target, {}};
-    content_glasses_.clear();
+    seen_through_glass_.clear();
     group_drawn_end_ = 0;
     groups_held_end_ = 0;
 
@@ -843,8 +879,8 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
 
         if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size() && b.layer == CompositorLayer::Content &&
             !is_nested(scene.glasses[b.offset])) {
-            if (overlaps_earlier_content_glass(scene, b)) {
-                // This glass lies over one already drawn, so it must see that one: what has
+            if (overlaps_content_seen_through_glass(scene, b)) {
+                // This glass lies over one already drawn, or an effect, so it must see that: what has
                 // been drawn so far is captured, only where the batches up to this glass's
                 // foreground read it, and those batches read the capture instead of the
                 // layer's backdrop.
@@ -853,8 +889,9 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
                 overlap_backdrop = region.any ? capture_or_background(region) : FramePyramid::Local;
                 backdrop = overlap_backdrop;
             }
-            note_content_glasses(scene, b);
+            note_content_seen_through_glass(scene, b);
         }
+        if (b.kind == BatchKind::Effect && b.layer == CompositorLayer::Content) note_content_seen_through_glass(scene, b);
         if (!batch_draws_[bi]) continue;
         if (quarter_res_wallpaper_ && clear_step == steps_.size() - 1 && is_quarter_res_wallpaper(scene, b)) {
             // The frame starts from the wallpaper: drawn small and scaled up, in place of the
@@ -937,7 +974,18 @@ bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch
     for (uint32_t k = 0; k < batch.count && (batch.offset + k) < scene.quads.size(); ++k) {
         const QuadInstance& q = scene.quads[batch.offset + k];
         const float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b, da = q.fill_a - q.fill2_a;
-        if (quad_mode(q) != QuadMode::Fill || (q.flags & kQuadKeycapBit) != 0u || (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
+        if (quad_mode(q) != QuadMode::Fill ||
+            (q.flags & (kQuadKeycapBit | kQuadInnerShadowBit | kQuadInnerGlowBit | kQuadBevelEmbossBit |
+                        kQuadSmoothEmbossBit | kQuadInnerBevelEmbossBit | kQuadEmbossColorizeBit |
+                        kQuadBrushedMetalBit | kQuadConicGradientBit |
+                        kQuadLensFlareBit | kQuadSpotVignetteBit | kQuadAtmosphereBit |
+                        (kQuadDissolveMask << kQuadDissolveShift) |
+                        (kQuadPageFoldMask << kQuadPageFoldShift) |
+                        kQuadSunbeamsBit |
+                        (kQuadSurfaceMaterialMask << kQuadSurfaceMaterialShift) |
+                        kQuadFilmHalationBit | kQuadCrtScanlineBit | kQuadHalftoneDotsBit |
+                        kQuadGlitchChromaBit | kQuadGoldLeafBit)) != 0u ||
+            (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
             return false;
         }
     }
@@ -1169,19 +1217,21 @@ bool FramePlanner::merge_damage(const GlassScene& scene, std::vector<PixelRect>&
     return area * 4u < static_cast<uint64_t>(target_.w) * target_.h * 3u;
 }
 
-// Whether a content glass of batches [0, end) lies over an earlier one, and so reads a capture
+// Whether a content glass of batches [0, end) lies over an earlier one or an effect, and so reads a capture
 // of the content beneath it (draw_in_order).
 bool FramePlanner::content_reads_own_captures(const GlassScene& scene, size_t end) {
-    content_glasses_.clear();
+    seen_through_glass_.clear();
     bool reads = false;
     for (size_t bi = 0; bi < end && !reads; ++bi) {
         const DrawBatch& b = scene.batches[bi];
-        if (!is_drawn_batch(b) || b.layer != CompositorLayer::Content || b.kind != BatchKind::GlassBg) continue;
+        if (!is_drawn_batch(b) || b.layer != CompositorLayer::Content) continue;
+        if (b.kind == BatchKind::Effect) note_content_seen_through_glass(scene, b);
+        if (b.kind != BatchKind::GlassBg) continue;
         if (b.offset >= scene.glasses.size() || is_nested(scene.glasses[b.offset])) continue;
-        reads = overlaps_earlier_content_glass(scene, b);
-        note_content_glasses(scene, b);
+        reads = overlaps_content_seen_through_glass(scene, b);
+        note_content_seen_through_glass(scene, b);
     }
-    content_glasses_.clear();
+    seen_through_glass_.clear();
     return reads;
 }
 

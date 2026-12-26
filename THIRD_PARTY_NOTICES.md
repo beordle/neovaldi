@@ -39,3 +39,15 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FO
 DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+The effect package `valdi_glass/effects/fluid_gradient` contains a shader adapted from Paper Shaders, distributed under the Apache License 2.0. The license and the notice of that project are kept beside it, and the source file says what was changed. The generated files `valdi_glass/web/effects.generated.mjs` and `valdi_glass/web/shaders_webgl2.mjs` carry the same shader.
+
+| Project | Source | What is adapted | Where |
+|---------|--------|-----------------|-------|
+| Paper Shaders | https://github.com/paper-design/shaders | Mesh gradient fragment shader | `valdi_glass/effects/fluid_gradient/effect.wgsl` |
+
+The effect package `valdi_glass/effects/dissolve` contains a shader adapted from GL Transitions, distributed under the MIT License. The license is kept beside it, the source file names the author and says what was changed, and the same generated files carry it.
+
+| Project | Source | What is adapted | Where |
+|---------|--------|-----------------|-------|
+| GL Transitions | https://github.com/gl-transitions/gl-transitions | `PerlinDissolve` by Rich Harris | `valdi_glass/effects/dissolve/effect.wgsl` |

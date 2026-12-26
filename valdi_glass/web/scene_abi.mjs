@@ -54,19 +54,7 @@ export const QuadMode = Object.freeze({
   Fill: 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
   Glow: 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
   Beam: 2, // a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone
-  Foil: 3, // the light a holographic foil over the box throws back to the eye, of the FoilPattern in its flags, by how its plane is tilted: `fill` is its tint and strength, `fill2` the size of its grain in points and a number that makes two of them differ
-});
-
-// What is pressed into a foil, in the Pattern bits of a Foil quad's flags. The lower-case name is the `foilPattern` attribute value.
-export const FoilPattern = Object.freeze({
-  Rainbow: 0, // straight grooves all over: broad bands of the rainbow
-  Cloud: 1, // grooves that wind like smoke: clouds of colour
-  Shatter: 2, // splinters, each with grooves of its own direction
-  Glitter: 3, // flakes that lie every way, of which few catch the light at a time
-  Rings: 4, // grooves in circles, as a disc has: rays from the middle
-  Prism: 5, // rows of small pyramids
-  Film: 6, // no grooves but a film of uneven thickness, as oil on water
-  Brushed: 7, // metal brushed one way: a streak of light in the colour of the tint
+  EdgeLight: 3, // Apple Intelligence SiriUICore-style animated perimeter light ribbon with organic noise modulation along the squircle edge
 });
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -116,6 +104,7 @@ export const BatchKind = Object.freeze({
   JfaGlass: 7,
   MeshGradient: 8,
   Gradient: 9,
+  Effect: 10, // effect packages (valdi_glass/effects); one batch holds instances of one effect
 });
 
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
@@ -138,6 +127,8 @@ export const GlassProfile = Object.freeze({
   Acrylic: 3,
   Vinyl: 4,
   Ice: 5,
+  Raindrop: 6,
+  Frost: 7,
 });
 
 // How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens
@@ -183,6 +174,35 @@ export const GlassFlags = Object.freeze({
   COMPACT_BIT: 0x1000,
   COMPACT_SHIFT: 12,
   COMPACT_MASK: 0x1, // its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics
+  NO_BLEED_BIT: 0x2000,
+  NO_BLEED_SHIFT: 13,
+  NO_BLEED_MASK: 0x1, // QuartzCore no-bleed mode: clamps refraction inside the glass bounds and disables outer edge bleed sampling
+  CONIC_SPECULAR_BIT: 0x4000,
+  CONIC_SPECULAR_SHIFT: 14,
+  CONIC_SPECULAR_MASK: 0x1, // QuartzCore conic_shading mode: angular dual-lobe prismatic rim sweep coupled to pointer/gyroscope
+  MOTION_BLUR_BIT: 0x8000,
+  MOTION_BLUR_SHIFT: 15,
+  MOTION_BLUR_MASK: 0x1, // CoreImage motionBlur-style velocity-coupled directional backdrop blur along (vel_x, vel_y)
+  RIPPLE_SHIFT: 16,
+  RIPPLE_MASK: 0x3F, // CoreImage rippleTransition-style pointer-centered refractive wave progress, 0 (off) to 63
+  BLOOM_GLOOM_SHIFT: 22,
+  BLOOM_GLOOM_MASK: 0x3, // CoreImage filmic mood over backdrop pyramid: 0=off, 1=Bloom (bright highlight halo), 2=Gloom (soft dark veil), 3=Noir (high-contrast silver-gelatin monochrome cinema film)
+  DISTORT_SHIFT: 24,
+  DISTORT_MASK: 0x3, // CoreImage local optical distortion: 0=off, 1=Bump (convex magnify), 2=Pinch (inward pull), 3=Twirl (vortex)
+  MOSAIC_SHIFT: 26,
+  MOSAIC_MASK: 0x3, // CoreImage privacy/artistic mosaic over backdrop: 0=off, 1=Hexagonal pixellate, 2=Crystallize Voronoi facets, 3=Triangle Kaleidoscope
+  ZOOM_BLUR_BIT: 0x10000000,
+  ZOOM_BLUR_SHIFT: 28,
+  ZOOM_BLUR_MASK: 0x1, // CoreImage zoomBlur-style 5-tap radial zoom blur radiating from the glass center
+  CHROMATIC_RIM_BIT: 0x20000000,
+  CHROMATIC_RIM_SHIFT: 29,
+  CHROMATIC_RIM_MASK: 0x1, // QuartzCore chromatic_aberration_map-style prismatic RGB spectral rim dispersion along the glass curvature band
+  FLUTED_BIT: 0x40000000,
+  FLUTED_SHIFT: 30,
+  FLUTED_MASK: 0x1, // Architectural reeded/fluted cylindrical lens glass with horizontal periodic refraction, ridge specular, and groove shadow
+  THERMAL_BIT: 0x80000000,
+  THERMAL_SHIFT: 31,
+  THERMAL_MASK: 0x1, // CoreImage falseColor / FLIR thermal infrared ironbow colormap with isotherm contour over the backdrop
   MATERIAL_MASK: 0x1FE, // in place: what a glass is made of, without where it sits (the `materialFlags` attribute)
 });
 export const glassFlagsNested = flags => (flags & 0x1) !== 0;
@@ -192,6 +212,17 @@ export const glassFlagsZeroDispersion = flags => ((flags >>> 8) & 0x1) !== 0;
 export const glassFlagsSurfaceMode = flags => (flags >>> 9) & 0x3;
 export const glassFlagsPressBloom = flags => ((flags >>> 11) & 0x1) !== 0;
 export const glassFlagsCompact = flags => ((flags >>> 12) & 0x1) !== 0;
+export const glassFlagsNoBleed = flags => ((flags >>> 13) & 0x1) !== 0;
+export const glassFlagsConicSpecular = flags => ((flags >>> 14) & 0x1) !== 0;
+export const glassFlagsMotionBlur = flags => ((flags >>> 15) & 0x1) !== 0;
+export const glassFlagsRipple = flags => (flags >>> 16) & 0x3F;
+export const glassFlagsBloomGloom = flags => (flags >>> 22) & 0x3;
+export const glassFlagsDistort = flags => (flags >>> 24) & 0x3;
+export const glassFlagsMosaic = flags => (flags >>> 26) & 0x3;
+export const glassFlagsZoomBlur = flags => ((flags >>> 28) & 0x1) !== 0;
+export const glassFlagsChromaticRim = flags => ((flags >>> 29) & 0x1) !== 0;
+export const glassFlagsFluted = flags => ((flags >>> 30) & 0x1) !== 0;
+export const glassFlagsThermal = flags => ((flags >>> 31) & 0x1) !== 0;
 
 // Layout of QuadInstance::flags.
 export const QuadFlags = Object.freeze({
@@ -203,13 +234,87 @@ export const QuadFlags = Object.freeze({
   KEYCAP_BIT: 0x8,
   KEYCAP_SHIFT: 3,
   KEYCAP_MASK: 0x1, // a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
-  PATTERN_SHIFT: 4,
-  PATTERN_MASK: 0x7, // what is pressed into a Foil
+  INNER_SHADOW_BIT: 0x10,
+  INNER_SHADOW_SHIFT: 4,
+  INNER_SHADOW_MASK: 0x1, // CoreUI-style analytical SDF inner shadow along the upper-left inset rim
+  INNER_GLOW_BIT: 0x20,
+  INNER_GLOW_SHIFT: 5,
+  INNER_GLOW_MASK: 0x1, // CoreUI-style analytical SDF inner glow tinted by edge_color
+  BEVEL_EMBOSS_BIT: 0x40,
+  BEVEL_EMBOSS_SHIFT: 6,
+  BEVEL_EMBOSS_MASK: 0x1, // CoreUI CUIOuterBevelEmboss-style analytical SDF micro-bevel emboss (upper-left highlight, lower-right dark bevel)
+  SMOOTH_EMBOSS_BIT: 0x80,
+  SMOOTH_EMBOSS_SHIFT: 7,
+  SMOOTH_EMBOSS_MASK: 0x1, // CoreUI CUISmoothEmboss-style wide pillowy S-curve emboss across the interior rim
+  INNER_BEVEL_EMBOSS_BIT: 0x100,
+  INNER_BEVEL_EMBOSS_SHIFT: 8,
+  INNER_BEVEL_EMBOSS_MASK: 0x1, // CoreUI CUIInnerBevelEmboss-style recessed deboss bevel (inverted upper-left shadow, lower-right catchlight, multiply depth)
+  EMBOSS_COLORIZE_BIT: 0x200,
+  EMBOSS_COLORIZE_SHIFT: 9,
+  EMBOSS_COLORIZE_MASK: 0x1, // CoreUI CUIEmbossColorize-style tinted specular highlight and saturated shadow colorization for emboss shading
+  BRUSHED_METAL_BIT: 0x400,
+  BRUSHED_METAL_SHIFT: 10,
+  BRUSHED_METAL_MASK: 0x1, // CoreImage shadedmaterial-style anisotropic brushed titanium/satin sheen coupled to pointer/gyroscope
+  CONIC_GRADIENT_BIT: 0x800,
+  CONIC_GRADIENT_SHIFT: 11,
+  CONIC_GRADIENT_MASK: 0x1, // QuartzCore conic_shading-style angular OKLab gradient cycling fill -> fill2 -> edge_color around the center
+  LENS_FLARE_BIT: 0x1000,
+  LENS_FLARE_SHIFT: 12,
+  LENS_FLARE_MASK: 0x1, // CoreImage lenticularHalo/starshine-style chromatic lens ring and 6-ray starshine flare
+  SPOT_VIGNETTE_BIT: 0x2000,
+  SPOT_VIGNETTE_SHIFT: 13,
+  SPOT_VIGNETTE_MASK: 0x1, // CoreImage spotLight/vignetteeffect-style pointer-focused spotlight illumination with soft velvet vignette
+  ATMOSPHERE_BIT: 0x4000,
+  ATMOSPHERE_SHIFT: 14,
+  ATMOSPHERE_MASK: 0x1, // NanoUniverse calliope_atmosphere-style Rayleigh blue-to-amber planetary limb scattering halo
+  DISSOLVE_SHIFT: 15,
+  DISSOLVE_MASK: 0xF, // QuartzCore alpha_smooth_threshold / CoreImage disintegrate-style organic noise dissolve progress, 0 (solid) to 15
+  PAGE_FOLD_SHIFT: 19,
+  PAGE_FOLD_MASK: 0x3, // CoreImage pageCurl / accordionFold / Fluid TapRipple: 0=off, 1=PageCurl, 2=AccordionFold, 3=TapRipple (Material/Fluid touch wave driven by phase 0..1)
+  SUNBEAMS_BIT: 0x200000,
+  SUNBEAMS_SHIFT: 21,
+  SUNBEAMS_MASK: 0x1, // CoreImage sunbeams-style warm volumetric radial rays rotating with phase/pointer
+  SURFACE_MATERIAL_SHIFT: 22,
+  SURFACE_MATERIAL_MASK: 0x1F, // Procedural surface material ID: 0=none, 1=IridescentFoil, 2=CarbonWeave, 3=CausticWater, 4=AuroraSilk, 5=VelvetSuede, 6=LiquidMercury, 7=StarfieldNebula, 8=WoodGrain, 9=MarbleVein, 10=Guilloche, 11=BrushedCopper, 12=PearlescentShell, 13=TopoContour, 14=LeatherGrain, 15=PrismCrystal, 16=Terrazzo, 17=CeramicGlaze, 18=DamascusSteel, 19=HammeredMetal, 20=WashiPaper, 21=LinenFabric, 22=OilSlick, 23=SparkleGlitter, 24=BokehLights, 25=LavaMagma, 26=StainedGlass, 27=EqualizerWave, 28=CircuitBoard, 29=HoneycombGrid, 30=SonarRadar, 31=BlueprintGrid
+  FILM_HALATION_BIT: 0x8000000,
+  FILM_HALATION_SHIFT: 27,
+  FILM_HALATION_MASK: 0x1, // 35mm cinema luminance-weighted organic film grain with dual-radius red-amber halation and shadow toe
+  CRT_SCANLINE_BIT: 0x10000000,
+  CRT_SCANLINE_SHIFT: 28,
+  CRT_SCANLINE_MASK: 0x1, // Trinitron CRT aperture-grille RGB phosphor triad mask, horizontal scanlines, and soft tube vignette
+  HALFTONE_DOTS_BIT: 0x20000000,
+  HALFTONE_DOTS_SHIFT: 29,
+  HALFTONE_DOTS_MASK: 0x1, // CoreImage dotScreen / CMYK halftone 45-degree anti-aliased print dot matrix modulated by luminance
+  GLITCH_CHROMA_BIT: 0x40000000,
+  GLITCH_CHROMA_SHIFT: 30,
+  GLITCH_CHROMA_MASK: 0x1, // Cyberpunk RGB horizontal chromatic shear, scanline tear bands, and animated micro-glitch blocks
+  GOLD_LEAF_BIT: 0x80000000,
+  GOLD_LEAF_SHIFT: 31,
+  GOLD_LEAF_MASK: 0x1, // Kintsugi gilded metallic gold-leaf crack veins with anisotropic specular sheen
 });
 export const quadFlagsMode = flags => flags & 0x3;
 export const quadFlagsDiagonalGradient = flags => ((flags >>> 2) & 0x1) !== 0;
 export const quadFlagsKeycap = flags => ((flags >>> 3) & 0x1) !== 0;
-export const quadFlagsPattern = flags => (flags >>> 4) & 0x7;
+export const quadFlagsInnerShadow = flags => ((flags >>> 4) & 0x1) !== 0;
+export const quadFlagsInnerGlow = flags => ((flags >>> 5) & 0x1) !== 0;
+export const quadFlagsBevelEmboss = flags => ((flags >>> 6) & 0x1) !== 0;
+export const quadFlagsSmoothEmboss = flags => ((flags >>> 7) & 0x1) !== 0;
+export const quadFlagsInnerBevelEmboss = flags => ((flags >>> 8) & 0x1) !== 0;
+export const quadFlagsEmbossColorize = flags => ((flags >>> 9) & 0x1) !== 0;
+export const quadFlagsBrushedMetal = flags => ((flags >>> 10) & 0x1) !== 0;
+export const quadFlagsConicGradient = flags => ((flags >>> 11) & 0x1) !== 0;
+export const quadFlagsLensFlare = flags => ((flags >>> 12) & 0x1) !== 0;
+export const quadFlagsSpotVignette = flags => ((flags >>> 13) & 0x1) !== 0;
+export const quadFlagsAtmosphere = flags => ((flags >>> 14) & 0x1) !== 0;
+export const quadFlagsDissolve = flags => (flags >>> 15) & 0xF;
+export const quadFlagsPageFold = flags => (flags >>> 19) & 0x3;
+export const quadFlagsSunbeams = flags => ((flags >>> 21) & 0x1) !== 0;
+export const quadFlagsSurfaceMaterial = flags => (flags >>> 22) & 0x1F;
+export const quadFlagsFilmHalation = flags => ((flags >>> 27) & 0x1) !== 0;
+export const quadFlagsCrtScanline = flags => ((flags >>> 28) & 0x1) !== 0;
+export const quadFlagsHalftoneDots = flags => ((flags >>> 29) & 0x1) !== 0;
+export const quadFlagsGlitchChroma = flags => ((flags >>> 30) & 0x1) !== 0;
+export const quadFlagsGoldLeaf = flags => ((flags >>> 31) & 0x1) !== 0;
 
 // Layout of GradientInstance::flags.
 export const GradientFlags = Object.freeze({
@@ -221,23 +326,63 @@ export const GradientFlags = Object.freeze({
   MASKED_BIT: 0x20,
   MASKED_SHIFT: 5,
   MASKED_MASK: 0x1, // fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle
+  CONIC_BIT: 0x40,
+  CONIC_SHIFT: 6,
+  CONIC_MASK: 0x1, // runs around a centre by angle (SwiftUI AngularGradient / QuartzCore conic_shading)
 });
 export const gradientFlagsStops = flags => flags & 0xF;
 export const gradientFlagsRadial = flags => ((flags >>> 4) & 0x1) !== 0;
 export const gradientFlagsMasked = flags => ((flags >>> 5) & 0x1) !== 0;
+export const gradientFlagsConic = flags => ((flags >>> 6) & 0x1) !== 0;
+
+// Layout of PolySpriteInstance::flags (hardware GPU CoreImage-style image/video filter pipeline).
+export const PolySpriteFlags = Object.freeze({
+  FILTER_SHIFT: 0,
+  FILTER_MASK: 0xF, // Primary image filter: 0=none, 1=Noir, 2=Sepia, 3=Duotone, 4=Thermal, 5=Halftone, 6=Pixelate, 7=Posterize, 8=CRT
+  VIGNETTE_BIT: 0x10,
+  VIGNETTE_SHIFT: 4,
+  VIGNETTE_MASK: 0x1, // Cinematic soft radial edge vignette
+  CHROMA_BIT: 0x20,
+  CHROMA_SHIFT: 5,
+  CHROMA_MASK: 0x1, // RGB horizontal chromatic aberration dispersion clamped to sprite UV rect
+  GRAIN_BIT: 0x40,
+  GRAIN_SHIFT: 6,
+  GRAIN_MASK: 0x1, // 35mm luminance-weighted silver-halide film grain
+  HALATION_BIT: 0x80,
+  HALATION_SHIFT: 7,
+  HALATION_MASK: 0x1, // 35mm warm red-amber highlight halation glow with Kodak shadow toe
+  BLOOM_BIT: 0x100,
+  BLOOM_SHIFT: 8,
+  BLOOM_MASK: 0x1, // 5-tap cross soft portrait/highlight bloom halo clamped to sprite UV rect
+  SHARPEN_BIT: 0x200,
+  SHARPEN_SHIFT: 9,
+  SHARPEN_MASK: 0x1, // 5-tap Unsharp Mask edge sharpening clamped to sprite UV rect
+  GLITCH_BIT: 0x400,
+  GLITCH_SHIFT: 10,
+  GLITCH_MASK: 0x1, // Cyberpunk horizontal scanline slice RGB shear and digital tear
+});
+export const polySpriteFlagsFilter = flags => flags & 0xF;
+export const polySpriteFlagsVignette = flags => ((flags >>> 4) & 0x1) !== 0;
+export const polySpriteFlagsChroma = flags => ((flags >>> 5) & 0x1) !== 0;
+export const polySpriteFlagsGrain = flags => ((flags >>> 6) & 0x1) !== 0;
+export const polySpriteFlagsHalation = flags => ((flags >>> 7) & 0x1) !== 0;
+export const polySpriteFlagsBloom = flags => ((flags >>> 8) & 0x1) !== 0;
+export const polySpriteFlagsSharpen = flags => ((flags >>> 9) & 0x1) !== 0;
+export const polySpriteFlagsGlitch = flags => ((flags >>> 10) & 0x1) !== 0;
 
 // What the Wasm host exports: the frame header and one batch descriptor.
 
 // One DrawBatch as the Web compositor reads it.
 // DrawBatch::texture_id is not exported: the Wasm host has no external textures.
 export const BatchDesc = Object.freeze({
-  BYTES: 20,
-  WORDS: 5,
+  BYTES: 24,
+  WORDS: 6,
   KIND: 0, // BatchKind
   OFFSET: 1,
   COUNT: 2,
   LAYER: 3, // CompositorLayer
-  IMAGE_TEXTURE: 4, // PolySprite: WasmImageTexture::id it is drawn from; 0 for the colour atlas
+  IMAGE_TEXTURE: 4, // PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas
+  IMAGE2_TEXTURE: 5, // The same of the second image of an Effect
 });
 // One image with a texture of its own (ImageTextures::Texture). The renderer holds a texture for
 // each one listed and for no other; an id is never used again for another picture.
@@ -274,8 +419,8 @@ export const PlanStep = Object.freeze({
 });
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
 export const SceneHeader = Object.freeze({
-  BYTES: 224,
-  WORDS: 56,
+  BYTES: 232,
+  WORDS: 58,
   VIEWPORT_W: 0,
   VIEWPORT_H: 1,
   SCALE_FACTOR: 2,
@@ -331,6 +476,8 @@ export const SceneHeader = Object.freeze({
   IMAGE_TEXTURES_COUNT: 52,
   GRADIENTS_PTR: 53, // GradientInstance[]
   GRADIENTS_COUNT: 54,
+  EFFECTS_PTR: 55, // EffectInstance[]
+  EFFECTS_COUNT: 56,
 });
 
 // The instance arrays, as the scene builder fills them and the shader reads them.
@@ -377,6 +524,7 @@ export const QuadInstance = Object.freeze({
   CLIP_ID: 20,
   FLAGS: 21,
   CORNERS: 22,
+  PHASE: 23,
 });
 export const ShadowInstance = Object.freeze({
   BYTES: 64,
@@ -436,6 +584,7 @@ export const PolySpriteInstance = Object.freeze({
   ROTATION: 12,
   ATLAS_SERIAL: 13,
   CORNERS: 14,
+  FLAGS: 15,
 });
 export const GlassInstance = Object.freeze({
   BYTES: 112,
@@ -554,6 +703,26 @@ export const GradientInstance = Object.freeze({
   FLAGS: 57,
   CORNERS: 58,
   ATLAS_SERIAL: 59,
+});
+export const EffectInstance = Object.freeze({
+  BYTES: 224,
+  WORDS: 56,
+  X: 0,
+  Y: 1,
+  W: 2,
+  H: 3,
+  PARAMS: 4, // array<vec4<f32>, 8>
+  RADIUS: 36,
+  SQUIRCLE_N: 37,
+  ROTATION: 38,
+  OPACITY: 39,
+  CLIP_ID: 40,
+  CORNERS: 41,
+  EFFECT: 42,
+  TIME_SEC: 43,
+  IMAGE_PLACES: 44, // array<vec4<f32>, 2>
+  IMAGE_SERIAL: 52,
+  IMAGE2_SERIAL: 53,
 });
 
 // The uniform blocks the compositor fills for the shader.

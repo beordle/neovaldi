@@ -74,6 +74,8 @@ valdi_glass::GlassProfile glassProfileFromTierName(std::string_view tier) {
     if (tier == "opal") return valdi_glass::GlassProfile::Opal;
     if (tier == "acrylic" || tier == "clear") return valdi_glass::GlassProfile::Acrylic;
     if (tier == "ice") return valdi_glass::GlassProfile::Ice;
+    if (tier == "raindrop") return valdi_glass::GlassProfile::Raindrop;
+    if (tier == "frost") return valdi_glass::GlassProfile::Frost;
     if (tier == "vinyl" || tier == "pbt") return valdi_glass::GlassProfile::Vinyl;
     return valdi_glass::GlassProfile::Liquid;
 }
@@ -81,17 +83,6 @@ valdi_glass::GlassProfile glassProfileFromTierName(std::string_view tier) {
 // The values of the `glassMode` attribute. A surface asks for frosted glass or for a lens; a
 // platter is where a frosted glass sits, which the scene builder decides. Any other value asks
 // for nothing, and the glass keeps the legacy default (SkipOpticalState::is_lens).
-valdi_glass::FoilPattern foilPatternFromName(std::string_view name) {
-    if (name == "cloud") return valdi_glass::FoilPattern::Cloud;
-    if (name == "shatter") return valdi_glass::FoilPattern::Shatter;
-    if (name == "glitter") return valdi_glass::FoilPattern::Glitter;
-    if (name == "rings") return valdi_glass::FoilPattern::Rings;
-    if (name == "prism") return valdi_glass::FoilPattern::Prism;
-    if (name == "film") return valdi_glass::FoilPattern::Film;
-    if (name == "brushed") return valdi_glass::FoilPattern::Brushed;
-    return valdi_glass::FoilPattern::Rainbow;
-}
-
 std::optional<valdi_glass::GlassSurfaceMode> glassSurfaceModeFromName(std::string_view name) {
     if (name == "frosted") return valdi_glass::GlassSurfaceMode::Frosted;
     if (name == "lens") return valdi_glass::GlassSurfaceMode::Lens;
@@ -105,16 +96,12 @@ void resolveOptical(Layer& layer) {
     layer.setNeedsDisplay();
 }
 
-void animateOrSetFloat(Layer& layer,
-                       const char* keyLiteral,
-                       float SkipOpticalState::*member,
-                       float target,
-                       const AttributeContext& ctx) {
-    auto& opt = layer.optical();
-    float from = opt.*member;
-    auto key = Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral);
-    auto set = [member](Layer& v, float value) {
-        v.optical().*member = value;
+// `at` says where the property is in the state: a function from a SkipOpticalState& to a float&.
+template <typename At>
+void animateOrSetFloatAt(Layer& layer, const Valdi::StringBox& key, At at, float target, const AttributeContext& ctx) {
+    float from = at(layer.optical());
+    auto set = [at](Layer& v, float value) {
+        at(v.optical()) = value;
         v.setNeedsDisplay();
     };
     if (ctx.animator == nullptr) {
@@ -143,16 +130,25 @@ void animateOrSetFloat(Layer& layer,
     }
 }
 
-void animateOrSetVec4(Layer& layer,
-                      const char* keyLiteral,
-                      valdi_glass::Vec4 SkipOpticalState::*member,
-                      valdi_glass::Vec4 target,
-                      const AttributeContext& ctx) {
-    auto& opt = layer.optical();
-    valdi_glass::Vec4 from = opt.*member;
+void animateOrSetFloat(Layer& layer,
+                       const char* keyLiteral,
+                       float SkipOpticalState::*member,
+                       float target,
+                       const AttributeContext& ctx) {
+    animateOrSetFloatAt(layer,
+                        Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral),
+                        [member](SkipOpticalState& opt) -> float& { return opt.*member; },
+                        target,
+                        ctx);
+}
+
+// The same for a valdi_glass::Vec4.
+template <typename At>
+void animateOrSetVec4At(
+    Layer& layer, const Valdi::StringBox& key, At at, valdi_glass::Vec4 target, const AttributeContext& ctx) {
+    valdi_glass::Vec4 from = at(layer.optical());
     float diff = std::fabs(from.r - target.r) + std::fabs(from.g - target.g) +
                  std::fabs(from.b - target.b) + std::fabs(from.a - target.a);
-    auto key = Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral);
     if (ctx.animator != nullptr && diff > 1e-4f && ctx.animator->isSpringAnimation()) {
         auto anim = Valdi::makeShared<SpringAnimation>(
             ctx.animator->getStiffness(),
@@ -160,11 +156,11 @@ void animateOrSetVec4(Layer& layer,
             0.002,
             SpringValues{from.r, from.g, from.b, from.a},
             SpringValues{target.r, target.g, target.b, target.a},
-            [member](Layer& v, const SpringValues& values) {
-                v.optical().*member = {static_cast<float>(values[0]),
-                                       static_cast<float>(values[1]),
-                                       static_cast<float>(values[2]),
-                                       static_cast<float>(values[3])};
+            [at](Layer& v, const SpringValues& values) {
+                at(v.optical()) = {static_cast<float>(values[0]),
+                                   static_cast<float>(values[1]),
+                                   static_cast<float>(values[2]),
+                                   static_cast<float>(values[3])};
                 v.setNeedsDisplay();
             });
         ctx.animator->appendAnimation(Valdi::strongSmallRef(&layer), anim, key);
@@ -173,9 +169,9 @@ void animateOrSetVec4(Layer& layer,
             layer,
             key,
             0.002,
-            [member, from, target](Layer& v, double ratio) {
+            [at, from, target](Layer& v, double ratio) {
                 float r = static_cast<float>(ratio);
-                v.optical().*member = {
+                at(v.optical()) = {
                     from.r + (target.r - from.r) * r,
                     from.g + (target.g - from.g) * r,
                     from.b + (target.b - from.b) * r,
@@ -185,9 +181,21 @@ void animateOrSetVec4(Layer& layer,
             });
     } else {
         layer.removeAnimation(key);
-        opt.*member = target;
+        at(layer.optical()) = target;
         layer.setNeedsDisplay();
     }
+}
+
+void animateOrSetVec4(Layer& layer,
+                      const char* keyLiteral,
+                      valdi_glass::Vec4 SkipOpticalState::*member,
+                      valdi_glass::Vec4 target,
+                      const AttributeContext& ctx) {
+    animateOrSetVec4At(layer,
+                       Valdi::StringCache::getGlobal().makeStringFromLiteral(keyLiteral),
+                       [member](SkipOpticalState& opt) -> valdi_glass::Vec4& { return opt.*member; },
+                       target,
+                       ctx);
 }
 
 // What every property is while no attribute sets it. An attribute that is reset goes back to this,
@@ -305,8 +313,18 @@ AuroraLayer::AuroraLayer(const Ref<Resources>& resources) : Layer(resources) {
     optical().kind = SkipOpticalKind::Aurora;
 }
 
-FoilLayer::FoilLayer(const Ref<Resources>& resources) : Layer(resources) {
-    optical().kind = SkipOpticalKind::Foil;
+EffectLayer::EffectLayer(const Ref<Resources>& resources) : Layer(resources) {
+    optical().kind = SkipOpticalKind::Effect;
+}
+
+EffectImageLayer::EffectImageLayer(const Ref<Resources>& resources) : ImageLayer(resources) {
+    setTouchEnabled(false);
+}
+
+void EffectImageLayer::setSlot(uint32_t slot) {
+    if (_slot == slot) return;
+    _slot = slot;
+    setNeedsDisplay();
 }
 
 VariableBlurLayer::VariableBlurLayer(const Ref<Resources>& resources) : Layer(resources) {
@@ -442,6 +460,186 @@ static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder)
                 view->optical().rigid = false;
                 view->setNeedsDisplay();
             }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassNoBleed"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_no_bleed = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_no_bleed = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassConicSpecular"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_conic_specular = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_conic_specular = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassMotionBlur"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_motion_blur = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_motion_blur = false;
+                view->setNeedsDisplay();
+            }));
+
+    bindAnimatedFloat(binder, "glassRipple", &SkipOpticalState::glass_ripple);
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassBloom"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_bloom = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_bloom = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassGloom"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_gloom = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_gloom = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassNoir"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_noir = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_noir = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindStringAttribute(
+        STRING_LITERAL("glassDistort"),
+        false,
+        makeStringAttribute(
+            [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                const auto s = v.toStringView();
+                uint32_t m = 0;
+                if (s == "bump") m = 1;
+                else if (s == "pinch") m = 2;
+                else if (s == "twirl") m = 3;
+                view->optical().glass_distort = m;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_distort = 0;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindStringAttribute(
+        STRING_LITERAL("glassMosaic"),
+        false,
+        makeStringAttribute(
+            [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                const auto s = v.toStringView();
+                uint32_t m = 0;
+                if (s == "hex") m = 1;
+                else if (s == "crystal") m = 2;
+                else if (s == "kaleidoscope") m = 3;
+                view->optical().glass_mosaic = m;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_mosaic = 0;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassZoomBlur"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_zoom_blur = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_zoom_blur = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassChromaticRim"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_chromatic_rim = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_chromatic_rim = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassFluted"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_fluted = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_fluted = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glassThermal"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glass_thermal = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glass_thermal = false;
+                view->setNeedsDisplay();
+            }));
 }
 
 void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::AttributesBindingContext& binder) {
@@ -461,6 +659,470 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
             }));
 
     bindAnimatedFloat(binder, "contentBlur", &SkipOpticalState::content_blur);
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("innerShadow"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().inner_shadow = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().inner_shadow = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("innerGlow"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().inner_glow = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().inner_glow = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("outerGlow"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().outer_glow = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().outer_glow = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("bevelEmboss"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().bevel_emboss = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().bevel_emboss = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("smoothEmboss"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().smooth_emboss = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().smooth_emboss = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("innerBevelEmboss"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().inner_bevel_emboss = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().inner_bevel_emboss = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("embossColorize"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().emboss_colorize = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().emboss_colorize = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("brushedMetal"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().brushed_metal = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().brushed_metal = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("conicGradient"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().conic_gradient = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().conic_gradient = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("lensFlare"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().lens_flare = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().lens_flare = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("spotVignette"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().spot_vignette = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().spot_vignette = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("atmosphereGlow"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().atmosphere_glow = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().atmosphere_glow = false;
+                view->setNeedsDisplay();
+            }));
+
+    bindAnimatedFloat(binder, "dissolve", &SkipOpticalState::dissolve);
+    bindAnimatedFloat(binder, "tapRipple", &SkipOpticalState::tap_ripple);
+
+    binder.bindStringAttribute(
+        STRING_LITERAL("pageFold"),
+        false,
+        makeStringAttribute(
+            [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                const auto s = v.toStringView();
+                uint32_t m = 0;
+                if (s == "curl") m = 1;
+                else if (s == "accordion") m = 2;
+                view->optical().page_fold = m;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().page_fold = 0;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("sunbeams"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().sunbeams = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().sunbeams = false;
+                view->setNeedsDisplay();
+            }));
+
+    auto bindSurfaceMat = [&](const Valdi::StringBox& name, uint32_t matId) {
+        binder.bindBooleanAttribute(
+            name,
+            false,
+            makeBooleanAttribute(
+                [matId](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                    if (v) {
+                        view->optical().surface_material = matId;
+                    } else if (view->optical().surface_material == matId) {
+                        view->optical().surface_material = 0;
+                    }
+                    view->setNeedsDisplay();
+                    return Valdi::Void();
+                },
+                [matId](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                    if (view->optical().surface_material == matId) {
+                        view->optical().surface_material = 0;
+                    }
+                    view->setNeedsDisplay();
+                }));
+    };
+    bindSurfaceMat(STRING_LITERAL("iridescentFoil"), 1u);
+    bindSurfaceMat(STRING_LITERAL("carbonWeave"), 2u);
+    bindSurfaceMat(STRING_LITERAL("causticWater"), 3u);
+    bindSurfaceMat(STRING_LITERAL("auroraSilk"), 4u);
+    bindSurfaceMat(STRING_LITERAL("velvetSuede"), 5u);
+    bindSurfaceMat(STRING_LITERAL("liquidMercury"), 6u);
+    bindSurfaceMat(STRING_LITERAL("starfieldNebula"), 7u);
+    bindSurfaceMat(STRING_LITERAL("woodGrain"), 8u);
+    bindSurfaceMat(STRING_LITERAL("marbleVein"), 9u);
+    bindSurfaceMat(STRING_LITERAL("guilloche"), 10u);
+    bindSurfaceMat(STRING_LITERAL("brushedCopper"), 11u);
+    bindSurfaceMat(STRING_LITERAL("pearlescentShell"), 12u);
+    bindSurfaceMat(STRING_LITERAL("topoContour"), 13u);
+    bindSurfaceMat(STRING_LITERAL("leatherGrain"), 14u);
+    bindSurfaceMat(STRING_LITERAL("prismCrystal"), 15u);
+    bindSurfaceMat(STRING_LITERAL("terrazzo"), 16u);
+    bindSurfaceMat(STRING_LITERAL("ceramicGlaze"), 17u);
+    bindSurfaceMat(STRING_LITERAL("damascusSteel"), 18u);
+    bindSurfaceMat(STRING_LITERAL("hammeredMetal"), 19u);
+    bindSurfaceMat(STRING_LITERAL("washiPaper"), 20u);
+    bindSurfaceMat(STRING_LITERAL("linenFabric"), 21u);
+    bindSurfaceMat(STRING_LITERAL("oilSlick"), 22u);
+    bindSurfaceMat(STRING_LITERAL("sparkleGlitter"), 23u);
+    bindSurfaceMat(STRING_LITERAL("bokehLights"), 24u);
+    bindSurfaceMat(STRING_LITERAL("lavaMagma"), 25u);
+    bindSurfaceMat(STRING_LITERAL("stainedGlass"), 26u);
+    bindSurfaceMat(STRING_LITERAL("equalizerWave"), 27u);
+    bindSurfaceMat(STRING_LITERAL("circuitBoard"), 28u);
+    bindSurfaceMat(STRING_LITERAL("honeycombGrid"), 29u);
+    bindSurfaceMat(STRING_LITERAL("sonarRadar"), 30u);
+    bindSurfaceMat(STRING_LITERAL("blueprintGrid"), 31u);
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("filmHalation"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().film_halation = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().film_halation = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("crtScanline"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().crt_scanline = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().crt_scanline = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("halftoneDots"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().halftone_dots = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().halftone_dots = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("glitchChroma"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().glitch_chroma = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().glitch_chroma = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("goldLeaf"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().gold_leaf = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().gold_leaf = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindStringAttribute(
+        STRING_LITERAL("imageFilter"),
+        false,
+        makeStringAttribute(
+            [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                const auto s = v.toStringView();
+                uint32_t m = 0;
+                if (s == "noir") m = 1;
+                else if (s == "sepia") m = 2;
+                else if (s == "duotone") m = 3;
+                else if (s == "thermal") m = 4;
+                else if (s == "halftone") m = 5;
+                else if (s == "pixelate") m = 6;
+                else if (s == "posterize") m = 7;
+                else if (s == "crt") m = 8;
+                view->optical().image_filter = m;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_filter = 0;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageVignette"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_vignette = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_vignette = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageChroma"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_chroma = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_chroma = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageGrain"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_grain = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_grain = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageHalation"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_halation = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_halation = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageBloom"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_bloom = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_bloom = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageSharpen"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_sharpen = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_sharpen = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("imageGlitch"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().image_glitch = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().image_glitch = false;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("edgeLight"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().edge_light = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().edge_light = false;
+                view->setNeedsDisplay();
+            }));
+
+    bindAnimatedFloat(binder, "edgeLightPhase", &SkipOpticalState::edge_light_phase);
 
     // 2. Vibrancy (MonoSpriteInstance.vibrancy -> samples backdropMip for adaptive contrast!)
     binder.bindUntypedAttribute(
@@ -777,41 +1439,95 @@ void AuroraLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
     bindAnimatedFloat(binder, "auroraPull", &SkipOpticalState::aurora_pull);
 }
 
-FoilLayerClass::FoilLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className)
+EffectLayerClass::EffectLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className)
     : ILayerClass(resources, className, className, parentClass, false) {}
 
-Valdi::Ref<Layer> FoilLayerClass::instantiate() {
-    return makeLayer<FoilLayer>(getResources());
+Valdi::Ref<Layer> EffectLayerClass::instantiate() {
+    return makeLayer<EffectLayer>(getResources());
 }
 
-void FoilLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
-    bindAnimatedFloat(binder, "foilStrength", &SkipOpticalState::foil_strength);
-    bindAnimatedFloat(binder, "foilGrain", &SkipOpticalState::foil_grain);
-    bindFloat(binder, "foilSeed", &SkipOpticalState::foil_seed);
-    binder.bindStringAttribute(
-        STRING_LITERAL("foilPattern"),
+void EffectLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
+    // An id has 32 bits, more than a float holds.
+    const auto setId = [](Layer& layer, uint32_t id) {
+        layer.optical().effect_id = id;
+        layer.setNeedsDisplay();
+    };
+    binder.bindDoubleAttribute(
+        STRING_LITERAL("effectId"),
         false,
-        makeStringAttribute(
-            [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
-                view->optical().foil_pattern = foilPatternFromName(v.toStringView());
-                view->setNeedsDisplay();
+        makeDoubleAttribute(
+            [setId](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                setId(*view, static_cast<uint32_t>(std::clamp(v, 0.0, 4294967295.0)));
                 return Valdi::Void();
             },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
-                view->optical().foil_pattern = kUnset.foil_pattern;
-                view->setNeedsDisplay();
-            }));
-    binder.bindColorAttribute(
-        STRING_LITERAL("foilTint"),
+            [setId](const Valdi::Ref<Layer>& view, const AttributeContext&) { setId(*view, 0u); }));
+    bindFloat(binder, "effectTime", &SkipOpticalState::effect_time);
+    bindAnimatedFloat(binder, "effectSpeed", &SkipOpticalState::effect_speed);
+
+    // The parameters by where they are, as numbers and as colours. Which name of a package is where
+    // is known to the component generated for it (tools/gen_effects.mjs).
+    auto& strings = Valdi::StringCache::getGlobal();
+    for (uint32_t i = 0; i < valdi_glass::kEffectParamVectors * 4; ++i) {
+        const auto name = strings.makeString("effectParam" + std::to_string(i));
+        const auto apply = [name, i](Layer& layer, float value, const AttributeContext& ctx) {
+            const auto at = [i](SkipOpticalState& opt) -> float& {
+                auto& v = opt.effect_params[i / 4];
+                switch (i % 4) {
+                    case 0: return v.r;
+                    case 1: return v.g;
+                    case 2: return v.b;
+                    default: return v.a;
+                }
+            };
+            animateOrSetFloatAt(layer, name, at, value, ctx);
+        };
+        binder.bindDoubleAttribute(
+            name,
+            false,
+            makeDoubleAttribute(
+                [apply](const Valdi::Ref<Layer>& view, const double& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                    apply(*view, static_cast<float>(v), ctx);
+                    return Valdi::Void();
+                },
+                [apply](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) { apply(*view, 0.0f, ctx); }));
+    }
+    for (uint32_t i = 0; i < valdi_glass::kEffectParamVectors; ++i) {
+        const auto name = strings.makeString("effectColor" + std::to_string(i));
+        const auto apply = [name, i](Layer& layer, valdi_glass::Vec4 value, const AttributeContext& ctx) {
+            animateOrSetVec4At(
+                layer, name, [i](SkipOpticalState& opt) -> valdi_glass::Vec4& { return opt.effect_params[i]; }, value, ctx);
+        };
+        binder.bindColorAttribute(
+            name,
+            false,
+            makeColorAttribute(
+                [apply](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                    apply(*view, valdiPackedColorToLinear(v), ctx);
+                    return Valdi::Void();
+                },
+                [apply](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) { apply(*view, valdi_glass::Vec4{}, ctx); }));
+    }
+}
+
+EffectImageLayerClass::EffectImageLayerClass(const Ref<Resources>& resources, const Ref<LayerClass>& parentClass, const char* className)
+    : ILayerClass(resources, className, className, parentClass, false) {}
+
+Valdi::Ref<Layer> EffectImageLayerClass::instantiate() {
+    return makeLayer<EffectImageLayer>(getResources());
+}
+
+void EffectImageLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
+    binder.bindAssetAttributes(snap::valdi_core::AssetOutputType::ImageSnapDrawing);
+    binder.bindIntAttribute(
+        STRING_LITERAL("effectImageSlot"),
         false,
-        makeColorAttribute(
-            [](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
-                animateOrSetVec4(*view, "foilTint", &SkipOpticalState::foil_tint, valdiPackedColorToLinear(v), ctx);
+        makeIntAttribute(
+            [](const Valdi::Ref<Layer>& view, const int64_t& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                if (v < 0 || v >= static_cast<int64_t>(valdi_glass::kEffectImages)) return Valdi::Error("An effect has no such image");
+                static_cast<EffectImageLayer&>(*view).setSlot(static_cast<uint32_t>(v));
                 return Valdi::Void();
             },
-            [](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
-                animateOrSetVec4(*view, "foilTint", &SkipOpticalState::foil_tint, kUnset.foil_tint, ctx);
-            }));
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) { static_cast<EffectImageLayer&>(*view).setSlot(0); }));
 }
 
 VariableBlurLayerClass::VariableBlurLayerClass(const Ref<Resources>& resources,
@@ -922,7 +1638,8 @@ void registerSkipGlassLayerClasses(SnapDrawingViewManager& viewManager,
 
     viewManager.registerLayerClass(Valdi::makeShared<LightLayerClass>(resources, baseLayerClass, "ValdiLightView"));
     viewManager.registerLayerClass(Valdi::makeShared<AuroraLayerClass>(resources, baseLayerClass, "ValdiAuroraView"));
-    viewManager.registerLayerClass(Valdi::makeShared<FoilLayerClass>(resources, baseLayerClass, "ValdiFoilView"));
+    viewManager.registerLayerClass(Valdi::makeShared<EffectLayerClass>(resources, baseLayerClass, "ValdiEffectView"));
+    viewManager.registerLayerClass(Valdi::makeShared<EffectImageLayerClass>(resources, baseLayerClass, "ValdiEffectImageView"));
 
     // 4. VariableBlurLayerClass (+ aliases)
     viewManager.registerLayerClass(Valdi::makeShared<VariableBlurLayerClass>(resources, baseLayerClass, "ValdiVariableBlurView"));

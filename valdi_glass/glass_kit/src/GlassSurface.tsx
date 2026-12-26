@@ -3,12 +3,12 @@ import { GlassElementRef } from './GlassFocusKeys';
 import { PressableComponent } from './GlassPress';
 import {
   AuroraViewModel,
-  FoilViewModel,
   IceViewModel,
   JfaGlassViewModel,
   LiquidGlassViewModel,
   LightBeamViewModel,
   MeshGradientViewModel,
+  OpticalImageViewModel,
   OpticalViewModel,
   VariableBlurViewModel,
 } from './GlassAttributes';
@@ -22,7 +22,6 @@ const VARIABLE_BLUR_CLASS = 'ValdiVariableBlurView';
 const MESH_GRADIENT_CLASS = 'ValdiMeshGradientView';
 const LIGHT_BEAM_CLASS = 'ValdiLightView';
 const AURORA_CLASS = 'ValdiAuroraView';
-const FOIL_CLASS = 'ValdiFoilView';
 
 /** A plain container that can carry gradients, shadows and compositor layer routing. */
 export class OpticalView extends Component<OpticalViewModel> {
@@ -31,6 +30,13 @@ export class OpticalView extends Component<OpticalViewModel> {
     <custom-view iosClass={OPTICAL_CLASS} androidClass={OPTICAL_CLASS} macosClass={OPTICAL_CLASS} {...attributes}>
       <slot />
     </custom-view>;
+  }
+}
+
+/** An image view with hardware GPU CoreImage-style filters (`imageFilter`, `imageHalation`, `imageBloom`, `imageSharpen`, `imageGlitch`, `imageVignette`, `imageChroma`, `imageGrain`). */
+export class OpticalImage extends Component<OpticalImageViewModel> {
+  onRender(): void {
+    <image {...(this.viewModel as unknown as Record<string, unknown>)} />;
   }
 }
 
@@ -172,14 +178,6 @@ export class Aurora extends Component<AuroraViewModel> {
   onRender(): void {
     const { children, ...attributes } = this.viewModel;
     <custom-view iosClass={AURORA_CLASS} androidClass={AURORA_CLASS} macosClass={AURORA_CLASS} {...attributes} />;
-  }
-}
-
-/** A holographic foil over whatever is drawn before it. It takes no touches. */
-export class Foil extends Component<FoilViewModel> {
-  onRender(): void {
-    const { children, ...attributes } = this.viewModel;
-    <custom-view iosClass={FOIL_CLASS} androidClass={FOIL_CLASS} macosClass={FOIL_CLASS} {...attributes} />;
   }
 }
 

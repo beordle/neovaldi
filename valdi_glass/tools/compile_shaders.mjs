@@ -168,6 +168,8 @@ const mslParts = [
 ];
 
 for (const [group, inFile] of stageFiles.entries()) {
+  // The `effect` stage in valdi_glass.wgsl is a template instantiated per effect package (not standalone).
+  if (group === 'effect') continue;
   const outMetal = path.join(tmpDir, `${group}.metal`);
   execFileSync('naga', ['--metal-version', '2.4', inFile, outMetal], { stdio: 'inherit' });
   let msl = fs.readFileSync(outMetal, 'utf8');

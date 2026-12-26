@@ -1,4 +1,5 @@
-import { Foil, OpticalView } from 'glass_kit/src/GlassSurface';
+import { Foil } from 'glass_kit/src/GlassFoil';
+import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { Point } from '../liquid/LiquidGeometry';
@@ -85,7 +86,7 @@ export class FoilPack extends Component<FoilPackViewModel> {
   }
 
   private renderBody(): void {
-    const { note, foilSeed } = this.viewModel;
+    const { note, foilSeed, scale } = this.viewModel;
     const height = PACK.height - SEAL;
     <OpticalView
       key="foil"
@@ -103,7 +104,7 @@ export class FoilPack extends Component<FoilPackViewModel> {
       shadowOffsetY={14}
       shadowColor="rgba(0, 0, 0, 0.55)"
     >
-      <Foil key="clouds" position="absolute" left={0} top={0} width={PACK.width} height={height} foilPattern="cloud" foilGrain={96} foilStrength={0.85} foilSeed={foilSeed} />
+      <Foil key="clouds" position="absolute" left={0} top={0} width={PACK.width} height={height} foilPattern="cloud" foilGrain={96 * scale} foilStrength={0.85} foilSeed={foilSeed} />
       <layout key="words" position="absolute" left={0} top={0} width={PACK.width} height={height - 30} justifyContent="center" alignItems="center">
         <label value="八景" font={systemBoldFont(66)} color="#ffffff" />
         <label value="炫光卡包" font={systemBoldFont(19)} color="rgba(255, 255, 255, 0.92)" marginTop={2} />

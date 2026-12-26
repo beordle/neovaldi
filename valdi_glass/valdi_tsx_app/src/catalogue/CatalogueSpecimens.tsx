@@ -54,10 +54,16 @@ import {
   AuroraSpecimen,
   FOIL_SPECIMEN_HEIGHT,
   FoilSpecimen,
+  DISSOLVE_SPECIMEN_HEIGHT,
+  DissolveSpecimen,
+  FLUID_GRADIENT_SPECIMEN_HEIGHT,
+  FluidGradientSpecimen,
   ICE_SHEET_SPECIMEN_HEIGHT,
   IceSheetSpecimen,
   LIGHT_BEAM_SPECIMEN_HEIGHT,
   LightBeamSpecimen,
+  OPTICAL_IMAGE_SPECIMEN_HEIGHT,
+  OpticalImageSpecimen,
 } from './specimens/NatureSpecimens';
 import {
   GLASS_LOUPE_SLIDER_SPECIMEN_HEIGHT,
@@ -184,6 +190,27 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <AuroraSpecimen />;
+    },
+  },
+  FluidGradient: {
+    height: FLUID_GRADIENT_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <FluidGradientSpecimen />;
+    },
+  },
+  OpticalImage: {
+    height: OPTICAL_IMAGE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <OpticalImageSpecimen />;
+    },
+  },
+  Dissolve: {
+    height: DISSOLVE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <DissolveSpecimen />;
     },
   },
   LightBeam: {

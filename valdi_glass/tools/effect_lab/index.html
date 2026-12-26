@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>特效调试</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d9dce3, #30343d); --panel: light-dark(#fff, #1b1e25); --quiet: light-dark(#5c6370, #9aa1ae); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; background: light-dark(#f2f3f6, #121419); color: light-dark(#1a1d23, #eceef2); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 100vh; }
+  #stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; min-width: 0; }
+  canvas { max-width: 100%; border-radius: 8px; }
+  #panel { background: var(--panel); border-left: 1px solid var(--line); padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } #panel { border-left: 0; border-top: 1px solid var(--line); } }
+  h1 { font-size: 16px; margin: 0; }
+  label { display: grid; gap: 4px; }
+  .row { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .quiet { color: var(--quiet); font-size: 13px; }
+  output { font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; margin: 0; }
+  select, button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; }
+  select { background: var(--panel); }
+  button { cursor: pointer; }
+  pre { margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+  #problems { color: light-dark(#a3231a, #ff9c92); align-self: stretch; }
+  #problems:empty { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <section id="stage">
+    <pre id="problems" role="alert"></pre>
+    <canvas id="canvas"></canvas>
+    <div class="quiet" id="cost"></div>
+  </section>
+  <section id="panel">
+    <h1>特效调试</h1>
+    <label>特效<select id="effect"></select></label>
+    <div class="quiet" id="summary"></div>
+    <div id="controls" style="display: contents"></div>
+    <div class="row">
+      <button id="reset">恢复默认</button>
+      <button id="copy">复制代码</button>
+    </div>
+    <pre id="code"></pre>
+    <div class="quiet">保存 effect.wgsl 或 effect.json 后，这里会自动刷新。</div>
+  </section>
+</main>
+<script type="module" src="/lab.mjs"></script>
+</body>
+</html>

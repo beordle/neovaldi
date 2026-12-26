@@ -1,4 +1,4 @@
-import { FoilPattern } from 'glass_kit/src/GlassAttributes';
+import { FoilPattern } from 'glass_kit/src/GlassFoilPattern';
 import { CARD_PICTURES } from './cardPictures';
 
 /** A foil card of the made-up set. */

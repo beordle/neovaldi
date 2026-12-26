@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -90,11 +91,11 @@ struct alignas(16) QuadInstance {
     float radius;                      // with `corners`, see set_corners
     float squircle_n;                  // 2.0 = circular, ~4.0 = Apple continuous squircle
     float rotation = 0.0f;             // radians about the centre of the bounds
-    float edge_width;                  // Fill: the border's width, inside the outline. Glow, Beam: how far the light reaches outside it. Foil: 0
+    float edge_width;                  // Fill: the border's width, inside the outline. Glow, Beam: how far the light reaches outside it
     uint32_t clip_id;
     uint32_t flags = 0;                // bit field, see QuadFlags in scene_abi.hpp
     uint32_t corners = 0;
-    uint32_t _pad0 = 0;
+    float phase = 0.0f;                // EdgeLight animation phase in radians (0 = pointer-coupled)
 };
 
 // What a quad draws is stated once, by whoever builds the scene. The frame planner, the renderers
@@ -106,15 +107,6 @@ constexpr QuadMode quad_mode(const QuadInstance& q) {
 
 constexpr void set_quad_mode(QuadInstance& q, QuadMode mode) {
     q.flags = (q.flags & ~(kQuadModeMask << kQuadModeShift)) | (static_cast<uint32_t>(mode) << kQuadModeShift);
-}
-
-// Makes the quad a foil of `pattern`, whose grain is `grain` points across.
-constexpr void set_foil(QuadInstance& q, FoilPattern pattern, float grain, float seed) {
-    set_quad_mode(q, QuadMode::Foil);
-    q.flags = (q.flags & ~(kQuadPatternMask << kQuadPatternShift)) | (static_cast<uint32_t>(pattern) << kQuadPatternShift);
-    q.fill2_r = grain;
-    q.fill2_g = seed;
-    q.edge_width = 0.0f;
 }
 
 struct alignas(16) ShadowInstance {
@@ -151,7 +143,7 @@ struct alignas(16) PolySpriteInstance {
     float rotation = 0.0f;
     uint32_t atlas_serial = 0;         // as on MonoSpriteInstance, or the id of an image texture; 0 with an external texture
     uint32_t corners = 0;
-    uint32_t _pad0 = 0;
+    uint32_t flags = 0;
 };
 
 // Liquid Glass region rendered via the Apple 26 Two-Layer Sandwich RGBA16F pipeline:
@@ -295,6 +287,31 @@ struct alignas(16) GradientInstance {
 
 inline constexpr uint32_t kMaxGradientStops = 8;
 
+// A box filled by the shader of an effect package (valdi_glass/effects). The engine cuts it to its
+// corners and clips and fades it; the effect says only what colour a point of it is.
+struct alignas(16) EffectInstance {
+    float x, y, w, h;
+    float params[8][4];                // laid out as the package's generated code reads them
+    float radius = 0.0f;               // with `corners`
+    float squircle_n = 4.0f;
+    float rotation = 0.0f;             // radians about the centre of the bounds
+    float opacity = 1.0f;
+    uint32_t clip_id = 0;
+    uint32_t corners = 0;
+    uint32_t effect = 0;               // the id of the package, the hash of its name (tools/gen_effects.mjs)
+    float time_sec = 0.0f;
+    // For each of its images, what of the texture covers the bounds: u0, v0, u1, v1.
+    float image_places[2][4];
+    // Which picture is there, as on PolySpriteInstance; 0 while there is none.
+    uint32_t image_serial = 0;
+    uint32_t image2_serial = 0;
+    uint32_t _pad0 = 0;
+    uint32_t _pad1 = 0;
+};
+
+inline constexpr uint32_t kEffectParamVectors = 8;
+inline constexpr uint32_t kEffectImages = 2;
+
 // One clip of a chain. A point is inside clip `i` when it is inside the rounded rectangle of
 // `i` and of every clip reached by following `parent`; clip 0 is the viewport and ends the chain.
 // The shader follows at most kMaxClipChainDepth links, and GlassScene::push_child_clip never
@@ -326,13 +343,15 @@ struct DrawBatch {
     uint32_t count;
     uint64_t texture_id = 0; // Optional ExternalTexture ID for BatchKind::PolySprite
     CompositorLayer layer = CompositorLayer::Content;
-    // For BatchKind::PolySprite: the texture of a single image (ImageTextures::Texture::id), 0 for
+    // For BatchKind::PolySprite and the first image of BatchKind::Effect: the texture of a single image (ImageTextures::Texture::id), 0 for
     // the colour atlas. Unlike an external texture it never changes, and its instances state it as
     // their atlas_serial, so what was drawn from it can be kept.
     uint32_t image_texture = 0;
     // What fades as one with the batches of the same group beside it, 0 for none
     // (GlassScene::begin_group).
     uint32_t group = 0;
+    // The same as image_texture for the second image of BatchKind::Effect.
+    uint32_t image2_texture = 0;
 };
 
 // The colour of the surface along its top and its bottom edge, for what a host paints beside the
@@ -369,6 +388,7 @@ struct GlassScene {
     std::vector<VariableBlurInstance> var_blurs;
     std::vector<MeshGradientInstance> mesh_grads;
     std::vector<GradientInstance> gradients;
+    std::vector<EffectInstance> effects;
     std::vector<DrawBatch> batches;
     // How the picture of a group is drawn: how opaque, and blurred over how many points (0: sharp).
     struct GroupLook {
@@ -416,6 +436,8 @@ struct GlassScene {
     void push_jfa_glass(const JfaGlassInstance& jg);
     void push_mesh_gradient(const MeshGradientInstance& mg);
     void push_gradient(const GradientInstance& g);
+    // `images` are the textures its images are in (ImagePlace::texture).
+    void push_effect(const EffectInstance& e, const std::array<uint32_t, kEffectImages>& images = {});
     // What is pushed between the two fades as one: it is drawn as if it were opaque and the picture
     // of it is what gets `opacity`, so that what lies under something in the group does not show
     // through it. Whoever pushes leaves that opacity out of the instances. Groups do not nest.

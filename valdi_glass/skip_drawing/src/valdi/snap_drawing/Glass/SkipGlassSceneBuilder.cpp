@@ -19,6 +19,7 @@
 #include "valdi_core/cpp/Utils/LoggerUtils.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <span>
@@ -452,8 +453,21 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     g.vel_y = opt.vel_y;
     // What a glass is made of follows the size it was laid out at, so that it does not turn into
     // another material partway through being scaled.
+    const uint32_t rippleQ = static_cast<uint32_t>(std::round(std::clamp(opt.glass_ripple, 0.0f, 1.0f) * 63.0f)) & valdi_glass::kGlassRippleMask;
+    const uint32_t bloomGloom = opt.glass_noir ? 3u : (opt.glass_bloom ? 1u : (opt.glass_gloom ? 2u : 0u));
     g.flags = valdi_glass::pack_glass_flags(opt.material_flags, mode, isNested) |
-                  valdi_glass::glass_magnitude_flags(bounds.w, bounds.h, g.edr_specular_gain);
+                  valdi_glass::glass_magnitude_flags(bounds.w, bounds.h, g.edr_specular_gain) |
+                  (opt.glass_no_bleed ? valdi_glass::kGlassNoBleedBit : 0u) |
+                  (opt.glass_conic_specular ? valdi_glass::kGlassConicSpecularBit : 0u) |
+                  (opt.glass_motion_blur ? valdi_glass::kGlassMotionBlurBit : 0u) |
+                  (rippleQ << valdi_glass::kGlassRippleShift) |
+                  ((bloomGloom & valdi_glass::kGlassBloomGloomMask) << valdi_glass::kGlassBloomGloomShift) |
+                  ((opt.glass_distort & valdi_glass::kGlassDistortMask) << valdi_glass::kGlassDistortShift) |
+                  ((opt.glass_mosaic & valdi_glass::kGlassMosaicMask) << valdi_glass::kGlassMosaicShift) |
+                  (opt.glass_zoom_blur ? valdi_glass::kGlassZoomBlurBit : 0u) |
+                  (opt.glass_chromatic_rim ? valdi_glass::kGlassChromaticRimBit : 0u) |
+                  (opt.glass_fluted ? valdi_glass::kGlassFlutedBit : 0u) |
+                  (opt.glass_thermal ? valdi_glass::kGlassThermalBit : 0u);
     g.clip_id = clipId;
     return g;
 }
@@ -652,7 +666,28 @@ struct DrawnLayer {
           // This is where the mode of the glass is decided, from what the surface asked for and
           // where it sits.
           mode(valdi_glass::place_glass_surface(opt.is_lens(), place.glassDepth > 0)),
-          quadFlags(opt.keycap ? valdi_glass::kQuadKeycapBit : 0u) {
+          quadFlags((opt.keycap ? valdi_glass::kQuadKeycapBit : 0u) |
+                    (opt.inner_shadow ? valdi_glass::kQuadInnerShadowBit : 0u) |
+                    (opt.inner_glow ? valdi_glass::kQuadInnerGlowBit : 0u) |
+                    (opt.bevel_emboss ? valdi_glass::kQuadBevelEmbossBit : 0u) |
+                    (opt.smooth_emboss ? valdi_glass::kQuadSmoothEmbossBit : 0u) |
+                    (opt.inner_bevel_emboss ? valdi_glass::kQuadInnerBevelEmbossBit : 0u) |
+                    (opt.emboss_colorize ? valdi_glass::kQuadEmbossColorizeBit : 0u) |
+                    (opt.brushed_metal ? valdi_glass::kQuadBrushedMetalBit : 0u) |
+                    (opt.conic_gradient ? valdi_glass::kQuadConicGradientBit : 0u) |
+                    (opt.lens_flare ? valdi_glass::kQuadLensFlareBit : 0u) |
+                    (opt.spot_vignette ? valdi_glass::kQuadSpotVignetteBit : 0u) |
+                    (opt.atmosphere_glow ? valdi_glass::kQuadAtmosphereBit : 0u) |
+                    ((static_cast<uint32_t>(std::round(std::clamp(opt.dissolve, 0.0f, 1.0f) * 15.0f)) & valdi_glass::kQuadDissolveMask) << valdi_glass::kQuadDissolveShift) |
+                    (((opt.page_fold != 0u ? opt.page_fold : (opt.tap_ripple > 0.001f ? 3u : 0u)) & valdi_glass::kQuadPageFoldMask) << valdi_glass::kQuadPageFoldShift) |
+                    (opt.sunbeams ? valdi_glass::kQuadSunbeamsBit : 0u) |
+                    ((opt.surface_material & valdi_glass::kQuadSurfaceMaterialMask) << valdi_glass::kQuadSurfaceMaterialShift) |
+                    (opt.film_halation ? valdi_glass::kQuadFilmHalationBit : 0u) |
+                    (opt.crt_scanline ? valdi_glass::kQuadCrtScanlineBit : 0u) |
+                    (opt.halftone_dots ? valdi_glass::kQuadHalftoneDotsBit : 0u) |
+                    (opt.glitch_chroma ? valdi_glass::kQuadGlitchChromaBit : 0u) |
+                    (opt.gold_leaf ? valdi_glass::kQuadGoldLeafBit : 0u) |
+                    (opt.edge_light ? (static_cast<uint32_t>(valdi_glass::QuadMode::EdgeLight) << valdi_glass::kQuadModeShift) : 0u)) {
         // Glass, a mesh gradient and a progressive blur are drawn upright
         // (LayerSpace::place_upright), and the shadow and the border of such a layer go with it. Where
         // it was turned, it is upright in a plane that is turned (SceneWriter::drawLayer).
@@ -749,7 +784,7 @@ private:
     void drawMeshGradient(const DrawnLayer& d);
     void drawVariableBlur(const DrawnLayer& d);
     void drawAurora(const DrawnLayer& d);
-    void drawFoil(const DrawnLayer& d);
+    void drawEffect(const DrawnLayer& d);
     void drawExternalTexture(const DrawnLayer& d);
     void drawContent(const DrawnLayer& d);
     void drawImage(const DrawnLayer& d, const ImageLayer& imageLayer);
@@ -833,6 +868,8 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
     Place inside = at;
     if (clips) inside.clip = clipToBox(layer, at);
     if (d.isGlass || d.opt.kind == SkipOpticalKind::VariableBlur) ++inside.glassDepth;
+    // A glass on an effect shows the effect, not what the glass the effect is on shows.
+    if (d.opt.kind == SkipOpticalKind::Effect) inside.glassDepth = 0;
     drawChildren(layer, inside);
 
     if (!culled) {
@@ -859,9 +896,15 @@ void SceneWriter::drawChildren(Layer& parent, const Place& inside) {
     const auto fuses = [tilted](Layer* kid) {
         return !tilted && kid != nullptr && kid->isVisible() && kid->optical().kind == SkipOpticalKind::LiquidGlass && kid->optical().merge_group > 0;
     };
+    const bool inEffect = parent.optical().kind == SkipOpticalKind::Effect;
     const size_t count = parent.getChildrenSize();
     for (size_t i = 0; i < count;) {
         const auto kid = parent.getChild(i);
+        // Its images are for the effect to draw (drawEffect).
+        if (inEffect && dynamic_cast<const EffectImageLayer*>(kid.get()) != nullptr) {
+            ++i;
+            continue;
+        }
         if (!fuses(kid.get())) {
             if (kid != nullptr) drawLayer(*kid, inside);
             ++i;
@@ -989,7 +1032,7 @@ uint32_t SceneWriter::drawSurface(const DrawnLayer& d) {
         case SkipOpticalKind::ExternalTexture: drawExternalTexture(d); break;
         case SkipOpticalKind::Light: emitLight(d.opt, d.at.space, d.bounds, d.at.opacity, d.at.clip, _scene); break;
         case SkipOpticalKind::Aurora: drawAurora(d); break;
-        case SkipOpticalKind::Foil: drawFoil(d); break;
+        case SkipOpticalKind::Effect: drawEffect(d); break;
         default: drawBox(d); break;
     }
     return 0;
@@ -1011,11 +1054,25 @@ void SceneWriter::drawBox(const DrawnLayer& d) {
             _scene.push_gradient(g);
         }
     }
+    // CoreUI CUIOuterGlowKernel: emit a Gaussian outer glow pass behind the fill/border when `outerGlow` is set.
+    if (d.opt.outer_glow) {
+        auto glow = d.box();
+        glow.flags = static_cast<uint32_t>(valdi_glass::QuadMode::Glow) << valdi_glass::kQuadModeShift;
+        if (d.hasBorder()) {
+            setEdge(glow, snapColorToLinear(layer.getBorderColor(), d.at.opacity),
+                    d.at.space.length(std::max(static_cast<float>(layer.getBorderWidth()) * 2.5f, 8.0f)));
+        } else {
+            setEdge(glow, {0.86f, 0.93f, 1.0f, 0.65f * d.at.opacity}, d.at.space.length(12.0f));
+        }
+        _scene.push_quad(glow);
+    }
     // A fill may begin with nothing and end in a colour.
     const bool endsInFill = d.opt.has_bg_end && d.opt.bg_color_end.a > 0.0f;
     const bool hasFill = !gradient.hasGradient() && (layer.getBackgroundColor().getAlpha() > 0 || endsInFill);
-    if (!hasFill && !d.hasBorder()) return;
+    const bool isEdgeLight = d.opt.edge_light;
+    if (!hasFill && !d.hasBorder() && !isEdgeLight) return;
     auto q = d.box();
+    q.phase = (d.opt.page_fold == 0u && d.opt.tap_ripple > 0.001f) ? std::clamp(d.opt.tap_ripple, 0.0f, 1.0f) : d.opt.edge_light_phase;
     if (d.opt.diagonal_gradient) q.flags |= valdi_glass::kQuadDiagonalGradientBit;
     if (hasFill) {
         const auto start = snapColorToLinear(layer.getBackgroundColor(), d.at.opacity);
@@ -1025,8 +1082,19 @@ void SceneWriter::drawBox(const DrawnLayer& d) {
             end.a *= d.at.opacity;
         }
         setFill(q, start, end);
+    } else if (isEdgeLight) {
+        // Default Apple Intelligence tri-color ribbon (violet -> magenta -> cyan) when caller omits fill colors.
+        setFill(q, {0.26f, 0.11f, 0.92f, d.at.opacity}, {0.90f, 0.16f, 0.48f, d.at.opacity});
     }
-    if (d.hasBorder()) d.addBorder(q);
+    if (d.hasBorder()) {
+        d.addBorder(q);
+    } else if (layer.getBorderColor().getAlpha() > 0) {
+        // Carry borderColor as edge_color tint for optical shaders (conicGradient, embossColorize,
+        // innerGlow, dissolve, sunbeams) while keeping edge_width = 0 so no outline is stroked.
+        setEdge(q, snapColorToLinear(layer.getBorderColor(), d.at.opacity), 0.0f);
+    } else if (isEdgeLight) {
+        setEdge(q, {0.04f, 0.52f, 0.94f, d.at.opacity}, d.at.space.length(10.0f));
+    }
     _scene.push_quad(q);
 }
 
@@ -1038,6 +1106,59 @@ void SceneWriter::drawAurora(const DrawnLayer& d) {
     aurora.touch = d.at.space.point({d.opt.aurora_touch_x, d.opt.aurora_touch_y});
     aurora.pull = std::clamp(d.opt.aurora_pull, 0.0f, 1.0f);
     valdi_glass::push_light(_scene, valdi_glass::aurora_curtain(aurora), valdi_glass::aurora_waist(aurora), d.at.clip);
+}
+
+void SceneWriter::drawEffect(const DrawnLayer& d) {
+    const auto& opt = d.opt;
+    if (opt.effect_id == 0) return;
+    valdi_glass::EffectInstance e{};
+    valdi_glass::set_place(e, d.surface);
+    valdi_glass::set_corners(e, d.corners);
+    e.squircle_n = opt.squircle_n;
+    e.opacity = d.at.opacity;
+    e.clip_id = d.at.clip;
+    e.effect = opt.effect_id;
+    e.time_sec = opt.effect_time;
+    for (uint32_t i = 0; i < valdi_glass::kEffectParamVectors; ++i) {
+        const auto& v = opt.effect_params[i];
+        e.params[i][0] = v.r;
+        e.params[i][1] = v.g;
+        e.params[i][2] = v.b;
+        e.params[i][3] = v.a;
+    }
+    std::array<uint32_t, valdi_glass::kEffectImages> textures{};
+    for (size_t i = 0; i < d.layer.getChildrenSize(); ++i) {
+        const auto child = d.layer.getChild(i);
+        const auto* source = dynamic_cast<const EffectImageLayer*>(child.get());
+        if (source == nullptr || source->getImage() == nullptr || source->getImage()->getSkValue() == nullptr) continue;
+        const auto& image = *source->getImage()->getSkValue();
+        // It covers the effect, cut where it reaches past it.
+        const Rect fit = Rect::makeXYWH(0, 0, d.w, d.h)
+                             .makeFittingSize(Size::make(static_cast<Scalar>(image.width()), static_cast<Scalar>(image.height())),
+                                              FittingSizeModeCenterScaleFill);
+        if (fit.width() <= 0.0f || fit.height() <= 0.0f) continue;
+        const auto shown = d.at.space.place({fit.x(), fit.y(), fit.width(), fit.height()});
+        auto picture =
+            _atlas.place_image(imageSource(image), shown.box.w * _scene.scale_factor, shown.box.h * _scene.scale_factor);
+        if (!picture) continue;
+        const float du = (picture->u1 - picture->u0) / fit.width(), dv = (picture->v1 - picture->v0) / fit.height();
+        const float left = picture->u0 - fit.x() * du, top = picture->v0 - fit.y() * dv;
+        picture->u0 = left;
+        picture->v0 = top;
+        picture->u1 = left + d.w * du;
+        picture->v1 = top + d.h * dv;
+        if (source->shouldFlip()) std::swap(picture->u0, picture->u1);
+        valdi_glass::mirror_picture(*picture, d.at.space);
+        const uint32_t slot = source->getSlot();
+        auto& place = e.image_places[slot];
+        place[0] = picture->u0;
+        place[1] = picture->v0;
+        place[2] = picture->u1;
+        place[3] = picture->v1;
+        (slot == 0 ? e.image_serial : e.image2_serial) = picture->atlas_serial;
+        textures[slot] = picture->texture;
+    }
+    _scene.push_effect(e, textures);
 }
 
 void SceneWriter::drawJfaGlass(const DrawnLayer& d) {
@@ -1110,16 +1231,6 @@ void SceneWriter::drawVariableBlur(const DrawnLayer& d) {
     _scene.push_variable_blur(vb);
 }
 
-void SceneWriter::drawFoil(const DrawnLayer& d) {
-    auto foil = d.box();
-    valdi_glass::Vec4 tint = d.opt.foil_tint;
-    tint.a *= std::clamp(d.opt.foil_strength, 0.0f, 1.0f) * d.at.opacity;
-    if (tint.a <= 0.001f) return;
-    setFill(foil, tint);
-    valdi_glass::set_foil(foil, d.opt.foil_pattern, d.at.space.length(d.opt.foil_grain), d.opt.foil_seed);
-    _scene.push_quad(foil);
-}
-
 void SceneWriter::drawExternalTexture(const DrawnLayer& d) {
     const auto& texture = d.opt.external_texture;
     valdi_glass::PolySpriteInstance ps{};
@@ -1134,6 +1245,14 @@ void SceneWriter::drawExternalTexture(const DrawnLayer& d) {
     ps.opacity = texture.opacity * d.at.opacity;
     ps.squircle_n = d.opt.squircle_n;
     ps.clip_id = d.at.clip;
+    ps.flags = ((d.opt.image_filter & valdi_glass::kPolySpriteFilterMask) << valdi_glass::kPolySpriteFilterShift) |
+               (d.opt.image_vignette ? valdi_glass::kPolySpriteVignetteBit : 0u) |
+               (d.opt.image_chroma ? valdi_glass::kPolySpriteChromaBit : 0u) |
+               (d.opt.image_grain ? valdi_glass::kPolySpriteGrainBit : 0u) |
+               (d.opt.image_halation ? valdi_glass::kPolySpriteHalationBit : 0u) |
+               (d.opt.image_bloom ? valdi_glass::kPolySpriteBloomBit : 0u) |
+               (d.opt.image_sharpen ? valdi_glass::kPolySpriteSharpenBit : 0u) |
+               (d.opt.image_glitch ? valdi_glass::kPolySpriteGlitchBit : 0u);
     _scene.push_poly_sprite(ps, texture.texture_id);
 }
 
@@ -1169,6 +1288,14 @@ void SceneWriter::drawImage(const DrawnLayer& d, const ImageLayer& imageLayer) {
     valdi_glass::set_corners(ps, d.corners);
     ps.squircle_n = d.opt.squircle_n;
     ps.clip_id = overflows ? clipToBox(d.layer, d.at) : d.at.clip;
+    ps.flags = ((d.opt.image_filter & valdi_glass::kPolySpriteFilterMask) << valdi_glass::kPolySpriteFilterShift) |
+               (d.opt.image_vignette ? valdi_glass::kPolySpriteVignetteBit : 0u) |
+               (d.opt.image_chroma ? valdi_glass::kPolySpriteChromaBit : 0u) |
+               (d.opt.image_grain ? valdi_glass::kPolySpriteGrainBit : 0u) |
+               (d.opt.image_halation ? valdi_glass::kPolySpriteHalationBit : 0u) |
+               (d.opt.image_bloom ? valdi_glass::kPolySpriteBloomBit : 0u) |
+               (d.opt.image_sharpen ? valdi_glass::kPolySpriteSharpenBit : 0u) |
+               (d.opt.image_glitch ? valdi_glass::kPolySpriteGlitchBit : 0u);
     _scene.push_image_sprite(ps, picture->texture);
 }
 

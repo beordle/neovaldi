@@ -103,6 +103,18 @@ protected:
         return layer;
     }
 
+    // An image for `effect` to read.
+    Ref<EffectImageLayer> effectImage(const Ref<Layer>& effect, uint32_t slot, int pixelWidth, int pixelHeight) {
+        const auto image = picture(effect, 0, 0, 1, 1, pixelWidth, pixelHeight);
+        image->removeFromParent();
+        auto layer = makeLayer<EffectImageLayer>(_resources);
+        layer->setFrame(Rect::makeXYWH(0, 0, 100, 50));
+        layer->setImage(image->getImage());
+        layer->setSlot(slot);
+        effect->addChild(layer);
+        return layer;
+    }
+
     // How wide the texture is that a scene's one picture is drawn from; 0 for the atlas.
     uint32_t textureWidth(const GlassScene& scene) const {
         for (const auto& batch : scene.batches) {
@@ -113,6 +125,15 @@ protected:
             }
         }
         return 0;
+    }
+
+    Ref<EffectLayer> effect(const Ref<Layer>& parent, float x, float y, float w, float h) {
+        auto layer = makeLayer<EffectLayer>(_resources);
+        layer->setFrame(Rect::makeXYWH(x, y, w, h));
+        layer->optical().effect_id = 0xDEADBEEFu;
+        layer->optical().effect_speed = 1.0f;
+        parent->addChild(layer);
+        return layer;
     }
 
     GlassScene build() {
@@ -409,24 +430,6 @@ TEST_F(SkipGlassSceneBuilderTests, AFillMayBeginWithNothing) {
     EXPECT_NEAR(scene.quads[0].fill2_a, 0.8f, 1e-4f);
 }
 
-TEST_F(SkipGlassSceneBuilderTests, AFoilLiesInThePlaneItsLayerIsTiltedIn) {
-    auto foil = makeLayer<FoilLayer>(_resources);
-    foil->setFrame(Rect::makeXYWH(20, 20, 100, 140));
-    foil->optical().tilt_y = 20.0f;
-    foil->optical().foil_pattern = valdi_glass::FoilPattern::Rings;
-    foil->optical().foil_strength = 0.5f;
-    _content->addChild(foil);
-    const auto scene = build();
-    ASSERT_EQ(scene.quads.size(), 1u);
-    const auto& q = scene.quads[0];
-    EXPECT_EQ(valdi_glass::quad_mode(q), valdi_glass::QuadMode::Foil);
-    EXPECT_EQ((q.flags >> valdi_glass::kQuadPatternShift) & valdi_glass::kQuadPatternMask, 4u);
-    EXPECT_NEAR(q.fill_a, 0.5f, 1e-4f);
-    EXPECT_TRUE(scene.in_plane(q.clip_id));
-    foil->optical().foil_strength = 0.0f;
-    EXPECT_TRUE(build().quads.empty());
-}
-
 // Glass stretches with the speed it crosses the screen at, unless it is rigid.
 TEST_F(SkipGlassSceneBuilderTests, RigidGlassKeepsItsShapeAsItMoves) {
     auto drop = glass(_content, 0, 100, 100, 60);
@@ -523,6 +526,124 @@ TEST_F(SkipGlassSceneBuilderTests, EveryCornerKeepsItsOwnRadius) {
     // Mirrored, left and right change places; the box stays upright.
     card->setScaleX(-1);
     check({10, 20, 5, 0});
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AnEffectIsDrawnWhereItsLayerIsWithWhatItWasGiven) {
+    auto turned = box(_content, 50, 60, 200, 200);
+    turned->setRotation(kQuarterTurn / 3.0f);
+    auto layer = effect(turned, 10, 20, 100, 50);
+    layer->setOpacity(0.5f);
+    layer->optical().effect_time = 3.0f;
+    layer->optical().effect_params[5] = {1.0f, 2.0f, 3.0f, 4.0f};
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.effects.size());
+    const auto& e = scene.effects[0];
+    expectDrawnWhereTheLayerIs(placeOf(e), layer);
+    EXPECT_EQ(0xDEADBEEFu, e.effect);
+    EXPECT_FLOAT_EQ(3.0f, e.time_sec);
+    EXPECT_FLOAT_EQ(0.5f, e.opacity);
+    EXPECT_FLOAT_EQ(2.0f, e.params[5][1]);
+    EXPECT_FLOAT_EQ(4.0f, e.params[5][3]);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AnEffectReadsItsImagesAndTheyAreNotDrawnBesides) {
+    auto layer = effect(_content, 0, 20, 400, 200);
+    // One is a square in the atlas, of which a band covers the effect; the other has a texture of its
+    // own, and what covers the effect is the middle of it.
+    effectImage(layer, 1, 64, 64);
+    effectImage(layer, 0, 1600, 400);
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.batches.size());
+    ASSERT_EQ(1u, scene.effects.size());
+    EXPECT_TRUE(scene.poly_sprites.empty());
+    const auto& e = scene.effects[0];
+    const auto& batch = scene.batches[0];
+    EXPECT_NE(0u, e.image_serial);
+    EXPECT_NE(0u, e.image2_serial);
+    EXPECT_NE(e.image_serial, e.image2_serial);
+
+    EXPECT_NE(0u, batch.image_texture);
+    EXPECT_FLOAT_EQ(0.25f, e.image_places[0][0]);
+    EXPECT_FLOAT_EQ(0.0f, e.image_places[0][1]);
+    EXPECT_FLOAT_EQ(0.75f, e.image_places[0][2]);
+    EXPECT_FLOAT_EQ(1.0f, e.image_places[0][3]);
+
+    EXPECT_EQ(0u, batch.image2_texture);
+    const float atlas = static_cast<float>(valdi_glass::TextAtlas::kColorAtlasSize);
+    EXPECT_NEAR(64.0f / atlas, e.image_places[1][2] - e.image_places[1][0], 1e-5f);
+    EXPECT_NEAR(32.0f / atlas, e.image_places[1][3] - e.image_places[1][1], 1e-5f);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AnEffectWithoutItsImageIsStillDrawn) {
+    auto layer = effect(_content, 10, 20, 100, 50);
+    auto empty = makeLayer<EffectImageLayer>(_resources);
+    empty->setFrame(Rect::makeXYWH(0, 0, 100, 50));
+    layer->addChild(empty);
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.effects.size());
+    EXPECT_EQ(0u, scene.effects[0].image_serial);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AGlassOnAnEffectIsNotNestedInTheGlassTheEffectIsOn) {
+    auto card = glass(_content, 0, 0, 300, 300);
+    auto picture = effect(card, 20, 20, 200, 200);
+    glass(picture, 40, 40, 50, 50);
+    glass(card, 240, 240, 40, 40);
+    const auto scene = build();
+    // The frosted glass beside the effect, on the card alone, is a flat platter and not a glass.
+    ASSERT_EQ(2u, scene.glasses.size());
+    EXPECT_FLOAT_EQ(50.0f, scene.glasses[1].w);
+    EXPECT_EQ(0u, scene.glasses[1].flags & valdi_glass::kGlassNestedBit);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AnEffectMovesOnAndAsksForFramesOnlyWhileItCanBeSeen) {
+    auto window = box(_content, 0, 0, 100, 100);
+    window->setClipsToBounds(true);
+    auto layer = effect(window, 0, 0, 50, 50);
+    auto& opt = layer->optical();
+    opt.effect_speed = 2.0f;
+    const auto step = [this](double seconds) { return _root->stepFrameDirect(TimePoint(100.0 + seconds)); };
+    step(0.0);
+    EXPECT_TRUE(step(0.01));
+    EXPECT_FLOAT_EQ(0.02f, opt.effect_time);
+    // Nothing drew for a while: it goes on from about where it was.
+    EXPECT_TRUE(step(10.0));
+    EXPECT_NEAR(0.22f, opt.effect_time, 1e-4f);
+
+    // Scrolled out of the box it is cut to, though still over the surface.
+    layer->setFrame(Rect::makeXYWH(120, 0, 50, 50));
+    step(10.02);
+    EXPECT_FALSE(step(10.04));
+    EXPECT_NEAR(0.22f, opt.effect_time, 1e-4f);
+
+    layer->setFrame(Rect::makeXYWH(0, 0, 50, 50));
+    EXPECT_TRUE(step(10.06));
+    EXPECT_NEAR(0.22f, opt.effect_time, 1e-4f);
+    EXPECT_TRUE(step(10.07));
+    EXPECT_NEAR(0.24f, opt.effect_time, 1e-4f);
+
+    opt.effect_speed = 0.0f;
+    step(10.08);
+    EXPECT_FALSE(step(10.09));
+    EXPECT_NEAR(0.24f, opt.effect_time, 1e-4f);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AnEffectOnATiltedWallMovesOnWhereTheWallIsSeen) {
+    // The wall is far wider than the surface. Tilted, its end is drawn towards the middle, into sight.
+    auto wall = box(_content, -1000, 0, 2400, 800);
+    auto layer = effect(wall, 1450, 300, 100, 100);
+    const auto step = [this](double seconds) { return _root->stepFrameDirect(TimePoint(100.0 + seconds)); };
+    step(0.0);
+    step(0.01);
+    EXPECT_FALSE(step(0.02));
+    EXPECT_FLOAT_EQ(0.0f, layer->optical().effect_time);
+    wall->optical().tilt_y = 60.0f;
+    step(0.03);
+    EXPECT_TRUE(step(0.04));
+    EXPECT_NEAR(0.01f, layer->optical().effect_time, 1e-4f);
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.effects.size());
+    EXPECT_TRUE(scene.in_plane(scene.effects[0].clip_id));
 }
 
 TEST_F(SkipGlassSceneBuilderTests, AGradientRunsWhereItIsToldToAndKeepsEveryStop) {

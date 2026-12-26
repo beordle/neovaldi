@@ -579,6 +579,21 @@ TEST(FramePlan, ANestedGlassStaysInTheSpanOfTheOverlappingGlassAroundIt) {
     }));
 }
 
+TEST(FramePlan, AGlassOverAnEffectSeesItAndOneBesideItDoesNot) {
+    const auto readsOf = [](float x) {
+        GlassScene scene = emptyScene();
+        pushWallpaper(scene);
+        scene.active_layer = CompositorLayer::Content;
+        EffectInstance e{};
+        e.x = 20; e.y = 20; e.w = 100; e.h = 100;
+        scene.push_effect(e);
+        pushGlassCard(scene, glassAt(x, 40, 50, 50));
+        return countOf(planOf(scene), "copy Scene>Local.0");
+    };
+    EXPECT_EQ(readsOf(40), 1u);
+    EXPECT_EQ(readsOf(250), 0u);
+}
+
 TEST(FramePlan, OverlayGlassesOverOneAnotherShareTheOverlayCapture) {
     GlassScene scene = emptyScene();
     pushContentDot(scene);
@@ -1618,6 +1633,46 @@ TEST(FramePlanRetained, AQuadBatchThatChangesPipelineIsRedrawnWhole) {
     FramePlanner onePipeline;
     planOf(onePipeline, scene(0.0f), keeping());
     EXPECT_EQ(only(planOf(onePipeline, scene(1.0f), keeping()), {"damage"}), (Lines{"damage [297,597 343,643]"}));
+}
+
+TEST(FramePlanRetained, AnEffectThatMovesOnIsRedrawnWhereItIs) {
+    const auto scene = [](float time) {
+        GlassScene s = emptyScene();
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        EffectInstance e{};
+        e.x = 20.0f; e.y = 20.0f; e.w = 40.0f; e.h = 40.0f;
+        e.effect = 7;
+        e.time_sec = time;
+        s.push_effect(e);
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(0.0f), keeping());
+    EXPECT_EQ(only(planOf(planner, scene(0.0f), keeping()), {"damage"}), (Lines{}));
+    EXPECT_EQ(only(planOf(planner, scene(0.1f), keeping()), {"damage"}), (Lines{"damage [17,17 63,63]"}));
+}
+
+TEST(FramePlanRetained, AnEffectOnATiltedPlaneIsRedrawnWhereItIsSeen) {
+    const auto damageAt = [](float tilt) {
+        const auto scene = [tilt](float time) {
+            GlassScene s = emptyScene();
+            pushWallpaper(s);
+            s.active_layer = CompositorLayer::Content;
+            EffectInstance e{};
+            e.x = 20.0f; e.y = 20.0f; e.w = 40.0f; e.h = 40.0f;
+            e.clip_id = s.push_plane(0, {0, 0, s.viewport_w, s.viewport_h}, 0.0f, tilt);
+            e.time_sec = time;
+            s.push_effect(e);
+            return s;
+        };
+        FramePlanner planner;
+        planOf(planner, scene(0.0f), keeping());
+        return only(planOf(planner, scene(0.1f), keeping()), {"damage"});
+    };
+    EXPECT_EQ(damageAt(0.0f), (Lines{"damage [17,17 63,63]"}));
+    ASSERT_EQ(damageAt(0.5f).size(), 1u);
+    EXPECT_NE(damageAt(0.5f), damageAt(0.0f));
 }
 
 TEST(FramePlanRetained, AGlassBatchIsOneThingToRedraw) {
@@ -2798,6 +2853,73 @@ TEST(FramePlan, GlassesSideBySideOnATiltedWallShareOneCapture) {
     // The upright boxes around them meet; they do not.
     EXPECT_GT(captures(-20), captures(8));
     EXPECT_EQ(captures(8), captures(60));
+}
+
+TEST(FramePlan, ExtendedOpticalFlagsRouteToExtendedPipelines) {
+    // 1. Glass with NoBleed, ConicSpecular, Raindrop, or Frost must not take the BgRim/FgSingle standard-Liquid shortcut.
+    const auto glassVariantFor = [](uint32_t extra_flags, GlassProfile profile) {
+        GlassScene scene = emptyScene();
+        pushWallpaper(scene);
+        scene.active_layer = CompositorLayer::Content;
+        GlassInstance g = glassAt(20, 20, 200, 120);
+        g.flags = pack_glass_flags(make_glass_material_flags(profile, 0u, false), GlassSurfaceMode::Frosted, false) | extra_flags;
+        pushGlassCard(scene, g);
+        FramePlanner planner;
+        return planOf(planner, scene, {});
+    };
+    const auto usesBgSingle = [](const Lines& lines) {
+        return std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("glass BgSingle") != std::string::npos; });
+    };
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassNoBleedBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassConicSpecularBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassMotionBlurBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(16u << kGlassRippleShift, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(1u << kGlassBloomGloomShift, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(3u << kGlassDistortShift, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(2u << kGlassMosaicShift, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassZoomBlurBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassChromaticRimBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassFlutedBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(kGlassThermalBit, GlassProfile::Liquid)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(0u, GlassProfile::Raindrop)));
+    EXPECT_TRUE(usesBgSingle(glassVariantFor(0u, GlassProfile::Frost)));
+
+    // 2. Quads with CoreUI SDF effects, Group A/B/C effects, or EdgeLight must stay on QuadVariant::Full (never QuadVariant::Simple).
+    const auto quadIsSimple = [](uint32_t flags) {
+        GlassScene scene = emptyScene();
+        QuadInstance q{};
+        q.x = 10; q.y = 10; q.w = 80; q.h = 40;
+        q.fill_r = 0.5f; q.fill_g = 0.5f; q.fill_b = 0.5f; q.fill_a = 1.0f;
+        q.fill2_r = 0.5f; q.fill2_g = 0.5f; q.fill2_b = 0.5f; q.fill2_a = 1.0f;
+        q.flags = flags;
+        scene.push_quad(q);
+        return FramePlanner::quad_batch_is_simple(scene, scene.batches.back());
+    };
+    EXPECT_TRUE(quadIsSimple(0u));
+    EXPECT_FALSE(quadIsSimple(kQuadInnerShadowBit));
+    EXPECT_FALSE(quadIsSimple(kQuadInnerGlowBit));
+    EXPECT_FALSE(quadIsSimple(kQuadBevelEmbossBit));
+    EXPECT_FALSE(quadIsSimple(kQuadSmoothEmbossBit));
+    EXPECT_FALSE(quadIsSimple(kQuadInnerBevelEmbossBit));
+    EXPECT_FALSE(quadIsSimple(kQuadEmbossColorizeBit));
+    EXPECT_FALSE(quadIsSimple(kQuadBrushedMetalBit));
+    EXPECT_FALSE(quadIsSimple(kQuadConicGradientBit));
+    EXPECT_FALSE(quadIsSimple(kQuadLensFlareBit));
+    EXPECT_FALSE(quadIsSimple(kQuadSpotVignetteBit));
+    EXPECT_FALSE(quadIsSimple(kQuadAtmosphereBit));
+    EXPECT_FALSE(quadIsSimple(7u << kQuadDissolveShift));
+    EXPECT_FALSE(quadIsSimple(1u << kQuadPageFoldShift));
+    EXPECT_FALSE(quadIsSimple(kQuadSunbeamsBit));
+    EXPECT_FALSE(quadIsSimple(1u << kQuadSurfaceMaterialShift));
+    EXPECT_FALSE(quadIsSimple(15u << kQuadSurfaceMaterialShift));
+    EXPECT_FALSE(quadIsSimple(31u << kQuadSurfaceMaterialShift));
+    EXPECT_FALSE(quadIsSimple(kQuadFilmHalationBit));
+    EXPECT_FALSE(quadIsSimple(kQuadCrtScanlineBit));
+    EXPECT_FALSE(quadIsSimple(kQuadHalftoneDotsBit));
+    EXPECT_FALSE(quadIsSimple(kQuadGlitchChromaBit));
+    EXPECT_FALSE(quadIsSimple(kQuadGoldLeafBit));
+    EXPECT_FALSE(quadIsSimple(static_cast<uint32_t>(QuadMode::Glow) << kQuadModeShift));
+    EXPECT_FALSE(quadIsSimple(static_cast<uint32_t>(QuadMode::EdgeLight) << kQuadModeShift));
 }
 
 } // namespace

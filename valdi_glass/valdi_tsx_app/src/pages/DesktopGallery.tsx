@@ -12,9 +12,12 @@ import { CatalogueActions } from '../catalogue/CatalogueActions';
 import { CataloguePage } from '../catalogue/CataloguePage';
 import { CalculatorExhibit } from '../exhibits/CalculatorExhibit';
 import { ControlCardExhibit } from '../exhibits/ControlCardExhibit';
+import { DissolveExhibit } from '../exhibits/DissolveExhibit';
 import { ExhibitMemory } from '../exhibits/Exhibit';
 import { ExhibitCard } from '../exhibits/ExhibitCard';
+import { FluidGradientExhibit } from '../exhibits/FluidGradientExhibit';
 import { MergePillsExhibit } from '../exhibits/MergePillsExhibit';
+import { OpticalPrimitivesExhibit } from '../exhibits/OpticalPrimitivesExhibit';
 import { ThemeLabExhibit } from '../exhibits/ThemeLabExhibit';
 import { CUSTOM_THEME_INDEX, GALLERY_THEMES } from '../theme/themes';
 
@@ -162,6 +165,9 @@ export class DesktopGallery extends Component<DesktopGalleryViewModel> {
             </view>
 
             <MergePillsExhibit memory={memory} />
+            <FluidGradientExhibit memory={memory} />
+            <DissolveExhibit memory={memory} />
+            <OpticalPrimitivesExhibit memory={memory} />
           </scroll>
         )}
       </view>

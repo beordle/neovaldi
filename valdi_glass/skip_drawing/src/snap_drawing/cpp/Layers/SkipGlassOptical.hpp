@@ -18,7 +18,7 @@ enum class SkipOpticalKind : uint8_t {
     ExternalTexture = 6,
     Light = 7,
     Aurora = 8,
-    Foil = 9,
+    Effect = 9,
 };
 
 // Complete Valdi-Glass self-developed optical state attached to every snap::drawing::Layer:
@@ -56,6 +56,38 @@ struct SkipOpticalState {
     // The layer's rectangles are shaded as matte keycaps (valdi_glass::kQuadKeycapBit): the
     // material is vinyl. Derived by resolve(); the curvature is a shape and says nothing about it.
     bool keycap = false;
+    bool inner_shadow = false;
+    bool inner_glow = false;
+    bool outer_glow = false;
+    bool bevel_emboss = false;
+    bool smooth_emboss = false;
+    bool inner_bevel_emboss = false;
+    bool emboss_colorize = false;
+    bool brushed_metal = false;
+    bool conic_gradient = false;
+    bool lens_flare = false;
+    bool spot_vignette = false;
+    bool atmosphere_glow = false;
+    float dissolve = 0.0f;          // 0..1 organic dissolve progress
+    uint32_t page_fold = 0;         // 0=none, 1=curl, 2=accordion
+    float tap_ripple = 0.0f;        // 0..1 Material/Fluid touch ripple progress on any Quad
+    bool sunbeams = false;
+    uint32_t surface_material = 0;  // 0=none, 1..31 procedural surface materials
+    bool film_halation = false;
+    bool crt_scanline = false;
+    bool halftone_dots = false;
+    bool glitch_chroma = false;
+    bool gold_leaf = false;
+    uint32_t image_filter = 0;      // 0=none, 1=noir, 2=sepia, 3=duotone, 4=thermal, 5=halftone, 6=pixelate, 7=posterize, 8=crt
+    bool image_vignette = false;
+    bool image_chroma = false;
+    bool image_grain = false;
+    bool image_halation = false;
+    bool image_bloom = false;
+    bool image_sharpen = false;
+    bool image_glitch = false;
+    bool edge_light = false;
+    float edge_light_phase = 0.0f;
     bool has_bg_end = false;
     valdi_glass::Vec4 bg_color_end = {0.0f, 0.0f, 0.0f, 0.0f};
     // gradAngle: the gradient to backgroundColorEnd runs along the diagonal instead of downwards.
@@ -97,6 +129,19 @@ struct SkipOpticalState {
     float vel_x = 0.0f;
     float vel_y = 0.0f;
     bool rigid = false;             // keeps its shape as it moves: LayerRoot gives it no velocity
+    bool glass_no_bleed = false;
+    bool glass_conic_specular = false;
+    bool glass_motion_blur = false;
+    float glass_ripple = 0.0f;
+    bool glass_bloom = false;
+    bool glass_gloom = false;
+    bool glass_noir = false;
+    uint32_t glass_distort = 0;     // 0=none, 1=bump, 2=pinch, 3=twirl
+    uint32_t glass_mosaic = 0;      // 0=none, 1=hex, 2=crystal, 3=kaleidoscope
+    bool glass_zoom_blur = false;
+    bool glass_chromatic_rim = false;
+    bool glass_fluted = false;
+    bool glass_thermal = false;
     uint32_t material_flags = 0;    // valdi_glass::make_glass_material_flags; derived by resolve()
 
     // 3. VariableBlurLayer (VariableBlurInstance: Apple 26 progressive Kawase Mip scroll-edge blur)
@@ -157,12 +202,12 @@ struct SkipOpticalState {
     float aurora_touch_y = 0.0f;
     float aurora_pull = 0.0f;
 
-    // 9. FoilLayer: a holographic foil over the whole layer (valdi_glass::QuadMode::Foil).
-    valdi_glass::FoilPattern foil_pattern = valdi_glass::FoilPattern::Rainbow;
-    valdi_glass::Vec4 foil_tint = {1.0f, 1.0f, 1.0f, 1.0f};
-    float foil_strength = 1.0f;
-    float foil_grain = 30.0f;       // pt
-    float foil_seed = 0.0f;
+    // 9. EffectLayer: an effect package (valdi_glass::EffectInstance). LayerRoot's motion pass
+    // moves its time on while the layer can be seen, `effect_speed` of its seconds to one.
+    uint32_t effect_id = 0;
+    valdi_glass::Vec4 effect_params[valdi_glass::kEffectParamVectors] = {};
+    float effect_time = 0.0f;
+    float effect_speed = 0.0f;
 
     // 10. Whether the layer has been laid out: its first frame is not animated to.
     bool has_layout_frame = false;

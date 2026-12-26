@@ -5,6 +5,7 @@ import { DockTriggersExhibit } from '../exhibits/DockTriggersExhibit';
 import { ExhibitMemory } from '../exhibits/Exhibit';
 import { MorphCapsuleExhibit } from '../exhibits/MorphCapsuleExhibit';
 import { NowPlayingExhibit } from '../exhibits/NowPlayingExhibit';
+import { OpticalPrimitivesExhibit } from '../exhibits/OpticalPrimitivesExhibit';
 import { ScrollEdgeExhibit } from '../exhibits/ScrollEdgeExhibit';
 import { OverlayId } from '../overlays/OverlayId';
 
@@ -28,6 +29,7 @@ export class ControlsTab extends Component<ControlsTabViewModel> {
     <view flexDirection="column" width="100%">
       <ScrollEdgeExhibit />
       <ButtonStylesExhibit memory={memory} />
+      <OpticalPrimitivesExhibit memory={memory} />
       <MorphCapsuleExhibit memory={memory} onToggleSheet={this.onToggleSheet} />
       <DockTriggersExhibit
         tabMinimized={tabMinimized}

@@ -154,6 +154,71 @@ TEST(GlassSceneHash, DrawOrderChangesTheHash) {
     EXPECT_NE(a.content_hash(), b.content_hash());
 }
 
+namespace {
+
+EffectInstance effectAt(float x, float y, float w, float h, uint32_t effect) {
+    EffectInstance e{};
+    e.x = x; e.y = y; e.w = w; e.h = h;
+    e.effect = effect;
+    return e;
+}
+
+}  // namespace
+
+TEST(GlassSceneEffects, OnlyInstancesOfOneEffectShareABatch) {
+    GlassScene scene = emptyScene();
+    scene.push_effect(effectAt(0, 0, 10, 10, 7));
+    scene.push_effect(effectAt(20, 0, 10, 10, 7));
+    scene.push_effect(effectAt(40, 0, 10, 10, 8));
+    ASSERT_EQ(scene.batches.size(), 2u);
+    scene.coalesce_disjoint_batches();
+    ASSERT_EQ(scene.batches.size(), 2u);
+    EXPECT_EQ(scene.batches[0].count, 2u);
+    EXPECT_EQ(scene.batches[1].offset, 2u);
+}
+
+TEST(GlassSceneEffects, OnlyInstancesThatReadTheSameTexturesShareABatch) {
+    GlassScene scene;
+    scene.push_effect(effectAt(0, 0, 10, 10, 7), {3, 4});
+    scene.push_effect(effectAt(20, 0, 10, 10, 7), {3, 4});
+    scene.push_effect(effectAt(40, 0, 10, 10, 7), {3, 5});
+    scene.push_effect(effectAt(60, 0, 10, 10, 7), {6, 5});
+    scene.coalesce_disjoint_batches();
+    ASSERT_EQ(scene.batches.size(), 3u);
+    EXPECT_EQ(scene.batches[0].count, 2u);
+    EXPECT_EQ(scene.batches[0].image_texture, 3u);
+    EXPECT_EQ(scene.batches[0].image2_texture, 4u);
+    EXPECT_EQ(scene.batches[1].image2_texture, 5u);
+    EXPECT_EQ(scene.batches[2].image_texture, 6u);
+}
+
+TEST(GlassSceneEffects, EveryHashFollowsTheTimeAndTheParameters) {
+    GlassScene still = emptyScene();
+    still.push_effect(effectAt(0, 0, 10, 10, 7));
+    EffectInstance later = effectAt(0, 0, 10, 10, 7);
+    later.time_sec = 0.016f;
+    EffectInstance other = effectAt(0, 0, 10, 10, 7);
+    other.params[7][3] = 1.0f;
+    EffectInstance picture = effectAt(0, 0, 10, 10, 7);
+    picture.image2_serial = 9;
+    for (const EffectInstance& e : {later, other, picture}) {
+        GlassScene scene = emptyScene();
+        scene.push_effect(e);
+        EXPECT_NE(scene.content_hash(), still.content_hash());
+        EXPECT_NE(scene.background_hash(), still.background_hash());
+        EXPECT_NE(scene.instance_hash(BatchKind::Effect, 0), still.instance_hash(BatchKind::Effect, 0));
+    }
+}
+
+TEST(GlassSceneEffects, FadesWithItsGroup) {
+    GlassScene scene = emptyScene();
+    scene.begin_group(0.5f);
+    scene.push_effect(effectAt(0, 0, 10, 10, 7));
+    scene.dissolve_groups(false);
+    EXPECT_FLOAT_EQ(scene.effects[0].opacity, 0.5f);
+    EXPECT_EQ(scene.batches[0].group, 0u);
+}
+
 TEST(GlassSceneBackgroundHash, IgnoresWhatIsDrawnAboveTheBackground) {
     GlassScene a = emptyScene();
     a.push_mesh_gradient(MeshGradientInstance{});
@@ -557,8 +622,6 @@ TEST(QuadFlags, ShaderReadsTheModeFromTheFlagsAlone) {
     EXPECT_TRUE(declares("QUAD_FLAG_KEYCAP_BIT", kQuadKeycapBit));
     EXPECT_TRUE(declares("QUAD_MODE_FILL", static_cast<uint32_t>(QuadMode::Fill)));
     EXPECT_TRUE(declares("QUAD_MODE_BEAM", static_cast<uint32_t>(QuadMode::Beam)));
-    EXPECT_TRUE(declares("QUAD_MODE_FOIL", static_cast<uint32_t>(QuadMode::Foil)));
-    EXPECT_TRUE(declares("FOIL_PATTERN_BRUSHED", static_cast<uint32_t>(FoilPattern::Brushed)));
 
     // The quad stage, from its marker to the next stage's.
     const size_t start = shader.find("// @stage quad");

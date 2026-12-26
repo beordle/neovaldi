@@ -1,11 +1,17 @@
-import { FoilPattern } from 'glass_kit/src/GlassAttributes';
 import { DragGesture } from 'glass_kit/src/GlassDrag';
+import { Dissolve, FluidGradient } from 'glass_kit/src/GlassEffects.generated';
+import { Foil } from 'glass_kit/src/GlassFoil';
+import { FoilPattern } from 'glass_kit/src/GlassFoilPattern';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
-import { Aurora, Foil, IceSheet, LightBeam, LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
+import { Aurora, IceSheet, LightBeam, LiquidGlass, OpticalImage, OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component, StatefulComponent } from 'valdi_core/src/Component';
+import { SAMPLE_PICTURES } from '../../theme/samplePictures';
 
 export const ICE_SHEET_SPECIMEN_HEIGHT = 150;
 export const AURORA_SPECIMEN_HEIGHT = 170;
+export const FLUID_GRADIENT_SPECIMEN_HEIGHT = 170;
+export const DISSOLVE_SPECIMEN_HEIGHT = 170;
+export const OPTICAL_IMAGE_SPECIMEN_HEIGHT = 170;
 export const LIGHT_BEAM_SPECIMEN_HEIGHT = 120;
 export const FOIL_SPECIMEN_HEIGHT = 190;
 
@@ -56,6 +62,42 @@ export class AuroraSpecimen extends Component {
     >
       <Aurora width="100%" height="100%" auroraEnergy={0.6} />
     </OpticalView>;
+  }
+}
+
+export class FluidGradientSpecimen extends Component {
+  onRender(): void {
+    // Standing still, so that a list of specimens asks for no frames.
+    <FluidGradient width="100%" height={FLUID_GRADIENT_SPECIMEN_HEIGHT} borderRadius={24} justifyContent="center" alignItems="center" speed={0}>
+      <LiquidGlass width={96} height={96} borderRadius={48} glassMode="lens" glassBlurRadius={0} />
+    </FluidGradient>;
+  }
+}
+
+export class DissolveSpecimen extends Component {
+  onRender(): void {
+    <Dissolve
+      width="100%"
+      height={DISSOLVE_SPECIMEN_HEIGHT}
+      borderRadius={24}
+      image={SAMPLE_PICTURES[0].url}
+      image2={SAMPLE_PICTURES[1].url}
+      progress={0.5}
+    />;
+  }
+}
+
+export class OpticalImageSpecimen extends Component {
+  onRender(): void {
+    <OpticalImage
+      width="100%"
+      height={OPTICAL_IMAGE_SPECIMEN_HEIGHT}
+      borderRadius={24}
+      src={SAMPLE_PICTURES[0].url}
+      objectFit="cover"
+      imageFilter="duotone"
+      imageGrain={true}
+    />;
   }
 }
 

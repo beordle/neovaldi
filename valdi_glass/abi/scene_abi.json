@@ -109,22 +109,7 @@
         { "name": "Fill", "value": 0, "doc": "a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline" },
         { "name": "Glow", "value": 1, "doc": "nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it" },
         { "name": "Beam", "value": 2, "doc": "a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone" },
-        { "name": "Foil", "value": 3, "doc": "the light a holographic foil over the box throws back to the eye, of the FoilPattern in its flags, by how its plane is tilted: `fill` is its tint and strength, `fill2` the size of its grain in points and a number that makes two of them differ" }
-      ]
-    },
-    {
-      "name": "FoilPattern", "cpp": { "underlying": "uint32_t" }, "wgsl_prefix": "FOIL_PATTERN", "wgsl_operands": ["pattern"],
-      "ts_attribute": { "name": "foilPattern", "type": "FoilPattern", "values": ["Rainbow", "Cloud", "Shatter", "Glitter", "Rings", "Prism", "Film", "Brushed"] },
-      "doc": "What is pressed into a foil, in the Pattern bits of a Foil quad's flags. The lower-case name is the `foilPattern` attribute value.",
-      "values": [
-        { "name": "Rainbow", "value": 0, "doc": "straight grooves all over: broad bands of the rainbow" },
-        { "name": "Cloud", "value": 1, "doc": "grooves that wind like smoke: clouds of colour" },
-        { "name": "Shatter", "value": 2, "doc": "splinters, each with grooves of its own direction" },
-        { "name": "Glitter", "value": 3, "doc": "flakes that lie every way, of which few catch the light at a time" },
-        { "name": "Rings", "value": 4, "doc": "grooves in circles, as a disc has: rays from the middle" },
-        { "name": "Prism", "value": 5, "doc": "rows of small pyramids" },
-        { "name": "Film", "value": 6, "doc": "no grooves but a film of uneven thickness, as oil on water" },
-        { "name": "Brushed", "value": 7, "doc": "metal brushed one way: a streak of light in the colour of the tint" }
+        { "name": "EdgeLight", "value": 3, "doc": "Apple Intelligence SiriUICore-style animated perimeter light ribbon with organic noise modulation along the squircle edge" }
       ]
     },
     {
@@ -183,7 +168,8 @@
         { "name": "VariableBlur", "value": 6 },
         { "name": "JfaGlass", "value": 7 },
         { "name": "MeshGradient", "value": 8 },
-        { "name": "Gradient", "value": 9 }
+        { "name": "Gradient", "value": 9 },
+        { "name": "Effect", "value": 10, "doc": "effect packages (valdi_glass/effects); one batch holds instances of one effect" }
       ]
     },
     {
@@ -211,7 +197,9 @@
         { "name": "Opal", "value": 2 },
         { "name": "Acrylic", "value": 3 },
         { "name": "Vinyl", "value": 4 },
-        { "name": "Ice", "value": 5 }
+        { "name": "Ice", "value": 5 },
+        { "name": "Raindrop", "value": 6 },
+        { "name": "Frost", "value": 7 }
       ]
     },
     {
@@ -259,7 +247,18 @@
         { "name": "ZeroDispersion", "shift": 8, "bits": 1, "doc": "zero dispersion" },
         { "name": "SurfaceMode", "shift": 9, "bits": 2, "enum": "GlassSurfaceMode", "doc": "how the glass shows its backdrop" },
         { "name": "PressBloom", "shift": 11, "bits": 1, "doc": "its specular gain is above PressBloomOnsetGain: it shows the press bloom" },
-        { "name": "Compact", "shift": 12, "bits": 1, "doc": "its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics" }
+        { "name": "Compact", "shift": 12, "bits": 1, "doc": "its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics" },
+        { "name": "NoBleed", "shift": 13, "bits": 1, "doc": "QuartzCore no-bleed mode: clamps refraction inside the glass bounds and disables outer edge bleed sampling" },
+        { "name": "ConicSpecular", "shift": 14, "bits": 1, "doc": "QuartzCore conic_shading mode: angular dual-lobe prismatic rim sweep coupled to pointer/gyroscope" },
+        { "name": "MotionBlur", "shift": 15, "bits": 1, "doc": "CoreImage motionBlur-style velocity-coupled directional backdrop blur along (vel_x, vel_y)" },
+        { "name": "Ripple", "shift": 16, "bits": 6, "doc": "CoreImage rippleTransition-style pointer-centered refractive wave progress, 0 (off) to 63" },
+        { "name": "BloomGloom", "shift": 22, "bits": 2, "doc": "CoreImage filmic mood over backdrop pyramid: 0=off, 1=Bloom (bright highlight halo), 2=Gloom (soft dark veil), 3=Noir (high-contrast silver-gelatin monochrome cinema film)" },
+        { "name": "Distort", "shift": 24, "bits": 2, "doc": "CoreImage local optical distortion: 0=off, 1=Bump (convex magnify), 2=Pinch (inward pull), 3=Twirl (vortex)" },
+        { "name": "Mosaic", "shift": 26, "bits": 2, "doc": "CoreImage privacy/artistic mosaic over backdrop: 0=off, 1=Hexagonal pixellate, 2=Crystallize Voronoi facets, 3=Triangle Kaleidoscope" },
+        { "name": "ZoomBlur", "shift": 28, "bits": 1, "doc": "CoreImage zoomBlur-style 5-tap radial zoom blur radiating from the glass center" },
+        { "name": "ChromaticRim", "shift": 29, "bits": 1, "doc": "QuartzCore chromatic_aberration_map-style prismatic RGB spectral rim dispersion along the glass curvature band" },
+        { "name": "Fluted", "shift": 30, "bits": 1, "doc": "Architectural reeded/fluted cylindrical lens glass with horizontal periodic refraction, ridge specular, and groove shadow" },
+        { "name": "Thermal", "shift": 31, "bits": 1, "doc": "CoreImage falseColor / FLIR thermal infrared ironbow colormap with isotherm contour over the backdrop" }
       ],
       "masks": [
         { "name": "Material", "first_bit": 1, "last_bit": 8, "doc": "what a glass is made of, without where it sits (the `materialFlags` attribute)" }
@@ -272,7 +271,26 @@
         { "name": "Mode", "shift": 0, "bits": 2, "enum": "QuadMode", "doc": "what the quad draws" },
         { "name": "DiagonalGradient", "shift": 2, "bits": 1, "doc": "a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom" },
         { "name": "Keycap", "shift": 3, "bits": 1, "doc": "a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain" },
-        { "name": "Pattern", "shift": 4, "bits": 3, "enum": "FoilPattern", "doc": "what is pressed into a Foil" }
+        { "name": "InnerShadow", "shift": 4, "bits": 1, "doc": "CoreUI-style analytical SDF inner shadow along the upper-left inset rim" },
+        { "name": "InnerGlow", "shift": 5, "bits": 1, "doc": "CoreUI-style analytical SDF inner glow tinted by edge_color" },
+        { "name": "BevelEmboss", "shift": 6, "bits": 1, "doc": "CoreUI CUIOuterBevelEmboss-style analytical SDF micro-bevel emboss (upper-left highlight, lower-right dark bevel)" },
+        { "name": "SmoothEmboss", "shift": 7, "bits": 1, "doc": "CoreUI CUISmoothEmboss-style wide pillowy S-curve emboss across the interior rim" },
+        { "name": "InnerBevelEmboss", "shift": 8, "bits": 1, "doc": "CoreUI CUIInnerBevelEmboss-style recessed deboss bevel (inverted upper-left shadow, lower-right catchlight, multiply depth)" },
+        { "name": "EmbossColorize", "shift": 9, "bits": 1, "doc": "CoreUI CUIEmbossColorize-style tinted specular highlight and saturated shadow colorization for emboss shading" },
+        { "name": "BrushedMetal", "shift": 10, "bits": 1, "doc": "CoreImage shadedmaterial-style anisotropic brushed titanium/satin sheen coupled to pointer/gyroscope" },
+        { "name": "ConicGradient", "shift": 11, "bits": 1, "doc": "QuartzCore conic_shading-style angular OKLab gradient cycling fill -> fill2 -> edge_color around the center" },
+        { "name": "LensFlare", "shift": 12, "bits": 1, "doc": "CoreImage lenticularHalo/starshine-style chromatic lens ring and 6-ray starshine flare" },
+        { "name": "SpotVignette", "shift": 13, "bits": 1, "doc": "CoreImage spotLight/vignetteeffect-style pointer-focused spotlight illumination with soft velvet vignette" },
+        { "name": "Atmosphere", "shift": 14, "bits": 1, "doc": "NanoUniverse calliope_atmosphere-style Rayleigh blue-to-amber planetary limb scattering halo" },
+        { "name": "Dissolve", "shift": 15, "bits": 4, "doc": "QuartzCore alpha_smooth_threshold / CoreImage disintegrate-style organic noise dissolve progress, 0 (solid) to 15" },
+        { "name": "PageFold", "shift": 19, "bits": 2, "doc": "CoreImage pageCurl / accordionFold / Fluid TapRipple: 0=off, 1=PageCurl, 2=AccordionFold, 3=TapRipple (Material/Fluid touch wave driven by phase 0..1)" },
+        { "name": "Sunbeams", "shift": 21, "bits": 1, "doc": "CoreImage sunbeams-style warm volumetric radial rays rotating with phase/pointer" },
+        { "name": "SurfaceMaterial", "shift": 22, "bits": 5, "doc": "Procedural surface material ID: 0=none, 1=IridescentFoil, 2=CarbonWeave, 3=CausticWater, 4=AuroraSilk, 5=VelvetSuede, 6=LiquidMercury, 7=StarfieldNebula, 8=WoodGrain, 9=MarbleVein, 10=Guilloche, 11=BrushedCopper, 12=PearlescentShell, 13=TopoContour, 14=LeatherGrain, 15=PrismCrystal, 16=Terrazzo, 17=CeramicGlaze, 18=DamascusSteel, 19=HammeredMetal, 20=WashiPaper, 21=LinenFabric, 22=OilSlick, 23=SparkleGlitter, 24=BokehLights, 25=LavaMagma, 26=StainedGlass, 27=EqualizerWave, 28=CircuitBoard, 29=HoneycombGrid, 30=SonarRadar, 31=BlueprintGrid" },
+        { "name": "FilmHalation", "shift": 27, "bits": 1, "doc": "35mm cinema luminance-weighted organic film grain with dual-radius red-amber halation and shadow toe" },
+        { "name": "CrtScanline", "shift": 28, "bits": 1, "doc": "Trinitron CRT aperture-grille RGB phosphor triad mask, horizontal scanlines, and soft tube vignette" },
+        { "name": "HalftoneDots", "shift": 29, "bits": 1, "doc": "CoreImage dotScreen / CMYK halftone 45-degree anti-aliased print dot matrix modulated by luminance" },
+        { "name": "GlitchChroma", "shift": 30, "bits": 1, "doc": "Cyberpunk RGB horizontal chromatic shear, scanline tear bands, and animated micro-glitch blocks" },
+        { "name": "GoldLeaf", "shift": 31, "bits": 1, "doc": "Kintsugi gilded metallic gold-leaf crack veins with anisotropic specular sheen" }
       ]
     },
     {
@@ -281,7 +299,22 @@
       "fields": [
         { "name": "Stops", "shift": 0, "bits": 4, "doc": "how many of its stops count, 1 to 8" },
         { "name": "Radial", "shift": 4, "bits": 1, "doc": "runs outwards from a centre; without it, along a line" },
-        { "name": "Masked", "shift": 5, "bits": 1, "doc": "fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle" }
+        { "name": "Masked", "shift": 5, "bits": 1, "doc": "fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle" },
+        { "name": "Conic", "shift": 6, "bits": 1, "doc": "runs around a centre by angle (SwiftUI AngularGradient / QuartzCore conic_shading)" }
+      ]
+    },
+    {
+      "name": "PolySpriteFlags", "carrier": "PolySpriteInstance.flags", "cpp_prefix": "kPolySprite", "wgsl_prefix": "POLY_FLAG",
+      "doc": "Layout of PolySpriteInstance::flags (hardware GPU CoreImage-style image/video filter pipeline).",
+      "fields": [
+        { "name": "Filter", "shift": 0, "bits": 4, "doc": "Primary image filter: 0=none, 1=Noir, 2=Sepia, 3=Duotone, 4=Thermal, 5=Halftone, 6=Pixelate, 7=Posterize, 8=CRT" },
+        { "name": "Vignette", "shift": 4, "bits": 1, "doc": "Cinematic soft radial edge vignette" },
+        { "name": "Chroma", "shift": 5, "bits": 1, "doc": "RGB horizontal chromatic aberration dispersion clamped to sprite UV rect" },
+        { "name": "Grain", "shift": 6, "bits": 1, "doc": "35mm luminance-weighted silver-halide film grain" },
+        { "name": "Halation", "shift": 7, "bits": 1, "doc": "35mm warm red-amber highlight halation glow with Kodak shadow toe" },
+        { "name": "Bloom", "shift": 8, "bits": 1, "doc": "5-tap cross soft portrait/highlight bloom halo clamped to sprite UV rect" },
+        { "name": "Sharpen", "shift": 9, "bits": 1, "doc": "5-tap Unsharp Mask edge sharpening clamped to sprite UV rect" },
+        { "name": "Glitch", "shift": 10, "bits": 1, "doc": "Cyberpunk horizontal scanline slice RGB shear and digital tear" }
       ]
     }
   ],
@@ -315,7 +348,7 @@
         { "name": "clip_id", "type": "u32" },
         { "name": "flags", "type": "u32" },
         { "name": "corners", "type": "u32" },
-        { "name": "_pad0", "type": "u32" }
+        { "name": "phase", "type": "f32" }
       ]
     },
     {
@@ -357,7 +390,7 @@
         { "name": "rotation", "type": "f32" },
         { "name": "atlas_serial", "type": "u32" },
         { "name": "corners", "type": "u32" },
-        { "name": "_pad0", "type": "u32" }
+        { "name": "flags", "type": "u32" }
       ]
     },
     {
@@ -450,6 +483,26 @@
         { "name": "atlas_serial", "type": "u32" }
       ]
     },
+    {
+      "name": "EffectInstance", "role": "instance", "size": 224,
+      "fields": [
+        { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
+        { "name": "params", "type": "array<vec4f,8>" },
+        { "name": "radius", "type": "f32" },
+        { "name": "squircle_n", "type": "f32" },
+        { "name": "rotation", "type": "f32" },
+        { "name": "opacity", "type": "f32" },
+        { "name": "clip_id", "type": "u32" },
+        { "name": "corners", "type": "u32" },
+        { "name": "effect", "type": "u32" },
+        { "name": "time_sec", "type": "f32" },
+        { "name": "image_places", "type": "array<vec4f,2>" },
+        { "name": "image_serial", "type": "u32" },
+        { "name": "image2_serial", "type": "u32" },
+        { "name": "_pad0", "type": "u32" },
+        { "name": "_pad1", "type": "u32" }
+      ]
+    },
 
     {
       "name": "FrameUniforms", "role": "uniform", "size": 32,
@@ -506,7 +559,7 @@
     },
 
     {
-      "name": "WasmBatchDesc", "role": "wasm_export", "js": "BatchDesc", "size": 20,
+      "name": "WasmBatchDesc", "role": "wasm_export", "js": "BatchDesc", "size": 24,
       "doc": [
         "One DrawBatch as the Web compositor reads it.",
         "DrawBatch::texture_id is not exported: the Wasm host has no external textures."
@@ -516,7 +569,8 @@
         { "name": "offset", "type": "u32" },
         { "name": "count", "type": "u32" },
         { "name": "layer", "type": "u32", "doc": "CompositorLayer" },
-        { "name": "image_texture", "type": "u32", "doc": "PolySprite: WasmImageTexture::id it is drawn from; 0 for the colour atlas" }
+        { "name": "image_texture", "type": "u32", "doc": "PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas" },
+        { "name": "image2_texture", "type": "u32", "doc": "The same of the second image of an Effect" }
       ]
     },
     {
@@ -559,7 +613,7 @@
       ]
     },
     {
-      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 224, "cpp_alignas": 8,
+      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 232, "cpp_alignas": 8,
       "doc": "The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.",
       "fields": [
         { "name": "viewport_w", "type": "f32" },
@@ -624,6 +678,8 @@
         { "name": "image_textures_count", "type": "u32" },
         { "name": "gradients_ptr", "type": "u32", "doc": "GradientInstance[]" },
         { "name": "gradients_count", "type": "u32" },
+        { "name": "effects_ptr", "type": "u32", "doc": "EffectInstance[]" },
+        { "name": "effects_count", "type": "u32" },
         { "name": "_pad0", "type": "u32" }
       ]
     }

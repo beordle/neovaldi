@@ -70,19 +70,7 @@ enum class QuadMode : uint32_t {
     Fill = 0, // a rounded rectangle: `fill`, or the gradient from `fill` to `fill2`, with a border of `edge_width` inside its outline
     Glow = 1, // nothing inside the outline, and a glow of `edge_color` that reaches `edge_width` points outside it
     Beam = 2, // a line of light along the middle of the bounds, from `fill` at its left end to `fill2`, that fades out `edge_width` points from it; its alpha is how much of what is behind it hides, 0 for light alone
-    Foil = 3, // the light a holographic foil over the box throws back to the eye, of the FoilPattern in its flags, by how its plane is tilted: `fill` is its tint and strength, `fill2` the size of its grain in points and a number that makes two of them differ
-};
-
-// What is pressed into a foil, in the Pattern bits of a Foil quad's flags. The lower-case name is the `foilPattern` attribute value.
-enum class FoilPattern : uint32_t {
-    Rainbow = 0, // straight grooves all over: broad bands of the rainbow
-    Cloud = 1, // grooves that wind like smoke: clouds of colour
-    Shatter = 2, // splinters, each with grooves of its own direction
-    Glitter = 3, // flakes that lie every way, of which few catch the light at a time
-    Rings = 4, // grooves in circles, as a disc has: rays from the middle
-    Prism = 5, // rows of small pyramids
-    Film = 6, // no grooves but a film of uneven thickness, as oil on water
-    Brushed = 7, // metal brushed one way: a streak of light in the colour of the tint
+    EdgeLight = 3, // Apple Intelligence SiriUICore-style animated perimeter light ribbon with organic noise modulation along the squircle edge
 };
 
 // A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
@@ -130,6 +118,7 @@ enum class BatchKind : uint32_t {
     JfaGlass = 7,
     MeshGradient = 8,
     Gradient = 9,
+    Effect = 10, // effect packages (valdi_glass/effects); one batch holds instances of one effect
 };
 
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
@@ -152,6 +141,8 @@ enum class GlassProfile : uint32_t {
     Acrylic = 3,
     Vinyl = 4,
     Ice = 5,
+    Raindrop = 6,
+    Frost = 7,
 };
 
 // How a glass shows its backdrop, in the SurfaceMode bits of its flags. A surface asks for Frosted or Lens
@@ -181,6 +172,17 @@ constexpr uint32_t kSpriteVibrancyAffordance = 2u; // luminance-inverted overlay
 //   bits 9..10   how the glass shows its backdrop
 //   bit 11       its specular gain is above PressBloomOnsetGain: it shows the press bloom
 //   bit 12       its shorter side is at most CompactGlassMaxSide: a pill or control, drawn with dispersion and caustics
+//   bit 13       QuartzCore no-bleed mode: clamps refraction inside the glass bounds and disables outer edge bleed sampling
+//   bit 14       QuartzCore conic_shading mode: angular dual-lobe prismatic rim sweep coupled to pointer/gyroscope
+//   bit 15       CoreImage motionBlur-style velocity-coupled directional backdrop blur along (vel_x, vel_y)
+//   bits 16..21  CoreImage rippleTransition-style pointer-centered refractive wave progress, 0 (off) to 63
+//   bits 22..23  CoreImage filmic mood over backdrop pyramid: 0=off, 1=Bloom (bright highlight halo), 2=Gloom (soft dark veil), 3=Noir (high-contrast silver-gelatin monochrome cinema film)
+//   bits 24..25  CoreImage local optical distortion: 0=off, 1=Bump (convex magnify), 2=Pinch (inward pull), 3=Twirl (vortex)
+//   bits 26..27  CoreImage privacy/artistic mosaic over backdrop: 0=off, 1=Hexagonal pixellate, 2=Crystallize Voronoi facets, 3=Triangle Kaleidoscope
+//   bit 28       CoreImage zoomBlur-style 5-tap radial zoom blur radiating from the glass center
+//   bit 29       QuartzCore chromatic_aberration_map-style prismatic RGB spectral rim dispersion along the glass curvature band
+//   bit 30       Architectural reeded/fluted cylindrical lens glass with horizontal periodic refraction, ridge specular, and groove shadow
+//   bit 31       CoreImage falseColor / FLIR thermal infrared ironbow colormap with isotherm contour over the backdrop
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kGlassNestedBit = 0x1u;
 constexpr uint32_t kGlassNestedShift = 0;
@@ -200,6 +202,35 @@ constexpr uint32_t kGlassPressBloomMask = 0x1u;
 constexpr uint32_t kGlassCompactBit = 0x1000u;
 constexpr uint32_t kGlassCompactShift = 12;
 constexpr uint32_t kGlassCompactMask = 0x1u;
+constexpr uint32_t kGlassNoBleedBit = 0x2000u;
+constexpr uint32_t kGlassNoBleedShift = 13;
+constexpr uint32_t kGlassNoBleedMask = 0x1u;
+constexpr uint32_t kGlassConicSpecularBit = 0x4000u;
+constexpr uint32_t kGlassConicSpecularShift = 14;
+constexpr uint32_t kGlassConicSpecularMask = 0x1u;
+constexpr uint32_t kGlassMotionBlurBit = 0x8000u;
+constexpr uint32_t kGlassMotionBlurShift = 15;
+constexpr uint32_t kGlassMotionBlurMask = 0x1u;
+constexpr uint32_t kGlassRippleShift = 16;
+constexpr uint32_t kGlassRippleMask = 0x3Fu;
+constexpr uint32_t kGlassBloomGloomShift = 22;
+constexpr uint32_t kGlassBloomGloomMask = 0x3u;
+constexpr uint32_t kGlassDistortShift = 24;
+constexpr uint32_t kGlassDistortMask = 0x3u;
+constexpr uint32_t kGlassMosaicShift = 26;
+constexpr uint32_t kGlassMosaicMask = 0x3u;
+constexpr uint32_t kGlassZoomBlurBit = 0x10000000u;
+constexpr uint32_t kGlassZoomBlurShift = 28;
+constexpr uint32_t kGlassZoomBlurMask = 0x1u;
+constexpr uint32_t kGlassChromaticRimBit = 0x20000000u;
+constexpr uint32_t kGlassChromaticRimShift = 29;
+constexpr uint32_t kGlassChromaticRimMask = 0x1u;
+constexpr uint32_t kGlassFlutedBit = 0x40000000u;
+constexpr uint32_t kGlassFlutedShift = 30;
+constexpr uint32_t kGlassFlutedMask = 0x1u;
+constexpr uint32_t kGlassThermalBit = 0x80000000u;
+constexpr uint32_t kGlassThermalShift = 31;
+constexpr uint32_t kGlassThermalMask = 0x1u;
 // In place, bits 1..8: what a glass is made of, without where it sits (the `materialFlags` attribute).
 constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 
@@ -207,7 +238,26 @@ constexpr uint32_t kGlassMaterialMask = 0x1FEu;
 //   bits 0..1    what the quad draws
 //   bit 2        a Fill's gradient runs from the top left corner to the bottom right; without it, from top to bottom
 //   bit 3        a Fill is shaded as a matte keycap: a moulded chamfer, a shallow dish and grain
-//   bits 4..6    what is pressed into a Foil
+//   bit 4        CoreUI-style analytical SDF inner shadow along the upper-left inset rim
+//   bit 5        CoreUI-style analytical SDF inner glow tinted by edge_color
+//   bit 6        CoreUI CUIOuterBevelEmboss-style analytical SDF micro-bevel emboss (upper-left highlight, lower-right dark bevel)
+//   bit 7        CoreUI CUISmoothEmboss-style wide pillowy S-curve emboss across the interior rim
+//   bit 8        CoreUI CUIInnerBevelEmboss-style recessed deboss bevel (inverted upper-left shadow, lower-right catchlight, multiply depth)
+//   bit 9        CoreUI CUIEmbossColorize-style tinted specular highlight and saturated shadow colorization for emboss shading
+//   bit 10       CoreImage shadedmaterial-style anisotropic brushed titanium/satin sheen coupled to pointer/gyroscope
+//   bit 11       QuartzCore conic_shading-style angular OKLab gradient cycling fill -> fill2 -> edge_color around the center
+//   bit 12       CoreImage lenticularHalo/starshine-style chromatic lens ring and 6-ray starshine flare
+//   bit 13       CoreImage spotLight/vignetteeffect-style pointer-focused spotlight illumination with soft velvet vignette
+//   bit 14       NanoUniverse calliope_atmosphere-style Rayleigh blue-to-amber planetary limb scattering halo
+//   bits 15..18  QuartzCore alpha_smooth_threshold / CoreImage disintegrate-style organic noise dissolve progress, 0 (solid) to 15
+//   bits 19..20  CoreImage pageCurl / accordionFold / Fluid TapRipple: 0=off, 1=PageCurl, 2=AccordionFold, 3=TapRipple (Material/Fluid touch wave driven by phase 0..1)
+//   bit 21       CoreImage sunbeams-style warm volumetric radial rays rotating with phase/pointer
+//   bits 22..26  Procedural surface material ID: 0=none, 1=IridescentFoil, 2=CarbonWeave, 3=CausticWater, 4=AuroraSilk, 5=VelvetSuede, 6=LiquidMercury, 7=StarfieldNebula, 8=WoodGrain, 9=MarbleVein, 10=Guilloche, 11=BrushedCopper, 12=PearlescentShell, 13=TopoContour, 14=LeatherGrain, 15=PrismCrystal, 16=Terrazzo, 17=CeramicGlaze, 18=DamascusSteel, 19=HammeredMetal, 20=WashiPaper, 21=LinenFabric, 22=OilSlick, 23=SparkleGlitter, 24=BokehLights, 25=LavaMagma, 26=StainedGlass, 27=EqualizerWave, 28=CircuitBoard, 29=HoneycombGrid, 30=SonarRadar, 31=BlueprintGrid
+//   bit 27       35mm cinema luminance-weighted organic film grain with dual-radius red-amber halation and shadow toe
+//   bit 28       Trinitron CRT aperture-grille RGB phosphor triad mask, horizontal scanlines, and soft tube vignette
+//   bit 29       CoreImage dotScreen / CMYK halftone 45-degree anti-aliased print dot matrix modulated by luminance
+//   bit 30       Cyberpunk RGB horizontal chromatic shear, scanline tear bands, and animated micro-glitch blocks
+//   bit 31       Kintsugi gilded metallic gold-leaf crack veins with anisotropic specular sheen
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kQuadModeShift = 0;
 constexpr uint32_t kQuadModeMask = 0x3u;
@@ -217,13 +267,69 @@ constexpr uint32_t kQuadDiagonalGradientMask = 0x1u;
 constexpr uint32_t kQuadKeycapBit = 0x8u;
 constexpr uint32_t kQuadKeycapShift = 3;
 constexpr uint32_t kQuadKeycapMask = 0x1u;
-constexpr uint32_t kQuadPatternShift = 4;
-constexpr uint32_t kQuadPatternMask = 0x7u;
+constexpr uint32_t kQuadInnerShadowBit = 0x10u;
+constexpr uint32_t kQuadInnerShadowShift = 4;
+constexpr uint32_t kQuadInnerShadowMask = 0x1u;
+constexpr uint32_t kQuadInnerGlowBit = 0x20u;
+constexpr uint32_t kQuadInnerGlowShift = 5;
+constexpr uint32_t kQuadInnerGlowMask = 0x1u;
+constexpr uint32_t kQuadBevelEmbossBit = 0x40u;
+constexpr uint32_t kQuadBevelEmbossShift = 6;
+constexpr uint32_t kQuadBevelEmbossMask = 0x1u;
+constexpr uint32_t kQuadSmoothEmbossBit = 0x80u;
+constexpr uint32_t kQuadSmoothEmbossShift = 7;
+constexpr uint32_t kQuadSmoothEmbossMask = 0x1u;
+constexpr uint32_t kQuadInnerBevelEmbossBit = 0x100u;
+constexpr uint32_t kQuadInnerBevelEmbossShift = 8;
+constexpr uint32_t kQuadInnerBevelEmbossMask = 0x1u;
+constexpr uint32_t kQuadEmbossColorizeBit = 0x200u;
+constexpr uint32_t kQuadEmbossColorizeShift = 9;
+constexpr uint32_t kQuadEmbossColorizeMask = 0x1u;
+constexpr uint32_t kQuadBrushedMetalBit = 0x400u;
+constexpr uint32_t kQuadBrushedMetalShift = 10;
+constexpr uint32_t kQuadBrushedMetalMask = 0x1u;
+constexpr uint32_t kQuadConicGradientBit = 0x800u;
+constexpr uint32_t kQuadConicGradientShift = 11;
+constexpr uint32_t kQuadConicGradientMask = 0x1u;
+constexpr uint32_t kQuadLensFlareBit = 0x1000u;
+constexpr uint32_t kQuadLensFlareShift = 12;
+constexpr uint32_t kQuadLensFlareMask = 0x1u;
+constexpr uint32_t kQuadSpotVignetteBit = 0x2000u;
+constexpr uint32_t kQuadSpotVignetteShift = 13;
+constexpr uint32_t kQuadSpotVignetteMask = 0x1u;
+constexpr uint32_t kQuadAtmosphereBit = 0x4000u;
+constexpr uint32_t kQuadAtmosphereShift = 14;
+constexpr uint32_t kQuadAtmosphereMask = 0x1u;
+constexpr uint32_t kQuadDissolveShift = 15;
+constexpr uint32_t kQuadDissolveMask = 0xFu;
+constexpr uint32_t kQuadPageFoldShift = 19;
+constexpr uint32_t kQuadPageFoldMask = 0x3u;
+constexpr uint32_t kQuadSunbeamsBit = 0x200000u;
+constexpr uint32_t kQuadSunbeamsShift = 21;
+constexpr uint32_t kQuadSunbeamsMask = 0x1u;
+constexpr uint32_t kQuadSurfaceMaterialShift = 22;
+constexpr uint32_t kQuadSurfaceMaterialMask = 0x1Fu;
+constexpr uint32_t kQuadFilmHalationBit = 0x8000000u;
+constexpr uint32_t kQuadFilmHalationShift = 27;
+constexpr uint32_t kQuadFilmHalationMask = 0x1u;
+constexpr uint32_t kQuadCrtScanlineBit = 0x10000000u;
+constexpr uint32_t kQuadCrtScanlineShift = 28;
+constexpr uint32_t kQuadCrtScanlineMask = 0x1u;
+constexpr uint32_t kQuadHalftoneDotsBit = 0x20000000u;
+constexpr uint32_t kQuadHalftoneDotsShift = 29;
+constexpr uint32_t kQuadHalftoneDotsMask = 0x1u;
+constexpr uint32_t kQuadGlitchChromaBit = 0x40000000u;
+constexpr uint32_t kQuadGlitchChromaShift = 30;
+constexpr uint32_t kQuadGlitchChromaMask = 0x1u;
+constexpr uint32_t kQuadGoldLeafBit = 0x80000000u;
+constexpr uint32_t kQuadGoldLeafShift = 31;
+constexpr uint32_t kQuadGoldLeafMask = 0x1u;
 
 // Layout of GradientInstance::flags.
 //   bits 0..3    how many of its stops count, 1 to 8
 //   bit 4        runs outwards from a centre; without it, along a line
 //   bit 5        fills a mask of the glyph atlas (a glyph, a path); without it, a rounded rectangle
+//   bit 6        runs around a centre by angle (SwiftUI AngularGradient / QuartzCore conic_shading)
 // A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
 constexpr uint32_t kGradientStopsShift = 0;
 constexpr uint32_t kGradientStopsMask = 0xFu;
@@ -233,6 +339,43 @@ constexpr uint32_t kGradientRadialMask = 0x1u;
 constexpr uint32_t kGradientMaskedBit = 0x20u;
 constexpr uint32_t kGradientMaskedShift = 5;
 constexpr uint32_t kGradientMaskedMask = 0x1u;
+constexpr uint32_t kGradientConicBit = 0x40u;
+constexpr uint32_t kGradientConicShift = 6;
+constexpr uint32_t kGradientConicMask = 0x1u;
+
+// Layout of PolySpriteInstance::flags (hardware GPU CoreImage-style image/video filter pipeline).
+//   bits 0..3    Primary image filter: 0=none, 1=Noir, 2=Sepia, 3=Duotone, 4=Thermal, 5=Halftone, 6=Pixelate, 7=Posterize, 8=CRT
+//   bit 4        Cinematic soft radial edge vignette
+//   bit 5        RGB horizontal chromatic aberration dispersion clamped to sprite UV rect
+//   bit 6        35mm luminance-weighted silver-halide film grain
+//   bit 7        35mm warm red-amber highlight halation glow with Kodak shadow toe
+//   bit 8        5-tap cross soft portrait/highlight bloom halo clamped to sprite UV rect
+//   bit 9        5-tap Unsharp Mask edge sharpening clamped to sprite UV rect
+//   bit 10       Cyberpunk horizontal scanline slice RGB shear and digital tear
+// A Shift and its Mask read a field as (flags >> Shift) & Mask; a Bit is the field in place.
+constexpr uint32_t kPolySpriteFilterShift = 0;
+constexpr uint32_t kPolySpriteFilterMask = 0xFu;
+constexpr uint32_t kPolySpriteVignetteBit = 0x10u;
+constexpr uint32_t kPolySpriteVignetteShift = 4;
+constexpr uint32_t kPolySpriteVignetteMask = 0x1u;
+constexpr uint32_t kPolySpriteChromaBit = 0x20u;
+constexpr uint32_t kPolySpriteChromaShift = 5;
+constexpr uint32_t kPolySpriteChromaMask = 0x1u;
+constexpr uint32_t kPolySpriteGrainBit = 0x40u;
+constexpr uint32_t kPolySpriteGrainShift = 6;
+constexpr uint32_t kPolySpriteGrainMask = 0x1u;
+constexpr uint32_t kPolySpriteHalationBit = 0x80u;
+constexpr uint32_t kPolySpriteHalationShift = 7;
+constexpr uint32_t kPolySpriteHalationMask = 0x1u;
+constexpr uint32_t kPolySpriteBloomBit = 0x100u;
+constexpr uint32_t kPolySpriteBloomShift = 8;
+constexpr uint32_t kPolySpriteBloomMask = 0x1u;
+constexpr uint32_t kPolySpriteSharpenBit = 0x200u;
+constexpr uint32_t kPolySpriteSharpenShift = 9;
+constexpr uint32_t kPolySpriteSharpenMask = 0x1u;
+constexpr uint32_t kPolySpriteGlitchBit = 0x400u;
+constexpr uint32_t kPolySpriteGlitchShift = 10;
+constexpr uint32_t kPolySpriteGlitchMask = 0x1u;
 
 // What the Wasm host exports to the Web compositor (web/scene_abi.mjs has the same layout as
 // word indices). Every member is one 32-bit word.
@@ -244,10 +387,11 @@ struct WasmBatchDesc {
     uint32_t offset;                // [1]
     uint32_t count;                 // [2]
     uint32_t layer;                 // [3] CompositorLayer
-    uint32_t image_texture;         // [4] PolySprite: WasmImageTexture::id it is drawn from; 0 for the colour atlas
+    uint32_t image_texture;         // [4] PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas
+    uint32_t image2_texture;        // [5] The same of the second image of an Effect
 };
-static_assert(sizeof(WasmBatchDesc) == 20, "WasmBatchDesc is not the 5 words of abi/scene_abi.json");
-static_assert(offsetof(WasmBatchDesc, image_texture) == 16, "WasmBatchDesc has padding between its words");
+static_assert(sizeof(WasmBatchDesc) == 24, "WasmBatchDesc is not the 6 words of abi/scene_abi.json");
+static_assert(offsetof(WasmBatchDesc, image2_texture) == 20, "WasmBatchDesc has padding between its words");
 
 // One image with a texture of its own (ImageTextures::Texture). The renderer holds a texture for
 // each one listed and for no other; an id is never used again for another picture.
@@ -341,9 +485,11 @@ struct alignas(8) WasmSceneHeader {
     uint32_t image_textures_count;  // [52]
     uint32_t gradients_ptr;         // [53] GradientInstance[]
     uint32_t gradients_count;       // [54]
-    uint32_t _pad0;                 // [55]
+    uint32_t effects_ptr;           // [55] EffectInstance[]
+    uint32_t effects_count;         // [56]
+    uint32_t _pad0;                 // [57]
 };
-static_assert(sizeof(WasmSceneHeader) == 224, "WasmSceneHeader is not the 56 words of abi/scene_abi.json");
-static_assert(offsetof(WasmSceneHeader, _pad0) == 220, "WasmSceneHeader has padding between its words");
+static_assert(sizeof(WasmSceneHeader) == 232, "WasmSceneHeader is not the 58 words of abi/scene_abi.json");
+static_assert(offsetof(WasmSceneHeader, _pad0) == 228, "WasmSceneHeader has padding between its words");
 
 } // namespace valdi_glass

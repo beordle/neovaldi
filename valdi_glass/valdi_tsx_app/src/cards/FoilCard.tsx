@@ -1,5 +1,6 @@
 import { withAlpha } from 'glass_kit/src/GlassColor';
-import { Foil, OpticalView } from 'glass_kit/src/GlassSurface';
+import { Foil } from 'glass_kit/src/GlassFoil';
+import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component } from 'valdi_core/src/Component';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { FLAT, Pose } from '../wall/WallGeometry';
@@ -56,12 +57,12 @@ export class FoilCard extends Component<FoilCardViewModel> {
         shadowColor={lift > 0 ? withAlpha(card.light, 0.25 + lift * 0.25) : 'rgba(0, 0, 0, 0.45)'}
         touchEnabled={false}
       >
-        {covered ? undefined : faceDown ? this.renderBack() : this.renderFace(card)}
+        {covered ? undefined : faceDown ? this.renderBack() : this.renderFace(card, place.scale)}
       </OpticalView>
     </view>;
   }
 
-  private renderFace(card: Card): void {
+  private renderFace(card: Card, scale: number): void {
     <image key="picture" src={card.picture} position="absolute" left={RIM} top={RIM} {...INSIDE} borderRadius={CORNER - RIM} objectFit="cover" />;
     <OpticalView
       key="shade"
@@ -82,7 +83,8 @@ export class FoilCard extends Component<FoilCardViewModel> {
       {...CARD}
       borderRadius={CORNER}
       foilPattern={card.pattern}
-      foilGrain={card.grain}
+      // A foil is grained in points of the screen, and this one grows with its card.
+      foilGrain={(card.grain ?? 1) * scale}
       foilStrength={card.strength}
       foilTint={card.tint}
       foilSeed={CARDS.indexOf(card) + 1}

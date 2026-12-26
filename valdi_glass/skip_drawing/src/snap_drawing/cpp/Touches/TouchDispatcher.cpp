@@ -166,7 +166,7 @@ bool TouchDispatcher::captureCandidates(const TouchEvent& event,
     // that have no gesture recognizers and no hit descendants, so siblings underneath receive input.
     const auto kind = layer->optical().kind;
     if (kind == SkipOpticalKind::VariableBlur || kind == SkipOpticalKind::MeshGradient ||
-        kind == SkipOpticalKind::Light || kind == SkipOpticalKind::Aurora || kind == SkipOpticalKind::Foil) {
+        kind == SkipOpticalKind::Light || kind == SkipOpticalKind::Aurora || kind == SkipOpticalKind::Effect) {
         return false;
     }
     if (kind == SkipOpticalKind::Standard &&

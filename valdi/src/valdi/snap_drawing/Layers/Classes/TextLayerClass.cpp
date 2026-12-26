@@ -179,7 +179,12 @@ Size TextLayerClass::measureText(const Valdi::Value& attributes,
                                            std::nullopt,
                                            editingOptions);
 
-    return Size::make(textSize.width / displayScale, textSize.height / displayScale);
+    // Ceil to physical pixels with +1px horizontal slack so Yoga's pixel-grid rounding on
+    // sub-pixel borders (e.g. borderWidth=0.5 on 3x screens) never shrinks the laid-out text
+    // frame below its measured single-line advance and forces a spurious wrap.
+    const auto widthPts = textSize.width > 0 ? std::ceil(textSize.width + 1.0f) / displayScale : 0.0f;
+    const auto heightPts = textSize.height > 0 ? std::ceil(textSize.height) / displayScale : 0.0f;
+    return Size::make(widthPts, heightPts);
 }
 
 void TextLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
