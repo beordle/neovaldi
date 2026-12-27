@@ -124,7 +124,6 @@ export class PackWallPlay extends LiquidPlay<PackWallState> {
             pose={drawn}
             sway={taken === undefined ? TABLE_SWAY : 0}
             swayPhase={i}
-            piled
             lift={drawn === undefined ? 0 : (drawn.scale - 1) * 3}
             zIndex={drawn === undefined ? 0 : Math.round(drawn.scale * 100)}
             accessibilityLabel={`${title}，拿起来`}

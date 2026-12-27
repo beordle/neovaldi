@@ -22,8 +22,6 @@ export interface StickerPackViewModel {
   sway?: number;
   /** Packs that differ in this do not sway in step. */
   swayPhase?: number;
-  /** Another pack lies under it, a little askew. */
-  piled?: boolean;
   /** How much of its top is torn off, from 0 to 1. */
   torn?: number;
   /** How far it is off the table, from 0 to 1. */
@@ -76,7 +74,7 @@ export class StickerPack extends StatefulComponent<StickerPackViewModel, { x: nu
   }
 
   onRender(): void {
-    const { picture, seed, puff = 1, place, pose = this.swayed, piled = false, torn = 0, lift = 0, opacity = 1, zIndex, accessibilityLabel, onTap } = this.viewModel;
+    const { picture, seed, puff = 1, place, pose = this.swayed, torn = 0, lift = 0, opacity = 1, zIndex, accessibilityLabel, onTap } = this.viewModel;
     <view
       position="absolute"
       left={place.x - POUCH.width / 2}
@@ -92,18 +90,6 @@ export class StickerPack extends StatefulComponent<StickerPackViewModel, { x: nu
       onTap={onTap}
       touchEnabled={onTap !== undefined}
     >
-      {piled ? (
-        <Pouch
-          key="under"
-          position="absolute"
-          left={-3}
-          top={-5}
-          {...POUCH}
-          rotation={0.035 + 0.03 * jitter(seed, 13)}
-          image={picture}
-          seed={seed + 40}
-        />
-      ) : undefined}
       <OpticalView {...POUCH} {...pose} ignoreParentViewport touchEnabled={false}>
         <OpticalView
           key="shadow"

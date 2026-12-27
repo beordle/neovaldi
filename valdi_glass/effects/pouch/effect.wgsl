@@ -33,7 +33,7 @@ fn film_height(uv: vec2<f32>, crimp: f32, seed: f32, tall: f32) -> f32 {
     // And a few long, shallow ones over the whole of it.
     let q = vec2<f32>(uv.x * 2.6 + uv.y * tall * 1.1, uv.y * tall * 1.7 - uv.x) + seed * 3.7;
     let dents = (film_noise(q) - 0.5) * 0.7 + (film_noise(q * 2.3 + 5.0) - 0.5) * 0.25;
-    return belly * (0.15 + 0.035 * dents) + folds * 0.035;
+    return belly * (0.2 + 0.035 * dents) + folds * 0.035;
 }
 
 // How bright the picture is at `uv`.
