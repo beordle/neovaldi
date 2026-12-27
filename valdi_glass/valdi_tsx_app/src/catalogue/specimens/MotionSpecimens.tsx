@@ -5,12 +5,14 @@ import { GlassMatchedPortal, MatchedPortalFrame } from 'glass_kit/src/GlassMatch
 import { GlassMaterials } from 'glass_kit/src/GlassMaterials';
 import { GlassMenuRow } from 'glass_kit/src/GlassMenuRow';
 import { GLASS_METRICS } from 'glass_kit/src/GlassMetrics';
+import { GlassPickUp } from 'glass_kit/src/GlassPickUp';
 import { GlassPillButton } from 'glass_kit/src/GlassPillButton';
 import { GlassPopover } from 'glass_kit/src/GlassPopover';
 import { GlassPressable } from 'glass_kit/src/GlassPressable';
-import { LiquidGlass } from 'glass_kit/src/GlassSurface';
+import { LiquidGlass, OpticalView } from 'glass_kit/src/GlassSurface';
 import { StatefulComponent } from 'valdi_core/src/Component';
 import { ElementFrame } from 'valdi_tsx/src/Geometry';
+import { SAMPLE_PICTURES } from '../../theme/samplePictures';
 import { SpecimenCase, SpecimenRow, rowsHeight } from './Specimen';
 
 const { height, radius, spacing, space } = GLASS_METRICS;
@@ -51,6 +53,68 @@ export class GlassCoverFlowSpecimen extends StatefulComponent<{}, MeasuredState>
       <SpecimenCase caption="左右翻 · 不给 imageSrc 时画唱片" height={COVER_FLOW_HEIGHT} last={true}>
         <view width="100%" height={COVER_FLOW_HEIGHT} onLayout={this.onLayout}>
           {width > 0 ? <GlassCoverFlow items={COVERS} viewportWidth={width} {...COVER} showAmbientMesh={false} /> : undefined}
+        </view>
+      </SpecimenCase>
+    </SpecimenRow>;
+  }
+}
+
+// --- GlassPickUp ---
+
+const PICTURES = SAMPLE_PICTURES.slice(0, 4);
+const PICTURE = space(16);
+const PICK_UP_HEIGHT = space(44);
+
+export const GLASS_PICK_UP_SPECIMEN_HEIGHT = rowsHeight(PICK_UP_HEIGHT);
+
+interface PickUpSpecimenState extends MeasuredState {
+  picked?: number;
+}
+
+/** Four pictures side by side: a tap takes one up, a drag turns it, and another tap puts it back. */
+export class GlassPickUpSpecimen extends StatefulComponent<{}, PickUpSpecimenState> {
+  state: PickUpSpecimenState = { width: 0 };
+
+  private onLayout = ({ width }: ElementFrame): void => {
+    if (width !== this.state.width) {
+      this.setState({ width });
+    }
+  };
+  private onPutBack = (): void => this.setState({ picked: undefined });
+
+  onRender(): void {
+    const { width, picked } = this.state;
+    const step = width / PICTURES.length;
+    <SpecimenRow height={PICK_UP_HEIGHT} last={true}>
+      <SpecimenCase caption="点一张拿起来，拖着转，再点一下放回去" height={PICK_UP_HEIGHT} last={true}>
+        <view width="100%" height={PICK_UP_HEIGHT} borderRadius={radius.card} slowClipping onLayout={this.onLayout}>
+          <GlassPickUp
+            picked={picked}
+            onPutBack={this.onPutBack}
+            putBackLabel="放回原处"
+            render={held =>
+              PICTURES.forEach(({ url }, i) => {
+                const { up, zIndex, turn } = held(i);
+                <view
+                  key={`picture-${i}`}
+                  position="absolute"
+                  left={(up ? width : step * (i * 2 + 1)) / 2 - PICTURE / 2}
+                  top={(PICK_UP_HEIGHT - PICTURE) / 2}
+                  width={PICTURE}
+                  height={PICTURE}
+                  scaleX={up ? 2.2 : 1}
+                  scaleY={up ? 2.2 : 1}
+                  zIndex={zIndex}
+                  accessibilityLabel={`拿起第 ${i + 1} 张`}
+                  onTap={() => this.setState({ picked: i })}
+                >
+                  <OpticalView {...(turn ?? { tiltX: 0, tiltY: 0 })} width={PICTURE} height={PICTURE} borderRadius={radius.inset} clipToBounds touchEnabled={false}>
+                    <image src={url} width={PICTURE} height={PICTURE} objectFit="cover" />
+                  </OpticalView>
+                </view>;
+              })
+            }
+          />
         </view>
       </SpecimenCase>
     </SpecimenRow>;

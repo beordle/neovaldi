@@ -5,11 +5,12 @@ import { GlassSegmentedControl } from 'glass_kit/src/GlassSegmentedControl';
 import { MARGIN, Point } from '../liquid/LiquidGeometry';
 import { drawnTo, FLAT, Pose } from '../wall/WallGeometry';
 import { middleOf } from './CardGeometry';
-import { CardPlay, CardPlayState, closeUp } from './CardPlay';
+import { PickPlayState } from '../play/PickPlay';
+import { CardPlay, closeUp } from './CardPlay';
 import { CARDS } from './Cards';
 import { FoilCard } from './FoilCard';
 
-interface FinishState extends CardPlayState {
+interface FinishState extends PickPlayState {
   shown: number;
   pose: Pose;
 }

@@ -5,11 +5,12 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { LiquidGlass } from 'glass_kit/src/GlassSurface';
 import { DROPS } from '../liquid/LiquidDrops';
 import { MARGIN, Rect } from '../liquid/LiquidGeometry';
+import { PickPlayState } from '../play/PickPlay';
 import { SiteGlow } from './SiteGlow';
 import { siteAt } from './Sites';
-import { SiteWallPlay, SiteWallState } from './SiteWallPlay';
+import { PUT_BACK, SiteWallPlay } from './SiteWallPlay';
 
-interface FlowState extends SiteWallState {
+interface FlowState extends PickPlayState {
   /** The site the shell is around. */
   at: number;
   /** The one the last of its glass is still at. */
@@ -18,6 +19,7 @@ interface FlowState extends SiteWallState {
 
 const COLUMNS = 3;
 const ROWS = 3;
+const CELLS = Array.from({ length: COLUMNS * ROWS }, (_, i) => i);
 const GAP = 24;
 const GROWN = 1.08;
 /** How far the shell stands out around its site. */
@@ -43,7 +45,7 @@ export class FlowPlay extends SiteWallPlay<FlowState> {
     onEnd: ({ x, y, deltaX, deltaY }) => {
       const under = this.siteUnder(x, y);
       if (Math.hypot(deltaX, deltaY) < TAP && under === this.wasAt) {
-        this.take(siteAt(under), around(this.place(under)));
+        this.pick(under);
       }
     },
   });
@@ -74,41 +76,44 @@ export class FlowPlay extends SiteWallPlay<FlowState> {
   }
 
   protected renderPage(): void {
-    const { at } = this.state;
+    const { at, tail } = this.state;
     const { light, tint } = siteAt(at);
-    <view position="absolute" left={0} top={0} width="100%" height="100%" {...this.drag.handlers}>
-      <SiteGlow key="glow" light={light} tint={tint} />
-      {Array.from({ length: COLUMNS * ROWS }, (_, i) => i).forEach(i => {
-        const place = this.place(i);
-        const site = siteAt(i);
-        <view
-          key={`site-${i}`}
-          position="absolute"
-          {...place}
-          zIndex={i === at ? 1 : 0}
-          scaleX={i === at ? GROWN : 1}
-          scaleY={i === at ? GROWN : 1}
-          borderRadius={RADIUS}
-          slowClipping
-          accessibilityLabel={site.name}
-          accessibilityStateSelected={i === at}
-        >
-          <image src={site.picture} width={place.width} height={place.height} objectFit="cover" />
-          <view key="dark" position="absolute" left={0} top={0} width="100%" height="100%" backgroundColor="rgba(6, 6, 12, 0.42)" opacity={i === at ? 0 : 1} touchEnabled={false} />
-        </view>;
-      })}
-    </view>;
+    <SiteGlow key="glow" light={light} tint={tint} />;
+    this.renderThings(
+      heldOf => {
+        CELLS.forEach(i => this.renderSite(i, heldOf(i).raised));
+        CELLS.forEach(i => this.renderOffWall(i, siteAt(i), around(this.place(i)), heldOf(i)));
+        if (!heldOf(at).raised) {
+          // It is around the one that is off the wall otherwise.
+          this.renderPiece('shell', around(this.place(at)), RADIUS + RIM);
+          // Well inside the shell once there, so that it adds nothing to its outline.
+          this.renderPiece('tail', inset(around(this.place(tail)), 22), RADIUS);
+        }
+      },
+      { handlers: this.drag.handlers, putBackLabel: PUT_BACK },
+    );
   }
 
-  protected renderGlass(): void {
-    if (this.state.taken === undefined) {
-      const shell = around(this.place(this.state.at));
-      const last = around(this.place(this.state.tail));
-      this.renderPiece('shell', shell, RADIUS + RIM);
-      // Well inside the shell once there, so that it adds nothing to its outline.
-      this.renderPiece('tail', inset(last, 22), RADIUS);
-    }
-    super.renderGlass();
+  private renderSite(i: number, away: boolean): void {
+    const { at } = this.state;
+    const place = this.place(i);
+    const site = siteAt(i);
+    <view
+      key={`site-${i}`}
+      position="absolute"
+      {...place}
+      zIndex={i === at ? 1 : 0}
+      scaleX={i === at ? GROWN : 1}
+      scaleY={i === at ? GROWN : 1}
+      borderRadius={RADIUS}
+      slowClipping
+      opacity={away ? 0 : 1}
+      accessibilityLabel={site.name}
+      accessibilityStateSelected={i === at}
+    >
+      <image src={site.picture} width={place.width} height={place.height} objectFit="cover" />
+      <view key="dark" position="absolute" left={0} top={0} width="100%" height="100%" backgroundColor="rgba(6, 6, 12, 0.42)" opacity={i === at ? 0 : 1} touchEnabled={false} />
+    </view>;
   }
 
   private renderPiece(key: string, rect: Rect, borderRadius: number): void {
@@ -116,6 +121,7 @@ export class FlowPlay extends SiteWallPlay<FlowState> {
       key={key}
       mergeGroup={DROPS}
       position="absolute"
+      zIndex={2}
       {...rect}
       borderRadius={borderRadius}
       glassMode="frosted"

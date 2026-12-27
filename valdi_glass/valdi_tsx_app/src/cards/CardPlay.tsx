@@ -1,47 +1,42 @@
-import { LiquidPlay } from '../play/LiquidPlay';
-import { Held } from '../wall/Held';
+import { GlassHeld } from 'glass_kit/src/GlassPickUpOrder';
+import { PickPlay, PickPlayState } from '../play/PickPlay';
 import { SiteGlow } from '../sites/SiteGlow';
-import { CardPlace } from './CardGeometry';
+import { FLAT, Pose } from '../wall/WallGeometry';
+import { CardPlace, middleOf } from './CardGeometry';
 import { Card, CARD } from './Cards';
 import { FoilCard } from './FoilCard';
 
-export interface CardPlayState {
-  /** The card that is held up close, and the place it left. */
-  taken?: { card: Card; from: CardPlace };
+export const PUT_BACK = '点一下放回去';
+
+/** A card in its place, there to be taken up. */
+export interface CardInPlace {
+  place: CardPlace;
+  pose?: Pose;
+  lift?: number;
+  zIndex?: number;
+  /** Left out, it is taken up by some other way than a tap. */
+  onTap?: () => void;
 }
 
 /** Cards on a dark table, any of which can be taken up for a closer look. */
-export abstract class CardPlay<State extends CardPlayState> extends LiquidPlay<State> {
-  protected take(card: Card, from: CardPlace): void {
-    const change: CardPlayState = { taken: { card, from } };
-    this.put(change as Partial<State>);
-  }
-  private onPutBack = (): void => {
-    const change: CardPlayState = { taken: undefined };
-    this.put(change as Partial<State>);
-  };
-
+export abstract class CardPlay<State extends PickPlayState> extends PickPlay<State> {
   /** The dark room the cards are in, lit by one of them. */
   protected renderTable(card: Card): void {
     <SiteGlow key="glow" light={card.light} tint={card.metal[1]} />;
   }
 
-  protected renderGlass(): void {
-    const { taken } = this.state;
-    if (taken === undefined) {
-      return;
-    }
-    const { card, from } = taken;
+  /** One card, in its place or up close. */
+  protected renderCardAt(key: string, card: Card, held: GlassHeld, { place, pose = FLAT, lift = 0, zIndex, onTap }: CardInPlace): void {
     const { stage } = this.viewModel;
-    <Held
-      key="held"
-      {...this.viewModel}
-      accessibilityLabel={`${card.name}，点一下放回去`}
-      onPutBack={this.onPutBack}
-      render={({ up, middle, tiltX, tiltY }) => {
-        const near: CardPlace = { ...middle, scale: closeUp(stage), rotation: 0 };
-        <FoilCard key="card" card={card} place={up === 1 ? near : from} pose={{ tiltX, tiltY }} lift={up} />;
-      }}
+    <FoilCard
+      key={key}
+      card={card}
+      place={held.up ? { ...middleOf(stage), scale: closeUp(stage), rotation: 0 } : place}
+      pose={held.turn ?? (held.up ? FLAT : pose)}
+      lift={held.up ? 1 : lift}
+      zIndex={held.zIndex ?? zIndex}
+      accessibilityLabel={held.raised || onTap === undefined ? undefined : `${card.name}，${card.finish}`}
+      onTap={onTap}
     />;
   }
 }

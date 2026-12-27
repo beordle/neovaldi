@@ -2,13 +2,14 @@ import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { AnimationCurve } from 'valdi_core/src/AnimationOptions';
 import { rectAt } from '../liquid/LiquidGeometry';
+import { PickPlayState } from '../play/PickPlay';
 import { GlassShell } from '../wall/GlassShell';
 import { Pose } from '../wall/WallGeometry';
 import { SiteGlow } from './SiteGlow';
 import { shellAround, siteAt } from './Sites';
-import { SiteWallPlay, SiteWallState } from './SiteWallPlay';
+import { PUT_BACK, SiteWallPlay } from './SiteWallPlay';
 
-interface DriftState extends SiteWallState {
+interface DriftState extends PickPlayState {
   /** How much of a round the rows have made. */
   round: number;
 }
@@ -28,10 +29,7 @@ export class DriftPlay extends SiteWallPlay<DriftState> {
   state: DriftState = { round: 0 };
 
   private readonly rounds = new GlassTask(this);
-  private readonly touch = Array.from({ length: ROWS * ROUND }, (_, i) => (): void => {
-    const { stage } = this.viewModel;
-    this.take(siteAt(i * 2), rectAt(stage.width / 2, stage.top + (stage.height - stage.top) / 2, SITE.width, SITE.height));
-  });
+  private readonly touch = Array.from({ length: ROWS * ROUND }, (_, i) => (): void => this.pick(i));
 
   onCreate(): void {
     this.rounds.after(0, () => this.goRound());
@@ -45,10 +43,22 @@ export class DriftPlay extends SiteWallPlay<DriftState> {
 
   protected renderPage(): void {
     const { stage } = this.viewModel;
-    const width = IN_ROW * PITCH;
-    const height = ROWS * (SITE.height + GAP);
     const { light, tint } = siteAt(3);
     <SiteGlow key="glow" light={light} tint={tint} />;
+    this.renderThings(
+      heldOf => {
+        this.renderWall();
+        // The wall goes on under the veil, so what is off it comes from the middle and not from its own place.
+        this.touch.forEach((_, i) => this.renderOffWall(i, siteAt(i * 2), rectAt(stage.width / 2, this.middle, SITE.width, SITE.height), heldOf(i)));
+      },
+      { putBackLabel: PUT_BACK },
+    );
+  }
+
+  private renderWall(): void {
+    const { stage } = this.viewModel;
+    const width = IN_ROW * PITCH;
+    const height = ROWS * (SITE.height + GAP);
     <OpticalView
       key="wall"
       {...WALL}

@@ -1,52 +1,39 @@
+import { GlassHeld } from 'glass_kit/src/GlassPickUpOrder';
 import { centreOf, Rect, rectAt } from '../liquid/LiquidGeometry';
-import { LiquidPlay } from '../play/LiquidPlay';
+import { PickPlay, PickPlayState } from '../play/PickPlay';
 import { GlassShell } from '../wall/GlassShell';
-import { Held } from '../wall/Held';
+import { FLAT } from '../wall/WallGeometry';
 import { shellAround, Site } from './Sites';
 
-export interface SiteWallState {
-  /** The site that is off the wall, and the place it left. */
-  taken?: { site: Site; from: Rect };
-}
-
-const HELD = shellAround(306);
+/** A site up close. */
+export const HELD = shellAround(306);
+export const PUT_BACK = '点一下放回墙上';
 
 /** A wall of sites, any of which can be taken off it for a closer look. */
-export abstract class SiteWallPlay<State extends SiteWallState> extends LiquidPlay<State> {
-  protected take(site: Site, from: Rect): void {
-    const change: SiteWallState = { taken: { site, from } };
-    this.put(change as Partial<State>);
+export abstract class SiteWallPlay<State extends PickPlayState> extends PickPlay<State> {
+  /** The middle of what the header leaves of the stage. */
+  protected get middle(): number {
+    const { stage } = this.viewModel;
+    return stage.top + (stage.height - stage.top) / 2;
   }
-  private onPutBack = (): void => {
-    const change: SiteWallState = { taken: undefined };
-    this.put(change as Partial<State>);
-  };
 
-  protected renderGlass(): void {
-    const { taken } = this.state;
-    if (taken === undefined) {
+  /** A site that cannot leave its wall itself: drawn a second time while it is off it, from `from`. */
+  protected renderOffWall(id: number, site: Site, from: Rect, held: GlassHeld): void {
+    if (!held.raised) {
       return;
     }
-    const { site, from } = taken;
-    <Held
-      key="held"
-      {...this.viewModel}
-      accessibilityLabel={`${site.name}，点一下放回墙上`}
-      onPutBack={this.onPutBack}
-      render={({ up, middle, tiltX, tiltY }) => {
-        const at = up === 1 ? middle : centreOf(from);
-        <GlassShell
-          key="shell"
-          rect={rectAt(at.x, at.y, HELD.width, HELD.height)}
-          scale={up === 1 ? 1 : from.width / HELD.width}
-          pose={{ tiltX, tiltY }}
-          lift={up}
-          glow={site.light}
-          borderRadius={34}
-          content={(width, height) => {
-            <image src={site.picture} width={width} height={height} objectFit="cover" />;
-          }}
-        />;
+    const at = held.up ? { x: this.viewModel.stage.width / 2, y: this.middle } : centreOf(from);
+    <GlassShell
+      key={`off-wall-${id}`}
+      rect={rectAt(at.x, at.y, HELD.width, HELD.height)}
+      scale={held.up ? 1 : from.width / HELD.width}
+      pose={held.turn ?? FLAT}
+      lift={held.up ? 1 : 0}
+      glow={site.light}
+      borderRadius={34}
+      zIndex={held.zIndex}
+      content={(width, height) => {
+        <image src={site.picture} width={width} height={height} objectFit="cover" />;
       }}
     />;
   }

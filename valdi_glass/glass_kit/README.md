@@ -703,6 +703,30 @@ private onSort = (sort: GlassTableSort): void => {
 
 排法是纯函数，自己做样子不同的封面流时也能用：`computeCoverFlowLayout(viewportWidth, options?)`（`GlassCoverFlowLayoutOptions` → `GlassCoverFlowLayout`：每张的宽高、间距、步距、两边留空）、`coverFlowCardPose(index, scrollX, stride, pressed, options?)`（`GlassCoverFlowPoseOptions` → `GlassCoverFlowPose`：大小、斜度、下沉、不透明度、边缘亮度）、`coverFlowNearestIndex(scrollX, stride, count)`、`coverFlowProjectedIndex(scrollX, velocityX, stride, count)`（带速度松手后停在哪张）。
 
+### `GlassPickUp`、`GlassPickUpViewModel`、`GlassHeld`、`GlassPickUpId`、`GlassTurn`、`GLASS_PICK_UP_VEIL`
+
+一堆东西里拿起一件细看，再放回原处：作品、商品、模板的列表进大图。铺满所在元素；拿起的那件浮到一层纱上面，其余变暗变虚，手指能转动它，点一下任意处或按 Escape 就放回去。摆成什么样、画什么，都由你定。
+
+- 必填 `picked`（拿起的是哪一件，`undefined` 是都在原处）、`onPutBack`（在这里清掉 `picked`）、`render(held)`（画出每一件）。受控：`picked` 一变，进出的动画由它自己做，不用包在 `animate` 里。
+- `held(id)`（`GlassHeld`）说这一件现在该怎么画：`up` 为真画在近处，否则画在原处；`zIndex` 原样交给它，`undefined` 时用你自己的（必须小于 `GLASS_PICK_UP_VEIL`）；`turn`（`GlassTurn`）是手指转出的角度，没有手指时是 `undefined`，它原来怎么动就怎么动；`raised` 为真说明它还在纱上面，包括放回去的路上。
+- `handlers`：手指在这堆东西上拖动时用的（`DragGesture.handlers`），拿起一件时不生效。
+- `veilColor`、`veilBlur`：纱多暗、多虚。`mostTurn`：最多转多少度，默认 34，`0` 不让转。`opens`、`closes`：进出的弹簧。`accessibilityLabel`、`putBackLabel`：这堆东西、放回去的地方读什么。
+
+```tsx
+<GlassPickUp
+  picked={this.state.picked}
+  onPutBack={this.onPutBack}
+  render={held =>
+    WORKS.forEach((work, i) => {
+      const { up, zIndex, turn } = held(i);
+      <WorkCard key={work.id} rect={up ? NEAR : placeOf(i)} zIndex={zIndex} pose={turn} work={work} onTap={this.pick[i]} />;
+    })
+  }
+/>;
+```
+
+要点：每件只写一次，用同一个 `key`，不要为拿起的那件另写一个元素。这样它从头到尾是同一个，里面正在播的动画、反光和视频不会重来。离不开原处的（在倾斜或裁剪的墙里面）才在 `held(id).raised` 时另画一份，从原处飞出来，并把原来那份藏起来。
+
 ### `GlassPlatter`、`GlassPlatterViewModel`
 
 玻璃表面里的凹陷区域：磁贴、按键、行。它是画在父玻璃上的一层淡填充，没有自己的背景、折射和边。字段：视图的全部属性，加 `light`（所在玻璃是否为浅色，决定用哪种填充；默认取周围主题）、`fillColor`（替换中性填充，用于带颜色的选中或着色状态）、`flat`（手指落上之前不填充，用于已有细线分隔的行；默认否）、`elementRef`（跟住它的那个 `<view>`，见 `LiquidGlass`）。给了 `onTap` 就显示按压反馈：中性填充加深，自带的填充变暗。鼠标悬停时：中性填充加深一步（`platterHoverFill`），扁平的显出 `platterFill`，自带填充的在内容下面垫一层 `hoverWash`。

@@ -46,6 +46,8 @@ import {
   GLASS_MATCHED_PORTAL_SPECIMEN_HEIGHT,
   GLASS_POPOVER_SPECIMEN_HEIGHT,
   GlassCoverFlowSpecimen,
+  GLASS_PICK_UP_SPECIMEN_HEIGHT,
+  GlassPickUpSpecimen,
   GlassMatchedPortalSpecimen,
   GlassPopoverSpecimen,
 } from './specimens/MotionSpecimens';
@@ -411,6 +413,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: true,
     render: () => {
       <GlassCoverFlowSpecimen />;
+    },
+  },
+  GlassPickUp: {
+    height: GLASS_PICK_UP_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassPickUpSpecimen />;
     },
   },
   GlassFocusRing: {

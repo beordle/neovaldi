@@ -4,12 +4,13 @@ import { clamp } from 'glass_kit/src/GlassGeometry';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { rectAt } from '../liquid/LiquidGeometry';
 import { GlassShell } from '../wall/GlassShell';
-import { FOCUS_GROWTH, inFocus } from '../wall/WallGeometry';
+import { inFocus } from '../wall/WallGeometry';
 import { SiteGlow } from './SiteGlow';
 import { shellAround, Site, siteAt } from './Sites';
-import { SiteWallPlay, SiteWallState } from './SiteWallPlay';
+import { PickPlayState } from '../play/PickPlay';
+import { HELD, PUT_BACK, SiteWallPlay } from './SiteWallPlay';
 
-interface FocusState extends SiteWallState {
+interface FocusState extends PickPlayState {
   /** What is in the middle of the screen, in sites from the first; a part of one on the way. */
   column: number;
   row: number;
@@ -52,23 +53,18 @@ export class FocusPlay extends SiteWallPlay<FocusState> {
     const column = i % COLUMNS;
     const row = Math.floor(i / COLUMNS);
     if (column === this.state.column && row === this.state.row) {
-      const grown = 1 + FOCUS_GROWTH;
-      this.take(siteOn(column, row), rectAt(this.viewModel.stage.width / 2, this.middle, SITE.width * grown, SITE.height * grown));
+      this.pick(i);
     } else {
       this.flow({ column, row });
     }
   });
-  private get middle(): number {
-    const { stage } = this.viewModel;
-    return stage.top + (stage.height - stage.top) / 2;
-  }
 
   protected renderPage(): void {
     const { stage } = this.viewModel;
     const { column, row } = this.now;
-    <view position="absolute" left={0} top={0} width="100%" height="100%" {...this.drag.handlers}>
-      <SiteGlow key="glow" light={lightAt(column, row, 'light')} tint={lightAt(column, row, 'tint')} />
-      {this.touch.forEach((touch, i) => {
+    <SiteGlow key="glow" light={lightAt(column, row, 'light')} tint={lightAt(column, row, 'tint')} />;
+    this.renderThings(
+      heldOf => this.touch.forEach((touch, i) => {
         const dx = (i % COLUMNS) - column;
         const dy = Math.floor(i / COLUMNS) - row;
         if (Math.abs(dx) > SEEN.columns || Math.abs(dy) > SEEN.rows) {
@@ -76,14 +72,15 @@ export class FocusPlay extends SiteWallPlay<FocusState> {
         }
         const site = siteOn(i % COLUMNS, Math.floor(i / COLUMNS));
         const { x, y, scale, lift, tiltX, tiltY } = inFocus(dx, dy, SITE, GAP);
+        const held = heldOf(i);
         <GlassShell
           key={`site-${i}`}
           rect={rectAt(stage.width / 2 + x, this.middle + y, SITE.width, SITE.height)}
-          scale={scale}
+          scale={held.up ? HELD.width / SITE.width : scale}
           lift={lift}
           glow={site.light}
-          pose={{ tiltX, tiltY }}
-          zIndex={Math.round(lift * 10)}
+          pose={held.turn ?? { tiltX, tiltY }}
+          zIndex={held.zIndex ?? Math.round(lift * 10)}
           accessibilityLabel={site.name}
           onTap={touch}
           content={(width, height) => {
@@ -92,8 +89,9 @@ export class FocusPlay extends SiteWallPlay<FocusState> {
             <view key="dark" position="absolute" left={0} top={0} width={width} height={height} backgroundColor="rgba(6, 6, 12, 0.42)" opacity={1 - lift} />;
           }}
         />;
-      })}
-    </view>;
+      }),
+      { handlers: this.drag.handlers, putBackLabel: PUT_BACK },
+    );
   }
 }
 

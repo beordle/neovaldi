@@ -1,17 +1,17 @@
 import { DragGesture } from 'glass_kit/src/GlassDrag';
 import { GlassTask } from 'glass_kit/src/GlassLifetime';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
+import { GlassHeld } from 'glass_kit/src/GlassPickUpOrder';
 import { OpticalView } from 'glass_kit/src/GlassSurface';
 import { AnimationCurve } from 'valdi_core/src/AnimationOptions';
 import { systemBoldFont, systemFont } from 'valdi_core/src/SystemFont';
 import { centreOf, MARGIN, Point, Rect } from '../liquid/LiquidGeometry';
-import { LiquidPlay } from '../play/LiquidPlay';
+import { PickPlay, PickPlayState } from '../play/PickPlay';
 import { SAMPLE_PICTURES } from '../theme/samplePictures';
 import { drawnTo, FLAT } from './WallGeometry';
 
-interface RecordState {
+interface RecordState extends PickPlayState {
   finger?: Point;
-  open?: number;
   /** Turns the record has made. */
   turns: number;
 }
@@ -28,7 +28,7 @@ const TURN_SECONDS = 3.2;
 const FOLLOW = { stiffness: 700, damping: 48 };
 
 /** Covers that a finger draws like a magnet: the near ones rise and lean to it. One tapped comes out and plays. */
-export class RecordPlay extends LiquidPlay<RecordState> {
+export class RecordPlay extends PickPlay<RecordState> {
   state: RecordState = { turns: 0 };
 
   private readonly turning = new GlassTask(this);
@@ -38,8 +38,9 @@ export class RecordPlay extends LiquidPlay<RecordState> {
     onMove: ({ x, y }) => this.follow(x, y),
     onEnd: ({ x, y, deltaX, deltaY }) => {
       const tapped = Math.hypot(deltaX, deltaY) < TAP ? this.covers().findIndex(cover => holds(cover, x, y)) : -1;
-      this.flow({ finger: undefined, ...(tapped >= 0 ? { open: tapped } : {}) }, GlassMotion.bouncy);
+      this.flow({ finger: undefined }, GlassMotion.bouncy);
       if (tapped >= 0) {
+        this.pick(tapped);
         this.turn();
       }
     },
@@ -47,9 +48,9 @@ export class RecordPlay extends LiquidPlay<RecordState> {
   private follow(x: number, y: number): void {
     this.flow({ finger: { x, y } }, { ...GlassMotion.settle, ...FOLLOW });
   }
-  private close = (): void => {
+  protected putBack = (): void => {
     this.turning.cancel();
-    this.flow({ open: undefined });
+    this.put({ picked: undefined });
   };
   /** One turn after another while a record is out. */
   private turn(): void {
@@ -73,42 +74,48 @@ export class RecordPlay extends LiquidPlay<RecordState> {
     }));
   }
 
-  protected renderPage(): void {
-    const { stage, palette } = this.viewModel;
-    const { finger, open, turns } = this.state;
-    const middle = { x: stage.width / 2 - 34, y: stage.top + (stage.height - stage.top) / 2 - 20 };
-    <view position="absolute" left={0} top={0} width="100%" height="100%" touchEnabled={open === undefined} accessibilityLabel="唱片墙" {...this.drag.handlers}>
-      {this.covers().forEach((cover, i) => {
-        const at = centreOf(cover);
-        const drawn = finger === undefined ? { ...FLAT, dx: 0, dy: 0, scale: 1 } : drawnTo(finger, at, REACH);
-        const out = open === i;
-        this.renderCover(
-          i,
-          cover,
-          out ? { ...FLAT, dx: middle.x - at.x, dy: middle.y - at.y, scale: OPEN_SIZE / cover.width } : drawn,
-          out ? 100 : Math.round(drawn.scale * 50) - 50,
-          open === undefined || out ? 1 : 0.28,
-        );
-      })}
-    </view>;
-    if (open !== undefined) {
-      // Behind the cover on the page, so it is drawn on the way out of its right side.
-      const disc = OPEN_SIZE * 0.94;
-      <view key="close" position="absolute" left={0} top={0} width="100%" height="100%" accessibilityLabel="放回去" onTap={this.close} />;
-      <view key="slot" position="absolute" left={middle.x + OPEN_SIZE / 2} top={middle.y - disc / 2} width={disc / 2} height={disc} slowClipping touchEnabled={false}>
-        <view position="absolute" left={-disc / 2 + 4} top={0} width={disc} height={disc} rotation={turns * Math.PI * 2}>
-          {this.renderDisc(disc, INKS[open % INKS.length])}
-        </view>
-      </view>;
-      <label key="name" position="absolute" left={0} top={middle.y + OPEN_SIZE / 2 + 18} width="100%" textAlign="center" value={`正在播放 · ${RECORDS[open]}`} font={systemBoldFont(18)} color={palette.ink} />;
-    }
+  /** The middle of the cover that is out: there is room for its record beside it. */
+  private get middle(): Point {
+    const { stage } = this.viewModel;
+    return { x: stage.width / 2 - 34, y: stage.top + (stage.height - stage.top) / 2 - 20 };
   }
 
-  protected renderGlass(): void {}
+  protected renderPage(): void {
+    const covers = this.covers();
+    this.renderThings(
+      heldOf =>
+        covers.forEach((cover, i) => {
+          const held = heldOf(i);
+          if (held.raised) {
+            this.renderRecord(i, held);
+          }
+          this.renderCover(i, cover, held);
+        }),
+      { handlers: this.drag.handlers, accessibilityLabel: '唱片墙', putBackLabel: '放回去', mostTurn: 0 },
+    );
+  }
 
-  private renderCover(i: number, cover: Rect, pose: ReturnType<typeof drawnTo>, zIndex: number, opacity: number): void {
+  /** The record of cover `i`, which slides out of its right side once it is up, and its name under it. */
+  private renderRecord(i: number, { up, zIndex }: GlassHeld): void {
+    const { middle } = this;
+    const disc = OPEN_SIZE * 0.94;
+    <view key={`slot-${i}`} position="absolute" left={middle.x + OPEN_SIZE / 2} top={middle.y - disc / 2} width={disc / 2} height={disc} zIndex={zIndex} opacity={up ? 1 : 0} slowClipping touchEnabled={false}>
+      <view position="absolute" left={-disc / 2 + 4} top={0} width={disc} height={disc} translationX={up ? 0 : -disc / 2} rotation={this.state.turns * Math.PI * 2}>
+        {this.renderDisc(disc, INKS[i % INKS.length])}
+      </view>
+    </view>;
+    <label key={`name-${i}`} position="absolute" left={0} top={middle.y + OPEN_SIZE / 2 + 18} width="100%" zIndex={zIndex} opacity={up ? 1 : 0} textAlign="center" value={`正在播放 · ${RECORDS[i]}`} font={systemBoldFont(18)} color="#ffffff" />;
+  }
+
+  private renderCover(i: number, cover: Rect, held: GlassHeld): void {
+    const { finger } = this.state;
+    const { middle } = this;
+    const at = centreOf(cover);
+    const drawn = finger === undefined ? { ...FLAT, dx: 0, dy: 0, scale: 1 } : drawnTo(finger, at, REACH);
+    const pose = held.up ? { ...FLAT, dx: middle.x - at.x, dy: middle.y - at.y, scale: OPEN_SIZE / cover.width } : drawn;
+    const zIndex = held.zIndex ?? Math.round(drawn.scale * 50) - 50;
     const ink = INKS[i % INKS.length];
-    <view key={`cover-${i}`} position="absolute" {...cover} zIndex={zIndex} translationX={pose.dx} translationY={pose.dy} scaleX={pose.scale} scaleY={pose.scale} opacity={opacity} touchEnabled={false}>
+    <view key={`cover-${i}`} position="absolute" {...cover} zIndex={zIndex} translationX={pose.dx} translationY={pose.dy} scaleX={pose.scale} scaleY={pose.scale} touchEnabled={false}>
       <OpticalView
         tiltX={pose.tiltX}
         tiltY={pose.tiltY}

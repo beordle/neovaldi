@@ -68,8 +68,13 @@ export abstract class LiquidDrops<State extends object, ViewModel extends Liquid
    * state is told it, and does not read it back.
    */
   protected flow(change: Partial<State>, spring: SpringAnimationOptions = GlassMotion.settle): void {
+    animateChange(this, this.paced(spring), () => this.setState(change as State));
+  }
+
+  /** `spring` at the pace of the page. */
+  protected paced(spring: SpringAnimationOptions): SpringAnimationOptions {
     const { slowness } = this.viewModel;
-    animateChange(this, slowness === 1 ? spring : slowed(spring, slowness), () => this.setState(change as State));
+    return slowness === 1 ? spring : slowed(spring, slowness);
   }
 
   /** Changes the state at once, as following a finger wants. */

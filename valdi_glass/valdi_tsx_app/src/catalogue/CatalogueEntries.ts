@@ -150,6 +150,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassTabBar', 'navigation', '浮动玻璃标签栏，透镜滑到选中项', 'GlassTabBarViewModel', 'GlassTabBarItem'),
   component('GlassPager', 'navigation', '并排常驻的若干页，显示其中一页', 'GlassPagerViewModel'),
   component('GlassCoverFlow', 'navigation', '一排封面左右翻，中间那张最大', 'GlassCoverFlowViewModel'),
+  component('GlassPickUp', 'navigation', '一堆东西拿起一件细看，再放回原处', 'GlassPickUpViewModel', 'GlassHeld', 'GlassPickUpId', 'GlassTurn'),
   component('GlassFocusRing', 'navigation', '键盘焦点环：围着有焦点的控件，随它的形状', 'GlassFocusRingViewModel'),
   // 图标、凹陷与菜单行
   component('GlassIcon', 'content', '库内图标集里的线条图标', 'GlassIconViewModel', 'GlassIconName'),
@@ -253,6 +254,7 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('followHostReducedMotion', 'function', 'motion', '让宿主把这项设置报告给 glassReducedMotion'),
   indexed('GlassReducedMotionStore', 'class', 'motion', 'glassReducedMotion 的类型'),
   indexed('GlassMotion', 'constant', 'motion', '每个玻璃控件用的七个弹簧'),
+  indexed('GLASS_PICK_UP_VEIL', 'constant', 'motion', '拿起一件时，那层纱的 zIndex'),
   indexed('computeCoverFlowLayout', 'function', 'motion', '封面流在该宽度下每张多大、隔多远', 'GlassCoverFlowLayout', 'GlassCoverFlowLayoutOptions'),
   indexed('coverFlowCardPose', 'function', 'motion', '一张封面离中间多远时的大小、斜度与明暗', 'GlassCoverFlowPose', 'GlassCoverFlowPoseOptions'),
   indexed('coverFlowNearestIndex', 'function', 'motion', '滚到这里时最靠中间的是哪张封面'),

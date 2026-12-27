@@ -1,11 +1,12 @@
 import { GlassCoverFlow } from 'glass_kit/src/GlassCoverFlow';
 import { computeCoverFlowLayout, coverFlowPaletteFor, GlassCoverFlowItem } from 'glass_kit/src/GlassCoverFlowMath';
 import { rectAt } from '../liquid/LiquidGeometry';
+import { PickPlayState } from '../play/PickPlay';
 import { SiteGlow } from './SiteGlow';
 import { shellAround, siteAt, SITES } from './Sites';
-import { SiteWallPlay, SiteWallState } from './SiteWallPlay';
+import { PUT_BACK, SiteWallPlay } from './SiteWallPlay';
 
-interface CoverState extends SiteWallState {
+interface CoverState extends PickPlayState {
   /** The site in the middle. */
   at: number;
 }
@@ -25,23 +26,27 @@ const ITEMS: readonly GlassCoverFlowItem[] = SITES.map(site => ({
 export class CoverPlay extends SiteWallPlay<CoverState> {
   state: CoverState = { at: 0 };
 
-  private get middle(): number {
-    const { stage } = this.viewModel;
-    return stage.top + (stage.height - stage.top) / 2;
-  }
   private onTurn = (at: number): void => {
     this.flow({ at });
   };
-  private onSelect = (_item: GlassCoverFlowItem, at: number): void => {
-    const { cardWidth, cardHeight } = computeCoverFlowLayout(this.viewModel.stage.width, LAYOUT);
-    this.take(siteAt(at), rectAt(this.viewModel.stage.width / 2, this.middle, cardWidth, cardHeight));
-  };
+  private onSelect = (_item: GlassCoverFlowItem, at: number): void => this.pick(at);
 
   protected renderPage(): void {
     const { stage } = this.viewModel;
     const { light, tint } = siteAt(this.state.at);
-    const { cardHeight } = computeCoverFlowLayout(stage.width, LAYOUT);
+    const { cardWidth, cardHeight } = computeCoverFlowLayout(stage.width, LAYOUT);
     <SiteGlow key="glow" light={light} tint={tint} />;
+    this.renderThings(
+      heldOf => {
+        this.renderFlow(cardHeight);
+        SITES.forEach((site, i) => this.renderOffWall(i, site, rectAt(stage.width / 2, this.middle, cardWidth, cardHeight), heldOf(i)));
+      },
+      { putBackLabel: PUT_BACK },
+    );
+  }
+
+  private renderFlow(cardHeight: number): void {
+    const { stage } = this.viewModel;
     <layout key="flow" position="absolute" left={0} top={this.middle - cardHeight / 2 - ABOVE} width="100%">
       <GlassCoverFlow
         items={ITEMS}

@@ -6,12 +6,13 @@ import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { Point } from '../liquid/LiquidGeometry';
 import { drawnTo, FLAT, Pose } from '../wall/WallGeometry';
 import { CardPlace, laidOut, middleOf } from './CardGeometry';
-import { CardPlay, CardPlayState } from './CardPlay';
-import { CARD, PACK_SIZE, packOf } from './Cards';
+import { PickPlayState } from '../play/PickPlay';
+import { CardPlay, PUT_BACK } from './CardPlay';
+import { Card, CARD, PACK_SIZE, packOf } from './Cards';
 import { FoilCard } from './FoilCard';
 import { FoilPack, PACK } from './FoilPack';
 
-interface PackState extends CardPlayState {
+interface PackState extends PickPlayState {
   /** How many packs were opened before this one. */
   opened: number;
   /** How much of its seal is torn, from 0 to 1. */
@@ -119,7 +120,7 @@ export class PackPlay extends CardPlay<PackState> {
 
   protected renderPage(): void {
     const { stage } = this.viewModel;
-    const { opened, torn, pack, dealt, faceUp, pose, taken } = this.state;
+    const { opened, torn, pack, dealt, faceUp, pose } = this.state;
     const cards = packOf(opened);
     const shown = cards[Math.min(dealt, PACK_SIZE - 1)];
     this.renderTable(faceUp || this.done ? shown : cards[PACK_SIZE - 1]);
@@ -132,26 +133,23 @@ export class PackPlay extends CardPlay<PackState> {
       height="100%"
       accessibilityLabel={pack === 'sealed' ? '撕开卡包' : this.done ? undefined : faceUp ? `${shown.name}，收下` : '翻开'}
       onTap={this.done ? undefined : this.onTap}
-      {...this.drag.handlers}
+      {...(this.done ? undefined : this.drag.handlers)}
     >
-      {cards.forEach((card, i) => {
+      {this.done ? this.renderDealt(cards) : cards.forEach((card, i) => {
         // Nothing shows of what is in a sealed pack.
-        if (taken?.card === card || pack === 'sealed') {
+        if (pack === 'sealed') {
           return;
         }
         const onTop = i === dealt && pack === 'gone';
-        const place = this.placeOf(i);
         <FoilCard
           key={`card-${opened}-${i}`}
           card={card}
-          place={place}
+          place={this.placeOf(i)}
           faceDown={i > dealt || (i === dealt && !faceUp)}
           covered={i > dealt + 1}
           pose={onTop ? pose : FLAT}
           lift={onTop ? 0.8 : 0}
           zIndex={i < dealt ? i : 20 - i}
-          accessibilityLabel={this.done ? `${card.name}，${card.finish}` : undefined}
-          onTap={this.done ? () => this.take(card, place) : undefined}
         />;
       })}
       {pack === 'gone' ? undefined : (
@@ -169,6 +167,17 @@ export class PackPlay extends CardPlay<PackState> {
         </layout>
       )}
     </view>;
+  }
+
+  /** All have been looked at, and lie side by side. */
+  private renderDealt(cards: readonly Card[]): void {
+    this.renderThings(
+      heldOf =>
+        cards.forEach((card, i) =>
+          this.renderCardAt(`card-${this.state.opened}-${i}`, card, heldOf(i), { place: this.placeOf(i), zIndex: i, onTap: () => this.pick(i) }),
+        ),
+      { putBackLabel: PUT_BACK },
+    );
   }
 
   /** In the pack and then on the pile, in the row under it once looked at, and side by side at the end. */
@@ -197,9 +206,8 @@ export class PackPlay extends CardPlay<PackState> {
   }
 
   protected renderGlass(): void {
-    super.renderGlass();
     const { stage } = this.viewModel;
-    if (this.done && this.state.taken === undefined) {
+    if (this.done && this.state.picked === undefined) {
       <layout key="again" position="absolute" left={stage.width / 2 - 82} top={stage.height - Math.max(16, stage.bottomInset) - 56} width={164} height={48}>
         <GlassButton label="再拆一包" height={48} onTap={this.another} />
       </layout>;

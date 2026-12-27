@@ -152,6 +152,10 @@ export { GlassOverlay } from './GlassOverlay';
 export type { GlassOverlayPlacement, GlassOverlayTransition, GlassOverlayViewModel } from './GlassOverlay';
 export { GlassPager } from './GlassPager';
 export type { GlassPagerViewModel } from './GlassPager';
+export { GlassPickUp } from './GlassPickUp';
+export type { GlassPickUpViewModel } from './GlassPickUp';
+export { GLASS_PICK_UP_VEIL } from './GlassPickUpOrder';
+export type { GlassHeld, GlassPickUpId, GlassTurn } from './GlassPickUpOrder';
 export {
   GlassPagePrebuild,
   GlassPagePresence,
