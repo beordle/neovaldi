@@ -113,27 +113,30 @@ export class GlassPickUp extends StatefulComponent<GlassPickUpViewModel, GlassPi
   onRender(): void {
     const { picked, render, handlers, accessibilityLabel, putBackLabel, veilColor = VEIL_COLOR, veilBlur = VEIL_BLUR } = this.viewModel;
     const { up, raised } = this.state;
-    <view {...WHOLE} accessibilityLabel={accessibilityLabel} {...(picked === undefined ? handlers : undefined)}>
-      {render(this.held)}
-      {raised.length === 0 ? undefined : (
-        <VariableBlur
-          key="glass-pick-up-veil"
-          {...WHOLE}
-          zIndex={GLASS_PICK_UP_VEIL}
-          // The same all over: it would end far below the screen.
-          varBlurGradX0={0}
-          varBlurGradY0={0}
-          varBlurGradX1={0}
-          varBlurGradY1={1000}
-          varBlurMaxLod={up === undefined ? 0 : veilBlur}
-          glassTint={veilColor}
-          opacity={up === undefined ? 0 : 1}
-          touchEnabled={false}
-        />
-      )}
+    <layout {...WHOLE}>
+      <view {...WHOLE} accessibilityLabel={accessibilityLabel} {...handlers}>
+        {render(this.held)}
+        {raised.length === 0 ? undefined : (
+          <VariableBlur
+            key="glass-pick-up-veil"
+            {...WHOLE}
+            zIndex={GLASS_PICK_UP_VEIL}
+            // The same all over: it would end far below the screen.
+            varBlurGradX0={0}
+            varBlurGradY0={0}
+            varBlurGradX1={0}
+            varBlurGradY1={1000}
+            varBlurMaxLod={up === undefined ? 0 : veilBlur}
+            glassTint={veilColor}
+            opacity={up === undefined ? 0 : 1}
+            touchEnabled={false}
+          />
+        )}
+      </view>
+      {/* Beside the things and not among them: a touch goes to the one or to the other, never to both. */}
       {picked === undefined ? undefined : (
-        <view key="glass-pick-up-hands" {...WHOLE} zIndex={GLASS_PICK_UP_VEIL * 2} accessibilityLabel={putBackLabel} onTap={this.onTap} {...this.drag.handlers} />
+        <view key="glass-pick-up-hands" {...WHOLE} accessibilityLabel={putBackLabel} onTap={this.onTap} {...this.drag.handlers} />
       )}
-    </view>;
+    </layout>;
   }
 }

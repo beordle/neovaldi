@@ -133,7 +133,7 @@ export class PackPlay extends CardPlay<PackState> {
       height="100%"
       accessibilityLabel={pack === 'sealed' ? '撕开卡包' : this.done ? undefined : faceUp ? `${shown.name}，收下` : '翻开'}
       onTap={this.done ? undefined : this.onTap}
-      {...(this.done ? undefined : this.drag.handlers)}
+      {...this.drag.handlers}
     >
       {this.done ? this.renderDealt(cards) : cards.forEach((card, i) => {
         // Nothing shows of what is in a sealed pack.
