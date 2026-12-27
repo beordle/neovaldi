@@ -12,6 +12,7 @@
 #include "valdi_core/cpp/Utils/StringCache.hpp"
 #include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
 #include "valdi_core/cpp/Utils/ValueMap.hpp"
+#include "valdi_core/cpp/Utils/ValueUtils.hpp"
 #include "valdi_glass/renderer.hpp"
 #include "valdi_glass_host/EngineSession.hpp"
 #include "valdi_glass_host/EngineThreadQueue.hpp"
@@ -67,8 +68,7 @@ class AndroidHostPlatform final : public IHostPlatform {
 public:
     AndroidHostPlatform(JavaVM* jvm, jobject viewRef, jclass viewCls)
         : _jvm(jvm),
-          _viewRef(viewRef),
-          _dispatcher(Valdi::makeShared<EngineThreadQueue>()) {
+          _viewRef(viewRef) {
         JNIEnv* env = getEnv();
         if (env && viewCls) {
             // The last argument is the field's TextInputKind.
@@ -77,16 +77,43 @@ public:
             _setSelMid = viewMethod(env, viewCls, "hostSetTextInputSelection", "(II)V");
             _setTextMid = viewMethod(env, viewCls, "hostSetTextInputText", "(Ljava/lang/String;II)V");
             _onEventMid = viewMethod(env, viewCls, "hostOnEvent", "(Ljava/lang/String;Ljava/lang/String;)V");
+            _requestFrameMid = env->GetMethodID(viewCls, "hostRequestFrame", "()V");
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                _requestFrameMid = nullptr;
+            }
+            _viewClassRef = static_cast<jclass>(env->NewGlobalRef(viewCls));
+            _rasterizeEmojiMid = env->GetStaticMethodID(viewCls, "rasterizeEmojiRgba", "(Ljava/lang/String;F[F)[B");
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                _rasterizeEmojiMid = nullptr;
+            }
         }
+        Valdi::Function<void()> wake;
+        if (_requestFrameMid && _viewRef) {
+            JavaVM* jvmCopy = _jvm;
+            jobject viewRefCopy = _viewRef;
+            jmethodID reqMid = _requestFrameMid;
+            wake = [jvmCopy, viewRefCopy, reqMid]() {
+                ScopedJniEnv jni(jvmCopy);
+                if (JNIEnv* e = jni.env()) {
+                    e->CallVoidMethod(viewRefCopy, reqMid);
+                    if (e->ExceptionCheck()) e->ExceptionClear();
+                }
+            };
+        }
+        _dispatcher = Valdi::makeShared<EngineThreadQueue>(std::move(wake));
     }
 
     ~AndroidHostPlatform() override {
-        if (_viewRef) {
-            if (JNIEnv* env = getEnv()) {
-                env->DeleteGlobalRef(_viewRef);
-            }
-            _viewRef = nullptr;
+        ScopedJniEnv jni(_jvm);
+        JNIEnv* env = jni.env();
+        if (env) {
+            if (_viewRef) env->DeleteGlobalRef(_viewRef);
+            if (_viewClassRef) env->DeleteGlobalRef(_viewClassRef);
         }
+        _viewRef = nullptr;
+        _viewClassRef = nullptr;
     }
 
     Valdi::Ref<Valdi::IMainThreadDispatcher> mainThreadDispatcher() override {
@@ -150,7 +177,8 @@ public:
     }
 
     void emitHostEvent(const std::string& type, const std::string& value) {
-        JNIEnv* env = getEnv();
+        ScopedJniEnv jni(_jvm);
+        JNIEnv* env = jni.env();
         if (!env || !_viewRef || !_onEventMid) return;
         jstring jType = utf8ToJstring(env, type);
         jstring jVal = utf8ToJstring(env, value);
@@ -158,6 +186,52 @@ public:
         if (jType) env->DeleteLocalRef(jType);
         if (jVal) env->DeleteLocalRef(jVal);
         if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+
+    bool rasterizeEmoji(std::string_view utf8Cluster, float pixelSize, valdi_glass::EmojiBitmap& out) override {
+        if (utf8Cluster.empty() || !_viewClassRef || !_rasterizeEmojiMid) return false;
+        ScopedJniEnv jni(_jvm);
+        JNIEnv* env = jni.env();
+        if (!env) return false;
+
+        std::string clusterStr(utf8Cluster);
+        jstring jCluster = env->NewStringUTF(clusterStr.c_str());
+        if (!jCluster) return false;
+        jfloatArray jMetrics = env->NewFloatArray(5);
+        if (!jMetrics) {
+            env->DeleteLocalRef(jCluster);
+            return false;
+        }
+
+        auto jRgba = static_cast<jbyteArray>(env->CallStaticObjectMethod(
+            _viewClassRef, _rasterizeEmojiMid, jCluster, static_cast<jfloat>(pixelSize), jMetrics));
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            jRgba = nullptr;
+        }
+
+        bool ok = false;
+        if (jRgba) {
+            jfloat m[5] = {0, 0, 0, 0, 0};
+            env->GetFloatArrayRegion(jMetrics, 0, 5, m);
+            const int w = static_cast<int>(m[0]);
+            const int h = static_cast<int>(m[1]);
+            const jsize rgbaLen = env->GetArrayLength(jRgba);
+            if (w > 0 && h > 0 && rgbaLen == w * h * 4) {
+                out.width = w;
+                out.height = h;
+                out.advance = m[2];
+                out.left = m[3];
+                out.top = m[4];
+                out.rgba.resize(static_cast<size_t>(rgbaLen));
+                env->GetByteArrayRegion(jRgba, 0, rgbaLen, reinterpret_cast<jbyte*>(out.rgba.data()));
+                ok = true;
+            }
+            env->DeleteLocalRef(jRgba);
+        }
+        env->DeleteLocalRef(jMetrics);
+        env->DeleteLocalRef(jCluster);
+        return ok;
     }
 
     void decodeImage(const Valdi::BytesView& bytes,
@@ -191,13 +265,41 @@ private:
         return nullptr;
     }
 
+    class ScopedJniEnv {
+    public:
+        explicit ScopedJniEnv(JavaVM* jvm) : _jvm(jvm) {
+            if (!_jvm) return;
+            jint status = _jvm->GetEnv(reinterpret_cast<void**>(&_env), JNI_VERSION_1_6);
+            if (status == JNI_EDETACHED) {
+                if (_jvm->AttachCurrentThread(&_env, nullptr) == JNI_OK) {
+                    _attached = true;
+                } else {
+                    _env = nullptr;
+                }
+            } else if (status != JNI_OK) {
+                _env = nullptr;
+            }
+        }
+        ~ScopedJniEnv() {
+            if (_attached && _jvm) _jvm->DetachCurrentThread();
+        }
+        JNIEnv* env() const { return _env; }
+    private:
+        JavaVM* _jvm = nullptr;
+        JNIEnv* _env = nullptr;
+        bool _attached = false;
+    };
+
     JavaVM* _jvm = nullptr;
     jobject _viewRef = nullptr;
+    jclass _viewClassRef = nullptr;
     jmethodID _beginTextMid = nullptr;
     jmethodID _endTextMid = nullptr;
     jmethodID _setSelMid = nullptr;
     jmethodID _setTextMid = nullptr;
     jmethodID _onEventMid = nullptr;
+    jmethodID _requestFrameMid = nullptr;
+    jmethodID _rasterizeEmojiMid = nullptr;
     Valdi::Ref<EngineThreadQueue> _dispatcher;
 };
 
@@ -520,30 +622,91 @@ Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeCreateWorkbench(
         [weakPlatform](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
             auto p = weakPlatform.lock();
             if (!p) return Valdi::Value::undefined();
-            std::string type = callContext.getParametersSize() > 0 ? callContext.getParameter(0).toString() : "";
-            std::string val = callContext.getParametersSize() > 1 ? callContext.getParameter(1).toString() : "";
+            auto toPlainString = [](const Valdi::Value& v) -> std::string {
+                if (v.isString()) return v.toStringBox().slowToString();
+                if (v.isNullOrUndefined()) return "";
+                return v.toString();
+            };
+            std::string type = callContext.getParametersSize() > 0 ? toPlainString(callContext.getParameter(0)) : "";
+            std::string val = callContext.getParametersSize() > 1 ? toPlainString(callContext.getParameter(1)) : "";
             p->emitHostEvent(type, val);
             return Valdi::Value::undefined();
         });
 
+    struct CachedAndroidRootVm {
+        std::string lastJson;
+        bool hasLastJson = false;
+        Valdi::Ref<Valdi::ValueMap> parsedMap;
+        valdi_glass::host::SafeArea lastSafeArea{};
+        float lastKeyboardInset = -1.0f;
+        float lastEditingFieldBottom = -1.0f;
+        Valdi::Shared<Valdi::ValueConvertible> cachedVm;
+    };
+    auto vmCache = std::make_shared<CachedAndroidRootVm>();
+    const double initialWidthPts = static_cast<double>(host->metrics.widthPts);
+    const double initialHeightPts = static_cast<double>(host->metrics.heightPts);
+
     valdi_glass::host::RootSpec spec{
-        Valdi::StringCache::getGlobal().makeString(std::string_view("LightVelaGlassRoot@valdi_tsx_app/src/LightVelaGlassRoot")),
-        [rootJsonPtr, onEventFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
+        Valdi::StringCache::getGlobal().makeString(std::string_view("VelaWorkbenchRoot@vela_model_picker/src/VelaWorkbenchRoot")),
+        [rootJsonPtr, vmCache, initialWidthPts, initialHeightPts, onEventFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
             struct VM : public Valdi::ValueConvertible {
                 Valdi::Value value;
                 explicit VM(Valdi::Value v) : value(std::move(v)) {}
                 Valdi::Value toValue() override { return value; }
             };
+            const std::string& curJson = *rootJsonPtr;
+            const bool jsonChanged = !vmCache->hasLastJson || curJson != vmCache->lastJson;
+            const bool insetsChanged =
+                metrics.safeArea.top != vmCache->lastSafeArea.top ||
+                metrics.safeArea.right != vmCache->lastSafeArea.right ||
+                metrics.safeArea.bottom != vmCache->lastSafeArea.bottom ||
+                metrics.safeArea.left != vmCache->lastSafeArea.left ||
+                metrics.keyboardInset != vmCache->lastKeyboardInset ||
+                metrics.editingFieldBottom != vmCache->lastEditingFieldBottom;
+            if (!jsonChanged && !insetsChanged && vmCache->cachedVm != nullptr) {
+                return vmCache->cachedVm;
+            }
+            if (jsonChanged) {
+                vmCache->lastJson = curJson;
+                vmCache->hasLastJson = true;
+                vmCache->parsedMap = nullptr;
+                if (!curJson.empty()) {
+                    auto parsed = Valdi::jsonToValue(std::string_view(curJson));
+                    if (parsed && parsed.value().isMap()) {
+                        vmCache->parsedMap = parsed.value().getMapRef();
+                    }
+                }
+            }
             auto map = Valdi::makeShared<Valdi::ValueMap>();
-            (*map)[STRING_LITERAL("rootJson")] = Valdi::Value(Valdi::StringCache::getGlobal().makeString(*rootJsonPtr));
-            (*map)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(metrics.safeArea.top));
-            (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(metrics.safeArea.right));
-            (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(metrics.safeArea.bottom));
-            (*map)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(metrics.safeArea.left));
-            (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(metrics.keyboardInset));
+            if (vmCache->parsedMap != nullptr) {
+                for (const auto& entry : *vmCache->parsedMap) {
+                    (*map)[entry.first] = entry.second;
+                }
+            }
+            if (map->find(STRING_LITERAL("platform")) == map->end()) {
+                (*map)[STRING_LITERAL("platform")] = Valdi::Value(STRING_LITERAL("android"));
+            }
+            if (map->find(STRING_LITERAL("initialViewportWidth")) == map->end()) {
+                (*map)[STRING_LITERAL("initialViewportWidth")] = Valdi::Value(initialWidthPts);
+            }
+            if (map->find(STRING_LITERAL("viewportHeight")) == map->end()) {
+                (*map)[STRING_LITERAL("viewportHeight")] = Valdi::Value(initialHeightPts);
+            }
+            if (metrics.safeArea.top > 0.0f) (*map)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(metrics.safeArea.top));
+            if (metrics.safeArea.right > 0.0f) (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(metrics.safeArea.right));
+            if (metrics.safeArea.bottom > 0.0f) (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(metrics.safeArea.bottom));
+            if (metrics.safeArea.left > 0.0f) (*map)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(metrics.safeArea.left));
+            if (metrics.keyboardInset > 0.0f) {
+                (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(metrics.keyboardInset));
+                (*map)[STRING_LITERAL("keyboardVisible")] = Valdi::Value(true);
+            }
             (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(metrics.editingFieldBottom));
             (*map)[STRING_LITERAL("onEvent")] = Valdi::Value(onEventFn);
-            return Valdi::makeShared<VM>(Valdi::Value(map));
+            vmCache->lastSafeArea = metrics.safeArea;
+            vmCache->lastKeyboardInset = metrics.keyboardInset;
+            vmCache->lastEditingFieldBottom = metrics.editingFieldBottom;
+            vmCache->cachedVm = Valdi::makeShared<VM>(Valdi::Value(map));
+            return vmCache->cachedVm;
         },
     };
 
@@ -619,10 +782,16 @@ Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeTextInputCancel(
     Java_com_valdiglass_ValdiGlassSurfaceView_nativeTextInputCancel(env, thiz, handle);
 }
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_expo_modules_velaglass_NeoValdiWorkbenchView_nativeRenderFrame(
-    JNIEnv* env, jobject thiz, jlong handle, jfloat dtSec) {
-    Java_com_valdiglass_ValdiGlassSurfaceView_nativeRenderFrame(env, thiz, handle, dtSec);
+    JNIEnv* /*env*/, jobject /*thiz*/, jlong handle, jfloat /*dtSec*/) {
+    auto* host = reinterpret_cast<AndroidGlassHost*>(handle);
+    if (!host || !host->session || !host->renderer) return JNI_FALSE;
+    auto frame = host->session->stepAndBuild();
+    if (frame.changed && frame.scene && frame.atlas) {
+        host->renderer->render_to_surface(*frame.scene, *frame.atlas, 0.0);
+    }
+    return (frame.changed || host->session->needsFrame()) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL

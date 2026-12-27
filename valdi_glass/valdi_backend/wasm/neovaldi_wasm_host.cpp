@@ -12,7 +12,9 @@
 #include "valdi_core/HTTPResponse.hpp"
 #include "valdi_core/cpp/Threading/ThreadedDispatchQueue.hpp"
 #include "valdi_core/cpp/Utils/StringCache.hpp"
+#include "valdi_core/cpp/Utils/ValueFunctionWithCallable.hpp"
 #include "valdi_core/cpp/Utils/ValueMap.hpp"
+#include "valdi_core/cpp/Utils/ValueUtils.hpp"
 
 #include "valdi_glass/frame_plan.hpp"
 #include "valdi_glass/scene.hpp"
@@ -42,6 +44,20 @@ extern "C" void skip_register_memory_font(const uint8_t* bytes,
                                           size_t length,
                                           int ttcIndex,
                                           const char* canonicalName);
+
+using SkipWebMeasureGlyphFn = float (*)(uint32_t codepoint, float pixelSize, int weight);
+using SkipWebRasterizeGlyphFn = bool (*)(uint32_t codepoint,
+                                         float pixelSize,
+                                         int weight,
+                                         int* outW,
+                                         int* outH,
+                                         int* outBearingX,
+                                         int* outBearingY,
+                                         uint8_t** outAlpha,
+                                         size_t* outAlphaLen);
+extern "C" void skip_set_web_system_font_callbacks(SkipWebMeasureGlyphFn measureFn,
+                                                   SkipWebRasterizeGlyphFn rasterFn);
+extern "C" void skip_register_web_system_font(const char* canonicalName);
 
 namespace {
 
@@ -74,6 +90,34 @@ EM_JS(void, neovaldi_js_set_text_input, (const char* utf8_text, int selection_st
 });
 EM_JS(void, neovaldi_js_end_text_input, (), {
     if (Module.textInput) Module.textInput.end();
+});
+EM_JS(void, neovaldi_js_on_workbench_event, (const char* type, const char* value), {
+    if (Module.onWorkbenchEvent) Module.onWorkbenchEvent(UTF8ToString(type), UTF8ToString(value));
+});
+
+EM_JS(float, neovaldi_js_measure_system_glyph, (uint32_t codepoint, float pixel_size, int weight), {
+    if (!Module.systemFontRaster) return pixel_size;
+    return Module.systemFontRaster.measure(codepoint, pixel_size, weight);
+});
+
+// Draws a system-font glyph into a tight R8 alpha buffer and writes [w, h, bearingX, bearingY, ptr].
+EM_JS(int, neovaldi_js_rasterize_system_glyph, (uint32_t codepoint, float pixel_size, int weight, int* out_info), {
+    if (!Module.systemFontRaster) return 0;
+    const g = Module.systemFontRaster.rasterize(codepoint, pixel_size, weight);
+    if (!g) return 0;
+    let ptr = 0;
+    if (g.alpha && g.alpha.byteLength > 0) {
+        ptr = _malloc(g.alpha.byteLength);
+        if (!ptr) return 0;
+        HEAPU8.set(g.alpha, ptr);
+    }
+    const base = out_info >> 2;
+    HEAP32[base + 0] = g.width | 0;
+    HEAP32[base + 1] = g.height | 0;
+    HEAP32[base + 2] = Math.round(g.bearingX) | 0;
+    HEAP32[base + 3] = Math.round(g.bearingY) | 0;
+    HEAP32[base + 4] = ptr | 0;
+    return 1;
 });
 
 // The page's side of colour emoji: Module.emojiRaster (web/emoji_raster.mjs) draws a cluster with
@@ -310,6 +354,8 @@ struct WasmHost {
     uint32_t frame_seq = 0;
     // The page's choice of layout: phone (1), desktop (0), or by width (negative).
     int compact_mode = -1;
+    // Arbitrary root component JSON viewModel payload (for custom non-gallery app hosts).
+    std::shared_ptr<std::string> root_json;
     // The accessibility tree as the page reads it, and the revision of the tree it was written from.
     std::string accessibility_json;
     uint32_t accessibility_json_revision = 0;
@@ -491,6 +537,39 @@ void neovaldi_register_font(const uint8_t* bytes, uint32_t length, int ttc_index
     skip_register_memory_font(bytes, static_cast<size_t>(length), ttc_index, family_name);
 }
 
+static float wasmMeasureSystemGlyph(uint32_t codepoint, float pixelSize, int weight) {
+    return neovaldi_js_measure_system_glyph(codepoint, pixelSize, weight);
+}
+
+static bool wasmRasterizeSystemGlyph(uint32_t codepoint,
+                                     float pixelSize,
+                                     int weight,
+                                     int* outW,
+                                     int* outH,
+                                     int* outBearingX,
+                                     int* outBearingY,
+                                     uint8_t** outAlpha,
+                                     size_t* outAlphaLen) {
+    int info[5] = {0, 0, 0, 0, 0};
+    if (!neovaldi_js_rasterize_system_glyph(codepoint, pixelSize, weight, info)) {
+        return false;
+    }
+    *outW = info[0];
+    *outH = info[1];
+    *outBearingX = info[2];
+    *outBearingY = info[3];
+    const uintptr_t ptr = static_cast<uintptr_t>(static_cast<uint32_t>(info[4]));
+    *outAlpha = reinterpret_cast<uint8_t*>(ptr);
+    *outAlphaLen = (info[0] > 0 && info[1] > 0) ? static_cast<size_t>(info[0]) * static_cast<size_t>(info[1]) : 0;
+    return true;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_register_web_system_font(const char* family_name) {
+    skip_set_web_system_font_callbacks(&wasmMeasureSystemGlyph, &wasmRasterizeSystemGlyph);
+    skip_register_web_system_font(family_name && family_name[0] ? family_name : "PingFang SC");
+}
+
 // Starts the engine on a screen of valdi_tsx_app, by its name in Showrooms.ts; null or empty is
 // the gallery. Called again, it first tears the running engine down, in order.
 EMSCRIPTEN_KEEPALIVE
@@ -509,6 +588,133 @@ int neovaldi_init(
         host::galleryRootSpec("NeoValdi · Zero-Skia Wasm + WebGPU", wantsCompact, screen != nullptr ? screen : ""),
         metrics);
     return g_host->session != nullptr ? 1 : 0;
+}
+
+// Mounts an arbitrary Valdi root component (e.g. "MyAppRoot@my_app/src/MyAppRoot")
+// with a JSON viewModel payload and forwards `onEvent(type, value)` back to `Module.onWorkbenchEvent`.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_init_root(float width_pts,
+                       float height_pts,
+                       float scale_factor,
+                       const char* root_component_path,
+                       const char* initial_root_json) {
+    g_host.reset();
+    g_host = std::make_unique<WasmHost>();
+    g_host->root_json = std::make_shared<std::string>(initial_root_json != nullptr ? initial_root_json : "{}");
+
+    host::SurfaceMetrics metrics;
+    metrics.widthPts = width_pts;
+    metrics.heightPts = height_pts;
+    metrics.density = scale_factor;
+
+    auto rootJsonPtr = g_host->root_json;
+    auto toPlainString = [](const Valdi::Value& v) -> std::string {
+        if (v.isString()) return v.toStringBox().slowToString();
+        if (v.isNullOrUndefined()) return "";
+        return v.toString();
+    };
+    auto onEventFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+        [toPlainString](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+            std::string type = callContext.getParametersSize() > 0 ? toPlainString(callContext.getParameter(0)) : "";
+            std::string val = callContext.getParametersSize() > 1 ? toPlainString(callContext.getParameter(1)) : "";
+            neovaldi_js_on_workbench_event(type.c_str(), val.c_str());
+            return Valdi::Value::undefined();
+        });
+    auto onCommandFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+        [toPlainString](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+            std::string val = callContext.getParametersSize() > 0 ? toPlainString(callContext.getParameter(0)) : "";
+            neovaldi_js_on_workbench_event("command", val.c_str());
+            return Valdi::Value::undefined();
+        });
+
+    struct CachedRootVm {
+        std::string lastJson;
+        bool hasLastJson = false;
+        Valdi::Ref<Valdi::ValueMap> parsedMap;
+        host::SafeArea lastSafeArea{};
+        float lastKeyboardInset = -1.0f;
+        float lastEditingFieldBottom = -1.0f;
+        Valdi::Shared<Valdi::ValueConvertible> cachedVm;
+    };
+    auto vmCache = std::make_shared<CachedRootVm>();
+    const double initialWidthPts = static_cast<double>(metrics.widthPts);
+    const double initialHeightPts = static_cast<double>(metrics.heightPts);
+
+    host::RootSpec spec{
+        Valdi::StringCache::getGlobal().makeString(std::string_view(root_component_path != nullptr ? root_component_path : "")),
+        [rootJsonPtr, vmCache, initialWidthPts, initialHeightPts, onEventFn, onCommandFn](const host::SurfaceMetrics& m) -> Valdi::Shared<Valdi::ValueConvertible> {
+            struct VM : public Valdi::ValueConvertible {
+                Valdi::Value value;
+                explicit VM(Valdi::Value v) : value(std::move(v)) {}
+                Valdi::Value toValue() override { return value; }
+            };
+            const std::string& curJson = rootJsonPtr ? *rootJsonPtr : vmCache->lastJson;
+            const bool jsonChanged = !vmCache->hasLastJson || curJson != vmCache->lastJson;
+            const bool insetsChanged =
+                m.safeArea.top != vmCache->lastSafeArea.top ||
+                m.safeArea.right != vmCache->lastSafeArea.right ||
+                m.safeArea.bottom != vmCache->lastSafeArea.bottom ||
+                m.safeArea.left != vmCache->lastSafeArea.left ||
+                m.keyboardInset != vmCache->lastKeyboardInset ||
+                m.editingFieldBottom != vmCache->lastEditingFieldBottom;
+            if (!jsonChanged && !insetsChanged && vmCache->cachedVm != nullptr) {
+                return vmCache->cachedVm;
+            }
+            if (jsonChanged) {
+                vmCache->lastJson = curJson;
+                vmCache->hasLastJson = true;
+                vmCache->parsedMap = nullptr;
+                if (!curJson.empty()) {
+                    auto parsed = Valdi::jsonToValue(std::string_view(curJson));
+                    if (parsed && parsed.value().isMap()) {
+                        vmCache->parsedMap = parsed.value().getMapRef();
+                    }
+                }
+            }
+            auto map = Valdi::makeShared<Valdi::ValueMap>();
+            if (vmCache->parsedMap != nullptr) {
+                for (const auto& entry : *vmCache->parsedMap) {
+                    (*map)[entry.first] = entry.second;
+                }
+            }
+            if (map->find(STRING_LITERAL("platform")) == map->end()) {
+                (*map)[STRING_LITERAL("platform")] = Valdi::Value(STRING_LITERAL("web"));
+            }
+            if (map->find(STRING_LITERAL("initialViewportWidth")) == map->end()) {
+                (*map)[STRING_LITERAL("initialViewportWidth")] = Valdi::Value(initialWidthPts);
+            }
+            if (map->find(STRING_LITERAL("viewportHeight")) == map->end()) {
+                (*map)[STRING_LITERAL("viewportHeight")] = Valdi::Value(initialHeightPts);
+            }
+            if (m.safeArea.top > 0.0f) (*map)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(m.safeArea.top));
+            if (m.safeArea.right > 0.0f) (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(m.safeArea.right));
+            if (m.safeArea.bottom > 0.0f) (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(m.safeArea.bottom));
+            if (m.safeArea.left > 0.0f) (*map)[STRING_LITERAL("safeAreaLeft")] = Valdi::Value(static_cast<double>(m.safeArea.left));
+            if (m.keyboardInset > 0.0f) {
+                (*map)[STRING_LITERAL("keyboardInset")] = Valdi::Value(static_cast<double>(m.keyboardInset));
+                (*map)[STRING_LITERAL("keyboardVisible")] = Valdi::Value(true);
+            }
+            (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(m.editingFieldBottom));
+            (*map)[STRING_LITERAL("onEvent")] = Valdi::Value(onEventFn);
+            (*map)[STRING_LITERAL("onCommand")] = Valdi::Value(onCommandFn);
+            vmCache->lastSafeArea = m.safeArea;
+            vmCache->lastKeyboardInset = m.keyboardInset;
+            vmCache->lastEditingFieldBottom = m.editingFieldBottom;
+            vmCache->cachedVm = Valdi::makeShared<VM>(Valdi::Value(map));
+            return vmCache->cachedVm;
+        },
+    };
+
+    g_host->session = host::EngineSession::create(std::make_shared<WasmPlatform>(), std::move(spec), metrics);
+    return g_host->session != nullptr ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_set_root_json(const char* root_json) {
+    auto* s = session();
+    if (!s || !g_host->root_json) return;
+    *g_host->root_json = root_json != nullptr ? root_json : "{}";
+    s->apply(s->metrics());
 }
 
 EMSCRIPTEN_KEEPALIVE

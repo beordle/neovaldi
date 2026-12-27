@@ -129,7 +129,9 @@ export function followViewport(mod, viewport) {
   window.visualViewport?.addEventListener('resize', applyKeyboard);
   window.visualViewport?.addEventListener('scroll', applyKeyboard);
 
-  const onViewportChanged = () => {
+  let dirty = false;
+  const applyViewportNow = () => {
+    dirty = false;
     // The window is read first: how much of the canvas is covered is part of the safe area.
     const changed = viewport.refresh();
     applySafeArea();
@@ -139,8 +141,11 @@ export function followViewport(mod, viewport) {
     viewport.applyToCanvas();
     mod._neovaldi_set_viewport(viewport.w, viewport.h, viewport.dpr, AUTO_LAYOUT);
   };
-  window.addEventListener('resize', onViewportChanged);
-  window.addEventListener('orientationchange', onViewportChanged);
+  // Coalesce resize bursts into the next animation frame so canvas backing-store reallocation
+  // and `_neovaldi_set_viewport` happen atomically right before `_neovaldi_step_frame` + GPU draw.
+  const markDirty = () => { dirty = true; };
+  window.addEventListener('resize', markDirty);
+  window.addEventListener('orientationchange', markDirty);
   // Nothing should be able to scroll the page, but a stray scroll would misplace every touch.
   window.addEventListener('scroll', () => window.scrollTo(0, 0));
 
@@ -154,9 +159,12 @@ export function followViewport(mod, viewport) {
       applyKeyboard();
     },
     sync() {
-      if (window.devicePixelRatio === density) return;
-      density = window.devicePixelRatio;
-      onViewportChanged();
+      if (window.devicePixelRatio !== density) {
+        density = window.devicePixelRatio;
+        dirty = true;
+      }
+      if (!dirty) return;
+      applyViewportNow();
     },
   };
 }

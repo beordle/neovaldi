@@ -2555,25 +2555,40 @@ fn var_blur_fs(in: VarBlurOut) -> @location(0) vec4<f32> {
     let gdir = in.grad.zw - in.grad.xy;
     let proj = clamp(dot(in.local_uv - in.grad.xy, gdir) / max(dot(gdir, gdir), 1e-4), 0.0, 1.0);
     // MSL/WGSL smoothstep(edge0, edge1, x) is undefined when edge0 >= edge1 (Apple GPU collapses it to a hard 0/1 step).
-    let mask = pow(1.0 - smoothstep(0.0, 1.0, proj), 1.35);
-    // 1) Exact piecewise inverse of apple_blur_radius_to_lod -> linear radius -> perceptual log2 LOD
+    // Apple QuartzCore variableBlur / iOS 26 .scrollEdgeEffectStyle(.soft):
+    //   1) Full-range perceptual ramp so radius decays smoothly to 0 with no cutoff shelf.
+    //   2) Monotonic mip pyramid (mip 0..3 = 0 -> 2 -> 6 -> 14pt) + 9-tap concentric disk kernel
+    //      scaled continuously by physical radius, giving real sub-1-LOD blur at the transition edge.
+    let ramp = 1.0 - smoothstep(0.0, 1.0, proj);
+    let mask = pow(ramp, 1.55);
     let max_lod = clamp(in.params.x, 0.0, 3.0);
     let base_r = select(pow(2.0, max_lod), (pow(2.0, max_lod) - 1.0) * 2.0, max_lod < 1.0);
-    let lod = clamp(apple_blur_radius_to_lod(base_r * mask), 0.0, 3.0);
-    // 2) Apple 4-tap diagonal reconstruction filter scaled by current LOD (eliminates mip blockiness)
-    let off = u_frame.inv_viewport_pts * (lod * 1.15);
+    let eff_r = base_r * mask;
+    let lod = clamp(apple_blur_radius_to_lod(eff_r), 0.0, 3.0);
+    // Physical sample radius in points: continuously grows from 0pt at mask=0 to ~eff_r*1.15pt at peak.
+    let spread = u_frame.inv_viewport_pts * (eff_r * 0.95);
     let screen_uv = in.screen.xy / in.screen.z;
     let uv_min = vec2<f32>(0.0);
     let uv_max = vec2<f32>(1.0);
-    let s0 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( off.x,  off.y), uv_min, uv_max), lod);
-    let s1 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( off.x, -off.y), uv_min, uv_max), lod);
-    let s2 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-off.x,  off.y), uv_min, uv_max), lod);
-    let s3 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-off.x, -off.y), uv_min, uv_max), lod);
-    let sum = (s0 + s1 + s2 + s3) * 0.25;
-    // 3) Premultiplied alpha normalization (prevents dark fringe near viewport edges)
+    // 9-tap Gaussian-weighted concentric disk (center + 4 inner cardinal + 4 outer diagonal)
+    let c0 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv, uv_min, uv_max), lod);
+    let r1 = spread * 0.52;
+    let a0 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( r1.x,  0.0), uv_min, uv_max), lod);
+    let a1 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-r1.x,  0.0), uv_min, uv_max), lod);
+    let a2 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( 0.0,  r1.y), uv_min, uv_max), lod);
+    let a3 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( 0.0, -r1.y), uv_min, uv_max), lod);
+    let r2 = spread * 0.85;
+    let b0 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( r2.x,  r2.y), uv_min, uv_max), lod);
+    let b1 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( r2.x, -r2.y), uv_min, uv_max), lod);
+    let b2 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-r2.x,  r2.y), uv_min, uv_max), lod);
+    let b3 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-r2.x, -r2.y), uv_min, uv_max), lod);
+    let sum = c0 * 0.24 + (a0 + a1 + a2 + a3) * 0.12 + (b0 + b1 + b2 + b3) * 0.07;
+    // Premultiplied alpha normalization (prevents dark fringe near viewport edges)
     var col = sum.rgb / max(sum.a, 1e-4);
-    col = mix(col, in.tint.rgb, in.tint.a * mask) + tpdf_ign_dither(in.position.xy);
-    let a = cov * smoothstep(0.0, 0.42, mask);
+    // Soft surface veil (iOS 26 .scrollEdgeEffectStyle(.soft)): stronger near edge, smooth S-curve to 0
+    let veil = pow(ramp, 1.85);
+    col = mix(col, in.tint.rgb, clamp(in.tint.a * veil, 0.0, 0.92)) + tpdf_ign_dither(in.position.xy);
+    let a = cov * smoothstep(0.0, 0.85, ramp);
     return vec4<f32>(col * a, a);
 }
 
