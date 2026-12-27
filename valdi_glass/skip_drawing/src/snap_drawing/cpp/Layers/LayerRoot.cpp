@@ -219,6 +219,9 @@ void LayerRoot::setContentLayer(const Valdi::Ref<Layer>& contentLayer, ContentLa
 
         if (_contentLayer != nullptr) {
             _contentLayer->onParentChanged(nullptr);
+            if (_contentLayer != contentLayer) {
+                _contentLayer->removeAllAnimationsInTree();
+            }
         }
 
         _contentLayer = contentLayer;

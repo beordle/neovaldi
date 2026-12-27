@@ -244,6 +244,8 @@ public:
     void addAnimation(const String& key, const Ref<IAnimation>& animation);
     void removeAnimation(const String& key);
     void removeAllAnimations();
+    // Those of the layer and of every layer in it: when they have left the tree for good.
+    void removeAllAnimationsInTree();
     bool hasAnimation(const String& key) const;
     Ref<IAnimation> getAnimation(const String& key) const;
     std::vector<String> getAnimationKeys() const;

@@ -1,5 +1,6 @@
 #include "snap_drawing/cpp/Animations/SpringAnimation.hpp"
 #include "snap_drawing/cpp/Layers/Layer.hpp"
+#include "snap_drawing/cpp/Layers/LayerRoot.hpp"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
 #include "snap_drawing/cpp/Utils/Duration.hpp"
 #include "valdi_core/cpp/Utils/ConsoleLogger.hpp"
@@ -108,6 +109,64 @@ TEST(SpringAnimation, thereIsNothingToCarryWithoutASpringOfAValue) {
     moving.layer->addAnimation(STRING_LITERAL("value"),
                                Valdi::makeShared<SpringAnimation>(380.0, 26.0, 0.002, [](Layer&, double) {}));
     EXPECT_FALSE(moving.carryTo({5.0}));
+}
+
+// A root with two layers, the first of which holds one that moves.
+struct Tree {
+    Ref<Resources> resources = Valdi::makeShared<Resources>(
+        Valdi::makeShared<FontManager>(Valdi::ConsoleLogger::getLogger()), 1.0f, Valdi::ConsoleLogger::getLogger());
+    Ref<LayerRoot> root = makeLayer<LayerRoot>(resources);
+    Ref<Layer> content = makeLayer<Layer>(resources);
+    Ref<Layer> holder = makeLayer<Layer>(resources);
+    Ref<Layer> other = makeLayer<Layer>(resources);
+    Moving moving;
+    double seconds = 1.0;
+
+    Tree() {
+        content->addChild(holder);
+        content->addChild(other);
+        holder->addChild(moving.layer);
+        root->setContentLayer(content, ContentLayerSizingModeMatchSize);
+        frame();
+        moving.sendTo({100.0, 0.0, 0.0, 0.0});
+        for (int i = 0; i < 4; ++i) frame();
+    }
+    ~Tree() { root->destroy(); }
+
+    void frame() {
+        seconds += kFrameMs / 1000.0;
+        root->processFrame(TimePoint(seconds));
+    }
+    bool isMoving() const { return moving.layer->hasAnimation(STRING_LITERAL("value")); }
+};
+
+TEST(LayerAnimations, goOnWhenTheLayerTakesAnotherPlace) {
+    Tree tree;
+    const double before = tree.moving.now[0];
+    ASSERT_GT(before, 0.0);
+    // As a new zIndex does it: taken out, and put back over the other.
+    tree.holder->removeFromParent();
+    tree.content->insertChild(tree.holder, 1);
+    EXPECT_TRUE(tree.isMoving());
+    EXPECT_EQ(before, tree.moving.now[0]);
+    tree.frame();
+    tree.frame();
+    EXPECT_TRUE(tree.isMoving());
+    EXPECT_GT(tree.moving.now[0], before);
+    EXPECT_LT(tree.moving.now[0], 100.0);
+}
+
+TEST(LayerAnimations, endWhenTheLayerHasLeft) {
+    Tree tree;
+    tree.holder->removeFromParent();
+    tree.frame();
+    EXPECT_FALSE(tree.isMoving());
+}
+
+TEST(LayerAnimations, endWithTheRoot) {
+    Tree tree;
+    tree.root->destroy();
+    EXPECT_FALSE(tree.isMoving());
 }
 
 } // namespace snap::drawing

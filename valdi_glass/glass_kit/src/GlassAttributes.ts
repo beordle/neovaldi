@@ -266,7 +266,7 @@ export interface JfaGlassViewModel extends LiquidGlassViewModel {
 }
 
 export interface VariableBlurViewModel extends OpticalViewModel {
-  /** Blur pyramid level reached at the far edge of the gradient. */
+  /** Blur pyramid level reached at the far edge of the gradient. Animated like any number. */
   varBlurMaxLod?: number;
   /** Normalized start X (0..1) where blur reaches `varBlurMaxLod`. */
   varBlurGradX0?: number;

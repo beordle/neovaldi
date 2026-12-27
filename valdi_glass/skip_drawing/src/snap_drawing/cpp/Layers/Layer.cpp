@@ -299,7 +299,20 @@ void Layer::removeChild(Layer* childLayer, bool shouldNotify) {
 }
 
 void Layer::removeFromParent() {
+    auto* root = _root;
     removeFromParent(true);
+
+    // It may only be on its way to another place in the tree, and what moves in it goes on then.
+    // What has not come back by the next frame has left.
+    if (root != nullptr && _root == nullptr) {
+        root->enqueueEvent(
+            [self = Valdi::strongSmallRef(this)](auto /*timePoint*/, auto /*delta*/) {
+                if (self->_root == nullptr) {
+                    self->removeAllAnimationsInTree();
+                }
+            },
+            Duration(0));
+    }
 }
 
 void Layer::removeFromParent(bool shouldNotify) {
@@ -783,6 +796,19 @@ void Layer::removeAllAnimations() {
     }
 }
 
+void Layer::removeAllAnimationsInTree() {
+    removeAllAnimations();
+    // A copy: what is told that its animation ended may change the tree.
+    std::vector<Ref<Layer>> children;
+    {
+        auto access = _children.readAccess();
+        children.assign(access->begin(), access->end());
+    }
+    for (const auto& child : children) {
+        child->removeAllAnimationsInTree();
+    }
+}
+
 bool Layer::hasAnimation(const String& key) const {
     auto animations = _animations.readAccess();
     return animations->find(key) != animations->end();
@@ -1200,7 +1226,6 @@ void Layer::onRootChanged(ILayerRoot* root) {
     if (_root != nullptr) {
         scheduleProcessAnimationsIfNeeded();
     } else {
-        removeAllAnimations();
         setNeedsDisplay();
     }
 }

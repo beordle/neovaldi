@@ -1295,7 +1295,7 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
 
     bindFloat(binder, "meshTime", &SkipOpticalState::mesh_time);
 
-    bindFloat(binder, "varBlurMaxLod", &SkipOpticalState::var_blur_max_lod, &SkipOpticalRequests::var_blur_max_lod);
+    bindAnimatedFloat(binder, "varBlurMaxLod", &SkipOpticalState::var_blur_max_lod, &SkipOpticalRequests::var_blur_max_lod);
 
     binder.bindIntAttribute(
         STRING_LITERAL("jfaShapeKind"),
