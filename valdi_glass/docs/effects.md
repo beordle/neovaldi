@@ -71,6 +71,8 @@ fn effect(in: EffectInput, p: Params) -> vec4<f32> {
 | `touch` | 手指或鼠标在哪里：`xy` 是图层内的 0 到 1，`z` 是在不在，0 到 1，来去都有过渡 |
 | `tilt` | 设备从拿着的姿势倾斜了多少，-1 到 1，对应 25 度；没有传感器时为 0 |
 
+做立体物件的特效可以用外壳里的几个函数：`posed`（怎么转）、`swayed`（自己晃和跟着设备倾斜）、`eye_through`（视线）、`studio`（一间摄影棚的灯光，用来反射）、`rank_at` 和 `of_rank`（四种材质和它们之间的过渡）、`film_tone`（薄膜的彩色）、`shown`（把太亮的光收回来）。
+
 另有 `image(uv)`、`image2(uv)` 两个采样函数，只有在 `inputs` 里声明了才存在。图片铺满特效的框、多出的裁掉，所以 `uv` 与 `in.uv` 同一个坐标；超出 0 到 1 取边上的颜色；没给图片或还没加载完时是全透明。
 
 颜色进出都是**线性、未预乘**，引擎负责预乘（`STYLE_CONSTITUTION.md` 第 2 条）。移植来的着色器大多按 sRGB 混色，用提供的 `to_srgb` / `to_linear` 换算。
@@ -178,6 +180,7 @@ node valdi_glass/tools/effect_lab.mjs     # 然后用新版 Chrome 或 Edge 打�
 | 流体渐变 | 移植 Paper Shaders | Apache 2.0，保留 LICENSE 与 NOTICE |
 | 炫光箔 | 自己写：光栅方程和薄膜干涉 | |
 | 泡泡贴纸、充气卡包 | 自己写：按浮雕和薄膜的朝向打光；图也是自己画的 | |
+| 金属铸件、水晶、宝石 | 自己写：对着同一间摄影棚追踪光线；图也是自己画的 | |
 | 溶解转场 | 移植 GL Transitions | `PerlinDissolve`，作者 Rich Harris，MIT；噪声函数是自己写的，没有用原文件里的那份 |
 | 全息卡片 | 自己写 | pokemon-cards-css 是 GPL-3.0，不看、不抄它的代码 |
 | 卡包、爆光 | 自己写 | 图案和角色都是自己画的 |

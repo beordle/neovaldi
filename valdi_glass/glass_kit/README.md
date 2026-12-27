@@ -110,6 +110,9 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `FluidGradientViewModel`、`FluidGradientParams` | `GlassAnimatedEffectViewModel` + 特效自己的参数：`color1` 到 `color5`、`distortion`、`swirl`（0 到 1） |
 | `PuffyStickerViewModel`、`PuffyStickerParams` | `GlassEffectViewModel` + `image`（剪好的图，四周留空）、`image2`（浮雕：红绿是朝向，蓝是高度）和 `gloss`、`lift`、`fold`、`foldAngle`（弧度）、`hollow`、`gleam`，除角度外都是 0 到 1 |
 | `PouchViewModel`、`PouchParams` | `GlassEffectViewModel` + `image`（任意一张图，铺满整个包）、`puff`（0 是平面原图，1 是卡包，可放进动画）、`foil`（烫印，0 到 1）、`crimp`（封口宽度）、`torn`（0 到 1）、`seed`（褶皱）、`color`（图片透明处的颜色） |
+| `MintedViewModel`、`MintedParams` | `GlassAnimatedEffectViewModel` + `image`（嵌进正面的釉，透明处露出金属）、`image2`（浮雕：红是正面的高度，绿是背面的）、`shape`（`round`、`petal`、`shield`、`hexagon`、`card`）、`thickness`、`gloss`（釉面光泽）、`brushed`（拉丝）和下面三个共有的 |
+| `CrystalViewModel`、`CrystalParams` | `GlassAnimatedEffectViewModel` + `image`（封在里面的图）、`image2`（内雕在同一层的字，按透明度）、`thickness`、`bevel`（倒角）和三个共有的 |
+| `GemViewModel`、`GemParams` | `GlassAnimatedEffectViewModel` + `fire`（火彩，0 到 1）和三个共有的。共有的是：`turnX`、`turnY`（转多少度，可以一直转下去）、`rank`（0 到 3 四种材质，可放进动画，新材质会扫过去）、`sway`（自己晃多少度） |
 | `DissolveViewModel`、`DissolveParams` | `GlassEffectViewModel` + `image`、`image2`（`GlassEffectImage`）和特效自己的参数：`progress`（0 到 1，可放进动画）、`patches`（碎块多少）、`softness`、`glow`、`glowColor` |
 | `HoloCardViewModel`、`HoloCardParams` | `GlassEffectViewModel` + `image`、`finish`（`aurora`、`shatter`、`galaxy`、`gold`、`prism`）、`shine`（反光强弱）、`sweep`（0 到 1，一道扫光走过） |
 | `CardPackViewModel`、`CardPackParams` | `GlassEffectViewModel` + `image`、`opening`（`tear`、`slash`、`burst`、`burn`、`peel`）、`progress`（0 到 1，可放进动画）、`color`、`color2`、`room`（框是卡包的几倍大，多出的给飞散的碎片）、`originX`、`originY`、`angle` |
@@ -244,6 +247,24 @@ export class SaveBar extends Component<SaveBarViewModel> {
 ```tsx
 <PuffySticker width={120} height={120} image={art} image2={relief} fold={0.3} foldAngle={-0.8} />;
 ```
+
+### `Minted`
+
+特效包 `effects/minted`：把一张图铸成金属，有厚度、有背面。徽章和会员卡是同一个。viewModel：`MintedViewModel`。`rank` 从 0 到 3 是铜、银、金、虹彩。图和浮雕由 `tools/treasures` 画，东西占画面的五分之四，外圈的边由特效自己做。
+
+```tsx
+<Minted width={300} height={300} image={art} image2={relief} shape="hexagon" rank={2} turnY={-20} />;
+```
+
+### `Crystal`
+
+特效包 `effects/crystal`：把任意一张图封进一块切了边的厚玻璃。viewModel：`CrystalViewModel`。光线逐面折射，所以侧面会看到图的重影。`rank` 是清透、烟晶、琥珀、虹彩。没有图时只有玻璃。
+
+### `Gem`
+
+特效包 `effects/gem`：明亮式切割的宝石。viewModel：`GemViewModel`。`rank` 是白钻、蓝宝、黄钻、彩钻。
+
+这三个是真的立体物件，用自己的 `turnX`、`turnY` 转，不要放进倾斜的 `OpticalView`。它们逐像素追踪光线，比平面特效贵：同一屏让一件动，别的用 `speed={0}` 静止。不收触摸，会跟着手机倾斜。
 
 ### `Pouch`
 

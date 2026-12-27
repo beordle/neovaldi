@@ -2287,6 +2287,75 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(pow((v + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045));
 }
 
+// For an effect that shows a thing in space and not a face: the thing stands in the middle of the
+// effect, x runs right, y down and z toward the eye, and a width of the effect is 1.
+
+// How a thing is turned, in degrees: `y` about its upright, its right side going away, and then `x`
+// about the horizontal, its foot coming forward. Its columns are where its own axes point.
+fn posed(degrees: vec2<f32>) -> mat3x3<f32> {
+    let sn = sin(radians(degrees));
+    let cs = cos(radians(degrees));
+    return mat3x3<f32>(vec3<f32>(cs.y, sn.y * sn.x, -sn.y * cs.x), vec3<f32>(0.0, cs.x, sn.x), vec3<f32>(sn.y, -cs.y * sn.x, cs.y * cs.x));
+}
+
+// How much further it is turned by itself, up to `degrees` each way and never the same way round
+// twice in a row, and by the device, if the effect declares `tilt`.
+fn swayed(in: EffectInput, degrees: f32) -> vec2<f32> {
+    return degrees * vec2<f32>(0.55 * sin(in.time * 0.83), sin(in.time * 1.19)) + vec2<f32>(in.tilt.y, in.tilt.x) * 22.0;
+}
+
+// Where the eye is for such a thing, and which way it looks through the point `uv` of the effect.
+const EYE_OF_THING: vec3<f32> = vec3<f32>(0.0, 0.0, 3.4);
+fn eye_through(uv: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
+    return normalize(vec3<f32>((uv - 0.5) * vec2<f32>(1.0, size.y / size.x), 0.0) - EYE_OF_THING);
+}
+
+// A lamp with a face of `half_size`, seen in the direction `d`: 0 to 1, softer the rougher.
+fn soft_box(d: vec3<f32>, at: vec3<f32>, across: vec3<f32>, half_size: vec2<f32>, rough: f32) -> f32 {
+    let ahead = dot(d, at);
+    if (ahead <= 0.02) { return 0.0; }
+    let on = abs(vec2<f32>(dot(d, across), dot(d, cross(at, across)))) / ahead;
+    let soft = vec2<f32>(0.03 + rough * 1.1);
+    let lit = vec2<f32>(1.0) - smoothstep(half_size - soft, half_size + soft, on);
+    let spread = half_size / (half_size + soft * 0.6);
+    return lit.x * lit.y * spread.x * spread.y;
+}
+
+// The room such a thing is in, as it is seen in the direction `d`: a photographer's, dark, with a
+// wide lamp above, a tall one at the right, and a faint cool one low at the left. What shines, shines
+// by reflecting it. `rough` is 0 for a mirror and 1 for what has no gloss.
+fn studio(d: vec3<f32>, rough: f32) -> vec3<f32> {
+    let up = 0.5 - 0.5 * d.y;
+    var light = mix(vec3<f32>(0.018, 0.018, 0.024), vec3<f32>(0.2, 0.21, 0.25), up * up);
+    light += vec3<f32>(3.0, 2.95, 2.85) * soft_box(d, vec3<f32>(-0.3511, -0.7022, 0.6194), vec3<f32>(0.8944, -0.4472, 0.0), vec2<f32>(0.75, 0.32), rough);
+    light += vec3<f32>(1.9, 1.75, 1.55) * soft_box(d, vec3<f32>(0.8638, -0.0987, 0.4942), vec3<f32>(-0.4966, 0.0, 0.868), vec2<f32>(0.1, 1.1), rough);
+    light += vec3<f32>(0.35, 0.55, 0.95) * soft_box(d, vec3<f32>(-0.8018, 0.2673, 0.5345), vec3<f32>(-0.5547, 0.0, -0.8321), vec2<f32>(0.14, 0.8), rough);
+    return light;
+}
+
+// Light as strong as it comes, as a screen can show it: only what is near white gives way.
+fn shown(light: vec3<f32>) -> vec3<f32> {
+    let over = max(light - vec3<f32>(0.6), vec3<f32>(0.0));
+    return min(light, vec3<f32>(0.6)) + 0.4 * over / (over + vec3<f32>(0.4));
+}
+
+// Four materials, one worth more than the other: where between them a thing is at `along`, from 0
+// at one side of it to 1 at the other. Going from one to the next, the new comes over it from that
+// side. In `y` how near this is to the line where they meet.
+fn rank_at(rank: f32, along: f32) -> vec2<f32> {
+    let low = floor(clamp(rank, 0.0, 2.999));
+    let past = (clamp(rank, 0.0, 3.0) - low) * 1.5 - 0.25 - along;
+    return vec2<f32>(low + smoothstep(-0.05, 0.05, past), exp(-past * past * 260.0));
+}
+fn of_rank(rank: f32, first: vec3<f32>, second: vec3<f32>, third: vec3<f32>, fourth: vec3<f32>) -> vec3<f32> {
+    return mix(mix(mix(first, second, saturate(rank)), third, saturate(rank - 1.0)), fourth, saturate(rank - 2.0));
+}
+
+// The colours a film splits light into, by how far round them `turn` is.
+fn film_tone(turn: f32) -> vec3<f32> {
+    return vec3<f32>(0.5) + 0.5 * cos(6.28318 * (vec3<f32>(0.0, 0.33, 0.67) + turn));
+}
+
 // See clip_coverage in the quad stage.
 fn clip_coverage(clip_id: u32, pt: vec2<f32>, aa_half: f32) -> f32 {
     var cov = 1.0;

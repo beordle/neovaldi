@@ -1,0 +1,15 @@
+{
+  "name": "gem",
+  "summary": "A cut stone: the light goes from facet to facet in it, and comes out in colours",
+  "inputs": ["tilt"],
+  "params": {
+    "turnX": { "type": "float", "default": 0, "min": -90, "max": 90, "label": "俯仰" },
+    "turnY": { "type": "float", "default": 0, "min": -360, "max": 360, "label": "转动" },
+    "sway": { "type": "float", "default": 0, "min": 0, "max": 20, "label": "自己晃多少度" },
+    "rank": { "type": "float", "default": 0, "min": 0, "max": 3, "label": "白钻、蓝宝、黄钻、彩钻" },
+    "fire": { "type": "float", "default": 0.5, "min": 0, "max": 1, "label": "火彩" }
+  },
+  "animated": true,
+  "reducedMotion": { "time": 0 },
+  "preview": { "size": [300, 300] }
+}

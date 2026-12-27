@@ -5,6 +5,9 @@ import { FoilPattern } from 'glass_kit/src/GlassFoilPattern';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { Aurora, IceSheet, LightBeam, LiquidGlass, OpticalImage, OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component, StatefulComponent } from 'valdi_core/src/Component';
+import { Turn } from '../../treasures/TreasureGeometry';
+import { SIZES, Treasure } from '../../treasures/Treasures';
+import { TreasureView } from '../../treasures/TreasureView';
 import { SITES } from '../../sites/Sites';
 import { STICKER_PICTURES } from '../../stickers/stickerPictures';
 import { CARD_PICTURES } from '../../packs/cardPictures';
@@ -81,6 +84,28 @@ export class PouchSpecimen extends StatefulComponent<{}, { torn: number }> {
   onRender(): void {
     <view width="100%" height={POUCH_SPECIMEN_HEIGHT} justifyContent="center" alignItems="center" accessibilityLabel="撕开或合上" onTap={this.onTap}>
       <Pouch width={120} height={180} torn={this.state.torn} image={SITES[3].picture} />
+    </view>;
+  }
+}
+
+export const TREASURE_SPECIMEN_HEIGHT = 230;
+
+/** A treasure that turns over at a tap. */
+export class TreasureSpecimen extends StatefulComponent<{ treasure: Treasure; rank: number }, { turn: Turn }> {
+  state = { turn: { x: 8, y: -24 } };
+
+  private onTap = (): void => {
+    this.animate(GlassMotion.bouncy, () => this.setState({ turn: { x: 8, y: this.state.turn.y + 180 } }));
+  };
+
+  onRender(): void {
+    const { treasure, rank } = this.viewModel;
+    const { width, height } = SIZES[treasure.kind];
+    const scale = 220 / height;
+    <view width="100%" height={TREASURE_SPECIMEN_HEIGHT} justifyContent="center" alignItems="center" accessibilityLabel="翻面" onTap={this.onTap}>
+      <layout width={width * scale} height={height * scale}>
+        <TreasureView treasure={treasure} rank={rank} turn={this.state.turn} place={{ x: (width * scale) / 2, y: (height * scale) / 2, scale }} />
+      </layout>
     </view>;
   }
 }

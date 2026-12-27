@@ -1,3 +1,4 @@
+import { BADGES, CRYSTALS, GEM } from '../treasures/Treasures';
 import { CatalogueActions } from './CatalogueActions';
 import { ComponentName } from './CatalogueEntries';
 import {
@@ -60,6 +61,8 @@ import {
   PouchSpecimen,
   PUFFY_STICKER_SPECIMEN_HEIGHT,
   PuffyStickerSpecimen,
+  TREASURE_SPECIMEN_HEIGHT,
+  TreasureSpecimen,
   CARD_PACK_SPECIMEN_HEIGHT,
   CardPackSpecimen,
   DISSOLVE_SPECIMEN_HEIGHT,
@@ -202,6 +205,27 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <PuffyStickerSpecimen />;
+    },
+  },
+  Minted: {
+    height: TREASURE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <TreasureSpecimen treasure={BADGES[0]} rank={2} />;
+    },
+  },
+  Crystal: {
+    height: TREASURE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <TreasureSpecimen treasure={CRYSTALS[0]} rank={0} />;
+    },
+  },
+  Gem: {
+    height: TREASURE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <TreasureSpecimen treasure={GEM} rank={1} />;
     },
   },
   Pouch: {

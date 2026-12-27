@@ -1,6 +1,7 @@
 // node tools/visual/wall_smoke.mjs <baseUrl> <outDir> [play...]
 //
-// Tries the plays of `?screen=wall`, `?screen=sites`, `?screen=cards` and `?screen=stickers`, and the way from one screen to another,
+// Tries the plays of `?screen=wall`, `?screen=sites`, `?screen=cards`, `?screen=stickers` and
+// `?screen=treasures`, and the way from one screen to another,
 // each in a page of its own, with a finger, and checks what the accessibility mirror then holds. A
 // picture is left in <outDir> at every step. Names after <outDir> run those alone. Exits with 1 if any fails.
 import { sleep, trySections } from './smoke_lib.mjs';
@@ -234,8 +235,27 @@ const switching = {
   },
 };
 
+const treasures = {
+  藏品柜: async (s, step) => {
+    await step('shelves');
+    await s.tap('第一缕光，拿起来');
+    await step('taken', () => s.find('放回柜子里'));
+    await s.tap('放回柜子里');
+    await step('back', () => s.find('第一缕光，拿起来'));
+  },
+  徽章: async (s, step) => {
+    await step('front');
+    await s.tap('第一缕光，翻面');
+    await step('turned over');
+    await s.tap('换一件');
+    await step('another', () => s.find('一百天，翻面'));
+    await s.tap('虹彩');
+    await step('rare');
+  },
+};
+
 const chosen = plays => only.filter(name => name in plays);
-for (const [screen, plays] of Object.entries({ wall, sites, cards, stickers, console: switching })) {
+for (const [screen, plays] of Object.entries({ wall, sites, cards, stickers, treasures, console: switching })) {
   if (only.length === 0 || chosen(plays).length > 0) {
     await trySections(`${screen}_smoke`, plays, { baseUrl, outDir: `${outDir}/${screen}`, frameMs: 120, screen, only: chosen(plays) });
   }

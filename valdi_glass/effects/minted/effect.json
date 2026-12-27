@@ -1,0 +1,18 @@
+{
+  "name": "minted",
+  "summary": "Any art struck in metal, with a thickness and a back: a badge with enamel, or a card",
+  "inputs": ["image", "image2", "tilt"],
+  "params": {
+    "shape": { "type": "choice", "options": { "round": "圆", "petal": "花边", "shield": "盾", "hexagon": "六角", "card": "卡片" }, "default": "round", "label": "外形" },
+    "turnX": { "type": "float", "default": 0, "min": -90, "max": 90, "label": "俯仰" },
+    "turnY": { "type": "float", "default": 0, "min": -360, "max": 360, "label": "转动" },
+    "sway": { "type": "float", "default": 0, "min": 0, "max": 20, "label": "自己晃多少度" },
+    "rank": { "type": "float", "default": 2, "min": 0, "max": 3, "label": "铜、银、金、虹彩" },
+    "thickness": { "type": "float", "default": 0.09, "min": 0.01, "max": 0.3, "label": "厚度" },
+    "gloss": { "type": "float", "default": 1, "min": 0, "max": 1, "label": "釉面光泽" },
+    "brushed": { "type": "float", "default": 0.25, "min": 0, "max": 1, "label": "拉丝" }
+  },
+  "animated": true,
+  "reducedMotion": { "time": 0 },
+  "preview": { "size": [300, 300], "picture": "闪卡" }
+}

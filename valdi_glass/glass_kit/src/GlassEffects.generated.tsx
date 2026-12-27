@@ -53,6 +53,52 @@ export class CardPack extends Component<CardPackViewModel> {
   }
 }
 
+const CRYSTAL: GlassEffectPackage = { id: 1167392201, animated: true, reducedMotionTime: 0, senses: 2 };
+
+export interface CrystalParams {
+  /** What it shows: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
+  image?: GlassEffectImage;
+  /** What it shows besides: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
+  image2?: GlassEffectImage;
+  /** 俯仰, -90 to 90; 0 unless given. */
+  turnX?: number;
+  /** 转动, -360 to 360; 0 unless given. */
+  turnY?: number;
+  /** 自己晃多少度, 0 to 20; 0 unless given. */
+  sway?: number;
+  /** 清透、烟晶、琥珀、虹彩, 0 to 3; 0 unless given. */
+  rank?: number;
+  /** 厚度, 0.05 to 0.6; 0.28 unless given. */
+  thickness?: number;
+  /** 倒角, 0.005 to 0.1; 0.03 unless given. */
+  bevel?: number;
+}
+
+export interface CrystalViewModel extends GlassAnimatedEffectViewModel, CrystalParams {}
+
+/** That no parameter has the name of something every effect takes. */
+export type CrystalOwnNames = Distinct<Extract<keyof CrystalParams, keyof GlassAnimatedEffectViewModel>>;
+
+/** A picture held in a thick block of glass, which bends the light on every way through it. */
+export class Crystal extends Component<CrystalViewModel> {
+  onRender(): void {
+    const { children, image, image2, turnX = 0, turnY = 0, sway = 0, rank = 0, thickness = 0.28, bevel = 0.03, ...surface } = this.viewModel;
+    <GlassEffectSurface
+      {...surface}
+      effect={CRYSTAL}
+      images={[image, image2]}
+      effectParam0={turnX}
+      effectParam1={turnY}
+      effectParam2={sway}
+      effectParam3={rank}
+      effectParam4={thickness}
+      effectParam5={bevel}
+    >
+      <slot />
+    </GlassEffectSurface>;
+  }
+}
+
 const DISSOLVE: GlassEffectPackage = { id: 3517145194, animated: false, reducedMotionTime: 0, senses: 0 };
 
 export interface DissolveParams {
@@ -178,6 +224,44 @@ export class Foil extends Component<FoilViewModel> {
   }
 }
 
+const GEM: GlassEffectPackage = { id: 1527558748, animated: true, reducedMotionTime: 0, senses: 2 };
+
+export interface GemParams {
+  /** 俯仰, -90 to 90; 0 unless given. */
+  turnX?: number;
+  /** 转动, -360 to 360; 0 unless given. */
+  turnY?: number;
+  /** 自己晃多少度, 0 to 20; 0 unless given. */
+  sway?: number;
+  /** 白钻、蓝宝、黄钻、彩钻, 0 to 3; 0 unless given. */
+  rank?: number;
+  /** 火彩, 0 to 1; 0.5 unless given. */
+  fire?: number;
+}
+
+export interface GemViewModel extends GlassAnimatedEffectViewModel, GemParams {}
+
+/** That no parameter has the name of something every effect takes. */
+export type GemOwnNames = Distinct<Extract<keyof GemParams, keyof GlassAnimatedEffectViewModel>>;
+
+/** A cut stone: the light goes from facet to facet in it, and comes out in colours. */
+export class Gem extends Component<GemViewModel> {
+  onRender(): void {
+    const { children, turnX = 0, turnY = 0, sway = 0, rank = 0, fire = 0.5, ...surface } = this.viewModel;
+    <GlassEffectSurface
+      {...surface}
+      effect={GEM}
+      effectParam0={turnX}
+      effectParam1={turnY}
+      effectParam2={sway}
+      effectParam3={rank}
+      effectParam4={fire}
+    >
+      <slot />
+    </GlassEffectSurface>;
+  }
+}
+
 const HOLO_CARD: GlassEffectPackage = { id: 573192936, animated: false, reducedMotionTime: 0, senses: 3 };
 const HOLO_CARD_FINISH = ['aurora', 'shatter', 'galaxy', 'gold', 'prism'] as const;
 
@@ -246,6 +330,59 @@ export class LightBurst extends Component<LightBurstViewModel> {
       effectParam8={rays}
       effectParam9={sparks}
       effectParam10={burst}
+    >
+      <slot />
+    </GlassEffectSurface>;
+  }
+}
+
+const MINTED: GlassEffectPackage = { id: 2696428784, animated: true, reducedMotionTime: 0, senses: 2 };
+const MINTED_SHAPE = ['round', 'petal', 'shield', 'hexagon', 'card'] as const;
+
+export interface MintedParams {
+  /** What it shows: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
+  image?: GlassEffectImage;
+  /** What it shows besides: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
+  image2?: GlassEffectImage;
+  /** 外形: 圆, 花边, 盾, 六角, 卡片; round unless given. */
+  shape?: 'round' | 'petal' | 'shield' | 'hexagon' | 'card';
+  /** 俯仰, -90 to 90; 0 unless given. */
+  turnX?: number;
+  /** 转动, -360 to 360; 0 unless given. */
+  turnY?: number;
+  /** 自己晃多少度, 0 to 20; 0 unless given. */
+  sway?: number;
+  /** 铜、银、金、虹彩, 0 to 3; 2 unless given. */
+  rank?: number;
+  /** 厚度, 0.01 to 0.3; 0.09 unless given. */
+  thickness?: number;
+  /** 釉面光泽, 0 to 1; 1 unless given. */
+  gloss?: number;
+  /** 拉丝, 0 to 1; 0.25 unless given. */
+  brushed?: number;
+}
+
+export interface MintedViewModel extends GlassAnimatedEffectViewModel, MintedParams {}
+
+/** That no parameter has the name of something every effect takes. */
+export type MintedOwnNames = Distinct<Extract<keyof MintedParams, keyof GlassAnimatedEffectViewModel>>;
+
+/** Any art struck in metal, with a thickness and a back: a badge with enamel, or a card. */
+export class Minted extends Component<MintedViewModel> {
+  onRender(): void {
+    const { children, image, image2, shape = 'round', turnX = 0, turnY = 0, sway = 0, rank = 2, thickness = 0.09, gloss = 1, brushed = 0.25, ...surface } = this.viewModel;
+    <GlassEffectSurface
+      {...surface}
+      effect={MINTED}
+      images={[image, image2]}
+      effectParam0={MINTED_SHAPE.indexOf(shape)}
+      effectParam1={turnX}
+      effectParam2={turnY}
+      effectParam3={sway}
+      effectParam4={rank}
+      effectParam5={thickness}
+      effectParam6={gloss}
+      effectParam7={brushed}
     >
       <slot />
     </GlassEffectSurface>;

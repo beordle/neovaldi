@@ -1,0 +1,16 @@
+{
+  "name": "crystal",
+  "summary": "A picture held in a thick block of glass, which bends the light on every way through it",
+  "inputs": ["image", "image2", "tilt"],
+  "params": {
+    "turnX": { "type": "float", "default": 0, "min": -90, "max": 90, "label": "俯仰" },
+    "turnY": { "type": "float", "default": 0, "min": -360, "max": 360, "label": "转动" },
+    "sway": { "type": "float", "default": 0, "min": 0, "max": 20, "label": "自己晃多少度" },
+    "rank": { "type": "float", "default": 0, "min": 0, "max": 3, "label": "清透、烟晶、琥珀、虹彩" },
+    "thickness": { "type": "float", "default": 0.28, "min": 0.05, "max": 0.6, "label": "厚度" },
+    "bevel": { "type": "float", "default": 0.03, "min": 0.005, "max": 0.1, "label": "倒角" }
+  },
+  "animated": true,
+  "reducedMotion": { "time": 0 },
+  "preview": { "size": [300, 390], "picture": "闪卡" }
+}
