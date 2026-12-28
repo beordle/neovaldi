@@ -248,6 +248,9 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     int32_t _dragFixedOffset;
     int32_t _lastDragTargetOffset;
     UISelectionFeedbackGenerator* _selectionHaptic;
+    UIImpactFeedbackGenerator* _lightHaptic;
+    UIImpactFeedbackGenerator* _mediumHaptic;
+    UINotificationFeedbackGenerator* _notifyHaptic;
     NSString* _metallibPath;
     NSString* _rootComponentPath;
     NSString* _title;
@@ -324,6 +327,9 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         _textLongPress.delaysTouchesEnded = NO;
         [self addGestureRecognizer:_textLongPress];
         _selectionHaptic = [[UISelectionFeedbackGenerator alloc] init];
+        _lightHaptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        _mediumHaptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+        _notifyHaptic = [[UINotificationFeedbackGenerator alloc] init];
 
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(onKeyboardWillChangeFrame:)
@@ -421,6 +427,27 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
                 });
                 return Valdi::Value::undefined();
             });
+        auto onHapticFn = Valdi::makeShared<Valdi::ValueFunctionWithCallable>(
+            [weakSelf](const Valdi::ValueFunctionCallContext& callContext) -> Valdi::Value {
+                std::string style = "light";
+                if (callContext.getParametersSize() > 0 && callContext.getParameter(0).isString()) {
+                    style = callContext.getParameter(0).toStringBox().slowToString();
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NeoValdiMetalView* strongSelf = weakSelf;
+                    if (!strongSelf) return;
+                    if (style == "selection") {
+                        [strongSelf->_selectionHaptic selectionChanged];
+                    } else if (style == "medium" || style == "heavy") {
+                        [strongSelf->_mediumHaptic impactOccurred];
+                    } else if (style == "warning") {
+                        [strongSelf->_notifyHaptic notificationOccurred:UINotificationFeedbackTypeWarning];
+                    } else {
+                        [strongSelf->_lightHaptic impactOccurred];
+                    }
+                });
+                return Valdi::Value::undefined();
+            });
         struct CachedIosRootVm {
             std::string lastJson;
             std::string lastDictJson;
@@ -438,7 +465,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         const double initialHeightPts = static_cast<double>(initMetrics.heightPts);
         spec = RootSpec{
             Valdi::StringCache::getGlobal().makeString(rootStr),
-            [rootJsonPtr, directDictationPtr, vmCache, initialWidthPts, initialHeightPts, onEventFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
+            [rootJsonPtr, directDictationPtr, vmCache, initialWidthPts, initialHeightPts, onEventFn, onHapticFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
                 struct VM : public Valdi::ValueConvertible {
                     Valdi::Value value;
                     explicit VM(Valdi::Value v) : value(std::move(v)) {}
@@ -504,6 +531,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
                     (*map)[STRING_LITERAL("dictation")] = vmCache->parsedDict;
                 }
                 (*map)[STRING_LITERAL("onEvent")] = Valdi::Value(onEventFn);
+                (*map)[STRING_LITERAL("onHaptic")] = Valdi::Value(onHapticFn);
                 vmCache->lastSafeArea = metrics.safeArea;
                 vmCache->lastKeyboardInset = metrics.keyboardInset;
                 vmCache->lastEditingFieldBottom = metrics.editingFieldBottom;
