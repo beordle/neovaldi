@@ -27,15 +27,17 @@ const shows = (text, ms = 8000) =>
   session.waitFor(async () => (await names()).some(name => name.includes(text)), ms, 200, `"${text}" to show`);
 const isGone = (text, ms = 8000) =>
   session.waitFor(async () => !(await names()).some(name => name.includes(text)), ms, 200, `"${text}" to go`);
-// What still moves is caught by a touch, not tapped.
+// What still moves is caught by a touch, not tapped. A software renderer takes most of a second for
+// a frame, so one reading like the last does not mean much.
 async function comesToRest(name) {
-  let last = await session.find(name, { index: 0 });
+  let last = null, same = 0;
   await session.waitFor(async () => {
-    await sleep(700);
-    const [before, now] = [last, await session.find(name, { index: 0 })];
+    const now = await session.find(name, { index: 0 });
+    same = last !== null && last.x === now.x && last.y === now.y ? same + 1 : 0;
     last = now;
-    return before.x === now.x && before.y === now.y;
-  }, 15000, 100, `"${name}" to come to rest`);
+    return same === 3;
+  }, 30000, 700, `"${name}" to come to rest`);
+  return last;
 }
 const picture = name => session.page.screenshot({ path: `${outDir}/${name}.png` });
 
@@ -124,8 +126,10 @@ await step('10-the-other-tab', async () => {
 await step('11-swipe-to-delete', async () => {
   const row = await session.find(/^底座/);
   const y = row.y + row.h / 2;
-  await session.drag(330, y, 180, y);
-  await comesToRest('删除');
+  // Not all of the way: let go of there, the row opens by itself.
+  await session.drag(330, y, 265, y);
+  const button = await comesToRest('删除');
+  if (Math.abs(button.x + button.w - 377) > 1) throw new Error(`the row stands open by ${393 - button.x}`);
   await picture('11-swiped');
   await session.tap('删除', { index: 0 });
   await isGone('底座');
