@@ -1,4 +1,6 @@
 import Dispatch
+import Foundation
+import FoundationNetworking
 import WASILibc
 import WebTasks
 
@@ -88,5 +90,80 @@ nonisolated(unsafe) var log: [String] = []
     let elsewhere = await Task.detached { (0..<10).reduce(0, +) }.value
     MainActor.assertIsolated()
     precondition(elsewhere == 45)
+    try! await checkNetwork(URL(string: ProcessInfo.processInfo.environment["SERVER"]!)!)
     print("all passed")
+}
+
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+}
+final class Download: NSObject, URLSessionDownloadDelegate {
+    nonisolated(unsafe) var content: Data?, steps = 0
+    let done: CheckedContinuation<Void, Never>
+    init(_ done: CheckedContinuation<Void, Never>) { self.done = done }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        precondition(totalBytesExpectedToWrite == 300_000)
+        steps += 1
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) { content = try? Data(contentsOf: location) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        precondition(error == nil && content?.count == 300_000 && steps > 0)
+        done.resume()
+    }
+}
+
+/// With the server of `tools/check_web_system.sh`.
+@MainActor func checkNetwork(_ server: URL) async throws {
+    let session = URLSession(configuration: .ephemeral)
+    var request = URLRequest(url: server.appendingPathComponent("echo"))
+    request.httpMethod = "POST"
+    request.httpBody = Data("好".utf8)
+    request.setValue("secret", forHTTPHeaderField: "X-Api-Key")
+    let (data, response) = try await session.data(for: request)
+    log = [String(decoding: data, as: UTF8.self), "\((response as! HTTPURLResponse).statusCode)", (response as! HTTPURLResponse).value(forHTTPHeaderField: "x-kind") ?? "none"]
+    expect("a request", ["POST secret 好", "201", "echo"])
+
+    let (moved, _) = try await session.data(from: server.appendingPathComponent("moved"))
+    precondition(String(decoding: moved, as: UTF8.self) == "GET undefined ")
+    let strict = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+    do {
+        // A browser fails it. Outside of one the answer comes as it is.
+        let (_, stays) = try await strict.data(from: server.appendingPathComponent("moved"))
+        precondition((stays as! HTTPURLResponse).statusCode == 302, "It went along with a redirect")
+    } catch {}
+    print("passed: redirects")
+
+    var slow = URLRequest(url: server.appendingPathComponent("slow"))
+    slow.timeoutInterval = 0.2
+    do {
+        _ = try await session.data(for: slow)
+        fatalError("It did not time out")
+    } catch { precondition((error as? URLError)?.code == .timedOut, "\(error)") }
+    let cancelled = Task { try await session.data(from: server.appendingPathComponent("slow")) }
+    await pause(50)
+    cancelled.cancel()
+    if case .success = await cancelled.result { fatalError("It was not cancelled") }
+    do {
+        _ = try await session.data(from: URL(string: "http://127.0.0.1:1/")!)
+        fatalError("Nobody is there")
+    } catch { precondition((error as? URLError)?.code == .cannotConnectToHost, "\(error)") }
+    print("passed: transfers that fail")
+
+    await withCheckedContinuation { done in
+        URLSession(configuration: .ephemeral, delegate: Download(done), delegateQueue: nil).downloadTask(with: server.appendingPathComponent("large")).resume()
+    }
+    print("passed: a download")
+
+    let socket = session.webSocketTask(with: URL(string: "ws" + server.absoluteString.dropFirst(4) + "/socket")!)
+    socket.resume()
+    try await socket.send(.string("你好"))
+    guard case .string("你好") = try await socket.receive() else { fatalError("Not what was sent") }
+    try await socket.send(.string("close"))
+    do {
+        _ = try await socket.receive()
+        fatalError("The socket is closed")
+    } catch {}
+    precondition(socket.closeCode == .goingAway)
+    print("passed: a socket")
 }

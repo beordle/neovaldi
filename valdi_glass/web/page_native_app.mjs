@@ -78,6 +78,79 @@ function wasiImports(memory, files) {
   return new Proxy(functions, { get: (known, name) => known[name] ?? (() => NOT_SUPPORTED) });
 }
 
+/** The app's HTTP requests and WebSockets, which the browser does. The events have the numbers of `CWebSystem.h`. */
+export function transfers(app) {
+  const HEAD = 0, DATA = 1, TEXT = 2, END = 3, FAILED = 4;
+  const open = new Map();
+  const text = (at, size) => new TextDecoder().decode(new Uint8Array(app().memory.buffer, at, size));
+  const copy = (at, size) => new Uint8Array(app().memory.buffer, at, size).slice();
+  function tell(number, event, code, content) {
+    if (!open.has(number)) return;
+    if (event === END || event === FAILED) open.delete(number);
+    const data = typeof content === 'string' ? utf8.encode(content) : content;
+    const at = app().web_transfer_allocate(data.length);
+    new Uint8Array(app().memory.buffer, at, data.length).set(data);
+    app().web_transfer_event(number, event, code, at, data.length);
+  }
+  async function transfer(number, url, options) {
+    try {
+      const response = await fetch(url, options);
+      if (response.type === 'opaqueredirect') return tell(number, FAILED, 1, 'The answer is a redirect');
+      const fields = [...response.headers].map(([name, value]) => `\n${name}: ${value}`).join('');
+      tell(number, HEAD, response.status, response.url + fields);
+      for (const reader = response.body?.getReader(); reader;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        tell(number, DATA, 0, value);
+      }
+      return tell(number, END, 0, '');
+    } catch (error) {
+      return tell(number, FAILED, 0, String(error.message));
+    }
+  }
+  // The browser sets these itself and refuses them from a page.
+  const withoutThese = /^(accept-encoding|connection|content-length|host|origin|user-agent)$/i;
+  return {
+    fetch(number, url, urlSize, methodAt, fields, fieldsSize, body, bodySize, followsRedirects) {
+      const all = new Uint8Array(app().memory.buffer);
+      const method = text(methodAt, all.indexOf(0, methodAt) - methodAt);
+      const headers = text(fields, fieldsSize).split('\n').filter(Boolean)
+        .map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1).trim()])
+        .filter(([name]) => !withoutThese.test(name));
+      const stop = new AbortController();
+      open.set(number, () => stop.abort());
+      transfer(number, text(url, urlSize), {
+        method, headers, signal: stop.signal, redirect: followsRedirects ? 'follow' : 'manual',
+        body: method === 'GET' || method === 'HEAD' ? undefined : copy(body, bodySize),
+      });
+    },
+    open_socket(number, url, urlSize, protocols, protocolsSize) {
+      const names = text(protocols, protocolsSize).split(',').map((name) => name.trim()).filter(Boolean);
+      let socket;
+      try { socket = new WebSocket(text(url, urlSize), names); } catch (error) {
+        open.set(number, () => {});
+        tell(number, FAILED, 0, String(error.message));
+        return;
+      }
+      socket.binaryType = 'arraybuffer';
+      open.set(number, socket);
+      socket.onopen = () => tell(number, HEAD, 0, socket.protocol);
+      socket.onmessage = ({ data }) => (typeof data === 'string' ? tell(number, TEXT, 0, data) : tell(number, DATA, 0, new Uint8Array(data)));
+      socket.onclose = ({ code, reason }) => tell(number, END, code, reason);
+    },
+    send(number, at, size, isText) {
+      open.get(number)?.send(isText ? text(at, size) : copy(at, size));
+    },
+    close(number, code, reason, reasonSize) {
+      const transfer = open.get(number);
+      open.delete(number);
+      if (typeof transfer === 'function') transfer();
+      // A page may only give these codes.
+      else transfer?.close(code === 1000 || (code >= 3000 && code < 5000) ? code : 1000, text(reason, reasonSize));
+    },
+  };
+}
+
 /** Hands a file to the user: to another app where the system can and `shares` asks for it, else as a download. */
 async function handOver(content, name, shares) {
   const file = new File([content], name);
@@ -172,6 +245,7 @@ export async function loadNativeApp(mod, url) {
   let turnTimer;
   turns.port1.onmessage = ({ data }) => { if (data === turn) app.web_tasks_run(); };
   const system = {
+    ...transfers(() => app),
     wake(milliseconds) {
       const number = ++turn;
       clearTimeout(turnTimer);
