@@ -69,17 +69,19 @@ private final class BodyModifierNode<V: View, M: ViewModifier>: _TypedNode<Modif
     var hasItem: Bool { get }
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem
     /// Told once when its content came, after each change and once when it went.
-    func mounted(_ graph: ViewGraph)
+    func mounted(_ graph: ViewGraph, _ environment: EnvironmentValues)
     func changed(from old: Self, _ graph: ViewGraph)
-    func unmounted(_ graph: ViewGraph)
+    func environmentChanged(from old: EnvironmentValues, to new: EnvironmentValues, _ graph: ViewGraph)
+    func unmounted(_ graph: ViewGraph, _ environment: EnvironmentValues)
 }
 extension PrimitiveModifier {
     func environment(_ outer: EnvironmentValues) -> EnvironmentValues { outer }
     var hasItem: Bool { true }
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { inner }
-    func mounted(_ graph: ViewGraph) {}
+    func mounted(_ graph: ViewGraph, _ environment: EnvironmentValues) {}
     func changed(from old: Self, _ graph: ViewGraph) {}
-    func unmounted(_ graph: ViewGraph) {}
+    func environmentChanged(from old: EnvironmentValues, to new: EnvironmentValues, _ graph: ViewGraph) {}
+    func unmounted(_ graph: ViewGraph, _ environment: EnvironmentValues) {}
     public static func _makeNode<V: View>(_ view: ModifiedContent<V, Self>, _ context: _NodeContext) -> _TypedNode<ModifiedContent<V, Self>> {
         PrimitiveModifierNode(view, context)
     }
@@ -96,7 +98,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         outer = context.environment
         super.init(view, context)
         graph.evaluate(self)
-        view.modifier.mounted(graph)
+        view.modifier.mounted(graph, environment)
     }
     override var items: [LayoutItem] {
         let inner = content.items
@@ -120,8 +122,10 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         // The same change of the same environment gives the same environment.
         if content != nil, outer.isSame(as: environment), isSameValue(view.modifier, last) { inside.adopt(self.inside) }
         self.inside = inside
+        let previous = outer
         outer = environment
         if let content {
+            if !previous.isSame(as: environment) { view.modifier.environmentChanged(from: previous, to: environment, graph) }
             content.update(view.content, inside)
             view.modifier.changed(from: last, graph)
         } else {
@@ -133,7 +137,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         guard isMounted else { return }
         super.unmount()
         wrappers.values.forEach { ($0 as? WrapperItem)?.unmount() }
-        view.modifier.unmounted(graph)
+        view.modifier.unmounted(graph, environment)
     }
 }
 

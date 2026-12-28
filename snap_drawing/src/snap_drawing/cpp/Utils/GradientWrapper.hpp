@@ -7,6 +7,7 @@
 #include "snap_drawing/cpp/Utils/Color.hpp"
 #include "snap_drawing/cpp/Utils/Scalar.hpp"
 
+#include <optional>
 #include <vector>
 
 namespace snap::drawing {
@@ -26,7 +27,10 @@ public:
     void setAsLinear(std::vector<Scalar>&& locations,
                      std::vector<Color>&& colors,
                      LinearGradientOrientation orientation);
-    void setAsRadial(std::vector<Scalar>&& locations, std::vector<Color>&& colors);
+    /** Outwards from the center, or around it from an angle; see RadialGradient. */
+    void setAsRadial(std::vector<Scalar>&& locations,
+                     std::vector<Color>&& colors,
+                     std::optional<Scalar> sweepStart = std::nullopt);
 
     void clear();
     bool clearIfNeeded(GradientType type);

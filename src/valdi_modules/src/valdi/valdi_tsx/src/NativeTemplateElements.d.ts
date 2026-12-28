@@ -2430,6 +2430,13 @@ export interface ShapeView extends _ShapeView, LeafView {
   fillGradient?: string;
 
   /**
+   * Which parts of a path with several contours are inside: all that is wound around, or with
+   * 'evenodd' only what lies in an odd number of contours, so that one contour in another is a hole.
+   * Default value is 'nonzero'. Drawn by the snap_drawing and web renderers.
+   */
+  fillRule?: 'nonzero' | 'evenodd';
+
+  /**
    * The stroke cap specifies the shape of the endpoints of an open path when stroked.
    */
   strokeCap?: ShapeStrokeCap;

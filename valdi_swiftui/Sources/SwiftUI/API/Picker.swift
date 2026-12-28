@@ -21,6 +21,7 @@ public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View
     @Environment(\.isSegmented) private var isSegmented
     @Environment(\.isInForm) private var isInForm
     @Environment(\.isInMenu) private var isInMenu
+    @Environment(\.labelsAreHidden) private var labelsAreHidden
     nonisolated public init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
         self.label = label()
         self.selection = selection
@@ -39,7 +40,7 @@ public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View
                 Image(systemName: "chevron.up.chevron.down").imageScale(.small)
             }.foregroundStyle(isInForm ? AnyShapeStyle(Color.secondary) : AnyShapeStyle(TintShapeStyle()))) { ChoiceRows(selected: selected, select: select, content: content) }
             // Outside a form a menu shows no label.
-            if isInForm { HStack { label; Spacer(); menu } } else { menu }
+            if isInForm && !labelsAreHidden { HStack { label; Spacer(); menu } } else { menu }
         }
     }
 }

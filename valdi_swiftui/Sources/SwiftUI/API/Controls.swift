@@ -48,7 +48,7 @@ public struct Button<Label: View>: View {
         ] }).accessibility(["accessibilityCategory": .string("button")])
     }
     private func styled<S: ButtonStyle>(_ style: S) -> AnyView {
-        AnyView(style.makeBody(configuration: ButtonStyleConfiguration(role: role, label: .init(view: AnyView(label)), isPressed: isPressed)))
+        AnyView(style.makeBody(configuration: ButtonStyleConfiguration(role: role, label: .init(view: AnyView(label)), isPressed: isPressed)).environment(\.isPressed, isPressed))
     }
 }
 extension Button where Label == Text {
@@ -118,6 +118,8 @@ public struct BorderedProminentButtonStyle: ButtonStyle {
             .background(RoleStyle(role: configuration.role), in: Capsule()).opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
+public typealias BorderlessButtonStyle = DefaultButtonStyle
+extension ButtonStyle where Self == DefaultButtonStyle { nonisolated public static var borderless: BorderlessButtonStyle { DefaultButtonStyle() } }
 extension ButtonStyle where Self == DefaultButtonStyle { nonisolated public static var automatic: DefaultButtonStyle { DefaultButtonStyle() } }
 extension ButtonStyle where Self == PlainButtonStyle { nonisolated public static var plain: PlainButtonStyle { PlainButtonStyle() } }
 extension ButtonStyle where Self == BorderedButtonStyle { nonisolated public static var bordered: BorderedButtonStyle { BorderedButtonStyle() } }
@@ -134,28 +136,75 @@ func spokenText(of label: Any, depth: Int = 0) -> String? {
     return inside.isEmpty ? nil : inside.joined(separator: ", ")
 }
 
+private enum LabelsAreHiddenKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { var labelsAreHidden: Bool { get { self[LabelsAreHiddenKey.self] } set { self[LabelsAreHiddenKey.self] = newValue } } }
+extension View {
+    /// Controls take only their own room; a screen reader still reads what they are called.
+    nonisolated public func labelsHidden() -> some View { environment(\.labelsAreHidden, true) }
+}
+
+@MainActor @preconcurrency public protocol ToggleStyle {
+    associatedtype Body: View
+    typealias Configuration = ToggleStyleConfiguration
+    @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body
+}
+public struct ToggleStyleConfiguration {
+    public struct Label: View { let view: AnyView; public var body: some View { view } }
+    public let label: Label
+    @Binding public var isOn: Bool
+    let name: String?
+}
+public struct SwitchToggleStyle: ToggleStyle {
+    nonisolated public init() {}
+    public func makeBody(configuration: Configuration) -> some View { Switch(configuration: configuration) }
+}
+/// A button that is filled while it is on.
+public struct ButtonToggleStyle: ToggleStyle {
+    nonisolated public init() {}
+    public func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            configuration.label.foregroundStyle(configuration.isOn ? AnyShapeStyle(Color.white) : AnyShapeStyle(TintShapeStyle())).modifier(ControlPadding())
+                .background(configuration.isOn ? AnyShapeStyle(TintShapeStyle()) : AnyShapeStyle(Color.clear), in: Capsule())
+        }.buttonStyle(.plain).accessibility(["accessibilityStateSelected": .bool(configuration.isOn)])
+    }
+}
+extension ToggleStyle where Self == SwitchToggleStyle { nonisolated public static var `switch`: SwitchToggleStyle { SwitchToggleStyle() } }
+extension ToggleStyle where Self == SwitchToggleStyle { nonisolated public static var automatic: SwitchToggleStyle { SwitchToggleStyle() } }
+extension ToggleStyle where Self == ButtonToggleStyle { nonisolated public static var button: ButtonToggleStyle { ButtonToggleStyle() } }
+private enum ToggleStyleKey: EnvironmentKey { static var defaultValue: any ToggleStyle { MainActor.assumeIsolated { UncheckedBox(SwitchToggleStyle()) }.value } }
+extension EnvironmentValues { var toggleStyle: any ToggleStyle { get { self[ToggleStyleKey.self] } set { self[ToggleStyleKey.self] = newValue } } }
+extension View { nonisolated public func toggleStyle<S: ToggleStyle>(_ style: S) -> some View { environment(\.toggleStyle, style) } }
+
+private struct Switch: View {
+    let configuration: ToggleStyleConfiguration
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.labelsAreHidden) private var labelsAreHidden
+    @Environment(\.tint) private var tint
+    var body: some View { if labelsAreHidden { knob } else { HStack { configuration.label; Spacer(); knob } } }
+    private var knob: some View {
+        let isOn = configuration.isOn
+        return ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule().fill(isOn ? tint ?? AnyShapeStyle(Color.green) : AnyShapeStyle(Color.fill))
+            Circle().fill(Color.white).frame(width: 27, height: 27).padding(2)
+        }
+        .frame(width: 51, height: 31)
+        .opacity(isEnabled ? 1 : 0.5)
+        .onTapGesture { withAnimation(.snappy(duration: 0.3)) { configuration.isOn.toggle() } }
+        .accessibility(["accessibilityCategory": .string("checkbox"), "accessibilityStateSelected": .bool(isOn), "accessibilityLabel": .string(configuration.name ?? "")])
+    }
+}
+
 public struct Toggle<Label: View>: View {
     @Binding var isOn: Bool
     nonisolated(unsafe) let label: Label
-    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.toggleStyle) private var style
     nonisolated public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Label) {
         _isOn = isOn
         self.label = label()
     }
-    public var body: some View {
-        HStack {
-            label
-            Spacer()
-            ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule().fill(isOn ? AnyShapeStyle(Color.green) : AnyShapeStyle(Color.fill))
-                Circle().fill(Color.white).frame(width: 27, height: 27).padding(2)
-            }
-            .frame(width: 51, height: 31)
-            .opacity(isEnabled ? 1 : 0.5)
-            .onTapGesture { withAnimation(.snappy(duration: 0.3)) { isOn.toggle() } }
-            .accessibility(["accessibilityCategory": .string("checkbox"), "accessibilityStateSelected": .bool(isOn),
-                            "accessibilityLabel": .string(spokenText(of: label) ?? "")])
-        }
+    public var body: some View { styled(style) }
+    private func styled<S: ToggleStyle>(_ style: S) -> AnyView {
+        AnyView(style.makeBody(configuration: ToggleStyleConfiguration(label: .init(view: AnyView(label)), isOn: $isOn, name: spokenText(of: label))))
     }
 }
 extension Toggle where Label == Text {
@@ -227,10 +276,9 @@ public struct Stepper<Label: View>: View {
         self.init(label: label, onIncrement: { value.wrappedValue = min(value.wrappedValue.advanced(by: step), bounds.upperBound) },
                   onDecrement: { value.wrappedValue = max(value.wrappedValue.advanced(by: -step), bounds.lowerBound) })
     }
-    public var body: some View {
-        HStack {
-            label
-            Spacer()
+    @Environment(\.labelsAreHidden) private var labelsAreHidden
+    public var body: some View { if labelsAreHidden { buttons } else { HStack { label; Spacer(); buttons } } }
+    private var buttons: some View {
             HStack(spacing: 0) {
                 Button { decrement?() } label: { Text(verbatim: "−").frame(width: 46, height: 32) }.disabled(decrement == nil)
                 Rectangle().fill(Color.separator).frame(width: 1, height: 18)
@@ -238,37 +286,129 @@ public struct Stepper<Label: View>: View {
             }
             .buttonStyle(.plain)
             .background(Color.fill, in: RoundedRectangle(cornerRadius: 8))
-        }
     }
 }
 extension Stepper where Label == Text {
     nonisolated public init<V: Strideable>(_ titleKey: LocalizedStringKey, value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1) {
         self.init(value: value, in: bounds, step: step) { Text(titleKey) }
     }
+    @_disfavoredOverload
+    nonisolated public init<S: StringProtocol, V: Strideable>(_ title: S, value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1) {
+        self.init(value: value, in: bounds, step: step) { Text(title) }
+    }
 }
 
 // MARK: Text input
 
-public struct TextField: View {
-    let title: String
-    let text: Binding<String>
-    private var submit: () -> Void = {}
-    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>) {
-        title = titleKey.text
+public struct TextField<Label: View>: View {
+    private let title: String
+    private let text: Binding<String>
+    private nonisolated(unsafe) let ended: (() -> Void)?
+    nonisolated init(title: String, text: Binding<String>, ended: (() -> Void)? = nil) {
+        self.title = title
+        self.text = text
+        self.ended = ended
+    }
+    public var body: some View { StyledField(title: title, text: text, ended: ended) }
+}
+extension TextField where Label == Text {
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.init(title: prompt?.text ?? titleKey.text, text: text) }
+    @_disfavoredOverload
+    nonisolated public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil) { self.init(title: prompt?.text ?? String(title), text: text) }
+    /// What is typed becomes the value when the field is left or its return key is used, if it says one.
+    public init<F: ParseableFormatStyle>(_ titleKey: LocalizedStringKey, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil) where F.FormatOutput == String {
+        self.init(formatted: prompt?.text ?? titleKey.text, value, format)
+    }
+    @_disfavoredOverload
+    public init<S: StringProtocol, F: ParseableFormatStyle>(_ title: S, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil) where F.FormatOutput == String {
+        self.init(formatted: prompt?.text ?? String(title), value, format)
+    }
+    private init<F: ParseableFormatStyle>(formatted title: String, _ value: Binding<F.FormatInput>, _ format: F) where F.FormatOutput == String {
+        let draft = Draft()
+        self.init(title: title, text: Binding(get: { draft.text ?? format.format(value.wrappedValue) }, set: { draft.text = $0 }), ended: {
+            if let text = draft.text, let new = try? format.parseStrategy.parse(text) { value.wrappedValue = new }
+            draft.text = nil
+        })
+    }
+}
+/// What was typed and is no value yet.
+private final class Draft { var text: String? }
+
+/// A text field that shows dots.
+public struct SecureField<Label: View>: View {
+    private let title: String
+    private let text: Binding<String>
+    public var body: some View { StyledField(title: title, text: text, isSecure: true) }
+}
+extension SecureField where Label == Text {
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) {
+        title = prompt?.text ?? titleKey.text
         self.text = text
     }
     @_disfavoredOverload
-    nonisolated public init<S: StringProtocol>(_ title: S, text: Binding<String>) {
-        self.title = String(title)
+    nonisolated public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil) {
+        self.title = prompt?.text ?? String(title)
         self.text = text
     }
-    @Environment(\.submit) private var onSubmit
-    public var body: some View { _TextFieldCore(title: title, text: text, value: text.wrappedValue, submit: onSubmit) }
+}
+
+private struct StyledField: View {
+    let title: String
+    let text: Binding<String>
+    var ended: (() -> Void)?
+    var isSecure = false
+    @Environment(\.submit) private var submit
+    @Environment(\.fieldHasBorder) private var hasBorder
+    @Environment(\.textCapitalization) private var capitalization
+    var body: some View {
+        let text = capitalization == .characters ? Binding(get: { text.wrappedValue }, set: { text.wrappedValue = $0.uppercased() }) : text
+        let field = _TextFieldCore(title: title, text: text, value: text.wrappedValue, isSecure: isSecure, submit: submit, ended: ended)
+        if hasBorder {
+            field.padding(.horizontal, 8).padding(.vertical, 7).background(Color.background, in: RoundedRectangle(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.separator, lineWidth: 0.5).allowsHitTesting(false) }
+        } else { field }
+    }
+}
+public protocol TextFieldStyle { var _hasBorder: Bool { get } }
+public struct PlainTextFieldStyle: TextFieldStyle { nonisolated public init() {}; public var _hasBorder: Bool { false } }
+public struct RoundedBorderTextFieldStyle: TextFieldStyle { nonisolated public init() {}; public var _hasBorder: Bool { true } }
+extension TextFieldStyle where Self == PlainTextFieldStyle { nonisolated public static var plain: PlainTextFieldStyle { PlainTextFieldStyle() } }
+extension TextFieldStyle where Self == PlainTextFieldStyle { nonisolated public static var automatic: PlainTextFieldStyle { PlainTextFieldStyle() } }
+extension TextFieldStyle where Self == RoundedBorderTextFieldStyle { nonisolated public static var roundedBorder: RoundedBorderTextFieldStyle { RoundedBorderTextFieldStyle() } }
+
+/// What a keyboard writes in capitals. The engine's keyboards begin without any.
+public struct TextInputAutocapitalization: Equatable, Sendable {
+    let isAll: Bool
+    public static var never: TextInputAutocapitalization { TextInputAutocapitalization(isAll: false) }
+    public static var characters: TextInputAutocapitalization { TextInputAutocapitalization(isAll: true) }
+}
+private enum FieldHasBorderKey: EnvironmentKey { static let defaultValue = false }
+private enum CapitalizationKey: EnvironmentKey { static let defaultValue: TextInputAutocapitalization? = nil }
+private enum CorrectionKey: EnvironmentKey { static let defaultValue = false }
+private enum ContentTypeKey: EnvironmentKey { static let defaultValue: String? = nil }
+extension EnvironmentValues {
+    fileprivate var fieldHasBorder: Bool { get { self[FieldHasBorderKey.self] } set { self[FieldHasBorderKey.self] = newValue } }
+    fileprivate var textCapitalization: TextInputAutocapitalization? { get { self[CapitalizationKey.self] } set { self[CapitalizationKey.self] = newValue } }
+    public var autocorrectionDisabled: Bool { get { self[CorrectionKey.self] } set { self[CorrectionKey.self] = newValue } }
+    /// The engine's name for what is typed, which chooses the keyboard.
+    var fieldContentType: String? { get { self[ContentTypeKey.self] } set { self[ContentTypeKey.self] = newValue } }
+}
+extension View {
+    nonisolated public func textFieldStyle<S: TextFieldStyle>(_ style: S) -> some View { environment(\.fieldHasBorder, style._hasBorder) }
+    nonisolated public func textInputAutocapitalization(_ autocapitalization: TextInputAutocapitalization?) -> some View { environment(\.textCapitalization, autocapitalization) }
+    nonisolated public func autocorrectionDisabled(_ disable: Bool = true) -> some View { environment(\.autocorrectionDisabled, disable) }
+    /// For the module that has the names of keyboards.
+    nonisolated public func _keyboard(_ contentType: String?) -> some View { environment(\.fieldContentType, contentType) }
 }
 private enum SubmitKey: EnvironmentKey { static var defaultValue: () -> Void { {} } }
 extension EnvironmentValues { var submit: () -> Void { get { self[SubmitKey.self] } set { self[SubmitKey.self] = newValue } } }
+public struct SubmitTriggers: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let text = SubmitTriggers(rawValue: 1), search = SubmitTriggers(rawValue: 2)
+}
 extension View {
-    nonisolated public func onSubmit(_ action: @escaping () -> Void) -> some View { environment(\.submit, action) }
+    nonisolated public func onSubmit(of triggers: SubmitTriggers = .text, _ action: @escaping () -> Void) -> some View { environment(\.submit, action) }
 }
 
 /// What the return key of a keyboard on the screen says.
@@ -285,7 +425,9 @@ struct _TextFieldCore: View {
     let title: String
     let text: Binding<String>
     let value: String
+    let isSecure: Bool
     let submit: () -> Void
+    let ended: (() -> Void)?
     var body: Never { fatalError() }
     static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { LeafNode(view, context) { TextFieldItem($0) } }
 }
@@ -308,12 +450,25 @@ struct _TextFieldCore: View {
             "placeholderColor": .string(Color.tertiary.resolved(in: environment).css),
             "enabled": .bool(environment.isEnabled), "returnKeyText": .string(environment.submitLabel.rawValue),
         ]
+        if let type = view.isSecure ? "password" : environment.fieldContentType ?? (environment.autocorrectionDisabled ? "noSuggestions" : nil) { attributes["contentType"] = .string(type) }
         if let focus = environment.focus { attributes["focused"] = .bool(focus.isFocused) }
         pass.add(elementID("textfield"), "textfield", frame, attributes, handlers: [
-            "onEditBegin": { [unowned node] _ in node.environment.focus?.report(true) },
-            "onEditEnd": { [unowned node] _ in node.environment.focus?.report(false) },
+            "onEditBegin": { [unowned node] _ in
+                node.graph.setEditingText(true)
+                node.environment.focus?.report(true)
+            },
+            "onEditEnd": { [unowned node] _ in
+                node.graph.setEditingText(false)
+                node.environment.focus?.report(false)
+                node.view.ended?()
+                node.graph.invalidate(node)
+            },
             "onChange": { [unowned node] event in if let text = event.string("text") { node.view.text.wrappedValue = text } },
-            "onReturn": { [unowned node] _ in node.view.submit() },
+            "onReturn": { [unowned node] _ in
+                node.view.ended?()
+                node.view.submit()
+                node.graph.invalidate(node)
+            },
         ])
     }
 }
@@ -325,24 +480,84 @@ public struct Divider: View {
     public var body: some View { Rectangle().fill(Color.separator).frame(height: 0.5) }
 }
 
-public struct ProgressView: View {
-    let fraction: Double?
-    nonisolated public init() { fraction = nil }
-    nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0) { fraction = value.map { min(max(Double($0 / total), 0), 1) } }
+public struct ProgressView<Label: View, CurrentValueLabel: View>: View {
+    private let fraction: Double?
+    private nonisolated(unsafe) let label: Label
+    private nonisolated(unsafe) let current: CurrentValueLabel
+    @Environment(\.progressIsCircular) private var isCircular
+    @Environment(\.labelsAreHidden) private var labelsAreHidden
     public var body: some View {
-        if let fraction {
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.fill)
-                    Capsule().fill(.tint).frame(width: proxy.size.width * CGFloat(fraction))
-                }
-            }
-            .frame(height: 4)
+        let shape = shape.accessibility(["accessibilityCategory": .string("view"), "accessibilityLabel": .string(spokenText(of: label) ?? ""),
+                                         "accessibilityValue": .string(fraction.map { "\(Int(($0 * 100).rounded()))%" } ?? "")])
+        // A line has its label above it and the value below; a wheel or a ring has the label below.
+        if labelsAreHidden || Label.self == EmptyView.self && CurrentValueLabel.self == EmptyView.self { shape } else if fraction != nil, isCircular != true {
+            VStack(alignment: .leading, spacing: 4) { label; shape; current.font(.caption).foregroundStyle(Color.secondary) }
         } else {
-            _Spinner().frame(width: 20, height: 20)
+            VStack(spacing: 6) { shape; label.foregroundStyle(Color.secondary); current.font(.caption).foregroundStyle(Color.secondary) }
         }
     }
+    @ViewBuilder private var shape: some View {
+        if let fraction {
+            if isCircular == true { Ring(fraction: fraction) } else {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.fill)
+                        Capsule().fill(.tint).frame(width: proxy.size.width * CGFloat(fraction))
+                    }
+                }
+                .frame(height: 4)
+            }
+        } else { Wheel() }
+    }
 }
+private struct Ring: View {
+    let fraction: Double
+    var body: some View {
+        ZStack {
+            Circle().inset(by: 2).stroke(Color.fill, lineWidth: 4)
+            Circle().inset(by: 2).trim(from: 0, to: CGFloat(fraction)).stroke(.tint, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
+        }.frame(width: 28, height: 28)
+    }
+}
+private struct Wheel: View {
+    @Environment(\.controlSize) private var size
+    var body: some View {
+        let side: CGFloat = switch size { case .mini: 14; case .small: 16; case .regular: 20; case .large, .extraLarge: 36 }
+        _Spinner().frame(width: side, height: side)
+    }
+}
+extension ProgressView where Label == EmptyView, CurrentValueLabel == EmptyView {
+    nonisolated public init() { (fraction, label, current) = (nil, EmptyView(), EmptyView()) }
+    nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0) { (fraction, label, current) = (Self.fraction(value, total), EmptyView(), EmptyView()) }
+}
+extension ProgressView {
+    nonisolated private static func fraction<V: BinaryFloatingPoint>(_ value: V?, _ total: V) -> Double? { value.map { min(max(Double($0 / total), 0), 1) } }
+    nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0, @ViewBuilder label: () -> Label) where CurrentValueLabel == EmptyView {
+        (fraction, self.label, current) = (Self.fraction(value, total), label(), EmptyView())
+    }
+    nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel) {
+        (fraction, self.label, current) = (Self.fraction(value, total), label(), currentValueLabel())
+    }
+    nonisolated public init(@ViewBuilder label: () -> Label) where CurrentValueLabel == EmptyView { (fraction, self.label, current) = (nil, label(), EmptyView()) }
+    nonisolated public init(_ titleKey: LocalizedStringKey) where Label == Text, CurrentValueLabel == EmptyView { self.init { Text(titleKey) } }
+    @_disfavoredOverload
+    nonisolated public init<S: StringProtocol>(_ title: S) where Label == Text, CurrentValueLabel == EmptyView { self.init { Text(title) } }
+    nonisolated public init<V: BinaryFloatingPoint>(_ titleKey: LocalizedStringKey, value: V?, total: V = 1.0) where Label == Text, CurrentValueLabel == EmptyView {
+        self.init(value: value, total: total) { Text(titleKey) }
+    }
+    @_disfavoredOverload
+    nonisolated public init<S: StringProtocol, V: BinaryFloatingPoint>(_ title: S, value: V?, total: V = 1.0) where Label == Text, CurrentValueLabel == EmptyView {
+        self.init(value: value, total: total) { Text(title) }
+    }
+}
+public protocol ProgressViewStyle { var _isCircular: Bool? { get } }
+public struct LinearProgressViewStyle: ProgressViewStyle { nonisolated public init() {}; public var _isCircular: Bool? { false } }
+public struct CircularProgressViewStyle: ProgressViewStyle { nonisolated public init() {}; public var _isCircular: Bool? { true } }
+extension ProgressViewStyle where Self == LinearProgressViewStyle { nonisolated public static var linear: LinearProgressViewStyle { LinearProgressViewStyle() } }
+extension ProgressViewStyle where Self == CircularProgressViewStyle { nonisolated public static var circular: CircularProgressViewStyle { CircularProgressViewStyle() } }
+private enum ProgressIsCircularKey: EnvironmentKey { static let defaultValue: Bool? = nil }
+extension EnvironmentValues { fileprivate var progressIsCircular: Bool? { get { self[ProgressIsCircularKey.self] } set { self[ProgressIsCircularKey.self] = newValue } } }
+extension View { nonisolated public func progressViewStyle<S: ProgressViewStyle>(_ style: S) -> some View { environment(\.progressIsCircular, style._isCircular) } }
 struct _Spinner: View {
     var body: Never { fatalError() }
     static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { LeafNode(view, context) { SpinnerItem($0.graph) } }
@@ -352,46 +567,3 @@ struct _Spinner: View {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { pass.add(elementID("spinner"), "spinner", frame) }
 }
 
-public struct ScrollView<Content: View>: ContainerView {
-    let axes: Axis.Set
-    let showsIndicators: Bool
-    let content: VStack<Content>
-    nonisolated public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) {
-        self.axes = axes
-        self.showsIndicators = showsIndicators
-        self.content = VStack(spacing: nil, content: content)
-    }
-    static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { ScrollItem(node) }
-}
-@MainActor private final class ScrollItem<Content: View>: LayoutItem {
-    private unowned let node: ContainerNode<ScrollView<Content>>
-    init(_ node: ContainerNode<ScrollView<Content>>) {
-        self.node = node
-        super.init(node.graph)
-    }
-    private var content: LayoutItem { node.content.items[0] }
-    private func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(width: node.view.axes.contains(.horizontal) ? nil : proposal.width, height: node.view.axes.contains(.vertical) ? nil : proposal.height)
-    }
-    override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
-        let size = content.measure(inside(proposal))
-        // Along its axis it takes what it is offered; across it, what its content does.
-        return CGSize(width: node.view.axes.contains(.horizontal) ? proposal.width ?? size.width : size.width,
-                      height: node.view.axes.contains(.vertical) ? proposal.height ?? size.height : size.height)
-    }
-    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let offered = inside(ProposedViewSize(frame.size)), size = content.measure(offered)
-        pass.add(elementID("scroll"), "scroll", frame, [
-            "horizontal": .bool(!node.view.axes.contains(.vertical)),
-            "showsVerticalScrollIndicator": .bool(node.view.showsIndicators), "showsHorizontalScrollIndicator": .bool(node.view.showsIndicators),
-        ]) { inside in
-            // In the flow, not absolute: the engine takes the size of what scrolls from it.
-            var document = RenderPass()
-            document.add(elementID("document"), "view", CGRect(origin: .zero, size: CGSize(width: max(size.width, node.view.axes.contains(.horizontal) ? 0 : frame.width), height: size.height))) {
-                content.render(CGRect(origin: .zero, size: size), offered, &$0)
-            }
-            document.elements[0].attributes["position"] = .string("relative")
-            inside.elements.append(contentsOf: document.elements)
-        }
-    }
-}

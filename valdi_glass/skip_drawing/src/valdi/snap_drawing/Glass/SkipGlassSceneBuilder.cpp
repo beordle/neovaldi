@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <cstring>
 #include <span>
 
@@ -100,7 +101,8 @@ valdi_glass::LayerSpace spaceUnder(const valdi_glass::LayerSpace& space, const S
 const SkShader* gradientOf(const SkPaint& paint) {
     const SkShader* shader = paint.getShader();
     if (shader == nullptr || shader->colors().empty()) return nullptr;
-    const bool isGradient = shader->kind() == SkShader::Kind::LinearGradient || shader->kind() == SkShader::Kind::RadialGradient;
+    const auto kind = shader->kind();
+    const bool isGradient = kind == SkShader::Kind::LinearGradient || kind == SkShader::Kind::RadialGradient || kind == SkShader::Kind::SweepGradient;
     return isGradient ? shader : nullptr;
 }
 
@@ -129,6 +131,15 @@ valdi_glass::GradientInstance makeGradient(const SkShader& shader,
         g.line_x1 = std::hypot(rim_x.x - center.x, rim_x.y - center.y);
         g.line_y1 = std::hypot(rim_y.x - center.x, rim_y.y - center.y);
         g.flags |= valdi_glass::kGradientRadialBit;
+    } else if (shader.kind() == SkShader::Kind::SweepGradient) {
+        const SkPoint c = shader.radialCenter();
+        const auto center = space.in_box(r, mapPoint(m, c));
+        const auto start = space.in_box(r, mapPoint(m, {c.fX + 1.0f, c.fY}));
+        g.line_x0 = center.x;
+        g.line_y0 = center.y;
+        // The shader counts from the left, in turns.
+        g.line_x1 = 0.5f - std::atan2(start.y - center.y, start.x - center.x) / (2.0f * std::numbers::pi_v<float>);
+        g.flags |= valdi_glass::kGradientConicBit;
     } else {
         const auto from = space.in_box(r, mapPoint(m, shader.linearPoints()[0]));
         const auto to = space.in_box(r, mapPoint(m, shader.linearPoints()[1]));
@@ -491,12 +502,14 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
 }
 
 // Fast analytical polyline stroke/fill coverage rasterizer for rare vector paths (<spinner> arcs / <shape> icons)
+bool isEvenOdd(const SkPath& path) { return path.getFillType() == SkPathFillType::kEvenOdd; }
+
 uint64_t hashVectorPath(const SkPath& path, float strokeW, bool isStroke, int pxW, int pxH) {
     uint64_t h = 1469598103934665603ULL;
     auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ULL; };
     mix(static_cast<uint64_t>(pxW));
     mix(static_cast<uint64_t>(pxH));
-    mix(static_cast<uint64_t>(isStroke ? 1 : 0));
+    mix(static_cast<uint64_t>(isStroke ? 1 : isEvenOdd(path) ? 2 : 0));
     mix(static_cast<uint64_t>(std::round(strokeW * 16.0f)));
     SkPath::Iter it(path, false);
     SkPoint pts[4];
@@ -578,6 +591,7 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
 
     std::vector<uint8_t> buf(static_cast<size_t>(pxW * pxH), 0);
     float strokeRadiusPx = halfStroke * scaleFactor;
+    const bool evenOdd = isEvenOdd(path);
     for (int y = 0; y < pxH; ++y) {
         float py = y + 0.5f;
         for (int x = 0; x < pxW; ++x) {
@@ -602,7 +616,8 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
             if (isStroke) {
                 cov = std::clamp(strokeRadiusPx + 0.5f - dist, 0.0f, 1.0f);
             } else {
-                float sd = (winding != 0) ? -dist : dist;
+                const bool inside = evenOdd ? (winding & 1) != 0 : winding != 0;
+                float sd = inside ? -dist : dist;
                 cov = std::clamp(0.5f - sd, 0.0f, 1.0f);
             }
             buf[static_cast<size_t>(y * pxW + x)] = static_cast<uint8_t>(cov * 255.0f + 0.5f);

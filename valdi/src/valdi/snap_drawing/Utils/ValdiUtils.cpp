@@ -36,6 +36,13 @@ Valdi::Ref<Layer> valdiViewToLayer(const Valdi::Ref<Valdi::View>& view) {
     return holder->get();
 }
 
+std::optional<Scalar> gradientSweepStartFromValdiGradient(const Valdi::ValueArray& gradient) {
+    if (gradient.size() < 5) {
+        return std::nullopt;
+    }
+    return static_cast<Scalar>(gradient[4].toDouble());
+}
+
 Color snapDrawingColorFromValdiColor(int64_t color) {
     auto valdiColor = Valdi::Color(color);
     return Color::makeARGB(valdiColor.alpha(), valdiColor.red(), valdiColor.green(), valdiColor.blue());

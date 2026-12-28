@@ -48,7 +48,9 @@ Ref<LinearGradient> GradientWrapper::getLinearGradient() {
     return _linearGradient;
 }
 
-void GradientWrapper::setAsRadial(std::vector<Scalar>&& locations, std::vector<Color>&& colors) {
+void GradientWrapper::setAsRadial(std::vector<Scalar>&& locations,
+                                  std::vector<Color>&& colors,
+                                  std::optional<Scalar> sweepStart) {
     if (_linearGradient != nullptr) {
         _linearGradient = nullptr;
     }
@@ -59,6 +61,7 @@ void GradientWrapper::setAsRadial(std::vector<Scalar>&& locations, std::vector<C
 
     _radialGradient->setLocations(std::move(locations));
     _radialGradient->setColors(std::move(colors));
+    _radialGradient->setSweepStart(sweepStart);
 }
 
 Ref<RadialGradient> GradientWrapper::getRadialGradient() {

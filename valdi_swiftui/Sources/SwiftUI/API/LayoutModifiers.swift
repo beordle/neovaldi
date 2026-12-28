@@ -155,6 +155,10 @@ struct TagModifier: PrimitiveModifier, Equatable {
 @MainActor private final class TagItem: ModifierItem<TagModifier> {
     override func tag() -> AnyHashable? { modifier.isImplicit ? inner.tag() ?? modifier.tag : modifier.tag }
     override var spacer: SpacerItem? { inner.spacer }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        if modifier.isImplicit, let scroll = pass.scroll { scroll.places.places[modifier.tag] = frame.offsetBy(dx: scroll.origin.x, dy: scroll.origin.y) }
+        inner.render(frame, proposal, &pass)
+    }
 }
 
 /// A view behind or before the content, offered the content's size.
@@ -180,6 +184,49 @@ struct SideViewModifier: PrimitiveModifier {
     override func unmount() { side.unmount() }
 }
 
+public struct SafeAreaRegions: OptionSet, Sendable {
+    public let rawValue: UInt
+    public init(rawValue: UInt) { self.rawValue = rawValue }
+    public static let container = SafeAreaRegions(rawValue: 1), keyboard = SafeAreaRegions(rawValue: 2), all: SafeAreaRegions = [.container, .keyboard]
+}
+/// Takes as much room as it did, and is drawn over what is beside the safe area where it touches that.
+private struct IgnoresSafeAreaModifier: PrimitiveModifier, Equatable {
+    let edges: Edge.Set
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { IgnoresSafeAreaItem(self, inner, node) }
+}
+@MainActor private final class IgnoresSafeAreaItem: ModifierItem<IgnoresSafeAreaModifier> {
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        guard let safe = pass.safeArea else { return inner.render(frame, proposal, &pass) }
+        let edges = modifier.edges
+        var left = frame.minX, right = frame.maxX, top = frame.minY, bottom = frame.maxY, inside = safe.inner
+        func reach(_ edge: Edge.Set, _ side: inout CGFloat, _ touches: Bool, _ outer: CGFloat) { if edges.contains(edge), touches { side = outer } }
+        reach(.leading, &left, left <= safe.inner.minX + 0.5, min(left, safe.outer.minX))
+        reach(.trailing, &right, right >= safe.inner.maxX - 0.5, max(right, safe.outer.maxX))
+        reach(.top, &top, top <= safe.inner.minY + 0.5, min(top, safe.outer.minY))
+        reach(.bottom, &bottom, bottom >= safe.inner.maxY - 0.5, max(bottom, safe.outer.maxY))
+        let whole = CGRect(x: left, y: top, width: right - left, height: bottom - top)
+        guard whole != frame else { return inner.render(frame, proposal, &pass) }
+        let offered = ProposedViewSize(whole.size), size = inner.measure(offered)
+        inside = inside.union(whole).intersection(safe.outer)
+        pass.safeArea = SafeArea(inner: inside, outer: safe.outer)
+        inner.render(CGRect(x: whole.midX - size.width / 2, y: whole.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
+        pass.safeArea = safe
+    }
+}
+
+/// Tells a scroll view that is asked for it where the view with an identity is.
+private struct IdentityModifier: PrimitiveModifier {
+    nonisolated(unsafe) let id: AnyHashable
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { IdentityItem(self, inner, node) }
+}
+@MainActor private final class IdentityItem: ModifierItem<IdentityModifier> {
+    override var spacer: SpacerItem? { inner.spacer }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        if let scroll = pass.scroll { scroll.places.places[modifier.id] = frame.offsetBy(dx: scroll.origin.x, dy: scroll.origin.y) }
+        inner.render(frame, proposal, &pass)
+    }
+}
+
 extension View {
     nonisolated public func frame(width: CGFloat? = nil, height: CGFloat? = nil, alignment: Alignment = .center) -> some View {
         modifier(FrameModifier(minWidth: width, idealWidth: width, maxWidth: width, minHeight: height, idealHeight: height, maxHeight: height, alignment: alignment))
@@ -200,6 +247,12 @@ extension View {
     nonisolated public func aspectRatio(_ aspectRatio: CGFloat? = nil, contentMode: ContentMode) -> some View {
         modifier(AspectRatioModifier(ratio: aspectRatio, mode: contentMode))
     }
+    nonisolated public func aspectRatio(_ aspectRatio: CGSize, contentMode: ContentMode) -> some View {
+        self.aspectRatio(aspectRatio.width / aspectRatio.height, contentMode: contentMode)
+    }
+    nonisolated public func ignoresSafeArea(_ regions: SafeAreaRegions = .all, edges: Edge.Set = .all) -> some View {
+        modifier(IgnoresSafeAreaModifier(edges: regions.contains(.container) ? edges : []))
+    }
     nonisolated public func scaledToFit() -> some View { aspectRatio(contentMode: .fit) }
     nonisolated public func scaledToFill() -> some View { aspectRatio(contentMode: .fill) }
     nonisolated public func layoutPriority(_ value: Double) -> some View { modifier(LayoutPriorityModifier(value: value)) }
@@ -210,13 +263,24 @@ extension View {
         modifier(AlignmentGuideModifier(key: g.key, compute: computeValue))
     }
     nonisolated public func tag<V: Hashable>(_ tag: V) -> some View { modifier(TagModifier(tag: AnyHashable(tag))) }
-    nonisolated public func id<ID: Hashable>(_ id: ID) -> some View { _IdentifiedView(id: id, content: self) }
+    nonisolated public func id<ID: Hashable>(_ id: ID) -> some View { _IdentifiedView(id: id, content: modifier(IdentityModifier(id: AnyHashable(id)))) }
 
     nonisolated public func background<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
         modifier(SideViewModifier(view: content(), alignment: alignment, isBehind: true))
     }
-    nonisolated public func background<S: ShapeStyle>(_ style: S) -> some View { background(style, in: Rectangle()) }
-    nonisolated public func background<S: ShapeStyle, T: Shape>(_ style: S, in shape: T) -> some View { background { shape.fill(style) } }
+    @_disfavoredOverload
+    nonisolated public func background<V: View>(_ background: V, alignment: Alignment = .center) -> some View { self.background(alignment: alignment) { background } }
+    nonisolated public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View { background(BackgroundStyle(), ignoresSafeAreaEdges: edges) }
+    /// It goes on into what lies beside the safe area.
+    nonisolated public func background<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
+        background { Rectangle().fill(style).ignoresSafeArea(edges: edges) }
+    }
+    nonisolated public func background<S: ShapeStyle, T: Shape>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View {
+        background { shape.fill(style, style: fillStyle) }
+    }
+    nonisolated public func overlay<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
+        overlay { Rectangle().fill(style).ignoresSafeArea(edges: edges) }
+    }
     nonisolated public func overlay<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
         modifier(SideViewModifier(view: content(), alignment: alignment, isBehind: false))
     }

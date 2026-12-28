@@ -61,6 +61,20 @@ public struct DragGesture: Gesture {
     }
 }
 
+/// How much larger two fingers made what they are on.
+public struct MagnificationGesture: Gesture {
+    public typealias Value = CGFloat
+    private let minimumScaleDelta: CGFloat
+    public init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta }
+    public func _handlers(_ changed: ((Value) -> Void)?, _ ended: ((Value) -> Void)?) -> _GestureHandlers {
+        let least = minimumScaleDelta
+        return _GestureHandlers(handlers: ["onPinch": { event in
+            let scale = CGFloat(event.number("scale"))
+            if event.state == 2 { ended?(scale) } else if abs(scale - 1) >= least { changed?(scale) }
+        }])
+    }
+}
+
 struct GestureModifier: PrimitiveModifier {
     let handlers: @MainActor () -> [String: Element.Handler]
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { GestureItem(self, inner, node) }

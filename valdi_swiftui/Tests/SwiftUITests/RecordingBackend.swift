@@ -25,6 +25,8 @@ import Testing
     private(set) var batches = 0, measures = 0
 
     func requestUpdate() { updatesAsked += 1 }
+    private(set) var openedURLs: [URL] = []
+    func openURL(_ url: URL) { openedURLs.append(url) }
 
     /// Every character is half as wide as the font is high, and wraps at any character.
     func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {

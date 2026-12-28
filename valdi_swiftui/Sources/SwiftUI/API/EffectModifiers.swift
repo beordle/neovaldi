@@ -6,7 +6,7 @@ struct EffectModifier: PrimitiveModifier, Equatable {
     enum Effect: Equatable {
         case opacity(Double), scale(CGSize, UnitPoint), rotation(Angle, UnitPoint), hidden, zIndex(Double), noTouches
         case clip(corner: CGFloat?), shadow(Color, radius: CGFloat, x: CGFloat, y: CGFloat)
-        case accessibility([String: AttributeValue])
+        case accessibility([String: AttributeValue]), accessibilityGroup(AccessibilityChildBehavior)
     }
     var effect: Effect
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { EffectItem(self, inner, node) }
@@ -40,7 +40,10 @@ struct EffectModifier: PrimitiveModifier, Equatable {
         case .shadow(let color, let radius, let x, let y):
             let css = color.resolved(in: node.environment).css
             wrap(frame, proposal, &pass, [:])
-            pass.elements[pass.elements.count - 1].castShadow("\(Double(x)) \(Double(y)) \(Double(radius)) \(css)")
+            pass.elements[pass.elements.count - 1].castShadow(Shadow(x: x, y: y, radius: radius, color: css))
+        case .accessibilityGroup(let children):
+            wrap(frame, proposal, &pass, ["accessibilityNavigation": .string(children == .contain ? "group" : "leaf")])
+            if children == .combine, let text = pass.elements.last?.spokenText { pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(text) }
         case .accessibility(let attributes):
             if attributes["accessibilityCategory"] == nil {
                 // Said of a control, it is the control that says it.
@@ -56,6 +59,23 @@ struct EffectModifier: PrimitiveModifier, Equatable {
                 pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(name)
             }
         }
+    }
+}
+
+public struct AccessibilityChildBehavior: Hashable, Sendable {
+    private let number: Int
+    public static let ignore = AccessibilityChildBehavior(number: 0), contain = AccessibilityChildBehavior(number: 1), combine = AccessibilityChildBehavior(number: 2)
+}
+public struct AccessibilityTraits: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let isButton = AccessibilityTraits(rawValue: 1), isHeader = AccessibilityTraits(rawValue: 2), isSelected = AccessibilityTraits(rawValue: 4)
+    public static let isLink = AccessibilityTraits(rawValue: 8), isImage = AccessibilityTraits(rawValue: 16)
+    var attributes: [String: AttributeValue] {
+        var attributes: [String: AttributeValue] = [:]
+        for (trait, name) in [(Self.isImage, "image"), (.isHeader, "header"), (.isLink, "link"), (.isButton, "button")] where contains(trait) { attributes["accessibilityCategory"] = .string(name) }
+        if contains(.isSelected) { attributes["accessibilityStateSelected"] = .bool(true) }
+        return attributes
     }
 }
 
@@ -75,8 +95,12 @@ struct AppearModifier: PrimitiveModifier {
     var hasItem: Bool { false }
     var appear: (() -> Void)?
     var disappear: (() -> Void)?
-    func mounted(_ graph: ViewGraph) { if let appear { graph.afterUpdate(appear) } }
-    func unmounted(_ graph: ViewGraph) { if let disappear { graph.afterUpdate(disappear) } }
+    func mounted(_ graph: ViewGraph, _ environment: EnvironmentValues) { if environment.isOnScreen, let appear { graph.afterUpdate(appear) } }
+    func unmounted(_ graph: ViewGraph, _ environment: EnvironmentValues) { if environment.isOnScreen, let disappear { graph.afterUpdate(disappear) } }
+    func environmentChanged(from old: EnvironmentValues, to new: EnvironmentValues, _ graph: ViewGraph) {
+        guard old.isOnScreen != new.isOnScreen, let action = new.isOnScreen ? appear : disappear else { return }
+        graph.afterUpdate(action)
+    }
 }
 
 struct ChangeModifier<Value: Equatable>: PrimitiveModifier {
@@ -84,7 +108,7 @@ struct ChangeModifier<Value: Equatable>: PrimitiveModifier {
     let value: Value
     let initial: Bool
     let action: (Value, Value) -> Void
-    func mounted(_ graph: ViewGraph) { if initial { graph.afterUpdate { action(value, value) } } }
+    func mounted(_ graph: ViewGraph, _ environment: EnvironmentValues) { if initial { graph.afterUpdate { action(value, value) } } }
     func changed(from old: Self, _ graph: ViewGraph) {
         guard old.value != value else { return }
         graph.afterUpdate { action(old.value, value) }
@@ -110,16 +134,17 @@ extension View {
     }
     nonisolated public func scaleEffect(_ s: CGFloat, anchor: UnitPoint = .center) -> some View { scaleEffect(CGSize(width: s, height: s), anchor: anchor) }
     nonisolated public func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some View { modifier(EffectModifier(effect: .scale(scale, anchor))) }
+    nonisolated public func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some View { scaleEffect(CGSize(width: x, height: y), anchor: anchor) }
     nonisolated public func rotationEffect(_ angle: Angle, anchor: UnitPoint = .center) -> some View { modifier(EffectModifier(effect: .rotation(angle, anchor))) }
-    nonisolated public func clipped() -> some View { modifier(EffectModifier(effect: .clip(corner: 0))) }
+    nonisolated public func clipped(antialiased: Bool = false) -> some View { modifier(EffectModifier(effect: .clip(corner: 0))) }
     nonisolated public func cornerRadius(_ radius: CGFloat) -> some View { modifier(EffectModifier(effect: .clip(corner: radius))) }
     /// Clips to boxes with round corners, capsules and circles, which is what the engine clips to.
-    nonisolated public func clipShape<S: Shape>(_ shape: S) -> some View {
+    nonisolated public func clipShape<S: Shape>(_ shape: S, style: FillStyle = FillStyle()) -> some View {
         let probe = CGSize(width: 1000, height: 1000)
         let radius = shape.path(in: CGRect(origin: .zero, size: probe)).boxRadius(probe)
         return modifier(EffectModifier(effect: .clip(corner: radius == 500 ? nil : radius ?? 0)))
     }
-    nonisolated public func shadow(color: Color = Color(white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View {
+    nonisolated public func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) -> some View {
         modifier(EffectModifier(effect: .shadow(color, radius: radius, x: x, y: y)))
     }
     nonisolated public func accessibilityLabel(_ label: String) -> some View { accessibility(["accessibilityLabel": .string(label)]) }
@@ -128,6 +153,10 @@ extension View {
     nonisolated public func accessibilityValue(_ value: Text) -> some View { accessibility(["accessibilityValue": .string(value.text)]) }
     nonisolated public func accessibilityValue<S: StringProtocol>(_ value: S) -> some View { accessibility(["accessibilityValue": .string(String(value))]) }
     nonisolated public func accessibilityHint<S: StringProtocol>(_ hint: S) -> some View { accessibility(["accessibilityHint": .string(String(hint))]) }
+    nonisolated public func accessibilityHidden(_ hidden: Bool) -> some View { accessibility(hidden ? ["accessibilityNavigation": .string("ignored")] : [:]) }
+    nonisolated public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> some View { accessibility(traits.attributes) }
+    /// Whether what is in the view is read as one, one by one, or not at all.
+    nonisolated public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { modifier(EffectModifier(effect: .accessibilityGroup(children))) }
     /// A gesture here always takes the whole frame of its view.
     nonisolated public func contentShape<S: Shape>(_ shape: S, eoFill: Bool = false) -> some View { self }
     nonisolated func accessibility(_ attributes: [String: AttributeValue]) -> some View { modifier(EffectModifier(effect: .accessibility(attributes))) }
@@ -143,8 +172,17 @@ extension View {
     nonisolated public func bold(_ isActive: Bool = true) -> some View { fontWeight(isActive ? .bold : nil) }
     nonisolated public func foregroundStyle<S: ShapeStyle>(_ style: S) -> some View { environment(\.foreground, AnyShapeStyle(style)) }
     nonisolated public func foregroundColor(_ color: Color?) -> some View { environment(\.foreground, color.map { AnyShapeStyle($0) }) }
-    nonisolated public func tint(_ tint: Color?) -> some View { environment(\.tint, tint) }
-    nonisolated public func lineLimit(_ number: Int?) -> some View { environment(\.lineLimit, number) }
+    nonisolated public func tint(_ tint: Color?) -> some View { environment(\.tint, tint.map { AnyShapeStyle($0) }) }
+    nonisolated public func tint<S: ShapeStyle>(_ tint: S?) -> some View { environment(\.tint, tint.map { AnyShapeStyle($0) }) }
+    nonisolated public func lineLimit(_ number: Int?) -> some View { lineLimit(0, number) }
+    nonisolated public func lineLimit(_ limit: ClosedRange<Int>) -> some View { lineLimit(limit.lowerBound, limit.upperBound) }
+    nonisolated public func lineLimit(_ limit: PartialRangeFrom<Int>) -> some View { lineLimit(limit.lowerBound, nil) }
+    nonisolated public func lineLimit(_ limit: PartialRangeThrough<Int>) -> some View { lineLimit(0, limit.upperBound) }
+    /// With `reservesSpace` it is always as high as that many lines.
+    nonisolated public func lineLimit(_ limit: Int, reservesSpace: Bool) -> some View { lineLimit(reservesSpace ? limit : 0, limit) }
+    nonisolated private func lineLimit(_ least: Int, _ most: Int?) -> some View {
+        modifier(EnvironmentModifier(value: [least, most ?? -1]) { ($0.leastLines, $0.lineLimit) = ($1[0], $1[1] < 0 ? nil : $1[1]) })
+    }
     nonisolated public func multilineTextAlignment(_ alignment: TextAlignment) -> some View { environment(\.multilineTextAlignment, alignment) }
     nonisolated public func preferredColorScheme(_ colorScheme: ColorScheme?) -> some View {
         modifier(EnvironmentModifier(value: colorScheme) { if let scheme = $1 { $0.colorScheme = scheme } })

@@ -11,6 +11,7 @@ import Testing
         var title = "title"; var choice = 0; var spacing: CGFloat = 8
         var isWide = false; var isForm = false; var isEnabled = true; var showsSheet = false; var showsAlert = false; var isOpen = false
         var last = 2
+        var tab = 0; var search = ""; var page: Int?; var isPlain = false; var showsCover = false; var hidesBar = false
     }
     struct RowView: View {
         @Binding var row: Model.Row
@@ -22,6 +23,36 @@ import Testing
                 Toggle("", isOn: $row.isOn).frame(width: 60)
                 if row.level > 0.5 { ProgressView(value: row.level).frame(width: 40) }
             }.padding(row.isOn ? 4 : 2)
+        }
+    }
+    /// What a window has around its content.
+    struct Window: View {
+        @Bindable var model: Model
+        var body: some View {
+            TabView(selection: $model.tab) {
+                // Both are made at once: a new session has not been on the other tab before.
+                Root(model: model).tabItem { Label("one", systemImage: "house") }.tag(0)
+                NavigationStack {
+                    List {
+                        ForEach(model.rows.filter { model.search.isEmpty || $0.name.contains(model.search) }) { row in
+                            Text(verbatim: row.name).lineLimit(1).minimumScaleFactor(row.isOn ? 0.5 : 1).truncationMode(.middle)
+                                .swipeActions { if row.isOn { Button("delete", role: .destructive) {} } }.listRowInsets(row.level > 0.5 ? EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4) : nil)
+                        }
+                        ProgressView("busy", value: 0.5).progressViewStyle(.circular)
+                        Toggle("on", isOn: $model.isOpen).toggleStyle(.button)
+                        TextField("name", text: $model.title).textFieldStyle(.roundedBorder)
+                    }
+                    .listStyle(.plain).searchable(text: $model.search, prompt: "find")
+                    .navigationTitle(model.title).toolbar(model.hidesBar ? .hidden : .visible, for: .navigationBar)
+                    .toolbar { ToolbarItem(placement: .bottomBar) { if model.isOpen { Button("low") {} } } }
+                    .navigationDestination(item: $model.page) { page in
+                        ScrollView { Text(verbatim: "page \(page)").padding().background(.ultraThinMaterial, in: Capsule()) }
+                            .background(LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)).toolbar(page == 1 ? .hidden : .visible, for: .tabBar)
+                    }
+                }
+                .tabItem { Label("two", systemImage: "gear") }.tag(1)
+            }
+            .fullScreenCover(isPresented: $model.showsCover) { Circle().stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [CGFloat(4 + model.rows.count), 3])) }
         }
     }
     struct Root: View {
@@ -47,7 +78,7 @@ import Testing
 
     static func change(_ model: Model, _ random: inout some RandomNumberGenerator) {
         let index = model.rows.indices.randomElement(using: &random)
-        switch Int.random(in: 0..<16, using: &random) {
+        switch Int.random(in: 0..<23, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -61,8 +92,14 @@ import Testing
         case 10: model.isForm.toggle()
         case 11: model.isEnabled.toggle()
         // One at a time: of two, the later is on top, and a new session cannot know which that was.
-        case 12: model.showsSheet.toggle(); model.showsAlert = false
-        case 13: model.showsAlert.toggle(); model.showsSheet = false
+        case 12: model.showsSheet.toggle(); (model.showsAlert, model.showsCover) = (false, false)
+        case 13: model.showsAlert.toggle(); (model.showsSheet, model.showsCover) = (false, false)
+        case 15: model.tab = 1 - model.tab
+        case 16: model.search = ["", "one", "x"].randomElement(using: &random)!
+        case 17: model.page = [nil, 1, 2].randomElement(using: &random)!
+        case 18: model.hidesBar.toggle()
+        case 19: model.showsCover.toggle(); (model.showsSheet, model.showsAlert) = (false, false)
+        case 20, 21: model.tab = 1
         case 14: model.isOpen.toggle()
         default: model.rows.reverse(); model.isOpen.toggle()
         }
@@ -79,7 +116,13 @@ import Testing
     @Test(arguments: seeds) func anyChangesGiveWhatANewSessionGives(_ seed: UInt64) {
         var random = SplitMix(state: seed)
         let model = Model()
-        let screen = Screen(CGSize(width: 390, height: 844)) { Root(model: model) }
+        func open() -> Screen {
+            let screen = Screen(CGSize(width: 390, height: 844)) { Window(model: model) }
+            screen.session.resize(CGSize(width: 390, height: 844), safeArea: EdgeInsets(top: 50, leading: 0, bottom: 30, trailing: 0))
+            screen.session.update()
+            return screen
+        }
+        let screen = open()
         for step in 1...40 {
             for _ in 0..<Int.random(in: 1...3, using: &random) {
                 if Bool.random(using: &random) { withAnimation { Self.change(model, &random) } } else { Self.change(model, &random) }
@@ -91,7 +134,7 @@ import Testing
                 screen.session.setColorScheme(.light)
             }
             screen.session.update()
-            let there = Self.describe(screen.backend.root!), wanted = Self.describe(Screen(CGSize(width: 390, height: 844)) { Root(model: model) }.backend.root!)
+            let there = Self.describe(screen.backend.root!), wanted = Self.describe(open().backend.root!)
             if there != wanted {
                 let line = zip(there, wanted).first { $0 != $1 }
                 Issue.record("Step \(step): \(there.count) and \(wanted.count) elements, first other: \(line.map { "\($0.0)\n\($0.1)" } ?? "at the end")")

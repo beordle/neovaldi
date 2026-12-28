@@ -86,6 +86,10 @@ export async function loadNativeApp(mod, url) {
       updateAsked = true;
       mod.requestFrame?.();
     },
+    open_url(at, size) {
+      // `noopener`: what is opened has no hold on the app.
+      window.open(new TextDecoder().decode(bytes(at, size)), '_blank', 'noopener');
+    },
   };
 
   const wasi = wasiImports(() => app.memory);
@@ -124,6 +128,7 @@ export async function loadNativeApp(mod, url) {
       app.__main_argc_argv(0, 0);
       if (!app.swiftui_start(viewport.w, viewport.h, dark.matches ? 1 : 0)) throw new Error('The app shows nothing');
       dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
+      document.addEventListener('visibilitychange', () => app.swiftui_set_active(document.hidden ? 0 : 1));
       resize(viewport);
     },
     beforeFrame(viewport) {

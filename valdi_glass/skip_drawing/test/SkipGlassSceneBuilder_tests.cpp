@@ -707,6 +707,21 @@ TEST_F(SkipGlassSceneBuilderTests, AGradientRunsWhereItIsToldToAndKeepsEveryStop
     EXPECT_FLOAT_EQ(0.0f, g.stops[0][1]);
 }
 
+TEST_F(SkipGlassSceneBuilderTests, AGradientGoesAroundTheMiddleFromItsStart) {
+    auto card = box(_content, 10, 20, 200, 60);
+    // From the bottom, a quarter turn from the right.
+    card->setBackgroundRadialGradient({0.0f, 1.0f}, {Color::red(), Color::black()}, static_cast<Scalar>(M_PI_2));
+    const auto scene = build();
+    ASSERT_EQ(1u, scene.gradients.size());
+    const auto& g = scene.gradients[0];
+    EXPECT_NE(0u, g.flags & valdi_glass::kGradientConicBit);
+    EXPECT_EQ(0u, g.flags & valdi_glass::kGradientRadialBit);
+    EXPECT_NEAR(100.0f, g.line_x0, 1e-3f);
+    EXPECT_NEAR(30.0f, g.line_y0, 1e-3f);
+    // The shader starts at the left.
+    EXPECT_NEAR(0.25f, g.line_x1, 1e-4f);
+}
+
 TEST_F(SkipGlassSceneBuilderTests, OneGradientRunsThroughAllOfAText) {
     auto text = label(_content, 10, 10, 300, 40, "gradient");
     text->setTextLinearGradient({0.0f, 1.0f}, {Color::red(), Color::black()}, LinearGradientOrientationLeftRight);

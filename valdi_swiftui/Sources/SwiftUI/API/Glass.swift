@@ -1,0 +1,76 @@
+import Foundation
+
+/// Glass of the engine, in the color of a theme.
+struct GlassPaint: Equatable {
+    var tint: Color.Resolved
+    var opacity = 1.0
+    /// How far what is behind is blurred; 1.5 is the engine's own.
+    var blur: Double
+    /// How the edge bends the light. None of it is a flat pane.
+    var bevel = 0.0, refraction = 0.0, rim = 0.0
+    var hasShadow = false
+
+    var attributes: [String: AttributeValue] {
+        var attributes: [String: AttributeValue] = [
+            "glassMode": .string("frosted"), "glassTint": .string(tint.css), "glassBlurRadius": .number(blur), "bevelWidth": .number(bevel),
+            "refractStrength": .number(refraction), "rimIntensity": .number(rim), "hasShadow": .bool(hasShadow),
+        ]
+        if bevel == 0 {
+            attributes["edrSpecularGain"] = .number(0)
+            attributes["innerShadowStrength"] = .number(0)
+        }
+        if opacity < 1 { attributes["opacity"] = .number(opacity) }
+        return attributes
+    }
+}
+
+/// A pane that blurs what is behind it.
+public struct Material: ShapeStyle {
+    let light, dark: Double
+    public static let ultraThin = Material(light: 0.40, dark: 0.36), thin = Material(light: 0.55, dark: 0.50)
+    public static let regular = Material(light: 0.68, dark: 0.64), thick = Material(light: 0.82, dark: 0.78)
+    public static let bar = Material(light: 0.75, dark: 0.70)
+    public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
+        let tint = environment.colorScheme == .dark ? Color(white: 0.12, opacity: dark) : Color(white: 0.98, opacity: light)
+        return _ResolvedStyle(paint: .glass(GlassPaint(tint: tint.resolved(in: environment), blur: 2)))
+    }
+}
+extension ShapeStyle where Self == Material {
+    public static var ultraThinMaterial: Material { .ultraThin }
+    public static var thinMaterial: Material { .thin }
+    public static var regularMaterial: Material { .regular }
+    public static var thickMaterial: Material { .thick }
+    public static var bar: Material { .bar }
+}
+
+public struct Glass: Equatable, Sendable {
+    var isClear = false
+    var color: Color?
+    var isInteractive = false
+    public static var regular: Glass { Glass() }
+    public static var clear: Glass { Glass(isClear: true) }
+    public func tint(_ color: Color?) -> Glass { var glass = self; glass.color = color; return glass }
+    /// It bulges while the button that it is in is pressed.
+    public func interactive(_ isEnabled: Bool = true) -> Glass { var glass = self; glass.isInteractive = isEnabled; return glass }
+}
+struct GlassStyle: ShapeStyle {
+    let glass: Glass
+    func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
+        let isDark = environment.colorScheme == .dark
+        let base = isDark ? Color(white: 0.12, opacity: glass.isClear ? 0.16 : 0.5) : Color(white: 1, opacity: glass.isClear ? 0.12 : 0.62)
+        let tint = glass.color.map { $0.opacity(glass.isClear ? 0.35 : 0.7) } ?? base
+        let isPressed = glass.isInteractive && environment.isPressed
+        return _ResolvedStyle(paint: .glass(GlassPaint(tint: tint.resolved(in: environment), blur: glass.isClear ? 0.4 : 1.45, bevel: 10,
+                                                       refraction: isPressed ? 19 : 10, rim: isPressed ? 1.2 : 0.85, hasShadow: true)))
+    }
+}
+private enum IsPressedKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// Whether the button that a view is in is pressed.
+    var isPressed: Bool { get { self[IsPressedKey.self] } set { self[IsPressedKey.self] = newValue } }
+}
+extension View {
+    nonisolated public func glassEffect(_ glass: Glass = .regular, in shape: some Shape = Capsule()) -> some View {
+        background { shape.fill(GlassStyle(glass: glass)) }
+    }
+}

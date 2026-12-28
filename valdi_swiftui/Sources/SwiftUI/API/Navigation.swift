@@ -1,7 +1,7 @@
 import Foundation
 
 public struct ToolbarItemPlacement: Sendable {
-    enum Side: Sendable { case leading, middle, trailing, bottom }
+    enum Side: Sendable { case leading, middle, trailing, bottom, keyboard }
     let side: Side
     var isStrong = false
     public static let automatic = ToolbarItemPlacement(side: .trailing), principal = ToolbarItemPlacement(side: .middle)
@@ -11,6 +11,8 @@ public struct ToolbarItemPlacement: Sendable {
     public static let confirmationAction = ToolbarItemPlacement(side: .trailing, isStrong: true)
     public static let cancellationAction = ToolbarItemPlacement(side: .leading)
     public static let bottomBar = ToolbarItemPlacement(side: .bottom), status = ToolbarItemPlacement(side: .bottom)
+    /// At the bottom while a text is edited: above the keyboard, where there is one.
+    public static let keyboard = ToolbarItemPlacement(side: .keyboard)
 }
 
 public struct _ToolbarEntry {
@@ -63,11 +65,34 @@ public struct NavigationBarItem { public enum TitleDisplayMode: Sendable { case 
     var title: String?
     var mode: NavigationBarItem.TitleDisplayMode?
     var items: [(placement: ToolbarItemPlacement, item: LayoutItem)] = []
+    var hidesBar: Bool?
+    var hidesTabBar = false
+    var background: Paint?
+    /// The page that is shown over this one, and how to go back from it.
+    var next: (page: LayoutItem, back: () -> Void)?
+}
+extension BarTraits {
+    /// What views beside each other say together: the first one that says something counts, and all of their items.
+    init(of items: [LayoutItem]) {
+        for item in items {
+            let other = item.barTraits
+            title = title ?? other.title
+            mode = mode ?? other.mode
+            self.items += other.items
+            hidesBar = hidesBar ?? other.hidesBar
+            hidesTabBar = hidesTabBar || other.hidesTabBar
+            background = background ?? other.background
+            next = next ?? other.next
+        }
+    }
 }
 private struct BarModifier: PrimitiveModifier {
     var title: String?
     var mode: NavigationBarItem.TitleDisplayMode?
     var entries: [_ToolbarEntry] = []
+    var hidesBar: Bool?
+    var hidesTabBar = false
+    var background: AnyShapeStyle?
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { BarModifierItem(self, inner, node) }
 }
 @MainActor private final class BarModifierItem: ModifierItem<BarModifier> {
@@ -76,6 +101,9 @@ private struct BarModifier: PrimitiveModifier {
         var traits = inner.barTraits
         traits.title = traits.title ?? modifier.title
         traits.mode = traits.mode ?? modifier.mode
+        traits.hidesBar = traits.hidesBar ?? modifier.hidesBar
+        traits.hidesTabBar = traits.hidesTabBar || modifier.hidesTabBar
+        traits.background = traits.background ?? modifier.background?._resolve(in: node.environment).paint
         while sides.count > modifier.entries.count { sides.removeLast().unmount() }
         while sides.count < modifier.entries.count { sides.append(SideView()) }
         for (side, entry) in zip(sides, modifier.entries) {
@@ -105,6 +133,55 @@ extension View {
     public func toolbar<Content: ToolbarContent>(@ToolbarContentBuilder content: () -> Content) -> some View { modifier(BarModifier(entries: content()._entries)) }
 }
 
+public struct ToolbarPlacement: Sendable, Equatable {
+    let isTabBar: Bool
+    public static let navigationBar = ToolbarPlacement(isTabBar: false), tabBar = ToolbarPlacement(isTabBar: true)
+}
+extension View {
+    nonisolated public func toolbar(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
+        let hides = visibility == .hidden
+        return modifier(BarModifier(hidesBar: visibility != .automatic && bars.contains(.navigationBar) ? hides : nil, hidesTabBar: hides && bars.contains(.tabBar)))
+    }
+    nonisolated public func toolbarBackground<S: ShapeStyle>(_ style: S, for bars: ToolbarPlacement...) -> some View {
+        modifier(BarModifier(background: bars.contains(.navigationBar) ? AnyShapeStyle(style) : nil))
+    }
+    nonisolated public func toolbarBackground(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View {
+        modifier(BarModifier(background: bars.contains(.navigationBar) && visibility == .visible ? AnyShapeStyle(Material.bar) : nil))
+    }
+    /// A page over this one in the navigation stack that it is in.
+    nonisolated public func navigationDestination<V: View>(isPresented: Binding<Bool>, @ViewBuilder destination: () -> V) -> some View {
+        modifier(DestinationModifier(isPresented: isPresented, page: isPresented.wrappedValue ? destination() : nil))
+    }
+    nonisolated public func navigationDestination<D: Hashable, C: View>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> C) -> some View {
+        let isPresented = Binding<Bool>(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
+        return modifier(DestinationModifier(isPresented: isPresented, page: item.wrappedValue.map { destination($0).id($0) }))
+    }
+}
+private struct DestinationModifier: PrimitiveModifier {
+    let isPresented: Binding<Bool>
+    nonisolated(unsafe) let page: (any View)?
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { DestinationItem(self, inner, node) }
+}
+@MainActor private final class DestinationItem: ModifierItem<DestinationModifier> {
+    private var side: SideView?
+    override var barTraits: BarTraits {
+        var traits = inner.barTraits
+        guard let page = modifier.page else {
+            side?.unmount()
+            side = nil
+            return traits
+        }
+        if side == nil {
+            side = SideView()
+            if graph.animation == nil { graph.animation = .snappy(duration: 0.35) }
+        }
+        let back = { [isPresented = modifier.isPresented] in withAnimation(.snappy(duration: 0.35)) { isPresented.wrappedValue = false } }
+        traits.next = traits.next ?? (side!.item(AnyView(page).environment(\.dismiss, DismissAction(action: back)), .center, node), back)
+        return traits
+    }
+    override func unmount() { side?.unmount() }
+}
+
 /// A view under a bar with its title and buttons.
 public struct NavigationStack<Data, Root: View>: View {
     nonisolated(unsafe) let root: Root
@@ -128,44 +205,83 @@ private struct BarredView<Content: View>: ContainerView {
         super.init(node.graph)
     }
     private func top(_ traits: BarTraits) -> CGFloat {
-        guard traits.title != nil || traits.items.contains(where: { $0.placement.side != .bottom }) else { return 0 }
-        return bar + (traits.title != nil && traits.mode != .inline ? largeTitle : 0)
+        if traits.hidesBar == true { return 0 }
+        guard traits.title != nil || traits.items.contains(where: { [.leading, .middle, .trailing].contains($0.placement.side) }) else { return 0 }
+        return bar + (traits.title?.isEmpty == false && traits.mode != .inline ? largeTitle : 0)
     }
-    private func bottom(_ traits: BarTraits) -> CGFloat { traits.items.contains { $0.placement.side == .bottom } ? bar : 0 }
+    private var lowSide: ToolbarItemPlacement.Side { graph.isEditingText ? .keyboard : .bottom }
+    private func bottom(_ traits: BarTraits) -> CGFloat { traits.items.contains { $0.placement.side == lowSide } ? bar : 0 }
+    override var barTraits: BarTraits {
+        // A tab bar around it asks the page that shows.
+        var traits = BarTraits(), page = content.barTraits
+        while let next = page.next { page = next.page.barTraits }
+        traits.hidesTabBar = page.hidesTabBar
+        return traits
+    }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let traits = content.barTraits, bars = top(traits) + bottom(traits)
         let inside = content.measure(ProposedViewSize(width: proposal.width, height: proposal.height.map { max($0 - bars, 0) }))
         return CGSize(width: proposal.width ?? inside.width, height: proposal.height ?? inside.height + bars)
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let traits = content.barTraits, top = top(traits), bottom = bottom(traits), environment = node.environment
+        var page: LayoutItem = content, traits = content.barTraits
+        show(page, traits, nil, frame, &pass)
+        while let next = traits.next {
+            page = next.page
+            traits = page.barTraits
+            // It covers the page before it, with what lies beside the safe area.
+            let whole = pass.safeArea.map { $0.outer.union(frame) } ?? frame, inside = frame.offsetBy(dx: -whole.minX, dy: -whole.minY)
+            pass.add(page.elementID("page"), "view", whole, ["background": .string(Color.background.resolved(in: node.environment).css)], handlers: ["onTap": { _ in }],
+                     entering: ["translationX": .number(Double(whole.width))]) { show(page, traits, next.back, inside, &$0) }
+        }
+    }
+    private func show(_ content: LayoutItem, _ traits: BarTraits, _ back: (() -> Void)?, _ frame: CGRect, _ pass: inout RenderPass) {
+        let top = traits.hidesBar == true ? 0 : max(self.top(traits), back == nil ? 0 : bar), bottom = bottom(traits), environment = node.environment
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(frame.height - top - bottom, 0))
-        let offered = ProposedViewSize(room.size), size = content.measure(offered)
+        let offered = ProposedViewSize(room.size), size = content.measure(offered), around = pass.safeArea
+        pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
         content.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
+        pass.safeArea = around
+        func put(_ entry: LayoutItem, x: (CGSize) -> CGFloat, y: CGFloat) -> CGSize {
+            let offered = ProposedViewSize(width: nil, height: bar), size = entry.measure(offered)
+            entry.render(CGRect(x: x(size), y: y - size.height / 2, width: size.width, height: size.height), offered, &pass)
+            return size
+        }
+        let low = traits.items.filter { $0.placement.side == lowSide }
+        for (index, entry) in low.enumerated() {
+            _ = put(entry.item, x: { frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(low.count) - $0.width / 2 }, y: frame.maxY - bar / 2)
+        }
+        guard top > 0 else { return }
+        if let paint = traits.background {
+            let above = around.map { min($0.outer.minY, frame.minY) } ?? frame.minY
+            content.draw(Path(CGRect(x: 0, y: 0, width: frame.width, height: frame.minY + top - above)), paint, CGRect(x: frame.minX, y: above, width: frame.width, height: frame.minY + top - above), &pass, purpose: "bar")
+        }
 
         let line = frame.minY + bar / 2
         var left = frame.minX + margin, right = frame.maxX - margin
-        func put(_ item: LayoutItem, x: (CGSize) -> CGFloat, y: CGFloat) -> CGSize {
-            let offered = ProposedViewSize(width: nil, height: bar), size = item.measure(offered)
-            item.render(CGRect(x: x(size), y: y - size.height / 2, width: size.width, height: size.height), offered, &pass)
-            return size
+        if let back {
+            let place = CGRect(x: frame.minX + 4, y: frame.minY, width: bar, height: bar), icon = CGRect(x: 10, y: 10, width: 24, height: 24)
+            pass.add(content.elementID("back"), "view", place, ["accessibilityCategory": .string("button"), "accessibilityLabel": .string(environment.locale.identifier.hasPrefix("zh") ? "返回" : "Back")],
+                     handlers: ["onTap": { _ in back() }]) {
+                $0.add(content.elementID("back icon"), "shape", icon, [
+                    "path": .numbers(SymbolDrawing.path(iconOutlines["chevronLeft"]!, in: CGRect(origin: .zero, size: icon.size)).numbers(icon.size)),
+                    "strokeColor": .string(TintShapeStyle()._resolve(in: environment).paint.color.css), "strokeWidth": .number(2.2), "strokeCap": .string("round"), "strokeJoin": .string("round"),
+                ])
+            }
+            left = place.maxX
         }
         for (_, item) in traits.items.filter({ $0.placement.side == .leading }) { left += put(item, x: { _ in left }, y: line).width + 8 }
         for (_, item) in traits.items.filter({ $0.placement.side == .trailing }).reversed() { right -= put(item, x: { right - $0.width }, y: line).width + 8 }
         let principal = traits.items.filter { $0.placement.side == .middle }
         for (_, item) in principal { _ = put(item, x: { frame.midX - $0.width / 2 }, y: line) }
-        let low = traits.items.filter { $0.placement.side == .bottom }
-        for (index, entry) in low.enumerated() {
-            _ = put(entry.item, x: { frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(low.count) - $0.width / 2 }, y: frame.maxY - bar / 2)
-        }
 
         guard let title = traits.title, !title.isEmpty else { return }
         func label(_ font: Font, _ purpose: String, _ place: (TextMeasure) -> CGRect) {
             let measure = graph.backend.measureText(title, font: font.attribute, maxWidth: nil, maxLines: 1, letterSpacing: 0)
-            pass.add(elementID(purpose), "label", place(measure), ["value": .string(title), "font": .string(font.attribute), "numberOfLines": .number(1),
+            pass.add(content.elementID(purpose), "label", place(measure), ["value": .string(title), "font": .string(font.attribute), "numberOfLines": .number(1),
                                                                     "color": .string(Color.primary.resolved(in: environment).css)])
         }
-        if traits.mode == .inline {
+        if traits.mode == .inline || top < bar + largeTitle {
             guard principal.isEmpty else { return }
             label(.headline, "title") { measure in
                 // In the middle where that is free, else between the buttons.

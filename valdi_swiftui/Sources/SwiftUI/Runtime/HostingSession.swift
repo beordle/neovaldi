@@ -12,6 +12,8 @@ import Foundation
     private var size: CGSize
     private var safeArea = EdgeInsets()
     private var colorScheme = ColorScheme.light
+    private var scenePhase = ScenePhase.active
+    private let openedURLs = OpenedURLs()
     private let makeRoot: () -> any View
 
     public init<V: View>(size: CGSize, backend: any ElementBackend, @ViewBuilder root: @escaping () -> V) {
@@ -20,7 +22,8 @@ import Foundation
         graph = ViewGraph(backend: backend)
         rootElement = graph.makeElementID()
         makeRoot = root
-        self.root = makeNode(root(), _NodeContext(graph: graph, parent: nil, environment: EnvironmentValues()))
+        shownSizeClass = size.width < 600 ? .compact : .regular
+        self.root = makeNode(root(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
     }
 
@@ -28,6 +31,7 @@ import Foundation
         guard size != self.size || safeArea != self.safeArea else { return }
         self.size = size
         self.safeArea = safeArea
+        if sizeClass != shownSizeClass { updateEnvironment() }
         graph.invalidateLayout()
         backend.requestUpdate()
     }
@@ -35,8 +39,37 @@ import Foundation
     public func setColorScheme(_ scheme: ColorScheme) {
         guard scheme != colorScheme else { return }
         colorScheme = scheme
+        updateEnvironment()
+    }
+
+    /// Whether the app is in front of the user.
+    public func setActive(_ isActive: Bool) {
+        let phase = isActive ? ScenePhase.active : .background
+        guard phase != scenePhase else { return }
+        scenePhase = phase
+        updateEnvironment()
+    }
+
+    /// Hands a URL that the app was opened with to its `onOpenURL`.
+    public func open(_ url: URL) { openedURLs.open(url) }
+
+    /// A phone's width is compact, as is a narrow window's.
+    private var sizeClass: UserInterfaceSizeClass { size.width < 600 ? .compact : .regular }
+    private var shownSizeClass = UserInterfaceSizeClass.compact
+    private var environment: EnvironmentValues {
         var environment = EnvironmentValues()
-        environment.colorScheme = scheme
+        environment.colorScheme = colorScheme
+        environment.scenePhase = scenePhase
+        environment.horizontalSizeClass = sizeClass
+        environment.openedURLs = openedURLs
+        environment.openURL = OpenURLAction { [unowned backend] url in
+            backend.openURL(url)
+            return .handled
+        }
+        return environment
+    }
+    private func updateEnvironment() {
+        shownSizeClass = sizeClass
         _ = root.update(any: makeRoot(), environment)
         backend.requestUpdate()
     }
@@ -59,6 +92,7 @@ import Foundation
         let proposal = ProposedViewSize(area.size), content = item.measure(proposal)
         let background: Color = colorScheme == .dark ? .black : .white
         var pass = RenderPass()
+        pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
         pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)]) {
             item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
             for item in graph.presented { item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0) }

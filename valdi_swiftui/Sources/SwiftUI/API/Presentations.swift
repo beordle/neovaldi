@@ -36,7 +36,34 @@ extension View {
         modifier(PresentationTraitsModifier(traits: PresentationTraits(showsIndicator: visibility == .automatic ? nil : visibility == .visible)))
     }
 
-    nonisolated private func alert<A: View, M: View>(title: Text, _ isPresented: Binding<Bool>, _ actions: @escaping () -> A, _ message: @escaping () -> M) -> some View {
+    nonisolated public func interactiveDismissDisabled(_ isDisabled: Bool = true) -> some View {
+        modifier(PresentationTraitsModifier(traits: PresentationTraits(stays: isDisabled)))
+    }
+    nonisolated public func fullScreenCover<Content: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View {
+        modifier(PresentationModifier(isPresented: isPresented, onDismiss: onDismiss, kind: .cover, view: content))
+    }
+
+    nonisolated public func alert(isPresented: Binding<Bool>, content: () -> Alert) -> some View {
+        let alert = isPresented.wrappedValue ? content() : nil
+        return modifier(PresentationModifier(isPresented: isPresented, onDismiss: nil, kind: .alert) { alert })
+    }
+    nonisolated public func alert<Item: Identifiable>(item: Binding<Item?>, content: (Item) -> Alert) -> some View {
+        let isPresented = Binding<Bool>(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
+        let shown = item.wrappedValue.map { ($0.id, content($0)) }
+        return modifier(PresentationModifier(isPresented: isPresented, onDismiss: nil, kind: .alert) { if let shown { shown.1.id(shown.0) } })
+    }
+    /// Its actions and its message are of what `data` was when it came.
+    nonisolated public func alert<S: StringProtocol, A: View, M: View, T>(_ title: S, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: @escaping (T) -> A,
+                                                                          @ViewBuilder message: @escaping (T) -> M) -> some View {
+        alert(title: Text(title), isPresented, { if let data { actions(data) } }, { if let data { message(data) } })
+    }
+    nonisolated public func alert<S: StringProtocol, A: View, T>(_ title: S, isPresented: Binding<Bool>, presenting data: T?, @ViewBuilder actions: @escaping (T) -> A) -> some View {
+        alert(title: Text(title), isPresented, { if let data { actions(data) } }, { EmptyView() })
+    }
+    /// A long touch opens the items beside the view.
+    nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: @escaping () -> M) -> some View { modifier(ContextMenuModifier(items: menuItems)) }
+
+    nonisolated private func alert<A: View, M: View>(title: Text, _ isPresented: Binding<Bool>, @ViewBuilder _ actions: @escaping () -> A, @ViewBuilder _ message: @escaping () -> M) -> some View {
         modifier(PresentationModifier(isPresented: isPresented, onDismiss: nil, kind: .alert) { AlertCard(title: title, message: message(), actions: actions()) })
     }
     nonisolated public func alert<A: View>(_ titleKey: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View {
@@ -79,6 +106,42 @@ private struct PresentationModifier<Presented: View>: ViewModifier {
 }
 
 // MARK: Alert and menu
+
+public struct Alert: View {
+    public struct Button {
+        let role: ButtonRole?
+        let label: Text?
+        let action: (() -> Void)?
+        public static func `default`(_ label: Text, action: (() -> Void)? = {}) -> Button { Button(role: nil, label: label, action: action) }
+        public static func cancel(_ label: Text, action: (() -> Void)? = {}) -> Button { Button(role: .cancel, label: label, action: action) }
+        public static func cancel(_ action: (() -> Void)? = {}) -> Button { Button(role: .cancel, label: nil, action: action) }
+        public static func destructive(_ label: Text, action: (() -> Void)? = {}) -> Button { Button(role: .destructive, label: label, action: action) }
+    }
+    let title: Text
+    let message: Text?
+    nonisolated(unsafe) let buttons: [Button]
+    nonisolated public init(title: Text, message: Text? = nil, dismissButton: Button? = nil) {
+        self.title = title
+        self.message = message
+        buttons = dismissButton.map { [$0] } ?? []
+    }
+    nonisolated public init(title: Text, message: Text? = nil, primaryButton: Button, secondaryButton: Button) {
+        self.title = title
+        self.message = message
+        buttons = [primaryButton, secondaryButton]
+    }
+    @Environment(\.locale) private var locale
+    public var body: some View {
+        AlertCard(title: title, message: message, actions: ForEach(buttons.indices, id: \.self) { index in
+            SwiftUI.Button(role: buttons[index].role, action: buttons[index].action ?? {}) { buttons[index].label ?? Text(locale.identifier.hasPrefix("zh") ? "取消" : "Cancel") }
+        })
+    }
+}
+private struct ContextMenuModifier<Items: View>: ViewModifier {
+    nonisolated(unsafe) let items: () -> Items
+    nonisolated init(@ViewBuilder items: @escaping () -> Items) { self.items = items }
+    func body(content: Content) -> some View { MenuAnchor(label: content, event: .longTouch, rows: items) }
+}
 
 private struct AlertCard<Message: View, Actions: View>: View {
     let title: Text
@@ -155,13 +218,17 @@ private struct RowStack<Content: View>: ContainerView {
 
 /// Its label opens rows beside it.
 struct MenuAnchor<Label: View, Rows: View>: View {
+    enum Event { case tap, longTouch }
     let label: Label
+    var event = Event.tap
+    var primaryAction: (() -> Void)?
     @ViewBuilder let rows: () -> Rows
     @State private var place: CGRect?
     @Environment(\.isEnabled) private var isEnabled
     var body: some View {
         let close = { withAnimation(.snappy(duration: 0.2)) { place = nil } }
-        PresentingView(content: label.opacity(isEnabled ? 1 : 0.4).modifier(GestureModifier { ["onTap": { place = $0.place }] }).accessibility(["accessibilityCategory": .string("button")]),
+        let open: Element.Handler = { event in withAnimation(.snappy(duration: 0.2)) { place = event.place } }
+        PresentingView(content: anchor(open),
                        presentation: place.map { place in
             Presentation(kind: .menu(place), view: ScrollView { RowStack(content: rows()) }.buttonStyle(RowButtonStyle(alignment: .leading))
                 .environment(\.afterButton, close).environment(\.isInMenu, true), dismiss: close)
@@ -169,14 +236,32 @@ struct MenuAnchor<Label: View, Rows: View>: View {
     }
 }
 
+extension MenuAnchor {
+    @ViewBuilder private func anchor(_ open: @escaping Element.Handler) -> some View {
+        let openLong: Element.Handler = { event in if event.state == 0 { open(event) } }
+        if event == .longTouch { label.modifier(GestureModifier { ["onLongPress": openLong] }) } else {
+            label.opacity(isEnabled ? 1 : 0.4).modifier(GestureModifier { primaryAction.map { action in ["onTap": { _ in action() }, "onLongPress": openLong] } ?? ["onTap": open] })
+                .accessibility(["accessibilityCategory": .string("button")])
+        }
+    }
+}
+
 public struct Menu<Label: View, Content: View>: View {
+    nonisolated(unsafe) let primaryAction: (() -> Void)?
     nonisolated(unsafe) let label: Label
     nonisolated(unsafe) let content: () -> Content
     nonisolated public init(@ViewBuilder content: @escaping () -> Content, @ViewBuilder label: () -> Label) {
         self.label = label()
         self.content = content
+        primaryAction = nil
     }
-    public var body: some View { MenuAnchor(label: label.foregroundStyle(.tint), rows: content) }
+    /// A tap does what it is mostly for, a long touch opens the choices.
+    nonisolated public init(@ViewBuilder content: @escaping () -> Content, @ViewBuilder label: () -> Label, primaryAction: @escaping () -> Void) {
+        self.label = label()
+        self.content = content
+        self.primaryAction = primaryAction
+    }
+    public var body: some View { MenuAnchor(label: label.foregroundStyle(.tint), primaryAction: primaryAction, rows: content) }
 }
 extension Menu where Label == Text {
     nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) { self.init(content: content) { Text(titleKey) } }

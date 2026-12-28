@@ -345,7 +345,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_background(Layer& view,
                                                         const Valdi::Value& value,
                                                         const AttributeContext& /*context*/) {
     const auto* array = value.getArray();
-    if (array == nullptr || array->size() != 4) {
+    if (array == nullptr || array->size() < 4) {
         return Valdi::Error("Expecting 4 values");
     }
 
@@ -353,6 +353,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_background(Layer& view,
     const auto* locations = (*array)[1].getArray();
     auto orientation = static_cast<snap::drawing::LinearGradientOrientation>((*array)[2].toInt());
     auto radial = (*array)[3].toBool();
+    auto sweepStart = gradientSweepStartFromValdiGradient(*array);
 
     if (colors == nullptr || locations == nullptr) {
         return Valdi::Error("Expecting 2 arrays");
@@ -373,7 +374,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_background(Layer& view,
     }
 
     if (radial) {
-        view.setBackgroundRadialGradient(std::move(outLocations), std::move(outColors));
+        view.setBackgroundRadialGradient(std::move(outLocations), std::move(outColors), sweepStart);
     } else {
         view.setBackgroundLinearGradient(std::move(outLocations), std::move(outColors), orientation);
     }
@@ -391,7 +392,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_maskImage(Layer& view,
                                                        const Valdi::Value& value,
                                                        const AttributeContext& /*context*/) {
     const auto* array = value.getArray();
-    if (array == nullptr || array->size() != 4) {
+    if (array == nullptr || array->size() < 4) {
         return Valdi::Error("Expecting 4 values");
     }
 
@@ -399,6 +400,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_maskImage(Layer& view,
     const auto* locations = (*array)[1].getArray();
     auto orientation = static_cast<snap::drawing::LinearGradientOrientation>((*array)[2].toInt());
     auto radial = (*array)[3].toBool();
+    auto sweepStart = gradientSweepStartFromValdiGradient(*array);
 
     if (colors == nullptr || locations == nullptr) {
         return Valdi::Error("Expecting 2 arrays");
@@ -419,7 +421,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_maskImage(Layer& view,
     }
 
     if (radial) {
-        view.setMaskImageRadialGradient(std::move(outLocations), std::move(outColors));
+        view.setMaskImageRadialGradient(std::move(outLocations), std::move(outColors), sweepStart);
     } else {
         view.setMaskImageLinearGradient(std::move(outLocations), std::move(outColors), orientation);
     }

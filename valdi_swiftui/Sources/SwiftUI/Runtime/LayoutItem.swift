@@ -47,6 +47,8 @@ import Foundation
     func tag() -> AnyHashable? { nil }
     var presentationTraits: PresentationTraits { PresentationTraits() }
     var barTraits: BarTraits { BarTraits() }
+    var tabTraits: TabTraits { TabTraits() }
+    var rowTraits: RowTraits { RowTraits() }
 
     /// The element of this item for one purpose. An element keeps its class, so each class is another.
     final func elementID(_ purpose: String) -> UInt32 {
@@ -61,13 +63,26 @@ import Foundation
     }
 }
 
+/// What is free of bars, corners and cameras, in what there is around it.
+struct SafeArea { var inner, outer: CGRect }
+
+/// Where the views with an identity lie in what a scroll view scrolls.
+@MainActor final class ScrollPlaces { var places: [AnyHashable: CGRect] = [:] }
+
 /// The elements of a layout, gathered from the root down.
 struct RenderPass {
     var elements: [Element] = []
+    /// Both in the coordinates of this pass.
+    var safeArea: SafeArea?
+    var scroll: (places: ScrollPlaces, origin: CGPoint)?
 
     mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:],
                       handlers: [String: Element.Handler] = [:], entering: [String: AttributeValue] = [:], children: (inout RenderPass) -> Void = { _ in }) {
         var inside = RenderPass()
+        if let safeArea {
+            inside.safeArea = SafeArea(inner: safeArea.inner.offsetBy(dx: -frame.minX, dy: -frame.minY), outer: safeArea.outer.offsetBy(dx: -frame.minX, dy: -frame.minY))
+        }
+        if let scroll { inside.scroll = (scroll.places, CGPoint(x: scroll.origin.x + frame.minX, y: scroll.origin.y + frame.minY)) }
         children(&inside)
         var attributes = attributes
         attributes["position"] = .string("absolute")
@@ -94,6 +109,8 @@ struct RenderPass {
     override func tag() -> AnyHashable? { inner.tag() }
     override var presentationTraits: PresentationTraits { inner.presentationTraits }
     override var barTraits: BarTraits { inner.barTraits }
+    override var tabTraits: TabTraits { inner.tabTraits }
+    override var rowTraits: RowTraits { inner.rowTraits }
     func unmount() {}
 }
 
@@ -116,7 +133,8 @@ struct RenderPass {
         return (CGSize(width: frames.map(\.1.maxX).max()!, height: frames.map(\.1.maxY).max()!), frames)
     }
 
-    override var barTraits: BarTraits { contents().first?.barTraits ?? BarTraits() }
+    override var barTraits: BarTraits { BarTraits(of: contents()) }
+    override var tabTraits: TabTraits { contents().first?.tabTraits ?? TabTraits() }
     override var presentationTraits: PresentationTraits { contents().first?.presentationTraits ?? PresentationTraits() }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {

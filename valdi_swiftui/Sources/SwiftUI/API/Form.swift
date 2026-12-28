@@ -22,8 +22,9 @@ public struct List<Content: View>: View {
 
 private struct GroupedRows<Content: View>: View {
     let content: Content
+    @Environment(\.listIsGrouped) private var isGrouped
     var body: some View {
-        ScrollView { SectionStack(content: content).environment(\.isInForm, true) }.background(Color.groupedBackground)
+        ScrollView { SectionStack(content: content).environment(\.isInForm, true) }.background(isGrouped ? Color.groupedBackground : Color.background)
     }
 }
 
@@ -138,7 +139,7 @@ private struct SectionStack<Content: View>: ContainerView {
 
 /// A header, rows on one card with lines between them, and a footer.
 @MainActor private final class SectionItem: LayoutItem {
-    private static let margin: CGFloat = 16, inset = CGSize(width: 16, height: 11), leastRow: CGFloat = 44, noteGap: CGFloat = 7
+    private static let inset = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16), leastRow: CGFloat = 44, noteGap: CGFloat = 7
     private let environment: () -> EnvironmentValues
     var read: () -> (header: [LayoutItem], rows: [LayoutItem], footer: [LayoutItem])
     private lazy var header = OverlapItem(graph, .leading) { [unowned self] in read().header }
@@ -152,13 +153,17 @@ private struct SectionStack<Content: View>: ContainerView {
     private struct Arrangement {
         var header, footer: CGRect?
         var card = CGRect.zero
-        var rows: [(item: LayoutItem, frame: CGRect, place: CGRect)] = []
+        /// The place of a row's content is counted from the row's corner.
+        var rows: [(item: LayoutItem, traits: RowTraits, frame: CGRect, place: CGRect)] = []
         var height: CGFloat = 0
     }
-    private func offer(_ width: CGFloat) -> ProposedViewSize { ProposedViewSize(width: max(width - 2 * (Self.margin + Self.inset.width), 0), height: nil) }
+    private var margin: CGFloat { environment().listIsGrouped ? 16 : 0 }
+    private func offer(_ width: CGFloat, _ insets: EdgeInsets) -> ProposedViewSize {
+        ProposedViewSize(width: max(width - 2 * margin - insets.leading - insets.trailing, 0), height: nil)
+    }
     private func arrange(_ width: CGFloat) -> Arrangement {
         let (above, rows, below) = read()
-        let inner = offer(width), left = Self.margin + Self.inset.width
+        let inner = offer(width, Self.inset), margin = margin, left = margin + Self.inset.leading
         var result = Arrangement(), y: CGFloat = 0
         if !above.isEmpty {
             let size = header.measure(inner)
@@ -167,12 +172,13 @@ private struct SectionStack<Content: View>: ContainerView {
         }
         let top = y
         for row in rows {
-            let size = row.measure(inner), height = max(size.height + 2 * Self.inset.height, Self.leastRow)
-            result.rows.append((row, CGRect(x: Self.margin, y: y, width: width - 2 * Self.margin, height: height),
-                                CGRect(x: left, y: y + (height - size.height) / 2, width: size.width, height: size.height)))
+            let traits = row.rowTraits, insets = traits.insets ?? Self.inset
+            let size = row.measure(offer(width, insets)), height = max(size.height + insets.top + insets.bottom, Self.leastRow)
+            result.rows.append((row, traits, CGRect(x: margin, y: y, width: width - 2 * margin, height: height),
+                                CGRect(x: insets.leading, y: insets.top + (height - insets.top - insets.bottom - size.height) / 2, width: size.width, height: size.height)))
             y += height
         }
-        result.card = CGRect(x: Self.margin, y: top, width: max(width - 2 * Self.margin, 0), height: y - top)
+        result.card = CGRect(x: margin, y: top, width: max(width - 2 * margin, 0), height: y - top)
         if !below.isEmpty {
             y += Self.noteGap
             let size = footer.measure(inner)
@@ -187,23 +193,44 @@ private struct SectionStack<Content: View>: ContainerView {
         return CGSize(width: width, height: arrange(width).height)
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let places = arrange(frame.width), inner = offer(frame.width)
+        let places = arrange(frame.width), inner = offer(frame.width, Self.inset)
         if let place = places.header { header.render(place.offsetBy(dx: frame.minX, dy: frame.minY), inner, &pass) }
         if !places.rows.isEmpty {
             let environment = environment()
             pass.add(elementID("card"), "view", places.card.offsetBy(dx: frame.minX, dy: frame.minY), [
-                "background": .string(Color.card.resolved(in: environment).css), "borderRadius": .number(12), "slowClipping": .bool(true),
+                "background": .string(Color.card.resolved(in: environment).css), "borderRadius": .number(environment.listIsGrouped ? 12 : 0), "slowClipping": .bool(true),
             ]) { card in
                 for (index, row) in places.rows.enumerated() {
+                    show(row.item, row.traits, row.frame.offsetBy(dx: -places.card.minX, dy: -places.card.minY), row.place, offer(frame.width, row.traits.insets ?? Self.inset), &card)
                     if index > 0 {
-                        card.add(row.item.elementID("separator"), "view", CGRect(x: Self.inset.width, y: row.frame.minY - places.card.minY, width: row.frame.width - Self.inset.width, height: 0.5),
+                        card.add(row.item.elementID("separator"), "view", CGRect(x: Self.inset.leading, y: row.frame.minY - places.card.minY, width: row.frame.width - Self.inset.leading, height: 0.5),
                                  ["background": .string(Color.separator.resolved(in: environment).css)])
                     }
-                    row.item.render(row.place.offsetBy(dx: -places.card.minX, dy: -places.card.minY), inner, &card)
                 }
             }
         }
         if let place = places.footer { footer.render(place.offsetBy(dx: frame.minX, dy: frame.minY), inner, &pass) }
+    }
+}
+
+extension SectionItem {
+    private func show(_ item: LayoutItem, _ traits: RowTraits, _ row: CGRect, _ place: CGRect, _ offered: ProposedViewSize, _ card: inout RenderPass) {
+        if let background = traits.background {
+            let inside = ProposedViewSize(row.size), size = background.measure(inside)
+            background.render(CGRect(x: row.midX - size.width / 2, y: row.midY - size.height / 2, width: size.width, height: size.height), inside, &card)
+        }
+        let actions = traits.actions?.measure(ProposedViewSize(width: nil, height: row.height)) ?? .zero
+        guard let buttons = traits.actions, actions.width > 0 else { return item.render(place.offsetBy(dx: row.minX, dy: row.minY), offered, &card) }
+        // A row that scrolls sideways within the list: the engine tells the two directions apart.
+        card.add(item.elementID("swipe"), "scroll", row, ["horizontal": .bool(true), "showsHorizontalScrollIndicator": .bool(false), "bouncesFromDragAtStart": .bool(false)]) { swipe in
+            var wide = RenderPass()
+            wide.add(item.elementID("swiped"), "view", CGRect(x: 0, y: 0, width: row.width + actions.width, height: row.height)) { inside in
+                item.render(place, offered, &inside)
+                buttons.render(CGRect(x: row.width, y: 0, width: actions.width, height: row.height), ProposedViewSize(width: nil, height: row.height), &inside)
+            }
+            wide.elements[0].attributes["position"] = .string("relative")
+            swipe.elements = wide.elements
+        }
     }
 }
 

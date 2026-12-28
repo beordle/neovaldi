@@ -5,6 +5,8 @@ struct Presentation {
     enum Kind {
         /// Comes from the bottom.
         case sheet
+        /// Over all of the window.
+        case cover
         /// In the middle, and stays until one of its buttons is used.
         case alert
         /// Beside a place in the window.
@@ -98,15 +100,22 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
     func render(in window: CGRect, _ safeArea: EdgeInsets, _ pass: inout RenderPass) {
         let area = CGRect(x: window.minX + safeArea.leading, y: window.minY + safeArea.top,
                           width: max(0, window.width - safeArea.leading - safeArea.trailing), height: max(0, window.height - safeArea.top - safeArea.bottom))
-        let dismiss = presentation.dismiss
+        let dismiss = presentation.dismiss, stays = content.presentationTraits.stays ?? false
         var isMenu = false, isAlert = false
         if case .menu = presentation.kind { isMenu = true }
         if case .alert = presentation.kind { isAlert = true }
         // Always hears the tap, so that nothing behind it does.
         pass.add(elementID("scrim"), "view", window, ["background": .string(Color(white: 0, opacity: isMenu ? 0 : 0.35).resolved(in: environment).css)],
-                 handlers: ["onTap": { _ in if !isAlert { dismiss() } }], entering: ["opacity": .number(0)])
+                 handlers: ["onTap": { _ in if !isAlert, !stays { dismiss() } }], entering: ["opacity": .number(0)])
 
         switch presentation.kind {
+        case .cover:
+            let offered = ProposedViewSize(area.size), size = content.measure(offered)
+            pass.add(elementID("cover"), "view", window, ["background": .string(Color.background.resolved(in: environment).css)], handlers: ["onTap": { _ in }],
+                     entering: ["translationY": .number(Double(window.height))]) { cover in
+                cover.safeArea = SafeArea(inner: area.offsetBy(dx: -window.minX, dy: -window.minY), outer: CGRect(origin: .zero, size: window.size))
+                content.render(CGRect(x: area.midX - window.minX - size.width / 2, y: area.midY - window.minY - size.height / 2, width: size.width, height: size.height), offered, &cover)
+            }
         case .alert:
             let offered = ProposedViewSize(width: min(270, area.width), height: area.height), size = content.measure(offered)
             card(CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), offered, .card, 26, &pass,
@@ -134,7 +143,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
                  handlers: ["onDrag": { [unowned self] event in
                      guard event.state == 2 else { return }
                      let moved = event.number("deltaY")
-                     if moved > 60 { if detent > 0 { move(to: detent - 1) } else { dismiss() } }
+                     if moved > 60 { if detent > 0 { move(to: detent - 1) } else if !stays { dismiss() } }
                      if moved < -40, detent < detents.count - 1 { move(to: detent + 1) }
                  }]) { [unowned self] card in
                 guard self.content.presentationTraits.showsIndicator ?? (detents.count > 1) else { return }
@@ -159,6 +168,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
             "background": .string(background.resolved(in: environment).css), "borderRadius": .number(Double(corner)), "slowClipping": .bool(true),
         ], handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
             let width = offered.width ?? size.width
+            card.safeArea = SafeArea(inner: CGRect(x: 0, y: 0, width: width, height: offered.height ?? size.height), outer: CGRect(origin: .zero, size: frame.size))
             content.render(CGRect(x: (width - size.width) / 2, y: 0, width: size.width, height: size.height), offered, &card)
             over(&card)
         }
@@ -169,6 +179,8 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
 struct PresentationTraits {
     var detents: Set<PresentationDetent>?
     var showsIndicator: Bool?
+    /// Whether only the app can close it.
+    var stays: Bool?
 }
 public struct PresentationDetent: Hashable, Sendable {
     enum Kind: Hashable, Sendable { case medium, large, height(CGFloat), fraction(CGFloat) }
@@ -193,6 +205,7 @@ struct PresentationTraitsModifier: PrimitiveModifier {
 @MainActor private final class PresentationTraitsItem: ModifierItem<PresentationTraitsModifier> {
     override var presentationTraits: PresentationTraits {
         let inside = inner.presentationTraits
-        return PresentationTraits(detents: modifier.traits.detents ?? inside.detents, showsIndicator: modifier.traits.showsIndicator ?? inside.showsIndicator)
+        return PresentationTraits(detents: modifier.traits.detents ?? inside.detents, showsIndicator: modifier.traits.showsIndicator ?? inside.showsIndicator,
+                                  stays: modifier.traits.stays ?? inside.stays)
     }
 }

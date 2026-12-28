@@ -8,6 +8,8 @@ import Foundation
     func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure
     /// Asks for `HostingSession.update()` before the next frame.
     func requestUpdate()
+    /// Shows a page or a file outside the app.
+    func openURL(_ url: URL)
 }
 
 public struct TextMeasure: Equatable, Sendable {
@@ -80,16 +82,24 @@ struct Element {
     private var controlCount: Int { isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
 
     /// Whether it is a box that shows: it fills or cuts to its outline, so a shadow is that outline's.
-    private var isBox: Bool { attributes["background"] != nil || attributes["slowClipping"] == .bool(true) }
+    private var isBox: Bool { isGlass || attributes["background"] != nil || attributes["slowClipping"] == .bool(true) }
+
+    private var isGlass: Bool { elementClass == "LiquidGlassView" }
 
     /// Puts a shadow under what is drawn here. The engine knows shadows of boxes and of texts, so
     /// each of them gets its own; what stands on a box as large as this element casts none, as the
     /// box hides it.
-    mutating func castShadow(_ shadow: String) {
-        if isBox {
-            attributes["boxShadow"] = attributes["boxShadow"] ?? .string(shadow)
+    mutating func castShadow(_ shadow: Shadow) {
+        if isGlass {
+            // Glass casts its own, and only straight down.
+            attributes["hasShadow"] = .bool(true)
+            attributes["shadowBlur"] = .number(Double(shadow.radius))
+            attributes["shadowOffsetY"] = .number(Double(shadow.y))
+            attributes["shadowColor"] = .string(shadow.color)
+        } else if isBox {
+            attributes["boxShadow"] = attributes["boxShadow"] ?? .string(shadow.css)
         } else if elementClass == "label" {
-            attributes["textShadow"] = attributes["textShadow"] ?? .string(shadow)
+            attributes["textShadow"] = attributes["textShadow"] ?? .string(shadow.css)
         } else {
             for index in children.indices {
                 children[index].castShadow(shadow)
@@ -102,6 +112,12 @@ struct Element {
               case .number(let outerWidth)? = other.attributes["width"], case .number(let outerHeight)? = other.attributes["height"] else { return false }
         return width >= outerWidth - 0.5 && height >= outerHeight - 0.5
     }
+}
+
+struct Shadow {
+    let x, y, radius: CGFloat
+    let color: String
+    var css: String { "\(Double(x)) \(Double(y)) \(Double(radius)) \(color)" }
 }
 
 /// The corners of a box: continuous, as the engine draws them unless told otherwise, but round

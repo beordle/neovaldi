@@ -16,4 +16,8 @@ NEOVALDI_ABSENT void neovaldi_app_measure_text(const char* text, int32_t text_si
     abort();
 }
 NEOVALDI_ABSENT void neovaldi_app_request_update(void) { abort(); }
+NEOVALDI_ABSENT void neovaldi_app_open_url(const char* url, int32_t size) {
+    (void)url, (void)size;
+    abort();
+}
 #endif

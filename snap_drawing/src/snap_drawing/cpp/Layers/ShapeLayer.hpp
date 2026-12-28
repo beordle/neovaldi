@@ -40,8 +40,13 @@ public:
     void setFillLinearGradient(std::vector<Scalar>&& locations,
                                std::vector<Color>&& colors,
                                LinearGradientOrientation orientation);
-    void setFillRadialGradient(std::vector<Scalar>&& locations, std::vector<Color>&& colors);
+    void setFillRadialGradient(std::vector<Scalar>&& locations,
+                               std::vector<Color>&& colors,
+                               std::optional<Scalar> sweepStart = std::nullopt);
     void resetFillGradient();
+
+    /** Fills what lies in an odd number of its contours only, instead of all that is wound around. */
+    void setFillsEvenOdd(bool fillsEvenOdd);
 
     void setStrokeCap(PaintStrokeCap strokeCap);
     void setStrokeJoin(PaintStrokeJoin strokeJoin);
@@ -62,11 +67,13 @@ private:
     Paint _strokePaint;
     Paint _fillPaint;
     GradientWrapper _fillGradientWrapper;
+    bool _fillsEvenOdd = false;
     Scalar _strokeStart = 0.0f;
     Scalar _strokeEnd = 1.0f;
     std::optional<PathInterpolator> _pathInterpolator;
 
     const Path& getActivePath();
+    void updateFillType();
 };
 
 } // namespace snap::drawing

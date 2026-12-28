@@ -75,6 +75,7 @@ public struct ZStack<Content: View>: ContainerView {
 @MainActor private final class ZStackItem: LayoutItem {
     var read: () -> ([LayoutItem], Alignment) = { ([], .center) }
     private lazy var overlap = OverlapItem(graph) { [unowned self] in read().0 }
+    override var barTraits: BarTraits { BarTraits(of: read().0) }
     private var current: OverlapItem {
         overlap.alignment = read().1
         return overlap
@@ -95,6 +96,7 @@ public struct ZStack<Content: View>: ContainerView {
         self.read = read
         super.init(graph)
     }
+    override var barTraits: BarTraits { BarTraits(of: read().items) }
 
     private struct Arrangement {
         var size = CGSize.zero

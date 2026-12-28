@@ -152,6 +152,8 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     var animation: Animation?
     /// What is shown over the window, the latest last.
     var presented: [PresentedItem] = []
+    /// Whether a text field has the focus.
+    private(set) var isEditingText = false
     private var afterUpdate: [() -> Void] = []
     private var lastElement: UInt32 = 0
 
@@ -191,6 +193,13 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     func invalidateLayout() {
         layoutGeneration += 1
         needsLayout = true
+    }
+
+    func setEditingText(_ isEditing: Bool) {
+        guard isEditing != isEditingText else { return }
+        isEditingText = isEditing
+        invalidateLayout()
+        backend.requestUpdate()
     }
 
     func didLayout() { needsLayout = false }

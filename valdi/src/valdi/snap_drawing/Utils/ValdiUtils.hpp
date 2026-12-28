@@ -11,6 +11,8 @@
 
 #include "snap_drawing/cpp/Layers/Layer.hpp"
 
+#include <optional>
+
 namespace Valdi {
 class ViewNode;
 }
@@ -37,6 +39,9 @@ Valdi::Ref<Valdi::View> bridgeViewFromView(const Valdi::Ref<Valdi::View>& view);
 Scalar resolveDeltaX(const Layer& layer, Scalar deltaX);
 
 Color snapDrawingColorFromValdiColor(int64_t color);
+
+// Where a gradient that goes around its center starts, in radians; none for the others.
+std::optional<Scalar> gradientSweepStartFromValdiGradient(const Valdi::ValueArray& gradient);
 
 Path pathFromValdiGeometricPath(const Valdi::BytesView& pathData, double width, double height);
 

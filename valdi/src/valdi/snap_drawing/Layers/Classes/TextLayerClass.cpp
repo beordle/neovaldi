@@ -423,7 +423,7 @@ void TextLayerClass::resetTextShadowAttribute(TextLayer& textLayer) {
 
 Valdi::Result<Valdi::Void> TextLayerClass::applyTextGradientAttribute(TextLayer& textLayer, const Valdi::Value& value) {
     const auto* array = value.getArray();
-    if (array == nullptr || array->size() != 4) {
+    if (array == nullptr || array->size() < 4) {
         return Valdi::Error("Expecting 4 values from textGradient");
     }
 
@@ -431,6 +431,7 @@ Valdi::Result<Valdi::Void> TextLayerClass::applyTextGradientAttribute(TextLayer&
     const auto* locations = (*array)[1].getArray();
     auto orientation = static_cast<snap::drawing::LinearGradientOrientation>((*array)[2].toInt());
     auto radial = (*array)[3].toBool();
+    auto sweepStart = gradientSweepStartFromValdiGradient(*array);
 
     if (colors == nullptr || locations == nullptr) {
         return Valdi::Error("Expecting 2 arrays: colors and locations");
@@ -451,7 +452,7 @@ Valdi::Result<Valdi::Void> TextLayerClass::applyTextGradientAttribute(TextLayer&
     }
 
     if (radial) {
-        textLayer.setTextRadialGradient(std::move(outLocations), std::move(outColors));
+        textLayer.setTextRadialGradient(std::move(outLocations), std::move(outColors), sweepStart);
     } else {
         textLayer.setTextLinearGradient(std::move(outLocations), std::move(outColors), orientation);
     }

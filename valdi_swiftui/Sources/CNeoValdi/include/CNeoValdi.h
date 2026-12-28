@@ -27,3 +27,7 @@ void neovaldi_app_measure_text(const char* text,
 /// Asks for `swiftui_update` before the next frame.
 NEOVALDI_IMPORT("request_update")
 void neovaldi_app_request_update(void);
+
+/// Shows a page outside the app.
+NEOVALDI_IMPORT("open_url")
+void neovaldi_app_open_url(const char* url, int32_t size);

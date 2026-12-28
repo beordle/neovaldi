@@ -427,7 +427,9 @@ void Layer::setBackgroundLinearGradient(std::vector<Scalar>&& locations,
     }
 }
 
-void Layer::setBackgroundRadialGradient(std::vector<Scalar>&& locations, std::vector<Color>&& colors) {
+void Layer::setBackgroundRadialGradient(std::vector<Scalar>&& locations,
+                                        std::vector<Color>&& colors,
+                                        std::optional<Scalar> sweepStart) {
     if (_gradientWrapper.clearIfNeeded(GradientWrapper::GradientType::LINEAR)) {
         setNeedsDisplay();
     }
@@ -439,7 +441,7 @@ void Layer::setBackgroundRadialGradient(std::vector<Scalar>&& locations, std::ve
         return;
     }
 
-    _gradientWrapper.setAsRadial(std::move(locations), std::move(colors));
+    _gradientWrapper.setAsRadial(std::move(locations), std::move(colors), sweepStart);
 
     if (_gradientWrapper.isDirty()) {
         setNeedsDisplay();
@@ -467,7 +469,9 @@ void Layer::setMaskImageLinearGradient(std::vector<Scalar>&& locations,
     }
 }
 
-void Layer::setMaskImageRadialGradient(std::vector<Scalar>&& locations, std::vector<Color>&& colors) {
+void Layer::setMaskImageRadialGradient(std::vector<Scalar>&& locations,
+                                       std::vector<Color>&& colors,
+                                       std::optional<Scalar> sweepStart) {
     if (_maskImageGradient.clearIfNeeded(GradientWrapper::GradientType::LINEAR)) {
         setNeedsDisplay();
     }
@@ -479,7 +483,7 @@ void Layer::setMaskImageRadialGradient(std::vector<Scalar>&& locations, std::vec
         return;
     }
 
-    _maskImageGradient.setAsRadial(std::move(locations), std::move(colors));
+    _maskImageGradient.setAsRadial(std::move(locations), std::move(colors), sweepStart);
 
     if (_maskImageGradient.isDirty()) {
         setNeedsDisplay();

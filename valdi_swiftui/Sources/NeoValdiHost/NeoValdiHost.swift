@@ -28,6 +28,10 @@ import SwiftUI
 
     func forgetMeasures() { measured = [:] }
     func requestUpdate() { neovaldi_app_request_update() }
+    func openURL(_ url: URL) {
+        var text = url.absoluteString
+        text.withUTF8 { neovaldi_app_open_url($0.baseAddress, Int32($0.count)) }
+    }
 }
 
 @MainActor private enum Host {
@@ -63,6 +67,10 @@ public func swiftuiResize(_ width: Float, _ height: Float, _ top: Float, _ right
 
 @_expose(wasm, "swiftui_set_dark_mode") @_cdecl("swiftui_set_dark_mode")
 public func swiftuiSetDarkMode(_ dark: Int32) { MainActor.assumeIsolated { Host.session?.setColorScheme(dark != 0 ? .dark : .light) } }
+
+/// Whether the app is in front of the user.
+@_expose(wasm, "swiftui_set_active") @_cdecl("swiftui_set_active")
+public func swiftuiSetActive(_ active: Int32) { MainActor.assumeIsolated { Host.session?.setActive(active != 0) } }
 
 @_expose(wasm, "swiftui_event") @_cdecl("swiftui_event")
 public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ arguments: UnsafePointer<UInt8>, _ argumentsSize: Int32) {
