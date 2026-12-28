@@ -108,4 +108,20 @@ import Testing
         screen.send("onTouch", to: "go", #"{"state": 2}"#)
         #expect(refraction() == rest)
     }
+    @Test func aFontIsAskedForByItsDesignAndWeight() {
+        func font(_ view: some View) -> String? { Screen { view }.all.first { $0.name == "label" }?.attributes["font"] as? String }
+        #expect(font(Text(verbatim: "a").font(.system(size: 9, weight: .bold, design: .monospaced))) == "monospace-bold 9.0")
+        #expect(font(Text(verbatim: "a").font(.system(.caption, design: .monospaced))) == "monospace 12.0")
+        #expect(font(Text(verbatim: "a").monospaced().italic()) == "monospace 17.0")
+        #expect(font(VStack { Text(verbatim: "a") }.fontDesign(.monospaced).font(.caption.bold())) == "monospace-bold 12.0")
+        #expect(font(Text(verbatim: "a").monospacedDigit()) == "system 17.0")
+    }
+    @Test func aVariantFillsWhatCanBeFilled() {
+        func isFilled(_ name: String, _ variant: SymbolVariants) -> Bool {
+            Screen { Image(systemName: name).symbolVariant(variant) }.all.contains { $0.attributes["fillColor"] != nil }
+        }
+        for name in ["cube", "printer", "house", "safari", "circle.hexagongrid"] { #expect(isFilled(name, .fill) && !isFilled(name, .none), "\(name)") }
+        for name in ["plus", "xmark", "magnifyingglass", "chevron.down"] { #expect(!isFilled(name, .fill) && isFilled(name, .circle.fill), "\(name)") }
+        #expect(isFilled("cube.fill", .none))
+    }
 }

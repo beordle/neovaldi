@@ -86,7 +86,10 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
         var red, green, blue, opacity: Double
         static let clear = RGBA(red: 0, green: 0, blue: 0, opacity: 0)
         func opacity(_ opacity: Double) -> RGBA { RGBA(red: red, green: green, blue: blue, opacity: self.opacity * opacity) }
-        var isLight: Bool { 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.75 }
+        private var brightness: Double { 0.2126 * red + 0.7152 * green + 0.0722 * blue }
+        var isLight: Bool { brightness > 0.75 }
+        /// As bright, and gray.
+        var withoutHue: RGBA { RGBA(red: brightness, green: brightness, blue: brightness, opacity: opacity) }
         /// Partly another color.
         func mixed(with other: RGBA, by part: Double) -> RGBA {
             func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * part }
@@ -98,6 +101,8 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
         }
     }
     private let light, dark: RGBA
+    /// The tint loses its color behind a sheet.
+    private var isTint = false
     /// Hue, saturation and brightness, each from 0 to 1.
     nonisolated func components(in environment: EnvironmentValues) -> (hue: Double, saturation: Double, brightness: Double, opacity: Double) {
         let color = resolved(in: environment), high = max(color.red, color.green, color.blue), range = high - min(color.red, color.green, color.blue)
@@ -150,10 +155,16 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
     }
     nonisolated public init(red: Double, green: Double, blue: Double) { self.init(.sRGB, red: red, green: green, blue: blue) }
 
-    nonisolated func resolved(in environment: EnvironmentValues) -> RGBA { environment.colorScheme == .dark ? dark : light }
+    nonisolated func resolved(in environment: EnvironmentValues) -> RGBA {
+        let color = environment.colorScheme == .dark ? dark : light
+        return isTint && environment.isTintDimmed ? color.withoutHue : color
+    }
+    nonisolated private var asTint: Color { var color = self; color.isTint = true; return color }
     nonisolated public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { _ResolvedStyle(paint: .color(resolved(in: environment))) }
     nonisolated public func opacity(_ opacity: Double) -> Color {
-        Color(light.opacity(opacity), dark.opacity(opacity))
+        var color = Color(light.opacity(opacity), dark.opacity(opacity))
+        color.isTint = isTint
+        return color
     }
     /// The color, a little lighter at the top.
     nonisolated public var gradient: AnyGradient { AnyGradient(color: self) }
@@ -181,7 +192,7 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
     static let separator = Color(0x3C3C43, 0x545458, (0.29, 0.6))
     static let groupedBackground = Color(0xF2F2F7, 0x000000), card = Color(0xFFFFFF, 0x1C1C1E), thumb = Color(0xFFFFFF, 0x636366)
     /// The tint of the environment, where nothing set one.
-    public static let accentColor = blue
+    public static let accentColor = blue.asTint
 
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
@@ -246,7 +257,11 @@ public struct BackgroundStyle: ShapeStyle {
 extension ShapeStyle where Self == BackgroundStyle { public static var background: BackgroundStyle { BackgroundStyle() } }
 public struct TintShapeStyle: ShapeStyle, Sendable {
     public init() {}
-    public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { environment.tint?._resolve(in: environment) ?? Color.accentColor._resolve(in: environment) }
+    public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
+        var style = environment.tint?._resolve(in: environment) ?? Color.accentColor._resolve(in: environment)
+        if environment.isTintDimmed, case .color(let color) = style.paint { style = _ResolvedStyle(paint: .color(color.withoutHue)) }
+        return style
+    }
 }
 extension ShapeStyle where Self == TintShapeStyle { public static var tint: TintShapeStyle { TintShapeStyle() } }
 public struct ForegroundStyle: ShapeStyle, Sendable {

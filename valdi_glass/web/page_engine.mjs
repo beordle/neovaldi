@@ -46,6 +46,8 @@ const beside = (path) => new URL(path, import.meta.url).href;
 // (PingFang SC on macOS, Microsoft YaHei on Windows) — saving 3.0 MB and zero missing glyphs.
 const FONTS = [
   { url: beside('./fonts/Roboto-Regular.ttf'), family: 'Roboto' },
+  // What code and tables of numbers are written in: the family name every platform has one for.
+  { url: beside('./fonts/RobotoMono.ttf'), family: 'monospace' },
   { url: beside('./fonts/NotoSymbols.ttf'), family: 'Noto Sans Symbols 2' },
 ];
 

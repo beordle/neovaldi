@@ -88,6 +88,7 @@ for required in \
   "wasm/neovaldi_wasm_bin.js" \
   "wasm/neovaldi_wasm_bin.wasm" \
   "fonts/Roboto-Regular.ttf" \
+  "fonts/RobotoMono.ttf" \
   "fonts/NotoSymbols.ttf"; do
   if [[ ! -s "${STAGING}/${required}" ]]; then
     echo "ERROR: missing or empty required web asset: ${WEB_SRC}/${required}" >&2

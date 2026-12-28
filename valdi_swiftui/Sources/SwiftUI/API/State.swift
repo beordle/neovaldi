@@ -198,6 +198,8 @@ private enum LineLimitKey: EnvironmentKey { static let defaultValue: Int? = nil 
 private enum TextAlignmentKey: EnvironmentKey { static let defaultValue = TextAlignment.leading }
 private enum ForegroundKey: EnvironmentKey { static let defaultValue: AnyShapeStyle? = nil }
 private enum TintKey: EnvironmentKey { static let defaultValue: AnyShapeStyle? = nil }
+private enum IsTintDimmedKey: EnvironmentKey { static let defaultValue = false }
+private enum FontDesignKey: EnvironmentKey { static let defaultValue: Font.Design? = nil }
 private enum LeastLinesKey: EnvironmentKey { static let defaultValue = 0 }
 private enum IsOnScreenKey: EnvironmentKey { static let defaultValue = true }
 
@@ -209,9 +211,12 @@ extension EnvironmentValues {
     public var lineLimit: Int? { get { self[LineLimitKey.self] } set { self[LineLimitKey.self] = newValue } }
     public var multilineTextAlignment: TextAlignment { get { self[TextAlignmentKey.self] } set { self[TextAlignmentKey.self] = newValue } }
     var fontWeight: Font.Weight? { get { self[FontWeightKey.self] } set { self[FontWeightKey.self] = newValue } }
+    var fontDesign: Font.Design? { get { self[FontDesignKey.self] } set { self[FontDesignKey.self] = newValue } }
     var foreground: AnyShapeStyle? { get { self[ForegroundKey.self] } set { self[ForegroundKey.self] = newValue } }
     var leastLines: Int { get { self[LeastLinesKey.self] } set { self[LeastLinesKey.self] = newValue } }
     /// Whether what is around a view is shown: a tab that another one is chosen over is there, and is not.
     var isOnScreen: Bool { get { self[IsOnScreenKey.self] } set { self[IsOnScreenKey.self] = newValue } }
+    /// Whether a sheet or an alert lies over the view: only what can be used has the tint.
+    var isTintDimmed: Bool { get { self[IsTintDimmedKey.self] } set { self[IsTintDimmedKey.self] = newValue } }
     var tint: AnyShapeStyle? { get { self[TintKey.self] } set { self[TintKey.self] = newValue } }
 }

@@ -131,7 +131,7 @@ private struct TabItemModifier: PrimitiveModifier {
 }
 private struct TabLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        VStack(spacing: 2) { configuration.icon.font(.system(size: 22)); configuration.title.font(.system(size: 10, weight: .medium)).lineLimit(1) }
+        VStack(spacing: 2) { configuration.icon.font(.system(size: 22)).symbolVariant(.fill); configuration.title.font(.system(size: 10, weight: .medium)).lineLimit(1) }
     }
 }
 extension View {

@@ -62,6 +62,7 @@ import Foundation
         environment.scenePhase = scenePhase
         environment.horizontalSizeClass = sizeClass
         environment.openedURLs = openedURLs
+        environment.isTintDimmed = isTintDimmed
         environment.files = FileAccess(backend: backend)
         environment.openURL = OpenURLAction { [unowned backend] url in
             backend.openURL(url)
@@ -69,6 +70,7 @@ import Foundation
         }
         return environment
     }
+    private var isTintDimmed = false
     private func updateEnvironment() {
         shownSizeClass = sizeClass
         _ = root.update(any: makeRoot(), environment)
@@ -81,6 +83,10 @@ import Foundation
         // never comes to rest gets its next turn with the next frame.
         for _ in 0..<8 where graph.isDirty {
             graph.evaluateDirty()
+            if isTintDimmed != graph.isWindowCovered {
+                isTintDimmed.toggle()
+                updateEnvironment()
+            }
             if graph.needsLayout { layout() }
             graph.runAfterUpdate()
         }

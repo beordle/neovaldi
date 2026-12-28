@@ -147,6 +147,8 @@ const ICONS: Record<GlassIconName, true> = {
   cursor: true,
   scissors: true,
   rotateCube: true,
+  orbit: true,
+  selection: true,
   shieldAlert: true,
   gauge: true,
   hare: true,

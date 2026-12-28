@@ -72,6 +72,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
     private static func environment(_ outer: EnvironmentValues, _ presentation: Presentation) -> EnvironmentValues {
         var values = outer
         (values.font, values.fontWeight, values.foreground, values.lineLimit) = (nil, nil, nil, nil)
+        (values.isTintDimmed, values.fontDesign) = (false, nil)
         (values.isInForm, values.isInMenu, values.isEnabled) = (false, false, true)
         values.multilineTextAlignment = .leading
         values.buttonStyle = DefaultButtonStyle()
@@ -135,11 +136,11 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
             card(CGRect(x: x, y: y, width: width, height: height), ProposedViewSize(width: width, height: height), .card, 16, &pass,
                  entering: ["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)])
         case .sheet:
-            let detents = (content.presentationTraits.detents ?? [.large]).map { $0.height(area.height) }.sorted()
+            let detents = (content.presentationTraits.detents ?? [.large]).map { $0.height(area.height, window.height - safeArea.bottom) }.sorted()
             detent = min(detent, detents.count - 1)
             let width = min(area.width, 560), height = detents[detent] + safeArea.bottom
             // One that leaves the window behind it in sight floats, a pane of glass. The largest fills it, and its lower corners lie below it.
-            let floats = detents[detent] < PresentationDetent.large.height(area.height), corner: CGFloat = 38, beside: CGFloat = floats ? 8 : 0
+            let floats = detents[detent] < PresentationDetent.large.height(area.height, window.height), corner: CGFloat = 38, beside: CGFloat = floats ? 8 : 0
             let frame = CGRect(x: area.midX - width / 2 + beside, y: window.maxY - height, width: width - 2 * beside, height: height + (floats ? -beside : corner))
             let offered = ProposedViewSize(width: frame.width, height: min(detents[detent], frame.height))
             card(frame, offered, floats ? .sheet : .card, corner, glass: floats ? 0.82 : 1, &pass,
@@ -196,10 +197,11 @@ public struct PresentationDetent: Hashable, Sendable {
     public static let medium = PresentationDetent(kind: .medium), large = PresentationDetent(kind: .large)
     public static func height(_ height: CGFloat) -> PresentationDetent { PresentationDetent(kind: .height(height)) }
     public static func fraction(_ fraction: CGFloat) -> PresentationDetent { PresentationDetent(kind: .fraction(fraction)) }
-    func height(_ room: CGFloat) -> CGFloat {
+    /// Above the safe area of a window that is `window` high down to there.
+    func height(_ room: CGFloat, _ window: CGFloat) -> CGFloat {
         let most = max(room - 10, 0)
         return switch kind {
-        case .medium: (room / 2).rounded()
+        case .medium: min((window * 0.505).rounded(), most)
         case .large: most
         case .height(let height): min(max(height, 0), most)
         case .fraction(let fraction): min(max(room * fraction, 0), most)

@@ -152,6 +152,9 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     var animation: Animation?
     /// What is shown over the window, the latest last.
     var presented: [PresentedItem] = []
+    var isWindowCovered: Bool {
+        presented.contains { if case .menu = $0.presentation.kind { false } else { true } }
+    }
     /// Whether a text field has the focus.
     private(set) var isEditingText = false
     private var afterUpdate: [() -> Void] = []

@@ -9,8 +9,12 @@ public struct Font: Hashable, Sendable {
     var size: CGFloat
     var weight = Weight.regular
     var isItalic = false
+    /// The engine has no rounded font and none with serifs: they are the default one.
+    var design = Design.default
 
-    public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font { Font(size: size, weight: weight ?? .regular) }
+    public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font {
+        Font(size: size, weight: weight ?? .regular, design: design ?? .default)
+    }
     /// The sizes of iOS at the default text size.
     public static func system(_ style: TextStyle, design: Design? = nil, weight: Weight? = nil) -> Font {
         var font: Font
@@ -28,6 +32,7 @@ public struct Font: Hashable, Sendable {
         case .caption2: font = Font(size: 11)
         }
         if let weight { font.weight = weight }
+        if let design { font.design = design }
         return font
     }
     public static let largeTitle = system(.largeTitle), title = system(.title), title2 = system(.title2), title3 = system(.title3)
@@ -38,16 +43,19 @@ public struct Font: Hashable, Sendable {
     public func bold() -> Font { weight(.bold) }
     public func italic() -> Font { var font = self; font.isItalic = true; return font }
     public func monospacedDigit() -> Font { self }
-    public func monospaced() -> Font { self }
+    public func monospaced() -> Font { var font = self; font.design = .monospaced; return font }
 
     /// The value of the engine's `font` attribute.
     var attribute: String {
+        let family = design == .monospaced ? "monospace" : "system"
         let name = switch weight {
-        case .ultraLight, .thin, .light, .regular: "system"
-        case .medium: "system-medium"
-        case .semibold: "system-semibold"
-        case .bold, .heavy, .black: "system-bold"
+        case .ultraLight, .thin, .light, .regular: family
+        case .medium: "\(family)-medium"
+        case .semibold: "\(family)-semibold"
+        case .bold, .heavy, .black: "\(family)-bold"
         }
+        // Only the system's font has slanted names.
+        guard design != .monospaced else { return "\(name) \(Double(size))" }
         return "\(name)\(isItalic ? "-italic" : "") \(Double(size))"
     }
 }
@@ -64,6 +72,7 @@ public struct Text: View, Equatable {
     var text: String
     var font: Font?
     var weight: Font.Weight?
+    var design: Font.Design?
     var color: Color?
     var isItalic = false, isUnderlined = false, isStruckThrough = false
 
@@ -82,6 +91,8 @@ public struct Text: View, Equatable {
     nonisolated public func foregroundStyle(_ color: Color) -> Text { with { $0.color = color } }
     nonisolated public func foregroundColor(_ color: Color?) -> Text { with { $0.color = color } }
     nonisolated public func monospacedDigit() -> Text { self }
+    nonisolated public func monospaced(_ isActive: Bool = true) -> Text { fontDesign(isActive ? .monospaced : nil) }
+    nonisolated public func fontDesign(_ design: Font.Design?) -> Text { with { $0.design = design } }
 
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { LeafNode(view, context) { TextItem($0) } }
@@ -134,6 +145,7 @@ extension View {
         var font = node.view.font ?? node.environment.font ?? .body
         if let weight = node.view.weight ?? node.environment.fontWeight { font.weight = weight }
         if node.view.isItalic { font.isItalic = true }
+        if let design = node.view.design ?? node.environment.fontDesign { font.design = design }
         return font
     }
     private var text: String {

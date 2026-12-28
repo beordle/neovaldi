@@ -41,7 +41,7 @@ struct SymbolDrawing: Equatable {
         "printer.dotmatrix.filled.and.paper": "printer", "square.2.layers.3d.top.filled": "layers", "square.2.layers.3d": "layers",
         "square.stack.3d.down.right": "layers", "square.and.arrow.up.on.square": "share", "square.and.arrow.down.on.square": "download",
         "exclamationmark.bubble": "chat", "arrow.up.doc": "document", "doc.zipper": "archive",
-        "cursorarrow": "cursor", "cursorarrow.and.square.on.square.dashed": "cursor", "scissors": "scissors", "rotate.3d": "rotateCube",
+        "cursorarrow": "cursor", "cursorarrow.and.square.on.square.dashed": "selection", "scissors": "scissors", "rotate.3d": "orbit",
         "exclamationmark.shield": "shieldAlert", "gauge.with.dots.needle.50percent": "gauge", "hare": "hare", "tortoise": "tortoise",
         "thermometer.sun": "thermometer", "arrow.down.to.line.compact": "arrowToLine", "square.on.square.intersection.dashed": "duplicate",
     ]
@@ -72,6 +72,16 @@ extension SymbolDrawing {
 
     /// What a filled symbol is made of: closed parts are filled, what lies inside of one is drawn on it, and the rest are lines.
     struct Parts: Equatable { var filled = "", lines = "", onTop = "" }
+    /// Those whose lines do not tell what is to be filled.
+    private static let filledIcons = [
+        "printer": Parts(filled: "R 7 3.5 10 2 0.5 R 3.5 8 17 8.5 2 R 7 12.5 10 8 1.5", onTop: "M6 16.8 L6 11.6 L18 11.6 L18 16.8 M9.5 15 L14.5 15 M9.5 18 L14.5 18"),
+    ]
+    /// Whether there is a filled one of an icon, which `symbolVariant(.fill)` has to know: a cross stays a cross.
+    var hasFill: Bool {
+        guard let outline = iconOutlines[icon], !["search", "sliders", "scissors", "checklist", "wifi", "antenna", "swap", "orbit"].contains(icon) else { return false }
+        return icon == "house" || outline.contains { "ORZ".contains($0) }
+    }
+    static func parts(of icon: String, _ outline: String) -> Parts { filledIcons[icon] ?? parts(outline) }
     static func parts(_ outline: String) -> Parts {
         var single: [String] = []
         for token in outline.split(separator: " ") {
@@ -167,7 +177,7 @@ public struct Image: View, Equatable {
         return dimensions.height * 0.82
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        guard let symbol = SymbolDrawing(systemName: node.view.systemName), let outline = iconOutlines[symbol.icon] else {
+        guard let symbol = SymbolDrawing(systemName: node.view.systemName)?.with(node.environment.symbolVariants), let outline = iconOutlines[symbol.icon] else {
             // As on iOS: nothing is drawn, and the log says why.
             if Self.missing.insert(node.view.systemName).inserted { print("No symbol named '\(node.view.systemName)' found") }
             return
@@ -175,7 +185,7 @@ public struct Image: View, Equatable {
         let bounds = CGRect(origin: .zero, size: frame.size), side = min(frame.width, frame.height)
         let tint = ForegroundStyle()._resolve(in: node.environment).paint.color, color = tint.css
         // What is drawn on a filled part has to be seen on it.
-        let onTop = tint.isLight ? "rgba(0, 0, 0, 0.75)" : "white"
+        let onTop = tint.isLight || node.environment.colorScheme == .dark ? "rgba(0, 0, 0, 0.75)" : "white"
         let weight = (node.environment.fontWeight ?? node.environment.font?.weight ?? .regular).rawValue
         let line = side * (weight > Font.Weight.medium.rawValue ? 0.1 : 0.075)
         func shape(_ purpose: String, _ path: Path, stroke: String?, fill: String? = nil, width: CGFloat) {
@@ -192,7 +202,7 @@ public struct Image: View, Equatable {
         }
         guard let plate = symbol.plate else {
             if symbol.isFilled {
-                let parts = SymbolDrawing.parts(outline)
+                let parts = SymbolDrawing.parts(of: symbol.icon, outline)
                 shape("icon", SymbolDrawing.path(parts.filled, in: bounds), stroke: color, fill: color, width: line)
                 if !parts.lines.isEmpty { shape("lines", SymbolDrawing.path(parts.lines, in: bounds), stroke: color, width: line) }
                 if !parts.onTop.isEmpty { shape("onTop", SymbolDrawing.path(parts.onTop, in: bounds), stroke: onTop, width: line) }
@@ -204,6 +214,38 @@ public struct Image: View, Equatable {
         shape("icon", SymbolDrawing.path(outline, in: bounds.insetBy(dx: side * 0.22, dy: side * 0.22)), stroke: symbol.isFilled ? onTop : color, width: line)
     }
 }
+
+/// What is made of a symbol whose name does not say it.
+public struct SymbolVariants: Hashable, Sendable {
+    var isFilled = false, isSlashed = false
+    var plate: SymbolDrawing.Plate?
+    public static let none = SymbolVariants(), fill = SymbolVariants(isFilled: true), slash = SymbolVariants(isSlashed: true)
+    public static let circle = SymbolVariants(plate: .circle), square = SymbolVariants(plate: .square)
+    public var fill: SymbolVariants { joined(with: .fill) }
+    public var slash: SymbolVariants { joined(with: .slash) }
+    public var circle: SymbolVariants { joined(with: .circle) }
+    public var square: SymbolVariants { joined(with: .square) }
+    func joined(with other: SymbolVariants) -> SymbolVariants {
+        SymbolVariants(isFilled: isFilled || other.isFilled, isSlashed: isSlashed || other.isSlashed, plate: other.plate ?? plate)
+    }
+}
+extension SymbolDrawing {
+    func with(_ variants: SymbolVariants) -> SymbolDrawing {
+        var symbol = self
+        symbol.plate = plate ?? variants.plate
+        symbol.isSlashed = isSlashed || variants.isSlashed
+        symbol.isFilled = isFilled || variants.isFilled && (symbol.plate != nil || hasFill)
+        return symbol
+    }
+}
+private enum SymbolVariantsKey: EnvironmentKey { static let defaultValue = SymbolVariants.none }
+extension EnvironmentValues { public var symbolVariants: SymbolVariants { get { self[SymbolVariantsKey.self] } set { self[SymbolVariantsKey.self] = newValue } } }
+private struct SymbolVariantModifier: ViewModifier {
+    let variant: SymbolVariants
+    @Environment(\.symbolVariants) private var around
+    func body(content: Content) -> some View { content.environment(\.symbolVariants, variant == .none ? .none : around.joined(with: variant)) }
+}
+extension View { nonisolated public func symbolVariant(_ variant: SymbolVariants) -> some View { modifier(SymbolVariantModifier(variant: variant)) } }
 
 private enum ImageScaleKey: EnvironmentKey { static let defaultValue = Image.Scale.medium }
 extension EnvironmentValues { public var imageScale: Image.Scale { get { self[ImageScaleKey.self] } set { self[ImageScaleKey.self] = newValue } } }

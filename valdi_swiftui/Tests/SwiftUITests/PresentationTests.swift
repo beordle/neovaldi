@@ -21,7 +21,7 @@ import Testing
         screen.send("onTap", to: "open")
         #expect(screen.texts == ["open", "close"])
         // It floats, a pane of glass over the lower half of the window.
-        #expect(screen.panes == [CGRect(x: 8, y: 200, width: 184, height: 192)])
+        #expect(screen.panes == [CGRect(x: 8, y: 198, width: 184, height: 194)])
         #expect(screen.backend.animated.contains("LiquidGlassView.translationY"))
         screen.send("onTap", to: "close")
         #expect(screen.texts == ["open"])
@@ -95,5 +95,30 @@ import Testing
         #expect(screen.texts == ["Material", "PLA", "PLA", "ABS"])
         screen.send("onTap", to: "ABS")
         #expect(screen.texts == ["Material", "ABS"])
+    }
+    /// Only what can be used has the tint: behind a sheet it is gray, in it and behind a menu it is not.
+    @Test func theTintLosesItsColorBehindASheet() {
+        struct Page: View {
+            @State var shows = false
+            var body: some View {
+                VStack {
+                    Button("open") { shows = true }
+                    Text(verbatim: "accent").foregroundStyle(Color.accentColor)
+                    Text(verbatim: "tint").foregroundStyle(.tint)
+                    Text(verbatim: "blue").foregroundStyle(Color.blue)
+                }.sheet(isPresented: $shows) { VStack { Text(verbatim: "inside").foregroundStyle(.tint); Button("close") { shows = false } } }.tint(.red)
+            }
+        }
+        let screen = Screen { Page() }
+        func color(_ text: String) -> [Int] {
+            let css = screen.all.first { $0.attributes["value"] as? String == text }!.attributes["color"] as! String
+            return css.dropFirst(5).split(separator: ",").prefix(3).map { Int($0.trimmingCharacters(in: .whitespaces))! }
+        }
+        let before = ["accent", "tint", "blue"].map(color)
+        #expect(Set(before[0]).count > 1 && Set(before[1]).count > 1)
+        screen.send("onTap", to: "open")
+        #expect(Set(color("accent")).count == 1 && Set(color("tint")).count == 1 && color("blue") == before[2] && color("inside") == before[1])
+        screen.send("onTap", to: "close")
+        #expect(["accent", "tint", "blue"].map(color) == before)
     }
 }
