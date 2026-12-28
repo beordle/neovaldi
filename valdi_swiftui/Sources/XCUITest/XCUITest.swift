@@ -92,7 +92,9 @@ import XCTest
         perform("rest")
         guard var node = there() else { return nil }
         guard let window = try? Page.shared.ask("size", as: Page.Size.self) else { return nil }
-        for _ in 0..<12 where !node.isHittableNow {
+        let visible = CGRect(x: 0, y: 0, width: window.w, height: window.h)
+        // Of one at the edge a touch reaches a part, but not the middle.
+        for _ in 0..<12 where !node.isHittableNow || !visible.contains(node.middle) {
             let middle = node.middle
             if middle.y < 80 || middle.y > window.h - 80 {
                 perform("wheel", ["x": window.w / 2, "y": window.h * 0.7, "by": max(-260, min(260, middle.y - window.h * 0.6)), "sideways": 0])
