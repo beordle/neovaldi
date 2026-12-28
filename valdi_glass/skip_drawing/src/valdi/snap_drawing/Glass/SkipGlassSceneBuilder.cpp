@@ -1621,6 +1621,9 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
         _scene.push_quad(q);
     };
 
+    // A ShapeLayer paints its fill and its stroke whether it has a colour for them or not.
+    const auto isInvisible = [&](const SkPaint& paint) { return gradientOf(paint) == nullptr && paint.getAlphaf() <= 0.0f; };
+
     for (const auto& cmd : picture.commands()) {
         State& state = stack.back();
         switch (cmd.kind) {
@@ -1658,9 +1661,11 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
                 break;
             }
             case SkipDrawOpKind::DrawRect:
+                if (isInvisible(cmd.paint)) break;
                 pushBox(state, spaceUnder(space, state.mat), SkMatrix::I(), cmd.rect, {}, squircleN, d.quadFlags, cmd.paint);
                 break;
             case SkipDrawOpKind::DrawPath: {
+                if (isInvisible(cmd.paint)) break;
                 SkPath p = cmd.path;
                 p.transform(state.mat);
                 if (p.simpleShape() != SkPath::SimpleShape::None) {

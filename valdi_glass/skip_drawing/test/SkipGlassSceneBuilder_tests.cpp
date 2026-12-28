@@ -800,5 +800,34 @@ TEST_F(SkipGlassSceneBuilderTests, AShapeIsFilledWithItsGradient) {
     EXPECT_NEAR(60.0f, g.y + g.line_y1, 0.01f);
 }
 
+// Two boxes, both clockwise, one in the other: all of it by the winding rule, a frame by the even-odd one.
+TEST_F(SkipGlassSceneBuilderTests, AShapeFilledEvenOddHasAHole) {
+    auto shape = makeLayer<ShapeLayer>(_resources);
+    shape->setFrame(Rect::makeXYWH(20, 20, 40, 40));
+    Path path;
+    path.addRect(Rect::makeXYWH(0, 0, 40, 40), true);
+    path.addRect(Rect::makeXYWH(10, 10, 20, 20), true);
+    shape->setPath(std::move(path));
+    shape->setFillColor(Color::red());
+    _content->addChild(shape);
+
+    // How much of the shape's middle, and of a place in the frame, is covered.
+    const auto covered = [&] {
+        const auto scene = build();
+        EXPECT_EQ(1u, scene.mono_sprites.size());
+        const auto& sprite = scene.mono_sprites.at(0);
+        const auto at = [&](float x, float y) {
+            const float u = sprite.u0 + (sprite.u1 - sprite.u0) * (x - sprite.x) / sprite.w;
+            const float v = sprite.v0 + (sprite.v1 - sprite.v0) * (y - sprite.y) / sprite.h;
+            const auto size = valdi_glass::TextAtlas::kAtlasSize;
+            return static_cast<int>(_atlas.pixels()[static_cast<size_t>(v * size) * size + static_cast<size_t>(u * size)]);
+        };
+        return std::make_pair(at(40, 40), at(25, 40));
+    };
+    EXPECT_EQ(std::make_pair(255, 255), covered());
+    shape->setFillsEvenOdd(true);
+    EXPECT_EQ(std::make_pair(0, 255), covered());
+}
+
 } // namespace
 } // namespace snap::drawing
