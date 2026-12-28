@@ -298,6 +298,51 @@ export class HoloCard extends Component<HoloCardViewModel> {
   }
 }
 
+const INK: GlassEffectPackage = { id: 2699661231, animated: false, reducedMotionTime: 0, senses: 2 };
+const INK_STROKE = ['tick', 'line', 'ring'] as const;
+
+export interface InkParams {
+  /** 墨色; #1B2350 unless given. */
+  color?: string;
+  /** 写什么: 打勾, 划掉, 圈起来; tick unless given. */
+  stroke?: 'tick' | 'line' | 'ring';
+  /** 写到哪了, 0 to 1; 1 unless given. */
+  written?: number;
+  /** 多湿, 0 to 1; 0 unless given. */
+  wet?: number;
+  /** 笔尖多宽，点, 0.5 to 20; 3.4 unless given. */
+  nib?: number;
+  /** 灯往右, -1 to 1; 0 unless given. */
+  lightX?: number;
+  /** 灯往下, -1 to 1; 0 unless given. */
+  lightY?: number;
+}
+
+export interface InkViewModel extends GlassEffectViewModel, InkParams {}
+
+/** That no parameter has the name of something every effect takes. */
+export type InkOwnNames = Distinct<Extract<keyof InkParams, keyof GlassEffectViewModel>>;
+
+/** A stroke of a pen that is written, shines while it is wet, and dries into the paper: a tick, a line through something, or a ring round it. */
+export class Ink extends Component<InkViewModel> {
+  onRender(): void {
+    const { children, color = '#1B2350', stroke = 'tick', written = 1, wet = 0, nib = 3.4, lightX = 0, lightY = 0, ...surface } = this.viewModel;
+    <GlassEffectSurface
+      {...surface}
+      effect={INK}
+      effectColor0={color}
+      effectParam4={INK_STROKE.indexOf(stroke)}
+      effectParam5={written}
+      effectParam6={wet}
+      effectParam7={nib}
+      effectParam8={lightX}
+      effectParam9={lightY}
+    >
+      <slot />
+    </GlassEffectSurface>;
+  }
+}
+
 const LIGHT_BURST: GlassEffectPackage = { id: 2473630838, animated: true, reducedMotionTime: 2, senses: 0 };
 
 export interface LightBurstParams {
@@ -330,6 +375,78 @@ export class LightBurst extends Component<LightBurstViewModel> {
       effectParam8={rays}
       effectParam9={sparks}
       effectParam10={burst}
+    >
+      <slot />
+    </GlassEffectSurface>;
+  }
+}
+
+const MATERIAL: GlassEffectPackage = { id: 3538210912, animated: false, reducedMotionTime: 0, senses: 2 };
+const MATERIAL_KIND = ['cotton', 'ceramic', 'metal', 'rubber', 'leather', 'velvet', 'foil'] as const;
+
+export interface MaterialParams {
+  /** What it shows: it covers the effect, and is cut where it reaches past it. Clear until it has loaded. */
+  image?: GlassEffectImage;
+  /** 颜色; #EFE9DC unless given. */
+  color?: string;
+  /** 材质: 棉纸, 陶瓷, 拉丝金属, 软胶, 皮革, 丝绒, 镭射箔; cotton unless given. */
+  kind?: 'cotton' | 'ceramic' | 'metal' | 'rubber' | 'leather' | 'velvet' | 'foil';
+  /** 圆角，点, 0 to 400; 24 unless given. */
+  radius?: number;
+  /** 边有多圆，点, 0.5 to 200; 6 unless given. */
+  edge?: number;
+  /** 四周留给影子的地方，点, 0 to 80; 24 unless given. */
+  room?: number;
+  /** 高出多少，点；负的是凹进去, -20 to 40; 6 unless given. */
+  lift?: number;
+  /** 灯往右, -1 to 1; 0 unless given. */
+  lightX?: number;
+  /** 灯往下, -1 to 1; 0 unless given. */
+  lightY?: number;
+  /** 按下多少, 0 to 1; 0 unless given. */
+  pressed?: number;
+  /** 按在哪，离中心多少点, -2000 to 2000; 0 unless given. */
+  toX?: number;
+  /** 按在哪，离中心多少点, -2000 to 2000; 0 unless given. */
+  toY?: number;
+  /** 手指从哪划来，离中心多少点, -2000 to 2000; 0 unless given. */
+  fromX?: number;
+  /** 手指从哪划来，离中心多少点, -2000 to 2000; 0 unless given. */
+  fromY?: number;
+  /** 缝线, 0 to 1; 0 unless given. */
+  stitched?: number;
+  /** 图案凸起多少；负的是压进去, -2 to 2; -1 unless given. */
+  marked?: number;
+}
+
+export interface MaterialViewModel extends GlassEffectViewModel, MaterialParams {}
+
+/** That no parameter has the name of something every effect takes. */
+export type MaterialOwnNames = Distinct<Extract<keyof MaterialParams, keyof GlassEffectViewModel>>;
+
+/** A slab, a pit or a knob of a real material under one lamp: cotton paper, ceramic, brushed metal, soft rubber, leather, velvet or foil. */
+export class Material extends Component<MaterialViewModel> {
+  onRender(): void {
+    const { children, image, color = '#EFE9DC', kind = 'cotton', radius = 24, edge = 6, room = 24, lift = 6, lightX = 0, lightY = 0, pressed = 0, toX = 0, toY = 0, fromX = 0, fromY = 0, stitched = 0, marked = -1, ...surface } = this.viewModel;
+    <GlassEffectSurface
+      {...surface}
+      effect={MATERIAL}
+      images={[image]}
+      effectColor0={color}
+      effectParam4={MATERIAL_KIND.indexOf(kind)}
+      effectParam5={radius}
+      effectParam6={edge}
+      effectParam7={room}
+      effectParam8={lift}
+      effectParam9={lightX}
+      effectParam10={lightY}
+      effectParam11={pressed}
+      effectParam12={toX}
+      effectParam13={toY}
+      effectParam14={fromX}
+      effectParam15={fromY}
+      effectParam16={stitched}
+      effectParam17={marked}
     >
       <slot />
     </GlassEffectSurface>;

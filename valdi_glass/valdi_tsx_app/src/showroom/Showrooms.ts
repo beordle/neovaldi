@@ -23,6 +23,7 @@ export const SHOWROOMS = [
   { name: 'cards', label: '炫光卡包', icon: 'star' },
   { name: 'stickers', label: '泡泡贴纸', icon: 'smile' },
   { name: 'treasures', label: '藏品', icon: 'star' },
+  { name: 'materials', label: '材质', icon: 'layers' },
   { name: 'workbench', label: '工作台', icon: 'list' },
 ] as const satisfies readonly ShowroomEntry[];
 

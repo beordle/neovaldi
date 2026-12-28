@@ -1,7 +1,7 @@
 // node tools/visual/wall_smoke.mjs <baseUrl> <outDir> [play...]
 //
-// Tries the plays of `?screen=wall`, `?screen=sites`, `?screen=cards`, `?screen=stickers` and
-// `?screen=treasures`, and the way from one screen to another,
+// Tries the plays of `?screen=wall`, `?screen=sites`, `?screen=cards`, `?screen=stickers`,
+// `?screen=treasures` and `?screen=materials`, and the way from one screen to another,
 // each in a page of its own, with a finger, and checks what the accessibility mirror then holds. A
 // picture is left in <outDir> at every step. Names after <outDir> run those alone. Exits with 1 if any fails.
 import { sleep, trySections } from './smoke_lib.mjs';
@@ -254,8 +254,28 @@ const treasures = {
   },
 };
 
+const materials = {
+  材质: async (s, step) => {
+    await step('all');
+    await s.tap('丝绒，细看');
+    const card = centre(await s.find('丝绒卡片'));
+    await s.press(card[0] - 90, card[1] - 40);
+    await slide(s, [card[0] - 90, card[1] - 40], [card[0] + 90, card[1] + 20]);
+    await step('stroked');
+    await s.release();
+    await s.tap('丝绒开关，开');
+    await step('switched', () => s.find('丝绒开关，关'));
+  },
+  混搭: async (s, step) => {
+    await s.tap('写首页文案，没做');
+    await step('written', () => s.find('写首页文案，做完了'));
+    await s.tap('喜欢');
+    await step('liked', () => s.find('喜欢了'));
+  },
+};
+
 const chosen = plays => only.filter(name => name in plays);
-for (const [screen, plays] of Object.entries({ wall, sites, cards, stickers, treasures, console: switching })) {
+for (const [screen, plays] of Object.entries({ wall, sites, cards, stickers, treasures, materials, console: switching })) {
   if (only.length === 0 || chosen(plays).length > 0) {
     await trySections(`${screen}_smoke`, plays, { baseUrl, outDir: `${outDir}/${screen}`, frameMs: 120, screen, only: chosen(plays) });
   }

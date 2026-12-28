@@ -213,7 +213,7 @@ export type { GlassAnimatedEffectViewModel, GlassEffectImage, GlassEffectViewMod
 export { Foil } from './GlassFoil';
 export type { FoilViewModel } from './GlassFoil';
 export type { FoilPattern } from './GlassFoilPattern';
-export { CardPack, Crystal, Dissolve, FluidGradient, Gem, HoloCard, LightBurst, Minted, Pouch, PuffySticker } from './GlassEffects.generated';
+export { CardPack, Crystal, Dissolve, FluidGradient, Gem, HoloCard, Ink, LightBurst, Material, Minted, Pouch, PuffySticker } from './GlassEffects.generated';
 export type {
   CardPackParams,
   CardPackViewModel,
@@ -227,8 +227,12 @@ export type {
   GemViewModel,
   HoloCardParams,
   HoloCardViewModel,
+  InkParams,
+  InkViewModel,
   LightBurstParams,
   LightBurstViewModel,
+  MaterialParams,
+  MaterialViewModel,
   MintedParams,
   MintedViewModel,
   PouchParams,

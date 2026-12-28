@@ -26,7 +26,7 @@ export abstract class PlayStage extends LiquidPage<PlayStageState> {
   protected abstract readonly tabs: readonly PlayTab[];
   protected abstract renderPlay(play: number, viewModel: LiquidDropsViewModel): void;
 
-  private onPlay = (play: number): void => this.setState({ play });
+  protected readonly onPlay = (play: number): void => this.setState({ play });
 
   protected header(): LiquidPageHeader {
     return { title: this.title, bodyHeight: BODY_HEIGHT };

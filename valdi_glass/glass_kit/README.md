@@ -110,6 +110,8 @@ export class SaveBar extends Component<SaveBarViewModel> {
 | `FluidGradientViewModel`、`FluidGradientParams` | `GlassAnimatedEffectViewModel` + 特效自己的参数：`color1` 到 `color5`、`distortion`、`swirl`（0 到 1） |
 | `PuffyStickerViewModel`、`PuffyStickerParams` | `GlassEffectViewModel` + `image`（剪好的图，四周留空）、`image2`（浮雕：红绿是朝向，蓝是高度）和 `gloss`、`lift`、`fold`、`foldAngle`（弧度）、`hollow`、`gleam`，除角度外都是 0 到 1 |
 | `PouchViewModel`、`PouchParams` | `GlassEffectViewModel` + `image`（任意一张图，铺满整个包）、`puff`（0 是平面原图，1 是卡包，可放进动画）、`foil`（烫印，0 到 1）、`crimp`（封口宽度）、`torn`（0 到 1）、`seed`（褶皱）、`color`（图片透明处的颜色） |
+| `MaterialViewModel`、`MaterialParams` | `GlassEffectViewModel` + `kind`（`cotton`、`ceramic`、`metal`、`rubber`、`leather`、`velvet`、`foil`）、`color`、`image`（印在上面的字或图案，按透明度）、`marked`（印多深，负的是压进去）、`radius`、`edge`（边有多圆）、`lift`（高出多少，负的是凹槽）、`room`（四周留给影子的地方）、`lightX` / `lightY`（灯在哪，-1 到 1）、`pressed`、`toX` / `toY`、`fromX` / `fromY`（手指按在哪、从哪划来，从中心算）、`stitched`（缝线） |
+| `InkViewModel`、`InkParams` | `GlassEffectViewModel` + `stroke`（`tick`、`line`、`ring`）、`written`（写到哪，0 到 1）、`wet`（多湿，0 到 1）、`nib`（笔尖宽度）、`color`、`lightX` / `lightY` |
 | `MintedViewModel`、`MintedParams` | `GlassAnimatedEffectViewModel` + `image`（嵌进正面的釉，透明处露出金属）、`image2`（浮雕：红是正面的高度，绿是背面的）、`shape`（`round`、`petal`、`shield`、`hexagon`、`card`）、`thickness`、`gloss`（釉面光泽）、`brushed`（拉丝）和下面三个共有的 |
 | `CrystalViewModel`、`CrystalParams` | `GlassAnimatedEffectViewModel` + `image`（封在里面的图）、`image2`（内雕在同一层的字，按透明度）、`thickness`、`bevel`（倒角）和三个共有的 |
 | `GemViewModel`、`GemParams` | `GlassAnimatedEffectViewModel` + `fire`（火彩，0 到 1）和三个共有的。共有的是：`turnX`、`turnY`（转多少度，可以一直转下去）、`rank`（0 到 3 四种材质，可放进动画，新材质会扫过去）、`sway`（自己晃多少度） |
@@ -247,6 +249,20 @@ export class SaveBar extends Component<SaveBarViewModel> {
 ```tsx
 <PuffySticker width={120} height={120} image={art} image2={relief} fold={0.3} foldAngle={-0.8} />;
 ```
+
+### `Material`
+
+特效包 `effects/material`：一块真实的材质，可以是卡片、按钮，`lift` 为负时是凹槽，`edge` 等于半径时是圆钮。viewModel：`MaterialViewModel`。
+
+同一页的材质要给同一个 `lightX`、`lightY`，它们才像在同一盏灯下；影子也朝同一个方向落。影子画在自己的框里，所以框要比看到的东西每边大 `room`。它不自己动，静止时不要新帧。不收触摸：按下时把 `pressed` 和手指的位置给它，软胶会陷，丝绒会留下一道痕迹，金属和陶瓷不变形。
+
+```tsx
+<Material kind="leather" color="#7A4526" width={330} height={214} stitched={1} image={word} marked={-1.4} />;
+```
+
+### `Ink`
+
+特效包 `effects/ink`：一笔墨。viewModel：`InkViewModel`。`written` 从 0 动到 1 是写出来，`wet` 从 1 动到 0 是干掉。
 
 ### `Minted`
 

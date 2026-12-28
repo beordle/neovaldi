@@ -178,18 +178,6 @@ bool TouchDispatcher::captureCandidates(const TouchEvent& event,
     return true;
 }
 
-// Whether a wheel recognizer among `gestureRecognizers` takes the turn of the wheel `event` carries.
-static bool hasWheelTaker(const std::vector<Valdi::Ref<GestureRecognizer>>& gestureRecognizers,
-                          const TouchEvent& event) {
-    for (const auto& gestureRecognizer : gestureRecognizers) {
-        auto wheelGestureRecognizer = Valdi::castOrNull<WheelGestureRecognizer>(gestureRecognizer);
-        if (wheelGestureRecognizer != nullptr && wheelGestureRecognizer->takes(event)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 void TouchDispatcher::captureNearestWheelCandidate(
     const TouchEvent& event,
     const Valdi::Ref<Layer>& rootLayer,
@@ -200,21 +188,9 @@ void TouchDispatcher::captureNearestWheelCandidate(
         hitLayers.clear();
     }
 
-    if (!hasWheelTaker(underPointer, event)) {
-        if (hitLayers.empty()) {
-            hitLayers.emplace_back(rootLayer);
-        }
-        Valdi::Ref<Layer> searchedChild;
-        for (auto it = hitLayers.rbegin(); it != hitLayers.rend(); ++it) {
-            auto nearest = findWheelCandidate(event, rootLayer, *it, searchedChild);
-            if (nearest != nullptr) {
-                underPointer.emplace_back(std::move(nearest));
-                break;
-            }
-            searchedChild = *it;
-        }
-    }
-
+    // Only dispatch wheel events to scroll containers actually under the pointer.
+    // Walking sideways into sibling subtrees causes wheel events over one pane (e.g. an empty
+    // landing page or a chat pane at its scroll limit) to hijack unrelated sibling panes like a sidebar.
     for (auto& gestureRecognizer : underPointer) {
         // The others under the pointer have nothing to do with a wheel, and would stay candidates.
         if (Valdi::castOrNull<WheelGestureRecognizer>(gestureRecognizer) != nullptr &&

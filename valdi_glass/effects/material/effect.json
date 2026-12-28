@@ -1,0 +1,24 @@
+{
+  "name": "material",
+  "summary": "A slab, a pit or a knob of a real material under one lamp: cotton paper, ceramic, brushed metal, soft rubber, leather, velvet or foil",
+  "inputs": ["image", "tilt"],
+  "params": {
+    "kind": { "type": "choice", "default": "cotton", "options": { "cotton": "棉纸", "ceramic": "陶瓷", "metal": "拉丝金属", "rubber": "软胶", "leather": "皮革", "velvet": "丝绒", "foil": "镭射箔" }, "label": "材质" },
+    "color": { "type": "color", "default": "#EFE9DC", "label": "颜色" },
+    "radius": { "type": "float", "default": 24, "min": 0, "max": 400, "label": "圆角，点" },
+    "edge": { "type": "float", "default": 6, "min": 0.5, "max": 200, "label": "边有多圆，点" },
+    "room": { "type": "float", "default": 24, "min": 0, "max": 80, "label": "四周留给影子的地方，点" },
+    "lift": { "type": "float", "default": 6, "min": -20, "max": 40, "label": "高出多少，点；负的是凹进去" },
+    "lightX": { "type": "float", "default": 0, "min": -1, "max": 1, "label": "灯往右" },
+    "lightY": { "type": "float", "default": 0, "min": -1, "max": 1, "label": "灯往下" },
+    "pressed": { "type": "float", "default": 0, "min": 0, "max": 1, "label": "按下多少" },
+    "toX": { "type": "float", "default": 0, "min": -2000, "max": 2000, "label": "按在哪，离中心多少点" },
+    "toY": { "type": "float", "default": 0, "min": -2000, "max": 2000, "label": "按在哪，离中心多少点" },
+    "fromX": { "type": "float", "default": 0, "min": -2000, "max": 2000, "label": "手指从哪划来，离中心多少点" },
+    "fromY": { "type": "float", "default": 0, "min": -2000, "max": 2000, "label": "手指从哪划来，离中心多少点" },
+    "stitched": { "type": "float", "default": 0, "min": 0, "max": 1, "label": "缝线" },
+    "marked": { "type": "float", "default": -1, "min": -2, "max": 2, "label": "图案凸起多少；负的是压进去" }
+  },
+  "animated": false,
+  "preview": { "size": [330, 220] }
+}

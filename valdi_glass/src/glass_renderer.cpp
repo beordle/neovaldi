@@ -485,7 +485,9 @@ private:
             enc.blit_texture(src_tex, 0, dst_mip, 0, px_w, px_h);
         }
 
-#if defined(__ANDROID__) || defined(VALDI_GLASS_MOBILE_PROFILE)
+        // Always build a strictly monotonic downsample pyramid (mip 0 = sharp, mip 1 = 1/2, mip 2 = 1/4, mip 3 = 1/8)
+        // on every platform so variableBlur / progressive blur sweeps blur radius continuously without
+        // upsampled heavy-blur pollution in mip 1/2 (which caused sharp-over-blur ghosting on Web/macOS).
         const RhiTextureHandle* mip_views =
             (dst_mip.id == rt_bg_mip_.id) ? rt_bg_mip_views_ :
             ((dst_mip.id == rt_overlay_mip_.id) ? rt_overlay_mip_views_ : nullptr);
@@ -511,22 +513,6 @@ private:
             if (r3.valid()) enc.blit_texture_region(rt_eighth_, 0, dst_mip, 3, r3.x, r3.y, r3.width, r3.height);
             else            enc.blit_texture(rt_eighth_,        0, dst_mip, 3, rt_eighth_.width, rt_eighth_.height);
         }
-#else
-        RhiRect r1 = use_roi ? scale_blur_roi(roi, rt_half_.width,   rt_half_.height,   1, 16) : RhiRect{};
-        RhiRect r2 = use_roi ? scale_blur_roi(roi, rt_qtr_.width,    rt_qtr_.height,    2, 12) : RhiRect{};
-        RhiRect r3 = use_roi ? scale_blur_roi(roi, rt_eighth_.width, rt_eighth_.height, 3,  8) : RhiRect{};
-        run_blur_pass(enc, RhiShaderId::BlurDown, src_tex,    rt_half_,   1.5f, r1);
-        run_blur_pass(enc, RhiShaderId::BlurDown, rt_half_,   rt_qtr_,    2.2f, r2);
-        run_blur_pass(enc, RhiShaderId::BlurDown, rt_qtr_,    rt_eighth_, 2.5f, r3);
-        run_blur_pass(enc, RhiShaderId::BlurUp,   rt_eighth_, rt_blur2_,  2.2f, r2);
-        run_blur_pass(enc, RhiShaderId::BlurUp,   rt_blur2_,  rt_blur1_,  1.4f, r1);
-        if (r1.valid()) enc.blit_texture_region(rt_blur1_,  0, dst_mip, 1, r1.x, r1.y, r1.width, r1.height);
-        else            enc.blit_texture(rt_blur1_,         0, dst_mip, 1, rt_blur1_.width, rt_blur1_.height);
-        if (r2.valid()) enc.blit_texture_region(rt_blur2_,  0, dst_mip, 2, r2.x, r2.y, r2.width, r2.height);
-        else            enc.blit_texture(rt_blur2_,         0, dst_mip, 2, rt_blur2_.width, rt_blur2_.height);
-        if (r3.valid()) enc.blit_texture_region(rt_eighth_, 0, dst_mip, 3, r3.x, r3.y, r3.width, r3.height);
-        else            enc.blit_texture(rt_eighth_,        0, dst_mip, 3, rt_eighth_.width, rt_eighth_.height);
-#endif
     }
 
     static void hash_bytes(uint64_t& h, const void* ptr, size_t len) {
@@ -2007,14 +1993,10 @@ private:
     // (present_final_texture), given the plan's Damage steps.
     // ---------------------------------------------------------------------------------------
 
-#if defined(__ANDROID__) || defined(VALDI_GLASS_MOBILE_PROFILE)
-    // This profile's pyramids are only downsampled. The plan is told so
-    // (FramePlanInputs::down_only_pyramid) and names that chain; this is not a second copy
-    // of the decision, only of which profile the renderer was built for.
+    // Monotonic downsample-only pyramid on all platforms so variableBlur / progressive blur
+    // sweeps smoothly from mip 0 (sharp) -> mip 1 (1/2) -> mip 2 (1/4) -> mip 3 (1/8)
+    // without upsampled heavy blur polluting mip 1/2.
     static constexpr bool kDownOnlyPyramid = true;
-#else
-    static constexpr bool kDownOnlyPyramid = false;
-#endif
     static constexpr uint32_t kFrameLostAll = kFrameLostPyramids | kFrameLostJfaFields | kFrameLostLayers;
 
     static RhiRect rect_of_step(const FramePlanStep& st) {

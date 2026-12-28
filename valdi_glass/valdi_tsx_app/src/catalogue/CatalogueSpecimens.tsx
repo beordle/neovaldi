@@ -61,6 +61,9 @@ import {
   PouchSpecimen,
   PUFFY_STICKER_SPECIMEN_HEIGHT,
   PuffyStickerSpecimen,
+  InkSpecimen,
+  MATERIAL_SPECIMEN_HEIGHT,
+  MaterialSpecimen,
   TREASURE_SPECIMEN_HEIGHT,
   TreasureSpecimen,
   CARD_PACK_SPECIMEN_HEIGHT,
@@ -205,6 +208,20 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <PuffyStickerSpecimen />;
+    },
+  },
+  Material: {
+    height: MATERIAL_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <MaterialSpecimen />;
+    },
+  },
+  Ink: {
+    height: MATERIAL_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <InkSpecimen />;
     },
   },
   Minted: {

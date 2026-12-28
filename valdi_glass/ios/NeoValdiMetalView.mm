@@ -424,31 +424,76 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
                 });
                 return Valdi::Value::undefined();
             });
+        struct CachedIosRootVm {
+            std::string lastJson;
+            std::string lastDictJson;
+            bool hasLastJson = false;
+            Valdi::Ref<Valdi::ValueMap> parsedMap;
+            Valdi::Value parsedDict;
+            valdi_glass::host::SafeArea lastSafeArea{};
+            float lastKeyboardInset = -1.0f;
+            float lastEditingFieldBottom = -1.0f;
+            Valdi::Shared<Valdi::ValueConvertible> cachedVm;
+        };
+        auto vmCache = std::make_shared<CachedIosRootVm>();
+        const SurfaceMetrics initMetrics = [self currentMetrics];
+        const double initialWidthPts = static_cast<double>(initMetrics.widthPts);
+        const double initialHeightPts = static_cast<double>(initMetrics.heightPts);
         spec = RootSpec{
             Valdi::StringCache::getGlobal().makeString(rootStr),
-            [rootJsonPtr, directDictationPtr, onEventFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
+            [rootJsonPtr, directDictationPtr, vmCache, initialWidthPts, initialHeightPts, onEventFn](const SurfaceMetrics& metrics) -> Valdi::Shared<Valdi::ValueConvertible> {
                 struct VM : public Valdi::ValueConvertible {
                     Valdi::Value value;
                     explicit VM(Valdi::Value v) : value(std::move(v)) {}
                     Valdi::Value toValue() override { return value; }
                 };
-                auto map = Valdi::makeShared<Valdi::ValueMap>();
-                if (rootJsonPtr && !rootJsonPtr->empty()) {
-                    auto parsed = Valdi::jsonToValue(std::string_view(*rootJsonPtr));
-                    if (parsed && parsed.value().isMap()) {
-                        const auto& parsedMap = parsed.value().getMapRef();
-                        if (parsedMap != nullptr) {
-                            for (const auto& entry : *parsedMap) {
-                                (*map)[entry.first] = entry.second;
-                            }
+                const std::string curJson = rootJsonPtr ? *rootJsonPtr : std::string();
+                const std::string curDict = directDictationPtr ? *directDictationPtr : std::string();
+                const bool jsonChanged = !vmCache->hasLastJson || curJson != vmCache->lastJson || curDict != vmCache->lastDictJson;
+                const bool insetsChanged =
+                    metrics.safeArea.top != vmCache->lastSafeArea.top ||
+                    metrics.safeArea.right != vmCache->lastSafeArea.right ||
+                    metrics.safeArea.bottom != vmCache->lastSafeArea.bottom ||
+                    metrics.safeArea.left != vmCache->lastSafeArea.left ||
+                    metrics.keyboardInset != vmCache->lastKeyboardInset ||
+                    metrics.editingFieldBottom != vmCache->lastEditingFieldBottom;
+                if (!jsonChanged && !insetsChanged && vmCache->cachedVm != nullptr) {
+                    return vmCache->cachedVm;
+                }
+                if (jsonChanged) {
+                    vmCache->lastJson = curJson;
+                    vmCache->lastDictJson = curDict;
+                    vmCache->hasLastJson = true;
+                    vmCache->parsedMap = nullptr;
+                    if (!curJson.empty()) {
+                        auto parsed = Valdi::jsonToValue(std::string_view(curJson));
+                        if (parsed && parsed.value().isMap()) {
+                            vmCache->parsedMap = parsed.value().getMapRef();
                         }
+                    }
+                    vmCache->parsedDict = Valdi::Value::undefined();
+                    if (!curDict.empty()) {
+                        auto parsedDict = Valdi::jsonToValue(std::string_view(curDict));
+                        if (parsedDict && parsedDict.value().isMap()) {
+                            vmCache->parsedDict = parsedDict.value();
+                        }
+                    }
+                }
+                auto map = Valdi::makeShared<Valdi::ValueMap>();
+                if (vmCache->parsedMap != nullptr) {
+                    for (const auto& entry : *vmCache->parsedMap) {
+                        (*map)[entry.first] = entry.second;
                     }
                 }
                 if (map->find(STRING_LITERAL("platform")) == map->end()) {
                     (*map)[STRING_LITERAL("platform")] = Valdi::Value(STRING_LITERAL("ios"));
                 }
-                (*map)[STRING_LITERAL("initialViewportWidth")] = Valdi::Value(static_cast<double>(metrics.widthPts));
-                (*map)[STRING_LITERAL("viewportHeight")] = Valdi::Value(static_cast<double>(metrics.heightPts));
+                if (map->find(STRING_LITERAL("initialViewportWidth")) == map->end()) {
+                    (*map)[STRING_LITERAL("initialViewportWidth")] = Valdi::Value(initialWidthPts);
+                }
+                if (map->find(STRING_LITERAL("viewportHeight")) == map->end()) {
+                    (*map)[STRING_LITERAL("viewportHeight")] = Valdi::Value(initialHeightPts);
+                }
                 if (metrics.safeArea.top > 0.0f) (*map)[STRING_LITERAL("safeAreaTop")] = Valdi::Value(static_cast<double>(metrics.safeArea.top));
                 if (metrics.safeArea.right > 0.0f) (*map)[STRING_LITERAL("safeAreaRight")] = Valdi::Value(static_cast<double>(metrics.safeArea.right));
                 if (metrics.safeArea.bottom > 0.0f) (*map)[STRING_LITERAL("safeAreaBottom")] = Valdi::Value(static_cast<double>(metrics.safeArea.bottom));
@@ -458,14 +503,15 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
                     (*map)[STRING_LITERAL("keyboardVisible")] = Valdi::Value(true);
                 }
                 (*map)[STRING_LITERAL("editingFieldBottom")] = Valdi::Value(static_cast<double>(metrics.editingFieldBottom));
-                if (directDictationPtr && !directDictationPtr->empty()) {
-                    auto parsedDict = Valdi::jsonToValue(std::string_view(*directDictationPtr));
-                    if (parsedDict && parsedDict.value().isMap()) {
-                        (*map)[STRING_LITERAL("dictation")] = parsedDict.value();
-                    }
+                if (!vmCache->parsedDict.isNullOrUndefined()) {
+                    (*map)[STRING_LITERAL("dictation")] = vmCache->parsedDict;
                 }
                 (*map)[STRING_LITERAL("onEvent")] = Valdi::Value(onEventFn);
-                return Valdi::makeShared<VM>(Valdi::Value(map));
+                vmCache->lastSafeArea = metrics.safeArea;
+                vmCache->lastKeyboardInset = metrics.keyboardInset;
+                vmCache->lastEditingFieldBottom = metrics.editingFieldBottom;
+                vmCache->cachedVm = Valdi::makeShared<VM>(Valdi::Value(map));
+                return vmCache->cachedVm;
             },
         };
     }

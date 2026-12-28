@@ -42,6 +42,8 @@ public:
 
     static sk_sp<SkTypeface> MakeFromFile(const char* path, int ttcIndex = 0, const char* overrideFamily = nullptr);
     static sk_sp<SkTypeface> MakeFromData(sk_sp<SkData> data, int ttcIndex = 0, const char* overrideFamily = nullptr);
+    static sk_sp<SkTypeface> MakeFromCTFont(const void* ctFontRef, std::string familyName, SkFontStyle style);
+    static sk_sp<SkTypeface> MakeWebSystemFont(std::string familyName, SkFontStyle style);
 
     bool isValid() const;
     uint32_t uniqueID() const { return _uniqueId; }

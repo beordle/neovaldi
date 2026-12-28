@@ -5,6 +5,9 @@ import { FoilPattern } from 'glass_kit/src/GlassFoilPattern';
 import { GlassMotion } from 'glass_kit/src/GlassMotion';
 import { Aurora, IceSheet, LightBeam, LiquidGlass, OpticalImage, OpticalView } from 'glass_kit/src/GlassSurface';
 import { Component, StatefulComponent } from 'valdi_core/src/Component';
+import { InkTodo, TODO_HEIGHT } from '../../materials/MaterialControls';
+import { MaterialPiece } from '../../materials/MaterialPiece';
+import { CARD, MATERIALS } from '../../materials/Materials';
 import { Turn } from '../../treasures/TreasureGeometry';
 import { SIZES, Treasure } from '../../treasures/Treasures';
 import { TreasureView } from '../../treasures/TreasureView';
@@ -85,6 +88,46 @@ export class PouchSpecimen extends StatefulComponent<{}, { torn: number }> {
     <view width="100%" height={POUCH_SPECIMEN_HEIGHT} justifyContent="center" alignItems="center" accessibilityLabel="撕开或合上" onTap={this.onTap}>
       <Pouch width={120} height={180} torn={this.state.torn} image={SITES[3].picture} />
     </view>;
+  }
+}
+
+export const MATERIAL_SPECIMEN_HEIGHT = 216;
+const KINDS = Object.values(MATERIALS);
+const LAMP = { x: -0.1, y: 0 };
+/** What is on this page is laid out by its middle, under a lamp that stays where it is. */
+class OnTable extends Component {
+  onRender(): void {
+    <view width="100%" height={MATERIAL_SPECIMEN_HEIGHT} justifyContent="center" alignItems="center" borderRadius={20} backgroundColor="#CFCAC3">
+      <layout {...CARD}>
+        <slot />
+      </layout>
+    </view>;
+  }
+}
+
+/** A card that is of the next material at every tap. */
+export class MaterialSpecimen extends StatefulComponent<{}, { shown: number }> {
+  state = { shown: 1 };
+
+  private onTap = (): void => this.setState({ shown: (this.state.shown + 1) % KINDS.length });
+
+  onRender(): void {
+    const { kind, name, card, mark, ...look } = KINDS[this.state.shown];
+    <OnTable>
+      <view {...CARD} accessibilityLabel={`${name}，换一种材质`} onTap={this.onTap}>
+        <MaterialPiece {...CARD} kind={kind} color={card} image={mark} marked={look.marked} radius={look.radius} edge={look.edge} stitched={look.stitched} lift={8} lamp={LAMP} />
+      </view>
+    </OnTable>;
+  }
+}
+
+export class InkSpecimen extends Component {
+  onRender(): void {
+    const { cotton } = MATERIALS;
+    <OnTable>
+      <MaterialPiece {...CARD} kind="cotton" color={cotton.card} radius={cotton.radius} edge={cotton.edge} lift={8} lamp={LAMP} />
+      <InkTodo text="点一下，划掉它" left={24} top={(CARD.height - TODO_HEIGHT) / 2} width={CARD.width - 48} lamp={LAMP} />
+    </OnTable>;
   }
 }
 

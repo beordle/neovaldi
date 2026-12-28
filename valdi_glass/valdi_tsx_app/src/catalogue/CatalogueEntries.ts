@@ -121,6 +121,8 @@ export const COMPONENT_ENTRIES = [
   component('FluidGradient', 'surface', '特效包：五种颜色互相流动，玻璃会折射它', 'FluidGradientViewModel', 'FluidGradientParams', 'GlassAnimatedEffectViewModel', 'GlassEffectViewModel'),
   component('Dissolve', 'surface', '特效包：图片烧成碎块散去，露出另一张', 'DissolveViewModel', 'DissolveParams', 'GlassEffectImage'),
   component('PuffySticker', 'surface', '特效包：鼓起来的软胶贴纸，能从边上揭开', 'PuffyStickerViewModel', 'PuffyStickerParams'),
+  component('Material', 'surface', '特效包：棉纸、陶瓷、金属、软胶、皮革、丝绒、箔', 'MaterialViewModel', 'MaterialParams'),
+  component('Ink', 'surface', '特效包：一笔墨，写时湿亮，干了渗进纸里', 'InkViewModel', 'InkParams'),
   component('Minted', 'surface', '特效包：把图铸成有厚度的金属徽章或卡片', 'MintedViewModel', 'MintedParams'),
   component('Crystal', 'surface', '特效包：把一张图封进厚水晶，光逐面折射', 'CrystalViewModel', 'CrystalParams'),
   component('Gem', 'surface', '特效包：切面宝石，光在里面来回反射', 'GemViewModel', 'GemParams'),

@@ -1,0 +1,16 @@
+{
+  "name": "ink",
+  "summary": "A stroke of a pen that is written, shines while it is wet, and dries into the paper: a tick, a line through something, or a ring round it",
+  "inputs": ["tilt"],
+  "params": {
+    "stroke": { "type": "choice", "default": "tick", "options": { "tick": "打勾", "line": "划掉", "ring": "圈起来" }, "label": "写什么" },
+    "color": { "type": "color", "default": "#1B2350", "label": "墨色" },
+    "written": { "type": "float", "default": 1, "min": 0, "max": 1, "label": "写到哪了" },
+    "wet": { "type": "float", "default": 0, "min": 0, "max": 1, "label": "多湿" },
+    "nib": { "type": "float", "default": 3.4, "min": 0.5, "max": 20, "label": "笔尖多宽，点" },
+    "lightX": { "type": "float", "default": 0, "min": -1, "max": 1, "label": "灯往右" },
+    "lightY": { "type": "float", "default": 0, "min": -1, "max": 1, "label": "灯往下" }
+  },
+  "animated": false,
+  "preview": { "size": [120, 120] }
+}

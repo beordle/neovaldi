@@ -25,6 +25,10 @@
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#include <CoreGraphics/CoreGraphics.h>
+#include <CoreText/CoreText.h>
+#endif
 #endif
 #include <algorithm>
 #include <atomic>
@@ -368,6 +372,26 @@ bool Encode(SkWStream* dst, const SkPixmap& src, const Options&) {
 // ============================================================================
 // 3. FreeType 2 Zero-Skia SkTypeface + SkFont + SkFontMgr (Variable Font + CJK!)
 // ============================================================================
+using SkipWebMeasureGlyphFn = float (*)(uint32_t codepoint, float pixelSize, int weight);
+using SkipWebRasterizeGlyphFn = bool (*)(uint32_t codepoint,
+                                         float pixelSize,
+                                         int weight,
+                                         int* outW,
+                                         int* outH,
+                                         int* outBearingX,
+                                         int* outBearingY,
+                                         uint8_t** outAlpha,
+                                         size_t* outAlphaLen);
+
+static SkipWebMeasureGlyphFn g_webMeasureGlyphFn = nullptr;
+static SkipWebRasterizeGlyphFn g_webRasterizeGlyphFn = nullptr;
+
+extern "C" void skip_set_web_system_font_callbacks(SkipWebMeasureGlyphFn measureFn,
+                                                   SkipWebRasterizeGlyphFn rasterFn) {
+    g_webMeasureGlyphFn = measureFn;
+    g_webRasterizeGlyphFn = rasterFn;
+}
+
 struct SkipFtFaceImpl {
     std::mutex mutex;
     FT_Library lib = nullptr;
@@ -375,10 +399,24 @@ struct SkipFtFaceImpl {
     int lastPixelSizeQ6 = -1;
     bool isVarFont = false;
     int appliedWeight = 400;
+    bool webSystemFont = false;
+    int webWeight = 400;
+    std::unordered_map<SkUnichar, SkGlyphID> webUniToGlyph;
+    std::vector<SkUnichar> webGlyphToUni; // index = glyphId - 1
+    std::unordered_map<uint64_t, float> webAdvanceCache;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    CTFontRef ctFont = nullptr;
+    CTFontRef ctSizedFont = nullptr;
+    float ctLastSize = -1.0f;
+#endif
 
     ~SkipFtFaceImpl() {
         if (face) FT_Done_Face(face);
         if (lib) FT_Done_FreeType(lib);
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+        if (ctSizedFont) CFRelease(ctSizedFont);
+        if (ctFont) CFRelease(ctFont);
+#endif
     }
 
     void ensurePixelSizeLocked(SkScalar size) {
@@ -388,6 +426,19 @@ struct SkipFtFaceImpl {
             lastPixelSizeQ6 = q6;
         }
     }
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    CTFontRef ctFontAtSizeLocked(float size) {
+        if (!ctFont) return nullptr;
+        const float clamped = std::max(1.0f, size);
+        if (!ctSizedFont || std::fabs(ctLastSize - clamped) > 0.01f) {
+            if (ctSizedFont) CFRelease(ctSizedFont);
+            ctSizedFont = CTFontCreateCopyWithAttributes(ctFont, clamped, nullptr, nullptr);
+            ctLastSize = clamped;
+        }
+        return ctSizedFont ? ctSizedFont : ctFont;
+    }
+#endif
 };
 
 static SkFontStyle styleFromFtFace(FT_Face face, std::optional<SkFontStyle> overrideStyle = std::nullopt) {
@@ -452,7 +503,32 @@ SkTypeface::SkTypeface(sk_sp<SkData> fontData, int ttcIndex, std::string familyN
 SkTypeface::~SkTypeface() = default;
 
 bool SkTypeface::isValid() const {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (_ft && _ft->ctFont != nullptr) return true;
+#endif
+    if (_ft && _ft->webSystemFont) return true;
     return _ft && _ft->face != nullptr;
+}
+
+sk_sp<SkTypeface> SkTypeface::MakeWebSystemFont(std::string familyName, SkFontStyle style) {
+    auto tf = sk_make_sp<SkTypeface>(nullptr, 0, std::move(familyName), style);
+    tf->_ft->webSystemFont = true;
+    tf->_ft->webWeight = style.weight();
+    return tf;
+}
+
+sk_sp<SkTypeface> SkTypeface::MakeFromCTFont(const void* ctFontRef, std::string familyName, SkFontStyle style) {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (!ctFontRef) return nullptr;
+    auto tf = sk_make_sp<SkTypeface>(nullptr, 0, std::move(familyName), style);
+    tf->_ft->ctFont = static_cast<CTFontRef>(CFRetain(ctFontRef));
+    return tf;
+#else
+    (void)ctFontRef;
+    (void)familyName;
+    (void)style;
+    return nullptr;
+#endif
 }
 
 sk_sp<SkTypeface> SkTypeface::MakeFromData(sk_sp<SkData> data, int ttcIndex, const char* overrideFamily) {
@@ -484,12 +560,28 @@ sk_sp<SkTypeface> SkTypeface::MakeFromFile(const char* path, int ttcIndex, const
 }
 
 int SkTypeface::getUnitsPerEm() const {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (_ft && _ft->ctFont) {
+        unsigned upem = CTFontGetUnitsPerEm(_ft->ctFont);
+        return upem > 0 ? static_cast<int>(upem) : 1000;
+    }
+#endif
     if (!_ft || !_ft->face) return 1000;
     std::lock_guard<std::mutex> lk(_ft->mutex);
     return _ft->face->units_per_EM > 0 ? static_cast<int>(_ft->face->units_per_EM) : 1000;
 }
 
 sk_sp<SkData> SkTypeface::copyTableData(SkFontTableTag tag) const {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (_ft && _ft->ctFont) {
+        CFDataRef cf = CTFontCopyTable(_ft->ctFont, static_cast<CTFontTableTag>(tag), kCTFontTableOptionNoOptions);
+        if (!cf) return nullptr;
+        const CFIndex len = CFDataGetLength(cf);
+        sk_sp<SkData> out = (len > 0) ? SkData::MakeWithCopy(CFDataGetBytePtr(cf), static_cast<size_t>(len)) : nullptr;
+        CFRelease(cf);
+        return out;
+    }
+#endif
     if (!_ft || !_ft->face) return nullptr;
     std::lock_guard<std::mutex> lk(_ft->mutex);
     FT_ULong len = 0;
@@ -522,6 +614,34 @@ int SkTypeface::getVariationDesignPosition(SkFontArguments::VariationPosition::C
 }
 
 SkGlyphID SkTypeface::unicharToGlyph(SkUnichar uni) const {
+    if (_ft && _ft->webSystemFont && uni > 0) {
+        std::lock_guard<std::mutex> lk(_ft->mutex);
+        auto it = _ft->webUniToGlyph.find(uni);
+        if (it != _ft->webUniToGlyph.end()) return it->second;
+        if (_ft->webGlyphToUni.size() >= 65534) return 0;
+        SkGlyphID gid = static_cast<SkGlyphID>(_ft->webGlyphToUni.size() + 1);
+        _ft->webGlyphToUni.push_back(uni);
+        _ft->webUniToGlyph[uni] = gid;
+        return gid;
+    }
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (_ft && _ft->ctFont && uni >= 0) {
+        UniChar u16[2];
+        CGGlyph glyphs[2] = {0, 0};
+        CFIndex len = 0;
+        if (uni <= 0xFFFF) {
+            u16[0] = static_cast<UniChar>(uni);
+            len = 1;
+        } else {
+            uint32_t v = static_cast<uint32_t>(uni) - 0x10000u;
+            u16[0] = static_cast<UniChar>(0xD800u + (v >> 10));
+            u16[1] = static_cast<UniChar>(0xDC00u + (v & 0x3FFu));
+            len = 2;
+        }
+        CTFontGetGlyphsForCharacters(_ft->ctFont, u16, glyphs, len);
+        return static_cast<SkGlyphID>(glyphs[0]);
+    }
+#endif
     if (!_ft || !_ft->face || uni < 0) return 0;
     std::lock_guard<std::mutex> lk(_ft->mutex);
     return static_cast<SkGlyphID>(FT_Get_Char_Index(_ft->face, static_cast<FT_ULong>(uni)));
@@ -529,6 +649,20 @@ SkGlyphID SkTypeface::unicharToGlyph(SkUnichar uni) const {
 
 void SkTypeface::unicharsToGlyphs(const SkUnichar uni[], int count, SkGlyphID glyphs[]) const {
     if (!glyphs || count <= 0) return;
+    if (_ft && _ft->webSystemFont && uni) {
+        for (int i = 0; i < count; ++i) {
+            glyphs[i] = unicharToGlyph(uni[i]);
+        }
+        return;
+    }
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (_ft && _ft->ctFont && uni) {
+        for (int i = 0; i < count; ++i) {
+            glyphs[i] = unicharToGlyph(uni[i]);
+        }
+        return;
+    }
+#endif
     if (!_ft || !_ft->face || !uni) {
         std::memset(glyphs, 0, static_cast<size_t>(count) * sizeof(SkGlyphID));
         return;
@@ -547,6 +681,59 @@ void SkTypeface::getGlyphMetrics(SkScalar textSize,
                                  SkScalar widths[],
                                  SkRect bounds[]) const {
     if (count <= 0 || !glyphs) return;
+    if (_ft && _ft->webSystemFont) {
+        std::lock_guard<std::mutex> lk(_ft->mutex);
+        const uint32_t sizeQ2 = static_cast<uint32_t>(std::clamp(static_cast<int>(std::round(textSize * 4.0f)), 1, 65535));
+        for (int i = 0; i < count; ++i) {
+            const SkGlyphID gid = glyphs[i];
+            float adv = textSize;
+            if (gid > 0 && static_cast<size_t>(gid - 1) < _ft->webGlyphToUni.size()) {
+                const SkUnichar uni = _ft->webGlyphToUni[gid - 1];
+                const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(uni)) << 16) | sizeQ2;
+                auto it = _ft->webAdvanceCache.find(key);
+                if (it != _ft->webAdvanceCache.end()) {
+                    adv = it->second;
+                } else {
+                    if (g_webMeasureGlyphFn) {
+                        const float measured = g_webMeasureGlyphFn(static_cast<uint32_t>(uni), textSize, _ft->webWeight);
+                        if (measured > 0.0f) adv = measured;
+                    }
+                    _ft->webAdvanceCache[key] = adv;
+                }
+            } else {
+                adv = 0.0f;
+            }
+            if (widths) widths[i] = adv;
+            if (bounds) bounds[i] = SkRect::MakeXYWH(0.0f, -textSize * 0.88f, adv, textSize * 1.12f);
+        }
+        return;
+    }
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (_ft && _ft->ctFont) {
+        std::lock_guard<std::mutex> lk(_ft->mutex);
+        CTFontRef f = _ft->ctFontAtSizeLocked(textSize);
+        std::vector<CGGlyph> cgGlyphs(static_cast<size_t>(count));
+        for (int i = 0; i < count; ++i) cgGlyphs[i] = static_cast<CGGlyph>(glyphs[i]);
+        if (widths) {
+            std::vector<CGSize> adv(static_cast<size_t>(count));
+            CTFontGetAdvancesForGlyphs(f, kCTFontOrientationHorizontal, cgGlyphs.data(), adv.data(), count);
+            for (int i = 0; i < count; ++i) widths[i] = static_cast<SkScalar>(adv[i].width);
+        }
+        if (bounds) {
+            std::vector<CGRect> rects(static_cast<size_t>(count));
+            CTFontGetBoundingRectsForGlyphs(f, kCTFontOrientationHorizontal, cgGlyphs.data(), rects.data(), count);
+            for (int i = 0; i < count; ++i) {
+                const CGRect& r = rects[i];
+                bounds[i] = SkRect::MakeXYWH(
+                    static_cast<SkScalar>(r.origin.x),
+                    static_cast<SkScalar>(-(r.origin.y + r.size.height)),
+                    static_cast<SkScalar>(r.size.width),
+                    static_cast<SkScalar>(r.size.height));
+            }
+        }
+        return;
+    }
+#endif
     if (!_ft || !_ft->face) {
         for (int i = 0; i < count; ++i) {
             if (widths) widths[i] = textSize * 0.5f;
@@ -577,6 +764,48 @@ void SkTypeface::getGlyphMetrics(SkScalar textSize,
 }
 
 SkScalar SkTypeface::getFontMetrics(SkScalar textSize, SkFontMetrics* metrics) const {
+    if (_ft && _ft->webSystemFont) {
+        const SkScalar asc = -textSize * 0.88f;
+        const SkScalar desc = textSize * 0.24f;
+        const SkScalar leading = 0.0f;
+        if (metrics) {
+            *metrics = SkFontMetrics{};
+            metrics->fAscent = asc;
+            metrics->fDescent = desc;
+            metrics->fTop = asc;
+            metrics->fBottom = desc;
+            metrics->fLeading = leading;
+            metrics->fUnderlineThickness = std::max(1.0f, textSize * 0.06f);
+            metrics->fUnderlinePosition = textSize * 0.12f;
+            metrics->fFlags |= SkFontMetrics::kUnderlineThicknessIsValid_Flag |
+                               SkFontMetrics::kUnderlinePositionIsValid_Flag;
+        }
+        return (desc - asc) + leading;
+    }
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (_ft && _ft->ctFont) {
+        std::lock_guard<std::mutex> lk(_ft->mutex);
+        CTFontRef f = _ft->ctFontAtSizeLocked(textSize);
+        SkScalar asc = -static_cast<SkScalar>(CTFontGetAscent(f));
+        SkScalar desc = static_cast<SkScalar>(CTFontGetDescent(f));
+        asc = std::max(asc, -textSize * 0.96f);
+        desc = std::min(desc, textSize * 0.26f);
+        SkScalar leading = std::max(0.0f, static_cast<SkScalar>(CTFontGetLeading(f)));
+        if (metrics) {
+            *metrics = SkFontMetrics{};
+            metrics->fAscent = asc;
+            metrics->fDescent = desc;
+            metrics->fTop = asc;
+            metrics->fBottom = desc;
+            metrics->fLeading = leading;
+            metrics->fUnderlineThickness = std::max(1.0f, static_cast<SkScalar>(CTFontGetUnderlineThickness(f)));
+            metrics->fUnderlinePosition = -static_cast<SkScalar>(CTFontGetUnderlinePosition(f));
+            metrics->fFlags |= SkFontMetrics::kUnderlineThicknessIsValid_Flag |
+                               SkFontMetrics::kUnderlinePositionIsValid_Flag;
+        }
+        return (desc - asc) + leading;
+    }
+#endif
     if (!_ft || !_ft->face) {
         if (metrics) {
             *metrics = SkFontMetrics{};
@@ -616,6 +845,76 @@ SkScalar SkTypeface::getFontMetrics(SkScalar textSize, SkFontMetrics* metrics) c
 
 bool SkTypeface::rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, SkipRasterizedGlyph& out) const {
     out = SkipRasterizedGlyph{};
+    if (_ft && _ft->webSystemFont) {
+        if (glyphId == 0 || pixelSize <= 0.5f || !g_webRasterizeGlyphFn) return false;
+        SkUnichar uni = 0;
+        int weight = 400;
+        {
+            std::lock_guard<std::mutex> lk(_ft->mutex);
+            if (static_cast<size_t>(glyphId - 1) >= _ft->webGlyphToUni.size()) return false;
+            uni = _ft->webGlyphToUni[glyphId - 1];
+            weight = _ft->webWeight;
+        }
+        int w = 0, h = 0, bx = 0, by = 0;
+        uint8_t* alphaBuf = nullptr;
+        size_t alphaLen = 0;
+        if (!g_webRasterizeGlyphFn(static_cast<uint32_t>(uni), pixelSize, weight, &w, &h, &bx, &by, &alphaBuf, &alphaLen)) {
+            if (alphaBuf) std::free(alphaBuf);
+            return false;
+        }
+        out.width = w;
+        out.height = h;
+        out.bearingX = bx;
+        out.bearingY = by;
+        if (alphaBuf && alphaLen > 0) {
+            out.alpha.assign(alphaBuf, alphaBuf + alphaLen);
+        }
+        if (alphaBuf) std::free(alphaBuf);
+        return true;
+    }
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (_ft && _ft->ctFont) {
+        if (glyphId == 0 || pixelSize <= 0.5f) return false;
+        std::lock_guard<std::mutex> lk(_ft->mutex);
+        CTFontRef f = _ft->ctFontAtSizeLocked(pixelSize);
+        CGGlyph g = static_cast<CGGlyph>(glyphId);
+        CGRect bbox = CTFontGetBoundingRectsForGlyphs(f, kCTFontOrientationHorizontal, &g, nullptr, 1);
+        if (bbox.size.width <= 0.01 || bbox.size.height <= 0.01) {
+            out.width = out.height = 0;
+            return true;
+        }
+        const int x0 = static_cast<int>(std::floor(bbox.origin.x)) - 1;
+        const int y0 = static_cast<int>(std::floor(bbox.origin.y)) - 1;
+        const int x1 = static_cast<int>(std::ceil(bbox.origin.x + bbox.size.width)) + 1;
+        const int y1 = static_cast<int>(std::ceil(bbox.origin.y + bbox.size.height)) + 1;
+        const int w = std::max(1, x1 - x0);
+        const int h = std::max(1, y1 - y0);
+        out.width = w;
+        out.height = h;
+        out.bearingX = x0;
+        out.bearingY = y1;
+        out.alpha.assign(static_cast<size_t>(w * h), 0);
+
+        CGContextRef ctx = CGBitmapContextCreate(
+            out.alpha.data(),
+            static_cast<size_t>(w),
+            static_cast<size_t>(h),
+            8,
+            static_cast<size_t>(w),
+            nullptr,
+            kCGImageAlphaOnly);
+        if (!ctx) return false;
+        CGContextSetAllowsAntialiasing(ctx, true);
+        CGContextSetShouldAntialias(ctx, true);
+        CGContextSetAllowsFontSmoothing(ctx, false);
+        CGContextSetShouldSmoothFonts(ctx, false);
+        CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
+        CGPoint pos = CGPointMake(static_cast<CGFloat>(-x0), static_cast<CGFloat>(-y0));
+        CTFontDrawGlyphs(f, &g, &pos, 1, ctx);
+        CGContextRelease(ctx);
+        return true;
+    }
+#endif
     if (!_ft || !_ft->face || glyphId == 0 || pixelSize <= 0.5f) return false;
     std::lock_guard<std::mutex> lk(_ft->mutex);
     _ft->ensurePixelSizeLocked(pixelSize);
@@ -785,11 +1084,56 @@ std::vector<PreloadedFontBlob>& preloadedFontBlobs() {
     return s_blobs;
 }
 
+static int resolveTtcIndex(const sk_sp<SkData>& data, int ttcIndex) {
+    if (ttcIndex >= 0 || !data || data->isEmpty()) return std::max(0, ttcIndex);
+    int resolved = 0;
+    FT_Library tmpLib = nullptr;
+    if (FT_Init_FreeType(&tmpLib) == 0 && tmpLib) {
+        FT_Face probe = nullptr;
+        if (FT_New_Memory_Face(tmpLib, data->bytes(), static_cast<FT_Long>(data->size()), 0, &probe) == 0 && probe) {
+            const FT_Long numFaces = std::min<FT_Long>(probe->num_faces, 32);
+            int firstCjk = -1;
+            int scCjk = -1;
+            for (FT_Long i = 0; i < numFaces; ++i) {
+                FT_Face f = (i == 0) ? probe : nullptr;
+                if (i > 0) {
+                    if (FT_New_Memory_Face(tmpLib, data->bytes(), static_cast<FT_Long>(data->size()), i, &f) != 0) {
+                        f = nullptr;
+                    }
+                }
+                if (f) {
+                    FT_Select_Charmap(f, FT_ENCODING_UNICODE);
+                    if (FT_Get_Char_Index(f, 0x4E2D) != 0) {
+                        if (firstCjk < 0) firstCjk = static_cast<int>(i);
+                        if (f->family_name && std::strstr(f->family_name, "SC") != nullptr && scCjk < 0) {
+                            scCjk = static_cast<int>(i);
+                        }
+                    }
+                    if (i > 0) FT_Done_Face(f);
+                }
+            }
+            FT_Done_Face(probe);
+            if (scCjk >= 0) resolved = scCjk;
+            else if (firstCjk >= 0) resolved = firstCjk;
+        }
+        FT_Done_FreeType(tmpLib);
+    }
+    return resolved;
+}
+
+static std::vector<std::string>& preloadedWebSystemFamilies() {
+    static std::vector<std::string> families;
+    return families;
+}
+
 class SkipSystemFontMgr final : public SkFontMgr {
 public:
     SkipSystemFontMgr() {
         for (const auto& b : preloadedFontBlobs()) {
             addMemoryFontData(b.data, b.ttcIndex, b.canonicalName.c_str(), b.aliases);
+        }
+        for (const auto& webFam : preloadedWebSystemFamilies()) {
+            addWebSystemFamilyPublic(webFam.c_str(), {"PingFang SC", "Noto Sans CJK", "Noto Sans CJK SC", "Microsoft YaHei"});
         }
         // 1. Primary Latin / Variable UI System Font
 #if defined(__ANDROID__)
@@ -814,9 +1158,45 @@ public:
         addSystemFontFile("/System/Library/Fonts/Core/HelveticaNeue.ttc", 0, "HelveticaNeue",
                           {"helvetica", "Helvetica", "system", "sans-serif"});
         addSystemFontFile("/System/Library/Fonts/Core/Helvetica.ttc", 0, "HelveticaFallback", {});
-        addSystemFontFile("/System/Library/Fonts/LanguageSupport/PingFang.ttc", 2, "PingFang SC", {"Noto Sans CJK SC"});
-        addSystemFontFile("/System/Library/Fonts/LanguageSupport/PingFang.ttc", 0, "PingFang SC Fallback", {});
-        addSystemFontFile("/System/Library/Fonts/Core/PingFang.ttc", 2, "PingFang SC Core", {"Noto Sans CJK SC"});
+        // Native Apple CoreText PingFang SC (zero memory copy, full iOS 16..26+ CJK & weights!)
+        {
+            CTFontRef uiBase = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 16.0, nullptr);
+            if (uiBase) {
+                CFStringRef sample = CFSTR("中文测试");
+                CTFontRef cjkBase = CTFontCreateForString(uiBase, sample, CFRangeMake(0, CFStringGetLength(sample)));
+                if (cjkBase) {
+                    std::vector<sk_sp<SkTypeface>> faces;
+                    auto makeWeighted = [&](int skWeight, const char* pingFangName) {
+                        CTFontRef wf = nullptr;
+                        if (pingFangName) {
+                            CFStringRef nm = CFStringCreateWithCString(nullptr, pingFangName, kCFStringEncodingUTF8);
+                            if (nm) {
+                                wf = CTFontCreateWithName(nm, 16.0, nullptr);
+                                CFRelease(nm);
+                            }
+                        }
+                        if (!wf) wf = static_cast<CTFontRef>(CFRetain(cjkBase));
+                        auto tf = SkTypeface::MakeFromCTFont(wf, "PingFang SC", SkFontStyle(skWeight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant));
+                        CFRelease(wf);
+                        if (tf && tf->isValid()) faces.push_back(std::move(tf));
+                    };
+                    makeWeighted(SkFontStyle::kNormal_Weight, "PingFangSC-Regular");
+                    makeWeighted(SkFontStyle::kMedium_Weight, "PingFangSC-Medium");
+                    makeWeighted(SkFontStyle::kSemiBold_Weight, "PingFangSC-Semibold");
+                    makeWeighted(SkFontStyle::kBold_Weight, "PingFangSC-Semibold");
+                    if (!faces.empty()) {
+                        size_t idx = _families.size();
+                        auto set = sk_make_sp<SkipFontStyleSet>("PingFang SC", nullptr, 0, std::move(faces));
+                        _families.push_back({"PingFang SC", set});
+                        _aliasToIndex["pingfang sc"] = idx;
+                        _aliasToIndex["noto sans cjk sc"] = idx;
+                        _aliasToIndex["noto sans cjk"] = idx;
+                    }
+                    CFRelease(cjkBase);
+                }
+                CFRelease(uiBase);
+            }
+        }
         addSystemFontFile("/System/Library/Fonts/Core/AppleSymbols.ttf", 0, "Apple Symbols", {});
         addSystemFontFile("/System/Library/Fonts/Core/Menlo.ttc", 0, "Menlo", {"monospace"});
 #elif defined(__APPLE__)
@@ -890,6 +1270,43 @@ public:
         return SkTypeface::MakeFromFile(path, ttcIndex);
     }
 
+    void addWebSystemFamilyPublic(const char* canonicalName, const std::vector<std::string>& aliases) {
+        if (!canonicalName || !canonicalName[0]) return;
+        std::string key = lowerAscii(canonicalName);
+        if (_aliasToIndex.find(key) != _aliasToIndex.end()) return;
+        std::vector<sk_sp<SkTypeface>> faces = {
+            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kNormal_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant)),
+            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kMedium_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant)),
+            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kSemiBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant)),
+            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant)),
+        };
+        size_t idx = _families.size();
+        auto set = sk_make_sp<SkipFontStyleSet>(canonicalName, nullptr, 0, std::move(faces));
+        _families.push_back({canonicalName, set});
+        _aliasToIndex[key] = idx;
+        for (const auto& a : aliases) {
+            _aliasToIndex[lowerAscii(a.c_str())] = idx;
+        }
+    }
+
+    void addMemoryFontDataPublic(sk_sp<SkData> data,
+                                 int ttcIndex,
+                                 const char* canonicalName,
+                                 const std::vector<std::string>& aliases) {
+        addMemoryFontData(std::move(data), ttcIndex, canonicalName, aliases);
+    }
+
+    void addFontFileDynamic(const char* path,
+                            int ttcIndex,
+                            const char* canonicalName,
+                            const std::vector<std::string>& aliases) {
+        if (!path || !path[0] || !canonicalName || !canonicalName[0]) return;
+        auto data = mmapReadOnlyFile(path);
+        if (!data) return;
+        const int resolvedIndex = resolveTtcIndex(data, ttcIndex);
+        addMemoryFontData(std::move(data), resolvedIndex, canonicalName, aliases);
+    }
+
 private:
     struct FamilyEntry {
         std::string name;
@@ -946,8 +1363,43 @@ private:
 
 } // namespace
 
+static SkipSystemFontMgr* g_liveFontMgr = nullptr;
+
 sk_sp<SkFontMgr> SkFontMgr::MakeSkipSystemFontMgr() {
-    return sk_make_sp<SkipSystemFontMgr>();
+    auto mgr = sk_make_sp<SkipSystemFontMgr>();
+    g_liveFontMgr = mgr.get();
+    return mgr;
+}
+
+extern "C" void skip_register_font_file(const char* path,
+                                        int ttcIndex,
+                                        const char* canonicalName) {
+    if (!path || !path[0] || !canonicalName || !canonicalName[0]) return;
+    std::vector<std::string> aliases;
+    if (preloadedFontBlobs().empty() && g_liveFontMgr == nullptr) {
+        aliases = {"helvetica", "Helvetica", "system", "sans-serif", "SF Pro", "Arial", ".AppleSystemUIFont"};
+    } else if (std::strstr(canonicalName, "CJK") != nullptr || std::strstr(canonicalName, "SC") != nullptr) {
+        aliases = {"PingFang SC", "Noto Sans CJK", "Noto Sans CJK SC"};
+    }
+    if (g_liveFontMgr) {
+        g_liveFontMgr->addFontFileDynamic(path, ttcIndex, canonicalName, aliases);
+    } else {
+        auto data = mmapReadOnlyFile(path);
+        if (data) {
+            const int resolvedIndex = resolveTtcIndex(data, ttcIndex);
+            preloadedFontBlobs().push_back({std::move(data), resolvedIndex, canonicalName, std::move(aliases)});
+        }
+    }
+}
+
+extern "C" void skip_register_web_system_font(const char* canonicalName) {
+    if (!canonicalName || !canonicalName[0]) return;
+    std::vector<std::string> aliases = {"PingFang SC", "Noto Sans CJK", "Noto Sans CJK SC", "Microsoft YaHei"};
+    if (g_liveFontMgr) {
+        g_liveFontMgr->addWebSystemFamilyPublic(canonicalName, aliases);
+    } else {
+        preloadedWebSystemFamilies().emplace_back(canonicalName);
+    }
 }
 
 extern "C" void skip_register_memory_font(const uint8_t* bytes,
@@ -957,16 +1409,20 @@ extern "C" void skip_register_memory_font(const uint8_t* bytes,
     if (!bytes || length == 0 || !canonicalName) return;
     auto copy = SkData::MakeWithCopy(bytes, length);
     std::vector<std::string> aliases;
-    if (preloadedFontBlobs().empty()) {
+    if (preloadedFontBlobs().empty() && g_liveFontMgr == nullptr) {
         // First registered font becomes the default system UI Latin family
         aliases = {"helvetica", "Helvetica", "system", "sans-serif", "SF Pro", "Arial", ".AppleSystemUIFont"};
     } else if (std::strstr(canonicalName, "CJK") != nullptr || std::strstr(canonicalName, "SC") != nullptr) {
-        aliases = {"PingFang SC", "Noto Sans CJK"};
+        aliases = {"PingFang SC", "Noto Sans CJK", "Noto Sans CJK SC"};
     }
-    preloadedFontBlobs().push_back({
-        std::move(copy),
-        ttcIndex,
-        canonicalName,
-        std::move(aliases),
-    });
+    if (g_liveFontMgr) {
+        g_liveFontMgr->addMemoryFontDataPublic(std::move(copy), std::max(0, ttcIndex), canonicalName, aliases);
+    } else {
+        preloadedFontBlobs().push_back({
+            std::move(copy),
+            std::max(0, ttcIndex),
+            canonicalName,
+            std::move(aliases),
+        });
+    }
 }
