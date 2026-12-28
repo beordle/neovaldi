@@ -99,7 +99,7 @@ import Testing
     let backend = RecordingBackend()
     let session: HostingSession
     init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), @ViewBuilder _ view: @escaping () -> V) {
-        session = HostingSession(size: size, backend: backend, root: view)
+        session = HostingSession(size: size, backend: backend) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
         session.update()
     }
     var all: [RecordingBackend.Node] { backend.root!.all }

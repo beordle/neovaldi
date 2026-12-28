@@ -17,6 +17,8 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `Runtime/PropertyStorage.swift`：把 `@State` 这类属性接到它所在位置的存储上。
   - `Runtime/LayoutItem.swift`、`API/Stacks.swift`、`API/LayoutModifiers.swift`：布局。父级给建议尺寸，子级回答实际尺寸，和 SwiftUI 的规则一样；不用 flexbox，引擎拿到的都是算好的绝对位置。
   - `Runtime/Elements.swift`：和上一次的元素比较，只把变化编成 `valdi_glass_host/NativeTree.hpp` 定义的编辑指令。
+- **`Sources/CoreGraphics`**、**`Sources/UIKit`**：SwiftUI 的 App 直接用到的那部分：颜色、画图（记成步骤，由页面画出来）、`UIView`、点按和拖动手势。`UIViewRepresentable` 把它们放进 SwiftUI。
+- **`Sources/SceneKit`**：三维场景：节点、几何体、材质（含着色器片段）、灯、点选、动画、手指转动镜头。它只算出「画哪些网格、用什么参数」，交给 `UIKit/MeshRenderer.swift` 的 `_MeshRenderer`；网页上由 `valdi_glass/web/page_mesh_renderer.mjs` 用 WebGPU 画成一张图，引擎把这张图放在视图的位置。浏览器没有 WebGPU 时三维部分不画。
 - **`Sources/NeoValdiHost`**、**`Sources/CNeoValdi`**：和引擎之间的 C 接口。网页上由 `valdi_glass/web/page_native_app.mjs` 接起来。
 - **`web_system`**：Swift 在网页的 wasm 里缺的系统部分，单独一个包，只在为网页编译时用。`WebTasks` 让 Swift 的任务在网页的事件循环里轮流跑（网页只有一个线程，不许等待）；`Dispatch` 是同一条线程上的 `DispatchQueue`、定时器等，等不到结果的等待会带着说明停下；`FoundationNetworking` 是苹果开源的原版，传输由浏览器的 `fetch` 和 `WebSocket` 来做。检查：`tools/check_web_system.sh`。
 - **`Sources/Demo`**：示例应用。
@@ -27,6 +29,8 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
 swift test                       # Linux 或 macOS，不需要引擎
 valdi_swiftui/tools/stage_web.sh <输出目录>   # 编 Demo 并放进一份网页，需要 Swift 的 wasm SDK
 ```
+
+App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有三处不同：`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`；往 `UserDefaults` 里存数组会停下。
 
 ## 约定
 

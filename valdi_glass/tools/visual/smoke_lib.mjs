@@ -203,6 +203,7 @@ export class Session {
       viewport: { width: viewport.width, height: viewport.height },
       deviceScaleFactor: 1,
       hasTouch: viewport.touch,
+      locale: viewport.locale,
     });
     // The engine itself, for the steps that put a touch in from inside the page (touchesInPage).
     await context.addInitScript(() => {

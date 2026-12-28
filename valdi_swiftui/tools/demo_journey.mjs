@@ -22,7 +22,7 @@ if (!args[0] || !outDir) {
 fs.mkdirSync(outDir, { recursive: true });
 
 const browser = await launchBrowser();
-const session = await Session.open(browser, args[0], PHONE, { outDir, settleName: '0-start' });
+const session = await Session.open(browser, args[0], { ...PHONE, locale: 'zh-CN' }, { outDir, settleName: '0-start' });
 let failed = 0;
 
 const names = async () => (await session.tree()).map(node => node.name || node.value);
