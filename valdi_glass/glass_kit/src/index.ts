@@ -174,6 +174,27 @@ export { FOCUS_RING_GAP, FOCUS_RING_WIDTH, GlassFocusStore, focusRingGeometry, f
 export type { GlassFocusFrame, GlassFocusRingGeometry } from './GlassFocus';
 export { GlassFocusRing } from './GlassFocusRing';
 export type { GlassFocusRingViewModel } from './GlassFocusRing';
+export {
+  GLASS_FLUID_SHELL_PALETTES,
+  GLASS_FLUID_SHELL_TOKENS_DARK,
+  GLASS_FLUID_SHELL_TOKENS_LIGHT,
+  computeFluidShellGridLayout,
+  fluidShellCellRect,
+  fluidShellIndexAt,
+  fluidShellPaletteFor,
+  fluidShellRectAround,
+  fluidShellTailRect,
+  fluidShellTokens,
+} from './GlassFluidShellTokens';
+export type {
+  GlassFluidShellGridLayout,
+  GlassFluidShellOptics,
+  GlassFluidShellPalette,
+  GlassFluidShellRect,
+  GlassFluidShellTokens,
+} from './GlassFluidShellTokens';
+export { GlassFluidShellWall } from './GlassFluidShellWall';
+export type { GlassFluidShellItemContext, GlassFluidShellWallViewModel } from './GlassFluidShellWall';
 export { GlassFocusKeys } from './GlassFocusKeys';
 export type { GlassElementRef } from './GlassFocusKeys';
 export { GlassKeys, glassKeys } from './GlassKeys';
