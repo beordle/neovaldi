@@ -3,6 +3,9 @@
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
 #include "snap_drawing/cpp/Text/FontManager.hpp"
 #include "snap_drawing/cpp/Utils/Duration.hpp"
+#include "valdi/runtime/Attributes/Animator.hpp"
+#include "valdi/snap_drawing/Animations/ValdiAnimator.hpp"
+#include "valdi/snap_drawing/Utils/AttributesBinderUtils.hpp"
 #include "valdi_core/cpp/Utils/ConsoleLogger.hpp"
 
 #include <gtest/gtest.h>
@@ -161,6 +164,26 @@ TEST(LayerAnimations, endWhenTheLayerHasLeft) {
     tree.holder->removeFromParent();
     tree.frame();
     EXPECT_FALSE(tree.isMoving());
+}
+
+// What a quick tap does to a button: pressed and let go of before a frame was drawn.
+TEST(LayerAnimations, whatIsSentBackBeforeItsFirstFrameIsBack) {
+    for (const bool springs : {false, true}) {
+        Tree tree;
+        const auto name = STRING_LITERAL("opacity");
+        const auto fadeTo = [&](float opacity) {
+            auto animator = Valdi::makeShared<ValdiAnimator>(
+                Duration(springs ? 0.0 : 0.2), InterpolationFunctions::easeOut(), true, springs ? 380.0 : 0.0, springs ? 26.0 : 0.0);
+            const AttributeContext context(Valdi::makeShared<Valdi::Animator>(animator.toShared()), name);
+            context.setAnimatableAttribute(*tree.other, &Layer::getOpacity, &Layer::setOpacity, 0.002, opacity);
+            animator->flushAnimations(Valdi::Value::undefined());
+        };
+        fadeTo(0.5f);
+        EXPECT_TRUE(tree.other->hasAnimation(name));
+        fadeTo(1.0f);
+        for (int i = 0; i < 240; ++i) tree.frame();
+        EXPECT_EQ(1.0f, tree.other->getOpacity()) << (springs ? "a spring" : "a curve");
+    }
 }
 
 TEST(LayerAnimations, endWithTheRoot) {

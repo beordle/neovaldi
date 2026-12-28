@@ -62,7 +62,10 @@ public:
         auto from = (view.*getter)();
         auto to = value;
         if (from == to) {
+            // An animation that is ended takes its value to where it was headed: one that has not had a
+            // frame yet would leave it there, though the value is asked to stay.
             view.removeAnimation(attributeName);
+            (view.*setter)(to);
             return;
         }
 
