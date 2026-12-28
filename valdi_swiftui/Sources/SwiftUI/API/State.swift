@@ -191,7 +191,7 @@ public enum ColorScheme: CaseIterable, Sendable, Hashable { case light, dark }
 
 private enum ColorSchemeKey: EnvironmentKey { static let defaultValue = ColorScheme.light }
 private enum IsEnabledKey: EnvironmentKey { static let defaultValue = true }
-private enum LocaleKey: EnvironmentKey { static let defaultValue = Locale(identifier: "zh_CN") }
+private enum LocaleKey: EnvironmentKey { static let defaultValue = UserDefaults.standard.string(forKey: "AppleLocale").map(Locale.init(identifier:)) ?? .current }
 private enum FontKey: EnvironmentKey { static let defaultValue: Font? = nil }
 private enum FontWeightKey: EnvironmentKey { static let defaultValue: Font.Weight? = nil }
 private enum LineLimitKey: EnvironmentKey { static let defaultValue: Int? = nil }

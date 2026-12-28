@@ -39,3 +39,34 @@ void neovaldi_app_choose_files(int32_t request, const char* extensions, int32_t 
 /// Gives the user a file of the app's: to share it, or to keep.
 NEOVALDI_IMPORT("hand_over_file")
 void neovaldi_app_hand_over_file(const char* path, int32_t size, int32_t shares);
+
+// Meshes, as valdi_swiftui's `_MeshRenderer` has them.
+
+/// Whether there is something that draws them.
+NEOVALDI_IMPORT("draws_meshes")
+int32_t neovaldi_app_draws_meshes(void);
+
+NEOVALDI_IMPORT("set_program")
+void neovaldi_app_set_program(uint32_t id, const char* source, int32_t size);
+
+NEOVALDI_IMPORT("set_mesh")
+void neovaldi_app_set_mesh(
+    uint32_t id, const void* corners, int32_t corners_size, const void* indices, int32_t indices_size);
+
+/// The picture is a JSON object of drawing steps (CGImage._json).
+NEOVALDI_IMPORT("set_picture")
+void neovaldi_app_set_picture(uint32_t id, const char* steps, int32_t size);
+
+NEOVALDI_IMPORT("drop")
+void neovaldi_app_drop(uint32_t id);
+
+/// A draw is six numbers: program, mesh, picture, first index, number of indices, options.
+NEOVALDI_IMPORT("draw_meshes")
+void neovaldi_app_draw_meshes(uint32_t id,
+                              float width,
+                              float height,
+                              const float* background,
+                              const int32_t* draws,
+                              int32_t count,
+                              const void* uniforms,
+                              int32_t uniforms_size);

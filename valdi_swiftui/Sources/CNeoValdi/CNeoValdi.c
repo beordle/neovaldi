@@ -28,4 +28,27 @@ NEOVALDI_ABSENT void neovaldi_app_hand_over_file(const char* path, int32_t size,
     (void)path, (void)size, (void)shares;
     abort();
 }
+// Without an engine there is nothing that draws meshes, so the others are not called.
+NEOVALDI_ABSENT int32_t neovaldi_app_draws_meshes(void) { return 0; }
+NEOVALDI_ABSENT void neovaldi_app_set_program(uint32_t id, const char* source, int32_t size) {
+    (void)id, (void)source, (void)size;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_set_mesh(uint32_t id, const void* corners, int32_t corners_size, const void* indices, int32_t indices_size) {
+    (void)id, (void)corners, (void)corners_size, (void)indices, (void)indices_size;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_set_picture(uint32_t id, const char* steps, int32_t size) {
+    (void)id, (void)steps, (void)size;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_drop(uint32_t id) {
+    (void)id;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_draw_meshes(uint32_t id, float width, float height, const float* background, const int32_t* draws,
+                                              int32_t count, const void* uniforms, int32_t uniforms_size) {
+    (void)id, (void)width, (void)height, (void)background, (void)draws, (void)count, (void)uniforms, (void)uniforms_size;
+    abort();
+}
 #endif

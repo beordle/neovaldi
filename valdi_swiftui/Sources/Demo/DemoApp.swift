@@ -11,6 +11,7 @@ struct DemoTabs: View {
         TabView(selection: $tab) {
             Tab("队列", systemImage: "square.stack.3d.up", value: 0) { DemoView() }
             Tab("文件", systemImage: "folder", value: 1) { FilesView() }
+            Tab("模型", systemImage: "cube", value: 2) { PlateView() }
         }
     }
 }

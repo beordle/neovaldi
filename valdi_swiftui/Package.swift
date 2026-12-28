@@ -7,6 +7,9 @@ let package = Package(
         .library(name: "SwiftUI", targets: ["SwiftUI"]),
         .library(name: "UniformTypeIdentifiers", targets: ["UniformTypeIdentifiers"]),
         .library(name: "Combine", targets: ["Combine"]),
+        .library(name: "CoreGraphics", targets: ["CoreGraphics"]),
+        .library(name: "UIKit", targets: ["UIKit"]),
+        .library(name: "SceneKit", targets: ["SceneKit"]),
         .library(name: "NeoValdiHost", targets: ["NeoValdiHost"]),
     ],
     dependencies: [.package(url: "https://github.com/OpenCombine/OpenCombine", from: "0.14.0"), .package(path: "web_system")],
@@ -19,13 +22,20 @@ let package = Package(
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Kinds of files by their identifiers, for systems that have no such module.
         .target(name: "UniformTypeIdentifiers"),
+        // Colors, and pictures as lists of drawing steps.
+        .target(name: "CoreGraphics", swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Views with recognizers, for what an app shows by `UIViewRepresentable`; and what the host draws meshes with.
+        .target(name: "UIKit", dependencies: ["CoreGraphics"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Scenes of nodes in three dimensions.
+        .target(name: "SceneKit", dependencies: ["UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // SwiftUI's declarations with a runtime behind them. Knows of the engine only as an `ElementBackend`.
-        .target(name: "SwiftUI", dependencies: ["Combine", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "SwiftUI", dependencies: ["Combine", "UIKit", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.
         .target(name: "CNeoValdi"),
         .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi", .product(name: "WebTasks", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
-        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

@@ -47,6 +47,13 @@ public struct ElementEvent {
     /// Where that element lies in the window.
     var place: CGRect { CGRect(origin: CGPoint(x: number("absoluteX") - number("x"), y: number("absoluteY") - number("y")), size: size) }
     var state: Int { Int(number("state")) }
+    /// Every finger that is down; the one that left last where there is none.
+    var locations: [CGPoint] {
+        let fingers = (fields["pointerLocations"] as? [[String: Any]] ?? []).map {
+            CGPoint(x: ($0["x"] as? NSNumber)?.doubleValue ?? 0, y: ($0["y"] as? NSNumber)?.doubleValue ?? 0)
+        }
+        return fingers.isEmpty ? [location] : fingers
+    }
 }
 
 /// An element that a layout wants to be there.

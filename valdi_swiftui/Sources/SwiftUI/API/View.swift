@@ -1,5 +1,6 @@
 @_exported import Foundation
 @_exported import Observation
+@_exported import UIKit
 
 @MainActor @preconcurrency public protocol View {
     associatedtype Body: View

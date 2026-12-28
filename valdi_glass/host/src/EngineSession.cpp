@@ -1346,6 +1346,49 @@ void EngineSession::pointer(PointerAction action, float xPts, float yPts, double
     drain();
 }
 
+void EngineSession::pointerPair(PairAction action, const PointerPair& pair, size_t index, double eventTimeMs) {
+    assertEngineThread();
+    if (_tornDown) {
+        return;
+    }
+    wantFrame();
+    ensureRootLayerAttached();
+
+    const auto wallNow = _platform->now();
+    auto touchNow = wallNow;
+    if (eventTimeMs > 0.0) {
+        touchNow = snap::drawing::TimePoint::fromSeconds(
+            _pointerTimeline.engineSeconds(wallNow.getTime(), eventTimeMs, /*startsGesture=*/false));
+    }
+    auto type = snap::drawing::TouchEventTypeMoved;
+    if (action == PairAction::Added) {
+        type = snap::drawing::TouchEventTypePointerDown;
+    } else if (action == PairAction::Removed) {
+        type = snap::drawing::TouchEventTypePointerUp;
+    }
+    // Where one finger goes on alone, its next move is counted from where it is now.
+    const bool firstLifts = action == PairAction::Removed && index == 0;
+    _pointerTimeline.advance(firstLifts ? pair.x1 : pair.x0, firstLifts ? pair.y1 : pair.y0, /*startsGesture=*/true);
+
+    const auto first = snap::drawing::Point::make(pair.x0, pair.y0);
+    snap::drawing::TouchEvent::PointerLocations pointers;
+    pointers.emplace_back(first);
+    pointers.emplace_back(snap::drawing::Point::make(pair.x1, pair.y1));
+    // With two fingers the direction is the way from one to the other: pinches and turns are read from it.
+    _layerRoot->dispatchTouchEvent(
+        snap::drawing::TouchEvent(type,
+                                  first,
+                                  first,
+                                  snap::drawing::Vector::make(pair.x1 - pair.x0, pair.y1 - pair.y0),
+                                  2,
+                                  index,
+                                  pointers,
+                                  _layerRoot->resolveTouchTime(touchNow),
+                                  snap::drawing::Duration(0.0),
+                                  nullptr));
+    drain();
+}
+
 void EngineSession::wheel(float xPts, float yPts, float dxPts, float dyPts, double eventTimeMs) {
     assertEngineThread();
     if (_tornDown) {
@@ -2337,6 +2380,16 @@ void EngineSession::invalidatePresentation() {
     _presentedSceneHash.reset();
     _atlas.mark_all_dirty();
     wantFrame();
+}
+
+void EngineSession::externalPictureChanged() {
+    assertEngineThread();
+    const auto shown = std::any_of(
+        _scene.batches.begin(), _scene.batches.end(), [](const auto& batch) { return batch.texture_id != 0; });
+    if (shown) {
+        _presentedSceneHash.reset();
+        wantFrame();
+    }
 }
 
 void EngineSession::onContextRendered() {

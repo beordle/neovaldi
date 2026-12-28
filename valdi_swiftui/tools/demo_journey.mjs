@@ -2,18 +2,21 @@
 // alert and the sheet, turns the toggle and drags the slider. What it checks is what a screen
 // reader is told, which comes from the same elements as the picture.
 //
-//   node valdi_swiftui/tools/demo_journey.mjs <baseUrl> --out <dir>
+//   node valdi_swiftui/tools/demo_journey.mjs <baseUrl> --out <dir> [--only <pattern>]
 //
 //   baseUrl   where a folder made by stage_web.sh is served (valdi_glass/tools/serve_webgpu.py)
 //   --out     where the screenshots go
+//   --only    the steps whose name matches; a step may need the ones before it
 import fs from 'node:fs';
 import { PHONE, Session, launchBrowser, sleep } from '../../valdi_glass/tools/visual/smoke_lib.mjs';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const outDir = at >= 0 ? args.splice(at, 2)[1] : undefined;
+const onlyAt = args.indexOf('--only');
+const only = onlyAt >= 0 ? new RegExp(args.splice(onlyAt, 2)[1]) : undefined;
 if (!args[0] || !outDir) {
-  console.error('usage: node demo_journey.mjs <baseUrl> --out <dir>');
+  console.error('usage: node demo_journey.mjs <baseUrl> --out <dir> [--only <pattern>]');
   process.exit(2);
 }
 fs.mkdirSync(outDir, { recursive: true });
@@ -42,6 +45,7 @@ async function comesToRest(name) {
 const picture = name => session.page.screenshot({ path: `${outDir}/${name}.png` });
 
 async function step(name, run) {
+  if (only && !only.test(name)) return;
   try {
     await run();
     await sleep(600);
@@ -173,6 +177,50 @@ await step('16-search', async () => {
   await session.page.keyboard.type('外壳');
   await isGone('齿轮');
   await shows('外壳');
+});
+
+// The scene is all one element, so where a model stands is known from how the demo sets it up.
+await step('17-choose-a-model', async () => {
+  await session.tap('模型');
+  await shows('点一下模型来选中');
+  await sleep(1500);
+  await session.tapAt(PHONE.width / 2, PHONE.height / 2);
+  await shows('选中：方块');
+});
+await step('18-turn-the-camera', async () => {
+  const { width, height } = PHONE;
+  // Half a turn around: the cylinder, on the left before, is on the right.
+  await session.drag(20, height * 0.3, 20 + Math.PI / 0.0075 * 0.8, height * 0.3, { steps: 12 });
+  await sleep(1500);
+  await session.tapAt(width / 2, height * 0.14);
+  await shows('点一下模型来选中');
+});
+await step('19-two-fingers-come-nearer', async () => {
+  const before = await session.page.screenshot();
+  const y = PHONE.height * 0.4, x = PHONE.width / 2;
+  const touches = (type, touchPoints) => session.cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const fingers = (apart) => [{ x: x - apart, y, id: 1 }, { x: x + apart, y, id: 2 }];
+  await touches('touchStart', fingers(40));
+  for (const apart of [50, 65, 80, 95, 110]) {
+    await touches('touchMove', fingers(apart));
+    await sleep(200);
+  }
+  await touches('touchEnd', []);
+  await sleep(1500);
+  if (before.equals(await session.page.screenshot())) throw new Error('the picture is the same');
+});
+await step('20-cut', async () => {
+  const slider = (await session.tree()).find(node => node.role === 'slider');
+  await session.drag(slider.x + slider.w * 0.98, slider.y + slider.h / 2, slider.x + slider.w * 0.5, slider.y + slider.h / 2);
+  await session.waitFor(async () => (await session.all(/^切到 (1\d|2\d) 毫米/)).length > 0, 8000, 200, 'the cut to be in the middle');
+});
+await step('21-zoom-with-the-wheel', async () => {
+  const before = await session.page.screenshot();
+  await session.page.keyboard.down('Control');
+  for (let i = 0; i < 4; i++) await session.wheel(PHONE.width / 2, PHONE.height * 0.4, 100);
+  await session.page.keyboard.up('Control');
+  await sleep(1500);
+  if (before.equals(await session.page.screenshot())) throw new Error('the picture is the same');
 });
 
 await session.close();

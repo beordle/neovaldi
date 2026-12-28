@@ -391,6 +391,7 @@ struct WasmHost {
                 static_cast<uint32_t>(b.layer),
                 b.image_texture,
                 b.image2_texture,
+                static_cast<uint32_t>(b.texture_id),
             };
         }
         exported_image_textures.clear();
@@ -1050,6 +1051,25 @@ EMSCRIPTEN_KEEPALIVE
 void neovaldi_image_picked(int id, const char* url) {
     neovaldi_js_request_frame();
     if (auto completion = g_image_picks.take(id)) completion(Valdi::StringCache::getGlobal().makeString(std::string_view(url)));
+}
+
+// `action` is 0 when the finger with this index came down beside the one that was, 1 when it is
+// about to lift, 2 when one of the two moved. The first and the last finger go by neovaldi_pointer_event.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_pointer_pair_event(int action, float x0, float y0, float x1, float y1, int index, double event_time_ms) {
+    if (action < 0 || action > 2 || index < 0 || index > 1) return;
+    if (auto* s = disturb()) {
+        s->pointerPair(static_cast<host::EngineSession::PairAction>(action),
+                       {x0, y0, x1, y1},
+                       static_cast<size_t>(index),
+                       event_time_ms);
+    }
+}
+
+// The page drew another picture into a texture of its own that an ExternalTextureView may show.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_external_picture_changed() {
+    if (auto* s = disturb()) s->externalPictureChanged();
 }
 
 EMSCRIPTEN_KEEPALIVE

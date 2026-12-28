@@ -2,12 +2,13 @@
 // module of its own, such as a SwiftUI app (valdi_swiftui). The two modules have a memory each;
 // what goes between them is copied here.
 //
-//   loadNativeApp(mod, url, list) -> Promise<app>    `mod` is the engine, not yet initialised; `list` names
-//                          the app's files, empty for none
+//   loadNativeApp({ mod, rhi }, url, list) -> Promise<app>    `mod` is the engine, not yet initialised, and `rhi`
+//                          the compositor; `list` names the app's files, empty for none
 //   app.start(viewport)    initialises the engine for the app and shows it; throws when it cannot
 //   app.beforeFrame(viewport)  tells the app of a new size and has it bring its elements up to date
 
 import { MemoryFiles } from './page_files.mjs';
+import { MeshRenderer } from './page_mesh_renderer.mjs';
 
 const utf8 = new TextEncoder();
 
@@ -172,6 +173,17 @@ async function handOver(content, name, shares) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
+/** The reader's languages as the browser has them, where an app's Foundation looks for the user's preferences. */
+function writePreferences(files) {
+  const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
+  files.write(`${ENVIRONMENT.HOME}/.config/.GlobalPreferences.plist`, utf8.encode(`<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>AppleLanguages</key><array>${languages.map((language) => `<string>${language}</string>`).join('')}</array>
+<key>AppleLocale</key><string>${languages[0].replaceAll('-', '_')}</string>
+</dict></plist>
+`));
+}
+
 /** What the app is delivered with: `list` is the address of a JSON list of files, each by its path beside the list. */
 async function deliver(list, files) {
   const load = async (url) => {
@@ -185,7 +197,7 @@ async function deliver(list, files) {
   }));
 }
 
-export async function loadNativeApp(mod, url, list) {
+export async function loadNativeApp({ mod, rhi }, url, list) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`App fetch failed: ${url} (${response.status})`);
   const module = await WebAssembly.compileStreaming(response);
@@ -194,6 +206,7 @@ export async function loadNativeApp(mod, url, list) {
   const files = new MemoryFiles();
   files.write(PROGRAM, new Uint8Array(0));
   files.makeDirectory(ENVIRONMENT.HOME);
+  writePreferences(files);
   if (list) await deliver(list, files);
   const bytes = (at, size) => new Uint8Array(app.memory.buffer, at, size);
   const text = (at, size) => new TextDecoder().decode(bytes(at, size));
@@ -216,6 +229,7 @@ export async function loadNativeApp(mod, url, list) {
     mod.HEAPU8.set(content, at);
     try { return use(at, content.length); } finally { mod._free(at); }
   }
+  const meshes = new MeshRenderer({ rhi, mod });
   let updateAsked = true;
   const measured = mod._malloc(12);
   const engine = {
@@ -251,6 +265,16 @@ export async function loadNativeApp(mod, url, list) {
     hand_over_file(at, size, shares) {
       const path = text(at, size);
       handOver(files.read(path), path.slice(path.lastIndexOf('/') + 1), shares !== 0);
+    },
+    draws_meshes: () => (meshes.isAvailable ? 1 : 0),
+    set_program: (id, at, size) => meshes.setProgram(id, text(at, size)),
+    set_mesh: (id, corners, cornersSize, indices, indicesSize) => meshes.setMesh(id, bytes(corners, cornersSize), bytes(indices, indicesSize)),
+    set_picture: (id, at, size) => meshes.setPicture(id, JSON.parse(text(at, size))),
+    drop: (id) => meshes.drop(id),
+    draw_meshes(id, width, height, background, draws, count, uniforms, uniformsSize) {
+      const pixels = (points) => Math.max(1, Math.round(points * density));
+      meshes.draw(id, pixels(width), pixels(height), new Float32Array(app.memory.buffer, background, 4),
+        new Int32Array(app.memory.buffer, draws, count * 6), bytes(uniforms, uniformsSize));
     },
   };
 
@@ -292,12 +316,15 @@ export async function loadNativeApp(mod, url, list) {
 
   const dark = window.matchMedia('(prefers-color-scheme: dark)');
   let shown = '';
+  // Pixels to a point.
+  let density = 1;
   function resize(viewport) {
     const safe = viewport.readSafeArea();
     const next = [viewport.w, viewport.h, safe.top, safe.right, safe.bottom, safe.left];
     const key = `${next}/${viewport.dpr}`;
     if (key === shown) return;
     shown = key;
+    density = viewport.dpr;
     app.swiftui_resize(...next);
   }
   return {
@@ -317,6 +344,7 @@ export async function loadNativeApp(mod, url, list) {
     },
     beforeFrame(viewport) {
       resize(viewport);
+      if (meshes.wasReset()) app.swiftui_renderer_was_reset();
       if (!updateAsked) return;
       updateAsked = false;
       app.swiftui_update();

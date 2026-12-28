@@ -381,7 +381,6 @@ constexpr uint32_t kPolySpriteGlitchMask = 0x1u;
 // word indices). Every member is one 32-bit word.
 
 // One DrawBatch as the Web compositor reads it.
-// DrawBatch::texture_id is not exported: the Wasm host has no external textures.
 struct WasmBatchDesc {
     uint32_t kind;                  // [0] BatchKind
     uint32_t offset;                // [1]
@@ -389,9 +388,10 @@ struct WasmBatchDesc {
     uint32_t layer;                 // [3] CompositorLayer
     uint32_t image_texture;         // [4] PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas
     uint32_t image2_texture;        // [5] The same of the second image of an Effect
+    uint32_t external_texture;      // [6] PolySprite: DrawBatch::texture_id, the picture that something else on the page draws; 0 for none
 };
-static_assert(sizeof(WasmBatchDesc) == 24, "WasmBatchDesc is not the 6 words of abi/scene_abi.json");
-static_assert(offsetof(WasmBatchDesc, image2_texture) == 20, "WasmBatchDesc has padding between its words");
+static_assert(sizeof(WasmBatchDesc) == 28, "WasmBatchDesc is not the 7 words of abi/scene_abi.json");
+static_assert(offsetof(WasmBatchDesc, external_texture) == 24, "WasmBatchDesc has padding between its words");
 
 // One image with a texture of its own (ImageTextures::Texture). The renderer holds a texture for
 // each one listed and for no other; an id is never used again for another picture.

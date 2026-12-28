@@ -451,6 +451,29 @@ static Point absolutePoint(const Valdi::ViewNode& viewNode, const Point& pointIn
     return Point::make(absolute.x, absolute.y);
 }
 
+// Every finger that is down, within the element as the event's own location is. `location` is that
+// one before it was turned around for a right-to-left element, where these stay as they are.
+static void populatePointers(const TouchEvent& event, const Point& location, Valdi::Value& value) {
+    static auto kPointerCount = STRING_LITERAL("pointerCount");
+    static auto kPointerLocations = STRING_LITERAL("pointerLocations");
+    static auto kX = STRING_LITERAL("x");
+    static auto kY = STRING_LITERAL("y");
+    static auto kPointerId = STRING_LITERAL("pointerId");
+
+    const auto& pointers = event.getPointerLocations();
+    const auto offsetX = location.x - event.getLocationInWindow().x;
+    const auto offsetY = location.y - event.getLocationInWindow().y;
+    auto locations = Valdi::ValueArray::make(pointers.size());
+    for (size_t i = 0; i < pointers.size(); ++i) {
+        Valdi::Value pointer;
+        pointer.setMapValue(kPointerId, Valdi::Value(static_cast<int32_t>(i)));
+        populatePoint(Point::make(pointers[i].x + offsetX, pointers[i].y + offsetY), kX, kY, pointer);
+        locations->emplace(i, std::move(pointer));
+    }
+    value.setMapValue(kPointerCount, Valdi::Value(static_cast<int32_t>(event.getPointerCount())));
+    value.setMapValue(kPointerLocations, Valdi::Value(locations));
+}
+
 static void populateTouchEvent(const GestureRecognizer& gestureRecognizer, Valdi::Value& value) {
     static auto kState = STRING_LITERAL("state");
     static auto kX = STRING_LITERAL("x");
@@ -495,6 +518,7 @@ static void populateTouchEvent(const GestureRecognizer& gestureRecognizer, Valdi
     const auto* lastEvent = gestureRecognizer.getLastEvent();
     if (lastEvent != nullptr) {
         value.setMapValue(kEventTime, Valdi::Value(lastEvent->getTime().getTime()));
+        populatePointers(*lastEvent, gestureRecognizer.getLocation(), value);
     }
 }
 

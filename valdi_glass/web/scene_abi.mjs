@@ -373,16 +373,16 @@ export const polySpriteFlagsGlitch = flags => ((flags >>> 10) & 0x1) !== 0;
 // What the Wasm host exports: the frame header and one batch descriptor.
 
 // One DrawBatch as the Web compositor reads it.
-// DrawBatch::texture_id is not exported: the Wasm host has no external textures.
 export const BatchDesc = Object.freeze({
-  BYTES: 24,
-  WORDS: 6,
+  BYTES: 28,
+  WORDS: 7,
   KIND: 0, // BatchKind
   OFFSET: 1,
   COUNT: 2,
   LAYER: 3, // CompositorLayer
   IMAGE_TEXTURE: 4, // PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas
   IMAGE2_TEXTURE: 5, // The same of the second image of an Effect
+  EXTERNAL_TEXTURE: 6, // PolySprite: DrawBatch::texture_id, the picture that something else on the page draws; 0 for none
 });
 // One image with a texture of its own (ImageTextures::Texture). The renderer holds a texture for
 // each one listed and for no other; an id is never used again for another picture.

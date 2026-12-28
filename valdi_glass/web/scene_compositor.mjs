@@ -131,6 +131,9 @@ export class SceneCompositor {
     this._colorAtlas = null;
     // WasmImageTexture::id -> texture: images that have a texture of their own.
     this._imageTextures = new Map();
+    // DrawBatch::texture_id -> texture: pictures that something else on the page draws
+    // (setExternalTexture). It owns them, and draws them again when the device was replaced.
+    this._externalTextures = new Map();
     // For a shader that has a mask to read and nothing to read it from yet: covers nothing.
     this._blank = this.device.createTexture(1, 1, 'r8unorm');
     this.device.writeTexture(this._blank, 0, 1, new Uint8Array(1), 0);
@@ -140,6 +143,13 @@ export class SceneCompositor {
     // created when a plan first builds it.
     this._jfa = { scratchA: field(), scratchB: field(), fields: new Array(JFA_FIELD_SLOTS).fill(null) };
     this._frameCounter = 0;
+  }
+
+  // What an ExternalTextureView with this id shows, a texture of this compositor's device; null
+  // for nothing. The engine is told of a new picture with neovaldi_external_picture_changed.
+  setExternalTexture(id, texture) {
+    if (texture) this._externalTextures.set(id, texture);
+    else this._externalTextures.delete(id);
   }
 
   ensureTargets(w, h) {
@@ -457,8 +467,9 @@ export class SceneCompositor {
         if (!this._glyphAtlas) return; // No atlas has been uploaded yet.
         drawInstances('sprite', { instances: sprites, tex0: this._glyphAtlas, tex1: backdrop });
       } else if (kind === BatchKind.PolySprite) {
-        const imageId = hu[bw + B.IMAGE_TEXTURE];
-        const picture = imageId !== 0 ? this._imageTextures.get(imageId) : this._colorAtlas;
+        const imageId = hu[bw + B.IMAGE_TEXTURE], externalId = hu[bw + B.EXTERNAL_TEXTURE];
+        const picture = externalId !== 0 ? this._externalTextures.get(externalId)
+          : (imageId !== 0 ? this._imageTextures.get(imageId) : this._colorAtlas);
         if (!picture) return;
         drawInstances('poly', { instances: polys, tex0: picture });
       } else if (kind === BatchKind.GlassBg || kind === BatchKind.GlassFg) {

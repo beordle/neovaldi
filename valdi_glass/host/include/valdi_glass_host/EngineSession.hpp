@@ -120,6 +120,14 @@ public:
     // monotonic clock, or zero for "now".
 
     void pointer(PointerAction action, float xPts, float yPts, double eventTimeMs);
+    // The same while two fingers are down, both of which are given: one of them moved, or the one
+    // with this index came down or is about to lift. A gesture begins and ends with one finger, by
+    // the call above.
+    enum class PairAction : uint8_t { Added, Removed, Moved };
+    struct PointerPair {
+        float x0, y0, x1, y1;
+    };
+    void pointerPair(PairAction action, const PointerPair& pair, size_t index, double eventTimeMs);
     void wheel(float xPts, float yPts, float dxPts, float dyPts, double eventTimeMs);
     // Where the light the glass reflects comes from, as a fraction of the surface. Not a touch.
     void hover(float u, float v);
@@ -229,6 +237,9 @@ public:
     // The host lost what it was last given (a lost GPU device): the next step hands the scene
     // out again and both atlases whole.
     void invalidatePresentation();
+    // Something else drew another picture into an external texture: the scene that shows it is handed
+    // out again as it is.
+    void externalPictureChanged();
 
     const GlassScene& scene() const {
         return _scene;

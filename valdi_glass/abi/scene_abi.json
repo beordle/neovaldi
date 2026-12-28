@@ -565,18 +565,16 @@
     },
 
     {
-      "name": "WasmBatchDesc", "role": "wasm_export", "js": "BatchDesc", "size": 24,
-      "doc": [
-        "One DrawBatch as the Web compositor reads it.",
-        "DrawBatch::texture_id is not exported: the Wasm host has no external textures."
-      ],
+      "name": "WasmBatchDesc", "role": "wasm_export", "js": "BatchDesc", "size": 28,
+      "doc": "One DrawBatch as the Web compositor reads it.",
       "fields": [
         { "name": "kind", "type": "u32", "doc": "BatchKind" },
         { "name": "offset", "type": "u32" },
         { "name": "count", "type": "u32" },
         { "name": "layer", "type": "u32", "doc": "CompositorLayer" },
         { "name": "image_texture", "type": "u32", "doc": "PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas" },
-        { "name": "image2_texture", "type": "u32", "doc": "The same of the second image of an Effect" }
+        { "name": "image2_texture", "type": "u32", "doc": "The same of the second image of an Effect" },
+        { "name": "external_texture", "type": "u32", "doc": "PolySprite: DrawBatch::texture_id, the picture that something else on the page draws; 0 for none" }
       ]
     },
     {

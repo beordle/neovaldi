@@ -317,8 +317,6 @@ public struct FillStyle: Equatable, Sendable {
         isAntialiased = antialiased
     }
 }
-public enum CGLineCap: Int32, Sendable { case butt, round, square }
-public enum CGLineJoin: Int32, Sendable { case miter, round, bevel }
 
 public protocol Shape: View, Sendable {
     nonisolated func path(in rect: CGRect) -> Path

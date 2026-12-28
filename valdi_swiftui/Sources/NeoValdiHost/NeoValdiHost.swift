@@ -48,6 +48,29 @@ import SwiftUI
     }
 }
 
+/// The engine's mesh renderer behind the C functions.
+@MainActor private final class NeoValdiMeshRenderer: _MeshRenderer {
+    func setProgram(_ id: UInt32, _ source: String) {
+        var source = source
+        source.withUTF8 { neovaldi_app_set_program(id, $0.baseAddress, Int32($0.count)) }
+    }
+    func setMesh(_ id: UInt32, corners: UnsafeRawBufferPointer, indices: UnsafeRawBufferPointer) {
+        neovaldi_app_set_mesh(id, corners.baseAddress, Int32(corners.count), indices.baseAddress, Int32(indices.count))
+    }
+    func setPicture(_ id: UInt32, _ image: CGImage) {
+        var steps = image._json
+        steps.withUTF8 { neovaldi_app_set_picture(id, $0.baseAddress, Int32($0.count)) }
+    }
+    func draw(_ id: UInt32, _ size: CGSize, background: SIMD4<Float>, _ draws: [_MeshDraw], uniforms: [UInt8]) {
+        let numbers = draws.flatMap { [Int32(bitPattern: $0.program), Int32(bitPattern: $0.mesh), Int32(bitPattern: $0.picture), $0.firstIndex, $0.indexCount, $0.options.rawValue] }
+        withUnsafeBytes(of: background) { background in uniforms.withUnsafeBytes { uniforms in
+            neovaldi_app_draw_meshes(id, Float(size.width), Float(size.height), background.baseAddress!.assumingMemoryBound(to: Float.self),
+                                     numbers, Int32(draws.count), uniforms.baseAddress, Int32(uniforms.count))
+        } }
+    }
+    func drop(_ id: UInt32) { neovaldi_app_drop(id) }
+}
+
 @MainActor private enum Host {
     static let backend = NeoValdiBackend()
     static var session: HostingSession?
@@ -59,6 +82,8 @@ import SwiftUI
 public func swiftuiStart(_ width: Float, _ height: Float, _ dark: Int32) -> Int32 {
     MainActor.assumeIsolated {
         guard let root = AppRoot.current else { return 0 }
+        UIDisplay._request = { Host.backend.requestUpdate() }
+        if neovaldi_app_draws_meshes() != 0 { UIDisplay._renderer = NeoValdiMeshRenderer() }
         let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), backend: Host.backend) { root.view }
         session.setColorScheme(dark != 0 ? .dark : .light)
         Host.session = session
@@ -68,12 +93,22 @@ public func swiftuiStart(_ width: Float, _ height: Float, _ dark: Int32) -> Int3
 }
 
 @_expose(wasm, "swiftui_update") @_cdecl("swiftui_update")
-public func swiftuiUpdate() { MainActor.assumeIsolated { Host.session?.update() } }
+public func swiftuiUpdate() {
+    MainActor.assumeIsolated {
+        Host.session?.update()
+        UIDisplay._frame(at: ProcessInfo.processInfo.systemUptime)
+    }
+}
+
+/// The mesh renderer has nothing any more of what it was given.
+@_expose(wasm, "swiftui_renderer_was_reset") @_cdecl("swiftui_renderer_was_reset")
+public func swiftuiRendererWasReset() { MainActor.assumeIsolated { UIDisplay._rendererWasReset() } }
 
 @_expose(wasm, "swiftui_resize") @_cdecl("swiftui_resize")
 public func swiftuiResize(_ width: Float, _ height: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float) {
     MainActor.assumeIsolated {
         Host.backend.forgetMeasures()
+        UIDisplay._redraw()
         Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)),
                              safeArea: EdgeInsets(top: CGFloat(top), leading: CGFloat(left), bottom: CGFloat(bottom), trailing: CGFloat(right)))
     }
