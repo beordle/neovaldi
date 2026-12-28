@@ -122,6 +122,12 @@ void pixels_add(PixelRect& sum, const PixelRect& r) {
 }
 
 template <typename PixelRect>
+PixelRect pixels_common(const PixelRect& a, const PixelRect& b) {
+    if (!pixels_intersect(a, b)) return {};
+    return {std::max(a.x0, b.x0), std::max(a.y0, b.y0), std::min(a.x1, b.x1), std::min(a.y1, b.y1), true};
+}
+
+template <typename PixelRect>
 uint64_t pixels_area(const PixelRect& r) {
     return r.any ? static_cast<uint64_t>(r.x1 - r.x0) * (r.y1 - r.y0) : 0u;
 }
@@ -782,7 +788,8 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
                                  const FramePlanInputs& inputs,
                                  size_t end,
                                  FrameTarget target,
-                                 uint64_t background) {
+                                 uint64_t background,
+                                 const PixelRect& background_reads) {
     const DrawInto into{target, {}};
     seen_through_glass_.clear();
     group_drawn_end_ = 0;
@@ -791,7 +798,8 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
     // The wallpaper rarely changes while everything above it animates. When the background is
     // the one whose picture and blur pyramid the renderer still holds, the frame starts from
     // that picture instead of drawing and blurring it again.
-    const bool reuse_background = background != 0 && held_background_ == background;
+    const PixelRect whole{0, 0, target_.w, target_.h, true};
+    const bool reuse_background = holds_background(background, whole);
     // Where the step that clears the target is, when it is the last step so far.
     size_t clear_step = std::numeric_limits<size_t>::max();
     if (reuse_background) {
@@ -841,10 +849,13 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
         const bool in_overlap_span = overlap_end <= scene.batches.size();
 
         if ((b.layer == CompositorLayer::Content || b.layer == CompositorLayer::Overlay) && !background_captured && batch_draws_[bi]) {
-            // Everything above the background reads it, so it is captured whole, and kept: before
-            // the first thing that is drawn over it.
-            capture(FramePyramid::Background, nullptr, target);
-            held_background_ = background;
+            // Before the first thing that is drawn over it, as far as the caller says it is read:
+            // the whole of a background that is to be kept.
+            if (background_reads.any) {
+                capture(FramePyramid::Background, &background_reads, target);
+                held_background_ = background;
+                held_background_region_ = background_reads;
+            }
             background_captured = true;
             drawn_over_background = false;
         }
@@ -961,7 +972,8 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
 
     // Whole, into the scene target. Nothing of this frame is kept but the background.
     forget_layers();
-    draw_in_order(scene, inputs, scene.batches.size(), FrameTarget::Scene, scene.background_hash());
+    draw_in_order(scene, inputs, scene.batches.size(), FrameTarget::Scene, scene.background_hash(),
+                  {0, 0, target_.w, target_.h, true});
     steps_.push_back(make_step(FrameStepKind::Present));
     return steps_;
 }
@@ -970,12 +982,12 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
 // Retained layers (see the class comment in frame_plan.hpp).
 // ---------------------------------------------------------------------------------------------
 
-bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch& batch) {
-    for (uint32_t k = 0; k < batch.count && (batch.offset + k) < scene.quads.size(); ++k) {
-        const QuadInstance& q = scene.quads[batch.offset + k];
-        const float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b, da = q.fill_a - q.fill2_a;
-        if (quad_mode(q) != QuadMode::Fill ||
-            (q.flags & (kQuadKeycapBit | kQuadInnerShadowBit | kQuadInnerGlowBit | kQuadBevelEmbossBit |
+namespace {
+
+// A rounded rectangle and no more: none of the effects a quad's flags add.
+bool is_plain_fill(const QuadInstance& q) {
+    return quad_mode(q) == QuadMode::Fill &&
+           (q.flags & (kQuadKeycapBit | kQuadInnerShadowBit | kQuadInnerGlowBit | kQuadBevelEmbossBit |
                         kQuadSmoothEmbossBit | kQuadInnerBevelEmbossBit | kQuadEmbossColorizeBit |
                         kQuadBrushedMetalBit | kQuadConicGradientBit |
                         kQuadLensFlareBit | kQuadSpotVignetteBit | kQuadAtmosphereBit |
@@ -984,10 +996,16 @@ bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch
                         kQuadSunbeamsBit |
                         (kQuadSurfaceMaterialMask << kQuadSurfaceMaterialShift) |
                         kQuadFilmHalationBit | kQuadCrtScanlineBit | kQuadHalftoneDotsBit |
-                        kQuadGlitchChromaBit | kQuadGoldLeafBit)) != 0u ||
-            (dr * dr + dg * dg + db * db + da * da) > 1e-4f) {
-            return false;
-        }
+                        kQuadGlitchChromaBit | kQuadGoldLeafBit)) == 0u;
+}
+
+} // namespace
+
+bool FramePlanner::quad_batch_is_simple(const GlassScene& scene, const DrawBatch& batch) {
+    for (uint32_t k = 0; k < batch.count && (batch.offset + k) < scene.quads.size(); ++k) {
+        const QuadInstance& q = scene.quads[batch.offset + k];
+        const float dr = q.fill_r - q.fill2_r, dg = q.fill_g - q.fill2_g, db = q.fill_b - q.fill2_b, da = q.fill_a - q.fill2_a;
+        if (!is_plain_fill(q) || (dr * dr + dg * dg + db * db + da * da) > 1e-4f) return false;
     }
     return true;
 }
@@ -997,6 +1015,9 @@ void FramePlanner::forget_layers() {
     content_background_ = 0;
     held_content_ = 0;
     content_items_.clear();
+    background_items_.clear();
+    items_known_ = false;
+    drawn_through_ = false;
     composite_held_ = false;
     held_overlay_ = 0;
     overlay_items_.clear();
@@ -1264,6 +1285,103 @@ void FramePlanner::redraw(const GlassScene& scene,
     }
 }
 
+// Whether the Background pyramid is a capture of this background everywhere in `region`.
+bool FramePlanner::holds_background(uint64_t background, const PixelRect& region) const {
+    return background != 0 && held_background_ == background && (!region.any || pixels_contain(held_background_region_, region));
+}
+
+// Where the Background pyramid is read: by the Content layer, or by the overlay when nothing of
+// the Content layer is drawn between the two.
+FramePlanner::PixelRect FramePlanner::background_read_region(const GlassScene& scene, size_t overlay_first) const {
+    if (layer_draws(scene, 0, overlay_first, CompositorLayer::Content)) {
+        return backdrop_read_region(scene, 0, overlay_first, CompositorLayer::Content);
+    }
+    return backdrop_read_region(scene, overlay_first, scene.batches.size(), CompositorLayer::Overlay);
+}
+
+// The last batch of the Background layer with an instance that hides everything beneath it in
+// `rect`: an opaque fill or a wallpaper, unclipped, with no edge in the rectangle.
+bool FramePlanner::background_cover(const GlassScene& scene, const PixelRect& rect, size_t end, size_t& batch) const {
+    const double scale = scale_of(scene);
+    // An edge is softened over a pixel, except where it lies on or beyond that of the target.
+    const auto covers = [&](const auto& i) {
+        const double x0 = i.x * scale, y0 = i.y * scale, x1 = (static_cast<double>(i.x) + i.w) * scale, y1 = (static_cast<double>(i.y) + i.h) * scale;
+        return i.clip_id == 0u && (x0 <= 0.0 || x0 + 1.0 <= rect.x0) && (y0 <= 0.0 || y0 + 1.0 <= rect.y0) &&
+               (x1 >= target_.w || x1 - 1.0 >= rect.x1) && (y1 >= target_.h || y1 - 1.0 >= rect.y1);
+    };
+    for (size_t bi = end; bi-- > 0;) {
+        const DrawBatch& b = scene.batches[bi];
+        if (b.layer != CompositorLayer::Background || b.group != 0 || !batch_draws_[bi]) continue;
+        for (uint32_t k = 0; k < b.count; ++k) {
+            bool hides = false;
+            if (b.kind == BatchKind::Quad && b.offset + k < scene.quads.size()) {
+                const QuadInstance& q = scene.quads[b.offset + k];
+                hides = q.fill_a >= 1.0f && q.fill2_a >= 1.0f && q.radius <= 0.0f && q.edge_width <= 0.0f && covers(q) && is_plain_fill(q);
+            } else if (b.kind == BatchKind::MeshGradient && b.offset + k < scene.mesh_grads.size()) {
+                const MeshGradientInstance& m = scene.mesh_grads[b.offset + k];
+                hides = m.radius <= 0.0f && covers(m);
+            }
+            if (hides) {
+                batch = bi;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Brings the Content target from the scene planned last to this one, whose Background layer
+// changed inside background_damage_ (nowhere, perhaps) and is not in the pyramid to start from.
+// content_damage_ has where the Content layer changed, and gets everything that is drawn again.
+// False, with nothing planned, when it has to be drawn whole.
+bool FramePlanner::redraw_background_in_part(const GlassScene& scene, size_t overlay_first, uint64_t background) {
+    for (size_t bi = 0; bi < overlay_first; ++bi) {
+        const DrawBatch& b = scene.batches[bi];
+        if (b.layer != CompositorLayer::Background || !batch_draws_[bi]) continue;
+        // A glass of the background reads what is under it from a capture of its own.
+        if (b.kind == BatchKind::GlassBg || b.kind == BatchKind::GlassFg) return false;
+        // Drawn small, it is not what it would be inside a rectangle.
+        if (quarter_res_wallpaper_ && is_quarter_res_wallpaper(scene, b)) return false;
+    }
+    const uint32_t reach = capture_reach_px(down_only_pyramid_);
+    const PixelRect reads = background_read_region(scene, overlay_first);
+    // What of it has to be captured again: where it is stale, or all when not all is held. (The
+    // pyramid still holds the background of the scene planned last, if it held that.)
+    PixelRect again = reads;
+    if (held_background_ != 0 && held_background_ == content_background_ && pixels_contain(held_background_region_, reads)) {
+        PixelRect stale;
+        for (const PixelRect& rect : background_damage_) pixels_add(stale, spread(rect, reach));
+        again = pixels_common(stale, reads);
+    }
+    content_damage_.insert(content_damage_.end(), background_damage_.begin(), background_damage_.end());
+    if (again.any && layer_draws(scene, 0, overlay_first, CompositorLayer::Content)) {
+        // The capture is taken from the target the content is in: it has to be the background
+        // alone as far as the blur reads. And what reads the capture shows the change.
+        content_damage_.push_back(spread(again, reach));
+        for (const LayerItem& item : items_scratch_) {
+            if (item.bounds.any && pixels_intersect(item.reads, again)) content_damage_.push_back(item.bounds);
+        }
+    }
+    if (!merge_damage(scene, content_damage_)) return false;
+    size_t cover = 0;
+    for (const PixelRect& rect : content_damage_) {
+        if (!background_cover(scene, rect, overlay_first, cover)) return false;
+    }
+
+    for (const PixelRect& rect : content_damage_) {
+        background_cover(scene, rect, overlay_first, cover);
+        redraw(scene, background_items_, cover, overlay_first, CompositorLayer::Background, FramePyramid::Background,
+               {FrameTarget::Content, rect});
+    }
+    if (again.any) capture(FramePyramid::Background, &again, FrameTarget::Content);
+    held_background_ = reads.any ? background : 0;
+    held_background_region_ = reads;
+    for (const PixelRect& rect : content_damage_) {
+        redraw(scene, items_scratch_, 0, overlay_first, CompositorLayer::Content, FramePyramid::Background, {FrameTarget::Content, rect});
+    }
+    return true;
+}
+
 // The frame of a renderer with retained layers, for a scene whose layers are in order: batches
 // [0, overlay_first) are its Background and Content layers and the rest its Overlay layer.
 void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs& inputs, size_t overlay_first) {
@@ -1281,35 +1399,79 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
         return steps_.back();
     };
 
+    const bool background_same = items_known_ && background != 0 && content_background_ == background;
+    const bool content_same = background_same && content != 0 && held_content_ == content;
+    if (drawn_through_) {
+        const uint64_t overlay = scene.overlay_layer_hash();
+        if (content_same && overlay != 0 && held_overlay_ == overlay) {
+            // The very scene the target holds, all of it.
+            FramePlanStep present = make_step(FrameStepKind::Present);
+            present.src = static_cast<uint32_t>(FrameTarget::Content);
+            steps_.push_back(present);
+            return;
+        }
+        drawn_through_ = false;
+        held_overlay_ = 0;
+    }
+
     // The Content target: the Background and Content layers.
-    const bool background_same = content_held_ && background != 0 && content_background_ == background;
-    const bool content_changed = !(background_same && content != 0 && held_content_ == content);
+    const bool content_changed = !(content_held_ && content_same);
     bool content_whole = false;
-    // Whether the Background pyramid holds this scene's background.
-    bool background_captured = background != 0 && held_background_ == background;
+    // Whether the overlay is drawn into it too.
+    bool through = false;
     content_damage_.clear();
     if (content_changed) {
         items_scratch_.clear();
         collect_items(scene, 0, overlay_first, CompositorLayer::Content, items_scratch_);
-        bool in_part = background_same && background_captured && !content_reads_own_captures(scene, overlay_first);
-        // In part only when the items account for the change; they may all be off screen.
-        in_part = in_part && diff_items(content_items_, items_scratch_, content_damage_) && merge_damage(scene, content_damage_);
-        if (!in_part) content_damage_.clear();
+        // Where the scene differs from the one planned last, in each of the two layers; only
+        // when the items account for it. They may all be off screen.
+        background_damage_.clear();
+        bool accounted = items_known_ && background != 0;
+        if (!background_same) {
+            background_items_scratch_.clear();
+            collect_items(scene, 0, overlay_first, CompositorLayer::Background, background_items_scratch_);
+            accounted = accounted && content_background_ != 0 && diff_items(background_items_, background_items_scratch_, background_damage_);
+            background_items_.swap(background_items_scratch_);
+        }
+        if (accounted && !(content != 0 && held_content_ == content)) {
+            accounted = diff_items(content_items_, items_scratch_, content_damage_);
+        }
+        if (accounted) {
+            // Most of what is shown moves on from frame to frame.
+            background_damage_.erase(std::remove_if(background_damage_.begin(), background_damage_.end(), [](const PixelRect& r) { return !r.any; }),
+                                     background_damage_.end());
+            if (!background_damage_.empty()) through = !merge_damage(scene, background_damage_);
+            if (!through) through = !merge_damage(scene, content_damage_);
+        }
+        bool in_part = accounted && !through && content_held_ && !content_reads_own_captures(scene, overlay_first);
         if (in_part) {
-            for (const PixelRect& rect : content_damage_) {
-                FramePlanStep& restore = step_with_rect(FrameStepKind::RestoreBackground, rect);
-                restore.pyramid = static_cast<uint32_t>(FramePyramid::Background);
-                restore.dst = static_cast<uint32_t>(FrameTarget::Content);
-                redraw(scene, items_scratch_, 0, overlay_first, CompositorLayer::Content, FramePyramid::Background,
-                       {FrameTarget::Content, rect});
+            PixelRect restored = background_read_region(scene, overlay_first);
+            for (const PixelRect& rect : content_damage_) pixels_add(restored, rect);
+            if (background_same && holds_background(background, restored)) {
+                for (const PixelRect& rect : content_damage_) {
+                    FramePlanStep& restore = step_with_rect(FrameStepKind::RestoreBackground, rect);
+                    restore.pyramid = static_cast<uint32_t>(FramePyramid::Background);
+                    restore.dst = static_cast<uint32_t>(FrameTarget::Content);
+                    redraw(scene, items_scratch_, 0, overlay_first, CompositorLayer::Content, FramePyramid::Background,
+                           {FrameTarget::Content, rect});
+                }
+            } else {
+                in_part = redraw_background_in_part(scene, overlay_first, background);
             }
-        } else {
+        }
+        if (!in_part) {
             content_whole = true;
             content_damage_.assign(1, whole);
-            background_captured = draw_in_order(scene, inputs, overlay_first, FrameTarget::Content, background);
+            // A background seen for the first time is captured whole, to be kept. One that has
+            // just changed may change again: what is read of it now is enough.
+            const bool changes = accounted && !background_same;
+            draw_in_order(scene, inputs, overlay_first, FrameTarget::Content, background,
+                          changes ? background_read_region(scene, overlay_first) : whole);
         }
+        through = through && overlay_first < batch_count;
         content_items_.swap(items_scratch_);
-        content_held_ = true;
+        items_known_ = true;
+        content_held_ = !through;
         content_background_ = background;
         held_content_ = content;
     }
@@ -1319,19 +1481,46 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
     const std::vector<PixelRect>* damage = &content_damage_;
     bool damage_whole = content_whole;
 
+    // The overlay is the first thing to read the background when nothing of the Content layer is
+    // drawn, and the Content target is then the background.
+    const bool content_draws = layer_draws(scene, 0, overlay_first, CompositorLayer::Content);
+    if (overlay_first < batch_count && !content_draws) {
+        const PixelRect reads = through ? backdrop_read_region(scene, overlay_first, batch_count, CompositorLayer::Overlay) : whole;
+        const PixelRect needed = backdrop_read_region(scene, overlay_first, batch_count, CompositorLayer::Overlay);
+        if (reads.any && !(held_background_ != 0 && holds_background(background, needed))) {
+            capture(FramePyramid::Background, &reads, FrameTarget::Content);
+            held_background_ = background;
+            held_background_region_ = reads;
+        }
+    }
+
     if (overlay_first >= batch_count) {
         // No overlay: the content is the frame.
         if (content_changed) local_capture_ = {};
         composite_held_ = false;
         held_overlay_ = 0;
         overlay_items_.clear();
-    } else {
-        if (!background_captured) {
-            // The overlay is the first thing to read the background: nothing of the Content
-            // layer is drawn, so the Content target is the background.
-            capture(FramePyramid::Background, nullptr, FrameTarget::Content);
-            held_background_ = background;
+    } else if (through) {
+        items_scratch_.clear();
+        collect_items(scene, overlay_first, batch_count, CompositorLayer::Overlay, items_scratch_);
+        FramePyramid backdrop = FramePyramid::Background;
+        const PixelRect reads = content_draws ? backdrop_read_region(scene, overlay_first, batch_count, CompositorLayer::Overlay) : PixelRect{};
+        if (reads.any) {
+            backdrop = FramePyramid::Local;
+            capture(FramePyramid::Local, &reads, FrameTarget::Content);
         }
+        PixelRect reach_of_overlay;
+        for (const LayerItem& item : items_scratch_) pixels_add(reach_of_overlay, item.bounds);
+        if (reach_of_overlay.any) {
+            redraw(scene, items_scratch_, overlay_first, batch_count, CompositorLayer::Overlay, backdrop,
+                   {FrameTarget::Content, reach_of_overlay});
+        }
+        local_capture_ = {};
+        composite_held_ = false;
+        overlay_items_.clear();
+        held_overlay_ = scene.overlay_layer_hash();
+        drawn_through_ = true;
+    } else {
         const uint64_t overlay = scene.overlay_layer_hash();
         const bool overlay_changed = !(composite_held_ && overlay != 0 && held_overlay_ == overlay);
         bool composite_whole = !composite_held_ || content_whole;
@@ -1345,16 +1534,13 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
             // a blur pass carries a pixel.
             const uint32_t reach = capture_reach_px(down_only_pyramid_);
             PixelRect stale;
-            const auto grown = [&](const PixelRect& r) {
-                return PixelRect{r.x0 > reach ? r.x0 - reach : 0u, r.y0 > reach ? r.y0 - reach : 0u, std::min(target_.w, r.x1 + reach),
-                                 std::min(target_.h, r.y1 + reach), true};
-            };
+            const auto grown = [&](const PixelRect& r) { return spread(r, reach); };
             for (const PixelRect& rect : content_damage_) pixels_add(stale, grown(rect));
 
             // The Local pyramid: the content where the overlay reads it.
             // Without anything drawn in the Content layer the Content target is the background,
             // and the overlay reads the Background pyramid, which holds just that.
-            const PixelRect region = layer_draws(scene, 0, overlay_first, CompositorLayer::Content)
+            const PixelRect region = content_draws
                                          ? backdrop_read_region(scene, overlay_first, batch_count, CompositorLayer::Overlay)
                                          : PixelRect{};
             if (!region.any) {
@@ -1367,12 +1553,7 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
                 } else if (content_changed) {
                     // Only where it is stale; beyond `region` nothing reads it, and it is no
                     // longer counted as captured there.
-                    PixelRect again;
-                    again.x0 = std::max(stale.x0, region.x0);
-                    again.y0 = std::max(stale.y0, region.y0);
-                    again.x1 = std::min(stale.x1, region.x1);
-                    again.y1 = std::min(stale.y1, region.y1);
-                    again.any = stale.any && again.x1 > again.x0 && again.y1 > again.y0;
+                    const PixelRect again = pixels_common(stale, region);
                     if (again.any) capture(FramePyramid::Local, &again, FrameTarget::Content);
                     local_capture_ = region;
                 }

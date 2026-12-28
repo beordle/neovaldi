@@ -1009,8 +1009,14 @@ void EngineSession::drain() {
 // the same either way.
 void EngineSession::markDirty() {
     _treeDirty = true;
-    _frameDirty = true;
     _accessibilityStale = true;
+    wantFrame();
+}
+
+// Something changed that the next frame is to show. A host may be drawing none until it is asked.
+void EngineSession::wantFrame() {
+    _frameDirty = true;
+    _platform->requestFrame();
 }
 
 void EngineSession::ensureRootLayerAttached() {
@@ -1191,8 +1197,7 @@ void EngineSession::setKeyboardInset(float bottomPts) {
     // inside the session's own call to it (beginTextInput), where apply() would re-enter the
     // runtime; and the field's place is not final before the step lays the tree out.
     _pendingKeyboardInset = std::max(0.0f, bottomPts);
-    _frameDirty = true;
-    _platform->requestFrame();
+    wantFrame();
 }
 
 // Brings the keyboard part of the metrics up to date: the inset last reported, and the bottom of
@@ -1223,7 +1228,7 @@ void EngineSession::pointer(PointerAction action, float xPts, float yPts, double
     if (_tornDown) {
         return;
     }
-    _frameDirty = true;
+    wantFrame();
     ensureRootLayerAttached();
 
     const bool startsGesture = action == PointerAction::Down;
@@ -1273,14 +1278,14 @@ void EngineSession::wheel(float xPts, float yPts, float dxPts, float dyPts, doub
         snap::drawing::TouchEventTypeWheel, xPts, yPts, dxPts, dyPts, _layerRoot->resolveTouchTime(touchNow));
     _layerRoot->dispatchTouchEvent(event);
     drain();
-    _frameDirty = true;
+    wantFrame();
 }
 
 void EngineSession::hover(float u, float v) {
     assertEngineThread();
     _lightU = u;
     _lightV = v;
-    _frameDirty = true;
+    wantFrame();
 }
 
 void EngineSession::pointerHover(float xPts, float yPts) {
@@ -1294,7 +1299,7 @@ void EngineSession::pointerHover(float xPts, float yPts) {
     _layerRoot->dispatchHoverEvent(_hoverPoint);
     drain();
     updateCursor();
-    _frameDirty = true;
+    wantFrame();
 }
 
 void EngineSession::pointerLeft() {
@@ -1306,7 +1311,7 @@ void EngineSession::pointerLeft() {
     _layerRoot->dispatchHoverEvent(std::nullopt);
     drain();
     updateCursor();
-    _frameDirty = true;
+    wantFrame();
 }
 
 namespace {
@@ -1495,8 +1500,7 @@ void EngineSession::syncFocusIndicator() {
     }
     _focusIndicator = next;
     _hostBridge->sendFocusIndicator(next);
-    _frameDirty = true;
-    _platform->requestFrame();
+    wantFrame();
 }
 
 // Keeps what the tree says of the focused element, while it says anything of it.
@@ -1572,8 +1576,7 @@ void EngineSession::setFocus(int32_t nodeId, bool showIndicator) {
         tapNode(nodeId);
     }
     syncFocusIndicator();
-    _frameDirty = true;
-    _platform->requestFrame();
+    wantFrame();
 }
 
 // Presses an element as a finger would, in the middle of what shows of it: touch down, touch up.
@@ -1608,8 +1611,7 @@ void EngineSession::tapNode(int32_t nodeId) {
         // stays where it was left.
         field->setFocused(true);
         drain();
-        _frameDirty = true;
-        _platform->requestFrame();
+        wantFrame();
         return;
     }
     const auto up = _layerRoot->resolveTouchTime(_platform->now());
@@ -1618,8 +1620,7 @@ void EngineSession::tapNode(int32_t nodeId) {
     drain();
     _layerRoot->dispatchTouchEvent(makeTouchEvent(snap::drawing::TouchEventTypeUp, x, y, 0.0f, 0.0f, up));
     drain();
-    _frameDirty = true;
-    _platform->requestFrame();
+    wantFrame();
 }
 
 // A field began editing, by a tap or by focus: it is the focused element. Found by where the
@@ -1746,8 +1747,7 @@ bool EngineSession::key(const KeyEvent& event) {
         }
         _hostBridge->sendKey(event, focusId, rightToLeft, editing);
         drain();
-        _frameDirty = true;
-        _platform->requestFrame();
+        wantFrame();
     }
     return claimed;
 }
@@ -1787,8 +1787,7 @@ void EngineSession::setAccessibilityObserved(bool observed) {
     _accessibilityObserved = observed;
     if (observed) {
         _accessibilityStale = true;
-        _frameDirty = true;
-        _platform->requestFrame();
+        wantFrame();
     }
 }
 
@@ -2044,7 +2043,7 @@ bool EngineSession::textInputCommit() {
         typesNewline = typesNewline && _textInput->session() == session;
     }
     drain();
-    _frameDirty = true;
+    wantFrame();
     return typesNewline;
 }
 
@@ -2057,7 +2056,7 @@ void EngineSession::textInputCancel() {
         session->cancel();
     }
     drain();
-    _frameDirty = true;
+    wantFrame();
 }
 
 snap::drawing::Rect EngineSession::textInputFieldFrame() const {
@@ -2135,8 +2134,7 @@ bool EngineSession::textInputScroll(float deltaXPts, float deltaYPts) {
     if (_tornDown || _textInput->session() == nullptr || !_textInput->session()->scrollBy(deltaXPts, deltaYPts)) {
         return false;
     }
-    _frameDirty = true;
-    _platform->requestFrame();
+    wantFrame();
     return true;
 }
 
@@ -2222,7 +2220,9 @@ bool EngineSession::needsFrame() const {
     if (_tornDown) {
         return false;
     }
-    return _frameDirty || _treeDirty || (_layerRoot != nullptr && _layerRoot->needsProcessFrame());
+    // The accessibility tree is brought up to date by the step after the one that made it stale.
+    const bool accessibilityWaits = _accessibilityObserved && _accessibilityStale;
+    return _frameDirty || _treeDirty || accessibilityWaits || (_layerRoot != nullptr && _layerRoot->needsProcessFrame());
 }
 
 // Says so when glyphs or images are missing from the frame just built because the atlas has no
@@ -2251,12 +2251,11 @@ void EngineSession::invalidatePresentation() {
     assertEngineThread();
     _presentedSceneHash.reset();
     _atlas.mark_all_dirty();
-    _frameDirty = true;
+    wantFrame();
 }
 
 void EngineSession::onContextRendered() {
     markDirty();
-    _platform->requestFrame();
 }
 
 // The tree has laid itself out by now, in the transaction that created the views.
@@ -2264,13 +2263,11 @@ void EngineSession::onContextLayoutBecameDirty() {
     if (_viewNodeTree != nullptr) {
         ensureRootLayerAttached();
         markDirty();
-        _platform->requestFrame();
     }
 }
 
 void EngineSession::onNeedsProcessFrame() {
-    _frameDirty = true;
-    _platform->requestFrame();
+    wantFrame();
 }
 
 } // namespace valdi_glass::host

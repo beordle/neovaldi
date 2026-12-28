@@ -72,6 +72,19 @@ TEST(TaskQueue, canBeInteractedWithInDestructor) {
     ASSERT_EQ(static_cast<size_t>(1), dtorCallCount);
 }
 
+TEST(TaskQueue, tellsWhenItsNextTaskIsDue) {
+    TaskQueue taskQueue;
+    ASSERT_FALSE(taskQueue.getNextTaskTime().has_value());
+
+    const auto now = std::chrono::steady_clock::now();
+    taskQueue.enqueue([]() {}, now + std::chrono::hours(2));
+    const auto sooner = taskQueue.enqueue([]() {}, now + std::chrono::hours(1)).id;
+    ASSERT_EQ(now + std::chrono::hours(1), taskQueue.getNextTaskTime().value());
+
+    taskQueue.cancel(sooner);
+    ASSERT_EQ(now + std::chrono::hours(2), taskQueue.getNextTaskTime().value());
+}
+
 TEST(TaskQueue, barrierDoesNotAllowOtherTaskToRun) {
     auto executeTime = std::chrono::steady_clock::now();
     TaskQueue taskQueue;

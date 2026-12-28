@@ -77,14 +77,26 @@ struct FrameTargetSize {
 //
 // Retained layers (FramePlanInputs::retained_layers). What is kept, and when it is used again:
 //   - The Content target holds the Background and Content layers. It is kept as it is while
-//     background_hash() and content_layer_hash() are what they were. When only the Content
-//     layer changed, the instances of the layer are compared with those it was drawn from, in
-//     paint order, and the damage is where an instance that changed, came or went can draw. Each
-//     damaged rectangle is started again from the background and every content batch that
-//     reaches it is drawn into it, clipped to it. The layer is drawn whole instead when the
-//     background was, when the damage is most of the screen, and when a content glass reads a
-//     capture of the content beneath it (an overlapping glass): such a capture cannot be taken
-//     from a target that already holds what is drawn above it.
+//     background_hash() and content_layer_hash() are what they were. When they are not, the
+//     instances of the layers are compared with those they were drawn from, in paint order, and
+//     the damage is where an instance that changed, came or went can draw. Each damaged
+//     rectangle is started again from the background and every content batch that reaches it is
+//     drawn into it, clipped to it. The layers are drawn whole instead when the damage is most
+//     of the screen, and when a content glass reads a capture of the content beneath it (an
+//     overlapping glass): such a capture cannot be taken from a target that already holds what
+//     is drawn above it.
+//   - A damaged rectangle starts from the Background pyramid while that holds this background,
+//     and otherwise from the Background layer drawn again inside it, which takes an opaque
+//     instance beneath all of the rectangle: nothing else would clear what was there. A page
+//     is mostly Background layer (GlassScene::active_layer: what comes before the first glass),
+//     so this is what keeps a page with one thing moving in it from being drawn whole.
+//   - The Background pyramid is a capture of the whole background only when that has held still
+//     for a frame. Of one that changed, only what is read of it is captured
+//     (held_background_region_).
+//   - When most of the content changes from one frame to the next, as under a scroll, nothing of
+//     it will be used again, and keeping it apart from the overlay would only cost the copy: the
+//     overlay is then drawn straight over it, in the Content target, which is held no longer
+//     (drawn_through_). The first frame that changes less draws both whole and keeps them.
 //   - The Composite target holds Content with the Overlay layer over it. Its damage is the
 //     content's damage, where an overlay instance changed, and every overlay instance that
 //     reads the backdrop within reach of the content's damage: a pixel of the capture depends
@@ -283,7 +295,8 @@ private:
     void find_batches_that_draw(const GlassScene& scene);
     bool is_quarter_res_wallpaper(const GlassScene& scene, const DrawBatch& batch) const;
     uint32_t jfa_slot_for(const JfaFieldKey& key, bool& build);
-    bool draw_in_order(const GlassScene& scene, const FramePlanInputs& inputs, size_t end, FrameTarget target, uint64_t background);
+    bool draw_in_order(const GlassScene& scene, const FramePlanInputs& inputs, size_t end, FrameTarget target, uint64_t background,
+                       const PixelRect& background_reads);
 
     // Retained layers.
     void plan_retained(const GlassScene& scene, const FramePlanInputs& inputs, size_t overlay_first);
@@ -293,6 +306,10 @@ private:
     static bool diff_items(const std::vector<LayerItem>& before, const std::vector<LayerItem>& now, std::vector<PixelRect>& damage);
     bool merge_damage(const GlassScene& scene, std::vector<PixelRect>& damage);
     bool layer_draws(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer) const;
+    bool holds_background(uint64_t background, const PixelRect& region) const;
+    PixelRect background_read_region(const GlassScene& scene, size_t overlay_first) const;
+    bool background_cover(const GlassScene& scene, const PixelRect& rect, size_t end, size_t& batch) const;
+    bool redraw_background_in_part(const GlassScene& scene, size_t overlay_first, uint64_t background);
     bool content_reads_own_captures(const GlassScene& scene, size_t end);
     void redraw(const GlassScene& scene, const std::vector<LayerItem>& items, size_t first, size_t end, CompositorLayer layer,
                 FramePyramid backdrop, const DrawInto& into);
@@ -316,6 +333,8 @@ private:
     // The background_hash() of the scene whose background the renderer's Background pyramid
     // holds, or 0 when it holds none that can be reused.
     uint64_t held_background_ = 0;
+    // The part of the target that pyramid is a capture of.
+    PixelRect held_background_region_;
     // The fields the renderer holds, least recently used first.
     std::vector<JfaField> jfa_fields_;
     // A plan with more distinct fields than there are slots builds those that do not fit into
@@ -335,6 +354,14 @@ private:
     uint64_t content_background_ = 0;
     uint64_t held_content_ = 0;
     std::vector<LayerItem> content_items_;
+    // What the Background layer of the scene planned last was drawn from.
+    std::vector<LayerItem> background_items_;
+    // The two lists of items, and content_background_, are those of the scene planned last,
+    // whether or not the Content target still holds it.
+    bool items_known_ = false;
+    // The scene planned last was drawn through: its overlay (held_overlay_) is in the Content
+    // target too, over a scene of content_background_ and held_content_.
+    bool drawn_through_ = false;
     // The Composite target holds Content with an Overlay layer of this overlay_layer_hash()
     // over it, drawn from overlay_items_.
     bool composite_held_ = false;
@@ -348,6 +375,8 @@ private:
     FrameTargetSize layers_target_;
     // Storage of the plan being made.
     std::vector<LayerItem> items_scratch_;
+    std::vector<LayerItem> background_items_scratch_;
+    std::vector<PixelRect> background_damage_;
     std::vector<PixelRect> content_damage_;
     std::vector<PixelRect> composite_damage_;
     std::vector<PixelRect> damage_cells_;

@@ -2,7 +2,11 @@
 #include "valdi_glass_host/PointerTimeline.hpp"
 #include "valdi_glass_host/SurfaceMetrics.hpp"
 
+#include "valdi_glass_host/TiltLight.hpp"
+
 #include <gtest/gtest.h>
+
+#include <cmath>
 
 #include <vector>
 
@@ -266,6 +270,22 @@ TEST(Roles, ASliderTakesFocusAndIsNotPressed) {
     EXPECT_FALSE(valdi_glass::host::isPressedRole(AccessibilityRole::Slider));
     EXPECT_TRUE(valdi_glass::host::isPressedRole(AccessibilityRole::Radio));
     EXPECT_FALSE(valdi_glass::host::isPressedRole(AccessibilityRole::Text));
+}
+
+TEST(TiltLight, RestsWhileAHandTremblesAndFollowsADeviceThatIsTurned) {
+    valdi_glass::host::TiltLight light(0.5f, 0.3f);
+    for (int i = 0; i < 200; ++i) {
+        const float tremor = 0.02f * std::sin(static_cast<float>(i));
+        EXPECT_FALSE(light.follow(0.5f + tremor, 0.3f - tremor, 1.0f / 30.0f));
+    }
+    EXPECT_EQ(light.u(), 0.5f);
+    int moves = 0;
+    while (light.follow(0.8f, 0.3f, 1.0f / 30.0f)) ++moves;
+    EXPECT_GT(moves, 2);
+    EXPECT_LT(moves, 30);
+    EXPECT_NEAR(light.u(), 0.8f, valdi_glass::host::TiltLight::kArrivesAt);
+    // There, it rests again.
+    EXPECT_FALSE(light.follow(0.81f, 0.31f, 1.0f / 30.0f));
 }
 
 TEST(Focus, AControlTheTreeLeavesOutGetsNoKey) {

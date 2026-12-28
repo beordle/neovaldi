@@ -143,16 +143,27 @@ export function followViewport(mod, viewport) {
   };
   // Coalesce resize bursts into the next animation frame so canvas backing-store reallocation
   // and `_neovaldi_set_viewport` happen atomically right before `_neovaldi_step_frame` + GPU draw.
-  const markDirty = () => { dirty = true; };
+  const markDirty = () => {
+    dirty = true;
+    mod.requestFrame();
+  };
   window.addEventListener('resize', markDirty);
   window.addEventListener('orientationchange', markDirty);
   // Nothing should be able to scroll the page, but a stray scroll would misplace every touch.
   window.addEventListener('scroll', () => window.scrollTo(0, 0));
 
-  // The density can change alone, as when the window is dragged to another display, and then no
-  // event need come of it: not `resize`, and a `resolution` media query is not told by every
-  // way a browser has to change it. Reading it costs nothing, so it is read each frame.
+  // The density can change alone, as when the window is dragged to another display, with no
+  // `resize`. A `resolution` media query tells of it, once: each one is about the density it was
+  // made with. Not every way a browser has to change it tells the query, and reading it costs
+  // nothing, so it is read in each frame as well.
   let density = window.devicePixelRatio;
+  const watchDensity = () => {
+    window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => {
+      markDirty();
+      watchDensity();
+    }, { once: true });
+  };
+  watchDensity();
   return {
     setEditing(value) {
       editing = value;

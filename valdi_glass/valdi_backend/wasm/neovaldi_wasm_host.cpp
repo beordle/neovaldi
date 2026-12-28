@@ -31,6 +31,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -142,6 +143,12 @@ EM_JS(int, neovaldi_js_read_emoji_pixels, (uint8_t* out_rgba, int capacity), {
 // The page's side of the pointer's shape: Module.setCursor (web/page_input.mjs) puts it on the canvas.
 EM_JS(void, neovaldi_js_set_cursor, (int shape), {
     if (Module.setCursor) Module.setCursor(shape);
+});
+
+// The page's side of the frame loop (web/page_frame_loop.mjs), which sleeps while the engine has
+// nothing to do: Module.requestFrame asks it for a frame, from wherever it is.
+EM_JS(void, neovaldi_js_request_frame, (), {
+    if (Module.requestFrame) Module.requestFrame();
 });
 
 // The page's side of requests and image decoding: web/page_network.mjs. Both answer later, by the
@@ -330,6 +337,10 @@ public:
         neovaldi_js_pick_image(g_image_picks.add(std::move(completion)));
     }
 
+    void requestFrame() override {
+        neovaldi_js_request_frame();
+    }
+
     void onPlaceChanged(const Valdi::StringBox& place) override {
         neovaldi_js_place_changed(place.getCStr());
     }
@@ -339,7 +350,8 @@ public:
     }
 
 private:
-    Valdi::Ref<host::EngineThreadQueue> _mainQueue = Valdi::makeShared<host::EngineThreadQueue>();
+    Valdi::Ref<host::EngineThreadQueue> _mainQueue =
+        Valdi::makeShared<host::EngineThreadQueue>([] { neovaldi_js_request_frame(); });
 };
 
 // The page's engine and what the page is shown of it.
@@ -456,6 +468,14 @@ static std::unique_ptr<WasmHost> g_host;
 
 host::EngineSession* session() {
     return g_host != nullptr ? g_host->session.get() : nullptr;
+}
+
+// The session, for something that happens to it: input, an answer, a change of its surroundings. What
+// that starts may only be queued, so a frame is asked for whatever it does. What only reads the
+// engine takes session(), and lets the page sleep.
+host::EngineSession* disturb() {
+    neovaldi_js_request_frame();
+    return session();
 }
 
 void appendJsonString(std::string& out, const std::string& text) {
@@ -711,7 +731,7 @@ int neovaldi_init_root(float width_pts,
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_root_json(const char* root_json) {
-    auto* s = session();
+    auto* s = disturb();
     if (!s || !g_host->root_json) return;
     *g_host->root_json = root_json != nullptr ? root_json : "{}";
     s->apply(s->metrics());
@@ -719,7 +739,7 @@ void neovaldi_set_root_json(const char* root_json) {
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_viewport(float width_pts, float height_pts, float scale_factor, int compact_mode) {
-    auto* s = session();
+    auto* s = disturb();
     if (!s) return;
     g_host->compact_mode = compact_mode;
     auto metrics = s->metrics();
@@ -733,7 +753,7 @@ void neovaldi_set_viewport(float width_pts, float height_pts, float scale_factor
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_text_input_update(
     const char* utf8_text, int selection_start, int selection_end, int composing_start, int composing_end) {
-    auto* s = session();
+    auto* s = disturb();
     if (!s || utf8_text == nullptr) return;
     s->textInputUpdate(
         std::string_view(utf8_text), {selection_start, selection_end}, {composing_start, composing_end});
@@ -771,25 +791,25 @@ int neovaldi_text_input_offset_after(int offset, int motion) {
 // Scrolls the text of the focused field. Returns whether it moved.
 EMSCRIPTEN_KEEPALIVE
 int neovaldi_text_input_scroll(float delta_x, float delta_y) {
-    auto* s = session();
+    auto* s = disturb();
     return s && s->textInputScroll(delta_x, delta_y) ? 1 : 0;
 }
 
 // The return key. Returns whether the page's control is to add a newline, and report it, itself.
 EMSCRIPTEN_KEEPALIVE
 int neovaldi_text_input_commit() {
-    auto* s = session();
+    auto* s = disturb();
     return s && s->textInputCommit() ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_text_input_cancel() {
-    if (auto* s = session()) s->textInputCancel();
+    if (auto* s = disturb()) s->textInputCancel();
 }
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_safe_area(float top_pts, float right_pts, float bottom_pts, float left_pts) {
-    auto* s = session();
+    auto* s = disturb();
     if (!s) return;
     auto metrics = s->metrics();
     metrics.safeArea = {top_pts, right_pts, bottom_pts, left_pts};
@@ -798,17 +818,17 @@ void neovaldi_set_safe_area(float top_pts, float right_pts, float bottom_pts, fl
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_reduced_motion(int reduced) {
-    if (auto* s = session()) s->setReducedMotion(reduced != 0);
+    if (auto* s = disturb()) s->setReducedMotion(reduced != 0);
 }
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_dark_mode(int dark) {
-    if (auto* s = session()) s->setDarkMode(dark != 0);
+    if (auto* s = disturb()) s->setDarkMode(dark != 0);
 }
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_keyboard_inset(float bottom_pts) {
-    if (auto* s = session()) s->setKeyboardInset(bottom_pts);
+    if (auto* s = disturb()) s->setKeyboardInset(bottom_pts);
 }
 
 // `action` is 0 down, 1 up, 2 move, 3 cancel; 99 for a pointer that hovers at the point with no
@@ -816,7 +836,7 @@ void neovaldi_set_keyboard_inset(float bottom_pts) {
 // left the page.
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_pointer_event(int action, float pt_x, float pt_y, double event_time_ms) {
-    auto* s = session();
+    auto* s = disturb();
     if (!s) return;
     switch (action) {
         case 0:
@@ -845,12 +865,12 @@ void neovaldi_pointer_event(int action, float pt_x, float pt_y, double event_tim
 // How the device is held: see EngineSession::gravity.
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_gravity(float x, float y, float z) {
-    if (auto* s = session()) s->gravity(x, y, z);
+    if (auto* s = disturb()) s->gravity(x, y, z);
 }
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_gravity_stopped() {
-    if (auto* s = session()) s->gravityStopped();
+    if (auto* s = disturb()) s->gravityStopped();
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -864,7 +884,7 @@ uint32_t neovaldi_wants_gravity() {
 // from acting on it too.
 EMSCRIPTEN_KEEPALIVE
 int neovaldi_key_event(int key, int modifiers, int character) {
-    auto* s = session();
+    auto* s = disturb();
     if (!s || key < 0 || key > static_cast<int>(host::Key::Text)) return 0;
     host::KeyEvent event;
     event.key = static_cast<host::Key>(key);
@@ -877,7 +897,7 @@ int neovaldi_key_event(int key, int modifiers, int character) {
 // Whether the page mirrors the accessibility tree. Off, the engine does not keep one.
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_accessibility_observed(int observed) {
-    if (auto* s = session()) s->setAccessibilityObserved(observed != 0);
+    if (auto* s = disturb()) s->setAccessibilityObserved(observed != 0);
 }
 
 // Changes exactly when the tree does: the page compares it each frame and reads the tree again
@@ -905,12 +925,12 @@ const char* neovaldi_accessibility_json() {
 // focus and the same press a key gives.
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_accessibility_focus(int node_id, int show_indicator) {
-    if (auto* s = session()) s->accessibilityFocus(node_id, show_indicator != 0);
+    if (auto* s = disturb()) s->accessibilityFocus(node_id, show_indicator != 0);
 }
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_accessibility_activate(int node_id) {
-    if (auto* s = session()) s->accessibilityActivate(node_id);
+    if (auto* s = disturb()) s->accessibilityActivate(node_id);
 }
 
 // The element that has focus, or -1.
@@ -923,6 +943,7 @@ int neovaldi_focused_node() {
 // The answers to Module.httpRequest and Module.decodeImage. What is pointed to stays the page's.
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_http_response(int id, int status, const char* headers, const uint8_t* body, int body_size) {
+    neovaldi_js_request_frame();
     auto completion = g_http_requests.take(id);
     if (completion == nullptr) return;
     auto map = Valdi::makeShared<Valdi::ValueMap>();
@@ -942,12 +963,14 @@ void neovaldi_http_response(int id, int status, const char* headers, const uint8
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_http_failure(int id, const char* message) {
+    neovaldi_js_request_frame();
     if (auto completion = g_http_requests.take(id)) completion->onFail(message);
 }
 
 // Null pixels for an image the browser cannot decode.
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_image_decoded(int id, int width, int height, const uint8_t* rgba) {
+    neovaldi_js_request_frame();
     auto completion = g_image_decodes.take(id);
     if (!completion) return;
     if (rgba == nullptr) {
@@ -964,12 +987,13 @@ void neovaldi_image_decoded(int id, int width, int height, const uint8_t* rgba) 
 // The image the person chose for request `id`, as a URL; an empty one when they chose none.
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_image_picked(int id, const char* url) {
+    neovaldi_js_request_frame();
     if (auto completion = g_image_picks.take(id)) completion(Valdi::StringCache::getGlobal().makeString(std::string_view(url)));
 }
 
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_wheel_event(float pt_x, float pt_y, float dx_pts, float dy_pts, double event_time_ms) {
-    if (auto* s = session()) s->wheel(pt_x, pt_y, dx_pts, dy_pts, event_time_ms);
+    if (auto* s = disturb()) s->wheel(pt_x, pt_y, dx_pts, dy_pts, event_time_ms);
 }
 
 // Steps the engine and returns whether the page has a new scene to present. The layer tree times
@@ -985,6 +1009,23 @@ int neovaldi_step_frame(float /*dt_sec*/) {
     return 1;
 }
 
+// How long, in milliseconds, the page may leave the engine alone after a step: 0 for a step in the
+// next frame, negative when there is nothing to wait for but what happens to it, and the engine
+// asks for that frame itself (Module.requestFrame).
+EMSCRIPTEN_KEEPALIVE
+double neovaldi_next_step_delay() {
+    auto* s = session();
+    if (!s) return -1.0;
+    if (s->needsFrame()) return 0.0;
+#ifdef __EMSCRIPTEN__
+    if (const auto due = Valdi::ThreadedDispatchQueue::wasmNextTaskTime()) {
+        const std::chrono::duration<double, std::milli> wait = *due - std::chrono::steady_clock::now();
+        return std::max(0.0, wait.count());
+    }
+#endif
+    return -1.0;
+}
+
 EMSCRIPTEN_KEEPALIVE
 uintptr_t neovaldi_get_header_ptr() {
     return g_host != nullptr ? reinterpret_cast<uintptr_t>(&g_host->header) : 0;
@@ -995,7 +1036,7 @@ uintptr_t neovaldi_get_header_ptr() {
 // over whole.
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_invalidate_presentation() {
-    if (auto* s = session()) s->invalidatePresentation();
+    if (auto* s = disturb()) s->invalidatePresentation();
 }
 
 // Whether the page keeps the Content and Composite targets between frames

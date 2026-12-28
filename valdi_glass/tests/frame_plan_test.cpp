@@ -4,6 +4,9 @@
 
 #include <cmath>
 #include <functional>
+#include <algorithm>
+#include <array>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -77,6 +80,12 @@ void pushWallpaper(GlassScene& scene, float fill = 0.5f) {
     QuadInstance q = quadAt(0, 0, scene.viewport_w, scene.viewport_h);
     q.fill_r = fill;
     scene.push_quad(q);
+}
+
+// A wallpaper nothing shows through.
+void pushOpaqueWallpaper(GlassScene& scene, float fill = 0.5f) {
+    pushWallpaper(scene, fill);
+    scene.quads.back().fill_a = scene.quads.back().fill2_a = 1.0f;
 }
 
 // Something of the Content layer, in the bottom right corner and far from everything a test
@@ -1306,19 +1315,60 @@ TEST(FramePlanRetained, ContentUnderAnOverlayThatReadsNothingIsOnlyCopied) {
     }));
 }
 
-TEST(FramePlanRetained, ABackgroundThatChangedRedrawsEverything) {
+TEST(FramePlanRetained, ABackgroundThatChangedAllOverIsDrawnThroughToTheOverlay) {
     FramePlanner planner;
     planOf(planner, pageUnderBar(), keeping());
     Page dark;
     dark.wallpaperFill = 0.1f;
-    const Lines plan = brief(planOf(planner, pageUnderBar(dark), keeping()));
-    EXPECT_EQ(plan[0], "clear into Content");
-    EXPECT_EQ(countOf(plan, "copy Content>Background.0"), 1u);
-    EXPECT_EQ(countOf(plan, "copy Content>Local.0"), 1u);
-    EXPECT_EQ(only(plan, {"copy Content>Composite", "damage", "present"}),
-              (Lines{"copy Content>Composite [0,0 400,800]", "damage [0,0 400,800]", "present Composite"}));
-    // And the frame after it is kept.
-    EXPECT_EQ(planOf(planner, pageUnderBar(dark), keeping()), (Lines{"present Composite"}));
+    // Nothing reads the background itself, so it is not captured; and there is one target.
+    const Lines through = {
+        "clear into Content",
+        "quad #0x1 reads Background into Content",
+        "quad #1x2 reads Background into Content",
+        "copy Content>Local.0 [0,644 400,800]",
+        "glass BgSingle #0x1 +interior reads Local into Content in [31,675 369,785]",
+        "quad #3x1 reads Local into Content in [31,675 369,785]",
+        "glass FgSingle #0x1 reads Local into Content in [31,675 369,785]",
+        "damage [0,0 400,800]",
+        "present Content",
+    };
+    EXPECT_EQ(brief(planOf(planner, pageUnderBar(dark), keeping())), through);
+    EXPECT_EQ(planOf(planner, pageUnderBar(dark), keeping()), (Lines{"present Content"}));
+    // As long as it goes on changing.
+    dark.wallpaperFill = 0.2f;
+    EXPECT_EQ(brief(planOf(planner, pageUnderBar(dark), keeping())), through);
+    // Once less of it changes each layer is drawn whole and kept, and from then on in part.
+    dark.barY = 690.0f;
+    const Lines settled = brief(planOf(planner, pageUnderBar(dark), keeping()));
+    EXPECT_EQ(settled[0], "clear into Content");
+    EXPECT_EQ(countOf(settled, "copy Content>Background.0 [0,0 400,800]"), 1u);
+    EXPECT_EQ(settled.back(), "present Composite");
+    dark.firstFill = 0.9f;
+    EXPECT_EQ(brief(planOf(planner, pageUnderBar(dark), keeping()))[0], "restore Background [17,17 63,63] into Content");
+}
+
+// Most of a page is of the Background layer: all that comes before its first glass.
+TEST(FramePlanRetained, WhatChangesInTheBackgroundLayerIsRedrawnWhereItIs) {
+    const auto scene = [](float fill) {
+        GlassScene s = emptyScene();
+        pushOpaqueWallpaper(s);
+        QuadInstance q = quadAt(20, 20, 40, 40);
+        q.fill_r = q.fill2_r = fill;
+        s.push_quad(q);
+        s.active_layer = CompositorLayer::Overlay;
+        pushGlassCard(s, glassAt(50, 700, 300, 60));
+        return s;
+    };
+    FramePlanner planner;
+    planOf(planner, scene(0.2f), keeping());
+    // The wallpaper hides what was there, so there is nothing to clear; and nothing the bar reads
+    // is within reach.
+    EXPECT_EQ(planOf(planner, scene(0.4f), keeping()), (Lines{
+        "quad #0x2 reads Background into Content in [17,17 63,63]",
+        "copy Content>Composite [17,17 63,63]",
+        "damage [17,17 63,63]",
+        "present Composite",
+    }));
 }
 
 // PLAN.md A2 #7: the native renderer's own key left the clip out and kept the old wallpaper.
@@ -2923,4 +2973,199 @@ TEST(FramePlan, ExtendedOpticalFlagsRouteToExtendedPipelines) {
 }
 
 } // namespace
+
+// ---------------------------------------------------------------------------------------------
+// Plans executed on pictures whose pixels are hashes of all that made them: a pixel is the same in
+// two pictures only when the same things were drawn there, in the same order, over the same
+// backdrop. A plan that keeps layers must leave the picture that one from nothing does.
+// ---------------------------------------------------------------------------------------------
+
+struct Picture {
+    int w = 1, h = 1;
+    std::vector<uint64_t> px;
+    explicit Picture(int width = 1, int height = 1, uint64_t fill = 0) : w(width), h(height), px(static_cast<size_t>(width) * height, fill) {}
+    uint64_t at(int x, int y) const { return px[static_cast<size_t>(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)]; }
+    uint64_t& ref(int x, int y) { return px[static_cast<size_t>(y) * w + x]; }
+};
+
+uint64_t blend(uint64_t a, uint64_t b) {
+    uint64_t v = (a ^ (b + 0x9E3779B97F4A7C15ull + (a << 6) + (a >> 2))) * 0xBF58476D1CE4E5B9ull;
+    return v ^ (v >> 29);
+}
+
+class PlanRunner {
+public:
+    PlanRunner(int w, int h) : _w(w), _h(h) {
+        const uint64_t junk = 0xDEAD;
+        for (uint32_t t = 0; t < 12; ++t) {
+            const auto id = static_cast<FrameTarget>(t);
+            const int shift = id == FrameTarget::Half || id == FrameTarget::Blur1 ? 1
+                              : id == FrameTarget::Quarter || id == FrameTarget::Blur2 ? 2
+                              : id == FrameTarget::Eighth ? 3 : 0;
+            _targets.emplace_back(std::max(1, w >> shift), std::max(1, h >> shift), junk + t);
+        }
+        for (auto& pyramid : _pyramids) {
+            for (int l = 0; l < 4; ++l) pyramid.emplace_back(std::max(1, w >> l), std::max(1, h >> l), junk + 100 + l);
+        }
+    }
+
+    const Picture& run(const GlassScene& scene, const std::vector<FramePlanStep>& steps) {
+        for (const FramePlanStep& s : steps) {
+            Picture& dst = _targets[s.dst];
+            Picture& src = _targets[s.src];
+            const int x0 = static_cast<int>(s.x0), y0 = static_cast<int>(s.y0), x1 = static_cast<int>(s.x1), y1 = static_cast<int>(s.y1);
+            const auto copy = [&](const Picture& from, Picture& to) {
+                for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) to.ref(x, y) = from.at(x, y);
+            };
+            switch (static_cast<FrameStepKind>(s.kind)) {
+                case FrameStepKind::ClearScene: std::fill(dst.px.begin(), dst.px.end(), 1u); break;
+                case FrameStepKind::RestoreBackground: copy(_pyramids[s.pyramid][0], dst); break;
+                case FrameStepKind::CopyTarget: copy(src, dst); break;
+                case FrameStepKind::CopyToPyramid: copy(src, _pyramids[s.pyramid][s.level]); break;
+                case FrameStepKind::BlurDown:
+                case FrameStepKind::BlurUp: {
+                    const bool down = static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown;
+                    const Picture from = src;
+                    std::fill(dst.px.begin(), dst.px.end(), 7u);
+                    const int reach = down ? (s.blur_offset > 2.4f ? 3 : 2) : 4;
+                    for (int y = y0; y < y1; ++y) {
+                        for (int x = x0; x < x1; ++x) {
+                            const int cx = down ? x * 2 : x / 2, cy = down ? y * 2 : y / 2;
+                            uint64_t v = 3;
+                            for (const int dx : {-reach, 0, reach + (down ? 1 : 0)}) {
+                                for (const int dy : {-reach, 0, reach + (down ? 1 : 0)}) v = blend(v, from.at(cx + dx, cy + dy));
+                            }
+                            dst.ref(x, y) = v;
+                        }
+                    }
+                    break;
+                }
+                case FrameStepKind::DrawBatch: draw(scene, s, dst); break;
+                case FrameStepKind::Present: return src;
+                case FrameStepKind::Damage: break;
+                default: ADD_FAILURE() << "a step this does not run: " << s.kind; break;
+            }
+        }
+        return _targets[0];
+    }
+
+private:
+    void draw(const GlassScene& scene, const FramePlanStep& s, Picture& dst) {
+        const DrawBatch& b = scene.batches[s.batch];
+        const bool held = s.x1 > s.x0 && s.y1 > s.y0;
+        const auto& backdrop = _pyramids[s.pyramid];
+        for (uint32_t k = b.offset; k < b.offset + b.count; ++k) {
+            const bool glass = b.kind != BatchKind::Quad;
+            const float x = glass ? scene.glasses[k].x - 18 : scene.quads[k].x, y = glass ? scene.glasses[k].y - 24 : scene.quads[k].y;
+            const float w = glass ? scene.glasses[k].w + 36 : scene.quads[k].w, h = glass ? scene.glasses[k].h + 48 : scene.quads[k].h;
+            const bool opaque = !glass && scene.quads[k].fill_a >= 1.0f;
+            const uint64_t key = scene.instance_hash(b.kind, k);
+            for (int py = std::max(0, static_cast<int>(y)); py < std::min(_h, static_cast<int>(y + h)); ++py) {
+                for (int px = std::max(0, static_cast<int>(x)); px < std::min(_w, static_cast<int>(x + w)); ++px) {
+                    if (held && (px < static_cast<int>(s.x0) || py < static_cast<int>(s.y0) || px >= static_cast<int>(s.x1) || py >= static_cast<int>(s.y1))) continue;
+                    uint64_t v = opaque ? key : blend(dst.at(px, py), key);
+                    if (glass) {
+                        for (int l = 0; l < 4; ++l) {
+                            for (const int d : {-15, 0, 15}) v = blend(v, backdrop[l].at((px + d) >> l, (py + d) >> l));
+                        }
+                    }
+                    dst.ref(px, py) = v;
+                }
+            }
+        }
+    }
+
+    int _w, _h;
+    std::vector<Picture> _targets;
+    std::vector<Picture> _pyramids[2];
+};
+
+TEST(FramePlanPicture, WhatIsKeptIsWhatWouldBeDrawnFromNothing) {
+    size_t inPart = 0, through = 0, whole = 0, recaptured = 0;
+    for (uint32_t seed = 1; seed <= 10; ++seed) {
+        // On a small screen a blur reaches everywhere and most changes redraw it all; on a large
+        // one, with one small glass in the content, what is under the glass is captured in part.
+        const bool large = seed > 6;
+        const int kW = large ? 400 : 160, kH = large ? 900 : 320;
+        std::mt19937 random(seed);
+        const auto upTo = [&random](int n) { return static_cast<int>(random() % static_cast<uint32_t>(n)); };
+        struct Thing { float x, y, w, h, fill; };
+        const auto thing = [&]() {
+            return Thing{static_cast<float>(upTo(kW)), static_cast<float>(upTo(kH)), 4.0f + upTo(50), 4.0f + upTo(50), 0.1f + 0.001f * upTo(800)};
+        };
+        float wallpaper = 0.5f;
+        std::vector<Thing> under, over, glasses, bars;
+        for (int i = 0; i < 6; ++i) under.push_back(thing());
+        bars.push_back(thing());
+        if (large) {
+            glasses.push_back({180, 400, 10, 10, 0});
+            under.push_back({190, 405, 30, 30, 0.3f});
+            over.push_back({150, 380, 90, 20, 0.6f});
+        }
+        const auto build = [&]() {
+            GlassScene s = emptyScene();
+            s.viewport_w = kW;
+            s.viewport_h = kH;
+            s.scale_factor = 1.0f;
+            pushOpaqueWallpaper(s, wallpaper);
+            const auto quads = [&s](const std::vector<Thing>& things) {
+                for (const Thing& t : things) {
+                    QuadInstance q = quadAt(t.x, t.y, t.w, t.h);
+                    q.fill_r = q.fill2_r = t.fill;
+                    q.fill_a = q.fill2_a = 0.5f;
+                    s.push_quad(q);
+                }
+            };
+            quads(under);
+            s.active_layer = CompositorLayer::Content;
+            for (const Thing& g : glasses) pushGlassCard(s, glassAt(g.x, g.y, g.w + 20, g.h + 20));
+            quads(over);
+            s.active_layer = CompositorLayer::Overlay;
+            for (const Thing& g : bars) pushGlassCard(s, glassAt(g.x, g.y, g.w + 20, g.h + 20));
+            return s;
+        };
+        FramePlanner planner;
+        PlanRunner kept(kW, kH);
+        for (int frame = 0; frame < (large ? 14 : 30); ++frame) {
+            if (large && frame > 0) {
+                under.back().x += 1 + upTo(3);
+                if (upTo(3) == 0) over.back().y += 2;
+            }
+            auto& list = large ? under : *std::array<std::vector<Thing>*, 4>{&under, &over, &glasses, &bars}[upTo(4)];
+            const size_t most = &list == &glasses || &list == &bars ? 2 : 8;
+            switch (large ? 6 : upTo(7)) {
+                case 0: if (list.size() < most) list.push_back(thing()); break;
+                case 1: if (!list.empty()) list.erase(list.begin() + upTo(static_cast<int>(list.size()))); break;
+                case 2: wallpaper = 0.001f * upTo(1000); break;
+                case 3: for (Thing& t : under) t.y += 5; break;
+                case 4: break; // The same scene again.
+                default: if (!list.empty()) list[upTo(static_cast<int>(list.size()))].x += 3; break;
+            }
+            const GlassScene scene = build();
+            const auto& steps = planner.plan(scene, keeping(frame == 0 ? 7u : 0u, seed % 3 == 0));
+            const bool clears = !steps.empty() && steps.front().kind == static_cast<uint32_t>(FrameStepKind::ClearScene);
+            const bool shows = steps.back().src == static_cast<uint32_t>(FrameTarget::Content) && !bars.empty();
+            ++(shows ? through : clears ? whole : inPart);
+            if (large && !clears) {
+                for (const FramePlanStep& step : steps) {
+                    recaptured += step.kind == static_cast<uint32_t>(FrameStepKind::CopyToPyramid) && step.level == 0 &&
+                                  step.pyramid == static_cast<uint32_t>(FramePyramid::Background);
+                }
+            }
+            const Picture got = kept.run(scene, steps);
+            FramePlanner fresh;
+            PlanRunner once(kW, kH);
+            const Picture want = once.run(scene, fresh.plan(scene, [&] { auto in = keeping(7u, seed % 3 == 0); in.retained_layers = false; return in; }()));
+            size_t wrong = 0;
+            for (size_t i = 0; i < want.px.size(); ++i) wrong += got.px[i] != want.px[i];
+            ASSERT_EQ(wrong, 0u) << "seed " << seed << " frame " << frame;
+        }
+    }
+    // All the ways were taken.
+    EXPECT_GT(inPart, 60u);
+    EXPECT_GT(through, 5u);
+    EXPECT_GT(whole, 10u);
+    EXPECT_GT(recaptured, 20u);
+}
+
 } // namespace valdi_glass

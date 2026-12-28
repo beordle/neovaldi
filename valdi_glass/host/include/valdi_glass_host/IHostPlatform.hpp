@@ -183,7 +183,8 @@ public:
 
     // --- Optional ---------------------------------------------------------------------------
 
-    // Something changed outside a frame: a host that does not render continuously schedules one.
+    // Something changed: a host that does not render continuously schedules a frame. Such a host
+    // stops when EngineSession::needsFrame() says so after a step, and starts again here.
     virtual void requestFrame() {}
 };
 

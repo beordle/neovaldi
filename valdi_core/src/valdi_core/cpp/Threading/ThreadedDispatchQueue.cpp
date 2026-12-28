@@ -75,6 +75,20 @@ size_t ThreadedDispatchQueue::wasmFlushAllQueues() {
     }
     return total;
 }
+
+std::optional<std::chrono::steady_clock::time_point> ThreadedDispatchQueue::wasmNextTaskTime() {
+    std::optional<std::chrono::steady_clock::time_point> next;
+    for (auto* q : getWasmQueues()) {
+        if (q == nullptr || q->isDisposed()) {
+            continue;
+        }
+        auto time = q->_taskQueue->getNextTaskTime();
+        if (time && (!next || time.value() < next.value())) {
+            next = time;
+        }
+    }
+    return next;
+}
 #endif
 
 ThreadedDispatchQueue::ThreadedDispatchQueue(const StringBox& name, ThreadQoSClass qosClass)

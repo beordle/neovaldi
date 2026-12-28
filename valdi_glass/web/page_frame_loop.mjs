@@ -1,7 +1,12 @@
 // The frame loop: once per animation frame, held input is delivered, the engine steps, and a
-// scene that changed is drawn.
+// scene that changed is drawn. While nothing moves there are no frames: a page at rest does not
+// wake the processor.
 //
 //   startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, accessibility, appearance, debug, onEngineStopped })
+//     installs `mod.requestFrame()`, which has a frame come. The engine calls it for whatever
+//     happens to it, and the parts of the page for what they hold until the next frame. Between
+//     frames the engine is asked how long it can wait (neovaldi_next_step_delay), so its timers
+//     are kept too.
 //     mod         the engine; its exports are looked up on `mod` at each call, so a harness that
 //                 replaced one before the loop started is the one called
 //     rhi         the compositor: ready, renderWasmScene, presentLastFrame, onDeviceRestored (set here)
@@ -11,18 +16,31 @@
 //     textInput   { place() }               called after a step that changed the scene
 //     accessibility { sync() }              called after every step
 //     appearance  { matchWallpaper(hIdx) }  called with each scene drawn
-//     debug       { frame(), drawn(hIdx), report() }
+//     debug       { frame(), drawn(hIdx) }
 //     onEngineStopped(reason)               called once if the engine aborts, traps or exits;
 //                                           the loop has ended and asks for no more frames
 export function startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, accessibility, appearance, debug, onEngineStopped }) {
   let lastTs = 0;
+
+  // The frame that is coming, if one is; and the timer that will ask for one, if one is set.
+  let frameComes = false;
+  let timer = 0;
+  mod.requestFrame = () => {
+    if (frameComes || stopped) return;
+    clearTimeout(timer);
+    frameComes = true;
+    requestAnimationFrame(frame);
+  };
 
   // The engine renders only when something changed, so the canvas would otherwise keep
   // whatever the browser last has for it. The page being shown again can leave it blank,
   // so the last frame is presented again for a couple of frames afterwards.
   const REPRESENT_FRAMES = 2;
   let representFrames = 0;
-  const representSoon = () => { representFrames = REPRESENT_FRAMES; };
+  const representSoon = () => {
+    representFrames = REPRESENT_FRAMES;
+    mod.requestFrame();
+  };
   document.addEventListener('visibilitychange', representSoon);
   window.addEventListener('pageshow', representSoon);
 
@@ -53,14 +71,33 @@ export function startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, acc
     stop(`Aborted(${what})`);
   };
 
-  // The next frame is asked for before this one runs, so a frame that throws cannot end
-  // the loop. Each distinct failure is reported once rather than on every frame.
+  // Has the next frame come when the engine needs it. A browser counts a timer longer than this
+  // as none.
+  const LONGEST_TIMER_MS = 0x7fffffff;
+  function rest() {
+    if (frameComes || stopped) return;
+    if (!rhi.ready || representFrames > 0) {
+      mod.requestFrame();
+      return;
+    }
+    const wait = mod._neovaldi_next_step_delay();
+    if (wait === 0) {
+      mod.requestFrame();
+    } else if (wait > 0) {
+      clearTimeout(timer);
+      timer = setTimeout(mod.requestFrame, Math.min(wait, LONGEST_TIMER_MS));
+    }
+  }
+
+  // A frame that throws does not end the loop: it asks for another. Each distinct failure is
+  // reported once rather than on every frame.
   const reportedFrameErrors = new Set();
   function frame(ts) {
+    frameComes = false;
     if (stopped) return;
-    requestAnimationFrame(frame);
     try {
       runFrame(ts);
+      rest();
     } catch (err) {
       if (isEngineGone(err)) {
         stop(err);
@@ -80,6 +117,7 @@ export function startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, acc
       } catch (invalidateErr) {
         // The module itself is what failed; the next frame reports it.
       }
+      mod.requestFrame();
     }
   }
 
@@ -113,9 +151,7 @@ export function startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, acc
     }
     tilt.follow();
     accessibility.sync();
-
-    debug.report();
   }
 
-  requestAnimationFrame(frame);
+  mod.requestFrame();
 }

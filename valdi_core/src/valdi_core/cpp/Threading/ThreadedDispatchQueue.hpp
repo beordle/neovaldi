@@ -45,6 +45,8 @@ public:
     static ThreadedDispatchQueue* getCurrent();
 #ifdef __EMSCRIPTEN__
     static size_t wasmFlushAllQueues();
+    // When wasmFlushAllQueues() next has something to run, if any queue holds a task.
+    static std::optional<std::chrono::steady_clock::time_point> wasmNextTaskTime();
     size_t wasmFlushUpToNow();
 #endif
 

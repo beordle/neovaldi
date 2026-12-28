@@ -4,8 +4,8 @@
 //     keeps the browser from zooming the page; needs nothing, call once
 //   createPointerInput({ mod, canvas, viewport }) -> { flush(), discardWheel() }
 //     listens on `canvas`. Downs, ups and cancels reach the engine as they happen; moves and
-//     wheel distances are held, and flush() delivers them (the move, then the wheel). The frame
-//     loop calls it once per frame, before the engine steps. discardWheel() forgets the wheel
+//     wheel distances are held until the frame they ask for, whose flush() delivers them (the
+//     move, then the wheel) before the engine steps. discardWheel() forgets the wheel
 //     distance held, for frames in which the engine does not step. `viewport.h` is the page a
 //     wheel that counts in pages scrolls by.
 //
@@ -76,10 +76,12 @@ export function createPointerInput({ mod, canvas, viewport }) {
     } else if (!isPointerDown && hovers(ev)) {
       pendingMove = { action: POINTER_HOVER, x: p.x, y: p.y, time: 0 };
     }
+    if (pendingMove !== null) mod.requestFrame();
   });
   canvas.addEventListener('pointerleave', (ev) => {
     if (isPointerDown || !hovers(ev)) return;
     pendingMove = { action: POINTER_LEFT, x: 0, y: 0, time: 0 };
+    mod.requestFrame();
   });
 
   const endPointer = (ev, action, at) => {
@@ -119,6 +121,7 @@ export function createPointerInput({ mod, canvas, viewport }) {
     pendingWheel.dx += ev.deltaX * modeMult;
     pendingWheel.dy += ev.deltaY * modeMult;
     pendingWheel.time = ev.timeStamp || performance.now();
+    mod.requestFrame();
   }, { passive: false });
 
   return {

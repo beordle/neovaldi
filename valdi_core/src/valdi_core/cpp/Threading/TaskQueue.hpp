@@ -15,6 +15,7 @@
 #include "valdi_core/cpp/Utils/Mutex.hpp"
 #include "valdi_core/cpp/Utils/Shared.hpp"
 #include <chrono>
+#include <optional>
 #include <queue>
 
 namespace Valdi {
@@ -47,6 +48,12 @@ public:
     bool runNextTask();
     size_t flush();
     size_t flushUpToNow();
+
+    /**
+     * When the next task is due, if there is one: for a caller that runs the queue itself
+     * and sleeps in between.
+     */
+    std::optional<std::chrono::steady_clock::time_point> getNextTaskTime() const;
 
     bool isDisposed() const;
     void setListener(const Shared<IQueueListener>& listener);

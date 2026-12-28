@@ -240,6 +240,7 @@ private:
     void assertEngineThread() const;
     void drain();
     void markDirty();
+    void wantFrame();
     void ensureRootLayerAttached();
     void layoutTree();
     void syncDeviceModule();

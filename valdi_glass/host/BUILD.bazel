@@ -10,6 +10,7 @@ cc_library(
         "include/valdi_glass_host/InputTypes.hpp",
         "include/valdi_glass_host/PointerTimeline.hpp",
         "include/valdi_glass_host/SurfaceMetrics.hpp",
+        "include/valdi_glass_host/TiltLight.hpp",
     ],
     includes = ["include"],
     visibility = ["//visibility:public"],

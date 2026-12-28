@@ -44,7 +44,7 @@ export function createTiltInput({ mod, canvas }) {
     canvas.addEventListener('click', () => {
       if (asked || performance.now() - touchedAt > TAP_MS) return;
       asked = true;
-      Orientation.requestPermission().then((answer) => { allowed = answer === 'granted'; }, () => {});
+      Orientation.requestPermission().then((answer) => { allowed = answer === 'granted'; mod.requestFrame(); }, () => {});
     });
   }
 

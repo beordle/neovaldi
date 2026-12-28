@@ -260,6 +260,14 @@ size_t TaskQueue::flushUpToNow() {
     return ranTasks;
 }
 
+std::optional<std::chrono::steady_clock::time_point> TaskQueue::getNextTaskTime() const {
+    std::lock_guard<Mutex> lockGuard(_mutex);
+    if (_tasks.empty()) {
+        return std::nullopt;
+    }
+    return _tasks.front().executeTime;
+}
+
 bool TaskQueue::runNextTask() {
     return runNextTask(std::chrono::steady_clock::now());
 }

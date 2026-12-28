@@ -16,10 +16,12 @@
 #include "valdi_glass_host/EngineThreadQueue.hpp"
 #include "valdi_glass_host/GalleryRoot.hpp"
 #include "valdi_glass_host/IHostPlatform.hpp"
+#include "valdi_glass_host/TiltLight.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -252,10 +254,8 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     std::shared_ptr<std::string> _rootJson;
     std::shared_ptr<std::string> _directDictationJson;
     CMMotionManager* _motionManager;
-    float _gyroLightU;
-    float _gyroLightV;
-    float _lastSentLightU;
-    float _lastSentLightV;
+    std::optional<valdi_glass::host::TiltLight> _tiltLight;
+    NSTimeInterval _lastMotionTime;
 }
 
 + (Class)layerClass {
@@ -285,11 +285,8 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         _title = [title copy] ?: @"NeoValdi";
         _rootJson = std::make_shared<std::string>();
         _directDictationJson = std::make_shared<std::string>();
-        _gyroLightU = 0.28f;
-        _gyroLightV = 0.22f;
-        _lastSentLightU = 0.28f;
-        _lastSentLightV = 0.22f;
-        _needsStep = YES;
+        _tiltLight.emplace(0.28f, 0.22f);
+        [self hostRequestFrame];
 
         self.multipleTouchEnabled = NO;
         self.opaque = YES;
@@ -517,7 +514,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     }
 
     _session = EngineSession::create(_platform, std::move(spec), [self currentMetrics]);
-    _needsStep = YES;
+    [self hostRequestFrame];
     [self reportReducedMotion];
     [self reportDarkMode];
 }
@@ -528,8 +525,32 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         _motionManager = [[CMMotionManager alloc] init];
     }
     if (!_motionManager.deviceMotionAvailable || _motionManager.deviceMotionActive) return;
-    _motionManager.deviceMotionUpdateInterval = 1.0 / 60.0;
-    [_motionManager startDeviceMotionUpdates];
+    // What goes by it is eased from frame to frame, so it need not come with each.
+    _motionManager.deviceMotionUpdateInterval = 1.0 / 30.0;
+    _lastMotionTime = 0;
+    __weak NeoValdiMetalView* weakSelf = self;
+    [_motionManager startDeviceMotionUpdatesToQueue:[NSOperationQueue mainQueue]
+                                        withHandler:^(CMDeviceMotion* motion, NSError* error) {
+                                            if (motion) [weakSelf onDeviceMotion:motion];
+                                        }];
+}
+
+// Asks for no frame itself: the session does, when the light or an effect moved.
+- (void)onDeviceMotion:(CMDeviceMotion*)motion {
+    if (!_session || !_motionManager.deviceMotionActive) return;
+    const CMAcceleration g = motion.gravity;
+    [self reportGravity:g];
+    // Portrait handheld neutral pose sits around gravity (0, -0.65, -0.76).
+    // Map gentle wrist roll/pitch to normalized Metal specular light (u, v).
+    const float tiltX = std::clamp(static_cast<float>(g.x) * 1.45f, -1.0f, 1.0f);
+    const float tiltY = std::clamp(static_cast<float>(g.y + 0.65) * 1.35f, -1.0f, 1.0f);
+    const float u = std::clamp(0.50f + tiltX * 0.42f, 0.08f, 0.92f);
+    const float v = std::clamp(0.30f - tiltY * 0.28f, 0.06f, 0.86f);
+    const float dt = _lastMotionTime > 0 ? static_cast<float>(motion.timestamp - _lastMotionTime) : 1.0f / 30.0f;
+    _lastMotionTime = motion.timestamp;
+    if (_tiltLight->follow(u, v, dt)) {
+        _session->hover(_tiltLight->u(), _tiltLight->v());
+    }
 }
 
 - (void)stopGyroLighting {
@@ -628,46 +649,32 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
                                  std::max<CGFloat>(1.0, self.bounds.size.height * scale));
     if (_session) {
         _session->apply([self currentMetrics]);
-        _needsStep = YES;
+        [self hostRequestFrame];
     }
 }
 
+// On the main thread, as all of the session is.
 - (void)hostRequestFrame {
     _needsStep = YES;
+    _displayLink.paused = NO;
 }
 
 - (void)onDisplayLinkTick:(CADisplayLink*)link {
-    if (!_session || !_renderer) return;
-    if (self.bounds.size.width < 2.0 || self.bounds.size.height < 2.0) return;
-
-    if (_motionManager.deviceMotionActive) {
-        CMDeviceMotion* dm = _motionManager.deviceMotion;
-        if (dm) {
-            const CMAcceleration g = dm.gravity;
-            [self reportGravity:g];
-            // Portrait handheld neutral pose sits around gravity (0, -0.65, -0.76).
-            // Map gentle wrist roll/pitch to normalized Metal specular light (u, v).
-            const float tiltX = std::clamp(static_cast<float>(g.x) * 1.45f, -1.0f, 1.0f);
-            const float tiltY = std::clamp(static_cast<float>(g.y + 0.65) * 1.35f, -1.0f, 1.0f);
-            const float targetU = std::clamp(0.50f + tiltX * 0.42f, 0.08f, 0.92f);
-            const float targetV = std::clamp(0.30f - tiltY * 0.28f, 0.06f, 0.86f);
-            const float alpha = 0.16f;
-            _gyroLightU += (targetU - _gyroLightU) * alpha;
-            _gyroLightV += (targetV - _gyroLightV) * alpha;
-            if (std::fabs(_gyroLightU - _lastSentLightU) > 0.0025f ||
-                std::fabs(_gyroLightV - _lastSentLightV) > 0.0025f) {
-                _lastSentLightU = _gyroLightU;
-                _lastSentLightV = _gyroLightV;
-                _session->hover(_gyroLightU, _gyroLightV);
-            }
-        }
+    if (!_session || !_renderer || self.bounds.size.width < 2.0 || self.bounds.size.height < 2.0) {
+        link.paused = YES; // What gives it a session or a size asks for a frame.
+        return;
     }
 
+    _needsStep = NO;
     auto frame = _session->stepAndBuild();
     if (frame.changed && frame.scene && frame.atlas) {
         _renderer->render_to_surface(*frame.scene, *frame.atlas, link.targetTimestamp);
     }
-    _needsStep = NO;
+    // While nothing moves the link does not fire: neither the processor nor a 120 Hz display is
+    // kept awake. hostRequestFrame starts it again.
+    if (!_needsStep && !_session->needsFrame()) {
+        link.paused = YES;
+    }
 }
 
 - (void)dismissEditMenu {
@@ -701,7 +708,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     _syncingIme = NO;
     const char* utf8 = [safeText UTF8String] ?: "";
     _session->textInputUpdate(utf8, clamped, TextRange{0, 0});
-    _needsStep = YES;
+    [self hostRequestFrame];
 }
 
 - (TextRange)wordRangeInText:(NSString*)text aroundOffset:(int32_t)offset {
@@ -884,7 +891,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     _activeTouch = touch;
     _hasActiveTouch = YES;
     _session->pointer(PointerAction::Down, static_cast<float>(pt.x), static_cast<float>(pt.y), touch.timestamp * 1000.0);
-    _needsStep = YES;
+    [self hostRequestFrame];
 }
 
 - (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
@@ -902,7 +909,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         return;
     }
     _session->pointer(PointerAction::Move, static_cast<float>(pt.x), static_cast<float>(pt.y), _activeTouch.timestamp * 1000.0);
-    _needsStep = YES;
+    [self hostRequestFrame];
 }
 
 - (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
@@ -918,7 +925,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     _session->pointer(PointerAction::Up, static_cast<float>(pt.x), static_cast<float>(pt.y), _activeTouch.timestamp * 1000.0);
     _hasActiveTouch = NO;
     _activeTouch = nil;
-    _needsStep = YES;
+    [self hostRequestFrame];
 }
 
 - (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
@@ -933,7 +940,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     _session->pointer(PointerAction::Cancel, static_cast<float>(pt.x), static_cast<float>(pt.y), _activeTouch.timestamp * 1000.0);
     _hasActiveTouch = NO;
     _activeTouch = nil;
-    _needsStep = YES;
+    [self hostRequestFrame];
 }
 
 #pragma mark - Unified OS IME & Keyboard Avoidance
@@ -945,7 +952,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     *_rootJson = rootJson ? std::string([rootJson UTF8String]) : "";
     if (_session) {
         _session->apply([self currentMetrics]);
-        _needsStep = YES;
+        [self hostRequestFrame];
     }
 }
 
@@ -958,7 +965,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         : "";
     if (_session) {
         _session->apply([self currentMetrics]);
-        _needsStep = YES;
+        [self hostRequestFrame];
     }
 }
 
@@ -1033,7 +1040,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
         control.markedTextRange ? rangeFromTextInput(control, control.markedTextRange) : TextRange{0, 0};
     const char* utf8 = [[self activeImeText] UTF8String] ?: "";
     _session->textInputUpdate(utf8, sel, composing);
-    _needsStep = YES;
+    [self hostRequestFrame];
 }
 
 - (void)onImeEditingChanged:(UITextField*)field {
@@ -1048,7 +1055,7 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
 - (BOOL)commitIme {
     if (!_session) return NO;
     const bool typesNewline = _session->textInputCommit();
-    _needsStep = YES;
+    [self hostRequestFrame];
     return typesNewline ? YES : NO;
 }
 
@@ -1069,13 +1076,13 @@ static void applySelectionToField(id<UITextInput> field, TextRange sel) {
     CGRect overlap = CGRectIntersection(self.bounds, endLocal);
     float inset = CGRectIsNull(overlap) ? 0.0f : static_cast<float>(std::max<CGFloat>(0.0, overlap.size.height));
     _session->setKeyboardInset(inset);
-    _needsStep = YES;
+    [self hostRequestFrame];
 }
 
 - (void)onKeyboardWillHide:(NSNotification*)note {
     if (!_session) return;
     _session->setKeyboardInset(0.0f);
-    _needsStep = YES;
+    [self hostRequestFrame];
 }
 
 @end

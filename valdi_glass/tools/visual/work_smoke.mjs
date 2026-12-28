@@ -14,8 +14,10 @@ const [baseUrl = 'http://localhost:8792'] = process.argv.slice(2);
 const PAGES = ['', 'screen=console', 'screen=liquid', 'screen=play', 'screen=ice', 'screen=light', 'screen=wall', 'screen=sites'];
 /** The most in any one frame of a scroll, but for one that works out the shape of a glass. */
 const BUDGET = {
-  // One for the content, one for what floats over it, five of blur, one to the canvas.
-  passes: 8,
+  // One for the content, one for what floats over it, five of blur, one to the canvas. And one more
+  // when only part of the page is drawn again: what is under its glass has to be there, and
+  // captured, before the rest of that part. The frame draws less for it, not more.
+  passes: 9,
   captures: 1,
   blurPasses: 5,
   // The rectangles, letters and glasses of a frame, sent anew for each.
