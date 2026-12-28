@@ -1198,7 +1198,48 @@ public:
             }
         }
         addSystemFontFile("/System/Library/Fonts/Core/AppleSymbols.ttf", 0, "Apple Symbols", {});
-        addSystemFontFile("/System/Library/Fonts/Core/Menlo.ttc", 0, "Menlo", {"monospace"});
+        // Native Apple CoreText Menlo / Fixed-Pitch Monospace (zero memory copy, full iOS 16..26+ support!)
+        {
+            std::vector<sk_sp<SkTypeface>> monoFaces;
+            auto makeMono = [&](int skWeight, const char* ctName) {
+                CTFontRef mf = nullptr;
+                if (ctName) {
+                    CFStringRef nm = CFStringCreateWithCString(nullptr, ctName, kCFStringEncodingUTF8);
+                    if (nm) {
+                        mf = CTFontCreateWithName(nm, 16.0, nullptr);
+                        CFRelease(nm);
+                    }
+                }
+                if (!mf) {
+                    mf = CTFontCreateUIFontForLanguage(kCTFontUIFontUserFixedPitch, 16.0, nullptr);
+                }
+                if (mf) {
+                    auto tf = SkTypeface::MakeFromCTFont(
+                        mf, "Menlo",
+                        SkFontStyle(skWeight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant));
+                    CFRelease(mf);
+                    if (tf && tf->isValid()) monoFaces.push_back(std::move(tf));
+                }
+            };
+            makeMono(SkFontStyle::kNormal_Weight, "Menlo-Regular");
+            makeMono(SkFontStyle::kBold_Weight, "Menlo-Bold");
+            if (!monoFaces.empty()) {
+                size_t idx = _families.size();
+                auto set = sk_make_sp<SkipFontStyleSet>("Menlo", nullptr, 0, std::move(monoFaces));
+                _families.push_back({"Menlo", set});
+                _aliasToIndex["menlo"] = idx;
+                _aliasToIndex["menlo-regular"] = idx;
+                _aliasToIndex["menlo-bold"] = idx;
+                _aliasToIndex["monospace"] = idx;
+                _aliasToIndex["sfmono"] = idx;
+                _aliasToIndex["sfmono-regular"] = idx;
+                _aliasToIndex["sfmono-bold"] = idx;
+                _aliasToIndex["courier"] = idx;
+                _aliasToIndex["courier new"] = idx;
+            } else {
+                addSystemFontFile("/System/Library/Fonts/Core/Menlo.ttc", 0, "Menlo", {"monospace"});
+            }
+        }
 #elif defined(__APPLE__)
         addSystemFontFile("/System/Library/Fonts/SFNS.ttf", 0, "Helvetica",
                           {"helvetica", "system", "sans-serif", "Roboto", "SF Pro", ".AppleSystemUIFont"});
