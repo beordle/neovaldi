@@ -1,6 +1,9 @@
 import { GlassFocusGroup } from 'glass_kit/src/GlassFocusGroup';
 import { GlassKeyPress, GlassKeys } from 'glass_kit/src/GlassKeys';
 import 'jasmine/src/jasmine';
+import { runWithoutHostBridge } from './runWithoutHostBridge';
+
+runWithoutHostBridge();
 
 const element = (id: number): any => ({ id });
 const down = (focus?: number): GlassKeyPress => ({ key: 'ArrowDown', shift: false, modified: false, focus });

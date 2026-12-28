@@ -1,6 +1,9 @@
 import 'jasmine/src/jasmine';
 import { oneRow, PassageStyle, rowPassage, RowPose, twoRows } from '../src/console/RowPassage';
 import { gapBetween, NECK_REACH, Rect } from '../src/liquid/LiquidGeometry';
+import { runWithoutHostBridge } from './runWithoutHostBridge';
+
+runWithoutHostBridge();
 
 const ROW: Rect = { left: 16, top: 760, width: 361, height: 56 };
 const STYLES: PassageStyle[] = ['draw', 'drip', 'press', 'beads'];
