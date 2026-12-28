@@ -134,6 +134,22 @@ float ViewNodeTranslation::getResolvedValue(float referenceLength, bool isPercen
     return value;
 }
 
+static Point rotatePoint(const Point& point, const Point& center, float angle) {
+    auto x = point.x - center.x;
+    auto y = point.y - center.y;
+    return Point(center.x + x * std::cos(angle) - y * std::sin(angle),
+                 center.y + x * std::sin(angle) + y * std::cos(angle));
+}
+
+// The upright frame that holds the given frame after it was turned about a point.
+static Frame rotateFrame(const Frame& frame, const Point& center, float angle) {
+    auto middle =
+        rotatePoint(Point(frame.x + frame.width / 2.0f, frame.y + frame.height / 2.0f), center, angle);
+    auto width = frame.width * std::abs(std::cos(angle)) + frame.height * std::abs(std::sin(angle));
+    auto height = frame.width * std::abs(std::sin(angle)) + frame.height * std::abs(std::cos(angle));
+    return Frame(middle.x - width / 2.0f, middle.y - height / 2.0f, width, height);
+}
+
 const SharedAnimator& nullAnimator() {
     static SharedAnimator nullAnimator;
     return nullAnimator;
@@ -832,6 +848,18 @@ bool ViewNode::doUpdateVisibility(const Valdi::Frame& viewport,
             }
 
             if (visibleInViewport) {
+                if (VALDI_UNLIKELY(_rotation != 0.0f)) {
+                    // Turned back, about the same centre. A corner of the frame may be all that the
+                    // viewport meets, without anything of the node in it: then nothing of it is left.
+                    auto unrotated = calculateScaledFrame();
+                    auto center = Point(unrotated.x + unrotated.width / 2.0f, unrotated.y + unrotated.height / 2.0f);
+                    clipRect = rotateFrame(clipRect, center, -getDirectionDependentRotation());
+                    bounds = unrotated;
+                    if (!extendViewportWithChildren()) {
+                        clipRect = clipRect.intersects(bounds) ? clipRect.intersection(bounds) :
+                                                                 Frame(bounds.x, bounds.y, 0.0f, 0.0f);
+                    }
+                }
                 clipRect.x -= bounds.x;
                 clipRect.y -= bounds.y;
 
@@ -1452,37 +1480,37 @@ Point ViewNode::convertRootVisualToDirectionAgnostic(const Point& rootDirectionD
 
 Point ViewNode::convertSelfVisualToParentVisual(const Point& selfDirectionDependentVisual) const {
     auto parentDirectionDependentVisual = selfDirectionDependentVisual;
-    if (VALDI_UNLIKELY(_scaleX != 1.0f || _scaleY != 1.0f)) {
-        // Scaled about the centre of the frame, as calculateSelfViewport has it. The scale applies to
-        // the point where it is in the frame, so the scroll offset comes off first.
-        if (isInScrollMode()) {
-            parentDirectionDependentVisual -= _scrollState->getDirectionDependentContentOffset();
-        }
-        auto centerX = _calculatedFrame.width / 2.0f;
-        auto centerY = _calculatedFrame.height / 2.0f;
-        parentDirectionDependentVisual.x = centerX + (parentDirectionDependentVisual.x - centerX) * _scaleX;
-        parentDirectionDependentVisual.y = centerY + (parentDirectionDependentVisual.y - centerY) * _scaleY;
-        parentDirectionDependentVisual += getDirectionDependentTransform();
-        return parentDirectionDependentVisual;
-    }
-    parentDirectionDependentVisual += getDirectionDependentTransform();
     if (isInScrollMode()) {
         parentDirectionDependentVisual -= _scrollState->getDirectionDependentContentOffset();
     }
+    if (VALDI_UNLIKELY(isScaledOrRotated())) {
+        // Scaled and turned about the centre of the frame, as calculateSelfViewport has it. That applies
+        // to the point where it is in the frame, so the scroll offset comes off first.
+        auto center = Point(_calculatedFrame.width / 2.0f, _calculatedFrame.height / 2.0f);
+        parentDirectionDependentVisual.x = center.x + (parentDirectionDependentVisual.x - center.x) * _scaleX;
+        parentDirectionDependentVisual.y = center.y + (parentDirectionDependentVisual.y - center.y) * _scaleY;
+        if (_rotation != 0.0f) {
+            parentDirectionDependentVisual =
+                rotatePoint(parentDirectionDependentVisual, center, getDirectionDependentRotation());
+        }
+    }
+    parentDirectionDependentVisual += getDirectionDependentTransform();
     return parentDirectionDependentVisual;
 }
 
 Point ViewNode::convertParentVisualToSelfVisual(const Point& parentDirectionDependentVisual) const {
     auto directionDependentVisual = parentDirectionDependentVisual;
     directionDependentVisual -= getDirectionDependentTransform();
-    if (VALDI_UNLIKELY(_scaleX != 1.0f || _scaleY != 1.0f)) {
+    if (VALDI_UNLIKELY(isScaledOrRotated())) {
+        auto center = Point(_calculatedFrame.width / 2.0f, _calculatedFrame.height / 2.0f);
+        if (_rotation != 0.0f) {
+            directionDependentVisual = rotatePoint(directionDependentVisual, center, -getDirectionDependentRotation());
+        }
         // A node scaled to nothing shows no point of itself: every point of the parent is its centre.
-        auto centerX = _calculatedFrame.width / 2.0f;
-        auto centerY = _calculatedFrame.height / 2.0f;
         directionDependentVisual.x =
-            _scaleX != 0.0f ? centerX + (directionDependentVisual.x - centerX) / _scaleX : centerX;
+            _scaleX != 0.0f ? center.x + (directionDependentVisual.x - center.x) / _scaleX : center.x;
         directionDependentVisual.y =
-            _scaleY != 0.0f ? centerY + (directionDependentVisual.y - centerY) / _scaleY : centerY;
+            _scaleY != 0.0f ? center.y + (directionDependentVisual.y - center.y) / _scaleY : center.y;
     }
     if (isInScrollMode()) {
         directionDependentVisual += _scrollState->getDirectionDependentContentOffset();
@@ -2249,7 +2277,7 @@ void ViewNode::setHasParent(bool hasParent) {
     }
 }
 
-Frame ViewNode::calculateSelfViewport() const {
+Frame ViewNode::calculateScaledFrame() const {
     auto tx = getDirectionDependentTranslationX();
     auto ty = getTranslationY();
     auto& f = _calculatedFrame;
@@ -2273,6 +2301,15 @@ Frame ViewNode::calculateSelfViewport() const {
             bounds.height = -bounds.height;
         }
     }
+    return bounds;
+}
+
+Frame ViewNode::calculateSelfViewport() const {
+    auto bounds = calculateScaledFrame();
+    if (VALDI_UNLIKELY(_rotation != 0.0f)) {
+        auto center = Point(bounds.x + bounds.width / 2.0f, bounds.y + bounds.height / 2.0f);
+        bounds = rotateFrame(bounds, center, getDirectionDependentRotation());
+    }
     if (VALDI_UNLIKELY(extendViewportWithChildren())) {
         for (auto* child : *this) {
             auto childBounds = child->calculateSelfViewport();
@@ -2290,20 +2327,23 @@ Frame ViewNode::computeVisualFrameInRoot() const {
     auto selfFrame = getCalculatedFrame();
     // The conversion takes a point of the node's content, which moves as the node scrolls.
     // The node's own frame stays where it is, so it starts at the origin of its bounds.
-    auto rootVisual = convertSelfVisualToRootVisual(getBoundsOriginPoint());
-    auto scaleX = 1.0f;
-    auto scaleY = 1.0f;
-    for (const auto* current = this; current != nullptr; current = current->getParent().get()) {
-        scaleX *= current->_scaleX;
-        scaleY *= current->_scaleY;
+    auto origin = getBoundsOriginPoint();
+    auto first = convertSelfVisualToRootVisual(origin);
+    auto left = first.x;
+    auto right = first.x;
+    auto top = first.y;
+    auto bottom = first.y;
+    // A scale can mirror the node and a rotation can turn it: any of its corners can be the leftmost.
+    for (const auto& corner : {Point(origin.x + selfFrame.width, origin.y),
+                               Point(origin.x, origin.y + selfFrame.height),
+                               Point(origin.x + selfFrame.width, origin.y + selfFrame.height)}) {
+        auto rootVisual = convertSelfVisualToRootVisual(corner);
+        left = std::min(left, rootVisual.x);
+        right = std::max(right, rootVisual.x);
+        top = std::min(top, rootVisual.y);
+        bottom = std::max(bottom, rootVisual.y);
     }
-    // A negative scale mirrors the node: the converted origin is then its far corner.
-    auto width = selfFrame.width * std::abs(scaleX);
-    auto height = selfFrame.height * std::abs(scaleY);
-    return Frame(scaleX < 0.0f ? rootVisual.x - width : rootVisual.x,
-                 scaleY < 0.0f ? rootVisual.y - height : rootVisual.y,
-                 width,
-                 height);
+    return Frame(left, top, right - left, bottom - top);
 }
 
 void ViewNode::ensureFrameIsVisibleWithinParentScrolls(ViewTransactionScope& viewTransactionScope,
@@ -4266,6 +4306,25 @@ void ViewNode::setScaleY(float scaleY) {
             parent->setChildrenIndexerNeedsUpdate();
         }
     }
+}
+
+void ViewNode::setRotation(float rotation) {
+    if (_rotation != rotation) {
+        _rotation = rotation;
+        setCalculatedViewportNeedsUpdate();
+        auto parent = getParent();
+        if (parent != nullptr) {
+            parent->setChildrenIndexerNeedsUpdate();
+        }
+    }
+}
+
+float ViewNode::getDirectionDependentRotation() const {
+    return isRightToLeft() ? -_rotation : _rotation;
+}
+
+bool ViewNode::isScaledOrRotated() const {
+    return _scaleX != 1.0f || _scaleY != 1.0f || _rotation != 0.0f;
 }
 
 void ViewNode::updateTranslation(float translation,

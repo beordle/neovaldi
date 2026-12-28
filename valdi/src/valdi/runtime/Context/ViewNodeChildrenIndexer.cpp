@@ -116,8 +116,8 @@ ChildrenVisibilityResult ViewNodeChildrenIndexer::findChildrenVisibility(const F
 }
 
 void ViewNodeChildrenIndexer::insertNodeInCells(ViewNode* viewNode, float start, float end) {
-    auto cellStart = static_cast<size_t>(start / _cellSize);
-    auto cellEnd = static_cast<size_t>(std::ceil(end / _cellSize));
+    auto cellStart = static_cast<size_t>(std::max(start / _cellSize, 0.0f));
+    auto cellEnd = static_cast<size_t>(std::max(std::ceil(end / _cellSize), 0.0f));
 
     // Insert in the last cell if the node is outside the range of our container
     cellStart = std::min(cellStart, _cells.size() - 1);
@@ -147,10 +147,8 @@ void ViewNodeChildrenIndexer::rebuild() {
 
         if (_cellSize != 0.0f) {
             for (auto* child : *_viewNode) {
-                auto calculatedOffsetX = child->getDirectionDependentTranslationX();
-                insertNodeInCells(child,
-                                  child->getCalculatedFrame().getLeft() + calculatedOffsetX,
-                                  child->getCalculatedFrame().getRight() + calculatedOffsetX);
+                auto bounds = child->calculateSelfViewport();
+                insertNodeInCells(child, bounds.getLeft(), bounds.getRight());
             }
         }
     } else {
@@ -162,10 +160,8 @@ void ViewNodeChildrenIndexer::rebuild() {
 
         if (_cellSize != 0.0f) {
             for (auto* child : *_viewNode) {
-                auto translationY = child->getTranslationY();
-                insertNodeInCells(child,
-                                  child->getCalculatedFrame().getTop() + translationY,
-                                  child->getCalculatedFrame().getBottom() + translationY);
+                auto bounds = child->calculateSelfViewport();
+                insertNodeInCells(child, bounds.getTop(), bounds.getBottom());
             }
         }
     }

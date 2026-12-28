@@ -215,6 +215,9 @@ void ViewNodeAttributesApplier::processAttributeChange(ViewTransactionScope& vie
     } else if (id == DefaultAttributeScaleY) {
         auto value = attribute.getResolvedValue();
         _viewNode->setScaleY(value.isNullOrUndefined() ? 1.0f : value.toFloat());
+    } else if (id == DefaultAttributeRotation) {
+        auto value = attribute.getResolvedValue();
+        _viewNode->setRotation(value.isNullOrUndefined() ? 0.0f : value.toFloat());
     } else if (id == DefaultAttributeAccessibilityId) {
         auto value = attribute.getResolvedValue();
         if (value.isNullOrUndefined()) {

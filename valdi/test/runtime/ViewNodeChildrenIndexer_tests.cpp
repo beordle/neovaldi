@@ -124,6 +124,27 @@ TEST(ViewNodeChildrenIndexer, includesTranslatedAndZeroSizeChildren) {
     EXPECT_TRUE(contains(result.visibleChildren, children[50].get()));
 }
 
+TEST(ViewNodeChildrenIndexer, findsChildrenThatAScaleOrARotationBringsIntoView) {
+    ViewNodeTestsDependencies utils;
+    auto root = utils.createLayout();
+    std::vector<Ref<ViewNode>> children;
+    for (size_t i = 0; i < 100; i++) {
+        auto child = utils.createView();
+        utils.setViewNodeFrame(child, 0, static_cast<double>(i) * 10, 1000, 10);
+        root->appendChild(utils.getViewTransactionScope(), child);
+        children.emplace_back(std::move(child));
+    }
+    children[30]->setScaleY(60.0f);
+    children[50]->setRotation(static_cast<float>(M_PI_2));
+    root->performLayout(utils.getViewTransactionScope(), Size(1000, 1000), LayoutDirectionLTR);
+
+    auto indexer = makeIndexer(root.get());
+    auto result = indexer->findChildrenVisibility(Frame(0, 95, 1000, 20));
+    EXPECT_TRUE(contains(result.visibleChildren, children[30].get()));
+    EXPECT_TRUE(contains(result.visibleChildren, children[50].get()));
+    EXPECT_FALSE(contains(result.visibleChildren, children[70].get()));
+}
+
 TEST(ViewNodeChildrenIndexer, honorsScaleAndCustomViewportFlagsInWrappedGrid) {
     for (bool horizontal : {false, true}) {
         SCOPED_TRACE(horizontal);
