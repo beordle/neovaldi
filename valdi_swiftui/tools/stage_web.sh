@@ -15,7 +15,7 @@ scratch=${SCRATCH_PATH:-$here/.build}
 swift build --package-path "$here" --scratch-path "$scratch" --swift-sdk "$sdk" --product "$product" -c release \
   -Xswiftc -Osize -Xswiftc -Xclang-linker -Xswiftc -mexec-model=reactor \
   -Xlinker --export=__main_argc_argv -Xlinker --strip-all \
-  -Xlinker -z -Xlinker stack-size=4194304 -Xlinker --stack-first
+  -Xlinker -z -Xlinker stack-size=4194304 -Xlinker --stack-first -Xlinker --global-base=4194304
 
 mkdir -p "$out"
 cp -r "$here/../valdi_glass/web/." "$out/"
