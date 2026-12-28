@@ -10,10 +10,10 @@ enum Paint: Equatable {
         case around(degrees: Double)
     }
     struct Stop: Equatable {
-        var color: Color.Resolved
+        var color: Color.RGBA
         var location: CGFloat
     }
-    case color(Color.Resolved)
+    case color(Color.RGBA)
     case gradient([Stop], Direction)
     case glass(GlassPaint)
 
@@ -30,7 +30,7 @@ enum Paint: Equatable {
         }
     }
     /// One color for what can take no more.
-    var color: Color.Resolved {
+    var color: Color.RGBA {
         switch self {
         case .color(let color): color
         case .gradient(let stops, _): stops.first?.color ?? .clear
@@ -68,22 +68,36 @@ public struct AnyShapeStyle: ShapeStyle {
 }
 
 public struct Color: Hashable, Sendable, ShapeStyle, View {
-    struct Resolved: Hashable, Sendable {
+    /// A color as it is in an environment.
+    public struct Resolved: Hashable, Sendable {
+        public var red, green, blue, opacity: Float
+        public init(red: Float, green: Float, blue: Float, opacity: Float = 1) {
+            (self.red, self.green, self.blue, self.opacity) = (red, green, blue, opacity)
+        }
+    }
+    public func resolve(in environment: EnvironmentValues) -> Resolved {
+        let color = resolved(in: environment)
+        return Resolved(red: Float(color.red), green: Float(color.green), blue: Float(color.blue), opacity: Float(color.opacity))
+    }
+    public init(_ resolved: Resolved) {
+        self.init(.sRGB, red: Double(resolved.red), green: Double(resolved.green), blue: Double(resolved.blue), opacity: Double(resolved.opacity))
+    }
+    struct RGBA: Hashable, Sendable {
         var red, green, blue, opacity: Double
-        static let clear = Resolved(red: 0, green: 0, blue: 0, opacity: 0)
-        func opacity(_ opacity: Double) -> Resolved { Resolved(red: red, green: green, blue: blue, opacity: self.opacity * opacity) }
+        static let clear = RGBA(red: 0, green: 0, blue: 0, opacity: 0)
+        func opacity(_ opacity: Double) -> RGBA { RGBA(red: red, green: green, blue: blue, opacity: self.opacity * opacity) }
         var isLight: Bool { 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.75 }
         /// Partly another color.
-        func mixed(with other: Resolved, by part: Double) -> Resolved {
+        func mixed(with other: RGBA, by part: Double) -> RGBA {
             func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * part }
-            return Resolved(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue), opacity: mix(opacity, other.opacity))
+            return RGBA(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue), opacity: mix(opacity, other.opacity))
         }
         var css: String {
             func byte(_ value: Double) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }
             return "rgba(\(byte(red)), \(byte(green)), \(byte(blue)), \((opacity * 1000).rounded() / 1000))"
         }
     }
-    private let light, dark: Resolved
+    private let light, dark: RGBA
     /// Hue, saturation and brightness, each from 0 to 1.
     nonisolated func components(in environment: EnvironmentValues) -> (hue: Double, saturation: Double, brightness: Double, opacity: Double) {
         let color = resolved(in: environment), high = max(color.red, color.green, color.blue), range = high - min(color.red, color.green, color.blue)
@@ -98,13 +112,13 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
         return ((hue < 0 ? hue + 6 : hue) / 6, high > 0 ? range / high : 0, high, color.opacity)
     }
 
-    nonisolated private init(_ light: Resolved, _ dark: Resolved) {
+    nonisolated private init(_ light: RGBA, _ dark: RGBA) {
         self.light = light
         self.dark = dark
     }
     nonisolated private init(_ light: UInt32, _ dark: UInt32, _ opacity: (Double, Double) = (1, 1)) {
-        func color(_ hex: UInt32, _ opacity: Double) -> Resolved {
-            Resolved(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: opacity)
+        func color(_ hex: UInt32, _ opacity: Double) -> RGBA {
+            RGBA(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: opacity)
         }
         self.init(color(light, opacity.0), color(dark, opacity.1))
     }
@@ -113,13 +127,13 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
         // Kept as sRGB, which is what the engine is told. A P3 color outside of it goes to its edge.
         func encode(_ value: Double) -> Double { value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055 }
         func decode(_ value: Double) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
-        let color: Resolved
+        let color: RGBA
         switch colorSpace {
-        case .sRGB: color = Resolved(red: red, green: green, blue: blue, opacity: opacity)
-        case .sRGBLinear: color = Resolved(red: encode(red), green: encode(green), blue: encode(blue), opacity: opacity)
+        case .sRGB: color = RGBA(red: red, green: green, blue: blue, opacity: opacity)
+        case .sRGBLinear: color = RGBA(red: encode(red), green: encode(green), blue: encode(blue), opacity: opacity)
         case .displayP3:
             let r = decode(red), g = decode(green), b = decode(blue)
-            color = Resolved(red: encode(1.2249 * r - 0.2247 * g), green: encode(-0.0420 * r + 1.0419 * g),
+            color = RGBA(red: encode(1.2249 * r - 0.2247 * g), green: encode(-0.0420 * r + 1.0419 * g),
                              blue: encode(-0.0197 * r - 0.0786 * g + 1.0979 * b), opacity: opacity)
         }
         self.init(color, color)
@@ -136,7 +150,7 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
     }
     nonisolated public init(red: Double, green: Double, blue: Double) { self.init(.sRGB, red: red, green: green, blue: blue) }
 
-    nonisolated func resolved(in environment: EnvironmentValues) -> Resolved { environment.colorScheme == .dark ? dark : light }
+    nonisolated func resolved(in environment: EnvironmentValues) -> RGBA { environment.colorScheme == .dark ? dark : light }
     nonisolated public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle { _ResolvedStyle(paint: .color(resolved(in: environment))) }
     nonisolated public func opacity(_ opacity: Double) -> Color {
         Color(light.opacity(opacity), dark.opacity(opacity))
@@ -144,7 +158,7 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
     /// The color, a little lighter at the top.
     nonisolated public var gradient: AnyGradient { AnyGradient(color: self) }
     nonisolated var lighter: Color {
-        func lighten(_ color: Resolved) -> Resolved { color.mixed(with: Resolved(red: 1, green: 1, blue: 1, opacity: color.opacity), by: 0.22) }
+        func lighten(_ color: RGBA) -> RGBA { color.mixed(with: RGBA(red: 1, green: 1, blue: 1, opacity: color.opacity), by: 0.22) }
         return Color(lighten(light), lighten(dark))
     }
 
@@ -175,8 +189,8 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
 
 /// Takes all the room it is offered and fills it.
 @MainActor private final class FillItem: LayoutItem {
-    let color: () -> Color.Resolved
-    init(_ graph: ViewGraph, _ color: @escaping () -> Color.Resolved) {
+    let color: () -> Color.RGBA
+    init(_ graph: ViewGraph, _ color: @escaping () -> Color.RGBA) {
         self.color = color
         super.init(graph)
     }

@@ -2,7 +2,8 @@
 // module of its own, such as a SwiftUI app (valdi_swiftui). The two modules have a memory each;
 // what goes between them is copied here.
 //
-//   loadNativeApp(mod, url) -> Promise<app>    `mod` is the engine, not yet initialised
+//   loadNativeApp(mod, url, list) -> Promise<app>    `mod` is the engine, not yet initialised; `list` names
+//                          the app's files, empty for none
 //   app.start(viewport)    initialises the engine for the app and shows it; throws when it cannot
 //   app.beforeFrame(viewport)  tells the app of a new size and has it bring its elements up to date
 
@@ -171,7 +172,20 @@ async function handOver(content, name, shares) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
-export async function loadNativeApp(mod, url) {
+/** What the app is delivered with: `list` is the address of a JSON list of files, each by its path beside the list. */
+async function deliver(list, files) {
+  const load = async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`App file fetch failed: ${url} (${response.status})`);
+    return response;
+  };
+  const place = new URL(list, document.baseURI);
+  await Promise.all((await (await load(place)).json()).map(async (path) => {
+    files.write(`${PROGRAM.slice(0, PROGRAM.lastIndexOf('/'))}/${path}`, new Uint8Array(await (await load(new URL(path, place))).arrayBuffer()));
+  }));
+}
+
+export async function loadNativeApp(mod, url, list) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`App fetch failed: ${url} (${response.status})`);
   const module = await WebAssembly.compileStreaming(response);
@@ -180,6 +194,7 @@ export async function loadNativeApp(mod, url) {
   const files = new MemoryFiles();
   files.write(PROGRAM, new Uint8Array(0));
   files.makeDirectory(ENVIRONMENT.HOME);
+  if (list) await deliver(list, files);
   const bytes = (at, size) => new Uint8Array(app.memory.buffer, at, size);
   const text = (at, size) => new TextDecoder().decode(bytes(at, size));
   // Puts what the user hands in where the app can read it, each in a folder of its own: they may have the same name.

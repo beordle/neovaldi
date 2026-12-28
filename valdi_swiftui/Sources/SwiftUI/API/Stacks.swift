@@ -198,6 +198,8 @@ public struct Spacer: View {
         super.init(node.graph)
     }
     override var spacer: SpacerItem? { self }
+    /// The others are asked first, for all that is left beside the least a spacer needs.
+    override var priority: Double { -.infinity }
     override func join(stackAlong axis: Axis) { self.axis = axis }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let least = node.view.minLength ?? 8

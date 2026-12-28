@@ -75,7 +75,7 @@ async function boot(showFailure, screen, home, app) {
   let nativeApp = null;
   if (app) {
     const { loadNativeApp } = await import('./page_native_app.mjs');
-    nativeApp = await loadNativeApp(mod, app);
+    nativeApp = await loadNativeApp(mod, app, document.querySelector('meta[name="neovaldi-app-files"]').content);
     nativeApp.start(viewport);
   } else {
     followPlace(mod, home);

@@ -2,7 +2,7 @@ import Foundation
 
 /// Glass of the engine, in the color of a theme.
 struct GlassPaint: Equatable {
-    var tint: Color.Resolved
+    var tint: Color.RGBA
     var opacity = 1.0
     /// How far what is behind is blurred; 1.5 is the engine's own.
     var blur: Double

@@ -20,6 +20,15 @@ import Testing
         #expect(Screen { ZStack { Divider() } }.boxes(.separator).map(\.size) == [CGSize(width: 200, height: 0.5)])
     }
 
+    @Test func aSpacerTakesWhatTheOthersLeave() {
+        let screen = Screen { HStack(spacing: 0) { Color.red.frame(minWidth: 10, maxWidth: 150); Spacer(); Color.blue.frame(width: 20) } }
+        #expect(screen.boxes(.red).map(\.width) == [150])
+        #expect(screen.boxes(.blue).map(\.minX) == [180])
+        // Something that takes all it can leaves a spacer the least it needs.
+        let full = Screen { HStack(spacing: 0) { Color.red; Spacer(); Color.blue.frame(width: 20) } }
+        #expect(full.boxes(.red).map(\.width) == [172])
+    }
+
     @Test func aSpacerInAFrameFollowsItsStackToo() {
         let screen = Screen { HStack(spacing: 0) { Color.red.frame(width: 50, height: 20); Spacer().frame(width: 30); Color.blue.frame(width: 50, height: 20) }.background(Color.green) }
         #expect(screen.boxes(.green) == [CGRect(x: 35, y: 190, width: 130, height: 20)])
