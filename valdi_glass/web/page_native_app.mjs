@@ -166,13 +166,28 @@ export async function loadNativeApp(mod, url) {
     },
   };
 
+  // The app's tasks run in turns of the page's event loop. A timer comes some milliseconds late, a message at once.
+  const turns = new MessageChannel();
+  let turn = 0;
+  let turnTimer;
+  turns.port1.onmessage = ({ data }) => { if (data === turn) app.web_tasks_run(); };
+  const system = {
+    wake(milliseconds) {
+      const number = ++turn;
+      clearTimeout(turnTimer);
+      if (milliseconds < 1) turns.port2.postMessage(number);
+      else turnTimer = setTimeout(() => { if (number === turn) app.web_tasks_run(); }, Math.min(milliseconds, 0x7fffffff));
+    },
+  };
+
   const wasi = wasiImports(() => app.memory, files);
-  const imports = { neovaldi: engine, wasi_snapshot_preview1: {} };
+  const imports = { neovaldi: engine, web_system: system, wasi_snapshot_preview1: {} };
   for (const { module: from, name } of WebAssembly.Module.imports(module)) {
     if (from === 'wasi_snapshot_preview1') imports[from][name] = wasi[name];
   }
   app = (await WebAssembly.instantiate(module, imports)).exports;
   app._initialize?.();
+  app.web_tasks_install?.();
 
   function give(text, use) {
     const content = utf8.encode(text);

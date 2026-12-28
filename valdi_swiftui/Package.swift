@@ -9,19 +9,22 @@ let package = Package(
         .library(name: "Combine", targets: ["Combine"]),
         .library(name: "NeoValdiHost", targets: ["NeoValdiHost"]),
     ],
-    dependencies: [.package(url: "https://github.com/OpenCombine/OpenCombine", from: "0.14.0")],
+    dependencies: [.package(url: "https://github.com/OpenCombine/OpenCombine", from: "0.14.0"), .package(path: "web_system")],
     targets: [
         // Apple's Combine by its name, for systems that have none. A web page has no run loop, so there
         // it goes without the publishers that Foundation adds (timers, notifications, URL sessions).
         .target(name: "Combine", dependencies: ["OpenCombine", .product(name: "OpenCombineFoundation", package: "OpenCombine",
-                                                                             condition: .when(platforms: [.linux, .android, .windows, .macOS, .iOS]))]),
+                                                                             condition: .when(platforms: [.linux, .android, .windows, .macOS, .iOS])),
+                                                 .product(name: "Dispatch", package: "web_system", condition: .when(platforms: [.wasi]))],
+                swiftSettings: [.swiftLanguageMode(.v5)]),
         // Kinds of files by their identifiers, for systems that have no such module.
         .target(name: "UniformTypeIdentifiers"),
         // SwiftUI's declarations with a runtime behind them. Knows of the engine only as an `ElementBackend`.
         .target(name: "SwiftUI", dependencies: ["Combine", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.
         .target(name: "CNeoValdi"),
-        .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi", .product(name: "WebTasks", package: "web_system", condition: .when(platforms: [.wasi]))],
+                swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "Demo", dependencies: ["NeoValdiHost"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
