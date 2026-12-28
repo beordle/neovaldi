@@ -96,8 +96,9 @@ import Foundation
     var all: [RecordingBackend.Node] { backend.root!.all }
     var texts: [String] { all.compactMap { $0.attributes["value"] as? String } }
     func text(_ value: String) -> CGRect { all.first { $0.attributes["value"] as? String == value }!.place }
+    /// What is filled with a color, the background of the window apart.
     func boxes(_ color: Color) -> [CGRect] {
-        all.filter { $0.attributes["background"] as? String == color.resolved(in: EnvironmentValues()).css }.map(\.place)
+        all.dropFirst().filter { $0.attributes["background"] as? String == color.resolved(in: EnvironmentValues()).css }.map(\.place)
     }
     /// Calls the callback of the innermost element around a text.
     func send(_ event: String, to text: String, _ arguments: String = "{}") {

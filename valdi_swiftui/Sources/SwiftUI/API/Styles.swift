@@ -84,6 +84,7 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
     static let tertiary = Color(0x3C3C43, 0xEBEBF5, (0.3, 0.3))
     static let fill = Color(0x787880, 0x787880, (0.2, 0.36))
     static let separator = Color(0x3C3C43, 0x545458, (0.29, 0.6))
+    static let groupedBackground = Color(0xF2F2F7, 0x000000), card = Color(0xFFFFFF, 0x1C1C1E), thumb = Color(0xFFFFFF, 0x636366)
     /// The tint of the environment, where nothing set one.
     public static let accentColor = blue
 
