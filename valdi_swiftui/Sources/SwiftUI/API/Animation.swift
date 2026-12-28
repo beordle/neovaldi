@@ -44,6 +44,8 @@ public struct Animation: Equatable, Sendable {
     public static func snappy(duration: TimeInterval = 0.5, extraBounce: Double = 0.0) -> Animation { oscillation(duration, fraction: 0.85 - extraBounce) }
     public static var smooth: Animation { smooth() }
     public static func smooth(duration: TimeInterval = 0.5, extraBounce: Double = 0.0) -> Animation { oscillation(duration, fraction: 1 - extraBounce) }
+    public static var bouncy: Animation { bouncy() }
+    public static func bouncy(duration: TimeInterval = 0.5, extraBounce: Double = 0.0) -> Animation { oscillation(duration, fraction: 0.7 - extraBounce) }
 }
 
 @MainActor public func withAnimation<Result>(_ animation: Animation? = .default, _ body: () throws -> Result) rethrows -> Result {

@@ -32,6 +32,20 @@ import SwiftUI
         var text = url.absoluteString
         text.withUTF8 { neovaldi_app_open_url($0.baseAddress, Int32($0.count)) }
     }
+
+    private var requests: [Int32: ([URL]) -> Void] = [:]
+    private var lastRequest: Int32 = 0
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) {
+        lastRequest += 1
+        requests[lastRequest] = completion
+        var list = extensions.map { "." + $0 }.joined(separator: ",")
+        list.withUTF8 { neovaldi_app_choose_files(lastRequest, $0.baseAddress, Int32($0.count), allowsMultiple ? 1 : 0) }
+    }
+    func filesWereChosen(_ request: Int32, _ paths: [String]) { requests.removeValue(forKey: request)?(paths.map { URL(fileURLWithPath: $0) }) }
+    func handOver(_ file: URL, shares: Bool) {
+        var path = file.path
+        path.withUTF8 { neovaldi_app_hand_over_file($0.baseAddress, Int32($0.count), shares ? 1 : 0) }
+    }
 }
 
 @MainActor private enum Host {
@@ -74,9 +88,24 @@ public func swiftuiSetActive(_ active: Int32) { MainActor.assumeIsolated { Host.
 
 @_expose(wasm, "swiftui_event") @_cdecl("swiftui_event")
 public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ arguments: UnsafePointer<UInt8>, _ argumentsSize: Int32) {
-    let name = String(decoding: UnsafeBufferPointer(start: name, count: Int(nameSize)), as: UTF8.self)
-    let arguments = String(decoding: UnsafeBufferPointer(start: arguments, count: Int(argumentsSize)), as: UTF8.self)
+    let name = text(name, nameSize), arguments = text(arguments, argumentsSize)
     MainActor.assumeIsolated { Host.session?.event(element: element, name: name, arguments: arguments) }
+}
+
+private func text(_ start: UnsafePointer<UInt8>, _ size: Int32) -> String { String(decoding: UnsafeBufferPointer(start: start, count: Int(size)), as: UTF8.self) }
+
+/// The paths as a JSON array; empty when the user chose none.
+@_expose(wasm, "swiftui_files_chosen") @_cdecl("swiftui_files_chosen")
+public func swiftuiFilesChosen(_ request: Int32, _ paths: UnsafePointer<UInt8>, _ size: Int32) {
+    let paths = (try? JSONDecoder().decode([String].self, from: Data(text(paths, size).utf8))) ?? []
+    MainActor.assumeIsolated { Host.backend.filesWereChosen(request, paths) }
+}
+
+/// A file that the app is to open, by its `onOpenURL`.
+@_expose(wasm, "swiftui_open_file") @_cdecl("swiftui_open_file")
+public func swiftuiOpenFile(_ path: UnsafePointer<UInt8>, _ size: Int32) {
+    let file = URL(fileURLWithPath: text(path, size))
+    MainActor.assumeIsolated { Host.session?.open(file) }
 }
 
 /// Room for what the host hands in; it gives it back with `swiftui_free`.

@@ -27,6 +27,16 @@ const shows = (text, ms = 8000) =>
   session.waitFor(async () => (await names()).some(name => name.includes(text)), ms, 200, `"${text}" to show`);
 const isGone = (text, ms = 8000) =>
   session.waitFor(async () => !(await names()).some(name => name.includes(text)), ms, 200, `"${text}" to go`);
+// What still moves is caught by a touch, not tapped.
+async function comesToRest(name) {
+  let last = await session.find(name, { index: 0 });
+  await session.waitFor(async () => {
+    await sleep(700);
+    const [before, now] = [last, await session.find(name, { index: 0 })];
+    last = now;
+    return before.x === now.x && before.y === now.y;
+  }, 15000, 100, `"${name}" to come to rest`);
+}
 const picture = name => session.page.screenshot({ path: `${outDir}/${name}.png` });
 
 async function step(name, run) {
@@ -104,6 +114,61 @@ await step('9-clear-by-the-alert', async () => {
   const buttons = await session.all('清空');
   await session.tap(buttons[buttons.length - 1]);
   await shows('共 0 个');
+});
+
+await step('10-the-other-tab', async () => {
+  await session.tap('文件');
+  await shows('底座.stl');
+  await isGone('共 0 个');
+});
+await step('11-swipe-to-delete', async () => {
+  const row = await session.find(/^底座/);
+  const y = row.y + row.h / 2;
+  await session.drag(330, y, 180, y);
+  await comesToRest('删除');
+  await picture('11-swiped');
+  await session.tap('删除', { index: 0 });
+  await isGone('底座');
+});
+await step('12-import-a-file', async () => {
+  const [chooser] = await Promise.all([session.page.waitForEvent('filechooser', { timeout: 8000 }), session.tap('导入')]);
+  await chooser.setFiles([{ name: '齿轮.stl', mimeType: 'model/stl', buffer: Buffer.alloc(684) }]);
+  await shows('齿轮.stl');
+  await shows('684 字节');
+});
+await step('13-export-the-list', async () => {
+  const [download] = await Promise.all([session.page.waitForEvent('download', { timeout: 8000 }), session.tap('导出清单')]);
+  const content = fs.readFileSync(await download.path(), 'utf8');
+  if (download.suggestedFilename() !== 'files.txt' || content !== '外壳.3mf\n齿轮.stl') throw new Error(`${download.suggestedFilename()}: ${content}`);
+});
+await step('14-open-a-page-and-come-back', async () => {
+  await session.tap(/^齿轮/);
+  await shows('转一下');
+  await sleep(800);
+  await picture('14-page');
+  await session.tap('转一下');
+  await sleep(800);
+  await session.tap('返回');
+  await isGone('转一下');
+});
+await step('15-pick-a-color', async () => {
+  await session.tap('标记颜色', { index: 1 }).catch(() => session.tap('标记颜色'));
+  await shows('色相');
+  await sleep(1200);
+  await picture('15-colors');
+  const track = await session.find('色相');
+  await session.press(track.x + track.w * 0.6, track.y + track.h / 2);
+  await session.release();
+  await sleep(600);
+  await session.tap('完成');
+  await isGone('色相');
+});
+await step('16-search', async () => {
+  await session.tap('搜索文件');
+  await sleep(600);
+  await session.page.keyboard.type('外壳');
+  await isGone('齿轮');
+  await shows('外壳');
 });
 
 await session.close();

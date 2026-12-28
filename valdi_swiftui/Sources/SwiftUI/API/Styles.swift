@@ -83,6 +83,19 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
         }
     }
     private let light, dark: Resolved
+    /// Hue, saturation and brightness, each from 0 to 1.
+    nonisolated func components(in environment: EnvironmentValues) -> (hue: Double, saturation: Double, brightness: Double, opacity: Double) {
+        let color = resolved(in: environment), high = max(color.red, color.green, color.blue), range = high - min(color.red, color.green, color.blue)
+        var hue = 0.0
+        if range > 0 {
+            switch high {
+            case color.red: hue = (color.green - color.blue) / range
+            case color.green: hue = (color.blue - color.red) / range + 2
+            default: hue = (color.red - color.green) / range + 4
+            }
+        }
+        return ((hue < 0 ? hue + 6 : hue) / 6, high > 0 ? range / high : 0, high, color.opacity)
+    }
 
     nonisolated private init(_ light: Resolved, _ dark: Resolved) {
         self.light = light

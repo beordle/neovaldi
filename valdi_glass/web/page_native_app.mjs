@@ -6,15 +6,18 @@
 //   app.start(viewport)    initialises the engine for the app and shows it; throws when it cannot
 //   app.beforeFrame(viewport)  tells the app of a new size and has it bring its elements up to date
 
+import { MemoryFiles } from './page_files.mjs';
+
 const utf8 = new TextEncoder();
 
-/** What a Swift module asks of its system: a clock, random numbers and somewhere to write. It has no files. */
-function wasiImports(memory) {
-  const BAD_DESCRIPTOR = 8;
+/** What a Swift module asks of its system: a clock, random numbers, somewhere to write, and files. */
+function wasiImports(memory, files) {
   const NOT_SUPPORTED = 52;
   const view = () => new DataView(memory().buffer);
   const lines = { 1: '', 2: '' };
+  const onFiles = files.wasi(memory);
   const functions = {
+    ...onFiles,
     args_sizes_get(count, size) { view().setUint32(count, 0, true); view().setUint32(size, 0, true); return 0; },
     args_get: () => 0,
     environ_sizes_get(count, size) { view().setUint32(count, 0, true); view().setUint32(size, 0, true); return 0; },
@@ -33,7 +36,7 @@ function wasiImports(memory) {
       return 0;
     },
     fd_write(descriptor, vectors, count, written) {
-      if (!(descriptor in lines)) return BAD_DESCRIPTOR;
+      if (!(descriptor in lines)) return onFiles.fd_write(descriptor, vectors, count, written);
       let size = 0;
       for (let i = 0; i < count; i++) {
         const at = view().getUint32(vectors + i * 8, true);
@@ -47,13 +50,30 @@ function wasiImports(memory) {
       view().setUint32(written, size, true);
       return 0;
     },
-    fd_prestat_get: () => BAD_DESCRIPTOR,
-    fd_fdstat_get: () => BAD_DESCRIPTOR,
-    fd_close: () => BAD_DESCRIPTOR,
     sched_yield: () => 0,
     proc_exit(code) { throw new Error(`The app exited with ${code}`); },
   };
   return new Proxy(functions, { get: (known, name) => known[name] ?? (() => NOT_SUPPORTED) });
+}
+
+/** Hands a file to the user: to another app where the system can and `shares` asks for it, else as a download. */
+async function handOver(content, name, shares) {
+  const file = new File([content], name);
+  if (shares && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      // Not allowed for this kind of file: a download works for all.
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = name;
+  link.click();
+  // The browser reads it after this turn.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
 export async function loadNativeApp(mod, url) {
@@ -62,7 +82,22 @@ export async function loadNativeApp(mod, url) {
   const module = await WebAssembly.compileStreaming(response);
 
   let app;
+  const files = new MemoryFiles();
   const bytes = (at, size) => new Uint8Array(app.memory.buffer, at, size);
+  const text = (at, size) => new TextDecoder().decode(bytes(at, size));
+  // Puts what the user hands in where the app can read it, each in a folder of its own: they may have the same name.
+  let handedIn = 0;
+  async function takeIn(chosen) {
+    const paths = [];
+    for (const file of chosen) {
+      const path = `/tmp/opened/${++handedIn}/${file.name}`;
+      files.write(path, new Uint8Array(await file.arrayBuffer()));
+      paths.push(path);
+    }
+    return paths;
+  }
+  // Held while the chooser is open: some browsers drop an input that nothing refers to.
+  let chooser = null;
   // Copies bytes into the engine for the time of a call.
   function lend(content, use) {
     const at = mod._malloc(Math.max(content.length, 1));
@@ -88,11 +123,26 @@ export async function loadNativeApp(mod, url) {
     },
     open_url(at, size) {
       // `noopener`: what is opened has no hold on the app.
-      window.open(new TextDecoder().decode(bytes(at, size)), '_blank', 'noopener');
+      window.open(text(at, size), '_blank', 'noopener');
+    },
+    // The browser lets a page do this shortly after a touch, which is when an app asks for it.
+    choose_files(request, extensions, extensionsSize, allowsMultiple) {
+      const answer = async (chosen) => give(JSON.stringify(await takeIn(chosen)), (at, size) => app.swiftui_files_chosen(request, at, size));
+      chooser = document.createElement('input');
+      chooser.type = 'file';
+      chooser.accept = text(extensions, extensionsSize);
+      chooser.multiple = allowsMultiple !== 0;
+      chooser.addEventListener('cancel', () => answer([]));
+      chooser.addEventListener('change', (event) => answer([...event.target.files]));
+      chooser.click();
+    },
+    hand_over_file(at, size, shares) {
+      const path = text(at, size);
+      handOver(files.read(path), path.slice(path.lastIndexOf('/') + 1), shares !== 0);
     },
   };
 
-  const wasi = wasiImports(() => app.memory);
+  const wasi = wasiImports(() => app.memory, files);
   const imports = { neovaldi: engine, wasi_snapshot_preview1: {} };
   for (const { module: from, name } of WebAssembly.Module.imports(module)) {
     if (from === 'wasi_snapshot_preview1') imports[from][name] = wasi[name];
@@ -129,6 +179,12 @@ export async function loadNativeApp(mod, url) {
       if (!app.swiftui_start(viewport.w, viewport.h, dark.matches ? 1 : 0)) throw new Error('The app shows nothing');
       dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
       document.addEventListener('visibilitychange', () => app.swiftui_set_active(document.hidden ? 0 : 1));
+      // A file dropped on the page is opened by the app, as one that it is started with.
+      document.addEventListener('dragover', (event) => event.preventDefault());
+      document.addEventListener('drop', async (event) => {
+        event.preventDefault();
+        for (const path of await takeIn([...event.dataTransfer.files])) give(path, (at, size) => app.swiftui_open_file(at, size));
+      });
       resize(viewport);
     },
     beforeFrame(viewport) {

@@ -135,9 +135,50 @@ extension ForEach: View where Content: View {
     }
 }
 
+public protocol DynamicViewContent: View {
+    associatedtype Data: Collection
+    var data: Data { get }
+    associatedtype _Deletable: DynamicViewContent
+    func _deleting(_ action: ((IndexSet) -> Void)?) -> _Deletable
+}
+extension DynamicViewContent {
+    /// In a list, a swipe on a row uncovers a button to delete it, unless the row has actions of its own.
+    public func onDelete(perform action: ((IndexSet) -> Void)?) -> some DynamicViewContent { _deleting(action) }
+}
+extension ForEach: DynamicViewContent where Content: View {
+    public func _deleting(_ action: ((IndexSet) -> Void)?) -> ForEach<Data, ID, _DeletableRow<Content>> {
+        ForEach<Data, ID, _DeletableRow<Content>>(data: data, content: { element in
+            let wanted = id(element)
+            return _DeletableRow(content: content(element), delete: action.map { action in {
+                if let index = data.enumerated().first(where: { id($0.element) == wanted })?.offset { action(IndexSet(integer: index)) }
+            } })
+        }, id: id)
+    }
+}
+public struct _DeletableRow<Content: View>: View {
+    let content: Content
+    let delete: (() -> Void)?
+    @Environment(\.locale) private var locale
+    public var body: some View {
+        content.swipeActions { if let delete { Button(role: .destructive) { withAnimation { delete() } } label: { Label(locale.identifier.hasPrefix("zh") ? "删除" : "Delete", systemImage: "trash") } } }
+    }
+}
+
 /// What a `ForEach` made for one element: its identity is its tag as well.
 struct IdentifiedContent<Content: View>: View {
     let id: AnyHashable
     let content: Content
     var body: some View { content.modifier(TagModifier(tag: id, isImplicit: true)) }
+}
+
+extension RangeReplaceableCollection where Self: MutableCollection, Index == Int {
+    public mutating func remove(atOffsets offsets: IndexSet) {
+        for offset in offsets.reversed() { remove(at: startIndex + offset) }
+    }
+    /// Moves elements in front of the one that is at `destination` before the move.
+    public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let moved = source.map { self[startIndex + $0] }
+        remove(atOffsets: source)
+        insert(contentsOf: moved, at: startIndex + destination - source.count { $0 < destination })
+    }
 }

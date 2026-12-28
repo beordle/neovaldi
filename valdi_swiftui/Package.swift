@@ -5,6 +5,7 @@ let package = Package(
     name: "valdi_swiftui",
     products: [
         .library(name: "SwiftUI", targets: ["SwiftUI"]),
+        .library(name: "UniformTypeIdentifiers", targets: ["UniformTypeIdentifiers"]),
         .library(name: "Combine", targets: ["Combine"]),
         .library(name: "NeoValdiHost", targets: ["NeoValdiHost"]),
     ],
@@ -14,8 +15,10 @@ let package = Package(
         // it goes without the publishers that Foundation adds (timers, notifications, URL sessions).
         .target(name: "Combine", dependencies: ["OpenCombine", .product(name: "OpenCombineFoundation", package: "OpenCombine",
                                                                              condition: .when(platforms: [.linux, .android, .windows, .macOS, .iOS]))]),
+        // Kinds of files by their identifiers, for systems that have no such module.
+        .target(name: "UniformTypeIdentifiers"),
         // SwiftUI's declarations with a runtime behind them. Knows of the engine only as an `ElementBackend`.
-        .target(name: "SwiftUI", dependencies: ["Combine"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "SwiftUI", dependencies: ["Combine", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.
         .target(name: "CNeoValdi"),
         .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi"], swiftSettings: [.swiftLanguageMode(.v5)]),

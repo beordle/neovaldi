@@ -31,3 +31,11 @@ void neovaldi_app_request_update(void);
 /// Shows a page outside the app.
 NEOVALDI_IMPORT("open_url")
 void neovaldi_app_open_url(const char* url, int32_t size);
+
+/// Lets the user choose files with one of the extensions (".a,.b"; none for any). They come with `swiftui_files_chosen`.
+NEOVALDI_IMPORT("choose_files")
+void neovaldi_app_choose_files(int32_t request, const char* extensions, int32_t size, int32_t allows_multiple);
+
+/// Gives the user a file of the app's: to share it, or to keep.
+NEOVALDI_IMPORT("hand_over_file")
+void neovaldi_app_hand_over_file(const char* path, int32_t size, int32_t shares);

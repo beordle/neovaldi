@@ -145,6 +145,20 @@ private struct SectionStack<Content: View>: ContainerView {
     private lazy var header = OverlapItem(graph, .leading) { [unowned self] in read().header }
     private lazy var footer = OverlapItem(graph, .leading) { [unowned self] in read().footer }
 
+    /// Where a row that was swiped goes, by its element: shut, or as far as its actions are wide.
+    private var swiped: [UInt32: CGFloat] = [:]
+    private func letGo(_ element: UInt32, _ event: ElementEvent, _ actions: CGFloat) {
+        let x = event.number("x")
+        // Past either end it comes back by itself.
+        guard x > 0, x < actions else { return }
+        // As far as it would get in a tenth of a second. The hundredth makes it another value for the engine
+        // than the last one, since when a finger has moved the row.
+        let rest = x + event.number("velocityX") * 0.1 > actions / 2 ? actions : 0
+        swiped[element] = swiped[element] == rest ? abs(rest - 0.01) : rest
+        graph.invalidateLayout()
+        graph.backend.requestUpdate()
+    }
+
     init(_ graph: ViewGraph, _ environment: @escaping () -> EnvironmentValues, _ read: @escaping () -> (header: [LayoutItem], rows: [LayoutItem], footer: [LayoutItem])) {
         self.environment = environment
         self.read = read
@@ -194,6 +208,10 @@ private struct SectionStack<Content: View>: ContainerView {
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let places = arrange(frame.width), inner = offer(frame.width, Self.inset)
+        if !swiped.isEmpty {
+            let there = Set(places.rows.map { $0.item.elementID("swipe") })
+            swiped = swiped.filter { there.contains($0.key) }
+        }
         if let place = places.header { header.render(place.offsetBy(dx: frame.minX, dy: frame.minY), inner, &pass) }
         if !places.rows.isEmpty {
             let environment = environment()
@@ -222,7 +240,13 @@ extension SectionItem {
         let actions = traits.actions?.measure(ProposedViewSize(width: nil, height: row.height)) ?? .zero
         guard let buttons = traits.actions, actions.width > 0 else { return item.render(place.offsetBy(dx: row.minX, dy: row.minY), offered, &card) }
         // A row that scrolls sideways within the list: the engine tells the two directions apart.
-        card.add(item.elementID("swipe"), "scroll", row, ["horizontal": .bool(true), "showsHorizontalScrollIndicator": .bool(false), "bouncesFromDragAtStart": .bool(false)]) { swipe in
+        let element = item.elementID("swipe")
+        var attributes: [String: AttributeValue] = ["horizontal": .bool(true), "showsHorizontalScrollIndicator": .bool(false), "bouncesFromDragAtStart": .bool(false)]
+        if let place = swiped[element] {
+            attributes["contentOffsetX"] = .number(place)
+            attributes["contentOffsetAnimated"] = .bool(true)
+        }
+        card.add(element, "scroll", row, attributes, handlers: ["onDragEnd": { [weak self] in self?.letGo(element, $0, actions.width) }]) { swipe in
             var wide = RenderPass()
             wide.add(item.elementID("swiped"), "view", CGRect(x: 0, y: 0, width: row.width + actions.width, height: row.height)) { inside in
                 item.render(place, offered, &inside)

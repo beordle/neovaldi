@@ -20,4 +20,12 @@ NEOVALDI_ABSENT void neovaldi_app_open_url(const char* url, int32_t size) {
     (void)url, (void)size;
     abort();
 }
+NEOVALDI_ABSENT void neovaldi_app_choose_files(int32_t request, const char* extensions, int32_t size, int32_t allows_multiple) {
+    (void)request, (void)extensions, (void)size, (void)allows_multiple;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_hand_over_file(const char* path, int32_t size, int32_t shares) {
+    (void)path, (void)size, (void)shares;
+    abort();
+}
 #endif

@@ -2,7 +2,17 @@ import NeoValdiHost
 import SwiftUI
 
 @main struct DemoApp: App {
-    var body: some Scene { WindowGroup { DemoView() } }
+    var body: some Scene { WindowGroup { DemoTabs() } }
+}
+
+struct DemoTabs: View {
+    @State private var tab = 0
+    var body: some View {
+        TabView(selection: $tab) {
+            Tab("队列", systemImage: "square.stack.3d.up", value: 0) { DemoView() }
+            Tab("文件", systemImage: "folder", value: 1) { FilesView() }
+        }
+    }
 }
 
 @Observable final class PrintQueue {

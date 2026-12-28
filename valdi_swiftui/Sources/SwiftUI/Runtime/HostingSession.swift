@@ -62,6 +62,7 @@ import Foundation
         environment.scenePhase = scenePhase
         environment.horizontalSizeClass = sizeClass
         environment.openedURLs = openedURLs
+        environment.files = FileAccess(backend: backend)
         environment.openURL = OpenURLAction { [unowned backend] url in
             backend.openURL(url)
             return .handled

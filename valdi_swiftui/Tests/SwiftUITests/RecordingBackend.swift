@@ -27,6 +27,11 @@ import Testing
     func requestUpdate() { updatesAsked += 1 }
     private(set) var openedURLs: [URL] = []
     func openURL(_ url: URL) { openedURLs.append(url) }
+    /// What was asked for, and how the user answers.
+    private(set) var asked: [(extensions: [String], allowsMultiple: Bool, answer: ([URL]) -> Void)] = []
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)) }
+    private(set) var handedOver: [(name: String, content: String, shares: Bool)] = []
+    func handOver(_ file: URL, shares: Bool) { handedOver.append((file.lastPathComponent, (try? String(contentsOf: file, encoding: .utf8)) ?? "", shares)) }
 
     /// Every character is half as wide as the font is high, and wraps at any character.
     func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {
@@ -116,6 +121,13 @@ import Testing
     }
     /// The elements that hear a touch, by the rules of the engine's touch dispatcher: of siblings
     /// only the front one is hit, and what has neither a callback nor a background lets it through.
+    /// To the control that a screen reader calls so, the `index`th of them.
+    func send(_ event: String, toNamed name: String, _ arguments: String = "{}", _ index: Int = 0) {
+        func handler(_ node: RecordingBackend.Node) -> RecordingBackend.Node? { node.attributes[event] != nil ? node : node.children.lazy.compactMap(handler).first }
+        let named = all.filter { $0.attributes["accessibilityLabel"] as? String == name }.compactMap(handler)
+        session.event(element: named[index].id, name: event, arguments: "[\(arguments)]")
+        session.update()
+    }
     func touched(at point: CGPoint) -> [RecordingBackend.Node] {
         func hit(_ node: RecordingBackend.Node) -> [RecordingBackend.Node]? {
             guard node.attributes["touchEnabled"] as? Bool != false, node.place.contains(point) else { return nil }

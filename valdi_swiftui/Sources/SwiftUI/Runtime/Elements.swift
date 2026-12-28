@@ -10,6 +10,10 @@ import Foundation
     func requestUpdate()
     /// Shows a page or a file outside the app.
     func openURL(_ url: URL)
+    /// Lets the user choose files with one of the extensions, or any if there are none; `completion` gets none when they change their mind.
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void)
+    /// Gives the user a file of the app's, to hand on to another app or to keep.
+    func handOver(_ file: URL, shares: Bool)
 }
 
 public struct TextMeasure: Equatable, Sendable {
