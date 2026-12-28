@@ -16,8 +16,10 @@ import Testing
             }
         }
         let screen = Screen(CGSize(width: 400, height: 800)) { Page() }
-        #expect(screen.boxes(.red) == [CGRect(x: 0, y: 44, width: 400, height: 756)])
+        #expect(screen.boxes(.red) == [CGRect(x: 0, y: 54, width: 400, height: 746)])
         #expect(screen.text("Title").midX == 200 && screen.text("Title").midY == 22)
+        // The buttons stand on panes of glass, each its own.
+        #expect(screen.panes.map(\.midY) == [22, 22] && screen.panes[0].minX == 16 && screen.panes[1].maxX == 384)
         #expect(screen.text("Cancel").minX < 200 && screen.text("Save").maxX > 330)
         screen.send("onTap", to: "Save")
         #expect(screen.texts.contains("Saved"))
@@ -25,7 +27,7 @@ import Testing
     }
     @Test func aLargeTitleHasALineOfItsOwn() {
         let screen = Screen(CGSize(width: 400, height: 800)) { NavigationStack { Color.red.navigationTitle("Title") } }
-        #expect(screen.boxes(.red)[0].minY == 96)
+        #expect(screen.boxes(.red)[0].minY == 106)
     }
 
     @Test func gridColumnsShareTheWidth() {

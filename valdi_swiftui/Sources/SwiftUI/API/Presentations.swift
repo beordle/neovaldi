@@ -261,7 +261,12 @@ public struct Menu<Label: View, Content: View>: View {
         self.content = content
         self.primaryAction = primaryAction
     }
-    public var body: some View { MenuAnchor(label: label.foregroundStyle(.tint), primaryAction: primaryAction, rows: content) }
+    @Environment(\.buttonStyle) private var style
+    /// Its label looks as that of a button does.
+    public var body: some View { MenuAnchor(label: styled(style), primaryAction: primaryAction, rows: content) }
+    private func styled<S: ButtonStyle>(_ style: S) -> AnyView {
+        AnyView(style.makeBody(configuration: ButtonStyleConfiguration(role: nil, label: .init(view: AnyView(label)), isPressed: false)))
+    }
 }
 extension Menu where Label == Text {
     nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) { self.init(content: content) { Text(titleKey) } }

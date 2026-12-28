@@ -92,6 +92,17 @@ import Testing
         #expect(screen.texts.contains("page a"))
     }
 
+    @Test func theChosenTabHasTheTint() {
+        let screen = Screen(CGSize(width: 402, height: 874)) { Tabs { _ in } }
+        func color(_ text: String) -> String? { screen.all.first { $0.attributes["value"] as? String == text }?.attributes["color"] as? String }
+        let (tint, primary) = (Color.blue.resolved(in: EnvironmentValues()).css, Color.primary.resolved(in: EnvironmentValues()).css)
+        #expect(color("first") == tint && color("second") == primary)
+        // As far from the lower edge as from the sides of a phone.
+        #expect(screen.panes[0].maxY == 853 && screen.panes[0].height == 61)
+        screen.send("onTap", to: "second")
+        #expect(color("first") == primary && color("second") == tint)
+    }
+
     private struct Pages: View {
         @State var shown = false
         var body: some View {

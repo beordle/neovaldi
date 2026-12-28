@@ -37,4 +37,5 @@ App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` �
 - 签名照苹果的文档写，不为了让某个 App 通过而放宽。没做的就不声明，让它编译不过，不要写一个什么也不做的空壳。
 - 布局的行为用 `Tests/SwiftUITests/LayoutTests.swift` 里的数字锁住，测量次数随嵌套深度怎么涨由 `CostTests` 锁住。
 - 新的视图、修饰符或状态加进 `RebuildTests` 的模型：它随机改状态，每一步都要求画面和「同样状态从零建」的一样。改运行时之后用 `REBUILD_SEEDS=200` 多跑一些。
+- 控件的外观照 iOS 26：系统颜色、标签栏、导航栏按钮、面板的尺寸和深浅是从真机截图上量的（402×874 的窗口，深色）。浅色的面板和标签栏还没有对过真机。
 - 图标只有一份，在 `valdi_glass/glass_kit/src/GlassIconOutlines.ts`；改了之后跑 `tools/generate_icon_outlines.py`。SF Symbols 的图形只许在苹果系统上用，这里只用它的名字。

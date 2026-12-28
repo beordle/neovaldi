@@ -20,8 +20,9 @@ import Testing
         let screen = Screen { Parent(log: log) }
         screen.send("onTap", to: "open")
         #expect(screen.texts == ["open", "close"])
-        #expect(screen.boxes(.card)[0].minY == 200, "Half of the window")
-        #expect(screen.backend.animated.contains("view.translationY"))
+        // It floats, a pane of glass over the lower half of the window.
+        #expect(screen.panes == [CGRect(x: 8, y: 200, width: 184, height: 192)])
+        #expect(screen.backend.animated.contains("LiquidGlassView.translationY"))
         screen.send("onTap", to: "close")
         #expect(screen.texts == ["open"])
         #expect(log.lines == ["gone"])

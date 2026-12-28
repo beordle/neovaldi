@@ -116,8 +116,16 @@ private struct BarModifier: PrimitiveModifier {
 }
 private struct BarButtonStyle: ButtonStyle {
     let isStrong: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        DefaultButtonStyle().makeBody(configuration: configuration).fontWeight(isStrong ? .semibold : nil).frame(minWidth: 44, minHeight: 44)
+    func makeBody(configuration: Configuration) -> some View { BarButtonLabel(configuration: configuration, isStrong: isStrong) }
+}
+/// Written in the color of the text: it stands on glass of its own.
+private struct BarButtonLabel: View {
+    let configuration: ButtonStyleConfiguration
+    let isStrong: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    var body: some View {
+        configuration.label.foregroundStyle(!isEnabled ? Color.tertiary : configuration.role == .destructive ? .red : .primary)
+            .opacity(configuration.isPressed ? 0.5 : 1).fontWeight(isStrong ? .semibold : nil).padding(.horizontal, 14).frame(minWidth: 44, minHeight: 44)
     }
 }
 
@@ -197,7 +205,11 @@ private struct BarredView<Content: View>: ContainerView {
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { BarredItem(node) }
 }
 @MainActor private final class BarredItem<Content: View>: LayoutItem {
-    private let bar: CGFloat = 44, largeTitle: CGFloat = 52, margin: CGFloat = 16
+    /// The row of its buttons, and the room below it.
+    private let row: CGFloat = 44, below: CGFloat = 10
+    private var overhead: CGFloat { node.environment.isInSheet ? 15 : 0 }
+    private var bar: CGFloat { overhead + row + below }
+    private let largeTitle: CGFloat = 52, margin: CGFloat = 16
     private unowned let node: ContainerNode<BarredView<Content>>
     private lazy var content = OverlapItem(graph) { [unowned node] in node.content.items }
     init(_ node: ContainerNode<BarredView<Content>>) {
@@ -210,7 +222,7 @@ private struct BarredView<Content: View>: ContainerView {
         return bar + (traits.title?.isEmpty == false && traits.mode != .inline ? largeTitle : 0)
     }
     private var lowSide: ToolbarItemPlacement.Side { graph.isEditingText ? .keyboard : .bottom }
-    private func bottom(_ traits: BarTraits) -> CGFloat { traits.items.contains { $0.placement.side == lowSide } ? bar : 0 }
+    private func bottom(_ traits: BarTraits) -> CGFloat { traits.items.contains { $0.placement.side == lowSide } ? row : 0 }
     override var barTraits: BarTraits {
         // A tab bar around it asks the page that shows.
         var traits = BarTraits(), page = content.barTraits
@@ -242,14 +254,25 @@ private struct BarredView<Content: View>: ContainerView {
         pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
         content.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
         pass.safeArea = around
-        func put(_ entry: LayoutItem, x: (CGSize) -> CGFloat, y: CGFloat) -> CGSize {
-            let offered = ProposedViewSize(width: nil, height: bar), size = entry.measure(offered)
+        func put(_ entry: LayoutItem, x: (CGSize) -> CGFloat, y: CGFloat, onGlass: Bool = false) -> CGSize {
+            let offered = ProposedViewSize(width: nil, height: row), size = entry.measure(offered)
+            guard size.width > 0 else { return .zero }
+            if onGlass { pane(entry.elementID("pane"), CGRect(x: x(size), y: y - row / 2, width: size.width, height: row)) }
             entry.render(CGRect(x: x(size), y: y - size.height / 2, width: size.width, height: size.height), offered, &pass)
             return size
         }
+        func pane(_ id: UInt32, _ place: CGRect) {
+            // On the glass of a sheet, a second pane would show nothing behind it.
+            if environment.isInSheet {
+                pass.add(id, "view", place, ["background": .string(Color.raised.resolved(in: environment).css), "borderRadius": .number(Double(row / 2)), "squircleN": .number(2), "touchEnabled": .bool(false)])
+                return
+            }
+            guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { return }
+            pass.add(id, "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(row / 2)), "squircleN": .number(2), "touchEnabled": .bool(false)]) { a, _ in a })
+        }
         let low = traits.items.filter { $0.placement.side == lowSide }
         for (index, entry) in low.enumerated() {
-            _ = put(entry.item, x: { frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(low.count) - $0.width / 2 }, y: frame.maxY - bar / 2)
+            _ = put(entry.item, x: { frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(low.count) - $0.width / 2 }, y: frame.maxY - row / 2)
         }
         guard top > 0 else { return }
         if let paint = traits.background {
@@ -257,21 +280,22 @@ private struct BarredView<Content: View>: ContainerView {
             content.draw(Path(CGRect(x: 0, y: 0, width: frame.width, height: frame.minY + top - above)), paint, CGRect(x: frame.minX, y: above, width: frame.width, height: frame.minY + top - above), &pass, purpose: "bar")
         }
 
-        let line = frame.minY + bar / 2
+        let line = frame.minY + overhead + row / 2
         var left = frame.minX + margin, right = frame.maxX - margin
         if let back {
-            let place = CGRect(x: frame.minX + 4, y: frame.minY, width: bar, height: bar), icon = CGRect(x: 10, y: 10, width: 24, height: 24)
+            let place = CGRect(x: left, y: line - row / 2, width: row, height: row), icon = CGRect(x: 10, y: 10, width: 24, height: 24)
+            pane(content.elementID("back pane"), place)
             pass.add(content.elementID("back"), "view", place, ["accessibilityCategory": .string("button"), "accessibilityLabel": .string(environment.locale.identifier.hasPrefix("zh") ? "返回" : "Back")],
                      handlers: ["onTap": { _ in back() }]) {
                 $0.add(content.elementID("back icon"), "shape", icon, [
                     "path": .numbers(SymbolDrawing.path(iconOutlines["chevronLeft"]!, in: CGRect(origin: .zero, size: icon.size)).numbers(icon.size)),
-                    "strokeColor": .string(TintShapeStyle()._resolve(in: environment).paint.color.css), "strokeWidth": .number(2.2), "strokeCap": .string("round"), "strokeJoin": .string("round"),
+                    "strokeColor": .string(Color.primary.resolved(in: environment).css), "strokeWidth": .number(2.2), "strokeCap": .string("round"), "strokeJoin": .string("round"),
                 ])
             }
-            left = place.maxX
+            left = place.maxX + 8
         }
-        for (_, item) in traits.items.filter({ $0.placement.side == .leading }) { left += put(item, x: { _ in left }, y: line).width + 8 }
-        for (_, item) in traits.items.filter({ $0.placement.side == .trailing }).reversed() { right -= put(item, x: { right - $0.width }, y: line).width + 8 }
+        for (_, item) in traits.items.filter({ $0.placement.side == .leading }) { left += put(item, x: { _ in left }, y: line, onGlass: true).width + 8 }
+        for (_, item) in traits.items.filter({ $0.placement.side == .trailing }).reversed() { right -= put(item, x: { right - $0.width }, y: line, onGlass: true).width + 8 }
         let principal = traits.items.filter { $0.placement.side == .middle }
         for (_, item) in principal { _ = put(item, x: { frame.midX - $0.width / 2 }, y: line) }
 

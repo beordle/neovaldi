@@ -109,6 +109,8 @@ import Testing
     func boxes(_ color: Color) -> [CGRect] {
         all.dropFirst().filter { $0.attributes["background"] as? String == color.resolved(in: EnvironmentValues()).css }.map(\.place)
     }
+    /// The panes of glass.
+    var panes: [CGRect] { all.filter { $0.attributes["glassMode"] != nil }.map(\.place) }
     /// Calls the callback of the innermost element around a text. A finger must reach that element
     /// where the text is: something over it takes the touch, as in the engine.
     func send(_ event: String, to text: String, _ arguments: String = "{}", sourceLocation: SourceLocation = #_sourceLocation) {

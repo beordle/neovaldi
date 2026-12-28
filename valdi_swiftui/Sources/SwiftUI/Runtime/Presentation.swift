@@ -77,9 +77,13 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         values.buttonStyle = DefaultButtonStyle()
         values.afterButton = {}
         values.dismiss = DismissAction(action: presentation.dismiss)
+        if case .sheet = presentation.kind { values.isInSheet = true } else { values.isInSheet = false }
         return values
     }
 }
+
+private enum IsInSheetKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self] } set { self[IsInSheetKey.self] = newValue } } }
 
 /// How a presentation is laid out in the window, over what was there before it.
 @MainActor final class PresentedItem: LayoutItem {
@@ -105,7 +109,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         if case .menu = presentation.kind { isMenu = true }
         if case .alert = presentation.kind { isAlert = true }
         // Always hears the tap, so that nothing behind it does.
-        pass.add(elementID("scrim"), "view", window, ["background": .string(Color(white: 0, opacity: isMenu ? 0 : 0.35).resolved(in: environment).css)],
+        pass.add(elementID("scrim"), "view", window, ["background": .string(Color(white: 0, opacity: isMenu ? 0 : environment.colorScheme == .dark ? 0.48 : 0.2).resolved(in: environment).css)],
                  handlers: ["onTap": { _ in if !isAlert, !stays { dismiss() } }], entering: ["opacity": .number(0)])
 
         switch presentation.kind {
@@ -134,10 +138,11 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
             let detents = (content.presentationTraits.detents ?? [.large]).map { $0.height(area.height) }.sorted()
             detent = min(detent, detents.count - 1)
             let width = min(area.width, 560), height = detents[detent] + safeArea.bottom
-            let frame = CGRect(x: area.midX - width / 2, y: window.maxY - height, width: width, height: height)
-            // Its lower corners lie below the window.
-            let corner: CGFloat = 32, offered = ProposedViewSize(width: width, height: detents[detent])
-            card(CGRect(x: frame.minX, y: frame.minY, width: width, height: height + corner), offered, .card, corner, &pass,
+            // One that leaves the window behind it in sight floats, a pane of glass. The largest fills it, and its lower corners lie below it.
+            let floats = detents[detent] < PresentationDetent.large.height(area.height), corner: CGFloat = 38, beside: CGFloat = floats ? 8 : 0
+            let frame = CGRect(x: area.midX - width / 2 + beside, y: window.maxY - height, width: width - 2 * beside, height: height + (floats ? -beside : corner))
+            let offered = ProposedViewSize(width: frame.width, height: min(detents[detent], frame.height))
+            card(frame, offered, floats ? .sheet : .card, corner, glass: floats ? 0.82 : 1, &pass,
                  entering: ["translationY": .number(Double(height))],
                  // The sheet itself is dragged, so that nothing lies over the controls at its top.
                  handlers: ["onDrag": { [unowned self] event in
@@ -147,7 +152,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
                      if moved < -40, detent < detents.count - 1 { move(to: detent + 1) }
                  }]) { [unowned self] card in
                 guard self.content.presentationTraits.showsIndicator ?? (detents.count > 1) else { return }
-                card.add(self.elementID("grabber"), "view", CGRect(x: width / 2 - 18, y: 5, width: 36, height: 5), [
+                card.add(self.elementID("grabber"), "view", CGRect(x: frame.width / 2 - 18, y: 5, width: 36, height: 5), [
                     "background": .string(Color.tertiary.resolved(in: self.environment).css), "borderRadius": .number(2.5), "squircleN": .number(2), "touchEnabled": .bool(false),
                 ])
             }
@@ -161,12 +166,13 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         graph.backend.requestUpdate()
     }
 
-    private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ background: Color, _ corner: CGFloat, _ pass: inout RenderPass,
+    private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ background: Color, _ corner: CGFloat, glass: Double? = nil, _ pass: inout RenderPass,
                       entering: [String: AttributeValue], handlers: [String: Element.Handler] = [:], over: @escaping (inout RenderPass) -> Void = { _ in }) {
         let size = content.measure(offered)
-        pass.add(elementID("card"), "view", frame, [
-            "background": .string(background.resolved(in: environment).css), "borderRadius": .number(Double(corner)), "slowClipping": .bool(true),
-        ], handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
+        var look: [String: AttributeValue] = ["background": .string(background.resolved(in: environment).css)]
+        if let opacity = glass { look = GlassPaint(tint: background.opacity(opacity).resolved(in: environment), blur: 4, bevel: opacity < 1 ? 10 : 0, refraction: opacity < 1 ? 10 : 0, rim: opacity < 1 ? 0.6 : 0).attributes }
+        look.merge(["borderRadius": .number(Double(corner)), "slowClipping": .bool(true)]) { _, own in own }
+        pass.add(elementID("card"), glass != nil ? "LiquidGlassView" : "view", frame, look, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
             let width = offered.width ?? size.width
             card.safeArea = SafeArea(inner: CGRect(x: 0, y: 0, width: width, height: offered.height ?? size.height), outer: CGRect(origin: .zero, size: frame.size))
             content.render(CGRect(x: (width - size.width) / 2, y: 0, width: size.width, height: size.height), offered, &card)

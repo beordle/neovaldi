@@ -164,16 +164,20 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
 
     public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1)
     // The system colors of iOS, light and dark.
-    public static let red = Color(0xFF3B30, 0xFF453A), orange = Color(0xFF9500, 0xFF9F0A), yellow = Color(0xFFCC00, 0xFFD60A)
-    public static let green = Color(0x34C759, 0x30D158), mint = Color(0x00C7BE, 0x63E6E2), teal = Color(0x30B0C7, 0x40C8E0)
-    public static let cyan = Color(0x32ADE6, 0x64D2FF), blue = Color(0x007AFF, 0x0A84FF), indigo = Color(0x5856D6, 0x5E5CE6)
-    public static let purple = Color(0xAF52DE, 0xBF5AF2), pink = Color(0xFF2D55, 0xFF375F), brown = Color(0xA2845E, 0xAC8E68)
+    public static let red = Color(0xFF383C, 0xFF4245), orange = Color(0xFF8D28, 0xFF9230), yellow = Color(0xFFCC00, 0xFFD600)
+    public static let green = Color(0x34C759, 0x30D158), mint = Color(0x00C8B3, 0x00DAC3), teal = Color(0x00C3D0, 0x00D2E0)
+    public static let cyan = Color(0x00C0E8, 0x3CD3FE), blue = Color(0x0088FF, 0x0091FF), indigo = Color(0x6155F5, 0x6D7CFF)
+    public static let purple = Color(0xCB30E0, 0xDB34F2), pink = Color(0xFF2D55, 0xFF375F), brown = Color(0xAC7F5E, 0xB78A66)
     public static let gray = Color(0x8E8E93, 0x8E8E93)
     public static let primary = Color(0x000000, 0xFFFFFF)
     public static let secondary = Color(0x3C3C43, 0xEBEBF5, (0.6, 0.6))
     static let tertiary = Color(0x3C3C43, 0xEBEBF5, (0.3, 0.3)), quaternary = Color(0x3C3C43, 0xEBEBF5, (0.18, 0.16))
     static let background = Color(0xFFFFFF, 0x000000)
     static let fill = Color(0x787880, 0x787880, (0.2, 0.36))
+    /// Behind the chosen tab.
+    static let tabThumb = Color(0x787880, 0x000000, (0.16, 0.55))
+    /// The pane of a sheet, and what stands out on it.
+    static let sheet = Color(0xF7F7FA, 0x2C2D31), raised = Color(0xFFFFFF, 0xFFFFFF, (0.7, 0.1))
     static let separator = Color(0x3C3C43, 0x545458, (0.29, 0.6))
     static let groupedBackground = Color(0xF2F2F7, 0x000000), card = Color(0xFFFFFF, 0x1C1C1E), thumb = Color(0xFFFFFF, 0x636366)
     /// The tint of the environment, where nothing set one.
