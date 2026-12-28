@@ -10,18 +10,40 @@ import { MemoryFiles } from './page_files.mjs';
 
 const utf8 = new TextEncoder();
 
+// Where the app lies in its files: what it is delivered with is beside its program.
+const PROGRAM = '/app/app';
+const ENVIRONMENT = { HOME: '/home', TMPDIR: '/tmp' };
+
 /** What a Swift module asks of its system: a clock, random numbers, somewhere to write, and files. */
 function wasiImports(memory, files) {
   const NOT_SUPPORTED = 52;
   const view = () => new DataView(memory().buffer);
   const lines = { 1: '', 2: '' };
   const onFiles = files.wasi(memory);
+  // A list of strings as C has them: the module asks for their number and size, makes room, and has them written.
+  function stringList(name, strings) {
+    const contents = strings.map((string) => utf8.encode(`${string}\0`));
+    return {
+      [`${name}_sizes_get`](count, size) {
+        view().setUint32(count, contents.length, true);
+        view().setUint32(size, contents.reduce((sum, content) => sum + content.length, 0), true);
+        return 0;
+      },
+      [`${name}_get`](places, at) {
+        for (const content of contents) {
+          view().setUint32(places, at, true);
+          new Uint8Array(memory().buffer, at, content.length).set(content);
+          places += 4;
+          at += content.length;
+        }
+        return 0;
+      },
+    };
+  }
   const functions = {
     ...onFiles,
-    args_sizes_get(count, size) { view().setUint32(count, 0, true); view().setUint32(size, 0, true); return 0; },
-    args_get: () => 0,
-    environ_sizes_get(count, size) { view().setUint32(count, 0, true); view().setUint32(size, 0, true); return 0; },
-    environ_get: () => 0,
+    ...stringList('args', [PROGRAM]),
+    ...stringList('environ', Object.entries(ENVIRONMENT).map(([name, value]) => `${name}=${value}`)),
     clock_res_get(clock, out) { view().setBigUint64(out, 1000n, true); return 0; },
     clock_time_get(clock, precision, out) {
       const ms = clock === 0 ? performance.timeOrigin + performance.now() : performance.now();
@@ -83,6 +105,8 @@ export async function loadNativeApp(mod, url) {
 
   let app;
   const files = new MemoryFiles();
+  files.write(PROGRAM, new Uint8Array(0));
+  files.makeDirectory(ENVIRONMENT.HOME);
   const bytes = (at, size) => new Uint8Array(app.memory.buffer, at, size);
   const text = (at, size) => new TextDecoder().decode(bytes(at, size));
   // Puts what the user hands in where the app can read it, each in a folder of its own: they may have the same name.

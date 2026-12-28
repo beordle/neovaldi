@@ -10,7 +10,7 @@ struct SymbolDrawing: Equatable {
     var isSlashed = false
 
     /// The names of SF Symbols, whose drawings Apple allows on its systems only, and the engine's icon that means the same.
-    fileprivate static let icons: [String: String] = [
+    static let icons: [String: String] = [
         "plus": "plus", "minus": "minus", "xmark": "close", "checkmark": "check", "chevron.down": "chevronDown", "chevron.up": "chevronUp",
         "chevron.left": "chevronLeft", "chevron.right": "chevronRight", "chevron.backward": "chevronLeft", "chevron.forward": "chevronRight",
         "chevron.up.chevron.down": "chevronUpDown", "arrow.down": "arrowDown", "arrow.up": "arrowUp", "arrow.left": "arrowLeft",
@@ -23,7 +23,24 @@ struct SymbolDrawing: Equatable {
         "ellipsis": "ellipsis", "paintpalette": "palette", "cube": "cube", "cube.transparent": "cube", "shippingbox": "cube", "folder": "folder",
         "square.and.arrow.up": "share", "square.and.arrow.down": "download", "arrow.uturn.backward": "undo", "arrow.uturn.forward": "redo",
         "slider.horizontal.3": "sliders", "printer": "printer", "terminal": "terminal", "lock": "lock", "house": "house", "eye": "eye",
-        "fanblades": "fan", "doc": "document", "paperplane": "send", "cpu": "chip", "memorychip": "chip", "globe": "globe",
+        "fanblades": "fan", "doc": "document", "paperplane": "send", "cpu": "chip", "memorychip": "chip", "lock.shield": "shield", "bolt.shield": "shield", "globe": "globe",
+        "arrow.right": "arrowRight", "arrow.up.arrow.down": "arrowsVertical", "arrow.down.to.line": "arrowToLine",
+        "arrow.down.and.line.horizontal.and.arrow.up": "compress", "rectangle.compress.vertical": "compress",
+        "arrow.up.and.line.horizontal.and.arrow.down": "spread", "arrow.up.left.and.arrow.down.right": "expand", "arrow.counterclockwise": "rewind",
+        "clock.arrow.circlepath": "history", "clock": "clock", "archivebox": "archive", "banknote": "money", "book": "book", "building.2": "building",
+        "cart": "cart", "chart.bar.doc.horizontal": "report", "doc.text": "text", "doc.plaintext": "text", "text.alignleft": "textLines", "doc.on.doc": "copy",
+        "plus.square.on.square": "duplicate", "circle": "circle", "circle.dotted": "circleDotted", "circle.dotted.circle": "circleDotted", "oval": "oval",
+        "circle.hexagongrid": "honeycomb", "dial.low": "dial", "dot.radiowaves.left.and.right": "antenna", "drop": "drop", "eraser": "eraser",
+        "exclamationmark.octagon": "octagon", "xmark.octagon": "octagonClose", "externaldrive": "drive", "externaldrive.connected.to.line.below": "drive",
+        "eyedropper": "eyedropper", "film": "film", "folder.badge.plus": "folderPlus", "humidity": "humidity", "icloud.and.arrow.down": "cloudDownload",
+        "iphone": "phone", "iphone.gen3": "phone", "key": "key", "key.radiowaves.forward": "key", "lightbulb": "bulb", "light.spectrum.horizontal": "spectrum",
+        "lock.open": "lockOpen", "nosign": "forbidden", "paintbrush": "brush", "paintbrush.pointed": "brush", "play.rectangle": "videoFrame",
+        "point.topleft.down.to.point.bottomright.curvepath": "path", "ruler": "ruler", "safari": "compass", "scalemass": "scale", "sidebar.trailing": "sidebar",
+        "snowflake": "snowflake", "square.grid.3x3": "gridSmall", "stop": "stop", "thermometer.medium": "thermometer", "tree": "tree", "viewfinder": "viewfinder",
+        "wind": "wind", "wrench.and.screwdriver": "wrench", "checkmark.seal": "seal", "checkmark.shield": "shieldCheck", "printer.filled.and.paper": "printer",
+        "printer.dotmatrix.filled.and.paper": "printer", "square.2.layers.3d.top.filled": "layers", "square.2.layers.3d": "layers",
+        "square.stack.3d.down.right": "layers", "square.and.arrow.up.on.square": "share", "square.and.arrow.down.on.square": "download",
+        "exclamationmark.bubble": "chat", "arrow.up.doc": "document",
     ]
 
 }
@@ -40,11 +57,35 @@ extension SymbolDrawing {
             case "slash" where !slashed: slashed = true
             case "circle" where plate == nil: plate = .circle
             case "square" where plate == nil: plate = .square
-            default: return nil
+            default:
+                // A badge is too small to be drawn here: `folder.badge.gearshape` is a folder.
+                guard let badge = parts.firstIndex(where: { $0.hasSuffix("badge") }) else { return nil }
+                parts.removeSubrange(badge...)
             }
         }
         icon = Self.icons[parts.joined(separator: ".")]!
         (isFilled, isSlashed, self.plate) = (filled, slashed, plate)
+    }
+
+    /// What a filled symbol is made of: closed parts are filled, what lies inside of one is drawn on it, and the rest are lines.
+    struct Parts: Equatable { var filled = "", lines = "", onTop = "" }
+    static func parts(_ outline: String) -> Parts {
+        var single: [String] = []
+        for token in outline.split(separator: " ") {
+            if "MOR".contains(token.first!) || single.isEmpty { single.append(String(token)) } else { single[single.count - 1] += " " + token }
+        }
+        let grid = CGRect(x: 0, y: 0, width: 24, height: 24)
+        var parts = Parts(), bodies: [CGRect] = []
+        let closed = single.filter { !$0.hasPrefix("M") || $0.hasSuffix("Z") }
+        // Lines alone, such as those of a house, stand for what is between them.
+        guard !closed.isEmpty else { return Parts(filled: outline) }
+        for piece in closed + single.filter({ !closed.contains($0) }) {
+            let box = path(piece, in: grid).boundingRect
+            if bodies.contains(where: { $0.insetBy(dx: -0.5, dy: -0.5).contains(box) }) { parts.onTop += piece + " " }
+            else if closed.contains(piece) { parts.filled += piece + " "; bodies.append(box) }
+            else { parts.lines += piece + " " }
+        }
+        return parts
     }
 
     /// The path of an outline of the engine, whose grid is 24 by 24, in `rect`.
@@ -129,7 +170,9 @@ public struct Image: View, Equatable {
             return
         }
         let bounds = CGRect(origin: .zero, size: frame.size), side = min(frame.width, frame.height)
-        let color = ForegroundStyle()._resolve(in: node.environment).paint.color.css
+        let tint = ForegroundStyle()._resolve(in: node.environment).paint.color, color = tint.css
+        // What is drawn on a filled part has to be seen on it.
+        let onTop = tint.isLight ? "rgba(0, 0, 0, 0.75)" : "white"
         let weight = (node.environment.fontWeight ?? node.environment.font?.weight ?? .regular).rawValue
         let line = side * (weight > Font.Weight.medium.rawValue ? 0.1 : 0.075)
         func shape(_ purpose: String, _ path: Path, stroke: String?, fill: String? = nil, width: CGFloat) {
@@ -145,12 +188,17 @@ public struct Image: View, Equatable {
             pass.elements[pass.elements.count - 1].symbolName = node.view.systemName.replacingOccurrences(of: ".", with: " ")
         }
         guard let plate = symbol.plate else {
-            shape("icon", SymbolDrawing.path(outline, in: bounds), stroke: color, fill: symbol.isFilled ? color : nil, width: line)
+            if symbol.isFilled {
+                let parts = SymbolDrawing.parts(outline)
+                shape("icon", SymbolDrawing.path(parts.filled, in: bounds), stroke: color, fill: color, width: line)
+                if !parts.lines.isEmpty { shape("lines", SymbolDrawing.path(parts.lines, in: bounds), stroke: color, width: line) }
+                if !parts.onTop.isEmpty { shape("onTop", SymbolDrawing.path(parts.onTop, in: bounds), stroke: onTop, width: line) }
+            } else { shape("icon", SymbolDrawing.path(outline, in: bounds), stroke: color, width: line) }
             if symbol.isSlashed { shape("slash", SymbolDrawing.path("M4 4 L20 20", in: bounds), stroke: color, width: line) }
             return
         }
         shape("plate", SymbolDrawing.path(plate == .circle ? "O 12 12 9.5" : "R 3 3 18 18 4", in: bounds), stroke: color, fill: symbol.isFilled ? color : nil, width: line)
-        shape("icon", SymbolDrawing.path(outline, in: bounds.insetBy(dx: side * 0.22, dy: side * 0.22)), stroke: symbol.isFilled ? "white" : color, width: line)
+        shape("icon", SymbolDrawing.path(outline, in: bounds.insetBy(dx: side * 0.22, dy: side * 0.22)), stroke: symbol.isFilled ? onTop : color, width: line)
     }
 }
 

@@ -72,6 +72,7 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
         var red, green, blue, opacity: Double
         static let clear = Resolved(red: 0, green: 0, blue: 0, opacity: 0)
         func opacity(_ opacity: Double) -> Resolved { Resolved(red: red, green: green, blue: blue, opacity: self.opacity * opacity) }
+        var isLight: Bool { 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.75 }
         /// Partly another color.
         func mixed(with other: Resolved, by part: Double) -> Resolved {
             func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * part }

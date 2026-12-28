@@ -23,6 +23,22 @@ import Testing
         for (name, outline) in iconOutlines { #expect(!SymbolDrawing.path(outline, in: CGRect(x: 0, y: 0, width: 24, height: 24)).isEmpty, "\(name)") }
     }
 
+    @Test func theMarkOnAFilledSymbolIsSeen() {
+        // A triangle with an exclamation mark, a lock with its shackle outside, four squares, a house of lines.
+        let warning = SymbolDrawing.parts(iconOutlines["warning"]!)
+        #expect(warning.filled.hasSuffix("Z ") && warning.lines.isEmpty && warning.onTop.hasPrefix("M12 9.8"))
+        let lock = SymbolDrawing.parts(iconOutlines["lock"]!)
+        #expect(lock.filled.hasPrefix("R") && lock.lines.hasPrefix("M") && lock.onTop.isEmpty)
+        #expect(SymbolDrawing.parts(iconOutlines["grid"]!).filled.filter { $0 == "R" }.count == 4)
+        #expect(SymbolDrawing.parts(iconOutlines["house"]!) == .init(filled: iconOutlines["house"]!))
+    }
+    @Test func everySymbolHasADrawing() {
+        for (name, icon) in SymbolDrawing.icons { #expect(iconOutlines[icon] != nil, "\(name)") }
+        #expect(SymbolDrawing(systemName: "folder.badge.gearshape")?.icon == "folder")
+        #expect(SymbolDrawing(systemName: "lock.trianglebadge.exclamationmark.fill")?.icon == "lock")
+        #expect(SymbolDrawing(systemName: "nothing.of.the.kind") == nil)
+    }
+
     @Test func rowsOfAFormShareACard() {
         let screen = Screen {
             Form {
