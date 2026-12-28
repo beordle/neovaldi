@@ -99,8 +99,8 @@ EM_JS(void, neovaldi_js_on_workbench_event, (const char* type, const char* value
 
 // The page's side of a native tree: an app that builds the element tree itself (NativeTree.hpp) is
 // told of its elements' events here.
-EM_JS(void, neovaldi_js_native_event, (uint32_t element, const char* name, int name_size, const char* arguments, int arguments_size), {
-    if (Module.nativeApp) Module.nativeApp.event(element, UTF8ToString(name, name_size), UTF8ToString(arguments, arguments_size));
+EM_JS(void, neovaldi_js_native_event, (uint32_t element, const char* name, int name_size, const char* json, int json_size), {
+    if (Module.nativeApp) Module.nativeApp.event(element, UTF8ToString(name, name_size), UTF8ToString(json, json_size));
 });
 
 EM_JS(float, neovaldi_js_measure_system_glyph, (uint32_t codepoint, float pixel_size, int weight), {

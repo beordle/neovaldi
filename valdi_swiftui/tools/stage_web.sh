@@ -18,7 +18,7 @@ swift build --package-path "$here" --scratch-path "$scratch" --swift-sdk "$sdk" 
   -Xlinker -z -Xlinker stack-size=4194304 -Xlinker --stack-first -Xlinker --global-base=4194304
 
 mkdir -p "$out"
-cp -r "$here/../valdi_glass/web/." "$out/"
+cp -RL "$here/../valdi_glass/web/." "$out/"
 cp "$(find -L "$scratch" -path '*elease*' -name "$product.wasm" -print -quit)" "$out/app.wasm"
 sed -i.orig 's|<meta name="neovaldi-app" content="" />|<meta name="neovaldi-app" content="./app.wasm" />|' "$out/index.html"
 rm "$out/index.html.orig"
