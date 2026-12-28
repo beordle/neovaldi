@@ -247,6 +247,16 @@ extension View {
     nonisolated public func onSubmit(_ action: @escaping () -> Void) -> some View { environment(\.submit, action) }
 }
 
+/// What the return key of a keyboard on the screen says.
+public struct SubmitLabel: Sendable {
+    let rawValue: String
+    public static let done = SubmitLabel(rawValue: "done"), go = SubmitLabel(rawValue: "go"), send = SubmitLabel(rawValue: "send"), join = SubmitLabel(rawValue: "join")
+    public static let search = SubmitLabel(rawValue: "search"), next = SubmitLabel(rawValue: "next"), `continue` = SubmitLabel(rawValue: "continue"), `return` = SubmitLabel(rawValue: "return")
+}
+private enum SubmitLabelKey: EnvironmentKey { static let defaultValue = SubmitLabel.return }
+extension EnvironmentValues { var submitLabel: SubmitLabel { get { self[SubmitLabelKey.self] } set { self[SubmitLabelKey.self] = newValue } } }
+extension View { nonisolated public func submitLabel(_ submitLabel: SubmitLabel) -> some View { environment(\.submitLabel, submitLabel) } }
+
 struct _TextFieldCore: View {
     let title: String
     let text: Binding<String>
@@ -268,12 +278,16 @@ struct _TextFieldCore: View {
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let environment = node.environment, view = node.view
-        pass.add(elementID("textfield"), "textfield", frame, [
+        var attributes: [String: AttributeValue] = [
             "value": .string(view.value), "placeholder": .string(view.title), "font": .string(font),
             "color": .string(ForegroundStyle()._resolve(in: environment).paint.color.css),
             "placeholderColor": .string(Color.tertiary.resolved(in: environment).css),
-            "enabled": .bool(environment.isEnabled),
-        ], handlers: [
+            "enabled": .bool(environment.isEnabled), "returnKeyText": .string(environment.submitLabel.rawValue),
+        ]
+        if let focus = environment.focus { attributes["focused"] = .bool(focus.isFocused) }
+        pass.add(elementID("textfield"), "textfield", frame, attributes, handlers: [
+            "onEditBegin": { [unowned node] _ in node.environment.focus?.report(true) },
+            "onEditEnd": { [unowned node] _ in node.environment.focus?.report(false) },
             "onChange": { [unowned node] event in if let text = event.string("text") { node.view.text.wrappedValue = text } },
             "onReturn": { [unowned node] _ in node.view.submit() },
         ])
