@@ -23,7 +23,21 @@ import Foundation
     /// The size this takes when offered `proposal`. A side without a proposal is asked for its ideal length.
     func computeSize(_ proposal: ProposedViewSize) -> CGSize { .zero }
     /// Where a guide of the item lies, if the item or something in it says so.
-    func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { nil }
+    final func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+        if guidesGeneration != graph.layoutGeneration {
+            guides = [:]
+            guidesGeneration = graph.layoutGeneration
+        }
+        // Kept, as a size is: a frame asks for it twice, so frames in frames would ask twice as often with each level.
+        let request = GuideRequest(key: key.id, isHorizontal: key.isHorizontal, size: dimensions.size, proposal: dimensions.proposal)
+        if let known = guides[request] { return known }
+        let guide = computeGuide(key, dimensions)
+        guides[request] = .some(guide)
+        return guide
+    }
+    private struct GuideRequest: Hashable { let key: ObjectIdentifier; let isHorizontal: Bool; let size: CGSize; let proposal: ProposedViewSize }
+    private var guides: [GuideRequest: CGFloat?] = [:], guidesGeneration = 0
+    func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { nil }
     /// Puts the elements into `pass`, for a place that `measure(proposal)` gave the size of.
     func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {}
 
@@ -31,6 +45,7 @@ import Foundation
     /// A `Spacer` takes the axis of the stack it is in.
     var spacer: SpacerItem? { nil }
     func tag() -> AnyHashable? { nil }
+    var presentationTraits: PresentationTraits { PresentationTraits() }
 
     /// The element of this item for one purpose. An element keeps its class, so each class is another.
     final func elementID(_ purpose: String) -> UInt32 {
@@ -50,7 +65,7 @@ struct RenderPass {
     var elements: [Element] = []
 
     mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:],
-                      handlers: [String: Element.Handler] = [:], children: (inout RenderPass) -> Void = { _ in }) {
+                      handlers: [String: Element.Handler] = [:], entering: [String: AttributeValue] = [:], children: (inout RenderPass) -> Void = { _ in }) {
         var inside = RenderPass()
         children(&inside)
         var attributes = attributes
@@ -60,7 +75,7 @@ struct RenderPass {
         attributes["width"] = .number(max(0, frame.width))
         attributes["height"] = .number(max(0, frame.height))
         for name in handlers.keys { attributes[name] = .event }
-        elements.append(Element(id: id, elementClass: elementClass, attributes: attributes, handlers: handlers, children: inside.elements))
+        elements.append(Element(id: id, elementClass: elementClass, attributes: attributes, handlers: handlers, entering: entering, children: inside.elements))
     }
 }
 
@@ -72,10 +87,11 @@ struct RenderPass {
         super.init(inner.graph)
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { inner.measure(proposal) }
-    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { inner.guide(key, ViewDimensions(item: inner, size: dimensions.size, proposal: dimensions.proposal)) }
+    override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { inner.guide(key, ViewDimensions(item: inner, size: dimensions.size, proposal: dimensions.proposal)) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(frame, proposal, &pass) }
     override var priority: Double { inner.priority }
     override func tag() -> AnyHashable? { inner.tag() }
+    override var presentationTraits: PresentationTraits { inner.presentationTraits }
     func unmount() {}
 }
 
@@ -98,8 +114,9 @@ struct RenderPass {
         return (CGSize(width: frames.map(\.1.maxX).max()!, height: frames.map(\.1.maxY).max()!), frames)
     }
 
+    override var presentationTraits: PresentationTraits { contents().first?.presentationTraits ?? PresentationTraits() }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }
-    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+    override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         combinedGuide(key, arrange(dimensions.proposal).frames.map { ($0.0, $0.1, dimensions.proposal) })
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {

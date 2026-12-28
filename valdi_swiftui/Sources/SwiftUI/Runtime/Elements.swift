@@ -29,6 +29,8 @@ public enum AttributeValue: Equatable, Sendable {
 /// The first argument of a call of an element's callback.
 public struct ElementEvent {
     let fields: [String: Any]
+    /// How large the element is that the event came to.
+    var size = CGSize.zero
     init(json: String) {
         let arguments = (try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed)) as? [Any]
         fields = arguments?.first as? [String: Any] ?? [:]
@@ -36,6 +38,8 @@ public struct ElementEvent {
     func number(_ name: String) -> Double { (fields[name] as? NSNumber)?.doubleValue ?? 0 }
     func string(_ name: String) -> String? { fields[name] as? String }
     var location: CGPoint { CGPoint(x: number("x"), y: number("y")) }
+    /// Where that element lies in the window.
+    var place: CGRect { CGRect(origin: CGPoint(x: number("absoluteX") - number("x"), y: number("absoluteY") - number("y")), size: size) }
     var state: Int { Int(number("state")) }
 }
 
@@ -46,6 +50,8 @@ struct Element {
     let elementClass: String
     var attributes: [String: AttributeValue]
     var handlers: [String: Handler]
+    /// Where it differs when it comes: from there it moves to its attributes, if the change is animated.
+    var entering: [String: AttributeValue] = [:]
     var children: [Element]
 }
 
@@ -128,7 +134,12 @@ struct EditWriter {
                 live[element.id]!.attributes = element.attributes
             } else {
                 writer.create(element.id, element.elementClass)
-                for (name, value) in element.attributes.sorted(by: { $0.key < $1.key }) { writer.attribute(element.id, name, value) }
+                var first = element.attributes
+                if animation != nil {
+                    first.merge(element.entering) { $1 }
+                    for name in element.entering.keys { changed.append((element.id, name, element.attributes[name])) }
+                }
+                for (name, value) in first.sorted(by: { $0.key < $1.key }) { writer.attribute(element.id, name, value) }
                 live[element.id] = Live(elementClass: element.elementClass, attributes: element.attributes)
             }
             element.children.forEach(visit)

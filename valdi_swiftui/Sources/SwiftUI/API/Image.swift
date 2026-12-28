@@ -117,7 +117,7 @@ public struct Image: View, Equatable {
         let own = CGSize(width: side, height: side)
         return node.view.isResizable ? proposal.replacingUnspecifiedDimensions(by: own) : own
     }
-    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+    override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         // It stands on the line with the text beside it.
         guard key.id == ObjectIdentifier(FirstTextBaselineID.self) || key.id == ObjectIdentifier(LastTextBaselineID.self) else { return nil }
         return dimensions.height * 0.82

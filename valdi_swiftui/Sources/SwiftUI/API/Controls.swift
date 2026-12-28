@@ -30,6 +30,7 @@ public struct Button<Label: View>: View {
     nonisolated(unsafe) let action: () -> Void
     nonisolated(unsafe) let label: Label
     @Environment(\.buttonStyle) private var style
+    @Environment(\.afterButton) private var afterButton
     @State private var isPressed = false
 
     nonisolated public init(role: ButtonRole? = nil, action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
@@ -39,7 +40,7 @@ public struct Button<Label: View>: View {
     }
     public var body: some View {
         styled(style).modifier(GestureModifier { [
-            "onTap": { _ in action() },
+            "onTap": { _ in action(); afterButton() },
             "onTouch": { event in
                 let pressed = event.state != 2
                 if pressed != isPressed { withAnimation(.easeOut(duration: pressed ? 0.05 : 0.2)) { isPressed = pressed } }

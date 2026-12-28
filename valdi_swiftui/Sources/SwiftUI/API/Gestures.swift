@@ -67,7 +67,13 @@ struct GestureModifier: PrimitiveModifier {
 }
 @MainActor private final class GestureItem: ModifierItem<GestureModifier> {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        wrap(frame, proposal, &pass, [:], handlers: node.environment.isEnabled ? modifier.handlers() : [:])
+        wrap(frame, proposal, &pass, [:], handlers: node.environment.isEnabled ? modifier.handlers().mapValues { handler in
+            { event in
+                var event = event
+                event.size = frame.size
+                handler(event)
+            }
+        } : [:])
     }
 }
 

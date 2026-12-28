@@ -118,7 +118,7 @@ public struct Text: View, Equatable {
         return (measure, lines)
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { layout(proposal).measure.size }
-    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+    override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         let measure = layout(dimensions.proposal).measure
         if key.id == ObjectIdentifier(FirstTextBaselineID.self) { return measure.baseline }
         if key.id == ObjectIdentifier(LastTextBaselineID.self) {

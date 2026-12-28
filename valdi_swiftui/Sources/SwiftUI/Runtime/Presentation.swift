@@ -1,0 +1,197 @@
+import Foundation
+
+/// Something shown over the whole window on behalf of a view.
+struct Presentation {
+    enum Kind {
+        /// Comes from the bottom.
+        case sheet
+        /// In the middle, and stays until one of its buttons is used.
+        case alert
+        /// Beside a place in the window.
+        case menu(CGRect)
+    }
+    let kind: Kind
+    let view: any View
+    let dismiss: () -> Void
+}
+
+/// A view and what it presents, while it does.
+struct PresentingView<Content: View>: View {
+    let content: Content
+    let presentation: Presentation?
+    var body: Never { fatalError() }
+    static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { PresentingNode(view, context) }
+}
+
+private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Content>> {
+    private var content: _TypedNode<Content>!
+    private var presented: PresentedItem?
+
+    override init(_ view: PresentingView<Content>, _ context: _NodeContext) {
+        super.init(view, context)
+        graph.evaluate(self)
+    }
+    override var items: [LayoutItem] { content.items }
+    override var children: [_ViewNode] { [content] + (presented.map { [$0.node] } ?? []) }
+
+    override func evaluate() {
+        if let content { content.update(view.content, environment) } else {
+            content = Content._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: environment))
+        }
+        guard let presentation = view.presentation else {
+            close()
+            return
+        }
+        let inside = Self.environment(environment, presentation)
+        if let presented, presented.node.update(any: presentation.view, inside) {
+            presented.presentation = presentation
+            presented.environment = inside
+        } else {
+            close()
+            let node = makeNode(presentation.view, _NodeContext(graph: graph, parent: self, environment: inside))
+            let item = PresentedItem(node, presentation, inside)
+            presented = item
+            graph.presented.append(item)
+            if graph.animation == nil { graph.animation = .snappy(duration: 0.35) }
+        }
+    }
+    private func close() {
+        guard let presented else { return }
+        presented.node.unmount()
+        graph.presented.removeAll { $0 === presented }
+        self.presented = nil
+    }
+    override func unmount() {
+        super.unmount()
+        close()
+    }
+
+    /// What is presented is no part of the text, form or control that presents it.
+    private static func environment(_ outer: EnvironmentValues, _ presentation: Presentation) -> EnvironmentValues {
+        var values = outer
+        (values.font, values.fontWeight, values.foreground, values.lineLimit) = (nil, nil, nil, nil)
+        (values.isInForm, values.isInMenu, values.isEnabled) = (false, false, true)
+        values.multilineTextAlignment = .leading
+        values.buttonStyle = DefaultButtonStyle()
+        values.afterButton = {}
+        values.dismiss = DismissAction(action: presentation.dismiss)
+        return values
+    }
+}
+
+/// How a presentation is laid out in the window, over what was there before it.
+@MainActor final class PresentedItem: LayoutItem {
+    let node: _ViewNode
+    var presentation: Presentation
+    var environment: EnvironmentValues
+    private lazy var content = OverlapItem(graph, .top) { [node] in node.items }
+    /// Which of its detents a sheet stands at.
+    private var detent = 0
+
+    init(_ node: _ViewNode, _ presentation: Presentation, _ environment: EnvironmentValues) {
+        self.node = node
+        self.presentation = presentation
+        self.environment = environment
+        super.init(node.graph)
+    }
+
+    func render(in window: CGRect, _ safeArea: EdgeInsets, _ pass: inout RenderPass) {
+        let area = CGRect(x: window.minX + safeArea.leading, y: window.minY + safeArea.top,
+                          width: max(0, window.width - safeArea.leading - safeArea.trailing), height: max(0, window.height - safeArea.top - safeArea.bottom))
+        let dismiss = presentation.dismiss
+        var isMenu = false, isAlert = false
+        if case .menu = presentation.kind { isMenu = true }
+        if case .alert = presentation.kind { isAlert = true }
+        // Always hears the tap, so that nothing behind it does.
+        pass.add(elementID("scrim"), "view", window, ["background": .string(Color(white: 0, opacity: isMenu ? 0 : 0.35).resolved(in: environment).css)],
+                 handlers: ["onTap": { _ in if !isAlert { dismiss() } }], entering: ["opacity": .number(0)])
+
+        switch presentation.kind {
+        case .alert:
+            let offered = ProposedViewSize(width: min(270, area.width), height: area.height), size = content.measure(offered)
+            card(CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), offered, .card, 26, &pass,
+                 entering: ["scaleX": .number(1.1), "scaleY": .number(1.1), "opacity": .number(0)])
+        case .menu(let anchor):
+            let margin: CGFloat = 8, width = min(250, area.width - 2 * margin)
+            let below = area.maxY - anchor.maxY - 2 * margin, above = anchor.minY - area.minY - 2 * margin
+            let ideal = content.measure(ProposedViewSize(width: width, height: nil)).height
+            let isBelow = ideal <= below || below >= above
+            let height = min(ideal, max(isBelow ? below : above, 44))
+            let x = min(max(anchor.midX - width / 2, area.minX + margin), area.maxX - margin - width)
+            let y = isBelow ? anchor.maxY + margin : anchor.minY - margin - height
+            card(CGRect(x: x, y: y, width: width, height: height), ProposedViewSize(width: width, height: height), .card, 16, &pass,
+                 entering: ["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)])
+        case .sheet:
+            let detents = (content.presentationTraits.detents ?? [.large]).map { $0.height(area.height) }.sorted()
+            detent = min(detent, detents.count - 1)
+            let width = min(area.width, 560), height = detents[detent] + safeArea.bottom
+            let frame = CGRect(x: area.midX - width / 2, y: window.maxY - height, width: width, height: height)
+            // Its lower corners lie below the window.
+            let corner: CGFloat = 32, offered = ProposedViewSize(width: width, height: detents[detent])
+            card(CGRect(x: frame.minX, y: frame.minY, width: width, height: height + corner), offered, .card, corner, &pass,
+                 entering: ["translationY": .number(Double(height))]) { [unowned self] card in
+                card.add(self.elementID("grabber area"), "view", CGRect(x: 0, y: 0, width: width, height: 24), handlers: ["onDrag": { [unowned self] event in
+                    guard event.state == 2 else { return }
+                    let moved = event.number("deltaY")
+                    if moved > 60 { if detent > 0 { move(to: detent - 1) } else { dismiss() } }
+                    if moved < -40, detent < detents.count - 1 { move(to: detent + 1) }
+                }]) { area in
+                    guard self.content.presentationTraits.showsIndicator ?? (detents.count > 1) else { return }
+                    area.add(self.elementID("grabber"), "view", CGRect(x: width / 2 - 18, y: 5, width: 36, height: 5),
+                             ["background": .string(Color.tertiary.resolved(in: self.environment).css), "borderRadius": .number(2.5)])
+                }
+            }
+        }
+    }
+
+    private func move(to detent: Int) {
+        self.detent = detent
+        graph.animation = .snappy(duration: 0.35)
+        graph.invalidateLayout()
+        graph.backend.requestUpdate()
+    }
+
+    private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ background: Color, _ corner: CGFloat, _ pass: inout RenderPass,
+                      entering: [String: AttributeValue], over: @escaping (inout RenderPass) -> Void = { _ in }) {
+        let size = content.measure(offered)
+        pass.add(elementID("card"), "view", frame, [
+            "background": .string(background.resolved(in: environment).css), "borderRadius": .number(Double(corner)), "slowClipping": .bool(true),
+        ], handlers: ["onTap": { _ in }], entering: entering) { card in
+            let width = offered.width ?? size.width
+            content.render(CGRect(x: (width - size.width) / 2, y: 0, width: size.width, height: size.height), offered, &card)
+            over(&card)
+        }
+    }
+}
+
+/// What the content of a sheet says about the sheet.
+struct PresentationTraits {
+    var detents: Set<PresentationDetent>?
+    var showsIndicator: Bool?
+}
+public struct PresentationDetent: Hashable, Sendable {
+    enum Kind: Hashable, Sendable { case medium, large, height(CGFloat), fraction(CGFloat) }
+    let kind: Kind
+    public static let medium = PresentationDetent(kind: .medium), large = PresentationDetent(kind: .large)
+    public static func height(_ height: CGFloat) -> PresentationDetent { PresentationDetent(kind: .height(height)) }
+    public static func fraction(_ fraction: CGFloat) -> PresentationDetent { PresentationDetent(kind: .fraction(fraction)) }
+    func height(_ room: CGFloat) -> CGFloat {
+        let most = max(room - 10, 0)
+        return switch kind {
+        case .medium: (room / 2).rounded()
+        case .large: most
+        case .height(let height): min(max(height, 0), most)
+        case .fraction(let fraction): min(max(room * fraction, 0), most)
+        }
+    }
+}
+struct PresentationTraitsModifier: PrimitiveModifier {
+    let traits: PresentationTraits
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { PresentationTraitsItem(self, inner, node) }
+}
+@MainActor private final class PresentationTraitsItem: ModifierItem<PresentationTraitsModifier> {
+    override var presentationTraits: PresentationTraits {
+        let inside = inner.presentationTraits
+        return PresentationTraits(detents: modifier.traits.detents ?? inside.detents, showsIndicator: modifier.traits.showsIndicator ?? inside.showsIndicator)
+    }
+}

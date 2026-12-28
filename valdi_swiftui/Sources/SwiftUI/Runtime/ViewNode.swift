@@ -150,6 +150,8 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     private(set) var needsLayout = true
     /// How what changed since the last update moves to its new place.
     var animation: Animation?
+    /// What is shown over the window, the latest last.
+    var presented: [PresentedItem] = []
     private var afterUpdate: [() -> Void] = []
     private var lastElement: UInt32 = 0
 

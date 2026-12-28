@@ -16,7 +16,7 @@ struct FrameModifier: PrimitiveModifier, Equatable {
         return CGRect(origin: CGPoint(x: box[alignment.horizontal] - content[alignment.horizontal], y: box[alignment.vertical] - content[alignment.vertical]),
                       size: content.size)
     }
-    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+    override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         combinedGuide(key, [(inner, place(dimensions.size, dimensions.proposal), inside(dimensions.proposal))])
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
@@ -65,7 +65,7 @@ struct PaddingModifier: PrimitiveModifier, Equatable {
         let size = inner.measure(inside(proposal))
         return CGSize(width: max(0, size.width + insets.leading + insets.trailing), height: max(0, size.height + insets.top + insets.bottom))
     }
-    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+    override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         combinedGuide(key, [(inner, content(CGRect(origin: .zero, size: dimensions.size)), inside(dimensions.proposal))])
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(content(frame), inside(proposal), &pass) }
@@ -87,7 +87,7 @@ struct PositionModifier: PrimitiveModifier, Equatable {
 }
 @MainActor private final class PositionItem: ModifierItem<PositionModifier> {
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions(by: inner.measure(proposal)) }
-    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { nil }
+    override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { nil }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let size = inner.measure(proposal), at = modifier.position
         inner.render(CGRect(origin: CGPoint(x: frame.minX + at.x - size.width / 2, y: frame.minY + at.y - size.height / 2), size: size), proposal, &pass)
@@ -141,8 +141,8 @@ struct AlignmentGuideModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { AlignmentGuideItem(self, inner, node) }
 }
 @MainActor private final class AlignmentGuideItem: ModifierItem<AlignmentGuideModifier> {
-    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
-        key == modifier.key ? modifier.compute(ViewDimensions(item: inner, size: dimensions.size, proposal: dimensions.proposal)) : super.guide(key, dimensions)
+    override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+        key == modifier.key ? modifier.compute(ViewDimensions(item: inner, size: dimensions.size, proposal: dimensions.proposal)) : super.computeGuide(key, dimensions)
     }
 }
 

@@ -61,6 +61,7 @@ import Foundation
         var pass = RenderPass()
         pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)]) {
             item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
+            for item in graph.presented { item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0) }
         }
         graph.didLayout()
         let edits = tree.edits(to: pass.elements[0], animation: graph.animation)

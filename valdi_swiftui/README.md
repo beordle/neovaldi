@@ -30,4 +30,6 @@ valdi_swiftui/tools/stage_web.sh <输出目录>   # 编 Demo 并放进一份网�
 ## 约定
 
 - 签名照苹果的文档写，不为了让某个 App 通过而放宽。没做的就不声明，让它编译不过，不要写一个什么也不做的空壳。
-- 布局的行为用 `Tests/SwiftUITests/LayoutTests.swift` 里的数字锁住。
+- 布局的行为用 `Tests/SwiftUITests/LayoutTests.swift` 里的数字锁住，测量次数随嵌套深度怎么涨由 `CostTests` 锁住。
+- 新的视图、修饰符或状态加进 `RebuildTests` 的模型：它随机改状态，每一步都要求画面和「同样状态从零建」的一样。改运行时之后用 `REBUILD_SEEDS=200` 多跑一些。
+- 图标只有一份，在 `valdi_glass/glass_kit/src/GlassIconOutlines.ts`；改了之后跑 `tools/generate_icon_outlines.py`。SF Symbols 的图形只许在苹果系统上用，这里只用它的名字。

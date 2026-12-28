@@ -21,12 +21,13 @@ import Foundation
     /// The attributes changed within an animation by the last batch, and what the last batch made and took away.
     private(set) var animated: [String] = []
     private(set) var created = 0, destroyed = 0, moved = 0, changed = 0
-    private(set) var batches = 0
+    private(set) var batches = 0, measures = 0
 
     func requestUpdate() { updatesAsked += 1 }
 
     /// Every character is half as wide as the font is high, and wraps at any character.
     func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {
+        measures += 1
         let size = CGFloat(Double(font.split(separator: " ").last!)!)
         let perLine = max(1, Int((maxWidth ?? 1e9) / (size / 2)))
         var lines = max(1, (text.count + perLine - 1) / perLine)

@@ -1,24 +1,46 @@
 import Foundation
 
 /// How a picker shows its choices. Only the styles that are there are declared.
-public protocol PickerStyle {}
-public struct SegmentedPickerStyle: PickerStyle { public init() {} }
+public protocol PickerStyle { var _isSegmented: Bool { get } }
+extension PickerStyle { public var _isSegmented: Bool { false } }
+public struct SegmentedPickerStyle: PickerStyle { public init() {}; public var _isSegmented: Bool { true } }
+public struct MenuPickerStyle: PickerStyle { public init() {} }
+public struct DefaultPickerStyle: PickerStyle { public init() {} }
+extension PickerStyle where Self == MenuPickerStyle { public static var menu: MenuPickerStyle { MenuPickerStyle() } }
+extension PickerStyle where Self == DefaultPickerStyle { public static var automatic: DefaultPickerStyle { DefaultPickerStyle() } }
+private enum IsSegmentedKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { fileprivate var isSegmented: Bool { get { self[IsSegmentedKey.self] } set { self[IsSegmentedKey.self] = newValue } } }
 extension PickerStyle where Self == SegmentedPickerStyle { public static var segmented: SegmentedPickerStyle { SegmentedPickerStyle() } }
-extension View { nonisolated public func pickerStyle<S: PickerStyle>(_ style: S) -> some View { self } }
+extension View { nonisolated public func pickerStyle<S: PickerStyle>(_ style: S) -> some View { environment(\.isSegmented, style._isSegmented) } }
 
 /// One of several values, chosen by the tag of its view.
 public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View {
     nonisolated(unsafe) let label: Label
     nonisolated(unsafe) let selection: Binding<SelectionValue>
     nonisolated(unsafe) let content: Content
+    @Environment(\.isSegmented) private var isSegmented
+    @Environment(\.isInForm) private var isInForm
+    @Environment(\.isInMenu) private var isInMenu
     nonisolated public init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
         self.label = label()
         self.selection = selection
         self.content = content()
     }
     public var body: some View {
-        Segments(selected: AnyHashable(selection.wrappedValue), select: { tag in if let value = tag.base as? SelectionValue { selection.wrappedValue = value } }, content: content)
-            .font(.system(size: 13, weight: .medium)).lineLimit(1)
+        let selected = AnyHashable(selection.wrappedValue)
+        let select = { (tag: AnyHashable) in if let value = tag.base as? SelectionValue { selection.wrappedValue = value } }
+        if isSegmented {
+            Segments(selected: selected, select: select, content: content).font(.system(size: 13, weight: .medium)).lineLimit(1)
+        } else if isInMenu {
+            ChoiceRows(selected: selected, select: select, content: content)
+        } else {
+            let menu = MenuAnchor(label: HStack(spacing: 4) {
+                ChosenView(selected: selected, content: content).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }.foregroundStyle(isInForm ? AnyShapeStyle(Color.secondary) : AnyShapeStyle(TintShapeStyle()))) { ChoiceRows(selected: selected, select: select, content: content) }
+            // Outside a form a menu shows no label.
+            if isInForm { HStack { label; Spacer(); menu } } else { menu }
+        }
     }
 }
 extension Picker where Label == Text {
@@ -73,6 +95,70 @@ private struct Segments<Content: View>: ContainerView {
                 let offered = ProposedViewSize(width: max(each - 12, 0), height: height), size = item.measure(offered)
                 item.render(CGRect(x: (CGFloat(index) + 0.5) * each - size.width / 2, y: (height - size.height) / 2, width: size.width, height: size.height), offered, &track)
             }
+        }
+    }
+}
+
+/// The one of its views that is chosen.
+private struct ChosenView<Content: View>: ContainerView {
+    let selected: AnyHashable
+    let content: Content
+    var body: Never { fatalError() }
+    static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem {
+        OverlapItem(node.graph) { [unowned node] in node.content.items.filter { $0.tag() == node.view.selected } }
+    }
+}
+
+/// The choices of a picker in a menu, the chosen one marked.
+private struct ChoiceRows<Content: View>: View {
+    let selected: AnyHashable
+    let select: (AnyHashable) -> Void
+    let content: Content
+    @Environment(\.afterButton) private var afterButton
+    var body: some View { ChoiceStack(selected: selected, select: { select($0); afterButton() }, content: content).lineLimit(2) }
+}
+private struct ChoiceStack<Content: View>: ContainerView {
+    let selected: AnyHashable
+    let select: (AnyHashable) -> Void
+    let content: Content
+    var body: Never { fatalError() }
+    static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { ChoiceStackItem(node) }
+}
+@MainActor private final class ChoiceStackItem<Content: View>: LayoutItem {
+    private let inset = CGSize(width: 40, height: 11), least: CGFloat = 44
+    private unowned let node: ContainerNode<ChoiceStack<Content>>
+    init(_ node: ContainerNode<ChoiceStack<Content>>) {
+        self.node = node
+        super.init(node.graph)
+    }
+    private func offer(_ width: CGFloat?) -> ProposedViewSize { ProposedViewSize(width: width.map { max($0 - inset.width - 16, 0) }, height: nil) }
+    private func height(_ size: CGSize) -> CGFloat { max(size.height + 2 * inset.height, least) }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
+        let sizes = node.content.items.map { $0.measure(offer(proposal.width)) }
+        return CGSize(width: proposal.width ?? (sizes.map(\.width).max() ?? 0) + inset.width + 16, height: sizes.reduce(0) { $0 + height($1) })
+    }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        let offered = offer(frame.width), environment = node.environment
+        var y = frame.minY
+        for (index, item) in node.content.items.enumerated() {
+            let size = item.measure(offered), row = CGRect(x: frame.minX, y: y, width: frame.width, height: height(size))
+            let tag = item.tag()
+            let handlers: [String: Element.Handler] = ["onTap": { [unowned node] _ in if let tag { node.view.select(tag) } }]
+            pass.add(item.elementID("choice"), "view", row, ["accessibilityCategory": .string("button"), "accessibilityStateSelected": .bool(tag == node.view.selected)],
+                     handlers: handlers) { inside in
+                if index > 0 {
+                    inside.add(item.elementID("separator"), "view", CGRect(x: 0, y: 0, width: row.width, height: 0.5), ["background": .string(Color.separator.resolved(in: environment).css)])
+                }
+                if tag == node.view.selected {
+                    let mark = CGRect(x: 14, y: (row.height - 16) / 2, width: 16, height: 16)
+                    inside.add(item.elementID("mark"), "shape", mark, [
+                        "path": .numbers(SymbolDrawing.path(iconOutlines["check"]!, in: CGRect(origin: .zero, size: mark.size)).numbers(mark.size)),
+                        "strokeColor": .string(Color.primary.resolved(in: environment).css), "strokeWidth": .number(1.6), "strokeCap": .string("round"), "strokeJoin": .string("round"),
+                    ])
+                }
+                item.render(CGRect(x: inset.width, y: (row.height - size.height) / 2, width: size.width, height: size.height), offered, &inside)
+            }
+            y += row.height
         }
     }
 }

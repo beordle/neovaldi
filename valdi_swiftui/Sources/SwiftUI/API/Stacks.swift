@@ -80,7 +80,7 @@ public struct ZStack<Content: View>: ContainerView {
         return overlap
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { current.measure(proposal) }
-    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { current.guide(key, dimensions) }
+    override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { current.guide(key, dimensions) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { current.render(frame, proposal, &pass) }
 }
 
@@ -132,8 +132,9 @@ public struct ZStack<Content: View>: ContainerView {
 
         if let total {
             var left = total - gaps.reduce(0, +)
-            let least = items.map { along($0.measure(proposal(0, across))) }
-            let flexibility = items.indices.map { along(items[$0].measure(proposal(.infinity, across))) - least[$0] }
+            let isAlone = items.count == 1
+            let least = items.map { isAlone ? 0 : along($0.measure(proposal(0, across))) }
+            let flexibility = items.indices.map { isAlone ? 0 : along(items[$0].measure(proposal(.infinity, across))) - least[$0] }
             let priorities = Set(items.map(\.priority)).sorted(by: >)
             for priority in priorities {
                 let group = items.indices.filter { items[$0].priority == priority }.sorted { (flexibility[$0], $0) < (flexibility[$1], $1) }
@@ -171,7 +172,7 @@ public struct ZStack<Content: View>: ContainerView {
     }
 
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }
-    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { combinedGuide(key, arrange(dimensions.proposal).children) }
+    override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { combinedGuide(key, arrange(dimensions.proposal).children) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         for (item, place, offered) in arrange(proposal).children {
             item.render(place.offsetBy(dx: frame.minX, dy: frame.minY), offered, &pass)
