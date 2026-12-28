@@ -1,0 +1,234 @@
+import Foundation
+
+struct FrameModifier: PrimitiveModifier, Equatable {
+    var minWidth, idealWidth, maxWidth, minHeight, idealHeight, maxHeight: CGFloat?
+    var alignment: Alignment
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { FrameItem(self, inner, node) }
+}
+
+/// Content of one size at a place in a box of another.
+@MainActor private class PlacedItem<M: ViewModifier>: ModifierItem<M> {
+    var alignment: Alignment { .center }
+    func inside(_ proposal: ProposedViewSize) -> ProposedViewSize { proposal }
+    final func place(_ size: CGSize, _ proposal: ProposedViewSize) -> CGRect {
+        let content = inner.dimensions(inside(proposal))
+        let box = ViewDimensions(item: LayoutItem(graph), size: size, proposal: proposal)
+        return CGRect(origin: CGPoint(x: box[alignment.horizontal] - content[alignment.horizontal], y: box[alignment.vertical] - content[alignment.vertical]),
+                      size: content.size)
+    }
+    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+        combinedGuide(key, [(inner, place(dimensions.size, dimensions.proposal), inside(dimensions.proposal))])
+    }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        inner.render(place(frame.size, proposal).offsetBy(dx: frame.minX, dy: frame.minY), inside(proposal), &pass)
+    }
+}
+
+@MainActor private final class FrameItem: PlacedItem<FrameModifier> {
+    override var alignment: Alignment { modifier.alignment }
+
+    private static func offer(_ proposed: CGFloat?, _ least: CGFloat?, _ ideal: CGFloat?, _ most: CGFloat?) -> CGFloat? {
+        guard let length = proposed ?? ideal ?? (least == most ? least : nil) else { return nil }
+        return min(max(length, least ?? -.infinity), max(most ?? .infinity, least ?? -.infinity))
+    }
+    override func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: Self.offer(proposal.width, modifier.minWidth, modifier.idealWidth, modifier.maxWidth),
+                         height: Self.offer(proposal.height, modifier.minHeight, modifier.idealHeight, modifier.maxHeight))
+    }
+    private static func length(_ proposed: CGFloat?, _ content: CGFloat, _ least: CGFloat?, _ ideal: CGFloat?, _ most: CGFloat?) -> CGFloat {
+        if least == nil, most == nil { return ideal.map { proposed == nil ? $0 : content } ?? content }
+        let low = least ?? min(content, most ?? content), high = max(most ?? max(content, low), low)
+        return min(max(proposed ?? ideal ?? content, low), high)
+    }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
+        let content = inner.measure(inside(proposal))
+        return CGSize(width: Self.length(proposal.width, content.width, modifier.minWidth, modifier.idealWidth, modifier.maxWidth),
+                      height: Self.length(proposal.height, content.height, modifier.minHeight, modifier.idealHeight, modifier.maxHeight))
+    }
+}
+
+struct PaddingModifier: PrimitiveModifier, Equatable {
+    var insets: EdgeInsets
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { PaddingItem(self, inner, node) }
+}
+@MainActor private final class PaddingItem: ModifierItem<PaddingModifier> {
+    private var insets: EdgeInsets { modifier.insets }
+    private func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width.map { max(0, $0 - insets.leading - insets.trailing) },
+                         height: proposal.height.map { max(0, $0 - insets.top - insets.bottom) })
+    }
+    private func content(_ frame: CGRect) -> CGRect {
+        CGRect(x: frame.minX + insets.leading, y: frame.minY + insets.top, width: frame.width - insets.leading - insets.trailing,
+               height: frame.height - insets.top - insets.bottom)
+    }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
+        let size = inner.measure(inside(proposal))
+        return CGSize(width: max(0, size.width + insets.leading + insets.trailing), height: max(0, size.height + insets.top + insets.bottom))
+    }
+    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+        combinedGuide(key, [(inner, content(CGRect(origin: .zero, size: dimensions.size)), inside(dimensions.proposal))])
+    }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(content(frame), inside(proposal), &pass) }
+}
+
+struct OffsetModifier: PrimitiveModifier, Equatable {
+    var offset: CGSize
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { OffsetItem(self, inner, node) }
+}
+@MainActor private final class OffsetItem: ModifierItem<OffsetModifier> {
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        inner.render(frame.offsetBy(dx: modifier.offset.width, dy: modifier.offset.height), proposal, &pass)
+    }
+}
+
+struct PositionModifier: PrimitiveModifier, Equatable {
+    var position: CGPoint
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { PositionItem(self, inner, node) }
+}
+@MainActor private final class PositionItem: ModifierItem<PositionModifier> {
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions(by: inner.measure(proposal)) }
+    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { nil }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        let size = inner.measure(proposal), at = modifier.position
+        inner.render(CGRect(origin: CGPoint(x: frame.minX + at.x - size.width / 2, y: frame.minY + at.y - size.height / 2), size: size), proposal, &pass)
+    }
+}
+
+struct FixedSizeModifier: PrimitiveModifier, Equatable {
+    var horizontal, vertical: Bool
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { FixedSizeItem(self, inner, node) }
+}
+@MainActor private final class FixedSizeItem: PlacedItem<FixedSizeModifier> {
+    override func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: modifier.horizontal ? nil : proposal.width, height: modifier.vertical ? nil : proposal.height)
+    }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { inner.measure(inside(proposal)) }
+}
+
+public enum ContentMode: Hashable, CaseIterable, Sendable { case fit, fill }
+struct AspectRatioModifier: PrimitiveModifier, Equatable {
+    var ratio: CGFloat?
+    var mode: ContentMode
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { AspectRatioItem(self, inner, node) }
+}
+@MainActor private final class AspectRatioItem: PlacedItem<AspectRatioModifier> {
+    override func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        let ideal = inner.measure(.unspecified)
+        let ratio = modifier.ratio ?? (ideal.height > 0 ? ideal.width / ideal.height : 1)
+        guard ratio > 0 else { return proposal }
+        switch (proposal.width, proposal.height) {
+        case (nil, nil): return modifier.ratio == nil ? proposal : ProposedViewSize(width: ideal.width, height: ideal.width / ratio)
+        case (let width?, nil): return ProposedViewSize(width: width, height: width / ratio)
+        case (nil, let height?): return ProposedViewSize(width: height * ratio, height: height)
+        case (let width?, let height?):
+            guard width.isFinite || height.isFinite else { return proposal }
+            let byWidth = (width / ratio <= height) == (modifier.mode == .fit)
+            return byWidth ? ProposedViewSize(width: width, height: width / ratio) : ProposedViewSize(width: height * ratio, height: height)
+        }
+    }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { inner.measure(inside(proposal)) }
+}
+
+struct LayoutPriorityModifier: PrimitiveModifier, Equatable {
+    var value: Double
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { PriorityItem(self, inner, node) }
+}
+@MainActor private final class PriorityItem: ModifierItem<LayoutPriorityModifier> { override var priority: Double { modifier.value } }
+
+struct AlignmentGuideModifier: PrimitiveModifier {
+    var key: AlignmentKey
+    var compute: (ViewDimensions) -> CGFloat
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { AlignmentGuideItem(self, inner, node) }
+}
+@MainActor private final class AlignmentGuideItem: ModifierItem<AlignmentGuideModifier> {
+    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+        key == modifier.key ? modifier.compute(ViewDimensions(item: inner, size: dimensions.size, proposal: dimensions.proposal)) : super.guide(key, dimensions)
+    }
+}
+
+struct TagModifier: PrimitiveModifier, Equatable {
+    nonisolated(unsafe) var tag: AnyHashable
+    /// The identity a `ForEach` gave: a tag set by hand goes before it.
+    var isImplicit = false
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { TagItem(self, inner, node) }
+}
+@MainActor private final class TagItem: ModifierItem<TagModifier> {
+    override func tag() -> AnyHashable? { modifier.isImplicit ? inner.tag() ?? modifier.tag : modifier.tag }
+    override var spacer: SpacerItem? { inner.spacer }
+}
+
+/// A view behind or before the content, offered the content's size.
+struct SideViewModifier: PrimitiveModifier {
+    var view: any View
+    var alignment: Alignment
+    var isBehind: Bool
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { SideViewItem(self, inner, node) }
+}
+@MainActor private final class SideViewItem: ModifierItem<SideViewModifier> {
+    private let side = SideView()
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        if !modifier.isBehind { inner.render(frame, proposal, &pass) }
+        let item = side.item(modifier.view, modifier.alignment, node)
+        let inside = ProposedViewSize(frame.size)
+        let content = item.dimensions(inside)
+        let box = ViewDimensions(item: LayoutItem(graph), size: frame.size, proposal: inside)
+        let origin = CGPoint(x: frame.minX + box[modifier.alignment.horizontal] - content[modifier.alignment.horizontal],
+                             y: frame.minY + box[modifier.alignment.vertical] - content[modifier.alignment.vertical])
+        item.render(CGRect(origin: origin, size: content.size), inside, &pass)
+        if modifier.isBehind { inner.render(frame, proposal, &pass) }
+    }
+    override func unmount() { side.unmount() }
+}
+
+extension View {
+    nonisolated public func frame(width: CGFloat? = nil, height: CGFloat? = nil, alignment: Alignment = .center) -> some View {
+        modifier(FrameModifier(minWidth: width, idealWidth: width, maxWidth: width, minHeight: height, idealHeight: height, maxHeight: height, alignment: alignment))
+    }
+    nonisolated public func frame(minWidth: CGFloat? = nil, idealWidth: CGFloat? = nil, maxWidth: CGFloat? = nil, minHeight: CGFloat? = nil,
+                                  idealHeight: CGFloat? = nil, maxHeight: CGFloat? = nil, alignment: Alignment = .center) -> some View {
+        modifier(FrameModifier(minWidth: minWidth, idealWidth: idealWidth, maxWidth: maxWidth, minHeight: minHeight, idealHeight: idealHeight, maxHeight: maxHeight, alignment: alignment))
+    }
+    nonisolated public func padding(_ insets: EdgeInsets) -> some View { modifier(PaddingModifier(insets: insets)) }
+    nonisolated public func padding(_ edges: Edge.Set = .all, _ length: CGFloat? = nil) -> some View { padding(EdgeInsets(edges, length ?? 16)) }
+    nonisolated public func padding(_ length: CGFloat) -> some View { padding(.all, length) }
+    nonisolated public func offset(_ offset: CGSize) -> some View { modifier(OffsetModifier(offset: offset)) }
+    nonisolated public func offset(x: CGFloat = 0, y: CGFloat = 0) -> some View { offset(CGSize(width: x, height: y)) }
+    nonisolated public func position(_ position: CGPoint) -> some View { modifier(PositionModifier(position: position)) }
+    nonisolated public func position(x: CGFloat = 0, y: CGFloat = 0) -> some View { position(CGPoint(x: x, y: y)) }
+    nonisolated public func fixedSize(horizontal: Bool, vertical: Bool) -> some View { modifier(FixedSizeModifier(horizontal: horizontal, vertical: vertical)) }
+    nonisolated public func fixedSize() -> some View { fixedSize(horizontal: true, vertical: true) }
+    nonisolated public func aspectRatio(_ aspectRatio: CGFloat? = nil, contentMode: ContentMode) -> some View {
+        modifier(AspectRatioModifier(ratio: aspectRatio, mode: contentMode))
+    }
+    nonisolated public func scaledToFit() -> some View { aspectRatio(contentMode: .fit) }
+    nonisolated public func scaledToFill() -> some View { aspectRatio(contentMode: .fill) }
+    nonisolated public func layoutPriority(_ value: Double) -> some View { modifier(LayoutPriorityModifier(value: value)) }
+    nonisolated public func alignmentGuide(_ g: HorizontalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat) -> some View {
+        modifier(AlignmentGuideModifier(key: g.key, compute: computeValue))
+    }
+    nonisolated public func alignmentGuide(_ g: VerticalAlignment, computeValue: @escaping (ViewDimensions) -> CGFloat) -> some View {
+        modifier(AlignmentGuideModifier(key: g.key, compute: computeValue))
+    }
+    nonisolated public func tag<V: Hashable>(_ tag: V) -> some View { modifier(TagModifier(tag: AnyHashable(tag))) }
+    nonisolated public func id<ID: Hashable>(_ id: ID) -> some View { _IdentifiedView(id: id, content: self) }
+
+    nonisolated public func background<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
+        modifier(SideViewModifier(view: content(), alignment: alignment, isBehind: true))
+    }
+    nonisolated public func background<S: ShapeStyle>(_ style: S) -> some View { background(style, in: Rectangle()) }
+    nonisolated public func background<S: ShapeStyle, T: Shape>(_ style: S, in shape: T) -> some View { background { shape.fill(style) } }
+    nonisolated public func overlay<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View {
+        modifier(SideViewModifier(view: content(), alignment: alignment, isBehind: false))
+    }
+    nonisolated public func overlay<V: View>(_ overlay: V, alignment: Alignment = .center) -> some View { self.overlay(alignment: alignment) { overlay } }
+}
+
+/// Another `id` is another view: its state begins anew.
+struct _IdentifiedView<ID: Hashable, Content: View>: View {
+    let id: ID
+    let content: Content
+    var body: Never { fatalError() }
+    static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { [(key: AnyHashable($0.id), view: $0.content)] }
+    }
+}

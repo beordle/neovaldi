@@ -1,9 +1,10 @@
 // The page's script: puts the engine on the canvas and connects it to the browser.
 //
-//   start({ showFailure, screen, home }) -> Promise
+//   start({ showFailure, screen, home, app }) -> Promise
 //     resolves once the engine runs, rejects with why it could not start. `showFailure(text)`
 //     is how the page says that it has stopped; index.html owns it, and calls start. `screen`
-//     names what is shown (Showrooms.ts); the gallery unless given.
+//     names what is shown (Showrooms.ts); the gallery unless given. `app` is the address of a
+//     module that builds what is shown itself (page_native_app.mjs), in place of a screen.
 //
 // Every file is asked for relative to the module that needs it, never to the document: the
 // modules, the Wasm module, the shader and the fonts of a staged build all live in that build's
@@ -16,6 +17,7 @@
 //   page_tilt.mjs           how the device is held, while something shown goes by it
 //   page_keyboard.mjs        keys for the engine's focus: Tab, Enter, Space, Escape, arrows
 //   page_network.mjs         HTTP requests and image decoding for the engine
+//   page_native_app.mjs      an app that is a Wasm module of its own
 //   page_image_picker.mjs    the browser's chooser, for an image of the visitor's own
 //   page_accessibility.mjs   the engine's accessibility tree as real elements over the canvas
 //   page_appearance.mjs      page background, theme color and top fade from the scene's edge colours
@@ -64,17 +66,24 @@ const viewport = createViewport(canvas, document.getElementById('safe-area-probe
 viewport.applyToCanvas();
 blockPageZoom();
 
-async function boot(showFailure, screen, home) {
+async function boot(showFailure, screen, home, app) {
   const { rhi, mod } = await loadEngine(canvas);
   window.__neovaldiHooks?.engineLoaded?.({ mod, rhi, SceneHeader });
 
   viewport.refresh();
   viewport.applyToCanvas();
-  followPlace(mod, home);
-  const place = allocCString(mod, screen);
-  const ok = mod._neovaldi_init(viewport.w, viewport.h, viewport.dpr, AUTO_LAYOUT, place);
-  mod._free(place);
-  if (!ok) throw new Error('neovaldi_init returned 0');
+  let nativeApp = null;
+  if (app) {
+    const { loadNativeApp } = await import('./page_native_app.mjs');
+    nativeApp = await loadNativeApp(mod, app);
+    nativeApp.start(viewport);
+  } else {
+    followPlace(mod, home);
+    const place = allocCString(mod, screen);
+    const ok = mod._neovaldi_init(viewport.w, viewport.h, viewport.dpr, AUTO_LAYOUT, place);
+    mod._free(place);
+    if (!ok) throw new Error('neovaldi_init returned 0');
+  }
   document.getElementById('status').hidden = true;
 
   const viewportFollower = followViewport(mod, viewport);
@@ -99,6 +108,7 @@ async function boot(showFailure, screen, home) {
   const debug = createDebugPanel({ mod, rhi, viewport, panel: telemetryEl });
   startFrameLoop({
     mod, rhi, viewport: viewportFollower, input, tilt, textInput, accessibility, appearance, debug,
+    beforeStep: nativeApp ? () => nativeApp.beforeFrame(viewport) : undefined,
     // The engine is gone and the canvas keeps its last picture. The page says so, and input
     // no longer reaches the canvas, whose handlers would call the engine.
     onEngineStopped() {
@@ -108,7 +118,7 @@ async function boot(showFailure, screen, home) {
   });
 }
 
-export async function start({ showFailure, screen, home }) {
+export async function start({ showFailure, screen, home, app }) {
   registerServiceWorker();
-  await boot(showFailure, screen, home);
+  await boot(showFailure, screen, home, app);
 }

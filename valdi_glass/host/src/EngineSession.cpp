@@ -1054,9 +1054,16 @@ void EngineSession::mountRoot() {
     if (_viewNodeTree != nullptr && _layerRoot != nullptr) {
         _layerRoot->setContentLayer(nullptr, snap::drawing::ContentLayerSizingModeMatchSize);
     }
-    auto viewModel = _root.makeViewModel(_metrics);
-    _rootViewModel = viewModel != nullptr ? viewModel->toValue() : Valdi::Value();
-    _viewNodeTree = _runtime->createViewNodeTreeAndContext(_viewManagerContext, _root.componentPath, viewModel);
+    if (_root.isNative()) {
+        auto context = _runtime->getContextManager().createContext(
+            /* handler */ nullptr, _viewManagerContext, /* deferRender */ false, STRING_LITERAL("native"));
+        context->onCreate();
+        _viewNodeTree = _runtime->createViewNodeTree(context);
+    } else {
+        auto viewModel = _root.makeViewModel(_metrics);
+        _rootViewModel = viewModel != nullptr ? viewModel->toValue() : Valdi::Value();
+        _viewNodeTree = _runtime->createViewNodeTreeAndContext(_viewManagerContext, _root.componentPath, viewModel);
+    }
     _viewNodeTree->setRootViewWithDefaultViewClass();
     // The surface has the size it has, so the tree lays itself out whenever its layout changes.
     // Without this it asks to be given its size again, and says so to the listener only for a
@@ -1076,6 +1083,10 @@ bool EngineSession::syncRootViewModel() {
         mountRoot();
         return true;
     }
+    if (_root.isNative()) {
+        // The app is told of the surface by its own host.
+        return false;
+    }
     auto viewModel = _root.makeViewModel(_metrics);
     auto value = viewModel != nullptr ? viewModel->toValue() : Valdi::Value();
     if (value == _rootViewModel) {
@@ -1086,6 +1097,79 @@ bool EngineSession::syncRootViewModel() {
     drain();
     markDirty();
     return true;
+}
+
+bool EngineSession::submitNativeEdits(const uint8_t* data, size_t size) {
+    assertEngineThread();
+    if (_tornDown || !_root.isNative() || _viewNodeTree == nullptr) {
+        return false;
+    }
+    // Through the link: a callback may be called by a gesture or an animation that outlives the session.
+    auto request = decodeNativeEdits(data,
+                                     size,
+                                     _runtime->getAttributeIds(),
+                                     _viewManager->getPlatformType() == Valdi::PlatformTypeAndroid,
+                                     [link = _link](uint32_t element, std::string_view name, std::string_view arguments) {
+                                         if (link->session != nullptr) {
+                                             link->session->_root.nativeEvents(element, name, arguments);
+                                         }
+                                     });
+    if (!request) {
+        _platform->log(Valdi::LogTypeError, request.error().toString());
+        return false;
+    }
+    request.value()->setContextId(_viewNodeTree->getContext()->getContextId());
+    _runtime->processRenderRequest(request.value());
+    drain();
+    ensureRootLayerAttached();
+    markDirty();
+    return true;
+}
+
+EngineSession::TextSize EngineSession::measureText(
+    std::string_view text, std::string_view font, float maxWidthPts, int maxLines, float letterSpacingPts) {
+    assertEngineThread();
+    if (_tornDown) {
+        return {};
+    }
+    constexpr float kUnbounded = 1e7f;
+    const auto scale = _resources->getDisplayScale();
+    auto& strings = Valdi::StringCache::getGlobal();
+    auto resolved = _fontManager->getFontForName(strings.makeString(font), scale);
+    if (!resolved) {
+        _platform->log(Valdi::LogTypeError, resolved.error().toString());
+        return {};
+    }
+    const float maxWidth = std::isfinite(maxWidthPts) ? std::max(0.0f, maxWidthPts) * scale : kUnbounded;
+    // As TextLayerClass::measureText measures a label for the layout of a TSX app.
+    auto layout = snap::drawing::TextLayer::makeTextLayout(snap::drawing::Size::make(maxWidth, kUnbounded),
+                                                           strings.makeString(text),
+                                                           nullptr,
+                                                           resolved.value(),
+                                                           snap::drawing::TextAlignLeft,
+                                                           snap::drawing::TextDecorationNone,
+                                                           snap::drawing::TextOverflowEllipsis,
+                                                           maxLines,
+                                                           snap::drawing::TextLayoutLineHeight::multiple(1.0f),
+                                                           letterSpacingPts,
+                                                           /* isRightToLeft */ false,
+                                                           /* adjustsFontSizeToFitWidth */ false,
+                                                           /* minimumScaleFactor */ 0.0,
+                                                           _resources->getRespectDynamicType(),
+                                                           /* includeTextBlob */ false,
+                                                           scale,
+                                                           _resources->getDynamicTypeScale(),
+                                                           _fontManager,
+                                                           std::nullopt,
+                                                           snap::drawing::TextEditingLayoutOptions());
+    const auto size = layout->getBounds().size();
+    TextSize measured;
+    // A pixel more than its glyphs take, as a label is given: a frame rounded to whole pixels
+    // would otherwise wrap a line that fits.
+    measured.widthPts = size.width > 0 ? std::ceil(size.width + 1.0f) / scale : 0.0f;
+    measured.heightPts = std::ceil(size.height) / scale;
+    measured.baselinePts = -resolved.value()->metrics().ascent / scale;
+    return measured;
 }
 
 void EngineSession::apply(const SurfaceMetrics& metrics) {

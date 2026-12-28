@@ -97,6 +97,24 @@ public:
     // `Device.observeDarkMode`. Reported as reduced motion is. Light until a host says otherwise.
     void setDarkMode(bool dark);
 
+    // --- Native tree ------------------------------------------------------------------------
+    // For a session whose root is native (RootSpec::native).
+
+    // Applies a batch of edits (NativeTree.hpp) to the element tree. Returns whether the batch was
+    // well formed; one that is not changes nothing.
+    bool submitNativeEdits(const uint8_t* data, size_t size);
+    // The size, in points, of a text laid out as a `label` with these attributes lays it out:
+    // `maxWidthPts` wide at the most (infinite for one that never wraps) and `maxLines` lines at
+    // the most, or 0 for any number. `font` is a font attribute, such as "system-bold 17".
+    // `baselinePts` is given how far the first line's baseline lies below the top.
+    struct TextSize {
+        float widthPts = 0.0f;
+        float heightPts = 0.0f;
+        float baselinePts = 0.0f;
+    };
+    TextSize measureText(
+        std::string_view text, std::string_view font, float maxWidthPts, int maxLines, float letterSpacingPts);
+
     // --- Pointer --------------------------------------------------------------------------
     // Positions are in points. `eventTimeMs` is the platform's stamp of the event on any
     // monotonic clock, or zero for "now".

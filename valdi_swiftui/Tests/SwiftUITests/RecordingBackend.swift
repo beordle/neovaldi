@@ -1,0 +1,109 @@
+import Foundation
+@testable import SwiftUI
+
+/// The engine as a test needs it: it carries the edits out on a plain tree, and refuses what NeoValdi refuses.
+@MainActor final class RecordingBackend: ElementBackend {
+    final class Node {
+        let id: UInt32, name: String
+        var attributes: [String: Any] = [:]
+        var children: [Node] = []
+        weak var parent: Node?
+        init(_ id: UInt32, _ name: String) { self.id = id; self.name = name }
+        func number(_ name: String) -> CGFloat { CGFloat(attributes[name] as? Double ?? 0) }
+        var frame: CGRect { CGRect(x: number("left"), y: number("top"), width: number("width"), height: number("height")) }
+        /// Where it lies in the root.
+        var place: CGRect { frame.offsetBy(dx: parent?.place.minX ?? 0, dy: parent?.place.minY ?? 0) }
+        var all: [Node] { [self] + children.flatMap(\.all) }
+    }
+    private(set) var nodes: [UInt32: Node] = [:]
+    private(set) var root: Node?
+    private(set) var updatesAsked = 0
+    /// The attributes changed within an animation by the last batch, and what the last batch made and took away.
+    private(set) var animated: [String] = []
+    private(set) var created = 0, destroyed = 0, moved = 0, changed = 0
+    private(set) var batches = 0
+
+    func requestUpdate() { updatesAsked += 1 }
+
+    /// Every character is half as wide as the font is high, and wraps at any character.
+    func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {
+        let size = CGFloat(Double(font.split(separator: " ").last!)!)
+        let perLine = max(1, Int((maxWidth ?? 1e9) / (size / 2)))
+        var lines = max(1, (text.count + perLine - 1) / perLine)
+        if maxLines > 0 { lines = min(lines, maxLines) }
+        return TextMeasure(size: CGSize(width: CGFloat(min(text.count, perLine)) * size / 2, height: CGFloat(lines) * size), baseline: size * 0.8)
+    }
+
+    func submit(_ edits: [UInt8]) {
+        var at = 0
+        func bytes(_ count: Int) -> ArraySlice<UInt8> { defer { at += count }; return edits[at..<at + count] }
+        func u32() -> UInt32 { bytes(4).reversed().reduce(0) { $0 << 8 | UInt32($1) } }
+        func double() -> Double { Double(bitPattern: bytes(8).reversed().reduce(0) { $0 << 8 | UInt64($1) }) }
+        func string() -> String { String(decoding: bytes(Int(u32())), as: UTF8.self) }
+        batches += 1
+        (created, destroyed, moved, changed, animated) = (0, 0, 0, 0, [])
+        var isAnimating = false
+        while at < edits.count {
+            switch bytes(1).first! {
+            case 1:
+                let id = u32()
+                precondition(nodes[id] == nil, "Created twice")
+                nodes[id] = Node(id, string())
+                created += 1
+            case 2:
+                let node = nodes.removeValue(forKey: u32())!
+                node.parent?.children.removeAll { $0 === node }
+                destroyed += 1
+            case 3: root = nodes[u32()]!
+            case 4:
+                let node = nodes[u32()]!, parent = nodes[u32()]!, index = Int(u32())
+                node.parent?.children.removeAll { $0 === node }
+                precondition(index <= parent.children.count, "Out of bounds")
+                parent.children.insert(node, at: index)
+                node.parent = parent
+                moved += 1
+            case 5:
+                let node = nodes[u32()]!, name = string()
+                switch bytes(1).first! {
+                case 0: node.attributes[name] = nil
+                case 2: node.attributes[name] = false
+                case 3: node.attributes[name] = true
+                case 4: node.attributes[name] = double()
+                case 5: node.attributes[name] = string()
+                case 6: node.attributes[name] = "event"
+                case 9: let count = Int(u32()) / 8; node.attributes[name] = (0..<count).map { _ in double() }
+                default: preconditionFailure("Unknown value")
+                }
+                changed += 1
+                if isAnimating { animated.append("\(node.name).\(name)") }
+            case 6: _ = double(); _ = bytes(1); _ = double(); _ = double(); _ = bytes(1); _ = u32(); isAnimating = true
+            case 7: isAnimating = false
+            default: preconditionFailure("Unknown edit")
+            }
+        }
+        precondition(root!.all.count == nodes.count, "Elements that hang nowhere")
+    }
+}
+
+/// A view on a recording engine.
+@MainActor struct Screen {
+    let backend = RecordingBackend()
+    let session: HostingSession
+    init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), @ViewBuilder _ view: @escaping () -> V) {
+        session = HostingSession(size: size, backend: backend, root: view)
+        session.update()
+    }
+    var all: [RecordingBackend.Node] { backend.root!.all }
+    var texts: [String] { all.compactMap { $0.attributes["value"] as? String } }
+    func text(_ value: String) -> CGRect { all.first { $0.attributes["value"] as? String == value }!.place }
+    func boxes(_ color: Color) -> [CGRect] {
+        all.filter { $0.attributes["background"] as? String == color.resolved(in: EnvironmentValues()).css }.map(\.place)
+    }
+    /// Calls the callback of the innermost element around a text.
+    func send(_ event: String, to text: String, _ arguments: String = "{}") {
+        var node = all.first { $0.attributes["value"] as? String == text }
+        while let there = node, there.attributes[event] == nil { node = there.parent }
+        session.event(element: node!.id, name: event, arguments: "[\(arguments)]")
+        session.update()
+    }
+}

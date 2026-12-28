@@ -1,0 +1,142 @@
+@_exported import Foundation
+@_exported import Observation
+
+@MainActor @preconcurrency public protocol View {
+    associatedtype Body: View
+    @ViewBuilder @MainActor @preconcurrency var body: Body { get }
+    static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self>
+}
+extension View {
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { CompositeNode(view, context) }
+}
+extension View where Body == Never {
+    public var body: Never { fatalError("\(Self.self) has no body") }
+}
+extension Never: View {
+    public var body: Never { fatalError() }
+}
+
+public struct EmptyView: View {
+    nonisolated public init() {}
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { _TypedNode(view, context) }
+}
+
+extension Optional: View where Wrapped: View {
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { view in view.map { [(key: 0, view: $0)] } ?? [] }
+    }
+}
+
+public struct TupleView<T>: View {
+    public nonisolated(unsafe) var value: T
+    nonisolated(unsafe) let views: [any View]
+    nonisolated init(_ value: T, _ views: [any View]) {
+        self.value = value
+        self.views = views
+    }
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { view in view.views.enumerated().map { (key: AnyHashable($0), view: $1) } }
+    }
+}
+
+public struct _ConditionalContent<TrueContent, FalseContent> {
+    enum Storage { case yes(TrueContent), no(FalseContent) }
+    let storage: Storage
+    nonisolated init(_ storage: Storage) { self.storage = storage }
+}
+extension _ConditionalContent: View where TrueContent: View, FalseContent: View {
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { view in
+            switch view.storage {
+            case .yes(let content): [(key: true, view: content)]
+            case .no(let content): [(key: false, view: content)]
+            }
+        }
+    }
+}
+
+public struct AnyView: View {
+    nonisolated(unsafe) let view: any View
+    nonisolated public init<V: View>(_ view: V) { self.view = view }
+    nonisolated public init<V: View>(erasing view: V) { self.view = view }
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { [(key: 0, view: $0.view)] }
+    }
+}
+
+public struct Group<Content> {
+    let content: Content
+}
+extension Group: View where Content: View {
+    nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    public var body: Content { content }
+}
+
+@resultBuilder public enum ViewBuilder {
+    public static func buildExpression<Content: View>(_ content: Content) -> Content { content }
+    public static func buildBlock() -> EmptyView { EmptyView() }
+    public static func buildBlock<Content: View>(_ content: Content) -> Content { content }
+    @_disfavoredOverload
+    public static func buildBlock<each Content: View>(_ content: repeat each Content) -> TupleView<(repeat each Content)> {
+        var views: [any View] = []
+        repeat views.append(each content)
+        return TupleView((repeat each content), views)
+    }
+    public static func buildIf<Content: View>(_ content: Content?) -> Content? { content }
+    public static func buildEither<T: View, F: View>(first: T) -> _ConditionalContent<T, F> { _ConditionalContent(.yes(first)) }
+    public static func buildEither<T: View, F: View>(second: F) -> _ConditionalContent<T, F> { _ConditionalContent(.no(second)) }
+    public static func buildLimitedAvailability<Content: View>(_ content: Content) -> AnyView { AnyView(content) }
+}
+
+// MARK: ForEach
+
+public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
+    public var data: Data
+    public var content: (Data.Element) -> Content
+    let id: (Data.Element) -> ID
+}
+extension ForEach: View where Content: View {
+    public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) {
+        self.data = data
+        self.content = content
+        self.id = { $0[keyPath: id] }
+    }
+    public init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID {
+        self.data = data
+        self.content = content
+        id = { $0.id }
+    }
+    public init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) where Data == Range<Int>, ID == Int {
+        self.data = data
+        self.content = content
+        id = { $0 }
+    }
+    public init<C: MutableCollection & RandomAccessCollection>(_ data: Binding<C>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content)
+    where Data == LazyMapSequence<C.Indices, (C.Index, ID)>, C.Element: Identifiable, ID == C.Element.ID, C.Index: Hashable, C.Indices: RandomAccessCollection {
+        let values = data.wrappedValue
+        self.data = values.indices.lazy.map { ($0, values[$0].id) }
+        self.content = { item in content(data[item.0]) }
+        id = { $0.1 }
+    }
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { view in
+            view.data.map { element in
+                let id = view.id(element)
+                return (key: AnyHashable(id), view: IdentifiedContent(id: AnyHashable(id), content: view.content(element)))
+            }
+        }
+    }
+}
+
+/// What a `ForEach` made for one element: its identity is its tag as well.
+struct IdentifiedContent<Content: View>: View {
+    let id: AnyHashable
+    let content: Content
+    var body: some View { content.modifier(TagModifier(tag: id, isImplicit: true)) }
+}

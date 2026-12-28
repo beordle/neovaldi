@@ -1,0 +1,170 @@
+import Foundation
+
+/// The engine as the runtime needs it. On a device it is NeoValdi; a test brings its own.
+@MainActor public protocol ElementBackend: AnyObject {
+    /// Applies a batch of edits: `valdi_glass_host/NativeTree.hpp` has its format.
+    func submit(_ edits: [UInt8])
+    /// The size of a text, laid out as a `label` with this font lays it out, and its first line's baseline.
+    func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure
+    /// Asks for `HostingSession.update()` before the next frame.
+    func requestUpdate()
+}
+
+public struct TextMeasure: Equatable, Sendable {
+    public var size: CGSize
+    public var baseline: CGFloat
+    public init(size: CGSize, baseline: CGFloat) {
+        self.size = size
+        self.baseline = baseline
+    }
+}
+
+/// The value of an element's attribute.
+public enum AttributeValue: Equatable, Sendable {
+    case number(Double), string(String), bool(Bool), numbers([Double])
+    /// A callback; what it does stands in the element's handlers.
+    case event
+}
+
+/// The first argument of a call of an element's callback.
+public struct ElementEvent {
+    let fields: [String: Any]
+    init(json: String) {
+        let arguments = (try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed)) as? [Any]
+        fields = arguments?.first as? [String: Any] ?? [:]
+    }
+    func number(_ name: String) -> Double { (fields[name] as? NSNumber)?.doubleValue ?? 0 }
+    func string(_ name: String) -> String? { fields[name] as? String }
+    var location: CGPoint { CGPoint(x: number("x"), y: number("y")) }
+    var state: Int { Int(number("state")) }
+}
+
+/// An element that a layout wants to be there.
+struct Element {
+    typealias Handler = (ElementEvent) -> Void
+    let id: UInt32
+    let elementClass: String
+    var attributes: [String: AttributeValue]
+    var handlers: [String: Handler]
+    var children: [Element]
+}
+
+/// Writes edits as `NativeTree.hpp` reads them.
+struct EditWriter {
+    private(set) var bytes: [UInt8] = []
+
+    private mutating func integer<T: FixedWidthInteger>(_ value: T) {
+        Swift.withUnsafeBytes(of: value.littleEndian) { bytes.append(contentsOf: $0) }
+    }
+    private mutating func double(_ value: Double) { integer(value.bitPattern) }
+    private mutating func string(_ value: String) {
+        var value = value
+        value.withUTF8 { utf8 in
+            integer(UInt32(utf8.count))
+            bytes.append(contentsOf: utf8)
+        }
+    }
+
+    mutating func create(_ id: UInt32, _ elementClass: String) { bytes.append(1); integer(id); string(elementClass) }
+    mutating func destroy(_ id: UInt32) { bytes.append(2); integer(id) }
+    mutating func setRoot(_ id: UInt32) { bytes.append(3); integer(id) }
+    mutating func move(_ id: UInt32, to parent: UInt32, at index: Int) {
+        bytes.append(4); integer(id); integer(parent); integer(UInt32(index))
+    }
+    mutating func attribute(_ id: UInt32, _ name: String, _ value: AttributeValue?) {
+        bytes.append(5); integer(id); string(name)
+        switch value {
+        case nil: bytes.append(0)
+        case .bool(let value): bytes.append(value ? 3 : 2)
+        case .number(let value): bytes.append(4); double(value)
+        case .string(let value): bytes.append(5); string(value)
+        case .event: bytes.append(6)
+        case .numbers(let values):
+            bytes.append(9)
+            integer(UInt32(values.count * 8))
+            values.forEach { double($0) }
+        }
+    }
+    mutating func beginAnimation(_ animation: Animation) {
+        bytes.append(6)
+        double(animation.duration)
+        bytes.append(animation.curve.rawValue)
+        double(animation.stiffness)
+        double(animation.damping)
+        bytes.append(1)
+        integer(UInt32(0))
+    }
+    mutating func endAnimation() { bytes.append(7) }
+}
+
+/// The elements that the engine has, and how to bring them to what a layout wants.
+@MainActor final class ElementTree {
+    private struct Live {
+        var elementClass: String
+        var attributes: [String: AttributeValue]
+        var children: [UInt32] = []
+        var parent: UInt32?
+    }
+    private var live: [UInt32: Live] = [:]
+    private var handlers: [UInt32: [String: Element.Handler]] = [:]
+    private var root: UInt32?
+
+    func handler(_ element: UInt32, _ name: String) -> Element.Handler? { handlers[element]?[name] }
+
+    /// The edits from what is there to `wanted`; empty when it is there already.
+    func edits(to wanted: Element, animation: Animation?) -> [UInt8] {
+        var writer = EditWriter()
+        var wantedHandlers: [UInt32: [String: Element.Handler]] = [:]
+        var changed: [(UInt32, String, AttributeValue?)] = []
+
+        // New elements come whole, before anything moves: they have no old place to move from.
+        func visit(_ element: Element) {
+            assert(wantedHandlers[element.id] == nil, "Two elements of one identity")
+            wantedHandlers[element.id] = element.handlers
+            if let old = live[element.id] {
+                precondition(old.elementClass == element.elementClass, "An element does not change its class")
+                for (name, value) in element.attributes where old.attributes[name] != value { changed.append((element.id, name, value)) }
+                for name in old.attributes.keys where element.attributes[name] == nil { changed.append((element.id, name, nil)) }
+                live[element.id]!.attributes = element.attributes
+            } else {
+                writer.create(element.id, element.elementClass)
+                for (name, value) in element.attributes.sorted(by: { $0.key < $1.key }) { writer.attribute(element.id, name, value) }
+                live[element.id] = Live(elementClass: element.elementClass, attributes: element.attributes)
+            }
+            element.children.forEach(visit)
+        }
+        visit(wanted)
+
+        func arrange(_ element: Element) {
+            for (index, child) in element.children.enumerated() {
+                let there = live[element.id]!.children
+                if index >= there.count || there[index] != child.id {
+                    if let parent = live[child.id]!.parent { live[parent]!.children.removeAll { $0 == child.id } }
+                    writer.move(child.id, to: element.id, at: index)
+                    live[element.id]!.children.insert(child.id, at: index)
+                    live[child.id]!.parent = element.id
+                }
+                arrange(child)
+            }
+        }
+        if root != wanted.id { writer.setRoot(wanted.id) }
+        root = wanted.id
+        arrange(wanted)
+
+        let gone = live.keys.filter { wantedHandlers[$0] == nil }.sorted()
+        for id in gone {
+            if let parent = live[id]!.parent { live[parent]?.children.removeAll { $0 == id } }
+        }
+        for id in gone {
+            writer.destroy(id)
+            live[id] = nil
+        }
+        handlers = wantedHandlers
+
+        changed.sort { ($0.0, $0.1) < ($1.0, $1.1) }
+        if let animation, !changed.isEmpty { writer.beginAnimation(animation) }
+        for (id, name, value) in changed { writer.attribute(id, name, value) }
+        if animation != nil, !changed.isEmpty { writer.endAnimation() }
+        return writer.bytes
+    }
+}

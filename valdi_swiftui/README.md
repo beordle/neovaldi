@@ -1,0 +1,33 @@
+# valdi_swiftui：在 NeoValdi 上跑 SwiftUI
+
+一个自己实现的 `SwiftUI` 模块。App 照常 `import SwiftUI`，画面由 NeoValdi 的引擎画。
+
+```
+TSX 应用     JS 渲染器 + Yoga 布局  ─┐
+                                    ├─ 同一个 Valdi 内核：元素树、手势、滚动、输入、无障碍 ─ 玻璃渲染
+SwiftUI 应用  本模块（状态 + 布局）  ─┘
+```
+
+两边发给内核的是同一种渲染请求，内核不知道是谁发的，所以手势、输入法、无障碍这些只有一份。
+
+## 分工
+
+- **`Sources/SwiftUI`**：声明和运行时。只通过 `ElementBackend` 认识引擎，所以测试不需要引擎，在 Linux 上就能跑。
+  - `Runtime/ViewNode.swift`：视图树上的位置。视图的值每次重算，位置上的状态、子节点、元素一直在。
+  - `Runtime/PropertyStorage.swift`：把 `@State` 这类属性接到它所在位置的存储上。
+  - `Runtime/LayoutItem.swift`、`API/Stacks.swift`、`API/LayoutModifiers.swift`：布局。父级给建议尺寸，子级回答实际尺寸，和 SwiftUI 的规则一样；不用 flexbox，引擎拿到的都是算好的绝对位置。
+  - `Runtime/Elements.swift`：和上一次的元素比较，只把变化编成 `valdi_glass_host/NativeTree.hpp` 定义的编辑指令。
+- **`Sources/NeoValdiHost`**、**`Sources/CNeoValdi`**：和引擎之间的 C 接口。网页上由 `valdi_glass/web/page_native_app.mjs` 接起来。
+- **`Sources/Demo`**：示例应用。
+
+## 用法
+
+```sh
+swift test                       # Linux 或 macOS，不需要引擎
+valdi_swiftui/tools/stage_web.sh <输出目录>   # 编 Demo 并放进一份网页，需要 Swift 的 wasm SDK
+```
+
+## 约定
+
+- 签名照苹果的文档写，不为了让某个 App 通过而放宽。没做的就不声明，让它编译不过，不要写一个什么也不做的空壳。
+- 布局的行为用 `Tests/SwiftUITests/LayoutTests.swift` 里的数字锁住。

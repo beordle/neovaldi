@@ -1,0 +1,176 @@
+import Foundation
+
+@MainActor @preconcurrency public protocol ViewModifier {
+    associatedtype Body: View
+    typealias Content = _ViewModifier_Content<Self>
+    @ViewBuilder @MainActor @preconcurrency func body(content: Content) -> Body
+    static func _makeNode<V: View>(_ view: ModifiedContent<V, Self>, _ context: _NodeContext) -> _TypedNode<ModifiedContent<V, Self>>
+}
+extension ViewModifier {
+    public static func _makeNode<V: View>(_ view: ModifiedContent<V, Self>, _ context: _NodeContext) -> _TypedNode<ModifiedContent<V, Self>> {
+        BodyModifierNode(view, context)
+    }
+}
+extension ViewModifier where Body == Never {
+    public func body(content: Content) -> Never { fatalError("\(Self.self) has no body") }
+}
+
+public struct ModifiedContent<Content, Modifier> {
+    public var content: Content
+    public var modifier: Modifier
+    nonisolated public init(content: Content, modifier: Modifier) {
+        self.content = content
+        self.modifier = modifier
+    }
+}
+extension ModifiedContent: View where Content: View, Modifier: ViewModifier {
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { Modifier._makeNode(view, context) }
+}
+extension View {
+    nonisolated public func modifier<T: ViewModifier>(_ modifier: T) -> ModifiedContent<Self, T> { ModifiedContent(content: self, modifier: modifier) }
+}
+
+/// What a modifier's body calls its content: the view it was put on, wherever the body puts it.
+public struct _ViewModifier_Content<Modifier: ViewModifier>: View {
+    let view: any View
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { [(key: 0, view: $0.view)] }
+    }
+}
+
+private final class BodyModifierNode<V: View, M: ViewModifier>: _TypedNode<ModifiedContent<V, M>> {
+    private var child: _TypedNode<M.Body>?
+    private var properties = PropertyStorage()
+
+    override init(_ view: ModifiedContent<V, M>, _ context: _NodeContext) {
+        super.init(view, context)
+        graph.evaluate(self)
+    }
+    override var items: [LayoutItem] { child?.items ?? [] }
+    override var children: [_ViewNode] { child.map { [$0] } ?? [] }
+    override func evaluate() {
+        properties.install(in: &view.modifier, of: self)
+        let body = view.modifier.body(content: _ViewModifier_Content(view: view.content))
+        if let child { child.update(body, environment) } else {
+            child = M.Body._makeNode(body, _NodeContext(graph: graph, parent: self, environment: environment))
+        }
+    }
+    override func unmount() {
+        super.unmount()
+        properties.unmount()
+    }
+}
+
+/// A modifier that the runtime carries out: on each item of its content, and on the environment around it.
+@MainActor protocol PrimitiveModifier: ViewModifier where Body == Never {
+    func environment(_ outer: EnvironmentValues) -> EnvironmentValues
+    var hasItem: Bool { get }
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem
+    /// Told once when its content came, after each change and once when it went.
+    func mounted(_ graph: ViewGraph)
+    func changed(from old: Self, _ graph: ViewGraph)
+    func unmounted(_ graph: ViewGraph)
+}
+extension PrimitiveModifier {
+    func environment(_ outer: EnvironmentValues) -> EnvironmentValues { outer }
+    var hasItem: Bool { true }
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { inner }
+    func mounted(_ graph: ViewGraph) {}
+    func changed(from old: Self, _ graph: ViewGraph) {}
+    func unmounted(_ graph: ViewGraph) {}
+    public static func _makeNode<V: View>(_ view: ModifiedContent<V, Self>, _ context: _NodeContext) -> _TypedNode<ModifiedContent<V, Self>> {
+        PrimitiveModifierNode(view, context)
+    }
+}
+
+private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _TypedNode<ModifiedContent<V, M>> {
+    private var content: _TypedNode<V>!
+    private var wrappers: [ObjectIdentifier: LayoutItem] = [:]
+    private var last: M
+    private var outer: EnvironmentValues
+
+    override init(_ view: ModifiedContent<V, M>, _ context: _NodeContext) {
+        last = view.modifier
+        outer = context.environment
+        super.init(view, context)
+        graph.evaluate(self)
+        view.modifier.mounted(graph)
+    }
+    override var items: [LayoutItem] {
+        let inner = content.items
+        // A modifier without an item of its own leaves the content's as they are.
+        guard view.modifier.hasItem else { return inner }
+        var used: [ObjectIdentifier: LayoutItem] = [:]
+        let items = inner.map { item in
+            let wrapper = wrappers[ObjectIdentifier(item)] ?? view.modifier.makeItem(item, self)
+            if let wrapper = wrapper as? any ModifierUpdatable { wrapper.take(view.modifier) }
+            used[ObjectIdentifier(item)] = wrapper
+            return wrapper
+        }
+        for (key, wrapper) in wrappers where used[key] == nil { (wrapper as? WrapperItem)?.unmount() }
+        wrappers = used
+        return items
+    }
+    override var children: [_ViewNode] { [content] }
+    private var inside = EnvironmentValues()
+    override func evaluate() {
+        var inside = view.modifier.environment(environment)
+        // The same change of the same environment gives the same environment.
+        if content != nil, outer.isSame(as: environment), isSameValue(view.modifier, last) { inside.adopt(self.inside) }
+        self.inside = inside
+        outer = environment
+        if let content {
+            content.update(view.content, inside)
+            view.modifier.changed(from: last, graph)
+        } else {
+            content = V._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: inside))
+        }
+        last = view.modifier
+    }
+    override func unmount() {
+        guard isMounted else { return }
+        super.unmount()
+        wrappers.values.forEach { ($0 as? WrapperItem)?.unmount() }
+        view.modifier.unmounted(graph)
+    }
+}
+
+@MainActor protocol ModifierUpdatable: AnyObject { func take(_ modifier: Any) }
+
+/// The item of a modifier, with the modifier's latest value.
+@MainActor class ModifierItem<M: ViewModifier>: WrapperItem, ModifierUpdatable {
+    var modifier: M
+    unowned let node: _ViewNode
+    init(_ modifier: M, _ inner: LayoutItem, _ node: _ViewNode) {
+        self.modifier = modifier
+        self.node = node
+        super.init(inner)
+    }
+    func take(_ modifier: Any) { self.modifier = modifier as! M }
+
+    /// Puts the content into an element of its own, for what is done to the content as a whole.
+    final func wrap(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass, _ attributes: [String: AttributeValue],
+                    handlers: [String: Element.Handler] = [:]) {
+        pass.add(elementID("view"), "view", frame, attributes, handlers: handlers) { inside in
+            inner.render(CGRect(origin: .zero, size: frame.size), proposal, &inside)
+        }
+    }
+}
+
+/// A view that an item brings along: a background, an overlay.
+@MainActor final class SideView {
+    private var node: _ViewNode?
+    private var overlap: OverlapItem?
+    func item(_ view: any View, _ alignment: Alignment, _ owner: _ViewNode) -> LayoutItem {
+        if let node, node.update(any: view, owner.environment) {} else {
+            node?.unmount()
+            node = makeNode(view, _NodeContext(graph: owner.graph, parent: owner, environment: owner.environment))
+            overlap = OverlapItem(owner.graph, alignment) { [unowned node = node!] in node.items }
+        }
+        overlap!.alignment = alignment
+        return overlap!
+    }
+    func unmount() { node?.unmount() }
+}

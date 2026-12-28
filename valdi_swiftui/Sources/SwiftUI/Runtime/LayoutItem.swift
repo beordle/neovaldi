@@ -1,0 +1,120 @@
+import Foundation
+
+/// Something that a layout measures and places, and that puts elements on the screen.
+@MainActor class LayoutItem {
+    unowned let graph: ViewGraph
+    private var elementIDs: [String: UInt32] = [:]
+    private var measured: [ProposedViewSize: CGSize] = [:]
+    private var measuredGeneration = 0
+
+    init(_ graph: ViewGraph) { self.graph = graph }
+
+    final func measure(_ proposal: ProposedViewSize) -> CGSize {
+        if measuredGeneration != graph.layoutGeneration {
+            measured = [:]
+            measuredGeneration = graph.layoutGeneration
+        }
+        if let size = measured[proposal] { return size }
+        let size = computeSize(proposal)
+        measured[proposal] = size
+        return size
+    }
+
+    /// The size this takes when offered `proposal`. A side without a proposal is asked for its ideal length.
+    func computeSize(_ proposal: ProposedViewSize) -> CGSize { .zero }
+    /// Where a guide of the item lies, if the item or something in it says so.
+    func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { nil }
+    /// Puts the elements into `pass`, for a place that `measure(proposal)` gave the size of.
+    func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {}
+
+    var priority: Double { 0 }
+    /// A `Spacer` takes the axis of the stack it is in.
+    var spacer: SpacerItem? { nil }
+    func tag() -> AnyHashable? { nil }
+
+    /// The element of this item for one purpose. An element keeps its class, so each class is another.
+    final func elementID(_ purpose: String) -> UInt32 {
+        if let id = elementIDs[purpose] { return id }
+        let id = graph.makeElementID()
+        elementIDs[purpose] = id
+        return id
+    }
+
+    final func dimensions(_ proposal: ProposedViewSize) -> ViewDimensions {
+        ViewDimensions(item: self, size: measure(proposal), proposal: proposal)
+    }
+}
+
+/// The elements of a layout, gathered from the root down.
+struct RenderPass {
+    var elements: [Element] = []
+
+    mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:],
+                      handlers: [String: Element.Handler] = [:], children: (inout RenderPass) -> Void = { _ in }) {
+        var inside = RenderPass()
+        children(&inside)
+        var attributes = attributes
+        attributes["position"] = .string("absolute")
+        attributes["left"] = .number(frame.minX)
+        attributes["top"] = .number(frame.minY)
+        attributes["width"] = .number(max(0, frame.width))
+        attributes["height"] = .number(max(0, frame.height))
+        for name in handlers.keys { attributes[name] = .event }
+        elements.append(Element(id: id, elementClass: elementClass, attributes: attributes, handlers: handlers, children: inside.elements))
+    }
+}
+
+/// An item around another.
+@MainActor class WrapperItem: LayoutItem {
+    var inner: LayoutItem
+    init(_ inner: LayoutItem) {
+        self.inner = inner
+        super.init(inner.graph)
+    }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { inner.measure(proposal) }
+    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { inner.guide(key, ViewDimensions(item: inner, size: dimensions.size, proposal: dimensions.proposal)) }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(frame, proposal, &pass) }
+    override var priority: Double { inner.priority }
+    override func tag() -> AnyHashable? { inner.tag() }
+    func unmount() {}
+}
+
+/// The items of one view, stacked on each other where they are several.
+@MainActor final class OverlapItem: LayoutItem {
+    var contents: () -> [LayoutItem]
+    var alignment: Alignment
+    init(_ graph: ViewGraph, _ alignment: Alignment = .center, _ contents: @escaping () -> [LayoutItem]) {
+        self.contents = contents
+        self.alignment = alignment
+        super.init(graph)
+    }
+
+    private func arrange(_ proposal: ProposedViewSize) -> (size: CGSize, frames: [(LayoutItem, CGRect)]) {
+        let all = contents().map { ($0, $0.dimensions(proposal)) }
+        guard !all.isEmpty else { return (.zero, []) }
+        let origins = all.map { CGPoint(x: -$1[alignment.horizontal], y: -$1[alignment.vertical]) }
+        let left = origins.map(\.x).min()!, top = origins.map(\.y).min()!
+        let frames = zip(all, origins).map { ($0.0, CGRect(origin: CGPoint(x: $1.x - left, y: $1.y - top), size: $0.1.size)) }
+        return (CGSize(width: frames.map(\.1.maxX).max()!, height: frames.map(\.1.maxY).max()!), frames)
+    }
+
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }
+    override func guide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
+        combinedGuide(key, arrange(dimensions.proposal).frames.map { ($0.0, $0.1, dimensions.proposal) })
+    }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        for (item, place) in arrange(proposal).frames { item.render(place.offsetBy(dx: frame.minX, dy: frame.minY), proposal, &pass) }
+    }
+}
+
+/// The guide of a container: what those of its children that set one say, on average.
+@MainActor func combinedGuide(_ key: AlignmentKey, _ children: [(LayoutItem, CGRect, ProposedViewSize)]) -> CGFloat? {
+    let values = children.compactMap { item, frame, proposal in
+        item.guide(key, ViewDimensions(item: item, size: frame.size, proposal: proposal)).map { $0 + (key.isHorizontal ? frame.minX : frame.minY) }
+    }
+    guard !values.isEmpty else { return nil }
+    // Text lines count from the first and the last line; other guides are averaged.
+    if key.id == ObjectIdentifier(FirstTextBaselineID.self) { return values.min() }
+    if key.id == ObjectIdentifier(LastTextBaselineID.self) { return values.max() }
+    return values.reduce(0, +) / CGFloat(values.count)
+}

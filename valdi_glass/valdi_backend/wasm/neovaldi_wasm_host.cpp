@@ -34,6 +34,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -94,6 +95,12 @@ EM_JS(void, neovaldi_js_end_text_input, (), {
 });
 EM_JS(void, neovaldi_js_on_workbench_event, (const char* type, const char* value), {
     if (Module.onWorkbenchEvent) Module.onWorkbenchEvent(UTF8ToString(type), UTF8ToString(value));
+});
+
+// The page's side of a native tree: an app that builds the element tree itself (NativeTree.hpp) is
+// told of its elements' events here.
+EM_JS(void, neovaldi_js_native_event, (uint32_t element, const char* name, int name_size, const char* arguments, int arguments_size), {
+    if (Module.nativeApp) Module.nativeApp.event(element, UTF8ToString(name, name_size), UTF8ToString(arguments, arguments_size));
 });
 
 EM_JS(float, neovaldi_js_measure_system_glyph, (uint32_t codepoint, float pixel_size, int weight), {
@@ -727,6 +734,60 @@ int neovaldi_init_root(float width_pts,
 
     g_host->session = host::EngineSession::create(std::make_shared<WasmPlatform>(), std::move(spec), metrics);
     return g_host->session != nullptr ? 1 : 0;
+}
+
+// Starts a session without a component: the app builds the element tree with
+// neovaldi_native_submit, and Module.nativeApp.event(element, name, argumentsJson) is told of events.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_init_native(float width_pts, float height_pts, float scale_factor) {
+    g_host.reset();
+    g_host = std::make_unique<WasmHost>();
+    host::SurfaceMetrics metrics;
+    metrics.widthPts = width_pts;
+    metrics.heightPts = height_pts;
+    metrics.density = scale_factor;
+    g_host->session = host::EngineSession::create(
+        std::make_shared<WasmPlatform>(),
+        host::RootSpec::native([](uint32_t element, std::string_view name, std::string_view arguments) {
+            neovaldi_js_native_event(element,
+                                     name.data(),
+                                     static_cast<int>(name.size()),
+                                     arguments.data(),
+                                     static_cast<int>(arguments.size()));
+        }),
+        metrics);
+    return g_host->session != nullptr ? 1 : 0;
+}
+
+// Applies a batch of edits. Returns 0 for a malformed one, which changes nothing.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_native_submit(const uint8_t* edits, int size) {
+    auto* s = disturb();
+    return s != nullptr && s->submitNativeEdits(edits, static_cast<size_t>(size)) ? 1 : 0;
+}
+
+// Writes the width, height and first baseline of a text, in points, to `out_size`. A negative
+// `max_width_pts` is no bound.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_native_measure_text(const char* text,
+                                  int text_size,
+                                  const char* font,
+                                  int font_size,
+                                  float max_width_pts,
+                                  int max_lines,
+                                  float letter_spacing_pts,
+                                  float* out_size) {
+    host::EngineSession::TextSize size;
+    if (auto* s = session()) {
+        size = s->measureText({text, static_cast<size_t>(text_size)},
+                              {font, static_cast<size_t>(font_size)},
+                              max_width_pts < 0.0f ? std::numeric_limits<float>::infinity() : max_width_pts,
+                              max_lines,
+                              letter_spacing_pts);
+    }
+    out_size[0] = size.widthPts;
+    out_size[1] = size.heightPts;
+    out_size[2] = size.baselinePts;
 }
 
 EMSCRIPTEN_KEEPALIVE

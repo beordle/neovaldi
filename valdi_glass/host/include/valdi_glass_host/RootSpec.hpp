@@ -4,7 +4,10 @@
 #include "valdi_core/cpp/Utils/Shared.hpp"
 #include "valdi_core/cpp/Utils/StringBox.hpp"
 #include "valdi_core/cpp/Utils/ValueConvertible.hpp"
+#include "valdi_glass_host/NativeTree.hpp"
 #include "valdi_glass_host/SurfaceMetrics.hpp"
+
+#include <utility>
 
 namespace valdi_glass::host {
 
@@ -14,6 +17,18 @@ namespace valdi_glass::host {
 struct RootSpec {
     Valdi::StringBox componentPath;
     Valdi::Function<Valdi::Shared<Valdi::ValueConvertible>(const SurfaceMetrics&)> makeViewModel;
+    // Set, the session mounts no component: the app builds the element tree itself through
+    // EngineSession::submitNativeEdits, and this is told of its elements' events.
+    NativeEventSink nativeEvents;
+
+    bool isNative() const {
+        return static_cast<bool>(nativeEvents);
+    }
+    static RootSpec native(NativeEventSink events) {
+        RootSpec spec;
+        spec.nativeEvents = std::move(events);
+        return spec;
+    }
 };
 
 } // namespace valdi_glass::host

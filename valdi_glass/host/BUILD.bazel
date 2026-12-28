@@ -20,7 +20,10 @@ cc_library(
 # without depending on the engine.
 cc_library(
     name = "root_spec",
-    hdrs = ["include/valdi_glass_host/RootSpec.hpp"],
+    hdrs = [
+        "include/valdi_glass_host/NativeTree.hpp",
+        "include/valdi_glass_host/RootSpec.hpp",
+    ],
     includes = ["include"],
     visibility = ["//visibility:public"],
     deps = [
@@ -42,7 +45,10 @@ cc_library(
 
 cc_library(
     name = "host_core",
-    srcs = ["src/EngineSession.cpp"],
+    srcs = [
+        "src/EngineSession.cpp",
+        "src/NativeTree.cpp",
+    ],
     hdrs = [
         "include/valdi_glass_host/EngineSession.hpp",
         "include/valdi_glass_host/IHostPlatform.hpp",
