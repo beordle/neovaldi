@@ -92,6 +92,13 @@ struct Element {
             children[0].describe(given)
         } else { attributes.merge(given) { _, new in new } }
     }
+    /// Takes the first identifier in it away from what has it, but not from another control.
+    mutating func takeInnerIdentifier() -> AttributeValue? {
+        for index in children.indices where !children[index].isControl {
+            if let identifier = children[index].attributes.removeValue(forKey: "accessibilityId") ?? children[index].takeInnerIdentifier() { return identifier }
+        }
+        return nil
+    }
     private var isNamed: Bool { attributes["accessibilityId"] != nil || children.count == 1 && children[0].isNamed }
     private var textCount: Int { elementClass == "label" ? 1 : children.reduce(0) { $0 + $1.textCount } }
     /// Also what is read as one: `accessibilityElement(children:)`.

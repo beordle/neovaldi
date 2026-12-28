@@ -105,3 +105,12 @@ test('directories are made, moved and removed as on a disk', () => {
   assert.equal(p.path('path_unlink_file', 'b/f'), 0);
   assert.equal(p.path('path_remove_directory', 'b'), 0);
 });
+
+test('what is in a directory can be taken over by the next page', () => {
+  const files = new MemoryFiles();
+  files.write('/home/a.txt', new Uint8Array([1]));
+  files.write('/home/deep/b.txt', new Uint8Array([2]));
+  files.makeDirectory('/home/empty');
+  files.write('/tmp/c.txt', new Uint8Array([3]));
+  assert.deepEqual(files.list('/home').sort(), ['/home/a.txt', '/home/deep/b.txt']);
+});

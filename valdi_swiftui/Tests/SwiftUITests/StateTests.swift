@@ -98,6 +98,8 @@ private struct Counter: View {
     @Test func aDisabledButtonHearsNothing() {
         let screen = Screen { Counter(name: "a").disabled(true) }
         #expect(!screen.all.contains { $0.attributes["onTap"] != nil })
+        // Nor does what lies behind it.
+        #expect(screen.all.contains { $0.attributes["onTouch"] != nil })
     }
 
     @Test func appearChangeAndDisappearInOrder() {

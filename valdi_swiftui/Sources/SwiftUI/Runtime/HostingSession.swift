@@ -48,6 +48,8 @@ import Foundation
         guard phase != scenePhase else { return }
         scenePhase = phase
         updateEnvironment()
+        // At once: a browser gives a page that is not seen no more frames, and this is when an app saves.
+        update()
     }
 
     /// Hands a URL that the app was opened with to its `onOpenURL`.

@@ -248,31 +248,15 @@ private struct BarredView<Content: View>: ContainerView {
         }
     }
     private func show(_ content: LayoutItem, _ traits: BarTraits, _ back: (() -> Void)?, _ frame: CGRect, _ pass: inout RenderPass) {
-        let top = traits.hidesBar == true ? 0 : max(self.top(traits), back == nil ? 0 : bar), bottom = bottom(traits), environment = node.environment
+        let top = traits.hidesBar == true ? 0 : max(self.top(traits), back == nil ? 0 : bar), bottom = bottom(traits)
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(frame.height - top - bottom, 0))
         let offered = ProposedViewSize(room.size), size = content.measure(offered), around = pass.safeArea
         pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
         content.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
         pass.safeArea = around
-        func put(_ entry: LayoutItem, x: (CGSize) -> CGFloat, y: CGFloat, onGlass: Bool = false) -> CGSize {
-            let offered = ProposedViewSize(width: nil, height: row), size = entry.measure(offered)
-            guard size.width > 0 else { return .zero }
-            if onGlass { pane(entry.elementID("pane"), CGRect(x: x(size), y: y - row / 2, width: size.width, height: row)) }
-            entry.render(CGRect(x: x(size), y: y - size.height / 2, width: size.width, height: size.height), offered, &pass)
-            return size
-        }
-        func pane(_ id: UInt32, _ place: CGRect) {
-            // On the glass of a sheet, a second pane would show nothing behind it.
-            if environment.isInSheet {
-                pass.add(id, "view", place, ["background": .string(Color.raised.resolved(in: environment).css), "borderRadius": .number(Double(row / 2)), "squircleN": .number(2), "touchEnabled": .bool(false)])
-                return
-            }
-            guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { return }
-            pass.add(id, "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(row / 2)), "squircleN": .number(2), "touchEnabled": .bool(false)]) { a, _ in a })
-        }
         let low = traits.items.filter { $0.placement.side == lowSide }
         for (index, entry) in low.enumerated() {
-            _ = put(entry.item, x: { frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(low.count) - $0.width / 2 }, y: frame.maxY - row / 2)
+            _ = put(entry.item, x: { frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(low.count) - $0.width / 2 }, y: frame.maxY - row / 2, &pass)
         }
         guard top > 0 else { return }
         if let paint = traits.background {
@@ -280,11 +264,17 @@ private struct BarredView<Content: View>: ContainerView {
             content.draw(Path(CGRect(x: 0, y: 0, width: frame.width, height: frame.minY + top - above)), paint, CGRect(x: frame.minX, y: above, width: frame.width, height: frame.minY + top - above), &pass, purpose: "bar")
         }
 
+        pass.add(content.elementID("navigation bar"), "view", CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: top), ["accessibilityCategory": .string("navigation-bar")]) {
+            showBar(content, traits, back, CGSize(width: frame.width, height: top), &$0)
+        }
+    }
+    private func showBar(_ content: LayoutItem, _ traits: BarTraits, _ back: (() -> Void)?, _ size: CGSize, _ pass: inout RenderPass) {
+        let frame = CGRect(origin: .zero, size: size), top = size.height, environment = node.environment
         let line = frame.minY + overhead + row / 2
         var left = frame.minX + margin, right = frame.maxX - margin
         if let back {
             let place = CGRect(x: left, y: line - row / 2, width: row, height: row), icon = CGRect(x: 10, y: 10, width: 24, height: 24)
-            pane(content.elementID("back pane"), place)
+            pane(content.elementID("back pane"), place, &pass)
             pass.add(content.elementID("back"), "view", place, ["accessibilityCategory": .string("button"), "accessibilityLabel": .string(environment.locale.identifier.hasPrefix("zh") ? "返回" : "Back")],
                      handlers: ["onTap": { _ in back() }]) {
                 $0.add(content.elementID("back icon"), "shape", icon, [
@@ -294,10 +284,10 @@ private struct BarredView<Content: View>: ContainerView {
             }
             left = place.maxX + 8
         }
-        for (_, item) in traits.items.filter({ $0.placement.side == .leading }) { left += put(item, x: { _ in left }, y: line, onGlass: true).width + 8 }
-        for (_, item) in traits.items.filter({ $0.placement.side == .trailing }).reversed() { right -= put(item, x: { right - $0.width }, y: line, onGlass: true).width + 8 }
+        for (_, item) in traits.items.filter({ $0.placement.side == .leading }) { left += put(item, x: { _ in left }, y: line, onGlass: true, &pass).width + 8 }
+        for (_, item) in traits.items.filter({ $0.placement.side == .trailing }).reversed() { right -= put(item, x: { right - $0.width }, y: line, onGlass: true, &pass).width + 8 }
         let principal = traits.items.filter { $0.placement.side == .middle }
-        for (_, item) in principal { _ = put(item, x: { frame.midX - $0.width / 2 }, y: line) }
+        for (_, item) in principal { _ = put(item, x: { frame.midX - $0.width / 2 }, y: line, &pass) }
 
         guard let title = traits.title, !title.isEmpty else { return }
         func label(_ font: Font, _ purpose: String, _ place: (TextMeasure) -> CGRect) {
@@ -318,5 +308,22 @@ private struct BarredView<Content: View>: ContainerView {
                 CGRect(x: frame.minX + margin, y: frame.minY + bar + (largeTitle - measure.size.height) / 2, width: min(measure.size.width, max(frame.width - 2 * margin, 0)), height: measure.size.height)
             }
         }
+    }
+    private func put(_ entry: LayoutItem, x: (CGSize) -> CGFloat, y: CGFloat, onGlass: Bool = false, _ pass: inout RenderPass) -> CGSize {
+        let offered = ProposedViewSize(width: nil, height: row), size = entry.measure(offered)
+        guard size.width > 0 else { return .zero }
+        if onGlass { pane(entry.elementID("pane"), CGRect(x: x(size), y: y - row / 2, width: size.width, height: row), &pass) }
+        entry.render(CGRect(x: x(size), y: y - size.height / 2, width: size.width, height: size.height), offered, &pass)
+        return size
+    }
+    private func pane(_ id: UInt32, _ place: CGRect, _ pass: inout RenderPass) {
+        let environment = node.environment
+        // On the glass of a sheet, a second pane would show nothing behind it.
+        if environment.isInSheet {
+            pass.add(id, "view", place, ["background": .string(Color.raised.resolved(in: environment).css), "borderRadius": .number(Double(row / 2)), "squircleN": .number(2), "touchEnabled": .bool(false)])
+            return
+        }
+        guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { return }
+        pass.add(id, "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(row / 2)), "squircleN": .number(2), "touchEnabled": .bool(false)]) { a, _ in a })
     }
 }

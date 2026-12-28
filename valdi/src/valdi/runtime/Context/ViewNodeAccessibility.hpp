@@ -21,6 +21,14 @@ enum AccessibilityCategory {
     AccessibilityCategoryCheckBox = 9,
     AccessibilityCategoryRadio = 10,
     AccessibilityCategoryKeyboardKey = 11,
+    // Containers: what is in them is navigated on its own, and belongs together.
+    AccessibilityCategoryRadioGroup = 12,
+    AccessibilityCategoryTabList = 13,
+    AccessibilityCategoryDialog = 14,
+    AccessibilityCategoryAlert = 15,
+    AccessibilityCategoryNavigationBar = 16,
+    AccessibilityCategoryList = 17,
+    AccessibilityCategoryScroll = 18,
 };
 
 /**

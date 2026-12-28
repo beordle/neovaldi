@@ -87,6 +87,18 @@ import Testing
         #expect(screen.boxes(.card)[0].maxY < 760)
     }
 
+    @Test func aChoiceInAMenuInsideAMenuClosesBoth() {
+        struct Choices: View {
+            @State var done = "nothing"
+            var body: some View { Menu { Menu("inner") { Button("choice") { done = "choice" } }; Button("other") {} } label: { Text(verbatim: "menu \(done)") } }
+        }
+        let screen = Screen { Choices() }
+        screen.send("onTap", to: "menu nothing")
+        screen.send("onTap", to: "inner")
+        screen.send("onTap", to: "choice")
+        #expect(screen.texts == ["menu choice"])
+    }
+
     @Test func aPickerIsAMenuByDefault() {
         struct Parent: View {
             @State var kind = "PLA"

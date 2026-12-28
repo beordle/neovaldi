@@ -126,6 +126,9 @@ import Testing
             }
         }
         #expect(found { Button("a") {}.accessibilityIdentifier("x") } == ["button x -"])
+        // What is in a button is the button.
+        #expect(found { Button {} label: { HStack { Text(verbatim: "a").accessibilityIdentifier("x") } } } == ["button x -"])
+        #expect(found { Form { DisclosureGroup { Text(verbatim: "b") } label: { Text(verbatim: "a").accessibilityIdentifier("x") } } } == ["button x -"])
         #expect(found { Button("a") {}.padding(4).disabled(true).accessibilityIdentifier("x").accessibilityValue("ready") } == ["button x ready off"])
         #expect(found { Text(verbatim: "a").padding(4).background(Color.red).accessibilityIdentifier("x").accessibilityValue("3") } == ["label x 3"])
         #expect(found { TextField("a", text: .constant("")).accessibilityIdentifier("x") } == ["textfield x -"])
@@ -137,5 +140,9 @@ import Testing
         // Around several, and each of those by its own.
         #expect(Set(found { VStack { Button("a") {}.accessibilityIdentifier("a"); Button("b") {}.accessibilityIdentifier("b") }.accessibilityIdentifier("both") })
             == ["view both -", "button a -", "button b -"])
+        // What it is in says what it is.
+        let containers = Screen { NavigationStack { Form { Button("a") {} }.navigationTitle("t") } }.all.compactMap { $0.attributes["accessibilityCategory"] as? String }
+        #expect(containers.contains("list") && containers.contains("navigation-bar") && !containers.contains("scroll"))
+        #expect(Screen { ScrollView { Text(verbatim: "a") } }.all.contains { $0.attributes["accessibilityCategory"] as? String == "scroll" })
     }
 }

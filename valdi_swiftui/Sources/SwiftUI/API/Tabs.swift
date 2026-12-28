@@ -181,7 +181,7 @@ private struct TabStack: ContainerView {
         let items = node.content.items, width = min(each * CGFloat(items.count), frame.width - 2 * margin), one = (width - 2 * (inset + reach)) / CGFloat(items.count)
         let bar = CGRect(x: frame.midX - width / 2, y: isAbove ? frame.minY + margin / 4 : end - height, width: width, height: height)
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { return }
-        pass.add(elementID("tabs"), "LiquidGlassView", bar, glass.attributes.merging(["borderRadius": .number(Double(height / 2)), "squircleN": .number(2)]) { a, _ in a },
+        pass.add(elementID("tabs"), "LiquidGlassView", bar, glass.attributes.merging(["borderRadius": .number(Double(height / 2)), "squircleN": .number(2), "accessibilityCategory": .string("tab-list")]) { a, _ in a },
                  // What lies between the tabs is the bar's, not the page's behind it.
                  handlers: ["onTap": { _ in }]) { inside in
             if let index = items.firstIndex(where: { $0 === chosen }) {

@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "UIKit", targets: ["UIKit"]),
         .library(name: "SceneKit", targets: ["SceneKit"]),
         .library(name: "NeoValdiHost", targets: ["NeoValdiHost"]),
+        .library(name: "XCUITest", targets: ["XCUITest"]),
     ],
     dependencies: [.package(url: "https://github.com/OpenCombine/OpenCombine", from: "0.14.0"), .package(path: "web_system")],
     targets: [
@@ -35,6 +36,9 @@ let package = Package(
         .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi", .product(name: "WebTasks", package: "web_system", condition: .when(platforms: [.wasi]))],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "Demo", dependencies: ["NeoValdiHost", "SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // UI tests of an app on its web page, where Apple's XCUITest does not exist. Runs beside the browser, not in it.
+        .target(name: "XCUITest", swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "XCUITestTests", dependencies: ["XCUITest"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]

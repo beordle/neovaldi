@@ -116,7 +116,7 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
         switch presentation.kind {
         case .cover:
             let offered = ProposedViewSize(area.size), size = content.measure(offered)
-            pass.add(elementID("cover"), "view", window, ["background": .string(Color.background.resolved(in: environment).css)], handlers: ["onTap": { _ in }],
+            pass.add(elementID("cover"), "view", window, ["background": .string(Color.background.resolved(in: environment).css), "accessibilityCategory": .string("dialog")], handlers: ["onTap": { _ in }],
                      entering: ["translationY": .number(Double(window.height))]) { cover in
                 cover.safeArea = SafeArea(inner: area.offsetBy(dx: -window.minX, dy: -window.minY), outer: CGRect(origin: .zero, size: window.size))
                 content.render(CGRect(x: area.midX - window.minX - size.width / 2, y: area.midY - window.minY - size.height / 2, width: size.width, height: size.height), offered, &cover)
@@ -172,6 +172,11 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
         let size = content.measure(offered)
         var look: [String: AttributeValue] = ["background": .string(background.resolved(in: environment).css)]
         if let opacity = glass { look = GlassPaint(tint: background.opacity(opacity).resolved(in: environment), blur: 4, bevel: opacity < 1 ? 10 : 0, refraction: opacity < 1 ? 10 : 0, rim: opacity < 1 ? 0.6 : 0).attributes }
+        switch presentation.kind {
+        case .alert: look["accessibilityCategory"] = .string("alert")
+        case .sheet, .cover: look["accessibilityCategory"] = .string("dialog")
+        case .menu: look["accessibilityNavigation"] = .string("group")
+        }
         look.merge(["borderRadius": .number(Double(corner)), "slowClipping": .bool(true)]) { _, own in own }
         pass.add(elementID("card"), glass != nil ? "LiquidGlassView" : "view", frame, look, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
             let width = offered.width ?? size.width

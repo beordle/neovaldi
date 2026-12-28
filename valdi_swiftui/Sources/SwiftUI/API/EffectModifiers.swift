@@ -57,6 +57,8 @@ struct EffectModifier: PrimitiveModifier, Equatable {
             if attributes["accessibilityCategory"] != nil, attributes["accessibilityLabel"] == nil, let name = pass.elements.last?.controlName {
                 pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(name)
             }
+            // What is in a control is read as the control, so what the app calls that is what it calls this.
+            if let identifier = pass.elements[pass.elements.count - 1].takeInnerIdentifier() { pass.elements[pass.elements.count - 1].attributes["accessibilityId"] = identifier }
         }
     }
 }

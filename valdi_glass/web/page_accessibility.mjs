@@ -17,11 +17,16 @@
 
 // The values of host::AccessibilityRole.
 const ROLE_VIEW = 1, ROLE_TEXT = 2, ROLE_BUTTON = 3, ROLE_IMAGE = 4, ROLE_IMAGE_BUTTON = 5, ROLE_INPUT = 6,
-  ROLE_HEADER = 7, ROLE_LINK = 8, ROLE_CHECKBOX = 9, ROLE_RADIO = 10, ROLE_KEY = 11, ROLE_SLIDER = 12;
+  ROLE_HEADER = 7, ROLE_LINK = 8, ROLE_CHECKBOX = 9, ROLE_RADIO = 10, ROLE_KEY = 11,
+  ROLE_RADIO_GROUP = 12, ROLE_TAB_LIST = 13, ROLE_DIALOG = 14, ROLE_ALERT = 15,
+  ROLE_NAVIGATION_BAR = 16, ROLE_LIST = 17, ROLE_SCROLL = 18, ROLE_SLIDER = 100;
+// A tab list is one of buttons, which is what ARIA calls a navigation: its own `tablist` wants panels beside it.
+const CONTAINERS = { [ROLE_VIEW]: 'group', [ROLE_RADIO_GROUP]: 'radiogroup', [ROLE_TAB_LIST]: 'navigation', [ROLE_DIALOG]: 'dialog', [ROLE_ALERT]: 'alertdialog',
+  [ROLE_NAVIGATION_BAR]: 'banner', [ROLE_LIST]: 'list', [ROLE_SCROLL]: 'region' };
 // The bits of a node's flags, and the positions of its fields; see writeAccessibilityJson in
 // valdi_backend/wasm/neovaldi_wasm_host.cpp.
-const FLAG_DISABLED = 1, FLAG_SELECTED = 2, FLAG_LIVE = 4, FLAG_FOCUSABLE = 8;
-const ID = 0, ROLE = 1, FLAGS = 2, X = 3, Y = 4, WIDTH = 5, HEIGHT = 6, LABEL = 7, VALUE = 8, HINT = 9, IDENTIFIER = 10;
+const FLAG_DISABLED = 1, FLAG_SELECTED = 2, FLAG_LIVE = 4, FLAG_FOCUSABLE = 8, FLAG_HITTABLE = 16;
+const ID = 0, ROLE = 1, FLAGS = 2, X = 3, Y = 4, WIDTH = 5, HEIGHT = 6, LABEL = 7, VALUE = 8, HINT = 9, IDENTIFIER = 10, CONTAINER = 11;
 
 const isPressed = (role) => role === ROLE_BUTTON || role === ROLE_IMAGE_BUTTON || role === ROLE_KEY || role === ROLE_LINK;
 
@@ -65,9 +70,16 @@ function createElement(role) {
       el.setAttribute('role', 'img');
       return el;
     }
-    case ROLE_VIEW: {
+    case ROLE_VIEW:
+    case ROLE_RADIO_GROUP:
+    case ROLE_TAB_LIST:
+    case ROLE_DIALOG:
+    case ROLE_ALERT:
+    case ROLE_NAVIGATION_BAR:
+    case ROLE_LIST:
+    case ROLE_SCROLL: {
       const el = document.createElement('div');
-      el.setAttribute('role', 'group');
+      el.setAttribute('role', CONTAINERS[role]);
       return el;
     }
     default:
@@ -96,13 +108,15 @@ function updateElement(el, node, previous) {
     }
   }
   if (previous && previous[FLAGS] === flags && previous[LABEL] === node[LABEL] && previous[VALUE] === node[VALUE] &&
-      previous[HINT] === node[HINT] && previous[IDENTIFIER] === node[IDENTIFIER]) {
+      previous[HINT] === node[HINT] && previous[IDENTIFIER] === node[IDENTIFIER] && previous[CONTAINER] === node[CONTAINER]) {
     return;
   }
   // For tests, which find an element by what the app calls it and read its value as the app gave it:
   // to a screen reader a value and a hint are one description.
   setAttribute(el, 'data-testid', node[IDENTIFIER]);
   setAttribute(el, 'data-value', node[VALUE]);
+  setAttribute(el, 'data-container', node[CONTAINER] ? String(node[CONTAINER]) : null);
+  setAttribute(el, 'data-hittable', (flags & FLAG_HITTABLE) !== 0 ? 'true' : null);
   const interactive = el.tagName === 'BUTTON' || el.tagName === 'INPUT' || role === ROLE_SLIDER;
   const selected = (flags & FLAG_SELECTED) !== 0;
   if (role === ROLE_TEXT || role === ROLE_HEADER) {
@@ -197,6 +211,7 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       if (!entry) {
         const el = createElement(node[ROLE]);
         el.setAttribute('data-node', String(id));
+        el.id = `accessibility-${id}`;
         entry = { el, node: null };
         shown.set(id, entry);
       }
@@ -206,6 +221,12 @@ export function createAccessibilityMirror({ mod, root, textInput }) {
       if (root.children[position] !== entry.el) root.insertBefore(entry.el, root.children[position] || null);
       position++;
     }
+    // The mirror is flat; a container says which elements are in it.
+    const inside = new Map();
+    for (const node of nodes) {
+      if (node[CONTAINER]) inside.set(node[CONTAINER], [...(inside.get(node[CONTAINER]) ?? []), `accessibility-${node[ID]}`]);
+    }
+    for (const [id, entry] of shown) setAttribute(entry.el, 'aria-owns', inside.get(id)?.join(' '));
     for (const [id, entry] of shown) {
       if (!seen.has(id)) {
         entry.el.remove();

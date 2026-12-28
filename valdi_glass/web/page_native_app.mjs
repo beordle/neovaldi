@@ -2,8 +2,12 @@
 // module of its own, such as a SwiftUI app (valdi_swiftui). The two modules have a memory each;
 // what goes between them is copied here.
 //
-//   loadNativeApp({ mod, rhi }, url, list) -> Promise<app>    `mod` is the engine, not yet initialised, and `rhi`
-//                          the compositor; `list` names the app's files, empty for none
+//   loadNativeApp({ mod, rhi }, url, list, extension) -> Promise<app>    `mod` is the engine, not yet initialised, and `rhi`
+//                          the compositor; `list` names the app's files, empty for none.
+//                          `extension` is a module of the app's own for what its program imports beyond the engine and
+//                          the system, empty for none. Its default export gets { files, text, give, exports }: the app's
+//                          files, a text at an address of the program, `give(text, use)` to lend it one, and what it
+//                          exports; and returns { module: { name: function } }.
 //   app.start(viewport)    initialises the engine for the app and shows it; throws when it cannot
 //   app.beforeFrame(viewport)  tells the app of a new size and has it bring its elements up to date
 
@@ -17,7 +21,7 @@ const PROGRAM = '/app/app';
 const ENVIRONMENT = { HOME: '/home', TMPDIR: '/tmp' };
 
 /** What a Swift module asks of its system: a clock, random numbers, somewhere to write, and files. */
-function wasiImports(memory, files) {
+function wasiImports(memory, files, options) {
   const NOT_SUPPORTED = 52;
   const view = () => new DataView(memory().buffer);
   const lines = { 1: '', 2: '' };
@@ -44,7 +48,7 @@ function wasiImports(memory, files) {
   }
   const functions = {
     ...onFiles,
-    ...stringList('args', [PROGRAM]),
+    ...stringList('args', [PROGRAM, ...options]),
     ...stringList('environ', Object.entries(ENVIRONMENT).map(([name, value]) => `${name}=${value}`)),
     clock_res_get(clock, out) { view().setBigUint64(out, 1000n, true); return 0; },
     clock_time_get(clock, precision, out) {
@@ -197,7 +201,7 @@ async function deliver(list, files) {
   }));
 }
 
-export async function loadNativeApp({ mod, rhi }, url, list) {
+export async function loadNativeApp({ mod, rhi }, url, list, extension) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`App fetch failed: ${url} (${response.status})`);
   const module = await WebAssembly.compileStreaming(response);
@@ -208,6 +212,10 @@ export async function loadNativeApp({ mod, rhi }, url, list) {
   files.makeDirectory(ENVIRONMENT.HOME);
   writePreferences(files);
   if (list) await deliver(list, files);
+  // A test starts the app with options and with files of its own, and can take over what the app keeps.
+  if (window.__neovaldiHooks) window.__neovaldiHooks.appKept = () => files.list(ENVIRONMENT.HOME).map((path) => [path, files.read(path)]);
+  const { options = [], contents = {} } = window.__neovaldiHooks?.appLaunch ?? {};
+  for (const [path, content] of Object.entries(contents)) files.write(path, Uint8Array.from(atob(content), (letter) => letter.charCodeAt(0)));
   const bytes = (at, size) => new Uint8Array(app.memory.buffer, at, size);
   const text = (at, size) => new TextDecoder().decode(bytes(at, size));
   // Puts what the user hands in where the app can read it, each in a folder of its own: they may have the same name.
@@ -293,10 +301,14 @@ export async function loadNativeApp({ mod, rhi }, url, list) {
     },
   };
 
-  const wasi = wasiImports(() => app.memory, files);
+  const wasi = wasiImports(() => app.memory, files, options);
   const imports = { neovaldi: engine, web_system: system, wasi_snapshot_preview1: {} };
   for (const { module: from, name } of WebAssembly.Module.imports(module)) {
     if (from === 'wasi_snapshot_preview1') imports[from][name] = wasi[name];
+  }
+  if (extension) {
+    const { default: own } = await import(new URL(extension, document.baseURI).href);
+    Object.assign(imports, own({ files, text, give, exports: () => app }));
   }
   app = (await WebAssembly.instantiate(module, imports)).exports;
   app._initialize?.();

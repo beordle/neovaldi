@@ -192,7 +192,7 @@ bool isTextInputClass(const Valdi::StringBox& className) {
 
 AccessibilityRole roleOf(Valdi::ViewNode& node) {
     const auto category = node.getAccessibilityCategory();
-    if (category < Valdi::AccessibilityCategoryView || category > Valdi::AccessibilityCategoryKeyboardKey) {
+    if (category < Valdi::AccessibilityCategoryView || category > Valdi::AccessibilityCategoryScroll) {
         return AccessibilityRole::View;
     }
     if (category == Valdi::AccessibilityCategoryInput && !isTextInputClass(node.getViewClassName())) {
@@ -1965,7 +1965,7 @@ struct AccessibilityWalk {
         return reached;
     }
 
-    void walk(Valdi::ViewNode& parent) {
+    void walk(Valdi::ViewNode& parent, int32_t container = 0) {
         for (auto* child : parent.getAccessibilityChildrenRecursive()) {
             if (out.size() >= kMaxAccessibilityNodes) {
                 return;
@@ -1974,10 +1974,10 @@ struct AccessibilityWalk {
                 // An element with an id is in the runtime's tree even then, for automation.
                 continue;
             }
-            emit(*child);
+            const bool isShown = emit(*child, container);
             // A group's children are its own to hand out; a passthrough's came with it.
             if (child->isAccessibilityContainer() && !child->isAccessibilityPassthrough()) {
-                walk(*child);
+                walk(*child, isShown ? static_cast<int32_t>(child->getRawId()) : container);
             }
         }
     }
@@ -2010,8 +2010,10 @@ struct AccessibilityWalk {
         }
     }
 
-    void emit(Valdi::ViewNode& node) {
+    // Whether `node` is an element of the tree: it is then added to it.
+    bool emit(Valdi::ViewNode& node, int32_t container) {
         AccessibilityNode entry;
+        entry.container = container;
         entry.role = roleOf(node);
         entry.label = node.getAccessibilityLabel().slowToString();
         entry.value = node.getAccessibilityValue().slowToString();
@@ -2023,16 +2025,17 @@ struct AccessibilityWalk {
         entry.identifier = node.getAccessibilityId().slowToString();
         if (entry.role == AccessibilityRole::View && entry.label.empty() && entry.identifier.empty()) {
             // Nothing to say, nothing to press and nobody who asks for it: structure only.
-            return;
+            return false;
         }
         const auto frame = node.computeVisualFrameInRoot();
         const bool interactive = isInteractiveRole(entry.role);
         const bool onSurface = clippedTo(frame, surfaceWidth, surfaceHeight).width > 0.0f &&
                                clippedTo(frame, surfaceWidth, surfaceHeight).height > 0.0f;
-        const bool reached = interactive ? (touched(node, frame) || scrollReaches(node)) : onSurface;
+        entry.hittable = interactive ? touched(node, frame) : onSurface;
+        const bool reached = entry.hittable || (interactive && scrollReaches(node));
         if (!reached) {
             // Not there for anyone: under a modal surface, off the edge.
-            return;
+            return false;
         }
         if (interactive && entry.label.empty()) {
             appendContent(node, entry.label, 0);
@@ -2051,6 +2054,7 @@ struct AccessibilityWalk {
         entry.width = frame.width;
         entry.height = frame.height;
         out.push_back(std::move(entry));
+        return true;
     }
 };
 

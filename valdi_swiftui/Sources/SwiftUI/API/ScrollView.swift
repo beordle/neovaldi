@@ -4,6 +4,8 @@ public struct ScrollView<Content: View>: ContainerView {
     let axes: Axis.Set
     let showsIndicators: Bool
     let content: VStack<Content>
+    /// The rows of a list or a form.
+    var isList = false
     nonisolated public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) {
         self.axes = axes
         self.showsIndicators = showsIndicators
@@ -42,7 +44,7 @@ public struct ScrollView<Content: View>: ContainerView {
         document.elements[0].attributes["position"] = .string("relative")
         (lastSize, lastContent) = (frame.size, size)
         var attributes: [String: AttributeValue] = [
-            "horizontal": .bool(!node.view.axes.contains(.vertical)),
+            "horizontal": .bool(!node.view.axes.contains(.vertical)), "accessibilityCategory": .string(node.view.isList ? "list" : "scroll"),
             "showsVerticalScrollIndicator": .bool(node.view.showsIndicators), "showsHorizontalScrollIndicator": .bool(node.view.showsIndicators),
         ]
         if let reader = node.environment.scrollReader {

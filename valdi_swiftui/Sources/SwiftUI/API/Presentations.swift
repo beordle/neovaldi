@@ -225,13 +225,15 @@ struct MenuAnchor<Label: View, Rows: View>: View {
     @ViewBuilder let rows: () -> Rows
     @State private var place: CGRect?
     @Environment(\.isEnabled) private var isEnabled
+    /// In a menu, what closes that menu: a choice in a menu inside it closes both.
+    @Environment(\.afterButton) private var closeOuter
     var body: some View {
         let close = { withAnimation(.snappy(duration: 0.2)) { place = nil } }
         let open: Element.Handler = { event in withAnimation(.snappy(duration: 0.2)) { place = event.place } }
         PresentingView(content: anchor(open),
                        presentation: place.map { place in
             Presentation(kind: .menu(place), view: ScrollView { RowStack(content: rows()) }.buttonStyle(RowButtonStyle(alignment: .leading))
-                .environment(\.afterButton, close).environment(\.isInMenu, true), dismiss: close)
+                .environment(\.afterButton, { close(); closeOuter() }).environment(\.isInMenu, true), dismiss: close)
         })
     }
 }

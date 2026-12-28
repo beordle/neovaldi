@@ -80,14 +80,17 @@ struct GestureModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { GestureItem(self, inner, node) }
 }
 @MainActor private final class GestureItem: ModifierItem<GestureModifier> {
+    /// What is out of use does nothing, but still keeps a touch from what lies behind it. What it is in still hears a tap.
+    private static let outOfUse: [String: Element.Handler] = ["onTouch": { _ in }]
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        wrap(frame, proposal, &pass, [:], handlers: node.environment.isEnabled ? modifier.handlers().mapValues { handler in
+        let handlers = modifier.handlers()
+        wrap(frame, proposal, &pass, [:], handlers: node.environment.isEnabled ? handlers.mapValues { handler in
             { event in
                 var event = event
                 event.size = frame.size
                 handler(event)
             }
-        } : [:])
+        } : handlers.isEmpty ? [:] : Self.outOfUse)
     }
 }
 

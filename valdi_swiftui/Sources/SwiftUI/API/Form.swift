@@ -24,7 +24,12 @@ private struct GroupedRows<Content: View>: View {
     let content: Content
     @Environment(\.listIsGrouped) private var isGrouped
     var body: some View {
-        ScrollView { SectionStack(content: content).environment(\.isInForm, true) }.background(isGrouped ? Color.groupedBackground : Color.background)
+        rows.background(isGrouped ? Color.groupedBackground : Color.background)
+    }
+    private var rows: some View {
+        var scroll = ScrollView { SectionStack(content: content).environment(\.isInForm, true) }
+        scroll.isList = true
+        return scroll
     }
 }
 

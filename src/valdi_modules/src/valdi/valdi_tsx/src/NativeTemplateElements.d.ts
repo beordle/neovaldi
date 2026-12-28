@@ -2606,7 +2606,14 @@ export type LayoutAccessibilityCategory =
   | 'link'
   | 'checkbox'
   | 'radio'
-  | 'keyboard-key';
+  | 'keyboard-key'
+  | 'radio-group'
+  | 'tab-list'
+  | 'dialog'
+  | 'alert'
+  | 'navigation-bar'
+  | 'list'
+  | 'scroll';
 export type LayoutAccessibilityNavigation = 'auto' | 'passthrough' | 'leaf' | 'cover' | 'group' | 'ignored';
 export type LayoutAccessibilityPriority = number | AccessibilityPriority;
 

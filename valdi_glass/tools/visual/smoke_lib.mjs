@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
+export const { chromium } = createRequire(import.meta.url)('playwright');
 
 /** Chromium with WebGPU on SwiftShader: no GPU is needed, and every frame is slow. */
 export const CHROMIUM_ARGS = [
@@ -198,9 +198,13 @@ export class Session {
   /**
    * With `frameMs`, the page's time goes by its frames, each at most that long, so that nothing is
    * over before it could be seen however long a frame takes to draw. What is waited for is then
-   * waited for by the page's time too.
+   * waited for by the page's time too. `appLaunch` ({ options, contents }) is what an app that
+   * brings its own program is started with. Without `settles` it does not wait for the page to
+   * come to rest. `prepare(page)` is done before the page loads. With
+   * `drawsOnlyWhenAsked` the page draws nothing until draw(): the elements are where they would be,
+   * and its frames come as fast as on a real GPU.
    */
-  static async open(browser, baseUrl, viewport, { outDir, query = '', settleName, frameMs } = {}) {
+  static async open(browser, baseUrl, viewport, { outDir, query = '', settleName, frameMs, appLaunch, settles = true, prepare, drawsOnlyWhenAsked = false } = {}) {
     const context = await browser.newContext({
       viewport: { width: viewport.width, height: viewport.height },
       deviceScaleFactor: 1,
@@ -208,9 +212,27 @@ export class Session {
       locale: viewport.locale,
     });
     // The engine itself, for the steps that put a touch in from inside the page (touchesInPage).
-    await context.addInitScript(() => {
-      window.__neovaldiHooks = { engineLoaded({ mod }) { window.__smokeEngine = mod; } };
-    });
+    await context.addInitScript(([launch, drawsOnlyWhenAsked]) => {
+      const engineLoaded = ({ mod, rhi }) => {
+        window.__smokeEngine = mod;
+        if (!drawsOnlyWhenAsked) return;
+        const render = rhi.renderWasmScene.bind(rhi);
+        let drawn = null;
+        rhi.renderWasmScene = (...scene) => {
+          if (drawn === null) return;
+          render(...scene);
+          drawn();
+          drawn = null;
+        };
+        // What the engine handed out meanwhile was not shown: it comes again, with all its pictures.
+        window.__smokeDraw = () => new Promise(resolve => {
+          drawn = resolve;
+          mod._neovaldi_invalidate_presentation();
+          mod.requestFrame();
+        });
+      };
+      window.__neovaldiHooks = { engineLoaded, appLaunch: launch };
+    }, [appLaunch, drawsOnlyWhenAsked]);
     if (frameMs !== undefined) {
       await context.addInitScript(runByFrames, frameMs);
     }
@@ -220,12 +242,13 @@ export class Session {
     session.byFrames = frameMs !== undefined;
     page.on('console', message => session.logs.push({ type: message.type(), text: message.text() }));
     page.on('pageerror', error => session.logs.push({ type: 'pageerror', text: String(error) }));
+    await prepare?.(page);
     await page.goto(`${baseUrl.replace(/\/$/, '')}/index.html${query ? `?${query}` : ''}`);
     // The frame statistics change every frame; no picture with them in it ever comes to rest.
     await page.addStyleTag({ content: '#telemetry{opacity:0 !important}' });
     // The mirror has elements once the engine has run its first frames.
     await session.waitFor(async () => (await session.tree()).length > 0, 90000, 500, 'the page to draw its first frame');
-    await session.settle(settleName, { atLeastMs: 4000 });
+    if (settles) await session.settle(settleName, { atLeastMs: 4000 });
     return session;
   }
 
@@ -267,6 +290,7 @@ export class Session {
           tag: el.tagName.toLowerCase(),
           id: el.dataset.testid ?? '',
           givenValue: el.dataset.value ?? '',
+          node: el.dataset.node, container: el.dataset.container, hittable: el.dataset.hittable === 'true',
           role: el.getAttribute('role') ?? (el.tagName === 'BUTTON' ? 'button' : el.tagName === 'INPUT' ? 'textbox' : 'text'),
           name: el.getAttribute('aria-label') ?? el.textContent ?? '',
           value: el.value ?? '',
@@ -454,14 +478,19 @@ export class Session {
     }, events);
   }
 
-  /** Turns the wheel by `dy` over a point. The page takes a wheel in a touch viewport too. */
-  async wheel(x, y, dy) {
+  /** Turns the wheel by `dy`, and sideways by `dx`, over a point. The page takes a wheel in a touch viewport too. */
+  async wheel(x, y, dy, dx = 0) {
     await this.page.mouse.move(x, y);
-    await this.page.mouse.wheel(0, dy);
+    await this.page.mouse.wheel(dx, dy);
     await this.parkMouse();
   }
 
   // --- Screenshots ---
+
+  /** Has a page that `drawsOnlyWhenAsked` draw what it shows now. */
+  async draw() {
+    await this.page.evaluate(() => window.__smokeDraw());
+  }
 
   /** A screenshot now, decoded; written to `name`.png if a name and an output directory are given. */
   async shot(name) {

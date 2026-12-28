@@ -6,7 +6,7 @@
 namespace Valdi {
 
 AccessibilityAttributes::AccessibilityAttributes(AttributeIds& attributeIds) : _attributeIds(attributeIds) {
-    FlatMap<StringBox, int> accessibilityCategoryMap(12);
+    FlatMap<StringBox, int> accessibilityCategoryMap(19);
     FlatMap<StringBox, int> accessibilityNavigationMap(6);
 
     accessibilityCategoryMap[STRING_LITERAL("auto")] = AccessibilityCategoryAuto;
@@ -21,6 +21,13 @@ AccessibilityAttributes::AccessibilityAttributes(AttributeIds& attributeIds) : _
     accessibilityCategoryMap[STRING_LITERAL("checkbox")] = AccessibilityCategoryCheckBox;
     accessibilityCategoryMap[STRING_LITERAL("radio")] = AccessibilityCategoryRadio;
     accessibilityCategoryMap[STRING_LITERAL("keyboard-key")] = AccessibilityCategoryKeyboardKey;
+    accessibilityCategoryMap[STRING_LITERAL("radio-group")] = AccessibilityCategoryRadioGroup;
+    accessibilityCategoryMap[STRING_LITERAL("tab-list")] = AccessibilityCategoryTabList;
+    accessibilityCategoryMap[STRING_LITERAL("dialog")] = AccessibilityCategoryDialog;
+    accessibilityCategoryMap[STRING_LITERAL("alert")] = AccessibilityCategoryAlert;
+    accessibilityCategoryMap[STRING_LITERAL("navigation-bar")] = AccessibilityCategoryNavigationBar;
+    accessibilityCategoryMap[STRING_LITERAL("list")] = AccessibilityCategoryList;
+    accessibilityCategoryMap[STRING_LITERAL("scroll")] = AccessibilityCategoryScroll;
 
     accessibilityNavigationMap[STRING_LITERAL("auto")] = AccessibilityNavigationAuto;
     accessibilityNavigationMap[STRING_LITERAL("passthrough")] = AccessibilityNavigationPassthrough;

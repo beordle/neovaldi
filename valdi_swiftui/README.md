@@ -21,6 +21,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
 - **`Sources/SceneKit`**：三维场景：节点、几何体、材质（含着色器片段）、灯、点选、动画、手指转动镜头。它只算出「画哪些网格、用什么参数」，交给 `UIKit/MeshRenderer.swift` 的 `_MeshRenderer`；网页上由 `valdi_glass/web/page_mesh_renderer.mjs` 用 WebGPU 画成一张图，引擎把这张图放在视图的位置。浏览器没有 WebGPU 时三维部分不画。
 - **`Sources/NeoValdiHost`**、**`Sources/CNeoValdi`**：和引擎之间的 C 接口。网页上由 `valdi_glass/web/page_native_app.mjs` 接起来。
 - **`web_system`**：Swift 在网页的 wasm 里缺的系统部分，单独一个包，只在为网页编译时用。`WebTasks` 让 Swift 的任务在网页的事件循环里轮流跑（网页只有一个线程，不许等待）；`Dispatch` 是同一条线程上的 `DispatchQueue`、定时器等，等不到结果的等待会带着说明停下；`FoundationNetworking` 是苹果开源的原版，传输由浏览器的 `fetch` 和 `WebSocket` 来做。检查：`tools/check_web_system.sh`。
+- **`Sources/XCUITest`**：苹果的界面测试接口（`XCUIApplication`、查询、点按、滑动、打字、截图），给没有它的 Linux 用。测试在本机跑，由 `tools/ui_test_page.mjs` 打开 App 的网页，靠无障碍镜像找控件，用真的触摸和键盘操作。
 - **`Sources/Demo`**：示例应用。
 
 ## 用法
@@ -29,6 +30,18 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
 swift test                       # Linux 或 macOS，不需要引擎
 valdi_swiftui/tools/stage_web.sh <输出目录>   # 编 Demo 并放进一份网页，需要 Swift 的 wasm SDK
 ```
+
+### 在网页上跑 App 现有的界面测试
+
+测试目标依赖 `XCUITest`，照常 `import XCTest` 和 `XCUITest`。`UI_TEST_PAGE` 是 App 网页的地址，`NODE_PATH` 要能找到 Playwright；App 用到共享内存时，用 `valdi_glass/tools/serve_webgpu.py --isolated` 提供网页。
+
+```sh
+UI_TEST_PAGE=http://localhost:8794 swift test --filter MyUITests/testOne   # 一次一条：Linux 的 XCTest 失败后停不下一条测试，这里失败就结束进程
+```
+
+- 启动参数、环境变量和测试给的本地文件会带进网页；App 退出时的文件留给下一次启动，和设备上一样。
+- 每次操作前后都等画面停下来：滚动中的列表停下时才报新的位置。
+- 画面只在截图时真画，所以测试不受软件渲染的速度拖累。
 
 App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` 指出清单，App 里从 `Bundle.main` 读。读者的语言在 `UserDefaults` 的 `AppleLanguages` 里。wasm 版的 Foundation 有三处不同：`Bundle.main` 的文字总取英文，要自己选 `.lproj`；列目录时会丢掉 `Localizable.strings` 的最后一个字母，要另放一份 `Localizable.string`；往 `UserDefaults` 里存数组会停下。
 

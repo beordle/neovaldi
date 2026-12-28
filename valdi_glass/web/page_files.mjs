@@ -99,6 +99,17 @@ export class MemoryFiles {
     return node.content.slice();
   }
 
+  /** The paths of all files in a directory, and in those in it. */
+  list(path) {
+    const found = [];
+    const walk = (node, at) => {
+      if (node instanceof Directory) for (const [name, entry] of node.entries) walk(entry, `${at}/${name}`);
+      else found.push(at);
+    };
+    walk(this.#find(path), path);
+    return found;
+  }
+
   wasi(memory) {
     const view = () => new DataView(memory().buffer);
     const bytes = (at, size) => new Uint8Array(memory().buffer, at, size);

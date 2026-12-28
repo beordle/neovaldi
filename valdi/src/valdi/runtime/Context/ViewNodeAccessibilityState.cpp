@@ -64,6 +64,10 @@ AccessibilityNavigation ViewNodeAccessibilityState::getAccessibilityNavigation()
         if (!attributeOpacity.isUndefined() && attributeOpacity.toDouble() <= 0) {
             return AccessibilityNavigationIgnored;
         }
+        // What is in a container is navigated on its own
+        if (getAccessibilityCategory() >= AccessibilityCategoryRadioGroup) {
+            return AccessibilityNavigationGroup;
+        }
         // If the element has a special element category, it's most likely a leaf
         if (getAccessibilityCategory() != AccessibilityCategoryView) {
             return AccessibilityNavigationLeaf;

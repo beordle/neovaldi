@@ -519,8 +519,8 @@ void appendJsonString(std::string& out, const std::string& text) {
 }
 
 // The tree as JSON: an array of nodes in reading order, each an array
-// [id, role, flags, x, y, width, height, label, value, hint, identifier]. `flags` is 1 disabled, 2 selected,
-// 4 live region, 8 focusable. web/page_accessibility.mjs reads it by these positions.
+// [id, role, flags, x, y, width, height, label, value, hint, identifier, container]. `flags` is 1 disabled, 2 selected,
+// 4 live region, 8 focusable, 16 hittable. web/page_accessibility.mjs reads it by these positions.
 void writeAccessibilityJson(const std::vector<host::AccessibilityNode>& nodes, std::string& out) {
     out.clear();
     out.push_back('[');
@@ -528,7 +528,7 @@ void writeAccessibilityJson(const std::vector<host::AccessibilityNode>& nodes, s
     for (size_t i = 0; i < nodes.size(); ++i) {
         const auto& node = nodes[i];
         const int flags = (node.disabled ? 1 : 0) | (node.selected ? 2 : 0) | (node.liveRegion ? 4 : 0) |
-                          (node.focusable ? 8 : 0);
+                          (node.focusable ? 8 : 0) | (node.hittable ? 16 : 0);
         std::snprintf(numbers,
                       sizeof(numbers),
                       "%s[%d,%d,%d,%.1f,%.1f,%.1f,%.1f,",
@@ -548,6 +548,8 @@ void writeAccessibilityJson(const std::vector<host::AccessibilityNode>& nodes, s
         appendJsonString(out, node.hint);
         out.push_back(',');
         appendJsonString(out, node.identifier);
+        out.push_back(',');
+        out += std::to_string(node.container);
         out.push_back(']');
     }
     out.push_back(']');
