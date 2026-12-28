@@ -91,7 +91,7 @@ import Foundation
         let area = CGRect(x: safeArea.leading, y: safeArea.top, width: max(0, size.width - safeArea.leading - safeArea.trailing),
                           height: max(0, size.height - safeArea.top - safeArea.bottom))
         let proposal = ProposedViewSize(area.size), content = item.measure(proposal)
-        let background: Color = colorScheme == .dark ? .black : .white
+        let background: Color = (item.presentationTraits.colorScheme ?? colorScheme) == .dark ? .black : .white
         var pass = RenderPass()
         pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
         pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)]) {

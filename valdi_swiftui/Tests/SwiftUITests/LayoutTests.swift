@@ -29,6 +29,23 @@ import Testing
         #expect(full.boxes(.red).map(\.width) == [172])
     }
 
+    @Test func whatFillsItsStackFillsItInOthersToo() {
+        // The outer stack asks each how much it would take of an endless height.
+        let fill = Color.red.frame(maxWidth: .infinity, maxHeight: .infinity)
+        let box = Color.blue.frame(height: 50)
+        let filled = [CGRect(x: 0, y: 50, width: 200, height: 300)]
+        #expect(Screen { VStack(spacing: 0) { box; HStack(spacing: 0) { fill }; box } }.boxes(.red) == filled)
+        #expect(Screen { VStack(spacing: 0) { box; ZStack(alignment: .bottom) { HStack(spacing: 0) { fill } }; box } }.boxes(.red) == filled)
+        #expect(Screen { VStack(spacing: 0) { box; HStack(alignment: .top) { ZStack { fill } }.overlay { Color.green }; box } }.boxes(.red) == filled)
+    }
+
+    @Test func theWindowLooksAsItsViewPrefers() {
+        let background = { (screen: Screen) in screen.all[0].attributes["background"] as? String }
+        let dark = Screen { Text(verbatim: "a").preferredColorScheme(.dark) }
+        #expect(background(dark) == Color.black.resolved(in: EnvironmentValues()).css)
+        #expect(background(Screen { Text(verbatim: "a").preferredColorScheme(nil) }) == Color.white.resolved(in: EnvironmentValues()).css)
+    }
+
     @Test func aSpacerInAFrameFollowsItsStackToo() {
         let screen = Screen { HStack(spacing: 0) { Color.red.frame(width: 50, height: 20); Spacer().frame(width: 30); Color.blue.frame(width: 50, height: 20) }.background(Color.green) }
         #expect(screen.boxes(.green) == [CGRect(x: 35, y: 190, width: 130, height: 20)])

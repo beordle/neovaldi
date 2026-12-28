@@ -186,6 +186,7 @@ extension View {
     nonisolated public func multilineTextAlignment(_ alignment: TextAlignment) -> some View { environment(\.multilineTextAlignment, alignment) }
     nonisolated public func preferredColorScheme(_ colorScheme: ColorScheme?) -> some View {
         modifier(EnvironmentModifier(value: colorScheme) { if let scheme = $1 { $0.colorScheme = scheme } })
+            .modifier(PresentationTraitsModifier(traits: PresentationTraits(colorScheme: colorScheme)))
     }
     /// A view stays disabled in one that is.
     nonisolated public func disabled(_ disabled: Bool) -> some View {

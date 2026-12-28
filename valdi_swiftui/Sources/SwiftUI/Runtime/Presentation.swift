@@ -181,6 +181,8 @@ struct PresentationTraits {
     var showsIndicator: Bool?
     /// Whether only the app can close it.
     var stays: Bool?
+    /// What the window, or the sheet, is to look like.
+    var colorScheme: ColorScheme?
 }
 public struct PresentationDetent: Hashable, Sendable {
     enum Kind: Hashable, Sendable { case medium, large, height(CGFloat), fraction(CGFloat) }
@@ -206,6 +208,6 @@ struct PresentationTraitsModifier: PrimitiveModifier {
     override var presentationTraits: PresentationTraits {
         let inside = inner.presentationTraits
         return PresentationTraits(detents: modifier.traits.detents ?? inside.detents, showsIndicator: modifier.traits.showsIndicator ?? inside.showsIndicator,
-                                  stays: modifier.traits.stays ?? inside.stays)
+                                  stays: modifier.traits.stays ?? inside.stays, colorScheme: modifier.traits.colorScheme ?? inside.colorScheme)
     }
 }

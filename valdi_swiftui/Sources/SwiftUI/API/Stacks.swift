@@ -154,13 +154,12 @@ public struct ZStack<Content: View>: ContainerView {
         }
 
         let dimensions = items.indices.map { items[$0].dimensions(proposals[$0]) }
-        let guides = dimensions.map { $0.item.guide(alignment, $0) ?? alignment.type.defaultValue(in: $0) }
-        let line = guides.max()!
+        let places = placesOnALine(dimensions.map { $0.item.guide(alignment, $0) ?? alignment.type.defaultValue(in: $0) })
         var result = Arrangement()
         var position: CGFloat = 0
         for index in items.indices {
             let size = dimensions[index].size
-            let cross = line - guides[index]
+            let cross = places[index]
             let origin = axis == .horizontal ? CGPoint(x: position, y: cross) : CGPoint(x: cross, y: position)
             let frame = CGRect(origin: origin, size: size)
             result.children.append((items[index], frame, proposals[index]))

@@ -130,9 +130,8 @@ struct RenderPass {
     private func arrange(_ proposal: ProposedViewSize) -> (size: CGSize, frames: [(LayoutItem, CGRect)]) {
         let all = contents().map { ($0, $0.dimensions(proposal)) }
         guard !all.isEmpty else { return (.zero, []) }
-        let origins = all.map { CGPoint(x: -$1[alignment.horizontal], y: -$1[alignment.vertical]) }
-        let left = origins.map(\.x).min()!, top = origins.map(\.y).min()!
-        let frames = zip(all, origins).map { ($0.0, CGRect(origin: CGPoint(x: $1.x - left, y: $1.y - top), size: $0.1.size)) }
+        let columns = placesOnALine(all.map { $1[alignment.horizontal] }), rows = placesOnALine(all.map { $1[alignment.vertical] })
+        let frames = all.indices.map { (all[$0].0, CGRect(origin: CGPoint(x: columns[$0], y: rows[$0]), size: all[$0].1.size)) }
         return (CGSize(width: frames.map(\.1.maxX).max()!, height: frames.map(\.1.maxY).max()!), frames)
     }
 
@@ -146,6 +145,13 @@ struct RenderPass {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         for (item, place) in arrange(proposal).frames { item.render(place.offsetBy(dx: frame.minX, dy: frame.minY), proposal, &pass) }
     }
+}
+
+/// Where things start that are to meet in their guides, the first of them at 0. Something endless, as when a stack asks how much
+/// its views would take, has its guide endlessly far, and meets another such where it starts.
+func placesOnALine(_ guides: [CGFloat]) -> [CGFloat] {
+    let line = guides.max() ?? 0
+    return guides.map { $0 == line ? 0 : line - $0 }
 }
 
 /// The guide of a container: what those of its children that set one say, on average.
