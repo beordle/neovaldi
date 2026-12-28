@@ -40,7 +40,10 @@ struct SymbolDrawing: Equatable {
         "wind": "wind", "wrench.and.screwdriver": "wrench", "checkmark.seal": "seal", "checkmark.shield": "shieldCheck", "printer.filled.and.paper": "printer",
         "printer.dotmatrix.filled.and.paper": "printer", "square.2.layers.3d.top.filled": "layers", "square.2.layers.3d": "layers",
         "square.stack.3d.down.right": "layers", "square.and.arrow.up.on.square": "share", "square.and.arrow.down.on.square": "download",
-        "exclamationmark.bubble": "chat", "arrow.up.doc": "document",
+        "exclamationmark.bubble": "chat", "arrow.up.doc": "document", "doc.zipper": "archive",
+        "cursorarrow": "cursor", "cursorarrow.and.square.on.square.dashed": "cursor", "scissors": "scissors", "rotate.3d": "rotateCube",
+        "exclamationmark.shield": "shieldAlert", "gauge.with.dots.needle.50percent": "gauge", "hare": "hare", "tortoise": "tortoise",
+        "thermometer.sun": "thermometer", "arrow.down.to.line.compact": "arrowToLine", "square.on.square.intersection.dashed": "duplicate",
     ]
 
 }
