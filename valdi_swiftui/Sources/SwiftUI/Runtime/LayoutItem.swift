@@ -42,8 +42,10 @@ import Foundation
     func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {}
 
     var priority: Double { 0 }
-    /// A `Spacer` takes the axis of the stack it is in.
+    /// Not nil for a `Spacer`: there is no other space around it.
     var spacer: SpacerItem? { nil }
+    /// The stack that this item is in lays out along `axis`: spacers and dividers follow it, also inside of a frame or a padding.
+    func join(stackAlong axis: Axis) {}
     func tag() -> AnyHashable? { nil }
     var presentationTraits: PresentationTraits { PresentationTraits() }
     var barTraits: BarTraits { BarTraits() }
@@ -106,6 +108,7 @@ struct RenderPass {
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { inner.guide(key, ViewDimensions(item: inner, size: dimensions.size, proposal: dimensions.proposal)) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(frame, proposal, &pass) }
     override var priority: Double { inner.priority }
+    override func join(stackAlong axis: Axis) { inner.join(stackAlong: axis) }
     override func tag() -> AnyHashable? { inner.tag() }
     override var presentationTraits: PresentationTraits { inner.presentationTraits }
     override var barTraits: BarTraits { inner.barTraits }

@@ -477,7 +477,24 @@ struct _TextFieldCore: View {
 
 public struct Divider: View {
     nonisolated public init() {}
-    public var body: some View { Rectangle().fill(Color.separator).frame(height: 0.5) }
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { LeafNode(view, context) { DividerItem($0) } }
+}
+/// A thin line across the stack it is in: upright between things side by side. Level anywhere else.
+@MainActor private final class DividerItem: LayoutItem {
+    private var isUpright = false
+    private unowned let node: LeafNode<Divider>
+    init(_ node: LeafNode<Divider>) {
+        self.node = node
+        super.init(node.graph)
+    }
+    override func join(stackAlong axis: Axis) { isUpright = axis == .horizontal }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
+        isUpright ? CGSize(width: 0.5, height: proposal.height ?? 10) : CGSize(width: proposal.width ?? 10, height: 0.5)
+    }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        pass.add(elementID("line"), "view", frame, ["background": .string(Color.separator.resolved(in: node.environment).css)])
+    }
 }
 
 public struct ProgressView<Label: View, CurrentValueLabel: View>: View {

@@ -12,6 +12,19 @@ import Testing
         #expect(screen.text("cd").maxX == 200)
     }
 
+    @Test func dividersStandAcrossTheirStack() {
+        let row = Screen { HStack(spacing: 0) { Color.red.frame(width: 50, height: 20); Divider().frame(height: 18); Divider().padding(.horizontal, 4) }.frame(height: 40) }
+        #expect(row.boxes(.separator).map(\.size) == [CGSize(width: 0.5, height: 18), CGSize(width: 0.5, height: 40)])
+        let column = Screen { VStack(spacing: 0) { Color.red.frame(height: 20); Divider(); HStack { VStack { Divider() } } } }
+        #expect(column.boxes(.separator).map(\.size) == [CGSize(width: 200, height: 0.5), CGSize(width: 200, height: 0.5)])
+        #expect(Screen { ZStack { Divider() } }.boxes(.separator).map(\.size) == [CGSize(width: 200, height: 0.5)])
+    }
+
+    @Test func aSpacerInAFrameFollowsItsStackToo() {
+        let screen = Screen { HStack(spacing: 0) { Color.red.frame(width: 50, height: 20); Spacer().frame(width: 30); Color.blue.frame(width: 50, height: 20) }.background(Color.green) }
+        #expect(screen.boxes(.green) == [CGRect(x: 35, y: 190, width: 130, height: 20)])
+    }
+
     @Test func leastFlexibleGoesFirst() {
         // The fixed box takes its 50 whatever its place, and the two colors share the rest.
         let screen = Screen { HStack(spacing: 0) { Color.red; Color.green.frame(width: 50); Color.blue } }

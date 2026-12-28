@@ -124,7 +124,7 @@ public struct ZStack<Content: View>: ContainerView {
     private func compute(_ offered: ProposedViewSize) -> Arrangement {
         let (items, alignment, spacing) = read()
         guard !items.isEmpty else { return Arrangement() }
-        items.forEach { $0.spacer?.axis = axis }
+        items.forEach { $0.join(stackAlong: axis) }
         let gaps = zip(items, items.dropFirst()).map { a, b in
             spacing ?? (a.spacer != nil || b.spacer != nil ? 0 : Self.defaultSpacing)
         }
@@ -191,13 +191,14 @@ public struct Spacer: View {
 
 @MainActor final class SpacerItem: LayoutItem {
     /// None outside a stack, where a spacer takes all there is.
-    var axis: Axis?
+    private var axis: Axis?
     private unowned let node: LeafNode<Spacer>
     init(_ node: LeafNode<Spacer>) {
         self.node = node
         super.init(node.graph)
     }
     override var spacer: SpacerItem? { self }
+    override func join(stackAlong axis: Axis) { self.axis = axis }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let least = node.view.minLength ?? 8
         let width = max(least, proposal.width ?? least), height = max(least, proposal.height ?? least)
