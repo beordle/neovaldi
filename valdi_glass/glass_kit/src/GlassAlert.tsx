@@ -78,7 +78,7 @@ export class GlassAlert extends Component<GlassAlertViewModel> {
         <layout flexDirection="row">
           {actions.forEach((action, index) => {
             <layout flexGrow={1} flexShrink={1} flexBasis={0} marginRight={index < actions.length - 1 ? spacing.gap : undefined}>
-              <GlassButton label={action.title} role={action.role} enabled={action.enabled} onTap={action.onTap} />
+              <GlassButton label={action.title} role={action.role} enabled={action.enabled} onTap={action.onTap} theme={theme} />
             </layout>;
           })}
         </layout>
