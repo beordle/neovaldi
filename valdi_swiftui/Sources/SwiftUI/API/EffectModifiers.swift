@@ -110,6 +110,12 @@ extension View {
     }
     nonisolated public func accessibilityLabel(_ label: String) -> some View { accessibility(["accessibilityLabel": .string(label)]) }
     nonisolated public func accessibilityIdentifier(_ identifier: String) -> some View { accessibility(["accessibilityId": .string(identifier)]) }
+    nonisolated public func accessibilityLabel(_ label: Text) -> some View { accessibility(["accessibilityLabel": .string(label.text)]) }
+    nonisolated public func accessibilityValue(_ value: Text) -> some View { accessibility(["accessibilityValue": .string(value.text)]) }
+    nonisolated public func accessibilityValue<S: StringProtocol>(_ value: S) -> some View { accessibility(["accessibilityValue": .string(String(value))]) }
+    nonisolated public func accessibilityHint<S: StringProtocol>(_ hint: S) -> some View { accessibility(["accessibilityHint": .string(String(hint))]) }
+    /// A gesture here always takes the whole frame of its view.
+    nonisolated public func contentShape<S: Shape>(_ shape: S, eoFill: Bool = false) -> some View { self }
     nonisolated func accessibility(_ attributes: [String: AttributeValue]) -> some View { modifier(EffectModifier(effect: .accessibility(attributes))) }
 
     nonisolated public func environment<V>(_ keyPath: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View {

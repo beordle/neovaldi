@@ -82,17 +82,39 @@ public struct PlainButtonStyle: ButtonStyle {
     nonisolated public init() {}
     public func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.5 : 1) }
 }
+public enum ControlSize: CaseIterable, Sendable {
+    case mini, small, regular, large, extraLarge
+    /// The room around the label of a button.
+    var padding: CGSize {
+        switch self {
+        case .mini, .small: CGSize(width: 10, height: 4)
+        case .regular: CGSize(width: 14, height: 7)
+        case .large, .extraLarge: CGSize(width: 20, height: 14)
+        }
+    }
+}
+private enum ControlSizeKey: EnvironmentKey { static let defaultValue = ControlSize.regular }
+extension EnvironmentValues { public var controlSize: ControlSize { get { self[ControlSizeKey.self] } set { self[ControlSizeKey.self] = newValue } } }
+extension View { nonisolated public func controlSize(_ controlSize: ControlSize) -> some View { environment(\.controlSize, controlSize) } }
+private struct ControlPadding: ViewModifier {
+    @Environment(\.controlSize) private var size
+    nonisolated init() {}
+    func body(content: Content) -> some View {
+        content.font(size == .mini || size == .small ? .subheadline : .body).padding(.horizontal, size.padding.width).padding(.vertical, size.padding.height)
+    }
+}
+
 public struct BorderedButtonStyle: ButtonStyle {
     nonisolated public init() {}
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(RoleStyle(role: configuration.role)).padding(.horizontal, 14).padding(.vertical, 7)
+        configuration.label.foregroundStyle(RoleStyle(role: configuration.role)).modifier(ControlPadding())
             .background(Color.fill, in: Capsule()).opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 public struct BorderedProminentButtonStyle: ButtonStyle {
     nonisolated public init() {}
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(Color.white).padding(.horizontal, 14).padding(.vertical, 7)
+        configuration.label.foregroundStyle(Color.white).modifier(ControlPadding())
             .background(RoleStyle(role: configuration.role), in: Capsule()).opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

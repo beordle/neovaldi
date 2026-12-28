@@ -38,6 +38,7 @@ public struct Font: Hashable, Sendable {
     public func bold() -> Font { weight(.bold) }
     public func italic() -> Font { var font = self; font.isItalic = true; return font }
     public func monospacedDigit() -> Font { self }
+    public func monospaced() -> Font { self }
 
     /// The value of the engine's `font` attribute.
     var attribute: String {

@@ -19,42 +19,65 @@ struct DemoView: View {
     @State private var queue = PrintQueue()
     @State private var name = ""
     @State private var layer = 40.0
-    @State private var showsDetails = true
+    @State private var showsPreview = true
+    @State private var material = "PLA"
+    @State private var quality = 1
+    @State private var isAskingToClear = false
+    @State private var showsAbout = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("打印队列").font(.largeTitle).bold()
-                    Spacer()
-                    Text("\(queue.jobs.count) 个").foregroundStyle(.secondary)
-                }
-                HStack {
-                    TextField("新任务的名字", text: $name).onSubmit(add).padding(10).background(.gray.opacity(0.15), in: .rect(cornerRadius: 10))
-                    Button("添加", action: add).buttonStyle(.borderedProminent).disabled(name.isEmpty)
-                }
-                VStack(spacing: 0) {
-                    ForEach($queue.jobs) { $job in
-                        JobRow(job: $job) { withAnimation { queue.jobs.removeAll { $0.id == job.id } } }
-                        if job.id != queue.jobs.last?.id { Divider() }
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        TextField("新任务的名字", text: $name).onSubmit(add)
+                        Button("添加", systemImage: "plus", action: add).disabled(name.isEmpty)
                     }
-                }
-                .background(.gray.opacity(0.1), in: .rect(cornerRadius: 14))
+                    ForEach($queue.jobs) { $job in JobRow(job: $job) { withAnimation { queue.jobs.removeAll { $0.id == job.id } } } }
+                } header: { Text("任务") } footer: { Text("共 \(queue.jobs.count) 个，完成 \(queue.jobs.filter(\.isDone).count) 个") }
 
-                VStack(spacing: 12) {
-                    Toggle("显示层预览", isOn: $showsDetails.animation())
-                    if showsDetails { LayerPreview(layer: $layer) }
+                Section("设置") {
+                    Picker("材料", selection: $material) { ForEach(["PLA", "PETG", "ABS", "TPU"], id: \.self) { Text($0) } }
+                    Picker("质量", selection: $quality) { Text("快").tag(0); Text("标准").tag(1); Text("精细").tag(2) }.pickerStyle(.segmented)
                 }
-                .padding().background(.gray.opacity(0.1), in: .rect(cornerRadius: 14))
+
+                Section("预览") {
+                    Toggle("显示层预览", isOn: $showsPreview.animation())
+                    if showsPreview { LayerPreview(layer: $layer) }
+                }
             }
-            .padding(20)
+            .navigationTitle("打印队列").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("清空", role: .destructive) { isAskingToClear = true }.disabled(queue.jobs.isEmpty) }
+                ToolbarItem(placement: .primaryAction) { Button { showsAbout = true } label: { Image(systemName: "info.circle") } }
+            }
+            .alert("清空队列？", isPresented: $isAskingToClear) {
+                Button("清空", role: .destructive) { withAnimation { queue.jobs = [] } }
+                Button("取消", role: .cancel) {}
+            } message: { Text("\(queue.jobs.count) 个任务会被删除。") }
+            .sheet(isPresented: $showsAbout) { AboutSheet() }
         }
     }
 
     private func add() {
         guard !name.isEmpty else { return }
-        queue.add(name)
+        withAnimation { queue.add(name) }
         name = ""
+    }
+}
+
+struct AboutSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            Form {
+                LabeledContent("界面", value: "SwiftUI")
+                LabeledContent("画面", value: "NeoValdi")
+            }
+            .navigationTitle("关于").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -69,10 +92,9 @@ struct JobRow: View {
                 .onTapGesture { job.isDone.toggle() }
             Text(job.name).strikethrough(job.isDone).foregroundStyle(job.isDone ? .secondary : .primary)
             Spacer()
-            Button("×\(copies)") { copies += 1 }.buttonStyle(.bordered)
-            Button("删除", role: .destructive, action: remove)
+            Button("×\(copies)") { copies += 1 }.buttonStyle(.bordered).controlSize(.small)
+            Button(role: .destructive, action: remove) { Image(systemName: "trash") }
         }
-        .padding(12)
     }
 }
 

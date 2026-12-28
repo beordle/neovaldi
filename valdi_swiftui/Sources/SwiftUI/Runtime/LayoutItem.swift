@@ -46,6 +46,7 @@ import Foundation
     var spacer: SpacerItem? { nil }
     func tag() -> AnyHashable? { nil }
     var presentationTraits: PresentationTraits { PresentationTraits() }
+    var barTraits: BarTraits { BarTraits() }
 
     /// The element of this item for one purpose. An element keeps its class, so each class is another.
     final func elementID(_ purpose: String) -> UInt32 {
@@ -92,6 +93,7 @@ struct RenderPass {
     override var priority: Double { inner.priority }
     override func tag() -> AnyHashable? { inner.tag() }
     override var presentationTraits: PresentationTraits { inner.presentationTraits }
+    override var barTraits: BarTraits { inner.barTraits }
     func unmount() {}
 }
 
@@ -114,6 +116,7 @@ struct RenderPass {
         return (CGSize(width: frames.map(\.1.maxX).max()!, height: frames.map(\.1.maxY).max()!), frames)
     }
 
+    override var barTraits: BarTraits { contents().first?.barTraits ?? BarTraits() }
     override var presentationTraits: PresentationTraits { contents().first?.presentationTraits ?? PresentationTraits() }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {

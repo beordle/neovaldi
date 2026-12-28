@@ -163,12 +163,36 @@ public struct _ShapeView<S: Shape, Style: ShapeStyle>: View {
     }
 }
 
+/// A shape whose line can lie wholly inside its frame.
+public protocol InsettableShape: Shape { nonisolated func _cornersInset(by amount: CGFloat) -> Self }
+extension InsettableShape {
+    nonisolated public func _cornersInset(by amount: CGFloat) -> Self { self }
+    nonisolated public func strokeBorder<S: ShapeStyle>(_ content: S, lineWidth: CGFloat = 1, antialiased: Bool = true) -> some View {
+        strokeBorder(content, style: StrokeStyle(lineWidth: lineWidth), antialiased: antialiased)
+    }
+    nonisolated public func strokeBorder<S: ShapeStyle>(_ content: S, style: StrokeStyle, antialiased: Bool = true) -> some View {
+        inset(by: style.lineWidth / 2).stroke(content, style: style)
+    }
+    nonisolated public func inset(by amount: CGFloat) -> some InsettableShape { _InsetShape(shape: self, amount: amount) }
+}
+struct _InsetShape<S: InsettableShape>: InsettableShape {
+    let shape: S
+    let amount: CGFloat
+    nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { shape.sizeThatFits(proposal) }
+    nonisolated func path(in rect: CGRect) -> Path {
+        // No further than to its middle.
+        let amount = min(amount, min(rect.width, rect.height) / 2)
+        return shape._cornersInset(by: amount).path(in: rect.insetBy(dx: amount, dy: amount))
+    }
+    var body: _ShapeView<Self, ForegroundStyle> { _ShapeView(shape: self, style: ForegroundStyle(), stroke: nil) }
+}
+
 public enum RoundedCornerStyle: Sendable { case circular, continuous }
-public struct Rectangle: Shape {
+public struct Rectangle: InsettableShape {
     nonisolated public init() {}
     nonisolated public func path(in rect: CGRect) -> Path { Path(rect) }
 }
-public struct RoundedRectangle: Shape {
+public struct RoundedRectangle: InsettableShape {
     public var cornerSize: CGSize
     nonisolated public init(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) { cornerSize = CGSize(width: cornerRadius, height: cornerRadius) }
     nonisolated public func path(in rect: CGRect) -> Path {
@@ -176,16 +200,17 @@ public struct RoundedRectangle: Shape {
         path.addRoundedRect(in: rect, cornerSize: cornerSize)
         return path
     }
+    nonisolated public func _cornersInset(by amount: CGFloat) -> RoundedRectangle { RoundedRectangle(cornerRadius: max(cornerSize.width - amount, 0)) }
 }
-public struct Capsule: Shape {
+public struct Capsule: InsettableShape {
     nonisolated public init(style: RoundedCornerStyle = .continuous) {}
     nonisolated public func path(in rect: CGRect) -> Path { Path(roundedRect: rect, cornerRadius: min(rect.width, rect.height) / 2) }
 }
-public struct Ellipse: Shape {
+public struct Ellipse: InsettableShape {
     nonisolated public init() {}
     nonisolated public func path(in rect: CGRect) -> Path { Path(ellipseIn: rect) }
 }
-public struct Circle: Shape {
+public struct Circle: InsettableShape {
     nonisolated public init() {}
     nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize {
         let size = proposal.replacingUnspecifiedDimensions()
