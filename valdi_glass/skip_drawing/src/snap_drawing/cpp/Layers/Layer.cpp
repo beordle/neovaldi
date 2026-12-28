@@ -1386,6 +1386,13 @@ void Layer::outputDebugDescription(std::string& out, int indent, bool recursive)
 
 bool Layer::prepareForReuse() {
     _layoutSize = Size::makeEmpty();
+    _translation = Size::makeEmpty();
+    _scaleX = 1.0f;
+    _scaleY = 1.0f;
+    _opacity = 1.0f;
+    _rotation = 0.0f;
+    _hasScale = false;
+    _matrixDirty = true;
     _optical = SkipOpticalState{};
     _optical.kind = defaultOpticalKind();
     return true;
