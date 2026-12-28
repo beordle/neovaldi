@@ -95,7 +95,10 @@ import Testing
                 .map { $0.attributes["accessibilityLabel"] as? String ?? "?" }
         }
         #expect(names { Button("Save", systemImage: "plus") {} } == ["Save"])
-        #expect(names { Button {} label: { Image(systemName: "info.circle") } } == ["info circle"])
+        // One that shows only a symbol is called what the symbol stands for, in the user's language.
+        func icon(_ name: String, _ locale: String) -> [String] { names { Button {} label: { Image(systemName: name) }.environment(\.locale, Locale(identifier: locale)) } }
+        #expect(icon("ellipsis.circle", "en_US") == ["More"] && icon("plus.circle.fill", "zh_CN") == ["添加"] && icon("cube.transparent", "en") == ["cube transparent"])
+        #expect(names { Button {} label: { Image(systemName: "info.circle") } } == ["信息"])
         #expect(names { Button {} label: { Image(systemName: "trash") }.accessibilityLabel("Delete") } == ["Delete"])
         #expect(names { Toggle("Light", isOn: .constant(true)) } == ["Light"])
         #expect(names { Toggle(isOn: .constant(true)) { VStack { Text(verbatim: "Light"); Text(verbatim: "of the lamp") } } } == ["Light, of the lamp"])
@@ -112,5 +115,27 @@ import Testing
         #expect(card.all.filter { $0.attributes["boxShadow"] != nil }.count == 1)
         #expect(card.all.allSatisfy { $0.attributes["textShadow"] == nil }, "The card hides it")
         #expect(Screen { Text(verbatim: "alone").shadow(radius: 4) }.all.contains { $0.attributes["textShadow"] != nil })
+    }
+
+    /// What an automated test looks for: a name that no language changes, on the element that is used, with its value and state.
+    @Test func aTestFindsWhatTheAppHasNamed() {
+        func found(@ViewBuilder _ view: @escaping () -> some View) -> [String] {
+            Screen { view() }.all.filter { $0.attributes["accessibilityId"] != nil }.map { node in
+                let state = node.attributes["accessibilityStateDisabled"] as? Bool == true ? " off" : ""
+                return "\(node.attributes["accessibilityCategory"] as? String ?? node.name) \(node.attributes["accessibilityId"]!) \(node.attributes["accessibilityValue"] as? String ?? "-")\(state)"
+            }
+        }
+        #expect(found { Button("a") {}.accessibilityIdentifier("x") } == ["button x -"])
+        #expect(found { Button("a") {}.padding(4).disabled(true).accessibilityIdentifier("x").accessibilityValue("ready") } == ["button x ready off"])
+        #expect(found { Text(verbatim: "a").padding(4).background(Color.red).accessibilityIdentifier("x").accessibilityValue("3") } == ["label x 3"])
+        #expect(found { TextField("a", text: .constant("")).accessibilityIdentifier("x") } == ["textfield x -"])
+        #expect(found { Toggle(isOn: .constant(true)) { Text(verbatim: "a") }.accessibilityIdentifier("x").disabled(true) } == ["checkbox x - off"])
+        #expect(found { Color.red.accessibilityIdentifier("x").accessibilityValue("red") } == ["view x red"])
+        #expect(found { VStack { Button("a") {}; Button("b") {} }.accessibilityIdentifier("x").opacity(0.5).accessibilityValue("2") } == ["view x 2"])
+        // Read as one, it is found as one.
+        #expect(found { VStack { Text(verbatim: "a"); Text(verbatim: "b") }.accessibilityElement(children: .combine).accessibilityIdentifier("x") } == ["view x -"])
+        // Around several, and each of those by its own.
+        #expect(Set(found { VStack { Button("a") {}.accessibilityIdentifier("a"); Button("b") {}.accessibilityIdentifier("b") }.accessibilityIdentifier("both") })
+            == ["view both -", "button a -", "button b -"])
     }
 }

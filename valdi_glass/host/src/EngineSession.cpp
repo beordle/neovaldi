@@ -1970,6 +1970,10 @@ struct AccessibilityWalk {
             if (out.size() >= kMaxAccessibilityNodes) {
                 return;
             }
+            if (child->getAccessibilityNavigation() == Valdi::AccessibilityNavigationIgnored) {
+                // An element with an id is in the runtime's tree even then, for automation.
+                continue;
+            }
             emit(*child);
             // A group's children are its own to hand out; a passthrough's came with it.
             if (child->isAccessibilityContainer() && !child->isAccessibilityPassthrough()) {
@@ -2016,8 +2020,9 @@ struct AccessibilityWalk {
             entry.label = std::move(entry.value);
             entry.value.clear();
         }
-        if (entry.role == AccessibilityRole::View && entry.label.empty()) {
-            // Nothing to say and nothing to press: structure only.
+        entry.identifier = node.getAccessibilityId().slowToString();
+        if (entry.role == AccessibilityRole::View && entry.label.empty() && entry.identifier.empty()) {
+            // Nothing to say, nothing to press and nobody who asks for it: structure only.
             return;
         }
         const auto frame = node.computeVisualFrameInRoot();

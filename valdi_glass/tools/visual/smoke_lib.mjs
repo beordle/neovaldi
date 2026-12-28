@@ -132,8 +132,10 @@ export function boundsOf(nodes, pad = 0) {
 
 const percent = share => `${(share * 100).toFixed(1)}%`;
 const describeRect = rect => `(${Math.round(rect.x)},${Math.round(rect.y)} ${Math.round(rect.w)}x${Math.round(rect.h)})`;
-/** Whether `node` is called `name`: a string is matched whole, a RegExp tested. */
-export const named = (node, name) => (typeof name === 'string' ? node.name === name : name.test(node.name));
+/** Whether `node` is called `name`: a string is matched whole, a RegExp tested. `{ id }` is what the app calls it, in every language. */
+export const named = (node, name) =>
+  name.id !== undefined ? node.id === name.id : typeof name === 'string' ? node.name === name : name.test(node.name);
+const isNode = target => target.w !== undefined;
 
 // --- A page of the gallery ---
 
@@ -263,6 +265,8 @@ export class Session {
         const rect = el.getBoundingClientRect();
         return {
           tag: el.tagName.toLowerCase(),
+          id: el.dataset.testid ?? '',
+          givenValue: el.dataset.value ?? '',
           role: el.getAttribute('role') ?? (el.tagName === 'BUTTON' ? 'button' : el.tagName === 'INPUT' ? 'textbox' : 'text'),
           name: el.getAttribute('aria-label') ?? el.textContent ?? '',
           value: el.value ?? '',
@@ -314,7 +318,7 @@ export class Session {
       }
       if (tree !== undefined || (await isOver())) {
         const visible = nodes.filter(node => this.onScreen(node) && node.name !== '').map(node => node.name);
-        throw new Error(`no element called ${name} on screen (index ${index}); on screen are: ${visible.join(' | ').slice(0, 400)}`);
+        throw new Error(`no element called ${name.id ?? name} on screen (index ${index}); on screen are: ${visible.join(' | ').slice(0, 400)}`);
       }
       await sleep(150);
     }
@@ -331,7 +335,7 @@ export class Session {
       const nodes = (await this.tree()).filter(node => named(node, name));
       const node = nodes[index];
       if (!node) {
-        throw new Error(`no element called ${name} to scroll to`);
+        throw new Error(`no element called ${name.id ?? name} to scroll to`);
       }
       const centre = node.y + node.h / 2;
       if (node.w > 1 && centre >= top && centre <= bottom) {
@@ -385,7 +389,7 @@ export class Session {
 
   /** Taps the element called `name` (or a node from the tree) at its centre, and returns it. */
   async tap(target, options) {
-    const node = typeof target === 'object' && !(target instanceof RegExp) ? target : await this.find(target, options);
+    const node = isNode(target) ? target : await this.find(target, options);
     await this.tapAt(node.x + node.w / 2, node.y + node.h / 2);
     return node;
   }

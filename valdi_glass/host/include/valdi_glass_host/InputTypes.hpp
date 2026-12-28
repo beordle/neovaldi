@@ -103,6 +103,9 @@ struct AccessibilityNode {
     std::string label;
     std::string value;
     std::string hint;
+    // What the app calls the element, `accessibilityId`: the same in every language, never said to
+    // the user. Tests find the element by it.
+    std::string identifier;
     bool disabled = false;
     bool selected = false;
     bool liveRegion = false;

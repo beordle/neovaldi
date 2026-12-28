@@ -448,7 +448,7 @@ struct _TextFieldCore: View {
             "value": .string(view.value), "placeholder": .string(view.title), "accessibilityLabel": .string(view.title), "font": .string(font),
             "color": .string(ForegroundStyle()._resolve(in: environment).paint.color.css),
             "placeholderColor": .string(Color.tertiary.resolved(in: environment).css),
-            "enabled": .bool(environment.isEnabled), "returnKeyText": .string(environment.submitLabel.rawValue),
+            "enabled": .bool(environment.isEnabled), "accessibilityStateDisabled": .bool(!environment.isEnabled), "returnKeyText": .string(environment.submitLabel.rawValue),
         ]
         if let type = view.isSecure ? "password" : environment.fieldContentType ?? (environment.autocorrectionDisabled ? "noSuggestions" : nil) { attributes["contentType"] = .string(type) }
         if let focus = environment.focus { attributes["focused"] = .bool(focus.isFocused) }

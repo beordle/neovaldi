@@ -61,7 +61,7 @@ struct DemoView: View {
             .navigationTitle("打印队列").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("清空", role: .destructive) { isAskingToClear = true }.disabled(queue.jobs.isEmpty) }
-                ToolbarItem(placement: .primaryAction) { Button { showsAbout = true } label: { Image(systemName: "info.circle") } }
+                ToolbarItem(placement: .primaryAction) { Button { showsAbout = true } label: { Image(systemName: "info.circle") }.accessibilityIdentifier("about") }
             }
             .alert("清空队列？", isPresented: $isAskingToClear) {
                 Button("清空", role: .destructive) { withAnimation { queue.jobs = [] } }
@@ -105,7 +105,7 @@ struct JobRow: View {
             Text(job.name).strikethrough(job.isDone).foregroundStyle(job.isDone ? .secondary : .primary)
             Spacer()
             Button("×\(copies)") { copies += 1 }.buttonStyle(.bordered).controlSize(.small)
-            Button(role: .destructive, action: remove) { Image(systemName: "trash") }
+            Button(role: .destructive, action: remove) { Image(systemName: "trash") }.accessibilityIdentifier("remove \(job.name)")
         }
     }
 }

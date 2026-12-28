@@ -17,12 +17,12 @@ import Testing
         @Binding var row: Model.Row
         var body: some View {
             HStack {
-                if row.isOn { Image(systemName: "star.fill").foregroundStyle(.orange) }
-                Text(verbatim: row.name).strikethrough(row.isOn)
+                if row.isOn { Image(systemName: "star").symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint) }
+                Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
                 Spacer()
-                Toggle("", isOn: $row.isOn).frame(width: 60)
+                Toggle("", isOn: $row.isOn).frame(width: 60).accessibilityIdentifier("on \(row.id)").accessibilityValue(row.name)
                 if row.level > 0.5 { ProgressView(value: row.level).frame(width: 40) }
-            }.padding(row.isOn ? 4 : 2)
+            }.padding(row.isOn ? 4 : 2).accessibilityElement(children: .contain).accessibilityIdentifier("row \(row.id)")
         }
     }
     /// What a window has around its content.
@@ -111,6 +111,21 @@ import Testing
         return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes)"] + node.children.flatMap { describe($0, depth + 1) }
     }
 
+    /// Tests of an App find each thing by its identifier, once, with the value and the state that it has now.
+    static func whatATestMisses(_ screen: Screen, _ model: Model) -> String? {
+        func named(_ id: String) -> [RecordingBackend.Node] { screen.all.filter { $0.attributes["accessibilityId"] as? String == id } }
+        for row in model.rows {
+            let toggles = named("on \(row.id)")
+            // A tab that is away has nothing on the screen, and a form only what is near it.
+            if toggles.isEmpty, model.tab == 1 || model.isForm { continue }
+            guard toggles.count == 1, named("row \(row.id)").count == 1 else { return "\(toggles.count) toggles and \(named("row \(row.id)").count) rows of \(row.id)" }
+            let toggle = toggles[0].attributes
+            guard toggle["accessibilityCategory"] as? String == "checkbox", toggle["accessibilityValue"] as? String == row.name,
+                  toggle["accessibilityStateSelected"] as? Bool == row.isOn, (toggle["accessibilityStateDisabled"] as? Bool ?? false) != model.isEnabled else { return "row \(row.id) says \(toggle)" }
+        }
+        return nil
+    }
+
     /// `REBUILD_SEEDS=1000` for a long run.
     static let seeds = 1...(ProcessInfo.processInfo.environment["REBUILD_SEEDS"].flatMap(UInt64.init) ?? 8)
     @Test(arguments: seeds) func anyChangesGiveWhatANewSessionGives(_ seed: UInt64) {
@@ -134,6 +149,7 @@ import Testing
                 screen.session.setColorScheme(.light)
             }
             screen.session.update()
+            if let problem = Self.whatATestMisses(screen, model) { Issue.record("Step \(step): \(problem)"); return }
             let there = Self.describe(screen.backend.root!), wanted = Self.describe(open().backend.root!)
             if there != wanted {
                 let line = zip(there, wanted).first { $0 != $1 }

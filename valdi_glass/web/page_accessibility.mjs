@@ -21,7 +21,7 @@ const ROLE_VIEW = 1, ROLE_TEXT = 2, ROLE_BUTTON = 3, ROLE_IMAGE = 4, ROLE_IMAGE_
 // The bits of a node's flags, and the positions of its fields; see writeAccessibilityJson in
 // valdi_backend/wasm/neovaldi_wasm_host.cpp.
 const FLAG_DISABLED = 1, FLAG_SELECTED = 2, FLAG_LIVE = 4, FLAG_FOCUSABLE = 8;
-const ID = 0, ROLE = 1, FLAGS = 2, X = 3, Y = 4, WIDTH = 5, HEIGHT = 6, LABEL = 7, VALUE = 8, HINT = 9;
+const ID = 0, ROLE = 1, FLAGS = 2, X = 3, Y = 4, WIDTH = 5, HEIGHT = 6, LABEL = 7, VALUE = 8, HINT = 9, IDENTIFIER = 10;
 
 const isPressed = (role) => role === ROLE_BUTTON || role === ROLE_IMAGE_BUTTON || role === ROLE_KEY || role === ROLE_LINK;
 
@@ -96,9 +96,13 @@ function updateElement(el, node, previous) {
     }
   }
   if (previous && previous[FLAGS] === flags && previous[LABEL] === node[LABEL] && previous[VALUE] === node[VALUE] &&
-      previous[HINT] === node[HINT]) {
+      previous[HINT] === node[HINT] && previous[IDENTIFIER] === node[IDENTIFIER]) {
     return;
   }
+  // For tests, which find an element by what the app calls it and read its value as the app gave it:
+  // to a screen reader a value and a hint are one description.
+  setAttribute(el, 'data-testid', node[IDENTIFIER]);
+  setAttribute(el, 'data-value', node[VALUE]);
   const interactive = el.tagName === 'BUTTON' || el.tagName === 'INPUT' || role === ROLE_SLIDER;
   const selected = (flags & FLAG_SELECTED) !== 0;
   if (role === ROLE_TEXT || role === ROLE_HEADER) {

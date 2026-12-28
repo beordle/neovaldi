@@ -198,7 +198,7 @@ public struct Image: View, Equatable {
                 attributes["strokeJoin"] = .string("round")
             }
             pass.add(elementID(purpose), "shape", frame, attributes)
-            pass.elements[pass.elements.count - 1].symbolName = node.view.systemName.replacingOccurrences(of: ".", with: " ")
+            pass.elements[pass.elements.count - 1].symbolName = SymbolNames.name(of: node.view.systemName, in: node.environment.locale)
         }
         guard let plate = symbol.plate else {
             if symbol.isFilled {

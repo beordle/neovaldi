@@ -22,7 +22,7 @@ if (!args[0] || !outDir) {
 fs.mkdirSync(outDir, { recursive: true });
 
 const browser = await launchBrowser();
-const session = await Session.open(browser, args[0], { ...PHONE, locale: 'zh-CN' }, { outDir, settleName: '0-start' });
+const session = await Session.open(browser, args[0], { ...PHONE, locale: 'zh-CN' }, { outDir, settleName: '0-start', frameMs: 50 });
 let failed = 0;
 
 const names = async () => (await session.tree()).map(node => node.name || node.value);
@@ -70,7 +70,7 @@ await step('1-add-a-job', async () => {
   await shows('共 3 个，完成 0 个');
 });
 await step('2-remove-a-job', async () => {
-  await session.tap('trash', { index: 0 });
+  await session.tap('删除', { index: 0 });
   await isGone('齿轮盒');
   await shows('共 2 个');
 });
@@ -105,7 +105,7 @@ await step('7-hide-the-preview', async () => {
   await isGone('第 ');
 });
 await step('8-open-and-close-the-sheet', async () => {
-  await session.tap('info circle');
+  await session.tap({ id: 'about' });
   await shows('NeoValdi');
   await sleep(1200);
   await picture('8-sheet');

@@ -150,7 +150,7 @@ private struct ChoiceStack<Content: View>: ContainerView {
             let size = item.measure(offered), row = CGRect(x: frame.minX, y: y, width: frame.width, height: height(size))
             let tag = item.tag()
             let handlers: [String: Element.Handler] = ["onTap": { [unowned node] _ in if let tag { node.view.select(tag) } }]
-            pass.add(item.elementID("choice"), "view", row, ["accessibilityCategory": .string("button"), "accessibilityStateSelected": .bool(tag == node.view.selected)],
+            pass.add(item.elementID("choice"), "view", row, ["accessibilityCategory": .string("button"), "accessibilityStateSelected": .bool(tag == node.view.selected), "accessibilityStateDisabled": .bool(!node.environment.isEnabled)],
                      handlers: handlers) { inside in
                 if index > 0 {
                     inside.add(item.elementID("separator"), "view", CGRect(x: 0, y: 0, width: row.width, height: 0.5), ["background": .string(Color.separator.resolved(in: environment).css)])

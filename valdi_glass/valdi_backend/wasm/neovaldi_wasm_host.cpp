@@ -519,7 +519,7 @@ void appendJsonString(std::string& out, const std::string& text) {
 }
 
 // The tree as JSON: an array of nodes in reading order, each an array
-// [id, role, flags, x, y, width, height, label, value, hint]. `flags` is 1 disabled, 2 selected,
+// [id, role, flags, x, y, width, height, label, value, hint, identifier]. `flags` is 1 disabled, 2 selected,
 // 4 live region, 8 focusable. web/page_accessibility.mjs reads it by these positions.
 void writeAccessibilityJson(const std::vector<host::AccessibilityNode>& nodes, std::string& out) {
     out.clear();
@@ -546,6 +546,8 @@ void writeAccessibilityJson(const std::vector<host::AccessibilityNode>& nodes, s
         appendJsonString(out, node.value);
         out.push_back(',');
         appendJsonString(out, node.hint);
+        out.push_back(',');
+        appendJsonString(out, node.identifier);
         out.push_back(']');
     }
     out.push_back(']');

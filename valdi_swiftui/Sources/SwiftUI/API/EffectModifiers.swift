@@ -48,12 +48,11 @@ struct EffectModifier: PrimitiveModifier, Equatable {
             if attributes["accessibilityCategory"] == nil {
                 // Said of a control, it is the control that says it.
                 wrap(frame, proposal, &pass, [:])
-                if !pass.elements[pass.elements.count - 1].describeControl(attributes) {
-                    pass.elements[pass.elements.count - 1].attributes.merge(attributes) { _, new in new }
-                }
+                pass.elements[pass.elements.count - 1].describe(attributes)
                 return
             }
             wrap(frame, proposal, &pass, attributes)
+            if !node.environment.isEnabled { pass.elements[pass.elements.count - 1].attributes["accessibilityStateDisabled"] = .bool(true) }
             // A control without a name of its own is called what is in it.
             if attributes["accessibilityCategory"] != nil, attributes["accessibilityLabel"] == nil, let name = pass.elements.last?.controlName {
                 pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(name)
