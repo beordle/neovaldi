@@ -141,7 +141,7 @@ public struct _ShapeView<S: Shape, Style: ShapeStyle>: View {
         let path = view.shape.path(in: CGRect(origin: .zero, size: frame.size))
         // A box is a view: it is the cheapest for the engine, and its size animates as a frame does.
         if view.stroke == nil, let radius = path.boxRadius(frame.size) {
-            pass.add(elementID("view"), "view", frame, ["background": .string(paint.css), "borderRadius": .number(Double(radius))])
+            pass.add(elementID("view"), "view", frame, ["background": .string(paint.css)].merging(cornerAttributes(radius, frame.size)) { a, _ in a })
             return
         }
         var attributes: [String: AttributeValue] = ["path": .numbers(path.numbers(frame.size))]

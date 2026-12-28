@@ -129,17 +129,18 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
             // Its lower corners lie below the window.
             let corner: CGFloat = 32, offered = ProposedViewSize(width: width, height: detents[detent])
             card(CGRect(x: frame.minX, y: frame.minY, width: width, height: height + corner), offered, .card, corner, &pass,
-                 entering: ["translationY": .number(Double(height))]) { [unowned self] card in
-                card.add(self.elementID("grabber area"), "view", CGRect(x: 0, y: 0, width: width, height: 24), handlers: ["onDrag": { [unowned self] event in
-                    guard event.state == 2 else { return }
-                    let moved = event.number("deltaY")
-                    if moved > 60 { if detent > 0 { move(to: detent - 1) } else { dismiss() } }
-                    if moved < -40, detent < detents.count - 1 { move(to: detent + 1) }
-                }]) { area in
-                    guard self.content.presentationTraits.showsIndicator ?? (detents.count > 1) else { return }
-                    area.add(self.elementID("grabber"), "view", CGRect(x: width / 2 - 18, y: 5, width: 36, height: 5),
-                             ["background": .string(Color.tertiary.resolved(in: self.environment).css), "borderRadius": .number(2.5)])
-                }
+                 entering: ["translationY": .number(Double(height))],
+                 // The sheet itself is dragged, so that nothing lies over the controls at its top.
+                 handlers: ["onDrag": { [unowned self] event in
+                     guard event.state == 2 else { return }
+                     let moved = event.number("deltaY")
+                     if moved > 60 { if detent > 0 { move(to: detent - 1) } else { dismiss() } }
+                     if moved < -40, detent < detents.count - 1 { move(to: detent + 1) }
+                 }]) { [unowned self] card in
+                guard self.content.presentationTraits.showsIndicator ?? (detents.count > 1) else { return }
+                card.add(self.elementID("grabber"), "view", CGRect(x: width / 2 - 18, y: 5, width: 36, height: 5), [
+                    "background": .string(Color.tertiary.resolved(in: self.environment).css), "borderRadius": .number(2.5), "squircleN": .number(2), "touchEnabled": .bool(false),
+                ])
             }
         }
     }
@@ -152,11 +153,11 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
     }
 
     private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ background: Color, _ corner: CGFloat, _ pass: inout RenderPass,
-                      entering: [String: AttributeValue], over: @escaping (inout RenderPass) -> Void = { _ in }) {
+                      entering: [String: AttributeValue], handlers: [String: Element.Handler] = [:], over: @escaping (inout RenderPass) -> Void = { _ in }) {
         let size = content.measure(offered)
         pass.add(elementID("card"), "view", frame, [
             "background": .string(background.resolved(in: environment).css), "borderRadius": .number(Double(corner)), "slowClipping": .bool(true),
-        ], handlers: ["onTap": { _ in }], entering: entering) { card in
+        ], handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
             let width = offered.width ?? size.width
             content.render(CGRect(x: (width - size.width) / 2, y: 0, width: size.width, height: size.height), offered, &card)
             over(&card)

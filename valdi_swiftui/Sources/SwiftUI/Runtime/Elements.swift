@@ -53,6 +53,62 @@ struct Element {
     /// Where it differs when it comes: from there it moves to its attributes, if the change is animated.
     var entering: [String: AttributeValue] = [:]
     var children: [Element]
+    /// The symbol it draws, which names a control that shows nothing else.
+    var symbolName: String?
+
+    /// What a control is called that was given no name.
+    var controlName: String? { spokenText ?? firstSymbol }
+    private var firstSymbol: String? { symbolName ?? children.lazy.compactMap(\.firstSymbol).first }
+
+    /// What a screen reader says for it: its name, its text, or what is in it.
+    var spokenText: String? {
+        if case .string(let name)? = attributes["accessibilityLabel"] { return name }
+        if elementClass == "label", case .string(let text)? = attributes["value"] { return text }
+        let inside = children.compactMap(\.spokenText)
+        return inside.isEmpty ? nil : inside.joined(separator: ", ")
+    }
+
+    /// Gives the one control in here these attributes; false if there is none, or several.
+    mutating func describeControl(_ given: [String: AttributeValue]) -> Bool {
+        guard controlCount == 1 else { return false }
+        if isControl { attributes.merge(given) { _, new in new } } else {
+            for index in children.indices where children[index].controlCount == 1 { return children[index].describeControl(given) }
+        }
+        return true
+    }
+    private var isControl: Bool { attributes["accessibilityCategory"] != nil || elementClass == "textfield" }
+    private var controlCount: Int { isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
+
+    /// Whether it is a box that shows: it fills or cuts to its outline, so a shadow is that outline's.
+    private var isBox: Bool { attributes["background"] != nil || attributes["slowClipping"] == .bool(true) }
+
+    /// Puts a shadow under what is drawn here. The engine knows shadows of boxes and of texts, so
+    /// each of them gets its own; what stands on a box as large as this element casts none, as the
+    /// box hides it.
+    mutating func castShadow(_ shadow: String) {
+        if isBox {
+            attributes["boxShadow"] = attributes["boxShadow"] ?? .string(shadow)
+        } else if elementClass == "label" {
+            attributes["textShadow"] = attributes["textShadow"] ?? .string(shadow)
+        } else {
+            for index in children.indices {
+                children[index].castShadow(shadow)
+                if children[index].isBox, children[index].covers(self) { break }
+            }
+        }
+    }
+    private func covers(_ other: Element) -> Bool {
+        guard case .number(let width)? = attributes["width"], case .number(let height)? = attributes["height"],
+              case .number(let outerWidth)? = other.attributes["width"], case .number(let outerHeight)? = other.attributes["height"] else { return false }
+        return width >= outerWidth - 0.5 && height >= outerHeight - 0.5
+    }
+}
+
+/// The corners of a box: continuous, as the engine draws them unless told otherwise, but round
+/// where they take up all of a side, as those of a capsule and a circle do.
+func cornerAttributes(_ radius: CGFloat, _ size: CGSize, style: RoundedCornerStyle = .continuous) -> [String: AttributeValue] {
+    let isRound = style == .circular || radius >= min(size.width, size.height) / 2 - 0.01
+    return ["borderRadius": .number(Double(radius)), "squircleN": .number(isRound ? 2 : 4)]
 }
 
 /// Writes edits as `NativeTree.hpp` reads them.

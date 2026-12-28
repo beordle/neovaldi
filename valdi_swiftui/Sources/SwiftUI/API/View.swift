@@ -29,7 +29,8 @@ extension Optional: View where Wrapped: View {
     }
 }
 
-public struct TupleView<T>: View {
+protocol ManyViews { var views: [any View] { get } }
+public struct TupleView<T>: View, ManyViews {
     public nonisolated(unsafe) var value: T
     nonisolated(unsafe) let views: [any View]
     nonisolated init(_ value: T, _ views: [any View]) {

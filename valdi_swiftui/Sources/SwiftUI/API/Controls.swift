@@ -125,6 +125,15 @@ extension ButtonStyle where Self == BorderedProminentButtonStyle { nonisolated p
 
 // MARK: Toggle, Slider, Stepper
 
+/// The text of a control's label, for the part of the control that is touched, beside it.
+func spokenText(of label: Any, depth: Int = 0) -> String? {
+    if let text = label as? Text { return text.text }
+    guard depth < 8 else { return nil }
+    let parts: [Any] = (label as? any ManyViews)?.views ?? Mirror(reflecting: label).children.map(\.value)
+    let inside = parts.compactMap { spokenText(of: $0, depth: depth + 1) }
+    return inside.isEmpty ? nil : inside.joined(separator: ", ")
+}
+
 public struct Toggle<Label: View>: View {
     @Binding var isOn: Bool
     nonisolated(unsafe) let label: Label
@@ -144,7 +153,8 @@ public struct Toggle<Label: View>: View {
             .frame(width: 51, height: 31)
             .opacity(isEnabled ? 1 : 0.5)
             .onTapGesture { withAnimation(.snappy(duration: 0.3)) { isOn.toggle() } }
-            .accessibility(["accessibilityCategory": .string("checkbox"), "accessibilityStateSelected": .bool(isOn)])
+            .accessibility(["accessibilityCategory": .string("checkbox"), "accessibilityStateSelected": .bool(isOn),
+                            "accessibilityLabel": .string(spokenText(of: label) ?? "")])
         }
     }
 }
@@ -157,9 +167,20 @@ extension Toggle where Label == Text {
 public struct Slider: View {
     private let fraction: Binding<Double>
     private nonisolated(unsafe) let onEditingChanged: (Bool) -> Void
+    private nonisolated(unsafe) let label: (any View)?
     @State private var isEditing = false
     nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in bounds: ClosedRange<V> = 0...1, step: V.Stride? = nil,
                                                     onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint {
+        self.init(value, bounds, step, nil, onEditingChanged)
+    }
+    /// The label does not show, as on iOS: it is what a screen reader calls the slider.
+    nonisolated public init<V: BinaryFloatingPoint, Label: View>(value: Binding<V>, in bounds: ClosedRange<V> = 0...1, step: V.Stride? = nil, @ViewBuilder label: () -> Label,
+                                                                 onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint {
+        self.init(value, bounds, step, label(), onEditingChanged)
+    }
+    nonisolated private init<V: BinaryFloatingPoint>(_ value: Binding<V>, _ bounds: ClosedRange<V>, _ step: V.Stride?, _ label: (any View)?,
+                                                     _ onEditingChanged: @escaping (Bool) -> Void) where V.Stride: BinaryFloatingPoint {
+        self.label = label
         let low = Double(bounds.lowerBound), span = Double(bounds.upperBound) - low
         self.onEditingChanged = onEditingChanged
         fraction = Binding(get: { span > 0 ? min(max((Double(value.wrappedValue) - low) / span, 0), 1) : 0 }, set: { new in
@@ -185,6 +206,9 @@ public struct Slider: View {
                 isEditing = false
                 onEditingChanged(false)
             })
+            // To the engine an input that edits no text is a slider.
+            .accessibility(["accessibilityCategory": .string("input"), "accessibilityLabel": .string(label.flatMap { spokenText(of: $0) } ?? ""),
+                            "accessibilityValue": .string("\(Int((fraction.wrappedValue * 100).rounded()))%")])
         }
         .frame(height: 28)
     }
@@ -279,7 +303,7 @@ struct _TextFieldCore: View {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let environment = node.environment, view = node.view
         var attributes: [String: AttributeValue] = [
-            "value": .string(view.value), "placeholder": .string(view.title), "font": .string(font),
+            "value": .string(view.value), "placeholder": .string(view.title), "accessibilityLabel": .string(view.title), "font": .string(font),
             "color": .string(ForegroundStyle()._resolve(in: environment).paint.color.css),
             "placeholderColor": .string(Color.tertiary.resolved(in: environment).css),
             "enabled": .bool(environment.isEnabled), "returnKeyText": .string(environment.submitLabel.rawValue),

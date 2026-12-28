@@ -10,8 +10,10 @@ let package = Package(
     ],
     dependencies: [.package(url: "https://github.com/OpenCombine/OpenCombine", from: "0.14.0")],
     targets: [
-        // Apple's Combine by its name, for systems that have none.
-        .target(name: "Combine", dependencies: ["OpenCombine", .product(name: "OpenCombineFoundation", package: "OpenCombine")]),
+        // Apple's Combine by its name, for systems that have none. A web page has no run loop, so there
+        // it goes without the publishers that Foundation adds (timers, notifications, URL sessions).
+        .target(name: "Combine", dependencies: ["OpenCombine", .product(name: "OpenCombineFoundation", package: "OpenCombine",
+                                                                             condition: .when(platforms: [.linux, .android, .windows, .macOS, .iOS]))]),
         // SwiftUI's declarations with a runtime behind them. Knows of the engine only as an `ElementBackend`.
         .target(name: "SwiftUI", dependencies: ["Combine"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.

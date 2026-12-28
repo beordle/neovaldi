@@ -64,10 +64,37 @@ import Testing
             }
         }
         let screen = Screen(CGSize(width: 300, height: 400)) { Choice() }
-        screen.send("onTap", to: "third", #"{"x":250,"y":10}"#)
+        screen.send("onTap", to: "third")
         #expect(screen.texts.last == "chosen c")
         #expect(screen.boxes(.thumb)[0].minX == 202)
-        screen.send("onTap", to: "third", #"{"x":120,"y":10}"#)
+        screen.send("onTap", to: "first b")
         #expect(screen.texts.last == "chosen b")
+        let radios = screen.all.filter { $0.attributes["accessibilityCategory"] as? String == "radio" }
+        #expect(radios.map { $0.attributes["accessibilityStateSelected"] as? Bool } == [false, true, false])
+    }
+
+    @Test func controlsSayWhatTheyAre() {
+        func names<V: View>(@ViewBuilder _ view: @escaping () -> V) -> [String] {
+            Screen { view() }.all.filter { $0.attributes["accessibilityCategory"] != nil || $0.name == "textfield" }
+                .map { $0.attributes["accessibilityLabel"] as? String ?? "?" }
+        }
+        #expect(names { Button("Save", systemImage: "plus") {} } == ["Save"])
+        #expect(names { Button {} label: { Image(systemName: "info.circle") } } == ["info circle"])
+        #expect(names { Button {} label: { Image(systemName: "trash") }.accessibilityLabel("Delete") } == ["Delete"])
+        #expect(names { Toggle("Light", isOn: .constant(true)) } == ["Light"])
+        #expect(names { Toggle(isOn: .constant(true)) { VStack { Text(verbatim: "Light"); Text(verbatim: "of the lamp") } } } == ["Light, of the lamp"])
+        #expect(names { TextField("Name", text: .constant("")) } == ["Name"])
+        #expect(names { Slider(value: .constant(0.4)) { Text(verbatim: "Layer") } } == ["Layer"])
+        #expect(names { VStack { Button("a") {}; Button("b") {} }.accessibilityLabel("both") } == ["a", "b"])
+    }
+
+    @Test func aShadowFollowsWhatIsDrawn() {
+        let round = Screen { Circle().fill(Color.red).frame(width: 40, height: 40).shadow(radius: 4) }
+        let cast = round.all.filter { $0.attributes["boxShadow"] != nil }
+        #expect(cast.count == 1 && cast[0].attributes["borderRadius"] as? Double == 20)
+        let card = Screen { Text(verbatim: "on a card").padding().background(Color.red).shadow(radius: 4) }
+        #expect(card.all.filter { $0.attributes["boxShadow"] != nil }.count == 1)
+        #expect(card.all.allSatisfy { $0.attributes["textShadow"] == nil }, "The card hides it")
+        #expect(Screen { Text(verbatim: "alone").shadow(radius: 4) }.all.contains { $0.attributes["textShadow"] != nil })
     }
 }

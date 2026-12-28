@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 @testable import SwiftUI
 
 /// The engine as a test needs it: it carries the edits out on a plain tree, and refuses what NeoValdi refuses.
@@ -101,11 +102,26 @@ import Foundation
     func boxes(_ color: Color) -> [CGRect] {
         all.dropFirst().filter { $0.attributes["background"] as? String == color.resolved(in: EnvironmentValues()).css }.map(\.place)
     }
-    /// Calls the callback of the innermost element around a text.
-    func send(_ event: String, to text: String, _ arguments: String = "{}") {
-        var node = all.first { $0.attributes["value"] as? String == text }
+    /// Calls the callback of the innermost element around a text. A finger must reach that element
+    /// where the text is: something over it takes the touch, as in the engine.
+    func send(_ event: String, to text: String, _ arguments: String = "{}", sourceLocation: SourceLocation = #_sourceLocation) {
+        let target = all.first { $0.attributes["value"] as? String == text }!
+        var node = Optional(target)
         while let there = node, there.attributes[event] == nil { node = there.parent }
+        #expect(touched(at: CGPoint(x: target.place.midX, y: target.place.midY)).contains { $0 === node }, "Something lies over \"\(text)\"", sourceLocation: sourceLocation)
         session.event(element: node!.id, name: event, arguments: "[\(arguments)]")
         session.update()
+    }
+    /// The elements that hear a touch, by the rules of the engine's touch dispatcher: of siblings
+    /// only the front one is hit, and what has neither a callback nor a background lets it through.
+    func touched(at point: CGPoint) -> [RecordingBackend.Node] {
+        func hit(_ node: RecordingBackend.Node) -> [RecordingBackend.Node]? {
+            guard node.attributes["touchEnabled"] as? Bool != false, node.place.contains(point) else { return nil }
+            for child in node.children.reversed() { if let inside = hit(child) { return [node] + inside } }
+            let hears = node.attributes.keys.contains { $0.hasPrefix("on") || $0 == "onTouch" } || node.name == "scroll" || node.name == "textfield"
+            let paints = (node.attributes["background"] as? String).map { !$0.hasSuffix(", 0)") && !$0.hasSuffix(", 0.0)") } ?? false
+            return hears || paints ? [node] : nil
+        }
+        return backend.root.flatMap(hit) ?? []
     }
 }

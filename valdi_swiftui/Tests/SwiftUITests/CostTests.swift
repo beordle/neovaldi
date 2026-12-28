@@ -9,7 +9,7 @@ import Testing
 
     @Test func aTapEvaluatesOneBody() {
         let log = Log()
-        let screen = Screen { VStack { ForEach(0..<50) { Leaf(log: log, name: "row \($0)") } } }
+        let screen = Screen(CGSize(width: 200, height: 3000)) { VStack { ForEach(0..<50) { Leaf(log: log, name: "row \($0)") } } }
         log.lines = []
         screen.send("onTap", to: "row 7 0")
         #expect(log.lines == ["row 7"])

@@ -283,6 +283,8 @@ struct alignas(16) GradientInstance {
     uint32_t flags = 0;                // bit field, see GradientFlags in scene_abi.hpp
     uint32_t corners = 0;
     uint32_t atlas_serial = 0;         // of the mask, as on MonoSpriteInstance
+    float stroke_width = 0.0f;         // of a box: only a line this wide inside its outline; 0 fills it
+    float _pad0 = 0.0f, _pad1 = 0.0f, _pad2 = 0.0f;
 };
 
 inline constexpr uint32_t kMaxGradientStops = 8;

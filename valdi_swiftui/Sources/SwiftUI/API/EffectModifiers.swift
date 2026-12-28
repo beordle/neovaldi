@@ -36,11 +36,25 @@ struct EffectModifier: PrimitiveModifier, Equatable {
             wrap(frame, proposal, &pass, attributes)
         case .clip(let corner):
             let radius = min(corner ?? .infinity, min(frame.width, frame.height) / 2)
-            wrap(frame, proposal, &pass, ["slowClipping": .bool(true), "borderRadius": .number(Double(corner == nil ? min(frame.width, frame.height) / 2 : radius))])
+            wrap(frame, proposal, &pass, cornerAttributes(radius, frame.size).merging(["slowClipping": .bool(true)]) { a, _ in a })
         case .shadow(let color, let radius, let x, let y):
             let css = color.resolved(in: node.environment).css
-            wrap(frame, proposal, &pass, ["boxShadow": .string("\(Double(x)) \(Double(y)) \(Double(radius)) \(css)")])
-        case .accessibility(let attributes): wrap(frame, proposal, &pass, attributes)
+            wrap(frame, proposal, &pass, [:])
+            pass.elements[pass.elements.count - 1].castShadow("\(Double(x)) \(Double(y)) \(Double(radius)) \(css)")
+        case .accessibility(let attributes):
+            if attributes["accessibilityCategory"] == nil {
+                // Said of a control, it is the control that says it.
+                wrap(frame, proposal, &pass, [:])
+                if !pass.elements[pass.elements.count - 1].describeControl(attributes) {
+                    pass.elements[pass.elements.count - 1].attributes.merge(attributes) { _, new in new }
+                }
+                return
+            }
+            wrap(frame, proposal, &pass, attributes)
+            // A control without a name of its own is called what is in it.
+            if attributes["accessibilityCategory"] != nil, attributes["accessibilityLabel"] == nil, let name = pass.elements.last?.controlName {
+                pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(name)
+            }
         }
     }
 }

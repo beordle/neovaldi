@@ -76,24 +76,29 @@ private struct Segments<Content: View>: ContainerView {
         let items = node.content.items, environment = node.environment
         guard !items.isEmpty else { return }
         let each = frame.width / CGFloat(items.count)
-        let handlers: [String: Element.Handler] = environment.isEnabled ? ["onTap": { [unowned node] event in
-            let items = node.content.items, index = Int(event.location.x / each)
-            guard items.indices.contains(index), let tag = items[index].tag(), tag != node.view.selected else { return }
-            withAnimation(.snappy(duration: 0.25)) { node.view.select(tag) }
-        }] : [:]
         pass.add(elementID("track"), "view", frame, [
-            "background": .string(Color.fill.resolved(in: environment).css), "borderRadius": .number(Double(height / 2)),
+            "background": .string(Color.fill.resolved(in: environment).css), "borderRadius": .number(Double(height / 2)), "squircleN": .number(2),
             "opacity": .number(environment.isEnabled ? 1 : 0.5),
-        ], handlers: handlers) { track in
+        ]) { track in
             if let index = items.firstIndex(where: { $0.tag() == node.view.selected }) {
                 track.add(elementID("thumb"), "view", CGRect(x: CGFloat(index) * each + inset, y: inset, width: each - 2 * inset, height: height - 2 * inset), [
-                    "background": .string(Color.thumb.resolved(in: environment).css), "borderRadius": .number(Double(height / 2 - inset)),
+                    "background": .string(Color.thumb.resolved(in: environment).css), "borderRadius": .number(Double(height / 2 - inset)), "squircleN": .number(2),
                     "boxShadow": .string("0 2 6 rgba(0, 0, 0, 0.12)"),
                 ])
             }
             for (index, item) in items.enumerated() {
                 let offered = ProposedViewSize(width: max(each - 12, 0), height: height), size = item.measure(offered)
-                item.render(CGRect(x: (CGFloat(index) + 0.5) * each - size.width / 2, y: (height - size.height) / 2, width: size.width, height: size.height), offered, &track)
+                let tag = item.tag()
+                let handlers: [String: Element.Handler] = ["onTap": { [unowned node] _ in
+                    guard let tag, node.environment.isEnabled, tag != node.view.selected else { return }
+                    withAnimation(.snappy(duration: 0.25)) { node.view.select(tag) }
+                }]
+                track.add(item.elementID("segment"), "view", CGRect(x: CGFloat(index) * each, y: 0, width: each, height: height), [
+                    "accessibilityCategory": .string("radio"), "accessibilityStateSelected": .bool(tag == node.view.selected),
+                    "accessibilityStateDisabled": .bool(!environment.isEnabled),
+                ], handlers: handlers) { segment in
+                    item.render(CGRect(x: (each - size.width) / 2, y: (height - size.height) / 2, width: size.width, height: size.height), offered, &segment)
+                }
             }
         }
     }

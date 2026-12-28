@@ -301,6 +301,10 @@ struct GradientInstance {
     flags: u32,
     corners: u32,
     atlas_serial: u32,
+    stroke_width: f32,
+    _pad0: f32,
+    _pad1: f32,
+    _pad2: f32,
 };
 
 // A box filled by the shader of an effect package.
@@ -2223,6 +2227,11 @@ fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
     if ((g.flags & GRADIENT_FLAG_MASKED_BIT) == 0u) {
         let d = sd_box_grad(in.local_pt, g.bounds.zw * 0.5, g.radius, g.corners, max(g.squircle_n, 2.0)).x;
         cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+        if (g.stroke_width > 0.0) {
+            // Paint, not a lit rim as the border of a quad is: the same colour all the way round.
+            let width = max(g.stroke_width, aa);
+            cov *= smoothstep(-aa * 0.5, aa * 0.5, d + width);
+        }
     }
     cov *= clip_coverage(g.clip_id, in.world_pt, aa * 0.5) * g.opacity;
     if (cov <= 0.001) { discard; }

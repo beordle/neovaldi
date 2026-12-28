@@ -196,7 +196,7 @@ VALDI_GLASS_ABI_MEMBER(MeshGradientInstance, squircle_n, float, 236);
 VALDI_GLASS_ABI_MEMBER(MeshGradientInstance, time_sec, float, 240);
 VALDI_GLASS_ABI_MEMBER(MeshGradientInstance, clip_id, uint32_t, 244);
 
-VALDI_GLASS_ABI_STRUCT(GradientInstance, 240);
+VALDI_GLASS_ABI_STRUCT(GradientInstance, 256);
 VALDI_GLASS_ABI_MEMBER(GradientInstance, x, float, 0);
 VALDI_GLASS_ABI_MEMBER(GradientInstance, y, float, 4);
 VALDI_GLASS_ABI_MEMBER(GradientInstance, w, float, 8);
@@ -219,6 +219,10 @@ VALDI_GLASS_ABI_MEMBER(GradientInstance, clip_id, uint32_t, 224);
 VALDI_GLASS_ABI_MEMBER(GradientInstance, flags, uint32_t, 228);
 VALDI_GLASS_ABI_MEMBER(GradientInstance, corners, uint32_t, 232);
 VALDI_GLASS_ABI_MEMBER(GradientInstance, atlas_serial, uint32_t, 236);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, stroke_width, float, 240);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, _pad0, float, 244);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, _pad1, float, 248);
+VALDI_GLASS_ABI_MEMBER(GradientInstance, _pad2, float, 252);
 
 VALDI_GLASS_ABI_STRUCT(EffectInstance, 240);
 VALDI_GLASS_ABI_MEMBER(EffectInstance, x, float, 0);

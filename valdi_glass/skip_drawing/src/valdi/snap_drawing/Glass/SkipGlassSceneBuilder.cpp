@@ -168,6 +168,24 @@ valdi_glass::GradientInstance makeGradient(const SkShader& shader,
     return g;
 }
 
+// One colour, as a gradient of a single stop: paint that no light falls on.
+valdi_glass::GradientInstance makeFlatPaint(SkColor color,
+                                            const valdi_glass::LayerSpace& space,
+                                            const valdi_glass::Rect& r,
+                                            float opacity,
+                                            uint32_t clipId) {
+    valdi_glass::GradientInstance g{};
+    valdi_glass::set_place(g, space.place(r));
+    g.opacity = opacity;
+    g.clip_id = clipId;
+    g.stops[0][0] = static_cast<float>(SkColorGetR(color)) / 255.0f;
+    g.stops[0][1] = static_cast<float>(SkColorGetG(color)) / 255.0f;
+    g.stops[0][2] = static_cast<float>(SkColorGetB(color)) / 255.0f;
+    g.stops[0][3] = static_cast<float>(SkColorGetA(color)) / 255.0f;
+    g.flags = 1u << valdi_glass::kGradientStopsShift;
+    return g;
+}
+
 // `mask`, drawn over rectangle `r` of `space`, filled with a gradient.
 void pushMaskedGradient(valdi_glass::GlassScene& scene,
                         valdi_glass::GradientInstance g,
@@ -1542,24 +1560,36 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
     std::vector<State> stack;
     stack.push_back({SkMatrix::I(), d.at.opacity, d.at.clip});
 
-    const auto cornersOfPath = [](const SkPath& path) -> valdi_glass::Corners {
+    const auto radiiOfPath = [](const SkPath& path) -> std::array<float, 4> {
         const auto& r = path.simpleRadii();
         return {r[0], r[2], r[4], r[6]};
+    };
+    const auto cornersOfPath = [&](const SkPath& path) -> valdi_glass::Corners {
+        const auto r = radiiOfPath(path);
+        return {r[0], r[1], r[2], r[3]};
     };
     // A rounded rectangle of `at`, in a colour or a gradient, filled or outlined.
     const auto pushBox = [&](const State& state,
                              const valdi_glass::LayerSpace& at,
                              const SkMatrix& paintToSpace,
                              const SkRect& r,
-                             const valdi_glass::Corners& corners,
+                             const std::array<float, 4>& radii,
                              float curvature,
                              uint32_t flags,
                              const SkPaint& paint) {
-        const valdi_glass::Rect box{r.fLeft, r.fTop, r.width(), r.height()};
-        const valdi_glass::Corners placed = at.corners(corners, box.w, box.h);
         const bool isStroke = paint.getStyle() == SkPaint::kStroke_Style;
-        if (const SkShader* gradient = isStroke ? nullptr : gradientOf(paint)) {
-            auto g = makeGradient(*gradient, paintToSpace, at, box, paint.getAlphaf() * state.alpha, state.clip);
+        // A stroke lies on the outline, half of it outside.
+        const float outside = isStroke ? paint.getStrokeWidth() * 0.5f : 0.0f;
+        const valdi_glass::Rect box{r.fLeft - outside, r.fTop - outside, r.width() + outside * 2.0f, r.height() + outside * 2.0f};
+        const auto grown = [&](size_t i) { return radii[i] > 0.0f ? radii[i] + outside : 0.0f; };
+        const valdi_glass::Corners placed = at.corners({grown(0), grown(1), grown(2), grown(3)}, box.w, box.h);
+        const SkShader* gradient = gradientOf(paint);
+        // A stroke is flat paint. The border of a quad is a lit rim, so a stroke is not one.
+        if (gradient != nullptr || isStroke) {
+            auto g = gradient != nullptr
+                ? makeGradient(*gradient, paintToSpace, at, box, paint.getAlphaf() * state.alpha, state.clip)
+                : makeFlatPaint(paint.getColor(), at, box, state.alpha, state.clip);
+            if (isStroke) g.stroke_width = at.length(paint.getStrokeWidth());
             valdi_glass::set_corners(g, placed);
             g.squircle_n = curvature;
             _scene.push_gradient(g);
@@ -1569,11 +1599,7 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
         valdi_glass::QuadInstance q{};
         valdi_glass::set_place(q, at.place(box));
         valdi_glass::set_corners(q, placed);
-        if (isStroke) {
-            setEdge(q, col, at.length(paint.getStrokeWidth()));
-        } else {
-            setFill(q, col);
-        }
+        setFill(q, col);
         q.squircle_n = curvature;
         q.flags = flags;
         q.clip_id = state.clip;
@@ -1624,7 +1650,7 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
                 p.transform(state.mat);
                 if (p.simpleShape() != SkPath::SimpleShape::None) {
                     const bool oval = p.simpleShape() == SkPath::SimpleShape::Oval;
-                    pushBox(state, space, state.mat, p.simpleRect(), cornersOfPath(p), oval ? 2.0f : squircleN, oval ? 0u : d.quadFlags, cmd.paint);
+                    pushBox(state, space, state.mat, p.simpleRect(), radiiOfPath(p), oval ? 2.0f : squircleN, oval ? 0u : d.quadFlags, cmd.paint);
                     break;
                 }
                 SkRect localB{};

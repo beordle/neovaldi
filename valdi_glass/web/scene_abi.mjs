@@ -679,8 +679,8 @@ export const MeshGradientInstance = Object.freeze({
   CLIP_ID: 61,
 });
 export const GradientInstance = Object.freeze({
-  BYTES: 240,
-  WORDS: 60,
+  BYTES: 256,
+  WORDS: 64,
   X: 0,
   Y: 1,
   W: 2,
@@ -703,6 +703,7 @@ export const GradientInstance = Object.freeze({
   FLAGS: 57,
   CORNERS: 58,
   ATLAS_SERIAL: 59,
+  STROKE_WIDTH: 60,
 });
 export const EffectInstance = Object.freeze({
   BYTES: 240,

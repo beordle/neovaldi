@@ -13,6 +13,7 @@ import SwiftUI
         last += 1
         jobs.append(Job(id: last, name: name))
     }
+    func remove(_ id: Int) { jobs.removeAll { $0.id == id } }
 }
 
 struct DemoView: View {
@@ -33,7 +34,7 @@ struct DemoView: View {
                         TextField("新任务的名字", text: $name).onSubmit(add)
                         Button("添加", systemImage: "plus", action: add).disabled(name.isEmpty)
                     }
-                    ForEach($queue.jobs) { $job in JobRow(job: $job) { withAnimation { queue.jobs.removeAll { $0.id == job.id } } } }
+                    ForEach($queue.jobs) { $job in JobRow(job: $job) { withAnimation { queue.remove(job.id) } } }
                 } header: { Text("任务") } footer: { Text("共 \(queue.jobs.count) 个，完成 \(queue.jobs.filter(\.isDone).count) 个") }
 
                 Section("设置") {
@@ -110,7 +111,7 @@ struct LayerPreview: View {
                 }
             }
             .frame(height: 140)
-            HStack { Text("第 \(Int(layer)) 层").font(.footnote); Slider(value: $layer, in: 0...100, step: 1) }
+            HStack { Text("第 \(Int(layer)) 层").font(.footnote); Slider(value: $layer, in: 0...100, step: 1) { Text("层") } }
         }
     }
 }

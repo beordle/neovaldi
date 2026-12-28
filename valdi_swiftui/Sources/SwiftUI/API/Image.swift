@@ -142,6 +142,7 @@ public struct Image: View, Equatable {
                 attributes["strokeJoin"] = .string("round")
             }
             pass.add(elementID(purpose), "shape", frame, attributes)
+            pass.elements[pass.elements.count - 1].symbolName = node.view.systemName.replacingOccurrences(of: ".", with: " ")
         }
         guard let plate = symbol.plate else {
             shape("icon", SymbolDrawing.path(outline, in: bounds), stroke: color, fill: symbol.isFilled ? color : nil, width: line)

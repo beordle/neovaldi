@@ -466,7 +466,7 @@
       ]
     },
     {
-      "name": "GradientInstance", "role": "instance", "size": 240,
+      "name": "GradientInstance", "role": "instance", "size": 256,
       "fields": [
         { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
         { "name": "uv", "type": "vec4f", "cpp": ["u0", "v0", "u1", "v1"] },
@@ -480,7 +480,11 @@
         { "name": "clip_id", "type": "u32" },
         { "name": "flags", "type": "u32" },
         { "name": "corners", "type": "u32" },
-        { "name": "atlas_serial", "type": "u32" }
+        { "name": "atlas_serial", "type": "u32" },
+        { "name": "stroke_width", "type": "f32" },
+        { "name": "_pad0", "type": "f32" },
+        { "name": "_pad1", "type": "f32" },
+        { "name": "_pad2", "type": "f32" }
       ]
     },
     {
