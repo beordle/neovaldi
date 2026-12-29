@@ -22,10 +22,12 @@ struct GestureNeeds {
     /// Names of the engine's callbacks.
     var names: Set<String>
     var isRaw = false
+    /// Whether it has a finger as soon as that is down.
+    var isImmediate = false
     /// How long a press is a long one.
     var pressDuration: Double?
     static func both(_ a: GestureNeeds, _ b: GestureNeeds) -> GestureNeeds {
-        GestureNeeds(names: a.names.union(b.names), isRaw: a.isRaw || b.isRaw, pressDuration: a.pressDuration ?? b.pressDuration)
+        GestureNeeds(names: a.names.union(b.names), isRaw: a.isRaw || b.isRaw, isImmediate: a.isImmediate || b.isImmediate, pressDuration: a.pressDuration ?? b.pressDuration)
     }
     /// The engine gives the fingers to one of these.
     var areRivals: Bool { names.isSuperset(of: ["onTap", "onDoubleTap"]) || names.contains("onLongPress") && !names.isDisjoint(with: ["onDrag", "onPinch", "onRotate"]) }
@@ -60,6 +62,13 @@ struct GestureNeeds {
 @MainActor open class _Recognizer<Value> {
     final var phase = _GesturePhase<Value>.possible
     var needs: GestureNeeds { GestureNeeds(names: []) }
+    /// Whether it is this gesture that the finger is about, and no other that it would go before.
+    var hasFinger: Bool {
+        switch phase {
+        case .active, .ended: true
+        case .possible, .failed: false
+        }
+    }
     /// The gesture as the view has it now.
     func take(_ gesture: Any) {}
     func handle(_ input: _GestureInput) {}
@@ -87,6 +96,7 @@ struct GestureNeeds {
         inner = G.Body._makeRecognizer(gesture.body, context)
     }
     override var needs: GestureNeeds { inner.needs }
+    override var hasFinger: Bool { inner.hasFinger }
     override func take(_ gesture: Any) {
         var gesture = gesture as! G
         properties.install(in: &gesture, of: context.node)
@@ -114,6 +124,7 @@ struct GestureNeeds {
     }
     private static func make<G: Gesture<Value>>(_ gesture: G, _ context: _GestureContext) -> _Recognizer<Value> { G._makeRecognizer(gesture, context) }
     override var needs: GestureNeeds { inner.needs }
+    override var hasFinger: Bool { inner.hasFinger }
     override func take(_ gesture: Any) {
         let gesture = open(gesture)
         if Swift.type(of: gesture) == type { inner.take(gesture) } else {
@@ -142,6 +153,7 @@ struct GestureNeeds {
         (self.gesture, self.inner, self.base, self.act) = (gesture, inner, base, act)
     }
     override var needs: GestureNeeds { inner.needs }
+    override var hasFinger: Bool { inner.hasFinger }
     override func take(_ gesture: Any) {
         self.gesture = gesture as! G
         inner.take(self.gesture[keyPath: base])
@@ -166,6 +178,7 @@ struct GestureNeeds {
         inner = Base._makeRecognizer(gesture.base, context)
     }
     override var needs: GestureNeeds { inner.needs }
+    override var hasFinger: Bool { inner.hasFinger }
     override func take(_ gesture: Any) {
         self.gesture = gesture as! _MapGesture<Base, Value>
         inner.take(self.gesture.base)
@@ -216,6 +229,7 @@ struct GestureNeeds {
         if needs.areRivals { needs.isRaw = true }
         return needs
     }
+    override var hasFinger: Bool { first.hasFinger || second.hasFinger }
     override func handle(_ input: _GestureInput) {
         if !first.isOver { first.handle(input) }
         if !second.isOver { second.handle(input) }
@@ -239,7 +253,8 @@ struct GestureNeeds {
     private var touch: ElementEvent?
     init(_ gesture: SequenceGesture<First, Second>, _ context: _GestureContext) { super.init(gesture, context) { ($0.first, $0.second) } }
     /// Others are kept away by the first alone: what comes after it has the fingers then.
-    override var needs: GestureNeeds { GestureNeeds(names: first.needs.names, isRaw: true, pressDuration: first.needs.pressDuration) }
+    override var needs: GestureNeeds { GestureNeeds(names: first.needs.names, isRaw: true, isImmediate: first.needs.isImmediate, pressDuration: first.needs.pressDuration) }
+    override var hasFinger: Bool { first.hasFinger }
     override func handle(_ input: _GestureInput) {
         if case .touch(let event) = input { touch = event }
         if case .ended(let one) = first.phase { return goOn(one, input) }
@@ -267,6 +282,7 @@ struct GestureNeeds {
 @MainActor final class ExclusiveRecognizer<First: Gesture, Second: Gesture>: PairRecognizer<ExclusiveGesture<First, Second>, First, Second> {
     init(_ gesture: ExclusiveGesture<First, Second>, _ context: _GestureContext) { super.init(gesture, context) { ($0.first, $0.second) } }
     override var needs: GestureNeeds { .both(first.needs, second.needs) }
+    override var hasFinger: Bool { if case .active(.first) = phase { first.hasFinger } else if case .active(.second) = phase { second.hasFinger } else { super.hasFinger } }
     override func handle(_ input: _GestureInput) {
         if !first.isOver { first.handle(input) }
         if !second.isOver { second.handle(input) }

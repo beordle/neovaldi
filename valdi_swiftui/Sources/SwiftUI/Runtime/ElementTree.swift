@@ -44,11 +44,12 @@ import Foundation
             wantedHandlers[element.id] = element.handlers
             if let old = live[element.id] {
                 precondition(old.elementClass == element.elementClass, "An element does not change its class")
+                let before = grown(element, old.attributes, at: now, &writer)
                 func change(_ name: String, _ value: AttributeValue?) {
-                    changed.append(Change(id: element.id, name: name, old: old.attributes[name], value: value, transaction: element.transaction))
+                    changed.append(Change(id: element.id, name: name, old: before[name], value: value, transaction: element.transaction))
                 }
-                for (name, value) in element.attributes where old.attributes[name] != value { change(name, value) }
-                for name in old.attributes.keys where element.attributes[name] == nil { change(name, nil) }
+                for (name, value) in element.attributes where before[name] != value { change(name, value) }
+                for name in before.keys where element.attributes[name] == nil { change(name, nil) }
                 live[element.id]!.attributes = element.attributes
             } else {
                 writer.create(element.id, element.elementClass)
@@ -110,6 +111,30 @@ import Foundation
         return writer.bytes
     }
 
+    /// Gives an element whose content is of another size its new size at once, but drawn as large as it was, where it was: a label
+    /// cannot be anything between two fonts. Returns the attributes that it goes on from.
+    private func grown(_ element: Element, _ old: [String: AttributeValue], at now: Double, _ writer: inout EditWriter) -> [String: AttributeValue] {
+        guard let growth = element.growth else { return old }
+        func there(_ name: String) -> Double {
+            if var move = moves[element.id]?[name] { return move.motion.value(at: now).values[0] }
+            if case .number(let value)? = old[name] { return value }
+            return 0
+        }
+        var before = old
+        for (place, size) in [("left", "width"), ("top", "height")] {
+            guard case .number(let new)? = element.attributes[size] else { continue }
+            before[place] = .number(there(place) + (there(size) - new) / 2)
+            before[size] = .number(new)
+        }
+        for name in ["scaleX", "scaleY"] { before[name] = .number(there(name) * growth) }
+        for name in ["left", "top", "width", "height", "scaleX", "scaleY"] {
+            moves[element.id]?[name]?.motion.stop()
+            moves[element.id]?[name] = nil
+            writer.attribute(element.id, name, before[name])
+        }
+        return before
+    }
+
     /// Starts what a change asks for. Returns the animation that the engine is to run for it, if it is to.
     private func move(_ change: Change, _ environment: EnvironmentValues, at now: Double, _ writer: inout EditWriter) -> EngineAnimation? {
         let (id, name, value) = (change.id, change.name, change.value)
@@ -127,7 +152,7 @@ import Foundation
             return nil
         }
         var velocity: Numbers?
-        if let track = tracks[id]?.removeValue(forKey: name), now - track.time < 0.1, track.velocity.magnitudeSquared > 1 { velocity = track.velocity }
+        if let track = tracks[id]?.removeValue(forKey: name), now - track.time < 0.1, track.velocity.magnitudeSquared > 1, animation.base is SpringAnimation { velocity = track.velocity }
         // The engine begins from where a value is, but from rest: what is already moving here goes on here.
         let isEngines = form != nil && there?.isEngines != false && velocity == nil && AttributeValue.engines.contains(name)
         var move = there ?? Move(motion: Motion(ends.from), isEngines: true, form: ends.form)

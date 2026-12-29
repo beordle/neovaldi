@@ -44,9 +44,16 @@ private struct GroupModifier: PrimitiveModifier, Equatable {
 
 nonisolated struct MatchKey: Hashable { let id: AnyHashable; let namespace: Namespace.ID }
 
+/// Where a view is in the window by now: what scrolls around it moves it without a layout.
+@MainActor private struct MatchedPlace {
+    let place: WindowPlace, size: CGSize
+    init(_ frame: CGRect, _ pass: RenderPass) { (place, size) = (WindowPlace(frame, pass), frame.size) }
+    var now: CGRect { CGRect(origin: place.now, size: size) }
+}
+
 /// Where the views are in a window that others take their place from.
 @MainActor final class Matches {
-    private struct Source { weak var item: LayoutItem?; var frame: CGRect }
+    private struct Source { weak var item: LayoutItem?; var place: MatchedPlace }
     private var sources: [MatchKey: Source] = [:]
     /// The places that were taken in this layout.
     private var taken: [MatchKey: CGRect?] = [:]
@@ -71,16 +78,16 @@ nonisolated struct MatchKey: Hashable { let id: AnyHashable; let namespace: Name
     }
     /// Where the source is; whether it is another one than this.
     func frame(_ key: MatchKey) -> CGRect? {
-        let frame = sources[key].flatMap { $0.item == nil ? nil : $0.frame }
+        let frame = sources[key].flatMap { $0.item == nil ? nil : $0.place.now }
         taken[key] = .some(frame)
         return frame
     }
     func isSource(_ item: LayoutItem, _ key: MatchKey) -> Bool { sources[key]?.item === item }
-    func put(_ key: MatchKey, _ item: LayoutItem, _ frame: CGRect) { sources[key] = Source(item: item, frame: frame) }
+    fileprivate func put(_ key: MatchKey, _ item: LayoutItem, _ place: MatchedPlace) { sources[key] = Source(item: item, place: place) }
     /// Whether a view took a place that turned out to be another one; those of the next try begin with what is known now.
     func isStale() -> Bool {
         defer { taken = [:] }
-        return taken.contains { key, frame in sources[key]?.frame != frame }
+        return taken.contains { key, frame in sources[key]?.place.now != frame }
     }
 }
 
@@ -98,14 +105,14 @@ private struct MatchedModifier: PrimitiveModifier, Equatable {
 
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         graph.matches.join(node)
-        let own = frame.offsetBy(dx: pass.origin.x, dy: pass.origin.y), number = graph.transactionNumber
+        let place = MatchedPlace(frame, pass), own = place.now, number = graph.transactionNumber
         var target: CGRect?
         if modifier.isSource, !node.isLeaving {
             if !isShown, pass.transaction.animation != nil, !graph.matches.isSource(self, modifier.key), let from = graph.matches.frame(modifier.key) {
                 arrival = (from, number, pass.transaction)
                 graph.ghosts.arrive(node)
             }
-            graph.matches.put(modifier.key, self, own)
+            graph.matches.put(modifier.key, self, place)
             if arrival?.number == number { target = arrival?.from }
         } else {
             target = graph.matches.frame(modifier.key)
@@ -121,8 +128,8 @@ private struct MatchedModifier: PrimitiveModifier, Equatable {
             offered = ProposedViewSize(target.size)
             size = inner.measure(offered)
         }
-        let place = modifier.properties.contains(.position) ? target.offsetBy(dx: -pass.origin.x, dy: -pass.origin.y) : frame
-        inner.render(CGRect(x: place.minX + anchor.x * (place.width - size.width), y: place.minY + anchor.y * (place.height - size.height), width: size.width, height: size.height), offered, &pass)
+        let there = modifier.properties.contains(.position) ? target.offsetBy(dx: frame.minX - own.minX, dy: frame.minY - own.minY) : frame
+        inner.render(CGRect(x: there.minX + anchor.x * (there.width - size.width), y: there.minY + anchor.y * (there.height - size.height), width: size.width, height: size.height), offered, &pass)
     }
     override func unmount() {
         super.unmount()

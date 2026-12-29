@@ -55,7 +55,7 @@ private final class BodyModifierNode<V: View, M: ViewModifier>: _TypedNode<Modif
     override var children: [_ViewNode] { child.map { [$0] } ?? [] }
     override func evaluate() {
         properties.install(in: &view.modifier, of: self)
-        let body = view.modifier.body(content: _ViewModifier_Content(view: view.content, stamp: stamp))
+        let body = reading { view.modifier.body(content: _ViewModifier_Content(view: view.content, stamp: stamp)) }
         if let child { child.update(body, environment) } else {
             child = M.Body._makeNode(body, _NodeContext(graph: graph, parent: self, environment: environment))
         }
@@ -109,8 +109,12 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         guard view.modifier.hasItem else { return inner }
         var used: [ObjectIdentifier: LayoutItem] = [:]
         let items = inner.map { item in
-            let wrapper = wrappers[ObjectIdentifier(item)] ?? view.modifier.makeItem(item, self)
-            if let wrapper = wrapper as? any ModifierUpdatable { wrapper.take(view.modifier) }
+            if let wrapper = wrappers[ObjectIdentifier(item)] {
+                used[ObjectIdentifier(item)] = wrapper
+                return wrapper
+            }
+            let wrapper = view.modifier.makeItem(item, self)
+            (wrapper as? any ModifierUpdatable)?.bring()
             used[ObjectIdentifier(item)] = wrapper
             return wrapper
         }
@@ -130,6 +134,10 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         if let content {
             if !previous.isSame(as: environment) { view.modifier.environmentChanged(from: previous, to: environment, graph) }
             content.update(view.content, inside)
+            for case let wrapper as any ModifierUpdatable in wrappers.values {
+                wrapper.take(view.modifier)
+                wrapper.bring()
+            }
             view.modifier.changed(from: last, graph)
         } else {
             content = V._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: inside))
@@ -144,7 +152,10 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
     }
 }
 
-@MainActor protocol ModifierUpdatable: AnyObject { func take(_ modifier: Any) }
+@MainActor protocol ModifierUpdatable: AnyObject {
+    func take(_ modifier: Any)
+    func bring()
+}
 
 /// The item of a modifier, with the modifier's latest value.
 @MainActor class ModifierItem<M: ViewModifier>: WrapperItem, ModifierUpdatable {
@@ -156,6 +167,9 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         super.init(inner)
     }
     func take(_ modifier: Any) { self.modifier = modifier as! M }
+    /// Brings the views that it has besides its content up to date. They are evaluated with the tree, as the content is: what comes
+    /// and goes in them has begun to when they are laid out.
+    func bring() {}
 
     /// Puts the content into an element of its own, for what is done to the content as a whole.
     final func wrap(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass, _ attributes: [String: AttributeValue],
@@ -169,16 +183,14 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
 /// A view that an item brings along: a background, an overlay.
 @MainActor final class SideView {
     private var node: _ViewNode?
-    private var overlap: OverlapItem?
-    func item(_ view: any View, _ alignment: Alignment, _ owner: _ViewNode) -> LayoutItem {
-        if let overlap, owner.isLeaving { return overlap }
-        if let node, node.update(any: view, owner.environment) {} else {
-            node?.unmount()
-            node = makeNode(view, _NodeContext(graph: owner.graph, parent: owner, environment: owner.environment))
-            overlap = OverlapItem(owner.graph, alignment) { [unowned node = node!] in node.items }
-        }
-        overlap!.alignment = alignment
-        return overlap!
+    private(set) var item: OverlapItem!
+    init(_ graph: ViewGraph) { item = OverlapItem(graph) { [unowned self] in node?.items ?? [] } }
+    /// Has it show a view, with what is around its owner.
+    func show(_ view: any View, _ alignment: Alignment, _ owner: _ViewNode) {
+        item.alignment = alignment
+        if let node, node.update(any: view, owner.environment) { return }
+        node?.unmount()
+        node = makeNode(view, _NodeContext(graph: owner.graph, parent: owner, environment: owner.environment, isApart: true))
     }
     func unmount() { node?.unmount() }
 }

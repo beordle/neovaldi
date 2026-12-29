@@ -13,13 +13,19 @@ private struct RowModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { RowItem(self, inner, node) }
 }
 @MainActor private final class RowItem: ModifierItem<RowModifier> {
-    private let side = SideView()
+    private lazy var side = SideView(graph)
+    override func bring() {
+        switch modifier.part {
+        case .insets: break
+        case .background(let view), .actions(let view): side.show(view, .center, node)
+        }
+    }
     override var rowTraits: RowTraits {
         var traits = inner.rowTraits
         switch modifier.part {
         case .insets(let insets): traits.insets = traits.insets ?? insets
-        case .background(let view): if traits.background == nil { traits.background = side.item(view, .center, node) }
-        case .actions(let view): if traits.actions == nil { traits.actions = side.item(view, .center, node) }
+        case .background: traits.background = traits.background ?? side.item
+        case .actions: traits.actions = traits.actions ?? side.item
         }
         return traits
     }
@@ -69,7 +75,8 @@ private struct SearchModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { SearchItem(self, inner, node) }
 }
 @MainActor private final class SearchItem: ModifierItem<SearchModifier> {
-    private let side = SideView()
+    private lazy var side = SideView(graph)
+    override func bring() { side.show(modifier.field, .center, node) }
     private let height: CGFloat = 54
     private func inside(_ proposal: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: proposal.width, height: proposal.height.map { max($0 - height, 0) }) }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
@@ -79,7 +86,7 @@ private struct SearchModifier: PrimitiveModifier {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         inner.render(CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height), inside(proposal), &pass)
         let place = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height)
-        side.item(modifier.field, .center, node).render(place, ProposedViewSize(place.size), &pass)
+        side.item.render(place, ProposedViewSize(place.size), &pass)
     }
     override func unmount() { side.unmount() }
 }

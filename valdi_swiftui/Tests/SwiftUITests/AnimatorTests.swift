@@ -64,6 +64,32 @@ import Testing
         #expect(again.texts == ["25"] && !again.session.isMoving)
     }
 
+    @Test func aKeyframeAnimatorRunsWhileItRepeats() {
+        let model = Model()
+        let screen = watched {
+            KeyframeAnimator(initialValue: 0.0, repeating: model.shows) { Text(verbatim: "\(Int($0.rounded()))") } keyframes: { _ in MoveKeyframe(20); LinearKeyframe(120, duration: 1) }
+        }
+        #expect(screen.texts == ["20"] && !screen.session.isMoving)
+        screen.play(1.5)
+        #expect(screen.texts == ["20"])
+        model.shows = true
+        screen.session.update()
+        screen.play(0.5)
+        #expect(screen.texts == ["70"])
+        screen.play(1)
+        #expect(screen.texts == ["70"])
+        model.shows = false
+        screen.session.update()
+        screen.play(0.5)
+        #expect(screen.texts == ["20"] && !screen.session.isMoving)
+    }
+
+    @Test func anAnimatorWithoutPhasesSaysSo() {
+        let screen = watched { VStack { PhaseAnimator([Int]()) { Text(verbatim: "\($0)") }; Text(verbatim: "other") } }
+        screen.play(0.1)
+        #expect(screen.texts == ["动画没有阶段", "other"])
+    }
+
     @Test func phasesFollowEachOther() {
         let model = Model()
         var asked: [Int] = []
@@ -108,6 +134,13 @@ import Testing
         moving.play(1)
         #expect(frames <= count + 1)
         #expect(Array(EveryMinuteTimelineSchedule().entries(from: Date(timeIntervalSinceReferenceDate: 90), mode: .normal).prefix(2)).map(\.timeIntervalSinceReferenceDate) == [60, 120])
+        // One that has yet to begin shows what it is now, and then nothing new before its start.
+        dates = []
+        let now = Date(), later = watched { TimelineView(.periodic(from: now.addingTimeInterval(5), by: 1)) { context in let _ = dates.append(context.date); Text(verbatim: "x") } }
+        later.play(4)
+        #expect(Set(dates.map { $0.timeIntervalSince(now).rounded() }) == [0])
+        later.play(2.5)
+        #expect(Set(dates.map { $0.timeIntervalSince(now).rounded() }) == [0, 5, 6])
         let past = watched { TimelineView(.explicit([start.addingTimeInterval(-20), start.addingTimeInterval(-10)])) { Text(verbatim: "\(Int($0.date.timeIntervalSince(start).rounded()))") } }
         #expect(past.texts == ["-10"])
     }
@@ -180,5 +213,79 @@ import Testing
         #expect(screen.texts.sorted() == ["19", "20", "20!"])
         screen.play(1.1)
         #expect(screen.texts.sorted() == ["20", "20!"])
+    }
+    @Test func contentFadesAsItsEnvironmentSays() {
+        let model = Model()
+        let screen = watched { Text(verbatim: model.text).environment(\.contentTransition, .opacity) }
+        withAnimation(.linear(duration: 1)) { model.text = "20" }
+        screen.session.update()
+        #expect(screen.texts.sorted() == ["19", "20"])
+        screen.play(1.1)
+        #expect(screen.texts == ["20"])
+        let symbol = watched { Image(systemName: model.shows ? "star" : "plus").contentTransition(.opacity) }
+        func shapes() -> Int { symbol.all.filter { $0.name == "shape" }.count }
+        let one = shapes()
+        withAnimation(.linear(duration: 1)) { model.shows = true }
+        symbol.session.update()
+        #expect(shapes() > one)
+        symbol.play(1.1)
+        #expect(shapes() == one)
+    }
+    @Test func lettersGrow() {
+        struct Page: View {
+            let model: Model
+            var design = Font.Design.default
+            var body: some View {
+                Text(verbatim: "ab").foregroundColor(model.shows ? .green : .red).font(.system(size: model.shows ? 45 : 20, design: model.shows ? design : .default)).contentTransition(.interpolate)
+            }
+        }
+        let model = Model(), screen = watched { Page(model: model) }
+        func letters() -> [(size: CGFloat, scale: Double)] {
+            screen.all.filter { $0.name == "label" }.map { ($0.frame.height, $0.attributes["scaleX"] as? Double ?? 1) }
+        }
+        let before = letters()
+        withAnimation(.linear(duration: 1).delay(0.5)) { model.shows = true }
+        screen.session.update()
+        // The new letters are as large as the old were, and at their places.
+        #expect(letters().count == 2 && letters().allSatisfy { abs($0.scale - 20.0 / 45) < 0.001 })
+        screen.play(1)
+        #expect(letters().allSatisfy { $0.scale > 0.6 && $0.scale < 0.85 })
+        screen.play(1)
+        #expect(letters().allSatisfy { $0.scale == 1 && $0.size > before[0].size * 2 })
+        // Between two fonts there is nothing.
+        let other = Model(), fading = watched { Page(model: other, design: .monospaced) }
+        withAnimation(.linear(duration: 1)) { other.shows = true }
+        fading.session.update()
+        #expect(fading.all.filter { $0.name == "label" }.count == 4)
+        fading.play(1.1)
+        #expect(fading.all.filter { $0.name == "label" }.count == 2)
+    }
+    @Test func aViewGoesOnFromWhereItWasScrolledTo() {
+        struct Page: View {
+            let model: Model
+            @Namespace private var space
+            var body: some View {
+                ZStack(alignment: .topLeading) {
+                    ScrollView { VStack(spacing: 0) {
+                        Color.clear.frame(height: 500)
+                        if !model.shows { Color.red.matchedGeometryEffect(id: "box", in: space).frame(width: 20, height: 20) }
+                        Color.clear.frame(height: 900)
+                    } }
+                    if model.shows { Color.blue.matchedGeometryEffect(id: "box", in: space).frame(width: 100, height: 60) }
+                }
+            }
+        }
+        let model = Model(), screen = watched { Page(model: model) }
+        let scroll = screen.all.first { $0.name == "scroll" }!
+        #expect(scroll.attributes["onScroll"] != nil)
+        screen.session.event(element: scroll.id, name: "onScroll", arguments: "[{\"x\": 0, \"y\": 400}]")
+        screen.session.update()
+        withAnimation(.linear(duration: 1).delay(1)) { model.shows = true }
+        screen.session.update()
+        let css = Color.blue.resolved(in: EnvironmentValues()).css
+        func top() -> CGFloat { screen.all.first { $0.attributes["background"] as? String == css }!.place.minY }
+        #expect(top() == 100)
+        screen.play(2.2)
+        #expect(top() == 0)
     }
 }

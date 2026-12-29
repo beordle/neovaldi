@@ -23,8 +23,11 @@ extension PlaceholderContentView: Equatable {
     }
 }
 
-@MainActor protocol RestoringNode: _ViewNode { var restores: Bool { get } }
-private final class PlaceholderNode<Value>: _TypedNode<PlaceholderContentView<Value>>, RestoringNode {
+@MainActor protocol StandInNode: _ViewNode {
+    var restores: Bool { get }
+    var holder: (any TransitionHolder)? { get }
+}
+private final class PlaceholderNode<Value>: _TypedNode<PlaceholderContentView<Value>>, StandInNode {
     private var content: _ViewNode!
     private var places: [ObjectIdentifier: PlaceholderItem] = [:]
     override init(_ view: PlaceholderContentView<Value>, _ context: _NodeContext) {
@@ -32,14 +35,15 @@ private final class PlaceholderNode<Value>: _TypedNode<PlaceholderContentView<Va
         graph.evaluate(self)
     }
     var restores: Bool { view.restores }
+    var holder: (any TransitionHolder)? { view.holder?.value.node }
     /// What the transition is about goes with it, while the transition itself goes on.
-    override var isGone: Bool? { view.holder?.value.node?.leaves(as: true) ?? super.isGone }
+    override var isGone: Bool? { holder?.leaves(as: true) ?? super.isGone }
     override var transactionInside: Transaction {
         guard restores else { return super.transactionInside }
         // From the scope that it stands in the body of; others may lie between them.
         var skipped = 0, node = parent
         while let there = node {
-            if (there as? any RestoringNode)?.restores == true { skipped += 1 }
+            if (there as? any StandInNode)?.restores == true { skipped += 1 }
             if (there as? any ScopeNode)?.isBody == true {
                 if skipped == 0 { return graph.transaction(for: there) }
                 skipped -= 1
@@ -75,7 +79,6 @@ private final class PlaceholderNode<Value>: _TypedNode<PlaceholderContentView<Va
         super.init(inner)
     }
     override var bare: LayoutItem { inner.bare }
-    override var hitShape: ((CGSize) -> HitShape)? { inner.hitShape }
     override var spacer: SpacerItem? { inner.spacer }
     /// A transition in the content is that of another view.
     override var transition: (any TransitionHolder)? { restores ? inner.transition : nil }
@@ -152,14 +155,13 @@ private final class TransactionNode<V: View>: _TypedNode<ModifiedContent<V, Tran
 @MainActor final class ScopeItem: WrapperItem {
     var isBody = false
     private let scoped: (Transaction) -> Transaction
-    private let holder: (any TransitionHolder)?
+    private weak var holder: (any TransitionHolder)?
     init(_ inner: LayoutItem, holder: (any TransitionHolder)? = nil, _ scoped: @escaping (Transaction) -> Transaction) {
         self.scoped = scoped
         self.holder = holder
         super.init(inner)
     }
     override var bare: LayoutItem { inner.bare }
-    override var hitShape: ((CGSize) -> HitShape)? { inner.hitShape }
     override var spacer: SpacerItem? { inner.spacer }
     override var transition: (any TransitionHolder)? { holder ?? inner.transition }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
@@ -205,7 +207,7 @@ private final class TransitionNode<V: View>: _TypedNode<ModifiedContent<V, Trans
         func open<T: Transition>(_ transition: T) -> any View {
             transition.body(content: PlaceholderContentView(view: inner, holder: UncheckedBox(.init(node: self))), phase: phase)
         }
-        let body = open(transition)
+        let body = reading { open(transition) }
         if let content, content.update(any: body, environment) { return }
         content?.unmount()
         content = makeNode(body, _NodeContext(graph: graph, parent: self, environment: environment))

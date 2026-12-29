@@ -54,13 +54,22 @@ public struct PhaseAnimator<Phase: Equatable, Content: View>: View {
         self.trigger = trigger
         self.content = content
         self.animation = animation
-        precondition(!self.phases.isEmpty, "A phase animator has at least one phase")
     }
-    public var body: some View {
+    public var body: some View { if phases.isEmpty { NoPhases() } else { running } }
+    private var running: some View {
         let runner = runner { PhaseRunner() }
         runner.animations = { [phases, animation] in animation(phases[$0]) }
         (runner.count, runner.isLoop, runner.index) = (phases.count, trigger == nil, $index)
         return content(phases[min(index, phases.count - 1)]).modifier(RunnerModifier(runner: runner, trigger: trigger))
+    }
+}
+/// Stands where an animator without a phase has nothing to show: a mistake of the app's that should be seen, and not end it.
+private struct NoPhases: View {
+    @Environment(\.locale) private var locale
+    @State private var note = Kept<Void>()
+    var body: some View {
+        note { print("A phase animator needs at least one phase") }
+        return Text(verbatim: locale.identifier.hasPrefix("zh") ? "动画没有阶段" : "No phases").font(.footnote).foregroundStyle(Color.black).padding(4).background(Color.yellow)
     }
 }
 @MainActor private final class PhaseRunner: Runner {
@@ -126,7 +135,8 @@ public struct KeyframeAnimator<Value, KeyframePath: Keyframes, Content: View>: V
         let runner = runner { KeyframeRunner<Value>() }
         runner.make = { [keyframes] in KeyframeTimeline(value: $0, velocities: $1, keyframes($0)) }
         (runner.initial, runner.repeats, runner.startsItself, runner.value) = (initialValue, repeats, trigger == nil, $value)
-        return content(value ?? initialValue).modifier(RunnerModifier(runner: runner, trigger: trigger))
+        // At rest it stands where the keyframes begin, which need not be the initial value.
+        return content(value ?? (trigger == nil && !repeats ? runner.make(initialValue, nil).value(time: 0) : initialValue)).modifier(RunnerModifier(runner: runner, trigger: trigger ?? repeats))
     }
 }
 @MainActor private final class KeyframeRunner<Value>: Runner, FrameFollower {
@@ -139,9 +149,16 @@ public struct KeyframeAnimator<Value, KeyframePath: Keyframes, Content: View>: V
     private var began = 0.0
     var isEndless: Bool { repeats }
 
-    func start(_ graph: ViewGraph) { if startsItself { begin(graph, nil) } }
-    /// Goes on from where it is, as fast as it goes there.
-    func trigger(_ graph: ViewGraph) { begin(graph, timeline.map { KeyframeTimeline.Moment(timeline: $0, time: graph.clock.time - began) }) }
+    func start(_ graph: ViewGraph) { if startsItself, repeats { begin(graph, nil) } }
+    func trigger(_ graph: ViewGraph) {
+        guard startsItself else { return goOn(graph) }
+        // It repeats from now on, or not any more.
+        stop()
+        value.wrappedValue = nil
+        start(graph)
+    }
+    /// From where it is, as fast as it goes there.
+    private func goOn(_ graph: ViewGraph) { begin(graph, timeline.map { KeyframeTimeline.Moment(timeline: $0, time: graph.clock.time - began) }) }
     func stop() {
         graph?.clock.leave(self)
         timeline = nil

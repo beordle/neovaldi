@@ -61,14 +61,14 @@ struct Element {
     typealias Handler = (ElementEvent) -> Void
     var id: UInt32
     var elementClass: String
-    /// Whether it is settled how it gets to other content.
-    var hasContentTransition = false
     var attributes: [String: AttributeValue]
     var handlers: [String: Handler]
     /// Where it differs when it comes: from there it moves to its attributes, if the change is animated.
     var entering: [String: AttributeValue] = [:]
     /// What goes along with the change that brings it here; none where that says nothing about how.
     var transaction: Transaction?
+    /// How large it was before, if that is what changes about its content: it is drawn as large as that at first, about its middle.
+    var growth: Double?
     var children: [Element]
     /// The symbol it draws, which names a control that shows nothing else.
     var symbolName: String?
@@ -110,10 +110,11 @@ struct Element {
         return nil
     }
     private var isNamed: Bool { attributes["accessibilityId"] != nil || children.count == 1 && children[0].isNamed }
-    private var textCount: Int { elementClass == "label" ? 1 : children.reduce(0) { $0 + $1.textCount } }
+    private var isIgnored: Bool { attributes["accessibilityNavigation"] == .string("ignored") }
+    private var textCount: Int { isIgnored ? 0 : elementClass == "label" ? 1 : children.reduce(0) { $0 + $1.textCount } }
     /// Also what is read as one: `accessibilityElement(children:)`.
     private var isControl: Bool { attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil || elementClass == "textfield" }
-    private var controlCount: Int { isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
+    private var controlCount: Int { isIgnored ? 0 : isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
 
     /// Whether it is a box that shows: it fills or cuts to its outline, so a shadow is that outline's.
     private var isBox: Bool { isGlass || attributes["background"] != nil || attributes["slowClipping"] == .bool(true) }

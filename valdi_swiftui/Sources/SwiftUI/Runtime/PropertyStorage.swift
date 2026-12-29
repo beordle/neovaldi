@@ -70,21 +70,42 @@
 @MainActor final class Location<Value> {
     private var value: Value
     private var readers: [ObjectIdentifier: WeakNode] = [:]
+    /// Those that know of a change and are not evaluated yet: they are told of the next one as well.
+    private var told: [ObjectIdentifier: WeakNode] = [:]
     private struct WeakNode { weak var node: _ViewNode? }
+    /// What it was before each of the moments that are not shown yet.
+    private var past: [(moment: Int, transaction: Transaction, value: Value)] = []
 
     init(_ value: Value) { self.value = value }
 
     func read() -> Value {
-        if let node = ViewGraph.evaluating.last { readers[ObjectIdentifier(node)] = WeakNode(node: node) }
-        return value
+        let node = ViewGraph.evaluating.last
+        if let node { readers[ObjectIdentifier(node)] = WeakNode(node: node) }
+        guard let shown = ViewGraph.shownMoment, let next = past.first(where: { $0.moment > shown }) else { return value }
+        // It is evaluated once more when that change is shown.
+        if let node { node.graph.invalidate(node, by: next.transaction, at: next.moment) }
+        return next.value
     }
 
     func write(_ new: Value) {
         let same = isSameValue(new, value)
+        if !same { keep() }
         value = new
         if same { return }
-        let told = readers.values
+        told.merge(readers) { $1 }
         readers = [:]
-        for reader in told { reader.node.map { $0.graph.invalidate($0) } }
+        for reader in told.values { reader.node.map { $0.graph.invalidate($0) } }
+    }
+    private func keep() {
+        if past.isEmpty {
+            PastValues.remember { [weak self] in
+                self?.past = []
+                self?.told = [:]
+            }
+        }
+        guard past.last?.moment != PendingChanges.moment else { return }
+        past.append((PendingChanges.moment, Transaction.current, value))
+        // As with the steps: nobody asks for so many.
+        if past.count > 64 { past.removeFirst() }
     }
 }

@@ -71,6 +71,7 @@ extension Section where Parent == Text, Footer == EmptyView {
     }
     /// One group in a form or a menu; anywhere else, what is in it one after the other.
     override var items: [LayoutItem] { environment.isInForm || environment.isInMenu ? [item] : header.items + rows.items + footer.items }
+    override var isWhole: Bool { environment.isInForm || environment.isInMenu }
     override var children: [_ViewNode] { [header, rows, footer] }
 
     override func evaluate() {

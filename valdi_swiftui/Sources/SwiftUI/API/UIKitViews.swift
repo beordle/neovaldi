@@ -49,6 +49,9 @@ extension UIViewRepresentable where Coordinator == Void {
     override var items: [LayoutItem] { [item] }
 
     override func evaluate() {
+        reading { show() }
+    }
+    private func show() {
         properties.install(in: &view, of: self)
         if made == nil {
             let context = V.Context(coordinator: view.makeCoordinator(), environment: environment)

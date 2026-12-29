@@ -211,4 +211,110 @@ import Testing
         for hovers in ["true", "false"] { screen.send("onHoverChange", to: "x", "{\"hovered\": \(hovers)}") }
         #expect(log.all == ["true", "false"])
     }
+
+    /// Sends a touch to every element that is under the finger, the outer first, as the engine does.
+    private func touch(_ screen: Screen, _ x: CGFloat, _ y: CGFloat, state: Int, updates: Bool = true) {
+        for node in screen.touched(at: CGPoint(x: x, y: y)).filter({ $0.attributes["onTouch"] != nil }).sorted(by: { $0.place.width > $1.place.width }) {
+            let place = "\"x\": \(x - node.place.minX), \"y\": \(y - node.place.minY), \"absoluteX\": \(x), \"absoluteY\": \(y)"
+            screen.session.event(element: node.id, name: "onTouch", arguments: "[{\"state\": \(state), \(place), \"eventTime\": \(screen.clock.time + 1)}]")
+        }
+        if updates { screen.session.update() }
+    }
+    @Test func oneGestureHasTheFinger() {
+        let log = Log()
+        func drag(_ name: String, _ distance: CGFloat = 0) -> some Gesture { DragGesture(minimumDistance: distance).onChanged { _ in log.all.append(name) }.onEnded { _ in log.all.append(name + " end") } }
+        func play(_ screen: Screen) -> [String] {
+            log.all = []
+            touch(screen, 100, 200, state: 0)
+            touch(screen, 130, 200, state: 1)
+            touch(screen, 130, 200, state: 2)
+            return log.all
+        }
+        let inner = Color.red.frame(width: 100, height: 100).gesture(drag("in")).padding(20)
+        #expect(play(watched { inner.gesture(drag("out")) }) == ["in", "in", "in end"])
+        #expect(play(watched { inner.highPriorityGesture(drag("out")) }) == ["out", "out", "out end"])
+        #expect(Set(play(watched { inner.simultaneousGesture(drag("out")) })) == ["in", "in end", "out", "out end"])
+        // Where the inner one is not, the outer one is alone.
+        let beside = watched { inner.contentShape(Rectangle()).gesture(drag("out")) }
+        log.all = []
+        for state in [0, 2] { touch(beside, 45, 200, state: state) }
+        #expect(log.all == ["out", "out end"])
+        // One that comes to nothing leaves what has happened to the next.
+        let taps = Color.red.frame(width: 100, height: 100).gesture(TapGesture(count: 3).onEnded { log.all.append("three") }).padding(20)
+        let waits = watched { taps.gesture(drag("out")) }
+        log.all = []
+        touch(waits, 100, 200, state: 0)
+        #expect(log.all == [])
+        touch(waits, 130, 200, state: 1)
+        #expect(log.all == ["out", "out"])
+        touch(waits, 130, 200, state: 2)
+        #expect(log.all == ["out", "out", "out end"])
+        // A button in it is not pressed.
+        let button = watched { Button("b") {}.padding(20).highPriorityGesture(drag("out")) }
+        #expect(!button.all.contains { $0.attributes["onTap"] != nil })
+    }
+    @Test func aFlickGoesOn() {
+        struct Page: View {
+            @State private var x: CGFloat = 0
+            let told: (Bool) -> Void
+            var body: some View {
+                Color.red.frame(width: 50, height: 50).offset(x: x).gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged {
+                    told(Transaction.current.tracksVelocity)
+                    x = $0.translation.width
+                }.onEnded { _ in withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) { x = 150 } })
+            }
+        }
+        var isTracked: [Bool] = []
+        let screen = watched { Page { isTracked.append($0) } }
+        let css = Color.red.resolved(in: EnvironmentValues()).css
+        func place() -> CGFloat { screen.all.first { $0.attributes["background"] as? String == css }!.place.minX }
+        let start = place()
+        send(screen, "onTouch", 5, 5, state: 0, at: screen.clock.time)
+        for step in 1...5 {
+            screen.play(0.02)
+            send(screen, "onTouch", 5 + CGFloat(step) * 20, 5, state: 1, at: screen.clock.time)
+        }
+        #expect(!isTracked.isEmpty && isTracked.allSatisfy { $0 } && !Transaction.current.tracksVelocity)
+        #expect(place() == start + 100)
+        send(screen, "onTouch", 105, 5, state: 2, at: screen.clock.time)
+        // From rest it would have gone two points or so by now.
+        screen.play(0.02)
+        #expect(place() > start + 110)
+        screen.play(3)
+        #expect(abs(place() - start - 150) < 0.5)
+    }
+    @Test func aQuickPressIsTold() {
+        let log = Log()
+        let screen = watched { Text(verbatim: "p").onLongPressGesture {} onPressingChanged: { log.all.append("\($0)") } }
+        touch(screen, 100, 200, state: 0, updates: false)
+        touch(screen, 100, 200, state: 2, updates: false)
+        screen.session.update()
+        #expect(log.all == ["true", "false"])
+    }
+    @Test func aShapeStaysWhereItIsInALayout() {
+        let log = Log(), circle = Color.red.frame(width: 50, height: 50).contentShape(Circle())
+        func hits<V: View>(_ view: V, _ points: [CGPoint]) -> [Bool] {
+            let screen = watched { view.onTapGesture { log.all.append("hit") } }
+            return points.map { point in
+                log.all = []
+                send(screen, "onTap", point.x, point.y, state: 2)
+                return !log.all.isEmpty
+            }
+        }
+        let corner = CGPoint(x: 3, y: 3)
+        #expect(hits(circle, [CGPoint(x: 1, y: 1), CGPoint(x: 25, y: 25)]) == [false, true])
+        #expect(hits(circle.padding(20), [corner, CGPoint(x: 22, y: 22), CGPoint(x: 45, y: 45)]) == [false, false, true])
+        #expect(hits(circle.frame(width: 90, height: 90, alignment: .bottomTrailing), [corner, CGPoint(x: 42, y: 42), CGPoint(x: 65, y: 65)]) == [false, false, true])
+        #expect(hits(circle.offset(x: 40), [CGPoint(x: 25, y: 25), CGPoint(x: 65, y: 25)]) == [false, true])
+        #expect(hits(circle.id("c").layoutPriority(1), [CGPoint(x: 1, y: 1), CGPoint(x: 25, y: 25)]) == [false, true])
+        #expect(hits(Color.red.frame(width: 50, height: 50).padding(20), [corner]) == [true])
+    }
+    /// They can be made anywhere, but for a drag.
+    private nonisolated func made() -> (count: Int, tap: AnyGesture<Int>) {
+        let tap = TapGesture(count: 2)
+        return (tap.count, AnyGesture(tap.onEnded {}.map { 1 }.onChanged { _ in }))
+    }
+    @Test func gesturesAreMadeAnywhere() {
+        #expect(made().count == 2 && LongPressGesture().minimumDuration == 0.5)
+    }
 }

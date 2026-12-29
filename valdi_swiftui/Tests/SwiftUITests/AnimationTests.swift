@@ -115,8 +115,6 @@ import Testing
     }
 
     @Test func aCompletionRunsOnceAfterTheAnimation() {
-        // Other tests have windows with changes that are not shown yet.
-        ViewGraph.changed = [:]
         let model = Model()
         let screen = watched { Text(verbatim: "x").opacity(model.opacity) }
         withAnimation(.linear(duration: 1)) {} completion: { model.ended.append("nothing") }

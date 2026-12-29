@@ -6,22 +6,22 @@ private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, 
 
 // MARK: Taps
 
-public struct TapGesture: Gesture {
+nonisolated public struct TapGesture: Gesture {
     public typealias Value = Void
     public typealias Body = Never
     public var count: Int
-    nonisolated public init(count: Int = 1) { self.count = count }
-    public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Void> { TapRecognizer(gesture, context) { ($0.count, .local) } value: { _ in () } }
+    public init(count: Int = 1) { self.count = count }
+    @MainActor public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Void> { TapRecognizer(gesture, context) { ($0.count, .local) } value: { _ in () } }
 }
-public struct SpatialTapGesture: Gesture {
+nonisolated public struct SpatialTapGesture: Gesture {
     public struct Value: Equatable, Sendable { public var location: CGPoint }
     public typealias Body = Never
     public var count: Int
     public var coordinateSpace: CoordinateSpace
     @available(*, deprecated) @_disfavoredOverload
-    nonisolated public init(count: Int = 1, coordinateSpace: CoordinateSpace = .local) { (self.count, self.coordinateSpace) = (count, coordinateSpace) }
-    nonisolated public init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.count, self.coordinateSpace) = (count, coordinateSpace.coordinateSpace) }
-    public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> {
+    public init(count: Int = 1, coordinateSpace: CoordinateSpace = .local) { (self.count, self.coordinateSpace) = (count, coordinateSpace) }
+    public init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.count, self.coordinateSpace) = (count, coordinateSpace.coordinateSpace) }
+    @MainActor public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> {
         TapRecognizer(gesture, context) { ($0.count, $0.coordinateSpace) } value: { Value(location: $0) }
     }
 }
@@ -63,13 +63,13 @@ public struct SpatialTapGesture: Gesture {
     }
 }
 
-public struct LongPressGesture: Gesture {
+nonisolated public struct LongPressGesture: Gesture {
     public typealias Value = Bool
     public typealias Body = Never
     public var minimumDuration: Double
     public var maximumDistance: CGFloat
-    nonisolated public init(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10) { (self.minimumDuration, self.maximumDistance) = (minimumDuration, maximumDistance) }
-    public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Bool> { LongPressRecognizer(gesture, context) }
+    public init(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10) { (self.minimumDuration, self.maximumDistance) = (minimumDuration, maximumDistance) }
+    @MainActor public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Bool> { LongPressRecognizer(gesture, context) }
 }
 @MainActor private final class LongPressRecognizer: _Recognizer<Bool> {
     private var gesture: LongPressGesture
@@ -78,6 +78,8 @@ public struct LongPressGesture: Gesture {
     init(_ gesture: LongPressGesture, _ context: _GestureContext) { (self.gesture, self.context) = (gesture, context) }
     // The touch too: that a press has begun is said before it is known to be a long one.
     override var needs: GestureNeeds { GestureNeeds(names: ["onLongPress", "onTouch"], isRaw: gesture.maximumDistance > slop, pressDuration: max(gesture.minimumDuration, 0.01)) }
+    /// A press that has begun may still be anything.
+    override var hasFinger: Bool { if case .ended = phase { true } else { false } }
     override func take(_ gesture: Any) { self.gesture = gesture as! LongPressGesture }
     override func handle(_ input: _GestureInput) {
         guard !isOver else { return }
@@ -121,8 +123,8 @@ public struct DragGesture: Gesture {
     public var minimumDistance: CGFloat
     public var coordinateSpace: CoordinateSpace
     @available(*, deprecated) @_disfavoredOverload
-    nonisolated public init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace = .local) { (self.minimumDistance, self.coordinateSpace) = (minimumDistance, coordinateSpace) }
-    nonisolated public init(minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol = .local) {
+    public init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace = .local) { (self.minimumDistance, self.coordinateSpace) = (minimumDistance, coordinateSpace) }
+    public init(minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol = .local) {
         (self.minimumDistance, self.coordinateSpace) = (minimumDistance, coordinateSpace.coordinateSpace)
     }
     public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> { DragRecognizer(gesture, context) }
@@ -147,7 +149,7 @@ private struct Speed {
     init(_ gesture: DragGesture, _ context: _GestureContext) { (self.gesture, self.context) = (gesture, context) }
     // One without a distance begins with the touch itself. The engine lets go of a finger after its own distance.
     override var needs: GestureNeeds {
-        gesture.minimumDistance <= 0 ? GestureNeeds(names: ["onTouch"]) : GestureNeeds(names: ["onDrag"], isRaw: gesture.minimumDistance < slop)
+        gesture.minimumDistance <= 0 ? GestureNeeds(names: ["onTouch"], isImmediate: true) : GestureNeeds(names: ["onDrag"], isRaw: gesture.minimumDistance < slop)
     }
     override func take(_ gesture: Any) { self.gesture = gesture as! DragGesture }
     override func handle(_ input: _GestureInput) {
@@ -181,7 +183,7 @@ private struct Speed {
 
 // MARK: Two fingers
 
-public struct MagnifyGesture: Gesture {
+nonisolated public struct MagnifyGesture: Gesture {
     public struct Value: Equatable, Sendable {
         public var time: Date
         /// How much larger than at the beginning.
@@ -194,14 +196,14 @@ public struct MagnifyGesture: Gesture {
     }
     public typealias Body = Never
     public var minimumScaleDelta: CGFloat
-    nonisolated public init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta }
-    public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> {
+    public init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta }
+    @MainActor public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> {
         PairOfFingersRecognizer(gesture, context, name: "onPinch", field: "scale", rest: 1) { abs($0 - 1) >= Double($1.minimumScaleDelta) } value: {
             Value(time: Date(), magnification: $0, velocity: $1, startAnchor: $2, startLocation: $3)
         } measure: { one, two, start, _ in Double(distance(one, two) / max(distance(start.0, start.1), 1)) }
     }
 }
-public struct RotateGesture: Gesture {
+nonisolated public struct RotateGesture: Gesture {
     public struct Value: Equatable, Sendable {
         public var time: Date
         public var rotation: Angle
@@ -211,8 +213,8 @@ public struct RotateGesture: Gesture {
     }
     public typealias Body = Never
     public var minimumAngleDelta: Angle
-    nonisolated public init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta }
-    public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> {
+    public init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta }
+    @MainActor public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> {
         PairOfFingersRecognizer(gesture, context, name: "onRotate", field: "rotation", rest: 0) { abs($0) >= $1.minimumAngleDelta.radians } value: {
             Value(time: Date(), rotation: .radians(Double($0)), velocity: .radians(Double($1)), startAnchor: $2, startLocation: $3)
         } measure: { one, two, start, last in
@@ -223,18 +225,18 @@ public struct RotateGesture: Gesture {
     }
 }
 /// The older one: only how much larger.
-public struct MagnificationGesture: Gesture {
+nonisolated public struct MagnificationGesture: Gesture {
     public typealias Value = CGFloat
     public var minimumScaleDelta: CGFloat
-    nonisolated public init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta }
-    public var body: _MapGesture<MagnifyGesture, CGFloat> { MagnifyGesture(minimumScaleDelta: minimumScaleDelta).map(\.magnification) }
+    public init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta }
+    @MainActor public var body: _MapGesture<MagnifyGesture, CGFloat> { MagnifyGesture(minimumScaleDelta: minimumScaleDelta).map(\.magnification) }
 }
 /// The older one: only how far round.
-public struct RotationGesture: Gesture {
+nonisolated public struct RotationGesture: Gesture {
     public typealias Value = Angle
     public var minimumAngleDelta: Angle
-    nonisolated public init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta }
-    public var body: _MapGesture<RotateGesture, Angle> { RotateGesture(minimumAngleDelta: minimumAngleDelta).map(\.rotation) }
+    public init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta }
+    @MainActor public var body: _MapGesture<RotateGesture, Angle> { RotateGesture(minimumAngleDelta: minimumAngleDelta).map(\.rotation) }
 }
 @MainActor private final class PairOfFingersRecognizer<G: Gesture>: _Recognizer<G.Value> {
     private var gesture: G
@@ -329,7 +331,7 @@ nonisolated public struct SpatialEventGesture: Gesture {
     private let context: _GestureContext
     private var down: [SpatialEventCollection.Event] = [], last = 0
     init(_ gesture: SpatialEventGesture, _ context: _GestureContext) { (self.gesture, self.context) = (gesture, context) }
-    override var needs: GestureNeeds { GestureNeeds(names: ["onTouch"]) }
+    override var needs: GestureNeeds { GestureNeeds(names: ["onTouch"], isImmediate: true) }
     override func take(_ gesture: Any) { self.gesture = gesture as! SpatialEventGesture }
     override func handle(_ input: _GestureInput) {
         guard !isOver else { return }

@@ -51,11 +51,11 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
             presented.environment = inside
         } else {
             close()
-            let node = makeNode(presentation.view, _NodeContext(graph: graph, parent: self, environment: inside))
+            let node = makeNode(presentation.view, _NodeContext(graph: graph, parent: self, environment: inside, isApart: true))
             let item = PresentedItem(node, presentation, inside)
             presented = item
             graph.presented.append(item)
-            if graph.animation == nil { graph.animation = .snappy(duration: 0.35) }
+            graph.animateUnlessSet(.snappy(duration: 0.35))
         }
     }
     private func close() {
@@ -178,9 +178,7 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
 
     private func move(to detent: Int) {
         self.detent = detent
-        graph.animation = .snappy(duration: 0.35)
-        graph.invalidateLayout()
-        graph.backend.requestUpdate()
+        graph.moveLayout(.snappy(duration: 0.35))
     }
 
     /// Whether a menu has opened out of a row of this one.

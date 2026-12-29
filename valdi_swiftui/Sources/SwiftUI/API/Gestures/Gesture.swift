@@ -15,55 +15,56 @@ extension Never: Gesture {
     public static func _makeRecognizer(_ gesture: Never, _ context: _GestureContext) -> _Recognizer<Never> {}
 }
 extension Gesture {
-    public func onChanged(_ action: @escaping (Value) -> Void) -> _ChangedGesture<Self> where Value: Equatable { _ChangedGesture(base: self, action: action) }
-    public func onEnded(_ action: @escaping (Value) -> Void) -> _EndedGesture<Self> { _EndedGesture(base: self, action: action) }
-    public func map<T>(_ body: @escaping (Value) -> T) -> _MapGesture<Self, T> { _MapGesture(base: self, transform: body) }
-    nonisolated public func updating<State>(_ state: GestureState<State>, body: @escaping (Value, inout State, inout Transaction) -> Void) -> GestureStateGesture<Self, State> {
+    nonisolated public func onChanged(_ action: @escaping (Value) -> Void) -> _ChangedGesture<Self> where Value: Equatable { _ChangedGesture(base: self, action: action) }
+    nonisolated public func onEnded(_ action: @escaping (Value) -> Void) -> _EndedGesture<Self> { _EndedGesture(base: self, action: action) }
+    nonisolated public func map<T>(_ body: @escaping (Value) -> T) -> _MapGesture<Self, T> { _MapGesture(base: self, transform: body) }
+    public func updating<State>(_ state: GestureState<State>, body: @escaping (Value, inout State, inout Transaction) -> Void) -> GestureStateGesture<Self, State> {
         GestureStateGesture(base: self, state: state, body: body)
     }
     nonisolated public func simultaneously<Other: Gesture>(with other: Other) -> SimultaneousGesture<Self, Other> { SimultaneousGesture(self, other) }
-    nonisolated public func sequenced<Other: Gesture>(before other: Other) -> SequenceGesture<Self, Other> { SequenceGesture(self, other) }
+    public func sequenced<Other: Gesture>(before other: Other) -> SequenceGesture<Self, Other> { SequenceGesture(self, other) }
     nonisolated public func exclusively<Other: Gesture>(before other: Other) -> ExclusiveGesture<Self, Other> { ExclusiveGesture(self, other) }
 }
 
-public struct AnyGesture<Value>: Gesture {
+@frozen nonisolated public struct AnyGesture<Value>: Gesture {
     public typealias Body = Never
-    nonisolated(unsafe) private let gesture: any Gesture<Value>
-    nonisolated public init<T: Gesture>(_ gesture: T) where T.Value == Value { self.gesture = gesture }
-    public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> { AnyRecognizer(gesture.gesture, context) { ($0 as! Self).gesture } }
+    private let gesture: any Gesture<Value>
+    public init<T: Gesture>(_ gesture: T) where T.Value == Value { self.gesture = gesture }
+    @MainActor public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> { AnyRecognizer(gesture.gesture, context) { ($0 as! Self).gesture } }
 }
 
 // MARK: What is done while a gesture goes on, and after it
 
-public struct _ChangedGesture<Base: Gesture>: Gesture where Base.Value: Equatable {
+nonisolated public struct _ChangedGesture<Base: Gesture>: Gesture where Base.Value: Equatable {
     public typealias Value = Base.Value
     public typealias Body = Never
     let base: Base
     let action: (Value) -> Void
-    public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> {
+    @MainActor public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> {
         var last: Value?
         return ActionRecognizer(gesture, Base._makeRecognizer(gesture.base, context), base: \.base) { gesture, phase in
             guard case .active(let value) = phase else { return last = nil }
             guard value != last else { return }
             last = value
-            gesture.action(value)
+            // What moves under a finger goes on as fast as that did, with an animation that follows.
+            withTransaction(\.tracksVelocity, true) { gesture.action(value) }
         }
     }
 }
-public struct _EndedGesture<Base: Gesture>: Gesture {
+nonisolated public struct _EndedGesture<Base: Gesture>: Gesture {
     public typealias Value = Base.Value
     public typealias Body = Never
     let base: Base
     let action: (Value) -> Void
-    public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> {
+    @MainActor public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> {
         ActionRecognizer(gesture, Base._makeRecognizer(gesture.base, context), base: \.base) { gesture, phase in if case .ended(let value) = phase { gesture.action(value) } }
     }
 }
-public struct _MapGesture<Base: Gesture, Value>: Gesture {
+nonisolated public struct _MapGesture<Base: Gesture, Value>: Gesture {
     public typealias Body = Never
     let base: Base
     let transform: (Base.Value) -> Value
-    public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> { MapRecognizer(gesture, context) }
+    @MainActor public static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Value> { MapRecognizer(gesture, context) }
 }
 
 /// A value for as long as a gesture goes on; then it is what it was before.
@@ -83,9 +84,10 @@ public struct _MapGesture<Base: Gesture, Value>: Gesture {
     public var wrappedValue: Value { MainActor.assumeIsolated { UncheckedBox(location?.read() ?? initial) }.value }
     public var projectedValue: GestureState<Value> { self }
 
-    @MainActor fileprivate func change(_ body: (inout Value, inout Transaction) -> Void) {
+    @MainActor fileprivate func change(tracksVelocity: Bool = false, _ body: (inout Value, inout Transaction) -> Void) {
         guard let location else { return }
         var value = location.read(), transaction = Transaction()
+        transaction.tracksVelocity = tracksVelocity
         body(&value, &transaction)
         withTransaction(transaction) { location.write(value) }
     }
@@ -123,7 +125,7 @@ nonisolated public struct GestureStateGesture<Base: Gesture, State>: Gesture {
         return ActionRecognizer(gesture, Base._makeRecognizer(gesture.base, context), base: \.base) { gesture, phase in
             if case .active(let value) = phase {
                 isChanged = true
-                gesture.state.change { gesture.body(value, &$0, &$1) }
+                gesture.state.change(tracksVelocity: true) { gesture.body(value, &$0, &$1) }
             } else if isChanged {
                 isChanged = false
                 gesture.state.goBack()

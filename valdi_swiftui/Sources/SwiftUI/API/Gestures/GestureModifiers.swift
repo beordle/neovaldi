@@ -15,7 +15,6 @@ struct GestureModifier: PrimitiveModifier {
 /// What is out of use does nothing, but still keeps a touch from what lies behind it. What it is in still hears a tap.
 private let outOfUse: [String: Element.Handler] = ["onTouch": { _ in }]
 @MainActor private final class GestureItem: ModifierItem<GestureModifier> {
-    override var hitShape: ((CGSize) -> HitShape)? { inner.hitShape }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let handlers = modifier.handlers()
         wrap(frame, proposal, &pass, [:], handlers: node.environment.isEnabled ? handlers.mapValues { handler in
@@ -29,22 +28,20 @@ private let outOfUse: [String: Element.Handler] = ["onTouch": { _ in }]
 }
 
 struct GestureAttachment<G: Gesture>: PrimitiveModifier {
-    enum Priority { case low, high, none }
     nonisolated(unsafe) let gesture: G
-    var priority = Priority.low
+    var priority = GesturePriority.low
     var mask = GestureMask.all
     var isEnabled = true
-    nonisolated init(_ gesture: G, _ priority: Priority = .low, _ mask: GestureMask = .all, isEnabled: Bool = true) {
+    nonisolated init(_ gesture: G, _ priority: GesturePriority = .low, _ mask: GestureMask = .all, isEnabled: Bool = true) {
         (self.gesture, self.priority, self.mask, self.isEnabled) = (gesture, priority, mask, isEnabled)
     }
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { AttachmentItem(self, inner, node) }
 }
-@MainActor private final class AttachmentItem<G: Gesture>: ModifierItem<GestureAttachment<G>> {
+@MainActor private final class AttachmentItem<G: Gesture>: ModifierItem<GestureAttachment<G>>, TouchHearer {
     private var recognizer: _Recognizer<G.Value>?
     private var context: _GestureContext!
     private var isOutside = false
     private var shape: HitShape?
-    override var hitShape: ((CGSize) -> HitShape)? { inner.hitShape }
 
     override func take(_ modifier: Any) {
         super.take(modifier)
@@ -60,51 +57,77 @@ struct GestureAttachment<G: Gesture>: PrimitiveModifier {
         if modifier.mask.contains(.gesture) {
             let recognizer = recognizer ?? make()
             // All of a box is hit anyway.
-            shape = inner.hitShape?(frame.size)
+            shape = inner.hitShape(frame.size, proposal)
             if shape?.path.boxRadius(frame.size) == 0 { shape = nil }
             if let shape { attributes = shape.extensions(of: frame.size) }
             context.spaces = pass.spaces
             let needs = recognizer.needs
             // Beside all others, it only listens to the fingers.
-            context.isRaw = needs.isRaw || modifier.priority == .none
-            let names = !context.isRaw ? needs.names : modifier.priority == .none ? ["onTouch"] : needs.names.union(["onTouch"])
+            context.isRaw = needs.isRaw || modifier.priority == .beside
+            let names = !context.isRaw ? needs.names : modifier.priority == .beside ? ["onTouch"] : needs.names.union(["onTouch"])
             for name in names {
                 handlers[name] = { [weak self] event in
+                    guard let self else { return }
                     var event = event
                     event.size = frame.size
-                    self?.handle(name, event)
+                    // In a gesture that is told from the fingers, the engine's own only keep others away.
+                    guard name == "onTouch" || !self.context.isRaw else { return }
+                    self.graph.touches.hear(self, name, event)
                 }
             }
-            if modifier.priority == .high { hidden.formUnion(needs.names.subtracting(["onTouch"])) }
+            // One that has the finger as soon as it is down leaves nothing to the views in it.
+            if modifier.priority == .high { hidden.formUnion(needs.isImmediate ? Element.gestures : needs.names.subtracting(["onTouch"])) }
             if names.contains("onLongPress"), let press = needs.pressDuration { attributes["longPressDuration"] = .number(press) }
         }
-        wrap(frame, proposal, &pass, attributes, handlers: node.environment.isEnabled ? handlers : handlers.isEmpty ? [:] : outOfUse)
-        if !node.environment.isEnabled { stop() }
+        let isUsed = node.environment.isEnabled && !handlers.isEmpty
+        wrap(frame, proposal, &pass, attributes, handlers: isUsed ? handlers : handlers.isEmpty ? [:] : outOfUse)
+        if isUsed { graph.touches.join(self) } else { stop() }
         if !hidden.isEmpty { for index in pass.elements[pass.elements.count - 1].children.indices { pass.elements[pass.elements.count - 1].children[index].ignore(hidden) } }
     }
     private func make() -> _Recognizer<G.Value> {
         context = _GestureContext(node)
-        context.wake = { [weak self] in self?.recognizer?.handle(.time) }
+        context.wake = { [weak self] in
+            self?.recognizer?.handle(.time)
+            self?.graph.touches.settle()
+        }
         let recognizer = G._makeRecognizer(modifier.gesture, context)
         self.recognizer = recognizer
         return recognizer
     }
-    private func handle(_ name: String, _ event: ElementEvent) {
+
+    // MARK: Among others
+    var precedence: GesturePriority { modifier.priority }
+    var standing = TouchStanding()
+    var kept: [(name: String, event: ElementEvent)] = []
+    /// Whether a finger came to it, and whether another gesture has got that.
+    private var isBegun = false, isOut = false
+    var isGoing: Bool { isBegun && !isOut && recognizer?.isOver == false }
+    var isUndecided: Bool { isGoing && recognizer?.hasFinger == false }
+    var hasFinger: Bool { !isOut && (standing.isDown || standing.isLetGo) && recognizer?.hasFinger == true }
+
+    func hear(_ name: String, _ event: ElementEvent) {
         guard let recognizer else { return }
-        let isTouch = name == "onTouch"
-        // In a gesture that is told from the fingers, the engine's own only keep others away.
-        guard isTouch || !context.isRaw else { return }
-        if name.hasSuffix("Tap") || event.state == 0 && !(isTouch && event.locations.count > 1) {
+        let isTouch = name == "onTouch", isTap = name.hasSuffix("Tap")
+        if isTap || event.state == 0 && !(isTouch && event.locations.count > 1) {
             isOutside = shape.map { !$0.contains(event.location) } ?? false
+            (isBegun, isOut) = (!isOutside, false)
             if recognizer.isOver { recognizer.reset() }
         }
-        guard !isOutside else { return }
+        guard !isOutside, !isOut else { return }
+        standing = TouchStanding(isDown: !isTap && event.state != 2, isLetGo: isTap || event.state == 2)
         recognizer.handle(isTouch ? .touch(event) : .event(name, event))
+    }
+    func giveUp() {
+        kept = []
+        if isGoing { recognizer?.handle(.cancel) }
+        isOut = true
     }
     private func stop() {
         guard let recognizer else { return }
         if !recognizer.isOver { recognizer.handle(.cancel) }
         recognizer.reset()
+        (kept, isBegun, standing) = ([], false, TouchStanding())
+        graph.touches.leave(self)
     }
     override func unmount() {
         super.unmount()
@@ -127,8 +150,8 @@ extension View {
     nonisolated public func highPriorityGesture<T: Gesture>(_ gesture: T, including mask: GestureMask = .all) -> some View { modifier(GestureAttachment(gesture, .high, mask)) }
     nonisolated public func highPriorityGesture<T: Gesture>(_ gesture: T, isEnabled: Bool) -> some View { modifier(GestureAttachment(gesture, .high, isEnabled: isEnabled)) }
     /// Together with the gestures of the views in it.
-    nonisolated public func simultaneousGesture<T: Gesture>(_ gesture: T, including mask: GestureMask = .all) -> some View { modifier(GestureAttachment(gesture, .none, mask)) }
-    nonisolated public func simultaneousGesture<T: Gesture>(_ gesture: T, isEnabled: Bool) -> some View { modifier(GestureAttachment(gesture, .none, isEnabled: isEnabled)) }
+    nonisolated public func simultaneousGesture<T: Gesture>(_ gesture: T, including mask: GestureMask = .all) -> some View { modifier(GestureAttachment(gesture, .beside, mask)) }
+    nonisolated public func simultaneousGesture<T: Gesture>(_ gesture: T, isEnabled: Bool) -> some View { modifier(GestureAttachment(gesture, .beside, isEnabled: isEnabled)) }
 
     nonisolated public func onTapGesture(count: Int = 1, perform action: @escaping () -> Void) -> some View { modifier(TapModifier(count: count, action: action)) }
     nonisolated public func onTapGesture(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local, perform action: @escaping (CGPoint) -> Void) -> some View {
@@ -136,7 +159,7 @@ extension View {
     }
     nonisolated public func onLongPressGesture(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, perform action: @escaping () -> Void,
                                                onPressingChanged: ((Bool) -> Void)? = nil) -> some View {
-        modifier(LongPressModifier(gesture: LongPressGesture(minimumDuration: minimumDuration, maximumDistance: maximumDistance), action: action, pressing: onPressingChanged))
+        gesture(PressGesture(gesture: LongPressGesture(minimumDuration: minimumDuration, maximumDistance: maximumDistance), action: action, pressing: onPressingChanged))
     }
     @_disfavoredOverload
     nonisolated public func onLongPressGesture(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10, pressing: ((Bool) -> Void)? = nil, perform action: @escaping () -> Void) -> some View {
@@ -155,21 +178,33 @@ private struct TapModifier: ViewModifier {
     func body(content: Content) -> some View { content.gesture(TapGesture(count: count).onEnded(action)) }
 }
 private struct SpatialTapModifier: ViewModifier {
-    let gesture: SpatialTapGesture
+    nonisolated(unsafe) let gesture: SpatialTapGesture
     nonisolated(unsafe) let action: (CGPoint) -> Void
     nonisolated init(gesture: SpatialTapGesture, action: @escaping (CGPoint) -> Void) { (self.gesture, self.action) = (gesture, action) }
     func body(content: Content) -> some View { content.gesture(gesture.onEnded { action($0.location) }) }
 }
-private struct LongPressModifier: ViewModifier {
+
+/// A long press that tells of each press, as soon as it begins and ends: also of one that is over before the views are shown anew.
+nonisolated private struct PressGesture: Gesture {
+    typealias Value = Bool
+    typealias Body = Never
     let gesture: LongPressGesture
-    nonisolated(unsafe) let action: () -> Void
-    nonisolated(unsafe) let pressing: ((Bool) -> Void)?
-    /// Whether a press goes on: it ends when it has become a long one, and when it has not.
-    @GestureState(reset: { _, _ in }) private var isPressing: Bool?
-    nonisolated init(gesture: LongPressGesture, action: @escaping () -> Void, pressing: ((Bool) -> Void)?) { (self.gesture, self.action, self.pressing) = (gesture, action, pressing) }
-    func body(content: Content) -> some View {
-        content.gesture(gesture.updating($isPressing) { value, state, _ in state = value }.onEnded { _ in action() })
-            .onChange(of: isPressing) { _, now in pressing?(now != nil) }
+    let action: () -> Void
+    let pressing: ((Bool) -> Void)?
+    @MainActor static func _makeRecognizer(_ gesture: Self, _ context: _GestureContext) -> _Recognizer<Bool> {
+        var isPressing = false
+        func tell(_ gesture: Self, _ now: Bool) {
+            guard now != isPressing else { return }
+            isPressing = now
+            gesture.pressing?(now)
+        }
+        return ActionRecognizer(gesture, LongPressGesture._makeRecognizer(gesture.gesture, context), base: \.gesture) { gesture, phase in
+            if case .failed = phase { return tell(gesture, false) }
+            tell(gesture, true)
+            guard case .ended = phase else { return }
+            gesture.action()
+            tell(gesture, false)
+        }
     }
 }
 
@@ -184,6 +219,10 @@ public struct ContentShapeKinds: OptionSet, Sendable {
 struct HitShape {
     let path: Path
     let isEvenOdd: Bool
+    /// The same, where what it is of lies at a place in something else.
+    func moved(by way: CGPoint) -> HitShape {
+        way == .zero ? self : HitShape(path: path.mapped { CGPoint(x: $0.x + way.x, y: $0.y + way.y) }, isEvenOdd: isEvenOdd)
+    }
     func contains(_ point: CGPoint) -> Bool { path.covers(point, isEvenOdd: isEvenOdd) }
     /// How far it goes beyond the view itself.
     func extensions(of size: CGSize) -> [String: AttributeValue] {
@@ -202,9 +241,9 @@ private struct ContentShapeModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { ContentShapeItem(self, inner, node) }
 }
 @MainActor private final class ContentShapeItem: ModifierItem<ContentShapeModifier> {
-    override var hitShape: ((CGSize) -> HitShape)? {
-        guard let shape = modifier.shape else { return inner.hitShape }
-        return { [modifier] size in HitShape(path: shape.path(in: CGRect(origin: .zero, size: size)), isEvenOdd: modifier.isEvenOdd) }
+    override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? {
+        guard let shape = modifier.shape else { return super.hitShape(size, proposal) }
+        return HitShape(path: shape.path(in: CGRect(origin: .zero, size: size)), isEvenOdd: modifier.isEvenOdd)
     }
 }
 extension View {

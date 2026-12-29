@@ -45,7 +45,8 @@ private struct AnimatedTransition<Base: Transition>: Transition {
     let animation: Animation?
     nonisolated func _animation(isInsertion: Bool) -> Animation? { animation }
     func body(content: Content, phase: TransitionPhase) -> some View {
-        base.apply(content: content, phase: phase).modifier(TransactionModifier(value: nil) { if !$0.disablesAnimations { $0.animation = animation } })
+        // Only for the way in and out: what else changes in the view goes along with its own change.
+        base.apply(content: content, phase: phase).modifier(TransactionModifier(value: phase) { if !$0.disablesAnimations { $0.animation = animation } })
     }
 }
 private struct CombinedTransition<First: Transition, Second: Transition>: Transition {

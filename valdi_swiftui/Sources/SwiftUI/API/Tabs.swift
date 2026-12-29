@@ -120,11 +120,20 @@ private struct TabItemModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { TabItemItem(self, inner, node) }
 }
 @MainActor private final class TabItemItem: ModifierItem<TabItemModifier> {
-    private let side = SideView()
+    private lazy var side = SideView(graph)
+    /// Only the bar knows, when it is laid out.
+    private var isChosen = false
+    override func bring() {
+        let label = AnyView(modifier.label), color = isChosen ? AnyShapeStyle(ChosenTabStyle()) : AnyShapeStyle(Color.primary)
+        side.show(label.labelStyle(TabLabelStyle()).foregroundStyle(color).environment(\.isOnScreen, true), .center, node)
+    }
     override var tabTraits: TabTraits {
         TabTraits(label: { [unowned self] isChosen in
-            let label = AnyView(modifier.label), color = isChosen ? AnyShapeStyle(ChosenTabStyle()) : AnyShapeStyle(Color.primary)
-            return side.item(label.labelStyle(TabLabelStyle()).foregroundStyle(color).environment(\.isOnScreen, true), .center, node)
+            if isChosen != self.isChosen {
+                self.isChosen = isChosen
+                bring()
+            }
+            return side.item
         }, badge: modifier.badge)
     }
     override func unmount() { side.unmount() }

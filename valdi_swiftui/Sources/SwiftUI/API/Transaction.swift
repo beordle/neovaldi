@@ -35,15 +35,10 @@ public struct Transaction {
         isSet = true
     }
 
-    /// Takes over what a later change of the same update says.
-    mutating func merge(_ later: Transaction) {
-        guard later.isSet else { return }
-        let before = self
-        self = later
-        // Of two changes that are shown together, an animation of either is that of both.
-        if later.animation == nil, !later.disablesAnimations { animation = before.animation }
-        values = before.values.merging(later.values) { $1 }
-        completions = before.completions + later.completions.filter { new in !before.completions.contains { $0 === new } }
+    /// Whether it is known to do the same as another.
+    func isLike(_ other: Transaction) -> Bool {
+        animation == other.animation && disablesAnimations == other.disablesAnimations && isContinuous == other.isContinuous && tracksVelocity == other.tracksVelocity
+            && completions.elementsEqual(other.completions) { $0 === $1 } && values.isEmpty && other.values.isEmpty
     }
     @MainActor static var current = Transaction()
 }
@@ -106,12 +101,13 @@ public func withTransaction<Result>(_ transaction: Transaction, _ body: () throw
     let previous = MainActor.assumeIsolated {
         let previous = Transaction.current
         Transaction.current = boxed.value
+        PendingChanges.beginMoment()
         return UncheckedBox(previous)
     }
     defer {
         MainActor.assumeIsolated {
             Transaction.current = previous.value
-            if boxed.value.isSet { ViewGraph.changesMayContain(boxed.value) }
+            PendingChanges.beginMoment()
             // One that changed nothing that shows has no animation to wait for.
             for completion in boxed.value.completions where !completion.isAwaited && !previous.value.completions.contains(where: { $0 === completion }) { completion.close() }
         }

@@ -4,7 +4,7 @@ import Foundation
 /// as that is where the view stays while it goes.
 @MainActor final class PlaceItem: WrapperItem {
     private struct Place {
-        let parent: UInt32, index: Int, frame: CGRect, proposal: ProposedViewSize, safeArea: SafeArea?
+        let around: RenderPass, index: Int, frame: CGRect, proposal: ProposedViewSize
         var elements: [Element]
     }
     private var place: Place?
@@ -14,10 +14,11 @@ import Foundation
     var isFrozen = false
     private var isFading = false
 
-    var parent: UInt32? { place?.parent }
+    var parent: UInt32? { place?.around.parent }
+    /// A pass for what is drawn there.
+    var around: RenderPass? { place?.around }
     var index: Int { place?.index ?? 0 }
     override var bare: LayoutItem { inner.bare }
-    override var hitShape: ((CGSize) -> HitShape)? { inner.hitShape }
     override var spacer: SpacerItem? { inner.spacer }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { isFrozen ? place?.frame.size ?? .zero : inner.measure(proposal) }
 
@@ -28,7 +29,7 @@ import Foundation
         isFading = inner.transition == nil
         isFrozen = isFading && isStill
         let kept = place
-        pass.safeArea = place.safeArea
+        pass.safeArea = place.around.safeArea
         render(place.frame, place.proposal, &pass)
         self.place = kept
         for index in first..<pass.elements.count {
@@ -53,7 +54,9 @@ import Foundation
         if cameWith == graph.transactionNumber, inner.transition == nil {
             for index in first..<pass.elements.count where pass.elements[index].entering["opacity"] == nil { pass.elements[index].entering["opacity"] = .number(0) }
         }
-        place = Place(parent: pass.parent, index: first, frame: frame, proposal: proposal, safeArea: pass.safeArea, elements: Array(pass.elements[first...]))
+        var around = pass.fresh()
+        around.safeArea = pass.safeArea
+        place = Place(around: around, index: first, frame: frame, proposal: proposal, elements: Array(pass.elements[first...]))
     }
 }
 
@@ -110,10 +113,45 @@ import Foundation
             for place in ghost.places.values.filter({ $0.parent == parent }).sorted(by: { $0.index < $1.index }) {
                 var alone = pass.fresh()
                 alone.parent = parent
-                alone.transaction = ghost.number == ghost.node.graph.transactionNumber ? ghost.transaction : Transaction()
-                place.renderGone(&alone, isStill: !ghost.isMatched)
-                pass.elements.insert(contentsOf: alone.elements, at: min(place.index, pass.elements.count))
-                ghost.seen = ghost.node.graph.transactionNumber
+                pass.elements.insert(contentsOf: elements(of: ghost, at: place, &alone), at: min(place.index, pass.elements.count))
+            }
+        }
+    }
+    private func elements(of ghost: Ghost, at place: PlaceItem, _ alone: inout RenderPass) -> [Element] {
+        let number = ghost.node.graph.transactionNumber
+        alone.transaction = ghost.number == number ? ghost.transaction : Transaction()
+        place.renderGone(&alone, isStill: !ghost.isMatched)
+        ghost.seen = number
+        return alone.elements
+    }
+
+    /// The layout before.
+    private var last: Element?
+    /// Brings those back whose view had elements around it for itself alone, as an effect on each view of a group has: these are gone
+    /// with the view, and stand here again for as long as it is seen.
+    func finish(_ root: inout Element, _ number: Int) {
+        defer { last = root }
+        let unseen = all.filter { $0.seen != number && $0.node.isMounted }
+        guard !unseen.isEmpty, let last else { return }
+        var there = root.ids
+        for ghost in unseen {
+            for place in ghost.places.values.sorted(by: { $0.index < $1.index }) {
+                guard let parent = place.parent, !there.contains(parent), let way = last.way(to: parent), let from = way.lastIndex(where: { there.contains($0.element.id) }),
+                      var alone = place.around else { continue }
+                let shown = elements(of: ghost, at: place, &alone)
+                guard shown.allSatisfy({ $0.ids.isDisjoint(with: there) }) else { continue }
+                var elements = shown
+                for (step, _) in way[(from + 1)...].reversed() {
+                    var shell = step
+                    shell.children = elements
+                    for name in shell.handlers.keys { shell.attributes[name] = nil }
+                    (shell.handlers, shell.transaction, shell.entering) = ([:], nil, [:])
+                    shell.attributes["touchEnabled"] = .bool(false)
+                    shell.attributes["accessibilityNavigation"] = .string("ignored")
+                    elements = [shell]
+                }
+                root.insert(elements, into: way[from].element.id, at: way[from + 1].index)
+                elements.forEach { there.formUnion($0.ids) }
             }
         }
     }
@@ -121,10 +159,39 @@ import Foundation
     func forgetUnseen(_ number: Int) { for ghost in all where ghost.seen != number { end(ghost) } }
 }
 
+extension Element {
+    fileprivate var ids: Set<UInt32> { children.reduce(into: [id]) { $0.formUnion($1.ids) } }
+    /// The elements from this one down to another, and where each stands among its siblings.
+    fileprivate func way(to id: UInt32, index: Int = 0) -> [(element: Element, index: Int)]? {
+        if self.id == id { return [(self, index)] }
+        for (place, child) in children.enumerated() { if let way = child.way(to: id, index: place) { return [(self, index)] + way } }
+        return nil
+    }
+    @discardableResult fileprivate mutating func insert(_ elements: [Element], into id: UInt32, at index: Int) -> Bool {
+        if self.id == id {
+            children.insert(contentsOf: elements, at: min(index, children.count))
+            return true
+        }
+        return children.indices.contains { children[$0].insert(elements, into: id, at: index) }
+    }
+}
+
 /// The node of a view with a transition.
 @MainActor protocol TransitionHolder: _ViewNode {
     var transition: any Transition { get }
     func enter(_ phase: TransitionPhase, _ transaction: Transaction)
+}
+/// The transition of a view that comes or goes inside of what has one: that is done to each of several views, not to all of them as one.
+private struct SharedTransition: Transition {
+    nonisolated(unsafe) weak var holder: (any TransitionHolder)?
+    nonisolated init(holder: any TransitionHolder) { self.holder = holder }
+    nonisolated func _animation(isInsertion: Bool) -> Animation? {
+        MainActor.assumeIsolated { holder?.transition }?._animation(isInsertion: isInsertion)
+    }
+    func body(content: Content, phase: TransitionPhase) -> AnyView {
+        func open(_ transition: some Transition) -> AnyView { AnyView(transition.apply(content: content, phase: phase)) }
+        return holder.map { open($0.transition) } ?? AnyView(content)
+    }
 }
 
 /// Children that are told apart by their place: a tuple's, a branch's, an erased view's.
@@ -171,7 +238,9 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         var kept: [AnyHashable: Slot] = [:]
         for slot in slots { kept[slot.key] = slot }
         var next: [Slot] = []
-        for (key, view) in read(view) {
+        let holder = isChanging ? sharedHolder : nil
+        for (key, view) in reading({ read(view) }) {
+            let view = holder.map { Self.with(SharedTransition(holder: $0), view) } ?? view
             // Two of the same identity: the second has no node of its own to keep, and is made anew.
             if let slot = kept.removeValue(forKey: key) {
                 if slot.node.update(any: view, environment) {
@@ -189,6 +258,21 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         slots = next
     }
 
+    /// What has a transition around these views, with nothing between that makes one of them.
+    private var sharedHolder: (any TransitionHolder)? {
+        var node: _ViewNode = self
+        while !node.isApart, let parent = node.parent, !parent.isWhole {
+            // Not for what the transition itself puts around them.
+            if parent is any TransitionHolder { return nil }
+            if let holder = (parent as? any StandInNode)?.holder { return holder }
+            node = parent
+        }
+        return nil
+    }
+    private static func with(_ transition: SharedTransition, _ view: any View) -> any View {
+        func open<Shown: View>(_ view: Shown) -> any View { view.modifier(TransitionModifier(transition: transition)) }
+        return open(view)
+    }
     private func make(_ key: AnyHashable, _ view: any View) -> Slot {
         var slot = Slot(key: key, node: makeNode(view, _NodeContext(graph: graph, parent: self, environment: environment)))
         guard isChanging, !isNew, environment.isOnScreen else { return slot }

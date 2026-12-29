@@ -23,7 +23,7 @@ import Testing
         }
         var body: some View {
             HStack {
-                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint) }
+                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).contentTransition(row.level < 0.8 ? .opacity : .identity).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint) }
                 Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
                 Spacer()
                 Toggle("", isOn: $row.isOn).frame(width: 60).accessibilityIdentifier("on \(row.id)").accessibilityValue(row.name)
@@ -48,8 +48,10 @@ import Testing
                 if model.isOpen { Text(verbatim: "open").transition(.asymmetric(insertion: .push(from: .top), removal: .offset(x: 20)).animation(.bouncy)) }
                 Capsule().frame(width: 8, height: 4).keyframeAnimator(initialValue: 1.0, trigger: model.isOpen) { $0.scaleEffect($1) } keyframes: { _ in CubicKeyframe(2, duration: 0.2); SpringKeyframe(1, duration: 0.3) }
             }
+            .overlay(alignment: .top) { if model.isOpen { Text(verbatim: "toast").transition(.move(edge: .top)) } }
+            .background { Group { if model.isWide { Color.blue } }.transition(.opacity) }
             .animation(model.isPlain ? .easeIn.repeatCount(3) : nil) { $0.opacity(model.isEnabled ? 1 : 0.5) }
-            .offset(way).contentShape(Rectangle().inset(by: model.isWide ? -5 : 0))
+            .offset(way).contentShape(Rectangle().inset(by: model.isWide ? -5 : 0)).padding(model.isOpen ? 3 : 0)
             .gesture(LongPressGesture().sequenced(before: DragGesture()).updating($way) { _, _, _ in }, including: model.isForm ? .all : .subviews)
         }
     }

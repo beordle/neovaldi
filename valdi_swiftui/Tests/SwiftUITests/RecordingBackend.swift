@@ -21,6 +21,8 @@ import Testing
     private(set) var updatesAsked = 0
     /// The attributes changed within an animation by the last batch, and what the last batch made and took away.
     private(set) var animated: [String] = []
+    /// The same of all updates since it was emptied.
+    var allAnimated: [String] = []
     private(set) var created = 0, destroyed = 0, moved = 0, changed = 0
     private(set) var batches = 0, measures = 0
 
@@ -84,7 +86,7 @@ import Testing
                 default: preconditionFailure("Unknown value")
                 }
                 changed += 1
-                if isAnimating { animated.append("\(node.name).\(name)") }
+                if isAnimating { animated.append("\(node.name).\(name)"); allAnimated.append("\(node.name).\(name)") }
             case 6: _ = double(); _ = bytes(1); _ = double(); _ = double(); _ = bytes(1); _ = u32(); isAnimating = true
             case 7: isAnimating = false
             default: preconditionFailure("Unknown edit")
@@ -113,6 +115,13 @@ import Testing
     var all: [RecordingBackend.Node] {
         if !clock.isWatched { settle() }
         return backend.root!.all
+    }
+    /// What the engine is to animate for some changes, in the update that shows them.
+    func animates(_ changes: () -> Void) -> [String] {
+        backend.allAnimated = []
+        changes()
+        session.update()
+        return backend.allAnimated
     }
     func settle() { for _ in 0..<400 where session.isMoving { pass(0.25) } }
     /// Lets time go by, with a frame at the end of it.

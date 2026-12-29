@@ -16,107 +16,83 @@ extension EnvironmentValues {
     public var contentTransition: ContentTransition { get { self[ContentTransitionKey.self] } set { self[ContentTransitionKey.self] = newValue } }
 }
 extension View {
-    nonisolated public func contentTransition(_ transition: ContentTransition) -> some View { modifier(ContentTransitionModifier(transition: transition)) }
+    nonisolated public func contentTransition(_ transition: ContentTransition) -> some View { environment(\.contentTransition, transition) }
 }
 
-private struct ContentTransitionModifier: PrimitiveModifier, Equatable {
-    let transition: ContentTransition
-    func environment(_ outer: EnvironmentValues) -> EnvironmentValues {
-        var values = outer
-        values.contentTransition = transition
-        return values
-    }
-    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { ContentTransitionItem(self, inner, node) }
-}
+/// Watches what a text or a symbol draws. Where that becomes something else in an animated change, the old stays until it has gone.
+@MainActor final class ContentChange {
+    private unowned let graph: ViewGraph
+    /// What was drawn last, and those elements, under the names that they have by now.
+    private var last: (content: AnyHashable, elements: [Element])?
+    private var ids: [UInt32: UInt32] = [:], used: Set<UInt32> = []
+    /// What is on its way out. A layout may be drawn more than once before it is shown: all of these begin what it changed.
+    private struct Going { var element: Element; let number: Int }
+    private var going: [Going] = [], fadedIn: Int?
+    /// A line of text, letter by letter, and those of its letters that are on their way out.
+    private struct Letter { let character: Character; let id: UInt32; var element: Element; let cameIn: Int? }
+    private var letters: [Letter] = [], goingLetters: [Going] = [], grown: (number: Int, by: Double)?
+    private var lineID: UInt32?
+    private var lastValue: Double?, isDown = false
 
-/// Watches what its content draws. Where that becomes something else in an animated change, the old stays until it has gone.
-@MainActor private final class ContentTransitionItem: ModifierItem<ContentTransitionModifier> {
-    private struct Shown {
-        var id: UInt32
-        var element: Element
-        var going: [Element] = []
-        var letters: [Letter] = []
-        var isSeen = true
-    }
-    private struct Letter { let character: Character; let id: UInt32; var element: Element }
-    private var shown: [UInt32: Shown] = [:]
-    private var lastValue: Double?
-    private var isDown = false
+    init(_ graph: ViewGraph) { self.graph = graph }
 
-    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let first = pass.elements.count
-        inner.render(frame, proposal, &pass)
-        // Not for what has a transition of its own within.
-        defer { for index in first..<pass.elements.count { pass.elements[index].hasContentTransition = true } }
-        switch modifier.transition.kind {
+    /// Told what was drawn from an element of the pass on; `content` says what it is of, however large.
+    func follow(_ transition: ContentTransition, _ content: AnyHashable, _ pass: inout RenderPass, from first: Int) {
+        guard transition != .identity else {
+            if last != nil { (last, ids, used, going, fadedIn, letters, goingLetters, lineID) = (nil, [:], [], [], nil, [], [], nil) }
+            return
+        }
+        switch transition.kind {
         case .numbers(let countsDown): isDown = countsDown
         case .number(let value):
             if let lastValue, value != lastValue { isDown = value < lastValue }
             lastValue = value
-        case .identity: return
-        case .opacity, .interpolate: break
+        case .identity, .opacity, .interpolate: break
         }
-        for key in shown.keys { shown[key]!.isSeen = false }
-        var elements = Array(pass.elements[first...])
-        change(&elements)
+        var elements = Array(pass.elements[first...]), content = content
+        if transition != .opacity, elements.count == 1, elements[0].elementClass == "label", let line = spell(elements[0], transition) {
+            // From one line to another its letters move, and not all of it.
+            (elements, content) = ([line], AnyHashable(Letters()))
+        } else { (letters, goingLetters) = ([], []) }
+        fade(&elements, content)
         pass.elements.replaceSubrange(first..., with: elements)
-        shown = shown.filter(\.value.isSeen)
     }
+    private struct Letters: Hashable {}
+    private func animated(_ transaction: Transaction?) -> Transaction? { transaction.flatMap { $0.animation == nil || $0.disablesAnimations ? nil : $0 } }
 
-    private func change(_ elements: inout [Element]) {
-        var index = 0
-        while index < elements.count {
-            guard !elements[index].hasContentTransition else {
-                index += 1
-                continue
-            }
-            change(&elements[index].children)
-            guard let content = Self.content(elements[index]) else {
-                index += 1
-                continue
-            }
-            let key = elements[index].id, going: [Element]
-            if modifier.transition.kind != .opacity, elements[index].elementClass == "label", let letters = spell(elements[index], key) {
-                elements[index] = letters
-                going = []
-            } else { going = fade(&elements[index], content, key) }
-            elements.insert(contentsOf: going, at: index)
-            index += going.count + 1
+    /// The new under other names, and what was there before.
+    private func fade(_ elements: inout [Element], _ content: AnyHashable) {
+        if let last, last.content != content, let transaction = animated(elements.first?.transaction) {
+            going += last.elements.map { leaving($0, transaction) }
+            (ids, fadedIn) = ([:], graph.transactionNumber)
+        }
+        for index in elements.indices {
+            let key = elements[index].id
+            if ids[key] == nil { ids[key] = used.insert(key).inserted ? key : graph.makeElementID() }
+            elements[index].id = ids[key]!
+            if fadedIn == graph.transactionNumber { elements[index].entering["opacity"] = .number(0) }
+        }
+        last = (content, elements.map { element in
+            var element = element
+            element.entering = [:]
+            return element
+        })
+        elements.insert(contentsOf: shown(going), at: 0)
+    }
+    private func shown(_ going: [Going]) -> [Element] {
+        going.map { one in
+            var element = one.element
+            if one.number != graph.transactionNumber { element.transaction = nil }
+            return element
         }
     }
-    private static func content(_ element: Element) -> AttributeValue? {
-        switch element.elementClass {
-        case "label": element.attributes["value"]
-        case "shape": element.attributes["path"]
-        case "image": element.attributes["src"]
-        default: nil
-        }
-    }
-
-    /// The new one under another identity, and what was there before.
-    private func fade(_ element: inout Element, _ content: AttributeValue, _ key: UInt32) -> [Element] {
-        var there = shown[key] ?? Shown(id: key, element: element)
-        there.isSeen = true
-        if Self.content(there.element) != content, let transaction = element.transaction, transaction.animation != nil, !transaction.disablesAnimations {
-            there.going.append(leaving(there.element, transaction, key))
-            there.id = graph.makeElementID()
-            element.entering["opacity"] = .number(0)
-        }
-        element.id = there.id
-        there.element = element
-        there.element.entering = [:]
-        let going = there.going
-        for index in there.going.indices { there.going[index].transaction = nil }
-        shown[key] = there
-        return going
-    }
-    private func leaving(_ old: Element, _ transaction: Transaction, _ key: UInt32, by: CGFloat = 0) -> Element {
-        var old = old
-        var transaction = transaction
+    private func leaving(_ old: Element, _ transaction: Transaction, by: CGFloat = 0) -> Going {
+        var old = old, transaction = transaction
         let id = old.id
         let end = AnimationCompletion(.removed) { [weak self] in
-            guard let self, shown[key] != nil else { return }
-            shown[key]!.going.removeAll { $0.id == id }
+            guard let self else { return }
+            going.removeAll { $0.element.id == id }
+            goingLetters.removeAll { $0.element.id == id }
             graph.invalidateLayout()
             graph.backend.requestUpdate()
         }
@@ -126,26 +102,23 @@ private struct ContentTransitionModifier: PrimitiveModifier, Equatable {
         old.attributes["opacity"] = .number(0)
         old.attributes["accessibilityNavigation"] = .string("ignored")
         if by != 0 { old.attributes["translationY"] = .number(Double(by)) }
-        return old
+        return Going(element: old, number: graph.transactionNumber)
     }
 
     /// A line of text, letter by letter.
-    private func spell(_ label: Element, _ key: UInt32) -> Element? {
+    private func spell(_ label: Element, _ transition: ContentTransition) -> Element? {
         guard case .string(let text)? = label.attributes["value"], case .string(let font)? = label.attributes["font"],
               case .number(let width)? = label.attributes["width"], case .number(let height)? = label.attributes["height"] else { return nil }
         func measure(_ text: String) -> CGSize { graph.backend.measureText(text, font: font, maxWidth: nil, maxLines: 1, letterSpacing: 0).size }
         let whole = measure(text)
         guard whole.width <= width + 1, height < whole.height * 1.5 else { return nil }
 
-        let characters = Array(text), old = shown[key]?.letters ?? []
-        var there = shown[key] ?? Shown(id: key, element: label)
-        if there.id == key { there.id = graph.makeElementID() }
-        there.isSeen = true
-        let transaction = label.transaction.flatMap { $0.animation == nil || $0.disablesAnimations ? nil : $0 }
+        let characters = Array(text), old = letters
+        let transaction = animated(label.transaction)
         // Which of the old letters each new one is: numbers count from their end, of a text the beginning and the end stay.
         var kept: [Int: Int] = [:]
         let shorter = min(characters.count, old.count)
-        if modifier.transition.kind == .interpolate {
+        if transition == .interpolate {
             let start = (0..<shorter).first { characters[$0] != old[$0].character } ?? shorter
             let end = (0..<shorter - start).first { characters[characters.count - 1 - $0] != old[old.count - 1 - $0].character } ?? shorter - start
             for index in 0..<start { kept[index] = index }
@@ -155,17 +128,23 @@ private struct ContentTransitionModifier: PrimitiveModifier, Equatable {
                 kept[characters.count - 1 - index] = old.count - 1 - index
             }
         }
-        let way = modifier.transition.kind == .interpolate ? 0 : whole.height / 2 * (isDown ? 1 : -1)
+        // A letter of another size grows into it. Between two fonts there is nothing: one fades into the other.
+        if transaction != nil, case .string(let before)? = old.first?.element.attributes["font"], before != font {
+            if let growth = Self.growth(from: before, to: font) { grown = (graph.transactionNumber, growth) } else { kept = [:] }
+        }
+        let way = transition == .interpolate ? 0 : whole.height / 2 * (isDown ? 1 : -1)
         let begins = switch label.attributes["textAlign"] {
         case .string("center"): (width - whole.width) / 2
         case .string("right"): width - whole.width
         default: CGFloat(0)
         }
-        var letters: [Letter] = [], elements: [Element] = []
         if let transaction {
             let stays = Set(kept.values)
-            for index in old.indices where !stays.contains(index) { there.going.append(leaving(old[index].element, transaction, key, by: way)) }
+            for index in old.indices where !stays.contains(index) { goingLetters.append(leaving(old[index].element, transaction, by: way)) }
         }
+        let number = graph.transactionNumber, growth = grown?.number == number ? grown?.by : nil
+        letters = []
+        var elements: [Element] = []
         for (index, character) in characters.enumerated() {
             var element = label
             element.children = []
@@ -174,25 +153,37 @@ private struct ContentTransitionModifier: PrimitiveModifier, Equatable {
             element.attributes["left"] = .number(begins + measure(String(characters[..<index])).width)
             element.attributes["top"] = .number(0)
             element.attributes["width"] = .number(measure(String(character)).width.rounded(.up) + 1)
+            element.attributes["scaleX"] = .number(1)
+            element.attributes["scaleY"] = .number(1)
             element.attributes["textAlign"] = nil
             element.attributes["accessibilityLabel"] = nil
             element.attributes["accessibilityNavigation"] = .string("ignored")
-            element.entering = kept[index] != nil || old.isEmpty ? [:] : ["opacity": .number(0), "translationY": .number(-way)]
+            let cameIn = kept[index].map { old[$0].cameIn } ?? (old.isEmpty ? nil : number)
+            element.growth = cameIn == number ? nil : growth
+            element.entering = cameIn == number ? ["opacity": .number(0), "translationY": .number(-way)] : [:]
             element.transaction = label.transaction
             elements.append(element)
-            letters.append(Letter(character: character, id: element.id, element: element))
+            (element.growth, element.entering) = (nil, [:])
+            letters.append(Letter(character: character, id: element.id, element: element, cameIn: cameIn))
         }
         var line = label
-        line.id = there.id
+        if lineID == nil { lineID = graph.makeElementID() }
+        line.id = lineID!
         line.elementClass = "view"
         line.attributes = line.attributes.filter { ["position", "left", "top", "width", "height"].contains($0.key) || $0.key.hasPrefix("accessibility") }
         line.attributes["accessibilityCategory"] = .string("text")
         line.attributes["accessibilityNavigation"] = .string("leaf")
         if line.attributes["accessibilityLabel"] == nil { line.attributes["accessibilityLabel"] = .string(text) }
-        line.children = there.going + elements
-        there.letters = letters
-        for index in there.going.indices { there.going[index].transaction = nil }
-        shown[key] = there
+        line.children = shown(goingLetters) + elements
         return line
+    }
+    /// How large letters of one font are, seen from another that only differs in size.
+    private static func growth(from: String, to: String) -> Double? {
+        func parts(_ font: String) -> (name: Substring, size: Double)? {
+            guard let space = font.lastIndex(of: " "), let size = Double(font[font.index(after: space)...]) else { return nil }
+            return (font[..<space], size)
+        }
+        guard let from = parts(from), let to = parts(to), from.name == to.name, from.size > 0, to.size > 0 else { return nil }
+        return from.size / to.size
     }
 }

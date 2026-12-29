@@ -20,6 +20,7 @@ extension ContainerView {
         item = V.makeItem(self)
     }
     override var items: [LayoutItem] { [item] }
+    override var isWhole: Bool { true }
     override var children: [_ViewNode] { [content] }
     override func evaluate() {
         if let content {
@@ -249,10 +250,11 @@ public struct GeometryReader<Content: View>: View {
         graph.invalidateLayout()
     }
     override var items: [LayoutItem] { [item] }
+    override var isWhole: Bool { true }
     override var children: [_ViewNode] { content.map { [$0] } ?? [] }
     override func evaluate() {
         guard let size else { return }
-        let value = view.content(GeometryProxy(size: size, frame: CGRect(origin: .zero, size: size)))
+        let value = reading { view.content(GeometryProxy(size: size, frame: CGRect(origin: .zero, size: size))) }
         if let content { content.update(value, environment) } else {
             content = Content._makeNode(value, _NodeContext(graph: graph, parent: self, environment: environment))
         }

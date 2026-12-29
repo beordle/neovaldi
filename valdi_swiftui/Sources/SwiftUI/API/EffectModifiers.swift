@@ -12,7 +12,6 @@ struct EffectModifier: PrimitiveModifier, Equatable {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { EffectItem(self, inner, node) }
 }
 @MainActor private final class EffectItem: ModifierItem<EffectModifier> {
-    override var hitShape: ((CGSize) -> HitShape)? { inner.hitShape }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         /// The engine turns and scales an element about its middle: about another point, one that reaches as far on all sides of that.
         func turn(about anchor: UnitPoint, _ attributes: [String: AttributeValue]) {

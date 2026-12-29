@@ -9,25 +9,42 @@ public protocol TimelineSchedule {
     func entries(from startDate: Date, mode: Mode) -> Entries
 }
 
-public struct PeriodicTimelineSchedule: TimelineSchedule, Sendable, Equatable {
+/// Whether a schedule is the one that a view had. No conformance of the schedules' own: an app may add that.
+@MainActor private protocol KnownSchedule { func isSame(as other: Self) -> Bool }
+@MainActor private func isSameSchedule<S: TimelineSchedule>(_ a: S, _ b: S) -> Bool {
+    func known<K: KnownSchedule>(_ a: K) -> Bool { a.isSame(as: b as! K) }
+    return (a as? any KnownSchedule).map { known($0) } ?? isSameValue(a, b)
+}
+extension PeriodicTimelineSchedule: KnownSchedule { fileprivate func isSame(as other: Self) -> Bool { start == other.start && interval == other.interval } }
+extension EveryMinuteTimelineSchedule: KnownSchedule { fileprivate func isSame(as other: Self) -> Bool { true } }
+extension ExplicitTimelineSchedule: KnownSchedule { fileprivate func isSame(as other: Self) -> Bool { isSameValue(dates, other.dates) } }
+extension AnimationTimelineSchedule: KnownSchedule { fileprivate func isSame(as other: Self) -> Bool { minimumInterval == other.minimumInterval && paused == other.paused } }
+
+public struct PeriodicTimelineSchedule: TimelineSchedule, Sendable {
     private let start: Date, interval: TimeInterval
     public init(from startDate: Date, by interval: TimeInterval) { (start, self.interval) = (startDate, max(interval, 0.001)) }
     public func entries(from startDate: Date, mode: Mode) -> Entries {
-        // The last one that has passed is the one that counts first.
-        Entries(start: start, interval: interval, index: (startDate.timeIntervalSince(start) / interval).rounded(.down))
+        // The last one that has passed is the one that counts first. Before the start there is only the date itself.
+        startDate < start ? Entries(start: start, interval: interval, index: 0, before: startDate)
+            : Entries(start: start, interval: interval, index: (startDate.timeIntervalSince(start) / interval).rounded(.down))
     }
     public struct Entries: Sequence, IteratorProtocol, Sendable {
         fileprivate let start: Date, interval: TimeInterval
         fileprivate var index: Double
+        fileprivate var before: Date?
         public mutating func next() -> Date? {
+            if let first = before {
+                before = nil
+                return first
+            }
             defer { index += 1 }
             return start.addingTimeInterval(index * interval)
         }
     }
 }
-public struct EveryMinuteTimelineSchedule: TimelineSchedule, Sendable, Equatable {
+public struct EveryMinuteTimelineSchedule: TimelineSchedule, Sendable {
     public init() {}
-    public func entries(from startDate: Date, mode: Mode) -> Entries { Entries(periodic: PeriodicTimelineSchedule(from: Date(timeIntervalSinceReferenceDate: 0), by: 60).entries(from: startDate, mode: mode)) }
+    public func entries(from startDate: Date, mode: Mode) -> Entries { Entries(periodic: PeriodicTimelineSchedule(from: Date(timeIntervalSinceReferenceDate: (startDate.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60), by: 60).entries(from: startDate, mode: mode)) }
     public struct Entries: Sequence, IteratorProtocol, Sendable {
         fileprivate var periodic: PeriodicTimelineSchedule.Entries
         public mutating func next() -> Date? { periodic.next() }
@@ -39,8 +56,7 @@ public struct ExplicitTimelineSchedule<Entries: Sequence>: TimelineSchedule wher
     public func entries(from startDate: Date, mode: Mode) -> Entries { dates }
 }
 extension ExplicitTimelineSchedule: Sendable where Entries: Sendable {}
-extension ExplicitTimelineSchedule: Equatable where Entries: Equatable {}
-public struct AnimationTimelineSchedule: TimelineSchedule, Sendable, Equatable {
+public struct AnimationTimelineSchedule: TimelineSchedule, Sendable {
     private let minimumInterval: Double?, paused: Bool
     public init(minimumInterval: Double? = nil, paused: Bool = false) { (self.minimumInterval, self.paused) = (minimumInterval, paused) }
     public func entries(from startDate: Date, mode: Mode) -> Entries { Entries(date: startDate, interval: max(minimumInterval ?? 0, 1 / 120), isPaused: paused) }
@@ -85,7 +101,7 @@ extension TimelineView: View where Content: View {
     }
     public var body: some View {
         let runner = runner { TimelineRunner<Schedule>() }
-        let isOther = runner.schedule.map { !isSameValue($0, schedule) } ?? false
+        let isOther = runner.schedule.map { !isSameSchedule($0, schedule) } ?? false
         (runner.schedule, runner.date) = (schedule, $date)
         if isOther { runner.changes += 1 }
         return content(TimelineViewDefaultContext(date: date, cadence: .live)).modifier(RunnerModifier(runner: runner, trigger: runner.changes))

@@ -50,8 +50,8 @@ import Foundation
     var bare: LayoutItem { self }
     /// How the view that it is of comes and goes.
     var transition: (any TransitionHolder)? { nil }
-    /// Where gestures around it are heard, if not in all of its frame.
-    var hitShape: ((CGSize) -> HitShape)? { nil }
+    /// Where gestures around it are heard, if not in all of its frame, for a size that `measure(proposal)` gave.
+    func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? { nil }
     func tag() -> AnyHashable? { nil }
     var presentationTraits: PresentationTraits { PresentationTraits() }
     var barTraits: BarTraits { BarTraits() }
@@ -141,6 +141,7 @@ struct RenderPass {
     override var priority: Double { inner.priority }
     override func join(stackAlong axis: Axis) { inner.join(stackAlong: axis) }
     override var transition: (any TransitionHolder)? { inner.transition }
+    override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? { inner.hitShape(size, proposal) }
     override func tag() -> AnyHashable? { inner.tag() }
     override var presentationTraits: PresentationTraits { inner.presentationTraits }
     override var barTraits: BarTraits { inner.barTraits }

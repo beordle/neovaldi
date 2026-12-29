@@ -244,6 +244,7 @@ public struct Image: View, Equatable {
 @MainActor private final class SymbolItem: LayoutItem {
     private static var missing: Set<String> = []
     private unowned let node: ImageNode
+    private lazy var change = ContentChange(graph)
     var name: String
     init(_ node: ImageNode, _ name: String) {
         (self.node, self.name) = (node, name)
@@ -305,6 +306,11 @@ public struct Image: View, Equatable {
         return middle + 0.352 * (node.environment.font ?? .body).size
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        let first = pass.elements.count
+        draw(frame, &pass)
+        change.follow(node.environment.contentTransition, symbol, &pass, from: first)
+    }
+    private func draw(_ frame: CGRect, _ pass: inout RenderPass) {
         guard let symbol, let outline = iconOutlines[symbol.icon] else {
             // As on iOS: nothing is drawn, and the log says why.
             if Self.missing.insert(name).inserted { print("No symbol named '\(name)' found") }

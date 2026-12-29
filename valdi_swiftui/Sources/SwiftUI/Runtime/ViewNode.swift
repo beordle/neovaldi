@@ -1,10 +1,13 @@
 import Foundation
+@_spi(SwiftUI) import Observation
 
 /// What a node is made with.
 @MainActor public struct _NodeContext {
     let graph: ViewGraph
     weak var parent: _ViewNode?
     var environment: EnvironmentValues
+    /// Whether the view stands beside those of its parent, as a background does.
+    var isApart = false
 
     func child(of node: _ViewNode, _ environment: EnvironmentValues? = nil) -> _NodeContext {
         _NodeContext(graph: graph, parent: node, environment: environment ?? node.environment)
@@ -17,6 +20,10 @@ import Foundation
     unowned let graph: ViewGraph
     weak var parent: _ViewNode?
     let depth: Int
+    /// Whether it is no part of what is done to all that is in its parent.
+    final let isApart: Bool
+    /// Whether what is in it is one thing to what is around it.
+    var isWhole: Bool { false }
     var environment: EnvironmentValues
     private(set) var isMounted = true
     /// Whether the view is gone, and is only still seen.
@@ -38,6 +45,7 @@ import Foundation
         graph = context.graph
         parent = context.parent
         depth = (context.parent?.depth ?? 0) + 1
+        isApart = context.isApart
         environment = context.environment
     }
 
@@ -50,6 +58,22 @@ import Foundation
 
     /// Evaluates again what depends on state.
     func evaluate() {}
+
+    /// Counts the times that this read what the app's code reads.
+    private var readings = 0
+    /// Runs code of the app's. What it reads of objects is what this node depends on; what the views in it read is theirs.
+    final func reading<T>(_ body: () -> T) -> T {
+        readings += 1
+        let number = readings
+        // Told of every change and not only of the first: each may be another step.
+        return withObservationTracking(body, willSet: { [weak self, weak graph] tracking in
+            // On the main actor, as all of the app's models are.
+            MainActor.assumeIsolated {
+                guard let self, let graph, self.isMounted, self.readings == number else { return tracking.cancel() }
+                graph.invalidate(self, isLive: true)
+            }
+        })
+    }
 
     func unmount() {
         guard isMounted else { return }
@@ -129,8 +153,10 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     override var children: [_ViewNode] { child.map { [$0] } ?? [] }
 
     override func evaluate() {
-        properties.install(in: &view, of: self)
-        let body = view.body
+        let body = reading {
+            properties.install(in: &view, of: self)
+            return view.body
+        }
         if let child {
             child.update(body, environment)
         } else {
@@ -149,26 +175,35 @@ final class CompositeNode<V: View>: _TypedNode<V> {
 /// Everything of one root view.
 @MainActor final class ViewGraph {
     let backend: any ElementBackend
-    private var dirty: [ObjectIdentifier: _ViewNode] = [:]
+    /// What changed since the last update.
+    private var changes = PendingChanges()
+    /// Views in another moment of an animation, and those that have just come and are now to move to their places.
+    private var moments = PendingChanges.Step(transaction: Transaction(), moment: -1)
+    private var areArrivals = false
+    /// The step that is being evaluated and laid out.
+    private var step: PendingChanges.Step?
+    /// Up to which moment what is evaluated sees the changes, in the window that is brought up to date.
+    private(set) static var shownMoment: Int?
     /// Bumped by whatever can change a size or a place; what was measured before is not used after.
     private(set) var layoutGeneration = 1
     private(set) var needsLayout = true
-    /// What goes along with the changes since the last update.
-    private(set) var transaction = Transaction()
-    /// Whether anything changed at all, and not only the moment of an animation.
+    /// What goes along with the changes that are being shown.
+    var transaction: Transaction { step?.transaction ?? Transaction() }
+    /// Whether these are changes, and not only the next moment of an animation.
     private(set) var hasChange = false
-    /// Counts the updates that `transaction` is for, one after the other.
+    /// Counts the steps, one after the other.
     private(set) var transactionNumber = 1
-    /// How what changed since the last update moves to its new place.
-    var animation: Animation? {
-        get { transaction.animation }
-        set { if !transaction.disablesAnimations { transaction.animation = newValue } }
+    /// Has what is being shown move to its new place, if nothing else says how.
+    func animateUnlessSet(_ animation: Animation) {
+        guard let transaction = step?.transaction, transaction.animation == nil, !transaction.disablesAnimations else { return }
+        step!.transaction.animation = animation
     }
     private var awaited: [AnimationCompletion] = []
     let clock: MotionClock
     /// The views that are gone and yet to be seen.
     let ghosts = Ghosts()
     let matches = Matches()
+    let touches: Touches
     /// What is shown over the window, the latest last.
     var presented: [PresentedItem] = []
     var isWindowCovered: Bool {
@@ -185,6 +220,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     init(backend: any ElementBackend, now: @escaping () -> Double) {
         self.backend = backend
         clock = MotionClock(now: now) { [unowned backend] in backend.requestUpdate() }
+        touches = Touches { [unowned backend] in backend.requestUpdate() }
     }
 
     private var lastStamp = 0
@@ -199,48 +235,47 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     }
 
     func evaluate(_ node: _ViewNode) {
-        dirty[ObjectIdentifier(node)] = nil
+        // Its object is ahead of what is being shown: it keeps what it is given until its own step comes.
+        if changes.isLive(node) { return }
+        step?.nodes[ObjectIdentifier(node)] = nil
+        moments.nodes[ObjectIdentifier(node)] = nil
         invalidateLayout()
         Self.evaluating.append(node)
         defer { Self.evaluating.removeLast() }
-        withObservationTracking {
-            node.evaluate()
-        } onChange: { [weak self, weak node] in
-            // `willSet` of an @Observable property, on the main actor as all of the App's models are.
-            MainActor.assumeIsolated {
-                guard let self, let node else { return }
-                self.invalidate(node)
-            }
-        }
+        node.evaluate()
     }
 
-    func invalidate(_ node: _ViewNode) {
+    /// Has a node evaluated with the next update, for a change that is made now. `isLive` where it reads an object.
+    func invalidate(_ node: _ViewNode, isLive: Bool = false) {
         guard node.isMounted else { return }
         if node.isLeaving { return missed.append(node) }
-        take(Transaction.current)
-        hasChange = true
-        dirty[ObjectIdentifier(node)] = node
-        Self.changed[ObjectIdentifier(self)] = self
+        let transaction = Transaction.current
+        if isLive { changes.addLive(node, transaction, at: PendingChanges.moment) } else { changes.add(node, transaction, at: PendingChanges.moment) }
+        didChange(transaction)
+    }
+    /// The same for a change that was made at an earlier moment, and that the node only reads now.
+    func invalidate(_ node: _ViewNode, by transaction: Transaction, at moment: Int) {
+        changes.add(node, transaction, at: moment)
+        didChange(transaction)
+    }
+    /// Has everything laid out again, and what gets another place move there.
+    func moveLayout(_ animation: Animation) {
+        let transaction = Transaction(animation: animation)
+        PendingChanges.beginMoment()
+        changes.addLayout(transaction, at: PendingChanges.moment)
+        PendingChanges.beginMoment()
+        didChange(transaction)
+    }
+    private func didChange(_ transaction: Transaction) {
+        PastValues.wait(for: self)
+        wait(for: transaction.completions)
         backend.requestUpdate()
     }
     /// For the next moment of an animation, which is no change that would be animated itself.
     func reevaluate(_ node: _ViewNode) {
         guard node.isMounted else { return }
-        dirty[ObjectIdentifier(node)] = node
+        if step != nil { step!.nodes[ObjectIdentifier(node)] = node } else { moments.nodes[ObjectIdentifier(node)] = node }
         backend.requestUpdate()
-    }
-    /// Those with changes that are not shown yet.
-    static var changed: [ObjectIdentifier: ViewGraph] = [:]
-    /// A view that is to be evaluated anyway does not say so again when more of what it shows changes.
-    static func changesMayContain(_ transaction: Transaction) {
-        changed = changed.filter { $0.value.session != nil }
-        for graph in changed.values { graph.take(transaction) }
-    }
-    /// The window that it is of, for as long as there is one.
-    weak var session: HostingSession?
-    func take(_ transaction: Transaction) {
-        self.transaction.merge(transaction)
-        wait(for: transaction.completions)
     }
     /// Lets an action wait for the animations that this update starts.
     func wait(for completions: [AnimationCompletion]) {
@@ -264,16 +299,39 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         backend.requestUpdate()
     }
 
+    /// Goes on to what is to be shown next, if there is anything.
+    func beginStep() -> Bool {
+        if !moments.nodes.isEmpty || areArrivals || needsLayout {
+            // The changes come after it.
+            step = moments
+            moments.nodes = [:]
+            hasChange = areArrivals
+            areArrivals = false
+        } else {
+            guard let next = changes.takeFirst() else { return false }
+            step = next
+            hasChange = true
+            if next.movesLayout { invalidateLayout() }
+        }
+        Self.shownMoment = step!.moment
+        return true
+    }
+    /// The layout has everything of this step.
     func didLayout() {
         needsLayout = false
-        transaction = Transaction()
-        hasChange = false
-        transactionNumber += 1
+        endStep()
     }
+    func endStep() {
+        guard step != nil else { return }
+        (step, hasChange, Self.shownMoment) = (nil, false, nil)
+        transactionNumber += 1
+        if changes.isEmpty { PastValues.isShown(in: self) }
+    }
+    /// How many steps there are to be shown.
+    var pendingSteps: Int { changes.steps.count + 1 }
     /// Another layout for the same change: what has just come is now to move to its place.
-    func layoutAgain(for transaction: Transaction) {
-        self.transaction = transaction
-        hasChange = true
+    func layoutAgain() {
+        areArrivals = true
         invalidateLayout()
     }
     /// All animations of this update have begun.
@@ -286,16 +344,16 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     /// Runs an action that may change state once the views show what they were told.
     func afterUpdate(_ action: @escaping () -> Void) { afterUpdate.append(action) }
 
-    var isDirty: Bool { !dirty.isEmpty || !afterUpdate.isEmpty || needsLayout }
+    var isDirty: Bool { !changes.isEmpty || !moments.nodes.isEmpty || !afterUpdate.isEmpty || needsLayout }
 
+    /// Evaluates what the step is about.
     func evaluateDirty() {
         // From the root down: a parent's evaluation usually takes its children along.
-        while let node = dirty.values.min(by: { $0.depth < $1.depth }) {
-            dirty[ObjectIdentifier(node)] = nil
+        while let node = step?.nodes.values.min(by: { $0.depth < $1.depth }) {
+            step!.nodes[ObjectIdentifier(node)] = nil
             guard node.isMounted else { continue }
             if node.isLeaving { missed.append(node) } else { evaluate(node) }
         }
-        Self.changed[ObjectIdentifier(self)] = nil
         if ghosts.isEmpty { missed = [] }
     }
     /// What changed about views while they were on their way out, in case they come back.
@@ -303,7 +361,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     func catchUp() {
         let missed = missed
         self.missed = []
-        missed.forEach(invalidate)
+        missed.forEach(reevaluate)
     }
 
     func runAfterUpdate() {

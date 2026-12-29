@@ -29,7 +29,6 @@ import Foundation
         shownSizeClass = size.width < 600 ? .compact : .regular
         self.root = makeNode(root(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
-        graph.session = self
     }
 
     public func resize(_ size: CGSize, safeArea: EdgeInsets = EdgeInsets(), displayScale: CGFloat? = nil) {
@@ -85,24 +84,39 @@ import Foundation
     private var isTintDimmed = false
     private func updateEnvironment() {
         shownSizeClass = sizeClass
-        _ = root.update(any: makeRoot(), environment)
+        isEnvironmentOld = true
+        graph.invalidateLayout()
         backend.requestUpdate()
+    }
+    /// What is around the views changed, which is shown before what they changed themselves.
+    private var isEnvironmentOld = false
+    private func bringEnvironment() {
+        guard isEnvironmentOld else { return }
+        isEnvironmentOld = false
+        _ = root.update(any: makeRoot(), environment)
     }
 
     /// Brings the elements up to date with the state.
     public func update() {
+        graph.touches.update()
         graph.clock.tick()
         let moves = tree.moves(at: graph.clock.time)
         if !moves.isEmpty { backend.submit(moves) }
         // An `onAppear` or `onChange` may change state in turn, and a layout may evaluate views. A view that
         // never comes to rest gets its next turn with the next frame.
         for _ in 0..<8 where graph.isDirty {
-            graph.evaluateDirty()
-            if isTintDimmed != graph.isWindowCovered {
-                isTintDimmed.toggle()
-                updateEnvironment()
+            for _ in 0..<graph.pendingSteps + 8 {
+                guard graph.beginStep() else { break }
+                bringEnvironment()
+                graph.evaluateDirty()
+                if isTintDimmed != graph.isWindowCovered {
+                    isTintDimmed.toggle()
+                    updateEnvironment()
+                    bringEnvironment()
+                }
+                if graph.needsLayout { layout() }
+                graph.endStep()
             }
-            if graph.needsLayout { layout() }
             graph.runAfterUpdate()
             if !graph.isDirty { graph.didUpdate() }
         }
@@ -138,13 +152,14 @@ import Foundation
         // A view that takes its place from one that is placed after it is placed again.
         for _ in 0..<3 where graph.matches.isStale() { pass = render() }
         let number = graph.transactionNumber
+        graph.ghosts.finish(&pass.elements[0], number)
         graph.didLayout()
         let edits = tree.edits(to: pass.elements[0], environment, at: graph.clock.time)
         if !edits.isEmpty { backend.submit(edits) }
         graph.ghosts.forgetUnseen(number)
         // What came with a transition is there now as it looks before it, and goes to its place from there.
         let arrivals = graph.ghosts.takeArrivals().filter { $0.node.isMounted }
-        if !arrivals.isEmpty { graph.layoutAgain(for: Transaction()) }
+        if !arrivals.isEmpty { graph.layoutAgain() }
         arrivals.forEach { $0.action() }
     }
 

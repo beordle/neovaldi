@@ -137,6 +137,7 @@ extension View {
 
 @MainActor private final class TextItem: LayoutItem {
     private unowned let node: LeafNode<Text>
+    private lazy var change = ContentChange(graph)
     init(_ node: LeafNode<Text>) {
         self.node = node
         super.init(node.graph)
@@ -242,6 +243,8 @@ extension View {
         }
         if node.view.isUnderlined || environment.isUnderlined { attributes["textDecoration"] = .string("underline") }
         if node.view.isStruckThrough || environment.isStruckThrough { attributes["textDecoration"] = .string("strikethrough") }
+        let first = pass.elements.count
         pass.add(elementID("label"), "label", frame, attributes)
+        change.follow(environment.contentTransition, [layout.text, layout.font], &pass, from: first)
     }
 }

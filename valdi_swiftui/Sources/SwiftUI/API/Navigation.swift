@@ -104,13 +104,13 @@ private struct BarModifier: PrimitiveModifier {
         traits.hidesBar = traits.hidesBar ?? modifier.hidesBar
         traits.hidesTabBar = traits.hidesTabBar || modifier.hidesTabBar
         traits.background = traits.background ?? modifier.background?._resolve(in: node.environment).paint
-        while sides.count > modifier.entries.count { sides.removeLast().unmount() }
-        while sides.count < modifier.entries.count { sides.append(SideView()) }
-        for (side, entry) in zip(sides, modifier.entries) {
-            let view = AnyView(entry.view).buttonStyle(BarButtonStyle(isStrong: entry.placement.isStrong))
-            traits.items.append((entry.placement, side.item(view, .center, node)))
-        }
+        for (side, entry) in zip(sides, modifier.entries) { traits.items.append((entry.placement, side.item)) }
         return traits
+    }
+    override func bring() {
+        while sides.count > modifier.entries.count { sides.removeLast().unmount() }
+        while sides.count < modifier.entries.count { sides.append(SideView(graph)) }
+        for (side, entry) in zip(sides, modifier.entries) { side.show(AnyView(entry.view).buttonStyle(BarButtonStyle(isStrong: entry.placement.isStrong)), .center, node) }
     }
     override func unmount() { sides.forEach { $0.unmount() } }
 }
@@ -174,18 +174,21 @@ private struct DestinationModifier: PrimitiveModifier {
     private var side: SideView?
     override var barTraits: BarTraits {
         var traits = inner.barTraits
+        if let side { traits.next = traits.next ?? (side.item, back) }
+        return traits
+    }
+    private var back: () -> Void { { [isPresented = modifier.isPresented] in withAnimation(.snappy(duration: 0.35)) { isPresented.wrappedValue = false } } }
+    override func bring() {
         guard let page = modifier.page else {
             side?.unmount()
             side = nil
-            return traits
+            return
         }
         if side == nil {
-            side = SideView()
-            if graph.animation == nil { graph.animation = .snappy(duration: 0.35) }
+            side = SideView(graph)
+            graph.animateUnlessSet(.snappy(duration: 0.35))
         }
-        let back = { [isPresented = modifier.isPresented] in withAnimation(.snappy(duration: 0.35)) { isPresented.wrappedValue = false } }
-        traits.next = traits.next ?? (side!.item(AnyView(page).environment(\.dismiss, DismissAction(action: back)), .center, node), back)
-        return traits
+        side!.show(AnyView(page).environment(\.dismiss, DismissAction(action: back)), .center, node)
     }
     override func unmount() { side?.unmount() }
 }
