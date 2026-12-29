@@ -138,7 +138,7 @@ extension ButtonStyle where Self == BorderedProminentButtonStyle { nonisolated p
 
 /// The text of a control's label, for the part of the control that is touched, beside it.
 func spokenText(of label: Any, depth: Int = 0) -> String? {
-    if let text = label as? Text { return text.text }
+    if let text = label as? Text { return text.spoken(in: EnvironmentValues()) }
     guard depth < 8 else { return nil }
     let parts: [Any] = (label as? any ManyViews)?.views ?? Mirror(reflecting: label).children.map(\.value)
     let inside = parts.compactMap { spokenText(of: $0, depth: depth + 1) }

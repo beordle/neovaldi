@@ -11,7 +11,7 @@ public struct Font: Hashable, Sendable {
     public enum Design: Hashable, Sendable { case `default`, serif, rounded, monospaced }
     /// How far lines stand from each other.
     public enum Leading: Hashable, Sendable { case standard, tight, loose }
-    public enum TextStyle: CaseIterable, Hashable, Sendable {
+    public enum TextStyle: CaseIterable, Codable, Hashable, Sendable {
         case largeTitle, title, title2, title3, headline, subheadline, body, callout, footnote, caption, caption2
 
         /// How much larger than by default something is that goes with text of this kind.

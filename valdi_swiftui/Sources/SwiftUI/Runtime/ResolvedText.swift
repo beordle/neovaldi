@@ -13,12 +13,11 @@ struct TextPiece {
     var underline, strikethrough: Line?
     var background: Color.RGBA?
     var link: URL?
-    var language: Locale.Language?
 
     /// Whether it looks as another does, whatever it says.
     func isDrawn(as other: TextPiece) -> Bool {
         (font, spacing, baselineOffset, background, link) == (other.font, other.spacing, other.baselineOffset, other.background, other.link)
-            && paint == other.paint && underline == other.underline && strikethrough == other.strikethrough && language == other.language
+            && paint == other.paint && underline == other.underline && strikethrough == other.strikethrough
     }
     var string: String { if case .text(let text) = content { text } else { "" } }
 }
@@ -30,6 +29,8 @@ struct ResolvedText {
     /// When it will say something else, for a text that shows the time.
     private(set) var next: Date?
     var string: String { pieces.map(\.string).joined() }
+    /// What a screen reader says for it.
+    private(set) var spoken = ""
     /// The one way that all of it is drawn, if there is one: then the engine lays it out.
     var isUniform: Bool {
         guard let first = pieces.first else { return true }
@@ -51,7 +52,7 @@ struct ResolvedText {
     }
 
     private mutating func add(_ text: Text, _ outer: TextRunStyle) {
-        let style = text.style.inside(outer)
+        let style = text.style.inside(outer), before = spoken
         switch text.content {
         case .verbatim(let string): add(string, style)
         case .joined(let parts): parts.forEach { add($0, style) }
@@ -71,6 +72,11 @@ struct ResolvedText {
                 case .text(let text): add(text, style)
                 }
             }
+        }
+        if let label = text.label.first {
+            let label = ResolvedText(label, environment, at: now)
+            if let time = label.next { next = min(next ?? time, time) }
+            spoken = before + label.spoken
         }
     }
 
@@ -95,7 +101,6 @@ struct ResolvedText {
             style.underline = run.underlineStyle.map { .some($0) }
             style.strikethrough = run.strikethroughStyle.map { .some($0) }
             (style.kerning, style.tracking, style.baselineOffset) = (run.kern, run.tracking, run.baselineOffset)
-            style.language = run.languageIdentifier.map { Locale.Language(identifier: $0) }
             add(String(string[run.range].characters), self.style(for: run.inlinePresentationIntent ?? [], run.link, style.inside(outer)))
         }
     }
@@ -111,6 +116,7 @@ struct ResolvedText {
     }
 
     private mutating func add(_ image: Image, _ style: TextRunStyle) {
+        spoken += image.spokenName(in: environment.locale) ?? ""
         images.append((image, font(style), style.foreground))
         pieces.append(TextPiece(content: .image(images.count - 1), font: font(style), paint: .color(.clear), baselineOffset: style.baselineOffset ?? 0, link: style.link))
     }
@@ -122,6 +128,7 @@ struct ResolvedText {
         case .lowercase?: string.lowercased(with: environment.locale)
         case nil: string
         }
+        spoken += string
         func line(_ style: Text.LineStyle??) -> TextPiece.Line? { style.flatMap { $0 }.map { TextPiece.Line(pattern: $0.pattern, color: $0.color?.resolved(in: environment)) } }
         let paint = style.foreground?._resolve(in: environment).paint ?? (style.link == nil ? ForegroundStyle()._resolve(in: environment).paint : TintShapeStyle()._resolve(in: environment).paint)
         var piece = TextPiece(content: .text(string), font: font(style), paint: paint)
@@ -129,7 +136,7 @@ struct ResolvedText {
         piece.spacing = style.tracking ?? style.kerning ?? 0
         piece.baselineOffset = style.baselineOffset ?? 0
         (piece.underline, piece.strikethrough) = (line(style.underline), line(style.strikethrough))
-        (piece.background, piece.link, piece.language) = (style.background?.resolved(in: environment), style.link, style.language)
+        (piece.background, piece.link) = (style.background?.resolved(in: environment), style.link)
         for (text, isSmall) in Self.split(string, piece.font) {
             var part = piece
             part.content = .text(text)

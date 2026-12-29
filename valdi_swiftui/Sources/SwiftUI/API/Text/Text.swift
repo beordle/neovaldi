@@ -25,6 +25,8 @@ public struct Text: View, Equatable, @unchecked Sendable {
     nonisolated(unsafe) let content: Content
     /// What was said of this text, over what is said around it.
     nonisolated(unsafe) var style = TextRunStyle()
+    /// What a screen reader says in its place: one text or none.
+    nonisolated(unsafe) var label: [Text] = []
 
     nonisolated init(_ content: Content) { self.content = content }
     nonisolated public init(verbatim content: String) { self.init(.verbatim(content)) }
@@ -72,11 +74,10 @@ public struct Text: View, Equatable, @unchecked Sendable {
     nonisolated public func tracking(_ tracking: CGFloat) -> Text { with { $0.tracking = tracking } }
     nonisolated public func baselineOffset(_ baselineOffset: CGFloat) -> Text { with { $0.baselineOffset = baselineOffset } }
     nonisolated public func textScale(_ scale: Scale, isEnabled: Bool = true) -> Text { with { if isEnabled { $0.scale = scale } } }
-    nonisolated public func typesettingLanguage(_ language: Locale.Language, isEnabled: Bool = true) -> Text { with { if isEnabled { $0.language = language } } }
 
     nonisolated public static func + (lhs: Text, rhs: Text) -> Text {
         // A long sum stays flat.
-        if case .joined(let parts) = lhs.content, lhs.style == TextRunStyle() { return Text(.joined(parts + [rhs])) }
+        if case .joined(let parts) = lhs.content, lhs.style == TextRunStyle(), lhs.label.isEmpty { return Text(.joined(parts + [rhs])) }
         return Text(.joined([lhs, rhs]))
     }
 
@@ -84,6 +85,8 @@ public struct Text: View, Equatable, @unchecked Sendable {
     nonisolated func string(in environment: EnvironmentValues) -> String { ResolvedText(self, environment).string }
     /// What it says where nothing around it is known.
     nonisolated var text: String { string(in: EnvironmentValues()) }
+    /// What a screen reader says for it: symbols in it have names, and it may have been given another.
+    nonisolated func spoken(in environment: EnvironmentValues) -> String { ResolvedText(self, environment).spoken }
 
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { TextNode(view, context) }
@@ -92,7 +95,7 @@ public struct Text: View, Equatable, @unchecked Sendable {
 extension Text {
     @_disfavoredOverload
     nonisolated public init(_ resource: LocalizedStringResource) {
-        self.init(.verbatim(String(localized: resource)))
+        self.init(.localized(resource.defaultValue.key.known(as: resource.key), table: resource.table, bundle: resource.bundle.bundle))
     }
 }
 #endif
@@ -133,12 +136,11 @@ struct TextRunStyle: Equatable {
     var strikethrough: Text.LineStyle??
     var kerning, tracking, baselineOffset: CGFloat?
     var scale: Text.Scale?
-    var language: Locale.Language?
     var link: URL?
 
     static func == (a: TextRunStyle, b: TextRunStyle) -> Bool {
         (a.font, a.weight, a.design, a.isItalic, a.background, a.link) == (b.font, b.weight, b.design, b.isItalic, b.background, b.link)
-            && (a.kerning, a.tracking, a.baselineOffset, a.scale, a.language) == (b.kerning, b.tracking, b.baselineOffset, b.scale, b.language)
+            && (a.kerning, a.tracking, a.baselineOffset, a.scale) == (b.kerning, b.tracking, b.baselineOffset, b.scale)
             && a.underline == b.underline && a.strikethrough == b.strikethrough
             && (a.foreground == nil && b.foreground == nil || a.foreground.flatMap { a in b.foreground.map { isSameValue(a.style, $0.style) } } == true)
     }
@@ -147,7 +149,7 @@ struct TextRunStyle: Equatable {
         TextRunStyle(font: font ?? outer.font, weight: weight ?? outer.weight, design: design ?? outer.design, isItalic: isItalic ?? outer.isItalic,
                      foreground: foreground ?? outer.foreground, background: background ?? outer.background, underline: underline ?? outer.underline,
                      strikethrough: strikethrough ?? outer.strikethrough, kerning: kerning ?? outer.kerning, tracking: tracking ?? outer.tracking,
-                     baselineOffset: baselineOffset ?? outer.baselineOffset, scale: scale ?? outer.scale, language: language ?? outer.language, link: link ?? outer.link)
+                     baselineOffset: baselineOffset ?? outer.baselineOffset, scale: scale ?? outer.scale, link: link ?? outer.link)
     }
 }
 

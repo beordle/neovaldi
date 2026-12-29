@@ -33,7 +33,7 @@ import Foundation
         wait?.cancel()
         wait = time.map { time in
             Task { @MainActor [weak self] in
-                guard (try? await WallClock.wait(time.timeIntervalSince(WallClock.now()))) != nil, !Task.isCancelled, let self else { return }
+                guard (try? await WallClock.wait(min(time.timeIntervalSince(WallClock.now()), WallClock.longestWait))) != nil, !Task.isCancelled, let self else { return }
                 self.graph.invalidate(self)
             }
         }
@@ -78,9 +78,9 @@ import Foundation
     private func arrange(_ proposal: ProposedViewSize) -> Arrangement {
         let environment = node.environment, width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
         if text.isUniform, environment.lineHeight == nil {
-            let whole = whole(proposal, width)
+            let (whole, isDone) = whole(proposal, width)
             // Lines that stand as the font has them, or only one of them.
-            if environment.lineSpacing == 0 && piece.font.leading == .standard || whole.measure.size.height < 1.5 * lineHeight(whole) { return .whole(whole) }
+            if isDone, environment.lineSpacing == 0 && piece.font.leading == .standard || whole.measure.size.height < 1.5 * lineHeight(whole) { return .whole(whole) }
         }
         return stretches(proposal, width)
     }
@@ -90,7 +90,8 @@ import Foundation
     }
     private func lineHeight(_ whole: Whole) -> CGFloat { measure(" ", whole.font, nil, 1, 0).size.height }
 
-    private func whole(_ proposal: ProposedViewSize, _ width: CGFloat?) -> Whole {
+    /// Not done where the text is to be cut in a way that the engine cannot: it cuts at the end only.
+    private func whole(_ proposal: ProposedViewSize, _ width: CGFloat?) -> (Whole, isDone: Bool) {
         let environment = node.environment, piece = piece
         // An empty text is one line high and has no width.
         let text = text.string.isEmpty ? " " : text.string
@@ -110,14 +111,17 @@ import Foundation
         }
         var (result, fits) = attempt(1)
         if !fits { (result, fits) = squeezed(result, attempt: attempt) }
-        // The engine cuts at the end; where else it is to be cut, that is done here.
-        if !fits, result.lines == 1, environment.truncationMode != .tail, let width { cut(&result, width, environment.truncationMode) }
+        if !fits, environment.truncationMode != .tail {
+            guard result.lines == 1, let width else { return (result, false) }
+            // One line is found here, and stays one label.
+            cut(&result, width, environment.truncationMode)
+        }
         if let width { result.measure.size.width = min(result.measure.size.width, max(width, 0)) }
         if self.text.string.isEmpty { result.measure.size.width = 0 }
         if environment.leastLines > 1 {
             result.measure.size.height = max(result.measure.size.height, lineHeight(result) * CGFloat(environment.leastLines))
         }
-        return result
+        return (result, true)
     }
     /// What does not fit has its letters stand closer, and then be smaller, as far as the view allows either.
     private func squeezed<Result>(_ result: Result, attempt: (_ scale: CGFloat, _ tightening: CGFloat) -> (result: Result, fits: Bool)) -> (Result, Bool) {
@@ -204,7 +208,7 @@ import Foundation
         attributes["value"] = .string(string.isEmpty ? "" : layout.text)
         attributes["numberOfLines"] = .number(Double(layout.lines))
         // A screen reader reads what was cut away, too.
-        if layout.text != string, !string.isEmpty { attributes["accessibilityLabel"] = .string(string) }
+        if !text.spoken.isEmpty, layout.text != text.spoken { attributes["accessibilityLabel"] = .string(text.spoken) }
         switch environment.multilineTextAlignment {
         case .leading: break
         case .center: attributes["textAlign"] = .string("center")
@@ -226,7 +230,7 @@ import Foundation
         // Read as one text; the links in it are found one by one as well.
         let hasLinks = setter.pieces.contains { $0.link != nil }
         let attributes: [String: AttributeValue] = [
-            "accessibilityCategory": .string("text"), "accessibilityLabel": .string(text.string), "accessibilityNavigation": .string(hasLinks ? "cover" : "leaf"),
+            "accessibilityCategory": .string("text"), "accessibilityLabel": .string(text.spoken), "accessibilityNavigation": .string(text.spoken.isEmpty ? "ignored" : hasLinks ? "cover" : "leaf"),
         ]
         pass.add(elementID("text"), "view", frame, attributes) { inside in
             for (row, line) in block.lines.enumerated() {

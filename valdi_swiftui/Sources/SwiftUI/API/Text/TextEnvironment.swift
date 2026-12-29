@@ -58,8 +58,4 @@ extension View {
     nonisolated public func textScale(_ scale: Text.Scale, isEnabled: Bool = true) -> some View {
         modifier(EnvironmentModifier(value: isEnabled ? scale.factor : nil) { if let factor = $1 { $0.textStyle.scale = Text.Scale(factor: factor) } })
     }
-    /// Decides where lines may break.
-    nonisolated public func typesettingLanguage(_ language: Locale.Language, isEnabled: Bool = true) -> some View {
-        modifier(EnvironmentModifier(value: isEnabled ? language : nil) { if let language = $1 { $0.textStyle.language = language } })
-    }
 }

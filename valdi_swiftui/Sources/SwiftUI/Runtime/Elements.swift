@@ -77,7 +77,8 @@ struct Element {
     var spokenText: String? {
         if case .string(let name)? = attributes["accessibilityLabel"] { return name }
         if elementClass == "label", case .string(let text)? = attributes["value"] { return text }
-        let inside = children.compactMap(\.spokenText)
+        // What is hidden from it does not come back by what is around it.
+        let inside = children.filter { $0.attributes["accessibilityNavigation"] != .string("ignored") }.compactMap(\.spokenText)
         return inside.isEmpty ? nil : inside.joined(separator: ", ")
     }
 

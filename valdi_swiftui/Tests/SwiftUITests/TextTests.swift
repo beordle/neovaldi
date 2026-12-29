@@ -92,6 +92,62 @@ import Testing
         #expect(String(localized: "greet \("Bo") \(2)", bundle: bundle, locale: Locale(identifier: "en")) == "2 times **Bo**")
     }
 
+    @Test func aWordGoesWithTheNumberThatItStandsBeside() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("plural-\(ProcessInfo.processInfo.processIdentifier).bundle")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("en.lproj"), withIntermediateDirectories: true)
+        func entry(_ format: String) -> [String: Any] {
+            ["NSStringLocalizedFormatKey": format, "n": ["one": "%lld apple", "other": "%lld apples"], "m": ["one": "a box", "other": "%lld boxes"], "k": ["one": "%lld apple in %#@m@", "other": "%lld apples in %#@m@"]]
+        }
+        let plurals = ["%@ has %lld": entry("%@ has %#@n@, 100%%"), "%@ got %lld": entry("%2$#@n@ for %1$@"), "%lld": entry("%1$#@n@"), "%lld and %lld": entry("%#@m@, %#@n@"), "%lld in %lld": entry("%#@k@")]
+        try PropertyListSerialization.data(fromPropertyList: plurals, format: .xml, options: 0).write(to: folder.appendingPathComponent("en.lproj/Localizable.stringsdict"))
+        let bundle = try #require(Bundle(url: folder)), english = Locale(identifier: "en")
+        func say(_ key: LocalizedStringKey) -> String { var values = EnvironmentValues(); values.locale = english; return Text(key, bundle: bundle).string(in: values) }
+        #expect(say("\("Bob") has \(1)") == "Bob has 1 apple, 100%" && say("\("Bob") has \(2)") == "Bob has 2 apples, 100%")
+        #expect(say("\("Bob") got \(1)") == "1 apple for Bob")
+        #expect(say("\(1)") == "1 apple" && say("\(3)") == "3 apples")
+        #expect(say("\(1) and \(2)") == "a box, 2 apples" && say("\(2) and \(1)") == "2 boxes, 1 apple")
+        #expect(say("\(1) in \(2)") == "1 apple in 2 boxes" && say("\(2) in \(1)") == "2 apples in a box")
+        #expect(String(localized: "\(1)", bundle: bundle, locale: english) == "1 apple")
+        let resource = LocalizedStringResource("\(1)", locale: english, bundle: .atURL(folder))
+        #expect(String(localized: resource) == "1 apple" && Text(resource).text == "1 apple")
+    }
+
+    @Test func aResourceIsShownAsAKeyIs() {
+        let screen = Screen { VStack { Text(LocalizedStringResource("**B** \(1234)")); Text(LocalizedStringResource("[a](https://a.b)")) } }
+        #expect(screen.texts == ["B", " 1,234", "a"] && attribute(screen, "B", "font") as? String == "system-bold 17.0")
+        screen.send("onTap", to: "a")
+        #expect(screen.backend.openedURLs.map(\.absoluteString) == ["https://a.b"])
+        var german = EnvironmentValues()
+        german.locale = Locale(identifier: "de_DE")
+        #expect(Text(LocalizedStringResource("\(1.5)")).string(in: german) == "1,500000")
+        #expect(Text(LocalizedStringResource("some.key", defaultValue: "**x** \(2)")).string(in: german) == "x 2")
+        #expect(Text("a \(LocalizedStringResource("**b**"))").string(in: german) == "a b")
+        #expect(String(localized: "\(Text("\(1.5)"))", locale: german.locale) == "1,500000")
+    }
+
+    @Test func aTextIsReadWithItsPicturesOrAsItsAuthorSays() {
+        func said(_ text: Text) -> [String] { Screen { text }.all.compactMap { $0.attributes["accessibilityLabel"] as? String } }
+        #expect(said(Text(Image(systemName: "heart"))) == ["喜爱"])
+        #expect(said(Text("a \(Image(systemName: "heart")) b")) == ["a 喜爱 b"])
+        #expect(said(Text("a").accessibilityLabel("b")) == ["b"] && said(Text("a")).isEmpty)
+        let sum = Text("1 ") + Text("kg").accessibilityLabel("kilogram").bold()
+        #expect(said(sum) == ["1 kilogram"] && Screen { sum }.texts == ["1 ", "kg"])
+        #expect(Text("\(Text("a").accessibilityLabel(Text("b"))) c").spoken(in: EnvironmentValues()) == "b c")
+        #expect(Text("a").accessibilityLabel("b") != Text("a"))
+    }
+
+    @Test func signsThatCloseNothingAreReadInOneGo() {
+        func time(_ count: Int) -> Duration {
+            let texts = ["*a ", "[a ", "**a _b "].map { String(repeating: $0, count: count) }
+            return ContinuousClock().measure { for text in texts { #expect(InlineMarkdown.runs(of: text).map(\.text) == [text]) } }
+        }
+        _ = time(100)
+        // Eight times the text takes about eight times as long, not sixty-four times.
+        #expect((0..<3).map { _ in time(8000) / time(1000) }.min()! < 24)
+        #expect(InlineMarkdown.runs(of: "[a [b](u) *c **d* e").map(\.text) == ["[a ", "b", " ", "c **d", " e"])
+    }
+
     @Test func anAttributedStringBringsItsAttributes() throws {
         var string = AttributedString("one two")
         let range = try #require(string.range(of: "two"))
@@ -145,6 +201,15 @@ import Testing
         #expect((attribute(small, "abcde", "font") as? String).flatMap { Double($0.dropFirst(7)) }.map { $0 > 5.5 && $0 <= 6 } == true)
         let tight = Screen { Text(verbatim: "abcdefghij").font(Self.ten).lineLimit(1).allowsTightening(true).truncationMode(.middle).frame(width: 49) }
         #expect(tight.texts == ["abcd…ghij"])
+    }
+
+    @Test func severalLinesAreCutWhereItIsAskedToo() {
+        func shown(_ mode: Text.TruncationMode, _ text: Text = Text(verbatim: "one two three four end")) -> [String] { Screen { text.font(Self.ten).lineLimit(2).truncationMode(mode).frame(width: 40) }.texts }
+        #expect(shown(.middle) == shown(.middle, Text(verbatim: "one two three four ") + Text(verbatim: "end")))
+        #expect(shown(.middle).first == "one two " && shown(.middle).last!.hasSuffix("end") && shown(.middle).last!.contains("…"))
+        #expect(shown(.head).last!.hasPrefix("…") && shown(.tail) == ["one two three four end"])
+        // Nothing disappears without a sign, however much room there is.
+        #expect(Screen { Text("**a** b\nc").font(Self.ten).lineLimit(1).fixedSize() }.texts == ["a", " b…"])
     }
 
     @Test func stylesOfTheSurroundingsReachAllTexts() {
@@ -225,6 +290,18 @@ import Testing
         #expect(say(Text(timerInterval: Self.start...Self.start + 5400, showsHours: false), at: 0) == "90:00")
     }
 
+    @Test func timesThatAreFarAwayAreWaitedForInParts() async {
+        let wait = WallClock.wait
+        defer { WallClock.wait = wait }
+        var waited: [TimeInterval] = []
+        WallClock.wait = { waited.append($0); try await Task.sleep(nanoseconds: 1_000_000_000_000) }
+        let screen = Screen { Text(timerInterval: Date.distantFuture...Date.distantFuture) }
+        for _ in 0..<100 where waited.isEmpty { await Task.yield() }
+        #expect(screen.texts == ["0:00"] && waited == [86_400])
+        let left = SystemFormatStyle.Timer(countingDownIn: Self.start..<Date.distantFuture)
+        #expect(String(left.format(Self.start).characters).hasPrefix("17"))
+    }
+
     @Test func aTextThatShowsTheTimeGoesOn() async throws {
         let (now, wait) = (WallClock.now, WallClock.wait)
         defer { (WallClock.now, WallClock.wait) = (now, wait) }
@@ -254,6 +331,19 @@ import Testing
         #expect(timer(9999, .timer(countingUpIn: hour)) == "1:00:00")
         let watch = SystemFormatStyle.Stopwatch.stopwatch(startingAt: start)
         #expect(String(watch.format(start.addingTimeInterval(61.256)).characters) == "01:01.25")
+    }
+    @Test func offsetsHaveTheUnitsThatAreDocumented() {
+        func say<F: FormatStyle>(_ style: F, _ days: Double) -> String where F.FormatInput == Date, F.FormatOutput == AttributedString {
+            String(style.locale(Locale(identifier: "en_US")).format(start.addingTimeInterval(days * 86_400)).characters)
+        }
+        #expect(say(SystemFormatStyle.DateOffset(to: start), 16) == "2 weeks, 2 days")
+        #expect(say(.offset(to: start), 16) == "16 days")
+        #expect(!say(SystemFormatStyle.DateReference(to: start), 20.0 / 86_400).contains("second") && !say(.reference(to: start), 20.0 / 86_400).contains("second"))
+        #expect(SystemFormatStyle.DateReference(to: start, allowedFields: [.hour], thresholdField: .day) == .reference(to: start, allowedFields: [.hour, .day]))
+    }
+    @Test func stylesCanBeKeptInAFile() throws {
+        struct Settings: Codable, Equatable { var date = Text.DateStyle.timer, text = Font.TextStyle.caption2 }
+        #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(Settings())) == Settings())
     }
     @Test func aTextFollowsAFormatThatChanges() {
         let real = WallClock.now

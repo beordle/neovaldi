@@ -38,6 +38,7 @@ import Testing
         #expect(said { Color.red.frame(width: 90, height: 40).accessibilityLabel("chart").accessibilityChildren { HStack { ForEach(1..<3) { Rectangle().accessibilityLabel("bar \($0)") } } } }
             == ["Navigation=group Label=chart", "Navigation=ignored", "Label=bar 1", "Label=bar 2"])
         #expect(said { VStack { Text("a"); Text("b") }.accessibilityElement(children: .combine).accessibilityLabel("both") } == ["Navigation=leaf Label=both"])
+        #expect(said { HStack { Text("a"); Text("b").accessibilityHidden(true) }.accessibilityElement(children: .combine) }.first == "Navigation=leaf Label=a")
         #expect(said { Text("Hello").accessibilityLabel("**bold** \(3)") } == ["Label=bold 3"])
     }
 }

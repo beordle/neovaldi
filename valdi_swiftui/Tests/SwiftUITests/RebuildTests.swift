@@ -34,7 +34,7 @@ import Testing
                 if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint) }
                 Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
                     .draggable(row.name).dropDestination(for: String.self) { _, _ in }.focusedSceneValue(\.title, row.name)
-                (Text("**\(row.name)** [link](a:\(row.id))") + Text(verbatim: "!").foregroundColor(row.isOn ? .red : nil)).lineLimit(row.level > 0.5 ? 1 : nil)
+                (Text("**\(row.name)** [link](a:\(row.id))") + Text(verbatim: "!").foregroundColor(row.isOn ? .red : nil).accessibilityLabel(row.isOn ? "on" : "off")).lineLimit(row.level > 0.5 ? 1 : nil)
                     .accessibilityHint(Text(verbatim: row.name), isEnabled: row.isOn).accessibilityAddTraits(row.level > 0.5 ? .isHeader : []).accessibilityHidden(row.level < 0.2)
                 Spacer()
                 Toggle("", isOn: $row.isOn).frame(width: 60).accessibilityIdentifier("on \(row.id)").accessibilityValue(row.name)
@@ -83,7 +83,7 @@ import Testing
         var body: some View {
             Group {
                 if model.isForm { Form { Section(model.title) { rows }; Text(verbatim: "loose") } } else {
-                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body); rows }
+                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body).lineLimit(model.isOpen ? 1 : 2).truncationMode(.middle); rows }
                         .frame(maxWidth: model.isWide ? .infinity : nil).background(model.isWide ? Color.red : .blue, in: .rect(cornerRadius: 9))
                 }
             }

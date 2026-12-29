@@ -16,6 +16,26 @@ struct InlineMarkdown {
     }
 
     private let characters: [Character]
+    /// Where the bracket ends that begins at a place.
+    private let brackets: [Int: Int]
+    /// From where on no sign of a kind closes one that opened, up to an end: a text full of signs that close nothing is not searched for each of them.
+    private var unclosed: [Search: Int] = [:]
+    private struct Search: Hashable { let sign: Character; let width, end: Int }
+
+    private init(characters: [Character]) {
+        self.characters = characters
+        var open: [Int] = [], pairs: [Int: Int] = [:], at = 0
+        while at < characters.count {
+            switch characters[at] {
+            case "\\": at += 1
+            case "[": open.append(at)
+            case "]": if let start = open.popLast() { pairs[start] = at }
+            default: break
+            }
+            at += 1
+        }
+        brackets = pairs
+    }
 
     private mutating func parse(_ range: Range<Int>, _ intent: InlinePresentationIntent, _ link: String?) -> [Run] {
         var runs: [Run] = [], plain = "", at = range.lowerBound
@@ -89,11 +109,13 @@ struct InlineMarkdown {
         return characters[start] != "_" || !isWord(end, range)
     }
 
-    private func emphasis(_ start: Int, _ range: Range<Int>) -> (inside: Range<Int>, intent: InlinePresentationIntent, end: Int)? {
+    private mutating func emphasis(_ start: Int, _ range: Range<Int>) -> (inside: Range<Int>, intent: InlinePresentationIntent, end: Int)? {
         let sign = characters[start], opened = run(of: sign, start, range), count = opened - start
         guard canOpen(start, opened, range), sign != "~" || count <= 2 else { return nil }
         // Three signs are one and two: the outer ones close last.
         for width in (sign == "~" ? [count] : Array([3, 2, 1].drop { $0 > count })) {
+            let search = Search(sign: sign, width: width, end: range.upperBound)
+            if let from = unclosed[search], from <= start { continue }
             var at = start + width
             while at < range.upperBound {
                 if characters[at] == "\\" { at += 2; continue }
@@ -106,20 +128,14 @@ struct InlineMarkdown {
                 }
                 at = end
             }
+            unclosed[search] = min(start, unclosed[search] ?? start)
         }
         return nil
     }
 
     private func address(_ start: Int, _ range: Range<Int>) -> (text: Range<Int>, target: String, end: Int)? {
-        var depth = 0, at = start
-        while at < range.upperBound {
-            if characters[at] == "\\" { at += 2; continue }
-            if characters[at] == "[" { depth += 1 } else if characters[at] == "]" { depth -= 1; if depth == 0 { break } }
-            at += 1
-        }
-        guard at + 1 < range.upperBound, characters[at + 1] == "(" else { return nil }
-        let close = at
-        at += 2
+        guard let close = brackets[start], close + 1 < range.upperBound, characters[close + 1] == "(" else { return nil }
+        var at = close + 2
         var target = "", open = 0
         while at < range.upperBound, characters[at] != ")" || open > 0 {
             if characters[at] == "(" { open += 1 } else if characters[at] == ")" { open -= 1 }

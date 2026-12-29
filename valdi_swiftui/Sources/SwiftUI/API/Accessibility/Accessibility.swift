@@ -60,7 +60,7 @@ extension AccessibilityAttachmentModifier: PrimitiveModifier, Equatable {
         for statement in modifier.statements {
             switch statement {
             case .attribute(let name, let value): said[name] = value
-            case .text(let name, let text): said[name] = .string(text.string(in: node.environment))
+            case .text(let name, let text): said[name] = .string(text.spoken(in: node.environment))
             case .adds(let traits):
                 for (trait, name) in AccessibilityTraits.kinds where traits.contains(trait) { said["accessibilityCategory"] = .string(name) }
                 if traits.contains(.isSelected) { said["accessibilityStateSelected"] = .bool(true) }
@@ -208,6 +208,16 @@ extension ModifiedContent where Modifier == AccessibilityAttachmentModifier {
     nonisolated public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Content, Modifier> { saying(.adds(traits)) }
     nonisolated public func accessibilityRemoveTraits(_ traits: AccessibilityTraits) -> ModifiedContent<Content, Modifier> { saying(.removes(traits)) }
     nonisolated public func accessibilitySortPriority(_ sortPriority: Double) -> ModifiedContent<Content, Modifier> { saying(.attribute("accessibilityPriority", .number(sortPriority))) }
+}
+
+/// A text that is read otherwise than it is written, and can still be a part of others.
+extension Text {
+    nonisolated public func accessibilityLabel(_ label: Text) -> Text { var copy = self; copy.label = [label]; return copy }
+    nonisolated public func accessibilityLabel(_ labelKey: LocalizedStringKey) -> Text { accessibilityLabel(Text(labelKey)) }
+    @_disfavoredOverload
+    nonisolated public func accessibilityLabel(_ label: LocalizedStringResource) -> Text { accessibilityLabel(Text(label)) }
+    @_disfavoredOverload
+    nonisolated public func accessibilityLabel<S: StringProtocol>(_ label: S) -> Text { accessibilityLabel(Text(label)) }
 }
 
 // MARK: Children

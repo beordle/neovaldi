@@ -6,10 +6,16 @@ public struct LocalizedStringKey: ExpressibleByStringInterpolation, Equatable, S
     let key: String
     /// What goes in where the key has a `%`; nil for a key that was written as one text, whose `%` is one.
     let arguments: [Argument]?
+    /// The text where there is no translation, for a key that is not itself the text.
+    private var original: String?
 
     public init(_ value: String) { (key, arguments) = (value, nil) }
     public init(stringLiteral value: String) { self.init(value) }
     public init(stringInterpolation: StringInterpolation) { (key, arguments) = (stringInterpolation.key, stringInterpolation.arguments) }
+
+    private init(key: String, arguments: [Argument]?, original: String?) { (self.key, self.arguments, self.original) = (key, arguments, original) }
+    /// The same text under another key.
+    func known(as key: String) -> LocalizedStringKey { key == self.key ? self : LocalizedStringKey(key: key, arguments: arguments, original: original ?? self.key) }
 
     enum Argument: Equatable, @unchecked Sendable {
         /// Text as it is, which no Markdown is looked for in.
@@ -89,6 +95,8 @@ struct FormatPlace {
     let range: Range<String.Index>
     /// Which argument it takes, if it says so; `.none` for the next.
     let position: Int?
+    /// The name of the word that stands here in a form that goes with the argument: `%#@files@`.
+    var variable: String?
     /// Without its position: as `String(format:)` takes it.
     let specifier: String
     var isSign: Bool { specifier == "%%" }
@@ -104,6 +112,12 @@ struct FormatPlace {
                 position = Int(digits).map { $0 - 1 }
                 at = text.index(after: digits.endIndex)
             }
+            if text[at...].hasPrefix("#@") {
+                let name = text[at...].dropFirst(2).prefix { $0 != "@" && !$0.isWhitespace }
+                if !name.isEmpty, name.endIndex < text.endIndex, text[name.endIndex] == "@" {
+                    return FormatPlace(range: sign..<text.index(after: name.endIndex), position: position, variable: String(name), specifier: "%@")
+                }
+            }
             let rest = text[at...], flags = rest.prefix { "-+ #0123456789.'".contains($0) }, length = text[flags.endIndex...].prefix { "hlqLzjt".contains($0) }
             if length.endIndex < text.endIndex, "@dDiuUxXoOfFeEgGcCsSaA".contains(text[length.endIndex]) {
                 let end = text.index(after: length.endIndex)
@@ -117,7 +131,10 @@ struct FormatPlace {
     func string(_ argument: LocalizedStringKey.Argument, _ locale: Locale) -> String {
         switch argument {
         case .string(let string): return string
-        case .text(let text): return text.string(in: EnvironmentValues())
+        case .text(let text):
+            var environment = EnvironmentValues()
+            environment.locale = locale
+            return text.string(in: environment)
         case .number(let value, let whole):
             if specifier.hasSuffix("@") { return "\(value)" }
             // A plain whole number is written as the locale groups its digits.
@@ -134,13 +151,15 @@ struct FormatPlace {
 }
 
 extension LocalizedStringKey {
+    /// The text in a language, still with the places for the arguments.
+    func text(table: String?, bundle: Bundle?, _ locale: Locale) -> String {
+        let numbers = arguments?.map { argument -> Int64? in if case .number(_, let number) = argument { number } else { nil } }
+        return Localization.text(key, table: table, bundle: bundle, locale: locale, numbers: numbers) ?? original ?? key
+    }
     /// The runs of the text in the environment's language, and what stands in them.
     func runs(table: String?, bundle: Bundle?, _ environment: EnvironmentValues) -> [(content: Content, intent: InlinePresentationIntent, link: URL?)] {
-        var numbers: [Int: Int64] = [:]
-        for (index, argument) in (arguments ?? []).enumerated() { if case .number(_, let number?) = argument { numbers[index] = number } }
-        let text = Localization.text(key, table: table, bundle: bundle, locale: environment.locale, numbers: numbers) ?? key
         var next = 0
-        return InlineMarkdown.runs(of: text).flatMap { run -> [(content: Content, intent: InlinePresentationIntent, link: URL?)] in
+        return InlineMarkdown.runs(of: text(table: table, bundle: bundle, environment.locale)).flatMap { run -> [(content: Content, intent: InlinePresentationIntent, link: URL?)] in
             guard let arguments else { return [(.string(run.text), run.intent, run.link.flatMap { URL(string: $0) })] }
             // An address may have an argument in it, as its text may.
             var parts: [(content: Content, intent: InlinePresentationIntent, link: URL?)] = [], plain = "", from = run.text.startIndex

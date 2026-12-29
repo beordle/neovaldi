@@ -39,7 +39,7 @@ public enum SystemFormatStyle {
                 switch self { case .automatic: .automatic; case .never: .never; case .always(let zero): .always(includingZero: zero) }
             }
         }
-        public init(to anchor: Date, allowedFields: Set<Date.ComponentsFormatStyle.Field> = [.year, .month, .day, .hour, .minute, .second], maxFieldCount: Int = 2,
+        public init(to anchor: Date, allowedFields: Set<Date.ComponentsFormatStyle.Field> = [.year, .month, .week, .day, .hour, .minute, .second], maxFieldCount: Int = 2,
                     sign: NumberFormatStyleConfiguration.SignDisplayStrategy = .automatic) {
             (self.anchor, fields, count) = (anchor, allowedFields, maxFieldCount)
             signs = sign == .never ? .never : sign == .always(includingZero: true) ? .always(includingZero: true) : sign == .always(includingZero: false) ? .always(includingZero: false) : .automatic
@@ -62,9 +62,9 @@ public enum SystemFormatStyle {
         private let count: Int
         private let threshold: Date.RelativeFormatStyle.Field
         fileprivate var calendar = Calendar.autoupdatingCurrent, locale = Locale.autoupdatingCurrent
-        public init(to date: Date, allowedFields: Set<Date.RelativeFormatStyle.Field> = [.year, .month, .day, .hour, .minute, .second], maxFieldCount: Int = 2,
+        public init(to date: Date, allowedFields: Set<Date.RelativeFormatStyle.Field> = [.year, .month, .day, .hour, .minute], maxFieldCount: Int = 2,
                     thresholdField: Date.RelativeFormatStyle.Field = .day) {
-            (self.date, fields, count, threshold) = (date, allowedFields, maxFieldCount, thresholdField)
+            (self.date, fields, count, threshold) = (date, allowedFields.union([thresholdField]), maxFieldCount, thresholdField)
         }
         public func calendar(_ calendar: Calendar) -> Self { var copy = self; copy.calendar = calendar; return copy }
 
@@ -114,8 +114,8 @@ struct ClockText: Codable, Hashable, Sendable {
             let units: Set<Duration.UnitsFormatStyle.Unit> = isHours ? [.hours, .minutes] : [.minutes]
             return Duration.seconds(seconds).formatted(.units(allowed: units, width: .wide).locale(locale))
         }
-        func two(_ number: Int, _ isFirst: Bool = false) -> String { number < 10 && (!isFirst || isPadded && fields > 2) ? "0\(number)" : "\(number)" }
-        let whole = Int(seconds + 1e-6), hours = hasHours(seconds) ? whole / 3600 : 0, minutes = (whole - hours * 3600) / 60
+        func two(_ number: Int64, _ isFirst: Bool = false) -> String { number < 10 && (!isFirst || isPadded && fields > 2) ? "0\(number)" : "\(number)" }
+        let whole = Int64(seconds + 1e-6), hours = hasHours(seconds) ? whole / 3600 : 0, minutes = (whole - hours * 3600) / 60
         var numbers = hours > 0 ? [two(hours, true), two(minutes)] : [two(minutes, true)]
         if numbers.count < fields { numbers.append(two(whole % 60)) }
         var text = numbers.joined(separator: ":")
@@ -178,7 +178,7 @@ extension FormatStyle where Self == SystemFormatStyle.DateOffset {
     }
 }
 extension FormatStyle where Self == SystemFormatStyle.DateReference {
-    public static func reference(to date: Date, allowedFields: Set<Date.RelativeFormatStyle.Field> = [.year, .month, .day, .hour, .minute, .second], maxFieldCount: Int = 2,
+    public static func reference(to date: Date, allowedFields: Set<Date.RelativeFormatStyle.Field> = [.year, .month, .day, .hour, .minute], maxFieldCount: Int = 2,
                                  thresholdField: Date.RelativeFormatStyle.Field = .day) -> Self {
         Self(to: date, allowedFields: allowedFields, maxFieldCount: maxFieldCount, thresholdField: thresholdField)
     }

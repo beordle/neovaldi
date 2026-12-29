@@ -76,11 +76,11 @@ import Foundation
             block.lines.append(line)
             last = index
         }
-        if block.isCut, let limit {
+        if block.isCut {
             let start = ranges[last].lowerBound
             // The end of the text goes into the last line, as much of it as there is room for.
             let rest = truncation == .tail ? glyphs[start..<glyphs[start...].prefix { !$0.character.isNewline }.endIndex] : glyphs[start...]
-            var line = place(cut(rest, limit)[...], metrics(rest.map(\.piece)))
+            var line = place(cut(rest, limit ?? .infinity)[...], metrics(rest.map(\.piece)))
             line.top = block.lines[last].top
             block.lines[last] = line
         }

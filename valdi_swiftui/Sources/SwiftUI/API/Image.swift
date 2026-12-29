@@ -183,6 +183,11 @@ public struct Image: View, Equatable {
     nonisolated func isSameSymbol(as other: Image) -> Bool {
         if case .symbol(let name) = content, case .symbol(let otherName) = other.content { name == otherName && isResizable == other.isResizable } else { false }
     }
+    /// What a screen reader calls it where it stands in a text. Only symbols have names.
+    nonisolated func spokenName(in locale: Locale) -> String? {
+        guard case .symbol(let name) = content, SymbolDrawing(systemName: name) != nil else { return nil }
+        return SymbolNames.name(of: name, in: locale)
+    }
     nonisolated public func resizable() -> Image {
         var copy = self
         copy.isResizable = true

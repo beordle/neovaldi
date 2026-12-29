@@ -14,12 +14,12 @@ enum Localization {
     nonisolated(unsafe) private static var tables: [Place: Table?] = [:]
     private static let lock = NSLock()
 
-    /// The text for `key`, with the numbers that decide between singular and plural already in; nil where there is none.
-    static func text(_ key: String, table: String?, bundle: Bundle?, locale: Locale, numbers: [Int: Int64]) -> String? {
+    /// The text for `key`, in the singular or plural that goes with the numbers among its arguments; nil where there is none.
+    static func text(_ key: String, table: String?, bundle: Bundle?, locale: Locale, numbers: [Int64?]?) -> String? {
         let bundle = bundle ?? .main, name = table ?? "Localizable"
         for folder in folders(of: locale) {
             guard let table = load(Place(folder: bundle.resourceURL?.appendingPathComponent("\(folder).lproj").path ?? "", table: name)) else { continue }
-            if let forms = table.plurals[key], let text = plural(forms, locale, numbers) { return text }
+            if let numbers, let forms = table.plurals[key], let text = plural(forms, locale, numbers) { return text }
             // The first language that the app has: it does not mix them.
             return table.strings[key]
         }
@@ -51,20 +51,32 @@ enum Localization {
         }
     }
 
-    /// Puts the form that goes with a number in place of each `%#@name@`.
-    private static func plural(_ entry: [String: Any], _ locale: Locale, _ numbers: [Int: Int64]) -> String? {
-        guard var text = entry["NSStringLocalizedFormatKey"] as? String else { return nil }
-        var position = 0
-        while let start = text.range(of: "%#@") ?? text.range(of: "#@"), let end = text.range(of: "@", range: start.upperBound..<text.endIndex) {
-            let name = String(text[start.upperBound..<end.lowerBound])
-            guard let forms = entry[name] as? [String: String] else { return nil }
-            position += 1
-            let number = numbers[position - 1] ?? 0
-            let kind = number == 0 && forms["zero"] != nil ? "zero" : category(of: number, in: locale)
-            guard let form = forms[kind] ?? forms["other"] else { return nil }
-            text.replaceSubrange(start.lowerBound..<end.upperBound, with: form)
+    /// The text with the form that goes with its number in place of each `%#@name@`.
+    private static func plural(_ entry: [String: Any], _ locale: Locale, _ numbers: [Int64?]) -> String? {
+        guard let text = entry["NSStringLocalizedFormatKey"] as? String else { return nil }
+        var next = 0
+        /// Every place in it says which argument it takes: forms may leave theirs out, or have others in them.
+        func expand(_ text: String, _ next: inout Int, _ depth: Int = 0) -> String? {
+            guard depth < 8 else { return nil }
+            var result = "", from = text.startIndex
+            while let place = FormatPlace.first(in: text, from: from) {
+                result += text[from..<place.range.lowerBound]
+                from = place.range.upperBound
+                if place.isSign { result += "%%"; continue }
+                let position = place.position ?? next
+                if place.position == nil { next += 1 }
+                guard let name = place.variable else { result += "%\(position + 1)$" + place.specifier.dropFirst(); continue }
+                let number = numbers.indices.contains(position) ? numbers[position] : nil
+                guard let forms = entry[name] as? [String: String] else { return nil }
+                let kind = number == 0 && forms["zero"] != nil ? "zero" : number.map { category(of: $0, in: locale) } ?? "other"
+                // In the form, the first place is that of its own number.
+                var inside = position
+                guard let form = (forms[kind] ?? forms["other"]).flatMap({ expand($0, &inside, depth + 1) }) else { return nil }
+                result += form
+            }
+            return result + text[from...]
         }
-        return text
+        return expand(text, &next)
     }
 
     /// Which form of a word goes with a number.

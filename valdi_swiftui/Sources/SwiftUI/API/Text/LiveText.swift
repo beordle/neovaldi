@@ -3,13 +3,15 @@ import Foundation
 /// The time that texts go by, and turns of the event loop when it has gone on. A test sets a time of its own.
 @MainActor enum WallClock {
     nonisolated(unsafe) static var now: () -> Date = { Date() }
+    /// Clocks that ring once cannot be set for any time there is, those of a page for a few weeks at most. Who is woken early looks again.
+    static let longestWait: TimeInterval = 86_400
     static var wait: (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64(max($0, 0) * 1e9)) }
 }
 
 extension Text {
     /// How a date is written, and with some of them the text changes as time goes on.
-    public struct DateStyle: Hashable, Sendable {
-        enum Kind: Hashable, Sendable { case time, date, relative, offset, timer }
+    public struct DateStyle: Codable, Equatable, Sendable {
+        enum Kind: Codable, Sendable { case time, date, relative, offset, timer }
         let kind: Kind
         public static let time = DateStyle(kind: .time), date = DateStyle(kind: .date), relative = DateStyle(kind: .relative)
         public static let offset = DateStyle(kind: .offset), timer = DateStyle(kind: .timer)

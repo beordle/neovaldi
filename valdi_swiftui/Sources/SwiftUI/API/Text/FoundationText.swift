@@ -74,9 +74,8 @@ extension String {
         public init(stringInterpolation: LocalizedStringKey.StringInterpolation) { key = LocalizedStringKey(stringInterpolation: stringInterpolation) }
 
         func string(_ key: String? = nil, table: String?, bundle: Bundle?, locale: Locale) -> String {
-            let name = key ?? self.key.key, arguments = self.key.arguments
-            let text = Localization.text(name, table: table, bundle: bundle, locale: locale, numbers: [:]) ?? self.key.key
-            guard let arguments else { return text }
+            let text = self.key.known(as: key ?? self.key.key).text(table: table, bundle: bundle, locale)
+            guard let arguments = self.key.arguments else { return text }
             var result = "", from = text.startIndex, next = 0
             while let place = FormatPlace.first(in: text, from: from) {
                 result += text[from..<place.range.lowerBound]
