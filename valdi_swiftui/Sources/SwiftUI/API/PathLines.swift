@@ -28,7 +28,7 @@ extension Path {
             let from = line.points.last ?? to
             func bend(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint) -> CGFloat { hypot(a.x - 2 * b.x + c.x, a.y - 2 * b.y + c.y) }
             // How far a chord is from its curve goes by the square of its length.
-            let steps = min(max(Int((0.75 * max(bend(from, one, two), bend(one, two, to)) / tolerance).squareRoot().rounded(.up)), 1), 100)
+            let wanted = (0.75 * max(bend(from, one, two), bend(one, two, to)) / tolerance).squareRoot(), steps = wanted < 100 ? max(Int(wanted.rounded(.up)), 1) : 100
             for step in 1...steps {
                 let t = CGFloat(step) / CGFloat(steps), s = 1 - t
                 func at(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) -> CGFloat { s * s * s * a + 3 * s * s * t * b + 3 * s * t * t * c + t * t * t * d }
@@ -194,6 +194,7 @@ extension Path {
     func isDrawnRound(_ style: StrokeStyle) -> Bool {
         if style.lineWidth <= 1.5 || style.lineCap == .round && style.lineJoin == .round { return true }
         guard style.dash.isEmpty || style.lineCap == .round else { return false }
+        if segments.count == 1, case .ellipse(let r) = segments[0], r.width > 0, r.height > 0 { return true }
         if segments.count == 1, case .roundedRect(_, let corner, _) = segments[0], min(corner.width, corner.height) > 0 { return true }
         return flattened().allSatisfy { line in
             (line.isClosed || style.lineCap == .round) && (style.lineJoin == .round || !line.isCorner.indices.contains { line.isCorner[$0] && (line.isClosed || $0 > 0 && $0 < line.points.count - 1) })

@@ -8,6 +8,7 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
     /// What the engine draws better, or moves by itself, when it is told what it is, is kept as that until something asks for its lines.
     indirect enum Segment: Equatable, Sendable {
         case element(Element)
+        case ellipse(CGRect)
         case roundedRect(CGRect, CGSize, RoundedCornerStyle)
         case unevenRect(CGRect, RectangleCornerRadii, RoundedCornerStyle)
         case arc(center: CGPoint, radius: CGFloat, start: Double, sweep: Double)
@@ -30,13 +31,16 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
     /// A part of no length is one that may yet grow.
     public var isEmpty: Bool { segments.isEmpty }
 
-    public mutating func move(to end: CGPoint) { segments.append(.element(.move(to: end))) }
-    public mutating func addLine(to end: CGPoint) { segments.append(.element(.line(to: end))) }
-    public mutating func addQuadCurve(to end: CGPoint, control: CGPoint) { segments.append(.element(.quadCurve(to: end, control: control))) }
-    public mutating func addCurve(to end: CGPoint, control1: CGPoint, control2: CGPoint) { segments.append(.element(.curve(to: end, control1: control1, control2: control2))) }
+    /// What has no place, as after a division by zero, is left out: nothing here needs to reckon with such numbers.
+    private mutating func put(_ segment: Segment) { if segment.isFinite { segments.append(segment) } }
+    public mutating func move(to end: CGPoint) { put(.element(.move(to: end))) }
+    public mutating func addLine(to end: CGPoint) { put(.element(.line(to: end))) }
+    public mutating func addQuadCurve(to end: CGPoint, control: CGPoint) { put(.element(.quadCurve(to: end, control: control))) }
+    public mutating func addCurve(to end: CGPoint, control1: CGPoint, control2: CGPoint) { put(.element(.curve(to: end, control1: control1, control2: control2))) }
     public mutating func closeSubpath() { segments.append(.element(.closeSubpath)) }
 
     private mutating func add(_ segment: Segment, _ transform: CGAffineTransform) {
+        guard segment.isFinite else { return }
         if transform.isIdentity { segments.append(segment) } else { append(segment, as: Path(segment).applying(transform).segments) }
     }
     /// A segment by what it was turned into. An arc goes on from where the path is, also when it has become curves.
@@ -47,15 +51,18 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
     }
     public mutating func addRect(_ rect: CGRect, transform: CGAffineTransform = .identity) { add(.roundedRect(rect, .zero, .continuous), transform) }
     public mutating func addRoundedRect(in rect: CGRect, cornerSize: CGSize, style: RoundedCornerStyle = .continuous, transform: CGAffineTransform = .identity) {
-        add(.roundedRect(rect, cornerSize, style), transform)
+        // One that is part of a circle stays so where it is larger than there is room for.
+        let isRound = cornerSize.width == cornerSize.height, half = min(rect.width, rect.height) / 2
+        func fitting(_ corner: CGFloat, _ half: CGFloat) -> CGFloat { corner > 0 ? min(corner, max(half, 0)) : 0 }
+        add(.roundedRect(rect, CGSize(width: fitting(cornerSize.width, isRound ? half : rect.width / 2), height: fitting(cornerSize.height, isRound ? half : rect.height / 2)), style), transform)
     }
     public mutating func addRoundedRect(in rect: CGRect, cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous, transform: CGAffineTransform = .identity) {
-        let radius = cornerRadii.topLeading
+        let cornerRadii = RectangleCornerRadii { cornerRadii[$0].isFinite ? cornerRadii[$0] : cornerRadii[$0] > 0 ? min(rect.width, rect.height) : 0 }, radius = cornerRadii.topLeading
         let isEven = [cornerRadii.topTrailing, cornerRadii.bottomLeading, cornerRadii.bottomTrailing].allSatisfy { $0 == radius }
         add(isEven ? .roundedRect(rect, CGSize(width: radius, height: radius), style) : .unevenRect(rect, cornerRadii, style), transform)
     }
     public mutating func addEllipse(in rect: CGRect, transform: CGAffineTransform = .identity) {
-        add(.roundedRect(rect, CGSize(width: rect.width / 2, height: rect.height / 2), .circular), transform)
+        add(.ellipse(rect), transform)
     }
     public mutating func addRects(_ rects: [CGRect], transform: CGAffineTransform = .identity) { rects.forEach { addRect($0, transform: transform) } }
     public mutating func addLines(_ lines: [CGPoint]) {
@@ -64,13 +71,18 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
         lines.dropFirst().forEach { addLine(to: $0) }
     }
     public mutating func addRelativeArc(center: CGPoint, radius: CGFloat, startAngle: Angle, delta: Angle, transform: CGAffineTransform = .identity) {
-        add(.arc(center: center, radius: radius, start: startAngle.radians, sweep: delta.radians), transform)
+        // More turns than these draw nothing new.
+        let most = 32 * Double.pi, sweep = abs(delta.radians) <= most ? delta.radians : delta.radians.truncatingRemainder(dividingBy: 2 * .pi) + (delta.radians < 0 ? -most : most)
+        add(.arc(center: center, radius: radius, start: startAngle.radians, sweep: sweep), transform)
     }
     public mutating func addArc(center: CGPoint, radius: CGFloat, startAngle: Angle, endAngle: Angle, clockwise: Bool, transform: CGAffineTransform = .identity) {
         // `clockwise` is meant in coordinates whose y goes up, so on the screen it turns the other way.
         var sweep = endAngle.radians - startAngle.radians
         let turn = 2 * Double.pi
-        if clockwise { while sweep > 0 { sweep -= turn } } else { while sweep < 0 { sweep += turn } }
+        if clockwise == (sweep > 0), sweep != 0 {
+            sweep = sweep.truncatingRemainder(dividingBy: turn)
+            if sweep != 0 { sweep += clockwise ? -turn : turn }
+        }
         addRelativeArc(center: center, radius: radius, startAngle: startAngle, delta: Angle(radians: sweep), transform: transform)
     }
     /// Around the corner at `tangent1End`, from the way that comes there to the one to `tangent2End`.
@@ -100,7 +112,13 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
         // Where it ends exactly, whatever the rounding.
         if case .element(.curve(_, let one, let two))? = segments.last { segments[segments.count - 1] = .element(.curve(to: to, control1: one, control2: two)) }
     }
-    public mutating func addPath(_ path: Path, transform: CGAffineTransform = .identity) { segments += path.applying(transform).segments }
+    public mutating func addPath(_ path: Path, transform: CGAffineTransform = .identity) {
+        let others = path.applying(transform).segments
+        // An arc goes on from where a path is, but that path is not this one.
+        if case .arc(let center, let radius, let start, _)? = others.first, !segments.isEmpty { move(to: Self.point(center, radius, start)) }
+        segments += others
+    }
+    private static func point(_ center: CGPoint, _ radius: CGFloat, _ angle: Double) -> CGPoint { CGPoint(x: center.x + radius * CGFloat(cos(angle)), y: center.y + radius * CGFloat(sin(angle))) }
 
     /// An arc of an ellipse, from where it starts, as cubics.
     static func curves(_ center: CGPoint, _ radius: CGSize, _ start: CGFloat, _ sweep: CGFloat, _ count: Int) -> [Element] {
@@ -120,6 +138,10 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
         for segment in segments {
             switch segment {
             case .element(let element): elements.append(element)
+            // From its right side on, as the angles are counted.
+            case .ellipse(let r):
+                elements.append(.move(to: CGPoint(x: r.maxX, y: r.midY)))
+                elements += Self.curves(CGPoint(x: r.midX, y: r.midY), CGSize(width: r.width / 2, height: r.height / 2), 0, 2 * .pi, 4) + [.closeSubpath]
             case .roundedRect(let r, let corner, _):
                 let corner = CGSize(width: min(max(corner.width, 0), r.width / 2), height: min(max(corner.height, 0), r.height / 2))
                 elements += Self.box(r, [corner, corner, corner, corner])
@@ -127,8 +149,8 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
                 let radii = radii.fitting(r.size)
                 elements += Self.box(r, [radii.topTrailing, radii.bottomTrailing, radii.bottomLeading, radii.topLeading].map { CGSize(width: $0, height: $0) })
             case .arc(let center, let radius, let start, let sweep):
-                let begin = CGPoint(x: center.x + radius * CGFloat(cos(start)), y: center.y + radius * CGFloat(sin(start)))
-                elements.append(elements.isEmpty || elements.last == .closeSubpath ? .move(to: begin) : .line(to: begin))
+                let begin = Self.point(center, radius, start)
+                if elements.last != .move(to: begin) { elements.append(elements.isEmpty || elements.last == .closeSubpath ? .move(to: begin) : .line(to: begin)) }
                 elements += Self.curves(center, CGSize(width: radius, height: radius), CGFloat(start), CGFloat(sweep), max(1, Int((abs(sweep) / (.pi / 2) - 1e-9).rounded(.up))))
             case .trimmed(let path, let from, let to): elements += path.cut(from: from, to: to)
             case .stroked(let path, let style): elements += path.outlined(style)
@@ -214,12 +236,15 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
 
     public func applying(_ transform: CGAffineTransform) -> Path {
         guard !transform.isIdentity else { return self }
+        guard [transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty].allSatisfy(\.isFinite) else { return Path() }
         // What a transform keeps the kind of stays what it is.
         let isUpright = transform.b == 0 && transform.c == 0, scale = hypot(transform.a, transform.b)
         let keepsAngles = scale > 0 && abs(transform.a - transform.d) < 1e-9 * scale && abs(transform.b + transform.c) < 1e-9 * scale
         var path = Path()
         for segment in segments {
             switch segment {
+            // In a mirror it starts at the other side.
+            case .ellipse(let r) where isUpright && transform.a > 0 && transform.d > 0: path.segments.append(.ellipse(r.applying(transform)))
             case .roundedRect(let r, let corner, let style) where isUpright:
                 path.segments.append(.roundedRect(r.applying(transform), CGSize(width: corner.width * abs(transform.a), height: corner.height * abs(transform.d)), style))
             case .unevenRect(let r, let radii, let style) where isUpright && keepsAngles && transform.a > 0: path.segments.append(.unevenRect(r.applying(transform), radii.scaled(by: scale), style))
@@ -251,6 +276,7 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
         for segment in segments {
             switch segment {
             case .element(let element): add(element)
+            case .ellipse(let r): add(5, r.minX, r.minY, r.width, r.height, r.width / 2, r.height / 2)
             case .roundedRect(let r, let corner, _): add(5, r.minX, r.minY, r.width, r.height, corner.width, corner.height)
             case .arc(let center, let radius, let start, let sweep): add(6, center.x, center.y, radius, CGFloat(start), CGFloat(sweep))
             case .unevenRect, .trimmed, .stroked: Path(segment).elements.forEach(add)
@@ -259,18 +285,22 @@ nonisolated public struct Path: Equatable, LosslessStringConvertible, Sendable {
         return numbers
     }
     /// The corners, when this is no more than a box with round corners that fills `size`.
-    func boxCorners(_ size: CGSize) -> BoxCorners? {
+    func boxCorners(_ size: CGSize) -> BoxCorners? { box.flatMap { $0.rect == CGRect(origin: .zero, size: size) ? $0.corners : nil } }
+    /// The box that this is, wherever it lies, when it is no more than one.
+    var box: (rect: CGRect, corners: BoxCorners)? {
         guard segments.count == 1 else { return nil }
-        let whole = CGRect(origin: .zero, size: size)
-        switch segments[0] {
-        case .roundedRect(let rect, let corner, let style) where rect == whole:
-            let half = CGSize(width: min(corner.width, size.width / 2), height: min(corner.height, size.height / 2))
+        func even(_ rect: CGRect, _ corner: CGSize, _ style: RoundedCornerStyle) -> (rect: CGRect, corners: BoxCorners)? {
+            let size = rect.size, half = CGSize(width: min(corner.width, size.width / 2), height: min(corner.height, size.height / 2))
             guard half.width == half.height || min(half.width, half.height) <= 0 else { return nil }
             let radius = max(min(half.width, half.height), 0)
             // A full circle is what it is said to be; the engine rounds one by itself.
-            return BoxCorners(radii: RectangleCornerRadii(topLeading: radius, bottomLeading: radius, bottomTrailing: radius, topTrailing: radius),
-                              style: radius == min(size.width, size.height) / 2 ? .continuous : style)
-        case .unevenRect(let rect, let radii, let style) where rect == whole: return BoxCorners(radii: radii.fitting(size), style: style)
+            return (rect, BoxCorners(radii: RectangleCornerRadii(topLeading: radius, bottomLeading: radius, bottomTrailing: radius, topTrailing: radius),
+                                     style: radius == min(size.width, size.height) / 2 ? .continuous : style))
+        }
+        switch segments[0] {
+        case .ellipse(let rect): return even(rect, CGSize(width: rect.width / 2, height: rect.height / 2), .circular)
+        case .roundedRect(let rect, let corner, let style): return even(rect, corner, style)
+        case .unevenRect(let rect, let radii, let style): return (rect, BoxCorners(radii: radii.fitting(rect.size), style: style))
         default: return nil
         }
     }
@@ -288,7 +318,27 @@ struct BoxCorners: Equatable {
     }
 }
 
+extension Path.Segment {
+    var isFinite: Bool {
+        func isFinite(_ numbers: CGFloat...) -> Bool { numbers.allSatisfy(\.isFinite) }
+        switch self {
+        case .element(let element): return element.isFinite
+        case .ellipse(let r), .roundedRect(let r, _, _), .unevenRect(let r, _, _): return isFinite(r.origin.x, r.origin.y, r.size.width, r.size.height)
+        case .arc(let center, let radius, let start, let sweep): return isFinite(center.x, center.y, radius, CGFloat(start), CGFloat(sweep))
+        case .trimmed, .stroked: return true
+        }
+    }
+}
 extension Path.Element {
+    var isFinite: Bool {
+        func isFinite(_ points: CGPoint...) -> Bool { points.allSatisfy { $0.x.isFinite && $0.y.isFinite } }
+        return switch self {
+        case .move(let to), .line(let to): isFinite(to)
+        case .quadCurve(let to, let control): isFinite(to, control)
+        case .curve(let to, let one, let two): isFinite(to, one, two)
+        case .closeSubpath: true
+        }
+    }
     func applying(_ t: CGAffineTransform) -> Path.Element {
         switch self {
         case .move(let to): .move(to: to.applying(t))

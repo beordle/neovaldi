@@ -28,10 +28,10 @@ extension ShapeStyle {
     public func opacity(_ opacity: Double) -> some ShapeStyle { ChangedStyle(base: self) { style, _ in style.opacity(opacity) } }
     public func blendMode(_ mode: BlendMode) -> some ShapeStyle { ChangedStyle(base: self) { style, _ in var style = style; style.blend = mode; return style } }
     public func shadow(_ style: ShadowStyle) -> some ShapeStyle {
-        ChangedStyle(base: self) { resolved, environment in var resolved = resolved; resolved.shadows.append((style, style.color.resolved(in: environment))); return resolved }
+        ChangedStyle(base: self) { resolved, environment in var resolved = resolved; resolved.shadows.append(CastShadow(style, style.color.resolved(in: environment), of: resolved.paint)); return resolved }
     }
     /// Laid out in this rectangle, wherever in it something is drawn.
-    public func `in`(_ rect: CGRect) -> some ShapeStyle { ChangedStyle(base: self) { style, _ in var style = style; style.paint = style.paint.within(rect); return style } }
+    public func `in`(_ rect: CGRect) -> some ShapeStyle { ChangedStyle(base: self) { style, _ in var style = style; style.lay { $0.within(rect) }; return style } }
 
     public var secondary: some ShapeStyle { LeveledStyle(base: self, level: 1) }
     public var tertiary: some ShapeStyle { LeveledStyle(base: self, level: 2) }

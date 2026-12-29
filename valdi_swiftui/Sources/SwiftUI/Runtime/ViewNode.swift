@@ -173,10 +173,14 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     func evaluate(_ node: _ViewNode) {
         dirty[ObjectIdentifier(node)] = nil
         invalidateLayout()
+        track(node) { node.evaluate() }
+    }
+    /// Has a node depend on the state that is read here, also while a layout asks what is to be drawn.
+    func track(_ node: _ViewNode, _ read: () -> Void) {
         Self.evaluating.append(node)
         defer { Self.evaluating.removeLast() }
         withObservationTracking {
-            node.evaluate()
+            read()
         } onChange: { [weak self, weak node] in
             // `willSet` of an @Observable property, on the main actor as all of the App's models are.
             MainActor.assumeIsolated {

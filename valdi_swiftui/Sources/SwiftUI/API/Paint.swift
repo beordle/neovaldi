@@ -197,17 +197,42 @@ public struct ShadowStyle: Equatable, Sendable {
     }
 }
 
+/// A shadow of a style, as it is in an environment.
+struct CastShadow {
+    let shadow: ShadowStyle
+    var color: Color.RGBA
+    /// What casts it, where that is not as opaque everywhere. A single color is counted in that of the shadow.
+    var caster: Paint?
+    init(_ shadow: ShadowStyle, _ color: Color.RGBA, of paint: Paint) {
+        (self.shadow, self.color) = (shadow, color)
+        guard !shadow.isInner else { return }
+        switch paint {
+        case .color(let cast): self.color = color.opacity(cast.opacity)
+        case .gradient(let gradient): if gradient.stops.contains(where: { $0.color.opacity < 1 }) { caster = paint }
+        case .picture: caster = paint
+        case .glass: break
+        }
+    }
+    /// For the engine, where it draws it by itself.
+    var css: Shadow { Shadow(x: shadow.x, y: shadow.y, radius: shadow.radius, color: color.css) }
+}
+
 public struct _ResolvedStyle: @unchecked Sendable {
     var paint: Paint
-    /// With their colors as they are here. The last is the nearest to what is drawn.
-    var shadows: [(shadow: ShadowStyle, color: Color.RGBA)] = []
+    /// The last is the nearest to what is drawn.
+    var shadows: [CastShadow] = []
     var blend = BlendMode.normal
 
     var css: String { paint.css }
     func opacity(_ opacity: Double) -> _ResolvedStyle {
         var style = self
         style.paint = paint.opacity(opacity)
-        style.shadows = shadows.map { ($0.shadow, $0.color.opacity(opacity)) }
+        for index in shadows.indices { style.shadows[index].color = shadows[index].color.opacity(opacity) }
         return style
+    }
+    /// Lays the paint out elsewhere, and what casts its shadows with it.
+    mutating func lay(_ change: (Paint) -> Paint) {
+        paint = change(paint)
+        for index in shadows.indices { shadows[index].caster = shadows[index].caster.map(change) }
     }
 }

@@ -111,7 +111,7 @@ extension GraphicsContext {
         enum Kind: Sendable {
             case effect(LayerEffect)
             case shadow(Color, radius: CGFloat, CGSize, BlendMode, ShadowOptions)
-            case threshold(Double, Color), tint(Color)
+            case threshold(ClosedRange<Double>, Color), tint(Color)
         }
         let kind: Kind
         private static func colors(_ matrix: SwiftUI.ColorMatrix) -> Filter { Filter(kind: .effect(.colors(matrix))) }
@@ -126,8 +126,8 @@ extension GraphicsContext {
         public static var luminanceToAlpha: Filter { colors(.luminanceToAlpha) }
         /// The color, as opaque as the drawing is.
         public static func alphaMultiply(_ color: Color) -> Filter { Filter(kind: .tint(color)) }
-        /// The color, where the drawing is more opaque than `min`.
-        public static func alphaThreshold(min: Double, color: Color = Color.black) -> Filter { Filter(kind: .threshold(min, color)) }
+        /// The color, where the drawing is at least as opaque as `min` and at most as `max`.
+        public static func alphaThreshold(min: Double, max: Double = 1, color: Color = Color.black) -> Filter { Filter(kind: .threshold(min...Swift.max(min, max), color)) }
         public static func projectionTransform(_ matrix: ProjectionTransform) -> Filter { Filter(kind: .effect(.transform(matrix))) }
         public static func blur(radius: CGFloat, options: BlurOptions = BlurOptions()) -> Filter { Filter(kind: .effect(.blur(radius, isOpaque: options.contains(.opaque)))) }
         public static func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0, blendMode: BlendMode = .normal,

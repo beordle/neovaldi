@@ -27,30 +27,40 @@ extension Canvas where Symbols == EmptyView {
     private var item: CanvasItem<Symbols>!
     /// The views that the drawing measures and shows, in the order it asks for them.
     private var views: [SideView] = [], used = 0
-    private var symbols: [_TypedNode<Symbols>] = []
+    private var symbols: _TypedNode<Symbols>?
+    /// Each place that a symbol is drawn at, in their order.
+    private var stamps: [ElementCopies] = [], stamped = 0
     override init(_ view: Canvas<Symbols>, _ context: _NodeContext) {
         super.init(view, context)
         item = CanvasItem(self)
         graph.invalidateLayout()
     }
     override var items: [LayoutItem] { [item] }
-    override var children: [_ViewNode] { symbols }
+    override var children: [_ViewNode] { symbols.map { [$0] } ?? [] }
     override func evaluate() {
-        for node in symbols { node.update(view.symbols, environment) }
+        symbols?.update(view.symbols, environment)
         graph.invalidateLayout()
     }
-    func begin() { used = 0 }
+    func begin() { (used, stamped) = (0, 0) }
     func end() {
         while views.count > used { views.removeLast().unmount() }
+        stamps.removeLast(stamps.count - stamped)
     }
     func item(_ view: AnyView) -> LayoutItem {
         if used == views.count { views.append(SideView()) }
         used += 1
         return views[used - 1].item(view, .topLeading, self)
     }
-    func symbol(_ id: AnyHashable, _ copy: Int) -> LayoutItem? {
-        while symbols.count <= copy { symbols.append(Symbols._makeNode(view.symbols, _NodeContext(graph: graph, parent: self, environment: environment))) }
-        return symbols[copy].items.first { $0.tag() == id }
+    func symbol(_ id: AnyHashable) -> LayoutItem? {
+        let node = symbols ?? Symbols._makeNode(view.symbols, _NodeContext(graph: graph, parent: self, environment: environment))
+        symbols = node
+        return node.items.first { $0.tag() == id }
+    }
+    func stamped(_ elements: [Element]) -> [Element] {
+        if stamped == stamps.count { stamps.append(ElementCopies(graph)) }
+        stamped += 1
+        stamps[stamped - 1].begin()
+        return elements.map(stamps[stamped - 1].copy)
     }
     override func unmount() {
         super.unmount()
@@ -67,7 +77,7 @@ extension Canvas where Symbols == EmptyView {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         node.begin()
         var context = GraphicsContext(node, frame.size, .init(environment: node.environment))
-        node.view.renderer(&context, frame.size)
+        graph.track(node) { node.view.renderer(&context, frame.size) }
         var painter = CanvasPainter(item: self, host: node, size: frame.size)
         let steps = context.drawing.steps
         var attributes: [String: AttributeValue] = ["touchEnabled": .bool(false)]
@@ -84,7 +94,6 @@ extension Canvas where Symbols == EmptyView {
     let item: LayoutItem
     let host: any CanvasHost
     let size: CGSize
-    private var copies: [AnyHashable: Int] = [:]
     init(item: LayoutItem, host: any CanvasHost, size: CGSize) { (self.item, self.host, self.size) = (item, host, size) }
     private var whole: CGRect { CGRect(origin: .zero, size: size) }
 
@@ -114,13 +123,10 @@ extension Canvas where Symbols == EmptyView {
         let rest = clips.dropLast(), name = "\(name) clip\(clips.count)"
         var attributes: [String: AttributeValue] = blend == .normal ? [:] : ["blendMode": .string(blend.name)]
         // To a box, the engine cuts by itself.
-        if clip.steps.count == 1, case .path(let path, _, _) = clip.steps[0].content, let box = clip.bounds, !box.isNull {
-            let place = path.applying(clip.steps[0].state.transform).offsetBy(dx: -box.minX, dy: -box.minY)
-            if let corners = place.boxCorners(box.size) {
-                attributes.merge(corners.attributes.merging(["slowClipping": .bool(true)]) { a, _ in a }) { a, _ in a }
-                return pass.add(item.elementID("box" + name), "view", box.offsetBy(dx: origin.x, dy: origin.y), attributes) {
-                    self.clip(rest, CGPoint(x: -box.minX, y: -box.minY), name, .normal, &$0, content)
-                }
+        if clip.bounds != nil, case .path(let path, _, _) = clip.steps[0].content, let (box, corners) = path.applying(clip.steps[0].state.transform).box {
+            attributes.merge(corners.attributes.merging(["slowClipping": .bool(true)]) { a, _ in a }) { a, _ in a }
+            return pass.add(item.elementID("box" + name), "view", box.offsetBy(dx: origin.x, dy: origin.y), attributes) {
+                self.clip(rest, CGPoint(x: -box.minX, y: -box.minY), name, .normal, &$0, content)
             }
         }
         attributes["isolated"] = .bool(true)
@@ -132,7 +138,15 @@ extension Canvas where Symbols == EmptyView {
         }
     }
     private mutating func draw(_ step: GraphicsContext.Step, _ origin: CGPoint, _ name: String, _ blend: GraphicsContext.BlendMode, _ pass: inout RenderPass) {
-        filter(step, step.state.filters[...], origin, name, blend, &pass)
+        guard !step.state.filters.isEmpty, step.state.opacity < 1 else { return filter(step, step.state.filters[...], origin, name, blend, &pass) }
+        // The filters get it as opaque as it is; what they make of it is faded.
+        var state = step.state
+        state.opacity = 1
+        var attributes: [String: AttributeValue] = ["opacity": .number(step.state.opacity)]
+        if blend != .normal { attributes["blendMode"] = .string(blend.name) }
+        pass.add(item.elementID("filtered" + name), "view", whole.offsetBy(dx: origin.x, dy: origin.y), attributes) {
+            filter(GraphicsContext.Step(content: step.content, state: state), state.filters[...], .zero, name, .normal, &$0)
+        }
     }
     /// The last filter that was added is the first that is done.
     private mutating func filter(_ step: GraphicsContext.Step, _ filters: ArraySlice<GraphicsContext.Filter>, _ origin: CGPoint, _ name: String, _ blend: GraphicsContext.BlendMode,
@@ -151,12 +165,23 @@ extension Canvas where Symbols == EmptyView {
         switch filters.first!.kind {
         case .effect(let effect): apply(effect)
         case .tint(let color): apply(.colors(.silhouette(color.resolved(in: environment))))
-        case .threshold(let least, let color):
-            // So steep that what is between is only the edge, a little smoothed.
-            var matrix = ColorMatrix.silhouette(color.resolved(in: environment))
-            let steep: Float = 24
-            (matrix.a4, matrix.a5) = (matrix.a4 * steep, -matrix.a4 * steep * Float(least) + 0.5)
-            apply(.colors(matrix))
+        case .threshold(let range, let color):
+            let color = color.resolved(in: environment)
+            /// So steep that what is between is only the edge, a little smoothed.
+            func above(_ least: Double, _ color: Color.RGBA) -> ColorMatrix {
+                var matrix = ColorMatrix.silhouette(color)
+                let steep: Float = 24
+                (matrix.a4, matrix.a5) = (matrix.a4 * steep, -matrix.a4 * steep * Float(least) + 0.5)
+                return matrix
+            }
+            guard range.upperBound < 1 else { return apply(.colors(above(range.lowerBound, color))) }
+            // What is more opaque than it may be is taken away again.
+            pass.add(item.elementID("between" + purpose), "view", place, ["isolated": .bool(true)]) { inside in
+                item.draw(.colors(above(range.lowerBound, color)), whole, environment, &inside, purpose: purpose) { filter(step, rest, .zero, name, .normal, &$0) }
+                inside.add(item.elementID("above" + purpose), "view", whole, ["blendMode": .string("destinationOut"), "colorMatrix": .list(above(range.upperBound, .mask).rows)]) {
+                    filter(step, rest, .zero, name + "a\(filters.count)", .normal, &$0)
+                }
+            }
         case .shadow(let color, let radius, let shift, let blend, let options):
             func shadow(_ pass: inout RenderPass) {
                 var attributes: [String: AttributeValue] = ["colorMatrix": .list(ColorMatrix.silhouette(color.resolved(in: environment), isInverted: options.contains(.invertsAlpha)).rows)]
@@ -195,27 +220,30 @@ extension Canvas where Symbols == EmptyView {
             let box = path.boundingRect
             guard !box.isNull else { return }
             // Laid out in what is drawn, unless it says where.
-            style.paint = style.paint.within(box)
+            style.lay { $0.within(box) }
             if isMoved {
-                style.paint = style.paint.offset(CGSize(width: t.tx, height: t.ty))
+                style.lay { $0.offset(CGSize(width: t.tx, height: t.ty)) }
                 return item.draw(path.applying(t), style, whole.offsetBy(dx: origin.x, dy: origin.y), &pass, purpose: name, isEvenOdd: isEvenOdd)
             }
-            style.paint = style.paint.offset(CGSize(width: -box.minX, height: -box.minY))
+            style.lay { $0.offset(CGSize(width: -box.minX, height: -box.minY)) }
             moved(box, 1) { item.draw(path.offsetBy(dx: -box.minX, dy: -box.minY), style, CGRect(origin: .zero, size: box.size), &$0, purpose: name, isEvenOdd: isEvenOdd) }
         case .view(let view, let frame):
             let shown = host.item(view), proposal = ProposedViewSize(frame.size)
             moved(frame, state.opacity) { shown.render(CGRect(origin: .zero, size: frame.size), proposal, &$0) }
         case .symbol(let id, let frame):
-            let copy = copies[id, default: 0]
-            copies[id] = copy + 1
-            guard let shown = host.symbol(id, copy) else { return }
-            let own = shown.measure(.unspecified)
+            guard let shown = host.symbol(id) else { return }
+            let own = shown.measure(.unspecified), host = host
+            func stamp(_ pass: inout RenderPass) {
+                var drawn = RenderPass()
+                shown.render(CGRect(origin: .zero, size: own), .unspecified, &drawn)
+                pass.elements += host.stamped(drawn.elements)
+            }
             moved(frame, state.opacity) {
                 // It is laid out as large as it is, and then made as large as it is to be.
                 let scale = CGSize(width: own.width > 0 ? frame.width / own.width : 1, height: own.height > 0 ? frame.height / own.height : 1)
                 let place = CGRect(x: (frame.width - own.width) / 2, y: (frame.height - own.height) / 2, width: own.width, height: own.height)
-                guard scale != CGSize(width: 1, height: 1) else { return shown.render(CGRect(origin: .zero, size: own), .unspecified, &$0) }
-                item.draw(.scale(scale, .center), place, state.environment, &$0, purpose: "sized" + name) { shown.render(CGRect(origin: .zero, size: own), .unspecified, &$0) }
+                guard scale != CGSize(width: 1, height: 1) else { return stamp(&$0) }
+                item.draw(.scale(scale, .center), place, state.environment, &$0, purpose: "sized" + name) { stamp(&$0) }
             }
         case .layer(let steps):
             var attributes: [String: AttributeValue] = ["isolated": .bool(true)]

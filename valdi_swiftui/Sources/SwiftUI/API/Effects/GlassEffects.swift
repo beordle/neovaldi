@@ -48,10 +48,10 @@ extension View {
     nonisolated public func glassEffectID(_ id: (some Hashable & Sendable)?, in namespace: Namespace.ID) -> some View {
         tagged { $0.name = id.map { GlassTag.Name(id: AnyHashable($0), namespace: namespace) } }
     }
-    nonisolated public func glassEffectUnion(id: (some Hashable & Sendable)?, namespace: Namespace.ID) -> some View {
+    @MainActor @preconcurrency public func glassEffectUnion(id: (some Hashable & Sendable)?, namespace: Namespace.ID) -> some View {
         tagged { $0.union = id.map { GlassTag.Name(id: AnyHashable($0), namespace: namespace) } }
     }
-    nonisolated public func glassEffectTransition(_ transition: GlassEffectTransition) -> some View { tagged { $0.transition = transition } }
+    @MainActor @preconcurrency public func glassEffectTransition(_ transition: GlassEffectTransition) -> some View { tagged { $0.transition = transition } }
     nonisolated private func tagged(_ change: @escaping (inout GlassTag) -> Void) -> some View { modifier(EnvironmentModifier(value: 0) { values, _ in change(&values.glassTag) }) }
 }
 
@@ -59,7 +59,7 @@ extension View {
 @MainActor @preconcurrency public struct GlassEffectContainer<Content: View>: View {
     nonisolated(unsafe) let content: Content
     let spacing: CGFloat?
-    nonisolated public init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { (self.spacing, self.content) = (spacing, content()) }
+    public init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { (self.spacing, self.content) = (spacing, content()) }
     public var body: some View { content.modifier(GlassContainerModifier(spacing: spacing ?? 8)) }
 }
 private struct GlassContainerModifier: PrimitiveModifier, Equatable {
@@ -166,12 +166,15 @@ private struct GlassContainerModifier: PrimitiveModifier, Equatable {
 
 /// The view goes on beside the safe area as its own mirror image, out of focus.
 private struct BackgroundExtensionModifier: PrimitiveModifier {
-    let copy: any View
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { BackgroundExtensionItem(self, inner, node) }
 }
 @MainActor private final class BackgroundExtensionItem: ModifierItem<BackgroundExtensionModifier> {
-    private let sides = [SideView(), SideView(), SideView(), SideView()]
+    private lazy var copies = (0..<4).map { _ in ElementCopies(graph) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        // It ends where its frame does, so that nothing of it lies on its mirror images.
+        let first = pass.elements.count
+        wrap(frame, proposal, &pass, ["slowClipping": .bool(true)])
+        let shown = pass.elements[first]
         if let safe = pass.safeArea {
             // Only where the view touches the edge of the safe area: how far it is from there to that of the window.
             let above = frame.minY <= safe.inner.minY + 0.5 ? frame.minY - safe.outer.minY : 0, below = frame.maxY >= safe.inner.maxY - 0.5 ? safe.outer.maxY - frame.maxY : 0
@@ -184,16 +187,15 @@ private struct BackgroundExtensionModifier: PrimitiveModifier {
                     // Mirrored at the edge that it goes on from.
                     let mirrored = CGRect(x: index == 2 ? place.width - frame.width : 0, y: index == 0 ? place.height - frame.height : 0, width: frame.width, height: frame.height)
                     side.add(elementID("mirrored \(index)"), "view", mirrored, ["scaleX": .number(isVertical ? 1 : -1), "scaleY": .number(isVertical ? -1 : 1), "contentBlur": .number(24)]) {
-                        sides[index].render(modifier.copy, .center, node, CGRect(origin: .zero, size: frame.size), &$0)
+                        copies[index].begin()
+                        $0.elements.append(copies[index].copy(shown, at: .zero))
                     }
                 }
             }
         }
-        inner.render(frame, proposal, &pass)
     }
-    override func unmount() { sides.forEach { $0.unmount() } }
 }
 extension View {
-    nonisolated public func backgroundExtensionEffect() -> some View { modifier(BackgroundExtensionModifier(copy: self)) }
-    @ViewBuilder nonisolated public func backgroundExtensionEffect(isEnabled: Bool) -> some View { if isEnabled { backgroundExtensionEffect() } else { self } }
+    @MainActor @preconcurrency public func backgroundExtensionEffect() -> some View { modifier(BackgroundExtensionModifier()) }
+    @ViewBuilder @MainActor @preconcurrency public func backgroundExtensionEffect(isEnabled: Bool) -> some View { if isEnabled { backgroundExtensionEffect() } else { self } }
 }

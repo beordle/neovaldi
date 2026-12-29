@@ -82,12 +82,10 @@ extension View {
     nonisolated public func compositingGroup() -> some View { effect(.group(isOpaque: false)) }
     /// The engine draws everything as this asks for; that it is one layer is what it says.
     nonisolated public func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View { effect(.group(isOpaque: opaque)) }
-    /// Seen from as far as the engine sees all that is tilted, whatever `perspective` is, which only counts for what is before or behind the screen.
+    /// The engine sees all that is tilted from one distance. So `perspective` tells whether sides that go away get smaller at all: with
+    /// 0, or so little that this is nearer to it, they do not.
     nonisolated public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some View {
         effect(.turn(angle, SIMD3(Double(axis.x), Double(axis.y), Double(axis.z)), anchor, anchorZ: anchorZ, perspective: perspective))
-    }
-    nonisolated public func perspectiveRotationEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some View {
-        rotation3DEffect(angle, axis: axis, anchor: anchor, anchorZ: anchorZ, perspective: perspective)
     }
     /// The engine moves, turns and scales; what is askew is drawn upright.
     nonisolated public func transformEffect(_ transform: CGAffineTransform) -> some View { effect(.transform(ProjectionTransform(transform))) }
@@ -173,8 +171,6 @@ extension VisualEffect {
     public func saturation(_ amount: Double) -> some VisualEffect { with(.colors(.saturation(amount))) }
     public func grayscale(_ amount: Double) -> some VisualEffect { with(.colors(.saturation(1 - amount))) }
     public func hueRotation(_ angle: Angle) -> some VisualEffect { with(.colors(.hueRotation(angle))) }
-    public func colorInvert() -> some VisualEffect { with(.colors(.invert(1))) }
-    public func colorMultiply(_ color: Color) -> some VisualEffect { with(.multiply(color)) }
     public func blendMode(_ blendMode: BlendMode) -> some VisualEffect { with(.blend(blendMode)) }
 }
 private struct VisualEffectModifier: PrimitiveModifier {
@@ -183,7 +179,8 @@ private struct VisualEffectModifier: PrimitiveModifier {
 }
 @MainActor private final class VisualEffectItem: ModifierItem<VisualEffectModifier> {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let parts = modifier.effect(EmptyVisualEffect(), GeometryProxy(size: frame.size, frame: CGRect(origin: .zero, size: frame.size)))._effects.map(\.effect)
+        var parts: [LayerEffect] = []
+        graph.track(node) { parts = modifier.effect(EmptyVisualEffect(), GeometryProxy(size: frame.size, frame: CGRect(origin: .zero, size: frame.size)))._effects.map(\.effect) }
         draw(parts[...], frame, node.environment, &pass) { inner.render(CGRect(origin: .zero, size: frame.size), proposal, &$0) }
     }
 }

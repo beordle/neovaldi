@@ -58,6 +58,38 @@ import Testing
         #expect(isNear(line.lineIntersection(left).boundingRect, CGRect(x: 0, y: 5, width: 10, height: 0)))
         #expect(line.lineSubtraction(left).contains(CGPoint(x: 5, y: 5)) == false)
     }
+    @Test func aRingStartsAtTheRight() {
+        #expect(isNear(Circle().trim(from: 0, to: 0.25).path(in: CGRect(x: 0, y: 0, width: 20, height: 20)).boundingRect, CGRect(x: 10, y: 10, width: 10, height: 10)))
+        let screen = Screen { Circle().trim(from: 0, to: 0.25).stroke(.red, style: StrokeStyle(lineWidth: 4, lineCap: .round)).frame(width: 40, height: 40) }
+        let line = screen.all.first { $0.attributes["strokeEnd"] as? Double == 0.25 }!
+        // The engine starts where the path does: after the size and how it is scaled comes a move to the right side.
+        #expect(Array((line.attributes["path"] as! [Double]).prefix(6)) == [40, 40, 1, 1, 40, 20])
+        #expect(Circle().path(in: CGRect(x: 0, y: 0, width: 20, height: 20)).offsetBy(dx: 1, dy: 0).box?.rect == CGRect(x: 1, y: 0, width: 20, height: 20))
+    }
+    @Test(.timeLimit(.minutes(1))) func pointsThatAreNowhereAreLeftOut() {
+        let broken = Path { $0.move(to: .zero); $0.addQuadCurve(to: CGPoint(x: 10, y: CGFloat.nan), control: CGPoint(x: 5, y: 5)); $0.addLine(to: CGPoint(x: 10, y: 0)) }
+        #expect(broken.description == "0 0 m 10 0 l")
+        _ = Screen { broken.stroke(.red, lineWidth: 3) }
+        #expect(!Path { $0.addArc(center: .zero, radius: .infinity, startAngle: .zero, endAngle: .degrees(90), clockwise: false) }.contains(.zero))
+        for end in [Double.infinity, -.infinity, .nan] { #expect(Path { $0.addArc(center: .zero, radius: 5, startAngle: .zero, endAngle: Angle(radians: end), clockwise: end > 0) }.isEmpty) }
+        let far = Path { $0.addArc(center: .zero, radius: 5, startAngle: .zero, endAngle: Angle(radians: 1e18), clockwise: true); $0.addRelativeArc(center: .zero, radius: 5, startAngle: .zero, delta: Angle(radians: 1e18)) }
+        #expect(isNear(far.boundingRect, CGRect(x: -5, y: -5, width: 10, height: 10)))
+        let huge = Path { $0.move(to: .zero); $0.addQuadCurve(to: CGPoint(x: 1e308, y: 0), control: CGPoint(x: -1e308, y: 1e308)) }
+        #expect(!huge.contains(CGPoint(x: 0, y: -1)))
+        #expect(broken.applying(CGAffineTransform(scaleX: .infinity, y: 1)).isEmpty)
+        #expect(RoundedRectangle(cornerRadius: .infinity).path(in: box).box?.corners.radii.topLeading == 10)
+        // Too large a corner makes a capsule, no ellipse.
+        #expect(RoundedRectangle(cornerRadius: 100).path(in: box).box?.corners.radii.topLeading == 10)
+    }
+    @Test func anArcOfAnotherPathIsNotJoined() {
+        let arc = Path { $0.addArc(center: CGPoint(x: 50, y: 50), radius: 10, startAngle: .zero, endAngle: .degrees(90), clockwise: false) }
+        for transform in [CGAffineTransform.identity, CGAffineTransform(scaleX: 1, y: 2)] {
+            let path = Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: 5, y: 0)); $0.addPath(arc, transform: transform) }
+            #expect(path.description.hasPrefix(transform.isIdentity ? "0 0 m 5 0 l 60 50 m 60 5" : "0 0 m 5 0 l 60 100 m 60 1"))
+        }
+        // One that is drawn on goes on from where the path is.
+        #expect(Path { $0.move(to: .zero); $0.addArc(center: CGPoint(x: 50, y: 50), radius: 10, startAngle: .zero, endAngle: .degrees(90), clockwise: false) }.description.hasPrefix("0 0 m 60 50 l"))
+    }
     @Test func anUnevenBoxIsOneElement() {
         let screen = Screen { UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 0, bottomTrailingRadius: 4, topTrailingRadius: 2).fill(.red).frame(width: 40, height: 20) }
         let node = screen.all.first { $0.attributes["background"] as? String == Color.red.resolved(in: EnvironmentValues()).css }!

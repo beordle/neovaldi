@@ -86,6 +86,9 @@ import Testing
                 Color.red.frame(height: 10).clipShape(model.isWide ? AnyShape(Capsule()) : AnyShape(Capsule().rotation(.degrees(10)))).saturation(last).rotation3DEffect(.degrees(last * 200), axis: (1, 1, 0))
                     .mask { if model.isOpen { Rectangle().padding(2) } else { Circle() } }.blendMode(model.isOpen ? .multiply : .normal).blur(radius: last, opaque: model.isOpen)
                 Circle().fill(.blue.shadow(.inner(radius: last))).stroke(.red.secondary, lineWidth: 1 + last).frame(width: 20, height: 20).border(.green, width: last)
+                Label { Text(verbatim: model.title).foregroundStyle(.red.shadow(.drop(radius: 1)).shadow(.inner(radius: 1 + last))) } icon: { Image(systemName: model.isWide ? "star" : "plus") }
+                    .shadow(radius: 1 + last, y: model.spacing).shadow(color: .blue, radius: 2).clipShape(Circle())
+                Text(verbatim: model.title).padding(2).background(.red).backgroundExtensionEffect(isEnabled: model.isWide)
             }
         }
     }

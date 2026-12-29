@@ -67,6 +67,8 @@ struct DrawingGallery: View {
         }
         HStack {
             tile("inner shadow") { Circle().fill(.gray.shadow(.inner(radius: 6, y: 4))) }
+            tile("shadow of lines") { Image(systemName: "star").font(.largeTitle).foregroundStyle(.orange).shadow(radius: 3, y: 3) }
+            tile("letters") { Text(verbatim: "Aa").font(.largeTitle.bold()).foregroundStyle(.teal.shadow(.inner(radius: 2, y: 2)).shadow(.drop(radius: 3, y: 3))) }
             tile("drop shadow") { Circle().fill(.blue.gradient.shadow(.drop(radius: 6, y: 4))).padding(6) }
             tile("levels") { VStack(spacing: 2) { Rectangle().fill(.primary); Rectangle().fill(.secondary); Rectangle().fill(.tertiary); Rectangle().fill(.quaternary) }.foregroundStyle(.blue) }
             tile("mix") { HStack(spacing: 0) { ForEach(0..<6) { Color.blue.mix(with: .yellow, by: Double($0) / 5) } } }

@@ -1,5 +1,5 @@
 import Foundation
-import CoreGraphics
+@testable import CoreGraphics
 import Testing
 @testable import SwiftUI
 
@@ -35,7 +35,7 @@ import Testing
     @Test func colorsMixAsTheyLook() {
         let middle = Color.black.mix(with: .white, by: 0.5).resolved(in: environment), device = Color.black.mix(with: .white, by: 0.5, in: .device).resolved(in: environment)
         #expect(abs(device.red - 0.5) < 1e-6 && abs(middle.red - 0.389) < 0.005 && abs(middle.red - middle.blue) < 1e-6)
-        #expect(Color.red.mix(with: .blue, by: 0).resolved(in: environment).css == Color.red.resolved(in: environment).css || true)
+        #expect(Color.red.mix(with: .blue, by: 0).resolved(in: environment).css == Color.red.resolved(in: environment).css)
         let same = Oklab(color(Color.red)).color(opacity: 1), red = color(Color.red)
         #expect(abs(same.red - red.red) < 1e-4 && abs(same.green - red.green) < 1e-4 && abs(same.blue - red.blue) < 1e-4)
     }
@@ -81,6 +81,48 @@ import Testing
         #expect(group.children[0].attributes["contentBlur"] as? Double == 4.64)
         let drop = Screen { Circle().fill(.red.shadow(.drop(radius: 4, y: 2))).frame(width: 40, height: 40) }
         #expect(drop.all.contains { ($0.attributes["boxShadow"] as? String)?.hasPrefix("0.0 2.0 4.0 ") == true })
+    }
+    private struct Triangle: Shape { nonisolated func path(in r: CGRect) -> Path { Path { $0.move(to: r.origin); $0.addLine(to: CGPoint(x: r.maxX, y: r.minY)); $0.addLine(to: CGPoint(x: r.minX, y: r.maxY)); $0.closeSubpath() } } }
+    private func fills(_ style: some ShapeStyle) -> [RecordingBackend.Node] { Screen { Triangle().fill(style).frame(width: 40, height: 40) }.all.filter { $0.attributes["contentBlur"] != nil } }
+    @Test func aStyleFadesWithItsShadowOnce() {
+        let shadow = fills(.red.shadow(.drop(color: .black, radius: 4)).opacity(0.5))
+        #expect(shadow.count == 1 && shadow[0].children[0].attributes["fillColor"] as? String == Color.black.resolved(in: environment).opacity(0.5).css)
+        let box = Screen { Rectangle().fill(.red.opacity(0.5).shadow(.drop(color: .black, radius: 4))).frame(width: 40, height: 40) }
+        #expect(box.all.contains { ($0.attributes["boxShadow"] as? String)?.hasSuffix(", 0.5)") == true })
+    }
+    @Test func whatIsPartlyClearCastsAShadowWhereItIsNot() {
+        let gradient = fills(LinearGradient(colors: [.clear, .red], startPoint: .top, endPoint: .bottom).shadow(.drop(color: .black, radius: 4)))
+        #expect(gradient.count == 1 && gradient[0].attributes["colorMatrix"] as? [Double] == ColorMatrix.silhouette(Color.black.resolved(in: environment)).rows)
+        #expect(gradient[0].children[0].attributes["fillGradient"] != nil)
+        let picture = fills(ImagePaint(image: Image(decorative: CGImage(width: 8, height: 8, []), scale: 1)).shadow(.drop(color: .black, radius: 4)))
+        #expect(picture.count == 1 && picture[0].attributes["colorMatrix"] != nil && picture[0].all.contains { $0.name == "ExternalTextureView" })
+    }
+    @Test func picturesFillWhatHasNoSizeAndWhatIsLarge() {
+        let picture = Image(decorative: CGImage(width: 8, height: 8, []), scale: 1)
+        func tiles(_ width: CGFloat, _ height: CGFloat, _ scale: CGFloat) -> [CGRect] {
+            Screen { Rectangle().fill(ImagePaint(image: picture, scale: scale)).frame(width: width, height: height) }.all.filter { $0.name == "ExternalTextureView" }.map(\.frame)
+        }
+        #expect(tiles(0, 20, 1).isEmpty && tiles(20, 0, 1).isEmpty && tiles(24, 16, 1).count == 6)
+        // A pattern so fine that it would take 20000 pictures takes fewer that are as many times larger.
+        let fine = tiles(200, 400, 0.25)
+        #expect(fine.count > 500 && fine.count <= 1600 && fine.allSatisfy { $0.width == 8 })
+    }
+    @Test func lettersHaveAllTheirShadows() {
+        func text(_ style: some ShapeStyle) -> Screen { Screen { Text(verbatim: "a").foregroundStyle(style) } }
+        let two = text(.red.shadow(.drop(radius: 4)).shadow(.drop(color: .blue, radius: 9)))
+        let labels = two.all.filter { $0.name == "label" }
+        #expect(labels.count == 2 && labels[0].parent!.attributes["contentBlur"] as? Double == 4.64 && (labels[1].attributes["textShadow"] as? String)?.hasPrefix("0.0 0.0 9.0") == true)
+        #expect(labels[0].parent!.attributes["accessibilityNavigation"] as? String == "ignored")
+        let inner = text(.red.shadow(.inner(radius: 4))).all.first { $0.attributes["isolated"] as? Bool == true }!
+        #expect(inner.children.count == 2 && inner.children[0].children.last!.attributes["blendMode"] as? String == "destinationOut" && inner.children[1].attributes["blendMode"] as? String == "destinationIn")
+        // It is still the one text that is described.
+        let named = Screen { Text(verbatim: "a").foregroundStyle(.red.shadow(.drop(radius: 4)).shadow(.drop(radius: 9))).accessibilityIdentifier("t") }
+        #expect(named.all.first { $0.attributes["accessibilityId"] as? String == "t" }?.attributes["textShadow"] != nil)
+    }
+    @Test func aResolvedColorIsKept() throws {
+        let color = Color.Resolved(red: 1, green: 0.5, blue: 0, opacity: 0.5)
+        #expect(try JSONDecoder().decode(Color.Resolved.self, from: JSONEncoder().encode(color)) == color)
+        #expect(color.description == "#FF800080")
     }
     @Test func aStyleIsBlended() {
         let screen = Screen { Rectangle().fill(.red.blendMode(.multiply)).frame(width: 40, height: 40) }

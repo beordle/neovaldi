@@ -101,8 +101,16 @@ struct Pose: Equatable {
             return v * c + cross * s + along
         }
         let away = SIMD3(1.0, 1.0, -1.0), from = SIMD3(Double((0.5 - anchor.x) * size.width), Double((0.5 - anchor.y) * size.height), -Double(anchorZ))
+        let across = turned(SIMD3(1, 0, 0)) * away, down = turned(SIMD3(0, 1, 0)) * away, flat = SIMD3(1.0, 1.0, 0.0)
+        // From so far away that the engine's eye would be too near, it is only as much narrower as it is turned; also seen from behind.
+        // What that would make askew the engine can only tilt.
+        if max(perspective, 0) * 2 * Self.eye < max(size.width, size.height), abs((across * down * flat).sum()) < 1e-6 {
+            let middle = turned(from)
+            self.init(across * flat, down * flat, shift: CGSize(width: CGFloat(middle.x - from.x), height: CGFloat(middle.y - from.y)))
+            return
+        }
         let middle = turned(from), depth = 1 - (middle.z - from.z) * Double(perspective) / Double(Self.eye), near = depth > 0.05 ? 1 / depth : 20
         let shift = CGSize(width: CGFloat(middle.x * near - from.x), height: CGFloat(middle.y * near - from.y))
-        self.init(turned(SIMD3(1, 0, 0)) * away * near, turned(SIMD3(0, 1, 0)) * away * near, shift: shift)
+        self.init(across * near, down * near, shift: shift)
     }
 }

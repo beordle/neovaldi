@@ -12,6 +12,7 @@ struct EffectModifier: PrimitiveModifier, Equatable {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { EffectItem(self, inner, node) }
 }
 @MainActor private final class EffectItem: ModifierItem<EffectModifier> {
+    private lazy var copies = ElementCopies(graph)
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         switch modifier.effect {
         case .opacity(let value): apply(.opacity(value), frame, proposal, &pass)
@@ -21,9 +22,12 @@ struct EffectModifier: PrimitiveModifier, Equatable {
         case .scale(let scale, let anchor): apply(.scale(scale, anchor), frame, proposal, &pass)
         case .rotation(let angle, let anchor): apply(.rotation(angle, anchor), frame, proposal, &pass)
         case .shadow(let color, let radius, let x, let y):
-            let css = color.resolved(in: node.environment).css
-            wrap(frame, proposal, &pass, [:])
-            pass.elements[pass.elements.count - 1].castShadow(Shadow(x: x, y: y, radius: radius, color: css))
+            copies.begin()
+            pass.add(elementID("view"), "view", frame) { inside in
+                inner.render(CGRect(origin: .zero, size: frame.size), proposal, &inside)
+                let whole = Element(id: 0, elementClass: "view", attributes: ["width": .number(Double(frame.width)), "height": .number(Double(frame.height))], handlers: [:], children: [])
+                ShadowCaster(x: x, y: y, radius: radius, color: color.resolved(in: node.environment), copies: copies).cast(on: &inside.elements, in: whole)
+            }
         case .accessibilityGroup(let children):
             wrap(frame, proposal, &pass, ["accessibilityNavigation": .string(children == .contain ? "group" : "leaf")])
             if children == .combine, let text = pass.elements.last?.spokenText { pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(text) }

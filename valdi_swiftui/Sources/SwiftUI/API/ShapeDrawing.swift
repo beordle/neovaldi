@@ -41,18 +41,22 @@ extension LayoutItem {
         }
         var drops = style.shadows.enumerated().filter { !$0.element.shadow.isInner }
         // The one that is nearest can be the box's own.
-        let own = path.boxCorners(frame.size) != nil ? drops.popLast()?.element : nil
-        for (index, (shadow, color)) in drops {
-            var softness: [String: AttributeValue] = [:]
-            if shadow.radius > 0 { softness["contentBlur"] = .number(Double(shadow.radius) * _ResolvedStyle.spreadOfShadow) }
-            pass.add(elementID("shadow\(index)" + purpose), "view", frame.offsetBy(dx: shadow.x, dy: shadow.y), softness.merging(["touchEnabled": .bool(false)]) { a, _ in a }) {
-                fill(path, .color(color.opacity(style.paint.color.opacity)), CGRect(origin: .zero, size: frame.size), &$0, purpose: " \(index)s" + purpose, isEvenOdd)
-            }
+        let own = drops.last?.element.caster == nil && path.boxCorners(frame.size) != nil ? drops.popLast()?.element : nil
+        for (index, cast) in drops {
+            under(cast, frame, "shadow\(index)" + purpose, &pass) { fill(path, cast.caster ?? .color(cast.color), CGRect(origin: .zero, size: frame.size), &$0, purpose: " \(index)s" + purpose, isEvenOdd) }
         }
         let first = pass.elements.count
         fill(path, style.paint, frame, &pass, purpose: purpose, isEvenOdd)
-        if let own, first < pass.elements.count { pass.elements[first].castShadow(Shadow(x: own.shadow.x, y: own.shadow.y, radius: own.shadow.radius, color: own.color.css)) }
-        for (index, (shadow, color)) in style.shadows.enumerated() where shadow.isInner { inner(shadow, color, path, frame, &pass, " \(index)i" + purpose, isEvenOdd) }
+        if let own, first < pass.elements.count { _ = pass.elements[first].take(own.css) }
+        for (index, cast) in style.shadows.enumerated() where cast.shadow.isInner { inner(cast.shadow, cast.color, path, frame, &pass, " \(index)i" + purpose, isEvenOdd) }
+    }
+    /// A shadow beneath: what casts it, moved and out of focus, in its color.
+    private func under(_ cast: CastShadow, _ frame: CGRect, _ purpose: String, _ pass: inout RenderPass, _ caster: (inout RenderPass) -> Void) {
+        var attributes: [String: AttributeValue] = ["touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored")]
+        if cast.shadow.radius > 0 { attributes["contentBlur"] = .number(Double(cast.shadow.radius) * _ResolvedStyle.spreadOfShadow) }
+        if cast.caster != nil { attributes["colorMatrix"] = .list(ColorMatrix.silhouette(cast.color).rows) }
+        pass.add(elementID(purpose), "view", frame.offsetBy(dx: cast.shadow.x, dy: cast.shadow.y), attributes, children: caster)
+        pass.elements[pass.elements.count - 1].shadow = .beneath
     }
 
     /// The shadow of all that is around the path, where the path is.
@@ -69,25 +73,60 @@ extension LayoutItem {
             }
             mask(&inside, whole, "mask" + purpose) { fill(path, .color(.mask), whole, &$0, purpose: "mask" + purpose, isEvenOdd) }
         }
+        pass.elements[pass.elements.count - 1].shadow = .inside
     }
     /// Puts a text there, whose element is told all but how it is painted.
     final func drawText(_ attributes: [String: AttributeValue], _ style: _ResolvedStyle, _ frame: CGRect, _ pass: inout RenderPass, purpose: String = "") {
-        var attributes = attributes
         let whole = CGRect(origin: .zero, size: frame.size)
-        for (shadow, color) in style.shadows where !shadow.isInner { attributes["textShadow"] = .string(Shadow(x: shadow.x, y: shadow.y, radius: shadow.radius, color: color.css).css) }
-        if style.blend != .normal { attributes["blendMode"] = .string(style.blend.name) }
-        attributes["color"] = .string(style.paint.color.css)
-        if case .gradient(let gradient) = style.paint {
-            let (place, css) = gradient.placed(in: frame.size, around: whole)
-            if abs(place.minX) < 0.01, abs(place.minY) < 0.01, abs(place.width - frame.width) < 0.01, abs(place.height - frame.height) < 0.01 { attributes["textGradient"] = .string(css) }
+        if style.blend != .normal {
+            var style = style
+            let blend = style.blend
+            style.blend = .normal
+            return pass.add(elementID("blend" + purpose), "view", frame, ["blendMode": .string(blend.name)]) { drawText(attributes, style, whole, &$0, purpose: purpose) }
         }
-        let isCut = switch style.paint { case .color, .glass: false; case .gradient: attributes["textGradient"] == nil; case .picture: true }
+        var attributes = attributes, drops = style.shadows.enumerated().filter { !$0.element.shadow.isInner }
+        // The nearest can be the label's own, unless the label is what something else is cut to.
+        let own = drops.last?.element.caster == nil && letters(attributes, style.paint, frame.size) != nil ? drops.popLast()?.element : nil
+        for (index, cast) in drops {
+            under(cast, frame, "text shadow\(index)" + purpose, &pass) { put(attributes, cast.caster ?? .color(cast.color), whole, &$0, " \(index)s" + purpose) }
+        }
+        let plain = attributes
+        if let own { attributes["textShadow"] = .string(own.css.css) }
+        put(attributes, style.paint, frame, &pass, purpose)
+        for (index, cast) in style.shadows.enumerated() where cast.shadow.isInner {
+            let shadow = cast.shadow, name = "\(index)i" + purpose, reach = 3 * shadow.radius + abs(shadow.x) + abs(shadow.y) + 2
+            // What is around the letters, moved and out of focus, where the letters are.
+            pass.add(elementID("inner text" + name), "view", frame, ["isolated": .bool(true), "touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored")]) { inside in
+                let soft: [String: AttributeValue] = shadow.radius > 0 ? ["contentBlur": .number(Double(shadow.radius) * _ResolvedStyle.spreadOfShadow)] : [:]
+                inside.add(elementID("around text" + name), "view", whole.offsetBy(dx: shadow.x, dy: shadow.y), soft.merging(["isolated": .bool(true)]) { a, _ in a }) { around in
+                    around.add(elementID("field" + name), "view", whole.insetBy(dx: -reach, dy: -reach), ["background": .string(cast.color.css)])
+                    around.add(elementID("hole" + name), "view", whole, ["blendMode": .string("destinationOut")]) { put(plain, .color(.mask), whole, &$0, "hole" + name) }
+                }
+                mask(&inside, whole, "inner text" + name) { put(plain, .color(.mask), whole, &$0, "mask" + name) }
+            }
+            pass.elements[pass.elements.count - 1].shadow = .inside
+        }
+    }
+    /// The attributes of a label of this paint; nil if letters cannot be painted with it themselves.
+    private func letters(_ attributes: [String: AttributeValue], _ paint: Paint, _ size: CGSize) -> [String: AttributeValue]? {
+        var attributes = attributes
+        attributes["color"] = .string(paint.color.css)
+        switch paint {
+        case .color, .glass: return attributes
+        case .picture: return size.width > 0 && size.height > 0 ? nil : attributes
+        case .gradient(let gradient):
+            let (place, css) = gradient.placed(in: size, around: CGRect(origin: .zero, size: size))
+            if abs(place.minX) < 0.01, abs(place.minY) < 0.01, abs(place.width - size.width) < 0.01, abs(place.height - size.height) < 0.01 { attributes["textGradient"] = .string(css); return attributes }
+            return size.width > 0 && size.height > 0 ? nil : attributes
+        }
+    }
+    private func put(_ attributes: [String: AttributeValue], _ paint: Paint, _ frame: CGRect, _ pass: inout RenderPass, _ purpose: String) {
+        if let attributes = letters(attributes, paint, frame.size) { return pass.add(elementID("label" + purpose), "label", frame, attributes) }
         // What the letters themselves cannot be painted with is painted behind them, and cut to them.
-        guard isCut, frame.width > 0, frame.height > 0 else { return pass.add(elementID("label" + purpose), "label", frame, attributes) }
-        attributes["color"] = .string(Color.RGBA.mask.css)
+        let whole = CGRect(origin: .zero, size: frame.size), white = attributes.merging(["color": .string(Color.RGBA.mask.css)]) { $1 }
         pass.add(elementID("painted" + purpose), "view", frame, ["isolated": .bool(true)]) { inside in
-            fill(Path(whole), style.paint, whole, &inside, purpose: "text" + purpose, false)
-            mask(&inside, whole, "text" + purpose) { $0.add(elementID("label" + purpose), "label", whole, attributes) }
+            fill(Path(whole), paint, whole, &inside, purpose: "text" + purpose, false)
+            mask(&inside, whole, "text" + purpose) { $0.add(elementID("label" + purpose), "label", whole, white) }
         }
     }
     /// Leaves of what is in an isolated element only what `content` covers.
@@ -102,7 +141,7 @@ extension LayoutItem {
         case .picture(let picture): return pictures(picture, path, corners, frame, &pass, purpose, isEvenOdd)
         case .glass(let glass):
             // A box is a view: it is the cheapest for the engine, and its size animates as a frame does.
-            if let corners { return pass.add(elementID("glass" + purpose), "LiquidGlassView", frame, glass.attributes.merging(corners.attributes) { a, _ in a }) }
+            if let (box, corners) = path.box { return pass.add(elementID("glass" + purpose), "LiquidGlassView", box.offsetBy(dx: frame.minX, dy: frame.minY), glass.attributes.merging(corners.attributes) { a, _ in a }) }
             attributes["fillColor"] = .string(paint.color.css)
         case .color(let color):
             if let corners { return pass.add(elementID("view" + purpose), "view", frame, corners.attributes.merging(["background": .string(color.css)]) { a, _ in a }) }
@@ -131,7 +170,8 @@ extension LayoutItem {
         var line = line
         // The engine moves the ends of a line by itself when they change in an animation.
         if style.dash.isEmpty, line.segments.count == 1, case .trimmed(let all, let from, let to) = line.segments[0] {
-            line = all
+            // It measures from where a path starts, and starts a box or an ellipse elsewhere when it is only told that it is one.
+            line = Path(all.elements)
             attributes["strokeStart"] = .number(Double(from))
             attributes["strokeEnd"] = .number(Double(to))
         }
@@ -140,18 +180,27 @@ extension LayoutItem {
         pass.add(elementID("line" + purpose), "shape", frame, attributes)
     }
 
+    private static var mostTiles: CGFloat { 1500 }
+    /// Which pictures of a row meet what lies from one place to another, both in pictures.
+    private func tiles(_ from: CGFloat, _ to: CGFloat) -> ClosedRange<Int> {
+        let first = Int(from.rounded(.down))
+        return first...max(first, Int((to - 1e-6).rounded(.down)))
+    }
     private func pictures(_ paint: PicturePaint, _ path: Path, _ corners: BoxCorners?, _ frame: CGRect, _ pass: inout RenderPass, _ purpose: String, _ isEvenOdd: Bool) {
         let whole = CGRect(origin: .zero, size: frame.size), box = path.boundingRect, bounds = paint.bounds ?? whole
-        guard !box.isNull, paint.part.width > 0, paint.part.height > 0 else { return }
+        guard !box.isNull, box.width > 0, box.height > 0, paint.part.width > 0, paint.part.height > 0 else { return }
         var attributes: [String: AttributeValue] = ["touchEnabled": .bool(false)]
         if let corners { attributes.merge(corners.attributes.merging(["slowClipping": .bool(true)]) { a, _ in a }) { a, _ in a } } else { attributes["isolated"] = .bool(true) }
         if paint.opacity < 1 { attributes["opacity"] = .number(paint.opacity) }
         pass.add(elementID("pictures" + purpose), "view", frame, attributes) { inside in
             let number = pictureShelf.number("paint" + purpose, paint.picture)
-            let tile = paint.size ?? bounds.size
+            var tile = paint.size ?? bounds.size
             guard tile.width > 0, tile.height > 0 else { return }
-            let columns = Int(((box.minX - bounds.minX) / tile.width).rounded(.down))...Int(((box.maxX - bounds.minX) / tile.width - 1e-6).rounded(.down))
-            let rows = Int(((box.minY - bounds.minY) / tile.height).rounded(.down))...Int(((box.maxY - bounds.minY) / tile.height - 1e-6).rounded(.down))
+            // Each picture is an element. Where they would be too many to lay out, fewer and larger ones make the pattern.
+            let count = box.width / tile.width * (box.height / tile.height), larger = count > Self.mostTiles ? (count / Self.mostTiles).squareRoot().rounded(.up) : 1
+            if paint.size != nil { tile = CGSize(width: tile.width * larger, height: tile.height * larger) }
+            let columns = tiles((box.minX - bounds.minX) / tile.width, (box.maxX - bounds.minX) / tile.width)
+            let rows = tiles((box.minY - bounds.minY) / tile.height, (box.maxY - bounds.minY) / tile.height)
             // A picture laid out in a rectangle is there once.
             for row in paint.size == nil ? 0...0 : rows {
                 for column in paint.size == nil ? 0...0 : columns {

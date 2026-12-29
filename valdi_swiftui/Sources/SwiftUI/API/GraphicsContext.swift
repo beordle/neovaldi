@@ -41,7 +41,8 @@ public struct GraphicsContext {
     /// Of what is drawn from here on.
     public var opacity: Double { get { state.opacity } set { state.opacity = newValue } }
     public var blendMode: BlendMode { get { state.blendMode } set { state.blendMode = newValue } }
-    public var environment: EnvironmentValues { state.environment }
+    /// What colors, texts and pictures are resolved in from here on.
+    public var environment: EnvironmentValues { get { state.environment } set { state.environment = newValue } }
     public var transform: CGAffineTransform { get { state.transform } set { state.transform = newValue } }
     public mutating func scaleBy(x: CGFloat, y: CGFloat) { state.transform = state.transform.scaledBy(x: x, y: y) }
     public mutating func rotate(by angle: Angle) { state.transform = state.transform.rotated(by: CGFloat(angle.radians)) }
@@ -125,7 +126,7 @@ public struct GraphicsContext {
     }
     /// The one of the canvas's symbols that has this tag.
     public func resolveSymbol<ID: Hashable>(id: ID) -> ResolvedSymbol? {
-        MainActor.assumeIsolated { UncheckedBox(host.symbol(AnyHashable(id), 0)?.measure(.unspecified)) }.value.map { ResolvedSymbol(id: AnyHashable(id), size: $0) }
+        MainActor.assumeIsolated { UncheckedBox(host.symbol(AnyHashable(id))?.measure(.unspecified)) }.value.map { ResolvedSymbol(id: AnyHashable(id), size: $0) }
     }
     private static func place(_ size: CGSize, _ point: CGPoint, _ anchor: UnitPoint) -> CGRect { CGRect(x: point.x - anchor.x * size.width, y: point.y - anchor.y * size.height, width: size.width, height: size.height) }
 
@@ -153,6 +154,7 @@ public struct GraphicsContext {
 /// What gives a context the views that it measures and draws.
 @MainActor protocol CanvasHost: AnyObject {
     func item(_ view: AnyView) -> LayoutItem
-    /// Each drawing of a symbol takes one of its own.
-    func symbol(_ id: AnyHashable, _ copy: Int) -> LayoutItem?
+    func symbol(_ id: AnyHashable) -> LayoutItem?
+    /// What a symbol has drawn, for the next place that it is drawn at.
+    func stamped(_ elements: [Element]) -> [Element]
 }

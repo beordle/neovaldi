@@ -3,7 +3,7 @@ import UIKit
 
 nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStringConvertible {
     /// A color as it is in an environment.
-    @frozen public struct Resolved: Hashable, Sendable, ShapeStyle {
+    @frozen public struct Resolved: Hashable, Sendable, ShapeStyle, Codable, CustomStringConvertible {
         /// Light is what is kept: a color brighter than white is above 1.
         public var linearRed, linearGreen, linearBlue, opacity: Float
         public init(colorSpace: RGBColorSpace = .sRGB, red: Float, green: Float, blue: Float, opacity: Float = 1) {
@@ -13,6 +13,7 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
         public var red: Float { get { Float(_DisplayP3.encoded(Double(linearRed))) } set { linearRed = Float(_DisplayP3.light(Double(newValue))) } }
         public var green: Float { get { Float(_DisplayP3.encoded(Double(linearGreen))) } set { linearGreen = Float(_DisplayP3.light(Double(newValue))) } }
         public var blue: Float { get { Float(_DisplayP3.encoded(Double(linearBlue))) } set { linearBlue = Float(_DisplayP3.light(Double(newValue))) } }
+        public var description: String { RGBA(red: Double(red), green: Double(green), blue: Double(blue), opacity: Double(opacity)).hex }
         public var cgColor: CGColor { CGColor(srgbRed: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(opacity)) }
         public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
             _ResolvedStyle(paint: .color(RGBA(red: Double(red), green: Double(green), blue: Double(blue), opacity: Double(opacity))))
@@ -56,6 +57,11 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
         func mixed(with other: RGBA, by part: Double) -> RGBA {
             func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * part }
             return RGBA(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue), opacity: mix(opacity, other.opacity))
+        }
+        /// Two digits for each of red, green, blue and opacity.
+        var hex: String {
+            func digits(_ value: Double) -> String { let byte = Int((min(max(value, 0), 1) * 255).rounded()); return (byte < 16 ? "0" : "") + String(byte, radix: 16, uppercase: true) }
+            return "#" + [red, green, blue, opacity].map(digits).joined()
         }
         /// As the engine takes it: in Display P3.
         var css: String {
@@ -177,8 +183,7 @@ nonisolated public struct Color: Hashable, Sendable, ShapeStyle, View, CustomStr
 
     public var description: String {
         for (name, color) in Self.names where self == color { return name }
-        func hex(_ value: Double) -> String { let byte = Int((min(max(value, 0), 1) * 255).rounded()); return (byte < 16 ? "0" : "") + String(byte, radix: 16, uppercase: true) }
-        return "#" + [light.red, light.green, light.blue, light.opacity].map(hex).joined()
+        return light.hex
     }
     private static let names: [(String, Color)] = [
         ("clear", .clear), ("black", .black), ("white", .white), ("red", .red), ("orange", .orange), ("yellow", .yellow), ("green", .green), ("mint", .mint), ("teal", .teal), ("cyan", .cyan),

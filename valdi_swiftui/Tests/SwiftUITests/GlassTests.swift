@@ -32,6 +32,28 @@ import Testing
         screen.send("onTap", toNamed: "go")
         #expect(glass(screen).count == 2 && screen.backend.animated.contains("LiquidGlassView.left"))
     }
+    @Test func aBoxInItsFrameIsGlassToo() {
+        func places(_ view: some View) -> [CGRect] { Screen { view.frame(width: 200, height: 400) }.all.compactMap { $0.name == "LiquidGlassView" ? $0.place : nil } }
+        #expect(places(Color.clear.frame(width: 60, height: 40).glassEffect(.regular, in: .circle)) == [CGRect(x: 80, y: 180, width: 40, height: 40)])
+        #expect(places(Color.clear.frame(width: 60, height: 40).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8).inset(by: 2))) == [CGRect(x: 72, y: 182, width: 56, height: 36)])
+        #expect(places(Color.clear.frame(width: 60, height: 40).glassEffect(in: RoundedRectangle(cornerRadius: 8).offset(x: 5))) == [CGRect(x: 75, y: 180, width: 60, height: 40)])
+    }
+    @Test func mirrorImagesAreNoViewsOfTheirOwn() {
+        final class Count { var number = 0 }
+        let count = Count()
+        struct Page: View {
+            let count: Count
+            @State var isOn = false
+            var body: some View { VStack { Button("go") { isOn = true }; (isOn ? Color.green : .red) }.onAppear { count.number += 1 }.backgroundExtensionEffect() }
+        }
+        let screen = Screen { Page(count: count) }
+        screen.session.resize(CGSize(width: 200, height: 400), safeArea: EdgeInsets(top: 50, leading: 0, bottom: 30, trailing: 0))
+        screen.session.update()
+        #expect(count.number == 1 && screen.boxes(.red).count == 3)
+        #expect(screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "go" }.count == 1)
+        screen.send("onTap", toNamed: "go")
+        #expect(screen.boxes(.red).isEmpty && screen.boxes(.green).count == 3 && screen.backend.created == 0)
+    }
     @Test func noGlassIsNone() {
         #expect(glass(Screen { Text(verbatim: "a").glassEffect(.identity) }).isEmpty)
         // Pressed and made smaller as one: it stays with what stands on it.

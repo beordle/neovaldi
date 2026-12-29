@@ -1,5 +1,5 @@
 import Foundation
-import CoreGraphics
+@testable import CoreGraphics
 import Testing
 @testable import SwiftUI
 
@@ -30,6 +30,38 @@ import Testing
         struct Triangle: Shape { func path(in r: CGRect) -> Path { Path { $0.move(to: r.origin); $0.addLine(to: CGPoint(x: r.maxX, y: r.minY)); $0.addLine(to: CGPoint(x: r.minX, y: r.maxY)); $0.closeSubpath() } } }
         let cut = Screen { Color.red.clipShape(Triangle()).frame(width: 40, height: 40) }.all.first { $0.attributes["isolated"] as? Bool == true }!
         #expect(cut.children.last!.attributes["blendMode"] as? String == "destinationIn" && cut.children.last!.children.first?.name == "shape")
+    }
+    private struct Triangle: Shape { nonisolated func path(in r: CGRect) -> Path { Path { $0.move(to: r.origin); $0.addLine(to: CGPoint(x: r.maxX, y: r.minY)); $0.addLine(to: CGPoint(x: r.minX, y: r.maxY)); $0.closeSubpath() } } }
+    /// What lies under it in the color of its shadow.
+    private func shadows(_ screen: Screen) -> [RecordingBackend.Node] { screen.all.filter { $0.attributes["colorMatrix"] != nil } }
+    @Test func everythingCastsAShadow() {
+        let picture = Image(decorative: CGImage(width: 8, height: 4, []), scale: 1)
+        for (view, name) in [(AnyView(Triangle().fill(.red).frame(width: 40, height: 40)), "shape"), (AnyView(Circle().stroke(.red, lineWidth: 4).frame(width: 40, height: 40)), "shape"),
+                             (AnyView(Image(systemName: "xmark")), "shape"), (AnyView(picture), "ExternalTextureView"), (AnyView(Color.red.frame(width: 40, height: 40).clipShape(Triangle())), "view")] {
+            let screen = Screen { view.shadow(color: .black, radius: 5, x: 1, y: 2) }, all = shadows(screen)
+            #expect(all.count == 1 && all[0].attributes["contentBlur"] as? Double == 5.8 && all[0].children.map(\.name) == [name])
+            // It lies right under what casts it.
+            let siblings = all[0].parent!.children, caster = siblings[siblings.firstIndex { $0 === all[0] }! + 1]
+            #expect(caster.name == name && all[0].frame.origin == CGPoint(x: caster.frame.minX + 1, y: caster.frame.minY + 2) && all[0].children[0].place.size == caster.place.size)
+        }
+        #expect(shadows(Screen { Rectangle().fill(.red).shadow(radius: 5) }).isEmpty)
+    }
+    @Test func aSecondShadowLiesUnderTheFirst() {
+        let screen = Screen { Triangle().fill(.red).frame(width: 40, height: 40).shadow(color: .black, radius: 1).shadow(color: .black, radius: 2).shadow(color: .black, radius: 3) }
+        #expect(screen.all.compactMap { $0.attributes["contentBlur"] as? Double }.map { ($0 / 1.16).rounded() } == [3, 2, 1])
+        let text = Screen { Text(verbatim: "a").shadow(radius: 1).shadow(radius: 2).accessibilityIdentifier("t") }
+        #expect(text.all.filter { $0.name == "label" }.count == 2)
+        // The copy is not read, and is not what is named.
+        #expect(text.all.filter { $0.attributes["accessibilityId"] as? String == "t" }.map(\.name) == ["label"])
+        #expect(text.all.first { $0.attributes["accessibilityId"] as? String == "t" }!.parent!.attributes["accessibilityNavigation"] == nil)
+    }
+    @Test func aMaskIsNotWhatIsDescribed() {
+        let screen = Screen { Text(verbatim: "a").mask { Rectangle() }.accessibilityIdentifier("t") }
+        #expect(screen.all.first { $0.attributes["accessibilityId"] as? String == "t" }?.name == "label")
+    }
+    @Test func whatIsCutToACircleIsNoLayerEither() {
+        let screen = Screen { Color.red.frame(width: 60, height: 40).clipShape(Circle()) }, box = screen.all.first { $0.attributes["slowClipping"] as? Bool == true }!
+        #expect(box.place == CGRect(x: 80, y: 180, width: 40, height: 40) && box.attributes["borderRadius"] as? Double == 20 && screen.boxes(.red) == [CGRect(x: 70, y: 180, width: 60, height: 40)])
     }
     @Test func aMaskIsLaidOutInItsView() {
         let screen = Screen { Color.red.frame(width: 100, height: 40).mask(alignment: .leading) { Circle().frame(width: 20, height: 20) } }
@@ -69,6 +101,12 @@ import Testing
                 #expect(hypot(point.x - at.x, point.y - at.y) < 0.01, "\(degrees) about \(x) \(y) \(z): \(at), not \(point)")
             }
         }
+        // Without perspective it only gets narrower, and its back is seen.
+        for degrees in [60.0, 85, 120] {
+            let pose = Pose(.degrees(degrees), axis: (0, 1, 0), anchor: .center, anchorZ: 0, perspective: 0, size)
+            #expect(pose.tiltY == 0 && abs(Double(pose.scale.width) - cos(degrees * .pi / 180)) < 1e-9 && pose.scale.height == 1)
+        }
+        #expect(Pose(.degrees(60), axis: (1, 0, 0), anchor: .center, anchorZ: 0, perspective: 1, size).tiltX != 0)
         #expect(Pose(.degrees(180), axis: (0, 1, 0), anchor: .center, anchorZ: 0, perspective: 1, size).scale == CGSize(width: -1, height: 1))
     }
     @Test func aTransformIsAboutTheCorner() {
@@ -85,6 +123,13 @@ import Testing
         m.m13 = 0.01
         let one = m.concatenating(m.inverted())
         #expect(abs(one.m11 - 1) < 1e-9 && abs(one.m13) < 1e-9 && abs(one.m31) < 1e-9 && abs(one.m33 - 1) < 1e-9 && !m.isAffine)
+    }
+    @Observable final class Model: @unchecked Sendable { var x: CGFloat = 1 }
+    @Test func aVisualEffectFollowsTheStateThatOnlyItReads() {
+        let model = Model(), screen = Screen { Color.red.visualEffect { effect, _ in effect.offset(x: model.x) } }
+        model.x = 7
+        screen.session.update()
+        #expect(screen.all.contains { $0.attributes["translationX"] as? Double == 7 })
     }
     @Test func anEffectOnlyMovesWhatIsDrawn() {
         struct Half: GeometryEffect { nonisolated func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: size.width / 2, y: 0)) } }

@@ -10,7 +10,11 @@ private struct ClipModifier<S: Shape>: PrimitiveModifier {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let path = modifier.shape.path(of: frame, pass), whole = CGRect(origin: .zero, size: frame.size)
         // The engine cuts to boxes by itself, and shows glass in them.
-        if let corners = path.boxCorners(frame.size) { return wrap(frame, proposal, &pass, corners.attributes.merging(["slowClipping": .bool(true)]) { a, _ in a }) }
+        if let (box, corners) = path.box {
+            return pass.add(elementID("view"), "view", box.offsetBy(dx: frame.minX, dy: frame.minY), corners.attributes.merging(["slowClipping": .bool(true)]) { a, _ in a }) {
+                inner.render(whole.offsetBy(dx: -box.minX, dy: -box.minY), proposal, &$0)
+            }
+        }
         pass.add(elementID("cut out"), "view", frame, ["isolated": .bool(true)]) { inside in
             inner.render(whole, proposal, &inside)
             mask(&inside, whole, "clip") { draw(path, _ResolvedStyle(paint: .color(.mask)), whole, &$0, purpose: "clip", isEvenOdd: modifier.isEvenOdd) }

@@ -12,7 +12,7 @@ extension Edge {
             public static let topLeading = Set(.topLeading), topTrailing = Set(.topTrailing), bottomLeading = Set(.bottomLeading), bottomTrailing = Set(.bottomTrailing)
             public static let top: Set = [.topLeading, .topTrailing], bottom: Set = [.bottomLeading, .bottomTrailing]
             public static let leading: Set = [.topLeading, .bottomLeading], trailing: Set = [.topTrailing, .bottomTrailing]
-            public static let all: Set = [.top, .bottom]
+            public static let all: Set = [.top, .bottom], none: Set = []
         }
 
         /// How round a corner is: by itself, or for what it is in.
@@ -40,21 +40,11 @@ public struct RectangleCornerRadii: Equatable, Sendable {
         (self.topLeading, self.bottomLeading, self.bottomTrailing, self.topTrailing) = (topLeading, bottomLeading, bottomTrailing, topTrailing)
     }
     public subscript(corner: Edge.Corner) -> CGFloat {
-        get {
-            switch corner {
-            case .topLeading: topLeading
-            case .topTrailing: topTrailing
-            case .bottomLeading: bottomLeading
-            case .bottomTrailing: bottomTrailing
-            }
-        }
-        set {
-            switch corner {
-            case .topLeading: topLeading = newValue
-            case .topTrailing: topTrailing = newValue
-            case .bottomLeading: bottomLeading = newValue
-            case .bottomTrailing: bottomTrailing = newValue
-            }
+        switch corner {
+        case .topLeading: topLeading
+        case .topTrailing: topTrailing
+        case .bottomLeading: bottomLeading
+        case .bottomTrailing: bottomTrailing
         }
     }
     init(_ radius: (Edge.Corner) -> CGFloat) {
@@ -201,7 +191,8 @@ public struct ConcentricRectangle: RoundedRectangularShape, BoxShape {
         }
         for set in alike {
             let corners = Edge.Corner.allCases.filter { set.contains(Edge.Corner.Set($0)) }, most = corners.map { radii[$0] }.max() ?? 0
-            corners.forEach { radii[$0] = most }
+            let one = radii
+            radii = RectangleCornerRadii { corners.contains($0) ? most : one[$0] }
         }
         return radii.inset(by: taken)
     }

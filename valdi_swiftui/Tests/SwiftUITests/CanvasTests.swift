@@ -60,6 +60,51 @@ import Testing
         let shadow = drawn { $0.addFilter(.shadow(color: .black, radius: 5, x: 1, y: 2)); $0.fill($1.width > 0 ? box : Path(), with: .color(.red)) }
         #expect(shadow.children.count == 2 && shadow.children[0].frame.origin == CGPoint(x: 1, y: 2) && shadow.children[0].attributes["contentBlur"] as? Double == 5.8)
     }
+    @Test func whatIsFilteredFadesAfterwards() {
+        let canvas = drawn { context, _ in
+            context.opacity = 0.4
+            context.addFilter(.alphaThreshold(min: 0.5, color: .red))
+            context.fill(box, with: .color(.black))
+        }
+        let faded = canvas.children[0], filtered = faded.children[0]
+        #expect(faded.attributes["opacity"] as? Double == 0.4 && filtered.attributes["colorMatrix"] != nil)
+        #expect(filtered.all.contains { ($0.attributes["fillColor"] ?? $0.attributes["background"]) as? String == Color.black.resolved(in: EnvironmentValues()).css })
+    }
+    @Test func aThresholdHasTwoEnds() {
+        func alpha(_ node: RecordingBackend.Node, _ alpha: Double) -> Double { let m = node.attributes["colorMatrix"] as! [Double]; return min(max(m[18] * alpha + m[19], 0), 1) }
+        let between = drawn { $0.addFilter(.alphaThreshold(min: 0.3, max: 0.6, color: .red)); $0.fill($1.width > 0 ? box : Path(), with: .color(.black)) }.children[0]
+        #expect(between.children.count == 2 && between.children[1].attributes["blendMode"] as? String == "destinationOut")
+        for (value, isSeen) in [(0.2, false), (0.45, true), (0.8, false)] { #expect(alpha(between.children[0], value) * (1 - alpha(between.children[1], value)) == (isSeen ? 1 : 0)) }
+        #expect(drawn { $0.addFilter(.alphaThreshold(min: 0.3, color: .red)); $0.fill($1.width > 0 ? box : Path(), with: .color(.black)) }.children[0].attributes["isolated"] == nil)
+    }
+    @Test func theEnvironmentCanBeSet() {
+        let canvas = drawn { context, _ in
+            context.fill(box, with: .color(.primary))
+            context.environment.colorScheme = .dark
+            context.fill(box, with: .color(.primary))
+        }
+        let colors = canvas.children.map { $0.attributes["fillColor"] as? String }
+        #expect(colors == [Color.black.resolved(in: EnvironmentValues()).css, Color.white.resolved(in: EnvironmentValues()).css])
+    }
+    @Test func aSymbolIsOneViewHoweverOftenItIsDrawn() {
+        final class Model { var appeared = 0; var evaluated = 0 }
+        struct Symbol: View { let model: Model; var body: some View { model.evaluated += 1; return Color.red.frame(width: 2, height: 2).onAppear { model.appeared += 1 } } }
+        struct Page: View {
+            let model: Model
+            @State var count = 200
+            var body: some View {
+                VStack {
+                    Button("go") { count = 3 }
+                    Canvas { context, _ in for index in 0..<count { context.draw(context.resolveSymbol(id: 0)!, at: CGPoint(x: index, y: 5)) } } symbols: { Symbol(model: model).tag(0) }.frame(width: 100, height: 50)
+                }
+            }
+        }
+        let model = Model(), screen = Screen { Page(model: model) }
+        // Only the drawing reads the count.
+        #expect(screen.boxes(.red).count == 200 && model.appeared == 1 && model.evaluated == 1)
+        screen.send("onTap", toNamed: "go")
+        #expect(screen.boxes(.red).count == 3 && screen.backend.created == 0)
+    }
     @Test func blendingStaysInTheCanvas() {
         let canvas = drawn { context, _ in context.blendMode = .plusLighter; context.fill(box, with: .color(.red)) }
         #expect(canvas.attributes["isolated"] as? Bool == true && canvas.children[0].attributes["blendMode"] as? String == "plusLighter")
