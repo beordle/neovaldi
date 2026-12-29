@@ -14,6 +14,18 @@
 // A negative layout mode lets the engine pick the phone or desktop layout from the width.
 export const AUTO_LAYOUT = -1;
 
+const MAX_DENSITY = 3;
+
+/**
+ * Pixels drawn for a CSS pixel on a screen of `density`: the screen's own, so that text and glass
+ * rims land on whole pixels, or on a coarse screen two for each of them, for smoother edges. Never
+ * a number between: the browser would draw everything a second time, blurred.
+ */
+export function renderedDensity(density) {
+  const isCoarse = density < 2 && density * 2 <= MAX_DENSITY;
+  return isCoarse ? density * 2 : Math.min(density, MAX_DENSITY);
+}
+
 export function createViewport(canvas, safeAreaProbe) {
   // The engine viewport is the browser viewport, one engine point per CSS pixel. The backing
   // store is supersampled on low-density displays and capped on very dense ones.
@@ -46,9 +58,7 @@ export function createViewport(canvas, safeAreaProbe) {
     return {
       w: Math.max(1, Math.round(size.w)),
       h: Math.max(1, Math.round(size.h)),
-      // Rendered at the screen's own density so text and glass rims land on whole pixels;
-      // screens below 2x are supersampled for edge quality.
-      dpr: Math.min(3.0, Math.max(2.0, window.devicePixelRatio || 2.0)),
+      dpr: renderedDensity(window.devicePixelRatio || 2),
     };
   }
 
