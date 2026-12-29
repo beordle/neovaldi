@@ -167,7 +167,15 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
 @MainActor final class SideView {
     private var node: _ViewNode?
     private var overlap: OverlapItem?
-    func item(_ view: any View, _ alignment: Alignment, _ owner: _ViewNode) -> LayoutItem {
+    private var made: (owner: ObjectIdentifier, evaluations: Int, token: AnyHashable?)?
+    /// The view is made anew only after `owner` was evaluated, or with another `token`: what else it is made of.
+    func item(_ view: @autoclosure () -> any View, _ alignment: Alignment, _ owner: _ViewNode, token: AnyHashable? = nil) -> LayoutItem {
+        if let made, made.owner == ObjectIdentifier(owner), made.evaluations == owner.evaluations, made.token == token, let overlap {
+            overlap.alignment = alignment
+            return overlap
+        }
+        made = (ObjectIdentifier(owner), owner.evaluations, token)
+        let view = view()
         if let node, node.update(any: view, owner.environment) {} else {
             node?.unmount()
             node = makeNode(view, _NodeContext(graph: owner.graph, parent: owner, environment: owner.environment))
@@ -176,5 +184,10 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         overlap!.alignment = alignment
         return overlap!
     }
-    func unmount() { node?.unmount() }
+    /// The parts of the view, each to be placed by itself. After `item`.
+    var parts: [LayoutItem] { node?.items ?? [] }
+    func unmount() {
+        node?.unmount()
+        (node, overlap, made) = (nil, nil, nil)
+    }
 }

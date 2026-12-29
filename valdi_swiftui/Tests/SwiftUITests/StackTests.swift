@@ -1,0 +1,230 @@
+import Foundation
+import Testing
+@testable import SwiftUI
+
+/// Pages on pages: links, paths, and the ways back.
+@MainActor struct StackTests {
+    static let phone = CGSize(width: 400, height: 800)
+    private func shownTitles(_ screen: Screen) -> [String] {
+        screen.all.filter { $0.attributes["accessibilityCategory"] as? String == "navigation-bar" }.compactMap { $0.attributes["accessibilityLabel"] as? String }
+    }
+
+    struct Numbers: View {
+        @State var path: [Int]
+        var body: some View {
+            NavigationStack(path: $path) {
+                List {
+                    NavigationLink("three", value: 3)
+                    NavigationLink("nothing", value: Int?.none)
+                    NavigationLink("wrong", value: "text")
+                    Button("count \(path.count)") { path = [1, 2] }
+                }
+                .navigationTitle("root")
+                .navigationDestination(for: Int.self) { number in
+                    VStack { Text(verbatim: "page \(number)"); NavigationLink("next \(number)", value: number + 1); Back() }.navigationTitle("title \(number)")
+                }
+            }
+        }
+    }
+    struct Back: View {
+        @Environment(\.dismiss) var dismiss
+        @Environment(\.isPresented) var isPresented
+        var body: some View { Button("away \(isPresented)") { dismiss() } }
+    }
+    @Test func linksOfValuesPutPagesOnThePath() {
+        let screen = Screen(Self.phone) { Numbers(path: []) }
+        screen.send("onTap", to: "three")
+        #expect(screen.texts.contains("page 3") && screen.texts.contains("count 1"))
+        // A value that the path cannot hold, and none, lead nowhere.
+        screen.send("onTap", toNamed: "Back")
+        #expect(!screen.texts.contains("page 3") && screen.texts.contains("count 0"))
+        screen.send("onTap", to: "wrong")
+        #expect(screen.texts.contains("count 0"))
+        screen.send("onTap", to: "count 0")
+        #expect(shownTitles(screen) == ["root", "title 1", "title 2"])
+        screen.send("onTap", to: "next 2")
+        #expect(screen.texts.contains("page 3") && screen.texts.contains("count 3"))
+    }
+    @Test func aStackOpensWithItsPath() {
+        let screen = Screen(Self.phone) { Numbers(path: [7, 8]) }
+        #expect(screen.texts.contains("page 8"))
+        screen.send("onTap", toNamed: "Back", "{}", 1)
+        #expect(shownTitles(screen) == ["root", "title 7"])
+    }
+    @Test func dismissLeavesThePage() {
+        let screen = Screen(Self.phone) { Numbers(path: [7]) }
+        screen.send("onTap", to: "away true")
+        #expect(shownTitles(screen) == ["root"])
+    }
+    @Test func aSwipeToTheRightGoesBack() {
+        let screen = Screen(Self.phone) { Numbers(path: [7]) }
+        func page() -> RecordingBackend.Node { screen.all.last { $0.attributes["onDrag"] != nil }! }
+        func drag(_ x: Double, _ state: Int, speed: Double = 0) {
+            screen.session.event(element: page().id, name: "onDrag", arguments: #"[{"deltaX":\#(x),"deltaY":2,"velocityX":\#(speed),"state":\#(state)}]"#)
+            screen.session.update()
+        }
+        drag(20, 0); drag(100, 1)
+        #expect(page().attributes["translationX"] as? Double == 100)
+        // The page under it comes along, three tenths as fast.
+        #expect(screen.all.contains { $0.attributes["translationX"] as? Double == -0.3 * 300 })
+        drag(100, 2)
+        #expect(page().attributes["translationX"] == nil && shownTitles(screen).count == 2)
+        // A finger that goes down does not move it.
+        screen.session.event(element: page().id, name: "onDrag", arguments: #"[{"deltaX":5,"deltaY":20,"state":0}]"#)
+        drag(300, 1)
+        #expect(page().attributes["translationX"] == nil)
+        drag(0, 2)
+        drag(20, 0); drag(120, 2, speed: 900)
+        #expect(shownTitles(screen) == ["root"])
+    }
+    @Test func aLinkBringsAPageThatFollowsIt() {
+        struct Page: View {
+            @State var count = 0
+            var body: some View {
+                NavigationStack { NavigationLink("open \(count)") { Button("inside \(count)") { count += 1 } } }
+            }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        screen.send("onTap", to: "open 0")
+        screen.send("onTap", to: "inside 0")
+        #expect(screen.texts.contains("inside 1") && screen.texts.contains("open 1"))
+        screen.send("onTap", toNamed: "Back")
+        #expect(!screen.texts.contains("inside 1"))
+    }
+    @Test func olderLinksFollowTheirBinding() {
+        struct Page: View {
+            @State var chosen: String?
+            var body: some View {
+                NavigationView {
+                    VStack {
+                        Button("b \(chosen ?? "-")") { chosen = "b" }
+                        NavigationLink("a", tag: "a", selection: $chosen) { Text(verbatim: "page a") }
+                        NavigationLink(destination: Text(verbatim: "page b"), tag: "b", selection: $chosen) { Text(verbatim: "to b") }
+                    }
+                }
+            }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        screen.send("onTap", to: "a")
+        #expect(screen.texts.contains("page a") && screen.texts.contains("b a"))
+        screen.send("onTap", toNamed: "Back")
+        #expect(screen.texts.contains("b -"))
+        screen.send("onTap", to: "b -")
+        #expect(screen.texts.contains("page b") && !screen.texts.contains("page a"))
+    }
+    @Test func aPathIsStoredWithTheTypesOfItsValues() throws {
+        var path = NavigationPath()
+        path.append("text")
+        path.append(5)
+        let data = try JSONEncoder().encode(path.codable!), read = NavigationPath(try JSONDecoder().decode(NavigationPath.CodableRepresentation.self, from: data))
+        #expect(read == path && read.count == 2)
+        struct Plain: Hashable {}
+        path.append(Plain())
+        #expect(path.codable == nil && path.count == 3)
+        path.removeLast(2)
+        #expect(path == NavigationPath(["text"]))
+    }
+    @Test func aPathTakesValuesOfAnyType() {
+        struct Page: View {
+            @State var path = NavigationPath()
+            var body: some View {
+                NavigationStack(path: $path) {
+                    VStack { NavigationLink("number", value: 1); NavigationLink("word", value: "w") }
+                        .navigationDestination(for: Int.self) { Text(verbatim: "number \($0)") }.navigationDestination(for: String.self) { Text(verbatim: "word \($0)") }
+                }
+            }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        screen.send("onTap", to: "word")
+        #expect(screen.texts.contains("word w"))
+    }
+
+    // MARK: Bars
+
+    @Test func aLargeTitleScrollsUnderTheBarAndComesBackInIt() {
+        let screen = Screen(Self.phone) { NavigationStack { ScrollView { Color.red.frame(height: 2000) }.navigationTitle("Title").navigationSubtitle("below") } }
+        let scroll = screen.all.first { $0.name == "scroll" }!
+        #expect(scroll.place.minY == 0 && screen.boxes(.red)[0].minY == 126)
+        #expect(screen.text("Title").height == 34 && screen.texts.filter { $0 == "Title" }.count == 1)
+        screen.session.event(element: scroll.id, name: "onScroll", arguments: #"[{"x":0,"y":200}]"#)
+        screen.session.update()
+        #expect(screen.texts.filter { $0 == "Title" }.count == 2 && screen.all.contains { $0.attributes["value"] as? String == "Title" && $0.place.midY < 30 })
+        screen.session.event(element: scroll.id, name: "onScroll", arguments: #"[{"x":0,"y":10}]"#)
+        screen.session.update()
+        #expect(screen.texts.filter { $0 == "Title" }.count == 1)
+    }
+    @Test func aPageOnAnInlineOneIsInline() {
+        func top(_ mode: ToolbarTitleDisplayMode, _ next: ToolbarTitleDisplayMode) -> CGFloat {
+            Screen(Self.phone) {
+                NavigationStack { Text(verbatim: "root").navigationTitle("root").toolbarTitleDisplayMode(mode).navigationDestination(isPresented: .constant(true)) { Color.red.navigationTitle("page").toolbarTitleDisplayMode(next) } }
+            }.boxes(.red)[0].minY
+        }
+        #expect(top(.inline, .automatic) == 54 && top(.automatic, .automatic) == 106 && top(.automatic, .inline) == 54 && top(.inline, .large) == 106 && top(.inlineLarge, .automatic) == 54)
+    }
+    @Test func buttonsBesideEachOtherShareTheirGlass() {
+        func panes(@ToolbarContentBuilder _ content: @escaping () -> some ToolbarContent) -> [CGRect] { Screen(Self.phone) { NavigationStack { Color.red.toolbar(content: content) } }.panes }
+        let two = panes { ToolbarItem { Button("", systemImage: "plus") {} }; ToolbarItem { Button("", systemImage: "trash") {} } }
+        #expect(two.count == 1 && two[0].width == 88 && two[0].maxX == 384)
+        #expect(panes { ToolbarItem { Button("a") {} }; ToolbarSpacer(.fixed); ToolbarItem { Button("b") {} } }.count == 2)
+        #expect(panes { ToolbarItem { Button("a") {} }; ToolbarItem(placement: .confirmationAction) { Button("b") {} } }.count == 2)
+        #expect(panes { ToolbarItem { Text(verbatim: "a") }.sharedBackgroundVisibility(.hidden) }.isEmpty)
+        let low = panes { ToolbarItemGroup(placement: .bottomBar) { Button("a") {}; Spacer(); Button("b") {} } }
+        #expect(low.count == 2 && low[0].minX == 16 && low[1].maxX == 384 && low[0].midY == 778)
+    }
+    @Test func toolbarsAreMadeOfToolbars() {
+        struct Tools: ToolbarContent {
+            let shows: Bool
+            var body: some ToolbarContent {
+                ToolbarItem(placement: .topBarLeading) { Button("first") {} }
+                if shows { ToolbarItem(placement: .secondaryAction) { Button("hidden") {} } }
+            }
+        }
+        let screen = Screen(Self.phone) { NavigationStack { Color.red.toolbar { Tools(shows: true) } } }
+        #expect(screen.texts.contains("first") && !screen.texts.contains("hidden") && screen.panes.count == 2)
+    }
+    @Test func aBackButtonCanBeHidden() {
+        let screen = Screen(Self.phone) { NavigationStack { Color.red.navigationDestination(isPresented: .constant(true)) { Color.blue.navigationBarBackButtonHidden() } } }
+        #expect(screen.boxes(.blue)[0].minY == 0 && !screen.all.contains { $0.attributes["onDrag"] != nil })
+    }
+    @Test func aTitleWithAMenuOpensIt() {
+        struct Page: View {
+            @State var title = "name"
+            var body: some View { NavigationStack { Color.red.navigationTitle($title).navigationBarTitleDisplayMode(.inline).toolbarTitleMenu { Button("choice") { title = "other" } } } }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        screen.send("onTap", to: "name")
+        #expect(screen.texts.contains("重新命名"))
+        screen.send("onTap", to: "choice")
+        #expect(screen.texts.contains("other") && !screen.texts.contains("choice"))
+        screen.send("onTap", to: "other")
+        screen.send("onTap", to: "重新命名")
+        #expect(screen.all.contains { $0.name == "textfield" && $0.attributes["value"] as? String == "other" })
+    }
+
+    // MARK: Columns
+
+    struct Split: View {
+        @State var chosen: String?
+        var body: some View {
+            NavigationSplitView {
+                List(["a", "b"], id: \.self, selection: $chosen) { Text(verbatim: "row \($0)") }.navigationTitle("side")
+            } detail: { Text(verbatim: "detail \(chosen ?? "-")").navigationTitle("main") }
+        }
+    }
+    @Test func columnsAreBesideEachOtherInAWideWindow() {
+        let screen = Screen(CGSize(width: 1000, height: 800)) { Split() }
+        #expect(screen.texts.contains("row a") && screen.texts.contains("detail -") && screen.text("detail -").minX > 320)
+        screen.send("onTap", to: "row b")
+        #expect(screen.texts.contains("detail b"))
+        screen.send("onTap", toNamed: "边栏")
+        #expect(!screen.texts.contains("row a") && screen.texts.contains("detail b"))
+    }
+    @Test func columnsAreAStackOnAPhone() {
+        let screen = Screen(Self.phone) { Split() }
+        #expect(!screen.texts.contains("detail -"))
+        screen.send("onTap", to: "row b")
+        #expect(screen.texts.contains("detail b"))
+        screen.send("onTap", toNamed: "返回")
+        #expect(!screen.texts.contains("detail b") && screen.texts.contains("row b"))
+    }
+}

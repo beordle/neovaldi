@@ -72,7 +72,7 @@ public struct TabView<SelectionValue: Hashable, Content>: View {
     public var body: some View {
         let selection = selection
         TabStack(selected: AnyHashable(selection.wrappedValue), select: { if let value = $0.base as? SelectionValue { selection.wrappedValue = value } }, content: AnyView(pages))
-            .environment(\.chosenTab, AnyHashable(selection.wrappedValue))
+            .environment(\.chosenTab, AnyHashable(selection.wrappedValue)).environment(\.isInTabs, true)
     }
 }
 extension TabView where Content: View {
@@ -124,7 +124,7 @@ private struct TabItemModifier: PrimitiveModifier {
     override var tabTraits: TabTraits {
         TabTraits(label: { [unowned self] isChosen in
             let label = AnyView(modifier.label), color = isChosen ? AnyShapeStyle(ChosenTabStyle()) : AnyShapeStyle(Color.primary)
-            return side.item(label.labelStyle(TabLabelStyle()).foregroundStyle(color).environment(\.isOnScreen, true), .center, node)
+            return side.item(label.labelStyle(TabLabelStyle()).foregroundStyle(color).environment(\.isOnScreen, true), .center, node, token: isChosen)
         }, badge: modifier.badge)
     }
     override func unmount() { side.unmount() }
@@ -178,7 +178,7 @@ private struct TabStack: ContainerView {
         let environment = node.environment, isAbove = environment.horizontalSizeClass == .regular
         // From the edge of the window: the bar lies partly beside the safe area.
         let window = pass.safeArea?.outer ?? frame, end = isAbove ? max(window.minY, frame.minY - margin / 2) : max(window.maxY - margin, frame.maxY - margin)
-        let taken = chosen.barTraits.hidesTabBar ? 0 : isAbove ? height + margin / 2 : max(frame.maxY - end + height, 0)
+        let taken = chosen.barTraits.hidesTabBar == true ? 0 : isAbove ? height + margin / 2 : max(frame.maxY - end + height, 0)
         let room = CGRect(x: frame.minX, y: frame.minY + (isAbove ? taken : 0), width: frame.width, height: max(frame.height - taken, 0))
         let offered = ProposedViewSize(room.size), size = chosen.measure(offered), around = pass.safeArea
         // The bar floats: a page's background goes on behind it.

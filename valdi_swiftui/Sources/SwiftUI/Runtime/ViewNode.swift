@@ -19,6 +19,8 @@ import Foundation
     let depth: Int
     var environment: EnvironmentValues
     private(set) var isMounted = true
+    /// Counts its evaluations: what was made of its view and its environment is still right while this stays the same.
+    fileprivate(set) var evaluations = 0
 
     init(_ context: _NodeContext) {
         graph = context.graph
@@ -172,6 +174,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
 
     func evaluate(_ node: _ViewNode) {
         dirty[ObjectIdentifier(node)] = nil
+        node.evaluations += 1
         invalidateLayout()
         Self.evaluating.append(node)
         defer { Self.evaluating.removeLast() }
@@ -196,6 +199,12 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     func invalidateLayout() {
         layoutGeneration += 1
         needsLayout = true
+    }
+
+    /// Something is drawn elsewhere or otherwise, while every size stays what it was measured to be.
+    func invalidatePlaces() {
+        needsLayout = true
+        backend.requestUpdate()
     }
 
     func setEditingText(_ isEditing: Bool) {

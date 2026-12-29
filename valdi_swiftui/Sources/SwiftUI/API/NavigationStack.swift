@@ -1,0 +1,168 @@
+import Foundation
+
+/// A page under a bar, and those that were put on it.
+public struct NavigationStack<Data, Root: View>: View {
+    nonisolated(unsafe) let root: Root
+    nonisolated(unsafe) let path: (@MainActor () -> PathAccess)?
+    @State private var own = NavigationPath()
+    @State private var model = StackModel()
+    @Environment(\.outerBack) private var outerBack
+    public var body: some View {
+        BarredView(content: root, path: path?() ?? PathAccess($own), model: model, outerBack: outerBack)
+            .modifier(EnvironmentModifier(value: model) { ($0.stack, $0.columnLink, $0.outerBack) = ($1, nil, nil) })
+    }
+}
+extension NavigationStack where Data == NavigationPath {
+    nonisolated public init(@ViewBuilder root: () -> Root) { (self.root, path) = (root(), nil) }
+    nonisolated public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) {
+        nonisolated(unsafe) let path = path
+        (self.root, self.path) = (root(), { PathAccess(path) })
+    }
+}
+extension NavigationStack where Data: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, Data.Element: Hashable {
+    nonisolated public init(path: Binding<Data>, @ViewBuilder root: () -> Root) {
+        nonisolated(unsafe) let path = path
+        (self.root, self.path) = (root(), { PathAccess(path) })
+    }
+}
+
+/// What links tell the stack that they are in.
+@MainActor final class StackModel {
+    /// A page that a link brings itself, on top of the page of the `depth`th value of the path.
+    struct Pushed {
+        let id: ObjectIdentifier
+        let depth: Int
+        var view: any View
+        var version = 0
+        var gone: () -> Void
+    }
+    var pushed: [Pushed] = []
+    var path: PathAccess?
+    weak var item: LayoutItem?
+    nonisolated init() {}
+
+    func push(_ value: any Hashable) { withAnimation(.push) { _ = path?.append(value) } }
+    func push(_ id: ObjectIdentifier, _ view: any View, gone: @escaping () -> Void) {
+        guard !isPushed(id) else { return }
+        pushed.append(Pushed(id: id, depth: path?.values.count ?? 0, view: view, gone: gone))
+        changed()
+    }
+    func isPushed(_ id: ObjectIdentifier) -> Bool { pushed.contains { $0.id == id } }
+    /// The link was made anew: so is its page.
+    func update(_ id: ObjectIdentifier, _ view: any View, gone: @escaping () -> Void) {
+        guard let index = pushed.firstIndex(where: { $0.id == id }) else { return }
+        pushed[index].view = view
+        pushed[index].version += 1
+        pushed[index].gone = gone
+    }
+    func pop(_ id: ObjectIdentifier) {
+        guard let index = pushed.firstIndex(where: { $0.id == id }) else { return }
+        pushed.remove(at: index)
+        changed()
+    }
+    private func changed() {
+        guard let graph = item?.graph else { return }
+        if graph.animation == nil { graph.animation = .push }
+        graph.invalidateLayout()
+        graph.backend.requestUpdate()
+    }
+}
+extension Animation { static let push = Animation.snappy(duration: 0.35) }
+
+private enum StackKey: EnvironmentKey { static var defaultValue: StackModel? { nil } }
+private enum OuterBackKey: EnvironmentKey { static var defaultValue: (() -> Void)? { nil } }
+private enum IsPresentedKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// The stack that a link puts its page on.
+    var stack: StackModel? { get { self[StackKey.self] } set { self[StackKey.self] = newValue } }
+    /// How to leave the page that a whole stack stands on.
+    var outerBack: (() -> Void)? { get { self[OuterBackKey.self] } set { self[OuterBackKey.self] = newValue } }
+    /// Whether the view is in something that was put over other views, and can be dismissed.
+    public internal(set) var isPresented: Bool { get { self[IsPresentedKey.self] } set { self[IsPresentedKey.self] = newValue } }
+}
+
+extension View {
+    /// How the page of a value looks, for the stack that this view is in.
+    nonisolated public func navigationDestination<D: Hashable, C: View>(for data: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View {
+        modifier(DestinationMaker { value in (value as? D).map { destination($0) } })
+    }
+    /// A page over this one in the navigation stack that it is in.
+    nonisolated public func navigationDestination<V: View>(isPresented: Binding<Bool>, @ViewBuilder destination: () -> V) -> some View {
+        modifier(DestinationModifier(isPresented: isPresented, page: isPresented.wrappedValue ? destination() : nil))
+    }
+    nonisolated public func navigationDestination<D: Hashable, C: View>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> C) -> some View {
+        let isPresented = Binding<Bool>(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
+        return modifier(DestinationModifier(isPresented: isPresented, page: item.wrappedValue.map { destination($0).id($0) }))
+    }
+}
+private struct DestinationMaker: PrimitiveModifier {
+    nonisolated(unsafe) let make: (Any) -> (any View)?
+    nonisolated init(_ make: @escaping (Any) -> (any View)?) { self.make = make }
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { DestinationMakerItem(self, inner, node) }
+}
+@MainActor private final class DestinationMakerItem: ModifierItem<DestinationMaker> {
+    override var barTraits: BarTraits {
+        var traits = inner.barTraits
+        traits.destinations.append(.init(owner: node, make: modifier.make))
+        return traits
+    }
+}
+struct DestinationModifier: PrimitiveModifier {
+    let isPresented: Binding<Bool>
+    nonisolated(unsafe) let page: (any View)?
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { DestinationItem(self, inner, node) }
+}
+@MainActor private final class DestinationItem: ModifierItem<DestinationModifier> {
+    private var side: SideView?
+    override var barTraits: BarTraits {
+        var traits = inner.barTraits
+        guard let page = modifier.page else {
+            side?.unmount()
+            side = nil
+            return traits
+        }
+        if side == nil { side = SideView() }
+        let back = { [isPresented = modifier.isPresented] in withAnimation(.push) { isPresented.wrappedValue = false } }
+        traits.next = traits.next ?? (side!.item(AnyView(page).modifier(PageEnvironment(back: back)), .center, node), back)
+        return traits
+    }
+    override func unmount() { side?.unmount() }
+}
+/// What a page knows about how it came.
+struct PageEnvironment: PrimitiveModifier {
+    let back: () -> Void
+    var hasItem: Bool { false }
+    func environment(_ outer: EnvironmentValues) -> EnvironmentValues {
+        var values = outer
+        values.dismiss = DismissAction(action: back)
+        (values.isPresented, values.outerBack, values.isInForm) = (true, back, false)
+        return values
+    }
+}
+
+/// As older code calls it.
+public struct NavigationView<Content: View>: View {
+    nonisolated(unsafe) let content: Content
+    nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    @Environment(\.stacksNavigation) private var stacks
+    @Environment(\.horizontalSizeClass) private var width
+    public var body: some View {
+        // Two views are the columns of a wide window; a narrow one shows the first.
+        let columns = (content as? any ManyViews)?.views ?? []
+        if columns.count > 1, !stacks, width == .regular {
+            NavigationSplitView { AnyView(anyView: columns[0]) } detail: { AnyView(anyView: columns[1]) }
+        } else if columns.count > 1 { NavigationStack { AnyView(anyView: columns[0]) } } else { NavigationStack { content } }
+    }
+}
+extension AnyView { init(anyView: any View) { view = anyView } }
+
+public protocol NavigationViewStyle { var _stacks: Bool { get } }
+public struct DefaultNavigationViewStyle: NavigationViewStyle { nonisolated public init() {}; public var _stacks: Bool { false } }
+public struct StackNavigationViewStyle: NavigationViewStyle { nonisolated public init() {}; public var _stacks: Bool { true } }
+public struct ColumnNavigationViewStyle: NavigationViewStyle { nonisolated init() {}; public var _stacks: Bool { false } }
+extension NavigationViewStyle where Self == DefaultNavigationViewStyle { nonisolated public static var automatic: DefaultNavigationViewStyle { DefaultNavigationViewStyle() } }
+extension NavigationViewStyle where Self == StackNavigationViewStyle { nonisolated public static var stack: StackNavigationViewStyle { StackNavigationViewStyle() } }
+extension NavigationViewStyle where Self == ColumnNavigationViewStyle { nonisolated public static var columns: ColumnNavigationViewStyle { ColumnNavigationViewStyle() } }
+private enum StacksNavigationKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { fileprivate var stacksNavigation: Bool { get { self[StacksNavigationKey.self] } set { self[StacksNavigationKey.self] = newValue } } }
+extension View { nonisolated public func navigationViewStyle<S: NavigationViewStyle>(_ style: S) -> some View { environment(\.stacksNavigation, style._stacks) } }

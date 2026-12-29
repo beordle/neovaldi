@@ -71,7 +71,13 @@ import Foundation
 struct SafeArea { var inner, outer: CGRect }
 
 /// Where the views with an identity lie in what a scroll view scrolls.
-@MainActor final class ScrollPlaces { var places: [AnyHashable: CGRect] = [:] }
+@MainActor final class ScrollPlaces {
+    var places: [AnyHashable: CGRect] = [:]
+    /// Those that it comes to rest at, where some view says so.
+    var targets: [AnyHashable] = []
+    /// Views that want to know how much of them can be seen.
+    var watched: [(place: CGRect, tell: (Double) -> Void)] = []
+}
 
 /// The elements of a layout, gathered from the root down.
 struct RenderPass {
@@ -79,10 +85,13 @@ struct RenderPass {
     /// Both in the coordinates of this pass.
     var safeArea: SafeArea?
     var scroll: (places: ScrollPlaces, origin: CGPoint)?
+    /// The bar that the page is under, until something that scrolls has taken it up.
+    var underBar: UnderBar?
 
     mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:],
                       handlers: [String: Element.Handler] = [:], entering: [String: AttributeValue] = [:], children: (inout RenderPass) -> Void = { _ in }) {
         var inside = RenderPass()
+        inside.underBar = underBar
         if let safeArea {
             inside.safeArea = SafeArea(inner: safeArea.inner.offsetBy(dx: -frame.minX, dy: -frame.minY), outer: safeArea.outer.offsetBy(dx: -frame.minX, dy: -frame.minY))
         }
