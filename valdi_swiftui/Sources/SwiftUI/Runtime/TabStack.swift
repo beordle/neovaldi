@@ -205,7 +205,7 @@ struct TabStack<Content: View>: ContainerView {
         var attributes: [String: AttributeValue] = ["borderRadius": .number(Double(place.height / 2)), "squircleN": .number(2), "accessibilityCategory": .string("button"), "accessibilityStateSelected": .bool(look == .chosenIcon)]
         // Its title is not drawn, but told.
         if let name = item.tabTraits.name { attributes["accessibilityLabel"] = .string(name) }
-        pass.add(item.elementID("tab"), "LiquidGlassView", place, glass.attributes.merging(attributes) { $1 }, handlers: ["onTap": { _ in act() }]) {
+        pass.add(item.elementID("tab pane"), "LiquidGlassView", place, glass.attributes.merging(attributes) { $1 }, handlers: ["onTap": { _ in act() }]) {
             let offered = ProposedViewSize(place.size), label = label?(look), size = label?.measure(offered) ?? .zero
             label?.render(CGRect(x: (place.width - size.width) / 2, y: (place.height - size.height) / 2, width: size.width, height: size.height), offered, &$0)
         }

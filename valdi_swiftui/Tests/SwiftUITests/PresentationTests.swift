@@ -71,8 +71,8 @@ import Testing
     @Test func anAlertWithoutButtonsHasOne() {
         struct Parent: View { @State var shows = true; var body: some View { Text(verbatim: "x").alert("Done", isPresented: $shows) {} } }
         let screen = Screen { Parent() }
-        #expect(screen.texts == ["x", "Done", "OK"])
-        screen.send("onTap", to: "OK")
+        #expect(screen.texts == ["x", "Done", "好"])
+        screen.send("onTap", to: "好")
         #expect(screen.texts == ["x"])
     }
 

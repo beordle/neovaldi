@@ -139,7 +139,7 @@ import Foundation
         let gap = BarEntry(placement: .bottomBar, kind: .space(.flexible), hasPane: false, parts: [])
         return rest.prefix(rest.count / 2) + [gap] + status + [gap] + rest.dropFirst(rest.count / 2)
     }
-    private var hasLowSearch: Bool { searchPlace == .bottom && !(graph.isEditingText && traits.search?.isSearching != true) }
+    private var hasLowSearch: Bool { searchPlace == .bottom && !(graph.isEditingText && !graph.isEditingSearch) }
     var bottom: CGFloat { hasLowSearch ? row + max(traits.search!.height - SearchTraits.height, 0) + 8 : low.isEmpty ? 0 : row }
     private var glass: GlassPaint {
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { fatalError("Glass is glass") }

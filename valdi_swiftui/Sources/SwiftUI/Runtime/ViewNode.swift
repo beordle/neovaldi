@@ -156,11 +156,16 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     var presented: [PresentedItem] = []
     /// Whether a page that was just laid out has its search field where the tab bar would be.
     var hasLowSearch = false
+    /// The element that was tapped last, and where it was: what is presented comes from there.
+    var lastTouch: (element: UInt32, place: CGRect)?
     var isWindowCovered: Bool {
-        presented.contains { if case .menu = $0.presentation.kind { false } else { true } }
+        presented.contains { if case .menu = $0.presentation.kind { false } else { !$0.letsThrough } }
     }
     /// Whether a text field has the focus.
-    private(set) var isEditingText = false
+    var isEditingText: Bool { editing?.isMounted == true }
+    /// Whether that is one that searches.
+    var isEditingSearch: Bool { editing?.environment.isSearchField == true }
+    private weak var editing: _ViewNode?
     private var afterUpdate: [() -> Void] = []
     private var lastElement: UInt32 = 0
 
@@ -209,9 +214,9 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         backend.requestUpdate()
     }
 
-    func setEditingText(_ isEditing: Bool) {
-        guard isEditing != isEditingText else { return }
-        isEditingText = isEditing
+    func setEditingText(_ isEditing: Bool, in field: _ViewNode) {
+        guard isEditing ? editing !== field : editing === field else { return }
+        editing = isEditing ? field : nil
         invalidateLayout()
         backend.requestUpdate()
     }

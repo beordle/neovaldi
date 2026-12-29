@@ -69,7 +69,7 @@ import Testing
         let screen = Screen { ScrollView { ScrollView(.horizontal) { Text(verbatim: "a") } }.scrollDisabled(true).scrollIndicators(.hidden).scrollClipDisabled().scrollBounceBehavior(.basedOnSize) }
         let all = screen.all.filter { $0.name == "scroll" }
         #expect(all[0].attributes["scrollEnabled"] as? Bool == false && all[1].attributes["scrollEnabled"] as? Bool == false)
-        #expect(all[0].attributes["slowClipping"] as? Bool == false && all[1].attributes["slowClipping"] == nil)
+        #expect(all[0].attributes["slowClipping"] as? Bool == false && all[1].attributes["slowClipping"] as? Bool == false)
         #expect(all[0].attributes["bouncesVerticalWithSmallContent"] as? Bool == false)
     }
     @Test func anAnchorSaysWhereItBegins() {

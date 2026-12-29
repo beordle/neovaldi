@@ -349,7 +349,7 @@ struct SectionStack<Content: View>: ContainerView {
 }
 extension Element {
     /// What a tap on the first button in it does.
-    fileprivate var firstTap: Handler? { handlers["onTap"] ?? children.lazy.compactMap(\.firstTap).first }
+    var firstTap: Handler? { handlers["onTap"] ?? children.lazy.compactMap(\.firstTap).first }
 }
 extension ShapeStyle {
     /// Its color, for an attribute that takes nothing else.

@@ -124,14 +124,14 @@ private struct SidebarToggle: ViewModifier {
 }
 
 /// One column, for which the window ends where the column does.
-private struct SplitColumn<Content: View>: View {
+struct SplitColumn<Content: View>: View {
     var width: CGFloat?
     let isGlass: Bool
     @ViewBuilder let content: Content
     var body: some View {
         if isGlass {
             // The sidebar is a pane that floats over what is beside it.
-            content.padding(.vertical, 8).modifier(ColumnModifier(width: width, isGlass: true))
+            content.environment(\.isInGlassColumn, true).padding(.vertical, 8).modifier(ColumnModifier(width: width, isGlass: true))
         } else { content.modifier(ColumnModifier(width: width, isGlass: false)) }
     }
 }

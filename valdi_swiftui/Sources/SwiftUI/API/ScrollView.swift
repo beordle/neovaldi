@@ -101,7 +101,8 @@ public struct ScrollView<Content: View>: ContainerView {
         attributes["showsHorizontalScrollIndicator"] = .bool(node.view.showsIndicators ?? settings.horizontalIndicators.shows)
         let after = isVertical ? trail.height : trail.width
         if after > 0 { attributes["scrollIndicatorEndInset"] = .number(Double(after)) }
-        if !settings.isEnabled { attributes["scrollEnabled"] = .bool(false) }
+        // In a sheet that is to grow first, the finger moves the sheet.
+        if !settings.isEnabled || isVertical && node.environment.sheet?.growsFirst == true { attributes["scrollEnabled"] = .bool(false) }
         for (name, bounce) in [("bouncesVerticalWithSmallContent", isVertical ? settings.verticalBounce : .automatic), ("bouncesHorizontalWithSmallContent", isVertical ? .automatic : settings.horizontalBounce)] where bounce != .automatic {
             attributes[name] = .bool(bounce == .always)
         }
