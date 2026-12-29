@@ -29,6 +29,29 @@ import Testing
         #expect(log.lines.first.flatMap(Int.init)! > 40 && log.lines.last == "49")
     }
 
+    @Observable final class Rows { var ids = [1, 2, 3]; var isOther = false }
+    /// The bar of a page asks the rows what they say of it before they are laid out anew.
+    @Test func aBarAsksOnlyTheRowsThatThereAre() {
+        struct Page: View {
+            let model: Rows
+            var body: some View {
+                NavigationStack { ScrollView { LazyVStack { ForEach(model.ids, id: \.self) { id in
+                    if model.isOther { HStack { Text(verbatim: "other \(id)") }.navigationTitle("other") } else { VStack { Text(verbatim: "row \(id)") }.navigationTitle("rows") }
+                } } } }
+            }
+        }
+        let model = Rows(), screen = Screen(CGSize(width: 300, height: 600)) { Page(model: model) }
+        #expect(screen.texts.contains("rows"))
+        model.ids = [4, 5]
+        screen.session.update()
+        #expect(screen.texts.filter { $0.hasPrefix("row ") } == ["row 4", "row 5"])
+        // The rows stay, with something else in them.
+        model.isOther = true
+        screen.session.update()
+        #expect(screen.texts.contains("other") && !screen.texts.contains("rows"))
+        #expect(screen.texts.filter { $0.hasPrefix("other ") } == ["other 4", "other 5"])
+    }
+
     @Test func onlyTheOneThatFitsIsThere() {
         struct Turning: View {
             let log: Log

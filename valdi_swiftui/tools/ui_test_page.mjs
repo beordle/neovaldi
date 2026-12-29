@@ -32,6 +32,8 @@ async function allowServers(page) {
   });
 }
 async function prepare(page) {
+  // Ten calls, as it is otherwise, do not say who began what crashed.
+  await page.addInitScript(() => { Error.stackTraceLimit = 60; });
   watchForACrash(page);
   await allowServers(page);
 }
@@ -40,7 +42,7 @@ let session;
 let crash;
 function watchForACrash(page) {
   crash = new Promise((_, reject) => page.on('console', message => {
-    if (message.text().startsWith('Engine stopped')) reject(new Error(`The app crashed: ${message.text().split('\n', 6).join('\n')}`));
+    if (message.text().startsWith('Engine stopped')) reject(new Error(`The app crashed: ${message.text().split('\n', 60).join('\n')}`));
   }));
   crash.catch(() => {});
 }

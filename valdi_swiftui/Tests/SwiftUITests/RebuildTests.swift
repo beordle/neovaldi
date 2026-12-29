@@ -87,7 +87,11 @@ import Testing
                     .navigationTitle(model.title).toolbar(model.hidesBar ? .hidden : .visible, for: .navigationBar)
                     .toolbar { ToolbarItem(placement: .bottomBar) { if model.isOpen { Button("low") {} } } }
                     .navigationDestination(item: $model.page) { page in
-                        ScrollView { Text(verbatim: "page \(page)").padding().background(.ultraThinMaterial, in: Capsule()) }
+                        ScrollView {
+                            Text(verbatim: "page \(page)").padding().background(.ultraThinMaterial, in: Capsule())
+                            // The bar asks these what they say of it: a row that goes, and what is in one that stays.
+                            LazyVStack { ForEach(model.rows) { row in if row.isOn { HStack { Text(verbatim: row.name) }.navigationTitle(row.name) } else { VStack { Text(verbatim: row.name) } } } }
+                        }
                             .background(LinearGradient(colors: [.red, .blue], startPoint: .top, endPoint: .bottom)).toolbar(page == 1 ? .hidden : .visible, for: .tabBar)
                     }
                 }
