@@ -79,8 +79,7 @@ import UniformTypeIdentifiers
             screen.session.update()
             return (screen.all.first { $0.id == row }?.attributes["contentOffsetX"] as? NSNumber)?.doubleValue
         }
-        #expect(letGo(at: 100) == nil)
-        let open = letGo(at: 60) ?? 0
+        let open = letGo(at: 100) ?? 0
         #expect(open > 70)
         let again = letGo(at: 60) ?? 0
         #expect(again != open && abs(again - open) < 0.1)

@@ -50,53 +50,38 @@ struct SectionPiece {
     var values = ContainerValues()
 }
 
-/// One view for each element, told apart by the elements' identities. In a lazy container a view is made when it comes in sight,
-/// and stays from then on, with its state.
-final class ForEachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>: _TypedNode<ForEach<Data, ID, Content>> {
-    private struct Slot {
-        let key: AnyHashable
-        let element: Data.Element
-        var node: _TypedNode<IdentifiedContent<Content>>?
-    }
-    private var slots: [Slot] = []
+/// What stands around the items of a place: the same for as long as what is in it is there.
+@MainActor final class Shells<Shell: LayoutItem> {
+    private(set) var all: [ObjectIdentifier: Shell] = [:]
+    private let make: (LayoutItem) -> Shell
+    init(_ make: @escaping (LayoutItem) -> Shell) { self.make = make }
 
-    override init(_ view: ForEach<Data, ID, Content>, _ context: _NodeContext) {
-        super.init(view, context)
-        graph.evaluate(self)
+    private func shell(_ item: LayoutItem, _ update: (Shell) -> Void) -> Shell {
+        let shell = all[ObjectIdentifier(item)] ?? make(item)
+        all[ObjectIdentifier(item)] = shell
+        update(shell)
+        return shell
     }
-
-    override func evaluate() {
-        var kept: [AnyHashable: _TypedNode<IdentifiedContent<Content>>] = [:]
-        for slot in slots { kept[slot.key] = slot.node }
-        let waits = isMadeLazily
-        slots = view.data.map { element in
-            let key = AnyHashable(view.id(element))
-            // Two of the same identity: the second has no node of its own to keep, and is made anew.
-            guard let node = kept.removeValue(forKey: key) else { return Slot(key: key, element: element, node: waits ? nil : make(key, element)) }
-            node.update(IdentifiedContent(id: key, content: view.content(element)), environment)
-            return Slot(key: key, element: element, node: node)
+    func around(_ items: [LayoutItem], _ update: (Shell) -> Void = { _ in }) -> [LayoutItem] {
+        let shells = items.map { shell($0, update) }
+        if all.count > shells.count { keep(items.map { ObjectIdentifier($0) }) }
+        return shells
+    }
+    func around(_ pieces: [Piece], _ update: @escaping (Shell) -> Void = { _ in }) -> [Piece] {
+        var used: [ObjectIdentifier] = []
+        let shells = pieces.map { piece in
+            piece.map { item in
+                used.append(ObjectIdentifier(item))
+                return shell(item, update)
+            } later: { [unowned self] in shell($0, update) }
         }
-        kept.values.forEach { $0.unmount() }
+        if all.count > used.count { keep(used) }
+        return shells
     }
-    private func make(_ key: AnyHashable, _ element: Data.Element) -> _TypedNode<IdentifiedContent<Content>> {
-        IdentifiedContent._makeNode(IdentifiedContent(id: key, content: view.content(element)), _NodeContext(graph: graph, parent: self, environment: environment))
+    private func keep(_ used: [ObjectIdentifier]) {
+        let used = Set(used)
+        all = all.filter { used.contains($0.key) }
     }
-    /// In the middle of a layout. What the content reads, this depends on as if it had been there from the start.
-    private func node(at index: Int) -> _ViewNode {
-        if let node = slots[index].node { return node }
-        let node = graph.make { graph.track(self) { make(slots[index].key, slots[index].element) } }
-        slots[index].node = node
-        return node
-    }
-
-    override var items: [LayoutItem] { slots.indices.flatMap { node(at: $0).items } }
-    override var pieces: [Piece] {
-        if !isMadeLazily { return slots.indices.flatMap { node(at: $0).pieces } }
-        return slots.enumerated().map { index, slot in
-            .unmade(Piece.Unmade(id: slot.key, family: ObjectIdentifier(self), isMade: slot.node != nil) { [unowned self] in node(at: index).pieces })
-        }
-    }
-    override var children: [_ViewNode] { slots.compactMap(\.node) }
 }
 
 /// What is sized by the thing around it that shows it: a scroll view, a page, the window.

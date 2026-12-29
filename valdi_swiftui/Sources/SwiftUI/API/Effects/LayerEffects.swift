@@ -13,10 +13,15 @@ extension LayoutItem {
     /// Puts `content`, whose corner is the origin of its pass, into `frame` with an effect.
     final func draw(_ effect: LayerEffect, _ frame: CGRect, _ environment: EnvironmentValues, _ pass: inout RenderPass, purpose: String = "view", _ content: (inout RenderPass) -> Void) {
         func add(_ attributes: [String: AttributeValue]) { pass.add(elementID(purpose), "view", frame, attributes, children: content) }
-        /// The engine turns and scales about the middle; about another point, that is a shift more.
-        func shift(_ anchor: UnitPoint, _ x: CGFloat, _ y: CGFloat) -> [String: AttributeValue] {
-            guard anchor != .center else { return [:] }
-            return ["translationX": .number(Double(x)), "translationY": .number(Double(y))]
+        /// The engine turns and scales an element about its middle: about another point, one that reaches as far on all sides of that. So
+        /// it is one movement, also half way.
+        func turn(about anchor: UnitPoint, _ attributes: [String: AttributeValue]) {
+            let width = max(anchor.x, 1 - anchor.x) * 2 * frame.width, height = max(anchor.y, 1 - anchor.y) * 2 * frame.height
+            let around = CGRect(x: frame.minX + anchor.x * frame.width - width / 2, y: frame.minY + anchor.y * frame.height - height / 2, width: width, height: height)
+            pass.add(elementID(purpose), "view", around, attributes) { inside in
+                guard around != frame else { return content(&inside) }
+                inside.add(elementID(purpose + " place"), "view", frame.offsetBy(dx: -around.minX, dy: -around.minY), children: content)
+            }
         }
         func pose(_ pose: Pose) {
             let whole = CGRect(origin: .zero, size: frame.size)
@@ -26,13 +31,8 @@ extension LayoutItem {
         switch effect {
         case .opacity(let value): add(["opacity": .number(value)])
         case .offset(let offset): add(["translationX": .number(Double(offset.width)), "translationY": .number(Double(offset.height))])
-        case .scale(let scale, let anchor):
-            add(shift(anchor, (anchor.x - 0.5) * frame.width * (1 - scale.width), (anchor.y - 0.5) * frame.height * (1 - scale.height))
-                .merging(["scaleX": .number(Double(scale.width)), "scaleY": .number(Double(scale.height))]) { a, _ in a })
-        case .rotation(let angle, let anchor):
-            let x = (anchor.x - 0.5) * frame.width, y = (anchor.y - 0.5) * frame.height
-            let sine = CGFloat(sin(angle.radians)), cosine = CGFloat(cos(angle.radians))
-            add(shift(anchor, x - (x * cosine - y * sine), y - (x * sine + y * cosine)).merging(["rotation": .number(angle.radians)]) { a, _ in a })
+        case .scale(let scale, let anchor): turn(about: anchor, ["scaleX": .number(Double(scale.width)), "scaleY": .number(Double(scale.height))])
+        case .rotation(let angle, let anchor): turn(about: anchor, ["rotation": .number(angle.radians)])
         case .blur(let radius, false): add(radius > 0 ? ["contentBlur": .number(Double(radius) * 2)] : [:])
         case .blur(let radius, true):
             // What the edge takes from outside has no opacity: the rest gives it its color, and it ends where the view does.
@@ -95,7 +95,7 @@ extension View {
 }
 
 /// An effect on where a view is drawn, that depends on the size of it.
-@MainActor @preconcurrency public protocol GeometryEffect: ViewModifier where Body == Never {
+@MainActor @preconcurrency public protocol GeometryEffect: Animatable, ViewModifier where Body == Never {
     nonisolated func effectValue(size: CGSize) -> ProjectionTransform
 }
 extension GeometryEffect {
@@ -108,6 +108,7 @@ extension GeometryEffect {
 public struct _IgnoredByLayoutEffect<Base: GeometryEffect>: GeometryEffect {
     nonisolated(unsafe) var base: Base
     nonisolated public func effectValue(size: CGSize) -> ProjectionTransform { base.effectValue(size: size) }
+    nonisolated public var animatableData: Base.AnimatableData { get { base.animatableData } set { base.animatableData = newValue } }
 }
 /// Reads the state of an effect as a view's is read, and hands what it comes to on.
 @MainActor private final class GeometryEffectNode<V: View, Effect: GeometryEffect>: _TypedNode<ModifiedContent<V, Effect>> {
@@ -120,8 +121,11 @@ public struct _IgnoredByLayoutEffect<Base: GeometryEffect>: GeometryEffect {
     override var items: [LayoutItem] { child?.items ?? [] }
     override var children: [_ViewNode] { child.map { [$0] } ?? [] }
     override func evaluate() {
-        properties.install(in: &view.modifier, of: self)
-        let effect = view.modifier, inner = view.content.modifier(SizedEffectModifier { size in [.transform(effect.effectValue(size: size))] })
+        let effect = reading {
+            properties.install(in: &view.modifier, of: self)
+            return view.modifier
+        }
+        let inner = view.content.modifier(SizedEffectModifier { size in [.transform(effect.effectValue(size: size))] })
         if let child { child.update(inner, environment) } else { child = ModifiedContent._makeNode(inner, _NodeContext(graph: graph, parent: self, environment: environment)) }
     }
     override func unmount() {
@@ -143,7 +147,7 @@ struct SizedEffectModifier: PrimitiveModifier {
 // MARK: Visual effects
 
 /// What may be done to a view once it is known where it lies: nothing that would lay it out anew.
-public protocol VisualEffect: Sendable {
+public protocol VisualEffect: Animatable, Sendable {
     var _effects: [_VisualEffectPart] { get }
 }
 public struct _VisualEffectPart: Sendable { let effect: LayerEffect }

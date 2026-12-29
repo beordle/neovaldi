@@ -8,7 +8,6 @@ extension SharePreview where Image == Never, Icon == Never {
     @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S) { self.init(Text(title)) }
 }
-extension Never: Transferable { public var _shared: _SharedItem { fatalError() } }
 
 /// Opens the system's share sheet. It takes files: a file goes as it is, and links and texts as one document, which begins with
 /// the message and is called by the subject.
@@ -26,14 +25,21 @@ public struct ShareLink<Data: RandomAccessCollection, PreviewImage: Transferable
     private func share() {
         var lines: [String] = [], title = subject?.text
         for item in items {
-            switch item._shared {
-            case .file(let file): files?.backend.handOver(file, shares: true)
-            case .link(let link):
+            switch item {
+            case let file as URL where file.isFileURL: files?.backend.handOver(file, shares: true)
+            case let link as URL:
                 lines.append(link.absoluteString)
                 title = title ?? preview?(item).title ?? link.host
-            case .text(let text):
+            case let text as String:
                 lines.append(text)
                 title = title ?? preview?(item).title
+            default:
+                // An item of the app's becomes the file that it says it is.
+                _ = Task { [files] in
+                    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try await files?.backend.handOver(item.export(to: folder, contentType: nil), shares: true)
+                }
             }
         }
         guard !lines.isEmpty else { return }

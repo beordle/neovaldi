@@ -44,7 +44,7 @@ public struct FillStyle: Equatable, Sendable {
     }
 }
 
-public protocol Shape: View, Sendable {
+nonisolated public protocol Shape: View, Animatable, Sendable {
     nonisolated func path(in rect: CGRect) -> Path
     nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize
 }
@@ -52,8 +52,8 @@ extension Shape {
     nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions() }
     public var body: _ShapeView<Self, ForegroundStyle> { _ShapeView(shape: self, style: ForegroundStyle()) }
 
-    nonisolated public func trim(from startFraction: CGFloat = 0, to endFraction: CGFloat = 1) -> some Shape { PathShape(shape: self) { $0.trimmedPath(from: startFraction, to: endFraction) } }
-    nonisolated public func stroke(style: StrokeStyle) -> some Shape { PathShape(shape: self) { $0.strokedPath(style) } }
+    nonisolated public func trim(from startFraction: CGFloat = 0, to endFraction: CGFloat = 1) -> some Shape { TrimmedShape(shape: self, start: startFraction, end: endFraction) }
+    nonisolated public func stroke(style: StrokeStyle) -> some Shape { StrokedShape(shape: self, style: style) }
     nonisolated public func stroke(lineWidth: CGFloat = 1) -> some Shape { stroke(style: StrokeStyle(lineWidth: lineWidth)) }
 
     nonisolated public func offset(_ offset: CGSize) -> OffsetShape<Self> { OffsetShape(shape: self, offset: offset) }
@@ -82,30 +82,36 @@ extension Shape {
 extension Path: Shape { nonisolated public func path(in rect: CGRect) -> Path { self } }
 
 public struct AnyShape: Shape {
-    let shape: any Shape
+    var shape: any Shape
     nonisolated public init<S: Shape>(_ shape: S) { self.shape = (shape as? AnyShape)?.shape ?? shape }
     nonisolated public func path(in rect: CGRect) -> Path { shape.path(in: rect) }
     nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { shape.sizeThatFits(proposal) }
 }
 
 /// What is made of another shape's path.
-struct PathShape<S: Shape>: Shape {
-    let shape: S
-    let change: @Sendable (Path) -> Path
-    nonisolated func path(in rect: CGRect) -> Path { change(shape.path(in: rect)) }
+struct TrimmedShape<S: Shape>: Shape {
+    var shape: S
+    var start, end: CGFloat
+    nonisolated func path(in rect: CGRect) -> Path { shape.path(in: rect).trimmedPath(from: start, to: end) }
+    nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { shape.sizeThatFits(proposal) }
+}
+struct StrokedShape<S: Shape>: Shape {
+    var shape: S
+    var style: StrokeStyle
+    nonisolated func path(in rect: CGRect) -> Path { shape.path(in: rect).strokedPath(style) }
     nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { shape.sizeThatFits(proposal) }
 }
 struct CombinedShape<One: Shape, Other: Shape>: Shape {
-    let one: One
-    let other: Other
+    var one: One
+    var other: Other
     let combine: @Sendable (Path, Path) -> Path
     nonisolated func path(in rect: CGRect) -> Path { combine(one.path(in: rect), other.path(in: rect)) }
     nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { one.sizeThatFits(proposal) }
 }
 struct SizedShape<S: Shape>: Shape {
-    let shape: S
-    let size: CGSize
-    let anchor: UnitPoint
+    var shape: S
+    var size: CGSize
+    var anchor: UnitPoint
     nonisolated func path(in rect: CGRect) -> Path {
         shape.path(in: CGRect(origin: CGPoint(x: rect.minX + (rect.width - size.width) * anchor.x, y: rect.minY + (rect.height - size.height) * anchor.y), size: size))
     }

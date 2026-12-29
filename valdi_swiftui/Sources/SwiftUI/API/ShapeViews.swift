@@ -100,6 +100,26 @@ public struct _ShapeView<Content: Shape, Style: ShapeStyle>: ShapeView {
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { LeafNode(view, context) { ShapeItem($0) } }
 }
 
+/// A line that stays as it is: at most how wide it is and where it ends change, which are attributes that the engine moves.
+private protocol SteadyLine { nonisolated func isSteady(since old: Any) -> Bool }
+extension TrimmedShape: SteadyLine { nonisolated fileprivate func isSteady(since old: Any) -> Bool { (old as? Self)?.shape.animatableData == shape.animatableData } }
+private protocol EvenLine { nonisolated func isMovedByAttributes(from old: Any) -> Bool }
+extension StrokedShape: EvenLine {
+    nonisolated fileprivate func isMovedByAttributes(from old: Any) -> Bool {
+        // One that the engine would draw otherwise than it is meant is drawn here, as an area.
+        func isLeftToTheEngine(_ style: StrokeStyle) -> Bool { style.dash.isEmpty && (style.lineWidth <= 1.5 || style.lineCap == .round && style.lineJoin == .round) }
+        guard let old = old as? Self, isLeftToTheEngine(style), isLeftToTheEngine(old.style) else { return false }
+        return (shape as? any SteadyLine)?.isSteady(since: old.shape) ?? (shape.animatableData == old.shape.animatableData)
+    }
+}
+extension _ShapeView: MovedByAttributes {
+    /// So is the radius of a box.
+    func isMovedByAttributes(from old: _ShapeView) -> Bool {
+        if let line = shape as? any EvenLine { return style is Color && line.isMovedByAttributes(from: old.shape) }
+        return [shape, old.shape].allSatisfy { ($0 as? RoundedRectangle).map { $0.cornerSize.width == $0.cornerSize.height } ?? false }
+    }
+}
+
 @MainActor private final class ShapeItem<S: Shape, Style: ShapeStyle>: LayoutItem {
     private unowned let node: LeafNode<_ShapeView<S, Style>>
     init(_ node: LeafNode<_ShapeView<S, Style>>) {

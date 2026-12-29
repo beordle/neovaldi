@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import SwiftUI
@@ -142,6 +143,37 @@ import Testing
         screen.session.update()
         #expect(name("input") == "new")
         #expect(log.lines.filter { $0 == "appears" }.count == 1, "What is only read does not appear")
+    }
+    @Test func aLabelDoesEachThingOnce() {
+        struct Badge: View {
+            let subject: PassthroughSubject<Int, Never>, words: Words, log: Log
+            var body: some View {
+                Text(verbatim: words.text).onAppear { log.lines.append("appears") }.onReceive(subject) { log.lines.append("hears \($0)") }
+                    .onChange(of: words.text) { log.lines.append("changes") }.onDisappear { log.lines.append("goes") }
+            }
+        }
+        struct Page: View {
+            let badge: Badge
+            @State var isShown = true
+            var body: some View { VStack { if isShown { Toggle(isOn: .constant(true)) { badge } }; Button("hide") { isShown = false } } }
+        }
+        let subject = PassthroughSubject<Int, Never>(), words = Words(), log = Log()
+        let screen = Screen { Page(badge: Badge(subject: subject, words: words, log: log)) }
+        subject.send(1)
+        screen.session.update()
+        words.text = "new"
+        screen.session.update()
+        screen.send("onTap", to: "hide")
+        screen.settle()
+        subject.send(2)
+        #expect(log.lines == ["appears", "hears 1", "changes", "goes"])
+    }
+    @Test func aNameIsInTheLanguageOfItsPlace() {
+        func names<V: View>(_ attribute: String, @ViewBuilder _ view: @escaping (Text) -> V) -> Set<String> {
+            Set(Screen { view(Text(1234.5, format: .number)).environment(\.locale, Locale(identifier: "de_DE")) }.all.compactMap { $0.attributes[attribute] as? String })
+        }
+        #expect(names("accessibilityLabel") { label in Toggle(isOn: .constant(true)) { label } } == ["1.234,5"])
+        #expect(names("placeholder") { label in TextField(text: .constant("")) { label } } == ["1.234,5"])
     }
     @Test func aToggleInAMenuIsARow() {
         let screen = Screen(CGSize(width: 390, height: 700)) { Menu { Toggle("Wrap", isOn: .constant(true)) } label: { Text(verbatim: "Open") }.toggleStyle(.switch) }

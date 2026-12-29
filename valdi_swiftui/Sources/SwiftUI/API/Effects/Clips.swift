@@ -33,7 +33,7 @@ private struct MaskModifier: PrimitiveModifier {
         let whole = CGRect(origin: .zero, size: frame.size)
         pass.add(elementID("masked"), "view", frame, ["isolated": .bool(true)]) { inside in
             inner.render(whole, proposal, &inside)
-            mask(&inside, whole, "mask") { side.render(modifier.mask, modifier.alignment, node, version: node.evaluations, in: whole, &$0) }
+            mask(&inside, whole, "mask") { side.render(modifier.mask, modifier.alignment, node, in: whole, &$0) }
             // It is not there for a screen reader.
             inside.elements[inside.elements.count - 1].attributes["accessibilityNavigation"] = .string("ignored")
         }

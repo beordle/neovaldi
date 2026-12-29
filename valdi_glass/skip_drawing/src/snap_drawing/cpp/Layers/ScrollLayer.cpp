@@ -343,7 +343,13 @@ void ScrollLayer::onScrollEnded(const Point& contentOffset, const Vector& veloci
     }
 
     if (targetContentOffsetOverride) {
-        setContentOffset(targetContentOffsetOverride.value(), velocity, true);
+        const Point target(clampContentOffsetX(targetContentOffsetOverride->x),
+                           clampContentOffsetY(targetContentOffsetOverride->y));
+        if (target == _contentOffset) {
+            onScrollAnimationEnded();
+        } else {
+            setContentOffset(target, velocity, true);
+        }
     } else {
         setContentOffset(contentOffset, velocity, false);
 
@@ -370,9 +376,13 @@ void ScrollLayer::onScrollEnded(const Point& contentOffset, const Vector& veloci
 
             auto animation = _scroller->fling(contentOffset, cleanVelocity, false);
             addAnimation(getScrollAnimationKey(), animation);
-        } else if (_scroller != nullptr) {
-            _scroller->reset();
+        } else {
+            if (_scroller != nullptr) {
+                _scroller->reset();
+            }
             setContentOffset(Point::make(clampedX, clampedY), Vector::makeEmpty(), false);
+            // Let go at rest: nothing goes on that would tell the end later.
+            onScrollAnimationEnded();
         }
     }
 }

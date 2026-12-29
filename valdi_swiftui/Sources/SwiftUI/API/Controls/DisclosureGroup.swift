@@ -70,7 +70,7 @@ extension View { nonisolated public func disclosureGroupStyle<S: DisclosureGroup
                     Image(systemName: "chevron.right").imageScale(.small).fontWeight(.semibold).foregroundStyle(.tint).rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
             }.buttonStyle(.plain)
-            if isExpanded { configuration.content }
+            if isExpanded { configuration.content.modifier(RowModifier(part: .indent(isInForm ? 20 : 0))) }
         }
     }
 }
