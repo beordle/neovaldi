@@ -666,7 +666,7 @@
         { "name": "src", "type": "u32", "doc": "FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution" },
         { "name": "dst", "type": "u32", "doc": "FrameTarget written or drawn into" },
         { "name": "level", "type": "u32", "doc": "pyramid level written" },
-        { "name": "blur_offset", "type": "f32", "doc": "BlurDown, BlurUp: the offset of the taps. DrawGroup: how many texels the picture spreads, 0 for a sharp one" },
+        { "name": "blur_offset", "type": "f32", "doc": "BlurDown, BlurUp: the offset of the taps. DrawGroup: how many of its texels the picture still spreads, 0 for a sharp one" },
         { "name": "x0", "type": "u32" },
         { "name": "y0", "type": "u32" },
         { "name": "x1", "type": "u32" },

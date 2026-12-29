@@ -2090,6 +2090,20 @@ private:
         return RhiShaderId::GlassBg;
     }
 
+    // The targets that a blur is made in, where captures of the backdrop are made without them.
+    void ensure_smaller_target(FrameTarget target, uint32_t w, uint32_t h) {
+        const auto ensure = [&](RhiTextureHandle& texture, uint32_t shift) {
+            if (!texture) texture = dev_->create_texture(std::max(1u, w >> shift), std::max(1u, h >> shift), scene_fmt_);
+        };
+        switch (target) {
+            case FrameTarget::Half: ensure(rt_half_, 1); break;
+            case FrameTarget::Quarter: ensure(rt_qtr_, 2); break;
+            case FrameTarget::Eighth: ensure(rt_eighth_, 3); break;
+            case FrameTarget::Sixteenth: ensure(rt_sixteenth_, 4); break;
+            default: break;
+        }
+    }
+
     void execute_plan(IRhiCommandEncoder& enc,
                       const GlassScene& scene,
                       TextAtlas& atlas,
@@ -2254,6 +2268,7 @@ private:
                 case FrameStepKind::BlurUp: {
                     end_pass();
                     const RhiTextureHandle src = plan_target(st.src, st.pyramid);
+                    ensure_smaller_target(static_cast<FrameTarget>(st.dst), px_w, px_h);
                     const RhiTextureHandle dst = plan_target(st.dst, st.pyramid);
                     RhiRect rect = rect_of_step(st);
                     if (!rect.valid()) break;

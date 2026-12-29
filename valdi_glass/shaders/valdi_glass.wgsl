@@ -4404,25 +4404,34 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
 @group(0) @binding(4) var t_tex1: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
 
-// The picture of a group, of the same size as what it is put on, texel on texel. It is premultiplied.
-// Out of focus, it is averaged over a disc `blur` texels wide each way: taps on a golden spiral,
-// turned from pixel to pixel so that their pattern does not show, as many as the disc has use for.
-fn group_picture(frag_pos: vec2<f32>, v_uv: vec2<f32>) -> vec4<f32> {
+// The picture of a group, texel on texel of what it is put on, or smaller for a large blur. It is premultiplied.
+// Out of focus, each texel within three standard deviations (`blur` is two) counts as a normal distribution
+// says; one tap between two by two of them reads all four. A distribution wider than the planner leaves to
+// this has its taps further apart, over a picture that is smooth by then.
+fn group_picture(v_uv: vec2<f32>) -> vec4<f32> {
     if (u_group.blur < 0.5) {
         return textureSampleLevel(t_tex0, s_linear, v_uv, 0.0);
     }
-    let texel = 1.0 / vec2<f32>(textureDimensions(t_tex0));
-    let taps = i32(clamp(6.0 + u_group.blur * 3.0, 8.0, 40.0));
-    let turn = 6.2831853 * fract(52.9829189 * fract(dot(frag_pos, vec2<f32>(0.06711056, 0.00583715))));
+    let size = vec2<f32>(textureDimensions(t_tex0));
+    let deviation = 0.5 * u_group.blur;
+    let stride = max(1.0, deviation / 3.0);
+    let fall = -0.5 / (deviation * deviation);
+    let pairs = i32(ceil((3.0 * deviation / stride - 1.0) * 0.5));
+    let at = v_uv * size;
+    let base = floor(at - 0.5) + 0.5;
     var sum = vec4<f32>(0.0);
     var weights = 0.0;
-    for (var i = 0; i < taps; i++) {
-        let r2 = (f32(i) + 0.5) / f32(taps);
-        let angle = f32(i) * 2.3999632 + turn;
-        let at = v_uv + vec2<f32>(cos(angle), sin(angle)) * sqrt(r2) * u_group.blur * texel;
-        let weight = exp(-2.0 * r2);
-        sum += textureSampleLevel(t_tex0, s_linear, at, 0.0) * weight;
-        weights += weight;
+    for (var j = -pairs; j <= pairs; j++) {
+        for (var i = -pairs; i <= pairs; i++) {
+            let first = base + 2.0 * stride * vec2<f32>(f32(i), f32(j)) - 0.5 * (stride - 1.0);
+            let off = first - at;
+            let w0 = exp(fall * off * off);
+            let w1 = exp(fall * (off + 1.0) * (off + 1.0));
+            let both = w0 + w1;
+            let weight = both.x * both.y;
+            sum += textureSampleLevel(t_tex0, s_linear, (first + w1 / both) / size, 0.0) * weight;
+            weights += weight;
+        }
     }
     return sum / weights;
 }
@@ -4441,8 +4450,8 @@ fn display_to_layer(c: vec4<f32>) -> vec4<f32> {
 }
 
 // The picture as it is put on what is beneath: recolored, then faded.
-fn group_color(frag_pos: vec2<f32>, v_uv: vec2<f32>) -> vec4<f32> {
-    let c = group_picture(frag_pos, v_uv);
+fn group_color(v_uv: vec2<f32>) -> vec4<f32> {
+    let c = group_picture(v_uv);
     if (u_group.recolors == 0u) { return c * u_group.opacity; }
     let shown = layer_to_display(c);
     let plain = vec4<f32>(shown.rgb / max(shown.a, 1e-4), shown.a);
@@ -4452,9 +4461,9 @@ fn group_color(frag_pos: vec2<f32>, v_uv: vec2<f32>) -> vec4<f32> {
 }
 
 @fragment
-fn group_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+fn group_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
     color_model = u_group.color_model;
-    return group_color(frag_pos.xy, v_uv);
+    return group_color(v_uv);
 }
 
 fn blend_lum(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.3, 0.59, 0.11)); }
@@ -4531,10 +4540,10 @@ fn blend_onto(mode: u32, d: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
 
 // A group with a blend mode, in place of what is in the target; `t_tex1` is a copy of that.
 @fragment
-fn group_blend_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+fn group_blend_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
     color_model = u_group.color_model;
     let under = textureSampleLevel(t_tex1, s_linear, v_uv, 0.0);
-    let over = group_color(frag_pos.xy, v_uv);
+    let over = group_color(v_uv);
     return display_to_layer(blend_onto(u_group.blend, layer_to_display(under), layer_to_display(over)));
 }
 

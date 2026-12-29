@@ -463,7 +463,7 @@ struct FramePlanStep {
     uint32_t src;                   // [7] FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution
     uint32_t dst;                   // [8] FrameTarget written or drawn into
     uint32_t level;                 // [9] pyramid level written
-    float blur_offset;              // [10] BlurDown, BlurUp: the offset of the taps. DrawGroup: how many texels the picture spreads, 0 for a sharp one
+    float blur_offset;              // [10] BlurDown, BlurUp: the offset of the taps. DrawGroup: how many of its texels the picture still spreads, 0 for a sharp one
     uint32_t x0;                    // [11]
     uint32_t y0;                    // [12]
     uint32_t x1;                    // [13]

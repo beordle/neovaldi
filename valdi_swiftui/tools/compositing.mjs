@@ -18,7 +18,7 @@ if (!args[0]) {
 }
 const scale = 2;
 const browser = await launchBrowser();
-const session = await Session.open(browser, args[0], { width: 393, height: 420, touch: true, scale }, {
+const session = await Session.open(browser, args[0], { width: 393, height: 520, touch: true, scale }, {
   appLaunch: { options: ['--gallery', 'compositing'] },
   prepare: context => (lacksWebGPU ? context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined })) : undefined),
 });
@@ -119,6 +119,28 @@ color('nested', 3, 12, page);
   if (!(hue('blur') < 190 && hue('blur opaque') > 215)) {
     failed += 1;
     console.log(`FAIL  the edge of a blur is ${hue('blur')}, of an opaque one ${hue('blur opaque')}`);
+  }
+}
+// What a normal distribution of `radius` points makes of a white square, along a line through its middle.
+const erf = x => {
+  const t = 1 / (1 + 0.3275911 * Math.abs(x));
+  return Math.sign(x) * (1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x));
+};
+for (const radius of [2, 8, 20]) {
+  const box = boxes[`blur ${radius}`], half = box.w / 2;
+  const share = d => (erf((half - d) / (radius * Math.SQRT2)) + erf((half + d) / (radius * Math.SQRT2))) / 2;
+  let off = 0, step = 0, before;
+  for (let px = -Math.min(half + 24, half + 3 * radius) * scale; px <= 0; px++) {
+    const at = (Math.round((box.y + half) * scale) * width + Math.round((box.x + half) * scale + px)) * channels;
+    const wanted = 255 * (0.1 + 0.9 * share((px + 0.5) / scale) * share(0));
+    off = Math.max(off, Math.abs(pixels[at] - wanted));
+    if (before) step = Math.max(step, Math.abs(pixels[at] - before.found - (wanted - before.wanted)));
+    before = { found: pixels[at], wanted };
+  }
+  if (args.includes('--verbose')) console.log(`blur ${radius}: at most ${off.toFixed(1)} off, ${step.toFixed(1)} from one pixel to the next`);
+  if (!(before && off <= 12 && step <= 3)) {
+    failed += 1;
+    console.log(`FAIL  a blur of ${radius} is ${off.toFixed(1)} off, and ${step.toFixed(1)} from one pixel to the next`);
   }
 }
 for (const log of logs) {

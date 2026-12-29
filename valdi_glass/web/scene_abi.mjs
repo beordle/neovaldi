@@ -455,7 +455,7 @@ export const PlanStep = Object.freeze({
   SRC: 7, // FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution
   DST: 8, // FrameTarget written or drawn into
   LEVEL: 9, // pyramid level written
-  BLUR_OFFSET: 10, // BlurDown, BlurUp: the offset of the taps. DrawGroup: how many texels the picture spreads, 0 for a sharp one
+  BLUR_OFFSET: 10, // BlurDown, BlurUp: the offset of the taps. DrawGroup: how many of its texels the picture still spreads, 0 for a sharp one
   X0: 11,
   Y0: 12,
   X1: 13,

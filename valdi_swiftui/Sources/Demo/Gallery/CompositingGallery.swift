@@ -37,6 +37,12 @@ struct CompositingGallery: View {
                 named("glass", Text("玻璃").frame(width: 84, height: 24).glassEffect().saturation(0))
             }
             .frame(width: 354).padding(.top, 16)
+            HStack(spacing: 50) {
+                ForEach([2, 8, 20], id: \.self) { radius in
+                    Color.white.frame(width: 60, height: 60).blur(radius: CGFloat(radius)).accessibilityElement().accessibilityIdentifier("blur \(radius)")
+                }
+            }
+            .padding(.top, 360)
         }
         .preferredColorScheme(.dark)
     }

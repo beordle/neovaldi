@@ -2861,12 +2861,46 @@ TEST(FramePlan, AGroupThatMeetsAnotherIsDrawnApartAfterIt) {
 TEST(FramePlan, ABlurredGroupIsDrawnAsFarAsItSpreads) {
     GlassScene scene = emptyScene();
     scene.active_layer = CompositorLayer::Content;
-    pushFadedCard(scene, 20, 20, 1.0f, 8.0f);
-    pushFadedCard(scene, 20, 85, 1.0f, 8.0f);
+    pushFadedCard(scene, 20, 20, 1.0f, 4.0f);
+    pushFadedCard(scene, 20, 82, 1.0f, 4.0f);
 
     const Lines plan = planOf(scene);
     EXPECT_EQ(countOf(plan, "clear into Groups"), 2u);
-    EXPECT_EQ(countOf(plan, "draw Groups [9,9 131,81] of group 1 blurred by 8"), 1u);
+    EXPECT_EQ(countOf(plan, "draw Groups [9,9 131,81] of group 1 blurred by 4"), 1u);
+}
+
+// Where the picture of one is put reads around itself, and must not find the other's there.
+TEST(FramePlan, BlurredGroupsThatWouldReadEachOtherAreDrawnApart) {
+    for (const auto& [y, clears] : {std::pair<float, uint32_t>{89.0f, 2u}, {110.0f, 1u}}) {
+        GlassScene scene = emptyScene();
+        scene.active_layer = CompositorLayer::Content;
+        pushFadedCard(scene, 20, 20, 1.0f, 4.0f);
+        pushFadedCard(scene, 20, y, 1.0f, 4.0f);
+        EXPECT_EQ(countOf(planOf(scene), "clear into Groups"), clears) << y;
+    }
+}
+
+// The more a picture spreads the smaller it is made, so that the last blur is a small one; and all of them
+// together are the one that was asked for.
+TEST(FramePlan, ALargeBlurIsMadeOfASmallerPicture) {
+    uint32_t last = 0;
+    for (double spread = 0.5; spread < 200; spread *= 1.1) {
+        const auto blur = FramePlanner::GroupBlur::of(spread);
+        EXPECT_GE(blur.levels, last);
+        last = blur.levels;
+        if (blur.levels < FramePlanner::GroupBlur::kMostLevels) EXPECT_LE(blur.radius, FramePlanner::GroupBlur::kMostRadius);
+        double variance = 0, texel = 1;
+        for (uint32_t l = 0; l < blur.levels; ++l, texel *= 2) variance += 2.0 * texel * texel;
+        variance += blur.radius * blur.radius / 4 * texel * texel;
+        EXPECT_NEAR(variance, spread * spread / 4, 1e-6 * spread * spread);
+    }
+    EXPECT_EQ(4u, last);
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    pushFadedCard(scene, 100, 100, 1.0f, 8.0f);
+    const Lines plan = planOf(scene);
+    EXPECT_EQ(countOf(plan, "down Groups>Half"), 1u);
+    EXPECT_EQ(countOf(plan, "draw Half"), 1u);
 }
 
 // With kept layers a change inside a blurred group shows as far as the blur carries it, and what is
@@ -2879,7 +2913,7 @@ TEST(FramePlan, TheDamageOfABlurredGroupReachesAsFarAsItsBlur) {
         GlassScene scene = emptyScene();
         pushWallpaper(scene);
         scene.active_layer = CompositorLayer::Content;
-        scene.begin_group(1.0f, 8.0f);
+        scene.begin_group(1.0f, 4.0f);
         scene.push_quad(quadAt(20, 20, 300, 300));
         QuadInstance small = quadAt(100, 100, 20, 20);
         small.fill_a = small.fill2_a = alpha;
@@ -2889,8 +2923,8 @@ TEST(FramePlan, TheDamageOfABlurredGroupReachesAsFarAsItsBlur) {
     };
     planOf(planner, sceneWith(1.0f), inputs);
     const Lines plan = planOf(planner, sceneWith(0.5f), inputs);
-    EXPECT_EQ(countOf(plan, "draw Groups [89,89 131,131] of group 1 blurred by 8 into Content"), 1u);
-    EXPECT_EQ(countOf(plan, "clear into Groups in [73,73 147,147]"), 1u);
+    EXPECT_EQ(countOf(plan, "draw Groups [89,89 131,131] of group 1 blurred by 4 into Content"), 1u);
+    EXPECT_EQ(countOf(plan, "clear into Groups in [81,81 139,139]"), 1u);
 }
 
 // With kept layers a group is redrawn where it changed, and only there.
@@ -3101,6 +3135,11 @@ public:
                 case FrameStepKind::BlurUp: {
                     const bool down = static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown;
                     const Picture from = src;
+                    if (s.blur_offset == FramePlanner::GroupBlur::kDownOffset) {
+                        std::fill(dst.px.begin(), dst.px.end(), kNothing);
+                        for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) dst.ref(x, y) = halved(from, x, y);
+                        break;
+                    }
                     const bool level = from.w == dst.w; // Smoothed at its own size.
                     std::fill(dst.px.begin(), dst.px.end(), 7u);
                     const int reach = down ? (s.blur_offset > 2.4f ? 3 : 2) : 4;
@@ -3127,7 +3166,7 @@ public:
                         const Picture& under = _targets[static_cast<uint32_t>(FrameTarget::GroupUnder)];
                         for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) EXPECT_EQ(under.at(x, y), dst.at(x, y));
                     }
-                    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) dst.ref(x, y) = put(look, dst.at(x, y), src.at(x, y));
+                    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) dst.ref(x, y) = put(look, dst.at(x, y), blurred(src, x, y, _w, s.blur_offset));
                     break;
                 }
                 case FrameStepKind::Present: return src;
@@ -3136,6 +3175,37 @@ public:
             }
         }
         return _targets[0];
+    }
+
+    // What a pixel makes of the picture of a group, which may be a smaller one.
+    static uint64_t blurred(const Picture& src, int x, int y, int w, double radius) {
+        if (radius < 0.5) return src.at(x, y);
+        int shift = 0;
+        while (std::max(1, w >> shift) != src.w) ++shift;
+        const int reach = static_cast<int>(1.5 * radius);
+        uint64_t v = 5;
+        bool something = false;
+        for (const int dx : {-reach, 0, reach}) {
+            for (const int dy : {-reach, 0, reach}) {
+                const uint64_t read = src.at((x >> shift) + dx, (y >> shift) + dy);
+                something = something || read != kNothing;
+                v = blend(v, read);
+            }
+        }
+        return something ? v : kNothing;
+    }
+    // A picture half as large, of one that is nothing outside of what was drawn.
+    static uint64_t halved(const Picture& from, int x, int y) {
+        uint64_t v = 3;
+        bool something = false;
+        for (const int dx : {-2, 0, 3}) {
+            for (const int dy : {-2, 0, 3}) {
+                const uint64_t read = from.at(x * 2 + dx, y * 2 + dy);
+                something = something || read != kNothing;
+                v = blend(v, read);
+            }
+        }
+        return something ? v : kNothing;
     }
 
     // A pixel of a group on the one beneath it.
@@ -3186,6 +3256,7 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
     struct Node {
         float x = 0, y = 0, w = 0, h = 0, fill = 0;
         BlendMode blend = BlendMode::Normal;
+        float blur = 0;
         std::vector<Node> inside; // Of a group; a quad has none.
     };
     size_t deep = 0, masks = 0, inPart = 0;
@@ -3193,9 +3264,10 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
         std::mt19937 random(seed);
         const auto upTo = [&random](int n) { return static_cast<int>(random() % static_cast<uint32_t>(n)); };
         const std::function<Node(uint32_t, bool)> grown = [&](uint32_t level, bool mayMask) {
-            Node n{static_cast<float>(upTo(kW) - 10), static_cast<float>(upTo(kH) - 10), 6.0f + upTo(50), 6.0f + upTo(50), 0.1f + 0.001f * upTo(800), BlendMode::Normal, {}};
+            Node n{static_cast<float>(upTo(kW) - 10), static_cast<float>(upTo(kH) - 10), 6.0f + upTo(50), 6.0f + upTo(50), 0.1f + 0.001f * upTo(800), BlendMode::Normal, 0, {}};
             if (level > 4 || upTo(5) > 2) return n;
             const int kind = upTo(4);
+            n.blur = upTo(3) == 0 ? static_cast<float>(3 + upTo(12)) : 0.0f;
             n.blend = kind == 0 ? BlendMode::Multiply : kind == 1 && mayMask ? BlendMode::DestinationIn : BlendMode::Normal;
             for (int i = 1 + upTo(3); i > 0; --i) n.inside.push_back(grown(level + 1, true));
             return n;
@@ -3219,6 +3291,7 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
                 GroupLook look = kPlainGroupLook;
                 look.opacity = n.fill;
                 look.blend = static_cast<uint32_t>(n.blend);
+                look.blur = n.blur;
                 const bool begun = s.begin_group(look);
                 ASSERT_TRUE(begun);
                 deep += s.group_look(s.open_group).level > 1;
@@ -3240,7 +3313,18 @@ TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
                     if (const uint32_t inner = s.group_at(b.group, level); inner != 0) {
                         Picture apart(kW, kH, PlanRunner::kNothing);
                         draw(inner, apart);
-                        for (size_t i = 0; i < into.px.size(); ++i) into.px[i] = PlanRunner::put(s.group_look(inner), into.px[i], apart.px[i]);
+                        const GroupLook look = s.group_look(inner);
+                        const auto blur = FramePlanner::GroupBlur::of(look.blur);
+                        for (uint32_t l = 1; l <= blur.levels; ++l) {
+                            Picture half(std::max(1, kW >> l), std::max(1, kH >> l));
+                            for (int y = 0; y < half.h; ++y) for (int x = 0; x < half.w; ++x) half.ref(x, y) = PlanRunner::halved(apart, x, y);
+                            apart = half;
+                        }
+                        for (int y = 0; y < kH; ++y) {
+                            for (int x = 0; x < kW; ++x) {
+                                into.ref(x, y) = PlanRunner::put(look, into.at(x, y), PlanRunner::blurred(apart, x, y, kW, blur.radius));
+                            }
+                        }
                         continue;
                     }
                     for (uint32_t k = b.offset; k < b.offset + b.count; ++k, ++pushed) {

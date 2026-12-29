@@ -174,6 +174,21 @@ public:
         return (pad + 1u) / 2u + (static_cast<double>(whole) < tap ? whole + 1u : whole) + 1u;
     }
 
+    // How the picture of a group is blurred. The more it spreads the smaller it is made first, with a small
+    // blur each time, so that few texels are left to weigh for each pixel in the end.
+    struct GroupBlur {
+        static constexpr uint32_t kMostLevels = 4; // As small as Sixteenth.
+        static constexpr float kDownOffset = 2.0f;
+        static constexpr double kMostRadius = 4.0;
+        uint32_t levels = 0;  // How many times it is halved.
+        double radius = 0.0;  // Two standard deviations of what is left to do, in texels of what it is then.
+        double reach = 0.0;   // How far a pixel reads, in pixels of the target.
+        // `spread`: two standard deviations in pixels of the target.
+        static GroupBlur of(double spread);
+        // How far around a pixel the picture halved `level` times is read.
+        double reach_into(uint32_t level) const;
+    };
+
     // The same for an upsampling kernel over a source with texels of the target's own size.
     static constexpr uint32_t blur_level_source_pad(uint32_t pad, double offset) { return pad + blur_up_source_pad(0, offset); }
 
@@ -303,7 +318,8 @@ private:
     struct GroupRun {
         size_t first = 0;
         size_t end = 0;
-        PixelRect bounds;
+        PixelRect bounds; // Where it is something.
+        PixelRect read;   // What putting it on what is beneath reads.
     };
     // Of the batches being drawn in order: up to where their groups are in the Groups target of a level, and
     // up to where they have been put on what they are on. The runs are kept for their storage only.

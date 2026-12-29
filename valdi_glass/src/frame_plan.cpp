@@ -571,10 +571,12 @@ size_t group_run_end(const GlassScene& scene, size_t first, size_t end, uint32_t
     return bi;
 }
 
-// How far the blur of a group carries its picture, in pixels of the target.
-double group_spread(const GlassScene& scene, uint32_t group) {
-    return scene.group_look(group).blur * scale_of(scene);
+FramePlanner::GroupBlur group_blur(const GlassScene& scene, uint32_t group) {
+    return FramePlanner::GroupBlur::of(scene.group_look(group).blur * scale_of(scene));
 }
+
+// How far the blur of a group carries its picture, in pixels of the target.
+double group_spread(const GlassScene& scene, uint32_t group) { return group_blur(scene, group).reach; }
 
 // How far the blurs of `group` and of the groups it is in carry what is in it, up to and with the one
 // that is in `level` others.
@@ -595,6 +597,31 @@ FrameTarget groups_target(uint32_t level) {
 }
 
 } // namespace
+
+FramePlanner::GroupBlur FramePlanner::GroupBlur::of(double spread) {
+    GroupBlur blur;
+    const double wanted = spread * spread / 4.0;
+    // Four of the eight parts of a downsampling lie kDownOffset texels off, on both axes.
+    static_assert(kDownOffset >= kBlurDownNarrowFromOffset);
+    double done = 0.0, texel = 1.0;
+    blur.radius = spread;
+    while (blur.radius > kMostRadius && blur.levels < kMostLevels) {
+        done += kDownOffset * kDownOffset * 0.5 * texel * texel;
+        texel *= 2.0;
+        ++blur.levels;
+        blur.radius = 2.0 * std::sqrt(wanted - done) / texel;
+    }
+    blur.reach = blur.reach_into(0);
+    return blur;
+}
+
+double FramePlanner::GroupBlur::reach_into(uint32_t level) const {
+    if (radius < 0.5) return 0.0; // Sharp; only what is halved spreads, and that leaves more than this.
+    // group_picture of the shader: three standard deviations, and what of a pair of texels is beyond.
+    double reach = (1.5 * radius + 2.0) * static_cast<double>(1u << levels);
+    for (uint32_t l = levels; l-- > level;) reach += (kDownOffset + 1.0) * static_cast<double>(1u << l);
+    return reach;
+}
 
 // `rect` with `pad` more pixels on every side, inside the target.
 FramePlanner::PixelRect FramePlanner::spread(PixelRect rect, double pad) const {
@@ -622,7 +649,8 @@ FramePlanner::PixelRect FramePlanner::held_to(PixelRect rect, const PixelRect& h
 // group's, which is in `level` others. A mask says something everywhere.
 FramePlanner::PixelRect FramePlanner::group_bounds(const GlassScene& scene, size_t first, size_t end, uint32_t level, const DrawInto& into) const {
     const uint32_t group = scene.group_at(scene.batches[first].group, level);
-    if (is_mask(scene.group_look(group))) return into.rect;
+    const double reach = group_spread(scene, group);
+    if (is_mask(scene.group_look(group))) return spread(into.rect, reach);
     PixelRect bounds;
     for (size_t bi = first; bi < end; ++bi) {
         const DrawBatch& b = scene.batches[bi];
@@ -631,7 +659,6 @@ FramePlanner::PixelRect FramePlanner::group_bounds(const GlassScene& scene, size
             pixels_add(bounds, spread(instance_bounds(scene, b.kind, b.offset + k), within));
         }
     }
-    const double reach = group_spread(scene, group);
     return spread(held_to(bounds, spread(into.rect, reach)), reach);
 }
 
@@ -663,11 +690,14 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
             const size_t next = group_run_end(scene, bi, end, level);
             const PixelRect bounds = group_bounds(scene, bi, next, level, into);
             if (bounds.any) {
-                const bool taken = std::any_of(drawn.runs.begin(), drawn.runs.end(),
-                                               [&](const GroupRun& run) { return pixels_intersect(run.bounds, bounds); });
+                // All that is read when it is put on the target, which is nothing where nothing is drawn.
+                const PixelRect read = spread(held_to(bounds, into.rect), group_spread(scene, scene.group_at(scene.batches[bi].group, level)));
+                const bool taken = std::any_of(drawn.runs.begin(), drawn.runs.end(), [&](const GroupRun& run) {
+                    return pixels_intersect(run.bounds, read) || pixels_intersect(run.read, bounds);
+                });
                 if (taken) break;
-                drawn.runs.push_back({bi, next, bounds});
-                pixels_add(all, bounds);
+                drawn.runs.push_back({bi, next, bounds, read});
+                pixels_add(all, read);
             }
             bi = next;
         }
@@ -699,11 +729,29 @@ bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, siz
         set_rect(under, place);
         steps_.push_back(under);
     }
+    const GroupBlur blur = group_blur(scene, group);
+    FrameTarget picture = groups_target(level);
+    static constexpr FrameTarget kSmaller[GroupBlur::kMostLevels] = {FrameTarget::Half, FrameTarget::Quarter, FrameTarget::Eighth, FrameTarget::Sixteenth};
+    for (uint32_t l = 1; l <= blur.levels; ++l) {
+        FramePlanStep down = make_step(FrameStepKind::BlurDown);
+        down.src = static_cast<uint32_t>(picture);
+        picture = kSmaller[l - 1];
+        down.dst = static_cast<uint32_t>(picture);
+        down.blur_offset = GroupBlur::kDownOffset;
+        PixelRect read = spread(place, blur.reach_into(l));
+        const uint32_t round = (1u << l) - 1u;
+        read.x0 >>= l;
+        read.y0 >>= l;
+        read.x1 = std::min((read.x1 + round) >> l, level_side(target_.w, l));
+        read.y1 = std::min((read.y1 + round) >> l, level_side(target_.h, l));
+        set_rect(down, read);
+        steps_.push_back(down);
+    }
     FramePlanStep draw = make_step(FrameStepKind::DrawGroup);
-    draw.src = static_cast<uint32_t>(groups_target(level));
+    draw.src = static_cast<uint32_t>(picture);
     draw.dst = static_cast<uint32_t>(into.target);
     draw.slot = group - 1;
-    draw.blur_offset = static_cast<float>(group_spread(scene, group));
+    draw.blur_offset = static_cast<float>(blur.radius);
     set_rect(draw, place);
     steps_.push_back(draw);
     return true;
