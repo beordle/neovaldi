@@ -15,7 +15,14 @@ struct Presentation {
     enum MenuPlace { case overControl, besideContent, inMenu }
     let kind: Kind
     let view: any View
+    /// Told which way a menu opened.
+    var direction: MenuDirection?
     let dismiss: () -> Void
+}
+/// Whether a menu stands above what it came out of, and whether that is something that scrolls.
+@MainActor final class MenuDirection {
+    var isAbove = false, isInScroll = false
+    nonisolated init() {}
 }
 
 /// A view and what it presents, while it does.
@@ -128,7 +135,7 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
                  entering: ["scaleX": .number(1.1), "scaleY": .number(1.1), "opacity": .number(0)])
         case .menu(let anchor, let kind):
             // Its corner lies just outside of that of what it covers.
-            let margin: CGFloat = 8, beside: CGFloat = 27, width = min(250, area.width - 2 * beside)
+            let margin: CGFloat = 8, beside: CGFloat = 27, width = min(content.presentationTraits.width ?? 250, area.width - (content.presentationTraits.width == nil ? 2 * beside : 2 * margin))
             let (top, bottom) = switch kind {
             case .overControl: (anchor.minY - 3, anchor.maxY + 3)
             case .besideContent: (anchor.maxY + margin, anchor.minY - margin)
@@ -138,8 +145,9 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
             let below = area.maxY - margin - top, above = bottom - area.minY - margin
             let ideal = content.measure(ProposedViewSize(width: width, height: nil)).height
             let isBelow = ideal <= below || below >= above
+            presentation.direction?.isAbove = !isBelow
             let height = min(ideal, max(isBelow ? below : above, 44))
-            let x = min(max(anchor.midX - width / 2, area.minX + beside), area.maxX - beside - width)
+            let apart = min(beside, (area.width - width) / 2), x = min(max(anchor.midX - width / 2, area.minX + apart), area.maxX - apart - width)
             let y = isBelow ? top : bottom - height
             // As large as what it comes out of. The same both ways: a pane of glass keeps its shape.
             let least = Double(kind == .inMenu ? 0.9 : min(max(anchor.width / width, anchor.height / height), 0.9))
@@ -239,6 +247,8 @@ struct PresentationTraits {
     var stays: Bool?
     /// What the window, or the sheet, is to look like.
     var colorScheme: ColorScheme?
+    /// Of a card that opens beside a control, where it holds something else than rows.
+    var width: CGFloat?
 }
 public struct PresentationDetent: Hashable, Sendable {
     enum Kind: Hashable, Sendable { case medium, large, height(CGFloat), fraction(CGFloat) }
@@ -265,6 +275,6 @@ struct PresentationTraitsModifier: PrimitiveModifier {
     override var presentationTraits: PresentationTraits {
         let inside = inner.presentationTraits
         return PresentationTraits(detents: modifier.traits.detents ?? inside.detents, showsIndicator: modifier.traits.showsIndicator ?? inside.showsIndicator,
-                                  stays: modifier.traits.stays ?? inside.stays, colorScheme: modifier.traits.colorScheme ?? inside.colorScheme)
+                                  stays: modifier.traits.stays ?? inside.stays, colorScheme: modifier.traits.colorScheme ?? inside.colorScheme, width: modifier.traits.width ?? inside.width)
     }
 }

@@ -19,6 +19,8 @@ public struct ScrollView<Content: View>: ContainerView {
         self.node = node
         super.init(node.graph)
     }
+    /// What a page says of its bar, it may say on what scrolls in it.
+    override var barTraits: BarTraits { content.barTraits }
     private let places = ScrollPlaces()
     private var wanted: CGPoint?, isNudged = false
     /// How far before its content what it scrolls begins, beside the safe area.

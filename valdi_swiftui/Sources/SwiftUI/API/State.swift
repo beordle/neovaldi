@@ -192,6 +192,8 @@ public enum ColorScheme: CaseIterable, Sendable, Hashable { case light, dark }
 private enum ColorSchemeKey: EnvironmentKey { static let defaultValue = ColorScheme.light }
 private enum IsEnabledKey: EnvironmentKey { static let defaultValue = true }
 private enum LocaleKey: EnvironmentKey { static let defaultValue = UserDefaults.standard.string(forKey: "AppleLocale").map(Locale.init(identifier:)) ?? .current }
+private enum CalendarKey: EnvironmentKey { static let defaultValue = Calendar.current }
+private enum TimeZoneKey: EnvironmentKey { static let defaultValue = TimeZone.current }
 private enum FontKey: EnvironmentKey { static let defaultValue: Font? = nil }
 private enum FontWeightKey: EnvironmentKey { static let defaultValue: Font.Weight? = nil }
 private enum LineLimitKey: EnvironmentKey { static let defaultValue: Int? = nil }
@@ -207,6 +209,8 @@ extension EnvironmentValues {
     public var colorScheme: ColorScheme { get { self[ColorSchemeKey.self] } set { self[ColorSchemeKey.self] = newValue } }
     public var isEnabled: Bool { get { self[IsEnabledKey.self] } set { self[IsEnabledKey.self] = newValue } }
     public var locale: Locale { get { self[LocaleKey.self] } set { self[LocaleKey.self] = newValue } }
+    public var calendar: Calendar { get { self[CalendarKey.self] } set { self[CalendarKey.self] = newValue } }
+    public var timeZone: TimeZone { get { self[TimeZoneKey.self] } set { self[TimeZoneKey.self] = newValue } }
     public var font: Font? { get { self[FontKey.self] } set { self[FontKey.self] = newValue } }
     public var lineLimit: Int? { get { self[LineLimitKey.self] } set { self[LineLimitKey.self] = newValue } }
     public var multilineTextAlignment: TextAlignment { get { self[TextAlignmentKey.self] } set { self[TextAlignmentKey.self] = newValue } }

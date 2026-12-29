@@ -88,6 +88,8 @@ struct GestureModifier: PrimitiveModifier {
             { event in
                 var event = event
                 event.size = frame.size
+                ElementEvent.handled = event
+                defer { ElementEvent.handled = nil }
                 handler(event)
             }
         } : handlers.isEmpty ? [:] : Self.outOfUse)

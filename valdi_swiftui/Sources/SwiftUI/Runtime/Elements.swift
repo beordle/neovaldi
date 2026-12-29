@@ -37,6 +37,8 @@ public struct ElementEvent {
     let fields: [String: Any]
     /// How large the element is that the event came to.
     var size = CGSize.zero
+    /// The one that a gesture is being told of.
+    @MainActor static var handled: ElementEvent?
     init(json: String) {
         let arguments = (try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed)) as? [Any]
         fields = arguments?.first as? [String: Any] ?? [:]

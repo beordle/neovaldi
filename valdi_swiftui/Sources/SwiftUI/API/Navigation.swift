@@ -107,7 +107,7 @@ private struct BarModifier: PrimitiveModifier {
         while sides.count > modifier.entries.count { sides.removeLast().unmount() }
         while sides.count < modifier.entries.count { sides.append(SideView()) }
         for (side, entry) in zip(sides, modifier.entries) {
-            let view = AnyView(entry.view).buttonStyle(BarButtonStyle(isStrong: entry.placement.isStrong))
+            let view = AnyView(entry.view).buttonStyle(BarButtonStyle(isStrong: entry.placement.isStrong)).environment(\.isInBar, true)
             traits.items.append((entry.placement, side.item(view, .center, node)))
         }
         return traits
