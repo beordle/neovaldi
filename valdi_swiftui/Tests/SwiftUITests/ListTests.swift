@@ -31,9 +31,7 @@ import Testing
             @State var chosen: Set<String> = []
             var body: some View { VStack { Text(verbatim: chosen.sorted().joined()); EditButton(); List(["a", "b", "c"], id: \.self, selection: $chosen) { Text(verbatim: "row \($0)") } } }
         }
-        // The button and the list share the mode only when it stands around both.
-        struct Page: View { @State var mode = EditMode.inactive; var body: some View { Rows().environment(\.editMode, $mode) } }
-        let screen = Screen { Page() }
+        let screen = Screen { Rows() }
         let before = screen.text("row a").minX
         #expect(screen.all.allSatisfy { $0.attributes["accessibilityLabel"] as? String != "row a" || $0.attributes["onTap"] == nil })
         screen.send("onTap", to: "编辑")

@@ -156,7 +156,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         return wrapper
     }
     private func keep(_ used: [ObjectIdentifier: LayoutItem]) {
-        for (key, wrapper) in wrappers where used[key] == nil { (wrapper as? WrapperItem)?.unmount() }
+        for (key, wrapper) in wrappers where used[key] == nil { wrapper.unmount() }
         wrappers = used
     }
     /// One that turns the direction of the layout needs an item for that, whatever else it does.
@@ -194,7 +194,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
     override func unmount() {
         guard isMounted else { return }
         super.unmount()
-        wrappers.values.forEach { ($0 as? WrapperItem)?.unmount() }
+        wrappers.values.forEach { $0.unmount() }
         if !environment.isOnlyRead { view.modifier.unmounted(graph, environment) }
     }
 }

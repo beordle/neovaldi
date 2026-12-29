@@ -7,21 +7,23 @@ public struct List<SelectionValue: Hashable, Content: View>: View {
     nonisolated init(_ selection: ListSelection?, _ content: Content) { (self.selection, self.content) = (selection, content) }
     @Environment(\.columnLink) private var column
     @Environment(\.editMode) private var editMode
-    @State private var ownMode = EditMode.inactive
     public var body: some View {
         // Its rows are drawn by these, after the views were made: it has to be known here that they matter.
-        let _ = (editMode?.wrappedValue ?? ownMode, selection?.all())
+        let _ = (editMode?.wrappedValue, selection?.all())
         var selection = selection
         if let column {
             // A choice in a column shows in the next one; back at the column of a phone, nothing is chosen.
             let choose = selection?.choose
             selection?.choose = { value in choose?(value); if value != nil { column.go() } }
         }
+        let single = selection?.isMultiple == false ? selection?.all().first : nil
         return GroupedRows(content: content).modifier(EnvironmentModifier(value: selection) { values, selection in
             values.listSelection = selection
-            if values.editMode == nil { values.editMode = $ownMode }
             if let choose = selection?.choose { values.columnLink?.choose = { choose($0) } }
         }).onChange(of: column?.isOpen ?? false) { _, isOpen in if !isOpen, column?.isCompact == true { self.selection?.choose?(nil) } }
+            // Also what the app chooses shows in the next column, which a phone has to go to.
+            .onChange(of: single) { _, chosen in if chosen != nil, let column, column.isCompact, !column.isOpen { column.go() } }
+            .onAppear { if single != nil, let column, column.isCompact, column.opensAtStart, !column.isOpen { column.go() } }
     }
 }
 
@@ -147,7 +149,18 @@ public enum EditMode: Hashable, Sendable {
     public var isEditing: Bool { self != .inactive }
 }
 private enum EditModeKey: EnvironmentKey { static var defaultValue: Binding<EditMode>? { nil } }
-extension EnvironmentValues { public var editMode: Binding<EditMode>? { get { self[EditModeKey.self] } set { self[EditModeKey.self] = newValue } } }
+private enum EditScopeKey: EnvironmentKey { static var defaultValue: Binding<EditMode>? { nil } }
+extension EnvironmentValues {
+    /// That of the page, unless the app gives another.
+    public var editMode: Binding<EditMode>? { get { self[EditModeKey.self] ?? self[EditScopeKey.self] } set { self[EditModeKey.self] = newValue } }
+    fileprivate var editScope: Binding<EditMode>? { get { self[EditScopeKey.self] } set { self[EditScopeKey.self] = newValue } }
+}
+/// What the views of a window, of a page or of what is presented share: the lists and the buttons in the bars the editing, and what lies over a page what is searched for on it.
+struct PageScope: ViewModifier {
+    @State private var mode = EditMode.inactive
+    @State private var search = ""
+    func body(content: Content) -> some View { content.modifier(EnvironmentModifier(value: ($mode, $search)) { ($0.editScope, $0.searchScope) = $1 }) }
+}
 /// Begins and ends the editing of the lists around it.
 public struct EditButton: View {
     nonisolated public init() {}

@@ -40,6 +40,8 @@ import Foundation
         }
         return false
     }
+    /// The properties of what it is made of that is no view.
+    var partStorage: PartStorage?
 
     init(_ context: _NodeContext) {
         graph = context.graph
@@ -148,6 +150,7 @@ import Foundation
     func unmount() {
         guard isMounted else { return }
         isMounted = false
+        partStorage?.unmount()
         children.forEach { $0.unmount() }
         sides.values.forEach { $0.unmount() }
     }
@@ -336,7 +339,9 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         invalidateLayout()
         Self.evaluating.append(node)
         defer { Self.evaluating.removeLast() }
+        node.partStorage?.begin()
         node.evaluate()
+        node.partStorage?.end()
     }
     /// The same for what a node only reads in the middle of a layout. With `adds`, what it read before still counts.
     func track<Result>(_ node: _ViewNode, adds: Bool = false, _ body: () -> Result) -> Result {

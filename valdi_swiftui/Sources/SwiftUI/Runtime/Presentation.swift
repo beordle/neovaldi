@@ -89,17 +89,21 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         }
         var inside = Self.environment(environment, presentation)
         inside.sheet = sheet
-        if let presented, presented.node.takes(presentation.view, inside) {
+        if let presented, presented.node.takes(Self.scoped(presentation.view), inside) {
             presented.presentation = presentation
             presented.environment = inside
         } else {
             close()
-            let node = PresentedNode(AnyView(presentation.view), _NodeContext(graph: graph, parent: self, environment: inside, isApart: true))
+            let node = PresentedNode(AnyView(anyView: Self.scoped(presentation.view)), _NodeContext(graph: graph, parent: self, environment: inside, isApart: true))
             let item = PresentedItem(node, presentation, inside, sheet)
             presented = item
             graph.presented.append(item)
             graph.animateUnlessSet(.snappy(duration: 0.35))
         }
+    }
+    private static func scoped(_ view: any View) -> any View {
+        func open(_ view: some View) -> any View { view.modifier(PageScope()) }
+        return open(view)
     }
     private func close() {
         guard let presented else { return }
@@ -122,7 +126,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         values.buttonStyle = DefaultButtonStyle()
         values.afterButton = {}
         values.dismiss = DismissAction(action: presentation.dismiss)
-        values.searchSlot = nil
+        (values.searchSlot, values.isChosenPage) = (nil, true)
         (values.tabBar, values.isInTabs, values.searchLead, values.isInGlassColumn) = (nil, false, 0, false)
         (values.listSelection, values.selectionMenu, values.editMode, values.scroll, values.refresh) = (nil, nil, nil, ScrollSettings(), nil)
         (values.stack, values.columnLink, values.outerBack, values.isPresented) = (nil, nil, nil, true)
@@ -239,6 +243,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         return hasCome
     }
     private var isRightToLeft: Bool { environment.layoutDirection == .rightToLeft }
+    override func unmount() { ground.unmount() }
 
     /// What it is in this window: in a narrow one its content may say that it is something else.
     private var kind: Presentation.Kind {
@@ -252,7 +257,9 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         }
     }
     private func detents(_ area: CGRect, _ window: CGFloat) -> [(detent: PresentationDetent, height: CGFloat)] {
-        (content.presentationTraits.detents ?? [.large]).map { ($0, $0.height(area.height, window, environment)) }.sorted { $0.1 < $1.1 }
+        let heights = (content.presentationTraits.detents ?? []).compactMap { detent in detent.height(area.height, window, environment).map { (detent, $0) } }
+        // One that is given no height that it can have here is as high as any sheet.
+        return heights.isEmpty ? [(.large, PresentationDetent.most(area.height))] : heights.sorted { $0.1 < $1.1 }
     }
     /// Whether what is behind it can still be used.
     private(set) var letsThrough = false
@@ -263,7 +270,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         case .enabled: letsThrough = true
         case .upThrough(let highest):
             let all = detents(area, window), now = all.first { $0.detent == (content.presentationTraits.chosen ?? detent) } ?? all[0]
-            letsThrough = now.height <= highest.height(area.height, window, environment) + 0.5
+            letsThrough = now.height <= (highest.height(area.height, window, environment) ?? 0) + 0.5
         case .automatic, .disabled: break
         }
     }
@@ -407,7 +414,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         sheet.growsFirst = index < all.count - 1 && traits.scrollsFirst != true
         // It grows and shrinks with a finger, and past either end it resists or goes away.
         let wanted = rest - pull, now = min(max(wanted, least), most), over = wanted > most ? (wanted - most) * 0.1 : 0, under = wanted < least ? (least - wanted) * (traits.stays == true || traits.asks != nil ? 0.2 : 1) : 0
-        let width = min(area.width, 560), height = now + over + low, full = PresentationDetent.large.height(area.height, window.height, environment)
+        let width = min(area.width, 560), height = now + over + low, full = PresentationDetent.most(area.height)
         // One that leaves the window behind it in sight floats, a pane of glass. The largest fills it, and its lower corners lie below it.
         let floats = now < full, corner: CGFloat = traits.corner ?? (floats ? 35.5 : 38), beside: CGFloat = floats ? 8 : 0
         let frame = CGRect(x: area.midX - width / 2 + beside, y: window.maxY - height + under, width: width - 2 * beside, height: height + (floats ? -beside : corner))
@@ -565,16 +572,17 @@ public struct PresentationDetent: Hashable, Sendable {
         public let maxDetentValue: CGFloat
         public subscript<T>(dynamicMember keyPath: KeyPath<EnvironmentValues, T>) -> T { environment[keyPath: keyPath] }
     }
-    /// Above the safe area of a window that is `window` high down to there.
-    func height(_ room: CGFloat, _ window: CGFloat, _ environment: EnvironmentValues) -> CGFloat {
-        let most = max(room - 10, 0)
+    /// How high the largest one is in so much room.
+    static func most(_ room: CGFloat) -> CGFloat { max(room - 10, 0) }
+    /// Above the safe area of a window that is `window` high down to there. A custom one may have none here.
+    func height(_ room: CGFloat, _ window: CGFloat, _ environment: EnvironmentValues) -> CGFloat? {
+        let most = Self.most(room)
         return switch kind {
         case .medium: min((window * 0.505).rounded(), most)
         case .large: most
         case .height(let height): min(max(height, 0), most)
         case .fraction(let fraction): min(max(room * fraction, 0), most)
-        // One that has no height here is not there; the largest always is.
-        case .custom: min(max(custom?(Context(environment: environment, maxDetentValue: most)) ?? most, 0), most)
+        case .custom: custom?(Context(environment: environment, maxDetentValue: most)).map { min(max($0, 0), most) }
         }
     }
 }

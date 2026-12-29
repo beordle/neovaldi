@@ -74,6 +74,11 @@ extension NavigationPath.CodableRepresentation: Equatable {
     /// False where the path does not take values of this type.
     let append: (any Hashable) -> Bool
     let removeLast: (Int) -> Void
+    /// Only this value over the root.
+    func set(_ value: any Hashable) {
+        removeLast(values.count)
+        _ = append(value)
+    }
 
     init(_ path: Binding<NavigationPath>) {
         values = path.wrappedValue.elements.map(\.value)

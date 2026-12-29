@@ -1,27 +1,36 @@
 import CoreGraphics
 import Foundation
 
-public struct ScrollView<Content: View>: ContainerView {
+public struct ScrollView<Content: View>: View {
+    nonisolated(unsafe) public var content: Content
     public var axes: Axis.Set
     /// The rows of a list or a form.
     var isList = false
-    nonisolated(unsafe) let content: ModifiedContent<VStack<Content>, EnvironmentModifier<Int>>
     /// Nothing where the environment decides.
-    let showsIndicators: Bool?
+    private var indicators: Bool?
+    nonisolated public var showsIndicators: Bool { get { indicators ?? true } set { indicators = newValue } }
     nonisolated public init(_ axes: Axis.Set = .vertical, @ViewBuilder content: () -> Content) { self.init(axes, nil, content) }
     nonisolated public init(_ axes: Axis.Set = .vertical, showsIndicators: Bool, @ViewBuilder content: () -> Content) { self.init(axes, showsIndicators, content) }
     nonisolated private init(_ axes: Axis.Set, _ showsIndicators: Bool?, _ content: () -> Content) {
-        self.axes = axes
-        self.showsIndicators = showsIndicators
-        // What is said of the scrolling of this one is not said of those in it.
-        self.content = VStack(spacing: nil, content: content).modifier(EnvironmentModifier(value: 0) { values, _ in values.scroll = values.scroll.inside })
+        (self.axes, indicators, self.content) = (axes, showsIndicators, content())
     }
+    public var body: some View {
+        // What is said of the scrolling of this one is not said of those in it.
+        Scroller(axes: axes, isList: isList, showsIndicators: indicators, content: VStack(spacing: nil) { content }.modifier(EnvironmentModifier(value: 0) { values, _ in values.scroll = values.scroll.inside }))
+    }
+}
+private struct Scroller<Content: View>: ContainerView {
+    let axes: Axis.Set
+    let isList: Bool
+    let showsIndicators: Bool?
+    let content: Content
+    var body: Never { fatalError() }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { ScrollItem(node) }
 }
 
 @MainActor private final class ScrollItem<Content: View>: LayoutItem, Scrollable {
-    private unowned let node: ContainerNode<ScrollView<Content>>
-    init(_ node: ContainerNode<ScrollView<Content>>) {
+    private unowned let node: ContainerNode<Scroller<Content>>
+    init(_ node: ContainerNode<Scroller<Content>>) {
         self.node = node
         super.init(node.graph)
         node.container = container
@@ -49,6 +58,7 @@ public struct ScrollView<Content: View>: ContainerView {
     private var isPulled = false, isRefreshing = false
     private let spinner = SideView(), index = SideView()
 
+    override func unmount() { spinner.unmount(); index.unmount() }
     private var content: LayoutItem { node.content.items[0] }
     override var parts: [LayoutItem] { [content] }
     private var axes: Axis.Set { node.view.axes }
@@ -223,7 +233,7 @@ public struct ScrollView<Content: View>: ContainerView {
 
     private func place(of id: AnyHashable) -> CGRect? { places.places[id] ?? places.finders.lazy.compactMap { $0(id) }.first }
     private func goal(_ request: ScrollRequest) -> CGPoint? {
-        var goal = wanted ?? offset
+        var goal = offset
         switch request {
         case .id(let id, let anchor):
             guard let place = place(of: id) else { return nil }
@@ -268,7 +278,7 @@ public struct ScrollView<Content: View>: ContainerView {
         // On the way there, the engine tells where it is.
         if animated { change(to: .animating) } else { offset = wanted! }
     }
-    /// Brings a view here to a place in what shows; as little as is needed, without one.
+    /// Brings a view here to a place in what shows; as little as is needed to see all of it, without one.
     func scroll(to id: AnyHashable, _ anchor: UnitPoint?) -> Bool {
         guard let goal = goal(.id(id, anchor)) else { return false }
         target = .id(id, anchor)
@@ -292,6 +302,8 @@ public struct ScrollView<Content: View>: ContainerView {
     private func handlers(_ settings: ScrollSettings, _ under: UnderBar?) -> [String: Element.Handler] {
         let snaps = settings.behavior != nil && !isPaged(settings), refreshes = node.environment.refresh != nil && axes.contains(.vertical)
         let listens = !settings.listeners.isEmpty || !places.visibilities.isEmpty || settings.position != nil || refreshes || settings.anchors[.sizeChanges] != nil || snaps
+            // To go as little as is needed, it has to know where it is.
+            || node.environment.scrollReader != nil
         var handlers: [String: Element.Handler] = [:]
         let isBoth = axes == [.horizontal, .vertical]
         handlers["onScroll"] = { [unowned self] in scrolled(isBoth ? CGPoint(x: offset.x, y: $0.location.y) : $0.location, under) }
@@ -340,16 +352,19 @@ public struct ScrollView<Content: View>: ContainerView {
         }
     }
     private func tellWatchers() {
+        let listeners = settings.listeners.compactMap(\.visible)
+        guard !places.visibilities.isEmpty || !listeners.isEmpty else { return }
         let seen = CGRect(x: offset.x + lead.x, y: offset.y + lead.y, width: room.width, height: room.height)
         for (_, place, tell) in places.visibilities {
             let shared = seen.intersection(place)
             tell(shared.isNull || place.isEmpty ? 0 : Double(shared.width * shared.height / (place.width * place.height)))
         }
-        let listeners = settings.listeners.filter { $0.visible != nil }, targets = listeners.isEmpty ? [] : targets
-        for listener in listeners { listener.visible?(targets.map { target in
+        guard !listeners.isEmpty else { return }
+        let shares = targets.map { target in
             let shared = seen.intersection(target.place)
-            return (target.id, shared.isNull || target.place.isEmpty ? 0 : Double(shared.width * shared.height / (target.place.width * target.place.height)))
-        }) }
+            return (id: target.id, share: shared.isNull || target.place.isEmpty ? 0 : Double(shared.width * shared.height / (target.place.width * target.place.height)))
+        }
+        listeners.forEach { $0(shares) }
     }
     /// The views that it can come to rest at: those of a target layout, or all that have an identity.
     private var targets: [(id: AnyHashable, place: CGRect)] {
@@ -405,12 +420,15 @@ public struct ScrollView<Content: View>: ContainerView {
 private enum ScrollReaderKey: EnvironmentKey { static var defaultValue: ScrollReader? { nil } }
 extension EnvironmentValues { fileprivate var scrollReader: ScrollReader? { get { self[ScrollReaderKey.self] } set { self[ScrollReaderKey.self] = newValue } } }
 
-@MainActor @preconcurrency public struct ScrollViewProxy {
+public struct ScrollViewProxy {
     let reader: ScrollReader
     /// Scrolls to the view with this identity, once the views show what they were told.
     public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) {
-        reader.scrolls.removeAll { $0.scroll == nil }
-        for entry in reader.scrolls where entry.scroll?.scroll(to: AnyHashable(id), anchor) == true { return }
+        let id = UncheckedBox(AnyHashable(id))
+        MainActor.assumeIsolated {
+            reader.scrolls.removeAll { $0.scroll == nil }
+            for entry in reader.scrolls where entry.scroll?.scroll(to: id.value, anchor) == true { return }
+        }
     }
 }
 public struct ScrollViewReader<Content: View>: View {

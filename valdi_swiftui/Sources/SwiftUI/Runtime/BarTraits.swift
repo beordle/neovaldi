@@ -1,5 +1,20 @@
 import Foundation
 
+/// What is behind one of the bars, and its colors, where a page says something about them.
+struct BarLook {
+    var background: Paint?
+    var showsBackground: Bool?
+    var colorScheme: ColorScheme?
+    /// What two that look alike have in common.
+    var known: [AnyHashable] { [background == nil, showsBackground, colorScheme] }
+    func over(_ other: BarLook) -> BarLook { BarLook(background: background ?? other.background, showsBackground: showsBackground ?? other.showsBackground, colorScheme: colorScheme ?? other.colorScheme) }
+    /// Nothing where what goes on under the bar is to be seen.
+    @MainActor func paint(in environment: EnvironmentValues, isNeeded: Bool = false) -> Paint? {
+        if showsBackground == false { return nil }
+        return background ?? (showsBackground == true || isNeeded ? AnyShapeStyle(Material.bar)._resolve(in: environment).paint : nil)
+    }
+}
+
 /// What a view says about the bar of the navigation stack that it is in.
 @MainActor struct BarTraits {
     var title, subtitle: String?
@@ -7,9 +22,8 @@ import Foundation
     var titleMenu: (view: any View, owner: _ViewNode)?
     var mode: ToolbarTitleDisplayMode?
     var items: [BarEntry] = []
-    var hidesBar, hidesBottomBar, hidesTabBar, hidesBack, showsBackground: Bool?
-    var background: Paint?
-    var colorScheme: ColorScheme?
+    var hidesBar, hidesBottomBar, hidesTabBar, hidesBack: Bool?
+    var looks: [ToolbarPlacement.Bar: BarLook] = [:]
     var role: ToolbarRole?
     var removed: Set<ToolbarDefaultItemKind> = []
     /// The page that is shown over this one, and how to go back from it.
@@ -37,9 +51,7 @@ import Foundation
         hidesBottomBar = hidesBottomBar ?? other.hidesBottomBar
         hidesTabBar = hidesTabBar ?? other.hidesTabBar
         hidesBack = hidesBack ?? other.hidesBack
-        showsBackground = showsBackground ?? other.showsBackground
-        background = background ?? other.background
-        colorScheme = colorScheme ?? other.colorScheme
+        looks.merge(other.looks) { $0.over($1) }
         role = role ?? other.role
         removed.formUnion(other.removed)
         next = next ?? other.next
@@ -54,14 +66,14 @@ extension BarTraits {
     init(of items: [LayoutItem]) { for item in items { fill(from: item.barTraits) } }
 
     /// Whether a page that says the one has the same bar as with the other.
-    func looks(like other: BarTraits) -> Bool {
+    func hasSameBar(as other: BarTraits) -> Bool {
         func words(_ traits: BarTraits) -> [String?] { [traits.title, traits.subtitle] }
         func flags(_ traits: BarTraits) -> [Bool?] {
-            [traits.hidesBar, traits.hidesBottomBar, traits.hidesTabBar, traits.hidesBack, traits.showsBackground, traits.isStack, traits.background == nil, traits.renames == nil, traits.titleMenu == nil, traits.search?.isSearching, traits.search?.isMinimized]
+            [traits.hidesBar, traits.hidesBottomBar, traits.hidesTabBar, traits.hidesBack, traits.isStack, traits.renames == nil, traits.titleMenu == nil, traits.search?.isSearching, traits.search?.isMinimized]
         }
-        func parts(_ traits: BarTraits) -> [[ObjectIdentifier]] { traits.items.map { $0.parts.map { ObjectIdentifier($0) } } }
+        func parts(_ traits: BarTraits) -> [[ObjectIdentifier]] { traits.items.map { $0.known.map { ObjectIdentifier($0) } } }
         return words(self) == words(other) && flags(self) == flags(other) && parts(self) == parts(other) && mode == other.mode && removed == other.removed && next?.page === other.next?.page
-            && colorScheme == other.colorScheme && search?.height == other.search?.height && destinations.count == other.destinations.count && columnWidth?.ideal == other.columnWidth?.ideal
+            && looks.mapValues(\.known) == other.looks.mapValues(\.known) && search?.height == other.search?.height && destinations.count == other.destinations.count && columnWidth?.ideal == other.columnWidth?.ideal
     }
 }
 
@@ -71,8 +83,13 @@ extension BarTraits {
     let kind: _ToolbarEntry.Kind
     let hasPane: Bool
     var isSidebarToggle = false
+    /// The colors that its bar is to have.
+    var colorScheme: ColorScheme?
+    /// Its views as they were when it was asked for, whatever colors they had.
+    var known: [LayoutItem] = []
+    let make: (ColorScheme?) -> [LayoutItem]
     /// The views in it: a group has several.
-    let parts: [LayoutItem]
+    var parts: [LayoutItem] { make(colorScheme) }
 }
 
 struct BarModifier: PrimitiveModifier {
@@ -82,8 +99,11 @@ struct BarModifier: PrimitiveModifier {
     nonisolated(unsafe) var titleMenu: (any View)?
     var mode: ToolbarTitleDisplayMode?
     nonisolated(unsafe) var entries: [_ToolbarEntry] = []
-    var hidesBar, hidesBottomBar, hidesTabBar, hidesBack, showsBackground: Bool?
+    var hidesBar, hidesBottomBar, hidesTabBar, hidesBack: Bool?
+    /// The bars that the next three are about.
+    var bars: Set<ToolbarPlacement.Bar> = []
     var background: AnyShapeStyle?
+    var showsBackground: Bool?
     var colorScheme: ColorScheme?
     var role: ToolbarRole?
     var removed: Set<ToolbarDefaultItemKind> = []
@@ -91,6 +111,8 @@ struct BarModifier: PrimitiveModifier {
 }
 @MainActor private final class BarModifierItem: ModifierItem<BarModifier> {
     private var sides: [SideView] = []
+    /// The colors that a bar gave them last.
+    private var schemes: [ObjectIdentifier: ColorScheme] = [:]
     override var barTraits: BarTraits {
         var traits = inner.barTraits, own = BarTraits()
         own.title = modifier.title
@@ -99,9 +121,8 @@ struct BarModifier: PrimitiveModifier {
         own.titleMenu = modifier.titleMenu.map { ($0, node) }
         own.mode = modifier.mode
         (own.hidesBar, own.hidesBottomBar, own.hidesTabBar, own.hidesBack) = (modifier.hidesBar, modifier.hidesBottomBar, modifier.hidesTabBar, modifier.hidesBack)
-        own.showsBackground = modifier.showsBackground
-        own.background = modifier.background?._resolve(in: node.environment).paint
-        (own.colorScheme, own.role, own.removed) = (modifier.colorScheme, modifier.role, modifier.removed)
+        for bar in modifier.bars { own.looks[bar] = BarLook(background: modifier.background?._resolve(in: node.environment).paint, showsBackground: modifier.showsBackground, colorScheme: modifier.colorScheme) }
+        (own.role, own.removed) = (modifier.role, modifier.removed)
         while sides.count > modifier.entries.count { sides.removeLast().unmount() }
         while sides.count < modifier.entries.count { sides.append(SideView()) }
         for (side, entry) in zip(sides, modifier.entries) {
@@ -110,12 +131,17 @@ struct BarModifier: PrimitiveModifier {
                 continue
             }
             guard entry.kind == .view else {
-                own.items.append(BarEntry(placement: entry.placement, kind: entry.kind, hasPane: false, parts: []))
+                own.items.append(BarEntry(placement: entry.placement, kind: entry.kind, hasPane: false, make: { _ in [] }))
                 continue
             }
             // Buttons as wide as they look best in a bar; what is said of a title is written as one.
-            _ = side.item(dressed(entry), .center, node)
-            own.items.append(BarEntry(placement: entry.placement, kind: .view, hasPane: entry.hasPane, isSidebarToggle: entry.isSidebarToggle, parts: side.parts))
+            let id = ObjectIdentifier(side), make = { [unowned self] (scheme: ColorScheme?) in
+                let scheme = scheme ?? node.environment.colorScheme
+                schemes[id] = scheme
+                _ = side.item(AnyView(anyView: dressed(entry)).environment(\.colorScheme, scheme), .center, node, token: scheme)
+                return side.parts
+            }
+            own.items.append(BarEntry(placement: entry.placement, kind: .view, hasPane: entry.hasPane, isSidebarToggle: entry.isSidebarToggle, known: make(schemes[id]), make: make))
         }
         traits.fill(from: own)
         return traits

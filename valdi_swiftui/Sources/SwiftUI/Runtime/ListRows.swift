@@ -78,6 +78,7 @@ struct SectionID: Hashable { let element: UInt32 }
 
     /// Where a row that was swiped goes, by its element: shut, or as far as its actions are wide.
     private var swiped: [UInt32: CGFloat] = [:]
+    private weak var scrollPlaces: ScrollPlaces?
     private var pressed: UInt32?
     /// The row that a finger moves, how far, and in front of which row it would land.
     private var moved: (row: UInt32, by: CGFloat, to: Int)?
@@ -119,7 +120,10 @@ struct SectionID: Hashable { let element: UInt32 }
         }
         let top = y
         for (index, item) in rows.enumerated() {
-            let traits = item.rowTraits, insets = insets(traits)
+            var traits = item.rowTraits
+            // Only now is known all that is said of the row, also from around its collection.
+            if traits.trailing == nil, !traits.isDeleteDisabled { traits.trailing = traits.deletion?() }
+            let insets = insets(traits)
             var row = Row(item: item, traits: traits, frame: .zero, place: .zero, offered: note, lead: 0)
             row.selects = isEditing && selection?.isMultiple == true && !traits.isSelectionDisabled && value(row) != nil
             row.deletes = isEditing && !row.selects && traits.edit?.delete != nil && !traits.isDeleteDisabled
@@ -155,6 +159,7 @@ struct SectionID: Hashable { let element: UInt32 }
             let there = Set(places.rows.map { $0.item.elementID("swipe") })
             swiped = swiped.filter { there.contains($0.key) }
         }
+        scrollPlaces = pass.scroll?.places
         if let label = environment.sectionIndexLabel, let scroll = pass.scroll {
             let id = AnyHashable(SectionID(element: elementID("section")))
             scroll.places.places[id] = scroll.coordinates.outside(frame)
@@ -179,18 +184,21 @@ struct SectionID: Hashable { let element: UInt32 }
     }
     private func drawLines(_ places: Arrangement, _ environment: EnvironmentValues, _ card: inout RenderPass) {
         let look = environment.listLook, thin = environment.pixelLength
-        func line(_ row: Row, _ purpose: String, _ y: CGFloat, _ x: CGFloat, _ tint: Color?) {
-            card.add(row.item.elementID(purpose), "view", CGRect(x: x, y: y, width: max(row.frame.width - x, 0), height: thin), ["background": .string((tint ?? Color.separator).resolved(in: environment).css), "touchEnabled": .bool(false)])
+        /// Below a row, the line goes as far as that one says.
+        func line(_ row: Row, _ purpose: String, _ y: CGFloat, _ x: CGFloat, below above: Row? = nil, _ tint: Color?) {
+            let content = above.map { $0.item.dimensions($0.offered) }, origin = above?.place.minX ?? 0
+            let start = content?[explicit: .listRowSeparatorLeading].map { origin + $0 } ?? x, end = content?[explicit: .listRowSeparatorTrailing].map { origin + $0 } ?? row.frame.width
+            card.add(row.item.elementID(purpose), "view", CGRect(x: start, y: y, width: max(end - start, 0), height: thin), ["background": .string((tint ?? Color.separator).resolved(in: environment).css), "touchEnabled": .bool(false)])
         }
         guard !look.isOnGlass, moved == nil else { return }
         for (above, row) in zip(places.rows, places.rows.dropFirst()) where above.traits.lines.bottom != .hidden && row.traits.lines.top != .hidden {
-            line(row, "separator", row.frame.minY, Self.inset.leading, row.traits.lines.topTint ?? above.traits.lines.bottomTint)
+            line(row, "separator", row.frame.minY, Self.inset.leading, below: above, row.traits.lines.topTint ?? above.traits.lines.bottomTint)
         }
         // Without cards, and at the edges of a window, a section has a line at either end.
         guard !look.hasCards || look.corner == 0, let first = places.rows.first, let last = places.rows.last else { return }
         let ends = environment.sectionLines
         if ends.top ?? first.traits.lines.top ?? (look.hasCards ? .visible : .automatic) == .visible { line(first, "first line", 0, 0, ends.topTint ?? first.traits.lines.topTint) }
-        if ends.bottom ?? last.traits.lines.bottom ?? .visible == .visible { line(last, "last line", last.frame.maxY - thin, look.hasCards ? 0 : Self.inset.leading, ends.bottomTint ?? last.traits.lines.bottomTint) }
+        if ends.bottom ?? last.traits.lines.bottom ?? .visible == .visible { line(last, "last line", last.frame.maxY - thin, look.hasCards ? 0 : Self.inset.leading, below: last, ends.bottomTint ?? last.traits.lines.bottomTint) }
     }
 
     private func place(_ row: Row, _ index: Int, _ rows: [Row], _ environment: EnvironmentValues, _ box: [String: AttributeValue]?, _ card: inout RenderPass) {
@@ -328,6 +336,8 @@ struct SectionID: Hashable { let element: UInt32 }
                 for part in actions?.parts ?? [] {
                     let offered = ProposedViewSize(width: nil, height: frame.height), size = part.measure(offered), count = inside.elements.count
                     part.render(CGRect(x: sign > 0 ? x : x - size.width, y: (frame.height - size.height) / 2, width: size.width, height: size.height), offered, &inside)
+                    // Whatever the action was, the row shuts after it.
+                    for index in inside.elements.indices[count...] { inside.elements[index].follow { [weak self] in self?.send(row, to: 0) } }
                     if x == edge { action = inside.elements[count...].lazy.compactMap(\.firstTap).first }
                     x += sign * size.width
                 }
@@ -355,10 +365,19 @@ struct SectionID: Hashable { let element: UInt32 }
         // The hundredth makes it another value for the engine than the last one, since when a finger has moved the row.
         let rest = side == .infinity ? lead + trail : side == -.infinity ? 0 : lead
         swiped[element] = swiped[element] == rest ? abs(rest - 0.01) : rest
+        if side == 0 { if scrollPlaces?.openRow?.element == element { scrollPlaces?.openRow = nil } } else if scrollPlaces?.openRow?.element != element {
+            scrollPlaces?.openRow?.shut()
+            scrollPlaces?.openRow = (element, { [weak self] in if self?.swiped[element] != nil { self?.send(row, to: 0) } })
+        }
         graph.invalidatePlaces()
     }
 }
 extension Element {
+    /// Does something after each tap in it.
+    @MainActor mutating func follow(_ act: @escaping @MainActor () -> Void) {
+        if let tap = handlers["onTap"] { handlers["onTap"] = { tap($0); act() } }
+        for index in children.indices { children[index].follow(act) }
+    }
     /// What a tap on the first button in it does.
     var firstTap: Handler? { handlers["onTap"] ?? children.lazy.compactMap(\.firstTap).first }
 }

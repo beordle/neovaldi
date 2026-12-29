@@ -147,7 +147,7 @@ extension ForEach: View where Content: View {
 
 extension ForEach where Content: View {
     /// One view for each element, told apart by the elements' identities.
-    fileprivate var elements: [(key: AnyHashable, view: () -> any View)] {
+    var elements: [(key: AnyHashable, view: () -> any View)] {
         data.enumerated().map { index, element in
             let key = AnyHashable(id(element))
             return (key, { identified(key, element, index) })

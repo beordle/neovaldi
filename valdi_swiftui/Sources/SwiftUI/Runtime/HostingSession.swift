@@ -25,9 +25,9 @@ import Foundation
         self.displayScale = displayScale
         graph = ViewGraph(backend: backend, now: now)
         rootElement = graph.makeElementID()
-        makeRoot = root
+        makeRoot = { root().modifier(PageScope()) }
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
-        self.root = makeNode(root(), _NodeContext(graph: graph, parent: nil, environment: environment))
+        self.root = makeNode(makeRoot(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
     }
 
