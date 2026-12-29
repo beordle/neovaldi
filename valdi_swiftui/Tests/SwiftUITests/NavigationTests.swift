@@ -45,7 +45,7 @@ import Testing
     }
     @Test func aBorderStaysInside() {
         let path = RoundedRectangle(cornerRadius: 10).inset(by: 2).path(in: CGRect(x: 0, y: 0, width: 40, height: 20))
-        #expect(path.segments == [.roundedRect(CGRect(x: 2, y: 2, width: 36, height: 16), CGSize(width: 8, height: 8))])
+        #expect(path.segments == [.roundedRect(CGRect(x: 2, y: 2, width: 36, height: 16), CGSize(width: 8, height: 8), .continuous)])
     }
     @Test func aTransitionMovesInOnlyWhenAnimated() {
         struct Page: View {

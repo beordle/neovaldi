@@ -62,9 +62,41 @@ import Testing
             .fullScreenCover(isPresented: $model.showsCover) { Circle().stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [CGFloat(4 + model.rows.count), 3])) }
         }
     }
+    /// What is painted, cut and moved, and glass that flows together.
+    struct Drawn: View {
+        let model: Model
+        var body: some View {
+            let rows = model.rows, last = CGFloat(rows.last?.level ?? 0)
+            VStack {
+                GlassEffectContainer(spacing: model.spacing) {
+                    HStack(spacing: 6) { ForEach(rows) { Text(verbatim: "g\($0.id)").glassEffect($0.isOn ? .clear : .regular, in: .rect(cornerRadius: 4)).scaleEffect($0.level < 0.2 ? 0.5 : 1) } }
+                }
+                Canvas { context, size in
+                    context.clip(to: model.isWide ? Path(CGRect(origin: .zero, size: size)) : Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: size.width, y: 0)); $0.addLine(to: CGPoint(x: 0, y: size.height)) })
+                    if model.isOpen { context.addFilter(.shadow(radius: 2)); context.addFilter(.blur(radius: 1)) }
+                    for (index, row) in rows.enumerated() {
+                        context.translateBy(x: 10, y: 0)
+                        if row.isOn { context.rotate(by: .degrees(5)) }
+                        context.draw(Text(verbatim: row.name), at: CGPoint(x: 0, y: 5))
+                        if let symbol = context.resolveSymbol(id: index % 2) { context.draw(symbol, at: .zero) }
+                        context.drawLayer { $0.opacity = row.level; $0.fill(Path(CGRect(x: 0, y: 0, width: 5, height: 5)), with: .linearGradient(Gradient(colors: [.red, .blue]), startPoint: .zero, endPoint: CGPoint(x: 3, y: 5))) }
+                    }
+                } symbols: { Circle().frame(width: 4, height: 4).tag(0); Text(verbatim: "s").tag(1) }.frame(height: 20)
+                Text(verbatim: model.title).foregroundStyle(LinearGradient(colors: [.red, .blue], startPoint: .leading, endPoint: UnitPoint(x: 1, y: last))).redacted(reason: model.isOpen ? .placeholder : [])
+                Image(systemName: "star.circle.fill").foregroundStyle(.red, .blue).symbolRenderingMode(model.isWide ? .hierarchical : nil)
+                Color.red.frame(height: 10).clipShape(model.isWide ? AnyShape(Capsule()) : AnyShape(Capsule().rotation(.degrees(10)))).saturation(last).rotation3DEffect(.degrees(last * 200), axis: (1, 1, 0))
+                    .mask { if model.isOpen { Rectangle().padding(2) } else { Circle() } }.blendMode(model.isOpen ? .multiply : .normal).blur(radius: last, opaque: model.isOpen)
+                Circle().fill(.blue.shadow(.inner(radius: last))).stroke(.red.secondary, lineWidth: 1 + last).frame(width: 20, height: 20).border(.green, width: last)
+                Label { Text(verbatim: model.title).foregroundStyle(.red.shadow(.drop(radius: 1)).shadow(.inner(radius: 1 + last))) } icon: { Image(systemName: model.isWide ? "star" : "plus") }
+                    .shadow(radius: 1 + last, y: model.spacing).shadow(color: .blue, radius: 2).clipShape(Circle())
+                Text(verbatim: model.title).padding(2).background(.red).backgroundExtensionEffect(isEnabled: model.isWide)
+            }
+        }
+    }
     struct Root: View {
         @Bindable var model: Model
         @ViewBuilder private var rows: some View {
+            Drawn(model: model)
             ForEach($model.rows) { RowView(row: $0) }
             DisclosureGroup("more", isExpanded: $model.isOpen) { Text(verbatim: "inside \(model.title)"); Slider(value: .constant(0.3)) }
             Picker("choice", selection: $model.choice) { ForEach(0..<3) { Text(verbatim: "choice \($0)") } }

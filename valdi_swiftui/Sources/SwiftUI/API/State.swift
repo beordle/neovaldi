@@ -196,7 +196,6 @@ private enum FontKey: EnvironmentKey { static let defaultValue: Font? = nil }
 private enum FontWeightKey: EnvironmentKey { static let defaultValue: Font.Weight? = nil }
 private enum LineLimitKey: EnvironmentKey { static let defaultValue: Int? = nil }
 private enum TextAlignmentKey: EnvironmentKey { static let defaultValue = TextAlignment.leading }
-private enum ForegroundKey: EnvironmentKey { static let defaultValue: AnyShapeStyle? = nil }
 private enum TintKey: EnvironmentKey { static let defaultValue: AnyShapeStyle? = nil }
 private enum IsTintDimmedKey: EnvironmentKey { static let defaultValue = false }
 private enum FontDesignKey: EnvironmentKey { static let defaultValue: Font.Design? = nil }
@@ -212,7 +211,6 @@ extension EnvironmentValues {
     public var multilineTextAlignment: TextAlignment { get { self[TextAlignmentKey.self] } set { self[TextAlignmentKey.self] = newValue } }
     var fontWeight: Font.Weight? { get { self[FontWeightKey.self] } set { self[FontWeightKey.self] = newValue } }
     var fontDesign: Font.Design? { get { self[FontDesignKey.self] } set { self[FontDesignKey.self] = newValue } }
-    var foreground: AnyShapeStyle? { get { self[ForegroundKey.self] } set { self[ForegroundKey.self] = newValue } }
     var leastLines: Int { get { self[LeastLinesKey.self] } set { self[LeastLinesKey.self] = newValue } }
     /// Whether what is around a view is shown: a tab that another one is chosen over is there, and is not.
     var isOnScreen: Bool { get { self[IsOnScreenKey.self] } set { self[IsOnScreenKey.self] = newValue } }

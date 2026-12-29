@@ -28,6 +28,8 @@ public struct TextMeasure: Equatable, Sendable {
 /// The value of an element's attribute.
 public enum AttributeValue: Equatable, Sendable {
     case number(Double), string(String), bool(Bool), numbers([Double])
+    /// Numbers one by one, where the engine takes a list and not their bytes.
+    case list([Double])
     /// A callback; what it does stands in the element's handlers.
     case event
 }
@@ -68,6 +70,11 @@ struct Element {
     var children: [Element]
     /// The symbol it draws, which names a control that shows nothing else.
     var symbolName: String?
+    /// For the glass that a view stands on, which other glass may flow into.
+    var glass: GlassTag?
+    /// Set for what is itself a shadow, and casts none: that of what follows it, or one inside of what it follows.
+    var shadow: ShadowPlace?
+    enum ShadowPlace { case beneath, inside }
 
     /// What a control is called that was given no name.
     var controlName: String? { spokenText ?? firstSymbol }
@@ -75,6 +82,7 @@ struct Element {
 
     /// What a screen reader says for it: its name, its text, or what is in it.
     var spokenText: String? {
+        if isIgnored { return nil }
         if case .string(let name)? = attributes["accessibilityLabel"] { return name }
         if elementClass == "label", case .string(let text)? = attributes["value"] { return text }
         let inside = children.compactMap(\.spokenText)
@@ -100,38 +108,35 @@ struct Element {
         return nil
     }
     private var isNamed: Bool { attributes["accessibilityId"] != nil || children.count == 1 && children[0].isNamed }
-    private var textCount: Int { elementClass == "label" ? 1 : children.reduce(0) { $0 + $1.textCount } }
+    /// A screen reader does not know of it: a mask, a shadow, what the app hides.
+    private var isIgnored: Bool { attributes["accessibilityNavigation"] == .string("ignored") }
+    private var textCount: Int { isIgnored ? 0 : elementClass == "label" ? 1 : children.reduce(0) { $0 + $1.textCount } }
     /// Also what is read as one: `accessibilityElement(children:)`.
     private var isControl: Bool { attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil || elementClass == "textfield" }
-    private var controlCount: Int { isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
+    private var controlCount: Int { isIgnored ? 0 : isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
 
     /// Whether it is a box that shows: it fills or cuts to its outline, so a shadow is that outline's.
-    private var isBox: Bool { isGlass || attributes["background"] != nil || attributes["slowClipping"] == .bool(true) }
-
+    var isBox: Bool { isGlass || attributes["background"] != nil || attributes["slowClipping"] == .bool(true) }
     private var isGlass: Bool { elementClass == "LiquidGlassView" }
-
-    /// Puts a shadow under what is drawn here. The engine knows shadows of boxes and of texts, so
-    /// each of them gets its own; what stands on a box as large as this element casts none, as the
-    /// box hides it.
-    mutating func castShadow(_ shadow: Shadow) {
+    /// Whether it is drawn as one picture whose outline no box and no text is, or has the shadow that the engine can give it.
+    var castsItsOutline: Bool {
+        if isGlass { return false }
+        if elementClass == "shape" || elementClass == "ExternalTextureView" || attributes["isolated"] == .bool(true) || attributes["colorMatrix"] != nil || attributes["blendMode"] != nil { return true }
+        if case .number(let blur)? = attributes["contentBlur"], blur > 0 { return true }
+        return attributes["boxShadow"] != nil || attributes["textShadow"] != nil
+    }
+    /// Has the engine draw a shadow under it, if it is something whose shadow the engine knows.
+    mutating func take(_ shadow: Shadow) -> Bool {
         if isGlass {
             // Glass casts its own, and only straight down.
             attributes["hasShadow"] = .bool(true)
             attributes["shadowBlur"] = .number(Double(shadow.radius))
             attributes["shadowOffsetY"] = .number(Double(shadow.y))
             attributes["shadowColor"] = .string(shadow.color)
-        } else if isBox {
-            attributes["boxShadow"] = attributes["boxShadow"] ?? .string(shadow.css)
-        } else if elementClass == "label" {
-            attributes["textShadow"] = attributes["textShadow"] ?? .string(shadow.css)
-        } else {
-            for index in children.indices {
-                children[index].castShadow(shadow)
-                if children[index].isBox, children[index].covers(self) { break }
-            }
-        }
+        } else if isBox { attributes["boxShadow"] = .string(shadow.css) } else if elementClass == "label" { attributes["textShadow"] = .string(shadow.css) } else { return false }
+        return true
     }
-    private func covers(_ other: Element) -> Bool {
+    func covers(_ other: Element) -> Bool {
         guard case .number(let width)? = attributes["width"], case .number(let height)? = attributes["height"],
               case .number(let outerWidth)? = other.attributes["width"], case .number(let outerHeight)? = other.attributes["height"] else { return false }
         return width >= outerWidth - 0.5 && height >= outerHeight - 0.5
@@ -184,6 +189,10 @@ struct EditWriter {
             bytes.append(9)
             integer(UInt32(values.count * 8))
             values.forEach { double($0) }
+        case .list(let values):
+            bytes.append(7)
+            integer(UInt32(values.count))
+            for value in values { bytes.append(4); double(value) }
         }
     }
     mutating func beginAnimation(_ animation: Animation) {

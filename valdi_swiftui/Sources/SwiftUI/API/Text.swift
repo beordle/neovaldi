@@ -67,8 +67,12 @@ public struct Text: View, Equatable {
     var font: Font?
     var weight: Font.Weight?
     var design: Font.Design?
-    var color: Color?
+    var foreground: AnyShapeStyle?
     var isItalic = false, isUnderlined = false, isStruckThrough = false
+    nonisolated public static func == (a: Text, b: Text) -> Bool {
+        (a.text, a.font, a.weight, a.design) == (b.text, b.font, b.weight, b.design) && (a.isItalic, a.isUnderlined, a.isStruckThrough) == (b.isItalic, b.isUnderlined, b.isStruckThrough)
+            && (a.foreground == nil && b.foreground == nil || a.foreground.flatMap { a in b.foreground.map { isSameValue(a.style, $0.style) } } == true)
+    }
 
     nonisolated public init(verbatim content: String) { text = content }
     @_disfavoredOverload
@@ -82,8 +86,8 @@ public struct Text: View, Equatable {
     nonisolated public func italic() -> Text { with { $0.isItalic = true } }
     nonisolated public func underline(_ isActive: Bool = true) -> Text { with { $0.isUnderlined = isActive } }
     nonisolated public func strikethrough(_ isActive: Bool = true) -> Text { with { $0.isStruckThrough = isActive } }
-    nonisolated public func foregroundStyle(_ color: Color) -> Text { with { $0.color = color } }
-    nonisolated public func foregroundColor(_ color: Color?) -> Text { with { $0.color = color } }
+    nonisolated public func foregroundStyle<S: ShapeStyle>(_ style: S) -> Text { with { $0.foreground = AnyShapeStyle(style) } }
+    nonisolated public func foregroundColor(_ color: Color?) -> Text { with { $0.foreground = color.map { AnyShapeStyle($0) } } }
     nonisolated public func monospacedDigit() -> Text { self }
     nonisolated public func monospaced(_ isActive: Bool = true) -> Text { fontDesign(isActive ? .monospaced : nil) }
     nonisolated public func fontDesign(_ design: Font.Design?) -> Text { with { $0.design = design } }
@@ -221,10 +225,10 @@ extension View {
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let environment = node.environment
-        let color = node.view.color?.resolved(in: environment) ?? ForegroundStyle()._resolve(in: environment).paint.color
-        let layout = layout(proposal)
+        let style = node.view.foreground?._resolve(in: environment) ?? ForegroundStyle()._resolve(in: environment), layout = layout(proposal)
+        if environment.isRedacted { return drawPlaceholder(text.isEmpty ? 0 : max(1, Int((frame.height / max(measure(" ", layout.font, nil, 1).size.height, 1)).rounded())), style, frame, &pass) }
         var attributes: [String: AttributeValue] = [
-            "value": .string(text.isEmpty ? "" : layout.text), "font": .string(layout.font), "color": .string(color.css), "numberOfLines": .number(Double(layout.lines)),
+            "value": .string(text.isEmpty ? "" : layout.text), "font": .string(layout.font), "numberOfLines": .number(Double(layout.lines)),
         ]
         // A screen reader reads what was cut away, too.
         if layout.text != text, !text.isEmpty { attributes["accessibilityLabel"] = .string(text) }
@@ -237,6 +241,6 @@ extension View {
         }
         if node.view.isUnderlined || environment.isUnderlined { attributes["textDecoration"] = .string("underline") }
         if node.view.isStruckThrough || environment.isStruckThrough { attributes["textDecoration"] = .string("strikethrough") }
-        pass.add(elementID("label"), "label", frame, attributes)
+        drawText(attributes, style, frame, &pass)
     }
 }

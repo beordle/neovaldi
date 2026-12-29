@@ -4,7 +4,7 @@ import Testing
 
 @MainActor struct DrawingTests {
     private let environment = EnvironmentValues()
-    private func css<S: ShapeStyle>(_ style: S) -> String { style._resolve(in: environment).paint.css }
+    private func css<S: ShapeStyle>(_ style: S) -> String { style._resolve(in: environment).css }
 
     /// The engine counts from "to the bottom", clockwise in eight steps.
     @Test(arguments: [
@@ -63,7 +63,8 @@ import Testing
     }
     @Test func aRotatedShapeHasItsPointsTurned() {
         let path = Rectangle().rotation(.degrees(90)).path(in: CGRect(x: 0, y: 0, width: 20, height: 10))
-        #expect(path.boundingRect.integral == CGRect(x: 5, y: -5, width: 10, height: 20))
+        let box = path.boundingRect
+        #expect(abs(box.minX - 5) < 1e-9 && abs(box.minY + 5) < 1e-9 && abs(box.width - 10) < 1e-9 && abs(box.height - 20) < 1e-9)
     }
 
     @Test func aBoxIsAroundTheCurveAndNotItsHandles() {

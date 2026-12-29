@@ -168,14 +168,11 @@ struct SideViewModifier: PrimitiveModifier {
     var view: any View
     var alignment: Alignment
     var isBehind: Bool
-    /// Whether it is the glass that the view stands on.
-    var isGlass = false
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { SideViewItem(self, inner, node) }
 }
 @MainActor private final class SideViewItem: ModifierItem<SideViewModifier> {
     private let side = SideView()
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        if modifier.isGlass, inner.isOpenMenu { return }
         if !modifier.isBehind { inner.render(frame, proposal, &pass) }
         side.render(modifier.view, modifier.alignment, node, version: node.evaluations, in: frame, &pass)
         if modifier.isBehind { inner.render(frame, proposal, &pass) }
@@ -246,7 +243,7 @@ extension View {
     nonisolated public func background<S: ShapeStyle, T: Shape>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View {
         background { shape.fill(style, style: fillStyle) }
     }
-    nonisolated public func background<S: InsettableShape>(in shape: S, fillStyle: FillStyle = FillStyle()) -> some View { background(BackgroundStyle(), in: shape, fillStyle: fillStyle) }
+    nonisolated public func background<S: Shape>(in shape: S, fillStyle: FillStyle = FillStyle()) -> some View { background(BackgroundStyle(), in: shape, fillStyle: fillStyle) }
     nonisolated public func overlay<S: ShapeStyle, T: Shape>(_ style: S, in shape: T, fillStyle: FillStyle = FillStyle()) -> some View {
         overlay { shape.fill(style, style: fillStyle) }
     }

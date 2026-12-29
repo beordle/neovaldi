@@ -86,6 +86,7 @@ import Testing
                 case 4: node.attributes[name] = double()
                 case 5: node.attributes[name] = string()
                 case 6: node.attributes[name] = "event"
+                case 7: node.attributes[name] = (0..<u32()).map { _ in precondition(bytes(1).first! == 4, "Not a number"); return double() }
                 case 9: let count = Int(u32()) / 8; node.attributes[name] = (0..<count).map { _ in double() }
                 default: preconditionFailure("Unknown value")
                 }

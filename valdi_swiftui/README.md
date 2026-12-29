@@ -20,6 +20,8 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `API/Preferences.swift`、`API/GeometryReader.swift`：偏好值、锚点、坐标空间，各只有一套。横坐标从一行开始的那边算起，所以从右到左时所有数字不变，只由引擎的 `direction` 镜像；在窗口里的位置（`Runtime/LayoutItem.swift` 的 `Coordinates`）总从左边算起，换了方向的部分也对得上。
   - 建了但没显示的视图（滚出去的行、`ViewThatFits` 没选中的、容器没放出来的）由容器用 `note(_:shown:)` 标明：它们不算出现，不报偏好值，也不弹出东西。自己选择显示哪些子视图的新容器也要这样标。
   - `Runtime/Elements.swift`：和上一次的元素比较，只把变化编成 `valdi_glass_host/NativeTree.hpp` 定义的编辑指令。
+  - `API/Path*.swift`、`API/ShapeDrawing.swift`、`API/Paint.swift`：形状和颜料。形状都化成 `Path`；系统样式、渐变、图片、内外阴影都化成 `Paint`，由同一处画到形状、文字、图标和画布上。
+  - `API/Effects`：对一块内容整体做的事（模糊、调色、混合、遮罩、立体旋转、玻璃相融）。它们都是引擎里一个元素组的属性；引擎没有的写在声明旁边。
 - **`Sources/CoreGraphics`**、**`Sources/UIKit`**：SwiftUI 的 App 直接用到的那部分：颜色、画图（记成步骤，由页面画出来）、JPEG 和 PNG 图片（显示时由页面解码）、`UIView`、点按和拖动手势。`UIViewRepresentable` 把它们放进 SwiftUI。
 - **`Sources/SceneKit`**：三维场景：节点、几何体、材质（含着色器片段）、灯、点选、动画、手指转动镜头。它只算出「画哪些网格、用什么参数」，交给 `UIKit/MeshRenderer.swift` 的 `_MeshRenderer`；网页上由 `valdi_glass/web/page_mesh_renderer.mjs` 用 WebGPU 画成一张图，引擎把这张图放在视图的位置。浏览器没有 WebGPU 时三维部分和图片不画。`Image(decorative:scale:)` 走同一条路：换一张图只换纹理，不重新布局，所以可以放实时画面。
 - **视频**：`UIKit/Video.swift` 的 `_VideoDecoder`，网页上由 `valdi_glass/web/page_video.mjs` 用浏览器的解码器做。解出来的画面留在页面，App 里只有它的编号（`_HeldPicture`），没人用了就还回去。

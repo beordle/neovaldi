@@ -29,7 +29,7 @@ struct GlassPaint: Equatable {
 public struct Material: ShapeStyle {
     let light, dark: Double
     public static let ultraThin = Material(light: 0.40, dark: 0.36), thin = Material(light: 0.55, dark: 0.50)
-    public static let regular = Material(light: 0.68, dark: 0.64), thick = Material(light: 0.82, dark: 0.78)
+    public static let regular = Material(light: 0.68, dark: 0.64), thick = Material(light: 0.82, dark: 0.78), ultraThick = Material(light: 0.92, dark: 0.89)
     public static let bar = Material(light: 0.75, dark: 0.70)
     public func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
         let tint = environment.colorScheme == .dark ? Color(white: 0.12, opacity: dark) : Color(white: 0.98, opacity: light)
@@ -41,15 +41,19 @@ extension ShapeStyle where Self == Material {
     public static var thinMaterial: Material { .thin }
     public static var regularMaterial: Material { .regular }
     public static var thickMaterial: Material { .thick }
+    public static var ultraThickMaterial: Material { .ultraThick }
     public static var bar: Material { .bar }
 }
 
 public struct Glass: Equatable, Sendable {
     var isClear = false
+    /// None at all: the view is as it is.
+    var isIdentity = false
     var color: Color?
     var isInteractive = false
     public static var regular: Glass { Glass() }
     public static var clear: Glass { Glass(isClear: true) }
+    public static var identity: Glass { Glass(isIdentity: true) }
     public func tint(_ color: Color?) -> Glass { var glass = self; glass.color = color; return glass }
     /// It bulges while the button that it is in is pressed.
     public func interactive(_ isEnabled: Bool = true) -> Glass { var glass = self; glass.isInteractive = isEnabled; return glass }
@@ -71,9 +75,4 @@ private enum IsPressedKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     /// Whether the button that a view is in is pressed.
     var isPressed: Bool { get { self[IsPressedKey.self] } set { self[IsPressedKey.self] = newValue } }
-}
-extension View {
-    nonisolated public func glassEffect(_ glass: Glass = .regular, in shape: some Shape = Capsule()) -> some View {
-        modifier(SideViewModifier(view: shape.fill(GlassStyle(glass: glass)), alignment: .center, isBehind: true, isGlass: true))
-    }
 }

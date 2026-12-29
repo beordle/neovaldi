@@ -273,7 +273,7 @@ private struct BarredView<Content: View>: ContainerView {
         guard top > 0 else { return }
         if let paint = traits.background {
             let above = around.map { min($0.outer.minY, frame.minY) } ?? frame.minY
-            content.draw(Path(CGRect(x: 0, y: 0, width: frame.width, height: frame.minY + top - above)), paint, CGRect(x: frame.minX, y: above, width: frame.width, height: frame.minY + top - above), &pass, purpose: "bar")
+            content.draw(Path(CGRect(x: 0, y: 0, width: frame.width, height: frame.minY + top - above)), _ResolvedStyle(paint: paint), CGRect(x: frame.minX, y: above, width: frame.width, height: frame.minY + top - above), &pass, purpose: "bar")
         }
 
         pass.add(content.elementID("navigation bar"), "view", CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: top), ["accessibilityCategory": .string("navigation-bar")]) {

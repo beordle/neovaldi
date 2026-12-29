@@ -10,6 +10,7 @@ import Foundation
     private var measuredGeneration = 0
 
     init(_ graph: ViewGraph) { self.graph = graph }
+    private(set) lazy var pictureShelf = PictureShelf()
 
     final func measure(_ proposal: ProposedViewSize) -> CGSize {
         if measuredGeneration != graph.layoutGeneration {
@@ -136,6 +137,8 @@ struct RenderPass {
     var spaces: [AnyHashable: WindowFrame] = [:]
     /// Every scroll view around.
     var scrolls: [ScrollPlaces] = []
+    /// The shape that the views here are in, for those that are concentric to it.
+    var container: ContainerShape?
 
     /// One for what lies in an element that begins here.
     func within(_ start: CGPoint) -> RenderPass { within(Coordinates(origin: start)) }
@@ -149,6 +152,10 @@ struct RenderPass {
             inside.safeArea = safeArea
         }
         if let scroll { inside.scroll = (scroll.places, scroll.coordinates.with(own)) }
+        if var container {
+            container.frame = own.inside(container.frame)
+            inside.container = container
+        }
         return inside
     }
     func inWindow(_ frame: CGRect) -> WindowFrame { WindowFrame(frame: window.outside(frame), isMirrored: window.isMirrored) }

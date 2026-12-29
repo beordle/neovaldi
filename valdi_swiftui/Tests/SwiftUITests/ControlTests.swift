@@ -18,7 +18,7 @@ import Testing
     @Test func outlinesFillTheirPlace() {
         #expect(SymbolDrawing.path("M12 5 L12 19 O 12 12 4 Z", in: CGRect(x: 0, y: 0, width: 48, height: 24)).segments == [
             .element(.move(to: CGPoint(x: 24, y: 5))), .element(.line(to: CGPoint(x: 24, y: 19))),
-            .roundedRect(CGRect(x: 20, y: 8, width: 8, height: 8), CGSize(width: 4, height: 4)), .element(.closeSubpath),
+            .ellipse(CGRect(x: 20, y: 8, width: 8, height: 8)), .element(.closeSubpath),
         ])
         for (name, outline) in iconOutlines { #expect(!SymbolDrawing.path(outline, in: CGRect(x: 0, y: 0, width: 24, height: 24)).isEmpty, "\(name)") }
     }
