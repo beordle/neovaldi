@@ -124,8 +124,8 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
     }
 }
 extension Array where Element == SwiftUI.Element {
-    /// Where an element is in the window. What the user scrolled is not known here, but what was touched last tells it for all that scrolls with it.
-    @MainActor func place(of id: UInt32, touched: (element: UInt32, place: CGRect)?) -> CGRect? {
+    /// Where an element is in the window, and how far from there the user has scrolled it. That is not known here, but what was touched last tells it for all that scrolls with it.
+    @MainActor func place(of id: UInt32, touched: (element: UInt32, place: CGRect)?) -> (place: CGRect, scrolled: CGSize)? {
         func path(_ id: UInt32, in elements: [Element]) -> [Element]? {
             for element in elements {
                 if element.id == id { return [element] }
@@ -141,17 +141,17 @@ extension Array where Element == SwiftUI.Element {
             }
         }
         let own = place(way)
-        guard let scroll = way.last(where: { $0.elementClass == "scroll" }) else { return own }
+        guard let scroll = way.last(where: { $0.elementClass == "scroll" }) else { return (own, .zero) }
         if let touched, let other = path(touched.element, in: self), other.contains(where: { $0.id == scroll.id }) {
             let there = place(other)
-            return own.offsetBy(dx: touched.place.minX - there.minX, dy: touched.place.minY - there.minY)
+            return (own, CGSize(width: touched.place.minX - there.minX, height: touched.place.minY - there.minY))
         }
-        return way.reduce(own) { place, element in
-            var place = place
-            if case .number(let x) = element.attributes["contentOffsetX"] { place.origin.x -= x }
-            if case .number(let y) = element.attributes["contentOffsetY"] { place.origin.y -= y }
-            return place
-        }
+        return (own, way.reduce(CGSize.zero) { moved, element in
+            var moved = moved
+            if case .number(let x) = element.attributes["contentOffsetX"] { moved.width -= x }
+            if case .number(let y) = element.attributes["contentOffsetY"] { moved.height -= y }
+            return moved
+        })
     }
 }
 
@@ -169,9 +169,9 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     var presentation: Presentation
     var environment: EnvironmentValues
     let sheet: SheetState
-    /// The element that says where it comes out, and where that was when it came.
+    /// The element that says where it comes out, how far that was scrolled when it came, and where it is now.
     fileprivate(set) var anchor: UInt32?
-    private var origin: CGRect?
+    private var scrolled: CGSize?, origin: CGRect?
     private lazy var content = OverlapItem(graph, .top) { [node] in node.items }
     private let ground = SideView()
     /// Which of its detents a sheet stands at, how far a finger pulls it down from there, and the largest size that it had.
@@ -210,7 +210,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         switch interaction.kind {
         case .enabled: letsThrough = true
         case .upThrough(let highest):
-            let all = detents(area, window), now = all.first { $0.detent == (content.presentationTraits.selection?.wrappedValue ?? detent) } ?? all[0]
+            let all = detents(area, window), now = all.first { $0.detent == (content.presentationTraits.chosen ?? detent) } ?? all[0]
             letsThrough = now.height <= highest.height(area.height, window, environment) + 0.5
         case .automatic, .disabled: break
         }
@@ -227,7 +227,11 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
                           width: max(0, window.width - safeArea.leading - safeArea.trailing), height: max(0, window.height - safeArea.top - safeArea.bottom))
         let kind = kind
         updateLetsThrough(area, window.height - safeArea.bottom)
-        if let anchor { origin = origin ?? pass.elements.place(of: anchor, touched: graph.lastTouch) }
+        origin = anchor.flatMap { pass.elements.place(of: $0, touched: graph.lastTouch) }.map { found in
+            let moved = scrolled ?? found.scrolled
+            scrolled = moved
+            return found.place.offsetBy(dx: moved.width, dy: moved.height)
+        }
         // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
         if !letsThrough { for index in pass.elements.indices { pass.elements[index].attributes["accessibilityNavigation"] = .string("ignored") } }
         var isDim = true, isAlert = false
@@ -329,7 +333,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     }
     private func showSheet(_ window: CGRect, _ area: CGRect, _ low: CGFloat, _ traits: PresentationTraits, _ pass: inout RenderPass) {
         let all = detents(area, window.height - low), most = all.last!.height, least = all[0].height
-        let index = all.firstIndex { $0.detent == (traits.selection?.wrappedValue ?? detent) } ?? 0, rest = all[index].height
+        let index = all.firstIndex { $0.detent == (traits.chosen ?? detent) } ?? 0, rest = all[index].height
         detent = all[index].detent
         sheet.growsFirst = index < all.count - 1 && traits.scrollsFirst != true
         // It grows and shrinks with a finger, and past either end it resists or goes away.
@@ -432,7 +436,8 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
 /// What the content of a sheet says about the sheet.
 struct PresentationTraits {
     var detents: Set<PresentationDetent>?
-    var selection: Binding<PresentationDetent>?
+    /// The detent that the app wants, and how it is told of another.
+    var chosen: PresentationDetent?, selection: Binding<PresentationDetent>?
     var showsIndicator: Bool?
     /// Whether only the app can close it.
     var stays: Bool?
@@ -450,7 +455,7 @@ struct PresentationTraits {
 
     /// What these leave open, the others say.
     func over(_ other: PresentationTraits) -> PresentationTraits {
-        PresentationTraits(detents: detents ?? other.detents, selection: selection ?? other.selection, showsIndicator: showsIndicator ?? other.showsIndicator, stays: stays ?? other.stays, colorScheme: colorScheme ?? other.colorScheme,
+        PresentationTraits(detents: detents ?? other.detents, chosen: chosen ?? other.chosen, selection: selection ?? other.selection, showsIndicator: showsIndicator ?? other.showsIndicator, stays: stays ?? other.stays, colorScheme: colorScheme ?? other.colorScheme,
                            background: background ?? other.background, corner: corner ?? other.corner, interaction: interaction ?? other.interaction, scrollsFirst: scrollsFirst ?? other.scrollsFirst,
                            adaptation: adaptation ?? other.adaptation, sizing: sizing ?? other.sizing, asks: asks ?? other.asks)
     }

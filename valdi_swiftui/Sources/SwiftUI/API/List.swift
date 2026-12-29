@@ -9,6 +9,8 @@ public struct List<SelectionValue: Hashable, Content: View>: View {
     @Environment(\.editMode) private var editMode
     @State private var ownMode = EditMode.inactive
     public var body: some View {
+        // Its rows are drawn by these, after the views were made: it has to be known here that they matter.
+        let _ = (editMode?.wrappedValue ?? ownMode, selection?.all())
         var selection = selection
         if let column {
             // A choice in a column shows in the next one; back at the column of a phone, nothing is chosen.

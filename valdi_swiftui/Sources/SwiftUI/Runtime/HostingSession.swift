@@ -90,7 +90,7 @@ import Foundation
     public func update() {
         // An `onAppear` or `onChange` may change state in turn, and a layout may evaluate views. A view that
         // never comes to rest gets its next turn with the next frame.
-        for _ in 0..<8 where graph.isDirty {
+        for _ in 0..<8 where graph.isDirty || isTintDimmed != graph.isWindowCovered {
             graph.evaluateDirty()
             if isTintDimmed != graph.isWindowCovered {
                 isTintDimmed.toggle()

@@ -268,13 +268,10 @@ struct PageStack<Content: View>: ContainerView {
         let index = items.firstIndex { key($0) == selected } ?? 0, goal = CGFloat(index) * frame.width
         var attributes: [String: AttributeValue] = ["horizontal": .bool(true), "pagingEnabled": .bool(true), "showsHorizontalScrollIndicator": .bool(false), "accessibilityCategory": .string("scroll")]
         if !environment.scroll.isEnabled { attributes["scrollEnabled"] = .bool(false) }
-        if sent != nil || goal > 0 {
-            if isMoved, let sent, abs(sent - goal) < 0.5 { isNudged.toggle() }
-            let place = goal + (isNudged ? 0.01 : 0)
-            attributes["contentOffsetX"] = .number(Double(place))
-            if sent != nil, graph.animation != nil { attributes["contentOffsetAnimated"] = .bool(true) }
-            sent = goal
-        }
+        if isMoved, let sent, abs(sent - goal) < 0.5 { isNudged.toggle() }
+        attributes["contentOffsetX"] = .number(Double(goal + (isNudged ? 0.01 : 0)))
+        if sent != nil, graph.animation != nil { attributes["contentOffsetAnimated"] = .bool(true) }
+        sent = goal
         isMoved = false
         var flow = RenderPass()
         flow.add(elementID("pages"), "view", CGRect(x: 0, y: 0, width: frame.width * CGFloat(items.count), height: frame.height)) { inside in

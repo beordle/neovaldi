@@ -67,7 +67,7 @@ extension View {
     nonisolated private func presentation(_ traits: PresentationTraits) -> some View { modifier(PresentationTraitsModifier(traits: traits)) }
     nonisolated public func presentationDetents(_ detents: Set<PresentationDetent>) -> some View { presentation(PresentationTraits(detents: detents)) }
     /// The one that it stands at is told, and can be chosen.
-    nonisolated public func presentationDetents(_ detents: Set<PresentationDetent>, selection: Binding<PresentationDetent>) -> some View { presentation(PresentationTraits(detents: detents, selection: selection)) }
+    nonisolated public func presentationDetents(_ detents: Set<PresentationDetent>, selection: Binding<PresentationDetent>) -> some View { presentation(PresentationTraits(detents: detents, chosen: selection.wrappedValue, selection: selection)) }
     nonisolated public func presentationDragIndicator(_ visibility: Visibility) -> some View { presentation(PresentationTraits(showsIndicator: visibility == .automatic ? nil : visibility == .visible)) }
     nonisolated public func interactiveDismissDisabled(_ isDisabled: Bool = true) -> some View { presentation(PresentationTraits(stays: isDisabled)) }
     nonisolated public func presentationBackground<S: ShapeStyle>(_ style: S) -> some View { presentation(PresentationTraits(background: Rectangle().fill(style))) }
