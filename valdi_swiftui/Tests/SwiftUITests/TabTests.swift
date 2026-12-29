@@ -101,4 +101,20 @@ import Testing
         #expect(dots() == "第 2 页，共 3 页" && scroll().attributes["contentOffsetX"] as? Double == 200)
         #expect(Screen { TabView { Text(verbatim: "page") }.tabViewStyle(.page) }.all.allSatisfy { $0.attributes["accessibilityLabel"] as? String != "页面" })
     }
+    @Test func choosingATabThatSearchesSearches() {
+        struct Tabs: View { @State var tab = 0; @State var text = ""
+            var body: some View {
+                TabView(selection: $tab) {
+                    Tab("One", systemImage: "star", value: 0) { Text(verbatim: "one") }
+                    Tab(value: 1, role: .search) { NavigationStack { Text(verbatim: "find") }.searchable(text: $text) }
+                }.tabViewSearchActivation(.searchTabSelection)
+            }
+        }
+        let screen = Screen(CGSize(width: 400, height: 800)) { Tabs() }
+        screen.send("onTap", toNamed: "搜索")
+        #expect(screen.texts.contains("find") && screen.all.contains { $0.name == "textfield" && $0.attributes["focused"] as? Bool == true })
+        // The end of the search is the way back.
+        screen.send("onTap", toNamed: "取消")
+        #expect(screen.texts.contains("one"))
+    }
 }

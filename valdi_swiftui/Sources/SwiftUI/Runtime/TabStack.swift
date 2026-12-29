@@ -102,7 +102,7 @@ private struct TabLabelStyle: LabelStyle {
         changed?()
     }
 }
-@MainActor final class TabBarHolder { lazy var bar = TabBarState(); nonisolated init() {} }
+@MainActor final class TabBarHolder { lazy var bar = TabBarState(); var before: AnyHashable?; nonisolated init() {} }
 
 struct TabStack<Content: View>: ContainerView {
     let selected: AnyHashable?

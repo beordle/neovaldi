@@ -22,11 +22,14 @@ struct GroupedRows<Content: View>: View {
     }
 }
 
-public struct Section<Parent: View, Content: View, Footer: View>: View {
+public struct Section<Parent, Content, Footer> {
     nonisolated(unsafe) let header: Parent
     nonisolated(unsafe) let content: Content
     nonisolated(unsafe) let footer: Footer
     var isExpanded: Binding<Bool>?
+    nonisolated init(parts header: Parent, _ content: Content, _ footer: Footer) { (self.header, self.content, self.footer) = (header, content, footer) }
+}
+extension Section: View where Parent: View, Content: View, Footer: View {
     nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent, @ViewBuilder footer: () -> Footer) {
         self.header = header()
         self.content = content()
@@ -35,10 +38,10 @@ public struct Section<Parent: View, Content: View, Footer: View>: View {
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { SectionNode(view, context) }
 }
-extension Section where Footer == EmptyView {
+extension Section where Parent: View, Content: View, Footer == EmptyView {
     nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) { self.init(content: content, header: header, footer: { EmptyView() }) }
 }
-extension Section where Footer == EmptyView {
+extension Section where Parent: View, Content: View, Footer == EmptyView {
     /// The header of one that can be folded has an arrow, in a list that looks like a sidebar.
     nonisolated public init(isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) {
         self.init(content: content, header: header, footer: { EmptyView() })
@@ -46,15 +49,15 @@ extension Section where Footer == EmptyView {
     }
     nonisolated public init(header: Parent, @ViewBuilder content: () -> Content) { self.init(content: content, header: { header }, footer: { EmptyView() }) }
 }
-extension Section { nonisolated public init(header: Parent, footer: Footer, @ViewBuilder content: () -> Content) { self.init(content: content, header: { header }, footer: { footer }) } }
-extension Section where Parent == EmptyView {
+extension Section where Parent: View, Content: View, Footer: View { nonisolated public init(header: Parent, footer: Footer, @ViewBuilder content: () -> Content) { self.init(content: content, header: { header }, footer: { footer }) } }
+extension Section where Parent == EmptyView, Content: View, Footer: View {
     nonisolated public init(footer: Footer, @ViewBuilder content: () -> Content) { self.init(content: content, header: { EmptyView() }, footer: { footer }) }
     nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) { self.init(content: content, header: { EmptyView() }, footer: footer) }
 }
-extension Section where Parent == EmptyView, Footer == EmptyView {
+extension Section where Parent == EmptyView, Content: View, Footer == EmptyView {
     nonisolated public init(@ViewBuilder content: () -> Content) { self.init(content: content, header: { EmptyView() }, footer: { EmptyView() }) }
 }
-extension Section where Parent == Text, Footer == EmptyView {
+extension Section where Parent == Text, Content: View, Footer == EmptyView {
     nonisolated public init(_ titleKey: LocalizedStringKey, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content) { self.init(isExpanded: isExpanded, content: content) { Text(titleKey) } }
     @_disfavoredOverload
     nonisolated public init<S: StringProtocol>(_ title: S, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content) { self.init(isExpanded: isExpanded, content: content) { Text(title) } }

@@ -169,9 +169,10 @@ public struct TabView<SelectionValue: Hashable, Content: View>: View {
         } else {
             TabStack(selected: chosen, select: select, bar: bar.bar, content: pages.modifier(EnvironmentModifier(value: chosen) { values, chosen in
                 (values.chosenTab, values.isInTabs, values.isInPages) = (chosen, true, false)
+                values.leaveTab = { withAnimation(.snappy(duration: 0.3)) { if let before = bar.before { select(before) } else { own = nil } } }
                 values.tabBar = width == .compact && minimizes.direction != 0 ? bar.bar : nil
                 bar.bar.direction = minimizes.direction
-            }))
+            })).onChange(of: chosen) { old, _ in bar.before = old }
         }
     }
 }
@@ -221,6 +222,10 @@ private struct LazyPage: View {
         return ZStack { if wasShown.value { content } }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .modifier(EnvironmentModifier(value: isShown) { ($0.chosenTab, $0.isOnScreen, $0.isInPages) = (nil, $0.isOnScreen && $1, false) })
             // The field of a tab that searches stands where the bar was, beside the way back.
+            .modifier(EnvironmentModifier(value: isShown) { values, isShown in
+                values.searchTab = isSearch && values.tabSearchActivates ? SearchTabLink(isChosen: isShown, leave: values.leaveTab) : nil
+                values.tabSearchActivates = false
+            })
             .modifier(EnvironmentModifier(value: hasBar) { ($0.isInTabs, $0.searchLead) = ($1, $1 ? 0 : 52) })
     }
 }
@@ -293,6 +298,9 @@ private enum MinimizeKey: EnvironmentKey { static let defaultValue = TabBarMinim
 private enum AccessoryKey: EnvironmentKey { static var defaultValue: AnyView? { nil } }
 private enum AccessoryPlacementKey: EnvironmentKey { static let defaultValue: TabViewBottomAccessoryPlacement? = nil }
 private enum SearchActivatesKey: EnvironmentKey { static let defaultValue = false }
+struct SearchTabLink { let isChosen: Bool; let leave: () -> Void }
+private enum LeaveTabKey: EnvironmentKey { static var defaultValue: () -> Void { {} } }
+private enum SearchTabKey: EnvironmentKey { static var defaultValue: SearchTabLink? { nil } }
 private enum SearchLeadKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
 private enum TabBarKey: EnvironmentKey { static var defaultValue: TabBarState? { nil } }
 extension EnvironmentValues {
@@ -301,7 +309,10 @@ extension EnvironmentValues {
     fileprivate var tabBarMinimizeBehavior: TabBarMinimizeBehavior { get { self[MinimizeKey.self] } set { self[MinimizeKey.self] = newValue } }
     var tabAccessory: AnyView? { get { self[AccessoryKey.self] } set { self[AccessoryKey.self] = newValue } }
     public internal(set) var tabViewBottomAccessoryPlacement: TabViewBottomAccessoryPlacement? { get { self[AccessoryPlacementKey.self] } set { self[AccessoryPlacementKey.self] = newValue } }
-    var tabSearchActivates: Bool { get { self[SearchActivatesKey.self] } set { self[SearchActivatesKey.self] = newValue } }
+    fileprivate var tabSearchActivates: Bool { get { self[SearchActivatesKey.self] } set { self[SearchActivatesKey.self] = newValue } }
+    fileprivate var leaveTab: () -> Void { get { self[LeaveTabKey.self] } set { self[LeaveTabKey.self] = newValue } }
+    /// In a tab whose choice is to search: whether it is chosen, and the way back to the tab before it.
+    var searchTab: SearchTabLink? { get { self[SearchTabKey.self] } set { self[SearchTabKey.self] = newValue } }
     /// What stands before the search field at the end of the window.
     var searchLead: CGFloat { get { self[SearchLeadKey.self] } set { self[SearchLeadKey.self] = newValue } }
     /// The bar that becomes small while its page scrolls.

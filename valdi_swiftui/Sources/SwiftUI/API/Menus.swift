@@ -3,6 +3,47 @@ import Foundation
 extension View {
     /// A long touch opens the items beside the view.
     nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: @escaping () -> M) -> some View { modifier(ContextMenuModifier(items: menuItems)) }
+    /// A long touch on a row of the list in it opens a menu for the row, or for all that is chosen if the row is; what a tap on a row does is `primaryAction`.
+    nonisolated public func contextMenu<I: Hashable, M: View>(forSelectionType itemType: I.Type = I.self, @ViewBuilder menu: @escaping (Set<I>) -> M, primaryAction: ((Set<I>) -> Void)? = nil) -> some View {
+        modifier(SelectionMenuModifier(menu: menu, primaryAction: primaryAction))
+    }
+}
+/// What a list does with its rows for a menu around it.
+struct SelectionMenu {
+    /// Opens the menu of these values out of a row.
+    let open: ([AnyHashable], CGRect) -> Void
+    let act: (([AnyHashable]) -> Void)?
+}
+private enum SelectionMenuKey: EnvironmentKey { static var defaultValue: SelectionMenu? { nil } }
+extension EnvironmentValues { var selectionMenu: SelectionMenu? { get { self[SelectionMenuKey.self] } set { self[SelectionMenuKey.self] = newValue } } }
+
+private struct SelectionMenuModifier<Item: Hashable, Items: View>: ViewModifier {
+    nonisolated(unsafe) let menu: (Set<Item>) -> Items
+    nonisolated(unsafe) let primaryAction: ((Set<Item>) -> Void)?
+    @State private var values: Set<Item> = []
+    @State private var place: CGRect?
+    nonisolated init(@ViewBuilder menu: @escaping (Set<Item>) -> Items, primaryAction: ((Set<Item>) -> Void)?) { (self.menu, self.primaryAction) = (menu, primaryAction) }
+    func body(content: Content) -> some View {
+        func set(_ values: [AnyHashable]) -> Set<Item> { Set(values.compactMap { $0.base as? Item }) }
+        let link = SelectionMenu(open: { values, place in withAnimation(.bouncy(duration: 0.35)) { (self.values, self.place) = (set(values), place) } }, act: primaryAction.map { act in { act(set($0)) } })
+        return content.modifier(EnvironmentModifier(value: link) { $0.selectionMenu = $1 }).modifier(MenuPresenter(place: $place, kind: .besideContent) { menu(values) })
+    }
+}
+/// Shows rows out of a place in the window, as long as there is one.
+struct MenuPresenter<Rows: View>: ViewModifier {
+    let place: Binding<CGRect?>
+    let kind: Presentation.MenuPlace
+    let rows: () -> Rows
+    /// In a menu, what closes that menu: a choice in a menu inside it closes both.
+    @Environment(\.afterButton) private var closeOuter
+    init(place: Binding<CGRect?>, kind: Presentation.MenuPlace, @ViewBuilder rows: @escaping () -> Rows) { (self.place, self.kind, self.rows) = (place, kind, rows) }
+    func body(content: Content) -> some View {
+        let close = { withAnimation(.snappy(duration: 0.2)) { place.wrappedValue = nil } }
+        PresentingView(content: content, presentation: place.wrappedValue.map { place in
+            Presentation(kind: .menu(place, kind), view: ScrollView { MenuStack(content: rows()) }.buttonStyle(MenuRowStyle())
+                .environment(\.afterButton, { close(); closeOuter() }).environment(\.isInMenu, true), dismiss: close)
+        })
+    }
 }
 private struct ContextMenuModifier<Items: View>: ViewModifier {
     nonisolated(unsafe) let items: () -> Items
@@ -123,17 +164,11 @@ struct MenuAnchor<Label: View, Rows: View>: View {
     @ViewBuilder let rows: () -> Rows
     @State private var place: CGRect?
     @Environment(\.isEnabled) private var isEnabled
-    /// In a menu, what closes that menu: a choice in a menu inside it closes both.
-    @Environment(\.afterButton) private var closeOuter
     var body: some View {
         let close = { withAnimation(.snappy(duration: 0.2)) { place = nil } }
         let open: Element.Handler = { event in withAnimation(.bouncy(duration: 0.35)) { place = event.place } }
         let kind: Presentation.MenuPlace = title != nil ? .inMenu : event == .tap ? .overControl : .besideContent
-        PresentingView(content: anchor(open),
-                       presentation: place.map { place in
-            Presentation(kind: .menu(place, kind), view: ScrollView { MenuStack(content: titled(close)) }.buttonStyle(MenuRowStyle())
-                .environment(\.afterButton, { close(); closeOuter() }).environment(\.isInMenu, true), dismiss: close)
-        }).modifier(OpenMenuModifier(isOpen: place != nil && kind == .overControl))
+        anchor(open).modifier(MenuPresenter(place: $place, kind: kind) { titled(close) }).modifier(OpenMenuModifier(isOpen: place != nil && kind == .overControl))
     }
     @ViewBuilder private func titled(_ close: @escaping () -> Void) -> some View {
         if let title {

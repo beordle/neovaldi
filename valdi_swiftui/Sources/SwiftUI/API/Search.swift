@@ -97,6 +97,7 @@ private struct Searchable: ViewModifier {
     @FocusState private var isFocused: Bool
     @Environment(\.searchSettings) private var settings
     @Environment(\.stack) private var stack
+    @Environment(\.searchTab) private var searchTab
     nonisolated init(_ text: Binding<String>, _ given: Binding<Bool>?, _ placement: SearchFieldPlacement, _ prompt: String) {
         (self.text, self.given, self.placement, self.prompt) = (text, given, placement, prompt)
     }
@@ -123,7 +124,12 @@ private struct Searchable: ViewModifier {
             if focused, !isPresented.wrappedValue { withAnimation(.snappy(duration: 0.3)) { isPresented.wrappedValue = true } }
             settings.focus?.report(focused)
         }
-        .onChange(of: isSearching) { _, searching in if searching != isFocused { isFocused = searching }; isDone = false }
+        .onChange(of: isSearching) { _, searching in
+            if searching != isFocused { isFocused = searching }
+            isDone = false
+            if !searching, let searchTab, searchTab.isChosen { searchTab.leave() }
+        }
+        .onChange(of: searchTab?.isChosen == true, initial: true) { _, isChosen in if isChosen { withAnimation(.snappy(duration: 0.3)) { isPresented.wrappedValue = true } } }
         .onChange(of: settings.focus?.isFocused ?? false) { _, focused in if focused != isFocused { isFocused = focused } }
         .onChange(of: text.wrappedValue) { _, _ in if isDone, isFocused { isDone = false } }
         .onAppear { if isSearching { isFocused = true } }

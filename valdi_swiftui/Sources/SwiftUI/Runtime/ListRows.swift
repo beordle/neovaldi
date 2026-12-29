@@ -190,6 +190,9 @@ struct SectionStack<Content: View>: ContainerView {
         var tap = isEditing && selection?.isMultiple == true ? nil : traits.tap
         if tap == nil, let value, let choose = selection?.choose, !traits.isSelectionDisabled, selection?.isMultiple != true || isEditing { tap = { withAnimation(.easeOut(duration: 0.2)) { choose(value) } } }
         if isEditing, traits.isLink, selection == nil { tap = nil }
+        // A menu around the list is for all that is chosen, if the row is.
+        let menu = environment.selectionMenu, meant = value.map { isChosen ? selection?.all() ?? [$0] : [$0] }
+        if !isEditing, let act = menu?.act, let meant { tap = { act(meant) } }
         var place = row.frame, attributes: [String: AttributeValue] = box ?? [:], handlers: [String: Element.Handler] = [:]
         if let moved {
             if moved.row == id {
@@ -201,6 +204,7 @@ struct SectionStack<Content: View>: ContainerView {
                 if index > from, index < moved.to { place.origin.y -= height } else if index < from, index >= moved.to { place.origin.y += height }
             }
         }
+        if let menu, let meant { handlers["onLongPress"] = { event in if event.state == 0 { menu.open(meant, event.place) } } }
         if let tap {
             handlers["onTap"] = { _ in tap() }
             handlers["onTouch"] = { [unowned self] event in

@@ -105,7 +105,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         values.dismiss = DismissAction(action: presentation.dismiss)
         values.searchSlot = nil
         (values.tabBar, values.isInTabs, values.searchLead, values.isInGlassColumn) = (nil, false, 0, false)
-        (values.listSelection, values.editMode, values.scroll) = (nil, nil, ScrollSettings())
+        (values.listSelection, values.selectionMenu, values.editMode, values.scroll) = (nil, nil, nil, ScrollSettings())
         (values.stack, values.columnLink, values.outerBack, values.isPresented) = (nil, nil, nil, true)
         values.isInSheet = switch presentation.kind {
         case .sheet: true

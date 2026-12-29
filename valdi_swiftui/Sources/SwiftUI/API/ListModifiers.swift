@@ -1,5 +1,14 @@
 import Foundation
 
+/// The symbol of a label in a row has the color of the app, unless the label has one.
+struct ListIcon: ViewModifier {
+    func body(content: Content) -> some View {
+        content.modifier(EnvironmentModifier(value: true) { values, _ in
+            if values.isInForm, !values.isInMenu, values.foreground == nil { values.foreground = values.listItemTint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(TintShapeStyle()) }
+        })
+    }
+}
+
 /// How a style lays out a list.
 struct ListLook: Equatable, Sendable {
     /// Rows on cards, on a gray ground.

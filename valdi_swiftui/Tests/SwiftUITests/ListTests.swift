@@ -179,4 +179,25 @@ import Testing
         screen.send("onTap", to: "row")
         #expect(screen.texts.contains("page"))
     }
+    @Test func aMenuOfAListIsForItsRows() {
+        struct Page: View { @State var chosen: Int? = 1; @State var said = "none"
+            var body: some View {
+                Text(verbatim: said)
+                List(1..<3, id: \.self, selection: $chosen) { Text(verbatim: "row \($0)") }
+                    .contextMenu(forSelectionType: Int.self) { rows in Button("about \(rows.sorted())") { said = "asked" } } primaryAction: { said = "opened \($0.sorted())" }
+            }
+        }
+        let screen = Screen(CGSize(width: 400, height: 600)) { VStack { Page() } }
+        screen.send("onTap", to: "row 2")
+        #expect(screen.texts.contains("opened [2]"))
+        screen.send("onLongPress", to: "row 2")
+        #expect(screen.texts.contains("about [2]"))
+        screen.send("onTap", to: "about [2]")
+        #expect(screen.texts == ["asked", "row 1", "row 2"])
+    }
+    @Test func theSymbolsOfRowsAreTinted() {
+        let screen = Screen(CGSize(width: 400, height: 600)) { List { Label("a", systemImage: "star"); Label("b", systemImage: "star").listItemTint(.red) } }
+        let colors = screen.all.filter { $0.name == "shape" }.compactMap { ($0.attributes["fillColor"] ?? $0.attributes["strokeColor"]) as? String }
+        #expect(colors.count == 2 && colors[0] != colors[1])
+    }
 }

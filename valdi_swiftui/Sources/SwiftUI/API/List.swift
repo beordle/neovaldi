@@ -27,6 +27,7 @@ public struct List<SelectionValue: Hashable, Content: View>: View {
 struct ListSelection {
     let isMultiple: Bool
     let contains: (AnyHashable) -> Bool
+    let all: () -> [AnyHashable]
     /// Chooses the one row, or for several puts a row into the choice or takes it out. Nothing takes back the choice of the one row.
     var choose: ((AnyHashable?) -> Void)?
 
@@ -34,6 +35,7 @@ struct ListSelection {
         guard let binding else { return nil }
         isMultiple = false
         contains = { binding.wrappedValue.map { AnyHashable($0) } == $0 }
+        all = { binding.wrappedValue.map { [AnyHashable($0)] } ?? [] }
         choose = { value in
             if let value { if let value = value.base as? Value { binding.wrappedValue = value } } else if binding.wrappedValue != nil { binding.wrappedValue = nil }
         }
@@ -42,6 +44,7 @@ struct ListSelection {
         guard let binding else { return nil }
         isMultiple = true
         contains = { ($0.base as? Value).map { binding.wrappedValue.contains($0) } ?? false }
+        all = { binding.wrappedValue.map { AnyHashable($0) } }
         choose = { value in
             guard let value = value?.base as? Value else { return }
             if binding.wrappedValue.remove(value) == nil { binding.wrappedValue.insert(value) }
