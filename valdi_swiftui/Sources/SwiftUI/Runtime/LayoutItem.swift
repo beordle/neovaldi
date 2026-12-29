@@ -51,6 +51,8 @@ import Foundation
     var barTraits: BarTraits { BarTraits() }
     var tabTraits: TabTraits { TabTraits() }
     var rowTraits: RowTraits { RowTraits() }
+    /// Whether it is a control out of which a menu has opened: the glass of the one becomes that of the other.
+    var isOpenMenu: Bool { false }
 
     /// The element of this item for one purpose. An element keeps its class, so each class is another.
     final func elementID(_ purpose: String) -> UInt32 {
@@ -114,6 +116,7 @@ struct RenderPass {
     override var barTraits: BarTraits { inner.barTraits }
     override var tabTraits: TabTraits { inner.tabTraits }
     override var rowTraits: RowTraits { inner.rowTraits }
+    override var isOpenMenu: Bool { inner.isOpenMenu }
     func unmount() {}
 }
 

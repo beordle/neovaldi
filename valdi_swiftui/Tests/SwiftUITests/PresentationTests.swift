@@ -60,7 +60,10 @@ import Testing
         }
         let screen = Screen(CGSize(width: 400, height: 800)) { Parent() }
         screen.send("onTap", to: "left 1")
-        #expect(screen.texts == ["left 1", "Delete?", "It is gone then.", "Delete", "Cancel"])
+        #expect(screen.texts == ["left 1", "Delete?", "It is gone then.", "Cancel", "Delete"])
+        // Both fit beside each other.
+        let places = ["Cancel", "Delete"].map { text in screen.all.first { $0.attributes["value"] as? String == text }!.place }
+        #expect(places[0].midY == places[1].midY && places[0].maxX < places[1].minX)
         screen.send("onTap", to: "Delete")
         #expect(screen.texts == ["left 0"])
     }
@@ -80,11 +83,50 @@ import Testing
         }
         let screen = Screen(CGSize(width: 400, height: 800)) { Parent() }
         screen.send("onTap", to: "menu ", tap(100, 100))
-        #expect(screen.boxes(.card)[0].minY > 100 && screen.boxes(.card)[0].height == 88)
+        // Over the label, and no closer to the side than on a phone.
+        #expect(screen.panes == [CGRect(x: 27, y: 97, width: 250, height: 104)])
         screen.send("onTap", to: "second")
         #expect(screen.texts == ["menu second"])
         screen.send("onTap", to: "menu second", tap(100, 760))
-        #expect(screen.boxes(.card)[0].maxY < 760)
+        #expect(screen.panes[0].maxY > 760 && screen.panes[0].maxY < 800)
+    }
+
+    /// Sections, dividers and the choices of a picker are groups, with a line between two of them.
+    @Test func aMenuShowsItsGroups() {
+        struct Parent: View {
+            @State var kind = 1
+            var body: some View {
+                Menu {
+                    Section { Button("a") {}; Button("b") {} }
+                    Section("title") { Button("c") {} }
+                    Divider()
+                    Picker("kind", selection: $kind) { Text(verbatim: "one").tag(1); Text(verbatim: "two").tag(2) }
+                    Button("d") {}
+                } label: { Text(verbatim: "menu") }
+            }
+        }
+        let screen = Screen(CGSize(width: 400, height: 800)) { Parent() }
+        screen.send("onTap", to: "menu", tap(100, 100))
+        #expect(screen.texts == ["menu", "a", "b", "title", "c", "one", "two", "d"])
+        let top = screen.panes[0].minY, lines = screen.boxes(.separator).map { $0.midY - top }
+        #expect(lines.count == 3 && lines[0] == 10 + 2 * 42 + 10.5)
+        #expect(screen.boxes(.separator).allSatisfy { $0.minX == screen.panes[0].minX + 24 })
+    }
+
+    @Test func theButtonsOfAnAlertThatAreLongStandBelowEachOther() {
+        struct Parent: View {
+            @State var shows = true
+            @State var name = "name"
+            var body: some View {
+                Text(verbatim: "x").alert("Save?", isPresented: $shows) {
+                    TextField("Name", text: $name)
+                    Button("Cancel", role: .cancel) {}
+                    Button("Save it with a name that takes a lot of room") {}
+                }
+            }
+        }
+        let screen = Screen(CGSize(width: 400, height: 800)) { Parent() }
+        #expect(screen.texts.suffix(2) == ["Save it with a name that takes a lot of room", "Cancel"])
     }
 
     @Test func aChoiceInAMenuInsideAMenuClosesBoth() {
@@ -95,8 +137,28 @@ import Testing
         let screen = Screen { Choices() }
         screen.send("onTap", to: "menu nothing")
         screen.send("onTap", to: "inner")
+        // The title of the inner one goes back to the outer one.
+        #expect(screen.texts == ["menu nothing", "inner", "other", "inner", "choice"])
+        let title = screen.all.last { $0.attributes["value"] as? String == "inner" }!
+        var button = title
+        while button.attributes["onTap"] == nil { button = button.parent! }
+        screen.session.event(element: button.id, name: "onTap", arguments: "[{}]")
+        screen.session.update()
+        #expect(screen.texts == ["menu nothing", "inner", "other"])
+        screen.send("onTap", to: "inner")
         screen.send("onTap", to: "choice")
         #expect(screen.texts == ["menu choice"])
+    }
+
+    /// The glass of a control becomes that of its menu, and comes back.
+    @Test func aControlOfGlassIsTheMenuWhileThatIsOpen() {
+        struct Parent: View { var body: some View { Menu { Button("choice") {} } label: { Text(verbatim: "menu") }.frame(width: 36, height: 36).glassEffect() } }
+        let screen = Screen(CGSize(width: 400, height: 800)) { Parent() }
+        #expect(screen.panes.count == 1 && screen.texts == ["menu"])
+        screen.send("onTap", to: "menu", tap(100, 100))
+        #expect(screen.panes.count == 1 && screen.panes[0].width == 250 && screen.texts == ["choice"])
+        screen.send("onTap", to: "choice")
+        #expect(screen.panes.count == 1 && screen.panes[0].width == 36 && screen.texts == ["menu"])
     }
 
     @Test func aPickerIsAMenuByDefault() {

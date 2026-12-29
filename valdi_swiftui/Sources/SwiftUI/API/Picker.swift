@@ -130,41 +130,52 @@ private struct ChoiceStack<Content: View>: ContainerView {
     var body: Never { fatalError() }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { ChoiceStackItem(node) }
 }
-@MainActor private final class ChoiceStackItem<Content: View>: LayoutItem {
-    private let inset = CGSize(width: 40, height: 11), least: CGFloat = 44
+@MainActor private final class ChoiceStackItem<Content: View>: LayoutItem, MenuGroup {
+    /// The mark of the chosen one stands where the symbols of a menu do.
+    private let inset = MenuRows.inset + MenuRows.icon + MenuRows.iconGap
     private unowned let node: ContainerNode<ChoiceStack<Content>>
     init(_ node: ContainerNode<ChoiceStack<Content>>) {
         self.node = node
         super.init(node.graph)
     }
-    private func offer(_ width: CGFloat?) -> ProposedViewSize { ProposedViewSize(width: width.map { max($0 - inset.width - 16, 0) }, height: nil) }
-    private func height(_ size: CGSize) -> CGFloat { max(size.height + 2 * inset.height, least) }
+    private func offer(_ width: CGFloat?) -> ProposedViewSize { ProposedViewSize(width: width.map { max($0 - inset - MenuRows.inset, 0) }, height: nil) }
+    private func size(_ part: MenuRows.Part, _ width: CGFloat?) -> CGSize {
+        switch part {
+        case .line: return CGSize(width: 0, height: MenuRows.line)
+        case .title(let item), .row(let item):
+            let size = item.measure(offer(width))
+            return CGSize(width: size.width + inset + MenuRows.inset, height: max(size.height + 16, MenuRows.row))
+        }
+    }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
-        let sizes = node.content.items.map { $0.measure(offer(proposal.width)) }
-        return CGSize(width: proposal.width ?? (sizes.map(\.width).max() ?? 0) + inset.width + 16, height: sizes.reduce(0) { $0 + height($1) })
+        let sizes = MenuRows.parts(node.content.items).map { size($0, proposal.width) }
+        return CGSize(width: proposal.width ?? sizes.map(\.width).max() ?? 0, height: sizes.reduce(0) { $0 + $1.height })
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let offered = offer(frame.width), environment = node.environment
         var y = frame.minY
-        for (index, item) in node.content.items.enumerated() {
-            let size = item.measure(offered), row = CGRect(x: frame.minX, y: y, width: frame.width, height: height(size))
-            let tag = item.tag()
-            let handlers: [String: Element.Handler] = ["onTap": { [unowned node] _ in if let tag { node.view.select(tag) } }]
-            pass.add(item.elementID("choice"), "view", row, ["accessibilityCategory": .string("button"), "accessibilityStateSelected": .bool(tag == node.view.selected), "accessibilityStateDisabled": .bool(!node.environment.isEnabled)],
-                     handlers: handlers) { inside in
-                if index > 0 {
-                    inside.add(item.elementID("separator"), "view", CGRect(x: 0, y: 0, width: row.width, height: 0.5), ["background": .string(Color.separator.resolved(in: environment).css)])
-                }
-                if tag == node.view.selected {
-                    let mark = CGRect(x: 14, y: (row.height - 16) / 2, width: 16, height: 16)
-                    inside.add(item.elementID("mark"), "shape", mark, [
-                        "path": .numbers(SymbolDrawing.path(iconOutlines["check"]!, in: CGRect(origin: .zero, size: mark.size)).numbers(mark.size)),
-                        "strokeColor": .string(Color.primary.resolved(in: environment).css), "strokeWidth": .number(1.6), "strokeCap": .string("round"), "strokeJoin": .string("round"),
-                    ])
-                }
-                item.render(CGRect(x: inset.width, y: (row.height - size.height) / 2, width: size.width, height: size.height), offered, &inside)
-            }
+        for part in MenuRows.parts(node.content.items) {
+            let row = CGRect(x: frame.minX, y: y, width: frame.width, height: size(part, frame.width).height)
             y += row.height
+            switch part {
+            case .line(let above): MenuRows.drawLine(below: above, row, environment, &pass)
+            case .title(let item):
+                let size = item.measure(offered)
+                item.render(CGRect(x: row.minX + MenuRows.inset, y: row.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
+            case .row(let item):
+                let size = item.measure(offered), tag = item.tag()
+                pass.add(item.elementID("choice"), "view", row, ["accessibilityCategory": .string("button"), "accessibilityStateSelected": .bool(tag == node.view.selected), "accessibilityStateDisabled": .bool(!node.environment.isEnabled)],
+                         handlers: ["onTap": { [unowned node] _ in if let tag { node.view.select(tag) } }]) { inside in
+                    if tag == node.view.selected {
+                        let mark = CGRect(x: MenuRows.inset + (MenuRows.icon - 16) / 2, y: (row.height - 16) / 2, width: 16, height: 16)
+                        inside.add(item.elementID("mark"), "shape", mark, [
+                            "path": .numbers(SymbolDrawing.path(iconOutlines["check"]!, in: CGRect(origin: .zero, size: mark.size)).numbers(mark.size)),
+                            "strokeColor": .string(Color.primary.resolved(in: environment).css), "strokeWidth": .number(1.8), "strokeCap": .string("round"), "strokeJoin": .string("round"),
+                        ])
+                    }
+                    item.render(CGRect(x: inset, y: (row.height - size.height) / 2, width: size.width, height: size.height), offered, &inside)
+                }
+            }
         }
     }
 }

@@ -47,6 +47,8 @@ const ICONS: Record<GlassIconName, true> = {
   wifi: true,
   target: true,
   layers: true,
+  tools: true,
+  page: true,
   layersTwo: true,
   spinner: true,
   refresh: true,

@@ -69,13 +69,13 @@ extension Section where Parent == Text, Footer == EmptyView {
         super.init(view, context)
         graph.evaluate(self)
     }
-    /// One group in a form; anywhere else, what is in it one after the other.
-    override var items: [LayoutItem] { environment.isInForm ? [item] : header.items + rows.items + footer.items }
+    /// One group in a form or a menu; anywhere else, what is in it one after the other.
+    override var items: [LayoutItem] { environment.isInForm || environment.isInMenu ? [item] : header.items + rows.items + footer.items }
     override var children: [_ViewNode] { [header, rows, footer] }
 
     override func evaluate() {
         var note = environment
-        if environment.isInForm {
+        if environment.isInForm || environment.isInMenu {
             note.font = .footnote
             note.foreground = AnyShapeStyle(Color.secondary)
         }
@@ -143,7 +143,7 @@ private struct SectionStack<Content: View>: ContainerView {
 }
 
 /// A header, rows on one card with lines between them, and a footer.
-@MainActor private final class SectionItem: LayoutItem {
+@MainActor final class SectionItem: LayoutItem {
     private static let inset = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16), leastRow: CGFloat = 44, noteGap: CGFloat = 7
     private let environment: () -> EnvironmentValues
     var read: () -> (header: [LayoutItem], rows: [LayoutItem], footer: [LayoutItem])

@@ -490,7 +490,7 @@ public struct Divider: View {
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { LeafNode(view, context) { DividerItem($0) } }
 }
 /// A thin line across the stack it is in: upright between things side by side. Level anywhere else.
-@MainActor private final class DividerItem: LayoutItem {
+@MainActor final class DividerItem: LayoutItem {
     private var isUpright = false
     private unowned let node: LeafNode<Divider>
     init(_ node: LeafNode<Divider>) {

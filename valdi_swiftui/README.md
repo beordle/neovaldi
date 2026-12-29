@@ -53,6 +53,7 @@ App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` �
 - 新的视图、修饰符或状态加进 `RebuildTests` 的模型：它随机改状态，每一步都要求画面和「同样状态从零建」的一样。改运行时之后用 `REBUILD_SEEDS=200` 多跑一些。
 - 自动化测试靠无障碍信息找控件：`accessibilityIdentifier`、名称、值、选中和禁用都要到网页的镜像上（`data-testid`、`aria-label`、`data-value`、`aria-pressed`、`aria-disabled`）。新控件要有名称，只有图标的按钮由 `SymbolNames` 命名。
 - 控件的外观照 iOS 26：系统颜色、标签栏、导航栏按钮、面板的尺寸和深浅是从真机截图上量的（402×874 的窗口，深色）。浅色的面板和标签栏还没有对过真机。
+- 菜单从点开它的控件里展开、盖住它（控件的玻璃这时就是菜单的玻璃），菜单里的菜单盖在它那一行上，尺寸和深浅量自真机的截图和录屏。弹窗的排法还没有对过真机。
 - 从真机截图上量来的颜色、玻璃的边和图标的大小由 `node tools/looks.mjs <网址>` 守着：它打开 Demo 的 `--looks` 页，按像素和真机的数字比，差得多就报错。改了玻璃、颜色或图标之后要跑；量到了新的数字，在 `Sources/Demo/LooksView.swift` 里加一样东西，再在那里加一行。
 - 网页上的文字：苹果的系统上用它自己的字体，其他系统上的英文用 Inter（和苹果的字体宽窄、行高最接近），中文总是由浏览器画，页面不带中文字体。
 - 图标只有一份，在 `valdi_glass/glass_kit/src/GlassIconOutlines.ts`；改了之后跑 `tools/generate_icon_outlines.py`。SF Symbols 的图形只许在苹果系统上用，这里只用它的名字。

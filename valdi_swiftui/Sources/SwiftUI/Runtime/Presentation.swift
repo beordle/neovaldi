@@ -9,9 +9,10 @@ struct Presentation {
         case cover
         /// In the middle, and stays until one of its buttons is used.
         case alert
-        /// Beside a place in the window.
-        case menu(CGRect)
+        /// Out of something in the window.
+        case menu(CGRect, MenuPlace)
     }
+    enum MenuPlace { case overControl, besideContent, inMenu }
     let kind: Kind
     let view: any View
     let dismiss: () -> Void
@@ -122,19 +123,32 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
                 content.render(CGRect(x: area.midX - window.minX - size.width / 2, y: area.midY - window.minY - size.height / 2, width: size.width, height: size.height), offered, &cover)
             }
         case .alert:
-            let offered = ProposedViewSize(width: min(270, area.width), height: area.height), size = content.measure(offered)
-            card(CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), offered, .card, 26, &pass,
+            let offered = ProposedViewSize(width: min(300, area.width), height: area.height), size = content.measure(offered)
+            card(CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), offered, pane, 34, &pass,
                  entering: ["scaleX": .number(1.1), "scaleY": .number(1.1), "opacity": .number(0)])
-        case .menu(let anchor):
-            let margin: CGFloat = 8, width = min(250, area.width - 2 * margin)
-            let below = area.maxY - anchor.maxY - 2 * margin, above = anchor.minY - area.minY - 2 * margin
+        case .menu(let anchor, let kind):
+            // Its corner lies just outside of that of what it covers.
+            let margin: CGFloat = 8, beside: CGFloat = 27, width = min(250, area.width - 2 * beside)
+            let (top, bottom) = switch kind {
+            case .overControl: (anchor.minY - 3, anchor.maxY + 3)
+            case .besideContent: (anchor.maxY + margin, anchor.minY - margin)
+            // Its title lies over the row that it came out of, a little higher.
+            case .inMenu: (anchor.minY - 19, anchor.maxY + 19)
+            }
+            let below = area.maxY - margin - top, above = bottom - area.minY - margin
             let ideal = content.measure(ProposedViewSize(width: width, height: nil)).height
             let isBelow = ideal <= below || below >= above
             let height = min(ideal, max(isBelow ? below : above, 44))
-            let x = min(max(anchor.midX - width / 2, area.minX + margin), area.maxX - margin - width)
-            let y = isBelow ? anchor.maxY + margin : anchor.minY - margin - height
-            card(CGRect(x: x, y: y, width: width, height: height), ProposedViewSize(width: width, height: height), .card, 16, &pass,
-                 entering: ["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)])
+            let x = min(max(anchor.midX - width / 2, area.minX + beside), area.maxX - beside - width)
+            let y = isBelow ? top : bottom - height
+            // As large as what it comes out of. The same both ways: a pane of glass keeps its shape.
+            let least = Double(kind == .inMenu ? 0.9 : min(max(anchor.width / width, anchor.height / height), 0.9))
+            let from: [String: AttributeValue] = [
+                "scaleX": .number(least), "scaleY": .number(least),
+                "translationX": .number(kind == .inMenu ? 0 : Double(anchor.midX - x - width / 2)), "translationY": .number(Double(anchor.midY - y - height / 2) * (kind == .inMenu ? 0.1 : 1)),
+            ]
+            card(CGRect(x: x, y: y, width: width, height: height), ProposedViewSize(width: width, height: height), pane, 34, goesBackTo: hasMenuOverIt ? (anchor.midX < x + width / 2 ? .topLeading : .topTrailing) : nil, &pass,
+                 entering: from.merging(["opacity": .number(0)]) { $1 })
         case .sheet:
             let detents = (content.presentationTraits.detents ?? [.large]).map { $0.height(area.height, window.height - safeArea.bottom) }.sorted()
             detent = min(detent, detents.count - 1)
@@ -143,7 +157,8 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
             let floats = detents[detent] < PresentationDetent.large.height(area.height, window.height), corner: CGFloat = 38, beside: CGFloat = floats ? 8 : 0
             let frame = CGRect(x: area.midX - width / 2 + beside, y: window.maxY - height, width: width - 2 * beside, height: height + (floats ? -beside : corner))
             let offered = ProposedViewSize(width: frame.width, height: min(detents[detent], frame.height))
-            card(frame, offered, floats ? .sheet : .card, corner, glass: floats ? 0.82 : 1, &pass,
+            card(frame, offered, GlassPaint(tint: floats ? Color.sheet.opacity(0.82).resolved(in: environment) : Color.card.resolved(in: environment), blur: 4,
+                                            bevel: floats ? 20 : 0, refraction: floats ? 22 : 0, rim: floats ? 1 : 0), corner, &pass,
                  entering: ["translationY": .number(Double(height))],
                  // The sheet itself is dragged, so that nothing lies over the controls at its top.
                  handlers: ["onDrag": { [unowned self] event in
@@ -167,21 +182,41 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
         graph.backend.requestUpdate()
     }
 
-    private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ background: Color, _ corner: CGFloat, glass: Double? = nil, _ pass: inout RenderPass,
+    /// Whether a menu has opened out of a row of this one.
+    private var hasMenuOverIt: Bool {
+        guard let index = graph.presented.firstIndex(where: { $0 === self }), index + 1 < graph.presented.count else { return false }
+        if case .menu(_, .inMenu) = graph.presented[index + 1].presentation.kind { return true }
+        return false
+    }
+    /// The glass of a menu and an alert. It lets half of what is behind it through, where that of a
+    /// control lets through most: text stands on all of it.
+    private var pane: GlassPaint {
+        let tint = environment.colorScheme == .dark ? Color(red: 77 / 255, green: 78 / 255, blue: 84 / 255, opacity: 0.5) : Color(white: 1, opacity: 0.72)
+        return GlassPaint(tint: tint.resolved(in: environment), blur: 3, bevel: 20, refraction: 22, rim: 1)
+    }
+    private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ glass: GlassPaint, _ corner: CGFloat, goesBackTo back: UnitPoint? = nil, _ pass: inout RenderPass,
                       entering: [String: AttributeValue], handlers: [String: Element.Handler] = [:], over: @escaping (inout RenderPass) -> Void = { _ in }) {
         let size = content.measure(offered)
-        var look: [String: AttributeValue] = ["background": .string(background.resolved(in: environment).css)]
-        if let opacity = glass { look = GlassPaint(tint: background.opacity(opacity).resolved(in: environment), blur: 4, bevel: opacity < 1 ? 20 : 0, refraction: opacity < 1 ? 22 : 0, rim: opacity < 1 ? 1 : 0).attributes }
+        var look = glass.attributes
         switch presentation.kind {
         case .alert: look["accessibilityCategory"] = .string("alert")
         case .sheet, .cover: look["accessibilityCategory"] = .string("dialog")
         case .menu: look["accessibilityNavigation"] = .string("group")
         }
+        // A little smaller behind the menu that came out of it, with one corner where it was.
+        if let back {
+            let less = 0.03
+            look.merge(["scaleX": .number(1 - less), "scaleY": .number(1 - less), "translationX": .number(Double(frame.width * (back.x - 0.5)) * less),
+                        "translationY": .number(Double(frame.height * (back.y - 0.5)) * less)]) { $1 }
+        }
         look.merge(["borderRadius": .number(Double(corner)), "slowClipping": .bool(true)]) { _, own in own }
-        pass.add(elementID("card"), glass != nil ? "LiquidGlassView" : "view", frame, look, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
+        pass.add(elementID("card"), "LiquidGlassView", frame, look, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
             let width = offered.width ?? size.width
             card.safeArea = SafeArea(inner: CGRect(x: 0, y: 0, width: width, height: offered.height ?? size.height), outer: CGRect(origin: .zero, size: frame.size))
-            content.render(CGRect(x: (width - size.width) / 2, y: 0, width: size.width, height: size.height), offered, &card)
+            let place = CGRect(x: (width - size.width) / 2, y: 0, width: size.width, height: size.height)
+            if case .menu = self.presentation.kind {
+                card.add(self.elementID("rows"), "view", place, ["opacity": .number(back == nil ? 1 : 0.5)]) { rows in self.content.render(CGRect(origin: .zero, size: place.size), offered, &rows) }
+            } else { content.render(place, offered, &card) }
             over(&card)
         }
     }

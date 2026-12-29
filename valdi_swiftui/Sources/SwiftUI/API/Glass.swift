@@ -69,6 +69,6 @@ extension EnvironmentValues {
 }
 extension View {
     nonisolated public func glassEffect(_ glass: Glass = .regular, in shape: some Shape = Capsule()) -> some View {
-        background { shape.fill(GlassStyle(glass: glass)) }
+        modifier(SideViewModifier(view: shape.fill(GlassStyle(glass: glass)), alignment: .center, isBehind: true, isGlass: true))
     }
 }
