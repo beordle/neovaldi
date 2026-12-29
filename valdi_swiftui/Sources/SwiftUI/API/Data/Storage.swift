@@ -1,0 +1,143 @@
+import Foundation
+
+/// How a value stands in the user defaults.
+struct StoredFormat<Value> {
+    let load: (Any) -> Value?
+    /// Nil for a value that is none: then there is no entry.
+    let plain: (Value) -> Any?
+
+    static func asItIs() -> StoredFormat { StoredFormat(load: { $0 as? Value }, plain: { $0 }) }
+    static func optional<Wrapped>(_ format: StoredFormat<Wrapped>) -> StoredFormat where Value == Wrapped? {
+        StoredFormat(load: { .some(format.load($0)) }, plain: { $0.flatMap(format.plain) })
+    }
+}
+extension StoredFormat where Value: RawRepresentable {
+    static var raw: StoredFormat { StoredFormat(load: { ($0 as? Value.RawValue).flatMap(Value.init(rawValue:)) }, plain: { $0.rawValue }) }
+}
+extension StoredFormat where Value == URL {
+    /// As its text: not every system's defaults keep one otherwise.
+    static var address: StoredFormat { StoredFormat(load: { ($0 as? String).flatMap(URL.init(string:)) }, plain: { $0.absoluteString }) }
+}
+
+/// The values of the user defaults that views have open: all views of one key share one.
+@MainActor private enum StoredValues {
+    static var open: [String: AnyObject] = [:]
+}
+
+/// A value in the user defaults and the views that show it.
+private struct StoredValue<Value> {
+    let key: String
+    var store: UserDefaults?
+    let initial: Value
+    let format: StoredFormat<Value>
+    private var location: Location<Value>?
+
+    init(key: String, store: UserDefaults?, initial: Value, format: StoredFormat<Value>) { (self.key, self.store, self.initial, self.format) = (key, store, initial, format) }
+    private var saved: Value { (store ?? .standard).object(forKey: key).flatMap(format.load) ?? initial }
+    func read() -> Value { MainActor.assumeIsolated { UncheckedBox(location?.read() ?? saved) }.value }
+    func write(_ value: Value) {
+        let store = store ?? .standard
+        if let plain = format.plain(value) { store.set(plain, forKey: key) } else { store.removeObject(forKey: key) }
+        let value = UncheckedBox(value)
+        MainActor.assumeIsolated { location?.write(value.value) }
+    }
+    @MainActor mutating func bind(_ slot: inout AnyObject?) {
+        let name = "\(ObjectIdentifier(store ?? .standard).hashValue) \(Value.self) \(key)"
+        let location = StoredValues.open[name] as? Location<Value> ?? Location(saved)
+        // What the app wrote past the views is seen when they are looked at again.
+        if StoredValues.open[name] != nil { location.write(saved) }
+        StoredValues.open[name] = location
+        slot = location
+        self.location = location
+    }
+}
+
+private enum AppStorageKey: EnvironmentKey { static let defaultValue: UserDefaults? = nil }
+extension EnvironmentValues { fileprivate var appStorage: UserDefaults? { get { self[AppStorageKey.self] } set { self[AppStorageKey.self] = newValue } } }
+extension View {
+    /// Where `@AppStorage` in the view keeps what it has, unless it names a place itself.
+    nonisolated public func defaultAppStorage(_ store: UserDefaults) -> some View { modifier(EnvironmentModifier(value: store) { $0.appStorage = $1 }) }
+}
+extension Scene {
+    nonisolated public func defaultAppStorage(_ store: UserDefaults) -> some Scene { ChangedScene(scene: self) { AnyView($0.defaultAppStorage(store)) } }
+}
+
+/// A value that the app keeps in its user defaults.
+@propertyWrapper public struct AppStorage<Value>: DynamicProperty {
+    private var value: StoredValue<Value>
+    private let store: UserDefaults?
+    private init(_ key: String, _ store: UserDefaults?, _ initial: Value, _ format: StoredFormat<Value>) {
+        value = StoredValue(key: key, store: store, initial: initial, format: format)
+        self.store = store
+    }
+    public var wrappedValue: Value { get { value.read() } nonmutating set { value.write(newValue) } }
+    public var projectedValue: Binding<Value> { Binding(get: { wrappedValue }, set: { wrappedValue = $0 }) }
+}
+extension AppStorage: BuiltinDynamicProperty {
+    mutating func bind(_ slot: inout AnyObject?, _ node: _ViewNode) {
+        value.store = store ?? node.environment.appStorage
+        value.bind(&slot)
+    }
+}
+extension AppStorage: @unchecked Sendable where Value: Sendable {}
+extension AppStorage {
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Bool { self.init(key, store, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Int { self.init(key, store, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Double { self.init(key, store, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == String { self.init(key, store, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == URL { self.init(key, store, wrappedValue, .address) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Date { self.init(key, store, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Data { self.init(key, store, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { self.init(key, store, wrappedValue, .raw) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == String { self.init(key, store, wrappedValue, .raw) }
+}
+extension AppStorage where Value: ExpressibleByNilLiteral {
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { self.init(key, store, nil, .optional(.asItIs())) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Int? { self.init(key, store, nil, .optional(.asItIs())) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Double? { self.init(key, store, nil, .optional(.asItIs())) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == String? { self.init(key, store, nil, .optional(.asItIs())) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == URL? { self.init(key, store, nil, .optional(.address)) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Date? { self.init(key, store, nil, .optional(.asItIs())) }
+    public init(_ key: String, store: UserDefaults? = nil) where Value == Data? { self.init(key, store, nil, .optional(.asItIs())) }
+}
+extension AppStorage {
+    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == String { self.init(key, store, nil, .optional(.raw)) }
+    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == Int { self.init(key, store, nil, .optional(.raw)) }
+}
+
+/// A value of the app's window that is there again when the app is started the next time.
+@propertyWrapper public struct SceneStorage<Value>: DynamicProperty {
+    private var value: StoredValue<Value>
+    private init(_ key: String, _ initial: Value, _ format: StoredFormat<Value>) {
+        // The app has one window, whose values stand beside its defaults.
+        value = StoredValue(key: "SceneStorage \(key)", store: nil, initial: initial, format: format)
+    }
+    public var wrappedValue: Value { get { value.read() } nonmutating set { value.write(newValue) } }
+    public var projectedValue: Binding<Value> { Binding(get: { wrappedValue }, set: { wrappedValue = $0 }) }
+}
+extension SceneStorage: BuiltinDynamicProperty { mutating func bind(_ slot: inout AnyObject?, _ node: _ViewNode) { value.bind(&slot) } }
+extension SceneStorage: @unchecked Sendable where Value: Sendable {}
+extension SceneStorage {
+    public init(wrappedValue: Value, _ key: String) where Value == Bool { self.init(key, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String) where Value == Int { self.init(key, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String) where Value == Double { self.init(key, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String) where Value == String { self.init(key, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String) where Value == URL { self.init(key, wrappedValue, .address) }
+    public init(wrappedValue: Value, _ key: String) where Value == Date { self.init(key, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String) where Value == Data { self.init(key, wrappedValue, .asItIs()) }
+    public init(wrappedValue: Value, _ key: String) where Value: RawRepresentable, Value.RawValue == Int { self.init(key, wrappedValue, .raw) }
+    public init(wrappedValue: Value, _ key: String) where Value: RawRepresentable, Value.RawValue == String { self.init(key, wrappedValue, .raw) }
+}
+extension SceneStorage where Value: ExpressibleByNilLiteral {
+    public init(_ key: String) where Value == Bool? { self.init(key, nil, .optional(.asItIs())) }
+    public init(_ key: String) where Value == Int? { self.init(key, nil, .optional(.asItIs())) }
+    public init(_ key: String) where Value == Double? { self.init(key, nil, .optional(.asItIs())) }
+    public init(_ key: String) where Value == String? { self.init(key, nil, .optional(.asItIs())) }
+    public init(_ key: String) where Value == URL? { self.init(key, nil, .optional(.address)) }
+    public init(_ key: String) where Value == Date? { self.init(key, nil, .optional(.asItIs())) }
+    public init(_ key: String) where Value == Data? { self.init(key, nil, .optional(.asItIs())) }
+}
+extension SceneStorage {
+    public init<R: RawRepresentable>(_ key: String) where Value == R?, R.RawValue == String { self.init(key, nil, .optional(.raw)) }
+    public init<R: RawRepresentable>(_ key: String) where Value == R?, R.RawValue == Int { self.init(key, nil, .optional(.raw)) }
+}

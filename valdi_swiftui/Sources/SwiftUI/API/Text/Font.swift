@@ -14,22 +14,6 @@ public struct Font: Hashable, Sendable {
     public enum TextStyle: CaseIterable, Hashable, Sendable {
         case largeTitle, title, title2, title3, headline, subheadline, body, callout, footnote, caption, caption2
 
-        /// The sizes of iOS, from the smallest text to the largest.
-        private var sizes: [CGFloat] {
-            switch self {
-            case .largeTitle: [31, 32, 33, 34, 36, 38, 40, 44, 48, 52, 56, 60]
-            case .title: [25, 26, 27, 28, 30, 32, 34, 38, 43, 48, 53, 58]
-            case .title2: [19, 20, 21, 22, 24, 26, 28, 34, 39, 44, 50, 56]
-            case .title3: [17, 18, 19, 20, 22, 24, 26, 31, 37, 43, 49, 55]
-            case .headline, .body: [14, 15, 16, 17, 19, 21, 23, 28, 33, 40, 47, 53]
-            case .callout: [13, 14, 15, 16, 18, 20, 22, 26, 32, 38, 44, 51]
-            case .subheadline: [12, 13, 14, 15, 17, 19, 21, 25, 30, 36, 42, 49]
-            case .footnote: [12, 12, 12, 13, 15, 17, 19, 23, 27, 33, 38, 44]
-            case .caption: [11, 11, 11, 12, 14, 16, 18, 22, 26, 32, 37, 43]
-            case .caption2: [11, 11, 11, 11, 13, 15, 17, 20, 24, 29, 34, 40]
-            }
-        }
-        func size(_ dynamicTypeSize: DynamicTypeSize) -> CGFloat { sizes[dynamicTypeSize.index] }
         /// How much larger than by default something is that goes with text of this kind.
         func scale(_ dynamicTypeSize: DynamicTypeSize) -> CGFloat { dynamicTypeSize == .large ? 1 : size(dynamicTypeSize) / size(.large) }
     }
@@ -145,45 +129,3 @@ extension Font {
     }
 }
 extension EnvironmentValues { public var fontResolutionContext: Font.Context { Font.Context(dynamicTypeSize: dynamicTypeSize) } }
-
-/// How large the user has text shown.
-public enum DynamicTypeSize: Comparable, CaseIterable, Hashable, Sendable {
-    case xSmall, small, medium, large, xLarge, xxLarge, xxxLarge, accessibility1, accessibility2, accessibility3, accessibility4, accessibility5
-    public var isAccessibilitySize: Bool { self >= .accessibility1 }
-    var index: Int { Self.allCases.firstIndex(of: self)! }
-}
-private enum DynamicTypeSizeKey: EnvironmentKey { static let defaultValue = DynamicTypeSize.large }
-private enum DynamicTypeRangeKey: EnvironmentKey { static let defaultValue = DynamicTypeSize.xSmall...DynamicTypeSize.accessibility5 }
-extension EnvironmentValues {
-    public var dynamicTypeSize: DynamicTypeSize {
-        get { min(max(self[DynamicTypeSizeKey.self], dynamicTypeRange.lowerBound), dynamicTypeRange.upperBound) }
-        set { self[DynamicTypeSizeKey.self] = newValue }
-    }
-    /// What a view allows for everything in it.
-    fileprivate var dynamicTypeRange: ClosedRange<DynamicTypeSize> { get { self[DynamicTypeRangeKey.self] } set { self[DynamicTypeRangeKey.self] = newValue } }
-}
-extension View {
-    nonisolated public func dynamicTypeSize(_ size: DynamicTypeSize) -> some View { environment(\.dynamicTypeSize, size) }
-    nonisolated public func dynamicTypeSize<T: RangeExpression>(_ range: T) -> some View where T.Bound == DynamicTypeSize {
-        let allowed = DynamicTypeSize.allCases.filter(range.contains)
-        return modifier(EnvironmentModifier(value: [allowed.first, allowed.last]) { environment, ends in
-            guard let low = ends[0], let high = ends[1] else { return }
-            // Inside of another range, it is what both allow.
-            let outer = environment.dynamicTypeRange, least = max(low, outer.lowerBound), most = min(high, outer.upperBound)
-            environment.dynamicTypeRange = least <= most ? least...most : low > outer.upperBound ? outer.upperBound...outer.upperBound : outer.lowerBound...outer.lowerBound
-        })
-    }
-}
-
-/// A length that grows with the text.
-@propertyWrapper public struct ScaledMetric<Value: BinaryFloatingPoint>: DynamicProperty {
-    private let value: Value
-    private let textStyle: Font.TextStyle
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    public init(wrappedValue: Value, relativeTo textStyle: Font.TextStyle) {
-        value = wrappedValue
-        self.textStyle = textStyle
-    }
-    public init(wrappedValue: Value) { self.init(wrappedValue: wrappedValue, relativeTo: .body) }
-    public var wrappedValue: Value { value * Value(textStyle.scale(dynamicTypeSize)) }
-}

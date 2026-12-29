@@ -1,0 +1,41 @@
+import Foundation
+
+private enum LabelSpacingKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+private enum LabelIconWidthKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+extension EnvironmentValues {
+    /// From the icon of a label to its title, and how wide the room for the icon is: nil where the label decides.
+    public internal(set) var labelIconToTitleSpacing: CGFloat? { get { self[LabelSpacingKey.self] } set { self[LabelSpacingKey.self] = newValue } }
+    public internal(set) var labelReservedIconWidth: CGFloat? { get { self[LabelIconWidthKey.self] } set { self[LabelIconWidthKey.self] = newValue } }
+}
+extension View {
+    nonisolated public func labelIconToTitleSpacing(_ value: CGFloat) -> some View { modifier(EnvironmentModifier(value: value) { $0.labelIconToTitleSpacing = $1 }) }
+    /// Titles below each other begin at one place, however wide their icons are.
+    nonisolated public func labelReservedIconWidth(_ value: CGFloat) -> some View { modifier(EnvironmentModifier(value: value) { $0.labelReservedIconWidth = $1 }) }
+}
+
+/// A label with its icon beside its title.
+struct IconAndTitle: View {
+    let configuration: LabelStyleConfiguration
+    @Environment(\.labelIconToTitleSpacing) private var spacing
+    @Environment(\.labelReservedIconWidth) private var width
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: spacing ?? 8) {
+            configuration.icon.frame(minWidth: width)
+            configuration.title
+        }
+    }
+}
+public struct TitleAndIconLabelStyle: LabelStyle {
+    nonisolated public init() {}
+    public func makeBody(configuration: Configuration) -> some View { IconAndTitle(configuration: configuration) }
+}
+extension LabelStyle where Self == TitleAndIconLabelStyle { nonisolated public static var titleAndIcon: TitleAndIconLabelStyle { TitleAndIconLabelStyle() } }
+
+extension Label where Title == Text, Icon == Image {
+    @_disfavoredOverload
+    nonisolated public init(_ titleResource: LocalizedStringResource, systemImage name: String) { self.init { Text(titleResource) } icon: { Image(systemName: name) } }
+}
+extension Label where Title == LabelStyleConfiguration.Title, Icon == LabelStyleConfiguration.Icon {
+    /// The label that a style was given, for another style to show.
+    nonisolated public init(_ configuration: LabelStyleConfiguration) { self.init { configuration.title } icon: { configuration.icon } }
+}

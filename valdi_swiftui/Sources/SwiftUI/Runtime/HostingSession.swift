@@ -25,6 +25,7 @@ import Foundation
         rootElement = graph.makeElementID()
         makeRoot = root
         shownSizeClass = size.width < 600 ? .compact : .regular
+        UIApplication.shared._open = { [weak backend] in backend?.openURL($0) }
         self.root = makeNode(root(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
     }
@@ -53,6 +54,7 @@ import Foundation
         let phase = isActive ? ScenePhase.active : .background
         guard phase != scenePhase else { return }
         scenePhase = phase
+        UIApplication.shared._setActive(isActive)
         updateEnvironment()
         // At once: a browser gives a page that is not seen no more frames, and this is when an app saves.
         update()

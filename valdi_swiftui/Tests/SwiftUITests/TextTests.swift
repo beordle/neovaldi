@@ -239,3 +239,32 @@ import Testing
         #expect(waited.count == 3)
     }
 }
+
+@MainActor struct FormatAndLabelTests {
+    private let start = Date(timeIntervalSince1970: 1_000_000)
+    @Test func clocksSayTheTime() {
+        let hour = start..<start.addingTimeInterval(3600)
+        func timer(_ passed: TimeInterval, _ style: SystemFormatStyle.Timer) -> String { String(style.format(start.addingTimeInterval(passed)).characters) }
+        #expect(timer(0, .timer(countingUpIn: hour)) == "0:00")
+        #expect(timer(65.5, .timer(countingUpIn: hour)) == "1:05")
+        #expect(timer(65.5, .timer(countingDownIn: hour)) == "58:55")
+        #expect(timer(9999, .timer(countingUpIn: hour)) == "1:00:00")
+        let watch = SystemFormatStyle.Stopwatch.stopwatch(startingAt: start)
+        #expect(String(watch.format(start.addingTimeInterval(61.256)).characters) == "01:01.25")
+    }
+    @Test func aTextFollowsAFormatThatChanges() {
+        let real = WallClock.now
+        defer { WallClock.now = real }
+        let now = start
+        WallClock.now = { now.addingTimeInterval(5) }
+        #expect(Screen { Text(.currentDate, format: .stopwatch(startingAt: now, maxPrecision: .seconds(1))) }.texts == ["00:05"])
+    }
+    @Test func labelsKeepRoomForTheirIcons() {
+        let ten = Font.system(size: 10)
+        let screen = Screen { VStack(alignment: .leading) { Label { Text("a") } icon: { Color.red.frame(width: 10, height: 10) }; Label { Text("b") } icon: { Color.red.frame(width: 30, height: 10) } }
+            .font(ten).labelReservedIconWidth(20).labelIconToTitleSpacing(4) }
+        #expect(screen.text("a").minX == screen.boxes(.red)[0].midX + 10 + 4)
+        #expect(screen.text("b").minX == screen.boxes(.red)[1].maxX + 4)
+        #expect(Screen { Label("x", systemImage: "star").labelStyle(.titleOnly) }.texts == ["x"])
+    }
+}

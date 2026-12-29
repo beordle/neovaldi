@@ -423,7 +423,7 @@ public struct LabelStyleConfiguration {
 }
 public struct DefaultLabelStyle: LabelStyle {
     nonisolated public init() {}
-    public func makeBody(configuration: Configuration) -> some View { HStack(alignment: .firstTextBaseline, spacing: 8) { configuration.icon; configuration.title } }
+    public func makeBody(configuration: Configuration) -> some View { IconAndTitle(configuration: configuration) }
 }
 public struct IconOnlyLabelStyle: LabelStyle {
     nonisolated public init() {}
@@ -435,7 +435,6 @@ public struct TitleOnlyLabelStyle: LabelStyle {
     public func makeBody(configuration: Configuration) -> some View { configuration.title }
 }
 extension LabelStyle where Self == DefaultLabelStyle { nonisolated public static var automatic: DefaultLabelStyle { DefaultLabelStyle() } }
-extension LabelStyle where Self == DefaultLabelStyle { nonisolated public static var titleAndIcon: DefaultLabelStyle { DefaultLabelStyle() } }
 extension LabelStyle where Self == IconOnlyLabelStyle { nonisolated public static var iconOnly: IconOnlyLabelStyle { IconOnlyLabelStyle() } }
 extension LabelStyle where Self == TitleOnlyLabelStyle { nonisolated public static var titleOnly: TitleOnlyLabelStyle { TitleOnlyLabelStyle() } }
 private enum LabelStyleKey: EnvironmentKey { static var defaultValue: any LabelStyle { MainActor.assumeIsolated { UncheckedBox(DefaultLabelStyle()) }.value } }

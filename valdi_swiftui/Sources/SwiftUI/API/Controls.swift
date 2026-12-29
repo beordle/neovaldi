@@ -463,11 +463,11 @@ struct _TextFieldCore: View {
         if let focus = environment.focus { attributes["focused"] = .bool(focus.isFocused) }
         pass.add(elementID("textfield"), "textfield", frame, attributes, handlers: [
             "onEditBegin": { [unowned node] _ in
-                node.graph.setEditingText(true)
+                node.graph.setEditingText(true, node)
                 node.environment.focus?.report(true)
             },
             "onEditEnd": { [unowned node] _ in
-                node.graph.setEditingText(false)
+                node.graph.setEditingText(false, node)
                 node.environment.focus?.report(false)
                 node.view.ended?()
                 node.graph.invalidate(node)

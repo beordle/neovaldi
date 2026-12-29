@@ -198,7 +198,10 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         needsLayout = true
     }
 
-    func setEditingText(_ isEditing: Bool) {
+    /// The view that has the focus, a text field or what a screen reader stands on, and what the views around it say to the rest of the app.
+    let focusedContents = FocusedContents()
+    func setEditingText(_ isEditing: Bool, _ node: _ViewNode? = nil) {
+        if isEditing { focusedContents.focused = node } else if node == nil || node === focusedContents.focused { focusedContents.focused = nil }
         guard isEditing != isEditingText else { return }
         isEditingText = isEditing
         invalidateLayout()

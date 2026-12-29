@@ -64,6 +64,10 @@ struct UncheckedBox<Value>: @unchecked Sendable {
     public init<V>(_ base: Binding<V>) where Value == V? {
         self.init(get: { base.wrappedValue }, set: { if let value = $0 { base.wrappedValue = value } })
     }
+    public init<V: Hashable>(_ base: Binding<V>) where Value == AnyHashable {
+        self.init(get: { base.wrappedValue }, set: { if let value = $0.base as? V { base.wrappedValue = value } })
+        transaction = base.transaction
+    }
     public init?(_ base: Binding<Value?>) {
         guard let value = base.wrappedValue else { return nil }
         self.init(get: { base.wrappedValue ?? value }, set: { base.wrappedValue = $0 })
@@ -180,6 +184,8 @@ private final class Counter: @unchecked Sendable {
             return object
         }
     }
+    /// Nil where no view around this one was given such an object.
+    public init<T: AnyObject & Observable>(_ objectType: T.Type) where Value == T? { read = { $0[object: ObjectIdentifier(objectType)] as? T } }
     public var wrappedValue: Value { read(values ?? EnvironmentValues()) }
 }
 extension Environment: BuiltinDynamicProperty {

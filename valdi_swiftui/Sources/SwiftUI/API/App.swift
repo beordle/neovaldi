@@ -8,8 +8,34 @@ import Foundation
 extension App {
     /// Says what the app shows. The engine's host, which has the screen, starts it.
     @MainActor @preconcurrency public static func main() {
-        let app = Self()
-        AppRoot.current = AppRoot(view: AnyView(app.body._root()))
+        AppRoot.current = AppRoot(view: AnyView(AppContent(app: Self())))
+        UIApplication.shared._launch()
+    }
+}
+
+/// What the app shows, as long as it runs: its state has a place like that of a view.
+private struct AppContent<A: App>: View {
+    var app: A
+    var body: Never { fatalError() }
+    static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { AppNode(view, context) }
+}
+private final class AppNode<A: App>: _TypedNode<AppContent<A>> {
+    private var child: _TypedNode<AnyView>?
+    private var properties = PropertyStorage()
+    override init(_ view: AppContent<A>, _ context: _NodeContext) {
+        super.init(view, context)
+        graph.evaluate(self)
+    }
+    override var items: [LayoutItem] { child?.items ?? [] }
+    override var children: [_ViewNode] { child.map { [$0] } ?? [] }
+    override func evaluate() {
+        properties.install(in: &view.app, of: self)
+        let root = AppDelegateStore.share(view.app.body._root())
+        if let child { child.update(root, environment) } else { child = AnyView._makeNode(root, _NodeContext(graph: graph, parent: self, environment: environment)) }
+    }
+    override func unmount() {
+        super.unmount()
+        properties.unmount()
     }
 }
 
@@ -29,6 +55,8 @@ extension Never: Scene {}
 @resultBuilder public enum SceneBuilder {
     public static func buildExpression<Content: Scene>(_ content: Content) -> Content { content }
     public static func buildBlock<Content: Scene>(_ content: Content) -> Content { content }
+    @_disfavoredOverload
+    public static func buildBlock<First: Scene, each Content: Scene>(_ first: First, _ content: repeat each Content) -> some Scene { TupleScene(first: first) }
 }
 public struct WindowGroup<Content: View>: Scene {
     nonisolated(unsafe) let content: Content
