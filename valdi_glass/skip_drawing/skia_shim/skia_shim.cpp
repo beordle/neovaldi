@@ -401,6 +401,7 @@ struct SkipFtFaceImpl {
     int appliedWeight = 400;
     bool webSystemFont = false;
     int webWeight = 400;
+    bool webTextFont = false;
     std::unordered_map<SkUnichar, SkGlyphID> webUniToGlyph;
     std::vector<SkUnichar> webGlyphToUni; // index = glyphId - 1
     std::unordered_map<uint64_t, float> webAdvanceCache;
@@ -510,10 +511,11 @@ bool SkTypeface::isValid() const {
     return _ft && _ft->face != nullptr;
 }
 
-sk_sp<SkTypeface> SkTypeface::MakeWebSystemFont(std::string familyName, SkFontStyle style) {
+sk_sp<SkTypeface> SkTypeface::MakeWebSystemFont(std::string familyName, SkFontStyle style, bool isTextFont) {
     auto tf = sk_make_sp<SkTypeface>(nullptr, 0, std::move(familyName), style);
     tf->_ft->webSystemFont = true;
     tf->_ft->webWeight = style.weight();
+    tf->_ft->webTextFont = isTextFont;
     return tf;
 }
 
@@ -615,6 +617,8 @@ int SkTypeface::getVariationDesignPosition(SkFontArguments::VariationPosition::C
 
 SkGlyphID SkTypeface::unicharToGlyph(SkUnichar uni) const {
     if (_ft && _ft->webSystemFont && uni > 0) {
+        // system_font_raster.mjs draws the characters before the arrows with the font for text.
+        if (_ft->webTextFont && uni >= 0x2190) return 0;
         std::lock_guard<std::mutex> lk(_ft->mutex);
         auto it = _ft->webUniToGlyph.find(uni);
         if (it != _ft->webUniToGlyph.end()) return it->second;
@@ -765,8 +769,8 @@ void SkTypeface::getGlyphMetrics(SkScalar textSize,
 
 SkScalar SkTypeface::getFontMetrics(SkScalar textSize, SkFontMetrics* metrics) const {
     if (_ft && _ft->webSystemFont) {
-        const SkScalar asc = -textSize * 0.88f;
-        const SkScalar desc = textSize * 0.24f;
+        const SkScalar asc = -textSize * (_ft->webTextFont ? 0.952f : 0.88f);
+        const SkScalar desc = textSize * (_ft->webTextFont ? 0.241f : 0.24f);
         const SkScalar leading = 0.0f;
         if (metrics) {
             *metrics = SkFontMetrics{};
@@ -1121,19 +1125,39 @@ static int resolveTtcIndex(const sk_sp<SkData>& data, int ttcIndex) {
     return resolved;
 }
 
-static std::vector<std::string>& preloadedWebSystemFamilies() {
-    static std::vector<std::string> families;
+struct SkipWebSystemFamily {
+    std::string name;
+    bool isTextFont = false;
+};
+static std::vector<SkipWebSystemFamily>& preloadedWebSystemFamilies() {
+    static std::vector<SkipWebSystemFamily> families;
     return families;
+}
+
+// The names that text without a font of its own asks for.
+static const std::vector<std::string>& textFontAliases() {
+    static const std::vector<std::string> aliases = {
+        "helvetica", "Helvetica", "system", "sans-serif", "SF Pro", "Arial", ".AppleSystemUIFont"};
+    return aliases;
+}
+static const std::vector<std::string>& cjkFontAliases() {
+    static const std::vector<std::string> aliases = {
+        "PingFang SC", "Noto Sans CJK", "Noto Sans CJK SC", "Microsoft YaHei"};
+    return aliases;
 }
 
 class SkipSystemFontMgr final : public SkFontMgr {
 public:
     SkipSystemFontMgr() {
+        // The first family is the default one.
+        for (const auto& family : preloadedWebSystemFamilies()) {
+            if (family.isTextFont) addWebSystemFamilyPublic(family.name.c_str(), true);
+        }
         for (const auto& b : preloadedFontBlobs()) {
             addMemoryFontData(b.data, b.ttcIndex, b.canonicalName.c_str(), b.aliases);
         }
-        for (const auto& webFam : preloadedWebSystemFamilies()) {
-            addWebSystemFamilyPublic(webFam.c_str(), {"PingFang SC", "Noto Sans CJK", "Noto Sans CJK SC", "Microsoft YaHei"});
+        for (const auto& family : preloadedWebSystemFamilies()) {
+            if (!family.isTextFont) addWebSystemFamilyPublic(family.name.c_str(), false);
         }
         // 1. Primary Latin / Variable UI System Font
 #if defined(__ANDROID__)
@@ -1311,21 +1335,21 @@ public:
         return SkTypeface::MakeFromFile(path, ttcIndex);
     }
 
-    void addWebSystemFamilyPublic(const char* canonicalName, const std::vector<std::string>& aliases) {
+    void addWebSystemFamilyPublic(const char* canonicalName, bool isTextFont) {
         if (!canonicalName || !canonicalName[0]) return;
         std::string key = lowerAscii(canonicalName);
         if (_aliasToIndex.find(key) != _aliasToIndex.end()) return;
         std::vector<sk_sp<SkTypeface>> faces = {
-            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kNormal_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant)),
-            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kMedium_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant)),
-            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kSemiBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant)),
-            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant)),
+            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kNormal_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant), isTextFont),
+            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kMedium_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant), isTextFont),
+            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kSemiBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant), isTextFont),
+            SkTypeface::MakeWebSystemFont(canonicalName, SkFontStyle(SkFontStyle::kBold_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant), isTextFont),
         };
         size_t idx = _families.size();
         auto set = sk_make_sp<SkipFontStyleSet>(canonicalName, nullptr, 0, std::move(faces));
         _families.push_back({canonicalName, set});
         _aliasToIndex[key] = idx;
-        for (const auto& a : aliases) {
+        for (const auto& a : isTextFont ? textFontAliases() : cjkFontAliases()) {
             _aliasToIndex[lowerAscii(a.c_str())] = idx;
         }
     }
@@ -1433,13 +1457,12 @@ extern "C" void skip_register_font_file(const char* path,
     }
 }
 
-extern "C" void skip_register_web_system_font(const char* canonicalName) {
+extern "C" void skip_register_web_system_font(const char* canonicalName, bool isTextFont) {
     if (!canonicalName || !canonicalName[0]) return;
-    std::vector<std::string> aliases = {"PingFang SC", "Noto Sans CJK", "Noto Sans CJK SC", "Microsoft YaHei"};
     if (g_liveFontMgr) {
-        g_liveFontMgr->addWebSystemFamilyPublic(canonicalName, aliases);
+        g_liveFontMgr->addWebSystemFamilyPublic(canonicalName, isTextFont);
     } else {
-        preloadedWebSystemFamilies().emplace_back(canonicalName);
+        preloadedWebSystemFamilies().push_back({canonicalName, isTextFont});
     }
 }
 
@@ -1450,9 +1473,9 @@ extern "C" void skip_register_memory_font(const uint8_t* bytes,
     if (!bytes || length == 0 || !canonicalName) return;
     auto copy = SkData::MakeWithCopy(bytes, length);
     std::vector<std::string> aliases;
-    if (preloadedFontBlobs().empty() && g_liveFontMgr == nullptr) {
-        // First registered font becomes the default system UI Latin family
-        aliases = {"helvetica", "Helvetica", "system", "sans-serif", "SF Pro", "Arial", ".AppleSystemUIFont"};
+    if (preloadedFontBlobs().empty() && preloadedWebSystemFamilies().empty() && g_liveFontMgr == nullptr) {
+        // The first registered font is the one that text is written in.
+        aliases = textFontAliases();
     } else if (std::strstr(canonicalName, "CJK") != nullptr || std::strstr(canonicalName, "SC") != nullptr) {
         aliases = {"PingFang SC", "Noto Sans CJK", "Noto Sans CJK SC"};
     }

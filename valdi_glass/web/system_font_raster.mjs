@@ -1,6 +1,7 @@
 // System font glyph measurer and R8 alpha rasterizer for NeoValdi Web (WASM).
 //
-// Latin / digits / code stay on the embedded HarfBuzz + FreeType typeface for exact kerning;
+// On Apple's systems text is written in their own font. Elsewhere Latin / digits / code stay on the
+// embedded HarfBuzz + FreeType typeface for exact kerning;
 // all CJK ideographs, CJK punctuation, and any other glyphs missing from the small embedded
 // fonts fall back to this Canvas 2D rasterizer, which borrows the OS's native CJK font
 // (PingFang SC on macOS/iOS, Microsoft YaHei on Windows, Noto Sans CJK on Linux/Android)
@@ -8,6 +9,10 @@
 
 export const SYSTEM_CJK_FONT_FAMILY =
   "'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',-apple-system,BlinkMacSystemFont,sans-serif";
+
+export const SYSTEM_TEXT_FONT_FAMILY = '-apple-system,BlinkMacSystemFont,system-ui,sans-serif';
+// Where the characters end that the font for text draws, as in skia_shim.cpp.
+const TEXT_END = 0x2190;
 
 const MAX_GLYPH_SIDE = 512;
 
@@ -19,7 +24,7 @@ function makeCanvas(width, height) {
   return canvas;
 }
 
-export function createSystemFontRasterizer({ fontFamily = SYSTEM_CJK_FONT_FAMILY } = {}) {
+export function createSystemFontRasterizer({ fontFamily = SYSTEM_CJK_FONT_FAMILY, textFontFamily = SYSTEM_TEXT_FONT_FAMILY } = {}) {
   let canvas = null;
   let ctx = null;
 
@@ -34,16 +39,16 @@ export function createSystemFontRasterizer({ fontFamily = SYSTEM_CJK_FONT_FAMILY
     return ctx;
   }
 
-  function fontSpec(pixelSize, weight) {
+  function fontSpec(codepoint, pixelSize, weight) {
     const w = weight >= 700 ? 700 : weight >= 600 ? 600 : weight >= 500 ? 500 : 400;
-    return `${w} ${pixelSize}px ${fontFamily}`;
+    return `${w} ${pixelSize}px ${codepoint < TEXT_END ? textFontFamily : fontFamily}`;
   }
 
   function measure(codepoint, pixelSize, weight) {
     if (!(codepoint > 0) || !(pixelSize > 0)) return 0;
     const c = context(1, 1);
     if (!c) return pixelSize;
-    c.font = fontSpec(pixelSize, weight);
+    c.font = fontSpec(codepoint, pixelSize, weight);
     const ch = String.fromCodePoint(codepoint);
     const adv = c.measureText(ch).width;
     return Number.isFinite(adv) && adv > 0 ? adv : pixelSize;
@@ -52,7 +57,7 @@ export function createSystemFontRasterizer({ fontFamily = SYSTEM_CJK_FONT_FAMILY
   function rasterize(codepoint, pixelSize, weight) {
     if (!(codepoint > 0) || !(pixelSize > 0.5)) return null;
     const ch = String.fromCodePoint(codepoint);
-    const font = fontSpec(pixelSize, weight);
+    const font = fontSpec(codepoint, pixelSize, weight);
 
     let c = context(1, 1);
     if (!c) return null;

@@ -59,7 +59,7 @@ using SkipWebRasterizeGlyphFn = bool (*)(uint32_t codepoint,
                                          size_t* outAlphaLen);
 extern "C" void skip_set_web_system_font_callbacks(SkipWebMeasureGlyphFn measureFn,
                                                    SkipWebRasterizeGlyphFn rasterFn);
-extern "C" void skip_register_web_system_font(const char* canonicalName);
+extern "C" void skip_register_web_system_font(const char* canonicalName, bool isTextFont);
 
 namespace {
 
@@ -608,9 +608,9 @@ static bool wasmRasterizeSystemGlyph(uint32_t codepoint,
 }
 
 EMSCRIPTEN_KEEPALIVE
-void neovaldi_register_web_system_font(const char* family_name) {
+void neovaldi_register_web_system_font(const char* family_name, int is_text_font) {
     skip_set_web_system_font_callbacks(&wasmMeasureSystemGlyph, &wasmRasterizeSystemGlyph);
-    skip_register_web_system_font(family_name && family_name[0] ? family_name : "PingFang SC");
+    skip_register_web_system_font(family_name && family_name[0] ? family_name : "PingFang SC", is_text_font != 0);
 }
 
 // Starts the engine on a screen of valdi_tsx_app, by its name in Showrooms.ts; null or empty is

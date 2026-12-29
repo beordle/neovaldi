@@ -275,7 +275,7 @@ private:
 
     PixelRect backdrop_read_region(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer) const;
     size_t overlap_span_end(const GlassScene& scene, size_t first) const;
-    bool overlaps_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch) const;
+    bool overlaps_content_seen_through_glass(const GlassScene& scene, size_t batch_index) const;
     void note_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch);
     void capture(FramePyramid pyramid, const PixelRect* region, FrameTarget src = FrameTarget::Scene);
     void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);

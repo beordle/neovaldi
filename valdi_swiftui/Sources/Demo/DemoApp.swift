@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 @main struct DemoApp: App {
-    var body: some Scene { WindowGroup { DemoTabs() } }
+    var body: some Scene { WindowGroup { if LooksView.isAskedFor { LooksView() } else { DemoTabs() } } }
 }
 
 struct DemoTabs: View {

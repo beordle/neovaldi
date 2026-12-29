@@ -87,7 +87,7 @@ for required in \
   "valdi_glass.wgsl" \
   "wasm/neovaldi_wasm_bin.js" \
   "wasm/neovaldi_wasm_bin.wasm" \
-  "fonts/Roboto-Regular.ttf" \
+  "fonts/Inter.ttf" \
   "fonts/RobotoMono.ttf" \
   "fonts/NotoSymbols.ttf"; do
   if [[ ! -s "${STAGING}/${required}" ]]; then

@@ -125,7 +125,7 @@ enum class BatchKind : uint32_t {
 // shader; they differ in how one thing is blended over another, so a scene has one for all of it.
 enum class ColorModel : uint32_t {
     Light = 0, // sRGB colours; layers hold linear light, which rolls off towards white when it is presented
-    Display = 1, // Display P3 colours; layers hold the values a display is sent, and are presented as they are: how Apple's interfaces are composited
+    Display = 1, // Display P3 colours; layers hold the values a display is sent, and are presented as they are, and a glass shows all that is drawn beneath it: how Apple's interfaces are composited
 };
 
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:

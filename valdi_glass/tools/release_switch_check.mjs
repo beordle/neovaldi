@@ -53,8 +53,8 @@ const CACHE_PREFIX = 'neovaldi-shell-';
 const BOOT_TIMEOUT_MS = Number(process.env.RELEASE_CHECK_BOOT_TIMEOUT_MS ?? 60000);
 const WORKER_TIMEOUT_MS = Number(process.env.RELEASE_CHECK_WORKER_TIMEOUT_MS ?? 120000);
 // The files whose request a switch or a cut-off is hung on: the name each ends with.
-const SWITCH_POINTS = ['main.mjs', 'page_engine.mjs', 'neovaldi_wasm_bin.js', 'neovaldi_wasm_bin.wasm', 'valdi_glass.wgsl', 'Roboto-Regular.ttf'];
-const CUT_POINTS = ['page_engine.mjs', 'neovaldi_wasm_bin.wasm', 'valdi_glass.wgsl', 'Roboto-Regular.ttf'];
+const SWITCH_POINTS = ['main.mjs', 'page_engine.mjs', 'neovaldi_wasm_bin.js', 'neovaldi_wasm_bin.wasm', 'valdi_glass.wgsl', 'Inter.ttf'];
+const CUT_POINTS = ['page_engine.mjs', 'neovaldi_wasm_bin.wasm', 'valdi_glass.wgsl', 'Inter.ttf'];
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm',
   '.wgsl': 'text/plain; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json',

@@ -755,13 +755,29 @@ bool FramePlanner::is_quarter_res_wallpaper(const GlassScene& scene, const DrawB
     return mg.x <= 0.5f && mg.y <= 0.5f && mg.w >= scene.viewport_w - 0.5f && mg.h >= scene.viewport_h - 0.5f && mg.radius <= 0.5f;
 }
 
-// Whether a glass of this Content batch lies over a content glass or an effect drawn before it.
-bool FramePlanner::overlaps_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch) const {
+// Whether a glass of this Content batch lies over something drawn before it that it has to show and
+// the background does not have: a content glass or an effect, and in a scene of ColorModel::Display
+// whatever there is.
+bool FramePlanner::overlaps_content_seen_through_glass(const GlassScene& scene, size_t batch_index) const {
+    const DrawBatch& batch = scene.batches[batch_index];
     const size_t glasses_end = std::min(scene.glasses.size(), static_cast<size_t>(batch.offset) + batch.count);
     for (size_t k = batch.offset; k < glasses_end; ++k) {
         const Footprint seen = Footprint::of(scene.clips, scene.glasses[k]);
         for (const Footprint& earlier : seen_through_glass_) {
             if (meet(seen, earlier)) return true;
+        }
+    }
+    if (scene.color_model != ColorModel::Display) return false;
+    // From the last one down: what lies right under a glass is mostly what was drawn right before it.
+    for (size_t bi = batch_index; bi-- > 0;) {
+        const DrawBatch& b = scene.batches[bi];
+        if (b.layer != CompositorLayer::Content || b.count == 0 || !batch_draws_[bi]) continue;
+        for (uint32_t i = 0; i < b.count; ++i) {
+            const PixelRect drawn = instance_bounds(scene, b.kind, b.offset + i);
+            if (!drawn.any) continue;
+            for (size_t k = batch.offset; k < glasses_end; ++k) {
+                if (pixels_intersect(drawn, instance_bounds(scene, BatchKind::GlassBg, static_cast<uint32_t>(k)))) return true;
+            }
         }
     }
     return false;
@@ -890,7 +906,7 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
 
         if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size() && b.layer == CompositorLayer::Content &&
             !is_nested(scene.glasses[b.offset])) {
-            if (overlaps_content_seen_through_glass(scene, b)) {
+            if (overlaps_content_seen_through_glass(scene, bi)) {
                 // This glass lies over one already drawn, or an effect, so it must see that: what has
                 // been drawn so far is captured, only where the batches up to this glass's
                 // foreground read it, and those batches read the capture instead of the
@@ -1238,7 +1254,7 @@ bool FramePlanner::merge_damage(const GlassScene& scene, std::vector<PixelRect>&
     return area * 4u < static_cast<uint64_t>(target_.w) * target_.h * 3u;
 }
 
-// Whether a content glass of batches [0, end) lies over an earlier one or an effect, and so reads a capture
+// Whether a content glass of batches [0, end) lies over content that it has to show, and so reads a capture
 // of the content beneath it (draw_in_order).
 bool FramePlanner::content_reads_own_captures(const GlassScene& scene, size_t end) {
     seen_through_glass_.clear();
@@ -1249,7 +1265,7 @@ bool FramePlanner::content_reads_own_captures(const GlassScene& scene, size_t en
         if (b.kind == BatchKind::Effect) note_content_seen_through_glass(scene, b);
         if (b.kind != BatchKind::GlassBg) continue;
         if (b.offset >= scene.glasses.size() || is_nested(scene.glasses[b.offset])) continue;
-        reads = overlaps_content_seen_through_glass(scene, b);
+        reads = overlaps_content_seen_through_glass(scene, bi);
         note_content_seen_through_glass(scene, b);
     }
     seen_through_glass_.clear();

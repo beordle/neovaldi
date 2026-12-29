@@ -207,7 +207,7 @@ export class Session {
   static async open(browser, baseUrl, viewport, { outDir, query = '', settleName, frameMs, appLaunch, settles = true, prepare, drawsOnlyWhenAsked = false } = {}) {
     const context = await browser.newContext({
       viewport: { width: viewport.width, height: viewport.height },
-      deviceScaleFactor: 1,
+      deviceScaleFactor: viewport.scale ?? 1,
       hasTouch: viewport.touch,
       locale: viewport.locale,
     });

@@ -180,7 +180,7 @@
       ],
       "values": [
         { "name": "Light", "value": 0, "doc": "sRGB colours; layers hold linear light, which rolls off towards white when it is presented" },
-        { "name": "Display", "value": 1, "doc": "Display P3 colours; layers hold the values a display is sent, and are presented as they are: how Apple's interfaces are composited" }
+        { "name": "Display", "value": 1, "doc": "Display P3 colours; layers hold the values a display is sent, and are presented as they are, and a glass shows all that is drawn beneath it: how Apple's interfaces are composited" }
       ]
     },
     {

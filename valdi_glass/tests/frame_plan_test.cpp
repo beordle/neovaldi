@@ -1818,6 +1818,29 @@ TEST(FramePlanRetained, OverlappingContentGlassesAreDrawnWholeWhenTheContentChan
     }
 }
 
+TEST(FramePlanRetained, AGlassOfADisplaySceneShowsWhatLiesUnderIt) {
+    // A bar, a card below it, and a bar over the card.
+    const auto scene = [](ColorModel model, float cardY) {
+        GlassScene s = emptyScene();
+        s.color_model = model;
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        pushGlassCard(s, glassAt(50, 100, 300, 60));
+        s.push_quad(quadAt(20, cardY, 360, 200));
+        pushGlassCard(s, glassAt(50, 500, 300, 60));
+        return s;
+    };
+    const auto captures = [](const GlassScene& s) {
+        FramePlanner planner;
+        return countOf(brief(planOf(planner, s, keeping())), "copy Content>Local.0");
+    };
+    EXPECT_EQ(captures(scene(ColorModel::Display, 450)), 1u);
+    // Nothing is under it, so nothing is captured for it.
+    EXPECT_EQ(captures(scene(ColorModel::Display, 200)), 0u);
+    // In the other kind of scene a content glass shows the background.
+    EXPECT_EQ(captures(scene(ColorModel::Light, 450)), 0u);
+}
+
 TEST(FramePlanRetained, AnOverlayThatGoesAndComesBackLeavesTheContentAlone) {
     FramePlanner planner;
     planOf(planner, pageUnderBar(), keeping());
