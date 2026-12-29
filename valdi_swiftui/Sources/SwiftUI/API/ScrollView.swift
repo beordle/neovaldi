@@ -112,6 +112,7 @@ private struct Scroller<Content: View>: ContainerView {
         (places.places, places.finders, places.targets, places.visibilities, places.index) = ([:], [], [], [], [])
         (places.comfort, places.isWatched, places.pinsHeaders, places.axes) = (nil, false, false, axes)
         places.visible = CGRect(origin: offset, size: whole.size)
+        places.place = settings.isClipDisabled ? nil : pass.place(of: whole)
         places.seen = CGRect(origin: CGPoint(x: offset.x + lead.x, y: offset.y + lead.y), size: room)
         // In the flow, not absolute: the engine takes the size of what scrolls from it.
         let document = CGSize(width: max(size.width, axes.contains(.horizontal) ? 0 : room.width) + start.x + trail.width, height: size.height + start.y + trail.height)

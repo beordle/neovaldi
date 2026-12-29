@@ -64,6 +64,10 @@ struct UncheckedBox<Value>: @unchecked Sendable {
     public init<V>(_ base: Binding<V>) where Value == V? {
         self.init(get: { base.wrappedValue }, set: { if let value = $0 { base.wrappedValue = value } })
     }
+    public init<V: Hashable>(_ base: Binding<V>) where Value == AnyHashable {
+        self.init(get: { base.wrappedValue }, set: { if let value = $0.base as? V { base.wrappedValue = value } })
+        transaction = base.transaction
+    }
     public init?(_ base: Binding<Value?>) {
         guard let value = base.wrappedValue else { return nil }
         self.init(get: { base.wrappedValue ?? value }, set: { base.wrappedValue = $0 })
@@ -180,6 +184,8 @@ private final class Counter: @unchecked Sendable {
             return object
         }
     }
+    /// Nil where no view around this one was given such an object.
+    public init<T: AnyObject & Observable>(_ objectType: T.Type) where Value == T? { read = { $0[object: ObjectIdentifier(objectType)] as? T } }
     public var wrappedValue: Value { read(values ?? EnvironmentValues()) }
 }
 extension Environment: BuiltinDynamicProperty {
@@ -192,8 +198,6 @@ public enum ColorScheme: CaseIterable, Sendable, Hashable { case light, dark }
 private enum ColorSchemeKey: EnvironmentKey { static let defaultValue = ColorScheme.light }
 private enum IsEnabledKey: EnvironmentKey { static let defaultValue = true }
 private enum LocaleKey: EnvironmentKey { static let defaultValue = UserDefaults.standard.string(forKey: "AppleLocale").map(Locale.init(identifier:)) ?? .current }
-private enum CalendarKey: EnvironmentKey { static let defaultValue = Calendar.current }
-private enum TimeZoneKey: EnvironmentKey { static let defaultValue = TimeZone.current }
 private enum FontKey: EnvironmentKey { static let defaultValue: Font? = nil }
 private enum FontWeightKey: EnvironmentKey { static let defaultValue: Font.Weight? = nil }
 private enum LineLimitKey: EnvironmentKey { static let defaultValue: Int? = nil }
@@ -207,8 +211,6 @@ extension EnvironmentValues {
     public var colorScheme: ColorScheme { get { self[ColorSchemeKey.self] } set { self[ColorSchemeKey.self] = newValue } }
     public var isEnabled: Bool { get { self[IsEnabledKey.self] } set { self[IsEnabledKey.self] = newValue } }
     public var locale: Locale { get { self[LocaleKey.self] } set { self[LocaleKey.self] = newValue } }
-    public var calendar: Calendar { get { self[CalendarKey.self] } set { self[CalendarKey.self] = newValue } }
-    public var timeZone: TimeZone { get { self[TimeZoneKey.self] } set { self[TimeZoneKey.self] = newValue } }
     public var font: Font? { get { self[FontKey.self] } set { self[FontKey.self] = newValue } }
     public var lineLimit: Int? { get { self[LineLimitKey.self] } set { self[LineLimitKey.self] = newValue } }
     public var multilineTextAlignment: TextAlignment { get { self[TextAlignmentKey.self] } set { self[TextAlignmentKey.self] = newValue } }

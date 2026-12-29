@@ -1,3 +1,4 @@
+@_exported import CoreTransferable
 @_exported import Foundation
 @_exported import Observation
 @_exported import UIKit
@@ -94,6 +95,8 @@ extension Group: View where Content: View {
     public static func buildEither<T: View, F: View>(second: F) -> _ConditionalContent<T, F> { _ConditionalContent(.no(second)) }
     public static func buildLimitedAvailability<Content: View>(_ content: Content) -> AnyView { AnyView(content) }
 }
+
+public typealias ContentBuilder = ViewBuilder
 
 // MARK: ForEach
 

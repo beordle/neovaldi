@@ -52,7 +52,7 @@ private final class PlaceholderNode<Value>: _TypedNode<PlaceholderContentView<Va
         }
         return super.transactionInside
     }
-    override var children: [_ViewNode] { [content] }
+    override var children: [_ViewNode] { [content].compactMap { $0 } }
     override var items: [LayoutItem] {
         guard restores || view.holder != nil else { return content.items }
         let items = places.around(content.items)
@@ -126,7 +126,7 @@ private final class TransactionNode<V: View>: _TypedNode<ModifiedContent<V, Tran
         graph.evaluate(self)
     }
     var isBody: Bool { view.modifier.isBody }
-    override var children: [_ViewNode] { [content] }
+    override var children: [_ViewNode] { [content].compactMap { $0 } }
     override func scoped(_ outer: Transaction) -> Transaction {
         let number = graph.transactionNumber
         // The next moment of a movement is no change that would move there in turn.
@@ -190,7 +190,7 @@ private final class TransitionNode<V: View>: _TypedNode<ModifiedContent<V, Trans
         graph.evaluate(self)
     }
     var transition: any Transition { view.modifier.transition }
-    override var children: [_ViewNode] { [content] }
+    override var children: [_ViewNode] { [content].compactMap { $0 } }
     override var isGone: Bool? { phase == .didDisappear ? false : super.isGone }
     override func scoped(_ outer: Transaction) -> Transaction { current.number == graph.transactionNumber ? current.transaction : outer }
 

@@ -14,7 +14,9 @@ import Foundation
     private var displayScale: CGFloat
     private var colorScheme = ColorScheme.light
     private var scenePhase = ScenePhase.active
+    private var preferences = HostPreferences()
     private let openedURLs = OpenedURLs()
+    private let undoManager = UndoManager()
     private let makeRoot: () -> any View
 
     /// `now` counts seconds that only go forward; the views move by it.
@@ -27,6 +29,7 @@ import Foundation
         rootElement = graph.makeElementID()
         makeRoot = { root().modifier(PageScope()) }
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
+        UIApplication.shared._open = { [weak backend] in backend?.openURL($0) }
         self.root = makeNode(makeRoot(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
     }
@@ -50,11 +53,19 @@ import Foundation
         updateEnvironment()
     }
 
+    /// What the user asked of the whole system.
+    public func setPreferences(_ preferences: HostPreferences) {
+        guard preferences != self.preferences else { return }
+        self.preferences = preferences
+        updateEnvironment()
+    }
+
     /// Whether the app is in front of the user.
     public func setActive(_ isActive: Bool) {
         let phase = isActive ? ScenePhase.active : .background
         guard phase != scenePhase else { return }
         scenePhase = phase
+        UIApplication.shared._setActive(isActive)
         updateEnvironment()
         // At once: a browser gives a page that is not seen no more frames, and this is when an app saves.
         update()
@@ -76,7 +87,9 @@ import Foundation
         environment.verticalSizeClass = verticalSizeClass
         environment.layoutDirection = Locale.Language(identifier: environment.locale.identifier).characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
         environment.displayScale = displayScale
+        environment.preferences = preferences
         environment.openedURLs = openedURLs
+        environment.undoManager = undoManager
         environment.isTintDimmed = isTintDimmed
         environment.files = FileAccess(backend: backend)
         environment.openURL = OpenURLAction { [unowned backend] url in
@@ -102,6 +115,8 @@ import Foundation
 
     /// Brings the elements up to date with the state.
     public func update() {
+        undoManager.endEvent()
+        StoredEntry.refreshAll()
         graph.touches.update()
         graph.clock.tick()
         let moves = tree.moves(at: graph.clock.time)
@@ -173,12 +188,16 @@ import Foundation
         graph.ghosts.mayLeave = [:]
         (pass.ghosts, pass.transaction) = (graph.ghosts, graph.transaction)
         pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
+        graph.drags.targets = []
         pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)],
                  isRightToLeft: root.environment.layoutDirection == .rightToLeft) {
             item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
             for item in graph.presented where item.comes() {
+                // Nothing that is behind is got at.
+                graph.drags.targets = []
                 item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0)
             }
+            graph.drags.render(&$0)
         }
         return pass
     }
@@ -188,5 +207,6 @@ import Foundation
         let event = ElementEvent(json: arguments)
         if name == "onTap", event.fields["absoluteX"] != nil { graph.lastTouch = (element, event.place) }
         tree.handler(element, name)?(event)
+        StoredEntry.refreshAll()
     }
 }

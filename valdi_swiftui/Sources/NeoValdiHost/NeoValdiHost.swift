@@ -160,6 +160,15 @@ public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top
 @_expose(wasm, "swiftui_set_dark_mode") @_cdecl("swiftui_set_dark_mode")
 public func swiftuiSetDarkMode(_ dark: Int32) { MainActor.assumeIsolated { Host.session?.setColorScheme(dark != 0 ? .dark : .light) } }
 
+/// What the user asked of the whole system: less motion 1, less transparency 2, more contrast 4, inverted colors 8.
+@_expose(wasm, "swiftui_set_preferences") @_cdecl("swiftui_set_preferences")
+public func swiftuiSetPreferences(_ preferences: UInt32) {
+    var wishes = HostPreferences()
+    (wishes.reducesMotion, wishes.reducesTransparency) = (preferences & 1 != 0, preferences & 2 != 0)
+    (wishes.increasesContrast, wishes.invertsColors) = (preferences & 4 != 0, preferences & 8 != 0)
+    MainActor.assumeIsolated { Host.session?.setPreferences(wishes) }
+}
+
 /// Whether the app is in front of the user.
 @_expose(wasm, "swiftui_set_active") @_cdecl("swiftui_set_active")
 public func swiftuiSetActive(_ active: Int32) { MainActor.assumeIsolated { Host.session?.setActive(active != 0) } }

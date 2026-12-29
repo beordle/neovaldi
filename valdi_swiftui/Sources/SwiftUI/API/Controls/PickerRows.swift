@@ -15,7 +15,7 @@ struct InlineChoices<Content: View>: View {
         super.init(view, context)
         graph.evaluate(self)
     }
-    override var children: [_ViewNode] { [content] }
+    override var children: [_ViewNode] { [content].compactMap { $0 } }
     override func evaluate() {
         if let content { content.update(view.content, environment) } else {
             content = Content._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: environment))

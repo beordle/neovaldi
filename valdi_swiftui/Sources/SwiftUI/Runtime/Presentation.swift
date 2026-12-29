@@ -75,7 +75,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         if case .item(let item, let node)? = pieces.first { pieces[0] = .item(anchor(item), node) }
         return own(pieces)
     }
-    override var children: [_ViewNode] { [content] + (presented.map { [$0.node] } ?? []) }
+    override var children: [_ViewNode] { [content, presented?.node].compactMap { $0 } }
     /// What is presented says nothing to those around the view that presents it.
     override func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) { content.gather(key, &value) }
 
@@ -206,7 +206,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         return content.update(any: view, environment)
     }
     override var items: [LayoutItem] { content.items }
-    override var children: [_ViewNode] { [content] }
+    override var children: [_ViewNode] { [content].compactMap { $0 } }
     override var isPresented: Bool { true }
 }
 

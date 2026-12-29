@@ -3,13 +3,13 @@ import Foundation
 /// The text of a label where the view itself tells it, without being shown. The outer nil: only its elements can say.
 func plainText(of label: Any) -> String?? {
     switch label {
-    case let text as Text: return .some(text.text)
+    case let text as Text: return .some(text.spoken(in: EnvironmentValues()))
     case is EmptyView: return .some(nil)
     case let known as any NamedLabel: return .some(known.name)
     case let erased as AnyView: return plainText(of: erased.view)
     case let label as any ErasedLabel: return plainText(of: label.view)
     // The symbol beside a title is not read.
-    case let label as Label<Text, Image>: return .some(label.title.text)
+    case let label as Label<Text, Image>: return .some(label.title.spoken(in: EnvironmentValues()))
     case let many as any ManyViews:
         var parts: [String] = []
         for view in many.views {
@@ -44,7 +44,7 @@ private final class NamedNode<Content: View>: _TypedNode<Named<Content>> {
         graph.evaluate(self)
     }
     override var items: [LayoutItem] { content.items }
-    override var children: [_ViewNode] { [content] + (label.map { [$0] } ?? []) }
+    override var children: [_ViewNode] { [content, label].compactMap { $0 } }
 
     override func evaluate() {
         name = read()

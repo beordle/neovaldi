@@ -61,6 +61,7 @@ import Foundation
         if pieces.count == 1, case .item(let item, _) = pieces[0] { return [.item(item, self)] }
         return pieces
     }
+    /// Those that are there: it may be asked while they are being made.
     var children: [_ViewNode] { [] }
     /// Views that stand beside the ones in the tree: backgrounds, overlays.
     var sides: [ObjectIdentifier: _ViewNode] = [:]
@@ -295,6 +296,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     var isWindowCovered: Bool {
         presented.contains { if case .menu = $0.presentation.kind { false } else { !$0.node.isLeftOut && !$0.letsThrough } }
     }
+    private(set) lazy var drags = Drags(self)
     /// Whether a text field has the focus.
     var isEditingText: Bool { editing?.isMounted == true }
     /// Whether that is one that searches.
@@ -430,9 +432,12 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         return lastOrder
     }
 
+    /// What the views around the field with the focus say to the rest of the app.
+    let focusedContents = FocusedContents()
     func setEditingText(_ isEditing: Bool, in field: _ViewNode) {
         guard isEditing ? editing !== field : editing === field else { return }
         editing = isEditing ? field : nil
+        focusedContents.focused = editing
         invalidateLayout()
         backend.requestUpdate()
     }
@@ -526,5 +531,6 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         let actions = afterUpdate
         afterUpdate = []
         actions.forEach { $0() }
+        focusedContents.settle()
     }
 }

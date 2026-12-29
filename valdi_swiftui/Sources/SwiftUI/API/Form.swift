@@ -84,7 +84,7 @@ extension Section where Parent == Text, Content: View, Footer == EmptyView {
             : [.section(SectionPiece(node: self, header: header.pieces, content: rows.pieces, footer: footer.pieces))]
     }
     override var isWhole: Bool { environment.isInForm || environment.isInMenu }
-    override var children: [_ViewNode] { [header, rows, footer] }
+    override var children: [_ViewNode] { [header, rows, footer].compactMap { $0 } }
 
     override func evaluate() {
         var note = environment

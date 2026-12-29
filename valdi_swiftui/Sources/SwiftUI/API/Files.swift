@@ -98,9 +98,3 @@ extension View {
         })
     }
 }
-
-/// What can be given to another app.
-public protocol Transferable { var _shared: _SharedItem { get } }
-public enum _SharedItem { case file(URL), link(URL), text(String) }
-extension URL: Transferable { public var _shared: _SharedItem { isFileURL ? .file(self) : .link(self) } }
-extension String: Transferable { public var _shared: _SharedItem { .text(self) } }

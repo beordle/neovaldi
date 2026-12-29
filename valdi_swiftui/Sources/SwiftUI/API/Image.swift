@@ -181,6 +181,14 @@ public struct Image: View, Equatable {
     nonisolated public init(systemName: String) { content = .symbol(systemName) }
     /// `scale` is the picture's pixels to a point. A screen reader does not say it.
     nonisolated public init(decorative cgImage: CGImage, scale: CGFloat) { content = .picture(cgImage, scale: scale) }
+    nonisolated func isSameSymbol(as other: Image) -> Bool {
+        if case .symbol(let name) = content, case .symbol(let otherName) = other.content { name == otherName && isResizable == other.isResizable } else { false }
+    }
+    /// What a screen reader calls it where it stands in a text. Only symbols have names.
+    nonisolated func spokenName(in locale: Locale) -> String? {
+        guard case .symbol(let name) = content, SymbolDrawing(systemName: name) != nil else { return nil }
+        return SymbolNames.name(of: name, in: locale)
+    }
     nonisolated public func resizable() -> Image {
         var copy = self
         copy.isResizable = true
@@ -262,7 +270,7 @@ public struct Image: View, Equatable {
     /// The size of the font, as the scale of the image has it.
     private var em: CGFloat {
         let scale: CGFloat = switch node.environment.imageScale { case .small: 0.8; case .medium: 1; case .large: 1.28 }
-        return (node.environment.font ?? .body).sized(for: node.environment.dynamicTypeSize).size * scale
+        return (node.environment.font ?? .body).pointSize(in: node.environment.dynamicTypeSize) * scale
     }
     private var symbol: SymbolDrawing? {
         guard let symbol = SymbolDrawing(systemName: name)?.with(node.environment.symbolVariants), iconOutlines[symbol.icon] != nil else { return nil }
@@ -312,7 +320,7 @@ public struct Image: View, Equatable {
         guard key.id == ObjectIdentifier(FirstTextBaselineID.self) || key.id == ObjectIdentifier(LastTextBaselineID.self) else { return nil }
         let room = room, whole = ink.height + room.above + room.below
         let middle = whole > 0 ? dimensions.height * (room.above + ink.height / 2) / whole : dimensions.height / 2
-        return middle + 0.352 * (node.environment.font ?? .body).sized(for: node.environment.dynamicTypeSize).size
+        return middle + 0.352 * (node.environment.font ?? .body).pointSize(in: node.environment.dynamicTypeSize)
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let first = pass.elements.count
@@ -463,7 +471,7 @@ public struct LabelStyleConfiguration {
 }
 public struct DefaultLabelStyle: LabelStyle {
     nonisolated public init() {}
-    public func makeBody(configuration: Configuration) -> some View { HStack(alignment: .firstTextBaseline, spacing: 8) { configuration.icon.modifier(ListIcon()); configuration.title } }
+    public func makeBody(configuration: Configuration) -> some View { IconAndTitle(configuration: configuration) }
 }
 public struct IconOnlyLabelStyle: LabelStyle {
     nonisolated public init() {}
@@ -477,7 +485,6 @@ public struct TitleOnlyLabelStyle: LabelStyle {
     public func makeBody(configuration: Configuration) -> some View { configuration.title }
 }
 extension LabelStyle where Self == DefaultLabelStyle { nonisolated public static var automatic: DefaultLabelStyle { DefaultLabelStyle() } }
-extension LabelStyle where Self == DefaultLabelStyle { nonisolated public static var titleAndIcon: DefaultLabelStyle { DefaultLabelStyle() } }
 extension LabelStyle where Self == IconOnlyLabelStyle { nonisolated public static var iconOnly: IconOnlyLabelStyle { IconOnlyLabelStyle() } }
 extension LabelStyle where Self == TitleOnlyLabelStyle { nonisolated public static var titleOnly: TitleOnlyLabelStyle { TitleOnlyLabelStyle() } }
 private enum LabelStyleKey: EnvironmentKey { static var defaultValue: any LabelStyle { MainActor.assumeIsolated { UncheckedBox(DefaultLabelStyle()) }.value } }

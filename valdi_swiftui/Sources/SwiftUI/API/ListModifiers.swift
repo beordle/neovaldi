@@ -124,7 +124,7 @@ extension View {
     /// How many there are, at the end of a row or on a tab. None for 0.
     nonisolated public func badge(_ count: Int) -> some View { modifier(BadgeModifier(text: count == 0 ? nil : "\(count)")) }
     nonisolated public func badge(_ label: Text?) -> some View { modifier(BadgeModifier(text: label?.text)) }
-    nonisolated public func badge(_ key: LocalizedStringKey?) -> some View { modifier(BadgeModifier(text: key?.text)) }
+    nonisolated public func badge(_ key: LocalizedStringKey?) -> some View { modifier(BadgeModifier(text: key.map { Text($0).text })) }
     @_disfavoredOverload
     nonisolated public func badge<S: StringProtocol>(_ label: S?) -> some View { modifier(BadgeModifier(text: label.map { String($0) })) }
     nonisolated public func badgeProminence(_ prominence: BadgeProminence) -> some View { environment(\.badgeProminence, prominence) }

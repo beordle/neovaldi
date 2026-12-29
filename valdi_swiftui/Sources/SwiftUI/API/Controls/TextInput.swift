@@ -140,7 +140,7 @@ struct TypedText: View {
         self.node = node
         super.init(node.graph)
     }
-    private var font: String { (node.environment.font ?? .body).sized(for: node.environment.dynamicTypeSize).attribute }
+    private var font: String { (node.environment.font ?? .body).settled(in: node.environment).attribute }
     private func height(_ text: String, _ width: CGFloat?, _ lines: Int) -> CGFloat {
         // A line that is begun and still empty is one too.
         graph.backend.measureText(text.isEmpty || text.hasSuffix("\n") ? text + " " : text, font: font, maxWidth: width, maxLines: lines, letterSpacing: 0).size.height

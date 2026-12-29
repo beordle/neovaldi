@@ -169,7 +169,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         view.modifier.change(key, &own, self)
         if let own { K.add(own, to: &value) }
     }
-    override var children: [_ViewNode] { [content] }
+    override var children: [_ViewNode] { [content].compactMap { $0 } }
     override var identity: AnyHashable? { view.modifier.identity }
     private var inside = EnvironmentValues()
     override func evaluate() {

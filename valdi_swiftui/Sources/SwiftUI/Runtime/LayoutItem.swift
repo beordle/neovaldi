@@ -108,6 +108,8 @@ struct SafeArea {
     var comfort: CGRect?
     /// How far all scrolls together have moved what is in it across the window.
     var moved = CGSize.zero
+    /// Where the scroll view itself is, unless what it scrolls shows beyond it.
+    var place: WindowPlace?
     /// Whether something goes by each step of a scroll.
     var isWatched = false
     /// Whether the header of a section stays at the top.
@@ -170,6 +172,8 @@ struct WindowPlace {
     let laid: WindowFrame
     private let scrolls: [(places: ScrollPlaces, moved: CGSize)]
     @MainActor init(_ laid: WindowFrame, _ scrolls: [ScrollPlaces]) { (self.laid, self.scrolls) = (laid, scrolls.map { ($0, $0.moved) }) }
+    /// Whether a point of the window is inside of all the scroll views around it: what they cut off is not there.
+    @MainActor func isShown(at point: CGPoint) -> Bool { scrolls.allSatisfy { $0.places.place?.now.frame.contains(point) ?? true } }
     @MainActor var now: WindowFrame {
         WindowFrame(frame: scrolls.reduce(laid.frame) { $0.offsetBy(dx: $1.places.moved.width - $1.moved.width, dy: $1.places.moved.height - $1.moved.height) }, isMirrored: laid.isMirrored)
     }

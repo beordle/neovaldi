@@ -107,20 +107,24 @@ struct Element {
         if isIgnored { return nil }
         if case .string(let name)? = attributes["accessibilityLabel"] { return name }
         if elementClass == "label", case .string(let text)? = attributes["value"] { return text }
-        let inside = children.compactMap(\.spokenText)
+        // What is hidden from it does not come back by what is around it.
+        let inside = children.filter { $0.attributes["accessibilityNavigation"] != .string("ignored") }.compactMap(\.spokenText)
         return inside.isEmpty ? nil : inside.joined(separator: ", ")
     }
 
     /// Says these attributes of the one thing in here that a screen reader stops at: the only control, or the only text where
     /// there is no control. Where there are several, they are said of this element, around them.
-    mutating func describe(_ given: [String: AttributeValue]) {
+    mutating func describe(_ given: [String: AttributeValue], removing: [(String, AttributeValue)] = []) {
         let isOne = controlCount == 1 ? \Element.controlCount : controlCount == 0 && textCount == 1 ? \Element.textCount : nil
-        if let isOne, !isControl, elementClass != "label", let index = children.firstIndex(where: { $0[keyPath: isOne] == 1 }) {
-            children[index].describe(given)
+        if let isOne, !isControl, !isText, let index = children.firstIndex(where: { $0[keyPath: isOne] == 1 }) {
+            children[index].describe(given, removing: removing)
         } else if attributes["accessibilityId"] == nil, children.count == 1, children[0].isNamed {
             // What was said of the same view just before went to an element of its own.
-            children[0].describe(given)
-        } else { attributes.merge(given) { _, new in new } }
+            children[0].describe(given, removing: removing)
+        } else {
+            for (name, value) in removing where attributes[name] == value { attributes[name] = nil }
+            attributes.merge(given) { _, new in new }
+        }
     }
     /// Takes the first identifier in it away from what has it, but not from another control.
     mutating func takeInnerIdentifier() -> AttributeValue? {
@@ -129,13 +133,21 @@ struct Element {
         }
         return nil
     }
+    /// Takes what is said of the one thing that is in it, away from it.
+    mutating func takeDescription() -> [String: AttributeValue] {
+        let names = ["accessibilityLabel", "accessibilityValue", "accessibilityHint", "accessibilityId"].filter { attributes[$0] != nil }
+        guard names.isEmpty else { return names.reduce(into: [:]) { $0[$1] = attributes.removeValue(forKey: $1) } }
+        return children.count == 1 ? children[0].takeDescription() : [:]
+    }
     private var isNamed: Bool { attributes["accessibilityId"] != nil || children.count == 1 && children[0].isNamed }
     /// A screen reader does not know of it: a mask, a shadow, what the app hides.
     private var isIgnored: Bool { attributes["accessibilityNavigation"] == .string("ignored") }
-    private var textCount: Int { isIgnored ? 0 : elementClass == "label" ? 1 : children.reduce(0) { $0 + $1.textCount } }
+    /// A text, whether the engine laid it out as one label or it is several.
+    private var isText: Bool { elementClass == "label" || attributes["accessibilityCategory"] == .string("text") }
+    private var textCount: Int { isIgnored ? 0 : isText ? 1 : children.reduce(0) { $0 + $1.textCount } }
     /// Also what is read as one: `accessibilityElement(children:)`.
-    private var isControl: Bool { attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil || elementClass == "textfield" }
-    private var controlCount: Int { isIgnored ? 0 : isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
+    private var isControl: Bool { !isText && (attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil || elementClass == "textfield") }
+    private var controlCount: Int { isIgnored || isText ? 0 : isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
 
     /// Whether it is a box that shows: it fills or cuts to its outline, so a shadow is that outline's.
     var isBox: Bool { isGlass || attributes["background"] != nil || attributes["slowClipping"] == .bool(true) }

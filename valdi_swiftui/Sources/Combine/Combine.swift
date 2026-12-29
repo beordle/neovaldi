@@ -7,3 +7,13 @@
 // Foundation brings it along on the systems that have it, and code that uses the two together counts on that.
 @_exported import Dispatch
 #endif
+
+#if os(WASI)
+import Foundation
+
+// These come with the part of OpenCombine that needs a run loop.
+extension JSONEncoder: @retroactive TopLevelEncoder {}
+extension JSONDecoder: @retroactive TopLevelDecoder {}
+extension PropertyListEncoder: @retroactive TopLevelEncoder {}
+extension PropertyListDecoder: @retroactive TopLevelDecoder {}
+#endif

@@ -225,13 +225,13 @@ extension View {
 
     // MARK: Titles
     nonisolated public func navigationTitle(_ title: Text) -> some View { modifier(BarModifier(title: title.text)) }
-    nonisolated public func navigationTitle(_ titleKey: LocalizedStringKey) -> some View { modifier(BarModifier(title: titleKey.text)) }
+    nonisolated public func navigationTitle(_ titleKey: LocalizedStringKey) -> some View { modifier(BarModifier(title: Text(titleKey).text)) }
     @_disfavoredOverload
     nonisolated public func navigationTitle<S: StringProtocol>(_ title: S) -> some View { modifier(BarModifier(title: String(title))) }
     /// A title that the user can change, from its menu.
     nonisolated public func navigationTitle(_ title: Binding<String>) -> some View { modifier(BarModifier(title: title.wrappedValue, renames: title)) }
     nonisolated public func navigationSubtitle(_ subtitle: Text) -> some View { modifier(BarModifier(subtitle: subtitle.text)) }
-    nonisolated public func navigationSubtitle(_ subtitleKey: LocalizedStringKey) -> some View { modifier(BarModifier(subtitle: subtitleKey.text)) }
+    nonisolated public func navigationSubtitle(_ subtitleKey: LocalizedStringKey) -> some View { modifier(BarModifier(subtitle: Text(subtitleKey).text)) }
     @_disfavoredOverload
     nonisolated public func navigationSubtitle<S: StringProtocol>(_ subtitle: S) -> some View { modifier(BarModifier(subtitle: String(subtitle))) }
     nonisolated public func navigationBarTitleDisplayMode(_ displayMode: NavigationBarItem.TitleDisplayMode) -> some View { modifier(BarModifier(mode: displayMode.toolbar)) }
@@ -239,12 +239,12 @@ extension View {
 
     // MARK: As older code says it
     nonisolated public func navigationBarTitle(_ title: Text) -> some View { modifier(BarModifier(title: title.text)) }
-    nonisolated public func navigationBarTitle(_ titleKey: LocalizedStringKey) -> some View { modifier(BarModifier(title: titleKey.text)) }
+    nonisolated public func navigationBarTitle(_ titleKey: LocalizedStringKey) -> some View { modifier(BarModifier(title: Text(titleKey).text)) }
     @_disfavoredOverload
     nonisolated public func navigationBarTitle<S: StringProtocol>(_ title: S) -> some View { modifier(BarModifier(title: String(title))) }
     nonisolated public func navigationBarTitle(_ title: Text, displayMode: NavigationBarItem.TitleDisplayMode) -> some View { modifier(BarModifier(title: title.text, mode: displayMode.toolbar)) }
     nonisolated public func navigationBarTitle(_ titleKey: LocalizedStringKey, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {
-        modifier(BarModifier(title: titleKey.text, mode: displayMode.toolbar))
+        modifier(BarModifier(title: Text(titleKey).text, mode: displayMode.toolbar))
     }
     @_disfavoredOverload
     nonisolated public func navigationBarTitle<S: StringProtocol>(_ title: S, displayMode: NavigationBarItem.TitleDisplayMode) -> some View {

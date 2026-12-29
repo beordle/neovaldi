@@ -44,8 +44,8 @@ extension Tab where Value: Hashable, Content: View, Label == EmptyView {
 extension Tab where Value: Hashable, Content: View, Label == DefaultTabLabel {
     /// What a tab with this role does names it.
     nonisolated public init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value, role, DefaultTabLabel(role: role), content()) }
-    nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, @ViewBuilder content: () -> Content) { self.init(value, nil, DefaultTabLabel(titleKey.text, systemImage), content()) }
-    nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value, role, DefaultTabLabel(titleKey.text, systemImage), content()) }
+    nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, @ViewBuilder content: () -> Content) { self.init(value, nil, DefaultTabLabel(Text(titleKey).text, systemImage), content()) }
+    nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value, role, DefaultTabLabel(Text(titleKey).text, systemImage), content()) }
     @_disfavoredOverload
     nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content) { self.init(value, nil, DefaultTabLabel(String(title), systemImage), content()) }
     @_disfavoredOverload
@@ -60,8 +60,8 @@ extension Tab where Value == Never, Content: View, Label == EmptyView {
 }
 extension Tab where Value == Never, Content: View, Label == DefaultTabLabel {
     public init(role: TabRole?, @ViewBuilder content: () -> Content) { self.init(nil, role, DefaultTabLabel(role: role), content()) }
-    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) { self.init(nil, nil, DefaultTabLabel(titleKey.text, systemImage), content()) }
-    public init(_ titleKey: LocalizedStringKey, systemImage: String, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(nil, role, DefaultTabLabel(titleKey.text, systemImage), content()) }
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) { self.init(nil, nil, DefaultTabLabel(Text(titleKey).text, systemImage), content()) }
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(nil, role, DefaultTabLabel(Text(titleKey).text, systemImage), content()) }
     @_disfavoredOverload
     public init<S: StringProtocol>(_ title: S, systemImage: String, @ViewBuilder content: () -> Content) { self.init(nil, nil, DefaultTabLabel(String(title), systemImage), content()) }
     @_disfavoredOverload
@@ -134,7 +134,7 @@ public struct AnyTabContent<TabValue: Hashable>: TabContent {
 extension TabContent {
     nonisolated public func badge(_ count: Int) -> some TabContent<TabValue> { changed { $0.badge = count == 0 ? nil : "\(count)" } }
     nonisolated public func badge(_ label: Text?) -> some TabContent<TabValue> { changed { $0.badge = label?.text } }
-    nonisolated public func badge(_ key: LocalizedStringKey?) -> some TabContent<TabValue> { changed { $0.badge = key?.text } }
+    nonisolated public func badge(_ key: LocalizedStringKey?) -> some TabContent<TabValue> { changed { $0.badge = key.map { Text($0).text } } }
     @_disfavoredOverload
     nonisolated public func badge<S: StringProtocol>(_ label: S?) -> some TabContent<TabValue> { changed { $0.badge = label.map { String($0) } } }
     nonisolated public func disabled(_ disabled: Bool) -> some TabContent<TabValue> { changed { $0.isDisabled = $0.isDisabled || disabled } }

@@ -198,7 +198,7 @@ public struct ShadowStyle: Equatable, Sendable {
 }
 
 /// A shadow of a style, as it is in an environment.
-struct CastShadow {
+struct CastShadow: Equatable {
     let shadow: ShadowStyle
     var color: Color.RGBA
     /// What casts it, where that is not as opaque everywhere. A single color is counted in that of the shadow.
@@ -217,7 +217,7 @@ struct CastShadow {
     var css: Shadow { Shadow(x: shadow.x, y: shadow.y, radius: shadow.radius, color: color.css) }
 }
 
-public struct _ResolvedStyle: @unchecked Sendable {
+public struct _ResolvedStyle: Equatable, @unchecked Sendable {
     var paint: Paint
     /// The last is the nearest to what is drawn.
     var shadows: [CastShadow] = []

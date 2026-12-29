@@ -54,12 +54,13 @@ public struct UTType: Hashable, Sendable {
     public static let pdf = UTType("com.adobe.pdf", ["public.data", "public.content"], ["pdf"])
     public static let movie = UTType("public.movie", ["public.data", "public.content"]), mpeg4Movie = UTType("public.mpeg-4", ["public.movie"], ["mp4", "mpg4"])
     public static let quickTimeMovie = UTType("com.apple.quicktime-movie", ["public.movie"], ["mov", "qt"]), audio = UTType("public.audio", ["public.data", "public.content"])
+    public static let url = UTType("public.url", ["public.data"]), fileURL = UTType("public.file-url", ["public.url"])
     public static let threeDContent = UTType("public.3d-content", ["public.content"])
     public static let usdz = UTType("com.pixar.universal-scene-description-mobile", ["public.data", "public.3d-content"], ["usdz"])
     private static let stl = UTType("public.standard-tesselated-geometry-format", ["public.data", "public.3d-content"], ["stl"])
     private static let obj = UTType("public.geometry-definition-format", ["public.data", "public.3d-content"], ["obj"])
     private static let known = [
         item, content, data, directory, folder, archive, zip, text, plainText, utf8PlainText, commaSeparatedText, json, xml, html, image, png, jpeg, gif, svg, heic, pdf,
-        movie, mpeg4Movie, quickTimeMovie, audio, threeDContent, usdz, stl, obj,
+        movie, mpeg4Movie, quickTimeMovie, audio, url, fileURL, threeDContent, usdz, stl, obj,
     ]
 }

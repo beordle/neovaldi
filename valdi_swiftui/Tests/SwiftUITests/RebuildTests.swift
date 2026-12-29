@@ -15,6 +15,14 @@ import Testing
         var tab = 0; var search = ""; var page: Int?; var isPlain = false; var showsCover = false; var hidesBar = false
         var isMirrored = false; var isLarge = false
         var look = 0
+        let named = Named()
+    }
+    final class Named: ObservableObject { @Published var name = "" }
+    /// What the rest of the window says, and an object that both are given.
+    struct Said: View {
+        @FocusedValue(\.title) var title
+        @EnvironmentObject var named: Named
+        var body: some View { Text(verbatim: "\(title ?? "none") \(named.name)").labelStyle(.titleAndIcon) }
     }
     struct RowView: View {
         @Binding var row: Model.Row
@@ -27,6 +35,9 @@ import Testing
             HStack {
                 if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).contentTransition(row.level < 0.8 ? .opacity : .identity).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint).saturation(row.level < 0.7 ? 1 : row.level).mask { if row.name.count % 3 == 0 { Circle() } else { Color.black } } }
                 Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
+                    .draggable(row.name).dropDestination(for: String.self) { _, _ in }.focusedSceneValue(\.title, row.name)
+                (Text("**\(row.name)** [link](a:\(row.id))") + Text(verbatim: "!").foregroundColor(row.isOn ? .red : nil).accessibilityLabel(row.isOn ? "on" : "off")).lineLimit(row.level > 0.5 ? 1 : nil)
+                    .accessibilityHint(Text(verbatim: row.name), isEnabled: row.isOn).accessibilityAddTraits(row.level > 0.5 ? .isHeader : []).accessibilityHidden(row.level < 0.2)
                 Spacer()
                 Toggle("", isOn: $row.isOn).frame(width: 60).accessibilityIdentifier("on \(row.id)").accessibilityValue(row.name)
                 if row.level > 0.5 { ProgressView(value: row.level).frame(width: 40) }
@@ -163,10 +174,12 @@ import Testing
         var body: some View {
             Group {
                 if model.isForm { Form { Section(model.title) { rows; MovingView(model: model) }; Text(verbatim: "loose") } } else {
-                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body); MovingView(model: model); rows; ArrangedRows(model: model) }
+                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body).lineLimit(model.isOpen ? 1 : 2).truncationMode(.middle); MovingView(model: model); rows; ArrangedRows(model: model) }
                         .frame(maxWidth: model.isWide ? .infinity : nil).background(model.isWide ? Color.red : .blue, in: .rect(cornerRadius: 9))
                 }
             }
+            .overlay(alignment: .bottomTrailing) { Said().textCase(model.isWide ? .uppercase : nil).accessibilityChildren { if model.isOpen { Text(verbatim: model.title) } } }
+            .environmentObject(model.named).multilineTextAlignment(model.isWide ? .trailing : .leading)
             .disabled(!model.isEnabled).environment(\.layoutDirection, model.isMirrored ? .rightToLeft : .leftToRight).dynamicTypeSize(model.isLarge ? .xxLarge : .large)
             .sheet(isPresented: $model.showsSheet) { Form { ForEach(model.rows) { LabeledContent($0.name, value: "\($0.id)") } }.presentationDetents([.medium, .large]) }
             .alert(model.title, isPresented: $model.showsAlert) { Button("go", role: .destructive) {} }
@@ -177,7 +190,9 @@ import Testing
         let index = model.rows.indices.randomElement(using: &random), tab = model.tab
         // What a tab has presented stays when another one is chosen, and a new session only presents it with its tab.
         defer { if model.tab != tab, model.tab == 1 { (model.showsSheet, model.showsAlert) = (false, false) } }
-        switch Int.random(in: 0..<28, using: &random) {
+        // A wheel stays where it is when none of its rows is the choice any more, and a new one begins at the top.
+        defer { if model.look == 1, !model.isOpen, model.choice == 3 { model.choice = 0 } }
+        switch Int.random(in: 0..<29, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -201,6 +216,7 @@ import Testing
         case 20, 21: model.tab = 1
         case 22: model.isMirrored.toggle()
         case 23: model.isLarge.toggle()
+        case 28: model.named.name += "n"
         case 14: model.isOpen.toggle()
         case 24, 25: model.look = Int.random(in: 0..<4, using: &random); model.tab = 1
         case 27: model.isPlain.toggle()
