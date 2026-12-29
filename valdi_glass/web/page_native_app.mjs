@@ -357,6 +357,11 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
       app.__main_argc_argv(0, 0);
       if (!app.swiftui_start(viewport.w, viewport.h, viewport.dpr, dark.matches ? 1 : 0)) throw new Error('The app shows nothing');
       dark.addEventListener('change', () => app.swiftui_set_dark_mode(dark.matches ? 1 : 0));
+      // What the user asked the system for, in the order of the bits that the app reads.
+      const wishes = ['(prefers-reduced-motion: reduce)', '(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)', '(inverted-colors: inverted)'].map((query) => matchMedia(query));
+      const tellWishes = () => app.swiftui_set_preferences(wishes.reduce((bits, wish, bit) => bits | (wish.matches ? 1 << bit : 0), 0));
+      for (const wish of wishes) wish.addEventListener('change', tellWishes);
+      tellWishes();
       document.addEventListener('visibilitychange', () => app.swiftui_set_active(document.hidden ? 0 : 1));
       // A file dropped on the page is opened by the app, as one that it is started with.
       document.addEventListener('dragover', (event) => event.preventDefault());
