@@ -142,7 +142,7 @@ private struct GlassLook: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let isFilled = isProminent && isEnabled, shape = environment.buttonBorderShape
         let color = RoleStyle(role: configuration.role)._resolve(in: environment).paint.color
-        let glass = isFilled ? glass.tint(Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.opacity)) : glass
+        let glass = isFilled ? glass.tint(Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.opacity)).dense : glass
         let label = configuration.label.foregroundStyle(!isEnabled ? Color.tertiary : isFilled ? .white : configuration.role == .destructive ? .red : .primary).modifier(ButtonFace(back: Color.clear))
         if shape == .circle { label.glassEffect(glass.interactive(), in: Circle()).scaleEffect(configuration.isPressed ? 1.06 : 1) } else {
             label.glassEffect(glass.interactive(), in: shape.shape(size)).scaleEffect(configuration.isPressed ? 1.04 : 1)

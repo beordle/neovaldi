@@ -45,7 +45,7 @@ public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View
             if labels != .hidden { TitleAndDetails(label: label) }
             InlineChoices(choice: choice, content: content)
         case .wheel, .inline:
-            ZStack { WheelBand(); ChoiceWheel(choice: choice, name: name, content: content).font(TextWheel.font).lineLimit(1) }.frame(maxWidth: 320)
+            ZStack { WheelBand(); ChoiceWheel(choice: choice, name: name, content: content).font(TextWheel.font).lineLimit(1) }.frame(maxWidth: 320).frame(maxWidth: .infinity)
         case .link: LinkedChoices(choice: choice, label: label, content: content, current: current)
         default:
             let menu = ChoiceMenu(choice: choice, name: name, content: content, current: current)

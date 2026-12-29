@@ -110,7 +110,7 @@ public struct CompactDatePickerStyle: DatePickerStyle {
 /// The parts of the date side by side, each a wheel.
 public struct WheelDatePickerStyle: DatePickerStyle {
     nonisolated public init() {}
-    public func makeBody(configuration: Configuration) -> some View { LabeledControl(label: configuration.label) { DateWheels(configuration: configuration).frame(maxWidth: 320) } }
+    public func makeBody(configuration: Configuration) -> some View { LabeledControl(label: configuration.label) { DateWheels(configuration: configuration).frame(maxWidth: 320).frame(maxWidth: .infinity) } }
 }
 /// A month of days, and the time below it.
 public struct GraphicalDatePickerStyle: DatePickerStyle {
@@ -202,8 +202,10 @@ struct DateWheels: View {
                 if shown == [.date] {
                     ForEach(order(texts.pattern("yMMMMd"), "yMd"), id: \.self) { part($0, texts) }
                 } else {
-                    if shown.contains(.date) { day(texts) }
-                    ForEach(order(texts.pattern("jmm"), "hma"), id: \.self) { part($0, texts) }
+                    // The days have what the columns of the time leave, which are as wide as their numbers.
+                    let hasDays = shown.contains(.date)
+                    if hasDays { day(texts) }
+                    ForEach(order(texts.pattern("jmm"), "hma"), id: \.self) { part($0, texts).fixedSize(horizontal: hasDays, vertical: false) }
                 }
             }.padding(.horizontal, 8)
         }.frame(height: WheelItem.height)
@@ -255,6 +257,6 @@ struct DateWheels: View {
         TextWheel(name: name(texts.name("日期", "Date")), count: Self.days, selected: min(max(selected + Self.days / 2, 0), Self.days - 1), alignment: .trailing, longest: texts.isChinese ? "00月00日 周三" : "Wed, May 00",
                   text: { calendar.isDateInToday(at($0)) ? texts.name("今天", "Today") : texts.text(at($0), "MMMdEEE") },
                   isOff: { parts.isOut(at($0), .day) }, select: { configuration.select(parts.on(at($0)), calendar) })
-            .layoutPriority(1).onAppear { if self.origin == nil { self.origin = date } }
+            .onAppear { if self.origin == nil { self.origin = date } }
     }
 }

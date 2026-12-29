@@ -104,6 +104,7 @@ import Testing
         let box = Box(Self.date(2026, 6, 15, 9))
         let screen = screen(box) { DatePicker("Due", selection: $0).datePickerStyle(.wheel) }
         #expect(wheels(screen).count == 4)
+        #expect(wheels(screen).allSatisfy { $0.place.width > 30 } && wheels(screen)[0].place.width > 100)
         turn(screen, 3, by: 1)
         #expect(box.date == Self.date(2026, 6, 15, 21))
         turn(screen, 0, by: 3)
