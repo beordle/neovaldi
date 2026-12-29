@@ -104,6 +104,8 @@ const POLY_FLAG_HALATION_BIT: u32 = 128u;
 const POLY_FLAG_BLOOM_BIT: u32 = 256u;
 const POLY_FLAG_SHARPEN_BIT: u32 = 512u;
 const POLY_FLAG_GLITCH_BIT: u32 = 1024u;
+const COLOR_MODEL_LIGHT: u32 = 0u;
+const COLOR_MODEL_DISPLAY: u32 = 1u;
 const SPRITE_VIBRANCY_NONE: u32 = 0u;
 const SPRITE_VIBRANCY_AFFORDANCE: u32 = 2u;
 
@@ -111,7 +113,7 @@ struct FrameUniforms {
     viewport_pts: vec2<f32>,
     inv_viewport_pts: vec2<f32>,
     scale_factor: f32,
-    _pad0: f32,
+    color_model: u32,
     pointer_uv: vec2<f32>,
 };
 
@@ -135,7 +137,7 @@ struct GlassBatchUniforms {
     batch_count: u32,
     pointer_uv: vec2<f32>,
     inv_scale: f32,
-    _pad0: f32,
+    color_model: u32,
 };
 
 struct JfaUniforms {
@@ -147,7 +149,7 @@ struct JfaUniforms {
     jump_step: f32,
     inst_index: u32,
     inv_scale: f32,
-    _pad0: u32,
+    color_model: u32,
 };
 
 // One clip of a chain (valdi_glass::ClipRect): a point is inside when it is inside this rounded
@@ -395,7 +397,38 @@ fn oklab_to_linear_srgb(lab: vec3<f32>) -> vec3<f32> {
     );
 }
 
+fn srgb_encode(c: vec3<f32>) -> vec3<f32> {
+    let v = max(c, vec3<f32>(0.0));
+    return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), v * 12.92, v <= vec3<f32>(0.0031308));
+}
+
+fn srgb_decode(c: vec3<f32>) -> vec3<f32> {
+    let v = max(c, vec3<f32>(0.0));
+    return select(pow((v + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045));
+}
+
+// The ColorModel of the scene, which every fragment shader takes from its uniforms before anything
+// else. Shaders reckon in linear light under both; what differs is what the layers hold, and with it
+// how one thing is blended over another: light, or the values that a display is sent.
+var<private> color_model: u32 = COLOR_MODEL_LIGHT;
+
+// A premultiplied color, from linear light to what a layer holds, and back.
+fn to_layer(c: vec4<f32>) -> vec4<f32> {
+    if (color_model != COLOR_MODEL_DISPLAY) { return c; }
+    let a = max(c.a, 1e-4);
+    return vec4<f32>(srgb_encode(c.rgb / a) * a, c.a);
+}
+
+fn from_layer(c: vec4<f32>) -> vec4<f32> {
+    if (color_model != COLOR_MODEL_DISPLAY) { return c; }
+    let a = max(c.a, 1e-4);
+    return vec4<f32>(srgb_decode(c.rgb / a) * a, c.a);
+}
+
 fn tpdf_ign_dither(pixel_pos: vec2<f32>) -> vec3<f32> {
+    // Half a step of the display's, which in linear light is many steps in the dark. A scene of
+    // display values must come out as it was stated, and is dithered once, when it is presented.
+    if (color_model == COLOR_MODEL_DISPLAY) { return vec3<f32>(0.0); }
     let n1 = fract(52.9829189 * fract(dot(pixel_pos, vec2<f32>(0.06711056, 0.00583715))));
     let n2 = fract(52.9829189 * fract(dot(pixel_pos + vec2<f32>(17.0, 31.0), vec2<f32>(0.06711056, 0.00583715))));
     return vec3<f32>((n1 - n2) * (0.5 / 255.0));
@@ -748,6 +781,7 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 
 @fragment
 fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, in.inv_scale * 0.5);
     if (clip_cov <= 0.001) { discard; }
     let dn = sd_box_grad(in.local_pt, in.half_size, in.params.x, in.corners, in.params.z);
@@ -763,7 +797,7 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
             if (lit <= 0.0005) { discard; }
             let along = clamp(in.local_pt.x / max(in.half_size.x * 2.0, 0.001) + 0.5, 0.0, 1.0);
             let light = mix(in.fill, in.fill2, along) * lit;
-            return vec4<f32>(light.rgb, min(light.a, 1.0));
+            return vec4<f32>(light.rgb, min(light.a, 1.0)); // Light, which a layer has added to it as it is.
         }
         if (quad_mode == QUAD_MODE_EDGE_LIGHT) {
             // Apple Intelligence SiriUICore-style perimeter light ribbon with organic wave modulation.
@@ -791,12 +825,12 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
                 lab_mix = mix(lab_c, lab_a, (cyc - 0.6666667) * 3.0);
             }
             let ribbon_rgb = preserve_hue_clamp(max(oklab_to_linear_srgb(lab_mix), vec3<f32>(0.0)) * (1.0 + edge_core * 0.65), 1.85) + tpdf_ign_dither(in.position.xy);
-            return vec4<f32>(ribbon_rgb * glow_a, glow_a);
+            return to_layer(vec4<f32>(ribbon_rgb * glow_a, glow_a));
         }
         let rim_a = apple_soft_rim_alpha(max(d, 0.0), in.params.y, alpha) * in.edge_color.a * clip_cov;
         if (rim_a <= 0.001) { discard; }
         let rcol = in.edge_color.rgb + tpdf_ign_dither(in.position.xy);
-        return vec4<f32>(rcol * rim_a, rim_a);
+        return to_layer(vec4<f32>(rcol * rim_a, rim_a));
     }
     if (alpha <= 0.001) { discard; }
     var col = in.fill;
@@ -1611,11 +1645,19 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
     if (in.params.y > 0.01 && in.edge_color.a > 0.001) {
         let bw = max(in.params.y, aa); // Crisp 1-physical-pixel minimum hairline
         let border_mask = smoothstep(-aa * 0.5, aa * 0.5, d + bw);
-        let n = dn.yz;
-        let top_lit = clamp(dot(n, normalize(vec2<f32>(-0.32, -0.95))), 0.0, 1.0);
-        let bot_lit = clamp(dot(n, normalize(vec2<f32>(0.32, 0.95))), 0.0, 1.0);
-        let rim_mod = (0.28 + 0.72 * top_lit * sqrt(max(top_lit, 0.0)) + 0.18 * bot_lit * bot_lit) * select(1.0, 0.35, is_vinyl_toy);
-        col = mix(col, in.edge_color, border_mask * in.edge_color.a * rim_mod);
+        if (color_model == COLOR_MODEL_DISPLAY) {
+            // A line of the color that was asked for, all the way round, over the fill.
+            let edge = to_layer(vec4<f32>(in.edge_color.rgb, 1.0) * (in.edge_color.a * border_mask));
+            let fill = to_layer(vec4<f32>(col.rgb, 1.0) * col.a);
+            let both = from_layer(edge + fill * (1.0 - edge.a));
+            col = vec4<f32>(both.rgb / max(both.a, 1e-4), both.a);
+        } else {
+            let n = dn.yz;
+            let top_lit = clamp(dot(n, normalize(vec2<f32>(-0.32, -0.95))), 0.0, 1.0);
+            let bot_lit = clamp(dot(n, normalize(vec2<f32>(0.32, 0.95))), 0.0, 1.0);
+            let rim_mod = (0.28 + 0.72 * top_lit * sqrt(max(top_lit, 0.0)) + 0.18 * bot_lit * bot_lit) * select(1.0, 0.35, is_vinyl_toy);
+            col = mix(col, in.edge_color, border_mask * in.edge_color.a * rim_mod);
+        }
     }
     // Group C2: QuartzCore alpha_smooth_threshold / CoreImage _disintegrateWithMask organic dissolve (after border so border dissolves too!)
     if (OPT_QUAD_FX) {
@@ -1634,7 +1676,7 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
         }
     }
     col = vec4<f32>(col.rgb + tpdf_ign_dither(in.position.xy), col.a * alpha * clip_cov);
-    return vec4<f32>(col.rgb * col.a, col.a);
+    return to_layer(vec4<f32>(col.rgb * col.a, col.a));
 }
 
 // @stage shadow
@@ -1716,6 +1758,7 @@ fn shadow_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
 
 @fragment
 fn shadow_fs(in: ShadowOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     // One physical pixel of edge, as on quads and glass.
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
@@ -1726,7 +1769,7 @@ fn shadow_fs(in: ShadowOut) -> @location(0) vec4<f32> {
     let g = gaussian_erfc_poly(d, in.params.y * 0.58);
     let out_a = in.color.a * g * outside_mask * clip_cov;
     if (out_a <= 0.001) { discard; }
-    return vec4<f32>(in.color.rgb * out_a, out_a);
+    return to_layer(vec4<f32>(in.color.rgb * out_a, out_a));
 }
 
 // @stage sprite
@@ -1802,6 +1845,7 @@ fn sprite_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
 
 @fragment
 fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     // One physical pixel of edge, as on quads and glass.
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
@@ -1810,12 +1854,15 @@ fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
     let tex = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
     var cov = tex.r * tex.a;
     let fg_luma = dot(in.color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    cov = pow(clamp(cov, 0.0, 1.0), mix(0.86, 1.06, clamp(fg_luma, 0.0, 1.0)));
+    // Blending light thins dark letters and fattens light ones; blending display values does neither.
+    if (color_model == COLOR_MODEL_LIGHT) {
+        cov = pow(clamp(cov, 0.0, 1.0), mix(0.86, 1.06, clamp(fg_luma, 0.0, 1.0)));
+    }
     let a = cov * in.color.a * clip_cov;
     if (a <= 0.002) { discard; }
     var rgb = in.color.rgb;
     if (in.vibrancy != SPRITE_VIBRANCY_NONE) {
-        let bg = textureSampleLevel(t_tex1, s_linear, clamp(in.screen_uv, vec2<f32>(0.0), vec2<f32>(1.0)), 2.5).rgb;
+        let bg = from_layer(textureSampleLevel(t_tex1, s_linear, clamp(in.screen_uv, vec2<f32>(0.0), vec2<f32>(1.0)), 2.5)).rgb;
         if (in.vibrancy == SPRITE_VIBRANCY_AFFORDANCE) {
             // Apple home_affordance_base_lph: luminance-inverted premultiplied Overlay (Grabber / Home Bar)
             rgb = eval_adaptive_affordance(bg, 0.65, 0.55);
@@ -1828,7 +1875,7 @@ fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
             rgb = mix(mix(rgb, dark_vib, 0.32), light_vib, light_mode);
         }
     }
-    return vec4<f32>(rgb * a, a);
+    return to_layer(vec4<f32>(rgb * a, a));
 }
 
 // @stage poly
@@ -1909,6 +1956,7 @@ fn poly_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 
 @fragment
 fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
     var cov = clip_cov;
@@ -1922,7 +1970,7 @@ fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
         let texel = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
         let a = texel.a * in.params.x * cov;
         if (a <= 0.002) { discard; }
-        return vec4<f32>(texel.rgb * a, a);
+        return to_layer(vec4<f32>(texel.rgb * a, a));
     }
     let uv_lo = min(in.uv_bounds.xy, in.uv_bounds.zw);
     let uv_hi = max(in.uv_bounds.xy, in.uv_bounds.zw);
@@ -2038,7 +2086,7 @@ fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
         let gn = fract(52.9829189 * fract(dot(floor(in.position.xy * 0.8), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
         rgb = max(rgb + vec3<f32>(gn * (0.04 + 0.06 * mid_w)), vec3<f32>(0.0));
     }
-    return vec4<f32>(preserve_hue_clamp(rgb, 2.0) * a, a);
+    return to_layer(vec4<f32>(preserve_hue_clamp(rgb, 2.0) * a, a));
 }
 
 // @stage mesh
@@ -2112,6 +2160,7 @@ fn mesh_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 
 @fragment
 fn mesh_fs(in: MeshOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
     var cov = clip_cov;
@@ -2142,7 +2191,7 @@ fn mesh_fs(in: MeshOut) -> @location(0) vec4<f32> {
     let c11 = linear_srgb_to_oklab(mg.colors[(iy + 1u) * 3u + ix + 1u].rgb);
     let lab = mix(mix(c00, c10, sx), mix(c01, c11, sx), sy);
     let rgb = max(oklab_to_linear_srgb(lab), vec3<f32>(-0.75)) + tpdf_ign_dither(in.position.xy);
-    return vec4<f32>(rgb * cov, cov);
+    return to_layer(vec4<f32>(rgb * cov, cov));
 }
 
 // @stage gradient
@@ -2213,14 +2262,9 @@ fn gradient_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     return o;
 }
 
-fn srgb_channels_to_linear(c: vec3<f32>) -> vec3<f32> {
-    let low = c / 12.92;
-    let high = pow((max(c, vec3<f32>(0.0)) + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
-    return select(high, low, c <= vec3<f32>(0.04045));
-}
-
 @fragment
 fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let g = s_gradients[in.inst_idx];
     let aa = in.aa;
     var cov = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0).r;
@@ -2256,9 +2300,9 @@ fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
         col = mix(col, g.stops[i], part);
         from_pos = to_pos;
     }
-    let rgb = srgb_channels_to_linear(col.rgb) + tpdf_ign_dither(in.position.xy);
+    let rgb = srgb_decode(col.rgb) + tpdf_ign_dither(in.position.xy);
     let a = col.a * cov;
-    return vec4<f32>(rgb * a, a);
+    return to_layer(vec4<f32>(rgb * a, a));
 }
 
 // @stage effect
@@ -2287,13 +2331,11 @@ var<private> effect_image_places: array<vec4<f32>, 2>;
 var<private> effect_has_image: vec2<bool>;
 
 fn to_srgb(c: vec3<f32>) -> vec3<f32> {
-    let v = max(c, vec3<f32>(0.0));
-    return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), v * 12.92, v <= vec3<f32>(0.0031308));
+    return srgb_encode(c);
 }
 
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
-    let v = max(c, vec3<f32>(0.0));
-    return select(pow((v + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045));
+    return srgb_decode(c);
 }
 
 // For an effect that shows a thing in space and not a face: the thing stands in the middle of the
@@ -2451,6 +2493,7 @@ fn effect_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
 
 @fragment
 fn effect_fs(in: EffectOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let e = s_effects[in.inst_idx];
     let aa = in.aa;
     let d = sd_box_grad(in.local_pt, e.bounds.zw * 0.5, e.radius, e.corners, max(e.squircle_n, 2.0)).x;
@@ -2470,7 +2513,7 @@ fn effect_fs(in: EffectOut) -> @location(0) vec4<f32> {
     effect_has_image = vec2<bool>(e.image_serial != 0u, e.image2_serial != 0u);
     let col = effect(point, effect_params(e.params));
     let a = clamp(col.a, 0.0, 1.0) * cov;
-    return vec4<f32>((max(col.rgb, vec3<f32>(0.0)) + tpdf_ign_dither(in.position.xy)) * a, a);
+    return to_layer(vec4<f32>((max(col.rgb, vec3<f32>(0.0)) + tpdf_ign_dither(in.position.xy)) * a, a));
 }
 
 // @stage blur
@@ -2622,6 +2665,7 @@ fn var_blur_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
 
 @fragment
 fn var_blur_fs(in: VarBlurOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
     var cov = clip_cov;
@@ -2660,14 +2704,14 @@ fn var_blur_fs(in: VarBlurOut) -> @location(0) vec4<f32> {
     let b1 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( r2.x, -r2.y), uv_min, uv_max), lod);
     let b2 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-r2.x,  r2.y), uv_min, uv_max), lod);
     let b3 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-r2.x, -r2.y), uv_min, uv_max), lod);
-    let sum = c0 * 0.24 + (a0 + a1 + a2 + a3) * 0.12 + (b0 + b1 + b2 + b3) * 0.07;
+    let sum = from_layer(c0 * 0.24 + (a0 + a1 + a2 + a3) * 0.12 + (b0 + b1 + b2 + b3) * 0.07);
     // Premultiplied alpha normalization (prevents dark fringe near viewport edges)
     var col = sum.rgb / max(sum.a, 1e-4);
     // Soft surface veil (iOS 26 .scrollEdgeEffectStyle(.soft)): stronger near edge, smooth S-curve to 0
     let veil = pow(ramp, 1.85);
     col = mix(col, in.tint.rgb, clamp(in.tint.a * veil, 0.0, 0.92)) + tpdf_ign_dither(in.position.xy);
     let a = cov * smoothstep(0.0, 0.85, ramp);
-    return vec4<f32>(col * a, a);
+    return to_layer(vec4<f32>(col * a, a));
 }
 
 // @stage glass
@@ -2682,6 +2726,11 @@ const OPT_GLASS_PRESS: bool = true;
 
 // How a glass shows its backdrop (GLASS_MODE_*), from its flags. The scene builder states it;
 // no stage works it out from the blur.
+// What is behind the glass, in linear light.
+fn backdrop(uv: vec2<f32>, lod: f32) -> vec4<f32> {
+    return from_layer(textureSampleLevel(t_tex0, s_linear, uv, lod));
+}
+
 fn glass_surface_mode(flags: u32) -> u32 {
     return (flags >> GLASS_FLAG_SURFACE_MODE_SHIFT) & GLASS_FLAG_SURFACE_MODE_MASK;
 }
@@ -2880,7 +2929,7 @@ fn ground_backdrop(uv: vec2<f32>, px: vec2<f32>, lod: f32, roughness: f32, uv_mi
     for (var i = 0u; i < 6u; i++) {
         let turn = f32(i) * 2.39996 + a * 6.2832;
         let at = centre + vec2<f32>(cos(turn), sin(turn)) * sqrt((f32(i) + 0.5) / 6.0) * reach;
-        sum += textureSampleLevel(t_tex0, s_linear, clamp(at, uv_min, uv_max), lod);
+        sum += backdrop(clamp(at, uv_min, uv_max), lod);
     }
     return sum.rgb / max(sum.a, 1e-4);
 }
@@ -2935,7 +2984,7 @@ fn ice_swell(p: vec2<f32>) -> f32 {
 }
 
 fn ice_backdrop(uv: vec2<f32>, lod: f32, uv_min: vec2<f32>, uv_max: vec2<f32>) -> vec3<f32> {
-    let raw = textureSampleLevel(t_tex0, s_linear, clamp(uv, uv_min, uv_max), lod);
+    let raw = backdrop(clamp(uv, uv_min, uv_max), lod);
     return raw.rgb / max(raw.a, 1e-4);
 }
 
@@ -3163,6 +3212,11 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
 // 100% bit-identical to the t_outer >= 0.999 interior branch of glass_bg_fs.
 @fragment
 fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
+    color_model = u_glass.color_model;
+    return to_layer(glass_interior(in));
+}
+
+fn glass_interior(in: GlassOut) -> vec4<f32> {
     let g = s_glasses[in.inst_idx];
     let frost_grain = f32((g.flags >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028;
     let uv_min = u_glass.inv_viewport_pts * 2.0;
@@ -3172,13 +3226,13 @@ fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let ice = ice_body(in.uv, in.world_pt, g.roughness * fade, uv_min, uv_max);
         return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a * fade) + tpdf_ign_dither(in.position.xy), 1.0);
     }
-    let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
+    let coarse_bg = backdrop(clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
     let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
     let adapt_lift = mix(g.vibrancy_lift + 0.014, g.vibrancy_lift * 0.55, bright_adapt);
     let lod = clamp(g.blur_lod, 0.0, 3.0);
     let uv_c = clamp(in.uv, uv_min, uv_max);
-    let raw = textureSampleLevel(t_tex0, s_linear, uv_c, lod);
+    let raw = backdrop(uv_c, lod);
     var behind = raw.rgb / max(raw.a, 1e-4);
     if (g.roughness > 0.001) {
         behind = mix(behind, ground_backdrop(in.uv, in.position.xy, lod, g.roughness, uv_min, uv_max), ground_share(g.roughness));
@@ -3325,7 +3379,7 @@ fn eval_apple_transmissive_shadow(
     let raw_sh_a = gaussian_erfc_poly(sh_d, 8.5);
     if (raw_sh_a < 0.006) { return vec4<f32>(0.0); }
     let sh_uv = clamp(uv - normal * (6.0 * inv_vp), uv_min, uv_max);
-    let raw = textureSampleLevel(t_tex0, s_linear, sh_uv, 2.2);
+    let raw = backdrop(sh_uv, 2.2);
     let bg = raw.rgb / max(raw.a, 1e-4);
     let bright_adapt = select(bright_adapt_in, smoothstep(0.62, 0.96, dot(bg, vec3<f32>(0.2126, 0.7152, 0.0722))), bright_adapt_in < 0.0);
     let sh_a = raw_sh_a * mix(0.28, 0.14, bright_adapt);
@@ -3393,14 +3447,14 @@ fn raindrop_body(uv: vec2<f32>, world_pt: vec2<f32>, blur_lod: f32, uv_min: vec2
     let d_lg = raindrop_layer(world_pt, 34.0, 1.3);
     let d_sm = raindrop_layer(world_pt + vec2<f32>(13.7, 7.1), 19.0, 4.9);
     let drop = select(d_sm, d_lg, d_lg.z >= d_sm.z);
-    let mist_raw = textureSampleLevel(t_tex0, s_linear, clamp(uv, uv_min, uv_max), clamp(max(blur_lod, 1.35), 0.0, 3.0));
+    let mist_raw = backdrop(clamp(uv, uv_min, uv_max), clamp(max(blur_lod, 1.35), 0.0, 3.0));
     let mist = mist_raw.rgb / max(mist_raw.a, 1e-4);
     if (drop.z <= 0.001) {
         return mist;
     }
     let mask = smoothstep(0.0, 0.28, drop.z);
     let refr_uv = clamp(uv - drop.xy * (14.0 * u_glass.inv_viewport_pts), uv_min, uv_max);
-    let clear_raw = textureSampleLevel(t_tex0, s_linear, refr_uv, 0.0);
+    let clear_raw = backdrop(refr_uv, 0.0);
     let clear_rgb = clear_raw.rgb / max(clear_raw.a, 1e-4);
     let l_dir = normalize(vec2<f32>(-0.45, -0.89));
     let spec = pow(clamp(dot(-drop.xy, l_dir), 0.0, 1.0), 6.0) * 0.55;
@@ -3424,7 +3478,7 @@ fn frost_body(uv: vec2<f32>, world_pt: vec2<f32>, dist: f32, outer_bevel: f32, b
     let edge_frost = smoothstep(max(outer_bevel * 3.2, 18.0), 0.0, max(-dist, 0.0));
     let jitter = (c1 * 0.65 + c2 * 0.35) * (5.5 + 4.5 * edge_frost) * u_glass.inv_viewport_pts;
     let f_lod = clamp(mix(blur_lod * 0.85, max(blur_lod, 1.8), edge_frost), 0.0, 3.0);
-    let raw = textureSampleLevel(t_tex0, s_linear, clamp(uv + jitter, uv_min, uv_max), f_lod);
+    let raw = backdrop(clamp(uv + jitter, uv_min, uv_max), f_lod);
     let base_rgb = raw.rgb / max(raw.a, 1e-4);
     let sparkle = clamp((c2.x * c1.y + 0.25) * 2.2, 0.0, 1.0) * (0.04 + 0.08 * edge_frost);
     let frost_veil = vec3<f32>(0.93, 0.97, 1.0);
@@ -3433,6 +3487,11 @@ fn frost_body(uv: vec2<f32>, world_pt: vec2<f32>, dist: f32, outer_bevel: f32, b
 
 @fragment
 fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
+    color_model = u_glass.color_model;
+    return to_layer(glass_body(at_vertex));
+}
+
+fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
     let seen = glass_seen(s_glasses[at_vertex.inst_idx].clip_id, at_vertex.world_pt);
     var in = at_vertex;
     in.uv = seen.uv;
@@ -3493,7 +3552,7 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         let raw_sh_a = gaussian_erfc_poly(sh_d, 8.5);
         if (raw_sh_a < 0.006) { discard; }
         let sh_uv = clamp(in.uv - normal_f * (6.0 * u_glass.inv_viewport_pts), uv_min, uv_max);
-        let raw_sh = textureSampleLevel(t_tex0, s_linear, sh_uv, 2.2);
+        let raw_sh = backdrop(sh_uv, 2.2);
         let bg_sh = raw_sh.rgb / max(raw_sh.a, 1e-4);
         let bright_sh = smoothstep(0.62, 0.96, dot(bg_sh, vec3<f32>(0.2126, 0.7152, 0.0722)));
         let sh_a = raw_sh_a * mix(0.28, 0.14, bright_sh);
@@ -3510,7 +3569,7 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         let ice = ice_body(in.uv, in.world_pt, g.roughness * fade, uv_min, uv_max);
         return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a * fade) + tpdf_ign_dither(in.position.xy), 1.0) * (cov * clip_cov);
     }
-    let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
+    let coarse_bg = backdrop(clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
     var sh_col = vec4<f32>(0.0);
     if (OPT_GLASS_MERGE && dist > -1.0 && surface_mode == GLASS_MODE_FROSTED) {
@@ -3650,15 +3709,15 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     if (t_outer >= 0.999) {
         let lod = clamp(g.blur_lod, 0.0, 3.0);
         let uv_c = clamp(base_uv, uv_min, uv_max);
-        let raw = textureSampleLevel(t_tex0, s_linear, uv_c, lod);
+        let raw = backdrop(uv_c, lod);
         var behind = raw.rgb / max(raw.a, 1e-4);
         if (zoom_blur_on) {
             let c_uv = (g.bounds.xy + g.bounds.zw * 0.5) * u_glass.inv_viewport_pts;
             let rad = (uv_c - c_uv) * 0.14;
-            let z1 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - rad * 0.35, uv_min, uv_max), lod);
-            let z2 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - rad * 0.70, uv_min, uv_max), lod);
-            let z3 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - rad * 1.05, uv_min, uv_max), lod);
-            let z4 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - rad * 1.40, uv_min, uv_max), lod);
+            let z1 = backdrop(clamp(uv_c - rad * 0.35, uv_min, uv_max), lod);
+            let z2 = backdrop(clamp(uv_c - rad * 0.70, uv_min, uv_max), lod);
+            let z3 = backdrop(clamp(uv_c - rad * 1.05, uv_min, uv_max), lod);
+            let z4 = backdrop(clamp(uv_c - rad * 1.40, uv_min, uv_max), lod);
             behind = behind * 0.32 + (z1.rgb / max(z1.a, 1e-4)) * 0.24 + (z2.rgb / max(z2.a, 1e-4)) * 0.20 + (z3.rgb / max(z3.a, 1e-4)) * 0.14 + (z4.rgb / max(z4.a, 1e-4)) * 0.10;
         }
         if (motion_blur_on) {
@@ -3666,10 +3725,10 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
             let v_mag = length(v_vec);
             if (v_mag > 20.0) {
                 let mb_step = (v_vec / v_mag) * min(v_mag * 0.008, 18.0) * u_glass.inv_viewport_pts;
-                let s1 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c + mb_step * 0.5, uv_min, uv_max), lod);
-                let s2 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - mb_step * 0.5, uv_min, uv_max), lod);
-                let s3 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c + mb_step, uv_min, uv_max), lod);
-                let s4 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - mb_step, uv_min, uv_max), lod);
+                let s1 = backdrop(clamp(uv_c + mb_step * 0.5, uv_min, uv_max), lod);
+                let s2 = backdrop(clamp(uv_c - mb_step * 0.5, uv_min, uv_max), lod);
+                let s3 = backdrop(clamp(uv_c + mb_step, uv_min, uv_max), lod);
+                let s4 = backdrop(clamp(uv_c - mb_step, uv_min, uv_max), lod);
                 behind = behind * 0.30 + (s1.rgb / max(s1.a, 1e-4) + s2.rgb / max(s2.a, 1e-4)) * 0.22 + (s3.rgb / max(s3.a, 1e-4) + s4.rgb / max(s4.a, 1e-4)) * 0.13;
             }
         }
@@ -3697,7 +3756,7 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         let lod_out = apple_refract_blur_lod(dist + disp_out, base_blur_r, outer_bevel);
         let uv_in = clamp(base_uv - normal_f * disp_in * u_glass.inv_viewport_pts, uv_min, uv_max);
         let off_out = -normal_f * disp_out * u_glass.inv_viewport_pts;
-        let raw_in = textureSampleLevel(t_tex0, s_linear, uv_in, lod_in);
+        let raw_in = backdrop(uv_in, lod_in);
         let c_in = raw_in.rgb / max(raw_in.a, 1e-4);
         let is_small_pill = OPT_GLASS_EXTENDED && (is_compact || is_lens);
         var c_out: vec3<f32>;
@@ -3706,15 +3765,15 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
             let uv_r = clamp(base_uv + off_out * (1.0 + disp), uv_min, uv_max);
             let uv_g = clamp(base_uv + off_out, uv_min, uv_max);
             let uv_b = clamp(base_uv + off_out * (1.0 - disp), uv_min, uv_max);
-            let raw_g = textureSampleLevel(t_tex0, s_linear, uv_g, lod_out);
+            let raw_g = backdrop(uv_g, lod_out);
             let inv_a_out = 1.0 / max(raw_g.a, 1e-4);
             c_out = vec3<f32>(
-                textureSampleLevel(t_tex0, s_linear, uv_r, lod_out).r,
+                backdrop(uv_r, lod_out).r,
                 raw_g.g,
-                textureSampleLevel(t_tex0, s_linear, uv_b, lod_out).b
+                backdrop(uv_b, lod_out).b
             ) * inv_a_out;
         } else {
-            let raw_out = textureSampleLevel(t_tex0, s_linear, clamp(base_uv + off_out, uv_min, uv_max), lod_out);
+            let raw_out = backdrop(clamp(base_uv + off_out, uv_min, uv_max), lod_out);
             c_out = raw_out.rgb / max(raw_out.a, 1e-4);
         }
         // A lens uses single-channel continuous refraction (zero double-vision!)
@@ -3730,8 +3789,8 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         if (zoom_blur_on && t_outer > 0.15) {
             let c_uv = (g.bounds.xy + g.bounds.zw * 0.5) * u_glass.inv_viewport_pts;
             let rad = (uv_in - c_uv) * 0.14;
-            let z1 = textureSampleLevel(t_tex0, s_linear, clamp(uv_in - rad * 0.5, uv_min, uv_max), lod_in);
-            let z2 = textureSampleLevel(t_tex0, s_linear, clamp(uv_in - rad * 1.0, uv_min, uv_max), lod_in);
+            let z1 = backdrop(clamp(uv_in - rad * 0.5, uv_min, uv_max), lod_in);
+            let z2 = backdrop(clamp(uv_in - rad * 1.0, uv_min, uv_max), lod_in);
             let z_rgb = mixed_bg * 0.44 + (z1.rgb / max(z1.a, 1e-4)) * 0.32 + (z2.rgb / max(z2.a, 1e-4)) * 0.24;
             mixed_bg = mix(mixed_bg, z_rgb, smoothstep(0.15, 0.95, t_outer));
         }
@@ -3740,8 +3799,8 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
             let v_mag = length(v_vec);
             if (v_mag > 20.0) {
                 let mb_step = (v_vec / v_mag) * min(v_mag * 0.008, 18.0) * u_glass.inv_viewport_pts;
-                let s1 = textureSampleLevel(t_tex0, s_linear, clamp(uv_in + mb_step * 0.65, uv_min, uv_max), lod_in);
-                let s2 = textureSampleLevel(t_tex0, s_linear, clamp(uv_in - mb_step * 0.65, uv_min, uv_max), lod_in);
+                let s1 = backdrop(clamp(uv_in + mb_step * 0.65, uv_min, uv_max), lod_in);
+                let s2 = backdrop(clamp(uv_in - mb_step * 0.65, uv_min, uv_max), lod_in);
                 let mb_rgb = mixed_bg * 0.46 + (s1.rgb / max(s1.a, 1e-4) + s2.rgb / max(s2.a, 1e-4)) * 0.27;
                 mixed_bg = mix(mixed_bg, mb_rgb, smoothstep(0.15, 0.95, t_outer));
             }
@@ -3751,7 +3810,7 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         let bleed_w = select(smoothstep(outer_bevel * 0.88, 0.0, max(-dist, 0.0)) * bleed_strength * (1.0 - bright_adapt * 0.45), 0.0, no_bleed);
         if (bleed_w > 0.002) {
             let bleed_uv = clamp(in.uv + normal_f * (11.0 * refract_scale) * u_glass.inv_viewport_pts, uv_min, uv_max);
-            let bleed_raw = textureSampleLevel(t_tex0, s_linear, bleed_uv, min(g.blur_lod + 1.4, 3.0));
+            let bleed_raw = backdrop(bleed_uv, min(g.blur_lod + 1.4, 3.0));
             let bleed_rgb = apply_vibrancy_matrix(bleed_raw.rgb / max(bleed_raw.a, 1e-4), 1.32, 0.0);
             mixed_bg = mix(mixed_bg, bleed_rgb, bleed_w);
         }
@@ -3764,7 +3823,7 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
         if (is_small_pill) {
             let caustic_uv = clamp(in.uv + normal_f * (bend_inner * r_str * 0.42) * u_glass.inv_viewport_pts, uv_min, uv_max);
-            glass_rgb += textureSampleLevel(t_tex0, s_linear, caustic_uv, 1.0).rgb * (bend_inner * bend_inner * (0.45 + 0.55 * bend_outer) * 0.09 * g.rim_intensity);
+            glass_rgb += backdrop(caustic_uv, 1.0).rgb * (bend_inner * bend_inner * (0.45 + 0.55 * bend_outer) * 0.09 * g.rim_intensity);
         }
         let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.7, vec2<f32>(-0.46, -0.89));
         let shoulder = smoothstep(0.0, 0.30, t_outer) * (1.0 - smoothstep(0.30, 0.92, t_outer));
@@ -3796,11 +3855,11 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     }
     // Group B3: CoreImage _bloom / _gloom filmic highlight halo & soft dark veil over backdrop pyramid
     if (bloom_gloom_mode == 1u) {
-        let mip_b = textureSampleLevel(t_tex0, s_linear, clamp(base_uv, uv_min, uv_max), 2.6).rgb;
+        let mip_b = backdrop(clamp(base_uv, uv_min, uv_max), 2.6).rgb;
         let hi_b = max(mip_b - vec3<f32>(0.48), vec3<f32>(0.0));
         glass_rgb = preserve_hue_clamp(glass_rgb + hi_b * 0.72, 2.2);
     } else if (bloom_gloom_mode == 2u) {
-        let mip_g = textureSampleLevel(t_tex0, s_linear, clamp(base_uv, uv_min, uv_max), 2.6).rgb;
+        let mip_g = backdrop(clamp(base_uv, uv_min, uv_max), 2.6).rgb;
         let gloom_rgb = glass_rgb * (0.62 + 0.38 * clamp(mip_g, vec3<f32>(0.0), vec3<f32>(1.0)));
         glass_rgb = mix(glass_rgb, gloom_rgb, 0.65);
     } else if (bloom_gloom_mode == 3u) {
@@ -3818,9 +3877,9 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
             let tangent_f = vec2<f32>(-normal_f.y, normal_f.x);
             let disp_n = normal_f * (rim_band * 3.6) * u_glass.inv_viewport_pts;
             let disp_t = tangent_f * (rim_band * 1.2) * u_glass.inv_viewport_pts;
-            let cr_r = textureSampleLevel(t_tex0, s_linear, clamp(base_uv + disp_n + disp_t, uv_min, uv_max), 0.35).r;
-            let cr_g = textureSampleLevel(t_tex0, s_linear, clamp(base_uv, uv_min, uv_max), 0.35).g;
-            let cr_b = textureSampleLevel(t_tex0, s_linear, clamp(base_uv - disp_n - disp_t, uv_min, uv_max), 0.35).b;
+            let cr_r = backdrop(clamp(base_uv + disp_n + disp_t, uv_min, uv_max), 0.35).r;
+            let cr_g = backdrop(clamp(base_uv, uv_min, uv_max), 0.35).g;
+            let cr_b = backdrop(clamp(base_uv - disp_n - disp_t, uv_min, uv_max), 0.35).b;
             let prism_rgb = vec3<f32>(cr_r, cr_g, cr_b);
             let corner_caustic = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(atan2(normal_f.y, normal_f.x) * 2.0 + vec3<f32>(0.0, 2.0943951, 4.1887902));
             let rim_boost = abs(prism_rgb - glass_rgb) * 0.42 + corner_caustic * (rim_band * rim_band * 0.14);
@@ -3863,8 +3922,10 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     return (glass_out + sh_col * (1.0 - glass_out.a)) * clip_cov;
 }
 
+// The rim is light added to what the layer holds, whatever that is, so nothing here is converted.
 @fragment
 fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
+    color_model = u_glass.color_model;
     let seen = glass_seen(s_glasses[at_vertex.inst_idx].clip_id, at_vertex.world_pt);
     var in = at_vertex;
     in.uv = seen.uv;
@@ -4141,6 +4202,7 @@ fn jfa_comp_vs(@builtin(vertex_index) vid: u32) -> JfaCompOut {
 
 @fragment
 fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    color_model = u_jfa.color_model;
     let jg = s_jfas[u_jfa.inst_index];
     let luv = (v_uv * u_jfa.viewport_pts - jg.bounds.xy) / max(jg.bounds.zw, vec2<f32>(1.0));
     let jfa_uv = luv * 0.5 + vec2<f32>(0.25);
@@ -4180,7 +4242,7 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
     }
     if (cov <= 0.001) {
         if (sh_a <= 0.002) { discard; }
-        return vec4<f32>(0.0, 0.0, 0.0, sh_a * clip_cov);
+        return to_layer(vec4<f32>(0.0, 0.0, 0.0, sh_a * clip_cov));
     }
     let uv_min = u_jfa.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
@@ -4189,9 +4251,9 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
     let disp = 0.11 * outer_bend;
     let lod = clamp(jg.blur_lod * (1.0 - 0.45 * outer_bend), 0.0, 3.0);
     let raw_bg = vec3<f32>(
-        textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv * (1.0 + disp), uv_min, uv_max), lod).r,
-        textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv, uv_min, uv_max), lod).g,
-        textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv * (1.0 - disp), uv_min, uv_max), lod).b
+        from_layer(textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv * (1.0 + disp), uv_min, uv_max), lod)).r,
+        from_layer(textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv, uv_min, uv_max), lod)).g,
+        from_layer(textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv * (1.0 - disp), uv_min, uv_max), lod)).b
     );
     var col = mix(apply_vibrancy_matrix(raw_bg, jg.saturation, jg.vibrancy_lift), jg.tint.rgb, jg.tint.a);
     let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_jfa.pointer_uv - vec2<f32>(0.5)) * 0.75, vec2<f32>(-0.46, -0.89));
@@ -4206,7 +4268,7 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
              * (brim_sharp * 0.92 + brim_glow + inner_arc * inner_arc * 0.38);
     col += vec3<f32>(1.0) * (spec * jg.rim_intensity * 0.65 * max(jg.edr_specular_gain, 1.0));
     col = preserve_hue_clamp(col, 2.4) + tpdf_ign_dither(frag_pos.xy);
-    return vec4<f32>(col * cov, clamp(cov + sh_a, 0.0, 1.0)) * clip_cov;
+    return to_layer(vec4<f32>(col * cov, clamp(cov + sh_a, 0.0, 1.0)) * clip_cov);
 }
 
 // @stage group
@@ -4248,9 +4310,7 @@ fn present_sdr_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec
     let knee = vec3<f32>(0.88);
     let over = max(c - knee, vec3<f32>(0.0));
     let mapped = select(c, knee + (over / (vec3<f32>(1.0) + over * 2.2)) * 0.24, c > knee);
-    let lo = mapped * 12.92;
-    let hi = 1.055 * pow(max(mapped, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
-    let srgb = select(hi, lo, mapped <= vec3<f32>(0.0031308)) + tpdf_ign_dither(frag_pos.xy);
+    let srgb = srgb_encode(mapped) + tpdf_ign_dither(frag_pos.xy);
     return vec4<f32>(clamp(srgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
@@ -4268,4 +4328,32 @@ fn present_edr_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
         return vec4<f32>(raw * scale, 1.0);
     }
     return vec4<f32>(raw, 1.0);
+}
+
+// A scene of the Display model already holds what a Display P3 surface is sent.
+@fragment
+fn present_display_p3_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let c = textureSample(t_tex0, s_linear, v_uv).rgb + tpdf_ign_dither(frag_pos.xy);
+    return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+
+fn display_p3_to_srgb(light: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        dot(light, vec3<f32>(1.2249401763, -0.2249401763, 0.0)),
+        dot(light, vec3<f32>(-0.0420569547, 1.0420569547, 0.0)),
+        dot(light, vec3<f32>(-0.0196375546, -0.0786360456, 1.0982736001))
+    );
+}
+
+// The same for a surface that takes sRGB: what lies outside of it goes to its edge.
+@fragment
+fn present_display_srgb_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let c = srgb_encode(display_p3_to_srgb(srgb_decode(textureSample(t_tex0, s_linear, v_uv).rgb))) + tpdf_ign_dither(frag_pos.xy);
+    return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+
+// The same for a surface of extended linear sRGB, which has room for all of it.
+@fragment
+fn present_display_edr_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(display_p3_to_srgb(srgb_decode(textureSample(t_tex0, s_linear, v_uv).rgb)), 1.0);
 }

@@ -72,6 +72,11 @@ public:
     // Which platform's view classes, scroll physics and module variants the runtime uses.
     virtual Valdi::PlatformType platformType() const = 0;
 
+    // What the pixels that rasterizeEmoji() and decodeImage() give mean: sRGB, or Display P3 under
+    // ColorModel::Display. Told once, before either is asked. A platform that has not taken this up
+    // gives sRGB, which under Display shows a little stronger than it is.
+    virtual void setColorModel(ColorModel /*colorModel*/) {}
+
     // --- Clock and log ----------------------------------------------------------------------
 
     // The clock pointer events are placed on and the layer tree is stepped by.

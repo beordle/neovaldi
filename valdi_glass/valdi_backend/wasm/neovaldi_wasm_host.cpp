@@ -147,6 +147,11 @@ EM_JS(int, neovaldi_js_read_emoji_pixels, (uint8_t* out_rgba, int capacity), {
     return 1;
 });
 
+// The colour space of the canvases that pictures are drawn on to be read back, emoji included.
+EM_JS(void, neovaldi_js_set_picture_color_space, (int is_display_p3), {
+    Module.pictureColorSpace = is_display_p3 ? 'display-p3' : 'srgb';
+});
+
 // The page's side of the pointer's shape: Module.setCursor (web/page_input.mjs) puts it on the canvas.
 EM_JS(void, neovaldi_js_set_cursor, (int shape), {
     if (Module.setCursor) Module.setCursor(shape);
@@ -309,6 +314,10 @@ public:
         neovaldi_js_set_cursor(static_cast<int>(shape));
     }
 
+    void setColorModel(ColorModel colorModel) override {
+        neovaldi_js_set_picture_color_space(colorModel == ColorModel::Display ? 1 : 0);
+    }
+
     bool rasterizeEmoji(std::string_view utf8Cluster, float pixelSize, EmojiBitmap& out) override {
         const std::string cluster(utf8Cluster);
         float metrics[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
@@ -414,10 +423,12 @@ struct WasmHost {
         const uint64_t background_hash = scene.background_hash();
         header.background_hash_lo = static_cast<uint32_t>(background_hash);
         header.background_hash_hi = static_cast<uint32_t>(background_hash >> 32);
-        header.clear_r = scene.clear_color.r;
-        header.clear_g = scene.clear_color.g;
-        header.clear_b = scene.clear_color.b;
-        header.clear_a = scene.clear_color.a;
+        const valdi_glass::Vec4 clear = scene.clear_layer_color();
+        header.clear_r = clear.r;
+        header.clear_g = clear.g;
+        header.clear_b = clear.b;
+        header.clear_a = clear.a;
+        header.color_model = static_cast<uint32_t>(scene.color_model);
         header.last_build_ms = build_ms;
         const valdi_glass::SurfaceEdgeColors edges = scene.edge_colors();
         header.edge_top_r = edges.top.r;

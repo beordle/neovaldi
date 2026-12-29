@@ -121,6 +121,13 @@ enum class BatchKind : uint32_t {
     Effect = 10, // effect packages (valdi_glass/effects); one batch holds instances of one effect
 };
 
+// What the colours of a scene mean and what its layers hold. Both reckon in linear light inside a
+// shader; they differ in how one thing is blended over another, so a scene has one for all of it.
+enum class ColorModel : uint32_t {
+    Light = 0, // sRGB colours; layers hold linear light, which rolls off towards white when it is presented
+    Display = 1, // Display P3 colours; layers hold the values a display is sent, and are presented as they are: how Apple's interfaces are composited
+};
+
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
 //   Background: Wallpaper / MeshGradient / background ribbons -> cached in rt_bg_mip_ (4-Mip pyramid, immutable mid-frame!)
 //   Content:    Main page cards & controls -> samples rt_bg_mip_, composited & cached in rt_content_
@@ -487,9 +494,9 @@ struct alignas(8) WasmSceneHeader {
     uint32_t gradients_count;       // [54]
     uint32_t effects_ptr;           // [55] EffectInstance[]
     uint32_t effects_count;         // [56]
-    uint32_t _pad0;                 // [57]
+    uint32_t color_model;           // [57] ColorModel of the scene
 };
 static_assert(sizeof(WasmSceneHeader) == 232, "WasmSceneHeader is not the 58 words of abi/scene_abi.json");
-static_assert(offsetof(WasmSceneHeader, _pad0) == 228, "WasmSceneHeader has padding between its words");
+static_assert(offsetof(WasmSceneHeader, color_model) == 228, "WasmSceneHeader has padding between its words");
 
 } // namespace valdi_glass

@@ -94,7 +94,7 @@ public class SCNView: UIView, SCNSceneRenderer {
         let frame = SceneFrame(scene, pointOfView, bounds.size, now)
         frame.upload(to: renderer)
         let background = (scene?.background.contents as? UIColor) ?? backgroundColor ?? .white
-        renderer.draw(picture.id, bounds.size, background: linear(background), frame.draws, uniforms: frame.uniforms)
+        renderer.draw(picture.id, bounds.size, background: linear(background).inDisplayP3, frame.draws, uniforms: frame.uniforms)
         isAlive = isAlive || frame.isMoving
         if isAlive || rendersContinuously { UIDisplay._request() }
     }

@@ -31,7 +31,9 @@ final class Shader: @unchecked Sendable {
         precondition(names.count <= 16, "Shader modifiers have at most 16 uniforms")
         uniforms = names
         let values = names.enumerated().map { "  let \($1) = u_draw.custom[\($0 / 4)][\($0 % 4)];\n" }.joined()
+        let columns = _DisplayP3.fromSRGB.map { "vec3<f32>(\($0.x), \($0.y), \($0.z))" }.joined(separator: ", ")
         source = Self.program.replacingOccurrences(of: "//UNIFORMS", with: values)
+            .replacingOccurrences(of: "SRGB_TO_DISPLAY_P3", with: "mat3x3<f32>(\(columns))")
             .replacingOccurrences(of: "//SURFACE", with: surface.body.isEmpty ? "" : "{\n" + surface.body + "\n}")
             .replacingOccurrences(of: "//FRAGMENT", with: fragment.body.isEmpty ? "" : "{\n" + fragment.body + "\n}")
     }
@@ -142,7 +144,9 @@ final class Shader: @unchecked Sendable {
       _output.color = vec4<f32>(lit(_surface, i32(u_draw.kind.x)) + _surface.emission.rgb, _surface.diffuse.a);
     //FRAGMENT
       let alpha = _output.color.a * u_draw.surface.w;
-      return vec4<f32>(clamp(_output.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * alpha, alpha);
+      // Everything above is in sRGB's light; the picture is in that of Display P3, as the app around it.
+      let rgb = SRGB_TO_DISPLAY_P3 * clamp(_output.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+      return vec4<f32>(rgb * alpha, alpha);
     }
     """
 }

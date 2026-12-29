@@ -380,6 +380,9 @@ struct GlassScene {
     float pointer_x = 0.28f;           // normalized 0..1 pointer position for reactive specular light
     float pointer_y = 0.22f;
     Vec4 clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    // What the scene's colours mean and how they are blended. Whoever owns the scene sets it once;
+    // reset() keeps it.
+    ColorModel color_model = ColorModel::Light;
 
     std::vector<ClipRect> clips;
     // For each clip, what its whole chain amounts to: the rectangle every clip of the chain
@@ -411,6 +414,8 @@ struct GlassScene {
     CompositorLayer active_layer = CompositorLayer::Auto;
     bool seen_glass_in_auto = false;
 
+    // What a layer that nothing is drawn into yet holds: the clear colour as the colour model has it.
+    Vec4 clear_layer_color() const;
     void reset(float w, float h, float scale, Vec4 clear = {0.0f, 0.0f, 0.0f, 1.0f});
     // Adds the clip of a rounded rectangle nested in clip `parent`, and returns its id. What is
     // drawn with that id is clipped by the rectangle and by everything `parent` clips. A chain

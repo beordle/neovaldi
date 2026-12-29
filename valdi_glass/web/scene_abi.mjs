@@ -107,6 +107,13 @@ export const BatchKind = Object.freeze({
   Effect: 10, // effect packages (valdi_glass/effects); one batch holds instances of one effect
 });
 
+// What the colours of a scene mean and what its layers hold. Both reckon in linear light inside a
+// shader; they differ in how one thing is blended over another, so a scene has one for all of it.
+export const ColorModel = Object.freeze({
+  Light: 0, // sRGB colours; layers hold linear light, which rolls off towards white when it is presented
+  Display: 1, // Display P3 colours; layers hold the values a display is sent, and are presented as they are: how Apple's interfaces are composited
+});
+
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
 //   Background: Wallpaper / MeshGradient / background ribbons -> cached in rt_bg_mip_ (4-Mip pyramid, immutable mid-frame!)
 //   Content:    Main page cards & controls -> samples rt_bg_mip_, composited & cached in rt_content_
@@ -478,6 +485,7 @@ export const SceneHeader = Object.freeze({
   GRADIENTS_COUNT: 54,
   EFFECTS_PTR: 55, // EffectInstance[]
   EFFECTS_COUNT: 56,
+  COLOR_MODEL: 57, // ColorModel of the scene
 });
 
 // The instance arrays, as the scene builder fills them and the shader reads them.
@@ -739,6 +747,7 @@ export const FrameUniforms = Object.freeze({
   VIEWPORT_PTS: 0, // vec2<f32>
   INV_VIEWPORT_PTS: 2, // vec2<f32>
   SCALE_FACTOR: 4,
+  COLOR_MODEL: 5, // ColorModel of the scene
   POINTER_UV: 6, // vec2<f32>
 });
 export const BlurParams = Object.freeze({
@@ -762,6 +771,7 @@ export const GlassBatchUniforms = Object.freeze({
   BATCH_COUNT: 5,
   POINTER_UV: 6, // vec2<f32>
   INV_SCALE: 8,
+  COLOR_MODEL: 9, // ColorModel of the scene
 });
 export const JfaUniforms = Object.freeze({
   BYTES: 56,
@@ -774,6 +784,7 @@ export const JfaUniforms = Object.freeze({
   JUMP_STEP: 10,
   INST_INDEX: 11,
   INV_SCALE: 12, // points per pixel: the width a clip's rounded edge is softened over, as on every other instance
+  COLOR_MODEL: 13, // ColorModel of the scene
 });
 
 // Every instance starts with its rectangle in points, so it can be read without knowing the

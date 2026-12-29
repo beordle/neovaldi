@@ -95,9 +95,11 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
             func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * part }
             return RGBA(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue), opacity: mix(opacity, other.opacity))
         }
+        /// As the engine takes it: in Display P3.
         var css: String {
+            let color = _DisplayP3.fromSRGB(SIMD3(red, green, blue))
             func byte(_ value: Double) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }
-            return "rgba(\(byte(red)), \(byte(green)), \(byte(blue)), \((opacity * 1000).rounded() / 1000))"
+            return "rgba(\(byte(color.x)), \(byte(color.y)), \(byte(color.z)), \((opacity * 1000).rounded() / 1000))"
         }
     }
     private let light, dark: RGBA
@@ -129,17 +131,14 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
     }
     public enum RGBColorSpace: Hashable, Sendable { case sRGB, sRGBLinear, displayP3 }
     nonisolated public init(_ colorSpace: RGBColorSpace = .sRGB, red: Double, green: Double, blue: Double, opacity: Double = 1) {
-        // Kept as sRGB, which is what the engine is told. A P3 color outside of it goes to its edge.
-        func encode(_ value: Double) -> Double { value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055 }
-        func decode(_ value: Double) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+        // Kept as sRGB; a P3 color outside of it is below 0 or above 1.
         let color: RGBA
         switch colorSpace {
         case .sRGB: color = RGBA(red: red, green: green, blue: blue, opacity: opacity)
-        case .sRGBLinear: color = RGBA(red: encode(red), green: encode(green), blue: encode(blue), opacity: opacity)
+        case .sRGBLinear: color = RGBA(red: _DisplayP3.encoded(red), green: _DisplayP3.encoded(green), blue: _DisplayP3.encoded(blue), opacity: opacity)
         case .displayP3:
-            let r = decode(red), g = decode(green), b = decode(blue)
-            color = RGBA(red: encode(1.2249 * r - 0.2247 * g), green: encode(-0.0420 * r + 1.0419 * g),
-                             blue: encode(-0.0197 * r - 0.0786 * g + 1.0979 * b), opacity: opacity)
+            let inSRGB = _DisplayP3.toSRGB(SIMD3(red, green, blue))
+            color = RGBA(red: inSRGB.x, green: inSRGB.y, blue: inSRGB.z, opacity: opacity)
         }
         self.init(color, color)
     }

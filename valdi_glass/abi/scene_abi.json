@@ -173,6 +173,17 @@
       ]
     },
     {
+      "name": "ColorModel", "cpp": { "underlying": "uint32_t" }, "wgsl_prefix": "COLOR_MODEL",
+      "doc": [
+        "What the colours of a scene mean and what its layers hold. Both reckon in linear light inside a",
+        "shader; they differ in how one thing is blended over another, so a scene has one for all of it."
+      ],
+      "values": [
+        { "name": "Light", "value": 0, "doc": "sRGB colours; layers hold linear light, which rolls off towards white when it is presented" },
+        { "name": "Display", "value": 1, "doc": "Display P3 colours; layers hold the values a display is sent, and are presented as they are: how Apple's interfaces are composited" }
+      ]
+    },
+    {
       "name": "CompositorLayer", "cpp": { "underlying": "uint8_t" },
       "doc": [
         "Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:",
@@ -516,7 +527,7 @@
         { "name": "viewport_pts", "type": "vec2f" },
         { "name": "inv_viewport_pts", "type": "vec2f" },
         { "name": "scale_factor", "type": "f32" },
-        { "name": "_pad0", "type": "f32" },
+        { "name": "color_model", "type": "u32", "doc": "ColorModel of the scene" },
         { "name": "pointer_uv", "type": "vec2f" }
       ]
     },
@@ -546,7 +557,7 @@
         { "name": "batch_count", "type": "u32" },
         { "name": "pointer_uv", "type": "vec2f" },
         { "name": "inv_scale", "type": "f32" },
-        { "name": "_pad0", "type": "f32" }
+        { "name": "color_model", "type": "u32", "doc": "ColorModel of the scene" }
       ]
     },
     {
@@ -560,7 +571,7 @@
         { "name": "jump_step", "type": "f32" },
         { "name": "inst_index", "type": "u32" },
         { "name": "inv_scale", "type": "f32", "doc": "points per pixel: the width a clip's rounded edge is softened over, as on every other instance" },
-        { "name": "_pad0", "type": "u32" }
+        { "name": "color_model", "type": "u32", "doc": "ColorModel of the scene" }
       ]
     },
 
@@ -684,7 +695,7 @@
         { "name": "gradients_count", "type": "u32" },
         { "name": "effects_ptr", "type": "u32", "doc": "EffectInstance[]" },
         { "name": "effects_count", "type": "u32" },
-        { "name": "_pad0", "type": "u32" }
+        { "name": "color_model", "type": "u32", "doc": "ColorModel of the scene" }
       ]
     }
   ]

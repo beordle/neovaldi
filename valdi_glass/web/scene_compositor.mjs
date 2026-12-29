@@ -23,7 +23,9 @@
 //   draw(program, { uniforms, instances, clips, tex0, tex1 }, vertices, instances, first)
 //   endPass()
 //   copy(from, fromLevel, to, toLevel, rect)    between passes, texel by texel
-//   present(target)          draws the whole of a target into the canvas
+//   present(target, colorModel)   draws the whole of a target into the canvas. A scene of
+//                            ColorModel.Display is in Display P3: the canvas is given that colour
+//                            space where the browser has it, and sRGB otherwise
 //   submit()                 has the GPU do what was asked since the last one
 //
 // `program` is a name of PROGRAMS (shader_stages.mjs), and a draw gives exactly the bindings
@@ -34,7 +36,7 @@
 // memory with a number of its own (tools/gen_scene_abi.mjs --check refuses it).
 import {
   BatchDesc, BatchKind, BlurParams, ClipRect, EffectInstance, FramePyramid, FrameResourceLoss, FrameStepKind,
-  FrameTarget, FrameUniforms, GlassBatchUniforms, GlassInstance, GlassVariant, JFA_FIELD_SLOTS,
+  ColorModel, FrameTarget, FrameUniforms, GlassBatchUniforms, GlassInstance, GlassVariant, JFA_FIELD_SLOTS,
   ImageTexture, GradientInstance, GroupParams, JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
   PolySpriteInstance, QuadInstance, SceneHeader, ShadowInstance, VariableBlurInstance,
 } from './scene_abi.mjs';
@@ -326,6 +328,7 @@ export class SceneCompositor {
     const scale = Math.max(1, hf[h + H.SCALE_FACTOR]);
     const ptrX = hf[h + H.POINTER_X];
     const ptrY = hf[h + H.POINTER_Y];
+    const colorModel = hu[h + H.COLOR_MODEL];
     const clearColor = [hf[h + H.CLEAR_R], hf[h + H.CLEAR_G], hf[h + H.CLEAR_B], hf[h + H.CLEAR_A]];
 
     // 1. Incremental dirty-row upload of FreeType 2 + HarfBuzz 12.2 R8 & RGBA8 glyph atlases
@@ -372,6 +375,7 @@ export class SceneCompositor {
     put2(frameUniforms, FrameUniforms.VIEWPORT_PTS, vpW, vpH);
     put2(frameUniforms, FrameUniforms.INV_VIEWPORT_PTS, 1 / vpW, 1 / vpH);
     frameUniforms[FrameUniforms.SCALE_FACTOR] = scale;
+    new Uint32Array(frameUniforms.buffer)[FrameUniforms.COLOR_MODEL] = colorModel;
     put2(frameUniforms, FrameUniforms.POINTER_UV, ptrX, ptrY);
     const frame = device.uniforms(frameUniforms);
 
@@ -419,6 +423,7 @@ export class SceneCompositor {
       u32[GlassBatchUniforms.BATCH_COUNT] = batchCount;
       put2(f32, GlassBatchUniforms.POINTER_UV, ptrX, ptrY);
       f32[GlassBatchUniforms.INV_SCALE] = invScale;
+      u32[GlassBatchUniforms.COLOR_MODEL] = colorModel;
       return device.uniforms(f32);
     };
     const jfaUniforms = (instIdx, jumpStep) => {
@@ -433,6 +438,7 @@ export class SceneCompositor {
       uf[JfaUniforms.JUMP_STEP] = jumpStep;
       uu[JfaUniforms.INST_INDEX] = instIdx;
       uf[JfaUniforms.INV_SCALE] = invScale;
+      uu[JfaUniforms.COLOR_MODEL] = colorModel;
       return device.uniforms(uf);
     };
 
@@ -560,7 +566,8 @@ export class SceneCompositor {
         case FrameStepKind.Present:
           endScenePass();
           this._presented = done.presented = hu[step + P.SRC];
-          device.present(this._planTarget(done.presented));
+          this._presentedColorModel = colorModel;
+          device.present(this._planTarget(done.presented), this._presentedColorModel);
           break;
         default:
           throw new Error(`frame plan step ${si} has a kind this compositor does not know: ${hu[step + P.KIND]}`);
@@ -579,7 +586,7 @@ export class SceneCompositor {
   // canvas back or been shown again, when no new frame is due.
   presentLastFrame() {
     if (!this.device.ready || this._presented < 0) return;
-    this.device.present(this._planTarget(this._presented));
+    this.device.present(this._planTarget(this._presented), this._presentedColorModel);
     this.device.submit();
   }
 }

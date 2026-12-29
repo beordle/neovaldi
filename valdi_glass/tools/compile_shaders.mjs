@@ -69,6 +69,8 @@ const entries = [
   ['group',      'group_fs',       'frag', 'group_fs.spv'],
   ['present',    'present_sdr_fs', 'frag', 'present_sdr_fs.spv'],
   ['present',    'present_edr_fs', 'frag', 'present_edr_fs.spv'],
+  ['present',    'present_display_srgb_fs', 'frag', 'present_display_srgb_fs.spv'],
+  ['present',    'present_display_edr_fs',  'frag', 'present_display_edr_fs.spv'],
 ];
 
 // Each effect package is a stage of its own, its code behind the shell in the `effect` stage. The renderers look it

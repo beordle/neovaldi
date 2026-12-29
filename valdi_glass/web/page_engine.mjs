@@ -83,7 +83,7 @@ export async function loadEngine(canvas) {
     mod._free(sysNamePtr);
   }
   // Colour emoji: the browser draws each one once, the engine keeps and draws the picture.
-  mod.emojiRaster = createEmojiRasterizer();
+  mod.emojiRaster = createEmojiRasterizer({ colorSpace: () => mod.pictureColorSpace ?? 'srgb' });
   connectNetwork(mod);
   connectImagePicker(mod);
   return { rhi, mod };

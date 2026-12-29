@@ -64,7 +64,7 @@ export function connectNetwork(mod) {
       const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
       const width = Math.max(1, Math.round(bitmap.width * scale));
       const height = Math.max(1, Math.round(bitmap.height * scale));
-      const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
+      const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, colorSpace: mod.pictureColorSpace ?? 'srgb' });
       context.imageSmoothingQuality = 'high';
       context.drawImage(bitmap, 0, 0, width, height);
       const pixels = context.getImageData(0, 0, width, height).data;

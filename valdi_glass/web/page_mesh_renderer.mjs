@@ -182,7 +182,7 @@ export class MeshRenderer {
         shown.picture = { tex, view: tex.createView(), w: width, h: height, format: TARGET };
         this.rhi.setExternalTexture(id, shown.picture);
       }
-      this._gpu.queue.copyExternalImageToTexture({ source }, { texture: shown.picture.tex, premultipliedAlpha: true }, [width, height]);
+      this._gpu.queue.copyExternalImageToTexture({ source }, { texture: shown.picture.tex, premultipliedAlpha: true, colorSpace: 'display-p3' }, [width, height]);
       this.mod._neovaldi_external_picture_changed();
     });
   }

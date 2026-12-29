@@ -752,6 +752,9 @@ EngineSession::EngineSession(std::shared_ptr<IHostPlatform> platform, RootSpec r
       _engineThread(std::this_thread::get_id()),
       _link(std::make_shared<Link>()) {
     _link->session = this;
+    // An app that builds its own tree is composited as its platform's interfaces are.
+    _scene.color_model = _root.isNative() ? ColorModel::Display : ColorModel::Light;
+    _platform->setColorModel(_scene.color_model);
 }
 
 EngineSession::~EngineSession() {

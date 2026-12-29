@@ -74,6 +74,8 @@ export const PROGRAMS = {
     [Uniforms, Instances, Clips, Texture0, Texture1, Sampler]),
   group:         program(['fullscreen', 'fullscreen_vs'], ['group', 'group_fs'], LAYER, true, [Uniforms, Texture0, Sampler]),
   present:       fullscreen('present', 'present_sdr_fs', CANVAS, [Texture0, Sampler]),
+  presentDisplayP3:   fullscreen('present', 'present_display_p3_fs', CANVAS, [Texture0, Sampler]),
+  presentDisplaySrgb: fullscreen('present', 'present_display_srgb_fs', CANVAS, [Texture0, Sampler]),
   ...Object.fromEntries(EFFECTS.map((effect) => [effectProgram(effect.name), effectProgramOf(effect)])),
 };
 

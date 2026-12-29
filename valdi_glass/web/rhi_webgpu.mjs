@@ -1,5 +1,6 @@
 // The WebGPU device of the scene compositor (scene_compositor.mjs says what one has). It
 // compiles shaders/valdi_glass.wgsl as it is.
+import { ColorModel } from './scene_abi.mjs';
 import { Binding, PROGRAMS, shaderModules } from './shader_stages.mjs';
 
 const BYTES_PER_TEXEL = { r8unorm: 1, 'rgba8unorm-srgb': 4 };
@@ -52,7 +53,8 @@ export class WebGpuDevice {
     this.device = device;
     this.context = this.canvas.getContext('webgpu');
     this.canvasFormat = navigator.gpu.getPreferredCanvasFormat();
-    this.context.configure({ device, format: this.canvasFormat, alphaMode: 'opaque' });
+    this._canvasColorSpace = null;
+    this._setCanvasColorSpace('srgb');
     this.linearSampler = device.createSampler({
       magFilter: 'linear',
       minFilter: 'linear',
@@ -264,11 +266,19 @@ export class WebGpuDevice {
     );
   }
 
+  _setCanvasColorSpace(colorSpace) {
+    if (colorSpace === this._canvasColorSpace) return;
+    this.context.configure({ device: this.device, format: this.canvasFormat, alphaMode: 'opaque', colorSpace });
+    this._canvasColorSpace = colorSpace;
+  }
+
   // The canvas's texture is a new one every frame the browser shows, so the whole of the target
   // is drawn into it each time.
-  present(target) {
+  present(target, colorModel) {
+    const isDisplay = colorModel === ColorModel.Display;
+    this._setCanvasColorSpace(isDisplay ? 'display-p3' : 'srgb');
     this._beginPass(this.context.getCurrentTexture().createView(), [0, 0, 0, 1]);
-    this.draw('present', { tex0: target }, 6);
+    this.draw(isDisplay ? 'presentDisplayP3' : 'present', { tex0: target }, 6);
     this.endPass();
   }
 

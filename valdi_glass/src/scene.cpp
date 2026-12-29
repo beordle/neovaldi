@@ -24,6 +24,20 @@ Vec4 hex_to_linear(uint32_t rgb_hex, float a) {
     return srgb_to_linear(r, g, b, a);
 }
 
+namespace {
+
+float srgb_encode(float c) {
+    c = std::max(c, 0.0f);
+    return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+}
+
+} // namespace
+
+Vec4 GlassScene::clear_layer_color() const {
+    if (color_model != ColorModel::Display) return clear_color;
+    return {srgb_encode(clear_color.r), srgb_encode(clear_color.g), srgb_encode(clear_color.b), clear_color.a};
+}
+
 void GlassScene::reset(float w, float h, float scale, Vec4 clear) {
     viewport_w = w;
     viewport_h = h;
@@ -620,6 +634,7 @@ uint64_t GlassScene::content_hash() const {
     h.value(pointer_x);
     h.value(pointer_y);
     h.value(clear_color);
+    h.value(static_cast<uint32_t>(color_model));
     h.array(clips);
     h.array(shadows);
     h.array(quads);
@@ -654,6 +669,7 @@ uint64_t GlassScene::background_hash() const {
     // The pointer is left out: no shader that draws into the background reads it, and hashing it
     // threw the cached wallpaper away on every hover.
     h.value(clear_color);
+    h.value(static_cast<uint32_t>(color_model));
 
     // An instance is hashed with the clips it is drawn through in place of its clip id.
     auto hash_range = [&h, this](const auto& instances, const DrawBatch& b) {
@@ -811,8 +827,26 @@ float present_channel(float c) {
         const float over = c - kKnee;
         c = kKnee + (over / (1.0f + over * 2.2f)) * 0.24f;
     }
-    const float srgb = c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
-    return std::clamp(srgb, 0.0f, 1.0f);
+    return std::clamp(srgb_encode(c), 0.0f, 1.0f);
+}
+
+// `over` drawn over `under` with this much of it covering, both in linear light.
+Rgb blend(ColorModel model, Rgb under, Rgb over, float part) {
+    if (model != ColorModel::Display) return mix(under, over, part);
+    const auto channel = [part](float a, float b) {
+        const float ea = srgb_encode(a);
+        return srgb_to_linear(ea + (srgb_encode(b) - ea) * part, 0.0f, 0.0f).r;
+    };
+    return {channel(under.r, over.r), channel(under.g, over.g), channel(under.b, over.b)};
+}
+
+// A colour of linear light as an sRGB surface shows it.
+Rgb presented(ColorModel model, Rgb c) {
+    if (model != ColorModel::Display) return {present_channel(c.r), present_channel(c.g), present_channel(c.b)};
+    // present_display_srgb_fs: from Display P3.
+    const auto shown = [](float v) { return std::clamp(srgb_encode(v), 0.0f, 1.0f); };
+    return {shown(1.2249401763f * c.r - 0.2249401763f * c.g), shown(-0.0420569547f * c.r + 1.0420569547f * c.g),
+            shown(-0.0196375546f * c.r - 0.0786360456f * c.g + 1.0982736001f * c.b)};
 }
 
 } // namespace
@@ -864,7 +898,7 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
                     for (int i = 0; i < kSamples; ++i) {
                         if (!within(i, clip) || !in_rounded_rect(at(i), y, q.x, q.y, q.w, q.h, q.radius)) continue;
                         const Vec4 c = plain_quad_color(q, (at(i) - q.x) / q.w, (y - q.y) / q.h);
-                        colors[i] = mix(colors[i], {c.r, c.g, c.b}, std::clamp(c.a, 0.0f, 1.0f) * group_opacity(b.group));
+                        colors[i] = blend(color_model, colors[i], {c.r, c.g, c.b}, std::clamp(c.a, 0.0f, 1.0f) * group_opacity(b.group));
                     }
                 }
             } else if (b.kind == BatchKind::GlassBg) {
@@ -890,9 +924,10 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
 
         Vec4 mean{0.0f, 0.0f, 0.0f, 1.0f};
         for (const Rgb& c : colors) {
-            mean.r += present_channel(c.r) / kSamples;
-            mean.g += present_channel(c.g) / kSamples;
-            mean.b += present_channel(c.b) / kSamples;
+            const Rgb shown = presented(color_model, c);
+            mean.r += shown.r / kSamples;
+            mean.g += shown.g / kSamples;
+            mean.b += shown.b / kSamples;
         }
         return mean;
     };

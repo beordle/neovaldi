@@ -332,6 +332,40 @@ TEST(GlassSceneEdgeColors, AScrimOverTheWholeSurfaceCounts) {
     expectSrgb(scene.edge_colors().bottom, 137.0f, 137.0f, 137.0f);
 }
 
+// An app's scene is in Display P3 and blends the values a display is sent: half black over a grey
+// halves its value, a white is a full white, and a colour is told to the page in sRGB.
+TEST(GlassSceneEdgeColors, ADisplaySceneBlendsWhatIsShown) {
+    GlassScene scene = emptyScene();
+    scene.color_model = ColorModel::Display;
+    scene.push_mesh_gradient(flatWallpaper(scene, hex_to_linear(0x808080)));
+    scene.active_layer = CompositorLayer::Overlay;
+    scene.push_quad(plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 0.5f}));
+    expectSrgb(scene.edge_colors().top, 64.0f, 64.0f, 64.0f);
+
+    GlassScene white = emptyScene();
+    white.color_model = ColorModel::Display;
+    white.push_mesh_gradient(flatWallpaper(white, {1.0f, 1.0f, 1.0f, 1.0f}));
+    expectSrgb(white.edge_colors().top, 255.0f, 255.0f, 255.0f);
+
+    GlassScene red = emptyScene();
+    red.color_model = ColorModel::Display;
+    red.push_mesh_gradient(flatWallpaper(red, hex_to_linear(0xEA3323)));
+    expectSrgb(red.edge_colors().top, 255.0f, 0.0f, 0.0f);
+}
+
+// What its layers start from is encoded too, and the two models are never taken for one another.
+TEST(GlassScene, TheColourModelReachesTheClearColourAndTheHashes) {
+    GlassScene scene = emptyScene();
+    scene.clear_color = {0.2158605f, 0.2158605f, 0.2158605f, 1.0f};
+    const uint64_t light = scene.content_hash();
+    const uint64_t lightBackground = scene.background_hash();
+    EXPECT_FLOAT_EQ(scene.clear_layer_color().r, 0.2158605f);
+    scene.color_model = ColorModel::Display;
+    EXPECT_NEAR(scene.clear_layer_color().r, 128.0f / 255.0f, 0.001f);
+    EXPECT_NE(scene.content_hash(), light);
+    EXPECT_NE(scene.background_hash(), lightBackground);
+}
+
 // What is clipped away from an edge does not change the colour beside the surface.
 TEST(GlassSceneEdgeColors, WhatIsClippedAwayDoesNotCount) {
     GlassScene scene = emptyScene();
@@ -722,7 +756,7 @@ TEST(BlurKernels, ShaderHasTheShapeThePlannerCountedWith) {
     EXPECT_EQ(largest(tap_list, R"([( ]-?([0-9.]+)[,)])"), FramePlanner::kBlurUpFarTap);
 
     // How far glass refracts for each unit of refract_strength (FramePlanner::backdrop_read_pad).
-    const std::string glass = body("glass_bg_fs");
+    const std::string glass = body("glass_body");
     ASSERT_FALSE(glass.empty());
     EXPECT_NE(glass.find("let r_str = g.refract_strength * refract_scale * (1.0 + 0.22 * press_pulse);"), std::string::npos);
     EXPECT_NE(glass.find("let refract_scale = select(1.0, 0.35, is_nested_flag);"), std::string::npos);

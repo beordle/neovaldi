@@ -90,11 +90,24 @@ import UniformTypeIdentifiers
         #expect(screen.texts.filter { $0.count == 1 } == ["a", "c"])
     }
 
+    /// The engine draws an app in Display P3: a color keeps its look, and one that sRGB has no room for comes through whole.
+    @Test func aColorReachesTheEngineInDisplayP3() {
+        func css(_ color: Color) -> String { color.resolved(in: EnvironmentValues()).css }
+        #expect(css(Color(red: 1, green: 0, blue: 0)) == "rgba(234, 51, 35, 1.0)")
+        #expect(css(Color(white: 0.5)) == "rgba(128, 128, 128, 1.0)")
+        for (red, green, blue) in [(1.0, 0.0, 0.0), (0, 1, 0), (0, 0, 1), (0.2, 0.8, 0.4), (1, 1, 1)] {
+            let expected = "rgba(" + [red, green, blue].map { "\(Int(($0 * 255).rounded()))" }.joined(separator: ", ") + ", 1.0)"
+            #expect(css(Color(.displayP3, red: red, green: green, blue: blue)) == expected)
+        }
+        // In terms of sRGB it is redder than red.
+        #expect(Color(.displayP3, red: 1, green: 0, blue: 0).resolve(in: EnvironmentValues()).red > 1.09)
+    }
+
     @Test func aColorIsMadeOfItsParts() {
         struct Paint: View { @State var color = Color(hue: 0.5, saturation: 0.5, brightness: 0.8); var body: some View { ColorPicker("paint", selection: $color, supportsOpacity: false); Color(red: 0, green: 0, blue: 0).frame(height: 1); color.frame(width: 7, height: 7) } }
         let screen = Screen(CGSize(width: 390, height: 844)) { VStack { Paint() } }
         func color() -> String { screen.all.first { $0.place.size == CGSize(width: 7, height: 7) }!.attributes["background"] as! String }
-        #expect(color() == "rgba(102, 204, 204, 1.0)")
+        #expect(color() == "rgba(128, 202, 203, 1.0)")
         screen.send("onTap", toNamed: "paint")
         func drag(_ name: String, _ x: Double) {
             screen.send("onTouch", toNamed: name, #"{"state": 0, "x": \#(x), "y": 5, "deltaX": 0, "deltaY": 0}"#)
@@ -103,6 +116,6 @@ import UniformTypeIdentifiers
         drag("饱和度", 0)
         #expect(color() == "rgba(204, 204, 204, 1.0)")
         drag("饱和度", 1000)
-        #expect(color() == "rgba(0, 204, 204, 1.0)")
+        #expect(color() == "rgba(92, 201, 202, 1.0)")
     }
 }

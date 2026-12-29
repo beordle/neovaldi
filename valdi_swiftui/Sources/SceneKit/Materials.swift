@@ -36,11 +36,20 @@ public class SCNMaterialProperty: NSObject {
     }
     var image: CGImage? { (contents as? UIImage)?.cgImage }
 }
+/// A color in linear light, which is what light and surfaces are reckoned in.
 func linear(_ color: UIColor) -> SIMD4<Float> {
     var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
     color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-    func light(_ c: CGFloat) -> Float { Float(c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)) }
+    func light(_ c: CGFloat) -> Float { Float(_DisplayP3.light(Double(c))) }
     return SIMD4(light(red), light(green), light(blue), Float(alpha))
+}
+
+extension SIMD4<Float> {
+    /// As it is drawn: in Display P3, like the shader's own output. The opacity stays.
+    var inDisplayP3: SIMD4<Float> {
+        let columns = _DisplayP3.fromSRGB, light = columns[0] * Double(x) + columns[1] * Double(y) + columns[2] * Double(z)
+        return SIMD4(Float(light.x), Float(light.y), Float(light.z), w)
+    }
 }
 
 public struct SCNShaderModifierEntryPoint: Hashable, Sendable, RawRepresentable {
