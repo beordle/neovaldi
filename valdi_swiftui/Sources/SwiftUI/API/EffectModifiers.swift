@@ -14,27 +14,21 @@ struct EffectModifier: PrimitiveModifier, Equatable {
 @MainActor private final class EffectItem: ModifierItem<EffectModifier> {
     override var hitShape: ((CGSize) -> HitShape)? { inner.hitShape }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        // The engine turns and scales about the middle; about another point, that is a shift more.
-        func shift(_ anchor: UnitPoint, _ x: CGFloat, _ y: CGFloat) -> [String: AttributeValue] {
-            guard anchor != .center else { return [:] }
-            return ["translationX": .number(Double(x)), "translationY": .number(Double(y))]
+        /// The engine turns and scales an element about its middle: about another point, one that reaches as far on all sides of that.
+        func turn(about anchor: UnitPoint, _ attributes: [String: AttributeValue]) {
+            let width = max(anchor.x, 1 - anchor.x) * 2 * frame.width, height = max(anchor.y, 1 - anchor.y) * 2 * frame.height
+            let around = CGRect(x: frame.minX + anchor.x * frame.width - width / 2, y: frame.minY + anchor.y * frame.height - height / 2, width: width, height: height)
+            pass.add(elementID("view"), "view", around, attributes) { inside in
+                inner.render(frame.offsetBy(dx: -around.minX, dy: -around.minY), proposal, &inside)
+            }
         }
         switch modifier.effect {
         case .opacity(let value): wrap(frame, proposal, &pass, ["opacity": .number(value)])
         case .hidden: wrap(frame, proposal, &pass, ["opacity": .number(0), "touchEnabled": .bool(false)])
         case .touches(let areEnabled): wrap(frame, proposal, &pass, ["touchEnabled": .bool(areEnabled)])
         case .zIndex(let value): wrap(frame, proposal, &pass, ["zIndex": .number(value)])
-        case .scale(let scale, let anchor):
-            var attributes = shift(anchor, (anchor.x - 0.5) * frame.width * (1 - scale.width), (anchor.y - 0.5) * frame.height * (1 - scale.height))
-            attributes["scaleX"] = .number(Double(scale.width))
-            attributes["scaleY"] = .number(Double(scale.height))
-            wrap(frame, proposal, &pass, attributes)
-        case .rotation(let angle, let anchor):
-            let x = (anchor.x - 0.5) * frame.width, y = (anchor.y - 0.5) * frame.height
-            let sine = CGFloat(sin(angle.radians)), cosine = CGFloat(cos(angle.radians))
-            var attributes = shift(anchor, x - (x * cosine - y * sine), y - (x * sine + y * cosine))
-            attributes["rotation"] = .number(angle.radians)
-            wrap(frame, proposal, &pass, attributes)
+        case .scale(let scale, let anchor): turn(about: anchor, ["scaleX": .number(Double(scale.width)), "scaleY": .number(Double(scale.height))])
+        case .rotation(let angle, let anchor): turn(about: anchor, ["rotation": .number(angle.radians)])
         case .clip(let corner):
             let radius = min(corner ?? .infinity, min(frame.width, frame.height) / 2)
             wrap(frame, proposal, &pass, cornerAttributes(radius).merging(["slowClipping": .bool(true)]) { a, _ in a })

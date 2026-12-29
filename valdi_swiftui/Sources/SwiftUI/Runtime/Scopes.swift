@@ -34,8 +34,8 @@ private final class PlaceholderNode<Value>: _TypedNode<PlaceholderContentView<Va
     var restores: Bool { view.restores }
     /// What the transition is about goes with it, while the transition itself goes on.
     override var isGone: Bool? { view.holder?.value.node?.leaves(as: true) ?? super.isGone }
-    override func scoped(_ outer: Transaction) -> Transaction {
-        guard restores else { return outer }
+    override var transactionInside: Transaction {
+        guard restores else { return super.transactionInside }
         // From the scope that it stands in the body of; others may lie between them.
         var skipped = 0, node = parent
         while let there = node {
@@ -46,7 +46,7 @@ private final class PlaceholderNode<Value>: _TypedNode<PlaceholderContentView<Va
             }
             node = there.parent
         }
-        return outer
+        return super.transactionInside
     }
     override var children: [_ViewNode] { [content] }
     override var items: [LayoutItem] {

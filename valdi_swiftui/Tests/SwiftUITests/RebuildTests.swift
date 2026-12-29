@@ -31,6 +31,28 @@ import Testing
             }.padding(row.isOn ? 4 : 2).accessibilityElement(children: .contain).accessibilityIdentifier("row \(row.id)")
         }
     }
+    /// Views that come, go and move, and are at rest again.
+    struct MovingView: View {
+        @Bindable var model: Model
+        @Namespace private var space
+        @GestureState private var way = CGSize.zero
+        private var level: Double { model.rows.first?.level ?? 0 }
+        var body: some View {
+            HStack {
+                if model.isWide { Color.red.matchedGeometryEffect(id: 1, in: space).frame(width: 9, height: 9).transition(.scale(scale: 0.5, anchor: .top).combined(with: .slide)) } else {
+                    RoundedRectangle(cornerRadius: model.spacing).trim(to: level).stroke(.red, lineWidth: 1 + level).matchedGeometryEffect(id: 1, in: space).frame(width: 19, height: 5)
+                }
+                Text(verbatim: "\(model.rows.count)\(model.choice)").contentTransition(.numericText()).rotationEffect(.degrees(level * 90), anchor: .bottomTrailing)
+                    .animation(.linear(duration: 0.3).delay(0.1), value: level)
+                Text(verbatim: model.title).contentTransition(.opacity).geometryGroup().phaseAnimator([1.0, 0.5], trigger: model.choice) { $0.opacity($1) }
+                if model.isOpen { Text(verbatim: "open").transition(.asymmetric(insertion: .push(from: .top), removal: .offset(x: 20)).animation(.bouncy)) }
+                Capsule().frame(width: 8, height: 4).keyframeAnimator(initialValue: 1.0, trigger: model.isOpen) { $0.scaleEffect($1) } keyframes: { _ in CubicKeyframe(2, duration: 0.2); SpringKeyframe(1, duration: 0.3) }
+            }
+            .animation(model.isPlain ? .easeIn.repeatCount(3) : nil) { $0.opacity(model.isEnabled ? 1 : 0.5) }
+            .offset(way).contentShape(Rectangle().inset(by: model.isWide ? -5 : 0))
+            .gesture(LongPressGesture().sequenced(before: DragGesture()).updating($way) { _, _, _ in }, including: model.isForm ? .all : .subviews)
+        }
+    }
     /// What a window has around its content.
     struct Window: View {
         @Bindable var model: Model
@@ -71,8 +93,8 @@ import Testing
         }
         var body: some View {
             Group {
-                if model.isForm { Form { Section(model.title) { rows }; Text(verbatim: "loose") } } else {
-                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body); rows }
+                if model.isForm { Form { Section(model.title) { rows; MovingView(model: model) }; Text(verbatim: "loose") } } else {
+                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body); MovingView(model: model); rows }
                         .frame(maxWidth: model.isWide ? .infinity : nil).background(model.isWide ? Color.red : .blue, in: .rect(cornerRadius: 9))
                 }
             }
@@ -84,7 +106,7 @@ import Testing
 
     static func change(_ model: Model, _ random: inout some RandomNumberGenerator) {
         let index = model.rows.indices.randomElement(using: &random)
-        switch Int.random(in: 0..<23, using: &random) {
+        switch Int.random(in: 0..<24, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -107,6 +129,7 @@ import Testing
         case 19: model.showsCover.toggle(); (model.showsSheet, model.showsAlert) = (false, false)
         case 20, 21: model.tab = 1
         case 14: model.isOpen.toggle()
+        case 22: model.isPlain.toggle()
         default: model.rows.reverse(); model.isOpen.toggle()
         }
     }
@@ -155,6 +178,13 @@ import Testing
                 screen.session.setColorScheme(.light)
             }
             screen.session.update()
+            // Often the next change comes while things are still on their way.
+            screen.clock.isWatched = true
+            if step < 40, Bool.random(using: &random) {
+                screen.pass(Double.random(in: 0...0.4, using: &random))
+                continue
+            }
+            screen.clock.isWatched = false
             if let problem = Self.whatATestMisses(screen, model) { Issue.record("Step \(step): \(problem)"); return }
             screen.settle()
             let there = Self.describe(screen.backend.root!), wanted = Self.describe(open().backend.root!)

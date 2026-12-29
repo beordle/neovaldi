@@ -58,6 +58,8 @@ import Foundation
     }
     /// What a node of a scope changes about what goes along with a change; the root has what the change itself said.
     func scoped(_ outer: Transaction) -> Transaction { outer }
+    /// The same, from what goes along with the change as a whole.
+    var transactionInside: Transaction { scoped(graph.transaction(for: self)) }
 }
 
 @MainActor open class _TypedNode<V: View>: _ViewNode {
@@ -248,7 +250,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
         }
     }
     /// What goes along with the current change at one place: scopes around it may have changed it.
-    func transaction(for node: _ViewNode) -> Transaction { node.parent.map { $0.scoped(transaction(for: $0)) } ?? transaction }
+    func transaction(for node: _ViewNode) -> Transaction { node.parent?.transactionInside ?? transaction }
 
     func invalidateLayout() {
         layoutGeneration += 1

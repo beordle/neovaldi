@@ -92,12 +92,12 @@ public struct PhaseAnimator<Phase: Equatable, Content: View>: View {
         if let animation, animation.plan == nil {
             withAnimation(animation) { index.wrappedValue = next } completion: { [weak self, weak graph] in
                 guard goesOn, let self, let graph else { return }
-                graph.clock.call(self, at: graph.clock.time) { self.step(run) }
+                graph.clock.call(self, at: graph.clock.time, isEndless: self.isLoop) { self.step(run) }
             }
             return
         }
         withAnimation(animation) { index.wrappedValue = next }
-        if goesOn { graph.clock.call(self, at: graph.clock.time + (animation?.plan?.logicalLength ?? 0)) { [weak self] in self?.step(run) } }
+        if goesOn { graph.clock.call(self, at: graph.clock.time + (animation?.plan?.logicalLength ?? 0), isEndless: isLoop) { [weak self] in self?.step(run) } }
     }
 }
 

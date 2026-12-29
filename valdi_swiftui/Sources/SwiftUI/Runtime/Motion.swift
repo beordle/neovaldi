@@ -86,7 +86,7 @@ import Foundation
     private let requestUpdate: () -> Void
     private(set) var time: Double
     private var followers: [(id: ObjectIdentifier, follower: any FrameFollower)] = []
-    private var waits: [(until: Double, id: ObjectIdentifier, action: () -> Void)] = []
+    private var waits: [(until: Double, id: ObjectIdentifier, isEndless: Bool, action: () -> Void)] = []
     private var sleep: (until: Double, task: Task<Void, Never>)?
 
     init(now: @escaping () -> Double, requestUpdate: @escaping () -> Void) {
@@ -104,13 +104,13 @@ import Foundation
         followers.removeAll { $0.id == ObjectIdentifier(follower) }
         waits.removeAll { $0.id == ObjectIdentifier(follower) }
     }
-    /// Calls once at a time that may be far away. One owner has one such call.
-    func call(_ owner: AnyObject, at time: Double, _ action: @escaping () -> Void) {
+    /// Calls once at a time that may be far away. One owner has one such call. An endless one is followed by others for ever.
+    func call(_ owner: AnyObject, at time: Double, isEndless: Bool = false, _ action: @escaping () -> Void) {
         waits.removeAll { $0.id == ObjectIdentifier(owner) }
-        waits.append((time, ObjectIdentifier(owner), action))
+        waits.append((time, ObjectIdentifier(owner), isEndless, action))
     }
     /// Whether something is on its way that will arrive.
-    var isMoving: Bool { followers.contains { !$0.follower.isEndless } }
+    var isMoving: Bool { followers.contains { !$0.follower.isEndless } || waits.contains { !$0.isEndless } }
 
     func tick() {
         time = max(now(), time)

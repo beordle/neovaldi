@@ -128,6 +128,6 @@ extension TimelineView: View where Content: View {
         }
         if let due { date.wrappedValue = due }
         guard let next else { return }
-        graph.clock.call(self, at: graph.clock.time + next.timeIntervalSince(now)) { [weak self] in self?.advance() }
+        graph.clock.call(self, at: graph.clock.time + next.timeIntervalSince(now), isEndless: true) { [weak self] in self?.advance() }
     }
 }
