@@ -8,9 +8,14 @@ public struct NavigationStack<Data, Root: View>: View {
     @State private var model = StackModel()
     @Environment(\.outerBack) private var outerBack
     @Environment(\.searchSlot) private var searchSlot
+    @Environment(\.columnStack) private var column
     public var body: some View {
-        BarredView(content: root, path: path?() ?? PathAccess($own), model: model, outerBack: outerBack, search: searchSlot)
-            .modifier(EnvironmentModifier(value: model) { ($0.stack, $0.columnLink, $0.outerBack, $0.searchSlot) = ($1, nil, nil, nil) })
+        let path = path?() ?? PathAccess($own)
+        if let column { column.path = path }
+        return BarredView(content: root, path: path, model: model, outerBack: outerBack, search: searchSlot).modifier(PageScope())
+            .modifier(EnvironmentModifier(value: model) { ($0.stack, $0.columnLink, $0.columnStack, $0.outerBack, $0.searchSlot) = ($1, nil, nil, nil, nil) })
+            .onAppear { column?.open() }
+            .onDisappear { column?.path = nil }
     }
 }
 extension NavigationStack where Data == NavigationPath {
@@ -39,6 +44,8 @@ extension NavigationStack where Data: MutableCollection & RandomAccessCollection
     }
     var pushed: [Pushed] = []
     var path: PathAccess?
+    /// The page of a value, as the pages that are shown declare it.
+    var make: ((Any) -> (any View)?)?
     weak var item: LayoutItem?
     nonisolated init() {}
 
@@ -80,6 +87,22 @@ extension EnvironmentValues {
     var outerBack: (() -> Void)? { get { self[OuterBackKey.self] } set { self[OuterBackKey.self] = newValue } }
     /// Whether the view is in something that was put over other views, and can be dismissed.
     public internal(set) var isPresented: Bool { get { self[IsPresentedKey.self] } set { self[IsPresentedKey.self] = newValue } }
+}
+
+/// As older code asks for what `isPresented` and `dismiss` give.
+public struct PresentationMode {
+    public private(set) var isPresented: Bool
+    nonisolated(unsafe) fileprivate let leave: DismissAction
+    public mutating func dismiss() {
+        MainActor.assumeIsolated { leave() }
+        isPresented = false
+    }
+}
+extension EnvironmentValues {
+    public var presentationMode: Binding<PresentationMode> {
+        let mode = PresentationMode(isPresented: isPresented, leave: dismiss)
+        return Binding(get: { mode }, set: { _ in })
+    }
 }
 
 extension View {
@@ -124,7 +147,7 @@ struct DestinationModifier: PrimitiveModifier {
         }
         if side == nil { side = SideView() }
         let back = { [isPresented = modifier.isPresented] in withAnimation(.push) { isPresented.wrappedValue = false } }
-        traits.next = traits.next ?? (side!.item(AnyView(page).modifier(PageEnvironment(back: back)), .center, node), back)
+        traits.next = traits.next ?? (side!.item(AnyView(page).modifier(PageScope()).modifier(PageEnvironment(back: back)), .center, node), back)
         return traits
     }
     override func unmount() { side?.unmount() }

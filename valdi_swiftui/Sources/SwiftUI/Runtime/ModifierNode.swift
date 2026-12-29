@@ -111,7 +111,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
             used[ObjectIdentifier(item)] = wrapper
             return wrapper
         }
-        for (key, wrapper) in wrappers where used[key] == nil { (wrapper as? WrapperItem)?.unmount() }
+        for (key, wrapper) in wrappers where used[key] == nil { wrapper.unmount() }
         wrappers = used
         return items
     }
@@ -136,7 +136,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
     override func unmount() {
         guard isMounted else { return }
         super.unmount()
-        wrappers.values.forEach { ($0 as? WrapperItem)?.unmount() }
+        wrappers.values.forEach { $0.unmount() }
         view.modifier.unmounted(graph, environment)
     }
 }

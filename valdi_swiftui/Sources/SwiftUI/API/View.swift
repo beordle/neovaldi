@@ -136,18 +136,19 @@ extension ForEach: View where Content: View {
     }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
-        SlotsNode(view, context) { view in
-            let isEdited = view.delete != nil || view.move != nil
-            return view.data.enumerated().map { index, element in
-                let id = view.id(element)
-                var content = IdentifiedContent(id: AnyHashable(id), content: view.content(element))
-                if isEdited {
-                    // The row that is meant, wherever it is by the time that it goes.
-                    let delete = view.delete.map { delete in { if let index = view.data.enumerated().first(where: { view.id($0.element) == id })?.offset { delete(IndexSet(integer: index)) } } }
-                    content.edit = RowEdit(index: index, delete: delete, move: view.move)
-                }
-                return (key: AnyHashable(id), view: content)
+        SlotsNode(view, context) { $0.slots }
+    }
+    @MainActor var slots: [(key: AnyHashable, view: any View)] {
+        let isEdited = delete != nil || move != nil
+        return data.enumerated().map { index, element in
+            let id = id(element)
+            var content = IdentifiedContent(id: AnyHashable(id), content: content(element))
+            if isEdited {
+                // The row that is meant, wherever it is by the time that it goes.
+                let delete = delete.map { delete in { if let index = data.enumerated().first(where: { self.id($0.element) == id })?.offset { delete(IndexSet(integer: index)) } } }
+                content.edit = RowEdit(index: index, delete: delete, move: move)
             }
+            return (key: AnyHashable(id), view: content)
         }
     }
 }

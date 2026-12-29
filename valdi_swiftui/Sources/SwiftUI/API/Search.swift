@@ -67,9 +67,14 @@ private enum IsSearchingKey: EnvironmentKey { static let defaultValue = false }
 private enum DismissSearchKey: EnvironmentKey { static var defaultValue: DismissSearchAction { MainActor.assumeIsolated { UncheckedBox(DismissSearchAction {}) }.value } }
 private enum CompleteSearchKey: EnvironmentKey { static var defaultValue: ((String) -> Void)? { nil } }
 private enum SearchFieldKey: EnvironmentKey { static let defaultValue = false }
-private enum SearchTextKey: EnvironmentKey { static let defaultValue = "" }
+private enum SearchTextKey: EnvironmentKey { static let defaultValue: String? = nil }
+private enum SearchScopeKey: EnvironmentKey { static var defaultValue: Binding<String> { .constant("") } }
 private enum IsInTabsKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
+    /// What is searched for in the content of a `searchable`; and by one on the page, for what lies over it.
+    fileprivate var searchText: String? { get { self[SearchTextKey.self] } set { self[SearchTextKey.self] = newValue } }
+    var searchScope: Binding<String> { get { self[SearchScopeKey.self] } set { self[SearchScopeKey.self] = newValue } }
+    var searchQuery: String { searchText ?? searchScope.wrappedValue }
     fileprivate var searchSettings: SearchSettings { get { self[SearchSettingsKey.self] } set { self[SearchSettingsKey.self] = newValue } }
     /// What it asks for is easier to read there than in other fields.
     var isSearchField: Bool { get { self[SearchFieldKey.self] } set { self[SearchFieldKey.self] = newValue } }
@@ -98,6 +103,7 @@ private struct Searchable: ViewModifier {
     @Environment(\.searchSettings) private var settings
     @Environment(\.stack) private var stack
     @Environment(\.searchTab) private var searchTab
+    @Environment(\.searchScope) private var scope
     nonisolated init(_ text: Binding<String>, _ given: Binding<Bool>?, _ placement: SearchFieldPlacement, _ prompt: String) {
         (self.text, self.given, self.placement, self.prompt) = (text, given, placement, prompt)
     }
@@ -107,8 +113,8 @@ private struct Searchable: ViewModifier {
         let field = SearchField(text: text, prompt: prompt, tokens: tokens.shown, isSearching: isSearching, isFocused: $isFocused, close: close)
         let showsScopes = isSearching && settings.scopes.map { $0.activation.when == .presented || !text.wrappedValue.isEmpty } == true
         let suggests = isSearching && !isDone && !settings.hidesSuggestions && (settings.suggestions != nil || !tokens.suggested.isEmpty)
-        content.modifier(EnvironmentModifier(value: isSearching) { values, isSearching in
-            values.isSearching = isSearching
+        content.modifier(EnvironmentModifier(value: (isSearching, text.wrappedValue)) { values, state in
+            (values.isSearching, values.searchText) = state
             values.dismissSearch = DismissSearchAction(action: close)
             values.searchSettings = SearchSettings()
             values.searchSlot = values.stack == nil ? slot : nil
@@ -131,6 +137,9 @@ private struct Searchable: ViewModifier {
         }
         .onChange(of: searchTab?.isChosen == true, initial: true) { _, isChosen in if isChosen { withAnimation(.snappy(duration: 0.3)) { isPresented.wrappedValue = true } } }
         .onChange(of: settings.focus?.isFocused ?? false) { _, focused in if focused != isFocused { isFocused = focused } }
+        .onAppear { scope.wrappedValue = text.wrappedValue }
+        .onChange(of: text.wrappedValue) { _, text in if scope.wrappedValue != text { scope.wrappedValue = text } }
+        .onDisappear { if !scope.wrappedValue.isEmpty { scope.wrappedValue = "" } }
         .onChange(of: text.wrappedValue) { _, _ in if isDone, isFocused { isDone = false } }
         .onAppear { if isSearching { isFocused = true } }
     }

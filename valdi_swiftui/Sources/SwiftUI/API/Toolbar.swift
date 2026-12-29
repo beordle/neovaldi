@@ -43,7 +43,7 @@ public struct _ToolbarEntry {
     @ToolbarContentBuilder @MainActor @preconcurrency var body: Body { get }
     var _entries: [_ToolbarEntry] { get }
 }
-extension ToolbarContent { public var _entries: [_ToolbarEntry] { body._entries } }
+extension ToolbarContent { public var _entries: [_ToolbarEntry] { PartStorage.installed(self).body._entries } }
 extension Never: ToolbarContent { public var _entries: [_ToolbarEntry] { [] } }
 extension ToolbarContent where Body == Never { public var body: Never { fatalError("\(Self.self) has no body") } }
 
@@ -54,6 +54,10 @@ public struct ToolbarItem<ID, Content: View>: ToolbarContent {
 }
 extension ToolbarItem where ID == () {
     nonisolated public init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { entry = _ToolbarEntry(placement: placement, view: content()) }
+}
+extension ToolbarItem where ID == String {
+    /// Its name is for toolbars that a user can rearrange, which a phone has none of.
+    nonisolated public init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { entry = _ToolbarEntry(placement: placement, view: content()) }
 }
 public struct ToolbarItemGroup<Content: View>: ToolbarContent {
     nonisolated(unsafe) let entry: _ToolbarEntry
@@ -108,23 +112,29 @@ public struct ToolbarTitleMenu<Content: View>: ToolbarContent {
     public var _entries: [_ToolbarEntry] { [_ToolbarEntry(placement: .title, view: content, kind: .standard(.title))] }
 }
 
+/// Asked for its items only where they are put into a bar: what has a body needs the state and the environment of that place.
 public struct _ToolbarContents: ToolbarContent {
-    nonisolated(unsafe) public let _entries: [_ToolbarEntry]
+    nonisolated(unsafe) let make: @MainActor () -> [_ToolbarEntry]
     public typealias Body = Never
+    public var _entries: [_ToolbarEntry] { make() }
 }
 extension ToolbarContent {
     /// Without the pane of glass that the items of a bar stand on.
-    public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent {
-        _ToolbarContents(_entries: _entries.map { var entry = $0; entry.hasPane = visibility != .hidden; return entry })
+    nonisolated public func sharedBackgroundVisibility(_ visibility: Visibility) -> some ToolbarContent {
+        let content = UncheckedBox(self)
+        return _ToolbarContents { content.value._entries.map { var entry = $0; entry.hasPane = visibility != .hidden; return entry } }
     }
-    nonisolated public func hidden(_ hidden: Bool = true) -> some ToolbarContent { MainActor.assumeIsolated { UncheckedBox(_ToolbarContents(_entries: hidden ? [] : _entries)) }.value }
+    nonisolated public func hidden(_ hidden: Bool = true) -> some ToolbarContent {
+        let content = UncheckedBox(self)
+        return _ToolbarContents { hidden ? [] : content.value._entries }
+    }
 }
 extension Optional: ToolbarContent where Wrapped: ToolbarContent { public var _entries: [_ToolbarEntry] { self?._entries ?? [] } }
 extension _ConditionalContent: ToolbarContent where TrueContent: ToolbarContent, FalseContent: ToolbarContent {
     public var _entries: [_ToolbarEntry] {
         switch storage {
-        case .yes(let content): content._entries
-        case .no(let content): content._entries
+        case .yes(let content): PartStorage.within(true) { content._entries }
+        case .no(let content): PartStorage.within(false) { content._entries }
         }
     }
 }
@@ -132,19 +142,29 @@ extension Group: ToolbarContent where Content: ToolbarContent {
     public init(@ToolbarContentBuilder content: () -> Content) { self.content = content() }
     public var _entries: [_ToolbarEntry] { content._entries }
 }
+extension ForEach: ToolbarContent where Content: ToolbarContent {
+    nonisolated public init(_ data: Data, @ToolbarContentBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, content: content) { $0.id } }
+    nonisolated public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ToolbarContentBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, content: content) { $0[keyPath: id] } }
+    public var _entries: [_ToolbarEntry] { data.flatMap { element in PartStorage.within(id(element)) { content(element)._entries } } }
+}
 @resultBuilder @MainActor public struct ToolbarContentBuilder {
     public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
     public static func buildBlock<Content: ToolbarContent>(_ content: Content) -> Content { content }
     @_disfavoredOverload
     public static func buildBlock<each Content: ToolbarContent>(_ content: repeat each Content) -> _ToolbarContents {
-        var entries: [_ToolbarEntry] = []
-        repeat entries += (each content)._entries
-        return _ToolbarContents(_entries: entries)
+        _ToolbarContents {
+            var entries: [_ToolbarEntry] = [], index = 0
+            for part in repeat each content {
+                entries += PartStorage.within(index) { part._entries }
+                index += 1
+            }
+            return entries
+        }
     }
     public static func buildIf<Content: ToolbarContent>(_ content: Content?) -> Content? { content }
     public static func buildEither<T: ToolbarContent, F: ToolbarContent>(first: T) -> _ConditionalContent<T, F> { _ConditionalContent(.yes(first)) }
     public static func buildEither<T: ToolbarContent, F: ToolbarContent>(second: F) -> _ConditionalContent<T, F> { _ConditionalContent(.no(second)) }
-    public static func buildLimitedAvailability(_ content: some ToolbarContent) -> _ToolbarContents { _ToolbarContents(_entries: content._entries) }
+    public static func buildLimitedAvailability(_ content: some ToolbarContent) -> _ToolbarContents { _ToolbarContents { content._entries } }
 }
 
 public struct ToolbarPlacement: Sendable, Equatable {
@@ -166,15 +186,20 @@ public struct ToolbarTitleDisplayMode: Sendable, Equatable {
 public struct NavigationBarItem {
     public enum TitleDisplayMode: Sendable {
         case automatic, inline, large
-        var toolbar: ToolbarTitleDisplayMode { self == .inline ? .inline : self == .large ? .large : .automatic }
+        /// Nothing where it is to be as on the page before.
+        var toolbar: ToolbarTitleDisplayMode? { self == .inline ? .inline : self == .large ? .large : nil }
     }
 }
 
+private struct ToolbarModifier<Contents: ToolbarContent>: ViewModifier {
+    let contents: Contents
+    func body(content: Content) -> some View { content.modifier(BarModifier(entries: contents._entries)) }
+}
 extension View {
     nonisolated public func toolbar<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         modifier(BarModifier(entries: [_ToolbarEntry(placement: .automatic, view: content())]))
     }
-    public func toolbar<Content: ToolbarContent>(@ToolbarContentBuilder content: () -> Content) -> some View { modifier(BarModifier(entries: content()._entries)) }
+    public func toolbar<Content: ToolbarContent>(@ToolbarContentBuilder content: () -> Content) -> some View { modifier(ToolbarModifier(contents: content())) }
     nonisolated public func toolbarTitleMenu<C: View>(@ViewBuilder content: () -> C) -> some View { modifier(BarModifier(titleMenu: content())) }
     nonisolated public func toolbarTitleDisplayMode(_ mode: ToolbarTitleDisplayMode) -> some View { modifier(BarModifier(mode: mode == .automatic ? nil : mode)) }
     nonisolated public func toolbarRole(_ role: ToolbarRole) -> some View { modifier(BarModifier(role: role)) }
@@ -188,17 +213,15 @@ extension View {
         return modifier(BarModifier(hidesBar: bars.contains(.navigationBar) || bars.contains(.automatic) ? hides : nil,
                                     hidesBottomBar: bars.contains(.bottomBar) ? hides : nil, hidesTabBar: bars.contains(.tabBar) ? hides : nil))
     }
-    nonisolated public func toolbarBackground<S: ShapeStyle>(_ style: S, for bars: ToolbarPlacement...) -> some View {
-        modifier(BarModifier(background: bars.isEmpty || !Set(bars.map(\.bar)).isDisjoint(with: [.navigation, .automatic]) ? AnyShapeStyle(style) : nil))
-    }
+    nonisolated public func toolbarBackground<S: ShapeStyle>(_ style: S, for bars: ToolbarPlacement...) -> some View { modifier(BarModifier(bars: looked(bars), background: AnyShapeStyle(style))) }
     nonisolated public func toolbarBackground(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { toolbarBackground(visibility, bars) }
     nonisolated public func toolbarBackgroundVisibility(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { toolbarBackground(visibility, bars) }
     nonisolated private func toolbarBackground(_ visibility: Visibility, _ bars: [ToolbarPlacement]) -> some View {
-        modifier(BarModifier(showsBackground: visibility != .automatic && (bars.isEmpty || bars.contains(.navigationBar) || bars.contains(.automatic)) ? visibility == .visible : nil))
+        modifier(BarModifier(bars: looked(bars), showsBackground: visibility == .automatic ? nil : visibility == .visible))
     }
-    nonisolated public func toolbarColorScheme(_ colorScheme: ColorScheme?, for bars: ToolbarPlacement...) -> some View {
-        modifier(BarModifier(colorScheme: bars.isEmpty || bars.contains(.navigationBar) || bars.contains(.automatic) ? colorScheme : nil))
-    }
+    nonisolated public func toolbarColorScheme(_ colorScheme: ColorScheme?, for bars: ToolbarPlacement...) -> some View { modifier(BarModifier(bars: looked(bars), colorScheme: colorScheme)) }
+    /// The bar over the page, unless others are named.
+    nonisolated private func looked(_ bars: [ToolbarPlacement]) -> Set<ToolbarPlacement.Bar> { bars.isEmpty ? [.navigation] : Set(bars.map { $0.bar == .automatic ? .navigation : $0.bar }) }
 
     // MARK: Titles
     nonisolated public func navigationTitle(_ title: Text) -> some View { modifier(BarModifier(title: title.text)) }
@@ -211,7 +234,7 @@ extension View {
     nonisolated public func navigationSubtitle(_ subtitleKey: LocalizedStringKey) -> some View { modifier(BarModifier(subtitle: subtitleKey.text)) }
     @_disfavoredOverload
     nonisolated public func navigationSubtitle<S: StringProtocol>(_ subtitle: S) -> some View { modifier(BarModifier(subtitle: String(subtitle))) }
-    nonisolated public func navigationBarTitleDisplayMode(_ displayMode: NavigationBarItem.TitleDisplayMode) -> some View { modifier(BarModifier(mode: displayMode == .automatic ? nil : displayMode.toolbar)) }
+    nonisolated public func navigationBarTitleDisplayMode(_ displayMode: NavigationBarItem.TitleDisplayMode) -> some View { modifier(BarModifier(mode: displayMode.toolbar)) }
     nonisolated public func navigationBarBackButtonHidden(_ hidesBackButton: Bool = true) -> some View { modifier(BarModifier(hidesBack: hidesBackButton)) }
 
     // MARK: As older code says it

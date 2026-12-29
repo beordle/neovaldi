@@ -27,6 +27,7 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
     /// What a link in a column brought into the one after it.
     @State private var shown: [Int: Shown] = [:]
     struct Shown { let view: AnyView; let id = UUID() }
+    @State private var stacks = [ColumnStack(), ColumnStack(), ColumnStack()]
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.splitStyleIsProminent) private var isProminent
     @Environment(\.locale) private var locale
@@ -61,12 +62,21 @@ public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: V
     /// A choice or a link in a column shows in the next one.
     private func linked<V: View>(_ view: V, _ order: Int, _ column: Binding<NavigationSplitViewColumn>) -> some View {
         let next = order == 0 && hasContent ? NavigationSplitViewColumn.content : .detail
-        return view.environment(\.columnLink, ColumnLink(isCompact: width == .compact, isOpen: column.wrappedValue.order > order,
-                                                         go: { withAnimation(.push) { shown[next.order] = nil; column.wrappedValue = next } },
-                                                         show: { view in withAnimation(.push) { shown[next.order] = Shown(view: view); column.wrappedValue = next } }, isSidebar: order == 0))
-            .environment(\.stack, nil)
+        let go = { withAnimation(.push) { shown[next.order] = nil; column.wrappedValue = next } }
+        let show = { (view: AnyView) in withAnimation(.push) { shown[next.order] = Shown(view: view); column.wrappedValue = next } }
+        let link = ColumnLink(isCompact: width == .compact, isOpen: column.wrappedValue.order > order, opensAtStart: compact == nil, go: go, show: show, push: { [stacks] value in
+            stacks[next.order].push(value)
+            go()
+        }, isSidebar: order == 0)
+        return view.modifier(EnvironmentModifier(value: link) { values, link in
+            var link = link
+            link.source = values.stack
+            (values.columnLink, values.stack) = (link, nil)
+        })
     }
-    @ViewBuilder private func replaced<V: View>(_ view: V, _ order: Int) -> some View { if let page = shown[order] { page.view.id(page.id) } else { view } }
+    @ViewBuilder private func replaced<V: View>(_ view: V, _ order: Int) -> some View {
+        if let page = shown[order] { page.view.id(page.id) } else { view.environment(\.columnStack, stacks[order]) }
+    }
 
     nonisolated init(_ sidebar: Sidebar, _ content: Content, _ detail: Detail, _ visibility: Binding<NavigationSplitViewVisibility>?, _ compact: Binding<NavigationSplitViewColumn>?) {
         (self.sidebar, self.content, self.detail, self.visibility, self.compact) = (sidebar, content, detail, visibility, compact)
@@ -98,17 +108,41 @@ struct ColumnLink {
     let isCompact: Bool
     /// Whether the column after it shows.
     let isOpen: Bool
+    /// Whether a choice that is there from the start leads to it: unless the app says where to begin.
+    let opensAtStart: Bool
     let go: () -> Void
     let show: (AnyView) -> Void
+    /// Puts the page of a value over the root of the stack in the next column.
+    let push: (any Hashable) -> Void
     var isSidebar = false
     /// Puts a value into the selection of the list that the link is in.
     var choose: ((AnyHashable) -> Void)?
-    func select(_ value: AnyHashable) { choose?(value) }
+    /// The stack that the column itself is the root of, which knows the pages that are declared in it.
+    weak var source: StackModel?
+    /// What a link with a value does: it chooses its row, brings the page that its own column declares for it, or leaves that to the next one.
+    @MainActor func select(_ value: any Hashable) {
+        if let choose { choose(AnyHashable(value)) } else if let page = source?.make?(value) { show(AnyView(anyView: page)) } else { push(value) }
+    }
+}
+/// The navigation stack in a column, for the links of the column before it.
+@MainActor final class ColumnStack {
+    var path: PathAccess?
+    /// What it shows as soon as it is there: on a phone, the column comes only now.
+    private var waiting: (any Hashable)?
+    nonisolated init() {}
+    func push(_ value: any Hashable) { if let path { path.set(value) } else { waiting = value } }
+    func open() {
+        guard let value = waiting else { return }
+        waiting = nil
+        path?.set(value)
+    }
 }
 private enum ColumnLinkKey: EnvironmentKey { static var defaultValue: ColumnLink? { nil } }
+private enum ColumnStackKey: EnvironmentKey { static var defaultValue: ColumnStack? { nil } }
 private enum SplitStyleKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     var columnLink: ColumnLink? { get { self[ColumnLinkKey.self] } set { self[ColumnLinkKey.self] = newValue } }
+    var columnStack: ColumnStack? { get { self[ColumnStackKey.self] } set { self[ColumnStackKey.self] = newValue } }
     fileprivate var splitStyleIsProminent: Bool { get { self[SplitStyleKey.self] } set { self[SplitStyleKey.self] = newValue } }
 }
 
@@ -188,12 +222,12 @@ extension View {
     nonisolated public func navigationSplitViewColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View { modifier(ColumnWidthModifier(width: ColumnWidth(min: min, ideal: ideal, max: max))) }
 }
 
-public protocol NavigationSplitViewStyle { var _isProminent: Bool { get } }
-public struct AutomaticNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; public var _isProminent: Bool { false } }
-public struct BalancedNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; public var _isProminent: Bool { false } }
+@MainActor @preconcurrency public protocol NavigationSplitViewStyle { nonisolated var _isProminent: Bool { get } }
+public struct AutomaticNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; nonisolated public var _isProminent: Bool { false } }
+public struct BalancedNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; nonisolated public var _isProminent: Bool { false } }
 /// The detail has the window to itself until the sidebar is asked for.
-public struct ProminentDetailNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; public var _isProminent: Bool { true } }
-extension NavigationSplitViewStyle where Self == AutomaticNavigationSplitViewStyle { nonisolated public static var automatic: AutomaticNavigationSplitViewStyle { AutomaticNavigationSplitViewStyle() } }
-extension NavigationSplitViewStyle where Self == BalancedNavigationSplitViewStyle { nonisolated public static var balanced: BalancedNavigationSplitViewStyle { BalancedNavigationSplitViewStyle() } }
-extension NavigationSplitViewStyle where Self == ProminentDetailNavigationSplitViewStyle { nonisolated public static var prominentDetail: ProminentDetailNavigationSplitViewStyle { ProminentDetailNavigationSplitViewStyle() } }
+public struct ProminentDetailNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; nonisolated public var _isProminent: Bool { true } }
+extension NavigationSplitViewStyle where Self == AutomaticNavigationSplitViewStyle { public static var automatic: AutomaticNavigationSplitViewStyle { AutomaticNavigationSplitViewStyle() } }
+extension NavigationSplitViewStyle where Self == BalancedNavigationSplitViewStyle { public static var balanced: BalancedNavigationSplitViewStyle { BalancedNavigationSplitViewStyle() } }
+extension NavigationSplitViewStyle where Self == ProminentDetailNavigationSplitViewStyle { public static var prominentDetail: ProminentDetailNavigationSplitViewStyle { ProminentDetailNavigationSplitViewStyle() } }
 extension View { nonisolated public func navigationSplitViewStyle<S: NavigationSplitViewStyle>(_ style: S) -> some View { environment(\.splitStyleIsProminent, style._isProminent) } }

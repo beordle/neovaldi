@@ -21,6 +21,8 @@ import Foundation
     private(set) var isMounted = true
     /// Counts its evaluations: what was made of its view and its environment is still right while this stays the same.
     fileprivate(set) var evaluations = 0
+    /// The properties of what it is made of that is no view.
+    var parts: PartStorage?
 
     init(_ context: _NodeContext) {
         graph = context.graph
@@ -42,6 +44,7 @@ import Foundation
     func unmount() {
         guard isMounted else { return }
         isMounted = false
+        parts?.unmount()
         children.forEach { $0.unmount() }
     }
 }
@@ -186,7 +189,9 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         Self.evaluating.append(node)
         defer { Self.evaluating.removeLast() }
         withObservationTracking {
+            node.parts?.begin()
             node.evaluate()
+            node.parts?.end()
         } onChange: { [weak self, weak node] in
             // `willSet` of an @Observable property, on the main actor as all of the App's models are.
             MainActor.assumeIsolated {

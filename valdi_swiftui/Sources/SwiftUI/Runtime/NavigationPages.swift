@@ -46,6 +46,12 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         super.init(node.graph)
     }
 
+    override func unmount() {
+        kept.values.forEach { $0.unmount() }
+        states.values.forEach { $0.unmount() }
+        (kept, states, known) = ([:], [:], nil)
+    }
+
     private struct Missing: View {
         var body: some View { Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(Color.secondary) }
     }
@@ -66,7 +72,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
             let side = kept[key] ?? SideView()
             kept[key] = side
             let index = pages.count, back = { [unowned self] in goBack(to: index - 1) }
-            add(side.item(AnyView(anyView: make()).modifier(PageEnvironment(back: back)).id(key), .center, node, token: token), leave)
+            add(side.item(AnyView(anyView: make()).modifier(PageScope()).modifier(PageEnvironment(back: back)).id(key), .center, node, token: token), leave)
         }
         func links(_ depth: Int) {
             for pushed in model.pushed where pushed.depth == depth {
@@ -93,6 +99,8 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         }
         // Making the views may have counted the layout on.
         known = (graph.layoutGeneration, pages)
+        let destinations = pages.flatMap(\.traits.destinations)
+        model.make = { value in destinations.lazy.compactMap { $0.make(value) }.first }
         return pages
     }
     /// Leaves all pages over this one.
@@ -111,18 +119,17 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         // What is around it, a bar of tabs, asks the page that shows.
         var traits = BarTraits()
         traits.hidesTabBar = pages.last?.traits.hidesTabBar
+        traits.looks[.tab] = pages.last?.traits.looks[.tab]
         traits.isStack = true
         return traits
     }
     private func bar(_ page: Page, _ index: Int) -> NavigationBar {
         let state = states[ObjectIdentifier(page.item)] ?? PageState()
         states[ObjectIdentifier(page.item)] = state
-        var environment = node.environment
-        environment.colorScheme = page.traits.colorScheme ?? environment.colorScheme
         let back: (() -> Void)? = page.traits.hidesBack == true || page.traits.isStack ? nil : index > 0 ? { [unowned self] in goBack(to: index - 1) } : node.view.outerBack
         var traits = page.traits
         if index == 0, traits.search == nil { traits.search = node.view.search?.read?() }
-        return NavigationBar(page: page.item, traits: traits, mode: page.mode, state: state, back: back, node: node, environment: environment)
+        return NavigationBar(page: page.item, traits: traits, mode: page.mode, state: state, back: back, node: node)
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let bar = bar(pages[0], 0), bars = bar.top + bar.bottom
@@ -139,8 +146,14 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
             state.value.unmount()
             return false
         }
-        // A page covers the one before it, with what lies beside the safe area.
-        let whole = pass.safeArea.map { $0.outer.union(frame) } ?? frame, inside = frame.offsetBy(dx: -whole.minX, dy: -whole.minY)
+        // A page covers the one before it, with what lies beside the safe area where the stack touches that.
+        var whole = frame
+        if let safe = pass.safeArea {
+            let left = frame.minX <= safe.inner.minX + 0.5 ? min(frame.minX, safe.outer.minX) : frame.minX, right = frame.maxX >= safe.inner.maxX - 0.5 ? max(frame.maxX, safe.outer.maxX) : frame.maxX
+            let top = frame.minY <= safe.inner.minY + 0.5 ? min(frame.minY, safe.outer.minY) : frame.minY, bottom = frame.maxY >= safe.inner.maxY - 0.5 ? max(frame.maxY, safe.outer.maxY) : frame.maxY
+            whole = CGRect(x: left, y: top, width: right - left, height: bottom - top)
+        }
+        let inside = frame.offsetBy(dx: -whole.minX, dy: -whole.minY)
         width = whole.width
         for (index, page) in pages.enumerated() {
             let isLast = index == pages.count - 1

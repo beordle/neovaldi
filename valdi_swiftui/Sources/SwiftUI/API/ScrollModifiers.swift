@@ -193,16 +193,8 @@ private struct TargetLayoutModifier: PrimitiveModifier, Equatable {
 }
 @MainActor private final class TargetLayoutItem: ModifierItem<TargetLayoutModifier> {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let known = Set(pass.scroll?.places.places.keys.map { $0 } ?? [])
-        inner.render(frame, proposal, &pass)
-        guard modifier.isEnabled, let scroll = pass.scroll else { return }
-        // The outermost views in it that have an identity.
-        var area = CGRect.null
-        for (id, place) in scroll.places.places.filter({ !known.contains($0.key) }).sorted(by: { $0.value.width * $0.value.height > $1.value.width * $1.value.height }) {
-            if !area.isNull, scroll.places.targets.contains(where: { scroll.places.places[$0]!.insetBy(dx: -0.5, dy: -0.5).contains(place) }) { continue }
-            area = area.union(place)
-            scroll.places.targets.append(id)
-        }
+        guard modifier.isEnabled, let scroll = pass.scroll else { return inner.render(frame, proposal, &pass) }
+        scroll.places.collectTargets { inner.render(frame, proposal, &pass) }
     }
 }
 
@@ -253,6 +245,11 @@ public struct ScrollPosition: Equatable, Sendable {
     public var point: CGPoint? { if case .point(let x?, let y?) = goal { CGPoint(x: x, y: y) } else { nil } }
     public var x: CGFloat? { if case .point(let x, _) = goal { x } else { nil } }
     public var y: CGFloat? { if case .point(_, let y) = goal { y } else { nil } }
+    /// The view that it was sent to, or that the user has brought to the start.
+    public var viewID: (any Hashable & Sendable)? {
+        // Whatever is put in here can be sent, which no cast can tell.
+        (currentID?.base as? any Hashable).map { unsafeBitCast($0, to: (any Hashable & Sendable).self) }
+    }
     public func viewID<T: Hashable & Sendable>(type: T.Type) -> T? { currentID?.base as? T }
     private var currentID: AnyHashable? { if case .id(let id, _) = goal { id } else { seen } }
 
@@ -308,8 +305,8 @@ public protocol ScrollTargetBehavior {
     typealias TargetContext = ScrollTargetBehaviorContext
     typealias Properties = ScrollTargetBehaviorProperties
     typealias PropertiesContext = ScrollTargetBehaviorPropertiesContext
-    @MainActor func updateTarget(_ target: inout ScrollTarget, context: TargetContext)
-    @MainActor func properties(context: PropertiesContext) -> Properties
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext)
+    func properties(context: PropertiesContext) -> Properties
 }
 extension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }
 public struct ScrollTargetBehaviorProperties: Sendable {

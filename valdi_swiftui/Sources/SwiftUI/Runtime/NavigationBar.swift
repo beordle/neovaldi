@@ -93,7 +93,15 @@ import Foundation
     let state: PageState
     let back: (() -> Void)?
     let node: _ViewNode
-    let environment: EnvironmentValues
+    /// That of the bar at the top, and that of the one at the bottom.
+    private let environment, lowEnvironment: EnvironmentValues
+    init(page: LayoutItem, traits: BarTraits, mode: ToolbarTitleDisplayMode, state: PageState, back: (() -> Void)?, node: _ViewNode) {
+        (self.page, self.traits, self.mode, self.state, self.back, self.node) = (page, traits, mode, state, back, node)
+        var top = node.environment, low = node.environment
+        if let scheme = traits.looks[.navigation]?.colorScheme { top.colorScheme = scheme }
+        if let scheme = traits.looks[.bottom]?.colorScheme { low.colorScheme = scheme }
+        (environment, lowEnvironment) = (top, low)
+    }
 
     /// The row of its buttons, and the room below it.
     private var row: CGFloat { BarGroup.height }
@@ -102,7 +110,14 @@ import Foundation
     private var bar: CGFloat { overhead + row + below }
     private var graph: ViewGraph { page.graph }
 
-    private func entries(_ sides: ToolbarItemPlacement.Side...) -> [BarEntry] { traits.items.filter { sides.contains($0.placement.side) && !($0.isSidebarToggle && traits.removed.contains(.sidebarToggle)) } }
+    private func entries(_ sides: ToolbarItemPlacement.Side...) -> [BarEntry] {
+        traits.items.filter { sides.contains($0.placement.side) && !($0.isSidebarToggle && traits.removed.contains(.sidebarToggle)) }.map { entry in
+            var entry = entry
+            let isLow = switch entry.placement.side { case .bottom, .status, .keyboard: true; default: false }
+            entry.colorScheme = traits.looks[isLow ? .bottom : .navigation]?.colorScheme
+            return entry
+        }
+    }
     private var title: String? { traits.removed.contains(.title) || traits.title?.isEmpty != false ? nil : traits.title }
     private var isLarge: Bool { mode == .large && (title != nil || !entries(.largeTitle).isEmpty) }
     private enum SearchPlace { case drawer, fixedDrawer, bottom, trailing, middle }
@@ -136,22 +151,24 @@ import Foundation
         // What a status says stands in the middle of the bar.
         let status = entries(.status), rest = entries(.bottom)
         guard !status.isEmpty else { return rest }
-        let gap = BarEntry(placement: .bottomBar, kind: .space(.flexible), hasPane: false, parts: [])
+        let gap = BarEntry(placement: .bottomBar, kind: .space(.flexible), hasPane: false, make: { _ in [] })
         return rest.prefix(rest.count / 2) + [gap] + status + [gap] + rest.dropFirst(rest.count / 2)
     }
     private var hasLowSearch: Bool { searchPlace == .bottom && !(graph.isEditingText && !graph.isEditingSearch) }
     var bottom: CGFloat { hasLowSearch ? row + max(traits.search!.height - SearchTraits.height, 0) + 8 : low.isEmpty ? 0 : row }
-    private var glass: GlassPaint {
+    private func glass(_ environment: EnvironmentValues) -> GlassPaint {
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { fatalError("Glass is glass") }
         return glass
     }
 
     func show(_ frame: CGRect, _ pass: inout RenderPass) {
+        // Those that a search or a hidden bar leaves no room are there all the same: what they present stays, whenever it came.
+        for entry in entries(.leading, .middle, .trailing, .overflow, .title, .subtitle, .largeTitle, .largeSubtitle, .bottom, .status) { _ = entry.parts }
         let top = top, room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(frame.height - top - bottom, 0))
         let offered = ProposedViewSize(room.size), size = page.measure(offered), around = pass.safeArea
         pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
         // With a background of its own the bar is no place to go on under.
-        let isOpen = top > 0 && traits.background == nil && traits.showsBackground != true
+        let look = traits.looks[.navigation] ?? BarLook(), isOpen = top > 0 && look.paint(in: environment) == nil
         let under = isOpen ? UnderBar(title: titleHeight, drawTitle: { drawTitleRoom(in: $0, &$1) }, scrolled: isLarge && !isOnlySearch ? { collapse($0) } : nil) : nil
         pass.underBar = under
         page.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
@@ -159,17 +176,20 @@ import Foundation
         traits.search?.suggestions?.render(room, offered, &pass)
         pass.safeArea = around
         let low = low
-        if hasLowSearch { showLowSearch(low, frame, &pass) } else if !low.isEmpty { BarGroup.renderRow(BarGroup.of(low), in: frame.insetBy(dx: margin, dy: 0), y: frame.maxY - row / 2, glass, &pass) }
+        if bottom > 0, let paint = traits.looks[.bottom]?.paint(in: lowEnvironment) {
+            let height = max(around?.outer.maxY ?? frame.maxY, frame.maxY) - (frame.maxY - bottom)
+            page.draw(Path(CGRect(x: 0, y: 0, width: frame.width, height: height)), paint, CGRect(x: frame.minX, y: frame.maxY - bottom, width: frame.width, height: height), &pass, purpose: "low bar")
+        }
+        if hasLowSearch { showLowSearch(low, frame, &pass) } else if !low.isEmpty { BarGroup.renderRow(BarGroup.of(low), in: frame.insetBy(dx: margin, dy: 0), y: frame.maxY - row / 2, glass(lowEnvironment), &pass) }
         guard top > 0 else {
             state.isCollapsed = false
             return
         }
         let isTaken = under?.isTaken == true
         if !isTaken { state.isCollapsed = false }
-        if traits.background != nil || traits.showsBackground == true || under?.isHard == true {
+        if let paint = look.paint(in: environment, isNeeded: under?.isHard == true) {
             let above = around.map { min($0.outer.minY, frame.minY) } ?? frame.minY, height = frame.minY + (isTaken ? top - titleHeight : top) - above
-            page.draw(Path(CGRect(x: 0, y: 0, width: frame.width, height: height)), traits.background ?? AnyShapeStyle(Material.bar)._resolve(in: environment).paint,
-                      CGRect(x: frame.minX, y: above, width: frame.width, height: height), &pass, purpose: "bar")
+            page.draw(Path(CGRect(x: 0, y: 0, width: frame.width, height: height)), paint, CGRect(x: frame.minX, y: above, width: frame.width, height: height), &pass, purpose: "bar")
         }
         // Once its title scrolls with the page, the bar is only the row of its buttons.
         let height = isTaken ? top - titleHeight : top
@@ -199,7 +219,7 @@ import Foundation
     }
     /// The field at the end of the window, between the buttons there.
     private func showLowSearch(_ low: [BarEntry], _ frame: CGRect, _ pass: inout RenderPass) {
-        let search = traits.search!, line = frame.maxY - row / 2 - 4, glass = glass
+        let search = traits.search!, line = frame.maxY - row / 2 - 4, glass = glass(lowEnvironment)
         let index = low.firstIndex { $0.kind == .standard(.search) } ?? low.count
         let before = BarGroup.of(Array(low[..<index])).filter { $0.width > 0 }, after = BarGroup.of(Array(low[min(index + 1, low.count)...])).filter { $0.width > 0 }
         var left = frame.minX + margin + (graph.isEditingText ? 0 : environment.searchLead), right = frame.maxX - margin
@@ -216,7 +236,7 @@ import Foundation
     }
 
     private func showRow(_ size: CGSize, _ pass: inout RenderPass) {
-        let line = overhead + row / 2, glass = glass
+        let line = overhead + row / 2, glass = glass(environment)
         let whole = size.width
         var left = margin, right = whole - margin
         if let back {

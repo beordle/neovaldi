@@ -35,10 +35,12 @@ private struct UnavailableLabelStyle: LabelStyle {
 
 public struct SearchUnavailableContent {
     public struct Label: View {
-        let text: String
+        /// Nothing for what the search around it looks for.
+        let text: String?
         @Environment(\.locale) private var locale
+        @Environment(\.searchQuery) private var query
         public var body: some View {
-            let isChinese = locale.identifier.hasPrefix("zh")
+            let text = text ?? query, isChinese = locale.identifier.hasPrefix("zh")
             SwiftUI.Label(text.isEmpty ? (isChinese ? "无结果" : "No Results") : isChinese ? "“\(text)”无结果" : "No Results for “\(text)”", systemImage: "magnifyingglass")
         }
     }
@@ -50,8 +52,9 @@ public struct SearchUnavailableContent {
 }
 extension ContentUnavailableView where Label == SearchUnavailableContent.Label, Description == SearchUnavailableContent.Description, Actions == SearchUnavailableContent.Actions {
     /// For a search without results; in the content of a `searchable` view it says what was looked for.
-    @MainActor public static var search: ContentUnavailableView<SearchUnavailableContent.Label, SearchUnavailableContent.Description, SearchUnavailableContent.Actions> { search(text: "") }
-    @MainActor public static func search(text: String) -> ContentUnavailableView<Label, Description, Actions> {
+    @MainActor public static var search: ContentUnavailableView<SearchUnavailableContent.Label, SearchUnavailableContent.Description, SearchUnavailableContent.Actions> { search(nil) }
+    @MainActor public static func search(text: String) -> ContentUnavailableView<Label, Description, Actions> { search(text) }
+    @MainActor private static func search(_ text: String?) -> ContentUnavailableView<Label, Description, Actions> {
         ContentUnavailableView { SearchUnavailableContent.Label(text: text) } description: { SearchUnavailableContent.Description() } actions: { SearchUnavailableContent.Actions() }
     }
 }

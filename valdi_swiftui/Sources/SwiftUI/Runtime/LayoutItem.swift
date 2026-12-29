@@ -55,6 +55,9 @@ import Foundation
     /// Whether it is a control out of which a menu has opened: the glass of the one becomes that of the other.
     var isOpenMenu: Bool { false }
 
+    /// Its place in the tree is gone. An item that brings views along by itself unmounts them.
+    func unmount() {}
+
     /// The element of this item for one purpose. An element keeps its class, so each class is another.
     final func elementID(_ purpose: String) -> UInt32 {
         if let id = elementIDs[purpose] { return id }
@@ -76,6 +79,26 @@ struct SafeArea { var inner, outer: CGRect }
     var places: [AnyHashable: CGRect] = [:]
     /// Those that it comes to rest at, where some view says so.
     var targets: [AnyHashable] = []
+    /// How many views with an identity the one being drawn lies in, within the layout whose views are targets.
+    private var depth: Int?
+    /// Notes where a view with an identity is, and draws it.
+    func note(_ id: AnyHashable, _ place: CGRect, _ draw: () -> Void) {
+        places[id] = place
+        guard let depth else { return draw() }
+        // The outermost ones are what it rests at.
+        if depth == 0 { targets.append(id) }
+        self.depth = depth + 1
+        draw()
+        self.depth = depth
+    }
+    func collectTargets(_ draw: () -> Void) {
+        let around = depth
+        depth = 0
+        draw()
+        depth = around
+    }
+    /// Shuts the one row that stands open with its actions, as soon as another one opens.
+    var openRow: (element: UInt32, shut: () -> Void)?
     /// Views that want to know how much of them can be seen.
     var watched: [(place: CGRect, tell: (Double) -> Void)] = []
     /// The sections of a list that its index leads to.
@@ -130,7 +153,6 @@ struct RenderPass {
     override var isText: Bool { inner.isText }
     override var rowTraits: RowTraits { inner.rowTraits }
     override var isOpenMenu: Bool { inner.isOpenMenu }
-    func unmount() {}
 }
 
 /// The items of one view, stacked on each other where they are several.

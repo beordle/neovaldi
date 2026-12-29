@@ -7,7 +7,7 @@ import Foundation
     /// The rows of the list that shows them.
     func _rows(_ columns: _TableColumns<TableRowValue>) -> AnyView
 }
-extension TableRowContent where TableRowBody.TableRowValue == TableRowValue { public func _rows(_ columns: _TableColumns<TableRowValue>) -> AnyView { tableRowBody._rows(columns) } }
+extension TableRowContent where TableRowBody.TableRowValue == TableRowValue { public func _rows(_ columns: _TableColumns<TableRowValue>) -> AnyView { AnyView(PartView(part: self) { $0.tableRowBody._rows(columns) }) } }
 extension TableRowContent where TableRowBody == Never { public var tableRowBody: Never { fatalError() } }
 extension Never: TableRowContent {
     public typealias TableRowBody = Never

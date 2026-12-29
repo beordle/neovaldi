@@ -111,13 +111,13 @@ public struct PresentationAdaptation: Sendable {
 
 // MARK: Sizes
 
-@MainActor public struct PresentationSizingRoot {
-    let measure: (ProposedViewSize) -> CGSize
-    public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { measure(proposal) }
+public struct PresentationSizingRoot {
+    nonisolated(unsafe) let measure: @MainActor (ProposedViewSize) -> CGSize
+    public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { MainActor.assumeIsolated { measure(proposal) } }
 }
 public struct PresentationSizingContext {}
 /// How large a sheet is in a window that has room for more than it.
-@MainActor @preconcurrency public protocol PresentationSizing {
+public protocol PresentationSizing {
     func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize
     /// Along these it only grows.
     var _sticky: (horizontal: Bool, vertical: Bool) { get }

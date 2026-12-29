@@ -28,6 +28,11 @@ extension ContainerView {
             content = V.Content._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: environment))
         }
     }
+    override func unmount() {
+        guard isMounted else { return }
+        super.unmount()
+        item.unmount()
+    }
 }
 
 public struct HStack<Content: View>: ContainerView {

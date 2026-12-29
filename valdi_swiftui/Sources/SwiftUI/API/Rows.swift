@@ -33,6 +33,8 @@ struct RowEdit {
         /// From the edge inwards.
         let parts: [LayoutItem]
         let allowsFullSwipe: Bool
+        /// These, and further from the edge the others.
+        func and(_ others: Actions?) -> Actions { Actions(parts: parts + (others?.parts ?? []), allowsFullSwipe: allowsFullSwipe) }
     }
     var insets = Insets()
     var background: LayoutItem?
@@ -43,6 +45,8 @@ struct RowEdit {
     var value: AnyHashable?
     var isLink = false
     var edit: RowEdit?
+    /// The way to delete that every row of such a collection has, unless it has actions of its own or may not go.
+    var deletion: (() -> Actions?)?
     var isDeleteDisabled = false, isMoveDisabled = false, isSelectionDisabled = false
     var lines = Lines(), sectionLines = Lines()
     var indent: CGFloat = 0
@@ -70,14 +74,13 @@ struct RowModifier: PrimitiveModifier {
         case .insets(let insets):
             traits.insets = .init(top: traits.insets.top ?? insets.top, leading: traits.insets.leading ?? insets.leading, bottom: traits.insets.bottom ?? insets.bottom, trailing: traits.insets.trailing ?? insets.trailing)
         case .background(let view): if traits.background == nil { traits.background = side.item(view, .center, node) }
-        case .actions(let view, .leading, let isFull): if traits.leading == nil { traits.leading = actions(view, isFull) }
-        case .actions(let view, .trailing, let isFull): if traits.trailing == nil { traits.trailing = actions(view, isFull) }
+        case .actions(let view, .leading, let isFull): let own = actions(view, isFull); traits.leading = traits.leading?.and(own) ?? own
+        case .actions(let view, .trailing, let isFull): let own = actions(view, isFull); traits.trailing = traits.trailing?.and(own) ?? own
         case .tap(let tap, let value): (traits.tap, traits.value, traits.isLink) = (tap, value, true)
         case .indent(let indent): traits.indent += indent
         case .edit(let edit):
             traits.edit = edit
-            // The way to delete that every row has, unless it has actions of its own.
-            if let delete = edit.delete, traits.trailing == nil, !traits.isDeleteDisabled { traits.trailing = actions(DeleteButton(action: delete), true) }
+            if let delete = edit.delete { traits.deletion = { [unowned self] in actions(DeleteButton(action: delete), true) } }
         case .deleteDisabled(let isDisabled): traits.isDeleteDisabled = traits.isDeleteDisabled || isDisabled
         case .moveDisabled(let isDisabled): traits.isMoveDisabled = traits.isMoveDisabled || isDisabled
         case .selectionDisabled(let isDisabled): traits.isSelectionDisabled = traits.isSelectionDisabled || isDisabled

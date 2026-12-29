@@ -156,8 +156,8 @@ struct TagModifier: PrimitiveModifier, Equatable {
     override func tag() -> AnyHashable? { modifier.isImplicit ? inner.tag() ?? modifier.tag : modifier.tag }
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        if modifier.isImplicit, let scroll = pass.scroll { scroll.places.places[modifier.tag] = frame.offsetBy(dx: scroll.origin.x, dy: scroll.origin.y) }
-        inner.render(frame, proposal, &pass)
+        guard modifier.isImplicit, let scroll = pass.scroll else { return inner.render(frame, proposal, &pass) }
+        scroll.places.note(modifier.tag, frame.offsetBy(dx: scroll.origin.x, dy: scroll.origin.y)) { inner.render(frame, proposal, &pass) }
     }
 }
 
@@ -225,8 +225,8 @@ private struct IdentityModifier: PrimitiveModifier {
 @MainActor private final class IdentityItem: ModifierItem<IdentityModifier> {
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        if let scroll = pass.scroll { scroll.places.places[modifier.id] = frame.offsetBy(dx: scroll.origin.x, dy: scroll.origin.y) }
-        inner.render(frame, proposal, &pass)
+        guard let scroll = pass.scroll else { return inner.render(frame, proposal, &pass) }
+        scroll.places.note(modifier.id, frame.offsetBy(dx: scroll.origin.x, dy: scroll.origin.y)) { inner.render(frame, proposal, &pass) }
     }
 }
 

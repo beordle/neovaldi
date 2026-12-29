@@ -15,7 +15,7 @@ public struct NavigationLink<Label: View, Destination: View>: View {
     @Environment(\.columnLink) private var column
     @Environment(\.isInForm) private var isInForm
     @Environment(\.isInToolbar) private var isInToolbar
-    @Environment(\.linkIndicator) private var indicator
+    @Environment(\.navigationLinkIndicatorVisibility) private var indicator
     @Environment(\.isEnabled) private var isEnabled
     @State private var place = Place()
     private final class Place { nonisolated init() {} }
@@ -40,7 +40,7 @@ public struct NavigationLink<Label: View, Destination: View>: View {
     private func open() {
         let id = ObjectIdentifier(place)
         switch target {
-        case .value(let value?): if let stack { stack.push(value) } else { column?.select(AnyHashable(value)) }
+        case .value(let value?): if let stack { stack.push(value) } else { column?.select(value) }
         case .value: break
         case .page(let page): if let stack { stack.push(id, page) {} } else { column?.show(AnyView(page)) }
         case .bound(_, let isActive): withAnimation(.push) { isActive.wrappedValue = true }
@@ -116,8 +116,8 @@ extension NavigationLink where Destination == Never {
 }
 
 private enum LinkIndicatorKey: EnvironmentKey { static let defaultValue = Visibility.automatic }
-extension EnvironmentValues { fileprivate var linkIndicator: Visibility { get { self[LinkIndicatorKey.self] } set { self[LinkIndicatorKey.self] = newValue } } }
+extension EnvironmentValues { public internal(set) var navigationLinkIndicatorVisibility: Visibility { get { self[LinkIndicatorKey.self] } set { self[LinkIndicatorKey.self] = newValue } } }
 extension View {
     /// Whether the links in a list have an arrow at their end.
-    public func navigationLinkIndicatorVisibility(_ visibility: Visibility) -> some View { environment(\.linkIndicator, visibility) }
+    public func navigationLinkIndicatorVisibility(_ visibility: Visibility) -> some View { environment(\.navigationLinkIndicatorVisibility, visibility) }
 }

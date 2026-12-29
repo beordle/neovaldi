@@ -3,7 +3,8 @@ import Foundation
 /// What a page of a `TabView` says about its tab.
 @MainActor struct TabTraits {
     enum Look: Hashable { case chosen, usual, chosenIcon, icon }
-    var label: ((Look) -> LayoutItem)?
+    /// Its label in one of the looks, in the colors that the bar is to have.
+    var label: ((Look, ColorScheme) -> LayoutItem)?
     var badge: String?
     var role: TabRole?
     var isDisabled = false
@@ -22,9 +23,9 @@ struct TabItemModifier: PrimitiveModifier {
 @MainActor private final class TabItemItem: ModifierItem<TabItemModifier> {
     private let side = SideView()
     override var tabTraits: TabTraits {
-        TabTraits(label: { [unowned self] look in
+        TabTraits(label: { [unowned self] look, scheme in
             let color = look == .chosen || look == .chosenIcon ? AnyShapeStyle(ChosenTabStyle()) : AnyShapeStyle(Color.primary), hasTitle = look == .chosen || look == .usual
-            return side.item(TabLabelView(label: AnyView(modifier.label), hasTitle: hasTitle).foregroundStyle(color).environment(\.isOnScreen, true).environment(\.isEnabled, true), .center, node, token: look)
+            return side.item(TabLabelView(label: AnyView(modifier.label), hasTitle: hasTitle).foregroundStyle(color).environment(\.isOnScreen, true).environment(\.isEnabled, true).environment(\.colorScheme, scheme), .center, node, token: [AnyHashable(look), AnyHashable(scheme)])
         }, badge: modifier.badge ?? inner.tabTraits.badge, role: modifier.role, isDisabled: modifier.isDisabled, identifier: modifier.identifier,
            name: (modifier.label as? DefaultTabLabel)?.name(node.environment) ?? spokenText(of: modifier.label))
     }
@@ -130,6 +131,7 @@ struct TabStack<Content: View>: ContainerView {
             graph.backend.requestUpdate()
         }
     }
+    override func unmount() { accessory.unmount() }
     private var items: [LayoutItem] { node.content.items }
     private func key(_ item: LayoutItem) -> AnyHashable { item.tag() ?? AnyHashable(ObjectIdentifier(item)) }
     private var chosen: LayoutItem? { items.first { key($0) == node.view.selected } ?? items.first }
@@ -138,7 +140,10 @@ struct TabStack<Content: View>: ContainerView {
 
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         guard let chosen else { return }
-        let environment = node.environment, isAbove = environment.horizontalSizeClass == .regular, searches = !isAbove && chosen.tabTraits.role?.isSearch == true
+        let look = chosen.barTraits.looks[.tab]
+        var environment = node.environment
+        environment.colorScheme = look?.colorScheme ?? environment.colorScheme
+        let isAbove = environment.horizontalSizeClass == .regular, searches = !isAbove && chosen.tabTraits.role?.isSearch == true
         // From the edge of the window: the bar lies partly beside the safe area.
         let window = pass.safeArea?.outer ?? frame, end = isAbove ? max(window.minY, frame.minY - margin / 2) : max(window.maxY - margin, frame.maxY - margin)
         let extra = environment.tabAccessory == nil ? 0 : small + gap
@@ -164,10 +169,16 @@ struct TabStack<Content: View>: ContainerView {
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { return }
         if searches, fieldTakesBar {
             guard !graph.isEditingText, let back = items.first(where: { key($0) == last && $0 !== chosen }) ?? items.first(where: { $0 !== chosen }) else { return }
-            return circle(back, CGRect(x: frame.minX + 16, y: frame.maxY - 48, width: 44, height: 44), .icon, glass, &pass) { [unowned self] in choose(key(back)) }
+            return circle(back, CGRect(x: frame.minX + 16, y: frame.maxY - 48, width: 44, height: 44), .icon, glass, environment, &pass) { [unowned self] in choose(key(back)) }
         }
         if !searches { last = key(chosen) }
         guard taken > 0 else { return }
+        if let paint = look?.paint(in: environment) {
+            // Behind the bar and what is beside the safe area there, from edge to edge.
+            let place = isAbove ? CGRect(x: window.minX, y: window.minY, width: window.width, height: frame.minY + taken - window.minY)
+                : CGRect(x: window.minX, y: frame.maxY - taken, width: window.width, height: max(window.maxY, frame.maxY) - frame.maxY + taken)
+            draw(Path(CGRect(origin: .zero, size: place.size)), paint, place, &pass, purpose: "bar")
+        }
 
         let search = isAbove ? nil : items.first { $0.tabTraits.role?.isSearch == true }, tabs = items.filter { $0 !== search }, isSmall = node.view.bar.isSmall && !isAbove && node.view.bar.direction != 0
         let line = isAbove ? frame.minY + margin / 4 + height / 2 : end - (isSmall ? small : height) / 2
@@ -175,22 +186,22 @@ struct TabStack<Content: View>: ContainerView {
         if let search {
             let side = isSmall ? small : height
             right -= side
-            circle(search, CGRect(x: right, y: line - side / 2, width: side, height: side), search === chosen ? .chosenIcon : .icon, glass, &pass) { [unowned self] in choose(key(search)) }
+            circle(search, CGRect(x: right, y: line - side / 2, width: side, height: side), search === chosen ? .chosenIcon : .icon, glass, environment, &pass) { [unowned self] in choose(key(search)) }
             right -= gap
         }
         if isSmall {
-            circle(chosen === search ? tabs.first ?? chosen : chosen, CGRect(x: left, y: line - small / 2, width: small, height: small), .chosenIcon, glass, &pass) { [unowned self] in node.view.bar.set(false) }
+            circle(chosen === search ? tabs.first ?? chosen : chosen, CGRect(x: left, y: line - small / 2, width: small, height: small), .chosenIcon, glass, environment, &pass) { [unowned self] in node.view.bar.set(false) }
             left += small + gap
         } else if !tabs.isEmpty {
             let width = min(each * CGFloat(tabs.count), right - left)
-            drawBar(tabs, chosen, CGRect(x: search == nil ? frame.midX - width / 2 : left, y: line - height / 2, width: width, height: height), glass, &pass)
+            drawBar(tabs, chosen, CGRect(x: search == nil ? frame.midX - width / 2 : left, y: line - height / 2, width: width, height: height), glass, environment, &pass)
         }
         if let view = environment.tabAccessory {
             let width = min(frame.width - 2 * margin, 560)
             let place = isSmall ? CGRect(x: left, y: line - small / 2, width: right - left, height: small) : CGRect(x: frame.midX - width / 2, y: (isAbove ? frame.maxY : line - height / 2) - gap - small, width: width, height: small)
             pass.add(elementID("accessory"), "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(small / 2)), "squircleN": .number(4), "slowClipping": .bool(true)]) { $1 }, handlers: ["onTap": { _ in }]) { [unowned self] in
                 let placement = isSmall ? TabViewBottomAccessoryPlacement.inline : .expanded, offered = ProposedViewSize(place.size)
-                let item = accessory.item(view.environment(\.tabViewBottomAccessoryPlacement, placement).environment(\.isInTabs, false), .center, node, token: placement), size = item.measure(offered)
+                let item = accessory.item(view.environment(\.tabViewBottomAccessoryPlacement, placement).environment(\.isInTabs, false).environment(\.colorScheme, environment.colorScheme), .center, node, token: [AnyHashable(placement), AnyHashable(environment.colorScheme)]), size = item.measure(offered)
                 item.render(CGRect(x: (place.width - size.width) / 2, y: (small - size.height) / 2, width: size.width, height: size.height), offered, &$0)
             }
         }
@@ -199,19 +210,37 @@ struct TabStack<Content: View>: ContainerView {
         guard value != chosen.map(key) else { return }
         withAnimation(.snappy(duration: 0.3)) { node.view.select(value) }
     }
-    /// One tab on a pane of its own.
-    private func circle(_ item: LayoutItem, _ place: CGRect, _ look: TabTraits.Look, _ glass: GlassPaint, _ pass: inout RenderPass, act: @escaping () -> Void) {
-        let label = item.tabTraits.label
-        var attributes: [String: AttributeValue] = ["borderRadius": .number(Double(place.height / 2)), "squircleN": .number(2), "accessibilityCategory": .string("button"), "accessibilityStateSelected": .bool(look == .chosenIcon)]
+    /// What a tab does and tells, wherever it is drawn; and its label in the middle of `size`, with its badge.
+    private func show(_ item: LayoutItem, _ look: TabTraits.Look, _ purpose: String, _ elementClass: String, _ place: CGRect, _ around: [String: AttributeValue], _ environment: EnvironmentValues, _ pass: inout RenderPass, act: @escaping () -> Void) {
+        let traits = item.tabTraits, isIcon = look == .icon || look == .chosenIcon
+        var attributes = around
+        attributes["accessibilityCategory"] = .string("button")
+        attributes["accessibilityStateSelected"] = .bool(look == .chosen || look == .chosenIcon)
+        if let identifier = traits.identifier { attributes["accessibilityId"] = .string(identifier) }
+        if traits.isDisabled { attributes.merge(["opacity": .number(0.35), "accessibilityStateDisabled": .bool(true)]) { $1 } }
         // Its title is not drawn, but told.
-        if let name = item.tabTraits.name { attributes["accessibilityLabel"] = .string(name) }
-        pass.add(item.elementID("tab pane"), "LiquidGlassView", place, glass.attributes.merging(attributes) { $1 }, handlers: ["onTap": { _ in act() }]) {
-            let offered = ProposedViewSize(place.size), label = label?(look), size = label?.measure(offered) ?? .zero
-            label?.render(CGRect(x: (place.width - size.width) / 2, y: (place.height - size.height) / 2, width: size.width, height: size.height), offered, &$0)
+        if isIcon, let name = traits.name { attributes["accessibilityLabel"] = .string(name) }
+        pass.add(item.elementID(purpose), elementClass, place, attributes, 
+                 // On a pane of its own nothing goes through to the page behind it.
+                 handlers: !traits.isDisabled ? ["onTap": { _ in act() }] : isIcon ? ["onTap": { _ in }] : [:]) { tab in
+            let offered = ProposedViewSize(width: isIcon ? place.width : place.width - 4, height: place.height), label = traits.label?(look, environment.colorScheme), size = label?.measure(offered) ?? .zero
+            label?.render(CGRect(x: (place.width - size.width) / 2, y: (place.height - size.height) / 2, width: size.width, height: size.height), offered, &tab)
+            guard let badge = traits.badge else { return }
+            let font = Font.system(size: 11, weight: .semibold).attribute, text = graph.backend.measureText(badge, font: font, maxWidth: nil, maxLines: 1, letterSpacing: 0).size
+            let pill = CGRect(x: place.width / 2 + 6, y: 5, width: max(text.width + 8, 17), height: 17)
+            tab.add(item.elementID("badge"), "view", pill, ["background": .string(Color.red.resolved(in: environment).css), "borderRadius": .number(8.5), "squircleN": .number(2)]) {
+                $0.add(item.elementID("badge text"), "label", CGRect(x: (pill.width - text.width) / 2, y: (17 - text.height) / 2, width: text.width, height: text.height),
+                       ["value": .string(badge), "font": .string(font), "color": .string("white"), "numberOfLines": .number(1)])
+            }
         }
+        if let last = pass.elements.last, last.attributes["accessibilityLabel"] == nil, let name = last.controlName { pass.elements[pass.elements.count - 1].attributes["accessibilityLabel"] = .string(name) }
     }
-    private func drawBar(_ items: [LayoutItem], _ chosen: LayoutItem, _ bar: CGRect, _ glass: GlassPaint, _ pass: inout RenderPass) {
-        let environment = node.environment, one = (bar.width - 2 * (inset + reach)) / CGFloat(items.count)
+    /// One tab on a pane of its own.
+    private func circle(_ item: LayoutItem, _ place: CGRect, _ look: TabTraits.Look, _ glass: GlassPaint, _ environment: EnvironmentValues, _ pass: inout RenderPass, act: @escaping () -> Void) {
+        show(item, look, "tab pane", "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(place.height / 2)), "squircleN": .number(2)]) { $1 }, environment, &pass, act: act)
+    }
+    private func drawBar(_ items: [LayoutItem], _ chosen: LayoutItem, _ bar: CGRect, _ glass: GlassPaint, _ environment: EnvironmentValues, _ pass: inout RenderPass) {
+        let one = (bar.width - 2 * (inset + reach)) / CGFloat(items.count)
         pass.add(elementID("tabs"), "LiquidGlassView", bar, glass.attributes.merging(["borderRadius": .number(Double(height / 2)), "squircleN": .number(4), "accessibilityCategory": .string("tab-list")]) { a, _ in a },
                  // What lies between the tabs is the bar's, not the page's behind it.
                  handlers: ["onTap": { _ in }]) { inside in
@@ -221,24 +250,8 @@ struct TabStack<Content: View>: ContainerView {
                 ])
             }
             for (index, item) in items.enumerated() {
-                let traits = item.tabTraits, value = key(item), place = CGRect(x: inset + reach + CGFloat(index) * one, y: 0, width: one, height: height)
-                var attributes: [String: AttributeValue] = ["accessibilityCategory": .string("button"), "accessibilityStateSelected": .bool(item === chosen)]
-                if let identifier = traits.identifier { attributes["accessibilityId"] = .string(identifier) }
-                if traits.isDisabled { attributes.merge(["opacity": .number(0.35), "accessibilityStateDisabled": .bool(true)]) { $1 } }
-                inside.add(item.elementID("tab"), "view", place, attributes, handlers: traits.isDisabled ? [:] : ["onTap": { [unowned self] _ in choose(value) }]) { tab in
-                    let offered = ProposedViewSize(width: one - 4, height: height), label = traits.label?(item === chosen ? .chosen : .usual), size = label?.measure(offered) ?? .zero
-                    label?.render(CGRect(x: (one - size.width) / 2, y: (height - size.height) / 2, width: size.width, height: size.height), offered, &tab)
-                    guard let badge = traits.badge else { return }
-                    let font = Font.system(size: 11, weight: .semibold).attribute, text = graph.backend.measureText(badge, font: font, maxWidth: nil, maxLines: 1, letterSpacing: 0).size
-                    let pill = CGRect(x: one / 2 + 6, y: 5, width: max(text.width + 8, 17), height: 17)
-                    tab.add(item.elementID("badge"), "view", pill, ["background": .string(Color.red.resolved(in: environment).css), "borderRadius": .number(8.5), "squircleN": .number(2)]) {
-                        $0.add(item.elementID("badge text"), "label", CGRect(x: (pill.width - text.width) / 2, y: (17 - text.height) / 2, width: text.width, height: text.height),
-                               ["value": .string(badge), "font": .string(font), "color": .string("white"), "numberOfLines": .number(1)])
-                    }
-                }
-                if inside.elements.last?.attributes["accessibilityLabel"] == nil, let name = inside.elements.last?.controlName {
-                    inside.elements[inside.elements.count - 1].attributes["accessibilityLabel"] = .string(name)
-                }
+                let value = key(item), place = CGRect(x: inset + reach + CGFloat(index) * one, y: 0, width: one, height: height)
+                show(item, item === chosen ? .chosen : .usual, "tab", "view", place, [:], environment, &inside) { [unowned self] in choose(value) }
             }
         }
     }
