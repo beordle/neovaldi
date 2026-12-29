@@ -7,10 +7,10 @@ import Testing
 private final class Store: ObservableObject { @Published var name = "one"; init(_ name: String = "one") { self.name = name } }
 @Observable private final class Seen { var name = "seen" }
 
-private struct TitleKey: FocusedValueKey { typealias Value = String }
+struct TitleKey: FocusedValueKey { typealias Value = String }
 private struct TextKey: FocusedValueKey { typealias Value = Binding<String> }
 extension FocusedValues {
-    fileprivate var title: String? { get { self[TitleKey.self] } set { self[TitleKey.self] = newValue } }
+    var title: String? { get { self[TitleKey.self] } set { self[TitleKey.self] = newValue } }
     fileprivate var typed: Binding<String>? { get { self[TextKey.self] } set { self[TextKey.self] = newValue } }
 }
 

@@ -228,5 +228,6 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         let actions = afterUpdate
         afterUpdate = []
         actions.forEach { $0() }
+        focusedContents.settle()
     }
 }

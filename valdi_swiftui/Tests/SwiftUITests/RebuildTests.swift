@@ -13,6 +13,14 @@ import Testing
         var isWide = false; var isForm = false; var isEnabled = true; var showsSheet = false; var showsAlert = false; var isOpen = false
         var last = 2
         var tab = 0; var search = ""; var page: Int?; var isPlain = false; var showsCover = false; var hidesBar = false
+        let named = Named()
+    }
+    final class Named: ObservableObject { @Published var name = "" }
+    /// What the rest of the window says, and an object that both are given.
+    struct Said: View {
+        @FocusedValue(\.title) var title
+        @EnvironmentObject var named: Named
+        var body: some View { Text(verbatim: "\(title ?? "none") \(named.name)").labelStyle(.titleAndIcon) }
     }
     struct RowView: View {
         @Binding var row: Model.Row
@@ -25,6 +33,9 @@ import Testing
             HStack {
                 if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint) }
                 Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
+                    .draggable(row.name).dropDestination(for: String.self) { _, _ in }.focusedSceneValue(\.title, row.name)
+                (Text("**\(row.name)** [link](a:\(row.id))") + Text(verbatim: "!").foregroundColor(row.isOn ? .red : nil)).lineLimit(row.level > 0.5 ? 1 : nil)
+                    .accessibilityHint(Text(verbatim: row.name), isEnabled: row.isOn).accessibilityAddTraits(row.level > 0.5 ? .isHeader : []).accessibilityHidden(row.level < 0.2)
                 Spacer()
                 Toggle("", isOn: $row.isOn).frame(width: 60).accessibilityIdentifier("on \(row.id)").accessibilityValue(row.name)
                 if row.level > 0.5 { ProgressView(value: row.level).frame(width: 40) }
@@ -76,6 +87,8 @@ import Testing
                         .frame(maxWidth: model.isWide ? .infinity : nil).background(model.isWide ? Color.red : .blue, in: .rect(cornerRadius: 9))
                 }
             }
+            .overlay(alignment: .bottomTrailing) { Said().textCase(model.isWide ? .uppercase : nil).accessibilityChildren { if model.isOpen { Text(verbatim: model.title) } } }
+            .environmentObject(model.named).multilineTextAlignment(model.isWide ? .trailing : .leading)
             .disabled(!model.isEnabled)
             .sheet(isPresented: $model.showsSheet) { Form { ForEach(model.rows) { LabeledContent($0.name, value: "\($0.id)") } }.presentationDetents([.medium, .large]) }
             .alert(model.title, isPresented: $model.showsAlert) { Button("go", role: .destructive) {} }
@@ -84,7 +97,7 @@ import Testing
 
     static func change(_ model: Model, _ random: inout some RandomNumberGenerator) {
         let index = model.rows.indices.randomElement(using: &random)
-        switch Int.random(in: 0..<23, using: &random) {
+        switch Int.random(in: 0..<24, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -106,6 +119,7 @@ import Testing
         case 18: model.hidesBar.toggle()
         case 19: model.showsCover.toggle(); (model.showsSheet, model.showsAlert) = (false, false)
         case 20, 21: model.tab = 1
+        case 22: model.named.name += "n"
         case 14: model.isOpen.toggle()
         default: model.rows.reverse(); model.isOpen.toggle()
         }

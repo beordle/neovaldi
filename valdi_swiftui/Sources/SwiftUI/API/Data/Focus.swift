@@ -80,12 +80,32 @@ public struct FocusedValues {
 
     var values: FocusedValues {
         _ = version.read()
-        var values = FocusedValues(), around: Set<ObjectIdentifier> = [], node = focused
-        while let there = node { around.insert(ObjectIdentifier(there)); node = there.parent }
-        // What the focused view says goes before what the window says, and of either what is said farther in.
-        let order = entries.values.filter { $0.node?.environment.isOnScreen == true }.sorted { ($0.isForWindow ? 0 : 1, $0.node?.depth ?? 0) < ($1.isForWindow ? 0 : 1, $1.node?.depth ?? 0) }
-        for entry in order where entry.isForWindow || entry.node.map({ around.contains(ObjectIdentifier($0)) }) == true { entry.write(&values) }
+        let order = order
+        lastOrder = order.map { ObjectIdentifier($0.node) }
+        var values = FocusedValues()
+        for (_, entry) in order { entry.write(&values) }
         return values
+    }
+    /// Which ones were heard, by those who read the values last.
+    private var lastOrder: [ObjectIdentifier]?
+    /// Views may change places, come and go without what they say changing.
+    func settle() { if let lastOrder, lastOrder != order.map({ ObjectIdentifier($0.node) }) { changed() } }
+
+    /// Those that are heard. Of several that say the same, the last counts: what the focused view says goes before what the
+    /// window says, and otherwise what comes later in the tree, thus also farther in.
+    private var order: [(node: _ViewNode, entry: Entry)] {
+        guard !entries.isEmpty else { return [] }
+        var around: Set<ObjectIdentifier> = [], node = focused
+        while let there = node { around.insert(ObjectIdentifier(there)); node = there.parent }
+        var heard: [(node: _ViewNode, entry: Entry, place: [Int])] = []
+        for entry in entries.values {
+            guard let node = entry.node, node.environment.isOnScreen, entry.isForWindow || around.contains(ObjectIdentifier(node)) else { continue }
+            var place: [Int] = [], child = node
+            while let parent = child.parent { place.append(parent.children.firstIndex { $0 === child } ?? .max); child = parent }
+            place.append(entry.isForWindow ? 0 : 1)
+            heard.append((node, entry, place.reversed()))
+        }
+        return heard.sorted { $0.place.lexicographicallyPrecedes($1.place) }.map { ($0.node, $0.entry) }
     }
 }
 
