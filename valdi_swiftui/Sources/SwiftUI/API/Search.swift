@@ -85,6 +85,38 @@ extension EnvironmentValues {
     var isInTabs: Bool { get { self[IsInTabsKey.self] } set { self[IsInTabsKey.self] = newValue } }
 }
 
+/// The rows that a search proposes, for whoever asks whether there are any.
+@MainActor private final class Proposals {
+    fileprivate weak var node: _ViewNode?
+    nonisolated init() {}
+    var isEmpty: Bool {
+        !(node?.items ?? []).contains { item in
+            guard let section = (item.bare as? SectionItem)?.read() else { return true }
+            return !(section.header.isEmpty && section.rows.isEmpty && section.footer.isEmpty)
+        }
+    }
+}
+private struct ProposedRows<Content: View>: View {
+    let content: Content
+    let proposals: Proposals
+    var body: Never { fatalError() }
+    static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { ProposedRowsNode(view, context) }
+}
+private final class ProposedRowsNode<Content: View>: _TypedNode<ProposedRows<Content>> {
+    private var content: _TypedNode<Content>!
+    override init(_ view: ProposedRows<Content>, _ context: _NodeContext) {
+        super.init(view, context)
+        graph.evaluate(self)
+    }
+    override var items: [LayoutItem] { content.items }
+    override var pieces: [Piece] { own(content.pieces) }
+    override var children: [_ViewNode] { [content].compactMap { $0 } }
+    override func evaluate() {
+        view.proposals.node = self
+        if let content { content.update(view.content, environment) } else { content = Content._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: environment)) }
+    }
+}
+
 /// The tokens of a field, and those that it suggests.
 private struct Tokens {
     struct Token: Identifiable { let id: AnyHashable; let view: AnyView; let act: () -> Void }
@@ -99,6 +131,7 @@ private struct Searchable: ViewModifier {
     @State private var own = false
     @State private var isDone = false
     @State private var slot = SearchSlot()
+    @State private var proposals = Proposals()
     @FocusState private var isFocused: Bool
     @Environment(\.searchSettings) private var settings
     @Environment(\.stack) private var stack
@@ -110,7 +143,7 @@ private struct Searchable: ViewModifier {
     func body(content: Content) -> some View {
         let isPresented = given ?? $own, tokens = tokens(), isSearching = isPresented.wrappedValue
         let close = { withAnimation(.snappy(duration: 0.3)) { (text.wrappedValue, isPresented.wrappedValue, isFocused) = ("", false, false) } }
-        let field = SearchField(text: text, prompt: prompt, tokens: tokens.shown, isSearching: isSearching, isFocused: $isFocused, close: close)
+        let field = SearchField(text: text, prompt: prompt, tokens: tokens.shown, isSearching: isSearching, isFocused: $isFocused, close: close).onSubmit(of: .search) { isDone = true }
         let showsScopes = isSearching && settings.scopes.map { $0.activation.when == .presented || !text.wrappedValue.isEmpty } == true
         let suggests = isSearching && !isDone && !settings.hidesSuggestions && (settings.suggestions != nil || !tokens.suggested.isEmpty)
         content.modifier(EnvironmentModifier(value: (isSearching, text.wrappedValue)) { values, state in
@@ -119,7 +152,7 @@ private struct Searchable: ViewModifier {
             values.searchSettings = SearchSettings()
             values.searchSlot = values.stack == nil ? slot : nil
         })
-        .modifier(SearchModifier(place: placement.place, isSearching: isSearching, keepsBar: settings.keepsBar, isMinimized: settings.isMinimized && !isSearching, hasScopes: showsScopes, isInStack: stack != nil, slot: slot,
+        .modifier(SearchModifier(place: placement.place, isSearching: isSearching, keepsBar: settings.keepsBar, isMinimized: settings.isMinimized && !isSearching, hasScopes: showsScopes, isInStack: stack != nil, slot: slot, proposals: proposals,
                                  suggestions: suggests ? AnyView(suggestions(tokens.suggested)) : nil) { onGlass in
             AnyView(VStack(spacing: 0) {
                 field.environment(\.searchIsOnGlass, onGlass)
@@ -143,11 +176,13 @@ private struct Searchable: ViewModifier {
         .onChange(of: text.wrappedValue) { _, _ in if isDone, isFocused { isDone = false } }
         .onAppear { if isSearching { isFocused = true } }
     }
-    /// Over what is searched, as long as the user has not chosen one.
+    /// Over what is searched, as long as there are any and the user has neither chosen one nor searched for what is typed.
     private func suggestions(_ tokens: [Tokens.Token]) -> some View {
         List {
-            ForEach(tokens) { token in Button { token.act(); text.wrappedValue = "" } label: { token.view.frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.plain) }
-            if let suggestions = settings.suggestions { suggestions }
+            ProposedRows(content: Group {
+                ForEach(tokens) { token in Button { token.act(); text.wrappedValue = "" } label: { token.view.frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(.plain) }
+                if let suggestions = settings.suggestions { suggestions }
+            }, proposals: proposals)
         }
         .listStyle(.plain).environment(\.searchSuggestionsPlacement, .content).environment(\.completeSearch) { text.wrappedValue = $0; isDone = true; isFocused = false }
     }
@@ -160,6 +195,7 @@ private struct SearchModifier: PrimitiveModifier {
     let place: SearchFieldPlacement.Place
     let isSearching, keepsBar, isMinimized, hasScopes, isInStack: Bool
     let slot: SearchSlot
+    let proposals: Proposals
     let suggestions: AnyView?
     nonisolated(unsafe) let field: @MainActor (Bool) -> AnyView
     let open: () -> Void
@@ -178,7 +214,12 @@ private struct SearchModifier: PrimitiveModifier {
         }
     }
     private var height: CGFloat { isInBar ? 0 : SearchTraits.height + (modifier.hasScopes ? 44 : 0) }
-    private var suggestions: LayoutItem? { modifier.suggestions.map { hints.item($0, .center, node) } }
+    private var suggestions: LayoutItem? {
+        guard let view = modifier.suggestions else { return nil }
+        // How many there are is known once they are made.
+        let item = hints.item(view, .center, node)
+        return modifier.proposals.isEmpty ? nil : item
+    }
     override var barTraits: BarTraits {
         var traits = inner.barTraits
         if modifier.isInStack { traits.search = search }

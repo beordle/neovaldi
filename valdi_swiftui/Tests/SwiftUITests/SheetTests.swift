@@ -55,6 +55,35 @@ import Testing
         drag(flicked, 30, speed: 3000)
         #expect(flicked.texts == ["page false"])
     }
+    /// What a sheet is to be like is said by what is in it, however far inside.
+    @Test func aSheetHearsWhatAPageInItsStackSays() {
+        func top<V: View>(@ViewBuilder _ sheet: @escaping () -> V) -> CGFloat {
+            Screen(Self.phone) { Text(verbatim: "page").sheet(isPresented: .constant(true), content: sheet) }.all.first { $0.attributes["accessibilityCategory"] as? String == "dialog" }!.place.minY
+        }
+        #expect(top { NavigationStack { Text(verbatim: "sheet").presentationDetents([.height(200)]) } } == 600)
+        #expect(top { VStack { Text(verbatim: "sheet"); Text(verbatim: "more").presentationDetents([.height(200)]) } } == 600)
+        // The page that shows goes before the one under it.
+        #expect(top { NavigationStack(path: .constant([1])) { Text(verbatim: "root").presentationDetents([.medium]).navigationDestination(for: Int.self) { _ in Text(verbatim: "sheet").presentationDetents([.height(200)]) } } } == 600)
+        #expect(top { NavigationStack(path: .constant([1])) { Text(verbatim: "root").presentationDetents([.height(200)]).navigationDestination(for: Int.self) { _ in Text(verbatim: "sheet") } } } == 600)
+
+        struct Page: View {
+            @State var shows = true
+            var body: some View { Text(verbatim: "page \(shows)").sheet(isPresented: $shows) { NavigationStack { Text(verbatim: "sheet").presentationDetents([.medium]).interactiveDismissDisabled() } } }
+        }
+        let held = Screen(Self.phone) { Page() }
+        drag(held, 300)
+        #expect(held.texts.contains("page true"))
+
+        let dark = Screen(Self.phone) { NavigationStack { Text(verbatim: "page").preferredColorScheme(.dark) } }
+        #expect(dark.all[0].attributes["background"] as? String == Color.black.resolved(in: EnvironmentValues()).css)
+    }
+    @Test func aSheetOfAToolbarButtonIsNoPartOfTheBar() {
+        struct Inside: View { @Environment(\.colorScheme) var scheme; var body: some View { VStack { Label("Name", systemImage: "tag"); Text(verbatim: "dark \(scheme == .dark)") } } }
+        let screen = Screen(Self.phone) {
+            NavigationStack { Color.red.toolbar { ToolbarItem { Button("add") {}.sheet(isPresented: .constant(true)) { Inside() } } }.toolbarColorScheme(.dark, for: .navigationBar) }
+        }
+        #expect(screen.texts.contains("Name") && screen.texts.contains("dark false"))
+    }
     @Test func whatIsBehindASheetMayStayInReach() {
         struct Page: View {
             @State var count = 0

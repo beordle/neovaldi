@@ -17,8 +17,7 @@ public struct NavigationLink<Label: View, Destination: View>: View {
     @Environment(\.isInBar) private var isInBar
     @Environment(\.navigationLinkIndicatorVisibility) private var indicator
     @Environment(\.isEnabled) private var isEnabled
-    @State private var place = Place()
-    private final class Place { nonisolated init() {} }
+    @State private var place = LinkPlace()
 
     public var body: some View {
         let _ = follow()
@@ -38,24 +37,22 @@ public struct NavigationLink<Label: View, Destination: View>: View {
         return true
     }
     private func open() {
-        let id = ObjectIdentifier(place)
         switch target {
         case .value(let value?): if let stack { stack.push(value) } else { column?.select(value) }
         case .value: break
-        case .page(let page): if let stack { stack.push(id, page) {} } else { column?.show(AnyView(page)) }
+        case .page(let page): if let stack { stack.push(place, page) {} } else { column?.show(AnyView(page)) }
         case .bound(_, let isActive): withAnimation(.push) { isActive.wrappedValue = true }
         }
     }
     /// A page that is open is that of the link as it is now.
     private func follow() {
         guard let stack else { return }
-        let id = ObjectIdentifier(place)
         switch target {
         case .value: break
-        case .page(let page): stack.update(id, page) {}
+        case .page(let page): stack.update(place, page) {}
         case .bound(let page, let isActive):
             let gone = { isActive.wrappedValue = false }
-            if !isActive.wrappedValue { stack.pop(id) } else if stack.isPushed(id) { stack.update(id, page, gone: gone) } else { stack.push(id, page, gone: gone) }
+            if !isActive.wrappedValue { stack.pop(place) } else if stack.isPushed(place) { stack.update(place, page, gone: gone) } else { stack.push(place, page, gone: gone) }
         }
     }
 }

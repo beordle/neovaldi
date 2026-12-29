@@ -302,6 +302,47 @@ import Testing
         #expect(String(left.format(Self.start).characters).hasPrefix("17"))
     }
 
+    /// Between now and the moment that it names, a text says the same: what is new is never late.
+    @Test func anOffsetSaysWhenItChanges() {
+        let english = Locale(identifier: "en_US")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let withSeconds: Set<Date.ComponentsFormatStyle.Field> = [.year, .month, .day, .hour, .minute, .second], without: Set<Date.ComponentsFormatStyle.Field> = [.hour, .minute]
+        for allowed in [withSeconds, without] {
+            for count in 1...2 {
+                for start in [-86_401, -86_400, -3601.5, -3600, -90, -61, -60, -2.5, 0, 59.5, 3599] as [TimeInterval] {
+                    let offset = DateOffsetText(anchor: Self.start, allowed: allowed, count: count, isWide: false, sign: .never)
+                    var now = Self.start + start
+                    for _ in 0..<5 {
+                        let (text, next) = offset.reading(at: now, english, calendar)
+                        guard let next, next > now else { Issue.record("Nothing comes after \(now.timeIntervalSince(Self.start))"); break }
+                        // It names a moment a little after the change.
+                        for part in [0.1, 0.5, 1] where next.timeIntervalSince(now) > 0.01 {
+                            let then = now + (next.timeIntervalSince(now) - 0.003) * part
+                            #expect(offset.text(at: then, english, calendar) == String(text.characters), "\(count) units, \(then.timeIntervalSince(Self.start))")
+                        }
+                        now = next
+                    }
+                }
+            }
+        }
+        let left = SystemFormatStyle.DateOffset(to: Self.start), hour = Self.start - 3600
+        #expect(left.discreteInput(after: hour).map { $0.timeIntervalSince(hour) < 1.1 } == true)
+    }
+
+    @Test func aNameGoesOnWithTheTime() async {
+        let (now, wait) = (WallClock.now, WallClock.wait)
+        defer { (WallClock.now, WallClock.wait) = (now, wait) }
+        nonisolated(unsafe) var time = Self.start
+        WallClock.now = { time }
+        WallClock.wait = { time += $0 }
+        let screen = Screen { Toggle(isOn: .constant(true)) { Text(timerInterval: Self.start...Self.start + 3) } }
+        func name() -> String? { screen.all.first { $0.attributes["accessibilityCategory"] as? String == "checkbox" }?.attributes["accessibilityLabel"] as? String }
+        #expect(name() == "0:03")
+        for _ in 0..<200 where name() != "0:00" { await Task.yield(); screen.session.update() }
+        #expect(name() == "0:00")
+    }
+
     @Test func aTextThatShowsTheTimeGoesOn() async throws {
         let (now, wait) = (WallClock.now, WallClock.wait)
         defer { (WallClock.now, WallClock.wait) = (now, wait) }

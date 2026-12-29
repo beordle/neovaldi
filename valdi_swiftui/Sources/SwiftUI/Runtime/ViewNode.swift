@@ -132,18 +132,20 @@ import Foundation
     /// Told when something in a child was evaluated without this.
     func childChanged(_ child: _ViewNode) {}
 
-    /// Counts the times that this read what the app's code reads.
-    private var readings = 0
+    private let readings = Readings()
     /// Runs code of the app's. What it reads of objects is what this node depends on; what the views in it read is theirs.
     final func reading<T>(adds: Bool = false, _ body: () -> T) -> T {
-        if !adds { readings += 1 }
-        let number = readings
+        if !adds { readings.end() }
+        let number = readings.number
         // Told of every change and not only of the first: each may be another step.
-        return withObservationTracking(body, willSet: { [weak self, weak graph] tracking in
+        return withObservationTracking({ () -> T in
+            readings.note()
+            return body()
+        }, willSet: { [weak self, weak graph] tracking in
             // On the main actor, as all of the app's models are.
             MainActor.assumeIsolated {
-                guard let self, let graph, self.isMounted, self.readings == number else { return tracking.cancel() }
-                graph.invalidate(self, isLive: true)
+                guard let self, let graph, self.isMounted, self.readings.number == number else { return tracking.cancel() }
+                if !Readings.isEnding { graph.invalidate(self, isLive: true) }
             }
         })
     }
@@ -151,6 +153,7 @@ import Foundation
     func unmount() {
         guard isMounted else { return }
         isMounted = false
+        readings.end()
         partStorage?.unmount()
         children.forEach { $0.unmount() }
         sides.values.forEach { $0.unmount() }
@@ -159,6 +162,22 @@ import Foundation
     func scoped(_ outer: Transaction) -> Transaction { outer }
     /// The same, from what goes along with the change as a whole.
     var transactionInside: Transaction { scoped(graph.transaction(for: self)) }
+}
+
+/// Counts the times that a node read what the app's code reads. Each reading depends on the count as well: objects hold on to who read
+/// them until they are told to let go, and with the next reading all those of the last one are.
+private final class Readings: Observable {
+    private let registrar = ObservationRegistrar()
+    private(set) var number = 0
+    /// Whether one is ending. Another that it was made in the middle of hears of that too, and goes on.
+    nonisolated(unsafe) private(set) static var isEnding = false
+    func note() { registrar.access(self, keyPath: \.number) }
+    func end() {
+        number += 1
+        Self.isEnding = true
+        defer { Self.isEnding = false }
+        registrar.withMutation(of: self, keyPath: \.number) {}
+    }
 }
 
 @MainActor open class _TypedNode<V: View>: _ViewNode {

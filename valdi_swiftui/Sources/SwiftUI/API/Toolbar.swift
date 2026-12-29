@@ -37,6 +37,11 @@ public struct _ToolbarEntry {
     var hasPane = true
     /// The button that a split view adds, which can be taken away.
     var isSidebarToggle = false
+    /// Which branches, elements and places it came through: by these it stays what it is while others come and go.
+    var path: [AnyHashable] = []
+}
+extension [_ToolbarEntry] {
+    fileprivate func under(_ id: AnyHashable) -> [_ToolbarEntry] { map { var entry = $0; entry.path.insert(id, at: 0); return entry } }
 }
 @MainActor @preconcurrency public protocol ToolbarContent {
     associatedtype Body: ToolbarContent
@@ -73,7 +78,7 @@ public struct LabeledToolbarItemGroupContent<Content: View, Label: View>: View {
     nonisolated(unsafe) let content: Content
     nonisolated(unsafe) let label: Label
     nonisolated init(content: Content, label: Label) { (self.content, self.label) = (content, label) }
-    public var body: some View { ControlGroupLike(content: content, name: plainText(of: label) ?? nil) }
+    public var body: some View { Named(label) { ControlGroupLike(content: content, name: $0) } }
 }
 private struct ControlGroupLike<Content: View>: View {
     let content: Content
@@ -133,8 +138,8 @@ extension Optional: ToolbarContent where Wrapped: ToolbarContent { public var _e
 extension _ConditionalContent: ToolbarContent where TrueContent: ToolbarContent, FalseContent: ToolbarContent {
     public var _entries: [_ToolbarEntry] {
         switch storage {
-        case .yes(let content): PartStorage.within(true) { content._entries }
-        case .no(let content): PartStorage.within(false) { content._entries }
+        case .yes(let content): PartStorage.within(true) { content._entries }.under(true)
+        case .no(let content): PartStorage.within(false) { content._entries }.under(false)
         }
     }
 }
@@ -145,7 +150,7 @@ extension Group: ToolbarContent where Content: ToolbarContent {
 extension ForEach: ToolbarContent where Content: ToolbarContent {
     nonisolated public init(_ data: Data, @ToolbarContentBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, content: content) { $0.id } }
     nonisolated public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ToolbarContentBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, content: content) { $0[keyPath: id] } }
-    public var _entries: [_ToolbarEntry] { data.flatMap { element in PartStorage.within(id(element)) { content(element)._entries } } }
+    public var _entries: [_ToolbarEntry] { data.flatMap { element in PartStorage.within(id(element)) { content(element)._entries }.under(id(element)) } }
 }
 @resultBuilder @MainActor public struct ToolbarContentBuilder {
     public static func buildExpression<Content: ToolbarContent>(_ content: Content) -> Content { content }
@@ -155,7 +160,7 @@ extension ForEach: ToolbarContent where Content: ToolbarContent {
         _ToolbarContents {
             var entries: [_ToolbarEntry] = [], index = 0
             for part in repeat each content {
-                entries += PartStorage.within(index) { part._entries }
+                entries += PartStorage.within(index) { part._entries }.under(index)
                 index += 1
             }
             return entries

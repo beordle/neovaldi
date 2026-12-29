@@ -63,9 +63,10 @@ import Foundation
     func tag() -> AnyHashable? { nil }
     /// Whether a scroll view that looks for `identity` finds it here.
     func has(identity: AnyHashable) -> Bool { false }
-    var presentationTraits: PresentationTraits { PresentationTraits() }
-    /// The items in it that show, as far as that is known before it is laid out: a container says no more itself about a bar around it than they do.
+    /// The items in it that show, as far as that is known before it is laid out: a container says no more itself about a bar or a sheet around it than they do.
     var parts: [LayoutItem] { [] }
+    /// The first one that says something counts.
+    var presentationTraits: PresentationTraits { parts.reduce(PresentationTraits()) { $0.over($1.presentationTraits) } }
     var barTraits: BarTraits { BarTraits(of: parts) }
     var tabTraits: TabTraits { TabTraits() }
     var isText: Bool { false }
@@ -272,7 +273,6 @@ struct RenderPass {
     override func tag() -> AnyHashable? { inner.tag() }
     override func has(identity: AnyHashable) -> Bool { inner.has(identity: identity) }
     override var parts: [LayoutItem] { [inner] }
-    override var presentationTraits: PresentationTraits { inner.presentationTraits }
     override var barTraits: BarTraits { inner.barTraits }
     override var tabTraits: TabTraits { inner.tabTraits }
     override var isText: Bool { inner.isText }
@@ -303,7 +303,6 @@ struct RenderPass {
 
     override var parts: [LayoutItem] { contents() }
     override var tabTraits: TabTraits { contents().first?.tabTraits ?? TabTraits() }
-    override var presentationTraits: PresentationTraits { contents().first?.presentationTraits ?? PresentationTraits() }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         combinedGuide(key, arrange(dimensions.proposal).frames.map { ($0.0, $0.1, dimensions.proposal) })

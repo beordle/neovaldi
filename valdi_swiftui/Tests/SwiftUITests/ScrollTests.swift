@@ -51,6 +51,107 @@ import Testing
         // The same place again is another value for the engine.
         #expect(offset(screen) != 120 && abs(offset(screen)! - 120) < 0.02)
     }
+    /// What the engine tells of the two ways to move a scroll view: only a finger is told of when it comes and goes.
+    enum Hand: CaseIterable { case finger, wheel }
+    private func move(_ screen: Screen, _ hand: Hand, to y: Double) {
+        if hand == .finger { tell(screen, "onDragStart", 0, offset(screen) ?? 0) }
+        tell(screen, "onScroll", 0, y)
+        if hand == .finger { tell(screen, "onDragEnd", 0, y) }
+        tell(screen, "onScrollEnd", 0, y)
+    }
+    @Test(arguments: Hand.allCases) func whatIsReadStaysAsMoreComes(_ hand: Hand) {
+        struct Page: View {
+            @State var count = 10
+            var body: some View { VStack(spacing: 0) { Button("more") { count += 5 }.frame(height: 100); ScrollView { Color.red.frame(height: CGFloat(count) * 100) }.defaultScrollAnchor(.bottom) } }
+        }
+        let screen = Screen { Page() }
+        #expect(offset(screen) == 700)
+        // The engine counts in whole pixels, which is nobody's doing.
+        tell(screen, "onScroll", 0, 699.6)
+        screen.send("onTap", to: "more")
+        #expect(offset(screen) == 1200)
+        move(screen, hand, to: 200)
+        screen.send("onTap", to: "more")
+        #expect(offset(screen) == 1200, "the reader is not sent back to the end")
+    }
+    @Test(arguments: Hand.allCases) func aPositionFollowsTheUser(_ hand: Hand) {
+        struct Page: View {
+            @State var row: Int?
+            var body: some View {
+                VStack(spacing: 0) {
+                    Text(verbatim: "at \(row ?? -1)").frame(height: 100)
+                    ScrollView { VStack(spacing: 0) { ForEach(0..<20, id: \.self) { Color.red.frame(height: 100).id($0) } }.scrollTargetLayout() }.scrollPosition(id: $row)
+                }
+            }
+        }
+        let screen = Screen { Page() }
+        move(screen, hand, to: 260)
+        #expect(screen.texts.contains("at 3"))
+    }
+    @Test(arguments: Hand.allCases) func aPositionBringsBackWhatTheUserMoved(_ hand: Hand) {
+        struct Page: View {
+            @State var position = ScrollPosition(edge: .top)
+            var body: some View {
+                VStack(spacing: 0) {
+                    HStack { Button("top") { position.scrollTo(edge: .top) }; Text(verbatim: "\(position.isPositionedByUser)") }.frame(height: 100)
+                    ScrollView { Color.red.frame(height: 1000) }.scrollPosition($position)
+                }
+            }
+        }
+        let screen = Screen { Page() }
+        #expect(screen.texts.contains("false") && offset(screen) == nil)
+        for _ in 0..<2 {
+            move(screen, hand, to: 200)
+            #expect(screen.texts.contains("true"))
+            let before = offset(screen)
+            screen.send("onTap", to: "top")
+            // Another value than before, or the engine would not hear of it.
+            #expect(screen.texts.contains("false") && offset(screen) != before && abs(offset(screen) ?? 200) < 0.02)
+        }
+    }
+    @MainActor private final class Phases { var all: [ScrollPhase] = [] }
+    @Test func goingWhereItIsIsNoAnimation() {
+        let phases = Phases()
+        let screen = Screen {
+            ScrollViewReader { proxy in
+                VStack(spacing: 0) {
+                    Button("near") { withAnimation { proxy.scrollTo(1) } }.frame(height: 50)
+                    Button("far") { withAnimation { proxy.scrollTo(9) } }.frame(height: 50)
+                    ScrollView { VStack(spacing: 0) { ForEach(0..<20, id: \.self) { Color.red.frame(height: 100).id($0) } } }.onScrollPhaseChange { _, new in phases.all.append(new) }
+                }
+            }
+        }
+        // The engine tells nothing of an offset that it already has.
+        screen.send("onTap", to: "near")
+        #expect(phases.all.isEmpty)
+        screen.send("onTap", to: "far")
+        #expect(phases.all == [.animating])
+        tell(screen, "onScroll", 0, 300)
+        tell(screen, "onScroll", 0, 700)
+        tell(screen, "onScrollEnd", 0, 700)
+        #expect(phases.all == [.animating, .idle])
+        screen.send("onTap", to: "far")
+        #expect(phases.all == [.animating, .idle])
+    }
+    @Test func eachAxisArrivesByItself() {
+        let phases = Phases()
+        let screen = Screen {
+            ScrollViewReader { proxy in
+                VStack(spacing: 0) {
+                    Button("go") { withAnimation { proxy.scrollTo(5) } }.frame(height: 50)
+                    ScrollView([.horizontal, .vertical]) { HStack(spacing: 0) { ForEach(0..<10, id: \.self) { Color.red.frame(width: 100, height: 1000).id($0) } } }.onScrollPhaseChange { _, new in phases.all.append(new) }
+                }
+            }
+        }
+        screen.send("onTap", to: "go")
+        #expect(phases.all == [.animating])
+        let sideways = screen.all.filter { $0.name == "scroll" }[1]
+        for event in ["onScroll", "onScrollEnd"] {
+            screen.session.event(element: sideways.id, name: event, arguments: #"[{"x":400,"y":0}]"#)
+            screen.session.update()
+        }
+        #expect(phases.all == [.animating, .idle])
+    }
     @Test func aScrollViewComesToRestAtItsTargets() {
         let screen = Screen { ScrollView(.horizontal) { HStack(spacing: 10) { ForEach(0..<10, id: \.self) { Color.red.frame(width: 90, height: 50).id($0) } }.scrollTargetLayout() }.scrollTargetBehavior(.viewAligned) }
         tell(screen, "onDragStart", 0, 0)

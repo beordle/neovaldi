@@ -76,8 +76,8 @@ nonisolated public struct LongPressGesture: Gesture {
     private let context: _GestureContext
     private var start: CGPoint?, deadline = Double.infinity
     init(_ gesture: LongPressGesture, _ context: _GestureContext) { (self.gesture, self.context) = (gesture, context) }
-    // The touch too: that a press has begun is said before it is known to be a long one.
-    override var needs: GestureNeeds { GestureNeeds(names: ["onLongPress", "onTouch"], isRaw: gesture.maximumDistance > slop, pressDuration: max(gesture.minimumDuration, 0.01)) }
+    // The touch too: that a press has begun is said before it is known to be a long one. The engine lets a finger go as far as `slop`.
+    override var needs: GestureNeeds { GestureNeeds(names: ["onLongPress", "onTouch"], isRaw: gesture.maximumDistance != slop, pressDuration: max(gesture.minimumDuration, 0.01)) }
     /// A press that has begun may still be anything.
     override var hasFinger: Bool { if case .ended = phase { true } else { false } }
     override func take(_ gesture: Any) { self.gesture = gesture as! LongPressGesture }

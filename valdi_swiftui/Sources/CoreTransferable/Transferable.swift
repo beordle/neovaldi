@@ -35,35 +35,49 @@ public struct TransferRepresentationVisibility: Equatable, Sendable {
     public static let group = TransferRepresentationVisibility(reach: 1), ownProcess = TransferRepresentationVisibility(reach: 0)
 }
 
-public enum _TransferredContent: Sendable {
-    case data(Data), file(URL, isOriginal: Bool)
-    func data() throws -> Data { switch self { case .data(let data): data; case .file(let file, _): try Data(contentsOf: file) } }
+public struct _TransferredContent: Sendable {
+    enum Source { case data(Data), file(URL, isOriginal: Bool) }
+    let source: Source
+    /// What the form that it came in calls it, where that is only known with the content.
+    var name: String?
+    static func data(_ data: Data) -> Self { Self(source: .data(data)) }
+    static func file(_ file: URL, isOriginal: Bool) -> Self { Self(source: .file(file, isOriginal: isOriginal)) }
+    func data() throws -> Data { switch source { case .data(let data): data; case .file(let file, _): try Data(contentsOf: file) } }
 }
 public struct _TransferForm<Item: Transferable>: Sendable {
     let type: UTType
     var visibility = TransferRepresentationVisibility.all
-    var name: @Sendable (Item) -> String? = { _ in nil }
-    var condition: @Sendable (Item) -> Bool = { _ in true }
-    let export: (@Sendable (Item) async throws -> _TransferredContent)?
+    var name: (@Sendable (Item) -> String?)?
+    var condition: (@Sendable (Item) -> Bool)?
+    /// Nothing where the item turns out not to have this form after all.
+    let export: (@Sendable (Item) async throws -> _TransferredContent?)?
     let `import`: (@Sendable (_TransferredContent) async throws -> Item)?
+
+    func isExported(from item: Item) -> Bool { export != nil && condition?(item) ?? true }
 }
 
 /// What went wrong with an item that was to be given or taken.
 public enum _TransferError: Error { case noSuchForm(UTType?) }
 
 /// A folder of its own for a file that is on its way.
-private func newFile(_ name: String) throws -> URL {
+private func newFolder() throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    return folder
+}
+private func newFile(_ name: String) throws -> URL {
     // A name is one part of a path.
-    return folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
+    try newFolder().appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
 }
 
 extension Transferable {
     private static var forms: [_TransferForm<Self>] { transferRepresentation._forms.compactMap { $0 as? _TransferForm<Self> } }
-    private func form(_ type: UTType?) throws -> _TransferForm<Self> {
-        guard let form = Self.forms.first(where: { form in form.export != nil && form.condition(self) && type.map { form.type.conforms(to: $0) } != false }) else { throw _TransferError.noSuchForm(type) }
-        return form
+    /// What it is in the first form that fits.
+    private func content(as type: UTType?) async throws -> (form: _TransferForm<Self>, content: _TransferredContent) {
+        for form in Self.forms where form.isExported(from: self) && (type == nil || form.type.conforms(to: type!)) {
+            if let content = try await form.export?(self) { return (form, content) }
+        }
+        throw _TransferError.noSuchForm(type)
     }
     private static func form(importing type: UTType?) throws -> @Sendable (_TransferredContent) async throws -> Self {
         guard let take = forms.first(where: { form in form.import != nil && type.map { $0.conforms(to: form.type) } != false })?.import else { throw _TransferError.noSuchForm(type) }
@@ -72,30 +86,29 @@ extension Transferable {
 
     public init(importing data: Data, contentType: UTType?) async throws { self = try await Self.form(importing: contentType)(.data(data)) }
     public init(importing file: URL, contentType: UTType?) async throws { self = try await Self.form(importing: contentType)(.file(file, isOriginal: true)) }
-    public func exported(as contentType: UTType?) async throws -> Data { try await form(contentType).export!(self).data() }
+    public func exported(as contentType: UTType?) async throws -> Data { try await content(as: contentType).content.data() }
     /// Writes the item as a file into the folder, by the name that it suggests.
     public func export(to destinationDirectory: URL, contentType: UTType?) async throws -> URL {
-        let form = try form(contentType), content = try await form.export!(self)
-        var name = form.name(self) ?? { if case .file(let file, _) = content { file.lastPathComponent } else { "Untitled" } }()
+        let (form, content) = try await self.content(as: contentType)
+        var name = form.name?(self) ?? content.name ?? { if case .file(let file, _) = content.source { file.lastPathComponent } else { "Untitled" } }()
         if !name.contains("."), let ending = form.type.preferredFilenameExtension ?? (form.type.conforms(to: .plainText) ? "txt" : nil) { name += "." + ending }
         let file = destinationDirectory.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
         try content.data().write(to: file)
         return file
     }
     public func withExportedFile<Result>(contentType: UTType?, fileHandler: (URL) async throws -> Result) async throws -> Result {
-        let folder = try newFile("").deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let folder = try newFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         return try await fileHandler(export(to: folder, contentType: contentType))
     }
-    public var suggestedFilename: String? { Self.forms.lazy.filter { $0.export != nil && $0.condition(self) }.compactMap { $0.name(self) }.first }
+    public var suggestedFilename: String? { Self.forms.lazy.filter { $0.isExported(from: self) }.compactMap { $0.name?(self) }.first }
 
     public static func exportedContentTypes(visibility: TransferRepresentationVisibility = .all) -> [UTType] {
         forms.filter { $0.export != nil && $0.visibility.reach >= visibility.reach }.map(\.type)
     }
     public static func importedContentTypes() -> [UTType] { forms.filter { $0.import != nil }.map(\.type) }
     public func exportedContentTypes(_ visibility: TransferRepresentationVisibility = .all) -> [UTType] {
-        Self.forms.filter { $0.export != nil && $0.condition(self) && $0.visibility.reach >= visibility.reach }.map(\.type)
+        Self.forms.filter { $0.isExported(from: self) && $0.visibility.reach >= visibility.reach }.map(\.type)
     }
     public func importedContentTypes() -> [UTType] { Self.importedContentTypes() }
 }
@@ -144,11 +157,11 @@ public struct FileRepresentation<Item: Transferable>: TransferRepresentation {
     public let _forms: [_TransferForm<Item>]
     public typealias Body = Never
     private init(_ type: UTType, _ exporting: (@Sendable (Item) async throws -> SentTransferredFile)?, _ importing: (@Sendable (ReceivedTransferredFile) async throws -> Item)?) {
-        _forms = [_TransferForm(type: type, export: exporting.map { exporting in {
+        _forms = [_TransferForm(type: type, export: exporting.map { exporting in { @Sendable in
             let sent = try await exporting($0)
             return .file(sent.file, isOriginal: sent.allowAccessingOriginalFile)
         } }, import: importing.map { importing in {
-            switch $0 {
+            switch $0.source {
             case .file(let file, true): return try await importing(ReceivedTransferredFile(file: file, isOriginalFile: true))
             case .file(let file, false):
                 // It gets one that it may keep, whatever becomes of the sender's.
@@ -172,19 +185,32 @@ public struct FileRepresentation<Item: Transferable>: TransferRepresentation {
 public struct ProxyRepresentation<Item: Transferable, ProxyRepresentation: Transferable>: TransferRepresentation {
     public let _forms: [_TransferForm<Item>]
     public typealias Body = Never
-    private init(_ exporting: (@Sendable (Item) async throws -> ProxyRepresentation)?, _ importing: (@Sendable (ProxyRepresentation) async throws -> Item)?) {
-        _forms = ProxyRepresentation.transferRepresentation._forms.compactMap { $0 as? _TransferForm<ProxyRepresentation> }.compactMap { form in
-            let export = exporting.flatMap { exporting in form.export.map { export in { @Sendable (item: Item) in try await export(exporting(item)) } } }
+    /// What a form of the other item says of that one is said of this one: at once where the other can be had at once, else when it is made.
+    private init(_ exporting: (@Sendable (Item) async throws -> ProxyRepresentation)?, _ importing: (@Sendable (ProxyRepresentation) async throws -> Item)?, atOnce: (@Sendable (Item) throws -> ProxyRepresentation)? = nil) {
+        _forms = ProxyRepresentation.transferRepresentation._forms.compactMap { $0 as? _TransferForm<ProxyRepresentation> }.compactMap { form -> _TransferForm<Item>? in
+            let export = exporting.flatMap { exporting in form.export.map { export in { @Sendable (item: Item) async throws -> _TransferredContent? in
+                let other = try await exporting(item)
+                guard form.condition?(other) ?? true, var content = try await export(other) else { return nil }
+                content.name = form.name?(other) ?? content.name
+                return content
+            } } }
             let take = importing.flatMap { importing in form.import.map { take in { @Sendable (content: _TransferredContent) in try await importing(take(content)) } } }
-            return export == nil && take == nil ? nil : _TransferForm(type: form.type, visibility: form.visibility, export: export, import: take)
+            guard export != nil || take != nil else { return nil }
+            var own = _TransferForm<Item>(type: form.type, visibility: form.visibility, export: export, import: take)
+            if let atOnce {
+                own.name = form.name.map { name in { @Sendable (item: Item) in (try? atOnce(item)).flatMap(name) } }
+                // One that cannot be made says why when it is asked for.
+                own.condition = form.condition.map { condition in { @Sendable (item: Item) in (try? atOnce(item)).map(condition) ?? true } }
+            }
+            return own
         }
     }
     @_disfavoredOverload public init(exporting: @escaping @Sendable (Item) async throws -> ProxyRepresentation) { self.init(exporting, nil) }
-    public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation) { self.init(exporting, nil) }
+    public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation) { self.init(exporting, nil, atOnce: exporting) }
     @_disfavoredOverload public init(importing: @escaping @Sendable (ProxyRepresentation) async throws -> Item) { self.init(nil, importing) }
     public init(importing: @escaping @Sendable (ProxyRepresentation) throws -> Item) { self.init(nil, importing) }
     @_disfavoredOverload public init(exporting: @escaping @Sendable (Item) async throws -> ProxyRepresentation, importing: @escaping @Sendable (ProxyRepresentation) async throws -> Item) { self.init(exporting as (@Sendable (Item) async throws -> ProxyRepresentation)?, importing) }
-    public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation, importing: @escaping @Sendable (ProxyRepresentation) throws -> Item) { self.init(exporting as (@Sendable (Item) async throws -> ProxyRepresentation)?, importing) }
+    public init(exporting: @escaping @Sendable (Item) throws -> ProxyRepresentation, importing: @escaping @Sendable (ProxyRepresentation) throws -> Item) { self.init(exporting as (@Sendable (Item) async throws -> ProxyRepresentation)?, importing, atOnce: exporting) }
 }
 
 // MARK: Several, and changes
@@ -216,7 +242,7 @@ extension TransferRepresentation {
     public func exportingCondition(_ condition: @escaping @Sendable (Item) -> Bool) -> _ConditionalTransferRepresentation<Self> {
         changed { form in
             let outer = form.condition
-            form.condition = { outer($0) && condition($0) }
+            form.condition = { outer?($0) ?? true && condition($0) }
         }
     }
     public func visibility(_ visibility: TransferRepresentationVisibility) -> some TransferRepresentation<Item> { changed { $0.visibility = visibility } }

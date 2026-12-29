@@ -77,6 +77,84 @@ import Testing
         #expect(log.all == ["long"])
     }
 
+    @Test func aPressThatWentTooFarIsNone() {
+        let log = Log()
+        let screen = watched { Text(verbatim: "press").onLongPressGesture(maximumDistance: 3) { log.all.append("long") } }
+        send(screen, "onTouch", 5, 5, state: 0)
+        send(screen, "onTouch", 5, 12, state: 1)
+        // The engine lets it go as far as that.
+        send(screen, "onLongPress", 5, 12, state: 0)
+        screen.play(0.6)
+        #expect(log.all == [])
+        send(screen, "onTouch", 5, 12, state: 2)
+        send(screen, "onTouch", 5, 5, state: 0)
+        send(screen, "onTouch", 5, 7, state: 1)
+        screen.play(0.6)
+        #expect(log.all == ["long"])
+    }
+    @Test func aTouchAfterARestTakesItsTime() {
+        let log = Log()
+        let press = watched { Text(verbatim: "press").onLongPressGesture(maximumDistance: 40) { log.all.append("long") } }
+        press.clock.time += 5
+        send(press, "onTouch", 5, 5, state: 0)
+        #expect(log.all == [])
+        press.play(0.6)
+        #expect(log.all == ["long"])
+        log.all = []
+        let taps = watched { Color.red.frame(width: 100, height: 100).onTapGesture(count: 3) { log.all.append("three") } }
+        taps.clock.time += 5
+        for state in [0, 2] { touch(taps, 100, 200, state: state, updates: false) }
+        taps.session.update()
+        for state in [0, 2, 0, 2] { touch(taps, 100, 200, state: state) }
+        #expect(log.all == ["three"])
+    }
+
+    /// Whatever a touch came to, the next one is heard as the first on a new screen is.
+    @Test func aTouchLeavesNothingToTheNext() {
+        struct Page: View {
+            @GestureState private var isOn = false
+            let gesture: AnyGesture<Void>
+            var body: some View { Text(verbatim: isOn ? "on" : "off").gesture(gesture.updating($isOn) { _, isOn, _ in isOn = true }) }
+        }
+        let log = Log()
+        let press = LongPressGesture().onEnded { _ in log.all.append("press") }, tap = TapGesture().onEnded { log.all.append("tap") }
+        let pinch = MagnifyGesture(minimumScaleDelta: 0.5).onEnded { _ in log.all.append("pinch") }, turn = RotateGesture().onEnded { _ in log.all.append("turn") }
+        let gestures: [AnyGesture<Void>] = [
+            AnyGesture(press.exclusively(before: tap).map { _ in () }), AnyGesture(tap.exclusively(before: press).map { _ in () }), AnyGesture(press.simultaneously(with: tap).map { _ in () }),
+            AnyGesture(pinch.exclusively(before: turn).map { _ in () }), AnyGesture(pinch.simultaneously(with: turn).map { _ in () }),
+        ]
+        typealias Event = (name: String, y: CGFloat, state: Int, number: Double)
+        // One that slips away, a press, a tap, and two fingers that do too little, go apart, and turn.
+        let touches: [[Event]] = [
+            [("onTouch", 5, 0, 0), ("onTouch", 30, 1, 0), ("onTouch", 30, 2, 0)],
+            [("onTouch", 5, 0, 0), ("onLongPress", 5, 0, 0), ("onTouch", 5, 2, 0), ("onLongPress", 5, 2, 0)],
+            [("onTouch", 5, 0, 0), ("onTouch", 5, 2, 0), ("onTap", 5, 2, 0)],
+            [("onPinch", 5, 0, 1.1), ("onPinch", 5, 2, 1.1)],
+            [("onPinch", 5, 0, 2), ("onPinch", 5, 2, 2)],
+            [("onRotate", 5, 0, 1), ("onRotate", 5, 2, 1)],
+        ]
+        func play(_ events: [Event], on screen: Screen) -> [String] {
+            log.all = []
+            let names = heard(screen)
+            for event in events where names.contains(event.name) {
+                send(screen, event.name, 5, event.y, state: event.state, fields: ", \"scale\": \(event.number), \"rotation\": \(event.number)")
+            }
+            return log.all + screen.texts
+        }
+        for (index, gesture) in gestures.enumerated() {
+            for (before, first) in touches.enumerated() {
+                for (after, second) in touches.enumerated() {
+                    let used = watched { Page(gesture: gesture) }
+                    _ = play(first, on: used)
+                    let wanted = play(second, on: watched { Page(gesture: gesture) })
+                    #expect(wanted.last == "off" && play(second, on: used) == wanted, "Gesture \(index), touch \(after) after \(before)")
+                }
+            }
+        }
+        #expect(play(touches[1], on: watched { Page(gesture: gestures[0]) }) == ["press", "off"] && play(touches[2], on: watched { Page(gesture: gestures[0]) }) == ["tap", "off"])
+        #expect(play(touches[4], on: watched { Page(gesture: gestures[4]) }) == ["pinch", "off"] && play(touches[5], on: watched { Page(gesture: gestures[3]) }) == ["turn", "off"])
+    }
+
     @Test func aDragAfterALongPress() {
         let log = Log()
         let screen = watched {

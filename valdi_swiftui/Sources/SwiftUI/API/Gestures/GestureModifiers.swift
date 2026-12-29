@@ -84,6 +84,8 @@ struct GestureAttachment<G: Gesture>: PrimitiveModifier {
                     event.size = frame.size
                     // In a gesture that is told from the fingers, the engine's own only keep others away.
                     guard name == "onTouch" || !self.context.isRaw, !self.isEnding || event.state == 2 && self.standing.isDown else { return }
+                    // There may have been no frame for long.
+                    self.graph.clock.look()
                     self.graph.touches.hear(self, name, event)
                 }
             }

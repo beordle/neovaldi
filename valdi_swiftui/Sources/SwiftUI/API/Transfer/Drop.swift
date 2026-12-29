@@ -134,7 +134,7 @@ private struct ItemsDelegate<T: Transferable>: DropDelegate {
             environment.onDropUpdate?(DropSession(info, .dataTransferCompleted))
             return isTaken
         }
-        Task { @MainActor in
+        info.drag.load {
             var items: [T] = []
             for provider in providers { if let item = try? await provider._load(T.self) { items.append(item) } }
             if !items.isEmpty { _ = action(items, info) }

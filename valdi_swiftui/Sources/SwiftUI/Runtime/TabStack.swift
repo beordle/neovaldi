@@ -27,7 +27,7 @@ struct TabItemModifier: PrimitiveModifier {
             let color = look == .chosen || look == .chosenIcon ? AnyShapeStyle(ChosenTabStyle()) : AnyShapeStyle(Color.primary), hasTitle = look == .chosen || look == .usual
             return side.item(TabLabelView(label: AnyView(modifier.label), hasTitle: hasTitle).foregroundStyle(color).environment(\.isEnabled, true).environment(\.colorScheme, scheme), .center, node, token: [AnyHashable(look), AnyHashable(scheme)])
         }, badge: modifier.badge ?? inner.tabTraits.badge, role: modifier.role, isDisabled: modifier.isDisabled, identifier: modifier.identifier,
-           name: (modifier.label as? DefaultTabLabel)?.name(node.environment) ?? (plainText(of: modifier.label) ?? nil))
+           name: (modifier.label as? DefaultTabLabel)?.name(node.environment) ?? plainText(of: modifier.label, in: node.environment)?.text)
     }
     override func unmount() { side.unmount() }
 }
@@ -136,6 +136,7 @@ struct TabStack<Content: View>: ContainerView {
     private func key(_ item: LayoutItem) -> AnyHashable { PagesView<Content>.key(item) }
     private var chosen: LayoutItem? { items.first { key($0) == node.view.selected } ?? items.first }
     override var barTraits: BarTraits { BarTraits() }
+    override var presentationTraits: PresentationTraits { chosen?.presentationTraits ?? PresentationTraits() }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions(by: chosen?.measure(proposal) ?? .zero) }
 
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {

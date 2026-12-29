@@ -114,6 +114,22 @@ import Testing
         screen.session.update()
         #expect(screen.texts.contains("row none"))
     }
+    /// The engine brings a row that was pulled past the end of its actions back to that, where it stands open like any other.
+    @Test(arguments: [60.0, 90, 130, 400]) func openingARowShutsTheOther(_ x: Double) {
+        let screen = Screen {
+            List { ForEach(["a", "b"], id: \.self) { Text(verbatim: "row \($0)").swipeActions(edge: .leading, allowsFullSwipe: false) { Button("pin") {} }.swipeActions(allowsFullSwipe: false) { Button("remove") {} } } }
+        }
+        func swipes() -> [RecordingBackend.Node] { screen.all.filter { $0.attributes["horizontal"] as? Bool == true } }
+        func offset(_ row: Int) -> Double { swipes()[row].attributes["contentOffsetX"] as? Double ?? 0 }
+        func letGo(_ row: Int, _ x: Double) { screen.session.event(element: swipes()[row].id, name: "onDragEnd", arguments: #"[{"x":\#(x),"y":0,"velocityX":0}]"#); screen.session.update() }
+        let shut = offset(0)
+        for side in [1.0, -1] {
+            letGo(0, shut + side * x)
+            #expect((offset(0) - shut) * side > 50)
+            letGo(1, shut + side * x)
+            #expect(abs(offset(0) - shut) < 0.1 && (offset(1) - shut) * side > 50)
+        }
+    }
 
     struct Item: Identifiable { let id: String; var inside: [Item]? }
     @Test func aTreeOpensItsRows() {
@@ -138,6 +154,22 @@ import Testing
         screen.send("onTap", to: "head")
         #expect(rows(screen).isEmpty && screen.texts.contains("head"))
         #expect(rows(Screen { Rows(isSidebar: false, isOpen: false) }) == ["row 1"])
+    }
+
+    @Test func theRowsOfAFoldedSectionAreNotThere() {
+        struct Rows: View {
+            let log: Log
+            @State var isOpen = false
+            var body: some View {
+                List { Section("head", isExpanded: $isOpen) { Text(verbatim: "row").onAppear { log.lines.append("came") }.onDisappear { log.lines.append("went") } } }.listStyle(.sidebar)
+            }
+        }
+        let log = Log(), screen = Screen { Rows(log: log) }
+        #expect(log.lines.isEmpty)
+        screen.send("onTap", to: "head")
+        #expect(log.lines == ["came"])
+        screen.send("onTap", to: "head")
+        #expect(log.lines == ["came", "went"])
     }
 
     // MARK: Looks

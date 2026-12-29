@@ -68,8 +68,8 @@ extension Section where Parent == Text, Content: View, Footer == EmptyView {
 
 @MainActor private final class SectionNode<Parent: View, Content: View, Footer: View>: _TypedNode<Section<Parent, Content, Footer>> {
     private var header, footer: _ViewNode!
-    private var folds: Bool { view.isExpanded != nil && environment.listLook.foldsSections }
-    private var isFolded: Bool { folds && view.isExpanded?.wrappedValue == false }
+    private var folds: Bool { isWhole && view.isExpanded != nil && environment.listLook.foldsSections }
+    private var isFolded = false
     private var rows: _TypedNode<Content>!
     private lazy var item = SectionItem(graph, { [unowned self] in environment }) { [unowned self] in (header.items, isFolded ? [] : rows.items, footer.items) }
 
@@ -108,6 +108,9 @@ extension Section where Parent == Text, Content: View, Footer == EmptyView {
             footer = makeNode(view.footer, context.child(of: self, note))
             rows = Content._makeNode(view.content, context)
         }
+        // The rows of a folded section keep their state, and are not there.
+        isFolded = folds && reading { view.isExpanded?.wrappedValue == false }
+        if isWhole { rows.isLeftOut = isFolded }
     }
 }
 

@@ -43,6 +43,23 @@ import Testing
         #expect(near(Double(point.value(time: 0.15).y), 50) && point.duration == 1)
     }
 
+    @Test func aCurveThatStandsUprightIsNotEndlesslyFast() {
+        struct Values { var x = 0.0, still = 0.0, smooth = 0.0 }
+        let line = KeyframeTimeline(initialValue: Values()) {
+            KeyframeTrack(\.x) { LinearKeyframe(100, duration: 0.3, timingCurve: .circularEaseIn); SpringKeyframe(0, duration: 0.5) }
+            KeyframeTrack(\.still) { LinearKeyframe(0, duration: 0.3, timingCurve: .circularEaseIn); SpringKeyframe(0, duration: 0.5) }
+            KeyframeTrack(\.smooth) { CubicKeyframe(50, duration: 0.3); LinearKeyframe(100, duration: 0.5, timingCurve: .circularEaseOut) }
+        }
+        for time in stride(from: 0.0, through: 0.8, by: 0.05) {
+            let there = line.value(time: time)
+            #expect(abs(there.x) < 1000 && there.still == 0 && abs(there.smooth) < 1000, "\(there) at \(time)")
+        }
+        // Another timeline that takes over at the very beginning goes on as fast.
+        let upright = KeyframeTimeline(initialValue: 0.0) { LinearKeyframe(100, duration: 1, timingCurve: .circularEaseOut) }
+        let next = KeyframeTimeline(value: 0, velocities: KeyframeTimeline<Double>.Moment(timeline: upright, time: 0), KeyframeTrack { SpringKeyframe(0.0, duration: 1) })
+        #expect(next.value(time: 0) == 0 && next.value(time: 0.1).isFinite)
+    }
+
     @Test func aKeyframeAnimatorPlaysWhenTold() {
         let model = Model()
         let screen = watched {
@@ -143,6 +160,13 @@ import Testing
         #expect(Set(dates.map { $0.timeIntervalSince(now).rounded() }) == [0, 5, 6])
         let past = watched { TimelineView(.explicit([start.addingTimeInterval(-20), start.addingTimeInterval(-10)])) { Text(verbatim: "\(Int($0.date.timeIntervalSince(start).rounded()))") } }
         #expect(past.texts == ["-10"])
+    }
+    @Test func aLongPastIsPassed() {
+        let start = Date(), dates = (0..<20_000).map { start.addingTimeInterval(Double($0 - 20_000) * 60) }
+        let screen = watched { TimelineView(.explicit(dates + [start.addingTimeInterval(60)])) { Text(verbatim: "\(Int($0.date.timeIntervalSince(start).rounded()))") } }
+        #expect(screen.texts == ["-60"])
+        screen.pass(70)
+        #expect(screen.texts == ["60"])
     }
 
     @Test func aViewGoesOnFromAnother() {

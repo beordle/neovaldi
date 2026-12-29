@@ -129,17 +129,17 @@ extension TimelineView: View where Content: View {
     private func begin() {
         entries = schedule?.entries(from: now, mode: .normal).makeIterator()
         next = entries?.next()
-        advance()
+        advance(mayBegin: false)
     }
-    private func advance() {
+    private func advance(mayBegin: Bool = true) {
         guard let graph else { return }
         let now = now
         var due: Date?, passed = 0
         while let date = next, date.timeIntervalSince(now) < 0.0005 {
             due = date
             passed += 1
-            // After a long time away: from here, and not through all that was missed.
-            if passed > 10_000 { return begin() }
+            // After a long time away: from here, and not through all that was missed. A schedule that begins with its first date again has no other way.
+            if mayBegin, passed > 10_000 { return begin() }
             next = entries?.next()
         }
         if let due { date.wrappedValue = due }

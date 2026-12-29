@@ -128,29 +128,35 @@ import Foundation
         }
         for name in ["scaleX", "scaleY"] { before[name] = .number(there(name) * growth) }
         for name in ["left", "top", "width", "height", "scaleX", "scaleY"] {
-            moves[element.id]?[name]?.motion.stop()
-            moves[element.id]?[name] = nil
-            writer.attribute(element.id, name, before[name])
+            jump(element.id, name, to: before[name], &writer)
         }
         return before
+    }
+    /// Is there at once, and does not go on to where it was going.
+    private func jump(_ id: UInt32, _ name: String, to value: AttributeValue?, _ writer: inout EditWriter) {
+        if var there = moves[id]?[name] {
+            moves[id]![name] = nil
+            there.motion.stop()
+        }
+        writer.attribute(id, name, value)
     }
 
     /// Starts what a change asks for. Returns the animation that the engine is to run for it, if it is to.
     private func move(_ change: Change, _ environment: EnvironmentValues, at now: Double, _ writer: inout EditWriter) -> EngineAnimation? {
         let (id, name, value) = (change.id, change.name, change.value)
-        let there = moves[id]?[name]
         guard let transaction = change.transaction, let animation = transaction.animation else {
-            if var there { there.motion.stop(); moves[id]![name] = nil }
-            writer.attribute(id, name, value)
+            jump(id, name, to: value, &writer)
             if change.transaction?.tracksVelocity == true { track(change, at: now) } else { tracks[id]?[name] = nil }
             return nil
         }
         let form = animation.plan?.engineForm
         guard let ends = AttributeValue.ends(name, change.old, value) else {
             // Nothing lies between the two.
-            writer.attribute(id, name, value)
+            jump(id, name, to: value, &writer)
+            tracks[id]?[name] = nil
             return nil
         }
+        let there = moves[id]?[name]
         var velocity: Numbers?
         if let track = tracks[id]?.removeValue(forKey: name), now - track.time < 0.1, track.velocity.magnitudeSquared > 1, animation.base is SpringAnimation { velocity = track.velocity }
         // The engine begins from where a value is, but from rest: what is already moving here goes on here.

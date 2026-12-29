@@ -354,10 +354,10 @@ struct SectionID: Hashable { let element: UInt32 }
         let x = event.number("x") - Double(lead), full = 60.0
         if x > Double(trail) + full, let action = first.trailing { return action(ElementEvent(json: "[]")) }
         if x < -Double(lead) - full, let action = first.leading { return action(ElementEvent(json: "[]")) }
-        // Past either end it comes back by itself.
-        guard x != 0, x > -Double(lead), x < Double(trail) else { return }
-        // As far as it would get in a tenth of a second.
-        let end = x + event.number("velocityX") * 0.1
+        // Where there are no actions, it comes back by itself.
+        guard x > 0 ? trail > 0 : x < 0 && lead > 0 else { return }
+        // As far as it would get in a tenth of a second. Past the end of its actions, the engine brings it back to that whatever its speed.
+        let isPast = x >= Double(trail) || x <= -Double(lead), end = isPast ? x : x + event.number("velocityX") * 0.1
         send(row, to: x > 0 ? (end > Double(trail) / 2 ? .infinity : 0) : end < -Double(lead) / 2 ? -.infinity : 0)
     }
     private func send(_ row: Row, to side: CGFloat) {

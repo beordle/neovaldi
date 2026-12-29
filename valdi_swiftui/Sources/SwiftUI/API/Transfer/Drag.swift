@@ -59,21 +59,24 @@ private struct DragModifier: PrimitiveModifier {
 }
 @MainActor private final class DragItem: ModifierItem<DragModifier> {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        wrap(frame, proposal, &pass, [:], handlers: node.environment.isEnabled ? ["onLongPress": { [weak self] in self?.press($0, frame.size) }] : [:])
+        // What is carried is let go of also when the view goes out of use meanwhile.
+        let isUsed = node.environment.isEnabled || node.graph.drags.current?.source === node
+        wrap(frame, proposal, &pass, [:], handlers: isUsed ? ["onLongPress": { [weak self] in self?.press($0, frame.size) }] : [:])
     }
     private func press(_ event: ElementEvent, _ size: CGSize) {
         let finger = CGPoint(x: event.number("absoluteX"), y: event.number("absoluteY")), drags = node.graph.drags
         switch event.state {
         case 0:
-            let environment = node.environment, (providers, items) = modifier.payload(environment)
+            let environment = node.environment
+            guard environment.isEnabled else { return }
+            let (providers, items) = modifier.payload(environment)
             guard !providers.isEmpty else { return }
             let id = DragSession.ID(number: UUID()), index = 0
-            let tell: (DragSession.Phase) -> Void = { [weak drags] phase in
-                environment.onDragUpdate?(DragSession(id: id, phase: phase, location: drags?.current?.location ?? finger, draggedItemIndex: index, items: items))
-            }
             drags.begin(Drags.Drag(providers: providers, items: items, allowed: environment.dragConfiguration.operationsWithinApp.allowsMove ? [.copy, .move] : .copy, source: node,
                                    preview: modifier.preview, size: modifier.isItself ? size : nil, start: finger,
-                                   grip: CGSize(width: size.width / 2 - event.location.x, height: size.height / 2 - event.location.y), tell: tell))
+                                   grip: CGSize(width: size.width / 2 - event.location.x, height: size.height / 2 - event.location.y)) { phase, location in
+                environment.onDragUpdate?(DragSession(id: id, phase: phase, location: location, draggedItemIndex: index, items: items))
+            })
         case 2: if drags.current?.source === node { drags.end() }
         default: if drags.current?.source === node { drags.move(to: finger) }
         }

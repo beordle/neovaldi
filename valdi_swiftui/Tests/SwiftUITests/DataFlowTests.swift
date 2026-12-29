@@ -301,6 +301,25 @@ extension FocusedValues {
         #expect(Screen { Limited()._root() }.texts == ["there"])
     }
 
+    @Test func aWindowKeepsItsDefaultValue() {
+        final class Count { var made = 0 }
+        struct Page: View {
+            let seen: Seen, count: Count
+            var body: some View {
+                let name = seen.name
+                WindowGroup(for: Int.self, content: { $number in Button("\(number) \(name)") { number += 10 } }, defaultValue: { count.made += 1; return count.made })._root()
+            }
+        }
+        let seen = Seen(), count = Count()
+        let screen = Screen { Page(seen: seen, count: count) }
+        #expect(screen.texts == ["1 seen"])
+        seen.name = "again"
+        screen.session.update()
+        #expect(screen.texts == ["1 again"])
+        screen.send("onTap", to: "1 again")
+        #expect(screen.texts == ["11 again"] && count.made == 1)
+    }
+
     @Test func whatTheUserAsksOfTheSystemReachesTheViews() {
         struct Page: View {
             @Environment(\.accessibilityReduceMotion) var isStill
@@ -359,6 +378,21 @@ extension FocusedValues {
         #expect(manager.undoCount == 1 && !manager.canRedo)
         manager.removeAllActions(withTarget: numbers)
         #expect(!manager.canUndo)
+    }
+    @Test func allStepsMayBeForgottenAtAnyTime() {
+        final class Target {}
+        let manager = UndoManager(), target = Target()
+        manager.registerUndo(withTarget: target) { _ in manager.removeAllActions() }
+        manager.undo()
+        #expect(!manager.canUndo && !manager.canRedo && !manager.isUndoing && manager.groupingLevel == 0)
+        manager.beginUndoGrouping()
+        manager.registerUndo(withTarget: target) { _ in }
+        manager.removeAllActions()
+        manager.endUndoGrouping()
+        #expect(!manager.canUndo && manager.groupingLevel == 0)
+        manager.disableUndoRegistration()
+        manager.removeAllActions()
+        #expect(manager.isUndoRegistrationEnabled)
     }
 
     // MARK: Controllers

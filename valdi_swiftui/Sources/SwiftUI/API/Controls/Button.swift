@@ -92,12 +92,12 @@ struct ButtonBody: View {
     @Environment(\.buttonStyle) private var style
     var body: some View { styled(style) }
     private func styled<S: PrimitiveButtonStyle>(_ style: S) -> AnyView {
-        AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(ButtonStyleKey.self).modifier(EnsureButton(name: configuration.name)))
+        AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(ButtonStyleKey.self).modifier(EnsureButton(label: configuration.label.view)))
     }
 }
 /// A style that hears the touch by itself makes a button all the same, to a screen reader and a test.
 private struct EnsureButton: PrimitiveModifier {
-    let name: String?
+    let label: AnyView
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { EnsureButtonItem(self, inner, node) }
 }
 @MainActor private final class EnsureButtonItem: ModifierItem<EnsureButton> {
@@ -110,7 +110,7 @@ private struct EnsureButton: PrimitiveModifier {
         guard !hasButton(pass.elements[first...]) else { return }
         let inside = Array(pass.elements[first...])
         pass.elements.removeSubrange(first...)
-        let name = modifier.name ?? inside.lazy.compactMap(\.controlName).first
+        let name = plainText(of: modifier.label, in: node.environment)?.text ?? inside.lazy.compactMap(\.controlName).first
         pass.add(elementID("button"), "view", frame, ["accessibilityCategory": .string("button"), "accessibilityLabel": name.map { .string($0) } ?? .string(""), "accessibilityStateDisabled": .bool(!node.environment.isEnabled)]) { button in
             button.elements = inside.map { element in
                 var element = element
@@ -149,10 +149,8 @@ public struct PrimitiveButtonStyleConfiguration {
     /// What a tap does; a menu opens where it was. A menu that does something else after a tap opens after a long touch.
     let tapped: Element.Handler
     var held: Element.Handler?
-    var name: String?
     init(role: ButtonRole?, label: Label, held: Element.Handler? = nil, tapped: @escaping Element.Handler) {
         (self.role, self.label, self.held, self.tapped) = (role, label, held, tapped)
-        name = plainText(of: label.view) ?? nil
     }
     public func trigger() { MainActor.assumeIsolated { tapped(ElementEvent.handled ?? ElementEvent(json: "[{}]")) } }
 }

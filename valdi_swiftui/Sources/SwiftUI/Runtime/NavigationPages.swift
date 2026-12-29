@@ -1,8 +1,8 @@
 import Foundation
 
 /// The pages of a navigation stack over each other, each under its bar.
-struct BarredView<Content: View>: ContainerView {
-    let content: Content
+struct BarredView: ContainerView {
+    let content: StackPage
     let path: PathAccess
     let model: StackModel
     /// Its pages lead back to each other, and its first one to what the whole stack stands on.
@@ -11,6 +11,47 @@ struct BarredView<Content: View>: ContainerView {
     let search: SearchSlot?
     var body: Never { fatalError() }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { BarredItem(node) }
+}
+
+/// The view of one page.
+struct StackPage: View {
+    let view: any View
+    var body: Never { fatalError() }
+    static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { PageNode(view, context) }
+}
+/// It is the stack that shows a page, whichever view brought it. One that another page covers has disappeared, though it is still drawn.
+private final class PageNode: _TypedNode<StackPage> {
+    private var content: _ViewNode!
+    private(set) weak var stack: _ViewNode?
+    override init(_ view: StackPage, _ context: _NodeContext) {
+        super.init(view, context)
+        graph.evaluate(self)
+    }
+    override var items: [LayoutItem] { content.items }
+    override var children: [_ViewNode] { [content].compactMap { $0 } }
+    override var isWhole: Bool { true }
+    override func evaluate() {
+        if let content, content.update(any: view.view, environment) { return }
+        content?.unmount()
+        content = makeNode(view.view, _NodeContext(graph: graph, parent: self, environment: environment))
+    }
+    func lies(in stack: _ViewNode, isCovered: Bool) {
+        self.stack = stack
+        (isPart, stand) = (true, isCovered ? nil : stack)
+    }
+}
+extension _ViewNode {
+    /// Whether it shows but for the pages that lie over its own: what it presents comes all the same.
+    var isInPlace: Bool {
+        var node: _ViewNode? = self
+        while let here = node {
+            guard here.isMounted, !here.isLeftOut else { return false }
+            if here.isPresented { return true }
+            guard let around = here.isPart ? (here as? PageNode)?.stack ?? here.stand : here.parent else { return !here.isPart }
+            node = around
+        }
+        return true
+    }
 }
 
 private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
@@ -26,15 +67,24 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     func unmount() { [page, titleMenu, titleField].forEach { $0.unmount() } }
 }
 
-@MainActor private final class BarredItem<Content: View>: LayoutItem {
+@MainActor private final class BarredItem: LayoutItem, StackPages {
     private struct Page {
         let item: LayoutItem
+        let node: PageNode?
         let traits: BarTraits
         let mode: ToolbarTitleDisplayMode
-        /// What takes this page away again, for the path: how many of its values.
-        let leave: () -> Int
+        let origin: Origin
+        /// What keeps it, where the stack does that itself.
+        let side: SideView?
     }
-    private unowned let node: ContainerNode<BarredView<Content>>
+    private enum Origin {
+        case root
+        case value(AnyHashable, index: Int)
+        case link(LinkPlace)
+        /// A view on the page before brought it, and can take it away.
+        case view(back: () -> Void)
+    }
+    private unowned let node: ContainerNode<BarredView>
     private lazy var content = OverlapItem(graph) { [unowned node] in node.content.items }
     private var kept: [AnyHashable: SideView] = [:]
     private var states: [ObjectIdentifier: PageState] = [:]
@@ -44,7 +94,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     private var drag: CGFloat?
     private var width: CGFloat = 0
 
-    init(_ node: ContainerNode<BarredView<Content>>) {
+    init(_ node: ContainerNode<BarredView>) {
         self.node = node
         super.init(node.graph)
         content.node = node
@@ -54,6 +104,8 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         kept.values.forEach { $0.unmount() }
         states.values.forEach { $0.unmount() }
         (kept, states, known) = ([:], [:], nil)
+        // Their views may know the stack in turn.
+        node.view.model.pushed = []
     }
 
     private struct Missing: View {
@@ -61,40 +113,39 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     }
     private var pages: [Page] {
         if let known, known.generation == graph.layoutGeneration { return known.pages }
-        let model = node.view.model, path = node.view.path
-        (model.item, model.path) = (self, path)
+        let model = node.view.model
+        model.item = self
         // Links whose values the path has lost took their pages along.
-        for lost in model.pushed.filter({ $0.depth > path.values.count }) { model.pushed.removeAll { $0.id == lost.id }; node.afterUpdate(lost.gone) }
+        for lost in model.pushed.filter({ $0.depth > path.values.count }) { model.pushed.removeAll { $0.place === lost.place }; node.afterUpdate(lost.gone) }
         var pages: [Page] = [], used: Set<AnyHashable> = []
-        func add(_ item: LayoutItem, _ leave: @escaping () -> Int) {
+        func add(_ item: LayoutItem, _ page: _ViewNode?, _ origin: Origin, _ side: SideView? = nil) {
             let traits = item.barTraits
-            pages.append(Page(item: item, traits: traits, mode: traits.mode ?? pages.last?.mode ?? .large, leave: leave))
-            if let next = traits.next { add(next.page, { next.back(); return 0 }) }
+            pages.append(Page(item: item, node: page as? PageNode, traits: traits, mode: traits.mode ?? pages.last?.mode ?? .large, origin: origin, side: side))
+            if let next = traits.next { add(next.page, (next.page as? OverlapItem)?.node, .view(back: next.back)) }
         }
-        func show(_ key: AnyHashable, _ token: AnyHashable, _ make: () -> any View, _ leave: @escaping () -> Int) {
+        func show(_ key: AnyHashable, _ token: AnyHashable, _ make: () -> any View, _ origin: Origin) {
             used.insert(key)
             let side = kept[key] ?? SideView()
             kept[key] = side
-            let index = pages.count, back = { [unowned self] in goBack(to: index - 1) }
-            add(side.item(AnyView(anyView: make()).modifier(PageScope()).modifier(PageEnvironment(back: back)).id(key), .center, node, token: token), leave)
+            // The page may ask for it when it has long gone, and another one lies where it was.
+            let back = { [weak self, weak side] in
+                guard let self, let side, let index = self.known?.pages.firstIndex(where: { $0.side === side }) else { return }
+                self.leave(index)
+            }
+            let item = side.item(StackPage(view: AnyView(anyView: make()).modifier(PageScope()).modifier(PageEnvironment(back: back)).id(key)), .center, node, token: token)
+            add(item, (item as? OverlapItem)?.node, origin, side)
         }
         func links(_ depth: Int) {
-            for pushed in model.pushed where pushed.depth == depth {
-                show(AnyHashable(pushed.id), AnyHashable([pushed.version, pages.count]), { pushed.view }) { [unowned model] in
-                    model.pushed.removeAll { $0.id == pushed.id }
-                    pushed.gone()
-                    return 0
-                }
-            }
+            for pushed in model.pushed where pushed.depth == depth { show(AnyHashable(pushed.place), AnyHashable(pushed.version), { pushed.view }, .link(pushed.place)) }
         }
-        add(content) { 0 }
+        add(content, node.content, .root)
         links(0)
         for (index, value) in path.values.enumerated() {
             // The one that is declared nearest to the root counts.
             var found: (view: any View, owner: _ViewNode)?
             for destination in pages.flatMap(\.traits.destinations) { if let view = destination.make(value) { found = (view, destination.owner); break } }
-            let token = [found.map { AnyHashable(ObjectIdentifier($0.owner)) }, found.map { AnyHashable($0.owner.evaluations) }, AnyHashable(pages.count)]
-            show(AnyHashable(PageKey(index: index, value: AnyHashable(value))), AnyHashable(token), { found?.view ?? Missing() }) { 1 }
+            let token = [found.map { AnyHashable(ObjectIdentifier($0.owner)) }, found.map { AnyHashable($0.owner.evaluations) }], value = AnyHashable(value)
+            show(AnyHashable(PageKey(index: index, value: value)), AnyHashable(token), { found?.view ?? Missing() }, .value(value, index: index))
             links(index + 1)
         }
         for (key, side) in kept where !used.contains(key) {
@@ -103,20 +154,38 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         }
         // Making the views may have counted the layout on.
         known = (graph.layoutGeneration, pages)
-        let destinations = pages.flatMap(\.traits.destinations)
-        model.make = { value in destinations.lazy.compactMap { $0.make(value) }.first }
         return pages
     }
-    /// Leaves all pages over this one.
-    private func goBack(to index: Int) {
-        let pages = pages
-        guard index + 1 < pages.count, index >= 0 else { return }
+    var path: PathAccess { node.view.path }
+    func page(of value: Any) -> (any View)? { (known?.pages ?? []).lazy.flatMap(\.traits.destinations).compactMap { $0.make(value) }.first }
+
+    /// Leaves a page and all that lie over it. What was asked for before may not be laid out yet: one that has gone is not left again.
+    private func leave(_ index: Int) {
+        guard let pages = known?.pages, pages.indices.contains(index), isThere(pages[index]) else { return }
+        let model = node.view.model
         withAnimation(.push) {
-            let values = pages[(index + 1)...].reversed().reduce(0) { $0 + $1.leave() }
-            if values > 0 { node.view.path.removeLast(values) }
+            var first: Int?
+            for page in pages[index...].reversed() {
+                switch page.origin {
+                case .root: break
+                case .value(_, let index): first = index
+                case .link(let place): model.leave(place)
+                case .view(let back): back()
+                }
+            }
+            if let first { path.cut(to: first) }
         }
-        graph.invalidateLayout()
-        graph.backend.requestUpdate()
+        model.changed()
+    }
+    private func isThere(_ page: Page) -> Bool {
+        switch page.origin {
+        case .root: return false
+        case .value(let value, let index):
+            let now = path.now()
+            return now.indices.contains(index) && AnyHashable(now[index]) == value
+        case .link(let place): return node.view.model.isPushed(place)
+        case .view: return true
+        }
     }
 
     override var barTraits: BarTraits {
@@ -127,11 +196,13 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         traits.isStack = true
         return traits
     }
+    /// The page that shows is asked first, and those under it for what that leaves open.
+    override var presentationTraits: PresentationTraits { pages.reversed().reduce(PresentationTraits()) { $0.over($1.item.presentationTraits) } }
     private func bar(_ page: Page, _ index: Int) -> NavigationBar {
         let state = states[ObjectIdentifier(page.item)] ?? PageState(graph)
         (page.item.bare as? OverlapItem)?.node?.container = state.container
         states[ObjectIdentifier(page.item)] = state
-        let back: (() -> Void)? = page.traits.hidesBack == true || page.traits.isStack ? nil : index > 0 ? { [unowned self] in goBack(to: index - 1) } : node.view.outerBack
+        let back: (() -> Void)? = page.traits.hidesBack == true || page.traits.isStack ? nil : index > 0 ? { [weak self] in self?.leave(index) } : node.view.outerBack
         var traits = page.traits
         if index == 0, traits.search == nil { traits.search = node.view.search?.read?() }
         return NavigationBar(page: page.item, traits: traits, mode: page.mode, state: state, back: back, node: node)
@@ -162,6 +233,8 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         width = whole.width
         for (index, page) in pages.enumerated() {
             let isLast = index == pages.count - 1
+            // The one below has come back as soon as a finger pulls the last one aside.
+            page.node?.lies(in: node, isCovered: !isLast && (drag == nil || index < pages.count - 2))
             var attributes: [String: AttributeValue] = [:]
             if index > 0 { attributes["background"] = .string(background) }
             if let drag, isLast { attributes["translationX"] = .number(Double(drag)) }
@@ -174,10 +247,11 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
             var handlers: [String: Element.Handler] = [:]
             if index > 0 { handlers["onTap"] = { _ in } }
             let canSwipe = isLast && page.traits.hidesBack != true && (index > 0 || node.view.outerBack != nil && !page.traits.isStack)
-            if canSwipe, index > 0 { handlers["onDrag"] = { [unowned self] in swipe($0) } }
+            if canSwipe, index > 0 { handlers["onDrag"] = { [weak self] in self?.swipe($0) } }
             pass.add(page.item.elementID("page"), "view", whole, attributes, handlers: handlers, entering: index > 0 ? ["translationX": .number(Double(whole.width))] : [:],
-                     leaving: isLast && index > 0 ? Element.Leaving(attributes: ["translationX": .number(Double(whole.width))], animation: .push, owner: (page.item.bare as? OverlapItem)?.node ?? node) : nil) {
-                bar(page, index).show(inside, &$0)
+                     leaving: isLast && index > 0 ? Element.Leaving(attributes: ["translationX": .number(Double(whole.width))], animation: .push, owner: page.node ?? node) : nil) { shown in
+                bar(page, index).show(inside, &shown)
+                if !isLast { for index in shown.elements.indices { shown.elements[index].giveUpFocus() } }
                 // Some views are only made, or chosen, once their place is known.
                 if !page.item.barTraits.hasSameBar(as: page.traits) { graph.layOutAgain() }
             }
@@ -196,6 +270,13 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         }
         let isGoing = x + CGFloat(event.number("velocityX")) * 0.15 > width / 2
         drag = nil
-        if isGoing { goBack(to: pages.count - 2) } else { graph.moveLayout(.push) }
+        if isGoing { leave((known?.pages.count ?? 0) - 1) } else { graph.moveLayout(.push) }
+    }
+}
+extension Element {
+    /// The keyboard does not stay with a field that is covered.
+    fileprivate mutating func giveUpFocus() {
+        if attributes["focused"] == .bool(true) { attributes["focused"] = .bool(false) }
+        for index in children.indices { children[index].giveUpFocus() }
     }
 }

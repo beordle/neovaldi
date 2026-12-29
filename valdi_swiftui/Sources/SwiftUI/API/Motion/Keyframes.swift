@@ -116,7 +116,7 @@ private struct KeyframeWay<Value: Animatable> {
             var leaves = Data.zero
             switch keyframe.way {
             case .move: break
-            case .linear(let curve): leaves = Self.slope(from, to, duration).scaled(by: curve.velocity(at: 1))
+            case .linear(let curve): leaves = Self.slope(from, to, duration).scaled(by: Self.speed(curve, at: 1, duration))
             case .spring(let spring, let start):
                 if let start { enters = start.animatableData }
                 leaves = spring.velocity(target: to - from, initialVelocity: enters, time: duration)
@@ -128,7 +128,7 @@ private struct KeyframeWay<Value: Animatable> {
                     switch next.way {
                     case .cubic(let start?, _), .spring(_, let start?): leaves = start.animatableData
                     case .cubic: leaves = Self.slope(from, after, duration + next.duration)
-                    case .linear(let curve): leaves = Self.slope(to, after, next.duration).scaled(by: curve.velocity(at: 0))
+                    case .linear(let curve): leaves = Self.slope(to, after, next.duration).scaled(by: Self.speed(curve, at: 0, next.duration))
                     case .spring, .move: break
                     }
                 }
@@ -139,6 +139,13 @@ private struct KeyframeWay<Value: Animatable> {
         }
     }
     private static func slope(_ from: Data, _ to: Data, _ duration: Double) -> Data { duration > 0 ? (to - from).scaled(by: 1 / duration) : .zero }
+    /// How fast a curve goes there. Where it stands upright, as a circle does at one end, it is as fast as it is seen to be from one frame to the next.
+    private static func speed(_ curve: UnitCurve, at part: Double, _ duration: Double) -> Double {
+        let speed = curve.velocity(at: part)
+        guard !speed.isFinite else { return speed }
+        let frame = 1 / max(duration * 60, 1), low = max(part - frame, 0), high = min(part + frame, 1)
+        return (curve.value(at: high) - curve.value(at: low)) / (high - low)
+    }
 
     func place(_ time: Double) -> (value: Data, velocity: Data) {
         guard let step = steps.last(where: { $0.start <= time }) else { return (first, .zero) }
@@ -148,7 +155,7 @@ private struct KeyframeWay<Value: Animatable> {
         switch step.way {
         case .move: return (step.to, .zero)
         case .linear(let curve):
-            return (step.from + change.scaled(by: curve.value(at: part)), change.scaled(by: curve.velocity(at: part) / step.duration))
+            return (step.from + change.scaled(by: curve.value(at: part)), change.scaled(by: Self.speed(curve, at: part, step.duration) / step.duration))
         case .spring(let spring, _):
             return (step.from + spring.value(target: change, initialVelocity: step.enters, time: passed), spring.velocity(target: change, initialVelocity: step.enters, time: passed))
         case .cubic:

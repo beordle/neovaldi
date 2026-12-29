@@ -77,6 +77,26 @@ import Testing
         #expect(end() == 100)
     }
 
+    @Test func whatHasNothingInBetweenEndsTheMove() {
+        struct Line: Shape {
+            let x: CGFloat, isBent: Bool
+            func path(in rect: CGRect) -> Path { Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: x, y: 0)); if isBent { $0.addLine(to: CGPoint(x: 5, y: 5)) } } }
+        }
+        let model = Model()
+        let screen = watched { Line(x: model.x, isBent: model.shows).fill(.red).frame(width: 100, height: 100) }
+        func path() -> [Double] { screen.all.compactMap { $0.attributes["path"] as? [Double] }.last! }
+        withAnimation(.linear(duration: 1).repeatForever()) { model.x = 50 } completion: { model.ended.append("move") }
+        screen.session.update()
+        screen.pass(0.5)
+        #expect(path().count == 9 && path()[7] == 25)
+        withAnimation(.linear(duration: 1)) { model.shows = true }
+        screen.session.update()
+        let bent = path()
+        #expect(bent.count == 12 && model.ended == ["move"])
+        screen.pass(0.3)
+        #expect(path() == bent && !screen.session.isMoving)
+    }
+
     @Test func aScopeAnimatesOnlyWhatIsInIt() {
         let model = Model()
         let screen = watched {

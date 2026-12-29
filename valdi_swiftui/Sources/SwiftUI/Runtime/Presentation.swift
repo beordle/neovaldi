@@ -124,6 +124,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         (values.isInForm, values.isInMenu, values.isEnabled) = (false, false, true)
         values.multilineTextAlignment = .leading
         values.buttonStyle = DefaultButtonStyle()
+        if let outside = values.outsideBar { (values.labelStyle, values.colorScheme, values.isInBar, values.outsideBar) = (outside.labelStyle, outside.colorScheme, false, nil) }
         values.afterButton = {}
         values.dismiss = DismissAction(action: presentation.dismiss)
         (values.searchSlot, values.isChosenPage) = (nil, true)
@@ -225,6 +226,8 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     private var detent: PresentationDetent?
     private var pull: CGFloat = 0
     private var largest = CGSize.zero
+    /// What its content said about it for the last layout.
+    private var traits = PresentationTraits()
 
     init(_ node: PresentedNode, _ presentation: Presentation, _ environment: EnvironmentValues, _ sheet: SheetState) {
         self.node = node
@@ -238,7 +241,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     private var hasCome = false
     /// Whether it shows. It comes with the view that presents it, which something around that may leave out, and then stays also when that goes out of sight.
     func comes() -> Bool {
-        hasCome = hasCome || node.parent?.isShown != false
+        hasCome = hasCome || node.parent?.isInPlace != false
         node.isLeftOut = !hasCome
         return hasCome
     }
@@ -247,7 +250,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
 
     /// What it is in this window: in a narrow one its content may say that it is something else.
     private var kind: Presentation.Kind {
-        let adaptation = content.presentationTraits.adaptation.map { environment.verticalSizeClass == .compact ? $0.vertical.kind : environment.horizontalSizeClass == .compact ? $0.horizontal.kind : .automatic } ?? .automatic
+        let adaptation = traits.adaptation.map { environment.verticalSizeClass == .compact ? $0.vertical.kind : environment.horizontalSizeClass == .compact ? $0.horizontal.kind : .automatic } ?? .automatic
         switch (presentation.kind, adaptation) {
         case (.popover, .automatic): return environment.horizontalSizeClass == .compact ? .sheet : presentation.kind
         case (.popover, .sheet): return .sheet
@@ -257,7 +260,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         }
     }
     private func detents(_ area: CGRect, _ window: CGFloat) -> [(detent: PresentationDetent, height: CGFloat)] {
-        let heights = (content.presentationTraits.detents ?? []).compactMap { detent in detent.height(area.height, window, environment).map { (detent, $0) } }
+        let heights = (traits.detents ?? []).compactMap { detent in detent.height(area.height, window, environment).map { (detent, $0) } }
         // One that is given no height that it can have here is as high as any sheet.
         return heights.isEmpty ? [(.large, PresentationDetent.most(area.height))] : heights.sorted { $0.1 < $1.1 }
     }
@@ -265,18 +268,17 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     private(set) var letsThrough = false
     private func updateLetsThrough(_ area: CGRect, _ window: CGFloat) {
         letsThrough = false
-        guard case .sheet = kind, let interaction = content.presentationTraits.interaction else { return }
+        guard case .sheet = kind, let interaction = traits.interaction else { return }
         switch interaction.kind {
         case .enabled: letsThrough = true
         case .upThrough(let highest):
-            let all = detents(area, window), now = all.first { $0.detent == (content.presentationTraits.chosen ?? detent) } ?? all[0]
+            let all = detents(area, window), now = all.first { $0.detent == (traits.chosen ?? detent) } ?? all[0]
             letsThrough = now.height <= (highest.height(area.height, window, environment) ?? 0) + 0.5
         case .automatic, .disabled: break
         }
     }
     /// The user wants it to go; it may ask first, or stay.
     private func leave() {
-        let traits = content.presentationTraits
         if let asks = traits.asks { return asks() }
         if traits.stays != true { (presentation.cancel ?? presentation.dismiss)() }
     }
@@ -284,6 +286,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     func render(in window: CGRect, _ safeArea: EdgeInsets, _ pass: inout RenderPass) {
         let area = CGRect(x: window.minX + safeArea.leading, y: window.minY + safeArea.top,
                           width: max(0, window.width - safeArea.leading - safeArea.trailing), height: max(0, window.height - safeArea.top - safeArea.bottom))
+        traits = content.presentationTraits
         let kind = kind
         updateLetsThrough(area, window.height - safeArea.bottom)
         origin = anchor.flatMap { pass.elements.place(of: $0, touched: graph.lastTouch.map { ($0.element, pass.window.inside($0.place)) }, isMirrored: pass.window.isMirrored) }.map { found in
@@ -305,7 +308,6 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
                      handlers: ["onTap": { [unowned self] _ in if !isAlert { leave() } }], entering: ["opacity": .number(0)], leaving: going(["opacity": .number(0)]))
         }
 
-        let traits = content.presentationTraits
         switch kind {
         case .cover:
             let offered = ProposedViewSize(area.size), size = content.measure(offered)
@@ -335,7 +337,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
                 anchor = place
             }
             // Its corner lies just outside of that of what it covers.
-            let margin: CGFloat = 8, beside: CGFloat = 27, width = min(content.presentationTraits.width ?? 250, area.width - (content.presentationTraits.width == nil ? 2 * beside : 2 * margin))
+            let margin: CGFloat = 8, beside: CGFloat = 27, width = min(traits.width ?? 250, area.width - (traits.width == nil ? 2 * beside : 2 * margin))
             let (top, bottom) = switch kind {
             case .overControl: (anchor.minY - 3, anchor.maxY + 3)
             case .besideContent: (anchor.maxY + margin, anchor.minY - margin)
@@ -360,8 +362,10 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
             let size = content.measure(.unspecified), room = area.insetBy(dx: 10, dy: 10)
             showBeside(attachment.place(on: origin ?? area), CGSize(width: min(max(size.width, 44), room.width), height: min(max(size.height, 44), room.height)), edge, area, &pass)
         case .sheet:
-            if environment.horizontalSizeClass == .regular, traits.detents == nil { showWideSheet(area, traits, &pass) } else { showSheet(window, area, safeArea.bottom, traits, &pass) }
+            if environment.horizontalSizeClass == .regular, traits.detents == nil { showWideSheet(area, &pass) } else { showSheet(window, area, safeArea.bottom, &pass) }
         }
+        // Some views are only made, or chosen, once their place is known.
+        if !content.presentationTraits.isLike(traits) { graph.layOutAgain() }
     }
     private func comingOut(of anchor: CGRect, _ frame: CGRect, _ least: CGFloat, isInMenu: Bool = false, _ pass: RenderPass) -> [String: AttributeValue] {
         // The engine shifts to the right.
@@ -389,13 +393,13 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         frame.origin.x = min(max(frame.minX, room.minX), max(room.maxX - size.width, room.minX))
         frame.origin.y = min(max(frame.minY, room.minY), max(room.maxY - size.height, room.minY))
         let least = min(max(anchor.width / max(size.width, 1), anchor.height / max(size.height, 1), 0.2), 0.9)
-        card(frame, ProposedViewSize(size), pane(), content.presentationTraits.corner ?? 34, &pass, entering: comingOut(of: anchor, frame, least, pass))
+        card(frame, ProposedViewSize(size), pane(), traits.corner ?? 34, &pass, entering: comingOut(of: anchor, frame, least, pass))
     }
 
     // MARK: Sheets
 
     /// In the middle of a wide window, as large as it wants to be.
-    private func showWideSheet(_ area: CGRect, _ traits: PresentationTraits, _ pass: inout RenderPass) {
+    private func showWideSheet(_ area: CGRect, _ pass: inout RenderPass) {
         sheet.growsFirst = false
         let sizing: any PresentationSizing = traits.sizing ?? AutomaticPresentationSizing(), root = PresentationSizingRoot { [content] in content.measure($0) }
         let proposed = sizing.proposedSize(for: root, context: PresentationSizingContext()), ideal = proposed.width == nil || proposed.height == nil ? content.measure(proposed) : .zero
@@ -407,7 +411,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         card(CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), ProposedViewSize(size), GlassPaint(tint: Color.card.resolved(in: environment), blur: 4), traits.corner ?? 38, &pass,
              entering: ["translationY": .number(Double(area.height))])
     }
-    private func showSheet(_ window: CGRect, _ area: CGRect, _ low: CGFloat, _ traits: PresentationTraits, _ pass: inout RenderPass) {
+    private func showSheet(_ window: CGRect, _ area: CGRect, _ low: CGFloat, _ pass: inout RenderPass) {
         let all = detents(area, window.height - low), most = all.last!.height, least = all[0].height
         let index = all.firstIndex { $0.detent == (traits.chosen ?? detent) } ?? 0, rest = all[index].height
         detent = all[index].detent
@@ -447,10 +451,10 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     private func move(to detent: PresentationDetent) {
         guard detent != self.detent else { return }
         self.detent = detent
-        if let selection = content.presentationTraits.selection { withAnimation(.snappy(duration: 0.35)) { selection.wrappedValue = detent } }
+        if let selection = traits.selection { withAnimation(.snappy(duration: 0.35)) { selection.wrappedValue = detent } }
     }
     private func drawGround(_ size: CGSize, _ pass: inout RenderPass) {
-        guard let (view, owner) = content.presentationTraits.background else { return }
+        guard let (view, owner) = traits.background else { return }
         // It fills what is presented, to its edges.
         pass.safeArea = nil
         let offered = ProposedViewSize(size)
@@ -474,7 +478,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
     private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ glass: GlassPaint, _ corner: CGFloat, lowCorner: CGFloat? = nil, scale: CGFloat? = nil, goesBackTo back: UnitPoint? = nil, _ pass: inout RenderPass,
                       entering: [String: AttributeValue], handlers: [String: Element.Handler] = [:], over: @escaping (inout RenderPass) -> Void = { _ in }) {
         let size = content.measure(offered)
-        let hasGround = content.presentationTraits.background != nil
+        let hasGround = traits.background != nil
         let kindIsAlert = if case .alert = kind { true } else { false }
         var look = hasGround ? [:] : glass.attributes
         switch kind {
@@ -543,6 +547,11 @@ struct PresentationTraits {
         PresentationTraits(detents: detents ?? other.detents, chosen: chosen ?? other.chosen, selection: selection ?? other.selection, showsIndicator: showsIndicator ?? other.showsIndicator, stays: stays ?? other.stays, colorScheme: colorScheme ?? other.colorScheme, width: width ?? other.width,
                            background: background ?? other.background, corner: corner ?? other.corner, interaction: interaction ?? other.interaction, scrollsFirst: scrollsFirst ?? other.scrollsFirst,
                            adaptation: adaptation ?? other.adaptation, sizing: sizing ?? other.sizing, asks: asks ?? other.asks)
+    }
+    /// Whether a sheet is the same with either, as far as they can be compared.
+    func isLike(_ other: PresentationTraits) -> Bool {
+        func flags(_ traits: PresentationTraits) -> [Bool?] { [traits.showsIndicator, traits.stays, traits.scrollsFirst, traits.background == nil, traits.interaction == nil, traits.adaptation == nil, traits.sizing == nil, traits.asks == nil] }
+        return flags(self) == flags(other) && detents == other.detents && chosen == other.chosen && width == other.width && corner == other.corner && colorScheme == other.colorScheme
     }
 }
 public protocol CustomPresentationDetent {

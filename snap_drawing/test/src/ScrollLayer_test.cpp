@@ -260,6 +260,28 @@ TEST_P(ScrollLayerFixture, testScrollUpStopsAtMinOffset) {
     ASSERT_EQ(test, limit);
 }
 
+// However it is let go of, and also where nothing is left to move.
+TEST_P(ScrollLayerFixture, tellsTheEndOfADragOnce) {
+    for (bool paging : {false, true}) {
+        for (Scalar speed : {0.0f, 10.0f, _velocity}) {
+            setAtTop();
+            _scrollLayer->setPagingEnabled(paging);
+            int ends = 0;
+            _listener->onScrollEndCallback = [&](Point /*point*/) { ends++; };
+
+            // With pages, a drag back to where a page rests.
+            const Scalar distance = paging ? 0 : -200;
+            scrollAndFlushAnimations(GestureRecognizerStateBegan, Point(200, 600), Size(0, 0), Vector(0, 0));
+            scrollAndFlushAnimations(GestureRecognizerStateChanged, Point(200, 400), Size(0, -200), Vector(0, -speed));
+            ASSERT_EQ(0, ends);
+            scrollAndFlushAnimations(
+                GestureRecognizerStateEnded, Point(200, 600 + distance), Size(0, distance), Vector(0, -speed));
+            ASSERT_EQ(1, ends) << "paging " << paging << ", speed " << speed;
+        }
+    }
+    _listener->onScrollEndCallback = nullptr;
+}
+
 TEST_P(ScrollLayerFixture, notifiesRequestFocusWhenDismissKeyboardOnDragIsEnabled) {
     setAtTop();
 

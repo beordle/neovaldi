@@ -47,6 +47,27 @@ import Testing
             NavigationSplitView { List([1, 2], id: \.self, selection: $model.id) { NavigationLink("row \($0)", value: $0) } } detail: { Text(verbatim: "detail \(model.id ?? 0)") }
         }
     }
+    @Test func columnsKeepTheirStateWhileTheSidebarHides() {
+        struct Counter: View { let name: String; @State var n = 0; var body: some View { Button("\(name) \(n)") { n += 1 } } }
+        struct Two: View { var body: some View { NavigationSplitView { Counter(name: "side") } detail: { Counter(name: "detail") } } }
+        struct Three: View {
+            @State var visibility = NavigationSplitViewVisibility.all
+            var body: some View { NavigationSplitView(columnVisibility: $visibility) { Counter(name: "side") } content: { Counter(name: "content") } detail: { VStack { Counter(name: "detail"); Button("only") { visibility = .detailOnly }; Button("all") { visibility = .all } } } }
+        }
+        let two = Screen(Self.wide) { Two() }
+        for name in ["side", "detail"] { two.send("onTap", to: "\(name) 0") }
+        two.send("onTap", toNamed: "边栏")
+        #expect(!two.texts.contains { $0.hasPrefix("side") } && two.texts.contains("detail 1") && abs(two.text("detail 1").midX - 500) < 1)
+        two.send("onTap", toNamed: "边栏")
+        #expect(two.texts.contains("side 1") && two.texts.contains("detail 1") && two.text("detail 1").midX > 600)
+
+        let three = Screen(CGSize(width: 1300, height: 700)) { Three() }
+        for name in ["side", "content", "detail"] { three.send("onTap", to: "\(name) 0") }
+        three.send("onTap", to: "only")
+        #expect(three.texts.contains("detail 1") && !three.texts.contains { $0.hasPrefix("side") || $0.hasPrefix("content") })
+        three.send("onTap", to: "all")
+        #expect(three.texts.contains("side 1") && three.texts.contains("content 1") && three.texts.contains("detail 1"))
+    }
     @Test func whatTheAppChoosesOpensOnAPhone() {
         let model = Model(), screen = Screen(Self.phone) { Chosen(model: model) }
         #expect(!screen.texts.contains { $0.hasPrefix("detail") })

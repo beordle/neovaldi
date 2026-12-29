@@ -12,9 +12,9 @@ public struct NavigationStack<Data, Root: View>: View {
     public var body: some View {
         let path = path?() ?? PathAccess($own)
         if let column { column.path = path }
-        return BarredView(content: root, path: path, model: model, outerBack: outerBack, search: searchSlot).modifier(PageScope())
+        return BarredView(content: StackPage(view: root), path: path, model: model, outerBack: outerBack, search: searchSlot).modifier(PageScope())
             .modifier(EnvironmentModifier(value: model) { ($0.stack, $0.columnLink, $0.columnStack, $0.outerBack, $0.searchSlot) = ($1, nil, nil, nil, nil) })
-            .onAppear { column?.open() }
+            .onAppear { column?.open(path) }
             .onDisappear { column?.path = nil }
     }
 }
@@ -32,43 +32,57 @@ extension NavigationStack where Data: MutableCollection & RandomAccessCollection
     }
 }
 
+/// Where a link is. Its page is known by it as long as that is open, also when the link itself has gone.
+final class LinkPlace: Hashable {
+    static func == (a: LinkPlace, b: LinkPlace) -> Bool { a === b }
+    func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+}
+/// The pages of a stack, which know its path and how the page of a value is made.
+@MainActor protocol StackPages: LayoutItem {
+    var path: PathAccess { get }
+    func page(of value: Any) -> (any View)?
+}
 /// What links tell the stack that they are in.
 @MainActor final class StackModel {
     /// A page that a link brings itself, on top of the page of the `depth`th value of the path.
     struct Pushed {
-        let id: ObjectIdentifier
+        let place: LinkPlace
         let depth: Int
         var view: any View
         var version = 0
         var gone: () -> Void
     }
     var pushed: [Pushed] = []
-    var path: PathAccess?
-    /// The page of a value, as the pages that are shown declare it.
-    var make: ((Any) -> (any View)?)?
-    weak var item: LayoutItem?
+    weak var item: (any StackPages)?
     nonisolated init() {}
+    private var path: PathAccess? { item?.path }
 
     func push(_ value: any Hashable) { withAnimation(.push) { _ = path?.append(value) } }
-    func push(_ id: ObjectIdentifier, _ view: any View, gone: @escaping () -> Void) {
-        guard !isPushed(id) else { return }
-        pushed.append(Pushed(id: id, depth: path?.values.count ?? 0, view: view, gone: gone))
+    func push(_ place: LinkPlace, _ view: any View, gone: @escaping () -> Void) {
+        guard !isPushed(place) else { return }
+        pushed.append(Pushed(place: place, depth: path?.values.count ?? 0, view: view, gone: gone))
         changed()
     }
-    func isPushed(_ id: ObjectIdentifier) -> Bool { pushed.contains { $0.id == id } }
+    func isPushed(_ place: LinkPlace) -> Bool { pushed.contains { $0.place === place } }
     /// The link was made anew: so is its page.
-    func update(_ id: ObjectIdentifier, _ view: any View, gone: @escaping () -> Void) {
-        guard let index = pushed.firstIndex(where: { $0.id == id }) else { return }
+    func update(_ place: LinkPlace, _ view: any View, gone: @escaping () -> Void) {
+        guard let index = pushed.firstIndex(where: { $0.place === place }) else { return }
         pushed[index].view = view
         pushed[index].version += 1
         pushed[index].gone = gone
     }
-    func pop(_ id: ObjectIdentifier) {
-        guard let index = pushed.firstIndex(where: { $0.id == id }) else { return }
-        pushed.remove(at: index)
+    /// The link takes its page away.
+    func pop(_ place: LinkPlace) {
+        guard isPushed(place) else { return }
+        pushed.removeAll { $0.place === place }
         changed()
     }
-    private func changed() {
+    /// The user or the page itself does, and the link is told.
+    func leave(_ place: LinkPlace) {
+        guard let index = pushed.firstIndex(where: { $0.place === place }) else { return }
+        pushed.remove(at: index).gone()
+    }
+    func changed() {
         guard let graph = item?.graph else { return }
         // In the middle of a change it goes along with that; by itself, it brings its own.
         if graph.isShowing { graph.animateUnlessSet(.push); graph.invalidateLayout() } else { graph.moveLayout(.push) }
@@ -146,7 +160,7 @@ struct DestinationModifier: PrimitiveModifier {
         }
         if side == nil { side = SideView() }
         let back = { [isPresented = modifier.isPresented] in withAnimation(.push) { isPresented.wrappedValue = false } }
-        traits.next = traits.next ?? (side!.item(AnyView(page).modifier(PageScope()).modifier(PageEnvironment(back: back)), .center, node), back)
+        traits.next = traits.next ?? (side!.item(StackPage(view: AnyView(page).modifier(PageScope()).modifier(PageEnvironment(back: back))), .center, node), back)
         return traits
     }
     override func unmount() { side?.unmount() }

@@ -12,6 +12,14 @@ public enum _GestureInput {
     case time
     /// Nothing more comes.
     case cancel
+
+    /// Whether the fingers have left.
+    var isEnd: Bool {
+        switch self {
+        case .event(_, let event), .touch(let event): event.state == 2
+        case .time, .cancel: false
+        }
+    }
 }
 
 /// What a gesture asks of the engine.
@@ -220,6 +228,9 @@ struct GestureNeeds {
         first.reset()
         second.reset()
     }
+    /// Whether the touch is over for the engine. It does not say that a gesture will not come any more: one that has not begun by then
+    /// has failed, and one that is recognized after all, as a tap is, begins anew.
+    final func isLast(_ input: _GestureInput) -> Bool { !context.isRaw && input.isEnd }
 }
 @MainActor final class SimultaneousRecognizer<First: Gesture, Second: Gesture>: PairRecognizer<SimultaneousGesture<First, Second>, First, Second> {
     init(_ gesture: SimultaneousGesture<First, Second>, _ context: _GestureContext) { super.init(gesture, context) { ($0.first, $0.second) } }
@@ -243,8 +254,8 @@ struct GestureNeeds {
         case .ended(let two): (value.second, isEnded) = (two, true)
         default: break
         }
-        // The engine does not say that a gesture will not come any more.
-        let areOver = first.isOver && second.isOver || isEnded && !isActive && !context.isRaw
+        // Nothing goes on, and what has not begun by now does not.
+        let areOver = first.isOver && second.isOver || !isActive && (isEnded && !context.isRaw || isLast(input))
         if areOver { phase = isEnded ? .ended(value) : .failed } else if isActive || isEnded { phase = .active(value) }
     }
 }
@@ -292,10 +303,10 @@ struct GestureNeeds {
         case .possible where context.isRaw: break
         case .possible, .failed:
             switch second.phase {
-            case .possible: break
+            case .possible: if isLast(input) { phase = .failed }
             case .active(let two): phase = .active(.second(two))
             case .ended(let two): phase = .ended(.second(two))
-            case .failed: if first.isOver { phase = .failed }
+            case .failed: if first.isOver || isLast(input) { phase = .failed }
             }
         }
     }

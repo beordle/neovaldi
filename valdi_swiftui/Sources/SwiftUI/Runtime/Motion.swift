@@ -112,8 +112,10 @@ import Foundation
     /// Whether something is on its way that will arrive.
     var isMoving: Bool { followers.contains { !$0.follower.isEndless } || waits.contains { !$0.isEndless } }
 
+    /// Looks at the time, for what happens between two frames and counts from then. Nothing moves by it.
+    func look() { time = max(now(), time) }
     func tick() {
-        time = max(now(), time)
+        look()
         for entry in followers where followers.contains(where: { $0.id == entry.id }) && !entry.follower.frame(at: time) { followers.removeAll { $0.id == entry.id } }
         let due = waits.filter { $0.until <= time }
         waits.removeAll { $0.until <= time }

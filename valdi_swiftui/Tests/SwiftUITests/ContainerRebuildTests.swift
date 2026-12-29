@@ -12,13 +12,27 @@ import Testing
         var page = 0; var isFolded = false; var badge = 0; var order = [KeyPathComparator(\Row.name)]; var tab = 0
     }
     enum Shown: CaseIterable { case sheet, popover, pane, dialog, alert, cover, inspector }
+    /// Keeps the name that it came with: a view that took the place of another shows two.
+    struct Named: View {
+        let name: String
+        @State private var first: String
+        init(_ name: String) { (self.name, _first) = (name, State(initialValue: name)) }
+        var body: some View { Text(verbatim: "\(name) \(first)") }
+    }
     struct Count: ToolbarContent {
         let model: Model
         @Environment(\.horizontalSizeClass) private var width
-        var body: some ToolbarContent { if model.badge > 0 { ToolbarItem(placement: .topBarLeading) { Text(verbatim: "\(model.badge) \(width == .compact)") } } }
+        var body: some ToolbarContent { if model.badge > 0 { ToolbarItem(placement: .topBarLeading) { Named("a") }; ToolbarItem(placement: .topBarLeading) { Text(verbatim: "\(model.badge) \(width == .compact)") } } }
+    }
+    /// How often each row was told that it appeared, less how often that it is gone.
+    @MainActor final class Rows {
+        private var counts: [Int: Int] = [:]
+        func count(_ row: Int, _ by: Int) { counts[row, default: 0] += by }
+        var there: [Int: Int] { counts.filter { $0.value != 0 } }
     }
     struct Window: View {
         @Bindable var model: Model
+        let rows: Rows
         private func shows(_ shown: Shown) -> Binding<Bool> { Binding(get: { model.shown == shown }, set: { if !$0 { model.shown = nil } }) }
         var body: some View {
             TabView(selection: $model.tab) {
@@ -37,6 +51,7 @@ import Testing
                     .overlay(alignment: .bottom) { if !model.search.isEmpty { ContentUnavailableView.search.fixedSize() } }
                     .toolbar {
                         Count(model: model)
+                        ToolbarItem(placement: .topBarLeading) { Named("b") }
                         ToolbarItem(placement: .primaryAction) { Button("dialog") {}.confirmationDialog("sure?", isPresented: shows(.dialog), titleVisibility: .visible) { Button("yes") {} } }
                         if model.look > 0 { ToolbarItem(placement: .bottomBar) { Button("pane") {}.popover(isPresented: shows(.pane)) { Text(verbatim: "pane").padding().presentationCompactAdaptation(.popover) } } }
                     }
@@ -57,7 +72,7 @@ import Testing
         @ViewBuilder private var list: some View {
             let list = List(selection: $model.chosen) {
                 Section(isExpanded: $model.isFolded) {
-                    ForEach($model.rows, editActions: .all) { row in NavigationLink(value: row.wrappedValue.id) { Label(row.wrappedValue.name, systemImage: "star") }.badge(model.badge).deleteDisabled(row.wrappedValue.id == 1).alignmentGuide(.listRowSeparatorLeading) { model.badge == 1 ? $0.width / 2 : 0 } }.deleteDisabled(model.badge == 2)
+                    ForEach($model.rows, editActions: .all) { row in NavigationLink(value: row.wrappedValue.id) { Label(row.wrappedValue.name, systemImage: "star").onAppear { [id = row.wrappedValue.id] in rows.count(id, 1) }.onDisappear { [id = row.wrappedValue.id] in rows.count(id, -1) } }.badge(model.badge).deleteDisabled(row.wrappedValue.id == 1).alignmentGuide(.listRowSeparatorLeading) { model.badge == 1 ? $0.width / 2 : 0 } }.deleteDisabled(model.badge == 2)
                 } header: { Text(verbatim: "first") }
                 Section("second") {
                     OutlineGroup(model.rows, children: \.children) { Text(verbatim: "leaf \($0.name)").listRowSeparator(model.look == 1 ? .hidden : .automatic).selectionDisabled(model.badge > 1) }
@@ -96,13 +111,13 @@ import Testing
         for size in [CGSize(width: 390, height: 844), CGSize(width: 1000, height: 700)] {
             var random = SplitMix(state: seed)
             let model = Model()
-            func open() -> Screen {
-                let screen = Screen(size) { Window(model: model) }
+            func open(_ rows: Rows) -> Screen {
+                let screen = Screen(size) { Window(model: model, rows: rows) }
                 screen.session.resize(size, safeArea: EdgeInsets(top: 50, leading: 0, bottom: 30, trailing: 0))
                 screen.session.update()
                 return screen
             }
-            let screen = open()
+            let rows = Rows(), screen = open(rows)
             for step in 1...25 {
                 var log = ""
                 for _ in 0..<Int.random(in: 1...3, using: &random) {
@@ -120,10 +135,17 @@ import Testing
                 screen.settle()
                 // How a page came there is not a part of what is there.
                 func describe(_ screen: Screen) -> [String] { RebuildTests.describe(screen.backend.root!).map { $0.replacingOccurrences(of: " contentOffsetAnimated=true", with: "") } }
-                let there = describe(screen), new = describe(open())
+                let newRows = Rows(), there = describe(screen), new = describe(open(newRows))
                 if there != new {
                     let at = zip(there, new).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? min(there.count, new.count)
                     Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): line \(at)\n  has \(at < there.count ? there[at] : "nothing")\n  not \(at < new.count ? new[at] : "nothing")")
+                    return
+                }
+                if rows.there != newRows.there { Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): the rows \(rows.there) are there, not \(newRows.there)"); return }
+                if !model.path.isEmpty, !rows.there.isEmpty { Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): the rows \(rows.there) are there under a page"); return }
+                // Nothing lies over what it has nothing to say about.
+                if screen.all.contains(where: { $0.attributes["accessibilityCategory"] as? String == "list" && !$0.all.contains { $0.attributes["value"] is String } }) {
+                    Issue.record("seed \(seed), \(size.width) wide, step \(step), \(log): a list without anything in it")
                     return
                 }
             }

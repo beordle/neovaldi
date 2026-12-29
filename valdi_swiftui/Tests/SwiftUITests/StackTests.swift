@@ -56,6 +56,73 @@ import Testing
         screen.send("onTap", to: "away true")
         #expect(shownTitles(screen) == ["root"])
     }
+    @Test func aSecondDismissLeavesThePageUnderIt() {
+        struct Twice: View { let n: Int; @Environment(\.dismiss) var dismiss; var body: some View { Button("twice \(n)") { dismiss(); dismiss() } } }
+        struct Page: View { @State var path = [1, 2]; var body: some View { NavigationStack(path: $path) { Text(verbatim: "count \(path.count)").navigationDestination(for: Int.self) { Twice(n: $0) } } } }
+        let screen = Screen(Self.phone) { Page() }
+        screen.send("onTap", to: "twice 2")
+        #expect(screen.texts.contains("count 1"))
+    }
+    final class Ways { var all: [Int: DismissAction] = [:], other: () -> Void = {} }
+    struct Leaving: View {
+        let n: Int, ways: Ways
+        @Environment(\.dismiss) var dismiss
+        var body: some View { let _ = ways.all[n] = dismiss; Text(verbatim: "page \(n)") }
+    }
+    @Test func aPageThatIsGoneLeavesNoOther() {
+        struct Page: View {
+            let ways: Ways
+            @State var path = [1]
+            var body: some View { let _ = ways.other = { path = [2] }; NavigationStack(path: $path) { Text(verbatim: "root").navigationDestination(for: Int.self) { Leaving(n: $0, ways: ways) } } }
+        }
+        let ways = Ways(), screen = Screen(Self.phone) { Page(ways: ways) }
+        ways.other()
+        screen.session.update()
+        ways.all[1]?()
+        screen.session.update()
+        #expect(screen.texts.contains("page 2"))
+        ways.all[2]?()
+        screen.session.update()
+        #expect(!screen.texts.contains("page 2"))
+    }
+    struct Removable<Content: View>: View {
+        @State var shows = true
+        @ViewBuilder let content: () -> Content
+        var body: some View { VStack { Button("leave") { shows = false }; if shows { content() } } }
+    }
+    @Test func aLateDismissDoesNothing() {
+        let ways = Ways(), screen = Screen(Self.phone) { Removable { NavigationStack(path: .constant([1])) { Text(verbatim: "root").navigationDestination(for: Int.self) { Leaving(n: $0, ways: ways) } } } }
+        screen.send("onTap", to: "leave")
+        ways.all[1]?()
+        screen.session.update()
+        #expect(screen.texts == ["leave"])
+    }
+    @Test func aStackThatLeftIsFreed() {
+        final class Big {}
+        final class Box { weak var big: Big? }
+        struct Root: View { let box: Box; @State var big = Big(); var body: some View { let _ = box.big = big; NavigationLink("open") { Text(verbatim: "page") } } }
+        let box = Box(), screen = Screen(Self.phone) { Removable { NavigationStack { Root(box: box).navigationDestination(for: Int.self) { Text(verbatim: "\($0)") } } } }
+        screen.send("onTap", to: "open")
+        #expect(box.big != nil && screen.texts.contains("page"))
+        screen.send("onTap", to: "leave")
+        screen.session.update()
+        #expect(box.big == nil)
+    }
+    /// Which place a new link is given depends on where there is room for it, so there are many.
+    @Test func anOpenPageStaysThatOfItsLink() {
+        struct Page: View {
+            @State var first = 0
+            var body: some View {
+                NavigationStack { VStack { ForEach(first..<first + 20, id: \.self) { n in NavigationLink("row \(n)") { VStack { Text(verbatim: "detail \(n)"); Button("refresh") { first += 20 } } } } } }
+            }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        screen.send("onTap", to: "row 3")
+        for _ in 0..<20 {
+            screen.send("onTap", to: "refresh")
+            #expect(screen.texts.contains("detail 3"))
+        }
+    }
     @Test func aSwipeToTheRightGoesBack() {
         let screen = Screen(Self.phone) { Numbers(path: [7]) }
         func page() -> RecordingBackend.Node { screen.all.last { $0.attributes["onDrag"] != nil }! }

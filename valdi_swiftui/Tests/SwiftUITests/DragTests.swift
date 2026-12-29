@@ -135,6 +135,47 @@ private struct Card: Codable, Transferable, Identifiable, Equatable {
         #expect(screen.texts.count { $0 == "card" } == 1)
     }
 
+    @Test func aCardThatWentOutOfUseIsStillLetGoOf() {
+        struct Page: View {
+            @State var isDragged = false
+            @State var got = "nothing"
+            var body: some View {
+                VStack {
+                    Text("card").draggable("x").disabled(isDragged).onDragSessionUpdated { isDragged = $0.phase == .active }
+                    Text("place").dropDestination(for: String.self) { items, _ in got = items.first ?? "" }
+                    Text(verbatim: "got \(got)")
+                }
+            }
+        }
+        let screen = Screen { Page() }
+        let finger = Finger(screen, on: "card")
+        finger.move(to: "place")
+        finger.letGo()
+        #expect(screen.texts.contains("got x") && screen.texts.count { $0 == "card" } == 1)
+        // One that is out of use is not lifted.
+        let off = Screen { Text("card").draggable("x").disabled(true) }
+        #expect(!off.all.contains { $0.attributes["onLongPress"] != nil })
+    }
+    @Test func aDragHearsWhenItsThingsHaveArrived() async throws {
+        final class Log { var phases: [DragSession.Phase] = [], places: [CGPoint] = [] }
+        // What is a text already is there at once, and of a card one is made first.
+        for isMade in [false, true] {
+            let log = Log()
+            let screen = Screen {
+                VStack {
+                    Group { if isMade { Text("card").draggable(Card(id: 1, name: "x")) } else { Text("card").draggable("x") } }.onDragSessionUpdated { log.phases.append($0.phase); log.places.append($0.location) }
+                    Text("place").dropDestination(for: String.self) { _, _ in }
+                }
+            }
+            let finger = Finger(screen, on: "card"), place = screen.text("place")
+            finger.move(to: "place")
+            finger.letGo()
+            for _ in 0..<1000 where log.phases.last != .dataTransferCompleted { try await Task.sleep(nanoseconds: 5_000_000) }
+            #expect(log.phases.suffix(3) == [.ending(.copy), .ended(.copy), .dataTransferCompleted] && log.phases.count { $0 == .dataTransferCompleted } == 1)
+            #expect(log.places.last == CGPoint(x: place.midX, y: place.midY))
+        }
+    }
+
     @Test func anItemComesInTheFormThatIsWanted() async throws {
         final class Got { var texts: [String] = [] }
         let got = Got()
@@ -149,6 +190,48 @@ private struct Card: Codable, Transferable, Identifiable, Equatable {
         #expect(try await Card(importing: card.exported(as: .json), contentType: .json) == card)
         #expect(try await card.withExportedFile(contentType: .plainText) { try String(contentsOf: $0, encoding: .utf8) } == "x")
         await #expect(throws: (any Error).self) { try await card.exported(as: .png) }
+    }
+
+    private struct Bookmark: Transferable {
+        let url: URL
+        static var transferRepresentation: some TransferRepresentation { ProxyRepresentation(exporting: \.url) }
+    }
+    /// One that takes its time to say what it stands for.
+    private struct SlowBookmark: Transferable {
+        let url: URL
+        static var transferRepresentation: some TransferRepresentation { ProxyRepresentation(exporting: { (mark: SlowBookmark) async throws -> URL in mark.url }) }
+    }
+    private struct Note: Transferable {
+        static var transferRepresentation: some TransferRepresentation { DataRepresentation(exportedContentType: .json) { (_: Note) in Data("{}".utf8) }.suggestedFileName("note") }
+    }
+    private struct Page: Transferable {
+        static var transferRepresentation: some TransferRepresentation { ProxyRepresentation(exporting: { (_: Page) in Note() }) }
+    }
+    private struct SlowPage: Transferable {
+        static var transferRepresentation: some TransferRepresentation { ProxyRepresentation(exporting: { (_: SlowPage) async throws -> Note in Note() }) }
+    }
+    @Test func aProxyIsOfferedAsWhatItStandsForIs() async throws {
+        let address = URL(string: "https://a.invalid/x")!, data = Data("https://a.invalid/x".utf8)
+        #expect(Bookmark(url: address).exportedContentTypes() == [.url])
+        #expect(try await Bookmark(url: address).exported(as: nil) == data)
+        #expect(try await SlowBookmark(url: address).exported(as: nil) == data)
+        #expect(Page().suggestedFilename == "note")
+        #expect(try await Page().withExportedFile(contentType: nil) { $0.lastPathComponent }.hasPrefix("note"))
+        #expect(try await SlowPage().withExportedFile(contentType: nil) { $0.lastPathComponent }.hasPrefix("note"))
+    }
+    @Test func aFileOnItsWayLeavesNothing() async throws {
+        let manager = FileManager.default, folder = manager.temporaryDirectory
+        // Other tests have files on their way as well: their folders are not empty for long.
+        func empty() throws -> Set<String> {
+            Set(try manager.contentsOfDirectory(atPath: folder.path).filter { UUID(uuidString: $0) != nil && (try? manager.contentsOfDirectory(atPath: folder.appendingPathComponent($0).path))?.isEmpty == true })
+        }
+        let before = try empty()
+        try await "x".withExportedFile(contentType: nil) { _ in }
+        for _ in 0..<100 {
+            if try empty().subtracting(before).isEmpty { break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        #expect(try empty().subtracting(before).isEmpty)
     }
 
     @Test func aPlaceThatScrolledIsFoundWhereItIs() {
@@ -210,7 +293,8 @@ private struct Card: Codable, Transferable, Identifiable, Equatable {
             let finger = Finger(screen, on: "card")
             places.forEach { finger.move(to: $0) }
             finger.letGo()
-            return log.phases.last
+            #expect(log.phases.last == .dataTransferCompleted)
+            return log.phases.dropLast().last
         }
         #expect(ending(["mover", "mover"]) == .ended(.move) && ending(["mover", "silent"]) == .ended(.copy))
     }

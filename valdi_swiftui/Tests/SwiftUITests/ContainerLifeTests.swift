@@ -32,12 +32,13 @@ import Testing
             }
         }
         let log = Log(), screen = Screen(Self.phone) { Page(log: log) }
-        #expect(Set(log.lines) == ["root+", "page+", "item+"])
+        // The page lies over the root from the start.
+        #expect(Set(log.lines) == ["page+", "item+"])
         await Task.yield()
         log.lines = []
         screen.send("onTap", to: "leave")
         for _ in 0..<200 where !log.lines.contains("cancelled") { try? await Task.sleep(for: .milliseconds(5)) }
-        #expect(log.lines.sorted() == ["cancelled", "item-", "page-", "root-"])
+        #expect(log.lines.sorted() == ["cancelled", "item-", "page-"])
     }
     @Test func aTabViewTakesItsAccessoryAlong() {
         struct Page: View {
@@ -57,6 +58,39 @@ import Testing
 
     // MARK: Coming
 
+    @Test func aCoveredPageDisappearsAndComesBack() {
+        struct Page: View {
+            let log: Log
+            @State var path: [Int] = []
+            @State var shows = false
+            var body: some View {
+                NavigationStack(path: $path) {
+                    VStack { Noted(name: "root", log: log); Button("value") { path = [1] }; Button("view") { shows = true } }
+                        .navigationDestination(for: Int.self) { _ in VStack { Noted(name: "page", log: log); Button("back") { path = [] } } }
+                        .navigationDestination(isPresented: $shows) { VStack { Noted(name: "shown", log: log); Button("away") { shows = false } } }
+                }
+            }
+        }
+        let log = Log(), screen = Screen(Self.phone) { Page(log: log) }
+        func lines() -> Set<String> { defer { log.lines = [] }; return Set(log.lines) }
+        #expect(lines() == ["root+"])
+        for (there, back, name) in [("value", "back", "page"), ("view", "away", "shown")] {
+            screen.send("onTap", to: there)
+            #expect(lines() == ["\(name)+", "root-"])
+            // A finger brings it in sight, and lets go.
+            func drag(_ x: Double, _ state: Int) {
+                let page = screen.all.last { $0.attributes["onDrag"] != nil }!
+                screen.session.event(element: page.id, name: "onDrag", arguments: #"[{"deltaX":\#(x),"deltaY":2,"state":\#(state)}]"#)
+                screen.session.update()
+            }
+            drag(20, 0)
+            #expect(lines() == ["root+"])
+            drag(30, 2)
+            #expect(lines() == ["root-"])
+            screen.send("onTap", to: back)
+            #expect(lines() == ["\(name)-", "root+"])
+        }
+    }
     @Test func onlyTheChosenPageAppears() {
         struct Older: View {
             let log: Log
@@ -137,6 +171,27 @@ import Testing
         screen.send("onTap", to: "b 0")
         screen.send("onTap", to: "more")
         #expect(Set(screen.texts) == ["more", "a 0", "b 1", "c 0"])
+    }
+    @Test func anItemOfABarKeepsItsStateWhenOneComesBeforeIt() {
+        struct Counter: View { let name: String; @State var n = 0; var body: some View { Button("\(name) \(n)") { n += 1 } } }
+        struct Page: View {
+            @State var edits = false
+            @State var names = ["c"]
+            var body: some View {
+                NavigationStack {
+                    Button("edit") { edits = true; names = ["d", "c"] }.toolbar {
+                        if edits { ToolbarItem { Counter(name: "a") } }
+                        ToolbarItem { Counter(name: "b") }
+                        ForEach(names, id: \.self) { name in ToolbarItem(placement: .topBarLeading) { Counter(name: name) } }
+                    }
+                }
+            }
+        }
+        let screen = Screen(Self.phone) { Page() }
+        screen.send("onTap", to: "b 0")
+        screen.send("onTap", to: "c 0")
+        screen.send("onTap", to: "edit")
+        #expect(Set(screen.texts) == ["edit", "a 0", "b 1", "c 1", "d 0"])
     }
     @Test func aTabOfItsOwnHasStateAndEnvironment() {
         struct Mine: TabContent {

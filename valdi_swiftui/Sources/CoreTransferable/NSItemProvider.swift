@@ -158,6 +158,7 @@ open class NSItemProvider: NSObject, @unchecked Sendable {
     }
     @discardableResult open func loadObject(ofClass aClass: any NSItemProviderReading.Type, completionHandler: @escaping @Sendable ((any NSItemProviderReading)?, (any Error)?) -> Void) -> Progress {
         let identifier = aClass.readableTypeIdentifiersForItemProvider.first(where: hasItemConformingToTypeIdentifier)
+        nonisolated(unsafe) let aClass = aClass
         return run({ [self] in
             guard let identifier else { throw _TransferError.noSuchForm(nil) }
             return try Loaded(object: aClass.object(withItemProviderData: await _data(Self.type(identifier)), typeIdentifier: identifier))

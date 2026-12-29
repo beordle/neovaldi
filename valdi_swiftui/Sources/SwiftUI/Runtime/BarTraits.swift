@@ -110,9 +110,11 @@ struct BarModifier: PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { BarModifierItem(self, inner, node) }
 }
 @MainActor private final class BarModifierItem: ModifierItem<BarModifier> {
-    private var sides: [SideView] = []
+    /// Which item it is, of those with the same path.
+    private struct EntryPlace: Hashable { let path: [AnyHashable]; let index: Int }
+    private var sides: [EntryPlace: SideView] = [:]
     /// The colors that a bar gave them last.
-    private var schemes: [ObjectIdentifier: ColorScheme] = [:]
+    private var schemes: [EntryPlace: ColorScheme] = [:]
     override var barTraits: BarTraits {
         var traits = inner.barTraits, own = BarTraits()
         own.title = modifier.title
@@ -123,9 +125,8 @@ struct BarModifier: PrimitiveModifier {
         (own.hidesBar, own.hidesBottomBar, own.hidesTabBar, own.hidesBack) = (modifier.hidesBar, modifier.hidesBottomBar, modifier.hidesTabBar, modifier.hidesBack)
         for bar in modifier.bars { own.looks[bar] = BarLook(background: modifier.background?._resolve(in: node.environment).paint, showsBackground: modifier.showsBackground, colorScheme: modifier.colorScheme) }
         (own.role, own.removed) = (modifier.role, modifier.removed)
-        while sides.count > modifier.entries.count { sides.removeLast().unmount() }
-        while sides.count < modifier.entries.count { sides.append(SideView()) }
-        for (side, entry) in zip(sides, modifier.entries) {
+        var counts: [[AnyHashable]: Int] = [:], used: Set<EntryPlace> = []
+        for entry in modifier.entries {
             if case .standard(.title) = entry.kind, entry.placement.side == .title {
                 own.titleMenu = own.titleMenu ?? (entry.view, node)
                 continue
@@ -135,13 +136,21 @@ struct BarModifier: PrimitiveModifier {
                 continue
             }
             // Buttons as wide as they look best in a bar; what is said of a title is written as one.
-            let id = ObjectIdentifier(side), make = { [unowned self] (scheme: ColorScheme?) in
-                let scheme = scheme ?? node.environment.colorScheme
-                schemes[id] = scheme
-                _ = side.item(AnyView(anyView: dressed(entry)).environment(\.colorScheme, scheme), .center, node, token: scheme)
+            let place = EntryPlace(path: entry.path, index: counts[entry.path, default: 0]), side = sides[place] ?? SideView()
+            counts[entry.path, default: 0] += 1
+            sides[place] = side
+            used.insert(place)
+            let make = { [unowned self] (scheme: ColorScheme?) in
+                let outside = OutsideBar(labelStyle: node.environment.labelStyle, colorScheme: node.environment.colorScheme), scheme = scheme ?? outside.colorScheme
+                schemes[place] = scheme
+                _ = side.item(AnyView(anyView: dressed(entry)).environment(\.colorScheme, scheme).environment(\.outsideBar, outside), .center, node, token: scheme)
                 return side.parts
             }
-            own.items.append(BarEntry(placement: entry.placement, kind: .view, hasPane: entry.hasPane, isSidebarToggle: entry.isSidebarToggle, known: make(schemes[id]), make: make))
+            own.items.append(BarEntry(placement: entry.placement, kind: .view, hasPane: entry.hasPane, isSidebarToggle: entry.isSidebarToggle, known: make(schemes[place]), make: make))
+        }
+        for (place, side) in sides where !used.contains(place) {
+            side.unmount()
+            (sides[place], schemes[place]) = (nil, nil)
         }
         traits.fill(from: own)
         return traits
@@ -156,12 +165,19 @@ struct BarModifier: PrimitiveModifier {
         }
         return dress(entry.view)
     }
-    override func unmount() { sides.forEach { $0.unmount() } }
+    override func unmount() { sides.values.forEach { $0.unmount() } }
 }
 extension View {
     /// Labels in a bar are symbols, where they have one.
     fileprivate func toolbarContext() -> some View { labelStyle(BarLabelStyle()).environment(\.isInBar, true) }
 }
+/// What a bar changes for its items, as it is on the page: what they present is no part of the bar.
+struct OutsideBar {
+    let labelStyle: any LabelStyle
+    let colorScheme: ColorScheme
+}
+private enum OutsideBarKey: EnvironmentKey { static var defaultValue: OutsideBar? { nil } }
+extension EnvironmentValues { var outsideBar: OutsideBar? { get { self[OutsideBarKey.self] } set { self[OutsideBarKey.self] = newValue } } }
 private struct BarLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View { IconOnlyLabelStyle().makeBody(configuration: configuration) }
 }

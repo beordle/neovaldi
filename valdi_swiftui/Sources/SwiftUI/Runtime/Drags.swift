@@ -37,11 +37,23 @@ import Foundation
         fileprivate(set) var target: Target?
         fileprivate(set) var operation = DropOperation.cancel
         fileprivate var refused: Set<ObjectIdentifier> = []
-        let tell: (DragSession.Phase) -> Void
+        /// Whether who took it still makes what it wants of it.
+        fileprivate var isLoading = false
+        private let report: (DragSession.Phase, CGPoint) -> Void
         fileprivate let side = SideView(), badge = SideView()
-        init(providers: [NSItemProvider], items: [AnyHashable], allowed: DropOperation.Set, source: _ViewNode, preview: any View, size: CGSize?, start: CGPoint, grip: CGSize, tell: @escaping (DragSession.Phase) -> Void) {
+        init(providers: [NSItemProvider], items: [AnyHashable], allowed: DropOperation.Set, source: _ViewNode, preview: any View, size: CGSize?, start: CGPoint, grip: CGSize, report: @escaping (DragSession.Phase, CGPoint) -> Void) {
             (self.providers, self.items, self.allowed, self.source, self.preview, self.size) = (providers, items, allowed, source, AnyView(preview).shadow(color: .black.opacity(0.25), radius: 12, y: 4), size)
-            (self.start, self.grip, self.tell, place) = (start, grip, tell, Location(start))
+            (self.start, self.grip, self.report, place) = (start, grip, report, Location(start))
+        }
+        fileprivate func tell(_ phase: DragSession.Phase) { report(phase, location) }
+        /// Makes what the taker wants of it. The source hears when that is done; where nothing is to be made, right after the end.
+        func load(_ make: @escaping @MainActor () async -> Void) {
+            isLoading = true
+            Task { @MainActor in
+                await make()
+                isLoading = false
+                tell(.dataTransferCompleted)
+            }
         }
         /// As the target sees it, from its own corner.
         func info(in target: Target, _ phase: DropSession.Phase = .active) -> DropInfo {
@@ -89,6 +101,7 @@ import Foundation
         drag.tell(.ending(takes ? drag.operation : .cancel))
         if takes, let target = drag.target, target.receiver.take(drag.info(in: target, .ended(drag.operation))) {
             drag.tell(.ended(drag.operation))
+            if !drag.isLoading { drag.tell(.dataTransferCompleted) }
             remove(drag)
         } else {
             leave(drag)
@@ -119,7 +132,7 @@ import Foundation
         guard let drag = current, drag.source.isMounted else { return }
         let proposal = ProposedViewSize(width: drag.size?.width, height: drag.size?.height)
         let item = drag.side.item(drag.preview, .center, drag.source), size = item.measure(proposal), id = item.elementID("drag")
-        let location = graph.track(drag.source, adds: true) { drag.location }
+        let location = graph.track(drag.source) { drag.location }
         // The finger is counted from the left.
         let frame = pass.window.inside(CGRect(x: location.x + drag.grip.width - size.width / 2, y: location.y + drag.grip.height - size.height / 2, width: size.width, height: size.height))
         pass.add(id, "view", frame, ["touchEnabled": .bool(false), "accessibilityNavigation": .string("ignored"), "opacity": .number(0.9), "scaleX": .number(1.05), "scaleY": .number(1.05)],

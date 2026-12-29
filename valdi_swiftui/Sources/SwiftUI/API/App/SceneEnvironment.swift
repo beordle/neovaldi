@@ -62,12 +62,25 @@ extension EnvironmentValues {
     public var supportsMultipleWindows: Bool { false }
 }
 
+/// The value that a window was opened for. The app's own window has the default one, if there is one: it is made once and kept.
+private struct PresentedValue<Value>: DynamicProperty {
+    let initial: () -> Value?
+    var location: Location<Value?>?
+    var binding: Binding<Value?> { location.map { Binding(location: UncheckedBox($0)) } ?? .constant(initial()) }
+}
+extension PresentedValue: BuiltinDynamicProperty {
+    mutating func bind(_ slot: inout AnyObject?, _ node: _ViewNode) {
+        let location = slot as? Location<Value?> ?? Location(initial())
+        slot = location
+        self.location = location
+    }
+}
 /// What a window shows that was opened for a value.
 public struct PresentedWindowContent<Data: Codable & Hashable, Content: View>: View {
     nonisolated(unsafe) let content: (Binding<Data?>) -> Content
-    @State private var value: Data?
-    nonisolated init(_ content: @escaping (Binding<Data?>) -> Content) { self.content = content }
-    public var body: some View { content($value) }
+    nonisolated(unsafe) private var value: PresentedValue<Data>
+    nonisolated init(initial: @escaping () -> Data? = { nil }, _ content: @escaping (Binding<Data?>) -> Content) { (self.content, value) = (content, PresentedValue(initial: initial)) }
+    public var body: some View { content(value.binding) }
 }
 extension WindowGroup {
     nonisolated public init(id: String, @ViewBuilder content: () -> Content) { self.init(content: content) }
@@ -90,10 +103,8 @@ extension WindowGroup {
     nonisolated public init<D: Codable & Hashable, C: View>(for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D)
     where Content == PresentedWindowContent<D, C> {
         self.init {
-            PresentedWindowContent { value in
-                let first = value.wrappedValue ?? defaultValue()
-                return content(Binding(get: { value.wrappedValue ?? first }, set: { value.wrappedValue = $0 }))
-            }
+            // There is a value from the start, and none is ever taken away.
+            PresentedWindowContent(initial: defaultValue) { value in content(Binding(get: { value.wrappedValue! }, set: { value.wrappedValue = $0 })) }
         }
     }
     nonisolated public init<D: Codable & Hashable, C: View>(id: String, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D)

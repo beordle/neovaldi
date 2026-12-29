@@ -45,6 +45,23 @@ import Testing
             #expect(held == nil, "\(n)")
         }
     }
+    /// An object holds on to those that read it, each with a weak reference to its node.
+    @Test func aReadingTakesThePlaceOfTheLast() {
+        let model = Model()
+        var node: _ViewNode?
+        let screen = screen { if !model.shows { TimelineView(.animation) { _ in let _ = (node = ViewGraph.evaluating.last); Text(verbatim: model.name) } } }
+        screen.play(0.1)
+        let few = _getWeakRetainCount(node!)
+        screen.play(1)
+        #expect(_getWeakRetainCount(node!) <= few + 1)
+        model.name = "b"
+        screen.session.update()
+        #expect(screen.texts == ["b"])
+        // Nor does one that is gone stay behind.
+        model.shows = true
+        screen.session.update()
+        #expect(screen.texts == [] && _getWeakRetainCount(node!) < few)
+    }
     @Test func onlyWhatChangesInAnAnimationIsAnimated() {
         let (screen, state) = watched { host in VStack { Text(verbatim: "a").offset(x: host.x); Text(verbatim: "b").offset(y: host.y) } }
         #expect(screen.animates { state.x.wrappedValue = 40; withAnimation(.linear(duration: 1)) { state.y.wrappedValue = 50 } } == ["label.top"])

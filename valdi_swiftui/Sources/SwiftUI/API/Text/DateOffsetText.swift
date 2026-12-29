@@ -39,7 +39,13 @@ struct DateOffsetText: Hashable, Sendable {
     func reading(at now: Date, _ locale: Locale, _ calendar: Calendar) -> (text: AttributedString, next: Date?) {
         // Days are not all of one length: from hours on it looks again every hour.
         let step = min(counts(at: now, calendar).last?.field.seconds ?? 1, 3600)
-        return (AttributedString(text(at: now, locale, calendar)), now + LiveText.untilChange(now.timeIntervalSince(anchor), every: step))
+        return (AttributedString(text(at: now, locale, calendar)), now + untilChange(now.timeIntervalSince(anchor), every: step))
+    }
+    /// What is left has a step fewer as soon as it falls below the whole steps that are shown: with begun seconds, a second after it came down to them.
+    private func untilChange(_ passed: TimeInterval, every step: TimeInterval) -> TimeInterval {
+        guard passed < 0 else { return LiveText.untilChange(passed, every: step) }
+        let left = -passed, second: TimeInterval = allowed.contains(.second) ? 1 : 0, counted = second > 0 ? left.rounded(.up) : left
+        return left - (counted / step).rounded(.down) * step + second + 0.002
     }
 
     /// The sign that the strategy would write before a number on this side of zero.

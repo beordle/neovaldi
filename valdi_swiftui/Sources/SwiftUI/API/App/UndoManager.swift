@@ -96,7 +96,8 @@ open class UndoManager: NSObject {
         self[keyPath: way] = false
         post(after)
     }
-    open func removeAllActions() { (done, undone, open, isOpenForEvent) = ([], [], [], false) }
+    /// Groups that are open stay open, with nothing in them: whoever began one is still to end it.
+    open func removeAllActions() { (done, undone, open, disabled) = ([], [], open.map { _ in Group() }, 0) }
     open func removeAllActions(withTarget target: Any) {
         let target = target as AnyObject
         func without(_ groups: [Group]) -> [Group] {

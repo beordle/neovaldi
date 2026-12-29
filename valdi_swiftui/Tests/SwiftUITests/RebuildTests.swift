@@ -76,6 +76,18 @@ import Testing
             }
         }
     }
+    /// A line that has a point for each number, and no data that is animated: what moves it is its path.
+    struct Line: Shape {
+        let levels: [Double]
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                for (index, level) in levels.enumerated() {
+                    let point = CGPoint(x: CGFloat(index) * 4, y: rect.height * level)
+                    if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                }
+            }
+        }
+    }
     /// Views that come, go and move, and are at rest again.
     struct MovingView: View {
         @Bindable var model: Model
@@ -91,6 +103,7 @@ import Testing
                     .animation(.linear(duration: 0.3).delay(0.1), value: level)
                 Text(verbatim: model.title).contentTransition(.opacity).geometryGroup().phaseAnimator([1.0, 0.5], trigger: model.choice) { $0.opacity($1) }
                 if model.isOpen { Text(verbatim: "open").transition(.asymmetric(insertion: .push(from: .top), removal: .offset(x: 20)).animation(.bouncy)) }
+                Line(levels: model.rows.map(\.level)).fill(.red).frame(width: 12, height: 5).accessibilityIdentifier("line")
                 Capsule().frame(width: 8, height: 4).keyframeAnimator(initialValue: 1.0, trigger: model.isOpen) { $0.scaleEffect($1) } keyframes: { _ in CubicKeyframe(2, duration: 0.2); SpringKeyframe(1, duration: 0.3) }
             }
             .overlay(alignment: .top) { if model.isOpen { Text(verbatim: "toast").transition(.move(edge: .top)) } }
@@ -250,6 +263,16 @@ import Testing
         return nil
     }
 
+    /// What is on its way is that of what there is now: between lines of so many points there is none of another number.
+    static func whatIsOld(_ screen: Screen, _ model: Model) -> String? {
+        // A tab that is away, and a row of a form that is not near, are as they were left.
+        guard model.tab == 0, !model.isForm, !model.rows.isEmpty else { return nil }
+        let lines = screen.all.filter { $0.attributes["accessibilityId"] as? String == "line" }.flatMap(\.all).compactMap { $0.attributes["path"] as? [Double] }
+        // With another beside it that is on its way out.
+        guard lines.count == 1, lines[0].count != 3 + 3 * model.rows.count else { return nil }
+        return "a line of \((lines[0].count - 3) / 3) points for \(model.rows.count) rows"
+    }
+
     /// `REBUILD_SEEDS=1000` for a long run.
     static let seeds = 1...(ProcessInfo.processInfo.environment["REBUILD_SEEDS"].flatMap(UInt64.init) ?? 8)
     @Test(arguments: seeds) func anyChangesGiveWhatANewSessionGives(_ seed: UInt64) {
@@ -281,6 +304,7 @@ import Testing
             screen.clock.isWatched = true
             if step < 40, Bool.random(using: &random) {
                 screen.pass(Double.random(in: 0...0.4, using: &random))
+                if let problem = Self.whatIsOld(screen, model) { Issue.record("Step \(step): \(problem)"); return }
                 continue
             }
             screen.clock.isWatched = false

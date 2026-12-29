@@ -70,18 +70,25 @@ extension NavigationPath.CodableRepresentation: Equatable {
 
 /// The path of a stack, whatever it is kept in.
 @MainActor struct PathAccess {
-    let values: [any Hashable]
+    /// What the pages that are shown are made of, and what it holds by now.
+    let values: [any Hashable], now: () -> [any Hashable]
     /// False where the path does not take values of this type.
     let append: (any Hashable) -> Bool
-    let removeLast: (Int) -> Void
+    private let removeLast: (Int) -> Void
+    /// Only the first `count` values stay.
+    func cut(to count: Int) {
+        let rest = now().count - count
+        if rest > 0 { removeLast(rest) }
+    }
     /// Only this value over the root.
     func set(_ value: any Hashable) {
-        removeLast(values.count)
+        cut(to: 0)
         _ = append(value)
     }
 
     init(_ path: Binding<NavigationPath>) {
-        values = path.wrappedValue.elements.map(\.value)
+        let now: () -> [any Hashable] = { path.wrappedValue.elements.map(\.value) }
+        (self.now, values) = (now, now())
         append = { value in
             func add<V: Hashable>(_ value: V) { path.wrappedValue.append(value) }
             add(value)
@@ -90,7 +97,8 @@ extension NavigationPath.CodableRepresentation: Equatable {
         removeLast = { path.wrappedValue.removeLast(min($0, path.wrappedValue.count)) }
     }
     init<Data: MutableCollection & RandomAccessCollection & RangeReplaceableCollection>(_ path: Binding<Data>) where Data.Element: Hashable {
-        values = Array(path.wrappedValue)
+        let now: () -> [any Hashable] = { path.wrappedValue.map { $0 as any Hashable } }
+        (self.now, values) = (now, now())
         append = { value in
             guard let value = value as? Data.Element else { return false }
             path.wrappedValue.append(value)

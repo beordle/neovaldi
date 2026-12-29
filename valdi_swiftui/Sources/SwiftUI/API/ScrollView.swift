@@ -53,6 +53,8 @@ private struct Scroller<Content: View>: ContainerView {
         }
     }
     private var phase = ScrollPhase.idle, velocity: CGVector?
+    /// The axes along which the engine is still taking it to where it is wanted.
+    private var underway: Axis.Set = []
     /// Whether the user moved it since it was last sent somewhere, and where that was.
     private var isMoved = false, applied: ScrollRequest?, hasStarted = false
     private var isPulled = false, isRefreshing = false
@@ -176,7 +178,10 @@ private struct Scroller<Content: View>: ContainerView {
             sideways.add(elementID("sideways"), "scroll", CGRect(x: 0, y: 0, width: whole.width, height: max(document.height, whole.height)), [
                 "horizontal": .bool(true), "showsHorizontalScrollIndicator": .bool(false), "scrollEnabled": .bool(settings.isEnabled),
             ].merging(wanted.map { ["contentOffsetX": .number(Double($0.x)), "contentOffsetAnimated": .bool(isAnimated)] } ?? [:]) { $1 },
-                         handlers: ["onScroll": { [unowned self] in scrolled(CGPoint(x: $0.location.x, y: offset.y), nil) }]) { $0.elements = flow.elements }
+                         handlers: [
+                            "onScroll": { [unowned self] in scrolled(CGPoint(x: $0.location.x, y: offset.y), along: .horizontal, nil) },
+                            "onScrollEnd": { [unowned self] _ in if underway.contains(.horizontal) { ended(along: .horizontal) } },
+                         ]) { $0.elements = flow.elements }
             sideways.elements[0].attributes["position"] = .string("relative")
             outer.elements = sideways.elements
         }
@@ -232,6 +237,11 @@ private struct Scroller<Content: View>: ContainerView {
     /// The furthest offset.
     private var most: CGPoint { CGPoint(x: axes.contains(.horizontal) ? max(contentSize.width - room.width, 0) : 0, y: axes.contains(.vertical) ? max(contentSize.height - room.height, 0) : 0) }
 
+    /// As near to a point as its content goes.
+    private func reachable(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: axes.contains(.horizontal) ? min(max(point.x, 0), most.x) : 0, y: axes.contains(.vertical) ? min(max(point.y, 0), most.y) : 0)
+    }
+
     private func place(of id: AnyHashable) -> CGRect? { places.places[id] ?? places.finders.lazy.compactMap { $0(id) }.first }
     private func goal(_ request: ScrollRequest) -> CGPoint? {
         var goal = offset
@@ -253,7 +263,7 @@ private struct Scroller<Content: View>: ContainerView {
             }
         case .point(let x, let y): goal = CGPoint(x: x ?? goal.x, y: y ?? goal.y)
         }
-        return CGPoint(x: axes.contains(.horizontal) ? min(max(goal.x, 0), most.x) : 0, y: axes.contains(.vertical) ? min(max(goal.y, 0), most.y) : 0)
+        return reachable(goal)
     }
     private func send(to request: ScrollRequest, isFirst: Bool = false) -> Bool {
         guard let goal = goal(request) else { return false }
@@ -267,7 +277,7 @@ private struct Scroller<Content: View>: ContainerView {
         else if !graph.needsAnotherLayout { target = nil }
     }
     private func go(to goal: CGPoint, animated: Bool) {
-        let goal = CGPoint(x: axes.contains(.horizontal) ? min(max(goal.x, 0), most.x) : 0, y: axes.contains(.vertical) ? min(max(goal.y, 0), most.y) : 0)
+        let goal = reachable(goal)
         if let wanted, abs(wanted.x - goal.x) < 0.02, abs(wanted.y - goal.y) < 0.02 {
             guard isMoved else { return }
             // The engine takes a value that it was given before for no change: a hundredth of a point makes it another.
@@ -276,8 +286,14 @@ private struct Scroller<Content: View>: ContainerView {
         let nudge: CGFloat = isNudged ? 0.01 : 0
         wanted = CGPoint(x: axes.contains(.horizontal) ? goal.x + nudge : 0, y: axes.contains(.vertical) ? goal.y + nudge : 0)
         isAnimated = animated
-        // On the way there, the engine tells where it is.
-        if animated { change(to: .animating) } else { offset = wanted! }
+        // On the way there, the engine tells where it is. Of a place that it is at already it tells nothing, so there is no way to it.
+        if animated {
+            if abs(goal.x - offset.x) > 0.02 { underway.insert(.horizontal) }
+            if abs(goal.y - offset.y) > 0.02 { underway.insert(.vertical) }
+            guard underway.isEmpty else { return change(to: .animating) }
+        } else { underway = [] }
+        offset = wanted!
+        if phase == .animating { change(to: .idle) }
     }
     /// Brings a view here to a place in what shows; as little as is needed to see all of it, without one.
     func scroll(to id: AnyHashable, _ anchor: UnitPoint?) -> Bool {
@@ -306,15 +322,15 @@ private struct Scroller<Content: View>: ContainerView {
             // To go as little as is needed, it has to know where it is.
             || node.environment.scrollReader != nil
         var handlers: [String: Element.Handler] = [:]
-        let isBoth = axes == [.horizontal, .vertical]
-        handlers["onScroll"] = { [unowned self] in scrolled(isBoth ? CGPoint(x: offset.x, y: $0.location.y) : $0.location, under) }
+        let isBoth = axes == [.horizontal, .vertical], axis: Axis.Set = axes.contains(.vertical) ? .vertical : .horizontal
+        handlers["onScroll"] = { [unowned self] in scrolled(isBoth ? CGPoint(x: offset.x, y: $0.location.y) : $0.location, along: axis, under) }
         guard listens || settings.anchors[.initialOffset] != nil else { return handlers }
         handlers["onDragStart"] = { [unowned self] _ in
-            isMoved = true
             velocity = nil
             started = offset
+            underway = []
             change(to: .interacting)
-            settings.position?.moved?()
+            wasMoved()
         }
         handlers["onDragEnd"] = { [unowned self] event in
             let speed = CGVector(dx: event.number("velocityX"), dy: event.number("velocityY"))
@@ -323,16 +339,28 @@ private struct Scroller<Content: View>: ContainerView {
             if isPulled { refresh() }
             if snaps, let behavior = settings.behavior { snap(behavior, speed) }
         }
-        handlers["onScrollEnd"] = { [unowned self] _ in
-            velocity = nil
-            change(to: .idle)
-        }
+        handlers["onScrollEnd"] = { [unowned self] _ in ended(along: axis) }
         return handlers
     }
     private var started = CGPoint.zero
+    private func wasMoved() {
+        isMoved = true
+        settings.position?.moved?()
+    }
+    private func ended(along axis: Axis.Set) {
+        underway.remove(axis)
+        guard underway.isEmpty else { return }
+        velocity = nil
+        change(to: .idle)
+    }
 
-    private func scrolled(_ location: CGPoint, _ under: UnderBar?) {
+    private func scrolled(_ location: CGPoint, along axis: Axis.Set, _ under: UnderBar?) {
         guard location != offset else { return }
+        // No finger comes before the turn of a wheel. But the engine also tells of where it was sent, to about a point, and of an end that came nearer.
+        if !isMoved, !underway.contains(axis) {
+            let rest = reachable(wanted ?? .zero)
+            if abs(axis == .vertical ? location.y - rest.y : location.x - rest.x) >= 1 { wasMoved() }
+        }
         if axes.contains(.vertical) { node.environment.tabBar?.scrolled(from: offset.y, to: location.y, most: most.y) }
         offset = location
         // Most steps change nothing of what is laid out.

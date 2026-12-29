@@ -39,6 +39,35 @@ import Testing
         screen.send("onTap", to: "stop")
         #expect(screen.texts.contains("searching false") && field(screen).attributes["value"] as? String == "")
     }
+    private func hasList(_ screen: Screen) -> Bool { screen.all.contains { $0.attributes["accessibilityCategory"] as? String == "list" } }
+    @Test func suggestionsCoverThePageOnlyWhileThereAreAny() {
+        let screen = Screen(Self.phone) { Names() }
+        #expect(!hasList(screen))
+        edit(screen, "onEditBegin")
+        #expect(hasList(screen))
+        edit(screen, "onChange", "zz")
+        #expect(!screen.texts.contains("apple") && !hasList(screen))
+        edit(screen, "onChange", "")
+        #expect(screen.texts.contains("apple") && hasList(screen))
+    }
+    @Test func suggestionsAroundAStackCoverItsPageOnlyWhileThereAreAny() {
+        struct Around: View { @State var text = ""; var body: some View { NavigationStack { Color.red }.searchable(text: $text).searchSuggestions { Section { ForEach(["one", "two"].filter { $0.hasPrefix(text) }, id: \.self) { Text(verbatim: $0) } } } } }
+        let screen = Screen(Self.phone) { Around() }
+        edit(screen, "onEditBegin")
+        #expect(screen.texts.contains("two") && hasList(screen))
+        edit(screen, "onChange", "x")
+        #expect(!hasList(screen))
+    }
+    @Test func theReturnKeyShowsWhatWasFound() {
+        let screen = Screen(Self.phone) { Names() }
+        edit(screen, "onEditBegin")
+        edit(screen, "onReturn")
+        #expect(!hasList(screen) && screen.texts.contains("searching true"))
+        // What is typed next has suggestions again.
+        edit(screen, "onChange", "a")
+        edit(screen, "onChange", "")
+        #expect(hasList(screen))
+    }
     @Test func aSearchAroundAStackIsInItsBar() {
         struct Around: View { @State var text = ""; var body: some View { NavigationStack { Color.red }.searchable(text: $text).searchSuggestions { Text(verbatim: "hint") } } }
         let screen = Screen(Self.phone) { Around() }

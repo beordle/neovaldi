@@ -27,6 +27,11 @@ private struct Subscription<P: Publisher>: BuiltinDynamicProperty where P.Failur
         func unmount() { running = nil }
     }
     mutating func bind(_ slot: inout AnyObject?, _ node: _ViewNode) {
+        guard !node.environment.isOnlyRead else {
+            (slot as? Slot)?.unmount()
+            slot = nil
+            return
+        }
         if let there = slot as? Slot {
             there.action = action
             // Another publisher is one that is made of other things.
