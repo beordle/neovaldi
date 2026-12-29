@@ -85,7 +85,7 @@ struct Element {
     /// there is no control. Where there are several, they are said of this element, around them.
     mutating func describe(_ given: [String: AttributeValue]) {
         let isOne = controlCount == 1 ? \Element.controlCount : controlCount == 0 && textCount == 1 ? \Element.textCount : nil
-        if let isOne, !isControl, elementClass != "label", let index = children.firstIndex(where: { $0[keyPath: isOne] == 1 }) {
+        if let isOne, !isControl, !isText, let index = children.firstIndex(where: { $0[keyPath: isOne] == 1 }) {
             children[index].describe(given)
         } else if attributes["accessibilityId"] == nil, children.count == 1, children[0].isNamed {
             // What was said of the same view just before went to an element of its own.
@@ -100,10 +100,12 @@ struct Element {
         return nil
     }
     private var isNamed: Bool { attributes["accessibilityId"] != nil || children.count == 1 && children[0].isNamed }
-    private var textCount: Int { elementClass == "label" ? 1 : children.reduce(0) { $0 + $1.textCount } }
+    /// A text, whether the engine laid it out as one label or it is several.
+    private var isText: Bool { elementClass == "label" || attributes["accessibilityCategory"] == .string("text") }
+    private var textCount: Int { isText ? 1 : children.reduce(0) { $0 + $1.textCount } }
     /// Also what is read as one: `accessibilityElement(children:)`.
-    private var isControl: Bool { attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil || elementClass == "textfield" }
-    private var controlCount: Int { isControl ? 1 : children.reduce(0) { $0 + $1.controlCount } }
+    private var isControl: Bool { !isText && (attributes["accessibilityCategory"] != nil || attributes["accessibilityNavigation"] != nil || elementClass == "textfield") }
+    private var controlCount: Int { isControl ? 1 : isText ? 0 : children.reduce(0) { $0 + $1.controlCount } }
 
     /// Whether it is a box that shows: it fills or cuts to its outline, so a shadow is that outline's.
     private var isBox: Bool { isGlass || attributes["background"] != nil || attributes["slowClipping"] == .bool(true) }

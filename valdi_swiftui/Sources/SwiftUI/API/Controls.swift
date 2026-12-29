@@ -321,12 +321,12 @@ public struct TextField<Label: View>: View {
     public var body: some View { StyledField(title: title, text: text, ended: ended) }
 }
 extension TextField where Label == Text {
-    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.init(title: prompt?.text ?? titleKey.text, text: text) }
+    nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) { self.init(title: prompt?.text ?? Text(titleKey).text, text: text) }
     @_disfavoredOverload
     nonisolated public init<S: StringProtocol>(_ title: S, text: Binding<String>, prompt: Text? = nil) { self.init(title: prompt?.text ?? String(title), text: text) }
     /// What is typed becomes the value when the field is left or its return key is used, if it says one.
     public init<F: ParseableFormatStyle>(_ titleKey: LocalizedStringKey, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil) where F.FormatOutput == String {
-        self.init(formatted: prompt?.text ?? titleKey.text, value, format)
+        self.init(formatted: prompt?.text ?? Text(titleKey).text, value, format)
     }
     @_disfavoredOverload
     public init<S: StringProtocol, F: ParseableFormatStyle>(_ title: S, value: Binding<F.FormatInput>, format: F, prompt: Text? = nil) where F.FormatOutput == String {
@@ -351,7 +351,7 @@ public struct SecureField<Label: View>: View {
 }
 extension SecureField where Label == Text {
     nonisolated public init(_ titleKey: LocalizedStringKey, text: Binding<String>, prompt: Text? = nil) {
-        title = prompt?.text ?? titleKey.text
+        title = prompt?.text ?? Text(titleKey).text
         self.text = text
     }
     @_disfavoredOverload
@@ -446,7 +446,7 @@ struct _TextFieldCore: View {
         self.node = node
         super.init(node.graph)
     }
-    private var font: String { (node.environment.font ?? .body).attribute }
+    private var font: String { (node.environment.font ?? .body).settled(in: node.environment).attribute }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let line = graph.backend.measureText(node.view.title.isEmpty ? " " : node.view.title, font: font, maxWidth: nil, maxLines: 1, letterSpacing: 0).size
         return CGSize(width: proposal.width.map { max($0, 0) } ?? line.width, height: line.height)

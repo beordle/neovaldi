@@ -180,6 +180,9 @@ public struct Image: View, Equatable {
     nonisolated public init(systemName: String) { content = .symbol(systemName) }
     /// `scale` is the picture's pixels to a point. A screen reader does not say it.
     nonisolated public init(decorative cgImage: CGImage, scale: CGFloat) { content = .picture(cgImage, scale: scale) }
+    nonisolated func isSameSymbol(as other: Image) -> Bool {
+        if case .symbol(let name) = content, case .symbol(let otherName) = other.content { name == otherName && isResizable == other.isResizable } else { false }
+    }
     nonisolated public func resizable() -> Image {
         var copy = self
         copy.isResizable = true
@@ -252,7 +255,7 @@ public struct Image: View, Equatable {
     /// The size of the font, as the scale of the image has it.
     private var em: CGFloat {
         let scale: CGFloat = switch node.environment.imageScale { case .small: 0.8; case .medium: 1; case .large: 1.28 }
-        return (node.environment.font ?? .body).size * scale
+        return (node.environment.font ?? .body).pointSize(in: node.environment.dynamicTypeSize) * scale
     }
     private var symbol: SymbolDrawing? {
         guard let symbol = SymbolDrawing(systemName: name)?.with(node.environment.symbolVariants), iconOutlines[symbol.icon] != nil else { return nil }
@@ -302,7 +305,7 @@ public struct Image: View, Equatable {
         guard key.id == ObjectIdentifier(FirstTextBaselineID.self) || key.id == ObjectIdentifier(LastTextBaselineID.self) else { return nil }
         let room = room, whole = ink.height + room.above + room.below
         let middle = whole > 0 ? dimensions.height * (room.above + ink.height / 2) / whole : dimensions.height / 2
-        return middle + 0.352 * (node.environment.font ?? .body).size
+        return middle + 0.352 * (node.environment.font ?? .body).pointSize(in: node.environment.dynamicTypeSize)
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         guard let symbol, let outline = iconOutlines[symbol.icon] else {

@@ -1,0 +1,241 @@
+import Foundation
+import Testing
+@testable import SwiftUI
+
+/// A character is half as wide as the font is high; a line is as high as the font, with the baseline at four fifths.
+@MainActor struct TextTests {
+    private func nodes(_ screen: Screen) -> [RecordingBackend.Node] { screen.all.filter { $0.name == "label" } }
+    private func attribute(_ screen: Screen, _ text: String, _ name: String) -> Any? { screen.all.first { $0.attributes["value"] as? String == text }?.attributes[name] }
+    private static let ten = Font.system(size: 10)
+
+    @Test func oneKindOfTextStaysOneLabel() {
+        let screen = Screen { (Text("a") + Text(verbatim: "b") + Text("c \(3)")).font(Self.ten) }
+        #expect(screen.texts == ["abc 3"])
+    }
+
+    @Test func partsOfSeveralKindsStandOnOneBaseline() {
+        let screen = Screen(CGSize(width: 200, height: 100)) { Text(verbatim: "ab").font(.system(size: 20)) + Text(verbatim: "cd").bold() + Text(verbatim: "ef").baselineOffset(3) }
+        let all = screen.texts
+        #expect(all == ["ab", "cd", "ef"])
+        let a = screen.text("ab"), c = screen.text("cd"), e = screen.text("ef")
+        #expect(c.minX == a.maxX && e.minX == c.maxX)
+        #expect(abs(a.minY + 16 - (c.minY + 17 * 0.8)) < 0.01 && abs(c.minY - e.minY - 3) < 0.01)
+        #expect(attribute(screen, "cd", "font") as? String == "system-bold 17.0")
+        // For a screen reader it is one text.
+        let whole = screen.all.first { $0.attributes["accessibilityCategory"] as? String == "text" }!
+        #expect(whole.attributes["accessibilityLabel"] as? String == "abcdef" && whole.attributes["accessibilityNavigation"] as? String == "leaf")
+    }
+
+    @Test func markdownInAKeyIsShownAndItsLinksOpen() {
+        let name = "**x**"
+        let screen = Screen { Text("**B** and *i* `c` ~~s~~ [\(name)](https://a.b/\(7)) 100%") }
+        #expect(screen.texts == ["B", " and ", "i", " ", "c", " ", "s", " ", "**x**", " 100%"])
+        #expect(attribute(screen, "B", "font") as? String == "system-bold 17.0")
+        #expect(attribute(screen, "i", "font") as? String == "system-italic 17.0")
+        #expect(attribute(screen, "c", "font") as? String == "monospace 17.0")
+        #expect(attribute(screen, "s", "textDecoration") as? String == "strikethrough")
+        #expect(attribute(screen, "**x**", "accessibilityCategory") as? String == "link")
+        screen.send("onTap", to: "**x**")
+        #expect(screen.backend.openedURLs.map(\.absoluteString) == ["https://a.b/7"])
+        var opened: [URL] = []
+        let own = Screen { Text("[go](app://x)").environment(\.openURL, OpenURLAction { opened.append($0); return .handled }) }
+        own.send("onTap", to: "go")
+        #expect(opened.map(\.absoluteString) == ["app://x"] && own.backend.openedURLs.isEmpty)
+        #expect(Screen { Text(verbatim: "**B**") }.texts == ["**B**"])
+        #expect(Screen { Text(name) }.texts == ["**x**"])
+    }
+
+    @Test(arguments: [
+        ("a * b * c", ["a * b * c"]), ("snake_case_name", ["snake_case_name"]), ("***x***", ["be:x"]), ("**a *b* c**", ["b:a ", "be:b", "b: c"]), (#"\*a\*"#, ["*a*"]),
+        ("**open", ["**open"]), ("see https://a.b/c.", ["see ", "l:https://a.b/c", "."]), ("[a] (b)", ["[a] (b)"]), ("`**a**`", ["c:**a**"]), ("*a**b*", ["e:a**b"]),
+        ("你好**世界**！", ["你好", "b:世界", "！"]), ("[*a* b](u)", ["le:a", "l: b"]), ("<https://a.b>", ["l:https://a.b"]), ("a ~b~ ~~c~~", ["a ", "s:b", " ", "s:c"]),
+    ])
+    func markdownIsReadAsItIsWritten(_ source: String, _ wanted: [String]) {
+        let runs = InlineMarkdown.runs(of: source).map { run in
+            let marks = (run.link == nil ? "" : "l") + (run.intent.contains(.stronglyEmphasized) ? "b" : "") + (run.intent.contains(.emphasized) ? "e" : "") + (run.intent.contains(.code) ? "c" : "") + (run.intent.contains(.strikethrough) ? "s" : "")
+            return marks.isEmpty ? run.text : "\(marks):\(run.text)"
+        }
+        #expect(runs == wanted)
+    }
+
+    @Test func numbersInAKeyAreWrittenForTheLanguage() {
+        let german = Locale(identifier: "de_DE")
+        func say(_ key: LocalizedStringKey, _ locale: Locale = german) -> String { var values = EnvironmentValues(); values.locale = locale; return Text(key).string(in: values) }
+        #expect(say("\(1234567) \(Int32(5)) \(UInt(7))") == "1.234.567 5 7")
+        #expect(say("\(1.5) \(CGFloat(2)) \(Float(0.5))") == "1,500000 2,000000 0,500000")
+        #expect(say("\(1.256, specifier: "%.1f") \(5, specifier: "%03d")") == "1,3 005")
+        #expect(say("\(0.25, format: .percent) \("s") \(true ? "yes" : "no")%") == "25\u{A0}% s yes%")
+        #expect(say("\(Color.red as Color? != nil ? "" : "")\(accessibilityName: .blue)", Locale(identifier: "zh_CN")) == "蓝色")
+        #expect(LocalizedStringKey("a \(1) \("b") %").key == "a %lld %@ %%")
+        #expect(LocalizedStringKey("a \(1)") == "a \(1)" && LocalizedStringKey("a \(1)") != "a \(2)" && LocalizedStringKey("a") == "a")
+    }
+
+    @Test func aTranslationIsFoundByTheEnvironmentsLanguage() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("text-\(ProcessInfo.processInfo.processIdentifier).bundle")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (name, content) in [("en", #""greet %@ %lld" = "%2$lld times **%1$@**";"#), ("zh-Hans", #""greet %@ %lld" = "%@，%lld次";"#)] {
+            let place = folder.appendingPathComponent("\(name).lproj")
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            try content.write(to: place.appendingPathComponent("Localizable.strings"), atomically: true, encoding: .utf8)
+        }
+        let plurals: [String: Any] = ["%lld files": ["NSStringLocalizedFormatKey": "%#@n@ here", "n": ["NSStringFormatSpecTypeKey": "NSStringPluralRuleType", "NSStringFormatValueTypeKey": "lld", "one": "%lld file", "other": "%lld files", "zero": "none"]]]
+        try PropertyListSerialization.data(fromPropertyList: plurals, format: .xml, options: 0).write(to: folder.appendingPathComponent("en.lproj/Localizable.stringsdict"))
+        let bundle = try #require(Bundle(url: folder))
+        func say(_ key: LocalizedStringKey, _ locale: String) -> String { var values = EnvironmentValues(); values.locale = Locale(identifier: locale); return Text(key, bundle: bundle).string(in: values) }
+        #expect(say("greet \("Ann") \(3)", "en_US") == "3 times Ann")
+        #expect(say("greet \("Ann") \(3)", "zh_CN") == "Ann，3次")
+        #expect(say("greet \("Ann") \(3)", "fr_FR") == "greet Ann 3")
+        #expect([0, 1, 2].map { say("\($0) files", "en") } == ["none here", "1 file here", "2 files here"])
+        #expect(String(localized: "greet \("Bo") \(2)", bundle: bundle, locale: Locale(identifier: "en")) == "2 times **Bo**")
+    }
+
+    @Test func anAttributedStringBringsItsAttributes() throws {
+        var string = AttributedString("one two")
+        let range = try #require(string.range(of: "two"))
+        string[range].foregroundColor = .red
+        string[range].font = .system(size: 30)
+        string[range].backgroundColor = .yellow
+        string[range].underlineStyle = Text.LineStyle(pattern: .dot, color: .green)
+        let screen = Screen { Text(string).font(Self.ten).kerning(2) }
+        #expect(screen.texts == ["one ", "two"])
+        #expect(attribute(screen, "two", "font") as? String == "system 30.0" && attribute(screen, "one ", "font") as? String == "system 10.0")
+        #expect(attribute(screen, "two", "color") as? String == Color.red.resolved(in: EnvironmentValues()).css)
+        #expect(attribute(screen, "one ", "letterSpacing") as? Double == 2)
+        #expect(screen.boxes(.yellow).map(\.size) == [CGSize(width: 45, height: 30)])
+        let markdown = try AttributedString(markdown: "# Head\n\nA **b** [c](/d)", baseURL: URL(string: "https://x.y"))
+        #expect(String(markdown.characters) == "HeadA b c")
+        #expect(markdown.runs.compactMap(\.link).map(\.absoluteString) == ["https://x.y/d"])
+        #expect(markdown.runs.contains { $0.inlinePresentationIntent == .stronglyEmphasized })
+    }
+
+    @Test func linesHaveTheHeightAndTheSpaceThatIsAskedFor() {
+        func height(_ change: @escaping (Text) -> some View) -> CGFloat {
+            let screen = Screen { change(Text(verbatim: "aaaa bbbb cccc").font(Self.ten)).frame(width: 25).background(.red) }
+            return screen.boxes(.red)[0].height
+        }
+        #expect(height { $0 } == 30)
+        #expect(height { $0.lineSpacing(4) } == 38)
+        #expect(height { $0.lineHeight(.exact(points: 25)) } == 75)
+        #expect(height { $0.lineHeight(.multiple(factor: 1.5)) } == 45)
+        #expect(height { $0.lineHeight(.leading(increase: 3)) } == 39)
+        #expect(height { $0.lineSpacing(4).lineLimit(2) } == 24)
+        #expect(height { $0.lineLimit(5, reservesSpace: true) } == 50)
+        #expect(height { $0.font(Self.ten.leading(.loose)) } == 36)
+    }
+
+    @Test func wordsStayWholeAndPunctuationWithItsWord() {
+        func lines(_ text: String, _ width: CGFloat) -> [String] { Screen { Text(verbatim: text).font(Self.ten).lineHeight(.multiple(factor: 1)).frame(width: width) }.texts }
+        #expect(lines("the quick brown", 50) == ["the quick ", "brown"])
+        #expect(lines("今天天气，很好", 20) == ["今天天", "气，很好"])
+        #expect(lines("abcdefghij", 25) == ["abcde", "fghij"])
+        #expect(lines("a\n\nb", 50) == ["a", "b"])
+        #expect(Screen { Text(verbatim: "aaaa bbbb").font(Self.ten).lineSpacing(1).multilineTextAlignment(.trailing).frame(width: 45) }.texts == ["aaaa bbbb"])
+        let screen = Screen { Text(verbatim: "aaaa bb").font(Self.ten).lineSpacing(1).multilineTextAlignment(.trailing).frame(width: 25) }
+        #expect(screen.text("bb").maxX == screen.text("aaaa ").minX + 20)
+    }
+
+    @Test func whatDoesNotFitIsCutWhereItIsAskedTo() {
+        func shown(_ mode: Text.TruncationMode) -> String { Screen { (Text(verbatim: "abcdef") + Text(verbatim: "ghijkl").bold()).font(Self.ten).lineLimit(1).truncationMode(mode).frame(width: 30) }.texts.joined() }
+        #expect(shown(.tail) == "abcde…" && shown(.head) == "…hijkl" && shown(.middle) == "abc…kl")
+        let small = Screen { (Text(verbatim: "abcde") + Text(verbatim: "fghij").bold()).font(Self.ten).lineLimit(1).minimumScaleFactor(0.5).frame(width: 30) }
+        #expect(small.texts == ["abcde", "fghij"])
+        #expect((attribute(small, "abcde", "font") as? String).flatMap { Double($0.dropFirst(7)) }.map { $0 > 5.5 && $0 <= 6 } == true)
+        let tight = Screen { Text(verbatim: "abcdefghij").font(Self.ten).lineLimit(1).allowsTightening(true).truncationMode(.middle).frame(width: 49) }
+        #expect(tight.texts == ["abcd…ghij"])
+    }
+
+    @Test func stylesOfTheSurroundingsReachAllTexts() {
+        let screen = Screen {
+            VStack { Text("a"); Text("b").italic(false).kerning(1); Text("c").underline(false) }.italic().kerning(3).underline().textScale(.secondary).font(Self.ten)
+        }
+        #expect(attribute(screen, "a", "font") as? String == "system-italic 8.0" && attribute(screen, "b", "font") as? String == "system 8.0")
+        #expect(attribute(screen, "a", "letterSpacing") as? Double == 3 && attribute(screen, "b", "letterSpacing") as? Double == 1)
+        #expect(attribute(screen, "a", "textDecoration") as? String == "underline" && attribute(screen, "c", "textDecoration") == nil)
+        let caps = Screen { Text(verbatim: "Ab").font(Self.ten.lowercaseSmallCaps()) }
+        #expect(caps.texts == ["A", "B"] && attribute(caps, "B", "font") as? String == "system \(10 * 0.78)")
+    }
+
+    @Test func textGrowsWithTheSizeThatTheUserReads() {
+        struct Sized: View {
+            @ScaledMetric var side = 10.0
+            var body: some View { Color.red.frame(width: side, height: side) }
+        }
+        let screen = Screen {
+            VStack {
+                Text("a"); Text("b").font(.system(size: 17)); Text("c").font(.custom("Inter", size: 34)); Text("d").font(.custom("Inter", fixedSize: 20)); Text("e").dynamicTypeSize(...DynamicTypeSize.xLarge)
+                Sized()
+            }.dynamicTypeSize(.xxxLarge)
+        }
+        #expect(["a", "b", "c", "d", "e"].map { attribute(screen, $0, "font") as? String } == ["system 23.0", "system 17.0", "Inter 46.0", "Inter 20.0", "system 19.0"])
+        #expect(abs(screen.boxes(.red)[0].width - 10 * 23 / 17) < 0.01)
+    }
+
+    @Test func picturesStandInTheText() {
+        let screen = Screen { Text("a \(Image(systemName: "star")) b").font(Self.ten) }
+        #expect(screen.texts.filter { ["a ", " b"].contains($0) } == ["a ", " b"])
+        #expect(screen.text(" b").minX > screen.text("a ").maxX + 5)
+    }
+
+    @Test func linesInColorsAndPatternsAreDrawn() {
+        let plain = Screen { Text(verbatim: "a").underline() }
+        #expect(attribute(plain, "a", "textDecoration") as? String == "underline")
+        let drawn = Screen { Text(verbatim: "a").underline(pattern: .dash, color: .red) }
+        #expect(attribute(drawn, "a", "textDecoration") == nil && drawn.all.count > plain.all.count)
+        let both = Screen { Text(verbatim: "a").underline().strikethrough() }
+        #expect(both.all.count > plain.all.count)
+    }
+
+    @Test func aTextWithTwoLinksIsNamedOnceAndIdentified() {
+        let screen = Screen { Text("[a](x:1) [b](x:2)").accessibilityIdentifier("links") }
+        let named = screen.all.filter { $0.attributes["accessibilityId"] as? String == "links" }
+        #expect(named.count == 1 && named[0].attributes["accessibilityLabel"] as? String == "a b" && named[0].attributes["accessibilityNavigation"] as? String == "cover")
+    }
+}
+
+/// These set the time that texts go by, one after the other.
+@MainActor @Suite(.serialized) struct LiveTextTests {
+    private static let start = Date(timeIntervalSince1970: 1_700_000_000)
+    private func say(_ text: Text, at offset: TimeInterval, _ locale: String = "en_US") -> String {
+        var values = EnvironmentValues()
+        values.locale = Locale(identifier: locale)
+        values.timeZone = TimeZone(identifier: "UTC")!
+        return ResolvedText(text, values, at: Self.start + offset).string
+    }
+
+    @Test func datesAreWrittenAsTheirStyleSays() {
+        let date = Text(Self.start, style: .date), time = Text(Self.start, style: .time)
+        #expect(say(date, at: 0) == "November 14, 2023" && say(time, at: 0).hasPrefix("10:13"))
+        #expect(say(date, at: 0, "zh_CN") == "2023年11月14日")
+        let timer = Text(Self.start, style: .timer), relative = Text(Self.start, style: .relative), offset = Text(Self.start, style: .offset)
+        #expect([0, 62.5, -5, 3725].map { say(timer, at: $0) } == ["0:00", "1:02", "0:05", "1:02:05"])
+        #expect([5, 125, 7320, -3600].map { say(relative, at: $0) } == ["5 sec", "2 min, 5 sec", "2 hr, 2 min", "1 hr"])
+        #expect([5, -7320, 86400 * 40].map { say(offset, at: $0) } == ["+5 seconds", "-2 hours", "+1 month"])
+        #expect(say(relative, at: 125, "zh_CN") == "2分钟5秒" || say(relative, at: 125, "zh_CN") == "2 分钟5 秒")
+        #expect(say(Text(Self.start...Self.start + 3600), at: 0).contains("–"))
+    }
+
+    @Test func aTimerCountsWithinItsInterval() {
+        let interval = Self.start...Self.start + 90
+        #expect([-10, 0, 30.5, 90, 200].map { say(Text(timerInterval: interval), at: $0) } == ["1:30", "1:30", "1:00", "0:00", "0:00"])
+        #expect([-10, 30.5, 200].map { say(Text(timerInterval: interval, countsDown: false), at: $0) } == ["0:00", "0:30", "1:30"])
+        #expect(say(Text(timerInterval: interval, pauseTime: Self.start + 10), at: 60) == "1:20")
+        #expect(say(Text(timerInterval: Self.start...Self.start + 5400, showsHours: false), at: 0) == "90:00")
+    }
+
+    @Test func aTextThatShowsTheTimeGoesOn() async throws {
+        let (now, wait) = (WallClock.now, WallClock.wait)
+        defer { (WallClock.now, WallClock.wait) = (now, wait) }
+        nonisolated(unsafe) var time = Self.start
+        var waited: [TimeInterval] = []
+        WallClock.now = { time }
+        WallClock.wait = { waited.append($0); time += $0 }
+        let screen = Screen { Text(timerInterval: Self.start...Self.start + 3) }
+        #expect(screen.texts == ["0:03"])
+        for text in ["0:02", "0:01", "0:00"] {
+            for _ in 0..<100 where screen.texts != [text] { await Task.yield(); screen.session.update() }
+            #expect(screen.texts == [text])
+        }
+        for _ in 0..<20 { await Task.yield(); screen.session.update() }
+        #expect(waited.count == 3)
+    }
+}

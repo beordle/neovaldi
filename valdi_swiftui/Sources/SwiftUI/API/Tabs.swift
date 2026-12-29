@@ -24,7 +24,7 @@ public struct Tab<Value: Hashable, Content: View, Label: View>: TabContent {
 }
 extension Tab where Label == DefaultTabLabel {
     nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, @ViewBuilder content: () -> Content) {
-        entry = _TabEntry(value: value, label: TabLabel(title: titleKey.text, image: systemImage), content: content())
+        entry = _TabEntry(value: value, label: TabLabel(title: Text(titleKey).text, image: systemImage), content: content())
     }
     @_disfavoredOverload
     nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content) {

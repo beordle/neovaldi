@@ -131,7 +131,7 @@ private struct BarButtonLabel: View {
 
 extension View {
     nonisolated public func navigationTitle(_ title: Text) -> some View { modifier(BarModifier(title: title.text)) }
-    nonisolated public func navigationTitle(_ titleKey: LocalizedStringKey) -> some View { modifier(BarModifier(title: titleKey.text)) }
+    nonisolated public func navigationTitle(_ titleKey: LocalizedStringKey) -> some View { modifier(BarModifier(title: Text(titleKey).text)) }
     @_disfavoredOverload
     nonisolated public func navigationTitle<S: StringProtocol>(_ title: S) -> some View { modifier(BarModifier(title: String(title))) }
     nonisolated public func navigationBarTitleDisplayMode(_ displayMode: NavigationBarItem.TitleDisplayMode) -> some View { modifier(BarModifier(mode: displayMode)) }

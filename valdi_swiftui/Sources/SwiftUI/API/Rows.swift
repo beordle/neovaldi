@@ -106,7 +106,7 @@ private struct SearchField: View {
 }
 extension View {
     nonisolated public func searchable(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey) -> some View {
-        modifier(SearchModifier(field: SearchField(text: text, prompt: prompt.text)))
+        modifier(SearchModifier(field: SearchField(text: text, prompt: Text(prompt).text)))
     }
     @_disfavoredOverload
     nonisolated public func searchable<S: StringProtocol>(text: Binding<String>, placement: SearchFieldPlacement = .automatic, prompt: S) -> some View {
