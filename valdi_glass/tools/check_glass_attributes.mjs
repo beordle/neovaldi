@@ -13,7 +13,7 @@ const bound = readFileSync(join(root, 'skip_drawing/src/valdi/snap_drawing/Glass
 const declaredNames = new Set([...declared.matchAll(/^\s+([a-zA-Z]+)\??:/gm)].map(m => m[1]));
 const boundNames = new Set([
   ...[...bound.matchAll(/STRING_LITERAL\("([A-Za-z]+)"\)/g)].map(m => m[1]),
-  ...[...bound.matchAll(/bind(?:Animated)?Float\(binder, "([A-Za-z]+)"/g)].map(m => m[1]),
+  ...[...bound.matchAll(/bind(?:Animated)?(?:Float|Blur)\(binder, "([A-Za-z]+)"/g)].map(m => m[1]),
 ]);
 
 // Properties of a kit component that it turns into attributes itself.

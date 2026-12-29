@@ -328,6 +328,16 @@ void bindAnimatedFloat(Valdi::AttributesBindingContext& binder,
     bindFloatWith(animateOrSetFloat, binder, name, member, request);
 }
 
+// The blur of a glass: animated, and never past what it goes to.
+void bindAnimatedBlur(Valdi::AttributesBindingContext& binder, const char* name) {
+    bindFloatWith(
+        [](Layer& layer, const char* key, float SkipOpticalState::*member, float value, const AttributeContext& ctx) {
+            layer.optical().most_blur_lod = std::max(layer.optical().drawn_blur_lod(), value);
+            animateOrSetFloat(layer, key, member, value, ctx);
+        },
+        binder, name, &SkipOpticalState::blur_lod, &SkipOpticalRequests::glass_blur_radius);
+}
+
 } // namespace
 
 // ============================================================================
@@ -422,12 +432,7 @@ ExternalTextureLayer::ExternalTextureLayer(const Ref<Resources>& resources) : La
 
 static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder) {
     // A plain layer that sets a blur radius is a liquid glass.
-    bindFloatWith(
-        [](Layer& layer, const char* name, float SkipOpticalState::*member, float value, const AttributeContext& ctx) {
-            layer.optical().most_blur_lod = std::max(layer.optical().drawn_blur_lod(), value);
-            animateOrSetFloat(layer, name, member, value, ctx);
-        },
-        binder, "glassBlurRadius", &SkipOpticalState::blur_lod, &SkipOpticalRequests::glass_blur_radius);
+    bindAnimatedBlur(binder, "glassBlurRadius");
     bindAnimatedFloat(binder, "bevelWidth", &SkipOpticalState::bevel_width);
     bindAnimatedFloat(binder, "refractStrength", &SkipOpticalState::refract_strength);
     bindAnimatedFloat(binder, "rimIntensity", &SkipOpticalState::rim_intensity);
