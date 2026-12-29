@@ -79,10 +79,10 @@ struct AlignmentKey: Hashable, @unchecked Sendable {
 }
 
 public protocol AlignmentID {
-    @MainActor static func defaultValue(in context: ViewDimensions) -> CGFloat
+    static func defaultValue(in context: ViewDimensions) -> CGFloat
 }
 
-@MainActor public struct ViewDimensions {
+public struct ViewDimensions: Equatable, Sendable {
     let item: LayoutItem
     let size: CGSize
     let proposal: ProposedViewSize
@@ -90,8 +90,9 @@ public protocol AlignmentID {
     public var height: CGFloat { size.height }
     public subscript(guide: HorizontalAlignment) -> CGFloat { self[explicit: guide] ?? guide.key.type.defaultValue(in: self) }
     public subscript(guide: VerticalAlignment) -> CGFloat { self[explicit: guide] ?? guide.key.type.defaultValue(in: self) }
-    public subscript(explicit guide: HorizontalAlignment) -> CGFloat? { item.guide(guide.key, self) }
-    public subscript(explicit guide: VerticalAlignment) -> CGFloat? { item.guide(guide.key, self) }
+    public static func == (a: Self, b: Self) -> Bool { a.item === b.item && a.size == b.size && a.proposal == b.proposal }
+    public subscript(explicit guide: HorizontalAlignment) -> CGFloat? { MainActor.assumeIsolated { item.guide(guide.key, self) } }
+    public subscript(explicit guide: VerticalAlignment) -> CGFloat? { MainActor.assumeIsolated { item.guide(guide.key, self) } }
 }
 
 private enum LeadingID: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
@@ -137,4 +138,44 @@ public struct Alignment: Equatable, Sendable {
     public static let topTrailing = Alignment(horizontal: .trailing, vertical: .top)
     public static let bottomLeading = Alignment(horizontal: .leading, vertical: .bottom)
     public static let bottomTrailing = Alignment(horizontal: .trailing, vertical: .bottom)
+    public static let leadingFirstTextBaseline = Alignment(horizontal: .leading, vertical: .firstTextBaseline)
+    public static let centerFirstTextBaseline = Alignment(horizontal: .center, vertical: .firstTextBaseline)
+    public static let trailingFirstTextBaseline = Alignment(horizontal: .trailing, vertical: .firstTextBaseline)
+    public static let leadingLastTextBaseline = Alignment(horizontal: .leading, vertical: .lastTextBaseline)
+    public static let centerLastTextBaseline = Alignment(horizontal: .center, vertical: .lastTextBaseline)
+    public static let trailingLastTextBaseline = Alignment(horizontal: .trailing, vertical: .lastTextBaseline)
+}
+
+extension AlignmentKey {
+    /// One guide for several views: text lines count from the first and the last line; other guides are averaged.
+    func combined(_ values: [CGFloat]) -> CGFloat? {
+        guard !values.isEmpty else { return nil }
+        if id == ObjectIdentifier(FirstTextBaselineID.self) { return values.min() }
+        if id == ObjectIdentifier(LastTextBaselineID.self) { return values.max() }
+        return values.reduce(0, +) / CGFloat(values.count)
+    }
+}
+extension HorizontalAlignment {
+    public func combineExplicit<S: Sequence>(_ values: S) -> CGFloat? where S.Element == CGFloat? { key.combined(values.compactMap { $0 }) }
+}
+extension VerticalAlignment {
+    public func combineExplicit<S: Sequence>(_ values: S) -> CGFloat? where S.Element == CGFloat? { key.combined(values.compactMap { $0 }) }
+}
+
+public enum VerticalEdge: Int8, CaseIterable, Hashable, Sendable {
+    case top, bottom
+    public struct Set: OptionSet, Sendable {
+        public let rawValue: Int8
+        public init(rawValue: Int8) { self.rawValue = rawValue }
+        public init(_ e: VerticalEdge) { rawValue = 1 << e.rawValue }
+        public static let top = Set(.top), bottom = Set(.bottom), all: Set = [.top, .bottom]
+    }
+}
+extension HorizontalEdge {
+    public struct Set: OptionSet, Sendable {
+        public let rawValue: Int8
+        public init(rawValue: Int8) { self.rawValue = rawValue }
+        public init(_ edge: HorizontalEdge) { rawValue = 1 << edge.rawValue }
+        public static let leading = Set(.leading), trailing = Set(.trailing), all: Set = [.leading, .trailing]
+    }
 }

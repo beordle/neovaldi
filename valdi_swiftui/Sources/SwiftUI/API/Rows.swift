@@ -25,7 +25,7 @@ private struct RowModifier: PrimitiveModifier {
     }
     override func unmount() { side.unmount() }
 }
-public enum HorizontalEdge: Int8, CaseIterable, Sendable { case leading, trailing }
+public enum HorizontalEdge: Int8, CaseIterable, Hashable, Sendable { case leading, trailing }
 
 extension View {
     nonisolated public func listRowInsets(_ insets: EdgeInsets?) -> some View { modifier(RowModifier(part: .insets(insets))) }

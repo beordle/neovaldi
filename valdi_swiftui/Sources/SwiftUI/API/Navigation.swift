@@ -215,7 +215,9 @@ private struct BarredView<Content: View>: ContainerView {
     init(_ node: ContainerNode<BarredView<Content>>) {
         self.node = node
         super.init(node.graph)
+        node.container = container
     }
+    private lazy var container = LayoutContainer(graph)
     private func top(_ traits: BarTraits) -> CGFloat {
         if traits.hidesBar == true { return 0 }
         guard traits.title != nil || traits.items.contains(where: { [.leading, .middle, .trailing].contains($0.placement.side) }) else { return 0 }
@@ -251,6 +253,7 @@ private struct BarredView<Content: View>: ContainerView {
         let top = traits.hidesBar == true ? 0 : max(self.top(traits), back == nil ? 0 : bar), bottom = bottom(traits)
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(frame.height - top - bottom, 0))
         let offered = ProposedViewSize(room.size), size = content.measure(offered), around = pass.safeArea
+        container.size = room.size
         pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
         content.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
         pass.safeArea = around

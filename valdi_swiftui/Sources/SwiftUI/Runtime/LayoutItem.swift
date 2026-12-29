@@ -3,6 +3,8 @@ import Foundation
 /// Something that a layout measures and places, and that puts elements on the screen.
 @MainActor class LayoutItem {
     unowned let graph: ViewGraph
+    /// Which of the places that show it does: one thing cannot be at two.
+    weak var holder: _ViewNode?
     private var elementIDs: [String: UInt32] = [:]
     private var measured: [ProposedViewSize: CGSize] = [:]
     private var measuredGeneration = 0
@@ -44,8 +46,13 @@ import Foundation
     var priority: Double { 0 }
     /// Not nil for a `Spacer`: there is no other space around it.
     var spacer: SpacerItem? { nil }
-    /// The stack that this item is in lays out along `axis`: spacers and dividers follow it, also inside of a frame or a padding.
-    func join(stackAlong axis: Axis) {}
+    /// How far it wants to be from what stands beside it.
+    var spacing: ViewSpacing { ViewSpacing() }
+    /// The stack that this item is in lays out along `axis`, if it does along one: spacers and dividers follow it, also inside
+    /// of a frame or a padding.
+    func join(stackAlong axis: Axis?) {}
+    /// What the item says to the container it is in, by the type of the key.
+    func trait(_ key: ObjectIdentifier) -> Any? { nil }
     func tag() -> AnyHashable? { nil }
     var presentationTraits: PresentationTraits { PresentationTraits() }
     var barTraits: BarTraits { BarTraits() }
@@ -68,10 +75,27 @@ import Foundation
 }
 
 /// What is free of bars, corners and cameras, in what there is around it.
-struct SafeArea { var inner, outer: CGRect }
+struct SafeArea {
+    var inner, outer: CGRect
+    /// Whether what scrolls goes on above it too. Under a navigation bar it does not: nothing would part it from the words there.
+    var scrollsAbove = false
+}
 
-/// Where the views with an identity lie in what a scroll view scrolls.
-@MainActor final class ScrollPlaces { var places: [AnyHashable: CGRect] = [:] }
+/// What a scroll view tells what it scrolls, and hears from it. Places are in what is scrolled.
+@MainActor final class ScrollPlaces {
+    /// Where the views with an identity lie, and who else may know of one that is not made yet.
+    var places: [AnyHashable: CGRect] = [:]
+    var finders: [(AnyHashable) -> CGRect?] = []
+    var axes: Axis.Set = []
+    /// What shows of it.
+    var visible = CGRect.zero
+    /// As long as what shows lies in here, nothing has to be laid out for a scroll.
+    var comfort: CGRect?
+    /// Whether something goes by each step of a scroll.
+    var isWatched = false
+    /// Whether the header of a section stays at the top.
+    var pinsHeaders = false
+}
 
 /// The elements of a layout, gathered from the root down.
 struct RenderPass {
@@ -79,14 +103,31 @@ struct RenderPass {
     /// Both in the coordinates of this pass.
     var safeArea: SafeArea?
     var scroll: (places: ScrollPlaces, origin: CGPoint)?
+    /// Where this pass begins in the window, and which places there have a name.
+    var origin = CGPoint.zero
+    var spaces: [AnyHashable: CGRect] = [:]
+    /// Every scroll view around.
+    var scrolls: [ScrollPlaces] = []
+
+    /// One for what lies in an element that begins here.
+    func within(_ start: CGPoint) -> RenderPass {
+        var inside = RenderPass()
+        inside.origin = CGPoint(x: origin.x + start.x, y: origin.y + start.y)
+        inside.spaces = spaces
+        inside.scrolls = scrolls
+        if var safeArea {
+            safeArea.inner = safeArea.inner.offsetBy(dx: -start.x, dy: -start.y)
+            safeArea.outer = safeArea.outer.offsetBy(dx: -start.x, dy: -start.y)
+            inside.safeArea = safeArea
+        }
+        if let scroll { inside.scroll = (scroll.places, CGPoint(x: scroll.origin.x + start.x, y: scroll.origin.y + start.y)) }
+        return inside
+    }
+    func inWindow(_ frame: CGRect) -> CGRect { frame.offsetBy(dx: origin.x, dy: origin.y) }
 
     mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:],
                       handlers: [String: Element.Handler] = [:], entering: [String: AttributeValue] = [:], children: (inout RenderPass) -> Void = { _ in }) {
-        var inside = RenderPass()
-        if let safeArea {
-            inside.safeArea = SafeArea(inner: safeArea.inner.offsetBy(dx: -frame.minX, dy: -frame.minY), outer: safeArea.outer.offsetBy(dx: -frame.minX, dy: -frame.minY))
-        }
-        if let scroll { inside.scroll = (scroll.places, CGPoint(x: scroll.origin.x + frame.minX, y: scroll.origin.y + frame.minY)) }
+        var inside = within(frame.origin)
         children(&inside)
         var attributes = attributes
         attributes["position"] = .string("absolute")
@@ -110,7 +151,9 @@ struct RenderPass {
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? { inner.guide(key, ViewDimensions(item: inner, size: dimensions.size, proposal: dimensions.proposal)) }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(frame, proposal, &pass) }
     override var priority: Double { inner.priority }
-    override func join(stackAlong axis: Axis) { inner.join(stackAlong: axis) }
+    override var spacing: ViewSpacing { inner.spacing }
+    override func join(stackAlong axis: Axis?) { inner.join(stackAlong: axis) }
+    override func trait(_ key: ObjectIdentifier) -> Any? { inner.trait(key) }
     override func tag() -> AnyHashable? { inner.tag() }
     override var presentationTraits: PresentationTraits { inner.presentationTraits }
     override var barTraits: BarTraits { inner.barTraits }
@@ -130,8 +173,9 @@ struct RenderPass {
         super.init(graph)
     }
 
-    private func arrange(_ proposal: ProposedViewSize) -> (size: CGSize, frames: [(LayoutItem, CGRect)]) {
-        let all = contents().map { ($0, $0.dimensions(proposal)) }
+    private func arrange(_ proposal: ProposedViewSize) -> (size: CGSize, frames: [(LayoutItem, CGRect)]) { Self.arrange(contents(), alignment, proposal) }
+    static func arrange(_ items: [LayoutItem], _ alignment: Alignment, _ proposal: ProposedViewSize) -> (size: CGSize, frames: [(LayoutItem, CGRect)]) {
+        let all = items.map { ($0, $0.dimensions(proposal)) }
         guard !all.isEmpty else { return (.zero, []) }
         let columns = placesOnALine(all.map { $1[alignment.horizontal] }), rows = placesOnALine(all.map { $1[alignment.vertical] })
         let frames = all.indices.map { (all[$0].0, CGRect(origin: CGPoint(x: columns[$0], y: rows[$0]), size: all[$0].1.size)) }
@@ -162,9 +206,5 @@ func placesOnALine(_ guides: [CGFloat]) -> [CGFloat] {
     let values = children.compactMap { item, frame, proposal in
         item.guide(key, ViewDimensions(item: item, size: frame.size, proposal: proposal)).map { $0 + (key.isHorizontal ? frame.minX : frame.minY) }
     }
-    guard !values.isEmpty else { return nil }
-    // Text lines count from the first and the last line; other guides are averaged.
-    if key.id == ObjectIdentifier(FirstTextBaselineID.self) { return values.min() }
-    if key.id == ObjectIdentifier(LastTextBaselineID.self) { return values.max() }
-    return values.reduce(0, +) / CGFloat(values.count)
+    return key.combined(values)
 }

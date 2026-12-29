@@ -24,7 +24,7 @@ import Foundation
         graph = ViewGraph(backend: backend)
         rootElement = graph.makeElementID()
         makeRoot = root
-        shownSizeClass = size.width < 600 ? .compact : .regular
+        (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
         self.root = makeNode(root(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
     }
@@ -34,7 +34,7 @@ import Foundation
         guard size != self.size || safeArea != self.safeArea || displayScale != self.displayScale else { return }
         self.size = size
         self.safeArea = safeArea
-        if sizeClass != shownSizeClass || displayScale != self.displayScale {
+        if sizeClass != shownSizeClass || verticalSizeClass != shownVerticalClass || displayScale != self.displayScale {
             self.displayScale = displayScale
             updateEnvironment()
         }
@@ -63,12 +63,16 @@ import Foundation
 
     /// A phone's width is compact, as is a narrow window's.
     private var sizeClass: UserInterfaceSizeClass { size.width < 600 ? .compact : .regular }
-    private var shownSizeClass = UserInterfaceSizeClass.compact
+    /// So is the height of a phone that lies on its side.
+    private var verticalSizeClass: UserInterfaceSizeClass { size.height < 480 ? .compact : .regular }
+    private var shownSizeClass = UserInterfaceSizeClass.compact, shownVerticalClass = UserInterfaceSizeClass.compact
     private var environment: EnvironmentValues {
         var environment = EnvironmentValues()
         environment.colorScheme = colorScheme
         environment.scenePhase = scenePhase
         environment.horizontalSizeClass = sizeClass
+        environment.verticalSizeClass = verticalSizeClass
+        environment.layoutDirection = Locale.Language(identifier: environment.locale.identifier).characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
         environment.displayScale = displayScale
         environment.openedURLs = openedURLs
         environment.isTintDimmed = isTintDimmed
@@ -81,7 +85,7 @@ import Foundation
     }
     private var isTintDimmed = false
     private func updateEnvironment() {
-        shownSizeClass = sizeClass
+        (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
         _ = root.update(any: makeRoot(), environment)
         backend.requestUpdate()
     }
@@ -96,20 +100,37 @@ import Foundation
                 isTintDimmed.toggle()
                 updateEnvironment()
             }
-            if graph.needsLayout { layout() }
+            if graph.needsLayout {
+                layout()
+                graph.tellWatchers()
+            }
             graph.runAfterUpdate()
         }
         if graph.isDirty { backend.requestUpdate() }
     }
 
     private func layout() {
+        var root = render()
+        // Views that come in sight may be of other sizes than were reckoned with. Once more, before anything of it shows.
+        for _ in 0..<4 where graph.needsAnotherLayout {
+            graph.didLayout()
+            root = render()
+        }
+        graph.didLayout()
+        let edits = tree.edits(to: root, animation: graph.animation)
+        graph.animation = nil
+        if !edits.isEmpty { backend.submit(edits) }
+    }
+
+    private func render() -> Element {
         let area = CGRect(x: safeArea.leading, y: safeArea.top, width: max(0, size.width - safeArea.leading - safeArea.trailing),
                           height: max(0, size.height - safeArea.top - safeArea.bottom))
+        graph.window.size = area.size
         let proposal = ProposedViewSize(area.size), content = item.measure(proposal)
         let background: Color = (item.presentationTraits.colorScheme ?? colorScheme) == .dark ? .black : .white
         var pass = RenderPass()
         pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
-        pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)]) {
+        pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css), "direction": .string(root.environment.layoutDirection == .rightToLeft ? "rtl" : "ltr")]) {
             item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
             for item in graph.presented {
                 // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
@@ -117,10 +138,7 @@ import Foundation
                 item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0)
             }
         }
-        graph.didLayout()
-        let edits = tree.edits(to: pass.elements[0], animation: graph.animation)
-        graph.animation = nil
-        if !edits.isEmpty { backend.submit(edits) }
+        return pass.elements[0]
     }
 
     /// An element's callback was called, with its arguments as a JSON array.

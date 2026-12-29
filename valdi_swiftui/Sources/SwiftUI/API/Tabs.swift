@@ -169,7 +169,9 @@ private struct TabStack: ContainerView {
     init(_ node: ContainerNode<TabStack>) {
         self.node = node
         super.init(node.graph)
+        node.container = container
     }
+    private lazy var container = LayoutContainer(graph)
     private var chosen: LayoutItem? { node.content.items.first { $0.tag() == node.view.selected } ?? node.content.items.first }
     override var barTraits: BarTraits { BarTraits() }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions(by: chosen?.measure(proposal) ?? .zero) }
@@ -182,6 +184,7 @@ private struct TabStack: ContainerView {
         let room = CGRect(x: frame.minX, y: frame.minY + (isAbove ? taken : 0), width: frame.width, height: max(frame.height - taken, 0))
         let offered = ProposedViewSize(room.size), size = chosen.measure(offered), around = pass.safeArea
         // The bar floats: a page's background goes on behind it.
+        container.size = room.size
         pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
         chosen.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
         pass.safeArea = around

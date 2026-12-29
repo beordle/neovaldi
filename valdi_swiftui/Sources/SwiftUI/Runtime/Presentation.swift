@@ -101,7 +101,9 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
         self.presentation = presentation
         self.environment = environment
         super.init(node.graph)
+        node.container = container
     }
+    private lazy var container = LayoutContainer(graph)
 
     func render(in window: CGRect, _ safeArea: EdgeInsets, _ pass: inout RenderPass) {
         let area = CGRect(x: window.minX + safeArea.leading, y: window.minY + safeArea.top,
@@ -119,6 +121,7 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
             let offered = ProposedViewSize(area.size), size = content.measure(offered)
             pass.add(elementID("cover"), "view", window, ["background": .string(Color.background.resolved(in: environment).css), "accessibilityCategory": .string("dialog")], handlers: ["onTap": { _ in }],
                      entering: ["translationY": .number(Double(window.height))]) { cover in
+                container.size = offered.replacingUnspecifiedDimensions(by: size)
                 cover.safeArea = SafeArea(inner: area.offsetBy(dx: -window.minX, dy: -window.minY), outer: CGRect(origin: .zero, size: window.size))
                 content.render(CGRect(x: area.midX - window.minX - size.width / 2, y: area.midY - window.minY - size.height / 2, width: size.width, height: size.height), offered, &cover)
             }
@@ -214,6 +217,7 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
         look.merge(["borderRadius": lowCorner.map { .string("\(corner) \(corner) \($0) \($0)") } ?? .number(Double(corner)), "slowClipping": .bool(true)]) { _, own in own }
         pass.add(elementID("card"), "LiquidGlassView", frame, look, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
             let width = offered.width ?? size.width
+            self.container.size = offered.replacingUnspecifiedDimensions(by: size)
             card.safeArea = SafeArea(inner: CGRect(x: 0, y: 0, width: width, height: offered.height ?? size.height), outer: CGRect(origin: .zero, size: CGSize(width: frame.width / (scale ?? 1), height: frame.height / (scale ?? 1))))
             let place = CGRect(x: (width - size.width) / 2, y: 0, width: size.width, height: size.height)
             if case .menu = self.presentation.kind {

@@ -446,7 +446,7 @@ struct _TextFieldCore: View {
         self.node = node
         super.init(node.graph)
     }
-    private var font: String { (node.environment.font ?? .body).attribute }
+    private var font: String { (node.environment.font ?? .body).sized(for: node.environment.dynamicTypeSize).attribute }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let line = graph.backend.measureText(node.view.title.isEmpty ? " " : node.view.title, font: font, maxWidth: nil, maxLines: 1, letterSpacing: 0).size
         return CGSize(width: proposal.width.map { max($0, 0) } ?? line.width, height: line.height)
@@ -497,7 +497,7 @@ public struct Divider: View {
         self.node = node
         super.init(node.graph)
     }
-    override func join(stackAlong axis: Axis) { isUpright = axis == .horizontal }
+    override func join(stackAlong axis: Axis?) { isUpright = axis == .horizontal }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let line = node.environment.pixelLength
         return isUpright ? CGSize(width: line, height: proposal.height ?? 10) : CGSize(width: proposal.width ?? 10, height: line)

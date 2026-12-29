@@ -25,17 +25,50 @@ import Foundation
         parent = context.parent
         depth = (context.parent?.depth ?? 0) + 1
         environment = context.environment
+        order = graph.nextOrder()
     }
 
     /// What this place puts into the layout of the container it is in: nothing, one thing or several.
     var items: [LayoutItem] { [] }
+    /// The same, for a container that tells sections apart, or that makes a view when it comes in sight.
+    var pieces: [Piece] { items.map { .item($0, self) } }
     var children: [_ViewNode] { [] }
+    /// Views that stand beside the ones in the tree: backgrounds, overlays.
+    var sides: [ObjectIdentifier: _ViewNode] = [:]
+    /// How often it was evaluated: what was worked out from its view still holds while this stays the same.
+    fileprivate(set) var evaluations = 0
+    /// What a view around puts into the environment of this place, whatever its parent hands down.
+    var overlay: EnvironmentOverlay?
+    /// For what is sized by the scroll view, the page or the window that it is in.
+    var container: LayoutContainer?
+    final var nearestContainer: LayoutContainer {
+        var node: _ViewNode? = parent
+        while let here = node {
+            if let container = here.container { return container }
+            node = here.parent
+        }
+        return graph.window
+    }
+    /// Whether what it puts into its container is only made when that comes to it.
+    var isMadeLazily: Bool { parent?.isMadeLazily ?? false }
+    /// Where it was shown last, for those who ask.
+    var place: CGRect?
+
+    /// Adds what this place and all in it say for a preference, in their order.
+    func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) {
+        for child in children { child.gather(key, &value) }
+        for side in sides.values.sorted(by: { $0.order < $1.order }) { side.gather(key, &value) }
+    }
+    private let order: Int
 
     /// Takes a new value of the view and returns true, or returns false when it is of another type.
     func update(any view: any View, _ environment: EnvironmentValues) -> Bool { false }
 
     /// Evaluates again what depends on state.
     func evaluate() {}
+
+    /// Hands it another overlay for its environment.
+    func overlay(_ overlay: EnvironmentOverlay?) {}
 
     func unmount() {
         guard isMounted else { return }
@@ -46,13 +79,28 @@ import Foundation
 
 @MainActor open class _TypedNode<V: View>: _ViewNode {
     var view: V
+    /// The environment before what the overlay does to it.
+    private var given: EnvironmentValues
 
     init(_ view: V, _ context: _NodeContext) {
         self.view = view
+        given = context.environment
         super.init(context)
     }
 
-    final func update(_ view: V, _ environment: EnvironmentValues) {
+    final override func overlay(_ overlay: EnvironmentOverlay?) {
+        guard overlay != self.overlay else { return }
+        self.overlay = overlay
+        take(view, overlay?.apply(to: given) ?? given)
+    }
+
+    final func update(_ view: V, _ given: EnvironmentValues) {
+        // An overlay on the same makes the same.
+        let environment = overlay.map { given.isSame(as: self.given) ? self.environment : $0.apply(to: given) } ?? given
+        self.given = given
+        take(view, environment)
+    }
+    private func take(_ view: V, _ environment: EnvironmentValues) {
         // A view that is what it was, where nothing around it changed, shows what it did.
         if environment.isSame(as: self.environment), isSameValue(view, self.view) { return }
         self.view = view
@@ -87,6 +135,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     }
 
     override var items: [LayoutItem] { child?.items ?? [] }
+    override var pieces: [Piece] { child?.pieces ?? [] }
     override var children: [_ViewNode] { child.map { [$0] } ?? [] }
 
     override func evaluate() {
@@ -117,6 +166,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     }
 
     override var items: [LayoutItem] { slots.flatMap(\.node.items) }
+    override var pieces: [Piece] { slots.flatMap(\.node.pieces) }
     override var children: [_ViewNode] { slots.map(\.node) }
 
     override func evaluate() {
@@ -148,6 +198,12 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     /// Bumped by whatever can change a size or a place; what was measured before is not used after.
     private(set) var layoutGeneration = 1
     private(set) var needsLayout = true
+    /// Whether a layout found something that the sizes it went by did not reckon with.
+    private(set) var needsAnotherLayout = false
+    /// What fills the window has its size.
+    private(set) lazy var window = LayoutContainer(self)
+    /// Told after each layout.
+    private var watchers: [() -> Bool] = []
     /// How what changed since the last update moves to its new place.
     var animation: Animation?
     /// What is shown over the window, the latest last.
@@ -172,11 +228,16 @@ final class SlotsNode<V: View>: _TypedNode<V> {
 
     func evaluate(_ node: _ViewNode) {
         dirty[ObjectIdentifier(node)] = nil
+        node.evaluations += 1
         invalidateLayout()
+        track(node) { node.evaluate() }
+    }
+    /// What `body` reads, the node depends on.
+    func track<Result>(_ node: _ViewNode, _ body: () -> Result) -> Result {
         Self.evaluating.append(node)
         defer { Self.evaluating.removeLast() }
-        withObservationTracking {
-            node.evaluate()
+        return withObservationTracking {
+            body()
         } onChange: { [weak self, weak node] in
             // `willSet` of an @Observable property, on the main actor as all of the App's models are.
             MainActor.assumeIsolated {
@@ -194,8 +255,36 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     }
 
     func invalidateLayout() {
+        guard !isMaking else { return }
         layoutGeneration += 1
         needsLayout = true
+    }
+    /// Things lie elsewhere, and are as large as they were.
+    func invalidatePlaces() {
+        needsLayout = true
+        backend.requestUpdate()
+    }
+    /// Makes a view in the middle of a layout. It is new, so nothing that was measured before is less true for it.
+    func make<Result>(_ body: () -> Result) -> Result {
+        let wasMaking = isMaking
+        isMaking = true
+        defer { isMaking = wasMaking }
+        return body()
+    }
+    private var isMaking = false
+    func layOutAgain() { needsAnotherLayout = true }
+
+    /// Until `tell` returns false.
+    func watchLayouts(_ tell: @escaping () -> Bool) { watchers.append(tell) }
+    func tellWatchers() {
+        let asked = watchers
+        watchers = []
+        watchers = asked.filter { $0() } + watchers
+    }
+    private var lastOrder = 0
+    func nextOrder() -> Int {
+        lastOrder += 1
+        return lastOrder
     }
 
     func setEditingText(_ isEditing: Bool) {
@@ -205,7 +294,11 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         backend.requestUpdate()
     }
 
-    func didLayout() { needsLayout = false }
+    func didLayout() {
+        needsLayout = false
+        if needsAnotherLayout { layoutGeneration += 1 }
+        needsAnotherLayout = false
+    }
 
     /// Runs an action that may change state once the views show what they were told.
     func afterUpdate(_ action: @escaping () -> Void) { afterUpdate.append(action) }
