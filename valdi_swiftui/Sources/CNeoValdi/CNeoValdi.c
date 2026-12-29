@@ -28,6 +28,22 @@ NEOVALDI_ABSENT void neovaldi_app_hand_over_file(const char* path, int32_t size,
     (void)path, (void)size, (void)shares;
     abort();
 }
+NEOVALDI_ABSENT void neovaldi_app_start_video(int32_t decoder, const char* codec, int32_t codec_size, const void* description, int32_t description_size) {
+    (void)decoder, (void)codec, (void)codec_size, (void)description, (void)description_size;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_decode_video(int32_t decoder, const void* picture, int32_t size, int32_t is_key) {
+    (void)decoder, (void)picture, (void)size, (void)is_key;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_stop_video(int32_t decoder) {
+    (void)decoder;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_release_picture(uint32_t picture) {
+    (void)picture;
+    abort();
+}
 // Without an engine there is nothing that draws meshes, so the others are not called.
 NEOVALDI_ABSENT int32_t neovaldi_app_draws_meshes(void) { return 0; }
 NEOVALDI_ABSENT void neovaldi_app_set_program(uint32_t id, const char* source, int32_t size) {
@@ -38,8 +54,12 @@ NEOVALDI_ABSENT void neovaldi_app_set_mesh(uint32_t id, const void* corners, int
     (void)id, (void)corners, (void)corners_size, (void)indices, (void)indices_size;
     abort();
 }
-NEOVALDI_ABSENT void neovaldi_app_set_picture(uint32_t id, const char* steps, int32_t size) {
-    (void)id, (void)steps, (void)size;
+NEOVALDI_ABSENT void neovaldi_app_set_picture(uint32_t id, int32_t kind, const void* content, int32_t size) {
+    (void)id, (void)kind, (void)content, (void)size;
+    abort();
+}
+NEOVALDI_ABSENT void neovaldi_app_show_picture(uint32_t id, int32_t kind, const void* content, int32_t size) {
+    (void)id, (void)kind, (void)content, (void)size;
     abort();
 }
 NEOVALDI_ABSENT void neovaldi_app_drop(uint32_t id) {

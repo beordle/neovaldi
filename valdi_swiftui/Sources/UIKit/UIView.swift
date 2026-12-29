@@ -105,7 +105,10 @@ open class CALayer: NSObject {
         shown[ObjectIdentifier(view)] = times > 0 ? (view, times) : nil
         if isShown { view.setNeedsDisplay() }
     }
-    public static func _frame(at time: Double) { shown.values.forEach { $0.view._display(at: time) } }
+    public static func _frame(at time: Double) {
+        if let _renderer { _RendererThing.takeDropped().forEach(_renderer.drop) }
+        shown.values.forEach { $0.view._display(at: time) }
+    }
     /// Counts how often the renderer lost what it had been given.
     public private(set) static var _generation = 1
     /// The renderer has nothing any more, as when the GPU was taken away.

@@ -20,6 +20,7 @@ import Testing
         }
         #expect(uniforms.count >= draws.count * 256 && uniforms.count % 256 == 0)
     }
+    func show(_ id: UInt32, _ image: CGImage) { pictures[id] = image }
     func drop(_ id: UInt32) { meshes[id] = nil; pictures[id] = nil; programs[id] = nil }
 }
 
@@ -293,6 +294,7 @@ private func near(_ a: SCNVector3, _ b: SCNVector3, _ by: Float = 0.001) -> Bool
             NSString(string: "前 \"FRONT\"").draw(at: CGPoint(x: 5, y: 6), withAttributes: [.font: UIFont.systemFont(ofSize: 20, weight: .bold)])
         }
         #expect(image.size == CGSize(width: 64, height: 32))
-        #expect(image.cgImage!._json == #"{"height":32,"steps":[["fill","rgba(255,128,0,1.0)",0,0,64,32],["lines","rgba(0,0,0,1.0)",1,[[1,2,3,4]]],["text","rgba(0,0,0,1.0)",700,20,5,6,"前 \"FRONT\""]],"width":64}"#)
+        guard case .steps(let json) = image.cgImage!._source else { return #expect(Bool(false)) }
+        #expect(json == #"{"height":32,"steps":[["fill","rgba(255,128,0,1.0)",0,0,64,32],["lines","rgba(0,0,0,1.0)",1,[[1,2,3,4]]],["text","rgba(0,0,0,1.0)",700,20,5,6,"前 \"FRONT\""]],"width":64}"#)
     }
 }

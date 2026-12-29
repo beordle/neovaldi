@@ -23,7 +23,7 @@ public struct _MeshDraw: Equatable {
     }
 }
 
-/// Draws meshes into pictures on the GPU. Everything has a number that the caller gives it.
+/// Draws meshes into pictures on the GPU, and puts other pictures there. Everything has a number that the caller gives it.
 @MainActor public protocol _MeshRenderer: AnyObject {
     /// A program in WGSL, with `vertex_main` and `fragment_main`.
     func setProgram(_ id: UInt32, _ source: String)
@@ -33,6 +33,36 @@ public struct _MeshDraw: Equatable {
     /// Draws the picture `id`, in points. `uniforms` has what is the same for all draws, up to a multiple of 256 bytes,
     /// and then 256 bytes for each.
     func draw(_ id: UInt32, _ size: CGSize, background: SIMD4<Float>, _ draws: [_MeshDraw], uniforms: [UInt8])
+    /// Makes the picture `id` show `image`, in the image's own size.
+    func show(_ id: UInt32, _ image: CGImage)
     /// Drops a program, a mesh or a picture.
     func drop(_ id: UInt32)
+}
+
+/// Something that the renderer has under a number, until nothing here refers to it any more.
+public final class _RendererThing: @unchecked Sendable {
+    public let id: UInt32
+    private var generation = 0
+    public init() {
+        id = Self.lock.withLock {
+            Self.last += 1
+            return Self.last
+        }
+    }
+    /// Whether the renderer has yet to be given it.
+    @MainActor public func isMissing() -> Bool {
+        defer { generation = UIDisplay._generation }
+        return generation != UIDisplay._generation
+    }
+    deinit { Self.lock.withLock { Self.dropped.append(id) } }
+
+    // Things may go on any thread.
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var last: UInt32 = 0, dropped: [UInt32] = []
+    static func takeDropped() -> [UInt32] {
+        lock.withLock {
+            defer { dropped = [] }
+            return dropped
+        }
+    }
 }

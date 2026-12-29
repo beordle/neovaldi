@@ -75,7 +75,7 @@ public class SCNView: UIView, SCNSceneRenderer {
 
     // MARK: Picture
 
-    private let picture = RendererThing()
+    private let picture = _RendererThing()
     public override var _picture: UInt32? { picture.id }
     public override var bounds: CGRect { didSet { defaultCameraController.viewSize = bounds.size } }
     private var drawnChanges = -1, isAlive = false
@@ -91,7 +91,6 @@ public class SCNView: UIView, SCNSceneRenderer {
         let now = SceneChanges.now
         isAlive = defaultCameraController.coast(at: now)
         drawnChanges = SceneChanges.latest
-        for id in Dropped.take() { renderer.drop(id) }
         let frame = SceneFrame(scene, pointOfView, bounds.size, now)
         frame.upload(to: renderer)
         let background = (scene?.background.contents as? UIColor) ?? backgroundColor ?? .white

@@ -64,14 +64,6 @@ enum SceneChanges {
             UIDisplay._request()
         } }
     }
-    /// A number that nothing else in the program has.
-    static func newID() -> UInt32 {
-        lock.withLock {
-            lastID += 1
-            return lastID
-        }
-    }
-    private nonisolated(unsafe) static var lastID: UInt32 = 0
     /// Seconds that only go forward.
     static var now: Double { ProcessInfo.processInfo.systemUptime }
 }

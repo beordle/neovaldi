@@ -34,7 +34,12 @@ extension NSString {
 open class UIImage: NSObject, @unchecked Sendable {
     public let cgImage: CGImage?
     public init(cgImage: CGImage) { self.cgImage = cgImage }
-    /// In pixels: a picture made here has one to a point.
+    /// The picture in a JPEG or PNG file.
+    public convenience init?(data: Data) {
+        guard let image = CGImage(_file: data) else { return nil }
+        self.init(cgImage: image)
+    }
+    /// In pixels: there is one to a point.
     public var size: CGSize { CGSize(width: cgImage?.width ?? 0, height: cgImage?.height ?? 0) }
 }
 public final class UIGraphicsImageRendererContext {

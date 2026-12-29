@@ -1,11 +1,16 @@
 // Draws an app's meshes into pictures that the compositor shows where the app has an
 // ExternalTextureView: the page's half of valdi_swiftui's `_MeshRenderer`.
 //
-//   new MeshRenderer({ rhi, mod })   `rhi` is the compositor, whose device it draws with
+//   new MeshRenderer({ rhi, mod, redraw })   `rhi` is the compositor, whose device it draws with; `redraw()` is called
+//                          when a picture that meshes are drawn with came later than they did
 //     isAvailable        false where the browser has no WebGPU
 //     wasReset()         true once after the device was replaced: nothing it was given is there any more
-//     setProgram(id, wgsl), setMesh(id, corners, indices), setPicture(id, image), drop(id)
+//     setProgram(id, wgsl), setMesh(id, corners, indices), setPicture(id, content), drop(id)
+//     show(id, content)  shows a picture that is not drawn from meshes
 //     draw(id, width, height, [r, g, b, a], draws, uniforms)
+//
+// A picture's content is what a texture can be made from (a canvas, a video's picture), a list of drawing steps as
+// `CGImage` has it, or the bytes of an image file, which are decoded meanwhile.
 //
 // A program's uniforms are two blocks: the one of the frame, at the start of `uniforms`, and a draw's
 // own, the last `draws` pieces of 256 bytes.
@@ -24,7 +29,7 @@ const CORNERS = {
   ],
 };
 
-/** Carries out the steps that `CGImage._json` describes. */
+/** Carries out the steps that `CGImage` describes. */
 function paint({ width, height, steps }) {
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d');
@@ -52,10 +57,27 @@ function paint({ width, height, steps }) {
   return canvas;
 }
 
+/** Calls `use` with what a texture can be made from: at once, or when the browser has decoded it. */
+async function decode(file, use) {
+  let bitmap;
+  try { bitmap = await createImageBitmap(new Blob([file])); } catch (error) {
+    console.warn(`[picture] ${error.message}`);
+    return;
+  }
+  use(bitmap);
+  bitmap.close();
+}
+function make(content, use) {
+  if (content instanceof Uint8Array) decode(content, use);
+  else use(content.steps ? paint(content) : content);
+}
+const sizeOf = (source) => [source.displayWidth ?? source.width, source.displayHeight ?? source.height];
+
 export class MeshRenderer {
-  constructor({ rhi, mod }) {
+  constructor({ rhi, mod, redraw }) {
     this.rhi = rhi;
     this.mod = mod;
+    this._redraw = redraw;
     this._start();
   }
 
@@ -75,6 +97,7 @@ export class MeshRenderer {
     this._meshes = new Map();
     this._pictures = new Map();
     this._targets = new Map();
+    this._shown = new Map();
     if (!this._gpu) return;
     const { VERTEX, FRAGMENT } = GPUShaderStage;
     this._layout = this._gpu.createBindGroupLayout({
@@ -109,10 +132,26 @@ export class MeshRenderer {
     this._meshes.set(id, { corners: this._buffer(corners, GPUBufferUsage.VERTEX), indices: this._buffer(indices, GPUBufferUsage.INDEX) });
   }
 
-  setPicture(id, image) {
+  setPicture(id, content) {
     this.drop(id);
-    let canvas = paint(image);
-    const levels = 1 + Math.floor(Math.log2(Math.max(canvas.width, canvas.height)));
+    // Whether it is still this one that is waited for when the file is decoded.
+    const place = {};
+    this._pictures.set(id, place);
+    let isLate = false;
+    make(content, (source) => {
+      if (this._pictures.get(id) !== place) return;
+      this._pictures.set(id, this._levels(source));
+      if (isLate) this._redraw();
+    });
+    isLate = true;
+  }
+
+  /** A texture with the picture in smaller and smaller sizes. */
+  _levels(source) {
+    const [width, height] = sizeOf(source);
+    let canvas = new OffscreenCanvas(width, height);
+    canvas.getContext('2d').drawImage(source, 0, 0);
+    const levels = 1 + Math.floor(Math.log2(Math.max(width, height)));
     const { TEXTURE_BINDING, COPY_DST, RENDER_ATTACHMENT } = GPUTextureUsage;
     const texture = this._texture(canvas.width, canvas.height, TARGET, TEXTURE_BINDING | COPY_DST | RENDER_ATTACHMENT, { mipLevelCount: levels });
     for (let mipLevel = 0; mipLevel < levels; mipLevel++) {
@@ -123,20 +162,47 @@ export class MeshRenderer {
       }
       this._gpu.queue.copyExternalImageToTexture({ source: canvas }, { texture, mipLevel }, [canvas.width, canvas.height]);
     }
-    this._pictures.set(id, texture);
+    return texture;
+  }
+
+  show(id, content) {
+    if (this._current !== this._gpu) return;
+    const shown = this._shown.get(id) ?? { picture: null, asked: 0, drawn: 0 };
+    this._shown.set(id, shown);
+    const order = ++shown.asked;
+    make(content, (source) => {
+      // It may be gone by now, or a later one may have been faster.
+      if (this._current !== this._gpu || this._shown.get(id) !== shown || order < shown.drawn) return;
+      shown.drawn = order;
+      const [width, height] = sizeOf(source);
+      if (shown.picture?.w !== width || shown.picture.h !== height) {
+        shown.picture?.tex.destroy();
+        const { TEXTURE_BINDING, COPY_DST, RENDER_ATTACHMENT } = GPUTextureUsage;
+        const tex = this._texture(width, height, TARGET, TEXTURE_BINDING | COPY_DST | RENDER_ATTACHMENT);
+        shown.picture = { tex, view: tex.createView(), w: width, h: height, format: TARGET };
+        this.rhi.setExternalTexture(id, shown.picture);
+      }
+      this._gpu.queue.copyExternalImageToTexture({ source }, { texture: shown.picture.tex, premultipliedAlpha: true }, [width, height]);
+      this.mod._neovaldi_external_picture_changed();
+    });
   }
 
   drop(id) {
     const mesh = this._meshes.get(id);
     mesh?.corners.destroy();
     mesh?.indices.destroy();
-    this._pictures.get(id)?.destroy();
+    // One that is still being decoded has no texture yet.
+    this._pictures.get(id)?.destroy?.();
+    if (this._shown.has(id)) {
+      this.rhi.setExternalTexture(id, null);
+      this._shown.get(id).picture?.tex.destroy();
+    }
     const target = this._targets.get(id);
     if (target) {
       this.rhi.setExternalTexture(id, null);
       this._destroyTarget(target);
     }
-    for (const things of [this._meshes, this._pictures, this._targets, this._programs]) things.delete(id);
+    for (const things of [this._meshes, this._pictures, this._targets, this._programs, this._shown]) things.delete(id);
   }
 
   _destroyTarget({ picture, samples, depth, uniforms }) {
@@ -144,6 +210,11 @@ export class MeshRenderer {
     samples.destroy();
     depth.destroy();
     uniforms?.destroy();
+  }
+
+  _pictureOrBlank(id) {
+    const picture = this._pictures.get(id);
+    return picture?.createView ? picture : this._blank;
   }
 
   _target(id, width, height) {
@@ -210,7 +281,7 @@ export class MeshRenderer {
             { binding: 0, resource: { buffer: target.uniforms, size: frameBytes } },
             { binding: 1, resource: { buffer: target.uniforms, size: DRAW_BYTES } },
             { binding: 2, resource: this._sampler },
-            { binding: 3, resource: (this._pictures.get(picture) ?? this._blank).createView() },
+            { binding: 3, resource: this._pictureOrBlank(picture).createView() },
           ],
         }));
       }

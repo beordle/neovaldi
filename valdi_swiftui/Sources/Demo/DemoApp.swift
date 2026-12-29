@@ -1,5 +1,6 @@
 import NeoValdiHost
 import SwiftUI
+import UIKit
 
 @main struct DemoApp: App {
     var body: some Scene { WindowGroup { DemoTabs() } }
@@ -79,12 +80,15 @@ struct DemoView: View {
 }
 
 struct AboutSheet: View {
+    /// A file of a picture: two pixels in a color that nothing else here has.
+    private static let swatch = UIImage(data: Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z/AfiAAN+QP9Wkb9ewAAAABJRU5ErkJggg==")!)!.cgImage!
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             Form {
                 LabeledContent("界面", value: "SwiftUI")
                 LabeledContent("画面", value: "NeoValdi")
+                LabeledContent("图片") { Image(decorative: Self.swatch, scale: 1).resizable().frame(width: 60, height: 30) }
             }
             .navigationTitle("关于").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

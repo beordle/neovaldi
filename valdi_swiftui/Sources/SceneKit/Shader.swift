@@ -5,7 +5,7 @@ import Foundation
 /// All materials share one, in which the lighting model is a number; a material with modifiers has its own,
 /// where they stand in the places that SceneKit gives them.
 final class Shader: @unchecked Sendable {
-    let onRenderer = RendererThing()
+    let onRenderer = _RendererThing()
     var id: UInt32 { onRenderer.id }
     let source: String
     /// The names of the modifiers' uniforms, in the order of `Draw.custom`.

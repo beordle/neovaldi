@@ -5,12 +5,12 @@ public class SCNMaterialProperty: NSObject {
     init(_ contents: Any?) { self.contents = contents }
     public var contents: Any? {
         didSet {
-            onRenderer = contents is UIImage ? RendererThing() : nil
+            onRenderer = contents is UIImage ? _RendererThing() : nil
             SceneChanges.note()
         }
     }
     /// The picture, for the renderer.
-    private(set) var onRenderer: RendererThing?
+    private(set) var onRenderer: _RendererThing?
     public var intensity: CGFloat = 1 { didSet { SceneChanges.note() } }
 
     /// In linear light; white for a picture, which is multiplied with it.

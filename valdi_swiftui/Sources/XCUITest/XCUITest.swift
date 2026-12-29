@@ -96,13 +96,16 @@ import XCTest
         // Of one at the edge a touch reaches a part, but not the middle.
         for _ in 0..<12 where !node.isHittableNow || !visible.contains(node.middle) {
             let middle = node.middle
-            if middle.y < 80 || middle.y > window.h - 80 {
-                perform("wheel", ["x": window.w / 2, "y": window.h * 0.7, "by": max(-260, min(260, middle.y - window.h * 0.6)), "sideways": 0])
-            } else if middle.x < 0 || middle.x > window.w {
+            if visible.minY..<visible.maxY ~= middle.y, !(visible.minX..<visible.maxX ~= middle.x) {
                 perform("wheel", ["x": window.w / 2, "y": middle.y, "by": 0, "sideways": middle.x - window.w / 2])
-            } else { break }
+            } else {
+                // It is off the screen, or on it behind a bar.
+                perform("wheel", ["x": window.w / 2, "y": window.h * 0.7, "by": max(-260, min(260, middle.y - window.h * 0.6)), "sideways": 0])
+            }
             perform("rest")
             node = find() ?? node
+            // Nothing scrolls it.
+            if node.middle == middle { break }
         }
         return node.middle
     }

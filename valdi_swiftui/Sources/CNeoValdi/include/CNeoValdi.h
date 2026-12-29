@@ -53,9 +53,14 @@ NEOVALDI_IMPORT("set_mesh")
 void neovaldi_app_set_mesh(
     uint32_t id, const void* corners, int32_t corners_size, const void* indices, int32_t indices_size);
 
-/// The picture is a JSON object of drawing steps (CGImage._json).
+/// A picture's content is, by `kind`: 0 a JSON object of drawing steps (CGImage._source), 1 an image file, 2 none,
+/// and `size` is the number of a picture that the host holds.
 NEOVALDI_IMPORT("set_picture")
-void neovaldi_app_set_picture(uint32_t id, const char* steps, int32_t size);
+void neovaldi_app_set_picture(uint32_t id, int32_t kind, const void* content, int32_t size);
+
+/// Makes the picture `id`, for an ExternalTextureView, one with this content.
+NEOVALDI_IMPORT("show_picture")
+void neovaldi_app_show_picture(uint32_t id, int32_t kind, const void* content, int32_t size);
 
 NEOVALDI_IMPORT("drop")
 void neovaldi_app_drop(uint32_t id);
@@ -70,3 +75,19 @@ void neovaldi_app_draw_meshes(uint32_t id,
                               int32_t count,
                               const void* uniforms,
                               int32_t uniforms_size);
+
+// Videos, as valdi_swiftui's `_VideoDecoder` has them. The pictures come with `swiftui_video_picture`.
+
+NEOVALDI_IMPORT("start_video")
+void neovaldi_app_start_video(
+    int32_t decoder, const char* codec, int32_t codec_size, const void* description, int32_t description_size);
+
+NEOVALDI_IMPORT("decode_video")
+void neovaldi_app_decode_video(int32_t decoder, const void* picture, int32_t size, int32_t is_key);
+
+NEOVALDI_IMPORT("stop_video")
+void neovaldi_app_stop_video(int32_t decoder);
+
+/// Nothing in the app refers to a picture that the host holds any more.
+NEOVALDI_IMPORT("release_picture")
+void neovaldi_app_release_picture(uint32_t picture);

@@ -8,7 +8,7 @@
 //   --out     where the screenshots go
 //   --only    the steps whose name matches; a step may need the ones before it
 import fs from 'node:fs';
-import { PHONE, Session, launchBrowser, sleep } from '../../valdi_glass/tools/visual/smoke_lib.mjs';
+import { PHONE, Session, decodePng, launchBrowser, sleep } from '../../valdi_glass/tools/visual/smoke_lib.mjs';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
@@ -109,6 +109,11 @@ await step('8-open-and-close-the-sheet', async () => {
   await shows('NeoValdi');
   await sleep(1200);
   await picture('8-sheet');
+  const { width, height, channels, pixels } = decodePng(await session.page.screenshot());
+  let magenta = 0;
+  for (let i = 0; i < pixels.length; i += channels) if (pixels[i] > 240 && pixels[i + 1] < 15 && pixels[i + 2] > 240) magenta += 1;
+  const share = magenta / (width * height), wanted = (60 * 30) / (PHONE.width * PHONE.height);
+  if (Math.abs(share / wanted - 1) > 0.05) throw new Error(`the picture takes ${share} of the screen, not ${wanted}`);
   await session.tap('完成');
   await isGone('NeoValdi');
 });

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import CoreGraphics
 @testable import SwiftUI
 
 /// Whatever the state went through, the screen is the one that a new session makes of the same state.
@@ -15,9 +16,14 @@ import Testing
     }
     struct RowView: View {
         @Binding var row: Model.Row
+        /// One as wide as the name is long, which takes its size or the room.
+        private static func picture(as name: String) -> Image {
+            let picture = Image(decorative: CGImage(width: name.count, height: 5, []), scale: 1)
+            return name.count % 2 == 0 ? picture : picture.resizable()
+        }
         var body: some View {
             HStack {
-                if row.isOn { Image(systemName: "star").symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint) }
+                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint) }
                 Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
                 Spacer()
                 Toggle("", isOn: $row.isOn).frame(width: 60).accessibilityIdentifier("on \(row.id)").accessibilityValue(row.name)
@@ -105,9 +111,9 @@ import Testing
         }
     }
 
-    /// Everything about an element but its number.
+    /// Everything about an element but its number, and that of its picture.
     static func describe(_ node: RecordingBackend.Node, _ depth: Int = 0) -> [String] {
-        let attributes = node.attributes.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+        let attributes = node.attributes.sorted { $0.key < $1.key }.map { $0.key == "externalTextureId" ? $0.key : "\($0.key)=\($0.value)" }.joined(separator: " ")
         return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes)"] + node.children.flatMap { describe($0, depth + 1) }
     }
 

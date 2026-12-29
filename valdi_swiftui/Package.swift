@@ -23,7 +23,7 @@ let package = Package(
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Kinds of files by their identifiers, for systems that have no such module.
         .target(name: "UniformTypeIdentifiers"),
-        // Colors, and pictures as lists of drawing steps.
+        // Colors, and pictures: as lists of drawing steps, as files, or as what the host holds.
         .target(name: "CoreGraphics", swiftSettings: [.swiftLanguageMode(.v5)]),
         // Views with recognizers, for what an app shows by `UIViewRepresentable`; and what the host draws meshes with.
         .target(name: "UIKit", dependencies: ["CoreGraphics"], swiftSettings: [.swiftLanguageMode(.v5)]),

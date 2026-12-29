@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// A symbol as it is drawn: an icon of the engine, and what its name says around it.
 struct SymbolDrawing: Equatable {
@@ -143,23 +144,89 @@ extension SymbolDrawing {
 public struct Image: View, Equatable {
     public enum Scale: Hashable, Sendable { case small, medium, large }
     public enum ResizingMode: Hashable, Sendable { case tile, stretch }
-    let systemName: String
+    let content: Content
     var isResizable = false
-    nonisolated public init(systemName: String) { self.systemName = systemName }
+    enum Content: Equatable {
+        case symbol(String)
+        case picture(CGImage, scale: CGFloat)
+        static func == (a: Content, b: Content) -> Bool {
+            switch (a, b) {
+            case let (.symbol(a), .symbol(b)): a == b
+            case let (.picture(a, scaleOfA), .picture(b, scaleOfB)): a === b && scaleOfA == scaleOfB
+            default: false
+            }
+        }
+    }
+    nonisolated public init(systemName: String) { content = .symbol(systemName) }
+    /// `scale` is the picture's pixels to a point. A screen reader does not say it.
+    nonisolated public init(decorative cgImage: CGImage, scale: CGFloat) { content = .picture(cgImage, scale: scale) }
     nonisolated public func resizable() -> Image {
         var copy = self
         copy.isResizable = true
         return copy
     }
     public var body: Never { fatalError() }
-    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { LeafNode(view, context) { SymbolItem($0) } }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { ImageNode(view, context) }
+}
+
+@MainActor private final class ImageNode: _TypedNode<Image> {
+    private var item: LayoutItem!
+    /// What gives a picture to the renderer, for as long as it is here.
+    private var shown: UIImageView?
+
+    override init(_ view: Image, _ context: _NodeContext) {
+        super.init(view, context)
+        graph.evaluate(self)
+    }
+    override var items: [LayoutItem] { [item] }
+    override func evaluate() {
+        switch view.content {
+        case .symbol(let name):
+            show(nil)
+            if let symbol = item as? SymbolItem { symbol.name = name } else { item = SymbolItem(self, name) }
+            graph.invalidateLayout()
+        case .picture(let image, let scale):
+            let shown = show(UIImage(cgImage: image))!
+            let size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+            // The next picture of a camera takes the place of the last: nothing is laid out again for it.
+            if let picture = item as? PictureItem, picture.size == size, picture.isResizable == view.isResizable { return }
+            item = PictureItem(self, shown, size)
+            graph.invalidateLayout()
+        }
+    }
+    @discardableResult private func show(_ image: UIImage?) -> UIImageView? {
+        if let shown, image != nil { shown.image = image } else {
+            if let shown { UIDisplay._setShown(shown, false) }
+            shown = image.map { UIImageView(image: $0) }
+            if let shown { UIDisplay._setShown(shown, true) }
+        }
+        return shown
+    }
+    override func unmount() {
+        super.unmount()
+        show(nil)
+    }
+}
+
+@MainActor private final class PictureItem: LayoutItem {
+    private let shown: UIImageView
+    let size: CGSize, isResizable: Bool
+    init(_ node: ImageNode, _ shown: UIImageView, _ size: CGSize) {
+        (self.shown, self.size, isResizable) = (shown, size, node.view.isResizable)
+        super.init(node.graph)
+    }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { isResizable ? proposal.replacingUnspecifiedDimensions(by: size) : size }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        pass.add(elementID("picture"), "ExternalTextureView", frame, ["externalTextureId": .number(Double(shown._picture!))])
+    }
 }
 
 @MainActor private final class SymbolItem: LayoutItem {
     private static var missing: Set<String> = []
-    private unowned let node: LeafNode<Image>
-    init(_ node: LeafNode<Image>) {
-        self.node = node
+    private unowned let node: ImageNode
+    var name: String
+    init(_ node: ImageNode, _ name: String) {
+        (self.node, self.name) = (node, name)
         super.init(node.graph)
     }
     /// A symbol is a little higher than the text it stands in.
@@ -177,9 +244,9 @@ public struct Image: View, Equatable {
         return dimensions.height * 0.82
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        guard let symbol = SymbolDrawing(systemName: node.view.systemName)?.with(node.environment.symbolVariants), let outline = iconOutlines[symbol.icon] else {
+        guard let symbol = SymbolDrawing(systemName: name)?.with(node.environment.symbolVariants), let outline = iconOutlines[symbol.icon] else {
             // As on iOS: nothing is drawn, and the log says why.
-            if Self.missing.insert(node.view.systemName).inserted { print("No symbol named '\(node.view.systemName)' found") }
+            if Self.missing.insert(name).inserted { print("No symbol named '\(name)' found") }
             return
         }
         let bounds = CGRect(origin: .zero, size: frame.size), side = min(frame.width, frame.height)
@@ -198,7 +265,7 @@ public struct Image: View, Equatable {
                 attributes["strokeJoin"] = .string("round")
             }
             pass.add(elementID(purpose), "shape", frame, attributes)
-            pass.elements[pass.elements.count - 1].symbolName = SymbolNames.name(of: node.view.systemName, in: node.environment.locale)
+            pass.elements[pass.elements.count - 1].symbolName = SymbolNames.name(of: name, in: node.environment.locale)
         }
         guard let plate = symbol.plate else {
             if symbol.isFilled {

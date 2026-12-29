@@ -84,37 +84,13 @@ public class SCNGeometryElement: NSObject {
     }
 }
 
-/// Something that the renderer has a copy of, under a number.
-final class RendererThing: @unchecked Sendable {
-    let id = SceneChanges.newID()
-    private var generation = 0
-    /// Whether the renderer has yet to be given it.
-    @MainActor func isMissing() -> Bool {
-        defer { generation = UIDisplay._generation }
-        return generation != UIDisplay._generation
-    }
-    deinit { Dropped.add(id) }
-}
-/// The numbers of what is gone: things may go on any thread.
-enum Dropped {
-    private static let lock = NSLock()
-    private nonisolated(unsafe) static var ids: [UInt32] = []
-    static func add(_ id: UInt32) { lock.withLock { ids.append(id) } }
-    static func take() -> [UInt32] {
-        lock.withLock {
-            defer { ids = [] }
-            return ids
-        }
-    }
-}
-
 /// The shape of a geometry: copies share it.
 final class Shape3D: @unchecked Sendable {
     let sources: [SCNGeometrySource], elements: [SCNGeometryElement]
     /// Where each element's indices start among all of them.
     let starts: [Int]
     let bounds: (low: SIMD3<Float>, high: SIMD3<Float>)?
-    let onRenderer = RendererThing()
+    let onRenderer = _RendererThing()
 
     init(_ sources: [SCNGeometrySource], _ elements: [SCNGeometryElement]) {
         self.sources = sources

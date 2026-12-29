@@ -13,6 +13,7 @@
 
 import { MemoryFiles } from './page_files.mjs';
 import { MeshRenderer } from './page_mesh_renderer.mjs';
+import { Videos } from './page_video.mjs';
 
 const utf8 = new TextEncoder();
 
@@ -237,7 +238,13 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     mod.HEAPU8.set(content, at);
     try { return use(at, content.length); } finally { mod._free(at); }
   }
-  const meshes = new MeshRenderer({ rhi, mod });
+  const meshes = new MeshRenderer({ rhi, mod, redraw: () => app.swiftui_redraw() });
+  const videos = new Videos((decoder, picture, width, height) => app.swiftui_video_picture(decoder, picture, width, height));
+  // A picture as the app hands it over; the numbers are those of `CNeoValdi.h`.
+  function picture(kind, at, size) {
+    if (kind === 2) return videos.picture(size >>> 0);
+    return kind === 1 ? bytes(at, size).slice() : JSON.parse(text(at, size));
+  }
   let updateAsked = true;
   const measured = mod._malloc(12);
   const engine = {
@@ -277,7 +284,12 @@ export async function loadNativeApp({ mod, rhi }, url, list, extension) {
     draws_meshes: () => (meshes.isAvailable ? 1 : 0),
     set_program: (id, at, size) => meshes.setProgram(id, text(at, size)),
     set_mesh: (id, corners, cornersSize, indices, indicesSize) => meshes.setMesh(id, bytes(corners, cornersSize), bytes(indices, indicesSize)),
-    set_picture: (id, at, size) => meshes.setPicture(id, JSON.parse(text(at, size))),
+    set_picture: (id, kind, at, size) => meshes.setPicture(id, picture(kind, at, size)),
+    show_picture: (id, kind, at, size) => meshes.show(id, picture(kind, at, size)),
+    start_video: (decoder, codec, codecSize, description, size) => videos.start(decoder, text(codec, codecSize), bytes(description, size).slice()),
+    decode_video: (decoder, at, size, isKey) => videos.decode(decoder, bytes(at, size).slice(), isKey !== 0),
+    stop_video: (decoder) => videos.stop(decoder),
+    release_picture: (number) => videos.release(number >>> 0),
     drop: (id) => meshes.drop(id),
     draw_meshes(id, width, height, background, draws, count, uniforms, uniformsSize) {
       const pixels = (points) => Math.max(1, Math.round(points * density));

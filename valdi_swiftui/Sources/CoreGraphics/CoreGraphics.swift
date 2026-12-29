@@ -57,18 +57,37 @@ public final class CGContext {
     public func makeImage() -> CGImage? { CGImage(width: Int(size.width), height: Int(size.height), steps) }
 }
 
+/// A picture: the steps that draw it, the file it is in, or one that the host holds. Its pixels are nowhere here.
 public final class CGImage: @unchecked Sendable {
     public let width, height: Int
-    let steps: [CGContext.Step]
-    init(width: Int, height: Int, _ steps: [CGContext.Step]) {
+    private let content: Content
+    private enum Content { case steps([CGContext.Step]), file(Data), held(_HeldPicture) }
+    private init(_ width: Int, _ height: Int, _ content: Content) {
         self.width = width
         self.height = height
-        self.steps = steps
+        self.content = content
+    }
+    convenience init(width: Int, height: Int, _ steps: [CGContext.Step]) { self.init(width, height, .steps(steps)) }
+    /// The picture in a JPEG or PNG file, which is decoded when it is shown. Nil if it is neither.
+    public convenience init?(_file data: Data) {
+        guard let size = PictureFile.size(of: data) else { return nil }
+        self.init(size.width, size.height, .file(data))
+    }
+    public convenience init(_held picture: _HeldPicture, width: Int, height: Int) { self.init(width, height, .held(picture)) }
+
+    /// What the host is handed to show it.
+    public enum _Source { case steps(json: String), file(Data), held(UInt32) }
+    public var _source: _Source {
+        switch content {
+        case .steps(let steps): .steps(json: json(steps))
+        case .file(let data): .file(data)
+        case .held(let picture): .held(picture.number)
+        }
     }
 
     /// `{"width", "height", "steps"}`; a step is `["fill", css, x, y, w, h]`, `["lines", css, width, [[x, y, …], …]]`
     /// or `["text", css, weight, size, x, y, text]`.
-    public var _json: String {
+    private func json(_ steps: [CGContext.Step]) -> String {
         func css(_ color: CGColor) -> String {
             let c = color.components!
             return "rgba(" + c.prefix(3).map { "\(Int(($0 * 255).rounded()))" }.joined(separator: ",") + ",\(Double(c[3])))"
@@ -82,5 +101,49 @@ public final class CGImage: @unchecked Sendable {
         }
         let content: [String: Any] = ["width": width, "height": height, "steps": steps]
         return String(decoding: (try? JSONSerialization.data(withJSONObject: content, options: .sortedKeys)) ?? Data(), as: UTF8.self)
+    }
+}
+
+/// A picture that the host has under a number, such as one of a video, for as long as something here refers to it.
+public final class _HeldPicture: Sendable {
+    public let number: UInt32
+    private let release: @Sendable (UInt32) -> Void
+    public init(_ number: UInt32, release: @escaping @Sendable (UInt32) -> Void) {
+        self.number = number
+        self.release = release
+    }
+    deinit { release(number) }
+}
+
+/// What the beginning of a file says about the picture in it.
+enum PictureFile {
+    static func size(of data: Data) -> (width: Int, height: Int)? {
+        let bytes = [UInt8](data.prefix(24))
+        let size: (Int, Int)?
+        if bytes.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), bytes.count == 24 {
+            func number(_ at: Int) -> Int? { Int(exactly: bytes[at..<at + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }) }
+            size = number(16).flatMap { width in number(20).map { (width, $0) } }
+        } else if bytes.starts(with: [0xFF, 0xD8]) { size = data.withUnsafeBytes(jpegSize) } else { size = nil }
+        guard let size, size.0 > 0, size.1 > 0 else { return nil }
+        return size
+    }
+    /// A JPEG is a list of segments; the one of the frame has the size.
+    private static func jpegSize(_ bytes: UnsafeRawBufferPointer) -> (Int, Int)? {
+        var at = 2
+        func number(_ at: Int) -> Int { Int(bytes[at]) << 8 | Int(bytes[at + 1]) }
+        while at + 9 <= bytes.count, bytes[at] == 0xFF {
+            let kind = bytes[at + 1]
+            switch kind {
+            // Any number of these may stand before a segment.
+            case 0xFF: at += 1
+            // These have no length.
+            case 0x01, 0xD0...0xD8: at += 2
+            case 0xC0...0xCF where ![0xC4, 0xC8, 0xCC].contains(kind): return (number(at + 7), number(at + 5))
+            // The picture itself, or the end: too late for its size.
+            case 0xD9, 0xDA: return nil
+            default: at += 2 + number(at + 2)
+            }
+        }
+        return nil
     }
 }

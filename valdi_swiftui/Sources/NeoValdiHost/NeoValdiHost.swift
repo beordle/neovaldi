@@ -58,8 +58,16 @@ import SwiftUI
         neovaldi_app_set_mesh(id, corners.baseAddress, Int32(corners.count), indices.baseAddress, Int32(indices.count))
     }
     func setPicture(_ id: UInt32, _ image: CGImage) {
-        var steps = image._json
-        steps.withUTF8 { neovaldi_app_set_picture(id, $0.baseAddress, Int32($0.count)) }
+        hand(image) { neovaldi_app_set_picture(id, $0, $1, $2) }
+    }
+    func show(_ id: UInt32, _ image: CGImage) { hand(image) { neovaldi_app_show_picture(id, $0, $1, $2) } }
+    /// A picture as the C functions take it.
+    private func hand(_ image: CGImage, to use: (_ kind: Int32, _ content: UnsafeRawPointer?, _ size: Int32) -> Void) {
+        switch image._source {
+        case .steps(var json): json.withUTF8 { use(0, $0.baseAddress, Int32($0.count)) }
+        case .file(let data): data.withUnsafeBytes { use(1, $0.baseAddress, Int32($0.count)) }
+        case .held(let number): use(2, nil, Int32(bitPattern: number))
+        }
     }
     func draw(_ id: UInt32, _ size: CGSize, background: SIMD4<Float>, _ draws: [_MeshDraw], uniforms: [UInt8]) {
         let numbers = draws.flatMap { [Int32(bitPattern: $0.program), Int32(bitPattern: $0.mesh), Int32(bitPattern: $0.picture), $0.firstIndex, $0.indexCount, $0.options.rawValue] }
@@ -69,6 +77,36 @@ import SwiftUI
         } }
     }
     func drop(_ id: UInt32) { neovaldi_app_drop(id) }
+}
+
+/// The host's decoder of a video.
+@MainActor private final class NeoValdiVideoDecoder: _VideoDecoder {
+    static var running: [Int32: (CGImage?) -> Void] = [:]
+    private static var last: Int32 = 0
+    private let number: Int32
+    init(_ codec: String, _ description: Data, _ show: @escaping (CGImage?) -> Void) {
+        Self.last += 1
+        number = Self.last
+        Self.running[number] = show
+        var codec = codec
+        codec.withUTF8 { codec in description.withUnsafeBytes { description in
+            neovaldi_app_start_video(number, codec.baseAddress, Int32(codec.count), description.baseAddress, Int32(description.count))
+        } }
+    }
+    func decode(_ picture: Data, isKey: Bool) {
+        picture.withUnsafeBytes { neovaldi_app_decode_video(number, $0.baseAddress, Int32($0.count), isKey ? 1 : 0) }
+    }
+    func stop() {
+        guard Self.running.removeValue(forKey: number) != nil else { return }
+        neovaldi_app_stop_video(number)
+    }
+}
+
+/// A decoded picture, which the app gives back with `neovaldi_app_release_picture`; 0 when the decoder can decode no more.
+@_expose(wasm, "swiftui_video_picture") @_cdecl("swiftui_video_picture")
+public func swiftuiVideoPicture(_ decoder: Int32, _ picture: UInt32, _ width: Int32, _ height: Int32) {
+    let image = picture == 0 ? nil : CGImage(_held: _HeldPicture(picture) { neovaldi_app_release_picture($0) }, width: Int(width), height: Int(height))
+    MainActor.assumeIsolated { NeoValdiVideoDecoder.running[decoder]?(image) }
 }
 
 @MainActor private enum Host {
@@ -84,6 +122,7 @@ public func swiftuiStart(_ width: Float, _ height: Float, _ dark: Int32) -> Int3
         guard let root = AppRoot.current else { return 0 }
         UIDisplay._request = { Host.backend.requestUpdate() }
         if neovaldi_app_draws_meshes() != 0 { UIDisplay._renderer = NeoValdiMeshRenderer() }
+        UIDisplay._makeVideoDecoder = { NeoValdiVideoDecoder($0, $1, $2) }
         let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), backend: Host.backend) { root.view }
         session.setColorScheme(dark != 0 ? .dark : .light)
         Host.session = session
@@ -103,6 +142,10 @@ public func swiftuiUpdate() {
 /// The mesh renderer has nothing any more of what it was given.
 @_expose(wasm, "swiftui_renderer_was_reset") @_cdecl("swiftui_renderer_was_reset")
 public func swiftuiRendererWasReset() { MainActor.assumeIsolated { UIDisplay._rendererWasReset() } }
+
+/// Something that views are drawn with came after they were.
+@_expose(wasm, "swiftui_redraw") @_cdecl("swiftui_redraw")
+public func swiftuiRedraw() { MainActor.assumeIsolated { UIDisplay._redraw() } }
 
 @_expose(wasm, "swiftui_resize") @_cdecl("swiftui_resize")
 public func swiftuiResize(_ width: Float, _ height: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float) {
