@@ -1,0 +1,149 @@
+import Foundation
+
+/// The symbol of a label in a row has the color of the app, unless the label has one.
+struct ListIcon: ViewModifier {
+    func body(content: Content) -> some View {
+        content.modifier(EnvironmentModifier(value: true) { values, _ in
+            if values.isInForm, !values.isInMenu, values.foreground == nil { values.foreground = values.listItemTint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(TintShapeStyle()) }
+        })
+    }
+}
+
+/// How a style lays out a list.
+struct ListLook: Equatable, Sendable {
+    /// Rows on cards, on a gray ground.
+    var hasCards = true
+    var margin: CGFloat = 16, corner: CGFloat = 26, gap: CGFloat = 20
+    var foldsSections = false
+    /// In a column of glass, which is its ground.
+    var isOnGlass = false
+    var background: Color { isOnGlass ? .clear : hasCards ? .groupedBackground : .background }
+    static let insetGrouped = ListLook(), grouped = ListLook(margin: 0, corner: 0), plain = ListLook(hasCards: false, margin: 0, corner: 0, gap: 8), inset = ListLook(hasCards: false, margin: 16, corner: 0, gap: 8)
+    static let sidebar = ListLook(foldsSections: true)
+}
+public protocol ListStyle { var _look: _ListLook { get } }
+public struct _ListLook { let look: ListLook }
+public struct DefaultListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: .insetGrouped) } }
+public struct InsetGroupedListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: .insetGrouped) } }
+public struct GroupedListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: .grouped) } }
+public struct PlainListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: .plain) } }
+public struct InsetListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: .inset) } }
+public struct SidebarListStyle: ListStyle { nonisolated public init() {}; public var _look: _ListLook { _ListLook(look: .sidebar) } }
+extension ListStyle where Self == DefaultListStyle { nonisolated public static var automatic: DefaultListStyle { DefaultListStyle() } }
+extension ListStyle where Self == InsetGroupedListStyle { nonisolated public static var insetGrouped: InsetGroupedListStyle { InsetGroupedListStyle() } }
+extension ListStyle where Self == GroupedListStyle { nonisolated public static var grouped: GroupedListStyle { GroupedListStyle() } }
+extension ListStyle where Self == PlainListStyle { nonisolated public static var plain: PlainListStyle { PlainListStyle() } }
+extension ListStyle where Self == InsetListStyle { nonisolated public static var inset: InsetListStyle { InsetListStyle() } }
+extension ListStyle where Self == SidebarListStyle { nonisolated public static var sidebar: SidebarListStyle { SidebarListStyle() } }
+
+public struct ListSectionSpacing: Sendable {
+    let length: CGFloat?
+    public static let `default` = ListSectionSpacing(length: nil), compact = ListSectionSpacing(length: 10)
+    public static func custom(_ spacing: CGFloat) -> ListSectionSpacing { ListSectionSpacing(length: spacing) }
+}
+public enum Prominence: Hashable, Sendable { case standard, increased }
+public struct ListItemTint: Sendable {
+    let color: Color
+    public static func fixed(_ tint: Color) -> ListItemTint { ListItemTint(color: tint) }
+    public static func preferred(_ tint: Color) -> ListItemTint { ListItemTint(color: tint) }
+    public static let monochrome = ListItemTint(color: .primary)
+}
+struct SectionLines {
+    var top, bottom: Visibility?
+    var topTint, bottomTint: Color?
+    mutating func set(_ visibility: Visibility?, _ tint: Color?, _ edges: VerticalEdge.Set) {
+        if edges.contains(.top) { (top, topTint) = (visibility ?? top, tint ?? topTint) }
+        if edges.contains(.bottom) { (bottom, bottomTint) = (visibility ?? bottom, tint ?? bottomTint) }
+    }
+}
+
+private enum LookKey: EnvironmentKey { static let defaultValue = ListLook.insetGrouped }
+private enum IsOnGlassKey: EnvironmentKey { static let defaultValue = false }
+private enum RowSpacingKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+private enum SectionSpacingKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+private enum SectionMarginsKey: EnvironmentKey { static let defaultValue = RowTraits.Insets() }
+private enum LeastRowKey: EnvironmentKey { static let defaultValue: CGFloat = 44 }
+private enum LeastHeaderKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+private enum HeaderProminenceKey: EnvironmentKey { static let defaultValue = Prominence.standard }
+private enum SectionLinesKey: EnvironmentKey { static let defaultValue = SectionLines() }
+private enum ItemTintKey: EnvironmentKey { static var defaultValue: Color? { nil } }
+private enum IndexLabelKey: EnvironmentKey { static var defaultValue: Text? { nil } }
+private enum IndexVisibilityKey: EnvironmentKey { static let defaultValue = Visibility.automatic }
+private enum BadgeProminenceKey: EnvironmentKey { static let defaultValue = BadgeProminence.standard }
+extension EnvironmentValues {
+    var listLook: ListLook {
+        get { isInGlassColumn ? ListLook(hasCards: false, margin: 10, corner: 0, gap: 12, foldsSections: true, isOnGlass: true) : self[LookKey.self] }
+        set { self[LookKey.self] = newValue }
+    }
+    var isInGlassColumn: Bool { get { self[IsOnGlassKey.self] } set { self[IsOnGlassKey.self] = newValue } }
+    var listRowSpacing: CGFloat? { get { self[RowSpacingKey.self] } set { self[RowSpacingKey.self] = newValue } }
+    var listSectionSpacing: CGFloat? { get { self[SectionSpacingKey.self] } set { self[SectionSpacingKey.self] = newValue } }
+    var listSectionMargins: RowTraits.Insets { get { self[SectionMarginsKey.self] } set { self[SectionMarginsKey.self] = newValue } }
+    var sectionLines: SectionLines { get { self[SectionLinesKey.self] } set { self[SectionLinesKey.self] = newValue } }
+    var sectionIndexLabel: Text? { get { self[IndexLabelKey.self] } set { self[IndexLabelKey.self] = newValue } }
+    var sectionIndexVisibility: Visibility { get { self[IndexVisibilityKey.self] } set { self[IndexVisibilityKey.self] = newValue } }
+    /// The color of the symbols in the rows of a list.
+    var listItemTint: Color? { get { self[ItemTintKey.self] } set { self[ItemTintKey.self] = newValue } }
+    public var defaultMinListRowHeight: CGFloat { get { self[LeastRowKey.self] } set { self[LeastRowKey.self] = newValue } }
+    public var defaultMinListHeaderHeight: CGFloat? { get { self[LeastHeaderKey.self] } set { self[LeastHeaderKey.self] = newValue } }
+    public var headerProminence: Prominence { get { self[HeaderProminenceKey.self] } set { self[HeaderProminenceKey.self] = newValue } }
+    public var badgeProminence: BadgeProminence { get { self[BadgeProminenceKey.self] } set { self[BadgeProminenceKey.self] = newValue } }
+}
+extension View {
+    nonisolated public func listStyle<S: ListStyle>(_ style: S) -> some View { environment(\.listLook, style._look.look) }
+    /// Every row stands on a card of its own, this far from the next.
+    nonisolated public func listRowSpacing(_ spacing: CGFloat?) -> some View { environment(\.listRowSpacing, spacing) }
+    /// The room between sections: of a whole list, or above and below one of them.
+    nonisolated public func listSectionSpacing(_ spacing: ListSectionSpacing) -> some View { environment(\.listSectionSpacing, spacing.length) }
+    nonisolated public func listSectionSpacing(_ spacing: CGFloat) -> some View { environment(\.listSectionSpacing, spacing) }
+    nonisolated public func listSectionMargins(_ edges: Edge.Set = .all, _ length: CGFloat?) -> some View {
+        modifier(EnvironmentModifier(value: length) { values, length in
+            if edges.contains(.top) { values.listSectionMargins.top = length }
+            if edges.contains(.bottom) { values.listSectionMargins.bottom = length }
+            if edges.contains(.leading) { values.listSectionMargins.leading = length }
+            if edges.contains(.trailing) { values.listSectionMargins.trailing = length }
+        })
+    }
+    nonisolated public func headerProminence(_ prominence: Prominence) -> some View { environment(\.headerProminence, prominence) }
+    /// What stands for the section at the edge of the list, for a finger to go there.
+    nonisolated public func sectionIndexLabel(_ label: Text?) -> some View { environment(\.sectionIndexLabel, label) }
+    @_disfavoredOverload
+    nonisolated public func sectionIndexLabel<S: StringProtocol>(_ label: S?) -> some View { environment(\.sectionIndexLabel, label.map { Text($0) }) }
+    nonisolated public func listSectionIndexVisibility(_ visibility: Visibility) -> some View { environment(\.sectionIndexVisibility, visibility) }
+    nonisolated public func listItemTint(_ tint: ListItemTint?) -> some View { environment(\.listItemTint, tint?.color) }
+    nonisolated public func listItemTint(_ tint: Color?) -> some View { environment(\.listItemTint, tint) }
+}
+
+// MARK: Badges
+
+public struct BadgeProminence: Hashable, Sendable {
+    let order: Int
+    public static let decreased = BadgeProminence(order: 0), standard = BadgeProminence(order: 1), increased = BadgeProminence(order: 2)
+}
+extension View {
+    /// How many there are, at the end of a row or on a tab. None for 0.
+    nonisolated public func badge(_ count: Int) -> some View { modifier(BadgeModifier(text: count == 0 ? nil : "\(count)")) }
+    nonisolated public func badge(_ label: Text?) -> some View { modifier(BadgeModifier(text: label?.text)) }
+    nonisolated public func badge(_ key: LocalizedStringKey?) -> some View { modifier(BadgeModifier(text: key?.text)) }
+    @_disfavoredOverload
+    nonisolated public func badge<S: StringProtocol>(_ label: S?) -> some View { modifier(BadgeModifier(text: label.map { String($0) })) }
+    nonisolated public func badgeProminence(_ prominence: BadgeProminence) -> some View { environment(\.badgeProminence, prominence) }
+}
+private struct BadgeModifier: ViewModifier {
+    let text: String?
+    @Environment(\.isInForm) private var isInForm
+    @Environment(\.badgeProminence) private var prominence
+    func body(content: Content) -> some View {
+        if isInForm {
+            HStack(spacing: 8) {
+                content
+                if let text {
+                    Spacer(minLength: 0)
+                    if prominence == .increased {
+                        Text(verbatim: text).font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 8).frame(minWidth: 24, minHeight: 24).background(Color.red, in: Capsule())
+                    } else { Text(verbatim: text).foregroundStyle(prominence == .decreased ? Color.tertiary : .secondary) }
+                }
+            }
+        } else { content.modifier(TabBadgeModifier(text: text)) }
+    }
+}

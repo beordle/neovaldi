@@ -202,7 +202,6 @@ private enum TintKey: EnvironmentKey { static let defaultValue: AnyShapeStyle? =
 private enum IsTintDimmedKey: EnvironmentKey { static let defaultValue = false }
 private enum FontDesignKey: EnvironmentKey { static let defaultValue: Font.Design? = nil }
 private enum LeastLinesKey: EnvironmentKey { static let defaultValue = 0 }
-private enum IsOnScreenKey: EnvironmentKey { static let defaultValue = true }
 
 extension EnvironmentValues {
     public var colorScheme: ColorScheme { get { self[ColorSchemeKey.self] } set { self[ColorSchemeKey.self] = newValue } }
@@ -216,8 +215,6 @@ extension EnvironmentValues {
     var fontWeight: Font.Weight? { get { self[FontWeightKey.self] } set { self[FontWeightKey.self] = newValue } }
     var fontDesign: Font.Design? { get { self[FontDesignKey.self] } set { self[FontDesignKey.self] = newValue } }
     var leastLines: Int { get { self[LeastLinesKey.self] } set { self[LeastLinesKey.self] = newValue } }
-    /// Whether what is around a view is shown: a tab that another one is chosen over is there, and is not.
-    var isOnScreen: Bool { get { self[IsOnScreenKey.self] } set { self[IsOnScreenKey.self] = newValue } }
     /// Whether a sheet or an alert lies over the view: only what can be used has the tint.
     var isTintDimmed: Bool { get { self[IsTintDimmedKey.self] } set { self[IsTintDimmedKey.self] = newValue } }
     var tint: AnyShapeStyle? { get { self[TintKey.self] } set { self[TintKey.self] = newValue } }

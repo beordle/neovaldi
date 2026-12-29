@@ -62,6 +62,7 @@ import Foundation
     var parts: [LayoutItem] { [] }
     var barTraits: BarTraits { BarTraits(of: parts) }
     var tabTraits: TabTraits { TabTraits() }
+    var isText: Bool { false }
     var rowTraits: RowTraits { RowTraits() }
     /// Whether it is a control out of which a menu has opened: the glass of the one becomes that of the other.
     var isOpenMenu: Bool { false }
@@ -82,8 +83,8 @@ import Foundation
 /// What is free of bars, corners and cameras, in what there is around it.
 struct SafeArea {
     var inner, outer: CGRect
-    /// Whether what scrolls goes on above it too. Under a navigation bar it does not: nothing would part it from the words there.
-    var scrollsAbove = false
+    /// How much of what lies above it is taken by what the app put there: what scrolls goes on behind that as it is, and fades out only below a bar.
+    var above: CGFloat = 0
 }
 
 /// What a scroll view tells what it scrolls, and hears from it. Places are in what is scrolled.
@@ -100,6 +101,13 @@ struct SafeArea {
     var isWatched = false
     /// Whether the header of a section stays at the top.
     var pinsHeaders = false
+    /// Those that it comes to rest at, where some view says so.
+    var targets: [AnyHashable] = []
+    /// Views that want to know how much of them can be seen.
+    var visibilities: [Watch] = []
+    typealias Watch = (item: LayoutItem, place: CGRect, tell: (Double) -> Void)
+    /// The sections of a list that its index leads to.
+    var index: [(label: Text, id: AnyHashable)] = []
 }
 
 /// From where places are counted, and whether from there to the left: the engine counts `left` from the side where a line begins.
@@ -139,6 +147,8 @@ struct RenderPass {
     var scrolls: [ScrollPlaces] = []
     /// The shape that the views here are in, for those that are concentric to it.
     var container: ContainerShape?
+    /// The bar that the page is under, until something that scrolls has taken it up.
+    var underBar: UnderBar?
 
     /// One for what lies in an element that begins here.
     func within(_ start: CGPoint) -> RenderPass { within(Coordinates(origin: start)) }
@@ -147,6 +157,7 @@ struct RenderPass {
         inside.window = window.with(own)
         inside.spaces = spaces
         inside.scrolls = scrolls
+        inside.underBar = underBar
         if var safeArea {
             (safeArea.inner, safeArea.outer) = (own.inside(safeArea.inner), own.inside(safeArea.outer))
             inside.safeArea = safeArea
@@ -198,6 +209,7 @@ struct RenderPass {
     override var presentationTraits: PresentationTraits { inner.presentationTraits }
     override var barTraits: BarTraits { inner.barTraits }
     override var tabTraits: TabTraits { inner.tabTraits }
+    override var isText: Bool { inner.isText }
     override var rowTraits: RowTraits { inner.rowTraits }
     override var isOpenMenu: Bool { inner.isOpenMenu }
     func unmount() {}
@@ -207,6 +219,8 @@ struct RenderPass {
 @MainActor final class OverlapItem: LayoutItem {
     var contents: () -> [LayoutItem]
     var alignment: Alignment
+    /// The place that they come from, where that is known.
+    weak var node: _ViewNode?
     init(_ graph: ViewGraph, _ alignment: Alignment = .center, _ contents: @escaping () -> [LayoutItem]) {
         self.contents = contents
         self.alignment = alignment

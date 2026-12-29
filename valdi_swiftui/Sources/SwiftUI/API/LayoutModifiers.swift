@@ -174,7 +174,7 @@ struct SideViewModifier: PrimitiveModifier {
     private let side = SideView()
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         if !modifier.isBehind { inner.render(frame, proposal, &pass) }
-        side.render(modifier.view, modifier.alignment, node, version: node.evaluations, in: frame, &pass)
+        side.render(modifier.view, modifier.alignment, node, in: frame, &pass)
         if modifier.isBehind { inner.render(frame, proposal, &pass) }
     }
     override func unmount() { side.unmount() }

@@ -457,7 +457,7 @@ public struct LabelStyleConfiguration {
 }
 public struct DefaultLabelStyle: LabelStyle {
     nonisolated public init() {}
-    public func makeBody(configuration: Configuration) -> some View { HStack(alignment: .firstTextBaseline, spacing: 8) { configuration.icon; configuration.title } }
+    public func makeBody(configuration: Configuration) -> some View { HStack(alignment: .firstTextBaseline, spacing: 8) { configuration.icon.modifier(ListIcon()); configuration.title } }
 }
 public struct IconOnlyLabelStyle: LabelStyle {
     nonisolated public init() {}

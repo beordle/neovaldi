@@ -135,6 +135,7 @@ extension View {
 
 @MainActor private final class TextItem: LayoutItem {
     private unowned let node: LeafNode<Text>
+    override var isText: Bool { true }
     init(_ node: LeafNode<Text>) {
         self.node = node
         super.init(node.graph)

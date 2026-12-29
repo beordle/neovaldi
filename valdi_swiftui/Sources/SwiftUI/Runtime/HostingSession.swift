@@ -134,8 +134,6 @@ import Foundation
                  isRightToLeft: root.environment.layoutDirection == .rightToLeft) {
             item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
             for item in graph.presented where item.comes() {
-                // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
-                for index in $0.elements.indices { $0.elements[index].attributes["accessibilityNavigation"] = .string("ignored") }
                 item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0)
             }
         }
@@ -144,6 +142,8 @@ import Foundation
 
     /// An element's callback was called, with its arguments as a JSON array.
     public func event(element: UInt32, name: String, arguments: String) {
-        tree.handler(element, name)?(ElementEvent(json: arguments))
+        let event = ElementEvent(json: arguments)
+        if name == "onTap", event.fields["absoluteX"] != nil { graph.lastTouch = (element, event.place) }
+        tree.handler(element, name)?(event)
     }
 }

@@ -162,7 +162,7 @@ extension VerticalAlignment {
     public func combineExplicit<S: Sequence>(_ values: S) -> CGFloat? where S.Element == CGFloat? { key.combined(values.compactMap { $0 }) }
 }
 
-public enum VerticalEdge: Int8, CaseIterable, Hashable, Sendable {
+public enum VerticalEdge: Int8, CaseIterable, Hashable, Codable, Sendable {
     case top, bottom
     public struct Set: OptionSet, Sendable {
         public let rawValue: Int8
@@ -171,7 +171,8 @@ public enum VerticalEdge: Int8, CaseIterable, Hashable, Sendable {
         public static let top = Set(.top), bottom = Set(.bottom), all: Set = [.top, .bottom]
     }
 }
-extension HorizontalEdge {
+public enum HorizontalEdge: Int8, CaseIterable, Hashable, Codable, Sendable {
+    case leading, trailing
     public struct Set: OptionSet, Sendable {
         public let rawValue: Int8
         public init(rawValue: Int8) { self.rawValue = rawValue }

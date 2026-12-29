@@ -150,7 +150,9 @@ import Testing
     }
 
     static func change(_ model: Model, _ random: inout some RandomNumberGenerator) {
-        let index = model.rows.indices.randomElement(using: &random)
+        let index = model.rows.indices.randomElement(using: &random), tab = model.tab
+        // What a tab has presented stays when another one is chosen, and a new session only presents it with its tab.
+        defer { if model.tab != tab, model.tab == 1 { (model.showsSheet, model.showsAlert) = (false, false) } }
         switch Int.random(in: 0..<27, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }

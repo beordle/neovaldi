@@ -211,27 +211,32 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
 @MainActor final class SideView {
     private var node: _ViewNode?
     private var overlap: OverlapItem?
-    private var version: Int?
-    /// `version` says which view it is, where the caller can tell: one that is the same is not updated.
-    func item(_ view: @autoclosure () -> any View, _ alignment: Alignment, _ owner: _ViewNode, version: Int? = nil) -> LayoutItem {
-        if let overlap, let version, version == self.version {
+    private var made: (owner: ObjectIdentifier, evaluations: Int, token: AnyHashable?)?
+    /// The view is made anew only after `owner` was evaluated, or with another `token`: what else it is made of.
+    func item(_ view: @autoclosure () -> any View, _ alignment: Alignment, _ owner: _ViewNode, token: AnyHashable? = nil) -> LayoutItem {
+        if let made, made.owner == ObjectIdentifier(owner), made.evaluations == owner.evaluations, made.token == token, node?.isMounted == true, let overlap {
             overlap.alignment = alignment
             return overlap
         }
-        self.version = version
+        made = (ObjectIdentifier(owner), owner.evaluations, token)
         let view = view()
-        if let node, node.update(any: view, owner.environment) {} else {
+        if let node, node.isMounted, node.parent === owner, node.update(any: view, owner.environment) {} else {
             node?.unmount()
             node = makeNode(view, _NodeContext(graph: owner.graph, parent: owner, environment: owner.environment))
             owner.sides[ObjectIdentifier(self)] = node
             overlap = OverlapItem(owner.graph, alignment) { [unowned node = node!] in node.items }
+            overlap!.node = node
         }
         overlap!.alignment = alignment
         return overlap!
     }
+    /// The parts of the view, each to be placed by itself. After `item`.
+    var parts: [LayoutItem] { node?.items ?? [] }
+    /// Before its owner goes: with that, it goes by itself.
     func unmount() {
         node?.parent?.sides[ObjectIdentifier(self)] = nil
         node?.unmount()
+        (node, overlap, made) = (nil, nil, nil)
     }
 }
 

@@ -185,12 +185,12 @@ struct TypedText: View {
         if let selection = view.selection?.wrappedValue { attributes["selection"] = .numbers(selection.range(in: view.value)) }
         var handlers: [String: Element.Handler] = [
             "onEditBegin": { [unowned node] _ in
-                node.graph.setEditingText(true)
+                node.graph.setEditingText(true, in: node)
                 node.environment.focus?.report(true)
                 node.view.isEditing(true)
             },
             "onEditEnd": { [unowned node] _ in
-                node.graph.setEditingText(false)
+                node.graph.setEditingText(false, in: node)
                 node.environment.focus?.report(false)
                 node.view.isEditing(false)
                 node.graph.invalidate(node)

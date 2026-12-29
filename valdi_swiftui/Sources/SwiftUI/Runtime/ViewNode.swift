@@ -111,6 +111,7 @@ import Foundation
         guard isMounted else { return }
         isMounted = false
         children.forEach { $0.unmount() }
+        sides.values.forEach { $0.unmount() }
     }
 }
 
@@ -229,11 +230,18 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     var animation: Animation?
     /// What is shown over the window, the latest last.
     var presented: [PresentedItem] = []
+    /// Whether a page that was just laid out has its search field where the tab bar would be.
+    var hasLowSearch = false
+    /// The element that was tapped last, and where it was: what is presented comes from there.
+    var lastTouch: (element: UInt32, place: CGRect)?
     var isWindowCovered: Bool {
-        presented.contains { if case .menu = $0.presentation.kind { false } else { !$0.node.isLeftOut } }
+        presented.contains { if case .menu = $0.presentation.kind { false } else { !$0.node.isLeftOut && !$0.letsThrough } }
     }
     /// Whether a text field has the focus.
-    private(set) var isEditingText = false
+    var isEditingText: Bool { editing?.isMounted == true }
+    /// Whether that is one that searches.
+    var isEditingSearch: Bool { editing?.environment.isSearchField == true }
+    private weak var editing: _ViewNode?
     private var afterUpdate: [() -> Void] = []
     private var lastElement: UInt32 = 0
     /// How many evaluations there were of any node: as long as there is none, the tree is what it was.
@@ -283,7 +291,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         layoutGeneration += 1
         needsLayout = true
     }
-    /// Things lie elsewhere, and are as large as they were.
+    /// Something is drawn elsewhere or otherwise, while every size stays what it was measured to be.
     func invalidatePlaces() {
         needsLayout = true
         backend.requestUpdate()
@@ -311,9 +319,9 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         return lastOrder
     }
 
-    func setEditingText(_ isEditing: Bool) {
-        guard isEditing != isEditingText else { return }
-        isEditingText = isEditing
+    func setEditingText(_ isEditing: Bool, in field: _ViewNode) {
+        guard isEditing ? editing !== field : editing === field else { return }
+        editing = isEditing ? field : nil
         invalidateLayout()
         backend.requestUpdate()
     }

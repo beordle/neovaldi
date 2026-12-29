@@ -69,22 +69,22 @@ final class ForEachNode<Data: RandomAccessCollection, ID: Hashable, Content: Vie
         var kept: [AnyHashable: _TypedNode<IdentifiedContent<Content>>] = [:]
         for slot in slots { kept[slot.key] = slot.node }
         let waits = isMadeLazily
-        slots = view.data.map { element in
+        slots = view.data.enumerated().map { index, element in
             let key = AnyHashable(view.id(element))
             // Two of the same identity: the second has no node of its own to keep, and is made anew.
-            guard let node = kept.removeValue(forKey: key) else { return Slot(key: key, element: element, node: waits ? nil : make(key, element)) }
-            node.update(IdentifiedContent(id: key, content: view.content(element)), environment)
+            guard let node = kept.removeValue(forKey: key) else { return Slot(key: key, element: element, node: waits ? nil : make(key, element, index)) }
+            node.update(view.identified(key, element, index), environment)
             return Slot(key: key, element: element, node: node)
         }
         kept.values.forEach { $0.unmount() }
     }
-    private func make(_ key: AnyHashable, _ element: Data.Element) -> _TypedNode<IdentifiedContent<Content>> {
-        IdentifiedContent._makeNode(IdentifiedContent(id: key, content: view.content(element)), _NodeContext(graph: graph, parent: self, environment: environment))
+    private func make(_ key: AnyHashable, _ element: Data.Element, _ index: Int) -> _TypedNode<IdentifiedContent<Content>> {
+        IdentifiedContent._makeNode(view.identified(key, element, index), _NodeContext(graph: graph, parent: self, environment: environment))
     }
     /// In the middle of a layout. What the content reads, this depends on as if it had been there from the start.
     private func node(at index: Int) -> _ViewNode {
         if let node = slots[index].node { return node }
-        let node = graph.make { graph.track(self) { make(slots[index].key, slots[index].element) } }
+        let node = graph.make { graph.track(self) { make(slots[index].key, slots[index].element, index) } }
         slots[index].node = node
         return node
     }

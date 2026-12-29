@@ -31,7 +31,7 @@ private struct IgnoresSafeAreaModifier: PrimitiveModifier, Equatable {
         let offered = ProposedViewSize(whole.size), content = inner.dimensions(offered), alignment = modifier.alignment
         let box = ViewDimensions(item: LayoutItem(graph), size: whole.size, proposal: offered)
         inside = inside.union(whole).intersection(safe.outer)
-        pass.safeArea = SafeArea(inner: inside, outer: safe.outer, scrollsAbove: safe.scrollsAbove)
+        pass.safeArea = SafeArea(inner: inside, outer: safe.outer, above: safe.above)
         inner.render(CGRect(origin: CGPoint(x: whole.minX + box[alignment.horizontal] - content[alignment.horizontal], y: whole.minY + box[alignment.vertical] - content[alignment.vertical]),
                             size: content.size), offered, &pass)
         pass.safeArea = safe
@@ -48,7 +48,7 @@ extension SafeArea {
         let left = low(frame.minX, room.minX, around.inner.minX, around.outer.minX), right = high(frame.maxX, room.maxX, around.inner.maxX, around.outer.maxX)
         let top = low(frame.minY, room.minY, around.inner.minY, around.outer.minY), bottom = high(frame.maxY, room.maxY, around.inner.maxY, around.outer.maxY)
         return SafeArea(inner: CGRect(x: left.0, y: top.0, width: right.0 - left.0, height: bottom.0 - top.0), outer: CGRect(x: left.1, y: top.1, width: right.1 - left.1, height: bottom.1 - top.1),
-                        scrollsAbove: around.scrollsAbove || room.minY > frame.minY)
+                        above: around.above + max(room.minY - frame.minY, 0))
     }
 }
 
@@ -95,7 +95,7 @@ private struct SafeAreaInsetModifier: PrimitiveModifier {
 }
 @MainActor private final class SafeAreaInsetItem: ModifierItem<SafeAreaInsetModifier> {
     private let side = SideView()
-    private var bar: LayoutItem { side.item(modifier.view, modifier.alignment, node, version: node.evaluations) }
+    private var bar: LayoutItem { side.item(modifier.view, modifier.alignment, node) }
     private var isUpright: Bool { modifier.edge == .leading || modifier.edge == .trailing }
     private func offer(_ proposal: ProposedViewSize) -> ProposedViewSize {
         isUpright ? ProposedViewSize(width: nil, height: proposal.height) : ProposedViewSize(width: proposal.width, height: nil)

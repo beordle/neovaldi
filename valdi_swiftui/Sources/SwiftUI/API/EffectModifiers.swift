@@ -112,7 +112,7 @@ private final class AppearNode<V: View>: _TypedNode<ModifiedContent<V, AppearMod
     /// Returns whether it still wants to know.
     private func look() -> Bool {
         guard isMounted else { return false }
-        turn(environment.isOnScreen && isShown)
+        turn(isShown)
         return !(isThere && view.modifier.isOnce)
     }
     private func turn(_ isThere: Bool) {

@@ -80,4 +80,15 @@ import Testing
         let (four, eight) = (measures(4), measures(8))
         #expect(eight < four * 6, "\(four) for a depth of 4, \(eight) for one of 8")
     }
+
+    /// Each row of a list is measured as often as those of a short one, and a tap on one evaluates that one.
+    @Test func rowsOfAListCostTheSameEach() {
+        let log = Log()
+        func open(_ count: Int) -> Screen { Screen(CGSize(width: 400, height: 6000)) { NavigationStack { List { ForEach(0..<count) { Leaf(log: log, name: "row \($0)") } }.navigationTitle("t") } } }
+        let (ten, eighty) = (open(10).backend.measures, open(80))
+        #expect(eighty.backend.measures < ten * 9, "\(ten) for 10 rows, \(eighty.backend.measures) for 80")
+        log.lines = []
+        eighty.send("onTap", to: "row 7 0")
+        #expect(log.lines == ["row 7"])
+    }
 }

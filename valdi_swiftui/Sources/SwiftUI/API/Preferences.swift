@@ -174,7 +174,7 @@ private struct PreferenceSideModifier<Key: PreferenceKey>: PrimitiveModifier {
         let value = gathered ?? Key.defaultValue
         if last == nil || last!.evaluations != node.evaluations || !isSameValue(value, last!.value) { last = (value, node.evaluations, (last?.version ?? 0) + 1) }
         let transform = modifier.transform
-        side.render(graph.track(node) { transform(value) }, modifier.alignment, node, version: last!.version, in: frame, &pass)
+        side.render(graph.track(node) { transform(value) }, modifier.alignment, node, token: last!.version, in: frame, &pass)
         if modifier.isBehind {
             let content = pass.elements[start..<middle]
             pass.elements.removeSubrange(start..<middle)
@@ -185,8 +185,8 @@ private struct PreferenceSideModifier<Key: PreferenceKey>: PrimitiveModifier {
 }
 extension SideView {
     /// Offers a view the size of what it lies beside, and shows it there.
-    func render(_ view: @autoclosure () -> any View, _ alignment: Alignment, _ owner: _ViewNode, version: Int, in frame: CGRect, _ pass: inout RenderPass) {
-        let item = item(view(), alignment, owner, version: version), inside = ProposedViewSize(frame.size)
+    func render(_ view: @autoclosure () -> any View, _ alignment: Alignment, _ owner: _ViewNode, token: AnyHashable? = nil, in frame: CGRect, _ pass: inout RenderPass) {
+        let item = item(view(), alignment, owner, token: token), inside = ProposedViewSize(frame.size)
         let content = item.dimensions(inside), box = ViewDimensions(item: LayoutItem(owner.graph), size: frame.size, proposal: inside)
         let origin = CGPoint(x: frame.minX + box[alignment.horizontal] - content[alignment.horizontal], y: frame.minY + box[alignment.vertical] - content[alignment.vertical])
         item.render(CGRect(origin: origin, size: content.size), inside, &pass)

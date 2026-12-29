@@ -1,0 +1,199 @@
+import Foundation
+
+public struct NavigationSplitViewVisibility: Equatable, Hashable, Codable, Sendable {
+    enum Columns: String, Codable { case automatic, all, doubleColumn, detailOnly }
+    let columns: Columns
+    public static var automatic: Self { Self(columns: .automatic) }
+    public static var all: Self { Self(columns: .all) }
+    public static var doubleColumn: Self { Self(columns: .doubleColumn) }
+    public static var detailOnly: Self { Self(columns: .detailOnly) }
+}
+public struct NavigationSplitViewColumn: Hashable, Sendable {
+    let order: Int
+    public static var sidebar: Self { Self(order: 0) }
+    public static var content: Self { Self(order: 1) }
+    public static var detail: Self { Self(order: 2) }
+}
+
+/// Columns beside each other in a wide window; in a narrow one, a stack of pages.
+public struct NavigationSplitView<Sidebar: View, Content: View, Detail: View>: View {
+    nonisolated(unsafe) let sidebar: Sidebar
+    nonisolated(unsafe) let content: Content
+    nonisolated(unsafe) let detail: Detail
+    let visibility: Binding<NavigationSplitViewVisibility>?
+    let compact: Binding<NavigationSplitViewColumn>?
+    @State private var ownVisibility = NavigationSplitViewVisibility.automatic
+    @State private var ownColumn = NavigationSplitViewColumn.sidebar
+    /// What a link in a column brought into the one after it.
+    @State private var shown: [Int: Shown] = [:]
+    struct Shown { let view: AnyView; let id = UUID() }
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.splitStyleIsProminent) private var isProminent
+    @Environment(\.locale) private var locale
+
+    private var hasContent: Bool { Content.self != EmptyView.self }
+    public var body: some View {
+        let column = compact ?? $ownColumn, visible = visibility ?? $ownVisibility
+        if width == .compact {
+            NavigationStack { pages(column) }
+        } else {
+            let columns = visible.wrappedValue.columns, showsSidebar = columns == .automatic ? !isProminent : columns == .all || columns == .doubleColumn && !hasContent
+            let toggle = { withAnimation(.snappy(duration: 0.35)) { visible.wrappedValue = showsSidebar ? (hasContent ? .doubleColumn : .detailOnly) : .all } }
+            HStack(spacing: 0) {
+                if showsSidebar { SplitColumn(width: 320, isGlass: true) { NavigationStack { linked(sidebar, 0, column).modifier(SidebarToggle(isAtEnd: true, toggle: toggle)) } }.zIndex(1) }
+                if hasContent, columns != .detailOnly { SplitColumn(width: 320, isGlass: false) { NavigationStack { linked(replaced(content, 1), 1, column) } } }
+                SplitColumn(width: nil, isGlass: false) {
+                    if showsSidebar { NavigationStack { replaced(detail, 2) } } else { NavigationStack { replaced(detail, 2).modifier(SidebarToggle(isAtEnd: false, toggle: toggle)) } }
+                }
+            }
+        }
+    }
+    @ViewBuilder private func pages(_ column: Binding<NavigationSplitViewColumn>) -> some View {
+        let first = hasContent ? NavigationSplitViewColumn.content : .detail
+        let isPast = Binding(get: { column.wrappedValue != .sidebar }, set: { if !$0 { column.wrappedValue = .sidebar } })
+        let isLast = Binding(get: { column.wrappedValue == .detail }, set: { if !$0 { column.wrappedValue = first == .detail ? .sidebar : .content } })
+        linked(sidebar, 0, column).navigationDestination(isPresented: isPast) {
+            if hasContent {
+                linked(replaced(content, 1), 1, column).navigationDestination(isPresented: isLast) { replaced(detail, 2) }
+            } else { replaced(detail, 2) }
+        }
+    }
+    /// A choice or a link in a column shows in the next one.
+    private func linked<V: View>(_ view: V, _ order: Int, _ column: Binding<NavigationSplitViewColumn>) -> some View {
+        let next = order == 0 && hasContent ? NavigationSplitViewColumn.content : .detail
+        return view.environment(\.columnLink, ColumnLink(isCompact: width == .compact, isOpen: column.wrappedValue.order > order,
+                                                         go: { withAnimation(.push) { shown[next.order] = nil; column.wrappedValue = next } },
+                                                         show: { view in withAnimation(.push) { shown[next.order] = Shown(view: view); column.wrappedValue = next } }, isSidebar: order == 0))
+            .environment(\.stack, nil)
+    }
+    @ViewBuilder private func replaced<V: View>(_ view: V, _ order: Int) -> some View { if let page = shown[order] { page.view.id(page.id) } else { view } }
+
+    nonisolated init(_ sidebar: Sidebar, _ content: Content, _ detail: Detail, _ visibility: Binding<NavigationSplitViewVisibility>?, _ compact: Binding<NavigationSplitViewColumn>?) {
+        (self.sidebar, self.content, self.detail, self.visibility, self.compact) = (sidebar, content, detail, visibility, compact)
+    }
+}
+extension NavigationSplitView {
+    nonisolated public init(@ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content, @ViewBuilder detail: () -> Detail) { self.init(sidebar(), content(), detail(), nil, nil) }
+    nonisolated public init(columnVisibility: Binding<NavigationSplitViewVisibility>, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content, @ViewBuilder detail: () -> Detail) {
+        self.init(sidebar(), content(), detail(), columnVisibility, nil)
+    }
+    nonisolated public init(preferredCompactColumn: Binding<NavigationSplitViewColumn>, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content, @ViewBuilder detail: () -> Detail) {
+        self.init(sidebar(), content(), detail(), nil, preferredCompactColumn)
+    }
+    nonisolated public init(columnVisibility: Binding<NavigationSplitViewVisibility>, preferredCompactColumn: Binding<NavigationSplitViewColumn>, @ViewBuilder sidebar: () -> Sidebar,
+                            @ViewBuilder content: () -> Content, @ViewBuilder detail: () -> Detail) { self.init(sidebar(), content(), detail(), columnVisibility, preferredCompactColumn) }
+}
+extension NavigationSplitView where Content == EmptyView {
+    nonisolated public init(@ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) { self.init(sidebar(), EmptyView(), detail(), nil, nil) }
+    nonisolated public init(columnVisibility: Binding<NavigationSplitViewVisibility>, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) { self.init(sidebar(), EmptyView(), detail(), columnVisibility, nil) }
+    nonisolated public init(preferredCompactColumn: Binding<NavigationSplitViewColumn>, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) {
+        self.init(sidebar(), EmptyView(), detail(), nil, preferredCompactColumn)
+    }
+    nonisolated public init(columnVisibility: Binding<NavigationSplitViewVisibility>, preferredCompactColumn: Binding<NavigationSplitViewColumn>, @ViewBuilder sidebar: () -> Sidebar,
+                            @ViewBuilder detail: () -> Detail) { self.init(sidebar(), EmptyView(), detail(), columnVisibility, preferredCompactColumn) }
+}
+
+/// What a list or a link in a column tells the split view.
+struct ColumnLink {
+    let isCompact: Bool
+    /// Whether the column after it shows.
+    let isOpen: Bool
+    let go: () -> Void
+    let show: (AnyView) -> Void
+    var isSidebar = false
+    /// Puts a value into the selection of the list that the link is in.
+    var choose: ((AnyHashable) -> Void)?
+    func select(_ value: AnyHashable) { choose?(value) }
+}
+private enum ColumnLinkKey: EnvironmentKey { static var defaultValue: ColumnLink? { nil } }
+private enum SplitStyleKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var columnLink: ColumnLink? { get { self[ColumnLinkKey.self] } set { self[ColumnLinkKey.self] = newValue } }
+    fileprivate var splitStyleIsProminent: Bool { get { self[SplitStyleKey.self] } set { self[SplitStyleKey.self] = newValue } }
+}
+
+private struct SidebarToggle: ViewModifier {
+    let isAtEnd: Bool
+    let toggle: () -> Void
+    @Environment(\.locale) private var locale
+    func body(content: Content) -> some View {
+        content.modifier(BarModifier(entries: [_ToolbarEntry(placement: isAtEnd ? .topBarTrailing : .topBarLeading, view: Button(action: toggle) {
+            Label(locale.identifier.hasPrefix("zh") ? "边栏" : "Sidebar", systemImage: "sidebar.left")
+        }, kind: .view, isSidebarToggle: true)]))
+    }
+}
+
+/// One column, for which the window ends where the column does.
+struct SplitColumn<Content: View>: View {
+    var width: CGFloat?
+    let isGlass: Bool
+    @ViewBuilder let content: Content
+    var body: some View {
+        if isGlass {
+            // The sidebar is a pane that floats over what is beside it.
+            content.environment(\.isInGlassColumn, true).padding(.vertical, 8).modifier(ColumnModifier(width: width, isGlass: true))
+        } else { content.modifier(ColumnModifier(width: width, isGlass: false)) }
+    }
+}
+private struct ColumnModifier: PrimitiveModifier {
+    let width: CGFloat?
+    let isGlass: Bool
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { ColumnItem(self, inner, node) }
+}
+@MainActor private final class ColumnItem: ModifierItem<ColumnModifier> {
+    private let beside: CGFloat = 8
+    /// The width that the content asks for, where it does.
+    private var width: CGFloat? { modifier.width.map { ideal in inner.columnWidth.map { min(max($0.ideal, $0.min ?? 0), $0.max ?? .infinity) } ?? ideal } }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
+        let height = proposal.height ?? 400
+        return CGSize(width: width ?? proposal.width ?? 400, height: height)
+    }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        let around = pass.safeArea, outer = around?.outer ?? frame
+        var column = CGRect(x: frame.minX, y: outer.minY, width: frame.width, height: outer.height), room = frame
+        if modifier.isGlass {
+            column = column.insetBy(dx: beside, dy: beside)
+            room = CGRect(x: column.minX, y: frame.minY, width: column.width, height: frame.height)
+        }
+        // To the edge of the window, where the column lies at it.
+        if !modifier.isGlass, let around, frame.maxX >= around.inner.maxX - 0.5 { column.size.width = outer.maxX - column.minX }
+        let glass: GlassPaint? = if modifier.isGlass, case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: node.environment).paint { glass } else { nil }
+        let look = glass.map { $0.attributes.merging(["borderRadius": .number(24), "squircleN": .number(4)]) { $1 } } ?? [:]
+        pass.add(elementID(glass == nil ? "column" : "pane"), glass == nil ? "view" : "LiquidGlassView", column, look.merging(["slowClipping": .bool(true)]) { $1 }) { inside in
+            let room = room.offsetBy(dx: -column.minX, dy: -column.minY), offered = ProposedViewSize(room.size)
+            inside.safeArea = SafeArea(inner: room, outer: CGRect(origin: .zero, size: column.size))
+            inside.underBar = nil
+            let size = inner.measure(offered)
+            inner.render(CGRect(x: room.minX, y: room.minY, width: size.width, height: size.height), offered, &inside)
+        }
+    }
+}
+
+/// How wide a column is to be.
+struct ColumnWidth { var min: CGFloat?; var ideal: CGFloat; var max: CGFloat? }
+private struct ColumnWidthModifier: PrimitiveModifier {
+    let width: ColumnWidth
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { ColumnWidthItem(self, inner, node) }
+}
+@MainActor private final class ColumnWidthItem: ModifierItem<ColumnWidthModifier> {
+    override var barTraits: BarTraits {
+        var traits = inner.barTraits
+        traits.columnWidth = traits.columnWidth ?? modifier.width
+        return traits
+    }
+}
+extension LayoutItem { fileprivate var columnWidth: ColumnWidth? { barTraits.columnWidth } }
+extension View {
+    nonisolated public func navigationSplitViewColumnWidth(_ width: CGFloat) -> some View { modifier(ColumnWidthModifier(width: ColumnWidth(min: width, ideal: width, max: width))) }
+    nonisolated public func navigationSplitViewColumnWidth(min: CGFloat? = nil, ideal: CGFloat, max: CGFloat? = nil) -> some View { modifier(ColumnWidthModifier(width: ColumnWidth(min: min, ideal: ideal, max: max))) }
+}
+
+public protocol NavigationSplitViewStyle { var _isProminent: Bool { get } }
+public struct AutomaticNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; public var _isProminent: Bool { false } }
+public struct BalancedNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; public var _isProminent: Bool { false } }
+/// The detail has the window to itself until the sidebar is asked for.
+public struct ProminentDetailNavigationSplitViewStyle: NavigationSplitViewStyle { nonisolated public init() {}; public var _isProminent: Bool { true } }
+extension NavigationSplitViewStyle where Self == AutomaticNavigationSplitViewStyle { nonisolated public static var automatic: AutomaticNavigationSplitViewStyle { AutomaticNavigationSplitViewStyle() } }
+extension NavigationSplitViewStyle where Self == BalancedNavigationSplitViewStyle { nonisolated public static var balanced: BalancedNavigationSplitViewStyle { BalancedNavigationSplitViewStyle() } }
+extension NavigationSplitViewStyle where Self == ProminentDetailNavigationSplitViewStyle { nonisolated public static var prominentDetail: ProminentDetailNavigationSplitViewStyle { ProminentDetailNavigationSplitViewStyle() } }
+extension View { nonisolated public func navigationSplitViewStyle<S: NavigationSplitViewStyle>(_ style: S) -> some View { environment(\.splitStyleIsProminent, style._isProminent) } }
