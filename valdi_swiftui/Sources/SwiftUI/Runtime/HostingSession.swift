@@ -123,13 +123,16 @@ import Foundation
         let background: Color = (item.presentationTraits.colorScheme ?? colorScheme) == .dark ? .black : .white
         var pass = RenderPass()
         pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
+        graph.drags.targets = []
         pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)]) {
             item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
             for item in graph.presented {
                 // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
+                graph.drags.targets = []
                 for index in $0.elements.indices { $0.elements[index].attributes["accessibilityNavigation"] = .string("ignored") }
                 item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0)
             }
+            graph.drags.render(&$0)
         }
         graph.didLayout()
         let edits = tree.edits(to: pass.elements[0], animation: graph.animation)

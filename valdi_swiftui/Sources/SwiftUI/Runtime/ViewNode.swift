@@ -155,6 +155,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     var isWindowCovered: Bool {
         presented.contains { if case .menu = $0.presentation.kind { false } else { true } }
     }
+    private(set) lazy var drags = Drags(self)
     /// Whether a text field has the focus.
     private(set) var isEditingText = false
     private var afterUpdate: [() -> Void] = []

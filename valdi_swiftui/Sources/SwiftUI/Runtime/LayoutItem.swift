@@ -79,10 +79,21 @@ struct RenderPass {
     /// Both in the coordinates of this pass.
     var safeArea: SafeArea?
     var scroll: (places: ScrollPlaces, origin: CGPoint)?
+    /// Where in the window the coordinates of this pass begin, and the scroll views in between.
+    var origin = CGPoint.zero
+    var scrolls: [ScrollOffset] = []
+
+    /// A pass for elements that go into others by hand.
+    func fresh() -> RenderPass {
+        var pass = RenderPass()
+        (pass.origin, pass.scrolls) = (origin, scrolls)
+        return pass
+    }
 
     mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:],
                       handlers: [String: Element.Handler] = [:], entering: [String: AttributeValue] = [:], children: (inout RenderPass) -> Void = { _ in }) {
-        var inside = RenderPass()
+        var inside = fresh()
+        inside.origin = CGPoint(x: origin.x + frame.minX, y: origin.y + frame.minY)
         if let safeArea {
             inside.safeArea = SafeArea(inner: safeArea.inner.offsetBy(dx: -frame.minX, dy: -frame.minY), outer: safeArea.outer.offsetBy(dx: -frame.minX, dy: -frame.minY))
         }

@@ -99,15 +99,9 @@ extension View {
     }
 }
 
-/// What can be given to another app.
-public protocol Transferable { var _shared: _SharedItem { get } }
-public enum _SharedItem { case file(URL), link(URL), text(String) }
-extension URL: Transferable { public var _shared: _SharedItem { isFileURL ? .file(self) : .link(self) } }
-extension String: Transferable { public var _shared: _SharedItem { .text(self) } }
-
 /// A file goes to the system's share sheet, a link is opened, a text becomes a file.
 public struct ShareLink<Label: View>: View {
-    nonisolated(unsafe) let item: any Transferable
+    let item: any Transferable
     nonisolated(unsafe) let label: Label
     @Environment(\.files) private var files
     @Environment(\.openURL) private var openURL
@@ -117,10 +111,16 @@ public struct ShareLink<Label: View>: View {
     }
     public var body: some View {
         Button {
-            switch item._shared {
-            case .file(let file): files?.backend.handOver(file, shares: true)
-            case .link(let link): openURL(link)
-            case .text(let text): _ = try? files?.save(Data(text.utf8), "text.txt")
+            switch item {
+            case let file as URL where file.isFileURL: files?.backend.handOver(file, shares: true)
+            case let link as URL: openURL(link)
+            case let text as String: _ = try? files?.save(Data(text.utf8), "text.txt")
+            default:
+                _ = Task {
+                    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try await files?.backend.handOver(item.export(to: folder, contentType: nil), shares: true)
+                }
             }
         } label: { label }
     }

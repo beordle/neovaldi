@@ -252,7 +252,7 @@ extension SectionItem {
             attributes["contentOffsetAnimated"] = .bool(true)
         }
         card.add(element, "scroll", row, attributes, handlers: ["onDragEnd": { [weak self] in self?.letGo(element, $0, actions.width) }]) { swipe in
-            var wide = RenderPass()
+            var wide = swipe.fresh()
             wide.add(item.elementID("swiped"), "view", CGRect(x: 0, y: 0, width: row.width + actions.width, height: row.height)) { inside in
                 item.render(place, offered, &inside)
                 buttons.render(CGRect(x: row.width, y: 0, width: actions.width, height: row.height), ProposedViewSize(width: nil, height: row.height), &inside)
