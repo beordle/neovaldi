@@ -156,6 +156,107 @@ private struct Card: Codable, Transferable, Identifiable, Equatable {
         #expect(screen.texts.contains("got row 3"))
     }
 
+    @Test func whatIsScrolledOutOfSightTakesNothing() {
+        struct Page: View {
+            @State var got = "none"
+            var body: some View {
+                VStack(spacing: 0) {
+                    Text("card").draggable("x").frame(height: 50)
+                    ScrollView { VStack(spacing: 0) { ForEach(0..<9) { row in Text(verbatim: "row \(row)").frame(height: 50).dropDestination(for: String.self) { _, _ in got = "row \(row)" } } } }.frame(height: 100)
+                    Text(verbatim: "got \(got)").frame(height: 50)
+                }
+            }
+        }
+        let screen = Screen { Page() }
+        var finger = Finger(screen, on: "card")
+        finger.move(to: "row 3")
+        finger.letGo()
+        #expect(screen.texts.contains("got none"))
+        let scroll = screen.all.first { $0.name == "scroll" }!
+        screen.session.event(element: scroll.id, name: "onScroll", arguments: "[{\"x\": 0, \"y\": 100}]")
+        finger = Finger(screen, on: "card")
+        finger.move(to: "row 1")
+        finger.letGo()
+        #expect(screen.texts.contains("got row 3"))
+    }
+
+    @Test func aProposalStaysUntilThereIsAnother() {
+        struct Mover: DropDelegate {
+            final class Log { var updates = 0 }
+            let log = Log()
+            func dropUpdated(info: DropInfo) -> DropProposal? { log.updates += 1; return log.updates == 1 ? DropProposal(operation: .move) : nil }
+            func performDrop(info: DropInfo) -> Bool { true }
+        }
+        struct Silent: DropDelegate { func performDrop(info: DropInfo) -> Bool { true } }
+        final class Log { var phases: [DragSession.Phase] = [] }
+        func ending(_ places: [String]) -> DragSession.Phase? {
+            let log = Log(), mover = Mover()
+            let screen = Screen { VStack { Text("card").draggable("x").onDragSessionUpdated { log.phases.append($0.phase) }; Text("mover").onDrop(of: [.text], delegate: mover); Text("silent").onDrop(of: [.text], delegate: Silent()) } }
+            let finger = Finger(screen, on: "card")
+            places.forEach { finger.move(to: $0) }
+            finger.letGo()
+            return log.phases.last
+        }
+        #expect(ending(["mover", "mover"]) == .ended(.move) && ending(["mover", "silent"]) == .ended(.copy))
+    }
+
+    @Test func objectsOfTheAppAreGivenAsDocumented() async throws {
+        final class Thing: NSObject, NSItemProviderWriting {
+            static var writableTypeIdentifiersForItemProvider: [String] { ["com.example.thing", UTType.utf8PlainText.identifier] }
+            func loadData(withTypeIdentifier typeIdentifier: String, forItemProviderCompletionHandler completionHandler: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress? {
+                completionHandler(Data(typeIdentifier.utf8), nil)
+                return nil
+            }
+        }
+        let provider = NSItemProvider(object: Thing())
+        #expect(provider.registeredTypeIdentifiers == Thing.writableTypeIdentifiersForItemProvider && provider.hasItemConformingToTypeIdentifier("com.example.thing"))
+        for type in Thing.writableTypeIdentifiersForItemProvider {
+            let data = await withCheckedContinuation { answer in provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in answer.resume(returning: data) } }
+            #expect(data == Data(type.utf8))
+        }
+        let address = URL(string: "https://a.b/c")!, link = NSItemProvider(object: NSURL(string: "https://a.b/c")!)
+        #expect(link.canLoadObject(ofClass: URL.self) && link.canLoadObject(ofClass: NSURL.self) && !link.canLoadObject(ofClass: String.self))
+        let url = await withCheckedContinuation { answer in _ = link.loadObject(ofClass: URL.self) { url, _ in answer.resume(returning: url) } }
+        #expect(url == address)
+        let object = await withCheckedContinuation { answer in link.loadObject(ofClass: NSURL.self) { url, _ in answer.resume(returning: (url as? NSURL)?.absoluteString) } }
+        #expect(object == "https://a.b/c")
+        // As closures of `onDrop` read an address. (The compiler takes the cast without `Any` to fail, and is wrong.)
+        let read = await withCheckedContinuation { answer in link.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in answer.resume(returning: (item as Any? as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }) } }
+        #expect(read == address)
+        let given = NSItemProvider(item: NSString(string: "x"), typeIdentifier: UTType.plainText.identifier)
+        #expect(try await given.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? NSString == "x")
+        await #expect(throws: (any Error).self) { try await given.loadItem(forTypeIdentifier: UTType.png.identifier) }
+        #expect(NSItemProvider(object: NSURL(fileURLWithPath: "/a")).registeredTypeIdentifiers == ["public.file-url", "public.url"])
+    }
+
+    @Test func anItemOfAContainerIsKnownByItsIdentifier() {
+        struct Page: View {
+            let cards = [Card(id: 1, name: "one"), Card(id: 2, name: "two"), Card(id: 3, name: "three")]
+            @Namespace var shelf
+            @State var got = "none"
+            var body: some View {
+                VStack {
+                    Text("one").draggable(cards[0], containerNamespace: shelf)
+                    Text("two").draggable(cards[1], containerNamespace: shelf) { Text("carried") }
+                    Text("three").draggable(item: cards[2], containerNamespace: shelf)
+                    Text("alone").draggable(cards[0])
+                    Text("empty").draggable(id: \.id, item: nil as Card?)
+                    Text(verbatim: "got \(got)").dropDestination(for: Card.self) { cards, _ in got = cards.map(\.name).joined(separator: "+") }
+                }
+                .dragContainer(for: Card.self, in: shelf) { ids in cards.filter { ids.contains($0.id) } }.dragContainerSelection([1, 3], containerNamespace: shelf)
+                .dragConfiguration(DragConfiguration(operationsWithinApp: .init(allowMove: true), operationsOutsideApp: .init(allowCopy: false)))
+            }
+        }
+        for (name, wanted) in [("one", "one+three"), ("two", "two"), ("three", "one+three"), ("alone", "one"), ("empty", "none")] {
+            let screen = Screen { Page() }
+            let finger = Finger(screen, on: name)
+            #expect(screen.texts.contains("carried") == (name == "two"))
+            finger.move(to: "got none")
+            finger.letGo()
+            #expect(screen.texts.contains("got \(wanted)"))
+        }
+    }
+
     @Test func chosenItemsGoTogether() {
         struct Page: View {
             let cards = [Card(id: 1, name: "one"), Card(id: 2, name: "two"), Card(id: 3, name: "three")]

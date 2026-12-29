@@ -4,8 +4,8 @@ import Foundation
 @MainActor protocol DropReceiver: AnyObject {
     func canTake(_ info: DropInfo) -> Bool
     func entered(_ info: DropInfo)
-    /// What would happen, were it let go of here.
-    func moved(_ info: DropInfo) -> DropOperation
+    /// What would happen, were it let go of here; nil for what it said last.
+    func moved(_ info: DropInfo) -> DropOperation?
     func exited(_ info: DropInfo)
     func take(_ info: DropInfo) -> Bool
 }
@@ -60,18 +60,20 @@ import Foundation
         drag.location = location
         let target = targets.last { target in
             let frame = target.frame, id = ObjectIdentifier(target.receiver)
-            guard frame.contains(location), !drag.refused.contains(id) else { return false }
+            guard frame.contains(location), target.place.isShown(at: location), !drag.refused.contains(id) else { return false }
             // Asked once for each lot, and not again of the one that it is over.
             if drag.target?.receiver === target.receiver || target.receiver.canTake(drag.info(in: frame, .entering)) { return true }
             drag.refused.insert(id)
             return false
         }
+        var last = drag.operation
         if target?.receiver !== drag.target?.receiver {
             leave(drag)
+            last = .copy
             if let target { target.receiver.entered(drag.info(in: target.frame, .entering)) }
         }
         drag.target = target
-        drag.operation = target.map { $0.receiver.moved(drag.info(in: $0.frame)) } ?? .cancel
+        drag.operation = target.map { $0.receiver.moved(drag.info(in: $0.frame)) ?? last } ?? .cancel
         drag.tell(.active)
         show()
     }

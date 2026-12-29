@@ -87,7 +87,7 @@ private struct DropModifier: PrimitiveModifier {
     private var delegate: any DropDelegate { modifier.delegate(node.environment) }
     func canTake(_ info: DropInfo) -> Bool { delegate.validateDrop(info: info) }
     func entered(_ info: DropInfo) { delegate.dropEntered(info: info) }
-    func moved(_ info: DropInfo) -> DropOperation { delegate.dropUpdated(info: info)?.operation ?? .copy }
+    func moved(_ info: DropInfo) -> DropOperation? { delegate.dropUpdated(info: info)?.operation }
     func exited(_ info: DropInfo) { delegate.dropExited(info: info) }
     func take(_ info: DropInfo) -> Bool { delegate.performDrop(info: info) }
 }

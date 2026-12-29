@@ -56,6 +56,7 @@ public struct ScrollView<Content: View>: ContainerView {
         document.scroll = (places, .zero)
         document.origin = CGPoint(x: pass.origin.x + whole.minX, y: pass.origin.y + whole.minY)
         document.scrolls.append(offset)
+        offset.frame = CGRect(origin: document.origin, size: whole.size)
         offset.isAsked = false
         document.add(elementID("document"), "view", CGRect(origin: .zero, size: CGSize(width: max(size.width, node.view.axes.contains(.horizontal) ? 0 : frame.width) + lead.x + trail.width, height: size.height + trail.height))) {
             content.render(CGRect(origin: lead, size: size), offered, &$0)

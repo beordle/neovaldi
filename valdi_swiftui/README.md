@@ -18,7 +18,7 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `Runtime/LayoutItem.swift`、`API/Stacks.swift`、`API/LayoutModifiers.swift`：布局。父级给建议尺寸，子级回答实际尺寸，和 SwiftUI 的规则一样；不用 flexbox，引擎拿到的都是算好的绝对位置。
   - `Runtime/Elements.swift`：和上一次的元素比较，只把变化编成 `valdi_glass_host/NativeTree.hpp` 定义的编辑指令。
   - `Runtime/ResolvedText.swift`、`Typesetter.swift`、`TextNode.swift`：文字。`Text` 先变成一段段带样式的字，只有一种样式时交给引擎自己排，有几种样式、链接或图时再分段。会走的时间（计时、倒数）由 `API/Text/LiveText.swift` 说下一次什么时候变。
-  - `Runtime/Drags.swift`：拖放。手指下的东西、能放的地方都在这里；放的地方在布局时登记，位置按滚动后的算。只在 App 里面拖。
+  - `Runtime/Drags.swift`：拖放。手指下的东西、能放的地方都在这里；放的地方在布局时登记，位置按滚动后的算，滚出去看不见的不算。只在 App 里面拖。
   - `HostPreferences`：系统里的「减弱动态效果」「降低透明度」「增强对比度」「反转颜色」，由宿主用 `swiftui_set_preferences` 告诉。
 - **`Sources/SwiftUIMacros`**：`@Entry`、`#Preview` 的编译器插件，自己说编译器的 JSON 协议，不依赖 swift-syntax。预览在 App 里不留下东西。
 - **`Sources/CoreTransferable`**：`Transferable`、各种表示和 `NSItemProvider`，分享和拖放共用。
