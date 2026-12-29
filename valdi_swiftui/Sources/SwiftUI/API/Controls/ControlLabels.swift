@@ -1,14 +1,7 @@
 import Foundation
 
-/// The text of a control's label, for the part of the control that is touched, beside it.
-func spokenText(of label: Any, depth: Int = 0) -> String? {
-    if let text = label as? Text { return text.text }
-    guard depth < 8 else { return nil }
-    if let erased = label as? AnyView { return spokenText(of: erased.view, depth: depth + 1) }
-    let parts: [Any] = (label as? any ManyViews)?.views ?? Mirror(reflecting: label).children.map(\.value)
-    let inside = parts.compactMap { spokenText(of: $0, depth: depth + 1) }
-    return inside.isEmpty ? nil : inside.joined(separator: ", ")
-}
+/// A part of a whole, from 0 to 1. What is no number, such as nothing of nothing, is none of it.
+func pinned(_ part: Double) -> Double { part.isNaN ? 0 : min(max(part, 0), 1) }
 
 private enum LabelsVisibilityKey: EnvironmentKey { static let defaultValue = Visibility.automatic }
 extension EnvironmentValues {

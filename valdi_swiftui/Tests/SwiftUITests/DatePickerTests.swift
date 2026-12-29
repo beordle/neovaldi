@@ -111,6 +111,48 @@ import Testing
         #expect(box.date == Self.date(2026, 6, 18, 21))
     }
 
+    @Test func theDaysReachAnyDate() {
+        let box = Box(Self.date(2026, 3, 9)), far = Self.date(1990, 8, 2)
+        let screen = screen(box) { date in VStack { DatePicker("Due", selection: date).datePickerStyle(.wheel); Button("Far") { date.wrappedValue = far } } }
+        screen.send("onTap", to: "Far")
+        #expect((wheels(screen)[0].attributes["accessibilityValue"] as? String)?.contains("Aug 2") == true && screen.texts.contains { $0.contains("Aug 3") })
+        // On and on, further than the wheel has days at once, without a jump to another day.
+        for _ in 0..<9 { turn(screen, 0, by: 900) }
+        #expect(box.date == far.addingTimeInterval(8100 * 86400))
+        turn(screen, 0, by: -1)
+        #expect(box.date == far.addingTimeInterval(8099 * 86400))
+    }
+
+    @Test func aStyleOfTheAppsOwnMayUseThePicker() {
+        struct Mine: DatePickerStyle {
+            func makeBody(configuration: Configuration) -> some View {
+                VStack { Text(verbatim: "Mine"); DatePicker(selection: configuration.$selection, displayedComponents: configuration.displayedComponents) { configuration.label } }
+            }
+        }
+        #expect(screen(Box(Self.date(2026, 12, 9))) { DatePicker("Due", selection: $0, displayedComponents: .date).datePickerStyle(Mine()) }.texts == ["Mine", "Due", "Dec 9, 2026"])
+    }
+
+    @Test func theMonthFollowsADateThatTheAppSets() {
+        let box = Box(Self.date(2026, 3, 9))
+        let screen = screen(box) { date in VStack { DatePicker("Due", selection: date, displayedComponents: .date).datePickerStyle(.graphical); Button("Set") { date.wrappedValue = Self.date(2026, 8, 2) } } }
+        screen.send("onTap", toNamed: "Next Month")
+        #expect(screen.texts.contains("April 2026"))
+        screen.send("onTap", to: "Set")
+        #expect(screen.texts.contains("August 2026"))
+    }
+
+    @Test func theMonthStaysWhereDaysAreChosen() {
+        struct Days: View {
+            @State var days: Set<DateComponents> = [DateComponents(year: 2026, month: 3, day: 9), DateComponents(year: 2026, month: 6, day: 9)]
+            var body: some View {
+                MultiDatePicker("Days", selection: $days).environment(\.timeZone, DatePickerTests.zone).environment(\.locale, Locale(identifier: "en_US")).environment(\.calendar, Calendar(identifier: .gregorian))
+            }
+        }
+        let screen = Screen(CGSize(width: 400, height: 800)) { Days() }
+        screen.send("onTap", to: "9")
+        #expect(screen.texts.contains("March 2026"))
+    }
+
     @Test func severalDays() {
         struct Days: View {
             @State var days: Set<DateComponents> = []

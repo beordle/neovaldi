@@ -403,7 +403,7 @@ public struct Label<Title: View, Icon: View>: View {
     @Environment(\.labelStyle) private var style
     public var body: some View { styled(style) }
     private func styled<S: LabelStyle>(_ style: S) -> AnyView {
-        AnyView(style.makeBody(configuration: LabelStyleConfiguration(title: .init(view: AnyView(title)), icon: .init(view: AnyView(icon)), name: spokenText(of: title))))
+        AnyView(style.makeBody(configuration: LabelStyleConfiguration(title: .init(view: AnyView(title)), icon: .init(view: AnyView(icon)))))
     }
 }
 @MainActor @preconcurrency public protocol LabelStyle {
@@ -416,7 +416,6 @@ public struct LabelStyleConfiguration {
     public struct Icon: View { let view: AnyView; public var body: some View { view } }
     public let title: Title
     public let icon: Icon
-    let name: String?
 }
 public struct DefaultLabelStyle: LabelStyle {
     nonisolated public init() {}
@@ -425,7 +424,9 @@ public struct DefaultLabelStyle: LabelStyle {
 public struct IconOnlyLabelStyle: LabelStyle {
     nonisolated public init() {}
     /// The title is still what a screen reader says.
-    public func makeBody(configuration: Configuration) -> some View { configuration.icon.accessibility(configuration.name.map { ["accessibilityLabel": .string($0)] } ?? [:]) }
+    public func makeBody(configuration: Configuration) -> some View {
+        Named(configuration.title.view) { name in configuration.icon.accessibility(name.map { ["accessibilityLabel": .string($0)] } ?? [:]) }
+    }
 }
 public struct TitleOnlyLabelStyle: LabelStyle {
     nonisolated public init() {}

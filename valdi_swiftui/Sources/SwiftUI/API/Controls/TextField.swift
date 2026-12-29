@@ -19,8 +19,9 @@ public struct TextField<Label: View>: View {
         (self.source, self.label, self.prompt, self.axis, self.selection, self.onEditingChanged, self.onCommit) = (source, label, prompt, axis, selection, onEditingChanged, onCommit)
     }
     @MainActor @preconcurrency public var body: some View {
-        let name = spokenText(of: label) ?? ""
-        FieldParts(kind: axis == .vertical ? .lines : .line, placeholder: prompt?.text ?? name, name: name, source: source, selection: selection, onEditingChanged: onEditingChanged, onCommit: onCommit)
+        Named(label) { name in
+            FieldParts(kind: axis == .vertical ? .lines : .line, placeholder: prompt?.text ?? name ?? "", name: name ?? "", source: source, selection: selection, onEditingChanged: onEditingChanged, onCommit: onCommit)
+        }
     }
     nonisolated private static func formatted<F: ParseableFormatStyle>(_ value: Binding<F.FormatInput>, _ format: F) -> Source where F.FormatOutput == String {
         .formatted(show: { format.format(value.wrappedValue) }, take: { if let new = try? format.parseStrategy.parse($0) { value.wrappedValue = new } })
@@ -171,8 +172,9 @@ public struct SecureField<Label: View>: View {
     private nonisolated(unsafe) let onCommit: (() -> Void)?
     nonisolated private init(_ text: Binding<String>, _ label: Label, _ prompt: Text?, _ onCommit: (() -> Void)? = nil) { (self.text, self.label, self.prompt, self.onCommit) = (text, label, prompt, onCommit) }
     @MainActor @preconcurrency public var body: some View {
-        let name = spokenText(of: label) ?? ""
-        FieldParts<Text>(kind: .secret, placeholder: prompt?.text ?? name, name: name, source: .text(text), selection: nil, onEditingChanged: nil, onCommit: onCommit)
+        Named(label) { name in
+            FieldParts<Text>(kind: .secret, placeholder: prompt?.text ?? name ?? "", name: name ?? "", source: .text(text), selection: nil, onEditingChanged: nil, onCommit: onCommit)
+        }
     }
 }
 extension SecureField {

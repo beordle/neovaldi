@@ -180,7 +180,7 @@ struct TypedText: View {
             // The return key begins a line.
             attributes["returnType"] = .string("linereturn")
         } else { attributes["returnKeyText"] = .string(environment.submitLabel.rawValue) }
-        if let type = view.kind == .secret ? "password" : environment.typedContent { attributes["contentType"] = .string(type) }
+        if let type = view.kind == .secret ? environment.typedContent == "number" ? "passwordNumber" : "password" : environment.typedContent { attributes["contentType"] = .string(type) }
         if let focus = environment.focus { attributes["focused"] = .bool(focus.isFocused) }
         if let selection = view.selection?.wrappedValue { attributes["selection"] = .numbers(selection.range(in: view.value)) }
         var handlers: [String: Element.Handler] = [

@@ -48,7 +48,7 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
         if let content { content.update(view.content, environment) } else {
             content = Content._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: environment))
         }
-        guard let presentation = view.presentation else {
+        guard let presentation = view.presentation, !environment.isOnlyRead else {
             close()
             return
         }

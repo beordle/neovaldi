@@ -5,6 +5,8 @@ import Foundation
     var count: Int
     /// Goes on from the last to the first. Only for more rows than can be seen at once.
     var isEndless = false
+    /// The number that the first row has among all there could be. When it changes, the same rows have moved along.
+    var base = 0
     var selected: Int?
     var select: (Int) -> Void
     /// What a screen reader calls the column, and what it has chosen.
@@ -29,6 +31,7 @@ import Foundation
     }
     /// The row in the middle when the wheel is at rest, counted through all rounds.
     private var rest: Int?
+    private var base = 0
     private var offset: CGFloat = 0, wanted: CGFloat = 0, isAnimated = false, isNudged = false
 
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
@@ -66,10 +69,16 @@ import Foundation
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let rows = read(), environment = environment(), all = rounds(rows) * rows.count
         guard rows.count > 0 else { return }
+        if base != rows.base, let old = rest {
+            let new = old + base - rows.base
+            // What it stood at is still in sight, or it is far away and nothing turns there.
+            if 0..<all ~= new { move(to: new, animated: false) } else { rest = nil }
+        }
+        base = rows.base
         if let selected = rows.selected {
             // Also after a choice that was not taken: then the wheel turns back.
             if rest.map({ $0 % rows.count != selected || $0 >= all }) ?? true { move(to: nearest(selected, rows), animated: rest != nil) }
-        } else if rest == nil { rest = 0 }
+        } else if let rest, rest >= all { move(to: all - 1, animated: false) } else if rest == nil { rest = 0 }
         let row = Self.row, above = (frame.height - row) / 2, radius = Self.height / 2
         // In the flow, not absolute: the engine takes the size of what scrolls from it.
         var document = RenderPass()
@@ -113,6 +122,7 @@ struct TextWheel: View {
     let name: String
     let count: Int
     var isEndless = false
+    var base = 0
     let selected: Int
     var alignment = TextAlignment.center
     /// The longest of its texts, which the column has room for.
@@ -128,7 +138,7 @@ struct TextWheel: View {
             WheelItem(node.graph, { [unowned node] in node.environment }) { [unowned node, unowned graph = node.graph] in
                 let view = node.view, environment = node.environment
                 let size = graph.backend.measureText(view.longest, font: font.attribute, maxWidth: nil, maxLines: 1, letterSpacing: 0).size
-                return WheelRows(count: view.count, isEndless: view.isEndless, selected: view.selected, select: view.select, name: view.name,
+                return WheelRows(count: view.count, isEndless: view.isEndless, base: view.base, selected: view.selected, select: view.select, name: view.name,
                                  value: view.text(view.selected), idealWidth: size.width + 20) { wheel, index, absolute, place, look, touched, pass in
                     // The same elements over and over: a wheel shows few of its rows.
                     let slot = absolute % 16, height = size.height, room = place.insetBy(dx: view.alignment == .center ? 0 : 10, dy: (place.height - height) / 2)

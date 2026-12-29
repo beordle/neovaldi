@@ -17,11 +17,11 @@ public struct DatePicker<Label: View>: View {
     nonisolated private init(_ selection: Binding<Date>, _ least: Date?, _ most: Date?, _ components: Components, _ label: Label) {
         (self.selection, self.least, self.most, self.components, self.label) = (selection, least, most, components, label)
     }
-    @MainActor @preconcurrency public var body: some View { styled(style) }
-    private func styled<S: DatePickerStyle>(_ style: S) -> AnyView {
-        let configuration = DatePickerStyleConfiguration(label: .init(view: AnyView(TitleAndDetails(label: label)), name: spokenText(of: label) ?? ""), minimumDate: least, maximumDate: most,
+    @MainActor @preconcurrency public var body: some View { Named(label) { name in styled(style, name ?? "") } }
+    private func styled<S: DatePickerStyle>(_ style: S, _ name: String) -> AnyView {
+        let configuration = DatePickerStyleConfiguration(label: .init(view: AnyView(TitleAndDetails(label: label)), name: name), minimumDate: least, maximumDate: most,
                                                          displayedComponents: components, selection: selection)
-        return StyledControl.erased(style) { $0.makeBody(configuration: configuration) }
+        return AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(DatePickerStyleKey.self))
     }
 }
 extension DatePicker {
@@ -77,7 +77,7 @@ extension DatePicker where Label == Text {
     @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body
 }
 public struct DatePickerStyleConfiguration {
-    @MainActor @preconcurrency public struct Label: View, ErasedLabel { nonisolated let view: AnyView; let name: String; public var body: some View { view } }
+    @MainActor @preconcurrency public struct Label: View, ErasedLabel, NamedLabel { nonisolated let view: AnyView; nonisolated let name: String; public var body: some View { view } }
     public let label: Label
     public let minimumDate, maximumDate: Date?
     public let displayedComponents: DatePickerComponents
@@ -86,9 +86,9 @@ public struct DatePickerStyleConfiguration {
         (self.label, self.minimumDate, self.maximumDate, self.displayedComponents, _selection) = (label, minimumDate, maximumDate, displayedComponents, selection)
     }
 }
-private enum DatePickerStyleKey: EnvironmentKey { static var defaultValue: any DatePickerStyle { DefaultDatePickerStyle() } }
-extension EnvironmentValues { var datePickerStyle: any DatePickerStyle { get { self[DatePickerStyleKey.self] } set { self[DatePickerStyleKey.self] = newValue } } }
-extension View { nonisolated public func datePickerStyle<S: DatePickerStyle>(_ style: S) -> some View { environment(\.datePickerStyle, style) } }
+private enum DatePickerStyleKey: StyleKey { typealias Style = any DatePickerStyle; static var defaultValue: StyleChain<any DatePickerStyle> { StyleChain(DefaultDatePickerStyle()) } }
+extension EnvironmentValues { fileprivate var datePickerStyle: any DatePickerStyle { self[DatePickerStyleKey.self].style } }
+extension View { nonisolated public func datePickerStyle<S: DatePickerStyle>(_ style: S) -> some View { styled(DatePickerStyleKey.self, style) } }
 
 /// The compact style.
 public struct DefaultDatePickerStyle: DatePickerStyle {
@@ -190,7 +190,7 @@ struct CardAnchor<Card: View>: View {
 struct DateWheels: View {
     let configuration: DatePickerStyleConfiguration
     @Environment(\.self) private var environment
-    /// The middle of the days that a wheel of days has: there are as many as anyone turns to.
+    /// The middle of the days that a wheel of days has. It moves before the chosen day gets near the first or the last of them.
     @State private var origin: Date?
     private static let days = 10_000
 
@@ -252,11 +252,12 @@ struct DateWheels: View {
     }
     @ViewBuilder private func day(_ texts: DateTexts) -> some View {
         let calendar = texts.calendar, parts = configuration.parts(calendar), date = configuration.selection
-        let origin = calendar.startOfDay(for: origin ?? date), selected = calendar.dateComponents([.day], from: origin, to: calendar.startOfDay(for: date)).day ?? 0
-        let at = { (index: Int) in calendar.date(byAdding: .day, value: index - Self.days / 2, to: origin) ?? origin }
-        TextWheel(name: name(texts.name("日期", "Date")), count: Self.days, selected: min(max(selected + Self.days / 2, 0), Self.days - 1), alignment: .trailing, longest: texts.isChinese ? "00月00日 周三" : "Wed, May 00",
+        let between = { (from: Date, to: Date) in calendar.dateComponents([.day], from: calendar.startOfDay(for: from), to: calendar.startOfDay(for: to)).day ?? 0 }
+        let middle = self.origin.flatMap { abs(between($0, date)) < Self.days / 2 - 1000 ? $0 : nil } ?? date, first = calendar.startOfDay(for: middle), selected = between(first, date)
+        let at = { (index: Int) in calendar.date(byAdding: .day, value: index - Self.days / 2, to: first) ?? first }
+        TextWheel(name: name(texts.name("日期", "Date")), count: Self.days, base: between(Date(timeIntervalSinceReferenceDate: 0), first), selected: selected + Self.days / 2, alignment: .trailing, longest: texts.isChinese ? "00月00日 周三" : "Wed, May 00",
                   text: { calendar.isDateInToday(at($0)) ? texts.name("今天", "Today") : texts.text(at($0), "MMMdEEE") },
                   isOff: { parts.isOut(at($0), .day) }, select: { configuration.select(parts.on(at($0)), calendar) })
-            .onAppear { if self.origin == nil { self.origin = date } }
+            .onChange(of: middle, initial: true) { self.origin = middle }
     }
 }

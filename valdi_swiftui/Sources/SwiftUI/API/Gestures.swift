@@ -81,18 +81,28 @@ struct GestureModifier: PrimitiveModifier {
 }
 @MainActor private final class GestureItem: ModifierItem<GestureModifier> {
     /// What is out of use does nothing, but still keeps a touch from what lies behind it. What it is in still hears a tap.
-    private static let outOfUse: [String: Element.Handler] = ["onTouch": { _ in }]
+    private static let outOfUse: Element.Handler = { _ in }
+    /// The gestures that last, and those of them that have begun: they hear their end also when the view went out of use meanwhile.
+    private static let lasting: Set = ["onTouch", "onDrag", "onPinch"]
+    private var begun: Set<String> = []
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        let handlers = modifier.handlers()
-        wrap(frame, proposal, &pass, [:], handlers: node.environment.isEnabled ? handlers.mapValues { handler in
-            { event in
+        let isEnabled = node.environment.isEnabled, all = modifier.handlers()
+        var handlers: [String: Element.Handler] = [:]
+        for (name, handler) in all where isEnabled || begun.contains(name) {
+            handlers[name] = { [weak self] event in
+                if Self.lasting.contains(name), let self {
+                    let wasOn = event.state == 2 ? begun.remove(name) != nil : begun.contains(name)
+                    if isEnabled { if event.state != 2 { begun.insert(name) } } else if event.state != 2 || !wasOn { return }
+                }
                 var event = event
                 event.size = frame.size
                 ElementEvent.handled = event
                 defer { ElementEvent.handled = nil }
                 handler(event)
             }
-        } : handlers.isEmpty ? [:] : Self.outOfUse)
+        }
+        if !isEnabled, !all.isEmpty, handlers["onTouch"] == nil { handlers["onTouch"] = Self.outOfUse }
+        wrap(frame, proposal, &pass, [:], handlers: handlers)
     }
 }
 

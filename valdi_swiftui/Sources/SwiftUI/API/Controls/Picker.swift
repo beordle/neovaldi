@@ -27,7 +27,10 @@ public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View
         }
     }
     @MainActor @preconcurrency public var body: some View {
-        let choice = choice, name = spokenText(of: label) ?? ""
+        let choice = choice
+        Named(label) { name in styled(choice, name ?? "") }
+    }
+    @ViewBuilder private func styled(_ choice: PickerChoice, _ name: String) -> some View {
         switch style._kind {
         case .menu where isInMenu:
             // Its choices are a menu of their own, and below its name stands what is chosen.
@@ -46,7 +49,7 @@ public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View
             InlineChoices(choice: choice, content: content)
         case .wheel, .inline:
             ZStack { WheelBand(); ChoiceWheel(choice: choice, name: name, content: content).font(TextWheel.font).lineLimit(1) }.frame(maxWidth: 320).frame(maxWidth: .infinity)
-        case .link: LinkedChoices(choice: choice, label: label, content: content, current: current)
+        case .link: LinkedChoices(choice: choice, name: name, label: label, content: content, current: current)
         default:
             let menu = ChoiceMenu(choice: choice, name: name, content: content, current: current)
             // Outside a form a menu shows no label.
@@ -170,6 +173,7 @@ private struct NamedButton: PrimitiveModifier {
 /// A row that opens a page with the choices, and closes it after one.
 private struct LinkedChoices<Label: View, Content: View>: View {
     let choice: PickerChoice
+    let name: String
     let label: Label
     let content: Content
     let current: AnyView?
@@ -189,7 +193,7 @@ private struct LinkedChoices<Label: View, Content: View>: View {
                     choice.select(tag)
                     withAnimation(.snappy(duration: 0.35)) { isOpen = false }
                 }, content: content)
-            }.navigationTitle(spokenText(of: label) ?? "").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle(name).navigationBarTitleDisplayMode(.inline)
         }
     }
 }

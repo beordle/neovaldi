@@ -3,21 +3,21 @@ import Foundation
 /// A value within its bounds.
 public struct Gauge<Label: View, CurrentValueLabel: View, BoundsLabel: View, MarkedValueLabels: View>: View {
     private nonisolated(unsafe) let configuration: GaugeStyleConfiguration
-    private let name: String?
-    private let spoken: String
     @Environment(\.gaugeStyle) private var style
 
     nonisolated private init<V: BinaryFloatingPoint>(_ value: V, _ bounds: ClosedRange<V>, _ label: Label, _ current: CurrentValueLabel, _ least: BoundsLabel?, _ most: BoundsLabel?) {
-        let span = bounds.upperBound - bounds.lowerBound, fraction = span > 0 ? min(max(Double((value - bounds.lowerBound) / span), 0), 1) : 0
-        name = spokenText(of: label)
-        spoken = spokenText(of: current) ?? "\(Int((fraction * 100).rounded()))%"
+        let span = bounds.upperBound - bounds.lowerBound, fraction = span > 0 ? pinned(Double((value - bounds.lowerBound) / span)) : 0
         configuration = GaugeStyleConfiguration(value: fraction, label: .init(view: AnyView(label)), currentValueLabel: current is EmptyView ? nil : .init(view: AnyView(current)),
                                                 minimumValueLabel: least.map { .init(view: AnyView($0)) }, maximumValueLabel: most.map { .init(view: AnyView($0)) })
     }
-    @MainActor @preconcurrency public var body: some View { styled(style) }
-    private func styled<S: GaugeStyle>(_ style: S) -> AnyView {
+    @MainActor @preconcurrency public var body: some View {
+        Named(configuration.label) { name in
+            Named(configuration.currentValueLabel ?? .init(view: AnyView(EmptyView()))) { value in styled(style, name ?? "", value ?? "\(Int((configuration.value * 100).rounded()))%") }
+        }
+    }
+    private func styled<S: GaugeStyle>(_ style: S, _ name: String, _ spoken: String) -> AnyView {
         AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(GaugeStyleKey.self)
-            .accessibilityElement(children: .ignore).accessibility(["accessibilityCategory": .string("view"), "accessibilityLabel": .string(name ?? ""), "accessibilityValue": .string(spoken)]))
+            .accessibilityElement(children: .ignore).accessibility(["accessibilityCategory": .string("view"), "accessibilityLabel": .string(name), "accessibilityValue": .string(spoken)]))
     }
 }
 extension Gauge {

@@ -6,7 +6,7 @@ struct DayPicker: View {
     @Environment(\.self) private var environment
     var body: some View {
         let calendar = DateTexts(environment).calendar, parts = configuration.parts(calendar)
-        DayGrid(name: configuration.label.name, first: configuration.selection, isOn: { calendar.isDate($0, inSameDayAs: configuration.selection) }, isOut: { parts.isOut($0, $1) }) {
+        DayGrid(name: configuration.label.name, first: configuration.selection, follows: calendar.startOfDay(for: configuration.selection), isOn: { calendar.isDate($0, inSameDayAs: configuration.selection) }, isOut: { parts.isOut($0, $1) }) {
             configuration.select(parts.on($0), calendar)
         }
     }
@@ -17,6 +17,8 @@ struct DayGrid: View {
     let name: String
     /// The month of this day shows first.
     let first: Date
+    /// When this day becomes another one, its month shows, wherever the user had turned.
+    var follows: Date?
     let isOn: (Date) -> Bool
     let isOut: (Date, Calendar.Component) -> Bool
     let choose: (Date) -> Void
@@ -52,6 +54,8 @@ struct DayGrid: View {
                 }.frame(height: 20)
                 days(month, texts)
             }
+        }.onChange(of: follows) { _, day in
+            if let day, let turnedTo, !calendar.isDate(day, equalTo: turnedTo, toGranularity: .month) { self.turnedTo = nil }
         }
     }
     private func arrow(_ symbol: String, _ name: String, _ months: Int, _ month: Date, _ calendar: Calendar) -> some View {
@@ -69,7 +73,11 @@ struct DayGrid: View {
                     ForEach(0..<7, id: \.self) { weekday in
                         let day = week * 7 + weekday - before
                         if day >= 0, day < count, let date = calendar.date(byAdding: .day, value: day, to: start) {
-                            DayCell(number: day + 1, isOn: isOn(date), isToday: calendar.isDateInToday(date), name: texts.text(date, "yMMMMdEEEE")) { choose(date) }.disabled(isOut(date, .day))
+                            DayCell(number: day + 1, isOn: isOn(date), isToday: calendar.isDateInToday(date), name: texts.text(date, "yMMMMdEEEE")) {
+                                // The month stays, whichever days are chosen in it.
+                                turnedTo = month
+                                choose(date)
+                            }.disabled(isOut(date, .day))
                         } else { Color.clear.frame(height: Self.row) }
                     }
                 }
@@ -130,11 +138,14 @@ public struct MultiDatePicker<Label: View>: View {
         (self.selection, self.least, self.end, self.label) = (selection, least, end, label)
     }
     @MainActor @preconcurrency public var body: some View {
+        Named(label) { name in grid(name ?? "") }
+    }
+    private func grid(_ name: String) -> some View {
         let calendar = DateTexts(environment).calendar
         let chosen = selection.wrappedValue.compactMap { calendar.date(from: $0) }
         let all = Set(chosen.map { calendar.startOfDay(for: $0) })
         let now = max(opened, least ?? opened), start = end.map { min(now, $0.addingTimeInterval(-1)) } ?? now
-        DayGrid(name: spokenText(of: label) ?? "", first: chosen.min() ?? start, isOn: { all.contains(calendar.startOfDay(for: $0)) }, isOut: { date, part in
+        return DayGrid(name: name, first: chosen.min() ?? start, isOn: { all.contains(calendar.startOfDay(for: $0)) }, isOut: { date, part in
             if let least, calendar.compare(date, to: least, toGranularity: part) == .orderedAscending { return true }
             guard let end else { return false }
             let start = calendar.dateInterval(of: part, for: date)?.start ?? date

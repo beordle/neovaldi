@@ -44,7 +44,8 @@ import Testing
         #expect(screen.texts == ["slow", "fast"] && screen.boxes(.tertiary).count == 4)
         let slider = screen.all.first { $0.attributes["accessibilityLabel"] as? String == "Speed" }!
         #expect(slider.attributes["accessibilityValue"] as? String == "half")
-        screen.send("onTouch", toNamed: "Speed", #"{"state":0,"x":0,"y":10}"#)
+        screen.send("onTouch", toNamed: "Speed", #"{"state":0,"x":169,"y":10}"#)
+        screen.send("onTouch", toNamed: "Speed", #"{"state":1,"x":19,"y":10}"#)
         #expect(box.value == 0.25, "No further than it is enabled")
     }
 
@@ -79,7 +80,89 @@ import Testing
         let now = Date()
         let screen = Screen { ProgressView(timerInterval: now.addingTimeInterval(-100)...now.addingTimeInterval(-10)) }
         #expect(screen.texts == ["0:00"])
-        #expect(DefaultDateProgressLabel.text(3725) == "1:02:05")
+        #expect(DefaultDateProgressLabel.text(3725) == "1:02:05" && DefaultDateProgressLabel.text(6.2e10).hasSuffix(":13:20"))
+    }
+
+    @Test func whatIsNoNumberIsNothing() {
+        func values(@ViewBuilder _ view: @escaping () -> some View) -> [String] { Screen { view() }.all.compactMap { $0.attributes["accessibilityValue"] as? String } }
+        #expect(values { ProgressView(value: 0.0, total: 0.0) } == ["0%"] && values { ProgressView(value: 3.0, total: 0.0) } == ["100%"])
+        #expect(values { Gauge(value: Double.nan) { Text(verbatim: "Heat") } } == ["0%"])
+        #expect(values { Slider(value: .constant(Double.nan)) } == ["0%"])
+    }
+
+    /// Brings the screen up to date until it is as wanted, for as long as that may take.
+    private func wait(_ screen: Screen, _ isSo: () -> Bool) async { for _ in 0..<400 where !isSo() { try? await Task.sleep(nanoseconds: 10_000_000); screen.session.update() } }
+
+    @Test func anotherProgressIsFollowedAnew() async {
+        struct Words: ProgressViewStyle { func makeBody(configuration: Configuration) -> some View { Text(verbatim: "\(configuration.fractionCompleted ?? -1)") } }
+        let one = Progress(totalUnitCount: 4), other = Progress(totalUnitCount: 4), box = Box(false)
+        one.completedUnitCount = 4
+        let files = screen(box) { isOther in VStack { ProgressView(isOther.wrappedValue ? other : one).progressViewStyle(Words()); Button("other") { isOther.wrappedValue = true } } }
+        #expect(files.texts.first == "1.0")
+        files.send("onTap", to: "other")
+        other.completedUnitCount = 2
+        await wait(files) { files.texts.first == "0.5" }
+        #expect(files.texts.first == "0.5")
+        // The time of the first is over.
+        let now = Date(), times = Box(now.addingTimeInterval(-9)...now)
+        let time = screen(times) { range in VStack { ProgressView(timerInterval: range.wrappedValue); Button("again") { range.wrappedValue = Date()...Date().addingTimeInterval(600) } } }
+        #expect(time.texts.first == "0:00")
+        time.send("onTap", to: "again")
+        await wait(time) { time.texts.first != "10:00" }
+        #expect(time.texts.first != "10:00" && time.texts.first != "0:00")
+    }
+
+    // MARK: Held
+
+    private func touch(_ screen: Screen, _ name: String, _ state: Int, _ x: Double = 5, _ y: Double = 5) { screen.send("onTouch", toNamed: name, #"{"state":\#(state),"x":\#(x),"y":\#(y)}"#) }
+
+    @Test func aHeldStepperStopsAtItsBound() async {
+        let box = Box(2)
+        let screen = screen(box) { Stepper("Copies", value: $0, in: 0...4) { box.log.append($0 ? "T" : "F") } }
+        touch(screen, "Copies, 增加", 0)
+        await wait(screen) { box.value == 4 }
+        screen.session.update()
+        #expect(box.log == ["T"], "Still held")
+        touch(screen, "Copies, 增加", 2)
+        #expect(box.value == 4 && box.log == ["T", "F"])
+        // Nothing goes on that would bring it back.
+        screen.send("onTap", toNamed: "Copies, 减少")
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        #expect(box.value == 3)
+    }
+
+    @Test func aHeldButtonDoesWhatItIsForNow() async {
+        let box = Box(2)
+        let screen = screen(box) { value in Stepper("Copies", onIncrement: value.wrappedValue < 4 ? { value.wrappedValue += 1 } : nil, onDecrement: { value.wrappedValue -= 1 }) }
+        touch(screen, "Copies, 增加", 0)
+        await wait(screen) { box.value == 4 }
+        for _ in 0..<30 { try? await Task.sleep(nanoseconds: 10_000_000); screen.session.update() }
+        #expect(box.value == 4)
+        touch(screen, "Copies, 增加", 2)
+    }
+
+    @Test func aSliderIsTakenByItsThumb() {
+        let box = Box(0.8)
+        let screen = screen(box) { Slider(value: $0) { Text(verbatim: "Speed") } onEditingChanged: { box.log.append("\($0)") } }
+        for (state, x) in [(0, 19.0), (1, 100), (2, 100)] { touch(screen, "Speed", state, x) }
+        #expect(box.value == 0.8 && box.log.isEmpty, "Beside it")
+        for state in [0, 2] { touch(screen, "Speed", state, 270) }
+        #expect(box.value == 0.8 && box.log.isEmpty, "Off its middle, and not moved")
+        touch(screen, "Speed", 0, 270); touch(screen, "Speed", 1, 271, 40); touch(screen, "Speed", 2, 271, 80)
+        #expect(box.value == 0.8 && box.log.isEmpty, "Scrolled past")
+        touch(screen, "Speed", 0, 270); touch(screen, "Speed", 1, 120); touch(screen, "Speed", 2, 120)
+        #expect(abs(box.value - 0.3) < 1e-9 && box.log == ["true", "false"])
+    }
+
+    @Test func whatGoesOutOfUseHearsTheEndOfItsTouch() {
+        let box = Box(0.0)
+        let screen = screen(box) { Slider(value: $0) { Text(verbatim: "Speed") } onEditingChanged: { box.log.append("\($0)") }.disabled(box.value > 0.4) }
+        touch(screen, "Speed", 0, 19); touch(screen, "Speed", 1, 169); touch(screen, "Speed", 1, 300)
+        #expect(box.value == 0.5 && box.log == ["true"])
+        touch(screen, "Speed", 2, 300)
+        #expect(box.log == ["true", "false"])
+        touch(screen, "Speed", 0, 169); touch(screen, "Speed", 2, 169)
+        #expect(box.log.count == 2, "A touch that begins later is none")
     }
 
     // MARK: Text
@@ -103,6 +186,12 @@ import Testing
         screen.session.event(element: field(screen).id, name: "onEditEnd", arguments: "[{}]")
         screen.session.update()
         #expect(box.value == 3 && field(screen).attributes["value"] as? String == "3")
+    }
+
+    @Test func aSecretOfDigits() {
+        func type(_ field: some View) -> String? { self.field(Screen { field }).attributes["contentType"] as? String }
+        let secret = SecureField("PIN", text: .constant(""))
+        #expect(type(secret) == "password" && type(secret.keyboardType(.numberPad)) == "passwordNumber" && type(secret.keyboardType(.emailAddress)) == "password")
     }
 
     @Test func anEmptyTextIsNoValue() {
@@ -185,13 +274,18 @@ import Testing
         screen.send("onTap", to: "Send")
         #expect(screen.backend.handedOver.map(\.name) == ["Notes.txt"] && screen.backend.handedOver.map(\.content) == ["text"])
         screen.send("onTap", to: "共享…")
-        #expect(screen.backend.openedURLs == [URL(string: "https://example.com")!])
+        #expect(screen.backend.handedOver.last?.name == "example.com.txt" && screen.backend.handedOver.last?.content == "https://example.com")
+        #expect(screen.backend.openedURLs.isEmpty && screen.backend.handedOver.allSatisfy(\.shares), "It does not leave the app")
+        let both = Screen { ShareLink("Send", items: ["a", "b"], subject: Text(verbatim: "Two"), message: Text(verbatim: "Look")) }
+        both.send("onTap", to: "Send")
+        #expect(both.backend.handedOver.map(\.name) == ["Two.txt"] && both.backend.handedOver.map(\.content) == ["Look\na\nb"])
     }
 
     @Test func renaming() {
         struct Named: View { @State var count = 0; var body: some View { VStack { RenameButton(); Text(verbatim: "\(count)") }.renameAction { count += 1 } } }
         let screen = Screen { Named() }
-        screen.send("onTap", to: "Rename")
+        screen.send("onTap", to: "重命名")
         #expect(screen.texts.last == "1")
+        #expect(Screen { RenameButton().environment(\.locale, Locale(identifier: "en")) }.texts == ["Rename"])
     }
 }

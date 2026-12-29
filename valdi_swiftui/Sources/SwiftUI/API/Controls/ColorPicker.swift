@@ -12,12 +12,12 @@ public struct ColorPicker<Label: View>: View {
         self.supportsOpacity = supportsOpacity
         self.label = label()
     }
-    @MainActor @preconcurrency public var body: some View { LabeledControl(label: label) { swatch } }
-    private var swatch: some View {
+    @MainActor @preconcurrency public var body: some View { Named(label) { name in LabeledControl(label: label) { swatch(name ?? "") } } }
+    private func swatch(_ name: String) -> some View {
         Button { isOpen = true } label: {
             Circle().fill(selection.wrappedValue).padding(4).overlay { Ring().fill(AngularGradient(colors: Hue.colors, center: .center), style: FillStyle(eoFill: true)) }.frame(width: 28, height: 28)
         }
-        .buttonStyle(.plain).opacity(isEnabled ? 1 : 0.4).accessibility(["accessibilityLabel": .string(spokenText(of: label) ?? "")])
+        .buttonStyle(.plain).opacity(isEnabled ? 1 : 0.4).accessibility(["accessibilityLabel": .string(name)])
         .sheet(isPresented: $isOpen) { ColorSheet(selection: selection, supportsOpacity: supportsOpacity).presentationDetents([.height(supportsOpacity ? 380 : 320)]) }
     }
 }

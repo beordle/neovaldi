@@ -35,13 +35,13 @@ public struct FileDocumentWriteConfiguration {
     unowned let backend: any ElementBackend
 
     /// Writes a file of its own, whatever else has the name, and gives it to the user.
-    func save(_ content: Data, _ name: String) throws -> URL {
+    func save(_ content: Data, _ name: String, shares: Bool = false) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // A name is one part of a path.
         let file = folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
         try content.write(to: file)
-        backend.handOver(file, shares: false)
+        backend.handOver(file, shares: shares)
         return file
     }
 }

@@ -13,13 +13,13 @@ public struct ProgressView<Label: View, CurrentValueLabel: View>: View {
         case .fraction(let fraction): styled(style, fraction)
         case .made(let configuration): styled(style, configuration)
         case .progress(let progress):
-            Followed(read: { progress.isIndeterminate ? nil : progress.fractionCompleted }, isOver: { progress.isFinished || progress.isCancelled }, pause: { 0.1 }) { fraction in
+            Followed(id: ObjectIdentifier(progress), read: { progress.isIndeterminate ? nil : pinned(progress.fractionCompleted) }, isOver: { progress.isFinished || progress.isCancelled }, pause: { 0.1 }) { fraction in
                 styled(style, fraction, name: progress.localizedDescription)
             }
         case .time(let range, let countsDown):
             let span = range.upperBound.timeIntervalSince(range.lowerBound)
             // As often as a line of a few hundred points can show.
-            Followed(read: { span > 0 ? min(max(Date().timeIntervalSince(range.lowerBound) / span, 0), 1) : 1 }, isOver: { Date() >= range.upperBound }, pause: { min(max(span / 400, 1 / 30), 1) }) { passed in
+            Followed(id: range, read: { span > 0 ? pinned(Date().timeIntervalSince(range.lowerBound) / span) : 1 }, isOver: { Date() >= range.upperBound }, pause: { min(max(span / 400, 1 / 30), 1) }) { passed in
                 styled(style, passed.map { countsDown ? 1 - $0 : $0 })
             }
         }
@@ -36,6 +36,8 @@ public struct ProgressView<Label: View, CurrentValueLabel: View>: View {
 }
 /// Reads a fraction again and again while it is on the screen, from what tells nobody that it has changed.
 private struct Followed<Content: View>: View {
+    /// Of the source: another one is followed anew.
+    let id: AnyHashable
     let read: () -> Double?
     let isOver: () -> Bool
     let pause: () -> Double
@@ -43,7 +45,7 @@ private struct Followed<Content: View>: View {
     @State private var turn = 0
     var body: some View {
         let _ = turn
-        content(read()).task {
+        content(read()).task(id: id) {
             var last = read()
             while !isOver() {
                 try? await Task.sleep(nanoseconds: UInt64(pause() * 1e9))
@@ -57,7 +59,7 @@ private struct Followed<Content: View>: View {
 }
 
 extension ProgressView {
-    nonisolated private static func part<V: BinaryFloatingPoint>(_ value: V?, _ total: V) -> Source { .fraction(value.map { min(max(Double($0 / total), 0), 1) }) }
+    nonisolated private static func part<V: BinaryFloatingPoint>(_ value: V?, _ total: V) -> Source { .fraction(value.map { pinned(Double($0 / total)) }) }
     nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0) where Label == EmptyView, CurrentValueLabel == EmptyView { self.init(Self.part(value, total), nil, nil) }
     nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0, @ViewBuilder label: () -> Label) where CurrentValueLabel == EmptyView { self.init(Self.part(value, total), label(), nil) }
     nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel) {
@@ -102,11 +104,12 @@ public struct DefaultDateProgressLabel: View {
     let countsDown: Bool
     @MainActor @preconcurrency public var body: some View {
         // Whole seconds: the last one ends when nothing is left.
-        Followed(read: { let passed = max(Date().timeIntervalSince(range.lowerBound), 0), span = range.upperBound.timeIntervalSince(range.lowerBound); return countsDown ? max(span - passed, 0).rounded(.up) : min(passed, span).rounded(.down) },
+        Followed(id: range, read: { let passed = max(Date().timeIntervalSince(range.lowerBound), 0), span = range.upperBound.timeIntervalSince(range.lowerBound); return countsDown ? max(span - passed, 0).rounded(.up) : min(passed, span).rounded(.down) },
                  isOver: { Date() >= range.upperBound }, pause: { 0.1 }) { Text(verbatim: Self.text($0 ?? 0)).monospacedDigit() }
     }
+    /// The seconds up to a date far away are more than 32 bits hold.
     static func text(_ seconds: Double) -> String {
-        let all = Int(seconds), parts = [all / 3600, all / 60 % 60, all % 60].map { $0 < 10 ? "0\($0)" : "\($0)" }
+        let all = Int64(seconds), parts = [all / 3600, all / 60 % 60, all % 60].map { $0 < 10 ? "0\($0)" : "\($0)" }
         return all >= 3600 ? "\(all / 3600):\(parts[1]):\(parts[2])" : "\(all / 60):\(parts[2])"
     }
 }
@@ -156,10 +159,12 @@ private struct ProgressLook: View {
     let tint: Color?
     @Environment(\.labelsAreHidden) private var labelsAreHidden
     @Environment(\.controlSize) private var size
-    var body: some View { if let tint { parts.tint(tint) } else { parts } }
-    @ViewBuilder private var parts: some View {
-        let shape = shape.accessibility(["accessibilityCategory": .string("view"), "accessibilityLabel": .string(configuration.label.flatMap { spokenText(of: $0) } ?? ""),
-                                         "accessibilityValue": .string(configuration.fractionCompleted.map { "\(Int(($0 * 100).rounded()))%" } ?? "")])
+    var body: some View {
+        Named(configuration.label ?? .init(view: AnyView(EmptyView()))) { name in if let tint { parts(name).tint(tint) } else { parts(name) } }
+    }
+    @ViewBuilder private func parts(_ name: String?) -> some View {
+        let shape = shape.accessibility(["accessibilityCategory": .string("view"), "accessibilityLabel": .string(name ?? ""),
+                                         "accessibilityValue": .string(configuration.fractionCompleted.map { "\(Int((pinned($0) * 100).rounded()))%" } ?? "")])
         // A line has its label above it and the value below; a wheel or a ring has the label below.
         if labelsAreHidden || configuration.label == nil && configuration.currentValueLabel == nil { shape } else if !isCircular {
             VStack(alignment: .leading, spacing: 4) { configuration.label; shape; configuration.currentValueLabel.font(.caption).foregroundStyle(Color.secondary) }

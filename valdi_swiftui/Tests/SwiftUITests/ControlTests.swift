@@ -107,6 +107,60 @@ import Testing
         #expect(names { VStack { Button("a") {}; Button("b") {} }.accessibilityLabel("both") } == ["a", "b"])
     }
 
+    /// A label whose text is only made in its body, from what the environment and its own state say.
+    private struct OwnLabel: View {
+        let log: Log
+        @State private var count = 0
+        @Environment(\.locale) private var locale
+        var body: some View { Text(verbatim: "Name \(locale.identifier) \(count)").onAppear { log.lines.append("appears"); count += 1 }.task { log.lines.append("task") } }
+    }
+    @Test func aLabelOfTheAppsOwnNamesItsControl() {
+        func names<V: View>(@ViewBuilder _ view: @escaping (OwnLabel) -> V) -> [String] {
+            Screen(CGSize(width: 400, height: 800)) { view(OwnLabel(log: Log())).environment(\.locale, Locale(identifier: "en")) }.all.filter { $0.attributes["accessibilityCategory"] != nil || $0.name == "textfield" }
+                .map { $0.attributes["accessibilityLabel"] as? String ?? "?" }
+        }
+        #expect(names { label in Toggle(isOn: .constant(true)) { label } } == ["Name en 0"])
+        #expect(names { label in Slider(value: .constant(0.4)) { label } } == ["Name en 0"])
+        #expect(names { label in Stepper(value: .constant(4)) { label } } == ["Name en 0, Decrement", "Name en 0, Increment"])
+        #expect(names { label in DatePicker(selection: .constant(Date()), displayedComponents: .date) { label } } == ["Name en 0"])
+        #expect(names { label in Picker(selection: .constant(0)) { Text(verbatim: "a").tag(0) } label: { label } } == ["Name en 0"])
+        #expect(names { label in Gauge(value: 0.4) { label } } == ["Name en 0"] && names { label in ProgressView(value: 0.4) { label } } == ["Name en 0"])
+        #expect(names { label in ColorPicker(selection: .constant(Color.red)) { label } } == ["Name en 0"])
+        #expect(names { label in Label { label } icon: { Image(systemName: "star") }.labelStyle(.iconOnly).accessibility(["accessibilityCategory": .string("image")]) } == ["Name en 0"])
+        for field in [AnyView(TextField(text: .constant("")) { OwnLabel(log: Log()) }), AnyView(SecureField(text: .constant("")) { OwnLabel(log: Log()) })] {
+            #expect(Screen { field }.all.compactMap { $0.attributes["placeholder"] as? String } == ["Name zh_CN 0"])
+        }
+    }
+    @MainActor @Observable final class Words { var text = "old" }
+    @Test func aNameFollowsItsLabelAndDoesNothingElse() {
+        struct Label: View { let words: Words; var body: some View { Text(verbatim: words.text) } }
+        let words = Words(), log = Log()
+        let screen = Screen { VStack { Slider(value: .constant(0.4)) { Label(words: words) }; Toggle(isOn: .constant(true)) { OwnLabel(log: log) } } }
+        func name(_ category: String) -> String? { screen.all.first { $0.attributes["accessibilityCategory"] as? String == category }!.attributes["accessibilityLabel"] as? String }
+        #expect(name("input") == "old")
+        words.text = "new"
+        screen.session.update()
+        #expect(name("input") == "new")
+        #expect(log.lines.filter { $0 == "appears" }.count == 1, "What is only read does not appear")
+    }
+    @Test func aToggleInAMenuIsARow() {
+        let screen = Screen(CGSize(width: 390, height: 700)) { Menu { Toggle("Wrap", isOn: .constant(true)) } label: { Text(verbatim: "Open") }.toggleStyle(.switch) }
+        screen.send("onTap", to: "Open")
+        let row = screen.all.first { $0.attributes["accessibilityLabel"] as? String == "Wrap" }
+        #expect(row?.attributes["accessibilityCategory"] as? String == "button" && row?.attributes["accessibilityStateSelected"] as? Bool == true)
+        #expect(!screen.all.contains { $0.attributes["accessibilityCategory"] as? String == "checkbox" })
+    }
+    @Test func aWheelThatLosesItsChoiceShowsWhatIsLeft() {
+        struct Rows: View {
+            @State var count = 20
+            var body: some View { VStack { Picker("Row", selection: .constant(15)) { ForEach(0..<count, id: \.self) { Text(verbatim: "r\($0)").tag($0) } }.pickerStyle(.wheel); Button("Go") { count = 3 } } }
+        }
+        let screen = Screen { Rows() }
+        #expect(screen.texts.contains("r15"))
+        screen.send("onTap", to: "Go")
+        #expect(screen.texts.filter { $0 != "Go" } == ["r0", "r1", "r2"])
+    }
+
     @Test func aShadowFollowsWhatIsDrawn() {
         let round = Screen { Circle().fill(Color.red).frame(width: 40, height: 40).shadow(radius: 4) }
         let cast = round.all.filter { $0.attributes["boxShadow"] != nil }

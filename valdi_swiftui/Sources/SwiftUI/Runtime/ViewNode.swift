@@ -36,6 +36,8 @@ import Foundation
 
     /// Evaluates again what depends on state.
     func evaluate() {}
+    /// Told when something in a child was evaluated without this.
+    func childChanged(_ child: _ViewNode) {}
 
     func unmount() {
         guard isMounted else { return }
@@ -216,7 +218,13 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         // From the root down: a parent's evaluation usually takes its children along.
         while let node = dirty.values.min(by: { $0.depth < $1.depth }) {
             dirty[ObjectIdentifier(node)] = nil
-            if node.isMounted { evaluate(node) }
+            guard node.isMounted else { continue }
+            evaluate(node)
+            var inside = node
+            while let parent = inside.parent {
+                parent.childChanged(inside)
+                inside = parent
+            }
         }
     }
 

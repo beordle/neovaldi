@@ -110,7 +110,8 @@ private struct EnsureButton: PrimitiveModifier {
         guard !hasButton(pass.elements[first...]) else { return }
         let inside = Array(pass.elements[first...])
         pass.elements.removeSubrange(first...)
-        pass.add(elementID("button"), "view", frame, ["accessibilityCategory": .string("button"), "accessibilityLabel": .string(modifier.name ?? ""), "accessibilityStateDisabled": .bool(!node.environment.isEnabled)]) { button in
+        let name = modifier.name ?? inside.lazy.compactMap(\.controlName).first
+        pass.add(elementID("button"), "view", frame, ["accessibilityCategory": .string("button"), "accessibilityLabel": name.map { .string($0) } ?? .string(""), "accessibilityStateDisabled": .bool(!node.environment.isEnabled)]) { button in
             button.elements = inside.map { element in
                 var element = element
                 if case .number(let x)? = element.attributes["left"] { element.attributes["left"] = .number(x - Double(frame.minX)) }
@@ -151,7 +152,7 @@ public struct PrimitiveButtonStyleConfiguration {
     var name: String?
     init(role: ButtonRole?, label: Label, held: Element.Handler? = nil, tapped: @escaping Element.Handler) {
         (self.role, self.label, self.held, self.tapped) = (role, label, held, tapped)
-        name = spokenText(of: label.view)
+        name = plainText(of: label.view) ?? nil
     }
     public func trigger() { MainActor.assumeIsolated { tapped(ElementEvent.handled ?? ElementEvent(json: "[{}]")) } }
 }
@@ -173,41 +174,82 @@ struct PressedButton<S: ButtonStyle>: View {
     let configuration: PrimitiveButtonStyleConfiguration
     let style: S
     @State private var isPressed = false
-    @State private var repeating: Task<Void, Never>?
-    @State private var hasRepeated = false
+    @State private var repeating = Repeating()
     @Environment(\.buttonRepeatBehavior) private var repeatBehavior
+    @Environment(\.repeatingChanged) private var repeatingChanged
+    @Environment(\.isEnabled) private var isEnabled
     var body: some View {
+        let _ = repeating.take(isEnabled && repeatBehavior == .enabled, configuration.trigger, repeatingChanged)
         let label = ButtonStyleConfiguration.Label(view: AnyView(configuration.label))
         StyledControl.erased(style) { $0.makeBody(configuration: ButtonStyleConfiguration(role: configuration.role, label: label, isPressed: isPressed)) }.environment(\.isPressed, isPressed)
             .modifier(GestureModifier {
                 var handlers: [String: Element.Handler] = [
-                    "onTap": { event in if hasRepeated { hasRepeated = false } else { configuration.tapped(event) } },
+                    "onTap": { event in if !repeating.takeTap() { configuration.tapped(event) } },
                     "onTouch": { event in
                         let pressed = event.state != 2
                         if pressed != isPressed { withAnimation(.easeOut(duration: pressed ? 0.05 : 0.2)) { isPressed = pressed } }
-                        if event.state == 0 { hasRepeated = false }
-                        if repeatBehavior == .enabled { if pressed { startRepeating() } else { stopRepeating() } }
+                        if event.state == 0 { repeating.begin() } else if event.state == 2 { repeating.end() }
                     },
                 ]
                 if let held = configuration.held { handlers["onLongPress"] = { if $0.state == 0 { held($0) } } }
                 return handlers
-            }).accessibility(["accessibilityCategory": .string("button")]).onDisappear(perform: stopRepeating)
+            }).accessibility(["accessibilityCategory": .string("button")]).onDisappear { repeating.end() }
     }
-    private func startRepeating() {
-        guard repeating == nil else { return }
-        repeating = Task { @MainActor in
+}
+/// Does what a held button is for again and again: what that is now, not what it was when the touch began, and no longer than
+/// the button can be used.
+@MainActor private final class Repeating {
+    private var action: () -> Void = {}, changed: (Bool) -> Void = { _ in }
+    private var mayRepeat = false, isOn = false, hasRepeated = false
+    private var task: Task<Void, Never>?
+    nonisolated init() {}
+
+    func take(_ mayRepeat: Bool, _ action: @escaping () -> Void, _ changed: @escaping (Bool) -> Void) {
+        (self.mayRepeat, self.action, self.changed) = (mayRepeat, action, changed)
+        if !mayRepeat { stop() }
+    }
+    func begin() {
+        end()
+        hasRepeated = false
+        guard mayRepeat else { return }
+        task = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
-            while !Task.isCancelled {
-                hasRepeated = true
-                configuration.trigger()
+            while !Task.isCancelled, let self {
+                self.step()
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
     }
-    private func stopRepeating() {
-        repeating?.cancel()
-        repeating = nil
+    private func step() {
+        if !isOn {
+            (isOn, hasRepeated) = (true, true)
+            changed(true)
+        }
+        action()
     }
+    private func stop() {
+        task?.cancel()
+        // The tap that ends a touch does not come to a button that is out of use.
+        (task, hasRepeated) = (nil, false)
+    }
+    func end() {
+        let repeated = hasRepeated
+        stop()
+        hasRepeated = repeated
+        guard isOn else { return }
+        isOn = false
+        changed(false)
+    }
+    /// Whether a tap is only the end of a touch that has done something already.
+    func takeTap() -> Bool {
+        defer { hasRepeated = false }
+        return hasRepeated
+    }
+}
+private enum RepeatingChangedKey: EnvironmentKey { static var defaultValue: (Bool) -> Void { { _ in } } }
+extension EnvironmentValues {
+    /// Told when a button that is held begins to repeat, and when it is let go.
+    var repeatingChanged: (Bool) -> Void { get { self[RepeatingChangedKey.self] } set { self[RepeatingChangedKey.self] = newValue } }
 }
 
 // MARK: Behavior

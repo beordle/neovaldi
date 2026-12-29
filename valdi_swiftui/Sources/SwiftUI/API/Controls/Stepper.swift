@@ -6,6 +6,8 @@ public struct Stepper<Label: View>: View {
     private nonisolated(unsafe) let decrement: (() -> Void)?
     private nonisolated(unsafe) let onEditingChanged: (Bool) -> Void
     private let value: String?
+    /// Whether a button is held and steps on: all of that is one editing.
+    @State private var isHeld = false
     @Environment(\.locale) private var locale
 
     nonisolated private init(_ label: Label, value: String? = nil, _ increment: (() -> Void)?, _ decrement: (() -> Void)?, _ onEditingChanged: @escaping (Bool) -> Void) {
@@ -16,9 +18,9 @@ public struct Stepper<Label: View>: View {
         func go(_ step: V.Stride) -> () -> Void { { let new = value.wrappedValue.advanced(by: step); value.wrappedValue = bounds.map { min(max(new, $0.lowerBound), $0.upperBound) } ?? new } }
         self.init(label, value: spoken, bounds.map { now < $0.upperBound } ?? true ? go(step) : nil, bounds.map { now > $0.lowerBound } ?? true ? go(-step) : nil, onEditingChanged)
     }
-    @MainActor @preconcurrency public var body: some View { LabeledControl(label: label) { buttons } }
-    private var buttons: some View {
-        let isChinese = locale.identifier.hasPrefix("zh"), name = spokenText(of: label)
+    @MainActor @preconcurrency public var body: some View { Named(label) { name in LabeledControl(label: label) { buttons(name) } } }
+    private func buttons(_ name: String?) -> some View {
+        let isChinese = locale.identifier.hasPrefix("zh")
         func called(_ action: String) -> String { [name, action].compactMap { $0 }.joined(separator: ", ") }
         return HStack(spacing: 0) {
             button("minus", called(isChinese ? "减少" : "Decrement"), decrement)
@@ -26,13 +28,17 @@ public struct Stepper<Label: View>: View {
             button("plus", called(isChinese ? "增加" : "Increment"), increment)
         }
         // A step does not close the menu that it is in.
-        .buttonStyle(StepStyle()).environment(\.isInMenu, false).environment(\.afterButton, {}).buttonRepeatBehavior(.enabled).background(Color.fill, in: Capsule())
+        .buttonStyle(StepStyle()).environment(\.isInMenu, false).environment(\.afterButton, {}).buttonRepeatBehavior(.enabled)
+        .environment(\.repeatingChanged, { isRepeating in
+            isHeld = isRepeating
+            onEditingChanged(isRepeating)
+        }).background(Color.fill, in: Capsule())
     }
     private func button(_ symbol: String, _ name: String, _ action: (() -> Void)?) -> some View {
         Button {
-            onEditingChanged(true)
+            if !isHeld { onEditingChanged(true) }
             action?()
-            onEditingChanged(false)
+            if !isHeld { onEditingChanged(false) }
         } label: { Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(width: 46, height: 32) }
             .disabled(action == nil).accessibilityLabel(name).accessibility(value.map { ["accessibilityValue": .string($0)] } ?? [:])
     }

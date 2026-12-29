@@ -32,6 +32,8 @@ import Testing
             }.padding(row.isOn ? 4 : 2).accessibilityElement(children: .contain).accessibilityIdentifier("row \(row.id)")
         }
     }
+    /// The text of a control's label, made in a body.
+    struct OwnLabel: View { let model: Model; var body: some View { Text(verbatim: "own \(model.choice)"); if model.isOpen { Text(verbatim: model.title) } } }
     /// Every control, in looks that change.
     struct Controls: View {
         @Bindable var model: Model
@@ -53,6 +55,8 @@ import Testing
                 Slider(value: .constant(Double(model.choice)), in: 0...3, step: 1) { Text(verbatim: "choice") } minimumValueLabel: { Text(verbatim: "0") } maximumValueLabel: { Text(verbatim: model.title) }
                 ControlGroup { Button("a") {}; if model.isOpen { Button("b") {} }; Button("c") {} }.controlSize(model.isWide ? .large : .regular)
                 GroupBox(model.title) { Text(verbatim: "in a box"); if model.isOpen { GroupBox { Text(verbatim: "in two") } } }.groupBoxStyle(Boxed())
+                Slider(value: .constant(0.5)) { OwnLabel(model: model) }
+                Toggle(isOn: $model.isOpen) { OwnLabel(model: model) }
                 TextField("lines", text: $model.title, axis: .vertical).lineLimit(1...(model.look + 1)).textFieldStyle(.bordered)
                 TextEditor(text: $model.title).frame(height: 80)
                 Button("press", systemImage: "star") {}.buttonStyle(.glassProminent).buttonBorderShape(model.look == 0 ? .circle : .capsule).buttonSizing(model.isWide ? .flexible : .fitted)

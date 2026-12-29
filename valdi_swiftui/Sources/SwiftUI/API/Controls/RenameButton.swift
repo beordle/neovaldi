@@ -13,10 +13,10 @@ extension View {
     nonisolated public func renameAction(_ isFocused: FocusState<Bool>.Binding) -> some View { renameAction { isFocused.wrappedValue = true } }
 }
 public struct RenameButton<Label: View>: View {
-    private nonisolated(unsafe) let label: Label
     @Environment(\.rename) private var rename
-    nonisolated public init() where Label == SwiftUI.Label<Text, Image> {
-        label = SwiftUI.Label(Locale.current.identifier.hasPrefix("zh") ? "重命名" : "Rename", systemImage: "pencil")
+    @Environment(\.locale) private var locale
+    nonisolated public init() where Label == SwiftUI.Label<Text, Image> {}
+    @MainActor @preconcurrency public var body: some View {
+        Button { rename?() } label: { SwiftUI.Label(locale.identifier.hasPrefix("zh") ? "重命名" : "Rename", systemImage: "pencil") }.disabled(rename == nil)
     }
-    @MainActor @preconcurrency public var body: some View { Button { rename?() } label: { label }.disabled(rename == nil) }
 }

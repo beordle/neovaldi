@@ -8,11 +8,17 @@ public struct Toggle<Label: View>: View {
         // On while all of them are; a tap makes them the same.
         let isMixed = isOn.contains { $0.wrappedValue } && isOn.contains { !$0.wrappedValue }
         let all = Binding(get: { isOn.allSatisfy(\.wrappedValue) }, set: { new in isOn.forEach { $0.wrappedValue = new } })
-        configuration = ToggleStyleConfiguration(label: .init(view: AnyView(label)), isMixed: isMixed, name: spokenText(of: label), isOn: isOn.count == 1 ? isOn[0] : all)
+        configuration = ToggleStyleConfiguration(label: .init(view: AnyView(label)), isMixed: isMixed, isOn: isOn.count == 1 ? isOn[0] : all)
     }
-    @MainActor @preconcurrency public var body: some View { styled(style) }
-    private func styled<S: ToggleStyle>(_ style: S) -> AnyView {
-        AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(ToggleStyleKey.self))
+    @MainActor @preconcurrency public var body: some View {
+        // In a menu it is a row of the menu, whatever the style around it.
+        let style: any ToggleStyle = isInMenu ? DefaultToggleStyle() : style
+        Named(configuration.label) { name in styled(style, name) }
+    }
+    private func styled<S: ToggleStyle>(_ style: S, _ name: String?) -> AnyView {
+        var configuration = configuration
+        configuration.name = name
+        return AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(ToggleStyleKey.self))
     }
 }
 extension Toggle {
@@ -54,8 +60,8 @@ public struct ToggleStyleConfiguration {
     @Binding public var isOn: Bool
     /// Whether it stands for several values that are not the same.
     public var isMixed: Bool
-    let name: String?
-    init(label: Label, isMixed: Bool, name: String?, isOn: Binding<Bool>) { (self.label, self.isMixed, self.name, _isOn) = (label, isMixed, name, isOn) }
+    var name: String?
+    init(label: Label, isMixed: Bool, isOn: Binding<Bool>) { (self.label, self.isMixed, _isOn) = (label, isMixed, isOn) }
 }
 private enum ToggleStyleKey: StyleKey { typealias Style = any ToggleStyle; static var defaultValue: StyleChain<any ToggleStyle> { StyleChain(DefaultToggleStyle()) } }
 extension EnvironmentValues { fileprivate var toggleStyle: any ToggleStyle { self[ToggleStyleKey.self].style } }
