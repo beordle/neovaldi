@@ -94,15 +94,34 @@ import Testing
     }
 }
 
+/// The time of a test. It stands still unless it is moved.
+@MainActor final class TestClock {
+    var time = 0.0
+    /// Whether the test looks at what lies between two states. Else what moves has arrived when the test looks.
+    var isWatched = false
+}
+
 /// A view on a recording engine.
 @MainActor struct Screen {
     let backend = RecordingBackend()
+    let clock = TestClock()
     let session: HostingSession
     init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), @ViewBuilder _ view: @escaping () -> V) {
-        session = HostingSession(size: size, backend: backend) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
+        session = HostingSession(size: size, backend: backend, now: { [clock] in clock.time }) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
         session.update()
     }
-    var all: [RecordingBackend.Node] { backend.root!.all }
+    var all: [RecordingBackend.Node] {
+        if !clock.isWatched { settle() }
+        return backend.root!.all
+    }
+    func settle() { for _ in 0..<400 where session.isMoving { pass(0.25) } }
+    /// Lets time go by, with a frame at the end of it.
+    func pass(_ seconds: Double) {
+        clock.time += seconds
+        session.update()
+    }
+    /// Lets time go by in frames as short as an engine's.
+    func play(_ seconds: Double) { for _ in 0..<Int((seconds * 60).rounded()) { pass(1 / 60) } }
     var texts: [String] { all.compactMap { $0.attributes["value"] as? String } }
     func text(_ value: String) -> CGRect { all.first { $0.attributes["value"] as? String == value }!.place }
     /// What is filled with a color, the background of the window apart.

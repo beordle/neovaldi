@@ -57,7 +57,7 @@ import Testing
             let screen = Screen { Page(animated: animated) }
             screen.send("onTap", to: "go")
             #expect(screen.backend.animated.contains("view.translationY") == animated)
-            #expect(!screen.all.contains { $0.attributes["translationY"] != nil })
+            #expect(screen.all.allSatisfy { ($0.attributes["translationY"] as? Double ?? 0) == 0 })
         }
     }
     @Test func aTaskRunsAndIsCancelled() async throws {

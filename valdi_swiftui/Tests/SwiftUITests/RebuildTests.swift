@@ -156,6 +156,7 @@ import Testing
             }
             screen.session.update()
             if let problem = Self.whatATestMisses(screen, model) { Issue.record("Step \(step): \(problem)"); return }
+            screen.settle()
             let there = Self.describe(screen.backend.root!), wanted = Self.describe(open().backend.root!)
             if there != wanted {
                 let line = zip(there, wanted).first { $0 != $1 }

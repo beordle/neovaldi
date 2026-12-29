@@ -166,7 +166,7 @@ nonisolated public struct Path: Shape, Equatable {
     }
 
     /// Its lines, with curves in steps too short to see.
-    private var lines: [[CGPoint]] {
+    fileprivate var lines: [[CGPoint]] {
         var lines: [[CGPoint]] = [], line: [CGPoint] = []
         func close() { if line.count > 1 { lines.append(line) }; line = [] }
         for element in elements {
@@ -197,6 +197,26 @@ nonisolated public struct Path: Shape, Equatable {
         }
         close()
         return lines
+    }
+    /// The box around it.
+    var extent: CGRect? {
+        let points = lines.joined()
+        guard let first = points.first else { return nil }
+        let (left, right) = points.reduce((first.x, first.x)) { (min($0.0, $1.x), max($0.1, $1.x)) }
+        let (top, bottom) = points.reduce((first.y, first.y)) { (min($0.0, $1.y), max($0.1, $1.y)) }
+        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
+    }
+    /// Whether a point is inside: by how often its contours go round it.
+    func covers(_ point: CGPoint, isEvenOdd: Bool = false) -> Bool {
+        var turns = 0, crossings = 0
+        for line in lines {
+            for (from, to) in zip(line, line.dropFirst() + line.prefix(1)) where (from.y <= point.y) != (to.y <= point.y) {
+                guard point.x < from.x + (point.y - from.y) * (to.x - from.x) / (to.y - from.y) else { continue }
+                crossings += 1
+                turns += to.y > from.y ? 1 : -1
+            }
+        }
+        return isEvenOdd ? crossings % 2 == 1 : turns != 0
     }
     /// The dashes of a line along it. The engine ends each line round, so one that ends flat is drawn that much shorter.
     func dashed(_ stroke: StrokeStyle) -> Path {
@@ -318,7 +338,7 @@ public struct FillStyle: Equatable, Sendable {
     }
 }
 
-public protocol Shape: View, Sendable {
+nonisolated public protocol Shape: View, Animatable, Sendable {
     nonisolated func path(in rect: CGRect) -> Path
     nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize
 }
@@ -340,28 +360,47 @@ extension Shape {
     nonisolated public func rotation(_ angle: Angle, anchor: UnitPoint = .center) -> some Shape { _RotatedShape(shape: self, angle: angle, anchor: anchor) }
 }
 /// What a shape says about how its path is drawn.
-private protocol DrawnShape { var trim: (start: CGFloat, end: CGFloat)? { get }; var stroke: StrokeStyle? { get } }
+private protocol DrawnShape {
+    var trim: (start: CGFloat, end: CGFloat)? { get }
+    var stroke: StrokeStyle? { get }
+    /// Whether its path stays as it is, whatever its own data are.
+    var keepsPath: Bool { get }
+}
+extension Shape {
+    fileprivate var keepsPath: Bool { (self as? any DrawnShape)?.keepsPath ?? (AnimatableData.self == EmptyAnimatableData.self) }
+}
+extension _ShapeView: MovedByAttributes {
+    /// The radius of a box, and the width and the ends of a line, are attributes that the engine moves.
+    var isMovedByAttributes: Bool {
+        let line = stroke ?? (shape as? any DrawnShape)?.stroke
+        if let line { return line.dash.isEmpty && shape.keepsPath }
+        return shape is RoundedRectangle
+    }
+}
 struct _TrimmedShape<S: Shape>: Shape, DrawnShape {
-    let shape: S
-    let start, end: CGFloat
+    var shape: S
+    var start, end: CGFloat
     var trim: (start: CGFloat, end: CGFloat)? { (start, end) }
     var stroke: StrokeStyle? { (shape as? any DrawnShape)?.stroke }
+    var keepsPath: Bool { shape.keepsPath }
     nonisolated func path(in rect: CGRect) -> Path { shape.path(in: rect) }
     nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { shape.sizeThatFits(proposal) }
 }
 struct _StrokedShape<S: Shape>: Shape, DrawnShape {
-    let shape: S
-    let stroke: StrokeStyle?
+    var shape: S
+    var stroke: StrokeStyle?
     var trim: (start: CGFloat, end: CGFloat)? { (shape as? any DrawnShape)?.trim }
+    var keepsPath: Bool { shape.keepsPath }
     nonisolated func path(in rect: CGRect) -> Path { shape.path(in: rect) }
     nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { shape.sizeThatFits(proposal) }
 }
 struct _RotatedShape<S: Shape>: Shape, DrawnShape {
-    let shape: S
-    let angle: Angle
-    let anchor: UnitPoint
+    var shape: S
+    var angle: Angle
+    var anchor: UnitPoint
     var trim: (start: CGFloat, end: CGFloat)? { (shape as? any DrawnShape)?.trim }
     var stroke: StrokeStyle? { (shape as? any DrawnShape)?.stroke }
+    var keepsPath: Bool { false }
     nonisolated func path(in rect: CGRect) -> Path {
         let center = CGPoint(x: rect.minX + anchor.x * rect.width, y: rect.minY + anchor.y * rect.height)
         let sine = CGFloat(sin(angle.radians)), cosine = CGFloat(cos(angle.radians))
@@ -374,7 +413,7 @@ struct _RotatedShape<S: Shape>: Shape, DrawnShape {
 }
 
 public struct _ShapeView<S: Shape, Style: ShapeStyle>: View {
-    let shape: S
+    var shape: S
     let style: Style
     let stroke: StrokeStyle?
     let isEvenOdd: Bool
@@ -448,8 +487,8 @@ extension InsettableShape {
     nonisolated public func inset(by amount: CGFloat) -> some InsettableShape { _InsetShape(shape: self, amount: amount) }
 }
 struct _InsetShape<S: InsettableShape>: InsettableShape {
-    let shape: S
-    let amount: CGFloat
+    var shape: S
+    var amount: CGFloat
     nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize { shape.sizeThatFits(proposal) }
     nonisolated func path(in rect: CGRect) -> Path {
         // No further than to its middle.

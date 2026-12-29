@@ -40,7 +40,7 @@ public struct TupleView<T>: View, ManyViews {
     }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
-        SlotsNode(view, context) { view in view.views.enumerated().map { (key: AnyHashable($0), view: $1) } }
+        SlotsNode(view, context, isChanging: false) { view in view.views.enumerated().map { (key: AnyHashable($0), view: $1) } }
     }
 }
 

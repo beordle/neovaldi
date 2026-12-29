@@ -46,6 +46,12 @@ import Foundation
     var spacer: SpacerItem? { nil }
     /// The stack that this item is in lays out along `axis`: spacers and dividers follow it, also inside of a frame or a padding.
     func join(stackAlong axis: Axis) {}
+    /// The item that it stands for, where it only watches over another.
+    var bare: LayoutItem { self }
+    /// How the view that it is of comes and goes.
+    var transition: (any TransitionHolder)? { nil }
+    /// Where gestures around it are heard, if not in all of its frame.
+    var hitShape: ((CGSize) -> HitShape)? { nil }
     func tag() -> AnyHashable? { nil }
     var presentationTraits: PresentationTraits { PresentationTraits() }
     var barTraits: BarTraits { BarTraits() }
@@ -79,15 +85,38 @@ struct RenderPass {
     /// Both in the coordinates of this pass.
     var safeArea: SafeArea?
     var scroll: (places: ScrollPlaces, origin: CGPoint)?
+    /// Where in the window the coordinates of this pass begin, the scroll views in between, and the coordinate spaces around by name.
+    var origin = CGPoint.zero
+    var scrolls: [ScrollOffset] = []
+    var spaces: [AnyHashable: WindowPlace] = [:]
+    /// The element that these are put into.
+    var parent: UInt32 = 0
+    var ghosts: Ghosts?
+    /// What goes along with the change that is laid out, as far as it concerns what is here.
+    var transaction = Transaction()
+    /// What went along before each of the scopes around, for the content that they are not about.
+    var outerTransactions: [Transaction] = []
 
-    mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:],
+    /// A pass for elements that go into others by hand.
+    func fresh() -> RenderPass {
+        var pass = RenderPass()
+        (pass.parent, pass.ghosts, pass.transaction, pass.outerTransactions) = (parent, ghosts, transaction, outerTransactions)
+        (pass.origin, pass.scrolls, pass.spaces) = (origin, scrolls, spaces)
+        return pass
+    }
+    var elementTransaction: Transaction? { transaction.animation != nil || transaction.tracksVelocity ? transaction : nil }
+
+    @MainActor mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:],
                       handlers: [String: Element.Handler] = [:], entering: [String: AttributeValue] = [:], children: (inout RenderPass) -> Void = { _ in }) {
-        var inside = RenderPass()
+        var inside = fresh()
+        inside.parent = id
+        inside.origin = CGPoint(x: origin.x + frame.minX, y: origin.y + frame.minY)
         if let safeArea {
             inside.safeArea = SafeArea(inner: safeArea.inner.offsetBy(dx: -frame.minX, dy: -frame.minY), outer: safeArea.outer.offsetBy(dx: -frame.minX, dy: -frame.minY))
         }
         if let scroll { inside.scroll = (scroll.places, CGPoint(x: scroll.origin.x + frame.minX, y: scroll.origin.y + frame.minY)) }
         children(&inside)
+        ghosts?.haunt(id, &inside)
         var attributes = attributes
         attributes["position"] = .string("absolute")
         attributes["left"] = .number(frame.minX)
@@ -95,7 +124,7 @@ struct RenderPass {
         attributes["width"] = .number(max(0, frame.width))
         attributes["height"] = .number(max(0, frame.height))
         for name in handlers.keys { attributes[name] = .event }
-        elements.append(Element(id: id, elementClass: elementClass, attributes: attributes, handlers: handlers, entering: entering, children: inside.elements))
+        elements.append(Element(id: id, elementClass: elementClass, attributes: attributes, handlers: handlers, entering: entering, transaction: elementTransaction, children: inside.elements))
     }
 }
 
@@ -111,6 +140,7 @@ struct RenderPass {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { inner.render(frame, proposal, &pass) }
     override var priority: Double { inner.priority }
     override func join(stackAlong axis: Axis) { inner.join(stackAlong: axis) }
+    override var transition: (any TransitionHolder)? { inner.transition }
     override func tag() -> AnyHashable? { inner.tag() }
     override var presentationTraits: PresentationTraits { inner.presentationTraits }
     override var barTraits: BarTraits { inner.barTraits }

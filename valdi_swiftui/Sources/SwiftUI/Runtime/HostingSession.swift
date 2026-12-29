@@ -17,16 +17,19 @@ import Foundation
     private let openedURLs = OpenedURLs()
     private let makeRoot: () -> any View
 
-    public init<V: View>(size: CGSize, displayScale: CGFloat = 1, backend: any ElementBackend, @ViewBuilder root: @escaping () -> V) {
+    /// `now` counts seconds that only go forward; the views move by it.
+    public init<V: View>(size: CGSize, displayScale: CGFloat = 1, backend: any ElementBackend, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
+                         @ViewBuilder root: @escaping () -> V) {
         self.backend = backend
         self.size = size
         self.displayScale = displayScale
-        graph = ViewGraph(backend: backend)
+        graph = ViewGraph(backend: backend, now: now)
         rootElement = graph.makeElementID()
         makeRoot = root
         shownSizeClass = size.width < 600 ? .compact : .regular
         self.root = makeNode(root(), _NodeContext(graph: graph, parent: nil, environment: environment))
         item = OverlapItem(graph) { [unowned self] in self.root.items }
+        graph.session = self
     }
 
     public func resize(_ size: CGSize, safeArea: EdgeInsets = EdgeInsets(), displayScale: CGFloat? = nil) {
@@ -88,6 +91,9 @@ import Foundation
 
     /// Brings the elements up to date with the state.
     public func update() {
+        graph.clock.tick()
+        let moves = tree.moves(at: graph.clock.time)
+        if !moves.isEmpty { backend.submit(moves) }
         // An `onAppear` or `onChange` may change state in turn, and a layout may evaluate views. A view that
         // never comes to rest gets its next turn with the next frame.
         for _ in 0..<8 where graph.isDirty {
@@ -98,29 +104,48 @@ import Foundation
             }
             if graph.needsLayout { layout() }
             graph.runAfterUpdate()
+            if !graph.isDirty { graph.didUpdate() }
         }
+        graph.didUpdate()
+        if tree.isMoving { graph.clock.follow(tree) }
+        if let due = tree.due { graph.clock.call(tree, at: due) {} }
+        graph.clock.plan()
         if graph.isDirty { backend.requestUpdate() }
     }
+    /// Whether something is on its way that will arrive.
+    var isMoving: Bool { graph.clock.isMoving || !graph.ghosts.isEmpty || graph.isDirty || tree.due != nil }
 
     private func layout() {
         let area = CGRect(x: safeArea.leading, y: safeArea.top, width: max(0, size.width - safeArea.leading - safeArea.trailing),
                           height: max(0, size.height - safeArea.top - safeArea.bottom))
         let proposal = ProposedViewSize(area.size), content = item.measure(proposal)
         let background: Color = (item.presentationTraits.colorScheme ?? colorScheme) == .dark ? .black : .white
-        var pass = RenderPass()
-        pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
-        pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)]) {
-            item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
-            for item in graph.presented {
-                // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
-                for index in $0.elements.indices { $0.elements[index].attributes["accessibilityNavigation"] = .string("ignored") }
-                item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0)
+        func render() -> RenderPass {
+            var pass = RenderPass()
+            (pass.ghosts, pass.transaction) = (graph.ghosts, graph.transaction)
+            pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
+            pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)]) {
+                item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
+                for item in graph.presented {
+                    // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
+                    for index in $0.elements.indices { $0.elements[index].attributes["accessibilityNavigation"] = .string("ignored") }
+                    item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0)
+                }
             }
+            return pass
         }
+        var pass = render()
+        // A view that takes its place from one that is placed after it is placed again.
+        for _ in 0..<3 where graph.matches.isStale() { pass = render() }
+        let number = graph.transactionNumber
         graph.didLayout()
-        let edits = tree.edits(to: pass.elements[0], animation: graph.animation)
-        graph.animation = nil
+        let edits = tree.edits(to: pass.elements[0], environment, at: graph.clock.time)
         if !edits.isEmpty { backend.submit(edits) }
+        graph.ghosts.forgetUnseen(number)
+        // What came with a transition is there now as it looks before it, and goes to its place from there.
+        let arrivals = graph.ghosts.takeArrivals().filter { $0.node.isMounted }
+        if !arrivals.isEmpty { graph.layoutAgain(for: Transaction()) }
+        arrivals.forEach { $0.action() }
     }
 
     /// An element's callback was called, with its arguments as a JSON array.

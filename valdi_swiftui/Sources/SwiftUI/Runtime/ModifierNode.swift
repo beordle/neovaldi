@@ -32,11 +32,14 @@ extension View {
 }
 
 /// What a modifier's body calls its content: the view it was put on, wherever the body puts it.
-public struct _ViewModifier_Content<Modifier: ViewModifier>: View {
+public struct _ViewModifier_Content<Modifier: ViewModifier>: View, Equatable {
     let view: any View
+    /// Which value of the view it is: a modifier that changes leaves its content as it is.
+    let stamp: Int
     public var body: Never { fatalError() }
+    nonisolated public static func == (a: Self, b: Self) -> Bool { a.stamp == b.stamp }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
-        SlotsNode(view, context) { [(key: 0, view: $0.view)] }
+        SlotsNode(view, context, isChanging: false) { [(key: 0, view: $0.view)] }
     }
 }
 
@@ -52,7 +55,7 @@ private final class BodyModifierNode<V: View, M: ViewModifier>: _TypedNode<Modif
     override var children: [_ViewNode] { child.map { [$0] } ?? [] }
     override func evaluate() {
         properties.install(in: &view.modifier, of: self)
-        let body = view.modifier.body(content: _ViewModifier_Content(view: view.content))
+        let body = view.modifier.body(content: _ViewModifier_Content(view: view.content, stamp: stamp))
         if let child { child.update(body, environment) } else {
             child = M.Body._makeNode(body, _NodeContext(graph: graph, parent: self, environment: environment))
         }
@@ -168,6 +171,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
     private var node: _ViewNode?
     private var overlap: OverlapItem?
     func item(_ view: any View, _ alignment: Alignment, _ owner: _ViewNode) -> LayoutItem {
+        if let overlap, owner.isLeaving { return overlap }
         if let node, node.update(any: view, owner.environment) {} else {
             node?.unmount()
             node = makeNode(view, _NodeContext(graph: owner.graph, parent: owner, environment: owner.environment))

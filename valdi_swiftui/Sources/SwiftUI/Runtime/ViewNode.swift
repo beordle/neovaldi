@@ -19,6 +19,20 @@ import Foundation
     let depth: Int
     var environment: EnvironmentValues
     private(set) var isMounted = true
+    /// Whether the view is gone, and is only still seen.
+    final var leaves = false
+    /// Whether what is in it is on its way out, or not, whatever is around it. None where that says it.
+    var isGone: Bool? { leaves ? true : nil }
+    /// Nothing changes any more what is on its way out: the state that it shows may be there no longer.
+    final var isLeaving: Bool {
+        guard !graph.ghosts.isEmpty else { return false }
+        var node = Optional(self)
+        while let there = node {
+            if let isGone = there.isGone { return isGone }
+            node = there.parent
+        }
+        return false
+    }
 
     init(_ context: _NodeContext) {
         graph = context.graph
@@ -42,6 +56,8 @@ import Foundation
         isMounted = false
         children.forEach { $0.unmount() }
     }
+    /// What a node of a scope changes about what goes along with a change; the root has what the change itself said.
+    func scoped(_ outer: Transaction) -> Transaction { outer }
 }
 
 @MainActor open class _TypedNode<V: View>: _ViewNode {
@@ -50,14 +66,35 @@ import Foundation
     init(_ view: V, _ context: _NodeContext) {
         self.view = view
         super.init(context)
+        stamp = graph.makeStamp()
     }
 
+    /// How it gets to a new value of its data, if it is one that can be animated. Looked for with the first change.
+    private var motion: ViewMotion<V>??
+    /// Another one for each view that it was given.
+    private(set) var stamp = 0
+
     final func update(_ view: V, _ environment: EnvironmentValues) {
+        // One that is on its way out is what it was: what it showed may be there no more.
+        guard !isLeaving else { return }
         // A view that is what it was, where nothing around it changed, shows what it did.
-        if environment.isSame(as: self.environment), isSameValue(view, self.view) { return }
+        if environment.isSame(as: self.environment), isSameValue(view, motion??.wanted ?? self.view) { return }
+        if motion == nil { motion = .some(ViewMotion<V>.make(graph)) }
+        var view = view
+        motion??.take(&view, after: self.view, self)
+        stamp = graph.makeStamp()
         self.view = view
         self.environment = environment
         graph.evaluate(self)
+    }
+    /// The same view in another moment of an animation.
+    final func show(_ view: V) {
+        self.view = view
+        graph.reevaluate(self)
+    }
+    override func unmount() {
+        super.unmount()
+        motion??.stop()
     }
 
     final override func update(any view: any View, _ environment: EnvironmentValues) -> Bool {
@@ -105,40 +142,6 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     }
 }
 
-/// Children that are told apart by their place: a tuple's, a branch's, an erased view's.
-final class SlotsNode<V: View>: _TypedNode<V> {
-    private var slots: [(key: AnyHashable, node: _ViewNode)] = []
-    private let read: (V) -> [(key: AnyHashable, view: any View)]
-
-    init(_ view: V, _ context: _NodeContext, read: @escaping (V) -> [(key: AnyHashable, view: any View)]) {
-        self.read = read
-        super.init(view, context)
-        graph.evaluate(self)
-    }
-
-    override var items: [LayoutItem] { slots.flatMap(\.node.items) }
-    override var children: [_ViewNode] { slots.map(\.node) }
-
-    override func evaluate() {
-        var kept: [AnyHashable: _ViewNode] = [:]
-        for slot in slots { kept[slot.key] = slot.node }
-        var next: [(key: AnyHashable, node: _ViewNode)] = []
-        for (key, view) in read(view) {
-            // Two of the same identity: the second has no node of its own to keep, and is made anew.
-            if let node = kept.removeValue(forKey: key) {
-                if node.update(any: view, environment) {
-                    next.append((key, node))
-                    continue
-                }
-                node.unmount()
-            }
-            next.append((key, makeNode(view, _NodeContext(graph: graph, parent: self, environment: environment))))
-        }
-        kept.values.forEach { $0.unmount() }
-        slots = next
-    }
-}
-
 @MainActor func makeNode<V: View>(_ view: V, _ context: _NodeContext) -> _ViewNode { V._makeNode(view, context) }
 
 /// Everything of one root view.
@@ -148,8 +151,22 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     /// Bumped by whatever can change a size or a place; what was measured before is not used after.
     private(set) var layoutGeneration = 1
     private(set) var needsLayout = true
+    /// What goes along with the changes since the last update.
+    private(set) var transaction = Transaction()
+    /// Whether anything changed at all, and not only the moment of an animation.
+    private(set) var hasChange = false
+    /// Counts the updates that `transaction` is for, one after the other.
+    private(set) var transactionNumber = 1
     /// How what changed since the last update moves to its new place.
-    var animation: Animation?
+    var animation: Animation? {
+        get { transaction.animation }
+        set { if !transaction.disablesAnimations { transaction.animation = newValue } }
+    }
+    private var awaited: [AnimationCompletion] = []
+    let clock: MotionClock
+    /// The views that are gone and yet to be seen.
+    let ghosts = Ghosts()
+    let matches = Matches()
     /// What is shown over the window, the latest last.
     var presented: [PresentedItem] = []
     var isWindowCovered: Bool {
@@ -163,7 +180,16 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     /// The nodes whose evaluation is running: what they read is what they depend on.
     static var evaluating: [_ViewNode] = []
 
-    init(backend: any ElementBackend) { self.backend = backend }
+    init(backend: any ElementBackend, now: @escaping () -> Double) {
+        self.backend = backend
+        clock = MotionClock(now: now) { [unowned backend] in backend.requestUpdate() }
+    }
+
+    private var lastStamp = 0
+    func makeStamp() -> Int {
+        lastStamp += 1
+        return lastStamp
+    }
 
     func makeElementID() -> UInt32 {
         lastElement += 1
@@ -188,10 +214,41 @@ final class SlotsNode<V: View>: _TypedNode<V> {
 
     func invalidate(_ node: _ViewNode) {
         guard node.isMounted else { return }
-        if let animation = Transaction.current.animation { self.animation = animation }
+        if node.isLeaving { return missed.append(node) }
+        take(Transaction.current)
+        hasChange = true
+        dirty[ObjectIdentifier(node)] = node
+        Self.changed[ObjectIdentifier(self)] = self
+        backend.requestUpdate()
+    }
+    /// For the next moment of an animation, which is no change that would be animated itself.
+    func reevaluate(_ node: _ViewNode) {
+        guard node.isMounted else { return }
         dirty[ObjectIdentifier(node)] = node
         backend.requestUpdate()
     }
+    /// Those with changes that are not shown yet.
+    static var changed: [ObjectIdentifier: ViewGraph] = [:]
+    /// A view that is to be evaluated anyway does not say so again when more of what it shows changes.
+    static func changesMayContain(_ transaction: Transaction) {
+        changed = changed.filter { $0.value.session != nil }
+        for graph in changed.values { graph.take(transaction) }
+    }
+    /// The window that it is of, for as long as there is one.
+    weak var session: HostingSession?
+    func take(_ transaction: Transaction) {
+        self.transaction.merge(transaction)
+        wait(for: transaction.completions)
+    }
+    /// Lets an action wait for the animations that this update starts.
+    func wait(for completions: [AnimationCompletion]) {
+        for completion in completions where !completion.isAwaited {
+            completion.isAwaited = true
+            awaited.append(completion)
+        }
+    }
+    /// What goes along with the current change at one place: scopes around it may have changed it.
+    func transaction(for node: _ViewNode) -> Transaction { node.parent.map { $0.scoped(transaction(for: $0)) } ?? transaction }
 
     func invalidateLayout() {
         layoutGeneration += 1
@@ -205,7 +262,24 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         backend.requestUpdate()
     }
 
-    func didLayout() { needsLayout = false }
+    func didLayout() {
+        needsLayout = false
+        transaction = Transaction()
+        hasChange = false
+        transactionNumber += 1
+    }
+    /// Another layout for the same change: what has just come is now to move to its place.
+    func layoutAgain(for transaction: Transaction) {
+        self.transaction = transaction
+        hasChange = true
+        invalidateLayout()
+    }
+    /// All animations of this update have begun.
+    func didUpdate() {
+        let awaited = awaited
+        self.awaited = []
+        awaited.forEach { $0.close() }
+    }
 
     /// Runs an action that may change state once the views show what they were told.
     func afterUpdate(_ action: @escaping () -> Void) { afterUpdate.append(action) }
@@ -216,8 +290,18 @@ final class SlotsNode<V: View>: _TypedNode<V> {
         // From the root down: a parent's evaluation usually takes its children along.
         while let node = dirty.values.min(by: { $0.depth < $1.depth }) {
             dirty[ObjectIdentifier(node)] = nil
-            if node.isMounted { evaluate(node) }
+            guard node.isMounted else { continue }
+            if node.isLeaving { missed.append(node) } else { evaluate(node) }
         }
+        Self.changed[ObjectIdentifier(self)] = nil
+        if ghosts.isEmpty { missed = [] }
+    }
+    /// What changed about views while they were on their way out, in case they come back.
+    private var missed: [_ViewNode] = []
+    func catchUp() {
+        let missed = missed
+        self.missed = []
+        missed.forEach(invalidate)
     }
 
     func runAfterUpdate() {

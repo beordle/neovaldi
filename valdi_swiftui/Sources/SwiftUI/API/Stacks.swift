@@ -258,7 +258,7 @@ public struct GeometryReader<Content: View>: View {
         }
     }
     private func contentItems(_ size: CGSize) -> [LayoutItem] {
-        if size != self.size {
+        if size != self.size, !isLeaving {
             self.size = size
             graph.evaluate(self)
         }

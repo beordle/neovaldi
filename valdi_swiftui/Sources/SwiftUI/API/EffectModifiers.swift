@@ -4,7 +4,7 @@ import Foundation
 struct EffectModifier: PrimitiveModifier, Equatable {
     /// What is done, in numbers and names that hold for every size.
     enum Effect: Equatable {
-        case opacity(Double), scale(CGSize, UnitPoint), rotation(Angle, UnitPoint), hidden, zIndex(Double), noTouches
+        case opacity(Double), scale(CGSize, UnitPoint), rotation(Angle, UnitPoint), hidden, zIndex(Double), touches(Bool)
         case clip(corner: CGFloat?), shadow(Color, radius: CGFloat, x: CGFloat, y: CGFloat)
         case accessibility([String: AttributeValue]), accessibilityGroup(AccessibilityChildBehavior)
     }
@@ -12,6 +12,7 @@ struct EffectModifier: PrimitiveModifier, Equatable {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { EffectItem(self, inner, node) }
 }
 @MainActor private final class EffectItem: ModifierItem<EffectModifier> {
+    override var hitShape: ((CGSize) -> HitShape)? { inner.hitShape }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         // The engine turns and scales about the middle; about another point, that is a shift more.
         func shift(_ anchor: UnitPoint, _ x: CGFloat, _ y: CGFloat) -> [String: AttributeValue] {
@@ -21,7 +22,7 @@ struct EffectModifier: PrimitiveModifier, Equatable {
         switch modifier.effect {
         case .opacity(let value): wrap(frame, proposal, &pass, ["opacity": .number(value)])
         case .hidden: wrap(frame, proposal, &pass, ["opacity": .number(0), "touchEnabled": .bool(false)])
-        case .noTouches: wrap(frame, proposal, &pass, ["touchEnabled": .bool(false)])
+        case .touches(let areEnabled): wrap(frame, proposal, &pass, ["touchEnabled": .bool(areEnabled)])
         case .zIndex(let value): wrap(frame, proposal, &pass, ["zIndex": .number(value)])
         case .scale(let scale, let anchor):
             var attributes = shift(anchor, (anchor.x - 0.5) * frame.width * (1 - scale.width), (anchor.y - 0.5) * frame.height * (1 - scale.height))
@@ -116,23 +117,11 @@ struct ChangeModifier<Value: Equatable>: PrimitiveModifier {
     }
 }
 
-/// Animates what changes together with a value.
-struct AnimationModifier<Value: Equatable>: PrimitiveModifier {
-    var hasItem: Bool { false }
-    let animation: Animation?
-    let value: Value
-    func changed(from old: Self, _ graph: ViewGraph) {
-        if old.value != value, let animation { graph.animation = animation }
-    }
-}
-
 extension View {
     nonisolated public func opacity(_ opacity: Double) -> some View { modifier(EffectModifier(effect: .opacity(opacity))) }
     nonisolated public func hidden() -> some View { modifier(EffectModifier(effect: .hidden)) }
     nonisolated public func zIndex(_ value: Double) -> some View { modifier(EffectModifier(effect: .zIndex(value))) }
-    @ViewBuilder nonisolated public func allowsHitTesting(_ enabled: Bool) -> some View {
-        if enabled { self } else { modifier(EffectModifier(effect: .noTouches)) }
-    }
+    nonisolated public func allowsHitTesting(_ enabled: Bool) -> some View { modifier(EffectModifier(effect: .touches(enabled))) }
     nonisolated public func scaleEffect(_ s: CGFloat, anchor: UnitPoint = .center) -> some View { scaleEffect(CGSize(width: s, height: s), anchor: anchor) }
     nonisolated public func scaleEffect(_ scale: CGSize, anchor: UnitPoint = .center) -> some View { modifier(EffectModifier(effect: .scale(scale, anchor))) }
     nonisolated public func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some View { scaleEffect(CGSize(width: x, height: y), anchor: anchor) }
@@ -158,8 +147,6 @@ extension View {
     nonisolated public func accessibilityAddTraits(_ traits: AccessibilityTraits) -> some View { accessibility(traits.attributes) }
     /// Whether what is in the view is read as one, one by one, or not at all.
     nonisolated public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { modifier(EffectModifier(effect: .accessibilityGroup(children))) }
-    /// A gesture here always takes the whole frame of its view.
-    nonisolated public func contentShape<S: Shape>(_ shape: S, eoFill: Bool = false) -> some View { self }
     nonisolated func accessibility(_ attributes: [String: AttributeValue]) -> some View { modifier(EffectModifier(effect: .accessibility(attributes))) }
 
     nonisolated public func environment<V>(_ keyPath: WritableKeyPath<EnvironmentValues, V>, _ value: V) -> some View {
@@ -203,8 +190,5 @@ extension View {
     }
     nonisolated public func onChange<V: Equatable>(of value: V, initial: Bool = false, _ action: @escaping () -> Void) -> some View {
         onChange(of: value, initial: initial) { _, _ in action() }
-    }
-    nonisolated public func animation<V: Equatable>(_ animation: Animation?, value: V) -> some View {
-        modifier(AnimationModifier(animation: animation, value: value))
     }
 }

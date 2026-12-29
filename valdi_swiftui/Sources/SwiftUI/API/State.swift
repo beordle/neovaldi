@@ -71,7 +71,7 @@ struct UncheckedBox<Value>: @unchecked Sendable {
     public var wrappedValue: Value {
         get { read() }
         nonmutating set {
-            if transaction.animation != nil { withTransaction(transaction) { write(newValue, transaction) } } else { write(newValue, transaction) }
+            if transaction.isSet { withTransaction(transaction) { write(newValue, transaction) } } else { write(newValue, transaction) }
         }
     }
     public var projectedValue: Binding<Value> { self }

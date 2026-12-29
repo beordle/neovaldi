@@ -246,7 +246,7 @@ private struct AlertActions<Content: View>: ContainerView {
         }
         func walk(_ items: [LayoutItem]) {
             for item in items {
-                if item is DividerItem { isApart = true } else if let section = item as? SectionItem {
+                if item.bare is DividerItem { isApart = true } else if let section = item.bare as? SectionItem {
                     let (title, rows, note) = section.read()
                     isApart = true
                     title.forEach { add($0, .title($0)) }
@@ -254,7 +254,7 @@ private struct AlertActions<Content: View>: ContainerView {
                     note.forEach { add($0, .title($0)) }
                     isApart = true
                 } else {
-                    let isGroup = item is any MenuGroup
+                    let isGroup = item.bare is any MenuGroup
                     if isGroup { isApart = true }
                     add(item, .row(item))
                     if isGroup { isApart = true }

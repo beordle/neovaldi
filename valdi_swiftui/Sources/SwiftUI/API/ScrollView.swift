@@ -20,6 +20,7 @@ public struct ScrollView<Content: View>: ContainerView {
         super.init(node.graph)
     }
     private let places = ScrollPlaces()
+    private let offset = ScrollOffset()
     private var wanted: CGPoint?, isNudged = false
     /// How far before its content what it scrolls begins, beside the safe area.
     private var lead = CGPoint.zero
@@ -51,8 +52,11 @@ public struct ScrollView<Content: View>: ContainerView {
         let trail = CGSize(width: whole.maxX - frame.maxX, height: whole.maxY - frame.maxY)
         places.places = [:]
         // In the flow, not absolute: the engine takes the size of what scrolls from it.
-        var document = RenderPass()
+        var document = pass.fresh()
         document.scroll = (places, .zero)
+        document.origin = CGPoint(x: pass.origin.x + whole.minX, y: pass.origin.y + whole.minY)
+        document.scrolls.append(offset)
+        offset.isAsked = false
         document.add(elementID("document"), "view", CGRect(origin: .zero, size: CGSize(width: max(size.width, node.view.axes.contains(.horizontal) ? 0 : frame.width) + lead.x + trail.width, height: size.height + trail.height))) {
             content.render(CGRect(origin: lead, size: size), offered, &$0)
         }
@@ -73,7 +77,7 @@ public struct ScrollView<Content: View>: ContainerView {
                 attributes["contentOffsetAnimated"] = .bool(isAnimated)
             }
         }
-        pass.add(elementID("scroll"), "scroll", whole, attributes) { $0.elements = document.elements }
+        pass.add(elementID("scroll"), "scroll", whole, attributes, handlers: offset.isAsked ? ["onScroll": { [offset] in offset.offset = $0.location }] : [:]) { $0.elements = document.elements }
     }
 
     private var isAnimated = false
