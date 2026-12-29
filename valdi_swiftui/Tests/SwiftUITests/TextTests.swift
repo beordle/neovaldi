@@ -41,6 +41,9 @@ import Testing
         let own = Screen { Text("[go](app://x)").environment(\.openURL, OpenURLAction { opened.append($0); return .handled }) }
         own.send("onTap", to: "go")
         #expect(opened.map(\.absoluteString) == ["app://x"] && own.backend.openedURLs.isEmpty)
+        let other = Screen { Text("[go](app://x)").environment(\.openURL, OpenURLAction { _ in .systemAction(URL(string: "https://c.d")!) }) }
+        other.send("onTap", to: "go")
+        #expect(other.backend.openedURLs.map(\.absoluteString) == ["https://c.d"])
         #expect(Screen { Text(verbatim: "**B**") }.texts == ["**B**"])
         #expect(Screen { Text(name) }.texts == ["**x**"])
     }

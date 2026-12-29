@@ -235,6 +235,66 @@ extension FocusedValues {
         #expect(Screen { WindowGroup(for: Int.self, content: { Text(verbatim: "\($0.wrappedValue)") }, defaultValue: { 4 })._root() }.texts == ["4"])
     }
 
+    @Test func whatTheUserAsksOfTheSystemReachesTheViews() {
+        struct Page: View {
+            @Environment(\.accessibilityReduceMotion) var isStill
+            @Environment(\.colorSchemeContrast) var contrast
+            @Environment(\.supportsMultipleWindows) var hasWindows
+            var body: some View { Text(verbatim: "\(isStill) \(contrast) \(hasWindows)") }
+        }
+        let screen = Screen { Page() }
+        #expect(screen.texts == ["false standard false"])
+        var wishes = HostPreferences()
+        (wishes.reducesMotion, wishes.increasesContrast) = (true, true)
+        screen.session.setPreferences(wishes)
+        screen.session.update()
+        #expect(screen.texts == ["true increased false"])
+    }
+    @Test func theChangesOfOneEventAreTakenBackTogether() {
+        final class Numbers { var all: [Int] = [] }
+        struct Page: View {
+            let numbers: Numbers
+            @Environment(\.undoManager) var undoManager
+            @State var turn = 0
+            func add(_ number: Int) {
+                numbers.all.append(number)
+                undoManager?.registerUndo(withTarget: numbers) { _ in remove() }
+                turn += 1
+            }
+            func remove() {
+                let last = numbers.all.removeLast()
+                undoManager?.registerUndo(withTarget: numbers) { _ in add(last) }
+                turn += 1
+            }
+            var body: some View {
+                VStack {
+                    Text(verbatim: "\(turn > 0 ? "" : "")\(numbers.all) \(undoManager?.undoActionName ?? "")")
+                    Button("two") { add(1); add(2); undoManager?.setActionName("pair") }
+                    Button("undo") { undoManager?.undo() }
+                    Button("redo") { undoManager?.redo() }
+                }
+            }
+        }
+        let screen = Screen { Page(numbers: Numbers()) }
+        screen.send("onTap", to: "two")
+        screen.send("onTap", to: "two")
+        #expect(screen.texts[0] == "[1, 2, 1, 2] pair")
+        screen.send("onTap", to: "undo")
+        #expect(screen.texts[0] == "[1, 2] pair")
+        screen.send("onTap", to: "undo")
+        #expect(screen.texts[0] == "[] ")
+        screen.send("onTap", to: "redo")
+        screen.send("onTap", to: "redo")
+        #expect(screen.texts[0] == "[1, 2, 1, 2] pair")
+        let manager = UndoManager()
+        manager.levelsOfUndo = 1
+        let numbers = Numbers()
+        for _ in 0..<2 { manager.registerUndo(withTarget: numbers) { $0.all.append(0) }; manager.endEvent() }
+        #expect(manager.undoCount == 1 && !manager.canRedo)
+        manager.removeAllActions(withTarget: numbers)
+        #expect(!manager.canUndo)
+    }
+
     // MARK: Controllers
 
     final class Controller: UIViewController {

@@ -14,7 +14,9 @@ import Foundation
     private var displayScale: CGFloat
     private var colorScheme = ColorScheme.light
     private var scenePhase = ScenePhase.active
+    private var preferences = HostPreferences()
     private let openedURLs = OpenedURLs()
+    private let undoManager = UndoManager()
     private let makeRoot: () -> any View
 
     public init<V: View>(size: CGSize, displayScale: CGFloat = 1, backend: any ElementBackend, @ViewBuilder root: @escaping () -> V) {
@@ -49,6 +51,13 @@ import Foundation
         updateEnvironment()
     }
 
+    /// What the user asked of the whole system.
+    public func setPreferences(_ preferences: HostPreferences) {
+        guard preferences != self.preferences else { return }
+        self.preferences = preferences
+        updateEnvironment()
+    }
+
     /// Whether the app is in front of the user.
     public func setActive(_ isActive: Bool) {
         let phase = isActive ? ScenePhase.active : .background
@@ -72,7 +81,9 @@ import Foundation
         environment.scenePhase = scenePhase
         environment.horizontalSizeClass = sizeClass
         environment.displayScale = displayScale
+        environment.preferences = preferences
         environment.openedURLs = openedURLs
+        environment.undoManager = undoManager
         environment.isTintDimmed = isTintDimmed
         environment.files = FileAccess(backend: backend)
         environment.openURL = OpenURLAction { [unowned backend] url in
@@ -90,6 +101,7 @@ import Foundation
 
     /// Brings the elements up to date with the state.
     public func update() {
+        undoManager.endEvent()
         // An `onAppear` or `onChange` may change state in turn, and a layout may evaluate views. A view that
         // never comes to rest gets its next turn with the next frame.
         for _ in 0..<8 where graph.isDirty {

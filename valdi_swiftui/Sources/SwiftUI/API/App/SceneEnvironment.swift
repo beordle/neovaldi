@@ -41,7 +41,15 @@ struct TupleScene: Scene {
     public func callAsFunction<D: Codable & Hashable>(value: D) { refuse() }
     public func callAsFunction<D: Codable & Hashable>(id: String, value: D) { refuse() }
 }
+/// Closes a window of the app. The last one stays, so there is nothing to do where the app has only one.
+@MainActor @preconcurrency public struct DismissWindowAction {
+    public func callAsFunction() {}
+    public func callAsFunction(id: String) {}
+    public func callAsFunction<D: Codable & Hashable>(id: String, value: D) {}
+    public func callAsFunction<D: Codable & Hashable>(value: D) {}
+}
 extension EnvironmentValues {
+    public var dismissWindow: DismissWindowAction { MainActor.assumeIsolated { DismissWindowAction() } }
     public var openWindow: OpenWindowAction { MainActor.assumeIsolated { OpenWindowAction() } }
     public var supportsMultipleWindows: Bool { false }
 }
