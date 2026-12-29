@@ -30,7 +30,8 @@ let package = Package(
         // Scenes of nodes in three dimensions.
         .target(name: "SceneKit", dependencies: ["UIKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
         // SwiftUI's declarations with a runtime behind them. Knows of the engine only as an `ElementBackend`.
-        .target(name: "SwiftUI", dependencies: ["Combine", "UIKit", "UniformTypeIdentifiers"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .target(name: "SwiftUI", dependencies: ["Combine", "UIKit", "UniformTypeIdentifiers", .product(name: "FoundationNetworking", package: "web_system", condition: .when(platforms: [.wasi]))],
+                swiftSettings: [.swiftLanguageMode(.v5)]),
         // The engine's side as C functions: imports of the page on the web, symbols of the engine elsewhere.
         .target(name: "CNeoValdi"),
         .target(name: "NeoValdiHost", dependencies: ["SwiftUI", "CNeoValdi", .product(name: "WebTasks", package: "web_system", condition: .when(platforms: [.wasi]))],

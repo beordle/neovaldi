@@ -104,29 +104,3 @@ public protocol Transferable { var _shared: _SharedItem { get } }
 public enum _SharedItem { case file(URL), link(URL), text(String) }
 extension URL: Transferable { public var _shared: _SharedItem { isFileURL ? .file(self) : .link(self) } }
 extension String: Transferable { public var _shared: _SharedItem { .text(self) } }
-
-/// A file goes to the system's share sheet, a link is opened, a text becomes a file.
-public struct ShareLink<Label: View>: View {
-    nonisolated(unsafe) let item: any Transferable
-    nonisolated(unsafe) let label: Label
-    @Environment(\.files) private var files
-    @Environment(\.openURL) private var openURL
-    nonisolated public init<I: Transferable>(item: I, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) {
-        self.item = item
-        self.label = label()
-    }
-    public var body: some View {
-        Button {
-            switch item._shared {
-            case .file(let file): files?.backend.handOver(file, shares: true)
-            case .link(let link): openURL(link)
-            case .text(let text): _ = try? files?.save(Data(text.utf8), "text.txt")
-            }
-        } label: { label }
-    }
-}
-extension ShareLink where Label == SwiftUI.Label<Text, Image> {
-    nonisolated public init<S: StringProtocol, I: Transferable>(_ title: S, item: I, subject: Text? = nil, message: Text? = nil) {
-        self.init(item: item, subject: subject, message: message) { SwiftUI.Label(title, systemImage: "square.and.arrow.up") }
-    }
-}

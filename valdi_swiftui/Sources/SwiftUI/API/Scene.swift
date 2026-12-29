@@ -49,22 +49,6 @@ private struct OpenURLListener: ViewModifier {
 }
 extension View { nonisolated public func onOpenURL(perform action: @escaping (URL) -> Void) -> some View { modifier(OpenURLListener(action: action)) } }
 
-public struct Link<Label: View>: View {
-    let destination: URL
-    nonisolated(unsafe) let label: Label
-    @Environment(\.openURL) private var openURL
-    nonisolated public init(destination: URL, @ViewBuilder label: () -> Label) {
-        self.destination = destination
-        self.label = label()
-    }
-    public var body: some View { Button { openURL(destination) } label: { label }.accessibility(["accessibilityCategory": .string("link")]) }
-}
-extension Link where Label == Text {
-    nonisolated public init(_ titleKey: LocalizedStringKey, destination: URL) { self.init(destination: destination) { Text(titleKey) } }
-    @_disfavoredOverload
-    nonisolated public init<S: StringProtocol>(_ title: S, destination: URL) { self.init(destination: destination) { Text(title) } }
-}
-
 /// Is not evaluated again while its view equals what it was.
 public struct EquatableView<Content: View & Equatable>: View {
     public nonisolated(unsafe) var content: Content

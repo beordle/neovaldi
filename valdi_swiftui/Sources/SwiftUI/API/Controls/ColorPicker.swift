@@ -6,14 +6,13 @@ public struct ColorPicker<Label: View>: View {
     let supportsOpacity: Bool
     nonisolated(unsafe) let label: Label
     @State private var isOpen = false
-    @Environment(\.labelsAreHidden) private var labelsAreHidden
     @Environment(\.isEnabled) private var isEnabled
     nonisolated public init(selection: Binding<Color>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) {
         self.selection = selection
         self.supportsOpacity = supportsOpacity
         self.label = label()
     }
-    public var body: some View { if labelsAreHidden { swatch } else { HStack { label; Spacer(); swatch } } }
+    @MainActor @preconcurrency public var body: some View { LabeledControl(label: label) { swatch } }
     private var swatch: some View {
         Button { isOpen = true } label: {
             Circle().fill(selection.wrappedValue).padding(4).overlay { Ring().fill(AngularGradient(colors: Hue.colors, center: .center), style: FillStyle(eoFill: true)) }.frame(width: 28, height: 28)
@@ -22,7 +21,25 @@ public struct ColorPicker<Label: View>: View {
         .sheet(isPresented: $isOpen) { ColorSheet(selection: selection, supportsOpacity: supportsOpacity).presentationDetents([.height(supportsOpacity ? 380 : 320)]) }
     }
 }
+extension ColorPicker {
+    nonisolated public init(selection: Binding<CGColor>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) {
+        self.init(selection: Binding<Color>(get: {
+            let parts = selection.wrappedValue.components ?? [0, 0, 0, 1]
+            return Color(.sRGB, red: Double(parts[0]), green: Double(parts[1]), blue: Double(parts[2]), opacity: Double(parts[3]))
+        }, set: {
+            let color = $0.resolved(in: EnvironmentValues())
+            selection.wrappedValue = CGColor(red: CGFloat(color.red), green: CGFloat(color.green), blue: CGFloat(color.blue), alpha: CGFloat(color.opacity))
+        }), supportsOpacity: supportsOpacity, label: label)
+    }
+}
 extension ColorPicker where Label == Text {
+    nonisolated public init(_ titleKey: LocalizedStringKey, selection: Binding<CGColor>, supportsOpacity: Bool = true) {
+        self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(titleKey) }
+    }
+    @_disfavoredOverload
+    nonisolated public init<S: StringProtocol>(_ title: S, selection: Binding<CGColor>, supportsOpacity: Bool = true) {
+        self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(title) }
+    }
     nonisolated public init(_ titleKey: LocalizedStringKey, selection: Binding<Color>, supportsOpacity: Bool = true) {
         self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(titleKey) }
     }

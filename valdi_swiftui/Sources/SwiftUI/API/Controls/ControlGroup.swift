@@ -159,7 +159,7 @@ private struct TileLabelStyle: LabelStyle {
     let showsTitle: Bool
     func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 6) {
-            configuration.icon.font(.system(size: 20))
+            configuration.icon.font(.system(size: 20)).frame(height: 24)
             if showsTitle { configuration.title.font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.7) }
         }
     }
