@@ -49,7 +49,7 @@ let package = Package(
         // UI tests of an app on its web page, where Apple's XCUITest does not exist. Runs beside the browser, not in it.
         .target(name: "XCUITest", swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "XCUITestTests", dependencies: ["XCUITest"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "SwiftUITests", dependencies: ["SwiftUI", "Specimens"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SceneKitTests", dependencies: ["SceneKit"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

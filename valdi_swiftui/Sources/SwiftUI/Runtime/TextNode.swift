@@ -285,7 +285,13 @@ import Foundation
         var room = frame
         room.size.width = measure(fragment.text, font.attribute, nil, 1, setter.spacing(fragment.piece)).size.width
         let first = pass.elements.count
-        drawText(attributes, piece.style, room, &pass, purpose: " \(place)")
+        if font.stretch == 1 { drawText(attributes, piece.style, room, &pass, purpose: " \(place)") } else {
+            // Its middle stays where it is.
+            let middle = room.minX + room.width * font.stretch / 2
+            pass.add(elementID("stretched \(place)"), "view", CGRect(x: middle - room.width / 2, y: room.minY, width: room.width, height: room.height), ["scaleX": .number(Double(font.stretch))]) {
+                drawText(attributes, piece.style, CGRect(origin: .zero, size: room.size), &$0, purpose: " \(place)")
+            }
+        }
         guard let link = piece.link, let label = pass.elements[first...].firstIndex(where: { $0.attributes["accessibilityNavigation"] != .string("ignored") }) else {
             for index in pass.elements.indices[first...] { pass.elements[index].attributes["accessibilityNavigation"] = .string("ignored") }
             return

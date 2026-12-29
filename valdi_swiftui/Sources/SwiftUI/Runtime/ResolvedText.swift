@@ -34,7 +34,7 @@ struct ResolvedText {
     /// The one way that all of it is drawn, if there is one: then the engine lays it out.
     var isUniform: Bool {
         guard let first = pieces.first else { return true }
-        guard pieces.count == 1, images.isEmpty, first.link == nil, first.background == nil, first.baselineOffset == 0, first.underline == nil || first.strikethrough == nil else { return false }
+        guard pieces.count == 1, images.isEmpty, first.link == nil, first.background == nil, first.baselineOffset == 0, first.font.width == .standard, first.underline == nil || first.strikethrough == nil else { return false }
         guard let line = first.underline ?? first.strikethrough else { return true }
         return line.color == nil && line.pattern == .solid
     }
@@ -111,6 +111,7 @@ struct ResolvedText {
         if environment.legibilityWeight == .bold { font.weight = Font.Weight(rawValue: min(font.weight.rawValue + 2, Font.Weight.black.rawValue)) }
         if let isItalic = style.isItalic { font.isItalic = isItalic }
         if let design = style.design { font.design = design }
+        if let width = style.width { font.width = width }
         if let scale = style.scale { font.size *= scale.factor }
         return font
     }

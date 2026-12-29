@@ -31,9 +31,11 @@ import Foundation
         font.size *= scale
         return font.attribute
     }
-    func spacing(_ piece: Int) -> CGFloat { pieces[piece].spacing * scale - tightening * pieces[piece].font.size }
+    func spacing(_ piece: Int) -> CGFloat { (pieces[piece].spacing * scale - tightening * pieces[piece].font.size) / pieces[piece].font.stretch }
     private func measure(_ text: String, _ piece: Int) -> TextMeasure {
-        backend.measureText(text, font: font(piece), maxWidth: nil, maxLines: 1, letterSpacing: spacing(piece))
+        var measure = backend.measureText(text, font: font(piece), maxWidth: nil, maxLines: 1, letterSpacing: spacing(piece))
+        measure.size.width *= pieces[piece].font.stretch
+        return measure
     }
     /// What the engine gives a text beyond its letters, so that it is not cut: stretches beside each other have it once.
     private func slack(_ piece: Int) -> CGFloat { max(0, 2 * measure("x", piece).size.width - measure("xx", piece).size.width) }

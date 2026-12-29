@@ -366,6 +366,13 @@ import Testing
         #expect(screen.text("one ").maxX <= screen.text("two").minX + 0.01, "Letters that run from the left are not turned around")
         #expect(abs(screen.text("two").maxX - 200) < 1, "but the line begins at the right")
     }
+    @Test func aFontCanBeWider() {
+        let plain = Screen { Text("wide").font(.system(size: 10)).accessibilityIdentifier("t") }, wide = Screen { Text("wide").font(.system(size: 10).width(.expanded)).accessibilityIdentifier("t") }
+        let label = wide.all.first { $0.attributes["value"] as? String == "wide" }!
+        func width(_ screen: Screen) -> CGFloat { screen.all.first { $0.attributes["accessibilityId"] as? String == "t" }!.place.width }
+        #expect(width(wide) > width(plain) * 1.1 && label.parent?.attributes["scaleX"] as? Double == 1.2)
+        #expect(width(Screen { Text("wide").font(.system(size: 10)).fontWidth(.condensed).accessibilityIdentifier("t") }) < width(plain))
+    }
     @Test func aPlaceholderStandsForEveryLook() {
         let screen = Screen { (Text("one ") + Text("two").bold()).redacted(reason: .placeholder) }
         #expect(screen.texts.isEmpty && screen.all.contains { $0.attributes["accessibilityNavigation"] as? String == "ignored" && $0.attributes["background"] != nil })

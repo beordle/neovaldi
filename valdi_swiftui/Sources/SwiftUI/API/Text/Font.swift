@@ -9,6 +9,12 @@ public struct Font: Hashable, Sendable {
         public static let medium = Weight(rawValue: 4), semibold = Weight(rawValue: 5), bold = Weight(rawValue: 6), heavy = Weight(rawValue: 7), black = Weight(rawValue: 8)
     }
     public enum Design: Hashable, Sendable { case `default`, serif, rounded, monospaced }
+    /// How wide the letters are. The engine has them of one width only, and they are drawn wider or narrower.
+    public struct Width: Hashable, Sendable {
+        public var value: CGFloat
+        public init(_ value: CGFloat) { self.value = value }
+        public static let compressed = Width(-0.3), condensed = Width(-0.2), standard = Width(0), expanded = Width(0.2)
+    }
     /// How far lines stand from each other.
     public enum Leading: Hashable, Sendable { case standard, tight, loose }
     public enum TextStyle: CaseIterable, Codable, Hashable, Sendable {
@@ -29,6 +35,9 @@ public struct Font: Hashable, Sendable {
     /// Whose size it grows with; nil for one that stays.
     var textStyle: TextStyle?
     var leading = Leading.standard
+    var width = Width.standard
+    /// What the width of a letter is multiplied by.
+    var stretch: CGFloat { max(1 + width.value, 0.1) }
     var hasSmallLowercase = false, hasSmallUppercase = false
 
     public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font {
@@ -63,6 +72,7 @@ public struct Font: Hashable, Sendable {
     public func lowercaseSmallCaps(_ isActive: Bool) -> Font { with { $0.hasSmallLowercase = isActive } }
     public func uppercaseSmallCaps() -> Font { uppercaseSmallCaps(true) }
     public func uppercaseSmallCaps(_ isActive: Bool) -> Font { with { $0.hasSmallUppercase = isActive } }
+    public func width(_ width: Width) -> Font { with { $0.width = width } }
     public func leading(_ leading: Leading) -> Font { with { $0.leading = leading } }
     public func pointSize(_ size: CGFloat) -> Font { with { $0.size = size; $0.textStyle = nil } }
     public func scaled(by factor: CGFloat) -> Font { with { $0.scale *= factor } }
@@ -114,6 +124,7 @@ extension Font {
         let font: Font
         public var pointSize: CGFloat { font.size }
         public var weight: Weight { font.weight }
+        public var width: Width { font.width }
         public var leading: Leading { font.leading }
         public var isBold: Bool { font.weight.rawValue >= Weight.semibold.rawValue }
         public var isItalic: Bool { font.isItalic }

@@ -12,7 +12,23 @@ public struct Specimen: Identifiable {
 }
 
 extension Specimen {
-    @MainActor public static var all: [Specimen] { [] }
+    @MainActor public static var all: [Specimen] {
+        var all: [Specimen] = []
+        // shoot.sh leaves a file out that does not compile, and says so, rather than show nothing.
+        #if !WITHOUT_LISTS
+        all += lists
+        #endif
+        #if !WITHOUT_NAVIGATION
+        all += navigation
+        #endif
+        #if !WITHOUT_LAYOUTS
+        all += layouts
+        #endif
+        #if !WITHOUT_ELEMENTS
+        all += elements
+        #endif
+        return all
+    }
 
     /// `--specimen <id>` shows one of them, `--specimen list` tells which there are.
     @MainActor public static let asked: Specimen? = {

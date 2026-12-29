@@ -266,7 +266,21 @@ struct LazySetup {
     private func isPinned(_ role: Role, _ setup: LazySetup) -> Bool { role == .header && setup.pinned.contains(.sectionHeaders) || role == .footer && setup.pinned.contains(.sectionFooters) }
     private func isNear(_ section: (start: CGFloat, end: CGFloat), _ sight: ClosedRange<CGFloat>) -> Bool { section.start <= sight.upperBound && section.end >= sight.lowerBound }
     private var shown: [LayoutItem] = []
-    override var parts: [LayoutItem] { shown }
+    /// Of those that showed last, the ones that are still there: this is asked before a layout too, when rows have gone or have something else in them.
+    override var parts: [LayoutItem] {
+        guard !shown.isEmpty else { return [] }
+        let there = Set(shown.map(ObjectIdentifier.init))
+        func made(_ pieces: [Piece]) -> [LayoutItem] {
+            pieces.flatMap { piece -> [LayoutItem] in
+                switch piece {
+                case .item(let item, _): there.contains(ObjectIdentifier(item)) ? [item] : []
+                case .unmade(let unmade): unmade.isMade ? made(unmade.make()) : []
+                case .section(let section): made(section.header) + made(section.content) + made(section.footer)
+                }
+            }
+        }
+        return made(read().pieces)
+    }
     private func isWhole(_ slot: Slot) -> Bool { slot.unmade.flatMap { families[$0.family]?.isWhole } ?? false }
 
     private func across(_ setup: LazySetup, _ proposal: ProposedViewSize) -> CGFloat? {

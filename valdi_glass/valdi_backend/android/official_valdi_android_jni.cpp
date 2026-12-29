@@ -195,7 +195,7 @@ public:
         if (!env) return false;
 
         std::string clusterStr(utf8Cluster);
-        jstring jCluster = env->NewStringUTF(clusterStr.c_str());
+        jstring jCluster = utf8ToJstring(env, clusterStr);
         if (!jCluster) return false;
         jfloatArray jMetrics = env->NewFloatArray(5);
         if (!jMetrics) {

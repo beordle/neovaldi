@@ -96,6 +96,7 @@ export class GlassActionSheet extends StatefulComponent<GlassActionSheetViewMode
             divided={!last}
             marginBottom={last ? 0 : spacing.rowGap}
             onTap={action.onTap}
+            theme={theme}
           />;
         })}
       </LiquidGlass>

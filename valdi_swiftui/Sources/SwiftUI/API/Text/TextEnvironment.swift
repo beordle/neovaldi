@@ -45,6 +45,7 @@ extension View {
     /// The digits of the engine's font are all of one width.
     nonisolated public func monospacedDigit() -> some View { self }
 
+    nonisolated public func fontWidth(_ width: Font.Width?) -> some View { environment(\.textStyle.width, width) }
     nonisolated public func italic(_ isActive: Bool = true) -> some View { environment(\.textStyle.isItalic, isActive) }
     nonisolated public func underline(_ isActive: Bool = true, pattern: Text.LineStyle.Pattern = .solid, color: Color? = nil) -> some View {
         environment(\.textStyle.underline, isActive ? .some(Text.LineStyle(pattern: pattern, color: color)) : .some(nil))

@@ -53,6 +53,7 @@ public struct Text: View, Equatable, @unchecked Sendable {
     nonisolated public func font(_ font: Font?) -> Text { with { $0.font = font } }
     nonisolated public func fontWeight(_ weight: Font.Weight?) -> Text { with { $0.weight = weight } }
     nonisolated public func fontDesign(_ design: Font.Design?) -> Text { with { $0.design = design } }
+    nonisolated public func fontWidth(_ width: Font.Width?) -> Text { with { $0.width = width } }
     nonisolated public func bold() -> Text { fontWeight(.bold) }
     nonisolated public func bold(_ isActive: Bool) -> Text { with { $0.weight = isActive ? .bold : nil } }
     nonisolated public func italic() -> Text { italic(true) }
@@ -129,6 +130,7 @@ struct TextRunStyle: Equatable {
     var font: Font?
     var weight: Font.Weight?
     var design: Font.Design?
+    var width: Font.Width?
     var isItalic: Bool?
     var foreground: AnyShapeStyle?
     var background: Color?
@@ -141,12 +143,12 @@ struct TextRunStyle: Equatable {
     static func == (a: TextRunStyle, b: TextRunStyle) -> Bool {
         (a.font, a.weight, a.design, a.isItalic, a.background, a.link) == (b.font, b.weight, b.design, b.isItalic, b.background, b.link)
             && (a.kerning, a.tracking, a.baselineOffset, a.scale) == (b.kerning, b.tracking, b.baselineOffset, b.scale)
-            && a.underline == b.underline && a.strikethrough == b.strikethrough
+            && a.width == b.width && a.underline == b.underline && a.strikethrough == b.strikethrough
             && (a.foreground == nil && b.foreground == nil || a.foreground.flatMap { a in b.foreground.map { isSameValue(a.style, $0.style) } } == true)
     }
     /// With what is said around it, where it says nothing itself.
     func inside(_ outer: TextRunStyle) -> TextRunStyle {
-        TextRunStyle(font: font ?? outer.font, weight: weight ?? outer.weight, design: design ?? outer.design, isItalic: isItalic ?? outer.isItalic,
+        TextRunStyle(font: font ?? outer.font, weight: weight ?? outer.weight, design: design ?? outer.design, width: width ?? outer.width, isItalic: isItalic ?? outer.isItalic,
                      foreground: foreground ?? outer.foreground, background: background ?? outer.background, underline: underline ?? outer.underline,
                      strikethrough: strikethrough ?? outer.strikethrough, kerning: kerning ?? outer.kerning, tracking: tracking ?? outer.tracking,
                      baselineOffset: baselineOffset ?? outer.baselineOffset, scale: scale ?? outer.scale, link: link ?? outer.link)
