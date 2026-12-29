@@ -131,4 +131,36 @@ import Testing
         #expect(screen.texts == ["more", "row 0", "row 1"])
         #expect(screen.text("row 1").midY - screen.text("row 0").midY == 40)
     }
+
+    @Test func sectionsAreLazyToo() {
+        let log = Log()
+        struct Named: Identifiable { let number: Int; var id: String { "section \(number)" } }
+        struct Sections: View {
+            let log: Log
+            var body: some View { ScrollViewReader { proxy in VStack(spacing: 0) {
+                Button("go") { proxy.scrollTo("section 49", anchor: .top) }.frame(height: 30)
+                ScrollView { LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) { ForEach((0..<100).map { Named(number: $0) }) { section in
+                    Section { ForEach(0..<100) { Row(log: log, number: section.number * 100 + $0) } } header: { Text(verbatim: "head \(section.number)").frame(height: 40) }
+                } } }.frame(height: 300)
+            } } }
+        }
+        let screen = Screen { Sections(log: log) }
+        #expect(log.lines.count < 60, "\(log.lines.count)")
+        #expect(abs(length(screen) - 404_000) < 1)
+        screen.send("onTap", to: "go")
+        #expect(abs(screen.all.first { $0.name == "scroll" }!.number("contentOffsetY") - 197_960) < 1)
+        #expect(screen.texts.contains("row 4900"))
+        #expect(log.lines.count < 180, "\(log.lines.count)")
+    }
+
+    @Test func aRowThatIsTakenAwayAboveMovesTheOthers() {
+        struct Rows: View { @State private var rows = Array(0..<200)
+            var body: some View { VStack(spacing: 0) { Button("less") { rows.removeFirst() }; ScrollView { LazyVStack(spacing: 0) { ForEach(rows, id: \.self) { Text(verbatim: "row \($0)").frame(height: 40) } } }.frame(height: 200) } } }
+        let screen = Screen { Rows() }
+        screen.scroll(to: CGPoint(x: 0, y: 2000))
+        let before = screen.text("row 51").minY
+        screen.send("onTap", to: "less")
+        #expect(screen.text("row 51").minY == before - 40)
+        #expect(abs(length(screen) - 7960) < 0.1)
+    }
 }

@@ -16,6 +16,8 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `Runtime/ViewNode.swift`：视图树上的位置。视图的值每次重算，位置上的状态、子节点、元素一直在。
   - `Runtime/PropertyStorage.swift`：把 `@State` 这类属性接到它所在位置的存储上。
   - `Runtime/LayoutItem.swift`、`API/Stacks.swift`、`API/LayoutModifiers.swift`：布局。父级给建议尺寸，子级回答实际尺寸，和 SwiftUI 的规则一样；不用 flexbox，引擎拿到的都是算好的绝对位置。
+  - `Runtime/Pieces.swift`、`API/LazyContainers.swift`：一个位置交给容器的东西：一个布局项、一个分组，或「要用时再建」的一个视图。懒加载的容器只建看得见的和上下各半屏，其余的按同类的平均长度估；估得不准时在同一次更新里再排一遍，画面上看不到中间状态。
+  - `API/Preferences.swift`、`API/GeometryReader.swift`：偏好值、锚点、坐标空间，各只有一套。横坐标从一行开始的那边算起，所以从右到左时所有数字不变，只由引擎的 `direction` 镜像。
   - `Runtime/Elements.swift`：和上一次的元素比较，只把变化编成 `valdi_glass_host/NativeTree.hpp` 定义的编辑指令。
 - **`Sources/CoreGraphics`**、**`Sources/UIKit`**：SwiftUI 的 App 直接用到的那部分：颜色、画图（记成步骤，由页面画出来）、JPEG 和 PNG 图片（显示时由页面解码）、`UIView`、点按和拖动手势。`UIViewRepresentable` 把它们放进 SwiftUI。
 - **`Sources/SceneKit`**：三维场景：节点、几何体、材质（含着色器片段）、灯、点选、动画、手指转动镜头。它只算出「画哪些网格、用什么参数」，交给 `UIKit/MeshRenderer.swift` 的 `_MeshRenderer`；网页上由 `valdi_glass/web/page_mesh_renderer.mjs` 用 WebGPU 画成一张图，引擎把这张图放在视图的位置。浏览器没有 WebGPU 时三维部分和图片不画。`Image(decorative:scale:)` 走同一条路：换一张图只换纹理，不重新布局，所以可以放实时画面。

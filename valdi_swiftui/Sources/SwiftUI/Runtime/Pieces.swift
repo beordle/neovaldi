@@ -7,9 +7,12 @@ import Foundation
     case unmade(Unmade)
     case section(SectionPiece)
 
-    /// A view that is made when it is asked for.
+    /// The view for one element, which is made when it is asked for.
     struct Unmade {
         let id: AnyHashable
+        /// Whose element it is: those of one place are about as long as each other.
+        let family: ObjectIdentifier
+        let isMade: Bool
         let make: () -> [Piece]
     }
 
@@ -17,7 +20,10 @@ import Foundation
     func map(_ now: (LayoutItem) -> LayoutItem, later: @escaping (LayoutItem) -> LayoutItem) -> Piece {
         switch self {
         case .item(let item, let node): return .item(now(item), node)
-        case .unmade(let unmade): return .unmade(Unmade(id: unmade.id) { unmade.make().map { $0.map(later, later: later) } })
+        case .unmade(let unmade):
+            guard unmade.isMade else { return .unmade(Unmade(id: unmade.id, family: unmade.family, isMade: false) { unmade.make().map { $0.map(later, later: later) } }) }
+            let made = unmade.make().map { $0.map(now, later: later) }
+            return .unmade(Unmade(id: unmade.id, family: unmade.family, isMade: true) { made })
         case .section(var section):
             section.header = section.header.map { $0.map(now, later: later) }
             section.content = section.content.map { $0.map(now, later: later) }
@@ -73,9 +79,9 @@ final class ForEachNode<Data: RandomAccessCollection, ID: Hashable, Content: Vie
 
     override var items: [LayoutItem] { slots.indices.flatMap { node(at: $0).items } }
     override var pieces: [Piece] {
-        slots.enumerated().flatMap { index, slot -> [Piece] in
-            if let node = slot.node { return node.pieces }
-            return [.unmade(Piece.Unmade(id: slot.key) { [unowned self] in node(at: index).pieces })]
+        if !isMadeLazily { return slots.indices.flatMap { node(at: $0).pieces } }
+        return slots.enumerated().map { index, slot in
+            .unmade(Piece.Unmade(id: slot.key, family: ObjectIdentifier(self), isMade: slot.node != nil) { [unowned self] in node(at: index).pieces })
         }
     }
     override var children: [_ViewNode] { slots.compactMap(\.node) }

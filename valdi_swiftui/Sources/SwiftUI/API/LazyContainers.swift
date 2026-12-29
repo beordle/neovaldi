@@ -105,6 +105,8 @@ struct LazySetup {
     private let read: () -> LazySetup
     private var lengths: [ObjectIdentifier: CGFloat] = [:]
     private var mean: CGFloat?
+    /// How long the views of an element are together, by the place whose element it is. `isWhole` if they are sections, which share no line.
+    private var families: [ObjectIdentifier: (length: CGFloat, isWhole: Bool)] = [:]
     /// Those that showed last, which are measured each time.
     private var inSight: Set<ObjectIdentifier> = []
 
@@ -118,6 +120,9 @@ struct LazySetup {
         let piece: Piece
         let role: Role
         let section: Int
+        /// The elements that it is of, by their numbers in `elements`.
+        var elements: [Int] = []
+        var unmade: Piece.Unmade? { if case .unmade(let unmade) = piece { unmade } else { nil } }
         var item: LayoutItem? { if case .item(let item, _) = piece { item } else { nil } }
     }
     private struct Cell {
@@ -136,13 +141,23 @@ struct LazySetup {
     private struct Guess { let id: AnyHashable?; let item: LayoutItem?; let start, length: CGFloat }
 
     private var sectionCount = 0
-    private func slots(_ pieces: [Piece], _ role: Role, _ section: Int) -> [Slot] {
+    /// The elements that are made, with where their views begin and end.
+    private var elements: [(family: ObjectIdentifier, section: Int, isWhole: Bool, start: CGFloat?, end: CGFloat)] = []
+    private func slots(_ pieces: [Piece], _ role: Role, _ section: Int, _ of: [Int] = []) -> [Slot] {
         pieces.flatMap { piece -> [Slot] in
-            guard case .section(let inner) = piece else { return [Slot(piece: piece, role: role, section: section)] }
-            sectionCount += 1
-            let own = sectionCount
-            return slots(inner.header, .header, own) + slots(inner.content, .cell, own) + slots(inner.footer, .footer, own)
+            switch piece {
+            case .unmade(let unmade) where unmade.isMade: return slots(ofElement: unmade, role, section, of)
+            case .item, .unmade: return [Slot(piece: piece, role: role, section: section, elements: of)]
+            case .section(let inner):
+                sectionCount += 1
+                let own = sectionCount
+                return slots(inner.header, .header, own, of) + slots(inner.content, .cell, own, of) + slots(inner.footer, .footer, own, of)
+            }
         }
+    }
+    private func slots(ofElement unmade: Piece.Unmade, _ role: Role, _ section: Int, _ of: [Int]) -> [Slot] {
+        elements.append((unmade.family, section, false, nil, 0))
+        return slots(unmade.make(), role, section, of + [elements.count - 1])
     }
 
     /// Goes along all lines. With no `sight` it measures those that showed last.
@@ -166,24 +181,26 @@ struct LazySetup {
         } ?? 0
 
         sectionCount = 0
+        elements = []
         var slots = slots(setup.pieces, .cell, 0), result = Arrangement(), position: CGFloat = 0, index = 0, last: LayoutItem?
         var seen: Set<ObjectIdentifier> = [], alive: Set<ObjectIdentifier> = []
         while index < slots.count {
             let first = slots[index]
             var end = index + 1
-            if first.role == .cell { while end < slots.count, end - index < lanes.count, slots[end].role == .cell, slots[end].section == first.section { end += 1 } }
+            if first.role == .cell { while end < slots.count, end - index < lanes.count, slots[end].role == .cell, slots[end].section == first.section, !isWhole(slots[end]), !isWhole(first) { end += 1 } }
             let line = slots[index..<end]
             var gap = setup.spacing ?? 8
             if setup.spacing == nil, let last, let next = first.item { gap = last.spacing.distance(to: next.spacing, along: axis) }
             let start = index == 0 ? 0 : position + gap
-            let guess = line.map { $0.item.flatMap { lengths[ObjectIdentifier($0)] } ?? mean ?? 44 }.max()!
+            let guess = line.map { $0.item.flatMap { lengths[ObjectIdentifier($0)] } ?? $0.unmade.flatMap { families[$0.family]?.length } ?? mean ?? 44 }.max()!
             let isPinned = first.role == .header && setup.pinned.contains(.sectionHeaders) || first.role == .footer && setup.pinned.contains(.sectionFooters)
             let shows = sight.map { start <= $0.upperBound && start + guess >= $0.lowerBound } ?? line.contains { $0.item.map { inSight.contains(ObjectIdentifier($0)) } ?? false }
             var length = guess
             // The first tells how long the others may be.
             if shows || isPinned || mean == nil {
-                if let (at, unmade) = line.indices.lazy.compactMap({ at -> (Int, Piece.Unmade)? in if case .unmade(let unmade) = slots[at].piece { (at, unmade) } else { nil } }).first {
-                    slots.replaceSubrange(at...at, with: self.slots(graph.make(unmade.make), slots[at].role, slots[at].section))
+                if let at = line.indices.first(where: { slots[$0].unmade != nil }) {
+                    let slot = slots[at]
+                    slots.replaceSubrange(at...at, with: graph.make { self.slots(ofElement: slot.unmade!, slot.role, slot.section, slot.elements) })
                     continue
                 }
                 let items = line.map { $0.item! }
@@ -211,8 +228,15 @@ struct LazySetup {
                     }
                 }
             }
-            for slot in line { if let item = slot.item { alive.insert(ObjectIdentifier(item)) } }
             position = start + length
+            for slot in line {
+                if let item = slot.item { alive.insert(ObjectIdentifier(item)) }
+                for element in slot.elements {
+                    if elements[element].start == nil { elements[element].start = start }
+                    elements[element].end = position
+                    if slot.section != elements[element].section { elements[element].isWhole = true }
+                }
+            }
             result.sections[first.section] = (result.sections[first.section]?.start ?? start, position)
             last = slots[end - 1].item
             index = end
@@ -222,9 +246,14 @@ struct LazySetup {
             inSight = seen
             lengths = lengths.filter { alive.contains($0.key) }
             mean = lengths.isEmpty ? nil : lengths.values.reduce(0, +) / CGFloat(lengths.count)
+            families = Dictionary(grouping: elements, by: \.family).mapValues { made in
+                (made.reduce(0) { $0 + $1.end - ($1.start ?? 0) } / CGFloat(made.count), made.contains(where: \.isWhole))
+            }
         }
         return result
     }
+
+    private func isWhole(_ slot: Slot) -> Bool { slot.unmade.flatMap { families[$0.family]?.isWhole } ?? false }
 
     private func across(_ setup: LazySetup, _ proposal: ProposedViewSize) -> CGFloat? {
         let across = setup.axis == .horizontal ? proposal.height : proposal.width
