@@ -1,9 +1,19 @@
 import NeoValdiHost
+import Specimens
 import SwiftUI
 import UIKit
 
 @main struct DemoApp: App {
-    var body: some Scene { WindowGroup { if LooksView.isAskedFor { LooksView() } else if let gallery = Gallery.asked { gallery.page } else { DemoTabs() } } }
+    init() {
+        if ProcessInfo.processInfo.arguments.contains("list") { print("specimens " + Specimen.all.map(\.id).joined(separator: " ")) }
+    }
+    var body: some Scene {
+        WindowGroup {
+            if LooksView.isAskedFor { LooksView() } else if let gallery = Gallery.asked { gallery.page } else if let specimen = Specimen.asked {
+                SpecimenView(specimen) { print("places \($0)") }
+            } else { DemoTabs() }
+        }
+    }
 }
 
 struct DemoTabs: View {
