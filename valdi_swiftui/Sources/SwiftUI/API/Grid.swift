@@ -85,6 +85,10 @@ private struct GridArrangement: Sendable {
         var span: Int
         let anchor: UnitPoint?
         let unsized: Axis.Set
+        /// Whether it stands in no row, and so is as wide as the grid.
+        let isAlone: Bool
+        /// In several columns there is no one guide to go by: such a cell has its content at a point, as one that says so itself.
+        var goesByPoint: Bool { anchor != nil || span > 1 || isAlone }
     }
 
     @MainActor init(_ items: [LayoutItem], _ layout: GridLayout, _ proposal: ProposedViewSize) {
@@ -100,7 +104,7 @@ private struct GridArrangement: Sendable {
             last = row?.row
             // A view in no row is one, as wide as the grid.
             let span = row == nil ? 0 : max(trait(GridColumns.self) ?? 1, 1)
-            all.append(Cell(item: item, row: rowGuides.count - 1, column: column, span: span, anchor: trait(GridAnchor.self), unsized: trait(GridUnsized.self) ?? []))
+            all.append(Cell(item: item, row: rowGuides.count - 1, column: column, span: span, anchor: trait(GridAnchor.self), unsized: trait(GridUnsized.self) ?? [], isAlone: row == nil))
             column += span
             columnCount = max(columnCount, column)
         }
@@ -126,8 +130,9 @@ private struct GridArrangement: Sendable {
         // Rows share the height in the same way.
         let rows = Dictionary(grouping: all, by: \.row)
         let heights = StackArrangement.share(proposal.height.map { $0 - CGFloat(rowGuides.count - 1) * downGap }, Array(repeating: 0, count: rowGuides.count)) { row, height in
-            let sized = rows[row]!.filter { !$0.unsized.contains(.vertical) }.map { $0.item.dimensions(ProposedViewSize(width: width($0), height: height)) }
-            return rowGuides[row].isBaseline ? zip(placesOnALine(sized.map { $0[rowGuides[row]] }), sized).map { $0 + $1.height }.max() ?? 0 : sized.map(\.height).max() ?? 0
+            let sized = rows[row]!.filter { !$0.unsized.contains(.vertical) }.map { (cell: $0, content: $0.item.dimensions(ProposedViewSize(width: width($0), height: height))) }
+            let onLine = rowGuides[row].isBaseline ? sized.filter { !$0.cell.goesByPoint }.map(\.content) : []
+            return max(zip(placesOnALine(onLine.map { $0[rowGuides[row]] }), onLine).map { $0 + $1.height }.max() ?? 0, sized.map(\.content.height).max() ?? 0)
         }.map(\.taken)
 
         var lefts: [CGFloat] = [], tops: [CGFloat] = [], x: CGFloat = 0, y: CGFloat = 0
@@ -138,13 +143,18 @@ private struct GridArrangement: Sendable {
         for (row, guide) in rowGuides.enumerated() {
             let inRow = rows[row]!, boxes = inRow.map { CGSize(width: width($0), height: heights[row]) }
             let contents = zip(inRow, boxes).map { $0.item.dimensions(ProposedViewSize($1)) }
-            let lines = guide.isBaseline ? placesOnALine(contents.map { $0[guide] }) : nil
+            let onLine = guide.isBaseline ? inRow.indices.filter { !inRow[$0].goesByPoint } : []
+            let lines = Dictionary(uniqueKeysWithValues: zip(onLine, placesOnALine(onLine.map { contents[$0][guide] })))
             for (index, cell) in inRow.enumerated() {
                 let content = contents[index], box = ViewDimensions(item: LayoutItem(cell.item.graph), size: boxes[index], proposal: ProposedViewSize(boxes[index]))
                 var place: CGPoint
-                if let anchor = cell.anchor { place = CGPoint(x: anchor.x * (box.width - content.width), y: anchor.y * (box.height - content.height)) } else {
-                    let across = columnGuides[cell.column]
-                    place = CGPoint(x: box[across] - content[across], y: lines?[index] ?? box[guide] - content[guide])
+                let across = columnGuides[cell.column]
+                if cell.goesByPoint {
+                    // Where the guides lie in the cell, unless it says where.
+                    let anchor = cell.anchor ?? UnitPoint(x: box.width > 0 ? box[across] / box.width : 0, y: box.height > 0 ? box[guide] / box.height : 0)
+                    place = CGPoint(x: anchor.x * (box.width - content.width), y: anchor.y * (box.height - content.height))
+                } else {
+                    place = CGPoint(x: box[across] - content[across], y: lines[index] ?? box[guide] - content[guide])
                 }
                 place.x += lefts[cell.column]
                 place.y += tops[row]

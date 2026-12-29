@@ -159,8 +159,19 @@ import Testing
         let left: CGFloat = 65
         #expect(screen.boxes(.red).map(\.origin) == [CGPoint(x: left + 40, y: 190)])
         #expect(screen.boxes(.orange) == [CGRect(x: left + 66, y: 200, width: 4, height: 4)])
-        // Two columns wide, it goes by the guide of the first.
+        // Two columns wide, it stands where the guide of the first is in all of its cell.
         #expect(screen.boxes(.purple).map(\.minX) == [left + 60])
+    }
+
+    @Test func aCellInSeveralColumnsGoesByAPoint() {
+        let screen = Screen { Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow { box(.red, 50).gridColumnAlignment(.trailing); box(.red, 50) }
+            GridRow { box(.blue, 10).gridCellColumns(2).alignmentGuide(.trailing) { _ in -20 } }
+            box(.green, 10).alignmentGuide(.trailing) { _ in -20 }
+        } }
+        // Its own guides have no say.
+        #expect(screen.boxes(.blue).map(\.minX) == [140])
+        #expect(screen.boxes(.green).map(\.minX) == [140])
     }
 
     @Test func whatIsOnARowIsOnItsCells() {
