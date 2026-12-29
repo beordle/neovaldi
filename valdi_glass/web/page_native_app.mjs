@@ -64,6 +64,15 @@ function wasiImports(memory, files, options) {
       }
       return 0;
     },
+    // Its output is a terminal, which can be written to and not sought in: the C library gives away each line at once then, and not only a full buffer.
+    fd_fdstat_get(descriptor, out) {
+      if (!(descriptor in lines)) return onFiles.fd_fdstat_get(descriptor, out);
+      const CHARACTER_DEVICE = 2, MAY_WRITE = 1n << 6n;
+      new Uint8Array(memory().buffer, out, 24).fill(0);
+      view().setUint8(out, CHARACTER_DEVICE);
+      view().setBigUint64(out + 8, MAY_WRITE, true);
+      return 0;
+    },
     fd_write(descriptor, vectors, count, written) {
       if (!(descriptor in lines)) return onFiles.fd_write(descriptor, vectors, count, written);
       let size = 0;

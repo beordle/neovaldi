@@ -196,7 +196,8 @@ import Foundation
         let height = isTaken ? top - titleHeight : top
         var attributes: [String: AttributeValue] = ["accessibilityCategory": .string("navigation-bar")]
         if let title { attributes["accessibilityLabel"] = .string(title) }
-        pass.add(page.elementID("navigation bar"), "view", CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height), attributes) {
+        // What goes on under the bar is not touched through it: a finger on the bar moves the sheet that it is in, not the page.
+        pass.add(page.elementID("navigation bar"), "view", CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height), attributes, handlers: ["onTap": { _ in }]) {
             if isOnlySearch || top == searchHeight { return drawSearch(CGRect(x: 0, y: height - searchHeight, width: frame.width, height: searchHeight), &$0) }
             showRow(CGSize(width: frame.width, height: height), &$0)
             if searchPlace == .fixedDrawer { drawSearch(CGRect(x: 0, y: height - searchHeight, width: frame.width, height: searchHeight), &$0) }

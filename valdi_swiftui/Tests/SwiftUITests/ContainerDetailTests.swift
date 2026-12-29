@@ -9,6 +9,20 @@ import Testing
     private func offset(_ node: RecordingBackend.Node) -> Double { (node.attributes["contentOffsetX"] as? NSNumber)?.doubleValue ?? 0 }
     private func color(_ color: Color) -> String { color.resolved(in: EnvironmentValues()).css }
 
+    // MARK: Bars
+
+    /// A list goes on under the bar over it, but a finger on the bar is not for the list: it pulls down the sheet.
+    @Test func aBarIsNotTouchedThrough() {
+        let screen = Screen(Self.phone) {
+            Text(verbatim: "below").sheet(isPresented: .constant(true)) {
+                NavigationStack { List { Text(verbatim: "row") }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline) }.presentationDetents([.large])
+            }
+        }
+        let onBar = screen.touched(at: CGPoint(x: Self.phone.width / 2, y: screen.text("Title").midY)), onList = screen.touched(at: CGPoint(x: Self.phone.width / 2, y: screen.text("row").midY))
+        #expect(!onBar.contains { $0.name == "scroll" } && onBar.contains { $0.attributes["onDrag"] != nil })
+        #expect(onList.contains { $0.name == "scroll" })
+    }
+
     // MARK: Rows
 
     @Test func actionsAddUpFromTheEdge() {
