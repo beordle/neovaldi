@@ -19,36 +19,96 @@ extension StoredFormat where Value == URL {
     static var address: StoredFormat { StoredFormat(load: { ($0 as? String).flatMap(URL.init(string:)) }, plain: { $0.absoluteString }) }
 }
 
-/// The values of the user defaults that views have open: all views of one key share one.
-@MainActor private enum StoredValues {
-    static var open: [String: AnyObject] = [:]
+/// One entry of the user defaults and the views that show it, which follow it whoever changes it.
+@MainActor final class StoredEntry {
+    /// As it stands there. Values of the app's own types need not be comparable; what they are stored as is.
+    struct Plain: Equatable {
+        let value: Any?
+        static func == (a: Plain, b: Plain) -> Bool {
+            guard let a = a.value, let b = b.value else { return a.value == nil && b.value == nil }
+            // Lists and dictionaries have no way to compare themselves; the classes behind them do.
+            guard let a = a as? AnyHashable, let b = b as? AnyHashable else { return NSArray(array: [a]).isEqual(NSArray(array: [b])) }
+            return a == b || (a.base as? Double)?.isNaN == true && (b.base as? Double)?.isNaN == true
+        }
+    }
+    private struct Place: Hashable { let store: ObjectIdentifier; let key: String }
+    private struct Weak { weak var entry: StoredEntry? }
+    private static var open: [Place: Weak] = [:]
+    /// This system's defaults tell nobody of a change. So they are looked at after whatever happens to a view and before each frame, and
+    /// for what the app does by itself in between, a request that was answered, now and then as long as a view shows one of them.
+    private static var watch: Task<Void, Never>?
+    private static func keepWatch() {
+        guard watch == nil else { return }
+        watch = Task { @MainActor in
+            while !open.isEmpty {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                refreshAll()
+            }
+            watch = nil
+        }
+    }
+    static func refreshAll() {
+        guard !open.isEmpty else { return }
+        for (place, there) in open { if let entry = there.entry { entry.refresh() } else { open[place] = nil } }
+    }
+
+    /// All views of one key share one.
+    static func at(_ key: String, in store: UserDefaults) -> StoredEntry {
+        // An entry keeps its store, so that no other one can have the same identity while it is there.
+        let place = Place(store: ObjectIdentifier(store), key: key)
+        if let entry = open[place]?.entry { return entry }
+        let entry = StoredEntry(key, store)
+        open[place] = Weak(entry: entry)
+        keepWatch()
+        return entry
+    }
+
+    private let key: String, store: UserDefaults
+    private let location: Location<Plain>
+    private init(_ key: String, _ store: UserDefaults) {
+        (self.key, self.store) = (key, store)
+        location = Location(Plain(value: store.object(forKey: key)))
+    }
+    var plain: Plain { location.read() }
+    func refresh() { location.write(Plain(value: store.object(forKey: key))) }
 }
 
-/// A value in the user defaults and the views that show it.
+/// A value in the user defaults as a property of a view has it.
 private struct StoredValue<Value> {
     let key: String
     var store: UserDefaults?
     let initial: Value
     let format: StoredFormat<Value>
-    private var location: Location<Value>?
+    /// What a view keeps of it: the value is made of what is stored once for each change.
+    @MainActor private final class Slot {
+        var entry: StoredEntry
+        var made: (from: StoredEntry.Plain, value: Value?)?
+        init(_ entry: StoredEntry) { self.entry = entry }
+    }
+    private var slot: Slot?
 
     init(key: String, store: UserDefaults?, initial: Value, format: StoredFormat<Value>) { (self.key, self.store, self.initial, self.format) = (key, store, initial, format) }
-    private var saved: Value { (store ?? .standard).object(forKey: key).flatMap(format.load) ?? initial }
-    func read() -> Value { MainActor.assumeIsolated { UncheckedBox(location?.read() ?? saved) }.value }
+    func read() -> Value {
+        guard let slot else { return (store ?? .standard).object(forKey: key).flatMap(format.load) ?? initial }
+        return MainActor.assumeIsolated {
+            let plain = slot.entry.plain
+            if let made = slot.made, made.from == plain { return UncheckedBox(made.value ?? initial) }
+            let value = plain.value.flatMap(format.load)
+            slot.made = (plain, value)
+            return UncheckedBox(value ?? initial)
+        }.value
+    }
     func write(_ value: Value) {
         let store = store ?? .standard
         if let plain = format.plain(value) { store.set(plain, forKey: key) } else { store.removeObject(forKey: key) }
-        let value = UncheckedBox(value)
-        MainActor.assumeIsolated { location?.write(value.value) }
+        MainActor.assumeIsolated { slot?.entry.refresh() }
     }
-    @MainActor mutating func bind(_ slot: inout AnyObject?) {
-        let name = "\(ObjectIdentifier(store ?? .standard).hashValue) \(Value.self) \(key)"
-        let location = StoredValues.open[name] as? Location<Value> ?? Location(saved)
-        // What the app wrote past the views is seen when they are looked at again.
-        if StoredValues.open[name] != nil { location.write(saved) }
-        StoredValues.open[name] = location
-        slot = location
-        self.location = location
+    @MainActor mutating func bind(_ place: inout AnyObject?) {
+        let entry = StoredEntry.at(key, in: store ?? .standard)
+        let slot = place as? Slot ?? Slot(entry)
+        slot.entry = entry
+        place = slot
+        self.slot = slot
     }
 }
 

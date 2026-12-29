@@ -76,6 +76,69 @@ extension FocusedValues {
         #expect(store.object(forKey: "maybe") == nil && screen.texts[0].hasSuffix("large -1 -"))
     }
 
+    @Test func aStoredValueNeedNotBeComparable() {
+        struct Entry: Codable { var name: String }
+        struct Entries: RawRepresentable {
+            var all: [Entry]
+            init(_ all: [Entry]) { self.all = all }
+            init?(rawValue: String) { guard let all = try? JSONDecoder().decode([Entry].self, from: Data(rawValue.utf8)) else { return nil }; self.all = all }
+            var rawValue: String { String(decoding: (try? JSONEncoder().encode(all)) ?? Data(), as: UTF8.self) }
+        }
+        final class Log { var evaluations = 0 }
+        struct Page: View {
+            let log: Log
+            @AppStorage("list") var list = Entries([Entry(name: "a")])
+            @State var count = 0
+            var body: some View {
+                log.evaluations += 1
+                return VStack { Text(verbatim: "\(count) \(list.all.map(\.name).joined())"); Button("count") { count += 1 }; Button("add") { list.all.append(Entry(name: "b")) } }
+            }
+        }
+        let store = Self.defaults(), log = Log()
+        let screen = Screen { Page(log: log).defaultAppStorage(store) }
+        screen.send("onTap", to: "add")
+        #expect(screen.texts[0] == "0 ab" && log.evaluations == 2)
+        screen.send("onTap", to: "count")
+        #expect(screen.texts[0] == "1 ab" && log.evaluations == 3)
+    }
+
+    @Test func whatTheAppWritesPastItsViewsIsSeen() async throws {
+        struct Page: View {
+            @AppStorage("n") var n = 7
+            @AppStorage("n") var same: Int?
+            var body: some View { Text(verbatim: "\(n) \(same ?? -1)") }
+        }
+        let store = Self.defaults()
+        let screen = Screen { Page().defaultAppStorage(store) }
+        #expect(screen.texts == ["7 -1"])
+        store.set(5, forKey: "n")
+        screen.session.update()
+        #expect(screen.texts == ["5 5"])
+        // Another object for the same defaults, and another entry of them.
+        UserDefaults(suiteName: "whatTheAppWritesPastItsViewsIsSeen()")!.set(6, forKey: "n")
+        store.set(1, forKey: "other")
+        screen.session.update()
+        #expect(screen.texts == ["6 6"])
+        store.removeObject(forKey: "n")
+        screen.session.update()
+        #expect(screen.texts == ["7 -1"])
+        // Also when nothing else happens: then it asks for a frame itself.
+        let asked = screen.backend.updatesAsked
+        store.set(8, forKey: "n")
+        for _ in 0..<500 where screen.backend.updatesAsked == asked { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(screen.backend.updatesAsked > asked)
+        screen.session.update()
+        #expect(screen.texts == ["8 8"])
+        // What cannot be compared as it is does not keep the page awake.
+        for value: Any in [Double.nan, [1, "a"], ["a": [2]]] {
+            store.set(value, forKey: "n")
+            screen.session.update()
+            let asked = screen.backend.updatesAsked
+            for _ in 0..<3 { screen.session.update() }
+            #expect(screen.backend.updatesAsked == asked)
+        }
+    }
+
     @Test func viewsOfOneKeyShareIt() {
         struct One: View {
             let name: String
@@ -233,6 +296,9 @@ extension FocusedValues {
         screen.session.setActive(true)
         #expect(screen.texts[0] == "launched active 0-1 away back active active")
         #expect(Screen { WindowGroup(for: Int.self, content: { Text(verbatim: "\($0.wrappedValue)") }, defaultValue: { 4 })._root() }.texts == ["4"])
+        #expect(Screen { WindowGroup("T", for: Int.self) { Text(verbatim: "\($0.wrappedValue ?? 0)") }._root() }.texts == ["0"])
+        #expect(Screen { WindowGroup("T" as String, id: "t", content: { Text(verbatim: "\($0.wrappedValue)") }, defaultValue: { 5 })._root() }.texts == ["5"])
+        #expect(Screen { Limited()._root() }.texts == ["there"])
     }
 
     @Test func whatTheUserAsksOfTheSystemReachesTheViews() {
@@ -342,5 +408,12 @@ extension FocusedValues {
         outer.addSubview(inner)
         outer.frame.size = CGSize(width: 150, height: 130)
         #expect(inner.frame == CGRect(x: 10, y: 40, width: 100, height: 20))
+    }
+}
+
+private struct Limited: Scene {
+    var body: some Scene {
+        SceneBuilder.buildOptional(nil)
+        if #available(iOS 26, *) { WindowGroup("T", id: "a") { Text("there") } }
     }
 }

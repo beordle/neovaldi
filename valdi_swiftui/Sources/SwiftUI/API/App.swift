@@ -56,7 +56,14 @@ extension Never: Scene {}
     public static func buildExpression<Content: Scene>(_ content: Content) -> Content { content }
     public static func buildBlock<Content: Scene>(_ content: Content) -> Content { content }
     @_disfavoredOverload
-    public static func buildBlock<First: Scene, each Content: Scene>(_ first: First, _ content: repeat each Content) -> some Scene { TupleScene(first: first) }
+    public static func buildBlock<First: Scene, each Content: Scene>(_ first: First, _ content: repeat each Content) -> some Scene {
+        var scenes: [any Scene] = [first]
+        repeat scenes.append(each content)
+        return TupleScene(scenes: scenes)
+    }
+    /// For `if #available` alone, which may leave a scene out.
+    public static func buildOptional(_ scene: (any Scene & _LimitedAvailabilitySceneMarker)?) -> some Scene { OptionalScene(scene: scene) }
+    public static func buildLimitedAvailability(_ scene: some Scene) -> any Scene & _LimitedAvailabilitySceneMarker { LimitedAvailabilityScene(scene: scene) }
 }
 public struct WindowGroup<Content: View>: Scene {
     nonisolated(unsafe) let content: Content

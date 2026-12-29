@@ -27,9 +27,17 @@ extension Scene {
 
 /// Several scenes. The app has one window, which shows the first of them.
 struct TupleScene: Scene {
-    let first: any Scene
+    let scenes: [any Scene]
     var body: Never { fatalError() }
-    func _root() -> AnyView { first._root() }
+    func _root() -> AnyView { (scenes.first { ($0 as? OptionalScene)?.scene != nil || !($0 is OptionalScene) } ?? scenes[0])._root() }
+}
+/// A scene of an `if #available`, which is there or not.
+@MainActor @preconcurrency public protocol _LimitedAvailabilitySceneMarker {}
+struct LimitedAvailabilityScene<Base: Scene>: Scene, _LimitedAvailabilitySceneMarker { var scene: Base; var body: some Scene { scene } }
+struct OptionalScene: Scene {
+    let scene: (any Scene & _LimitedAvailabilitySceneMarker)?
+    var body: Never { fatalError() }
+    func _root() -> AnyView { scene?._root() ?? AnyView(EmptyView()) }
 }
 
 // MARK: Windows
@@ -92,6 +100,53 @@ extension WindowGroup {
     where Content == PresentedWindowContent<D, C> {
         self.init(for: type, content: content, defaultValue: defaultValue)
     }
+    @_disfavoredOverload
+    nonisolated public init(_ titleResource: LocalizedStringResource, @ViewBuilder content: () -> Content) { self.init(content: content) }
+    @_disfavoredOverload
+    nonisolated public init(_ titleResource: LocalizedStringResource, id: String, @ViewBuilder content: () -> Content) { self.init(content: content) }
+}
+// With a title, by which systems with several windows tell them apart.
+extension WindowGroup {
+    nonisolated public init<D: Codable & Hashable, C: View>(_ title: Text, for type: D.Type, @ViewBuilder content: @escaping (Binding<D?>) -> C)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content) }
+    nonisolated public init<D: Codable & Hashable, C: View>(_ titleKey: LocalizedStringKey, for type: D.Type, @ViewBuilder content: @escaping (Binding<D?>) -> C)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content) }
+    @_disfavoredOverload
+    nonisolated public init<D: Codable & Hashable, C: View>(_ titleResource: LocalizedStringResource, for type: D.Type, @ViewBuilder content: @escaping (Binding<D?>) -> C)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content) }
+    @_disfavoredOverload
+    nonisolated public init<S: StringProtocol, D: Codable & Hashable, C: View>(_ title: S, for type: D.Type, @ViewBuilder content: @escaping (Binding<D?>) -> C)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content) }
+    nonisolated public init<D: Codable & Hashable, C: View>(_ title: Text, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content, defaultValue: defaultValue) }
+    nonisolated public init<D: Codable & Hashable, C: View>(_ titleKey: LocalizedStringKey, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content, defaultValue: defaultValue) }
+    @_disfavoredOverload
+    nonisolated public init<D: Codable & Hashable, C: View>(_ titleResource: LocalizedStringResource, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content, defaultValue: defaultValue) }
+    @_disfavoredOverload
+    nonisolated public init<S: StringProtocol, D: Codable & Hashable, C: View>(_ title: S, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content, defaultValue: defaultValue) }
+    nonisolated public init<D: Codable & Hashable, C: View>(_ title: Text, id: String, for type: D.Type, @ViewBuilder content: @escaping (Binding<D?>) -> C)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content) }
+    nonisolated public init<D: Codable & Hashable, C: View>(_ titleKey: LocalizedStringKey, id: String, for type: D.Type, @ViewBuilder content: @escaping (Binding<D?>) -> C)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content) }
+    @_disfavoredOverload
+    nonisolated public init<D: Codable & Hashable, C: View>(_ titleResource: LocalizedStringResource, id: String, for type: D.Type, @ViewBuilder content: @escaping (Binding<D?>) -> C)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content) }
+    @_disfavoredOverload
+    nonisolated public init<S: StringProtocol, D: Codable & Hashable, C: View>(_ title: S, id: String, for type: D.Type, @ViewBuilder content: @escaping (Binding<D?>) -> C)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content) }
+    nonisolated public init<D: Codable & Hashable, C: View>(_ title: Text, id: String, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content, defaultValue: defaultValue) }
+    nonisolated public init<D: Codable & Hashable, C: View>(_ titleKey: LocalizedStringKey, id: String, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content, defaultValue: defaultValue) }
+    @_disfavoredOverload
+    nonisolated public init<D: Codable & Hashable, C: View>(_ titleResource: LocalizedStringResource, id: String, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content, defaultValue: defaultValue) }
+    @_disfavoredOverload
+    nonisolated public init<S: StringProtocol, D: Codable & Hashable, C: View>(_ title: S, id: String, for type: D.Type = D.self, @ViewBuilder content: @escaping (Binding<D>) -> C, defaultValue: @escaping () -> D)
+    where Content == PresentedWindowContent<D, C> { self.init(for: type, content: content, defaultValue: defaultValue) }
 }
 
 // MARK: The app's delegate

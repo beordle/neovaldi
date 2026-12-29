@@ -102,6 +102,7 @@ import Foundation
     /// Brings the elements up to date with the state.
     public func update() {
         undoManager.endEvent()
+        StoredEntry.refreshAll()
         // An `onAppear` or `onChange` may change state in turn, and a layout may evaluate views. A view that
         // never comes to rest gets its next turn with the next frame.
         for _ in 0..<8 where graph.isDirty {
@@ -143,5 +144,6 @@ import Foundation
     /// An element's callback was called, with its arguments as a JSON array.
     public func event(element: UInt32, name: String, arguments: String) {
         tree.handler(element, name)?(ElementEvent(json: arguments))
+        StoredEntry.refreshAll()
     }
 }
