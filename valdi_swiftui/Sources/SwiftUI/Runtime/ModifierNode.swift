@@ -49,7 +49,7 @@ private final class BodyModifierNode<V: View, M: ViewModifier>: _TypedNode<Modif
         graph.evaluate(self)
     }
     override var items: [LayoutItem] { child?.items ?? [] }
-    override var pieces: [Piece] { child?.pieces ?? [] }
+    override var pieces: [Piece] { own(child?.pieces ?? []) }
     override var children: [_ViewNode] { child.map { [$0] } ?? [] }
     override func evaluate() {
         properties.install(in: &view.modifier, of: self)
@@ -120,7 +120,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
     }
     override var pieces: [Piece] {
         let inner = content.pieces
-        guard hasItem else { return inner }
+        guard hasItem else { return own(inner) }
         var used: [ObjectIdentifier: LayoutItem] = [:]
         let pieces = inner.map { piece -> Piece in
             if case .section(var section) = piece, view.modifier.change(&section) { return .section(section) }
@@ -130,8 +130,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
             }
         }
         keep(used)
-        if pieces.count == 1, case .item(let item, _) = pieces[0] { return [.item(item, self)] }
-        return pieces
+        return own(pieces)
     }
     private func wrap(_ item: LayoutItem, _ used: inout [ObjectIdentifier: LayoutItem]) -> LayoutItem {
         let key = ObjectIdentifier(item)

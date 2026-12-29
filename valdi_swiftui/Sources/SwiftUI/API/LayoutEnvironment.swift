@@ -113,7 +113,7 @@ private final class ResolvedNode<V: View, M: EnvironmentalModifier>: _TypedNode<
         graph.evaluate(self)
     }
     override var items: [LayoutItem] { content.items }
-    override var pieces: [Piece] { content.pieces }
+    override var pieces: [Piece] { own(content.pieces) }
     override var children: [_ViewNode] { [content] }
     override func evaluate() {
         let resolved = ModifiedContent(content: view.content, modifier: view.modifier.resolve(in: environment))

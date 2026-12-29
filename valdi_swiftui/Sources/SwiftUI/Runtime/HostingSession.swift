@@ -112,7 +112,7 @@ import Foundation
     private func layout() {
         var root = render()
         // Views that come in sight may be of other sizes than were reckoned with. Once more, before anything of it shows.
-        for _ in 0..<4 where graph.needsAnotherLayout {
+        for _ in 0..<8 where graph.needsAnotherLayout {
             graph.didLayout()
             root = render()
         }

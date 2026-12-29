@@ -13,7 +13,13 @@ import Testing
         func number(_ name: String) -> CGFloat { CGFloat(attributes[name] as? Double ?? 0) }
         var frame: CGRect { CGRect(x: number("left"), y: number("top"), width: number("width"), height: number("height")) }
         /// Where it lies in the root.
-        var place: CGRect { frame.offsetBy(dx: parent?.place.minX ?? 0, dy: parent?.place.minY ?? 0) }
+        var place: CGRect {
+            guard let parent else { return frame }
+            // `left` counts from where a line begins.
+            let around = parent.place, x = parent.isRightToLeft ? around.width - frame.maxX : frame.minX
+            return CGRect(x: around.minX + x, y: around.minY + frame.minY, width: frame.width, height: frame.height)
+        }
+        var isRightToLeft: Bool { (attributes["direction"] as? String).map { $0 == "rtl" } ?? parent?.isRightToLeft ?? false }
         var all: [Node] { [self] + children.flatMap(\.all) }
     }
     private(set) var nodes: [UInt32: Node] = [:]
@@ -128,6 +134,12 @@ import Testing
         func handler(_ node: RecordingBackend.Node) -> RecordingBackend.Node? { node.attributes[event] != nil ? node : node.children.lazy.compactMap(handler).first }
         let named = all.filter { $0.attributes["accessibilityLabel"] as? String == name }.compactMap(handler)
         session.event(element: named[index].id, name: event, arguments: "[\(arguments)]")
+        session.update()
+    }
+    /// A finger scrolls the `index`th scroll view to there.
+    func scroll(to offset: CGPoint, _ index: Int = 0) {
+        let scroll = all.filter { $0.name == "scroll" }[index]
+        session.event(element: scroll.id, name: "onScroll", arguments: "[{\"x\": \(Double(offset.x)), \"y\": \(Double(offset.y))}]")
         session.update()
     }
     func touched(at point: CGPoint) -> [RecordingBackend.Node] {

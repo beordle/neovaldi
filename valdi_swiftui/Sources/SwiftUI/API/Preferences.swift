@@ -128,7 +128,7 @@ private final class PreferenceActionNode<V: View, Key: PreferenceKey>: _TypedNod
         graph.watchLayouts { [weak self] in self?.tell() ?? false }
     }
     override var items: [LayoutItem] { content.items }
-    override var pieces: [Piece] { content.pieces }
+    override var pieces: [Piece] { own(content.pieces) }
     override var children: [_ViewNode] { [content] }
     override func evaluate() {
         if let content { content.update(view.content, environment) } else { content = V._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: environment)) }

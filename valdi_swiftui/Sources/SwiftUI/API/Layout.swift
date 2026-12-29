@@ -149,7 +149,9 @@ public struct LayoutSubview: Equatable, Sendable {
     override var barTraits: BarTraits { BarTraits(of: read().items) }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { ask { $0.sizeThatFits(proposal, $1, erased: &$2) } }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
-        ask { $0.explicitAlignment(key, CGRect(origin: .zero, size: dimensions.size), dimensions.proposal, $1, erased: &$2) }
+        // Where its views are is known before it is asked, as it goes by that unless it says something itself.
+        _ = arrange(dimensions.size, dimensions.proposal)
+        return ask { $0.explicitAlignment(key, CGRect(origin: .zero, size: dimensions.size), dimensions.proposal, $1, erased: &$2) }
     }
     private func arrange(_ size: CGSize, _ proposal: ProposedViewSize) -> [Child] {
         let request = Request(size: size, proposal: proposal)
@@ -174,7 +176,6 @@ public struct LayoutSubview: Equatable, Sendable {
         placed[index] = (item, Self.frame(item, position, anchor, proposal), proposal)
     }
     func combinedGuide(_ key: AlignmentKey, _ bounds: CGRect, _ proposal: ProposedViewSize) -> CGFloat? {
-        // Asked for in the middle of another question, whose cache is out: this one makes do with a new one.
         SwiftUI.combinedGuide(key, arrange(bounds.size, proposal)).map { $0 + (key.isHorizontal ? bounds.minX : bounds.minY) }
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {

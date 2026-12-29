@@ -32,6 +32,11 @@ import Foundation
     var items: [LayoutItem] { [] }
     /// The same, for a container that tells sections apart, or that makes a view when it comes in sight.
     var pieces: [Piece] { items.map { .item($0, self) } }
+    /// A single item is that of the outermost place that has nothing else: what is said around it is said of it.
+    final func own(_ pieces: [Piece]) -> [Piece] {
+        if pieces.count == 1, case .item(let item, _) = pieces[0] { return [.item(item, self)] }
+        return pieces
+    }
     var children: [_ViewNode] { [] }
     /// Views that stand beside the ones in the tree: backgrounds, overlays.
     var sides: [ObjectIdentifier: _ViewNode] = [:]
@@ -135,7 +140,7 @@ final class CompositeNode<V: View>: _TypedNode<V> {
     }
 
     override var items: [LayoutItem] { child?.items ?? [] }
-    override var pieces: [Piece] { child?.pieces ?? [] }
+    override var pieces: [Piece] { own(child?.pieces ?? []) }
     override var children: [_ViewNode] { child.map { [$0] } ?? [] }
 
     override func evaluate() {
@@ -166,7 +171,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     }
 
     override var items: [LayoutItem] { slots.flatMap(\.node.items) }
-    override var pieces: [Piece] { slots.flatMap(\.node.pieces) }
+    override var pieces: [Piece] { own(slots.flatMap(\.node.pieces)) }
     override var children: [_ViewNode] { slots.map(\.node) }
 
     override func evaluate() {

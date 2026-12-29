@@ -87,7 +87,10 @@ public struct ScrollView<Content: View>: ContainerView {
             let before = wanted
             aim(at: target.id, target.anchor)
             // What came in sight on the way there may have moved it.
-            if let before, let wanted, abs(before.x - wanted.x) + abs(before.y - wanted.y) > 0.1 { graph.layOutAgain() } else { (self.target, wanted) = (nil, before) }
+            if let before, let wanted, abs(before.x - wanted.x) + abs(before.y - wanted.y) > 0.1 {
+                if !isAnimated { offset = wanted }
+                graph.layOutAgain()
+            } else { (self.target, wanted) = (nil, before) }
         }
         var attributes: [String: AttributeValue] = [
             "horizontal": .bool(!axes.contains(.vertical)), "accessibilityCategory": .string(node.view.isList ? "list" : "scroll"),
