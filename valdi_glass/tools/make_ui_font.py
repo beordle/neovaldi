@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Makes web/fonts/NotoSansSC-UI.otf hold every character the app and the kit are written with.
+"""Makes tools/materials/NotoSansSC-UI.otf hold every character the app and the kit are written with.
 
-    python3 tools/make_ui_font.py --check            says which characters no font of the page has
+The tools draw with it. The page has no Chinese font of its own: the browser draws those characters.
+
+    python3 tools/make_ui_font.py --check            says which characters it does not have
     python3 tools/make_ui_font.py <NotoSansCJKsc-VF.otf>
                                                      makes the font again: what it holds and those
 
@@ -17,8 +19,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
 ROOT = Path(__file__).resolve().parent.parent
-FONTS = ROOT / "web/fonts"
-UI_FONT = FONTS / "NotoSansSC-UI.otf"
+UI_FONT = ROOT / "tools/materials/NotoSansSC-UI.otf"
 SOURCES = [ROOT / "valdi_tsx_app/src", ROOT / "glass_kit/src"]
 # The app draws from regular to black.
 WEIGHTS = (400, 400, 900)
@@ -58,7 +59,7 @@ def main() -> int:
         return 2
     if sys.argv[1] != "--check":
         make(Path(sys.argv[1]))
-    missing = written() - set().union(*(held(f) for f in FONTS.iterdir()))
+    missing = written() - held(UI_FONT)
     print("missing: " + "".join(map(chr, sorted(missing))) if missing else "every character has a glyph")
     return 1 if missing else 0
 

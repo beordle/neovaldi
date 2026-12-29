@@ -52,6 +52,14 @@ static UIAccessibilityTraits SCValdiAccessibilityCategoryToAccessibilityTrait(Va
             return UIAccessibilityTraitButton;
         case Valdi::AccessibilityCategoryKeyboardKey:
             return UIAccessibilityTraitKeyboardKey;
+        case Valdi::AccessibilityCategoryRadioGroup:
+        case Valdi::AccessibilityCategoryTabList:
+        case Valdi::AccessibilityCategoryDialog:
+        case Valdi::AccessibilityCategoryAlert:
+        case Valdi::AccessibilityCategoryNavigationBar:
+        case Valdi::AccessibilityCategoryList:
+        case Valdi::AccessibilityCategoryScroll:
+            return UIAccessibilityTraitNone;
     }
 }
 

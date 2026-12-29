@@ -26,8 +26,8 @@ export const FrameStepKind = Object.freeze({
   CopyTarget: 9, // copy `rect` of target `src` to the same place in target `dst`
   Damage: 10, // `rect` of the target this plan presents may differ from what the plan before presented
   DrawBatchQuarterRes: 11, // start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)
-  ClearGroups: 12, // start `rect` of target `dst` (Groups) from nothing: transparent
-  DrawGroup: 13, // draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity` and blurred over `blur_offset` texels
+  ClearGroups: 12, // start `rect` of target `dst` (Groups, or one of those nested in it) from nothing: transparent
+  DrawGroup: 13, // put `rect` of target `src` (Groups, or one of those nested in it) on the same place of target `dst` as GroupLook `slot` of the scene says, blurred over `blur_offset` texels. With another blend mode than Normal, GroupUnder holds what is in `dst` there
 });
 
 // The fragment variant a glass batch is drawn with: the one with the least in it that can still
@@ -57,18 +57,18 @@ export const QuadMode = Object.freeze({
   EdgeLight: 3, // Apple Intelligence SiriUICore-style animated perimeter light ribbon with organic noise modulation along the squircle edge
 });
 
-// A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
+// A blur pyramid: the scene as it was at some point of the frame at level 0, and blurred levels of it: three, and a fourth when a glass of the scene blurs that far (FramePlanner::kUsualBlurLod).
 export const FramePyramid = Object.freeze({
   Background: 0, // the finished Background layer; can outlive the frame
   Local: 1, // what was drawn so far, where the batches that follow read it
 });
 
 // A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1
-// are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.
+// are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three, Sixteenth and Blur4 four.
 // Content and Composite have the size of Scene and exist only in a renderer with retained layers,
 // which keeps them from frame to frame; a plan for one draws into them and leaves Scene alone.
-// PyramidLevel1..3 are levels 1..3 of the pyramid the step names in `pyramid`, as render targets, with
-// the sizes of Half, Quarter and Eighth; only in a plan for a renderer that renders its blur passes
+// PyramidLevel1..4 are levels 1..4 of the pyramid the step names in `pyramid`, as render targets, with
+// the sizes of Half, Quarter, Eighth and Sixteenth; only in a plan for a renderer that renders its blur passes
 // straight into them (FramePlanInputs::pyramid_levels_are_targets).
 export const FrameTarget = Object.freeze({
   Scene: 0,
@@ -83,6 +83,17 @@ export const FrameTarget = Object.freeze({
   PyramidLevel2: 9,
   PyramidLevel3: 10,
   Groups: 11, // what fades as one, each group drawn at its place and at full strength before it is drawn over the target; the size of Scene. Holds nothing between frames, and only a plan of a scene with groups names it
+  Sixteenth: 12,
+  PyramidLevel4: 13,
+  Blur4: 14,
+  Groups2: 15, // as Groups, for the groups in those that are drawn there; and so on
+  Groups3: 16,
+  Groups4: 17,
+  Groups5: 18,
+  Groups6: 19,
+  Groups7: 20,
+  Groups8: 21,
+  GroupUnder: 22, // a copy of what a group with a blend mode is put on; the size of Scene. Holds nothing between frames
 });
 
 // Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.
@@ -105,6 +116,40 @@ export const BatchKind = Object.freeze({
   MeshGradient: 8,
   Gradient: 9,
   Effect: 10, // effect packages (valdi_glass/effects); one batch holds instances of one effect
+});
+
+// How the picture of a group is put on what is beneath it (GlassScene::begin_group). It is reckoned in the
+// values that a display is sent, under both color models.
+export const BlendMode = Object.freeze({
+  Normal: 0, // over it
+  Multiply: 1,
+  Screen: 2,
+  Overlay: 3,
+  Darken: 4,
+  Lighten: 5,
+  ColorDodge: 6,
+  ColorBurn: 7,
+  SoftLight: 8,
+  HardLight: 9,
+  Difference: 10,
+  Exclusion: 11,
+  Hue: 12,
+  Saturation: 13,
+  Color: 14,
+  Luminosity: 15,
+  SourceAtop: 16, // over it, only where something is beneath
+  DestinationOver: 17, // beneath it
+  DestinationOut: 18, // takes away what is beneath it
+  DestinationIn: 19, // leaves of what is beneath, in all of the group it is in, only what it covers: a mask
+  PlusDarker: 20, // the sum of both, less one
+  PlusLighter: 21, // the sum of both
+});
+
+// What the colours of a scene mean and what its layers hold. Both reckon in linear light inside a
+// shader; they differ in how one thing is blended over another, so a scene has one for all of it.
+export const ColorModel = Object.freeze({
+  Light: 0, // sRGB colours; layers hold linear light, which rolls off towards white when it is presented
+  Display: 1, // Display P3 colours; layers hold the values a display is sent, and are presented as they are, and a glass shows all that is drawn beneath it: how Apple's interfaces are composited
 });
 
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
@@ -137,7 +182,7 @@ export const GlassProfile = Object.freeze({
 export const GlassSurfaceMode = Object.freeze({
   Frosted: 0, // blurred backdrop under a body with its own interior draw; casts the glass shadow
   Lens: 1, // clear magnifying droplet: the backdrop sharp and enlarged, one refraction, no shadow, no separate interior
-  Platter: 2, // frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad; in a merge group it stays a glass
+  Platter: 2, // frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad, and only its edge is glass; in a merge group it stays a glass
 });
 
 // JfaGlassInstance::shape_kind: where the shape of a JFA glass comes from.
@@ -373,16 +418,16 @@ export const polySpriteFlagsGlitch = flags => ((flags >>> 10) & 0x1) !== 0;
 // What the Wasm host exports: the frame header and one batch descriptor.
 
 // One DrawBatch as the Web compositor reads it.
-// DrawBatch::texture_id is not exported: the Wasm host has no external textures.
 export const BatchDesc = Object.freeze({
-  BYTES: 24,
-  WORDS: 6,
+  BYTES: 28,
+  WORDS: 7,
   KIND: 0, // BatchKind
   OFFSET: 1,
   COUNT: 2,
   LAYER: 3, // CompositorLayer
   IMAGE_TEXTURE: 4, // PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas
   IMAGE2_TEXTURE: 5, // The same of the second image of an Effect
+  EXTERNAL_TEXTURE: 6, // PolySprite: DrawBatch::texture_id, the picture that something else on the page draws; 0 for none
 });
 // One image with a texture of its own (ImageTextures::Texture). The renderer holds a texture for
 // each one listed and for no other; an id is never used again for another picture.
@@ -406,21 +451,32 @@ export const PlanStep = Object.freeze({
   MERGED: 3, // glass batch: 1 when its glasses are one merged group, drawn as one instance
   INTERIOR: 4, // GlassBg batch: 1 when the interiors of its glasses are drawn after it
   PYRAMID: 5, // FramePyramid a draw reads its backdrop from, or a copy writes; the pyramid of a PyramidLevel target of a blur
-  SLOT: 6, // JFA field
+  SLOT: 6, // JFA field. DrawGroup: index of the GroupLook
   SRC: 7, // FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution
   DST: 8, // FrameTarget written or drawn into
   LEVEL: 9, // pyramid level written
-  BLUR_OFFSET: 10, // BlurDown, BlurUp: the offset of the taps. DrawGroup: how many texels the picture spreads, 0 for a sharp one
+  BLUR_OFFSET: 10, // BlurDown, BlurUp: the offset of the taps. DrawGroup: how many of its texels the picture still spreads, 0 for a sharp one
   X0: 11,
   Y0: 12,
   X1: 13,
   Y1: 14,
-  OPACITY: 15, // DrawGroup: 0 to 1
+});
+// How the picture of a group is drawn (GlassScene::begin_group).
+export const GroupLook = Object.freeze({
+  BYTES: 112,
+  WORDS: 28,
+  OPACITY: 0, // 0 to 1
+  BLUR: 1, // how many points each point of it spreads; 0 for a sharp one
+  BLEND: 2, // BlendMode
+  PARENT: 3, // the group it is in, by number; 0 for none
+  LEVEL: 4, // how many groups it is in
+  RECOLORS: 5, // 1 when `recolor` is to be used
+  RECOLOR: 8, // array<vec4<f32>, 5>
 });
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
 export const SceneHeader = Object.freeze({
-  BYTES: 232,
-  WORDS: 58,
+  BYTES: 240,
+  WORDS: 60,
   VIEWPORT_W: 0,
   VIEWPORT_H: 1,
   SCALE_FACTOR: 2,
@@ -478,6 +534,9 @@ export const SceneHeader = Object.freeze({
   GRADIENTS_COUNT: 54,
   EFFECTS_PTR: 55, // EffectInstance[]
   EFFECTS_COUNT: 56,
+  COLOR_MODEL: 57, // ColorModel of the scene
+  GROUP_LOOKS_PTR: 58, // GroupLook[]
+  GROUP_LOOKS_COUNT: 59,
 });
 
 // The instance arrays, as the scene builder fills them and the shader reads them.
@@ -679,8 +738,8 @@ export const MeshGradientInstance = Object.freeze({
   CLIP_ID: 61,
 });
 export const GradientInstance = Object.freeze({
-  BYTES: 240,
-  WORDS: 60,
+  BYTES: 256,
+  WORDS: 64,
   X: 0,
   Y: 1,
   W: 2,
@@ -703,6 +762,7 @@ export const GradientInstance = Object.freeze({
   FLAGS: 57,
   CORNERS: 58,
   ATLAS_SERIAL: 59,
+  STROKE_WIDTH: 60,
 });
 export const EffectInstance = Object.freeze({
   BYTES: 240,
@@ -738,6 +798,7 @@ export const FrameUniforms = Object.freeze({
   VIEWPORT_PTS: 0, // vec2<f32>
   INV_VIEWPORT_PTS: 2, // vec2<f32>
   SCALE_FACTOR: 4,
+  COLOR_MODEL: 5, // ColorModel of the scene
   POINTER_UV: 6, // vec2<f32>
 });
 export const BlurParams = Object.freeze({
@@ -747,10 +808,14 @@ export const BlurParams = Object.freeze({
   OFFSET: 2,
 });
 export const GroupParams = Object.freeze({
-  BYTES: 16,
-  WORDS: 4,
+  BYTES: 112,
+  WORDS: 28,
   OPACITY: 0,
-  BLUR: 1,
+  BLUR: 1, // in texels
+  BLEND: 2, // BlendMode
+  COLOR_MODEL: 3, // ColorModel of the scene
+  RECOLORS: 4,
+  RECOLOR: 8, // array<vec4<f32>, 5>
 });
 export const GlassBatchUniforms = Object.freeze({
   BYTES: 40,
@@ -761,6 +826,7 @@ export const GlassBatchUniforms = Object.freeze({
   BATCH_COUNT: 5,
   POINTER_UV: 6, // vec2<f32>
   INV_SCALE: 8,
+  COLOR_MODEL: 9, // ColorModel of the scene
 });
 export const JfaUniforms = Object.freeze({
   BYTES: 56,
@@ -773,6 +839,7 @@ export const JfaUniforms = Object.freeze({
   JUMP_STEP: 10,
   INST_INDEX: 11,
   INV_SCALE: 12, // points per pixel: the width a clip's rounded edge is softened over, as on every other instance
+  COLOR_MODEL: 13, // ColorModel of the scene
 });
 
 // Every instance starts with its rectangle in points, so it can be read without knowing the

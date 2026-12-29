@@ -95,7 +95,7 @@
 | `page_tilt.mjs` | 设备 → 屏幕 | 重力的方向：x 向右、y 向下、z 向屏幕里，随屏幕旋转；iOS、Android 的宿主同此 |
 | `page_accessibility.mjs`、`page_text_input.mjs` | 表面 → CSS | 元素以 `translate(x px, y px)` 摆放 |
 | `page_text_input.mjs` 的键盘高度 | visual viewport → 表面 | 画布高 − `offsetTop` − `height` |
-| `page_viewport.mjs` | 窗口 → 表面尺寸、密度、安全区 | 密度取 `devicePixelRatio`，夹在 2 到 3 之间。密度单独变化时不一定有任何事件，所以帧循环每帧读一次（`followViewport().sync()`） |
+| `page_viewport.mjs` | 窗口 → 表面尺寸、密度、安全区 | 密度取 `devicePixelRatio`，最多 3；低于 2 的屏幕按两倍画。永远是屏幕像素的整数倍，否则浏览器会再缩放一次，字就糊了。密度单独变化时不一定有任何事件，所以帧循环每帧读一次（`followViewport().sync()`） |
 
 ## 变换怎样画出来
 

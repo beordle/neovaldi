@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
+export const { chromium } = createRequire(import.meta.url)('playwright');
 
 /** Chromium with WebGPU on SwiftShader: no GPU is needed, and every frame is slow. */
 export const CHROMIUM_ARGS = [
@@ -132,8 +132,10 @@ export function boundsOf(nodes, pad = 0) {
 
 const percent = share => `${(share * 100).toFixed(1)}%`;
 const describeRect = rect => `(${Math.round(rect.x)},${Math.round(rect.y)} ${Math.round(rect.w)}x${Math.round(rect.h)})`;
-/** Whether `node` is called `name`: a string is matched whole, a RegExp tested. */
-export const named = (node, name) => (typeof name === 'string' ? node.name === name : name.test(node.name));
+/** Whether `node` is called `name`: a string is matched whole, a RegExp tested. `{ id }` is what the app calls it, in every language. */
+export const named = (node, name) =>
+  name.id !== undefined ? node.id === name.id : typeof name === 'string' ? node.name === name : name.test(node.name);
+const isNode = target => target.w !== undefined;
 
 // --- A page of the gallery ---
 
@@ -196,18 +198,41 @@ export class Session {
   /**
    * With `frameMs`, the page's time goes by its frames, each at most that long, so that nothing is
    * over before it could be seen however long a frame takes to draw. What is waited for is then
-   * waited for by the page's time too.
+   * waited for by the page's time too. `appLaunch` ({ options, contents }) is what an app that
+   * brings its own program is started with. Without `settles` it does not wait for the page to
+   * come to rest. `prepare(page)` is done before the page loads. With
+   * `drawsOnlyWhenAsked` the page draws nothing until draw(): the elements are where they would be,
+   * and its frames come as fast as on a real GPU.
    */
-  static async open(browser, baseUrl, viewport, { outDir, query = '', settleName, frameMs } = {}) {
+  static async open(browser, baseUrl, viewport, { outDir, query = '', settleName, frameMs, appLaunch, settles = true, prepare, drawsOnlyWhenAsked = false } = {}) {
     const context = await browser.newContext({
       viewport: { width: viewport.width, height: viewport.height },
-      deviceScaleFactor: 1,
+      deviceScaleFactor: viewport.scale ?? 1,
       hasTouch: viewport.touch,
+      locale: viewport.locale,
     });
     // The engine itself, for the steps that put a touch in from inside the page (touchesInPage).
-    await context.addInitScript(() => {
-      window.__neovaldiHooks = { engineLoaded({ mod }) { window.__smokeEngine = mod; } };
-    });
+    await context.addInitScript(([launch, drawsOnlyWhenAsked]) => {
+      const engineLoaded = ({ mod, rhi }) => {
+        window.__smokeEngine = mod;
+        if (!drawsOnlyWhenAsked) return;
+        const render = rhi.renderWasmScene.bind(rhi);
+        let drawn = null;
+        rhi.renderWasmScene = (...scene) => {
+          if (drawn === null) return;
+          render(...scene);
+          drawn();
+          drawn = null;
+        };
+        // What the engine handed out meanwhile was not shown: it comes again, with all its pictures.
+        window.__smokeDraw = () => new Promise(resolve => {
+          drawn = resolve;
+          mod._neovaldi_invalidate_presentation();
+          mod.requestFrame();
+        });
+      };
+      window.__neovaldiHooks = { engineLoaded, appLaunch: launch };
+    }, [appLaunch, drawsOnlyWhenAsked]);
     if (frameMs !== undefined) {
       await context.addInitScript(runByFrames, frameMs);
     }
@@ -217,12 +242,13 @@ export class Session {
     session.byFrames = frameMs !== undefined;
     page.on('console', message => session.logs.push({ type: message.type(), text: message.text() }));
     page.on('pageerror', error => session.logs.push({ type: 'pageerror', text: String(error) }));
+    await prepare?.(page);
     await page.goto(`${baseUrl.replace(/\/$/, '')}/index.html${query ? `?${query}` : ''}`);
     // The frame statistics change every frame; no picture with them in it ever comes to rest.
     await page.addStyleTag({ content: '#telemetry{opacity:0 !important}' });
     // The mirror has elements once the engine has run its first frames.
     await session.waitFor(async () => (await session.tree()).length > 0, 90000, 500, 'the page to draw its first frame');
-    await session.settle(settleName, { atLeastMs: 4000 });
+    if (settles) await session.settle(settleName, { atLeastMs: 4000 });
     return session;
   }
 
@@ -262,6 +288,9 @@ export class Session {
         const rect = el.getBoundingClientRect();
         return {
           tag: el.tagName.toLowerCase(),
+          id: el.dataset.testid ?? '',
+          givenValue: el.dataset.value ?? '',
+          node: el.dataset.node, container: el.dataset.container, hittable: el.dataset.hittable === 'true',
           role: el.getAttribute('role') ?? (el.tagName === 'BUTTON' ? 'button' : el.tagName === 'INPUT' ? 'textbox' : 'text'),
           name: el.getAttribute('aria-label') ?? el.textContent ?? '',
           value: el.value ?? '',
@@ -313,7 +342,7 @@ export class Session {
       }
       if (tree !== undefined || (await isOver())) {
         const visible = nodes.filter(node => this.onScreen(node) && node.name !== '').map(node => node.name);
-        throw new Error(`no element called ${name} on screen (index ${index}); on screen are: ${visible.join(' | ').slice(0, 400)}`);
+        throw new Error(`no element called ${name.id ?? name} on screen (index ${index}); on screen are: ${visible.join(' | ').slice(0, 400)}`);
       }
       await sleep(150);
     }
@@ -330,7 +359,7 @@ export class Session {
       const nodes = (await this.tree()).filter(node => named(node, name));
       const node = nodes[index];
       if (!node) {
-        throw new Error(`no element called ${name} to scroll to`);
+        throw new Error(`no element called ${name.id ?? name} to scroll to`);
       }
       const centre = node.y + node.h / 2;
       if (node.w > 1 && centre >= top && centre <= bottom) {
@@ -384,7 +413,7 @@ export class Session {
 
   /** Taps the element called `name` (or a node from the tree) at its centre, and returns it. */
   async tap(target, options) {
-    const node = typeof target === 'object' && !(target instanceof RegExp) ? target : await this.find(target, options);
+    const node = isNode(target) ? target : await this.find(target, options);
     await this.tapAt(node.x + node.w / 2, node.y + node.h / 2);
     return node;
   }
@@ -449,14 +478,19 @@ export class Session {
     }, events);
   }
 
-  /** Turns the wheel by `dy` over a point. The page takes a wheel in a touch viewport too. */
-  async wheel(x, y, dy) {
+  /** Turns the wheel by `dy`, and sideways by `dx`, over a point. The page takes a wheel in a touch viewport too. */
+  async wheel(x, y, dy, dx = 0) {
     await this.page.mouse.move(x, y);
-    await this.page.mouse.wheel(0, dy);
+    await this.page.mouse.wheel(dx, dy);
     await this.parkMouse();
   }
 
   // --- Screenshots ---
+
+  /** Has a page that `drawsOnlyWhenAsked` draw what it shows now. */
+  async draw() {
+    await this.page.evaluate(() => window.__smokeDraw());
+  }
 
   /** A screenshot now, decoded; written to `name`.png if a name and an output directory are given. */
   async shot(name) {

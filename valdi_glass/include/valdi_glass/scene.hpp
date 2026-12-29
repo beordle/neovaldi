@@ -157,7 +157,7 @@ struct alignas(16) GlassInstance {
     float radius;                      // squircle radius, with `corners`
     float bevel_width;                 // outer refractive bevel width in points (e.g. 18..28)
     float refract_strength;            // optical refraction displacement in points (e.g. 14..26)
-    float blur_lod;                    // continuous blur mipmap LOD (0..2)
+    float blur_lod;                    // continuous blur mipmap LOD (0..4)
     float tint_r, tint_g, tint_b, tint_a; // linear tint overlay
     float rim_intensity;               // Fresnel specular edge highlight strength
     float saturation;                  // 3x4 linear vibrancy saturation boost (e.g. 1.25..1.6)
@@ -283,6 +283,8 @@ struct alignas(16) GradientInstance {
     uint32_t flags = 0;                // bit field, see GradientFlags in scene_abi.hpp
     uint32_t corners = 0;
     uint32_t atlas_serial = 0;         // of the mask, as on MonoSpriteInstance
+    float stroke_width = 0.0f;         // of a box: only a line this wide inside its outline; 0 fills it
+    float _pad0 = 0.0f, _pad1 = 0.0f, _pad2 = 0.0f;
 };
 
 inline constexpr uint32_t kMaxGradientStops = 8;
@@ -371,6 +373,13 @@ struct SurfaceEdgeColors {
 };
 
 // Immutable per-frame flat scene submitted to the GPU backend.
+// How many groups can be in one another (GlassScene::begin_group).
+inline constexpr uint32_t kMaxGroupLevels = 8;
+inline constexpr GroupLook kPlainGroupLook{1.0f, 0.0f, 0u, 0u, 0u, 0u, 0u, 0u, {}};
+inline bool is_only_faded(const GroupLook& look) {
+    return look.blur <= 0.0f && look.recolors == 0u && look.blend == static_cast<uint32_t>(BlendMode::Normal);
+}
+
 struct GlassScene {
     float viewport_w = 0.0f;
     float viewport_h = 0.0f;
@@ -378,6 +387,9 @@ struct GlassScene {
     float pointer_x = 0.28f;           // normalized 0..1 pointer position for reactive specular light
     float pointer_y = 0.22f;
     Vec4 clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    // What the scene's colours mean and how they are blended. Whoever owns the scene sets it once;
+    // reset() keeps it.
+    ColorModel color_model = ColorModel::Light;
 
     std::vector<ClipRect> clips;
     // For each clip, what its whole chain amounts to: the rectangle every clip of the chain
@@ -398,17 +410,14 @@ struct GlassScene {
     std::vector<GradientInstance> gradients;
     std::vector<EffectInstance> effects;
     std::vector<DrawBatch> batches;
-    // How the picture of a group is drawn: how opaque, and blurred over how many points (0: sharp).
-    struct GroupLook {
-        float opacity = 1.0f;
-        float blur = 0.0f;
-    };
     // The look of each group; group g is entry g - 1.
     std::vector<GroupLook> group_looks;
     uint32_t open_group = 0;
     CompositorLayer active_layer = CompositorLayer::Auto;
     bool seen_glass_in_auto = false;
 
+    // What a layer that nothing is drawn into yet holds: the clear colour as the colour model has it.
+    Vec4 clear_layer_color() const;
     void reset(float w, float h, float scale, Vec4 clear = {0.0f, 0.0f, 0.0f, 1.0f});
     // Adds the clip of a rounded rectangle nested in clip `parent`, and returns its id. What is
     // drawn with that id is clipped by the rectangle and by everything `parent` clips. A chain
@@ -440,33 +449,41 @@ struct GlassScene {
     // Returns the index in `glasses` so a matching GlassFg batch can be emitted after children.
     uint32_t push_glass_bg(const GlassInstance& g);
     void push_glass_fg(uint32_t glass_offset, uint32_t glass_count = 1);
+    // The edge of a glass that has no body of its own: a platter, over the fill that is its tint.
+    void push_glass_edge(const GlassInstance& g);
     void push_variable_blur(const VariableBlurInstance& vb);
     void push_jfa_glass(const JfaGlassInstance& jg);
     void push_mesh_gradient(const MeshGradientInstance& mg);
     void push_gradient(const GradientInstance& g);
     // `images` are the textures its images are in (ImagePlace::texture).
     void push_effect(const EffectInstance& e, const std::array<uint32_t, kEffectImages>& images = {});
-    // What is pushed between the two fades as one: it is drawn as if it were opaque and the picture
-    // of it is what gets `opacity`, so that what lies under something in the group does not show
-    // through it. Whoever pushes leaves that opacity out of the instances. Groups do not nest.
+    // What is pushed between the two is drawn as if it were by itself, and the picture of it is what gets
+    // the look: `opacity`, so that what lies under something in the group does not show through it, a
+    // blur, other colors, a way to be put on what is beneath. Whoever pushes leaves that opacity out of the
+    // instances. A group can be in another, kMaxGroupLevels deep; `parent` and `level` are filled in here.
+    // False, and nothing begins, where that is reached, and for a mask (BlendMode::DestinationIn) that is
+    // not in a group: it would take from everything there is.
     //
     // What reads the backdrop (a glass, a blur, a vibrant glyph) cannot be drawn apart from it and
     // is never in a group: a glyph is given the opacity here, and for a glass, which fades in more
     // than its alpha, whoever pushes it multiplies in open_group_opacity(). It parts what comes
-    // before it from what comes after: a group is as many pictures as it has runs of batches.
-    //
-    // With `blur`, the picture is drawn out of focus: each point of it spreads that many points.
-    void begin_group(float opacity, float blur = 0.0f);
-    void end_group() { open_group = 0; }
+    // before it from what comes after: a group is as many pictures as it has runs of batches. So a group
+    // whose look has to be that of one picture (is_only_faded is false) must have none in it.
+    bool begin_group(GroupLook look);
+    bool begin_group(float opacity, float blur = 0.0f);
+    void end_group() { open_group = group_look(open_group).parent; }
     float open_group_opacity() const { return group_opacity(open_group); }
+    // Of all the groups `group` is in, and its own.
+    float group_opacity(uint32_t group) const;
     GroupLook group_look(uint32_t group) const {
-        return group != 0 && group <= group_looks.size() ? group_looks[group - 1] : GroupLook{};
+        return group != 0 && group <= group_looks.size() ? group_looks[group - 1] : kPlainGroupLook;
     }
-    float group_opacity(uint32_t group) const { return group_look(group).opacity; }
-    float group_blur(uint32_t group) const { return group_look(group).blur; }
+    // The group that `group` is, or is in, which is in `level` others; 0 when there is none.
+    uint32_t group_at(uint32_t group, uint32_t level) const;
     // Gives the opacity of a group to the instances themselves in each run where that looks the
-    // same, because nothing in it lies over anything else and it is not blurred, and saves a
-    // renderer the picture. With `all`, everywhere, for a renderer that cannot make one.
+    // same, because it is only faded and nothing in it lies over anything else, and saves a
+    // renderer the picture. With `all`, everywhere, for a renderer that cannot make one: it shows neither
+    // blur nor blending nor other colors, and leaves out what a mask is made of.
     void dissolve_groups(bool all = false);
     // Universal spatial batch coalescer: merges non-overlapping consecutive batches of identical kind & layer.
     void coalesce_disjoint_batches();
@@ -486,6 +503,10 @@ struct GlassScene {
     // there is no such instance: its fields, the clips it is drawn through by value (as in
     // background_hash), and for a glass or JFA glass the pointer, which lights it wherever it is.
     uint64_t instance_hash(BatchKind kind, uint32_t index) const;
+
+    // A hash of the groups batch `index` is in: how they look, by value, and which of them the batch before
+    // is in too.
+    uint64_t group_hash(uint32_t index) const;
 
     // A hash of what the Content layer draws over the background, and of what the Overlay layer
     // draws over that, by the rules of background_hash: the instances of the layer's batches in

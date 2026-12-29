@@ -42,8 +42,8 @@ enum class FrameStepKind : uint32_t {
     CopyTarget = 9, // copy `rect` of target `src` to the same place in target `dst`
     Damage = 10, // `rect` of the target this plan presents may differ from what the plan before presented
     DrawBatchQuarterRes = 11, // start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)
-    ClearGroups = 12, // start `rect` of target `dst` (Groups) from nothing: transparent
-    DrawGroup = 13, // draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity` and blurred over `blur_offset` texels
+    ClearGroups = 12, // start `rect` of target `dst` (Groups, or one of those nested in it) from nothing: transparent
+    DrawGroup = 13, // put `rect` of target `src` (Groups, or one of those nested in it) on the same place of target `dst` as GroupLook `slot` of the scene says, blurred over `blur_offset` texels. With another blend mode than Normal, GroupUnder holds what is in `dst` there
 };
 
 // The fragment variant a glass batch is drawn with: the one with the least in it that can still
@@ -73,18 +73,18 @@ enum class QuadMode : uint32_t {
     EdgeLight = 3, // Apple Intelligence SiriUICore-style animated perimeter light ribbon with organic noise modulation along the squircle edge
 };
 
-// A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.
+// A blur pyramid: the scene as it was at some point of the frame at level 0, and blurred levels of it: three, and a fourth when a glass of the scene blurs that far (FramePlanner::kUsualBlurLod).
 enum class FramePyramid : uint32_t {
     Background = 0, // the finished Background layer; can outlive the frame
     Local = 1, // what was drawn so far, where the batches that follow read it
 };
 
 // A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1
-// are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.
+// are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three, Sixteenth and Blur4 four.
 // Content and Composite have the size of Scene and exist only in a renderer with retained layers,
 // which keeps them from frame to frame; a plan for one draws into them and leaves Scene alone.
-// PyramidLevel1..3 are levels 1..3 of the pyramid the step names in `pyramid`, as render targets, with
-// the sizes of Half, Quarter and Eighth; only in a plan for a renderer that renders its blur passes
+// PyramidLevel1..4 are levels 1..4 of the pyramid the step names in `pyramid`, as render targets, with
+// the sizes of Half, Quarter, Eighth and Sixteenth; only in a plan for a renderer that renders its blur passes
 // straight into them (FramePlanInputs::pyramid_levels_are_targets).
 enum class FrameTarget : uint32_t {
     Scene = 0,
@@ -99,6 +99,17 @@ enum class FrameTarget : uint32_t {
     PyramidLevel2 = 9,
     PyramidLevel3 = 10,
     Groups = 11, // what fades as one, each group drawn at its place and at full strength before it is drawn over the target; the size of Scene. Holds nothing between frames, and only a plan of a scene with groups names it
+    Sixteenth = 12,
+    PyramidLevel4 = 13,
+    Blur4 = 14,
+    Groups2 = 15, // as Groups, for the groups in those that are drawn there; and so on
+    Groups3 = 16,
+    Groups4 = 17,
+    Groups5 = 18,
+    Groups6 = 19,
+    Groups7 = 20,
+    Groups8 = 21,
+    GroupUnder = 22, // a copy of what a group with a blend mode is put on; the size of Scene. Holds nothing between frames
 };
 
 // Bits a renderer reports to FramePlanner::plan: what it no longer holds of the frames it executed before.
@@ -119,6 +130,40 @@ enum class BatchKind : uint32_t {
     MeshGradient = 8,
     Gradient = 9,
     Effect = 10, // effect packages (valdi_glass/effects); one batch holds instances of one effect
+};
+
+// How the picture of a group is put on what is beneath it (GlassScene::begin_group). It is reckoned in the
+// values that a display is sent, under both color models.
+enum class BlendMode : uint32_t {
+    Normal = 0, // over it
+    Multiply = 1,
+    Screen = 2,
+    Overlay = 3,
+    Darken = 4,
+    Lighten = 5,
+    ColorDodge = 6,
+    ColorBurn = 7,
+    SoftLight = 8,
+    HardLight = 9,
+    Difference = 10,
+    Exclusion = 11,
+    Hue = 12,
+    Saturation = 13,
+    Color = 14,
+    Luminosity = 15,
+    SourceAtop = 16, // over it, only where something is beneath
+    DestinationOver = 17, // beneath it
+    DestinationOut = 18, // takes away what is beneath it
+    DestinationIn = 19, // leaves of what is beneath, in all of the group it is in, only what it covers: a mask
+    PlusDarker = 20, // the sum of both, less one
+    PlusLighter = 21, // the sum of both
+};
+
+// What the colours of a scene mean and what its layers hold. Both reckon in linear light inside a
+// shader; they differ in how one thing is blended over another, so a scene has one for all of it.
+enum class ColorModel : uint32_t {
+    Light = 0, // sRGB colours; layers hold linear light, which rolls off towards white when it is presented
+    Display = 1, // Display P3 colours; layers hold the values a display is sent, and are presented as they are, and a glass shows all that is drawn beneath it: how Apple's interfaces are composited
 };
 
 // Apple QuartzCore / CABackdropLayer 3-Layer Compositor Model:
@@ -151,7 +196,7 @@ enum class GlassProfile : uint32_t {
 enum class GlassSurfaceMode : uint32_t {
     Frosted = 0, // blurred backdrop under a body with its own interior draw; casts the glass shadow
     Lens = 1, // clear magnifying droplet: the backdrop sharp and enlarged, one refraction, no shadow, no separate interior
-    Platter = 2, // frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad; in a merge group it stays a glass
+    Platter = 2, // frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad, and only its edge is glass; in a merge group it stays a glass
 };
 
 // JfaGlassInstance::shape_kind: where the shape of a JFA glass comes from.
@@ -381,7 +426,6 @@ constexpr uint32_t kPolySpriteGlitchMask = 0x1u;
 // word indices). Every member is one 32-bit word.
 
 // One DrawBatch as the Web compositor reads it.
-// DrawBatch::texture_id is not exported: the Wasm host has no external textures.
 struct WasmBatchDesc {
     uint32_t kind;                  // [0] BatchKind
     uint32_t offset;                // [1]
@@ -389,9 +433,10 @@ struct WasmBatchDesc {
     uint32_t layer;                 // [3] CompositorLayer
     uint32_t image_texture;         // [4] PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas
     uint32_t image2_texture;        // [5] The same of the second image of an Effect
+    uint32_t external_texture;      // [6] PolySprite: DrawBatch::texture_id, the picture that something else on the page draws; 0 for none
 };
-static_assert(sizeof(WasmBatchDesc) == 24, "WasmBatchDesc is not the 6 words of abi/scene_abi.json");
-static_assert(offsetof(WasmBatchDesc, image2_texture) == 20, "WasmBatchDesc has padding between its words");
+static_assert(sizeof(WasmBatchDesc) == 28, "WasmBatchDesc is not the 7 words of abi/scene_abi.json");
+static_assert(offsetof(WasmBatchDesc, external_texture) == 24, "WasmBatchDesc has padding between its words");
 
 // One image with a texture of its own (ImageTextures::Texture). The renderer holds a texture for
 // each one listed and for no other; an id is never used again for another picture.
@@ -414,19 +459,34 @@ struct FramePlanStep {
     uint32_t merged;                // [3] glass batch: 1 when its glasses are one merged group, drawn as one instance
     uint32_t interior;              // [4] GlassBg batch: 1 when the interiors of its glasses are drawn after it
     uint32_t pyramid;               // [5] FramePyramid a draw reads its backdrop from, or a copy writes; the pyramid of a PyramidLevel target of a blur
-    uint32_t slot;                  // [6] JFA field
+    uint32_t slot;                  // [6] JFA field. DrawGroup: index of the GroupLook
     uint32_t src;                   // [7] FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution
     uint32_t dst;                   // [8] FrameTarget written or drawn into
     uint32_t level;                 // [9] pyramid level written
-    float blur_offset;              // [10] BlurDown, BlurUp: the offset of the taps. DrawGroup: how many texels the picture spreads, 0 for a sharp one
+    float blur_offset;              // [10] BlurDown, BlurUp: the offset of the taps. DrawGroup: how many of its texels the picture still spreads, 0 for a sharp one
     uint32_t x0;                    // [11]
     uint32_t y0;                    // [12]
     uint32_t x1;                    // [13]
     uint32_t y1;                    // [14]
-    float opacity;                  // [15] DrawGroup: 0 to 1
+    uint32_t _pad0;                 // [15]
 };
 static_assert(sizeof(FramePlanStep) == 64, "FramePlanStep is not the 16 words of abi/scene_abi.json");
-static_assert(offsetof(FramePlanStep, opacity) == 60, "FramePlanStep has padding between its words");
+static_assert(offsetof(FramePlanStep, _pad0) == 60, "FramePlanStep has padding between its words");
+
+// How the picture of a group is drawn (GlassScene::begin_group).
+struct GroupLook {
+    float opacity;                  // [0] 0 to 1
+    float blur;                     // [1] how many points each point of it spreads; 0 for a sharp one
+    uint32_t blend;                 // [2] BlendMode
+    uint32_t parent;                // [3] the group it is in, by number; 0 for none
+    uint32_t level;                 // [4] how many groups it is in
+    uint32_t recolors;              // [5] 1 when `recolor` is to be used
+    uint32_t _pad0;                 // [6]
+    uint32_t _pad1;                 // [7]
+    float recolor[5][4];            // [8] each color becomes r, g, b and a times the first four, and the fifth, held to 0 to 1; in the values that a display is sent, not premultiplied
+};
+static_assert(sizeof(GroupLook) == 112, "GroupLook is not the 28 words of abi/scene_abi.json");
+static_assert(offsetof(GroupLook, recolor) == 32, "GroupLook has padding between its words");
 
 // The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.
 struct alignas(8) WasmSceneHeader {
@@ -487,9 +547,11 @@ struct alignas(8) WasmSceneHeader {
     uint32_t gradients_count;       // [54]
     uint32_t effects_ptr;           // [55] EffectInstance[]
     uint32_t effects_count;         // [56]
-    uint32_t _pad0;                 // [57]
+    uint32_t color_model;           // [57] ColorModel of the scene
+    uint32_t group_looks_ptr;       // [58] GroupLook[]
+    uint32_t group_looks_count;     // [59]
 };
-static_assert(sizeof(WasmSceneHeader) == 232, "WasmSceneHeader is not the 58 words of abi/scene_abi.json");
-static_assert(offsetof(WasmSceneHeader, _pad0) == 228, "WasmSceneHeader has padding between its words");
+static_assert(sizeof(WasmSceneHeader) == 240, "WasmSceneHeader is not the 60 words of abi/scene_abi.json");
+static_assert(offsetof(WasmSceneHeader, group_looks_count) == 236, "WasmSceneHeader has padding between its words");
 
 } // namespace valdi_glass

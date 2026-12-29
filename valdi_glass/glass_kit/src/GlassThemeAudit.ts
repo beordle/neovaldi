@@ -57,6 +57,8 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
 
   // A scrim dims a card of the page to the share of its lightness that its dimming names: no
   // less, or the page does not step back, and not much more, or it is no longer the page.
+  // What is rendered has 256 steps, and half of one is a share of a dark card's lightness.
+  const halfStep = 50 / 255 / lightness(middleCard);
   for (const [name, scrim, share] of [
     ['modalScrim', theme.modalScrim, GLASS_DIMMING.modal],
     ['sheetScrim', theme.sheetScrim, GLASS_DIMMING.sheet],
@@ -69,7 +71,7 @@ export function auditGlassTheme(theme: GlassTheme, seed: GlassThemeSeed): GlassT
       ground: middleCard,
       contrast: Math.round(kept * 100) / 100,
       floor: share,
-      passes: Math.abs(kept - share) <= 0.03,
+      passes: Math.abs(kept - share) <= 0.03 + halfStep,
     });
   }
   // Behind a sheet the page is still read.

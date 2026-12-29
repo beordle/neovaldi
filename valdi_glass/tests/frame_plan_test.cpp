@@ -114,9 +114,20 @@ const char* targetName(uint32_t target) {
         case FrameTarget::Content: return "Content";
         case FrameTarget::Composite: return "Composite";
         case FrameTarget::Groups: return "Groups";
+        case FrameTarget::Groups2: return "Groups2";
+        case FrameTarget::Groups3: return "Groups3";
+        case FrameTarget::Groups4: return "Groups4";
+        case FrameTarget::Groups5: return "Groups5";
+        case FrameTarget::Groups6: return "Groups6";
+        case FrameTarget::Groups7: return "Groups7";
+        case FrameTarget::Groups8: return "Groups8";
+        case FrameTarget::GroupUnder: return "GroupUnder";
         case FrameTarget::PyramidLevel1: return "Level1";
         case FrameTarget::PyramidLevel2: return "Level2";
         case FrameTarget::PyramidLevel3: return "Level3";
+        case FrameTarget::Sixteenth: return "Sixteenth";
+        case FrameTarget::PyramidLevel4: return "Level4";
+        case FrameTarget::Blur4: return "Blur4";
     }
     return "?";
 }
@@ -196,7 +207,7 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
             out << (static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown ? "down " : "up ");
             // A pyramid level is named with its pyramid: "Local.Level1".
             const auto name = [&s](uint32_t target) {
-                const bool level = target >= static_cast<uint32_t>(FrameTarget::PyramidLevel1);
+                const bool level = std::string(targetName(target)).rfind("Level", 0) == 0;
                 return (level ? std::string(pyramidName(s.pyramid)) + "." : std::string()) + targetName(target);
             };
             out << name(s.src) << ">" << name(s.dst);
@@ -217,7 +228,7 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
             out << "clear" << intoText(s, true);
             break;
         case FrameStepKind::DrawGroup:
-            out << "draw " << targetName(s.src) << " " << rectText(s) << " at " << s.opacity;
+            out << "draw " << targetName(s.src) << " " << rectText(s) << " of group " << s.slot + 1;
             if (s.blur_offset > 0.0f) out << " blurred by " << s.blur_offset;
             out << intoText(s, false);
             break;
@@ -765,6 +776,46 @@ TEST(FramePlanDownOnly, ARegionIsGrownByWhatTheShorterChainReaches) {
         "copy Eighth>Local.3 [5,30 32,57]",
     }));
     EXPECT_EQ(countOf(lines, "up "), 0u);
+}
+
+TEST(FramePlanDownOnly, AGlassThatBlursFurtherMakesTheCapturesALevelDeeper) {
+    GlassScene scene = emptyScene();
+    pushWallpaper(scene);
+    scene.active_layer = CompositorLayer::Content;
+    scene.push_quad(quadAt(20, 20, 100, 100));
+    scene.active_layer = CompositorLayer::Overlay;
+    GlassInstance g = glassAt(100, 300, 100, 100);
+    g.blur_lod = 4.0f;
+    pushGlassCard(scene, g);
+
+    // The pads are 16, 90, 43, 19, 7 and 2.
+    FramePlanner planner;
+    const Lines lines = planOf(planner, scene, downOnly());
+    Lines local;
+    for (const std::string& line : lines) {
+        if (line.find(">Local") != std::string::npos || line.rfind("down ", 0) == 0 || line.rfind("up ", 0) == 0) local.push_back(line);
+    }
+    ASSERT_EQ(local.size(), 15u);
+    EXPECT_EQ(Lines(local.begin() + 5, local.end()), (Lines{
+        "copy Scene>Local.0 [44,244 256,456]",
+        "down Scene>Half 1.5 [0,40 200,310]",
+        "down Half>Quarter 2.2 [0,22 100,153]",
+        "down Quarter>Eighth 2.5 [0,13 49,74]",
+        "down Eighth>Sixteenth 2.5 [0,9 22,35]",
+        "up Sixteenth>Blur4 1.8 [1,14 17,30]",
+        "copy Half>Local.1 [0,40 200,310]",
+        "copy Quarter>Local.2 [0,22 100,153]",
+        "copy Eighth>Local.3 [0,13 49,74]",
+        "copy Blur4>Local.4 [1,14 17,30]",
+    }));
+
+    // What was captured without that level is no capture for a glass that reads it.
+    scene.glasses[0].blur_lod = 3.0f;
+    EXPECT_EQ(countOf(planOf(planner, scene, downOnly()), "down Eighth>Sixteenth"), 0u);
+    scene.glasses[0].blur_lod = 3.5f;
+    const Lines again = planOf(planner, scene, downOnly());
+    EXPECT_EQ(countOf(again, "restore"), 0u);
+    EXPECT_EQ(countOf(again, "copy Blur4>Background.4"), 1u);
 }
 
 TEST(FramePlanDownOnly, EachPassReadsOnlyWhatThePassBeforeItRendered) {
@@ -1818,6 +1869,29 @@ TEST(FramePlanRetained, OverlappingContentGlassesAreDrawnWholeWhenTheContentChan
     }
 }
 
+TEST(FramePlanRetained, AGlassOfADisplaySceneShowsWhatLiesUnderIt) {
+    // A bar, a card below it, and a bar over the card.
+    const auto scene = [](ColorModel model, float cardY) {
+        GlassScene s = emptyScene();
+        s.color_model = model;
+        pushWallpaper(s);
+        s.active_layer = CompositorLayer::Content;
+        pushGlassCard(s, glassAt(50, 100, 300, 60));
+        s.push_quad(quadAt(20, cardY, 360, 200));
+        pushGlassCard(s, glassAt(50, 500, 300, 60));
+        return s;
+    };
+    const auto captures = [](const GlassScene& s) {
+        FramePlanner planner;
+        return countOf(brief(planOf(planner, s, keeping())), "copy Content>Local.0");
+    };
+    EXPECT_EQ(captures(scene(ColorModel::Display, 450)), 1u);
+    // Nothing is under it, so nothing is captured for it.
+    EXPECT_EQ(captures(scene(ColorModel::Display, 200)), 0u);
+    // In the other kind of scene a content glass shows the background.
+    EXPECT_EQ(captures(scene(ColorModel::Light, 450)), 0u);
+}
+
 TEST(FramePlanRetained, AnOverlayThatGoesAndComesBackLeavesTheContentAlone) {
     FramePlanner planner;
     planOf(planner, pageUnderBar(), keeping());
@@ -2765,9 +2839,9 @@ TEST(FramePlan, WhatFadesAsOneIsDrawnApartAndThenFaded) {
         "shadow #0x1 reads Background into Groups in [7,7 113,253]",
         "quad #3x1 reads Background into Groups in [7,7 113,253]",
         "shadow #1x1 reads Background into Groups in [7,7 113,253]",
-        "draw Groups [7,7 113,63] at 0.5",
+        "draw Groups [7,7 113,63] of group 1",
         "quad #2x1 reads Background",
-        "draw Groups [7,197 113,253] at 0.25",
+        "draw Groups [7,197 113,253] of group 2",
         "present",
     }));
 }
@@ -2787,12 +2861,46 @@ TEST(FramePlan, AGroupThatMeetsAnotherIsDrawnApartAfterIt) {
 TEST(FramePlan, ABlurredGroupIsDrawnAsFarAsItSpreads) {
     GlassScene scene = emptyScene();
     scene.active_layer = CompositorLayer::Content;
-    pushFadedCard(scene, 20, 20, 1.0f, 8.0f);
-    pushFadedCard(scene, 20, 85, 1.0f, 8.0f);
+    pushFadedCard(scene, 20, 20, 1.0f, 4.0f);
+    pushFadedCard(scene, 20, 82, 1.0f, 4.0f);
 
     const Lines plan = planOf(scene);
     EXPECT_EQ(countOf(plan, "clear into Groups"), 2u);
-    EXPECT_EQ(countOf(plan, "draw Groups [9,9 131,81] at 1 blurred by 8"), 1u);
+    EXPECT_EQ(countOf(plan, "draw Groups [9,9 131,81] of group 1 blurred by 4"), 1u);
+}
+
+// Where the picture of one is put reads around itself, and must not find the other's there.
+TEST(FramePlan, BlurredGroupsThatWouldReadEachOtherAreDrawnApart) {
+    for (const auto& [y, clears] : {std::pair<float, uint32_t>{89.0f, 2u}, {110.0f, 1u}}) {
+        GlassScene scene = emptyScene();
+        scene.active_layer = CompositorLayer::Content;
+        pushFadedCard(scene, 20, 20, 1.0f, 4.0f);
+        pushFadedCard(scene, 20, y, 1.0f, 4.0f);
+        EXPECT_EQ(countOf(planOf(scene), "clear into Groups"), clears) << y;
+    }
+}
+
+// The more a picture spreads the smaller it is made, so that the last blur is a small one; and all of them
+// together are the one that was asked for.
+TEST(FramePlan, ALargeBlurIsMadeOfASmallerPicture) {
+    uint32_t last = 0;
+    for (double spread = 0.5; spread < 200; spread *= 1.1) {
+        const auto blur = FramePlanner::GroupBlur::of(spread);
+        EXPECT_GE(blur.levels, last);
+        last = blur.levels;
+        if (blur.levels < FramePlanner::GroupBlur::kMostLevels) EXPECT_LE(blur.radius, FramePlanner::GroupBlur::kMostRadius);
+        double variance = 0, texel = 1;
+        for (uint32_t l = 0; l < blur.levels; ++l, texel *= 2) variance += 2.0 * texel * texel;
+        variance += blur.radius * blur.radius / 4 * texel * texel;
+        EXPECT_NEAR(variance, spread * spread / 4, 1e-6 * spread * spread);
+    }
+    EXPECT_EQ(4u, last);
+    GlassScene scene = emptyScene();
+    scene.active_layer = CompositorLayer::Content;
+    pushFadedCard(scene, 100, 100, 1.0f, 8.0f);
+    const Lines plan = planOf(scene);
+    EXPECT_EQ(countOf(plan, "down Groups>Half"), 1u);
+    EXPECT_EQ(countOf(plan, "draw Half"), 1u);
 }
 
 // With kept layers a change inside a blurred group shows as far as the blur carries it, and what is
@@ -2805,7 +2913,7 @@ TEST(FramePlan, TheDamageOfABlurredGroupReachesAsFarAsItsBlur) {
         GlassScene scene = emptyScene();
         pushWallpaper(scene);
         scene.active_layer = CompositorLayer::Content;
-        scene.begin_group(1.0f, 8.0f);
+        scene.begin_group(1.0f, 4.0f);
         scene.push_quad(quadAt(20, 20, 300, 300));
         QuadInstance small = quadAt(100, 100, 20, 20);
         small.fill_a = small.fill2_a = alpha;
@@ -2815,8 +2923,8 @@ TEST(FramePlan, TheDamageOfABlurredGroupReachesAsFarAsItsBlur) {
     };
     planOf(planner, sceneWith(1.0f), inputs);
     const Lines plan = planOf(planner, sceneWith(0.5f), inputs);
-    EXPECT_EQ(countOf(plan, "draw Groups [89,89 131,131] at 1 blurred by 8 into Content"), 1u);
-    EXPECT_EQ(countOf(plan, "clear into Groups in [73,73 147,147]"), 1u);
+    EXPECT_EQ(countOf(plan, "draw Groups [89,89 131,131] of group 1 blurred by 4 into Content"), 1u);
+    EXPECT_EQ(countOf(plan, "clear into Groups in [81,81 139,139]"), 1u);
 }
 
 // With kept layers a group is redrawn where it changed, and only there.
@@ -2839,7 +2947,7 @@ TEST(FramePlan, AFadingGroupIsRedrawnWhereItIs) {
         "clear into Groups in [7,7 113,63]",
         "quad #2x1 reads Background into Groups in [7,7 113,63]",
         "shadow #0x1 reads Background into Groups in [7,7 113,63]",
-        "draw Groups [7,7 113,63] at 0.25 into Content",
+        "draw Groups [7,7 113,63] of group 1 into Content",
         "damage [7,7 113,63]",
         "present Content",
     }));
@@ -2997,15 +3105,16 @@ class PlanRunner {
 public:
     PlanRunner(int w, int h) : _w(w), _h(h) {
         const uint64_t junk = 0xDEAD;
-        for (uint32_t t = 0; t < 12; ++t) {
+        for (uint32_t t = 0; t < 23; ++t) {
             const auto id = static_cast<FrameTarget>(t);
             const int shift = id == FrameTarget::Half || id == FrameTarget::Blur1 ? 1
                               : id == FrameTarget::Quarter || id == FrameTarget::Blur2 ? 2
-                              : id == FrameTarget::Eighth ? 3 : 0;
+                              : id == FrameTarget::Eighth ? 3
+                              : id == FrameTarget::Sixteenth || id == FrameTarget::Blur4 ? 4 : 0;
             _targets.emplace_back(std::max(1, w >> shift), std::max(1, h >> shift), junk + t);
         }
         for (auto& pyramid : _pyramids) {
-            for (int l = 0; l < 4; ++l) pyramid.emplace_back(std::max(1, w >> l), std::max(1, h >> l), junk + 100 + l);
+            for (int l = 0; l < 5; ++l) pyramid.emplace_back(std::max(1, w >> l), std::max(1, h >> l), junk + 100 + l);
         }
     }
 
@@ -3026,11 +3135,17 @@ public:
                 case FrameStepKind::BlurUp: {
                     const bool down = static_cast<FrameStepKind>(s.kind) == FrameStepKind::BlurDown;
                     const Picture from = src;
+                    if (s.blur_offset == FramePlanner::GroupBlur::kDownOffset) {
+                        std::fill(dst.px.begin(), dst.px.end(), kNothing);
+                        for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) dst.ref(x, y) = halved(from, x, y);
+                        break;
+                    }
+                    const bool level = from.w == dst.w; // Smoothed at its own size.
                     std::fill(dst.px.begin(), dst.px.end(), 7u);
                     const int reach = down ? (s.blur_offset > 2.4f ? 3 : 2) : 4;
                     for (int y = y0; y < y1; ++y) {
                         for (int x = x0; x < x1; ++x) {
-                            const int cx = down ? x * 2 : x / 2, cy = down ? y * 2 : y / 2;
+                            const int cx = down ? x * 2 : level ? x : x / 2, cy = down ? y * 2 : level ? y : y / 2;
                             uint64_t v = 3;
                             for (const int dx : {-reach, 0, reach + (down ? 1 : 0)}) {
                                 for (const int dy : {-reach, 0, reach + (down ? 1 : 0)}) v = blend(v, from.at(cx + dx, cy + dy));
@@ -3041,12 +3156,65 @@ public:
                     break;
                 }
                 case FrameStepKind::DrawBatch: draw(scene, s, dst); break;
+                case FrameStepKind::ClearGroups:
+                    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) dst.ref(x, y) = kNothing;
+                    break;
+                case FrameStepKind::DrawGroup: {
+                    const GroupLook look = scene.group_look(s.slot + 1);
+                    if (look.blend != static_cast<uint32_t>(BlendMode::Normal)) {
+                        // It is told what is beneath.
+                        const Picture& under = _targets[static_cast<uint32_t>(FrameTarget::GroupUnder)];
+                        for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) EXPECT_EQ(under.at(x, y), dst.at(x, y));
+                    }
+                    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) dst.ref(x, y) = put(look, dst.at(x, y), blurred(src, x, y, _w, s.blur_offset));
+                    break;
+                }
                 case FrameStepKind::Present: return src;
                 case FrameStepKind::Damage: break;
                 default: ADD_FAILURE() << "a step this does not run: " << s.kind; break;
             }
         }
         return _targets[0];
+    }
+
+    // What a pixel makes of the picture of a group, which may be a smaller one.
+    static uint64_t blurred(const Picture& src, int x, int y, int w, double radius) {
+        if (radius < 0.5) return src.at(x, y);
+        int shift = 0;
+        while (std::max(1, w >> shift) != src.w) ++shift;
+        const int reach = static_cast<int>(1.5 * radius);
+        uint64_t v = 5;
+        bool something = false;
+        for (const int dx : {-reach, 0, reach}) {
+            for (const int dy : {-reach, 0, reach}) {
+                const uint64_t read = src.at((x >> shift) + dx, (y >> shift) + dy);
+                something = something || read != kNothing;
+                v = blend(v, read);
+            }
+        }
+        return something ? v : kNothing;
+    }
+    // A picture half as large, of one that is nothing outside of what was drawn.
+    static uint64_t halved(const Picture& from, int x, int y) {
+        uint64_t v = 3;
+        bool something = false;
+        for (const int dx : {-2, 0, 3}) {
+            for (const int dy : {-2, 0, 3}) {
+                const uint64_t read = from.at(x * 2 + dx, y * 2 + dy);
+                something = something || read != kNothing;
+                v = blend(v, read);
+            }
+        }
+        return something ? v : kNothing;
+    }
+
+    // A pixel of a group on the one beneath it.
+    static constexpr uint64_t kNothing = 0;
+    static uint64_t put(const GroupLook& look, uint64_t under, uint64_t over) {
+        const bool mask = look.blend == static_cast<uint32_t>(BlendMode::DestinationIn);
+        if (over == kNothing) return mask ? kNothing : under;
+        if (under == kNothing && look.blend != static_cast<uint32_t>(BlendMode::Normal)) return mask ? kNothing : over;
+        return blend(blend(under, over), look.blend * 16u + static_cast<uint64_t>(look.opacity * 8.0f));
     }
 
 private:
@@ -3065,7 +3233,8 @@ private:
                     if (held && (px < static_cast<int>(s.x0) || py < static_cast<int>(s.y0) || px >= static_cast<int>(s.x1) || py >= static_cast<int>(s.y1))) continue;
                     uint64_t v = opaque ? key : blend(dst.at(px, py), key);
                     if (glass) {
-                        for (int l = 0; l < 4; ++l) {
+                        const int levels = scene.glasses[k].blur_lod > FramePlanner::kUsualBlurLod ? 5 : 4;
+                        for (int l = 0; l < levels; ++l) {
                             for (const int d : {-15, 0, 15}) v = blend(v, backdrop[l].at((px + d) >> l, (py + d) >> l));
                         }
                     }
@@ -3079,6 +3248,134 @@ private:
     std::vector<Picture> _targets;
     std::vector<Picture> _pyramids[2];
 };
+
+// Groups in groups, some with a blend mode or a mask, drawn by a plan that keeps layers, by one from nothing, and here
+// one by one, each into a picture of its own.
+TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
+    constexpr int kW = 120, kH = 160;
+    struct Node {
+        float x = 0, y = 0, w = 0, h = 0, fill = 0;
+        BlendMode blend = BlendMode::Normal;
+        float blur = 0;
+        std::vector<Node> inside; // Of a group; a quad has none.
+    };
+    size_t deep = 0, masks = 0, inPart = 0;
+    for (uint32_t seed = 1; seed <= 40; ++seed) {
+        std::mt19937 random(seed);
+        const auto upTo = [&random](int n) { return static_cast<int>(random() % static_cast<uint32_t>(n)); };
+        const std::function<Node(uint32_t, bool)> grown = [&](uint32_t level, bool mayMask) {
+            Node n{static_cast<float>(upTo(kW) - 10), static_cast<float>(upTo(kH) - 10), 6.0f + upTo(50), 6.0f + upTo(50), 0.1f + 0.001f * upTo(800), BlendMode::Normal, 0, {}};
+            if (level > 4 || upTo(5) > 2) return n;
+            const int kind = upTo(4);
+            n.blur = upTo(3) == 0 ? static_cast<float>(3 + upTo(12)) : 0.0f;
+            n.blend = kind == 0 ? BlendMode::Multiply : kind == 1 && mayMask ? BlendMode::DestinationIn : BlendMode::Normal;
+            for (int i = 1 + upTo(3); i > 0; --i) n.inside.push_back(grown(level + 1, true));
+            return n;
+        };
+        std::vector<Node> scenery;
+        for (int i = 0; i < 6; ++i) scenery.push_back(grown(0, false));
+        const auto build = [&]() {
+            GlassScene s = emptyScene();
+            s.viewport_w = kW;
+            s.viewport_h = kH;
+            s.scale_factor = 1.0f;
+            pushOpaqueWallpaper(s, 0.5f);
+            s.active_layer = CompositorLayer::Content;
+            const std::function<void(const Node&)> push = [&](const Node& n) {
+                if (n.inside.empty()) {
+                    QuadInstance q = quadAt(n.x, n.y, n.w, n.h);
+                    q.fill_r = q.fill2_r = n.fill;
+                    q.fill_a = q.fill2_a = 0.5f;
+                    return s.push_quad(q);
+                }
+                GroupLook look = kPlainGroupLook;
+                look.opacity = n.fill;
+                look.blend = static_cast<uint32_t>(n.blend);
+                look.blur = n.blur;
+                const bool begun = s.begin_group(look);
+                ASSERT_TRUE(begun);
+                deep += s.group_look(s.open_group).level > 1;
+                masks += n.blend == BlendMode::DestinationIn;
+                for (const Node& inner : n.inside) push(inner);
+                s.end_group();
+            };
+            for (const Node& n : scenery) push(n);
+            return s;
+        };
+        const auto oneByOne = [&](const GlassScene& s) {
+            size_t batch = 0;
+            uint32_t pushed = 0;
+            const std::function<void(uint32_t, Picture&)> draw = [&](uint32_t group, Picture& into) {
+                const uint32_t level = group == 0 ? 0u : s.group_look(group).level + 1u;
+                while (batch < s.batches.size()) {
+                    const DrawBatch& b = s.batches[batch];
+                    if (group != 0 && s.group_at(b.group, level - 1) != group) return;
+                    if (const uint32_t inner = s.group_at(b.group, level); inner != 0) {
+                        Picture apart(kW, kH, PlanRunner::kNothing);
+                        draw(inner, apart);
+                        const GroupLook look = s.group_look(inner);
+                        const auto blur = FramePlanner::GroupBlur::of(look.blur);
+                        for (uint32_t l = 1; l <= blur.levels; ++l) {
+                            Picture half(std::max(1, kW >> l), std::max(1, kH >> l));
+                            for (int y = 0; y < half.h; ++y) for (int x = 0; x < half.w; ++x) half.ref(x, y) = PlanRunner::halved(apart, x, y);
+                            apart = half;
+                        }
+                        for (int y = 0; y < kH; ++y) {
+                            for (int x = 0; x < kW; ++x) {
+                                into.ref(x, y) = PlanRunner::put(look, into.at(x, y), PlanRunner::blurred(apart, x, y, kW, blur.radius));
+                            }
+                        }
+                        continue;
+                    }
+                    for (uint32_t k = b.offset; k < b.offset + b.count; ++k, ++pushed) {
+                        const QuadInstance& q = s.quads[k];
+                        for (int y = std::max(0, static_cast<int>(q.y)); y < std::min(kH, static_cast<int>(q.y + q.h)); ++y) {
+                            for (int x = std::max(0, static_cast<int>(q.x)); x < std::min(kW, static_cast<int>(q.x + q.w)); ++x) {
+                                const uint64_t key = s.instance_hash(b.kind, k);
+                                into.ref(x, y) = q.fill_a >= 1.0f ? key : blend(into.at(x, y), key);
+                            }
+                        }
+                    }
+                    ++batch;
+                }
+            };
+            Picture all(kW, kH, 1u);
+            draw(0, all);
+            EXPECT_EQ(pushed, s.quads.size());
+            return all;
+        };
+        FramePlanner planner;
+        PlanRunner kept(kW, kH);
+        for (int frame = 0; frame < 12; ++frame) {
+            Node* n = &scenery[upTo(static_cast<int>(scenery.size()))];
+            while (!n->inside.empty() && upTo(4) != 0) n = &n->inside[upTo(static_cast<int>(n->inside.size()))];
+            switch (upTo(4)) {
+                case 0: n->fill = 0.1f + 0.001f * upTo(800); break;
+                case 1: if (n->inside.size() > 1) n->inside.pop_back(); break;
+                case 2: if (!n->inside.empty()) n->inside.push_back(grown(5, false)); break;
+                default: n->x += 3; break;
+            }
+            const GlassScene scene = build();
+            const auto& steps = planner.plan(scene, keeping(frame == 0 ? 7u : 0u, false));
+            inPart += steps.front().kind == static_cast<uint32_t>(FrameStepKind::RestoreBackground);
+            const Picture got = kept.run(scene, steps);
+            FramePlanner fresh;
+            PlanRunner once(kW, kH);
+            const Picture whole = once.run(scene, fresh.plan(scene, [&] { auto in = keeping(7u, false); in.retained_layers = false; return in; }()));
+            const Picture want = oneByOne(scene);
+            size_t wrong = 0, wrongWhole = 0;
+            for (size_t i = 0; i < want.px.size(); ++i) {
+                wrong += got.px[i] != want.px[i];
+                wrongWhole += whole.px[i] != want.px[i];
+            }
+            ASSERT_EQ(wrongWhole, 0u) << "seed " << seed << " frame " << frame;
+            ASSERT_EQ(wrong, 0u) << "seed " << seed << " frame " << frame;
+        }
+    }
+    EXPECT_GT(deep, 100u);
+    EXPECT_GT(masks, 100u);
+    EXPECT_GT(inPart, 50u);
+}
 
 TEST(FramePlanPicture, WhatIsKeptIsWhatWouldBeDrawnFromNothing) {
     size_t inPart = 0, through = 0, whole = 0, recaptured = 0;
@@ -3094,6 +3391,7 @@ TEST(FramePlanPicture, WhatIsKeptIsWhatWouldBeDrawnFromNothing) {
             return Thing{static_cast<float>(upTo(kW)), static_cast<float>(upTo(kH)), 4.0f + upTo(50), 4.0f + upTo(50), 0.1f + 0.001f * upTo(800)};
         };
         float wallpaper = 0.5f;
+        bool wideGlass = false, wideBar = false;
         std::vector<Thing> under, over, glasses, bars;
         for (int i = 0; i < 6; ++i) under.push_back(thing());
         bars.push_back(thing());
@@ -3118,10 +3416,17 @@ TEST(FramePlanPicture, WhatIsKeptIsWhatWouldBeDrawnFromNothing) {
             };
             quads(under);
             s.active_layer = CompositorLayer::Content;
-            for (const Thing& g : glasses) pushGlassCard(s, glassAt(g.x, g.y, g.w + 20, g.h + 20));
+            const auto cards = [&s](const std::vector<Thing>& things, bool wide) {
+                for (const Thing& g : things) {
+                    GlassInstance glass = glassAt(g.x, g.y, g.w + 20, g.h + 20);
+                    if (wide) glass.blur_lod = 4.0f;
+                    pushGlassCard(s, glass);
+                }
+            };
+            cards(glasses, wideGlass);
             quads(over);
             s.active_layer = CompositorLayer::Overlay;
-            for (const Thing& g : bars) pushGlassCard(s, glassAt(g.x, g.y, g.w + 20, g.h + 20));
+            cards(bars, wideBar);
             return s;
         };
         FramePlanner planner;
@@ -3131,6 +3436,7 @@ TEST(FramePlanPicture, WhatIsKeptIsWhatWouldBeDrawnFromNothing) {
                 under.back().x += 1 + upTo(3);
                 if (upTo(3) == 0) over.back().y += 2;
             }
+            if (seed % 2 == 0 && upTo(4) == 0) (upTo(2) == 0 ? wideGlass : wideBar) ^= true;
             auto& list = large ? under : *std::array<std::vector<Thing>*, 4>{&under, &over, &glasses, &bars}[upTo(4)];
             const size_t most = &list == &glasses || &list == &bars ? 2 : 8;
             switch (large ? 6 : upTo(7)) {

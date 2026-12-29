@@ -1,5 +1,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "objc_library")
 
+exports_files(["web/fonts/Inter.ttf"])
+
 # The scene: the flat list of instances and batches a frame is made of, and the glyph atlas its
 # sprites point into. It is what a UI layer tree is turned into and what a renderer consumes,
 # and depends on neither. With it, the frame planner: how a scene becomes a frame, as a list of
@@ -107,7 +109,8 @@ cc_test(
     name = "frame_plan_test",
     size = "small",
     srcs = ["tests/frame_plan_test.cpp"],
-    copts = ["-std=c++20"],
+    # It draws thousands of pictures pixel by pixel.
+    copts = ["-std=c++20", "-O2"],
     deps = [
         ":valdi_glass_scene",
         "@gtest//:gtest_main",

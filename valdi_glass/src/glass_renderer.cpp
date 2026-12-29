@@ -28,7 +28,7 @@ struct RhiFrameUniforms {
     float vp_w, vp_h;
     float inv_vp_w, inv_vp_h;
     float scale_factor;
-    float _pad0;
+    ColorModel color_model;
     float pointer_x, pointer_y;
 };
 
@@ -39,9 +39,14 @@ struct RhiBlurParams {
 };
 struct RhiGroupParams {
     float opacity;
-    float blur;
-    float _pad[2];
+    float blur; // In texels.
+    uint32_t blend;
+    ColorModel color_model;
+    uint32_t recolors;
+    uint32_t _pad[3];
+    float recolor[5][4];
 };
+static_assert(sizeof(RhiGroupParams) == 112);
 
 struct RhiGlassBatchUniforms {
     float vp_w, vp_h;
@@ -50,7 +55,7 @@ struct RhiGlassBatchUniforms {
     uint32_t batch_count;
     float pointer_x, pointer_y;
     float inv_scale;
-    float _pad0;
+    ColorModel color_model;
 };
 
 struct RhiJfaUniforms {
@@ -62,7 +67,7 @@ struct RhiJfaUniforms {
     float jump_step;
     uint32_t inst_index;
     float inv_scale;
-    uint32_t _pad0;
+    ColorModel color_model;
 };
 
 struct FrameBuffers {
@@ -325,13 +330,14 @@ private:
         auto drop = [&](RhiTextureHandle& t) {
             if (t) { dev_->destroy_texture(t); t = {}; }
         };
-        for (int m = 0; m < 4; ++m) {
+        for (int m = 0; m < kPyramidLevels; ++m) {
         drop(rt_bg_mip_views_[m]);
         drop(rt_overlay_mip_views_[m]);
     }
     drop(rt_scene_);
         drop(rt_content_);
-        drop(rt_groups_);
+        for (RhiTextureHandle& groups : rt_groups_) drop(groups);
+        drop(rt_group_under_);
         drop(rt_bg_mip_);
         drop(rt_overlay_mip_);
         drop(rt_jfa_a_);
@@ -339,6 +345,8 @@ private:
         drop(rt_half_);
         drop(rt_qtr_);
         drop(rt_eighth_);
+        drop(rt_sixteenth_);
+        drop(rt_blur4_);
         drop(rt_blur1_);
         drop(rt_blur2_);
         forget_retained_state();
@@ -356,9 +364,9 @@ private:
         rt_jfa_a_       = dev_->create_texture(128, 128, RhiPixelFormat::RGBA32Float);
         rt_jfa_b_       = dev_->create_texture(128, 128, RhiPixelFormat::RGBA32Float);
         rt_qtr_         = dev_->create_texture(std::max(1u, w / 4), std::max(1u, h / 4), scene_fmt);
-        rt_bg_mip_      = dev_->create_texture(std::max(8u, w), std::max(8u, h), scene_fmt, 4, true, false);
-        rt_overlay_mip_ = dev_->create_texture(std::max(8u, w), std::max(8u, h), scene_fmt, 4, true, false);
-        for (uint32_t m = 1; m <= 3; ++m) {
+        rt_bg_mip_      = dev_->create_texture(std::max(16u, w), std::max(16u, h), scene_fmt, kPyramidLevels, true, false);
+        rt_overlay_mip_ = dev_->create_texture(std::max(16u, w), std::max(16u, h), scene_fmt, kPyramidLevels, true, false);
+        for (uint32_t m = 1; m < kPyramidLevels; ++m) {
             rt_bg_mip_views_[m]      = dev_->create_mip_view(rt_bg_mip_, m);
             rt_overlay_mip_views_[m] = dev_->create_mip_view(rt_overlay_mip_, m);
         }
@@ -373,9 +381,11 @@ private:
         rt_eighth_      = dev_->create_texture(std::max(1u, w / 8), std::max(1u, h / 8), scene_fmt);
         rt_blur1_       = dev_->create_texture(std::max(1u, w / 2), std::max(1u, h / 2), scene_fmt);
         rt_blur2_       = dev_->create_texture(std::max(1u, w / 4), std::max(1u, h / 4), scene_fmt);
-        rt_bg_mip_      = dev_->create_texture(std::max(8u, w), std::max(8u, h), scene_fmt, 4, false, false);
-        rt_overlay_mip_ = dev_->create_texture(std::max(8u, w), std::max(8u, h), scene_fmt, 4, false, false);
+        rt_bg_mip_      = dev_->create_texture(std::max(16u, w), std::max(16u, h), scene_fmt, kPyramidLevels, false, false);
+        rt_overlay_mip_ = dev_->create_texture(std::max(16u, w), std::max(16u, h), scene_fmt, kPyramidLevels, false, false);
 #endif
+        rt_sixteenth_   = dev_->create_texture(std::max(1u, w / 16), std::max(1u, h / 16), scene_fmt);
+        rt_blur4_       = dev_->create_texture(std::max(1u, w / 16), std::max(1u, h / 16), scene_fmt);
         scene_fmt_ = scene_fmt;
     }
 
@@ -491,7 +501,7 @@ private:
         const RhiTextureHandle* mip_views =
             (dst_mip.id == rt_bg_mip_.id) ? rt_bg_mip_views_ :
             ((dst_mip.id == rt_overlay_mip_.id) ? rt_overlay_mip_views_ : nullptr);
-        if (mip_views && mip_views[1] && mip_views[2] && mip_views[3]) {
+        if (mip_views && mip_views[1] && mip_views[2] && mip_views[3] && mip_views[4]) {
             // Zero-Copy Direct-to-Mip Kawase Downsample Pyramid: eliminates 3 vkCmdCopyImage passes & 6 barriers!
             RhiRect mr1 = use_roi ? scale_blur_roi(roi, mip_views[1].width, mip_views[1].height, 1, 16) : RhiRect{};
             RhiRect mr2 = use_roi ? scale_blur_roi(roi, mip_views[2].width, mip_views[2].height, 2, 12) : RhiRect{};
@@ -499,6 +509,9 @@ private:
             run_blur_pass(enc, RhiShaderId::BlurDown, src_tex,      mip_views[1], 1.5f, mr1);
             run_blur_pass(enc, RhiShaderId::BlurDown, mip_views[1], mip_views[2], 2.2f, mr2);
             run_blur_pass(enc, RhiShaderId::BlurDown, mip_views[2], mip_views[3], 2.5f, mr3);
+            RhiRect mr4 = use_roi ? scale_blur_roi(roi, rt_sixteenth_.width, rt_sixteenth_.height, 4, FramePlanner::kPadSixteenth) : RhiRect{};
+            run_blur_pass(enc, RhiShaderId::BlurDown, mip_views[3], rt_sixteenth_, FramePlanner::kBlurOffsetSixteenth, mr4);
+            run_blur_pass(enc, RhiShaderId::BlurUp, rt_sixteenth_, mip_views[4], FramePlanner::kBlurOffsetBlur4, mr4);
         } else {
             RhiRect r1 = use_roi ? scale_blur_roi(roi, rt_half_.width,   rt_half_.height,   1, 16) : RhiRect{};
             RhiRect r2 = use_roi ? scale_blur_roi(roi, rt_qtr_.width,    rt_qtr_.height,    2, 12) : RhiRect{};
@@ -512,6 +525,11 @@ private:
             else            enc.blit_texture(rt_qtr_,           0, dst_mip, 2, rt_qtr_.width, rt_qtr_.height);
             if (r3.valid()) enc.blit_texture_region(rt_eighth_, 0, dst_mip, 3, r3.x, r3.y, r3.width, r3.height);
             else            enc.blit_texture(rt_eighth_,        0, dst_mip, 3, rt_eighth_.width, rt_eighth_.height);
+            RhiRect r4 = use_roi ? scale_blur_roi(roi, rt_sixteenth_.width, rt_sixteenth_.height, 4, FramePlanner::kPadSixteenth) : RhiRect{};
+            run_blur_pass(enc, RhiShaderId::BlurDown, rt_eighth_, rt_sixteenth_, FramePlanner::kBlurOffsetSixteenth, r4);
+            run_blur_pass(enc, RhiShaderId::BlurUp, rt_sixteenth_, rt_blur4_, FramePlanner::kBlurOffsetBlur4, r4);
+            if (r4.valid()) enc.blit_texture_region(rt_blur4_, 0, dst_mip, 4, r4.x, r4.y, r4.width, r4.height);
+            else            enc.blit_texture(rt_blur4_, 0, dst_mip, 4, rt_blur4_.width, rt_blur4_.height);
         }
     }
 
@@ -1221,7 +1239,7 @@ private:
             scene.viewport_w, scene.viewport_h,
             1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
             scene.pointer_x, scene.pointer_y, 0.0f, inst_index,
-            1.0f / std::max(scene.scale_factor, 1.0f), 0u
+            1.0f / std::max(scene.scale_factor, 1.0f), scene.color_model
         };
         enc.set_pipeline(dev_->get_pipeline(RhiShaderId::JfaComp));
         enc.set_vertex_bytes(0, &ju, sizeof(ju));
@@ -1256,7 +1274,7 @@ private:
                 scene.viewport_w, scene.viewport_h,
                 1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
                 b.offset, gd.merged ? b.count : 1u,
-                scene.pointer_x, scene.pointer_y, inv_scale, 0.0f
+                scene.pointer_x, scene.pointer_y, inv_scale, scene.color_model
             };
             enc.set_vertex_bytes(0, &gbu, sizeof(gbu));
             enc.set_vertex_buffer(1, bufs.glasses, 0);
@@ -1407,7 +1425,7 @@ private:
                           const GlassScene& scene,
                           const RhiFrameUniforms& fu,
                           const FrameBuffers& bufs) {
-        enc.begin_render_pass(small, RhiLoadAction::Clear, scene.clear_color);
+        enc.begin_render_pass(small, RhiLoadAction::Clear, scene.clear_layer_color());
         enc.set_vertex_bytes(0, &fu, sizeof(fu));
         enc.set_fragment_buffer(2, bufs.clips, 0);
         enc.set_pipeline(dev_->get_pipeline(RhiShaderId::MeshGradient));
@@ -1434,7 +1452,7 @@ private:
             scene.viewport_w, scene.viewport_h,
             1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
             scene.pointer_x, scene.pointer_y, 0.0f, jidx,
-            1.0f / std::max(scene.scale_factor, 1.0f), 0u
+            1.0f / std::max(scene.scale_factor, 1.0f), scene.color_model
         };
         enc.begin_render_pass(rt_jfa_a_, RhiLoadAction::DontCare);
         enc.set_pipeline(dev_->get_pipeline(RhiShaderId::JfaInit));
@@ -1507,7 +1525,7 @@ private:
 
         if (bi >= batches.size()) {
             if (!cleared && !use_scoped) {
-                enc.begin_render_pass(target_rt, RhiLoadAction::Clear, scene.clear_color);
+                enc.begin_render_pass(target_rt, RhiLoadAction::Clear, scene.clear_layer_color());
                 enc.end_render_pass();
             }
             return;
@@ -1522,7 +1540,7 @@ private:
                     for (uint32_t ji = 0; ji < jb.count && (jb.offset + ji) < scene.jfa_glasses.size(); ++ji) {
                         jfa_cache_valid_ = false;
                         ensure_jfa_sdf(enc, scene.jfa_glasses[jb.offset + ji], jb.offset + ji, scene, bufs.jfas);
-                        enc.begin_render_pass(target_rt, cleared ? RhiLoadAction::Load : RhiLoadAction::Clear, scene.clear_color);
+                        enc.begin_render_pass(target_rt, cleared ? RhiLoadAction::Load : RhiLoadAction::Clear, scene.clear_layer_color());
                         cleared = true;
                         draw_jfa_glass(enc, scene, bufs, jb.offset + ji, jfa_cached_tex_, base_backdrop_mip);
                         enc.end_render_pass();
@@ -1638,7 +1656,7 @@ private:
                 }
                 if (!any_in_area) continue;
 
-                enc.begin_render_pass(target_rt, cleared ? RhiLoadAction::Load : RhiLoadAction::Clear, scene.clear_color, rp_px);
+                enc.begin_render_pass(target_rt, cleared ? RhiLoadAction::Load : RhiLoadAction::Clear, scene.clear_layer_color(), rp_px);
                 cleared = true;
                 bind_frame_state(enc, fu, bufs);
 
@@ -1660,9 +1678,10 @@ private:
                                uint32_t px_w,
                                uint32_t px_h,
                                bool edr_passthrough,
+                               ColorModel color_model,
                                bool use_incremental,
                                const std::vector<RhiRect>& frame_damage_px) {
-        if (dev_->caps().direct_srgb_present && !edr_passthrough &&
+        if (dev_->caps().direct_srgb_present && !edr_passthrough && color_model == ColorModel::Light &&
             present_tex.width == px_w && present_tex.height == px_h) {
             if (!use_incremental || final_rt.id != last_presented_rt_id_) {
                 last_presented_rt_id_ = final_rt.id;
@@ -1720,7 +1739,9 @@ private:
         } else {
             dev_->set_present_damage(nullptr, 0);
             enc.begin_render_pass(present_tex, RhiLoadAction::DontCare);
-            enc.set_pipeline(dev_->get_pipeline(edr_passthrough ? RhiShaderId::PresentEdr : RhiShaderId::PresentSdr));
+            const bool display = color_model == ColorModel::Display;
+            enc.set_pipeline(dev_->get_pipeline(edr_passthrough ? (display ? RhiShaderId::PresentDisplayEdr : RhiShaderId::PresentEdr)
+                                                                : (display ? RhiShaderId::PresentDisplaySrgb : RhiShaderId::PresentSdr)));
             enc.set_fragment_texture(0, final_rt);
             enc.draw(6);
             enc.end_render_pass();
@@ -1781,6 +1802,7 @@ private:
         // Stage 2: Exact per-layer cache hashes & per-layer TBDR damage boxes.
         uint64_t seed = 14695981039346656037ull;
         hash_bytes(seed, &scene.clear_color, sizeof(scene.clear_color));
+        hash_bytes(seed, &scene.color_model, sizeof(scene.color_model));
         hash_bytes(seed, &px_w, sizeof(px_w));
         hash_bytes(seed, &px_h, sizeof(px_h));
 
@@ -1801,7 +1823,7 @@ private:
             // Zero-change frame across all 3 layers: 0 draw calls, 0 blits to cached swapchain images!
             RhiTextureHandle final_rt = overlay_batches.empty() ? rt_content_ : rt_scene_;
             std::vector<RhiRect> empty_dmg;
-            present_final_texture(enc, final_rt, present_tex, px_w, px_h, edr_passthrough, /*use_incremental=*/true, empty_dmg);
+            present_final_texture(enc, final_rt, present_tex, px_w, px_h, edr_passthrough, scene.color_model, /*use_incremental=*/true, empty_dmg);
             return;
         }
 
@@ -1823,7 +1845,7 @@ private:
         RhiFrameUniforms fu{
             scene.viewport_w, scene.viewport_h,
             1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
-            scene.scale_factor, 0.0f, scene.pointer_x, scene.pointer_y
+            scene.scale_factor, scene.color_model, scene.pointer_x, scene.pointer_y
         };
         std::vector<RhiBufferHandle> frame_bufs;
         FrameBuffers bufs = upload_frame_buffers(scene, frame_bufs);
@@ -1955,7 +1977,7 @@ private:
         std::swap(prev_content_snap_, cur_content_snap_);
         std::swap(prev_overlay_snap_, cur_overlay_snap_);
 
-        present_final_texture(enc, final_rt, present_tex, px_w, px_h, edr_passthrough, use_incremental_present, frame_damage_px);
+        present_final_texture(enc, final_rt, present_tex, px_w, px_h, edr_passthrough, scene.color_model, use_incremental_present, frame_damage_px);
 
 #ifdef __ANDROID__
         {
@@ -2007,11 +2029,11 @@ private:
         return static_cast<FramePyramid>(pyramid) == FramePyramid::Background ? rt_bg_mip_ : rt_overlay_mip_;
     }
 
-    // Whether the levels 1..3 of the pyramids are render targets: the profile renders into
+    // Whether the blurred levels of the pyramids are render targets: the profile renders into
     // them directly and the backend can alias a level.
     bool pyramid_levels_are_targets() const {
         if (!kDownOnlyPyramid) return false;
-        for (int m = 1; m <= 3; ++m) {
+        for (int m = 1; m < kPyramidLevels; ++m) {
             if (!rt_bg_mip_views_[m] || !rt_overlay_mip_views_[m]) return false;
         }
         return true;
@@ -2030,16 +2052,31 @@ private:
             case FrameTarget::Half: return rt_half_;
             case FrameTarget::Quarter: return rt_qtr_;
             case FrameTarget::Eighth: return rt_eighth_;
+            case FrameTarget::Sixteenth: return rt_sixteenth_;
+            case FrameTarget::Blur4: return rt_blur4_;
             case FrameTarget::Blur2: return rt_blur2_;
             case FrameTarget::Blur1: return rt_blur1_;
             case FrameTarget::Content: return rt_content_;
             case FrameTarget::Composite: return rt_scene_;
-            case FrameTarget::Groups: return rt_groups_;
+            case FrameTarget::Groups: return rt_groups_[0];
+            case FrameTarget::Groups2:
+            case FrameTarget::Groups3:
+            case FrameTarget::Groups4:
+            case FrameTarget::Groups5:
+            case FrameTarget::Groups6:
+            case FrameTarget::Groups7:
+            case FrameTarget::Groups8: return rt_groups_[groups_level(target)];
+            case FrameTarget::GroupUnder: return rt_group_under_;
             case FrameTarget::PyramidLevel1: return levels[1];
             case FrameTarget::PyramidLevel2: return levels[2];
             case FrameTarget::PyramidLevel3: return levels[3];
+            case FrameTarget::PyramidLevel4: return levels[4];
         }
         return {};
+    }
+
+    static uint32_t groups_level(uint32_t target) {
+        return static_cast<FrameTarget>(target) == FrameTarget::Groups ? 0u : target - static_cast<uint32_t>(FrameTarget::Groups2) + 1u;
     }
 
     static RhiShaderId glass_variant_pipeline(uint32_t variant) {
@@ -2051,6 +2088,20 @@ private:
             case GlassVariant::FgSingle: return RhiShaderId::GlassFgSingle;
         }
         return RhiShaderId::GlassBg;
+    }
+
+    // The targets that a blur is made in, where captures of the backdrop are made without them.
+    void ensure_smaller_target(FrameTarget target, uint32_t w, uint32_t h) {
+        const auto ensure = [&](RhiTextureHandle& texture, uint32_t shift) {
+            if (!texture) texture = dev_->create_texture(std::max(1u, w >> shift), std::max(1u, h >> shift), scene_fmt_);
+        };
+        switch (target) {
+            case FrameTarget::Half: ensure(rt_half_, 1); break;
+            case FrameTarget::Quarter: ensure(rt_qtr_, 2); break;
+            case FrameTarget::Eighth: ensure(rt_eighth_, 3); break;
+            case FrameTarget::Sixteenth: ensure(rt_sixteenth_, 4); break;
+            default: break;
+        }
     }
 
     void execute_plan(IRhiCommandEncoder& enc,
@@ -2084,7 +2135,7 @@ private:
         RhiFrameUniforms fu{
             scene.viewport_w, scene.viewport_h,
             1.0f / std::max(scene.viewport_w, 1.0f), 1.0f / std::max(scene.viewport_h, 1.0f),
-            scene.scale_factor, 0.0f, scene.pointer_x, scene.pointer_y
+            scene.scale_factor, scene.color_model, scene.pointer_x, scene.pointer_y
         };
         std::vector<RhiBufferHandle> frame_bufs;
         const FrameBuffers bufs = upload_frame_buffers(scene, frame_bufs);
@@ -2121,7 +2172,7 @@ private:
                 pass_rect.width == rect.width && pass_rect.height == rect.height) {
                 return;
             }
-            begin_pass(target, rect, RhiLoadAction::Load, scene.clear_color);
+            begin_pass(target, rect, RhiLoadAction::Load, scene.clear_layer_color());
         };
         // `rect` of level `src_level` of `src` to the same place in level `dst_level` of `dst`.
         const auto copy_rect = [&](RhiTextureHandle src, uint32_t src_level, RhiTextureHandle dst, uint32_t dst_level, RhiRect rect) {
@@ -2136,17 +2187,23 @@ private:
             const FramePlanStep& st = steps[si];
             switch (static_cast<FrameStepKind>(st.kind)) {
                 case FrameStepKind::ClearScene:
-                    begin_pass(plan_target(st.dst), {}, RhiLoadAction::Clear, scene.clear_color);
+                    begin_pass(plan_target(st.dst), {}, RhiLoadAction::Clear, scene.clear_layer_color());
                     break;
                 case FrameStepKind::ClearGroups:
                     end_pass();
-                    if (!rt_groups_) rt_groups_ = dev_->create_texture(px_w, px_h, scene_fmt_);
-                    begin_pass(rt_groups_, rect_of_step(st), RhiLoadAction::Clear, {0.0f, 0.0f, 0.0f, 0.0f});
+                    if (RhiTextureHandle& groups = rt_groups_[groups_level(st.dst)]; !groups) {
+                        groups = dev_->create_texture(px_w, px_h, scene_fmt_);
+                    }
+                    begin_pass(plan_target(st.dst), rect_of_step(st), RhiLoadAction::Clear, {0.0f, 0.0f, 0.0f, 0.0f});
                     break;
                 case FrameStepKind::DrawGroup: {
                     ensure_pass(st);
-                    const RhiGroupParams params{st.opacity, st.blur_offset, {}};
-                    enc.set_pipeline(dev_->get_pipeline(RhiShaderId::Group));
+                    const GroupLook look = scene.group_look(st.slot + 1);
+                    RhiGroupParams params{look.opacity, st.blur_offset, look.blend, scene.color_model, look.recolors, {}, {}};
+                    std::memcpy(params.recolor, look.recolor, sizeof(params.recolor));
+                    const bool blends = look.blend != static_cast<uint32_t>(BlendMode::Normal);
+                    enc.set_pipeline(dev_->get_pipeline(blends ? RhiShaderId::GroupBlend : RhiShaderId::Group));
+                    if (blends) enc.set_fragment_texture(1, rt_group_under_);
                     enc.set_fragment_bytes(0, &params, sizeof(params));
                     enc.set_fragment_texture(0, plan_target(st.src));
                     enc.draw(6);
@@ -2211,6 +2268,7 @@ private:
                 case FrameStepKind::BlurUp: {
                     end_pass();
                     const RhiTextureHandle src = plan_target(st.src, st.pyramid);
+                    ensure_smaller_target(static_cast<FrameTarget>(st.dst), px_w, px_h);
                     const RhiTextureHandle dst = plan_target(st.dst, st.pyramid);
                     RhiRect rect = rect_of_step(st);
                     if (!rect.valid()) break;
@@ -2224,6 +2282,9 @@ private:
                 }
                 case FrameStepKind::CopyTarget:
                     end_pass();
+                    if (static_cast<FrameTarget>(st.dst) == FrameTarget::GroupUnder && !rt_group_under_) {
+                        rt_group_under_ = dev_->create_texture(px_w, px_h, scene_fmt_);
+                    }
                     copy_rect(plan_target(st.src), 0, plan_target(st.dst), 0, rect_of_step(st));
                     ++stats.target_copies;
                     break;
@@ -2245,7 +2306,7 @@ private:
                         if (is_whole(rect)) in_part = false;
                     }
                     if (!in_part) damage.clear();
-                    present_final_texture(enc, plan_target(st.src), present_tex, px_w, px_h, edr_passthrough, in_part, damage);
+                    present_final_texture(enc, plan_target(st.src), present_tex, px_w, px_h, edr_passthrough, scene.color_model, in_part, damage);
                     break;
                 }
             }
@@ -2277,16 +2338,22 @@ private:
     uint32_t rt_w_ = 0, rt_h_ = 0;
     RhiTextureHandle rt_scene_{};
     RhiTextureHandle rt_content_{};
-    RhiTextureHandle rt_groups_{}; // Made when a plan first names it.
+    // Made when a plan first names them.
+    std::array<RhiTextureHandle, kMaxGroupLevels> rt_groups_{};
+    RhiTextureHandle rt_group_under_{};
     RhiTextureHandle rt_bg_mip_{};
     RhiTextureHandle rt_overlay_mip_{};
-    RhiTextureHandle rt_bg_mip_views_[4]{};
-    RhiTextureHandle rt_overlay_mip_views_[4]{};
+    // The scene itself and four blurred levels of it, each half as large as the one before.
+    static constexpr int kPyramidLevels = 5;
+    RhiTextureHandle rt_bg_mip_views_[kPyramidLevels]{};
+    RhiTextureHandle rt_overlay_mip_views_[kPyramidLevels]{};
     RhiTextureHandle rt_jfa_a_{};
     RhiTextureHandle rt_jfa_b_{};
     RhiTextureHandle rt_half_{};
     RhiTextureHandle rt_qtr_{};
     RhiTextureHandle rt_eighth_{};
+    RhiTextureHandle rt_sixteenth_{};
+    RhiTextureHandle rt_blur4_{};
     RhiTextureHandle rt_blur1_{};
     RhiTextureHandle rt_blur2_{};
     RhiTextureHandle atlas_tex_{};

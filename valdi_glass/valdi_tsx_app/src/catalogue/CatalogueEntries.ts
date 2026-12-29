@@ -114,6 +114,7 @@ export const COMPONENT_ENTRIES = [
   component('LiquidGlass', 'surface', '折射的液态玻璃表面，可点时有按压反馈', 'LiquidGlassViewModel', 'LiquidGlassOptics', 'GlassMode', 'GlassMaterial', 'GlassHoverLook'),
   component('JfaGlass', 'surface', '内置轮廓形状的液态玻璃', 'JfaGlassViewModel', 'GlassJfaShapeKind'),
   component('VariableBlur', 'surface', '背景模糊沿渐变加深的带子', 'VariableBlurViewModel'),
+  component('GlassEdgeFadeScrim', 'surface', '滚动内容在上下边缘渐渐模糊、褪去', 'GlassEdgeFadeScrimViewModel', 'GlassEdgeFadeEdge', 'ResolvedEdgeFadeScrim'),
   component('MeshGradient', 'surface', '九个控制色的网格渐变，常作壁纸', 'MeshGradientViewModel'),
   component('IceSheet', 'surface', '盖在背景上的一层冰', 'IceViewModel'),
   component('Foil', 'surface', '随倾斜变色的炫光箔，八种箔面', 'FoilViewModel', 'FoilPattern'),
@@ -156,6 +157,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassPager', 'navigation', '并排常驻的若干页，显示其中一页', 'GlassPagerViewModel'),
   component('GlassCoverFlow', 'navigation', '一排封面左右翻，中间那张最大', 'GlassCoverFlowViewModel'),
   component('GlassPickUp', 'navigation', '一堆东西拿起一件细看，再放回原处', 'GlassPickUpViewModel', 'GlassHeld', 'GlassPickUpId', 'GlassTurn'),
+  component('GlassFluidShellWall', 'navigation', '一墙卡片共用一块玻璃，点到哪张流到哪张', 'GlassFluidShellWallViewModel', 'GlassFluidShellItemContext'),
   component('GlassFocusRing', 'navigation', '键盘焦点环：围着有焦点的控件，随它的形状', 'GlassFocusRingViewModel'),
   // 图标、凹陷与菜单行
   component('GlassIcon', 'content', '库内图标集里的线条图标', 'GlassIconViewModel', 'GlassIconName'),
@@ -176,6 +178,7 @@ export const COMPONENT_ENTRIES = [
   component('GlassCommandPalette', 'container', '搜索并执行命令的模态面板', 'GlassCommandPaletteViewModel', 'GlassCommand'),
   component('GlassMenuHost', 'container', '在根上画从按钮长出来的菜单', 'GlassMenuHostViewModel'),
   component('GlassSelectHost', 'container', '在根上显示打开着的那列选项', 'GlassSelectHostViewModel'),
+  component('GlassDisclosure', 'container', '展开与收起的一段内容，高度走弹簧', 'GlassDisclosureViewModel'),
   component('GlassDeferred', 'container', '高度已知、内容稍后才构建的位置', 'GlassDeferredViewModel'),
 ];
 
@@ -187,6 +190,10 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   // 材质预设
   indexed('GlassMaterials', 'constant', 'material', '按角色命名的十六个光学预设，展开到表面上', 'GlassMaterialName'),
   indexed('GLASS_JFA_SHAPES', 'constant', 'material', 'JfaGlass 的内置轮廓：星与心'),
+  indexed('fluidShellTokens', 'function', 'material', '流体壳在深色或浅色下的全部令牌', 'GlassFluidShellTokens', 'GlassFluidShellOptics'),
+  indexed('GLASS_FLUID_SHELL_TOKENS_DARK', 'constant', 'material', '流体壳的深色令牌'),
+  indexed('GLASS_FLUID_SHELL_TOKENS_LIGHT', 'constant', 'material', '流体壳的浅色令牌'),
+  indexed('resolveEdgeFadeScrim', 'function', 'material', '边缘褪去的渐变方向与罩色'),
   // 按压
   indexed('PressableComponent', 'base', 'press', '显示按下态的元素的基类', 'TappableViewModel', 'PressState'),
   indexed('PRESSED_DIM', 'constant', 'press', '自带填充的元素按下时的不透明度倍数'),
@@ -242,6 +249,8 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('opaque', 'function', 'color', '颜色的不透明部分'),
   indexed('GLASS_COVER_FLOW_PALETTES', 'constant', 'color', '封面流自带的八套配色', 'GlassCoverFlowPalette', 'GlassCoverFlowItem'),
   indexed('coverFlowPaletteFor', 'function', 'color', '一张封面按名字固定分到的配色'),
+  indexed('GLASS_FLUID_SHELL_PALETTES', 'constant', 'color', '流体壳自带的卡片配色', 'GlassFluidShellPalette'),
+  indexed('fluidShellPaletteFor', 'function', 'color', '一张卡片按键名固定分到的配色'),
   indexed('rgbNumber', 'function', 'color', '网格渐变要的 0xRRGGBB 数'),
   // 尺寸
   indexed('GLASS_METRICS', 'constant', 'metrics', '默认基数推出的整套尺寸，库和应用都用它'),
@@ -264,6 +273,13 @@ export const INDEX_ENTRIES: readonly IndexEntry[] = [
   indexed('coverFlowCardPose', 'function', 'motion', '一张封面离中间多远时的大小、斜度与明暗', 'GlassCoverFlowPose', 'GlassCoverFlowPoseOptions'),
   indexed('coverFlowNearestIndex', 'function', 'motion', '滚到这里时最靠中间的是哪张封面'),
   indexed('coverFlowProjectedIndex', 'function', 'motion', '带着这个速度松手后该停在哪张封面'),
+  indexed('computeFluidShellGridLayout', 'function', 'motion', '流体壳的墙在该宽度下的列、行与总高', 'GlassFluidShellGridLayout'),
+  indexed('fluidShellCellRect', 'function', 'motion', '第几张卡片在墙上的位置', 'GlassFluidShellRect'),
+  indexed('fluidShellIndexAt', 'function', 'motion', '手指下面是第几张卡片'),
+  indexed('fluidShellRectAround', 'function', 'motion', '围着一张卡片的玻璃壳有多大'),
+  indexed('fluidShellTailRect', 'function', 'motion', '跟在壳后面那块玻璃静止时的位置'),
+  indexed('DEFAULT_DISCLOSURE_SPRING', 'constant', 'motion', '展开与收起默认的弹簧'),
+  indexed('transitionDisclosureOnToggle', 'function', 'motion', '展开途中又要收起时，下一步怎么走', 'GlassDisclosurePhase', 'GlassDisclosureTransition'),
   indexed('createRectSpring', 'function', 'motion', '停在一处、可带初速度的矩形弹簧', 'RectSpringState'),
   indexed('stepRectSpring', 'function', 'motion', '矩形弹簧朝目标走一小步', 'MatchedSpringConfig'),
   indexed('rectSpringSettled', 'function', 'motion', '矩形弹簧是否已停在目标上'),

@@ -2,7 +2,7 @@
 // scene that changed is drawn. While nothing moves there are no frames: a page at rest does not
 // wake the processor.
 //
-//   startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, accessibility, appearance, debug, onEngineStopped })
+//   startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, accessibility, appearance, debug, beforeStep, onEngineStopped })
 //     installs `mod.requestFrame()`, which has a frame come. The engine calls it for whatever
 //     happens to it, and the parts of the page for what they hold until the next frame. Between
 //     frames the engine is asked how long it can wait (neovaldi_next_step_delay), so its timers
@@ -17,9 +17,10 @@
 //     accessibility { sync() }              called after every step
 //     appearance  { matchWallpaper(hIdx) }  called with each scene drawn
 //     debug       { frame(), drawn(hIdx) }
+//     beforeStep()                         called before each step with all input delivered, when given
 //     onEngineStopped(reason)               called once if the engine aborts, traps or exits;
 //                                           the loop has ended and asks for no more frames
-export function startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, accessibility, appearance, debug, onEngineStopped }) {
+export function startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, accessibility, appearance, debug, beforeStep, onEngineStopped }) {
   let lastTs = 0;
 
   // The frame that is coming, if one is; and the timer that will ask for one, if one is set.
@@ -135,6 +136,7 @@ export function startFrameLoop({ mod, rhi, viewport, input, tilt, textInput, acc
 
     viewport.sync();
     input.flush();
+    beforeStep?.();
     const changed = mod._neovaldi_step_frame(dt);
     if (changed) {
       textInput.place();

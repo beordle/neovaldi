@@ -3,7 +3,10 @@
 #include "valdi_glass/external_texture.hpp"
 #include "valdi_glass/scene.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace snap::drawing {
@@ -94,8 +97,17 @@ struct SkipOpticalState {
     bool diagonal_gradient = false;
 
     // How far out of focus the layer is drawn, with what is in it but the glasses, in points of the
-    // surface. Inside a layer that fades or is blurred itself, that one's look is the only one.
+    // surface.
     float content_blur = 0.0f;
+    // How the layer, with what is in it, is put on what its parent has drawn before it. A mask
+    // (DestinationIn) is one of the parent's children and takes from the others.
+    valdi_glass::BlendMode blend_mode = valdi_glass::BlendMode::Normal;
+    // Drawn by itself before it is put on what is beneath, which no blend mode in it then reaches. A layer that
+    // holds a mask has to be.
+    bool isolated = false;
+    // Other colors for the layer with what is in it (valdi_glass::GroupLook::recolor), when `recolors`.
+    bool recolors = false;
+    std::array<float, 20> recolor{};
 
     bool has_apple_shadow = false;  // derived by resolve()
     float shadow_blur = 20.0f;
@@ -113,12 +125,16 @@ struct SkipOpticalState {
     float bevel_width = 10.0f;
     float refract_strength = 10.0f;
     float blur_lod = 1.5f;
+    // The larger of the blurs that an animation goes from and to. A spring swings past its end, but
+    // a glass is not blurred further than it was asked to be: a little past the usual levels would
+    // cost the frame a deeper capture (valdi_glass::FramePlanner::kUsualBlurLod).
+    float most_blur_lod = std::numeric_limits<float>::infinity();
     valdi_glass::Vec4 glass_tint = {1.0f, 1.0f, 1.0f, 0.12f};
     float rim_intensity = 0.80f;
-    float saturation = 1.34f;
+    float saturation = 1.0f;
     uint32_t merge_group = 0;       // >0 smoothly fuses sibling glass nodes (smin Metaball)
     float inner_bevel_width = 2.8f;
-    float vibrancy_lift = 0.014f;
+    float vibrancy_lift = 0.0f;
     float edr_specular_gain = 1.35f;
     float inner_shadow_strength = 0.06f;
     float outer_stroke_alpha = 0.0f;
@@ -222,6 +238,8 @@ struct SkipOpticalState {
     float prev_abs_x = 0.0f;
     float prev_abs_y = 0.0f;
     uint64_t motion_pass = 0;
+
+    float drawn_blur_lod() const { return std::min(blur_lod, most_blur_lod); }
 
     // Whether the glass is a clear lens rather than frosted. `glassMode` says so. Content that
     // does not set it gets the legacy default, by its blur (valdi_glass::legacy_glass_is_lens).

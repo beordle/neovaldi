@@ -34,6 +34,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -48,8 +49,10 @@ extern "C" void skip_register_memory_font(const uint8_t* bytes,
 
 using SkipWebMeasureGlyphFn = float (*)(uint32_t codepoint, float pixelSize, int weight);
 using SkipWebRasterizeGlyphFn = bool (*)(uint32_t codepoint,
+                                         float designSize,
                                          float pixelSize,
                                          int weight,
+                                         float subpixelX,
                                          int* outW,
                                          int* outH,
                                          int* outBearingX,
@@ -58,7 +61,7 @@ using SkipWebRasterizeGlyphFn = bool (*)(uint32_t codepoint,
                                          size_t* outAlphaLen);
 extern "C" void skip_set_web_system_font_callbacks(SkipWebMeasureGlyphFn measureFn,
                                                    SkipWebRasterizeGlyphFn rasterFn);
-extern "C" void skip_register_web_system_font(const char* canonicalName);
+extern "C" void skip_register_web_system_font(const char* canonicalName, bool isTextFont);
 
 namespace {
 
@@ -96,15 +99,21 @@ EM_JS(void, neovaldi_js_on_workbench_event, (const char* type, const char* value
     if (Module.onWorkbenchEvent) Module.onWorkbenchEvent(UTF8ToString(type), UTF8ToString(value));
 });
 
+// The page's side of a native tree: an app that builds the element tree itself (NativeTree.hpp) is
+// told of its elements' events here.
+EM_JS(void, neovaldi_js_native_event, (uint32_t element, const char* name, int name_size, const char* json, int json_size), {
+    if (Module.nativeApp) Module.nativeApp.event(element, UTF8ToString(name, name_size), UTF8ToString(json, json_size));
+});
+
 EM_JS(float, neovaldi_js_measure_system_glyph, (uint32_t codepoint, float pixel_size, int weight), {
     if (!Module.systemFontRaster) return pixel_size;
     return Module.systemFontRaster.measure(codepoint, pixel_size, weight);
 });
 
 // Draws a system-font glyph into a tight R8 alpha buffer and writes [w, h, bearingX, bearingY, ptr].
-EM_JS(int, neovaldi_js_rasterize_system_glyph, (uint32_t codepoint, float pixel_size, int weight, int* out_info), {
+EM_JS(int, neovaldi_js_rasterize_system_glyph, (uint32_t codepoint, float design_size, float pixel_size, int weight, float subpixel_x, int* out_info), {
     if (!Module.systemFontRaster) return 0;
-    const g = Module.systemFontRaster.rasterize(codepoint, pixel_size, weight);
+    const g = Module.systemFontRaster.rasterize(codepoint, design_size, pixel_size, weight, subpixel_x);
     if (!g) return 0;
     let ptr = 0;
     if (g.alpha && g.alpha.byteLength > 0) {
@@ -138,6 +147,11 @@ EM_JS(int, neovaldi_js_read_emoji_pixels, (uint8_t* out_rgba, int capacity), {
     if (!result || result.data.length !== capacity) return 0;
     HEAPU8.set(result.data, out_rgba);
     return 1;
+});
+
+// The colour space of the canvases that pictures are drawn on to be read back, emoji included.
+EM_JS(void, neovaldi_js_set_picture_color_space, (int is_display_p3), {
+    Module.pictureColorSpace = is_display_p3 ? 'display-p3' : 'srgb';
 });
 
 // The page's side of the pointer's shape: Module.setCursor (web/page_input.mjs) puts it on the canvas.
@@ -302,6 +316,10 @@ public:
         neovaldi_js_set_cursor(static_cast<int>(shape));
     }
 
+    void setColorModel(ColorModel colorModel) override {
+        neovaldi_js_set_picture_color_space(colorModel == ColorModel::Display ? 1 : 0);
+    }
+
     bool rasterizeEmoji(std::string_view utf8Cluster, float pixelSize, EmojiBitmap& out) override {
         const std::string cluster(utf8Cluster);
         float metrics[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
@@ -384,6 +402,7 @@ struct WasmHost {
                 static_cast<uint32_t>(b.layer),
                 b.image_texture,
                 b.image2_texture,
+                static_cast<uint32_t>(b.texture_id),
             };
         }
         exported_image_textures.clear();
@@ -406,10 +425,12 @@ struct WasmHost {
         const uint64_t background_hash = scene.background_hash();
         header.background_hash_lo = static_cast<uint32_t>(background_hash);
         header.background_hash_hi = static_cast<uint32_t>(background_hash >> 32);
-        header.clear_r = scene.clear_color.r;
-        header.clear_g = scene.clear_color.g;
-        header.clear_b = scene.clear_color.b;
-        header.clear_a = scene.clear_color.a;
+        const valdi_glass::Vec4 clear = scene.clear_layer_color();
+        header.clear_r = clear.r;
+        header.clear_g = clear.g;
+        header.clear_b = clear.b;
+        header.clear_a = clear.a;
+        header.color_model = static_cast<uint32_t>(scene.color_model);
         header.last_build_ms = build_ms;
         const valdi_glass::SurfaceEdgeColors edges = scene.edge_colors();
         header.edge_top_r = edges.top.r;
@@ -441,6 +462,8 @@ struct WasmHost {
         header.gradients_count = static_cast<uint32_t>(scene.gradients.size());
         header.effects_ptr = reinterpret_cast<uintptr_t>(scene.effects.data());
         header.effects_count = static_cast<uint32_t>(scene.effects.size());
+        header.group_looks_ptr = reinterpret_cast<uintptr_t>(scene.group_looks.data());
+        header.group_looks_count = static_cast<uint32_t>(scene.group_looks.size());
         header.batches_ptr = reinterpret_cast<uintptr_t>(exported_batches.data());
         header.batches_count = static_cast<uint32_t>(exported_batches.size());
 
@@ -511,8 +534,8 @@ void appendJsonString(std::string& out, const std::string& text) {
 }
 
 // The tree as JSON: an array of nodes in reading order, each an array
-// [id, role, flags, x, y, width, height, label, value, hint]. `flags` is 1 disabled, 2 selected,
-// 4 live region, 8 focusable. web/page_accessibility.mjs reads it by these positions.
+// [id, role, flags, x, y, width, height, label, value, hint, identifier, container]. `flags` is 1 disabled, 2 selected,
+// 4 live region, 8 focusable, 16 hittable. web/page_accessibility.mjs reads it by these positions.
 void writeAccessibilityJson(const std::vector<host::AccessibilityNode>& nodes, std::string& out) {
     out.clear();
     out.push_back('[');
@@ -520,7 +543,7 @@ void writeAccessibilityJson(const std::vector<host::AccessibilityNode>& nodes, s
     for (size_t i = 0; i < nodes.size(); ++i) {
         const auto& node = nodes[i];
         const int flags = (node.disabled ? 1 : 0) | (node.selected ? 2 : 0) | (node.liveRegion ? 4 : 0) |
-                          (node.focusable ? 8 : 0);
+                          (node.focusable ? 8 : 0) | (node.hittable ? 16 : 0);
         std::snprintf(numbers,
                       sizeof(numbers),
                       "%s[%d,%d,%d,%.1f,%.1f,%.1f,%.1f,",
@@ -538,6 +561,10 @@ void writeAccessibilityJson(const std::vector<host::AccessibilityNode>& nodes, s
         appendJsonString(out, node.value);
         out.push_back(',');
         appendJsonString(out, node.hint);
+        out.push_back(',');
+        appendJsonString(out, node.identifier);
+        out.push_back(',');
+        out += std::to_string(node.container);
         out.push_back(']');
     }
     out.push_back(']');
@@ -562,8 +589,10 @@ static float wasmMeasureSystemGlyph(uint32_t codepoint, float pixelSize, int wei
 }
 
 static bool wasmRasterizeSystemGlyph(uint32_t codepoint,
+                                     float designSize,
                                      float pixelSize,
                                      int weight,
+                                     float subpixelX,
                                      int* outW,
                                      int* outH,
                                      int* outBearingX,
@@ -571,7 +600,7 @@ static bool wasmRasterizeSystemGlyph(uint32_t codepoint,
                                      uint8_t** outAlpha,
                                      size_t* outAlphaLen) {
     int info[5] = {0, 0, 0, 0, 0};
-    if (!neovaldi_js_rasterize_system_glyph(codepoint, pixelSize, weight, info)) {
+    if (!neovaldi_js_rasterize_system_glyph(codepoint, designSize, pixelSize, weight, subpixelX, info)) {
         return false;
     }
     *outW = info[0];
@@ -585,9 +614,9 @@ static bool wasmRasterizeSystemGlyph(uint32_t codepoint,
 }
 
 EMSCRIPTEN_KEEPALIVE
-void neovaldi_register_web_system_font(const char* family_name) {
+void neovaldi_register_web_system_font(const char* family_name, int is_text_font) {
     skip_set_web_system_font_callbacks(&wasmMeasureSystemGlyph, &wasmRasterizeSystemGlyph);
-    skip_register_web_system_font(family_name && family_name[0] ? family_name : "PingFang SC");
+    skip_register_web_system_font(family_name && family_name[0] ? family_name : "PingFang SC", is_text_font != 0);
 }
 
 // Starts the engine on a screen of valdi_tsx_app, by its name in Showrooms.ts; null or empty is
@@ -729,6 +758,60 @@ int neovaldi_init_root(float width_pts,
     return g_host->session != nullptr ? 1 : 0;
 }
 
+// Starts a session without a component: the app builds the element tree with
+// neovaldi_native_submit, and Module.nativeApp.event(element, name, argumentsJson) is told of events.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_init_native(float width_pts, float height_pts, float scale_factor) {
+    g_host.reset();
+    g_host = std::make_unique<WasmHost>();
+    host::SurfaceMetrics metrics;
+    metrics.widthPts = width_pts;
+    metrics.heightPts = height_pts;
+    metrics.density = scale_factor;
+    g_host->session = host::EngineSession::create(
+        std::make_shared<WasmPlatform>(),
+        host::RootSpec::native([](uint32_t element, std::string_view name, std::string_view arguments) {
+            neovaldi_js_native_event(element,
+                                     name.data(),
+                                     static_cast<int>(name.size()),
+                                     arguments.data(),
+                                     static_cast<int>(arguments.size()));
+        }),
+        metrics);
+    return g_host->session != nullptr ? 1 : 0;
+}
+
+// Applies a batch of edits. Returns 0 for a malformed one, which changes nothing.
+EMSCRIPTEN_KEEPALIVE
+int neovaldi_native_submit(const uint8_t* edits, int size) {
+    auto* s = disturb();
+    return s != nullptr && s->submitNativeEdits(edits, static_cast<size_t>(size)) ? 1 : 0;
+}
+
+// Writes the width, height and first baseline of a text, in points, to `out_size`. A negative
+// `max_width_pts` is no bound.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_native_measure_text(const char* text,
+                                  int text_size,
+                                  const char* font,
+                                  int font_size,
+                                  float max_width_pts,
+                                  int max_lines,
+                                  float letter_spacing_pts,
+                                  float* out_size) {
+    host::EngineSession::TextSize size;
+    if (auto* s = session()) {
+        size = s->measureText({text, static_cast<size_t>(text_size)},
+                              {font, static_cast<size_t>(font_size)},
+                              max_width_pts < 0.0f ? std::numeric_limits<float>::infinity() : max_width_pts,
+                              max_lines,
+                              letter_spacing_pts);
+    }
+    out_size[0] = size.widthPts;
+    out_size[1] = size.heightPts;
+    out_size[2] = size.baselinePts;
+}
+
 EMSCRIPTEN_KEEPALIVE
 void neovaldi_set_root_json(const char* root_json) {
     auto* s = disturb();
@@ -746,6 +829,16 @@ void neovaldi_set_viewport(float width_pts, float height_pts, float scale_factor
     metrics.widthPts = width_pts;
     metrics.heightPts = height_pts;
     metrics.density = scale_factor;
+    s->apply(metrics);
+}
+
+// How many pixels are drawn for one of the screen, in each direction.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_set_pixels_per_screen_pixel(float pixels) {
+    auto* s = disturb();
+    if (!s) return;
+    auto metrics = s->metrics();
+    metrics.pixelsPerScreenPixel = pixels;
     s->apply(metrics);
 }
 
@@ -989,6 +1082,25 @@ EMSCRIPTEN_KEEPALIVE
 void neovaldi_image_picked(int id, const char* url) {
     neovaldi_js_request_frame();
     if (auto completion = g_image_picks.take(id)) completion(Valdi::StringCache::getGlobal().makeString(std::string_view(url)));
+}
+
+// `action` is 0 when the finger with this index came down beside the one that was, 1 when it is
+// about to lift, 2 when one of the two moved. The first and the last finger go by neovaldi_pointer_event.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_pointer_pair_event(int action, float x0, float y0, float x1, float y1, int index, double event_time_ms) {
+    if (action < 0 || action > 2 || index < 0 || index > 1) return;
+    if (auto* s = disturb()) {
+        s->pointerPair(static_cast<host::EngineSession::PairAction>(action),
+                       {x0, y0, x1, y1},
+                       static_cast<size_t>(index),
+                       event_time_ms);
+    }
+}
+
+// The page drew another picture into a texture of its own that an ExternalTextureView may show.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_external_picture_changed() {
+    if (auto* s = disturb()) s->externalPictureChanged();
 }
 
 EMSCRIPTEN_KEEPALIVE

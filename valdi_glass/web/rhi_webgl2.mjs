@@ -4,6 +4,7 @@
 //
 // WebGL runs each call as it is made, but the uniforms of a frame are known only as it is
 // described. So a frame is recorded, and run by submit() once its uniforms are in one buffer.
+import { ColorModel } from './scene_abi.mjs';
 import { Binding, PROGRAMS } from './shader_stages.mjs';
 import { INSTANCES_PER_ROW, PROGRAM_SHADERS, SHADERS } from './shaders_webgl2.mjs';
 
@@ -298,10 +299,16 @@ export class WebGl2Device {
     });
   }
 
-  present(target) {
+  present(target, colorModel) {
     const { gl } = this;
+    const isDisplay = colorModel === ColorModel.Display;
+    // A browser that does not know the property keeps to sRGB, and one that knows it refuses a
+    // colour space by keeping the one it had.
+    const hasColorSpaces = 'drawingBufferColorSpace' in gl;
+    if (hasColorSpaces) gl.drawingBufferColorSpace = isDisplay ? 'display-p3' : 'srgb';
+    const isP3 = hasColorSpaces && gl.drawingBufferColorSpace === 'display-p3';
     this._begin(null, gl.drawingBufferWidth, gl.drawingBufferHeight, null);
-    this.draw('present', { tex0: target }, 6);
+    this.draw(isDisplay ? (isP3 ? 'presentDisplayP3' : 'presentDisplaySrgb') : 'present', { tex0: target }, 6);
   }
 
   submit() {

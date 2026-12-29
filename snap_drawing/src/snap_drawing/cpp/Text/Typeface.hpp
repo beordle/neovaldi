@@ -45,6 +45,10 @@ public:
 
     bool supportsCharacter(Character character);
 
+    // As it is drawn at a size in points. Some fonts are drawn wider and more open the smaller they are,
+    // whatever the density of the screen and however much they are enlarged on it.
+    Ref<Typeface> atOpticalSize(Scalar size);
+
     Valdi::BytesView makeFontData();
 
     const HBFace& getHBFace() const;
@@ -63,6 +67,7 @@ private:
     HBFace _hbFace;
     HBFont _hbFont;
     Valdi::FlatMap<double, FontMetrics> _fontMetricsBySize;
+    Valdi::FlatMap<Scalar, Ref<Typeface>> _byOpticalSize;
 };
 
 } // namespace snap::drawing

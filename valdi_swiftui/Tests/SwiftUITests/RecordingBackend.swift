@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+@testable import SwiftUI
+
+/// The engine as a test needs it: it carries the edits out on a plain tree, and refuses what NeoValdi refuses.
+@MainActor final class RecordingBackend: ElementBackend {
+    final class Node {
+        let id: UInt32, name: String
+        var attributes: [String: Any] = [:]
+        var children: [Node] = []
+        weak var parent: Node?
+        init(_ id: UInt32, _ name: String) { self.id = id; self.name = name }
+        func number(_ name: String) -> CGFloat { CGFloat(attributes[name] as? Double ?? 0) }
+        var frame: CGRect { CGRect(x: number("left"), y: number("top"), width: number("width"), height: number("height")) }
+        /// Where it lies in the root.
+        var place: CGRect {
+            guard let parent else { return frame }
+            // `left` counts from where a line begins.
+            let around = parent.place, x = parent.isRightToLeft ? around.width - frame.maxX : frame.minX
+            return CGRect(x: around.minX + x, y: around.minY + frame.minY, width: frame.width, height: frame.height)
+        }
+        var isRightToLeft: Bool { (attributes["direction"] as? String).map { $0 == "rtl" } ?? parent?.isRightToLeft ?? false }
+        var all: [Node] { [self] + children.flatMap(\.all) }
+    }
+    private(set) var nodes: [UInt32: Node] = [:]
+    private(set) var root: Node?
+    private(set) var updatesAsked = 0
+    /// The attributes changed within an animation by the last batch, and what the last batch made and took away.
+    private(set) var animated: [String] = []
+    private(set) var created = 0, destroyed = 0, moved = 0, changed = 0
+    private(set) var batches = 0, measures = 0
+
+    func requestUpdate() { updatesAsked += 1 }
+    private(set) var openedURLs: [URL] = []
+    func openURL(_ url: URL) { openedURLs.append(url) }
+    /// What was asked for, and how the user answers.
+    private(set) var asked: [(extensions: [String], allowsMultiple: Bool, answer: ([URL]) -> Void)] = []
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) { asked.append((extensions, allowsMultiple, completion)) }
+    private(set) var handedOver: [(name: String, content: String, shares: Bool)] = []
+    func handOver(_ file: URL, shares: Bool) { handedOver.append((file.lastPathComponent, (try? String(contentsOf: file, encoding: .utf8)) ?? "", shares)) }
+
+    /// Every character is half as wide as the font is high, and wraps at any character.
+    func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {
+        measures += 1
+        let size = CGFloat(Double(font.split(separator: " ").last!)!)
+        let perLine = max(1, Int((maxWidth ?? 1e9) / (size / 2)))
+        var lines = max(1, (text.count + perLine - 1) / perLine)
+        if maxLines > 0 { lines = min(lines, maxLines) }
+        return TextMeasure(size: CGSize(width: CGFloat(min(text.count, perLine)) * size / 2, height: CGFloat(lines) * size), baseline: size * 0.8)
+    }
+
+    func submit(_ edits: [UInt8]) {
+        var at = 0
+        func bytes(_ count: Int) -> ArraySlice<UInt8> { defer { at += count }; return edits[at..<at + count] }
+        func u32() -> UInt32 { bytes(4).reversed().reduce(0) { $0 << 8 | UInt32($1) } }
+        func double() -> Double { Double(bitPattern: bytes(8).reversed().reduce(0) { $0 << 8 | UInt64($1) }) }
+        func string() -> String { String(decoding: bytes(Int(u32())), as: UTF8.self) }
+        batches += 1
+        (created, destroyed, moved, changed, animated) = (0, 0, 0, 0, [])
+        var isAnimating = false
+        while at < edits.count {
+            switch bytes(1).first! {
+            case 1:
+                let id = u32()
+                precondition(nodes[id] == nil, "Created twice")
+                nodes[id] = Node(id, string())
+                created += 1
+            case 2:
+                let node = nodes.removeValue(forKey: u32())!
+                node.parent?.children.removeAll { $0 === node }
+                destroyed += 1
+            case 3: root = nodes[u32()]!
+            case 4:
+                let node = nodes[u32()]!, parent = nodes[u32()]!, index = Int(u32())
+                node.parent?.children.removeAll { $0 === node }
+                precondition(index <= parent.children.count, "Out of bounds")
+                parent.children.insert(node, at: index)
+                node.parent = parent
+                moved += 1
+            case 5:
+                let node = nodes[u32()]!, name = string()
+                switch bytes(1).first! {
+                case 0: node.attributes[name] = nil
+                case 2: node.attributes[name] = false
+                case 3: node.attributes[name] = true
+                case 4: node.attributes[name] = double()
+                case 5: node.attributes[name] = string()
+                case 6: node.attributes[name] = "event"
+                case 7: node.attributes[name] = (0..<u32()).map { _ in precondition(bytes(1).first! == 4, "Not a number"); return double() }
+                case 9: let count = Int(u32()) / 8; node.attributes[name] = (0..<count).map { _ in double() }
+                default: preconditionFailure("Unknown value")
+                }
+                changed += 1
+                if isAnimating { animated.append("\(node.name).\(name)") }
+            case 6: _ = double(); _ = bytes(1); _ = double(); _ = double(); _ = bytes(1); _ = u32(); isAnimating = true
+            case 7: isAnimating = false
+            default: preconditionFailure("Unknown edit")
+            }
+        }
+        precondition(root!.all.count == nodes.count, "Elements that hang nowhere")
+    }
+}
+
+/// A view on a recording engine.
+@MainActor struct Screen {
+    let backend = RecordingBackend()
+    let session: HostingSession
+    init<V: View>(_ size: CGSize = CGSize(width: 200, height: 400), @ViewBuilder _ view: @escaping () -> V) {
+        session = HostingSession(size: size, backend: backend) { view().environment(\.locale, Locale(identifier: "zh_CN")) }
+        session.update()
+    }
+    var all: [RecordingBackend.Node] { backend.root!.all }
+    var texts: [String] { all.compactMap { $0.attributes["value"] as? String } }
+    func text(_ value: String) -> CGRect { all.first { $0.attributes["value"] as? String == value }!.place }
+    /// What is filled with a color, the background of the window apart.
+    func boxes(_ color: Color) -> [CGRect] {
+        all.dropFirst().filter { $0.attributes["background"] as? String == color.resolved(in: EnvironmentValues()).css }.map(\.place)
+    }
+    /// The panes of glass.
+    var panes: [CGRect] { all.filter { $0.attributes["glassMode"] != nil }.map(\.place) }
+    /// Calls the callback of the innermost element around a text. A finger must reach that element
+    /// where the text is: something over it takes the touch, as in the engine.
+    func send(_ event: String, to text: String, _ arguments: String = "{}", sourceLocation: SourceLocation = #_sourceLocation) {
+        let target = all.first { $0.attributes["value"] as? String == text }!
+        var node = Optional(target)
+        while let there = node, there.attributes[event] == nil { node = there.parent }
+        #expect(touched(at: CGPoint(x: target.place.midX, y: target.place.midY)).contains { $0 === node }, "Something lies over \"\(text)\"", sourceLocation: sourceLocation)
+        session.event(element: node!.id, name: event, arguments: "[\(arguments)]")
+        session.update()
+    }
+    /// The elements that hear a touch, by the rules of the engine's touch dispatcher: of siblings
+    /// only the front one is hit, and what has neither a callback nor a background lets it through.
+    /// To the control that a screen reader calls so, the `index`th of them.
+    func send(_ event: String, toNamed name: String, _ arguments: String = "{}", _ index: Int = 0) {
+        func handler(_ node: RecordingBackend.Node) -> RecordingBackend.Node? { node.attributes[event] != nil ? node : node.children.lazy.compactMap(handler).first }
+        let named = all.filter { $0.attributes["accessibilityLabel"] as? String == name }.compactMap(handler)
+        session.event(element: named[index].id, name: event, arguments: "[\(arguments)]")
+        session.update()
+    }
+    /// A finger scrolls the `index`th scroll view to there.
+    func scroll(to offset: CGPoint, _ index: Int = 0) {
+        let scroll = all.filter { $0.name == "scroll" }[index]
+        session.event(element: scroll.id, name: "onScroll", arguments: "[{\"x\": \(Double(offset.x)), \"y\": \(Double(offset.y))}]")
+        session.update()
+    }
+    func touched(at point: CGPoint) -> [RecordingBackend.Node] {
+        func hit(_ node: RecordingBackend.Node) -> [RecordingBackend.Node]? {
+            guard node.attributes["touchEnabled"] as? Bool != false, node.place.contains(point) else { return nil }
+            for child in node.children.reversed() { if let inside = hit(child) { return [node] + inside } }
+            let hears = node.attributes.keys.contains { $0.hasPrefix("on") || $0 == "onTouch" } || node.name == "scroll" || node.name == "textfield"
+            let paints = (node.attributes["background"] as? String).map { !$0.hasSuffix(", 0)") && !$0.hasSuffix(", 0.0)") } ?? false
+            return hears || paints ? [node] : nil
+        }
+        return backend.root.flatMap(hit) ?? []
+    }
+}

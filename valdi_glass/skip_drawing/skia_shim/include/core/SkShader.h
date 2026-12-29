@@ -16,6 +16,7 @@ public:
         Color,
         LinearGradient,
         RadialGradient,
+        SweepGradient,
         Image,
         Blend,
     };

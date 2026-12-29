@@ -1,0 +1,91 @@
+@_spi(Reflection) import Swift
+
+/// The dynamic properties of a view at one place in the tree, by where they stand in the view's value.
+///
+/// The fields are written in the value itself, so that the same view value at two places has the state of each.
+@MainActor struct PropertyStorage {
+    private var slots: [Int: AnyObject] = [:]
+
+    mutating func install<T>(in value: inout T, of node: _ViewNode) {
+        guard mayHoldProperties(T.self) else { return }
+        withUnsafeMutablePointer(to: &value) { install(at: UnsafeMutableRawPointer($0), type: T.self, base: 0, node) }
+    }
+
+    private mutating func install(at pointer: UnsafeMutableRawPointer, type: Any.Type, base: Int, _ node: _ViewNode) {
+        for field in Fields.of(type) {
+            let place = pointer + field.offset
+            if let builtin = field.type as? any BuiltinDynamicProperty.Type {
+                bind(builtin, at: place, key: base + field.offset, node)
+            } else {
+                // A property made of others: they are bound first, then it is told.
+                install(at: place, type: field.type, base: base + field.offset, node)
+                update(field.type, at: place)
+            }
+        }
+    }
+
+    private mutating func bind<P: BuiltinDynamicProperty>(_: P.Type, at place: UnsafeMutableRawPointer, key: Int, _ node: _ViewNode) {
+        place.assumingMemoryBound(to: P.self).pointee.bind(&slots[key], node)
+    }
+
+    private func update(_ type: any DynamicProperty.Type, at place: UnsafeMutableRawPointer) {
+        func open<P: DynamicProperty>(_: P.Type) { place.assumingMemoryBound(to: P.self).pointee.update() }
+        open(type)
+    }
+
+    func unmount() {
+        for case let slot as any UnmountableSlot in slots.values { slot.unmount() }
+    }
+
+    private func mayHoldProperties(_ type: Any.Type) -> Bool { !Fields.of(type).isEmpty }
+}
+
+/// A slot that holds on to something outside the tree.
+@MainActor protocol UnmountableSlot: AnyObject { func unmount() }
+
+/// A property that the runtime gives its storage.
+@MainActor protocol BuiltinDynamicProperty: DynamicProperty {
+    mutating func bind(_ slot: inout AnyObject?, _ node: _ViewNode)
+}
+
+/// The dynamic properties among the fields of a type.
+@MainActor private enum Fields {
+    struct Field { let offset: Int; let type: any DynamicProperty.Type }
+    private static var known: [ObjectIdentifier: [Field]] = [:]
+
+    static func of(_ type: Any.Type) -> [Field] {
+        if let fields = known[ObjectIdentifier(type)] { return fields }
+        if let holder = type as? any StyleHolder.Type { return of(holder.styleType) }
+        var fields: [Field] = []
+        _forEachField(of: type) { _, offset, type, _ in
+            if let type = type as? any DynamicProperty.Type { fields.append(Field(offset: offset, type: type)) }
+            return true
+        }
+        known[ObjectIdentifier(type)] = fields
+        return fields
+    }
+}
+
+/// Where a value lives that views read and write. Whoever reads it while being evaluated is evaluated again
+/// when it changes.
+@MainActor final class Location<Value> {
+    private var value: Value
+    private var readers: [ObjectIdentifier: WeakNode] = [:]
+    private struct WeakNode { weak var node: _ViewNode? }
+
+    init(_ value: Value) { self.value = value }
+
+    func read() -> Value {
+        if let node = ViewGraph.evaluating.last { readers[ObjectIdentifier(node)] = WeakNode(node: node) }
+        return value
+    }
+
+    func write(_ new: Value) {
+        let same = isSameValue(new, value)
+        value = new
+        if same { return }
+        let told = readers.values
+        readers = [:]
+        for reader in told { reader.node.map { $0.graph.invalidate($0) } }
+    }
+}

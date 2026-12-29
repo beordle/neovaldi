@@ -69,8 +69,8 @@
         { "name": "CopyTarget", "value": 9, "doc": "copy `rect` of target `src` to the same place in target `dst`" },
         { "name": "Damage", "value": 10, "doc": "`rect` of the target this plan presents may differ from what the plan before presented" },
         { "name": "DrawBatchQuarterRes", "value": 11, "doc": "start target `dst` from batch `batch` drawn at a quarter of the resolution: clear target `src` (Quarter) to the clear colour, draw the batch into it as into the whole viewport, and scale it up over the whole of `dst`. Only for a renderer that says it can (FramePlanInputs::quarter_res_wallpaper)" },
-        { "name": "ClearGroups", "value": 12, "doc": "start `rect` of target `dst` (Groups) from nothing: transparent" },
-        { "name": "DrawGroup", "value": 13, "doc": "draw `rect` of target `src` (Groups) over the same place of target `dst`, faded to `opacity` and blurred over `blur_offset` texels" }
+        { "name": "ClearGroups", "value": 12, "doc": "start `rect` of target `dst` (Groups, or one of those nested in it) from nothing: transparent" },
+        { "name": "DrawGroup", "value": 13, "doc": "put `rect` of target `src` (Groups, or one of those nested in it) on the same place of target `dst` as GroupLook `slot` of the scene says, blurred over `blur_offset` texels. With another blend mode than Normal, GroupUnder holds what is in `dst` there" }
       ]
     },
     {
@@ -114,7 +114,7 @@
     },
     {
       "name": "FramePyramid", "cpp": { "underlying": "uint32_t" },
-      "doc": "A blur pyramid: the scene as it was at some point of the frame at level 0, and three blurred levels of it.",
+      "doc": "A blur pyramid: the scene as it was at some point of the frame at level 0, and blurred levels of it: three, and a fourth when a glass of the scene blurs that far (FramePlanner::kUsualBlurLod).",
       "values": [
         { "name": "Background", "value": 0, "doc": "the finished Background layer; can outlive the frame" },
         { "name": "Local", "value": 1, "doc": "what was drawn so far, where the batches that follow read it" }
@@ -124,11 +124,11 @@
       "name": "FrameTarget", "cpp": { "underlying": "uint32_t" },
       "doc": [
         "A render target of the frame. Scene has the size FramePlanner::target_size gives; Half and Blur1",
-        "are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three.",
+        "are a level below it (each side halved, rounded down, at least 1), Quarter and Blur2 two, Eighth three, Sixteenth and Blur4 four.",
         "Content and Composite have the size of Scene and exist only in a renderer with retained layers,",
         "which keeps them from frame to frame; a plan for one draws into them and leaves Scene alone.",
-        "PyramidLevel1..3 are levels 1..3 of the pyramid the step names in `pyramid`, as render targets, with",
-        "the sizes of Half, Quarter and Eighth; only in a plan for a renderer that renders its blur passes",
+        "PyramidLevel1..4 are levels 1..4 of the pyramid the step names in `pyramid`, as render targets, with",
+        "the sizes of Half, Quarter, Eighth and Sixteenth; only in a plan for a renderer that renders its blur passes",
         "straight into them (FramePlanInputs::pyramid_levels_are_targets)."
       ],
       "values": [
@@ -143,7 +143,18 @@
         { "name": "PyramidLevel1", "value": 8 },
         { "name": "PyramidLevel2", "value": 9 },
         { "name": "PyramidLevel3", "value": 10 },
-        { "name": "Groups", "value": 11, "doc": "what fades as one, each group drawn at its place and at full strength before it is drawn over the target; the size of Scene. Holds nothing between frames, and only a plan of a scene with groups names it" }
+        { "name": "Groups", "value": 11, "doc": "what fades as one, each group drawn at its place and at full strength before it is drawn over the target; the size of Scene. Holds nothing between frames, and only a plan of a scene with groups names it" },
+        { "name": "Sixteenth", "value": 12 },
+        { "name": "PyramidLevel4", "value": 13 },
+        { "name": "Blur4", "value": 14 },
+        { "name": "Groups2", "value": 15, "doc": "as Groups, for the groups in those that are drawn there; and so on" },
+        { "name": "Groups3", "value": 16 },
+        { "name": "Groups4", "value": 17 },
+        { "name": "Groups5", "value": 18 },
+        { "name": "Groups6", "value": 19 },
+        { "name": "Groups7", "value": 20 },
+        { "name": "Groups8", "value": 21 },
+        { "name": "GroupUnder", "value": 22, "doc": "a copy of what a group with a blend mode is put on; the size of Scene. Holds nothing between frames" }
       ]
     },
     {
@@ -170,6 +181,48 @@
         { "name": "MeshGradient", "value": 8 },
         { "name": "Gradient", "value": 9 },
         { "name": "Effect", "value": 10, "doc": "effect packages (valdi_glass/effects); one batch holds instances of one effect" }
+      ]
+    },
+    {
+      "name": "BlendMode", "cpp": { "underlying": "uint32_t" }, "wgsl_prefix": "BLEND_MODE",
+      "doc": [
+        "How the picture of a group is put on what is beneath it (GlassScene::begin_group). It is reckoned in the",
+        "values that a display is sent, under both color models."
+      ],
+      "values": [
+        { "name": "Normal", "value": 0, "doc": "over it" },
+        { "name": "Multiply", "value": 1 },
+        { "name": "Screen", "value": 2 },
+        { "name": "Overlay", "value": 3 },
+        { "name": "Darken", "value": 4 },
+        { "name": "Lighten", "value": 5 },
+        { "name": "ColorDodge", "value": 6 },
+        { "name": "ColorBurn", "value": 7 },
+        { "name": "SoftLight", "value": 8 },
+        { "name": "HardLight", "value": 9 },
+        { "name": "Difference", "value": 10 },
+        { "name": "Exclusion", "value": 11 },
+        { "name": "Hue", "value": 12 },
+        { "name": "Saturation", "value": 13 },
+        { "name": "Color", "value": 14 },
+        { "name": "Luminosity", "value": 15 },
+        { "name": "SourceAtop", "value": 16, "doc": "over it, only where something is beneath" },
+        { "name": "DestinationOver", "value": 17, "doc": "beneath it" },
+        { "name": "DestinationOut", "value": 18, "doc": "takes away what is beneath it" },
+        { "name": "DestinationIn", "value": 19, "doc": "leaves of what is beneath, in all of the group it is in, only what it covers: a mask" },
+        { "name": "PlusDarker", "value": 20, "doc": "the sum of both, less one" },
+        { "name": "PlusLighter", "value": 21, "doc": "the sum of both" }
+      ]
+    },
+    {
+      "name": "ColorModel", "cpp": { "underlying": "uint32_t" }, "wgsl_prefix": "COLOR_MODEL",
+      "doc": [
+        "What the colours of a scene mean and what its layers hold. Both reckon in linear light inside a",
+        "shader; they differ in how one thing is blended over another, so a scene has one for all of it."
+      ],
+      "values": [
+        { "name": "Light", "value": 0, "doc": "sRGB colours; layers hold linear light, which rolls off towards white when it is presented" },
+        { "name": "Display", "value": 1, "doc": "Display P3 colours; layers hold the values a display is sent, and are presented as they are, and a glass shows all that is drawn beneath it: how Apple's interfaces are composited" }
       ]
     },
     {
@@ -213,7 +266,7 @@
       "values": [
         { "name": "Frosted", "value": 0, "doc": "blurred backdrop under a body with its own interior draw; casts the glass shadow" },
         { "name": "Lens", "value": 1, "doc": "clear magnifying droplet: the backdrop sharp and enlarged, one refraction, no shadow, no separate interior" },
-        { "name": "Platter", "value": 2, "doc": "frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad; in a merge group it stays a glass" }
+        { "name": "Platter", "value": 2, "doc": "frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad, and only its edge is glass; in a merge group it stays a glass" }
       ]
     },
     {
@@ -466,7 +519,7 @@
       ]
     },
     {
-      "name": "GradientInstance", "role": "instance", "size": 240,
+      "name": "GradientInstance", "role": "instance", "size": 256,
       "fields": [
         { "name": "bounds", "type": "vec4f", "cpp": ["x", "y", "w", "h"] },
         { "name": "uv", "type": "vec4f", "cpp": ["u0", "v0", "u1", "v1"] },
@@ -480,7 +533,11 @@
         { "name": "clip_id", "type": "u32" },
         { "name": "flags", "type": "u32" },
         { "name": "corners", "type": "u32" },
-        { "name": "atlas_serial", "type": "u32" }
+        { "name": "atlas_serial", "type": "u32" },
+        { "name": "stroke_width", "type": "f32" },
+        { "name": "_pad0", "type": "f32" },
+        { "name": "_pad1", "type": "f32" },
+        { "name": "_pad2", "type": "f32" }
       ]
     },
     {
@@ -512,7 +569,7 @@
         { "name": "viewport_pts", "type": "vec2f" },
         { "name": "inv_viewport_pts", "type": "vec2f" },
         { "name": "scale_factor", "type": "f32" },
-        { "name": "_pad0", "type": "f32" },
+        { "name": "color_model", "type": "u32", "doc": "ColorModel of the scene" },
         { "name": "pointer_uv", "type": "vec2f" }
       ]
     },
@@ -525,12 +582,17 @@
       ]
     },
     {
-      "name": "GroupParams", "role": "uniform", "size": 16,
+      "name": "GroupParams", "role": "uniform", "size": 112,
       "fields": [
         { "name": "opacity", "type": "f32" },
-        { "name": "blur", "type": "f32" },
-        { "name": "_pad0", "type": "f32" },
-        { "name": "_pad1", "type": "f32" }
+        { "name": "blur", "type": "f32", "doc": "in texels" },
+        { "name": "blend", "type": "u32", "doc": "BlendMode" },
+        { "name": "color_model", "type": "u32", "doc": "ColorModel of the scene" },
+        { "name": "recolors", "type": "u32" },
+        { "name": "_pad0", "type": "u32" },
+        { "name": "_pad1", "type": "u32" },
+        { "name": "_pad2", "type": "u32" },
+        { "name": "recolor", "type": "array<vec4f,5>", "doc": "GroupLook::recolor, its columns" }
       ]
     },
     {
@@ -542,7 +604,7 @@
         { "name": "batch_count", "type": "u32" },
         { "name": "pointer_uv", "type": "vec2f" },
         { "name": "inv_scale", "type": "f32" },
-        { "name": "_pad0", "type": "f32" }
+        { "name": "color_model", "type": "u32", "doc": "ColorModel of the scene" }
       ]
     },
     {
@@ -556,23 +618,21 @@
         { "name": "jump_step", "type": "f32" },
         { "name": "inst_index", "type": "u32" },
         { "name": "inv_scale", "type": "f32", "doc": "points per pixel: the width a clip's rounded edge is softened over, as on every other instance" },
-        { "name": "_pad0", "type": "u32" }
+        { "name": "color_model", "type": "u32", "doc": "ColorModel of the scene" }
       ]
     },
 
     {
-      "name": "WasmBatchDesc", "role": "wasm_export", "js": "BatchDesc", "size": 24,
-      "doc": [
-        "One DrawBatch as the Web compositor reads it.",
-        "DrawBatch::texture_id is not exported: the Wasm host has no external textures."
-      ],
+      "name": "WasmBatchDesc", "role": "wasm_export", "js": "BatchDesc", "size": 28,
+      "doc": "One DrawBatch as the Web compositor reads it.",
       "fields": [
         { "name": "kind", "type": "u32", "doc": "BatchKind" },
         { "name": "offset", "type": "u32" },
         { "name": "count", "type": "u32" },
         { "name": "layer", "type": "u32", "doc": "CompositorLayer" },
         { "name": "image_texture", "type": "u32", "doc": "PolySprite, and the first image of an Effect: WasmImageTexture::id it is drawn from; 0 for the colour atlas" },
-        { "name": "image2_texture", "type": "u32", "doc": "The same of the second image of an Effect" }
+        { "name": "image2_texture", "type": "u32", "doc": "The same of the second image of an Effect" },
+        { "name": "external_texture", "type": "u32", "doc": "PolySprite: DrawBatch::texture_id, the picture that something else on the page draws; 0 for none" }
       ]
     },
     {
@@ -602,20 +662,35 @@
         { "name": "merged", "type": "u32", "doc": "glass batch: 1 when its glasses are one merged group, drawn as one instance" },
         { "name": "interior", "type": "u32", "doc": "GlassBg batch: 1 when the interiors of its glasses are drawn after it" },
         { "name": "pyramid", "type": "u32", "doc": "FramePyramid a draw reads its backdrop from, or a copy writes; the pyramid of a PyramidLevel target of a blur" },
-        { "name": "slot", "type": "u32", "doc": "JFA field" },
+        { "name": "slot", "type": "u32", "doc": "JFA field. DrawGroup: index of the GroupLook" },
         { "name": "src", "type": "u32", "doc": "FrameTarget read; Present: the target shown; DrawBatchQuarterRes: the target drawn at low resolution" },
         { "name": "dst", "type": "u32", "doc": "FrameTarget written or drawn into" },
         { "name": "level", "type": "u32", "doc": "pyramid level written" },
-        { "name": "blur_offset", "type": "f32", "doc": "BlurDown, BlurUp: the offset of the taps. DrawGroup: how many texels the picture spreads, 0 for a sharp one" },
+        { "name": "blur_offset", "type": "f32", "doc": "BlurDown, BlurUp: the offset of the taps. DrawGroup: how many of its texels the picture still spreads, 0 for a sharp one" },
         { "name": "x0", "type": "u32" },
         { "name": "y0", "type": "u32" },
         { "name": "x1", "type": "u32" },
         { "name": "y1", "type": "u32" },
-        { "name": "opacity", "type": "f32", "doc": "DrawGroup: 0 to 1" }
+        { "name": "_pad0", "type": "u32" }
       ]
     },
     {
-      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 232, "cpp_alignas": 8,
+      "name": "GroupLook", "role": "wasm_export", "js": "GroupLook", "size": 112,
+      "doc": "How the picture of a group is drawn (GlassScene::begin_group).",
+      "fields": [
+        { "name": "opacity", "type": "f32", "doc": "0 to 1" },
+        { "name": "blur", "type": "f32", "doc": "how many points each point of it spreads; 0 for a sharp one" },
+        { "name": "blend", "type": "u32", "doc": "BlendMode" },
+        { "name": "parent", "type": "u32", "doc": "the group it is in, by number; 0 for none" },
+        { "name": "level", "type": "u32", "doc": "how many groups it is in" },
+        { "name": "recolors", "type": "u32", "doc": "1 when `recolor` is to be used" },
+        { "name": "_pad0", "type": "u32" },
+        { "name": "_pad1", "type": "u32" },
+        { "name": "recolor", "type": "array<vec4f,5>", "doc": "each color becomes r, g, b and a times the first four, and the fifth, held to 0 to 1; in the values that a display is sent, not premultiplied" }
+      ]
+    },
+    {
+      "name": "WasmSceneHeader", "role": "wasm_export", "js": "SceneHeader", "size": 240, "cpp_alignas": 8,
       "doc": "The frame as the Web compositor reads it out of Wasm memory: scalars, then where each array of the scene is and how long.",
       "fields": [
         { "name": "viewport_w", "type": "f32" },
@@ -682,7 +757,9 @@
         { "name": "gradients_count", "type": "u32" },
         { "name": "effects_ptr", "type": "u32", "doc": "EffectInstance[]" },
         { "name": "effects_count", "type": "u32" },
-        { "name": "_pad0", "type": "u32" }
+        { "name": "color_model", "type": "u32", "doc": "ColorModel of the scene" },
+        { "name": "group_looks_ptr", "type": "u32", "doc": "GroupLook[]" },
+        { "name": "group_looks_count", "type": "u32" }
       ]
     }
   ]

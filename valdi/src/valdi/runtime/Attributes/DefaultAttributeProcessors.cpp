@@ -181,7 +181,10 @@ Result<Value> preprocessGradient(const Value& in) {
     AttributeParser parser(stringBox.toStringView());
 
     auto isLinearGradient = parser.tryParse("linear-gradient(");
-    auto isRadialGradient = !isLinearGradient && parser.tryParse("radial-gradient(");
+    // Around the center, "conic-gradient(from 90deg, ...)", clockwise from the top as in CSS.
+    auto isConicGradient = !isLinearGradient && parser.tryParse("conic-gradient(");
+    auto isRadialGradient = isConicGradient || (!isLinearGradient && parser.tryParse("radial-gradient("));
+    auto conicStart = 0.0;
 
     if (isLinearGradient || isRadialGradient) {
         ValueArrayBuilder colors;
@@ -190,6 +193,17 @@ Result<Value> preprocessGradient(const Value& in) {
         parser.tryParseWhitespaces();
 
         auto shouldParseColorComponents = true;
+
+        if (isConicGradient && parser.tryParse("from")) {
+            parser.tryParseWhitespaces();
+            auto angleResult = parser.parseAngle();
+            if (!angleResult) {
+                return parseError(parser, "gradient angle");
+            }
+            conicStart = angleResult.value();
+            parser.tryParseWhitespaces();
+            shouldParseColorComponents = parser.tryParse(',');
+        }
 
         if (!isRadialGradient) {
             auto angleParser = parser;
@@ -264,6 +278,15 @@ Result<Value> preprocessGradient(const Value& in) {
 
     if (!parser.ensureIsAtEnd()) {
         return parser.getError();
+    }
+
+    if (isConicGradient) {
+        // Its start, in radians from the right.
+        return Value(ValueArray::make({Value(colorArray),
+                                       Value(locationArray),
+                                       Value(angleEnum),
+                                       Value(isRadialGradient),
+                                       Value(conicStart - M_PI_2)}));
     }
 
     const auto gradient =
@@ -428,8 +451,13 @@ static std::optional<LinearGradientAngle> flippedGradientAngle(LinearGradientAng
     return std::nullopt;
 }
 
+/** What preprocessGradient() makes: colors, locations, angle, whether it is radial, and of a conic one its start. */
+static bool isGradientValue(const ValueArray& gradient) {
+    return gradient.size() == 4 || gradient.size() == 5;
+}
+
 static Result<Value> postprocessGradient(bool isRightToLeft, Ref<ValueArray> background) {
-    if (background->size() != 4) {
+    if (!isGradientValue(*background)) {
         return Error("Invalid background value");
     }
 
@@ -452,7 +480,7 @@ Result<Value> postprocessGradient(ViewNode& viewNode, const Value& in) {
     }
 
     const auto* background = in.getArray();
-    if (background->size() != 4) {
+    if (!isGradientValue(*background)) {
         return Error("Invalid background value");
     }
 
@@ -483,7 +511,7 @@ Result<Value> postprocessGradient(bool isRightToLeft, const ColorPalette& colorP
     }
 
     const auto* background = in.getArray();
-    if (background->size() != 4) {
+    if (!isGradientValue(*background)) {
         return Error("Invalid background value");
     }
 

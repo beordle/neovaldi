@@ -2,8 +2,8 @@ import 'jasmine/src/jasmine';
 import {
   GlassDisclosurePhase,
   transitionDisclosureOnToggle,
-} from 'glass_kit/src/GlassDisclosure';
-import { resolveEdgeFadeScrim } from 'glass_kit/src/GlassEdgeFadeScrim';
+} from 'glass_kit/src/GlassDisclosurePhase';
+import { resolveEdgeFadeScrim } from 'glass_kit/src/GlassEdgeFade';
 
 describe('transitionDisclosureOnToggle', () => {
   it('enters measuring from closed on first open so onLayout delivers natural height', () => {

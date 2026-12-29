@@ -107,7 +107,9 @@ public:
     void setTextLinearGradient(std::vector<Scalar>&& locations,
                                std::vector<Color>&& colors,
                                LinearGradientOrientation orientation);
-    void setTextRadialGradient(std::vector<Scalar>&& locations, std::vector<Color>&& colors);
+    void setTextRadialGradient(std::vector<Scalar>&& locations,
+                               std::vector<Color>&& colors,
+                               std::optional<Scalar> sweepStart = std::nullopt);
     void resetTextGradient();
     /**
      * The gradient the text is filled with in place of its color, over the bounds of its layout.

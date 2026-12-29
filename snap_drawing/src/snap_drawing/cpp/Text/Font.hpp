@@ -72,6 +72,7 @@ public:
 private:
     Ref<FontResolver> _fontResolver;
     Ref<Typeface> _typeface;
+    Ref<Typeface> _sizedTypeface;
     Ref<Valdi::RefCountable> _textShaperRepr;
     HBFont _hbFont;
     SkFont _font;

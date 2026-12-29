@@ -144,8 +144,8 @@ struct AtlasShortfall {
 };
 
 // The pictures sprites are drawn from, in two textures of fixed size:
-//   1. monochrome R8 (2048x2048, 4 MB): glyphs, with 4-phase horizontal subpixel caching where
-//      the platform rasterises them so, and vector paths;
+//   1. monochrome R8 (2048x2048, 4 MB): glyphs, one picture for each quarter of a pixel that
+//      they begin at, and vector paths;
 //   2. colour RGBA8 sRGB, straight alpha (1024x1024, 4 MB): images and colour emoji.
 // An image that is shown larger than the sprite it would have there gets a texture of its own
 // (place_image, ImageTextures), within a bound for all of those together.
@@ -195,9 +195,10 @@ public:
                        uint32_t clip_id = 0);
 
     // --- Keys. The top bits say what an entry is, so that the kinds cannot meet. ---
-    // A glyph of a typeface at a size in quarter pixels.
-    static constexpr uint64_t glyph_key(uint32_t typeface, uint32_t size_q2, uint32_t glyph) {
-        return (uint64_t(typeface & 0x1FFFFFFFu) << 32) | (uint64_t(size_q2 & 0xFFFFu) << 16) | (glyph & 0xFFFFu);
+    // A glyph of a typeface at a size in quarter pixels, which begins `phase` quarters after the
+    // edge of a pixel.
+    static constexpr uint64_t glyph_key(uint32_t typeface, uint32_t size_q2, uint32_t glyph, uint32_t phase = 0) {
+        return (uint64_t(phase & 3u) << 59) | (uint64_t(typeface & 0x07FFFFFFu) << 32) | (uint64_t(size_q2 & 0xFFFFu) << 16) | (glyph & 0xFFFFu);
     }
     static constexpr uint64_t image_key(uint32_t image) { return (2ULL << 61) | image; }
     static constexpr uint64_t emoji_key(uint64_t picture) { return (3ULL << 61) | (picture & ((1ULL << 61) - 1)); }
@@ -232,6 +233,9 @@ public:
 
     // What this frame asked for and did not get.
     const AtlasShortfall& shortfall() const { return shortfall_; }
+    // Whether a glyph found no room in this frame. Another that is held in a like picture had better
+    // be drawn from that.
+    bool is_crowded() const { return mono_.refused_texels != 0; }
     // Whether the next frame may put right what is missing from this one: by its area everything in
     // use would fit, and it may be only how it lies that prevents it. begin_frame() then lets go
     // of all of it and the frame puts what it uses back side by side. That is tried once, until

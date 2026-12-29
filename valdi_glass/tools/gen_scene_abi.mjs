@@ -197,7 +197,9 @@ function generateCppAbi() {
     out.push(...comment(s.doc));
     out.push(`struct ${s.cpp_alignas ? `alignas(${s.cpp_alignas}) ` : ''}${s.name} {`);
     for (const f of s.fields) {
-      const decl = `    ${f.info.cpp} ${f.name};`;
+      const { cppType } = f.members[0];
+      const dims = cppType.indexOf('[');
+      const decl = dims < 0 ? `    ${cppType} ${f.name};` : `    ${cppType.slice(0, dims)} ${f.name}${cppType.slice(dims)};`;
       out.push(`${decl.padEnd(36)}// [${f.offset / 4}]${f.doc ? ` ${f.doc}` : ''}`);
     }
     out.push('};');

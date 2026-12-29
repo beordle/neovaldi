@@ -128,7 +128,7 @@ iOS 宿主在 `ios/`（`NeoValdiMetalView`）。macOS 目前没有宿主：旧�
 | 分叉防漂移 | `valdi_glass/tools/check_skip_drawing_drift.sh` | 是 | `skip_drawing/src/` 里的文件与 `tools/skip_drawing_drift.allowlist` 记录的一致：不得有与上游相同的副本，覆盖文件与上游的差的大小也在记录里，变了就报。有意改动分叉时用 `--update` 重写记录 |
 | 组件库类型 | `valdi_glass/tools/check_kit_types.sh` | 是 | `glass_kit` 与 `valdi_tsx_app` 的源码和规格通过类型检查，含 `noUnusedLocals` |
 | 组件库规格（node） | `valdi_glass/tools/run_kit_specs.sh` | 是 | `glass_kit/test/*.spec.ts` 与 `valdi_tsx_app/test/*.spec.ts` |
-| 组件库规格（Valdi 运行时） | `bazel test //valdi_glass/glass_kit:test` | 否 | `glass_kit/test/` 的规格，在真正的运行时里 |
+| 组件库规格（Valdi 运行时） | `bazel test --valdi_js_engine=quickjs //valdi_glass/glass_kit:test //valdi_glass/valdi_tsx_app:test` | 否 | 同一批规格，在真正的运行时里，用网页版的 JS 引擎。默认的 Hermes 在 Linux 上不转换含非 ASCII 字符的字符串的大小写，`GlassCommands` 的排序规格在它上面不过 |
 | 上游图层树测试，glass 后端 | `bazel test --valdi_drawing_backend=glass //snap_drawing:test_glass` | 否 | 上游用例在 glass 后端上 |
 | 场景构建器，真实的图层树 | `bazel test --valdi_drawing_backend=glass //valdi_glass/skip_drawing:scene_builder_test` | 否 | 祖先的缩放与旋转作用于每一种图元，画出来的位置与 `Layer::convertPointToWindow` 一致 |
 | 原生渲染器基准图 | 见 `tools/native_golden/README.md` | 否 | 固定场景经原生渲染器离屏渲染，与入库的记录比较；不经过 Bazel |

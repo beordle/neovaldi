@@ -318,6 +318,27 @@ TEST(AttributeProcessor, canParseRadialGradientWithLocations) {
               postprocessed.value());
 }
 
+TEST(AttributeProcessor, canParseConicGradient) {
+    auto colorPalette = makeTestColorPalette();
+
+    auto result = preprocessGradient(Value(STRING_LITERAL("conic-gradient(from 90deg, blue 0, red 1)")));
+
+    ASSERT_TRUE(result.success()) << result.description();
+
+    auto postprocessed = postprocessGradient(true, *colorPalette, result.value());
+    ASSERT_TRUE(postprocessed) << postprocessed.description();
+    const auto* gradient = postprocessed.value().getArray();
+    ASSERT_EQ(static_cast<size_t>(5), gradient->size());
+    ASSERT_TRUE((*gradient)[3].toBool());
+    // From the right, where 90 degrees from the top is.
+    ASSERT_NEAR(0.0, (*gradient)[4].toDouble(), 1e-6);
+
+    ASSERT_NEAR(-M_PI_2,
+                (*preprocessGradient(Value(STRING_LITERAL("conic-gradient(blue, red)"))).value().getArray())[4].toDouble(),
+                1e-6);
+    ASSERT_FALSE(preprocessGradient(Value(STRING_LITERAL("conic-gradient(from, blue, red)"))).success());
+}
+
 TEST(AttributeProcessor, failsWhenRadialGradientWithLocationsIsNotBalanced) {
     auto result = preprocessGradient(Value(STRING_LITERAL("radial-gradient(blue 0, white 0.25, red)")));
 

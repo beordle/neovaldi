@@ -1,0 +1,126 @@
+import Foundation
+
+/// What two areas make together. The curves of the result are lines, too short to see.
+extension Path {
+    public func intersection(_ other: Path, eoFill: Bool = false) -> Path { combined(other, eoFill) { $0 && $1 } }
+    public func union(_ other: Path, eoFill: Bool = false) -> Path { combined(other, eoFill) { $0 || $1 } }
+    public func subtracting(_ other: Path, eoFill: Bool = false) -> Path { combined(other, eoFill) { $0 && !$1 } }
+    public func symmetricDifference(_ other: Path, eoFill: Bool = false) -> Path { combined(other, eoFill) { $0 != $1 } }
+    public func normalized(eoFill: Bool = true) -> Path { combined(Path(), eoFill) { a, _ in a } }
+
+    public func lineIntersection(_ other: Path, eoFill: Bool = false) -> Path { line(where: other, eoFill) { $0 } }
+    public func lineSubtraction(_ other: Path, eoFill: Bool = false) -> Path { line(where: other, eoFill) { !$0 } }
+
+    /// The boundary of what `isIn` says of being in one and in the other: every line of the two, cut where lines cross, is a part
+    /// of it when only one of its sides is in. So it does not matter how the two touch, cross or lie on each other.
+    private func combined(_ other: Path, _ eoFill: Bool, _ isIn: (Bool, Bool) -> Bool) -> Path {
+        let ours = flattened(), theirs = other.flattened(), scale = Self.extent(ours + theirs)
+        guard scale > 0 else { return Path() }
+        // Points closer than this are one.
+        let near = scale * 1e-7
+        func key(_ p: CGPoint) -> SIMD2<Int64> { SIMD2(Int64((p.x / near / 4).rounded()), Int64((p.y / near / 4).rounded())) }
+        var pieces: [(from: CGPoint, to: CGPoint)] = [], known: Set<[SIMD2<Int64>]> = []
+        for (a, b) in Self.cutAtCrossings(Self.sides(ours + theirs), near) {
+            let ends = [key(a), key(b)]
+            guard ends[0] != ends[1], !known.contains(ends), !known.contains(ends.reversed()) else { continue }
+            known.insert(ends)
+            let length = hypot(b.x - a.x, b.y - a.y), beside = min(scale * 1e-6, length * 0.1)
+            func isInside(_ side: CGFloat) -> Bool {
+                let p = CGPoint(x: (a.x + b.x) / 2 - (b.y - a.y) / length * beside * side, y: (a.y + b.y) / 2 + (b.x - a.x) / length * beside * side)
+                return isIn(Self.contains(ours, p, eoFill: eoFill), Self.contains(theirs, p, eoFill: eoFill))
+            }
+            let one = isInside(1), two = isInside(-1)
+            // All go around the inside the same way.
+            if one != two { pieces.append(one ? (a, b) : (b, a)) }
+        }
+        var starts: [SIMD2<Int64>: [Int]] = [:]
+        for (index, piece) in pieces.enumerated() { starts[key(piece.from), default: []].append(index) }
+        var used = [Bool](repeating: false, count: pieces.count), path = Path()
+        for first in pieces.indices where !used[first] {
+            var contour = [pieces[first].from], at = first
+            while true {
+                used[at] = true
+                let piece = pieces[at], d = CGPoint(x: piece.to.x - piece.from.x, y: piece.to.y - piece.from.y)
+                /// Where contours meet in a point, the sharpest turn towards the inside keeps them apart.
+                func turn(_ index: Int) -> CGFloat {
+                    let e = CGPoint(x: pieces[index].to.x - pieces[index].from.x, y: pieces[index].to.y - pieces[index].from.y)
+                    return atan2(d.x * e.y - d.y * e.x, d.x * e.x + d.y * e.y)
+                }
+                guard let next = starts[key(piece.to), default: []].filter({ !used[$0] }).max(by: { turn($0) < turn($1) }) else { break }
+                contour.append(piece.to)
+                at = next
+            }
+            Self.withoutPointsOnLines(contour, near).map { path.addLines($0); path.closeSubpath() }
+        }
+        return path
+    }
+    private static func extent(_ lines: [Polyline]) -> CGFloat {
+        let points = lines.flatMap(\.points)
+        guard let left = points.map(\.x).min(), let top = points.map(\.y).min() else { return 0 }
+        return max(points.map(\.x).max()! - left, points.map(\.y).max()! - top)
+    }
+    private static func sides(_ lines: [Polyline]) -> [(CGPoint, CGPoint)] {
+        lines.flatMap { line in line.points.indices.map { (line.points[$0], line.points[($0 + 1) % line.points.count]) } }
+    }
+    private static func cutAtCrossings(_ sides: [(CGPoint, CGPoint)], _ near: CGFloat) -> [(CGPoint, CGPoint)] {
+        sides.indices.flatMap { index -> [(CGPoint, CGPoint)] in
+            let (a, b) = sides[index]
+            return cut(a, b, by: sides.indices.lazy.filter { $0 != index }.map { sides[$0] }, near)
+        }
+    }
+    /// A line in the parts between where the others cross or touch it.
+    private static func cut<S: Sequence>(_ a: CGPoint, _ b: CGPoint, by others: S, _ near: CGFloat) -> [(CGPoint, CGPoint)] where S.Element == (CGPoint, CGPoint) {
+        let d = CGPoint(x: b.x - a.x, y: b.y - a.y), length = hypot(d.x, d.y)
+        guard length > near else { return [] }
+        let left = min(a.x, b.x) - near, right = max(a.x, b.x) + near, top = min(a.y, b.y) - near, bottom = max(a.y, b.y) + near
+        var cuts: [CGFloat] = []
+        for (c, e) in others where max(c.x, e.x) >= left && min(c.x, e.x) <= right && max(c.y, e.y) >= top && min(c.y, e.y) <= bottom {
+            // Ends of the other that lie on this one.
+            for p in [c, e] {
+                let along = ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / length, beside = abs((p.x - a.x) * d.y - (p.y - a.y) * d.x) / length
+                if beside <= near, along > near, along < length - near { cuts.append(along / length) }
+            }
+            let f = CGPoint(x: e.x - c.x, y: e.y - c.y), area = d.x * f.y - d.y * f.x
+            guard abs(area) > 1e-12 * length * hypot(f.x, f.y) else { continue }
+            let t = ((c.x - a.x) * f.y - (c.y - a.y) * f.x) / area, u = ((c.x - a.x) * d.y - (c.y - a.y) * d.x) / area
+            if t * length > near, (1 - t) * length > near, u > 0, u < 1 { cuts.append(t) }
+        }
+        var parts: [(CGPoint, CGPoint)] = [], from = a, last: CGFloat = 0
+        for t in cuts.sorted() where (t - last) * length > near {
+            let to = CGPoint(x: a.x + d.x * t, y: a.y + d.y * t)
+            parts.append((from, to))
+            (from, last) = (to, t)
+        }
+        return parts + [(from, b)]
+    }
+    private static func withoutPointsOnLines(_ points: [CGPoint], _ near: CGFloat) -> [CGPoint]? {
+        var kept: [CGPoint] = []
+        for (index, p) in points.enumerated() {
+            let a = kept.last ?? points[points.count - 1], b = points[(index + 1) % points.count], length = hypot(b.x - a.x, b.y - a.y)
+            let isOnLine = length > 0 && abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / length < near && (p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y) > 0
+            if !isOnLine { kept.append(p) }
+        }
+        return kept.count > 2 ? kept : nil
+    }
+
+    private func line(where other: Path, _ eoFill: Bool, _ isKept: (Bool) -> Bool) -> Path {
+        let area = other.flattened(), near = Self.extent(flattened() + area) * 1e-7, sides = Self.sides(area)
+        var path = Path()
+        for line in flattened() {
+            let whole = line.whole
+            var runs: [[CGPoint]] = [], isOn = false, isWhole = true
+            for (a, b) in zip(whole, whole.dropFirst()) {
+                for (from, to) in Self.cut(a, b, by: sides, near) {
+                    guard isKept(Self.contains(area, CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2), eoFill: eoFill)) else { (isOn, isWhole) = (false, false); continue }
+                    if isOn { runs[runs.count - 1].append(to) } else { runs.append([from, to]) }
+                    isOn = true
+                }
+            }
+            if line.isClosed, isWhole { path.addLines(line.points); path.closeSubpath(); continue }
+            // What goes on over where the contour starts is one line.
+            if line.isClosed, isOn, runs.count > 1, runs[0][0] == whole[0] { runs[0] = runs.removeLast() + runs[0].dropFirst() }
+            runs.forEach { path.addLines($0) }
+        }
+        return path
+    }
+}

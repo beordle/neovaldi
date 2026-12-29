@@ -8,6 +8,7 @@
 #include "valdi/runtime/Interfaces/IDiskCache.hpp"
 #include "valdi/runtime/Interfaces/IResourceLoader.hpp"
 #include "valdi/runtime/Interfaces/IViewTransaction.hpp"
+#include "valdi/runtime/Rendering/RenderRequest.hpp"
 #include "valdi/runtime/Resources/AssetLoaderManager.hpp"
 #include "valdi/runtime/Resources/ZStdUtils.hpp"
 #include "valdi/runtime/Runtime.hpp"
@@ -191,7 +192,7 @@ bool isTextInputClass(const Valdi::StringBox& className) {
 
 AccessibilityRole roleOf(Valdi::ViewNode& node) {
     const auto category = node.getAccessibilityCategory();
-    if (category < Valdi::AccessibilityCategoryView || category > Valdi::AccessibilityCategoryKeyboardKey) {
+    if (category < Valdi::AccessibilityCategoryView || category > Valdi::AccessibilityCategoryScroll) {
         return AccessibilityRole::View;
     }
     if (category == Valdi::AccessibilityCategoryInput && !isTextInputClass(node.getViewClassName())) {
@@ -751,6 +752,9 @@ EngineSession::EngineSession(std::shared_ptr<IHostPlatform> platform, RootSpec r
       _engineThread(std::this_thread::get_id()),
       _link(std::make_shared<Link>()) {
     _link->session = this;
+    // An app that builds its own tree is composited as its platform's interfaces are.
+    _scene.color_model = _root.isNative() ? ColorModel::Display : ColorModel::Light;
+    _platform->setColorModel(_scene.color_model);
 }
 
 EngineSession::~EngineSession() {
@@ -1054,9 +1058,16 @@ void EngineSession::mountRoot() {
     if (_viewNodeTree != nullptr && _layerRoot != nullptr) {
         _layerRoot->setContentLayer(nullptr, snap::drawing::ContentLayerSizingModeMatchSize);
     }
-    auto viewModel = _root.makeViewModel(_metrics);
-    _rootViewModel = viewModel != nullptr ? viewModel->toValue() : Valdi::Value();
-    _viewNodeTree = _runtime->createViewNodeTreeAndContext(_viewManagerContext, _root.componentPath, viewModel);
+    if (_root.isNative()) {
+        auto context = _runtime->getContextManager().createContext(
+            /* handler */ nullptr, _viewManagerContext, /* deferRender */ false, STRING_LITERAL("native"));
+        context->onCreate();
+        _viewNodeTree = _runtime->createViewNodeTree(context);
+    } else {
+        auto viewModel = _root.makeViewModel(_metrics);
+        _rootViewModel = viewModel != nullptr ? viewModel->toValue() : Valdi::Value();
+        _viewNodeTree = _runtime->createViewNodeTreeAndContext(_viewManagerContext, _root.componentPath, viewModel);
+    }
     _viewNodeTree->setRootViewWithDefaultViewClass();
     // The surface has the size it has, so the tree lays itself out whenever its layout changes.
     // Without this it asks to be given its size again, and says so to the listener only for a
@@ -1076,6 +1087,10 @@ bool EngineSession::syncRootViewModel() {
         mountRoot();
         return true;
     }
+    if (_root.isNative()) {
+        // The app is told of the surface by its own host.
+        return false;
+    }
     auto viewModel = _root.makeViewModel(_metrics);
     auto value = viewModel != nullptr ? viewModel->toValue() : Valdi::Value();
     if (value == _rootViewModel) {
@@ -1086,6 +1101,80 @@ bool EngineSession::syncRootViewModel() {
     drain();
     markDirty();
     return true;
+}
+
+bool EngineSession::submitNativeEdits(const uint8_t* data, size_t size) {
+    assertEngineThread();
+    if (_tornDown || !_root.isNative() || _viewNodeTree == nullptr) {
+        return false;
+    }
+    // Through the link: a callback may be called by a gesture or an animation that outlives the session.
+    auto request = decodeNativeEdits(data,
+                                     size,
+                                     _runtime->getAttributeIds(),
+                                     _viewManager->getPlatformType() == Valdi::PlatformTypeAndroid,
+                                     [link = _link](uint32_t element, std::string_view name, std::string_view arguments) {
+                                         if (link->session != nullptr) {
+                                             link->session->_root.nativeEvents(element, name, arguments);
+                                         }
+                                     });
+    if (!request) {
+        _platform->log(Valdi::LogTypeError, request.error().toString());
+        return false;
+    }
+    request.value()->setContextId(_viewNodeTree->getContext()->getContextId());
+    _runtime->processRenderRequest(request.value());
+    drain();
+    ensureRootLayerAttached();
+    markDirty();
+    return true;
+}
+
+EngineSession::TextSize EngineSession::measureText(
+    std::string_view text, std::string_view font, float maxWidthPts, int maxLines, float letterSpacingPts) {
+    assertEngineThread();
+    if (_tornDown) {
+        return {};
+    }
+    constexpr float kUnbounded = 1e7f;
+    const auto scale = _resources->getDisplayScale();
+    auto& strings = Valdi::StringCache::getGlobal();
+    auto resolved = _fontManager->getFontForName(strings.makeString(font), scale);
+    if (!resolved) {
+        _platform->log(Valdi::LogTypeError, resolved.error().toString());
+        return {};
+    }
+    // In whole pixels, as the frame that the text gets will be.
+    const float maxWidth = std::isfinite(maxWidthPts) ? std::round(std::max(0.0f, maxWidthPts) * scale) : kUnbounded;
+    // As TextLayerClass::measureText measures a label for the layout of a TSX app.
+    auto layout = snap::drawing::TextLayer::makeTextLayout(snap::drawing::Size::make(maxWidth, kUnbounded),
+                                                           strings.makeString(text),
+                                                           nullptr,
+                                                           resolved.value(),
+                                                           snap::drawing::TextAlignLeft,
+                                                           snap::drawing::TextDecorationNone,
+                                                           snap::drawing::TextOverflowEllipsis,
+                                                           maxLines,
+                                                           snap::drawing::TextLayoutLineHeight::multiple(1.0f),
+                                                           letterSpacingPts,
+                                                           /* isRightToLeft */ false,
+                                                           /* adjustsFontSizeToFitWidth */ false,
+                                                           /* minimumScaleFactor */ 0.0,
+                                                           _resources->getRespectDynamicType(),
+                                                           /* includeTextBlob */ false,
+                                                           scale,
+                                                           _resources->getDynamicTypeScale(),
+                                                           _fontManager,
+                                                           std::nullopt,
+                                                           snap::drawing::TextEditingLayoutOptions());
+    const auto size = layout->getBounds().size();
+    TextSize measured;
+    // A pixel more than its glyphs take, as a label is given: a frame rounded to whole pixels
+    // would otherwise wrap a line that fits.
+    measured.widthPts = size.width > 0 ? std::ceil(size.width + 1.0f) / scale : 0.0f;
+    measured.heightPts = std::ceil(size.height) / scale;
+    measured.baselinePts = -resolved.value()->metrics().ascent / scale;
+    return measured;
 }
 
 void EngineSession::apply(const SurfaceMetrics& metrics) {
@@ -1100,6 +1189,7 @@ void EngineSession::apply(const SurfaceMetrics& metrics) {
 
     if (surfaceChanged) {
         _resources->setDisplayScale(_metrics.density);
+        _resources->setPixelsPerScreenPixel(_metrics.pixelsPerScreenPixel);
         _layerRoot->setSize(snap::drawing::Size::make(_metrics.widthPts, _metrics.heightPts), _metrics.density);
     }
     const bool hadRoot = _viewNodeTree != nullptr && _viewNodeTree->getContext() != nullptr;
@@ -1258,6 +1348,49 @@ void EngineSession::pointer(PointerAction action, float xPts, float yPts, double
     const auto event =
         makeTouchEvent(type, xPts, yPts, delta.dx, delta.dy, _layerRoot->resolveTouchTime(touchNow));
     _layerRoot->dispatchTouchEvent(event);
+    drain();
+}
+
+void EngineSession::pointerPair(PairAction action, const PointerPair& pair, size_t index, double eventTimeMs) {
+    assertEngineThread();
+    if (_tornDown) {
+        return;
+    }
+    wantFrame();
+    ensureRootLayerAttached();
+
+    const auto wallNow = _platform->now();
+    auto touchNow = wallNow;
+    if (eventTimeMs > 0.0) {
+        touchNow = snap::drawing::TimePoint::fromSeconds(
+            _pointerTimeline.engineSeconds(wallNow.getTime(), eventTimeMs, /*startsGesture=*/false));
+    }
+    auto type = snap::drawing::TouchEventTypeMoved;
+    if (action == PairAction::Added) {
+        type = snap::drawing::TouchEventTypePointerDown;
+    } else if (action == PairAction::Removed) {
+        type = snap::drawing::TouchEventTypePointerUp;
+    }
+    // Where one finger goes on alone, its next move is counted from where it is now.
+    const bool firstLifts = action == PairAction::Removed && index == 0;
+    _pointerTimeline.advance(firstLifts ? pair.x1 : pair.x0, firstLifts ? pair.y1 : pair.y0, /*startsGesture=*/true);
+
+    const auto first = snap::drawing::Point::make(pair.x0, pair.y0);
+    snap::drawing::TouchEvent::PointerLocations pointers;
+    pointers.emplace_back(first);
+    pointers.emplace_back(snap::drawing::Point::make(pair.x1, pair.y1));
+    // With two fingers the direction is the way from one to the other: pinches and turns are read from it.
+    _layerRoot->dispatchTouchEvent(
+        snap::drawing::TouchEvent(type,
+                                  first,
+                                  first,
+                                  snap::drawing::Vector::make(pair.x1 - pair.x0, pair.y1 - pair.y0),
+                                  2,
+                                  index,
+                                  pointers,
+                                  _layerRoot->resolveTouchTime(touchNow),
+                                  snap::drawing::Duration(0.0),
+                                  nullptr));
     drain();
 }
 
@@ -1837,15 +1970,19 @@ struct AccessibilityWalk {
         return reached;
     }
 
-    void walk(Valdi::ViewNode& parent) {
+    void walk(Valdi::ViewNode& parent, int32_t container = 0) {
         for (auto* child : parent.getAccessibilityChildrenRecursive()) {
             if (out.size() >= kMaxAccessibilityNodes) {
                 return;
             }
-            emit(*child);
+            if (child->getAccessibilityNavigation() == Valdi::AccessibilityNavigationIgnored) {
+                // An element with an id is in the runtime's tree even then, for automation.
+                continue;
+            }
+            const bool isShown = emit(*child, container);
             // A group's children are its own to hand out; a passthrough's came with it.
             if (child->isAccessibilityContainer() && !child->isAccessibilityPassthrough()) {
-                walk(*child);
+                walk(*child, isShown ? static_cast<int32_t>(child->getRawId()) : container);
             }
         }
     }
@@ -1878,8 +2015,10 @@ struct AccessibilityWalk {
         }
     }
 
-    void emit(Valdi::ViewNode& node) {
+    // Whether `node` is an element of the tree: it is then added to it.
+    bool emit(Valdi::ViewNode& node, int32_t container) {
         AccessibilityNode entry;
+        entry.container = container;
         entry.role = roleOf(node);
         entry.label = node.getAccessibilityLabel().slowToString();
         entry.value = node.getAccessibilityValue().slowToString();
@@ -1888,18 +2027,20 @@ struct AccessibilityWalk {
             entry.label = std::move(entry.value);
             entry.value.clear();
         }
-        if (entry.role == AccessibilityRole::View && entry.label.empty()) {
-            // Nothing to say and nothing to press: structure only.
-            return;
+        entry.identifier = node.getAccessibilityId().slowToString();
+        if (entry.role == AccessibilityRole::View && entry.label.empty() && entry.identifier.empty()) {
+            // Nothing to say, nothing to press and nobody who asks for it: structure only.
+            return false;
         }
         const auto frame = node.computeVisualFrameInRoot();
         const bool interactive = isInteractiveRole(entry.role);
         const bool onSurface = clippedTo(frame, surfaceWidth, surfaceHeight).width > 0.0f &&
                                clippedTo(frame, surfaceWidth, surfaceHeight).height > 0.0f;
-        const bool reached = interactive ? (touched(node, frame) || scrollReaches(node)) : onSurface;
+        entry.hittable = interactive ? touched(node, frame) : onSurface;
+        const bool reached = entry.hittable || (interactive && scrollReaches(node));
         if (!reached) {
             // Not there for anyone: under a modal surface, off the edge.
-            return;
+            return false;
         }
         if (interactive && entry.label.empty()) {
             appendContent(node, entry.label, 0);
@@ -1918,6 +2059,7 @@ struct AccessibilityWalk {
         entry.width = frame.width;
         entry.height = frame.height;
         out.push_back(std::move(entry));
+        return true;
     }
 };
 
@@ -2252,6 +2394,16 @@ void EngineSession::invalidatePresentation() {
     _presentedSceneHash.reset();
     _atlas.mark_all_dirty();
     wantFrame();
+}
+
+void EngineSession::externalPictureChanged() {
+    assertEngineThread();
+    const auto shown = std::any_of(
+        _scene.batches.begin(), _scene.batches.end(), [](const auto& batch) { return batch.texture_id != 0; });
+    if (shown) {
+        _presentedSceneHash.reset();
+        wantFrame();
+    }
 }
 
 void EngineSession::onContextRendered() {

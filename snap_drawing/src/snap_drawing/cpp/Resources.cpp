@@ -53,6 +53,14 @@ void Resources::setDisplayScale(Scalar displayScale) {
     _displayScale = displayScale;
 }
 
+Scalar Resources::getPixelsPerScreenPixel() const {
+    return _pixelsPerScreenPixel;
+}
+
+void Resources::setPixelsPerScreenPixel(Scalar pixels) {
+    _pixelsPerScreenPixel = pixels;
+}
+
 Scalar Resources::getDynamicTypeScale() const {
     return _dynamicTypeScale;
 }

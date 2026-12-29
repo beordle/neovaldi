@@ -52,6 +52,18 @@ const Path& ShapeLayer::getActivePath() {
 
 void ShapeLayer::setPath(Path&& path) {
     _path = std::move(path);
+    updateFillType();
+}
+
+void ShapeLayer::setFillsEvenOdd(bool fillsEvenOdd) {
+    if (_fillsEvenOdd != fillsEvenOdd) {
+        _fillsEvenOdd = fillsEvenOdd;
+        updateFillType();
+    }
+}
+
+void ShapeLayer::updateFillType() {
+    _path.getSkValue().setFillType(_fillsEvenOdd ? SkPathFillType::kEvenOdd : SkPathFillType::kWinding);
     _pathInterpolator = std::nullopt;
     setNeedsDisplay();
 }
@@ -104,7 +116,9 @@ void ShapeLayer::setFillLinearGradient(std::vector<Scalar>&& locations,
     }
 }
 
-void ShapeLayer::setFillRadialGradient(std::vector<Scalar>&& locations, std::vector<Color>&& colors) {
+void ShapeLayer::setFillRadialGradient(std::vector<Scalar>&& locations,
+                                       std::vector<Color>&& colors,
+                                       std::optional<Scalar> sweepStart) {
     if (_fillGradientWrapper.clearIfNeeded(GradientWrapper::GradientType::LINEAR)) {
         setNeedsDisplay();
     }
@@ -116,7 +130,7 @@ void ShapeLayer::setFillRadialGradient(std::vector<Scalar>&& locations, std::vec
         return;
     }
 
-    _fillGradientWrapper.setAsRadial(std::move(locations), std::move(colors));
+    _fillGradientWrapper.setAsRadial(std::move(locations), std::move(colors), sweepStart);
 
     if (_fillGradientWrapper.isDirty()) {
         setNeedsDisplay();

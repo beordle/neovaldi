@@ -37,45 +37,46 @@ void RadialGradient::setColors(std::vector<Color>&& colors) {
     }
 }
 
+void RadialGradient::setSweepStart(std::optional<Scalar> sweepStart) {
+    if (_sweepStart != sweepStart) {
+        _sweepStart = sweepStart;
+        _dirty = true;
+    }
+}
+
 void RadialGradient::updateShader(const Rect& bounds) {
     if (isEmpty()) {
         _shader = nullptr;
+        return;
+    }
+
+    auto width = bounds.width();
+    auto height = bounds.height();
+    const auto* colorsData = reinterpret_cast<const SkColor*>(_colors.data());
+    // Distributed evenly unless there is a location for each
+    const auto* locationsData = _colors.size() == _locations.size() ? _locations.data() : nullptr;
+    auto count = static_cast<int>(_colors.size());
+
+    SkMatrix localMatrix;
+    if (_sweepStart) {
+        localMatrix.postRotate(SkRadiansToDegrees(*_sweepStart));
+    } else if (width != height) {
+        localMatrix.postScale(width / height, 1);
+    }
+    localMatrix.postTranslate(bounds.x() + (width / 2), bounds.y() + (height / 2));
+
+    if (_sweepStart) {
+        _shader = SkGradientShader::MakeSweep(0, 0, colorsData, locationsData, count, 0, &localMatrix);
     } else {
-        auto width = bounds.width();
-        auto height = bounds.height();
         auto radius = std::min(width / 2, height / 2);
-
-        const auto* colorsData = reinterpret_cast<const SkColor*>(_colors.data());
-
-        SkMatrix localMatrix;
-        if (width != height) {
-            localMatrix.postScale(width / height, 1);
-        }
-        localMatrix.postTranslate(bounds.x() + (width / 2), bounds.y() + (height / 2));
-
-        sk_sp<SkShader> shader;
-        if (_colors.size() == _locations.size()) {
-            // User provided color distribution
-
-            _shader = SkGradientShader::MakeRadial(Point::make(0, 0).getSkValue(),
-                                                   radius,
-                                                   colorsData,
-                                                   _locations.data(),
-                                                   static_cast<int>(_colors.size()),
-                                                   SkTileMode::kClamp,
-                                                   0,
-                                                   &localMatrix);
-        } else {
-            // Distribute colors evenly
-            _shader = SkGradientShader::MakeRadial(Point::make(0, 0).getSkValue(),
-                                                   radius,
-                                                   colorsData,
-                                                   nullptr,
-                                                   static_cast<int>(_colors.size()),
-                                                   SkTileMode::kClamp,
-                                                   0,
-                                                   &localMatrix);
-        }
+        _shader = SkGradientShader::MakeRadial(Point::make(0, 0).getSkValue(),
+                                               radius,
+                                               colorsData,
+                                               locationsData,
+                                               count,
+                                               SkTileMode::kClamp,
+                                               0,
+                                               &localMatrix);
     }
 }
 

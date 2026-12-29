@@ -1,0 +1,194 @@
+import CNeoValdi
+import SwiftUI
+
+/// The engine behind the C functions.
+@MainActor private final class NeoValdiBackend: ElementBackend {
+    private struct Request: Hashable { let text, font: String; let width: CGFloat?; let lines: Int; let spacing: CGFloat }
+    private var measured: [Request: TextMeasure] = [:]
+
+    func submit(_ edits: [UInt8]) {
+        edits.withUnsafeBufferPointer { neovaldi_app_submit($0.baseAddress, Int32($0.count)) }
+    }
+
+    func measureText(_ text: String, font: String, maxWidth: CGFloat?, maxLines: Int, letterSpacing: CGFloat) -> TextMeasure {
+        let request = Request(text: text, font: font, width: maxWidth, lines: maxLines, spacing: letterSpacing)
+        if let known = measured[request] { return known }
+        // A layout measures the same text for many widths, and the next one the same again.
+        if measured.count > 4000 { measured = [:] }
+        var size: (Float, Float, Float) = (0, 0, 0)
+        var text = text, font = font
+        text.withUTF8 { text in font.withUTF8 { font in withUnsafeMutableBytes(of: &size) { size in
+            neovaldi_app_measure_text(text.baseAddress, Int32(text.count), font.baseAddress, Int32(font.count), maxWidth.map(Float.init) ?? -1,
+                                      Int32(maxLines), Float(letterSpacing), size.baseAddress!.assumingMemoryBound(to: Float.self))
+        } } }
+        let measure = TextMeasure(size: CGSize(width: CGFloat(size.0), height: CGFloat(size.1)), baseline: CGFloat(size.2))
+        measured[request] = measure
+        return measure
+    }
+
+    func forgetMeasures() { measured = [:] }
+    func requestUpdate() { neovaldi_app_request_update() }
+    func openURL(_ url: URL) {
+        var text = url.absoluteString
+        text.withUTF8 { neovaldi_app_open_url($0.baseAddress, Int32($0.count)) }
+    }
+
+    private var requests: [Int32: ([URL]) -> Void] = [:]
+    private var lastRequest: Int32 = 0
+    func chooseFiles(extensions: [String], allowsMultiple: Bool, completion: @escaping ([URL]) -> Void) {
+        lastRequest += 1
+        requests[lastRequest] = completion
+        var list = extensions.map { "." + $0 }.joined(separator: ",")
+        list.withUTF8 { neovaldi_app_choose_files(lastRequest, $0.baseAddress, Int32($0.count), allowsMultiple ? 1 : 0) }
+    }
+    func filesWereChosen(_ request: Int32, _ paths: [String]) { requests.removeValue(forKey: request)?(paths.map { URL(fileURLWithPath: $0) }) }
+    func handOver(_ file: URL, shares: Bool) {
+        var path = file.path
+        path.withUTF8 { neovaldi_app_hand_over_file($0.baseAddress, Int32($0.count), shares ? 1 : 0) }
+    }
+}
+
+/// The engine's mesh renderer behind the C functions.
+@MainActor private final class NeoValdiMeshRenderer: _MeshRenderer {
+    func setProgram(_ id: UInt32, _ source: String) {
+        var source = source
+        source.withUTF8 { neovaldi_app_set_program(id, $0.baseAddress, Int32($0.count)) }
+    }
+    func setMesh(_ id: UInt32, corners: UnsafeRawBufferPointer, indices: UnsafeRawBufferPointer) {
+        neovaldi_app_set_mesh(id, corners.baseAddress, Int32(corners.count), indices.baseAddress, Int32(indices.count))
+    }
+    func setPicture(_ id: UInt32, _ image: CGImage) {
+        hand(image) { neovaldi_app_set_picture(id, $0, $1, $2) }
+    }
+    func show(_ id: UInt32, _ image: CGImage) { hand(image) { neovaldi_app_show_picture(id, $0, $1, $2) } }
+    /// A picture as the C functions take it.
+    private func hand(_ image: CGImage, to use: (_ kind: Int32, _ content: UnsafeRawPointer?, _ size: Int32) -> Void) {
+        switch image._source {
+        case .steps(var json): json.withUTF8 { use(0, $0.baseAddress, Int32($0.count)) }
+        case .file(let data): data.withUnsafeBytes { use(1, $0.baseAddress, Int32($0.count)) }
+        case .held(let number): use(2, nil, Int32(bitPattern: number))
+        }
+    }
+    func draw(_ id: UInt32, _ size: CGSize, background: SIMD4<Float>, _ draws: [_MeshDraw], uniforms: [UInt8]) {
+        let numbers = draws.flatMap { [Int32(bitPattern: $0.program), Int32(bitPattern: $0.mesh), Int32(bitPattern: $0.picture), $0.firstIndex, $0.indexCount, $0.options.rawValue] }
+        withUnsafeBytes(of: background) { background in uniforms.withUnsafeBytes { uniforms in
+            neovaldi_app_draw_meshes(id, Float(size.width), Float(size.height), background.baseAddress!.assumingMemoryBound(to: Float.self),
+                                     numbers, Int32(draws.count), uniforms.baseAddress, Int32(uniforms.count))
+        } }
+    }
+    func drop(_ id: UInt32) { neovaldi_app_drop(id) }
+}
+
+/// The host's decoder of a video.
+@MainActor private final class NeoValdiVideoDecoder: _VideoDecoder {
+    static var running: [Int32: (CGImage?) -> Void] = [:]
+    private static var last: Int32 = 0
+    private let number: Int32
+    init(_ codec: String, _ description: Data, _ show: @escaping (CGImage?) -> Void) {
+        Self.last += 1
+        number = Self.last
+        Self.running[number] = show
+        var codec = codec
+        codec.withUTF8 { codec in description.withUnsafeBytes { description in
+            neovaldi_app_start_video(number, codec.baseAddress, Int32(codec.count), description.baseAddress, Int32(description.count))
+        } }
+    }
+    func decode(_ picture: Data, isKey: Bool) {
+        picture.withUnsafeBytes { neovaldi_app_decode_video(number, $0.baseAddress, Int32($0.count), isKey ? 1 : 0) }
+    }
+    func stop() {
+        guard Self.running.removeValue(forKey: number) != nil else { return }
+        neovaldi_app_stop_video(number)
+    }
+}
+
+/// A decoded picture, which the app gives back with `neovaldi_app_release_picture`; 0 when the decoder can decode no more.
+@_expose(wasm, "swiftui_video_picture") @_cdecl("swiftui_video_picture")
+public func swiftuiVideoPicture(_ decoder: Int32, _ picture: UInt32, _ width: Int32, _ height: Int32) {
+    let image = picture == 0 ? nil : CGImage(_held: _HeldPicture(picture) { neovaldi_app_release_picture($0) }, width: Int(width), height: Int(height))
+    MainActor.assumeIsolated { NeoValdiVideoDecoder.running[decoder]?(image) }
+}
+
+@MainActor private enum Host {
+    static let backend = NeoValdiBackend()
+    static var session: HostingSession?
+}
+
+// What the engine's host calls, all on the one thread that the app has.
+
+@_expose(wasm, "swiftui_start") @_cdecl("swiftui_start")
+public func swiftuiStart(_ width: Float, _ height: Float, _ scale: Float, _ dark: Int32) -> Int32 {
+    MainActor.assumeIsolated {
+        guard let root = AppRoot.current else { return 0 }
+        UIDisplay._request = { Host.backend.requestUpdate() }
+        if neovaldi_app_draws_meshes() != 0 { UIDisplay._renderer = NeoValdiMeshRenderer() }
+        UIDisplay._makeVideoDecoder = { NeoValdiVideoDecoder($0, $1, $2) }
+        let session = HostingSession(size: CGSize(width: CGFloat(width), height: CGFloat(height)), displayScale: CGFloat(scale), backend: Host.backend) { root.view }
+        session.setColorScheme(dark != 0 ? .dark : .light)
+        Host.session = session
+        session.update()
+        return 1
+    }
+}
+
+@_expose(wasm, "swiftui_update") @_cdecl("swiftui_update")
+public func swiftuiUpdate() {
+    MainActor.assumeIsolated {
+        Host.session?.update()
+        UIDisplay._frame(at: ProcessInfo.processInfo.systemUptime)
+    }
+}
+
+/// The mesh renderer has nothing any more of what it was given.
+@_expose(wasm, "swiftui_renderer_was_reset") @_cdecl("swiftui_renderer_was_reset")
+public func swiftuiRendererWasReset() { MainActor.assumeIsolated { UIDisplay._rendererWasReset() } }
+
+/// Something that views are drawn with came after they were.
+@_expose(wasm, "swiftui_redraw") @_cdecl("swiftui_redraw")
+public func swiftuiRedraw() { MainActor.assumeIsolated { UIDisplay._redraw() } }
+
+@_expose(wasm, "swiftui_resize") @_cdecl("swiftui_resize")
+public func swiftuiResize(_ width: Float, _ height: Float, _ scale: Float, _ top: Float, _ right: Float, _ bottom: Float, _ left: Float) {
+    MainActor.assumeIsolated {
+        Host.backend.forgetMeasures()
+        UIDisplay._redraw()
+        Host.session?.resize(CGSize(width: CGFloat(width), height: CGFloat(height)),
+                             safeArea: EdgeInsets(top: CGFloat(top), leading: CGFloat(left), bottom: CGFloat(bottom), trailing: CGFloat(right)), displayScale: CGFloat(scale))
+    }
+}
+
+@_expose(wasm, "swiftui_set_dark_mode") @_cdecl("swiftui_set_dark_mode")
+public func swiftuiSetDarkMode(_ dark: Int32) { MainActor.assumeIsolated { Host.session?.setColorScheme(dark != 0 ? .dark : .light) } }
+
+/// Whether the app is in front of the user.
+@_expose(wasm, "swiftui_set_active") @_cdecl("swiftui_set_active")
+public func swiftuiSetActive(_ active: Int32) { MainActor.assumeIsolated { Host.session?.setActive(active != 0) } }
+
+@_expose(wasm, "swiftui_event") @_cdecl("swiftui_event")
+public func swiftuiEvent(_ element: UInt32, _ name: UnsafePointer<UInt8>, _ nameSize: Int32, _ arguments: UnsafePointer<UInt8>, _ argumentsSize: Int32) {
+    let name = text(name, nameSize), arguments = text(arguments, argumentsSize)
+    MainActor.assumeIsolated { Host.session?.event(element: element, name: name, arguments: arguments) }
+}
+
+private func text(_ start: UnsafePointer<UInt8>, _ size: Int32) -> String { String(decoding: UnsafeBufferPointer(start: start, count: Int(size)), as: UTF8.self) }
+
+/// The paths as a JSON array; empty when the user chose none.
+@_expose(wasm, "swiftui_files_chosen") @_cdecl("swiftui_files_chosen")
+public func swiftuiFilesChosen(_ request: Int32, _ paths: UnsafePointer<UInt8>, _ size: Int32) {
+    let paths = (try? JSONDecoder().decode([String].self, from: Data(text(paths, size).utf8))) ?? []
+    MainActor.assumeIsolated { Host.backend.filesWereChosen(request, paths) }
+}
+
+/// A file that the app is to open, by its `onOpenURL`.
+@_expose(wasm, "swiftui_open_file") @_cdecl("swiftui_open_file")
+public func swiftuiOpenFile(_ path: UnsafePointer<UInt8>, _ size: Int32) {
+    let file = URL(fileURLWithPath: text(path, size))
+    MainActor.assumeIsolated { Host.session?.open(file) }
+}
+
+/// Room for what the host hands in; it gives it back with `swiftui_free`.
+@_expose(wasm, "swiftui_alloc") @_cdecl("swiftui_alloc")
+public func swiftuiAlloc(_ size: Int32) -> UnsafeMutableRawPointer { .allocate(byteCount: Int(max(size, 1)), alignment: 8) }
+
+@_expose(wasm, "swiftui_free") @_cdecl("swiftui_free")
+public func swiftuiFree(_ pointer: UnsafeMutableRawPointer) { pointer.deallocate() }

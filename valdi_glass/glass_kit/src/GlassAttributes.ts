@@ -13,6 +13,12 @@ export type { GlassMaterial, GlassMode } from './GlassAbi.generated';
 /** Which of the compositor's three physical layers an element is routed to. */
 export type CompositorLayer = 'background' | 'content' | 'overlay';
 
+/** The ways of `blendMode`. */
+export type BlendMode =
+  | 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten' | 'colorDodge' | 'colorBurn' | 'softLight'
+  | 'hardLight' | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity' | 'sourceAtop'
+  | 'destinationOver' | 'destinationOut' | 'destinationIn' | 'plusDarker' | 'plusLighter';
+
 /** Attributes every optical layer accepts in addition to the regular view attributes. */
 export interface OpticalAttributes {
   /** Superellipse exponent of the rounded corners. */
@@ -37,9 +43,22 @@ export interface OpticalAttributes {
   tiltY?: number;
   /**
    * Draws the element and what is in it out of focus, each point spread this many points. The
-   * glasses in it stay sharp. Inside an element that is faded or blurred itself it has no effect.
+   * glasses in it stay sharp.
    */
   contentBlur?: number;
+  /**
+   * How the element, with what is in it, is put on what is drawn before it, up to the nearest element that is
+   * `isolated`. `destinationIn` is a mask: the last child of an isolated element, it leaves of the others only what
+   * it covers. An element with a blend mode, a color matrix or `isolated` is drawn as one picture, and a
+   * glass in it is just its tint.
+   */
+  blendMode?: BlendMode;
+  isolated?: boolean;
+  /**
+   * Other colors for the element and what is in it: four rows, of what red, green, blue and alpha become, each of
+   * how much of r, g, b and a goes into it and one more to add. Colors are 0 to 1, as a display is sent them.
+   */
+  colorMatrix?: readonly number[];
   /** CoreUI CUIInnerShadow-style analytical SDF inner shadow along the upper-left inset rim. */
   innerShadow?: boolean;
   /** CoreUI CUIInnerGlow-style analytical SDF inner glow tinted by borderColor. */
@@ -168,7 +187,10 @@ export interface OpticalAttributes {
 
 /** Refraction, blur and highlight parameters of a liquid glass surface. */
 export interface LiquidGlassOptics {
-  /** Backdrop blur, as a level of the shared blur pyramid (0 is sharp). */
+  /**
+   * Backdrop blur, as a level of the shared blur pyramid: 0 is sharp, 4 the widest. A frame with
+   * a glass past 3 has one more level made for it.
+   */
   glassBlurRadius?: number;
   /**
    * Whether the surface is frosted glass or a clear lens, which shows the backdrop sharp and

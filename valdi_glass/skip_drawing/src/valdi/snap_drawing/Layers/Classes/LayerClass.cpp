@@ -351,7 +351,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_background(Layer& view,
                                                         const Valdi::Value& value,
                                                         const AttributeContext& /*context*/) {
     const auto* array = value.getArray();
-    if (array == nullptr || array->size() != 4) {
+    if (array == nullptr || array->size() < 4) {
         return Valdi::Error("Expecting 4 values");
     }
 
@@ -359,6 +359,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_background(Layer& view,
     const auto* locations = (*array)[1].getArray();
     auto orientation = static_cast<snap::drawing::LinearGradientOrientation>((*array)[2].toInt());
     auto radial = (*array)[3].toBool();
+    auto sweepStart = gradientSweepStartFromValdiGradient(*array);
 
     if (colors == nullptr || locations == nullptr) {
         return Valdi::Error("Expecting 2 arrays");
@@ -379,7 +380,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_background(Layer& view,
     }
 
     if (radial) {
-        view.setBackgroundRadialGradient(std::move(outLocations), std::move(outColors));
+        view.setBackgroundRadialGradient(std::move(outLocations), std::move(outColors), sweepStart);
     } else {
         view.setBackgroundLinearGradient(std::move(outLocations), std::move(outColors), orientation);
     }
@@ -397,7 +398,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_maskImage(Layer& view,
                                                        const Valdi::Value& value,
                                                        const AttributeContext& /*context*/) {
     const auto* array = value.getArray();
-    if (array == nullptr || array->size() != 4) {
+    if (array == nullptr || array->size() < 4) {
         return Valdi::Error("Expecting 4 values");
     }
 
@@ -405,6 +406,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_maskImage(Layer& view,
     const auto* locations = (*array)[1].getArray();
     auto orientation = static_cast<snap::drawing::LinearGradientOrientation>((*array)[2].toInt());
     auto radial = (*array)[3].toBool();
+    auto sweepStart = gradientSweepStartFromValdiGradient(*array);
 
     if (colors == nullptr || locations == nullptr) {
         return Valdi::Error("Expecting 2 arrays");
@@ -425,7 +427,7 @@ Valdi::Result<Valdi::Void> LayerClass::apply_maskImage(Layer& view,
     }
 
     if (radial) {
-        view.setMaskImageRadialGradient(std::move(outLocations), std::move(outColors));
+        view.setMaskImageRadialGradient(std::move(outLocations), std::move(outColors), sweepStart);
     } else {
         view.setMaskImageLinearGradient(std::move(outLocations), std::move(outColors), orientation);
     }
@@ -453,6 +455,29 @@ static void populatePoint(const Point& point, const String& xKey, const String& 
 static Point absolutePoint(const Valdi::ViewNode& viewNode, const Point& pointInWindow) {
     auto absolute = viewNode.convertRootVisualToDirectionAgnostic(Valdi::Point(pointInWindow.x, pointInWindow.y));
     return Point::make(absolute.x, absolute.y);
+}
+
+// Every finger that is down, within the element as the event's own location is. `location` is that
+// one before it was turned around for a right-to-left element, where these stay as they are.
+static void populatePointers(const TouchEvent& event, const Point& location, Valdi::Value& value) {
+    static auto kPointerCount = STRING_LITERAL("pointerCount");
+    static auto kPointerLocations = STRING_LITERAL("pointerLocations");
+    static auto kX = STRING_LITERAL("x");
+    static auto kY = STRING_LITERAL("y");
+    static auto kPointerId = STRING_LITERAL("pointerId");
+
+    const auto& pointers = event.getPointerLocations();
+    const auto offsetX = location.x - event.getLocationInWindow().x;
+    const auto offsetY = location.y - event.getLocationInWindow().y;
+    auto locations = Valdi::ValueArray::make(pointers.size());
+    for (size_t i = 0; i < pointers.size(); ++i) {
+        Valdi::Value pointer;
+        pointer.setMapValue(kPointerId, Valdi::Value(static_cast<int32_t>(i)));
+        populatePoint(Point::make(pointers[i].x + offsetX, pointers[i].y + offsetY), kX, kY, pointer);
+        locations->emplace(i, std::move(pointer));
+    }
+    value.setMapValue(kPointerCount, Valdi::Value(static_cast<int32_t>(event.getPointerCount())));
+    value.setMapValue(kPointerLocations, Valdi::Value(locations));
 }
 
 static void populateTouchEvent(const GestureRecognizer& gestureRecognizer, Valdi::Value& value) {
@@ -499,6 +524,7 @@ static void populateTouchEvent(const GestureRecognizer& gestureRecognizer, Valdi
     const auto* lastEvent = gestureRecognizer.getLastEvent();
     if (lastEvent != nullptr) {
         value.setMapValue(kEventTime, Valdi::Value(lastEvent->getTime().getTime()));
+        populatePointers(*lastEvent, gestureRecognizer.getLocation(), value);
     }
 }
 

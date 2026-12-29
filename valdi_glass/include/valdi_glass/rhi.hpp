@@ -51,6 +51,12 @@ enum class RhiShaderId : uint32_t {
     GlassFgSingle = 19,
     Gradient = 20,
     Group = 21,
+    // Scenes of ColorModel::Display.
+    PresentDisplaySrgb = 22,
+    PresentDisplayEdr = 23,
+    // A group with a blend mode, in place of what it is put on.
+    GroupBlend = 24,
+    Count, // How many there are; not a shader.
 };
 
 struct RhiBufferHandle {

@@ -54,7 +54,7 @@ float box_distance(Vec2 p, Vec2 hs, float r_in, float n, bool corners_differ) {
                                     std::max(0.0f, u.y * 1.5286649466f - 0.5286650062f)) * 0.6541655660f + 0.3458344340f;
     const float dx = d_super + (d_circ - d_super) * ct.x;
     const float dy = d_super + (d_circ - d_super) * ct.y;
-    const float w = u.y > u.x ? 1.0f - 0.5f * t : 0.5f * t;
+    const float w = u.y > u.x ? 0.5f * t : 1.0f - 0.5f * t;
     return std::min(std::max(q_edge.x, q_edge.y), 0.0f) + (dx + (dy - dx) * w - 1.0f) * r_ext;
 }
 

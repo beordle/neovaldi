@@ -203,8 +203,10 @@ export class GlassFluidShellWall extends StatefulComponent<GlassFluidShellWallVi
 
   private renderShellPiece(key: string, rect: GlassFluidShellRect, borderRadius: number, tokens: GlassFluidShellTokens): void {
     const optics = tokens.shellOptics;
+    // Of the overlay layer, to show the card under it: in the content layer it would show the page's background instead.
     <LiquidGlass
       key={key}
+      compositorLayer="overlay"
       mergeGroup={this.viewModel.mergeGroup ?? DEFAULT_MERGE_GROUP}
       position="absolute"
       zIndex={4}

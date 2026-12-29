@@ -1,3 +1,5 @@
+import { GlassFluidShellItemContext, GlassFluidShellWall } from 'glass_kit/src/GlassFluidShellWall';
+import { computeFluidShellGridLayout, fluidShellTokens } from 'glass_kit/src/GlassFluidShellTokens';
 import { FOCUS_RING_GAP, FOCUS_RING_WIDTH, GlassFocusStore } from 'glass_kit/src/GlassFocus';
 import { GlassFocusRing } from 'glass_kit/src/GlassFocusRing';
 import { GLASS_CONTROL_SIZES, GLASS_METRICS, pillRadius } from 'glass_kit/src/GlassMetrics';
@@ -108,6 +110,60 @@ export const GLASS_PAGER_SPECIMEN_HEIGHT = noteHeight(PAGER_NOTE.length);
 export class GlassPagerSpecimen extends Component {
   onRender(): void {
     <SpecimenNote lines={PAGER_NOTE} />;
+  }
+}
+
+// --- GlassFluidShellWall ---
+
+const WALL_KEYS = ['晨雾', '砂岩', '夜航', '青瓷', '落日', '远山'];
+/** Narrower than any card of the catalogue, so that the height is known before the wall is measured. */
+const WALL_WIDTH = GLASS_METRICS.space(66);
+const WALL_HEIGHT = computeFluidShellGridLayout(WALL_WIDTH, WALL_KEYS.length, fluidShellTokens()).totalHeight;
+
+export const GLASS_FLUID_SHELL_WALL_SPECIMEN_HEIGHT = rowsHeight(WALL_HEIGHT);
+
+interface FluidShellWallSpecimenState {
+  opened?: string;
+}
+
+/** Six cards under one piece of glass: a tap brings the glass, a second one opens the card, which the caption tells. */
+export class GlassFluidShellWallSpecimen extends StatefulComponent<{}, FluidShellWallSpecimenState> {
+  private readonly themeSource = new GlassThemeSource(this);
+  state: FluidShellWallSpecimenState = {};
+
+  private onActivate = (index: number): void => {
+    this.setState({ opened: WALL_KEYS[index] });
+  };
+
+  private renderCard = ({ index, width, height, palette }: GlassFluidShellItemContext): void => {
+    <view
+      width={width}
+      height={height}
+      background={`linear-gradient(${palette.background}, ${palette.backgroundEnd})`}
+      flexDirection="column"
+      justifyContent="center"
+      alignItems="center"
+    >
+      <label {...GLASS_METRICS.type.labelStrong} value={WALL_KEYS[index]} color={palette.ink} />
+    </view>;
+  };
+
+  onRender(): void {
+    const { opened } = this.state;
+    const caption = opened === undefined ? '点一下流过去 · 再点一下打开' : `打开了「${opened}」`;
+    <SpecimenRow height={WALL_HEIGHT} last={true}>
+      <SpecimenCase caption={caption} height={WALL_HEIGHT} align="center" last={true}>
+        <GlassFluidShellWall
+          count={WALL_KEYS.length}
+          itemKeys={WALL_KEYS}
+          width={WALL_WIDTH}
+          dark={!this.themeSource.resolve().isLight}
+          initialFocusedIndex={1}
+          onActivateItem={this.onActivate}
+          renderItem={this.renderCard}
+        />
+      </SpecimenCase>
+    </SpecimenRow>;
   }
 }
 

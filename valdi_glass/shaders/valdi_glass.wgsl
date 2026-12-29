@@ -46,6 +46,7 @@ const GLASS_FLAG_FLUTED_BIT: u32 = 1073741824u;
 const GLASS_FLAG_THERMAL_BIT: u32 = 2147483648u;
 const GLASS_MODE_FROSTED: u32 = 0u;
 const GLASS_MODE_LENS: u32 = 1u;
+const GLASS_MODE_PLATTER: u32 = 2u;
 // The specular gain above which a glass shows its press bloom. The bloom grows with the excess;
 // whether a glass has any is GLASS_FLAG_PRESS_BLOOM_BIT, which the scene builder sets.
 const PRESS_BLOOM_ONSET_GAIN: f32 = 1.95;
@@ -104,6 +105,30 @@ const POLY_FLAG_HALATION_BIT: u32 = 128u;
 const POLY_FLAG_BLOOM_BIT: u32 = 256u;
 const POLY_FLAG_SHARPEN_BIT: u32 = 512u;
 const POLY_FLAG_GLITCH_BIT: u32 = 1024u;
+const COLOR_MODEL_LIGHT: u32 = 0u;
+const COLOR_MODEL_DISPLAY: u32 = 1u;
+const BLEND_MODE_NORMAL: u32 = 0u;
+const BLEND_MODE_MULTIPLY: u32 = 1u;
+const BLEND_MODE_SCREEN: u32 = 2u;
+const BLEND_MODE_OVERLAY: u32 = 3u;
+const BLEND_MODE_DARKEN: u32 = 4u;
+const BLEND_MODE_LIGHTEN: u32 = 5u;
+const BLEND_MODE_COLOR_DODGE: u32 = 6u;
+const BLEND_MODE_COLOR_BURN: u32 = 7u;
+const BLEND_MODE_SOFT_LIGHT: u32 = 8u;
+const BLEND_MODE_HARD_LIGHT: u32 = 9u;
+const BLEND_MODE_DIFFERENCE: u32 = 10u;
+const BLEND_MODE_EXCLUSION: u32 = 11u;
+const BLEND_MODE_HUE: u32 = 12u;
+const BLEND_MODE_SATURATION: u32 = 13u;
+const BLEND_MODE_COLOR: u32 = 14u;
+const BLEND_MODE_LUMINOSITY: u32 = 15u;
+const BLEND_MODE_SOURCE_ATOP: u32 = 16u;
+const BLEND_MODE_DESTINATION_OVER: u32 = 17u;
+const BLEND_MODE_DESTINATION_OUT: u32 = 18u;
+const BLEND_MODE_DESTINATION_IN: u32 = 19u;
+const BLEND_MODE_PLUS_DARKER: u32 = 20u;
+const BLEND_MODE_PLUS_LIGHTER: u32 = 21u;
 const SPRITE_VIBRANCY_NONE: u32 = 0u;
 const SPRITE_VIBRANCY_AFFORDANCE: u32 = 2u;
 
@@ -111,7 +136,7 @@ struct FrameUniforms {
     viewport_pts: vec2<f32>,
     inv_viewport_pts: vec2<f32>,
     scale_factor: f32,
-    _pad0: f32,
+    color_model: u32,
     pointer_uv: vec2<f32>,
 };
 
@@ -124,8 +149,13 @@ struct BlurParams {
 struct GroupParams {
     opacity: f32,
     blur: f32,
-    _pad0: f32,
-    _pad1: f32,
+    blend: u32,
+    color_model: u32,
+    recolors: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+    recolor: array<vec4<f32>, 5>,
 };
 
 struct GlassBatchUniforms {
@@ -135,7 +165,7 @@ struct GlassBatchUniforms {
     batch_count: u32,
     pointer_uv: vec2<f32>,
     inv_scale: f32,
-    _pad0: f32,
+    color_model: u32,
 };
 
 struct JfaUniforms {
@@ -147,7 +177,7 @@ struct JfaUniforms {
     jump_step: f32,
     inst_index: u32,
     inv_scale: f32,
-    _pad0: u32,
+    color_model: u32,
 };
 
 // One clip of a chain (valdi_glass::ClipRect): a point is inside when it is inside this rounded
@@ -301,6 +331,10 @@ struct GradientInstance {
     flags: u32,
     corners: u32,
     atlas_serial: u32,
+    stroke_width: f32,
+    _pad0: f32,
+    _pad1: f32,
+    _pad2: f32,
 };
 
 // A box filled by the shader of an effect package.
@@ -391,7 +425,38 @@ fn oklab_to_linear_srgb(lab: vec3<f32>) -> vec3<f32> {
     );
 }
 
+fn srgb_encode(c: vec3<f32>) -> vec3<f32> {
+    let v = max(c, vec3<f32>(0.0));
+    return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), v * 12.92, v <= vec3<f32>(0.0031308));
+}
+
+fn srgb_decode(c: vec3<f32>) -> vec3<f32> {
+    let v = max(c, vec3<f32>(0.0));
+    return select(pow((v + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045));
+}
+
+// The ColorModel of the scene, which every fragment shader takes from its uniforms before anything
+// else. Shaders reckon in linear light under both; what differs is what the layers hold, and with it
+// how one thing is blended over another: light, or the values that a display is sent.
+var<private> color_model: u32 = COLOR_MODEL_LIGHT;
+
+// A premultiplied color, from linear light to what a layer holds, and back.
+fn to_layer(c: vec4<f32>) -> vec4<f32> {
+    if (color_model != COLOR_MODEL_DISPLAY) { return c; }
+    let a = max(c.a, 1e-4);
+    return vec4<f32>(srgb_encode(c.rgb / a) * a, c.a);
+}
+
+fn from_layer(c: vec4<f32>) -> vec4<f32> {
+    if (color_model != COLOR_MODEL_DISPLAY) { return c; }
+    let a = max(c.a, 1e-4);
+    return vec4<f32>(srgb_decode(c.rgb / a) * a, c.a);
+}
+
 fn tpdf_ign_dither(pixel_pos: vec2<f32>) -> vec3<f32> {
+    // Half a step of the display's, which in linear light is many steps in the dark. A scene of
+    // display values must come out as it was stated, and is dithered once, when it is presented.
+    if (color_model == COLOR_MODEL_DISPLAY) { return vec3<f32>(0.0); }
     let n1 = fract(52.9829189 * fract(dot(pixel_pos, vec2<f32>(0.06711056, 0.00583715))));
     let n2 = fract(52.9829189 * fract(dot(pixel_pos + vec2<f32>(17.0, 31.0), vec2<f32>(0.06711056, 0.00583715))));
     return vec3<f32>((n1 - n2) * (0.5 / 255.0));
@@ -449,7 +514,9 @@ fn sd_squircle_corner(p: vec2<f32>, hs: vec2<f32>, r_in: f32, n: f32, corners_di
     let d_circ = length(u_circ) * 0.6541655660 + 0.3458344340;
     let dx = mix(d_super, d_circ, corner_t.x);
     let dy = mix(d_super, d_circ, corner_t.y);
-    let w_xy = select(0.5 * t, 1.0 - 0.5 * t, u.y > u.x);
+    // Each side of a corner turns as long as there is room along it: the ends of a capsule are
+    // round, and ease into its long sides.
+    let w_xy = select(1.0 - 0.5 * t, 0.5 * t, u.y > u.x);
     let d_corner = (mix(dx, dy, w_xy) - 1.0) * r_ext;
     let d_inside = min(max(q_edge.x, q_edge.y), 0.0);
     let dist = d_inside + d_corner;
@@ -470,6 +537,10 @@ fn sd_box_grad(p: vec2<f32>, hs: vec2<f32>, radius: f32, corners: u32, n: f32) -
 }
 
 // Apple QuartzCore piecewise log2 mip mapping + refraction-coupled dynamic Blur LOD
+// The last level of a pyramid. It holds the backdrop only in a frame with a glass that blurs past
+// the third (FramePlanner::kUsualBlurLod), so nothing else may read that far.
+const WIDEST_BLUR_LOD: f32 = 4.0;
+
 fn apple_blur_radius_to_lod(blur_radius: f32) -> f32 {
     let r = select(blur_radius, blur_radius * 0.5 + 1.0, blur_radius < 2.0);
     return max(0.0, log2(max(r, 1e-4)));
@@ -483,7 +554,7 @@ fn apple_refract_blur_lod(d_eff: f32, base_blur_radius: f32, bevel_w: f32) -> f3
     let d_hi = blur_dist.yzw;
     let t3 = clamp((vec3<f32>(d_eff) - d_lo) / max(d_hi - d_lo, vec3<f32>(1e-4)), vec3<f32>(0.0), vec3<f32>(1.0));
     let scale = max(blur_alpha.x - dot(blur_alpha.yzw, t3), 0.0);
-    return clamp(apple_blur_radius_to_lod(base_blur_radius * scale), 0.0, 3.0);
+    return clamp(apple_blur_radius_to_lod(base_blur_radius * scale), 0.0, WIDEST_BLUR_LOD);
 }
 
 // Apple QuartzCore 3x4 affine color matrix (Face / Bleed / Transmissive Shadow)
@@ -744,6 +815,7 @@ fn quad_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 
 @fragment
 fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, in.inv_scale * 0.5);
     if (clip_cov <= 0.001) { discard; }
     let dn = sd_box_grad(in.local_pt, in.half_size, in.params.x, in.corners, in.params.z);
@@ -759,7 +831,7 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
             if (lit <= 0.0005) { discard; }
             let along = clamp(in.local_pt.x / max(in.half_size.x * 2.0, 0.001) + 0.5, 0.0, 1.0);
             let light = mix(in.fill, in.fill2, along) * lit;
-            return vec4<f32>(light.rgb, min(light.a, 1.0));
+            return vec4<f32>(light.rgb, min(light.a, 1.0)); // Light, which a layer has added to it as it is.
         }
         if (quad_mode == QUAD_MODE_EDGE_LIGHT) {
             // Apple Intelligence SiriUICore-style perimeter light ribbon with organic wave modulation.
@@ -787,12 +859,12 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
                 lab_mix = mix(lab_c, lab_a, (cyc - 0.6666667) * 3.0);
             }
             let ribbon_rgb = preserve_hue_clamp(max(oklab_to_linear_srgb(lab_mix), vec3<f32>(0.0)) * (1.0 + edge_core * 0.65), 1.85) + tpdf_ign_dither(in.position.xy);
-            return vec4<f32>(ribbon_rgb * glow_a, glow_a);
+            return to_layer(vec4<f32>(ribbon_rgb * glow_a, glow_a));
         }
         let rim_a = apple_soft_rim_alpha(max(d, 0.0), in.params.y, alpha) * in.edge_color.a * clip_cov;
         if (rim_a <= 0.001) { discard; }
         let rcol = in.edge_color.rgb + tpdf_ign_dither(in.position.xy);
-        return vec4<f32>(rcol * rim_a, rim_a);
+        return to_layer(vec4<f32>(rcol * rim_a, rim_a));
     }
     if (alpha <= 0.001) { discard; }
     var col = in.fill;
@@ -1607,11 +1679,19 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
     if (in.params.y > 0.01 && in.edge_color.a > 0.001) {
         let bw = max(in.params.y, aa); // Crisp 1-physical-pixel minimum hairline
         let border_mask = smoothstep(-aa * 0.5, aa * 0.5, d + bw);
-        let n = dn.yz;
-        let top_lit = clamp(dot(n, normalize(vec2<f32>(-0.32, -0.95))), 0.0, 1.0);
-        let bot_lit = clamp(dot(n, normalize(vec2<f32>(0.32, 0.95))), 0.0, 1.0);
-        let rim_mod = (0.28 + 0.72 * top_lit * sqrt(max(top_lit, 0.0)) + 0.18 * bot_lit * bot_lit) * select(1.0, 0.35, is_vinyl_toy);
-        col = mix(col, in.edge_color, border_mask * in.edge_color.a * rim_mod);
+        if (color_model == COLOR_MODEL_DISPLAY) {
+            // A line of the color that was asked for, all the way round, over the fill.
+            let edge = to_layer(vec4<f32>(in.edge_color.rgb, 1.0) * (in.edge_color.a * border_mask));
+            let fill = to_layer(vec4<f32>(col.rgb, 1.0) * col.a);
+            let both = from_layer(edge + fill * (1.0 - edge.a));
+            col = vec4<f32>(both.rgb / max(both.a, 1e-4), both.a);
+        } else {
+            let n = dn.yz;
+            let top_lit = clamp(dot(n, normalize(vec2<f32>(-0.32, -0.95))), 0.0, 1.0);
+            let bot_lit = clamp(dot(n, normalize(vec2<f32>(0.32, 0.95))), 0.0, 1.0);
+            let rim_mod = (0.28 + 0.72 * top_lit * sqrt(max(top_lit, 0.0)) + 0.18 * bot_lit * bot_lit) * select(1.0, 0.35, is_vinyl_toy);
+            col = mix(col, in.edge_color, border_mask * in.edge_color.a * rim_mod);
+        }
     }
     // Group C2: QuartzCore alpha_smooth_threshold / CoreImage _disintegrateWithMask organic dissolve (after border so border dissolves too!)
     if (OPT_QUAD_FX) {
@@ -1630,7 +1710,7 @@ fn quad_fs(in: QuadOut) -> @location(0) vec4<f32> {
         }
     }
     col = vec4<f32>(col.rgb + tpdf_ign_dither(in.position.xy), col.a * alpha * clip_cov);
-    return vec4<f32>(col.rgb * col.a, col.a);
+    return to_layer(vec4<f32>(col.rgb * col.a, col.a));
 }
 
 // @stage shadow
@@ -1712,6 +1792,7 @@ fn shadow_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
 
 @fragment
 fn shadow_fs(in: ShadowOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     // One physical pixel of edge, as on quads and glass.
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
@@ -1722,7 +1803,7 @@ fn shadow_fs(in: ShadowOut) -> @location(0) vec4<f32> {
     let g = gaussian_erfc_poly(d, in.params.y * 0.58);
     let out_a = in.color.a * g * outside_mask * clip_cov;
     if (out_a <= 0.001) { discard; }
-    return vec4<f32>(in.color.rgb * out_a, out_a);
+    return to_layer(vec4<f32>(in.color.rgb * out_a, out_a));
 }
 
 // @stage sprite
@@ -1798,6 +1879,7 @@ fn sprite_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
 
 @fragment
 fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     // One physical pixel of edge, as on quads and glass.
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
@@ -1806,12 +1888,15 @@ fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
     let tex = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
     var cov = tex.r * tex.a;
     let fg_luma = dot(in.color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    cov = pow(clamp(cov, 0.0, 1.0), mix(0.86, 1.06, clamp(fg_luma, 0.0, 1.0)));
+    // Blending light thins dark letters and fattens light ones; blending display values does neither.
+    if (color_model == COLOR_MODEL_LIGHT) {
+        cov = pow(clamp(cov, 0.0, 1.0), mix(0.86, 1.06, clamp(fg_luma, 0.0, 1.0)));
+    }
     let a = cov * in.color.a * clip_cov;
     if (a <= 0.002) { discard; }
     var rgb = in.color.rgb;
     if (in.vibrancy != SPRITE_VIBRANCY_NONE) {
-        let bg = textureSampleLevel(t_tex1, s_linear, clamp(in.screen_uv, vec2<f32>(0.0), vec2<f32>(1.0)), 2.5).rgb;
+        let bg = from_layer(textureSampleLevel(t_tex1, s_linear, clamp(in.screen_uv, vec2<f32>(0.0), vec2<f32>(1.0)), 2.5)).rgb;
         if (in.vibrancy == SPRITE_VIBRANCY_AFFORDANCE) {
             // Apple home_affordance_base_lph: luminance-inverted premultiplied Overlay (Grabber / Home Bar)
             rgb = eval_adaptive_affordance(bg, 0.65, 0.55);
@@ -1824,7 +1909,7 @@ fn sprite_fs(in: SpriteOut) -> @location(0) vec4<f32> {
             rgb = mix(mix(rgb, dark_vib, 0.32), light_vib, light_mode);
         }
     }
-    return vec4<f32>(rgb * a, a);
+    return to_layer(vec4<f32>(rgb * a, a));
 }
 
 // @stage poly
@@ -1905,6 +1990,7 @@ fn poly_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 
 @fragment
 fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
     var cov = clip_cov;
@@ -1918,7 +2004,7 @@ fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
         let texel = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0);
         let a = texel.a * in.params.x * cov;
         if (a <= 0.002) { discard; }
-        return vec4<f32>(texel.rgb * a, a);
+        return to_layer(vec4<f32>(texel.rgb * a, a));
     }
     let uv_lo = min(in.uv_bounds.xy, in.uv_bounds.zw);
     let uv_hi = max(in.uv_bounds.xy, in.uv_bounds.zw);
@@ -2034,7 +2120,7 @@ fn poly_fs(in: PolyOut) -> @location(0) vec4<f32> {
         let gn = fract(52.9829189 * fract(dot(floor(in.position.xy * 0.8), vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
         rgb = max(rgb + vec3<f32>(gn * (0.04 + 0.06 * mid_w)), vec3<f32>(0.0));
     }
-    return vec4<f32>(preserve_hue_clamp(rgb, 2.0) * a, a);
+    return to_layer(vec4<f32>(preserve_hue_clamp(rgb, 2.0) * a, a));
 }
 
 // @stage mesh
@@ -2108,6 +2194,7 @@ fn mesh_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -
 
 @fragment
 fn mesh_fs(in: MeshOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
     var cov = clip_cov;
@@ -2138,7 +2225,7 @@ fn mesh_fs(in: MeshOut) -> @location(0) vec4<f32> {
     let c11 = linear_srgb_to_oklab(mg.colors[(iy + 1u) * 3u + ix + 1u].rgb);
     let lab = mix(mix(c00, c10, sx), mix(c01, c11, sx), sy);
     let rgb = max(oklab_to_linear_srgb(lab), vec3<f32>(-0.75)) + tpdf_ign_dither(in.position.xy);
-    return vec4<f32>(rgb * cov, cov);
+    return to_layer(vec4<f32>(rgb * cov, cov));
 }
 
 // @stage gradient
@@ -2209,20 +2296,20 @@ fn gradient_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     return o;
 }
 
-fn srgb_channels_to_linear(c: vec3<f32>) -> vec3<f32> {
-    let low = c / 12.92;
-    let high = pow((max(c, vec3<f32>(0.0)) + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
-    return select(high, low, c <= vec3<f32>(0.04045));
-}
-
 @fragment
 fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let g = s_gradients[in.inst_idx];
     let aa = in.aa;
     var cov = textureSampleLevel(t_tex0, s_linear, in.uv, 0.0).r;
     if ((g.flags & GRADIENT_FLAG_MASKED_BIT) == 0u) {
         let d = sd_box_grad(in.local_pt, g.bounds.zw * 0.5, g.radius, g.corners, max(g.squircle_n, 2.0)).x;
         cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+        if (g.stroke_width > 0.0) {
+            // Paint, not a lit rim as the border of a quad is: the same colour all the way round.
+            let width = max(g.stroke_width, aa);
+            cov *= smoothstep(-aa * 0.5, aa * 0.5, d + width);
+        }
     }
     cov *= clip_coverage(g.clip_id, in.world_pt, aa * 0.5) * g.opacity;
     if (cov <= 0.001) { discard; }
@@ -2247,9 +2334,9 @@ fn gradient_fs(in: GradientOut) -> @location(0) vec4<f32> {
         col = mix(col, g.stops[i], part);
         from_pos = to_pos;
     }
-    let rgb = srgb_channels_to_linear(col.rgb) + tpdf_ign_dither(in.position.xy);
+    let rgb = srgb_decode(col.rgb) + tpdf_ign_dither(in.position.xy);
     let a = col.a * cov;
-    return vec4<f32>(rgb * a, a);
+    return to_layer(vec4<f32>(rgb * a, a));
 }
 
 // @stage effect
@@ -2278,13 +2365,11 @@ var<private> effect_image_places: array<vec4<f32>, 2>;
 var<private> effect_has_image: vec2<bool>;
 
 fn to_srgb(c: vec3<f32>) -> vec3<f32> {
-    let v = max(c, vec3<f32>(0.0));
-    return select(1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), v * 12.92, v <= vec3<f32>(0.0031308));
+    return srgb_encode(c);
 }
 
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
-    let v = max(c, vec3<f32>(0.0));
-    return select(pow((v + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045));
+    return srgb_decode(c);
 }
 
 // For an effect that shows a thing in space and not a face: the thing stands in the middle of the
@@ -2442,6 +2527,7 @@ fn effect_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32)
 
 @fragment
 fn effect_fs(in: EffectOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let e = s_effects[in.inst_idx];
     let aa = in.aa;
     let d = sd_box_grad(in.local_pt, e.bounds.zw * 0.5, e.radius, e.corners, max(e.squircle_n, 2.0)).x;
@@ -2461,7 +2547,7 @@ fn effect_fs(in: EffectOut) -> @location(0) vec4<f32> {
     effect_has_image = vec2<bool>(e.image_serial != 0u, e.image2_serial != 0u);
     let col = effect(point, effect_params(e.params));
     let a = clamp(col.a, 0.0, 1.0) * cov;
-    return vec4<f32>((max(col.rgb, vec3<f32>(0.0)) + tpdf_ign_dither(in.position.xy)) * a, a);
+    return to_layer(vec4<f32>((max(col.rgb, vec3<f32>(0.0)) + tpdf_ign_dither(in.position.xy)) * a, a));
 }
 
 // @stage blur
@@ -2613,6 +2699,7 @@ fn var_blur_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
 
 @fragment
 fn var_blur_fs(in: VarBlurOut) -> @location(0) vec4<f32> {
+    color_model = u_frame.color_model;
     let clip_cov = clip_coverage(in.clip_id, in.world_pt, 0.5 / max(u_frame.scale_factor, 1.0));
     if (clip_cov <= 0.001) { discard; }
     var cov = clip_cov;
@@ -2651,14 +2738,14 @@ fn var_blur_fs(in: VarBlurOut) -> @location(0) vec4<f32> {
     let b1 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>( r2.x, -r2.y), uv_min, uv_max), lod);
     let b2 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-r2.x,  r2.y), uv_min, uv_max), lod);
     let b3 = textureSampleLevel(t_tex0, s_linear, clamp(screen_uv + vec2<f32>(-r2.x, -r2.y), uv_min, uv_max), lod);
-    let sum = c0 * 0.24 + (a0 + a1 + a2 + a3) * 0.12 + (b0 + b1 + b2 + b3) * 0.07;
+    let sum = from_layer(c0 * 0.24 + (a0 + a1 + a2 + a3) * 0.12 + (b0 + b1 + b2 + b3) * 0.07);
     // Premultiplied alpha normalization (prevents dark fringe near viewport edges)
     var col = sum.rgb / max(sum.a, 1e-4);
     // Soft surface veil (iOS 26 .scrollEdgeEffectStyle(.soft)): stronger near edge, smooth S-curve to 0
     let veil = pow(ramp, 1.85);
     col = mix(col, in.tint.rgb, clamp(in.tint.a * veil, 0.0, 0.92)) + tpdf_ign_dither(in.position.xy);
     let a = cov * smoothstep(0.0, 0.85, ramp);
-    return vec4<f32>(col * a, a);
+    return to_layer(vec4<f32>(col * a, a));
 }
 
 // @stage glass
@@ -2671,10 +2758,71 @@ const OPT_GLASS_PRESS: bool = true;
 @group(0) @binding(3) var t_tex0: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
 
+// What is behind the glass, in linear light.
+fn backdrop(uv: vec2<f32>, lod: f32) -> vec4<f32> {
+    return from_layer(textureSampleLevel(t_tex0, s_linear, uv, lod));
+}
+
 // How a glass shows its backdrop (GLASS_MODE_*), from its flags. The scene builder states it;
 // no stage works it out from the blur.
 fn glass_surface_mode(flags: u32) -> u32 {
     return (flags >> GLASS_FLAG_SURFACE_MODE_SHIFT) & GLASS_FLAG_SURFACE_MODE_MASK;
+}
+
+fn is_liquid(flags: u32) -> bool {
+    return ((flags >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK) == GLASS_PROFILE_LIQUID;
+}
+
+// How swollen a pressed glass is: resting glass stays taut, an active press swells it.
+fn glass_press(g: GlassInstance) -> f32 {
+    return clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
+}
+
+// How far in from the edge a glass bends what is behind it, before a press swells it. A thin one
+// has no room for all of it; a liquid one is a lens for a third of the way through.
+fn glass_bevel(g: GlassInstance) -> f32 {
+    let share = select(0.22, 0.34, is_liquid(g.flags));
+    return min(max(g.bevel_width, 1.0), max(min(g.bounds.z, g.bounds.w) * share, 2.5));
+}
+
+// ---- Liquid glass. It is reckoned in display values whatever the scene blends in, so that it is
+// the same glass in both. The numbers were measured off a display.
+//
+// The body lets what is behind it through with its hue, and lays its tint over that. Two things
+// brighten its edge, both seen where the edge faces up or down and hardly at the sides: a hairline a
+// point wide, and a glow that runs out with the bevel. They add the same light to a dark glass and to
+// a light one. Outside, a dark line hugs the sides and none is above and below.
+const LIQUID_HAIRLINE: f32 = 0.25;
+const LIQUID_HAIRLINE_PT: f32 = 1.5;
+const LIQUID_GLOW: f32 = 0.065;
+const LIQUID_SHADE: f32 = 0.95;
+const LIQUID_SHADE_PT: f32 = 0.6;
+
+fn liquid_body(behind: vec3<f32>, g: GlassInstance) -> vec3<f32> {
+    let through = srgb_encode(apply_vibrancy_matrix(behind, g.saturation, g.vibrancy_lift));
+    return mix(through, srgb_encode(g.tint.rgb), g.tint.a);
+}
+
+// How much light the edge adds to the body, `inward` points in.
+fn liquid_edge(g: GlassInstance, normal: vec2<f32>, inward: f32, bevel: f32, aa: f32) -> f32 {
+    let toward = safe_normalize(vec2<f32>(0.0, -1.0) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.35, vec2<f32>(0.0, -1.0));
+    let facing = dot(normal, toward);
+    let lit = facing * facing;
+    let out = 1.0 - clamp(inward / bevel, 0.0, 1.0);
+    let hairline = LIQUID_HAIRLINE * smoothstep(max(LIQUID_HAIRLINE_PT, 1.6 * aa), 0.0, inward);
+    return clamp((hairline + LIQUID_GLOW * out * out * out) * lit * g.rim_intensity, 0.0, 1.0);
+}
+
+// Whether only the edge of a glass is drawn as glass. A frosted glass alone on another one shows no
+// backdrop: that would be what lies behind both. Its tint is a fill, which the scene builder draws,
+// and the edge is laid over it.
+fn is_edge_only(g: GlassInstance) -> bool {
+    return glass_surface_mode(g.flags) == GLASS_MODE_PLATTER && g.merge_group == 0u && is_liquid(g.flags);
+}
+
+// How dark the line around it is, `outward` points out.
+fn liquid_shade(g: GlassInstance, normal: vec2<f32>, outward: f32) -> f32 {
+    return LIQUID_SHADE * smoothstep(LIQUID_SHADE_PT, 0.0, outward) * normal.x * normal.x * min(g.rim_intensity, 1.0);
 }
 
 // How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
@@ -2871,7 +3019,7 @@ fn ground_backdrop(uv: vec2<f32>, px: vec2<f32>, lod: f32, roughness: f32, uv_mi
     for (var i = 0u; i < 6u; i++) {
         let turn = f32(i) * 2.39996 + a * 6.2832;
         let at = centre + vec2<f32>(cos(turn), sin(turn)) * sqrt((f32(i) + 0.5) / 6.0) * reach;
-        sum += textureSampleLevel(t_tex0, s_linear, clamp(at, uv_min, uv_max), lod);
+        sum += backdrop(clamp(at, uv_min, uv_max), lod);
     }
     return sum.rgb / max(sum.a, 1e-4);
 }
@@ -2926,7 +3074,7 @@ fn ice_swell(p: vec2<f32>) -> f32 {
 }
 
 fn ice_backdrop(uv: vec2<f32>, lod: f32, uv_min: vec2<f32>, uv_max: vec2<f32>) -> vec3<f32> {
-    let raw = textureSampleLevel(t_tex0, s_linear, clamp(uv, uv_min, uv_max), lod);
+    let raw = backdrop(clamp(uv, uv_min, uv_max), lod);
     return raw.rgb / max(raw.a, 1e-4);
 }
 
@@ -3043,7 +3191,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     var bmax = vec2<f32>(-1e9);
     for (var i = 0u; i < u_glass.batch_count; i++) {
         let g = s_glasses[base_offset + i];
-        let has_sh = glass_surface_mode(g.flags) == GLASS_MODE_FROSTED;
+        let has_sh = glass_surface_mode(g.flags) == GLASS_MODE_FROSTED && !is_liquid(g.flags);
         let pad_min = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 12.0), has_sh);
         let pad_max = select(vec2<f32>(3.0, 3.0), vec2<f32>(18.0, 24.0), has_sh);
         bmin = min(bmin, g.bounds.xy - pad_min);
@@ -3074,9 +3222,7 @@ fn glass_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) 
     var use_hollow = false;
     if (u_glass.batch_count == 1u && !tilted) {
         let g = g0;
-        let press_pulse = clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
-        let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
-        let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
+        let outer_bevel = glass_bevel(g) * (1.0 + 0.18 * glass_press(g));
         let margin = g.radius * 0.34 + outer_bevel + 3.0;
         var hmin = g.bounds.xy + vec2<f32>(margin);
         var hmax = g.bounds.xy + g.bounds.zw - vec2<f32>(margin);
@@ -3122,9 +3268,7 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
     if (u_glass.batch_count == 1u && !is_tilted(s_glasses[base_offset].clip_id)) {
         let g = s_glasses[base_offset];
         let clip_box = clip_chain_box(g.clip_id);
-        let press_pulse = clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0);
-        let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
-        let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
+        let outer_bevel = glass_bevel(g) * (1.0 + 0.18 * glass_press(g));
         let margin = g.radius * 0.34 + outer_bevel + 3.0;
         var hmin = clamp(g.bounds.xy + vec2<f32>(margin), vec2<f32>(0.0), u_glass.viewport_pts);
         var hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), vec2<f32>(0.0), u_glass.viewport_pts);
@@ -3154,6 +3298,11 @@ fn glass_interior_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) i
 // 100% bit-identical to the t_outer >= 0.999 interior branch of glass_bg_fs.
 @fragment
 fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
+    color_model = u_glass.color_model;
+    return to_layer(glass_interior(in));
+}
+
+fn glass_interior(in: GlassOut) -> vec4<f32> {
     let g = s_glasses[in.inst_idx];
     let frost_grain = f32((g.flags >> GLASS_FLAG_FROST_GRAIN_SHIFT) & GLASS_FLAG_FROST_GRAIN_MASK) * 0.0028;
     let uv_min = u_glass.inv_viewport_pts * 2.0;
@@ -3163,19 +3312,24 @@ fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
         let ice = ice_body(in.uv, in.world_pt, g.roughness * fade, uv_min, uv_max);
         return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a * fade) + tpdf_ign_dither(in.position.xy), 1.0);
     }
-    let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
+    let coarse_bg = backdrop(clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
     let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
     let adapt_lift = mix(g.vibrancy_lift + 0.014, g.vibrancy_lift * 0.55, bright_adapt);
-    let lod = clamp(g.blur_lod, 0.0, 3.0);
+    let lod = clamp(g.blur_lod, 0.0, WIDEST_BLUR_LOD);
     let uv_c = clamp(in.uv, uv_min, uv_max);
-    let raw = textureSampleLevel(t_tex0, s_linear, uv_c, lod);
+    let raw = backdrop(uv_c, lod);
     var behind = raw.rgb / max(raw.a, 1e-4);
     if (g.roughness > 0.001) {
         behind = mix(behind, ground_backdrop(in.uv, in.position.xy, lod, g.roughness, uv_min, uv_max), ground_share(g.roughness));
     }
-    let bg = apply_vibrancy_matrix(behind, adapt_sat, adapt_lift);
-    var glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
+    let liquid = is_liquid(g.flags);
+    var glass_rgb: vec3<f32>;
+    if (liquid) {
+        glass_rgb = srgb_decode(liquid_body(behind, g));
+    } else {
+        glass_rgb = mix(apply_vibrancy_matrix(behind, adapt_sat, adapt_lift), g.tint.rgb, g.tint.a);
+    }
     if (g.roughness > 0.001) {
         glass_rgb = ground_face(glass_rgb, in.position.xy, g.roughness);
     }
@@ -3185,7 +3339,7 @@ fn glass_interior_fs(in: GlassOut) -> @location(0) vec4<f32> {
     }
     // Match glass_bg_fs top ambient sky-sheen & clamp limit exactly for zero 9-slice seam!
     let inv_y = 1.0 - clamp((in.world_pt.y - g.bounds.y) / max(g.bounds.w, 1.0), 0.0, 1.0);
-    glass_rgb += vec3<f32>((inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt));
+    glass_rgb += vec3<f32>(select((inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt), 0.0, liquid));
     let out_rgb = preserve_hue_clamp(glass_rgb, 2.2) + tpdf_ign_dither(in.position.xy);
     return vec4<f32>(out_rgb, 1.0);
 }
@@ -3233,7 +3387,8 @@ fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     if (u_glass.batch_count == 1u && !tilted) {
         let g = g0;
         // Safe interior cutout margin covering corner squircle curvature + inner_bevel * 1.55
-        let margin = g.radius * 0.34 + max(g.inner_bevel_width, 1.0) * 1.6 + 6.0;
+        let edge = select(0.0, glass_bevel(g), is_edge_only(g));
+        let margin = g.radius * 0.34 + max(max(g.inner_bevel_width, 1.0) * 1.6, edge) + 6.0;
         let hmin = clamp(g.bounds.xy + vec2<f32>(margin), bmin, bmax);
         let hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), bmin, bmax);
         if ((g.flags & GLASS_FLAG_PRESS_BLOOM_BIT) == 0u && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
@@ -3316,7 +3471,7 @@ fn eval_apple_transmissive_shadow(
     let raw_sh_a = gaussian_erfc_poly(sh_d, 8.5);
     if (raw_sh_a < 0.006) { return vec4<f32>(0.0); }
     let sh_uv = clamp(uv - normal * (6.0 * inv_vp), uv_min, uv_max);
-    let raw = textureSampleLevel(t_tex0, s_linear, sh_uv, 2.2);
+    let raw = backdrop(sh_uv, 2.2);
     let bg = raw.rgb / max(raw.a, 1e-4);
     let bright_adapt = select(bright_adapt_in, smoothstep(0.62, 0.96, dot(bg, vec3<f32>(0.2126, 0.7152, 0.0722))), bright_adapt_in < 0.0);
     let sh_a = raw_sh_a * mix(0.28, 0.14, bright_adapt);
@@ -3384,14 +3539,14 @@ fn raindrop_body(uv: vec2<f32>, world_pt: vec2<f32>, blur_lod: f32, uv_min: vec2
     let d_lg = raindrop_layer(world_pt, 34.0, 1.3);
     let d_sm = raindrop_layer(world_pt + vec2<f32>(13.7, 7.1), 19.0, 4.9);
     let drop = select(d_sm, d_lg, d_lg.z >= d_sm.z);
-    let mist_raw = textureSampleLevel(t_tex0, s_linear, clamp(uv, uv_min, uv_max), clamp(max(blur_lod, 1.35), 0.0, 3.0));
+    let mist_raw = backdrop(clamp(uv, uv_min, uv_max), clamp(max(blur_lod, 1.35), 0.0, 3.0));
     let mist = mist_raw.rgb / max(mist_raw.a, 1e-4);
     if (drop.z <= 0.001) {
         return mist;
     }
     let mask = smoothstep(0.0, 0.28, drop.z);
     let refr_uv = clamp(uv - drop.xy * (14.0 * u_glass.inv_viewport_pts), uv_min, uv_max);
-    let clear_raw = textureSampleLevel(t_tex0, s_linear, refr_uv, 0.0);
+    let clear_raw = backdrop(refr_uv, 0.0);
     let clear_rgb = clear_raw.rgb / max(clear_raw.a, 1e-4);
     let l_dir = normalize(vec2<f32>(-0.45, -0.89));
     let spec = pow(clamp(dot(-drop.xy, l_dir), 0.0, 1.0), 6.0) * 0.55;
@@ -3415,7 +3570,7 @@ fn frost_body(uv: vec2<f32>, world_pt: vec2<f32>, dist: f32, outer_bevel: f32, b
     let edge_frost = smoothstep(max(outer_bevel * 3.2, 18.0), 0.0, max(-dist, 0.0));
     let jitter = (c1 * 0.65 + c2 * 0.35) * (5.5 + 4.5 * edge_frost) * u_glass.inv_viewport_pts;
     let f_lod = clamp(mix(blur_lod * 0.85, max(blur_lod, 1.8), edge_frost), 0.0, 3.0);
-    let raw = textureSampleLevel(t_tex0, s_linear, clamp(uv + jitter, uv_min, uv_max), f_lod);
+    let raw = backdrop(clamp(uv + jitter, uv_min, uv_max), f_lod);
     let base_rgb = raw.rgb / max(raw.a, 1e-4);
     let sparkle = clamp((c2.x * c1.y + 0.25) * 2.2, 0.0, 1.0) * (0.04 + 0.08 * edge_frost);
     let frost_veil = vec3<f32>(0.93, 0.97, 1.0);
@@ -3424,6 +3579,11 @@ fn frost_body(uv: vec2<f32>, world_pt: vec2<f32>, dist: f32, outer_bevel: f32, b
 
 @fragment
 fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
+    color_model = u_glass.color_model;
+    return to_layer(glass_body(at_vertex));
+}
+
+fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
     let seen = glass_seen(s_glasses[at_vertex.inst_idx].clip_id, at_vertex.world_pt);
     var in = at_vertex;
     in.uv = seen.uv;
@@ -3470,8 +3630,14 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     let vp_uv_max = vec2<f32>(1.0) - vp_uv_min;
     let uv_min = select(vp_uv_min, clamp((g.bounds.xy + vec2<f32>(1.0)) * u_glass.inv_viewport_pts, vp_uv_min, vp_uv_max), no_bleed);
     let uv_max = select(vp_uv_max, clamp((g.bounds.xy + g.bounds.zw - vec2<f32>(1.0)) * u_glass.inv_viewport_pts, uv_min, vp_uv_max), no_bleed);
+    let liquid = profile_mode == GLASS_PROFILE_LIQUID;
     if (cov <= 0.001) {
         if (surface_mode != GLASS_MODE_FROSTED) { discard; }
+        if (liquid) {
+            let shade = liquid_shade(g, normal_f, dist);
+            if (shade <= 0.0015) { discard; }
+            return vec4<f32>(0.0, 0.0, 0.0, shade * clip_cov);
+        }
         if (OPT_GLASS_MERGE) {
             let sh_m = eval_apple_transmissive_shadow(in.uv, in.world_pt, normal_f, g, u_glass.inv_viewport_pts, uv_min, uv_max, -1.0);
             if (sh_m.a <= 0.0015) { discard; }
@@ -3484,7 +3650,7 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         let raw_sh_a = gaussian_erfc_poly(sh_d, 8.5);
         if (raw_sh_a < 0.006) { discard; }
         let sh_uv = clamp(in.uv - normal_f * (6.0 * u_glass.inv_viewport_pts), uv_min, uv_max);
-        let raw_sh = textureSampleLevel(t_tex0, s_linear, sh_uv, 2.2);
+        let raw_sh = backdrop(sh_uv, 2.2);
         let bg_sh = raw_sh.rgb / max(raw_sh.a, 1e-4);
         let bright_sh = smoothstep(0.62, 0.96, dot(bg_sh, vec3<f32>(0.2126, 0.7152, 0.0722)));
         let sh_a = raw_sh_a * mix(0.28, 0.14, bright_sh);
@@ -3501,17 +3667,17 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         let ice = ice_body(in.uv, in.world_pt, g.roughness * fade, uv_min, uv_max);
         return vec4<f32>(mix(ice, g.tint.rgb, g.tint.a * fade) + tpdf_ign_dither(in.position.xy), 1.0) * (cov * clip_cov);
     }
-    let coarse_bg = textureSampleLevel(t_tex0, s_linear, clamp(in.uv, uv_min, uv_max), 3.0).rgb;
+    let coarse_bg = backdrop(clamp(in.uv, uv_min, uv_max), 3.0).rgb;
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
     var sh_col = vec4<f32>(0.0);
-    if (OPT_GLASS_MERGE && dist > -1.0 && surface_mode == GLASS_MODE_FROSTED) {
+    if (liquid && surface_mode == GLASS_MODE_FROSTED) {
+        sh_col = vec4<f32>(0.0, 0.0, 0.0, liquid_shade(g, normal_f, max(dist, 0.0)));
+    } else if (OPT_GLASS_MERGE && dist > -1.0 && surface_mode == GLASS_MODE_FROSTED) {
         sh_col = eval_apple_transmissive_shadow(in.uv, in.world_pt, normal_f, g, u_glass.inv_viewport_pts, uv_min, uv_max, bright_adapt);
     }
     let refract_scale = select(1.0, 0.35, is_nested_flag);
-    // Press Refraction Pulse: resting glass stays taut & wafer-thin (bevel <= 22% of thickness); active press swells!
-    let press_pulse = select(0.0, clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);
-    let max_flat_bevel = max(min(g.bounds.z, g.bounds.w) * 0.22, 2.5);
-    let outer_bevel = min(max(g.bevel_width, 1.0), max_flat_bevel) * (1.0 + 0.18 * press_pulse);
+    let press_pulse = select(0.0, glass_press(g), OPT_GLASS_PRESS);
+    let outer_bevel = glass_bevel(g) * (1.0 + 0.18 * press_pulse);
     let t_outer = clamp(-dist / outer_bevel, 0.0, 1.0);
     // Adaptive Material Polarity: smoothly modulate saturation & luminance lift across dark <-> bright backdrops
     let adapt_sat = mix(g.saturation * 1.06, max(min(g.saturation, 1.12), g.saturation * 0.90), bright_adapt);
@@ -3639,17 +3805,17 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     let is_ground = OPT_GLASS_EXTENDED && g.roughness > 0.001;
     var glass_rgb: vec3<f32>;
     if (t_outer >= 0.999) {
-        let lod = clamp(g.blur_lod, 0.0, 3.0);
+        let lod = clamp(g.blur_lod, 0.0, WIDEST_BLUR_LOD);
         let uv_c = clamp(base_uv, uv_min, uv_max);
-        let raw = textureSampleLevel(t_tex0, s_linear, uv_c, lod);
+        let raw = backdrop(uv_c, lod);
         var behind = raw.rgb / max(raw.a, 1e-4);
         if (zoom_blur_on) {
             let c_uv = (g.bounds.xy + g.bounds.zw * 0.5) * u_glass.inv_viewport_pts;
             let rad = (uv_c - c_uv) * 0.14;
-            let z1 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - rad * 0.35, uv_min, uv_max), lod);
-            let z2 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - rad * 0.70, uv_min, uv_max), lod);
-            let z3 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - rad * 1.05, uv_min, uv_max), lod);
-            let z4 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - rad * 1.40, uv_min, uv_max), lod);
+            let z1 = backdrop(clamp(uv_c - rad * 0.35, uv_min, uv_max), lod);
+            let z2 = backdrop(clamp(uv_c - rad * 0.70, uv_min, uv_max), lod);
+            let z3 = backdrop(clamp(uv_c - rad * 1.05, uv_min, uv_max), lod);
+            let z4 = backdrop(clamp(uv_c - rad * 1.40, uv_min, uv_max), lod);
             behind = behind * 0.32 + (z1.rgb / max(z1.a, 1e-4)) * 0.24 + (z2.rgb / max(z2.a, 1e-4)) * 0.20 + (z3.rgb / max(z3.a, 1e-4)) * 0.14 + (z4.rgb / max(z4.a, 1e-4)) * 0.10;
         }
         if (motion_blur_on) {
@@ -3657,10 +3823,10 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
             let v_mag = length(v_vec);
             if (v_mag > 20.0) {
                 let mb_step = (v_vec / v_mag) * min(v_mag * 0.008, 18.0) * u_glass.inv_viewport_pts;
-                let s1 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c + mb_step * 0.5, uv_min, uv_max), lod);
-                let s2 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - mb_step * 0.5, uv_min, uv_max), lod);
-                let s3 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c + mb_step, uv_min, uv_max), lod);
-                let s4 = textureSampleLevel(t_tex0, s_linear, clamp(uv_c - mb_step, uv_min, uv_max), lod);
+                let s1 = backdrop(clamp(uv_c + mb_step * 0.5, uv_min, uv_max), lod);
+                let s2 = backdrop(clamp(uv_c - mb_step * 0.5, uv_min, uv_max), lod);
+                let s3 = backdrop(clamp(uv_c + mb_step, uv_min, uv_max), lod);
+                let s4 = backdrop(clamp(uv_c - mb_step, uv_min, uv_max), lod);
                 behind = behind * 0.30 + (s1.rgb / max(s1.a, 1e-4) + s2.rgb / max(s2.a, 1e-4)) * 0.22 + (s3.rgb / max(s3.a, 1e-4) + s4.rgb / max(s4.a, 1e-4)) * 0.13;
             }
         }
@@ -3671,45 +3837,55 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         } else if (OPT_GLASS_EXTENDED && profile_mode == GLASS_PROFILE_FROST) {
             behind = frost_body(base_uv, in.world_pt, dist, outer_bevel, lod, uv_min, uv_max);
         }
-        let bg = apply_vibrancy_matrix(behind, adapt_sat, adapt_lift);
-        glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
+        if (liquid) {
+            glass_rgb = srgb_decode(liquid_body(behind, g));
+        } else {
+            glass_rgb = mix(apply_vibrancy_matrix(behind, adapt_sat, adapt_lift), g.tint.rgb, g.tint.a);
+        }
     } else {
         let inner_bevel = max(g.inner_bevel_width, 1.0);
         let t_inner = clamp(-dist / max(inner_bevel * 2.2, 1.0), 0.0, 1.0);
+        // A liquid edge is one lens: it bends more the nearer the edge, so much that it shows what
+        // is behind the bevel mirrored. The others lay a second, narrower bend over the first.
+        let is_one_lens = is_lens || liquid;
         let bend_inner = select(bevel_arc(t_outer), eval_bevel_profile(t_outer, profile_mode), OPT_GLASS_EXTENDED);
         let bend_outer = select(bevel_arc(t_inner), eval_bevel_profile(t_inner, profile_mode), OPT_GLASS_EXTENDED);
         let r_str = g.refract_strength * refract_scale * (1.0 + 0.22 * press_pulse);
-        let disp_in = bend_inner * r_str * 0.55;
+        let disp_in = bend_inner * r_str * select(0.55, 1.15, liquid && !is_lens);
         let disp_out = bend_outer * r_str * 1.15;
-        // Exact piecewise inverse of apple_blur_radius_to_lod: 0->0->0, 1->2->1, 3->8->3!
-        let clod = clamp(g.blur_lod, 0.0, 3.0);
+        // Exact piecewise inverse of apple_blur_radius_to_lod: 0->0->0, 1->2->1, 3->8->3, 4->16->4!
+        let clod = clamp(g.blur_lod, 0.0, WIDEST_BLUR_LOD);
         let base_blur_r = select(exp2(clod), (exp2(clod) - 1.0) * 2.0, clod < 1.0);
-        let lod_in  = apple_refract_blur_lod(dist + disp_in,  base_blur_r, outer_bevel);
+        // The lens of a liquid edge is in better focus than the middle, but in no sharp one; none
+        // where the middle is blurred past the usual levels.
+        let focus = mix(0.62, 1.0, max(t_outer, clamp(clod - 3.0, 0.0, 1.0)));
+        let lod_in = select(apple_refract_blur_lod(dist + disp_in, base_blur_r, outer_bevel), clod * focus, liquid && !is_lens);
         let lod_out = apple_refract_blur_lod(dist + disp_out, base_blur_r, outer_bevel);
         let uv_in = clamp(base_uv - normal_f * disp_in * u_glass.inv_viewport_pts, uv_min, uv_max);
         let off_out = -normal_f * disp_out * u_glass.inv_viewport_pts;
-        let raw_in = textureSampleLevel(t_tex0, s_linear, uv_in, lod_in);
+        let raw_in = backdrop(uv_in, lod_in);
         let c_in = raw_in.rgb / max(raw_in.a, 1e-4);
-        let is_small_pill = OPT_GLASS_EXTENDED && (is_compact || is_lens);
-        var c_out: vec3<f32>;
-        if ((is_small_pill || profile_mode == GLASS_PROFILE_CRYSTAL) && !zero_disp) {
+        let is_small_pill = OPT_GLASS_EXTENDED && (is_compact || is_lens) && !liquid;
+        var c_out = c_in;
+        if (is_one_lens) {
+            // Nothing is laid over the one bend.
+        } else if ((is_small_pill || profile_mode == GLASS_PROFILE_CRYSTAL) && !zero_disp) {
             let disp = select(0.08, 0.055, profile_mode == GLASS_PROFILE_CRYSTAL) * bend_outer * refract_scale;
             let uv_r = clamp(base_uv + off_out * (1.0 + disp), uv_min, uv_max);
             let uv_g = clamp(base_uv + off_out, uv_min, uv_max);
             let uv_b = clamp(base_uv + off_out * (1.0 - disp), uv_min, uv_max);
-            let raw_g = textureSampleLevel(t_tex0, s_linear, uv_g, lod_out);
+            let raw_g = backdrop(uv_g, lod_out);
             let inv_a_out = 1.0 / max(raw_g.a, 1e-4);
             c_out = vec3<f32>(
-                textureSampleLevel(t_tex0, s_linear, uv_r, lod_out).r,
+                backdrop(uv_r, lod_out).r,
                 raw_g.g,
-                textureSampleLevel(t_tex0, s_linear, uv_b, lod_out).b
+                backdrop(uv_b, lod_out).b
             ) * inv_a_out;
         } else {
-            let raw_out = textureSampleLevel(t_tex0, s_linear, clamp(base_uv + off_out, uv_min, uv_max), lod_out);
+            let raw_out = backdrop(clamp(base_uv + off_out, uv_min, uv_max), lod_out);
             c_out = raw_out.rgb / max(raw_out.a, 1e-4);
         }
-        // A lens uses single-channel continuous refraction (zero double-vision!)
-        var mixed_bg = select(mix(c_in, c_out, smoothstep(0.0, 0.85, bend_outer) * 0.78), c_in, is_lens);
+        var mixed_bg = select(mix(c_in, c_out, smoothstep(0.0, 0.85, bend_outer) * 0.78), c_in, is_one_lens);
         if (is_ground) {
             let ground_uv = base_uv - normal_f * disp_in * u_glass.inv_viewport_pts;
             mixed_bg = mix(mixed_bg, ground_backdrop(ground_uv, in.position.xy, clod, g.roughness, uv_min, uv_max), ground_share(g.roughness));
@@ -3721,8 +3897,8 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
         if (zoom_blur_on && t_outer > 0.15) {
             let c_uv = (g.bounds.xy + g.bounds.zw * 0.5) * u_glass.inv_viewport_pts;
             let rad = (uv_in - c_uv) * 0.14;
-            let z1 = textureSampleLevel(t_tex0, s_linear, clamp(uv_in - rad * 0.5, uv_min, uv_max), lod_in);
-            let z2 = textureSampleLevel(t_tex0, s_linear, clamp(uv_in - rad * 1.0, uv_min, uv_max), lod_in);
+            let z1 = backdrop(clamp(uv_in - rad * 0.5, uv_min, uv_max), lod_in);
+            let z2 = backdrop(clamp(uv_in - rad * 1.0, uv_min, uv_max), lod_in);
             let z_rgb = mixed_bg * 0.44 + (z1.rgb / max(z1.a, 1e-4)) * 0.32 + (z2.rgb / max(z2.a, 1e-4)) * 0.24;
             mixed_bg = mix(mixed_bg, z_rgb, smoothstep(0.15, 0.95, t_outer));
         }
@@ -3731,35 +3907,39 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
             let v_mag = length(v_vec);
             if (v_mag > 20.0) {
                 let mb_step = (v_vec / v_mag) * min(v_mag * 0.008, 18.0) * u_glass.inv_viewport_pts;
-                let s1 = textureSampleLevel(t_tex0, s_linear, clamp(uv_in + mb_step * 0.65, uv_min, uv_max), lod_in);
-                let s2 = textureSampleLevel(t_tex0, s_linear, clamp(uv_in - mb_step * 0.65, uv_min, uv_max), lod_in);
+                let s1 = backdrop(clamp(uv_in + mb_step * 0.65, uv_min, uv_max), lod_in);
+                let s2 = backdrop(clamp(uv_in - mb_step * 0.65, uv_min, uv_max), lod_in);
                 let mb_rgb = mixed_bg * 0.46 + (s1.rgb / max(s1.a, 1e-4) + s2.rgb / max(s2.a, 1e-4)) * 0.27;
                 mixed_bg = mix(mixed_bg, mb_rgb, smoothstep(0.15, 0.95, t_outer));
             }
         }
-        // Apple QuartzCore Edge Bleed (skip texture fetch when bleed weight is negligible or NoBleed is set!)
-        let bleed_strength = select(0.085, 0.14, is_small_pill);
-        let bleed_w = select(smoothstep(outer_bevel * 0.88, 0.0, max(-dist, 0.0)) * bleed_strength * (1.0 - bright_adapt * 0.45), 0.0, no_bleed);
-        if (bleed_w > 0.002) {
-            let bleed_uv = clamp(in.uv + normal_f * (11.0 * refract_scale) * u_glass.inv_viewport_pts, uv_min, uv_max);
-            let bleed_raw = textureSampleLevel(t_tex0, s_linear, bleed_uv, min(g.blur_lod + 1.4, 3.0));
-            let bleed_rgb = apply_vibrancy_matrix(bleed_raw.rgb / max(bleed_raw.a, 1e-4), 1.32, 0.0);
-            mixed_bg = mix(mixed_bg, bleed_rgb, bleed_w);
+        if (liquid) {
+            glass_rgb = srgb_decode(liquid_body(mixed_bg, g));
+        } else {
+            // Apple QuartzCore Edge Bleed (skip texture fetch when bleed weight is negligible or NoBleed is set!)
+            let bleed_strength = select(0.085, 0.14, is_small_pill);
+            let bleed_w = select(smoothstep(outer_bevel * 0.88, 0.0, max(-dist, 0.0)) * bleed_strength * (1.0 - bright_adapt * 0.45), 0.0, no_bleed);
+            if (bleed_w > 0.002) {
+                let bleed_uv = clamp(in.uv + normal_f * (11.0 * refract_scale) * u_glass.inv_viewport_pts, uv_min, uv_max);
+                let bleed_raw = backdrop(bleed_uv, min(g.blur_lod + 1.4, 3.0));
+                let bleed_rgb = apply_vibrancy_matrix(bleed_raw.rgb / max(bleed_raw.a, 1e-4), 1.32, 0.0);
+                mixed_bg = mix(mixed_bg, bleed_rgb, bleed_w);
+            }
+            // Apple QuartzCore bleed_darken (glass side-wall absorption) + SDR edge contrast toe
+            let rim_absorb = smoothstep(outer_bevel * 0.42, 0.0, max(-dist, 0.0));
+            let bleed_darken = mix(0.13, 0.07, bright_adapt);
+            let sdr_toe = smoothstep(outer_bevel * 0.24, 0.0, max(-dist, 0.0)) * mix(0.05, 0.10, bright_adapt);
+            mixed_bg *= max(1.0 - rim_absorb * bleed_darken - sdr_toe, 0.72);
+            let bg = apply_vibrancy_matrix(mixed_bg, adapt_sat, adapt_lift);
+            glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
+            if (is_small_pill) {
+                let caustic_uv = clamp(in.uv + normal_f * (bend_inner * r_str * 0.42) * u_glass.inv_viewport_pts, uv_min, uv_max);
+                glass_rgb += backdrop(caustic_uv, 1.0).rgb * (bend_inner * bend_inner * (0.45 + 0.55 * bend_outer) * 0.09 * g.rim_intensity);
+            }
+            let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.7, vec2<f32>(-0.46, -0.89));
+            let shoulder = smoothstep(0.0, 0.30, t_outer) * (1.0 - smoothstep(0.30, 0.92, t_outer));
+            glass_rgb += vec3<f32>(1.0) * (shoulder * (0.006 + 0.018 * clamp(dot(normal_f, key_dir), 0.0, 1.0)) * g.rim_intensity);
         }
-        // Apple QuartzCore bleed_darken (glass side-wall absorption) + SDR edge contrast toe
-        let rim_absorb = smoothstep(outer_bevel * 0.42, 0.0, max(-dist, 0.0));
-        let bleed_darken = mix(0.13, 0.07, bright_adapt);
-        let sdr_toe = smoothstep(outer_bevel * 0.24, 0.0, max(-dist, 0.0)) * mix(0.05, 0.10, bright_adapt);
-        mixed_bg *= max(1.0 - rim_absorb * bleed_darken - sdr_toe, 0.72);
-        let bg = apply_vibrancy_matrix(mixed_bg, adapt_sat, adapt_lift);
-        glass_rgb = mix(bg, g.tint.rgb, g.tint.a);
-        if (is_small_pill) {
-            let caustic_uv = clamp(in.uv + normal_f * (bend_inner * r_str * 0.42) * u_glass.inv_viewport_pts, uv_min, uv_max);
-            glass_rgb += textureSampleLevel(t_tex0, s_linear, caustic_uv, 1.0).rgb * (bend_inner * bend_inner * (0.45 + 0.55 * bend_outer) * 0.09 * g.rim_intensity);
-        }
-        let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.7, vec2<f32>(-0.46, -0.89));
-        let shoulder = smoothstep(0.0, 0.30, t_outer) * (1.0 - smoothstep(0.30, 0.92, t_outer));
-        glass_rgb += vec3<f32>(1.0) * (shoulder * (0.006 + 0.018 * clamp(dot(normal_f, key_dir), 0.0, 1.0)) * g.rim_intensity);
     }
     // LightVela Soft Vinyl Macaron (profile_mode == GLASS_PROFILE_VINYL):
     // Large containers stay crisp clear-acrylic showcases; compact pills/controls gain puffy dome Wrap-SSS matte vinyl shading!
@@ -3787,11 +3967,11 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     }
     // Group B3: CoreImage _bloom / _gloom filmic highlight halo & soft dark veil over backdrop pyramid
     if (bloom_gloom_mode == 1u) {
-        let mip_b = textureSampleLevel(t_tex0, s_linear, clamp(base_uv, uv_min, uv_max), 2.6).rgb;
+        let mip_b = backdrop(clamp(base_uv, uv_min, uv_max), 2.6).rgb;
         let hi_b = max(mip_b - vec3<f32>(0.48), vec3<f32>(0.0));
         glass_rgb = preserve_hue_clamp(glass_rgb + hi_b * 0.72, 2.2);
     } else if (bloom_gloom_mode == 2u) {
-        let mip_g = textureSampleLevel(t_tex0, s_linear, clamp(base_uv, uv_min, uv_max), 2.6).rgb;
+        let mip_g = backdrop(clamp(base_uv, uv_min, uv_max), 2.6).rgb;
         let gloom_rgb = glass_rgb * (0.62 + 0.38 * clamp(mip_g, vec3<f32>(0.0), vec3<f32>(1.0)));
         glass_rgb = mix(glass_rgb, gloom_rgb, 0.65);
     } else if (bloom_gloom_mode == 3u) {
@@ -3809,9 +3989,9 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
             let tangent_f = vec2<f32>(-normal_f.y, normal_f.x);
             let disp_n = normal_f * (rim_band * 3.6) * u_glass.inv_viewport_pts;
             let disp_t = tangent_f * (rim_band * 1.2) * u_glass.inv_viewport_pts;
-            let cr_r = textureSampleLevel(t_tex0, s_linear, clamp(base_uv + disp_n + disp_t, uv_min, uv_max), 0.35).r;
-            let cr_g = textureSampleLevel(t_tex0, s_linear, clamp(base_uv, uv_min, uv_max), 0.35).g;
-            let cr_b = textureSampleLevel(t_tex0, s_linear, clamp(base_uv - disp_n - disp_t, uv_min, uv_max), 0.35).b;
+            let cr_r = backdrop(clamp(base_uv + disp_n + disp_t, uv_min, uv_max), 0.35).r;
+            let cr_g = backdrop(clamp(base_uv, uv_min, uv_max), 0.35).g;
+            let cr_b = backdrop(clamp(base_uv - disp_n - disp_t, uv_min, uv_max), 0.35).b;
             let prism_rgb = vec3<f32>(cr_r, cr_g, cr_b);
             let corner_caustic = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(atan2(normal_f.y, normal_f.x) * 2.0 + vec3<f32>(0.0, 2.0943951, 4.1887902));
             let rim_boost = abs(prism_rgb - glass_rgb) * 0.42 + corner_caustic * (rim_band * rim_band * 0.14);
@@ -3845,17 +4025,23 @@ fn glass_bg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     }
     // Apple iOS 26 Top Ambient Sky-Sheen + Ripple Crest + Mosaic Facet + QuartzCore Holding Tone
     let inv_y = 1.0 - clamp((in.world_pt.y - g.bounds.y) / max(g.bounds.w, 1.0), 0.0, 1.0);
-    let sky_sheen = (inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt);
+    let sky_sheen = select((inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt), 0.0, liquid);
     glass_rgb = max(glass_rgb + vec3<f32>(sky_sheen + ripple_spec + mosaic_facet), vec3<f32>(0.0));
-    let hold_weight = select(max(g.outer_stroke_alpha, bright_adapt * 0.08) * bright_adapt, 0.0, g.outer_stroke_alpha <= 0.01);
+    if (liquid) {
+        let light = liquid_edge(g, normal_f, max(-dist, 0.0), outer_bevel, aa);
+        glass_rgb = srgb_decode(min(srgb_encode(glass_rgb) + vec3<f32>(light), vec3<f32>(1.0)));
+    }
+    let hold_weight = select(max(g.outer_stroke_alpha, bright_adapt * 0.08) * bright_adapt, 0.0, liquid || g.outer_stroke_alpha <= 0.01);
     let out_prem = apply_holding_tone(vec4<f32>(glass_rgb * cov, cov), dist, hold_weight, -outer_bevel * 0.65, 0.0, 0.975);
     let final_rgb = preserve_hue_clamp(out_prem.rgb / max(out_prem.a, 1e-4), 2.2) + tpdf_ign_dither(in.position.xy);
     let glass_out = vec4<f32>(final_rgb * out_prem.a, out_prem.a);
     return (glass_out + sh_col * (1.0 - glass_out.a)) * clip_cov;
 }
 
+// The rim is light added to what the layer holds, whatever that is, so nothing here is converted.
 @fragment
 fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
+    color_model = u_glass.color_model;
     let seen = glass_seen(s_glasses[at_vertex.inst_idx].clip_id, at_vertex.world_pt);
     var in = at_vertex;
     in.uv = seen.uv;
@@ -3882,10 +4068,19 @@ fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     if (clip_cov <= 0.001) { discard; }
     let inward = max(-dist, 0.0);
     let inner_bevel = max(g.inner_bevel_width, 1.0);
-    let press_bloom = select(0.0, clamp((g.edr_specular_gain - PRESS_BLOOM_ONSET_GAIN) * 0.95, 0.0, 1.0), OPT_GLASS_PRESS);
-    if (inward > inner_bevel * 1.45 && press_bloom < 0.005) { discard; }
+    let press_bloom = select(0.0, glass_press(g), OPT_GLASS_PRESS);
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
-    if (cov <= 0.001) { discard; }
+    var edge = vec4<f32>(0.0);
+    if (is_edge_only(g)) {
+        // What is under it is not known here; it is taken to be a dim pane, which it brightens as liquid_edge says.
+        let pane = vec3<f32>(0.25);
+        let light = srgb_decode(pane + vec3<f32>(liquid_edge(g, normal, inward, glass_bevel(g), aa))) - srgb_decode(pane);
+        edge = vec4<f32>(light * cov, liquid_shade(g, normal, max(dist, 0.0)) * (1.0 - cov)) * clip_cov;
+    }
+    if (cov <= 0.001 || (inward > inner_bevel * 1.45 && press_bloom < 0.005)) {
+        if (max(edge.r, edge.a) < 0.001) { discard; }
+        return edge;
+    }
     let profile_mode = select(GLASS_PROFILE_LIQUID, (g.flags >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK, OPT_GLASS_EXTENDED);
     let zero_disp = ((g.flags >> GLASS_FLAG_ZERO_DISPERSION_SHIFT) & GLASS_FLAG_ZERO_DISPERSION_MASK) != 0u;
     let inner_arc = select(bevel_arc(clamp(inward / inner_bevel, 0.0, 1.0)), eval_bevel_profile(clamp(inward / inner_bevel, 0.0, 1.0), profile_mode), OPT_GLASS_EXTENDED);
@@ -3898,7 +4093,9 @@ fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     // Apple edge_start/edge_end rim taper: peak ~0.65px inside edge so bright 1px highlight never aliases on silhouette!
     let rim_outer_taper = smoothstep(0.0, 0.65 * aa, inward);
     let contour_1px = smoothstep(select(select(1.45, 1.75, profile_mode == GLASS_PROFILE_VINYL), 1.15, profile_mode == GLASS_PROFILE_ACRYLIC), 0.15 * aa, inward) * rim_outer_taper;
-    let spec_mask = (0.14 + 0.86 * (key_spec + fill_spec)) * (contour_1px * 0.85 + inner_arc * inner_arc * 0.34);
+    // The rim of liquid glass is part of its body (liquid_edge); here it has only what a press lights up.
+    let liquid = profile_mode == GLASS_PROFILE_LIQUID;
+    let spec_mask = select((0.14 + 0.86 * (key_spec + fill_spec)) * (contour_1px * 0.85 + inner_arc * inner_arc * 0.34), 0.0, liquid);
     var touch_glow = 0.0;
     var rim_touch = 0.0;
     if (OPT_GLASS_PRESS && press_bloom >= 0.005) {
@@ -3931,7 +4128,7 @@ fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     // Early-out: skip 7-tap spectral dispersion fetches when inner_arc contribution is invisible (< 0.0005 alpha)
     var fg_refract_rgb = vec3<f32>(0.0);
     var fg_refract_src_a = 0.0;
-    if (inner_arc >= 0.06) {
+    if (inner_arc >= 0.06 && !liquid) {
         let uv_min = u_glass.inv_viewport_pts * 2.0;
         let uv_max = vec2<f32>(1.0) - uv_min;
         let fg_off = -normal * (inner_arc * 3.2) * u_glass.inv_viewport_pts;
@@ -3979,8 +4176,8 @@ fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     let hairline_a = contour_1px * g.outer_stroke_alpha * (0.45 + 0.55 * fill_ndl) * cov;
     let total_a = clamp(shadow_a + hairline_a + fg_refract_a, 0.0, 0.58);
     let out_rgb = spec_rgb * cov + fg_refract_rgb * fg_refract_a + vec3<f32>(0.42, 0.45, 0.52) * hairline_a;
-    if (dot(out_rgb, out_rgb) < 1e-6 && total_a < 0.001) { discard; }
-    return vec4<f32>(out_rgb, total_a) * clip_cov;
+    if (dot(out_rgb, out_rgb) < 1e-6 && total_a < 0.001 && max(edge.r, edge.a) < 0.001) { discard; }
+    return vec4<f32>(out_rgb, total_a) * clip_cov + edge;
 }
 
 // @stage jfa
@@ -4132,6 +4329,7 @@ fn jfa_comp_vs(@builtin(vertex_index) vid: u32) -> JfaCompOut {
 
 @fragment
 fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    color_model = u_jfa.color_model;
     let jg = s_jfas[u_jfa.inst_index];
     let luv = (v_uv * u_jfa.viewport_pts - jg.bounds.xy) / max(jg.bounds.zw, vec2<f32>(1.0));
     let jfa_uv = luv * 0.5 + vec2<f32>(0.25);
@@ -4171,7 +4369,7 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
     }
     if (cov <= 0.001) {
         if (sh_a <= 0.002) { discard; }
-        return vec4<f32>(0.0, 0.0, 0.0, sh_a * clip_cov);
+        return to_layer(vec4<f32>(0.0, 0.0, 0.0, sh_a * clip_cov));
     }
     let uv_min = u_jfa.inv_viewport_pts * 2.0;
     let uv_max = vec2<f32>(1.0) - uv_min;
@@ -4180,9 +4378,9 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
     let disp = 0.11 * outer_bend;
     let lod = clamp(jg.blur_lod * (1.0 - 0.45 * outer_bend), 0.0, 3.0);
     let raw_bg = vec3<f32>(
-        textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv * (1.0 + disp), uv_min, uv_max), lod).r,
-        textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv, uv_min, uv_max), lod).g,
-        textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv * (1.0 - disp), uv_min, uv_max), lod).b
+        from_layer(textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv * (1.0 + disp), uv_min, uv_max), lod)).r,
+        from_layer(textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv, uv_min, uv_max), lod)).g,
+        from_layer(textureSampleLevel(t_tex1, s_linear, clamp(v_uv + refract_uv * (1.0 - disp), uv_min, uv_max), lod)).b
     );
     var col = mix(apply_vibrancy_matrix(raw_bg, jg.saturation, jg.vibrancy_lift), jg.tint.rgb, jg.tint.a);
     let key_dir = safe_normalize(vec2<f32>(-0.46, -0.89) + (u_jfa.pointer_uv - vec2<f32>(0.5)) * 0.75, vec2<f32>(-0.46, -0.89));
@@ -4197,36 +4395,156 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
              * (brim_sharp * 0.92 + brim_glow + inner_arc * inner_arc * 0.38);
     col += vec3<f32>(1.0) * (spec * jg.rim_intensity * 0.65 * max(jg.edr_specular_gain, 1.0));
     col = preserve_hue_clamp(col, 2.4) + tpdf_ign_dither(frag_pos.xy);
-    return vec4<f32>(col * cov, clamp(cov + sh_a, 0.0, 1.0)) * clip_cov;
+    return to_layer(vec4<f32>(col * cov, clamp(cov + sh_a, 0.0, 1.0)) * clip_cov);
 }
 
 // @stage group
 @group(0) @binding(0) var<uniform> u_group: GroupParams;
 @group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(4) var t_tex1: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
 
-// What fades as one, drawn over a target of the same size, texel on texel. It is premultiplied.
-// Out of focus, it is averaged over a disc `blur` texels wide each way: taps on a golden spiral,
-// turned from pixel to pixel so that their pattern does not show, as many as the disc has use for.
-@fragment
-fn group_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+// The picture of a group, texel on texel of what it is put on, or smaller for a large blur. It is premultiplied.
+// Out of focus, each texel within three standard deviations (`blur` is two) counts as a normal distribution
+// says; one tap between two by two of them reads all four. A distribution wider than the planner leaves to
+// this has its taps further apart, over a picture that is smooth by then.
+fn group_picture(v_uv: vec2<f32>) -> vec4<f32> {
     if (u_group.blur < 0.5) {
-        return textureSampleLevel(t_tex0, s_linear, v_uv, 0.0) * u_group.opacity;
+        return textureSampleLevel(t_tex0, s_linear, v_uv, 0.0);
     }
-    let texel = 1.0 / vec2<f32>(textureDimensions(t_tex0));
-    let taps = i32(clamp(6.0 + u_group.blur * 3.0, 8.0, 40.0));
-    let turn = 6.2831853 * fract(52.9829189 * fract(dot(frag_pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+    let size = vec2<f32>(textureDimensions(t_tex0));
+    let deviation = 0.5 * u_group.blur;
+    let stride = max(1.0, deviation / 3.0);
+    let fall = -0.5 / (deviation * deviation);
+    let pairs = i32(ceil((3.0 * deviation / stride - 1.0) * 0.5));
+    let at = v_uv * size;
+    let base = floor(at - 0.5) + 0.5;
     var sum = vec4<f32>(0.0);
     var weights = 0.0;
-    for (var i = 0; i < taps; i++) {
-        let r2 = (f32(i) + 0.5) / f32(taps);
-        let angle = f32(i) * 2.3999632 + turn;
-        let at = v_uv + vec2<f32>(cos(angle), sin(angle)) * sqrt(r2) * u_group.blur * texel;
-        let weight = exp(-2.0 * r2);
-        sum += textureSampleLevel(t_tex0, s_linear, at, 0.0) * weight;
-        weights += weight;
+    for (var j = -pairs; j <= pairs; j++) {
+        for (var i = -pairs; i <= pairs; i++) {
+            let first = base + 2.0 * stride * vec2<f32>(f32(i), f32(j)) - 0.5 * (stride - 1.0);
+            let off = first - at;
+            let w0 = exp(fall * off * off);
+            let w1 = exp(fall * (off + 1.0) * (off + 1.0));
+            let both = w0 + w1;
+            let weight = both.x * both.y;
+            sum += textureSampleLevel(t_tex0, s_linear, (first + w1 / both) / size, 0.0) * weight;
+            weights += weight;
+        }
     }
-    return sum * (u_group.opacity / weights);
+    return sum / weights;
+}
+
+// A premultiplied color from what a layer holds to the values that a display is sent, and back.
+fn layer_to_display(c: vec4<f32>) -> vec4<f32> {
+    if (color_model == COLOR_MODEL_DISPLAY) { return c; }
+    let a = max(c.a, 1e-4);
+    return vec4<f32>(srgb_encode(c.rgb / a) * a, c.a);
+}
+
+fn display_to_layer(c: vec4<f32>) -> vec4<f32> {
+    if (color_model == COLOR_MODEL_DISPLAY) { return c; }
+    let a = max(c.a, 1e-4);
+    return vec4<f32>(srgb_decode(c.rgb / a) * a, c.a);
+}
+
+// The picture as it is put on what is beneath: recolored, then faded.
+fn group_color(v_uv: vec2<f32>) -> vec4<f32> {
+    let c = group_picture(v_uv);
+    if (u_group.recolors == 0u) { return c * u_group.opacity; }
+    let shown = layer_to_display(c);
+    let plain = vec4<f32>(shown.rgb / max(shown.a, 1e-4), shown.a);
+    let m = u_group.recolor;
+    let turned = clamp(m[0] * plain.r + m[1] * plain.g + m[2] * plain.b + m[3] * plain.a + m[4], vec4<f32>(0.0), vec4<f32>(1.0));
+    return display_to_layer(vec4<f32>(turned.rgb * turned.a, turned.a)) * u_group.opacity;
+}
+
+@fragment
+fn group_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    color_model = u_group.color_model;
+    return group_color(v_uv);
+}
+
+fn blend_lum(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.3, 0.59, 0.11)); }
+
+fn blend_sat(c: vec3<f32>) -> f32 { return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b); }
+
+fn blend_set_lum(c: vec3<f32>, lum: f32) -> vec3<f32> {
+    let moved = c + (lum - blend_lum(c));
+    let low = min(min(moved.r, moved.g), moved.b);
+    let high = max(max(moved.r, moved.g), moved.b);
+    var out = moved;
+    if (low < 0.0) { out = lum + (out - lum) * (lum / max(lum - low, 1e-5)); }
+    if (high > 1.0) { out = lum + (out - lum) * ((1.0 - lum) / max(high - lum, 1e-5)); }
+    return out;
+}
+
+fn blend_set_sat(c: vec3<f32>, sat: f32) -> vec3<f32> {
+    let low = min(min(c.r, c.g), c.b);
+    let range = blend_sat(c);
+    if (range <= 0.0) { return vec3<f32>(0.0); }
+    return (c - low) * (sat / range);
+}
+
+// What color `s` makes of an opaque `d` beneath it, both plain colors: the separable and the other
+// formulas of compositing (W3C Compositing and Blending, 10).
+fn blend_colors(mode: u32, d: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
+    let one = vec3<f32>(1.0);
+    switch (mode) {
+        case BLEND_MODE_MULTIPLY: { return d * s; }
+        case BLEND_MODE_SCREEN: { return d + s - d * s; }
+        case BLEND_MODE_OVERLAY: { return select(one - 2.0 * (one - d) * (one - s), 2.0 * d * s, d <= vec3<f32>(0.5)); }
+        case BLEND_MODE_HARD_LIGHT: { return select(one - 2.0 * (one - d) * (one - s), 2.0 * d * s, s <= vec3<f32>(0.5)); }
+        case BLEND_MODE_DARKEN: { return min(d, s); }
+        case BLEND_MODE_LIGHTEN: { return max(d, s); }
+        case BLEND_MODE_COLOR_DODGE: {
+            return select(min(one, d / max(one - s, vec3<f32>(1e-5))), vec3<f32>(0.0), d <= vec3<f32>(0.0));
+        }
+        case BLEND_MODE_COLOR_BURN: {
+            return select(one - min(one, (one - d) / max(s, vec3<f32>(1e-5))), one, d >= one);
+        }
+        case BLEND_MODE_SOFT_LIGHT: {
+            let steep = select(sqrt(max(d, vec3<f32>(0.0))), ((16.0 * d - 12.0) * d + 4.0) * d, d <= vec3<f32>(0.25));
+            return select(d + (2.0 * s - one) * (steep - d), d - (one - 2.0 * s) * d * (one - d), s <= vec3<f32>(0.5));
+        }
+        case BLEND_MODE_DIFFERENCE: { return abs(d - s); }
+        case BLEND_MODE_EXCLUSION: { return d + s - 2.0 * d * s; }
+        case BLEND_MODE_HUE: { return blend_set_lum(blend_set_sat(s, blend_sat(d)), blend_lum(d)); }
+        case BLEND_MODE_SATURATION: { return blend_set_lum(blend_set_sat(d, blend_sat(s)), blend_lum(d)); }
+        case BLEND_MODE_COLOR: { return blend_set_lum(s, blend_lum(d)); }
+        case BLEND_MODE_LUMINOSITY: { return blend_set_lum(d, blend_lum(s)); }
+        default: { return s; }
+    }
+}
+
+// Premultiplied `s` put on premultiplied `d`.
+fn blend_onto(mode: u32, d: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
+    switch (mode) {
+        case BLEND_MODE_NORMAL: { return s + d * (1.0 - s.a); }
+        case BLEND_MODE_SOURCE_ATOP: { return vec4<f32>(s.rgb * d.a + d.rgb * (1.0 - s.a), d.a); }
+        case BLEND_MODE_DESTINATION_OVER: { return d + s * (1.0 - d.a); }
+        case BLEND_MODE_DESTINATION_OUT: { return d * (1.0 - s.a); }
+        case BLEND_MODE_DESTINATION_IN: { return d * s.a; }
+        case BLEND_MODE_PLUS_LIGHTER: { return min(d + s, vec4<f32>(1.0)); }
+        case BLEND_MODE_PLUS_DARKER: {
+            let a = min(d.a + s.a, 1.0);
+            return vec4<f32>(max(vec3<f32>(a) - (vec3<f32>(d.a) - d.rgb) - (vec3<f32>(s.a) - s.rgb), vec3<f32>(0.0)), a);
+        }
+        default: {
+            let both = blend_colors(mode, d.rgb / max(d.a, 1e-4), s.rgb / max(s.a, 1e-4));
+            return vec4<f32>(s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a) + both * (s.a * d.a), s.a + d.a - s.a * d.a);
+        }
+    }
+}
+
+// A group with a blend mode, in place of what is in the target; `t_tex1` is a copy of that.
+@fragment
+fn group_blend_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    color_model = u_group.color_model;
+    let under = textureSampleLevel(t_tex1, s_linear, v_uv, 0.0);
+    let over = group_color(v_uv);
+    return display_to_layer(blend_onto(u_group.blend, layer_to_display(under), layer_to_display(over)));
 }
 
 // @stage present
@@ -4239,9 +4557,7 @@ fn present_sdr_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec
     let knee = vec3<f32>(0.88);
     let over = max(c - knee, vec3<f32>(0.0));
     let mapped = select(c, knee + (over / (vec3<f32>(1.0) + over * 2.2)) * 0.24, c > knee);
-    let lo = mapped * 12.92;
-    let hi = 1.055 * pow(max(mapped, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - 0.055;
-    let srgb = select(hi, lo, mapped <= vec3<f32>(0.0031308)) + tpdf_ign_dither(frag_pos.xy);
+    let srgb = srgb_encode(mapped) + tpdf_ign_dither(frag_pos.xy);
     return vec4<f32>(clamp(srgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
@@ -4259,4 +4575,32 @@ fn present_edr_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
         return vec4<f32>(raw * scale, 1.0);
     }
     return vec4<f32>(raw, 1.0);
+}
+
+// A scene of the Display model already holds what a Display P3 surface is sent.
+@fragment
+fn present_display_p3_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let c = textureSample(t_tex0, s_linear, v_uv).rgb + tpdf_ign_dither(frag_pos.xy);
+    return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+
+fn display_p3_to_srgb(light: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        dot(light, vec3<f32>(1.2249401763, -0.2249401763, 0.0)),
+        dot(light, vec3<f32>(-0.0420569547, 1.0420569547, 0.0)),
+        dot(light, vec3<f32>(-0.0196375546, -0.0786360456, 1.0982736001))
+    );
+}
+
+// The same for a surface that takes sRGB: what lies outside of it goes to its edge.
+@fragment
+fn present_display_srgb_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let c = srgb_encode(display_p3_to_srgb(srgb_decode(textureSample(t_tex0, s_linear, v_uv).rgb))) + tpdf_ign_dither(frag_pos.xy);
+    return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+
+// The same for a surface of extended linear sRGB, which has room for all of it.
+@fragment
+fn present_display_edr_fs(@location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(display_p3_to_srgb(srgb_decode(textureSample(t_tex0, s_linear, v_uv).rgb)), 1.0);
 }

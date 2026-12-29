@@ -1,0 +1,183 @@
+@_exported import Foundation
+@_exported import Observation
+@_exported import UIKit
+
+@MainActor @preconcurrency public protocol View {
+    associatedtype Body: View
+    @ViewBuilder @MainActor @preconcurrency var body: Body { get }
+    static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self>
+}
+extension View {
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { CompositeNode(view, context) }
+}
+extension View where Body == Never {
+    public var body: Never { fatalError("\(Self.self) has no body") }
+}
+extension Never: View {
+    public var body: Never { fatalError() }
+}
+
+public struct EmptyView: View {
+    nonisolated public init() {}
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { _TypedNode(view, context) }
+}
+
+extension Optional: View where Wrapped: View {
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { view in view.map { [(key: 0, view: $0)] } ?? [] }
+    }
+}
+
+protocol ManyViews { var views: [any View] { get } }
+public struct TupleView<T>: View, ManyViews {
+    public nonisolated(unsafe) var value: T
+    nonisolated(unsafe) let views: [any View]
+    nonisolated init(_ value: T, _ views: [any View]) {
+        self.value = value
+        self.views = views
+    }
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { view in view.views.enumerated().map { (key: AnyHashable($0), view: $1) } }
+    }
+}
+
+public struct _ConditionalContent<TrueContent, FalseContent> {
+    enum Storage { case yes(TrueContent), no(FalseContent) }
+    let storage: Storage
+    nonisolated init(_ storage: Storage) { self.storage = storage }
+}
+extension _ConditionalContent: View where TrueContent: View, FalseContent: View {
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { view in
+            switch view.storage {
+            case .yes(let content): [(key: true, view: content)]
+            case .no(let content): [(key: false, view: content)]
+            }
+        }
+    }
+}
+
+public struct AnyView: View {
+    nonisolated(unsafe) let view: any View
+    nonisolated public init<V: View>(_ view: V) { self.view = view }
+    nonisolated public init<V: View>(erasing view: V) { self.view = view }
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        SlotsNode(view, context) { [(key: 0, view: $0.view)] }
+    }
+}
+
+public struct Group<Content> {
+    let content: Content
+}
+extension Group: View where Content: View {
+    nonisolated public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    public var body: Content { content }
+}
+
+@resultBuilder public enum ViewBuilder {
+    public static func buildExpression<Content: View>(_ content: Content) -> Content { content }
+    public static func buildBlock() -> EmptyView { EmptyView() }
+    public static func buildBlock<Content: View>(_ content: Content) -> Content { content }
+    @_disfavoredOverload
+    public static func buildBlock<each Content: View>(_ content: repeat each Content) -> TupleView<(repeat each Content)> {
+        var views: [any View] = []
+        repeat views.append(each content)
+        return TupleView((repeat each content), views)
+    }
+    public static func buildIf<Content: View>(_ content: Content?) -> Content? { content }
+    public static func buildEither<T: View, F: View>(first: T) -> _ConditionalContent<T, F> { _ConditionalContent(.yes(first)) }
+    public static func buildEither<T: View, F: View>(second: F) -> _ConditionalContent<T, F> { _ConditionalContent(.no(second)) }
+    public static func buildLimitedAvailability<Content: View>(_ content: Content) -> AnyView { AnyView(content) }
+}
+
+// MARK: ForEach
+
+public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
+    public var data: Data
+    public var content: (Data.Element) -> Content
+    let id: (Data.Element) -> ID
+}
+extension ForEach: View where Content: View {
+    public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) {
+        self.data = data
+        self.content = content
+        self.id = { $0[keyPath: id] }
+    }
+    public init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID {
+        self.data = data
+        self.content = content
+        id = { $0.id }
+    }
+    public init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) where Data == Range<Int>, ID == Int {
+        self.data = data
+        self.content = content
+        id = { $0 }
+    }
+    public init<C: MutableCollection & RandomAccessCollection>(_ data: Binding<C>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content)
+    where Data == LazyMapSequence<C.Indices, (C.Index, ID)>, C.Element: Identifiable, ID == C.Element.ID, C.Index: Hashable, C.Indices: RandomAccessCollection {
+        let values = data.wrappedValue
+        self.data = values.indices.lazy.map { ($0, values[$0].id) }
+        self.content = { item in content(data[item.0]) }
+        id = { $0.1 }
+    }
+    public var body: Never { fatalError() }
+    public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
+        guard let source = view.data as? any PieceSource, !source.isResolved else { return ForEachNode(view, context) }
+        return PiecesNode(view, context) { ($0.data as! any PieceSource).base } result: { view, pieces in
+            ForEach(data: (view.data as! any PieceSource).resolved(pieces) as! Data, content: view.content, id: view.id)
+        }
+    }
+}
+
+public protocol DynamicViewContent: View {
+    associatedtype Data: Collection
+    var data: Data { get }
+    associatedtype _Deletable: DynamicViewContent
+    func _deleting(_ action: ((IndexSet) -> Void)?) -> _Deletable
+}
+extension DynamicViewContent {
+    /// In a list, a swipe on a row uncovers a button to delete it, unless the row has actions of its own.
+    public func onDelete(perform action: ((IndexSet) -> Void)?) -> some DynamicViewContent { _deleting(action) }
+}
+extension ForEach: DynamicViewContent where Content: View {
+    public func _deleting(_ action: ((IndexSet) -> Void)?) -> ForEach<Data, ID, _DeletableRow<Content>> {
+        ForEach<Data, ID, _DeletableRow<Content>>(data: data, content: { element in
+            let wanted = id(element)
+            return _DeletableRow(content: content(element), delete: action.map { action in {
+                if let index = data.enumerated().first(where: { id($0.element) == wanted })?.offset { action(IndexSet(integer: index)) }
+            } })
+        }, id: id)
+    }
+}
+public struct _DeletableRow<Content: View>: View {
+    let content: Content
+    let delete: (() -> Void)?
+    @Environment(\.locale) private var locale
+    public var body: some View {
+        content.swipeActions { if let delete { Button(role: .destructive) { withAnimation { delete() } } label: { Label(locale.identifier.hasPrefix("zh") ? "删除" : "Delete", systemImage: "trash") } } }
+    }
+}
+
+/// What a `ForEach` made for one element: its identity is its tag as well.
+struct IdentifiedContent<Content: View>: View {
+    let id: AnyHashable
+    let content: Content
+    var body: some View { content.modifier(TagModifier(tag: id, isImplicit: true)) }
+}
+
+extension RangeReplaceableCollection where Self: MutableCollection, Index == Int {
+    public mutating func remove(atOffsets offsets: IndexSet) {
+        for offset in offsets.reversed() { remove(at: startIndex + offset) }
+    }
+    /// Moves elements in front of the one that is at `destination` before the move.
+    public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let moved = source.map { self[startIndex + $0] }
+        remove(atOffsets: source)
+        insert(contentsOf: moved, at: startIndex + destination - source.count { $0 < destination })
+    }
+}

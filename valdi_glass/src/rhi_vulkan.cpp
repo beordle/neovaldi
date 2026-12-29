@@ -1453,6 +1453,7 @@ private:
         set(RhiShaderId::MeshGradient,  "mesh_vs.spv",           "mesh_vs",           "mesh_fs.spv",           "mesh_fs",           scene_fmt, true);
         set(RhiShaderId::Gradient,      "gradient_vs.spv",       "gradient_vs",       "gradient_fs.spv",       "gradient_fs",       scene_fmt, true);
         set(RhiShaderId::Group,         "fullscreen_vs.spv",     "fullscreen_vs",     "group_fs.spv",          "group_fs",          scene_fmt, true);
+        set(RhiShaderId::GroupBlend,    "fullscreen_vs.spv",     "fullscreen_vs",     "group_blend_fs.spv",    "group_blend_fs",    scene_fmt, false);
         set(RhiShaderId::BlurDown,      "fullscreen_vs.spv",     "fullscreen_vs",     "blur_down_fs.spv",      "blur_down_fs",      scene_fmt, false);
         set(RhiShaderId::BlurUp,        "fullscreen_vs.spv",     "fullscreen_vs",     "blur_up_fs.spv",        "blur_up_fs",        scene_fmt, false);
         set(RhiShaderId::VarBlur,       "var_blur_vs.spv",       "var_blur_vs",       "var_blur_fs.spv",       "var_blur_fs",       scene_fmt, true);
@@ -1467,6 +1468,8 @@ private:
         set(RhiShaderId::JfaComp,      "jfa_comp_vs.spv",   "jfa_comp_vs",   "jfa_comp_fs.spv",    "jfa_comp_fs",    scene_fmt, true);
         set(RhiShaderId::PresentSdr,   "fullscreen_vs.spv", "fullscreen_vs", "present_sdr_fs.spv", "present_sdr_fs", VK_FORMAT_B8G8R8A8_UNORM,      false);
         set(RhiShaderId::PresentEdr,   "fullscreen_vs.spv", "fullscreen_vs", "present_edr_fs.spv", "present_edr_fs", VK_FORMAT_R16G16B16A16_SFLOAT, false);
+        set(RhiShaderId::PresentDisplaySrgb, "fullscreen_vs.spv", "fullscreen_vs", "present_display_srgb_fs.spv", "present_display_srgb_fs", VK_FORMAT_B8G8R8A8_UNORM, false);
+        set(RhiShaderId::PresentDisplayEdr, "fullscreen_vs.spv", "fullscreen_vs", "present_display_edr_fs.spv", "present_display_edr_fs", VK_FORMAT_R16G16B16A16_SFLOAT, false);
         return pipelines_[static_cast<size_t>(RhiShaderId::Quad)] != VK_NULL_HANDLE;
     }
 
@@ -1562,7 +1565,7 @@ private:
     VkBufObj dummy_buf_{};
     VkTexObj dummy_tex_{};
 
-    std::array<VkPipeline, 22> pipelines_{};
+    std::array<VkPipeline, static_cast<size_t>(RhiShaderId::Count)> pipelines_{};
     std::string spv_dir_;
     std::vector<VkPipeline> effect_pipelines_;
     std::unordered_map<uint32_t, RhiPipelineHandle> effect_handles_; // by effect; null for one that is not there

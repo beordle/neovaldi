@@ -3,6 +3,9 @@ import { GlassKeys } from 'glass_kit/src/GlassKeys';
 import { facePose, growFrom, rowsPose } from 'glass_kit/src/GlassMenuMorph';
 import { GlassMenuItem, GlassMenuStore } from 'glass_kit/src/GlassMenuStore';
 import 'jasmine/src/jasmine';
+import { runWithoutHostBridge } from './runWithoutHostBridge';
+
+runWithoutHostBridge();
 
 const BOUNDS: GlassAnchorBounds = { width: 400, height: 800, top: 50, bottom: 100, side: 16 };
 const button = (x: number, y: number): GlassAnchor => ({ x, y, width: 44, height: 44 });

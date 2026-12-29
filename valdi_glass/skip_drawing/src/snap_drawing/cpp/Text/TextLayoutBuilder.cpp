@@ -256,6 +256,8 @@ void TextLayoutBuilder::appendSegment(
     segment.lineNumber = _currentNumberOfLines;
     segment.drawPosition = _position;
     segment.lineMetrics = _currentLineMetrics;
+    segment.ownLineMetrics = computeOwnLineMetrics(specs, specs.font->metrics());
+    segment.lineHeight = specs.lineHeight;
     segment.font = specs.font;
     segment.attachment = specs.attachment;
     segment.isReplacement = specs.replacementSize.has_value();
@@ -280,10 +282,8 @@ void TextLayoutBuilder::appendSegment(
     std::cout << "Width is " << bounds.width() << std::endl;
 }
 
-bool TextLayoutBuilder::computeLineMetrics(const TextLayoutSpecs& specs,
-                                           const FontMetrics& fontMetrics,
-                                           LineMetrics& output) {
-    output = _currentLineMetrics;
+LineMetrics TextLayoutBuilder::computeOwnLineMetrics(const TextLayoutSpecs& specs,
+                                                    const FontMetrics& fontMetrics) const {
     auto lineMetrics = specs.lineHeight.getLineMetrics(fontMetrics);
 
     if (specs.replacementSize) {
@@ -297,7 +297,14 @@ bool TextLayoutBuilder::computeLineMetrics(const TextLayoutSpecs& specs,
         lineMetrics.descent += backgroundStyle->padding.bottom;
     }
 
-    specs.lineHeight.joinLineMetrics(output, lineMetrics);
+    return lineMetrics;
+}
+
+bool TextLayoutBuilder::computeLineMetrics(const TextLayoutSpecs& specs,
+                                           const LineMetrics& ownLineMetrics,
+                                           LineMetrics& output) {
+    output = _currentLineMetrics;
+    specs.lineHeight.joinLineMetrics(output, ownLineMetrics);
     return _currentNumberOfLines <= 1 || fitsHeight(_position.y + output.height());
 }
 
@@ -322,6 +329,76 @@ Rect TextLayoutBuilder::computeChunkBounds(const TextLayoutSpecs& specs,
     auto bounds = Rect::makeLTRB(left, lineMetrics.ascent, right, lineMetrics.descent);
 
     return bounds;
+}
+
+bool TextLayoutBuilder::moveUnbreakableEndToNextLine(Character next) {
+    // Where the line will end: before the glyph `cut` of the segment `index`.
+    auto index = _segments.size();
+    size_t cut = 0;
+    auto found = false;
+    while (!found && index > 0 && _segments[index - 1].lineNumber == _currentNumberOfLines) {
+        const auto& segment = _segments[--index];
+        if (segment.isRightToLeft) {
+            return false;
+        }
+        const auto* glyphs = _glyphs.data() + segment.glyphsStart;
+        const auto last = segment.glyphsCount - 1;
+        if (canBreakLineBetween(glyphs[last].character(), next)) {
+            index++;
+            cut = 0;
+            found = true;
+            break;
+        }
+        const auto canBeCut = !segment.isReplacement && !segment.backgroundStyleIndex;
+        for (cut = last; canBeCut && cut > 0; cut--) {
+            const auto& glyph = glyphs[cut];
+            if (!glyph.unsafeToBreak() && !Unicode::isBreakingWhitespace(glyph.character()) &&
+                canBreakLineBetween(glyphs[cut - 1].character(), glyph.character())) {
+                found = true;
+                break;
+            }
+        }
+        if (!canBeCut) {
+            cut = 0;
+        }
+        next = glyphs[0].character();
+    }
+
+    // Without a place to break, or with all of the line after it, moving would change nothing.
+    if (!found || index == _segments.size() ||
+        (cut == 0 && (index == 0 || _segments[index - 1].lineNumber != _currentNumberOfLines))) {
+        return false;
+    }
+
+    if (cut > 0) {
+        auto rest = _segments[index];
+        auto& kept = _segments[index];
+        const auto* glyphs = _glyphs.data() + kept.glyphsStart;
+        rest.glyphsStart += cut;
+        rest.glyphsCount -= cut;
+        rest.bounds.right = rest.bounds.left + computeAdvance(glyphs + cut, rest.glyphsCount);
+        while (cut > 1 && Unicode::isBreakingWhitespace(glyphs[cut - 1].character())) {
+            cut--;
+        }
+        kept.glyphsCount = cut;
+        kept.bounds.right = kept.bounds.left + computeAdvance(glyphs, cut);
+        index++;
+        _segments.insert(_segments.begin() + index, std::move(rest));
+    }
+
+    _currentNumberOfLines++;
+    _position.x = 0;
+    _position.y += _segments[index - 1].lineMetrics.height();
+    _currentLineMetrics = LineMetrics();
+    for (; index < _segments.size(); index++) {
+        auto& segment = _segments[index];
+        segment.lineHeight.joinLineMetrics(_currentLineMetrics, segment.ownLineMetrics);
+        segment.lineMetrics = _currentLineMetrics;
+        segment.lineNumber = _currentNumberOfLines;
+        segment.drawPosition = _position;
+        _position.x += segment.bounds.width();
+    }
+    return true;
 }
 
 void TextLayoutBuilder::removeLastSegment() {
@@ -396,6 +473,12 @@ bool TextLayoutBuilder::removeCharactersUntilSizeFit(Size size) {
             continue;
         }
 
+        if (newGlyphsCount == lastSegment.glyphsCount) {
+            // All of them fit after all: the same advances added up in another order make another sum,
+            // by the last digit of it.
+            return true;
+        }
+
         lastSegment.glyphsCount = newGlyphsCount;
 
         // Update the bounds
@@ -466,9 +549,11 @@ TextLayoutBuilder::ShapeResult TextLayoutBuilder::shape(
     auto* shapedGlyphIt = shapedGlyphStart + glyphsStart;
     auto* shapedGlyphEnd = shapedGlyphIt + glyphsLength;
 
-    // Round advances to pixel grid
-    for (size_t i = 0; i < glyphsLength; i++) {
-        shapedGlyphIt[i].advanceX = roundf(shapedGlyphIt[i].advanceX);
+    // Glyphs that can only be drawn at whole pixels are laid out on them.
+    if (!specs.font->getSkValue().isSubpixel()) {
+        for (size_t i = 0; i < glyphsLength; i++) {
+            shapedGlyphIt[i].advanceX = roundf(shapedGlyphIt[i].advanceX);
+        }
     }
 
     return TextLayoutBuilder::ShapeResult(shapedGlyphIt, shapedGlyphEnd);
@@ -534,6 +619,12 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
 
     const auto* shapedGlyphIt = shapeResult.glyphsStart;
     const auto& fontMetrics = specs.font->metrics();
+    // A line is as high as the font that was asked for makes it, also where another one draws all of its
+    // characters: Chinese in a label is as high as English in it.
+    auto lineFontMetrics = fontMetrics;
+    lineFontMetrics.ascent = std::min(fontMetrics.ascent, originalFont->metrics().ascent);
+    lineFontMetrics.descent = std::max(fontMetrics.descent, originalFont->metrics().descent);
+    const auto ownLineMetrics = computeOwnLineMetrics(specs, lineFontMetrics);
     const auto* backgroundStyle = getBackgroundStyle(specs.backgroundStyleIndex);
     const auto backgroundHorizontalPadding =
         backgroundStyle != nullptr ? backgroundStyle->horizontalPadding() : static_cast<Scalar>(0);
@@ -543,7 +634,7 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
     // We emit one segment per line.
 
     while (shapedGlyphIt < shapeResult.glyphsEnd && !_reachedMaxLines) {
-        if (!computeLineMetrics(specs, fontMetrics, lineMetrics)) {
+        if (!computeLineMetrics(specs, ownLineMetrics, lineMetrics)) {
             // We reached the bottom of our container.
             processEllipsis(specs.withFont(originalFont));
             return;
@@ -555,6 +646,14 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
                                 _lineBreakStrategy,
                                 _maxSize.width,
                                 _position.x + backgroundHorizontalPadding);
+
+        // The first character of this run can't start a line: what it belongs to goes to the next line with it.
+        const auto isStuck = result.reachedEndLine && result.next == shapedGlyphIt && _position.x > 0 && !isRTL &&
+                             _lineBreakStrategy != LineBreakStrategy::ByCharacter;
+        if (isStuck && (_maxLinesCount == 0 || _currentNumberOfLines + 1 <= _maxLinesCount) &&
+            moveUnbreakableEndToNextLine(shapedGlyphIt->character())) {
+            continue;
+        }
 
         auto shouldProcessEllipsis = false;
         if (result.reachedEndLine && shouldProcessEllipsisAfterLineBreak(shapedGlyphIt, result.end, result.next)) {
@@ -581,6 +680,7 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
             auto advance = computeAdvance(shapedGlyphIt, consumedGlyphCount);
             auto bounds = computeChunkBounds(specs, advance, fontMetrics);
             appendSegment(specs, shapedGlyphIt - _glyphs.data(), consumedGlyphCount, bounds, isRTL);
+            _segments.back().ownLineMetrics = ownLineMetrics;
             _position.x += bounds.width();
         }
 
@@ -597,7 +697,7 @@ void TextLayoutBuilder::processUnidirectionalRun(const TextLayoutSpecs& specs,
             _currentNumberOfLines++;
 
             if (result.brokenByNewLineCharacter) {
-                if (!computeLineMetrics(specs, fontMetrics, lineMetrics)) {
+                if (!computeLineMetrics(specs, ownLineMetrics, lineMetrics)) {
                     // We reached the bottom of our container.
                     processEllipsis(specs.withFont(originalFont));
                     return;
@@ -932,10 +1032,14 @@ void TextLayoutBuilder::resolveShapeableSegmentsInSegmentParagraph(
             }
         }
 
-        if (characterNeedsFontSupport(c) || (currentFontIsEmoji && Unicode::isBreakingWhitespace(c))) {
+        const auto takesSpacesOfTextFont =
+            currentFontIsEmoji ||
+            (!paragraphSegment.isRTL && currentFont != nullptr && currentFont.get() != entry->specs.font.get());
+        if (characterNeedsFontSupport(c) || (takesSpacesOfTextFont && Unicode::isBreakingWhitespace(c))) {
             // We attempt to resolve a new font whenever encountering a character that needs font support,
-            // or our current font is emoji and that we find a space. The latter is to deal with issues
-            // in spaces width in Skia, which end up being very large with emojis.
+            // or our current font is a fallback and that we find a space. A space is as wide as those of the font
+            // that was asked for: that of a font of ideographs is another, and Skia makes that of emojis very large.
+            // From right to left the words of a fallback stay one run, which is laid out in one order.
             Font* resolvedFont;
             if (fontSupportsCharacter(entry->specs.font, c)) {
                 resolvedFont = entry->specs.font.get();

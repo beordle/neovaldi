@@ -130,6 +130,7 @@ void ScrollLayerClass::bindAttributes(Valdi::AttributesBindingContext& binder) {
 
     BIND_BOOLEAN_ATTRIBUTE(ScrollLayer, showsVerticalScrollIndicator, false);
     BIND_BOOLEAN_ATTRIBUTE(ScrollLayer, showsHorizontalScrollIndicator, false);
+    BIND_DOUBLE_ATTRIBUTE(ScrollLayer, scrollIndicatorEndInset, false);
 
     BIND_BOOLEAN_ATTRIBUTE(ScrollLayer, bouncesVerticalWithSmallContent, false);
     BIND_BOOLEAN_ATTRIBUTE(ScrollLayer, bouncesHorizontalWithSmallContent, false);
@@ -173,6 +174,19 @@ Valdi::Result<Valdi::Void> ScrollLayerClass::apply_showsHorizontalScrollIndicato
 // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
 void ScrollLayerClass::reset_showsHorizontalScrollIndicator(ScrollLayer& view, const AttributeContext& /*context*/) {
     view.setShowsHorizontalScrollIndicator(true);
+}
+
+// NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
+Valdi::Result<Valdi::Void> ScrollLayerClass::apply_scrollIndicatorEndInset(ScrollLayer& view,
+                                                                           double value,
+                                                                           const AttributeContext& /*context*/) {
+    view.setScrollIndicatorEndInset(static_cast<Scalar>(std::max(0.0, value)));
+    return Valdi::Void();
+}
+
+// NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
+void ScrollLayerClass::reset_scrollIndicatorEndInset(ScrollLayer& view, const AttributeContext& /*context*/) {
+    view.setScrollIndicatorEndInset(0);
 }
 
 // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)

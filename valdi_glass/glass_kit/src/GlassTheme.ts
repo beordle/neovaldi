@@ -535,7 +535,13 @@ export function makeGlassTheme(seed: GlassThemeSeed): GlassTheme {
   // A recess under a finger is deeper than at rest by the look, whatever the input: a touch goes
   // from rest straight to it. Under the pointer it sits half-way, so a hover is the lighter of
   // the two and a press on a hovered recess still deepens; the rest of a press is its scale.
-  const platterPressedFill = black(Math.min(0.85, alphaOf(platterFill) + (isLight ? 0.08 : 0.14)));
+  const platterPressedFill = firstAlpha(
+    '#000000',
+    alphaOf(platterFill) + (isLight ? 0.08 : 0.14),
+    0.85,
+    fill => least([card, hardCard].map(ground => contrast(renderedOver(fill, ground), renderedOver(platterFill, ground)))),
+    GLASS_CONTRAST.press + MARGIN / 4,
+  );
   const platterHoverFill = black((alphaOf(platterFill) + alphaOf(platterPressedFill)) / 2);
   const trackFill = recess(isLight ? 0.06 : 0.26, GLASS_CONTRAST.step);
   // A control's fill carries a label in primary text, which bounds how far it may leave the card.

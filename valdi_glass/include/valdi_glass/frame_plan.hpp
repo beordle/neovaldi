@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <vector>
 
 #include "valdi_glass/scene.hpp"
@@ -142,6 +143,10 @@ public:
     static constexpr float kBlurOffsetHalf = 1.5f;
     static constexpr float kBlurOffsetQuarter = 2.2f;
     static constexpr float kBlurOffsetEighth = 2.5f;
+    static constexpr float kBlurOffsetSixteenth = 2.5f;
+    // Level 4 is Sixteenth smoothed at its own size, a blur of about 12 points on a screen of three
+    // pixels a point: fitted to what a phone shows through a menu.
+    static constexpr float kBlurOffsetBlur4 = 1.8f;
     static constexpr float kBlurOffsetBlur2 = 2.2f;
     static constexpr float kBlurOffsetBlur1 = 1.4f;
     // blur_down_fs: from this offset on, five taps, the far ones `offset` source texels from the
@@ -169,6 +174,24 @@ public:
         return (pad + 1u) / 2u + (static_cast<double>(whole) < tap ? whole + 1u : whole) + 1u;
     }
 
+    // How the picture of a group is blurred. The more it spreads the smaller it is made first, with a small
+    // blur each time, so that few texels are left to weigh for each pixel in the end.
+    struct GroupBlur {
+        static constexpr uint32_t kMostLevels = 4; // As small as Sixteenth.
+        static constexpr float kDownOffset = 2.0f;
+        static constexpr double kMostRadius = 4.0;
+        uint32_t levels = 0;  // How many times it is halved.
+        double radius = 0.0;  // Two standard deviations of what is left to do, in texels of what it is then.
+        double reach = 0.0;   // How far a pixel reads, in pixels of the target.
+        // `spread`: two standard deviations in pixels of the target.
+        static GroupBlur of(double spread);
+        // How far around a pixel the picture halved `level` times is read.
+        double reach_into(uint32_t level) const;
+    };
+
+    // The same for an upsampling kernel over a source with texels of the target's own size.
+    static constexpr uint32_t blur_level_source_pad(uint32_t pad, double offset) { return pad + blur_up_source_pad(0, offset); }
+
     // How far beyond the region being captured each blur pass renders, in texels of its own
     // target. A pass clears its target, so it must only ever read texels the pass before it
     // rendered. Working back from the last pass, with each kernel's reach in texels of its
@@ -182,6 +205,16 @@ public:
     static constexpr uint32_t kPadEighth = 9;
     static constexpr uint32_t kPadBlur2 = 6;
     static constexpr uint32_t kPadBlur1 = 2;
+    // A glass that blurs past this level makes every capture of its frame one level deeper, and
+    // each pass reach further. Blur4 is kept 2 texels beyond the region; it reaches 5 into
+    // Sixteenth, which has texels of the same size (7), Sixteenth 4 into Eighth (2 * 7 + 4, plus one
+    // for rounding: 19), Eighth 4 into Quarter (43) and Quarter 3 into Half (90).
+    static constexpr float kUsualBlurLod = 3.0f;
+    static constexpr uint32_t kPadWideHalf = 90;
+    static constexpr uint32_t kPadWideQuarter = 43;
+    static constexpr uint32_t kPadWideEighth = 19;
+    static constexpr uint32_t kPadSixteenth = 7;
+    static constexpr uint32_t kPadBlur4 = 2;
     // The same for a pyramid that is only downsampled (FramePlanInputs::down_only_pyramid),
     // where Eighth, Quarter and Half are the levels that are read: Eighth is kept 2 texels
     // beyond the region; it reaches 4 into Quarter (2 * 2 + 4, plus one for rounding: 9); Quarter
@@ -194,8 +227,8 @@ public:
     // scene pixels: the capture of a region is exact given the Half target kPadHalf texels
     // around it (above), and a texel of Half covers two scene pixels and reaches 3 beyond them;
     // the rest is for rounding.
-    static constexpr uint32_t capture_reach_px(bool down_only_pyramid) {
-        return 2u * (down_only_pyramid ? kPadDownOnlyHalf : kPadHalf) + 8u;
+    static constexpr uint32_t capture_reach_px(bool down_only_pyramid, bool wide_blur = false) {
+        return 2u * (wide_blur ? kPadWideHalf : down_only_pyramid ? kPadDownOnlyHalf : kPadHalf) + 8u;
     }
 
     // How far beyond its rectangle an instance can draw, in points; the numbers of the vertex
@@ -275,21 +308,31 @@ private:
 
     PixelRect backdrop_read_region(const GlassScene& scene, size_t first, size_t end, CompositorLayer layer) const;
     size_t overlap_span_end(const GlassScene& scene, size_t first) const;
-    bool overlaps_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch) const;
+    bool overlaps_content_seen_through_glass(const GlassScene& scene, size_t batch_index) const;
     void note_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch);
     void capture(FramePyramid pyramid, const PixelRect* region, FrameTarget src = FrameTarget::Scene);
     void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
     void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, const DrawInto& into);
     bool draw_batch(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
-    // Batches [first, end), which fade as one, and where they draw.
+    // Batches [first, end), which are one group's, and where its picture is.
     struct GroupRun {
         size_t first = 0;
         size_t end = 0;
-        PixelRect bounds;
+        PixelRect bounds; // Where it is something.
+        PixelRect read;   // What putting it on what is beneath reads.
     };
-    bool draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, const DrawInto& into);
+    // Of the batches being drawn in order: up to where their groups are in the Groups target of a level, and
+    // up to where they have been put on what they are on. The runs are kept for their storage only.
+    struct GroupsDrawn {
+        size_t held_end = 0;
+        size_t drawn_end = 0;
+        std::vector<GroupRun> runs;
+        void forget() { held_end = drawn_end = 0; }
+    };
+    bool draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, uint32_t level, const DrawInto& into);
     PixelRect spread(PixelRect rect, double pad) const;
-    PixelRect batches_bounds(const GlassScene& scene, size_t first, size_t end, const DrawInto& into) const;
+    static PixelRect held_to(PixelRect rect, const PixelRect& held);
+    PixelRect group_bounds(const GlassScene& scene, size_t first, size_t end, uint32_t level, const DrawInto& into) const;
     PixelRect instance_bounds(const GlassScene& scene, BatchKind kind, uint32_t index) const;
     bool batch_reaches_target(const GlassScene& scene, const DrawBatch& batch) const;
     void find_batches_that_draw(const GlassScene& scene);
@@ -318,6 +361,8 @@ private:
     FrameTargetSize target_;
     // The capabilities of the plan being made (FramePlanInputs).
     bool down_only_pyramid_ = false;
+    // Whether the captures of the frame have a fourth level (kUsualBlurLod).
+    bool wide_blur_ = false;
     bool simple_quad_pipeline_ = false;
     bool quarter_res_wallpaper_ = false;
     bool pyramid_levels_are_targets_ = false;
@@ -325,11 +370,7 @@ private:
     // For each batch of the scene being planned, whether an instance of it can draw in the
     // target.
     std::vector<uint8_t> batch_draws_;
-    // Of the batches being drawn in order: up to where their groups are in the Groups target, and
-    // up to where they have been drawn over the target. The runs are kept for their storage only.
-    size_t groups_held_end_ = 0;
-    size_t group_drawn_end_ = 0;
-    std::vector<GroupRun> group_runs_;
+    std::array<GroupsDrawn, kMaxGroupLevels> groups_drawn_;
     // The background_hash() of the scene whose background the renderer's Background pyramid
     // holds, or 0 when it holds none that can be reused.
     uint64_t held_background_ = 0;
@@ -387,6 +428,11 @@ private:
 // far as the pass reads it. Changing an offset or a kernel without the pads fails here.
 static_assert(FramePlanner::kPadBlur2 >= FramePlanner::blur_up_source_pad(FramePlanner::kPadBlur1, FramePlanner::kBlurOffsetBlur1));
 static_assert(FramePlanner::kPadEighth >= FramePlanner::blur_up_source_pad(FramePlanner::kPadBlur2, FramePlanner::kBlurOffsetBlur2));
+static_assert(FramePlanner::kPadSixteenth >= FramePlanner::blur_level_source_pad(FramePlanner::kPadBlur4, FramePlanner::kBlurOffsetBlur4));
+static_assert(FramePlanner::kPadWideEighth >= FramePlanner::blur_down_source_pad(FramePlanner::kPadSixteenth, FramePlanner::kBlurOffsetSixteenth));
+static_assert(FramePlanner::kPadWideQuarter >= FramePlanner::blur_down_source_pad(FramePlanner::kPadWideEighth, FramePlanner::kBlurOffsetEighth));
+static_assert(FramePlanner::kPadWideHalf >= FramePlanner::blur_down_source_pad(FramePlanner::kPadWideQuarter, FramePlanner::kBlurOffsetQuarter));
+static_assert(FramePlanner::capture_reach_px(true, true) >= FramePlanner::blur_down_source_pad(FramePlanner::kPadWideHalf, FramePlanner::kBlurOffsetHalf));
 static_assert(FramePlanner::kPadQuarter >= FramePlanner::blur_down_source_pad(FramePlanner::kPadEighth, FramePlanner::kBlurOffsetEighth));
 static_assert(FramePlanner::kPadHalf >= FramePlanner::blur_down_source_pad(FramePlanner::kPadQuarter, FramePlanner::kBlurOffsetQuarter));
 static_assert(FramePlanner::kPadDownOnlyQuarter >= FramePlanner::blur_down_source_pad(FramePlanner::kPadDownOnlyEighth, FramePlanner::kBlurOffsetEighth));

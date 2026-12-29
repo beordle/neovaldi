@@ -7,6 +7,7 @@
 #include "valdi/snap_drawing/Layers/Classes/ScrollLayerClass.hpp"
 #include "valdi/snap_drawing/SnapDrawingViewManager.hpp"
 #include "valdi/snap_drawing/Utils/AttributesBinderUtils.hpp"
+#include "valdi_core/cpp/Utils/ValueTypedArray.hpp"
 #include "valdi_core/cpp/Utils/StringCache.hpp"
 #include "valdi_core/cpp/Utils/ValueMap.hpp"
 
@@ -14,6 +15,10 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstring>
+#include <optional>
+#include <string_view>
+#include <utility>
 
 namespace snap::drawing {
 
@@ -66,6 +71,78 @@ void animateOrSetMeshColors(Layer& layer, const MeshColors& target, const Attrib
         }
         layer.setNeedsDisplay();
     }
+}
+
+// The names of `blendMode`, as valdi_glass::BlendMode has them; a mask is `destinationIn`.
+std::optional<valdi_glass::BlendMode> blendModeFromName(std::string_view name) {
+    using valdi_glass::BlendMode;
+    static constexpr std::pair<std::string_view, BlendMode> kNames[] = {
+        {"normal", BlendMode::Normal},
+        {"multiply", BlendMode::Multiply},
+        {"screen", BlendMode::Screen},
+        {"overlay", BlendMode::Overlay},
+        {"darken", BlendMode::Darken},
+        {"lighten", BlendMode::Lighten},
+        {"colorDodge", BlendMode::ColorDodge},
+        {"colorBurn", BlendMode::ColorBurn},
+        {"softLight", BlendMode::SoftLight},
+        {"hardLight", BlendMode::HardLight},
+        {"difference", BlendMode::Difference},
+        {"exclusion", BlendMode::Exclusion},
+        {"hue", BlendMode::Hue},
+        {"saturation", BlendMode::Saturation},
+        {"color", BlendMode::Color},
+        {"luminosity", BlendMode::Luminosity},
+        {"sourceAtop", BlendMode::SourceAtop},
+        {"destinationOver", BlendMode::DestinationOver},
+        {"destinationOut", BlendMode::DestinationOut},
+        {"destinationIn", BlendMode::DestinationIn},
+        {"plusDarker", BlendMode::PlusDarker},
+        {"plusLighter", BlendMode::PlusLighter},
+    };
+    for (const auto& [known, mode] : kNames) {
+        if (known == name) return mode;
+    }
+    return std::nullopt;
+}
+
+// From an array of numbers, or from the bytes of doubles that a native tree hands over.
+std::optional<std::array<double, 20>> twentyNumbers(const Valdi::Value& value) {
+    std::array<double, 20> numbers;
+    if (const auto* array = value.getArray(); array != nullptr && array->size() == numbers.size()) {
+        for (size_t i = 0; i < numbers.size(); ++i) numbers[i] = (*array)[i].toDouble();
+        return numbers;
+    }
+    if (const auto typed = value.getTypedArrayRef(); typed != nullptr && typed->getBuffer().size() == sizeof(numbers)) {
+        std::memcpy(numbers.data(), typed->getBuffer().data(), sizeof(numbers));
+        return numbers;
+    }
+    return std::nullopt;
+}
+
+constexpr std::array<float, 20> kSameColors = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0};
+
+// Inside an animation the colors turn from what they are to what `target` makes of them. `recolors` is what
+// holds once they have.
+void animateOrSetRecolor(Layer& layer, const std::array<float, 20>& target, bool recolors, const AttributeContext& ctx) {
+    auto& opt = layer.optical();
+    const auto from = opt.recolors ? opt.recolor : kSameColors;
+    const auto key = STRING_LITERAL("colorMatrix");
+    const auto set = [recolors](Layer& v, const std::array<float, 20>& matrix, bool arrived) {
+        v.optical().recolor = matrix;
+        v.optical().recolors = recolors || !arrived;
+        v.setNeedsDisplay();
+    };
+    if (ctx.animator == nullptr || from == target) {
+        layer.removeAnimation(key);
+        set(layer, target, true);
+        return;
+    }
+    ctx.animator->createAndAppendAnimation(layer, key, 0.002, [set, from, target](Layer& v, double ratio) {
+        std::array<float, 20> now;
+        for (size_t i = 0; i < now.size(); ++i) now[i] = from[i] + (target[i] - from[i]) * static_cast<float>(ratio);
+        set(v, now, ratio >= 1.0);
+    });
 }
 
 // The named material tiers of the `glassMaterial` attribute.
@@ -251,6 +328,16 @@ void bindAnimatedFloat(Valdi::AttributesBindingContext& binder,
     bindFloatWith(animateOrSetFloat, binder, name, member, request);
 }
 
+// The blur of a glass: animated, and never past what it goes to.
+void bindAnimatedBlur(Valdi::AttributesBindingContext& binder, const char* name) {
+    bindFloatWith(
+        [](Layer& layer, const char* key, float SkipOpticalState::*member, float value, const AttributeContext& ctx) {
+            layer.optical().most_blur_lod = std::max(layer.optical().drawn_blur_lod(), value);
+            animateOrSetFloat(layer, key, member, value, ctx);
+        },
+        binder, name, &SkipOpticalState::blur_lod, &SkipOpticalRequests::glass_blur_radius);
+}
+
 } // namespace
 
 // ============================================================================
@@ -345,7 +432,7 @@ ExternalTextureLayer::ExternalTextureLayer(const Ref<Resources>& resources) : La
 
 static void bindLiquidGlassOpticalProps(Valdi::AttributesBindingContext& binder) {
     // A plain layer that sets a blur radius is a liquid glass.
-    bindAnimatedFloat(binder, "glassBlurRadius", &SkipOpticalState::blur_lod, &SkipOpticalRequests::glass_blur_radius);
+    bindAnimatedBlur(binder, "glassBlurRadius");
     bindAnimatedFloat(binder, "bevelWidth", &SkipOpticalState::bevel_width);
     bindAnimatedFloat(binder, "refractStrength", &SkipOpticalState::refract_strength);
     bindAnimatedFloat(binder, "rimIntensity", &SkipOpticalState::rim_intensity);
@@ -659,6 +746,55 @@ void bindSkipBaseOpticalAttributes(LayerClass& baseLayerClass, Valdi::Attributes
             }));
 
     bindAnimatedFloat(binder, "contentBlur", &SkipOpticalState::content_blur);
+
+    binder.bindStringAttribute(
+        STRING_LITERAL("blendMode"),
+        false,
+        makeStringAttribute(
+            [](const Valdi::Ref<Layer>& view, const Valdi::StringBox& name, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                const auto mode = blendModeFromName(name.toStringView());
+                if (!mode) return Valdi::Error("blendMode has no such mode");
+                view->optical().blend_mode = *mode;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().blend_mode = valdi_glass::BlendMode::Normal;
+                view->setNeedsDisplay();
+            }));
+
+    binder.bindBooleanAttribute(
+        STRING_LITERAL("isolated"),
+        false,
+        makeBooleanAttribute(
+            [](const Valdi::Ref<Layer>& view, const bool& v, const AttributeContext&) -> Valdi::Result<Valdi::Void> {
+                view->optical().isolated = v;
+                view->setNeedsDisplay();
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext&) {
+                view->optical().isolated = false;
+                view->setNeedsDisplay();
+            }));
+
+    // Four rows, of what red, green, blue and alpha become, each of r, g, b, a and one more to add.
+    binder.bindUntypedAttribute(
+        STRING_LITERAL("colorMatrix"),
+        false,
+        makeUntypedAttribute(
+            [](const Valdi::Ref<Layer>& view, const Valdi::Value& v, const AttributeContext& ctx) -> Valdi::Result<Valdi::Void> {
+                const auto rows = twentyNumbers(v);
+                if (!rows) return Valdi::Error("colorMatrix takes twenty numbers");
+                std::array<float, 20> target;
+                for (size_t row = 0; row < 4; ++row) {
+                    for (size_t column = 0; column < 5; ++column) target[column * 4 + row] = static_cast<float>((*rows)[row * 5 + column]);
+                }
+                animateOrSetRecolor(*view, target, true, ctx);
+                return Valdi::Void();
+            },
+            [](const Valdi::Ref<Layer>& view, const AttributeContext& ctx) {
+                animateOrSetRecolor(*view, kSameColors, false, ctx);
+            }));
 
     binder.bindBooleanAttribute(
         STRING_LITERAL("innerShadow"),

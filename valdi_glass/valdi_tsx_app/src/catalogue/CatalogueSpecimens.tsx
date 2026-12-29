@@ -15,6 +15,8 @@ import {
   GLASS_DEFERRED_SPECIMEN_HEIGHT,
   GLASS_OVERLAY_SPECIMEN_HEIGHT,
   GLASS_SELECT_HOST_SPECIMEN_HEIGHT,
+  GLASS_DISCLOSURE_SPECIMEN_HEIGHT,
+  GlassDisclosureSpecimen,
   GlassDeferredSpecimen,
   GLASS_MENU_HOST_SPECIMEN_HEIGHT,
   GlassMenuHostSpecimen,
@@ -117,6 +119,8 @@ import {
   GLASS_FOCUS_RING_SPECIMEN_HEIGHT,
   GLASS_PAGER_SPECIMEN_HEIGHT,
   GLASS_TAB_BAR_SPECIMEN_HEIGHT,
+  GLASS_FLUID_SHELL_WALL_SPECIMEN_HEIGHT,
+  GlassFluidShellWallSpecimen,
   GlassFocusRingSpecimen,
   GlassPagerSpecimen,
   GlassTabBarSpecimen,
@@ -132,6 +136,8 @@ import {
   OpticalViewSpecimen,
   VARIABLE_BLUR_SPECIMEN_HEIGHT,
   VariableBlurSpecimen,
+  GLASS_EDGE_FADE_SCRIM_SPECIMEN_HEIGHT,
+  GlassEdgeFadeScrimSpecimen,
 } from './specimens/SurfaceSpecimens';
 
 /** The live specimen of a component: what the catalogue page shows under the component's entry. */
@@ -180,6 +186,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: true,
     render: () => {
       <VariableBlurSpecimen />;
+    },
+  },
+  GlassEdgeFadeScrim: {
+    height: GLASS_EDGE_FADE_SCRIM_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassEdgeFadeScrimSpecimen />;
     },
   },
   MeshGradient: {
@@ -463,6 +476,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
       <GlassPickUpSpecimen />;
     },
   },
+  GlassFluidShellWall: {
+    height: GLASS_FLUID_SHELL_WALL_SPECIMEN_HEIGHT,
+    onWallpaper: true,
+    render: () => {
+      <GlassFluidShellWallSpecimen />;
+    },
+  },
   GlassFocusRing: {
     height: GLASS_FOCUS_RING_SPECIMEN_HEIGHT,
     onWallpaper: false,
@@ -587,6 +607,13 @@ export const SPECIMENS: Record<ComponentName, Specimen> = {
     onWallpaper: false,
     render: () => {
       <GlassSelectHostSpecimen />;
+    },
+  },
+  GlassDisclosure: {
+    height: GLASS_DISCLOSURE_SPECIMEN_HEIGHT,
+    onWallpaper: false,
+    render: () => {
+      <GlassDisclosureSpecimen />;
     },
   },
   GlassDeferred: {

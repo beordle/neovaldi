@@ -58,4 +58,17 @@ public:
         if (localMatrix) s->_localMatrix = *localMatrix;
         return s;
     }
+
+    // Around a point, clockwise from the right.
+    static sk_sp<SkShader> MakeSweep(SkScalar cx,
+                                     SkScalar cy,
+                                     const SkColor colors[],
+                                     const SkScalar pos[],
+                                     int count,
+                                     uint32_t flags = 0,
+                                     const SkMatrix* localMatrix = nullptr) {
+        auto s = MakeRadial({cx, cy}, 1.0f, colors, pos, count, SkTileMode::kClamp, flags, localMatrix);
+        if (s->_kind == SkShader::Kind::RadialGradient) s->_kind = SkShader::Kind::SweepGradient;
+        return s;
+    }
 };

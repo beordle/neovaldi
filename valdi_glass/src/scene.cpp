@@ -24,6 +24,20 @@ Vec4 hex_to_linear(uint32_t rgb_hex, float a) {
     return srgb_to_linear(r, g, b, a);
 }
 
+namespace {
+
+float srgb_encode(float c) {
+    c = std::max(c, 0.0f);
+    return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+}
+
+} // namespace
+
+Vec4 GlassScene::clear_layer_color() const {
+    if (color_model != ColorModel::Display) return clear_color;
+    return {srgb_encode(clear_color.r), srgb_encode(clear_color.g), srgb_encode(clear_color.b), clear_color.a};
+}
+
 void GlassScene::reset(float w, float h, float scale, Vec4 clear) {
     viewport_w = w;
     viewport_h = h;
@@ -260,6 +274,11 @@ void GlassScene::push_glass_fg(uint32_t glass_offset, uint32_t glass_count) {
     }
 }
 
+void GlassScene::push_glass_edge(const GlassInstance& g) {
+    glasses.push_back(g);
+    push_glass_fg(static_cast<uint32_t>(glasses.size() - 1));
+}
+
 void GlassScene::push_variable_blur(const VariableBlurInstance& vb) {
     uint32_t idx = static_cast<uint32_t>(var_blurs.size());
     var_blurs.push_back(vb);
@@ -293,9 +312,34 @@ void GlassScene::push_effect(const EffectInstance& e, const std::array<uint32_t,
     append_batch(*this, BatchKind::Effect, idx, resolve_batch_layer(*this, BatchKind::Effect), 0, images[0], images[1]);
 }
 
-void GlassScene::begin_group(float opacity, float blur) {
-    group_looks.push_back({std::clamp(opacity, 0.0f, 1.0f), std::max(blur, 0.0f)});
+bool GlassScene::begin_group(GroupLook look) {
+    look.parent = open_group;
+    look.level = open_group == 0 ? 0u : group_look(open_group).level + 1u;
+    const bool is_mask = look.blend == static_cast<uint32_t>(BlendMode::DestinationIn);
+    if (look.level >= kMaxGroupLevels || (is_mask && open_group == 0)) return false;
+    look.opacity = std::clamp(look.opacity, 0.0f, 1.0f);
+    look.blur = std::max(look.blur, 0.0f);
+    group_looks.push_back(look);
     open_group = static_cast<uint32_t>(group_looks.size());
+    return true;
+}
+
+bool GlassScene::begin_group(float opacity, float blur) {
+    GroupLook look = kPlainGroupLook;
+    look.opacity = opacity;
+    look.blur = blur;
+    return begin_group(look);
+}
+
+float GlassScene::group_opacity(uint32_t group) const {
+    float opacity = 1.0f;
+    for (; group != 0; group = group_look(group).parent) opacity *= group_look(group).opacity;
+    return opacity;
+}
+
+uint32_t GlassScene::group_at(uint32_t group, uint32_t level) const {
+    while (group != 0 && group_look(group).level > level) group = group_look(group).parent;
+    return group != 0 && group_look(group).level == level ? group : 0u;
 }
 
 void GlassScene::dissolve_groups(bool all) {
@@ -375,25 +419,42 @@ void GlassScene::dissolve_groups(bool all) {
         }
     };
 
-    for (size_t first = 0; first < batches.size();) {
-        const uint32_t group = batches[first].group;
-        size_t end = first + 1;
-        if (group == 0) {
+    if (all) {
+        for (DrawBatch& b : batches) {
+            bool shows = true;
+            for (uint32_t g = b.group; g != 0; g = group_look(g).parent) {
+                const auto blend = static_cast<BlendMode>(group_look(g).blend);
+                shows = shows && blend != BlendMode::DestinationIn && blend != BlendMode::DestinationOut;
+            }
+            fade(b, shows ? group_opacity(b.group) : 0.0f);
+            b.group = 0;
+        }
+        return;
+    }
+    // The innermost first: a group that is left with nothing but instances can go in its turn.
+    for (uint32_t level = kMaxGroupLevels; level-- > 0;) {
+        for (size_t first = 0; first < batches.size();) {
+            const uint32_t group = group_at(batches[first].group, level);
+            size_t end = first + 1;
+            if (group == 0) {
+                first = end;
+                continue;
+            }
+            while (end < batches.size() && group_at(batches[end].group, level) == group && batches[end].layer == batches[first].layer) ++end;
+            const GroupLook look = group_look(group);
+            bool keep = !is_only_faded(look);
+            for (size_t bi = first; bi < end; ++bi) keep = keep || batches[bi].group != group;
+            if (!keep && look.opacity < 1.0f) {
+                drawn.clear();
+                for (size_t bi = first; bi < end; ++bi) collect(batches[bi]);
+                keep = lies_over_itself();
+            }
+            for (size_t bi = first; bi < end && !keep; ++bi) {
+                fade(batches[bi], look.opacity);
+                batches[bi].group = look.parent;
+            }
             first = end;
-            continue;
         }
-        while (end < batches.size() && batches[end].group == group && batches[end].layer == batches[first].layer) ++end;
-        bool keep = !all && group_blur(group) > 0.0f;
-        if (!all && !keep) {
-            drawn.clear();
-            for (size_t bi = first; bi < end; ++bi) collect(batches[bi]);
-            keep = lies_over_itself();
-        }
-        for (size_t bi = first; bi < end && !keep; ++bi) {
-            fade(batches[bi], group_opacity(group));
-            batches[bi].group = 0;
-        }
-        first = end;
     }
 }
 
@@ -605,12 +666,23 @@ namespace {
 // How a batch fades with the ones beside it. The number of a group is only its place in the scene.
 // A run of batches is told apart from two of them by the counts hashed with each.
 void hash_group(ContentHasher& h, const GlassScene& scene, const DrawBatch& b) {
-    h.value(b.group == 0 ? -1.0f : scene.group_opacity(b.group));
-    h.value(scene.group_blur(b.group));
-    h.value(&b != scene.batches.data() && (&b)[-1].group == b.group);
+    const uint32_t before = &b != scene.batches.data() ? (&b)[-1].group : 0u;
+    for (uint32_t group = b.group; group != 0; group = scene.group_look(group).parent) {
+        GroupLook look = scene.group_look(group);
+        look.parent = 0;
+        h.value(look);
+        h.value(scene.group_at(before, look.level) == group);
+    }
+    h.value(b.group == 0);
 }
 
 } // namespace
+
+uint64_t GlassScene::group_hash(uint32_t index) const {
+    ContentHasher h;
+    hash_group(h, *this, batches[index]);
+    return h.state;
+}
 
 uint64_t GlassScene::content_hash() const {
     ContentHasher h;
@@ -620,6 +692,7 @@ uint64_t GlassScene::content_hash() const {
     h.value(pointer_x);
     h.value(pointer_y);
     h.value(clear_color);
+    h.value(static_cast<uint32_t>(color_model));
     h.array(clips);
     h.array(shadows);
     h.array(quads);
@@ -654,6 +727,7 @@ uint64_t GlassScene::background_hash() const {
     // The pointer is left out: no shader that draws into the background reads it, and hashing it
     // threw the cached wallpaper away on every hover.
     h.value(clear_color);
+    h.value(static_cast<uint32_t>(color_model));
 
     // An instance is hashed with the clips it is drawn through in place of its clip id.
     auto hash_range = [&h, this](const auto& instances, const DrawBatch& b) {
@@ -781,7 +855,7 @@ bool in_rounded_rect(float x, float y, float rx, float ry, float rw, float rh, f
 }
 
 // The body of a glass over a backdrop of one colour, as glass_interior_fs draws it: the backdrop
-// through the vibrancy matrix, under the tint, with the sheen that fades down the glass. A blurred
+// through the vibrancy matrix, under the tint, with the sheen that fades down any but a liquid one. A blurred
 // backdrop of one colour is that colour; what else lies under the glass (content, another glass's
 // rim) is not known here, nor are the bevel, the rim light and the grain.
 Rgb glass_body_color(const GlassInstance& g, Rgb bg, float v) {
@@ -790,6 +864,14 @@ Rgb glass_body_color(const GlassInstance& g, Rgb bg, float v) {
     const float sat = g.saturation * 1.06f + (std::max(std::min(g.saturation, 1.12f), g.saturation * 0.90f) - g.saturation * 1.06f) * bright;
     const float lift = (g.vibrancy_lift + 0.014f) + (g.vibrancy_lift * 0.55f - (g.vibrancy_lift + 0.014f)) * bright;
     const auto vibrant = [&](float c) { return std::max(luma + (c - luma) * sat + lift, -0.75f); };
+    if (((g.flags >> kGlassProfileShift) & kGlassProfileMask) == static_cast<uint32_t>(GlassProfile::Liquid)) {
+        // liquid_body
+        const auto channel = [&](float c, float tint) {
+            const float through = srgb_encode(std::max(luma + (c - luma) * g.saturation + g.vibrancy_lift, 0.0f));
+            return srgb_to_linear(through + (srgb_encode(tint) - through) * g.tint_a, 0.0f, 0.0f).r;
+        };
+        return {channel(bg.r, g.tint_r), channel(bg.g, g.tint_g), channel(bg.b, g.tint_b)};
+    }
     const Rgb through{vibrant(bg.r), vibrant(bg.g), vibrant(bg.b)};
     Rgb c = mix(through, {g.tint_r, g.tint_g, g.tint_b}, g.tint_a);
     const float inv = 1.0f - std::clamp(v, 0.0f, 1.0f);
@@ -811,8 +893,26 @@ float present_channel(float c) {
         const float over = c - kKnee;
         c = kKnee + (over / (1.0f + over * 2.2f)) * 0.24f;
     }
-    const float srgb = c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
-    return std::clamp(srgb, 0.0f, 1.0f);
+    return std::clamp(srgb_encode(c), 0.0f, 1.0f);
+}
+
+// `over` drawn over `under` with this much of it covering, both in linear light.
+Rgb blend(ColorModel model, Rgb under, Rgb over, float part) {
+    if (model != ColorModel::Display) return mix(under, over, part);
+    const auto channel = [part](float a, float b) {
+        const float ea = srgb_encode(a);
+        return srgb_to_linear(ea + (srgb_encode(b) - ea) * part, 0.0f, 0.0f).r;
+    };
+    return {channel(under.r, over.r), channel(under.g, over.g), channel(under.b, over.b)};
+}
+
+// A colour of linear light as an sRGB surface shows it.
+Rgb presented(ColorModel model, Rgb c) {
+    if (model != ColorModel::Display) return {present_channel(c.r), present_channel(c.g), present_channel(c.b)};
+    // present_display_srgb_fs: from Display P3.
+    const auto shown = [](float v) { return std::clamp(srgb_encode(v), 0.0f, 1.0f); };
+    return {shown(1.2249401763f * c.r - 0.2249401763f * c.g), shown(-0.0420569547f * c.r + 1.0420569547f * c.g),
+            shown(-0.0196375546f * c.r - 0.0786360456f * c.g + 1.0982736001f * c.b)};
 }
 
 } // namespace
@@ -864,7 +964,7 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
                     for (int i = 0; i < kSamples; ++i) {
                         if (!within(i, clip) || !in_rounded_rect(at(i), y, q.x, q.y, q.w, q.h, q.radius)) continue;
                         const Vec4 c = plain_quad_color(q, (at(i) - q.x) / q.w, (y - q.y) / q.h);
-                        colors[i] = mix(colors[i], {c.r, c.g, c.b}, std::clamp(c.a, 0.0f, 1.0f) * group_opacity(b.group));
+                        colors[i] = blend(color_model, colors[i], {c.r, c.g, c.b}, std::clamp(c.a, 0.0f, 1.0f) * group_opacity(b.group));
                     }
                 }
             } else if (b.kind == BatchKind::GlassBg) {
@@ -890,9 +990,10 @@ SurfaceEdgeColors GlassScene::edge_colors() const {
 
         Vec4 mean{0.0f, 0.0f, 0.0f, 1.0f};
         for (const Rgb& c : colors) {
-            mean.r += present_channel(c.r) / kSamples;
-            mean.g += present_channel(c.g) / kSamples;
-            mean.b += present_channel(c.b) / kSamples;
+            const Rgb shown = presented(color_model, c);
+            mean.r += shown.r / kSamples;
+            mean.g += shown.g / kSamples;
+            mean.b += shown.b / kSamples;
         }
         return mean;
     };

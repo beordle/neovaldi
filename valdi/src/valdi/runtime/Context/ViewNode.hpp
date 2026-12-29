@@ -219,22 +219,21 @@ public:
     /**
      * Given a position in this ViewNode's coordinate space,
      * returns the position as it visually appears in its parent,
-     * taking in account LTR or RTL direction, translations, scales and scroll offsets.
+     * taking in account LTR or RTL direction, translations, scales, rotations and scroll offsets.
      */
     Point convertSelfVisualToParentVisual(const Point& directionDependentVisual) const;
 
     /**
      * Given a position in the ViewNode's parent coordinate space,
      * returns the same position in the current ViewNode's coordinate space,
-     * taking in account LTR or RTL direction, translations, scales and scroll offsets.
+     * taking in account LTR or RTL direction, translations, scales, rotations and scroll offsets.
      */
     Point convertParentVisualToSelfVisual(const Point& directionDependentVisual) const;
 
     /**
      * Given a position in this ViewNode's coordinate space,
      * returns the visual position as it visually appears from the root,
-     * taking in account LTR or RTL direction, translations, scales and scroll offsets.
-     * Rotation is not known to the ViewNode and is left out.
+     * taking in account LTR or RTL direction, translations, scales, rotations and scroll offsets.
      */
     Point convertSelfVisualToRootVisual(const Point& directionDependentVisual) const;
 
@@ -606,6 +605,8 @@ public:
 
     void setScaleX(float scaleX);
     void setScaleY(float scaleY);
+    /** In radians, about the centre of the frame, as the scales are. */
+    void setRotation(float rotation);
 
     void setEstimatedWidth(float estimatedWidth);
     void setEstimatedHeight(float estimatedHeight);
@@ -635,6 +636,11 @@ public:
     bool parentManagesChildFrames() const;
 
     Frame computeVisualFrameInRoot() const;
+
+    /**
+     * The frame, in the space of the parent, that holds all this node shows with its translation, scales and rotation.
+     */
+    Frame calculateSelfViewport() const;
 
     void ensureFrameIsVisibleWithinParentScrolls(ViewTransactionScope& viewTransactionScope, bool animated) const;
     void ensureFrameIsVisibleWithinParentScrolls(ViewTransactionScope& viewTransactionScope,
@@ -679,6 +685,7 @@ private:
     ViewNodeTranslation _translationY;
     float _scaleX = 1.0f;
     float _scaleY = 1.0f;
+    float _rotation = 0.0f;
     std::unique_ptr<ViewNodeScrollState> _scrollState;
     std::unique_ptr<ViewNodeAccessibilityState> _accessibilityState;
     std::unique_ptr<ViewNodeChildrenIndexer> _childrenIndexer;
@@ -793,7 +800,10 @@ private:
                     const Frame& frame,
                     bool notifyAssetHandler) const;
 
-    Frame calculateSelfViewport() const;
+    Frame calculateScaledFrame() const;
+    // Takes in account that a node counts its angle the other way around from right to left.
+    float getDirectionDependentRotation() const;
+    bool isScaledOrRotated() const;
     inline bool isInScrollMode() const;
 
     Size measureExternal(float width, MeasureMode widthMode, float height, MeasureMode heightMode);

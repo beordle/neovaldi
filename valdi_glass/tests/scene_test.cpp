@@ -332,6 +332,40 @@ TEST(GlassSceneEdgeColors, AScrimOverTheWholeSurfaceCounts) {
     expectSrgb(scene.edge_colors().bottom, 137.0f, 137.0f, 137.0f);
 }
 
+// An app's scene is in Display P3 and blends the values a display is sent: half black over a grey
+// halves its value, a white is a full white, and a colour is told to the page in sRGB.
+TEST(GlassSceneEdgeColors, ADisplaySceneBlendsWhatIsShown) {
+    GlassScene scene = emptyScene();
+    scene.color_model = ColorModel::Display;
+    scene.push_mesh_gradient(flatWallpaper(scene, hex_to_linear(0x808080)));
+    scene.active_layer = CompositorLayer::Overlay;
+    scene.push_quad(plainQuad(0.0f, 0.0f, 400.0f, 800.0f, {0.0f, 0.0f, 0.0f, 0.5f}));
+    expectSrgb(scene.edge_colors().top, 64.0f, 64.0f, 64.0f);
+
+    GlassScene white = emptyScene();
+    white.color_model = ColorModel::Display;
+    white.push_mesh_gradient(flatWallpaper(white, {1.0f, 1.0f, 1.0f, 1.0f}));
+    expectSrgb(white.edge_colors().top, 255.0f, 255.0f, 255.0f);
+
+    GlassScene red = emptyScene();
+    red.color_model = ColorModel::Display;
+    red.push_mesh_gradient(flatWallpaper(red, hex_to_linear(0xEA3323)));
+    expectSrgb(red.edge_colors().top, 255.0f, 0.0f, 0.0f);
+}
+
+// What its layers start from is encoded too, and the two models are never taken for one another.
+TEST(GlassScene, TheColourModelReachesTheClearColourAndTheHashes) {
+    GlassScene scene = emptyScene();
+    scene.clear_color = {0.2158605f, 0.2158605f, 0.2158605f, 1.0f};
+    const uint64_t light = scene.content_hash();
+    const uint64_t lightBackground = scene.background_hash();
+    EXPECT_FLOAT_EQ(scene.clear_layer_color().r, 0.2158605f);
+    scene.color_model = ColorModel::Display;
+    EXPECT_NEAR(scene.clear_layer_color().r, 128.0f / 255.0f, 0.001f);
+    EXPECT_NE(scene.content_hash(), light);
+    EXPECT_NE(scene.background_hash(), lightBackground);
+}
+
 // What is clipped away from an edge does not change the colour beside the surface.
 TEST(GlassSceneEdgeColors, WhatIsClippedAwayDoesNotCount) {
     GlassScene scene = emptyScene();
@@ -369,10 +403,9 @@ TEST(GlassSceneEdgeColors, AGlassOverAnEdgeShowsItsTintedBody) {
     const SurfaceEdgeColors edges = scene.edge_colors();
     // Linear 0.04 is sRGB 56.
     expectSrgb(edges.top, 56.0f, 56.0f, 56.0f);
-    // The saturation of a dark backdrop is times 1.06 and its lift 0.014: a grey stays grey, at
-    // 0.054; under the tint 0.054 * 0.2 + 0.9 * 0.8 = 0.7308, which is sRGB 222. The sheen is
-    // nothing this far down the glass. The sheet covers fourteen of the sixteen places.
-    const float mean = (14.0f * 222.06f + 2.0f * 56.0f) / 16.0f;
+    // The tint of a liquid glass is laid over it in display values: 0.9 is sRGB 243.4, so
+    // 56.4 * 0.2 + 243.4 * 0.8 = 206. The sheet covers fourteen of the sixteen places.
+    const float mean = (14.0f * 206.0f + 2.0f * 56.0f) / 16.0f;
     expectSrgb(edges.bottom, mean, mean, mean);
 }
 
@@ -722,12 +755,12 @@ TEST(BlurKernels, ShaderHasTheShapeThePlannerCountedWith) {
     EXPECT_EQ(largest(tap_list, R"([( ]-?([0-9.]+)[,)])"), FramePlanner::kBlurUpFarTap);
 
     // How far glass refracts for each unit of refract_strength (FramePlanner::backdrop_read_pad).
-    const std::string glass = body("glass_bg_fs");
+    const std::string glass = body("glass_body");
     ASSERT_FALSE(glass.empty());
     EXPECT_NE(glass.find("let r_str = g.refract_strength * refract_scale * (1.0 + 0.22 * press_pulse);"), std::string::npos);
     EXPECT_NE(glass.find("let refract_scale = select(1.0, 0.35, is_nested_flag);"), std::string::npos);
     EXPECT_NE(glass.find("let disp_out = bend_outer * r_str * 1.15;"), std::string::npos);
-    EXPECT_NE(glass.find("let disp_in = bend_inner * r_str * 0.55;"), std::string::npos);
+    EXPECT_NE(glass.find("let disp_in = bend_inner * r_str * select(0.55, 1.15, liquid && !is_lens);"), std::string::npos);
     EXPECT_NE(glass.find("let disp = select(0.08, 0.055, profile_mode == GLASS_PROFILE_CRYSTAL) * bend_outer * refract_scale;"), std::string::npos);
     EXPECT_DOUBLE_EQ(FramePlanner::kGlassRefractReachPerStrength, 1.22 * 1.15 * 1.08);
     const std::string jfa = body("jfa_comp_fs");
@@ -1040,6 +1073,70 @@ TEST(SceneGroups, ABlurredGroupStaysAGroup) {
     EXPECT_EQ(1u, scene.batches.at(0).group);
     scene.group_looks[0].blur = 2.0f;
     EXPECT_NE(blurred, scene.content_hash());
+}
+
+// A group knows the one it is in: fading takes both, and ending it goes back.
+TEST(SceneGroups, AreInOneAnother) {
+    GlassScene scene;
+    scene.reset(400, 800, 2);
+    QuadInstance q{};
+    q.w = q.h = 20;
+    q.fill_a = q.fill2_a = 1.0f;
+    ASSERT_TRUE(scene.begin_group(0.5f));
+    scene.push_quad(q);
+    ASSERT_TRUE(scene.begin_group(0.5f));
+    EXPECT_FLOAT_EQ(0.25f, scene.open_group_opacity());
+    scene.push_quad(q);
+    scene.end_group();
+    EXPECT_EQ(1u, scene.open_group);
+    scene.push_quad(q);
+    scene.end_group();
+    EXPECT_EQ(0u, scene.open_group);
+    ASSERT_EQ(3u, scene.batches.size());
+    EXPECT_EQ(2u, scene.batches[1].group);
+    EXPECT_EQ(1u, scene.group_at(2, 0));
+    EXPECT_EQ(0u, scene.group_at(1, 1));
+
+    // The inner one is one thing alone, so it needs no picture; the outer one lies over itself.
+    scene.dissolve_groups();
+    EXPECT_EQ(1u, scene.batches[1].group);
+    EXPECT_FLOAT_EQ(0.5f, scene.quads[1].fill_a);
+    EXPECT_FLOAT_EQ(1.0f, scene.quads[0].fill_a);
+}
+
+TEST(SceneGroups, GoOnlySoDeepAndAMaskIsInOne) {
+    GlassScene scene;
+    scene.reset(400, 800, 2);
+    GroupLook mask = kPlainGroupLook;
+    mask.blend = static_cast<uint32_t>(BlendMode::DestinationIn);
+    EXPECT_FALSE(scene.begin_group(mask));
+    EXPECT_EQ(0u, scene.open_group);
+    for (uint32_t i = 0; i < kMaxGroupLevels; ++i) EXPECT_TRUE(scene.begin_group(0.9f));
+    EXPECT_FALSE(scene.begin_group(0.9f));
+    EXPECT_EQ(kMaxGroupLevels, scene.open_group);
+}
+
+// Where no picture can be made of a group, what a mask is made of is not to be seen.
+TEST(SceneGroups, WithoutPicturesAMaskShowsNothingOfItself) {
+    GlassScene scene;
+    scene.reset(400, 800, 2);
+    QuadInstance q{};
+    q.w = q.h = 20;
+    q.fill_a = q.fill2_a = 1.0f;
+    scene.begin_group(1.0f);
+    scene.push_quad(q);
+    GroupLook mask = kPlainGroupLook;
+    mask.blend = static_cast<uint32_t>(BlendMode::DestinationIn);
+    scene.begin_group(mask);
+    scene.push_quad(q);
+    scene.end_group();
+    scene.end_group();
+    scene.dissolve_groups();
+    EXPECT_EQ(1u, scene.batches[0].group);
+    EXPECT_EQ(2u, scene.batches[1].group);
+    scene.dissolve_groups(/*all=*/true);
+    EXPECT_FLOAT_EQ(1.0f, scene.quads[0].fill_a);
+    EXPECT_FLOAT_EQ(0.0f, scene.quads[1].fill_a);
 }
 
 // A glyph that takes its colour from the backdrop cannot be drawn apart from it.

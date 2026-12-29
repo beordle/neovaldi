@@ -28,7 +28,8 @@ function makeCanvas(width, height) {
 // per em, or null when the browser has no colour glyph for it.
 //
 //   { width, height,   the picture's size in pixels, cropped to its ink
-//     data,            Uint8ClampedArray of width * height * 4: sRGB RGBA with straight alpha,
+//     data,            Uint8ClampedArray of width * height * 4: RGBA with straight alpha, in the
+//                      colour space that colorSpace() names when the first emoji is drawn,
 //                      rows top to bottom, which is what getImageData gives and what the
 //                      engine's colour atlas holds
 //     advance,         how far the pen moves, in pixels (measureText().width)
@@ -38,7 +39,7 @@ function makeCanvas(width, height) {
 // Null means "treat it as text": nothing was drawn (no font has it), or it was drawn in the fill
 // colour, which is what a missing-glyph box and a text-style glyph (a © from a text font) are.
 // A colour glyph ignores the fill, so the cluster is drawn with two fills and compared.
-export function createEmojiRasterizer({ fontFamily = EMOJI_FONT_FAMILY } = {}) {
+export function createEmojiRasterizer({ fontFamily = EMOJI_FONT_FAMILY, colorSpace = () => 'srgb' } = {}) {
   let canvas = null;
   let ctx = null;
 
@@ -46,7 +47,7 @@ export function createEmojiRasterizer({ fontFamily = EMOJI_FONT_FAMILY } = {}) {
   function context(width, height) {
     if (!canvas) {
       canvas = makeCanvas(Math.max(width, 128), Math.max(height, 128));
-      ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: colorSpace() });
     } else if (canvas.width < width || canvas.height < height) {
       canvas.width = Math.max(canvas.width, width);
       canvas.height = Math.max(canvas.height, height);

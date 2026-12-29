@@ -14,9 +14,11 @@ public:
         std::vector<SkPoint> points;
         SkRect bounds = SkRect::MakeEmpty();
         // The glyph atlas's entries for `glyphs`, good while its eviction_epoch() is
-        // cachedAtlasEpoch (which is never 0) and the run is drawn at cachedRasterScale.
+        // cachedAtlasEpoch (which is never 0) and the run is drawn at cachedRasterScale, beginning
+        // cachedPhase quarters after the edge of a pixel.
         mutable uint64_t cachedAtlasEpoch = 0;
         mutable float cachedRasterScale = 1.0f;
+        mutable uint32_t cachedPhase = 0;
         mutable std::vector<const void*> cachedGlyphEntries;
     };
 

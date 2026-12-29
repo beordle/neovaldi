@@ -12,7 +12,7 @@ const CARD = [330, 214];
 const BUTTON = [150, 92];
 const NAMES = { cotton: '棉纸', ink: '墨', ceramic: '陶瓷', metal: '金属', rubber: '软胶', leather: '皮革', velvet: '丝绒', foil: '镭射箔' };
 
-const font = readFileSync(new URL('../../web/fonts/NotoSansSC-UI.otf', import.meta.url)).toString('base64');
+const font = readFileSync(new URL('./NotoSansSC-UI.otf', import.meta.url)).toString('base64');
 const browser = await launchBrowser();
 const page = await browser.newPage();
 const marks = await page.evaluate(

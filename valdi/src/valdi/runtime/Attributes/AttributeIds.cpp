@@ -39,6 +39,7 @@ AttributeIds::AttributeIds() {
     registerDefaultAttribute(DefaultAttributeAccessibilityId, "accessibilityId");
     registerDefaultAttribute(DefaultAttributeScaleX, "scaleX");
     registerDefaultAttribute(DefaultAttributeScaleY, "scaleY");
+    registerDefaultAttribute(DefaultAttributeRotation, "rotation");
     registerDefaultAttribute(DefaultAttributeColorPaletteName, "colorPaletteName");
 }
 

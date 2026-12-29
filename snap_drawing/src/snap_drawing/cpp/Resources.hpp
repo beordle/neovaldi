@@ -42,6 +42,11 @@ public:
     Scalar getDisplayScale() const;
     void setDisplayScale(Scalar displayScale);
 
+    // How many of the display scale's pixels a pixel of the screen shows, in each direction: more than
+    // one where everything is drawn finer than the screen is.
+    Scalar getPixelsPerScreenPixel() const;
+    void setPixelsPerScreenPixel(Scalar pixels);
+
     Scalar getDynamicTypeScale() const;
     void setDynamicTypeScale(Scalar dynamicTypeScale);
 
@@ -51,6 +56,7 @@ private:
     Ref<FontManager> _fontManager;
     bool _respectDynamicType;
     Scalar _displayScale;
+    Scalar _pixelsPerScreenPixel = 1.0f;
     Scalar _dynamicTypeScale;
     GesturesConfiguration _gesturesConfiguration;
     Ref<Valdi::ILogger> _logger;

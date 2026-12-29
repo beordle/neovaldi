@@ -62,10 +62,18 @@ enum class AccessibilityRole : uint8_t {
     CheckBox = 9,
     Radio = 10,
     KeyboardKey = 11,
+    // Containers. Their elements name them in AccessibilityNode::container.
+    RadioGroup = 12,
+    TabList = 13,
+    Dialog = 14,
+    Alert = 15,
+    NavigationBar = 16,
+    List = 17,
+    Scroll = 18,
     // Not one of the runtime's: an `input` that edits no text. Valdi has no category for a
     // control that holds a value, a slider, and `input` is the one it gives a value to; the
     // session tells the two apart by whether the element is a text field.
-    Slider = 12,
+    Slider = 100,
 };
 
 // Whether an element of this role is one keyboard focus stops at.
@@ -100,9 +108,14 @@ struct AccessibilityNode {
     // The runtime's id of the element's parent, 0 when it has none: radios with the same
     // parent are one group.
     int32_t group = 0;
+    // The element of the tree that this one is in, 0 when it is in none.
+    int32_t container = 0;
     std::string label;
     std::string value;
     std::string hint;
+    // What the app calls the element, `accessibilityId`: the same in every language, never said to
+    // the user. Tests find the element by it.
+    std::string identifier;
     bool disabled = false;
     bool selected = false;
     bool liveRegion = false;
@@ -110,6 +123,8 @@ struct AccessibilityNode {
     // touch, now or once its own scroll has brought it into view. What lies under a modal
     // surface, or on a page that is away, is not.
     bool focusable = false;
+    // Whether a touch in the middle of what shows of it lands on it now.
+    bool hittable = false;
     // In points, in the surface's coordinates, scrolled as it is.
     float x = 0.0f;
     float y = 0.0f;

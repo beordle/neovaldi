@@ -1325,6 +1325,52 @@ TEST(ViewNode, scaleYTransformAffectsViewportIntersection) {
     ASSERT_FALSE(child->isVisibleInViewport());
 }
 
+TEST(ViewNode, rotationAffectsViewportIntersection) {
+    ViewNodeTestsDependencies utils;
+
+    auto root = utils.createLayout();
+    auto container = utils.createLayout();
+    auto child = utils.createLayout();
+    auto end = utils.createLayout();
+
+    // A 200 x 20 bar upright in a container 40 wide: laid out from -80 to 120, it shows from 10 to 30.
+    utils.setViewNodeFrame(container, 0, 0, 40, 200);
+    utils.setViewNodeFrame(child, -80, 90, 200, 20);
+    // The end of the bar lies right of the container, and shows at its bottom.
+    utils.setViewNodeFrame(end, 180, 0, 20, 20);
+
+    root->appendChild(utils.getViewTransactionScope(), container);
+    container->appendChild(utils.getViewTransactionScope(), child);
+    child->appendChild(utils.getViewTransactionScope(), end);
+
+    root->performLayout(utils.getViewTransactionScope(), Size(200, 200), LayoutDirectionLTR);
+    root->updateVisibilityAndPerformUpdates(utils.getViewTransactionScope());
+    ASSERT_FALSE(end->isVisibleInViewport());
+
+    child->setRotation(static_cast<float>(M_PI_2));
+    root->updateVisibilityAndPerformUpdates(utils.getViewTransactionScope());
+    ASSERT_TRUE(end->isVisibleInViewport());
+    auto viewport = child->getCalculatedViewport();
+    EXPECT_NEAR(0, viewport.x, 0.001);
+    EXPECT_NEAR(0, viewport.y, 0.001);
+    EXPECT_NEAR(200, viewport.width, 0.001);
+    EXPECT_NEAR(20, viewport.height, 0.001);
+
+    auto frame = end->computeVisualFrameInRoot();
+    EXPECT_NEAR(10, frame.x, 0.001);
+    EXPECT_NEAR(180, frame.y, 0.001);
+    EXPECT_NEAR(20, frame.width, 0.001);
+    EXPECT_NEAR(20, frame.height, 0.001);
+
+    auto back = child->convertParentVisualToSelfVisual(child->convertSelfVisualToParentVisual(Point(190, 5)));
+    EXPECT_NEAR(190, back.x, 0.001);
+    EXPECT_NEAR(5, back.y, 0.001);
+
+    child->setRotation(0.0f);
+    root->updateVisibilityAndPerformUpdates(utils.getViewTransactionScope());
+    ASSERT_FALSE(end->isVisibleInViewport());
+}
+
 TEST(ViewNode, positiveScaleXOnContainerCorrectlyClipsChildren) {
     ViewNodeTestsDependencies utils;
 

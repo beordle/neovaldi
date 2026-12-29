@@ -34,6 +34,11 @@ public:
     // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
     void reset_showsHorizontalScrollIndicator(ScrollLayer& view, const AttributeContext& context);
 
+    Valdi::Result<Valdi::Void> apply_scrollIndicatorEndInset(ScrollLayer& view,
+                                                             double value,
+                                                             const AttributeContext& context);
+    void reset_scrollIndicatorEndInset(ScrollLayer& view, const AttributeContext& context);
+
     // NOLINTNEXTLINE(readability-identifier-naming, readability-convert-member-functions-to-static)
     Valdi::Result<Valdi::Void> apply_bouncesVerticalWithSmallContent(ScrollLayer& view,
                                                                      bool value,

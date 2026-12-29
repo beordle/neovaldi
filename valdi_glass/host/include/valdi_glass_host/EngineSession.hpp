@@ -97,11 +97,37 @@ public:
     // `Device.observeDarkMode`. Reported as reduced motion is. Light until a host says otherwise.
     void setDarkMode(bool dark);
 
+    // --- Native tree ------------------------------------------------------------------------
+    // For a session whose root is native (RootSpec::native).
+
+    // Applies a batch of edits (NativeTree.hpp) to the element tree. Returns whether the batch was
+    // well formed; one that is not changes nothing.
+    bool submitNativeEdits(const uint8_t* data, size_t size);
+    // The size, in points, of a text laid out as a `label` with these attributes lays it out:
+    // `maxWidthPts` wide at the most (infinite for one that never wraps) and `maxLines` lines at
+    // the most, or 0 for any number. `font` is a font attribute, such as "system-bold 17".
+    // `baselinePts` is given how far the first line's baseline lies below the top.
+    struct TextSize {
+        float widthPts = 0.0f;
+        float heightPts = 0.0f;
+        float baselinePts = 0.0f;
+    };
+    TextSize measureText(
+        std::string_view text, std::string_view font, float maxWidthPts, int maxLines, float letterSpacingPts);
+
     // --- Pointer --------------------------------------------------------------------------
     // Positions are in points. `eventTimeMs` is the platform's stamp of the event on any
     // monotonic clock, or zero for "now".
 
     void pointer(PointerAction action, float xPts, float yPts, double eventTimeMs);
+    // The same while two fingers are down, both of which are given: one of them moved, or the one
+    // with this index came down or is about to lift. A gesture begins and ends with one finger, by
+    // the call above.
+    enum class PairAction : uint8_t { Added, Removed, Moved };
+    struct PointerPair {
+        float x0, y0, x1, y1;
+    };
+    void pointerPair(PairAction action, const PointerPair& pair, size_t index, double eventTimeMs);
     void wheel(float xPts, float yPts, float dxPts, float dyPts, double eventTimeMs);
     // Where the light the glass reflects comes from, as a fraction of the surface. Not a touch.
     void hover(float u, float v);
@@ -211,6 +237,9 @@ public:
     // The host lost what it was last given (a lost GPU device): the next step hands the scene
     // out again and both atlases whole.
     void invalidatePresentation();
+    // Something else drew another picture into an external texture: the scene that shows it is handed
+    // out again as it is.
+    void externalPictureChanged();
 
     const GlassScene& scene() const {
         return _scene;

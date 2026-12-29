@@ -23,7 +23,9 @@
 //   draw(program, { uniforms, instances, clips, tex0, tex1 }, vertices, instances, first)
 //   endPass()
 //   copy(from, fromLevel, to, toLevel, rect)    between passes, texel by texel
-//   present(target)          draws the whole of a target into the canvas
+//   present(target, colorModel)   draws the whole of a target into the canvas. A scene of
+//                            ColorModel.Display is in Display P3: the canvas is given that colour
+//                            space where the browser has it, and sRGB otherwise
 //   submit()                 has the GPU do what was asked since the last one
 //
 // `program` is a name of PROGRAMS (shader_stages.mjs), and a draw gives exactly the bindings
@@ -34,8 +36,8 @@
 // memory with a number of its own (tools/gen_scene_abi.mjs --check refuses it).
 import {
   BatchDesc, BatchKind, BlurParams, ClipRect, EffectInstance, FramePyramid, FrameResourceLoss, FrameStepKind,
-  FrameTarget, FrameUniforms, GlassBatchUniforms, GlassInstance, GlassVariant, JFA_FIELD_SLOTS,
-  ImageTexture, GradientInstance, GroupParams, JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
+  ColorModel, FrameTarget, FrameUniforms, GlassBatchUniforms, GlassInstance, GlassVariant, JFA_FIELD_SLOTS,
+  BlendMode, ImageTexture, GradientInstance, GroupLook, GroupParams, JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
   PolySpriteInstance, QuadInstance, SceneHeader, ShadowInstance, VariableBlurInstance,
 } from './scene_abi.mjs';
 import { EFFECTS } from './effects.generated.mjs';
@@ -131,6 +133,9 @@ export class SceneCompositor {
     this._colorAtlas = null;
     // WasmImageTexture::id -> texture: images that have a texture of their own.
     this._imageTextures = new Map();
+    // DrawBatch::texture_id -> texture: pictures that something else on the page draws
+    // (setExternalTexture). It owns them, and draws them again when the device was replaced.
+    this._externalTextures = new Map();
     // For a shader that has a mask to read and nothing to read it from yet: covers nothing.
     this._blank = this.device.createTexture(1, 1, 'r8unorm');
     this.device.writeTexture(this._blank, 0, 1, new Uint8Array(1), 0);
@@ -140,6 +145,13 @@ export class SceneCompositor {
     // created when a plan first builds it.
     this._jfa = { scratchA: field(), scratchB: field(), fields: new Array(JFA_FIELD_SLOTS).fill(null) };
     this._frameCounter = 0;
+  }
+
+  // What an ExternalTextureView with this id shows, a texture of this compositor's device; null
+  // for nothing. The engine is told of a new picture with neovaldi_external_picture_changed.
+  setExternalTexture(id, texture) {
+    if (texture) this._externalTextures.set(id, texture);
+    else this._externalTextures.delete(id);
   }
 
   ensureTargets(w, h) {
@@ -153,14 +165,17 @@ export class SceneCompositor {
     const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1);
     const qw = Math.max(1, w >> 2), qh = Math.max(1, h >> 2);
     const ew = Math.max(1, w >> 3), eh = Math.max(1, h >> 3);
+    const sw = Math.max(1, w >> 4), sh = Math.max(1, h >> 4);
     const layer = (lw, lh) => this.device.createTarget(lw, lh, { format: LAYER_FORMAT });
     // Written by copies only.
-    const pyramid = () => this.device.createTarget(Math.max(8, w), Math.max(8, h), { format: LAYER_FORMAT, levels: 4, drawable: false });
+    const pyramid = () => this.device.createTarget(Math.max(16, w), Math.max(16, h), { format: LAYER_FORMAT, levels: 5, drawable: false });
     this.targets = {
       scene:       layer(w, h),
       half:        layer(hw, hh),
       qtr:         layer(qw, qh),
       eighth:      layer(ew, eh),
+      sixteenth:   layer(sw, sh),
+      blur4:       layer(sw, sh),
       blur1:       layer(hw, hh),
       blur2:       layer(qw, qh),
       bgMip:       pyramid(),
@@ -173,6 +188,8 @@ export class SceneCompositor {
     this._planTargets[FrameTarget.Half] = t.half;
     this._planTargets[FrameTarget.Quarter] = t.qtr;
     this._planTargets[FrameTarget.Eighth] = t.eighth;
+    this._planTargets[FrameTarget.Sixteenth] = t.sixteenth;
+    this._planTargets[FrameTarget.Blur4] = t.blur4;
     this._planTargets[FrameTarget.Blur2] = t.blur2;
     this._planTargets[FrameTarget.Blur1] = t.blur1;
     this._planPyramids = [];
@@ -194,12 +211,11 @@ export class SceneCompositor {
     this._lostResources |= FrameResourceLoss.Layers;
   }
 
-  // The Groups target, made when a plan first names it. It holds nothing between frames.
-  _ensureGroupsTarget() {
-    const t = this.targets;
-    if (t.groups) return;
-    t.groups = this.device.createTarget(this.rtW, this.rtH, { format: LAYER_FORMAT });
-    this._planTargets[FrameTarget.Groups] = t.groups;
+  // A Groups target or GroupUnder, made when a plan first names it. They hold nothing between frames.
+  _ensureGroupsTarget(id) {
+    const name = `groups${id}`;
+    if (this.targets[name]) return;
+    this._planTargets[id] = this.targets[name] = this.device.createTarget(this.rtW, this.rtH, { format: LAYER_FORMAT });
   }
 
   // The target a plan step names. A plan names only what this compositor said it has.
@@ -316,6 +332,7 @@ export class SceneCompositor {
     const scale = Math.max(1, hf[h + H.SCALE_FACTOR]);
     const ptrX = hf[h + H.POINTER_X];
     const ptrY = hf[h + H.POINTER_Y];
+    const colorModel = hu[h + H.COLOR_MODEL];
     const clearColor = [hf[h + H.CLEAR_R], hf[h + H.CLEAR_G], hf[h + H.CLEAR_B], hf[h + H.CLEAR_A]];
 
     // 1. Incremental dirty-row upload of FreeType 2 + HarfBuzz 12.2 R8 & RGBA8 glyph atlases
@@ -362,6 +379,7 @@ export class SceneCompositor {
     put2(frameUniforms, FrameUniforms.VIEWPORT_PTS, vpW, vpH);
     put2(frameUniforms, FrameUniforms.INV_VIEWPORT_PTS, 1 / vpW, 1 / vpH);
     frameUniforms[FrameUniforms.SCALE_FACTOR] = scale;
+    new Uint32Array(frameUniforms.buffer)[FrameUniforms.COLOR_MODEL] = colorModel;
     put2(frameUniforms, FrameUniforms.POINTER_UV, ptrX, ptrY);
     const frame = device.uniforms(frameUniforms);
 
@@ -409,6 +427,7 @@ export class SceneCompositor {
       u32[GlassBatchUniforms.BATCH_COUNT] = batchCount;
       put2(f32, GlassBatchUniforms.POINTER_UV, ptrX, ptrY);
       f32[GlassBatchUniforms.INV_SCALE] = invScale;
+      u32[GlassBatchUniforms.COLOR_MODEL] = colorModel;
       return device.uniforms(f32);
     };
     const jfaUniforms = (instIdx, jumpStep) => {
@@ -423,6 +442,7 @@ export class SceneCompositor {
       uf[JfaUniforms.JUMP_STEP] = jumpStep;
       uu[JfaUniforms.INST_INDEX] = instIdx;
       uf[JfaUniforms.INV_SCALE] = invScale;
+      uu[JfaUniforms.COLOR_MODEL] = colorModel;
       return device.uniforms(uf);
     };
 
@@ -457,8 +477,9 @@ export class SceneCompositor {
         if (!this._glyphAtlas) return; // No atlas has been uploaded yet.
         drawInstances('sprite', { instances: sprites, tex0: this._glyphAtlas, tex1: backdrop });
       } else if (kind === BatchKind.PolySprite) {
-        const imageId = hu[bw + B.IMAGE_TEXTURE];
-        const picture = imageId !== 0 ? this._imageTextures.get(imageId) : this._colorAtlas;
+        const imageId = hu[bw + B.IMAGE_TEXTURE], externalId = hu[bw + B.EXTERNAL_TEXTURE];
+        const picture = externalId !== 0 ? this._externalTextures.get(externalId)
+          : (imageId !== 0 ? this._imageTextures.get(imageId) : this._colorAtlas);
         if (!picture) return;
         drawInstances('poly', { instances: polys, tex0: picture });
       } else if (kind === BatchKind.GlassBg || kind === BatchKind.GlassFg) {
@@ -483,15 +504,22 @@ export class SceneCompositor {
           beginScenePass(hu[step + P.DST], clearColor);
           break;
         case FrameStepKind.ClearGroups:
-          this._ensureGroupsTarget();
+          this._ensureGroupsTarget(hu[step + P.DST]);
           beginScenePass(hu[step + P.DST], NOTHING);
           break;
         case FrameStepKind.DrawGroup: {
           ensureScenePass(step);
-          const params = new Float32Array(GroupParams.WORDS);
-          params[GroupParams.OPACITY] = hf[step + P.OPACITY];
+          const look = (hu[h + H.GROUP_LOOKS_PTR] >> 2) + hu[step + P.SLOT] * GroupLook.WORDS;
+          const params = new Float32Array(GroupParams.WORDS), words = new Uint32Array(params.buffer);
+          params[GroupParams.OPACITY] = hf[look + GroupLook.OPACITY];
           params[GroupParams.BLUR] = hf[step + P.BLUR_OFFSET];
-          device.draw('group', { uniforms: device.uniforms(params), tex0: this._planTarget(hu[step + P.SRC]) }, 6);
+          words[GroupParams.BLEND] = hu[look + GroupLook.BLEND];
+          words[GroupParams.COLOR_MODEL] = colorModel;
+          words[GroupParams.RECOLORS] = hu[look + GroupLook.RECOLORS];
+          params.set(hf.subarray(look + GroupLook.RECOLOR, look + GroupLook.RECOLOR + 20), GroupParams.RECOLOR);
+          const read = { uniforms: device.uniforms(params), tex0: this._planTarget(hu[step + P.SRC]) };
+          if (hu[look + GroupLook.BLEND] === BlendMode.Normal) device.draw('group', read, 6);
+          else device.draw('groupBlend', { ...read, tex1: this._planTarget(FrameTarget.GroupUnder) }, 6);
           done.draws++;
           break;
         }
@@ -528,6 +556,7 @@ export class SceneCompositor {
           break;
         case FrameStepKind.CopyTarget:
           endScenePass();
+          if (hu[step + P.DST] === FrameTarget.GroupUnder) this._ensureGroupsTarget(FrameTarget.GroupUnder);
           device.copy(this._planTarget(hu[step + P.SRC]), 0, this._planTarget(hu[step + P.DST]), 0, rectOf(step));
           done.copies++;
           break;
@@ -549,7 +578,8 @@ export class SceneCompositor {
         case FrameStepKind.Present:
           endScenePass();
           this._presented = done.presented = hu[step + P.SRC];
-          device.present(this._planTarget(done.presented));
+          this._presentedColorModel = colorModel;
+          device.present(this._planTarget(done.presented), this._presentedColorModel);
           break;
         default:
           throw new Error(`frame plan step ${si} has a kind this compositor does not know: ${hu[step + P.KIND]}`);
@@ -568,7 +598,7 @@ export class SceneCompositor {
   // canvas back or been shown again, when no new frame is due.
   presentLastFrame() {
     if (!this.device.ready || this._presented < 0) return;
-    this.device.present(this._planTarget(this._presented));
+    this.device.present(this._planTarget(this._presented), this._presentedColorModel);
     this.device.submit();
   }
 }

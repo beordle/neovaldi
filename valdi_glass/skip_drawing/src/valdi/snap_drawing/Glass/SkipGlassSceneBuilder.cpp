@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <cstring>
 #include <span>
 
@@ -100,7 +101,8 @@ valdi_glass::LayerSpace spaceUnder(const valdi_glass::LayerSpace& space, const S
 const SkShader* gradientOf(const SkPaint& paint) {
     const SkShader* shader = paint.getShader();
     if (shader == nullptr || shader->colors().empty()) return nullptr;
-    const bool isGradient = shader->kind() == SkShader::Kind::LinearGradient || shader->kind() == SkShader::Kind::RadialGradient;
+    const auto kind = shader->kind();
+    const bool isGradient = kind == SkShader::Kind::LinearGradient || kind == SkShader::Kind::RadialGradient || kind == SkShader::Kind::SweepGradient;
     return isGradient ? shader : nullptr;
 }
 
@@ -129,6 +131,15 @@ valdi_glass::GradientInstance makeGradient(const SkShader& shader,
         g.line_x1 = std::hypot(rim_x.x - center.x, rim_x.y - center.y);
         g.line_y1 = std::hypot(rim_y.x - center.x, rim_y.y - center.y);
         g.flags |= valdi_glass::kGradientRadialBit;
+    } else if (shader.kind() == SkShader::Kind::SweepGradient) {
+        const SkPoint c = shader.radialCenter();
+        const auto center = space.in_box(r, mapPoint(m, c));
+        const auto start = space.in_box(r, mapPoint(m, {c.fX + 1.0f, c.fY}));
+        g.line_x0 = center.x;
+        g.line_y0 = center.y;
+        // The shader counts from the left, in turns.
+        g.line_x1 = 0.5f - std::atan2(start.y - center.y, start.x - center.x) / (2.0f * std::numbers::pi_v<float>);
+        g.flags |= valdi_glass::kGradientConicBit;
     } else {
         const auto from = space.in_box(r, mapPoint(m, shader.linearPoints()[0]));
         const auto to = space.in_box(r, mapPoint(m, shader.linearPoints()[1]));
@@ -168,6 +179,24 @@ valdi_glass::GradientInstance makeGradient(const SkShader& shader,
     return g;
 }
 
+// One colour, as a gradient of a single stop: paint that no light falls on.
+valdi_glass::GradientInstance makeFlatPaint(SkColor color,
+                                            const valdi_glass::LayerSpace& space,
+                                            const valdi_glass::Rect& r,
+                                            float opacity,
+                                            uint32_t clipId) {
+    valdi_glass::GradientInstance g{};
+    valdi_glass::set_place(g, space.place(r));
+    g.opacity = opacity;
+    g.clip_id = clipId;
+    g.stops[0][0] = static_cast<float>(SkColorGetR(color)) / 255.0f;
+    g.stops[0][1] = static_cast<float>(SkColorGetG(color)) / 255.0f;
+    g.stops[0][2] = static_cast<float>(SkColorGetB(color)) / 255.0f;
+    g.stops[0][3] = static_cast<float>(SkColorGetA(color)) / 255.0f;
+    g.flags = 1u << valdi_glass::kGradientStopsShift;
+    return g;
+}
+
 // `mask`, drawn over rectangle `r` of `space`, filled with a gradient.
 void pushMaskedGradient(valdi_glass::GlassScene& scene,
                         valdi_glass::GradientInstance g,
@@ -203,7 +232,7 @@ const valdi_glass::GlyphEntry* blurredGlyph(const SkTypeface& typeface,
     if (const auto* cached = atlas.use(key)) return cached;
 
     SkipRasterizedGlyph sharp;
-    if (!typeface.rasterizeGlyph(glyph, pixelSize, sharp)) return nullptr;
+    if (!typeface.rasterizeGlyph(glyph, pixelSize, 0.0f, sharp)) return nullptr;
     if (sharp.width <= 0 || sharp.height <= 0) return atlas.insert_r8_glyph(key, 0, 0, 0.0f, 0.0f, 0.0f, nullptr);
 
     const int reach = static_cast<int>(std::ceil(sigma * 3.0f));
@@ -244,27 +273,54 @@ const valdi_glass::GlyphEntry* blurredGlyph(const SkTypeface& typeface,
                                  blurred.data());
 }
 
-// The group of the scene a faded or blurred layer and what is in it are pushed into, while this lives. Groups do
-// not nest: inside one, the opacity of a layer goes to each thing in it.
-struct FadingLayer {
-    FadingLayer(valdi_glass::GlassScene& scene, float own, float inherited, float blur) : _scene(scene) {
-        _opened = (own < 0.999f || blur > 0.0f) && scene.open_group == 0;
-        if (_opened) scene.begin_group(own, blur);
+// The look of a layer with what is in it, beside its opacity.
+valdi_glass::GroupLook groupLookOf(const SkipOpticalState& opt) {
+    valdi_glass::GroupLook look = valdi_glass::kPlainGroupLook;
+    look.blur = opt.content_blur;
+    look.blend = static_cast<uint32_t>(opt.blend_mode);
+    look.recolors = opt.recolors ? 1u : 0u;
+    static_assert(sizeof(look.recolor) == sizeof(opt.recolor));
+    std::memcpy(look.recolor, opt.recolor.data(), sizeof(look.recolor));
+    return look;
+}
+
+// Whether a layer has to be drawn as one picture, with no glass in it that parts it.
+bool isSealed(const SkipOpticalState& opt) {
+    return opt.isolated || opt.recolors || opt.blend_mode != valdi_glass::BlendMode::Normal;
+}
+
+// While it lives, what is pushed is in a group of the layer's, when the layer needs one. A layer that is only
+// faded and is in a group that is only faded needs none: its opacity goes into what is pushed, which
+// shows the same but where that lies over itself.
+struct GroupedLayer {
+    GroupedLayer(valdi_glass::GlassScene& scene, const Layer& layer, float inherited) : _scene(scene) {
+        const float own = layer.getOpacity();
+        const SkipOpticalState& opt = layer.optical();
+        valdi_glass::GroupLook look = groupLookOf(opt);
+        look.opacity = own;
+        const bool needs = isSealed(opt) || !valdi_glass::is_only_faded(look) || (own < 0.999f && scene.open_group == 0);
+        _opened = needs && scene.begin_group(look);
         content = _opened ? inherited : inherited * own;
+        // A mask that cannot be one is not something to look at.
+        drawn = _opened || opt.blend_mode != valdi_glass::BlendMode::DestinationIn;
     }
-    ~FadingLayer() {
+    ~GroupedLayer() {
         if (_opened) _scene.end_group();
     }
-    FadingLayer(const FadingLayer&) = delete;
-    FadingLayer& operator=(const FadingLayer&) = delete;
+    GroupedLayer(const GroupedLayer&) = delete;
+    GroupedLayer& operator=(const GroupedLayer&) = delete;
 
     // The opacity left for what is pushed to have of its own.
     float content = 1.0f;
+    bool drawn = true;
 
 private:
     valdi_glass::GlassScene& _scene;
     bool _opened = false;
 };
+
+// In pixels. A glyph up to this size begins at a quarter of a pixel, a larger one at a half.
+constexpr float kFineGlyphSize = 36.0f;
 
 // How a run of glyphs is drawn.
 struct GlyphStyle {
@@ -276,7 +332,11 @@ struct GlyphStyle {
     float gradientOpacity = 1.0f;
     // In the units of the blob; 0 for sharp glyphs.
     float blurSigma = 0.0f;
-    bool snapToPixels = false;
+    // Whether it lies on the pixels of the surface: its baseline on the edge of one, and each glyph
+    // begins at a quarter of one.
+    bool onPixels = false;
+    // Pixels drawn for one of the screen, in each direction.
+    float pixelsPerScreenPixel = 1.0f;
 };
 
 // Draws the glyphs of a blob laid out in units of 1/`unitsPerPoint` of `space`'s points. Laid out
@@ -290,7 +350,6 @@ void pushTextBlob(const SkTextBlob& blob,
     const float pointsPerUnit = 1.0f / unitsPerPoint;
     // At that density a glyph is as many pixels as the layout's units say, times this.
     const float density = std::max(scene.scale_factor, 1.0f) * pointsPerUnit;
-    const bool transformed = space.is_transformed();
 
     for (const auto& run : blob.runs()) {
         SkTypeface* tf = run.font.getTypeface();
@@ -307,15 +366,29 @@ void pushTextBlob(const SkTextBlob& blob,
         // Points of the space for a pixel of the picture of a glyph.
         const float pointsPerPixel = pointsPerUnit / rasterScale;
 
+        const bool onPixels = style.onPixels && rasterScale == 1.0f && !blurred;
+        // Places are in quarters of a pixel, and a glyph is at each or at every other of them. Half a
+        // pixel is as fine for a glyph of many pixels, and each quarter takes a picture of its own.
+        const int phaseStep = pxSize > kFineGlyphSize ? 2 : 1;
+        const auto toPhase = [phaseStep](float quarters) {
+            return phaseStep * static_cast<int>(std::lround(quarters / static_cast<float>(phaseStep)));
+        };
+        const int originQ2 = onPixels ? toPhase(space.x * unitsPerPoint * 4.0f) : 0;
+        // Off the pixels each glyph has one picture, which is none of the four.
+        const uint32_t originPhase = onPixels ? static_cast<uint32_t>(originQ2) & 3u : 4u;
+        const float baselineStep = std::max(style.pixelsPerScreenPixel, 1.0f);
+
         const size_t count = std::min(run.glyphs.size(), run.points.size());
         // The entries this run was last drawn with, unless one of the atlas's has gone since.
         // Asked for each run anew: a glyph of the run before may have taken the place of one of
         // this run's, which this frame has not used yet.
         const bool cacheValid = !blurred && run.cachedAtlasEpoch == atlas.eviction_epoch() &&
-                                run.cachedRasterScale == rasterScale && run.cachedGlyphEntries.size() == count;
+                                run.cachedRasterScale == rasterScale && run.cachedPhase == originPhase &&
+                                run.cachedGlyphEntries.size() == count;
         if (!cacheValid && !blurred) {
             run.cachedGlyphEntries.assign(count, nullptr);
             run.cachedRasterScale = rasterScale;
+            run.cachedPhase = originPhase;
         }
         // The atlas had no room for a glyph of this run: it is asked for again next frame.
         bool refused = false;
@@ -323,6 +396,10 @@ void pushTextBlob(const SkTextBlob& blob,
         for (size_t i = 0; i < count; ++i) {
             const SkGlyphID gid = run.glyphs[i];
             if (gid == 0) continue;
+            const int glyphQ2 = onPixels ? originQ2 + toPhase(run.points[i].fX * 4.0f) : 0;
+            const uint32_t phase = static_cast<uint32_t>(glyphQ2) & 3u;
+            // Of the picture that is drawn.
+            uint32_t drawnPhase = phase;
             const valdi_glass::GlyphEntry* ge = nullptr;
             if (blurred) {
                 ge = blurredGlyph(*tf, gid, pxSize, sigma, atlas);
@@ -330,11 +407,20 @@ void pushTextBlob(const SkTextBlob& blob,
                 ge = static_cast<const valdi_glass::GlyphEntry*>(run.cachedGlyphEntries[i]);
                 if (ge) atlas.touch(*ge);
             } else {
-                const uint64_t gkey = valdi_glass::TextAtlas::glyph_key(tf->uniqueID(), pxSizeQ2, gid);
+                const uint64_t gkey = valdi_glass::TextAtlas::glyph_key(tf->uniqueID(), pxSizeQ2, gid, phase);
                 ge = atlas.use(gkey);
+                const auto useOtherPhase = [&]() {
+                    for (uint32_t other = 0; other < 4u && !ge && onPixels; ++other) {
+                        ge = atlas.use(valdi_glass::TextAtlas::glyph_key(tf->uniqueID(), pxSizeQ2, gid, other));
+                        if (ge) drawnPhase = other;
+                    }
+                    // Drawn less exactly, until there is room.
+                    refused = refused || ge != nullptr;
+                };
+                if (!ge && atlas.is_crowded()) useOtherPhase();
                 if (!ge) {
                     SkipRasterizedGlyph rast;
-                    if (tf->rasterizeGlyph(gid, pxSize, rast)) {
+                    if (tf->rasterizeGlyph(gid, pxSize, static_cast<float>(phase) * 0.25f, rast)) {
                         ge = atlas.insert_r8_glyph(gkey,
                                                    rast.width,
                                                    rast.height,
@@ -342,17 +428,27 @@ void pushTextBlob(const SkTextBlob& blob,
                                                    static_cast<float>(rast.bearingY),
                                                    0.0f,
                                                    rast.alpha.empty() ? nullptr : rast.alpha.data());
-                        refused = refused || ge == nullptr;
+                        if (!ge) {
+                            refused = true;
+                            useOtherPhase();
+                        }
                     }
                 }
                 run.cachedGlyphEntries[i] = ge;
             }
             if (!ge || ge->width == 0 || ge->height == 0) continue;
 
-            const valdi_glass::Rect box{run.points[i].fX * pointsPerUnit + ge->bearing_x * pointsPerPixel,
-                                        run.points[i].fY * pointsPerUnit - ge->bearing_y * pointsPerPixel,
-                                        static_cast<float>(ge->width) * pointsPerPixel,
-                                        static_cast<float>(ge->height) * pointsPerPixel};
+            valdi_glass::Rect box{run.points[i].fX * pointsPerUnit + ge->bearing_x * pointsPerPixel,
+                                  run.points[i].fY * pointsPerUnit - ge->bearing_y * pointsPerPixel,
+                                  static_cast<float>(ge->width) * pointsPerPixel,
+                                  static_cast<float>(ge->height) * pointsPerPixel};
+            if (onPixels) {
+                const float x = std::round(static_cast<float>(glyphQ2 - static_cast<int>(drawnPhase)) / 4.0f);
+                // A baseline halfway between two pixels goes to the same one however it came to be there.
+                const float y = std::floor((space.y * unitsPerPoint + run.points[i].fY) / baselineStep + 0.5f + 1.0f / 64.0f) * baselineStep;
+                box.x = (x + ge->bearing_x) * pointsPerUnit - space.x;
+                box.y = (y - ge->bearing_y) * pointsPerUnit - space.y;
+            }
             if (style.gradient != nullptr) {
                 pushMaskedGradient(scene,
                                    makeGradient(*style.gradient,
@@ -367,22 +463,8 @@ void pushTextBlob(const SkTextBlob& blob,
             }
             valdi_glass::MonoSpriteInstance ms{};
             valdi_glass::set_atlas_place(ms, *ge);
-            if (transformed || rasterScale != 1.0f) {
-                valdi_glass::set_place(ms, space.place(box));
-                valdi_glass::mirror_picture(ms, space);
-            } else {
-                // In pixels, which the units of the layout are.
-                float x = space.x * unitsPerPoint + run.points[i].fX + ge->bearing_x;
-                float y = space.y * unitsPerPoint + run.points[i].fY - ge->bearing_y;
-                if (style.snapToPixels) {
-                    x = std::round(x);
-                    y = std::round(y);
-                }
-                ms.x = x * pointsPerUnit;
-                ms.y = y * pointsPerUnit;
-                ms.w = box.w;
-                ms.h = box.h;
-            }
+            valdi_glass::set_place(ms, space.place(box));
+            valdi_glass::mirror_picture(ms, space);
             ms.color_r = style.color.r;
             ms.color_g = style.color.g;
             ms.color_b = style.color.b;
@@ -433,7 +515,7 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
     // ends at the bare backdrop needs an opacity field in the instance; until then the tint,
     // bend and edge lighting fade and the blur holds.
     g.refract_strength = space.length(opt.refract_strength) * effOpacity;
-    g.blur_lod = opt.blur_lod;
+    g.blur_lod = opt.drawn_blur_lod();
     g.tint_r = opt.glass_tint.r;
     g.tint_g = opt.glass_tint.g;
     g.tint_b = opt.glass_tint.b;
@@ -473,12 +555,14 @@ valdi_glass::GlassInstance makeGlassInstanceFromLayer(const Layer& layer,
 }
 
 // Fast analytical polyline stroke/fill coverage rasterizer for rare vector paths (<spinner> arcs / <shape> icons)
+bool isEvenOdd(const SkPath& path) { return path.getFillType() == SkPathFillType::kEvenOdd; }
+
 uint64_t hashVectorPath(const SkPath& path, float strokeW, bool isStroke, int pxW, int pxH) {
     uint64_t h = 1469598103934665603ULL;
     auto mix = [&](uint64_t v) { h ^= v; h *= 1099511628211ULL; };
     mix(static_cast<uint64_t>(pxW));
     mix(static_cast<uint64_t>(pxH));
-    mix(static_cast<uint64_t>(isStroke ? 1 : 0));
+    mix(static_cast<uint64_t>(isStroke ? 1 : isEvenOdd(path) ? 2 : 0));
     mix(static_cast<uint64_t>(std::round(strokeW * 16.0f)));
     SkPath::Iter it(path, false);
     SkPoint pts[4];
@@ -560,6 +644,7 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
 
     std::vector<uint8_t> buf(static_cast<size_t>(pxW * pxH), 0);
     float strokeRadiusPx = halfStroke * scaleFactor;
+    const bool evenOdd = isEvenOdd(path);
     for (int y = 0; y < pxH; ++y) {
         float py = y + 0.5f;
         for (int x = 0; x < pxW; ++x) {
@@ -584,7 +669,8 @@ const valdi_glass::GlyphEntry* rasterizeOrGetVectorPath(const SkPath& path,
             if (isStroke) {
                 cov = std::clamp(strokeRadiusPx + 0.5f - dist, 0.0f, 1.0f);
             } else {
-                float sd = (winding != 0) ? -dist : dist;
+                const bool inside = evenOdd ? (winding & 1) != 0 : winding != 0;
+                float sd = inside ? -dist : dist;
                 cov = std::clamp(0.5f - sd, 0.0f, 1.0f);
             }
             buf[static_cast<size_t>(y * pxW + x)] = static_cast<uint8_t>(cov * 255.0f + 0.5f);
@@ -642,12 +728,15 @@ void emitLight(const SkipOpticalState& opt,
 // above still applies there.
 struct Place {
     valdi_glass::LayerSpace space;
-    // The opacity what is pushed has to have of its own (see FadingLayer).
+    // The opacity what is pushed has to have of its own (see GroupedLayer).
     float opacity = 1.0f;
     uint32_t clip = 0;
     // How many surfaces that show the backdrop this is on top of.
     uint32_t glassDepth = 0;
     uint32_t vibrancy = 0;
+    // In a picture that nothing may part (isSealed). What shows the backdrop cannot be in it: a glass is its tint, as on
+    // another glass, and a progressive blur and a shaped glass are left out.
+    bool sealed = false;
 };
 
 // One layer being drawn, measured once. `w`, `h` and `bounds` are in its own points; `surface` and
@@ -665,7 +754,7 @@ struct DrawnLayer {
           isGlass(opt.kind == SkipOpticalKind::LiquidGlass),
           // This is where the mode of the glass is decided, from what the surface asked for and
           // where it sits.
-          mode(valdi_glass::place_glass_surface(opt.is_lens(), place.glassDepth > 0)),
+          mode(place.sealed ? valdi_glass::GlassSurfaceMode::Platter : valdi_glass::place_glass_surface(opt.is_lens(), place.glassDepth > 0)),
           quadFlags((opt.keycap ? valdi_glass::kQuadKeycapBit : 0u) |
                     (opt.inner_shadow ? valdi_glass::kQuadInnerShadowBit : 0u) |
                     (opt.inner_glow ? valdi_glass::kQuadInnerGlowBit : 0u) |
@@ -699,9 +788,16 @@ struct DrawnLayer {
 
     // Glass does not sample other glass. A glass inside a glass would sample the wallpaper again
     // and paint over its parent, so it is a platter: its tint as a fill on the parent's surface,
-    // with no backdrop, bend or rim of its own. The exception is a clear lens (a selection droplet
-    // on a frosted track), which is meant to show the backdrop sharply.
+    // with no backdrop and bend of its own, and over that the edge of liquid glass. The exception is
+    // a clear lens (a selection droplet on a frosted track), which is meant to show the backdrop sharply.
     bool drawsPlatter() const { return isGlass && mode == valdi_glass::GlassSurfaceMode::Platter; }
+    // An edge has no angle, so a platter that is turned has none.
+    bool drawsPlatterEdge() const {
+        constexpr uint32_t kProfile = valdi_glass::kGlassProfileMask << valdi_glass::kGlassProfileShift;
+        return drawsPlatter() && !at.sealed && opt.rim_intensity * glassOpacity > 0.001f && surface.rotation == 0.0f &&
+               (opt.material_flags & kProfile) ==
+                   static_cast<uint32_t>(valdi_glass::GlassProfile::Liquid) << valdi_glass::kGlassProfileShift;
+    }
     bool drawsGlass() const { return isGlass && !drawsPlatter(); }
 
     bool hasBorder() const { return layer.getBorderWidth() > 0.001f && layer.getBorderColor().getAlpha() > 0; }
@@ -810,7 +906,8 @@ bool hasNoAngle(const Layer& layer, const Place& parent) {
     const auto& opt = layer.optical();
     switch (opt.kind) {
         case SkipOpticalKind::LiquidGlass:
-            return valdi_glass::place_glass_surface(opt.is_lens(), parent.glassDepth > 0) != valdi_glass::GlassSurfaceMode::Platter;
+            return !parent.sealed &&
+                   valdi_glass::place_glass_surface(opt.is_lens(), parent.glassDepth > 0) != valdi_glass::GlassSurfaceMode::Platter;
         case SkipOpticalKind::MeshGradient:
         case SkipOpticalKind::VariableBlur:
             return true;
@@ -820,16 +917,29 @@ bool hasNoAngle(const Layer& layer, const Place& parent) {
 }
 
 void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
-    if (!layer.isVisible()) return;
     const float own = layer.getOpacity();
-    if (parent.opacity * own * _scene.open_group_opacity() <= 0.001f) return;
+    if (parent.opacity * _scene.open_group_opacity() <= 0.001f) return;
+    const bool shows = layer.isVisible() && parent.opacity * own * _scene.open_group_opacity() > 0.001f;
+    const bool masks = layer.optical().blend_mode == valdi_glass::BlendMode::DestinationIn;
+    if (!shows && !masks) return;
     // A layer that is faded fades as one with what is in it.
-    const FadingLayer fading(_scene, own, parent.opacity, layer.optical().content_blur);
-    const InCompositorLayer in(_scene, layer.optical().compositor_layer);
+    const GroupedLayer grouped(_scene, layer, parent.opacity);
+    if (!grouped.drawn) return;
+    if (masks) {
+        // There is a mask also where nothing is drawn in it: it leaves nothing.
+        valdi_glass::QuadInstance nothing{};
+        valdi_glass::set_place(nothing, parent.space.place({0.0f, 0.0f, 1.0f, 1.0f}));
+        nothing.clip_id = parent.clip;
+        _scene.push_quad(nothing);
+        if (!shows) return;
+    }
+    // One picture is in one compositor layer.
+    const InCompositorLayer in(_scene, parent.sealed ? valdi_glass::CompositorLayer::Auto : layer.optical().compositor_layer);
 
     Place at = parent;
     at.space = skipLayerSpace(layer, parent.space);
-    at.opacity = fading.content;
+    at.opacity = grouped.content;
+    at.sealed = parent.sealed || isSealed(layer.optical());
     if (layer.optical().vibrancy != 0) at.vibrancy = layer.optical().vibrancy;
     // A tilted layer lies, with everything in it, in a plane of its own. So does a turned one whose
     // instances have no angle: the plane is turned for it. At a quarter turn those are exact as they are.
@@ -845,7 +955,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
                                 valdi_glass::Tilt::sine(layer.optical().tilt_y),
                                 turn);
     // Text in a plane does not take its colour from what is behind it on the surface.
-    if (_scene.in_plane(at.clip)) at.vibrancy = 0;
+    if (_scene.in_plane(at.clip) || at.sealed) at.vibrancy = 0;
     const DrawnLayer d(layer, at, _scene.open_group_opacity());
 
     auto* scrollLayer = dynamic_cast<ScrollLayer*>(&layer);
@@ -893,8 +1003,8 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
 // fuse them.
 void SceneWriter::drawChildren(Layer& parent, const Place& inside) {
     const bool tilted = _scene.in_plane(inside.clip);
-    const auto fuses = [tilted](Layer* kid) {
-        return !tilted && kid != nullptr && kid->isVisible() && kid->optical().kind == SkipOpticalKind::LiquidGlass && kid->optical().merge_group > 0;
+    const auto fuses = [tilted, &inside](Layer* kid) {
+        return !tilted && !inside.sealed && kid != nullptr && kid->isVisible() && kid->optical().kind == SkipOpticalKind::LiquidGlass && kid->optical().merge_group > 0;
     };
     const bool inEffect = parent.optical().kind == SkipOpticalKind::Effect;
     const size_t count = parent.getChildrenSize();
@@ -947,8 +1057,8 @@ void SceneWriter::drawFusedGlass(Layer& parent, size_t first, size_t end, const 
         ++within.glassDepth;
         if (member->clipsToBounds()) within.clip = clipToBox(*member, within);
         if (member->optical().vibrancy != 0) within.vibrancy = member->optical().vibrancy;
-        const FadingLayer fading(_scene, member->getOpacity(), inside.opacity, member->optical().content_blur);
-        within.opacity = fading.content;
+        const GroupedLayer grouped(_scene, *member, inside.opacity);
+        within.opacity = grouped.content;
         drawChildren(*member, within);
     }
     _scene.push_glass_fg(firstGlass, static_cast<uint32_t>(end - first));
@@ -1024,11 +1134,19 @@ uint32_t SceneWriter::drawSurface(const DrawnLayer& d) {
                 tint.a *= d.at.opacity;
                 setFill(platter, tint);
                 _scene.push_quad(platter);
+                if (d.drawsPlatterEdge()) {
+                    _scene.push_glass_edge(
+                        makeGlassInstanceFromLayer(d.layer, d.at.space, d.mode, true, d.at.clip, d.glassOpacity));
+                }
             }
             break;
-        case SkipOpticalKind::JfaGlass: drawJfaGlass(d); break;
+        case SkipOpticalKind::JfaGlass:
+            if (!d.at.sealed) drawJfaGlass(d);
+            break;
         case SkipOpticalKind::MeshGradient: drawMeshGradient(d); break;
-        case SkipOpticalKind::VariableBlur: drawVariableBlur(d); break;
+        case SkipOpticalKind::VariableBlur:
+            if (!d.at.sealed) drawVariableBlur(d);
+            break;
         case SkipOpticalKind::ExternalTexture: drawExternalTexture(d); break;
         case SkipOpticalKind::Light: emitLight(d.opt, d.at.space, d.bounds, d.at.opacity, d.at.clip, _scene); break;
         case SkipOpticalKind::Aurora: drawAurora(d); break;
@@ -1178,7 +1296,7 @@ void SceneWriter::drawJfaGlass(const DrawnLayer& d) {
     }
     jg.bevel_width = d.at.space.length(opt.bevel_width);
     jg.refract_strength = d.at.space.length(opt.refract_strength) * d.glassOpacity;
-    jg.blur_lod = opt.blur_lod;
+    jg.blur_lod = opt.drawn_blur_lod();
     jg.rim_intensity = opt.rim_intensity * d.glassOpacity;
     jg.tint_r = opt.glass_tint.r;
     jg.tint_g = opt.glass_tint.g;
@@ -1357,7 +1475,8 @@ void SceneWriter::drawScrollIndicator(ScrollLayer& scrollLayer, const DrawnLayer
     constexpr float kFromEdge = 7.0f;
     const bool sideways = scrollLayer.isHorizontal();
     if (!(sideways ? scrollLayer.showsHorizontalScrollIndicator() : scrollLayer.showsVerticalScrollIndicator())) return;
-    const float length = sideways ? d.w : d.h;
+    const float whole = sideways ? d.w : d.h;
+    const float length = whole - scrollLayer.getScrollIndicatorEndInset();
     if (length <= 28.0f) return;
     const float range = sideways ? scrollLayer.resolveMaxScrollX() : scrollLayer.resolveMaxScrollY();
     if (range <= 4.0f) return;
@@ -1366,7 +1485,7 @@ void SceneWriter::drawScrollIndicator(ScrollLayer& scrollLayer, const DrawnLayer
     // The track ends past the arc of the corners, so that the rounded clip never cuts the bar.
     const float inset = std::clamp(std::max(6.0f, d.localCorners.radius * 0.68f), 6.0f, length * 0.35f);
     const float track = std::max(12.0f, length - inset * 2.0f);
-    const float shown = std::clamp(length / (length + range), 0.06f, 0.90f);
+    const float shown = std::clamp(whole / (whole + range), 0.06f, 0.90f);
     // Past either end the bar is pressed together.
     const float over = std::max(0.0f, std::max(-offset, offset - range));
     const float bar = std::max(10.0f, std::max(22.0f, track * shown) - over * 0.35f);
@@ -1414,6 +1533,10 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
         gradient = gradientOf(gradientPaint.getSkValue());
     }
 
+    // Under a transform and in a plane that is tilted there are none of the surface's pixels to lie on.
+    const bool onPixels = !textSpace.is_transformed() && !_scene.in_plane(clipId);
+    const float pixelsPerScreenPixel = textLayer.getResources()->getPixelsPerScreenPixel();
+
     // The shadow of all of the text lies under all of it.
     const TextShadow shadow = textLayer.getTextShadow();
     const bool shadowShows = shadow.radius > 0 || shadow.offsetX != 0 || shadow.offsetY != 0;
@@ -1423,6 +1546,8 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
         style.color = snapColorToLinear(opaque, shadow.opacity * opacity);
         style.clipId = clipId;
         style.blurSigma = shadow.radius;
+        style.onPixels = onPixels;
+        style.pixelsPerScreenPixel = pixelsPerScreenPixel;
         const valdi_glass::Vec2 offset{shadow.offsetX * invScale, shadow.offsetY * invScale};
         for (const auto& ve : layout.getVisualEntries()) {
             if (ve.kind == TextLayoutVisualEntryKindBackground) continue;
@@ -1481,10 +1606,6 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
 
     emitVisualEntries(true);
 
-    // Subpixel y inside active scrolling clip prevents 1px vertical step-jitter during slow overscroll!
-    // Under a transform a glyph is no longer the size it was rasterised at and has no pixels to fall on.
-    const bool snapToDevicePx = (clipId == 0) && !textSpace.is_transformed();
-
     for (const auto& entry : layout.getEntries()) {
         if (entry.textBlob == nullptr) continue;
         Color runColor = entry.color.value_or(defColor);
@@ -1495,7 +1616,8 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
         style.vibrancy = at.vibrancy;
         style.gradient = gradient;
         style.gradientOpacity = opacity;
-        style.snapToPixels = snapToDevicePx;
+        style.onPixels = onPixels;
+        style.pixelsPerScreenPixel = pixelsPerScreenPixel;
         pushTextBlob(*entry.textBlob, textSpace, displayScale, style, _scene, _atlas);
     }
 
@@ -1517,7 +1639,7 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
                                            displayScale,
                                            emojiOpacity,
                                            clipId,
-                                           snapToDevicePx);
+                                           onPixels);
         }
     }
 
@@ -1542,24 +1664,36 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
     std::vector<State> stack;
     stack.push_back({SkMatrix::I(), d.at.opacity, d.at.clip});
 
-    const auto cornersOfPath = [](const SkPath& path) -> valdi_glass::Corners {
+    const auto radiiOfPath = [](const SkPath& path) -> std::array<float, 4> {
         const auto& r = path.simpleRadii();
         return {r[0], r[2], r[4], r[6]};
+    };
+    const auto cornersOfPath = [&](const SkPath& path) -> valdi_glass::Corners {
+        const auto r = radiiOfPath(path);
+        return {r[0], r[1], r[2], r[3]};
     };
     // A rounded rectangle of `at`, in a colour or a gradient, filled or outlined.
     const auto pushBox = [&](const State& state,
                              const valdi_glass::LayerSpace& at,
                              const SkMatrix& paintToSpace,
                              const SkRect& r,
-                             const valdi_glass::Corners& corners,
+                             const std::array<float, 4>& radii,
                              float curvature,
                              uint32_t flags,
                              const SkPaint& paint) {
-        const valdi_glass::Rect box{r.fLeft, r.fTop, r.width(), r.height()};
-        const valdi_glass::Corners placed = at.corners(corners, box.w, box.h);
         const bool isStroke = paint.getStyle() == SkPaint::kStroke_Style;
-        if (const SkShader* gradient = isStroke ? nullptr : gradientOf(paint)) {
-            auto g = makeGradient(*gradient, paintToSpace, at, box, paint.getAlphaf() * state.alpha, state.clip);
+        // A stroke lies on the outline, half of it outside.
+        const float outside = isStroke ? paint.getStrokeWidth() * 0.5f : 0.0f;
+        const valdi_glass::Rect box{r.fLeft - outside, r.fTop - outside, r.width() + outside * 2.0f, r.height() + outside * 2.0f};
+        const auto grown = [&](size_t i) { return radii[i] > 0.0f ? radii[i] + outside : 0.0f; };
+        const valdi_glass::Corners placed = at.corners({grown(0), grown(1), grown(2), grown(3)}, box.w, box.h);
+        const SkShader* gradient = gradientOf(paint);
+        // A stroke is flat paint. The border of a quad is a lit rim, so a stroke is not one.
+        if (gradient != nullptr || isStroke) {
+            auto g = gradient != nullptr
+                ? makeGradient(*gradient, paintToSpace, at, box, paint.getAlphaf() * state.alpha, state.clip)
+                : makeFlatPaint(paint.getColor(), at, box, state.alpha, state.clip);
+            if (isStroke) g.stroke_width = at.length(paint.getStrokeWidth());
             valdi_glass::set_corners(g, placed);
             g.squircle_n = curvature;
             _scene.push_gradient(g);
@@ -1569,16 +1703,15 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
         valdi_glass::QuadInstance q{};
         valdi_glass::set_place(q, at.place(box));
         valdi_glass::set_corners(q, placed);
-        if (isStroke) {
-            setEdge(q, col, at.length(paint.getStrokeWidth()));
-        } else {
-            setFill(q, col);
-        }
+        setFill(q, col);
         q.squircle_n = curvature;
         q.flags = flags;
         q.clip_id = state.clip;
         _scene.push_quad(q);
     };
+
+    // A ShapeLayer paints its fill and its stroke whether it has a colour for them or not.
+    const auto isInvisible = [&](const SkPaint& paint) { return gradientOf(paint) == nullptr && paint.getAlphaf() <= 0.0f; };
 
     for (const auto& cmd : picture.commands()) {
         State& state = stack.back();
@@ -1617,14 +1750,16 @@ void SceneWriter::drawPicture(const SkPicture& picture, const DrawnLayer& d) {
                 break;
             }
             case SkipDrawOpKind::DrawRect:
+                if (isInvisible(cmd.paint)) break;
                 pushBox(state, spaceUnder(space, state.mat), SkMatrix::I(), cmd.rect, {}, squircleN, d.quadFlags, cmd.paint);
                 break;
             case SkipDrawOpKind::DrawPath: {
+                if (isInvisible(cmd.paint)) break;
                 SkPath p = cmd.path;
                 p.transform(state.mat);
                 if (p.simpleShape() != SkPath::SimpleShape::None) {
                     const bool oval = p.simpleShape() == SkPath::SimpleShape::Oval;
-                    pushBox(state, space, state.mat, p.simpleRect(), cornersOfPath(p), oval ? 2.0f : squircleN, oval ? 0u : d.quadFlags, cmd.paint);
+                    pushBox(state, space, state.mat, p.simpleRect(), radiiOfPath(p), oval ? 2.0f : squircleN, oval ? 0u : d.quadFlags, cmd.paint);
                     break;
                 }
                 SkRect localB{};

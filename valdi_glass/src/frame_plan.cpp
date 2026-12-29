@@ -303,7 +303,7 @@ size_t FramePlanner::overlap_span_end(const GlassScene& scene, size_t first) con
     return end;
 }
 
-// Copies target `from` into level 0 of `pyramid` and builds its blurred levels 1..3 from it.
+// Copies target `from` into level 0 of `pyramid` and builds its blurred levels from it.
 // `region`, when given, is the only part that will be read: just that part is refreshed and the
 // rest of the pyramid keeps what it had. A region covering most of the screen is captured whole.
 void FramePlanner::capture(FramePyramid pyramid, const PixelRect* region, FrameTarget from) {
@@ -348,34 +348,50 @@ void FramePlanner::capture(FramePyramid pyramid, const PixelRect* region, FrameT
     };
     static_assert(kBlurOffsetHalf < kBlurDownNarrowFromOffset && kBlurOffsetQuarter >= kBlurDownNarrowFromOffset);
     copy(from, 0, kPadLevel0);
+    const uint32_t pad_half = wide_blur_ ? kPadWideHalf : down_only_pyramid_ ? kPadDownOnlyHalf : kPadHalf;
+    const uint32_t pad_quarter = wide_blur_ ? kPadWideQuarter : down_only_pyramid_ ? kPadDownOnlyQuarter : kPadQuarter;
+    const uint32_t pad_eighth = wide_blur_ ? kPadWideEighth : down_only_pyramid_ ? kPadDownOnlyEighth : kPadEighth;
+    // The fourth level, from the third; the smoothing takes out the grid of the downsampling.
+    const auto widen = [&](FrameTarget eighth, FrameTarget level) {
+        if (!wide_blur_) return;
+        blur(FrameStepKind::BlurDown, eighth, FrameTarget::Sixteenth, kBlurOffsetSixteenth, 4, kPadSixteenth);
+        steps_.back().pyramid = static_cast<uint32_t>(pyramid);
+        blur(FrameStepKind::BlurUp, FrameTarget::Sixteenth, level, kBlurOffsetBlur4, 4, kPadBlur4);
+        steps_.back().pyramid = static_cast<uint32_t>(pyramid);
+    };
     if (down_only_pyramid_ && pyramid_levels_are_targets_) {
         // The same three passes, each into the level it is for.
         const auto into_level = [&](FrameTarget src, FrameTarget dst, float offset, uint32_t shift, uint32_t pad) {
             blur(FrameStepKind::BlurDown, src, dst, offset, shift, pad);
             steps_.back().pyramid = static_cast<uint32_t>(pyramid);
         };
-        into_level(from, FrameTarget::PyramidLevel1, kBlurOffsetHalf, 1, kPadDownOnlyHalf);
-        into_level(FrameTarget::PyramidLevel1, FrameTarget::PyramidLevel2, kBlurOffsetQuarter, 2, kPadDownOnlyQuarter);
-        into_level(FrameTarget::PyramidLevel2, FrameTarget::PyramidLevel3, kBlurOffsetEighth, 3, kPadDownOnlyEighth);
+        into_level(from, FrameTarget::PyramidLevel1, kBlurOffsetHalf, 1, pad_half);
+        into_level(FrameTarget::PyramidLevel1, FrameTarget::PyramidLevel2, kBlurOffsetQuarter, 2, pad_quarter);
+        into_level(FrameTarget::PyramidLevel2, FrameTarget::PyramidLevel3, kBlurOffsetEighth, 3, pad_eighth);
+        widen(FrameTarget::PyramidLevel3, FrameTarget::PyramidLevel4);
         return;
     }
     if (down_only_pyramid_) {
-        blur(FrameStepKind::BlurDown, from, FrameTarget::Half, kBlurOffsetHalf, 1, kPadDownOnlyHalf);
-        blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, kBlurOffsetQuarter, 2, kPadDownOnlyQuarter);
-        blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, kBlurOffsetEighth, 3, kPadDownOnlyEighth);
-        copy(FrameTarget::Half, 1, kPadDownOnlyHalf);
-        copy(FrameTarget::Quarter, 2, kPadDownOnlyQuarter);
-        copy(FrameTarget::Eighth, 3, kPadDownOnlyEighth);
+        blur(FrameStepKind::BlurDown, from, FrameTarget::Half, kBlurOffsetHalf, 1, pad_half);
+        blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, kBlurOffsetQuarter, 2, pad_quarter);
+        blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, kBlurOffsetEighth, 3, pad_eighth);
+        widen(FrameTarget::Eighth, FrameTarget::Blur4);
+        copy(FrameTarget::Half, 1, pad_half);
+        copy(FrameTarget::Quarter, 2, pad_quarter);
+        copy(FrameTarget::Eighth, 3, pad_eighth);
+        if (wide_blur_) copy(FrameTarget::Blur4, 4, kPadBlur4);
         return;
     }
-    blur(FrameStepKind::BlurDown, from, FrameTarget::Half, kBlurOffsetHalf, 1, kPadHalf);
-    blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, kBlurOffsetQuarter, 2, kPadQuarter);
-    blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, kBlurOffsetEighth, 3, kPadEighth);
+    blur(FrameStepKind::BlurDown, from, FrameTarget::Half, kBlurOffsetHalf, 1, pad_half);
+    blur(FrameStepKind::BlurDown, FrameTarget::Half, FrameTarget::Quarter, kBlurOffsetQuarter, 2, pad_quarter);
+    blur(FrameStepKind::BlurDown, FrameTarget::Quarter, FrameTarget::Eighth, kBlurOffsetEighth, 3, pad_eighth);
+    widen(FrameTarget::Eighth, FrameTarget::Blur4);
     blur(FrameStepKind::BlurUp, FrameTarget::Eighth, FrameTarget::Blur2, kBlurOffsetBlur2, 2, kPadBlur2);
     blur(FrameStepKind::BlurUp, FrameTarget::Blur2, FrameTarget::Blur1, kBlurOffsetBlur1, 1, kPadBlur1);
     copy(FrameTarget::Blur1, 1, kPadBlur1);
     copy(FrameTarget::Blur2, 2, kPadBlur2);
-    copy(FrameTarget::Eighth, 3, kPadEighth);
+    copy(FrameTarget::Eighth, 3, pad_eighth);
+    if (wide_blur_) copy(FrameTarget::Blur4, 4, kPadBlur4);
 }
 
 // A glass batch, with the fragment variant that has the least in it and can still draw every
@@ -547,20 +563,65 @@ bool FramePlanner::draw_batch(const GlassScene& scene,
 
 namespace {
 
-// The end of the run of batches that fade as one with batch `first`.
-size_t group_run_end(const GlassScene& scene, size_t first, size_t end) {
-    const DrawBatch& b = scene.batches[first];
+// The end of the run of batches that are in one group, `level` groups deep, with batch `first`.
+size_t group_run_end(const GlassScene& scene, size_t first, size_t end, uint32_t level) {
+    const uint32_t group = scene.group_at(scene.batches[first].group, level);
     size_t bi = first + 1;
-    while (bi < end && scene.batches[bi].group == b.group && scene.batches[bi].layer == b.layer) ++bi;
+    while (bi < end && scene.group_at(scene.batches[bi].group, level) == group && scene.batches[bi].layer == scene.batches[first].layer) ++bi;
     return bi;
 }
 
+FramePlanner::GroupBlur group_blur(const GlassScene& scene, uint32_t group) {
+    return FramePlanner::GroupBlur::of(scene.group_look(group).blur * scale_of(scene));
+}
+
 // How far the blur of a group carries its picture, in pixels of the target.
-double group_spread(const GlassScene& scene, uint32_t group) {
-    return scene.group_blur(group) * scale_of(scene);
+double group_spread(const GlassScene& scene, uint32_t group) { return group_blur(scene, group).reach; }
+
+// How far the blurs of `group` and of the groups it is in carry what is in it, up to and with the one
+// that is in `level` others.
+double groups_spread(const GlassScene& scene, uint32_t group, uint32_t level = 0) {
+    double spread = 0.0;
+    for (; group != 0 && scene.group_look(group).level >= level; group = scene.group_look(group).parent) {
+        spread += group_spread(scene, group);
+    }
+    return spread;
+}
+
+bool is_mask(const GroupLook& look) { return look.blend == static_cast<uint32_t>(BlendMode::DestinationIn); }
+
+// The target that the groups which are in `level` others are drawn in.
+FrameTarget groups_target(uint32_t level) {
+    static_assert(static_cast<uint32_t>(FrameTarget::Groups2) + kMaxGroupLevels - 2 == static_cast<uint32_t>(FrameTarget::Groups8));
+    return level == 0 ? FrameTarget::Groups : static_cast<FrameTarget>(static_cast<uint32_t>(FrameTarget::Groups2) + level - 1);
 }
 
 } // namespace
+
+FramePlanner::GroupBlur FramePlanner::GroupBlur::of(double spread) {
+    GroupBlur blur;
+    const double wanted = spread * spread / 4.0;
+    // Four of the eight parts of a downsampling lie kDownOffset texels off, on both axes.
+    static_assert(kDownOffset >= kBlurDownNarrowFromOffset);
+    double done = 0.0, texel = 1.0;
+    blur.radius = spread;
+    while (blur.radius > kMostRadius && blur.levels < kMostLevels) {
+        done += kDownOffset * kDownOffset * 0.5 * texel * texel;
+        texel *= 2.0;
+        ++blur.levels;
+        blur.radius = 2.0 * std::sqrt(wanted - done) / texel;
+    }
+    blur.reach = blur.reach_into(0);
+    return blur;
+}
+
+double FramePlanner::GroupBlur::reach_into(uint32_t level) const {
+    if (radius < 0.5) return 0.0; // Sharp; only what is halved spreads, and that leaves more than this.
+    // group_picture of the shader: three standard deviations, and what of a pair of texels is beyond.
+    double reach = (1.5 * radius + 2.0) * static_cast<double>(1u << levels);
+    for (uint32_t l = levels; l-- > level;) reach += (kDownOffset + 1.0) * static_cast<double>(1u << l);
+    return reach;
+}
 
 // `rect` with `pad` more pixels on every side, inside the target.
 FramePlanner::PixelRect FramePlanner::spread(PixelRect rect, double pad) const {
@@ -573,83 +634,124 @@ FramePlanner::PixelRect FramePlanner::spread(PixelRect rect, double pad) const {
     return rect;
 }
 
-// Where batches [first, end) can draw inside `into`.
-FramePlanner::PixelRect FramePlanner::batches_bounds(const GlassScene& scene, size_t first, size_t end, const DrawInto& into) const {
+// `rect` inside `held`, which holds everything when it is empty.
+FramePlanner::PixelRect FramePlanner::held_to(PixelRect rect, const PixelRect& held) {
+    if (!rect.any || !held.any) return rect;
+    rect.x0 = std::max(rect.x0, held.x0);
+    rect.y0 = std::max(rect.y0, held.y0);
+    rect.x1 = std::min(rect.x1, held.x1);
+    rect.y1 = std::min(rect.y1, held.y1);
+    rect.any = rect.x1 > rect.x0 && rect.y1 > rect.y0;
+    return rect;
+}
+
+// Where the picture of a group that is put on `into` can have something: batches [first, end) are the
+// group's, which is in `level` others. A mask says something everywhere.
+FramePlanner::PixelRect FramePlanner::group_bounds(const GlassScene& scene, size_t first, size_t end, uint32_t level, const DrawInto& into) const {
+    const uint32_t group = scene.group_at(scene.batches[first].group, level);
+    const double reach = group_spread(scene, group);
+    if (is_mask(scene.group_look(group))) return spread(into.rect, reach);
     PixelRect bounds;
     for (size_t bi = first; bi < end; ++bi) {
         const DrawBatch& b = scene.batches[bi];
-        for (uint32_t k = 0; k < b.count && batch_draws_[bi]; ++k) pixels_add(bounds, instance_bounds(scene, b.kind, b.offset + k));
+        const double within = groups_spread(scene, b.group, level + 1);
+        for (uint32_t k = 0; k < b.count && batch_draws_[bi]; ++k) {
+            pixels_add(bounds, spread(instance_bounds(scene, b.kind, b.offset + k), within));
+        }
     }
-    if (bounds.any && into.rect.any) {
-        bounds.x0 = std::max(bounds.x0, into.rect.x0);
-        bounds.y0 = std::max(bounds.y0, into.rect.y0);
-        bounds.x1 = std::min(bounds.x1, into.rect.x1);
-        bounds.y1 = std::min(bounds.y1, into.rect.y1);
-        bounds.any = bounds.x1 > bounds.x0 && bounds.y1 > bounds.y0;
-    }
-    return bounds;
+    return spread(held_to(bounds, spread(into.rect, reach)), reach);
 }
 
-// Batch `batch_index` of a group, of the batches up to `end` that are drawn into `into` in order.
-// A group is drawn over the target where its first batch comes, from the Groups target, which by
+// Batch `batch_index` of a group, of the batches up to `end` that are drawn into `into` in order;
+// the group is in `level` others, which `into` is the picture of.
+// A group is put on the target where its first batch comes, from the Groups target of its level, which by
 // then holds it. Changing targets is what costs, so the groups that follow are put there with it,
 // up to one that would land on another. Nothing in a group reads what is beneath it, so it can be
-// drawn there ahead of its turn. A blurred group reads around each pixel it draws, so what is
-// put there is the group as far as its blur reaches from `into`, and it lands as far around itself.
-bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, const DrawInto& into) {
-    if (batch_index < group_drawn_end_) return false; // With the first of its run.
-    const size_t run_end = group_run_end(scene, batch_index, end);
-    group_drawn_end_ = run_end;
-    const auto held_bounds = [&](size_t first, size_t run) {
-        const double reach = group_spread(scene, scene.batches[first].group);
-        return spread(batches_bounds(scene, first, run, {into.target, spread(into.rect, reach)}), reach);
-    };
-    PixelRect place = held_bounds(batch_index, run_end);
-    if (place.any && into.rect.any) {
-        place.x0 = std::max(place.x0, into.rect.x0);
-        place.y0 = std::max(place.y0, into.rect.y0);
-        place.x1 = std::min(place.x1, into.rect.x1);
-        place.y1 = std::min(place.y1, into.rect.y1);
-        place.any = place.x1 > place.x0 && place.y1 > place.y0;
-    }
+// drawn there ahead of its turn; what its look makes of what is beneath is done when it is put on that.
+// A blurred group reads around each pixel it draws, so what is put there is the group as far as its
+// blur reaches from `into`, and it lands as far around itself.
+bool FramePlanner::draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, uint32_t level, const DrawInto& into) {
+    GroupsDrawn& drawn = groups_drawn_[level];
+    if (batch_index < drawn.drawn_end) return false; // With the first of its run.
+    const size_t run_end = group_run_end(scene, batch_index, end, level);
+    drawn.drawn_end = run_end;
+    const PixelRect place = held_to(group_bounds(scene, batch_index, run_end, level, into), into.rect);
     if (!place.any) return false;
 
-    if (batch_index >= groups_held_end_) {
-        group_runs_.clear();
+    if (batch_index >= drawn.held_end) {
+        drawn.runs.clear();
         PixelRect all;
         size_t bi = batch_index;
         while (bi < end) {
-            if (scene.batches[bi].group == 0 || !batch_draws_[bi]) {
+            if (scene.group_at(scene.batches[bi].group, level) == 0) {
                 ++bi;
                 continue;
             }
-            const size_t next = group_run_end(scene, bi, end);
-            const PixelRect bounds = held_bounds(bi, next);
+            const size_t next = group_run_end(scene, bi, end, level);
+            const PixelRect bounds = group_bounds(scene, bi, next, level, into);
             if (bounds.any) {
-                const bool taken = std::any_of(group_runs_.begin(), group_runs_.end(),
-                                               [&](const GroupRun& run) { return pixels_intersect(run.bounds, bounds); });
+                // All that is read when it is put on the target, which is nothing where nothing is drawn.
+                const PixelRect read = spread(held_to(bounds, into.rect), group_spread(scene, scene.group_at(scene.batches[bi].group, level)));
+                const bool taken = std::any_of(drawn.runs.begin(), drawn.runs.end(), [&](const GroupRun& run) {
+                    return pixels_intersect(run.bounds, read) || pixels_intersect(run.read, bounds);
+                });
                 if (taken) break;
-                group_runs_.push_back({bi, next, bounds});
-                pixels_add(all, bounds);
+                drawn.runs.push_back({bi, next, bounds, read});
+                pixels_add(all, read);
             }
             bi = next;
         }
-        groups_held_end_ = bi;
+        drawn.held_end = bi;
 
-        const DrawInto apart{FrameTarget::Groups, all};
+        const DrawInto apart{groups_target(level), all};
         FramePlanStep clear = make_step(FrameStepKind::ClearGroups);
         set_into(clear, apart);
         steps_.push_back(clear);
-        for (const GroupRun& run : group_runs_) {
-            for (size_t b = run.first; b < run.end; ++b) draw_batch(scene, static_cast<uint32_t>(b), FramePyramid::Background, apart);
+        for (const GroupRun& run : drawn.runs) {
+            const DrawInto picture{apart.target, run.bounds};
+            if (level + 1 < kMaxGroupLevels) groups_drawn_[level + 1].forget();
+            for (size_t b = run.first; b < run.end; ++b) {
+                if (scene.group_at(scene.batches[b].group, level + 1) != 0) {
+                    draw_grouped(scene, b, run.end, level + 1, picture);
+                } else {
+                    draw_batch(scene, static_cast<uint32_t>(b), FramePyramid::Background, apart);
+                }
+            }
         }
     }
 
+    const uint32_t group = scene.group_at(scene.batches[batch_index].group, level);
+    const GroupLook look = scene.group_look(group);
+    if (look.blend != static_cast<uint32_t>(BlendMode::Normal)) {
+        FramePlanStep under = make_step(FrameStepKind::CopyTarget);
+        under.src = static_cast<uint32_t>(into.target);
+        under.dst = static_cast<uint32_t>(FrameTarget::GroupUnder);
+        set_rect(under, place);
+        steps_.push_back(under);
+    }
+    const GroupBlur blur = group_blur(scene, group);
+    FrameTarget picture = groups_target(level);
+    static constexpr FrameTarget kSmaller[GroupBlur::kMostLevels] = {FrameTarget::Half, FrameTarget::Quarter, FrameTarget::Eighth, FrameTarget::Sixteenth};
+    for (uint32_t l = 1; l <= blur.levels; ++l) {
+        FramePlanStep down = make_step(FrameStepKind::BlurDown);
+        down.src = static_cast<uint32_t>(picture);
+        picture = kSmaller[l - 1];
+        down.dst = static_cast<uint32_t>(picture);
+        down.blur_offset = GroupBlur::kDownOffset;
+        PixelRect read = spread(place, blur.reach_into(l));
+        const uint32_t round = (1u << l) - 1u;
+        read.x0 >>= l;
+        read.y0 >>= l;
+        read.x1 = std::min((read.x1 + round) >> l, level_side(target_.w, l));
+        read.y1 = std::min((read.y1 + round) >> l, level_side(target_.h, l));
+        set_rect(down, read);
+        steps_.push_back(down);
+    }
     FramePlanStep draw = make_step(FrameStepKind::DrawGroup);
-    draw.src = static_cast<uint32_t>(FrameTarget::Groups);
+    draw.src = static_cast<uint32_t>(picture);
     draw.dst = static_cast<uint32_t>(into.target);
-    draw.opacity = scene.group_opacity(scene.batches[batch_index].group);
-    draw.blur_offset = static_cast<float>(group_spread(scene, scene.batches[batch_index].group));
+    draw.slot = group - 1;
+    draw.blur_offset = static_cast<float>(blur.radius);
     set_rect(draw, place);
     steps_.push_back(draw);
     return true;
@@ -755,13 +857,29 @@ bool FramePlanner::is_quarter_res_wallpaper(const GlassScene& scene, const DrawB
     return mg.x <= 0.5f && mg.y <= 0.5f && mg.w >= scene.viewport_w - 0.5f && mg.h >= scene.viewport_h - 0.5f && mg.radius <= 0.5f;
 }
 
-// Whether a glass of this Content batch lies over a content glass or an effect drawn before it.
-bool FramePlanner::overlaps_content_seen_through_glass(const GlassScene& scene, const DrawBatch& batch) const {
+// Whether a glass of this Content batch lies over something drawn before it that it has to show and
+// the background does not have: a content glass or an effect, and in a scene of ColorModel::Display
+// whatever there is.
+bool FramePlanner::overlaps_content_seen_through_glass(const GlassScene& scene, size_t batch_index) const {
+    const DrawBatch& batch = scene.batches[batch_index];
     const size_t glasses_end = std::min(scene.glasses.size(), static_cast<size_t>(batch.offset) + batch.count);
     for (size_t k = batch.offset; k < glasses_end; ++k) {
         const Footprint seen = Footprint::of(scene.clips, scene.glasses[k]);
         for (const Footprint& earlier : seen_through_glass_) {
             if (meet(seen, earlier)) return true;
+        }
+    }
+    if (scene.color_model != ColorModel::Display) return false;
+    // From the last one down: what lies right under a glass is mostly what was drawn right before it.
+    for (size_t bi = batch_index; bi-- > 0;) {
+        const DrawBatch& b = scene.batches[bi];
+        if (b.layer != CompositorLayer::Content || b.count == 0 || !batch_draws_[bi]) continue;
+        for (uint32_t i = 0; i < b.count; ++i) {
+            const PixelRect drawn = instance_bounds(scene, b.kind, b.offset + i);
+            if (!drawn.any) continue;
+            for (size_t k = batch.offset; k < glasses_end; ++k) {
+                if (pixels_intersect(drawn, instance_bounds(scene, BatchKind::GlassBg, static_cast<uint32_t>(k)))) return true;
+            }
         }
     }
     return false;
@@ -792,8 +910,7 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
                                  const PixelRect& background_reads) {
     const DrawInto into{target, {}};
     seen_through_glass_.clear();
-    group_drawn_end_ = 0;
-    groups_held_end_ = 0;
+    groups_drawn_[0].forget();
 
     // The wallpaper rarely changes while everything above it animates. When the background is
     // the one whose picture and blur pyramid the renderer still holds, the frame starts from
@@ -890,7 +1007,7 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
 
         if (b.kind == BatchKind::GlassBg && b.offset < scene.glasses.size() && b.layer == CompositorLayer::Content &&
             !is_nested(scene.glasses[b.offset])) {
-            if (overlaps_content_seen_through_glass(scene, b)) {
+            if (overlaps_content_seen_through_glass(scene, bi)) {
                 // This glass lies over one already drawn, or an effect, so it must see that: what has
                 // been drawn so far is captured, only where the batches up to this glass's
                 // foreground read it, and those batches read the capture instead of the
@@ -914,7 +1031,7 @@ bool FramePlanner::draw_in_order(const GlassScene& scene,
             start.dst = static_cast<uint32_t>(target);
             continue;
         }
-        const bool drawn = b.group != 0 ? draw_grouped(scene, bi, end, into)
+        const bool drawn = b.group != 0 ? draw_grouped(scene, bi, end, 0, into)
                                         : draw_batch(scene, static_cast<uint32_t>(bi), backdrop, into);
         if (drawn) drawn_over_background = true;
     }
@@ -928,11 +1045,15 @@ const std::vector<FramePlanStep>& FramePlanner::plan(const GlassScene& scene, co
     // what this frame would have left: another blur chain, a background at another resolution,
     // quads from another pipeline.
     const bool levels_are_targets = inputs.down_only_pyramid && inputs.pyramid_levels_are_targets;
-    if (inputs.down_only_pyramid != down_only_pyramid_ || inputs.simple_quad_pipeline != simple_quad_pipeline_ ||
+    const bool wide_blur = std::any_of(scene.glasses.begin(), scene.glasses.end(),
+                                       [](const GlassInstance& g) { return g.blur_lod > kUsualBlurLod; });
+    // A capture without the fourth level is none for a glass that reads it.
+    if ((wide_blur && !wide_blur_) || inputs.down_only_pyramid != down_only_pyramid_ || inputs.simple_quad_pipeline != simple_quad_pipeline_ ||
         inputs.quarter_res_wallpaper != quarter_res_wallpaper_ || levels_are_targets != pyramid_levels_are_targets_) {
         held_background_ = 0;
         forget_layers();
     }
+    wide_blur_ = wide_blur;
     down_only_pyramid_ = inputs.down_only_pyramid;
     simple_quad_pipeline_ = inputs.simple_quad_pipeline;
     quarter_res_wallpaper_ = inputs.quarter_res_wallpaper;
@@ -1053,9 +1174,9 @@ void FramePlanner::collect_items(const GlassScene& scene,
                                  size_t end,
                                  CompositorLayer layer,
                                  std::vector<LayerItem>& items) const {
-    // What an instance of a group shares with the others of its run: how much the run is faded,
-    // and how many they are, by which a run is told from the two it falls into when something
-    // comes between.
+    // What an instance of a group shares with the others of its run: how the groups in it look and
+    // which of its batches are in them, by which a run is also told from the two it falls into when
+    // something comes between.
     uint64_t run_key = 0;
     size_t run_end = 0;
     for (size_t bi = first; bi < end && bi < scene.batches.size(); ++bi) {
@@ -1064,17 +1185,12 @@ void FramePlanner::collect_items(const GlassScene& scene,
         LayerItem item;
         item.batch = static_cast<uint32_t>(bi);
         if (b.group != 0 && bi >= run_end) {
-            run_end = group_run_end(scene, bi, scene.batches.size());
-            uint32_t opacity_bits = 0;
-            const float opacity = scene.group_opacity(b.group);
-            std::memcpy(&opacity_bits, &opacity, sizeof(opacity_bits));
-            uint64_t instances = 0;
-            for (size_t k = bi; k < run_end; ++k) instances += scene.batches[k].count;
-            run_key = mix_key(opacity_bits + 1ull, instances);
-            uint32_t blur_bits = 0;
-            const float blur = scene.group_blur(b.group);
-            std::memcpy(&blur_bits, &blur, sizeof(blur_bits));
-            run_key = mix_key(run_key, blur_bits);
+            run_end = group_run_end(scene, bi, scene.batches.size(), 0);
+            run_key = 0;
+            for (size_t k = bi; k < run_end; ++k) {
+                run_key = mix_key(run_key, scene.batches[k].count);
+                run_key = mix_key(run_key, scene.group_hash(static_cast<uint32_t>(k)));
+            }
         }
         const auto reads_around = [&](const auto& instances, uint32_t k, double pad) {
             return pixel_rect(scene, rect_of<RectD>(instances[k]), pad, pad);
@@ -1098,7 +1214,7 @@ void FramePlanner::collect_items(const GlassScene& scene,
             item.key = mix_key(scene.instance_hash(b.kind, k), static_cast<uint64_t>(b.kind));
             if (b.group != 0) item.key = mix_key(item.key, run_key);
             item.changes_always = false;
-            item.bounds = spread(instance_bounds(scene, b.kind, k), group_spread(scene, b.group));
+            item.bounds = spread(instance_bounds(scene, b.kind, k), groups_spread(scene, b.group));
             item.reads = {};
             switch (b.kind) {
                 case BatchKind::JfaGlass:
@@ -1238,7 +1354,7 @@ bool FramePlanner::merge_damage(const GlassScene& scene, std::vector<PixelRect>&
     return area * 4u < static_cast<uint64_t>(target_.w) * target_.h * 3u;
 }
 
-// Whether a content glass of batches [0, end) lies over an earlier one or an effect, and so reads a capture
+// Whether a content glass of batches [0, end) lies over content that it has to show, and so reads a capture
 // of the content beneath it (draw_in_order).
 bool FramePlanner::content_reads_own_captures(const GlassScene& scene, size_t end) {
     seen_through_glass_.clear();
@@ -1249,7 +1365,7 @@ bool FramePlanner::content_reads_own_captures(const GlassScene& scene, size_t en
         if (b.kind == BatchKind::Effect) note_content_seen_through_glass(scene, b);
         if (b.kind != BatchKind::GlassBg) continue;
         if (b.offset >= scene.glasses.size() || is_nested(scene.glasses[b.offset])) continue;
-        reads = overlaps_content_seen_through_glass(scene, b);
+        reads = overlaps_content_seen_through_glass(scene, bi);
         note_content_seen_through_glass(scene, b);
     }
     seen_through_glass_.clear();
@@ -1265,8 +1381,7 @@ void FramePlanner::redraw(const GlassScene& scene,
                           CompositorLayer layer,
                           FramePyramid backdrop,
                           const DrawInto& into) {
-    group_drawn_end_ = 0;
-    groups_held_end_ = 0;
+    groups_drawn_[0].forget();
     size_t next = 0;
     for (size_t bi = first; bi < end && bi < scene.batches.size(); ++bi) {
         const DrawBatch& b = scene.batches[bi];
@@ -1278,7 +1393,7 @@ void FramePlanner::redraw(const GlassScene& scene,
         }
         if (!reaches) continue;
         if (b.group != 0) {
-            draw_grouped(scene, bi, std::min(end, scene.batches.size()), into);
+            draw_grouped(scene, bi, std::min(end, scene.batches.size()), 0, into);
         } else {
             draw_batch(scene, static_cast<uint32_t>(bi), backdrop, into);
         }
@@ -1343,7 +1458,7 @@ bool FramePlanner::redraw_background_in_part(const GlassScene& scene, size_t ove
         // Drawn small, it is not what it would be inside a rectangle.
         if (quarter_res_wallpaper_ && is_quarter_res_wallpaper(scene, b)) return false;
     }
-    const uint32_t reach = capture_reach_px(down_only_pyramid_);
+    const uint32_t reach = capture_reach_px(down_only_pyramid_, wide_blur_);
     const PixelRect reads = background_read_region(scene, overlay_first);
     // What of it has to be captured again: where it is stale, or all when not all is held. (The
     // pyramid still holds the background of the scene planned last, if it held that.)
@@ -1532,7 +1647,7 @@ void FramePlanner::plan_retained(const GlassScene& scene, const FramePlanInputs&
 
             // A capture of the content is no longer one where the content changed, as far as
             // a blur pass carries a pixel.
-            const uint32_t reach = capture_reach_px(down_only_pyramid_);
+            const uint32_t reach = capture_reach_px(down_only_pyramid_, wide_blur_);
             PixelRect stale;
             const auto grown = [&](const PixelRect& r) { return spread(r, reach); };
             for (const PixelRect& rect : content_damage_) pixels_add(stale, grown(rect));

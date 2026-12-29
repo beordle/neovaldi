@@ -1,6 +1,7 @@
 #pragma once
 
 #include "include/core/SkData.h"
+#include "include/core/SkFontArguments.h"
 #include "include/core/SkFontMetrics.h"
 #include "include/core/SkFontStyle.h"
 #include "include/core/SkRect.h"
@@ -16,15 +17,6 @@
 using SkFontTableTag = uint32_t;
 using SkTypefaceID = uint32_t;
 
-struct SkFontArguments {
-    struct VariationPosition {
-        struct Coordinate {
-            uint32_t axis = 0;
-            float value = 0.0f;
-        };
-    };
-};
-
 struct SkipRasterizedGlyph {
     int width = 0;
     int height = 0;
@@ -37,13 +29,16 @@ struct SkipFtFaceImpl;
 
 class SkTypeface : public SkRefCnt {
 public:
-    SkTypeface(sk_sp<SkData> fontData, int ttcIndex, std::string familyName, SkFontStyle style);
+    /// `opticalSize` is the size in points that it is drawn for, if the font distinguishes them.
+    SkTypeface(sk_sp<SkData> fontData, int ttcIndex, std::string familyName, SkFontStyle style, float opticalSize = 0.0f);
     ~SkTypeface() override;
 
     static sk_sp<SkTypeface> MakeFromFile(const char* path, int ttcIndex = 0, const char* overrideFamily = nullptr);
     static sk_sp<SkTypeface> MakeFromData(sk_sp<SkData> data, int ttcIndex = 0, const char* overrideFamily = nullptr);
     static sk_sp<SkTypeface> MakeFromCTFont(const void* ctFontRef, std::string familyName, SkFontStyle style);
-    static sk_sp<SkTypeface> MakeWebSystemFont(std::string familyName, SkFontStyle style);
+    /// A font of the browser's. The one that text is written in has letters and punctuation and leaves
+    /// the rest to the fonts after it; the other one has every character.
+    static sk_sp<SkTypeface> MakeWebSystemFont(std::string familyName, SkFontStyle style, bool isTextFont = false, float opticalSize = 0.0f);
 
     bool isValid() const;
     uint32_t uniqueID() const { return _uniqueId; }
@@ -58,6 +53,8 @@ public:
     std::unique_ptr<SkStreamAsset> openStream(int* ttcIndex) const;
     int getVariationDesignPosition(SkFontArguments::VariationPosition::Coordinate coordinates[],
                                    int coordinateCount) const;
+    /// The same font for another optical size, the only variation that is taken from the arguments.
+    sk_sp<SkTypeface> makeClone(const SkFontArguments& arguments) const;
 
     SkGlyphID unicharToGlyph(SkUnichar uni) const;
     void unicharsToGlyphs(const SkUnichar uni[], int count, SkGlyphID glyphs[]) const;
@@ -69,7 +66,8 @@ public:
     SkScalar getFontMetrics(SkScalar textSize, SkFontMetrics* metrics) const;
 
     // Zero-Skia FreeType direct 8-bit grayscale glyph rasterization for Valdi-Glass R8 TextAtlas!
-    bool rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, SkipRasterizedGlyph& out) const;
+    // The outline as it is, not fitted to the pixels, moved `subpixelX` of one to the right.
+    bool rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, float subpixelX, SkipRasterizedGlyph& out) const;
 
     const sk_sp<SkData>& rawFontData() const { return _fontData; }
     int ttcIndex() const { return _ttcIndex; }

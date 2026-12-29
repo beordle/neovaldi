@@ -408,6 +408,7 @@ private:
         set(RhiShaderId::MeshGradient, @"mesh_vs",       @"mesh_fs",        MTLPixelFormatRGBA16Float, true);
         set(RhiShaderId::Gradient,     @"gradient_vs",   @"gradient_fs",    MTLPixelFormatRGBA16Float, true);
         set(RhiShaderId::Group,        @"fullscreen_vs", @"group_fs",       MTLPixelFormatRGBA16Float, true);
+        set(RhiShaderId::GroupBlend,   @"fullscreen_vs", @"group_blend_fs", MTLPixelFormatRGBA16Float, false);
         set(RhiShaderId::BlurDown,     @"fullscreen_vs", @"blur_down_fs",   MTLPixelFormatRGBA16Float, false);
         set(RhiShaderId::BlurUp,       @"fullscreen_vs", @"blur_up_fs",     MTLPixelFormatRGBA16Float, false);
         set(RhiShaderId::VarBlur,      @"var_blur_vs",   @"var_blur_fs",    MTLPixelFormatRGBA16Float, true);
@@ -422,6 +423,8 @@ private:
         set(RhiShaderId::JfaComp,      @"jfa_comp_vs",   @"jfa_comp_fs",    MTLPixelFormatRGBA16Float, true);
         set(RhiShaderId::PresentSdr,   @"fullscreen_vs", @"present_sdr_fs", MTLPixelFormatBGRA8Unorm,  false);
         set(RhiShaderId::PresentEdr,   @"fullscreen_vs", @"present_edr_fs", MTLPixelFormatRGBA16Float, false);
+        set(RhiShaderId::PresentDisplaySrgb, @"fullscreen_vs", @"present_display_srgb_fs", MTLPixelFormatBGRA8Unorm,  false);
+        set(RhiShaderId::PresentDisplayEdr,  @"fullscreen_vs", @"present_display_edr_fs",  MTLPixelFormatRGBA16Float, false);
         valid_ = (pipelines_[static_cast<size_t>(RhiShaderId::Quad)] != nil);
     }
 
@@ -431,7 +434,7 @@ private:
     id<MTLSamplerState> linear_sampler_ = nil;
     RhiCaps caps_{};
     bool valid_ = false;
-    std::array<id<MTLRenderPipelineState>, 22> pipelines_{};
+    std::array<id<MTLRenderPipelineState>, static_cast<size_t>(RhiShaderId::Count)> pipelines_{};
     id<MTLLibrary> library_ = nil;
     std::vector<id<MTLRenderPipelineState>> effect_pipelines_;
     std::unordered_map<uint32_t, RhiPipelineHandle> effect_handles_; // by effect; null for one that is not there

@@ -15,6 +15,13 @@
   <!-- What the page shows when its address does not say (`?screen=`): empty is the gallery, any
        other a name in Showrooms.ts. A copy of the page can so be one screen of its own. -->
   <meta name="neovaldi-screen" content="" />
+  <!-- The module of an app of its own that the page shows instead of a screen, beside this document
+       (page_native_app.mjs); empty for none. -->
+  <meta name="neovaldi-app" content="" />
+  <!-- What that app is delivered with: a JSON list of files, each by its path beside the list. -->
+  <meta name="neovaldi-app-files" content="" />
+  <!-- A module of the app's own for what its program asks of the page beyond the engine; empty for none. -->
+  <meta name="neovaldi-app-extension" content="" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
@@ -239,8 +246,10 @@
 
     const home = document.querySelector('meta[name="neovaldi-screen"]').content;
     const screen = new URLSearchParams(location.search).get('screen') ?? home;
+    const appFile = document.querySelector('meta[name="neovaldi-app"]').content;
+    const app = appFile && new URL(appFile, document.baseURI).href;
     import(`${buildDir}main.mjs`)
-      .then((main) => main.start({ showFailure, screen, home }))
+      .then((main) => main.start({ showFailure, screen, home, app }))
       .then(() => session.clear(), startFailed);
   </script>
 </body>

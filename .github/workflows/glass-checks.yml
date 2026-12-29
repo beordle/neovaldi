@@ -34,12 +34,13 @@ permissions:
 jobs:
   scene:
     name: Scene unit tests
-    runs-on: ubuntu-latest
+    # The pinned LLVM links with libxml2.so.2, which newer images do not have.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Run scene tests
-        run: bazelisk test --test_output=errors //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass:text_atlas_test //valdi_glass:emoji_test //valdi_glass/host:host_types_test
+        run: bazelisk test --test_output=errors //valdi_glass:scene_test //valdi_glass:frame_plan_test //valdi_glass:text_atlas_test //valdi_glass:emoji_test //valdi_glass/host:host_types_test //valdi_glass/host:native_tree_test
 
   contract:
     name: Attribute and scene ABI contracts

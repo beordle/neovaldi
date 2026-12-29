@@ -261,18 +261,17 @@ export type {
   PuffyStickerParams,
   PuffyStickerViewModel,
 } from './GlassEffects.generated';
-export { DEFAULT_DISCLOSURE_SPRING, GlassDisclosure, transitionDisclosureOnToggle } from './GlassDisclosure';
-export type {
-  GlassDisclosurePhase,
-  GlassDisclosureTransition,
-  GlassDisclosureViewModel,
-} from './GlassDisclosure';
-export { GlassEdgeFadeScrim, resolveEdgeFadeScrim } from './GlassEdgeFadeScrim';
+export { DEFAULT_DISCLOSURE_SPRING, GlassDisclosure } from './GlassDisclosure';
+export { transitionDisclosureOnToggle } from './GlassDisclosurePhase';
+export type { GlassDisclosurePhase, GlassDisclosureTransition } from './GlassDisclosurePhase';
+export type { GlassDisclosureViewModel } from './GlassDisclosure';
+export { resolveEdgeFadeScrim } from './GlassEdgeFade';
 export type {
   GlassEdgeFadeEdge,
   GlassEdgeFadeScrimViewModel,
   ResolvedEdgeFadeScrim,
-} from './GlassEdgeFadeScrim';
+} from './GlassEdgeFade';
+export { GlassEdgeFadeScrim } from './GlassEdgeFadeScrim';
 export { Aurora, IceSheet, JfaGlass, LightBeam, LiquidGlass, MeshGradient, OpticalImage, OpticalView, VariableBlur } from './GlassSurface';
 export type { GlassHoverLook } from './GlassSurface';
 export { GlassTable } from './GlassTable';

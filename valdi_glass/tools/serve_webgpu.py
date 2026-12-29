@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
-"""Zero-cache static HTTP server for NeoValdi WebGPU + Wasm development."""
+"""Zero-cache static HTTP server for NeoValdi WebGPU + Wasm development.
+
+    python3 serve_webgpu.py [web_dir] [port] [--isolated]
+
+`--isolated` is for a page whose workers share memory: browsers allow that only to a page that is cut off from others.
+"""
 import http.server
 import os
 import sys
+
+ISOLATED = "--isolated" in sys.argv
+if ISOLATED:
+    sys.argv.remove("--isolated")
 
 class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
     # Keep-alive: a page load is some twenty requests, and a browser reuses its six connections
@@ -13,6 +22,10 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
+        if ISOLATED:
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "credentialless")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         super().end_headers()
 
 if __name__ == "__main__":

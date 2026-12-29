@@ -17,7 +17,7 @@ namespace {
 
 Valdi::Result<Valdi::Void> applyFillGradientAttribute(ShapeLayer& shapeLayer, const Valdi::Value& value) {
     const auto* array = value.getArray();
-    if (array == nullptr || array->size() != 4) {
+    if (array == nullptr || array->size() < 4) {
         return Valdi::Error("Expecting 4 values from fillGradient");
     }
 
@@ -25,6 +25,7 @@ Valdi::Result<Valdi::Void> applyFillGradientAttribute(ShapeLayer& shapeLayer, co
     const auto* locations = (*array)[1].getArray();
     auto orientation = static_cast<snap::drawing::LinearGradientOrientation>((*array)[2].toInt());
     auto radial = (*array)[3].toBool();
+    auto sweepStart = gradientSweepStartFromValdiGradient(*array);
 
     if (colors == nullptr || locations == nullptr) {
         return Valdi::Error("Expecting 2 arrays: colors and locations");
@@ -45,7 +46,7 @@ Valdi::Result<Valdi::Void> applyFillGradientAttribute(ShapeLayer& shapeLayer, co
     }
 
     if (radial) {
-        shapeLayer.setFillRadialGradient(std::move(outLocations), std::move(outColors));
+        shapeLayer.setFillRadialGradient(std::move(outLocations), std::move(outColors), sweepStart);
     } else {
         shapeLayer.setFillLinearGradient(std::move(outLocations), std::move(outColors), orientation);
     }
@@ -74,6 +75,7 @@ void ValdiShapeLayerClass::bindAttributes(Valdi::AttributesBindingContext& binde
     BIND_COLOR_ATTRIBUTE(ValdiShapeLayer, strokeColor, false);
     BIND_COLOR_ATTRIBUTE(ValdiShapeLayer, fillColor, false);
     BIND_UNTYPED_ATTRIBUTE(ValdiShapeLayer, fillGradient, false);
+    BIND_STRING_ATTRIBUTE(ValdiShapeLayer, fillRule, false);
     BIND_STRING_ATTRIBUTE(ValdiShapeLayer, strokeCap, false);
     BIND_STRING_ATTRIBUTE(ValdiShapeLayer, strokeJoin, false);
     BIND_DOUBLE_ATTRIBUTE(ValdiShapeLayer, strokeStart, false);
@@ -151,6 +153,18 @@ IMPLEMENT_UNTYPED_ATTRIBUTE(
     fillGradient,
     { return applyFillGradientAttribute(view, value); },
     { resetFillGradientAttribute(view); })
+
+IMPLEMENT_STRING_ATTRIBUTE(
+    ValdiShapeLayer,
+    fillRule,
+    {
+        if (value != "nonzero" && value != "evenodd") {
+            return Valdi::Error("Invalid fillRule");
+        }
+        view.setFillsEvenOdd(value == "evenodd");
+        return Valdi::Void();
+    },
+    { view.setFillsEvenOdd(false); })
 
 IMPLEMENT_STRING_ATTRIBUTE(
     ValdiShapeLayer,

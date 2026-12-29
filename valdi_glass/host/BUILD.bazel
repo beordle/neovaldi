@@ -20,7 +20,10 @@ cc_library(
 # without depending on the engine.
 cc_library(
     name = "root_spec",
-    hdrs = ["include/valdi_glass_host/RootSpec.hpp"],
+    hdrs = [
+        "include/valdi_glass_host/NativeTree.hpp",
+        "include/valdi_glass_host/RootSpec.hpp",
+    ],
     includes = ["include"],
     visibility = ["//visibility:public"],
     deps = [
@@ -40,6 +43,20 @@ cc_library(
     deps = ["//valdi_core:valdi_core_cc"],
 )
 
+# The edits of an app that builds the element tree itself, as the runtime's render requests.
+cc_library(
+    name = "native_tree",
+    srcs = ["src/NativeTree.cpp"],
+    copts = ["-std=c++20", "-O2", "-fexceptions"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":root_spec",
+        "//valdi:valdi_runtime",
+        "//valdi_core:valdi_core_cc",
+    ],
+)
+
 cc_library(
     name = "host_core",
     srcs = ["src/EngineSession.cpp"],
@@ -52,6 +69,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":host_types",
+        ":native_tree",
         ":root_spec",
         "//snap_drawing:snap_drawing_cc",
         "//valdi:valdi_runtime_with_vm",
@@ -82,6 +100,18 @@ cc_test(
     deps = [
         ":engine_thread_queue",
         # The handlers an optimised build's non-fatal assertions report to.
+        "//libs/utils:utils_oss_cc",
+        "@gtest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "native_tree_test",
+    size = "small",
+    srcs = ["tests/native_tree_test.cpp"],
+    copts = ["-std=c++20"],
+    deps = [
+        ":native_tree",
         "//libs/utils:utils_oss_cc",
         "@gtest//:gtest_main",
     ],

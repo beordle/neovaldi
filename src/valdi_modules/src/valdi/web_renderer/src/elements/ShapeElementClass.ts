@@ -114,6 +114,15 @@ function buildShapeAttributeAppliers(viewElementClass: ViewElementClass): Attrib
     },
   );
   binder.bindStringAttribute(
+    'fillRule',
+    (element, value) => {
+      getPathElement(element).setAttribute('fill-rule', value);
+    },
+    element => {
+      getPathElement(element).removeAttribute('fill-rule');
+    },
+  );
+  binder.bindStringAttribute(
     'strokeCap',
     (element, value) => {
       getPathElement(element).setAttribute('stroke-linecap', value);
