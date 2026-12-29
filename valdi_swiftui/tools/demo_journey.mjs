@@ -112,7 +112,9 @@ await step('8-open-and-close-the-sheet', async () => {
   const { width, height, channels, pixels } = decodePng(await session.page.screenshot());
   let magenta = 0;
   for (let i = 0; i < pixels.length; i += channels) if (pixels[i] > 240 && pixels[i + 1] < 15 && pixels[i + 2] > 240) magenta += 1;
-  const share = magenta / (width * height), wanted = (60 * 30) / (PHONE.width * PHONE.height);
+  // A sheet that floats is drawn smaller, by its distance of 8 points from either side. The pixels at the picture's edges are not all magenta.
+  const scale = 1 - 16 / PHONE.width;
+  const share = magenta / (width * height), wanted = ((60 * scale - 1) * (30 * scale - 1)) / (PHONE.width * PHONE.height);
   if (Math.abs(share / wanted - 1) > 0.05) throw new Error(`the picture takes ${share} of the screen, not ${wanted}`);
   await session.tap('完成');
   await isGone('NeoValdi');
