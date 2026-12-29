@@ -13,6 +13,7 @@ import Testing
         var isWide = false; var isForm = false; var isEnabled = true; var showsSheet = false; var showsAlert = false; var isOpen = false
         var last = 2
         var tab = 0; var search = ""; var page: Int?; var isPlain = false; var showsCover = false; var hidesBar = false
+        var isMirrored = false; var isLarge = false
     }
     struct RowView: View {
         @Binding var row: Model.Row
@@ -72,11 +73,11 @@ import Testing
         var body: some View {
             Group {
                 if model.isForm { Form { Section(model.title) { rows }; Text(verbatim: "loose") } } else {
-                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body); rows }
+                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body); rows; ArrangedRows(model: model) }
                         .frame(maxWidth: model.isWide ? .infinity : nil).background(model.isWide ? Color.red : .blue, in: .rect(cornerRadius: 9))
                 }
             }
-            .disabled(!model.isEnabled)
+            .disabled(!model.isEnabled).environment(\.layoutDirection, model.isMirrored ? .rightToLeft : .leftToRight).dynamicTypeSize(model.isLarge ? .xxLarge : .large)
             .sheet(isPresented: $model.showsSheet) { Form { ForEach(model.rows) { LabeledContent($0.name, value: "\($0.id)") } }.presentationDetents([.medium, .large]) }
             .alert(model.title, isPresented: $model.showsAlert) { Button("go", role: .destructive) {} }
         }
@@ -84,7 +85,7 @@ import Testing
 
     static func change(_ model: Model, _ random: inout some RandomNumberGenerator) {
         let index = model.rows.indices.randomElement(using: &random)
-        switch Int.random(in: 0..<23, using: &random) {
+        switch Int.random(in: 0..<25, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -106,6 +107,8 @@ import Testing
         case 18: model.hidesBar.toggle()
         case 19: model.showsCover.toggle(); (model.showsSheet, model.showsAlert) = (false, false)
         case 20, 21: model.tab = 1
+        case 22: model.isMirrored.toggle()
+        case 23: model.isLarge.toggle()
         case 14: model.isOpen.toggle()
         default: model.rows.reverse(); model.isOpen.toggle()
         }
