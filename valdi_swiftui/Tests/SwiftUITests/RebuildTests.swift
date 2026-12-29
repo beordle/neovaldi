@@ -191,9 +191,7 @@ import Testing
     }
 
     static func change(_ model: Model, _ random: inout some RandomNumberGenerator) {
-        let index = model.rows.indices.randomElement(using: &random), tab = model.tab
-        // What a tab has presented stays when another one is chosen, and a new session only presents it with its tab.
-        defer { if model.tab != tab, model.tab == 1 { (model.showsSheet, model.showsAlert) = (false, false) } }
+        let index = model.rows.indices.randomElement(using: &random)
         // A wheel stays where it is when none of its rows is the choice any more, and a new one begins at the top.
         defer { if model.look == 1, !model.isOpen, model.choice == 3 { model.choice = 0 } }
         switch Int.random(in: 0..<29, using: &random) {
@@ -265,9 +263,13 @@ import Testing
         }
         let screen = open()
         for step in 1...40 {
+            let tab = model.tab
             for _ in 0..<Int.random(in: 1...3, using: &random) {
                 if Bool.random(using: &random) { withAnimation { Self.change(model, &random) } } else { Self.change(model, &random) }
             }
+            // What a tab has presented stays when another one is chosen, and a new session only presents it with its tab. Closed and
+            // shown again before anyone looks, it was there all along.
+            if model.tab != tab, model.tab == 1 { (model.showsSheet, model.showsAlert) = (false, false) }
             if Int.random(in: 0..<10, using: &random) == 0 {
                 let dark = Bool.random(using: &random)
                 screen.session.setColorScheme(dark ? .dark : .light)

@@ -37,7 +37,12 @@ import Foundation
         completion?(canOpen)
     }
 
-    private func post(_ name: NSNotification.Name) { NotificationCenter.default.post(name: name, object: self) }
+    /// Foundation has only notifications by type on a web page: nobody can hear one by its name there.
+    private func post(_ name: NSNotification.Name) {
+        #if !os(WASI)
+        NotificationCenter.default.post(name: name, object: self)
+        #endif
+    }
     public func _launch() {
         applicationState = .inactive
         _ = delegate?.application(self, willFinishLaunchingWithOptions: nil)

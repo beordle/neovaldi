@@ -42,7 +42,13 @@ open class UndoManager: NSObject {
             // What takes a step back registers how to do it again.
             if isUndoing { undone.append(group) } else { done.append(group); trim() }
         }
-        NotificationCenter.default.post(name: .NSUndoManagerDidCloseUndoGroup, object: self)
+        post(.NSUndoManagerDidCloseUndoGroup)
+    }
+    /// Foundation has only notifications by type on a web page: nobody can hear one by its name there.
+    private func post(_ name: NSNotification.Name) {
+        #if !os(WASI)
+        NotificationCenter.default.post(name: name, object: self)
+        #endif
     }
     /// The event is over whose changes are one step.
     func endEvent() {
@@ -80,7 +86,7 @@ open class UndoManager: NSObject {
         run(group, \.isRedoing, .NSUndoManagerWillRedoChange, .NSUndoManagerDidRedoChange)
     }
     private func run(_ group: Group, _ way: ReferenceWritableKeyPath<UndoManager, Bool>, _ before: NSNotification.Name, _ after: NSNotification.Name) {
-        NotificationCenter.default.post(name: before, object: self)
+        post(before)
         self[keyPath: way] = true
         beginUndoGrouping()
         for change in group.changes.reversed() { change.perform() }
@@ -88,7 +94,7 @@ open class UndoManager: NSObject {
         if open[open.count - 1].name.isEmpty { setActionName(group.name) }
         endUndoGrouping()
         self[keyPath: way] = false
-        NotificationCenter.default.post(name: after, object: self)
+        post(after)
     }
     open func removeAllActions() { (done, undone, open, isOpenForEvent) = ([], [], [], false) }
     open func removeAllActions(withTarget target: Any) {

@@ -1163,5 +1163,18 @@ TEST_F(SkipGlassSceneBuilderTests, AShapeFilledEvenOddHasAHole) {
     EXPECT_EQ(std::make_pair(0, 255), covered());
 }
 
+// The spring of a blur swings past its end; the frame must not pay for a deeper capture then.
+TEST_F(SkipGlassSceneBuilderTests, AGlassIsBlurredNoFurtherThanItWasAskedToBe) {
+    auto glass = makeLayer<LiquidGlassLayer>(_resources);
+    glass->setFrame(Rect::makeXYWH(20, 20, 40, 40));
+    _content->addChild(glass);
+    glass->optical().most_blur_lod = 3.0f;
+    glass->optical().blur_lod = 3.03f;
+    ASSERT_EQ(1u, build().glasses.size());
+    EXPECT_FLOAT_EQ(3.0f, build().glasses[0].blur_lod);
+    glass->optical().blur_lod = 1.2f;
+    EXPECT_FLOAT_EQ(1.2f, build().glasses[0].blur_lod);
+}
+
 } // namespace
 } // namespace snap::drawing
