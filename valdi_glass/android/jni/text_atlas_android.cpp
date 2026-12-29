@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "ValdiGlassText", __VA_ARGS__)
 
@@ -45,6 +47,50 @@ void android_text_atlas_init_jni(JNIEnv* env, jclass view_class) {
     }
 }
 
+static jstring utf8_to_jstring(JNIEnv* env, const std::string& utf8) {
+    // Android ART NewStringUTF requires Modified UTF-8 and aborts on 4-byte UTF-8
+    // characters (e.g. emoji or supplementary CJK). Convert to UTF-16 for NewString.
+    std::vector<jchar> u16;
+    u16.reserve(utf8.size());
+    const auto* bytes = reinterpret_cast<const uint8_t*>(utf8.data());
+    const size_t n = utf8.size();
+    size_t i = 0;
+    while (i < n) {
+        uint32_t cp = 0xFFFDu;
+        uint8_t b0 = bytes[i];
+        if (b0 < 0x80u) {
+            cp = b0;
+            i += 1;
+        } else if ((b0 & 0xE0u) == 0xC0u && i + 1 < n && (bytes[i + 1] & 0xC0u) == 0x80u) {
+            cp = ((b0 & 0x1Fu) << 6) | (bytes[i + 1] & 0x3Fu);
+            if (cp < 0x80u) cp = 0xFFFDu;
+            i += 2;
+        } else if ((b0 & 0xF0u) == 0xE0u && i + 2 < n &&
+                   (bytes[i + 1] & 0xC0u) == 0x80u && (bytes[i + 2] & 0xC0u) == 0x80u) {
+            cp = ((b0 & 0x0Fu) << 12) | ((bytes[i + 1] & 0x3Fu) << 6) | (bytes[i + 2] & 0x3Fu);
+            if (cp < 0x800u || (cp >= 0xD800u && cp <= 0xDFFFu)) cp = 0xFFFDu;
+            i += 3;
+        } else if ((b0 & 0xF8u) == 0xF0u && i + 3 < n &&
+                   (bytes[i + 1] & 0xC0u) == 0x80u && (bytes[i + 2] & 0xC0u) == 0x80u &&
+                   (bytes[i + 3] & 0xC0u) == 0x80u) {
+            cp = ((b0 & 0x07u) << 18) | ((bytes[i + 1] & 0x3Fu) << 12) |
+                 ((bytes[i + 2] & 0x3Fu) << 6) | (bytes[i + 3] & 0x3Fu);
+            if (cp < 0x10000u || cp > 0x10FFFFu) cp = 0xFFFDu;
+            i += 4;
+        } else {
+            i += 1;
+        }
+        if (cp <= 0xFFFFu) {
+            u16.push_back(static_cast<jchar>(cp));
+        } else {
+            cp -= 0x10000u;
+            u16.push_back(static_cast<jchar>(0xD800u + (cp >> 10)));
+            u16.push_back(static_cast<jchar>(0xDC00u + (cp & 0x3FFu)));
+        }
+    }
+    return env->NewString(u16.data(), static_cast<jsize>(u16.size()));
+}
+
 float android_measure_text_pts(const std::string& text, float font_size_pts, int font_weight) {
     if (text.empty() || !g_jvm || !g_view_cls || !g_measure_mid) return -1.0f;
     std::string key = text;
@@ -61,7 +107,12 @@ float android_measure_text_pts(const std::string& text, float font_size_pts, int
         if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return -1.0f;
         attached = true;
     }
-    jstring jtext = env->NewStringUTF(text.c_str());
+    jstring jtext = utf8_to_jstring(env, text);
+    if (!jtext) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (attached) g_jvm->DetachCurrentThread();
+        return -1.0f;
+    }
     float w = env->CallStaticFloatMethod(g_view_cls, g_measure_mid, jtext, font_size_pts, font_weight);
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
@@ -90,7 +141,12 @@ const GlyphEntry* rasterize_run(TextAtlas& atlas, uint64_t key, const std::strin
         attached = true;
     }
 
-    jstring jtext = env->NewStringUTF(text.c_str());
+    jstring jtext = utf8_to_jstring(env, text);
+    if (!jtext) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (attached) g_jvm->DetachCurrentThread();
+        return nullptr;
+    }
     jintArray jdims = env->NewIntArray(2);
     float font_px = std::max(8.0f, style.font_size * scale);
     int max_w_px = std::max(16, static_cast<int>(std::ceil(1024.0f * scale)));
