@@ -651,6 +651,55 @@ TEST_F(SkipGlassSceneBuilderTests, AFrostedGlassOnAnotherIsItsTintAndAnEdge) {
     EXPECT_EQ(0u, edges());
 }
 
+// A mask is a group in the group of the layer that it is a child of, and says where there is nothing too: with
+// nothing in it, or invisible, it leaves nothing.
+TEST_F(SkipGlassSceneBuilderTests, AMaskIsAPictureInTheOneItTakesFrom) {
+    auto masked = box(_content, 0, 0, 100, 100);
+    masked->optical().isolated = true;
+    box(masked, 0, 0, 100, 100);
+    auto mask = box(masked, 0, 0, 100, 100);
+    mask->optical().blend_mode = valdi_glass::BlendMode::DestinationIn;
+    auto hole = box(mask, 20, 20, 30, 30);
+    const auto inMask = [&] {
+        const auto scene = build();
+        size_t quads = 0;
+        for (const auto& batch : scene.batches) {
+            const auto look = scene.group_look(batch.group);
+            if (look.blend != static_cast<uint32_t>(valdi_glass::BlendMode::DestinationIn)) continue;
+            EXPECT_EQ(1u, look.level);
+            for (uint32_t i = batch.offset; i < batch.offset + batch.count; ++i) quads += scene.quads[i].fill_a > 0.0f ? 1 : 0;
+            if (quads == 0) quads = 100; // It is there.
+        }
+        return quads;
+    };
+    EXPECT_LT(0u, inMask());
+    mask->setOpacity(0.0f);
+    EXPECT_EQ(100u, inMask());
+    mask->setOpacity(1.0f);
+    hole->removeFromParent();
+    mask->setBackgroundColor(Color::transparent());
+    EXPECT_EQ(100u, inMask());
+    // One that has nothing to take from is not drawn.
+    masked->optical().isolated = false;
+    EXPECT_EQ(0u, inMask());
+}
+
+// What is drawn as one picture has nothing in it that shows the backdrop and would part it.
+TEST_F(SkipGlassSceneBuilderTests, AGlassInOnePictureIsItsTint) {
+    auto card = box(_content, 0, 0, 300, 300);
+    glass(card, 20, 20, 80, 40);
+    const auto glasses = [&] {
+        size_t count = 0;
+        for (const auto& batch : build().batches) {
+            count += batch.kind == valdi_glass::BatchKind::GlassBg || batch.kind == valdi_glass::BatchKind::GlassFg ? 1 : 0;
+        }
+        return count;
+    };
+    EXPECT_EQ(2u, glasses());
+    card->optical().recolors = true;
+    EXPECT_EQ(0u, glasses());
+}
+
 TEST_F(SkipGlassSceneBuilderTests, AnEffectMovesOnAndAsksForFramesOnlyWhileItCanBeSeen) {
     auto window = box(_content, 0, 0, 100, 100);
     window->setClipsToBounds(true);

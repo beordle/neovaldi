@@ -39,9 +39,14 @@ struct RhiBlurParams {
 };
 struct RhiGroupParams {
     float opacity;
-    float blur;
-    float _pad[2];
+    float blur; // In texels.
+    uint32_t blend;
+    ColorModel color_model;
+    uint32_t recolors;
+    uint32_t _pad[3];
+    float recolor[5][4];
 };
+static_assert(sizeof(RhiGroupParams) == 112);
 
 struct RhiGlassBatchUniforms {
     float vp_w, vp_h;
@@ -331,7 +336,8 @@ private:
     }
     drop(rt_scene_);
         drop(rt_content_);
-        drop(rt_groups_);
+        for (RhiTextureHandle& groups : rt_groups_) drop(groups);
+        drop(rt_group_under_);
         drop(rt_bg_mip_);
         drop(rt_overlay_mip_);
         drop(rt_jfa_a_);
@@ -2052,13 +2058,25 @@ private:
             case FrameTarget::Blur1: return rt_blur1_;
             case FrameTarget::Content: return rt_content_;
             case FrameTarget::Composite: return rt_scene_;
-            case FrameTarget::Groups: return rt_groups_;
+            case FrameTarget::Groups: return rt_groups_[0];
+            case FrameTarget::Groups2:
+            case FrameTarget::Groups3:
+            case FrameTarget::Groups4:
+            case FrameTarget::Groups5:
+            case FrameTarget::Groups6:
+            case FrameTarget::Groups7:
+            case FrameTarget::Groups8: return rt_groups_[groups_level(target)];
+            case FrameTarget::GroupUnder: return rt_group_under_;
             case FrameTarget::PyramidLevel1: return levels[1];
             case FrameTarget::PyramidLevel2: return levels[2];
             case FrameTarget::PyramidLevel3: return levels[3];
             case FrameTarget::PyramidLevel4: return levels[4];
         }
         return {};
+    }
+
+    static uint32_t groups_level(uint32_t target) {
+        return static_cast<FrameTarget>(target) == FrameTarget::Groups ? 0u : target - static_cast<uint32_t>(FrameTarget::Groups2) + 1u;
     }
 
     static RhiShaderId glass_variant_pipeline(uint32_t variant) {
@@ -2159,13 +2177,19 @@ private:
                     break;
                 case FrameStepKind::ClearGroups:
                     end_pass();
-                    if (!rt_groups_) rt_groups_ = dev_->create_texture(px_w, px_h, scene_fmt_);
-                    begin_pass(rt_groups_, rect_of_step(st), RhiLoadAction::Clear, {0.0f, 0.0f, 0.0f, 0.0f});
+                    if (RhiTextureHandle& groups = rt_groups_[groups_level(st.dst)]; !groups) {
+                        groups = dev_->create_texture(px_w, px_h, scene_fmt_);
+                    }
+                    begin_pass(plan_target(st.dst), rect_of_step(st), RhiLoadAction::Clear, {0.0f, 0.0f, 0.0f, 0.0f});
                     break;
                 case FrameStepKind::DrawGroup: {
                     ensure_pass(st);
-                    const RhiGroupParams params{st.opacity, st.blur_offset, {}};
-                    enc.set_pipeline(dev_->get_pipeline(RhiShaderId::Group));
+                    const GroupLook look = scene.group_look(st.slot + 1);
+                    RhiGroupParams params{look.opacity, st.blur_offset, look.blend, scene.color_model, look.recolors, {}, {}};
+                    std::memcpy(params.recolor, look.recolor, sizeof(params.recolor));
+                    const bool blends = look.blend != static_cast<uint32_t>(BlendMode::Normal);
+                    enc.set_pipeline(dev_->get_pipeline(blends ? RhiShaderId::GroupBlend : RhiShaderId::Group));
+                    if (blends) enc.set_fragment_texture(1, rt_group_under_);
                     enc.set_fragment_bytes(0, &params, sizeof(params));
                     enc.set_fragment_texture(0, plan_target(st.src));
                     enc.draw(6);
@@ -2243,6 +2267,9 @@ private:
                 }
                 case FrameStepKind::CopyTarget:
                     end_pass();
+                    if (static_cast<FrameTarget>(st.dst) == FrameTarget::GroupUnder && !rt_group_under_) {
+                        rt_group_under_ = dev_->create_texture(px_w, px_h, scene_fmt_);
+                    }
                     copy_rect(plan_target(st.src), 0, plan_target(st.dst), 0, rect_of_step(st));
                     ++stats.target_copies;
                     break;
@@ -2296,7 +2323,9 @@ private:
     uint32_t rt_w_ = 0, rt_h_ = 0;
     RhiTextureHandle rt_scene_{};
     RhiTextureHandle rt_content_{};
-    RhiTextureHandle rt_groups_{}; // Made when a plan first names it.
+    // Made when a plan first names them.
+    std::array<RhiTextureHandle, kMaxGroupLevels> rt_groups_{};
+    RhiTextureHandle rt_group_under_{};
     RhiTextureHandle rt_bg_mip_{};
     RhiTextureHandle rt_overlay_mip_{};
     // The scene itself and four blurred levels of it, each half as large as the one before.

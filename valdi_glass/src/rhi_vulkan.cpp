@@ -1453,6 +1453,7 @@ private:
         set(RhiShaderId::MeshGradient,  "mesh_vs.spv",           "mesh_vs",           "mesh_fs.spv",           "mesh_fs",           scene_fmt, true);
         set(RhiShaderId::Gradient,      "gradient_vs.spv",       "gradient_vs",       "gradient_fs.spv",       "gradient_fs",       scene_fmt, true);
         set(RhiShaderId::Group,         "fullscreen_vs.spv",     "fullscreen_vs",     "group_fs.spv",          "group_fs",          scene_fmt, true);
+        set(RhiShaderId::GroupBlend,    "fullscreen_vs.spv",     "fullscreen_vs",     "group_blend_fs.spv",    "group_blend_fs",    scene_fmt, false);
         set(RhiShaderId::BlurDown,      "fullscreen_vs.spv",     "fullscreen_vs",     "blur_down_fs.spv",      "blur_down_fs",      scene_fmt, false);
         set(RhiShaderId::BlurUp,        "fullscreen_vs.spv",     "fullscreen_vs",     "blur_up_fs.spv",        "blur_up_fs",        scene_fmt, false);
         set(RhiShaderId::VarBlur,       "var_blur_vs.spv",       "var_blur_vs",       "var_blur_fs.spv",       "var_blur_fs",       scene_fmt, true);

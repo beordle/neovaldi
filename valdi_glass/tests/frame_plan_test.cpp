@@ -114,6 +114,14 @@ const char* targetName(uint32_t target) {
         case FrameTarget::Content: return "Content";
         case FrameTarget::Composite: return "Composite";
         case FrameTarget::Groups: return "Groups";
+        case FrameTarget::Groups2: return "Groups2";
+        case FrameTarget::Groups3: return "Groups3";
+        case FrameTarget::Groups4: return "Groups4";
+        case FrameTarget::Groups5: return "Groups5";
+        case FrameTarget::Groups6: return "Groups6";
+        case FrameTarget::Groups7: return "Groups7";
+        case FrameTarget::Groups8: return "Groups8";
+        case FrameTarget::GroupUnder: return "GroupUnder";
         case FrameTarget::PyramidLevel1: return "Level1";
         case FrameTarget::PyramidLevel2: return "Level2";
         case FrameTarget::PyramidLevel3: return "Level3";
@@ -220,7 +228,7 @@ std::string describe(const GlassScene& scene, const FramePlanStep& s) {
             out << "clear" << intoText(s, true);
             break;
         case FrameStepKind::DrawGroup:
-            out << "draw " << targetName(s.src) << " " << rectText(s) << " at " << s.opacity;
+            out << "draw " << targetName(s.src) << " " << rectText(s) << " of group " << s.slot + 1;
             if (s.blur_offset > 0.0f) out << " blurred by " << s.blur_offset;
             out << intoText(s, false);
             break;
@@ -2831,9 +2839,9 @@ TEST(FramePlan, WhatFadesAsOneIsDrawnApartAndThenFaded) {
         "shadow #0x1 reads Background into Groups in [7,7 113,253]",
         "quad #3x1 reads Background into Groups in [7,7 113,253]",
         "shadow #1x1 reads Background into Groups in [7,7 113,253]",
-        "draw Groups [7,7 113,63] at 0.5",
+        "draw Groups [7,7 113,63] of group 1",
         "quad #2x1 reads Background",
-        "draw Groups [7,197 113,253] at 0.25",
+        "draw Groups [7,197 113,253] of group 2",
         "present",
     }));
 }
@@ -2858,7 +2866,7 @@ TEST(FramePlan, ABlurredGroupIsDrawnAsFarAsItSpreads) {
 
     const Lines plan = planOf(scene);
     EXPECT_EQ(countOf(plan, "clear into Groups"), 2u);
-    EXPECT_EQ(countOf(plan, "draw Groups [9,9 131,81] at 1 blurred by 8"), 1u);
+    EXPECT_EQ(countOf(plan, "draw Groups [9,9 131,81] of group 1 blurred by 8"), 1u);
 }
 
 // With kept layers a change inside a blurred group shows as far as the blur carries it, and what is
@@ -2881,7 +2889,7 @@ TEST(FramePlan, TheDamageOfABlurredGroupReachesAsFarAsItsBlur) {
     };
     planOf(planner, sceneWith(1.0f), inputs);
     const Lines plan = planOf(planner, sceneWith(0.5f), inputs);
-    EXPECT_EQ(countOf(plan, "draw Groups [89,89 131,131] at 1 blurred by 8 into Content"), 1u);
+    EXPECT_EQ(countOf(plan, "draw Groups [89,89 131,131] of group 1 blurred by 8 into Content"), 1u);
     EXPECT_EQ(countOf(plan, "clear into Groups in [73,73 147,147]"), 1u);
 }
 
@@ -2905,7 +2913,7 @@ TEST(FramePlan, AFadingGroupIsRedrawnWhereItIs) {
         "clear into Groups in [7,7 113,63]",
         "quad #2x1 reads Background into Groups in [7,7 113,63]",
         "shadow #0x1 reads Background into Groups in [7,7 113,63]",
-        "draw Groups [7,7 113,63] at 0.25 into Content",
+        "draw Groups [7,7 113,63] of group 1 into Content",
         "damage [7,7 113,63]",
         "present Content",
     }));
@@ -3063,7 +3071,7 @@ class PlanRunner {
 public:
     PlanRunner(int w, int h) : _w(w), _h(h) {
         const uint64_t junk = 0xDEAD;
-        for (uint32_t t = 0; t < 15; ++t) {
+        for (uint32_t t = 0; t < 23; ++t) {
             const auto id = static_cast<FrameTarget>(t);
             const int shift = id == FrameTarget::Half || id == FrameTarget::Blur1 ? 1
                               : id == FrameTarget::Quarter || id == FrameTarget::Blur2 ? 2
@@ -3109,12 +3117,34 @@ public:
                     break;
                 }
                 case FrameStepKind::DrawBatch: draw(scene, s, dst); break;
+                case FrameStepKind::ClearGroups:
+                    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) dst.ref(x, y) = kNothing;
+                    break;
+                case FrameStepKind::DrawGroup: {
+                    const GroupLook look = scene.group_look(s.slot + 1);
+                    if (look.blend != static_cast<uint32_t>(BlendMode::Normal)) {
+                        // It is told what is beneath.
+                        const Picture& under = _targets[static_cast<uint32_t>(FrameTarget::GroupUnder)];
+                        for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) EXPECT_EQ(under.at(x, y), dst.at(x, y));
+                    }
+                    for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) dst.ref(x, y) = put(look, dst.at(x, y), src.at(x, y));
+                    break;
+                }
                 case FrameStepKind::Present: return src;
                 case FrameStepKind::Damage: break;
                 default: ADD_FAILURE() << "a step this does not run: " << s.kind; break;
             }
         }
         return _targets[0];
+    }
+
+    // A pixel of a group on the one beneath it.
+    static constexpr uint64_t kNothing = 0;
+    static uint64_t put(const GroupLook& look, uint64_t under, uint64_t over) {
+        const bool mask = look.blend == static_cast<uint32_t>(BlendMode::DestinationIn);
+        if (over == kNothing) return mask ? kNothing : under;
+        if (under == kNothing && look.blend != static_cast<uint32_t>(BlendMode::Normal)) return mask ? kNothing : over;
+        return blend(blend(under, over), look.blend * 16u + static_cast<uint64_t>(look.opacity * 8.0f));
     }
 
 private:
@@ -3148,6 +3178,120 @@ private:
     std::vector<Picture> _targets;
     std::vector<Picture> _pyramids[2];
 };
+
+// Groups in groups, some with a blend mode or a mask, drawn by a plan that keeps layers, by one from nothing, and here
+// one by one, each into a picture of its own.
+TEST(FramePlanPicture, GroupsInGroupsAreDrawnAsEachByItself) {
+    constexpr int kW = 120, kH = 160;
+    struct Node {
+        float x = 0, y = 0, w = 0, h = 0, fill = 0;
+        BlendMode blend = BlendMode::Normal;
+        std::vector<Node> inside; // Of a group; a quad has none.
+    };
+    size_t deep = 0, masks = 0, inPart = 0;
+    for (uint32_t seed = 1; seed <= 40; ++seed) {
+        std::mt19937 random(seed);
+        const auto upTo = [&random](int n) { return static_cast<int>(random() % static_cast<uint32_t>(n)); };
+        const std::function<Node(uint32_t, bool)> grown = [&](uint32_t level, bool mayMask) {
+            Node n{static_cast<float>(upTo(kW) - 10), static_cast<float>(upTo(kH) - 10), 6.0f + upTo(50), 6.0f + upTo(50), 0.1f + 0.001f * upTo(800), BlendMode::Normal, {}};
+            if (level > 4 || upTo(5) > 2) return n;
+            const int kind = upTo(4);
+            n.blend = kind == 0 ? BlendMode::Multiply : kind == 1 && mayMask ? BlendMode::DestinationIn : BlendMode::Normal;
+            for (int i = 1 + upTo(3); i > 0; --i) n.inside.push_back(grown(level + 1, true));
+            return n;
+        };
+        std::vector<Node> scenery;
+        for (int i = 0; i < 6; ++i) scenery.push_back(grown(0, false));
+        const auto build = [&]() {
+            GlassScene s = emptyScene();
+            s.viewport_w = kW;
+            s.viewport_h = kH;
+            s.scale_factor = 1.0f;
+            pushOpaqueWallpaper(s, 0.5f);
+            s.active_layer = CompositorLayer::Content;
+            const std::function<void(const Node&)> push = [&](const Node& n) {
+                if (n.inside.empty()) {
+                    QuadInstance q = quadAt(n.x, n.y, n.w, n.h);
+                    q.fill_r = q.fill2_r = n.fill;
+                    q.fill_a = q.fill2_a = 0.5f;
+                    return s.push_quad(q);
+                }
+                GroupLook look = kPlainGroupLook;
+                look.opacity = n.fill;
+                look.blend = static_cast<uint32_t>(n.blend);
+                const bool begun = s.begin_group(look);
+                ASSERT_TRUE(begun);
+                deep += s.group_look(s.open_group).level > 1;
+                masks += n.blend == BlendMode::DestinationIn;
+                for (const Node& inner : n.inside) push(inner);
+                s.end_group();
+            };
+            for (const Node& n : scenery) push(n);
+            return s;
+        };
+        const auto oneByOne = [&](const GlassScene& s) {
+            size_t batch = 0;
+            uint32_t pushed = 0;
+            const std::function<void(uint32_t, Picture&)> draw = [&](uint32_t group, Picture& into) {
+                const uint32_t level = group == 0 ? 0u : s.group_look(group).level + 1u;
+                while (batch < s.batches.size()) {
+                    const DrawBatch& b = s.batches[batch];
+                    if (group != 0 && s.group_at(b.group, level - 1) != group) return;
+                    if (const uint32_t inner = s.group_at(b.group, level); inner != 0) {
+                        Picture apart(kW, kH, PlanRunner::kNothing);
+                        draw(inner, apart);
+                        for (size_t i = 0; i < into.px.size(); ++i) into.px[i] = PlanRunner::put(s.group_look(inner), into.px[i], apart.px[i]);
+                        continue;
+                    }
+                    for (uint32_t k = b.offset; k < b.offset + b.count; ++k, ++pushed) {
+                        const QuadInstance& q = s.quads[k];
+                        for (int y = std::max(0, static_cast<int>(q.y)); y < std::min(kH, static_cast<int>(q.y + q.h)); ++y) {
+                            for (int x = std::max(0, static_cast<int>(q.x)); x < std::min(kW, static_cast<int>(q.x + q.w)); ++x) {
+                                const uint64_t key = s.instance_hash(b.kind, k);
+                                into.ref(x, y) = q.fill_a >= 1.0f ? key : blend(into.at(x, y), key);
+                            }
+                        }
+                    }
+                    ++batch;
+                }
+            };
+            Picture all(kW, kH, 1u);
+            draw(0, all);
+            EXPECT_EQ(pushed, s.quads.size());
+            return all;
+        };
+        FramePlanner planner;
+        PlanRunner kept(kW, kH);
+        for (int frame = 0; frame < 12; ++frame) {
+            Node* n = &scenery[upTo(static_cast<int>(scenery.size()))];
+            while (!n->inside.empty() && upTo(4) != 0) n = &n->inside[upTo(static_cast<int>(n->inside.size()))];
+            switch (upTo(4)) {
+                case 0: n->fill = 0.1f + 0.001f * upTo(800); break;
+                case 1: if (n->inside.size() > 1) n->inside.pop_back(); break;
+                case 2: if (!n->inside.empty()) n->inside.push_back(grown(5, false)); break;
+                default: n->x += 3; break;
+            }
+            const GlassScene scene = build();
+            const auto& steps = planner.plan(scene, keeping(frame == 0 ? 7u : 0u, false));
+            inPart += steps.front().kind == static_cast<uint32_t>(FrameStepKind::RestoreBackground);
+            const Picture got = kept.run(scene, steps);
+            FramePlanner fresh;
+            PlanRunner once(kW, kH);
+            const Picture whole = once.run(scene, fresh.plan(scene, [&] { auto in = keeping(7u, false); in.retained_layers = false; return in; }()));
+            const Picture want = oneByOne(scene);
+            size_t wrong = 0, wrongWhole = 0;
+            for (size_t i = 0; i < want.px.size(); ++i) {
+                wrong += got.px[i] != want.px[i];
+                wrongWhole += whole.px[i] != want.px[i];
+            }
+            ASSERT_EQ(wrongWhole, 0u) << "seed " << seed << " frame " << frame;
+            ASSERT_EQ(wrong, 0u) << "seed " << seed << " frame " << frame;
+        }
+    }
+    EXPECT_GT(deep, 100u);
+    EXPECT_GT(masks, 100u);
+    EXPECT_GT(inPart, 50u);
+}
 
 TEST(FramePlanPicture, WhatIsKeptIsWhatWouldBeDrawnFromNothing) {
     size_t inPart = 0, through = 0, whole = 0, recaptured = 0;

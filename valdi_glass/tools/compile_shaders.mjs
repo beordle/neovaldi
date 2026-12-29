@@ -67,6 +67,7 @@ const entries = [
   ['jfa',        'jfa_comp_vs',    'vert', 'jfa_comp_vs.spv'],
   ['jfa',        'jfa_comp_fs',    'frag', 'jfa_comp_fs.spv'],
   ['group',      'group_fs',       'frag', 'group_fs.spv'],
+  ['group',      'group_blend_fs', 'frag', 'group_blend_fs.spv'],
   ['present',    'present_sdr_fs', 'frag', 'present_sdr_fs.spv'],
   ['present',    'present_edr_fs', 'frag', 'present_edr_fs.spv'],
   ['present',    'present_display_srgb_fs', 'frag', 'present_display_srgb_fs.spv'],

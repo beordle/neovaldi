@@ -1,0 +1,18 @@
+import SwiftUI
+
+/// Pages that show what the framework has, one for each area. `--gallery <name>` opens one of them alone.
+enum Gallery: String, CaseIterable {
+    case compositing
+
+    static let asked: Gallery? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let at = arguments.firstIndex(of: "--gallery"), at + 1 < arguments.count else { return nil }
+        return Gallery(rawValue: arguments[at + 1])
+    }()
+
+    @ViewBuilder @MainActor var page: some View {
+        switch self {
+        case .compositing: CompositingGallery()
+        }
+    }
+}

@@ -23,7 +23,7 @@ import Testing
         }
         var body: some View {
             HStack {
-                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint) }
+                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint).saturation(row.level < 0.7 ? 1 : row.level).mask { if row.name.count % 3 == 0 { Circle() } else { Color.black } } }
                 Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
                 Spacer()
                 Toggle("", isOn: $row.isOn).frame(width: 60).accessibilityIdentifier("on \(row.id)").accessibilityValue(row.name)

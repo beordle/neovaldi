@@ -176,5 +176,12 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         overlap!.alignment = alignment
         return overlap!
     }
+    /// Offered the size of `frame`, and aligned with it.
+    func render(_ view: any View, _ alignment: Alignment, _ owner: _ViewNode, beside frame: CGRect, _ pass: inout RenderPass) {
+        let item = item(view, alignment, owner), inside = ProposedViewSize(frame.size)
+        let content = item.dimensions(inside), box = ViewDimensions(item: LayoutItem(owner.graph), size: frame.size, proposal: inside)
+        let origin = CGPoint(x: frame.minX + box[alignment.horizontal] - content[alignment.horizontal], y: frame.minY + box[alignment.vertical] - content[alignment.vertical])
+        item.render(CGRect(origin: origin, size: content.size), inside, &pass)
+    }
     func unmount() { node?.unmount() }
 }

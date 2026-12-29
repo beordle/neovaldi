@@ -107,6 +107,28 @@ const POLY_FLAG_SHARPEN_BIT: u32 = 512u;
 const POLY_FLAG_GLITCH_BIT: u32 = 1024u;
 const COLOR_MODEL_LIGHT: u32 = 0u;
 const COLOR_MODEL_DISPLAY: u32 = 1u;
+const BLEND_MODE_NORMAL: u32 = 0u;
+const BLEND_MODE_MULTIPLY: u32 = 1u;
+const BLEND_MODE_SCREEN: u32 = 2u;
+const BLEND_MODE_OVERLAY: u32 = 3u;
+const BLEND_MODE_DARKEN: u32 = 4u;
+const BLEND_MODE_LIGHTEN: u32 = 5u;
+const BLEND_MODE_COLOR_DODGE: u32 = 6u;
+const BLEND_MODE_COLOR_BURN: u32 = 7u;
+const BLEND_MODE_SOFT_LIGHT: u32 = 8u;
+const BLEND_MODE_HARD_LIGHT: u32 = 9u;
+const BLEND_MODE_DIFFERENCE: u32 = 10u;
+const BLEND_MODE_EXCLUSION: u32 = 11u;
+const BLEND_MODE_HUE: u32 = 12u;
+const BLEND_MODE_SATURATION: u32 = 13u;
+const BLEND_MODE_COLOR: u32 = 14u;
+const BLEND_MODE_LUMINOSITY: u32 = 15u;
+const BLEND_MODE_SOURCE_ATOP: u32 = 16u;
+const BLEND_MODE_DESTINATION_OVER: u32 = 17u;
+const BLEND_MODE_DESTINATION_OUT: u32 = 18u;
+const BLEND_MODE_DESTINATION_IN: u32 = 19u;
+const BLEND_MODE_PLUS_DARKER: u32 = 20u;
+const BLEND_MODE_PLUS_LIGHTER: u32 = 21u;
 const SPRITE_VIBRANCY_NONE: u32 = 0u;
 const SPRITE_VIBRANCY_AFFORDANCE: u32 = 2u;
 
@@ -127,8 +149,13 @@ struct BlurParams {
 struct GroupParams {
     opacity: f32,
     blur: f32,
-    _pad0: f32,
-    _pad1: f32,
+    blend: u32,
+    color_model: u32,
+    recolors: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+    recolor: array<vec4<f32>, 5>,
 };
 
 struct GlassBatchUniforms {
@@ -4374,19 +4401,19 @@ fn jfa_comp_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f
 // @stage group
 @group(0) @binding(0) var<uniform> u_group: GroupParams;
 @group(0) @binding(3) var t_tex0: texture_2d<f32>;
+@group(0) @binding(4) var t_tex1: texture_2d<f32>;
 @group(0) @binding(5) var s_linear: sampler;
 
-// What fades as one, drawn over a target of the same size, texel on texel. It is premultiplied.
+// The picture of a group, of the same size as what it is put on, texel on texel. It is premultiplied.
 // Out of focus, it is averaged over a disc `blur` texels wide each way: taps on a golden spiral,
 // turned from pixel to pixel so that their pattern does not show, as many as the disc has use for.
-@fragment
-fn group_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+fn group_picture(frag_pos: vec2<f32>, v_uv: vec2<f32>) -> vec4<f32> {
     if (u_group.blur < 0.5) {
-        return textureSampleLevel(t_tex0, s_linear, v_uv, 0.0) * u_group.opacity;
+        return textureSampleLevel(t_tex0, s_linear, v_uv, 0.0);
     }
     let texel = 1.0 / vec2<f32>(textureDimensions(t_tex0));
     let taps = i32(clamp(6.0 + u_group.blur * 3.0, 8.0, 40.0));
-    let turn = 6.2831853 * fract(52.9829189 * fract(dot(frag_pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+    let turn = 6.2831853 * fract(52.9829189 * fract(dot(frag_pos, vec2<f32>(0.06711056, 0.00583715))));
     var sum = vec4<f32>(0.0);
     var weights = 0.0;
     for (var i = 0; i < taps; i++) {
@@ -4397,7 +4424,118 @@ fn group_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>
         sum += textureSampleLevel(t_tex0, s_linear, at, 0.0) * weight;
         weights += weight;
     }
-    return sum * (u_group.opacity / weights);
+    return sum / weights;
+}
+
+// A premultiplied color from what a layer holds to the values that a display is sent, and back.
+fn layer_to_display(c: vec4<f32>) -> vec4<f32> {
+    if (color_model == COLOR_MODEL_DISPLAY) { return c; }
+    let a = max(c.a, 1e-4);
+    return vec4<f32>(srgb_encode(c.rgb / a) * a, c.a);
+}
+
+fn display_to_layer(c: vec4<f32>) -> vec4<f32> {
+    if (color_model == COLOR_MODEL_DISPLAY) { return c; }
+    let a = max(c.a, 1e-4);
+    return vec4<f32>(srgb_decode(c.rgb / a) * a, c.a);
+}
+
+// The picture as it is put on what is beneath: recolored, then faded.
+fn group_color(frag_pos: vec2<f32>, v_uv: vec2<f32>) -> vec4<f32> {
+    let c = group_picture(frag_pos, v_uv);
+    if (u_group.recolors == 0u) { return c * u_group.opacity; }
+    let shown = layer_to_display(c);
+    let plain = vec4<f32>(shown.rgb / max(shown.a, 1e-4), shown.a);
+    let m = u_group.recolor;
+    let turned = clamp(m[0] * plain.r + m[1] * plain.g + m[2] * plain.b + m[3] * plain.a + m[4], vec4<f32>(0.0), vec4<f32>(1.0));
+    return display_to_layer(vec4<f32>(turned.rgb * turned.a, turned.a)) * u_group.opacity;
+}
+
+@fragment
+fn group_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    color_model = u_group.color_model;
+    return group_color(frag_pos.xy, v_uv);
+}
+
+fn blend_lum(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.3, 0.59, 0.11)); }
+
+fn blend_sat(c: vec3<f32>) -> f32 { return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b); }
+
+fn blend_set_lum(c: vec3<f32>, lum: f32) -> vec3<f32> {
+    let moved = c + (lum - blend_lum(c));
+    let low = min(min(moved.r, moved.g), moved.b);
+    let high = max(max(moved.r, moved.g), moved.b);
+    var out = moved;
+    if (low < 0.0) { out = lum + (out - lum) * (lum / max(lum - low, 1e-5)); }
+    if (high > 1.0) { out = lum + (out - lum) * ((1.0 - lum) / max(high - lum, 1e-5)); }
+    return out;
+}
+
+fn blend_set_sat(c: vec3<f32>, sat: f32) -> vec3<f32> {
+    let low = min(min(c.r, c.g), c.b);
+    let range = blend_sat(c);
+    if (range <= 0.0) { return vec3<f32>(0.0); }
+    return (c - low) * (sat / range);
+}
+
+// What color `s` makes of an opaque `d` beneath it, both plain colors: the separable and the other
+// formulas of compositing (W3C Compositing and Blending, 10).
+fn blend_colors(mode: u32, d: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
+    let one = vec3<f32>(1.0);
+    switch (mode) {
+        case BLEND_MODE_MULTIPLY: { return d * s; }
+        case BLEND_MODE_SCREEN: { return d + s - d * s; }
+        case BLEND_MODE_OVERLAY: { return select(one - 2.0 * (one - d) * (one - s), 2.0 * d * s, d <= vec3<f32>(0.5)); }
+        case BLEND_MODE_HARD_LIGHT: { return select(one - 2.0 * (one - d) * (one - s), 2.0 * d * s, s <= vec3<f32>(0.5)); }
+        case BLEND_MODE_DARKEN: { return min(d, s); }
+        case BLEND_MODE_LIGHTEN: { return max(d, s); }
+        case BLEND_MODE_COLOR_DODGE: {
+            return select(min(one, d / max(one - s, vec3<f32>(1e-5))), vec3<f32>(0.0), d <= vec3<f32>(0.0));
+        }
+        case BLEND_MODE_COLOR_BURN: {
+            return select(one - min(one, (one - d) / max(s, vec3<f32>(1e-5))), one, d >= one);
+        }
+        case BLEND_MODE_SOFT_LIGHT: {
+            let steep = select(sqrt(max(d, vec3<f32>(0.0))), ((16.0 * d - 12.0) * d + 4.0) * d, d <= vec3<f32>(0.25));
+            return select(d + (2.0 * s - one) * (steep - d), d - (one - 2.0 * s) * d * (one - d), s <= vec3<f32>(0.5));
+        }
+        case BLEND_MODE_DIFFERENCE: { return abs(d - s); }
+        case BLEND_MODE_EXCLUSION: { return d + s - 2.0 * d * s; }
+        case BLEND_MODE_HUE: { return blend_set_lum(blend_set_sat(s, blend_sat(d)), blend_lum(d)); }
+        case BLEND_MODE_SATURATION: { return blend_set_lum(blend_set_sat(d, blend_sat(s)), blend_lum(d)); }
+        case BLEND_MODE_COLOR: { return blend_set_lum(s, blend_lum(d)); }
+        case BLEND_MODE_LUMINOSITY: { return blend_set_lum(d, blend_lum(s)); }
+        default: { return s; }
+    }
+}
+
+// Premultiplied `s` put on premultiplied `d`.
+fn blend_onto(mode: u32, d: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
+    switch (mode) {
+        case BLEND_MODE_NORMAL: { return s + d * (1.0 - s.a); }
+        case BLEND_MODE_SOURCE_ATOP: { return vec4<f32>(s.rgb * d.a + d.rgb * (1.0 - s.a), d.a); }
+        case BLEND_MODE_DESTINATION_OVER: { return d + s * (1.0 - d.a); }
+        case BLEND_MODE_DESTINATION_OUT: { return d * (1.0 - s.a); }
+        case BLEND_MODE_DESTINATION_IN: { return d * s.a; }
+        case BLEND_MODE_PLUS_LIGHTER: { return min(d + s, vec4<f32>(1.0)); }
+        case BLEND_MODE_PLUS_DARKER: {
+            let a = min(d.a + s.a, 1.0);
+            return vec4<f32>(max(vec3<f32>(a) - (vec3<f32>(d.a) - d.rgb) - (vec3<f32>(s.a) - s.rgb), vec3<f32>(0.0)), a);
+        }
+        default: {
+            let both = blend_colors(mode, d.rgb / max(d.a, 1e-4), s.rgb / max(s.a, 1e-4));
+            return vec4<f32>(s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a) + both * (s.a * d.a), s.a + d.a - s.a * d.a);
+        }
+    }
+}
+
+// A group with a blend mode, in place of what is in the target; `t_tex1` is a copy of that.
+@fragment
+fn group_blend_fs(@builtin(position) frag_pos: vec4<f32>, @location(0) v_uv: vec2<f32>) -> @location(0) vec4<f32> {
+    color_model = u_group.color_model;
+    let under = textureSampleLevel(t_tex1, s_linear, v_uv, 0.0);
+    let over = group_color(frag_pos.xy, v_uv);
+    return display_to_layer(blend_onto(u_group.blend, layer_to_display(under), layer_to_display(over)));
 }
 
 // @stage present

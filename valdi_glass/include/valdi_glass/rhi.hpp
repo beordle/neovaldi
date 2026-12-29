@@ -54,6 +54,8 @@ enum class RhiShaderId : uint32_t {
     // Scenes of ColorModel::Display.
     PresentDisplaySrgb = 22,
     PresentDisplayEdr = 23,
+    // A group with a blend mode, in place of what it is put on.
+    GroupBlend = 24,
     Count, // How many there are; not a shader.
 };
 

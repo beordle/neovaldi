@@ -408,6 +408,7 @@ private:
         set(RhiShaderId::MeshGradient, @"mesh_vs",       @"mesh_fs",        MTLPixelFormatRGBA16Float, true);
         set(RhiShaderId::Gradient,     @"gradient_vs",   @"gradient_fs",    MTLPixelFormatRGBA16Float, true);
         set(RhiShaderId::Group,        @"fullscreen_vs", @"group_fs",       MTLPixelFormatRGBA16Float, true);
+        set(RhiShaderId::GroupBlend,   @"fullscreen_vs", @"group_blend_fs", MTLPixelFormatRGBA16Float, false);
         set(RhiShaderId::BlurDown,     @"fullscreen_vs", @"blur_down_fs",   MTLPixelFormatRGBA16Float, false);
         set(RhiShaderId::BlurUp,       @"fullscreen_vs", @"blur_up_fs",     MTLPixelFormatRGBA16Float, false);
         set(RhiShaderId::VarBlur,      @"var_blur_vs",   @"var_blur_fs",    MTLPixelFormatRGBA16Float, true);

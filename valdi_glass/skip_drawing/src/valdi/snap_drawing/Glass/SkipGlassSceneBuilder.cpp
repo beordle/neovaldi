@@ -273,22 +273,46 @@ const valdi_glass::GlyphEntry* blurredGlyph(const SkTypeface& typeface,
                                  blurred.data());
 }
 
-// The group of the scene a faded or blurred layer and what is in it are pushed into, while this lives. Groups do
-// not nest: inside one, the opacity of a layer goes to each thing in it.
-struct FadingLayer {
-    FadingLayer(valdi_glass::GlassScene& scene, float own, float inherited, float blur) : _scene(scene) {
-        _opened = (own < 0.999f || blur > 0.0f) && scene.open_group == 0;
-        if (_opened) scene.begin_group(own, blur);
+// The look of a layer with what is in it, beside its opacity.
+valdi_glass::GroupLook groupLookOf(const SkipOpticalState& opt) {
+    valdi_glass::GroupLook look = valdi_glass::kPlainGroupLook;
+    look.blur = opt.content_blur;
+    look.blend = static_cast<uint32_t>(opt.blend_mode);
+    look.recolors = opt.recolors ? 1u : 0u;
+    static_assert(sizeof(look.recolor) == sizeof(opt.recolor));
+    std::memcpy(look.recolor, opt.recolor.data(), sizeof(look.recolor));
+    return look;
+}
+
+// Whether a layer has to be drawn as one picture, with no glass in it that parts it.
+bool isSealed(const SkipOpticalState& opt) {
+    return opt.isolated || opt.recolors || opt.blend_mode != valdi_glass::BlendMode::Normal;
+}
+
+// While it lives, what is pushed is in a group of the layer's, when the layer needs one. A layer that is only
+// faded and is in a group that is only faded needs none: its opacity goes into what is pushed, which
+// shows the same but where that lies over itself.
+struct GroupedLayer {
+    GroupedLayer(valdi_glass::GlassScene& scene, const Layer& layer, float inherited) : _scene(scene) {
+        const float own = layer.getOpacity();
+        const SkipOpticalState& opt = layer.optical();
+        valdi_glass::GroupLook look = groupLookOf(opt);
+        look.opacity = own;
+        const bool needs = isSealed(opt) || !valdi_glass::is_only_faded(look) || (own < 0.999f && scene.open_group == 0);
+        _opened = needs && scene.begin_group(look);
         content = _opened ? inherited : inherited * own;
+        // A mask that cannot be one is not something to look at.
+        drawn = _opened || opt.blend_mode != valdi_glass::BlendMode::DestinationIn;
     }
-    ~FadingLayer() {
+    ~GroupedLayer() {
         if (_opened) _scene.end_group();
     }
-    FadingLayer(const FadingLayer&) = delete;
-    FadingLayer& operator=(const FadingLayer&) = delete;
+    GroupedLayer(const GroupedLayer&) = delete;
+    GroupedLayer& operator=(const GroupedLayer&) = delete;
 
     // The opacity left for what is pushed to have of its own.
     float content = 1.0f;
+    bool drawn = true;
 
 private:
     valdi_glass::GlassScene& _scene;
@@ -704,12 +728,15 @@ void emitLight(const SkipOpticalState& opt,
 // above still applies there.
 struct Place {
     valdi_glass::LayerSpace space;
-    // The opacity what is pushed has to have of its own (see FadingLayer).
+    // The opacity what is pushed has to have of its own (see GroupedLayer).
     float opacity = 1.0f;
     uint32_t clip = 0;
     // How many surfaces that show the backdrop this is on top of.
     uint32_t glassDepth = 0;
     uint32_t vibrancy = 0;
+    // In a picture that nothing may part (isSealed). What shows the backdrop cannot be in it: a glass is its tint, as on
+    // another glass, and a progressive blur and a shaped glass are left out.
+    bool sealed = false;
 };
 
 // One layer being drawn, measured once. `w`, `h` and `bounds` are in its own points; `surface` and
@@ -727,7 +754,7 @@ struct DrawnLayer {
           isGlass(opt.kind == SkipOpticalKind::LiquidGlass),
           // This is where the mode of the glass is decided, from what the surface asked for and
           // where it sits.
-          mode(valdi_glass::place_glass_surface(opt.is_lens(), place.glassDepth > 0)),
+          mode(place.sealed ? valdi_glass::GlassSurfaceMode::Platter : valdi_glass::place_glass_surface(opt.is_lens(), place.glassDepth > 0)),
           quadFlags((opt.keycap ? valdi_glass::kQuadKeycapBit : 0u) |
                     (opt.inner_shadow ? valdi_glass::kQuadInnerShadowBit : 0u) |
                     (opt.inner_glow ? valdi_glass::kQuadInnerGlowBit : 0u) |
@@ -767,7 +794,7 @@ struct DrawnLayer {
     // An edge has no angle, so a platter that is turned has none.
     bool drawsPlatterEdge() const {
         constexpr uint32_t kProfile = valdi_glass::kGlassProfileMask << valdi_glass::kGlassProfileShift;
-        return drawsPlatter() && opt.rim_intensity * glassOpacity > 0.001f && surface.rotation == 0.0f &&
+        return drawsPlatter() && !at.sealed && opt.rim_intensity * glassOpacity > 0.001f && surface.rotation == 0.0f &&
                (opt.material_flags & kProfile) ==
                    static_cast<uint32_t>(valdi_glass::GlassProfile::Liquid) << valdi_glass::kGlassProfileShift;
     }
@@ -879,7 +906,8 @@ bool hasNoAngle(const Layer& layer, const Place& parent) {
     const auto& opt = layer.optical();
     switch (opt.kind) {
         case SkipOpticalKind::LiquidGlass:
-            return valdi_glass::place_glass_surface(opt.is_lens(), parent.glassDepth > 0) != valdi_glass::GlassSurfaceMode::Platter;
+            return !parent.sealed &&
+                   valdi_glass::place_glass_surface(opt.is_lens(), parent.glassDepth > 0) != valdi_glass::GlassSurfaceMode::Platter;
         case SkipOpticalKind::MeshGradient:
         case SkipOpticalKind::VariableBlur:
             return true;
@@ -889,16 +917,29 @@ bool hasNoAngle(const Layer& layer, const Place& parent) {
 }
 
 void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
-    if (!layer.isVisible()) return;
     const float own = layer.getOpacity();
-    if (parent.opacity * own * _scene.open_group_opacity() <= 0.001f) return;
+    if (parent.opacity * _scene.open_group_opacity() <= 0.001f) return;
+    const bool shows = layer.isVisible() && parent.opacity * own * _scene.open_group_opacity() > 0.001f;
+    const bool masks = layer.optical().blend_mode == valdi_glass::BlendMode::DestinationIn;
+    if (!shows && !masks) return;
     // A layer that is faded fades as one with what is in it.
-    const FadingLayer fading(_scene, own, parent.opacity, layer.optical().content_blur);
-    const InCompositorLayer in(_scene, layer.optical().compositor_layer);
+    const GroupedLayer grouped(_scene, layer, parent.opacity);
+    if (!grouped.drawn) return;
+    if (masks) {
+        // There is a mask also where nothing is drawn in it: it leaves nothing.
+        valdi_glass::QuadInstance nothing{};
+        valdi_glass::set_place(nothing, parent.space.place({0.0f, 0.0f, 1.0f, 1.0f}));
+        nothing.clip_id = parent.clip;
+        _scene.push_quad(nothing);
+        if (!shows) return;
+    }
+    // One picture is in one compositor layer.
+    const InCompositorLayer in(_scene, parent.sealed ? valdi_glass::CompositorLayer::Auto : layer.optical().compositor_layer);
 
     Place at = parent;
     at.space = skipLayerSpace(layer, parent.space);
-    at.opacity = fading.content;
+    at.opacity = grouped.content;
+    at.sealed = parent.sealed || isSealed(layer.optical());
     if (layer.optical().vibrancy != 0) at.vibrancy = layer.optical().vibrancy;
     // A tilted layer lies, with everything in it, in a plane of its own. So does a turned one whose
     // instances have no angle: the plane is turned for it. At a quarter turn those are exact as they are.
@@ -914,7 +955,7 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
                                 valdi_glass::Tilt::sine(layer.optical().tilt_y),
                                 turn);
     // Text in a plane does not take its colour from what is behind it on the surface.
-    if (_scene.in_plane(at.clip)) at.vibrancy = 0;
+    if (_scene.in_plane(at.clip) || at.sealed) at.vibrancy = 0;
     const DrawnLayer d(layer, at, _scene.open_group_opacity());
 
     auto* scrollLayer = dynamic_cast<ScrollLayer*>(&layer);
@@ -962,8 +1003,8 @@ void SceneWriter::drawLayer(Layer& layer, const Place& parent) {
 // fuse them.
 void SceneWriter::drawChildren(Layer& parent, const Place& inside) {
     const bool tilted = _scene.in_plane(inside.clip);
-    const auto fuses = [tilted](Layer* kid) {
-        return !tilted && kid != nullptr && kid->isVisible() && kid->optical().kind == SkipOpticalKind::LiquidGlass && kid->optical().merge_group > 0;
+    const auto fuses = [tilted, &inside](Layer* kid) {
+        return !tilted && !inside.sealed && kid != nullptr && kid->isVisible() && kid->optical().kind == SkipOpticalKind::LiquidGlass && kid->optical().merge_group > 0;
     };
     const bool inEffect = parent.optical().kind == SkipOpticalKind::Effect;
     const size_t count = parent.getChildrenSize();
@@ -1016,8 +1057,8 @@ void SceneWriter::drawFusedGlass(Layer& parent, size_t first, size_t end, const 
         ++within.glassDepth;
         if (member->clipsToBounds()) within.clip = clipToBox(*member, within);
         if (member->optical().vibrancy != 0) within.vibrancy = member->optical().vibrancy;
-        const FadingLayer fading(_scene, member->getOpacity(), inside.opacity, member->optical().content_blur);
-        within.opacity = fading.content;
+        const GroupedLayer grouped(_scene, *member, inside.opacity);
+        within.opacity = grouped.content;
         drawChildren(*member, within);
     }
     _scene.push_glass_fg(firstGlass, static_cast<uint32_t>(end - first));
@@ -1099,9 +1140,13 @@ uint32_t SceneWriter::drawSurface(const DrawnLayer& d) {
                 }
             }
             break;
-        case SkipOpticalKind::JfaGlass: drawJfaGlass(d); break;
+        case SkipOpticalKind::JfaGlass:
+            if (!d.at.sealed) drawJfaGlass(d);
+            break;
         case SkipOpticalKind::MeshGradient: drawMeshGradient(d); break;
-        case SkipOpticalKind::VariableBlur: drawVariableBlur(d); break;
+        case SkipOpticalKind::VariableBlur:
+            if (!d.at.sealed) drawVariableBlur(d);
+            break;
         case SkipOpticalKind::ExternalTexture: drawExternalTexture(d); break;
         case SkipOpticalKind::Light: emitLight(d.opt, d.at.space, d.bounds, d.at.opacity, d.at.clip, _scene); break;
         case SkipOpticalKind::Aurora: drawAurora(d); break;

@@ -3,6 +3,7 @@
 #include "valdi_glass/external_texture.hpp"
 #include "valdi_glass/scene.hpp"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -94,8 +95,17 @@ struct SkipOpticalState {
     bool diagonal_gradient = false;
 
     // How far out of focus the layer is drawn, with what is in it but the glasses, in points of the
-    // surface. Inside a layer that fades or is blurred itself, that one's look is the only one.
+    // surface.
     float content_blur = 0.0f;
+    // How the layer, with what is in it, is put on what its parent has drawn before it. A mask
+    // (DestinationIn) is one of the parent's children and takes from the others.
+    valdi_glass::BlendMode blend_mode = valdi_glass::BlendMode::Normal;
+    // Drawn by itself before it is put on what is beneath, which no blend mode in it then reaches. A layer that
+    // holds a mask has to be.
+    bool isolated = false;
+    // Other colors for the layer with what is in it (valdi_glass::GroupLook::recolor), when `recolors`.
+    bool recolors = false;
+    std::array<float, 20> recolor{};
 
     bool has_apple_shadow = false;  // derived by resolve()
     float shadow_blur = 20.0f;

@@ -37,7 +37,7 @@
 import {
   BatchDesc, BatchKind, BlurParams, ClipRect, EffectInstance, FramePyramid, FrameResourceLoss, FrameStepKind,
   ColorModel, FrameTarget, FrameUniforms, GlassBatchUniforms, GlassInstance, GlassVariant, JFA_FIELD_SLOTS,
-  ImageTexture, GradientInstance, GroupParams, JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
+  BlendMode, ImageTexture, GradientInstance, GroupLook, GroupParams, JfaGlassInstance, JfaUniforms, MeshGradientInstance, MonoSpriteInstance, PlanStep,
   PolySpriteInstance, QuadInstance, SceneHeader, ShadowInstance, VariableBlurInstance,
 } from './scene_abi.mjs';
 import { EFFECTS } from './effects.generated.mjs';
@@ -211,12 +211,11 @@ export class SceneCompositor {
     this._lostResources |= FrameResourceLoss.Layers;
   }
 
-  // The Groups target, made when a plan first names it. It holds nothing between frames.
-  _ensureGroupsTarget() {
-    const t = this.targets;
-    if (t.groups) return;
-    t.groups = this.device.createTarget(this.rtW, this.rtH, { format: LAYER_FORMAT });
-    this._planTargets[FrameTarget.Groups] = t.groups;
+  // A Groups target or GroupUnder, made when a plan first names it. They hold nothing between frames.
+  _ensureGroupsTarget(id) {
+    const name = `groups${id}`;
+    if (this.targets[name]) return;
+    this._planTargets[id] = this.targets[name] = this.device.createTarget(this.rtW, this.rtH, { format: LAYER_FORMAT });
   }
 
   // The target a plan step names. A plan names only what this compositor said it has.
@@ -505,15 +504,22 @@ export class SceneCompositor {
           beginScenePass(hu[step + P.DST], clearColor);
           break;
         case FrameStepKind.ClearGroups:
-          this._ensureGroupsTarget();
+          this._ensureGroupsTarget(hu[step + P.DST]);
           beginScenePass(hu[step + P.DST], NOTHING);
           break;
         case FrameStepKind.DrawGroup: {
           ensureScenePass(step);
-          const params = new Float32Array(GroupParams.WORDS);
-          params[GroupParams.OPACITY] = hf[step + P.OPACITY];
+          const look = (hu[h + H.GROUP_LOOKS_PTR] >> 2) + hu[step + P.SLOT] * GroupLook.WORDS;
+          const params = new Float32Array(GroupParams.WORDS), words = new Uint32Array(params.buffer);
+          params[GroupParams.OPACITY] = hf[look + GroupLook.OPACITY];
           params[GroupParams.BLUR] = hf[step + P.BLUR_OFFSET];
-          device.draw('group', { uniforms: device.uniforms(params), tex0: this._planTarget(hu[step + P.SRC]) }, 6);
+          words[GroupParams.BLEND] = hu[look + GroupLook.BLEND];
+          words[GroupParams.COLOR_MODEL] = colorModel;
+          words[GroupParams.RECOLORS] = hu[look + GroupLook.RECOLORS];
+          params.set(hf.subarray(look + GroupLook.RECOLOR, look + GroupLook.RECOLOR + 20), GroupParams.RECOLOR);
+          const read = { uniforms: device.uniforms(params), tex0: this._planTarget(hu[step + P.SRC]) };
+          if (hu[look + GroupLook.BLEND] === BlendMode.Normal) device.draw('group', read, 6);
+          else device.draw('groupBlend', { ...read, tex1: this._planTarget(FrameTarget.GroupUnder) }, 6);
           done.draws++;
           break;
         }
@@ -550,6 +556,7 @@ export class SceneCompositor {
           break;
         case FrameStepKind.CopyTarget:
           endScenePass();
+          if (hu[step + P.DST] === FrameTarget.GroupUnder) this._ensureGroupsTarget(FrameTarget.GroupUnder);
           device.copy(this._planTarget(hu[step + P.SRC]), 0, this._planTarget(hu[step + P.DST]), 0, rectOf(step));
           done.copies++;
           break;

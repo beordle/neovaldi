@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <vector>
 
 #include "valdi_glass/scene.hpp"
@@ -298,15 +299,24 @@ private:
     void draw_glass(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
     void draw_jfa(const GlassScene& scene, const DrawBatch& batch, FramePyramid backdrop, const DrawInto& into);
     bool draw_batch(const GlassScene& scene, uint32_t batch_index, FramePyramid backdrop, const DrawInto& into);
-    // Batches [first, end), which fade as one, and where they draw.
+    // Batches [first, end), which are one group's, and where its picture is.
     struct GroupRun {
         size_t first = 0;
         size_t end = 0;
         PixelRect bounds;
     };
-    bool draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, const DrawInto& into);
+    // Of the batches being drawn in order: up to where their groups are in the Groups target of a level, and
+    // up to where they have been put on what they are on. The runs are kept for their storage only.
+    struct GroupsDrawn {
+        size_t held_end = 0;
+        size_t drawn_end = 0;
+        std::vector<GroupRun> runs;
+        void forget() { held_end = drawn_end = 0; }
+    };
+    bool draw_grouped(const GlassScene& scene, size_t batch_index, size_t end, uint32_t level, const DrawInto& into);
     PixelRect spread(PixelRect rect, double pad) const;
-    PixelRect batches_bounds(const GlassScene& scene, size_t first, size_t end, const DrawInto& into) const;
+    static PixelRect held_to(PixelRect rect, const PixelRect& held);
+    PixelRect group_bounds(const GlassScene& scene, size_t first, size_t end, uint32_t level, const DrawInto& into) const;
     PixelRect instance_bounds(const GlassScene& scene, BatchKind kind, uint32_t index) const;
     bool batch_reaches_target(const GlassScene& scene, const DrawBatch& batch) const;
     void find_batches_that_draw(const GlassScene& scene);
@@ -344,11 +354,7 @@ private:
     // For each batch of the scene being planned, whether an instance of it can draw in the
     // target.
     std::vector<uint8_t> batch_draws_;
-    // Of the batches being drawn in order: up to where their groups are in the Groups target, and
-    // up to where they have been drawn over the target. The runs are kept for their storage only.
-    size_t groups_held_end_ = 0;
-    size_t group_drawn_end_ = 0;
-    std::vector<GroupRun> group_runs_;
+    std::array<GroupsDrawn, kMaxGroupLevels> groups_drawn_;
     // The background_hash() of the scene whose background the renderer's Background pyramid
     // holds, or 0 when it holds none that can be reused.
     uint64_t held_background_ = 0;

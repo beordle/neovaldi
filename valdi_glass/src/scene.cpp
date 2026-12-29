@@ -312,9 +312,34 @@ void GlassScene::push_effect(const EffectInstance& e, const std::array<uint32_t,
     append_batch(*this, BatchKind::Effect, idx, resolve_batch_layer(*this, BatchKind::Effect), 0, images[0], images[1]);
 }
 
-void GlassScene::begin_group(float opacity, float blur) {
-    group_looks.push_back({std::clamp(opacity, 0.0f, 1.0f), std::max(blur, 0.0f)});
+bool GlassScene::begin_group(GroupLook look) {
+    look.parent = open_group;
+    look.level = open_group == 0 ? 0u : group_look(open_group).level + 1u;
+    const bool is_mask = look.blend == static_cast<uint32_t>(BlendMode::DestinationIn);
+    if (look.level >= kMaxGroupLevels || (is_mask && open_group == 0)) return false;
+    look.opacity = std::clamp(look.opacity, 0.0f, 1.0f);
+    look.blur = std::max(look.blur, 0.0f);
+    group_looks.push_back(look);
     open_group = static_cast<uint32_t>(group_looks.size());
+    return true;
+}
+
+bool GlassScene::begin_group(float opacity, float blur) {
+    GroupLook look = kPlainGroupLook;
+    look.opacity = opacity;
+    look.blur = blur;
+    return begin_group(look);
+}
+
+float GlassScene::group_opacity(uint32_t group) const {
+    float opacity = 1.0f;
+    for (; group != 0; group = group_look(group).parent) opacity *= group_look(group).opacity;
+    return opacity;
+}
+
+uint32_t GlassScene::group_at(uint32_t group, uint32_t level) const {
+    while (group != 0 && group_look(group).level > level) group = group_look(group).parent;
+    return group != 0 && group_look(group).level == level ? group : 0u;
 }
 
 void GlassScene::dissolve_groups(bool all) {
@@ -394,25 +419,42 @@ void GlassScene::dissolve_groups(bool all) {
         }
     };
 
-    for (size_t first = 0; first < batches.size();) {
-        const uint32_t group = batches[first].group;
-        size_t end = first + 1;
-        if (group == 0) {
+    if (all) {
+        for (DrawBatch& b : batches) {
+            bool shows = true;
+            for (uint32_t g = b.group; g != 0; g = group_look(g).parent) {
+                const auto blend = static_cast<BlendMode>(group_look(g).blend);
+                shows = shows && blend != BlendMode::DestinationIn && blend != BlendMode::DestinationOut;
+            }
+            fade(b, shows ? group_opacity(b.group) : 0.0f);
+            b.group = 0;
+        }
+        return;
+    }
+    // The innermost first: a group that is left with nothing but instances can go in its turn.
+    for (uint32_t level = kMaxGroupLevels; level-- > 0;) {
+        for (size_t first = 0; first < batches.size();) {
+            const uint32_t group = group_at(batches[first].group, level);
+            size_t end = first + 1;
+            if (group == 0) {
+                first = end;
+                continue;
+            }
+            while (end < batches.size() && group_at(batches[end].group, level) == group && batches[end].layer == batches[first].layer) ++end;
+            const GroupLook look = group_look(group);
+            bool keep = !is_only_faded(look);
+            for (size_t bi = first; bi < end; ++bi) keep = keep || batches[bi].group != group;
+            if (!keep && look.opacity < 1.0f) {
+                drawn.clear();
+                for (size_t bi = first; bi < end; ++bi) collect(batches[bi]);
+                keep = lies_over_itself();
+            }
+            for (size_t bi = first; bi < end && !keep; ++bi) {
+                fade(batches[bi], look.opacity);
+                batches[bi].group = look.parent;
+            }
             first = end;
-            continue;
         }
-        while (end < batches.size() && batches[end].group == group && batches[end].layer == batches[first].layer) ++end;
-        bool keep = !all && group_blur(group) > 0.0f;
-        if (!all && !keep) {
-            drawn.clear();
-            for (size_t bi = first; bi < end; ++bi) collect(batches[bi]);
-            keep = lies_over_itself();
-        }
-        for (size_t bi = first; bi < end && !keep; ++bi) {
-            fade(batches[bi], group_opacity(group));
-            batches[bi].group = 0;
-        }
-        first = end;
     }
 }
 
@@ -624,12 +666,23 @@ namespace {
 // How a batch fades with the ones beside it. The number of a group is only its place in the scene.
 // A run of batches is told apart from two of them by the counts hashed with each.
 void hash_group(ContentHasher& h, const GlassScene& scene, const DrawBatch& b) {
-    h.value(b.group == 0 ? -1.0f : scene.group_opacity(b.group));
-    h.value(scene.group_blur(b.group));
-    h.value(&b != scene.batches.data() && (&b)[-1].group == b.group);
+    const uint32_t before = &b != scene.batches.data() ? (&b)[-1].group : 0u;
+    for (uint32_t group = b.group; group != 0; group = scene.group_look(group).parent) {
+        GroupLook look = scene.group_look(group);
+        look.parent = 0;
+        h.value(look);
+        h.value(scene.group_at(before, look.level) == group);
+    }
+    h.value(b.group == 0);
 }
 
 } // namespace
+
+uint64_t GlassScene::group_hash(uint32_t index) const {
+    ContentHasher h;
+    hash_group(h, *this, batches[index]);
+    return h.state;
+}
 
 uint64_t GlassScene::content_hash() const {
     ContentHasher h;

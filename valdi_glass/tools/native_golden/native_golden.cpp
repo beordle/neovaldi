@@ -1093,6 +1093,59 @@ GlassScene scene_groups(float opacity) {
     return s;
 }
 
+// (ai) What a group can be: every blend mode on a card of six colors, a mask with a soft edge over a card that lies over
+// itself, and other colors: gray, inverted, and an alpha made of the brightness.
+GlassScene scene_group_looks() {
+    GlassScene s = new_scene();
+    push_wallpaper(s);
+    s.active_layer = CompositorLayer::Content;
+    const auto swatches = [&s](float x, float y, float w, float h) {
+        const uint32_t colors[] = {0xFF3B30, 0xFFCC00, 0x34C759, 0x007AFF, 0x808080, 0xFFFFFF};
+        for (int i = 0; i < 6; ++i) s.push_quad(quad(x + i * w / 6, y, w / 6, h, colors[i], 1.0f, 0));
+    };
+    const auto with = [&s](BlendMode mode, const auto& draw) {
+        GroupLook look = kPlainGroupLook;
+        look.blend = static_cast<uint32_t>(mode);
+        s.begin_group(look);
+        draw();
+        s.end_group();
+    };
+    for (uint32_t mode = 0; mode <= static_cast<uint32_t>(BlendMode::PlusLighter); ++mode) {
+        const float x = 12.0f + static_cast<float>(mode % 4) * 92.0f, y = 20.0f + static_cast<float>(mode / 4) * 60.0f;
+        s.begin_group(1.0f);
+        swatches(x, y, 78, 36);
+        with(static_cast<BlendMode>(mode), [&] {
+            s.push_quad(quad(x + 6, y + 14, 66, 14, 0xFF9500, 1.0f, 0));
+            s.push_quad(quad(x + 6, y + 28, 66, 14, 0x5856D6, 0.6f, 0));
+        });
+        s.end_group();
+    }
+    s.begin_group(0.9f);
+    swatches(20, 400, 160, 120);
+    s.push_quad(quad(50, 420, 100, 40, 0x111827, 1.0f, 12));
+    with(BlendMode::DestinationIn, [&] {
+        ShadowInstance soft{};
+        soft.x = 50; soft.y = 430; soft.w = 100; soft.h = 60;
+        soft.radius = 30; soft.blur = 24; soft.color_a = 1.0f; soft.squircle_n = 4.0f;
+        s.push_shadow(soft);
+    });
+    s.end_group();
+    const float recolors[3][20] = {
+        {0.2126f, 0.2126f, 0.2126f, 0, 0.7152f, 0.7152f, 0.7152f, 0, 0.0722f, 0.0722f, 0.0722f, 0, 0, 0, 0, 1, 0, 0, 0, 0},
+        {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 1, 1, 1, 0},
+        {0, 0, 0, 0.2126f, 0, 0, 0, 0.7152f, 0, 0, 0, 0.0722f, 0, 0, 0, 0, 0, 0, 0, 0},
+    };
+    for (int i = 0; i < 3; ++i) {
+        GroupLook look = kPlainGroupLook;
+        look.recolors = 1;
+        std::memcpy(look.recolor, recolors[i], sizeof(look.recolor));
+        s.begin_group(look);
+        swatches(200, 400 + i * 45, 160, 36);
+        s.end_group();
+    }
+    return s;
+}
+
 constexpr Rect kInterleavedOverlap = {150.0f, 290.0f, 60.0f, 60.0f};
 
 // (l) Layers out of order in the scene: a red Overlay quad, then a blue Content quad that
@@ -1544,6 +1597,7 @@ std::vector<Sequence> all_sequences() {
                  {{"f1", scene_glass_in_turned_clip(0.0f)}, {"f2_turned", scene_glass_in_turned_clip(0.6f)},
                   {"f3_same", scene_glass_in_turned_clip(0.6f)}, {"f4_back", scene_glass_in_turned_clip(0.0f)}}});
     s.push_back({"ag_gradients_and_corners", {{"f1", scene_gradients()}}});
+    s.push_back({"ai_group_looks", {{"f1", scene_group_looks()}}});
     s.push_back({"ah_seq_group_fades",
                  {{"f1", scene_groups(0.5f)}, {"f2_fainter", scene_groups(0.25f)}, {"f3_same", scene_groups(0.25f)}, {"f4_opaque", scene_groups(1.0f)}}});
     const auto large_picture = [](float side) {

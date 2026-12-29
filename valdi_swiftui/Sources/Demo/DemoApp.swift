@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 @main struct DemoApp: App {
-    var body: some Scene { WindowGroup { if LooksView.isAskedFor { LooksView() } else { DemoTabs() } } }
+    var body: some Scene { WindowGroup { if LooksView.isAskedFor { LooksView() } else if let gallery = Gallery.asked { gallery.page } else { DemoTabs() } } }
 }
 
 struct DemoTabs: View {

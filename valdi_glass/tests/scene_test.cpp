@@ -1075,6 +1075,70 @@ TEST(SceneGroups, ABlurredGroupStaysAGroup) {
     EXPECT_NE(blurred, scene.content_hash());
 }
 
+// A group knows the one it is in: fading takes both, and ending it goes back.
+TEST(SceneGroups, AreInOneAnother) {
+    GlassScene scene;
+    scene.reset(400, 800, 2);
+    QuadInstance q{};
+    q.w = q.h = 20;
+    q.fill_a = q.fill2_a = 1.0f;
+    ASSERT_TRUE(scene.begin_group(0.5f));
+    scene.push_quad(q);
+    ASSERT_TRUE(scene.begin_group(0.5f));
+    EXPECT_FLOAT_EQ(0.25f, scene.open_group_opacity());
+    scene.push_quad(q);
+    scene.end_group();
+    EXPECT_EQ(1u, scene.open_group);
+    scene.push_quad(q);
+    scene.end_group();
+    EXPECT_EQ(0u, scene.open_group);
+    ASSERT_EQ(3u, scene.batches.size());
+    EXPECT_EQ(2u, scene.batches[1].group);
+    EXPECT_EQ(1u, scene.group_at(2, 0));
+    EXPECT_EQ(0u, scene.group_at(1, 1));
+
+    // The inner one is one thing alone, so it needs no picture; the outer one lies over itself.
+    scene.dissolve_groups();
+    EXPECT_EQ(1u, scene.batches[1].group);
+    EXPECT_FLOAT_EQ(0.5f, scene.quads[1].fill_a);
+    EXPECT_FLOAT_EQ(1.0f, scene.quads[0].fill_a);
+}
+
+TEST(SceneGroups, GoOnlySoDeepAndAMaskIsInOne) {
+    GlassScene scene;
+    scene.reset(400, 800, 2);
+    GroupLook mask = kPlainGroupLook;
+    mask.blend = static_cast<uint32_t>(BlendMode::DestinationIn);
+    EXPECT_FALSE(scene.begin_group(mask));
+    EXPECT_EQ(0u, scene.open_group);
+    for (uint32_t i = 0; i < kMaxGroupLevels; ++i) EXPECT_TRUE(scene.begin_group(0.9f));
+    EXPECT_FALSE(scene.begin_group(0.9f));
+    EXPECT_EQ(kMaxGroupLevels, scene.open_group);
+}
+
+// Where no picture can be made of a group, what a mask is made of is not to be seen.
+TEST(SceneGroups, WithoutPicturesAMaskShowsNothingOfItself) {
+    GlassScene scene;
+    scene.reset(400, 800, 2);
+    QuadInstance q{};
+    q.w = q.h = 20;
+    q.fill_a = q.fill2_a = 1.0f;
+    scene.begin_group(1.0f);
+    scene.push_quad(q);
+    GroupLook mask = kPlainGroupLook;
+    mask.blend = static_cast<uint32_t>(BlendMode::DestinationIn);
+    scene.begin_group(mask);
+    scene.push_quad(q);
+    scene.end_group();
+    scene.end_group();
+    scene.dissolve_groups();
+    EXPECT_EQ(1u, scene.batches[0].group);
+    EXPECT_EQ(2u, scene.batches[1].group);
+    scene.dissolve_groups(/*all=*/true);
+    EXPECT_FLOAT_EQ(1.0f, scene.quads[0].fill_a);
+    EXPECT_FLOAT_EQ(0.0f, scene.quads[1].fill_a);
+}
+
 // A glyph that takes its colour from the backdrop cannot be drawn apart from it.
 TEST(SceneGroups, AVibrantGlyphIsFadedByItself) {
     GlassScene scene;
