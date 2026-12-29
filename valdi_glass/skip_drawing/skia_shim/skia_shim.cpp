@@ -376,6 +376,7 @@ using SkipWebMeasureGlyphFn = float (*)(uint32_t codepoint, float pixelSize, int
 using SkipWebRasterizeGlyphFn = bool (*)(uint32_t codepoint,
                                          float pixelSize,
                                          int weight,
+                                         float subpixelX,
                                          int* outW,
                                          int* outH,
                                          int* outBearingX,
@@ -847,7 +848,7 @@ SkScalar SkTypeface::getFontMetrics(SkScalar textSize, SkFontMetrics* metrics) c
     return (desc - asc) + leading;
 }
 
-bool SkTypeface::rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, SkipRasterizedGlyph& out) const {
+bool SkTypeface::rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, float subpixelX, SkipRasterizedGlyph& out) const {
     out = SkipRasterizedGlyph{};
     if (_ft && _ft->webSystemFont) {
         if (glyphId == 0 || pixelSize <= 0.5f || !g_webRasterizeGlyphFn) return false;
@@ -862,7 +863,7 @@ bool SkTypeface::rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, SkipRaste
         int w = 0, h = 0, bx = 0, by = 0;
         uint8_t* alphaBuf = nullptr;
         size_t alphaLen = 0;
-        if (!g_webRasterizeGlyphFn(static_cast<uint32_t>(uni), pixelSize, weight, &w, &h, &bx, &by, &alphaBuf, &alphaLen)) {
+        if (!g_webRasterizeGlyphFn(static_cast<uint32_t>(uni), pixelSize, weight, subpixelX, &w, &h, &bx, &by, &alphaBuf, &alphaLen)) {
             if (alphaBuf) std::free(alphaBuf);
             return false;
         }
@@ -887,9 +888,9 @@ bool SkTypeface::rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, SkipRaste
             out.width = out.height = 0;
             return true;
         }
-        const int x0 = static_cast<int>(std::floor(bbox.origin.x)) - 1;
+        const int x0 = static_cast<int>(std::floor(bbox.origin.x + subpixelX)) - 1;
         const int y0 = static_cast<int>(std::floor(bbox.origin.y)) - 1;
-        const int x1 = static_cast<int>(std::ceil(bbox.origin.x + bbox.size.width)) + 1;
+        const int x1 = static_cast<int>(std::ceil(bbox.origin.x + subpixelX + bbox.size.width)) + 1;
         const int y1 = static_cast<int>(std::ceil(bbox.origin.y + bbox.size.height)) + 1;
         const int w = std::max(1, x1 - x0);
         const int h = std::max(1, y1 - y0);
@@ -912,8 +913,10 @@ bool SkTypeface::rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, SkipRaste
         CGContextSetShouldAntialias(ctx, true);
         CGContextSetAllowsFontSmoothing(ctx, false);
         CGContextSetShouldSmoothFonts(ctx, false);
+        CGContextSetAllowsFontSubpixelPositioning(ctx, true);
+        CGContextSetShouldSubpixelPositionFonts(ctx, true);
         CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
-        CGPoint pos = CGPointMake(static_cast<CGFloat>(-x0), static_cast<CGFloat>(-y0));
+        CGPoint pos = CGPointMake(static_cast<CGFloat>(-x0) + subpixelX, static_cast<CGFloat>(-y0));
         CTFontDrawGlyphs(f, &g, &pos, 1, ctx);
         CGContextRelease(ctx);
         return true;
@@ -922,10 +925,14 @@ bool SkTypeface::rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, SkipRaste
     if (!_ft || !_ft->face || glyphId == 0 || pixelSize <= 0.5f) return false;
     std::lock_guard<std::mutex> lk(_ft->mutex);
     _ft->ensurePixelSizeLocked(pixelSize);
-    if (FT_Load_Glyph(_ft->face, glyphId, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL) != 0) {
+    if (FT_Load_Glyph(_ft->face, glyphId, FT_LOAD_NO_HINTING) != 0) {
         return false;
     }
     const FT_GlyphSlot slot = _ft->face->glyph;
+    if (slot->format == FT_GLYPH_FORMAT_OUTLINE) {
+        FT_Outline_Translate(&slot->outline, static_cast<FT_Pos>(std::lround(subpixelX * 64.0f)), 0);
+    }
+    if (FT_Render_Glyph(slot, FT_RENDER_MODE_NORMAL) != 0) return false;
     const FT_Bitmap& bm = slot->bitmap;
     out.width = static_cast<int>(bm.width);
     out.height = static_cast<int>(bm.rows);

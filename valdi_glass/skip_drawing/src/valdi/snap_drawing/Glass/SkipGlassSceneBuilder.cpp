@@ -232,7 +232,7 @@ const valdi_glass::GlyphEntry* blurredGlyph(const SkTypeface& typeface,
     if (const auto* cached = atlas.use(key)) return cached;
 
     SkipRasterizedGlyph sharp;
-    if (!typeface.rasterizeGlyph(glyph, pixelSize, sharp)) return nullptr;
+    if (!typeface.rasterizeGlyph(glyph, pixelSize, 0.0f, sharp)) return nullptr;
     if (sharp.width <= 0 || sharp.height <= 0) return atlas.insert_r8_glyph(key, 0, 0, 0.0f, 0.0f, 0.0f, nullptr);
 
     const int reach = static_cast<int>(std::ceil(sigma * 3.0f));
@@ -305,7 +305,9 @@ struct GlyphStyle {
     float gradientOpacity = 1.0f;
     // In the units of the blob; 0 for sharp glyphs.
     float blurSigma = 0.0f;
-    bool snapToPixels = false;
+    // Whether it lies on the pixels of the surface: its baseline on the edge of one, and each glyph
+    // begins at a quarter of one.
+    bool onPixels = false;
 };
 
 // Draws the glyphs of a blob laid out in units of 1/`unitsPerPoint` of `space`'s points. Laid out
@@ -319,7 +321,6 @@ void pushTextBlob(const SkTextBlob& blob,
     const float pointsPerUnit = 1.0f / unitsPerPoint;
     // At that density a glyph is as many pixels as the layout's units say, times this.
     const float density = std::max(scene.scale_factor, 1.0f) * pointsPerUnit;
-    const bool transformed = space.is_transformed();
 
     for (const auto& run : blob.runs()) {
         SkTypeface* tf = run.font.getTypeface();
@@ -336,15 +337,22 @@ void pushTextBlob(const SkTextBlob& blob,
         // Points of the space for a pixel of the picture of a glyph.
         const float pointsPerPixel = pointsPerUnit / rasterScale;
 
+        const bool onPixels = style.onPixels && rasterScale == 1.0f && !blurred && style.gradient == nullptr;
+        // In quarters of a pixel, which the units of the layout are then.
+        const int originQ2 = onPixels ? static_cast<int>(std::lround(space.x * unitsPerPoint * 4.0f)) : 0;
+        const uint32_t originPhase = static_cast<uint32_t>(originQ2) & 3u;
+
         const size_t count = std::min(run.glyphs.size(), run.points.size());
         // The entries this run was last drawn with, unless one of the atlas's has gone since.
         // Asked for each run anew: a glyph of the run before may have taken the place of one of
         // this run's, which this frame has not used yet.
         const bool cacheValid = !blurred && run.cachedAtlasEpoch == atlas.eviction_epoch() &&
-                                run.cachedRasterScale == rasterScale && run.cachedGlyphEntries.size() == count;
+                                run.cachedRasterScale == rasterScale && run.cachedPhase == originPhase &&
+                                run.cachedGlyphEntries.size() == count;
         if (!cacheValid && !blurred) {
             run.cachedGlyphEntries.assign(count, nullptr);
             run.cachedRasterScale = rasterScale;
+            run.cachedPhase = originPhase;
         }
         // The atlas had no room for a glyph of this run: it is asked for again next frame.
         bool refused = false;
@@ -352,6 +360,8 @@ void pushTextBlob(const SkTextBlob& blob,
         for (size_t i = 0; i < count; ++i) {
             const SkGlyphID gid = run.glyphs[i];
             if (gid == 0) continue;
+            const int glyphQ2 = onPixels ? originQ2 + static_cast<int>(std::lround(run.points[i].fX * 4.0f)) : 0;
+            const uint32_t phase = static_cast<uint32_t>(glyphQ2) & 3u;
             const valdi_glass::GlyphEntry* ge = nullptr;
             if (blurred) {
                 ge = blurredGlyph(*tf, gid, pxSize, sigma, atlas);
@@ -359,11 +369,11 @@ void pushTextBlob(const SkTextBlob& blob,
                 ge = static_cast<const valdi_glass::GlyphEntry*>(run.cachedGlyphEntries[i]);
                 if (ge) atlas.touch(*ge);
             } else {
-                const uint64_t gkey = valdi_glass::TextAtlas::glyph_key(tf->uniqueID(), pxSizeQ2, gid);
+                const uint64_t gkey = valdi_glass::TextAtlas::glyph_key(tf->uniqueID(), pxSizeQ2, gid, phase);
                 ge = atlas.use(gkey);
                 if (!ge) {
                     SkipRasterizedGlyph rast;
-                    if (tf->rasterizeGlyph(gid, pxSize, rast)) {
+                    if (tf->rasterizeGlyph(gid, pxSize, static_cast<float>(phase) * 0.25f, rast)) {
                         ge = atlas.insert_r8_glyph(gkey,
                                                    rast.width,
                                                    rast.height,
@@ -396,21 +406,14 @@ void pushTextBlob(const SkTextBlob& blob,
             }
             valdi_glass::MonoSpriteInstance ms{};
             valdi_glass::set_atlas_place(ms, *ge);
-            if (transformed || rasterScale != 1.0f) {
-                valdi_glass::set_place(ms, space.place(box));
-                valdi_glass::mirror_picture(ms, space);
-            } else {
-                // In pixels, which the units of the layout are.
-                float x = space.x * unitsPerPoint + run.points[i].fX + ge->bearing_x;
-                float y = space.y * unitsPerPoint + run.points[i].fY - ge->bearing_y;
-                if (style.snapToPixels) {
-                    x = std::round(x);
-                    y = std::round(y);
-                }
-                ms.x = x * pointsPerUnit;
-                ms.y = y * pointsPerUnit;
+            if (onPixels) {
+                ms.x = (static_cast<float>((glyphQ2 - static_cast<int>(phase)) / 4) + ge->bearing_x) * pointsPerUnit;
+                ms.y = (std::round(space.y * unitsPerPoint + run.points[i].fY) - ge->bearing_y) * pointsPerUnit;
                 ms.w = box.w;
                 ms.h = box.h;
+            } else {
+                valdi_glass::set_place(ms, space.place(box));
+                valdi_glass::mirror_picture(ms, space);
             }
             ms.color_r = style.color.r;
             ms.color_g = style.color.g;
@@ -1514,10 +1517,8 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
 
     emitVisualEntries(true);
 
-    // Subpixel y inside active scrolling clip prevents 1px vertical step-jitter during slow overscroll!
-    // Under a transform a glyph is no longer the size it was rasterised at and has no pixels to fall on.
-    const bool snapToDevicePx = (clipId == 0) && !textSpace.is_transformed();
-
+    // Under a transform and in a plane that is tilted there are none of the surface's pixels to lie on.
+    const bool onPixels = !textSpace.is_transformed() && !_scene.in_plane(clipId);
     for (const auto& entry : layout.getEntries()) {
         if (entry.textBlob == nullptr) continue;
         Color runColor = entry.color.value_or(defColor);
@@ -1528,7 +1529,7 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
         style.vibrancy = at.vibrancy;
         style.gradient = gradient;
         style.gradientOpacity = opacity;
-        style.snapToPixels = snapToDevicePx;
+        style.onPixels = onPixels;
         pushTextBlob(*entry.textBlob, textSpace, displayScale, style, _scene, _atlas);
     }
 
@@ -1550,7 +1551,7 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
                                            displayScale,
                                            emojiOpacity,
                                            clipId,
-                                           snapToDevicePx);
+                                           onPixels);
         }
     }
 

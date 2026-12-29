@@ -466,9 +466,11 @@ TextLayoutBuilder::ShapeResult TextLayoutBuilder::shape(
     auto* shapedGlyphIt = shapedGlyphStart + glyphsStart;
     auto* shapedGlyphEnd = shapedGlyphIt + glyphsLength;
 
-    // Round advances to pixel grid
-    for (size_t i = 0; i < glyphsLength; i++) {
-        shapedGlyphIt[i].advanceX = roundf(shapedGlyphIt[i].advanceX);
+    // Glyphs that can only be drawn at whole pixels are laid out on them.
+    if (!specs.font->getSkValue().isSubpixel()) {
+        for (size_t i = 0; i < glyphsLength; i++) {
+            shapedGlyphIt[i].advanceX = roundf(shapedGlyphIt[i].advanceX);
+        }
     }
 
     return TextLayoutBuilder::ShapeResult(shapedGlyphIt, shapedGlyphEnd);

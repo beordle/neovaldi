@@ -1,4 +1,5 @@
 #include "TestFontUtils.hpp"
+#include "TestGestureUtils.hpp"
 #include "snap_drawing/cpp/Layers/ImageLayer.hpp"
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
 #include "snap_drawing/cpp/Layers/ShapeLayer.hpp"
@@ -754,6 +755,65 @@ TEST_F(SkipGlassSceneBuilderTests, TheShadowOfATextIsItsGlyphsBlurredUnderAllOfI
         EXPECT_NEAR(glyph.x + glyph.w * 0.5f + 6 / kDisplayScale, shadow.x + shadow.w * 0.5f, 0.51f);
         EXPECT_NEAR(glyph.y + glyph.h * 0.5f + 8 / kDisplayScale, shadow.y + shadow.h * 0.5f, 0.51f);
     }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, TextLiesOnThePixelsAlsoWhereItIsClipped) {
+    auto holder = box(_content, 20.3f, 30.2f, 200, 100, Color::transparent());
+    label(holder, 0.1f, 0.1f, 180, 40, "minimum");
+    for (bool clips : {false, true}) {
+        holder->setClipsToBounds(clips);
+        const auto scene = build();
+        ASSERT_EQ(7u, scene.mono_sprites.size());
+        for (const auto& glyph : scene.mono_sprites) {
+            for (float edge : {glyph.x, glyph.y, glyph.w, glyph.h}) {
+                EXPECT_NEAR(std::round(edge * kDisplayScale), edge * kDisplayScale, 1e-3f) << clips;
+            }
+        }
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AGlyphBeginsAtTheQuarterOfAPixelItIsAt) {
+    auto text = label(_content, 10, 10, 100, 40, "a");
+    const auto glyphAt = [&](float pixels) {
+        text->setFrame(Rect::makeXYWH(10 + pixels / kDisplayScale, 10, 100, 40));
+        return build().mono_sprites.at(0);
+    };
+    const auto first = glyphAt(0);
+    EXPECT_NE(first.atlas_serial, glyphAt(0.25f).atlas_serial);
+    EXPECT_NE(first.atlas_serial, glyphAt(0.5f).atlas_serial);
+    const auto next = glyphAt(1);
+    EXPECT_EQ(first.atlas_serial, next.atlas_serial);
+    EXPECT_NEAR(first.x + 1 / kDisplayScale, next.x, 1e-3f);
+    // Between two quarters it is at the nearer one.
+    EXPECT_EQ(first.atlas_serial, glyphAt(0.1f).atlas_serial);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, ATapDuringASlowFrameIsNoLongPress) {
+    const auto pressed = addLongPressGesture(box(_content, 0, 0, 100, 100));
+    const auto start = _root->resolveTouchTime(Valdi::TimePoint::fromSeconds(10));
+    const auto touch = [&](TouchEventType type, double after) {
+        const auto at = Point::make(50, 50);
+        _root->dispatchTouchEvent(TouchEvent(type, at, at, Vector::makeEmpty(), 1, 0, {},
+                                             start + Duration::fromSeconds(after), Duration(), nullptr));
+    };
+    const auto frame = [&](double after) { _root->stepFrameDirect(Valdi::TimePoint::fromSeconds(10 + after)); };
+
+    // The finger lifted after 0.06 seconds, which is heard only after the frame that follows the slow one.
+    touch(TouchEventTypeDown, 0);
+    frame(0.01);
+    frame(0.9);
+    touch(TouchEventTypeUp, 0.06);
+    frame(0.92);
+    EXPECT_EQ(0, pressed->counter);
+
+    // One that stays down presses long, a few frames after the slow one.
+    touch(TouchEventTypeDown, 2);
+    frame(2.9);
+    EXPECT_EQ(0, pressed->counter);
+    for (int i = 1; i <= 10; ++i) {
+        frame(2.9 + i * 0.016);
+    }
+    EXPECT_LT(0, pressed->counter);
 }
 
 TEST_F(SkipGlassSceneBuilderTests, EnlargedTextIsRasterisedAtTheSizeItIsShownAt) {

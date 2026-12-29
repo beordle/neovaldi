@@ -54,7 +54,8 @@ export function createSystemFontRasterizer({ fontFamily = SYSTEM_CJK_FONT_FAMILY
     return Number.isFinite(adv) && adv > 0 ? adv : pixelSize;
   }
 
-  function rasterize(codepoint, pixelSize, weight) {
+  // The glyph moved `subpixelX` of a pixel to the right.
+  function rasterize(codepoint, pixelSize, weight, subpixelX = 0) {
     if (!(codepoint > 0) || !(pixelSize > 0.5)) return null;
     const ch = String.fromCodePoint(codepoint);
     const font = fontSpec(codepoint, pixelSize, weight);
@@ -67,7 +68,7 @@ export function createSystemFontRasterizer({ fontFamily = SYSTEM_CJK_FONT_FAMILY
 
     const margin = Math.ceil(pixelSize * 0.25) + 2;
     const inkLeft = Math.ceil(Math.max(0, m.actualBoundingBoxLeft || 0));
-    const inkRight = Math.ceil(Math.max(advance, m.actualBoundingBoxRight || 0));
+    const inkRight = Math.ceil(Math.max(advance, m.actualBoundingBoxRight || 0) + subpixelX);
     const ascent = Math.ceil(Math.max(pixelSize * 1.05, m.actualBoundingBoxAscent || 0));
     const descent = Math.ceil(Math.max(pixelSize * 0.35, m.actualBoundingBoxDescent || 0));
     const width = inkLeft + inkRight + 2 * margin;
@@ -85,7 +86,7 @@ export function createSystemFontRasterizer({ fontFamily = SYSTEM_CJK_FONT_FAMILY
     c.textBaseline = 'alphabetic';
     c.textAlign = 'left';
     c.fillStyle = '#ffffff';
-    c.fillText(ch, originX, baseline);
+    c.fillText(ch, originX + subpixelX, baseline);
 
     const rgba = c.getImageData(0, 0, width, height).data;
     let x0 = width, y0 = height, x1 = -1, y1 = -1;

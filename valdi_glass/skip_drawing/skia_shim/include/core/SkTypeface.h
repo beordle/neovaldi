@@ -71,7 +71,8 @@ public:
     SkScalar getFontMetrics(SkScalar textSize, SkFontMetrics* metrics) const;
 
     // Zero-Skia FreeType direct 8-bit grayscale glyph rasterization for Valdi-Glass R8 TextAtlas!
-    bool rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, SkipRasterizedGlyph& out) const;
+    // The outline as it is, not fitted to the pixels, moved `subpixelX` of one to the right.
+    bool rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, float subpixelX, SkipRasterizedGlyph& out) const;
 
     const sk_sp<SkData>& rawFontData() const { return _fontData; }
     int ttcIndex() const { return _ttcIndex; }

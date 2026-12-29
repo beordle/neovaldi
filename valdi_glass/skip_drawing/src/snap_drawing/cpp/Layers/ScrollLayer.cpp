@@ -147,7 +147,10 @@ void ScrollLayer::updateContentLayerFrame() {
     Size eff = resolveEffectiveContentSize();
     Scalar cw = std::max(eff.width, getFrame().width());
     Scalar ch = std::max(eff.height, getFrame().height());
-    _contentLayer->setFrame(Rect::makeXYWH(-_contentOffset.x, -_contentOffset.y, cw, ch));
+    // By whole pixels, so that everything in it moves as one and text in it stays on its pixels.
+    const Scalar scale = std::max(getResources()->getDisplayScale(), 1.0f);
+    _contentLayer->setFrame(
+        Rect::makeXYWH(std::round(-_contentOffset.x * scale) / scale, std::round(-_contentOffset.y * scale) / scale, cw, ch));
 }
 
 Scalar ScrollLayer::clampContentOffsetX(Scalar contentOffsetX) const {
