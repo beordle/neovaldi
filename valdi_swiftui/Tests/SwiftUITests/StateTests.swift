@@ -154,7 +154,7 @@ private struct Counter: View {
         struct Sliding: View { @State var value = 0.0; var body: some View { VStack { Slider(value: $value, in: 0...10, step: 1); Text(verbatim: "\(Int(value))") } } }
         let screen = Screen { Sliding() }
         let track = screen.all.first { $0.attributes["onTouch"] != nil }!
-        screen.session.event(element: track.id, name: "onTouch", arguments: #"[{"x":100,"y":5,"state":0}]"#)
+        for (x, state) in [(19, 0), (100, 1)] { screen.session.event(element: track.id, name: "onTouch", arguments: #"[{"x":\#(x),"y":5,"state":\#(state)}]"#); screen.session.update() }
         screen.session.update()
         #expect(screen.texts == ["5"])
     }

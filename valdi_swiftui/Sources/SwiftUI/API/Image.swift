@@ -441,7 +441,7 @@ public struct Label<Title: View, Icon: View>: View {
     @Environment(\.labelStyle) private var style
     public var body: some View { styled(style) }
     private func styled<S: LabelStyle>(_ style: S) -> AnyView {
-        AnyView(style.makeBody(configuration: LabelStyleConfiguration(title: .init(view: AnyView(title)), icon: .init(view: AnyView(icon)), name: spokenText(of: title))))
+        AnyView(style.makeBody(configuration: LabelStyleConfiguration(title: .init(view: AnyView(title)), icon: .init(view: AnyView(icon)))))
     }
 }
 @MainActor @preconcurrency public protocol LabelStyle {
@@ -454,7 +454,6 @@ public struct LabelStyleConfiguration {
     public struct Icon: View { let view: AnyView; public var body: some View { view } }
     public let title: Title
     public let icon: Icon
-    let name: String?
 }
 public struct DefaultLabelStyle: LabelStyle {
     nonisolated public init() {}
@@ -463,7 +462,9 @@ public struct DefaultLabelStyle: LabelStyle {
 public struct IconOnlyLabelStyle: LabelStyle {
     nonisolated public init() {}
     /// The title is still what a screen reader says.
-    public func makeBody(configuration: Configuration) -> some View { configuration.icon.accessibility(configuration.name.map { ["accessibilityLabel": .string($0)] } ?? [:]) }
+    public func makeBody(configuration: Configuration) -> some View {
+        Named(configuration.title.view) { name in configuration.icon.accessibility(name.map { ["accessibilityLabel": .string($0)] } ?? [:]) }
+    }
 }
 public struct TitleOnlyLabelStyle: LabelStyle {
     nonisolated public init() {}
@@ -480,13 +481,4 @@ extension Label where Title == Text, Icon == Image {
     nonisolated public init(_ titleKey: LocalizedStringKey, systemImage name: String) { self.init { Text(titleKey) } icon: { Image(systemName: name) } }
     @_disfavoredOverload
     nonisolated public init<S: StringProtocol>(_ title: S, systemImage name: String) { self.init { Text(title) } icon: { Image(systemName: name) } }
-}
-extension Button where Label == SwiftUI.Label<Text, Image> {
-    nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
-        self.init(role: role, action: action) { SwiftUI.Label(titleKey, systemImage: systemImage) }
-    }
-    @_disfavoredOverload
-    nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
-        self.init(role: role, action: action) { SwiftUI.Label(title, systemImage: systemImage) }
-    }
 }

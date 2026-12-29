@@ -51,6 +51,9 @@ public struct Glass: Equatable, Sendable {
     var isIdentity = false
     var color: Color?
     var isInteractive = false
+    /// Its color is as dense as white writing on it needs, over whatever is behind.
+    var isDense = false
+    var dense: Glass { var glass = self; glass.isDense = true; return glass }
     public static var regular: Glass { Glass() }
     public static var clear: Glass { Glass(isClear: true) }
     public static var identity: Glass { Glass(isIdentity: true) }
@@ -65,7 +68,7 @@ struct GlassStyle: ShapeStyle {
         // Under something that dims the window it is a flat pane: no light along its edge, and a little less of its own.
         let isFlat = environment.isTintDimmed
         let base = isFlat && isDark && !glass.isClear ? Color(white: 1, opacity: 0.09) : isDark ? Color(white: 1, opacity: glass.isClear ? 0.04 : 0.125) : Color(white: 1, opacity: glass.isClear ? 0.12 : 0.62)
-        let tint = glass.color.map { $0.opacity(glass.isClear ? 0.35 : 0.7) } ?? base
+        let tint = glass.color.map { $0.opacity(glass.isClear ? 0.35 : glass.isDense ? 0.88 : 0.7) } ?? base
         let isPressed = glass.isInteractive && environment.isPressed
         return _ResolvedStyle(paint: .glass(GlassPaint(tint: tint.resolved(in: environment), blur: glass.isClear ? 0.4 : GlassPaint.blur(ofPoints: 5, environment), bevel: isFlat ? 0 : 20,
                                                        refraction: isFlat ? 0 : isPressed ? 30 : 22, rim: isFlat ? 0 : isPressed ? 1.3 : 1)))

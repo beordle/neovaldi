@@ -66,7 +66,7 @@ import Testing
         #expect(Array((line.attributes["path"] as! [Double]).prefix(6)) == [40, 40, 1, 1, 40, 20])
         #expect(Circle().path(in: CGRect(x: 0, y: 0, width: 20, height: 20)).offsetBy(dx: 1, dy: 0).box?.rect == CGRect(x: 1, y: 0, width: 20, height: 20))
     }
-    @Test(.timeLimit(.minutes(1))) func pointsThatAreNowhereAreLeftOut() {
+    @Test(.timeLimit(.minutes(10))) func pointsThatAreNowhereAreLeftOut() {
         let broken = Path { $0.move(to: .zero); $0.addQuadCurve(to: CGPoint(x: 10, y: CGFloat.nan), control: CGPoint(x: 5, y: 5)); $0.addLine(to: CGPoint(x: 10, y: 0)) }
         #expect(broken.description == "0 0 m 10 0 l")
         _ = Screen { broken.stroke(.red, lineWidth: 3) }

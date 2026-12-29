@@ -14,6 +14,7 @@ import Testing
         var last = 2
         var tab = 0; var search = ""; var page: Int?; var isPlain = false; var showsCover = false; var hidesBar = false
         var isMirrored = false; var isLarge = false
+        var look = 0
     }
     struct RowView: View {
         @Binding var row: Model.Row
@@ -32,6 +33,38 @@ import Testing
             }.padding(row.isOn ? 4 : 2).accessibilityElement(children: .contain).accessibilityIdentifier("row \(row.id)")
         }
     }
+    /// The text of a control's label, made in a body.
+    struct OwnLabel: View { let model: Model; var body: some View { Text(verbatim: "own \(model.choice)"); if model.isOpen { Text(verbatim: model.title) } } }
+    /// Every control, in looks that change.
+    struct Controls: View {
+        @Bindable var model: Model
+        private struct Boxed: GroupBoxStyle { func makeBody(configuration: Configuration) -> some View { VStack { configuration.label; GroupBox(configuration) } } }
+        @ViewBuilder private var picker: some View {
+            let picker = Picker("choice", selection: $model.choice) { ForEach(0..<3) { Text(verbatim: "choice \($0)") }; if model.isOpen { Text(verbatim: "other").tag(3) } }
+            switch model.look { case 0: picker.pickerStyle(.inline); case 1: picker.pickerStyle(.wheel); case 2: picker.pickerStyle(.navigationLink); default: picker.pickerStyle(.menu) }
+        }
+        @ViewBuilder private var gauge: some View {
+            let gauge = Gauge(value: Double(model.choice), in: 0...3) { Text(verbatim: "of 3") } currentValueLabel: { Text(verbatim: "\(model.choice)") }.tint(Gradient(colors: [.green, .red]))
+            switch model.look { case 0: gauge.gaugeStyle(.accessoryCircular); case 1: gauge.gaugeStyle(.accessoryCircularCapacity); case 2: gauge.gaugeStyle(.accessoryLinear); default: gauge }
+        }
+        var body: some View {
+            picker
+            gauge
+            Section(model.title) {
+                DatePicker("due", selection: .constant(Date(timeIntervalSince1970: Double(model.choice) * 100_000))).environment(\.timeZone, TimeZone(identifier: "UTC")!)
+                Stepper("of \(model.choice)", value: $model.choice, in: 0...3)
+                Slider(value: .constant(Double(model.choice)), in: 0...3, step: 1) { Text(verbatim: "choice") } minimumValueLabel: { Text(verbatim: "0") } maximumValueLabel: { Text(verbatim: model.title) }
+                ControlGroup { Button("a") {}; if model.isOpen { Button("b") {} }; Button("c") {} }.controlSize(model.isWide ? .large : .regular)
+                GroupBox(model.title) { Text(verbatim: "in a box"); if model.isOpen { GroupBox { Text(verbatim: "in two") } } }.groupBoxStyle(Boxed())
+                Slider(value: .constant(0.5)) { OwnLabel(model: model) }
+                Toggle(isOn: $model.isOpen) { OwnLabel(model: model) }
+                TextField("lines", text: $model.title, axis: .vertical).lineLimit(1...(model.look + 1)).textFieldStyle(.bordered)
+                TextEditor(text: $model.title).frame(height: 80)
+                Button("press", systemImage: "star") {}.buttonStyle(.glassProminent).buttonBorderShape(model.look == 0 ? .circle : .capsule).buttonSizing(model.isWide ? .flexible : .fitted)
+                Menu(model.title) { Button("d") {} }.menuIndicator(model.isOpen ? .visible : .automatic)
+            }
+        }
+    }
     /// What a window has around its content.
     struct Window: View {
         @Bindable var model: Model
@@ -48,6 +81,7 @@ import Testing
                         ProgressView("busy", value: 0.5).progressViewStyle(.circular)
                         Toggle("on", isOn: $model.isOpen).toggleStyle(.button)
                         TextField("name", text: $model.title).textFieldStyle(.roundedBorder)
+                        Controls(model: model)
                     }
                     .listStyle(.plain).searchable(text: $model.search, prompt: "find")
                     .navigationTitle(model.title).toolbar(model.hidesBar ? .hidden : .visible, for: .navigationBar)
@@ -117,7 +151,7 @@ import Testing
 
     static func change(_ model: Model, _ random: inout some RandomNumberGenerator) {
         let index = model.rows.indices.randomElement(using: &random)
-        switch Int.random(in: 0..<25, using: &random) {
+        switch Int.random(in: 0..<27, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -142,13 +176,17 @@ import Testing
         case 22: model.isMirrored.toggle()
         case 23: model.isLarge.toggle()
         case 14: model.isOpen.toggle()
+        case 24, 25: model.look = Int.random(in: 0..<4, using: &random); model.tab = 1
         default: model.rows.reverse(); model.isOpen.toggle()
         }
     }
 
-    /// Everything about an element but its number, and that of its picture.
+    /// Everything about an element but its number, that of its picture, and whether a scroll view went to its place or began there.
     static func describe(_ node: RecordingBackend.Node, _ depth: Int = 0) -> [String] {
-        let attributes = node.attributes.sorted { $0.key < $1.key }.map { $0.key == "externalTextureId" ? $0.key : "\($0.key)=\($0.value)" }.joined(separator: " ")
+        let attributes = node.attributes.filter { $0.key != "contentOffsetAnimated" }.sorted { $0.key < $1.key }.map { key, value in
+            // A place that is asked for once more differs by a hundredth, or the engine would not hear of it.
+            key == "externalTextureId" ? key : key == "contentOffsetY" ? "\(key)=\(node.number(key).rounded())" : "\(key)=\(value)"
+        }.joined(separator: " ")
         return ["\(String(repeating: " ", count: depth))\(node.name) \(attributes)"] + node.children.flatMap { describe($0, depth + 1) }
     }
 
@@ -188,6 +226,11 @@ import Testing
                 screen.session.setColorScheme(dark ? .dark : .light)
                 screen.session.update()
                 screen.session.setColorScheme(.light)
+            }
+            screen.session.update()
+            // As the engine does, tell a view that went somewhere that it is there: a wheel turns its rows by it.
+            for scroll in screen.all where scroll.attributes["contentOffsetAnimated"] as? Bool == true && scroll.attributes["onScroll"] != nil {
+                screen.session.event(element: scroll.id, name: "onScroll", arguments: "[{\"x\":0,\"y\":\(scroll.number("contentOffsetY").rounded())}]")
             }
             screen.session.update()
             if let problem = Self.whatATestMisses(screen, model) { Issue.record("Step \(step): \(problem)"); return }

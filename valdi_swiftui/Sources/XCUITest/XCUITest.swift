@@ -127,7 +127,9 @@ import XCTest
     public func adjust(toNormalizedSliderPosition position: CGFloat) {
         guard let node = there(), let now = Double(node.value.filter { "0123456789.".contains($0) }) else { return }
         let y = node.y + node.h / 2
-        perform("drag", ["x": node.x + node.w * min(max(now / 100, 0), 1), "y": y, "toX": node.x + node.w * position, "toY": y, "seconds": 0.1])
+        // The middle of the thumb goes from half its width to as far from the other end.
+        func place(_ part: Double) -> Double { node.x + 19 + (node.w - 38) * min(max(part, 0), 1) }
+        perform("drag", ["x": place(now / 100), "y": y, "toX": place(position), "toY": y, "seconds": 0.1])
     }
     public func swipeUp() { swipe(0, -1) }
     public func swipeDown() { swipe(0, 1) }

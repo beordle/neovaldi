@@ -148,7 +148,7 @@ private final class PreferenceActionNode<V: View, Key: PreferenceKey>: _TypedNod
         let now = value ?? Key.defaultValue
         if now != told {
             told = now
-            graph.afterUpdate { [weak self] in self?.view.modifier.action(now) }
+            afterUpdate { [weak self] in self?.view.modifier.action(now) }
         }
         return true
     }

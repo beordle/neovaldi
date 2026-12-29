@@ -55,6 +55,7 @@
 
     static func of(_ type: Any.Type) -> [Field] {
         if let fields = known[ObjectIdentifier(type)] { return fields }
+        if let holder = type as? any StyleHolder.Type { return of(holder.styleType) }
         var fields: [Field] = []
         _forEachField(of: type) { _, offset, type, _ in
             if let type = type as? any DynamicProperty.Type { fields.append(Field(offset: offset, type: type)) }

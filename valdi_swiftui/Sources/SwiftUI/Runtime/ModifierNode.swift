@@ -108,7 +108,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         outer = context.environment
         super.init(view, context)
         graph.evaluate(self)
-        view.modifier.mounted(graph, environment)
+        if !environment.isOnlyRead { view.modifier.mounted(graph, environment) }
     }
     override var items: [LayoutItem] {
         let inner = content.items
@@ -171,7 +171,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         outer = environment
         if let content {
             content.update(view.content, inside)
-            view.modifier.changed(from: last, graph)
+            if !environment.isOnlyRead { view.modifier.changed(from: last, graph) }
         } else {
             content = V._makeNode(view.content, _NodeContext(graph: graph, parent: self, environment: inside))
         }
@@ -181,7 +181,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         guard isMounted else { return }
         super.unmount()
         wrappers.values.forEach { ($0 as? WrapperItem)?.unmount() }
-        view.modifier.unmounted(graph, environment)
+        if !environment.isOnlyRead { view.modifier.unmounted(graph, environment) }
     }
 }
 

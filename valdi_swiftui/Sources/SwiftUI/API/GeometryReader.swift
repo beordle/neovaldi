@@ -188,7 +188,7 @@ private struct GeometryChangeModifier<T: Equatable & Sendable>: PrimitiveModifie
             // The first value is told as well: then both are the same.
             let old = told ?? value
             told = value
-            graph.afterUpdate { [weak self] in self?.modifier.action(old, value) }
+            node.afterUpdate { [weak self] in self?.modifier.action(old, value) }
         }
         inner.render(frame, proposal, &pass)
     }

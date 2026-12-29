@@ -118,7 +118,7 @@ private final class AppearNode<V: View>: _TypedNode<ModifiedContent<V, AppearMod
     private func turn(_ isThere: Bool) {
         guard isThere != self.isThere else { return }
         self.isThere = isThere
-        if let action = isThere ? view.modifier.appear : view.modifier.disappear { graph.afterUpdate(action) }
+        if let action = isThere ? view.modifier.appear : view.modifier.disappear { afterUpdate(action) }
     }
     override func unmount() {
         super.unmount()

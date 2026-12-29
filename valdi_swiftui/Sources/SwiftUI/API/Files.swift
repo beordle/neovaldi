@@ -35,13 +35,13 @@ public struct FileDocumentWriteConfiguration {
     unowned let backend: any ElementBackend
 
     /// Writes a file of its own, whatever else has the name, and gives it to the user.
-    func save(_ content: Data, _ name: String) throws -> URL {
+    func save(_ content: Data, _ name: String, shares: Bool = false) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // A name is one part of a path.
         let file = folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
         try content.write(to: file)
-        backend.handOver(file, shares: false)
+        backend.handOver(file, shares: shares)
         return file
     }
 }
@@ -104,29 +104,3 @@ public protocol Transferable { var _shared: _SharedItem { get } }
 public enum _SharedItem { case file(URL), link(URL), text(String) }
 extension URL: Transferable { public var _shared: _SharedItem { isFileURL ? .file(self) : .link(self) } }
 extension String: Transferable { public var _shared: _SharedItem { .text(self) } }
-
-/// A file goes to the system's share sheet, a link is opened, a text becomes a file.
-public struct ShareLink<Label: View>: View {
-    nonisolated(unsafe) let item: any Transferable
-    nonisolated(unsafe) let label: Label
-    @Environment(\.files) private var files
-    @Environment(\.openURL) private var openURL
-    nonisolated public init<I: Transferable>(item: I, subject: Text? = nil, message: Text? = nil, @ViewBuilder label: () -> Label) {
-        self.item = item
-        self.label = label()
-    }
-    public var body: some View {
-        Button {
-            switch item._shared {
-            case .file(let file): files?.backend.handOver(file, shares: true)
-            case .link(let link): openURL(link)
-            case .text(let text): _ = try? files?.save(Data(text.utf8), "text.txt")
-            }
-        } label: { label }
-    }
-}
-extension ShareLink where Label == SwiftUI.Label<Text, Image> {
-    nonisolated public init<S: StringProtocol, I: Transferable>(_ title: S, item: I, subject: Text? = nil, message: Text? = nil) {
-        self.init(item: item, subject: subject, message: message) { SwiftUI.Label(title, systemImage: "square.and.arrow.up") }
-    }
-}

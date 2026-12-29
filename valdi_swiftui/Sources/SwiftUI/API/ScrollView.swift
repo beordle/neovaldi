@@ -20,6 +20,8 @@ public struct ScrollView<Content: View>: ContainerView {
         super.init(node.graph)
         node.container = container
     }
+    /// What a page says of its bar, it may say on what scrolls in it.
+    override var barTraits: BarTraits { content.barTraits }
     private let places = ScrollPlaces()
     private lazy var container = LayoutContainer(graph)
     /// How far it has scrolled, as the engine told last.

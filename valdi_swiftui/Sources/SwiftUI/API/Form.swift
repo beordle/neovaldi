@@ -131,6 +131,7 @@ private struct SectionStack<Content: View>: ContainerView {
         loose = used
         return sections
     }
+    override var barTraits: BarTraits { BarTraits(of: read()) }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let width = proposal.width ?? 320, heights = sections.map { $0.measure(ProposedViewSize(width: width, height: nil)).height }
         return CGSize(width: width, height: heights.reduce(Self.gap) { $0 + $1 + Self.gap })
@@ -173,6 +174,7 @@ private struct SectionStack<Content: View>: ContainerView {
         self.read = read
         super.init(graph)
     }
+    override var barTraits: BarTraits { BarTraits(of: read().rows) }
     private struct Arrangement {
         var header, footer: CGRect?
         var card = CGRect.zero
@@ -267,67 +269,3 @@ extension SectionItem {
     }
 }
 
-public struct LabeledContent<Label: View, Content: View>: View {
-    nonisolated(unsafe) let label: Label
-    nonisolated(unsafe) let content: Content
-    nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
-        self.label = label()
-        self.content = content()
-    }
-    public var body: some View { HStack { label; Spacer(); content.foregroundStyle(Color.secondary) } }
-}
-extension LabeledContent where Label == Text {
-    nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(titleKey) } }
-    @_disfavoredOverload
-    nonisolated public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) { self.init(content: content) { Text(title) } }
-}
-extension LabeledContent where Label == Text, Content == Text {
-    nonisolated public init<S: StringProtocol>(_ titleKey: LocalizedStringKey, value: S) { self.init { Text(value) } label: { Text(titleKey) } }
-    @_disfavoredOverload
-    nonisolated public init<S: StringProtocol, T: StringProtocol>(_ title: S, value: T) { self.init { Text(value) } label: { Text(title) } }
-}
-
-public struct DisclosureGroup<Label: View, Content: View>: View {
-    nonisolated(unsafe) let label: Label
-    nonisolated(unsafe) let content: () -> Content
-    private let given: Binding<Bool>?
-    @State private var own = false
-    @Environment(\.isInForm) private var isInForm
-    nonisolated public init(@ViewBuilder content: @escaping () -> Content, @ViewBuilder label: () -> Label) {
-        self.label = label()
-        self.content = content
-        given = nil
-    }
-    nonisolated public init(isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content, @ViewBuilder label: () -> Label) {
-        self.label = label()
-        self.content = content
-        given = isExpanded
-    }
-    public var body: some View {
-        // Its content are rows of the form that it is in.
-        if isInForm { parts } else { VStack(alignment: .leading) { parts } }
-    }
-    @ViewBuilder private var parts: some View {
-        let isExpanded = given ?? $own
-        Button { withAnimation(.snappy) { isExpanded.wrappedValue.toggle() } } label: {
-            HStack {
-                label
-                Spacer()
-                Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.tint).rotationEffect(.degrees(isExpanded.wrappedValue ? 90 : 0))
-            }
-        }.buttonStyle(.plain)
-        if isExpanded.wrappedValue { content() }
-    }
-}
-extension DisclosureGroup where Label == Text {
-    nonisolated public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) { self.init(content: content) { Text(titleKey) } }
-    nonisolated public init(_ titleKey: LocalizedStringKey, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
-        self.init(isExpanded: isExpanded, content: content) { Text(titleKey) }
-    }
-    @_disfavoredOverload
-    nonisolated public init<S: StringProtocol>(_ title: S, @ViewBuilder content: @escaping () -> Content) { self.init(content: content) { Text(title) } }
-    @_disfavoredOverload
-    nonisolated public init<S: StringProtocol>(_ title: S, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) {
-        self.init(isExpanded: isExpanded, content: content) { Text(title) }
-    }
-}
