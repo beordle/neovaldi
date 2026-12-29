@@ -31,4 +31,6 @@ extension View {
     nonisolated func outside<K: StyleKey>(_ key: K.Type) -> some View {
         modifier(EnvironmentModifier(value: ()) { values, _ in values[key] = values[key].outer ?? K.defaultValue })
     }
+    /// For what the app put into a control, which a style only places: it has the styles of its place again.
+    nonisolated func inside<K: StyleKey>(_ key: K.Type, _ chain: StyleChain<K.Style>) -> some View { modifier(EnvironmentModifier(value: chain) { $0[key] = $1 }) }
 }

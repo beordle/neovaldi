@@ -81,9 +81,9 @@ public struct AutomaticLabeledContentStyle: LabeledContentStyle {
 extension LabeledContentStyle where Self == AutomaticLabeledContentStyle {
     @MainActor @preconcurrency public static var automatic: AutomaticLabeledContentStyle { AutomaticLabeledContentStyle() }
 }
-private enum LabeledContentStyleKey: EnvironmentKey { static var defaultValue: any LabeledContentStyle { AutomaticLabeledContentStyle() } }
-extension EnvironmentValues { var labeledContentStyle: any LabeledContentStyle { get { self[LabeledContentStyleKey.self] } set { self[LabeledContentStyleKey.self] = newValue } } }
-extension View { nonisolated public func labeledContentStyle<S: LabeledContentStyle>(_ style: S) -> some View { environment(\.labeledContentStyle, style) } }
+private enum LabeledContentStyleKey: StyleKey { typealias Style = any LabeledContentStyle; static var defaultValue: StyleChain<any LabeledContentStyle> { StyleChain(AutomaticLabeledContentStyle()) } }
+extension EnvironmentValues { fileprivate var labeledContentStyle: StyleChain<any LabeledContentStyle> { self[LabeledContentStyleKey.self] } }
+extension View { nonisolated public func labeledContentStyle<S: LabeledContentStyle>(_ style: S) -> some View { styled(LabeledContentStyleKey.self, style) } }
 
 public struct LabeledContent<Label, Content> {
     nonisolated(unsafe) let label: Label
@@ -95,10 +95,10 @@ extension LabeledContent: View where Label: View, Content: View {
         self.label = label()
         self.content = content()
     }
-    @MainActor @preconcurrency public var body: some View { styled(style) }
+    @MainActor @preconcurrency public var body: some View { styled(style.style) }
     private func styled<S: LabeledContentStyle>(_ style: S) -> AnyView {
-        let configuration = LabeledContentStyleConfiguration(label: .init(view: AnyView(TitleAndDetails(label: label))), content: .init(view: AnyView(content)))
-        return StyledControl.erased(style) { $0.makeBody(configuration: configuration) }
+        let configuration = LabeledContentStyleConfiguration(label: .init(view: AnyView(TitleAndDetails(label: label))), content: .init(view: AnyView(content.inside(LabeledContentStyleKey.self, self.style))))
+        return AnyView(StyledControl.erased(style) { $0.makeBody(configuration: configuration) }.outside(LabeledContentStyleKey.self))
     }
 }
 extension LabeledContent where Label == Text, Content: View {
