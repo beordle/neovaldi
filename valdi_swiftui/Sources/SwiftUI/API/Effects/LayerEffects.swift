@@ -86,6 +86,9 @@ extension View {
     nonisolated public func rotation3DEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some View {
         effect(.turn(angle, SIMD3(Double(axis.x), Double(axis.y), Double(axis.z)), anchor, anchorZ: anchorZ, perspective: perspective))
     }
+    nonisolated public func perspectiveRotationEffect(_ angle: Angle, axis: (x: CGFloat, y: CGFloat, z: CGFloat), anchor: UnitPoint = .center, anchorZ: CGFloat = 0, perspective: CGFloat = 1) -> some View {
+        rotation3DEffect(angle, axis: axis, anchor: anchor, anchorZ: anchorZ, perspective: perspective)
+    }
     /// The engine moves, turns and scales; what is askew is drawn upright.
     nonisolated public func transformEffect(_ transform: CGAffineTransform) -> some View { effect(.transform(ProjectionTransform(transform))) }
     nonisolated public func projectionEffect(_ transform: ProjectionTransform) -> some View { effect(.transform(transform)) }
