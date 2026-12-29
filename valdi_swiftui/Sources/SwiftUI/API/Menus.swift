@@ -2,7 +2,10 @@ import Foundation
 
 extension View {
     /// A long touch opens the items beside the view.
-    nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: @escaping () -> M) -> some View { modifier(ContextMenuModifier(items: menuItems)) }
+    nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: @escaping () -> M) -> some View { modifier(ContextMenuModifier(items: menuItems, preview: nil)) }
+    /// The preview stands over the window with the items below it.
+    nonisolated public func contextMenu<M: View, P: View>(@ViewBuilder menuItems: @escaping () -> M, @ViewBuilder preview: @escaping () -> P) -> some View { modifier(ContextMenuModifier(items: menuItems) { AnyView(preview()) }) }
+    nonisolated public func contextMenu<MenuItems: View>(_ contextMenu: ContextMenu<MenuItems>?) -> some View { modifier(ContextMenuModifier(items: { contextMenu?.items() }, preview: nil, isThere: contextMenu != nil)) }
     /// A long touch on a row of the list in it opens a menu for the row, or for all that is chosen if the row is; what a tap on a row does is `primaryAction`.
     nonisolated public func contextMenu<I: Hashable, M: View>(forSelectionType itemType: I.Type = I.self, @ViewBuilder menu: @escaping (Set<I>) -> M, primaryAction: ((Set<I>) -> Void)? = nil) -> some View {
         modifier(SelectionMenuModifier(menu: menu, primaryAction: primaryAction))
@@ -33,24 +36,31 @@ private struct SelectionMenuModifier<Item: Hashable, Items: View>: ViewModifier 
 struct MenuPresenter<Rows: View>: ViewModifier {
     let place: Binding<CGRect?>
     let kind: Presentation.MenuPlace
+    let preview: (() -> AnyView)?
     let rows: () -> Rows
     /// In a menu, what closes that menu: a choice in a menu inside it closes both.
     @Environment(\.afterButton) private var closeOuter
-    init(place: Binding<CGRect?>, kind: Presentation.MenuPlace, @ViewBuilder rows: @escaping () -> Rows) { (self.place, self.kind, self.rows) = (place, kind, rows) }
+    init(place: Binding<CGRect?>, kind: Presentation.MenuPlace, preview: (() -> AnyView)? = nil, @ViewBuilder rows: @escaping () -> Rows) { (self.place, self.kind, self.preview, self.rows) = (place, kind, preview, rows) }
     func body(content: Content) -> some View {
         let close = { withAnimation(.snappy(duration: 0.2)) { place.wrappedValue = nil } }
         PresentingView(content: content, presentation: place.wrappedValue.map { place in
             Presentation(kind: .menu(place, kind), view: ScrollView { MenuStack(content: rows()) }.buttonStyle(MenuRowStyle())
-                .environment(\.afterButton, { close(); closeOuter() }).environment(\.isInMenu, true), dismiss: close)
+                .environment(\.afterButton, { close(); closeOuter() }).environment(\.isInMenu, true), dismiss: close, preview: preview?())
         })
     }
 }
 private struct ContextMenuModifier<Items: View>: ViewModifier {
     nonisolated(unsafe) let items: () -> Items
-    nonisolated init(@ViewBuilder items: @escaping () -> Items) { self.items = items }
-    func body(content: Content) -> some View { MenuAnchor(label: content, event: .longTouch, rows: items) }
+    nonisolated(unsafe) let preview: (() -> AnyView)?
+    let isThere: Bool
+    nonisolated init(@ViewBuilder items: @escaping () -> Items, preview: (() -> AnyView)?, isThere: Bool = true) { (self.items, self.preview, self.isThere) = (items, preview, isThere) }
+    func body(content: Content) -> some View { MenuAnchor(label: content, event: .longTouch, preview: preview, isThere: isThere, rows: items) }
 }
-
+/// The items of a menu as a value, in older code.
+public struct ContextMenu<MenuItems: View> {
+    nonisolated(unsafe) fileprivate let items: () -> MenuItems
+    nonisolated public init(@ViewBuilder menuItems: @escaping () -> MenuItems) { items = menuItems }
+}
 
 // MARK: The rows of a menu
 
@@ -161,6 +171,8 @@ struct MenuAnchor<Label: View, Rows: View>: View {
     var primaryAction: (() -> Void)?
     /// What a menu in a menu is called; it stands above its rows, and a tap on it goes back.
     var title: AnyView?
+    /// What stands over the rows of a long touch, and whether there are any.
+    var preview: (() -> AnyView)?, isThere = true
     @ViewBuilder let rows: () -> Rows
     @State private var place: CGRect?
     @Environment(\.isEnabled) private var isEnabled
@@ -168,7 +180,7 @@ struct MenuAnchor<Label: View, Rows: View>: View {
         let close = { withAnimation(.snappy(duration: 0.2)) { place = nil } }
         let open: Element.Handler = { event in withAnimation(.bouncy(duration: 0.35)) { place = event.place } }
         let kind: Presentation.MenuPlace = title != nil ? .inMenu : event == .tap ? .overControl : .besideContent
-        anchor(open).modifier(MenuPresenter(place: $place, kind: kind) { titled(close) }).modifier(OpenMenuModifier(isOpen: place != nil && kind == .overControl))
+        anchor(open).modifier(MenuPresenter(place: $place, kind: kind, preview: preview) { titled(close) }).modifier(OpenMenuModifier(isOpen: place != nil && kind == .overControl))
     }
     @ViewBuilder private func titled(_ close: @escaping () -> Void) -> some View {
         if let title {
@@ -181,7 +193,7 @@ struct MenuAnchor<Label: View, Rows: View>: View {
 extension MenuAnchor {
     @ViewBuilder private func anchor(_ open: @escaping Element.Handler) -> some View {
         let openLong: Element.Handler = { event in if event.state == 0 { open(event) } }
-        if event == .longTouch { label.modifier(GestureModifier { ["onLongPress": openLong] }) } else {
+        if event == .longTouch { label.modifier(GestureModifier { isThere ? ["onLongPress": openLong] : [:] }) } else {
             label.opacity(isEnabled ? 1 : 0.4).modifier(GestureModifier { primaryAction.map { action in ["onTap": { _ in action() }, "onLongPress": openLong] } ?? ["onTap": open] })
                 .accessibility(["accessibilityCategory": .string("button")])
         }

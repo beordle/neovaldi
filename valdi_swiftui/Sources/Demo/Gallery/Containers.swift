@@ -256,6 +256,7 @@ private struct DialogsPage: View {
             Section("菜单") {
                 Menu("点开的菜单") { Button("复制", systemImage: "doc.on.doc") { said = "复制了" }; Menu("更多") { Button("分享", systemImage: "square.and.arrow.up") { said = "分享了" } }; Divider(); Button("删除", systemImage: "trash", role: .destructive) { said = "删除了" } }
                 Text("长按打开").contextMenu { Button("收藏", systemImage: "star") { said = "收藏了" } }
+                Text("长按，带预览").contextMenu { Button("打开", systemImage: "eye") { said = "打开了" } } preview: { LinearGradient(colors: [.teal, .indigo], startPoint: .top, endPoint: .bottom).frame(width: 240, height: 180) }
             }
         }
     }

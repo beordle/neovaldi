@@ -205,4 +205,11 @@ import Testing
         #expect(screen(CGSize(width: 1000, height: 800)).boxes(.red) == [CGRect(x: 700, y: 0, width: 300, height: 800)])
         #expect(pane(screen(Self.phone))!.place.width == 400)
     }
+    @Test func aPreviewStandsOverItsMenu() {
+        let screen = Screen(Self.phone) { Text(verbatim: "text").contextMenu { Button("copy") {} } preview: { Color.red.frame(width: 200, height: 100) } }
+        screen.send("onLongPress", to: "text", #"{"state":0,"absoluteX":200,"absoluteY":400,"x":10,"y":10}"#)
+        let preview = screen.boxes(.red)[0]
+        #expect(preview.size == CGSize(width: 200, height: 100) && pane(screen)!.place.minY >= preview.maxY)
+        #expect(!Screen { Text(verbatim: "text").contextMenu(nil as ContextMenu<Text>?) }.all.contains { $0.attributes["onLongPress"] != nil })
+    }
 }
