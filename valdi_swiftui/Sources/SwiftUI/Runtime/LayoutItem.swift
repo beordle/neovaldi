@@ -50,6 +50,7 @@ import Foundation
     var presentationTraits: PresentationTraits { PresentationTraits() }
     var barTraits: BarTraits { BarTraits() }
     var tabTraits: TabTraits { TabTraits() }
+    var isText: Bool { false }
     var rowTraits: RowTraits { RowTraits() }
     /// Whether it is a control out of which a menu has opened: the glass of the one becomes that of the other.
     var isOpenMenu: Bool { false }
@@ -124,6 +125,7 @@ struct RenderPass {
     override var presentationTraits: PresentationTraits { inner.presentationTraits }
     override var barTraits: BarTraits { inner.barTraits }
     override var tabTraits: TabTraits { inner.tabTraits }
+    override var isText: Bool { inner.isText }
     override var rowTraits: RowTraits { inner.rowTraits }
     override var isOpenMenu: Bool { inner.isOpenMenu }
     func unmount() {}

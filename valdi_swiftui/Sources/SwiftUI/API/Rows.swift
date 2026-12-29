@@ -1,65 +1,137 @@
 import Foundation
 
+public enum HorizontalEdge: Int8, CaseIterable, Hashable, Codable, Sendable {
+    case leading, trailing
+    public struct Set: OptionSet, Sendable {
+        public let rawValue: Int8
+        public init(rawValue: Int8) { self.rawValue = rawValue }
+        public init(_ edge: HorizontalEdge) { rawValue = 1 << edge.rawValue }
+        public static let leading = Set(.leading), trailing = Set(.trailing), all: Set = [.leading, .trailing]
+    }
+}
+public enum VerticalEdge: Int8, CaseIterable, Hashable, Codable, Sendable {
+    case top, bottom
+    public struct Set: OptionSet, Sendable {
+        public let rawValue: Int8
+        public init(rawValue: Int8) { self.rawValue = rawValue }
+        public init(_ e: VerticalEdge) { rawValue = 1 << e.rawValue }
+        public static let top = Set(.top), bottom = Set(.bottom), all: Set = [.top, .bottom]
+    }
+}
+
+/// What the collection that a row was made from lets the user do with it.
+struct RowEdit {
+    /// The place of the row in the collection.
+    let index: Int
+    let delete: (() -> Void)?
+    let move: ((IndexSet, Int) -> Void)?
+}
 /// What a row of a list says about itself.
 @MainActor struct RowTraits {
-    var insets: EdgeInsets?
+    struct Lines { var top, bottom: Visibility?; var topTint, bottomTint: Color? }
+    struct Actions {
+        /// From the edge inwards.
+        let parts: [LayoutItem]
+        let allowsFullSwipe: Bool
+    }
+    var insets = Insets()
     var background: LayoutItem?
-    /// What a swipe to the left shows behind it.
-    var actions: LayoutItem?
+    /// What a swipe to either side shows behind it.
+    var leading, trailing: Actions?
     /// What a tap on the row does, and the value that it stands for in the selection of its list.
     var tap: (() -> Void)?
     var value: AnyHashable?
+    var isLink = false
+    var edit: RowEdit?
+    var isDeleteDisabled = false, isMoveDisabled = false, isSelectionDisabled = false
+    var lines = Lines(), sectionLines = Lines()
+    var indent: CGFloat = 0
+
+    struct Insets { var top, leading, bottom, trailing: CGFloat? }
 }
 struct RowModifier: PrimitiveModifier {
-    enum Part { case insets(EdgeInsets?), background(any View), actions(any View), tap((() -> Void)?, value: AnyHashable?) }
+    enum Part {
+        case insets(RowTraits.Insets), background(any View), actions(any View, HorizontalEdge, allowsFullSwipe: Bool), tap((() -> Void)?, value: AnyHashable?), edit(RowEdit), indent(CGFloat)
+        case deleteDisabled(Bool), moveDisabled(Bool), selectionDisabled(Bool)
+        case line(Visibility, VerticalEdge.Set, ofSection: Bool), lineTint(Color?, VerticalEdge.Set, ofSection: Bool)
+    }
     let part: Part
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { RowItem(self, inner, node) }
 }
 @MainActor private final class RowItem: ModifierItem<RowModifier> {
     private let side = SideView()
+    private func actions(_ view: any View, _ allowsFullSwipe: Bool) -> RowTraits.Actions? {
+        _ = side.item(view, .center, node)
+        return side.parts.isEmpty ? nil : .init(parts: side.parts, allowsFullSwipe: allowsFullSwipe)
+    }
     override var rowTraits: RowTraits {
         var traits = inner.rowTraits
         switch modifier.part {
-        case .insets(let insets): traits.insets = traits.insets ?? insets
+        case .insets(let insets):
+            traits.insets = .init(top: traits.insets.top ?? insets.top, leading: traits.insets.leading ?? insets.leading, bottom: traits.insets.bottom ?? insets.bottom, trailing: traits.insets.trailing ?? insets.trailing)
         case .background(let view): if traits.background == nil { traits.background = side.item(view, .center, node) }
-        case .actions(let view): if traits.actions == nil { traits.actions = side.item(view, .center, node) }
-        case .tap(let tap, let value): (traits.tap, traits.value) = (tap, value)
+        case .actions(let view, .leading, let isFull): if traits.leading == nil { traits.leading = actions(view, isFull) }
+        case .actions(let view, .trailing, let isFull): if traits.trailing == nil { traits.trailing = actions(view, isFull) }
+        case .tap(let tap, let value): (traits.tap, traits.value, traits.isLink) = (tap, value, true)
+        case .indent(let indent): traits.indent += indent
+        case .edit(let edit):
+            traits.edit = edit
+            // The way to delete that every row has, unless it has actions of its own.
+            if let delete = edit.delete, traits.trailing == nil, !traits.isDeleteDisabled { traits.trailing = actions(DeleteButton(action: delete), true) }
+        case .deleteDisabled(let isDisabled): traits.isDeleteDisabled = traits.isDeleteDisabled || isDisabled
+        case .moveDisabled(let isDisabled): traits.isMoveDisabled = traits.isMoveDisabled || isDisabled
+        case .selectionDisabled(let isDisabled): traits.isSelectionDisabled = traits.isSelectionDisabled || isDisabled
+        case .line(let visibility, let edges, let ofSection):
+            change(&traits, ofSection) { if edges.contains(.top) { $0.top = $0.top ?? visibility }; if edges.contains(.bottom) { $0.bottom = $0.bottom ?? visibility } }
+        case .lineTint(let color, let edges, let ofSection):
+            change(&traits, ofSection) { if edges.contains(.top) { $0.topTint = $0.topTint ?? color }; if edges.contains(.bottom) { $0.bottomTint = $0.bottomTint ?? color } }
         }
         return traits
     }
+    private func change(_ traits: inout RowTraits, _ ofSection: Bool, _ change: (inout RowTraits.Lines) -> Void) { if ofSection { change(&traits.sectionLines) } else { change(&traits.lines) } }
     override func unmount() { side.unmount() }
 }
-public enum HorizontalEdge: Int8, CaseIterable, Sendable { case leading, trailing }
-
-extension View {
-    nonisolated public func listRowInsets(_ insets: EdgeInsets?) -> some View { modifier(RowModifier(part: .insets(insets))) }
-    nonisolated public func listRowBackground<V: View>(_ view: V?) -> some View { modifier(RowModifier(part: view.map { .background($0) } ?? .insets(nil))) }
-    /// Buttons that a swipe to the left uncovers; which of them is meant is always said by a touch.
-    nonisolated public func swipeActions<T: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> T) -> some View {
-        precondition(edge == .trailing, "Only the trailing edge has actions")
-        return modifier(RowModifier(part: .actions(HStack(spacing: 0, content: content).buttonStyle(SwipeButtonStyle()))))
+private struct DeleteButton: View {
+    let action: () -> Void
+    @Environment(\.locale) private var locale
+    var body: some View {
+        Button(role: .destructive) { withAnimation { action() } } label: { Label(locale.identifier.hasPrefix("zh") ? "删除" : "Delete", systemImage: "trash") }.buttonStyle(SwipeButtonStyle())
     }
 }
-private struct SwipeButtonStyle: ButtonStyle {
+
+extension View {
+    nonisolated public func listRowInsets(_ insets: EdgeInsets?) -> some View {
+        modifier(RowModifier(part: .insets(.init(top: insets?.top, leading: insets?.leading, bottom: insets?.bottom, trailing: insets?.trailing))))
+    }
+    nonisolated public func listRowInsets(_ edges: Edge.Set = .all, _ length: CGFloat?) -> some View {
+        modifier(RowModifier(part: .insets(.init(top: edges.contains(.top) ? length : nil, leading: edges.contains(.leading) ? length : nil, bottom: edges.contains(.bottom) ? length : nil,
+                                                 trailing: edges.contains(.trailing) ? length : nil))))
+    }
+    nonisolated public func listRowBackground<V: View>(_ view: V?) -> some View { modifier(RowModifier(part: view.map { .background($0) } ?? .insets(.init()))) }
+    /// Buttons that a swipe from this edge uncovers, the first one next to the edge. One that goes on does what the first one does.
+    nonisolated public func swipeActions<T: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> T) -> some View {
+        modifier(RowModifier(part: .actions(content().buttonStyle(SwipeButtonStyle()), edge, allowsFullSwipe: allowsFullSwipe)))
+    }
+    nonisolated public func deleteDisabled(_ isDisabled: Bool) -> some View { modifier(RowModifier(part: .deleteDisabled(isDisabled))) }
+    nonisolated public func moveDisabled(_ isDisabled: Bool) -> some View { modifier(RowModifier(part: .moveDisabled(isDisabled))) }
+    nonisolated public func selectionDisabled(_ isDisabled: Bool = true) -> some View { modifier(RowModifier(part: .selectionDisabled(isDisabled))) }
+    nonisolated public func listRowSeparator(_ visibility: Visibility, edges: VerticalEdge.Set = .all) -> some View { modifier(RowModifier(part: .line(visibility, edges, ofSection: false))) }
+    nonisolated public func listRowSeparatorTint(_ color: Color?, edges: VerticalEdge.Set = .all) -> some View { modifier(RowModifier(part: .lineTint(color, edges, ofSection: false))) }
+    /// The lines around the rows of a section, where the style of the list draws them.
+    nonisolated public func listSectionSeparator(_ visibility: Visibility, edges: VerticalEdge.Set = .all) -> some View { modifier(EnvironmentModifier(value: visibility) { $0.sectionLines.set($1, nil, edges) }) }
+    nonisolated public func listSectionSeparatorTint(_ color: Color?, edges: VerticalEdge.Set = .all) -> some View { modifier(EnvironmentModifier(value: color) { $0.sectionLines.set(nil, $1, edges) }) }
+}
+struct SwipeButtonStyle: ButtonStyle {
     nonisolated init() {}
     func makeBody(configuration: Configuration) -> some View { SwipeButton(configuration: configuration) }
 }
+/// A capsule beside the row.
 private struct SwipeButton: View {
     let configuration: ButtonStyleConfiguration
     @Environment(\.tint) private var tint
     var body: some View {
-        configuration.label.labelStyle(.iconOnly).font(.subheadline).foregroundStyle(Color.white).lineLimit(1).padding(.horizontal, 12).frame(minWidth: 74, maxHeight: .infinity)
-            .background(configuration.role == .destructive ? AnyShapeStyle(Color.red) : tint ?? AnyShapeStyle(Color(white: 0.56)), in: Rectangle())
-            .opacity(configuration.isPressed ? 0.7 : 1)
+        configuration.label.labelStyle(.iconOnly).font(.subheadline).foregroundStyle(Color.white).lineLimit(1).padding(.horizontal, 12).frame(minWidth: 66, maxHeight: .infinity)
+            .background(configuration.role == .destructive ? AnyShapeStyle(Color.red) : tint ?? AnyShapeStyle(Color(white: 0.56)), in: Capsule())
+            .padding(4).opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
-
-public protocol ListStyle { var _isGrouped: Bool { get } }
-public struct InsetGroupedListStyle: ListStyle { nonisolated public init() {}; public var _isGrouped: Bool { true } }
-public struct PlainListStyle: ListStyle { nonisolated public init() {}; public var _isGrouped: Bool { false } }
-extension ListStyle where Self == InsetGroupedListStyle { nonisolated public static var insetGrouped: InsetGroupedListStyle { InsetGroupedListStyle() } }
-extension ListStyle where Self == InsetGroupedListStyle { nonisolated public static var automatic: InsetGroupedListStyle { InsetGroupedListStyle() } }
-extension ListStyle where Self == PlainListStyle { nonisolated public static var plain: PlainListStyle { PlainListStyle() } }
-private enum IsGroupedKey: EnvironmentKey { static let defaultValue = true }
-extension EnvironmentValues { var listIsGrouped: Bool { get { self[IsGroupedKey.self] } set { self[IsGroupedKey.self] = newValue } } }
-extension View { nonisolated public func listStyle<S: ListStyle>(_ style: S) -> some View { environment(\.listIsGrouped, style._isGrouped) } }

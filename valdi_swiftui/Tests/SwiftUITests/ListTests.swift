@@ -1,0 +1,182 @@
+import Foundation
+import Testing
+@testable import SwiftUI
+
+/// Rows that are chosen, deleted, moved, opened and swiped.
+@MainActor struct ListTests {
+    private func rows(_ screen: Screen) -> [String] { screen.texts.filter { $0.hasPrefix("row ") } }
+
+    @Test func aRowThatIsTappedIsChosen() {
+        struct Rows: View {
+            @State var chosen: String?
+            var body: some View { VStack { Text(verbatim: chosen ?? "none"); List(["a", "b"], id: \.self, selection: $chosen) { Text(verbatim: "row \($0)") } } }
+        }
+        let screen = Screen { Rows() }
+        #expect(screen.texts.first == "none")
+        screen.send("onTap", to: "row b")
+        #expect(screen.texts.first == "b")
+        #expect(screen.all.filter { $0.attributes["accessibilityStateSelected"] as? Bool == true }.map { $0.attributes["accessibilityLabel"] as? String } == ["row b"])
+    }
+    @Test func tagsOfTheRightTypeAreValues() {
+        struct Rows: View {
+            @State var chosen: Int? = 2
+            var body: some View { List(selection: $chosen) { Text(verbatim: "row 1").tag(1); Text(verbatim: "row 2").tag(2).selectionDisabled(); Text(verbatim: "row x").tag("x"); Text(verbatim: "\(chosen ?? 0)") } }
+        }
+        let screen = Screen { Rows() }
+        screen.send("onTap", to: "row 1")
+        #expect(screen.texts.contains("1"))
+    }
+    @Test func severalAreChosenWhileTheListIsEdited() {
+        struct Rows: View {
+            @State var chosen: Set<String> = []
+            var body: some View { VStack { Text(verbatim: chosen.sorted().joined()); EditButton(); List(["a", "b", "c"], id: \.self, selection: $chosen) { Text(verbatim: "row \($0)") } } }
+        }
+        // The button and the list share the mode only when it stands around both.
+        struct Page: View { @State var mode = EditMode.inactive; var body: some View { Rows().environment(\.editMode, $mode) } }
+        let screen = Screen { Page() }
+        let before = screen.text("row a").minX
+        #expect(screen.all.allSatisfy { $0.attributes["accessibilityLabel"] as? String != "row a" || $0.attributes["onTap"] == nil })
+        screen.send("onTap", to: "编辑")
+        #expect(screen.text("row a").minX == before + 38 && screen.texts.contains("完成"))
+        screen.send("onTap", to: "row a")
+        screen.send("onTap", to: "row c")
+        #expect(screen.texts.first == "ac")
+        screen.send("onTap", to: "row a")
+        #expect(screen.texts.first == "c")
+    }
+
+    struct Names: View {
+        @State var names = ["a", "b", "c", "d"]
+        @State var mode = EditMode.active
+        var body: some View {
+            List { ForEach($names, id: \.self, editActions: .all) { $name in Text(verbatim: "row \(name)").deleteDisabled(name == "b").moveDisabled(name == "d") } }.environment(\.editMode, $mode)
+        }
+    }
+    @Test func anEditedListDeletesInTwoSteps() {
+        let screen = Screen { Names() }
+        #expect(screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "移除" }.count == 3)
+        screen.send("onTap", toNamed: "移除")
+        let swipe = screen.all.first { $0.attributes["horizontal"] as? Bool == true }!
+        #expect((swipe.attributes["contentOffsetX"] as? NSNumber)!.doubleValue > 60)
+        screen.send("onTap", toNamed: "删除")
+        #expect(rows(screen) == ["row b", "row c", "row d"])
+    }
+    @Test func aGripMovesARow() {
+        let screen = Screen { Names() }
+        #expect(screen.all.filter { $0.attributes["accessibilityLabel"] as? String == "重新排序" }.count == 3)
+        let first = screen.text("row a"), second = screen.text("row b")
+        screen.send("onDrag", toNamed: "重新排序", #"{"deltaX":0,"deltaY":50,"state":1}"#)
+        // The next one has made room for it.
+        #expect(screen.text("row b").minY == first.minY)
+        screen.send("onDrag", toNamed: "重新排序", #"{"deltaX":0,"deltaY":50,"state":2}"#, 2)
+        #expect(rows(screen) == ["row b", "row a", "row c", "row d"] && screen.text("row a").minY == second.minY)
+    }
+    @Test func aRowIsNotMovedOutOfItsCollection() {
+        struct Rows: View {
+            @State var names = ["a", "b"]
+            var body: some View { List { Text(verbatim: "row 0"); ForEach(names, id: \.self) { Text(verbatim: "row \($0)") }.onMove { names.move(fromOffsets: $0, toOffset: $1) }; Text(verbatim: "row 9") }.environment(\.editMode, .constant(.active)) }
+        }
+        let screen = Screen { Rows() }
+        screen.send("onDrag", toNamed: "重新排序", #"{"deltaY":-200,"state":2}"#, 1)
+        #expect(rows(screen) == ["row 0", "row b", "row a", "row 9"])
+        screen.send("onDrag", toNamed: "重新排序", #"{"deltaY":300,"state":2}"#, 0)
+        #expect(rows(screen) == ["row 0", "row a", "row b", "row 9"])
+    }
+    @Test func aSwipeToEitherSideHasItsActions() {
+        struct Rows: View {
+            @State var said = "none"
+            var body: some View {
+                List {
+                    Text(verbatim: "row \(said)").swipeActions(edge: .leading) { Button("pin") { said = "pin" } }
+                        .swipeActions { Button("first") { said = "first" }; Button("second") { said = "second" } }
+                }
+            }
+        }
+        let screen = Screen { Rows() }
+        func swipe() -> RecordingBackend.Node { screen.all.first { $0.attributes["horizontal"] as? Bool == true }! }
+        func letGo(_ x: Double) { screen.session.event(element: swipe().id, name: "onDragEnd", arguments: #"[{"x":\#(x),"y":0,"velocityX":0}]"#); screen.session.update() }
+        // Shut, the row is in the middle: the actions of its beginning lie before it.
+        let lead = swipe().attributes["contentOffsetX"] as! Double
+        #expect(lead > 60 && screen.text("row none").minX > 0)
+        #expect(screen.text("second").minX < screen.text("first").minX)
+        letGo(1)
+        #expect(swipe().attributes["contentOffsetX"] as? Double == 0)
+        letGo(-70)
+        #expect(screen.texts.contains("row pin"))
+        letGo(lead + 400)
+        #expect(screen.texts.contains("row first"))
+    }
+    @Test func aSwipeThatMayNotGoOnOnlyUncovers() {
+        struct Rows: View {
+            @State var said = "none"
+            var body: some View { List { Text(verbatim: "row \(said)").swipeActions(allowsFullSwipe: false) { Button("first") { said = "first" } } } }
+        }
+        let screen = Screen { Rows() }
+        screen.session.event(element: screen.all.first { $0.attributes["horizontal"] as? Bool == true }!.id, name: "onDragEnd", arguments: #"[{"x":900,"y":0,"velocityX":0}]"#)
+        screen.session.update()
+        #expect(screen.texts.contains("row none"))
+    }
+
+    struct Item: Identifiable { let id: String; var inside: [Item]? }
+    @Test func aTreeOpensItsRows() {
+        let tree = [Item(id: "row 1", inside: [Item(id: "row 1.1", inside: [Item(id: "row 1.1.1")]), Item(id: "row 1.2")]), Item(id: "row 2")]
+        let screen = Screen { List(tree, children: \.inside) { Text(verbatim: $0.id) } }
+        #expect(rows(screen) == ["row 1", "row 2"])
+        screen.send("onTap", to: "row 1")
+        #expect(rows(screen) == ["row 1", "row 1.1", "row 1.2", "row 2"] && screen.text("row 1.1").minX == screen.text("row 1").minX + 20)
+        screen.send("onTap", to: "row 1.1")
+        #expect(screen.text("row 1.1.1").minX == screen.text("row 1").minX + 40)
+        screen.send("onTap", to: "row 1")
+        #expect(rows(screen) == ["row 1", "row 2"])
+    }
+    @Test func sectionsFoldInASidebar() {
+        struct Rows: View {
+            let isSidebar: Bool
+            @State var isOpen = true
+            var body: some View { if isSidebar { list.listStyle(.sidebar) } else { list } }
+            var list: some View { List { Section("head", isExpanded: $isOpen) { Text(verbatim: "row 1") } } }
+        }
+        let screen = Screen { Rows(isSidebar: true) }
+        screen.send("onTap", to: "head")
+        #expect(rows(screen).isEmpty && screen.texts.contains("head"))
+        #expect(rows(Screen { Rows(isSidebar: false, isOpen: false) }) == ["row 1"])
+    }
+
+    // MARK: Looks
+
+    private func cards(@ViewBuilder _ view: @escaping () -> some View) -> [CGRect] { Screen(CGSize(width: 400, height: 800), view).boxes(.card) }
+    @Test func theStylesOfAList() {
+        @ViewBuilder func list() -> some View { List { Section { Text(verbatim: "a"); Text(verbatim: "b") }; Section { Text(verbatim: "c") } } }
+        #expect(cards { list() } == [CGRect(x: 16, y: 20, width: 368, height: 88), CGRect(x: 16, y: 128, width: 368, height: 44)])
+        #expect(cards { list().listStyle(.grouped) }.map(\.width) == [400, 400])
+        // Its ground is the window's, which is as white as a card.
+        #expect(cards { list().listStyle(.plain) }.map(\.height) == [800])
+        #expect(cards { list().listSectionSpacing(.compact) }[1].minY == 118)
+        #expect(cards { list().listRowSpacing(6) }.map(\.minY) == [20, 70, 134])
+        #expect(cards { list().listSectionMargins(.horizontal, 40) }.map(\.width) == [320, 320])
+        #expect(cards { list().environment(\.defaultMinListRowHeight, 60) }[0].height == 120)
+    }
+    @Test func linesBetweenRowsCanBeHiddenAndColored() {
+        func lines(_ color: Color, @ViewBuilder _ rows: @escaping () -> some View) -> [CGRect] { Screen { List(content: rows) }.boxes(color) }
+        #expect(lines(.separator) { Text(verbatim: "a"); Text(verbatim: "b"); Text(verbatim: "c") }.count == 2)
+        #expect(lines(.separator) { Text(verbatim: "a"); Text(verbatim: "b").listRowSeparator(.hidden, edges: .top); Text(verbatim: "c") }.count == 1)
+        #expect(lines(.red) { Text(verbatim: "a"); Text(verbatim: "b").listRowSeparatorTint(.red); Text(verbatim: "c") }.count == 2)
+        #expect(lines(.red) { Text(verbatim: "a").listRowSeparatorTint(.red, edges: .bottom); Text(verbatim: "b") }.count == 1)
+    }
+    @Test func rowsHaveInsetsAndGrounds() {
+        let screen = Screen { List { Text(verbatim: "a").listRowInsets(.leading, 40).listRowBackground(Color.red); Text(verbatim: "b") } }
+        #expect(screen.text("a").minX == 56 && screen.text("b").minX == 32 && screen.boxes(.red)[0].size == CGSize(width: 168, height: 44))
+        #expect(Screen { List { Text(verbatim: "a") }.scrollContentBackground(.hidden) }.boxes(.groupedBackground).isEmpty)
+    }
+    @Test func badgesStandAtTheEndOfARow() {
+        let screen = Screen { List { Text(verbatim: "a").badge(3); Text(verbatim: "b").badge(0); Text(verbatim: "c").badge("new").badgeProminence(.increased) } }
+        #expect(screen.texts == ["a", "3", "b", "c", "new"] && screen.text("3").maxX == 168 && screen.boxes(.red).count == 1)
+    }
+    @Test func aLinkInAListIsItsWholeRow() {
+        let screen = Screen { NavigationStack { List { NavigationLink("row") { Text(verbatim: "page") } } } }
+        let row = screen.text("row")
+        #expect(screen.touched(at: CGPoint(x: 150, y: row.midY)).contains { $0.attributes["accessibilityLabel"] as? String == "row" && $0.attributes["accessibilityCategory"] as? String == "button" })
+        screen.send("onTap", to: "row")
+        #expect(screen.texts.contains("page"))
+    }
+}

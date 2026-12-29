@@ -36,7 +36,7 @@ import Testing
         screen.send("onTap", to: "three")
         #expect(screen.texts.contains("page 3") && screen.texts.contains("count 1"))
         // A value that the path cannot hold, and none, lead nowhere.
-        screen.send("onTap", toNamed: "Back")
+        screen.send("onTap", toNamed: "返回")
         #expect(!screen.texts.contains("page 3") && screen.texts.contains("count 0"))
         screen.send("onTap", to: "wrong")
         #expect(screen.texts.contains("count 0"))
@@ -48,7 +48,7 @@ import Testing
     @Test func aStackOpensWithItsPath() {
         let screen = Screen(Self.phone) { Numbers(path: [7, 8]) }
         #expect(screen.texts.contains("page 8"))
-        screen.send("onTap", toNamed: "Back", "{}", 1)
+        screen.send("onTap", toNamed: "返回", "{}", 1)
         #expect(shownTitles(screen) == ["root", "title 7"])
     }
     @Test func dismissLeavesThePage() {
@@ -88,7 +88,7 @@ import Testing
         screen.send("onTap", to: "open 0")
         screen.send("onTap", to: "inside 0")
         #expect(screen.texts.contains("inside 1") && screen.texts.contains("open 1"))
-        screen.send("onTap", toNamed: "Back")
+        screen.send("onTap", toNamed: "返回")
         #expect(!screen.texts.contains("inside 1"))
     }
     @Test func olderLinksFollowTheirBinding() {
@@ -107,7 +107,7 @@ import Testing
         let screen = Screen(Self.phone) { Page() }
         screen.send("onTap", to: "a")
         #expect(screen.texts.contains("page a") && screen.texts.contains("b a"))
-        screen.send("onTap", toNamed: "Back")
+        screen.send("onTap", toNamed: "返回")
         #expect(screen.texts.contains("b -"))
         screen.send("onTap", to: "b -")
         #expect(screen.texts.contains("page b") && !screen.texts.contains("page a"))

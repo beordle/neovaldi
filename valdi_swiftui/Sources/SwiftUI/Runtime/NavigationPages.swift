@@ -7,6 +7,8 @@ struct BarredView<Content: View>: ContainerView {
     let model: StackModel
     /// Its pages lead back to each other, and its first one to what the whole stack stands on.
     let outerBack: (() -> Void)?
+    /// The field of a `searchable` around the stack.
+    let search: SearchSlot?
     var body: Never { fatalError() }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { BarredItem(node) }
 }
@@ -118,7 +120,9 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         var environment = node.environment
         environment.colorScheme = page.traits.colorScheme ?? environment.colorScheme
         let back: (() -> Void)? = page.traits.hidesBack == true || page.traits.isStack ? nil : index > 0 ? { [unowned self] in goBack(to: index - 1) } : node.view.outerBack
-        return NavigationBar(page: page.item, traits: page.traits, mode: page.mode, state: state, back: back, node: node, environment: environment)
+        var traits = page.traits
+        if index == 0, traits.search == nil { traits.search = node.view.search?.read?() }
+        return NavigationBar(page: page.item, traits: traits, mode: page.mode, state: state, back: back, node: node, environment: environment)
     }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let bar = bar(pages[0], 0), bars = bar.top + bar.bottom

@@ -154,6 +154,8 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     var animation: Animation?
     /// What is shown over the window, the latest last.
     var presented: [PresentedItem] = []
+    /// Whether a page that was just laid out has its search field where the tab bar would be.
+    var hasLowSearch = false
     var isWindowCovered: Bool {
         presented.contains { if case .menu = $0.presentation.kind { false } else { true } }
     }

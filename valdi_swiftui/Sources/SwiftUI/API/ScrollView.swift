@@ -143,6 +143,7 @@ public struct ScrollView<Content: View>: ContainerView {
         let isFirst = !hasStarted
         hasStarted = true
         if let link = settings.position {
+            if link.request == nil { applied = nil }
             if let request = link.request, request != applied || !isMoved { if send(to: request, isFirst: isFirst) { applied = request; isMoved = false } }
         } else if isFirst || !isMoved, let anchor = settings.anchors[.initialOffset] ?? nil, applied == nil {
             // As far as its content goes, until the user has moved it.
@@ -226,7 +227,7 @@ public struct ScrollView<Content: View>: ContainerView {
         let snaps = settings.behavior != nil && !isPaged(settings), refreshes = node.environment.refresh != nil && axes.contains(.vertical)
         let listens = !settings.listeners.isEmpty || !places.watched.isEmpty || settings.position != nil || refreshes || settings.anchors[.sizeChanges] != nil || snaps
         var handlers: [String: Element.Handler] = [:]
-        if listens || under?.scrolled != nil { handlers["onScroll"] = { [unowned self] in scrolled($0.location, under) } }
+        if listens || under?.scrolled != nil || node.environment.tabBar != nil && axes.contains(.vertical) { handlers["onScroll"] = { [unowned self] in scrolled($0.location, under) } }
         guard listens || settings.anchors[.initialOffset] != nil else { return handlers }
         handlers["onDragStart"] = { [unowned self] _ in
             isMoved = true
@@ -251,6 +252,7 @@ public struct ScrollView<Content: View>: ContainerView {
     private var started = CGPoint.zero
 
     private func scrolled(_ location: CGPoint, _ under: UnderBar?) {
+        if axes.contains(.vertical) { node.environment.tabBar?.scrolled(from: offset.y, to: location.y, most: most.y) }
         offset = location
         under?.scrolled?(offset.y)
         let settings = settings, geometry = geometry

@@ -101,67 +101,76 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
     public var data: Data
     public var content: (Data.Element) -> Content
     let id: (Data.Element) -> ID
+    /// What the user can do with the elements in a list.
+    var delete: ((IndexSet) -> Void)?
+    var move: ((IndexSet, Int) -> Void)?
+    nonisolated init(data: Data, content: @escaping (Data.Element) -> Content, id: @escaping (Data.Element) -> ID) { (self.data, self.content, self.id) = (data, content, id) }
 }
 extension ForEach: View where Content: View {
-    public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) {
+    nonisolated public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) {
         self.data = data
         self.content = content
         self.id = { $0[keyPath: id] }
     }
-    public init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID {
+    nonisolated public init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID {
         self.data = data
         self.content = content
         id = { $0.id }
     }
-    public init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) where Data == Range<Int>, ID == Int {
+    nonisolated public init(_ data: Range<Int>, @ViewBuilder content: @escaping (Int) -> Content) where Data == Range<Int>, ID == Int {
         self.data = data
         self.content = content
         id = { $0 }
     }
-    public init<C: MutableCollection & RandomAccessCollection>(_ data: Binding<C>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content)
+    nonisolated public init<C: MutableCollection & RandomAccessCollection>(_ data: Binding<C>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content)
     where Data == LazyMapSequence<C.Indices, (C.Index, ID)>, C.Element: Identifiable, ID == C.Element.ID, C.Index: Hashable, C.Indices: RandomAccessCollection {
         let values = data.wrappedValue
         self.data = values.indices.lazy.map { ($0, values[$0].id) }
         self.content = { item in content(data[item.0]) }
         id = { $0.1 }
     }
+    nonisolated public init<C: MutableCollection & RandomAccessCollection>(_ data: Binding<C>, id: KeyPath<C.Element, ID>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content)
+    where Data == LazyMapSequence<C.Indices, (C.Index, ID)>, C.Index: Hashable, C.Indices: RandomAccessCollection {
+        let values = data.wrappedValue
+        self.init(data: values.indices.lazy.map { ($0, values[$0][keyPath: id]) }, content: { item in content(data[item.0]) }) { $0.1 }
+    }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
         SlotsNode(view, context) { view in
-            view.data.map { element in
+            let isEdited = view.delete != nil || view.move != nil
+            return view.data.enumerated().map { index, element in
                 let id = view.id(element)
-                return (key: AnyHashable(id), view: IdentifiedContent(id: AnyHashable(id), content: view.content(element)))
+                var content = IdentifiedContent(id: AnyHashable(id), content: view.content(element))
+                if isEdited {
+                    // The row that is meant, wherever it is by the time that it goes.
+                    let delete = view.delete.map { delete in { if let index = view.data.enumerated().first(where: { view.id($0.element) == id })?.offset { delete(IndexSet(integer: index)) } } }
+                    content.edit = RowEdit(index: index, delete: delete, move: view.move)
+                }
+                return (key: AnyHashable(id), view: content)
             }
         }
     }
 }
 
-public protocol DynamicViewContent: View {
+public protocol DynamicViewContent<Data>: View {
     associatedtype Data: Collection
     var data: Data { get }
-    associatedtype _Deletable: DynamicViewContent
-    func _deleting(_ action: ((IndexSet) -> Void)?) -> _Deletable
+    /// The same with what the user can do with its elements in a list.
+    func _editing(delete: ((IndexSet) -> Void)?, move: ((IndexSet, Int) -> Void)?) -> Self
 }
 extension DynamicViewContent {
+    public func _editing(delete: ((IndexSet) -> Void)?, move: ((IndexSet, Int) -> Void)?) -> Self { self }
     /// In a list, a swipe on a row uncovers a button to delete it, unless the row has actions of its own.
-    public func onDelete(perform action: ((IndexSet) -> Void)?) -> some DynamicViewContent { _deleting(action) }
+    nonisolated public func onDelete(perform action: ((IndexSet) -> Void)?) -> some DynamicViewContent { MainActor.assumeIsolated { UncheckedBox(_editing(delete: action, move: nil)) }.value }
+    /// While a list is edited, its rows can be put into another order.
+    nonisolated public func onMove(perform action: ((IndexSet, Int) -> Void)?) -> some DynamicViewContent { MainActor.assumeIsolated { UncheckedBox(_editing(delete: nil, move: action)) }.value }
 }
 extension ForEach: DynamicViewContent where Content: View {
-    public func _deleting(_ action: ((IndexSet) -> Void)?) -> ForEach<Data, ID, _DeletableRow<Content>> {
-        ForEach<Data, ID, _DeletableRow<Content>>(data: data, content: { element in
-            let wanted = id(element)
-            return _DeletableRow(content: content(element), delete: action.map { action in {
-                if let index = data.enumerated().first(where: { id($0.element) == wanted })?.offset { action(IndexSet(integer: index)) }
-            } })
-        }, id: id)
-    }
-}
-public struct _DeletableRow<Content: View>: View {
-    let content: Content
-    let delete: (() -> Void)?
-    @Environment(\.locale) private var locale
-    public var body: some View {
-        content.swipeActions { if let delete { Button(role: .destructive) { withAnimation { delete() } } label: { Label(locale.identifier.hasPrefix("zh") ? "删除" : "Delete", systemImage: "trash") } } }
+    public func _editing(delete: ((IndexSet) -> Void)?, move: ((IndexSet, Int) -> Void)?) -> ForEach<Data, ID, Content> {
+        var other = self
+        other.delete = delete ?? other.delete
+        other.move = move ?? other.move
+        return other
     }
 }
 
@@ -169,7 +178,10 @@ public struct _DeletableRow<Content: View>: View {
 struct IdentifiedContent<Content: View>: View {
     let id: AnyHashable
     let content: Content
-    var body: some View { content.modifier(TagModifier(tag: id, isImplicit: true)) }
+    var edit: RowEdit?
+    var body: some View {
+        if let edit { content.modifier(RowModifier(part: .edit(edit))).modifier(TagModifier(tag: id, isImplicit: true)) } else { content.modifier(TagModifier(tag: id, isImplicit: true)) }
+    }
 }
 
 extension RangeReplaceableCollection where Self: MutableCollection, Index == Int {

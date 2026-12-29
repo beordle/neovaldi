@@ -46,7 +46,13 @@ public struct SearchScopeActivation: Sendable, Equatable {
     let button: LayoutItem
     /// How high it is, with the scopes below it.
     let height: CGFloat
+    /// What it proposes, over the page, for a field that was put around the whole stack.
+    var suggestions: LayoutItem?
 }
+/// Where a `searchable` around a stack leaves its field for the first page of the stack.
+@MainActor final class SearchSlot { var read: (() -> SearchTraits?)?; nonisolated init() {} }
+private enum SearchSlotKey: EnvironmentKey { static var defaultValue: SearchSlot? { nil } }
+extension EnvironmentValues { var searchSlot: SearchSlot? { get { self[SearchSlotKey.self] } set { self[SearchSlotKey.self] = newValue } } }
 
 /// What stands around a `searchable` view about it.
 struct SearchSettings {
@@ -87,6 +93,7 @@ private struct Searchable: ViewModifier {
     nonisolated(unsafe) var tokens: @MainActor () -> Tokens = { Tokens() }
     @State private var own = false
     @State private var isDone = false
+    @State private var slot = SearchSlot()
     @FocusState private var isFocused: Bool
     @Environment(\.searchSettings) private var settings
     @Environment(\.stack) private var stack
@@ -103,9 +110,10 @@ private struct Searchable: ViewModifier {
             values.isSearching = isSearching
             values.dismissSearch = DismissSearchAction(action: close)
             values.searchSettings = SearchSettings()
+            values.searchSlot = values.stack == nil ? slot : nil
         })
-        .overlay { if suggests { suggestions(tokens.suggested) } }
-        .modifier(SearchModifier(place: placement.place, isSearching: isSearching, keepsBar: settings.keepsBar, isMinimized: settings.isMinimized && !isSearching, hasScopes: showsScopes, isInStack: stack != nil) { onGlass in
+        .modifier(SearchModifier(place: placement.place, isSearching: isSearching, keepsBar: settings.keepsBar, isMinimized: settings.isMinimized && !isSearching, hasScopes: showsScopes, isInStack: stack != nil, slot: slot,
+                                 suggestions: suggests ? AnyView(suggestions(tokens.suggested)) : nil) { onGlass in
             AnyView(VStack(spacing: 0) {
                 field.environment(\.searchIsOnGlass, onGlass)
                 if showsScopes, let scopes = settings.scopes { scopes.picker.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 16).frame(height: 44) }
@@ -136,33 +144,54 @@ extension EnvironmentValues { fileprivate var searchIsOnGlass: Bool { get { self
 private struct SearchModifier: PrimitiveModifier {
     let place: SearchFieldPlacement.Place
     let isSearching, keepsBar, isMinimized, hasScopes, isInStack: Bool
+    let slot: SearchSlot
+    nonisolated(unsafe) let suggestions: AnyView?
     nonisolated(unsafe) let field: @MainActor (Bool) -> AnyView
     let open: () -> Void
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { SearchItem(self, inner, node) }
 }
 @MainActor private final class SearchItem: ModifierItem<SearchModifier> {
-    private let side = SideView(), button = SideView()
-    private var height: CGFloat { modifier.isInStack ? 0 : SearchTraits.height + (modifier.hasScopes ? 44 : 0) }
+    private let side = SideView(), button = SideView(), hints = SideView()
+    /// On a page the bar over it shows the field, and around a stack the bar of its first page.
+    private var isInBar: Bool { modifier.isInStack || inner.barTraits.isStack }
+    private func leave() {
+        guard !modifier.isInStack else { return }
+        modifier.slot.read = { [weak self] in
+            var search = self?.search
+            search?.suggestions = self?.suggestions
+            return search
+        }
+    }
+    private var height: CGFloat { isInBar ? 0 : SearchTraits.height + (modifier.hasScopes ? 44 : 0) }
+    private var suggestions: LayoutItem? { modifier.suggestions.map { hints.item($0, .center, node) } }
     override var barTraits: BarTraits {
         var traits = inner.barTraits
-        guard modifier.isInStack else { return traits }
-        traits.search = SearchTraits(place: modifier.place, isSearching: modifier.isSearching, keepsBar: modifier.keepsBar, isMinimized: modifier.isMinimized,
+        if modifier.isInStack { traits.search = search }
+        return traits
+    }
+    private var search: SearchTraits {
+        SearchTraits(place: modifier.place, isSearching: modifier.isSearching, keepsBar: modifier.keepsBar, isMinimized: modifier.isMinimized,
                                      field: { [unowned self] onGlass in side.item(modifier.field(onGlass), .top, node, token: onGlass) },
                                      button: button.item(Button(action: modifier.open) { SearchLabel() }.buttonStyle(BarButtonStyle()), .center, node), height: SearchTraits.height + (modifier.hasScopes ? 44 : 0))
-        return traits
     }
     private func inside(_ proposal: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: proposal.width, height: proposal.height.map { max($0 - height, 0) }) }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
+        leave()
         let size = inner.measure(inside(proposal))
         return CGSize(width: size.width, height: size.height + height)
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        leave()
         inner.render(CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height), inside(proposal), &pass)
-        guard !modifier.isInStack else { return }
+        if modifier.isInStack || !inner.barTraits.isStack, let suggestions {
+            let place = CGRect(x: frame.minX, y: frame.minY + height, width: frame.width, height: frame.height - height)
+            suggestions.render(place, ProposedViewSize(place.size), &pass)
+        }
+        guard !isInBar else { return }
         let place = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height)
         side.item(modifier.field(false), .top, node, token: false).render(place, ProposedViewSize(place.size), &pass)
     }
-    override func unmount() { side.unmount(); button.unmount() }
+    override func unmount() { side.unmount(); button.unmount(); hints.unmount() }
 }
 private struct SearchLabel: View {
     @Environment(\.locale) private var locale

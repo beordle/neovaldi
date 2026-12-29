@@ -1,225 +1,309 @@
 import Foundation
 
-/// What a page of a `TabView` says about its tab.
-@MainActor struct TabTraits {
-    /// How it is drawn while the tab is chosen, and while it is not.
-    var label: ((_ isChosen: Bool) -> LayoutItem)?
-    var badge: String?
-}
-
 @MainActor @preconcurrency public protocol TabContent<TabValue> {
     associatedtype TabValue: Hashable
+    associatedtype Body: TabContent where Body.TabValue == TabValue
+    @TabContentBuilder<TabValue> var body: Body { get }
     var _tabs: [_TabEntry] { get }
 }
+extension TabContent { public var _tabs: [_TabEntry] { body._tabs } }
+extension TabContent where Body == Self { public var body: Self { self } }
+
 public struct _TabEntry {
-    let value: AnyHashable
+    /// Its value, or where it stands among the others when it has none.
+    var value: AnyHashable?
+    var path: [Int] = []
     let label: any View
     let content: any View
-    var badge: String?
+    let role: TabRole?
+    var badge, identifier: String?
+    var isDisabled = false
+    var id: AnyHashable { value ?? AnyHashable(path) }
 }
-public struct Tab<Value: Hashable, Content: View, Label: View>: TabContent {
-    public typealias TabValue = Value
+public struct TabRole: Hashable, Sendable {
+    let isSearch: Bool
+    /// Stands apart at the end of the bar, and its search field takes the place of the bar.
+    public static var search: TabRole { TabRole(isSearch: true) }
+}
+public struct Tab<Value, Content, Label> {
     nonisolated(unsafe) let entry: _TabEntry
+    nonisolated init(_ value: AnyHashable?, _ role: TabRole?, _ label: any View, _ content: any View) { entry = _TabEntry(value: value, label: label, content: content, role: role) }
+}
+extension Tab: TabContent where Value: Hashable, Content: View, Label: View {
+    public typealias TabValue = Value
+    public typealias Body = Self
     public var _tabs: [_TabEntry] { [entry] }
 }
-extension Tab where Label == DefaultTabLabel {
-    nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, @ViewBuilder content: () -> Content) {
-        entry = _TabEntry(value: value, label: TabLabel(title: titleKey.text, image: systemImage), content: content())
-    }
+extension Tab where Value: Hashable, Content: View, Label: View {
+    nonisolated public init(value: Value, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(value, nil, label(), content()) }
+    nonisolated public init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(value, role, label(), content()) }
+}
+extension Tab where Value: Hashable, Content: View, Label == EmptyView {
+    nonisolated public init(value: Value, @ViewBuilder content: () -> Content) { self.init(value, nil, EmptyView(), content()) }
+}
+extension Tab where Value: Hashable, Content: View, Label == DefaultTabLabel {
+    /// What a tab with this role does names it.
+    nonisolated public init(value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value, role, DefaultTabLabel(role: role), content()) }
+    nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, @ViewBuilder content: () -> Content) { self.init(value, nil, DefaultTabLabel(titleKey.text, systemImage), content()) }
+    nonisolated public init(_ titleKey: LocalizedStringKey, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value, role, DefaultTabLabel(titleKey.text, systemImage), content()) }
     @_disfavoredOverload
-    nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content) {
-        entry = _TabEntry(value: value, label: TabLabel(title: String(title), image: systemImage), content: content())
-    }
+    nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, @ViewBuilder content: () -> Content) { self.init(value, nil, DefaultTabLabel(String(title), systemImage), content()) }
+    @_disfavoredOverload
+    nonisolated public init<S: StringProtocol>(_ title: S, systemImage: String, value: Value, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(value, role, DefaultTabLabel(String(title), systemImage), content()) }
+}
+extension Tab where Value == Never, Content: View, Label: View {
+    public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(nil, nil, label(), content()) }
+    public init(role: TabRole?, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(nil, role, label(), content()) }
+}
+extension Tab where Value == Never, Content: View, Label == EmptyView {
+    public init(@ViewBuilder content: () -> Content) { self.init(nil, nil, EmptyView(), content()) }
+}
+extension Tab where Value == Never, Content: View, Label == DefaultTabLabel {
+    public init(role: TabRole?, @ViewBuilder content: () -> Content) { self.init(nil, role, DefaultTabLabel(role: role), content()) }
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) { self.init(nil, nil, DefaultTabLabel(titleKey.text, systemImage), content()) }
+    public init(_ titleKey: LocalizedStringKey, systemImage: String, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(nil, role, DefaultTabLabel(titleKey.text, systemImage), content()) }
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, systemImage: String, @ViewBuilder content: () -> Content) { self.init(nil, nil, DefaultTabLabel(String(title), systemImage), content()) }
+    @_disfavoredOverload
+    public init<S: StringProtocol>(_ title: S, systemImage: String, role: TabRole?, @ViewBuilder content: () -> Content) { self.init(nil, role, DefaultTabLabel(String(title), systemImage), content()) }
 }
 /// A title below a symbol.
-public struct DefaultTabLabel: View { public var body: Never { fatalError() } }
-private struct TabLabel: View {
-    let title, image: String
-    nonisolated init(title: String, image: String) {
-        self.title = title
-        self.image = image
+public struct DefaultTabLabel: View {
+    /// None is what searches.
+    private let title: String?
+    private let image: String
+    @Environment(\.locale) private var locale
+    nonisolated init(_ title: String?, _ image: String) { (self.title, self.image) = (title, image) }
+    nonisolated init(role: TabRole?) { self.init(role?.isSearch == true ? nil : "", role?.isSearch == true ? "magnifyingglass" : "") }
+    func name(_ environment: EnvironmentValues) -> String { title ?? (environment.locale.identifier.hasPrefix("zh") ? "搜索" : "Search") }
+    public var body: some View {
+        let title = title ?? (locale.identifier.hasPrefix("zh") ? "搜索" : "Search")
+        if image.isEmpty { Text(verbatim: title) } else { Label(title, systemImage: image) }
     }
-    var body: some View { SwiftUI.Label(title, systemImage: image) }
+}
+
+/// Tabs that belong together. A bar has no room for the title of a section: its tabs stand among the others there.
+public struct TabSection<Header, Content, Footer, SelectionValue> { let entries: [_TabEntry] }
+extension TabSection: TabContent where Header: View, Content: TabContent, Footer: View, SelectionValue: Hashable, Content.TabValue == SelectionValue {
+    public typealias TabValue = SelectionValue
+    public typealias Body = Self
+    public var _tabs: [_TabEntry] { entries }
+}
+extension TabSection where Header: View, Content: TabContent, Footer == EmptyView, SelectionValue == Content.TabValue {
+    @MainActor public init(@TabContentBuilder<SelectionValue> content: () -> Content, @ViewBuilder header: () -> Header) { entries = content()._tabs }
+}
+extension TabSection where Header == EmptyView, Content: TabContent, Footer == EmptyView, SelectionValue == Content.TabValue {
+    @MainActor public init(@TabContentBuilder<SelectionValue> content: () -> Content) { entries = content()._tabs }
+}
+extension TabSection where Header == Text, Content: TabContent, Footer == EmptyView, SelectionValue == Content.TabValue {
+    @MainActor public init(_ titleKey: LocalizedStringKey, @TabContentBuilder<SelectionValue> content: () -> Content) { entries = content()._tabs }
+    @_disfavoredOverload
+    @MainActor public init<S: StringProtocol>(_ title: S, @TabContentBuilder<SelectionValue> content: () -> Content) { entries = content()._tabs }
 }
 
 public struct _TabContents<Value: Hashable>: TabContent {
     public typealias TabValue = Value
+    public typealias Body = Self
     public let _tabs: [_TabEntry]
 }
+extension Optional: TabContent where Wrapped: TabContent {
+    public typealias TabValue = Wrapped.TabValue
+    public typealias Body = Self
+    public var _tabs: [_TabEntry] { self?._tabs ?? [] }
+}
+public struct AnyTabContent<TabValue: Hashable>: TabContent {
+    public typealias Body = Self
+    public let _tabs: [_TabEntry]
+    public init<C: TabContent>(_ content: C) where C.TabValue == TabValue { _tabs = content._tabs }
+}
 extension TabContent {
-    public func badge(_ count: Int) -> some TabContent<TabValue> { badged(count == 0 ? nil : "\(count)") }
-    public func badge(_ label: Text?) -> some TabContent<TabValue> { badged(label?.text) }
-    private func badged(_ text: String?) -> _TabContents<TabValue> {
-        _TabContents(_tabs: _tabs.map { var tab = $0; tab.badge = text; return tab })
+    nonisolated public func badge(_ count: Int) -> some TabContent<TabValue> { changed { $0.badge = count == 0 ? nil : "\(count)" } }
+    nonisolated public func badge(_ label: Text?) -> some TabContent<TabValue> { changed { $0.badge = label?.text } }
+    nonisolated public func badge(_ key: LocalizedStringKey?) -> some TabContent<TabValue> { changed { $0.badge = key?.text } }
+    @_disfavoredOverload
+    nonisolated public func badge<S: StringProtocol>(_ label: S?) -> some TabContent<TabValue> { changed { $0.badge = label.map { String($0) } } }
+    nonisolated public func disabled(_ disabled: Bool) -> some TabContent<TabValue> { changed { $0.isDisabled = $0.isDisabled || disabled } }
+    nonisolated public func hidden(_ hidden: Bool = true) -> some TabContent<TabValue> { MainActor.assumeIsolated { UncheckedBox(_TabContents<TabValue>(_tabs: hidden ? [] : _tabs)) }.value }
+    nonisolated public func accessibilityIdentifier(_ identifier: String, isEnabled: Bool = true) -> some TabContent<TabValue> { changed { if isEnabled { $0.identifier = identifier } } }
+    nonisolated private func changed(_ change: (inout _TabEntry) -> Void) -> _TabContents<TabValue> {
+        MainActor.assumeIsolated { UncheckedBox(_TabContents(_tabs: _tabs.map { var tab = $0; change(&tab); return tab })) }.value
     }
 }
-@resultBuilder @MainActor public struct TabContentBuilder<Value: Hashable> {
-    public static func buildExpression<Content: TabContent>(_ content: Content) -> Content where Content.TabValue == Value { content }
-    public static func buildBlock<each Content: TabContent>(_ content: repeat each Content) -> _TabContents<Value> {
-        var tabs: [_TabEntry] = []
-        repeat tabs += (each content)._tabs
+@resultBuilder @MainActor public struct TabContentBuilder<TabValue: Hashable> {
+    /// What the content of a `TabView` is made of.
+    public struct Content<C: TabContent>: View { let pages: ForEach<[Page], AnyHashable, AnyView>; public var body: some View { pages } }
+    public static func buildExpression<Content: TabContent>(_ content: Content) -> Content where Content.TabValue == TabValue { content }
+    public static func buildBlock<Content: TabContent>(_ content: Content) -> Content where Content.TabValue == TabValue { content }
+    @_disfavoredOverload
+    public static func buildBlock<each Content: TabContent>(_ content: repeat each Content) -> _TabContents<TabValue> {
+        var tabs: [_TabEntry] = [], index = 0
+        for part in repeat each content {
+            tabs += part._tabs.map { var tab = $0; tab.path.insert(index, at: 0); return tab }
+            index += 1
+        }
         return _TabContents(_tabs: tabs)
     }
-    public static func buildIf<Content: TabContent>(_ content: Content?) -> _TabContents<Value> { _TabContents(_tabs: content?._tabs ?? []) }
-    public static func buildEither<Content: TabContent>(first: Content) -> _TabContents<Value> { _TabContents(_tabs: first._tabs) }
-    public static func buildEither<Content: TabContent>(second: Content) -> _TabContents<Value> { _TabContents(_tabs: second._tabs) }
+    public static func buildIf<Content: TabContent>(_ content: Content?) -> Content? where Content.TabValue == TabValue { content }
+    public static func buildEither<Content: TabContent>(first: Content) -> _TabContents<TabValue> { _TabContents(_tabs: first._tabs) }
+    public static func buildEither<Content: TabContent>(second: Content) -> _TabContents<TabValue> { _TabContents(_tabs: second._tabs.map { var tab = $0; tab.path.insert(-1, at: 0); return tab }) }
+    public static func buildLimitedAvailability<T: TabContent>(_ content: T) -> AnyTabContent<T.TabValue> { AnyTabContent(content) }
+    public struct Page: Identifiable { let entry: _TabEntry; public var id: AnyHashable { entry.id } }
 }
 
-/// Pages one behind the other, chosen by a bar: below them, or above them where the window is wide.
-public struct TabView<SelectionValue: Hashable, Content>: View {
-    nonisolated(unsafe) let selection: Binding<SelectionValue>
-    nonisolated(unsafe) let pages: any View
+/// Pages one behind the other, chosen by a bar, or beside each other to be turned by a finger.
+public struct TabView<SelectionValue: Hashable, Content: View>: View {
+    nonisolated(unsafe) let selection: Binding<SelectionValue>?
+    nonisolated(unsafe) let pages: Content
+    nonisolated init(_ selection: Binding<SelectionValue>?, _ pages: Content) { (self.selection, self.pages) = (selection, pages) }
+    /// What is chosen when no one outside wants to know.
+    @State private var own: AnyHashable?
+    @State private var bar = TabBarHolder()
+    @Environment(\.tabViewIsPaged) private var paging
+    @Environment(\.tabBarMinimizeBehavior) private var minimizes
+    @Environment(\.horizontalSizeClass) private var width
     public var body: some View {
-        let selection = selection
-        TabStack(selected: AnyHashable(selection.wrappedValue), select: { if let value = $0.base as? SelectionValue { selection.wrappedValue = value } }, content: AnyView(pages))
-            .environment(\.chosenTab, AnyHashable(selection.wrappedValue)).environment(\.isInTabs, true)
-    }
-}
-extension TabView where Content: View {
-    /// Each view is a page, with a `tabItem` and a `tag`.
-    nonisolated public init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
-        self.selection = selection
-        pages = content()
-    }
-}
-extension TabView {
-    public init<C: TabContent>(selection: Binding<SelectionValue>, @TabContentBuilder<SelectionValue> content: () -> C) where Content == TabContentBuilder<SelectionValue>, C.TabValue == SelectionValue {
-        self.selection = selection
-        let tabs = content()._tabs
-        pages = ForEach(tabs.map { Page(entry: $0) }) { page in
-            LazyPage(value: page.id, content: AnyView(page.entry.content))
-                .modifier(TabItemModifier(label: page.entry.label, badge: page.entry.badge)).tag(page.id)
+        let chosen: AnyHashable? = if let selection { AnyHashable(selection.wrappedValue) } else { own }
+        let select: (AnyHashable) -> Void = { [selection] in if let selection { if let value = $0.base as? SelectionValue { selection.wrappedValue = value } } else { own = $0 } }
+        if let paging {
+            PageStack(selected: chosen, select: select, paging: paging, content: pages.environment(\.isInPages, true).environment(\.isInTabs, true).environment(\.tabViewIsPaged, nil))
+        } else {
+            TabStack(selected: chosen, select: select, bar: bar.bar, content: pages.modifier(EnvironmentModifier(value: chosen) { values, chosen in
+                (values.chosenTab, values.isInTabs, values.isInPages) = (chosen, true, false)
+                values.tabBar = width == .compact && minimizes.direction != 0 ? bar.bar : nil
+                bar.bar.direction = minimizes.direction
+            }))
         }
     }
 }
-private struct Page: Identifiable {
-    let entry: _TabEntry
-    var id: AnyHashable { entry.value }
+extension TabView {
+    /// Each view is a page, with a `tabItem` and a `tag`.
+    nonisolated public init(selection: Binding<SelectionValue>?, @ViewBuilder content: () -> Content) { self.init(selection, content()) }
+    nonisolated public init<C: TabContent>(selection: Binding<SelectionValue>, @TabContentBuilder<SelectionValue> content: () -> C) where Content == TabContentBuilder<SelectionValue>.Content<C>, C.TabValue == SelectionValue {
+        self.init(selection, tabPages(content))
+    }
 }
-private enum ChosenTabKey: EnvironmentKey { static var defaultValue: AnyHashable? { nil } }
-extension EnvironmentValues { fileprivate var chosenTab: AnyHashable? { get { self[ChosenTabKey.self] } set { self[ChosenTabKey.self] = newValue } } }
+extension TabView where SelectionValue == Int { nonisolated public init(@ViewBuilder content: () -> Content) { self.init(nil, content()) } }
+extension TabView where SelectionValue == Never {
+    nonisolated public init<C: TabContent>(@TabContentBuilder<Never> content: () -> C) where Content == TabContentBuilder<Never>.Content<C>, C.TabValue == Never { self.init(nil, tabPages(content)) }
+}
+nonisolated private func tabPages<Value: Hashable, C: TabContent>(_ content: () -> C) -> TabContentBuilder<Value>.Content<C> {
+    MainActor.assumeIsolated {
+        UncheckedBox(TabContentBuilder<Value>.Content(pages: ForEach(content()._tabs.map { TabContentBuilder<Value>.Page(entry: $0) }) { page in
+            let entry = page.entry
+            return AnyView(LazyPage(value: page.id, isSearch: entry.role?.isSearch == true, content: AnyView(entry.content))
+                .modifier(TabItemModifier(label: entry.label, badge: entry.badge, role: entry.role, isDisabled: entry.isDisabled, identifier: entry.identifier)).tag(page.id))
+        }))
+    }.value
+}
+/// In a box: nothing, read from where values of any type are kept, would become an `AnyHashable` of nothing.
+private struct ChosenTab { let value: AnyHashable? }
+private enum ChosenTabKey: EnvironmentKey { static var defaultValue: ChosenTab { ChosenTab(value: nil) } }
+private enum IsInPagesKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    fileprivate var chosenTab: AnyHashable? { get { self[ChosenTabKey.self].value } set { self[ChosenTabKey.self] = ChosenTab(value: newValue) } }
+    fileprivate var isInPages: Bool { get { self[IsInPagesKey.self] } set { self[IsInPagesKey.self] = newValue } }
+}
 
 /// Made when it is chosen for the first time, and kept from then on.
 private struct LazyPage: View {
     let value: AnyHashable
+    let isSearch: Bool
     let content: AnyView
     @Environment(\.chosenTab) private var chosen
+    @Environment(\.isInPages) private var isInPages
+    @Environment(\.horizontalSizeClass) private var width
     @State private var wasShown = Shown()
     private final class Shown { var value = false }
     var body: some View {
-        let isShown = chosen == value
+        let isShown = isInPages || chosen == value || chosen == nil
         if isShown { wasShown.value = true }
+        let hasBar = !(isSearch && width == .compact && !isInPages)
         return ZStack { if wasShown.value { content } }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .modifier(EnvironmentModifier(value: isShown) { ($0.chosenTab, $0.isOnScreen) = (nil, $0.isOnScreen && $1) })
+            .modifier(EnvironmentModifier(value: isShown) { ($0.chosenTab, $0.isOnScreen, $0.isInPages) = (nil, $0.isOnScreen && $1, false) })
+            // The field of a tab that searches stands where the bar was, beside the way back.
+            .modifier(EnvironmentModifier(value: hasBar) { ($0.isInTabs, $0.searchLead) = ($1, $1 ? 0 : 52) })
     }
 }
 
-private struct TabItemModifier: PrimitiveModifier {
-    nonisolated(unsafe) var label: any View
-    var badge: String?
-    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { TabItemItem(self, inner, node) }
-}
-@MainActor private final class TabItemItem: ModifierItem<TabItemModifier> {
-    private let side = SideView()
-    override var tabTraits: TabTraits {
-        TabTraits(label: { [unowned self] isChosen in
-            let label = AnyView(modifier.label), color = isChosen ? AnyShapeStyle(ChosenTabStyle()) : AnyShapeStyle(Color.primary)
-            return side.item(label.labelStyle(TabLabelStyle()).foregroundStyle(color).environment(\.isOnScreen, true), .center, node, token: isChosen)
-        }, badge: modifier.badge)
-    }
-    override func unmount() { side.unmount() }
-}
-/// The tint, a little lighter on the dark glass of the bar.
-private struct ChosenTabStyle: ShapeStyle {
-    func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
-        let tint = TintShapeStyle()._resolve(in: environment)
-        guard environment.colorScheme == .dark, case .color(let color) = tint.paint else { return tint }
-        return _ResolvedStyle(paint: .color(color.mixed(with: Color.RGBA(red: 1, green: 1, blue: 1, opacity: color.opacity), by: 0.12)))
-    }
-}
-private struct TabLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        // The titles are on one line, however high their icons are.
-        VStack(spacing: 1.8) { configuration.icon.font(.system(size: 22.8, weight: .medium)).symbolVariant(.fill).frame(height: 27); configuration.title.font(.system(size: 10, weight: .medium)).lineLimit(1) }
-    }
-}
 extension View {
     nonisolated public func tabItem<V: View>(@ViewBuilder _ label: () -> V) -> some View { modifier(TabItemModifier(label: label())) }
-    nonisolated public func tabViewStyle<S: TabViewStyle>(_ style: S) -> some View { self }
+    nonisolated public func tabViewStyle<S: TabViewStyle>(_ style: S) -> some View { environment(\.tabViewIsPaged, style._paging) }
+    nonisolated public func indexViewStyle<S: IndexViewStyle>(_ style: S) -> some View { environment(\.indexHasBackground, style._hasBackground) }
+    nonisolated public func tabBarMinimizeBehavior(_ behavior: TabBarMinimizeBehavior) -> some View { environment(\.tabBarMinimizeBehavior, behavior) }
+    /// A pane of its own over the tab bar, and in line with it once that is small.
+    nonisolated public func tabViewBottomAccessory<Content: View>(@ViewBuilder content: () -> Content) -> some View { tabViewBottomAccessory(isEnabled: true, content: content) }
+    nonisolated public func tabViewBottomAccessory<Content: View>(isEnabled: Bool, @ViewBuilder content: () -> Content) -> some View { environment(\.tabAccessory, isEnabled ? AnyView(content()) : nil) }
+    nonisolated public func tabViewSearchActivation(_ activation: TabSearchActivation) -> some View { environment(\.tabSearchActivates, activation.activates) }
 }
-/// The bar is where the window has room for it, which is what both of these say.
-public protocol TabViewStyle {}
+@MainActor @preconcurrency public protocol TabViewStyle { nonisolated var _paging: _TabPaging? { get } }
+extension TabViewStyle { nonisolated public var _paging: _TabPaging? { nil } }
+public struct _TabPaging: Equatable, Sendable { let index: PageTabViewStyle.IndexDisplayMode }
+/// The bar is where the window has room for it, which is what all of these say.
 public struct DefaultTabViewStyle: TabViewStyle { nonisolated public init() {} }
 public struct SidebarAdaptableTabViewStyle: TabViewStyle { nonisolated public init() {} }
+public struct TabBarOnlyTabViewStyle: TabViewStyle { nonisolated public init() {} }
+/// Pages beside each other, with a dot for each.
+public struct PageTabViewStyle: TabViewStyle {
+    public struct IndexDisplayMode: Sendable, Equatable {
+        enum Mode { case automatic, always, never }
+        let mode: Mode
+        public static let automatic = Self(mode: .automatic), always = Self(mode: .always), never = Self(mode: .never)
+    }
+    nonisolated public let _paging: _TabPaging?
+    nonisolated public init(indexDisplayMode: IndexDisplayMode = .automatic) { _paging = _TabPaging(index: indexDisplayMode) }
+}
 extension TabViewStyle where Self == DefaultTabViewStyle { nonisolated public static var automatic: DefaultTabViewStyle { DefaultTabViewStyle() } }
 extension TabViewStyle where Self == SidebarAdaptableTabViewStyle { nonisolated public static var sidebarAdaptable: SidebarAdaptableTabViewStyle { SidebarAdaptableTabViewStyle() } }
-
-private struct TabStack: ContainerView {
-    let selected: AnyHashable
-    let select: (AnyHashable) -> Void
-    let content: AnyView
-    var body: Never { fatalError() }
-    static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { TabStackItem(node) }
+extension TabViewStyle where Self == TabBarOnlyTabViewStyle { nonisolated public static var tabBarOnly: TabBarOnlyTabViewStyle { TabBarOnlyTabViewStyle() } }
+extension TabViewStyle where Self == PageTabViewStyle {
+    nonisolated public static var page: PageTabViewStyle { PageTabViewStyle() }
+    nonisolated public static func page(indexDisplayMode: PageTabViewStyle.IndexDisplayMode) -> PageTabViewStyle { PageTabViewStyle(indexDisplayMode: indexDisplayMode) }
 }
-@MainActor private final class TabStackItem: LayoutItem {
-    private let height: CGFloat = 62, margin: CGFloat = 21, each: CGFloat = 92, inset: CGFloat = 4
-    /// How far the pane behind the chosen tab reaches over its neighbors.
-    private let reach: CGFloat = 6.67
-    private unowned let node: ContainerNode<TabStack>
-    init(_ node: ContainerNode<TabStack>) {
-        self.node = node
-        super.init(node.graph)
+@MainActor @preconcurrency public protocol IndexViewStyle { nonisolated var _hasBackground: Bool { get } }
+public struct PageIndexViewStyle: IndexViewStyle {
+    public struct BackgroundDisplayMode: Sendable, Equatable {
+        let isShown: Bool
+        /// Only while a finger is on the dots.
+        public static let interactive = Self(isShown: false)
+        public static let automatic = Self(isShown: false), always = Self(isShown: true), never = Self(isShown: false)
     }
-    private var chosen: LayoutItem? { node.content.items.first { $0.tag() == node.view.selected } ?? node.content.items.first }
-    override var barTraits: BarTraits { BarTraits() }
-    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions(by: chosen?.measure(proposal) ?? .zero) }
-    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        guard let chosen else { return }
-        let environment = node.environment, isAbove = environment.horizontalSizeClass == .regular
-        // From the edge of the window: the bar lies partly beside the safe area.
-        let window = pass.safeArea?.outer ?? frame, end = isAbove ? max(window.minY, frame.minY - margin / 2) : max(window.maxY - margin, frame.maxY - margin)
-        let taken = chosen.barTraits.hidesTabBar == true ? 0 : isAbove ? height + margin / 2 : max(frame.maxY - end + height, 0)
-        let room = CGRect(x: frame.minX, y: frame.minY + (isAbove ? taken : 0), width: frame.width, height: max(frame.height - taken, 0))
-        let offered = ProposedViewSize(room.size), size = chosen.measure(offered), around = pass.safeArea
-        // The bar floats: a page's background goes on behind it.
-        pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
-        chosen.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
-        pass.safeArea = around
-        guard taken > 0 else { return }
+    nonisolated public let _hasBackground: Bool
+    nonisolated public init(backgroundDisplayMode: BackgroundDisplayMode = .automatic) { _hasBackground = backgroundDisplayMode.isShown }
+}
+extension IndexViewStyle where Self == PageIndexViewStyle {
+    nonisolated public static var page: PageIndexViewStyle { PageIndexViewStyle() }
+    nonisolated public static func page(backgroundDisplayMode: PageIndexViewStyle.BackgroundDisplayMode) -> PageIndexViewStyle { PageIndexViewStyle(backgroundDisplayMode: backgroundDisplayMode) }
+}
+public struct TabBarMinimizeBehavior: Hashable, Sendable {
+    /// The way to scroll that makes it small, 1 for down.
+    let direction: Int
+    public static let automatic = Self(direction: 0), never = Self(direction: 0), onScrollDown = Self(direction: 1), onScrollUp = Self(direction: -1)
+}
+public struct TabSearchActivation: Sendable {
+    let activates: Bool
+    public static var automatic: TabSearchActivation { TabSearchActivation(activates: false) }
+    /// The field of a tab that searches takes the keyboard when the tab is chosen.
+    public static var searchTabSelection: TabSearchActivation { TabSearchActivation(activates: true) }
+}
+public enum TabViewBottomAccessoryPlacement: Hashable, Sendable { case inline, expanded }
 
-        let items = node.content.items, width = min(each * CGFloat(items.count), frame.width - 2 * margin), one = (width - 2 * (inset + reach)) / CGFloat(items.count)
-        let bar = CGRect(x: frame.midX - width / 2, y: isAbove ? frame.minY + margin / 4 : end - height, width: width, height: height)
-        guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { return }
-        pass.add(elementID("tabs"), "LiquidGlassView", bar, glass.attributes.merging(["borderRadius": .number(Double(height / 2)), "squircleN": .number(4), "accessibilityCategory": .string("tab-list")]) { a, _ in a },
-                 // What lies between the tabs is the bar's, not the page's behind it.
-                 handlers: ["onTap": { _ in }]) { inside in
-            if let index = items.firstIndex(where: { $0 === chosen }) {
-                inside.add(elementID("thumb"), "view", CGRect(x: inset + CGFloat(index) * one, y: inset, width: one + 2 * reach, height: height - 2 * inset), [
-                    "background": .string(Color.tabThumb.resolved(in: environment).css), "borderRadius": .number(Double(height / 2 - inset)), "squircleN": .number(4), "touchEnabled": .bool(false),
-                ])
-            }
-            for (index, item) in items.enumerated() {
-                let traits = item.tabTraits, tag = item.tag(), place = CGRect(x: inset + reach + CGFloat(index) * one, y: 0, width: one, height: height)
-                let handlers: [String: Element.Handler] = ["onTap": { [unowned node] _ in
-                    if let tag, tag != node.view.selected { withAnimation(.snappy(duration: 0.3)) { node.view.select(tag) } }
-                }]
-                inside.add(item.elementID("tab"), "view", place, [
-                    "accessibilityCategory": .string("button"), "accessibilityStateSelected": .bool(item === chosen),
-                ], handlers: handlers) { tab in
-                    let offered = ProposedViewSize(width: one - 4, height: height), label = traits.label?(item === chosen), size = label?.measure(offered) ?? .zero
-                    label?.render(CGRect(x: (one - size.width) / 2, y: (height - size.height) / 2, width: size.width, height: size.height), offered, &tab)
-                    guard let badge = traits.badge else { return }
-                    let font = Font.system(size: 11, weight: .semibold).attribute, text = graph.backend.measureText(badge, font: font, maxWidth: nil, maxLines: 1, letterSpacing: 0).size
-                    let pill = CGRect(x: one / 2 + 6, y: 5, width: max(text.width + 8, 17), height: 17)
-                    tab.add(item.elementID("badge"), "view", pill, ["background": .string(Color.red.resolved(in: environment).css), "borderRadius": .number(8.5), "squircleN": .number(2)]) {
-                        $0.add(item.elementID("badge text"), "label", CGRect(x: (pill.width - text.width) / 2, y: (17 - text.height) / 2, width: text.width, height: text.height),
-                               ["value": .string(badge), "font": .string(font), "color": .string("white"), "numberOfLines": .number(1)])
-                    }
-                }
-                if inside.elements.last?.attributes["accessibilityLabel"] == nil, let name = inside.elements.last?.controlName {
-                    inside.elements[inside.elements.count - 1].attributes["accessibilityLabel"] = .string(name)
-                }
-            }
-        }
-    }
+private enum PagingKey: EnvironmentKey { static let defaultValue: _TabPaging? = nil }
+private enum IndexBackgroundKey: EnvironmentKey { static let defaultValue = false }
+private enum MinimizeKey: EnvironmentKey { static let defaultValue = TabBarMinimizeBehavior.automatic }
+private enum AccessoryKey: EnvironmentKey { static var defaultValue: AnyView? { nil } }
+private enum AccessoryPlacementKey: EnvironmentKey { static let defaultValue: TabViewBottomAccessoryPlacement? = nil }
+private enum SearchActivatesKey: EnvironmentKey { static let defaultValue = false }
+private enum SearchLeadKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+private enum TabBarKey: EnvironmentKey { static var defaultValue: TabBarState? { nil } }
+extension EnvironmentValues {
+    fileprivate var tabViewIsPaged: _TabPaging? { get { self[PagingKey.self] } set { self[PagingKey.self] = newValue } }
+    var indexHasBackground: Bool { get { self[IndexBackgroundKey.self] } set { self[IndexBackgroundKey.self] = newValue } }
+    fileprivate var tabBarMinimizeBehavior: TabBarMinimizeBehavior { get { self[MinimizeKey.self] } set { self[MinimizeKey.self] = newValue } }
+    var tabAccessory: AnyView? { get { self[AccessoryKey.self] } set { self[AccessoryKey.self] = newValue } }
+    public internal(set) var tabViewBottomAccessoryPlacement: TabViewBottomAccessoryPlacement? { get { self[AccessoryPlacementKey.self] } set { self[AccessoryPlacementKey.self] = newValue } }
+    var tabSearchActivates: Bool { get { self[SearchActivatesKey.self] } set { self[SearchActivatesKey.self] = newValue } }
+    /// What stands before the search field at the end of the window.
+    var searchLead: CGFloat { get { self[SearchLeadKey.self] } set { self[SearchLeadKey.self] = newValue } }
+    /// The bar that becomes small while its page scrolls.
+    var tabBar: TabBarState? { get { self[TabBarKey.self] } set { self[TabBarKey.self] = newValue } }
 }

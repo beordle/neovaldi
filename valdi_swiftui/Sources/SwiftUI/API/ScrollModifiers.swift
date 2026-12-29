@@ -122,7 +122,7 @@ extension View {
     nonisolated public func scrollTargetLayout(isEnabled: Bool = true) -> some View { modifier(TargetLayoutModifier(isEnabled: isEnabled)) }
 
     /// Pulled down past its start, the scroll view waits for the action.
-    nonisolated public func refreshable(action: @escaping @Sendable () async -> Void) -> some View { modifier(EnvironmentModifier(value: RefreshAction(action: action)) { $0.refresh = $1 }) }
+    nonisolated public func refreshable(@_inheritActorContext action: @escaping @Sendable () async -> Void) -> some View { modifier(EnvironmentModifier(value: RefreshAction(action: action)) { $0.refresh = $1 }) }
 
     nonisolated public func onScrollGeometryChange<T: Equatable>(for type: T.Type, of transform: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View {
         modifier(GeometryListener(transform: transform, action: action))

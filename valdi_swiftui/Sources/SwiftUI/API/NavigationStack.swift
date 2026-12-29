@@ -7,9 +7,10 @@ public struct NavigationStack<Data, Root: View>: View {
     @State private var own = NavigationPath()
     @State private var model = StackModel()
     @Environment(\.outerBack) private var outerBack
+    @Environment(\.searchSlot) private var searchSlot
     public var body: some View {
-        BarredView(content: root, path: path?() ?? PathAccess($own), model: model, outerBack: outerBack)
-            .modifier(EnvironmentModifier(value: model) { ($0.stack, $0.columnLink, $0.outerBack) = ($1, nil, nil) })
+        BarredView(content: root, path: path?() ?? PathAccess($own), model: model, outerBack: outerBack, search: searchSlot)
+            .modifier(EnvironmentModifier(value: model) { ($0.stack, $0.columnLink, $0.outerBack, $0.searchSlot) = ($1, nil, nil, nil) })
     }
 }
 extension NavigationStack where Data == NavigationPath {

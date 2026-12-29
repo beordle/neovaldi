@@ -156,6 +156,7 @@ import Foundation
         pass.underBar = under
         page.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
         pass.underBar = nil
+        traits.search?.suggestions?.render(room, offered, &pass)
         pass.safeArea = around
         let low = low
         if hasLowSearch { showLowSearch(low, frame, &pass) } else if !low.isEmpty { BarGroup.renderRow(BarGroup.of(low), in: frame.insetBy(dx: margin, dy: 0), y: frame.maxY - row / 2, glass, &pass) }
@@ -201,7 +202,8 @@ import Foundation
         let search = traits.search!, line = frame.maxY - row / 2 - 4, glass = glass
         let index = low.firstIndex { $0.kind == .standard(.search) } ?? low.count
         let before = BarGroup.of(Array(low[..<index])).filter { $0.width > 0 }, after = BarGroup.of(Array(low[min(index + 1, low.count)...])).filter { $0.width > 0 }
-        var left = frame.minX + margin, right = frame.maxX - margin
+        var left = frame.minX + margin + (graph.isEditingText ? 0 : environment.searchLead), right = frame.maxX - margin
+        if environment.searchLead > 0 { graph.hasLowSearch = true }
         if !search.isSearching {
             for group in before { group.render(x: left, y: line, glass, &pass); left += group.width + BarGroup.gap }
             for group in after.reversed() { right -= group.width; group.render(x: right, y: line, glass, &pass); right -= BarGroup.gap }

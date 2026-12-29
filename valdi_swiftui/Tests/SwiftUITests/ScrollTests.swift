@@ -1,0 +1,125 @@
+import Foundation
+import Testing
+@testable import SwiftUI
+
+/// Where scroll views stand, are sent and come to rest.
+@MainActor struct ScrollTests {
+    private func scroll(_ screen: Screen) -> RecordingBackend.Node { screen.all.first { $0.name == "scroll" }! }
+    private func tell(_ screen: Screen, _ event: String, _ x: Double, _ y: Double, _ speed: Double = 0) {
+        screen.session.event(element: scroll(screen).id, name: event, arguments: #"[{"x":\#(x),"y":\#(y),"velocityX":\#(speed),"velocityY":\#(speed)}]"#)
+        screen.session.update()
+    }
+    private func offset(_ screen: Screen, _ name: String = "contentOffsetY") -> Double? { (scroll(screen).attributes[name] as? NSNumber)?.doubleValue }
+
+    @Test func aPositionSendsAndIsTold() {
+        struct Page: View {
+            @State var position: Int?
+            var body: some View {
+                VStack(spacing: 0) {
+                    Button("at \(position ?? -1)") { position = 7 }.frame(height: 100)
+                    ScrollView { VStack(spacing: 0) { ForEach(0..<20, id: \.self) { Color.red.frame(height: 100).id($0) } }.scrollTargetLayout() }.scrollPosition(id: $position)
+                }
+            }
+        }
+        let screen = Screen { Page() }
+        screen.send("onTap", to: "at -1")
+        #expect(offset(screen) == 500 && screen.texts.contains("at 7"))
+        tell(screen, "onDragStart", 0, 500)
+        tell(screen, "onScroll", 0, 260)
+        #expect(screen.texts.contains("at 3"))
+        #expect(offset(screen) == 500, "what the user does is not sent back")
+    }
+    @Test func aScrollPositionGoesToEdgesAndPoints() {
+        struct Page: View {
+            @State var position = ScrollPosition(edge: .bottom)
+            var body: some View {
+                VStack(spacing: 0) {
+                    HStack { Button("top") { position.scrollTo(edge: .top) }; Button("point") { position.scrollTo(y: 120) }; Text(verbatim: "\(position.isPositionedByUser)") }.frame(height: 100)
+                    ScrollView { Color.red.frame(height: 1000) }.scrollPosition($position)
+                }
+            }
+        }
+        let screen = Screen { Page() }
+        #expect(offset(screen) == 700)
+        screen.send("onTap", to: "top")
+        #expect(offset(screen) == 0)
+        screen.send("onTap", to: "point")
+        #expect(offset(screen) == 120 && screen.texts.contains("false"))
+        tell(screen, "onDragStart", 0, 120)
+        #expect(screen.texts.contains("true"))
+        screen.send("onTap", to: "point")
+        // The same place again is another value for the engine.
+        #expect(offset(screen) != 120 && abs(offset(screen)! - 120) < 0.02)
+    }
+    @Test func aScrollViewComesToRestAtItsTargets() {
+        let screen = Screen { ScrollView(.horizontal) { HStack(spacing: 10) { ForEach(0..<10, id: \.self) { Color.red.frame(width: 90, height: 50).id($0) } }.scrollTargetLayout() }.scrollTargetBehavior(.viewAligned) }
+        tell(screen, "onDragStart", 0, 0)
+        tell(screen, "onScroll", 130, 0)
+        tell(screen, "onDragEnd", 130, 0)
+        #expect(offset(screen, "contentOffsetX") == 100)
+        tell(screen, "onDragStart", 100, 0)
+        tell(screen, "onScroll", 130, 0)
+        tell(screen, "onDragEnd", 130, 0, 500)
+        #expect(offset(screen, "contentOffsetX")! > 200)
+    }
+    @Test func pagesAreTheEnginesWhereItCan() {
+        #expect(scroll(Screen { ScrollView { Color.red.frame(height: 1000) }.scrollTargetBehavior(.paging) }).attributes["pagingEnabled"] as? Bool == true)
+    }
+    @Test func someOfWhatIsSaidOfAScrollViewIsSaidOfThoseInIt() {
+        let screen = Screen { ScrollView { ScrollView(.horizontal) { Text(verbatim: "a") } }.scrollDisabled(true).scrollIndicators(.hidden).scrollClipDisabled().scrollBounceBehavior(.basedOnSize) }
+        let all = screen.all.filter { $0.name == "scroll" }
+        #expect(all[0].attributes["scrollEnabled"] as? Bool == false && all[1].attributes["scrollEnabled"] as? Bool == false)
+        #expect(all[0].attributes["slowClipping"] as? Bool == false && all[1].attributes["slowClipping"] == nil)
+        #expect(all[0].attributes["bouncesVerticalWithSmallContent"] as? Bool == false)
+    }
+    @Test func anAnchorSaysWhereItBegins() {
+        #expect(offset(Screen { ScrollView { Color.red.frame(height: 1000) }.defaultScrollAnchor(.bottom) }) == 600)
+        #expect(Screen { ScrollView { Color.red.frame(height: 100) }.defaultScrollAnchor(.bottom, for: .alignment) }.boxes(.red)[0].minY == 300)
+        struct Growing: View { @State var count = 10; var body: some View { ScrollView { Button("more") { count += 5 }; Color.red.frame(height: CGFloat(count) * 100) }.defaultScrollAnchor(.bottom) } }
+        let screen = Screen { Growing() }
+        let before = offset(screen)!
+        screen.session.event(element: screen.all.first { $0.attributes["onTap"] != nil }!.id, name: "onTap", arguments: "[{}]")
+        screen.session.update()
+        #expect(offset(screen) == before + 500)
+    }
+    @Test func whoWaitsForItIsToldHowItScrolls() {
+        final class Log { var lines: [String] = [] }
+        let log = Log()
+        let screen = Screen {
+            ScrollView { Color.red.frame(height: 500).onScrollVisibilityChange(threshold: 0.5) { log.lines.append("seen \($0)") }; Color.blue.frame(height: 1000) }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 100 } action: { log.lines.append("\($0) \($1)") }
+                .onScrollPhaseChange { log.lines.append("\($0) \($1)") }
+        }
+        #expect(log.lines == ["seen true"])
+        log.lines = []
+        tell(screen, "onDragStart", 0, 0)
+        tell(screen, "onScroll", 0, 50)
+        tell(screen, "onScroll", 0, 150)
+        tell(screen, "onDragEnd", 0, 150)
+        tell(screen, "onScroll", 0, 400)
+        tell(screen, "onScrollEnd", 0, 400)
+        #expect(log.lines == ["idle interacting", "false true", "interacting decelerating", "seen false", "decelerating idle"])
+    }
+    @Test func pulledDownItRefreshes() async throws {
+        struct Page: View {
+            @State var count = 0
+            let gate: AsyncStream<Void>
+            var body: some View { ScrollView { Text(verbatim: "count \(count)") }.refreshable { for await _ in gate { break }; count += 1 } }
+        }
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let screen = Screen { Page(gate: gate) }
+        let place = screen.text("count 0").minY
+        tell(screen, "onDragStart", 0, 0)
+        tell(screen, "onScroll", 0, -40)
+        tell(screen, "onDragEnd", 0, -40)
+        #expect(screen.text("count 0").minY == place)
+        tell(screen, "onDragStart", 0, 0)
+        tell(screen, "onScroll", 0, -90)
+        tell(screen, "onDragEnd", 0, -90)
+        // It waits below the spinner.
+        #expect(screen.text("count 0").minY == place + 60)
+        open.yield()
+        for _ in 0..<100 where !screen.texts.contains("count 1") { try await Task.sleep(for: .milliseconds(5)); screen.session.update() }
+        #expect(screen.text("count 1").minY == place)
+    }
+}
