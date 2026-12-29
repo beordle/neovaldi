@@ -46,6 +46,7 @@ const GLASS_FLAG_FLUTED_BIT: u32 = 1073741824u;
 const GLASS_FLAG_THERMAL_BIT: u32 = 2147483648u;
 const GLASS_MODE_FROSTED: u32 = 0u;
 const GLASS_MODE_LENS: u32 = 1u;
+const GLASS_MODE_PLATTER: u32 = 2u;
 // The specular gain above which a glass shows its press bloom. The bloom grows with the excess;
 // whether a glass has any is GLASS_FLAG_PRESS_BLOOM_BIT, which the scene builder sets.
 const PRESS_BLOOM_ONSET_GAIN: f32 = 1.95;
@@ -486,7 +487,9 @@ fn sd_squircle_corner(p: vec2<f32>, hs: vec2<f32>, r_in: f32, n: f32, corners_di
     let d_circ = length(u_circ) * 0.6541655660 + 0.3458344340;
     let dx = mix(d_super, d_circ, corner_t.x);
     let dy = mix(d_super, d_circ, corner_t.y);
-    let w_xy = select(0.5 * t, 1.0 - 0.5 * t, u.y > u.x);
+    // Each side of a corner turns as long as there is room along it: the ends of a capsule are
+    // round, and ease into its long sides.
+    let w_xy = select(1.0 - 0.5 * t, 0.5 * t, u.y > u.x);
     let d_corner = (mix(dx, dy, w_xy) - 1.0) * r_ext;
     let d_inside = min(max(q_edge.x, q_edge.y), 0.0);
     let dist = d_inside + d_corner;
@@ -2760,31 +2763,39 @@ fn glass_bevel(g: GlassInstance) -> f32 {
 //
 // The body lets what is behind it through with its hue, and lays its tint over that. Two things
 // brighten its edge, both seen where the edge faces up or down and hardly at the sides: a hairline a
-// point wide, and a glow that runs out with the bevel. Outside, it casts only a line that hugs it.
+// point wide, and a glow that runs out with the bevel. They add the same light to a dark glass and to
+// a light one. Outside, a dark line hugs the sides and none is above and below.
 const LIQUID_HAIRLINE: f32 = 0.25;
-const LIQUID_HAIRLINE_PT: f32 = 1.2;
+const LIQUID_HAIRLINE_PT: f32 = 1.5;
 const LIQUID_GLOW: f32 = 0.065;
-const LIQUID_SHADE: f32 = 0.26;
-const LIQUID_SHADE_PT: f32 = 1.8;
+const LIQUID_SHADE: f32 = 0.95;
+const LIQUID_SHADE_PT: f32 = 0.6;
 
 fn liquid_body(behind: vec3<f32>, g: GlassInstance) -> vec3<f32> {
     let through = srgb_encode(apply_vibrancy_matrix(behind, g.saturation, g.vibrancy_lift));
     return mix(through, srgb_encode(g.tint.rgb), g.tint.a);
 }
 
-// How much white the edge lays over the body, `inward` points in.
+// How much light the edge adds to the body, `inward` points in.
 fn liquid_edge(g: GlassInstance, normal: vec2<f32>, inward: f32, bevel: f32, aa: f32) -> f32 {
     let toward = safe_normalize(vec2<f32>(0.0, -1.0) + (u_glass.pointer_uv - vec2<f32>(0.5)) * 0.35, vec2<f32>(0.0, -1.0));
     let facing = dot(normal, toward);
-    let lit = mix(0.12, 1.0, facing * facing);
+    let lit = facing * facing;
     let out = 1.0 - clamp(inward / bevel, 0.0, 1.0);
     let hairline = LIQUID_HAIRLINE * smoothstep(max(LIQUID_HAIRLINE_PT, 1.6 * aa), 0.0, inward);
     return clamp((hairline + LIQUID_GLOW * out * out * out) * lit * g.rim_intensity, 0.0, 1.0);
 }
 
+// Whether only the edge of a glass is drawn as glass. A frosted glass alone on another one shows no
+// backdrop: that would be what lies behind both. Its tint is a fill, which the scene builder draws,
+// and the edge is laid over it.
+fn is_edge_only(g: GlassInstance) -> bool {
+    return glass_surface_mode(g.flags) == GLASS_MODE_PLATTER && g.merge_group == 0u && is_liquid(g.flags);
+}
+
 // How dark the line around it is, `outward` points out.
-fn liquid_shade(g: GlassInstance, outward: f32) -> f32 {
-    return LIQUID_SHADE * smoothstep(LIQUID_SHADE_PT, 0.0, outward) * min(g.rim_intensity, 1.0);
+fn liquid_shade(g: GlassInstance, normal: vec2<f32>, outward: f32) -> f32 {
+    return LIQUID_SHADE * smoothstep(LIQUID_SHADE_PT, 0.0, outward) * normal.x * normal.x * min(g.rim_intensity, 1.0);
 }
 
 // How much of a pixel at `pt` the chain of clips starting at `clip_id` lets through. Each stage
@@ -3349,7 +3360,8 @@ fn glass_fg_vs(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u3
     if (u_glass.batch_count == 1u && !tilted) {
         let g = g0;
         // Safe interior cutout margin covering corner squircle curvature + inner_bevel * 1.55
-        let margin = g.radius * 0.34 + max(g.inner_bevel_width, 1.0) * 1.6 + 6.0;
+        let edge = select(0.0, glass_bevel(g), is_edge_only(g));
+        let margin = g.radius * 0.34 + max(max(g.inner_bevel_width, 1.0) * 1.6, edge) + 6.0;
         let hmin = clamp(g.bounds.xy + vec2<f32>(margin), bmin, bmax);
         let hmax = clamp(g.bounds.xy + g.bounds.zw - vec2<f32>(margin), bmin, bmax);
         if ((g.flags & GLASS_FLAG_PRESS_BLOOM_BIT) == 0u && hmax.x > hmin.x + 8.0 && hmax.y > hmin.y + 8.0) {
@@ -3595,7 +3607,7 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
     if (cov <= 0.001) {
         if (surface_mode != GLASS_MODE_FROSTED) { discard; }
         if (liquid) {
-            let shade = liquid_shade(g, dist);
+            let shade = liquid_shade(g, normal_f, dist);
             if (shade <= 0.0015) { discard; }
             return vec4<f32>(0.0, 0.0, 0.0, shade * clip_cov);
         }
@@ -3632,7 +3644,7 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
     let bright_adapt = smoothstep(0.62, 0.96, dot(coarse_bg, vec3<f32>(0.2126, 0.7152, 0.0722)));
     var sh_col = vec4<f32>(0.0);
     if (liquid && surface_mode == GLASS_MODE_FROSTED) {
-        sh_col = vec4<f32>(0.0, 0.0, 0.0, liquid_shade(g, max(dist, 0.0)));
+        sh_col = vec4<f32>(0.0, 0.0, 0.0, liquid_shade(g, normal_f, max(dist, 0.0)));
     } else if (OPT_GLASS_MERGE && dist > -1.0 && surface_mode == GLASS_MODE_FROSTED) {
         sh_col = eval_apple_transmissive_shadow(in.uv, in.world_pt, normal_f, g, u_glass.inv_viewport_pts, uv_min, uv_max, bright_adapt);
     }
@@ -3989,8 +4001,8 @@ fn glass_body(at_vertex: GlassOut) -> vec4<f32> {
     let sky_sheen = select((inv_y * inv_y * mix(1.0, inv_y, 0.2)) * (0.009 + 0.014 * bright_adapt), 0.0, liquid);
     glass_rgb = max(glass_rgb + vec3<f32>(sky_sheen + ripple_spec + mosaic_facet), vec3<f32>(0.0));
     if (liquid) {
-        let white = liquid_edge(g, normal_f, max(-dist, 0.0), outer_bevel, aa);
-        glass_rgb = srgb_decode(mix(srgb_encode(glass_rgb), vec3<f32>(1.0), white));
+        let light = liquid_edge(g, normal_f, max(-dist, 0.0), outer_bevel, aa);
+        glass_rgb = srgb_decode(min(srgb_encode(glass_rgb) + vec3<f32>(light), vec3<f32>(1.0)));
     }
     let hold_weight = select(max(g.outer_stroke_alpha, bright_adapt * 0.08) * bright_adapt, 0.0, liquid || g.outer_stroke_alpha <= 0.01);
     let out_prem = apply_holding_tone(vec4<f32>(glass_rgb * cov, cov), dist, hold_weight, -outer_bevel * 0.65, 0.0, 0.975);
@@ -4030,9 +4042,18 @@ fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     let inward = max(-dist, 0.0);
     let inner_bevel = max(g.inner_bevel_width, 1.0);
     let press_bloom = select(0.0, glass_press(g), OPT_GLASS_PRESS);
-    if (inward > inner_bevel * 1.45 && press_bloom < 0.005) { discard; }
     let cov = smoothstep(0.65 * aa, -0.65 * aa, dist);
-    if (cov <= 0.001) { discard; }
+    var edge = vec4<f32>(0.0);
+    if (is_edge_only(g)) {
+        // What is under it is not known here; it is taken to be a dim pane, which it brightens as liquid_edge says.
+        let pane = vec3<f32>(0.25);
+        let light = srgb_decode(pane + vec3<f32>(liquid_edge(g, normal, inward, glass_bevel(g), aa))) - srgb_decode(pane);
+        edge = vec4<f32>(light * cov, liquid_shade(g, normal, max(dist, 0.0)) * (1.0 - cov)) * clip_cov;
+    }
+    if (cov <= 0.001 || (inward > inner_bevel * 1.45 && press_bloom < 0.005)) {
+        if (max(edge.r, edge.a) < 0.001) { discard; }
+        return edge;
+    }
     let profile_mode = select(GLASS_PROFILE_LIQUID, (g.flags >> GLASS_FLAG_PROFILE_SHIFT) & GLASS_FLAG_PROFILE_MASK, OPT_GLASS_EXTENDED);
     let zero_disp = ((g.flags >> GLASS_FLAG_ZERO_DISPERSION_SHIFT) & GLASS_FLAG_ZERO_DISPERSION_MASK) != 0u;
     let inner_arc = select(bevel_arc(clamp(inward / inner_bevel, 0.0, 1.0)), eval_bevel_profile(clamp(inward / inner_bevel, 0.0, 1.0), profile_mode), OPT_GLASS_EXTENDED);
@@ -4128,8 +4149,8 @@ fn glass_fg_fs(at_vertex: GlassOut) -> @location(0) vec4<f32> {
     let hairline_a = contour_1px * g.outer_stroke_alpha * (0.45 + 0.55 * fill_ndl) * cov;
     let total_a = clamp(shadow_a + hairline_a + fg_refract_a, 0.0, 0.58);
     let out_rgb = spec_rgb * cov + fg_refract_rgb * fg_refract_a + vec3<f32>(0.42, 0.45, 0.52) * hairline_a;
-    if (dot(out_rgb, out_rgb) < 1e-6 && total_a < 0.001) { discard; }
-    return vec4<f32>(out_rgb, total_a) * clip_cov;
+    if (dot(out_rgb, out_rgb) < 1e-6 && total_a < 0.001 && max(edge.r, edge.a) < 0.001) { discard; }
+    return vec4<f32>(out_rgb, total_a) * clip_cov + edge;
 }
 
 // @stage jfa

@@ -49,6 +49,7 @@ extern "C" void skip_register_memory_font(const uint8_t* bytes,
 
 using SkipWebMeasureGlyphFn = float (*)(uint32_t codepoint, float pixelSize, int weight);
 using SkipWebRasterizeGlyphFn = bool (*)(uint32_t codepoint,
+                                         float designSize,
                                          float pixelSize,
                                          int weight,
                                          float subpixelX,
@@ -110,9 +111,9 @@ EM_JS(float, neovaldi_js_measure_system_glyph, (uint32_t codepoint, float pixel_
 });
 
 // Draws a system-font glyph into a tight R8 alpha buffer and writes [w, h, bearingX, bearingY, ptr].
-EM_JS(int, neovaldi_js_rasterize_system_glyph, (uint32_t codepoint, float pixel_size, int weight, float subpixel_x, int* out_info), {
+EM_JS(int, neovaldi_js_rasterize_system_glyph, (uint32_t codepoint, float design_size, float pixel_size, int weight, float subpixel_x, int* out_info), {
     if (!Module.systemFontRaster) return 0;
-    const g = Module.systemFontRaster.rasterize(codepoint, pixel_size, weight, subpixel_x);
+    const g = Module.systemFontRaster.rasterize(codepoint, design_size, pixel_size, weight, subpixel_x);
     if (!g) return 0;
     let ptr = 0;
     if (g.alpha && g.alpha.byteLength > 0) {
@@ -586,6 +587,7 @@ static float wasmMeasureSystemGlyph(uint32_t codepoint, float pixelSize, int wei
 }
 
 static bool wasmRasterizeSystemGlyph(uint32_t codepoint,
+                                     float designSize,
                                      float pixelSize,
                                      int weight,
                                      float subpixelX,
@@ -596,7 +598,7 @@ static bool wasmRasterizeSystemGlyph(uint32_t codepoint,
                                      uint8_t** outAlpha,
                                      size_t* outAlphaLen) {
     int info[5] = {0, 0, 0, 0, 0};
-    if (!neovaldi_js_rasterize_system_glyph(codepoint, pixelSize, weight, subpixelX, info)) {
+    if (!neovaldi_js_rasterize_system_glyph(codepoint, designSize, pixelSize, weight, subpixelX, info)) {
         return false;
     }
     *outW = info[0];
@@ -825,6 +827,16 @@ void neovaldi_set_viewport(float width_pts, float height_pts, float scale_factor
     metrics.widthPts = width_pts;
     metrics.heightPts = height_pts;
     metrics.density = scale_factor;
+    s->apply(metrics);
+}
+
+// How many pixels are drawn for one of the screen, in each direction.
+EMSCRIPTEN_KEEPALIVE
+void neovaldi_set_pixels_per_screen_pixel(float pixels) {
+    auto* s = disturb();
+    if (!s) return;
+    auto metrics = s->metrics();
+    metrics.pixelsPerScreenPixel = pixels;
     s->apply(metrics);
 }
 

@@ -1,7 +1,8 @@
 // The engine viewport: how large the canvas is, how dense, and which of its edges system UI covers.
 //
 //   createViewport(canvas, safeAreaProbe) -> viewport
-//     viewport.w, .h, .dpr      engine points and backing-store density; the same object is
+//     viewport.w, .h, .dpr      engine points and backing-store density, .perScreenPixel how many
+//                               of its pixels a pixel of the screen shows; the same object is
 //                               updated in place, so other modules may keep a reference to it
 //     viewport.refresh()        reads the window again; true when w, h or dpr changed
 //     viewport.applyToCanvas()  sizes the canvas backing store to w × h × dpr
@@ -14,16 +15,27 @@
 // A negative layout mode lets the engine pick the phone or desktop layout from the width.
 export const AUTO_LAYOUT = -1;
 
+const SMOOTH_DENSITY = 2;
 const MAX_DENSITY = 3;
+// What every WebGPU device can make a texture of, and what a frame may cost in pixels.
+const MAX_SIDE = 8192;
+const MAX_PIXELS = 24e6;
 
 /**
- * Pixels drawn for a CSS pixel on a screen of `density`: the screen's own, so that text and glass
- * rims land on whole pixels, or on a coarse screen two for each of them, for smoother edges. Never
- * a number between: the browser would draw everything a second time, blurred.
+ * How many pixels are drawn for a CSS pixel of a page of `w` x `h` on a screen of `density`, and
+ * how many of them for a pixel of the screen (`perScreenPixel`). That is a whole number, so that
+ * text and glass rims land on the screen's pixels: with one between, the browser would draw
+ * everything a second time, blurred. On a coarse screen it is more than one, for smoother edges,
+ * unless the page is so large that this costs too much.
  */
-export function renderedDensity(density) {
-  const isCoarse = density < 2 && density * 2 <= MAX_DENSITY;
-  return isCoarse ? density * 2 : Math.min(density, MAX_DENSITY);
+export function renderedDensity(density, w, h) {
+  const fits = (d) => Math.max(w, h) * d <= MAX_SIDE && w * h * d * d <= MAX_PIXELS;
+  let perScreenPixel = Math.max(1, Math.ceil(SMOOTH_DENSITY / density - 1e-6));
+  // The engine draws at least a pixel for a point.
+  const isTooFine = (n) => density * n > MAX_DENSITY || !fits(density * n);
+  while (perScreenPixel > 1 && isTooFine(perScreenPixel) && density * (perScreenPixel - 1) > 1 - 1e-6) perScreenPixel--;
+  const dpr = Math.max(1, Math.min(density * perScreenPixel, MAX_DENSITY, MAX_SIDE / Math.max(w, h)));
+  return { dpr, perScreenPixel };
 }
 
 export function createViewport(canvas, safeAreaProbe) {
@@ -55,11 +67,9 @@ export function createViewport(canvas, safeAreaProbe) {
   }
   function read() {
     const size = fitCanvas();
-    return {
-      w: Math.max(1, Math.round(size.w)),
-      h: Math.max(1, Math.round(size.h)),
-      dpr: renderedDensity(window.devicePixelRatio || 2),
-    };
+    const w = Math.max(1, Math.round(size.w));
+    const h = Math.max(1, Math.round(size.h));
+    return { w, h, ...renderedDensity(window.devicePixelRatio || 2, w, h) };
   }
 
   // The engine draws edge to edge; it is told which edges system UI covers so content avoids them.
@@ -70,10 +80,8 @@ export function createViewport(canvas, safeAreaProbe) {
     ...read(),
     refresh() {
       const next = read();
-      if (next.w === viewport.w && next.h === viewport.h && next.dpr === viewport.dpr) return false;
-      viewport.w = next.w;
-      viewport.h = next.h;
-      viewport.dpr = next.dpr;
+      if (Object.keys(next).every((key) => next[key] === viewport[key])) return false;
+      Object.assign(viewport, next);
       return true;
     },
     applyToCanvas() {
@@ -121,6 +129,8 @@ export function followViewport(mod, viewport) {
     mod._neovaldi_set_safe_area(safe.top, safe.right, safe.bottom, safe.left);
   };
   applySafeArea();
+  const applyScreenPixel = () => mod._neovaldi_set_pixels_per_screen_pixel(viewport.perScreenPixel);
+  applyScreenPixel();
 
   // The keyboard covers the bottom of the page without resizing it: only the visual viewport
   // shrinks. The engine is told how much of the canvas is covered, and the field being edited
@@ -149,6 +159,7 @@ export function followViewport(mod, viewport) {
     // Measured from the bottom of the canvas, which has moved.
     applyKeyboard();
     viewport.applyToCanvas();
+    applyScreenPixel();
     mod._neovaldi_set_viewport(viewport.w, viewport.h, viewport.dpr, AUTO_LAYOUT);
   };
   // Coalesce resize bursts into the next animation frame so canvas backing-store reallocation

@@ -68,6 +68,10 @@ public:
     void setHorizontal(bool horizontal);
     bool isHorizontal() const { return _horizontal; }
 
+    /// How much of its end lies behind something else, a bar at the bottom of the window: the
+    /// indicator stays before it.
+    void setScrollIndicatorEndInset(Scalar inset) { _scrollIndicatorEndInset = inset; setNeedsDisplay(); }
+    Scalar getScrollIndicatorEndInset() const { return _scrollIndicatorEndInset; }
     void setShowsVerticalScrollIndicator(bool shows) { _showsVerticalScrollIndicator = shows; setNeedsDisplay(); }
     bool showsVerticalScrollIndicator() const { return _showsVerticalScrollIndicator; }
     void setShowsHorizontalScrollIndicator(bool shows) { _showsHorizontalScrollIndicator = shows; setNeedsDisplay(); }
@@ -125,6 +129,7 @@ private:
     Point _scrollGestureOffset = Point::makeEmpty();
 
     bool _horizontal = false;
+    Scalar _scrollIndicatorEndInset = 0;
     bool _showsVerticalScrollIndicator = true;
     bool _showsHorizontalScrollIndicator = true;
     bool _isDragging = false;

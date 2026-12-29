@@ -28,6 +28,11 @@ struct LineBreakResult {
 };
 
 /**
+ * Whether a line may end after one character, and the next begin with the other, that follows it.
+ */
+bool canBreakLineBetween(Character before, Character after);
+
+/**
  * How many of the glyphs from `begin` go on a line of `containerWidth` that already holds `accumulatedWidth`: up to
  * `end`, with `next` the first glyph of the line after.
  */

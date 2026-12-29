@@ -152,7 +152,9 @@ Size TextLayerClass::measureText(const Valdi::Value& attributes,
     }
     auto resolvedLetterSpacing = letterSpacing.isNumber() ? letterSpacing.toDouble() : 0.0;
 
-    auto scaledMaxSize = Size::make(maxSize.width * displayScale, maxSize.height * displayScale);
+    // The width in whole pixels, as the frame that the text gets will be: a line that fits only by a
+    // part of a pixel would be measured on one line and drawn on two.
+    auto scaledMaxSize = Size::make(std::round(maxSize.width * displayScale), maxSize.height * displayScale);
     auto textOverflow = TextOverflowEllipsis;
 
     if (textOverflowStr.isString() && textOverflowStr.toStringBox() == "clip") {

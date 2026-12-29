@@ -123,16 +123,24 @@ private struct TabItemModifier: PrimitiveModifier {
     private let side = SideView()
     override var tabTraits: TabTraits {
         TabTraits(label: { [unowned self] isChosen in
-            let label = AnyView(modifier.label), color = isChosen ? AnyShapeStyle(TintShapeStyle()) : AnyShapeStyle(Color.primary)
+            let label = AnyView(modifier.label), color = isChosen ? AnyShapeStyle(ChosenTabStyle()) : AnyShapeStyle(Color.primary)
             return side.item(label.labelStyle(TabLabelStyle()).foregroundStyle(color).environment(\.isOnScreen, true), .center, node)
         }, badge: modifier.badge)
     }
     override func unmount() { side.unmount() }
 }
+/// The tint, a little lighter on the dark glass of the bar.
+private struct ChosenTabStyle: ShapeStyle {
+    func _resolve(in environment: EnvironmentValues) -> _ResolvedStyle {
+        let tint = TintShapeStyle()._resolve(in: environment)
+        guard environment.colorScheme == .dark, case .color(let color) = tint.paint else { return tint }
+        return _ResolvedStyle(paint: .color(color.mixed(with: Color.RGBA(red: 1, green: 1, blue: 1, opacity: color.opacity), by: 0.12)))
+    }
+}
 private struct TabLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         // The titles are on one line, however high their icons are.
-        VStack(spacing: 0.5) { configuration.icon.font(.system(size: 22.8, weight: .medium)).symbolVariant(.fill).frame(height: 27); configuration.title.font(.system(size: 10, weight: .medium)).lineLimit(1) }
+        VStack(spacing: 1.8) { configuration.icon.font(.system(size: 22.8, weight: .medium)).symbolVariant(.fill).frame(height: 27); configuration.title.font(.system(size: 10, weight: .medium)).lineLimit(1) }
     }
 }
 extension View {
@@ -154,9 +162,9 @@ private struct TabStack: ContainerView {
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { TabStackItem(node) }
 }
 @MainActor private final class TabStackItem: LayoutItem {
-    private let height: CGFloat = 61, margin: CGFloat = 21, each: CGFloat = 92, inset: CGFloat = 4
+    private let height: CGFloat = 62, margin: CGFloat = 21, each: CGFloat = 92, inset: CGFloat = 4
     /// How far the pane behind the chosen tab reaches over its neighbors.
-    private let reach: CGFloat = 6
+    private let reach: CGFloat = 6.67
     private unowned let node: ContainerNode<TabStack>
     init(_ node: ContainerNode<TabStack>) {
         self.node = node

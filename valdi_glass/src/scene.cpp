@@ -274,6 +274,11 @@ void GlassScene::push_glass_fg(uint32_t glass_offset, uint32_t glass_count) {
     }
 }
 
+void GlassScene::push_glass_edge(const GlassInstance& g) {
+    glasses.push_back(g);
+    push_glass_fg(static_cast<uint32_t>(glasses.size() - 1));
+}
+
 void GlassScene::push_variable_blur(const VariableBlurInstance& vb) {
     uint32_t idx = static_cast<uint32_t>(var_blurs.size());
     var_blurs.push_back(vb);

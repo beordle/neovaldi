@@ -21,6 +21,8 @@ public struct ScrollView<Content: View>: ContainerView {
     }
     private let places = ScrollPlaces()
     private var wanted: CGPoint?, isNudged = false
+    /// How far before its content what it scrolls begins, beside the safe area.
+    private var lead = CGPoint.zero
     private var lastSize = CGSize.zero, lastContent = CGSize.zero
     private var content: LayoutItem { node.content.items[0] }
     private func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
@@ -34,12 +36,25 @@ public struct ScrollView<Content: View>: ContainerView {
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let offered = inside(ProposedViewSize(frame.size)), size = content.measure(offered)
+        // What scrolls goes on behind a bar at the end of the window, and to the window's edges. Its content still
+        // begins and ends inside of them. (Not at the top: nothing would part it from the words of the bar there.)
+        var whole = frame
+        if let safe = pass.safeArea {
+            if node.view.axes.contains(.vertical), frame.maxY >= safe.inner.maxY - 0.5 { whole.size.height = max(frame.maxY, safe.outer.maxY) - frame.minY }
+            if node.view.axes.contains(.horizontal) {
+                let left = frame.minX <= safe.inner.minX + 0.5 ? min(frame.minX, safe.outer.minX) : frame.minX
+                let right = frame.maxX >= safe.inner.maxX - 0.5 ? max(frame.maxX, safe.outer.maxX) : frame.maxX
+                (whole.origin.x, whole.size.width) = (left, right - left)
+            }
+        }
+        lead = CGPoint(x: frame.minX - whole.minX, y: 0)
+        let trail = CGSize(width: whole.maxX - frame.maxX, height: whole.maxY - frame.maxY)
         places.places = [:]
         // In the flow, not absolute: the engine takes the size of what scrolls from it.
         var document = RenderPass()
         document.scroll = (places, .zero)
-        document.add(elementID("document"), "view", CGRect(origin: .zero, size: CGSize(width: max(size.width, node.view.axes.contains(.horizontal) ? 0 : frame.width), height: size.height))) {
-            content.render(CGRect(origin: .zero, size: size), offered, &$0)
+        document.add(elementID("document"), "view", CGRect(origin: .zero, size: CGSize(width: max(size.width, node.view.axes.contains(.horizontal) ? 0 : frame.width) + lead.x + trail.width, height: size.height + trail.height))) {
+            content.render(CGRect(origin: lead, size: size), offered, &$0)
         }
         document.elements[0].attributes["position"] = .string("relative")
         (lastSize, lastContent) = (frame.size, size)
@@ -47,6 +62,8 @@ public struct ScrollView<Content: View>: ContainerView {
             "horizontal": .bool(!node.view.axes.contains(.vertical)), "accessibilityCategory": .string(node.view.isList ? "list" : "scroll"),
             "showsVerticalScrollIndicator": .bool(node.view.showsIndicators), "showsHorizontalScrollIndicator": .bool(node.view.showsIndicators),
         ]
+        let covered = node.view.axes.contains(.vertical) ? trail.height : trail.width
+        if covered > 0 { attributes["scrollIndicatorEndInset"] = .number(Double(covered)) }
         if let reader = node.environment.scrollReader {
             if !reader.scrolls.contains(where: { $0.scroll === self }) { reader.scrolls.append(.init(scroll: self)) }
             // Not to where it was sent before by a user's finger since: an attribute that stays the same does nothing.
@@ -56,7 +73,7 @@ public struct ScrollView<Content: View>: ContainerView {
                 attributes["contentOffsetAnimated"] = .bool(isAnimated)
             }
         }
-        pass.add(elementID("scroll"), "scroll", frame, attributes) { $0.elements = document.elements }
+        pass.add(elementID("scroll"), "scroll", whole, attributes) { $0.elements = document.elements }
     }
 
     private var isAnimated = false
@@ -69,7 +86,7 @@ public struct ScrollView<Content: View>: ContainerView {
         // The engine takes a value that it was given before for no change: a hundredth of a point makes it another.
         isNudged.toggle()
         let nudge: CGFloat = isNudged ? 0.01 : 0
-        wanted = CGPoint(x: node.view.axes.contains(.horizontal) ? along(place.minX, place.width, lastSize.width, lastContent.width, anchor?.x) + nudge : 0,
+        wanted = CGPoint(x: node.view.axes.contains(.horizontal) ? along(place.minX - lead.x, place.width, lastSize.width, lastContent.width, anchor?.x) + nudge : 0,
                          y: node.view.axes.contains(.vertical) ? along(place.minY, place.height, lastSize.height, lastContent.height, anchor?.y) + nudge : 0)
         isAnimated = Transaction.current.animation != nil
         graph.invalidateLayout()

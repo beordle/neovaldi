@@ -1144,7 +1144,8 @@ EngineSession::TextSize EngineSession::measureText(
         _platform->log(Valdi::LogTypeError, resolved.error().toString());
         return {};
     }
-    const float maxWidth = std::isfinite(maxWidthPts) ? std::max(0.0f, maxWidthPts) * scale : kUnbounded;
+    // In whole pixels, as the frame that the text gets will be.
+    const float maxWidth = std::isfinite(maxWidthPts) ? std::round(std::max(0.0f, maxWidthPts) * scale) : kUnbounded;
     // As TextLayerClass::measureText measures a label for the layout of a TSX app.
     auto layout = snap::drawing::TextLayer::makeTextLayout(snap::drawing::Size::make(maxWidth, kUnbounded),
                                                            strings.makeString(text),
@@ -1188,6 +1189,7 @@ void EngineSession::apply(const SurfaceMetrics& metrics) {
 
     if (surfaceChanged) {
         _resources->setDisplayScale(_metrics.density);
+        _resources->setPixelsPerScreenPixel(_metrics.pixelsPerScreenPixel);
         _layerRoot->setSize(snap::drawing::Size::make(_metrics.widthPts, _metrics.heightPts), _metrics.density);
     }
     const bool hadRoot = _viewNodeTree != nullptr && _viewNodeTree->getContext() != nullptr;

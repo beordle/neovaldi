@@ -79,7 +79,7 @@ class Harfbuzz {
 public:
     static HBFace createFace(SkTypeface* typeface);
     static HBFont createMainFont(const SkTypeface& typeface, const HBFace& hbFace);
-    static HBFont createSubFont(const HBFont& mainFont, SkFont* font);
+    static HBFont createSubFont(const HBFont& mainFont, SkFont* font, float pointSize);
 };
 
 } // namespace snap::drawing

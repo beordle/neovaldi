@@ -161,7 +161,7 @@ enum class GlassProfile : uint32_t {
 enum class GlassSurfaceMode : uint32_t {
     Frosted = 0, // blurred backdrop under a body with its own interior draw; casts the glass shadow
     Lens = 1, // clear magnifying droplet: the backdrop sharp and enlarged, one refraction, no shadow, no separate interior
-    Platter = 2, // frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad; in a merge group it stays a glass
+    Platter = 2, // frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad, and only its edge is glass; in a merge group it stays a glass
 };
 
 // JfaGlassInstance::shape_kind: where the shape of a JFA glass comes from.

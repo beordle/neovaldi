@@ -124,7 +124,7 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
             }
         case .alert:
             let offered = ProposedViewSize(width: min(300, area.width), height: area.height), size = content.measure(offered)
-            card(CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), offered, pane, 34, &pass,
+            card(CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), offered, pane(), 34, &pass,
                  entering: ["scaleX": .number(1.1), "scaleY": .number(1.1), "opacity": .number(0)])
         case .menu(let anchor, let kind):
             // Its corner lies just outside of that of what it covers.
@@ -147,18 +147,19 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
                 "scaleX": .number(least), "scaleY": .number(least),
                 "translationX": .number(kind == .inMenu ? 0 : Double(anchor.midX - x - width / 2)), "translationY": .number(Double(anchor.midY - y - height / 2) * (kind == .inMenu ? 0.1 : 1)),
             ]
-            card(CGRect(x: x, y: y, width: width, height: height), ProposedViewSize(width: width, height: height), pane, 34, goesBackTo: hasMenuOverIt ? (anchor.midX < x + width / 2 ? .topLeading : .topTrailing) : nil, &pass,
+            card(CGRect(x: x, y: y, width: width, height: height), ProposedViewSize(width: width, height: height), pane(), 34, goesBackTo: hasMenuOverIt ? (anchor.midX < x + width / 2 ? .topLeading : .topTrailing) : nil, &pass,
                  entering: from.merging(["opacity": .number(0)]) { $1 })
         case .sheet:
             let detents = (content.presentationTraits.detents ?? [.large]).map { $0.height(area.height, window.height - safeArea.bottom) }.sorted()
             detent = min(detent, detents.count - 1)
             let width = min(area.width, 560), height = detents[detent] + safeArea.bottom
             // One that leaves the window behind it in sight floats, a pane of glass. The largest fills it, and its lower corners lie below it.
-            let floats = detents[detent] < PresentationDetent.large.height(area.height, window.height), corner: CGFloat = 38, beside: CGFloat = floats ? 8 : 0
+            let floats = detents[detent] < PresentationDetent.large.height(area.height, window.height), corner: CGFloat = floats ? 35.5 : 38, beside: CGFloat = floats ? 8 : 0
             let frame = CGRect(x: area.midX - width / 2 + beside, y: window.maxY - height, width: width - 2 * beside, height: height + (floats ? -beside : corner))
-            let offered = ProposedViewSize(width: frame.width, height: min(detents[detent], frame.height))
-            card(frame, offered, GlassPaint(tint: floats ? Color.sheet.opacity(0.82).resolved(in: environment) : Color.card.resolved(in: environment), blur: 4,
-                                            bevel: floats ? 20 : 0, refraction: floats ? 22 : 0, rim: floats ? 1 : 0), corner, &pass,
+            // What is on one that floats is laid out as wide as the window, and is as much smaller as the sheet is.
+            let scale = width > 0 ? frame.width / width : 1
+            let offered = ProposedViewSize(width: width, height: min(detents[detent], frame.height) / scale)
+            card(frame, offered, floats ? pane(casting: false) : GlassPaint(tint: Color.card.resolved(in: environment), blur: 4), corner, lowCorner: floats ? 50.5 : corner, scale: scale, &pass,
                  entering: ["translationY": .number(Double(height))],
                  // The sheet itself is dragged, so that nothing lies over the controls at its top.
                  handlers: ["onDrag": { [unowned self] event in
@@ -168,8 +169,8 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
                      if moved < -40, detent < detents.count - 1 { move(to: detent + 1) }
                  }]) { [unowned self] card in
                 guard self.content.presentationTraits.showsIndicator ?? (detents.count > 1) else { return }
-                card.add(self.elementID("grabber"), "view", CGRect(x: frame.width / 2 - 18, y: 5, width: 36, height: 5), [
-                    "background": .string(Color.tertiary.resolved(in: self.environment).css), "borderRadius": .number(2.5), "squircleN": .number(2), "touchEnabled": .bool(false),
+                card.add(self.elementID("grabber"), "view", CGRect(x: frame.width / 2 - 28.5, y: 6, width: 57, height: 4), [
+                    "background": .string(Color.tertiary.resolved(in: self.environment).css), "borderRadius": .number(2), "squircleN": .number(2), "touchEnabled": .bool(false),
                 ])
             }
         }
@@ -188,12 +189,14 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
         if case .menu(_, .inMenu) = graph.presented[index + 1].presentation.kind { return true }
         return false
     }
-    /// The glass of a menu and an alert. Nothing behind it can be read, only its light is seen.
-    private var pane: GlassPaint {
+    /// The glass of a menu, an alert and a sheet that floats. Nothing behind it can be read, only its light is seen.
+    private func pane(casting castsShadow: Bool = true) -> GlassPaint {
         let tint = environment.colorScheme == .dark ? Color(red: 96 / 255, green: 97 / 255, blue: 103 / 255, opacity: 0.36) : Color(white: 1, opacity: 0.6)
-        return GlassPaint(tint: tint.resolved(in: environment), blur: GlassPaint.wideBlur(environment), bevel: 20, refraction: 22, rim: 1, hasShadow: true)
+        return GlassPaint(tint: tint.resolved(in: environment), blur: GlassPaint.blur(ofPoints: 12, environment), bevel: 20, refraction: 22, rim: 1,
+                          // In the dark there is none to be seen.
+                          hasShadow: castsShadow && environment.colorScheme != .dark)
     }
-    private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ glass: GlassPaint, _ corner: CGFloat, goesBackTo back: UnitPoint? = nil, _ pass: inout RenderPass,
+    private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ glass: GlassPaint, _ corner: CGFloat, lowCorner: CGFloat? = nil, scale: CGFloat? = nil, goesBackTo back: UnitPoint? = nil, _ pass: inout RenderPass,
                       entering: [String: AttributeValue], handlers: [String: Element.Handler] = [:], over: @escaping (inout RenderPass) -> Void = { _ in }) {
         let size = content.measure(offered)
         var look = glass.attributes
@@ -208,13 +211,20 @@ extension EnvironmentValues { var isInSheet: Bool { get { self[IsInSheetKey.self
             look.merge(["scaleX": .number(1 - less), "scaleY": .number(1 - less), "translationX": .number(Double(frame.width * (back.x - 0.5)) * less),
                         "translationY": .number(Double(frame.height * (back.y - 0.5)) * less)]) { $1 }
         }
-        look.merge(["borderRadius": .number(Double(corner)), "slowClipping": .bool(true)]) { _, own in own }
+        look.merge(["borderRadius": lowCorner.map { .string("\(corner) \(corner) \($0) \($0)") } ?? .number(Double(corner)), "slowClipping": .bool(true)]) { _, own in own }
         pass.add(elementID("card"), "LiquidGlassView", frame, look, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
             let width = offered.width ?? size.width
-            card.safeArea = SafeArea(inner: CGRect(x: 0, y: 0, width: width, height: offered.height ?? size.height), outer: CGRect(origin: .zero, size: frame.size))
+            card.safeArea = SafeArea(inner: CGRect(x: 0, y: 0, width: width, height: offered.height ?? size.height), outer: CGRect(origin: .zero, size: CGSize(width: frame.width / (scale ?? 1), height: frame.height / (scale ?? 1))))
             let place = CGRect(x: (width - size.width) / 2, y: 0, width: size.width, height: size.height)
             if case .menu = self.presentation.kind {
                 card.add(self.elementID("rows"), "view", place, ["opacity": .number(back == nil ? 1 : 0.5)]) { rows in self.content.render(CGRect(origin: .zero, size: place.size), offered, &rows) }
+            } else if let scale {
+                let whole = card.safeArea!.outer
+                // The engine scales about the middle.
+                card.add(self.elementID("content"), "view", whole, [
+                    "scaleX": .number(Double(scale)), "scaleY": .number(Double(scale)),
+                    "translationX": .number(Double((frame.width - whole.width) / 2)), "translationY": .number(Double((frame.height - whole.height) / 2)),
+                ]) { self.content.render(place, offered, &$0) }
             } else { content.render(place, offered, &card) }
             over(&card)
         }

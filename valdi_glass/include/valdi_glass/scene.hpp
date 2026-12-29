@@ -447,6 +447,8 @@ struct GlassScene {
     // Returns the index in `glasses` so a matching GlassFg batch can be emitted after children.
     uint32_t push_glass_bg(const GlassInstance& g);
     void push_glass_fg(uint32_t glass_offset, uint32_t glass_count = 1);
+    // The edge of a glass that has no body of its own: a platter, over the fill that is its tint.
+    void push_glass_edge(const GlassInstance& g);
     void push_variable_blur(const VariableBlurInstance& vb);
     void push_jfa_glass(const JfaGlassInstance& jg);
     void push_mesh_gradient(const MeshGradientInstance& mg);

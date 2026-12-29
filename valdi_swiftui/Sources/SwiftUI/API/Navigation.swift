@@ -125,7 +125,7 @@ private struct BarButtonLabel: View {
     @Environment(\.isEnabled) private var isEnabled
     var body: some View {
         configuration.label.foregroundStyle(!isEnabled ? Color.tertiary : configuration.role == .destructive ? .red : .primary)
-            .opacity(configuration.isPressed ? 0.5 : 1).fontWeight(isStrong ? .semibold : .medium).imageScale(.large).padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+            .opacity(configuration.isPressed ? 0.5 : 1).fontWeight(isStrong ? .semibold : .medium).imageScale(.large).padding(.horizontal, 16).frame(minWidth: 44, minHeight: 44)
     }
 }
 
@@ -207,7 +207,7 @@ private struct BarredView<Content: View>: ContainerView {
 @MainActor private final class BarredItem<Content: View>: LayoutItem {
     /// The row of its buttons, and the room below it.
     private let row: CGFloat = 44, below: CGFloat = 10
-    private var overhead: CGFloat { node.environment.isInSheet ? 15 : 0 }
+    private var overhead: CGFloat { node.environment.isInSheet ? 16 : 0 }
     private var bar: CGFloat { overhead + row + below }
     private let largeTitle: CGFloat = 52, margin: CGFloat = 16
     private unowned let node: ContainerNode<BarredView<Content>>
@@ -256,7 +256,7 @@ private struct BarredView<Content: View>: ContainerView {
         pass.safeArea = around
         let low = traits.items.filter { $0.placement.side == lowSide }
         for (index, entry) in low.enumerated() {
-            _ = put(entry.item, x: { frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(low.count) - $0.width / 2 }, y: frame.maxY - row / 2, &pass)
+            _ = put(entry.item, x: { frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(low.count) - $0.width / 2 }, y: frame.maxY - row / 2, onGlass: true, &pass)
         }
         guard top > 0 else { return }
         if let paint = traits.background {
@@ -318,11 +318,6 @@ private struct BarredView<Content: View>: ContainerView {
     }
     private func pane(_ id: UInt32, _ place: CGRect, _ pass: inout RenderPass) {
         let environment = node.environment
-        // On the glass of a sheet, a second pane would show nothing behind it.
-        if environment.isInSheet {
-            pass.add(id, "view", place, ["background": .string(Color.raised.resolved(in: environment).css), "borderRadius": .number(Double(row / 2)), "squircleN": .number(4), "touchEnabled": .bool(false)])
-            return
-        }
         guard case .glass(let glass) = GlassStyle(glass: .regular)._resolve(in: environment).paint else { return }
         pass.add(id, "LiquidGlassView", place, glass.attributes.merging(["borderRadius": .number(Double(row / 2)), "squircleN": .number(4), "touchEnabled": .bool(false)]) { a, _ in a })
     }

@@ -120,6 +120,10 @@ struct TextLayoutBuilderSegment {
     // and all prior segments within the same line.
     LineMetrics lineMetrics;
 
+    // What this segment asks of its line by itself, and how it is joined with what the others ask.
+    LineMetrics ownLineMetrics;
+    TextLayoutLineHeight lineHeight;
+
     // The decoration type to draw on top of the segment
     TextDecoration textDecoration;
 
@@ -304,7 +308,15 @@ private:
      Compute the current line metrics into the given LineMetrics output.
      Returns whether the computed line height fits within the constraints of our container.
      */
-    bool computeLineMetrics(const TextLayoutSpecs& specs, const FontMetrics& fontMetrics, LineMetrics& output);
+    LineMetrics computeOwnLineMetrics(const TextLayoutSpecs& specs, const FontMetrics& fontMetrics) const;
+
+    bool computeLineMetrics(const TextLayoutSpecs& specs, const LineMetrics& ownLineMetrics, LineMetrics& output);
+
+    /**
+     * Begins a new line with the end of the current one, from the last place where a line may break: for a run that begins
+     * with `next`, which can't start a line. Returns false, and changes nothing, if the current line has no such place.
+     */
+    bool moveUnbreakableEndToNextLine(Character next);
 
     size_t appendColor(const std::optional<Color>& color);
     std::optional<size_t> appendBackgroundStyle(const std::optional<TextBackgroundStyle>& backgroundStyle);

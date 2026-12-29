@@ -295,6 +295,9 @@ private:
     bool _opened = false;
 };
 
+// In pixels. A glyph up to this size begins at a quarter of a pixel, a larger one at a half.
+constexpr float kFineGlyphSize = 36.0f;
+
 // How a run of glyphs is drawn.
 struct GlyphStyle {
     valdi_glass::Vec4 color;
@@ -308,6 +311,8 @@ struct GlyphStyle {
     // Whether it lies on the pixels of the surface: its baseline on the edge of one, and each glyph
     // begins at a quarter of one.
     bool onPixels = false;
+    // Pixels drawn for one of the screen, in each direction.
+    float pixelsPerScreenPixel = 1.0f;
 };
 
 // Draws the glyphs of a blob laid out in units of 1/`unitsPerPoint` of `space`'s points. Laid out
@@ -337,10 +342,17 @@ void pushTextBlob(const SkTextBlob& blob,
         // Points of the space for a pixel of the picture of a glyph.
         const float pointsPerPixel = pointsPerUnit / rasterScale;
 
-        const bool onPixels = style.onPixels && rasterScale == 1.0f && !blurred && style.gradient == nullptr;
-        // In quarters of a pixel, which the units of the layout are then.
-        const int originQ2 = onPixels ? static_cast<int>(std::lround(space.x * unitsPerPoint * 4.0f)) : 0;
-        const uint32_t originPhase = static_cast<uint32_t>(originQ2) & 3u;
+        const bool onPixels = style.onPixels && rasterScale == 1.0f && !blurred;
+        // Places are in quarters of a pixel, and a glyph is at each or at every other of them. Half a
+        // pixel is as fine for a glyph of many pixels, and each quarter takes a picture of its own.
+        const int phaseStep = pxSize > kFineGlyphSize ? 2 : 1;
+        const auto toPhase = [phaseStep](float quarters) {
+            return phaseStep * static_cast<int>(std::lround(quarters / static_cast<float>(phaseStep)));
+        };
+        const int originQ2 = onPixels ? toPhase(space.x * unitsPerPoint * 4.0f) : 0;
+        // Off the pixels each glyph has one picture, which is none of the four.
+        const uint32_t originPhase = onPixels ? static_cast<uint32_t>(originQ2) & 3u : 4u;
+        const float baselineStep = std::max(style.pixelsPerScreenPixel, 1.0f);
 
         const size_t count = std::min(run.glyphs.size(), run.points.size());
         // The entries this run was last drawn with, unless one of the atlas's has gone since.
@@ -360,8 +372,10 @@ void pushTextBlob(const SkTextBlob& blob,
         for (size_t i = 0; i < count; ++i) {
             const SkGlyphID gid = run.glyphs[i];
             if (gid == 0) continue;
-            const int glyphQ2 = onPixels ? originQ2 + static_cast<int>(std::lround(run.points[i].fX * 4.0f)) : 0;
+            const int glyphQ2 = onPixels ? originQ2 + toPhase(run.points[i].fX * 4.0f) : 0;
             const uint32_t phase = static_cast<uint32_t>(glyphQ2) & 3u;
+            // Of the picture that is drawn.
+            uint32_t drawnPhase = phase;
             const valdi_glass::GlyphEntry* ge = nullptr;
             if (blurred) {
                 ge = blurredGlyph(*tf, gid, pxSize, sigma, atlas);
@@ -371,6 +385,15 @@ void pushTextBlob(const SkTextBlob& blob,
             } else {
                 const uint64_t gkey = valdi_glass::TextAtlas::glyph_key(tf->uniqueID(), pxSizeQ2, gid, phase);
                 ge = atlas.use(gkey);
+                const auto useOtherPhase = [&]() {
+                    for (uint32_t other = 0; other < 4u && !ge && onPixels; ++other) {
+                        ge = atlas.use(valdi_glass::TextAtlas::glyph_key(tf->uniqueID(), pxSizeQ2, gid, other));
+                        if (ge) drawnPhase = other;
+                    }
+                    // Drawn less exactly, until there is room.
+                    refused = refused || ge != nullptr;
+                };
+                if (!ge && atlas.is_crowded()) useOtherPhase();
                 if (!ge) {
                     SkipRasterizedGlyph rast;
                     if (tf->rasterizeGlyph(gid, pxSize, static_cast<float>(phase) * 0.25f, rast)) {
@@ -381,17 +404,27 @@ void pushTextBlob(const SkTextBlob& blob,
                                                    static_cast<float>(rast.bearingY),
                                                    0.0f,
                                                    rast.alpha.empty() ? nullptr : rast.alpha.data());
-                        refused = refused || ge == nullptr;
+                        if (!ge) {
+                            refused = true;
+                            useOtherPhase();
+                        }
                     }
                 }
                 run.cachedGlyphEntries[i] = ge;
             }
             if (!ge || ge->width == 0 || ge->height == 0) continue;
 
-            const valdi_glass::Rect box{run.points[i].fX * pointsPerUnit + ge->bearing_x * pointsPerPixel,
-                                        run.points[i].fY * pointsPerUnit - ge->bearing_y * pointsPerPixel,
-                                        static_cast<float>(ge->width) * pointsPerPixel,
-                                        static_cast<float>(ge->height) * pointsPerPixel};
+            valdi_glass::Rect box{run.points[i].fX * pointsPerUnit + ge->bearing_x * pointsPerPixel,
+                                  run.points[i].fY * pointsPerUnit - ge->bearing_y * pointsPerPixel,
+                                  static_cast<float>(ge->width) * pointsPerPixel,
+                                  static_cast<float>(ge->height) * pointsPerPixel};
+            if (onPixels) {
+                const float x = std::round(static_cast<float>(glyphQ2 - static_cast<int>(drawnPhase)) / 4.0f);
+                // A baseline halfway between two pixels goes to the same one however it came to be there.
+                const float y = std::floor((space.y * unitsPerPoint + run.points[i].fY) / baselineStep + 0.5f + 1.0f / 64.0f) * baselineStep;
+                box.x = (x + ge->bearing_x) * pointsPerUnit - space.x;
+                box.y = (y - ge->bearing_y) * pointsPerUnit - space.y;
+            }
             if (style.gradient != nullptr) {
                 pushMaskedGradient(scene,
                                    makeGradient(*style.gradient,
@@ -406,15 +439,8 @@ void pushTextBlob(const SkTextBlob& blob,
             }
             valdi_glass::MonoSpriteInstance ms{};
             valdi_glass::set_atlas_place(ms, *ge);
-            if (onPixels) {
-                ms.x = (static_cast<float>((glyphQ2 - static_cast<int>(phase)) / 4) + ge->bearing_x) * pointsPerUnit;
-                ms.y = (std::round(space.y * unitsPerPoint + run.points[i].fY) - ge->bearing_y) * pointsPerUnit;
-                ms.w = box.w;
-                ms.h = box.h;
-            } else {
-                valdi_glass::set_place(ms, space.place(box));
-                valdi_glass::mirror_picture(ms, space);
-            }
+            valdi_glass::set_place(ms, space.place(box));
+            valdi_glass::mirror_picture(ms, space);
             ms.color_r = style.color.r;
             ms.color_g = style.color.g;
             ms.color_b = style.color.b;
@@ -735,9 +761,16 @@ struct DrawnLayer {
 
     // Glass does not sample other glass. A glass inside a glass would sample the wallpaper again
     // and paint over its parent, so it is a platter: its tint as a fill on the parent's surface,
-    // with no backdrop, bend or rim of its own. The exception is a clear lens (a selection droplet
-    // on a frosted track), which is meant to show the backdrop sharply.
+    // with no backdrop and bend of its own, and over that the edge of liquid glass. The exception is
+    // a clear lens (a selection droplet on a frosted track), which is meant to show the backdrop sharply.
     bool drawsPlatter() const { return isGlass && mode == valdi_glass::GlassSurfaceMode::Platter; }
+    // An edge has no angle, so a platter that is turned has none.
+    bool drawsPlatterEdge() const {
+        constexpr uint32_t kProfile = valdi_glass::kGlassProfileMask << valdi_glass::kGlassProfileShift;
+        return drawsPlatter() && opt.rim_intensity * glassOpacity > 0.001f && surface.rotation == 0.0f &&
+               (opt.material_flags & kProfile) ==
+                   static_cast<uint32_t>(valdi_glass::GlassProfile::Liquid) << valdi_glass::kGlassProfileShift;
+    }
     bool drawsGlass() const { return isGlass && !drawsPlatter(); }
 
     bool hasBorder() const { return layer.getBorderWidth() > 0.001f && layer.getBorderColor().getAlpha() > 0; }
@@ -1060,6 +1093,10 @@ uint32_t SceneWriter::drawSurface(const DrawnLayer& d) {
                 tint.a *= d.at.opacity;
                 setFill(platter, tint);
                 _scene.push_quad(platter);
+                if (d.drawsPlatterEdge()) {
+                    _scene.push_glass_edge(
+                        makeGlassInstanceFromLayer(d.layer, d.at.space, d.mode, true, d.at.clip, d.glassOpacity));
+                }
             }
             break;
         case SkipOpticalKind::JfaGlass: drawJfaGlass(d); break;
@@ -1393,7 +1430,8 @@ void SceneWriter::drawScrollIndicator(ScrollLayer& scrollLayer, const DrawnLayer
     constexpr float kFromEdge = 7.0f;
     const bool sideways = scrollLayer.isHorizontal();
     if (!(sideways ? scrollLayer.showsHorizontalScrollIndicator() : scrollLayer.showsVerticalScrollIndicator())) return;
-    const float length = sideways ? d.w : d.h;
+    const float whole = sideways ? d.w : d.h;
+    const float length = whole - scrollLayer.getScrollIndicatorEndInset();
     if (length <= 28.0f) return;
     const float range = sideways ? scrollLayer.resolveMaxScrollX() : scrollLayer.resolveMaxScrollY();
     if (range <= 4.0f) return;
@@ -1402,7 +1440,7 @@ void SceneWriter::drawScrollIndicator(ScrollLayer& scrollLayer, const DrawnLayer
     // The track ends past the arc of the corners, so that the rounded clip never cuts the bar.
     const float inset = std::clamp(std::max(6.0f, d.localCorners.radius * 0.68f), 6.0f, length * 0.35f);
     const float track = std::max(12.0f, length - inset * 2.0f);
-    const float shown = std::clamp(length / (length + range), 0.06f, 0.90f);
+    const float shown = std::clamp(whole / (whole + range), 0.06f, 0.90f);
     // Past either end the bar is pressed together.
     const float over = std::max(0.0f, std::max(-offset, offset - range));
     const float bar = std::max(10.0f, std::max(22.0f, track * shown) - over * 0.35f);
@@ -1450,6 +1488,10 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
         gradient = gradientOf(gradientPaint.getSkValue());
     }
 
+    // Under a transform and in a plane that is tilted there are none of the surface's pixels to lie on.
+    const bool onPixels = !textSpace.is_transformed() && !_scene.in_plane(clipId);
+    const float pixelsPerScreenPixel = textLayer.getResources()->getPixelsPerScreenPixel();
+
     // The shadow of all of the text lies under all of it.
     const TextShadow shadow = textLayer.getTextShadow();
     const bool shadowShows = shadow.radius > 0 || shadow.offsetX != 0 || shadow.offsetY != 0;
@@ -1459,6 +1501,8 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
         style.color = snapColorToLinear(opaque, shadow.opacity * opacity);
         style.clipId = clipId;
         style.blurSigma = shadow.radius;
+        style.onPixels = onPixels;
+        style.pixelsPerScreenPixel = pixelsPerScreenPixel;
         const valdi_glass::Vec2 offset{shadow.offsetX * invScale, shadow.offsetY * invScale};
         for (const auto& ve : layout.getVisualEntries()) {
             if (ve.kind == TextLayoutVisualEntryKindBackground) continue;
@@ -1517,8 +1561,6 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
 
     emitVisualEntries(true);
 
-    // Under a transform and in a plane that is tilted there are none of the surface's pixels to lie on.
-    const bool onPixels = !textSpace.is_transformed() && !_scene.in_plane(clipId);
     for (const auto& entry : layout.getEntries()) {
         if (entry.textBlob == nullptr) continue;
         Color runColor = entry.color.value_or(defColor);
@@ -1530,6 +1572,7 @@ void SceneWriter::drawText(TextLayer& textLayer, const Place& at) {
         style.gradient = gradient;
         style.gradientOpacity = opacity;
         style.onPixels = onPixels;
+        style.pixelsPerScreenPixel = pixelsPerScreenPixel;
         pushTextBlob(*entry.textBlob, textSpace, displayScale, style, _scene, _atlas);
     }
 

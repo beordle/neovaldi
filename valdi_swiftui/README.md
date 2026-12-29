@@ -51,6 +51,7 @@ App 自带的文件放在网页旁边，用 `<meta name="neovaldi-app-files">` �
 - 签名照苹果的文档写，不为了让某个 App 通过而放宽。没做的就不声明，让它编译不过，不要写一个什么也不做的空壳。
 - 布局的行为用 `Tests/SwiftUITests/LayoutTests.swift` 里的数字锁住，测量次数随嵌套深度怎么涨由 `CostTests` 锁住。
 - 新的视图、修饰符或状态加进 `RebuildTests` 的模型：它随机改状态，每一步都要求画面和「同样状态从零建」的一样。改运行时之后用 `REBUILD_SEEDS=200` 多跑一些。
+- `python3 tools/api_coverage.py --missing` 按苹果文档的目录说出还缺哪些声明；iPhone App 用不到的（别的系统、别的框架、小组件）和理由写在 `tools/api_scope.json`。
 - 自动化测试靠无障碍信息找控件：`accessibilityIdentifier`、名称、值、选中和禁用都要到网页的镜像上（`data-testid`、`aria-label`、`data-value`、`aria-pressed`、`aria-disabled`）。新控件要有名称，只有图标的按钮由 `SymbolNames` 命名。
 - 控件的外观照 iOS 26：系统颜色、标签栏、导航栏按钮、面板的尺寸和深浅是从真机截图上量的（402×874 的窗口，深色）。浅色的面板和标签栏还没有对过真机。
 - 菜单从点开它的控件里展开、盖住它（控件的玻璃这时就是菜单的玻璃），菜单里的菜单盖在它那一行上，尺寸和深浅量自真机的截图和录屏。弹窗的排法还没有对过真机。

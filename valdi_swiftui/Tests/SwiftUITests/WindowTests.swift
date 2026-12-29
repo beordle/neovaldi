@@ -98,7 +98,7 @@ import Testing
         let (tint, primary) = (Color.blue.resolved(in: EnvironmentValues()).css, Color.primary.resolved(in: EnvironmentValues()).css)
         #expect(color("first") == tint && color("second") == primary)
         // As far from the lower edge as from the sides of a phone.
-        #expect(screen.panes[0].maxY == 853 && screen.panes[0].height == 61)
+        #expect(screen.panes[0].maxY == 853 && screen.panes[0].height == 62)
         screen.send("onTap", to: "second")
         #expect(color("first") == primary && color("second") == tint)
     }
@@ -183,6 +183,28 @@ import Testing
         // Again, after the user scrolled away: the engine must see another value.
         screen.send("onTap", to: "go")
         #expect(offset() != first && abs(offset()! - 620) < 0.02)
+    }
+    /// The rows go on behind the bar and to the window's edge; the last still comes to rest above the bar.
+    @Test func whatScrollsGoesOnBehindTheTabBar() {
+        struct Page: View {
+            @State var tab = 0
+            var body: some View {
+                TabView(selection: $tab) {
+                    ScrollViewReader { proxy in
+                        ScrollView { VStack(spacing: 0) { Button("go") { proxy.scrollTo(29, anchor: .bottom) }.frame(height: 20); ForEach(0..<30) { Text(verbatim: "row \($0)").frame(height: 40) } } }
+                    }.tabItem { Text(verbatim: "first") }.tag(0)
+                }
+            }
+        }
+        let screen = Screen(CGSize(width: 402, height: 874)) { Page() }
+        let scroll = screen.all.first { $0.name == "scroll" }!, bar = screen.panes[0]
+        #expect(scroll.place.maxY == 874)
+        let covered = scroll.place.maxY - bar.minY
+        #expect(scroll.attributes["scrollIndicatorEndInset"] as? Double == Double(covered))
+        #expect(scroll.children[0].place.height == 20 + 30 * 40 + covered)
+        screen.send("onTap", to: "go")
+        let offset = screen.all.first { $0.name == "scroll" }!.attributes["contentOffsetY"] as! Double
+        #expect(abs(offset - Double(20 + 30 * 40 - (bar.minY - scroll.place.minY))) < 0.02)
     }
     @Test func alertsOfAnItem() {
         struct Item: Identifiable { let id = 1 }

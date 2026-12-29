@@ -22,6 +22,7 @@ public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View
     @Environment(\.isInForm) private var isInForm
     @Environment(\.isInMenu) private var isInMenu
     @Environment(\.labelsAreHidden) private var labelsAreHidden
+    @Environment(\.font) private var font
     nonisolated public init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
         self.label = label()
         self.selection = selection
@@ -35,10 +36,11 @@ public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: View
         } else if isInMenu {
             ChoiceRows(selected: selected, select: select, content: content)
         } else {
+            // On its own it is a button of the system: it keeps the size of its text, and only its arrows are tinted.
             let menu = MenuAnchor(label: HStack(spacing: 4) {
                 ChosenView(selected: selected, content: content).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
-            }.foregroundStyle(isInForm ? AnyShapeStyle(Color.secondary) : AnyShapeStyle(TintShapeStyle()))) { ChoiceRows(selected: selected, select: select, content: content) }
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(isInForm ? AnyShapeStyle(Color.secondary) : AnyShapeStyle(TintShapeStyle()))
+            }.font(isInForm ? font : .body).foregroundStyle(isInForm ? Color.secondary : .primary).padding(.horizontal, isInForm ? 0 : 12).padding(.vertical, isInForm ? 0 : 7)) { ChoiceRows(selected: selected, select: select, content: content) }
             // Outside a form a menu shows no label.
             if isInForm && !labelsAreHidden { HStack { label; Spacer(); menu } } else { menu }
         }

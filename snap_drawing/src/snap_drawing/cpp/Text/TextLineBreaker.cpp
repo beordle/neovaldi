@@ -116,6 +116,11 @@ bool canBreakBetween(Character before, Character after) {
 
 } // namespace
 
+bool canBreakLineBetween(Character before, Character after) {
+    return Unicode::isBreakingWhitespace(before) || Unicode::isBreakingWhitespace(after) || Unicode::isNewline(after) ||
+           canBreakBetween(before, after);
+}
+
 LineBreakResult breakLine(const ShapedGlyph* begin,
                           const ShapedGlyph* end,
                           LineBreakStrategy strategy,

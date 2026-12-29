@@ -233,6 +233,9 @@ public:
 
     // What this frame asked for and did not get.
     const AtlasShortfall& shortfall() const { return shortfall_; }
+    // Whether a glyph found no room in this frame. Another that is held in a like picture had better
+    // be drawn from that.
+    bool is_crowded() const { return mono_.refused_texels != 0; }
     // Whether the next frame may put right what is missing from this one: by its area everything in
     // use would fit, and it may be only how it lies that prevents it. begin_frame() then lets go
     // of all of it and the frame puts what it uses back side by side. That is tried once, until

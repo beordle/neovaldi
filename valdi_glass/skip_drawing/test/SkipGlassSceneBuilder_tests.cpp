@@ -4,7 +4,11 @@
 #include "snap_drawing/cpp/Layers/LayerRoot.hpp"
 #include "snap_drawing/cpp/Layers/ShapeLayer.hpp"
 #include "snap_drawing/cpp/Layers/TextLayer.hpp"
+#include "snap_drawing/cpp/Text/TextShaper.hpp"
+#include "snap_drawing/cpp/Text/Typeface.hpp"
 #include "snap_drawing/cpp/Utils/Image.hpp"
+#include "snap_drawing/cpp/Text/TextLayoutBuilder.hpp"
+#include "snap_drawing/cpp/Utils/UTFUtils.hpp"
 #include "valdi/snap_drawing/Glass/SkipGlassLayers.hpp"
 #include "valdi/snap_drawing/Glass/SkipGlassSceneBuilder.hpp"
 #include "valdi_core/cpp/Utils/ConsoleLogger.hpp"
@@ -80,6 +84,31 @@ protected:
         layer->setFrame(Rect::makeXYWH(x, y, w, h));
         parent->addChild(layer);
         return layer;
+    }
+
+    // The font that the page writes Latin text with.
+    Ref<Font> inter(float size, double scale) {
+        return loadTestFont(_fontManager,
+                            "Inter",
+                            FontStyle(FontWidthNormal, FontWeightNormal, FontSlantUpright),
+                            "../../valdi_glass/web/fonts/Inter.ttf",
+                            false,
+                            size,
+                            scale);
+    }
+
+    // How wide a word is in points at a size and a density.
+    float widthOf(const char* word, float size, double scale) {
+        const auto text = utf8ToUnicode(word);
+        std::vector<ShapedGlyph> glyphs;
+        const auto font = inter(size, scale);
+        _fontManager->getTextShaper()->shape(
+            text.data(), text.size(), *font, false, 0.0f, TextScript::common(), glyphs);
+        float width = 0;
+        for (const auto& glyph : glyphs) {
+            width += glyph.advanceX;
+        }
+        return width / static_cast<float>(scale);
     }
 
     Ref<LiquidGlassLayer> glass(const Ref<Layer>& parent, float x, float y, float w, float h) {
@@ -591,10 +620,35 @@ TEST_F(SkipGlassSceneBuilderTests, AGlassOnAnEffectIsNotNestedInTheGlassTheEffec
     glass(picture, 40, 40, 50, 50);
     glass(card, 240, 240, 40, 40);
     const auto scene = build();
-    // The frosted glass beside the effect, on the card alone, is a flat platter and not a glass.
-    ASSERT_EQ(2u, scene.glasses.size());
+    // The frosted glass beside the effect, on the card alone, is a platter: glass only at its edge.
+    ASSERT_EQ(3u, scene.glasses.size());
     EXPECT_FLOAT_EQ(50.0f, scene.glasses[1].w);
     EXPECT_EQ(0u, scene.glasses[1].flags & valdi_glass::kGlassNestedBit);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AFrostedGlassOnAnotherIsItsTintAndAnEdge) {
+    auto card = glass(_content, 0, 0, 300, 300);
+    auto button = glass(card, 20, 20, 80, 40);
+    const auto edges = [&] {
+        size_t count = 0;
+        const auto scene = build();
+        for (const auto& batch : scene.batches) {
+            for (uint32_t i = batch.offset; i < batch.offset + batch.count; ++i) {
+                if (batch.kind == valdi_glass::BatchKind::GlassFg &&
+                    valdi_glass::glass_surface_mode(scene.glasses[i]) == valdi_glass::GlassSurfaceMode::Platter) {
+                    ++count;
+                }
+                // Never a body, which would show what lies behind the card.
+                EXPECT_FALSE(batch.kind == valdi_glass::BatchKind::GlassBg && scene.glasses[i].w == 80.0f);
+            }
+        }
+        EXPECT_EQ(1u, scene.quads.size());
+        return count;
+    };
+    EXPECT_EQ(1u, edges());
+    // One without a rim is only its tint.
+    button->optical().rim_intensity = 0.0f;
+    EXPECT_EQ(0u, edges());
 }
 
 TEST_F(SkipGlassSceneBuilderTests, AnEffectMovesOnAndAsksForFramesOnlyWhileItCanBeSeen) {
@@ -786,6 +840,177 @@ TEST_F(SkipGlassSceneBuilderTests, AGlyphBeginsAtTheQuarterOfAPixelItIsAt) {
     EXPECT_NEAR(first.x + 1 / kDisplayScale, next.x, 1e-3f);
     // Between two quarters it is at the nearer one.
     EXPECT_EQ(first.atlas_serial, glyphAt(0.1f).atlas_serial);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, ALargeGlyphBeginsAtTheHalfOfAPixel) {
+    auto text = label(_content, 10, 10, 200, 100, "a");
+    const auto serialAt = [&](float pixels) {
+        text->setFrame(Rect::makeXYWH(10 + pixels / kDisplayScale, 10, 200, 100));
+        return build().mono_sprites.at(0).atlas_serial;
+    };
+    text->setTextFont(inter(40, 1));
+    EXPECT_EQ(serialAt(0), serialAt(0.2f));
+    EXPECT_NE(serialAt(0), serialAt(0.5f));
+}
+
+// The lines of runs in two sizes, which are shaped apart.
+TEST_F(SkipGlassSceneBuilderTests, ASpaceIsThatOfTheTextWhateverStandsBeforeIt) {
+    // The font of the text has no Greek: that comes from this one, whose space is wider.
+    loadTestFont(_fontManager,
+                 "Inter",
+                 FontStyle(FontWidthNormal, FontWeightNormal, FontSlantUpright),
+                 "../../valdi_glass/web/fonts/Inter.ttf",
+                 true);
+    const auto font = loadTestFont(_fontManager,
+                                   "Montserrat",
+                                   FontStyle(FontWidthNormal, FontWeightNormal, FontSlantUpright),
+                                   "montserrat_regular.ttf",
+                                   false,
+                                   100,
+                                   1);
+    const auto widthOf = [&](const char* text) {
+        TextLayoutBuilder builder(
+            TextAlignLeft, TextOverflowEllipsis, Size::make(10000, 1000), 0, _fontManager, false, 1.0f);
+        builder.append(text, font, TextLayoutLineHeight::multiple(1.0f), 0.0f, TextDecorationNone);
+        return builder.build()->getBounds().width();
+    };
+    const auto space = widthOf("x x") - widthOf("x") - widthOf("x");
+    EXPECT_NEAR(space, widthOf("\u03B2 x") - widthOf("\u03B2") - widthOf("x"), 0.5f);
+    EXPECT_NEAR(space, widthOf("\u03B2 \u03B2") - widthOf("\u03B2") - widthOf("\u03B2"), 0.5f);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, ALineBreaksWhereItMayAndNotWhereItsRunsMeet) {
+    const auto lines = [&](std::vector<std::pair<const char*, float>> runs, float width, int maxLines = 0) {
+        TextLayoutBuilder builder(
+            TextAlignLeft, TextOverflowEllipsis, Size::make(width, 10000), maxLines, _fontManager, false, 1.0f);
+        builder.setIncludeSegments(true);
+        for (const auto& [text, size] : runs) {
+            builder.append(text, inter(size, 1), TextLayoutLineHeight::multiple(1.0f), 0.0f, TextDecorationNone);
+        }
+        const auto layout = builder.build();
+        std::vector<TextLayoutEntrySegment> segments;
+        for (const auto& entry : layout->getEntries()) {
+            segments.insert(segments.end(), entry.segments.begin(), entry.segments.end());
+        }
+        std::vector<std::string> out;
+        float top = -100;
+        for (const auto& segment : segments) {
+            // Runs of a line differ in height by a point or two.
+            if (segment.bounds.top > top + 10) {
+                out.emplace_back();
+                top = segment.bounds.top;
+            }
+            out.back() += segment.characters;
+        }
+        return out;
+    };
+    using Lines = std::vector<std::string>;
+    const float word = widthOf("one two", 20, 1);
+    // Neither a comma nor the rest of a word begins a line.
+    EXPECT_EQ((Lines{"one", "two, six"}), lines({{"one two", 20}, {", six", 21}}, word + 2));
+    EXPECT_EQ((Lines{"one", "twofold"}), lines({{"one two", 20}, {"fold", 21}}, word + 2));
+    // Several runs that belong together go together.
+    EXPECT_EQ((Lines{"one", "two!?"}), lines({{"one two", 20}, {"!", 21}, {"?", 22}}, word + 5));
+    // Between words it breaks as within a run.
+    EXPECT_EQ((Lines{"one two", "six"}), lines({{"one two", 20}, {" six", 21}}, word + 2));
+    // With no place to break the runs are parted after all.
+    EXPECT_EQ((Lines{"onetwo", "fold"}), lines({{"onetwo", 20}, {"fold", 21}}, widthOf("onetwo", 20, 1) + 2));
+    // The last line that there may be is cut instead.
+    EXPECT_EQ(1u, lines({{"one two", 20}, {"fold", 21}}, word + 2, 1).size());
+}
+
+TEST_F(SkipGlassSceneBuilderTests, TextThatComesToRestIsLaidOnThePixelsAgain) {
+    auto text = label(_content, 10, 10, 200, 40, "minimum");
+    const auto places = [&] {
+        std::vector<std::pair<float, uint32_t>> out;
+        for (const auto& glyph : build().mono_sprites) out.emplace_back(glyph.x, glyph.atlas_serial);
+        return out;
+    };
+    const auto atRest = places();
+    text->setScaleX(0.9f);
+    text->setScaleY(0.9f);
+    const auto pressed = places();
+    text->setScaleX(1);
+    text->setScaleY(1);
+    EXPECT_EQ(atRest, places());
+    text->setScaleX(0.9f);
+    text->setScaleY(0.9f);
+    EXPECT_EQ(pressed, places());
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AShadowWithoutBlurLeavesTheTextWhereItIs) {
+    auto text = label(_content, 10, 10, 200, 40, "minimum");
+    const auto plain = build().mono_sprites;
+    text->setTextShadow(Color::black(), 0, 1.0f, 0, 2);
+    const auto shadowed = build().mono_sprites;
+    ASSERT_EQ(plain.size() * 2, shadowed.size());
+    for (size_t i = 0; i < plain.size(); ++i) {
+        EXPECT_EQ(plain[i].atlas_serial, shadowed[plain.size() + i].atlas_serial);
+        EXPECT_EQ(plain[i].x, shadowed[plain.size() + i].x);
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, WithoutRoomForItsPictureAGlyphIsDrawnFromAnotherOfIts) {
+    auto text = label(_content, 10, 10, 100, 40, "a");
+    const auto held = build().mono_sprites.at(0);
+    text->setFrame(Rect::makeXYWH(10.25f, 10, 100, 40));
+
+    _atlas.begin_frame();
+    _atlas.use_glyph_at((held.u0 + held.u1) / 2, (held.v0 + held.v1) / 2);
+    const std::vector<uint8_t> ink(1000 * 8, 0xFF);
+    for (auto [width, height] : {std::pair{1000, 8}, {100, 8}, {4, 4}, {1, 1}}) {
+        for (uint64_t i = 0; _atlas.insert_r8_glyph(valdi_glass::TextAtlas::hashed_key((uint64_t(width) << 32) | i),
+                                                    width, height, 0, 0, 0, ink.data()) != nullptr; ++i) {
+        }
+    }
+    GlassScene scene;
+    _builder.buildScene(*_root, scene, _atlas, 400, 800, kDisplayScale);
+    ASSERT_EQ(1u, scene.mono_sprites.size());
+    EXPECT_EQ(held.atlas_serial, scene.mono_sprites[0].atlas_serial);
+    EXPECT_NEAR(held.x, scene.mono_sprites[0].x, 0.51f);
+
+    // With room it gets its own.
+    EXPECT_NE(held.atlas_serial, build().mono_sprites.at(0).atlas_serial);
+}
+
+TEST_F(SkipGlassSceneBuilderTests, ALineOfTextStandsOnAPixelOfTheScreen) {
+    _resources->setPixelsPerScreenPixel(2);
+    auto text = label(_content, 10, 10, 100, 40, "HH");
+    for (float y : {10.0f, 10.5f, 11.0f, 11.3f, 11.7f}) {
+        text->setFrame(Rect::makeXYWH(10, y, 100, 40));
+        const auto glyph = build().mono_sprites.at(0);
+        // The foot of an H, which has no overshoot. A pixel of the screen is a point here.
+        EXPECT_NEAR(std::round(glyph.y + glyph.h), glyph.y + glyph.h, 1e-3f) << y;
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, AFontIsDrawnForTheSizeInPointsAtEachDensity) {
+    const auto small = inter(12, 1)->typeface();
+    EXPECT_EQ(small, small->atOpticalSize(10));
+    EXPECT_NE(small, small->atOpticalSize(20));
+    EXPECT_EQ(small->atOpticalSize(20), small->atOpticalSize(20.1f));
+    EXPECT_NE(small->atOpticalSize(20), small->atOpticalSize(28));
+    EXPECT_EQ(small->atOpticalSize(32), small->atOpticalSize(40));
+    // As many pixels, and not the same glyphs.
+    EXPECT_NE(inter(16, 2)->getFontId(), inter(32, 1)->getFontId());
+    for (float size : {11.0f, 17.0f, 28.0f}) {
+        EXPECT_NEAR(widthOf("Language", size, 2), widthOf("Language", size, 3), 0.1f) << size;
+    }
+}
+
+TEST_F(SkipGlassSceneBuilderTests, LettersAreSetCloserInTheMiddleSizes) {
+    // From the first ink to the last it measures 73.2 points on a phone, and 76.3 with the letters as
+    // far apart as they are at 12.
+    auto text = label(_content, 10, 10, 200, 40, "Language");
+    text->setTextFont(inter(17, kDisplayScale));
+    const auto scene = build();
+    ASSERT_EQ(8u, scene.mono_sprites.size());
+    const auto& last = scene.mono_sprites.back();
+    EXPECT_NEAR(73.2f, last.x + last.w - scene.mono_sprites.front().x, 1.1f);
+    // For their size they take the most room when small, and a space as much as a letter gains.
+    EXPECT_GT(widthOf("Language", 10, 3) / 10, widthOf("Language", 17, 3) / 17);
+    const auto space = [&](float size) { return widthOf("n n", size, 3) - 2 * widthOf("n", size, 3); };
+    EXPECT_NEAR(space(12) * 17 / 12 - 0.43f, space(17), 0.1f);
 }
 
 TEST_F(SkipGlassSceneBuilderTests, ATapDuringASlowFrameIsNoLongPress) {

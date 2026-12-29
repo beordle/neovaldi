@@ -323,7 +323,7 @@ HBFont Harfbuzz::createMainFont(const SkTypeface& typeface, const HBFace& hbFace
     return hbFont;
 }
 
-HBFont Harfbuzz::createSubFont(const HBFont& mainFont, SkFont* font) {
+HBFont Harfbuzz::createSubFont(const HBFont& mainFont, SkFont* font, float pointSize) {
     // Creating a sub font means that non-available functions
     // are found from the parent.
     HBFont hbFont(hb_font_create_sub_font(mainFont.get()));
@@ -334,6 +334,8 @@ HBFont Harfbuzz::createSubFont(const HBFont& mainFont, SkFont* font) {
     hb_font_set_funcs(hbFont.get(), skhbGetFontFuncs(), font, nullptr);
     int scale = sskhbPosition(font->getSize());
     hb_font_set_scale(hbFont.get(), scale, scale);
+    // How far apart a font sets its letters depends on it.
+    hb_font_set_ptem(hbFont.get(), pointSize);
 
     return hbFont;
 }

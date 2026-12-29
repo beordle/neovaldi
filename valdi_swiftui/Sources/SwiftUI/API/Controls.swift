@@ -88,7 +88,7 @@ public enum ControlSize: CaseIterable, Sendable {
     var padding: CGSize {
         switch self {
         case .mini, .small: CGSize(width: 10, height: 4)
-        case .regular: CGSize(width: 14, height: 7)
+        case .regular: CGSize(width: 12, height: 7)
         case .large, .extraLarge: CGSize(width: 20, height: 14)
         }
     }

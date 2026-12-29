@@ -373,7 +373,9 @@ bool Encode(SkWStream* dst, const SkPixmap& src, const Options&) {
 // 3. FreeType 2 Zero-Skia SkTypeface + SkFont + SkFontMgr (Variable Font + CJK!)
 // ============================================================================
 using SkipWebMeasureGlyphFn = float (*)(uint32_t codepoint, float pixelSize, int weight);
+// In the design that the font has for `designSize`, and `pixelSize` large.
 using SkipWebRasterizeGlyphFn = bool (*)(uint32_t codepoint,
+                                         float designSize,
                                          float pixelSize,
                                          int weight,
                                          float subpixelX,
@@ -398,11 +400,12 @@ struct SkipFtFaceImpl {
     FT_Library lib = nullptr;
     FT_Face face = nullptr;
     int lastPixelSizeQ6 = -1;
-    bool isVarFont = false;
-    int appliedWeight = 400;
+    std::vector<SkFontArguments::VariationPosition::Coordinate> variations;
     bool webSystemFont = false;
     int webWeight = 400;
     bool webTextFont = false;
+    // In points; 0 where the font is drawn in the design for the pixels it takes.
+    float webDesignSize = 0.0f;
     std::unordered_map<SkUnichar, SkGlyphID> webUniToGlyph;
     std::vector<SkUnichar> webGlyphToUni; // index = glyphId - 1
     std::unordered_map<uint64_t, float> webAdvanceCache;
@@ -443,6 +446,9 @@ struct SkipFtFaceImpl {
 #endif
 };
 
+constexpr uint32_t kWeightAxis = FT_MAKE_TAG('w', 'g', 'h', 't');
+constexpr uint32_t kOpticalSizeAxis = FT_MAKE_TAG('o', 'p', 's', 'z');
+
 static SkFontStyle styleFromFtFace(FT_Face face, std::optional<SkFontStyle> overrideStyle = std::nullopt) {
     if (overrideStyle) return *overrideStyle;
     int weight = SkFontStyle::kNormal_Weight;
@@ -459,7 +465,7 @@ static SkFontStyle styleFromFtFace(FT_Face face, std::optional<SkFontStyle> over
     return SkFontStyle(weight, SkFontStyle::kNormal_Width, slant);
 }
 
-SkTypeface::SkTypeface(sk_sp<SkData> fontData, int ttcIndex, std::string familyName, SkFontStyle style)
+SkTypeface::SkTypeface(sk_sp<SkData> fontData, int ttcIndex, std::string familyName, SkFontStyle style, float opticalSize)
     : _uniqueId(g_nextTypefaceId.fetch_add(1, std::memory_order_relaxed)),
       _fontData(std::move(fontData)),
       _ttcIndex(ttcIndex),
@@ -478,20 +484,20 @@ SkTypeface::SkTypeface(sk_sp<SkData> fontData, int ttcIndex, std::string familyN
                 if (_familyName.empty() && _ft->face->family_name) {
                     _familyName = _ft->face->family_name;
                 }
-                // Apply variable-font 'wght' axis if supported (e.g. Android Roboto-Regular.ttf / macOS SFNS.ttf!)
                 if (FT_HAS_MULTIPLE_MASTERS(_ft->face)) {
                     FT_MM_Var* mmvar = nullptr;
                     if (FT_Get_MM_Var(_ft->face, &mmvar) == 0 && mmvar != nullptr) {
-                        constexpr FT_ULong kWghtTag = FT_MAKE_TAG('w', 'g', 'h', 't');
                         std::vector<FT_Fixed> coords(mmvar->num_axis);
                         for (FT_UInt a = 0; a < mmvar->num_axis; ++a) {
-                            coords[a] = mmvar->axis[a].def;
-                            if (mmvar->axis[a].tag == kWghtTag) {
-                                _ft->isVarFont = true;
-                                FT_Fixed req = static_cast<FT_Fixed>(style.weight()) << 16;
-                                coords[a] = std::clamp(req, mmvar->axis[a].minimum, mmvar->axis[a].maximum);
-                                _ft->appliedWeight = style.weight();
+                            const auto& axis = mmvar->axis[a];
+                            coords[a] = axis.def;
+                            if (axis.tag == kWeightAxis) {
+                                coords[a] = static_cast<FT_Fixed>(style.weight()) << 16;
+                            } else if (axis.tag == kOpticalSizeAxis && opticalSize > 0.0f) {
+                                coords[a] = static_cast<FT_Fixed>(std::lround(opticalSize * 65536.0f));
                             }
+                            coords[a] = std::clamp(coords[a], axis.minimum, axis.maximum);
+                            _ft->variations.push_back({static_cast<uint32_t>(axis.tag), static_cast<float>(coords[a]) / 65536.0f});
                         }
                         FT_Set_Var_Design_Coordinates(_ft->face, mmvar->num_axis, coords.data());
                         FT_Done_MM_Var(_ft->lib, mmvar);
@@ -509,14 +515,17 @@ bool SkTypeface::isValid() const {
     if (_ft && _ft->ctFont != nullptr) return true;
 #endif
     if (_ft && _ft->webSystemFont) return true;
-    return _ft && _ft->face != nullptr;
+    return _ft && (_ft->face != nullptr);
 }
 
-sk_sp<SkTypeface> SkTypeface::MakeWebSystemFont(std::string familyName, SkFontStyle style, bool isTextFont) {
+sk_sp<SkTypeface> SkTypeface::MakeWebSystemFont(std::string familyName, SkFontStyle style, bool isTextFont, float opticalSize) {
     auto tf = sk_make_sp<SkTypeface>(nullptr, 0, std::move(familyName), style);
     tf->_ft->webSystemFont = true;
     tf->_ft->webWeight = style.weight();
     tf->_ft->webTextFont = isTextFont;
+    // The systems' own fonts have a design for each size.
+    tf->_ft->webDesignSize = opticalSize;
+    tf->_ft->variations.push_back({kOpticalSizeAxis, opticalSize});
     return tf;
 }
 
@@ -607,13 +616,23 @@ std::unique_ptr<SkStreamAsset> SkTypeface::openStream(int* ttcIndex) const {
 
 int SkTypeface::getVariationDesignPosition(SkFontArguments::VariationPosition::Coordinate coordinates[],
                                            int coordinateCount) const {
-    if (!_ft || !_ft->isVarFont) return 0;
-    if (coordinates && coordinateCount >= 1) {
-        constexpr uint32_t kWghtTag = (uint32_t('w') << 24) | (uint32_t('g') << 16) | (uint32_t('h') << 8) | uint32_t('t');
-        coordinates[0].axis = kWghtTag;
-        coordinates[0].value = static_cast<float>(_ft->appliedWeight);
+    if (!_ft) return 0;
+    const auto count = static_cast<int>(_ft->variations.size());
+    if (coordinates && coordinateCount >= count) {
+        std::copy(_ft->variations.begin(), _ft->variations.end(), coordinates);
     }
-    return 1;
+    return count;
+}
+
+sk_sp<SkTypeface> SkTypeface::makeClone(const SkFontArguments& arguments) const {
+    const auto position = arguments.getVariationDesignPosition();
+    float opticalSize = 0.0f;
+    for (int i = 0; i < position.coordinateCount; ++i) {
+        if (position.coordinates[i].axis == kOpticalSizeAxis) opticalSize = position.coordinates[i].value;
+    }
+    auto clone = _ft->webSystemFont ? MakeWebSystemFont(_familyName, _style, _ft->webTextFont, opticalSize)
+                                    : sk_make_sp<SkTypeface>(_fontData, _ttcIndex, _familyName, _style, opticalSize);
+    return clone->isValid() ? clone : nullptr;
 }
 
 SkGlyphID SkTypeface::unicharToGlyph(SkUnichar uni) const {
@@ -700,8 +719,9 @@ void SkTypeface::getGlyphMetrics(SkScalar textSize,
                     adv = it->second;
                 } else {
                     if (g_webMeasureGlyphFn) {
-                        const float measured = g_webMeasureGlyphFn(static_cast<uint32_t>(uni), textSize, _ft->webWeight);
-                        if (measured > 0.0f) adv = measured;
+                        const float designSize = _ft->webDesignSize > 0.0f ? _ft->webDesignSize : textSize;
+                        const float measured = g_webMeasureGlyphFn(static_cast<uint32_t>(uni), designSize, _ft->webWeight);
+                        if (measured > 0.0f) adv = measured * textSize / designSize;
                     }
                     _ft->webAdvanceCache[key] = adv;
                 }
@@ -854,16 +874,18 @@ bool SkTypeface::rasterizeGlyph(SkGlyphID glyphId, SkScalar pixelSize, float sub
         if (glyphId == 0 || pixelSize <= 0.5f || !g_webRasterizeGlyphFn) return false;
         SkUnichar uni = 0;
         int weight = 400;
+        float designSize = pixelSize;
         {
             std::lock_guard<std::mutex> lk(_ft->mutex);
             if (static_cast<size_t>(glyphId - 1) >= _ft->webGlyphToUni.size()) return false;
             uni = _ft->webGlyphToUni[glyphId - 1];
             weight = _ft->webWeight;
+            if (_ft->webDesignSize > 0.0f) designSize = _ft->webDesignSize;
         }
         int w = 0, h = 0, bx = 0, by = 0;
         uint8_t* alphaBuf = nullptr;
         size_t alphaLen = 0;
-        if (!g_webRasterizeGlyphFn(static_cast<uint32_t>(uni), pixelSize, weight, subpixelX, &w, &h, &bx, &by, &alphaBuf, &alphaLen)) {
+        if (!g_webRasterizeGlyphFn(static_cast<uint32_t>(uni), designSize, pixelSize, weight, subpixelX, &w, &h, &bx, &by, &alphaBuf, &alphaLen)) {
             if (alphaBuf) std::free(alphaBuf);
             return false;
         }

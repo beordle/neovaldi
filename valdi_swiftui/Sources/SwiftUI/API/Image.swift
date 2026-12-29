@@ -72,11 +72,14 @@ extension SymbolDrawing {
         (isFilled, isSlashed, self.plate) = (filled || name == "square.2.layers.3d.top.filled", slashed, plate)
     }
 
-    /// What a filled symbol is made of: closed parts are filled, what lies inside of one is drawn on it, and the rest are lines.
-    struct Parts: Equatable { var filled = "", lines = "", onTop = "" }
+    /// What a filled symbol is made of: closed parts are filled, what lies inside of one is left out of it, and the rest are lines.
+    /// `cut` is what is left out as a whole, `onTop` along its lines, whose width is that of the symbol's or `share` of it.
+    struct Parts: Equatable { var filled = "", lines = "", onTop = "", cut = "", share: CGFloat = 1 }
     /// Those whose lines do not tell what is to be filled.
     private static let filledIcons = [
-        "printer": Parts(filled: "R 7 3 10 1.4 0.5 R 2.9 8.2 18.2 8.3 2 R 7 13 10 8 1.4", onTop: "M5.9 17 L5.9 11.7 L18.1 11.7 L18.1 17 M9.6 15.2 L14.4 15.2 M9.6 18.4 L14.4 18.4"),
+        "printer": Parts(filled: "R 6.5 3 11 0.8 0.3 M5 6.4 L19 6.4 Q 21 6.4 21 8.4 L21 15.2 Q 21 17.2 19.5 17.2 L19.5 12 Q 19.5 10.4 17.9 10.4 L6.1 10.4 Q 4.5 10.4 4.5 12 L4.5 17.2 Q 3 17.2 3 15.2 L3 8.4 Q 3 6.4 5 6.4 Z R 7 12.8 10 7.7 1", onTop: "M9.6 15 L14.4 15 M9.6 18.1 L14.4 18.1", cut: "O 17.2 8.4 1", share: 0.65),
+        "compass": Parts(filled: "O 12 12 8.5", cut: "M16.5 7.5 L13.9 13.8 L7.5 16.5 L10.1 10.2 Z O 12 12 1.1"),
+        "cubeOpen": Parts(filled: "M13.20 9.95 L13.20 3.67 L18.78 6.81 Z M14.45 12.00 L20.00 8.88 L20.00 15.12 Z M13.20 14.05 L18.78 17.19 L13.20 20.32 Z M10.80 14.05 L10.80 20.33 L5.22 17.19 Z M9.55 12.00 L4.00 15.12 L4.00 8.88 Z M10.80 9.95 L5.22 6.81 L10.80 3.68 Z", lines: "M11 5.1 L13 5.1 M11 8.4 L13 8.4 M5.9 14.3 L6.9 16 M8.8 12.65 L9.8 14.35 M18.1 14.3 L17.1 16 M15.2 12.65 L14.2 14.35"),
         "folder": Parts(filled: iconOutlines["folder"]!, onTop: "M5 9.9 L19 9.9"),
         "building": Parts(filled: "R 3.8 2.3 10 19.4 1.6 R 13.8 8.2 6.4 13.5 1.6", onTop: "M7.2 6.6 L7.3 6.6 M10.3 6.6 L10.4 6.6 M7.2 10.6 L7.3 10.6 M10.3 10.6 L10.4 10.6 M7.2 14.6 L7.3 14.6 M10.3 14.6 L10.4 14.6 M17.4 12.4 L17.5 12.4 M17.4 16.6 L17.5 16.6"),
     ]
@@ -255,8 +258,8 @@ public struct Image: View, Equatable {
         guard let symbol = SymbolDrawing(systemName: name)?.with(node.environment.symbolVariants), iconOutlines[symbol.icon] != nil else { return nil }
         return symbol
     }
-    /// Lines that lie close to each other are finer.
-    private static let finelyDrawn: Set = ["list", "sliders", "textLines"]
+    /// Signs, whose lines are as thick as those of the letters beside them. Those of a picture are finer.
+    private static let signs: Set = ["plus", "minus", "close", "check", "search", "chevronDown", "chevronUp", "chevronLeft", "chevronRight", "chevronUpDown", "arrowDown", "arrowUp", "arrowLeft", "arrowRight", "swap"]
     /// The width of the lines, of an em.
     private var line: CGFloat {
         let width: CGFloat = switch (node.environment.fontWeight ?? node.environment.font?.weight ?? .regular).rawValue {
@@ -267,7 +270,7 @@ public struct Image: View, Equatable {
         case ..<Font.Weight.heavy.rawValue: 0.142
         default: 0.158
         }
-        return symbol.map { Self.finelyDrawn.contains($0.icon) } == true ? width * 0.82 : width
+        return symbol.map { $0.plate == nil && Self.signs.contains($0.icon) } == true ? width : width * 0.8
     }
     /// Every layout asks for it, and the same few symbols are all over an app.
     private static var boxes: [SymbolDrawing: CGRect] = [:]
@@ -284,14 +287,22 @@ public struct Image: View, Equatable {
     }
     /// The room at either side of the drawing, in ems, as the letters of a font have it.
     private let bearing: CGFloat = 0.09
+    /// That above and below it, which rows and tiles are the higher for.
+    private var room: (above: CGFloat, below: CGFloat) {
+        guard let symbol else { return (0, 0) }
+        if symbol.plate != nil { return (0.09, 0.09) }
+        return switch symbol.icon { case "folder": (0.05, 0.05); case "download", "downloadStack", "share": (0.18, 0.055); default: (0.075, 0.075) }
+    }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
-        let ink = ink, own = CGSize(width: (ink.width + 2 * bearing) * em, height: ink.height * em)
+        let ink = ink, room = room, own = CGSize(width: (ink.width + 2 * bearing) * em, height: (ink.height + room.above + room.below) * em)
         return node.view.isResizable ? proposal.replacingUnspecifiedDimensions(by: own) : own
     }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         // Its middle is that of the capitals beside it, whatever its scale.
         guard key.id == ObjectIdentifier(FirstTextBaselineID.self) || key.id == ObjectIdentifier(LastTextBaselineID.self) else { return nil }
-        return dimensions.height / 2 + 0.352 * (node.environment.font ?? .body).size
+        let room = room, whole = ink.height + room.above + room.below
+        let middle = whole > 0 ? dimensions.height * (room.above + ink.height / 2) / whole : dimensions.height / 2
+        return middle + 0.352 * (node.environment.font ?? .body).size
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         guard let symbol, let outline = iconOutlines[symbol.icon] else {
@@ -299,17 +310,18 @@ public struct Image: View, Equatable {
             if Self.missing.insert(name).inserted { print("No symbol named '\(name)' found") }
             return
         }
-        let ink = ink, box = box(of: symbol)
+        let ink = ink, room = room, box = box(of: symbol)
         guard ink.width > 0, ink.height > 0 else { return }
         // Where an em is drawn as so many points, the drawing is as large as the frame lets it.
-        let em = min(frame.width / (ink.width + 2 * bearing), frame.height / ink.height), unit = em / SymbolDrawing.em, line = line * em
-        let grid = CGRect(x: frame.width / 2 - box.midX * unit, y: frame.height / 2 - box.midY * unit, width: 24 * unit, height: 24 * unit)
-        let tint = ForegroundStyle()._resolve(in: node.environment).paint.color, color = tint.css
-        // What is drawn on a filled part has to be seen on it.
-        let onTop = tint.isLight || node.environment.colorScheme == .dark ? "rgba(0, 0, 0, 0.75)" : "white"
+        let em = min(frame.width / (ink.width + 2 * bearing), frame.height / (ink.height + room.above + room.below)), unit = em / SymbolDrawing.em, line = line * em
+        let grid = CGRect(x: frame.width / 2 - box.midX * unit, y: frame.height / 2 + (room.above - room.below) / 2 * em - box.midY * unit, width: 24 * unit, height: 24 * unit)
+        let color = ForegroundStyle()._resolve(in: node.environment).paint.color.css
         func shape(_ purpose: String, _ path: Path, stroke: String?, fill: String? = nil, width: CGFloat) {
             var attributes: [String: AttributeValue] = ["path": .numbers(path.numbers(frame.size))]
-            if let fill { attributes["fillColor"] = .string(fill) }
+            if let fill {
+                attributes["fillColor"] = .string(fill)
+                attributes["fillRule"] = .string("evenodd")
+            }
             if let stroke {
                 attributes["strokeColor"] = .string(stroke)
                 attributes["strokeWidth"] = .number(Double(width))
@@ -319,18 +331,29 @@ public struct Image: View, Equatable {
             pass.add(elementID(purpose), "shape", frame, attributes)
             pass.elements[pass.elements.count - 1].symbolName = SymbolNames.name(of: name, in: node.environment.locale)
         }
+        /// What is left out is a hole, through which all that is behind is seen.
+        func fill(_ body: Path, without cut: Path = Path(), and marks: Path = Path(), _ share: CGFloat = 1) {
+            guard !cut.isEmpty || !marks.isEmpty else { return shape("icon", body, stroke: color, fill: color, width: line) }
+            var whole = body
+            whole.addPath(cut)
+            whole.addPath(marks.outline(ofLines: line * share))
+            shape("icon", whole, stroke: nil, fill: color, width: 0)
+            shape("edge", body, stroke: color, width: line)
+        }
         guard let plate = symbol.plate else {
             if symbol.isFilled {
                 let parts = SymbolDrawing.parts(of: symbol.icon, outline)
-                shape("icon", SymbolDrawing.path(parts.filled, in: grid), stroke: color, fill: color, width: line)
+                fill(SymbolDrawing.path(parts.filled, in: grid), without: SymbolDrawing.path(parts.cut, in: grid), and: SymbolDrawing.path(parts.onTop, in: grid), parts.share)
                 if !parts.lines.isEmpty { shape("lines", SymbolDrawing.path(parts.lines, in: grid), stroke: color, width: line) }
-                if !parts.onTop.isEmpty { shape("onTop", SymbolDrawing.path(parts.onTop, in: grid), stroke: onTop, width: line) }
             } else { shape("icon", SymbolDrawing.path(outline, in: grid), stroke: color, width: line) }
             if symbol.isSlashed { shape("slash", SymbolDrawing.path("M4 4 L20 20", in: grid), stroke: color, width: line) }
             return
         }
-        shape("plate", SymbolDrawing.path(SymbolDrawing.outline(of: plate), in: grid), stroke: color, fill: symbol.isFilled ? color : nil, width: line)
-        shape("icon", SymbolDrawing.path(outline, in: grid.insetBy(dx: grid.width * (1 - SymbolDrawing.shareOfPlate) / 2, dy: grid.height * (1 - SymbolDrawing.shareOfPlate) / 2)), stroke: symbol.isFilled ? onTop : color, width: line)
+        let onPlate = SymbolDrawing.path(outline, in: grid.insetBy(dx: grid.width * (1 - SymbolDrawing.shareOfPlate) / 2, dy: grid.height * (1 - SymbolDrawing.shareOfPlate) / 2))
+        let shapeOfPlate = SymbolDrawing.path(SymbolDrawing.outline(of: plate), in: grid)
+        guard !symbol.isFilled else { return fill(shapeOfPlate, and: onPlate) }
+        shape("plate", shapeOfPlate, stroke: color, width: line)
+        shape("icon", onPlate, stroke: color, width: line)
     }
 }
 

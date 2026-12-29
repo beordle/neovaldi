@@ -189,7 +189,7 @@ public struct Color: Hashable, Sendable, ShapeStyle, View {
     /// Behind the chosen tab.
     static let tabThumb = Color(0x787880, 0x02070F, (0.16, 0.6))
     /// The pane of a sheet, and what stands out on it.
-    static let sheet = Color(0xF7F7FA, 0x2C2D31), raised = Color(0xFFFFFF, 0xFFFFFF, (0.7, 0.1))
+    static let raised = Color(0xFFFFFF, 0xFFFFFF, (0.7, 0.1))
     static let separator = Color(0x3C3C43, 0x545458, (0.29, 0.6))
     static let groupedBackground = Color(0xF2F2F7, 0x000000), card = Color(0xFFFFFF, 0x1C1C1E), thumb = Color(0xFFFFFF, 0xFFFFFF, (1, 0.27))
     /// The tint of the environment, where nothing set one.

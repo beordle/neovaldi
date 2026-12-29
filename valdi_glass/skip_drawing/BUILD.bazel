@@ -89,7 +89,10 @@ cc_test(
         "test/SpringAnimation_tests.cpp",
     ],
     copts = SKIP_COMPILER_FLAGS + COMMON_COMPILE_FLAGS,
-    data = ["//snap_drawing:testdata/montserrat_regular.ttf"],
+    data = [
+        "//snap_drawing:testdata/montserrat_regular.ttf",
+        "//valdi_glass:web/fonts/Inter.ttf",
+    ],
     linkstatic = True,
     tags = ["manual"],
     target_compatible_with = GLASS_BACKEND_ONLY,

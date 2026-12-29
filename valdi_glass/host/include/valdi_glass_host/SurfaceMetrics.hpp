@@ -22,6 +22,9 @@ struct SurfaceMetrics {
     float widthPts = 1.0f;
     float heightPts = 1.0f;
     float density = 1.0f;
+    // How many of those pixels a pixel of the screen shows, in each direction: text stands on the
+    // screen's.
+    float pixelsPerScreenPixel = 1.0f;
     SafeArea safeArea;
     // How much of the surface's bottom the on-screen keyboard covers, in points. Zero while hidden.
     float keyboardInset = 0.0f;
@@ -34,7 +37,8 @@ struct SurfaceMetrics {
     bool operator==(const SurfaceMetrics&) const = default;
 
     bool sameSurface(const SurfaceMetrics& other) const {
-        return widthPts == other.widthPts && heightPts == other.heightPts && density == other.density;
+        return widthPts == other.widthPts && heightPts == other.heightPts && density == other.density &&
+               pixelsPerScreenPixel == other.pixelsPerScreenPixel;
     }
 
     // The same metrics with every value in the range the engine can lay out.
@@ -43,6 +47,7 @@ struct SurfaceMetrics {
         out.widthPts = std::max(1.0f, widthPts);
         out.heightPts = std::max(1.0f, heightPts);
         out.density = std::max(1.0f, density);
+        out.pixelsPerScreenPixel = std::max(1.0f, pixelsPerScreenPixel);
         out.safeArea = {
             std::max(0.0f, safeArea.top),
             std::max(0.0f, safeArea.right),

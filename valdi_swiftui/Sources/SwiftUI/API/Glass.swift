@@ -6,9 +6,9 @@ struct GlassPaint: Equatable {
     var opacity = 1.0
     /// How far what is behind is blurred; 1.5 is the engine's own.
     var blur: Double
-    /// About 12 points on any screen. The engine's levels are in pixels: the third blurs 9 of them, the
+    /// As many points on any screen. The engine's levels are in pixels: the third blurs 9 of them, the
     /// fourth 36, and between the two it goes from one to the other.
-    static func wideBlur(_ environment: EnvironmentValues) -> Double { 3 + min(max((12 * Double(environment.displayScale) - 9) / 27, 0), 1) }
+    static func blur(ofPoints points: Double, _ environment: EnvironmentValues) -> Double { 3 + min(max((points * Double(environment.displayScale) - 9) / 27, 0), 1) }
     /// How the edge bends the light. None of it is a flat pane.
     var bevel = 0.0, refraction = 0.0, rim = 0.0
     var hasShadow = false
@@ -61,7 +61,7 @@ struct GlassStyle: ShapeStyle {
         let base = isDark ? Color(white: 1, opacity: glass.isClear ? 0.04 : 0.125) : Color(white: 1, opacity: glass.isClear ? 0.12 : 0.62)
         let tint = glass.color.map { $0.opacity(glass.isClear ? 0.35 : 0.7) } ?? base
         let isPressed = glass.isInteractive && environment.isPressed
-        return _ResolvedStyle(paint: .glass(GlassPaint(tint: tint.resolved(in: environment), blur: glass.isClear ? 0.4 : 3, bevel: 20,
+        return _ResolvedStyle(paint: .glass(GlassPaint(tint: tint.resolved(in: environment), blur: glass.isClear ? 0.4 : GlassPaint.blur(ofPoints: 5, environment), bevel: 20,
                                                        refraction: isPressed ? 30 : 22, rim: isPressed ? 1.3 : 1)))
     }
 }

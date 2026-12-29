@@ -207,15 +207,13 @@ ShapedGlyph WordCachingTextShaper::getSpaceGlyphForFont(FontId fontId, Font& fon
         return cacheResult.value().glyphs[0];
     }
 
-    auto spaceGlyphId = font.getSkValue().unicharToGlyph(static_cast<SkUnichar>(text));
-    SkScalar width;
-    font.getSkValue().getWidths(&spaceGlyphId, 1, &width);
-
+    // Shaped as a word is: the font may set it wider or narrower than the glyph.
+    _innerShaper->shape(&text, 1, font, false, 0.0f, TextScript::common(), _tmp);
     ShapedGlyph glyph;
-    glyph.glyphID = spaceGlyphId;
-    glyph.offsetX = 0;
-    glyph.offsetY = 0;
-    glyph.advanceX = width;
+    if (!_tmp.empty()) {
+        glyph = _tmp.front();
+    }
+    _tmp.clear();
     glyph.setCharacter(text, false);
 
     _cache.insert(cacheKey, &glyph, 1);

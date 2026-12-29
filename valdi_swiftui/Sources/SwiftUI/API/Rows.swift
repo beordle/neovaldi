@@ -70,7 +70,7 @@ private struct SearchModifier: PrimitiveModifier {
 }
 @MainActor private final class SearchItem: ModifierItem<SearchModifier> {
     private let side = SideView()
-    private let height: CGFloat = 52
+    private let height: CGFloat = 54
     private func inside(_ proposal: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: proposal.width, height: proposal.height.map { max($0 - height, 0) }) }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize {
         let size = inner.measure(inside(proposal))

@@ -21,7 +21,8 @@ Font::Font(Ref<FontResolver>&& fontResolver,
            SkFontHinting hinting)
     : _fontResolver(std::move(fontResolver)),
       _typeface(std::move(typeface)),
-      _font(_typeface->getSkValue(), size * scale),
+      _sizedTypeface(_typeface->atOpticalSize(size)),
+      _font(_sizedTypeface->getSkValue(), size * scale),
       _size(size),
       _scale(scale),
       _respectDynamicType(respectDynamicType) {
@@ -35,7 +36,7 @@ FontId Font::getFontId() const {
     auto size = _font.getSize();
 
     auto sizeId = *reinterpret_cast<uint32_t*>(&size);
-    auto typefaceId = _typeface->getId();
+    auto typefaceId = _sizedTypeface->getId();
 
     // Typeface ids count up from 1 per process, so their top two bits are free for the hinting. Normal hinting maps to
     // 0, keeping the ids fonts had before hinting was configurable.
@@ -109,7 +110,7 @@ std::string Font::getDescription() const {
 const FontMetrics& Font::metrics() {
     if (!_loadedMetrics) {
         _loadedMetrics = true;
-        _metrics = _typeface->getFontMetrics(_size * _scale);
+        _metrics = _sizedTypeface->getFontMetrics(_size * _scale);
     }
 
     return _metrics;
@@ -118,7 +119,7 @@ const FontMetrics& Font::metrics() {
 const HBFont& Font::getHBFont() {
     if (!_hasHBFont) {
         _hasHBFont = true;
-        _hbFont = Harfbuzz::createSubFont(_typeface->getHBFont(), &_font);
+        _hbFont = Harfbuzz::createSubFont(_sizedTypeface->getHBFont(), &_font, _size);
     }
 
     return _hbFont;

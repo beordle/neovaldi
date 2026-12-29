@@ -16,11 +16,16 @@ const TEXT_END = 0x2190;
 
 const MAX_GLYPH_SIDE = 512;
 
+// Only an element has a style, and only by that can Safari on a Mac be told not to thicken strokes.
 function makeCanvas(width, height) {
-  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height);
+  if (typeof document === 'undefined') return new OffscreenCanvas(width, height);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:1px;height:1px;'
+    + 'visibility:hidden;pointer-events:none;-webkit-font-smoothing:antialiased';
+  (document.body ?? document.documentElement).append(canvas);
   return canvas;
 }
 
@@ -39,38 +44,44 @@ export function createSystemFontRasterizer({ fontFamily = SYSTEM_CJK_FONT_FAMILY
     return ctx;
   }
 
-  function fontSpec(codepoint, pixelSize, weight) {
+  // By its size a system's font chooses its drawing and how far apart its letters are.
+  function setFont(c, codepoint, size, weight) {
     const w = weight >= 700 ? 700 : weight >= 600 ? 600 : weight >= 500 ? 500 : 400;
-    return `${w} ${pixelSize}px ${codepoint < TEXT_END ? textFontFamily : fontFamily}`;
+    c.font = `${w} ${size}px ${codepoint < TEXT_END ? textFontFamily : fontFamily}`;
+    // Places glyphs between pixels and leaves strokes as thick as they are drawn. A canvas that is
+    // made larger forgets it.
+    c.textRendering = 'geometricPrecision';
   }
 
-  function measure(codepoint, pixelSize, weight) {
-    if (!(codepoint > 0) || !(pixelSize > 0)) return 0;
+  function measure(codepoint, size, weight) {
+    if (!(codepoint > 0) || !(size > 0)) return 0;
     const c = context(1, 1);
-    if (!c) return pixelSize;
-    c.font = fontSpec(codepoint, pixelSize, weight);
+    if (!c) return size;
+    setFont(c, codepoint, size, weight);
     const ch = String.fromCodePoint(codepoint);
     const adv = c.measureText(ch).width;
-    return Number.isFinite(adv) && adv > 0 ? adv : pixelSize;
+    return Number.isFinite(adv) && adv > 0 ? adv : size;
   }
 
-  // The glyph moved `subpixelX` of a pixel to the right.
-  function rasterize(codepoint, pixelSize, weight, subpixelX = 0) {
-    if (!(codepoint > 0) || !(pixelSize > 0.5)) return null;
+  // The glyph moved `subpixelX` of a pixel to the right. It is `pixelSize` large, and drawn as the
+  // font draws text of `designSize`: the systems' fonts have another drawing and other spaces for
+  // each size, which follow the size in points and not the pixels of the screen.
+  function rasterize(codepoint, designSize, pixelSize, weight, subpixelX = 0) {
+    if (!(codepoint > 0) || !(designSize > 0) || !(pixelSize > 0.5)) return null;
     const ch = String.fromCodePoint(codepoint);
-    const font = fontSpec(codepoint, pixelSize, weight);
+    const scale = pixelSize / designSize;
 
     let c = context(1, 1);
     if (!c) return null;
-    c.font = font;
+    setFont(c, codepoint, designSize, weight);
     const m = c.measureText(ch);
-    const advance = Number.isFinite(m.width) && m.width > 0 ? m.width : pixelSize;
+    const advance = Number.isFinite(m.width) && m.width > 0 ? m.width * scale : pixelSize;
 
     const margin = Math.ceil(pixelSize * 0.25) + 2;
-    const inkLeft = Math.ceil(Math.max(0, m.actualBoundingBoxLeft || 0));
-    const inkRight = Math.ceil(Math.max(advance, m.actualBoundingBoxRight || 0) + subpixelX);
-    const ascent = Math.ceil(Math.max(pixelSize * 1.05, m.actualBoundingBoxAscent || 0));
-    const descent = Math.ceil(Math.max(pixelSize * 0.35, m.actualBoundingBoxDescent || 0));
+    const inkLeft = Math.ceil(Math.max(0, (m.actualBoundingBoxLeft || 0) * scale));
+    const inkRight = Math.ceil(Math.max(advance, (m.actualBoundingBoxRight || 0) * scale) + subpixelX);
+    const ascent = Math.ceil(Math.max(pixelSize * 1.05, (m.actualBoundingBoxAscent || 0) * scale));
+    const descent = Math.ceil(Math.max(pixelSize * 0.35, (m.actualBoundingBoxDescent || 0) * scale));
     const width = inkLeft + inkRight + 2 * margin;
     const height = ascent + descent + 2 * margin;
     if (width <= 0 || height <= 0 || width > 4 * MAX_GLYPH_SIDE || height > 4 * MAX_GLYPH_SIDE) {
@@ -82,11 +93,13 @@ export function createSystemFontRasterizer({ fontFamily = SYSTEM_CJK_FONT_FAMILY
 
     c = context(width, height);
     c.clearRect(0, 0, width, height);
-    c.font = font;
+    setFont(c, codepoint, designSize, weight);
     c.textBaseline = 'alphabetic';
     c.textAlign = 'left';
     c.fillStyle = '#ffffff';
-    c.fillText(ch, originX + subpixelX, baseline);
+    c.setTransform(scale, 0, 0, scale, originX + subpixelX, baseline);
+    c.fillText(ch, 0, 0);
+    c.setTransform(1, 0, 0, 1, 0, 0);
 
     const rgba = c.getImageData(0, 0, width, height).data;
     let x0 = width, y0 = height, x1 = -1, y1 = -1;

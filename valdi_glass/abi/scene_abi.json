@@ -227,7 +227,7 @@
       "values": [
         { "name": "Frosted", "value": 0, "doc": "blurred backdrop under a body with its own interior draw; casts the glass shadow" },
         { "name": "Lens", "value": 1, "doc": "clear magnifying droplet: the backdrop sharp and enlarged, one refraction, no shadow, no separate interior" },
-        { "name": "Platter", "value": 2, "doc": "frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad; in a merge group it stays a glass" }
+        { "name": "Platter", "value": 2, "doc": "frosted glass on another glass: no shadow. Alone the builder draws its tint as a quad, and only its edge is glass; in a merge group it stays a glass" }
       ]
     },
     {

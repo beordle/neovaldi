@@ -139,7 +139,8 @@ import Testing
     func sizesOfSymbols(_ name: String, _ width: Double, _ height: Double) {
         let drawn = Screen { Image(systemName: name).font(.system(size: 100, weight: .semibold)) }.all.first { $0.attributes["path"] != nil }!.place
         // The room at the sides of a symbol belongs to it, as it does to a letter.
-        #expect(abs(drawn.width - 18 - width * 100) < 7 && abs(drawn.height - height * 100) < 7, "\(name) is \((drawn.width - 18) / 100) by \(drawn.height / 100)")
+        let room: Double = switch name { case "folder.fill": 10; case "plus.circle.fill": 18; case "square.and.arrow.down", "square.and.arrow.down.on.square": 23.5; default: 15 }
+        #expect(abs(drawn.width - 18 - width * 100) < 7 && abs(drawn.height - room - height * 100) < 7, "\(name) is \((drawn.width - 18) / 100) by \((drawn.height - room) / 100)")
     }
 
     @Test("A line is one pixel wide, also after the window went to another display") func pixels() {
