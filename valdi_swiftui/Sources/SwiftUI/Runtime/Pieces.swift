@@ -32,6 +32,18 @@ import Foundation
         }
     }
 }
+extension [Piece] {
+    /// All items with the places they come from, those of sections one after the other.
+    @MainActor var flat: [(item: LayoutItem, node: _ViewNode)] {
+        flatMap { piece -> [(item: LayoutItem, node: _ViewNode)] in
+            switch piece {
+            case .item(let item, let node): [(item, node)]
+            case .unmade(let unmade): unmade.make().flat
+            case .section(let section): (section.header + section.content + section.footer).flat
+            }
+        }
+    }
+}
 struct SectionPiece {
     let node: _ViewNode
     var header, content, footer: [Piece]

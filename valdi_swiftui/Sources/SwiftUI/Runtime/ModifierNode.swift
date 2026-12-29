@@ -72,12 +72,13 @@ private final class BodyModifierNode<V: View, M: ViewModifier>: _TypedNode<Modif
     /// Told once when its content came, after each change and once when it went.
     func mounted(_ graph: ViewGraph, _ environment: EnvironmentValues)
     func changed(from old: Self, _ graph: ViewGraph)
-    func environmentChanged(from old: EnvironmentValues, to new: EnvironmentValues, _ graph: ViewGraph)
     func unmounted(_ graph: ViewGraph, _ environment: EnvironmentValues)
     /// Whether it says something of a section as a whole, and not of the views in it.
     func change(_ section: inout SectionPiece) -> Bool
     /// Whether it has a say in what its content says for a preference, and that.
     var changesPreferences: Bool { get }
+    /// What a scroll view finds its content by.
+    var identity: AnyHashable? { get }
     func change<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?, _ node: _ViewNode)
 }
 extension PrimitiveModifier {
@@ -86,10 +87,10 @@ extension PrimitiveModifier {
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { inner }
     func change(_ section: inout SectionPiece) -> Bool { false }
     var changesPreferences: Bool { false }
+    var identity: AnyHashable? { nil }
     func change<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?, _ node: _ViewNode) {}
     func mounted(_ graph: ViewGraph, _ environment: EnvironmentValues) {}
     func changed(from old: Self, _ graph: ViewGraph) {}
-    func environmentChanged(from old: EnvironmentValues, to new: EnvironmentValues, _ graph: ViewGraph) {}
     func unmounted(_ graph: ViewGraph, _ environment: EnvironmentValues) {}
     public static func _makeNode<V: View>(_ view: ModifiedContent<V, Self>, _ context: _NodeContext) -> _TypedNode<ModifiedContent<V, Self>> {
         PrimitiveModifierNode(view, context)
@@ -159,6 +160,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         if let own { K.add(own, to: &value) }
     }
     override var children: [_ViewNode] { [content] }
+    override var identity: AnyHashable? { view.modifier.identity }
     private var inside = EnvironmentValues()
     override func evaluate() {
         var inside = view.modifier.environment(environment)
@@ -166,10 +168,8 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
         if content != nil, outer.isSame(as: environment), isSameValue(view.modifier, last) { inside.adopt(self.inside) }
         self.inside = inside
         turns = !view.modifier.hasItem && inside.layoutDirection != environment.layoutDirection
-        let previous = outer
         outer = environment
         if let content {
-            if !previous.isSame(as: environment) { view.modifier.environmentChanged(from: previous, to: environment, graph) }
             content.update(view.content, inside)
             view.modifier.changed(from: last, graph)
         } else {
@@ -240,8 +240,7 @@ private final class PrimitiveModifierNode<V: View, M: PrimitiveModifier>: _Typed
     var isRightToLeft = false
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        // The engine counts `left` from the side where a line begins, so all that lies in this element is mirrored by that.
-        pass.add(elementID("direction"), "view", frame, ["direction": .string(isRightToLeft ? "rtl" : "ltr")]) { [inner] inside in
+        pass.add(elementID("direction"), "view", frame, isRightToLeft: isRightToLeft) { [inner] inside in
             inner.render(CGRect(origin: .zero, size: frame.size), proposal, &inside)
         }
     }

@@ -31,6 +31,7 @@ public struct ScrollView<Content: View>: ContainerView {
     private var lead = CGPoint.zero
     private var lastSize = CGSize.zero, lastContent = CGSize.zero
     private var content: LayoutItem { node.content.items[0] }
+    override var parts: [LayoutItem] { [content] }
     private var margins: EdgeInsets { node.environment.contentMargins.insets(.scrollContent) }
     private func inside(_ proposal: ProposedViewSize) -> ProposedViewSize {
         let margins = margins
@@ -74,7 +75,7 @@ public struct ScrollView<Content: View>: ContainerView {
         // In the flow, not absolute: the engine takes the size of what scrolls from it.
         var document = pass.within(CGPoint(x: whole.minX - offset.x, y: whole.minY - offset.y))
         document.safeArea = nil
-        document.scroll = (places, .zero)
+        document.scroll = (places, Coordinates())
         document.scrolls.append(places)
         for space in [ScrollSpace.nearest] + Axis.allCases.filter({ axes.contains($0 == .vertical ? .vertical : .horizontal) }).map({ .along($0) }) { document.spaces[AnyHashable(space)] = pass.inWindow(frame) }
         let across = max(size.width, axes.contains(.horizontal) ? 0 : container.size.width), down = axes.contains(.vertical) ? size.height : max(size.height, 0)
@@ -90,7 +91,11 @@ public struct ScrollView<Content: View>: ContainerView {
             if let before, let wanted, abs(before.x - wanted.x) + abs(before.y - wanted.y) > 0.1 {
                 if !isAnimated { offset = wanted }
                 graph.layOutAgain()
-            } else { (self.target, wanted) = (nil, before) }
+            } else {
+                wanted = before
+                // Its content may have learned only now how long it is, and with that how far one can scroll.
+                if !graph.needsAnotherLayout { self.target = nil }
+            }
         }
         var attributes: [String: AttributeValue] = [
             "horizontal": .bool(!axes.contains(.vertical)), "accessibilityCategory": .string(node.view.isList ? "list" : "scroll"),

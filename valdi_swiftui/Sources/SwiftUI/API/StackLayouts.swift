@@ -84,27 +84,38 @@ public struct ViewThatFits<Content: View>: ContainerView {
         self.axes = axes
         self.content = content()
     }
-    static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { ViewThatFitsItem(node.graph) { [unowned node] in (node.content.items, node.view.axes) } }
+    static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem { ViewThatFitsItem(node) { [unowned node] in (node.content.pieces.flat, node.view.axes) } }
 }
 @MainActor private final class ViewThatFitsItem: LayoutItem {
-    private let read: () -> ([LayoutItem], Axis.Set)
-    init(_ graph: ViewGraph, _ read: @escaping () -> ([LayoutItem], Axis.Set)) {
+    private typealias View = (item: LayoutItem, node: _ViewNode)
+    private unowned let node: _ViewNode
+    private let read: () -> ([(item: LayoutItem, node: _ViewNode)], Axis.Set)
+    private weak var shown: LayoutItem?
+    init(_ node: _ViewNode, _ read: @escaping () -> ([(item: LayoutItem, node: _ViewNode)], Axis.Set)) {
+        self.node = node
         self.read = read
-        super.init(graph)
+        super.init(node.graph)
     }
-    private func choice(_ proposal: ProposedViewSize) -> LayoutItem? {
-        let (items, axes) = read()
+    private func choice(_ proposal: ProposedViewSize) -> View? {
+        let (views, axes) = read()
         // Asked for its ideal length on the axes it must fit, and for what it makes of the offer on the other.
         let ideal = ProposedViewSize(width: axes.contains(.horizontal) ? nil : proposal.width, height: axes.contains(.vertical) ? nil : proposal.height)
-        return items.dropLast().first { item in
-            let size = item.measure(ideal)
+        return views.dropLast().first { view in
+            let size = view.item.measure(ideal)
             return !(axes.contains(.horizontal) && size.width > proposal.width ?? .infinity) && !(axes.contains(.vertical) && size.height > proposal.height ?? .infinity)
-        } ?? items.last
+        } ?? views.last
     }
-    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { choice(proposal)?.measure(proposal) ?? .zero }
+    override var parts: [LayoutItem] { read().0.map(\.item).filter { $0 === shown } }
+    override func computeSize(_ proposal: ProposedViewSize) -> CGSize { choice(proposal)?.item.measure(proposal) ?? .zero }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
-        choice(dimensions.proposal).flatMap { $0.guide(key, ViewDimensions(item: $0, size: dimensions.size, proposal: dimensions.proposal)) }
+        choice(dimensions.proposal).flatMap { $0.item.guide(key, ViewDimensions(item: $0.item, size: dimensions.size, proposal: dimensions.proposal)) }
     }
-    override func join(stackAlong axis: Axis?) { read().0.forEach { $0.join(stackAlong: axis) } }
-    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) { choice(proposal)?.render(frame, proposal, &pass) }
+    override func join(stackAlong axis: Axis?) { read().0.forEach { $0.item.join(stackAlong: axis) } }
+    override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
+        let view = choice(proposal)
+        shown = view?.item
+        // The others are there to be measured, and else as if they were not.
+        node.note(read().0.map(\.node), shown: view.map { [$0.node] } ?? [])
+        view?.item.render(frame, proposal, &pass)
+    }
 }

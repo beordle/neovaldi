@@ -146,7 +146,7 @@ public struct LayoutSubview: Equatable, Sendable {
         return question(layout, subviews, &cache)
     }
     override var spacing: ViewSpacing { ask { $0.spacing(subviews: $1, erased: &$2) } }
-    override var barTraits: BarTraits { BarTraits(of: read().items) }
+    override var parts: [LayoutItem] { read().items }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { ask { $0.sizeThatFits(proposal, $1, erased: &$2) } }
     override func computeGuide(_ key: AlignmentKey, _ dimensions: ViewDimensions) -> CGFloat? {
         // Where its views are is known before it is asked, as it goes by that unless it says something itself.

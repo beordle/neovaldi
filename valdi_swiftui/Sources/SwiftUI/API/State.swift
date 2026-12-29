@@ -142,19 +142,16 @@ public struct EnvironmentValues {
     private var version = 0
     private static let versions = Counter()
     private var values: [ObjectIdentifier: Any] = [:]
-    /// The version that each value came with.
-    fileprivate var stamps: [ObjectIdentifier: Int] = [:]
     public init() {}
 
     func isSame(as other: EnvironmentValues) -> Bool { version == other.version }
-    mutating func adopt(_ previous: EnvironmentValues) { (version, stamps) = (previous.version, previous.stamps) }
+    mutating func adopt(_ previous: EnvironmentValues) { version = previous.version }
 
     public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value {
         get { values[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue }
         set {
             values[ObjectIdentifier(key)] = newValue
             version = Self.versions.next()
-            stamps[ObjectIdentifier(key)] = version
         }
     }
     subscript(object type: ObjectIdentifier) -> Any? {
@@ -162,28 +159,7 @@ public struct EnvironmentValues {
         set {
             values[type] = newValue
             version = Self.versions.next()
-            stamps[type] = version
         }
-    }
-}
-/// What the way from one place of the tree to another put into the environment.
-struct EnvironmentOverlay: Equatable {
-    private let base, values: EnvironmentValues
-    init(from base: EnvironmentValues, to values: EnvironmentValues) { (self.base, self.values) = (base, values) }
-    static func == (a: Self, b: Self) -> Bool { a.base.isSame(as: b.base) && a.values.isSame(as: b.values) }
-    /// What a view set for itself between the two goes before it.
-    func apply(to given: EnvironmentValues) -> EnvironmentValues {
-        var result = given
-        for (key, stamp) in values.stamps where stamp != base.stamps[key] && given.stamps[key] == base.stamps[key] { result.copy(key, from: values) }
-        return result
-    }
-}
-extension EnvironmentValues {
-    fileprivate mutating func copy(_ key: ObjectIdentifier, from other: EnvironmentValues) {
-        values[key] = other.values[key]
-        stamps[key] = other.stamps[key]
-        // The number of the pair: the same two always give the same.
-        version = Self.versions.next()
     }
 }
 private final class Counter: @unchecked Sendable {

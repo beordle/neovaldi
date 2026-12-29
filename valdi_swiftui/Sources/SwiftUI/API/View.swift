@@ -128,8 +128,8 @@ extension ForEach: View where Content: View {
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
         guard let source = view.data as? any PieceSource, !source.isResolved else { return ForEachNode(view, context) }
-        return PiecesNode(view, context) { ($0.data as! any PieceSource).base } result: { view, pieces, environment in
-            ForEach(data: (view.data as! any PieceSource).resolved(pieces, environment) as! Data, content: view.content, id: view.id)
+        return PiecesNode(view, context) { ($0.data as! any PieceSource).base } result: { view, pieces in
+            ForEach(data: (view.data as! any PieceSource).resolved(pieces) as! Data, content: view.content, id: view.id)
         }
     }
 }

@@ -42,8 +42,6 @@ import Foundation
     var sides: [ObjectIdentifier: _ViewNode] = [:]
     /// How often it was evaluated: what was worked out from its view still holds while this stays the same.
     fileprivate(set) var evaluations = 0
-    /// What a view around puts into the environment of this place, whatever its parent hands down.
-    var overlay: EnvironmentOverlay?
     /// For what is sized by the scroll view, the page or the window that it is in.
     var container: LayoutContainer?
     final var nearestContainer: LayoutContainer {
@@ -57,11 +55,46 @@ import Foundation
     /// Whether what it puts into its container is only made when that comes to it.
     var isMadeLazily: Bool { parent?.isMadeLazily ?? false }
     /// Where it was shown last, for those who ask.
-    var place: CGRect?
+    var place: WindowFrame?
 
-    /// Adds what this place and all in it say for a preference, in their order.
+    /// Whether the container that it is in does not show it, for now or at all.
+    var isLeftOut = false
+    /// Whether it was taken out of the view it is in, and by whom it is shown elsewhere.
+    var isPart = false
+    weak var stand: _ViewNode?
+    /// Whether it shows over the window, wherever the view is that brought it there.
+    var isPresented: Bool { false }
+    /// Whether it is among what the last layout showed.
+    final var isShown: Bool {
+        var node: _ViewNode? = self
+        while let here = node {
+            guard here.isMounted, !here.isLeftOut else { return false }
+            if here.isPresented { return true }
+            guard here.isPart else { node = here.parent; continue }
+            guard let stand = here.stand else { return false }
+            node = stand
+        }
+        return true
+    }
+    /// Notes which of the places in it a container shows. One around several is shown as long as one of them is.
+    final func note(_ places: [_ViewNode], shown: [_ViewNode]) {
+        for (nodes, isLeftOut) in [(places, true), (shown, false)] {
+            for node in nodes {
+                var node: _ViewNode? = node
+                while let here = node, here !== self {
+                    here.isLeftOut = isLeftOut
+                    node = here.parent
+                }
+            }
+        }
+    }
+    /// What a scroll view finds it by.
+    var identity: AnyHashable? { nil }
+    func contains(identity: AnyHashable) -> Bool { self.identity == identity || children.contains { $0.contains(identity: identity) } }
+
+    /// Adds what this place and all in it that shows say for a preference, in their order.
     func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) {
-        for child in children { child.gather(key, &value) }
+        for child in children where !child.isLeftOut { child.gather(key, &value) }
         for side in sides.values.sorted(by: { $0.order < $1.order }) { side.gather(key, &value) }
     }
     private let order: Int
@@ -72,9 +105,6 @@ import Foundation
     /// Evaluates again what depends on state.
     func evaluate() {}
 
-    /// Hands it another overlay for its environment.
-    func overlay(_ overlay: EnvironmentOverlay?) {}
-
     func unmount() {
         guard isMounted else { return }
         isMounted = false
@@ -84,28 +114,12 @@ import Foundation
 
 @MainActor open class _TypedNode<V: View>: _ViewNode {
     var view: V
-    /// The environment before what the overlay does to it.
-    private var given: EnvironmentValues
-
     init(_ view: V, _ context: _NodeContext) {
         self.view = view
-        given = context.environment
         super.init(context)
     }
 
-    final override func overlay(_ overlay: EnvironmentOverlay?) {
-        guard overlay != self.overlay else { return }
-        self.overlay = overlay
-        take(view, overlay?.apply(to: given) ?? given)
-    }
-
-    final func update(_ view: V, _ given: EnvironmentValues) {
-        // An overlay on the same makes the same.
-        let environment = overlay.map { given.isSame(as: self.given) ? self.environment : $0.apply(to: given) } ?? given
-        self.given = given
-        take(view, environment)
-    }
-    private func take(_ view: V, _ environment: EnvironmentValues) {
+    final func update(_ view: V, _ environment: EnvironmentValues) {
         // A view that is what it was, where nothing around it changed, shows what it did.
         if environment.isSame(as: self.environment), isSameValue(view, self.view) { return }
         self.view = view
@@ -214,12 +228,14 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     /// What is shown over the window, the latest last.
     var presented: [PresentedItem] = []
     var isWindowCovered: Bool {
-        presented.contains { if case .menu = $0.presentation.kind { false } else { true } }
+        presented.contains { if case .menu = $0.presentation.kind { false } else { !$0.node.isLeftOut } }
     }
     /// Whether a text field has the focus.
     private(set) var isEditingText = false
     private var afterUpdate: [() -> Void] = []
     private var lastElement: UInt32 = 0
+    /// How many evaluations there were of any node: as long as there is none, the tree is what it was.
+    private(set) var evaluations = 0
 
     /// The nodes whose evaluation is running: what they read is what they depend on.
     static var evaluating: [_ViewNode] = []
@@ -234,6 +250,7 @@ final class SlotsNode<V: View>: _TypedNode<V> {
     func evaluate(_ node: _ViewNode) {
         dirty[ObjectIdentifier(node)] = nil
         node.evaluations += 1
+        evaluations += 1
         invalidateLayout()
         track(node) { node.evaluate() }
     }

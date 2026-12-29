@@ -86,6 +86,13 @@ extension BarTraits {
         }
     }
 }
+extension BarTraits {
+    /// Whether a page that says the one has the same bar as with the other.
+    func looks(like other: BarTraits) -> Bool {
+        title == other.title && mode == other.mode && hidesBar == other.hidesBar && hidesTabBar == other.hidesTabBar && next?.page === other.next?.page
+            && items.map { ObjectIdentifier($0.item) } == other.items.map { ObjectIdentifier($0.item) } && (background == nil) == (other.background == nil)
+    }
+}
 private struct BarModifier: PrimitiveModifier {
     var title: String?
     var mode: NavigationBarItem.TitleDisplayMode?
@@ -257,6 +264,8 @@ private struct BarredView<Content: View>: ContainerView {
         pass.safeArea = SafeArea(inner: room, outer: around?.outer ?? frame)
         content.render(CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height), offered, &pass)
         pass.safeArea = around
+        // Some views are only made, or chosen, once their place is known.
+        if !content.barTraits.looks(like: traits) { graph.layOutAgain() }
         let low = traits.items.filter { $0.placement.side == lowSide }
         for (index, entry) in low.enumerated() {
             _ = put(entry.item, x: { frame.minX + (CGFloat(index) + 0.5) * frame.width / CGFloat(low.count) - $0.width / 2 }, y: frame.maxY - row / 2, onGlass: true, &pass)

@@ -38,7 +38,7 @@ private struct TransitionModifier: PrimitiveModifier {
     }
 }
 
-/// Runs a task for as long as the view is there and the value stays.
+/// Runs a task for as long as the view shows and the value stays.
 private struct TaskModifier<ID: Equatable>: ViewModifier {
     nonisolated(unsafe) let id: ID
     let priority: TaskPriority
@@ -50,10 +50,14 @@ private struct TaskModifier<ID: Equatable>: ViewModifier {
         self.action = action
     }
     func body(content: Content) -> some View {
-        content.onChange(of: id, initial: true) { _, _ in
+        content.onAppear(perform: start).onDisappear {
             running?.cancel()
-            running = Task(priority: priority, operation: action)
-        }.onDisappear { running?.cancel() }
+            running = nil
+        }.onChange(of: id) { if running != nil { start() } }
+    }
+    private func start() {
+        running?.cancel()
+        running = Task(priority: priority, operation: action)
     }
 }
 

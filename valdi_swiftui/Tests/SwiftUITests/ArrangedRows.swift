@@ -39,7 +39,8 @@ struct ArrangedRows: View {
         }.frame(height: 10).safeAreaInset(edge: .leading, spacing: 0) { Color.purple.frame(width: 6) }.contentMargins(.leading, model.spacing)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 60))], spacing: 2) { ForEach(model.rows) { Text(verbatim: $0.name).lineLimit(1).id($0.id) } }
         Group(subviews: ForEach(model.rows) { row in Text(verbatim: row.name).lineLimit(1).containerValue(\.isMarked, row.isOn) }) { views in
-            ForEach(views) { $0.foregroundStyle($0.containerValues.isMarked ? Color.red : .blue) }
+            ForEach(views) { $0.background($0.containerValues.isMarked ? Color.red : .blue) }
+            if let first = views.first, model.isOpen { first }
         }
     }
 }

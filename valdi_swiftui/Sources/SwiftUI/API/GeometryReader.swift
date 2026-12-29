@@ -32,15 +32,15 @@ enum ScrollSpace: Hashable { case nearest, along(Axis) }
 /// Where something was laid out last, and what of that was asked for while a view was made of it.
 final class GeometryPlace: @unchecked Sendable {
     /// In the window.
-    private(set) var frame = CGRect.zero
-    private var spaces: [AnyHashable: CGRect] = [:]
+    private(set) var place = WindowFrame()
+    private var spaces: [AnyHashable: WindowFrame] = [:]
     private(set) var insets = EdgeInsets()
     private var scrolls: [ScrollPlaces] = []
     private var readings: [() -> Bool] = []
     private var isAsked = false
 
     @MainActor func move(to frame: CGRect, _ pass: RenderPass) {
-        self.frame = pass.inWindow(frame)
+        place = pass.inWindow(frame)
         (spaces, scrolls) = (pass.spaces, pass.scrolls)
         insets = EdgeInsets()
         guard let safe = pass.safeArea else { return }
@@ -69,30 +69,28 @@ final class GeometryPlace: @unchecked Sendable {
         anchor.resolve(read { [unowned self] in self.whole })
     }
     /// Its place in the window, which each step of a scroll view around it changes.
-    private var whole: CGRect {
+    private var whole: WindowFrame {
         let scrolls = scrolls
         MainActor.assumeIsolated { scrolls.forEach { $0.isWatched = true } }
-        return frame
+        return place
     }
-    var size: CGSize { read { [unowned self] in frame.size } }
+    var size: CGSize { read { [unowned self] in place.frame.size } }
     var safeAreaInsets: EdgeInsets { read { [unowned self] in insets } }
-    private func space(_ name: AnyHashable) -> CGRect? { spaces[name] }
     func frame(in space: CoordinateSpace) -> CGRect {
         read { [unowned self] in
             switch space {
-            case .local: return CGRect(origin: .zero, size: frame.size)
-            case .global: return whole
+            case .local: return CGRect(origin: .zero, size: place.frame.size)
+            case .global: return whole.frame
             case .named(let name):
                 // One that nobody has the name of is the window.
-                let origin = self.space(name)?.origin ?? .zero
-                return whole.offsetBy(dx: -origin.x, dy: -origin.y)
+                return (spaces[name]?.coordinates ?? Coordinates()).inside(whole.frame)
             }
         }
     }
     func bounds(of name: AnyHashable) -> CGRect? {
         read { [unowned self] in
-            let whole = whole
-            return space(name)?.offsetBy(dx: -whole.minX, dy: -whole.minY)
+            let own = whole.coordinates
+            return spaces[name].map { own.inside($0.frame) }
         }
     }
 }
@@ -125,6 +123,7 @@ public struct GeometryProxy: Sendable {
         super.init(view, context)
         item = GeometryItem(graph)
         item.resolve = { [unowned self] frame, pass in contentItems(frame, pass) }
+        item.made = { [unowned self] in content?.items ?? [] }
         graph.invalidateLayout()
     }
     override var items: [LayoutItem] { [item] }
@@ -148,6 +147,8 @@ public struct GeometryProxy: Sendable {
 }
 @MainActor private final class GeometryItem: LayoutItem {
     var resolve: (CGRect, RenderPass) -> [LayoutItem] = { _, _ in [] }
+    var made: () -> [LayoutItem] = { [] }
+    override var parts: [LayoutItem] { made() }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions() }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let inside = ProposedViewSize(frame.size)

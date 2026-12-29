@@ -73,11 +73,10 @@ extension View {
 // MARK: Mirroring
 
 /// Whether a view is mirrored where text runs the other way. How it is laid out follows the direction in any case.
-public struct LayoutDirectionBehavior: Hashable, Sendable {
-    let mirrored: LayoutDirection?
-    public static let fixed = LayoutDirectionBehavior(mirrored: nil)
-    public static let mirrors = mirrors(in: .rightToLeft)
-    public static func mirrors(in direction: LayoutDirection) -> LayoutDirectionBehavior { LayoutDirectionBehavior(mirrored: direction) }
+public enum LayoutDirectionBehavior: Hashable, Sendable {
+    case fixed
+    case mirrors(in: LayoutDirection)
+    public static var mirrors: LayoutDirectionBehavior { .mirrors(in: .rightToLeft) }
 }
 private struct MirrorModifier: PrimitiveModifier, Equatable {
     let behavior: LayoutDirectionBehavior
@@ -85,7 +84,7 @@ private struct MirrorModifier: PrimitiveModifier, Equatable {
 }
 @MainActor private final class MirrorItem: ModifierItem<MirrorModifier> {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        guard modifier.behavior.mirrored == node.environment.layoutDirection else { return inner.render(frame, proposal, &pass) }
+        guard modifier.behavior == .mirrors(in: node.environment.layoutDirection) else { return inner.render(frame, proposal, &pass) }
         wrap(frame, proposal, &pass, ["scaleX": .number(-1)])
     }
 }
@@ -99,7 +98,7 @@ extension View {
 /// A modifier that becomes another one by what is around it.
 @MainActor @preconcurrency public protocol EnvironmentalModifier: ViewModifier where Body == Never {
     associatedtype ResolvedModifier: ViewModifier
-    func resolve(in environment: EnvironmentValues) -> ResolvedModifier
+    nonisolated func resolve(in environment: EnvironmentValues) -> ResolvedModifier
 }
 extension EnvironmentalModifier {
     public static func _makeNode<V: View>(_ view: ModifiedContent<V, Self>, _ context: _NodeContext) -> _TypedNode<ModifiedContent<V, Self>> {

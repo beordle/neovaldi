@@ -26,6 +26,22 @@ import Testing
         #expect(eight < four * 6, "\(four) for a depth of 4, \(eight) for one of 8")
     }
 
+    /// Counts how often it is asked for its items.
+    private struct Asked: View {
+        let log: Log
+        var body: Never { fatalError() }
+        static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { Node(view, context) }
+        private final class Node: _TypedNode<Asked> {
+            override var items: [LayoutItem] { view.log.lines.append(""); return [] }
+        }
+    }
+    @Test func partsOfPartsAreAskedForOnce() {
+        func inside(_ depth: Int, _ log: Log) -> AnyView { depth == 0 ? AnyView(Asked(log: log)) : AnyView(Group(subviews: inside(depth - 1, log)) { $0 }) }
+        func asked(_ depth: Int) -> Int { let log = Log(); _ = Screen { inside(depth, log) }; return log.lines.count }
+        let (four, eight) = (asked(4), asked(8))
+        #expect(eight < four * 8, "\(four) for a depth of 4, \(eight) for one of 8")
+    }
+
     /// Nor does that of any other container that asks its views more than once.
     @Test(arguments: ["layout", "grid", "fits", "inset", "lazy", "parts", "preference"]) func nestedContainersAreMeasuredOnceForAProposal(_ kind: String) {
         func inside(_ depth: Int) -> AnyView {

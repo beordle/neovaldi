@@ -35,13 +35,13 @@ private struct PreferenceModifier<Key: PreferenceKey>: PrimitiveModifier {
 
 /// A place that one view tells of and another asks for: `proxy[anchor]` says where it is in that view's own coordinates.
 @frozen public struct Anchor<Value> {
-    let resolve: (CGRect) -> Value
+    let resolve: (WindowFrame) -> Value
     /// In the window, by which two are told apart.
-    var absolute: Value { resolve(CGRect(x: 0, y: 0, width: 1, height: 1)) }
+    var absolute: Value { resolve(WindowFrame(frame: CGRect(x: 0, y: 0, width: 1, height: 1))) }
 
     @frozen public struct Source {
-        /// For where the view lies and where the one that asks does, both in the window.
-        let make: (CGRect) -> (CGRect) -> Value
+        /// For where the view lies and where the one that asks does.
+        let make: (WindowFrame) -> (WindowFrame) -> Value
     }
 }
 extension Anchor: @unchecked Sendable where Value: Sendable {}
@@ -54,15 +54,22 @@ extension Anchor: Hashable where Value: Hashable {
 }
 extension Anchor.Source where Value == CGRect {
     public static func rect(_ r: CGRect) -> Anchor<CGRect>.Source {
-        .init { own in { asker in r.offsetBy(dx: own.minX - asker.minX, dy: own.minY - asker.minY) } }
+        .init { own in
+            let place = own.coordinates.outside(r)
+            return { $0.coordinates.inside(place) }
+        }
     }
-    public static var bounds: Anchor<CGRect>.Source { .init { own in { asker in own.offsetBy(dx: -asker.minX, dy: -asker.minY) } } }
+    public static var bounds: Anchor<CGRect>.Source { .init { own in { $0.coordinates.inside(own.frame) } } }
 }
 extension Anchor.Source where Value == CGPoint {
-    public static func point(_ p: CGPoint) -> Anchor<CGPoint>.Source { .init { own in { asker in CGPoint(x: own.minX + p.x - asker.minX, y: own.minY + p.y - asker.minY) } } }
-    public static func unitPoint(_ p: UnitPoint) -> Anchor<CGPoint>.Source {
-        .init { own in { asker in CGPoint(x: own.minX + p.x * own.width - asker.minX, y: own.minY + p.y * own.height - asker.minY) } }
+    private static func at(_ point: @escaping (CGSize) -> CGPoint) -> Anchor<CGPoint>.Source {
+        .init { own in
+            let place = own.coordinates.outside(point(own.frame.size))
+            return { $0.coordinates.inside(place) }
+        }
     }
+    public static func point(_ p: CGPoint) -> Anchor<CGPoint>.Source { at { _ in p } }
+    public static func unitPoint(_ p: UnitPoint) -> Anchor<CGPoint>.Source { at { CGPoint(x: p.x * $0.width, y: p.y * $0.height) } }
     public static var topLeading: Anchor<CGPoint>.Source { unitPoint(.topLeading) }
     public static var top: Anchor<CGPoint>.Source { unitPoint(.top) }
     public static var topTrailing: Anchor<CGPoint>.Source { unitPoint(.topTrailing) }
@@ -95,7 +102,7 @@ private struct AnchorModifier<A, Key: PreferenceKey>: PrimitiveModifier {
     var changesPreferences: Bool { true }
     func change<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?, _ node: _ViewNode) {
         // Before it was laid out it lies nowhere, and says so by an empty place.
-        let anchor = Anchor<A>(resolve: source.make(node.place ?? .zero))
+        let anchor = Anchor<A>(resolve: source.make(node.place ?? WindowFrame()))
         changing(Key.self, key, &value) { body(&$0, anchor) }
     }
 }

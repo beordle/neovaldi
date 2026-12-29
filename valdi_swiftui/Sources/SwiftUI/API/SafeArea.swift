@@ -9,7 +9,11 @@ public struct SafeAreaRegions: OptionSet, Sendable {
 /// Takes as much room as it did, and is drawn over what is beside the safe area where it touches that.
 private struct IgnoresSafeAreaModifier: PrimitiveModifier, Equatable {
     let edges: Edge.Set
-    let alignment: Alignment
+    /// Content that does not fill the larger room stays at the edge that is ignored, where the one across from it is not.
+    var alignment: Alignment {
+        func one<A>(_ first: Edge.Set, _ last: Edge.Set, _ start: A, _ middle: A, _ end: A) -> A { edges.contains(first) == edges.contains(last) ? middle : edges.contains(first) ? start : end }
+        return Alignment(horizontal: one(.leading, .trailing, .leading, .center, .trailing), vertical: one(.top, .bottom, .top, .center, .bottom))
+    }
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { IgnoresSafeAreaItem(self, inner, node) }
 }
 @MainActor private final class IgnoresSafeAreaItem: ModifierItem<IgnoresSafeAreaModifier> {
@@ -191,14 +195,13 @@ private enum ContentMarginsKey: EnvironmentKey { static let defaultValue = Conte
 extension EnvironmentValues { var contentMargins: ContentMargins { get { self[ContentMarginsKey.self] } set { self[ContentMarginsKey.self] = newValue } } }
 
 public struct ScenePadding: Equatable, Sendable {
-    private let number: Int
-    public static let minimum = ScenePadding(number: 0), navigationBar = ScenePadding(number: 1)
+    private init() {}
+    public static let minimum = ScenePadding()
 }
 
 extension View {
-    nonisolated public func ignoresSafeArea(_ regions: SafeAreaRegions = .all, edges: Edge.Set = .all) -> some View { ignoresSafeArea(regions, edges: edges, alignment: nil) }
-    nonisolated public func ignoresSafeArea(_ regions: SafeAreaRegions = .all, edges: Edge.Set = .all, alignment: Alignment?) -> some View {
-        modifier(IgnoresSafeAreaModifier(edges: regions.contains(.container) ? edges : [], alignment: alignment ?? .center))
+    nonisolated public func ignoresSafeArea(_ regions: SafeAreaRegions = .all, edges: Edge.Set = .all) -> some View {
+        modifier(IgnoresSafeAreaModifier(edges: regions.contains(.container) ? edges : []))
     }
     nonisolated public func edgesIgnoringSafeArea(_ edges: Edge.Set) -> some View { ignoresSafeArea(edges: edges) }
 

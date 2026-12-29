@@ -20,7 +20,7 @@ public struct LazyVStack<Content: View>: ContainerView {
     }
     static var isLazy: Bool { true }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem {
-        LazyItem(node.graph) { [unowned node] in
+        LazyItem(node) { [unowned node] in
             let view = node.view, alignment = Alignment(horizontal: view.alignment, vertical: .center)
             return LazySetup(pieces: node.content.pieces, axis: .vertical, lanes: nil, alignment: alignment, spacing: view.spacing, pinned: view.pinnedViews)
         }
@@ -39,7 +39,7 @@ public struct LazyHStack<Content: View>: ContainerView {
     }
     static var isLazy: Bool { true }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem {
-        LazyItem(node.graph) { [unowned node] in
+        LazyItem(node) { [unowned node] in
             let view = node.view, alignment = Alignment(horizontal: .center, vertical: view.alignment)
             return LazySetup(pieces: node.content.pieces, axis: .horizontal, lanes: nil, alignment: alignment, spacing: view.spacing, pinned: view.pinnedViews)
         }
@@ -61,7 +61,7 @@ public struct LazyVGrid<Content: View>: ContainerView {
     }
     static var isLazy: Bool { true }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem {
-        LazyItem(node.graph) { [unowned node] in
+        LazyItem(node) { [unowned node] in
             let view = node.view, alignment = Alignment(horizontal: view.alignment, vertical: .center)
             return LazySetup(pieces: node.content.pieces, axis: .vertical, lanes: view.columns, alignment: alignment, spacing: view.spacing, pinned: view.pinnedViews)
         }
@@ -82,7 +82,7 @@ public struct LazyHGrid<Content: View>: ContainerView {
     }
     static var isLazy: Bool { true }
     static func makeItem(_ node: ContainerNode<Self>) -> LayoutItem {
-        LazyItem(node.graph) { [unowned node] in
+        LazyItem(node) { [unowned node] in
             let view = node.view, alignment = Alignment(horizontal: .center, vertical: view.alignment)
             return LazySetup(pieces: node.content.pieces, axis: .horizontal, lanes: view.rows, alignment: alignment, spacing: view.spacing, pinned: view.pinnedViews)
         }
@@ -102,6 +102,7 @@ struct LazySetup {
 /// Lines of views, one after another. Only those in sight are made and measured: the others count with the length that they had
 /// when they were, or with the mean of those that are known.
 @MainActor final class LazyItem: LayoutItem {
+    private unowned let node: _ViewNode
     private let read: () -> LazySetup
     private var lengths: [ObjectIdentifier: CGFloat] = [:]
     private var mean: CGFloat?
@@ -110,9 +111,10 @@ struct LazySetup {
     /// Those that showed last, which are measured each time.
     private var inSight: Set<ObjectIdentifier> = []
 
-    init(_ graph: ViewGraph, _ read: @escaping () -> LazySetup) {
+    init(_ node: _ViewNode, _ read: @escaping () -> LazySetup) {
+        self.node = node
         self.read = read
-        super.init(graph)
+        super.init(node.graph)
     }
 
     private enum Role { case header, cell, footer }
@@ -124,9 +126,11 @@ struct LazySetup {
         var elements: [Int] = []
         var unmade: Piece.Unmade? { if case .unmade(let unmade) = piece { unmade } else { nil } }
         var item: LayoutItem? { if case .item(let item, _) = piece { item } else { nil } }
+        var node: _ViewNode? { if case .item(_, let node) = piece { node } else { nil } }
     }
     private struct Cell {
         let item: LayoutItem
+        let node: _ViewNode
         let role: Role
         let section: Int
         let frame: CGRect
@@ -135,10 +139,19 @@ struct LazySetup {
     private struct Arrangement {
         var length: CGFloat = 0, across: CGFloat = 0
         var cells: [Cell] = []
+        /// Of all views that are made, also those that do not show.
+        var nodes: [_ViewNode] = []
         /// Where each section begins and ends.
         var sections: [Int: (start: CGFloat, end: CGFloat)] = [:]
     }
-    private struct Guess { let id: AnyHashable?; let item: LayoutItem?; let start, length: CGFloat }
+    private struct Guess {
+        let slot: Slot
+        let start, length: CGFloat
+        /// Whether a scroll view that looks for a view with this identity has to go here.
+        @MainActor func has(identity: AnyHashable) -> Bool {
+            slot.unmade?.id == identity || slot.item?.has(identity: identity) ?? false || slot.node?.contains(identity: identity) ?? false
+        }
+    }
 
     private var sectionCount = 0
     /// The elements that are made, with where their views begin and end.
@@ -193,7 +206,7 @@ struct LazySetup {
             if setup.spacing == nil, let last, let next = first.item { gap = last.spacing.distance(to: next.spacing, along: axis) }
             let start = index == 0 ? 0 : position + gap
             let guess = line.map { $0.item.flatMap { lengths[ObjectIdentifier($0)] } ?? $0.unmade.flatMap { families[$0.family]?.length } ?? mean ?? 44 }.max()!
-            let isPinned = first.role == .header && setup.pinned.contains(.sectionHeaders) || first.role == .footer && setup.pinned.contains(.sectionFooters)
+            let isPinned = isPinned(first.role, setup)
             let shows = sight.map { start <= $0.upperBound && start + guess >= $0.lowerBound } ?? line.contains { $0.item.map { inSight.contains(ObjectIdentifier($0)) } ?? false }
             var length = guess
             // The first tells how long the others may be.
@@ -219,14 +232,10 @@ struct LazySetup {
                     let before = isRow ? laneStart + lanes[place].x : 0
                     if axis == .horizontal { origin.x += start; origin.y += before } else { origin.x += before; origin.y += start }
                     result.across = max(result.across, before + lane)
-                    result.cells.append(Cell(item: item, role: first.role, section: first.section, frame: CGRect(origin: origin, size: content.size), offered: offered))
+                    result.cells.append(Cell(item: item, node: slots[index + place].node!, role: first.role, section: first.section, frame: CGRect(origin: origin, size: content.size), offered: offered))
                 }
             } else if guesses != nil {
-                for slot in line {
-                    if case .unmade(let unmade) = slot.piece { guesses!.append(Guess(id: unmade.id, item: nil, start: start, length: length)) } else {
-                        guesses!.append(Guess(id: nil, item: slot.item, start: start, length: length))
-                    }
-                }
+                for slot in line { guesses!.append(Guess(slot: slot, start: start, length: length)) }
             }
             position = start + length
             for slot in line {
@@ -242,6 +251,7 @@ struct LazySetup {
             index = end
         }
         result.length = position
+        result.nodes = slots.compactMap(\.node)
         if sight != nil {
             inSight = seen
             lengths = lengths.filter { alive.contains($0.key) }
@@ -253,6 +263,10 @@ struct LazySetup {
         return result
     }
 
+    private func isPinned(_ role: Role, _ setup: LazySetup) -> Bool { role == .header && setup.pinned.contains(.sectionHeaders) || role == .footer && setup.pinned.contains(.sectionFooters) }
+    private func isNear(_ section: (start: CGFloat, end: CGFloat), _ sight: ClosedRange<CGFloat>) -> Bool { section.start <= sight.upperBound && section.end >= sight.lowerBound }
+    private var shown: [LayoutItem] = []
+    override var parts: [LayoutItem] { shown }
     private func isWhole(_ slot: Slot) -> Bool { slot.unmade.flatMap { families[$0.family]?.isWhole } ?? false }
 
     private func across(_ setup: LazySetup, _ proposal: ProposedViewSize) -> CGFloat? {
@@ -272,10 +286,10 @@ struct LazySetup {
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let setup = read(), isDown = setup.axis == .vertical
         var sight = -CGFloat.infinity...CGFloat.infinity, visible = sight
-        if let (places, origin) = pass.scroll, places.axes.contains(isDown ? .vertical : .horizontal) {
+        if let (places, coordinates) = pass.scroll, places.axes.contains(isDown ? .vertical : .horizontal) {
             // As much again is ready on both sides, so that it is there when a finger brings it in.
-            let start = isDown ? origin.y + frame.minY : origin.x + frame.minX, room = isDown ? places.visible.height : places.visible.width
-            let low = (isDown ? places.visible.minY : places.visible.minX) - start, spare = room / 2
+            let seen = coordinates.inside(places.visible), room = isDown ? seen.height : seen.width
+            let low = isDown ? seen.minY - frame.minY : seen.minX - frame.minX, spare = room / 2
             visible = low...low + room
             sight = low - spare...low + room + spare
         }
@@ -284,14 +298,18 @@ struct LazySetup {
         // What it was given room for, and what it would ask for now that it knows more.
         let assumed = measure(proposal), known = computeSize(proposal)
         if abs(assumed.width - known.width) + abs(assumed.height - known.height) > 0.01 { graph.layOutAgain() }
-        if let (places, origin) = pass.scroll, sight.lowerBound.isFinite {
-            let start = isDown ? origin.y + frame.minY : origin.x + frame.minX, reserve = (visible.upperBound - visible.lowerBound) / 8
+        if let (places, coordinates) = pass.scroll, sight.lowerBound.isFinite {
+            let start = isDown ? frame.minY : frame.minX, reserve = (visible.upperBound - visible.lowerBound) / 8
             let low = sight.lowerBound <= 0 ? -1e6 : start + sight.lowerBound + reserve, high = sight.upperBound >= result.length ? 1e7 : start + sight.upperBound - reserve
-            let comfort = isDown ? CGRect(x: -1e6, y: low, width: 1e7, height: high - low) : CGRect(x: low, y: -1e6, width: high - low, height: 1e7)
+            let comfort = coordinates.outside(isDown ? CGRect(x: -5e6, y: low, width: 1e7, height: high - low) : CGRect(x: low, y: -5e6, width: high - low, height: 1e7))
             places.comfort = places.comfort?.intersection(comfort) ?? comfort
-            let corner = CGPoint(x: origin.x + frame.minX, y: origin.y + frame.minY)
-            places.finders.append { [weak self] id in self?.find(id, frame.size, sight).map { $0.offsetBy(dx: corner.x, dy: corner.y) } }
+            places.finders.append { [weak self] id in self?.find(id, frame.size, sight).map { coordinates.outside($0.offsetBy(dx: frame.minX, dy: frame.minY)) } }
         }
+
+        // Rows come and go with what shows, though they stay made.
+        shown = result.cells.filter { !isPinned($0.role, setup) || isNear(result.sections[$0.section]!, sight) }.map(\.item)
+        let there = Set(shown.map(ObjectIdentifier.init))
+        node.note(result.nodes, shown: result.cells.filter { there.contains(ObjectIdentifier($0.item)) }.map(\.node))
 
         let bySection = Dictionary(grouping: result.cells, by: \.section)
         for section in bySection.keys.sorted(by: { result.sections[$0]!.start < result.sections[$1]!.start }) {
@@ -302,7 +320,7 @@ struct LazySetup {
                 for cell in cells { cell.item.render(cell.frame.offsetBy(dx: frame.minX, dy: frame.minY), cell.offered, &pass) }
                 continue
             }
-            guard range.start <= sight.upperBound, range.end >= sight.lowerBound else { continue }
+            guard isNear(range, sight) else { continue }
             // What is pinned stays within its section, which is an element of its own, and lies over the rows.
             let place = isDown ? CGRect(x: 0, y: range.start, width: frame.width, height: range.end - range.start) : CGRect(x: range.start, y: 0, width: range.end - range.start, height: frame.height)
             pass.add((header ?? footer)!.item.elementID("section"), "view", place.offsetBy(dx: frame.minX, dy: frame.minY)) { inside in
@@ -334,7 +352,7 @@ struct LazySetup {
         let setup = read(), isDown = setup.axis == .vertical
         var guesses: [Guess]? = []
         _ = walk(setup, isDown ? size.width : size.height, sight, guesses: &guesses)
-        guard let guess = guesses!.first(where: { $0.id == id || $0.item?.tag() == id }) else { return nil }
+        guard let guess = guesses!.first(where: { $0.has(identity: id) }) else { return nil }
         return isDown ? CGRect(x: 0, y: guess.start, width: size.width, height: guess.length) : CGRect(x: guess.start, y: 0, width: guess.length, height: size.height)
     }
 }

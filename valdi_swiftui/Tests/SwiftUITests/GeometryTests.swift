@@ -105,6 +105,28 @@ import Testing
         #expect(seen == [CGRect(x: 0, y: 0, width: 50, height: 60), CGRect(x: 82, y: 185, width: 50, height: 60), CGRect(x: 75, y: 40, width: 50, height: 60), CGRect(x: -75, y: -40, width: 200, height: 110), nil])
     }
 
+    /// Where a view is said to be is where it shows, though what is around it is laid out the other way.
+    @Test func placesInMirroredViews() {
+        let log = Log()
+        let screen = Screen {
+            HStack(spacing: 0) {
+                Color.green.frame(width: 50).anchorPreference(key: Bounds.self, value: .bounds) { ["green": $0] }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { log.lines.append("\($0.minX)") }
+                Color.blue.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("box")) } action: { log.lines.append("\($0.minX) in the box") }
+            }
+            .coordinateSpace(.named("box")).padding(.leading, 20).environment(\.layoutDirection, .rightToLeft)
+            .overlayPreferenceValue(Bounds.self) { bounds in GeometryReader { proxy in Color.red.frame(width: proxy[bounds["green"]!].width).offset(x: proxy[bounds["green"]!].minX) } }
+        }
+        #expect(screen.boxes(.green).map(\.minX) == [130])
+        #expect(screen.boxes(.red) == screen.boxes(.green))
+        #expect(log.lines.sorted() == ["130.0", "50.0 in the box"])
+        // Asked from within: the leading point is on the right, and so is where it counts from.
+        struct Point: PreferenceKey { static var defaultValue: Anchor<CGPoint>? { nil }; static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) { value = value ?? nextValue() } }
+        let within = Screen { HStack(spacing: 0) { Color.green.frame(width: 50); Color.blue.anchorPreference(key: Point.self, value: .leading) { $0 } }
+            .overlayPreferenceValue(Point.self) { point in GeometryReader { proxy in Color.red.frame(width: 4).offset(x: proxy[point!].x) } }.environment(\.layoutDirection, .rightToLeft) }
+        #expect(within.boxes(.red).map(\.maxX) == [150] && within.boxes(.blue).map(\.maxX) == [150])
+    }
+
     @Test func aFrameFollowsAScroll() {
         let log = Log()
         let screen = Screen { ScrollView { VStack(spacing: 0) {
@@ -182,6 +204,15 @@ import Testing
         #expect(phone { VStack { Spacer() }.edgesIgnoringSafeArea(.top).background(Color.red) }.boxes(.red)[0].minY == 0)
     }
 
+    @Test func whatIgnoresOneEdgeStaysAtThatEdge() {
+        func box(_ edges: Edge.Set, _ alignment: Alignment) -> CGRect { phone { Color.red.frame(width: 50, height: 60).ignoresSafeArea(edges: edges).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment) }.boxes(.red)[0] }
+        #expect(box(.bottom, .bottom).maxY == 400)
+        #expect(box(.top, .top).minY == 0)
+        // Of two, it stays in the middle.
+        #expect(box(.vertical, .bottom).maxY == 385)
+        #expect(box(.horizontal, .bottom).maxY == 370)
+    }
+
     @Test func marginsAreAroundWhatScrolls() {
         let screen = Screen { ScrollView { Color.red.frame(height: 1000) }.contentMargins(.horizontal, 10).contentMargins(.top, 30, for: .scrollContent).contentMargins(20, for: .scrollContent) }
         #expect(screen.boxes(.red) == [CGRect(x: 20, y: 30, width: 160, height: 1000)])
@@ -211,6 +242,33 @@ import Testing
         #expect(column.boxes(.red)[0].maxX == column.boxes(.blue)[0].maxX)
     }
 
+    @Test func whatIsPresentedIsMirroredToo() {
+        func boxes<V: View>(_ direction: LayoutDirection, @ViewBuilder _ present: @escaping (AnyView) -> V) -> (green: CGRect, blue: CGRect) {
+            let row = AnyView(HStack(spacing: 0) { Color.green.frame(width: 50, height: 20); Color.blue.frame(height: 20) })
+            let screen = Screen { present(row).environment(\.layoutDirection, direction) }
+            return (screen.boxes(.green)[0], screen.boxes(.blue)[0])
+        }
+        let sheet = boxes(.rightToLeft) { row in Color.gray.sheet(isPresented: .constant(true)) { row } }
+        #expect(sheet.green == CGRect(x: 150, y: sheet.green.minY, width: 50, height: 20) && sheet.blue.minX == 0)
+        let cover = boxes(.rightToLeft) { row in Color.gray.fullScreenCover(isPresented: .constant(true)) { row } }
+        #expect(cover.green.minX == 150 && cover.blue.minX == 0)
+        #expect(boxes(.leftToRight) { row in Color.gray.sheet(isPresented: .constant(true)) { row } }.green.minX == 0)
+    }
+
+    @Test func aSheetThatFloatsIsInTheMiddleBothWays() {
+        func shift(_ direction: LayoutDirection) -> Double {
+            Screen { Color.gray.sheet(isPresented: .constant(true)) { Color.red.presentationDetents([.medium]) }.environment(\.layoutDirection, direction) }.all.compactMap { $0.attributes["scaleX"] != nil ? $0.attributes["translationX"] as? Double : nil }[0]
+        }
+        #expect(shift(.leftToRight) < 0 && shift(.rightToLeft) == -shift(.leftToRight))
+    }
+
+    @Test func aRowThatScrollsIsLazyFromTheRight() {
+        let screen = Screen { ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(0..<100) { Text(verbatim: "\($0)").frame(width: 50) } } }.environment(\.layoutDirection, .rightToLeft) }
+        #expect(screen.texts.count < 10 && screen.text("0").midX == 175)
+        screen.scroll(to: CGPoint(x: 2000, y: 0))
+        #expect(screen.texts.contains("41") && !screen.texts.contains("0"))
+    }
+
     @Test func andBackAgain() {
         let screen = Screen {
             HStack(spacing: 0) {
@@ -233,6 +291,9 @@ import Testing
 
     @Test func onlyWhatWantsToIsMirrored() {
         func isMirrored(_ screen: Screen) -> Bool { screen.all.contains { $0.attributes["scaleX"] as? Double == -1 } }
+        // As a view that hands on the behavior of a shape reads it.
+        func direction(_ behavior: LayoutDirectionBehavior) -> LayoutDirection? { switch behavior { case .fixed: nil; case .mirrors(in: let direction): direction } }
+        #expect(direction(.mirrors) == .rightToLeft && direction(.mirrors(in: .leftToRight)) == .leftToRight && direction(.fixed) == nil)
         #expect(isMirrored(Screen { Color.red.flipsForRightToLeftLayoutDirection(true).environment(\.layoutDirection, .rightToLeft) }))
         #expect(!isMirrored(Screen { Color.red.flipsForRightToLeftLayoutDirection(true) }))
         #expect(!isMirrored(Screen { Color.red.environment(\.layoutDirection, .rightToLeft) }))
@@ -279,7 +340,14 @@ import Testing
         #expect(screen.texts == ["compact regular"])
         screen.session.resize(CGSize(width: 844, height: 390))
         screen.session.update()
+        #expect(screen.texts == ["compact compact"])
+        // Only the largest are wide then.
+        screen.session.resize(CGSize(width: 932, height: 430))
+        screen.session.update()
         #expect(screen.texts == ["regular compact"])
+        screen.session.resize(CGSize(width: 1024, height: 768))
+        screen.session.update()
+        #expect(screen.texts == ["regular regular"])
     }
 }
 
@@ -292,7 +360,7 @@ extension ContainerValues { fileprivate var isLoud: Bool { get { self[IsLoud.sel
         var body: some View {
             VStack(spacing: 0) { Group(subviews: content) { views in
                 Text(verbatim: "\(views.count) cards")
-                ForEach(views) { view in view.foregroundStyle(view.containerValues.isLoud ? Color.red : Color.blue).padding(1) }
+                ForEach(views) { view in view.foregroundStyle(Color.green).padding(1).background(view.containerValues.isLoud ? Color.red : Color.blue) }
                 views.prefix(1).count == 1 ? Text(verbatim: "some") : nil
             } }.font(.system(size: 10))
         }
@@ -301,9 +369,29 @@ extension ContainerValues { fileprivate var isLoud: Bool { get { self[IsLoud.sel
     @Test func aContainerTakesItsContentApart() {
         let screen = Screen { Cards { Text(verbatim: "a"); ForEach(0..<2) { Text(verbatim: "each \($0)") }; Text(verbatim: "b").containerValue(\.isLoud, true).padding(3) } }
         #expect(screen.texts == ["4 cards", "a", "each 0", "each 1", "b", "some"])
-        func color(_ text: String) -> String? { screen.all.first { $0.attributes["value"] as? String == text }!.attributes["color"] as? String }
-        #expect(color("a") == Color.blue.resolved(in: EnvironmentValues()).css)
-        #expect(color("b") == Color.red.resolved(in: EnvironmentValues()).css)
+        #expect(screen.boxes(.blue).count == 3 && screen.boxes(.red).count == 1)
+        #expect(screen.boxes(.red)[0].contains(screen.text("b")))
+        // The environment is that of the container: what is said of a part does not get into it.
+        #expect(screen.all.first { $0.attributes["value"] as? String == "a" }!.attributes["color"] as? String == Color.primary.resolved(in: EnvironmentValues()).css)
+    }
+
+    @Test func partsChangePlaces() {
+        struct Swapping: View {
+            @State private var isTurned = false
+            var body: some View { VStack { Button("swap") { isTurned.toggle() }; Group(subviews: Group { Text(verbatim: "a"); Text(verbatim: "b") }) { views in views[isTurned ? 1 : 0]; views[isTurned ? 0 : 1] } } }
+        }
+        let screen = Screen { Swapping() }
+        screen.send("onTap", to: "swap")
+        #expect(screen.texts == ["swap", "b", "a"])
+    }
+
+    /// Compiles only as documented.
+    @Test func valuesAreReadAnywhere() {
+        nonisolated func isLoud(_ view: Subview) -> Bool { view.containerValues.isLoud }
+        nonisolated func resolved<M: EnvironmentalModifier>(_ modifier: M) -> M.ResolvedModifier { modifier.resolve(in: EnvironmentValues()) }
+        struct Plain: EnvironmentalModifier { nonisolated func resolve(in environment: EnvironmentValues) -> EmptyModifier { EmptyModifier() } }
+        _ = resolved(Plain())
+        #expect(Screen { ForEach(subviews: Color.red.containerValue(\.isLoud, true)) { Text(verbatim: "\(isLoud($0))") } }.texts == ["true"])
     }
 
     @Test func partsKeepTheirStateAndCanChange() {

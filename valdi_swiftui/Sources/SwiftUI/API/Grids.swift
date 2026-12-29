@@ -35,7 +35,9 @@ public struct GridItem: Sendable {
                 x += width + gap(item)
             case .adaptive(let least, let most):
                 // As many of the least width as fit, made as wide as there is room.
-                let count = max(Int((share + gap(item)) / (least + gap(item))), 1)
+                let step = least + gap(item), fitting = step > 0 ? (share + gap(item)) / step : 1
+                // None is narrower than a point: a least width of 0 would have room for any number.
+                let count = max(Int(min(fitting, share)), 1)
                 let width = min(max((share - CGFloat(count - 1) * gap(item)) / CGFloat(count), least), most)
                 for _ in 0..<count {
                     columns.append((x, width, alignment))

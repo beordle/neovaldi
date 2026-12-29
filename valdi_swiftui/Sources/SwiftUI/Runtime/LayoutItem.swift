@@ -54,8 +54,12 @@ import Foundation
     /// What the item says to the container it is in, by the type of the key.
     func trait(_ key: ObjectIdentifier) -> Any? { nil }
     func tag() -> AnyHashable? { nil }
+    /// Whether a scroll view that looks for `identity` finds it here.
+    func has(identity: AnyHashable) -> Bool { false }
     var presentationTraits: PresentationTraits { PresentationTraits() }
-    var barTraits: BarTraits { BarTraits() }
+    /// The items in it that show, as far as that is known before it is laid out: a container says no more itself about a bar around it than they do.
+    var parts: [LayoutItem] { [] }
+    var barTraits: BarTraits { BarTraits(of: parts) }
     var tabTraits: TabTraits { TabTraits() }
     var rowTraits: RowTraits { RowTraits() }
     /// Whether it is a control out of which a menu has opened: the glass of the one becomes that of the other.
@@ -97,39 +101,66 @@ struct SafeArea {
     var pinsHeaders = false
 }
 
+/// From where places are counted, and whether from there to the left: the engine counts `left` from the side where a line begins.
+struct Coordinates: Equatable {
+    var origin = CGPoint.zero
+    var isMirrored = false
+    /// A place that is counted here, as those around count it.
+    func outside(_ place: CGRect) -> CGRect {
+        CGRect(x: isMirrored ? origin.x - place.maxX : origin.x + place.minX, y: origin.y + place.minY, width: place.width, height: place.height)
+    }
+    /// And the other way round.
+    func inside(_ place: CGRect) -> CGRect {
+        CGRect(x: isMirrored ? origin.x - place.maxX : place.minX - origin.x, y: place.minY - origin.y, width: place.width, height: place.height)
+    }
+    func outside(_ point: CGPoint) -> CGPoint { outside(CGRect(origin: point, size: .zero)).origin }
+    func inside(_ point: CGPoint) -> CGPoint { inside(CGRect(origin: point, size: .zero)).origin }
+    /// Those of what lies in here.
+    func with(_ own: Coordinates) -> Coordinates { Coordinates(origin: outside(own.origin), isMirrored: isMirrored != own.isMirrored) }
+}
+/// Where something lies in the window, counted from the left, and from which side it counts what is in it.
+@usableFromInline struct WindowFrame: Equatable {
+    var frame = CGRect.zero
+    var isMirrored = false
+    var coordinates: Coordinates { Coordinates(origin: CGPoint(x: isMirrored ? frame.maxX : frame.minX, y: frame.minY), isMirrored: isMirrored) }
+}
+
 /// The elements of a layout, gathered from the root down.
 struct RenderPass {
     var elements: [Element] = []
     /// Both in the coordinates of this pass.
     var safeArea: SafeArea?
-    var scroll: (places: ScrollPlaces, origin: CGPoint)?
-    /// Where this pass begins in the window, and which places there have a name.
-    var origin = CGPoint.zero
-    var spaces: [AnyHashable: CGRect] = [:]
+    var scroll: (places: ScrollPlaces, coordinates: Coordinates)?
+    /// Its own, in the window, and which places there have a name.
+    var window = Coordinates()
+    var spaces: [AnyHashable: WindowFrame] = [:]
     /// Every scroll view around.
     var scrolls: [ScrollPlaces] = []
 
     /// One for what lies in an element that begins here.
-    func within(_ start: CGPoint) -> RenderPass {
+    func within(_ start: CGPoint) -> RenderPass { within(Coordinates(origin: start)) }
+    private func within(_ own: Coordinates) -> RenderPass {
         var inside = RenderPass()
-        inside.origin = CGPoint(x: origin.x + start.x, y: origin.y + start.y)
+        inside.window = window.with(own)
         inside.spaces = spaces
         inside.scrolls = scrolls
         if var safeArea {
-            safeArea.inner = safeArea.inner.offsetBy(dx: -start.x, dy: -start.y)
-            safeArea.outer = safeArea.outer.offsetBy(dx: -start.x, dy: -start.y)
+            (safeArea.inner, safeArea.outer) = (own.inside(safeArea.inner), own.inside(safeArea.outer))
             inside.safeArea = safeArea
         }
-        if let scroll { inside.scroll = (scroll.places, CGPoint(x: scroll.origin.x + start.x, y: scroll.origin.y + start.y)) }
+        if let scroll { inside.scroll = (scroll.places, scroll.coordinates.with(own)) }
         return inside
     }
-    func inWindow(_ frame: CGRect) -> CGRect { frame.offsetBy(dx: origin.x, dy: origin.y) }
+    func inWindow(_ frame: CGRect) -> WindowFrame { WindowFrame(frame: window.outside(frame), isMirrored: window.isMirrored) }
 
-    mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:],
+    /// With `isRightToLeft` all that lies in the element is laid out in that direction, else as around it.
+    mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:], isRightToLeft: Bool? = nil,
                       handlers: [String: Element.Handler] = [:], entering: [String: AttributeValue] = [:], children: (inout RenderPass) -> Void = { _ in }) {
-        var inside = within(frame.origin)
+        let turns = isRightToLeft.map { $0 != window.isMirrored } ?? false
+        var inside = within(Coordinates(origin: CGPoint(x: turns ? frame.maxX : frame.minX, y: frame.minY), isMirrored: turns))
         children(&inside)
         var attributes = attributes
+        if let isRightToLeft { attributes["direction"] = .string(isRightToLeft ? "rtl" : "ltr") }
         attributes["position"] = .string("absolute")
         attributes["left"] = .number(frame.minX)
         attributes["top"] = .number(frame.minY)
@@ -155,6 +186,8 @@ struct RenderPass {
     override func join(stackAlong axis: Axis?) { inner.join(stackAlong: axis) }
     override func trait(_ key: ObjectIdentifier) -> Any? { inner.trait(key) }
     override func tag() -> AnyHashable? { inner.tag() }
+    override func has(identity: AnyHashable) -> Bool { inner.has(identity: identity) }
+    override var parts: [LayoutItem] { [inner] }
     override var presentationTraits: PresentationTraits { inner.presentationTraits }
     override var barTraits: BarTraits { inner.barTraits }
     override var tabTraits: TabTraits { inner.tabTraits }
@@ -182,7 +215,7 @@ struct RenderPass {
         return (CGSize(width: frames.map(\.1.maxX).max()!, height: frames.map(\.1.maxY).max()!), frames)
     }
 
-    override var barTraits: BarTraits { BarTraits(of: contents()) }
+    override var parts: [LayoutItem] { contents() }
     override var tabTraits: TabTraits { contents().first?.tabTraits ?? TabTraits() }
     override var presentationTraits: PresentationTraits { contents().first?.presentationTraits ?? PresentationTraits() }
     override func computeSize(_ proposal: ProposedViewSize) -> CGSize { arrange(proposal).size }

@@ -50,7 +50,8 @@ extension LayoutSubview {
 
 // MARK: The views in a view
 
-/// One of the views that another is made of, to be put somewhere else. It keeps its state, and is at one place at a time.
+/// One of the views that another is made of, to be put somewhere else. It keeps its state, and is at one place at a time. Its environment is that
+/// of who took the views apart: modifiers on it lie around it, and say nothing to what is in it.
 public struct Subview: View, Identifiable {
     public struct ID: Hashable {
         private let item: ObjectIdentifier
@@ -58,31 +59,38 @@ public struct Subview: View, Identifiable {
     }
     let item: LayoutItem
     let node: _ViewNode
-    /// The environment of those who took the views apart.
-    let around: EnvironmentValues
     public nonisolated var id: Subview.ID { ID(item) }
-    public var containerValues: ContainerValues { ContainerValues(of: item) }
+    public nonisolated var containerValues: ContainerValues { MainActor.assumeIsolated { ContainerValues(of: item) } }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> { SubviewNode(view, context) }
 }
 extension Subview.ID: @unchecked Sendable {}
 
 private final class SubviewNode: _TypedNode<Subview> {
+    /// The one that it has the place of: another may take its place when this is given another view.
+    private var held: Subview?
     override init(_ view: Subview, _ context: _NodeContext) {
         super.init(view, context)
         graph.evaluate(self)
     }
     override var items: [LayoutItem] {
         guard isMounted, view.node.isMounted else { return [] }
-        if view.item.holder?.isMounted != true { view.item.holder = self }
-        return view.item.holder === self ? [view.item] : []
+        if view.item.holder?.isMounted != true { (view.item.holder, view.node.stand, held) = (self, self, view) }
+        return isHolder ? [view.item] : []
     }
-    /// What the way here put into the environment holds for the view too.
-    override func evaluate() { view.node.overlay(EnvironmentOverlay(from: view.around, to: environment)) }
-    override func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) { view.node.gather(key, &value) }
+    private var isHolder: Bool { view.item.holder === self }
+    override func evaluate() { if held?.item !== view.item { letGo() } }
+    private func letGo() {
+        guard let held else { return }
+        if held.item.holder === self { held.item.holder = nil }
+        if held.node.stand === self { held.node.stand = nil }
+        self.held = nil
+    }
+    override func contains(identity: AnyHashable) -> Bool { isHolder && view.node.contains(identity: identity) }
+    override func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) { if isHolder { view.node.gather(key, &value) } }
     override func unmount() {
         super.unmount()
-        if view.item.holder === self { view.item.holder = nil }
+        letGo()
     }
 }
 
@@ -121,16 +129,8 @@ public struct SectionCollection: RandomAccessCollection {
     public subscript(index: Int) -> SectionConfiguration { sections[index] }
 }
 
-@MainActor private func subviews(_ pieces: [Piece], _ environment: EnvironmentValues) -> [Subview] {
-    pieces.flatMap { piece -> [Subview] in
-        switch piece {
-        case .item(let item, let node): return [Subview(item: item, node: node, around: environment)]
-        case .unmade(let unmade): return subviews(unmade.make(), environment)
-        case .section(let section): return subviews(section.header + section.content + section.footer, environment)
-        }
-    }
-}
-@MainActor private func sections(_ pieces: [Piece], _ environment: EnvironmentValues) -> [SectionConfiguration] {
+@MainActor private func subviews(_ pieces: [Piece]) -> [Subview] { pieces.flat.map { Subview(item: $0.item, node: $0.node) } }
+@MainActor private func sections(_ pieces: [Piece]) -> [SectionConfiguration] {
     var sections: [SectionConfiguration] = [], loose: [Subview] = []
     func close() {
         guard let first = loose.first else { return }
@@ -140,11 +140,11 @@ public struct SectionCollection: RandomAccessCollection {
     func add(_ pieces: [Piece]) {
         for piece in pieces {
             switch piece {
-            case .item: loose += subviews([piece], environment)
+            case .item: loose += subviews([piece])
             case .unmade(let unmade): add(unmade.make())
             case .section(let section):
                 close()
-                func views(_ pieces: [Piece]) -> SubviewsCollection { SubviewsCollection(views: subviews(pieces, environment)) }
+                func views(_ pieces: [Piece]) -> SubviewsCollection { SubviewsCollection(views: subviews(pieces)) }
                 sections.append(SectionConfiguration(id: .init(place: ObjectIdentifier(section.node)), containerValues: section.values, header: views(section.header), content: views(section.content), footer: views(section.footer)))
             }
         }
@@ -157,12 +157,14 @@ public struct SectionCollection: RandomAccessCollection {
 
 /// Makes a view, takes it apart, and shows what another is made of the parts.
 final class PiecesNode<V: View>: _TypedNode<V> {
-    private let base: (V) -> any View, result: (V, [Piece], EnvironmentValues) -> any View
+    private let base: (V) -> any View, result: (V, [Piece]) -> any View
     private var parts: _ViewNode!, shown: _ViewNode?
     /// The parts that were seen, and how often anything in them was evaluated until then.
-    private var seen: ([ObjectIdentifier], Int) = ([], -1)
+    private var seen: ([ObjectIdentifier], Int) = ([], -1), partNodes: [_ViewNode] = []
+    /// How many evaluations there were of anything at all when that was last compared.
+    private var compared = -1
 
-    init(_ view: V, _ context: _NodeContext, base: @escaping (V) -> any View, result: @escaping (V, [Piece], EnvironmentValues) -> any View) {
+    init(_ view: V, _ context: _NodeContext, base: @escaping (V) -> any View, result: @escaping (V, [Piece]) -> any View) {
         (self.base, self.result) = (base, result)
         super.init(view, context)
         graph.evaluate(self)
@@ -177,7 +179,11 @@ final class PiecesNode<V: View>: _TypedNode<V> {
         put()
     }
     private func put() {
-        let view = result(view, parts.pieces, environment)
+        let pieces = parts.pieces
+        partNodes.forEach { $0.isPart = false }
+        partNodes = pieces.flat.map(\.node)
+        partNodes.forEach { $0.isPart = true }
+        let view = result(view, pieces)
         if shown?.update(any: view, environment) != true {
             shown?.unmount()
             shown = makeNode(view, _NodeContext(graph: graph, parent: self, environment: environment))
@@ -186,11 +192,14 @@ final class PiecesNode<V: View>: _TypedNode<V> {
     }
     private var state: ([ObjectIdentifier], Int) {
         func count(_ node: _ViewNode) -> Int { node.children.reduce(node.evaluations) { $0 + count($1) } }
-        return (parts.items.map(ObjectIdentifier.init), count(parts))
+        return (parts.pieces.flat.map { ObjectIdentifier($0.item) }, count(parts))
     }
     /// A part may have changed on its own since: then there are other parts, or they say something else.
     private func refresh() {
+        // Asked for its items many times in a layout, and each time it would ask those in it as often.
+        guard compared != graph.evaluations else { return }
         for _ in 0..<4 where state != seen { graph.make { graph.track(self) { put() } } }
+        compared = graph.evaluations
     }
     override var items: [LayoutItem] {
         refresh()
@@ -201,6 +210,7 @@ final class PiecesNode<V: View>: _TypedNode<V> {
         return shown?.pieces ?? []
     }
     override var children: [_ViewNode] { [parts, shown].compactMap { $0 } }
+    override func contains(identity: AnyHashable) -> Bool { shown?.contains(identity: identity) ?? false }
     /// The parts say it where they are shown.
     override func gather<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?) { shown?.gather(key, &value) }
 }
@@ -218,8 +228,8 @@ public struct GroupElementsOfContent<Subviews: View, Content: View>: View {
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
         PiecesNode(view, context) { view -> any View in
             if view.subviews is any KnownSubviews { EmptyView() } else { view.subviews }
-        } result: { view, pieces, environment in
-            view.content(SubviewsCollection(views: (view.subviews as? any KnownSubviews)?.known ?? SwiftUI.subviews(pieces, environment)))
+        } result: { view, pieces in
+            view.content(SubviewsCollection(views: (view.subviews as? any KnownSubviews)?.known ?? SwiftUI.subviews(pieces)))
         }
     }
 }
@@ -228,7 +238,7 @@ public struct GroupSectionsOfContent<Sections: View, Content: View>: View {
     nonisolated(unsafe) let content: (SectionCollection) -> Content
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
-        PiecesNode(view, context) { $0.sections } result: { view, pieces, environment in view.content(SectionCollection(sections: SwiftUI.sections(pieces, environment))) }
+        PiecesNode(view, context) { $0.sections } result: { view, pieces in view.content(SectionCollection(sections: SwiftUI.sections(pieces))) }
     }
 }
 extension Group {
@@ -244,7 +254,7 @@ extension Group {
 @MainActor protocol PieceSource {
     var base: any View { get }
     var isResolved: Bool { get }
-    func resolved(_ pieces: [Piece], _ environment: EnvironmentValues) -> Self
+    func resolved(_ pieces: [Piece]) -> Self
 }
 public struct ForEachSubviewCollection<Content: View>: RandomAccessCollection, PieceSource {
     let base: any View
@@ -253,7 +263,7 @@ public struct ForEachSubviewCollection<Content: View>: RandomAccessCollection, P
     public var startIndex: Int { 0 }
     public var endIndex: Int { views?.count ?? 0 }
     public subscript(index: Int) -> Subview { views![index] }
-    func resolved(_ pieces: [Piece], _ environment: EnvironmentValues) -> Self { Self(base: base, views: subviews(pieces, environment)) }
+    func resolved(_ pieces: [Piece]) -> Self { Self(base: base, views: subviews(pieces)) }
 }
 public struct ForEachSectionCollection<Content: View>: RandomAccessCollection, PieceSource {
     let base: any View
@@ -262,7 +272,7 @@ public struct ForEachSectionCollection<Content: View>: RandomAccessCollection, P
     public var startIndex: Int { 0 }
     public var endIndex: Int { sections?.count ?? 0 }
     public subscript(index: Int) -> SectionConfiguration { sections![index] }
-    func resolved(_ pieces: [Piece], _ environment: EnvironmentValues) -> Self { Self(base: base, sections: SwiftUI.sections(pieces, environment)) }
+    func resolved(_ pieces: [Piece]) -> Self { Self(base: base, sections: SwiftUI.sections(pieces)) }
 }
 extension ForEach where Content: View {
     public init<V: View>(subviews: V, @ViewBuilder content: @escaping (Subview) -> Content) where Data == ForEachSubviewCollection<Content>, ID == Subview.ID {

@@ -150,13 +150,15 @@ struct TagModifier: PrimitiveModifier, Equatable {
     nonisolated(unsafe) var tag: AnyHashable
     /// The identity a `ForEach` gave: a tag set by hand goes before it.
     var isImplicit = false
+    var identity: AnyHashable? { isImplicit ? tag : nil }
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { TagItem(self, inner, node) }
 }
 @MainActor private final class TagItem: ModifierItem<TagModifier> {
     override func tag() -> AnyHashable? { modifier.isImplicit ? inner.tag() ?? modifier.tag : modifier.tag }
+    override func has(identity: AnyHashable) -> Bool { modifier.identity == identity || inner.has(identity: identity) }
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        if modifier.isImplicit, let scroll = pass.scroll { scroll.places.places[modifier.tag] = frame.offsetBy(dx: scroll.origin.x, dy: scroll.origin.y) }
+        if modifier.isImplicit, let scroll = pass.scroll { scroll.places.places[modifier.tag] = scroll.coordinates.outside(frame) }
         inner.render(frame, proposal, &pass)
     }
 }
@@ -184,12 +186,14 @@ struct SideViewModifier: PrimitiveModifier {
 /// Tells a scroll view that is asked for it where the view with an identity is.
 private struct IdentityModifier: PrimitiveModifier {
     nonisolated(unsafe) let id: AnyHashable
+    var identity: AnyHashable? { id }
     func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { IdentityItem(self, inner, node) }
 }
 @MainActor private final class IdentityItem: ModifierItem<IdentityModifier> {
+    override func has(identity: AnyHashable) -> Bool { modifier.id == identity || inner.has(identity: identity) }
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
-        if let scroll = pass.scroll { scroll.places.places[modifier.id] = frame.offsetBy(dx: scroll.origin.x, dy: scroll.origin.y) }
+        if let scroll = pass.scroll { scroll.places.places[modifier.id] = scroll.coordinates.outside(frame) }
         inner.render(frame, proposal, &pass)
     }
 }

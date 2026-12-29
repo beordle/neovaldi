@@ -61,8 +61,8 @@ import Foundation
     /// Hands a URL that the app was opened with to its `onOpenURL`.
     public func open(_ url: URL) { openedURLs.open(url) }
 
-    /// A phone's width is compact, as is a narrow window's.
-    private var sizeClass: UserInterfaceSizeClass { size.width < 600 ? .compact : .regular }
+    /// A phone's width is compact, as is a narrow window's. Of the phones that lie on their side only the largest are wide, those from 414 points across.
+    private var sizeClass: UserInterfaceSizeClass { size.width < 600 || size.height < 414 ? .compact : .regular }
     /// So is the height of a phone that lies on its side.
     private var verticalSizeClass: UserInterfaceSizeClass { size.height < 480 ? .compact : .regular }
     private var shownSizeClass = UserInterfaceSizeClass.compact, shownVerticalClass = UserInterfaceSizeClass.compact
@@ -94,7 +94,7 @@ import Foundation
     public func update() {
         // An `onAppear` or `onChange` may change state in turn, and a layout may evaluate views. A view that
         // never comes to rest gets its next turn with the next frame.
-        for _ in 0..<8 where graph.isDirty {
+        for _ in 0..<8 where graph.isDirty || isTintDimmed != graph.isWindowCovered {
             graph.evaluateDirty()
             if isTintDimmed != graph.isWindowCovered {
                 isTintDimmed.toggle()
@@ -130,9 +130,10 @@ import Foundation
         let background: Color = (item.presentationTraits.colorScheme ?? colorScheme) == .dark ? .black : .white
         var pass = RenderPass()
         pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
-        pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css), "direction": .string(root.environment.layoutDirection == .rightToLeft ? "rtl" : "ltr")]) {
+        pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)],
+                 isRightToLeft: root.environment.layoutDirection == .rightToLeft) {
             item.render(CGRect(origin: CGPoint(x: area.midX - content.width / 2, y: area.midY - content.height / 2), size: content), proposal, &$0)
-            for item in graph.presented {
+            for item in graph.presented where item.comes() {
                 // A screen reader, and a test, only gets at what a finger gets at: nothing that is behind.
                 for index in $0.elements.indices { $0.elements[index].attributes["accessibilityNavigation"] = .string("ignored") }
                 item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0)

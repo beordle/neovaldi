@@ -76,6 +76,31 @@ import Testing
         #expect(abs(screen.text("row 500").midY - 25 - scroll.place.minY - there) < 1)
     }
 
+    /// The usual end of a chat, and other views with a name of their own.
+    @Test func aScrollReachesNamedViewsOutOfSight() {
+        struct Jump<Rows: View>: View {
+            let id: String
+            @ViewBuilder let rows: Rows
+            var body: some View { ScrollViewReader { proxy in VStack(spacing: 0) { Button("go") { proxy.scrollTo(id, anchor: .top) }.frame(height: 40); ScrollView { LazyVStack(spacing: 0) { rows } } } } }
+        }
+        func offset<Rows: View>(_ id: String, before: CGFloat? = nil, @ViewBuilder _ rows: @escaping () -> Rows) -> CGFloat {
+            let screen = Screen { Jump(id: id, rows: rows) }
+            if let before { screen.scroll(to: CGPoint(x: 0, y: before)) }
+            screen.send("onTap", to: "go")
+            return screen.all.first { $0.name == "scroll" }!.number("contentOffsetY")
+        }
+        // Its last screen is 360 high.
+        #expect(abs(offset("bottom") { ForEach(0..<50) { _ in Color.red.frame(height: 100) }; Color.green.frame(height: 10).id("bottom") } - 4650) < 0.1)
+        #expect(abs(offset("head") { ForEach(0..<50) { _ in Color.red.frame(height: 100) }; Section { Color.blue.frame(height: 900) } header: { Color.green.frame(height: 10).id("head") } } - 5000) < 0.1)
+        // One that was made and went, deep in its row.
+        #expect(abs(offset("in 1", before: 3000) { ForEach(0..<50) { index in HStack { Color.red; Color.blue.id("in \(index)") }.frame(height: 100) } } - 100) < 0.1)
+// A part of something else. How long the rows are together is only guessed here, but it shows at the top.
+        let screen = Screen { Jump(id: "part") { Group(subviews: Group { ForEach(0..<50) { _ in Color.red.frame(height: 100) }; Color.green.frame(height: 900).id("part") }) { $0 } } }
+        screen.send("onTap", to: "go")
+        let scroll = screen.all.first { $0.name == "scroll" }!
+        #expect(screen.boxes(.green).map { abs($0.minY - scroll.place.minY - scroll.number("contentOffsetY")) < 0.1 } == [true])
+    }
+
     @Test func gridsAreLazyToo() {
         let log = Log()
         let screen = Screen { ScrollView { LazyVGrid(columns: [GridItem(.flexible(), spacing: 0), GridItem(.flexible(), spacing: 0)], spacing: 0) { ForEach(0..<5000) { Row(log: log, number: $0) } } } }
@@ -83,6 +108,13 @@ import Testing
         #expect(length(screen) == 100_000)
         #expect(screen.text("row 1").midX == 150)
         #expect(screen.text("row 2").midY == 60)
+    }
+
+    @Test func columnsOfNoWidthAreOne() {
+        #expect(Screen { LazyVGrid(columns: [GridItem(.adaptive(minimum: 0), spacing: 0)]) { Color.red.frame(height: 10) } }.boxes(.red).map(\.width) == [200])
+        #expect(GridItem.columns([GridItem(.adaptive(minimum: 5), spacing: -5)], in: 100).count == 1)
+        #expect(GridItem.columns([GridItem(.adaptive(minimum: 1e-12), spacing: 0)], in: 100).count == 100)
+        #expect(GridItem.columns([GridItem(.adaptive(minimum: 0), spacing: 0)], in: 0).count == 1)
     }
 
     @Test func rowsOfAGridGoAcross() {
