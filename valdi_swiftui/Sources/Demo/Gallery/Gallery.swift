@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Pages that show what the framework has, one for each area. `--gallery <name>` opens one of them alone.
 enum Gallery: String, CaseIterable {
-    case compositing, layout, drawing, controls, containers
+    case compositing, layout, drawing, controls, containers, motion
 
     static let asked: Gallery? = {
         let arguments = ProcessInfo.processInfo.arguments
@@ -17,6 +17,7 @@ enum Gallery: String, CaseIterable {
         case .drawing: DrawingGallery()
         case .controls: ControlsGallery()
         case .containers: ContainersGallery()
+        case .motion: MotionGallery()
         }
     }
 }

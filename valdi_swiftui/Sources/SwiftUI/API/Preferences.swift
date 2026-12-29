@@ -98,7 +98,7 @@ extension Anchor.Source {
 private struct AnchorModifier<A, Key: PreferenceKey>: PrimitiveModifier {
     let source: Anchor<A>.Source
     nonisolated(unsafe) let body: (inout Key.Value?, Anchor<A>) -> Void
-    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { PlaceItem(self, inner, node) }
+    func makeItem(_ inner: LayoutItem, _ node: _ViewNode) -> LayoutItem { NotedItem(self, inner, node) }
     var changesPreferences: Bool { true }
     func change<K: PreferenceKey>(_ key: K.Type, _ value: inout K.Value?, _ node: _ViewNode) {
         // Before it was laid out it lies nowhere, and says so by an empty place.
@@ -107,7 +107,7 @@ private struct AnchorModifier<A, Key: PreferenceKey>: PrimitiveModifier {
     }
 }
 /// Notes where the view is shown.
-@MainActor private final class PlaceItem<M: ViewModifier>: ModifierItem<M> {
+@MainActor private final class NotedItem<M: ViewModifier>: ModifierItem<M> {
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         node.place = pass.inWindow(frame)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A way of its own to lay views out. The views it gets are what its content puts into it, as a stack gets them.
-@preconcurrency public protocol Layout: Sendable {
+@preconcurrency public protocol Layout: Animatable, Sendable {
     associatedtype Cache = Void
     typealias Subviews = LayoutSubviews
     static var layoutProperties: LayoutProperties { get }
@@ -212,7 +212,7 @@ extension Layout {
 }
 
 struct LayoutView<L: Layout, Content: View>: ContainerView {
-    let layout: L
+    var layout: L
     nonisolated(unsafe) let content: Content
     nonisolated init(layout: L, content: Content) {
         self.layout = layout
@@ -225,7 +225,7 @@ struct LayoutView<L: Layout, Content: View>: ContainerView {
 
 /// One layout or another, chosen as the app runs: the views in it stay the same ones.
 @frozen public struct AnyLayout: Layout {
-    let layout: any Layout
+    var layout: any Layout
     public init<L: Layout>(_ layout: L) { self.layout = (layout as? AnyLayout)?.layout ?? layout }
 
     public struct Cache {

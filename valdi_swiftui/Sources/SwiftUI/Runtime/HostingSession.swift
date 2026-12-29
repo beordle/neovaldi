@@ -17,11 +17,13 @@ import Foundation
     private let openedURLs = OpenedURLs()
     private let makeRoot: () -> any View
 
-    public init<V: View>(size: CGSize, displayScale: CGFloat = 1, backend: any ElementBackend, @ViewBuilder root: @escaping () -> V) {
+    /// `now` counts seconds that only go forward; the views move by it.
+    public init<V: View>(size: CGSize, displayScale: CGFloat = 1, backend: any ElementBackend, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
+                         @ViewBuilder root: @escaping () -> V) {
         self.backend = backend
         self.size = size
         self.displayScale = displayScale
-        graph = ViewGraph(backend: backend)
+        graph = ViewGraph(backend: backend, now: now)
         rootElement = graph.makeElementID()
         makeRoot = root
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
@@ -86,49 +88,90 @@ import Foundation
     private var isTintDimmed = false
     private func updateEnvironment() {
         (shownSizeClass, shownVerticalClass) = (sizeClass, verticalSizeClass)
-        _ = root.update(any: makeRoot(), environment)
+        isEnvironmentOld = true
+        graph.invalidateLayout()
         backend.requestUpdate()
+    }
+    /// What is around the views changed, which is shown before what they changed themselves.
+    private var isEnvironmentOld = false
+    private func bringEnvironment() {
+        guard isEnvironmentOld else { return }
+        isEnvironmentOld = false
+        _ = root.update(any: makeRoot(), environment)
     }
 
     /// Brings the elements up to date with the state.
     public func update() {
+        graph.touches.update()
+        graph.clock.tick()
+        let moves = tree.moves(at: graph.clock.time)
+        if !moves.isEmpty { backend.submit(moves) }
         // An `onAppear` or `onChange` may change state in turn, and a layout may evaluate views. A view that
         // never comes to rest gets its next turn with the next frame.
-        for _ in 0..<8 where graph.isDirty || isTintDimmed != graph.isWindowCovered {
-            graph.evaluateDirty()
-            if isTintDimmed != graph.isWindowCovered {
-                isTintDimmed.toggle()
-                updateEnvironment()
-            }
-            if graph.needsLayout {
-                layout()
-                graph.tellWatchers()
+        func dim() {
+            guard isTintDimmed != graph.isWindowCovered else { return }
+            isTintDimmed.toggle()
+            updateEnvironment()
+        }
+        for _ in 0..<8 {
+            // Whether something covers the window may have come out in the last layout.
+            dim()
+            guard graph.isDirty else { break }
+            for _ in 0..<graph.pendingSteps + 8 {
+                guard graph.beginStep() else { break }
+                bringEnvironment()
+                graph.evaluateDirty()
+                dim()
+                bringEnvironment()
+                if graph.needsLayout {
+                    layout()
+                    graph.tellWatchers()
+                }
+                graph.endStep()
             }
             graph.runAfterUpdate()
+            if !graph.isDirty { graph.didUpdate() }
         }
+        graph.didUpdate()
+        if tree.isMoving { graph.clock.follow(tree) }
+        if let due = tree.due { graph.clock.call(tree, at: due) {} }
+        graph.clock.plan()
         if graph.isDirty { backend.requestUpdate() }
     }
+    /// Whether something is on its way that will arrive.
+    var isMoving: Bool { graph.clock.isMoving || !graph.ghosts.isEmpty || graph.ghosts.isDeparting || graph.isDirty || tree.due != nil }
 
     private func layout() {
-        var root = render()
-        // Views that come in sight may be of other sizes than were reckoned with. Once more, before anything of it shows.
-        for _ in 0..<8 where graph.needsAnotherLayout {
-            graph.didLayout()
-            root = render()
+        var pass = render()
+        for _ in 0..<8 {
+            if graph.isIncomplete {
+                // Views that come in sight may be of other sizes than were reckoned with. Once more, before anything of it shows.
+                graph.beginAnotherLayout()
+            } else if !graph.matches.isStale() { break }
+            // Or a view takes its place from one that was placed after it.
+            pass = render()
         }
+        let number = graph.transactionNumber
+        graph.ghosts.finish(&pass.elements[0], number, graph)
         graph.didLayout()
-        let edits = tree.edits(to: root, animation: graph.animation)
-        graph.animation = nil
+        let edits = tree.edits(to: pass.elements[0], environment, at: graph.clock.time)
         if !edits.isEmpty { backend.submit(edits) }
+        graph.ghosts.forgetUnseen(number)
+        // What came with a transition is there now as it looks before it, and goes to its place from there.
+        let arrivals = graph.ghosts.takeArrivals().filter { $0.node.isMounted }
+        if !arrivals.isEmpty { graph.layoutAgain() }
+        arrivals.forEach { $0.action() }
     }
 
-    private func render() -> Element {
+    private func render() -> RenderPass {
         let area = CGRect(x: safeArea.leading, y: safeArea.top, width: max(0, size.width - safeArea.leading - safeArea.trailing),
                           height: max(0, size.height - safeArea.top - safeArea.bottom))
         graph.window.size = area.size
         let proposal = ProposedViewSize(area.size), content = item.measure(proposal)
         let background: Color = (item.presentationTraits.colorScheme ?? colorScheme) == .dark ? .black : .white
         var pass = RenderPass()
+        graph.ghosts.mayLeave = [:]
+        (pass.ghosts, pass.transaction) = (graph.ghosts, graph.transaction)
         pass.safeArea = SafeArea(inner: area, outer: CGRect(origin: .zero, size: size))
         pass.add(rootElement, "view", CGRect(origin: .zero, size: size), ["background": .string(background.resolved(in: EnvironmentValues()).css)],
                  isRightToLeft: root.environment.layoutDirection == .rightToLeft) {
@@ -137,7 +180,7 @@ import Foundation
                 item.render(in: CGRect(origin: .zero, size: size), safeArea, &$0)
             }
         }
-        return pass.elements[0]
+        return pass
     }
 
     /// An element's callback was called, with its arguments as a JSON array.

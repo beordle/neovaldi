@@ -92,6 +92,14 @@ import Testing
                 }
                 log = "\(model.shown.map { "\($0)" } ?? "-") path \(model.path) look \(model.look) \(model.mode) search \(model.isSearching)"
                 screen.session.update()
+                // Often the next change comes while things are still on their way.
+                screen.clock.isWatched = true
+                if step < 25, Bool.random(using: &random) {
+                    screen.pass(Double.random(in: 0...0.4, using: &random))
+                    continue
+                }
+                screen.clock.isWatched = false
+                screen.settle()
                 // How a page came there is not a part of what is there.
                 func describe(_ screen: Screen) -> [String] { RebuildTests.describe(screen.backend.root!).map { $0.replacingOccurrences(of: " contentOffsetAnimated=true", with: "") } }
                 let there = describe(screen), new = describe(open())

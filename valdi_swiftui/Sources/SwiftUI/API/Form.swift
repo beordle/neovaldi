@@ -83,6 +83,7 @@ extension Section where Parent == Text, Content: View, Footer == EmptyView {
         environment.isInForm || environment.isInMenu ? super.pieces
             : [.section(SectionPiece(node: self, header: header.pieces, content: rows.pieces, footer: footer.pieces))]
     }
+    override var isWhole: Bool { environment.isInForm || environment.isInMenu }
     override var children: [_ViewNode] { [header, rows, footer] }
 
     override func evaluate() {

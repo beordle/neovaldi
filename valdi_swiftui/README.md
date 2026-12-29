@@ -19,6 +19,8 @@ SwiftUI 应用  本模块（状态 + 布局）  ─┘
   - `Runtime/Pieces.swift`、`API/LazyContainers.swift`：一个位置交给容器的东西：一个布局项、一个分组，或「要用时再建」的一个视图。懒加载的容器只建看得见的和上下各半屏，其余的按同类的平均长度估；估得不准时在同一次更新里再排一遍，画面上看不到中间状态。
   - `API/Preferences.swift`、`API/GeometryReader.swift`：偏好值、锚点、坐标空间，各只有一套。横坐标从一行开始的那边算起，所以从右到左时所有数字不变，只由引擎的 `direction` 镜像；在窗口里的位置（`Runtime/LayoutItem.swift` 的 `Coordinates`）总从左边算起，换了方向的部分也对得上。
   - 建了但没显示的视图（滚出去的行、`ViewThatFits` 没选中的、容器没放出来的）由容器用 `note(_:shown:)` 标明：它们不算出现，不报偏好值，也不弹出东西。自己选择显示哪些子视图的新容器也要这样标。
+  - `Runtime/Motion.swift`、`Runtime/ElementTree.swift`、`API/Motion`：动画。一次改动带着一个 `Transaction`，`Runtime/Scopes.swift` 让它对树的每个部分不同。引擎会的动画（一段曲线或弹簧，移动它认识的属性）交给引擎；延迟、重复、自定义曲线、路径和 `Animatable` 的视图在这里逐帧算。离开的视图由 `Runtime/Ghosts.swift` 留到转场结束；框架自己拿走的（页面、弹出的东西）不再有视图，只留下最后画出的元素，按 `Element.leaving` 退场。运行 App 代码的节点要用 `reading` 包住那段代码，否则它读的对象变了没人知道。
+  - `API/Gestures`：手势。单个的手势由引擎识别，它也裁决滚动视图和手势谁得到手指；先后、同时的组合从手指的位置自己算。
   - `Runtime/Elements.swift`：和上一次的元素比较，只把变化编成 `valdi_glass_host/NativeTree.hpp` 定义的编辑指令。
   - `API/Path*.swift`、`API/ShapeDrawing.swift`、`API/Paint.swift`：形状和颜料。形状都化成 `Path`；系统样式、渐变、图片、内外阴影都化成 `Paint`，由同一处画到形状、文字、图标和画布上。
   - `API/Effects`：对一块内容整体做的事（模糊、调色、混合、遮罩、立体旋转、玻璃相融）。它们都是引擎里一个元素组的属性；引擎没有的写在声明旁边。

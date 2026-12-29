@@ -91,4 +91,27 @@ import Testing
         eighty.send("onTap", to: "row 7 0")
         #expect(log.lines == ["row 7"])
     }
+
+    @MainActor @Observable final class Model { var x = 0.0 }
+    /// Neither do scopes of animations, transitions and gestures in one another cost more than each by itself.
+    @Test func nestedScopesAskOnce() {
+        func moving(_ depth: Int, _ model: Model, _ log: Log) -> AnyView {
+            if depth == 0 { return AnyView(Text(verbatim: "x").opacity(model.x)) }
+            return AnyView(ZStack { if model.x >= 0 { moving(depth - 1, model, log).transition(.scale(scale: 0.5, anchor: .top).combined(with: .opacity)) } }
+                .transaction { log.lines.append("\($0.isContinuous)") }
+                .animation(.easeIn) { $0.scaleEffect(1 - model.x / 100) }.contentTransition(.numericText())
+                .gesture(TapGesture().exclusively(before: LongPressGesture().sequenced(before: DragGesture()))).geometryGroup())
+        }
+        func asked(_ depth: Int) -> (scopes: Int, bytes: Int, measures: Int) {
+            let model = Model(), log = Log()
+            let screen = Screen { moving(depth, model, log) }
+            log.lines = []
+            let measures = screen.backend.measures
+            withAnimation(.linear(duration: 1).delay(1)) { model.x = 1 }
+            screen.session.update()
+            return (log.lines.count, screen.backend.changed, screen.backend.measures - measures)
+        }
+        let (three, twelve) = (asked(3), asked(12))
+        #expect(twelve.scopes <= three.scopes * 5 && twelve.bytes <= three.bytes * 5 && twelve.measures <= max(three.measures, 1) * 5, "\(three) and \(twelve)")
+    }
 }

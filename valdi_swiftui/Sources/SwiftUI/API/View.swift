@@ -40,7 +40,7 @@ public struct TupleView<T>: View, ManyViews {
     }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
-        SlotsNode(view, context) { view in view.views.enumerated().map { (key: AnyHashable($0), view: $1) } }
+        SlotsNode(view, context, isChanging: false) { view in view.views.enumerated().map { (key: AnyHashable($0), view: $1) } }
     }
 }
 
@@ -136,7 +136,7 @@ extension ForEach: View where Content: View {
     }
     public var body: Never { fatalError() }
     public static func _makeNode(_ view: Self, _ context: _NodeContext) -> _TypedNode<Self> {
-        guard let source = view.data as? any PieceSource, !source.isResolved else { return ForEachNode(view, context) }
+        guard let source = view.data as? any PieceSource, !source.isResolved else { return SlotsNode(view, context, mayWait: true) { view in view.elements } }
         return PiecesNode(view, context) { ($0.data as! any PieceSource).base } result: { view, pieces in
             var resolved = ForEach(data: (view.data as! any PieceSource).resolved(pieces) as! Data, content: view.content, id: view.id)
             (resolved.delete, resolved.move) = (view.delete, view.move)
@@ -146,8 +146,15 @@ extension ForEach: View where Content: View {
 }
 
 extension ForEach where Content: View {
+    /// One view for each element, told apart by the elements' identities.
+    fileprivate var elements: [(key: AnyHashable, view: () -> any View)] {
+        data.enumerated().map { index, element in
+            let key = AnyHashable(id(element))
+            return (key, { identified(key, element, index) })
+        }
+    }
     /// The view for one element, which is the `index`th.
-    func identified(_ key: AnyHashable, _ element: Data.Element, _ index: Int) -> IdentifiedContent<Content> {
+    private func identified(_ key: AnyHashable, _ element: Data.Element, _ index: Int) -> IdentifiedContent<Content> {
         var content = IdentifiedContent(id: key, content: content(element))
         if delete != nil || move != nil {
             // The row that is meant, wherever it is by the time that it goes.

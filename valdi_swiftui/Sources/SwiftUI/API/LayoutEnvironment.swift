@@ -47,6 +47,7 @@ extension Font.TextStyle {
 extension ScaledMetric: Sendable where Value: Sendable {}
 
 private struct EnvironmentChange<Value>: PrimitiveModifier {
+    var runsAppCode: Bool { true }
     var hasItem: Bool { false }
     let keyPath: WritableKeyPath<EnvironmentValues, Value>
     nonisolated(unsafe) let change: (inout Value) -> Void
@@ -115,7 +116,7 @@ private final class ResolvedNode<V: View, M: EnvironmentalModifier>: _TypedNode<
     override var pieces: [Piece] { own(content.pieces) }
     override var children: [_ViewNode] { [content] }
     override func evaluate() {
-        let resolved = ModifiedContent(content: view.content, modifier: view.modifier.resolve(in: environment))
+        let resolved = ModifiedContent(content: view.content, modifier: reading { view.modifier.resolve(in: environment) })
         if let content { content.update(resolved, environment) } else {
             content = ModifiedContent._makeNode(resolved, _NodeContext(graph: graph, parent: self, environment: environment))
         }

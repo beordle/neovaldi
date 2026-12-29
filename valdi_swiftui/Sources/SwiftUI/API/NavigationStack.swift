@@ -63,9 +63,8 @@ extension NavigationStack where Data: MutableCollection & RandomAccessCollection
     }
     private func changed() {
         guard let graph = item?.graph else { return }
-        if graph.animation == nil { graph.animation = .push }
-        graph.invalidateLayout()
-        graph.backend.requestUpdate()
+        // In the middle of a change it goes along with that; by itself, it brings its own.
+        if graph.isShowing { graph.animateUnlessSet(.push); graph.invalidateLayout() } else { graph.moveLayout(.push) }
     }
 }
 extension Animation { static let push = Animation.snappy(duration: 0.35) }

@@ -48,7 +48,7 @@ private final class NamedNode<Content: View>: _TypedNode<Named<Content>> {
 
     override func evaluate() {
         name = read()
-        let shown = view.content(name)
+        let shown = reading { view.content(name) }
         if let content { content.update(shown, environment) } else {
             content = Content._makeNode(shown, _NodeContext(graph: graph, parent: self, environment: environment))
         }

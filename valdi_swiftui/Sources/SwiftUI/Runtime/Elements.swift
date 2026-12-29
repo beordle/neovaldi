@@ -36,7 +36,7 @@ public enum AttributeValue: Equatable, Sendable {
 
 /// The first argument of a call of an element's callback.
 public struct ElementEvent {
-    let fields: [String: Any]
+    var fields: [String: Any]
     /// How large the element is that the event came to.
     var size = CGSize.zero
     /// The one that a gesture is being told of.
@@ -63,12 +63,26 @@ public struct ElementEvent {
 /// An element that a layout wants to be there.
 struct Element {
     typealias Handler = (ElementEvent) -> Void
-    let id: UInt32
-    let elementClass: String
+    var id: UInt32
+    var elementClass: String
     var attributes: [String: AttributeValue]
     var handlers: [String: Handler]
     /// Where it differs when it comes: from there it moves to its attributes, if the change is animated.
     var entering: [String: AttributeValue] = [:]
+    /// How it goes, if it does not just go away.
+    var leaving: Leaving?
+    struct Leaving {
+        /// Where it differs in the end.
+        var attributes: [String: AttributeValue]
+        /// What it goes with if the change that takes it away says nothing.
+        var animation: Animation
+        /// What it shows is kept for as long as it can be seen: its pictures are its owner's.
+        var owner: AnyObject
+    }
+    /// What goes along with the change that brings it here; none where that says nothing about how.
+    var transaction: Transaction?
+    /// How large it was before, if that is what changes about its content: it is drawn as large as that at first, about its middle.
+    var growth: Double?
     var children: [Element]
     /// The symbol it draws, which names a control that shows nothing else.
     var symbolName: String?
@@ -77,6 +91,12 @@ struct Element {
     /// Set for what is itself a shadow, and casts none: that of what follows it, or one inside of what it follows.
     var shadow: ShadowPlace?
     enum ShadowPlace { case beneath, inside }
+
+    mutating func move(by way: CGPoint) {
+        guard way != .zero, case .number(let left)? = attributes["left"], case .number(let top)? = attributes["top"] else { return }
+        attributes["left"] = .number(left + way.x)
+        attributes["top"] = .number(top + way.y)
+    }
 
     /// What a control is called that was given no name.
     var controlName: String? { spokenText ?? firstSymbol }
@@ -197,7 +217,7 @@ struct EditWriter {
             for value in values { bytes.append(4); double(value) }
         }
     }
-    mutating func beginAnimation(_ animation: Animation) {
+    mutating func beginAnimation(_ animation: EngineAnimation) {
         bytes.append(6)
         double(animation.duration)
         bytes.append(animation.curve.rawValue)
@@ -209,79 +229,3 @@ struct EditWriter {
     mutating func endAnimation() { bytes.append(7) }
 }
 
-/// The elements that the engine has, and how to bring them to what a layout wants.
-@MainActor final class ElementTree {
-    private struct Live {
-        var elementClass: String
-        var attributes: [String: AttributeValue]
-        var children: [UInt32] = []
-        var parent: UInt32?
-    }
-    private var live: [UInt32: Live] = [:]
-    private var handlers: [UInt32: [String: Element.Handler]] = [:]
-    private var root: UInt32?
-
-    func handler(_ element: UInt32, _ name: String) -> Element.Handler? { handlers[element]?[name] }
-
-    /// The edits from what is there to `wanted`; empty when it is there already.
-    func edits(to wanted: Element, animation: Animation?) -> [UInt8] {
-        var writer = EditWriter()
-        var wantedHandlers: [UInt32: [String: Element.Handler]] = [:]
-        var changed: [(UInt32, String, AttributeValue?)] = []
-
-        // New elements come whole, before anything moves: they have no old place to move from.
-        func visit(_ element: Element) {
-            assert(wantedHandlers[element.id] == nil, "Two elements of one identity")
-            wantedHandlers[element.id] = element.handlers
-            if let old = live[element.id] {
-                precondition(old.elementClass == element.elementClass, "An element does not change its class")
-                for (name, value) in element.attributes where old.attributes[name] != value { changed.append((element.id, name, value)) }
-                for name in old.attributes.keys where element.attributes[name] == nil { changed.append((element.id, name, nil)) }
-                live[element.id]!.attributes = element.attributes
-            } else {
-                writer.create(element.id, element.elementClass)
-                var first = element.attributes
-                if animation != nil {
-                    first.merge(element.entering) { $1 }
-                    for name in element.entering.keys { changed.append((element.id, name, element.attributes[name])) }
-                }
-                for (name, value) in first.sorted(by: { $0.key < $1.key }) { writer.attribute(element.id, name, value) }
-                live[element.id] = Live(elementClass: element.elementClass, attributes: element.attributes)
-            }
-            element.children.forEach(visit)
-        }
-        visit(wanted)
-
-        func arrange(_ element: Element) {
-            for (index, child) in element.children.enumerated() {
-                let there = live[element.id]!.children
-                if index >= there.count || there[index] != child.id {
-                    if let parent = live[child.id]!.parent { live[parent]!.children.removeAll { $0 == child.id } }
-                    writer.move(child.id, to: element.id, at: index)
-                    live[element.id]!.children.insert(child.id, at: index)
-                    live[child.id]!.parent = element.id
-                }
-                arrange(child)
-            }
-        }
-        if root != wanted.id { writer.setRoot(wanted.id) }
-        root = wanted.id
-        arrange(wanted)
-
-        let gone = live.keys.filter { wantedHandlers[$0] == nil }.sorted()
-        for id in gone {
-            if let parent = live[id]!.parent { live[parent]?.children.removeAll { $0 == id } }
-        }
-        for id in gone {
-            writer.destroy(id)
-            live[id] = nil
-        }
-        handlers = wantedHandlers
-
-        changed.sort { ($0.0, $0.1) < ($1.0, $1.1) }
-        if let animation, !changed.isEmpty { writer.beginAnimation(animation) }
-        for (id, name, value) in changed { writer.attribute(id, name, value) }
-        if animation != nil, !changed.isEmpty { writer.endAnimation() }
-        return writer.bytes
-    }
-}

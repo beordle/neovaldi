@@ -33,7 +33,7 @@ enum ScrollSpace: Hashable { case nearest, along(Axis) }
 final class GeometryPlace: @unchecked Sendable {
     /// In the window.
     private(set) var place = WindowFrame()
-    private var spaces: [AnyHashable: WindowFrame] = [:]
+    private var spaces: [AnyHashable: WindowPlace] = [:]
     private(set) var insets = EdgeInsets()
     private var scrolls: [ScrollPlaces] = []
     private var readings: [() -> Bool] = []
@@ -83,14 +83,14 @@ final class GeometryPlace: @unchecked Sendable {
             case .global: return whole.frame
             case .named(let name):
                 // One that nobody has the name of is the window.
-                return (spaces[name]?.coordinates ?? Coordinates()).inside(whole.frame)
+                return (spaces[name]?.laid.coordinates ?? Coordinates()).inside(whole.frame)
             }
         }
     }
     func bounds(of name: AnyHashable) -> CGRect? {
         read { [unowned self] in
             let own = whole.coordinates
-            return spaces[name].map { own.inside($0.frame) }
+            return spaces[name].map { own.inside($0.laid.frame) }
         }
     }
 }
@@ -128,15 +128,17 @@ public struct GeometryProxy: Sendable {
     }
     override var items: [LayoutItem] { [item] }
     override var isMadeLazily: Bool { false }
+    override var isWhole: Bool { true }
     override var children: [_ViewNode] { content.map { [$0] } ?? [] }
     override func evaluate() {
         guard isPlaced else { return }
-        let value = geometry.watch { view.content(GeometryProxy(place: geometry)) }
+        let value = reading { geometry.watch { view.content(GeometryProxy(place: geometry)) } }
         if let content { content.update(value, environment) } else {
             content = Content._makeNode(value, _NodeContext(graph: graph, parent: self, environment: environment))
         }
     }
     private func contentItems(_ frame: CGRect, _ pass: RenderPass) -> [LayoutItem] {
+        guard !isLeaving || !isPlaced else { return content?.items ?? [] }
         geometry.move(to: frame, pass)
         if !isPlaced || !geometry.isAsBefore {
             isPlaced = true
@@ -166,7 +168,7 @@ private struct SpaceModifier: PrimitiveModifier {
     override var spacer: SpacerItem? { inner.spacer }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let around = pass.spaces
-        pass.spaces[modifier.space.name] = pass.inWindow(frame)
+        pass.spaces[modifier.space.name] = pass.place(of: frame)
         inner.render(frame, proposal, &pass)
         pass.spaces = around
     }

@@ -23,7 +23,7 @@ import Foundation
             Task.immediate { @MainActor in self?.invalidate() }
         }
     }
-    private func invalidate() { node.map { $0.graph.invalidate($0) } }
+    private func invalidate() { node.map { $0.graph.invalidate($0, isLive: true) } }
     func unmount() { subscription = nil }
 }
 

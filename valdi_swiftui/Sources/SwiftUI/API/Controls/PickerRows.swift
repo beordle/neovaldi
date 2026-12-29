@@ -24,13 +24,13 @@ struct InlineChoices<Content: View>: View {
     override var items: [LayoutItem] {
         var used: [ObjectIdentifier: LayoutItem] = [:]
         func row(_ item: LayoutItem) -> LayoutItem {
-            guard item is SectionItem || item.tag() != nil else { return item }
+            guard item.bare is SectionItem || item.tag() != nil else { return item }
             let id = ObjectIdentifier(item)
             if let row = used[id] ?? rows[id] {
                 used[id] = row
                 return row
             }
-            let row: LayoutItem = if let section = item as? SectionItem {
+            let row: LayoutItem = if let section = item.bare as? SectionItem {
                 SectionItem(graph, { [unowned self] in environment }) { [unowned self] in
                     let (header, inside, footer) = section.read()
                     return (header, inside.map { self.kept($0) }, footer)

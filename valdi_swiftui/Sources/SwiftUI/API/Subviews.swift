@@ -183,7 +183,7 @@ final class PiecesNode<V: View>: _TypedNode<V> {
         partNodes.forEach { $0.isPart = false }
         partNodes = pieces.flat.map(\.node)
         partNodes.forEach { $0.isPart = true }
-        let view = result(view, pieces)
+        let view = graph.track(self) { result(view, pieces) }
         if shown?.update(any: view, environment) != true {
             shown?.unmount()
             shown = makeNode(view, _NodeContext(graph: graph, parent: self, environment: environment))
@@ -198,7 +198,7 @@ final class PiecesNode<V: View>: _TypedNode<V> {
     private func refresh() {
         // Asked for its items many times in a layout, and each time it would ask those in it as often.
         guard compared != graph.evaluations else { return }
-        for _ in 0..<4 where state != seen { graph.make { graph.track(self) { put() } } }
+        for _ in 0..<4 where state != seen { graph.make { put() } }
         compared = graph.evaluations
     }
     override var items: [LayoutItem] {

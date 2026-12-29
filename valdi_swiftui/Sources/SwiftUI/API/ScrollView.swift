@@ -33,9 +33,17 @@ public struct ScrollView<Content: View>: ContainerView {
     private var target: ScrollRequest?
     /// How far before its content what it scrolls begins, beside the safe area and below bars.
     private var lead = CGPoint.zero, trail = CGSize.zero
+    /// Whether what it scrolls runs from the right to the left.
+    private var isMirrored = false
     private var room = CGSize.zero, contentSize = CGSize.zero
     /// Where the engine said that it is, and what it does.
-    private var offset = CGPoint.zero, phase = ScrollPhase.idle, velocity: CGVector?
+    private var offset = CGPoint.zero {
+        didSet {
+            places.moved.width += isMirrored ? offset.x - oldValue.x : oldValue.x - offset.x
+            places.moved.height += oldValue.y - offset.y
+        }
+    }
+    private var phase = ScrollPhase.idle, velocity: CGVector?
     /// Whether the user moved it since it was last sent somewhere, and where that was.
     private var isMoved = false, applied: ScrollRequest?, hasStarted = false
     private var isPulled = false, isRefreshing = false
@@ -94,13 +102,15 @@ public struct ScrollView<Content: View>: ContainerView {
         (places.places, places.finders, places.targets, places.visibilities, places.index) = ([:], [], [], [], [])
         (places.comfort, places.isWatched, places.pinsHeaders, places.axes) = (nil, false, false, axes)
         places.visible = CGRect(origin: offset, size: whole.size)
+        places.seen = CGRect(origin: CGPoint(x: offset.x + lead.x, y: offset.y + lead.y), size: room)
         // In the flow, not absolute: the engine takes the size of what scrolls from it.
         let document = CGSize(width: max(size.width, axes.contains(.horizontal) ? 0 : room.width) + start.x + trail.width, height: size.height + start.y + trail.height)
         var flow = pass.within(CGPoint(x: whole.minX - offset.x, y: whole.minY - offset.y))
         flow.safeArea = nil
         flow.scroll = (places, Coordinates())
         flow.scrolls.append(places)
-        for space in [ScrollSpace.nearest] + Axis.allCases.filter({ axes.contains($0 == .vertical ? .vertical : .horizontal) }).map({ .along($0) }) { flow.spaces[AnyHashable(space)] = pass.inWindow(frame) }
+        isMirrored = flow.window.isMirrored
+        for space in [ScrollSpace.nearest] + Axis.allCases.filter({ axes.contains($0 == .vertical ? .vertical : .horizontal) }).map({ .along($0) }) { flow.spaces[AnyHashable(space)] = pass.place(of: frame) }
         flow.add(elementID("document"), "view", CGRect(origin: .zero, size: document)) { inside in
             inside.underBar = nil
             if let under, under.title > 0 { under.drawTitle(CGRect(x: 0, y: covered + waiting, width: frame.width, height: under.title), &inside) }
@@ -151,7 +161,7 @@ public struct ScrollView<Content: View>: ContainerView {
         // The engine scrolls along one axis: one that scrolls to the sides stands in one that scrolls up and down, and a finger moves one of them.
         attributes["contentOffsetX"] = nil
         pass.add(elementID("scroll"), "scroll", whole, attributes, handlers: handlers) { outer in
-            var sideways = RenderPass()
+            var sideways = outer.fresh()
             sideways.add(elementID("sideways"), "scroll", CGRect(x: 0, y: 0, width: whole.width, height: max(document.height, whole.height)), [
                 "horizontal": .bool(true), "showsHorizontalScrollIndicator": .bool(false), "scrollEnabled": .bool(settings.isEnabled),
             ].merging(wanted.map { ["contentOffsetX": .number(Double($0.x)), "contentOffsetAnimated": .bool(isAnimated)] } ?? [:]) { $1 },
@@ -236,7 +246,7 @@ public struct ScrollView<Content: View>: ContainerView {
     }
     private func send(to request: ScrollRequest, isFirst: Bool = false) -> Bool {
         guard let goal = goal(request) else { return false }
-        go(to: goal, animated: !isFirst && (graph.animation != nil || phase == .animating))
+        go(to: goal, animated: !isFirst && (graph.transaction.animation != nil || phase == .animating))
         return true
     }
     /// Once more for what it is on the way to: what came in sight there may have moved it.
@@ -377,16 +387,12 @@ public struct ScrollView<Content: View>: ContainerView {
     private func refresh() {
         guard let action = node.environment.refresh else { return }
         (isPulled, isRefreshing) = (false, true)
-        graph.animation = .snappy(duration: 0.25)
-        graph.invalidateLayout()
-        graph.backend.requestUpdate()
+        graph.moveLayout(.snappy(duration: 0.25))
         Task { @MainActor [weak self] in
             await action()
             guard let self, node.isMounted else { return }
             isRefreshing = false
-            graph.animation = .snappy(duration: 0.3)
-            graph.invalidateLayout()
-            graph.backend.requestUpdate()
+            graph.moveLayout(.snappy(duration: 0.3))
         }
     }
 }

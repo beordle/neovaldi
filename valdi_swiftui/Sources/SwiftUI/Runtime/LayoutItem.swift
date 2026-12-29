@@ -54,6 +54,12 @@ import Foundation
     func join(stackAlong axis: Axis?) {}
     /// What the item says to the container it is in, by the type of the key.
     func trait(_ key: ObjectIdentifier) -> Any? { nil }
+    /// The item that it stands for, where it only watches over another.
+    var bare: LayoutItem { self }
+    /// How the view that it is of comes and goes.
+    var transition: (any TransitionHolder)? { nil }
+    /// Where gestures around it are heard, if not in all of its frame, for a size that `measure(proposal)` gave.
+    func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? { nil }
     func tag() -> AnyHashable? { nil }
     /// Whether a scroll view that looks for `identity` finds it here.
     func has(identity: AnyHashable) -> Bool { false }
@@ -93,10 +99,12 @@ struct SafeArea {
     var places: [AnyHashable: CGRect] = [:]
     var finders: [(AnyHashable) -> CGRect?] = []
     var axes: Axis.Set = []
-    /// What shows of it.
-    var visible = CGRect.zero
+    /// What shows of it, with what is behind the bars, and without.
+    var visible = CGRect.zero, seen = CGRect.zero
     /// As long as what shows lies in here, nothing has to be laid out for a scroll.
     var comfort: CGRect?
+    /// How far all scrolls together have moved what is in it across the window.
+    var moved = CGSize.zero
     /// Whether something goes by each step of a scroll.
     var isWatched = false
     /// Whether the header of a section stays at the top.
@@ -134,6 +142,16 @@ struct Coordinates: Equatable {
     var coordinates: Coordinates { Coordinates(origin: CGPoint(x: isMirrored ? frame.maxX : frame.minX, y: frame.minY), isMirrored: isMirrored) }
 }
 
+/// Where something lies in the window: where the layout put it, and as far from there as the scroll views around it have moved it since.
+struct WindowPlace {
+    let laid: WindowFrame
+    private let scrolls: [(places: ScrollPlaces, moved: CGSize)]
+    @MainActor init(_ laid: WindowFrame, _ scrolls: [ScrollPlaces]) { (self.laid, self.scrolls) = (laid, scrolls.map { ($0, $0.moved) }) }
+    @MainActor var now: WindowFrame {
+        WindowFrame(frame: scrolls.reduce(laid.frame) { $0.offsetBy(dx: $1.places.moved.width - $1.moved.width, dy: $1.places.moved.height - $1.moved.height) }, isMirrored: laid.isMirrored)
+    }
+}
+
 /// The elements of a layout, gathered from the root down.
 struct RenderPass {
     var elements: [Element] = []
@@ -142,7 +160,7 @@ struct RenderPass {
     var scroll: (places: ScrollPlaces, coordinates: Coordinates)?
     /// Its own, in the window, and which places there have a name.
     var window = Coordinates()
-    var spaces: [AnyHashable: WindowFrame] = [:]
+    var spaces: [AnyHashable: WindowPlace] = [:]
     /// Every scroll view around.
     var scrolls: [ScrollPlaces] = []
     /// The shape that the views here are in, for those that are concentric to it.
@@ -150,13 +168,27 @@ struct RenderPass {
     /// The bar that the page is under, until something that scrolls has taken it up.
     var underBar: UnderBar?
 
+    /// The element that these are put into.
+    var parent: UInt32 = 0
+    var ghosts: Ghosts?
+    /// What goes along with the change that is laid out, as far as it concerns what is here.
+    var transaction = Transaction()
+    /// What went along before each of the scopes around, for the content that they are not about.
+    var outerTransactions: [Transaction] = []
+    var elementTransaction: Transaction? { transaction.animation != nil || transaction.tracksVelocity ? transaction : nil }
+
+    /// A pass for elements that go into others by hand: it knows where it is, and tells no scroll view what is in it.
+    func fresh() -> RenderPass {
+        var pass = RenderPass()
+        (pass.parent, pass.ghosts, pass.transaction, pass.outerTransactions) = (parent, ghosts, transaction, outerTransactions)
+        (pass.window, pass.scrolls, pass.spaces) = (window, scrolls, spaces)
+        return pass
+    }
     /// One for what lies in an element that begins here.
     func within(_ start: CGPoint) -> RenderPass { within(Coordinates(origin: start)) }
     private func within(_ own: Coordinates) -> RenderPass {
-        var inside = RenderPass()
+        var inside = fresh()
         inside.window = window.with(own)
-        inside.spaces = spaces
-        inside.scrolls = scrolls
         inside.underBar = underBar
         if var safeArea {
             (safeArea.inner, safeArea.outer) = (own.inside(safeArea.inner), own.inside(safeArea.outer))
@@ -170,13 +202,17 @@ struct RenderPass {
         return inside
     }
     func inWindow(_ frame: CGRect) -> WindowFrame { WindowFrame(frame: window.outside(frame), isMirrored: window.isMirrored) }
+    @MainActor func place(of frame: CGRect) -> WindowPlace { WindowPlace(inWindow(frame), scrolls) }
 
     /// With `isRightToLeft` all that lies in the element is laid out in that direction, else as around it.
-    mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:], isRightToLeft: Bool? = nil,
-                      handlers: [String: Element.Handler] = [:], entering: [String: AttributeValue] = [:], children: (inout RenderPass) -> Void = { _ in }) {
+    @MainActor mutating func add(_ id: UInt32, _ elementClass: String, _ frame: CGRect, _ attributes: [String: AttributeValue] = [:], isRightToLeft: Bool? = nil,
+                      handlers: [String: Element.Handler] = [:], entering: [String: AttributeValue] = [:], leaving: Element.Leaving? = nil,
+                      children: (inout RenderPass) -> Void = { _ in }) {
         let turns = isRightToLeft.map { $0 != window.isMirrored } ?? false
         var inside = within(Coordinates(origin: CGPoint(x: turns ? frame.maxX : frame.minX, y: frame.minY), isMirrored: turns))
+        inside.parent = id
         children(&inside)
+        ghosts?.haunt(id, &inside)
         var attributes = attributes
         if let isRightToLeft { attributes["direction"] = .string(isRightToLeft ? "rtl" : "ltr") }
         attributes["position"] = .string("absolute")
@@ -185,7 +221,8 @@ struct RenderPass {
         attributes["width"] = .number(max(0, frame.width))
         attributes["height"] = .number(max(0, frame.height))
         for name in handlers.keys { attributes[name] = .event }
-        elements.append(Element(id: id, elementClass: elementClass, attributes: attributes, handlers: handlers, entering: entering, children: inside.elements))
+        elements.append(Element(id: id, elementClass: elementClass, attributes: attributes, handlers: handlers, entering: entering, leaving: leaving, transaction: elementTransaction, children: inside.elements))
+        if let leaving { ghosts?.mayLeave[id] = leaving }
     }
 }
 
@@ -203,6 +240,8 @@ struct RenderPass {
     override var spacing: ViewSpacing { inner.spacing }
     override func join(stackAlong axis: Axis?) { inner.join(stackAlong: axis) }
     override func trait(_ key: ObjectIdentifier) -> Any? { inner.trait(key) }
+    override var transition: (any TransitionHolder)? { inner.transition }
+    override func hitShape(_ size: CGSize, _ proposal: ProposedViewSize) -> HitShape? { inner.hitShape(size, proposal) }
     override func tag() -> AnyHashable? { inner.tag() }
     override func has(identity: AnyHashable) -> Bool { inner.has(identity: identity) }
     override var parts: [LayoutItem] { [inner] }

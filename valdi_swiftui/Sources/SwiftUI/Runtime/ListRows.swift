@@ -29,7 +29,7 @@ struct SectionStack<Content: View>: ContainerView {
             rows = []
         }
         for item in read() {
-            if let section = item as? SectionItem { close(); sections.append(section) } else { rows.append(item) }
+            if let section = item.bare as? SectionItem { close(); sections.append(section) } else { rows.append(item) }
         }
         close()
         loose = used
@@ -221,8 +221,7 @@ struct SectionID: Hashable { let element: UInt32 }
                 let now = event.state != 2 ? id : nil
                 guard now != pressed else { return }
                 pressed = now
-                graph.animation = .easeOut(duration: now == nil ? 0.25 : 0.05)
-                graph.invalidatePlaces()
+                graph.moveLayout(.easeOut(duration: now == nil ? 0.25 : 0.05))
             }
             attributes["accessibilityCategory"] = .string("button")
             if traits.value != nil || !traits.isLink { attributes["accessibilityStateSelected"] = .bool(isChosen) }
@@ -277,13 +276,11 @@ struct SectionID: Hashable { let element: UInt32 }
             let by = CGFloat(event.number("deltaY"))
             guard event.state == 2 else {
                 moved = (id, by, target(index, by, rows))
-                graph.animation = .snappy(duration: 0.2)
-                return graph.invalidatePlaces()
+                return graph.moveLayout(.snappy(duration: 0.2))
             }
             let to = target(index, by, rows), edit = row.traits.edit
             moved = nil
-            graph.animation = .snappy(duration: 0.25)
-            graph.invalidatePlaces()
+            graph.moveLayout(.snappy(duration: 0.25))
             // The rows of its collection are counted from the first of them that is here.
             if let edit, let move = edit.move, to != index, to != index + 1 { withAnimation(.snappy(duration: 0.25)) { move(IndexSet(integer: edit.index), edit.index + to - index) } }
         }]) {

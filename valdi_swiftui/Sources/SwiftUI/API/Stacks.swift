@@ -24,6 +24,7 @@ extension ContainerView {
     }
     override var items: [LayoutItem] { [item] }
     override var isMadeLazily: Bool { V.isLazy }
+    override var isWhole: Bool { true }
     override var children: [_ViewNode] { [content] }
     override func evaluate() {
         if let content {

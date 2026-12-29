@@ -120,7 +120,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     }
     private func bar(_ page: Page, _ index: Int) -> NavigationBar {
         let state = states[ObjectIdentifier(page.item)] ?? PageState(graph)
-        (page.item as? OverlapItem)?.node?.container = state.container
+        (page.item.bare as? OverlapItem)?.node?.container = state.container
         states[ObjectIdentifier(page.item)] = state
         var environment = node.environment
         environment.colorScheme = page.traits.colorScheme ?? environment.colorScheme
@@ -136,7 +136,7 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
     }
     override func render(_ frame: CGRect, _ proposal: ProposedViewSize, _ pass: inout RenderPass) {
         let pages = pages, background = Color.background.resolved(in: node.environment).css
-        if let lastCount, lastCount != pages.count, graph.animation == nil { graph.animation = .push }
+        if let lastCount, lastCount != pages.count, graph.animateUnlessSet(.push) { graph.layOutAgain() }
         if lastCount != pages.count { drag = nil }
         lastCount = pages.count
         states = states.filter { state in
@@ -162,7 +162,8 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
             if index > 0 { handlers["onTap"] = { _ in } }
             let canSwipe = isLast && page.traits.hidesBack != true && (index > 0 || node.view.outerBack != nil && !page.traits.isStack)
             if canSwipe, index > 0 { handlers["onDrag"] = { [unowned self] in swipe($0) } }
-            pass.add(page.item.elementID("page"), "view", whole, attributes, handlers: handlers, entering: index > 0 ? ["translationX": .number(Double(whole.width))] : [:]) {
+            pass.add(page.item.elementID("page"), "view", whole, attributes, handlers: handlers, entering: index > 0 ? ["translationX": .number(Double(whole.width))] : [:],
+                     leaving: isLast && index > 0 ? Element.Leaving(attributes: ["translationX": .number(Double(whole.width))], animation: .push, owner: (page.item.bare as? OverlapItem)?.node ?? node) : nil) {
                 bar(page, index).show(inside, &$0)
                 // Some views are only made, or chosen, once their place is known.
                 if !page.item.barTraits.looks(like: page.traits) { graph.layOutAgain() }
@@ -182,7 +183,6 @@ private struct PageKey: Hashable { let index: Int; let value: AnyHashable }
         }
         let isGoing = x + CGFloat(event.number("velocityX")) * 0.15 > width / 2
         drag = nil
-        graph.animation = .push
-        if isGoing { goBack(to: pages.count - 2) } else { graph.invalidatePlaces() }
+        if isGoing { goBack(to: pages.count - 2) } else { graph.moveLayout(.push) }
     }
 }

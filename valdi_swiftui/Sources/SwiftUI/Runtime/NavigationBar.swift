@@ -187,8 +187,7 @@ import Foundation
         let isCollapsed = y > largeHeight - 14
         guard isCollapsed != state.isCollapsed else { return }
         state.isCollapsed = isCollapsed
-        graph.animation = .easeInOut(duration: 0.2)
-        graph.invalidatePlaces()
+        graph.moveLayout(.easeInOut(duration: 0.2))
     }
 
     private func drawTitleRoom(in frame: CGRect, _ pass: inout RenderPass) {

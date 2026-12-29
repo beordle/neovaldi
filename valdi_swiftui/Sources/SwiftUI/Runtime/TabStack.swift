@@ -126,9 +126,7 @@ struct TabStack<Content: View>: ContainerView {
         node.container = container
         node.view.bar.changed = { [weak self] in
             guard let graph = self?.graph else { return }
-            graph.animation = .snappy(duration: 0.35)
-            graph.invalidateLayout()
-            graph.backend.requestUpdate()
+            graph.moveLayout(.snappy(duration: 0.35))
         }
     }
     private lazy var container = LayoutContainer(graph)
@@ -277,7 +275,7 @@ struct PageStack<Content: View>: ContainerView {
         if !environment.scroll.isEnabled { attributes["scrollEnabled"] = .bool(false) }
         if isMoved, let sent, abs(sent - goal) < 0.5 { isNudged.toggle() }
         attributes["contentOffsetX"] = .number(Double(goal + (isNudged ? 0.01 : 0)))
-        if sent != nil, graph.animation != nil { attributes["contentOffsetAnimated"] = .bool(true) }
+        if sent != nil, pass.transaction.animation != nil { attributes["contentOffsetAnimated"] = .bool(true) }
         sent = goal
         isMoved = false
         container.size = frame.size

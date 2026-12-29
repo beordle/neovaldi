@@ -94,11 +94,11 @@ private final class PresentingNode<Content: View>: _TypedNode<PresentingView<Con
             presented.environment = inside
         } else {
             close()
-            let node = PresentedNode(AnyView(presentation.view), _NodeContext(graph: graph, parent: self, environment: inside))
+            let node = PresentedNode(AnyView(presentation.view), _NodeContext(graph: graph, parent: self, environment: inside, isApart: true))
             let item = PresentedItem(node, presentation, inside, sheet)
             presented = item
             graph.presented.append(item)
-            if graph.animation == nil { graph.animation = .snappy(duration: 0.35) }
+            graph.animateUnlessSet(.snappy(duration: 0.35))
         }
     }
     private func close() {
@@ -295,7 +295,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         // Always hears the tap, so that nothing behind it does.
         if !letsThrough {
             pass.add(elementID("scrim"), "view", window, ["background": .string(Color(white: 0, opacity: !isDim ? 0 : environment.colorScheme == .dark ? 0.48 : 0.2).resolved(in: environment).css)],
-                     handlers: ["onTap": { [unowned self] _ in if !isAlert { leave() } }], entering: ["opacity": .number(0)])
+                     handlers: ["onTap": { [unowned self] _ in if !isAlert { leave() } }], entering: ["opacity": .number(0)], leaving: going(["opacity": .number(0)]))
         }
 
         let traits = content.presentationTraits
@@ -303,7 +303,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
         case .cover:
             let offered = ProposedViewSize(area.size), size = content.measure(offered)
             pass.add(elementID("cover"), "view", window, ["background": .string((traits.background == nil ? Color.background : .clear).resolved(in: environment).css), "accessibilityCategory": .string("dialog")], isRightToLeft: isRightToLeft, handlers: ["onTap": { _ in }],
-                     entering: ["translationY": .number(Double(window.height))]) { [isMirrored = pass.window.isMirrored] cover in
+                     entering: ["translationY": .number(Double(window.height))], leaving: going(["translationY": .number(Double(window.height))])) { [isMirrored = pass.window.isMirrored] cover in
                 // The coordinates of the window, or those from its other side.
                 let area = cover.window.isMirrored == isMirrored ? area : CGRect(x: window.maxX + window.minX - area.maxX, y: area.minY, width: area.width, height: area.height)
                 container.size = offered.replacingUnspecifiedDimensions(by: size)
@@ -324,7 +324,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
                 let low = min(max(anchor.midY - size.height / 2, area.minY + 8), max(area.maxY - size.height - min(content.measure(ProposedViewSize(width: 250, height: nil)).height, area.height * 0.4) - 16, area.minY + 8))
                 let place = CGRect(x: min(max(anchor.midX - size.width / 2, area.minX + 27), area.maxX - 27 - size.width), y: low, width: size.width, height: size.height)
                 pass.add(elementID("preview"), "view", place, ["background": .string(Color.card.resolved(in: environment).css), "borderRadius": .number(26), "slowClipping": .bool(true), "boxShadow": .string("0 8 30 rgba(0, 0, 0, 0.25)")],
-                         handlers: ["onTap": { _ in }], entering: ["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)]) { item.render(CGRect(origin: .zero, size: size), offered, &$0) }
+                         handlers: ["onTap": { _ in }], entering: ["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)], leaving: going(["scaleX": .number(0.8), "scaleY": .number(0.8), "opacity": .number(0)])) { item.render(CGRect(origin: .zero, size: size), offered, &$0) }
                 anchor = place
             }
             // Its corner lies just outside of that of what it covers.
@@ -428,9 +428,7 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
                  var next = all.indices.min { abs(all[$0].height - end) < abs(all[$1].height - end) }!
                  var goes = end < least / 2
                  if next == index, !goes { if moved > 60 { if index > 0 { next = index - 1 } else { goes = true } } else if moved < -40 { next = min(index + 1, all.count - 1) } }
-                 graph.animation = .snappy(duration: 0.35)
-                 graph.invalidateLayout()
-                 graph.backend.requestUpdate()
+                 graph.moveLayout(.snappy(duration: 0.35))
                  if goes, traits.stays != true || traits.asks != nil { leave() } else { move(to: all[next].detent) }
              }]) { [unowned self] card in
             guard traits.showsIndicator ?? (all.count > 1) else { return }
@@ -465,10 +463,12 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
                           // In the dark there is none to be seen.
                           hasShadow: castsShadow && environment.colorScheme != .dark)
     }
+    private func going(_ attributes: [String: AttributeValue]) -> Element.Leaving { Element.Leaving(attributes: attributes, animation: .snappy(duration: 0.35), owner: self) }
     private func card(_ frame: CGRect, _ offered: ProposedViewSize, _ glass: GlassPaint, _ corner: CGFloat, lowCorner: CGFloat? = nil, scale: CGFloat? = nil, goesBackTo back: UnitPoint? = nil, _ pass: inout RenderPass,
                       entering: [String: AttributeValue], handlers: [String: Element.Handler] = [:], over: @escaping (inout RenderPass) -> Void = { _ in }) {
         let size = content.measure(offered)
         let hasGround = content.presentationTraits.background != nil
+        let kindIsAlert = if case .alert = kind { true } else { false }
         var look = hasGround ? [:] : glass.attributes
         switch kind {
         case .alert, .dialog: look["accessibilityCategory"] = .string("alert")
@@ -483,7 +483,9 @@ extension EnvironmentValues { var sheet: SheetState? { get { self[SheetKey.self]
                         "translationY": .number(Double(frame.height * (back.y - 0.5)) * less)]) { $1 }
         }
         look.merge(["borderRadius": lowCorner.map { .string("\(corner) \(corner) \($0) \($0)") } ?? .number(Double(corner)), "slowClipping": .bool(true)]) { _, own in own }
-        pass.add(elementID(hasGround ? "plain card" : "card"), hasGround ? "view" : "LiquidGlassView", frame, look, isRightToLeft: isRightToLeft, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering) { card in
+        pass.add(elementID(hasGround ? "plain card" : "card"), hasGround ? "view" : "LiquidGlassView", frame, look, isRightToLeft: isRightToLeft, handlers: handlers.merging(["onTap": { _ in }]) { given, _ in given }, entering: entering,
+                 // An alert comes from a little nearer, and fades out where it is.
+                 leaving: going(kindIsAlert ? ["opacity": .number(0)] : entering)) { card in
             if hasGround { drawGround(frame.size, &card) }
             let width = offered.width ?? size.width
             self.container.size = offered.replacingUnspecifiedDimensions(by: size)

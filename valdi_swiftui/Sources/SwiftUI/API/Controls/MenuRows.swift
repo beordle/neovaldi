@@ -19,7 +19,7 @@ import Foundation
         }
         func walk(_ items: [LayoutItem]) {
             for item in items {
-                if item is DividerItem { isApart = true } else if let section = item as? SectionItem {
+                if item.bare is DividerItem { isApart = true } else if let section = item.bare as? SectionItem {
                     let (title, rows, note) = section.read()
                     isApart = true
                     title.forEach { add($0, .title($0)) }
@@ -27,7 +27,7 @@ import Foundation
                     note.forEach { add($0, .title($0)) }
                     isApart = true
                 } else {
-                    let isGroup = item is any MenuGroup
+                    let isGroup = item.bare is any MenuGroup
                     if isGroup { isApart = true }
                     // What is no control is only read: it has not the height of a row, nor its margins.
                     add(item, isGroup || areChoices || item.measure(ProposedViewSize(width: nil, height: nil)).height >= row ? .row(item) : .title(item))

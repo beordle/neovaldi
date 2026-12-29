@@ -25,7 +25,7 @@ import Testing
         }
         var body: some View {
             HStack {
-                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint).saturation(row.level < 0.7 ? 1 : row.level).mask { if row.name.count % 3 == 0 { Circle() } else { Color.black } } }
+                if row.isOn { (row.level < 0.3 ? Self.picture(as: row.name) : Image(systemName: "star")).contentTransition(row.level < 0.8 ? .opacity : .identity).symbolVariant(row.level > 0.5 ? .fill : .none).foregroundStyle(.tint).saturation(row.level < 0.7 ? 1 : row.level).mask { if row.name.count % 3 == 0 { Circle() } else { Color.black } } }
                 Text(verbatim: row.name).strikethrough(row.isOn).fontDesign(row.level > 0.5 ? .monospaced : nil)
                 Spacer()
                 Toggle("", isOn: $row.isOn).frame(width: 60).accessibilityIdentifier("on \(row.id)").accessibilityValue(row.name)
@@ -63,6 +63,30 @@ import Testing
                 Button("press", systemImage: "star") {}.buttonStyle(.glassProminent).buttonBorderShape(model.look == 0 ? .circle : .capsule).buttonSizing(model.isWide ? .flexible : .fitted)
                 Menu(model.title) { Button("d") {} }.menuIndicator(model.isOpen ? .visible : .automatic)
             }
+        }
+    }
+    /// Views that come, go and move, and are at rest again.
+    struct MovingView: View {
+        @Bindable var model: Model
+        @Namespace private var space
+        @GestureState private var way = CGSize.zero
+        private var level: Double { model.rows.first?.level ?? 0 }
+        var body: some View {
+            HStack {
+                if model.isWide { Color.red.matchedGeometryEffect(id: 1, in: space).frame(width: 9, height: 9).transition(.scale(scale: 0.5, anchor: .top).combined(with: .slide)) } else {
+                    RoundedRectangle(cornerRadius: model.spacing).trim(to: level).stroke(.red, lineWidth: 1 + level).matchedGeometryEffect(id: 1, in: space).frame(width: 19, height: 5)
+                }
+                Text(verbatim: "\(model.rows.count)\(model.choice)").contentTransition(.numericText()).rotationEffect(.degrees(level * 90), anchor: .bottomTrailing)
+                    .animation(.linear(duration: 0.3).delay(0.1), value: level)
+                Text(verbatim: model.title).contentTransition(.opacity).geometryGroup().phaseAnimator([1.0, 0.5], trigger: model.choice) { $0.opacity($1) }
+                if model.isOpen { Text(verbatim: "open").transition(.asymmetric(insertion: .push(from: .top), removal: .offset(x: 20)).animation(.bouncy)) }
+                Capsule().frame(width: 8, height: 4).keyframeAnimator(initialValue: 1.0, trigger: model.isOpen) { $0.scaleEffect($1) } keyframes: { _ in CubicKeyframe(2, duration: 0.2); SpringKeyframe(1, duration: 0.3) }
+            }
+            .overlay(alignment: .top) { if model.isOpen { Text(verbatim: "toast").transition(.move(edge: .top)) } }
+            .background { Group { if model.isWide { Color.blue } }.transition(.opacity) }
+            .animation(model.isPlain ? .easeIn.repeatCount(3) : nil) { $0.opacity(model.isEnabled ? 1 : 0.5) }
+            .offset(way).contentShape(Rectangle().inset(by: model.isWide ? -5 : 0)).padding(model.isOpen ? 3 : 0)
+            .gesture(LongPressGesture().sequenced(before: DragGesture()).updating($way) { _, _, _ in }, including: model.isForm ? .all : .subviews)
         }
     }
     /// What a window has around its content.
@@ -138,8 +162,8 @@ import Testing
         }
         var body: some View {
             Group {
-                if model.isForm { Form { Section(model.title) { rows }; Text(verbatim: "loose") } } else {
-                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body); rows; ArrangedRows(model: model) }
+                if model.isForm { Form { Section(model.title) { rows; MovingView(model: model) }; Text(verbatim: "loose") } } else {
+                    VStack(alignment: .leading, spacing: model.spacing) { Text(verbatim: model.title).font(model.isWide ? .title : .body); MovingView(model: model); rows; ArrangedRows(model: model) }
                         .frame(maxWidth: model.isWide ? .infinity : nil).background(model.isWide ? Color.red : .blue, in: .rect(cornerRadius: 9))
                 }
             }
@@ -153,7 +177,7 @@ import Testing
         let index = model.rows.indices.randomElement(using: &random), tab = model.tab
         // What a tab has presented stays when another one is chosen, and a new session only presents it with its tab.
         defer { if model.tab != tab, model.tab == 1 { (model.showsSheet, model.showsAlert) = (false, false) } }
-        switch Int.random(in: 0..<27, using: &random) {
+        switch Int.random(in: 0..<28, using: &random) {
         case 0: model.last += 1; model.rows.insert(Model.Row(id: model.last, name: "new \(model.last)"), at: Int.random(in: 0...model.rows.count, using: &random))
         case 1: if let index { model.rows.remove(at: index) }
         case 2: model.rows.shuffle(using: &random)
@@ -179,6 +203,7 @@ import Testing
         case 23: model.isLarge.toggle()
         case 14: model.isOpen.toggle()
         case 24, 25: model.look = Int.random(in: 0..<4, using: &random); model.tab = 1
+        case 27: model.isPlain.toggle()
         default: model.rows.reverse(); model.isOpen.toggle()
         }
     }
@@ -230,12 +255,20 @@ import Testing
                 screen.session.setColorScheme(.light)
             }
             screen.session.update()
+            // Often the next change comes while things are still on their way.
+            screen.clock.isWatched = true
+            if step < 40, Bool.random(using: &random) {
+                screen.pass(Double.random(in: 0...0.4, using: &random))
+                continue
+            }
+            screen.clock.isWatched = false
             // As the engine does, tell a view that went somewhere that it is there: a wheel turns its rows by it.
             for scroll in screen.all where scroll.attributes["contentOffsetAnimated"] as? Bool == true && scroll.attributes["onScroll"] != nil {
                 screen.session.event(element: scroll.id, name: "onScroll", arguments: "[{\"x\":0,\"y\":\(scroll.number("contentOffsetY").rounded())}]")
             }
             screen.session.update()
             if let problem = Self.whatATestMisses(screen, model) { Issue.record("Step \(step): \(problem)"); return }
+            screen.settle()
             let there = Self.describe(screen.backend.root!), wanted = Self.describe(open().backend.root!)
             if there != wanted {
                 let line = zip(there, wanted).first { $0 != $1 }
