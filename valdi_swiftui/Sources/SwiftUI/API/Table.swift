@@ -3,7 +3,8 @@ import Foundation
 /// Rows with a column for each thing that is to be seen of them. A narrow window shows the first column, a wide one all of them below their names.
 public struct Table<Value, Rows: TableRowContent, Columns: TableColumnContent>: View where Value == Rows.TableRowValue, Rows.TableRowValue == Columns.TableRowValue {
     nonisolated(unsafe) private let rows: Rows, columns: Columns
-    nonisolated(unsafe) private let selection: ListSelection?, customization: TableColumnCustomization<Value>?, sort: ((_TableColumnPart<Value>) -> TableSort?)?
+    private let customization: TableColumnCustomization<Value>?
+    nonisolated(unsafe) private let selection: ListSelection?, sort: ((_TableColumnPart<Value>) -> TableSort?)?
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.tableHeaders) private var headers
     @Environment(\.tableIsInset) private var isInset

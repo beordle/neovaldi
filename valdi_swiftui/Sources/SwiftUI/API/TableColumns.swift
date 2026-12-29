@@ -15,13 +15,6 @@ extension Never: TableColumnContent {
     public typealias TableColumnBody = Never
     public var _parts: [_TableColumnPart<Never>] { [] }
 }
-/// The comparator of a column that puts nothing in order.
-extension Never: @retroactive SortComparator {
-    public typealias Compared = Never
-    public var order: SortOrder { get { fatalError() } set {} }
-    public func compare(_ lhs: Never, _ rhs: Never) -> ComparisonResult {}
-}
-
 public struct TableColumn<RowValue: Identifiable, Sort: SortComparator, Content: View, Label: View>: TableColumnContent {
     public typealias TableRowValue = RowValue
     public typealias TableColumnSortComparator = Sort
