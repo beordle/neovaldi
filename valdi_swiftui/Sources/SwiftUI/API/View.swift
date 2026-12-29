@@ -96,6 +96,8 @@ extension Group: View where Content: View {
     public static func buildLimitedAvailability<Content: View>(_ content: Content) -> AnyView { AnyView(content) }
 }
 
+public typealias ContentBuilder = ViewBuilder
+
 // MARK: ForEach
 
 public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
